@@ -256,6 +256,38 @@ test.describe('EIP-1193 request policy', () => {
     expect(parsed.address).toBe(sender)
     expect([...parsed.message]).toEqual([72, 101, 108, 108, 111])
     expect(parsed.displayMessage).toBe('Hello')
+    expect(parsePersonalSignRequest(['\uFEFFHello', sender]).displayMessage).toBe(
+      '0xefbbbf48656c6c6f'
+    )
+  })
+
+  test('accepts a plain JSON login payload without changing the bytes approved for signing', () => {
+    const message = '{"type":"ACTIVITY_TYPE_STAMP_LOGIN", "name":"登录"}'
+    const parsed = parsePersonalSignRequest([message, sender])
+    const encoded = parsePersonalSignRequest([`0x${Buffer.from(message).toString('hex')}`, sender])
+
+    expect(parsed).toEqual(encoded)
+    expect(parsed.displayMessage).toBe(message)
+  })
+
+  test('interprets personal_sign hex with optional prefix and pads odd digits on the left', () => {
+    for (const message of ['abc', '0Xabc', '0xabc']) {
+      const parsed = parsePersonalSignRequest([message, sender])
+      expect([...parsed.message]).toEqual([0x0a, 0xbc])
+      expect(parsed.displayMessage).toBe('0x0abc')
+    }
+    expect(parsePersonalSignRequest(['0x login', sender]).displayMessage).toBe('0x login')
+    expect([...parsePersonalSignRequest(['0x', sender]).message]).toEqual([])
+  })
+
+  test('enforces the personal_sign byte limit on both encodings', () => {
+    const maximumBytes = 64 * 1024
+    const maximumText = 'é'.repeat(maximumBytes / 2)
+    expect(parsePersonalSignRequest([maximumText, sender]).message.byteLength).toBe(maximumBytes)
+    expect(() => parsePersonalSignRequest([`${maximumText}x`, sender])).toThrow(/65536 bytes/)
+    expect(() => parsePersonalSignRequest([`0x${'ab'.repeat(maximumBytes)}c`, sender])).toThrow(
+      /65536 bytes/
+    )
   })
 
   test('requires an EIP-712 domain bound to the active chain', () => {

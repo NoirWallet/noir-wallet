@@ -1,3 +1,4 @@
+import { hexToBytes, toHex } from 'viem'
 import type { EvmContractCallIntent, EvmTransferIntent } from '@/infrastructure/chains/evm'
 import type { ChainId } from '@/core/chains/domain'
 
@@ -525,24 +526,31 @@ export function parsePersonalSignRequest(
   params: readonly unknown[] | undefined
 ): ParsedPersonalSignRequest {
   if (!Array.isArray(params) || params.length !== 2) {
-    invalidParams('personal_sign requires [hexMessage, address].')
+    invalidParams('personal_sign requires [message, address].')
   }
-  const messageHex = parseHexData(params[0], 'personal_sign message', 64 * 1024)
-  const address = parseEvmAddress(params[1], 'personal_sign account')
-  const bytes = Uint8Array.from(
-    messageHex
-      .slice(2)
-      .match(/.{2}/g)
-      ?.map(byte => Number.parseInt(byte, 16)) ?? []
-  )
-  let displayMessage = messageHex
+  const [message, signer] = params
+  if (typeof message !== 'string') invalidParams('personal_sign message must be a string.')
+
+  const maximumBytes = 64 * 1024
+  const sizeError = `personal_sign message must not exceed ${maximumBytes} bytes.`
+  if (message.length > maximumBytes * 2 + 2) invalidParams(sizeError)
+
+  const address = parseEvmAddress(signer, 'personal_sign account')
+  const hexDigits = message.replace(/^0x/i, '')
+  const bytes =
+    message === '0x' || /^[0-9a-f]+$/i.test(hexDigits)
+      ? hexToBytes(`0x${hexDigits}`)
+      : new TextEncoder().encode(message)
+  if (bytes.byteLength > maximumBytes) invalidParams(sizeError)
+
+  let displayMessage: string | undefined
   try {
-    const decoded = new TextDecoder('utf-8', { fatal: true }).decode(bytes)
+    const decoded = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(bytes)
     if (!/\p{C}/u.test(decoded)) displayMessage = decoded
   } catch {
     // Non-UTF-8 payloads remain visible as canonical hex.
   }
-  return Object.freeze({ address, message: bytes, displayMessage })
+  return Object.freeze({ address, message: bytes, displayMessage: displayMessage ?? toHex(bytes) })
 }
 
 export interface ParsedTypedDataRequest {
