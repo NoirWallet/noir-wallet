@@ -565,9 +565,19 @@ const originalConsole = {
 const debugLogsEnabled = typeof __DEBUG_LOGS__ !== 'boolean' || __DEBUG_LOGS__
 
 let activeWalletId: string | undefined
+let activeRecoveryCalls = 0
+
+async function runWasmRecovery<Result>(operation: () => Promise<Result>): Promise<Result> {
+  activeRecoveryCalls++
+  try {
+    return await operation()
+  } finally {
+    activeRecoveryCalls--
+  }
+}
 
 function forwardLog(level: 'log' | 'warn' | 'error' | 'info', ...args: any[]) {
-  if (!debugLogsEnabled) return
+  if (!debugLogsEnabled || activeRecoveryCalls > 0) return
   const walletId = activeWalletId
 
   const message = serializeDiagnosticArgs(args)
@@ -1136,6 +1146,64 @@ self.addEventListener('message', async (event: MessageEvent<RPCRequest<any>>) =>
           subtreeRootsFresh.add(walletId)
           summaryGateClosed.delete(walletId)
           return processed
+        })
+        break
+      }
+      case 'wallet.getRecoveryCapabilities': {
+        const prototype = WebWallet.prototype
+        result = {
+          transaction: typeof prototype.enhance_transaction === 'function',
+          range: typeof prototype.rescan_range === 'function'
+        } satisfies RPCSchema['wallet.getRecoveryCapabilities']['response']
+        break
+      }
+      case 'wallet.enhanceTransaction': {
+        const { walletId, txid } = payload as RPCSchema['wallet.enhanceTransaction']['request']
+        if (typeof txid !== 'string' || !/^[a-f0-9]{64}$/i.test(txid)) {
+          throw new Error('Invalid Zcash transaction ID')
+        }
+        result = await runForWallet(
+          walletId,
+          async (): Promise<RPCSchema['wallet.enhanceTransaction']['response']> => {
+            const wallet = getWallet(walletId)
+            const enhance = wallet.enhance_transaction
+            if (typeof enhance !== 'function') {
+              throw new Error('Zcash transaction recovery is unsupported')
+            }
+            try {
+              await runWasmRecovery(() => enhance.call(wallet, txid))
+              return 'applied'
+            } catch (error) {
+              if (error instanceof Error && error.name === 'TransactionNotFound') return 'not-found'
+              throw new Error('Zcash transaction recovery failed')
+            }
+          }
+        )
+        break
+      }
+      case 'wallet.rescanRange': {
+        const { walletId, startHeight, endExclusive } =
+          payload as RPCSchema['wallet.rescanRange']['request']
+        if (
+          !Number.isInteger(startHeight) ||
+          !Number.isInteger(endExclusive) ||
+          startHeight < 0 ||
+          startHeight > endExclusive ||
+          endExclusive > 0xffffffff
+        ) {
+          throw new Error('Invalid Zcash recovery range')
+        }
+        await runForWallet(walletId, async () => {
+          const wallet = getWallet(walletId)
+          const rescan = wallet.rescan_range
+          if (typeof rescan !== 'function') {
+            throw new Error('Zcash range recovery is unsupported')
+          }
+          try {
+            await runWasmRecovery(() => rescan.call(wallet, startHeight, endExclusive))
+          } catch {
+            throw new Error('Zcash range recovery failed')
+          }
         })
         break
       }

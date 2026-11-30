@@ -206,6 +206,14 @@ export async function fetchJsonWithTimeout<T = unknown>(
   return JSON.parse(new TextDecoder().decode(bytes)) as T
 }
 
+export async function fetchArrayBufferWithTimeout(
+  input: RequestInfo | URL,
+  init?: FetchOptions
+): Promise<ArrayBuffer> {
+  const { bytes } = await fetchBytes(input, init)
+  return bytes.buffer
+}
+
 /** Retains the Response contract for clients while bounding the complete read. */
 export async function fetchWithTimeout(
   input: RequestInfo | URL,

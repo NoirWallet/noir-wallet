@@ -20,6 +20,7 @@ import { getAccountDisplayName } from '@/lib/format'
 import { isZcashHardwareKeySource } from '@/core/wallet/hardware-wallet-data'
 import { useSpeedUp } from '../hooks/useSpeedUp'
 import { useResyncZcash } from '../hooks/useResyncZcash'
+import { useHomeZcashTipProbe } from '../hooks/useHomeZcashTipProbe'
 import { Popover, PopoverContent, PopoverTrigger } from '../components/ui/popover'
 import { ExtensionUpdateBanner } from '../components/shell/ExtensionUpdateBanner'
 import { SidebarModeToggle } from '../components/shell/SidebarModeToggle'
@@ -258,6 +259,15 @@ export function Home() {
   const supportsZcash =
     storageV2Account?.networks.some(network => network.chain.family === 'zcash') ??
     Boolean(currentAccount)
+  useHomeZcashTipProbe(
+    storageV2Account?.active &&
+      supportsZcash &&
+      effectiveWalletId &&
+      effectiveAccountId &&
+      !accountContextChanging
+      ? modeScopeKey
+      : null
+  )
   const supportsSwap =
     storageV2Account?.networks.some(network =>
       ['zcash', 'evm', 'bitcoin'].includes(network.chain.family)

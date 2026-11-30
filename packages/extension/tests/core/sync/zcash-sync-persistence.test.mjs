@@ -28,6 +28,7 @@ function createSync({
   abortAfterFirstBatch = true
 } = {}) {
   const events = []
+  const batchSizes = []
   const progressUpdates = []
   const state = {
     snapshot,
@@ -116,6 +117,10 @@ function createSync({
       }
     },
     '@/lib/sync-job-store': { syncJobStore: jobs, shouldMarkSyncJobInterrupted },
+    '@/lib/sync-abort': { clearSyncAbort: async () => {} },
+    '@/core/worker/client': {
+      getWorkerClient: () => ({ abortPendingInit() {}, clearUnhealthy() {} })
+    },
     '@/core/wallet/pending-zcash-tx': { hasPendingZcashTxForWallet: async () => false },
     '@/config/wallet': { WALLET_CONFIG },
     '@/lib/async-utils': { withTimeout, waitForDelayOrAbort },
@@ -145,18 +150,20 @@ function createSync({
       events.push('end-session')
       if (completeWithPendingBalance) state.pendingBalance = true
     },
-    async prepareSyncBatchWithJournal() {
+    async prepareSyncBatchWithJournal(batchSize) {
       events.push('prepare-batch')
+      batchSizes.push(batchSize)
       if (completeWithPendingBalance) {
         state.scannedHeight = 3000
         return null
       }
       if (state.scannedHeight >= chainTip) return null
       state.pendingJournal += 1
-      const rangeEnd = Math.min(1100, chainTip + 1)
+      const rangeStart = state.scannedHeight + 1
+      const rangeEnd = Math.min(rangeStart + batchSize, chainTip + 1)
       state.scannedHeight = rangeEnd - 1
       state.aborted = abortAfterFirstBatch
-      return { rangeStart: 100, rangeEnd, journalSize: 32 }
+      return { rangeStart, rangeEnd, journalSize: 32 }
     },
     async replayJournalEntries(_network, _walletId, options) {
       if (state.aborted && options?.allowAfterAbort !== true) throw new Error('Sync aborted')
@@ -190,6 +197,7 @@ function createSync({
     runtime,
     state,
     events,
+    batchSizes,
     progressUpdates,
     run: options => runtime.syncBlocks(() => state.aborted, wallet.id, 'account', options)
   }
@@ -208,6 +216,45 @@ test('cancellation ends the chain-tip polling delay without waiting for the next
   } finally {
     clearTimeout(timer)
   }
+})
+
+test('a reload waits for recovery rollback after a failed snapshot commit', async () => {
+  const { runtime, state } = createSync({ snapshot: true, pendingJournal: 2, failPersistAt: 2 })
+  const core = runtime.walletCores.get('wallet')
+  runtime.ensureWalletReadyForSync = async () => {}
+  runtime.ensureSingleWalletSyncTarget = async () => {}
+  runtime.clearRuntimeCaches = () => {}
+  core.clearSession = () => {}
+  let loadedHeight
+  core.reloadRuntime = async () => {
+    loadedHeight = state.persistedHeight
+    state.scannedHeight = loadedHeight
+  }
+  const started = Promise.withResolvers()
+  const continueRecovery = Promise.withResolvers()
+  const recovery = assert.rejects(
+    runtime.runRecoveryMutation(
+      'wallet',
+      'account',
+      async () => {},
+      async () => {
+        state.scannedHeight = 199
+        started.resolve()
+        await continueRecovery.promise
+      }
+    ),
+    /Zcash recovery could not be saved/
+  )
+  await started.promise
+  const reload = runtime.reloadWalletRuntime('wallet', { mode: 'rpc_switch' })
+  await new Promise(resolve => setImmediate(resolve))
+  assert.equal(loadedHeight, undefined)
+  continueRecovery.resolve()
+  await Promise.all([recovery, reload])
+  assert.equal(state.pendingJournal, 0)
+  assert.equal(state.persistedHeight, 99)
+  assert.equal(state.scannedHeight, 99)
+  assert.equal(loadedHeight, 99)
 })
 
 test('cancelled initial chain reads leave the snapshot and journal intact without marking failure', async () => {
@@ -246,6 +293,37 @@ test('a routine background scan advances the persisted height without showing pr
     progressUpdates.some(update => update.isSyncing === true),
     false
   )
+})
+
+test('routine catch-up persists one batch per run and resumes from the same progress base', async () => {
+  const { run, state, batchSizes, progressUpdates } = createSync({
+    snapshot: true,
+    abortAfterFirstBatch: false
+  })
+  const routine = { priority: 'background', routine: true }
+  assert.deepEqual(await run(routine), { status: 'partial', reason: undefined })
+  assert.deepEqual(batchSizes, [100])
+  assert.equal(state.persistedHeight, 199)
+  assert.equal(state.pendingJournal, 0)
+  assert.equal(state.job.resumeOnStartup, false)
+  const progress = state.sync.syncProgress
+  assert.ok(progress > 0)
+  const updateCount = progressUpdates.length
+
+  assert.equal((await run(routine)).status, 'partial')
+  assert.deepEqual(batchSizes, [100, 100])
+  assert.equal(state.persistedHeight, 299)
+  assert.ok(progressUpdates.slice(updateCount).every(update => update.syncProgress >= progress))
+  assert.ok(state.sync.syncProgress > progress)
+})
+
+test('routine catch-up keeps the journal when a user action interrupts its batch', async () => {
+  const { run, state, batchSizes } = createSync({ snapshot: true })
+  assert.equal((await run({ priority: 'background', routine: true })).status, 'partial')
+  assert.deepEqual(batchSizes, [100])
+  assert.equal(state.persistedHeight, 99)
+  assert.equal(state.pendingJournal, 1)
+  assert.equal(state.job.resumeOnStartup, false)
 })
 
 test('a silent near-tip batch retains visible backlog progress until the scan completes', async () => {

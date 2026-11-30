@@ -278,6 +278,14 @@ function assertCurrentSyncOwner(walletId: string, owner: SyncOwner): void {
   }
 }
 
+function assertActiveRecoveryOwner(walletId: string, owner: SyncOwner): void {
+  assertCurrentSyncOwner(walletId, owner)
+  const active = activeSyncSessionByWallet.get(walletId)
+  if (active?.ownerId !== owner.ownerId || active.ownerStartedAt !== owner.ownerStartedAt) {
+    throw new Error('STALE_WALLET_RPC: active sync session required for Zcash recovery')
+  }
+}
+
 async function reconcileWalletState(
   walletId: string,
   owner?: SyncOwner,
@@ -1517,6 +1525,79 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     return true
   }
 
+  if (rpcMessage.method === 'wallet.getRecoveryCapabilities') {
+    void zcashWorkerClient
+      .requestToWorker('wallet.getRecoveryCapabilities', {})
+      .then(result => sendResponse({ result }))
+      .catch(() => sendResponse({ error: 'Could not determine Zcash recovery capabilities' }))
+    return true
+  }
+
+  if (
+    rpcMessage.method === 'wallet.enhanceTransaction' ||
+    rpcMessage.method === 'wallet.rescanRange'
+  ) {
+    const method = rpcMessage.method
+    const { walletId, txid, startHeight, endExclusive } = rpcMessage.payload
+    if (typeof walletId !== 'string' || !walletId) {
+      sendResponse({ error: 'Missing sync wallet ID' })
+      return true
+    }
+
+    const generation = getWalletGeneration(walletId)
+    let owner: SyncOwner
+    let request: Promise<RPCSchema[typeof method]['response']>
+    try {
+      owner = parseSyncOwner(rpcMessage.payload)
+      assertActiveRecoveryOwner(walletId, owner)
+      if (isWalletDirty(walletId)) throw new Error('WALLET_DIRTY: in-memory wallet is stale')
+      if (isSyncBatchActive(walletId) || getWalletLane(walletId)?.state === 'reload') {
+        throw new Error('SYNC_BUSY: wallet operation in progress')
+      }
+      if (method === 'wallet.enhanceTransaction') {
+        if (typeof txid !== 'string') throw new Error('Invalid Zcash transaction ID')
+        request = zcashWorkerClient.requestToWorker(method, { ...owner, walletId, txid })
+      } else {
+        if (typeof startHeight !== 'number' || typeof endExclusive !== 'number') {
+          throw new Error('Invalid Zcash recovery range')
+        }
+        request = zcashWorkerClient.requestToWorker(method, {
+          ...owner,
+          walletId,
+          startHeight,
+          endExclusive
+        })
+      }
+    } catch (error) {
+      sendResponse({
+        error: error instanceof Error ? error.message : 'Invalid Zcash recovery request'
+      })
+      return true
+    }
+
+    const operation = request
+      .then(result => {
+        assertWalletGeneration(walletId, generation)
+        assertActiveRecoveryOwner(walletId, owner)
+        sendResponse({ result })
+      })
+      .catch(error => {
+        if (error instanceof TimeoutError) {
+          if (getWalletGeneration(walletId) === generation) markWalletDirty(walletId)
+          sendResponse(encodeWorkerRpcError(error))
+        } else {
+          sendResponse({ error: error instanceof Error ? error.message : 'Zcash recovery failed' })
+        }
+      })
+      .finally(() => {
+        if (activeSyncBatchByWallet.get(walletId) === operation) {
+          activeSyncBatchByWallet.delete(walletId)
+        }
+      })
+    activeSyncBatchByWallet.set(walletId, operation)
+    return true
+  }
+
   if (message.method === 'wallet.syncSessionSetup') {
     const walletId = message.payload?.walletId as string | undefined
     if (!walletId) {
@@ -1554,6 +1635,9 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
       assertCurrentSyncOwner(walletId, parseSyncOwner(message.payload))
       if (activeSyncSessionByWallet.get(walletId)?.ownerId !== message.payload.ownerId) {
         throw new Error('STALE_WALLET_RPC: sync session owner changed')
+      }
+      if (isSyncBatchActive(walletId)) {
+        throw new Error('SYNC_BUSY: wallet operation in progress')
       }
     } catch (error) {
       sendResponse({ error: error instanceof Error ? error.message : String(error) })

@@ -109,6 +109,7 @@ const accountDataPersistence = createAccountDataPersistence(
 export interface SyncState {
   isSyncing: boolean
   syncProgress: number // 0-100
+  progressBaseHeight?: number
   currentHeight: number
   latestHeight: number
   lastSyncTime: number | null
