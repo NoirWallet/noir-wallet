@@ -267,7 +267,8 @@ export function createBackgroundPortfolioCoordinator(
                     metadata: Object.freeze({
                       name: token.name,
                       symbol: token.symbol,
-                      decimals: token.decimals
+                      decimals: token.decimals,
+                      ...(token.iconUrl ? { iconUrl: token.iconUrl } : {})
                     }),
                     source: 'discovered' as const,
                     verification: 'unverified' as const
@@ -284,7 +285,8 @@ export function createBackgroundPortfolioCoordinator(
                       metadata: Object.freeze({
                         name: token.name,
                         symbol: token.symbol,
-                        decimals: token.decimals
+                        decimals: token.decimals,
+                        ...(token.iconUrl ? { iconUrl: token.iconUrl } : {})
                       })
                     })
                   )
