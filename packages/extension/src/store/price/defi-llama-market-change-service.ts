@@ -1,23 +1,25 @@
 import { DEFAULT_REQUEST_TIMEOUT_MS } from '@/config/extension'
 import Big from 'big.js'
-import { readBoundedResponseText } from '@/lib/fetch-utils'
+import {
+  defiLlamaMarketCoinId,
+  readDefiLlamaChanges,
+  readDefiLlamaPrices
+} from '@/services/market/defi-llama'
 
 import { parseAssetId } from '@/core/chains/registry'
 import { MAXIMUM_ASSET_PRICE_ITEMS, createMarketAssetId, type MarketAssetId } from '@/core/prices'
+import { ASSET_MARKET_CHANGE_EXPIRES_MS } from '@/core/prices/asset-price'
 import { DedupPromise } from '@/lib/async-utils'
+import { FetchHttpError } from '@/lib/fetch-utils'
 
 import {
-  MARKET_CHANGE_EXPIRES_MS,
-  MARKET_CHANGE_FRESH_MS,
+  MARKET_CHANGE_CACHE_VERSION,
+  materializeMarketChanges,
   type MarketChangeCacheQuote,
   type MarketChangeCacheRepository,
   type MarketChangeCacheSnapshot,
-  type MarketChangeQuote,
   type MarketChangeReadModel
-} from './dex-screener-market-change-service'
-
-export const DEFI_LLAMA_PERCENTAGE_URL = 'https://coins.llama.fi/percentage'
-export const DEFI_LLAMA_CURRENT_PRICE_URL = 'https://coins.llama.fi/prices/current'
+} from './market-change-cache'
 
 const NETWORK_REFRESH_INTERVAL_MS = 15 * 60 * 1000
 const MAX_CLOCK_SKEW_MS = 5 * 60 * 1000
@@ -90,61 +92,12 @@ function sourceTimestamp(value: unknown, now: number): number {
   return timestamp
 }
 
-async function readBoundedResponse(response: Response, maximumBytes: number): Promise<string> {
-  return readBoundedResponseText(
-    response,
-    maximumBytes,
-    () => new Error('DefiLlama market response exceeds the allowed size')
-  )
-}
-
-function materialize(
-  snapshot: MarketChangeCacheSnapshot | null,
-  mappings: readonly DefiLlamaMarketChangeMapping[],
-  now: number
-): MarketChangeReadModel {
-  const cached = new Map(snapshot?.quotes.map(quote => [quote.marketAssetId, quote]) ?? [])
-  const quotes: MarketChangeQuote[] = []
-  const missingAssetIds: string[] = []
-  for (const mapping of mappings) {
-    const quote = cached.get(mapping.marketAssetId)
-    const age = quote ? now - quote.fetchedAt : Number.POSITIVE_INFINITY
-    if (!quote || age < -MAX_CLOCK_SKEW_MS || age > MARKET_CHANGE_EXPIRES_MS) {
-      missingAssetIds.push(mapping.assetId)
-      continue
-    }
-    quotes.push(
-      Object.freeze({
-        assetId: mapping.assetId,
-        marketAssetId: mapping.marketAssetId,
-        percent24h: quote.percent24h,
-        observedPriceUsd: quote.observedPriceUsd,
-        fetchedAt: quote.fetchedAt,
-        freshness: age <= MARKET_CHANGE_FRESH_MS ? ('fresh' as const) : ('stale' as const)
-      })
-    )
-  }
-  return Object.freeze({
-    fetchedAt: snapshot?.fetchedAt ?? now,
-    quotes: Object.freeze(quotes),
-    missingAssetIds: Object.freeze(missingAssetIds)
-  })
-}
-
 function chunksOf<T>(items: readonly T[], size: number): readonly (readonly T[])[] {
   const chunks: T[][] = []
   for (let index = 0; index < items.length; index += size) {
     chunks.push(items.slice(index, index + size))
   }
   return Object.freeze(chunks.map(chunk => Object.freeze(chunk)))
-}
-
-function remoteCoinId(marketAssetId: MarketAssetId): string {
-  const aliases: Readonly<Record<string, string>> = {
-    bnb: 'binancecoin',
-    avalanche: 'avalanche-2'
-  }
-  return `coingecko:${aliases[marketAssetId] ?? marketAssetId}`
 }
 
 export class DefiLlamaMarketChangeService {
@@ -202,9 +155,9 @@ export class DefiLlamaMarketChangeService {
   async readCached(): Promise<MarketChangeReadModel> {
     const now = this.readNow()
     try {
-      return materialize(await this.options.cache.get(), this.options.mappings, now)
+      return materializeMarketChanges(await this.options.cache.get(), this.options.mappings, now)
     } catch {
-      return materialize(null, this.options.mappings, now)
+      return materializeMarketChanges(null, this.options.mappings, now)
     }
   }
 
@@ -222,49 +175,30 @@ export class DefiLlamaMarketChangeService {
     marketAssetIds: readonly MarketAssetId[],
     now: number
   ): Promise<ReadonlyMap<MarketAssetId, CoinOutcome>> {
-    const controller = new AbortController()
-    const timeout = setTimeout(() => controller.abort(), this.options.timeoutMs)
     try {
-      const coinIds = marketAssetIds.map(remoteCoinId).join(',')
-      const percentageUrl = new URL(`${DEFI_LLAMA_PERCENTAGE_URL}/${coinIds}`)
-      percentageUrl.searchParams.set('period', '24h')
-      const currentPriceUrl = new URL(`${DEFI_LLAMA_CURRENT_PRICE_URL}/${coinIds}`)
-      const request: RequestInit = {
-        method: 'GET',
-        cache: 'no-store',
-        credentials: 'omit',
-        redirect: 'error',
-        referrerPolicy: 'no-referrer',
-        signal: controller.signal
+      const coinIds = marketAssetIds.map(defiLlamaMarketCoinId)
+      const request = {
+        fetcher: this.options.fetch,
+        timeoutMs: this.options.timeoutMs,
+        maxBytes: this.options.maximumResponseBytes
       }
-      const [percentageResponse, priceResponse] = await Promise.all([
-        this.options.fetch(percentageUrl, request),
-        this.options.fetch(currentPriceUrl, request)
-      ])
-      if (!percentageResponse.ok || !priceResponse.ok) {
-        throw new Error(
-          `DefiLlama market endpoint is unavailable (HTTP ${percentageResponse.status}/${priceResponse.status})`
-        )
-      }
-      const [percentageDecoded, priceDecoded]: readonly unknown[] = await Promise.all([
-        readBoundedResponse(percentageResponse, this.options.maximumResponseBytes).then(JSON.parse),
-        readBoundedResponse(priceResponse, this.options.maximumResponseBytes).then(JSON.parse)
+      const [percentages, prices] = await Promise.all([
+        readDefiLlamaChanges(coinIds, request),
+        readDefiLlamaPrices(coinIds, request)
       ])
       if (
-        !isRecord(percentageDecoded) ||
-        !isRecord(percentageDecoded.coins) ||
-        !isRecord(priceDecoded) ||
-        !isRecord(priceDecoded.coins) ||
-        Object.keys(percentageDecoded.coins).length > marketAssetIds.length ||
-        Object.keys(priceDecoded.coins).length > marketAssetIds.length
+        !percentages ||
+        !prices ||
+        Object.keys(percentages).length > marketAssetIds.length ||
+        Object.keys(prices).length > marketAssetIds.length
       ) {
         throw new Error('Invalid DefiLlama market response')
       }
       const outcomes = new Map<MarketAssetId, CoinOutcome>()
       for (const marketAssetId of marketAssetIds) {
-        const coinId = remoteCoinId(marketAssetId)
-        const percentValue = percentageDecoded.coins[coinId]
-        const priceValue = priceDecoded.coins[coinId]
+        const coinId = defiLlamaMarketCoinId(marketAssetId)
+        const percentValue = percentages[coinId]
+        const priceValue = prices[coinId]
         if (percentValue === undefined || priceValue === undefined) {
           outcomes.set(marketAssetId, Object.freeze({ status: 'unavailable' }))
           continue
@@ -292,7 +226,11 @@ export class DefiLlamaMarketChangeService {
     } catch (error) {
       console.warn(
         '[Asset Prices] DefiLlama market refresh failed:',
-        error instanceof Error ? error.message : 'Unknown error'
+        error instanceof FetchHttpError
+          ? `HTTP ${error.status}`
+          : error instanceof Error
+            ? error.message
+            : 'Unknown error'
       )
       return new Map(
         marketAssetIds.map(marketAssetId => [
@@ -300,8 +238,6 @@ export class DefiLlamaMarketChangeService {
           Object.freeze({ status: 'failed' as const })
         ])
       )
-    } finally {
-      clearTimeout(timeout)
     }
   }
 
@@ -323,7 +259,7 @@ export class DefiLlamaMarketChangeService {
       now - cached.fetchedAt >= 0 &&
       now - cached.fetchedAt < NETWORK_REFRESH_INTERVAL_MS
     ) {
-      return materialize(cached, this.options.mappings, now)
+      return materializeMarketChanges(cached, this.options.mappings, now)
     }
 
     const outcomes = new Map<MarketAssetId, CoinOutcome>()
@@ -339,15 +275,15 @@ export class DefiLlamaMarketChangeService {
       next.set(marketAssetId, outcome.quote)
     }
     const snapshot = Object.freeze({
-      version: 1 as const,
+      version: MARKET_CHANGE_CACHE_VERSION,
       fetchedAt: now,
       quotes: Object.freeze(
-        [...next.values()].filter(quote => now - quote.fetchedAt <= MARKET_CHANGE_EXPIRES_MS)
+        [...next.values()].filter(quote => now - quote.fetchedAt <= ASSET_MARKET_CHANGE_EXPIRES_MS)
       )
     })
     try {
       await this.options.cache.put(snapshot)
     } catch {}
-    return materialize(snapshot, this.options.mappings, now)
+    return materializeMarketChanges(snapshot, this.options.mappings, now)
   }
 }

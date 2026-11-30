@@ -4,7 +4,7 @@ import { resolveChainIconAlias } from '@/lib/chain-icon'
 import { cn } from '@/lib/utils'
 import { useWalletStore } from '@/store/wallet-store'
 import { useSwapTokenCatalog } from '@/popup/hooks/useSwapTokenCatalog'
-import { isPortfolioModelForScope } from '@/popup/services/portfolio-presentation'
+import { isPortfolioModelForScope } from '@/core/portfolio/recovery'
 import {
   getQuickShieldAssets,
   getQuickShieldTotalUsd,

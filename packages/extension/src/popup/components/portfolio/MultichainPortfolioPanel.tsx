@@ -5,17 +5,14 @@ import { supportsEvmPrivateExecution } from '@/core/chains/evm'
 import { getShieldTransferChainIds } from '@/popup/services/shield-transfer'
 import type { AccountNetworksView } from '@/popup/services/account-networks-client'
 import { PortfolioShell } from './PortfolioShell'
-import {
-  isPortfolioModelForScope,
-  resolvePortfolioChainSelection
-} from '@/popup/services/portfolio-presentation'
-import { withNearConfidentialZecChain } from '@/popup/services/near-confidential-holdings'
+import { resolvePortfolioChainSelection } from '@/popup/services/portfolio-presentation'
+import { isPortfolioModelForScope, needsPortfolioBalanceRecovery } from '@/core/portfolio/recovery'
+import { withNearConfidentialZecChain } from '@/core/portfolio/near-confidential-holdings'
 import type { AssetPriceReadModel } from '@/core/prices'
 import { ListSkeleton } from '../ui/skeleton'
 import { useSettingsStore } from '@/store/settings-store'
 import { useWalletStore } from '@/store/wallet-store'
-import { needsPortfolioBalanceRecovery } from '@/store/balance'
-import { needsPortfolioPriceRecovery } from '@/popup/services/portfolio-prices'
+import { needsPortfolioPriceRecovery } from '@/core/portfolio/portfolio-fiat'
 import { projectPortfolioForDomain, type AssetDomain } from '@/popup/services/asset-domains'
 
 const FAST_TRANSACTION_RECHECK_INTERVAL_MS = 5_000

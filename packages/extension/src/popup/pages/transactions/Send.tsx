@@ -70,7 +70,7 @@ import {
   type SendAsset
 } from '@/popup/services/send-asset-order'
 import { isSelectableChainFamily } from '@/popup/services/chain-selection-availability'
-import { isPortfolioModelForScope } from '@/popup/services/portfolio-presentation'
+import { isPortfolioModelForScope } from '@/core/portfolio/recovery'
 import { parsePublicPrivateEvmSendDraft } from '@/popup/services/evm-send-validation'
 import { resolveEffectiveActiveAccountIdentity } from '@/popup/lib/effective-active-account'
 import {

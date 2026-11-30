@@ -535,6 +535,7 @@ const balanceStore = new BalanceStore({
   refreshProtocolAssets: () => refreshIntentsProtocolAssets(),
   discoverTokens: refreshDetectedEvmAssetsForActiveAccount,
   observe: model => {
+    void assetPriceStore.then(store => store.onPortfolioChanged()).catch(() => {})
     void readAssetPrices()
       .then(prices => observePortfolioBalances(model, prices))
       .catch(() => {})
@@ -631,7 +632,9 @@ observeLegacyTransactionCommits((accountKey, previous, current) => {
     )
     .catch(() => {})
 })
-const assetPriceStore = runtimeNetworkReady.then(createBackgroundAssetPriceStore)
+const assetPriceStore = runtimeNetworkReady.then(network =>
+  createBackgroundAssetPriceStore(network, () => balanceStore.readCachedActive())
+)
 const readAssetPrices = () => assetPriceStore.then(store => store.readCached())
 setObservationPriceReader(readAssetPrices)
 const rheaSwapService =

@@ -47,7 +47,7 @@ import { getShieldTransferChainIds } from '@/popup/services/shield-transfer'
 import {
   resolveNearConfidentialZecDetail,
   resolveNearConfidentialZecHolding
-} from '@/popup/services/near-confidential-holdings'
+} from '@/core/portfolio/near-confidential-holdings'
 
 import { formatDisplayTokenAmount } from '@/popup/services/portfolio-format'
 import { useAssetMarketHistory } from '@/popup/hooks/useAssetPrices'

@@ -7,7 +7,7 @@ import {
   createInitialProductChainRegistry,
   getBundledInitialProductAssetDefinitions
 } from '@/core/chains/registry'
-import type { MarketAssetId } from '@/core/prices'
+import type { MarketAssetId } from './market-asset'
 import { MARKET_ASSETS } from '@/config/asset-market-assets'
 import type { Network } from '@/types'
 import {

@@ -1,9 +1,9 @@
-import type { PortfolioFiatSummary } from '@/popup/services/portfolio-prices'
+import type { PortfolioFiatSummary } from '@/core/portfolio/portfolio-fiat'
 import type { PortfolioReadModel } from '@/core/portfolio'
 import type { AssetPriceReadModel } from '@/core/prices'
 import { buildAccountKey } from '@/core/wallet/account-scope'
 import type { AccountPortfolioValueSnapshot } from '@/core/wallet/account-portfolio-value'
-import { isPortfolioModelForScope } from './portfolio-presentation'
+import { isPortfolioModelForScope } from '@/core/portfolio/recovery'
 import { getAssetDomainRaw, summarizeAssetDomainsUsd, type AssetDomain } from './asset-domains'
 
 export type HomePortfolioTotalStatus = 'loading' | 'ready' | 'partial' | 'unavailable'

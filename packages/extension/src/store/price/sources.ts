@@ -3,9 +3,9 @@ import {
   getAssetPriceCacheStorageKey,
   resetAssetPriceCacheStorage,
   type ChromeAssetPriceCacheScope
-} from '@/infrastructure/prices/chrome-asset-price-cache-scope'
-import { ChromeMarketHistoryCacheRepository } from '@/infrastructure/prices/chrome-market-history-cache'
-import { USER_ASSET_DEX_POOL_CACHE_STORAGE_KEY } from '@/infrastructure/prices/chrome-user-asset-pool-cache'
+} from './chrome-asset-price-cache-scope'
+import { ChromeMarketHistoryCacheRepository } from './chrome-market-history-cache'
+import { USER_ASSET_DEX_POOL_CACHE_STORAGE_KEY } from './chrome-user-asset-pool-cache'
 import {
   getAssetMarketChangeSourceMappings,
   getAssetMarketHistorySourceMappings
@@ -31,22 +31,24 @@ import {
   ASSET_MARKET_CHANGE_SOURCE,
   ASSET_MARKET_CHANGE_SOURCES,
   ASSET_PRICE_QUOTE_SOURCES,
+  ASSET_PRICE_SOURCE,
   type AssetPriceReadModel
 } from '@/core/prices'
+import { FourMemeAssetPriceService } from './four-meme-asset-price-service'
+import type { FourMemeMarketClient } from './four-meme-market-client'
+import { DexScreenerMarketChangeService } from './dex-screener-market-change-service'
+import { parseMarketChangeCacheSnapshot, type MarketChangeReadModel } from './market-change-cache'
+import { DefiLlamaMarketChangeService } from './defi-llama-market-change-service'
+import { AssetMarketHistoryService } from './asset-market-history-service'
 import {
-  FourMemeAssetPriceService,
-  type FourMemeMarketClient,
-  DexScreenerMarketChangeService,
-  DefiLlamaMarketChangeService,
-  AssetMarketHistoryService,
   DexScreenerPoolDiscoveryService,
-  OneClickAssetPriceService,
-  UserAssetDexPriceService,
-  parseAssetPriceCacheSnapshot,
-  parseMarketChangeCacheSnapshot,
-  type MarketChangeReadModel,
   type UserAssetDexPoolCacheRepository
-} from '@/infrastructure/prices'
+} from './dex-screener-pool-discovery-service'
+import {
+  OneClickAssetPriceService,
+  parseAssetPriceCacheSnapshot
+} from './one-click-asset-price-service'
+import { UserAssetDexPriceService } from './user-asset-dex-price-service'
 import type { IntentsProtocolAssetPriceMapping } from '@/core/services/intents-wallet-assets'
 
 const MAXIMUM_MARKET_PRICE_DIVERGENCE = new Big('0.05')
@@ -201,36 +203,54 @@ export class BackgroundAssetPriceService {
     private readonly userAssets?: UserAssetDexPriceService
   ) {}
 
-  async readCached(): Promise<AssetPriceReadModel> {
-    const [prices, market, defiLlamaMarket] = await Promise.all([
-      this.prices.readCached(),
-      this.market.readCached(),
-      this.defiLlamaMarket?.readCached()
-    ])
-    const bundled = defiLlamaMarket
-      ? mergeDefiLlamaMarketChanges(mergeAssetMarketChanges(prices, market), defiLlamaMarket)
-      : mergeAssetMarketChanges(prices, market)
-    return this.userAssets
-      ? mergeAssetPriceModels(bundled, await this.userAssets.readCached())
-      : bundled
+  readCached(): Promise<AssetPriceReadModel> {
+    return this.load(false)
   }
 
-  async refresh(assetId?: string): Promise<AssetPriceReadModel> {
+  refresh(assetId?: string): Promise<AssetPriceReadModel> {
+    return this.load(true, assetId)
+  }
+
+  private async load(refresh: boolean, assetId?: string): Promise<AssetPriceReadModel> {
     const targetedUserAsset = assetId !== undefined && this.userAssets?.hasAsset(assetId)
-    const userPriceOperation = this.userAssets
-      ? assetId && !targetedUserAsset
-        ? this.userAssets.readCached()
-        : this.userAssets.refresh(targetedUserAsset ? assetId : undefined)
-      : undefined
-    const [prices, market, defiLlamaMarket, userAssets] = await Promise.all([
-      targetedUserAsset ? this.prices.readCached() : this.prices.refresh(),
-      targetedUserAsset ? this.market.readCached() : this.market.refresh(),
-      targetedUserAsset ? this.defiLlamaMarket?.readCached() : this.defiLlamaMarket?.refresh(),
-      userPriceOperation
+    const refreshBundled = refresh && !targetedUserAsset
+    const refreshUser = refresh && (assetId === undefined || targetedUserAsset)
+    const [priceResult, dexResult, changeResult, userResult] = await Promise.allSettled([
+      refreshBundled
+        ? this.prices.refresh().catch(() => this.prices.readCached())
+        : this.prices.readCached(),
+      refreshBundled
+        ? this.market.refresh().catch(() => this.market.readCached())
+        : this.market.readCached(),
+      refreshBundled
+        ? this.defiLlamaMarket?.refresh().catch(() => this.defiLlamaMarket?.readCached())
+        : this.defiLlamaMarket?.readCached(),
+      refreshUser
+        ? this.userAssets?.refresh(assetId).catch(() => this.userAssets?.readCached())
+        : this.userAssets?.readCached()
     ])
-    const bundled = defiLlamaMarket
-      ? mergeDefiLlamaMarketChanges(mergeAssetMarketChanges(prices, market), defiLlamaMarket)
-      : mergeAssetMarketChanges(prices, market)
+    if (
+      priceResult.status === 'rejected' &&
+      dexResult.status === 'rejected' &&
+      (userResult.status === 'rejected' || !userResult.value)
+    ) {
+      throw priceResult.reason
+    }
+    const prices: AssetPriceReadModel =
+      priceResult.status === 'fulfilled'
+        ? priceResult.value
+        : {
+            source: ASSET_PRICE_SOURCE,
+            status: 'error',
+            fetchedAt: 0,
+            quotes: [],
+            missingAssetIds: []
+          }
+    const dex = dexResult.status === 'fulfilled' ? dexResult.value : undefined
+    const change = changeResult.status === 'fulfilled' ? changeResult.value : undefined
+    const userAssets = userResult.status === 'fulfilled' ? userResult.value : undefined
+    const bundledPrices = dex ? mergeAssetMarketChanges(prices, dex) : prices
+    const bundled = change ? mergeDefiLlamaMarketChanges(bundledPrices, change) : bundledPrices
     return userAssets ? mergeAssetPriceModels(bundled, userAssets) : bundled
   }
 }
@@ -372,7 +392,8 @@ export function createBackgroundAssetMarketHistoryService(
   userEvmAssets: readonly AssetDefinitionInput[] = [],
   protocolAssets: readonly AssetDefinitionInput[] = [],
   protocolPriceMappings: readonly IntentsProtocolAssetPriceMapping[] = [],
-  customEvmNetworks: readonly EvmNetworkConfig[] = []
+  customEvmNetworks: readonly EvmNetworkConfig[] = [],
+  isCurrent?: () => boolean
 ): AssetMarketHistoryService {
   const chains = createBuildFeatureGatedChainRegistry(
     createInitialProductChainRegistry(network, customEvmNetworks)
@@ -390,6 +411,6 @@ export function createBackgroundAssetMarketHistoryService(
   )
   return new AssetMarketHistoryService({
     mappings: getAssetMarketHistorySourceMappings(network, assets, protocolPriceMappings),
-    cache: new ChromeMarketHistoryCacheRepository()
+    cache: new ChromeMarketHistoryCacheRepository(isCurrent)
   })
 }

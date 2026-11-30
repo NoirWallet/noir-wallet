@@ -8,10 +8,7 @@ import {
   type AssetMarketHistoryReadModel
 } from '@/core/prices'
 import { isFreshWalletAssetPrice } from '@/core/prices/asset-price'
-import type { PortfolioReadModel } from '@/core/portfolio'
 import type { Network } from '@/types'
-import { needsPortfolioPriceRecovery } from '@/popup/services/portfolio-prices'
-import { getPortfolioRecoveryDelayMs } from '@/popup/services/portfolio-recovery'
 
 type PriceMessenger = (message: Readonly<Record<string, unknown>>) => Promise<unknown>
 
@@ -83,43 +80,8 @@ export class AssetPriceClient {
   private reconnect: ReturnType<typeof setTimeout> | undefined
   private readonly listeners = new Set<() => void>()
   private readonly historyRequests = new Map<string, Promise<AssetMarketHistoryResult>>()
-  private readonly portfolios = new Map<symbol, { network: Network; model: PortfolioReadModel }>()
-  private recoveryTimer: ReturnType<typeof setTimeout> | undefined
-  private recoveryAttempt = 0
 
   constructor(private readonly sendMessage: PriceMessenger) {}
-
-  observePortfolio(consumer: symbol, network: Network, model: PortfolioReadModel | null): void {
-    if (model) this.portfolios.set(consumer, { network, model })
-    else this.portfolios.delete(consumer)
-    this.scheduleRecovery()
-  }
-
-  private scheduleRecovery(): void {
-    const network = this.snapshot?.network
-    const prices = this.snapshot?.prices ?? null
-    const needsRecovery =
-      network !== undefined &&
-      [...this.portfolios.values()].some(
-        portfolio =>
-          portfolio.network === network && needsPortfolioPriceRecovery(portfolio.model, prices)
-      )
-    if (!needsRecovery || document.visibilityState !== 'visible') {
-      clearTimeout(this.recoveryTimer)
-      this.recoveryTimer = undefined
-      if (!needsRecovery) this.recoveryAttempt = 0
-      return
-    }
-    if (this.recoveryTimer) return
-    this.recoveryTimer = setTimeout(() => {
-      this.recoveryTimer = undefined
-      if (document.visibilityState !== 'visible') return
-      this.recoveryAttempt++
-      void this.refresh(network)
-        .catch(() => {})
-        .finally(() => this.scheduleRecovery())
-    }, getPortfolioRecoveryDelayMs(this.recoveryAttempt))
-  }
 
   private requestHistory(
     assetId: string,
@@ -226,7 +188,6 @@ export class AssetPriceClient {
     let revision = -1
     const notify = () => {
       if (this.closeConnection !== close) return
-      this.scheduleRecovery()
       try {
         port.postMessage(document.visibilityState === 'visible')
       } catch {}
@@ -249,7 +210,6 @@ export class AssetPriceClient {
         revision = incoming.revision
         if (incoming.prices === null && this.snapshot?.network === incoming.network) return
         this.snapshot = incoming
-        this.scheduleRecovery()
         this.listeners.forEach(listener => listener())
       } catch {}
     })
