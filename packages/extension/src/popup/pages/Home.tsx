@@ -772,12 +772,11 @@ export function Home() {
     multichainPortfolio !== null &&
     multichainPortfolio.assets.every(asset => getAssetDomainRaw(asset, 'shield') === '0') &&
     !multichainPortfolio.confidential?.assets.some(asset => BigInt(asset.availableRaw) > 0n)
-  const showShieldEmpty =
+  const showShieldIntro =
     isShieldView &&
-    quickShield.eligible &&
     shieldPortfolioEmpty &&
-    !showShieldBalanceLoading &&
-    !shieldBalances.errorCode
+    (showNearConfidentialSetup ||
+      (quickShield.eligible && !showShieldBalanceLoading && !shieldBalances.errorCode))
   const showProviders = isShieldView
   const dappModeControl =
     !hardwareWallet && supportsEvmDAppExecutionMode
@@ -1130,7 +1129,7 @@ export function Home() {
                 value="assets"
                 className="mt-0 flex flex-col data-[state=inactive]:hidden"
               >
-                {(showShieldEmpty || showNearConfidentialSetup) && (
+                {showShieldIntro ? (
                   <section className="mx-4 mt-12 rounded-lg bg-wallet-surface px-4 py-6 text-center">
                     <p className="text-base font-medium">
                       {showNearConfidentialSetup
@@ -1158,8 +1157,7 @@ export function Home() {
                       <Icon icon="lucide:arrow-right" width={14} aria-hidden="true" />
                     </Button>
                   </section>
-                )}
-                {!showShieldEmpty && (
+                ) : (
                   <MultichainPortfolioPanel
                     domain={assetDomain}
                     activeAccount={storageV2Account}
