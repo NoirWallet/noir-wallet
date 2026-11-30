@@ -4,6 +4,9 @@ import { SWAP_PREFERENCES_STORAGE_KEY, useSwapPreferences } from '@/store/swap-s
 import { useTransactionResultStore } from '@/store/transaction-result-store'
 import { rehydrateWalletStore, useWalletStore } from '@/store/wallet-store'
 import { watchZcashBalance } from '@/store/balance'
+import { useIncognitoSetupStore } from '@/store/incognito-setup-store'
+import { DAPP_EXECUTION_MODE_STORAGE_KEY } from '@/core/dapp/dapp-execution-mode'
+import { didCredentialSessionEnd } from '@/core/wallet/credential-session-state'
 
 const WALLET_STORAGE_KEY = 'wallet_state'
 
@@ -25,7 +28,9 @@ export function usePersistedExtensionContextSync(): void {
       changes: Record<string, chrome.storage.StorageChange>,
       areaName: string
     ) => {
+      if (didCredentialSessionEnd(changes, areaName)) useIncognitoSetupStore.getState().clear()
       if (areaName !== 'local') return
+      if (DAPP_EXECUTION_MODE_STORAGE_KEY in changes) useIncognitoSetupStore.getState().refresh()
       const walletChanged = Object.prototype.hasOwnProperty.call(changes, WALLET_STORAGE_KEY)
       const settingsChanged = Object.prototype.hasOwnProperty.call(changes, SETTINGS_STORAGE_KEY)
       const swapPreferencesChanged = Object.prototype.hasOwnProperty.call(
