@@ -1,19 +1,15 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useMemo, useState } from 'react'
 import { useLocation } from 'react-router-dom'
-import type { ConfidentialBalanceErrorCode } from '@/popup/services/confidential-funding-client'
-import { usePortfolioSnapshot } from './usePortfolioSnapshot'
+import { useWalletStore } from '@/store/wallet-store'
 import type { Network } from '@/types/wallet'
 import { needsShieldHardwareTab, openShieldHardwareTab } from '@/popup/services/shield-hardware-tab'
+import { usePortfolioSnapshot } from './usePortfolioSnapshot'
 
 type BalanceScope = Readonly<{ network: Network; keyDomainId: string; accountId: string }>
-
-const INITIAL_RETRY_DELAYS_MS = [2000, 4000, 8000]
-const BACKGROUND_RETRY_DELAY_MS = 30_000
 
 export function useShieldBalances({
   active,
   enabled,
-  scopeKey,
   scope,
   hardware,
   authorizationPath,
@@ -21,45 +17,32 @@ export function useShieldBalances({
 }: Readonly<{
   active: boolean
   enabled: boolean
-  scopeKey: string
   scope: BalanceScope | null
   hardware: boolean
   authorizationPath?: string
   retryInBackground?: boolean
 }>) {
   const { pathname, search } = useLocation()
+  const network = useWalletStore(state => state.currentNetwork)
   const connectPath = authorizationPath ?? `${pathname}${search}`
-  const {
-    model,
-    settled,
-    scopeKey: snapshotKey,
-    refreshSource
-  } = usePortfolioSnapshot(scope?.keyDomainId ?? null, scope?.accountId ?? null, {
-    enabled: active && enabled,
-    autoRefresh: false
-  })
-  const lifecycleKey = JSON.stringify([scopeKey, snapshotKey])
-  const [connecting, setConnecting] = useState(false)
-  const [failure, setFailure] = useState<{
-    key: string
-    message: string
-    code: ConfidentialBalanceErrorCode
-  } | null>(null)
-  const [autoRecoveringKey, setAutoRecoveringKey] = useState<string | null>(null)
-  const currentKey = useRef(lifecycleKey)
-  const currentActive = useRef(active && enabled)
-  const autoAttemptedKey = useRef<string | null>(null)
-  const cancelAutoRecovery = useRef<(() => void) | null>(null)
-  const lastErrorCode = useRef<ConfidentialBalanceErrorCode | null>(null)
-  const inFlight = useRef<{ key: string; promise: Promise<boolean> } | null>(null)
-  const activeRequest = useRef(0)
-  currentKey.current = lifecycleKey
-  currentActive.current = active && enabled
+  const balanceEnabled = active && enabled && scope?.network === network
+  const { model, settled, scopeKey, confidential, refreshShield } = usePortfolioSnapshot(
+    scope?.keyDomainId ?? null,
+    scope?.accountId ?? null,
+    {
+      enabled: balanceEnabled,
+      autoRefresh: false,
+      confidentialAuthorize: !hardware,
+      retryConfidentialInBackground: retryInBackground
+    }
+  )
+  const [hardwareTab, setHardwareTab] = useState<{ scopeKey: string; error?: string } | null>(null)
+  const tabState = balanceEnabled && hardwareTab?.scopeKey === scopeKey ? hardwareTab : null
+  const openingTab = Boolean(tabState && !tabState.error)
 
-  const confidential = model?.confidential
   const freshAssets =
-    confidential?.status === 'ready' && confidential.freshness === 'fresh'
-      ? confidential.assets
+    model?.confidential?.status === 'ready' && model.confidential.freshness === 'fresh'
+      ? model.confidential.assets
       : null
   const balances = useMemo(
     () =>
@@ -75,197 +58,52 @@ export function useShieldBalances({
       })) ?? null,
     [freshAssets]
   )
-  const autoRecovering = active && enabled && autoRecoveringKey === lifecycleKey && !balances
-  const canStartRecovery = settled || autoAttemptedKey.current === lifecycleKey
-
-  useEffect(() => {
-    setConnecting(false)
-    setFailure(null)
-    lastErrorCode.current = null
-  }, [lifecycleKey])
-
-  useEffect(() => {
-    currentActive.current = active && enabled
-    if (!active || !enabled) {
-      autoAttemptedKey.current = null
-      setConnecting(false)
-      setFailure(null)
-      lastErrorCode.current = null
-    }
-    return () => {
-      currentActive.current = false
-    }
-  }, [active, enabled, lifecycleKey])
 
   const refreshBalances = useCallback(
-    (
-      force = true,
-      authorize = !hardware || lastErrorCode.current === 'authorization_required',
-      notifyPortfolio = true,
-      attemptMode: 'manual' | 'automatic' | 'background' = 'manual'
+    async (
+      authorize = !hardware || confidential.failure?.code === 'authorization_required'
     ): Promise<boolean> => {
-      if (!scope || !enabled || !active) return Promise.resolve(false)
-      if (attemptMode === 'manual') cancelAutoRecovery.current?.()
-      if (!force && balances) return Promise.resolve(true)
-      const requestKey = JSON.stringify([lifecycleKey, authorize, notifyPortfolio])
-      if (inFlight.current?.key === requestKey) return inFlight.current.promise
-      const operationId = ++activeRequest.current
-      const request = (async () => {
-        if (attemptMode !== 'background') setConnecting(true)
+      if (!balanceEnabled || openingTab) return false
+      if (authorize && needsShieldHardwareTab(hardware)) {
+        const attempt = { scopeKey }
+        setHardwareTab(attempt)
         try {
-          if (authorize && needsShieldHardwareTab(hardware)) {
-            await openShieldHardwareTab(connectPath)
-            return false
-          }
-          if (attemptMode !== 'background') setFailure(null)
-          lastErrorCode.current = null
-          const refreshed = await refreshSource({
-            source: 'near-confidential',
-            authorize,
-            notifyPortfolio
-          })
-          if (!refreshed) {
-            throw new Error('Shield balance unavailable')
-          }
-          if (
-            attemptMode === 'background' &&
-            currentKey.current === lifecycleKey &&
-            currentActive.current &&
-            activeRequest.current === operationId
+          await openShieldHardwareTab(connectPath)
+          setHardwareTab(current => (current === attempt ? null : current))
+        } catch (error) {
+          const message = error instanceof Error ? error.message : 'Shield balance unavailable'
+          setHardwareTab(current =>
+            current === attempt ? { ...attempt, error: message } : current
           )
-            setFailure(null)
-          return true
-        } catch (cause) {
-          const code =
-            cause instanceof Error && 'balanceErrorCode' in cause ? cause.balanceErrorCode : null
-          const classifiedCode =
-            code === 'authorization_required' ||
-            code === 'account_unavailable' ||
-            code === 'balance_unavailable'
-              ? code
-              : 'balance_unavailable'
-          if (
-            currentKey.current === lifecycleKey &&
-            currentActive.current &&
-            activeRequest.current === operationId
-          ) {
-            lastErrorCode.current = classifiedCode
-            setFailure({
-              key: lifecycleKey,
-              message: cause instanceof Error ? cause.message : 'Shield balance unavailable',
-              code: classifiedCode
-            })
-          }
-          return false
-        } finally {
-          if (
-            currentKey.current === lifecycleKey &&
-            currentActive.current &&
-            activeRequest.current === operationId
-          )
-            setConnecting(false)
         }
-      })()
-      inFlight.current = { key: requestKey, promise: request }
-      void request.finally(() => {
-        if (inFlight.current?.promise === request) inFlight.current = null
-      })
-      return request
+        return false
+      }
+      setHardwareTab(null)
+      return refreshShield({ authorize })
     },
     [
-      active,
-      balances,
-      enabled,
-      hardware,
+      balanceEnabled,
+      confidential.failure?.code,
       connectPath,
-      refreshSource,
-      scope?.network,
-      scope?.keyDomainId,
-      scope?.accountId,
-      lifecycleKey
+      hardware,
+      openingTab,
+      refreshShield,
+      scopeKey
     ]
   )
 
-  useEffect(() => {
-    if (retryInBackground && balances) autoAttemptedKey.current = null
-    if (
-      !active ||
-      !enabled ||
-      !scope ||
-      !canStartRecovery ||
-      balances ||
-      autoAttemptedKey.current === lifecycleKey
-    )
-      return
-    autoAttemptedKey.current = lifecycleKey
-    let cancelled = false
-    let started = false
-    let retryTimer: number | null = null
-    let initialRetries = 0
-    const stop = () => {
-      cancelled = true
-      if (!started && autoAttemptedKey.current === lifecycleKey) autoAttemptedKey.current = null
-      if (retryTimer !== null) window.clearTimeout(retryTimer)
-      if (cancelAutoRecovery.current === stop) cancelAutoRecovery.current = null
-      setAutoRecoveringKey(current => (current === lifecycleKey ? null : current))
-    }
-    cancelAutoRecovery.current = stop
-    const attempt = async (mode: 'automatic' | 'background') => {
-      const authorize =
-        !hardware && (initialRetries === 0 || lastErrorCode.current === 'authorization_required')
-      const success = await refreshBalances(false, authorize, true, mode)
-      if (cancelled) return
-      const retryable =
-        lastErrorCode.current === 'balance_unavailable' ||
-        (retryInBackground && !hardware && lastErrorCode.current === 'authorization_required')
-      const initialDelay = INITIAL_RETRY_DELAYS_MS[initialRetries]
-      const delay = initialDelay ?? (retryInBackground ? BACKGROUND_RETRY_DELAY_MS : undefined)
-      if (success || !retryable || delay === undefined) {
-        stop()
-        return
-      }
-      if (initialDelay !== undefined) initialRetries += 1
-      else setAutoRecoveringKey(null)
-      retryTimer = window.setTimeout(() => {
-        retryTimer = null
-        void attempt(initialDelay === undefined ? 'background' : 'automatic')
-      }, delay)
-    }
-    queueMicrotask(() => {
-      if (cancelled) return
-      started = true
-      setAutoRecoveringKey(lifecycleKey)
-      void attempt('automatic')
-    })
-    return stop
-  }, [
-    active,
-    enabled,
-    hardware,
-    canStartRecovery,
-    Boolean(balances),
-    lifecycleKey,
-    refreshBalances,
-    retryInBackground
-  ])
-
-  const currentFailure =
-    active && enabled && !autoRecovering && failure?.key === lifecycleKey ? failure : null
+  const connecting = openingTab || confidential.connecting
   return {
     balances,
     spendableBalances,
-    settled,
-    loading:
-      active &&
-      enabled &&
-      scope !== null &&
-      (!settled ||
-        connecting ||
-        autoRecovering ||
-        (!balances && autoAttemptedKey.current !== lifecycleKey)),
-    connecting: connecting || autoRecovering,
-    error: currentFailure?.message ?? null,
-    errorCode: currentFailure?.code ?? null,
+    loading: balanceEnabled && (!settled || connecting || (!balances && !confidential.attempted)),
+    connecting,
+    error: connecting ? null : (tabState?.error ?? confidential.failure?.message ?? null),
+    errorCode: connecting
+      ? null
+      : tabState?.error
+        ? 'balance_unavailable'
+        : (confidential.failure?.code ?? null),
     refreshBalances
   }
 }

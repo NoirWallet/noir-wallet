@@ -1,38 +1,264 @@
 import { test } from 'node:test'
 import { expect } from '@playwright/test'
+import { createBalanceTransport } from '../../../src/store/balance/transport.ts'
 import {
   portfolioChainIdsForAutomaticRefresh,
   portfolioChainIdsNeedingRefresh,
-  shouldRefreshPortfolioFromNetwork,
-  refreshPortfolioFromCache
-} from '../../../src/popup/services/portfolio-cache.ts'
+  shouldRefreshPortfolioFromNetwork
+} from '../../../src/core/portfolio/index.ts'
+import { getChainEndpointRuntimeKey } from '../../../src/core/chains/chain-endpoint-settings.ts'
 import {
-  balanceRefreshIsReady,
-  balanceRefreshRequestKey
-} from '../../../src/popup/services/balance-refresh-adapters.ts'
+  createAssetRegistry,
+  createInitialProductChainRegistry,
+  getBundledInitialProductAssetDefinitions
+} from '../../../src/core/chains/registry/index.ts'
+import { buildPortfolioReadModel } from '../../../src/core/portfolio/index.ts'
+import { userEvmAssetToDefinition } from '../../../src/core/chains/user-assets/index.ts'
+import { SOLANA_NETWORKS } from '../../../src/config/networks.ts'
 
-test('keeps balance source requests separate and requires a fresh Confidential projection', () => {
-  const chain = { source: 'chain', chainIds: ['eip155:1', 'near:mainnet'] }
-  const reorderedChain = { source: 'chain', additionalChainIds: ['near:mainnet', 'eip155:1'] }
-  const confidential = { source: 'near-confidential', authorize: false }
-  expect(balanceRefreshRequestKey(chain)).toBe(balanceRefreshRequestKey(reorderedChain))
-  expect(balanceRefreshRequestKey(chain)).not.toBe(balanceRefreshRequestKey(confidential))
-  expect(balanceRefreshRequestKey(confidential)).not.toBe(
-    balanceRefreshRequestKey({ source: 'near-confidential', authorize: true })
+const chainId = 'eip155:1'
+const from = '0x1111111111111111111111111111111111111111'
+const customContract = '0x3333333333333333333333333333333333333333'
+const customAssetId = `${chainId}/erc20:${customContract}`
+
+function customPortfolioEnvelope() {
+  const userAsset = Object.freeze({
+    assetId: customAssetId,
+    chainId,
+    contractAddress: customContract,
+    metadata: { name: 'Example Token', symbol: 'USDC', decimals: 18 },
+    addedAt: 10
+  })
+  const chains = createInitialProductChainRegistry('mainnet')
+  const assets = createAssetRegistry(chains, [
+    ...getBundledInitialProductAssetDefinitions('mainnet'),
+    userEvmAssetToDefinition(userAsset)
+  ])
+  const scope = { keyDomainId: 'key-domain:evm', accountId: 'account:evm' }
+  const model = buildPortfolioReadModel(
+    scope,
+    [
+      {
+        chainAccount: {
+          id: 'chain-account:evm:portfolio',
+          scope: { ...scope, chainId },
+          derivation: { scheme: 'bip44', path: "m/44'/60'/0'/0/0" },
+          identity: { kind: 'account-identifier', value: from },
+          createdAt: 1
+        },
+        status: 'ready',
+        balances: [
+          {
+            assetId: customAssetId,
+            totalRaw: '1000000000000000000',
+            spendableRaw: '1000000000000000000',
+            availableRaw: '1000000000000000000',
+            pendingRaw: '0',
+            updatedAt: 10
+          }
+        ]
+      }
+    ],
+    chains,
+    assets
   )
-  expect(
-    balanceRefreshIsReady(confidential, { confidential: { status: 'ready', freshness: 'stale' } })
-  ).toBe(false)
-  expect(
-    balanceRefreshIsReady(confidential, { confidential: { status: 'ready', freshness: 'fresh' } })
-  ).toBe(true)
+  return { result: { model, userAssets: [userAsset], detectedAssets: [], protocolAssets: [] } }
+}
+
+function solanaProtocolPortfolioEnvelope() {
+  const chainId = SOLANA_NETWORKS.mainnet.chainId
+  const mint = 'EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v'
+  const assetId = `${chainId}/token:${mint}`
+  const protocolAsset = Object.freeze({
+    chainId,
+    namespace: 'token',
+    reference: mint,
+    kind: 'token',
+    metadata: { name: 'USDC', symbol: 'USDC', decimals: 6 },
+    source: 'protocol',
+    verification: 'trusted'
+  })
+  const chains = createInitialProductChainRegistry('mainnet')
+  const assets = createAssetRegistry(chains, [
+    ...getBundledInitialProductAssetDefinitions('mainnet'),
+    protocolAsset
+  ])
+  const scope = { keyDomainId: 'key-domain:solana', accountId: 'account:solana' }
+  const model = buildPortfolioReadModel(
+    scope,
+    [
+      {
+        chainAccount: {
+          id: 'chain-account:solana:portfolio',
+          scope: { ...scope, chainId },
+          derivation: { scheme: 'slip10', path: "m/44'/501'/0'/0'" },
+          identity: {
+            kind: 'account-identifier',
+            value: 'HAgk14JpMQLgt6rVgv7cBQFJWFto5Dqxi472uT3DKpqk'
+          },
+          createdAt: 1
+        },
+        status: 'ready',
+        balances: [
+          {
+            assetId,
+            totalRaw: '2500000',
+            spendableRaw: '2500000',
+            availableRaw: '2500000',
+            pendingRaw: '0',
+            updatedAt: 10
+          }
+        ]
+      }
+    ],
+    chains,
+    assets
+  )
+  return { result: { model, userAssets: [], detectedAssets: [], protocolAssets: [protocolAsset] } }
+}
+
+function evmProtocolPortfolioEnvelope() {
+  const protocolAsset = Object.freeze({
+    chainId,
+    namespace: 'erc20',
+    reference: customContract,
+    kind: 'token',
+    metadata: { name: 'RHEA', symbol: 'RHEA', decimals: 18 },
+    source: 'protocol',
+    verification: 'trusted'
+  })
+  const chains = createInitialProductChainRegistry('mainnet')
+  const assets = createAssetRegistry(chains, [
+    ...getBundledInitialProductAssetDefinitions('mainnet'),
+    protocolAsset
+  ])
+  const scope = { keyDomainId: 'key-domain:evm', accountId: 'account:evm' }
+  const model = buildPortfolioReadModel(
+    scope,
+    [
+      {
+        chainAccount: {
+          id: 'chain-account:evm:portfolio',
+          scope: { ...scope, chainId },
+          derivation: { scheme: 'bip44', path: "m/44'/60'/0'/0/0" },
+          identity: { kind: 'account-identifier', value: from },
+          createdAt: 1
+        },
+        status: 'ready',
+        balances: [
+          {
+            assetId: customAssetId,
+            totalRaw: '0',
+            spendableRaw: '0',
+            availableRaw: '0',
+            pendingRaw: '0',
+            mainRaw: '0',
+            privateRaw: '0',
+            updatedAt: 10
+          }
+        ]
+      }
+    ],
+    chains,
+    assets
+  )
+  return { result: { model, userAssets: [], detectedAssets: [], protocolAssets: [protocolAsset] } }
+}
+
+test('atomically validates a custom Token inventory with its Portfolio model', async () => {
+  const messages = []
+  const client = createBalanceTransport(async message => {
+    messages.push(message)
+    return customPortfolioEnvelope()
+  })
+
+  await expect(client.getPortfolio('refresh')).resolves.toMatchObject({
+    status: 'ready',
+    assets: [
+      {
+        asset: { id: customAssetId },
+        metadata: { name: 'Example Token', symbol: 'USDC', decimals: 18 },
+        balance: { availableRaw: '1000000000000000000' }
+      }
+    ]
+  })
+  await expect(client.getPortfolio('refresh', { forceDiscovery: true })).resolves.toMatchObject({
+    status: 'ready'
+  })
+  await expect(client.getPortfolio('refresh', { chainIds: ['eip155:1'] })).resolves.toMatchObject({
+    status: 'ready'
+  })
+  expect(messages).toEqual([
+    { type: 'GET_PORTFOLIO', action: 'refresh' },
+    { type: 'GET_PORTFOLIO', action: 'refresh', forceDiscovery: true },
+    { type: 'GET_PORTFOLIO', action: 'refresh', chainIds: ['eip155:1'] }
+  ])
+
+  const substituted = customPortfolioEnvelope()
+  substituted.result.userAssets = []
+  const invalid = createBalanceTransport(async () => substituted)
+  await expect(invalid.getPortfolio('read')).rejects.toMatchObject({ code: 'invalid-response' })
 })
 
-test('keeps a cold-cache automatic refresh limited to the selected chain', async () => {
+test('atomically validates protocol Solana Tokens with the Portfolio model', async () => {
+  const envelope = solanaProtocolPortfolioEnvelope()
+  const client = createBalanceTransport(async () => envelope)
+
+  await expect(client.getPortfolio('refresh')).resolves.toMatchObject({
+    status: 'ready',
+    assets: [
+      {
+        metadata: { symbol: 'USDC', decimals: 6 },
+        balance: { availableRaw: '2500000' }
+      }
+    ]
+  })
+
+  const substituted = solanaProtocolPortfolioEnvelope()
+  substituted.result.protocolAssets = []
+  const invalid = createBalanceTransport(async () => substituted)
+  await expect(invalid.getPortfolio('read')).rejects.toMatchObject({ code: 'invalid-response' })
+})
+
+test('atomically validates protocol EVM Tokens with the Portfolio model', async () => {
+  const client = createBalanceTransport(async () => evmProtocolPortfolioEnvelope())
+  await expect(client.getPortfolio('read')).resolves.toMatchObject({
+    status: 'ready',
+    assets: [{ asset: { id: customAssetId }, metadata: { symbol: 'RHEA' } }]
+  })
+
+  const substituted = evmProtocolPortfolioEnvelope()
+  substituted.result.protocolAssets = []
+  const invalid = createBalanceTransport(async () => substituted)
+  await expect(invalid.getPortfolio('read')).rejects.toMatchObject({ code: 'invalid-response' })
+})
+
+const emptyStorage = { get: async () => ({}) }
+
+async function registerScope(walletId, accountId) {
+  const [store, { useSettingsStore }, { useWalletStore }] = await Promise.all([
+    import('../../../src/store/balance/index.ts'),
+    import('../../../src/store/settings-store.ts'),
+    import('../../../src/store/wallet-store.ts')
+  ])
+  const scope = {
+    network: useWalletStore.getState().currentNetwork,
+    walletId,
+    accountId,
+    endpointRuntimeKey: getChainEndpointRuntimeKey(
+      useSettingsStore.getState().chainEndpointSettings
+    )
+  }
+  const key = store.portfolioSnapshotKey(scope)
+  store.getPortfolioSnapshot(key, scope)
+  return { store, key, scope }
+}
+
+test('deduplicates a cold-cache automatic refresh without broadening its selected chains', async () => {
   const previousChrome = globalThis.chrome
   const messages = []
   globalThis.chrome = {
-    storage: { session: { get: async () => ({}), set: async () => {} } },
+    storage: { local: emptyStorage, session: emptyStorage },
     runtime: {
       sendMessage: async message => {
         messages.push(message)
@@ -41,33 +267,193 @@ test('keeps a cold-cache automatic refresh limited to the selected chain', async
     }
   }
   try {
+    const {
+      store: { refreshPortfolioSnapshot },
+      key
+    } = await registerScope('cold-wallet', 'cold-account')
     await expect(
-      refreshPortfolioFromCache(
-        { walletId: 'cold-wallet', accountId: 'cold-account', endpointRuntimeKey: 'cold-swap' },
-        null,
-        { refreshChainIds: ['eip155:1'] }
-      )
-    ).rejects.toThrow('Network unavailable')
-    expect(messages).toHaveLength(1)
-    expect(messages[0]).toMatchObject({
-      action: 'refresh',
-      chainIds: ['eip155:1'],
-      automatic: true,
-      expectedWalletId: 'cold-wallet',
-      expectedAccountId: 'cold-account'
-    })
-    await expect(
-      refreshPortfolioFromCache(
-        { walletId: 'cold-wallet', accountId: 'cold-account', endpointRuntimeKey: 'cold-swap' },
-        null,
-        { refreshChainIds: ['eip155:1'] }
-      )
-    ).rejects.toThrow('Network unavailable')
+      Promise.all([
+        refreshPortfolioSnapshot(key, false, { chainIds: ['eip155:1'] }),
+        refreshPortfolioSnapshot(key, false, { additionalChainIds: ['eip155:1'] })
+      ])
+    ).resolves.toEqual([false, false])
+    expect(messages).toEqual([
+      {
+        type: 'GET_PORTFOLIO',
+        action: 'refresh',
+        chainIds: ['eip155:1'],
+        automatic: true,
+        expectedWalletId: 'cold-wallet',
+        expectedAccountId: 'cold-account'
+      }
+    ])
+    await expect(refreshPortfolioSnapshot(key, false, { chainIds: ['eip155:1'] })).resolves.toBe(
+      false
+    )
     expect(messages).toHaveLength(2)
   } finally {
     if (previousChrome === undefined) delete globalThis.chrome
     else globalThis.chrome = previousChrome
   }
+})
+
+test('shares the automatic Confidential balance failure across subscribers without authorizing hardware', async () => {
+  const previousChrome = globalThis.chrome
+  const messages = []
+  globalThis.chrome = {
+    storage: { local: emptyStorage, session: emptyStorage },
+    runtime: {
+      onMessage: { addListener() {}, removeListener() {} },
+      sendMessage: async message => {
+        messages.push(message)
+        return message.action === 'read'
+          ? { result: { model: null, userAssets: [], detectedAssets: [], protocolAssets: [] } }
+          : {
+              error: 'Shield account requires authorization',
+              balanceErrorCode: 'authorization_required'
+            }
+      }
+    }
+  }
+  const subscriptions = []
+  try {
+    const {
+      store: { getPortfolioSnapshot, refreshConfidentialSnapshot, subscribePortfolioSnapshot },
+      key
+    } = await registerScope('shield-wallet', 'shield-account')
+    const options = { autoRefresh: false, refreshConfidential: false, confidentialAuthorize: false }
+    subscriptions.push(subscribePortfolioSnapshot(key, () => {}, options))
+    subscriptions.push(subscribePortfolioSnapshot(key, () => {}, options))
+    await expect
+      .poll(() => getPortfolioSnapshot(key).confidential.failure)
+      .toEqual({
+        message: 'Shield account requires authorization',
+        code: 'authorization_required'
+      })
+    expect(messages.filter(message => message.action === 'refresh')).toEqual([
+      {
+        type: 'GET_PORTFOLIO',
+        action: 'refresh',
+        channel: 'confidential',
+        authorize: false,
+        automatic: true,
+        expectedWalletId: 'shield-wallet',
+        expectedAccountId: 'shield-account'
+      }
+    ])
+    await expect(refreshConfidentialSnapshot(key, { authorize: true })).resolves.toBe(false)
+    expect(messages.at(-1)).toMatchObject({
+      channel: 'confidential',
+      authorize: true,
+      automatic: false
+    })
+  } finally {
+    subscriptions.forEach(unsubscribe => unsubscribe())
+    if (previousChrome === undefined) delete globalThis.chrome
+    else globalThis.chrome = previousChrome
+  }
+})
+
+test('Bitcoin consumers share reads and reject stale or unrelated balance notifications', async t => {
+  const previousChrome = globalThis.chrome
+  const listeners = new Set()
+  let activeAddressType = 'p2wpkh'
+  let unblockRead
+  let deferRead = false
+  const catalog = () => ({
+    result: {
+      walletId: 'bitcoin-wallet',
+      accountId: 'bitcoin-account',
+      accountIndex: 0,
+      accountDerivationPath: "m/84'/0'/0'/0/0",
+      chainId: 'bip122:000000000019d6689c085ae165831e93',
+      updatedAt: 123,
+      activeAddressType,
+      confirmedRaw: '0',
+      availableRaw: '0',
+      pendingRaw: '0',
+      addresses: []
+    }
+  })
+  const sendMessage = t.mock.fn(async message => {
+    if (message.type === 'SET_ACTIVE_BITCOIN_ADDRESS_TYPE') activeAddressType = message.addressType
+    const snapshot = catalog()
+    if (deferRead && message.type === 'GET_BITCOIN_ADDRESS_BALANCES') {
+      deferRead = false
+      await new Promise(resolve => {
+        unblockRead = resolve
+      })
+    }
+    return snapshot
+  })
+  const extensionId = 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa'
+  globalThis.chrome = {
+    storage: { local: emptyStorage, session: emptyStorage },
+    runtime: {
+      id: extensionId,
+      onMessage: {
+        addListener: listener => listeners.add(listener),
+        removeListener: listener => listeners.delete(listener)
+      },
+      sendMessage
+    }
+  }
+  t.after(() => {
+    if (previousChrome === undefined) delete globalThis.chrome
+    else globalThis.chrome = previousChrome
+  })
+  const { store, scope } = await registerScope('bitcoin-wallet', 'bitcoin-account')
+  const detailUpdates = []
+  const sendUpdates = []
+  const unsubscribeDetail = store.subscribeBitcoinBalance(scope, () => {
+    detailUpdates.push(store.getBitcoinBalance(scope)?.activeAddressType)
+  })
+  const unsubscribeSend = store.subscribeBitcoinBalance(scope, () => {
+    sendUpdates.push(store.getBitcoinBalance(scope)?.activeAddressType)
+  })
+  const serviceWorker = {
+    id: extensionId,
+    url: `chrome-extension://${extensionId}/service-worker-loader.js`
+  }
+  const update = {
+    type: 'PORTFOLIO_UPDATED',
+    walletId: 'bitcoin-wallet',
+    accountId: 'bitcoin-account',
+    network: scope.network,
+    channel: 'bitcoin',
+    epoch: 1,
+    revision: 1
+  }
+  const dispatch = (message, sender = serviceWorker) => {
+    for (const listener of listeners) listener(message, sender)
+  }
+  try {
+    await expect.poll(() => sendUpdates).toEqual(['p2wpkh'])
+    expect(sendMessage.mock.callCount()).toBe(1)
+    dispatch(update, { ...serviceWorker, url: `chrome-extension://${extensionId}/index.html` })
+    dispatch({ ...update, accountId: 'other-account' })
+    dispatch({ ...update, network: scope.network === 'mainnet' ? 'testnet' : 'mainnet' })
+    dispatch({ ...update, channel: 'confidential' })
+    await Promise.resolve()
+    expect(sendMessage.mock.callCount()).toBe(1)
+
+    deferRead = true
+    dispatch(update)
+    dispatch(update)
+    await expect.poll(() => Boolean(unblockRead)).toBe(true)
+    expect(sendMessage.mock.callCount()).toBe(2)
+    await store.setBitcoinBalanceAddressType(scope, 'p2tr')
+    unblockRead()
+    await expect.poll(() => sendMessage.mock.callCount()).toBe(4)
+    expect(detailUpdates).toEqual(sendUpdates)
+    expect(sendUpdates[0]).toBe('p2wpkh')
+    expect(sendUpdates.slice(1)).toEqual(expect.arrayContaining(['p2tr']))
+    expect(sendUpdates.slice(1)).not.toContain('p2wpkh')
+  } finally {
+    unsubscribeDetail()
+    unsubscribeSend()
+  }
+  expect(listeners.size).toBe(0)
 })
 
 function model({ family = 'evm', status = 'ready', freshness = 'fresh', updatedAt = 9_500 } = {}) {

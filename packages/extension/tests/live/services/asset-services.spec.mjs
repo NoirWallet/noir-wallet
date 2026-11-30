@@ -4,7 +4,7 @@ import {
   DexScreenerMarketChangeService,
   OneClickAssetPriceService
 } from '../../../src/infrastructure/prices/index.ts'
-import { mergeAssetMarketChanges } from '../../../src/background/asset-prices.ts'
+import { mergeAssetMarketChanges } from '../../../src/store/price/sources.ts'
 import {
   createPriceMappings,
   createMarketMappings,

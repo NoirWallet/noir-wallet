@@ -14,7 +14,7 @@ import {
   PortfolioCoordinatorError,
   UnifiedPortfolioCoordinator
 } from '../../../src/infrastructure/portfolio/index.ts'
-import { isPortfolioModelForScope } from '../../../src/popup/services/portfolio-cache.ts'
+import { isPortfolioModelForScope } from '../../../src/popup/services/portfolio-presentation.ts'
 import { parsePortfolioReadModel } from '../../../src/core/portfolio/index.ts'
 import { getChainEndpointRuntimeKey } from '../../../src/core/chains/chain-endpoint-settings.ts'
 
@@ -319,7 +319,7 @@ test.describe('Unified active Portfolio coordinator', () => {
         portfolioSnapshotKey,
         readPortfolioSnapshot,
         refreshPortfolioSnapshot
-      } = await import('../../../src/popup/services/portfolio-snapshot-store.ts')
+      } = await import('../../../src/store/balance/index.ts')
       const scope = {
         network: 'mainnet',
         walletId: keyDomainId,

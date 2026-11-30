@@ -1,7 +1,7 @@
 import { isZcashHardwareKeySource } from '@/core/wallet/hardware-wallet-data'
-import { useState, useCallback } from 'react'
-import { useRef } from 'react'
+import { useState, useCallback, useRef } from 'react'
 import { useAccountDataStore, buildAccountKey } from '@/store/account-data-store'
+import { readActiveZcashBalance } from '@/store/balance'
 import { useTransactionResultStore } from '@/store/transaction-result-store'
 import { useWalletStore } from '@/store/wallet-store'
 import { useNavigate } from '../provider/Router'
@@ -54,7 +54,7 @@ export function useShieldFunds(pageId: string): UseShieldFundsResult {
   const handleShieldFunds = useCallback(() => {
     if (isShielding) return
     sheetRevision.current += 1
-    const balance = useAccountDataStore.getState().getCurrentBalance()
+    const balance = readActiveZcashBalance()
     setSheetBalance(getShieldableTransparentBalance(balance))
     setSheetOpen(true)
   }, [isShielding])
@@ -128,11 +128,9 @@ export function useShieldFunds(pageId: string): UseShieldFundsResult {
           if (revision === sheetRevision.current) setFeeRefreshRevision(value => value + 1)
           return
         }
-        const currentBalance = getShieldableTransparentBalance(
-          useAccountDataStore.getState().getCurrentBalance()
-        )
-        if (currentBalance !== sheetBalance) {
-          setSheetBalance(currentBalance)
+        const transparentBalance = getShieldableTransparentBalance(readActiveZcashBalance())
+        if (transparentBalance !== sheetBalance) {
+          setSheetBalance(transparentBalance)
           setFeeRefreshRevision(value => value + 1)
           return
         }
@@ -144,9 +142,6 @@ export function useShieldFunds(pageId: string): UseShieldFundsResult {
         const currentWalletId = walletStore.currentWalletId
         const currentAccountId = walletStore.currentAccountId
         const currentAccount = walletStore.getCurrentAccount()
-
-        const balance = accountDataStore.getCurrentBalance()
-        const transparentBalance = getShieldableTransparentBalance(balance)
 
         if (!hasEnoughTransparentBalanceToShield(transparentBalance)) {
           setResult(

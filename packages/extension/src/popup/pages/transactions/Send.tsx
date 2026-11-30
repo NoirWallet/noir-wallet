@@ -20,7 +20,6 @@ import { ZcashFundingBadge } from '@/popup/components/zcash/ZcashFundingBadge'
 import type { EvmTransferSubmission } from '@/popup/services/evm-wallet-client'
 import { useNavigate } from '@/popup/provider/Router'
 import { useWalletStore } from '@/store/wallet-store'
-import { useAccountDataStore } from '@/store/account-data-store'
 import {
   getFundingSourceOptions,
   getFundingSourceUnavailableReason,
@@ -60,8 +59,9 @@ import { useActiveAccountNetworks } from '@/popup/hooks/useActiveAccountNetworks
 import { useSettingsStore } from '@/store/settings-store'
 import { getChainEndpointRuntimeKey } from '@/core/chains/chain-endpoint-settings'
 import { getZcashChainId } from '@/core/chains/registry'
-import { usePortfolioSnapshot } from '@/popup/hooks/usePortfolioSnapshot'
-import { assetPriceClient } from '@/popup/services/asset-price-client'
+import { useWalletAssets } from '@/popup/hooks/useWalletAssets'
+import { useZcashBalance } from '@/popup/hooks/usePortfolioSnapshot'
+import { selectZcashUsdPrice } from '@/popup/hooks/useAssetPrices'
 import { offerSaveRecipient } from '@/popup/services/save-recipient-prompt'
 import {
   buildSendAssetSelectionModel,
@@ -70,7 +70,7 @@ import {
   type SendAsset
 } from '@/popup/services/send-asset-order'
 import { isSelectableChainFamily } from '@/popup/services/chain-selection-availability'
-import { isPortfolioModelForScope } from '@/popup/services/portfolio-cache'
+import { isPortfolioModelForScope } from '@/popup/services/portfolio-presentation'
 import { parsePublicPrivateEvmSendDraft } from '@/popup/services/evm-send-validation'
 import { resolveEffectiveActiveAccountIdentity } from '@/popup/lib/effective-active-account'
 import {
@@ -593,18 +593,12 @@ function SendAssetFlow() {
   const currentNetwork = useWalletStore(state => state.currentNetwork)
   const currentWalletId = useWalletStore(state => state.currentWalletId)
   const currentAccountId = useWalletStore(state => state.currentAccountId)
-  const zecPrice = useWalletStore(state => state.zecPrice)
   const chainEndpointRuntimeKey = useSettingsStore(state =>
     getChainEndpointRuntimeKey(state.chainEndpointSettings)
   )
-  const zcashBalance = useAccountDataStore(state => state.getCurrentBalance())
   const currentWallet = useWalletStore(state => state.getCurrentWallet())
   const currentAccount = useWalletStore(state => state.getCurrentAccount())
   const appliedRequestedAssetRef = useRef<string | null>(null)
-  const [assetPriceSnapshot, setAssetPriceSnapshot] = useState<{
-    scopeKey: string
-    value: AssetPriceReadModel | null
-  } | null>(null)
   const [selectionSnapshot, setSelectionSnapshot] = useState<{
     scopeKey: string
     entryKey: string
@@ -665,14 +659,6 @@ function SendAssetFlow() {
         : undefined
       : storageV2Account.walletSource.kind
     : currentWallet?.keySource
-  const zcashSources = useMemo(
-    () => getFundingSourceOptions(zcashBalance, currentAccount?.addresses ?? {}, zcashKeySource),
-    [zcashBalance, currentAccount?.addresses, zcashKeySource]
-  )
-  const defaultZcashFundingSource: FundingSource =
-    zcashSources.find(source => source.type === 'transparent' && !source.disabledReason)?.type ??
-    zcashSources.find(source => !source.disabledReason)?.type ??
-    (getFundingSourceUnavailableReason(zcashKeySource, 'transparent') ? 'shielded' : 'transparent')
   const zcashEnabled =
     !contextChanging &&
     (storageV2Account?.networks.some(network => network.chain.family === 'zcash') ??
@@ -692,8 +678,19 @@ function SendAssetFlow() {
     model,
     status: loadStatus,
     refresh,
-    readLatest
-  } = usePortfolioSnapshot(effectiveWalletId, effectiveAccountId)
+    readLatest,
+    prices: assetPrices
+  } = useWalletAssets(effectiveWalletId, effectiveAccountId)
+  const zcashBalance = useZcashBalance(currentNetwork, effectiveWalletId, effectiveAccountId)
+  const zecPrice = selectZcashUsdPrice(assetPrices, currentNetwork)
+  const zcashSources = useMemo(
+    () => getFundingSourceOptions(zcashBalance, currentAccount?.addresses ?? {}, zcashKeySource),
+    [zcashBalance, currentAccount?.addresses, zcashKeySource]
+  )
+  const defaultZcashFundingSource: FundingSource =
+    zcashSources.find(source => source.type === 'transparent' && !source.disabledReason)?.type ??
+    zcashSources.find(source => !source.disabledReason)?.type ??
+    (getFundingSourceUnavailableReason(zcashKeySource, 'transparent') ? 'shielded' : 'transparent')
   const accountLoading =
     !storageV2Account && !accountCatalogError && (accountCatalogLoading || contextChanging)
   const entryScope = location.state as {
@@ -749,7 +746,6 @@ function SendAssetFlow() {
   const activeCrossChainSend = crossChainSession?.key === sendEntryKey ? crossChainSession : null
   const navigationSnapshot = location.state as {
     initialPortfolio?: PortfolioReadModel | null
-    initialPrices?: AssetPriceReadModel | null
     walletId?: string | null
     accountId?: string | null
     network?: string
@@ -925,34 +921,10 @@ function SendAssetFlow() {
     : !entryScopeValid
       ? () => navigate(shieldActive ? '/?domain=shield' : '/', { replace: true })
       : goBack
-  const initialPortfolio =
-    navigationSnapshot?.walletId === effectiveWalletId &&
-    navigationSnapshot?.accountId === effectiveAccountId &&
-    navigationSnapshot?.network === currentNetwork &&
-    navigationSnapshot?.endpointRuntimeKey === chainEndpointRuntimeKey &&
-    isPortfolioModelForScope(
-      navigationSnapshot?.initialPortfolio ?? null,
-      effectiveWalletId,
-      effectiveAccountId
-    )
-      ? navigationSnapshot.initialPortfolio
-      : null
   const visibleModel = model
   const loadingSendAssets = accountLoading || loadStatus === 'loading'
   const sendAssetsError =
     !loadingSendAssets && !visibleModel && (loadStatus === 'error' || !effectiveAccount)
-  const initialPrices =
-    initialPortfolio && navigationSnapshot?.initialPrices?.status !== 'error'
-      ? (navigationSnapshot?.initialPrices ?? null)
-      : null
-  const cachedPrices = assetPriceSnapshot?.scopeKey === scopeKey ? assetPriceSnapshot.value : null
-  const assetPrices =
-    cachedPrices &&
-    (!initialPrices ||
-      (cachedPrices.fetchedAt >= initialPrices.fetchedAt &&
-        cachedPrices.quotes.length >= initialPrices.quotes.length))
-      ? cachedPrices
-      : initialPrices
   const availableShieldProviders: ShieldProvider[] = [
     ...(confidentialEnabled ? (['near-confidential'] as const) : []),
     ...(shieldedZcashAvailable ? (['zcash-shield'] as const) : [])
@@ -976,20 +948,6 @@ function SendAssetFlow() {
     setSubmission(null)
     setAssetPickerState(null)
   }, [effectiveWalletId, effectiveAccountId, chainEndpointRuntimeKey])
-
-  useEffect(() => {
-    let cancelled = false
-    void assetPriceClient
-      .getPrices('read')
-      .then(prices => {
-        if (!cancelled && prices && prices.status !== 'error' && prices.quotes.length > 0)
-          setAssetPriceSnapshot({ scopeKey, value: prices })
-      })
-      .catch(() => {})
-    return () => {
-      cancelled = true
-    }
-  }, [scopeKey])
 
   const assets = useMemo<readonly SendAsset[]>(() => {
     if (!visibleModel) return []

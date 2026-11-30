@@ -48,6 +48,7 @@ import { formatLogError } from '@/lib/log-format'
 import { logger } from '@/lib/logger'
 import { useAccountDataStore } from '@/store/account-data-store'
 import { useWalletStore } from '@/store/wallet-store'
+import { notifyBalanceChanged } from '@/store/balance/updates'
 import { createBackgroundBitcoinPortfolioCoordinator } from './bitcoin-transfer'
 import { credentialSession } from './credential-session'
 import { markWalletNeedsCatchUp } from './tx-sync'
@@ -189,13 +190,7 @@ export function createBackgroundPortfolioCoordinator(
     },
     onBackgroundBitcoinRefreshSettled: source => {
       if (!source) return
-      void chrome.runtime
-        .sendMessage({
-          type: 'PORTFOLIO_UPDATED',
-          walletId: source.chainAccount.scope.keyDomainId,
-          accountId: source.chainAccount.scope.accountId
-        })
-        .catch(() => {})
+      void notifyBalanceChanged(source.chainAccount.scope, 'bitcoin')
     },
     readZcashState: scope => {
       const wallet = useWalletStore.getState()
@@ -314,13 +309,7 @@ export function createBackgroundPortfolioCoordinator(
       )
     },
     onUpdated: model => {
-      void chrome.runtime
-        .sendMessage({
-          type: 'PORTFOLIO_UPDATED',
-          walletId: model.scope.keyDomainId,
-          accountId: model.scope.accountId
-        })
-        .catch(() => {})
+      void notifyBalanceChanged(model.scope)
     },
     onDispose: () => {
       runtimeActive = false
