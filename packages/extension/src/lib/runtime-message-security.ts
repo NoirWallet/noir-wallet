@@ -668,7 +668,11 @@ const TRUSTED_RUNTIME_SCHEMAS: Readonly<Record<string, RuntimeMessageSchema>> = 
   GET_BITCOIN_WALLET_IDENTITY: {},
   REFRESH_ASSET_PRICES: {
     required: { network: value => value === 'mainnet' || value === 'testnet' },
-    optional: { assetId: isShortString }
+    optional: {
+      assetId: isShortString,
+      swapTokenDecimals: value =>
+        typeof value === 'number' && Number.isInteger(value) && value >= 0 && value <= 255
+    }
   },
   GET_TOKEN_CONTRACT_ICON: {
     required: {

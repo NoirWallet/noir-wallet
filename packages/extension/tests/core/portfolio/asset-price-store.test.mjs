@@ -14,12 +14,16 @@ import {
   getAssetPriceCacheStorageKey
 } from '../../../src/infrastructure/prices/chrome-asset-price-cache-scope.ts'
 import { AssetPriceClient } from '../../../src/store/price/index.ts'
+import { readDefiLlamaSwapPrice } from '../../../src/infrastructure/prices/defi-llama-swap-price.ts'
 
 globalThis.__ENABLED_CHAIN_FEATURE_FLAGS__ = ['chain.zcash', 'chain.evm']
 
 const NOW = Date.parse('2026-11-26T00:00:00Z')
 const BASE_ETH = 'eip155:8453/slip44:60'
 const ETH = 'eip155:1/slip44:60'
+const TOWNS_ADDRESS = '0x00000000a22c618fd6b4d7e9a335c4b96b189a38'
+const TOWNS = `eip155:8453/erc20:${TOWNS_ADDRESS}`
+const TOWNS_KEY = `base:${TOWNS_ADDRESS}`
 
 function market(priceUsd, sourceUpdatedAt = NOW) {
   return {
@@ -86,6 +90,67 @@ test('bounds catalog quotes by newest observation and marks expired or omitted p
   expect(findAssetPrice(snapshot, ETH)?.priceUsd).toBe('190')
   expect(findAssetPrice(snapshot, current.at(-1).assetId)?.priceUsd).toBe('20')
   expect(snapshot.missingAssetIds).toEqual([expired.assetId, stale.assetId])
+})
+
+test('coalesces selected-token lookups, preserves primary prices, and expires the fallback', async () => {
+  let now = NOW
+  let requests = 0
+  const store = new AssetPriceStore('mainnet', {
+    now: () => now,
+    createSources: () => ({
+      readCached: async () => market('200'),
+      refresh: async () => market('200')
+    }),
+    readSwapPrice: (assetId, decimals, clock) =>
+      readDefiLlamaSwapPrice(assetId, decimals, clock, async () => {
+        requests++
+        return Response.json({
+          coins: {
+            [TOWNS_KEY]: { decimals: 18, price: 0.0009, confidence: 0.99, timestamp: NOW / 1000 }
+          }
+        })
+      })
+  })
+  await store.readCached()
+  await store.refreshSwapPrice(ETH, 18)
+  expect(requests).toBe(0)
+
+  const results = await Promise.all([
+    store.refreshSwapPrice(TOWNS, 18),
+    store.refreshSwapPrice(TOWNS, 18)
+  ])
+  for (const model of results) {
+    const quote = findAssetPrice(model, TOWNS)
+    expect(quote?.priceUsd).toBe('0.0009')
+    expect(isFreshWalletAssetPrice(quote, now)).toBe(false)
+  }
+  await store.refreshSwapPrice(TOWNS, 18)
+  expect(requests).toBe(1)
+  expect(findAssetPrice(await store.refresh(), TOWNS)?.priceUsd).toBe('0.0009')
+  now += ASSET_PRICE_EXPIRES_MS + 1
+  expect(findAssetPrice(await store.readCached(), TOWNS)).toBeNull()
+})
+
+test('rejects selected-token prices with the wrong identity, decimals, confidence, or timestamp', async () => {
+  const row = { decimals: 18, price: 0.0009, confidence: 0.99, timestamp: NOW / 1000 }
+  for (const coins of [
+    { [`ethereum:${TOWNS_ADDRESS}`]: row },
+    { [TOWNS_KEY]: { ...row, decimals: 6 } },
+    { [TOWNS_KEY]: { ...row, confidence: 0.3 } },
+    { [TOWNS_KEY]: { ...row, timestamp: (NOW - ASSET_PRICE_EXPIRES_MS) / 1000 - 1 } }
+  ]) {
+    const quote = await readDefiLlamaSwapPrice(
+      TOWNS,
+      18,
+      () => NOW,
+      async (url, options) => {
+        expect(new URL(url).pathname).toBe(`/prices/current/${TOWNS_KEY}`)
+        expect(options.credentials).toBe('omit')
+        return Response.json({ coins })
+      }
+    )
+    expect(quote).toBeNull()
+  }
 })
 
 test('hydrates a new generation while an obsolete refresh is still pending', async () => {

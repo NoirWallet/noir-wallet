@@ -6,6 +6,7 @@ export const ASSET_PRICE_QUOTE_SOURCES = Object.freeze({
   dexScreener: 'dex-screener',
   oneClick: 'near-intents-1click',
   fourMeme: 'four-meme',
+  defiLlama: 'defi-llama',
   confidentialCatalog: 'confidential-catalog'
 } as const)
 export const ASSET_MARKET_CHANGE_SOURCES = Object.freeze({
@@ -83,6 +84,7 @@ export function isFreshWalletAssetPrice(
   if (
     !quote ||
     quote.freshness !== 'fresh' ||
+    quote.source === ASSET_PRICE_QUOTE_SOURCES.defiLlama ||
     quote.source === ASSET_PRICE_QUOTE_SOURCES.confidentialCatalog
   )
     return false
@@ -143,6 +145,7 @@ function readQuote(value: unknown): AssetPriceQuote {
     (value.source !== ASSET_PRICE_QUOTE_SOURCES.dexScreener &&
       value.source !== ASSET_PRICE_QUOTE_SOURCES.oneClick &&
       value.source !== ASSET_PRICE_QUOTE_SOURCES.fourMeme &&
+      value.source !== ASSET_PRICE_QUOTE_SOURCES.defiLlama &&
       value.source !== ASSET_PRICE_QUOTE_SOURCES.confidentialCatalog) ||
     typeof value.priceUsd !== 'string' ||
     !DECIMAL_PRICE_PATTERN.test(value.priceUsd) ||

@@ -4320,13 +4320,17 @@ const handleRuntimeMessage: Parameters<typeof chrome.runtime.onMessage.addListen
 
   if (message.type === 'REFRESH_ASSET_PRICES') {
     void runtimeNetworkReady
-      .then(network =>
-        message.network === network
-          ? refreshAssetPrices(
-              typeof message.assetId === 'string' ? parseAssetId(message.assetId).id : undefined
-            )
-          : null
-      )
+      .then(async network => {
+        if (message.network !== network) return null
+        const assetId =
+          typeof message.assetId === 'string' ? parseAssetId(message.assetId).id : undefined
+        if (typeof message.swapTokenDecimals === 'number') {
+          return assetId
+            ? (await assetPriceStore).refreshSwapPrice(assetId, message.swapTokenDecimals)
+            : null
+        }
+        return refreshAssetPrices(assetId)
+      })
       .then(result => sendResponse({ result }))
       .catch(() => sendResponse({ result: null }))
     return true
