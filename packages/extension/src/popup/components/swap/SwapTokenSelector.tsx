@@ -337,6 +337,7 @@ export function SwapTokenSelector({
     const displayPrices = new Map<string, string>()
     const zecAssetId = resolveRheaSwapCanonicalAssetId(ZEC_ZCASH_ASSET, network)
     for (const token of resolvedItems.tokens) {
+      if (!balances.has(token.assetId)) continue
       const evmChainId = /^[1-9]\d*$/.test(token.rheaChainId) ? `eip155:${token.rheaChainId}` : null
       const assetId = isZecToken(token)
         ? zecAssetId
@@ -357,7 +358,7 @@ export function SwapTokenSelector({
       if (price) displayPrices.set(swapTokenKey(token), price.priceUsd)
     }
     return displayPrices
-  }, [network, prices, resolvedItems.tokens, scopedAccountPortfolio])
+  }, [balances, network, prices, resolvedItems.tokens, scopedAccountPortfolio])
   const defaultTokens = useMemo(
     () =>
       resolvedItems.tokens.filter(
