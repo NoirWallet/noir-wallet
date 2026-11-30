@@ -1,6 +1,14 @@
 {
   "schemaVersion": 1,
   "releases": {
+    "2.1.4": {
+      "notifyUpdate": false,
+      "changes": [
+        "Load supported Swap token lists and icons from a new catalog service.",
+        "Load NEAR Confidential Shield balances automatically on Home after importing a software wallet.",
+        "Find your Zcash birthday date and block height in Zcash settings from Account Details."
+      ]
+    },
     "2.1.3": {
       "notifyUpdate": false,
       "changes": [

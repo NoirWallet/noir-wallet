@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect } from 'react'
 import { Icon } from '@iconify/react'
 import type { PortfolioReadModel } from '@/core/portfolio'
 import { supportsEvmPrivateExecution } from '@/core/chains/evm'
@@ -6,23 +6,13 @@ import { getShieldTransferChainIds } from '@/popup/services/shield-transfer'
 import type { AccountNetworksView } from '@/popup/services/account-networks-client'
 import { PortfolioShell } from './PortfolioShell'
 import { resolvePortfolioChainSelection } from '@/popup/services/portfolio-presentation'
-import { withNearConfidentialZecChain } from '@/popup/services/near-confidential-holdings'
+import { isPortfolioModelForScope, needsPortfolioBalanceRecovery } from '@/core/portfolio/recovery'
+import { withNearConfidentialZecChain } from '@/core/portfolio/near-confidential-holdings'
 import type { AssetPriceReadModel } from '@/core/prices'
 import { ListSkeleton } from '../ui/skeleton'
 import { useSettingsStore } from '@/store/settings-store'
 import { useWalletStore } from '@/store/wallet-store'
-import {
-  getPortfolioRecoveryDelayMs,
-  hasPortfolioBalanceRefreshIssue
-} from '@/popup/services/portfolio-recovery'
-import {
-  hasRetryablePortfolioPriceGap,
-  summarizePortfolioFiat
-} from '@/popup/services/portfolio-prices'
-import {
-  isPortfolioModelForScope,
-  shouldRefreshPortfolioFromNetwork
-} from '@/popup/services/portfolio-cache'
+import { needsPortfolioPriceRecovery } from '@/core/portfolio/portfolio-fiat'
 import { projectPortfolioForDomain, type AssetDomain } from '@/popup/services/asset-domains'
 
 const FAST_TRANSACTION_RECHECK_INTERVAL_MS = 5_000
@@ -40,7 +30,6 @@ export interface MultichainPortfolioPanelProps {
   priceStatus?: 'loading' | 'ready' | 'error'
   balancesHidden?: boolean
   onRefresh: (forceDiscovery?: boolean) => Promise<void>
-  onRetryPrices?: () => Promise<void>
   onSelectAsset?: (assetId: string) => void
   onSelectConfidentialAsset?: (tokenId: string) => void
   onManageTokens?: () => void
@@ -80,7 +69,6 @@ export function MultichainPortfolioPanel({
   priceStatus,
   balancesHidden,
   onRefresh: load,
-  onRetryPrices,
   onSelectAsset,
   onSelectConfidentialAsset,
   onManageTokens,
@@ -101,7 +89,6 @@ export function MultichainPortfolioPanel({
   const setPortfolioChainListExpanded = useSettingsStore(
     state => state.setPortfolioChainListExpanded
   )
-  const [recoveryAttempt, setRecoveryAttempt] = useState(0)
 
   useEffect(() => {
     if (!walletId || !accountId) return
@@ -151,49 +138,8 @@ export function MultichainPortfolioPanel({
     persistedChainSelection,
     __ENABLED_CHAIN_FEATURE_FLAGS__
   )
-  const balanceRecoveryNeeded =
-    status === 'error' ||
-    (visibleModel !== null &&
-      hasPortfolioBalanceRefreshIssue(visibleModel.chains) &&
-      shouldRefreshPortfolioFromNetwork(visibleModel))
-  const priceRecoveryNeeded =
-    visibleModel !== null &&
-    (priceStatus === 'error' ||
-      prices?.status === 'error' ||
-      hasRetryablePortfolioPriceGap(visibleModel, prices) ||
-      summarizePortfolioFiat(visibleModel, prices).staleAssetCount > 0)
-  const recoveryNeeded = balanceRecoveryNeeded || priceRecoveryNeeded
-
-  useEffect(() => {
-    if (!recoveryNeeded) {
-      setRecoveryAttempt(0)
-      return
-    }
-    if (!walletId || !accountId || status === 'loading' || priceStatus === 'loading') return
-    if (!balanceRecoveryNeeded && !onRetryPrices) return
-
-    let active = true
-    const timer = window.setTimeout(() => {
-      if (!active) return
-      setRecoveryAttempt(current => current + 1)
-      const operation = balanceRecoveryNeeded ? load() : onRetryPrices?.()
-      void Promise.resolve(operation).catch(() => {})
-    }, getPortfolioRecoveryDelayMs(recoveryAttempt))
-    return () => {
-      active = false
-      window.clearTimeout(timer)
-    }
-  }, [
-    accountId,
-    balanceRecoveryNeeded,
-    load,
-    onRetryPrices,
-    priceStatus,
-    recoveryAttempt,
-    recoveryNeeded,
-    status,
-    walletId
-  ])
+  const balanceRecoveryNeeded = needsPortfolioBalanceRecovery(visibleModel, status)
+  const recoveryNeeded = balanceRecoveryNeeded || needsPortfolioPriceRecovery(visibleModel, prices)
 
   if (!visibleModel && (accountLoading || status === 'loading')) {
     return <ListSkeleton rows={3} label="Loading portfolio" className="px-5 py-3" />

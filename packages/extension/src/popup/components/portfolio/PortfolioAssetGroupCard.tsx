@@ -21,7 +21,7 @@ import {
   resolvePortfolioAssetIconUrl
 } from '@/popup/services/portfolio-token-swap-icon'
 import { BalanceHelp } from '@/popup/components/transaction/BalanceHelp'
-import { getPortfolioAssetUsdValue } from '@/popup/services/portfolio-prices'
+import { getPortfolioAssetUsdValue } from '@/core/portfolio/portfolio-fiat'
 import { formatDisplayAmount } from '@/popup/services/portfolio-format'
 import { Skeleton } from '@/popup/components/ui/skeleton'
 import {
@@ -35,7 +35,7 @@ import type { AssetDomain } from '@/popup/services/asset-domains'
 import {
   addNearConfidentialZecFiat,
   type NearConfidentialZecRow
-} from '@/popup/services/near-confidential-holdings'
+} from '@/core/portfolio/near-confidential-holdings'
 import { ZcashFundingBadge } from '@/popup/components/zcash/ZcashFundingBadge'
 import { Tooltip } from '@/popup/components/ui/tooltip'
 

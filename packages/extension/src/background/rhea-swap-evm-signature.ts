@@ -1,5 +1,5 @@
 import { writeLocalActivity } from '@/infrastructure/persistence/repositories/local-activity'
-import type { RheaSwapService } from '@/core/services/rhea-swap'
+import type { RheaSwapService } from './rhea-swap-service'
 import type {
   RheaSwapEvmSignatureReview,
   RheaSwapSignedOrderResult

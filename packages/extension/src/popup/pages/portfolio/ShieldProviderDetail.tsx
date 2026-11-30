@@ -2,19 +2,17 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useLocation, useSearchParams } from 'react-router-dom'
 import { Icon } from '@iconify/react'
 import type { ActivityItem } from '@/core/activity'
-import type { AssetPriceReadModel } from '@/core/prices'
 import { useWalletStore } from '@/store/wallet-store'
 import { useAccountDataStore } from '@/store/account-data-store'
 import Big from '@/lib/big'
 import { useSettingsStore } from '@/store/settings-store'
 import { useActiveAccountNetworks } from '@/popup/hooks/useActiveAccountNetworks'
-import { useHomePortfolio } from '@/popup/hooks/useHomePortfolio'
+import { useWalletAssets } from '@/popup/hooks/useWalletAssets'
 import { useShieldBalances } from '@/popup/hooks/useShieldBalances'
 import { resolveEffectiveActiveAccountIdentity } from '@/popup/lib/effective-active-account'
 import { useNavigate } from '@/popup/provider/Router'
 import { WalletActionIcon } from '@/popup/components/portfolio/WalletActionIcon'
 import { WalletActionButton } from '@/popup/components/portfolio/WalletActionButton'
-import { assetPriceClient } from '@/popup/services/asset-price-client'
 import { useSwapTokenCatalog } from '@/popup/hooks/useSwapTokenCatalog'
 import { resolveManagedIntentsCatalog } from '@/popup/services/intents-asset-manager-client'
 import {
@@ -24,7 +22,7 @@ import {
 import {
   getConfidentialWalletDetailAssetId,
   summarizeNearConfidentialHoldings
-} from '@/popup/services/near-confidential-holdings'
+} from '@/core/portfolio/near-confidential-holdings'
 import { getShieldTransferChainIds } from '@/popup/services/shield-transfer'
 import { buildShieldProviderGroups, type ShieldProvider } from '@/popup/services/asset-domains'
 import { NearConfidentialHoldingRow } from '@/popup/components/portfolio/NearConfidentialHoldingRow'
@@ -97,9 +95,11 @@ function ShieldProviderContent() {
       }
     : undefined
   const scopeKey = `${currentNetwork}:${account?.walletId ?? ''}:${account?.accountId ?? ''}`
-  const { model, status } = useHomePortfolio(account?.walletId ?? null, account?.accountId ?? null)
-  const [prices, setPrices] = useState<AssetPriceReadModel | null>(null)
-  const [pricesLoading, setPricesLoading] = useState(true)
+  const { model, status, prices } = useWalletAssets(
+    account?.walletId ?? null,
+    account?.accountId ?? null
+  )
+  const pricesLoading = prices === null
   const directoryTokens = useSwapTokenCatalog(provider === 'near-confidential')
   const [detailTab, setDetailTab] = useState<'assets' | 'activity'>('assets')
   const appliedAssetSelection = useRef<string | null>(null)
@@ -110,25 +110,6 @@ function ShieldProviderContent() {
   const balancesHidden = useSettingsStore(state => state.balancesHidden)
   const hasZcashAccount =
     activeAccount?.networks.some(network => network.chain.family === 'zcash') ?? false
-
-  useEffect(() => {
-    let active = true
-    const load = async () => {
-      try {
-        const cached = await assetPriceClient.getPrices('read')
-        if (active && cached) setPrices(cached)
-      } catch {}
-      try {
-        const refreshed = await assetPriceClient.getPrices('refresh')
-        if (active && refreshed) setPrices(refreshed)
-      } catch {}
-      if (active) setPricesLoading(false)
-    }
-    void load()
-    return () => {
-      active = false
-    }
-  }, [])
 
   const near = useMemo(() => summarizeNearConfidentialHoldings(model, prices), [model, prices])
   const managedAssets = useMemo(
@@ -147,7 +128,6 @@ function ShieldProviderContent() {
     hardware: activeAccount?.walletSource.kind === 'hardware',
     active: provider === 'near-confidential',
     enabled: canManageNear,
-    scopeKey,
     scope: account
       ? { network: currentNetwork, keyDomainId: account.walletId, accountId: account.accountId }
       : null

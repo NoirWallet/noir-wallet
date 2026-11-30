@@ -2,15 +2,15 @@ import assert from 'node:assert/strict'
 import { it } from 'node:test'
 import {
   MemoryRheaSwapQuoteSessionStore,
-  RheaSwapService,
+  RheaSwapService
+} from '../../../src/background/rhea-swap-service.ts'
+import {
   RHEA_SWAP_TOKEN_CATALOG_TTL_MS,
   toRheaSwapToken
 } from '../../../src/core/services/rhea-swap/index.ts'
-import {
-  RheaSwapCatalogClient,
-  normalizeFromTokenList
-} from '../../../src/core/services/rhea-swap/rhea-swap-catalog-client.ts'
-import { RheaSwapApi } from '../../../src/core/services/rhea-swap/rhea-swap-api.ts'
+import { RheaSwapCatalogClient } from '../../../src/background/rhea-swap-catalog-client.ts'
+import { normalizeFromTokenList } from '../../../src/services/swap/rhea-swap-token-catalog.ts'
+import { RheaSwapApi } from '../../../src/services/swap/rhea-swap-api.ts'
 import {
   findSwapTokenInCatalog,
   mergeSelectedSwapSourceCatalog
@@ -248,7 +248,7 @@ it('retries a partially valid destination catalog and caches its repaired respon
         JSON.stringify({
           code: 0,
           msg: 'success',
-          data: { tokens: [first, calls === 1 ? { ...second, price: -1 } : second] }
+          data: { tokens: [first, calls === 1 ? { ...second, address: 'invalid' } : second] }
         })
       )
     }
@@ -263,6 +263,10 @@ it('retries a partially valid destination catalog and caches its repaired respon
   const repaired = await service.listTokens(request)
   assert.equal(repaired.tokens.length, 2)
   assert.deepEqual(repaired.failedChainIds, [])
+  assert.deepEqual(
+    repaired.tokens.map(token => token.price),
+    [0, 0]
+  )
   assert.equal((await service.listTokens(request)).tokens.length, 2)
   assert.equal(calls, 2)
   now += RHEA_SWAP_TOKEN_CATALOG_TTL_MS - 1

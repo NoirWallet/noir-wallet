@@ -11,20 +11,18 @@ import {
 } from '../../../src/core/chains/registry/index.ts'
 import { parseAssetPriceReadModel } from '../../../src/core/prices/index.ts'
 import { getAssetPriceSourceMappings } from '../../../src/core/prices/asset-market-mappings.ts'
-import {
-  DexScreenerMarketChangeService,
-  OneClickAssetPriceService
-} from '../../../src/infrastructure/prices/index.ts'
+import { DexScreenerMarketChangeService } from '../../../src/store/price/dex-screener-market-change-service.ts'
+import { OneClickAssetPriceService } from '../../../src/store/price/one-click-asset-price-service.ts'
 import {
   BackgroundAssetPriceService,
   mergeAssetMarketChanges
-} from '../../../src/background/asset-prices.ts'
+} from '../../../src/store/price/sources.ts'
 import { createIntentsWalletAssetCatalog } from '../../../src/core/services/intents-wallet-assets.ts'
-import { refreshSwapTokenCatalog } from '../../../src/core/services/intents-api.ts'
+import { BackgroundSwapTokenCatalog } from '../../../src/background/swap-token-catalog.ts'
 import {
   hasRetryablePortfolioPriceGap,
   summarizePortfolioFiat
-} from '../../../src/popup/services/portfolio-prices.ts'
+} from '../../../src/core/portfolio/portfolio-fiat.ts'
 
 function token(mapping, now, price, extra = {}) {
   return {
@@ -318,16 +316,18 @@ test('shares one in-flight token response between Swap and portfolio prices', as
     await new Promise(resolve => setImmediate(resolve))
     return Response.json(catalog)
   }
+  const swapCatalog = new BackgroundSwapTokenCatalog()
   const service = new OneClickAssetPriceService({
     mappings,
     now: () => now,
-    cache: { get: async () => null, put: async () => {} }
+    cache: { get: async () => null, put: async () => {} },
+    readCatalog: options => swapCatalog.readOneClickCatalog(options)
   })
 
-  const [tokens, prices] = await Promise.all([refreshSwapTokenCatalog(), service.refresh()])
+  const [tokens, prices] = await Promise.all([swapCatalog.readOneClickCatalog(), service.refresh()])
 
   expect(requests).toBe(1)
-  expect(tokens.map(entry => entry.assetId)).toEqual(catalog.map(entry => entry.assetId))
+  expect(tokens).toEqual(catalog)
   expect(prices.quotes).toEqual(
     expect.arrayContaining([
       expect.objectContaining({ assetId: mappings[0].assetId, priceUsd: '2' })

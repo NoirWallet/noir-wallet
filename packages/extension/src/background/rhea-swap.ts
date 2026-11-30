@@ -9,16 +9,18 @@ import {
   type SwapReportRequestRaw,
   type SwapQuoteDataRaw
 } from '@/core/services/rhea-swap/rhea-swap-protocol'
-import { RheaSwapCatalogClient } from '@/core/services/rhea-swap/rhea-swap-catalog-client'
+import { RheaSwapCatalogClient } from './rhea-swap-catalog-client'
 import {
   RheaSwapService,
+  type RheaSwapQuoteSessionRecord,
+  type RheaSwapQuoteSessionStore
+} from './rhea-swap-service'
+import {
   RHEA_SWAP_TOKEN_CATALOG_TTL_MS,
   getPrivateWithdrawAsset,
   parseRheaSwapQuoteRequest,
   rheaSwapReferral,
   toRheaSwapProtocolRequest,
-  type RheaSwapQuoteSessionRecord,
-  type RheaSwapQuoteSessionStore,
   type RheaSwapToken,
   type RheaSwapCatalogResult
 } from '@/core/services/rhea-swap'
@@ -30,7 +32,7 @@ import { RHEA_SWAP_TRANSACTION_MONITOR_ALARM } from './rhea-swap-transaction-mon
 import type { FundingSource, QuoteBinding } from '@/types/wallet'
 import { safeBig } from '@/lib/big'
 import { PersistentRheaSwapCatalogCache } from '@/infrastructure/persistence/rhea-swap-catalog-cache'
-import { ConfidentialFundingApi } from './confidential-funding-api'
+import { ConfidentialFundingApi } from '@/services/confidential/confidential-funding-api'
 import {
   PublicConfidentialTransfer,
   type ResolvePrivateWithdrawRefundAddress

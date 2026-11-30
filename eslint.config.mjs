@@ -84,6 +84,12 @@ export default tseslint.config(
     }
   },
   {
+    files: ['packages/extension/src/store/{price,balance}/**/*.{ts,tsx}'],
+    rules: {
+      'no-restricted-imports': ['error', { patterns: ['@/popup/**', '**/popup/**'] }]
+    }
+  },
+  {
     files: ['packages/extension/src/popup/**/*.{ts,tsx}'],
     languageOptions: {
       parser: tseslint.parser,
@@ -98,6 +104,19 @@ export default tseslint.config(
       }
     },
     rules: {
+      'no-restricted-imports': [
+        'error',
+        {
+          patterns: [
+            '@/services/market/**',
+            '@/services/balance/**',
+            '**/services/market/**',
+            '**/services/balance/**',
+            '@/store/price/**',
+            '@/store/balance/**'
+          ]
+        }
+      ],
       'no-console': ['error', { allow: ['warn', 'error'] }],
       'no-undef': 'off'
     }
