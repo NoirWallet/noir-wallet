@@ -353,18 +353,15 @@ export function Home() {
     enabled: shieldActions.canManageNear,
     scope: shieldBalanceScope,
     hardware: hardwareWallet,
-    authorizationPath: '/shield-provider?provider=near-confidential'
+    authorizationPath: '/shield-provider?provider=near-confidential',
+    retryInBackground: true
   })
   const showShieldBalanceLoading = shieldBalances.balances === null && shieldBalances.loading
-  const shieldBalanceAction =
-    shieldBalances.balances === null && !shieldBalances.loading
-      ? shieldBalances.errorCode === 'authorization_required' && hardwareWallet
-        ? 'Sign to load balances'
-        : shieldBalances.errorCode === 'balance_unavailable' ||
-            shieldBalances.errorCode === 'authorization_required'
-          ? 'Retry balances'
-          : null
-      : null
+  const showNearConfidentialSetup =
+    hardwareWallet &&
+    shieldBalances.balances === null &&
+    !shieldBalances.loading &&
+    shieldBalances.errorCode === 'authorization_required'
   const canMoveEvm =
     evmOperationsEnabled &&
     getPrivateTransferChainIds(storageV2Account, currentNetwork === 'mainnet').length > 0
@@ -669,12 +666,11 @@ export function Home() {
     multichainPortfolio !== null &&
     multichainPortfolio.assets.every(asset => getAssetDomainRaw(asset, 'shield') === '0') &&
     !multichainPortfolio.confidential?.assets.some(asset => BigInt(asset.availableRaw) > 0n)
-  const showShieldEmpty =
+  const showShieldIntro =
     isShieldView &&
-    quickShield.eligible &&
     shieldPortfolioEmpty &&
-    !showShieldBalanceLoading &&
-    !shieldBalances.errorCode
+    (showNearConfidentialSetup ||
+      (quickShield.eligible && !showShieldBalanceLoading && !shieldBalances.errorCode))
   const showProviders = isShieldView
   const dappModeControl =
     !hardwareWallet && supportsEvmDAppExecutionMode
@@ -1001,19 +997,6 @@ export function Home() {
                   )}
                 </div>
               )}
-              {isShieldView &&
-                (activeTab === 'assets' || activeTab === 'providers') &&
-                (showShieldBalanceLoading ? (
-                  <p role="status" className="px-5 pt-3 text-xs text-wallet-secondary">
-                    Loading Shield balances…
-                  </p>
-                ) : shieldBalanceAction ? (
-                  <div className="px-5 pt-3">
-                    <Button size="wallet" onClick={() => void shieldBalances.refreshBalances()}>
-                      {shieldBalanceAction}
-                    </Button>
-                  </div>
-                ) : null)}
               {showProviders ? (
                 <TabsContent value="providers" className="mt-0">
                   {activeTab === 'providers' && (
@@ -1040,23 +1023,30 @@ export function Home() {
                 value="assets"
                 className="mt-0 flex flex-col data-[state=inactive]:hidden"
               >
-                {showShieldEmpty ? (
+                {showShieldIntro ? (
                   <section className="mx-4 mt-12 rounded-lg bg-wallet-surface px-4 py-6 text-center">
                     <p className="text-base font-medium">
-                      {quickShield.label
-                        ? `${quickShield.label} available to shield`
-                        : 'Assets available to shield'}
+                      {showNearConfidentialSetup
+                        ? 'Set up NEAR Confidential'
+                        : quickShield.label
+                          ? `${quickShield.label} available to shield`
+                          : 'Assets available to shield'}
                     </p>
                     <p className="mt-1 text-sm text-wallet-secondary">
-                      Move eligible tokens from Public to Shield.
+                      {showNearConfidentialSetup
+                        ? 'Confirm on your hardware wallet.'
+                        : 'Move eligible tokens from Public to Shield.'}
                     </p>
                     <Button
                       size="wallet"
                       className="mt-4 h-10 gap-1 px-7"
-                      aria-haspopup="dialog"
-                      onClick={event => quickShield.onOpen(event.currentTarget)}
+                      aria-haspopup={showNearConfidentialSetup ? undefined : 'dialog'}
+                      onClick={event => {
+                        if (showNearConfidentialSetup) void shieldBalances.refreshBalances(true)
+                        else quickShield.onOpen(event.currentTarget)
+                      }}
                     >
-                      Shield tokens now{' '}
+                      {showNearConfidentialSetup ? 'Continue' : 'Shield tokens now'}
                       <Icon icon="lucide:arrow-right" width={14} aria-hidden="true" />
                     </Button>
                   </section>

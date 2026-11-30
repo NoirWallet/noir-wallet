@@ -102,6 +102,7 @@ export function usePortfolioSnapshot(
     readonly autoRefresh?: boolean
     readonly refreshConfidential?: boolean
     readonly confidentialAuthorize?: boolean
+    readonly retryConfidentialInBackground?: boolean
     readonly detailAssetId?: string
   } = {}
 ) {
@@ -113,6 +114,7 @@ export function usePortfolioSnapshot(
   const autoRefresh = options.autoRefresh !== false
   const refreshConfidential = options.refreshConfidential !== false
   const confidentialAuthorize = options.confidentialAuthorize
+  const retryConfidentialInBackground = options.retryConfidentialInBackground
   const scope =
     enabled && walletId && accountId
       ? { network, walletId, accountId, endpointRuntimeKey, detailAssetId: options.detailAssetId }
@@ -123,9 +125,10 @@ export function usePortfolioSnapshot(
       subscribePortfolioSnapshot(key, listener, {
         autoRefresh,
         refreshConfidential,
-        confidentialAuthorize
+        confidentialAuthorize,
+        retryConfidentialInBackground
       }),
-    [key, autoRefresh, refreshConfidential, confidentialAuthorize]
+    [key, autoRefresh, refreshConfidential, confidentialAuthorize, retryConfidentialInBackground]
   )
   const getSnapshot = useCallback(() => getPortfolioSnapshot(key, scope ?? undefined), [key])
   const snapshot = useSyncExternalStore(subscribe, getSnapshot, getSnapshot)

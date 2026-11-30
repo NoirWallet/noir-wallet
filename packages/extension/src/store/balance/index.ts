@@ -29,6 +29,7 @@ import { isBalanceChannel, type BalanceChannel } from './updates'
 export { BITCOIN_ACCOUNT_TYPE_LABELS, BITCOIN_ACCOUNT_TYPE_ORDER } from './bitcoin-addresses'
 
 const BALANCE_PORT = 'noir:balances'
+const CONFIDENTIAL_RECOVERY_DELAY_MS = 30_000
 
 export interface PortfolioSnapshotScope {
   readonly network: Network
@@ -72,6 +73,10 @@ interface Entry {
   readonly confidentialAutoAttempts: Set<boolean>
   readonly confidentialRefreshes: Map<string, Promise<boolean>>
   latestConfidentialRefresh?: Promise<boolean>
+  confidentialRecovery?: {
+    readonly consumers: Map<() => void, boolean>
+    timer?: ReturnType<typeof setTimeout>
+  }
   bitcoinBalance: BitcoinAddressBalanceCatalogView | null
   readonly bitcoinListeners: Set<() => void>
   bitcoinRead?: Promise<void>
@@ -391,6 +396,7 @@ function publish(
   entry.snapshot = snapshot
   entry.listeners.forEach(listener => listener())
   scheduleBalanceRecovery(entry)
+  scheduleConfidentialRecovery(entry)
 }
 
 function scopeIsActive(entry: Entry): boolean {
@@ -404,6 +410,41 @@ function scopeIsActive(entry: Entry): boolean {
     getChainEndpointRuntimeKey(useSettingsStore.getState().chainEndpointSettings) ===
       entry.scope.endpointRuntimeKey
   )
+}
+
+function scheduleConfidentialRecovery(entry: Entry): void {
+  const recovery = entry.confidentialRecovery
+  if (!recovery || typeof document === 'undefined') return
+  const { model, confidential } = entry.snapshot
+  const failure = confidential.failure?.code
+  const authorize =
+    failure === 'authorization_required' && [...recovery.consumers.values()].includes(true)
+  const retryable =
+    failure === 'balance_unavailable' ||
+    authorize ||
+    (!failure && model?.confidential?.freshness === 'stale')
+  if (
+    !retryable ||
+    !confidential.attempted ||
+    entry.latestConfidentialRefresh ||
+    hasFreshConfidentialBalance(model) ||
+    !scopeIsActive(entry) ||
+    document.visibilityState !== 'visible'
+  ) {
+    clearTimeout(recovery.timer)
+    recovery.timer = undefined
+    return
+  }
+  if (recovery.timer) return
+  recovery.timer = setTimeout(() => {
+    recovery.timer = undefined
+    if (!scopeIsActive(entry) || document.visibilityState !== 'visible') return
+    void refreshConfidentialSnapshot(portfolioSnapshotKey(entry.scope), {
+      authorize,
+      automatic: true,
+      quiet: true
+    })
+  }, CONFIDENTIAL_RECOVERY_DELAY_MS)
 }
 
 export function needsPortfolioBalanceRecovery(
@@ -512,7 +553,10 @@ function watchBalanceVisibility(): () => void {
     }, 1_000)
   }
   const reportVisibility = () => {
-    for (const entry of entries.values()) scheduleBalanceRecovery(entry)
+    for (const entry of entries.values()) {
+      scheduleBalanceRecovery(entry)
+      scheduleConfidentialRecovery(entry)
+    }
     if (!port) {
       scheduleReconnect()
       return
@@ -672,7 +716,12 @@ export async function setBitcoinBalanceAddressType(
 export function subscribePortfolioSnapshot(
   key: string,
   listener: () => void,
-  options: { autoRefresh: boolean; refreshConfidential: boolean; confidentialAuthorize?: boolean }
+  options: {
+    autoRefresh: boolean
+    refreshConfidential: boolean
+    confidentialAuthorize?: boolean
+    retryConfidentialInBackground?: boolean
+  }
 ): () => void {
   const entry = entries.get(key)
   if (!entry) return () => {}
@@ -686,9 +735,14 @@ export function subscribePortfolioSnapshot(
   })
   if (options.confidentialAuthorize !== undefined) {
     entry.confidentialListeners.add(listener)
+    if (options.retryConfidentialInBackground) {
+      const recovery = (entry.confidentialRecovery ??= { consumers: new Map() })
+      recovery.consumers.set(listener, options.confidentialAuthorize)
+    }
   }
   stopWatchingBalances ??= watchBalanceVisibility()
   scheduleBalanceRecovery(entry)
+  scheduleConfidentialRecovery(entry)
   void readPortfolioSnapshot(key).then(() => {
     if (!entry.listeners.has(listener) || !scopeIsActive(entry)) return
     if (options.autoRefresh && !entry.initialRefreshes.has(options.refreshConfidential)) {
@@ -726,6 +780,12 @@ export function subscribePortfolioSnapshot(
       if (!entry.snapshot.confidential.connecting) {
         publish(entry, { ...entry.snapshot, confidential: emptyConfidentialState })
       }
+    }
+    if (entry.confidentialRecovery?.consumers.delete(listener)) {
+      clearTimeout(entry.confidentialRecovery.timer)
+      entry.confidentialRecovery.timer = undefined
+      if (!entry.confidentialRecovery.consumers.size) entry.confidentialRecovery = undefined
+      else scheduleConfidentialRecovery(entry)
     }
     stopWatchingIfIdle()
   }
@@ -876,10 +936,12 @@ export function refreshConfidentialSnapshot(
   key: string,
   {
     authorize,
-    automatic = false
+    automatic = false,
+    quiet = false
   }: {
     readonly authorize: boolean
     readonly automatic?: boolean
+    readonly quiet?: boolean
   }
 ): Promise<boolean> {
   const entry = entries.get(key)
@@ -938,9 +1000,12 @@ export function refreshConfidentialSnapshot(
     })
   entry.confidentialRefreshes.set(requestKey, operation)
   entry.latestConfidentialRefresh = operation
-  publish(entry, {
-    ...entry.snapshot,
-    confidential: { attempted: true, connecting: true, failure: null }
-  })
+  if (quiet) scheduleConfidentialRecovery(entry)
+  else {
+    publish(entry, {
+      ...entry.snapshot,
+      confidential: { attempted: true, connecting: true, failure: null }
+    })
+  }
   return operation
 }
