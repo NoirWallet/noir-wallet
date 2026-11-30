@@ -1,4 +1,4 @@
-import { hexToBytes, toHex } from 'viem'
+import { hexToBytes } from 'viem'
 import type { EvmContractCallIntent, EvmTransferIntent } from '@/infrastructure/chains/evm'
 import type { ChainId } from '@/core/chains/domain'
 
@@ -519,7 +519,6 @@ export function parseEip1193Transfer(
 export interface ParsedPersonalSignRequest {
   readonly address: string
   readonly message: Uint8Array
-  readonly displayMessage: string
 }
 
 export function parsePersonalSignRequest(
@@ -543,20 +542,12 @@ export function parsePersonalSignRequest(
       : new TextEncoder().encode(message)
   if (bytes.byteLength > maximumBytes) invalidParams(sizeError)
 
-  let displayMessage: string | undefined
-  try {
-    const decoded = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(bytes)
-    if (!/\p{C}/u.test(decoded)) displayMessage = decoded
-  } catch {
-    // Non-UTF-8 payloads remain visible as canonical hex.
-  }
-  return Object.freeze({ address, message: bytes, displayMessage: displayMessage ?? toHex(bytes) })
+  return Object.freeze({ address, message: bytes })
 }
 
 export interface ParsedTypedDataRequest {
   readonly address: string
   readonly typedDataJson: string
-  readonly primaryType: string
 }
 
 export function parseTypedDataV4Request(
@@ -594,7 +585,6 @@ export function parseTypedDataV4Request(
   }
   return Object.freeze({
     address,
-    typedDataJson: params[1],
-    primaryType: typedData.primaryType
+    typedDataJson: params[1]
   })
 }
