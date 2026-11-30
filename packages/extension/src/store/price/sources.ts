@@ -1,5 +1,12 @@
 import Big from 'big.js'
 import {
+  getAssetPriceCacheStorageKey,
+  resetAssetPriceCacheStorage,
+  type ChromeAssetPriceCacheScope
+} from '@/infrastructure/prices/chrome-asset-price-cache-scope'
+import { ChromeMarketHistoryCacheRepository } from '@/infrastructure/prices/chrome-market-history-cache'
+import { USER_ASSET_DEX_POOL_CACHE_STORAGE_KEY } from '@/infrastructure/prices/chrome-user-asset-pool-cache'
+import {
   getAssetMarketChangeSourceMappings,
   getAssetMarketHistorySourceMappings
 } from '@/core/prices/asset-market-source-mappings'
@@ -8,8 +15,8 @@ import {
   getBundledMarketPriceFallback,
   type AssetPriceSourceMapping
 } from '@/core/prices/asset-market-mappings'
-import { DEFAULT_NETWORK } from '@/lib/runtime-network'
 import type { EvmNetworkConfig } from '@/config/networks'
+import type { Network } from '@/types'
 import { getUserAssetDexPoolDiscoveryPolicy } from '@/config/user-asset-market-policy'
 import { getUserAssetOneClickPriceMappings } from '@/core/prices/user-asset-price-mappings'
 import {
@@ -27,27 +34,31 @@ import {
   type AssetPriceReadModel
 } from '@/core/prices'
 import {
-  ChromeAssetPriceCacheRepository,
-  ChromeDefiLlamaMarketCacheRepository,
-  ChromeMarketChangeCacheRepository,
-  ChromeMarketHistoryCacheRepository,
-  ChromeUserAssetDexPoolCacheRepository,
-  ChromeUserAssetMarketCacheRepository,
-  ChromeUserAssetOneClickPriceCacheRepository,
-  ChromeFourMemePriceCacheRepository,
   FourMemeAssetPriceService,
-  FourMemeMarketClient,
+  type FourMemeMarketClient,
   DexScreenerMarketChangeService,
   DefiLlamaMarketChangeService,
   AssetMarketHistoryService,
   DexScreenerPoolDiscoveryService,
   OneClickAssetPriceService,
   UserAssetDexPriceService,
-  type MarketChangeReadModel
+  parseAssetPriceCacheSnapshot,
+  parseMarketChangeCacheSnapshot,
+  type MarketChangeReadModel,
+  type UserAssetDexPoolCacheRepository
 } from '@/infrastructure/prices'
 import type { IntentsProtocolAssetPriceMapping } from '@/core/services/intents-wallet-assets'
 
 const MAXIMUM_MARKET_PRICE_DIVERGENCE = new Big('0.05')
+const PRICE_CACHE_KEYS = {
+  asset: 'asset_price_cache_v1',
+  marketChange: 'asset_market_change_cache_v1',
+  defiLlama: 'defi_llama_market_change_cache_v1',
+  userAssetMarket: 'user_asset_market_cache_v1',
+  fourMemeToken: 'four_meme_price_cache_v1',
+  fourMemeQuote: 'four_meme_quote_price_cache_v1',
+  userAssetOneClick: 'user_asset_one_click_price_cache_v1'
+} as const
 
 export function mergeAssetMarketChanges(
   prices: AssetPriceReadModel,
@@ -225,13 +236,15 @@ export class BackgroundAssetPriceService {
 }
 
 export function createBackgroundAssetPriceService(
+  network: Network,
+  scope: ChromeAssetPriceCacheScope,
+  poolCache: UserAssetDexPoolCacheRepository,
+  fourMeme: FourMemeMarketClient,
   userEvmAssets: readonly AssetDefinitionInput[] = [],
   protocolAssets: readonly AssetDefinitionInput[] = [],
   protocolPriceMappings: readonly IntentsProtocolAssetPriceMapping[] = []
 ): BackgroundAssetPriceService {
-  const chains = createBuildFeatureGatedChainRegistry(
-    createInitialProductChainRegistry(DEFAULT_NETWORK)
-  )
+  const chains = createBuildFeatureGatedChainRegistry(createInitialProductChainRegistry(network))
   const userAssetIds = userEvmAssets.map(
     asset => `${asset.chainId}/${asset.namespace}:${asset.reference}`
   )
@@ -242,19 +255,19 @@ export function createBackgroundAssetPriceService(
   const assets = createAssetRegistry(
     chains,
     filterAssetDefinitionsForChains(
-      [...getBundledInitialProductAssetDefinitions(DEFAULT_NETWORK), ...protocolAssets],
+      [...getBundledInitialProductAssetDefinitions(network), ...protocolAssets],
       chains
     )
   )
   const registeredAssetIds = new Set(assets.list().map(entry => entry.asset.id as string))
   const priceMappings = new Map<string, AssetPriceSourceMapping>(
-    getAssetPriceSourceMappings(DEFAULT_NETWORK, assets).map(mapping => [mapping.assetId, mapping])
+    getAssetPriceSourceMappings(network, assets).map(mapping => [mapping.assetId, mapping])
   )
   for (const mapping of protocolPriceMappings) {
     if (!registeredAssetIds.has(mapping.assetId)) continue
     const bundled = priceMappings.get(mapping.assetId)
     const fallbackSourceAssetId =
-      DEFAULT_NETWORK === 'mainnet' && bundled
+      network === 'mainnet' && bundled
         ? getBundledMarketPriceFallback(bundled.marketAssetId, mapping.sourceAssetId)
         : undefined
     priceMappings.set(mapping.assetId, {
@@ -275,21 +288,20 @@ export function createBackgroundAssetPriceService(
           ]
     )
   )
-  const poolCache = new ChromeUserAssetDexPoolCacheRepository()
   return new BackgroundAssetPriceService(
     new OneClickAssetPriceService({
       mappings: Object.freeze([...priceMappings.values()]),
-      cache: new ChromeAssetPriceCacheRepository()
+      cache: scope.repository(PRICE_CACHE_KEYS.asset, parseAssetPriceCacheSnapshot)
     }),
     new DexScreenerMarketChangeService({
-      mappings: getAssetMarketChangeSourceMappings(DEFAULT_NETWORK, assets),
-      cache: new ChromeMarketChangeCacheRepository()
+      mappings: getAssetMarketChangeSourceMappings(network, assets),
+      cache: scope.repository(PRICE_CACHE_KEYS.marketChange, parseMarketChangeCacheSnapshot)
     }),
     defiLlamaMarketMappings.length === 0
       ? undefined
       : new DefiLlamaMarketChangeService({
           mappings: defiLlamaMarketMappings,
-          cache: new ChromeDefiLlamaMarketCacheRepository()
+          cache: scope.repository(PRICE_CACHE_KEYS.defiLlama, parseMarketChangeCacheSnapshot)
         }),
     userAssetIds.length === 0
       ? undefined
@@ -301,15 +313,24 @@ export function createBackgroundAssetPriceService(
             cache: poolCache
           }),
           poolCache,
-          marketCache: new ChromeUserAssetMarketCacheRepository(),
-          ...(DEFAULT_NETWORK !== 'mainnet' || bnbTokenIds.length === 0
+          marketCache: scope.repository(
+            PRICE_CACHE_KEYS.userAssetMarket,
+            parseMarketChangeCacheSnapshot
+          ),
+          ...(network !== 'mainnet' || bnbTokenIds.length === 0
             ? {}
             : {
                 fourMeme: new FourMemeAssetPriceService({
                   assetIds: bnbTokenIds,
-                  client: new FourMemeMarketClient(),
-                  cache: new ChromeFourMemePriceCacheRepository(),
-                  quotePriceCache: new ChromeFourMemePriceCacheRepository('quotes')
+                  client: fourMeme,
+                  cache: scope.repository(
+                    PRICE_CACHE_KEYS.fourMemeToken,
+                    parseAssetPriceCacheSnapshot
+                  ),
+                  quotePriceCache: scope.repository(
+                    PRICE_CACHE_KEYS.fourMemeQuote,
+                    parseAssetPriceCacheSnapshot
+                  )
                 })
               }),
           ...(oneClickMappings.length === 0
@@ -317,27 +338,50 @@ export function createBackgroundAssetPriceService(
             : {
                 fallback: new OneClickAssetPriceService({
                   mappings: oneClickMappings,
-                  cache: new ChromeUserAssetOneClickPriceCacheRepository()
+                  cache: scope.repository(
+                    PRICE_CACHE_KEYS.userAssetOneClick,
+                    parseAssetPriceCacheSnapshot
+                  )
                 })
               })
         })
   )
 }
 
+export function clearUserAssetPriceCaches(): Promise<void> {
+  const keys = [
+    USER_ASSET_DEX_POOL_CACHE_STORAGE_KEY,
+    PRICE_CACHE_KEYS.userAssetMarket,
+    PRICE_CACHE_KEYS.userAssetOneClick,
+    PRICE_CACHE_KEYS.fourMemeToken,
+    PRICE_CACHE_KEYS.fourMemeQuote,
+    PRICE_CACHE_KEYS.defiLlama
+  ]
+  return resetAssetPriceCacheStorage([
+    'coin_gecko_market_change_cache_v1',
+    ...keys.flatMap(key => [
+      key,
+      getAssetPriceCacheStorageKey('mainnet', key),
+      getAssetPriceCacheStorageKey('testnet', key)
+    ])
+  ])
+}
+
 export function createBackgroundAssetMarketHistoryService(
+  network: Network,
   userEvmAssets: readonly AssetDefinitionInput[] = [],
   protocolAssets: readonly AssetDefinitionInput[] = [],
   protocolPriceMappings: readonly IntentsProtocolAssetPriceMapping[] = [],
   customEvmNetworks: readonly EvmNetworkConfig[] = []
 ): AssetMarketHistoryService {
   const chains = createBuildFeatureGatedChainRegistry(
-    createInitialProductChainRegistry(DEFAULT_NETWORK, customEvmNetworks)
+    createInitialProductChainRegistry(network, customEvmNetworks)
   )
   const assets = createAssetRegistry(
     chains,
     filterAssetDefinitionsForChains(
       [
-        ...getBundledInitialProductAssetDefinitions(DEFAULT_NETWORK, customEvmNetworks),
+        ...getBundledInitialProductAssetDefinitions(network, customEvmNetworks),
         ...protocolAssets,
         ...userEvmAssets
       ],
@@ -345,7 +389,7 @@ export function createBackgroundAssetMarketHistoryService(
     )
   )
   return new AssetMarketHistoryService({
-    mappings: getAssetMarketHistorySourceMappings(DEFAULT_NETWORK, assets, protocolPriceMappings),
+    mappings: getAssetMarketHistorySourceMappings(network, assets, protocolPriceMappings),
     cache: new ChromeMarketHistoryCacheRepository()
   })
 }

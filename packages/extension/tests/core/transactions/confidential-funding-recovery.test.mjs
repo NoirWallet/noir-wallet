@@ -2747,6 +2747,16 @@ test.describe('confidential funding persisted recovery', () => {
     expect(h.state.submissions).toHaveLength(2)
     expect(h.state.intentSignatures).toBe(0)
     expect(h.state.monitoring).toBeGreaterThan(0)
+    await expect
+      .poll(() => h.state.refreshTargets)
+      .toContainEqual(
+        expect.objectContaining({
+          keyDomainId: scope.keyDomainId,
+          accountId: scope.accountId,
+          domain: 'confidential',
+          balanceUpdated: true
+        })
+      )
     await expect(coordinator.checkSubmission(pending.planId)).rejects.toThrow(
       'does not need a submission check'
     )

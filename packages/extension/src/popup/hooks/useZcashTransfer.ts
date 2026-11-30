@@ -20,15 +20,16 @@ import { classifyError } from '@/lib/errors'
 import { ANALYTICS_EVENTS, PAGE_IDS, sendAnalyticsEvent, type TrackOptions } from '@/lib/analytics'
 import { useWalletStore } from '@/store/wallet-store'
 import { useAccountDataStore } from '@/store/account-data-store'
+import { useActiveZcashBalance } from './usePortfolioSnapshot'
 import {
   useTransactionResultStore,
   type ZcashSendRetryDraft
 } from '@/store/transaction-result-store'
 import {
-  retryZcashBalanceRead,
   useZcashBalanceReadStatus,
   useZcashSyncReadStatus
-} from '@/popup/hooks/usePersistedExtensionContextSync'
+} from '@/popup/hooks/usePortfolioSnapshot'
+import { retryZcashBalanceRead } from '@/store/balance'
 import { useLocation, useNavigate } from '@/popup/provider/Router'
 import { getAccountDisplayName } from '@/lib/format'
 import {
@@ -39,7 +40,7 @@ import {
 import { useTransaction } from '@/popup/hooks/useTransaction'
 import { useFeeEstimate } from '@/popup/hooks/useFeeEstimate'
 import { useMaxTransferEstimate } from '@/popup/hooks/useMaxTransferEstimate'
-import { useCachedAssetPrices } from '@/popup/hooks/useCachedAssetPrices'
+import { useAssetPrices, useZcashUsdPrice } from '@/popup/hooks/useAssetPrices'
 import { findAssetPrice } from '@/core/prices'
 import { useSettingsStore } from '@/store/settings-store'
 import { useSwapPreferences } from '@/store/swap-store'
@@ -217,7 +218,7 @@ export function useZcashTransfer({
   const currentAccount = useWalletStore(state => state.getCurrentAccount())
   const accountDisplayNames = useWalletStore(state => state.accountDisplayNames)
   const activeScopeRef = useRef<string | null | undefined>(undefined)
-  const balance = useAccountDataStore(state => state.getCurrentBalance())
+  const balance = useActiveZcashBalance()
   const balanceReadStatus = useZcashBalanceReadStatus(
     currentNetwork,
     currentWalletId,
@@ -238,7 +239,7 @@ export function useZcashTransfer({
   )
   const syncBlocked = isSelfMove && (syncReadStatus !== 'available' || syncState.isSyncing)
   const feeSyncScope = syncState.isSyncing ? 'syncing' : 'idle'
-  const zecPrice = useWalletStore(state => state.zecPrice)
+  const zecPrice = useZcashUsdPrice(currentNetwork)
   const { setResult, updateStep } = useTransactionResultStore()
 
   const currentWallet = useWalletStore(state => state.getCurrentWallet())
@@ -397,7 +398,7 @@ export function useZcashTransfer({
     !getFundingSourceUnavailableReason(currentWallet?.keySource, 'transparent')
   const sendPrivately = privateSendAvailable && privateSendScope === privacyScope
   const usesBufferedMaximum = isSelfMove || sendPrivately || Boolean(shieldReceive)
-  const cachedAssetPrices = useCachedAssetPrices(currentNetwork, active && usesBufferedMaximum)
+  const cachedAssetPrices = useAssetPrices(currentNetwork, active && usesBufferedMaximum)
   const memoUnsupported = Boolean(!isSelfMove && !sendPrivately && memo && !recipientSupportsMemo)
   const {
     preview: privatePreview,

@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import { expect } from '@playwright/test'
 import { getUserAssetDexPoolDiscoveryPolicy } from '../../../src/config/user-asset-market-policy.ts'
-import { mergeAssetPriceModels } from '../../../src/background/asset-prices.ts'
+import { mergeAssetPriceModels } from '../../../src/store/price/sources.ts'
 import {
   DEX_SCREENER_PAIR_URL,
   OneClickAssetPriceService,

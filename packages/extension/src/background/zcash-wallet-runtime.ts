@@ -83,6 +83,7 @@ import {
 import { safeBig } from '@/lib/big'
 import { normalizeTxHash } from '@/lib/tx-history-dedup'
 import { observeZcashReceipts } from './analytics/observations'
+import { notifyBalanceChanged } from '@/store/balance/updates'
 import {
   isMnemonicWordCount,
   WALLET_CONFIG,
@@ -1168,8 +1169,7 @@ export class BackgroundZcashWalletRuntime {
   }
 
   private broadcastPortfolioUpdate(walletId: string, accountId: string): void {
-    // Unified asset views read Background's projection rather than SYNC_PROGRESS balances.
-    chrome.runtime.sendMessage({ type: 'PORTFOLIO_UPDATED', walletId, accountId }).catch(() => {})
+    void notifyBalanceChanged({ keyDomainId: walletId, accountId, network: this.network }, 'zcash')
   }
 
   private broadcastBalanceUpdate(walletId: string, accountId: string, balance: ZcashBalance): void {

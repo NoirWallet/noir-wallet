@@ -8,10 +8,8 @@ import {
   createInitialProductChainRegistry,
   getBundledInitialProductAssetDefinitions,
   parseAssetId,
-  parseAssetDisplayMetadata,
   parseChainId,
-  type AssetDefinitionInput,
-  type ChainRegistry
+  type AssetDefinitionInput
 } from '@/core/chains/registry'
 import {
   EVM_WALLET_RUNTIME_ERROR_CODES,
@@ -19,8 +17,6 @@ import {
   type EvmWalletRuntimeErrorCode
 } from '@/core/chains/evm'
 import { parseKeyDomainId, parseSigningSummary, type SigningSummary } from '@/core/keyring/domain'
-import { parsePortfolioReadModel, type PortfolioReadModel } from '@/core/portfolio'
-import { excludeDeprecatedConfidentialAssets } from '@/core/services/confidential-funding/confidential-funding-portfolio'
 import {
   getTransactionProtocolIntentKind,
   parseTransactionGraph,
@@ -50,8 +46,6 @@ import { resolveEvmNetworkCatalog } from '@/core/chains/evm-runtime-config'
 import { getActiveChainEndpointSettings } from '@/core/chains/chain-endpoint-settings'
 import {
   detectedEvmAssetToDefinition,
-  parseDetectedEvmAssetRecord,
-  parseUserEvmAssetRecord,
   userEvmAssetToDefinition,
   type DetectedEvmAssetRecord,
   type UserEvmAssetRecord
@@ -150,19 +144,6 @@ export interface EvmWalletClient {
     readonly maxFeePerGasWei: string
     readonly maxPriorityFeePerGasWei: string
   }) => Promise<EvmConfirmationEstimate | null>
-  readonly getPortfolio: (
-    action: 'read' | 'refresh',
-    options?: {
-      readonly forceDiscovery?: boolean
-      readonly waitForTokenDiscovery?: boolean
-      readonly refreshConfidential?: boolean
-      readonly chainIds?: readonly string[]
-      readonly automatic?: boolean
-      readonly detailAssetId?: string
-      readonly expectedWalletId?: string
-      readonly expectedAccountId?: string
-    }
-  ) => Promise<PortfolioReadModel | null>
   readonly getActivity: (
     action: 'read' | 'refresh',
     executionMode?: 'main' | 'private' | 'all',
@@ -187,13 +168,6 @@ export interface EvmWalletClient {
     expectedOwner: string,
     executionMode?: 'main' | 'private'
   ) => Promise<string>
-  readonly getTokenBalance: (request: {
-    readonly chainId: string
-    readonly token: string
-    readonly walletId: string
-    readonly accountId: string
-    readonly executionMode: 'main' | 'private'
-  }) => Promise<string>
   readonly prepareCancel: (
     chainId: string,
     originalTransactionId: TransactionId,
@@ -247,7 +221,7 @@ export interface EvmWalletClient {
 
 export type EvmRuntimeMessenger = (message: Readonly<Record<string, unknown>>) => Promise<unknown>
 
-function resolveProductRegistries(
+export function resolveProductRegistries(
   userAssets: readonly UserEvmAssetRecord[] = [],
   detectedAssets: readonly DetectedEvmAssetRecord[] = [],
   protocolAssets: readonly AssetDefinitionInput[] = []
@@ -273,7 +247,7 @@ function resolveProductRegistries(
   })
 }
 
-function readRecord(value: unknown, label: string): Record<string, unknown> {
+export function readRecord(value: unknown, label: string): Record<string, unknown> {
   if (typeof value !== 'object' || value === null || Array.isArray(value)) {
     throw new EvmWalletClientError('invalid-response', `${label} must be an object`)
   }
@@ -368,7 +342,7 @@ function parseFeeEstimate(
   return Object.freeze(record) as unknown as EvmFeeEstimate
 }
 
-function assertExactKeys(
+export function assertExactKeys(
   value: Record<string, unknown>,
   required: readonly string[],
   label: string
@@ -379,79 +353,6 @@ function assertExactKeys(
   ) {
     throw new EvmWalletClientError('invalid-response', `${label} has invalid fields`)
   }
-}
-
-function parseProtocolAssetDefinitions(
-  chains: ChainRegistry,
-  value: unknown
-): readonly AssetDefinitionInput[] {
-  if (!Array.isArray(value) || value.length > 256) {
-    throw new Error('Invalid Portfolio protocol asset inventory')
-  }
-  const candidates = value.map(candidate => {
-    const record = readRecord(candidate, 'Portfolio protocol asset')
-    assertExactKeys(
-      record,
-      ['chainId', 'namespace', 'reference', 'kind', 'metadata', 'source', 'verification'],
-      'Portfolio protocol asset'
-    )
-    const metadata = readRecord(record.metadata, 'Portfolio protocol asset metadata')
-    const metadataKeys = Object.keys(metadata)
-    if (
-      metadataKeys.length < 3 ||
-      metadataKeys.length > 4 ||
-      !['name', 'symbol', 'decimals'].every(key =>
-        Object.prototype.hasOwnProperty.call(metadata, key)
-      ) ||
-      metadataKeys.some(key => !['name', 'symbol', 'decimals', 'iconUrl'].includes(key)) ||
-      typeof record.chainId !== 'string' ||
-      typeof record.namespace !== 'string' ||
-      typeof record.reference !== 'string' ||
-      record.kind !== 'token' ||
-      record.source !== 'protocol' ||
-      record.verification !== 'trusted'
-    ) {
-      throw new Error('Invalid Portfolio protocol asset')
-    }
-    return Object.freeze({
-      chainId: record.chainId,
-      namespace: record.namespace,
-      reference: record.reference,
-      kind: record.kind,
-      metadata: parseAssetDisplayMetadata(metadata),
-      source: record.source,
-      verification: record.verification
-    })
-  })
-  const registry = createAssetRegistry(chains, candidates)
-  if (registry.list().length !== candidates.length) {
-    throw new Error('Invalid Portfolio protocol asset inventory')
-  }
-  return Object.freeze(
-    registry.list().map(entry => {
-      const chain = chains.resolve(entry.asset.chainId)
-      if (
-        (chain.family !== 'solana' && chain.family !== 'near' && chain.family !== 'evm') ||
-        entry.asset.kind !== 'token' ||
-        (chain.family === 'evm'
-          ? entry.asset.namespace !== 'erc20'
-          : entry.asset.namespace !== 'token' && entry.asset.namespace !== 'nep141') ||
-        entry.source !== 'protocol' ||
-        entry.verification !== 'trusted'
-      ) {
-        throw new Error('Invalid Portfolio protocol asset')
-      }
-      return Object.freeze({
-        chainId: entry.asset.chainId,
-        namespace: entry.asset.namespace,
-        reference: entry.asset.reference,
-        kind: entry.asset.kind,
-        metadata: entry.metadata,
-        source: entry.source,
-        verification: entry.verification
-      })
-    })
-  )
 }
 
 const runtimeErrorCodes = new Set<EvmWalletRuntimeErrorCode>(EVM_WALLET_RUNTIME_ERROR_CODES)
@@ -492,7 +393,7 @@ function parseRuntimeError(value: unknown): EvmWalletClientError {
   )
 }
 
-function parseRuntimeResult<T>(value: unknown, parseResult: (result: unknown) => T): T {
+export function parseRuntimeResult<T>(value: unknown, parseResult: (result: unknown) => T): T {
   const response = readRecord(value, 'EVM runtime response')
   if (Object.prototype.hasOwnProperty.call(response, 'error')) {
     assertExactKeys(response, ['error'], 'EVM runtime error response')
@@ -883,7 +784,7 @@ function parseFingerprint(value: string): string {
   return value
 }
 
-function parseClientInput<T>(parse: () => T): T {
+export function parseClientInput<T>(parse: () => T): T {
   try {
     return parse()
   } catch (error) {
@@ -937,86 +838,6 @@ export function createEvmWalletClient(sendMessage: EvmRuntimeMessenger): EvmWall
           })
         }
       )
-    },
-    getPortfolio: async (
-      action: 'read' | 'refresh',
-      options: {
-        readonly forceDiscovery?: boolean
-        readonly waitForTokenDiscovery?: boolean
-        readonly refreshConfidential?: boolean
-        readonly chainIds?: readonly string[]
-        readonly automatic?: boolean
-        readonly detailAssetId?: string
-        readonly expectedWalletId?: string
-        readonly expectedAccountId?: string
-      } = {}
-    ) => {
-      const requestedChainIds = options.chainIds
-      const chainIds =
-        requestedChainIds === undefined
-          ? undefined
-          : parseClientInput(() => {
-              if (requestedChainIds.length === 0 || requestedChainIds.length > 64) {
-                throw new Error('Invalid Portfolio refresh chain IDs')
-              }
-              const normalized = requestedChainIds.map(chainId => parseChainId(chainId).id)
-              if (new Set(normalized).size !== normalized.length) {
-                throw new Error('Duplicate Portfolio refresh chain IDs')
-              }
-              return Object.freeze(normalized)
-            })
-      const response = await sendMessage({
-        type: 'GET_PORTFOLIO',
-        action,
-        ...(options.forceDiscovery === undefined ? {} : { forceDiscovery: options.forceDiscovery }),
-        ...(options.waitForTokenDiscovery ? { waitForTokenDiscovery: true } : {}),
-        ...(options.refreshConfidential === undefined
-          ? {}
-          : { refreshConfidential: options.refreshConfidential }),
-        ...(chainIds === undefined ? {} : { chainIds }),
-        ...(options.automatic === undefined ? {} : { automatic: options.automatic }),
-        ...(options.detailAssetId === undefined ? {} : { detailAssetId: options.detailAssetId }),
-        ...(options.expectedWalletId === undefined
-          ? {}
-          : { expectedWalletId: options.expectedWalletId }),
-        ...(options.expectedAccountId === undefined
-          ? {}
-          : { expectedAccountId: options.expectedAccountId })
-      })
-      return parseRuntimeResult(response, value => {
-        const result = readRecord(value, 'Portfolio result')
-        assertExactKeys(
-          result,
-          ['model', 'userAssets', 'detectedAssets', 'protocolAssets'],
-          'Portfolio result'
-        )
-        if (!Array.isArray(result.userAssets) || result.userAssets.length > 64) {
-          throw new Error('Invalid Portfolio user asset inventory')
-        }
-        const userAssets = result.userAssets.map(item =>
-          parseUserEvmAssetRecord(resolveProductRegistries().chains, item)
-        )
-        if (!Array.isArray(result.detectedAssets) || result.detectedAssets.length > 512) {
-          throw new Error('Invalid Portfolio detected asset inventory')
-        }
-        const detectedAssets = result.detectedAssets.map(item =>
-          parseDetectedEvmAssetRecord(resolveProductRegistries().chains, item)
-        )
-        const baseRegistries = resolveProductRegistries(userAssets, detectedAssets)
-        const protocolAssets = parseProtocolAssetDefinitions(
-          baseRegistries.chains,
-          result.protocolAssets
-        )
-        if (result.model === null) return null
-        const { chains, assets } = resolveProductRegistries(
-          userAssets,
-          detectedAssets,
-          protocolAssets
-        )
-        return excludeDeprecatedConfidentialAssets(
-          parsePortfolioReadModel(result.model, chains, assets)
-        )
-      })
     },
     getActivity: async (
       action: 'read' | 'refresh',
@@ -1227,36 +1048,6 @@ export function createEvmWalletClient(sendMessage: EvmRuntimeMessenger): EvmWall
           return value
         }
       )
-    },
-    getTokenBalance: async (request: {
-      readonly chainId: string
-      readonly token: string
-      readonly walletId: string
-      readonly accountId: string
-      readonly executionMode: 'main' | 'private'
-    }) => {
-      const chainId = parseClientInput(() => parseChainId(request.chainId))
-      if (
-        chainId.namespace !== 'eip155' ||
-        !/^0x[0-9a-fA-F]{40}$/.test(request.token) ||
-        !request.walletId ||
-        !request.accountId ||
-        request.walletId.length > 256 ||
-        request.accountId.length > 256 ||
-        (request.executionMode !== 'main' && request.executionMode !== 'private')
-      ) {
-        throw new EvmWalletClientError('invalid-request', 'Invalid EVM balance request')
-      }
-      return send({ type: 'GET_EVM_TOKEN_BALANCE', ...request, chainId: chainId.id }, value => {
-        if (
-          typeof value !== 'string' ||
-          !/^(0|[1-9][0-9]{0,77})$/.test(value) ||
-          BigInt(value) > (1n << 256n) - 1n
-        ) {
-          throw new Error('Invalid EVM balance response')
-        }
-        return value
-      })
     },
     prepareCancel: async (
       chainId: string,
