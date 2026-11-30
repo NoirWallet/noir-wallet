@@ -73,31 +73,27 @@ export function AccountDetail() {
   const menuItems = [
     {
       label: 'Address',
-      value: undefined,
-      icon: <Icon icon="lucide:chevron-right" width={16} height={16} />,
+      icon: 'lucide:layers-3',
       action: () => navigate(`/addresses-list?accountId=${accountId}&walletId=${walletId}`)
     },
     zcashEnabled
       ? {
           label: 'Zcash settings',
-          value: undefined,
-          icon: <Icon icon="lucide:chevron-right" width={16} height={16} />,
+          icon: 'lucide:settings',
           action: () => navigate(zcashSettingsPath(wallet.id, account.id))
         }
       : null,
     wallet.keySource === 'ledger'
       ? {
           label: 'Add networks',
-          value: undefined,
-          icon: <Icon icon="lucide:chevron-right" width={16} height={16} />,
+          icon: 'lucide:hard-drive',
           action: () =>
             openHardwareConnectTab('ledger', { walletId: wallet.id, accountId: account.id })
         }
       : !isHardwareWallet && wallet.keySource !== 'private-key'
         ? {
             label: 'Networks',
-            value: undefined,
-            icon: <Icon icon="lucide:chevron-right" width={16} height={16} />,
+            icon: 'lucide:network',
             action: () =>
               navigate(
                 `/account-networks?accountId=${encodeURIComponent(accountId!)}&walletId=${encodeURIComponent(walletId!)}`
@@ -108,21 +104,18 @@ export function AccountDetail() {
     isHardwareWallet
       ? {
           label: 'Wallet type',
-          value: `${wallet?.keySource === 'ledger' ? 'Ledger' : 'Keystone'} (hardware)`,
-          icon: undefined,
-          action: undefined
+          icon: 'lucide:hard-drive',
+          value: `${wallet?.keySource === 'ledger' ? 'Ledger' : 'Keystone'} (hardware)`
         }
       : {
           label: 'Seed Phrase',
-          value: undefined,
-          icon: <Icon icon="lucide:chevron-right" width={16} height={16} />,
+          icon: 'lucide:panel-left',
           action: () => navigate(`/view-seed-phrase?accountId=${accountId}&walletId=${walletId}`)
         },
     !isHardwareWallet
       ? {
           label: 'Private Key',
-          value: undefined,
-          icon: <Icon icon="lucide:chevron-right" width={16} height={16} />,
+          icon: 'lucide:key-round',
           action: () => navigate(`/export-private-key?accountId=${accountId}&walletId=${walletId}`)
         }
       : null
@@ -278,32 +271,17 @@ export function AccountDetail() {
 
             const content = (
               <div className="flex w-full items-center gap-[17px]">
-                <Icon
-                  icon={
-                    item.label === 'Address'
-                      ? 'lucide:layers-3'
-                      : item.label === 'Zcash settings'
-                        ? 'lucide:settings'
-                        : item.label === 'Networks'
-                          ? 'lucide:network'
-                          : item.label === 'Seed Phrase'
-                            ? 'lucide:panel-left'
-                            : item.label === 'Private Key'
-                              ? 'lucide:key-round'
-                              : 'lucide:hard-drive'
-                  }
-                  width={20}
-                  height={20}
-                  className="shrink-0 text-muted"
-                />
+                <Icon icon={item.icon} width={20} height={20} className="shrink-0 text-muted" />
                 <span className="min-w-0 flex-1 text-lg leading-[23px] text-foreground">
                   {item.label}
                 </span>
                 <div className="flex shrink-0 items-center gap-2">
-                  {'value' in item && item.value && (
-                    <span className="text-sm text-muted">{item.value}</span>
+                  {item.value && <span className="text-sm text-muted">{item.value}</span>}
+                  {item.action && (
+                    <div className="text-muted">
+                      <Icon icon="lucide:chevron-right" width={16} height={16} />
+                    </div>
                   )}
-                  {item.icon && <div className="text-muted">{item.icon}</div>}
                 </div>
               </div>
             )
