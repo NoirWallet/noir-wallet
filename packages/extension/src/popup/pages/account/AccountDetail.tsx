@@ -29,6 +29,7 @@ import { openHardwareConnectTab } from '@/lib/hardware-tab'
 import { toast } from '@/store/toast-store'
 import { useResyncZcash } from '../../hooks/useResyncZcash'
 import { accountNetworksClient } from '../../services/account-networks-client'
+import { zcashSettingsPath } from '../../services/account-network-presentation'
 import { isAccountNetworkEnabled } from '@/core/wallet/account-network-selection'
 import { DEFAULT_NETWORK } from '@/lib/runtime-network'
 import { AccountAvatar } from '../../components/account/AccountAvatar'
@@ -67,6 +68,7 @@ export function AccountDetail() {
 
   const isHardwareWallet = isZcashHardwareKeySource(wallet?.keySource)
   const isCurrentAccount = wallet.id === currentWalletId && account.id === currentAccountId
+  const zcashEnabled = isAccountNetworkEnabled(account, DEFAULT_NETWORK, 'zcash')
 
   const menuItems = [
     {
@@ -75,6 +77,14 @@ export function AccountDetail() {
       icon: <Icon icon="lucide:chevron-right" width={16} height={16} />,
       action: () => navigate(`/addresses-list?accountId=${accountId}&walletId=${walletId}`)
     },
+    zcashEnabled
+      ? {
+          label: 'Zcash settings',
+          value: undefined,
+          icon: <Icon icon="lucide:chevron-right" width={16} height={16} />,
+          action: () => navigate(zcashSettingsPath(wallet.id, account.id))
+        }
+      : null,
     wallet.keySource === 'ledger'
       ? {
           label: 'Add networks',
@@ -145,7 +155,7 @@ export function AccountDetail() {
         }
       }
     },
-    ...(isCurrentAccount && isAccountNetworkEnabled(account, DEFAULT_NETWORK, 'zcash')
+    ...(isCurrentAccount && zcashEnabled
       ? [
           {
             label: 'Resync Zcash',
@@ -272,13 +282,15 @@ export function AccountDetail() {
                   icon={
                     item.label === 'Address'
                       ? 'lucide:layers-3'
-                      : item.label === 'Networks'
-                        ? 'lucide:network'
-                        : item.label === 'Seed Phrase'
-                          ? 'lucide:panel-left'
-                          : item.label === 'Private Key'
-                            ? 'lucide:key-round'
-                            : 'lucide:hard-drive'
+                      : item.label === 'Zcash settings'
+                        ? 'lucide:settings'
+                        : item.label === 'Networks'
+                          ? 'lucide:network'
+                          : item.label === 'Seed Phrase'
+                            ? 'lucide:panel-left'
+                            : item.label === 'Private Key'
+                              ? 'lucide:key-round'
+                              : 'lucide:hard-drive'
                   }
                   width={20}
                   height={20}
