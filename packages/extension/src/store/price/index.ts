@@ -175,11 +175,24 @@ export class AssetPriceClient {
   }
 
   async refresh(network: Network, assetId?: string) {
-    const response = await this.sendMessage({
+    return this.readRefreshResponse({
       type: 'REFRESH_ASSET_PRICES',
       network,
       ...(assetId ? { assetId } : {})
     })
+  }
+
+  async refreshSwapPrice(network: Network, assetId: string, swapTokenDecimals: number) {
+    return this.readRefreshResponse({
+      type: 'REFRESH_ASSET_PRICES',
+      network,
+      assetId,
+      swapTokenDecimals
+    })
+  }
+
+  private async readRefreshResponse(message: Record<string, unknown>) {
+    const response = await this.sendMessage(message)
     if (
       !response ||
       typeof response !== 'object' ||

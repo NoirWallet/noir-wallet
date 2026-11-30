@@ -314,7 +314,7 @@ test.describe('CoinGecko token icon parsing', () => {
       if (url === ONE_CLICK_TOKEN_CATALOG_URL) {
         return Response.json([token])
       }
-      if (url.startsWith('https://api.rhea.finance/get_multichain_lending_tokens_data')) {
+      if (url === 'https://assets.zknoir.com/data/get_multichain_lending_tokens_data/eth.json') {
         return Response.json([{ assetId: token.assetId, icon: rheaIcon }])
       }
       if (url.startsWith('https://api.coingecko.com/api/v3/coins/markets')) {
@@ -363,7 +363,7 @@ test.describe('CoinGecko token icon parsing', () => {
       if (url === ONE_CLICK_TOKEN_CATALOG_URL) {
         return Response.json([token])
       }
-      if (url.startsWith('https://api.rhea.finance/get_multichain_lending_tokens_data')) {
+      if (url === 'https://assets.zknoir.com/data/get_multichain_lending_tokens_data/near.json') {
         return Response.json([{ assetId: token.assetId, icon: null }])
       }
       if (url.startsWith('https://api.coingecko.com/api/v3/coins/markets')) {
@@ -378,7 +378,7 @@ test.describe('CoinGecko token icon parsing', () => {
       await refreshSwapTokenIcons()
       await expect(fetchIntentsWalletTokens()).resolves.toEqual([{ ...token, coingeckoIcon }])
       expect(
-        requestedUrls.some(url => url.endsWith('/get_multichain_lending_tokens_data?chains=near'))
+        requestedUrls.some(url => url.endsWith('/get_multichain_lending_tokens_data/near.json'))
       ).toBe(true)
     } finally {
       getCachedTokens().splice(0)
@@ -425,10 +425,10 @@ test.describe('CoinGecko token icon parsing', () => {
           catalogRequests === 1 ? unavailableToken : { ...unavailableToken, icon: null }
         ])
       }
-      if (url.endsWith('?chains=icon-chain-good')) {
+      if (url.endsWith('/icon-chain-good.json')) {
         return Response.json([{ assetId: goodToken.assetId, icon: rheaIcon }])
       }
-      if (url.endsWith('?chains=icon-chain-unavailable')) {
+      if (url.endsWith('/icon-chain-unavailable.json')) {
         return new Response('Unavailable', { status: 503, statusText: 'Service Unavailable' })
       }
       throw new Error(`Unexpected request: ${url}`)
@@ -447,7 +447,7 @@ test.describe('CoinGecko token icon parsing', () => {
       ])
       expect(
         requestedUrls.filter(url =>
-          url.startsWith('https://api.rhea.finance/get_multichain_lending_tokens_data')
+          url.startsWith('https://assets.zknoir.com/data/get_multichain_lending_tokens_data/')
         )
       ).toHaveLength(2)
     } finally {

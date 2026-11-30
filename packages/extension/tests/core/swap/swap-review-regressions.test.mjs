@@ -963,7 +963,7 @@ it('keeps a quote connection failure retryable with no route as the result', () 
   )
 })
 
-it('uses the native RHEA paths and retries quote reads without replaying writes', async () => {
+it('uses public catalogs and retries authenticated RHEA quotes without replaying writes', async () => {
   const requests = []
   let quoteCalls = 0
   const quoteData = {
@@ -980,6 +980,7 @@ it('uses the native RHEA paths and retries quote reads without replaying writes'
         url: new URL(url),
         method: init.method,
         auth: init.headers.Authorization,
+        credentials: init.credentials,
         body: init.body && JSON.parse(init.body)
       })
       const path = new URL(url).pathname
@@ -1029,17 +1030,28 @@ it('uses the native RHEA paths and retries quote reads without replaying writes'
       '/crosschain/swap/quote',
       '/crosschain/swap/quote',
       '/crosschain/swap/swap',
-      '/get_chain_prices',
-      '/api/swap/supported_to_tokens',
+      '/data/get_chain_prices/1.json',
+      '/data/supported_to_tokens/1.json',
       '/api/swap/order-status',
       '/api/swap/order-submit',
       '/crosschain/swap/report'
     ]
   )
-  assert.equal(requests[3].url.searchParams.get('chain'), '1')
+  assert.equal(requests[3].url.href, 'https://assets.zknoir.com/data/get_chain_prices/1.json')
+  assert.equal(requests[4].url.href, 'https://assets.zknoir.com/data/supported_to_tokens/1.json')
+  for (const request of requests.slice(3, 5)) {
+    assert.equal(request.method, 'GET')
+    assert.equal(request.auth, undefined)
+    assert.equal(request.credentials, 'omit')
+  }
   assert.equal(requests[5].url.searchParams.get('recordId'), '123')
   assert.equal(requests[2].body.router, 'route')
-  assert.ok(requests.every(request => request.auth === 'Bearer test-key'))
+  assert.ok(
+    [...requests.slice(0, 3), ...requests.slice(5)].every(
+      request =>
+        request.url.origin === 'https://api.rhea.finance' && request.auth === 'Bearer test-key'
+    )
+  )
   assert.equal(
     requests.filter(request => request.url.pathname === '/api/swap/order-submit').length,
     1

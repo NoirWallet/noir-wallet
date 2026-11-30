@@ -1,6 +1,9 @@
 import { useState, useCallback, useMemo, useEffect, useRef } from 'react'
 import { isZecToken } from '@/core/services/intents-api'
 import { type RheaSwapToken } from '@/core/services/rhea-swap'
+import { findAssetPrice } from '@/core/prices/asset-price'
+import { resolveCatalogPriceAssetId } from '@/core/prices/catalog-price-identity'
+import { assetPriceClient } from '@/store/price'
 import { useSwapPreferences } from '@/store/swap-store'
 import {
   getSwapCatalogDisplaySeeds,
@@ -28,6 +31,29 @@ import {
   getSwapDestinationTokens
 } from '@/popup/services/swap-token-selection'
 import { rheaSwapClient } from '@/popup/services/rhea-swap-client'
+
+function useSelectedSwapTokenPrice(
+  token: RheaSwapToken | null,
+  network: Network,
+  prices: AssetPriceReadModel | null
+) {
+  const assetId =
+    token && !token.isDisplaySeed ? resolveCatalogPriceAssetId(token, network, 'rhea') : null
+  const decimals = token?.decimals
+  const fresh = assetId !== null && findAssetPrice(prices, assetId)?.freshness === 'fresh'
+  useEffect(() => {
+    if (
+      network !== 'mainnet' ||
+      !assetId ||
+      assetId.startsWith('catalog:') ||
+      decimals === undefined ||
+      fresh
+    ) {
+      return
+    }
+    void assetPriceClient.refreshSwapPrice(network, assetId, decimals).catch(() => {})
+  }, [network, assetId, decimals, fresh])
+}
 
 export function useSwapState(
   preferenceScope: string | null,
@@ -477,6 +503,8 @@ export function useSwapState(
   )
 
   // Derived state
+  useSelectedSwapTokenPrice(tokenIn, network, prices)
+  useSelectedSwapTokenPrice(tokenOut, network, prices)
   const isZecSource = isZecToken(tokenIn)
   const tokenInPrice = resolveSwapMarketPrice(tokenIn, prices, network)
   const tokenOutPrice = resolveSwapMarketPrice(tokenOut, prices, network)

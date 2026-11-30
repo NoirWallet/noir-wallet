@@ -35,16 +35,13 @@ import {
 } from '@/infrastructure/prices'
 import { ChromeAssetPriceCacheScope } from '@/infrastructure/prices/chrome-asset-price-cache-scope'
 import { ChromeUserAssetDexPoolCacheRepository } from '@/infrastructure/prices/chrome-user-asset-pool-cache'
+import { readDefiLlamaSwapPrice } from '@/infrastructure/prices/defi-llama-swap-price'
 import type { Network } from '@/types'
 import {
   clearUserAssetPriceCaches,
   createBackgroundAssetMarketHistoryService,
   createBackgroundAssetPriceService
 } from '@/store/price/sources'
-import {
-  getBackgroundRheaCatalogPriceTokens,
-  setRheaCatalogPriceListener
-} from '@/background/rhea-swap'
 import { setIntentsCatalogPriceListener } from '@/background/swap-token-catalog'
 
 interface AssetPriceSources {
@@ -66,6 +63,7 @@ interface AssetPriceStoreOptions {
   ) => AssetPriceSources
   readonly readCatalog?: () => readonly CatalogPriceObservation[]
   readonly subscribeCatalog?: (listener: () => void) => void
+  readonly readSwapPrice?: typeof readDefiLlamaSwapPrice
   readonly now?: () => number
 }
 
@@ -81,8 +79,15 @@ interface CatalogPriceObservation {
   readonly assetId: string
   readonly priceUsd: string | number
   readonly updatedAt: string
-  readonly provider: 'rhea' | 'confidential'
 }
+
+interface SwapPriceLookup {
+  readonly retryAt: number
+  readonly quote: AssetPriceQuote | null
+}
+
+const MAXIMUM_SWAP_PRICE_CACHE_ITEMS = 64
+const SWAP_PRICE_RETRY_MS = 60_000
 
 function agePrimaryQuote(quote: AssetPriceQuote, now: number): AssetPriceQuote | null {
   const isDex = quote.source === ASSET_PRICE_QUOTE_SOURCES.dexScreener
@@ -110,7 +115,8 @@ function agePrimaryQuote(quote: AssetPriceQuote, now: number): AssetPriceQuote |
 export function resolveAssetPriceSnapshot(
   primary: AssetPriceReadModel | null,
   observations: readonly CatalogPriceObservation[],
-  now: number
+  now: number,
+  swapPrices: readonly AssetPriceQuote[] = []
 ): AssetPriceReadModel {
   const quotes = new Map<string, AssetPriceQuote>()
   const missing = new Set(primary?.missingAssetIds)
@@ -142,20 +148,12 @@ export function resolveAssetPriceSnapshot(
       continue
     }
     const current = candidates.get(assetId)
-    if (
-      current &&
-      (current.sourceUpdatedAt > updatedAt ||
-        (current.sourceUpdatedAt === updatedAt && observation.provider !== 'confidential'))
-    )
-      continue
+    if (current && current.sourceUpdatedAt > updatedAt) continue
     candidates.set(
       assetId,
       Object.freeze({
         assetId,
-        source:
-          observation.provider === 'confidential'
-            ? ASSET_PRICE_QUOTE_SOURCES.confidentialCatalog
-            : ASSET_PRICE_QUOTE_SOURCES.swapCatalog,
+        source: ASSET_PRICE_QUOTE_SOURCES.confidentialCatalog,
         priceUsd,
         sourceUpdatedAt: updatedAt,
         fetchedAt: updatedAt,
@@ -176,6 +174,20 @@ export function resolveAssetPriceSnapshot(
     }
     quotes.set(assetId, candidate)
     missing.delete(assetId)
+  }
+  for (const quote of swapPrices) {
+    const candidate = agePrimaryQuote(quote, now)
+    if (!candidate) continue
+    const current = quotes.get(candidate.assetId)
+    if (
+      current
+        ? current.freshness === 'fresh' || current.sourceUpdatedAt >= candidate.sourceUpdatedAt
+        : quotes.size >= MAXIMUM_ASSET_PRICE_ITEMS
+    ) {
+      continue
+    }
+    quotes.set(candidate.assetId, candidate)
+    missing.delete(candidate.assetId)
   }
   const resolved = Object.freeze([...quotes.values()])
   return Object.freeze({
@@ -205,6 +217,8 @@ export class AssetPriceStore {
   private tail: Promise<unknown> = Promise.resolve()
   private hydration: Promise<unknown> = Promise.resolve()
   private readonly refreshes = new Map<string, Promise<AssetPriceReadModel | null>>()
+  private readonly swapPriceCache = new Map<string, SwapPriceLookup>()
+  private readonly swapPriceRequests = new Map<string, Promise<AssetPriceReadModel | null>>()
   private readonly ports = new Map<chrome.runtime.Port, boolean>()
   private snapshot: AssetPriceSnapshot
   private primary: AssetPriceReadModel | null = null
@@ -340,6 +354,49 @@ export class AssetPriceStore {
     return operation
   }
 
+  refreshSwapPrice(assetId: string, decimals: number): Promise<AssetPriceReadModel | null> {
+    const readPrice = this.options.readSwapPrice
+    if (!readPrice) return Promise.resolve(null)
+    const key = `${assetId}:${decimals}`
+    const now = this.now()
+    const current = findAssetPrice(this.snapshot.prices, assetId)
+    const cached = this.swapPriceCache.get(key)
+    if (
+      (current &&
+        current.source !== ASSET_PRICE_QUOTE_SOURCES.defiLlama &&
+        agePrimaryQuote(current, now)?.freshness === 'fresh') ||
+      (cached && now < cached.retryAt)
+    ) {
+      return Promise.resolve(this.snapshot.prices)
+    }
+    const existing = this.swapPriceRequests.get(key)
+    if (existing) return existing
+    const operation = readPrice(assetId, decimals, this.now)
+      .catch(() => null)
+      .then(incoming => {
+        const previous = cached?.quote
+        const quote =
+          incoming && (!previous || incoming.sourceUpdatedAt >= previous.sourceUpdatedAt)
+            ? incoming
+            : (previous ?? null)
+        const retryAt = Math.max(
+          this.now() + SWAP_PRICE_RETRY_MS,
+          (quote?.sourceUpdatedAt ?? 0) + ASSET_PRICE_FRESH_MS
+        )
+        this.swapPriceCache.delete(key)
+        this.swapPriceCache.set(key, { retryAt, quote })
+        if (this.swapPriceCache.size > MAXIMUM_SWAP_PRICE_CACHE_ITEMS) {
+          const oldest = this.swapPriceCache.keys().next().value
+          if (oldest !== undefined) this.swapPriceCache.delete(oldest)
+        }
+        this.publish(this.primary)
+        return this.snapshot.prices
+      })
+      .finally(() => this.swapPriceRequests.delete(key))
+    this.swapPriceRequests.set(key, operation)
+    return operation
+  }
+
   attach(port: chrome.runtime.Port): void {
     this.ports.set(port, false)
     port.onDisconnect.addListener(() => {
@@ -389,7 +446,8 @@ export class AssetPriceStore {
     const prices = resolveAssetPriceSnapshot(
       primary,
       this.options.readCatalog?.() ?? [],
-      this.now()
+      this.now(),
+      [...this.swapPriceCache.values()].flatMap(entry => (entry.quote ? [entry.quote] : []))
     )
     const serialized = JSON.stringify(prices)
     if (serialized === this.serializedPrices) return
@@ -432,23 +490,13 @@ export class AssetPriceStore {
 export function createBackgroundAssetPriceStore(network: Network): AssetPriceStore {
   if (network !== 'mainnet') return new AssetPriceStore(network)
   return new AssetPriceStore(network, {
+    readSwapPrice: readDefiLlamaSwapPrice,
     readCatalog: () =>
-      (
-        [
-          ['confidential', getCachedTokens()],
-          ['rhea', getBackgroundRheaCatalogPriceTokens()]
-        ] as const
-      ).flatMap(([provider, tokens]) =>
-        tokens.map(token => ({
-          assetId: resolveCatalogPriceAssetId(token, network, provider),
-          provider,
-          priceUsd: token.price,
-          updatedAt: token.priceUpdatedAt
-        }))
-      ),
-    subscribeCatalog: listener => {
-      setRheaCatalogPriceListener(listener)
-      setIntentsCatalogPriceListener(listener)
-    }
+      getCachedTokens().map(token => ({
+        assetId: resolveCatalogPriceAssetId(token, network, 'confidential'),
+        priceUsd: token.price,
+        updatedAt: token.priceUpdatedAt
+      })),
+    subscribeCatalog: setIntentsCatalogPriceListener
   })
 }
