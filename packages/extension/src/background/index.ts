@@ -8111,7 +8111,10 @@ async function handleBackgroundZcashTx(params: {
         })
       }
 
-      if (action === 'send' && sendParams?.fundingSource === 'transparent') {
+      const transparentSend = action === 'send' && sendParams?.fundingSource === 'transparent'
+      const ordinaryTransparentSend =
+        transparentSend && pendingRecord.type === 'send' && !pendingRecord.quoteBinding
+      if (transparentSend && !ordinaryTransparentSend) {
         await prepareTransparentSpend(walletCore, sendParams.amount)
       }
 
@@ -8170,7 +8173,8 @@ async function handleBackgroundZcashTx(params: {
           { ...sendParams!, marginalFeeZats, feeQuoteId },
           submissionDeadline,
           approvedAccountIndex,
-          transactionContext
+          transactionContext,
+          ordinaryTransparentSend ? {} : undefined
         )
         const successfulTransfer = requireSuccessfulTransfer(transferResult)
         txid = successfulTransfer.txHash
