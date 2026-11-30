@@ -1,5 +1,5 @@
 import type { OneClickOrder, OneClickViewer } from '@/core/services/near-intents/one-click-order'
-import { FetchHttpError, fetchJsonWithTimeout } from '@/lib/fetch-utils'
+import { FetchHttpError, fetchJsonWithTimeout, jsonRequestInit } from '@/lib/fetch-utils'
 
 export interface OneClickChallenge {
   readonly id: string
@@ -94,11 +94,10 @@ export class OneClickStatusApi {
     path: 'challenge' | 'verify',
     body: unknown
   ): Promise<unknown> {
-    return this.requestJson(new URL(`/api/1click/status/auth/${path}`, endpoint), {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(body)
-    })
+    return this.requestJson(
+      new URL(`/api/1click/status/auth/${path}`, endpoint),
+      jsonRequestInit({ method: 'POST' }, body)
+    )
   }
 
   challenge(endpoint: string, viewer: OneClickViewer): Promise<unknown> {

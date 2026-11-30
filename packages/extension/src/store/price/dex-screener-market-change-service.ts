@@ -56,12 +56,9 @@ function hasSamePoolDefinition(
 
 export class DexScreenerMarketChangeService {
   private readonly options: Required<
-    Pick<
-      DexScreenerMarketChangeServiceOptions,
-      'fetch' | 'now' | 'timeoutMs' | 'maximumResponseBytes'
-    >
+    Pick<DexScreenerMarketChangeServiceOptions, 'now' | 'timeoutMs' | 'maximumResponseBytes'>
   > &
-    Pick<DexScreenerMarketChangeServiceOptions, 'mappings' | 'cache'>
+    Pick<DexScreenerMarketChangeServiceOptions, 'mappings' | 'cache' | 'fetch'>
   private readonly refreshGate = new DedupPromise<MarketChangeReadModel>()
 
   constructor(options: DexScreenerMarketChangeServiceOptions) {
@@ -116,11 +113,10 @@ export class DexScreenerMarketChangeService {
     ) {
       throw new Error('Invalid market change response limit')
     }
-    const fetchImplementation = options.fetch ?? globalThis.fetch.bind(globalThis)
     this.options = {
       mappings: Object.freeze(mappings),
       cache: options.cache,
-      fetch: (input, init) => fetchImplementation(input, init),
+      fetch: options.fetch,
       now: options.now ?? Date.now,
       timeoutMs,
       maximumResponseBytes

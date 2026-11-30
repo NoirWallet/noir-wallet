@@ -1,4 +1,5 @@
 import { logDevelopmentError } from '@/lib/development-console'
+import { fetchWithTimeout, jsonRequestInit } from '@/lib/fetch-utils'
 
 const REQUEST_TIMEOUT_MS = 30_000
 
@@ -68,24 +69,18 @@ async function readJson(response: Response): Promise<unknown> {
 
 export async function requestJson(
   url: string,
-  init: RequestInit = {},
+  { json, ...init }: RequestInit & { json?: unknown } = {},
   accessToken?: string
 ): Promise<unknown> {
-  const controller = new AbortController()
-  const timer = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS)
-  const signal = init.signal
-  const onAbort = () => controller.abort()
-  signal?.addEventListener('abort', onAbort, { once: true })
   try {
-    const response = await fetch(url, {
-      ...init,
-      signal: controller.signal,
-      headers: {
-        Accept: 'application/json',
-        ...(init.body ? { 'Content-Type': 'application/json' } : {}),
-        ...(accessToken ? { Authorization: `Bearer ${accessToken}` } : {}),
-        ...init.headers
-      }
+    const response = await fetchWithTimeout(url, {
+      ...jsonRequestInit(
+        init,
+        json,
+        accessToken ? { Authorization: `Bearer ${accessToken}` } : undefined
+      ),
+      timeoutMs: REQUEST_TIMEOUT_MS,
+      acceptHttpErrors: true
     })
     return await readJson(response)
   } catch (error) {
@@ -96,8 +91,5 @@ export async function requestJson(
       null,
       true
     )
-  } finally {
-    clearTimeout(timer)
-    signal?.removeEventListener('abort', onAbort)
   }
 }

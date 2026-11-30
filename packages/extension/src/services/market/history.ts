@@ -1,5 +1,5 @@
 import Big from 'big.js'
-import { FetchHttpError, fetchJsonWithTimeout } from '@/lib/fetch-utils'
+import { FetchHttpError, fetchWithTimeout } from '@/lib/fetch-utils'
 import type { AssetMarketHistorySourceMapping } from '@/core/prices/asset-market-source-mappings'
 import type {
   AssetMarketHistoryPoint,
@@ -316,21 +316,21 @@ export class MarketHistoryProvider {
     maxBytes = this.options.maxBytes,
     unsupportedOn404 = false
   ): Promise<unknown> {
-    try {
-      return await fetchJsonWithTimeout(url, {
-        ...this.options,
-        method: 'GET',
-        cache: 'no-store',
-        credentials: 'omit',
-        redirect: 'error',
-        referrerPolicy: 'no-referrer',
-        maxBytes
-      })
-    } catch (error) {
-      if (unsupportedOn404 && error instanceof FetchHttpError && error.status === 404) {
+    const response = await fetchWithTimeout(url, {
+      ...this.options,
+      method: 'GET',
+      cache: 'no-store',
+      credentials: 'omit',
+      redirect: 'error',
+      referrerPolicy: 'no-referrer',
+      maxBytes,
+      acceptHttpErrors: 'status-only'
+    })
+    if (!response.ok) {
+      if (unsupportedOn404 && response.status === 404)
         throw new UnsupportedAssetMarketHistoryError()
-      }
-      throw error
+      throw new FetchHttpError(response.status, response.statusText)
     }
+    return response.json()
   }
 }

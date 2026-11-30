@@ -10,7 +10,7 @@ import { parseAssetId } from '@/core/chains/registry'
 import { MAXIMUM_ASSET_PRICE_ITEMS, createMarketAssetId, type MarketAssetId } from '@/core/prices'
 import { ASSET_MARKET_CHANGE_EXPIRES_MS } from '@/core/prices/asset-price'
 import { DedupPromise } from '@/lib/async-utils'
-import { FetchHttpError } from '@/lib/fetch-utils'
+import { FetchHttpError, FetchResponseTooLargeError } from '@/lib/fetch-utils'
 
 import {
   MARKET_CHANGE_CACHE_VERSION,
@@ -102,12 +102,9 @@ function chunksOf<T>(items: readonly T[], size: number): readonly (readonly T[])
 
 export class DefiLlamaMarketChangeService {
   private readonly options: Required<
-    Pick<
-      DefiLlamaMarketChangeServiceOptions,
-      'fetch' | 'now' | 'timeoutMs' | 'maximumResponseBytes'
-    >
+    Pick<DefiLlamaMarketChangeServiceOptions, 'now' | 'timeoutMs' | 'maximumResponseBytes'>
   > &
-    Pick<DefiLlamaMarketChangeServiceOptions, 'cache'> & {
+    Pick<DefiLlamaMarketChangeServiceOptions, 'cache' | 'fetch'> & {
       readonly mappings: readonly DefiLlamaMarketChangeMapping[]
     }
   private readonly refreshGate = new DedupPromise<MarketChangeReadModel>()
@@ -141,11 +138,10 @@ export class DefiLlamaMarketChangeService {
     ) {
       throw new Error('Invalid DefiLlama market response limit')
     }
-    const fetchImplementation = options.fetch ?? globalThis.fetch.bind(globalThis)
     this.options = {
       mappings: Object.freeze(mappings),
       cache: options.cache,
-      fetch: (input, init) => fetchImplementation(input, init),
+      fetch: options.fetch,
       now: options.now ?? Date.now,
       timeoutMs,
       maximumResponseBytes
@@ -228,9 +224,11 @@ export class DefiLlamaMarketChangeService {
         '[Asset Prices] DefiLlama market refresh failed:',
         error instanceof FetchHttpError
           ? `HTTP ${error.status}`
-          : error instanceof Error
-            ? error.message
-            : 'Unknown error'
+          : error instanceof FetchResponseTooLargeError
+            ? 'DefiLlama market response exceeds the allowed size'
+            : error instanceof Error
+              ? error.message
+              : 'Unknown error'
       )
       return new Map(
         marketAssetIds.map(marketAssetId => [

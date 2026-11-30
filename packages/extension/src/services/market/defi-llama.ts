@@ -1,5 +1,5 @@
 import { parseAssetId } from '@/core/chains/registry'
-import { fetchJsonWithTimeout } from '@/lib/fetch-utils'
+import { FetchHttpError, fetchWithTimeout } from '@/lib/fetch-utils'
 import type { MarketAssetId } from '@/core/prices'
 
 export const DEFI_LLAMA_PERCENTAGE_URL = 'https://coins.llama.fi/percentage'
@@ -69,14 +69,17 @@ async function readCoins(
   options: RequestOptions,
   method?: 'GET'
 ): Promise<Record<string, unknown> | null> {
-  const payload = await fetchJsonWithTimeout(url, {
+  const response = await fetchWithTimeout(url, {
     ...options,
     ...(method ? { method } : {}),
     cache: 'no-store',
     credentials: 'omit',
     redirect: 'error',
-    referrerPolicy: 'no-referrer'
+    referrerPolicy: 'no-referrer',
+    acceptHttpErrors: 'status-only'
   })
+  if (!response.ok) throw new FetchHttpError(response.status, response.statusText)
+  const payload: unknown = await response.json()
   return isRecord(payload) && isRecord(payload.coins) ? payload.coins : null
 }
 

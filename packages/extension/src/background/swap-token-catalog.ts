@@ -33,10 +33,7 @@ export class BackgroundSwapTokenCatalog {
   private readonly rheaIcons = new Map<string, string>()
   private readonly coinGeckoIcons = new Map<string, string>()
   private readonly iconAttempts = new Map<string, SwapIconRefreshState[string]>()
-  private readonly sourceRequests = new WeakMap<
-    typeof fetch,
-    { response: Promise<OneClickCatalogResponse>; nextRequestAt: number }
-  >()
+  private sourceRequest?: { response: Promise<OneClickCatalogResponse>; nextRequestAt: number }
   private tokens = EMPTY_CATALOG
   private hydration: Promise<void> | undefined
   private fetchedAt = 0
@@ -63,14 +60,13 @@ export class BackgroundSwapTokenCatalog {
   }
 
   private readSharedOneClickResponse(): Promise<OneClickCatalogResponse> {
-    const transport = globalThis.fetch
     const now = Date.now()
-    const cached = this.sourceRequests.get(transport)
+    const cached = this.sourceRequest
     if (cached && now < cached.nextRequestAt) return cached.response
 
     const response = fetchOneClickTokenCatalog()
     const pending = { response, nextRequestAt: Infinity }
-    this.sourceRequests.set(transport, pending)
+    this.sourceRequest = pending
     const complete = () => {
       pending.nextRequestAt = now + ONE_CLICK_TOKEN_REFRESH_INTERVAL_MS
     }
