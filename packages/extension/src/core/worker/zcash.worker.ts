@@ -53,8 +53,9 @@ import {
 } from '../multisig/prepare-failure'
 import {
   assertFreshMultisigReview,
-  getVerifiedMultisigChainTip,
-  prepareProductionMultisigPayment
+  prepareProductionMultisigPayment,
+  readMultisigChainTip,
+  type MultisigChainEndpoints
 } from '../multisig/production-review'
 import { reviewPreparedPczt } from '../multisig/pczt-review'
 import { finalizeSignedPczt, submitStoredTransaction } from '../multisig/worker-transaction'
@@ -662,6 +663,16 @@ async function assertVaultSigningAccount(
   return accountId
 }
 
+function multisigChainEndpoints(
+  walletId: string,
+  network: 'mainnet' | 'testnet'
+): MultisigChainEndpoints {
+  return {
+    nodeRpcUrl: getNetworkConfig(network).nodeRpcUrl,
+    syncServerUrl: wallets.get(walletId)?.lightwalletdUrl ?? ''
+  }
+}
+
 function getVaultSigningWallet(walletId: string): WebWallet {
   const wallet = wallets.get(walletId)?.instance
   if (!wallet) throw new Error('Wallet is not initialized')
@@ -725,9 +736,9 @@ const vaultSigning = createSigningWorkerRpcHandler(
               progress.stage = 'fee'
               approvedFee(scope.walletId, accountId, intent.marginalFeeZats, intent.feeQuoteId)
               progress.stage = 'chain'
-              const chainTip = await getVerifiedMultisigChainTip(
+              const chainTip = await readMultisigChainTip(
                 scope.network,
-                getNetworkConfig(scope.network).nodeRpcUrl
+                multisigChainEndpoints(scope.walletId, scope.network)
               )
               assertCurrent()
               progress.stage = 'build'
@@ -783,9 +794,9 @@ const vaultSigning = createSigningWorkerRpcHandler(
         const wallet = getVaultSigningWallet(binding.walletId)
         await assertVaultSigningAccount(binding, header, wallet)
         assertAuthorized()
-        const chainTip = await getVerifiedMultisigChainTip(
+        const chainTip = await readMultisigChainTip(
           binding.network,
-          getNetworkConfig(binding.network).nodeRpcUrl
+          multisigChainEndpoints(binding.walletId, binding.network)
         )
         assertAuthorized()
         const reviewed = reviewPreparedPczt(
@@ -824,7 +835,7 @@ const vaultSigning = createSigningWorkerRpcHandler(
             assertAuthorized()
             await assertFreshMultisigReview(
               binding.network,
-              getNetworkConfig(binding.network).nodeRpcUrl,
+              multisigChainEndpoints(binding.walletId, binding.network),
               reviewedChainPolicy
             )
             assertAuthorized()
@@ -842,7 +853,7 @@ const vaultSigning = createSigningWorkerRpcHandler(
         if (receipt.network !== binding.network) throw new Error('Signing network changed')
         await assertFreshMultisigReview(
           binding.network,
-          getNetworkConfig(binding.network).nodeRpcUrl,
+          multisigChainEndpoints(binding.walletId, binding.network),
           reviewedChainPolicy
         )
         assertAuthorized()

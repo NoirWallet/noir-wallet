@@ -1,4 +1,8 @@
 import { ZcashRpcError, zcashNodeRpc } from '@/lib/zcash-node-rpc'
+import {
+  getLightdInfo,
+  getLightwalletdBlockTime
+} from '@/infrastructure/chains/zcash/zcash-lightwalletd-client'
 import { assertPcztConsensusPolicy, reviewPreparedPczt } from './pczt-review'
 import type * as WalletWasm from '@/lib/wasm-pkg/zcash_wallet_wasm'
 
@@ -22,6 +26,12 @@ export class MultisigChainTipError extends Error {
 export interface VerifiedMultisigChainTip {
   height: number
   consensusBranchId: number
+}
+
+export interface MultisigChainEndpoints {
+  readonly nodeRpcUrl: string
+  /** The lightwalletd endpoint the wallet syncs from. */
+  readonly syncServerUrl: string
 }
 
 export interface ReviewedMultisigChainPolicy {
@@ -139,6 +149,18 @@ export async function prepareProductionMultisigPayment(
 const IDENTITY_UNAVAILABLE = 'Zcash chain identity is unavailable'
 const TIP_UNAVAILABLE = 'Zcash chain tip is unavailable'
 
+function assertSupportedConsensus(
+  network: 'mainnet' | 'testnet',
+  height: number,
+  consensusBranchId: number
+): void {
+  try {
+    assertPcztConsensusPolicy(network, height, consensusBranchId, height + 1)
+  } catch {
+    throw new MultisigChainTipError('Zcash consensus policy is unsupported', 'unsupported')
+  }
+}
+
 async function queryChainNode(
   rpcUrl: string,
   method: string,
@@ -191,11 +213,7 @@ export async function getVerifiedMultisigChainTip(
     throw new MultisigChainTipError(IDENTITY_UNAVAILABLE, 'unverified')
   const height = info.blocks as number
   const consensusBranchId = Number.parseInt(branch, 16)
-  try {
-    assertPcztConsensusPolicy(network, height, consensusBranchId, height + 1)
-  } catch {
-    throw new MultisigChainTipError('Zcash consensus policy is unsupported', 'unsupported')
-  }
+  assertSupportedConsensus(network, height, consensusBranchId)
   const header = await queryChainNode(
     rpcUrl,
     'getblockheader',
@@ -205,25 +223,75 @@ export async function getVerifiedMultisigChainTip(
   if (!header || typeof header !== 'object' || Array.isArray(header))
     throw new MultisigChainTipError(TIP_UNAVAILABLE, 'unverified')
   const block = header as Record<string, unknown>
-  const nowSeconds = Math.floor(Date.now() / 1000)
   if (
     typeof block.hash !== 'string' ||
     block.hash.toLowerCase() !== info.bestblockhash.toLowerCase() ||
-    block.height !== height ||
-    !Number.isSafeInteger(block.time) ||
-    Number(block.time) < nowSeconds - MAX_CHAIN_TIP_AGE_SECONDS ||
-    Number(block.time) > nowSeconds + MAX_FUTURE_BLOCK_SKEW_SECONDS
+    block.height !== height
   )
     throw new MultisigChainTipError(TIP_UNAVAILABLE, 'unverified')
+  assertRecentChainTip(block.time)
   return { height, consensusBranchId }
+}
+
+function assertRecentChainTip(time: unknown): void {
+  const nowSeconds = Math.floor(Date.now() / 1000)
+  if (
+    !Number.isSafeInteger(time) ||
+    Number(time) < nowSeconds - MAX_CHAIN_TIP_AGE_SECONDS ||
+    Number(time) > nowSeconds + MAX_FUTURE_BLOCK_SKEW_SECONDS
+  )
+    throw new MultisigChainTipError(TIP_UNAVAILABLE, 'unverified')
+}
+
+async function getSyncServerMultisigChainTip(
+  network: 'mainnet' | 'testnet',
+  baseUrl: string
+): Promise<VerifiedMultisigChainTip> {
+  const unreachable = () =>
+    new MultisigChainTipError('Zcash chain node is unreachable', 'unreachable')
+  if (!baseUrl) throw unreachable()
+  const info = await getLightdInfo(baseUrl).catch(() => {
+    throw unreachable()
+  })
+  const { blockHeight: height, consensusBranchId: branch } = info
+  if (
+    info.chainName !== (network === 'mainnet' ? 'main' : 'test') ||
+    height === undefined ||
+    !Number.isSafeInteger(height) ||
+    height > 0xffffffff ||
+    branch === undefined ||
+    !/^[0-9a-fA-F]{8}$/.test(branch)
+  )
+    throw new MultisigChainTipError(IDENTITY_UNAVAILABLE, 'unverified')
+  const consensusBranchId = Number.parseInt(branch, 16)
+  assertSupportedConsensus(network, height, consensusBranchId)
+  assertRecentChainTip(
+    await getLightwalletdBlockTime(baseUrl, height).catch(() => {
+      throw new MultisigChainTipError(TIP_UNAVAILABLE, 'unverified')
+    })
+  )
+  return { height, consensusBranchId }
+}
+
+/**
+ * A full node vouches for the tip wherever one is configured. Testnet has no managed node, so
+ * only there may the wallet's sync server answer instead; mainnet never falls back to it.
+ */
+export function readMultisigChainTip(
+  network: 'mainnet' | 'testnet',
+  endpoints: MultisigChainEndpoints
+): Promise<VerifiedMultisigChainTip> {
+  return network === 'testnet' && !endpoints.nodeRpcUrl
+    ? getSyncServerMultisigChainTip(network, endpoints.syncServerUrl)
+    : getVerifiedMultisigChainTip(network, endpoints.nodeRpcUrl)
 }
 
 export async function assertFreshMultisigReview(
   network: 'mainnet' | 'testnet',
-  rpcUrl: string,
+  endpoints: MultisigChainEndpoints,
   reviewed: ReviewedMultisigChainPolicy
 ): Promise<void> {
-  const tip = await getVerifiedMultisigChainTip(network, rpcUrl)
+  const tip = await readMultisigChainTip(network, endpoints)
   assertPcztConsensusPolicy(network, tip.height, reviewed.consensusBranchId, reviewed.expiryHeight)
   if (tip.consensusBranchId !== reviewed.consensusBranchId)
     throw new Error('Multisig consensus branch changed')

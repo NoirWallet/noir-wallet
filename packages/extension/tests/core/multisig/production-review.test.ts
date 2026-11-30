@@ -2,6 +2,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import {
   getVerifiedMultisigChainTip,
+  readMultisigChainTip,
   assertFreshMultisigReview,
   prepareProductionMultisigPayment
 } from '../../../src/core/multisig/production-review'
@@ -93,6 +94,67 @@ test('chain tip uses the node network identity and next-block consensus', async 
   }
 })
 
+test('only testnet without a node takes the chain tip from its sync server', async () => {
+  const original = globalThis.fetch
+  const varint = (value: number): number[] =>
+    value < 128 ? [value] : [(value % 128) | 0x80, ...varint(Math.floor(value / 128))]
+  const uint = (field: number, value: number) => [field << 3, ...varint(value)]
+  const text = (field: number, value: string) => [
+    (field << 3) | 2,
+    value.length,
+    ...new TextEncoder().encode(value)
+  ]
+  const height = 4_500_000
+  const sync = { nodeRpcUrl: '', syncServerUrl: 'https://sync.example' }
+  let requests: string[] = []
+  const server =
+    (info: { chain?: string; branch?: string; age?: number } = {}) =>
+    async (url: unknown) => {
+      requests.push(String(url))
+      const message = String(url).endsWith('/GetLightdInfo')
+        ? [
+            ...text(4, info.chain ?? 'test'),
+            ...text(6, info.branch ?? '77190ad9'),
+            ...uint(7, height)
+          ]
+        : [...uint(2, height), ...uint(5, Math.floor(Date.now() / 1000) - (info.age ?? 30))]
+      const body = new Uint8Array(5 + message.length)
+      new DataView(body.buffer).setUint32(1, message.length)
+      body.set(message, 5)
+      return new Response(body, { headers: { 'content-type': 'application/grpc-web+proto' } })
+    }
+  try {
+    globalThis.fetch = server()
+    assert.deepEqual(await readMultisigChainTip('testnet', sync), {
+      height,
+      consensusBranchId: 0x77190ad9
+    })
+    assert.equal(
+      requests.every(url => url.startsWith('https://sync.example/')),
+      true
+    )
+    for (const [info, reason] of [
+      [{ chain: 'main' }, 'unverified'],
+      [{ branch: 'ffffffff' }, 'unsupported'],
+      [{ age: 1801 }, 'unverified']
+    ] as const) {
+      globalThis.fetch = server(info)
+      await assert.rejects(readMultisigChainTip('testnet', sync), { reason })
+    }
+
+    requests = []
+    globalThis.fetch = server()
+    await assert.rejects(readMultisigChainTip('mainnet', sync), { reason: 'unreachable' })
+    assert.deepEqual(requests, [])
+    await assert.rejects(
+      readMultisigChainTip('testnet', { ...sync, nodeRpcUrl: 'https://node.example' })
+    )
+    assert.deepEqual(requests, ['https://node.example'])
+  } finally {
+    globalThis.fetch = original
+  }
+})
+
 test('fresh validation rejects a reviewed transaction once its expiry reaches the chain tip', async () => {
   const original = globalThis.fetch
   let calls = 0
@@ -110,8 +172,9 @@ test('fresh validation rejects a reviewed transaction once its expiry reaches th
       })
     }
     const reviewed = { expiryHeight: 3_428_241, consensusBranchId: MAIN }
-    await assertFreshMultisigReview('mainnet', 'https://node.example', reviewed)
-    await assert.rejects(assertFreshMultisigReview('mainnet', 'https://node.example', reviewed))
+    const endpoints = { nodeRpcUrl: 'https://node.example', syncServerUrl: '' }
+    await assertFreshMultisigReview('mainnet', endpoints, reviewed)
+    await assert.rejects(assertFreshMultisigReview('mainnet', endpoints, reviewed))
     assert.equal(calls, 2)
   } finally {
     globalThis.fetch = original

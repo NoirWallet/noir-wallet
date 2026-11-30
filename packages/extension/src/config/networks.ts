@@ -30,8 +30,7 @@ export const NETWORKS: Record<Network, NetworkConfig> = {
     name: 'Zcash Testnet',
     chainId: 2,
     rpcUrl: RPC_DEFAULT_ENDPOINTS.zcash.testnet.url,
-    nodeRpcUrl:
-      'https://lingering-lively-dinghy.zec-testnet.quiknode.pro/17d5a5100419bb2d3571523748bc75347495d47d/',
+    nodeRpcUrl: '',
     compactBlockCdn: null,
     explorerUrl: 'https://testnet.cipherscan.app',
     description: 'Test network for development'

@@ -219,6 +219,7 @@ import {
 } from './multisig-finalization-bridge'
 import { verifyMultisigSnapshot } from '@/lib/multisig-transaction-snapshot'
 import { lookupTransaction as lookupMultisigTransaction } from '@/lib/zcash-node-rpc'
+import { lookupLightwalletdTransaction } from '@/infrastructure/chains/zcash/zcash-lightwalletd-client'
 import { persistMultisigActivity } from './multisig-activity'
 import { FrostAccountMetadataCoordinator } from '@/infrastructure/keyring/frost-account-metadata-coordinator'
 import { IndexedDbCredentialRepository } from '@/infrastructure/persistence/repositories'
@@ -7063,7 +7064,12 @@ const multisigSend = createMultisigSendHandler({
     await persistMultisigActivity(record, addresses?.shielded ?? '')
   },
   confirmations: async (network, txId) => {
-    const result = await lookupMultisigTransaction(getNetworkConfig(network).nodeRpcUrl, txId)
+    const { nodeRpcUrl, rpcUrl } = getNetworkConfig(network)
+    // Testnet has no managed node, so its sync server reports the mined height there.
+    const result =
+      network === 'testnet' && !nodeRpcUrl
+        ? await lookupLightwalletdTransaction(rpcUrl, txId)
+        : await lookupMultisigTransaction(nodeRpcUrl, txId)
     return result.status === 'confirmed' ? result.confirmations : null
   },
   withScope: (scope, operation) =>
