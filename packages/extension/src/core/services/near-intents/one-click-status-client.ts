@@ -52,6 +52,29 @@ function record(value: unknown): Record<string, unknown> {
   return value as Record<string, unknown>
 }
 
+const NEAR_IMPLICIT_ACCOUNT = /^[0-9a-f]{64}$/
+
+export function nearOneClickSigningAccount({
+  mainAccountId,
+  peaAddress,
+  walletAddress
+}: {
+  readonly mainAccountId: string
+  readonly peaAddress: string
+  readonly walletAddress: string
+}): 'main' | 'incognito' | null {
+  if (walletAddress === mainAccountId) return 'main'
+  if (
+    peaAddress.toLowerCase() === mainAccountId.toLowerCase() ||
+    !NEAR_IMPLICIT_ACCOUNT.test(peaAddress) ||
+    !NEAR_IMPLICIT_ACCOUNT.test(walletAddress) ||
+    peaAddress.toLowerCase() !== walletAddress.toLowerCase()
+  ) {
+    return null
+  }
+  return 'incognito'
+}
+
 export function oneClickTokenKey(scope: OneClickTokenScope): string {
   return JSON.stringify([
     scope.endpoint,
