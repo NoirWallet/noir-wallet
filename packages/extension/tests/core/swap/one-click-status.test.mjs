@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import {
   OneClickStatusClient,
   oneClickTokenKey
-} from '../../../src/core/services/near-intents/one-click-status-client.ts'
+} from '../../../src/background/one-click-status-client.ts'
 import { parseOneClickChallenge } from '../../../src/services/swap/one-click-status-api.ts'
 import { FetchHttpError, FetchTimeoutError } from '../../../src/lib/fetch-utils.ts'
 

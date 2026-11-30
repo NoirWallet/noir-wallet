@@ -18,9 +18,9 @@ import type { queryOneClickOrderStatus } from './one-click-status'
 import {
   RHEA_SWAP_CHAIN_CATALOG,
   resolveRheaPrivateTransferToken,
-  type RheaSwapService,
   type RheaSwapSubmissionView
 } from '@/core/services/rhea-swap'
+import type { RheaSwapService } from './rhea-swap-service'
 import { parseRheaSwapTransactionBinding } from '@/core/transactions/domain'
 import {
   ChromeSessionEvmPendingTransferStore,

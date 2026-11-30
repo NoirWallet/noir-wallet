@@ -4,13 +4,13 @@ import {
   RHEA_SWAP_TOKEN_CATALOG_TTL_MS,
   toRheaSwapToken,
   type PrivateQuotePurpose
-} from './rhea-swap-model'
+} from '@/core/services/rhea-swap/rhea-swap-model'
 import { RheaSwapApi } from '@/services/swap/rhea-swap-api'
 import {
   normalizeCrossChainToTokenList,
   normalizeFromTokenList
 } from '@/services/swap/rhea-swap-token-catalog'
-import { RheaSwapHttpError } from './rhea-swap-error'
+import { RheaSwapHttpError } from '@/core/services/rhea-swap/rhea-swap-error'
 import {
   createSwapBuildRequest,
   isOneClickConfidentialRoute,
@@ -26,7 +26,7 @@ import {
   type SwapReportRequestRaw,
   type SwapQuoteDataRaw,
   type SwapTokenListItem
-} from './rhea-swap-protocol'
+} from '@/core/services/rhea-swap/rhea-swap-protocol'
 
 interface PublicConfidentialStatusScope {
   readonly walletId: string

@@ -5,6 +5,7 @@ import { parseChainId } from '@/core/chains/registry'
 import {
   RHEA_SWAP_CHAIN_CATALOG,
   normalizeRheaSwapEvmTokenAssetId,
+  type RheaSwapCatalogResult,
   type RheaSwapExecutionView,
   type RheaSwapEvmCallView,
   type RheaSwapEvmSignaturePlan,
@@ -19,7 +20,6 @@ import {
   type RheaSwapSubmissionView,
   type RheaSwapToken
 } from './rhea-swap-model'
-import type { RheaSwapCatalogResult } from './rhea-swap-service'
 
 const CONTROL_CHARACTERS = /[\u0000-\u001f\u007f-\u009f]/
 const RAW_AMOUNT_PATTERN = /^(0|[1-9][0-9]{0,77})$/

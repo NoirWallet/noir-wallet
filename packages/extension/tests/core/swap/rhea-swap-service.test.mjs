@@ -3,7 +3,7 @@ import { expect } from '@playwright/test'
 import { decodeFunctionData, erc20Abi } from 'viem'
 import { ConfidentialFundingApi } from '../../../src/services/confidential/confidential-funding-api.ts'
 import { PublicConfidentialTransfer } from '../../../src/background/public-confidential-transfer.ts'
-import { RheaSwapCatalogClient } from '../../../src/core/services/rhea-swap/rhea-swap-catalog-client.ts'
+import { RheaSwapCatalogClient } from '../../../src/background/rhea-swap-catalog-client.ts'
 import {
   createSwapBuildRequest,
   normalizeBuild,
@@ -16,8 +16,10 @@ import { readRheaDestinationHash } from '../../../src/core/services/rhea-swap/rh
 import { parseRheaSwapReviewView } from '../../../src/core/services/rhea-swap/rhea-swap-runtime.ts'
 import {
   MemoryRheaSwapQuoteSessionStore,
+  RheaSwapService
+} from '../../../src/background/rhea-swap-service.ts'
+import {
   RHEA_SWAP_CHAIN_CATALOG,
-  RheaSwapService,
   assertPrivateQuoteRoute,
   parseRheaSwapQuoteRequest,
   toRheaSwapProtocolRequest,

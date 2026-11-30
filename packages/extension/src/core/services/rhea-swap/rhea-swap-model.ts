@@ -521,6 +521,11 @@ export interface RheaSwapToken extends SwapToken {
   readonly isDisplaySeed?: true
 }
 
+export interface RheaSwapCatalogResult {
+  readonly tokens: readonly RheaSwapToken[]
+  readonly failedChainIds: readonly number[]
+}
+
 export function normalizeRheaSwapEvmTokenAssetId(
   assetId: string,
   chain: ChainRef,

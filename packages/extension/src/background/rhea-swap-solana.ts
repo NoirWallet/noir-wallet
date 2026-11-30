@@ -6,11 +6,11 @@ import { parseAccountId } from '@/core/accounts/domain'
 import { parseKeyDomainId } from '@/core/keyring/domain'
 import { parseSigningCommandId, type SigningCommandId } from '@/core/keyring/ports'
 import type {
-  RheaSwapService,
   RheaSwapSignedOrderResult,
   RheaSwapSolanaTransactionPlan,
   RheaSwapSolanaTransactionReview
 } from '@/core/services/rhea-swap'
+import type { RheaSwapService } from './rhea-swap-service'
 import {
   createRheaSwapSignedSourceGraph,
   parseRheaSwapTransactionBinding,

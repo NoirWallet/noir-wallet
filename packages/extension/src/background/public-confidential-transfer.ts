@@ -13,7 +13,7 @@ import { isDeprecatedIntentsToken } from '@/core/services/intents-evm-assets'
 import { confidentialQuoteAppFeeBps } from '@/core/services/confidential-funding'
 import type { OneClickOrder, OneClickViewer } from '@/core/services/near-intents/one-click-order'
 import { isEvmNativeQuoteAddress, resolveRheaSwapCanonicalAssetId } from '@/core/services/rhea-swap'
-import type { PublicConfidentialBuildScope } from '@/core/services/rhea-swap/rhea-swap-catalog-client'
+import type { PublicConfidentialBuildScope } from './rhea-swap-catalog-client'
 import {
   getRheaSwapTokenRouteAddress,
   isPrivateWithdrawPurpose,

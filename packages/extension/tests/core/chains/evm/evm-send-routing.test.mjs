@@ -27,8 +27,8 @@ import { createQuoteDepositTransferClient } from '../../../../src/popup/services
 import {
   MemoryRheaSwapQuoteSessionStore,
   RheaSwapService
-} from '../../../../src/core/services/rhea-swap/rhea-swap-service.ts'
-import { RheaSwapCatalogClient } from '../../../../src/core/services/rhea-swap/rhea-swap-catalog-client.ts'
+} from '../../../../src/background/rhea-swap-service.ts'
+import { RheaSwapCatalogClient } from '../../../../src/background/rhea-swap-catalog-client.ts'
 import { RHEA_SWAP_TOKEN_CATALOG_TTL_MS } from '../../../../src/core/services/rhea-swap/rhea-swap-model.ts'
 import { createEvmWalletClient } from '../../../../src/popup/services/evm-wallet-client.ts'
 
