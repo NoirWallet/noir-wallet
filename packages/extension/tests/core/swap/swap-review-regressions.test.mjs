@@ -48,7 +48,6 @@ import {
   getRheaSwapMinimumAmountMessage,
   getSafeRheaSwapRuntimeErrorMessage
 } from '../../../src/core/services/rhea-swap/rhea-swap-error.ts'
-import { createRheaSwapFetch } from '../../../src/core/services/rhea-swap/rhea-swap-fetch.ts'
 import { RheaSwapApi } from '../../../src/core/services/rhea-swap/rhea-swap-api.ts'
 import { classifyError } from '../../../src/lib/errors.ts'
 import { selectSwapFeeEstimate } from '../../../src/lib/swap-fee.ts'
@@ -185,7 +184,7 @@ function combinedSwapFixture(t, executionMode) {
         ? { status: 'signed-pending-broadcast', graph: setStatus(id, 'swap', 'signed', swapHash) }
         : { status: 'broadcast', graph: setStatus(id, 'swap', 'broadcast', swapHash) }
     },
-    prepareContractCall: async (_intent, _fee, reviewedBinding, mode, _debugId, reviewedCap) => {
+    prepareContractCall: async (_intent, _fee, reviewedBinding, mode, _debugId, reviewedBudget) => {
       assert.equal(mode, executionMode ?? 'main')
       assert.equal(reviewedBinding.sender, owner)
       calls.push('prepare-swap')
@@ -194,7 +193,7 @@ function combinedSwapFixture(t, executionMode) {
         graph: setStatus(swapId, 'swap', 'prepared'),
         review: {
           payloadFingerprint: { digestHex: 'b'.repeat(64) },
-          summary: summary(transaction, '450000', reviewedCap?.toString() ?? '2')
+          summary: summary(transaction, '450000', reviewedBudget?.maxFeePerGas.toString() ?? '2')
         }
       }
     },
@@ -263,6 +262,9 @@ function combinedSwapFixture(t, executionMode) {
     },
     changeUnlock: () => {
       account.unlockEpoch = 'different'
+    },
+    switchAccount: () => {
+      account.accountId = 'account:other'
     }
   }
 }
@@ -296,6 +298,20 @@ it('resumes an approved swap from background storage and retries only the same s
       ])
     })
   }
+})
+
+it('stops a combined swap from continuing after the active account changes', async t => {
+  const fixture = combinedSwapFixture(t)
+  const combined = fixture.create()
+  await combined.start(fixture.input)
+  fixture.approveOnchain()
+  fixture.setAllowance()
+  fixture.switchAccount()
+
+  assert.equal(await combined.get(fixture.input.approvalId), null)
+  await assert.rejects(combined.start(fixture.input))
+  await combined.poll()
+  assert.deepEqual(fixture.calls, ['approve-token'])
 })
 
 it('stops before signing when authorization, quote or transaction preparation requires another review', async t => {
@@ -882,8 +898,10 @@ it('keeps minimum amounts while removing nested provider metadata without changi
 })
 
 it('keeps a quote timeout retryable when a successful HTTP response also mentions an unsupported route', async () => {
-  const fetchQuote = createRheaSwapFetch(
-    async () =>
+  const api = new RheaSwapApi({
+    baseUrl: 'https://api.rhea.finance',
+    retry: { maxRetries: 0 },
+    fetch: async () =>
       new Response(
         JSON.stringify({
           code: -1,
@@ -894,8 +912,8 @@ it('keeps a quote timeout retryable when a successful HTTP response also mention
         }),
         { status: 200, headers: { 'content-type': 'application/json' } }
       )
-  )
-  await assert.rejects(fetchQuote('https://api.rhea.finance/api/swap/quote'), error => {
+  })
+  await assert.rejects(api.quote({}), error => {
     assert.equal(error.code, 'REQUEST_TIMEOUT')
     const runtimeMessage = getSafeRheaSwapRuntimeErrorMessage(error)
     assert.equal(runtimeMessage, 'quote_timeout')

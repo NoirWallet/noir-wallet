@@ -19,7 +19,11 @@ import {
   parseSelectedNetworkFamilies
 } from '@/core/wallet/account-network-selection'
 import { setAccountNetworkSelection } from '@/lib/wallet-metadata-storage'
-import { COMBINED_EVM_SWAP_ALARM, CombinedEvmSwap } from './combined-evm-swap'
+import {
+  COMBINED_EVM_SWAP_ALARM,
+  CombinedEvmSwap,
+  CombinedEvmSwapReviewError
+} from './combined-evm-swap'
 import {
   saveSwapApprovalContinuation,
   readSwapApprovalContinuation,
@@ -107,7 +111,7 @@ import { getRetryableWalletRpcUserMessage } from '@/core/zcash/wallet-rpc-errors
 import {
   clearPreparedHardwareSignRequest,
   consumePreparedHardwareSignRequest,
-  isHardwareDAppAuthorizationCurrent,
+  hardwareSignRequestDeadline,
   isHardwareSignRequestFresh,
   readHardwareSignRequest,
   writePreparedHardwareSignRequest,
@@ -217,6 +221,7 @@ import { getSafeRheaSwapRuntimeErrorMessage } from '@/core/services/rhea-swap/rh
 import {
   assertPrivateQuoteRoute,
   getPrivateWithdrawAsset,
+  isPrivateWithdrawPurpose,
   RHEA_SWAP_CHAIN_CATALOG,
   parseRheaSwapQuoteRequest,
   toRheaSwapProtocolRequest,
@@ -535,14 +540,15 @@ subscribeTransactionPortfolioInvalidations(async ({ scope, chainIds }) => {
   }
 })
 let activityCoordinator!: ReturnType<typeof createBackgroundActivityCoordinator>
-const activityStorageRepository = new IndexedDbStorageV2Repository()
+const walletStorageRepository = new IndexedDbStorageV2Repository()
+async function readActiveWalletScope() {
+  if (networkRestartRequired) return null
+  const active = (await readActiveStorageV2Snapshot(walletStorageRepository))?.manifest
+    .activeAccount
+  return active ? { ...active, network: DEFAULT_NETWORK } : null
+}
 const activityNotifications = new ActivityNotifications({
-  activeScope: async () => {
-    if (networkRestartRequired) return null
-    const active = (await readActiveStorageV2Snapshot(activityStorageRepository))?.manifest
-      .activeAccount
-    return active ? { ...active, network: DEFAULT_NETWORK } : null
-  },
+  activeScope: readActiveWalletScope,
   hasUnlockSession: () =>
     walletLockCleanupPending ? Promise.resolve(false) : credentialSession.hasUnlockSession(),
   assetMetadata: assetId =>
@@ -554,7 +560,7 @@ const activityNotifications = new ActivityNotifications({
     await rehydrateWalletStore()
     const { network, keyDomainId, accountId } = scope
     const account = useWalletStore.getState().getAccount(keyDomainId, accountId)
-    const snapshot = await readActiveStorageV2Snapshot(activityStorageRepository)
+    const snapshot = await readActiveStorageV2Snapshot(walletStorageRepository)
     const storedChains = (snapshot?.chainAccounts ?? [])
       .filter(
         chain => chain.scope.keyDomainId === keyDomainId && chain.scope.accountId === accountId
@@ -632,20 +638,22 @@ const assetPriceRefreshes = new Map<
   { service: typeof assetPriceService; operation: ReturnType<typeof assetPriceService.refresh> }
 >()
 let assetMarketHistoryService = createBackgroundAssetMarketHistoryService()
-const rheaSwapService = DEFAULT_NETWORK === 'mainnet' ? createBackgroundRheaSwapService() : null
+const rheaSwapService =
+  DEFAULT_NETWORK === 'mainnet'
+    ? createBackgroundRheaSwapService(resolvePrivateWithdrawRefundAddress)
+    : null
 const combinedSwapRepository = new IndexedDbTransactionRepository()
 const combinedEvmSwap = new CombinedEvmSwap({
   router: () => evmTransferRouter,
   quote: rheaSwapService,
   readAccount: async () => {
-    await rehydrateWalletStore()
-    const state = useWalletStore.getState()
+    const active = await readActiveWalletScope()
     return {
-      network: state.currentNetwork,
-      walletId: state.currentWalletId,
-      accountId: state.currentAccountId,
+      network: DEFAULT_NETWORK,
+      walletId: active?.keyDomainId ?? null,
+      accountId: active?.accountId ?? null,
       unlockEpoch:
-        networkRestartRequired || walletLockCleanupPending
+        !active || networkRestartRequired || walletLockCleanupPending
           ? null
           : await credentialSession.getUnlockEpoch()
     }
@@ -713,6 +721,17 @@ let additionalReceiveTargetsCoordinator!: ReturnType<
 >
 let accountNetworksCoordinator!: ReturnType<typeof createBackgroundAccountNetworksCoordinator>
 
+async function resolvePrivateWithdrawRefundAddress(scope: {
+  readonly walletId: string
+  readonly accountId: string
+}) {
+  if (!confidentialFundingCoordinator) throw new Error('Shield refund account is unavailable')
+  return confidentialFundingCoordinator.resolveShieldAccountAddress({
+    keyDomainId: scope.walletId,
+    accountId: scope.accountId
+  })
+}
+
 async function requireCurrentPrivateSwapQuote(
   quoteHandle: string,
   executionMode?: 'main' | 'private',
@@ -758,7 +777,7 @@ async function requireCurrentPrivateSwapQuote(
   if (binding) {
     const isCrossChainWithdraw = quote.scope.purpose === 'private-cross-chain-withdraw'
     const isSameChainWithdraw = quote.scope.purpose === 'private-transfer'
-    const isWithdraw = isCrossChainWithdraw || isSameChainWithdraw
+    const isWithdraw = isPrivateWithdrawPurpose(quote.scope.purpose)
     if (
       binding.quoteHandle !== quoteHandle ||
       binding.sender.toLowerCase() !== quote.request.sender.toLowerCase() ||
@@ -788,7 +807,19 @@ async function requireCurrentPrivateSwapQuote(
     ) {
       throw new Error('Private quote execution does not match its reviewed route.')
     }
-    return isWithdraw ? Object.freeze({ ...binding, balanceTransfer: 'withdraw' }) : binding
+    if (!isWithdraw) return binding
+    const build = await rheaSwapService.readPreparedBuild(quoteHandle)
+    const viewer = build.deposit?.viewer
+    const refundAddress = await resolvePrivateWithdrawRefundAddress(quote.scope)
+    if (
+      build.executionId !== binding.executionId ||
+      viewer?.chainFamily !== 'evm' ||
+      viewer.signingMode !== 'public' ||
+      viewer.walletAddress.toLowerCase() !== refundAddress.toLowerCase()
+    ) {
+      throw new Error('Withdraw refund account changed. Get a new quote.')
+    }
+    return Object.freeze({ ...binding, balanceTransfer: 'withdraw', refundDomain: 'shield' })
   }
 }
 const bitcoinAddressBalancesCoordinator = createBackgroundBitcoinAddressBalancesCoordinator()
@@ -2284,6 +2315,16 @@ enqueueExtensionDisplayModeUpdate(initializeExtensionDisplayMode).catch(error =>
 // Network-bound services start only after the persisted global mode is resolved.
 const multichainStartupReady = runtimeNetworkReady.then(async () => {
   await prepareWalletStoreForUse()
+  await accountContextTransition
+    .runActiveOperation(() => credentialLifecycle.reconcileNativeWalletDeletions())
+    .catch(error => {
+      logger.error(
+        '[Wallet] Reimported wallet metadata recovery failed',
+        undefined,
+        undefined,
+        error
+      )
+    })
   if (DEFAULT_NETWORK === 'mainnet')
     await hydrateBackgroundRheaSwapCatalog({
       direction: 'from',
@@ -3154,7 +3195,16 @@ const handleRuntimeMessage: Parameters<typeof chrome.runtime.onMessage.addListen
       )
       .then(
         result => sendResponse({ result }),
-        () => sendResponse({ error: 'Swap review is unavailable. Review the Swap again.' })
+        error => {
+          if (runtimeMessage.type === 'START_COMBINED_EVM_SWAP') {
+            const reason =
+              error instanceof CombinedEvmSwapReviewError
+                ? error.reason
+                : mapEvmWalletRuntimeError(error).code
+            logger.warn(`[Swap] ${runtimeMessage.type} failed (${reason})`)
+          }
+          sendResponse({ error: 'Swap review is unavailable. Review the Swap again.' })
+        }
       )
     return true
   }
@@ -6266,53 +6316,80 @@ const handleRuntimeMessage: Parameters<typeof chrome.runtime.onMessage.addListen
     }
     // Build the hardware PCZT in the background so sync is paused and the
     // account is restored before building (avoids "Account not initialized").
-    accountContextTransition
-      .runActiveOperation(async () => {
-        const request = await readHardwareSignRequest(message.requestId)
+    const readMatchingRequest = async () => {
+      const request = await readHardwareSignRequest(message.requestId)
+      if (
+        !request ||
+        !isHardwareSignRequestFresh(request) ||
+        request.kind !== message.kind ||
+        request.walletId !== message.walletId ||
+        request.accountId !== message.accountId ||
+        request.to !== message.to ||
+        request.amount !== message.amount ||
+        request.maxTransfer !== message.maxTransfer ||
+        request.memo !== message.memo ||
+        request.fundingSource !== message.fundingSource ||
+        request.marginalFeeZats !== message.marginalFeeZats ||
+        request.feeQuoteId !== message.feeQuoteId
+      ) {
+        throw new Error('Hardware signing request expired or does not match this transaction.')
+      }
+      return request
+    }
+    void readMatchingRequest()
+      .then(async request => {
+        const validateReview = async () => {
+          const current = await readMatchingRequest()
+          if (JSON.stringify(current) !== JSON.stringify(request))
+            throw new Error('Hardware signing request changed. Review again.')
+        }
         if (
-          !request ||
-          !isHardwareSignRequestFresh(request) ||
-          request.kind !== message.kind ||
-          request.walletId !== message.walletId ||
-          request.accountId !== message.accountId ||
-          request.to !== message.to ||
-          request.amount !== message.amount ||
-          request.maxTransfer !== message.maxTransfer ||
-          request.memo !== message.memo ||
-          request.fundingSource !== message.fundingSource ||
-          request.marginalFeeZats !== message.marginalFeeZats ||
-          request.feeQuoteId !== message.feeQuoteId
+          request.quoteBinding?.provider === 'near-intents' &&
+          request.quoteBinding.recipientType === 'CONFIDENTIAL_INTENTS'
         ) {
-          throw new Error('Hardware signing request expired or does not match this transaction.')
+          const coordinator = confidentialFundingCoordinator
+          if (!coordinator || request.kind !== 'swap' || request.dappRequestId)
+            throw new Error('Native ZEC Confidential swap is unavailable')
+          await coordinator.authorizeNativeZecHardwareSpend(
+            {
+              ...request,
+              binding: request.quoteBinding,
+              expiresAt: hardwareSignRequestDeadline(request)
+            },
+            validateReview
+          )
         }
-        await clearPreparedHardwareSignRequest(message.requestId)
-        if (request.dappRequestId) await assertHardwareDAppBinding(request)
-        const built = await handleHardwarePcztBuild(message, Boolean(request.dappRequestId))
-        if (!built.success) return built
-        if (request.dappRequestId) await assertHardwareDAppBinding(request)
-        await writePreparedHardwareSignRequest(message.requestId, {
-          request,
-          fullPcztBase64: built.full,
-          vendor: built.vendor,
-          ...(built.vendor === 'ledger' ? { redactedPcztBase64: built.redacted } : {})
+        return accountContextTransition.runActiveOperation(async () => {
+          await validateReview()
+          await clearPreparedHardwareSignRequest(message.requestId)
+          if (request.dappRequestId) await assertHardwareDAppBinding(request)
+          const built = await handleHardwarePcztBuild(message, Boolean(request.dappRequestId))
+          if (!built.success) return built
+          if (request.dappRequestId) await assertHardwareDAppBinding(request)
+          await writePreparedHardwareSignRequest(message.requestId, {
+            request,
+            fullPcztBase64: built.full,
+            vendor: built.vendor,
+            ...(built.vendor === 'ledger' ? { redactedPcztBase64: built.redacted } : {})
+          })
+          return {
+            success: true as const,
+            redacted: built.redacted,
+            feeZats: built.feeZats,
+            amount: built.amount,
+            vendor: built.vendor,
+            ...(built.ledgerDisplayAddress === undefined
+              ? {}
+              : { ledgerDisplayAddress: built.ledgerDisplayAddress }),
+            ...(built.vendor === 'ledger' ? { ledgerPayload: built.ledgerPayload } : {}),
+            ...(built.ledgerDeviceModel === undefined
+              ? {}
+              : { ledgerDeviceModel: built.ledgerDeviceModel }),
+            ...(built.ledgerSigningTransport === undefined
+              ? {}
+              : { ledgerSigningTransport: built.ledgerSigningTransport })
+          }
         })
-        return {
-          success: true as const,
-          redacted: built.redacted,
-          feeZats: built.feeZats,
-          amount: built.amount,
-          vendor: built.vendor,
-          ...(built.ledgerDisplayAddress === undefined
-            ? {}
-            : { ledgerDisplayAddress: built.ledgerDisplayAddress }),
-          ...(built.vendor === 'ledger' ? { ledgerPayload: built.ledgerPayload } : {}),
-          ...(built.ledgerDeviceModel === undefined
-            ? {}
-            : { ledgerDeviceModel: built.ledgerDeviceModel }),
-          ...(built.ledgerSigningTransport === undefined
-            ? {}
-            : { ledgerSigningTransport: built.ledgerSigningTransport })
-        }
       })
       .then(sendResponse)
       .catch(err =>
@@ -7801,27 +7878,21 @@ async function assertHardwareDAppBinding(
   request: NonNullable<Awaited<ReturnType<typeof readHardwareSignRequest>>>
 ): Promise<void> {
   if (walletLockCleanupPending) throw new Error('Wallet is locked')
-  if (request.kind !== 'send' || !request.origin || !request.dappRequestId) {
+  if (
+    request.kind !== 'send' ||
+    !request.origin ||
+    !request.dappRequestId ||
+    request.authorizationRevision === undefined
+  ) {
     throw new Error('Invalid dApp hardware signing request.')
   }
   if (
-    !isHardwareDAppAuthorizationCurrent(request, await dappManager.getAuthorization(request.origin))
-  ) {
-    throw new Error('This site authorization changed. Review the request again.')
-  }
-  const snapshot = await dappHandler.getAuthorizedActiveAccountSnapshot(request.origin)
-  const connection = await dappManager.getConnection(request.origin)
-  const boundAccount =
-    connection?.boundWalletId && connection.boundAccountId
-      ? useWalletStore.getState().getAccount(connection.boundWalletId, connection.boundAccountId)
-      : null
-  if (
-    connection?.boundWalletId !== request.walletId ||
-    connection.boundAccountId !== request.accountId ||
-    !boundAccount ||
-    snapshot?.transparent !== boundAccount.addresses.transparent ||
-    snapshot.shielded !== boundAccount.addresses.shielded ||
-    !isHardwareDAppAuthorizationCurrent(request, await dappManager.getAuthorization(request.origin))
+    !(await dappHandler.isAuthorizedZcashAccountCurrent(
+      request.origin,
+      request.walletId,
+      request.accountId,
+      request.authorizationRevision
+    ))
   ) {
     throw new Error('This site is no longer authorized. Review the request again.')
   }
