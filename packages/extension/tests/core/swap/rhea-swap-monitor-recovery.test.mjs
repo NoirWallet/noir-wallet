@@ -13,6 +13,7 @@ import {
   recoverSignedRheaSwapsAndPoll
 } from '../../../src/background/rhea-swap-transaction-monitor.ts'
 import { ChromeRheaSwapQuoteStore } from '../../../src/background/rhea-swap.ts'
+import { ChromeSessionRheaSwapPendingStore } from '../../../src/background/rhea-swap-pending-store.ts'
 import { resolveRheaSwapCanonicalAssetId } from '../../../src/core/services/rhea-swap/rhea-swap-asset-identity.ts'
 import {
   getRheaSwapQuoteDeadline,
@@ -33,11 +34,11 @@ const scope = {
   accountId: 'account:monitor'
 }
 
-function storage() {
+function storage(area = 'local') {
   const values = new Map()
   globalThis.chrome = {
     storage: {
-      local: {
+      [area]: {
         async get(key) {
           if (key === null) return Object.fromEntries(values)
           return { [key]: values.get(key) }
@@ -57,6 +58,34 @@ function storage() {
   }
   return values
 }
+
+it('recovers existing pending swap records by chain and deletes only the completed record', async () => {
+  const values = storage('session')
+  const quoteHandle = 'rhea-quote:monitor'
+  const nearRecord = { quoteHandle, signedTransactions: ['near-signed'] }
+  const solanaRecord = { quoteHandle, signedTransaction: 'solana-signed' }
+  const evmRecord = { quoteHandle, signature: 'evm-signed' }
+  values.set('rhea_swap_near:rhea-quote%3Amonitor', nearRecord)
+  values.set('rhea_swap_solana:rhea-quote%3Amonitor', solanaRecord)
+  values.set('rhea_swap_signature:rhea-quote%3Amonitor', evmRecord)
+
+  const near = new ChromeSessionRheaSwapPendingStore('near', record => record)
+  const solana = new ChromeSessionRheaSwapPendingStore('solana', record => record)
+  const evm = new ChromeSessionRheaSwapPendingStore('evm', record => record)
+
+  assert.deepEqual(await near.list(), [nearRecord])
+  assert.deepEqual(await solana.list(), [solanaRecord])
+  assert.deepEqual(await evm.list(), [evmRecord])
+  assert.deepEqual(await solana.get(quoteHandle), solanaRecord)
+
+  const broadcastSolanaRecord = { ...solanaRecord, broadcastAt: 1000 }
+  await solana.put(broadcastSolanaRecord)
+  assert.deepEqual(values.get('rhea_swap_solana:rhea-quote%3Amonitor'), broadcastSolanaRecord)
+  await solana.delete(quoteHandle)
+  assert.equal(await solana.get(quoteHandle), null)
+  assert.deepEqual(await near.get(quoteHandle), nearRecord)
+  assert.deepEqual(await evm.get(quoteHandle), evmRecord)
+})
 
 function transaction() {
   return {
