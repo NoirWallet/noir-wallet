@@ -1,68 +1,178 @@
+import type { ReactNode } from 'react'
 import { formatBaseUnitDecimalAmount } from '@/lib/number-format'
+import { formatSortAddress } from '@/lib/format'
 import { ZEC_DECIMALS } from '@/config/wallet'
+import { getZcashChainId } from '@/core/chains/registry'
+import { AmountDisplay } from '@/popup/components/common/AmountDisplay'
+import { TransactionNotice } from '@/popup/components/transaction/TransactionNotice'
+import {
+  TransactionResult,
+  TransactionResultDetailRow,
+  type TransactionStatus
+} from '@/popup/components/transaction/TransactionResult'
+import { formatChainTransactionExplorerUrl } from '@/popup/services/chain-explorer'
 import type { VaultSendTransaction } from '@/core/multisig/send-rpc'
 
-const PHASE_COPY = {
+const PHASE_VIEW: Record<
+  VaultSendTransaction['phase'],
+  { status: TransactionStatus; title: string; description: string }
+> = {
   finalized: {
-    title: 'Transaction saved',
-    detail:
+    status: 'warning',
+    title: 'Transaction Saved',
+    description:
       'The signed transaction is saved. Submission has not been confirmed, and recovery is required before it can continue.'
   },
   submission_unknown: {
-    title: 'Submission status unknown',
-    detail: 'The same transaction is being checked. Do not start another payment.'
+    status: 'warning',
+    title: 'Submission Status Unknown',
+    description: 'The same transaction is being checked. Do not start another payment.'
   },
   broadcast: {
-    title: 'Broadcast accepted',
-    detail: 'The network has received this transaction. Chain confirmation is still pending.'
+    status: 'loading',
+    title: 'Transaction Broadcast',
+    description: 'The network has received this transaction. Waiting for confirmation.'
   },
   confirmed: {
-    title: 'Transfer confirmed',
-    detail: 'This transaction has been confirmed on chain.'
+    status: 'success',
+    title: 'Transaction Confirmed',
+    description: 'Your transaction has been confirmed on the blockchain.'
   }
-} as const
+}
+
+interface TransferSummary {
+  recipient: string
+  amount: string
+  fee?: string
+}
+
+function TransferDetails({
+  summary,
+  startedAt,
+  children
+}: {
+  summary?: TransferSummary
+  startedAt?: number | null
+  children?: ReactNode
+}) {
+  return (
+    <div className="w-full">
+      {summary && (
+        <>
+          <TransactionResultDetailRow label="Amount">
+            <AmountDisplay
+              value={formatBaseUnitDecimalAmount(summary.amount, ZEC_DECIMALS)}
+              symbol="ZEC"
+            />
+          </TransactionResultDetailRow>
+          <TransactionResultDetailRow label="To">
+            <span className="font-mono" title={summary.recipient}>
+              {formatSortAddress(summary.recipient)}
+            </span>
+          </TransactionResultDetailRow>
+          {summary.fee !== undefined && (
+            <TransactionResultDetailRow label="Network fee">
+              <AmountDisplay
+                value={formatBaseUnitDecimalAmount(summary.fee, ZEC_DECIMALS)}
+                symbol="ZEC"
+                profile="fee"
+              />
+            </TransactionResultDetailRow>
+          )}
+        </>
+      )}
+      {startedAt && (
+        <TransactionResultDetailRow label="Time">
+          <span className="text-muted">{new Date(startedAt).toLocaleString()}</span>
+        </TransactionResultDetailRow>
+      )}
+      {children}
+    </div>
+  )
+}
+
+/** Shown from the moment the user confirms until Background returns a transaction record. */
+export function SendTransactionProgress({
+  title,
+  summary,
+  startedAt
+}: {
+  title: string
+  summary: TransferSummary
+  startedAt: number | null
+}) {
+  return (
+    <TransactionResult
+      status="loading"
+      title={title}
+      description="Building and broadcasting your transaction. This may take a few minutes."
+      layout="single-asset"
+    >
+      <TransferDetails summary={summary} startedAt={startedAt} />
+    </TransactionResult>
+  )
+}
+
+/** A signed transfer that has no usable transaction record yet and must be checked first. */
+export function SendTransactionRecovery({ notice, footer }: { notice: string; footer: ReactNode }) {
+  return (
+    <TransactionResult
+      status="warning"
+      title="Transfer Needs Checking"
+      layout="single-asset"
+      footer={footer}
+    >
+      <TransactionNotice tone="warning" message={notice} />
+    </TransactionResult>
+  )
+}
 
 export function SendTransactionResult({
   transaction,
-  notice
+  notice,
+  startedAt,
+  footer
 }: {
   transaction: VaultSendTransaction
   notice?: string | null
+  startedAt?: number | null
+  footer?: ReactNode
 }) {
-  const copy = PHASE_COPY[transaction.phase]
+  const view = PHASE_VIEW[transaction.phase]
+  const network = transaction.binding.network
+  const explorerUrl = formatChainTransactionExplorerUrl(
+    getZcashChainId(network),
+    transaction.txId,
+    network
+  )
   return (
-    <div role="status" className="space-y-5">
-      <div className="space-y-2">
-        <h2 className="text-lg font-semibold">{copy.title}</h2>
-        <div className="text-sm text-muted">{copy.detail}</div>
-      </div>
-      <dl className="space-y-4">
-        {transaction.summary && (
-          <>
-            <div className="border-b border-border pb-3">
-              <dt className="text-xs text-muted">To</dt>
-              <dd className="mt-1 break-all text-sm">{transaction.summary.recipient}</dd>
-            </div>
-            <div className="border-b border-border pb-3">
-              <dt className="text-xs text-muted">Amount</dt>
-              <dd className="mt-1 text-sm">
-                {formatBaseUnitDecimalAmount(transaction.summary.amount, ZEC_DECIMALS)} ZEC
-              </dd>
-            </div>
-            <div className="border-b border-border pb-3">
-              <dt className="text-xs text-muted">Network fee</dt>
-              <dd className="mt-1 text-sm">
-                {formatBaseUnitDecimalAmount(transaction.summary.fee, ZEC_DECIMALS)} ZEC
-              </dd>
-            </div>
-          </>
-        )}
-        <div className="border-b border-border pb-3">
-          <dt className="text-xs text-muted">Transaction ID</dt>
-          <dd className="mt-1 break-all font-mono text-xs select-text">{transaction.txId}</dd>
-        </div>
-      </dl>
-      {notice && <div className="text-sm text-muted">{notice}</div>}
-    </div>
+    <TransactionResult
+      status={view.status}
+      title={view.title}
+      description={view.description}
+      layout="single-asset"
+      footer={footer}
+    >
+      {notice && <TransactionNotice tone="warning" message={notice} />}
+      <TransferDetails summary={transaction.summary} startedAt={startedAt}>
+        <TransactionResultDetailRow label="Transaction Hash">
+          {explorerUrl ? (
+            <a
+              href={explorerUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              title={transaction.txId}
+              className="cursor-pointer font-mono text-primary hover:underline"
+            >
+              {formatSortAddress(transaction.txId)}
+            </a>
+          ) : (
+            <span className="font-mono select-text" title={transaction.txId}>
+              {formatSortAddress(transaction.txId)}
+            </span>
+          )}
+        </TransactionResultDetailRow>
+      </TransferDetails>
+    </TransactionResult>
   )
 }

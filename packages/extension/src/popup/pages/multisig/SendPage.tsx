@@ -3,23 +3,26 @@ import type { ReactNode } from 'react'
 import { Icon } from '@iconify/react'
 import { isMultisigUiEnabled } from '@/core/multisig/multisig-runtime-policy'
 import { getMultisigSendErrorMessage, MultisigSendError } from '@/core/multisig/send-errors'
+import { getZcashChainId } from '@/core/chains/registry'
 import { TimeoutError, withTimeout } from '@/lib/async-utils'
+import { cn } from '@/lib/utils'
 import { useWalletStore } from '@/store/wallet-store'
 import { useAccountDataStore } from '@/store/account-data-store'
 import { useMultisigGroup, useMultisigGroupStore } from '@/popup/multisig/group-store'
 import { useLocation } from '@/popup/provider/Router'
+import { openModal } from '@/popup/provider/ModalManager'
 import { PageHeader } from '@/popup/components/common/PageHeader'
 import { InlineError } from '@/popup/components/common/InlineError'
+import { Button } from '@/popup/components/ui/button'
 import { FlowButton } from '@/popup/components/multisig/FlowButton'
-import { DeviceCard } from '@/popup/components/multisig/DeviceCard'
-import { SegmentedToggle } from '@/popup/components/multisig/SegmentedToggle'
+import { MultisigBadge } from '@/popup/components/multisig/MultisigBadge'
 import {
-  SendAmountInput,
-  SendAssetHeader,
-  SendRecipientInputCard,
+  SendFormActions,
+  SendFormView,
   SendRouteInfoCard
 } from '@/popup/components/transaction/SendInputCards'
-import { formatTokenQuantity } from '@/lib/number-format'
+import { RecipientSelector } from '@/popup/components/transaction/RecipientSelector'
+import { TransactionNotice } from '@/popup/components/transaction/TransactionNotice'
 import { formatSendFiatValue } from '@/popup/services/send-transfer-model'
 import {
   authorityFromReview,
@@ -28,6 +31,8 @@ import {
 } from '@/popup/services/multisig-send-client'
 import {
   getMultisigSendSlots,
+  getUnresolvedMultisigTransactions,
+  isMultisigSendRecipient,
   parseMultisigSendAmount,
   parseMultisigSendScope,
   resolveMultisigSendContext
@@ -38,13 +43,13 @@ import type { VaultSendReview } from '@/core/multisig/send-rpc'
 import { SendReview } from './SendReview'
 import { SendSigning } from './SendSigning'
 import { SendPendingTransactions } from './SendPendingTransactions'
+import { SigningSetupSheet } from './SigningSetupSheet'
 import { useMultisigSendTransactions } from './useMultisigSendTransactions'
-import { getUnresolvedMultisigTransactions, isMultisigSendRecipient } from './send-model'
 
-const SIGNING_TRANSPORT_OPTIONS: { value: MultisigTransportKind; label: string }[] = [
-  { value: 'ble', label: 'Bluetooth' },
-  { value: 'qr', label: 'QR code' }
-]
+const TRANSPORT_LABELS: Record<MultisigTransportKind, string> = {
+  ble: 'Bluetooth',
+  qr: 'QR code'
+}
 
 interface PreparedTransfer {
   review: VaultSendReview
@@ -55,7 +60,7 @@ interface PreparedTransfer {
 function SendLayout({ children, footer }: { children: ReactNode; footer?: ReactNode }) {
   return (
     <div className="page-container page-container--tab">
-      <PageHeader title="Multisig send" showBack onBack={() => window.close()} />
+      <PageHeader title="Send" showBack onBack={() => window.close()} />
       <div className="page-content">{children}</div>
       {footer && <div className="page-footer">{footer}</div>}
     </div>
@@ -138,7 +143,13 @@ function MultisigSendForm({ context }: { context: MultisigSendContext }) {
   const [recipient, setRecipient] = useState('')
   const [amount, setAmount] = useState('')
   const [memo, setMemo] = useState('')
-  const [selectedPhone, setSelectedPhone] = useState<DeviceSlot | null>(null)
+  // The review names the signing phone, so a two-of-three draft starts from the first guardian.
+  const [selectedPhone, setSelectedPhone] = useState<DeviceSlot | null>(
+    () => group.devices.find(device => device.role === 'guardian')?.slot ?? null
+  )
+  const [isSetupOpen, setIsSetupOpen] = useState(false)
+  const [isMemoOpen, setIsMemoOpen] = useState(false)
+  const account = useWalletStore(state => state.getCurrentAccount())
   // Signing does not depend on how the group was created; that transport is only the default.
   const [signingTransport, setSigningTransport] = useState<MultisigTransportKind>(
     group.transportKind
@@ -208,9 +219,14 @@ function MultisigSendForm({ context }: { context: MultisigSendContext }) {
   const memoBytes = new TextEncoder().encode(memo).length
   const isAmountInvalid = amount.length > 0 && amountZats === null
   const availableBalance = balance?.confirmed?.shielded ?? balance?.shielded ?? '0'
-  const availableFiat = formatSendFiatValue(availableBalance, priceUsd)
   const amountFiat = amountZats === null ? null : formatSendFiatValue(amount, priceUsd)
-  const networkName = scope.network === 'mainnet' ? 'Zcash · Private' : 'Zcash Testnet · Private'
+  const network = scope.network === 'mainnet' ? 'mainnet' : 'testnet'
+  const networkName = network === 'mainnet' ? 'Zcash' : 'Zcash Testnet'
+  const fromAddress = (account?.networkAddresses?.[network] ?? account?.addresses)?.shielded
+  const signerNames = group.devices
+    .filter(device => device.slot !== 1 && selectedSlots?.includes(device.slot - 1))
+    .map(device => device.name)
+    .join(', ')
   const canPrepare =
     transactionHistory.status === 'ready' &&
     !transactionHistory.hasSignedWithoutTransaction &&
@@ -338,35 +354,22 @@ function MultisigSendForm({ context }: { context: MultisigSendContext }) {
         transport={prepared.transport}
         group={group}
         onClose={() => window.close()}
+        onBack={() => {
+          activeReview.current = null
+          setPrepared(null)
+          setIsApproved(false)
+          setFeedback(null)
+        }}
         onSessionClosed={handleSessionClosed}
         onSigned={handleSigned}
       />
     )
   }
 
-  if (prepared) {
-    const { review } = prepared
-    return (
-      <SendReview
-        review={review}
-        transport={prepared.transport}
-        group={group}
-        isCancelling={isCancelling}
-        feedback={feedback}
-        onApprove={() => {
-          if (Date.now() >= review.binding.expiresAt || invalidated.current) {
-            void cancelReview()
-            return
-          }
-          setFeedback(null)
-          setIsApproved(true)
-        }}
-        onCancel={() => void cancelReview()}
-      />
-    )
-  }
-
-  if (transactionHistory.hasSignedWithoutTransaction || unresolvedTransactions.length) {
+  if (
+    !prepared &&
+    (transactionHistory.hasSignedWithoutTransaction || unresolvedTransactions.length)
+  ) {
     return (
       <SendPendingTransactions
         transactions={unresolvedTransactions}
@@ -377,190 +380,205 @@ function MultisigSendForm({ context }: { context: MultisigSendContext }) {
     )
   }
 
+  const isLocked = isPreparing || prepared !== null
+  const selectRecipient = () =>
+    openModal<string>({
+      title: 'Select Recipient',
+      showCloseButton: true,
+      scroll: 'body',
+      fixedHeight: true,
+      body: (resolve, close) => (
+        <RecipientSelector
+          chainId={getZcashChainId(network)}
+          onSelect={address => {
+            setRecipient(address)
+            clearFeedback()
+            close()
+            resolve(address)
+          }}
+        />
+      )
+    })
+
   return (
-    <SendLayout
-      footer={
-        <div className="space-y-3">
-          {feedback && <InlineError message={feedback} />}
+    <div className="page-container page-container--tab">
+      <PageHeader title="Send" showBack onBack={() => window.close()} />
+      <SendFormView
+        adapter={{
+          recipient: {
+            id: 'multisig-recipient',
+            value: recipient,
+            onChange: value => {
+              setRecipient(value)
+              clearFeedback()
+            },
+            placeholder: 'Recipient address',
+            invalid: isRecipientInvalid,
+            disabled: isLocked,
+            onSelectRecipient: isLocked ? undefined : () => void selectRecipient(),
+            network: { name: networkName, icon: 'zcash' },
+            notice: isRecipientInvalid && (
+              <TransactionNotice
+                id="multisig-recipient-error"
+                message="Enter a unified address with an Orchard receiver. Transparent and Sapling addresses are not supported."
+              />
+            )
+          },
+          amount: {
+            ariaLabel: 'ZEC amount',
+            value: amount,
+            onChange: value => {
+              setAmount(value)
+              clearFeedback()
+            },
+            invalid: isAmountInvalid,
+            describedBy: isAmountInvalid ? 'multisig-amount-error' : undefined,
+            disabled: isLocked
+          },
+          asset: { symbol: 'ZEC', nativeChain: 'zcash', blockchain: 'zec', networkName },
+          balance: { value: availableBalance }
+        }}
+        footer={
+          <>
+            <SendFormActions
+              disabled={!canPrepare || isLocked}
+              loading={isPreparing}
+              onContinue={() => void prepareTransfer()}
+            />
+            {isPreparing && (
+              <Button variant="ghost" className="mt-2 h-[45px] w-full" onClick={cancelPreparation}>
+                Cancel
+              </Button>
+            )}
+          </>
+        }
+      >
+        <div className="space-y-4">
+          {isAmountInvalid ? (
+            <TransactionNotice
+              id="multisig-amount-error"
+              tone="warning"
+              message="Enter a positive ZEC amount with up to 8 decimal places."
+            />
+          ) : (
+            amountFiat && <p className="-mt-2 px-1 text-xs text-muted">~{amountFiat}</p>
+          )}
+          <SendRouteInfoCard
+            networkFee="Standard"
+            extra={
+              <div className="flex min-h-5 items-center justify-between gap-3">
+                <span className="text-muted">Multisig</span>
+                <button
+                  type="button"
+                  aria-haspopup="dialog"
+                  aria-label={`Signers and signing method: ${signerNames}, ${TRANSPORT_LABELS[signingTransport]}`}
+                  disabled={isLocked}
+                  onClick={() => setIsSetupOpen(true)}
+                  className="wallet-interactive inline-flex min-w-0 items-center gap-1.5 rounded text-right hover:text-primary focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary disabled:opacity-50"
+                >
+                  <span className="min-w-0 truncate">
+                    {signerNames} · {TRANSPORT_LABELS[signingTransport]}
+                  </span>
+                  <MultisigBadge threshold={group.threshold} />
+                  <Icon icon="lucide:chevron-right" width={14} height={14} className="shrink-0" />
+                </button>
+              </div>
+            }
+          />
+          <div>
+            <button
+              type="button"
+              aria-expanded={isMemoOpen}
+              aria-controls="multisig-send-memo-panel"
+              onClick={() => setIsMemoOpen(value => !value)}
+              className="wallet-interactive flex w-full items-center justify-between rounded px-1 text-xs text-muted focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
+            >
+              <span>Memo (optional)</span>
+              <Icon
+                icon="lucide:chevron-down"
+                width={16}
+                height={16}
+                className={cn('transition-transform', isMemoOpen && 'rotate-180')}
+              />
+            </button>
+            {isMemoOpen && (
+              <div id="multisig-send-memo-panel" className="mt-1.5">
+                <textarea
+                  aria-label="Memo"
+                  value={memo}
+                  disabled={isLocked}
+                  onChange={event => {
+                    setMemo(event.target.value)
+                    clearFeedback()
+                  }}
+                  placeholder="Add a private memo"
+                  rows={2}
+                  aria-invalid={memoBytes > 512 || undefined}
+                  className="w-full resize-none rounded-xl border border-border/60 bg-card/50 px-4 py-3 text-sm placeholder:text-muted/50 focus:border-primary/50 focus:outline-none disabled:opacity-40"
+                />
+                {memo && (
+                  <p
+                    className={cn(
+                      'mt-1 px-1 text-right text-xs',
+                      memoBytes > 512 ? 'text-danger' : 'text-muted'
+                    )}
+                  >
+                    {memoBytes}/512 bytes
+                  </p>
+                )}
+              </div>
+            )}
+          </div>
           {transactionHistory.status === 'loading' && (
-            <div role="status" className="text-sm text-muted">
+            <div role="status" className="px-1 text-xs text-muted">
               Checking saved transfers…
             </div>
           )}
           {transactionHistory.status === 'error' && (
-            <InlineError
+            <TransactionNotice
               message="Unable to read saved transfers. Check status before preparing another payment."
               onRetry={transactionHistory.refresh}
             />
           )}
-          <FlowButton
-            disabled={!canPrepare || isPreparing}
-            aria-busy={isPreparing}
-            onClick={() => void prepareTransfer()}
-          >
-            {isPreparing ? 'Preparing…' : 'Prepare transfer'}
-          </FlowButton>
-          {isPreparing && (
-            <FlowButton variant="outline" onClick={cancelPreparation}>
-              Cancel
-            </FlowButton>
-          )}
+          {feedback && !prepared && <TransactionNotice tone="error" message={feedback} />}
         </div>
-      }
-    >
-      <div className="space-y-4 pb-4">
-        <fieldset disabled={isPreparing} className="min-w-0 space-y-4 disabled:opacity-60">
-          <div className="space-y-1.5">
-            <SendRecipientInputCard
-              id="multisig-recipient"
-              value={recipient}
-              onChange={value => {
-                setRecipient(value)
-                clearFeedback()
-              }}
-              placeholder="Recipient address"
-              invalid={isRecipientInvalid}
-              describedBy={isRecipientInvalid ? 'multisig-recipient-error' : undefined}
-            />
-            {isRecipientInvalid && (
-              <p id="multisig-recipient-error" className="text-xs text-danger">
-                Enter a unified address with an Orchard receiver. Transparent and Sapling addresses
-                are not supported.
-              </p>
-            )}
-          </div>
-          <div className="space-y-2">
-            <div className="flex min-w-0 items-center justify-between gap-2">
-              <span className="shrink-0 font-sans text-sm font-medium text-wallet-field-label">
-                Amount
-              </span>
-              <span className="min-w-0 truncate text-xs text-muted">
-                Balance {formatTokenQuantity(availableBalance)} ZEC
-                {availableFiat ? ` (${availableFiat})` : ''}
-              </span>
-            </div>
-            <div className="flex min-h-14 min-w-0 items-center gap-2 rounded-[10px] border border-white/10 bg-wallet-surface px-4 focus-within:border-white/35">
-              <div className="min-w-0 flex-1">
-                <SendAmountInput
-                  ariaLabel="Amount in ZEC"
-                  value={amount}
-                  onChange={value => {
-                    setAmount(value)
-                    clearFeedback()
-                  }}
-                  invalid={isAmountInvalid}
-                  describedBy={isAmountInvalid ? 'multisig-amount-error' : undefined}
-                />
-              </div>
-              <div className="min-w-0 max-w-[55%] shrink-0">
-                <SendAssetHeader symbol="ZEC" nativeChain="zcash" networkName={networkName} />
-              </div>
-            </div>
-            {isAmountInvalid ? (
-              <p id="multisig-amount-error" className="text-xs text-danger">
-                Enter a positive ZEC amount with up to 8 decimal places.
-              </p>
-            ) : (
-              amountFiat && <p className="text-xs text-muted">~{amountFiat}</p>
-            )}
-          </div>
-          <SendRouteInfoCard
-            extra={
-              <>
-                <div className="flex min-h-5 items-center justify-between gap-3">
-                  <span className="text-muted">Network</span>
-                  <div className="min-w-0 text-right">{networkName}</div>
-                </div>
-                <div className="flex min-h-5 items-center justify-between gap-3">
-                  <span className="text-muted">Network fee rate</span>
-                  <div className="min-w-0 text-right">Standard</div>
-                </div>
-              </>
+      </SendFormView>
+      <SigningSetupSheet
+        open={isSetupOpen && !isLocked}
+        group={group}
+        selectedSlots={selectedSlots}
+        transport={signingTransport}
+        onSelectPhone={slot => {
+          setSelectedPhone(slot)
+          clearFeedback()
+        }}
+        onSelectTransport={value => {
+          setSigningTransport(value)
+          clearFeedback()
+        }}
+        onClose={() => setIsSetupOpen(false)}
+      />
+      {prepared && (
+        <SendReview
+          review={prepared.review}
+          transport={prepared.transport}
+          group={group}
+          networkName={networkName}
+          fromAddress={fromAddress}
+          fiatValue={formatSendFiatValue(amount, priceUsd)}
+          isCancelling={isCancelling}
+          feedback={feedback}
+          onApprove={() => {
+            if (Date.now() >= prepared.review.binding.expiresAt || invalidated.current) {
+              void cancelReview()
+              return
             }
-          />
-          <label className="block space-y-2 text-xs text-muted">
-            <span>Memo (optional)</span>
-            <textarea
-              value={memo}
-              onChange={event => {
-                setMemo(event.target.value)
-                clearFeedback()
-              }}
-              rows={3}
-              aria-invalid={memoBytes > 512}
-              className="w-full resize-y rounded-xl border border-border bg-card p-3 text-sm text-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring"
-            />
-            <span className={memoBytes > 512 ? 'text-danger' : undefined}>
-              {memoBytes} / 512 bytes
-            </span>
-          </label>
-          <div className="space-y-2">
-            <h2 className="text-sm font-medium">
-              Signers · {group.threshold.replace('-of-', ' of ')}
-            </h2>
-            {group.threshold === '2-of-3' && (
-              <div className="text-xs text-muted">Choose one phone to sign with Noir Wallet.</div>
-            )}
-            <div className="space-y-2" role="group" aria-label="Signing devices">
-              {group.devices.map(device => {
-                const isSelected = selectedSlots?.includes(device.slot - 1) ?? device.slot === 1
-                const canChoose = group.threshold === '2-of-3' && device.slot !== 1
-                return (
-                  <DeviceCard
-                    key={device.slot}
-                    slot={device.slot}
-                    role={device.role}
-                    title={device.name}
-                    subtitle={device.model}
-                    status="empty"
-                    highlighted={isSelected}
-                    onClick={
-                      canChoose
-                        ? () => {
-                            setSelectedPhone(device.slot)
-                            clearFeedback()
-                          }
-                        : undefined
-                    }
-                    trailing={
-                      canChoose ? (
-                        <span className={isSelected ? 'text-primary' : 'text-muted'}>
-                          <Icon
-                            icon={isSelected ? 'lucide:circle-dot' : 'lucide:circle'}
-                            aria-hidden="true"
-                          />
-                          <span className="sr-only">
-                            {isSelected ? 'Selected signer' : 'Choose signer'}
-                          </span>
-                        </span>
-                      ) : (
-                        <Icon
-                          icon="lucide:check"
-                          className="text-primary"
-                          aria-label="Required signer"
-                        />
-                      )
-                    }
-                  />
-                )
-              })}
-            </div>
-          </div>
-          <div className="space-y-2" role="group" aria-labelledby="multisig-signing-method">
-            <h2 id="multisig-signing-method" className="text-sm font-medium">
-              Signing method
-            </h2>
-            <SegmentedToggle
-              options={SIGNING_TRANSPORT_OPTIONS}
-              value={signingTransport}
-              onChange={value => {
-                setSigningTransport(value)
-                clearFeedback()
-              }}
-            />
-          </div>
-        </fieldset>
-      </div>
-    </SendLayout>
+            setFeedback(null)
+            setIsApproved(true)
+          }}
+          onCancel={() => void cancelReview()}
+        />
+      )}
+    </div>
   )
 }

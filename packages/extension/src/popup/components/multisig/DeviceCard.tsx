@@ -6,7 +6,11 @@ import { Pill } from './Pill'
 
 export type DeviceCardStatus =
   | 'signed'
+  | 'approved'
   | 'pending'
+  | 'unsigned'
+  | 'rejected'
+  | 'not_required'
   | 'connected'
   | 'not_connected'
   | 'empty'
@@ -26,12 +30,16 @@ interface DeviceCardProps {
 
 interface StatusView {
   label?: string
-  leading?: 'check' | 'spinner' | 'chevron'
+  leading?: 'check' | 'spinner' | 'chevron' | 'cross'
   className: string
 }
 
 const STATUS_VIEWS: Record<DeviceCardStatus, StatusView> = {
   signed: { label: 'Signed', leading: 'check', className: 'text-primary' },
+  approved: { label: 'Approved', leading: 'check', className: 'text-primary' },
+  unsigned: { label: 'To be signed', className: 'text-muted' },
+  rejected: { label: 'Rejected', leading: 'cross', className: 'text-danger' },
+  not_required: { label: 'Not required', className: 'text-muted' },
   connected: { label: 'Connected', leading: 'check', className: 'text-primary' },
   confirmed: { label: 'Confirmed', leading: 'check', className: 'text-primary' },
   pending: { label: 'Pending', leading: 'spinner', className: 'text-warning' },
@@ -43,10 +51,11 @@ const STATUS_VIEWS: Record<DeviceCardStatus, StatusView> = {
 const LEADING_ICONS = {
   check: 'lucide:check',
   spinner: 'lucide:loader-2',
-  chevron: 'lucide:chevron-right'
+  chevron: 'lucide:chevron-right',
+  cross: 'lucide:circle-x'
 } as const
 
-function DeviceStatus({ status }: { status: DeviceCardStatus }) {
+export function DeviceStatus({ status }: { status: DeviceCardStatus }) {
   const view = STATUS_VIEWS[status]
   const iconSize = view.leading === 'chevron' ? 16 : 14
 
@@ -79,6 +88,7 @@ export function DeviceCard({
 }: DeviceCardProps) {
   // Slot 1 is always the extension itself; every other slot is a phone.
   const deviceIcon = slot === 1 ? 'lucide:puzzle' : 'lucide:smartphone'
+  const isInactive = status === 'empty' || status === 'not_required'
 
   // Spans only: phrasing content keeps the markup valid when the card renders as a <button>.
   const content = (
@@ -87,7 +97,7 @@ export function DeviceCard({
         icon={deviceIcon}
         width={24}
         height={24}
-        className={cn('shrink-0', status === 'empty' ? 'text-muted/60' : 'text-foreground')}
+        className={cn('shrink-0', isInactive ? 'text-muted/60' : 'text-foreground')}
         aria-hidden="true"
       />
       <span className="min-w-0 flex-1">
@@ -99,7 +109,14 @@ export function DeviceCard({
             <Pill tone="warning">Guardians</Pill>
           )}
         </span>
-        <span className="mt-0.5 block truncate text-sm font-medium">{title}</span>
+        <span
+          className={cn(
+            'mt-0.5 block truncate text-sm font-medium',
+            status === 'not_required' && 'text-muted'
+          )}
+        >
+          {title}
+        </span>
         {subtitle && <span className="block truncate text-xs text-muted">{subtitle}</span>}
       </span>
       {trailing ?? <DeviceStatus status={status} />}

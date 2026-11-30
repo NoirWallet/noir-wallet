@@ -1,10 +1,14 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Icon } from '@iconify/react'
 import type { UR } from '@ngraveio/bc-ur'
-import { PageHeader } from '@/popup/components/common/PageHeader'
-import { InlineError } from '@/popup/components/common/InlineError'
+import { cn } from '@/lib/utils'
+import { toast } from '@/store/toast-store'
+import { TransactionNotice } from '@/popup/components/transaction/TransactionNotice'
 import { getMultisigSendErrorMessage } from '@/core/multisig/send-errors'
+import { DeviceCard, DeviceStatus } from '@/popup/components/multisig/DeviceCard'
 import { FlowButton } from '@/popup/components/multisig/FlowButton'
+import { PairingCodeSheet } from '@/popup/components/multisig/PairingCodeSheet'
+import { Pill } from '@/popup/components/multisig/Pill'
 import { createQrSigningTransport } from '@/popup/multisig/signing-transport'
 import { createBleSigningTransport } from '@/popup/multisig/ble-signing-transport'
 import { defaultLoadIdentity, loadSharedIdentity } from '@/popup/multisig/device-identity-cache'
@@ -17,12 +21,17 @@ import {
   startMultisigSend
 } from '@/popup/services/multisig-send-client'
 import type { VaultSendProgress, VaultSendReview } from '@/core/multisig/send-rpc'
-import type { MultisigGroupRecord, MultisigTransportKind } from '@/core/multisig/types'
+import type { DeviceSlot, MultisigGroupRecord, MultisigTransportKind } from '@/core/multisig/types'
 import type { MultisigEnvelope } from '@/core/multisig/messages'
 import type { VaultSendTransaction } from '@/core/multisig/send-rpc'
-import { SendTransactionResult } from './SendTransactionResult'
+import {
+  SendTransactionProgress,
+  SendTransactionRecovery,
+  SendTransactionResult
+} from './SendTransactionResult'
 import { useMultisigSendSubmission } from './useMultisigSendSubmission'
-import { SendSigningActive } from './SendSigningActive'
+import { QrExchangeSheet } from './QrExchangeSheet'
+import { countMultisigApprovals, getMultisigSigningDeviceStatus } from './send-model'
 
 interface SendSigningProps {
   review: VaultSendReview
@@ -30,6 +39,8 @@ interface SendSigningProps {
   transport: MultisigTransportKind
   group: MultisigGroupRecord
   onClose: () => void
+  /** Returns to the send form once this session is closed. */
+  onBack: () => void
   onSessionClosed: () => void
   onSigned: () => void
 }
@@ -48,6 +59,7 @@ export function SendSigning({
   transport: signingTransport,
   group,
   onClose,
+  onBack,
   onSessionClosed,
   onSigned
 }: SendSigningProps) {
@@ -65,6 +77,10 @@ export function SendSigning({
     resolve: (accepted: boolean) => void
   } | null>(null)
   const [feedback, setFeedback] = useState<string | null>(null)
+  const [rejectedSlot, setRejectedSlot] = useState<DeviceSlot | null>(null)
+  const [isQrOpen, setIsQrOpen] = useState(signingTransport === 'qr')
+  const [startedAt, setStartedAt] = useState<number | null>(null)
+  const announcedSlots = useRef(new Set<number>())
   const isDisposed = useRef(false)
   const isTerminal = useRef(false)
   const hasSigned = useRef(false)
@@ -95,8 +111,8 @@ export function SendSigning({
   }, [submission.hasSendStarted, submission.view, view])
 
   const stop = useCallback(
-    async (nextView: 'stopped' | 'failed', message?: string) => {
-      if (isTerminal.current) return
+    async (nextView: 'stopped' | 'failed', message?: string): Promise<boolean> => {
+      if (isTerminal.current) return false
       isTerminal.current = true
       transport.current?.dispose()
       transport.current = null
@@ -112,6 +128,7 @@ export function SendSigning({
           setView(nextView)
           setFeedback(message ?? null)
         }
+        return true
       } catch {
         if (!isDisposed.current) {
           setView('failed')
@@ -119,6 +136,7 @@ export function SendSigning({
             'The signing session could not be closed. Check this account before trying again.'
           )
         }
+        return false
       }
     },
     [authority, onSessionClosed]
@@ -142,13 +160,21 @@ export function SendSigning({
         return
       }
       setProgress(next)
+      for (const slot of next.status?.committedSlots ?? []) {
+        if (slot === 0 || announcedSlots.current.has(slot)) continue
+        announcedSlots.current.add(slot)
+        const device = group.devices.find(entry => entry.slot === slot + 1)
+        if (device) toast.success(`Device ${device.slot}: ${device.name} approved`)
+      }
       if (next.phase === 'signed' && next.status?.phase === 'signed') {
         hasSigned.current = true
         isTerminal.current = true
         transport.current?.dispose()
         transport.current = null
         setOutbound([])
+        setIsQrOpen(false)
         setView('signed')
+        toast.success('Signatures collected')
         onSigned()
         return
       }
@@ -174,7 +200,7 @@ export function SendSigning({
       }
       setView('active')
     },
-    [signingTransport, onSigned, review.binding, stop]
+    [group.devices, signingTransport, onSigned, review.binding, stop]
   )
 
   const handleEnvelope = useCallback(
@@ -186,7 +212,15 @@ export function SendSigning({
         applyProgress(next)
         setScanCount(count => count + 1)
       } catch (error) {
-        await stop('failed', getMultisigSendErrorMessage(error))
+        // A refusal ends the session in Background, which reports it only as a failed ingest.
+        // The sender here labels the row; it is not what closed the session.
+        const sender = /^device-([23])$/.exec(envelope.sender_id)
+        if (envelope.message_type === 'SIGN_REJECT' && sender) {
+          setRejectedSlot(Number(sender[1]) as DeviceSlot)
+          await stop('failed', 'A device rejected this transfer.')
+        } else {
+          await stop('failed', getMultisigSendErrorMessage(error))
+        }
         throw new Error('Phone response rejected')
       }
     },
@@ -300,6 +334,12 @@ export function SendSigning({
       })
   }
 
+  const answerSas = (accepted: boolean) => {
+    sasChallenge?.resolve(accepted)
+    sasResolver.current = null
+    setSasChallenge(null)
+  }
+
   const scanQr = async (ur: UR) => {
     if (view !== 'active' || isTerminal.current || !transport.current) return 'ignored' as const
     const outcome = await transport.current.ingestQr(ur)
@@ -317,157 +357,262 @@ export function SendSigning({
     return outcome
   }
 
-  const selectedPhones = group.devices.filter(device =>
-    review.binding.selectedSlots.includes(device.slot - 1)
+  const selectedSlots = review.binding.selectedSlots
+  const signingPhones = group.devices.filter(
+    device => device.slot !== 1 && selectedSlots.includes(device.slot - 1)
   )
-  const isActive = view === 'active'
+  const phoneNames = signingPhones.map(device => device.name).join(' and ')
+  const ownerName = group.devices.find(device => device.role === 'owner')?.name
+  const isEnded = view === 'stopped' || view === 'failed'
+  const isCollected = view === 'signed'
+  const approvals = countMultisigApprovals(selectedSlots, progress?.status ?? null)
+  const remaining = selectedSlots.length - approvals
+  const summary = review.summary
 
-  return (
-    <div className="page-container page-container--tab">
-      <PageHeader title="Multisig signing" showBack={false} />
-      <div className="page-content space-y-5 pb-4">
-        {view === 'starting' || view === 'stopping' ? (
-          <div role="status" className="flex items-center gap-2 text-sm text-muted">
-            <Icon icon="lucide:loader-2" className="animate-spin motion-reduce:animate-none" />
-            {view === 'starting' ? 'Starting signing…' : 'Closing signing session…'}
-          </div>
-        ) : view === 'signed' ? (
-          submission.transaction ? (
+  const sendTransfer = () => {
+    setStartedAt(Date.now())
+    void submission.sendTransfer()
+  }
+  const closeFooter = (
+    <div className="space-y-3">
+      <FlowButton
+        variant="outline"
+        disabled={submission.view === 'checking'}
+        aria-busy={submission.view === 'checking'}
+        onClick={() => void submission.checkStatus(true)}
+      >
+        {submission.view === 'checking' ? 'Checking status…' : 'Check status'}
+      </FlowButton>
+      <FlowButton onClick={onClose}>Close</FlowButton>
+    </div>
+  )
+
+  if (isCollected && submission.view !== 'signed') {
+    const transaction = submission.transaction
+    const isSettled = transaction?.phase === 'broadcast' || transaction?.phase === 'confirmed'
+    return (
+      <div className="page-container page-container--tab">
+        {/* The tab layout centers only header, content and footer, so the result repeats it. */}
+        <div className="mx-auto flex min-h-0 w-full max-w-[440px] flex-1 flex-col">
+          {transaction ? (
             <SendTransactionResult
-              transaction={submission.transaction}
+              transaction={transaction}
               notice={submission.notice}
+              startedAt={startedAt}
+              footer={isSettled ? <FlowButton onClick={onClose}>Done</FlowButton> : closeFooter}
             />
           ) : submission.view === 'recovery' ? (
-            <InlineError
-              message={
+            <SendTransactionRecovery
+              notice={
                 submission.notice ??
                 'The signed transaction needs recovery. Do not start another payment.'
               }
+              footer={closeFooter}
             />
           ) : (
-            <div role="status" className="space-y-2">
-              <h2 className="text-lg font-semibold">Signatures collected</h2>
-              <div className="text-sm text-muted">
-                The transaction has not been saved or submitted. Send it now; closing this tab
-                requires manual recovery before another payment.
-              </div>
-            </div>
-          )
-        ) : view === 'stopped' || view === 'failed' ? (
-          <h2 role="status" className="text-lg font-semibold">
-            Signing session ended
-          </h2>
-        ) : view === 'connecting' ? (
-          <div className="space-y-4">
-            <h2 className="text-lg font-semibold">Connect signing phones</h2>
-            {selectedPhones
-              .filter(device => device.slot !== 1)
-              .map(device => {
-                const slot = device.slot - 1
-                return (
-                  <FlowButton
-                    key={slot}
-                    variant="outline"
-                    disabled={connectedSlots.includes(slot) || connectingSlot !== null}
-                    onClick={() => connectPhone(slot)}
-                  >
-                    <Icon icon="lucide:bluetooth" aria-hidden="true" />
-                    {connectedSlots.includes(slot)
-                      ? `${device.name} connected`
-                      : `Connect ${device.name}`}
-                  </FlowButton>
-                )
-              })}
-            {sasChallenge && (
-              <div role="dialog" aria-label="Verify phone pairing code" className="space-y-3">
-                <div className="text-sm">Compare this code with the selected phone</div>
-                <div className="font-mono text-lg tabular-nums">{sasChallenge.code}</div>
-                <FlowButton
-                  onClick={() => {
-                    sasChallenge.resolve(true)
-                    sasResolver.current = null
-                    setSasChallenge(null)
-                  }}
-                >
-                  Codes match
-                </FlowButton>
-                <FlowButton
-                  variant="outline"
-                  onClick={() => {
-                    sasChallenge.resolve(false)
-                    sasResolver.current = null
-                    setSasChallenge(null)
-                  }}
-                >
-                  Codes differ
-                </FlowButton>
-              </div>
+            <SendTransactionProgress
+              title={submission.view === 'checking' ? 'Checking Status' : 'Building Transaction'}
+              summary={summary}
+              startedAt={startedAt}
+            />
+          )}
+        </div>
+      </div>
+    )
+  }
+
+  const title = isEnded
+    ? 'Multisig Failed'
+    : isCollected
+      ? 'Signatures Collected'
+      : view === 'connecting'
+        ? 'Connect Your Devices'
+        : view === 'stopping'
+          ? 'Closing Signing Session'
+          : view === 'starting'
+            ? 'Starting Signing'
+            : 'Collecting Signatures'
+  const hint = isEnded
+    ? null
+    : isCollected
+      ? 'Confirm to build and broadcast the transfer. Closing this tab now requires recovery before another payment.'
+      : view === 'connecting'
+        ? 'Select each phone to connect it over Bluetooth.'
+        : view === 'active' && signingTransport === 'qr'
+          ? 'Select a phone to exchange QR codes with it.'
+          : view === 'active'
+            ? remaining > 0
+              ? 'Approve this transfer in the Guardians app.'
+              : 'Finishing the signatures…'
+            : null
+
+  return (
+    <div className="page-container page-container--tab">
+      <div className="page-content flex flex-col">
+        <div className="flex justify-end">
+          <Pill tone="muted" className="h-7 gap-1.5 px-2.5 text-xs">
+            <Icon
+              icon={signingTransport === 'ble' ? 'lucide:bluetooth' : 'lucide:qr-code'}
+              width={14}
+              height={14}
+              aria-hidden="true"
+            />
+            {signingTransport === 'ble' ? 'Bluetooth' : 'QR code'}
+          </Pill>
+        </div>
+        <div className="mt-2 flex flex-col items-center text-center">
+          <div
+            className={cn(
+              'flex size-16 items-center justify-center rounded-full',
+              isEnded ? 'bg-danger/15 text-danger' : 'bg-primary/15 text-primary'
             )}
+          >
+            <Icon
+              icon={
+                isEnded
+                  ? 'lucide:shield-off'
+                  : view === 'starting' || view === 'stopping'
+                    ? 'lucide:loader-2'
+                    : 'lucide:shield'
+              }
+              width={28}
+              height={28}
+              className={cn(
+                (view === 'starting' || view === 'stopping') &&
+                  'animate-spin motion-reduce:animate-none'
+              )}
+              aria-hidden="true"
+            />
           </div>
+          <h1 role="status" className={cn('mt-4 text-lg font-semibold', isEnded && 'text-danger')}>
+            {title}
+          </h1>
+        </div>
+        <div className="mt-6 flex min-w-0 items-center justify-between gap-3">
+          {ownerName ? <Pill tone="account">{ownerName}</Pill> : <span />}
+          <div className="flex shrink-0 items-center gap-2">
+            {!isEnded && remaining > 0 && (
+              <Pill tone="primary">
+                {remaining} more {remaining === 1 ? 'device' : 'devices'} needed
+              </Pill>
+            )}
+            <span
+              className="text-base font-semibold tabular-nums"
+              aria-label={`${approvals} of ${selectedSlots.length} approved`}
+            >
+              <span className="text-primary">{approvals}</span>/{selectedSlots.length}
+            </span>
+          </div>
+        </div>
+        <div className="mt-3 space-y-3" role="list" aria-label="Signing devices">
+          {group.devices.map(device => {
+            const slot = device.slot - 1
+            const status = getMultisigSigningDeviceStatus({
+              slot: device.slot,
+              selectedSlots,
+              status: progress?.status ?? null,
+              rejectedSlot,
+              isLive: view === 'active'
+            })
+            const isSigningPhone = device.slot !== 1 && selectedSlots.includes(slot)
+            const isConnected = connectedSlots.includes(slot)
+            const canConnect =
+              view === 'connecting' && isSigningPhone && !isConnected && connectingSlot === null
+            const canExchange = view === 'active' && signingTransport === 'qr' && isSigningPhone
+            return (
+              <div key={device.slot} role="listitem">
+                <DeviceCard
+                  slot={device.slot}
+                  role={device.role}
+                  title={device.name}
+                  subtitle={device.model}
+                  status={
+                    view === 'connecting' && isSigningPhone
+                      ? isConnected
+                        ? 'connected'
+                        : connectingSlot === slot
+                          ? 'waiting'
+                          : 'not_connected'
+                      : status
+                  }
+                  onClick={
+                    canConnect
+                      ? () => connectPhone(slot)
+                      : canExchange
+                        ? () => setIsQrOpen(true)
+                        : undefined
+                  }
+                  trailing={
+                    canConnect ? (
+                      <span className="flex shrink-0 items-center gap-1 text-xs text-primary">
+                        <Icon icon="lucide:bluetooth" width={14} height={14} aria-hidden="true" />
+                        Connect
+                      </span>
+                    ) : canExchange ? (
+                      <span className="flex shrink-0 items-center gap-2">
+                        <DeviceStatus status={status} />
+                        <Icon
+                          icon="lucide:chevron-right"
+                          width={16}
+                          height={16}
+                          className="text-muted"
+                          aria-hidden="true"
+                        />
+                      </span>
+                    ) : undefined
+                  }
+                />
+              </div>
+            )
+          })}
+        </div>
+        {hint && <p className="mt-4 text-center text-xs text-muted">{hint}</p>}
+        {feedback && <TransactionNotice className="mt-4" tone="error" message={feedback} />}
+      </div>
+      <div className="page-footer">
+        {isEnded ? (
+          <FlowButton onClick={onBack}>Go back</FlowButton>
+        ) : isCollected ? (
+          <FlowButton onClick={sendTransfer}>Confirm</FlowButton>
         ) : (
-          <SendSigningActive
-            progress={progress}
-            selectedPhones={selectedPhones}
-            outbound={outbound}
-            isScanning={isScanning}
-            scanCount={scanCount}
-            onScan={scanQr}
-          />
+          <div className="grid grid-cols-2 gap-3">
+            <FlowButton
+              variant="outline"
+              disabled={view !== 'active' && view !== 'connecting'}
+              onClick={async () => {
+                if (await stop('stopped')) onBack()
+              }}
+            >
+              Cancel
+            </FlowButton>
+            <FlowButton disabled>Confirm</FlowButton>
+          </div>
         )}
       </div>
-      <div className="page-footer space-y-3">
-        {feedback && <InlineError message={feedback} />}
-        {isActive && signingTransport === 'qr' && (
-          <FlowButton variant="outline" onClick={() => setIsScanning(value => !value)}>
-            <Icon icon={isScanning ? 'lucide:qr-code' : 'lucide:scan'} aria-hidden="true" />
-            {isScanning ? 'Show code' : 'Scan phone response'}
-          </FlowButton>
-        )}
-        {isActive && (
-          <FlowButton
-            variant="outline"
-            onClick={() =>
-              void stop(
-                'stopped',
-                'Signing ended. Check this account before starting another transfer.'
-              )
-            }
-          >
-            End signing session
-          </FlowButton>
-        )}
-        {view === 'connecting' && (
-          <FlowButton
-            variant="outline"
-            onClick={() => void stop('stopped', 'Signing session ended.')}
-          >
-            End signing session
-          </FlowButton>
-        )}
-        {view === 'signed' && submission.view === 'signed' && (
-          <FlowButton onClick={() => void submission.sendTransfer()}>Send transfer</FlowButton>
-        )}
-        {view === 'signed' && ['executing', 'notifying', 'checking'].includes(submission.view) && (
-          <FlowButton disabled aria-busy="true">
-            <Icon icon="lucide:loader-2" className="animate-spin motion-reduce:animate-none" />
-            {submission.view === 'executing'
-              ? 'Saving and sending transaction…'
-              : submission.view === 'notifying'
-                ? 'Notifying phones…'
-                : 'Checking status…'}
-          </FlowButton>
-        )}
-        {view === 'signed' && (submission.view === 'result' || submission.view === 'recovery') && (
-          <FlowButton variant="outline" onClick={() => void submission.checkStatus(true)}>
-            Check status
-          </FlowButton>
-        )}
-        {(view === 'stopped' ||
-          view === 'failed' ||
-          (view === 'signed' && ['result', 'recovery'].includes(submission.view))) && (
-          <FlowButton onClick={onClose}>Close</FlowButton>
-        )}
-      </div>
+      <PairingCodeSheet
+        open={sasChallenge !== null}
+        mode="compare"
+        device={group.devices.find(device => device.slot - 1 === sasChallenge?.slot) ?? null}
+        code={sasChallenge?.code ?? null}
+        expiresAt={null}
+        error={null}
+        success={false}
+        onConfirm={() => answerSas(true)}
+        onResend={() => {}}
+        onCancel={() => answerSas(false)}
+      />
+      {signingTransport === 'qr' && (
+        <QrExchangeSheet
+          open={isQrOpen && view === 'active'}
+          phoneNames={phoneNames}
+          outbound={outbound}
+          isScanning={isScanning}
+          scanCount={scanCount}
+          onToggleScan={() => setIsScanning(value => !value)}
+          onScan={scanQr}
+          onClose={() => setIsQrOpen(false)}
+        />
+      )}
     </div>
   )
 }

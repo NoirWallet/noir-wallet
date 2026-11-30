@@ -6,6 +6,7 @@ import { parseVaultGroupScope } from '@/core/multisig/vault-group-rpc'
 import { parseSigningIntentBinding } from '@/core/multisig/signing-journal'
 import type { AccountSource } from '@/core/accounts/domain'
 import type { DeviceSlot, MultisigGroupRecord } from '@/core/multisig/types'
+import type { SigningStatus } from '@/core/multisig/signing-coordinator'
 import type {
   VaultSendAuthority,
   VaultSendPrepareRequest,
@@ -82,6 +83,42 @@ export function getMultisigSendSlots(
     return [0, selectedPhone - 1]
   }
   return group.devices.map(device => device.slot - 1).sort((left, right) => left - right)
+}
+
+export type MultisigSigningDeviceStatus =
+  | 'signed'
+  | 'approved'
+  | 'pending'
+  | 'unsigned'
+  | 'rejected'
+  | 'not_required'
+
+/**
+ * Projects authenticated signing progress onto one roster device. The extension approves by
+ * starting the session, so its row never waits; a phone waits only while the session is live.
+ */
+export function getMultisigSigningDeviceStatus(input: {
+  slot: DeviceSlot
+  selectedSlots: readonly number[]
+  status: SigningStatus | null
+  rejectedSlot: DeviceSlot | null
+  isLive: boolean
+}): MultisigSigningDeviceStatus {
+  const protocolSlot = input.slot - 1
+  if (!input.selectedSlots.includes(protocolSlot)) return 'not_required'
+  if (input.rejectedSlot === input.slot) return 'rejected'
+  if (input.status?.sharedSlots.includes(protocolSlot)) return 'signed'
+  if (input.slot === 1 || input.status?.committedSlots.includes(protocolSlot)) return 'approved'
+  return input.isLive ? 'pending' : 'unsigned'
+}
+
+/** Counts the selected signers that have approved; a signed session counts every one of them. */
+export function countMultisigApprovals(
+  selectedSlots: readonly number[],
+  status: SigningStatus | null
+): number {
+  if (status?.phase === 'signed') return selectedSlots.length
+  return selectedSlots.filter(slot => slot === 0 || status?.committedSlots.includes(slot)).length
 }
 
 /** Cached roster display never substitutes for Background's authenticated scope checks. */

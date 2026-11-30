@@ -1,5 +1,5 @@
 import { PageHeader } from '@/popup/components/common/PageHeader'
-import { InlineError } from '@/popup/components/common/InlineError'
+import { TransactionNotice } from '@/popup/components/transaction/TransactionNotice'
 import { FlowButton } from '@/popup/components/multisig/FlowButton'
 import { SendTransactionResult } from './SendTransactionResult'
 import type { VaultSendTransaction } from '@/core/multisig/send-rpc'
@@ -12,6 +12,7 @@ const RECOVERY_COPY = {
     'Finalization recovery is incomplete. Transaction persistence and submission status need verification before another payment.'
 } as const
 
+/** An earlier transfer that is not confirmed yet blocks the form until its status is settled. */
 export function SendPendingTransactions({
   transactions,
   recoveryStatus,
@@ -25,20 +26,22 @@ export function SendPendingTransactions({
 }) {
   return (
     <div className="page-container page-container--tab">
-      <PageHeader title="Multisig transfer" showBack onBack={() => window.close()} />
-      <div className="page-content space-y-6 pb-4">
-        {recoveryStatus !== 'none' && <InlineError message={RECOVERY_COPY[recoveryStatus]} />}
+      <PageHeader title="Send" showBack onBack={() => window.close()} />
+      <div className="page-content space-y-4 !p-0">
+        {recoveryStatus !== 'none' && (
+          <div className="px-5 pt-4">
+            <TransactionNotice tone="warning" message={RECOVERY_COPY[recoveryStatus]} />
+          </div>
+        )}
         {transactions.map(transaction => (
           <SendTransactionResult key={transaction.binding.reviewId} transaction={transaction} />
         ))}
       </div>
       <div className="page-footer space-y-3">
         {hasRefreshFailed && (
-          <InlineError message="Unable to refresh transaction status. The pending transfer remains locked." />
+          <TransactionNotice message="Unable to refresh transaction status. The pending transfer remains locked." />
         )}
-        <FlowButton variant="outline" onClick={onRefresh}>
-          Check status
-        </FlowButton>
+        <FlowButton onClick={onRefresh}>Check status</FlowButton>
         <FlowButton variant="outline" onClick={() => window.close()}>
           Close
         </FlowButton>

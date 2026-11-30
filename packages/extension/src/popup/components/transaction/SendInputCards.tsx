@@ -57,7 +57,8 @@ export interface SendFormAdapter {
     readonly loading?: boolean
     readonly testId?: string
   }
-  readonly maximum: TransferMaximumControl
+  /** Omitted where no exact spendable maximum can be computed for the account. */
+  readonly maximum?: TransferMaximumControl
   readonly recipient: Omit<
     ComponentProps<typeof SendRecipientInputCard>,
     'hideLabel' | 'variant'
@@ -227,7 +228,7 @@ function SendAmountRow({
               )}
             </span>
           </span>
-          <TransferMaximumButton {...maximum} />
+          {maximum && <TransferMaximumButton {...maximum} />}
         </div>
       </div>
       <div className="flex min-h-14 min-w-0 items-center gap-2 rounded-[10px] border border-white/10 bg-wallet-surface px-4 focus-within:border-white/35">
