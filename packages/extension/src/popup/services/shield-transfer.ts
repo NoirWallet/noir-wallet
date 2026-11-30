@@ -1,4 +1,5 @@
 import type { PortfolioAssetView, PortfolioChainView, PortfolioReadModel } from '@/core/portfolio'
+import type { ActivityItem } from '@/core/activity'
 import { supportsEvmConfidentialShield } from '@/core/chains/evm'
 import type { IntentsManagedAsset } from '@/core/services/intents-managed-assets'
 import type { SwapToken } from '@/core/services/intents-api'
@@ -129,10 +130,10 @@ export function formatShieldQuoteTime(seconds: number): string {
 }
 
 function confidentialHolding(
-  model: PortfolioReadModel,
+  model: PortfolioReadModel | null,
   protocolAssetId: string
 ): NonNullable<PortfolioReadModel['confidential']>['assets'][number] | undefined {
-  return model.confidential?.status === 'ready'
+  return model?.confidential?.status === 'ready'
     ? model.confidential.assets.find(asset => asset.protocolAssetId === protocolAssetId)
     : undefined
 }
@@ -150,7 +151,7 @@ export function shieldPortfolioBalances(
 }
 
 function fundingAssetView(
-  model: PortfolioReadModel,
+  model: PortfolioReadModel | null,
   managed: ShieldTransferAsset & Readonly<{ symbol: string; decimals: number; iconUrl?: string }>,
   name: string,
   holding: ReturnType<typeof confidentialHolding>
@@ -169,7 +170,7 @@ function fundingAssetView(
       (holding.decimals !== undefined && holding.decimals !== managed.decimals))
   )
     return null
-  const publicAsset = model.assets.find(asset => asset.asset.id === managed.assetId)
+  const publicAsset = model?.assets.find(asset => asset.asset.id === managed.assetId)
   if (publicAsset) {
     return publicAsset.metadata.decimals === managed.decimals ? publicAsset : null
   }
@@ -210,15 +211,16 @@ export function listShieldFundingAssets(
   model: PortfolioReadModel | null,
   managedAssets: readonly IntentsManagedAsset[],
   catalogTokens: readonly SwapToken[],
-  network: Network
+  network: Network,
+  options?: Readonly<{ zcashOnly: boolean }>
 ): readonly ShieldFundingAsset[] {
-  if (!model) return []
+  if (!model && !options?.zcashOnly) return []
   const tokensByAssetId = new Map<string, SwapToken>()
   for (const token of catalogTokens) {
     if (!tokensByAssetId.has(token.assetId)) tokensByAssetId.set(token.assetId, token)
   }
   const chains = new Map<string, PortfolioChainView>(
-    model.chains.map(chain => [chain.chain.id, chain])
+    model?.chains.map(chain => [chain.chain.id, chain])
   )
   const productChains = createInitialProductChainRegistry(network)
   const bundled = createAssetRegistry(
@@ -255,6 +257,7 @@ export function listShieldFundingAssets(
   const catalog = [...managedAssets.filter(asset => asset.management === 'evm'), ...native]
   const seen = new Set<string>()
   const listed = catalog.flatMap(managed => {
+    if (options?.zcashOnly && managed.chainId !== zcashChainId) return []
     if (seen.has(managed.protocolAssetId)) return []
     const chain =
       chains.get(managed.chainId) ??
@@ -275,7 +278,10 @@ export function listShieldFundingAssets(
     seen.add(managed.protocolAssetId)
     return [{ asset, chain, managed, marketAssetId: token.coingeckoId?.trim() || undefined }]
   })
-  return [...listed, ...nearShieldFundingAsset(model, chains, tokensByAssetId, network, seen)]
+  return [
+    ...listed,
+    ...(model ? nearShieldFundingAsset(model, chains, tokensByAssetId, network, seen) : [])
+  ]
 }
 
 function nearShieldEnabled(): boolean {
@@ -860,6 +866,66 @@ export function shieldQuoteFeeRaw(review: ConfidentialFundingReview): string | n
   return difference.toString()
 }
 
+export function getShieldFundsNotice(
+  plan: ConfidentialFundingPlan | null,
+  item?: ActivityItem
+): string | null {
+  if (
+    plan?.operation === 'cluster' &&
+    plan.phase === 'failed' &&
+    (!plan.requiresDeposit || plan.preparedDeposit?.transactionHash)
+  ) {
+    if (plan.errorStatus === 'QUOTE_CHANGED' && !hasShieldWithdrawSubmission(plan)) {
+      return 'Your funds are in your Shield account. Start a new transfer from Shield.'
+    }
+    if (
+      plan.errorStatus === 'APP_FEE_REJECTED_2002' ||
+      plan.errorStatus === 'HISTORY_AUTH_REJECTED'
+    ) {
+      return 'Your funds are still in your Shield account.'
+    }
+  }
+
+  const protocol = item?.snapshot?.protocol
+  if (item && protocol?.provider === 'rhea-cross-chain-dex' && protocol.refundDomain === 'shield') {
+    if (item.segments.some(segment => segment.role === 'refund' && segment.status === 'final')) {
+      return 'Your funds were returned to your Shield account.'
+    }
+    if (
+      item.status === 'failed' &&
+      item.segments.some(segment => segment.role === 'relay' && segment.status === 'failed')
+    ) {
+      return 'Any refund will go to your Shield account.'
+    }
+  }
+
+  const operation = plan?.operation ?? item?.snapshot?.shield?.operation
+  if (operation !== 'withdraw' && operation !== 'cluster') return null
+  if (item?.status !== 'failed' && plan?.phase !== 'partial' && plan?.phase !== 'refunded')
+    return null
+
+  const observedWithdraws = item?.segments.filter(segment => segment.role === 'destination')
+  const withdraws = plan?.withdraws.length
+    ? plan.withdraws.map(row => row.status.trim().toUpperCase() === 'REFUNDED')
+    : observedWithdraws?.map(segment => segment.failureCode === 'refunded')
+  if (withdraws?.some(Boolean)) {
+    return withdraws.every(Boolean)
+      ? 'Your funds were returned to your Shield account.'
+      : 'The refunded portion was returned to your Shield account.'
+  }
+  return null
+}
+
+function hasShieldWithdrawSubmission(plan: ConfidentialFundingPlan): boolean {
+  return Boolean(
+    plan.batchSubmissionAttemptedAt ||
+    plan.orderId ||
+    plan.requestFingerprint ||
+    plan.frozenRequest ||
+    plan.withdraws.some(row => row.signedPayload || row.intentHash)
+  )
+}
+
 export function hasShieldTransferStarted(plan: ConfidentialFundingPlan): boolean {
   if (plan.operation === 'deposit')
     return Boolean(plan.preparedDeposit?.transactionHash || plan.preparedDeposit?.rawTransaction)
@@ -870,13 +936,9 @@ export function hasShieldTransferStarted(plan: ConfidentialFundingPlan): boolean
     plan.operation === 'confidential-transfer'
   )
     return Boolean(
-      plan.batchSubmissionAttemptedAt ||
-      plan.orderId ||
       plan.preparedDeposit?.transactionHash ||
       plan.preparedDeposit?.rawTransaction ||
-      plan.requestFingerprint ||
-      plan.frozenRequest ||
-      plan.withdraws.some(row => row.signedPayload || row.intentHash)
+      hasShieldWithdrawSubmission(plan)
     )
   return false
 }
