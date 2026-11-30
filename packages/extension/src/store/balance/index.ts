@@ -439,7 +439,7 @@ function onPortfolioUpdated(message: unknown, sender: chrome.runtime.MessageSend
   })
 }
 
-function subscribePortfolioUpdates(
+export function subscribePortfolioUpdates(
   scope: Pick<PortfolioSnapshotScope, 'network' | 'walletId' | 'accountId'>,
   listener: PortfolioUpdateListener
 ): () => void {

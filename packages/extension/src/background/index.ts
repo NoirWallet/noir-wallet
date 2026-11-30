@@ -395,7 +395,11 @@ import {
   type DAppExecutionModeScope,
   type DAppExecutionModeState
 } from '@/core/dapp/dapp-execution-mode'
-import { dappExecutionModeCoordinator, dappExecutionModeRequestGate } from './dapp-execution-mode'
+import {
+  dappExecutionModeCoordinator,
+  dappExecutionModeRequestGate,
+  readAccountIncognitoSetup
+} from './dapp-execution-mode'
 import { createSolanaWalletRuntimeError } from '@/core/chains/solana'
 import { mapSolanaWalletRuntimeError } from './solana-wallet-runtime-error'
 import { createBackgroundSolanaTransferController } from './solana-transfer'
@@ -5166,7 +5170,12 @@ const handleRuntimeMessage: Parameters<typeof chrome.runtime.onMessage.addListen
         if (walletLockCleanupPending || !(await credentialSession.hasUnlockSession())) {
           throw new Error('Unlock the wallet to manage Incognito addresses.')
         }
-        if (!complete) return dappExecutionModeCoordinator.readPrivateSetup(scope)
+        if (!complete) {
+          return readAccountIncognitoSetup(
+            scope,
+            resolveEvmNetworkCatalog(DEFAULT_NETWORK, getActiveChainEndpointSettings())
+          )
+        }
 
         const catalog = await accountNetworksCoordinator.readCatalog({
           deriveMissingAddresses: false
