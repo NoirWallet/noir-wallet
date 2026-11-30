@@ -120,6 +120,7 @@ function coordinatorFixture(
     deleteExternalDepositsByAccountScope = noop
     deleteBalancesByAccountScope = noop
     deleteSessionsByAccountScope = noop
+    deleteShieldSiteGrantsByAccountScope = noop
   }
   class PrivateTransferStore {
     clearForAccount = noop
@@ -175,7 +176,9 @@ function coordinatorFixture(
       deleteHistoryCacheByAccountScope: noop
     },
     './dapp-execution-mode': { dappExecutionModeCoordinator: { removeAccount: noop } },
-    './swap-approval-continuation': { clearSwapApprovalContinuationsForAccount: noop }
+    './swap-approval-continuation': { clearSwapApprovalContinuationsForAccount: noop },
+    './one-click-status-tokens': { removeOneClickStatusTokens: noop },
+    './activity-notifications': { clearActivityNotifications: noop }
   }
   const typescript = createRequire(import.meta.url)('typescript')
   const { outputText } = typescript.transpileModule(

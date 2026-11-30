@@ -14,11 +14,13 @@ import { FlowButton } from '@/popup/components/multisig/FlowButton'
 import { DeviceCard } from '@/popup/components/multisig/DeviceCard'
 import { SegmentedToggle } from '@/popup/components/multisig/SegmentedToggle'
 import {
-  SendAmountInputCard,
+  SendAmountInput,
   SendAssetHeader,
   SendRecipientInputCard,
   SendRouteInfoCard
 } from '@/popup/components/transaction/SendInputCards'
+import { formatTokenQuantity } from '@/lib/number-format'
+import { formatSendFiatValue } from '@/popup/services/send-transfer-model'
 import {
   authorityFromReview,
   cancelMultisigSend,
@@ -200,6 +202,11 @@ function MultisigSendForm({ context }: { context: MultisigSendContext }) {
   const recipientAddress = recipient.trim()
   const isRecipientDraftValid = recipientAddress.length > 0 && recipientAddress.length <= 2048
   const memoBytes = new TextEncoder().encode(memo).length
+  const isAmountInvalid = amount.length > 0 && amountZats === null
+  const availableBalance = balance?.confirmed?.shielded ?? balance?.shielded ?? '0'
+  const availableFiat = formatSendFiatValue(availableBalance, priceUsd)
+  const amountFiat = amountZats === null ? null : formatSendFiatValue(amount, priceUsd)
+  const networkName = scope.network === 'mainnet' ? 'Zcash · Private' : 'Zcash Testnet · Private'
   const canPrepare =
     transactionHistory.status === 'ready' &&
     !transactionHistory.hasSignedWithoutTransaction &&
@@ -394,11 +401,6 @@ function MultisigSendForm({ context }: { context: MultisigSendContext }) {
       }
     >
       <div className="space-y-4 pb-4">
-        <SendAssetHeader
-          symbol="ZEC"
-          nativeChain="zcash"
-          networkName={scope.network === 'mainnet' ? 'Zcash · Private' : 'Zcash Testnet · Private'}
-        />
         <fieldset disabled={isPreparing} className="min-w-0 space-y-4 disabled:opacity-60">
           <SendRecipientInputCard
             id="multisig-recipient"
@@ -410,25 +412,55 @@ function MultisigSendForm({ context }: { context: MultisigSendContext }) {
             placeholder="Recipient address"
             invalid={recipient.length > 0 && !isRecipientDraftValid}
           />
-          <SendAmountInputCard
-            ariaLabel="Amount in ZEC"
-            value={amount}
-            onChange={value => {
-              setAmount(value)
-              clearFeedback()
-            }}
-            available={balance?.confirmed?.shielded ?? balance?.shielded ?? '0'}
-            availableLabel="Balance"
-            symbol="ZEC"
-            priceUsd={priceUsd}
-            invalid={amount.length > 0 && amountZats === null}
-            error={
-              amount.length > 0 && amountZats === null
-                ? 'Enter a positive ZEC amount with up to 8 decimal places.'
-                : undefined
+          <div className="space-y-2">
+            <div className="flex min-w-0 items-center justify-between gap-2">
+              <span className="shrink-0 font-sans text-sm font-medium text-wallet-field-label">
+                Amount
+              </span>
+              <span className="min-w-0 truncate text-xs text-muted">
+                Balance {formatTokenQuantity(availableBalance)} ZEC
+                {availableFiat ? ` (${availableFiat})` : ''}
+              </span>
+            </div>
+            <div className="flex min-h-14 min-w-0 items-center gap-2 rounded-[10px] border border-white/10 bg-wallet-surface px-4 focus-within:border-white/35">
+              <div className="min-w-0 flex-1">
+                <SendAmountInput
+                  ariaLabel="Amount in ZEC"
+                  value={amount}
+                  onChange={value => {
+                    setAmount(value)
+                    clearFeedback()
+                  }}
+                  invalid={isAmountInvalid}
+                  describedBy={isAmountInvalid ? 'multisig-amount-error' : undefined}
+                />
+              </div>
+              <div className="min-w-0 max-w-[55%] shrink-0">
+                <SendAssetHeader symbol="ZEC" nativeChain="zcash" networkName={networkName} />
+              </div>
+            </div>
+            {isAmountInvalid ? (
+              <p id="multisig-amount-error" className="text-xs text-danger">
+                Enter a positive ZEC amount with up to 8 decimal places.
+              </p>
+            ) : (
+              amountFiat && <p className="text-xs text-muted">~{amountFiat}</p>
+            )}
+          </div>
+          <SendRouteInfoCard
+            extra={
+              <>
+                <div className="flex min-h-5 items-center justify-between gap-3">
+                  <span className="text-muted">Network</span>
+                  <div className="min-w-0 text-right">{networkName}</div>
+                </div>
+                <div className="flex min-h-5 items-center justify-between gap-3">
+                  <span className="text-muted">Network fee rate</span>
+                  <div className="min-w-0 text-right">Standard</div>
+                </div>
+              </>
             }
           />
-          <SendRouteInfoCard feeLabel="Network fee rate" fee={<span>Standard</span>} />
           <label className="block space-y-2 text-xs text-muted">
             <span>Memo (optional)</span>
             <textarea

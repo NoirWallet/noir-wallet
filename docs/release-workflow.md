@@ -138,6 +138,7 @@ Promotion additionally verifies a successful candidate workflow on this reposito
 - Incorrect selected source: review the current `main` commit and dispatch again with its full SHA in `confirm_sha`; verify the source commit and checksums before publication.
 - Beta publication failure: inspect the original run and any tag or Release it created before retrying. The workflow never reuses an existing tag; a failure after tag creation requires manual review and recovery rather than moving the tag or replacing its assets.
 - Production publication failure: inspect the original candidate run, artifact, and any existing Release before retrying with the same accepted run, attempt, and SHA. Matching published assets are retained; conflicting or partial publication requires manual review. For an uncertain store upload or review submission, inspect the saved receipts and Developer Dashboard before retrying. Do not move a published tag, rebuild its package, or cancel review as a retry mechanism.
+- To resume after an unconfirmed upload, upload the exact signed CRX from the original Actions run in the Developer Dashboard and verify that the draft is the candidate version and has no active submission. Dispatch **Publish Accepted Extension** again from `main` with the same candidate inputs and `manual_upload_crx_sha256` set to the SHA-256 of the file you uploaded. Keep the store draft unchanged while the workflow submits it for review with deferred publication. The workflow records your confirmation of the draft identity because the store API omits the draft checksum.
 
 ## SDK npm Staging
 
@@ -237,7 +238,7 @@ After deployment, check `GET https://www.zknoir.com/api/frost-signups` for HTTP 
 
 ## History Proxy Deployment
 
-The existing Worker source is `packages/evm-history-worker/`; its production hostname is `https://history-proxy.zknoir.com`. It serves the bounded Ankr methods used by the extension. Bitcoin, Solana, NEAR, and Blockscout providers remain direct client requests.
+The existing Worker source is `packages/evm-history-worker/`; its production hostname is `https://history-proxy.zknoir.com`. It serves the bounded Ankr methods used by the extension. Base Across native ETH receipts and Bitcoin, Solana, NEAR, and Blockscout history use direct client requests.
 
 Runtime caching is enabled in the [History proxy configuration](../packages/evm-history-worker/wrangler.json) and [RPC registry configuration](../packages/rpc-registry/wrangler.json), so deployments retain the setting. Public icon and registry responses use their existing cache headers; History and token-discovery responses use `Cache-Control: no-store`.
 
@@ -251,5 +252,7 @@ pnpm --filter @noir-wallet/evm-history-worker deploy
 Missing or invalid keys return service-unavailable errors. When using a Cloudflare Git build, select `main` and the repository-relative `packages/evm-history-worker` root. A retry of an old build still uses that build's source revision.
 
 Before enabling a new deployment, verify supported chains, native and token history, bounded or partial responses, account isolation, rate limiting, and failure fallback. A remote failure must retain existing cache and locally initiated transactions. Deployment and live-service verification are separate from local unit tests and extension builds.
+
+The Worker also exposes a standalone Base Across receipt index backed by a SQLite Durable Object migration and cron trigger. Its first scan starts at Base block `61274000` and advances through finalized blocks using public Base RPC endpoints.
 
 The website Beta guide pins an existing published ZIP in `packages/web/src/lib/v2-beta-release.ts`. Advance that link only after verifying the new Release download; a source merge alone does not make a Beta available.

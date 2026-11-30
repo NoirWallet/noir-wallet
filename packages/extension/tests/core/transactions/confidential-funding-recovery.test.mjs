@@ -7,19 +7,23 @@ import { serializeConfidentialFundingPlan } from '../../../src/background/confid
 import {
   createConfidentialFundingGraph,
   fingerprintConfidentialValue,
-  fingerprintDirectConfidentialApproval
+  fingerprintDirectConfidentialApproval,
+  projectLegacyUnifiedZecSwapActivityGraph
 } from '../../../src/core/services/confidential-funding/index.ts'
 import { InMemoryTransactionRepository } from '../../../src/infrastructure/persistence/repositories/in-memory-transaction-repository.ts'
 import { createEvmTransferGraph } from '../../../src/infrastructure/chains/evm/evm-transaction-graph.ts'
 import { assertPersistableTransactionGraph } from '../../../src/infrastructure/persistence/repositories/transaction-repository-support.ts'
+import { buildActivityReadModel } from '../../../src/core/activity/index.ts'
 import { parseTransactionGraph } from '../../../src/core/transactions/domain/index.ts'
 import { confidentialPrivateTokenId } from '../../../src/core/services/confidential-funding/confidential-funding-portfolio.ts'
 import { ZCASH_CHAIN_IDS } from '../../../src/core/chains/registry/chain-ids.ts'
 import { createConfidentialFundingClient } from '../../../src/popup/services/confidential-funding-client.ts'
+import { getActivityAction } from '../../../src/popup/services/activity-action-label.ts'
+import { getShieldFundsNotice } from '../../../src/popup/services/shield-transfer.ts'
 import {
   getActivityDetailTitle,
   getActivityRouteTitle
-} from '../../../src/popup/components/transaction/multichain-activity-presentation.ts'
+} from '../../../src/popup/services/multichain-activity-presentation.ts'
 
 const scope = { keyDomainId: 'wallet:one', accountId: 'account:one' }
 const signerId = '0x1111111111111111111111111111111111111111'
@@ -34,6 +38,31 @@ function derivedEvmChainAccount(chainId, accountId = scope.accountId) {
     identity: { kind: 'account-identifier', value: signerId },
     createdAt: now
   }
+}
+
+function ownerOrder(depositAddress, walletAddress = signerId) {
+  return {
+    depositAddress,
+    viewer: {
+      chainFamily: 'evm',
+      walletAddress,
+      signingMode: walletAddress === peaAddress ? 'private' : 'public'
+    }
+  }
+}
+
+function ownerStatus({ status, depositedAmountRaw, settledAmountOutRaw, transactionHash }) {
+  return {
+    status,
+    ...(depositedAmountRaw || settledAmountOutRaw
+      ? { swapDetails: { depositedAmount: depositedAmountRaw, amountOut: settledAmountOutRaw } }
+      : {}),
+    ...(transactionHash ? { toHash: transactionHash } : {})
+  }
+}
+
+function settlementHash(sequence) {
+  return `0x${String(sequence + 1).repeat(64)}`
 }
 
 class SignedTransactionRepository extends InMemoryTransactionRepository {
@@ -55,6 +84,7 @@ async function harness(
     sourceAmountRaw: '1000',
     amountRaw: '990',
     depositAddress: `deposit-${sequence}.near`,
+    oneClickOrder: ownerOrder(`deposit-${sequence}.near`),
     destinationAddress: peaAddress,
     destinationChain: 'eth',
     token: 'nep141:eth.omft.near',
@@ -124,6 +154,7 @@ async function harness(
       ? {
           depositQuote: {
             correlationId: 'deposit-quote',
+            oneClickOrder: ownerOrder('origin-deposit.near'),
             quoteRequest: {},
             quote: {
               amountIn: '3000',
@@ -277,7 +308,7 @@ async function harness(
           ? { settledAmountOutRaw: state.settledOutputs.get(sequence) }
           : {}),
         ...(status === 'SUCCESS' || state.processingHashes.has(sequence)
-          ? { transactionHash: `hash-${sequence}` }
+          ? { transactionHash: settlementHash(sequence) }
           : {})
       }
     },
@@ -298,6 +329,7 @@ async function harness(
         peaAddress,
         addressIndex: 0,
         context: {
+          keyDomainSource: { kind: 'software' },
           chainAccount: derivedEvmChainAccount('eip155:1', state.identityAccount)
         }
       }
@@ -344,7 +376,9 @@ async function harness(
       ...(depositBacked ? { transactionHash: depositTransactionHash } : {})
     },
     destination: { ...initial.destination, expectedAmountRaw: initial.expectedOutputRaw },
-    withdrawDepositAddresses: withdraws.map(row => row.depositAddress),
+    withdrawDepositAddresses: withdraws.map(row =>
+      phase === 'signing-withdraws' ? null : row.depositAddress
+    ),
     requiresDeposit: depositBacked,
     signedWithdrawFingerprint: initial.requestFingerprint,
     now
@@ -364,6 +398,8 @@ async function harness(
     new ConfidentialFundingCoordinator({
       network: 'mainnet',
       api,
+      queryOneClickOrderStatus: async ({ order }) =>
+        ownerStatus(await api.getStatus(order.depositAddress)),
       store,
       signer,
       repository,
@@ -379,7 +415,7 @@ async function harness(
         state.refreshTargets.push(target ?? null)
       }
     })
-  return { initial, state, store, repository, restart }
+  return { initial, state, store, repository, restart, api, signer }
 }
 
 function directPreparationHarness(protocolTokens, getNativeZecActiveAccount) {
@@ -389,6 +425,7 @@ function directPreparationHarness(protocolTokens, getNativeZecActiveAccount) {
     signatures: 0,
     preparedDeposits: 0,
     allowSigning: false,
+    hardware: false,
     identityChains: [],
     signingChains: [],
     formalQuotes: 0,
@@ -396,6 +433,11 @@ function directPreparationHarness(protocolTokens, getNativeZecActiveAccount) {
     identityAccount: scope.accountId,
     quoteCalls: [],
     quoteOverride: undefined,
+    settlementStatus: undefined,
+    oneClickStatuses: [],
+    oneClickStatusRequests: 0,
+    submitError: null,
+    submissions: 0,
     lastQuoteAmountRaw: undefined,
     lastQuoteDeadline: undefined,
     session: {
@@ -450,7 +492,12 @@ function directPreparationHarness(protocolTokens, getNativeZecActiveAccount) {
         address: signerId,
         peaAddress,
         addressIndex: 0,
-        context: { chainAccount: derivedEvmChainAccount(chainId, state.identityAccount) }
+        context: {
+          keyDomainSource: state.hardware
+            ? { kind: 'hardware', vendor: 'ledger' }
+            : { kind: 'software' },
+          chainAccount: derivedEvmChainAccount(chainId, state.identityAccount)
+        }
       }
     },
     prepareTransaction: async () => {
@@ -471,21 +518,29 @@ function directPreparationHarness(protocolTokens, getNativeZecActiveAccount) {
     }
   }
   const api = {
-    getStatus: async () => ({ status: 'PROCESSING' }),
+    getStatus: async () => {
+      state.oneClickStatusRequests += 1
+      const status = state.oneClickStatuses.shift() ?? state.settlementStatus
+      if (status instanceof Error) throw status
+      return status ?? { status: 'PROCESSING' }
+    },
+    submitIntent: async () => {
+      state.submissions += 1
+      if (state.submitError) throw state.submitError
+      return { intentHash: 'intent-one', correlationId: 'submit-one' }
+    },
     getBalances: async () => balances,
     quote: async input => {
       state.lastQuoteRequest = input
       state.quoteCalls.push(input)
-      if (!input.dry) {
-        state.formalQuotes += 1
-        if (input.recipientType !== 'CONFIDENTIAL_INTENTS' && !state.formalQuoteAppFees) {
-          throw new Error('formal quote unavailable in this test')
-        }
-      }
+      if (!input.dry) state.formalQuotes += 1
       state.lastQuoteAmountRaw = input.amountRaw
       state.lastQuoteDeadline = new Date(state.now + 60_000).toISOString()
       return {
         correlationId: 'quote-one',
+        ...(!input.dry
+          ? { oneClickOrder: ownerOrder('deposit.near', input.viewer?.walletAddress) }
+          : {}),
         quoteRequest: {
           swapType: 'EXACT_INPUT',
           confidentiality: 'basic',
@@ -540,10 +595,11 @@ function directPreparationHarness(protocolTokens, getNativeZecActiveAccount) {
     })
   }
   const repository = new InMemoryTransactionRepository()
-  const coordinator = new ConfidentialFundingCoordinator({
+  const options = {
     network: 'mainnet',
     getNativeZecActiveAccount,
     api,
+    queryOneClickOrderStatus: async () => ownerStatus(await api.getStatus()),
     store,
     signer,
     repository,
@@ -557,7 +613,7 @@ function directPreparationHarness(protocolTokens, getNativeZecActiveAccount) {
             },
       list: () => [nativeAsset]
     },
-    evmNetworks: [],
+    evmNetworks: [{ chainId: 'eip155:1', rpcUrl: 'https://rpc.example.test' }],
     ...(protocolTokens ? { protocolTokens } : {}),
     assetMappings: [
       { assetId, protocolAssetId },
@@ -567,7 +623,8 @@ function directPreparationHarness(protocolTokens, getNativeZecActiveAccount) {
     now: () => state.now,
     createId: () => `direct-${plans.size}-${state.now}`,
     scheduleMonitoring: async () => {}
-  })
+  }
+  const restart = () => new ConfidentialFundingCoordinator(options)
   const request = (amountRaw, accountId = scope.accountId) => ({
     network: 'mainnet',
     keyDomainId: scope.keyDomainId,
@@ -586,7 +643,8 @@ function directPreparationHarness(protocolTokens, getNativeZecActiveAccount) {
     slippageBps: 100
   })
   return {
-    coordinator,
+    coordinator: restart(),
+    restart,
     repository,
     state,
     plans,
@@ -599,6 +657,31 @@ function directPreparationHarness(protocolTokens, getNativeZecActiveAccount) {
 }
 
 test.describe('confidential funding persisted recovery', () => {
+  test('waits for a user before resuming an unsigned hardware Shield intent', async () => {
+    const h = directPreparationHarness()
+    h.state.hardware = true
+    const review = await h.coordinator.prepare({
+      ...h.request('100'),
+      destinationDomain: 'public',
+      externalRecipient: '0x3333333333333333333333333333333333333333'
+    })
+    const prepared = await h.coordinator.getPlan(review.planId)
+    h.plans.set(review.planId, { ...prepared, phase: 'signing-withdraws' })
+    await expect(h.coordinator.continuePlan(review.planId)).resolves.toMatchObject({
+      phase: 'needs-auth',
+      resumePhase: 'signing-withdraws'
+    })
+    expect(h.state.signatures).toBe(0)
+    h.state.formalQuoteAppFees = [{ recipient: 'platform.near', fee: 50 }]
+    h.state.allowSigning = true
+    await expect(
+      h.coordinator.confirm(review.planId, review.payloadFingerprint)
+    ).resolves.toMatchObject({
+      phase: 'submitting'
+    })
+    expect(h.state.signatures).toBe(1)
+  })
+
   test('spends a mapped Confidential ZEC balance through an EVM signer without enabling Zcash on-chain sends', async () => {
     const h = directPreparationHarness([
       { assetId: 'nep141:eth.omft.near', blockchain: 'eth', decimals: 18 },
@@ -700,33 +783,35 @@ test.describe('confidential funding persisted recovery', () => {
       { purpose: 'send' }
     ]) {
       await expect(h.coordinator.prepare({ ...request, ...invalid })).rejects.toThrow(
-        'Zcash Move must receive into the current account'
+        'ZEC transfers must use a receive address from the current account'
       )
     }
     expect(h.state.quoteCalls).toHaveLength(0)
     for (const recipient of [transparent, unified]) {
-      const review = await h.coordinator.prepare({ ...request, externalRecipient: recipient })
-      expect(review).toMatchObject({ purpose: 'move', destinationAddress: recipient })
+      const purpose = recipient === unified ? 'same-asset-zec-swap' : 'move'
+      const reviewedRequest = { ...request, externalRecipient: recipient, purpose }
+      const review = await h.coordinator.prepare(reviewedRequest)
+      expect(review).toMatchObject({ purpose, destinationAddress: recipient })
       const stored = await h.coordinator.getPlan(review.planId)
       const client = createConfidentialFundingClient(async message => ({
         success: true,
         result: message.type === 'PREPARE_CONFIDENTIAL_FUNDING' ? review : stored
       }))
-      await expect(client.prepare(request)).resolves.toMatchObject({
-        purpose: 'move',
+      await expect(client.prepare(reviewedRequest)).resolves.toMatchObject({
+        purpose,
         destinationAddress: recipient
       })
       await expect(client.get(review.planId)).resolves.toMatchObject({
-        purpose: 'move',
+        purpose,
         externalRecipient: recipient
       })
       expect(serializeConfidentialFundingPlan(stored)).toMatchObject({
-        purpose: 'move',
+        purpose,
         externalRecipient: recipient
       })
       active = { ...active, accountId: 'account:other' }
       await expect(h.coordinator.confirm(review.planId, review.payloadFingerprint)).rejects.toThrow(
-        'Zcash Move must receive into the current account'
+        'ZEC transfers must use a receive address from the current account'
       )
       active = { ...active, accountId: scope.accountId }
       h.plans.set(review.planId, { ...stored, purpose: undefined })
@@ -734,19 +819,61 @@ test.describe('confidential funding persisted recovery', () => {
         'approval content changed'
       )
       h.plans.set(review.planId, stored)
-      await h.coordinator.cancel(review.planId)
+      if (recipient === unified) {
+        h.state.allowSigning = true
+        h.state.formalQuoteAppFees = [{ recipient: 'platform.near', fee: 50 }]
+        await h.coordinator.confirm(review.planId, review.payloadFingerprint)
+        const graph = await h.repository.get(scope, review.transactionId)
+        expect(graph.root).toMatchObject({
+          kind: 'swap',
+          intent: { shield: { operation: 'swap' } }
+        })
+        const legacy = {
+          ...graph,
+          root: {
+            ...graph.root,
+            kind: 'withdraw',
+            intent: {
+              ...graph.root.intent,
+              shield: { ...graph.root.intent.shield, operation: 'withdraw' }
+            }
+          }
+        }
+        const legacyPlan = { ...stored, purpose: 'move' }
+        expect(projectLegacyUnifiedZecSwapActivityGraph(legacy, legacyPlan, 'mainnet')).toEqual(
+          graph
+        )
+        expect(
+          projectLegacyUnifiedZecSwapActivityGraph(
+            legacy,
+            { ...legacyPlan, accountId: 'account:other' },
+            'mainnet'
+          )
+        ).toBe(legacy)
+      } else {
+        await h.coordinator.cancel(review.planId)
+        expect(h.state.signatures).toBe(0)
+      }
     }
-    expect(h.state.signatures).toBe(0)
     const review = await h.coordinator.prepare(request)
     h.state.allowSigning = true
     h.state.formalQuoteAppFees = [{ recipient: 'platform.near', fee: 50 }]
     await h.coordinator.confirm(review.planId, review.payloadFingerprint)
+    h.state.settlementStatus = {
+      status: 'SUCCESS',
+      transactionHash: '1'.repeat(64),
+      settledAmountOutRaw: '11000'
+    }
+    await h.coordinator.continuePlan(review.planId)
     const graph = await h.repository.get(scope, review.transactionId)
     expect(graph.root.intent).toMatchObject({
       direction: 'self',
       shield: { operation: 'withdraw', sourceDomain: 'shield', destinationDomain: 'public' },
       recipient: { address: transparent },
       primaryAmount: { assetId: h.zcashAssetId, amountRaw: '10000' }
+    })
+    expect(graph.segments.find(segment => segment.role === 'destination').evidence).toMatchObject({
+      settledAmount: { assetId: h.zcashAssetId, amountRaw: '11000' }
     })
   })
 
@@ -825,7 +952,24 @@ test.describe('confidential funding persisted recovery', () => {
       segments: graph.segments
     }
     expect(getActivityRouteTitle(activity, {})).toBe('Swap')
-    expect(getActivityDetailTitle(activity)).toBe('Shield Swap')
+    expect(getActivityDetailTitle(activity)).toBe('Swap')
+    expect(getActivityAction(activity, { viewedDomain: 'shield' })).toEqual({
+      label: 'Swap',
+      side: 'none'
+    })
+    expect(
+      getActivityAction(
+        activity,
+        { viewedDomain: 'shield', shieldProvider: 'near-confidential' },
+        {
+          destinationFundingSource: 'transparent'
+        }
+      )
+    ).toEqual({ label: 'Swap', side: 'none' })
+    expect(getActivityAction(activity, { viewedDomain: 'public' })).toEqual({
+      label: 'Swap',
+      side: 'destination'
+    })
   })
 
   test('quotes a Confidential ZEC to EVM swap and an EVM to Confidential ZEC swap', async () => {
@@ -953,6 +1097,8 @@ test.describe('confidential funding persisted recovery', () => {
       operation: 'cluster',
       sourceDomain: 'public'
     }
+    const session = h.state.session
+    h.state.session = null
     const preview = await h.coordinator.preview(cluster)
     expect(preview).toEqual({
       amountOutRaw: '54',
@@ -965,9 +1111,11 @@ test.describe('confidential funding persisted recovery', () => {
     expect(h.state.quoteCalls[0]).toMatchObject({
       amountRaw: '60',
       depositType: 'ORIGIN_CHAIN',
-      recipientType: 'CONFIDENTIAL_INTENTS'
+      recipientType: 'CONFIDENTIAL_INTENTS',
+      referral: 'noir_receive'
     })
     expect(h.state.quoteCalls.slice(1)).toHaveLength(3)
+    expect(h.state.quoteCalls.slice(1).every(quote => quote.referral === 'noir_send')).toBe(true)
     expect(
       h.state.quoteCalls.slice(1).reduce((sum, quote) => sum + BigInt(quote.amountRaw), 0n)
     ).toBe(57n)
@@ -976,10 +1124,10 @@ test.describe('confidential funding persisted recovery', () => {
     expect(h.plans.size).toBe(0)
 
     h.state.quoteCalls.length = 0
-    const shieldPreview = await h.coordinator.preview({
-      ...cluster,
-      sourceDomain: 'shield'
-    })
+    const shieldCluster = { ...cluster, sourceDomain: 'shield' }
+    await expect(h.coordinator.preview(shieldCluster)).rejects.toThrow(/Refresh Shield balances/)
+    h.state.session = session
+    const shieldPreview = await h.coordinator.preview(shieldCluster)
     expect(shieldPreview).toMatchObject({
       amountOutRaw: '57',
       minimumOutputRaw: '54',
@@ -1007,6 +1155,7 @@ test.describe('confidential funding persisted recovery', () => {
       estimateGas: async () => '21000'
     }
     h.coordinator.rpcByChain.set('eip155:1', rpc)
+    h.state.session = null
     const privateCluster = { ...cluster, sourceDomain: 'private', destinationDomain: 'public' }
     const fees = await Promise.all([
       h.coordinator.preview(privateCluster, true),
@@ -1056,6 +1205,20 @@ test.describe('confidential funding persisted recovery', () => {
       input.depositType === 'ORIGIN_CHAIN' ? { timeEstimate: 8 } : {}
     const missingTimePreview = await h.coordinator.preview(privateCluster)
     expect(missingTimePreview.timeEstimateSeconds).toBeUndefined()
+
+    h.state.quoteOverride = input => {
+      if (input.depositType === 'CONFIDENTIAL_INTENTS' && BigInt(input.amountRaw) < 40n) {
+        throw new ConfidentialFundingApiError(
+          'Amount is too low for bridge, try at least 40',
+          400,
+          false
+        )
+      }
+      return {}
+    }
+    await expect(h.coordinator.preview(cluster)).rejects.toThrow(
+      'Amount is too low for bridge, try at least 80'
+    )
 
     await expect(h.coordinator.preview({ ...cluster, accountId: 'account:other' })).rejects.toThrow(
       'account or network changed'
@@ -1118,6 +1281,23 @@ test.describe('confidential funding persisted recovery', () => {
       now: stored.createdAt
     })
     expect(graph.root.kind).toBe('swap')
+    const activity = {
+      ...graph.root,
+      source: 'wallet-v2',
+      snapshot: graph.root.intent,
+      segments: graph.segments
+    }
+    expect(getActivityRouteTitle(activity, {})).toBe('Swap')
+    expect(getActivityAction(activity, { viewedDomain: 'shield' })).toEqual({
+      label: 'Swap',
+      side: 'none'
+    })
+    expect(
+      getActivityAction(activity, {
+        viewedDomain: 'shield',
+        shieldProvider: 'near-confidential'
+      })
+    ).toEqual({ label: 'Swap', side: 'none' })
     expect(graph.segments.find(segment => segment.role === 'destination').target.kind).toBe(
       'protocol'
     )
@@ -1170,9 +1350,76 @@ test.describe('confidential funding persisted recovery', () => {
     expect(h.state.signatures).toBe(1)
   })
 
-  test('ignores formal quote metadata when direct Shield withdrawal fees are unchanged', async () => {
+  test('ends recovery for an unfunded expired Shield swap and keeps an accepted swap under observation', async () => {
+    for (const [recovery, submits, finalPhase] of [
+      ['unfunded', 1, 'cancelled'],
+      ['status-unavailable', 1, 'cancelled'],
+      ['accepted', 1, 'processing'],
+      ['funded-pending', 1, 'processing'],
+      ['stored-quote-expired', 0, 'cancelled'],
+      ['service-status-expired', 0, 'cancelled']
+    ]) {
+      const h = directPreparationHarness()
+      const review = await h.coordinator.prepare({
+        ...h.request('60'),
+        operation: 'swap',
+        destinationDomain: 'shield',
+        destination: {
+          chainId: 'eip155:1',
+          chainName: 'eth',
+          assetId: h.swapDestinationAssetId,
+          protocolAssetId: h.swapDestinationProtocolId
+        }
+      })
+      h.state.allowSigning = true
+      h.state.submitError = new ConfidentialFundingApiError('Quote has expired', 400, false)
+      const unfunded = { status: 'PENDING_DEPOSIT' }
+      h.state.settlementStatus = unfunded
+      h.state.oneClickStatuses.push(unfunded)
+      if (recovery === 'stored-quote-expired') {
+        h.state.oneClickStatuses[0] = new ConfidentialFundingApiError('unavailable', 503, true)
+      } else if (recovery === 'service-status-expired') {
+        h.state.oneClickStatuses[0] = { status: 'EXPIRED' }
+      } else if (recovery === 'status-unavailable') {
+        h.state.oneClickStatuses.push(new ConfidentialFundingApiError('unavailable', 503, true))
+      } else if (recovery === 'accepted') {
+        h.state.settlementStatus = { status: 'PROCESSING', depositedAmountRaw: '60' }
+      } else if (recovery === 'funded-pending') {
+        h.state.settlementStatus = { status: 'PENDING_DEPOSIT', depositedAmountRaw: '60' }
+      }
+
+      await h.coordinator.confirm(review.planId, review.payloadFingerprint)
+      await h.coordinator.continuePlan(review.planId)
+      if (recovery === 'stored-quote-expired') h.state.now += 61_000
+      const resumed = await h.restart().continuePlan(review.planId)
+      expect(resumed.phase, recovery).toBe(finalPhase)
+      expect(h.state.submissions).toBe(submits)
+      expect(h.state.signatures).toBe(1)
+      const requests = h.state.oneClickStatusRequests
+      if (finalPhase === 'cancelled') {
+        expect(resumed.frozenRequest).toBeUndefined()
+        expect(resumed.withdraws[0]).toMatchObject({ status: 'CANCELLED' })
+        const graph = await h.repository.get(scope, resumed.transactionId)
+        expect(buildActivityReadModel({ scope, localGraphs: [graph] }).items).toMatchObject([
+          { id: resumed.transactionId, status: 'failed', failureCode: 'cancelled' }
+        ])
+        await h.restart().resumeAll()
+        expect(h.state.oneClickStatusRequests).toBe(requests)
+      } else {
+        await h.restart().resumeAll()
+        expect(h.state.oneClickStatusRequests).toBeGreaterThan(requests)
+      }
+      expect(h.state.submissions).toBe(submits)
+    }
+  })
+
+  test('uses the reviewed Unshield quote for the wallet recipient without repricing', async () => {
     const h = directPreparationHarness()
-    const review = await h.coordinator.prepare(h.request('60'))
+    const review = await h.coordinator.prepare({ ...h.request('60'), destinationDomain: 'public' })
+    expect(review.destinationAddress).toBe(signerId)
+    expect(review.quoteAppFeeBps).toBe(50)
+    expect(h.state.signatures).toBe(0)
+    expect(h.state.formalQuotes).toBe(1)
     h.state.formalQuoteAppFees = [
       { recipient: 'platform.near', fee: 50, limitOrderId: 'quote-specific' }
     ]
@@ -1187,13 +1434,18 @@ test.describe('confidential funding persisted recovery', () => {
     const h = directPreparationHarness()
     const review = await h.coordinator.prepare(h.request('60'))
     const stored = await h.coordinator.getPlan(review.planId)
-    expect(stored.reviewedAppFeesFingerprint).toMatch(/^[0-9a-f]{64}$/)
-    h.state.formalQuoteAppFees = [
-      { recipient: 'platform.near', fee: 50 },
-      { recipient: 'provider.near', fee: 20 }
-    ]
+    h.plans.set(review.planId, {
+      ...stored,
+      swapQuote: {
+        ...stored.swapQuote,
+        quoteRequest: {
+          ...stored.swapQuote.quoteRequest,
+          appFees: [{ recipient: 'platform.near', fee: 70 }]
+        }
+      }
+    })
     await expect(h.coordinator.confirm(review.planId, review.payloadFingerprint)).rejects.toThrow(
-      'Shield withdraw fees changed'
+      'approval content changed'
     )
     expect(h.state.formalQuotes).toBe(1)
     expect(h.state.signatures).toBe(0)
@@ -1212,6 +1464,11 @@ test.describe('confidential funding persisted recovery', () => {
     expect(review.externalRecipient).toBe(externalRecipient)
     const stored = await h.coordinator.getPlan(review.planId)
     expect(stored.externalRecipient).toBe(externalRecipient)
+    expect(stored.swapQuote.quoteRequest).toMatchObject({
+      recipient: externalRecipient,
+      recipientType: 'DESTINATION_CHAIN',
+      dry: false
+    })
     expect(stored.withdraws[0].destinationAddress).toBe(externalRecipient)
     expect(stored.destination.address).toBe(externalRecipient)
     const graph = createConfidentialFundingGraph({
@@ -1240,6 +1497,11 @@ test.describe('confidential funding persisted recovery', () => {
     await expect(h.coordinator.confirm(review.planId, review.payloadFingerprint)).rejects.toThrow(
       'approval content changed'
     )
+    h.plans.set(review.planId, stored)
+    await expect(h.coordinator.confirm(review.planId, review.payloadFingerprint)).rejects.toThrow(
+      'unexpected signature'
+    )
+    expect(h.state.formalQuotes).toBe(1)
     await expect(
       h.coordinator.prepare({ ...request, externalRecipient: 'not-an-address' })
     ).rejects.toThrow('request is invalid')
@@ -1282,7 +1544,7 @@ test.describe('confidential funding persisted recovery', () => {
     const protocolAssetId = 'nep141:eth.omft.near'
     const depositAddress = '0x3333333333333333333333333333333333333333'
     const transactionHash = `0x${'ab'.repeat(32)}`
-    const state = { prepared: null, broadcasts: 0, depositStatus: 'PROCESSING' }
+    const state = { prepared: null, broadcasts: 0, depositStatus: 'PROCESSING', authorized: false }
     const reverseKeys = (_key, value) =>
       value && typeof value === 'object' && !Array.isArray(value)
         ? Object.fromEntries(Object.entries(value).reverse())
@@ -1299,12 +1561,15 @@ test.describe('confidential funding persisted recovery', () => {
       deletePlan: async id => {
         plans.delete(id)
       },
-      getSession: async () => ({
-        accessToken: 'session',
-        refreshToken: 'refresh',
-        expiresAt: Date.now() + 600_000,
-        refreshExpiresAt: Date.now() + 1_200_000
-      }),
+      getSession: async () =>
+        state.authorized
+          ? {
+              accessToken: 'session',
+              refreshToken: 'refresh',
+              expiresAt: Date.now() + 600_000,
+              refreshExpiresAt: Date.now() + 1_200_000
+            }
+          : null,
       putBalances: async () => {}
     }
     const asset = {
@@ -1317,7 +1582,10 @@ test.describe('confidential funding persisted recovery', () => {
         address: signerId,
         peaAddress,
         addressIndex: 0,
-        context: { chainAccount: derivedEvmChainAccount('eip155:1') }
+        context: {
+          keyDomainSource: { kind: 'software' },
+          chainAccount: derivedEvmChainAccount('eip155:1')
+        }
       }),
       prepareTransaction: async ({ prepared }) => {
         state.prepared = prepared
@@ -1330,6 +1598,9 @@ test.describe('confidential funding persisted recovery', () => {
       confirmTransaction: async () => ({ rawTransaction: '0xdeadbeef', transactionHash })
     }
     const api = {
+      createAuthPayload: async () => {
+        throw new Error('Shield authorization declined')
+      },
       getBalances: async () => [],
       getStatus: async () => ({
         status: state.depositStatus,
@@ -1337,6 +1608,7 @@ test.describe('confidential funding persisted recovery', () => {
       }),
       quote: async input => ({
         correlationId: 'quote-one',
+        oneClickOrder: ownerOrder(depositAddress, input.viewer.walletAddress),
         quoteRequest: {
           swapType: 'EXACT_INPUT',
           confidentiality: 'basic',
@@ -1363,6 +1635,7 @@ test.describe('confidential funding persisted recovery', () => {
     const coordinator = new ConfidentialFundingCoordinator({
       network: 'mainnet',
       api,
+      queryOneClickOrderStatus: async () => ownerStatus(await api.getStatus()),
       store,
       signer,
       repository,
@@ -1443,6 +1716,11 @@ test.describe('confidential funding persisted recovery', () => {
     )
     expect(state.broadcasts).toBe(0)
     await store.putPlan(stored)
+    await expect(coordinator.confirm(review.planId, review.payloadFingerprint)).rejects.toThrow(
+      'Shield authorization declined'
+    )
+    expect(state.broadcasts).toBe(0)
+    state.authorized = true
     await repository.create(
       createConfidentialFundingGraph({
         planId: review.planId,
@@ -1667,6 +1945,7 @@ test.describe('confidential funding persisted recovery', () => {
       ...base,
       planId: 'credited-cluster',
       operation: 'cluster',
+      swapQuote: undefined,
       sourceDomain: 'public',
       destinationDomain: 'private',
       phase: 'signing-withdraws',
@@ -1703,10 +1982,10 @@ test.describe('confidential funding persisted recovery', () => {
     const second = await h.coordinator.prepare(h.request('10'))
     const confirming = h.coordinator.confirm(second.planId, second.payloadFingerprint)
     await expect(h.coordinator.cancel(second.planId)).rejects.toThrow('in progress')
-    await expect(confirming).rejects.toThrow('formal quote unavailable')
+    await expect(confirming).rejects.toThrow('unexpected signature')
     expect((await h.coordinator.getPlan(second.planId)).phase).toBe('failed')
-    expect(h.state.formalQuotes).toBe(1)
-    expect(h.state.signatures).toBe(0)
+    expect(h.state.formalQuotes).toBe(2)
+    expect(h.state.signatures).toBe(1)
   })
 
   test('settles a refunded Shield deposit after its on-chain origin is final', async () => {
@@ -1737,6 +2016,127 @@ test.describe('confidential funding persisted recovery', () => {
         chainName: 'eth',
         assetId: 'eip155:1/slip44:60',
         protocolAssetId: 'nep141:eth.omft.near',
+        address: signerId
+      },
+      signerId,
+      addressIndex: 0,
+      slippageBps: 100,
+      requiresDeposit: true,
+      confidentialBaselineRaw: '0',
+      depositQuote: {
+        correlationId: 'quote-one',
+        oneClickOrder: ownerOrder(depositAddress),
+        quoteRequest: {},
+        quote: {
+          amountIn: '1000',
+          amountOut: '990',
+          minAmountOut: '980',
+          depositAddress,
+          deadline: new Date(60_000).toISOString()
+        }
+      },
+      preparedDeposit: {
+        commandId: 'command-one',
+        payloadFingerprint: 'a'.repeat(64),
+        expiresAt: 60_000,
+        preparedTransfer: {}
+      },
+      approvalFingerprint: 'b'.repeat(64),
+      approvalExpiresAt: 60_000,
+      expectedOutputRaw: '990',
+      minimumOutputRaw: '980',
+      splitSourceAmounts: [],
+      withdraws: [],
+      createdAt: now,
+      updatedAt: now
+    })
+    const repository = new SignedTransactionRepository()
+    const graph = createConfidentialFundingGraph({
+      planId,
+      operation: 'deposit',
+      sourceDomain: 'public',
+      destinationDomain: 'shield',
+      scope,
+      source: { ...plan.source, transactionHash },
+      destination: { ...plan.destination, expectedAmountRaw: plan.expectedOutputRaw },
+      withdrawDepositAddresses: [],
+      requiresDeposit: true,
+      now
+    })
+    await repository.create({
+      ...graph,
+      root: { ...graph.root, status: 'confirming' },
+      segments: graph.segments.map(segment =>
+        segment.role === 'origin'
+          ? { ...segment, status: 'final' }
+          : segment.role === 'relay'
+            ? { ...segment, status: 'confirming' }
+            : segment
+      )
+    })
+    const coordinator = new ConfidentialFundingCoordinator({
+      network: 'mainnet',
+      queryOneClickOrderStatus: async () => ({ status: 'REFUNDED' }),
+      api: {
+        getBalances: async () => []
+      },
+      store: {
+        getPlan: async () => structuredClone(plan),
+        putPlan: async next => {
+          plan = serializeConfidentialFundingPlan(next)
+        },
+        getSession: async () => ({
+          accessToken: 'session',
+          refreshToken: 'refresh',
+          expiresAt: 1_000_000,
+          refreshExpiresAt: 2_000_000
+        }),
+        putBalances: async () => {}
+      },
+      signer: {},
+      repository,
+      assets: {},
+      evmNetworks: [],
+      assetMappings: [],
+      now: () => now,
+      scheduleMonitoring: async () => {}
+    })
+    expect((await coordinator.continuePlan(planId)).phase).toBe('refunded')
+    const settled = await repository.get(scope, transactionId)
+    expect(settled.root.status).toBe('failed')
+    expect(settled.segments.find(segment => segment.role === 'origin').status).toBe('final')
+    expect(settled.segments.find(segment => segment.role === 'relay').status).toBe('failed')
+  })
+
+  test('does not complete a Shield receive from another credit of the same asset', async () => {
+    const planId = 'credited-direct-deposit'
+    const transactionId = `tx:confidential:${planId}`
+    const depositAddress = '0x3333333333333333333333333333333333333333'
+    const transactionHash = `0x${'ab'.repeat(32)}`
+    const protocolAssetId = 'nep141:eth.omft.near'
+    let plan = serializeConfidentialFundingPlan({
+      schemaVersion: 1,
+      planId,
+      transactionId,
+      network: 'mainnet',
+      ...scope,
+      operation: 'deposit',
+      sourceDomain: 'public',
+      destinationDomain: 'shield',
+      phase: 'deposit-confirming',
+      source: {
+        chainId: 'eip155:1',
+        chainName: 'eth',
+        assetId: 'eip155:1/slip44:60',
+        protocolAssetId,
+        amountRaw: '1000',
+        address: signerId
+      },
+      destination: {
+        chainId: 'eip155:1',
+        chainName: 'eth',
+        assetId: 'eip155:1/slip44:60',
+        protocolAssetId,
         address: signerId
       },
       signerId,
@@ -1794,24 +2194,146 @@ test.describe('confidential funding persisted recovery', () => {
             : segment
       )
     })
+    const session = {
+      accessToken: 'session',
+      refreshToken: 'refresh',
+      expiresAt: 1_000_000,
+      refreshExpiresAt: 2_000_000
+    }
+    const store = {
+      getPlan: async () => structuredClone(plan),
+      putPlan: async next => {
+        plan = serializeConfidentialFundingPlan(next)
+      },
+      getSession: async () => session,
+      putBalances: async () => {}
+    }
+    const coordinatorFor = available =>
+      new ConfidentialFundingCoordinator({
+        network: 'mainnet',
+        api: {
+          getStatus: async () => ({ status: 'PROCESSING' }),
+          getBalances: async () => [
+            { tokenId: confidentialPrivateTokenId(protocolAssetId), available }
+          ]
+        },
+        store,
+        signer: {},
+        repository,
+        assets: {},
+        evmNetworks: [],
+        assetMappings: [],
+        now: () => now,
+        scheduleMonitoring: async () => {}
+      })
+
+    expect((await coordinatorFor('0').continuePlan(planId)).phase).toBe('deposit-confirming')
+    expect((await coordinatorFor('980').continuePlan(planId)).phase).toBe('deposit-confirming')
+    const settled = await repository.get(scope, transactionId)
+    expect(settled.root.status).not.toBe('final')
+    expect(settled.segments.find(segment => segment.role === 'origin').status).toBe('final')
+    expect(settled.segments.find(segment => segment.role === 'relay').status).toBe('confirming')
+  })
+
+  test('does not finish a parked Shield receive from a cached balance', async () => {
+    const planId = 'needs-auth-direct-deposit'
+    const transactionId = `tx:confidential:${planId}`
+    const protocolAssetId = 'nep141:eth.omft.near'
+    let plan = serializeConfidentialFundingPlan({
+      schemaVersion: 1,
+      planId,
+      transactionId,
+      network: 'mainnet',
+      ...scope,
+      operation: 'deposit',
+      sourceDomain: 'public',
+      destinationDomain: 'shield',
+      phase: 'needs-auth',
+      resumePhase: 'deposit-confirming',
+      source: {
+        chainId: 'eip155:1',
+        chainName: 'eth',
+        assetId: 'eip155:1/slip44:60',
+        protocolAssetId,
+        amountRaw: '1000',
+        address: signerId
+      },
+      destination: {
+        chainId: 'eip155:1',
+        chainName: 'eth',
+        assetId: 'eip155:1/slip44:60',
+        protocolAssetId,
+        address: signerId
+      },
+      signerId,
+      addressIndex: 0,
+      slippageBps: 100,
+      requiresDeposit: true,
+      confidentialBaselineRaw: '0',
+      depositQuote: {
+        correlationId: 'quote-one',
+        quoteRequest: {},
+        quote: {
+          amountIn: '1000',
+          amountOut: '990',
+          minAmountOut: '980',
+          depositAddress: '0x3333333333333333333333333333333333333333',
+          deadline: new Date(60_000).toISOString()
+        }
+      },
+      preparedDeposit: {
+        commandId: 'command-one',
+        payloadFingerprint: 'a'.repeat(64),
+        expiresAt: 60_000,
+        preparedTransfer: {}
+      },
+      approvalFingerprint: 'b'.repeat(64),
+      approvalExpiresAt: 60_000,
+      expectedOutputRaw: '990',
+      minimumOutputRaw: '980',
+      splitSourceAmounts: [],
+      withdraws: [],
+      createdAt: now,
+      updatedAt: now
+    })
+    const repository = new SignedTransactionRepository()
+    const graph = createConfidentialFundingGraph({
+      planId,
+      operation: 'deposit',
+      sourceDomain: 'public',
+      destinationDomain: 'shield',
+      scope,
+      source: { ...plan.source, transactionHash: `0x${'ab'.repeat(32)}` },
+      destination: { ...plan.destination, expectedAmountRaw: plan.expectedOutputRaw },
+      withdrawDepositAddresses: [],
+      requiresDeposit: true,
+      now
+    })
+    await repository.create({
+      ...graph,
+      root: { ...graph.root, status: 'confirming' },
+      segments: graph.segments.map(segment =>
+        segment.role === 'origin'
+          ? { ...segment, status: 'final' }
+          : segment.role === 'relay'
+            ? { ...segment, status: 'confirming' }
+            : segment
+      )
+    })
     const coordinator = new ConfidentialFundingCoordinator({
       network: 'mainnet',
-      api: {
-        getStatus: async () => ({ status: 'REFUNDED' }),
-        getBalances: async () => []
-      },
+      api: { getStatus: async () => ({ status: 'PROCESSING' }) },
       store: {
         getPlan: async () => structuredClone(plan),
         putPlan: async next => {
           plan = serializeConfidentialFundingPlan(next)
         },
-        getSession: async () => ({
-          accessToken: 'session',
-          refreshToken: 'refresh',
-          expiresAt: 1_000_000,
-          refreshExpiresAt: 2_000_000
-        }),
-        putBalances: async () => {}
+        getSession: async () => null,
+        getBalanceSnapshot: async () => ({
+          balances: [{ tokenId: confidentialPrivateTokenId(protocolAssetId), available: '990' }],
+          updatedAt: now,
+          fresh: true
+        })
       },
       signer: {},
       repository,
@@ -1821,11 +2343,185 @@ test.describe('confidential funding persisted recovery', () => {
       now: () => now,
       scheduleMonitoring: async () => {}
     })
-    expect((await coordinator.continuePlan(planId)).phase).toBe('refunded')
+
+    expect(
+      await coordinator.readShieldDappStatus({
+        scope: { network: 'mainnet', ...scope },
+        operationId: planId
+      })
+    ).toMatchObject({ status: 'needs-auth', action: 'receive' })
     const settled = await repository.get(scope, transactionId)
-    expect(settled.root.status).toBe('failed')
+    expect(settled.root.status).not.toBe('final')
     expect(settled.segments.find(segment => segment.role === 'origin').status).toBe('final')
-    expect(settled.segments.find(segment => segment.role === 'relay').status).toBe('failed')
+    expect(settled.segments.find(segment => segment.role === 'relay').status).toBe('confirming')
+  })
+
+  test('completes a Shield receive only after its own settlement and a confirmed source', async () => {
+    const planId = 'settled-direct-deposit'
+    const transactionId = `tx:confidential:${planId}`
+    const protocolAssetId = 'nep141:eth.omft.near'
+    const depositAddress = '0x3333333333333333333333333333333333333333'
+    const transactionHash = `0x${'cd'.repeat(32)}`
+    let plan = serializeConfidentialFundingPlan({
+      schemaVersion: 1,
+      planId,
+      transactionId,
+      network: 'mainnet',
+      ...scope,
+      operation: 'deposit',
+      sourceDomain: 'public',
+      destinationDomain: 'shield',
+      phase: 'deposit-confirming',
+      source: {
+        chainId: 'eip155:1',
+        chainName: 'eth',
+        assetId: 'eip155:1/slip44:60',
+        protocolAssetId,
+        amountRaw: '1000',
+        address: signerId
+      },
+      destination: {
+        chainId: 'eip155:1',
+        chainName: 'eth',
+        assetId: 'eip155:1/slip44:60',
+        protocolAssetId,
+        address: signerId
+      },
+      signerId,
+      addressIndex: 0,
+      slippageBps: 100,
+      requiresDeposit: true,
+      confidentialBaselineRaw: '0',
+      depositQuote: {
+        correlationId: 'quote-one',
+        oneClickOrder: ownerOrder(depositAddress),
+        quoteRequest: {},
+        quote: {
+          amountIn: '1000',
+          amountOut: '990',
+          minAmountOut: '980',
+          depositAddress,
+          deadline: new Date(60_000).toISOString()
+        }
+      },
+      preparedDeposit: {
+        commandId: 'command-one',
+        payloadFingerprint: 'a'.repeat(64),
+        expiresAt: 60_000,
+        preparedTransfer: {}
+      },
+      approvalFingerprint: 'b'.repeat(64),
+      approvalExpiresAt: 60_000,
+      expectedOutputRaw: '990',
+      minimumOutputRaw: '980',
+      splitSourceAmounts: [],
+      withdraws: [],
+      createdAt: now,
+      updatedAt: now
+    })
+    const repository = new SignedTransactionRepository()
+    const graph = createConfidentialFundingGraph({
+      planId,
+      operation: 'deposit',
+      sourceDomain: 'public',
+      destinationDomain: 'shield',
+      scope,
+      source: { ...plan.source, transactionHash },
+      destination: { ...plan.destination, expectedAmountRaw: plan.expectedOutputRaw },
+      withdrawDepositAddresses: [],
+      requiresDeposit: true,
+      now
+    })
+    const withOrigin = originStatus =>
+      repository.create({
+        ...graph,
+        root: { ...graph.root, status: originStatus === 'final' ? 'confirming' : 'broadcast' },
+        segments: graph.segments.map(segment =>
+          segment.role === 'origin'
+            ? { ...segment, status: originStatus }
+            : segment.role === 'relay'
+              ? { ...segment, status: 'confirming' }
+              : segment
+        )
+      })
+    await withOrigin('broadcast')
+    const coordinatorFor = (originReady, providerStatus, balancesFail = false) =>
+      new ConfidentialFundingCoordinator({
+        network: 'mainnet',
+        queryOneClickOrderStatus: async () =>
+          providerStatus === 'SUCCESS'
+            ? { status: 'SUCCESS', swapDetails: { amountOut: '980' } }
+            : { status: 'PROCESSING' },
+        api: {
+          getBalances: async () => {
+            if (balancesFail) throw new Error('balance service unavailable')
+            return [{ tokenId: confidentialPrivateTokenId(protocolAssetId), available: '5000' }]
+          }
+        },
+        store: {
+          getPlan: async () => structuredClone(plan),
+          putPlan: async next => {
+            plan = serializeConfidentialFundingPlan(next)
+          },
+          getSession: async () =>
+            originReady
+              ? {
+                  accessToken: 'session',
+                  refreshToken: 'refresh',
+                  expiresAt: 1_000_000,
+                  refreshExpiresAt: 2_000_000
+                }
+              : null,
+          putBalances: async () => {},
+          getBalanceSnapshot: async () => ({
+            balances: [{ tokenId: confidentialPrivateTokenId(protocolAssetId), available: '5000' }],
+            updatedAt: now,
+            fresh: true
+          })
+        },
+        signer: {},
+        repository,
+        assets: {},
+        evmNetworks: [],
+        assetMappings: [],
+        now: () => now,
+        scheduleMonitoring: async () => {}
+      })
+
+    plan = serializeConfidentialFundingPlan({
+      ...plan,
+      phase: 'needs-auth',
+      resumePhase: 'deposit-confirming'
+    })
+    expect(
+      (
+        await coordinatorFor(false, 'SUCCESS').readShieldDappStatus({
+          scope: { network: 'mainnet', ...scope },
+          operationId: planId
+        })
+      ).status
+    ).toBe('needs-auth')
+    expect(
+      (await repository.get(scope, transactionId)).segments.find(
+        segment => segment.role === 'origin'
+      ).status
+    ).toBe('broadcast')
+
+    plan = serializeConfidentialFundingPlan({
+      ...plan,
+      phase: 'deposit-confirming',
+      resumePhase: undefined
+    })
+    await repository.deleteByAccountScope(scope)
+    await withOrigin('final')
+    expect((await coordinatorFor(true, 'SUCCESS', true).continuePlan(planId)).phase).toBe(
+      'deposit-confirming'
+    )
+    expect((await coordinatorFor(true, 'SUCCESS').continuePlan(planId)).phase).toBe('ready')
+    const settled = await repository.get(scope, transactionId)
+    expect(settled.segments.find(segment => segment.role === 'origin').status).toBe('final')
+    expect(settled.segments.find(segment => segment.role === 'relay').status).toBe('final')
+    expect(settled.root.status).toBe('final')
   })
 
   test('recovers one approved Shield withdraw without signing again or expanding the amount', async () => {
@@ -2144,18 +2840,72 @@ test.describe('confidential funding persisted recovery', () => {
     })
   }
 
-  test('resumes settlement monitoring after authorization without creating another batch', async () => {
-    const h = await harness('processing')
-    h.state.session = null
-    const paused = await h.restart().continuePlan(h.initial.planId)
-    expect(paused.phase).toBe('needs-auth')
-    expect(paused.resumePhase).toBe('processing')
-    const coordinator = h.restart()
-    await coordinator.confirm(h.initial.planId, h.initial.approvalFingerprint)
-    expect((await coordinator.continuePlan(h.initial.planId)).phase).toBe('processing')
-    expect(h.state.submissions).toHaveLength(0)
-    expect(h.state.intentSignatures).toBe(0)
-  })
+  for (const [operation, direct, cluster] of [
+    ['withdraw', true, false],
+    ['swap', true, false],
+    ['cluster', false, true]
+  ]) {
+    test(`observes submitted ${operation} without a funding session or another submission`, async () => {
+      const h = await harness('processing', direct, cluster)
+      h.state.session = null
+      const destinationToken = 'nep141:eth-usdc.omft.near'
+      const swapWithdraws = h.initial.withdraws.map(row => ({
+        ...row,
+        destinationAddress: h.initial.signerId,
+        token: destinationToken
+      }))
+      const swapRequest = {
+        from_amount: h.initial.source.amountRaw,
+        from_chain: h.initial.source.chainName,
+        from_token: h.initial.source.protocolAssetId,
+        signer_id: h.initial.signerId,
+        mode: 'SWAP',
+        withdraws: swapWithdraws.map(row => ({
+          amount: row.amountRaw,
+          deposit_address: row.depositAddress,
+          destination_address: row.destinationAddress,
+          destination_chain: row.destinationChain,
+          execution_type: 'CONFIDENTIAL_1CLICK',
+          sequence: row.sequence,
+          signed_payload: row.signedPayload,
+          token: row.token
+        }))
+      }
+      await h.store.putPlan({
+        ...h.initial,
+        operation,
+        ...(operation === 'swap'
+          ? {
+              destinationDomain: 'shield',
+              destination: {
+                ...h.initial.destination,
+                assetId: 'eip155:1/erc20:0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48',
+                protocolAssetId: destinationToken,
+                address: h.initial.signerId
+              },
+              withdraws: swapWithdraws,
+              requestFingerprint: await fingerprintConfidentialValue(swapRequest),
+              frozenRequest: swapRequest,
+              swapQuote: { quoteRequest: {}, quote: {} }
+            }
+          : {}),
+        phase: 'needs-auth',
+        resumePhase: 'processing'
+      })
+      const pending = await h.restart().continuePlan(h.initial.planId)
+      expect(pending.phase).toBe('needs-auth')
+      expect(h.state.statusRequests).toEqual(h.initial.withdraws.map(row => row.depositAddress))
+      expect(h.state.monitoring).toBeGreaterThan(0)
+
+      h.state.statuses = h.initial.withdraws.map(() => 'SUCCESS')
+      expect((await h.restart().continuePlan(h.initial.planId)).phase).toBe('ready')
+      expect(h.state.submissions).toHaveLength(0)
+      expect(h.state.batchSubmissions).toBe(0)
+      expect(h.state.intentSignatures).toBe(0)
+      expect(h.state.authSignatures).toBe(0)
+      expect(h.state.historySignatures).toBe(0)
+    })
+  }
 
   test('settles staggered children monotonically across restart and temporary RPC failure', async () => {
     const h = await harness('processing')
@@ -2176,7 +2926,7 @@ test.describe('confidential funding persisted recovery', () => {
       'SUCCESS',
       'PROCESSING'
     ])
-    expect(intermediate.withdraws[0].transactionHash).toBe('hash-0')
+    expect(intermediate.withdraws[0].transactionHash).toBe(settlementHash(0))
     expect(h.state.refreshTargets).toEqual([
       confidentialTarget,
       chainTarget,
@@ -2186,7 +2936,7 @@ test.describe('confidential funding persisted recovery', () => {
     h.state.statuses = ['FAILED', 'PROCESSING', 'SUCCESS']
     const ready = await h.restart().continuePlan(h.initial.planId)
     expect(ready.phase).toBe('ready')
-    expect(ready.withdraws.map(row => row.transactionHash)).toEqual(['hash-0', 'hash-1', 'hash-2'])
+    expect(ready.withdraws.map(row => row.transactionHash)).toEqual([0, 1, 2].map(settlementHash))
     expect(ready.withdraws.map(row => row.settledOutputRaw)).toEqual(['80', '90', '100'])
     const graph = await h.repository.get(scope, h.initial.transactionId)
     expect(graph.root.status).toBe('final')
@@ -2201,6 +2951,90 @@ test.describe('confidential funding persisted recovery', () => {
     await h.restart().resumeAll()
     expect(h.state.refreshes).toBe(6)
   })
+
+  for (const refreshedMinimum of ['980', '979']) {
+    test(`only submits a re-quoted funded Cluster when the new minimum is covered (${refreshedMinimum})`, async () => {
+      const h = await harness('signing-withdraws', false, true, true)
+      await h.store.putPlan({
+        ...h.initial,
+        frozenRequest: undefined,
+        requestFingerprint: undefined,
+        withdraws: h.initial.withdraws.map(({ signedPayload, oneClickOrder, ...row }) => ({
+          ...row,
+          depositAddress: '',
+          status: 'PREPARED'
+        }))
+      })
+      const quoted = new Map()
+      const quotedSlippages = []
+      const deadline = new Date(60_000).toISOString()
+      const generated = []
+      h.api.quote = async input => {
+        const depositAddress = `quote-${quoted.size}.near`
+        quoted.set(depositAddress, input)
+        quotedSlippages.push(input.slippageBps)
+        return {
+          correlationId: depositAddress,
+          quoteRequest: {
+            ...input,
+            amount: input.amountRaw,
+            refundTo: input.signerId,
+            swapType: 'EXACT_INPUT',
+            confidentiality: 'basic',
+            slippageTolerance: input.slippageBps
+          },
+          quote: {
+            amountIn: input.amountRaw,
+            amountOut: '989',
+            minAmountOut: input.slippageBps === 100 ? '979' : refreshedMinimum,
+            depositAddress,
+            deadline
+          }
+        }
+      }
+      h.api.generateIntent = async ({ depositAddress }) => {
+        const input = quoted.get(depositAddress)
+        generated.push(depositAddress)
+        return {
+          intent: {
+            standard: 'erc191',
+            payload: JSON.stringify({
+              verifying_contract: 'intents.far',
+              signer_id: input.signerId,
+              deadline,
+              nonce: Buffer.alloc(32, generated.length).toString('base64'),
+              intents: [
+                {
+                  intent: 'transfer',
+                  receiver_id: depositAddress,
+                  tokens: { [confidentialPrivateTokenId(input.originAsset)]: input.amountRaw }
+                }
+              ]
+            })
+          }
+        }
+      }
+      h.signer.signMessage = async ({ payload }) => {
+        h.state.intentSignatures += 1
+        return { standard: 'erc191', payload, signature: 'test-signature' }
+      }
+
+      const result = await h.restart().continuePlan(h.initial.planId)
+      expect(quotedSlippages).toEqual([100, 100, 100, 91, 91, 91])
+      expect(h.state.depositSignatures).toBe(0)
+      if (refreshedMinimum === '980') {
+        expect(result).toMatchObject({ minimumOutputRaw: '2940', orderId: 'order-one' })
+        expect(generated).toEqual(['quote-3.near', 'quote-4.near', 'quote-5.near'])
+        expect(h.state.intentSignatures).toBe(3)
+        expect(h.state.batchSubmissions).toBe(1)
+      } else {
+        expect(result).toMatchObject({ phase: 'failed', errorStatus: 'QUOTE_CHANGED' })
+        expect(generated).toEqual([])
+        expect(h.state.intentSignatures).toBe(0)
+        expect(h.state.batchSubmissions).toBe(0)
+      }
+    })
+  }
 
   test('reopens a failed Cluster read-only and resumes late refunds after worker restart', async () => {
     const h = await harness('processing', false, true)
@@ -2218,6 +3052,7 @@ test.describe('confidential funding persisted recovery', () => {
     await h.restart().resumeAll()
     const refunded = await h.store.getPlan(h.initial.planId)
     expect(refunded.phase).toBe('refunded')
+    expect(getShieldFundsNotice(refunded)).toBe('Your funds were returned to your Shield account.')
     expect(refunded.withdraws.map(row => row.status)).toEqual(['REFUNDED', 'REFUNDED', 'REFUNDED'])
     expect((await h.repository.get(scope, h.initial.transactionId)).root.status).toBe('failed')
     h.state.now += 60_000
@@ -2247,6 +3082,7 @@ test.describe('confidential funding persisted recovery', () => {
     h.state.originStatus = 'REFUNDED'
     const refunded = await h.restart().getPlan(h.initial.planId)
     expect(refunded.phase).toBe('refunded')
+    expect(getShieldFundsNotice(refunded)).toBeNull()
     expect(refunded.withdraws.every(row => row.status === 'SIGNED')).toBe(true)
     expect(h.state.statusRequests.every(address => address === 'origin-deposit.near')).toBe(true)
     expect(h.state.batchSubmissions).toBe(0)
@@ -2264,11 +3100,11 @@ test.describe('confidential funding persisted recovery', () => {
     h.state.processingHashes.add(0)
     const pending = await h.restart().continuePlan(h.initial.planId)
     expect(pending.phase).toBe('processing')
-    expect(pending.withdraws[0].transactionHash).toBe('hash-0')
+    expect(pending.withdraws[0].transactionHash).toBe(settlementHash(0))
     const graph = await h.repository.get(scope, h.initial.transactionId)
     expect(graph.segments.find(segment => segment.id.endsWith(':withdraw:0'))).toMatchObject({
       status: 'confirming',
-      evidence: { transactionHash: 'hash-0' }
+      evidence: { transactionHash: settlementHash(0) }
     })
   })
 
@@ -2350,6 +3186,7 @@ test.describe('confidential funding persisted recovery', () => {
     )
     const rejected = await h.restart().continuePlan(h.initial.planId)
     expect(rejected.phase).toBe('failed')
+    expect(getShieldFundsNotice(rejected)).toBe('Your funds are still in your Shield account.')
     expect(rejected.errorStatus).toBe('APP_FEE_REJECTED_2002')
     expect(rejected.batchSubmissionAttemptedAt).toBe(now)
     expect(rejected.frozenRequest).toEqual(h.initial.frozenRequest)

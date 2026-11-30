@@ -74,6 +74,7 @@ export interface EvmDAppApprovalPort {
     options?: {
       readonly onNetworkFeeTierChange?: (tier: 'low' | 'standard' | 'fast') => Promise<unknown>
       readonly onEvmFeeSelectionChange?: (selection: EvmFeeSelection) => Promise<unknown>
+      readonly onEvmFeeTierPreviews?: () => Promise<unknown>
       readonly onEvmTransferPrivacyChange?: (enabled: boolean) => Promise<unknown>
     }
   ) => Promise<{
@@ -105,6 +106,8 @@ export interface BackgroundEvmDAppHandlerOptions {
   >
   readonly approval: EvmDAppApprovalPort
   readonly loadActiveContext: () => Promise<ActiveEvmPortfolioContext | null>
+  readonly readDisabledNetworkAccount?: () => Promise<ActiveEvmPortfolioContext | null>
+  readonly enableAccountNetwork?: (account: AccountRef) => Promise<void>
   readonly listAccounts?: () => Promise<readonly DAppChainAccountDescriptor[]>
   readonly hasUnlockSession: () => Promise<boolean>
   readonly runActiveOperation: <T>(operation: () => Promise<T>) => Promise<T>
@@ -154,7 +157,7 @@ export function mapEvmTransactionPreparationError(error: unknown): unknown {
     return new Eip1193ProviderError(
       -32000,
       reason === 'nonce-recovery-required'
-        ? 'Open Activity in Noir Wallet to review the blocked send queue. No transaction was sent.'
+        ? 'Open Activity in Noir Wallet to review the pending transaction before retrying. No transaction was sent.'
         : createEvmWalletRuntimeError(reason).message
     )
   }
@@ -208,6 +211,7 @@ interface ActiveEvmDAppAccount {
   readonly address: string
   readonly addressIndex: number
   readonly executionMode: DAppExecutionMode
+  readonly networkEnabled: boolean
 }
 
 function directTransactionAnalytics(
@@ -605,8 +609,10 @@ export class BackgroundEvmDAppHandler {
     return this.chainId
   }
 
-  private async loadActiveAccount(): Promise<ActiveEvmDAppAccount> {
-    const context = await this.options.loadActiveContext()
+  private async loadActiveAccount(allowDisabled = false): Promise<ActiveEvmDAppAccount> {
+    const enabledContext = await this.options.loadActiveContext()
+    const context =
+      enabledContext ?? (allowDisabled ? await this.options.readDisabledNetworkAccount?.() : null)
     if (context && !isDerivedAccount(context.chainAccount))
       throw new Error('External accounts cannot use this chain')
     if (!context) throw new Eip1193ProviderError(4100, 'The active wallet has no EVM account.')
@@ -638,7 +644,8 @@ export class BackgroundEvmDAppHandler {
       reference,
       address,
       addressIndex: binding.addressIndex,
-      executionMode: executionIdentity.mode
+      executionMode: executionIdentity.mode,
+      networkEnabled: enabledContext !== null
     })
   }
 
@@ -651,11 +658,11 @@ export class BackgroundEvmDAppHandler {
     }
   }
 
-  private async requireUnlockedActiveAccount(): Promise<ActiveEvmDAppAccount> {
+  private async requireUnlockedActiveAccount(allowDisabled = false): Promise<ActiveEvmDAppAccount> {
     if (!(await this.options.hasUnlockSession())) {
       throw new Eip1193ProviderError(4100, 'Unlock Noir Wallet before connecting this site.')
     }
-    return this.loadActiveAccount()
+    return this.loadActiveAccount(allowDisabled)
   }
 
   private async listAvailableAccounts(
@@ -720,7 +727,9 @@ export class BackgroundEvmDAppHandler {
     try {
       const active = await this.requireUnlockedActiveAccount()
       const authorization = await this.options.manager.getChainAuthorization(origin, this.chainId)
-      if (!authorization) return Object.freeze([])
+      if (!authorization?.accounts.some(account => accountRefsEqual(account, active.reference))) {
+        return Object.freeze([])
+      }
       const available = await this.listAvailableAccounts(active)
       return Object.freeze([
         ...new Set(
@@ -742,10 +751,13 @@ export class BackgroundEvmDAppHandler {
     forceReview = false
   ): Promise<readonly string[]> {
     const authorizationRevision = await this.options.manager.getAuthorizationRevision(origin)
-    const active = await this.requireUnlockedActiveAccount()
+    const enableAccountNetwork = this.options.enableAccountNetwork
+    const active = await this.requireUnlockedActiveAccount(enableAccountNetwork !== undefined)
+    const enableNetwork = !active.networkEnabled
     const existing = await this.options.manager.getChainAuthorization(origin, this.chainId)
     if (
       !forceReview &&
+      !enableNetwork &&
       existing?.accounts.some(account => accountRefsEqual(account, active.reference))
     ) {
       return this.getAccounts(origin)
@@ -763,6 +775,14 @@ export class BackgroundEvmDAppHandler {
       chainName: 'EVM',
       address: active.address,
       executionMode: active.executionMode,
+      ...(enableNetwork
+        ? {
+            enableNetwork: {
+              label: this.options.network.displayName,
+              icon: this.options.network.iconChain
+            }
+          }
+        : {}),
       accounts: available.map(item => ({
         id: item.id,
         label: item.label,
@@ -778,7 +798,7 @@ export class BackgroundEvmDAppHandler {
     }
     return this.options.runActiveOperation(async () => {
       this.assertActiveRuntime()
-      const current = await this.requireUnlockedActiveAccount()
+      const current = await this.requireUnlockedActiveAccount(enableNetwork)
       if (!activeAccountsEqual(current, active)) {
         throw new Eip1193ProviderError(
           4100,
@@ -789,6 +809,17 @@ export class BackgroundEvmDAppHandler {
       const chosen = available.filter(item => selectedIds.includes(item.id))
       if (!chosen.some(item => accountRefsEqual(item.reference, current.reference))) {
         throw new Eip1193ProviderError(4100, 'The active EVM account must remain authorized.')
+      }
+      if (!current.networkEnabled && enableAccountNetwork) {
+        if (
+          authorizationRevision !== (await this.options.manager.getAuthorizationRevision(origin))
+        ) {
+          throw new Eip1193ProviderError(4100, 'Site authorization changed. Connect again.')
+        }
+        await enableAccountNetwork(current.reference)
+        if (!activeAccountsEqual(await this.requireUnlockedActiveAccount(), active)) {
+          throw new Eip1193ProviderError(4100, 'Wallet account changed. Connect again.')
+        }
       }
       await this.options.manager.setEvmAuthorizedAccounts(
         origin,
@@ -1099,6 +1130,35 @@ export class BackgroundEvmDAppHandler {
           }
         }
       }
+      const estimateFeeTierPreviews = async () => {
+        if (!approvalActive || sendPrivately) throw new Error('Fee preview is unavailable')
+        await this.requireUnchangedExecutionIdentity(origin, active)
+        const tiers = ['low', 'standard', 'fast'] as const
+        const results = await Promise.allSettled(
+          tiers.map(tier =>
+            isContractCall
+              ? transferController.estimateContractCallFee(
+                  parsed.intent,
+                  { kind: 'tier', tier },
+                  'main',
+                  executionAccount
+                )
+              : transferController.estimateTransferFee(
+                  parsed.intent,
+                  { kind: 'tier', tier },
+                  'main',
+                  executionAccount
+                )
+          )
+        )
+        await this.requireUnchangedExecutionIdentity(origin, active)
+        if (!approvalActive || sendPrivately) throw new Error('Fee preview is unavailable')
+        return Object.fromEntries(
+          results.flatMap((result, index) =>
+            result.status === 'fulfilled' ? [[tiers[index], result.value.maximumFeeWei]] : []
+          )
+        )
+      }
       const changeTransferPrivacy = async (enabled: boolean) => {
         if (!approvalActive || !privateTransferInput || !this.options.privateTransfer) {
           throw new Error('Private transfer selection is unavailable.')
@@ -1156,6 +1216,7 @@ export class BackgroundEvmDAppHandler {
           {
             onNetworkFeeTierChange: tier => reprepareForFeeSelection({ kind: 'tier', tier }),
             onEvmFeeSelectionChange: reprepareForFeeSelection,
+            onEvmFeeTierPreviews: estimateFeeTierPreviews,
             ...(privateTransferInput && this.options.privateTransfer
               ? { onEvmTransferPrivacyChange: changeTransferPrivacy }
               : {})

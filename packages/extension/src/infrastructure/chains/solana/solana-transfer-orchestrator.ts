@@ -1,4 +1,5 @@
 import { isDerivedAccount } from '@/core/accounts/domain'
+import { writeLocalActivity } from '@/infrastructure/persistence/repositories/local-activity'
 import { KeyringError } from '@/core/keyring/ports'
 import { parseAccountId } from '@/core/accounts/domain'
 import type { ChainAccount, DerivedChainAccount } from '@/core/accounts/domain'
@@ -742,7 +743,7 @@ export class SolanaTransferOrchestrator {
       ) {
         return graph
       }
-      const result = await this.repository.applySegmentEvent({
+      const result = await writeLocalActivity('applySegmentEvent', this.repository, {
         scope: pending.scope,
         transactionId: pending.transactionId,
         segmentId: pending.segmentId,
