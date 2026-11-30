@@ -390,6 +390,31 @@ test('a recovery checkpoint blocks transactions only for its own wallet', async 
   assert.equal(await scheduler.waitForWalletSyncIdle('wallet-a', 500), true)
 })
 
+test('a transaction pause signals the recovery step and holds its retry until the send ends', async () => {
+  const { scheduler } = createSchedulerHarness()
+  const started = deferred()
+  const finish = deferred()
+  const first = scheduler.runRecoveryStep('wallet-a', async signal => {
+    started.resolve(signal)
+    await finish.promise
+  })
+  const signal = await started.promise
+  let retryStarted = false
+  scheduler.pauseForTx()
+  const retry = scheduler.runRecoveryStep('wallet-a', async retrySignal => {
+    assert.equal(retrySignal.aborted, false)
+    retryStarted = true
+  })
+  assert.equal(signal.aborted, true)
+  finish.resolve()
+  await first
+  assert.equal(await scheduler.waitForWalletSyncIdle('wallet-a', 500), true)
+  assert.equal(retryStarted, false)
+  scheduler.resumeAfterTx()
+  await retry
+  assert.equal(retryStarted, true)
+})
+
 test('a paused partial scan releases its wallet without waiting for history I/O', async () => {
   const started = deferred()
   const done = deferred()

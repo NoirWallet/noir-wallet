@@ -39,6 +39,7 @@ export class FetchHttpError extends Error {
 interface FetchOptions extends RequestInit {
   timeoutMs?: number
   maxBytes?: number
+  fetcher?: typeof fetch
 }
 
 function joinChunks(chunks: Uint8Array[], length: number): Uint8Array<ArrayBuffer> {
@@ -126,6 +127,7 @@ async function fetchBytes(
   const {
     timeoutMs = DEFAULT_REQUEST_TIMEOUT_MS,
     maxBytes = DEFAULT_MAX_BYTES,
+    fetcher = globalThis.fetch,
     signal: externalSignal,
     ...fetchInit
   } = init || {}
@@ -148,7 +150,7 @@ async function fetchBytes(
     return await Promise.race([
       (async () => {
         if (controller.signal.aborted) throw controller.signal.reason
-        const response = await fetch(input, { ...fetchInit, signal: controller.signal })
+        const response = await fetcher(input, { ...fetchInit, signal: controller.signal })
         if (controller.signal.aborted) {
           void response.body?.cancel().catch(() => {})
           throw controller.signal.reason
@@ -206,14 +208,6 @@ export async function fetchJsonWithTimeout<T = unknown>(
   return JSON.parse(new TextDecoder().decode(bytes)) as T
 }
 
-export async function fetchArrayBufferWithTimeout(
-  input: RequestInfo | URL,
-  init?: FetchOptions
-): Promise<ArrayBuffer> {
-  const { bytes } = await fetchBytes(input, init)
-  return bytes.buffer
-}
-
 /** Retains the Response contract for clients while bounding the complete read. */
 export async function fetchWithTimeout(
   input: RequestInfo | URL,
@@ -225,6 +219,13 @@ export async function fetchWithTimeout(
     statusText: response.statusText,
     headers: response.headers
   })
+}
+
+export async function fetchArrayBufferWithTimeout(
+  input: RequestInfo | URL,
+  init?: FetchOptions
+): Promise<ArrayBuffer> {
+  return (await fetchBytes(input, init)).bytes.buffer
 }
 
 export async function readBoundedResponseText(

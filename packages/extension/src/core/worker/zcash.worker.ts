@@ -1182,7 +1182,7 @@ self.addEventListener('message', async (event: MessageEvent<RPCRequest<any>>) =>
         break
       }
       case 'wallet.rescanRange': {
-        const { walletId, startHeight, endExclusive } =
+        const { walletId, startHeight, endExclusive, refreshTip } =
           payload as RPCSchema['wallet.rescanRange']['request']
         if (
           !Number.isInteger(startHeight) ||
@@ -1200,7 +1200,14 @@ self.addEventListener('message', async (event: MessageEvent<RPCRequest<any>>) =>
             throw new Error('Zcash range recovery is unsupported')
           }
           try {
-            await runWasmRecovery(() => rescan.call(wallet, startHeight, endExclusive))
+            await runWasmRecovery(async () => {
+              if (refreshTip) {
+                await wallet.sync_session_setup()
+                subtreeRootsFresh.add(walletId)
+                summaryGateClosed.delete(walletId)
+              }
+              await rescan.call(wallet, startHeight, endExclusive)
+            })
           } catch {
             throw new Error('Zcash range recovery failed')
           }

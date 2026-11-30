@@ -60,8 +60,12 @@ export class SyncScheduler {
   private cancelledPreflightWalletIds = new Set<string>()
   private preflightWalletIds = new Set<string>()
   private activeSyncPromises = new Map<string, Promise<SyncOutcome['status']>>()
-  private checkpointQueue: Array<{ walletId: string; execute: () => Promise<void> }> = []
+  private checkpointQueue: Array<{
+    walletId: string
+    execute: (signal: AbortSignal) => Promise<void>
+  }> = []
   private activeCheckpointWalletId: string | null = null
+  private activeCheckpointAbort: AbortController | null = null
   private transactionCatchUps = new Map<string, Promise<SyncOutcome['status']>>()
   private running = false
   private pendingRetrigger = false
@@ -257,6 +261,7 @@ export class SyncScheduler {
 
   pauseForTx(): void {
     this.txPauseDepth++
+    this.activeCheckpointAbort?.abort()
     this.yieldToPriorityWork()
     if (this.activeCheckpointWalletId !== null) {
       for (const controller of this.syncAbortControllers.values()) controller.abort()
@@ -486,11 +491,14 @@ export class SyncScheduler {
     if (this.isTxPaused() || this.running || this.activeCheckpointWalletId !== null) return
     const step = this.checkpointQueue.shift()
     if (step) {
+      const controller = new AbortController()
       this.activeCheckpointWalletId = step.walletId
+      this.activeCheckpointAbort = controller
       chrome.alarms.create(SYNC_KEEPALIVE_ALARM, { periodInMinutes: 0.4 })
-      void step.execute().finally(() => {
+      void step.execute(controller.signal).finally(() => {
         chrome.alarms.clear(SYNC_KEEPALIVE_ALARM)
         this.activeCheckpointWalletId = null
+        this.activeCheckpointAbort = null
         this.dispatchNext()
         this.reconsiderYieldedRoutine()
       })
@@ -502,13 +510,13 @@ export class SyncScheduler {
     })
   }
 
-  runRecoveryStep<T>(walletId: string, execute: () => Promise<T>): Promise<T> {
+  runRecoveryStep<T>(walletId: string, execute: (signal: AbortSignal) => Promise<T>): Promise<T> {
     return new Promise<T>((resolve, reject) => {
       this.checkpointQueue.push({
         walletId,
-        execute: async () => {
+        execute: async signal => {
           try {
-            resolve(await execute())
+            resolve(await execute(signal))
           } catch (error) {
             reject(error)
           }

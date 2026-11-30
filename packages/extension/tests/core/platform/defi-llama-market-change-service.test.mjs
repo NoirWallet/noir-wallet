@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs'
 import { test } from 'node:test'
 import { expect } from '@playwright/test'
 
-import { mergeDefiLlamaMarketChanges } from '../../../src/background/asset-prices.ts'
+import { mergeDefiLlamaMarketChanges } from '../../../src/store/price/sources.ts'
 import {
   DefiLlamaMarketChangeService,
   DEFI_LLAMA_PERCENTAGE_URL,

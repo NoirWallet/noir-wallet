@@ -36,7 +36,8 @@ import { decodeWorkerRpcError } from './rpc-errors'
 import { readZeroIndexerOptionsForWorker } from '@/infrastructure/chains/zero-indexer-preferences'
 import type { ZeroIndexerOptions } from '@/core/zcash/zero-indexer'
 
-const { LIGHT, MEDIUM, WASM_HEAVY, TRANSACTION } = WALLET_CONFIG.SYNC.RPC_TIMEOUT_MS
+const { LIGHT, MEDIUM, WASM_HEAVY, RECOVERY_SCAN, TRANSACTION } = WALLET_CONFIG.SYNC.RPC_TIMEOUT_MS
+const OFFSCREEN_RECOVERY_RESPONSE_GRACE_MS = 5_000
 const syncOwner: SyncOwner = {
   ownerId: crypto.randomUUID(),
   ownerStartedAt: performance.timeOrigin
@@ -130,7 +131,7 @@ const RPC_TIMEOUTS: Record<string, number> = {
   'wallet.persistDb': WASM_HEAVY,
   'wallet.getRecoveryCapabilities': LIGHT,
   'wallet.enhanceTransaction': WASM_HEAVY,
-  'wallet.rescanRange': WASM_HEAVY,
+  'wallet.rescanRange': RECOVERY_SCAN,
   'wallet.getLatestHeight': LIGHT,
   'wallet.getWalletSummary': LIGHT,
   'wallet.getAccountIds': LIGHT,
@@ -358,7 +359,9 @@ async function forwardToOffscreen<T = any>(
   }
 
   // Send RPC to Offscreen with method-specific timeout
-  const timeout = getRpcTimeout(method)
+  const timeout =
+    getRpcTimeout(method) +
+    (method === 'wallet.rescanRange' ? OFFSCREEN_RECOVERY_RESPONSE_GRACE_MS : 0)
   const maxAttempts = OFFSCREEN_RPC_RETRY_METHODS.has(method)
     ? WALLET_CONFIG.SYNC.OFFSCREEN_RPC_RETRY_MAX
     : 1
@@ -996,13 +999,15 @@ export class ZcashWorkerClient {
   async rescanRange(
     startHeight: number,
     endExclusive: number,
+    refreshTip: boolean,
     owner: SyncOwner = syncOwner
   ): Promise<void> {
     return this.request('wallet.rescanRange', {
       ...owner,
       walletId: this.wid(),
       startHeight,
-      endExclusive
+      endExclusive,
+      refreshTip
     })
   }
 

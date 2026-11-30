@@ -274,7 +274,12 @@ export interface RPCSchema {
     response: ZcashTransactionRecoveryResult
   }
   'wallet.rescanRange': {
-    request: WalletRouted & SyncOwner & { startHeight: number; endExclusive: number }
+    request: WalletRouted &
+      SyncOwner & {
+        startHeight: number
+        endExclusive: number
+        refreshTip: boolean
+      }
     response: void
   }
 

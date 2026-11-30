@@ -83,6 +83,7 @@ import {
 import { safeBig } from '@/lib/big'
 import { normalizeTxHash } from '@/lib/tx-history-dedup'
 import { observeZcashReceipts } from './analytics/observations'
+import { notifyBalanceChanged } from '@/store/balance/updates'
 import {
   isMnemonicWordCount,
   WALLET_CONFIG,
@@ -1182,8 +1183,7 @@ export class BackgroundZcashWalletRuntime {
   }
 
   private broadcastPortfolioUpdate(walletId: string, accountId: string): void {
-    // Unified asset views read Background's projection rather than SYNC_PROGRESS balances.
-    chrome.runtime.sendMessage({ type: 'PORTFOLIO_UPDATED', walletId, accountId }).catch(() => {})
+    void notifyBalanceChanged({ keyDomainId: walletId, accountId, network: this.network }, 'zcash')
   }
 
   private broadcastBalanceUpdate(walletId: string, accountId: string, balance: ZcashBalance): void {
@@ -3161,10 +3161,12 @@ export class BackgroundZcashWalletRuntime {
     walletId: string,
     accountId: string,
     assertScope: () => Promise<void>,
-    mutate: (core: ZcashWalletCore) => Promise<Result>
+    mutate: (core: ZcashWalletCore) => Promise<Result>,
+    signal?: AbortSignal
   ): Promise<Result> {
     const network = this.network
     const dbKey = `${network}_${walletId}`
+    signal?.throwIfAborted()
     await assertScope()
     await this.ensureWalletReadyForSync(walletId, accountId)
     if (!(await hasWalletDb(dbKey))) throw new Error('Sync Zcash before requesting recovery.')
@@ -3183,6 +3185,7 @@ export class BackgroundZcashWalletRuntime {
     try {
       await clearSyncAbort(walletId)
       await assertScope()
+      signal?.throwIfAborted()
       await core.beginSyncSession()
       let committing = false
       try {
@@ -3194,6 +3197,7 @@ export class BackgroundZcashWalletRuntime {
           await clearJournalEntries(network, walletId, manifest.nextSeq - 1)
         }
         await assertScope()
+        signal?.throwIfAborted()
         const result = await mutate(core)
         await assertScope()
         if (this.purgingWalletIds.has(walletId)) throw new Error('Wallet is being removed')
@@ -3201,7 +3205,8 @@ export class BackgroundZcashWalletRuntime {
         await core.persistDb(dbKey, { allowDuringSyncSession: true, requireWrite: true })
         this.clearWalletSummaryCache(walletId)
         return result
-      } catch {
+      } catch (error) {
+        if (signal?.aborted && error === signal.reason) throw error
         shouldReload = true
         throw new Error(
           committing

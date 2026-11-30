@@ -5,8 +5,7 @@ import Big from '@/lib/big'
 import { formatBaseUnitDecimalAmount } from '@/lib/number-format'
 import {
   getPortfolioAssetUsdValue,
-  LOW_VALUE_USD_THRESHOLD,
-  withConfidentialAssetPrices
+  LOW_VALUE_USD_THRESHOLD
 } from '@/popup/services/portfolio-prices'
 import {
   addNearConfidentialZecFiat,
@@ -34,6 +33,14 @@ const ETHEREUM_CHAIN_IDS = new Set<string>(
     .filter(network => network.displayName.startsWith('Ethereum'))
     .map(network => network.chainId)
 )
+
+export function isPortfolioModelForScope(
+  model: PortfolioReadModel | null,
+  walletId: string | null,
+  accountId: string | null
+): model is PortfolioReadModel {
+  return model?.scope.keyDomainId === walletId && model.scope.accountId === accountId
+}
 
 function listSelectablePortfolioChains(
   chains: readonly PortfolioChainView[],
@@ -419,7 +426,7 @@ export function buildPortfolioDisplay({
   readonly selectedChainIds: readonly string[] | null
   readonly enabledFlags: readonly ChainFeatureFlagValue[]
 }) {
-  const prices = withConfidentialAssetPrices(sourceModel, sourcePrices)
+  const prices = sourcePrices
   const standalone =
     domain === 'all' || domain === 'shield'
       ? listStandaloneNearConfidentialHoldings(model, sourceModel, prices)

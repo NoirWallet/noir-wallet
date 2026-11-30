@@ -32,7 +32,14 @@ const zcashSettingsSource = readFileSync(
   'utf-8'
 )
 
-function manualRecoveryHarness({ transaction, historyAccount, failAt, walletTip = 500 } = {}) {
+function manualRecoveryHarness({
+  transaction,
+  historyAccount,
+  enhanced = false,
+  failAt,
+  pauseAfterSummary,
+  walletTip = 500
+} = {}) {
   const source = readFileSync(
     new URL('../../../src/background/zcash-recovery.ts', import.meta.url),
     'utf8'
@@ -42,6 +49,8 @@ function manualRecoveryHarness({ transaction, historyAccount, failAt, walletTip 
   }).outputText
   const accountId = 'selected-account'
   const calls = []
+  let activeStep
+  let stepCount = 0
   const saved = []
   const module = { exports: {} }
   const dependencies = {
@@ -60,16 +69,26 @@ function manualRecoveryHarness({ transaction, historyAccount, failAt, walletTip 
         getState: () => ({ getWallet: () => ({ accounts: [{ birthdayHeight: 25 }] }) })
       }
     },
-    './sync-scheduler': { syncScheduler: { runRecoveryStep: (_walletId, execute) => execute() } },
+    './sync-scheduler': {
+      syncScheduler: {
+        runRecoveryStep: (_walletId, execute) => {
+          activeStep = new AbortController()
+          stepCount++
+          return execute(activeStep.signal)
+        }
+      }
+    },
     './zcash-wallet-runtime': {
       backgroundZcashWalletRuntime: {
         runRecoveryMutation: async (_walletId, _accountId, assertScope, mutate) => {
           await assertScope()
           return mutate({
             enhanceTransaction: async () => 'applied',
-            getWalletSummary: async () => ({ chain_tip_height: walletTip }),
+            getWalletSummary: async () => {
+              if (stepCount === pauseAfterSummary) activeStep.abort()
+              return { chain_tip_height: walletTip }
+            },
             getLatestHeight: async () => walletTip,
-            syncSessionSetup: async () => assert.fail('Setup cannot use a tip below the range'),
             rescanRange: async (start, end) => {
               calls.push([start, end])
               if (start === failAt) throw new Error('Checkpoint failed')
@@ -77,11 +96,16 @@ function manualRecoveryHarness({ transaction, historyAccount, failAt, walletTip 
           })
         },
         hasRecoveryTransaction: async (_walletId, account) =>
-          calls.length > 0 && historyAccount === account,
+          (enhanced || calls.length > 0) && historyAccount === account,
         refreshBalances: async () => {},
         refreshTransactionHistoryFromWasm: async () => {
           if (transaction && historyAccount === accountId) {
-            saved.push({ id: 'history-entry', txHash: transaction.txid, network: 'mainnet' })
+            saved.push({
+              id: 'history-entry',
+              txHash: transaction.txid,
+              network: 'mainnet',
+              confirmations: transaction.confirmations
+            })
           }
         }
       }
@@ -135,6 +159,30 @@ it('transaction recovery scans the confirmed block once and verifies the selecte
   assert.deepEqual(mismatched.calls, [])
 })
 
+it('only reports an unconfirmed transaction as pending when it matches the selected account', async () => {
+  const txid = 'a'.repeat(64)
+  const transaction = { txid, confirmations: 0 }
+  const otherAccount = manualRecoveryHarness({
+    transaction,
+    historyAccount: 'other-account',
+    enhanced: true
+  })
+  assert.deepEqual(await otherAccount.requestZcashTransactionRecovery(otherAccount.scope, txid), {
+    status: 'unmatched'
+  })
+  assert.deepEqual(otherAccount.calls, [])
+
+  const selected = manualRecoveryHarness({
+    transaction,
+    historyAccount: 'selected-account',
+    enhanced: true
+  })
+  assert.deepEqual(await selected.requestZcashTransactionRecovery(selected.scope, txid), {
+    status: 'pending',
+    transactionId: 'history-entry'
+  })
+})
+
 it('range recovery only reports checkpoints saved before a failed batch', async () => {
   const harness = manualRecoveryHarness({ failAt: 130 })
   assert.deepEqual(await harness.requestZcashRangeRecovery(harness.scope, 30, 249), {
@@ -143,6 +191,18 @@ it('range recovery only reports checkpoints saved before a failed batch', async 
   assert.deepEqual(harness.calls, [
     [30, 130],
     [130, 230]
+  ])
+})
+
+it('range recovery retries the next unchecked batch when a send interrupts its preparation', async () => {
+  const harness = manualRecoveryHarness({ pauseAfterSummary: 2 })
+  assert.deepEqual(await harness.requestZcashRangeRecovery(harness.scope, 30, 249), {
+    checkedThrough: 249
+  })
+  assert.deepEqual(harness.calls, [
+    [30, 130],
+    [130, 230],
+    [230, 250]
   ])
 })
 

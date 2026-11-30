@@ -4,7 +4,7 @@ import { formatBaseUnitDecimalAmount } from '@/lib/number-format'
 import { ZEC_DECIMALS } from '@/config/wallet'
 import type { FundingSource } from '@/types'
 import { useWalletStore } from '@/store/wallet-store'
-import { useAccountDataStore } from '@/store/account-data-store'
+import { useActiveZcashBalance } from './usePortfolioSnapshot'
 import { useSettingsStore } from '@/store/settings-store'
 import { getChainEndpointRuntimeKey } from '@/core/chains/chain-endpoint-settings'
 import { getFundingBalance } from '@/core/wallet/funding-balance'
@@ -83,7 +83,7 @@ export function useMaxTransferEstimate({
   const rpcScope = useSettingsStore(state =>
     getChainEndpointRuntimeKey(state.chainEndpointSettings)
   )
-  const balance = useAccountDataStore(state => state.getCurrentBalance())
+  const balance = useActiveZcashBalance()
   const sourceBalance = getFundingBalance(balance, fundingSource)
   const context: MaxTransferContext = {
     memo,

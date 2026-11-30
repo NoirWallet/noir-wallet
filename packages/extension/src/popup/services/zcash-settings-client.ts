@@ -5,7 +5,13 @@ import { normalizeTxHash } from '@/lib/tx-history-dedup'
 type ZcashRecoveryScope = { readonly walletId: string; readonly accountId: string }
 
 export type ZcashTransactionRescanResult = {
-  readonly status: 'already-present' | 'restored' | 'pending' | 'not-found' | 'unavailable'
+  readonly status:
+    | 'already-present'
+    | 'restored'
+    | 'pending'
+    | 'unmatched'
+    | 'not-found'
+    | 'unavailable'
   readonly transactionId?: string
 }
 
@@ -58,6 +64,7 @@ export async function rescanZcashTransaction(
     status !== 'already-present' &&
     status !== 'restored' &&
     status !== 'pending' &&
+    status !== 'unmatched' &&
     status !== 'not-found' &&
     status !== 'unavailable'
   ) {

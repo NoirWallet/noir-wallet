@@ -1538,7 +1538,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     rpcMessage.method === 'wallet.rescanRange'
   ) {
     const method = rpcMessage.method
-    const { walletId, txid, startHeight, endExclusive } = rpcMessage.payload
+    const { walletId, txid, startHeight, endExclusive, refreshTip } = rpcMessage.payload
     if (typeof walletId !== 'string' || !walletId) {
       sendResponse({ error: 'Missing sync wallet ID' })
       return true
@@ -1558,14 +1558,19 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
         if (typeof txid !== 'string') throw new Error('Invalid Zcash transaction ID')
         request = zcashWorkerClient.requestToWorker(method, { ...owner, walletId, txid })
       } else {
-        if (typeof startHeight !== 'number' || typeof endExclusive !== 'number') {
+        if (
+          typeof startHeight !== 'number' ||
+          typeof endExclusive !== 'number' ||
+          typeof refreshTip !== 'boolean'
+        ) {
           throw new Error('Invalid Zcash recovery range')
         }
         request = zcashWorkerClient.requestToWorker(method, {
           ...owner,
           walletId,
           startHeight,
-          endExclusive
+          endExclusive,
+          refreshTip
         })
       }
     } catch (error) {

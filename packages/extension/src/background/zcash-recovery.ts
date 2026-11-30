@@ -21,7 +21,7 @@ type RecoveryScope = {
 }
 
 type TransactionRecoveryResult = {
-  status: 'already-present' | 'restored' | 'pending' | 'not-found' | 'unavailable'
+  status: 'already-present' | 'restored' | 'pending' | 'unmatched' | 'not-found' | 'unavailable'
   transactionId?: string
 }
 
@@ -48,7 +48,12 @@ function walletBirthday(scope: RecoveryScope): number {
   return Math.min(...birthdays)
 }
 
-async function rescanChunk(scope: RecoveryScope, start: number, endExclusive: number) {
+async function rescanChunk(
+  scope: RecoveryScope,
+  start: number,
+  endExclusive: number,
+  signal?: AbortSignal
+) {
   await runtime.runRecoveryMutation(
     scope.walletId,
     scope.accountId,
@@ -56,15 +61,18 @@ async function rescanChunk(scope: RecoveryScope, start: number, endExclusive: nu
     async core => {
       const requestedHeight = endExclusive - 1
       const summary = await core.getWalletSummary({ allowDuringSync: true })
-      if (!summary || !(summary.chain_tip_height >= requestedHeight)) {
+      const refreshTip = !summary || !(summary.chain_tip_height >= requestedHeight)
+      signal?.throwIfAborted()
+      if (refreshTip) {
         const latestHeight = await core.getLatestHeight()
+        signal?.throwIfAborted()
         if (!isValidZcashBirthdayHeight(latestHeight) || latestHeight < requestedHeight) {
           throw new Error('The wallet node has not reached the requested height.')
         }
-        await core.syncSessionSetup()
       }
-      await core.rescanRange(start, endExclusive)
-    }
+      await core.rescanRange(start, endExclusive, refreshTip)
+    },
+    signal
   )
 }
 
@@ -132,7 +140,7 @@ async function recoverTransaction(
     return { status: 'unavailable' }
   }
   if (transaction.confirmations === 0 || transaction.confirmations === undefined) {
-    return { status: 'pending' }
+    return { status: 'unmatched' }
   }
   const height = transaction.height
   if (
@@ -202,13 +210,20 @@ export async function requestZcashRangeRecovery(scope: RecoveryScope, start: num
       throw new Error('End height is above the available chain tip.')
     }
     let checkedThrough = start - 1
-    for (let cursor = start; cursor <= end; cursor += RANGE_BATCH_SIZE) {
+    while (checkedThrough < end) {
+      const cursor = checkedThrough + 1
       const endExclusive = Math.min(cursor + RANGE_BATCH_SIZE, end + 1)
       try {
-        await syncScheduler.runRecoveryStep(scope.walletId, () =>
-          rescanChunk(scope, cursor, endExclusive)
-        )
-        checkedThrough = endExclusive - 1
+        const saved = await syncScheduler.runRecoveryStep(scope.walletId, async signal => {
+          try {
+            await rescanChunk(scope, cursor, endExclusive, signal)
+            return true
+          } catch (error) {
+            if (signal.aborted && error === signal.reason) return false
+            throw error
+          }
+        })
+        if (saved) checkedThrough = endExclusive - 1
       } catch (error) {
         await scope.assertCurrent()
         if (checkedThrough < start) throw error

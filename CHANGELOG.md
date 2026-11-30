@@ -2,6 +2,11 @@
 
 All notable user-facing changes to Noir Wallet are documented in this file.
 
+## [2.1.4]
+
+- Automatically recover NEAR Confidential Shield balances on Home after importing a software wallet.
+- Open Zcash settings from Account Details to see the account's birthday date and block height.
+
 ## [2.1.3] - 2026-11-27
 
 - Resume eligible EVM swaps after token approval for imported private-key and recovery-phrase accounts while honoring the reviewed network fee limits.

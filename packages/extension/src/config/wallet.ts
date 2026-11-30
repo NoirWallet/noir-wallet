@@ -150,6 +150,7 @@ export const WALLET_CONFIG = {
       LIGHT: 60_000,
       MEDIUM: 3 * 60 * 1000,
       WASM_HEAVY: 30 * 60 * 1000,
+      RECOVERY_SCAN: 60_000,
       TRANSACTION: MAX_BLOCKING_WAIT_MS
     }
   }

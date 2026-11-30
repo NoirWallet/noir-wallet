@@ -233,9 +233,10 @@ export class ZcashWalletCore {
   async rescanRange(
     startHeight: number,
     endExclusive: number,
+    refreshTip: boolean,
     syncOwner?: SyncOwner
   ): Promise<void> {
-    await this.client.rescanRange(startHeight, endExclusive, syncOwner)
+    await this.client.rescanRange(startHeight, endExclusive, refreshTip, syncOwner)
   }
 
   async markDirty(): Promise<void> {

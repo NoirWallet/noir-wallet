@@ -18,7 +18,7 @@ import {
 import {
   BackgroundAssetPriceService,
   mergeAssetMarketChanges
-} from '../../../src/background/asset-prices.ts'
+} from '../../../src/store/price/sources.ts'
 import { createIntentsWalletAssetCatalog } from '../../../src/core/services/intents-wallet-assets.ts'
 import {
   hasRetryablePortfolioPriceGap,

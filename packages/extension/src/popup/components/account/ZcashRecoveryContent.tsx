@@ -24,6 +24,7 @@ const TRANSACTION_STATUS = {
   'already-present': 'Transaction is already in Activity.',
   restored: 'Transaction restored.',
   pending: 'Transaction is pending.',
+  unmatched: 'An unconfirmed transaction was found, but it has not been matched to this account.',
   'not-found': 'No matching transaction found for this account.',
   unavailable: 'Lookup temporarily unavailable.'
 } satisfies Record<ZcashTransactionRescanResult['status'], string>
@@ -116,8 +117,10 @@ export function ZcashRecoveryContent({
       ? TRANSACTION_STATUS.unavailable
       : null)
   const transactionId = result?.kind === 'transaction' ? result.transactionId : undefined
+  const resumeHeight =
+    result?.kind === 'range' && !result.complete ? result.checkedThrough + 1 : null
   const showActivity =
-    result?.kind === 'range' ||
+    (result?.kind === 'range' && result.complete) ||
     (result?.kind === 'transaction' &&
       (result.status === 'already-present' ||
         result.status === 'restored' ||
@@ -151,10 +154,12 @@ export function ZcashRecoveryContent({
           setResult({ kind: 'transaction', ...scanned })
         }
       } else if (method === 'range' && startHeight !== null && endHeight !== null) {
+        const scanStartHeight = resumeHeight ?? startHeight
+        if (resumeHeight !== null) setStartInput(String(scanStartHeight))
         const checkedThrough = await rescanZcashRange({
           walletId,
           accountId,
-          startHeight,
+          startHeight: scanStartHeight,
           endHeight
         })
         if (isCurrent()) {
@@ -221,7 +226,7 @@ export function ZcashRecoveryContent({
   const positive = showActivity && !partial
   const isTransaction = method === 'transaction'
   const busyLabel = isTransaction ? 'Looking up transaction…' : 'Scanning blocks…'
-  const scanLabel = isTransaction ? 'Find transaction' : 'Scan range'
+  const scanLabel = isTransaction ? 'Find transaction' : partial ? 'Resume scan' : 'Scan range'
   const notice =
     result?.kind === 'transaction'
       ? TRANSACTION_STATUS[result.status]

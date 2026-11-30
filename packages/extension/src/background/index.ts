@@ -57,11 +57,7 @@ import {
 import { toShieldProviderErrorShape } from '@/core/dapp/shield-provider'
 import { evmDAppOperationStore } from './evm-dapp-operation-store'
 import { backgroundZcashWalletRuntime } from './zcash-wallet-runtime'
-import {
-  DEFAULT_REQUEST_TIMEOUT_MS,
-  FOREGROUND_ZCASH_PROBE_PORT,
-  UI_CONFIG
-} from '@/config/extension'
+import { FOREGROUND_ZCASH_PROBE_PORT, UI_CONFIG } from '@/config/extension'
 import { WALLET_CONFIG, ZEC_DECIMALS, type MnemonicWordCount } from '@/config/wallet'
 import {
   DEFAULT_NETWORK,
@@ -103,7 +99,6 @@ import {
   flushWalletStore
 } from '@/store/wallet-store'
 import { transactionRecorder } from './transaction-recorder'
-import { subscribeTransactionPortfolioInvalidations } from '@/infrastructure/persistence/repositories/transaction-portfolio-invalidation'
 import { useAccountDataStore } from '@/store/account-data-store'
 import { syncScheduler, SYNC_KEEPALIVE_ALARM, withTxSyncPause } from './sync-scheduler'
 import {
@@ -197,7 +192,8 @@ import {
   EVM_TRANSACTION_MONITOR_ALARM
 } from './evm-transaction-monitor'
 import { createBackgroundEvmPortfolioCoordinator } from './evm-portfolio'
-import { createBackgroundPortfolioCoordinator } from './portfolio'
+import { BalanceStore } from '@/store/balance/background'
+import { notifyBalanceChanged } from '@/store/balance/updates'
 import { createBackgroundActivityCoordinator } from './activity'
 import {
   discoverZcashTransparentReceipts,
@@ -208,10 +204,6 @@ import {
   observePortfolioBalances,
   setObservationPriceReader
 } from './analytics/observations'
-import {
-  createBackgroundAssetMarketHistoryService,
-  createBackgroundAssetPriceService
-} from './asset-prices'
 import {
   createBackgroundRheaSwapService,
   readBackgroundRheaSwapCatalog,
@@ -255,8 +247,6 @@ import {
 } from './rhea-swap-near'
 import { parseKeyDomainId } from '@/core/keyring/domain'
 import { parseAccountId } from '@/core/accounts/domain'
-import { isAssetMarketHistoryRange } from '@/core/prices'
-import { UnsupportedAssetMarketHistoryError } from '@/infrastructure/prices'
 import {
   createBuildFeatureGatedChainRegistry,
   createInitialProductChainRegistry,
@@ -315,7 +305,6 @@ import {
   type CurrentDAppEvmNetworkSelectionContext,
   type CurrentDAppEvmNetworkState
 } from './wallet-dapp-evm-networks'
-import { createBackgroundBitcoinAddressBalancesCoordinator } from './bitcoin-address-balances'
 import { createBackgroundEvmDAppHandler, registerEvmDAppSendQueueNotification } from './evm-dapp'
 import { EvmDAppNetworkSwitchCoordinator } from './evm-dapp-network-switch'
 import { EvmDAppOriginRuntime } from './evm-dapp-origin-runtime'
@@ -379,12 +368,7 @@ import {
 } from './bitcoin-transfer'
 import { createBitcoinWalletRuntimeError } from '@/core/chains/bitcoin'
 import { mapBitcoinWalletRuntimeError } from './bitcoin-wallet-runtime-error'
-import { PortfolioCoordinatorError } from '@/infrastructure/portfolio'
-import {
-  BitcoinDiscoveryReadError,
-  BitcoinPortfolioCoordinatorError,
-  ChromeSessionBitcoinPendingTransferStore
-} from '@/infrastructure/chains/bitcoin'
+import { ChromeSessionBitcoinPendingTransferStore } from '@/infrastructure/chains/bitcoin'
 import {
   ChainEndpointSettingsCoordinator,
   resolveConfiguredBitcoinRpcUrl
@@ -411,7 +395,11 @@ import {
   type DAppExecutionModeScope,
   type DAppExecutionModeState
 } from '@/core/dapp/dapp-execution-mode'
-import { dappExecutionModeCoordinator, dappExecutionModeRequestGate } from './dapp-execution-mode'
+import {
+  dappExecutionModeCoordinator,
+  dappExecutionModeRequestGate,
+  readAccountIncognitoSetup
+} from './dapp-execution-mode'
 import { createSolanaWalletRuntimeError } from '@/core/chains/solana'
 import { mapSolanaWalletRuntimeError } from './solana-wallet-runtime-error'
 import { createBackgroundSolanaTransferController } from './solana-transfer'
@@ -444,7 +432,9 @@ import { readLedgerProvisioningCredential } from './ledger-signing-bridge'
 import type { ChromeTokenVisibilityRepository } from '@/infrastructure/portfolio/chrome-token-visibility'
 import type { DetectedEvmAssetRecord, UserEvmAssetRecord } from '@/core/chains/user-assets'
 import { createBackgroundUserEvmAssetRuntime } from './user-evm-assets'
-import { type SwapToken } from '@/core/services/intents-api'
+import type { SwapToken } from '@/core/services/intents-api'
+import { ASSET_PRICE_ALARM, ASSET_PRICE_PORT } from '@/core/prices/asset-price-channel'
+import { createBackgroundAssetPriceStore } from '@/store/price/background'
 import {
   readBackgroundSwapCatalog,
   refreshBackgroundSwapCatalog,
@@ -530,18 +520,29 @@ function resolveEnabledPrivateKeyExportChainId(value: unknown): string {
 let evmPortfolioConformanceCoordinator: ReturnType<
   typeof createBackgroundEvmPortfolioCoordinator
 > | null = null
-let portfolioCoordinator: ReturnType<typeof createBackgroundPortfolioCoordinator> | null = null
-subscribeTransactionPortfolioInvalidations(async ({ scope, chainIds }) => {
-  const coordinator = portfolioCoordinator
-  if (!coordinator) return
-  try {
-    await coordinator.invalidate(scope, chainIds, { refresh: false })
-    if (scope.network !== DEFAULT_NETWORK || !(await coordinator.isActiveAccount(scope))) return
-    void coordinator.refreshActive(chainIds, { automatic: true }).catch(error => {
-      logger.warn('Portfolio transaction refresh failed', undefined, undefined, error)
-    })
-  } catch (error) {
-    logger.warn('Portfolio transaction invalidation failed', undefined, undefined, error)
+const balanceStore = new BalanceStore({
+  bitcoinAddressBalancesEnabled: bitcoinFeatureRuntimePolicy.newOperationsEnabled,
+  ready: () => multichainStartupReady,
+  hasUnlockSession: () =>
+    networkRestartRequired || walletLockCleanupPending
+      ? Promise.resolve(false)
+      : credentialSession.hasUnlockSession(),
+  readConfidentialSource: () => confidentialFundingCoordinator,
+  readTokenDisplayPolicy,
+  readAssetInventory: model => ({
+    userAssets: userEvmAssetRecords,
+    detectedAssets: detectedEvmAssetRecords,
+    protocolAssets: Object.freeze([
+      ...intentsProtocolAssets,
+      ...(confidentialFundingCoordinator?.getPortfolioAssetDefinitions(model) ?? [])
+    ])
+  }),
+  refreshProtocolAssets: () => refreshIntentsProtocolAssets(),
+  discoverTokens: refreshDetectedEvmAssetsForActiveAccount,
+  observe: model => {
+    void readAssetPrices()
+      .then(prices => observePortfolioBalances(model, prices))
+      .catch(() => {})
   }
 })
 let activityCoordinator!: ReturnType<typeof createBackgroundActivityCoordinator>
@@ -635,14 +636,9 @@ observeLegacyTransactionCommits((accountKey, previous, current) => {
     )
     .catch(() => {})
 })
-let assetPriceService = createBackgroundAssetPriceService()
-setObservationPriceReader(() => assetPriceService.readCached())
-let assetPriceRefreshTail: Promise<void> = Promise.resolve()
-const assetPriceRefreshes = new Map<
-  string,
-  { service: typeof assetPriceService; operation: ReturnType<typeof assetPriceService.refresh> }
->()
-let assetMarketHistoryService = createBackgroundAssetMarketHistoryService()
+const assetPriceStore = runtimeNetworkReady.then(createBackgroundAssetPriceStore)
+const readAssetPrices = () => assetPriceStore.then(store => store.readCached())
+setObservationPriceReader(readAssetPrices)
 const rheaSwapService =
   DEFAULT_NETWORK === 'mainnet'
     ? createBackgroundRheaSwapService(resolvePrivateWithdrawRefundAddress)
@@ -706,7 +702,7 @@ const rheaSwapTransactionMonitor = rheaSwapService
           }
         }),
       refreshPortfolio: async ({ scope, chainIds }) => {
-        await portfolioCoordinator?.invalidate({ network: DEFAULT_NETWORK, ...scope }, chainIds)
+        await balanceStore.invalidate({ network: DEFAULT_NETWORK, ...scope }, chainIds)
       }
     })
   : null
@@ -827,7 +823,6 @@ async function requireCurrentPrivateSwapQuote(
     return Object.freeze({ ...binding, balanceTransfer: 'withdraw', refundDomain: 'shield' })
   }
 }
-const bitcoinAddressBalancesCoordinator = createBackgroundBitcoinAddressBalancesCoordinator()
 let evmTransferController: ReturnType<
   typeof createBackgroundEvmTransferRuntime
 >['activeController'] = null
@@ -857,25 +852,7 @@ const chainEndpointSettingsCoordinator = new ChainEndpointSettingsCoordinator()
 const evmDAppNetworkSwitchCoordinator = new EvmDAppNetworkSwitchCoordinator()
 
 function refreshAssetPrices(assetId?: string) {
-  const service = assetPriceService
-  const fullRefresh = assetPriceRefreshes.get('*')
-  if (assetId && fullRefresh?.service === service) return fullRefresh.operation
-  const key = assetId ?? '*'
-  const pending = assetPriceRefreshes.get(key)
-  if (pending?.service === service) return pending.operation
-  const operation = assetPriceRefreshTail.then(
-    () => service.refresh(assetId),
-    () => service.refresh(assetId)
-  )
-  assetPriceRefreshes.set(key, { service, operation })
-  assetPriceRefreshTail = operation.then(
-    () => undefined,
-    () => undefined
-  )
-  void assetPriceRefreshTail.then(() => {
-    if (assetPriceRefreshes.get(key)?.operation === operation) assetPriceRefreshes.delete(key)
-  })
-  return operation
+  return assetPriceStore.then(store => store.refresh(assetId))
 }
 const networkSwitchBitcoinDerivation = new BitcoinMultichainDerivationClient({
   credentials: credentialSession
@@ -1462,7 +1439,12 @@ async function reloadMultichainRuntime(
     evmDAppOrigins?.deactivate()
   }
   const customEvmNetworks = catalog.filter(network => network.source === 'custom')
-  const userAssets = await createBackgroundUserEvmAssetRuntime(catalog, customEvmNetworks)
+  const priceStore = await assetPriceStore
+  const userAssets = await createBackgroundUserEvmAssetRuntime(
+    catalog,
+    customEvmNetworks,
+    priceStore
+  )
   userEvmAssetCoordinator = userAssets.coordinator
   detectedEvmAssetCoordinator = userAssets.detectedCoordinator
   tokenVisibility = userAssets.visibility
@@ -1491,21 +1473,12 @@ async function reloadMultichainRuntime(
   evmPortfolioConformanceCoordinator = __MULTICHAIN_CONFORMANCE_RPC_ENABLED__
     ? createBackgroundEvmPortfolioCoordinator(activeEvm)
     : null
-  portfolioCoordinator?.dispose()
-  portfolioCoordinator = createBackgroundPortfolioCoordinator(
+  balanceStore.configure(
     catalog,
     customEvmNetworks,
     userAssets.definitions,
     intentsProtocolAssets,
-    settings,
-    async (model, refresh) => {
-      try {
-        return (await confidentialFundingCoordinator?.enrichPortfolio(model, refresh)) ?? model
-      } catch (error) {
-        logger.warn('Confidential balance projection failed', undefined, undefined, error)
-        return model
-      }
-    }
+    settings
   )
   activityCoordinator = createBackgroundActivityCoordinator(
     bitcoinRpcUrl,
@@ -1513,8 +1486,10 @@ async function reloadMultichainRuntime(
     (scope, chainId, mode) =>
       activityNotifications.historyRead({ ...scope, network: DEFAULT_NETWORK }, chainId, mode)
   )
-  additionalReceiveTargetsCoordinator =
-    createBackgroundAdditionalReceiveTargetsCoordinator(customEvmNetworks)
+  additionalReceiveTargetsCoordinator = createBackgroundAdditionalReceiveTargetsCoordinator(
+    customEvmNetworks,
+    () => balanceStore.readBitcoinAddressBalances()
+  )
   accountNetworksCoordinator = createBackgroundAccountNetworksCoordinator(
     customEvmNetworks,
     networkSwitchBitcoinDerivation,
@@ -1553,7 +1528,7 @@ async function reloadMultichainRuntime(
         protocolTokens: intentsFullCatalogTokens,
         endpointSettings: settings,
         store: confidentialFundingStore,
-        getPortfolioCoordinator: () => portfolioCoordinator
+        balanceStore
       })
     : null
   attachShieldFundingRuntime(confidentialFundingCoordinator, {
@@ -1625,7 +1600,7 @@ async function reloadMultichainRuntime(
   multichainSessionDAppHandler = new BackgroundMultichainSessionDAppHandler({
     openTokenManager,
     readTokenList: async scope => {
-      const model = await portfolioCoordinator?.readCachedActive()
+      const model = await balanceStore.readCachedActive()
       if (
         !model ||
         model.scope.keyDomainId !== scope.keyDomainId ||
@@ -1678,17 +1653,12 @@ async function reloadMultichainRuntime(
         }),
     dispatch: dispatchDAppChainRequest
   })
-  assetPriceService = createBackgroundAssetPriceService(
-    userAssets.definitions,
-    intentsProtocolAssets,
-    intentsProtocolPriceMappings
-  )
-  assetMarketHistoryService = createBackgroundAssetMarketHistoryService(
-    userAssets.definitions,
-    intentsProtocolAssets,
-    intentsProtocolPriceMappings,
+  priceStore.configure({
+    userEvmAssets: userAssets.definitions,
+    protocolAssets: intentsProtocolAssets,
+    protocolPriceMappings: intentsProtocolPriceMappings,
     customEvmNetworks
-  )
+  })
   if (DEFAULT_NETWORK === 'mainnet') {
     nearIntentsTransactionMonitor ??= new BackgroundNearIntentsTransactionMonitor()
   } else {
@@ -1700,7 +1670,7 @@ async function reloadMultichainRuntime(
   await Promise.all([
     evmTransactionMonitor?.init(),
     bitcoinTransactionMonitor?.init(),
-    portfolioCoordinator?.readCachedActive()
+    balanceStore.readCachedActive()
   ])
 }
 
@@ -1797,16 +1767,10 @@ function refreshIntentsProtocolAssets(force = false): Promise<void> {
       )
     })
     intentsProtocolCatalogKey = key
-    const model = await portfolioCoordinator?.readCachedActive()
+    const model = await balanceStore.readCachedActive()
     if (model) {
       void refreshDetectedEvmAssetsForActiveAccount(model.scope).catch(() => {})
-      void chrome.runtime
-        .sendMessage({
-          type: 'PORTFOLIO_UPDATED',
-          walletId: model.scope.keyDomainId,
-          accountId: model.scope.accountId
-        })
-        .catch(() => {})
+      void notifyBalanceChanged(model.scope)
     }
   }
   const operation = (async () => {
@@ -1872,7 +1836,7 @@ async function refreshMultichainRuntimeForUserAssets(
   chainIds?: readonly string[]
 ): Promise<void> {
   await scheduleMultichainRuntimeReload(undefined, true, cancelAwaitingApprovals)
-  await portfolioCoordinator?.refreshActive(chainIds).catch(error => {
+  await balanceStore.refreshActive(chainIds).catch(error => {
     console.warn('[User EVM Assets] Portfolio refresh after catalog change failed', error)
   })
 }
@@ -1937,15 +1901,9 @@ async function refreshDetectedEvmAssetsForActiveAccount(
       )
       if (!changed) return
       await refreshMultichainRuntimeForUserAssets(false)
-      const model = await portfolioCoordinator?.readCachedActive()
+      const model = await balanceStore.readCachedActive()
       if (!model) return
-      await chrome.runtime
-        .sendMessage({
-          type: 'PORTFOLIO_UPDATED',
-          walletId: model.scope.keyDomainId,
-          accountId: model.scope.accountId
-        })
-        .catch(() => {})
+      await notifyBalanceChanged(model.scope)
     })
   } finally {
     if (!refresh.isPending && tokenDiscoveryRefreshes.get(key) === refresh) {
@@ -2688,6 +2646,29 @@ syncScheduler.onRoutineYielded = () => {
   void requestPeriodicBalanceSync().catch(() => {})
 }
 
+chrome.runtime.onConnect.addListener(port => {
+  if (balanceStore.attach(port)) return
+  if (port.name !== ASSET_PRICE_PORT) return
+  if (
+    !port.sender ||
+    getOwnExtensionSenderContext(port.sender, chrome.runtime.id) !== 'extension-page'
+  ) {
+    port.disconnect()
+    return
+  }
+  let disconnected = false
+  port.onDisconnect.addListener(() => {
+    disconnected = true
+  })
+  void assetPriceStore
+    .then(store => {
+      if (!disconnected) store.attach(port)
+    })
+    .catch(() => {
+      if (!disconnected) port.disconnect()
+    })
+})
+
 async function handlePeriodicBalanceSyncAlarm(): Promise<void> {
   refreshActiveZcashReceiveConfirmations()
   const result = await requestPeriodicBalanceSync().catch(error => {
@@ -2713,6 +2694,11 @@ function refreshActiveZcashReceiveConfirmations(): void {
 void trustedStorageAccessReady.then(() => initializeAnalyticsReporting()).catch(() => {})
 
 chrome.alarms.onAlarm.addListener(alarm => {
+  if (balanceStore.onAlarm(alarm.name)) return
+  if (alarm.name === ASSET_PRICE_ALARM) {
+    void assetPriceStore.then(store => store.onAlarm()).catch(() => {})
+    return
+  }
   if (alarm.name === COMBINED_EVM_SWAP_ALARM) {
     void multichainStartupReady.then(() => combinedEvmSwap.poll()).catch(() => {})
     return
@@ -4062,7 +4048,7 @@ const handleRuntimeMessage: Parameters<typeof chrome.runtime.onMessage.addListen
     }
     void (async () => {
       const policy = await readTokenDisplayPolicy()
-      const model = await portfolioCoordinator?.readCachedActive()
+      const model = await balanceStore.readCachedActive()
       const held = new Set<string>(
         model?.assets.flatMap(row => (BigInt(row.balance.totalRaw) > 0n ? [row.asset.id] : [])) ??
           []
@@ -4337,128 +4323,7 @@ const handleRuntimeMessage: Parameters<typeof chrome.runtime.onMessage.addListen
     return true
   }
 
-  if (message.type === 'GET_PORTFOLIO') {
-    if (!portfolioCoordinator) {
-      sendResponse({ error: createEvmWalletRuntimeError('unavailable') })
-      return true
-    }
-    const refreshAll = message.action === 'refresh' && !Array.isArray(message.chainIds)
-    const waitForTokenDiscovery =
-      refreshAll &&
-      message.waitForTokenDiscovery === true &&
-      typeof message.expectedWalletId === 'string' &&
-      typeof message.expectedAccountId === 'string'
-    const operation = async () => {
-      const refreshChainIds = Array.isArray(message.chainIds)
-        ? (message.chainIds as readonly string[])
-        : undefined
-      const coordinator = portfolioCoordinator
-      if (!coordinator) throw new Error('Portfolio runtime is unavailable')
-      const expectedScopeMatches = async () => {
-        if (message.expectedWalletId === undefined && message.expectedAccountId === undefined)
-          return true
-        if (
-          typeof message.expectedWalletId !== 'string' ||
-          typeof message.expectedAccountId !== 'string'
-        )
-          return false
-        return (
-          (await portfolioCoordinator?.isActiveAccount({
-            keyDomainId: message.expectedWalletId,
-            accountId: message.expectedAccountId
-          })) ?? false
-        )
-      }
-      if (!(await expectedScopeMatches())) throw new Error('Portfolio Account changed')
-      let model =
-        message.action === 'read'
-          ? await coordinator.readCachedActive()
-          : await coordinator.refreshActive(refreshChainIds, {
-              automatic: message.automatic === true,
-              refreshConfidential: message.refreshConfidential !== false
-            })
-      if (!(await expectedScopeMatches())) throw new Error('Portfolio Account changed')
-      if (waitForTokenDiscovery && model?.chains.some(chain => chain.chain.family === 'evm')) {
-        const discovered = await withTimeout(
-          refreshDetectedEvmAssetsForActiveAccount(model.scope, message.forceDiscovery === true),
-          DEFAULT_REQUEST_TIMEOUT_MS,
-          'Initial token discovery'
-        )
-          .then(() => portfolioCoordinator?.readCachedActive())
-          .catch(() => null)
-        model = discovered ?? model
-        if (
-          !(await expectedScopeMatches()) ||
-          model.scope.keyDomainId !== message.expectedWalletId ||
-          model.scope.accountId !== message.expectedAccountId
-        ) {
-          throw new Error('Portfolio Account changed')
-        }
-      }
-      if (message.action === 'refresh' && model) {
-        void assetPriceService
-          .readCached()
-          .then(prices => observePortfolioBalances(model, prices))
-          .catch(() => {})
-      }
-      const policy = await readTokenDisplayPolicy()
-      const detailAssetId =
-        message.action === 'read' &&
-        typeof message.expectedWalletId === 'string' &&
-        typeof message.expectedAccountId === 'string' &&
-        typeof message.detailAssetId === 'string'
-          ? parseAssetId(message.detailAssetId).id
-          : undefined
-      if (detailAssetId && !(await expectedScopeMatches())) {
-        throw new Error('Portfolio Account changed')
-      }
-      return {
-        model: model ? applyTokenDisplayPolicy(model, policy, detailAssetId) : null,
-        userAssets: userEvmAssetRecords,
-        detectedAssets: detectedEvmAssetRecords,
-        protocolAssets: Object.freeze([
-          ...intentsProtocolAssets,
-          ...(confidentialFundingCoordinator?.getPortfolioAssetDefinitions(model) ?? [])
-        ])
-      }
-    }
-    void operation()
-      .then(result => {
-        sendResponse({ result })
-        if (refreshAll && result.model) {
-          void refreshIntentsProtocolAssets().catch(() => {})
-          if (!waitForTokenDiscovery) {
-            void refreshDetectedEvmAssetsForActiveAccount(
-              result.model.scope,
-              message.forceDiscovery === true
-            ).catch(() => {})
-          }
-        }
-      })
-      .catch(error => {
-        const bitcoinStage =
-          error instanceof PortfolioCoordinatorError &&
-          error.cause instanceof BitcoinPortfolioCoordinatorError
-            ? error.cause.stage
-            : 'unknown'
-        const bitcoinDiscoveryStage =
-          error instanceof PortfolioCoordinatorError &&
-          error.cause instanceof BitcoinPortfolioCoordinatorError &&
-          error.cause.cause instanceof BitcoinDiscoveryReadError
-            ? error.cause.cause.stage
-            : 'unknown'
-        console.warn(
-          '[Portfolio] Request failed at stage:',
-          error instanceof PortfolioCoordinatorError ? error.stage : 'unknown',
-          'Bitcoin stage:',
-          bitcoinStage,
-          'Discovery stage:',
-          bitcoinDiscoveryStage
-        )
-        sendResponse({ error: mapEvmWalletRuntimeError(error) })
-      })
-    return true
-  }
+  if (balanceStore.route(message, sendResponse)) return true
 
   if (message.type === 'GET_ACTIVITY') {
     void activityCoordinator
@@ -4471,10 +4336,7 @@ const handleRuntimeMessage: Parameters<typeof chrome.runtime.onMessage.addListen
       })
       .then(result => {
         if (result && message.action !== 'read') {
-          void Promise.allSettled([
-            assetPriceService.readCached(),
-            portfolioCoordinator?.readCachedActive()
-          ])
+          void Promise.allSettled([readAssetPrices(), balanceStore.readCachedActive()])
             .then(([prices, portfolio]) =>
               observeActivityReceipts(
                 result.scope,
@@ -4527,12 +4389,15 @@ const handleRuntimeMessage: Parameters<typeof chrome.runtime.onMessage.addListen
     return true
   }
 
-  if (message.type === 'GET_ASSET_PRICES') {
-    const operation =
-      message.action === 'read'
-        ? assetPriceService.readCached()
-        : refreshAssetPrices(typeof message.assetId === 'string' ? message.assetId : undefined)
-    void operation
+  if (message.type === 'REFRESH_ASSET_PRICES') {
+    void runtimeNetworkReady
+      .then(network =>
+        message.network === network
+          ? refreshAssetPrices(
+              typeof message.assetId === 'string' ? parseAssetId(message.assetId).id : undefined
+            )
+          : null
+      )
       .then(result => sendResponse({ result }))
       .catch(() => sendResponse({ result: null }))
     return true
@@ -4819,44 +4684,10 @@ const handleRuntimeMessage: Parameters<typeof chrome.runtime.onMessage.addListen
   }
 
   if (message.type === 'GET_ASSET_MARKET_HISTORY') {
-    if (
-      typeof message.assetId !== 'string' ||
-      !isAssetMarketHistoryRange(message.range) ||
-      (message.action !== 'read' && message.action !== 'refresh')
-    ) {
-      sendResponse({ error: 'Invalid asset market history request' })
-      return true
-    }
-    let supported: boolean
-    const historyService = assetMarketHistoryService
-    try {
-      supported = historyService.supportsAsset(message.assetId)
-    } catch {
-      sendResponse({ error: 'Invalid asset market history request' })
-      return true
-    }
-    if (!supported) {
-      sendResponse({ status: 'unsupported' })
-      return true
-    }
-    const operation =
-      message.action === 'read'
-        ? historyService.readCached(message.assetId, message.range)
-        : historyService.refresh(message.assetId, message.range)
-    void operation
-      .then(result =>
-        sendResponse({
-          result,
-          availableRanges: historyService.getAvailableRanges(message.assetId)
-        })
-      )
-      .catch(error =>
-        sendResponse(
-          error instanceof UnsupportedAssetMarketHistoryError
-            ? { status: 'unsupported' }
-            : { error: 'Asset market history unavailable' }
-        )
-      )
+    void assetPriceStore
+      .then(store => store.getMarketHistory(message.assetId, message.range, message.action))
+      .then(sendResponse)
+      .catch(() => sendResponse({ error: 'Asset market history unavailable' }))
     return true
   }
 
@@ -4891,24 +4722,6 @@ const handleRuntimeMessage: Parameters<typeof chrome.runtime.onMessage.addListen
     return true
   }
 
-  if (message.type === 'GET_BITCOIN_ADDRESS_BALANCES') {
-    if (!bitcoinFeatureRuntimePolicy.newOperationsEnabled) {
-      sendResponse({ error: createBitcoinWalletRuntimeError('unavailable') })
-      return true
-    }
-    void bitcoinAddressBalancesCoordinator
-      .readActive()
-      .then(result => sendResponse({ result }))
-      .catch(error => {
-        console.warn(
-          '[Background] Bitcoin address balances request failed:',
-          error instanceof Error ? error.name : 'UnknownError'
-        )
-        sendResponse({ error: 'Bitcoin address balances unavailable' })
-      })
-    return true
-  }
-
   if (message.type === 'SET_ACTIVE_BITCOIN_ADDRESS_TYPE') {
     if (!bitcoinFeatureRuntimePolicy.newOperationsEnabled) {
       sendResponse({ error: createBitcoinWalletRuntimeError('unavailable') })
@@ -4916,20 +4729,17 @@ const handleRuntimeMessage: Parameters<typeof chrome.runtime.onMessage.addListen
     }
     void accountContextTransition
       .runActiveOperation(async () => {
-        const result = await bitcoinAddressBalancesCoordinator.setActive({
+        const result = await balanceStore.setBitcoinAddressType({
           walletId: message.walletId,
           accountId: message.accountId,
           addressType: message.addressType
         })
         await bitcoinDAppHandler.notifyAccountsChanged()
         await multichainSessionDAppHandler?.notifyAllSessionsChanged()
-        await chrome.runtime
-          .sendMessage({
-            type: 'PORTFOLIO_UPDATED',
-            walletId: message.walletId,
-            accountId: message.accountId
-          })
-          .catch(() => {})
+        await notifyBalanceChanged(
+          { keyDomainId: message.walletId, accountId: message.accountId },
+          'bitcoin'
+        )
         return result
       })
       .then(result => sendResponse({ result }))
@@ -4958,7 +4768,6 @@ const handleRuntimeMessage: Parameters<typeof chrome.runtime.onMessage.addListen
     message.type === 'PREPARE_EVM_TRANSFER' ||
     message.type === 'PREPARE_EVM_CONTRACT_CALL' ||
     message.type === 'GET_EVM_TOKEN_ALLOWANCE' ||
-    message.type === 'GET_EVM_TOKEN_BALANCE' ||
     message.type === 'PREPARE_EVM_CANCEL' ||
     message.type === 'PREPARE_EVM_SPEED_UP' ||
     message.type === 'ESTIMATE_EVM_REPLACEMENT_FEE' ||
@@ -5079,45 +4888,32 @@ const handleRuntimeMessage: Parameters<typeof chrome.runtime.onMessage.addListen
                           message.expectedOwner,
                           message.executionMode
                         )
-                      : message.type === 'GET_EVM_TOKEN_BALANCE'
-                        ? evmTransferRouter.getTokenBalance(
-                            message.chainId,
-                            message.token,
-                            message.walletId,
-                            message.accountId,
-                            message.executionMode
-                          )
-                        : message.type === 'GET_EVM_NONCE_RECOVERY'
-                          ? evmTransferRouter.getNonceRecovery(
+                      : message.type === 'GET_EVM_NONCE_RECOVERY'
+                        ? evmTransferRouter.getNonceRecovery(message.chainId, message.executionMode)
+                        : message.type === 'PREPARE_EVM_NONCE_RECOVERY'
+                          ? evmTransferRouter.prepareNonceRecovery(
                               message.chainId,
-                              message.executionMode
+                              message.executionMode,
+                              message.feeSelection
                             )
-                          : message.type === 'PREPARE_EVM_NONCE_RECOVERY'
-                            ? evmTransferRouter.prepareNonceRecovery(
-                                message.chainId,
-                                message.executionMode,
-                                message.feeSelection
-                              )
-                            : message.type === 'GET_PENDING_EVM_TRANSFER'
-                              ? evmTransferRouter.getPendingApproval(message.transactionId)
-                              : message.type === 'APPROVE_EVM_TRANSFER'
-                                ? evmTransferRouter.approve(
-                                    message.transactionId,
-                                    message.payloadFingerprint
-                                  )
-                                : message.type === 'GET_KEYSTONE_EVM_SIGNING_REQUEST'
-                                  ? evmTransferRouter.getExternalSigningRequest(
-                                      message.transactionId
+                          : message.type === 'GET_PENDING_EVM_TRANSFER'
+                            ? evmTransferRouter.getPendingApproval(message.transactionId)
+                            : message.type === 'APPROVE_EVM_TRANSFER'
+                              ? evmTransferRouter.approve(
+                                  message.transactionId,
+                                  message.payloadFingerprint
+                                )
+                              : message.type === 'GET_KEYSTONE_EVM_SIGNING_REQUEST'
+                                ? evmTransferRouter.getExternalSigningRequest(message.transactionId)
+                                : message.type === 'SUBMIT_KEYSTONE_EVM_SIGNATURE'
+                                  ? evmTransferRouter.submitExternalSignature(
+                                      message.transactionId,
+                                      message.payloadFingerprint,
+                                      message.signatureCborBase64
                                     )
-                                  : message.type === 'SUBMIT_KEYSTONE_EVM_SIGNATURE'
-                                    ? evmTransferRouter.submitExternalSignature(
-                                        message.transactionId,
-                                        message.payloadFingerprint,
-                                        message.signatureCborBase64
-                                      )
-                                    : message.type === 'REJECT_EVM_TRANSFER'
-                                      ? evmTransferRouter.reject(message.transactionId)
-                                      : evmTransferRouter.resumeBroadcast(message.transactionId)
+                                  : message.type === 'REJECT_EVM_TRANSFER'
+                                    ? evmTransferRouter.reject(message.transactionId)
+                                    : evmTransferRouter.resumeBroadcast(message.transactionId)
     void operation
       .then(result => {
         if (debugRequestId) {
@@ -5139,11 +4935,7 @@ const handleRuntimeMessage: Parameters<typeof chrome.runtime.onMessage.addListen
         console.error('[EVM Transfer] Request failed', {
           operation: message.type,
           errorName: error instanceof Error ? error.name : 'UnknownError',
-          ...(message.type === 'GET_EVM_TOKEN_BALANCE'
-            ? {}
-            : {
-                errorMessage: error instanceof Error ? error.message : 'EVM transfer request failed'
-              }),
+          errorMessage: error instanceof Error ? error.message : 'EVM transfer request failed',
           ...(error instanceof EvmRpcError
             ? { rpcErrorCode: error.code, rpcCode: error.rpcCode, rpcMethod: error.rpcMethod }
             : error instanceof EvmTransactionError && error.rpcFailure
@@ -5438,7 +5230,12 @@ const handleRuntimeMessage: Parameters<typeof chrome.runtime.onMessage.addListen
         if (walletLockCleanupPending || !(await credentialSession.hasUnlockSession())) {
           throw new Error('Unlock the wallet to manage Incognito addresses.')
         }
-        if (!complete) return dappExecutionModeCoordinator.readPrivateSetup(scope)
+        if (!complete) {
+          return readAccountIncognitoSetup(
+            scope,
+            resolveEvmNetworkCatalog(DEFAULT_NETWORK, getActiveChainEndpointSettings())
+          )
+        }
 
         const catalog = await accountNetworksCoordinator.readCatalog({
           deriveMissingAddresses: false
@@ -6058,9 +5855,7 @@ const handleRuntimeMessage: Parameters<typeof chrome.runtime.onMessage.addListen
       .then(result => {
         sendResponse({ success: true, ...result })
         // Inventory reconciliation advances the generation and invalidates active portfolio caches.
-        const coordinator = portfolioCoordinator
-        if (!coordinator) return
-        void coordinator.refreshActive().catch(error => {
+        void balanceStore.refreshActive().catch(error => {
           console.warn(
             '[Portfolio] Account inventory refresh failed:',
             error instanceof Error ? error.name : 'UnknownError'
@@ -6166,7 +5961,7 @@ const handleRuntimeMessage: Parameters<typeof chrome.runtime.onMessage.addListen
           void handleAccountSwitched({ refreshPortfolio: false }).catch(error => {
             console.warn('[Background] Account network notification failed:', error)
           })
-          void portfolioCoordinator?.refreshActive().catch(error => {
+          void balanceStore.refreshActive().catch(error => {
             console.warn('[Portfolio] Account network refresh failed:', error)
           })
           return { families }
@@ -6289,7 +6084,12 @@ const handleRuntimeMessage: Parameters<typeof chrome.runtime.onMessage.addListen
   if (message.type === 'RESET_WALLET_DATA') {
     walletCleanupCoordinator
       .reset()
-      .then(() => sendResponse({ success: true }))
+      .then(async () => {
+        await scheduleMultichainRuntimeReload(undefined, true, false).catch(() => {
+          console.warn('[Multichain Runtime] Reload after wallet reset failed')
+        })
+        sendResponse({ success: true })
+      })
       .catch(error =>
         sendResponse({
           error: error instanceof Error ? error.message : 'Wallet reset failed'
@@ -7636,7 +7436,7 @@ async function handleAccountSwitched({
       multichainSessionDAppHandler?.notifyAllSessionsChanged()
     ])
     if (refreshPortfolio) {
-      portfolioCoordinator?.refreshActive(undefined, { automatic: true }).catch(error => {
+      balanceStore.refreshActive(undefined, { automatic: true }).catch(error => {
         console.warn('[Portfolio] Account refresh failed:', error)
       })
     }
@@ -7907,7 +7707,7 @@ async function synchronizeNativeActiveAccount(walletId: string, accountId: strin
     solanaDAppHandler?.notifyAccountsChanged(),
     nearDAppHandler?.notifyAccountsChanged(),
     multichainSessionDAppHandler?.notifyAllSessionsChanged(),
-    portfolioCoordinator?.refreshActive()
+    balanceStore.refreshActive()
   ])
   await chrome.runtime.sendMessage({ type: 'ACCOUNT_CONTEXT_CHANGED' }).catch(() => {})
 }
