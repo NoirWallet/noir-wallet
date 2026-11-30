@@ -9,9 +9,9 @@ import { parseSigningCommandId, type SigningCommandId } from '@/core/keyring/por
 import type {
   RheaSwapNearTransactionBatchPlan,
   RheaSwapNearTransactionBatchReview,
-  RheaSwapService,
   RheaSwapSignedOrderResult
 } from '@/core/services/rhea-swap'
+import type { RheaSwapService } from './rhea-swap-service'
 import {
   isNearWrapSwapSource,
   prependRheaSwapNearWrap

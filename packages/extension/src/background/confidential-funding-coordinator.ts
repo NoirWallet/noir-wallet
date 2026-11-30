@@ -118,7 +118,7 @@ import {
   type ConfidentialPrivateOrder,
   type ConfidentialSession,
   type ConfidentialStatus
-} from './confidential-funding-api'
+} from '@/services/confidential/confidential-funding-api'
 import {
   ConfidentialFundingSigner,
   requireConfidentialPea,

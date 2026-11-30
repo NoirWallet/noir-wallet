@@ -1,6 +1,6 @@
 import { DEFAULT_REQUEST_TIMEOUT_MS } from '@/config/extension'
 import { parseAssetId } from '@/core/chains/registry'
-import { ONE_CLICK_TOKEN_REFRESH_INTERVAL_MS } from '@/core/services/near-intents/one-click-token-catalog'
+import { ONE_CLICK_TOKEN_REFRESH_INTERVAL_MS } from '@/services/swap/one-click-token-catalog'
 import {
   readOneClickPrices,
   type OneClickAssetPriceSourceMapping
@@ -47,6 +47,7 @@ export interface OneClickAssetPriceServiceOptions {
   readonly now?: () => number
   readonly timeoutMs?: number
   readonly maximumResponseBytes?: number
+  readonly readCatalog?: Parameters<typeof readOneClickPrices>[2]['readCatalog']
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -140,7 +141,10 @@ export class OneClickAssetPriceService {
   private readonly options: Required<
     Pick<OneClickAssetPriceServiceOptions, 'now' | 'maximumResponseBytes'>
   > &
-    Pick<OneClickAssetPriceServiceOptions, 'mappings' | 'cache' | 'fetch' | 'timeoutMs'>
+    Pick<
+      OneClickAssetPriceServiceOptions,
+      'mappings' | 'cache' | 'fetch' | 'timeoutMs' | 'readCatalog'
+    >
   private readonly refreshGates = new Map<string, DedupPromise<AssetPriceReadModel>>()
 
   constructor(options: OneClickAssetPriceServiceOptions) {
@@ -203,6 +207,7 @@ export class OneClickAssetPriceService {
       mappings: Object.freeze(mappings),
       cache: options.cache,
       fetch: options.fetch,
+      readCatalog: options.readCatalog,
       now: options.now ?? Date.now,
       timeoutMs: options.timeoutMs,
       maximumResponseBytes
@@ -262,6 +267,7 @@ export class OneClickAssetPriceService {
     try {
       const { resolved, fallbackQuotes } = await readOneClickPrices(mappings, now, {
         fetcher: this.options.fetch,
+        readCatalog: this.options.readCatalog,
         timeoutMs: this.options.timeoutMs,
         maxBytes: this.options.maximumResponseBytes
       })

@@ -2,7 +2,7 @@ import {
   CONFIDENTIAL_SESSION_REQUIRED_ERROR,
   type ExternalShieldDepositScope
 } from '@/core/services/confidential-funding'
-import { ConfidentialFundingApiError } from '@/background/confidential-funding-api'
+import { ConfidentialFundingApiError } from '@/services/confidential/confidential-funding-api'
 import type { ConfidentialFundingCoordinator } from '@/background/confidential-funding-coordinator'
 
 type BalanceErrorCode = 'authorization_required' | 'account_unavailable' | 'balance_unavailable'

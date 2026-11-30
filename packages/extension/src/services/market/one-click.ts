@@ -1,5 +1,5 @@
 import Big from 'big.js'
-import { fetchOneClickTokenCatalog } from '@/core/services/near-intents/one-click-token-catalog'
+import { fetchOneClickTokenCatalog } from '@/services/swap/one-click-token-catalog'
 import { isDeprecatedIntentsToken } from '@/core/services/intents-evm-assets'
 import type { AssetPriceSourceMapping } from '@/core/prices/asset-market-mappings'
 import type { OneClickContractAssetPriceSourceMapping } from '@/core/prices/user-asset-price-mappings'
@@ -62,9 +62,16 @@ function parseSourceTimestamp(value: unknown, now: number): number {
 export async function readOneClickPrices(
   mappings: readonly OneClickAssetPriceSourceMapping[],
   now: number,
-  options: { fetcher?: typeof fetch; timeoutMs?: number; maxBytes: number }
+  options: {
+    fetcher?: typeof fetch
+    timeoutMs?: number
+    maxBytes: number
+    readCatalog?: (options: { maxBytes: number }) => Promise<unknown>
+  }
 ) {
-  const decoded = await fetchOneClickTokenCatalog(options)
+  const decoded = options.readCatalog
+    ? await options.readCatalog({ maxBytes: options.maxBytes })
+    : (await fetchOneClickTokenCatalog(options)).value
   if (!Array.isArray(decoded) || decoded.length > MAXIMUM_TOKEN_COUNT) {
     throw new Error('Invalid asset price response')
   }

@@ -1,9 +1,4 @@
-import {
-  getCachedTokens,
-  hydrateSwapTokenCatalog,
-  parseSwapTokenCatalogResponse,
-  type SwapToken
-} from '@/core/services/intents-api'
+import { parseSwapTokenCatalogResponse, type SwapToken } from '@/core/services/intents-api'
 import {
   ChromeSwapTokenCatalogCacheRepository,
   parseSwapTokenCatalogSnapshot
@@ -18,6 +13,8 @@ import { userEvmAssetsClient } from './user-evm-assets-client'
 const cache = new ChromeSwapTokenCatalogCacheRepository()
 const requests = new DedupPromise<readonly SwapToken[]>()
 const iconListeners = new Set<() => void>()
+const emptyTokens: readonly SwapToken[] = Object.freeze([])
+let catalogTokens = emptyTokens
 let catalogIcons = new Map<string, string>()
 let managedIcons = new Map<string, string>()
 let managedIconsDirty = true
@@ -94,6 +91,7 @@ function onCatalogChanged(
 }
 
 export const swapTokenCatalogClient = Object.freeze({
+  getCachedTokens: (): readonly SwapToken[] => catalogTokens,
   getIcon: (assetId?: string, contractIdentity?: string | null): string | undefined =>
     (contractIdentity ? managedIcons.get(contractIdentity) : undefined) ??
     (assetId ? catalogIcons.get(assetId) : undefined),
@@ -118,17 +116,13 @@ export const swapTokenCatalogClient = Object.freeze({
     }
   },
   readCached: async (): Promise<readonly SwapToken[]> => {
-    const memory = getCachedTokens()
-    if (memory.length > 0) {
-      rememberIcons(memory)
-      return Object.freeze([...memory])
-    }
+    if (catalogTokens.length > 0) return catalogTokens
     const snapshot = await cache.readFresh()
-    if (snapshot) {
-      hydrateSwapTokenCatalog(snapshot.tokens, snapshot.fetchedAt)
+    if (snapshot && catalogTokens.length === 0) {
+      catalogTokens = snapshot.tokens
       rememberIcons(snapshot.tokens)
     }
-    return snapshot?.tokens ?? Object.freeze([])
+    return catalogTokens
   },
 
   refresh: (): Promise<readonly SwapToken[]> =>
@@ -136,8 +130,8 @@ export const swapTokenCatalogClient = Object.freeze({
       try {
         const response = await chrome.runtime.sendMessage({ type: 'GET_SWAP_TOKEN_CATALOG' })
         if (!response || response.error) throw new Error('Token list is temporarily unavailable')
-        const tokens = parseSwapTokenCatalogResponse(response.result)
-        hydrateSwapTokenCatalog(tokens, Date.now())
+        const tokens = Object.freeze(parseSwapTokenCatalogResponse(response.result))
+        catalogTokens = tokens
         rememberIcons(tokens)
         return tokens
       } catch (error) {

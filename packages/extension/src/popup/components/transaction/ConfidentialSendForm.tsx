@@ -3,7 +3,6 @@ import type { PortfolioReadModel, PortfolioAssetView } from '@/core/portfolio'
 import nearLogo from '@/images/figma-near-confidential.svg'
 import { resolveEvmChainIconAlias } from '@/config/icons'
 import type { IntentsManagedAsset } from '@/core/services/intents-managed-assets'
-import { getCachedTokens, type SwapToken } from '@/core/services/intents-api'
 import type { ConfidentialFundingReview } from '@/core/services/confidential-funding'
 import { formatBaseUnitAmount, formatBaseUnitDecimalAmount } from '@/lib/number-format'
 import { classifyError } from '@/lib/errors'
@@ -160,9 +159,9 @@ export function ConfidentialSendForm({
   activeRef.current = active
   const formRef = useRef<HTMLDivElement>(null)
   const mounted = useRef(false)
-  const [catalogTokens, setCatalogTokens] = useState<readonly SwapToken[]>(getCachedTokens)
+  const [catalogTokens, setCatalogTokens] = useState(swapTokenCatalogClient.getCachedTokens)
   const [managedAssets, setManagedAssets] = useState<readonly IntentsManagedAsset[]>(() =>
-    resolveManagedIntentsCatalog(getCachedTokens())
+    resolveManagedIntentsCatalog(swapTokenCatalogClient.getCachedTokens())
   )
   const [catalogSettled, setCatalogSettled] = useState(false)
   const [routeSelection, setRouteSelection] = useState({

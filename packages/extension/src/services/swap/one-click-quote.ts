@@ -1,5 +1,5 @@
 import type { IntentsAppFee, NoirIntentsReferral } from '@/config/intents'
-import type { OneClickViewer } from './one-click-order'
+import type { OneClickViewer } from '@/core/services/near-intents/one-click-order'
 
 export interface OneClickQuoteRequest {
   readonly dry: boolean

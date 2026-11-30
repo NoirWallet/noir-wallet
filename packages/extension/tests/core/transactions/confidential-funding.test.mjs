@@ -4,10 +4,13 @@ import { privateKeyToAccount } from 'viem/accounts'
 import {
   ConfidentialFundingApi,
   parseConfidentialOneClickStatus
-} from '../../../src/background/confidential-funding-api.ts'
+} from '../../../src/services/confidential/confidential-funding-api.ts'
 import { ConfidentialFundingCoordinator } from '../../../src/background/confidential-funding-coordinator.ts'
 import { ConfidentialFundingSigner } from '../../../src/background/confidential-funding-signer.ts'
-import { createBackgroundConfidentialFundingCoordinator } from '../../../src/background/confidential-funding.ts'
+import {
+  createBackgroundConfidentialFundingApi,
+  createBackgroundConfidentialFundingCoordinator
+} from '../../../src/background/confidential-funding.ts'
 import { userEvmAssetToDefinition } from '../../../src/core/chains/user-assets/user-evm-asset.ts'
 import { getActiveChainEndpointSettings } from '../../../src/core/chains/chain-endpoint-settings.ts'
 import { InMemoryTransactionRepository } from '../../../src/infrastructure/persistence/repositories/in-memory-transaction-repository.ts'
@@ -1517,7 +1520,11 @@ test.describe('confidential funding safety rules', () => {
       })
     }
     try {
-      const api = new ConfidentialFundingApi(apiConfig, 'https://near.example.test', 'swap-jwt')
+      const api = createBackgroundConfidentialFundingApi(
+        apiConfig,
+        'https://near.example.test',
+        'swap-jwt'
+      )
       const cluster = {
         referral: 'noir_send',
         originAsset: 'nep141:eth.omft.near',

@@ -3,7 +3,7 @@ import { it } from 'node:test'
 import {
   normalizeCrossChainToTokenList,
   normalizeFromTokenList
-} from '../../../src/core/services/rhea-swap/rhea-swap-catalog-client.ts'
+} from '../../../src/services/swap/rhea-swap-token-catalog.ts'
 import { serializeQuoteRequest } from '../../../src/core/services/rhea-swap/rhea-swap-protocol.ts'
 import {
   parseRheaSwapQuoteRequest,
@@ -24,7 +24,7 @@ import { resolveSwapTokenSelection } from '../../../src/popup/services/swap-toke
 import {
   MemoryRheaSwapQuoteSessionStore,
   RheaSwapService
-} from '../../../src/core/services/rhea-swap/rhea-swap-service.ts'
+} from '../../../src/background/rhea-swap-service.ts'
 
 const zcashCatalogRow = Object.freeze({
   assetId: 'zec:mainnet:native',

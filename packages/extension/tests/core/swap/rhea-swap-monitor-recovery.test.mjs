@@ -23,7 +23,7 @@ import { resolveRheaSwapDestinationIdentity } from '../../../src/popup/services/
 import {
   MemoryRheaSwapQuoteSessionStore,
   RheaSwapService
-} from '../../../src/core/services/rhea-swap/rhea-swap-service.ts'
+} from '../../../src/background/rhea-swap-service.ts'
 
 const protocolUsdc = 'nep141:arb-0xaf88d065e77c8cc2239327c5edb3a432268e5831.omft.near'
 const canonicalUsdc = 'eip155:42161/erc20:0xaf88d065e77c8cc2239327c5edb3a432268e5831'

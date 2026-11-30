@@ -48,8 +48,8 @@ import {
   getRheaSwapMinimumAmountMessage,
   getSafeRheaSwapRuntimeErrorMessage
 } from '../../../src/core/services/rhea-swap/rhea-swap-error.ts'
-import { createRheaSwapFetch } from '../../../src/core/services/rhea-swap/rhea-swap-fetch.ts'
-import { RheaSwapApi } from '../../../src/core/services/rhea-swap/rhea-swap-api.ts'
+import { createRheaSwapFetch } from '../../../src/services/swap/rhea-swap-fetch.ts'
+import { RheaSwapApi } from '../../../src/services/swap/rhea-swap-api.ts'
 import { classifyError } from '../../../src/lib/errors.ts'
 import { selectSwapFeeEstimate } from '../../../src/lib/swap-fee.ts'
 import {

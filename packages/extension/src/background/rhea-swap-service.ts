@@ -16,7 +16,7 @@ import {
   type SwapReportRequestRaw,
   type SwapQuoteDataRaw,
   type SwapTokenListItem
-} from './rhea-swap-protocol'
+} from '@/core/services/rhea-swap/rhea-swap-protocol'
 import {
   RHEA_SWAP_CHAIN_CATALOG,
   isEvmNativeQuoteAddress,
@@ -34,12 +34,16 @@ import {
   type RheaSwapNearTransactionBatchPlan,
   type RheaSwapSubmissionView,
   type RheaSwapToken,
+  type RheaSwapCatalogResult,
   type PrivateQuotePurpose
-} from './rhea-swap-model'
+} from '@/core/services/rhea-swap/rhea-swap-model'
 import { isDeprecatedIntentsToken } from '@/core/services/intents-evm-assets'
 import { isRheaIntentsRoute } from '@/core/transactions/domain/protocol'
-import { readRheaDestinationHash } from './rhea-order-status'
-import { getRheaSwapQuoteDeadline, isRheaSwapQuoteFresh } from './rhea-swap-quote-validity'
+import { readRheaDestinationHash } from '@/core/services/rhea-swap/rhea-order-status'
+import {
+  getRheaSwapQuoteDeadline,
+  isRheaSwapQuoteFresh
+} from '@/core/services/rhea-swap/rhea-swap-quote-validity'
 import { DedupPromise, SerialTaskQueue } from '@/lib/async-utils'
 
 const MAXIMUM_SESSION_RECORDS = 16
@@ -165,11 +169,6 @@ export type RheaSwapProtocolClient = Pick<
       'getPublicConfidentialTransferStatus'
     >
   >
-
-export interface RheaSwapCatalogResult {
-  readonly tokens: readonly RheaSwapToken[]
-  readonly failedChainIds: readonly number[]
-}
 
 export class RheaSwapService {
   private readonly now: () => number
