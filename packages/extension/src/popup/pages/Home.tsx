@@ -289,15 +289,6 @@ export function Home() {
   const homeTabs = useRef<HTMLDivElement>(null)
   const enabledIncognito = useSettingsStore(state => state.incognitoCardScopes[modeScopeKey])
   const enableIncognitoCard = useSettingsStore(state => state.enableIncognitoCard)
-  const hasIncognitoHoldings = useMemo(
-    () =>
-      multichainPortfolio?.scope.keyDomainId === effectiveWalletId &&
-      multichainPortfolio.scope.accountId === effectiveAccountId &&
-      multichainPortfolio.assets.some(
-        asset => BigInt(getAssetDomainRaw(asset, 'private') ?? '0') > 0n
-      ),
-    [multichainPortfolio, effectiveWalletId, effectiveAccountId]
-  )
   const supportsIncognito = Boolean(
     storageV2Account && supportsEvmPrivateExecution(storageV2Account.walletSource)
   )
@@ -314,7 +305,7 @@ export function Home() {
     effectiveAccountId,
     supportsIncognito && Boolean(hasIncognitoNetwork) && !accountContextChanging
   )
-  const existingIncognito = hasIncognitoHoldings || incognitoSetup.status === 'complete'
+  const existingIncognito = incognitoSetup.status === 'complete'
   useEffect(() => {
     if (existingIncognito && effectiveWalletId && effectiveAccountId && !accountContextChanging) {
       enableIncognitoCard(modeScopeKey)
