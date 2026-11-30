@@ -592,10 +592,6 @@ function isExclusiveRpc(method: string): boolean {
   return EXCLUSIVE_WAIT_BATCH_METHODS.has(method) || method === 'wallet.persistDb'
 }
 
-// `message.sign` (including the `ping` identity probe) is intentionally not a
-// soft read: it signs from keys derived off the seed phrase and never reads
-// sync state, so it goes through the normal worker queue (serialized by
-// runForWallet) and waits for any in-flight batch instead of failing SYNC_BUSY.
 function isSoftReadRpc(method: string): boolean {
   return SOFT_READ_RPC_METHODS.has(method)
 }

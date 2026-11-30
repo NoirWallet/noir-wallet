@@ -30,13 +30,18 @@ export async function markWalletNeedsCatchUp(walletId: string, accountId?: strin
   const resolvedAccountId =
     accountId || wallet?.accounts[0]?.id || useWalletStore.getState().currentAccountId
 
-  const scannedHeight = backgroundZcashWalletRuntime.getWalletScannedHeight(walletId)
+  const job = await syncJobStore.get(walletId, network)
+  const status =
+    !job || job.status === 'completed'
+      ? 'paused'
+      : job.status === 'failed'
+        ? 'interrupted'
+        : undefined
 
   await syncJobStore.upsert(walletId, network, {
     accountId: resolvedAccountId || '',
-    status: 'interrupted',
-    resumeOnStartup: true,
-    ...(scannedHeight > 0 ? { lastPersistedHeight: scannedHeight } : {})
+    ...(status === undefined ? {} : { status }),
+    resumeOnStartup: true
   })
 
   logger.log(

@@ -25,7 +25,8 @@ function createSync({
   failPersistAt = 0,
   chainTip = 3000,
   completeWithPendingBalance = false,
-  abortAfterFirstBatch = true
+  abortAfterFirstBatch = true,
+  abortAtHeight
 } = {}) {
   const events = []
   const batchSizes = []
@@ -162,7 +163,7 @@ function createSync({
       const rangeStart = state.scannedHeight + 1
       const rangeEnd = Math.min(rangeStart + batchSize, chainTip + 1)
       state.scannedHeight = rangeEnd - 1
-      state.aborted = abortAfterFirstBatch
+      state.aborted = abortAfterFirstBatch || state.scannedHeight >= (abortAtHeight ?? Infinity)
       return { rangeStart, rangeEnd, journalSize: 32 }
     },
     async replayJournalEntries(_network, _walletId, options) {
@@ -341,8 +342,8 @@ test('a silent near-tip batch retains visible backlog progress until the scan co
   assert.equal(progressUpdates.at(-1).syncProgress, 100)
 })
 
-test('anchors the first scan and saves its completed journal batch when interrupted', async () => {
-  const { state, events, run } = createSync()
+test('pauses the first scan at the durably saved batch', async () => {
+  const { state, events, batchSizes, run } = createSync()
   const result = await run()
 
   assert.equal(result.status, 'partial')
@@ -351,13 +352,14 @@ test('anchors the first scan and saves its completed journal batch when interrup
   assert.ok(events.indexOf('replay-journal') > events.indexOf('end-session'))
   assert.ok(events.lastIndexOf('persist') > events.indexOf('replay-journal'))
   assert.ok(events.indexOf('clear-journal') > events.lastIndexOf('persist'))
-  assert.equal(state.persistedHeight, 1099)
+  assert.deepEqual(batchSizes, [100])
+  assert.equal(state.persistedHeight, 199)
   assert.equal(state.pendingJournal, 0)
   assert.equal(state.aborted, true)
   assert.equal(state.quarantine, null)
-  assert.equal(state.job.status, 'interrupted')
+  assert.equal(state.job.status, 'paused')
   assert.equal(state.sync.isSyncing, false)
-  assert.equal(state.sync.syncProgress, 34)
+  assert.equal(state.sync.syncProgress, 3)
   assert.equal(state.sync.currentHeight, state.persistedHeight)
   assert.equal(state.sync.latestHeight, 3000)
   assert.equal(state.sync.etaMs, null)
@@ -388,7 +390,25 @@ test('preserves the base snapshot and journal if the interrupted checkpoint writ
   assert.equal(state.snapshot, true)
   assert.equal(events.includes('clear-journal'), false)
   assert.equal(events.includes('mark-dirty'), true)
+  assert.equal(state.job.status, 'interrupted')
+  assert.equal(state.job.lastPersistedHeight, state.persistedHeight)
   assert.equal(state.quarantine, null)
+})
+
+test('resumes from the latest periodic snapshot if saving on pause fails', async () => {
+  const { state, run } = createSync({
+    snapshot: true,
+    failPersistAt: 2,
+    abortAfterFirstBatch: false,
+    abortAtHeight: 1199
+  })
+
+  assert.equal((await run()).status, 'partial')
+  assert.equal(state.persistedHeight, 1099)
+  assert.equal(state.pendingJournal, 1)
+  assert.equal(state.job.status, 'interrupted')
+  assert.equal(state.job.lastPersistedHeight, state.persistedHeight)
+  assert.equal(state.sync.currentHeight, state.persistedHeight)
 })
 
 test('does not manufacture a base snapshot for an existing unanchored journal', async () => {

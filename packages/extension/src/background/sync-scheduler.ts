@@ -426,18 +426,18 @@ export class SyncScheduler {
     }
     await chrome.storage.local.set({ sync_jobs: jobs })
 
-    const interruptedJobs = await syncJobStore.getInterrupted(network)
-    if (interruptedJobs.length === 0) return
+    const resumableJobs = await syncJobStore.getResumable(network)
+    if (resumableJobs.length === 0) return
 
     const activeWalletIds = new Set(wallets.map(w => w.id))
-    for (const job of interruptedJobs) {
+    for (const job of resumableJobs) {
       if (!activeWalletIds.has(job.walletId)) {
         await syncJobStore.remove(job.walletId, network).catch(() => {})
         logger.log(`Removed orphaned sync job for deleted wallet`, job.walletId)
       }
     }
 
-    const remaining = (await syncJobStore.getInterrupted(network)).filter(
+    const remaining = resumableJobs.filter(
       j => activeWalletIds.has(j.walletId) && isZcashSyncEnabled(j.walletId)
     )
     if (remaining.length === 0) return
@@ -893,15 +893,15 @@ export class SyncScheduler {
         const fgWalletId = this.foregroundWalletId || currentWalletId
         if (walletId === fgWalletId) {
           await backgroundZcashWalletRuntime
-            .refreshBalances(
-              walletId,
-              true,
-              routine ? { localOnly: true, canApply: () => !signal.aborted } : undefined
-            )
+            .refreshBalances(walletId, true, {
+              ...(routine ? { localOnly: true } : {}),
+              signal,
+              canApply: () => !signal.aborted
+            })
             .catch(() => {})
           if (this.yieldToTxPause(routine) || signal.aborted) return syncResult.status
           await backgroundZcashWalletRuntime
-            .refreshWalletTransactionHistoriesFromWasm(walletId, routine ? signal : undefined)
+            .refreshWalletTransactionHistoriesFromWasm(walletId, { signal, localOnly: routine })
             .catch(() => {})
         }
       }
@@ -1001,12 +1001,18 @@ export async function withTxSyncPause<T>(
   operation: () => Promise<T>,
   timeoutMs = WALLET_CONFIG.SYNC.MAX_BLOCKING_WAIT_MS
 ): Promise<T> {
-  syncScheduler.pauseForTx()
-  try {
+  return withSyncPriority(async () => {
     const idle = walletId
       ? await syncScheduler.waitForWalletSyncIdle(walletId, timeoutMs)
       : await syncScheduler.waitForActiveSyncIdle(timeoutMs)
     if (!idle) throw new WalletSyncNotIdleError()
+    return operation()
+  })
+}
+
+export async function withSyncPriority<T>(operation: () => Promise<T>): Promise<T> {
+  syncScheduler.pauseForTx()
+  try {
     return await operation()
   } finally {
     syncScheduler.resumeAfterTx()
