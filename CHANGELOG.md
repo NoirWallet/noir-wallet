@@ -4,6 +4,7 @@ All notable user-facing changes to Noir Wallet are documented in this file.
 
 ## [2.1.4]
 
+- Load supported Swap token lists and icons from R2 while continuing to use live quotes.
 - Automatically recover NEAR Confidential Shield balances on Home after importing a software wallet.
 - Open Zcash settings from Account Details to see the account's birthday date and block height.
 

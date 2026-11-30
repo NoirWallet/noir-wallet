@@ -1,3 +1,4 @@
+import { RHEA_CATALOG_BASE_URL } from '@/config/intents'
 import { readBoundedResponseText } from '@/lib/fetch-utils'
 import { createRheaSwapFetch } from './rhea-swap-fetch'
 import {
@@ -77,16 +78,14 @@ export class RheaSwapApi {
   }
 
   fromTokens(chainId: number, signal?: AbortSignal): Promise<unknown> {
-    return this.request('/get_chain_prices', 'tokens', 'GET', {
-      query: { chain: chainId },
+    return this.request(`/get_chain_prices/${chainId}.json`, 'tokens', 'GET', {
       signal,
       retryable: true
     })
   }
 
   crossChainToTokens(chainId: number, signal?: AbortSignal): Promise<unknown> {
-    return this.request('/api/swap/supported_to_tokens', 'tokens', 'GET', {
-      query: { chain: chainId },
+    return this.request(`/supported_to_tokens/${chainId}.json`, 'tokens', 'GET', {
       signal,
       retryable: true
     })
@@ -105,7 +104,8 @@ export class RheaSwapApi {
     ) {
       throw new RheaSwapHttpError('INVALID_REQUEST', stage, 'Confidential requests require 1Click')
     }
-    const url = new URL(`${this.baseUrl}${path}`)
+    const baseUrl = stage === 'tokens' ? RHEA_CATALOG_BASE_URL : this.baseUrl
+    const url = new URL(`${baseUrl}${path}`)
     for (const [key, value] of Object.entries(options.query ?? {})) {
       if (value !== undefined) url.searchParams.set(key, String(value))
     }
@@ -179,8 +179,11 @@ export class RheaSwapApi {
             method,
             headers: {
               'Content-Type': 'application/json',
-              ...(this.config.apiKey ? { Authorization: `Bearer ${this.config.apiKey}` } : {})
+              ...(stage !== 'tokens' && this.config.apiKey
+                ? { Authorization: `Bearer ${this.config.apiKey}` }
+                : {})
             },
+            ...(stage === 'tokens' ? { credentials: 'omit' } : {}),
             ...(options.body === undefined ? {} : { body: JSON.stringify(options.body) }),
             signal: controller.signal
           })

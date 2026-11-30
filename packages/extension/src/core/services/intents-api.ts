@@ -3,7 +3,7 @@
  */
 
 import {
-  RHEA_TOKEN_ICONS_API,
+  RHEA_CATALOG_BASE_URL,
   NOIR_SWAP_APP_FEES,
   NOIR_SWAP_REFERRAL,
   getConfidentialFundingNetworkConfig
@@ -533,9 +533,10 @@ async function ensureRheaIconsLoaded(tokens: SwapToken[]): Promise<void> {
       while (next < chainsToLoad.length) {
         const chain = chainsToLoad[next++]!
         try {
-          const url = new URL(RHEA_TOKEN_ICONS_API)
-          url.searchParams.set('chains', chain)
-          const response = await fetchWithTimeout(url, { timeoutMs: 8_000 })
+          const url = new URL(
+            `${RHEA_CATALOG_BASE_URL}/get_multichain_lending_tokens_data/${encodeURIComponent(chain)}.json`
+          )
+          const response = await fetchWithTimeout(url, { timeoutMs: 8_000, credentials: 'omit' })
           const icons = parseRheaIconCatalogResponse(await response.json())
           for (const [assetId, icon] of icons) rheaIconMap.set(assetId, icon)
           // A valid empty response is not a transport failure.

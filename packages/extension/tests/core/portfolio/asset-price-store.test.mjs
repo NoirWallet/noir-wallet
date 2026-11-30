@@ -40,20 +40,19 @@ function market(priceUsd, sourceUpdatedAt = NOW) {
   }
 }
 
-test('resolves one valuation per asset without conflating concurrent catalog listings by symbol', () => {
-  const catalog = (assetId, priceUsd, provider, ageMs = 0) => ({
+test('resolves one valuation per asset without conflating catalog listings by symbol', () => {
+  const catalog = (assetId, priceUsd, ageMs = 0) => ({
     assetId,
     priceUsd,
-    provider,
     updatedAt: new Date(NOW - ageMs).toISOString()
   })
-  const protocolOnly = catalogPriceAssetId('rhea', 'foreign-eth')
+  const protocolOnly = catalogPriceAssetId('confidential', 'foreign-eth')
   const observations = [
-    catalog(ETH, '200', 'confidential'),
-    catalog(BASE_ETH, '160', 'rhea'),
-    catalog(BASE_ETH, '158', 'confidential'),
-    catalog(protocolOnly, '20', 'rhea'),
-    catalog(BASE_ETH, '5', 'rhea', ASSET_PRICE_EXPIRES_MS + 1)
+    catalog(ETH, '200'),
+    catalog(BASE_ETH, '158'),
+    catalog(BASE_ETH, '160', 1000),
+    catalog(protocolOnly, '20'),
+    catalog(BASE_ETH, '5', ASSET_PRICE_EXPIRES_MS + 1)
   ]
   const current = resolveAssetPriceSnapshot(market('190'), observations, NOW)
   expect(findAssetPrice(current, ETH)?.priceUsd).toBe('190')
@@ -72,9 +71,8 @@ test('resolves one valuation per asset without conflating concurrent catalog lis
 
 test('bounds catalog quotes by newest observation and marks expired or omitted prices missing', () => {
   const catalog = (tokenId, timestamp) => ({
-    assetId: catalogPriceAssetId('rhea', tokenId),
+    assetId: catalogPriceAssetId('confidential', tokenId),
     priceUsd: '20',
-    provider: 'rhea',
     updatedAt: new Date(timestamp).toISOString()
   })
   const expired = catalog('expired', NOW - ASSET_PRICE_EXPIRES_MS - 1)

@@ -41,10 +41,6 @@ import {
   createBackgroundAssetMarketHistoryService,
   createBackgroundAssetPriceService
 } from '@/store/price/sources'
-import {
-  getBackgroundRheaCatalogPriceTokens,
-  setRheaCatalogPriceListener
-} from '@/background/rhea-swap'
 import { setIntentsCatalogPriceListener } from '@/background/swap-token-catalog'
 
 interface AssetPriceSources {
@@ -81,7 +77,6 @@ interface CatalogPriceObservation {
   readonly assetId: string
   readonly priceUsd: string | number
   readonly updatedAt: string
-  readonly provider: 'rhea' | 'confidential'
 }
 
 function agePrimaryQuote(quote: AssetPriceQuote, now: number): AssetPriceQuote | null {
@@ -142,20 +137,12 @@ export function resolveAssetPriceSnapshot(
       continue
     }
     const current = candidates.get(assetId)
-    if (
-      current &&
-      (current.sourceUpdatedAt > updatedAt ||
-        (current.sourceUpdatedAt === updatedAt && observation.provider !== 'confidential'))
-    )
-      continue
+    if (current && current.sourceUpdatedAt > updatedAt) continue
     candidates.set(
       assetId,
       Object.freeze({
         assetId,
-        source:
-          observation.provider === 'confidential'
-            ? ASSET_PRICE_QUOTE_SOURCES.confidentialCatalog
-            : ASSET_PRICE_QUOTE_SOURCES.swapCatalog,
+        source: ASSET_PRICE_QUOTE_SOURCES.confidentialCatalog,
         priceUsd,
         sourceUpdatedAt: updatedAt,
         fetchedAt: updatedAt,
@@ -433,22 +420,11 @@ export function createBackgroundAssetPriceStore(network: Network): AssetPriceSto
   if (network !== 'mainnet') return new AssetPriceStore(network)
   return new AssetPriceStore(network, {
     readCatalog: () =>
-      (
-        [
-          ['confidential', getCachedTokens()],
-          ['rhea', getBackgroundRheaCatalogPriceTokens()]
-        ] as const
-      ).flatMap(([provider, tokens]) =>
-        tokens.map(token => ({
-          assetId: resolveCatalogPriceAssetId(token, network, provider),
-          provider,
-          priceUsd: token.price,
-          updatedAt: token.priceUpdatedAt
-        }))
-      ),
-    subscribeCatalog: listener => {
-      setRheaCatalogPriceListener(listener)
-      setIntentsCatalogPriceListener(listener)
-    }
+      getCachedTokens().map(token => ({
+        assetId: resolveCatalogPriceAssetId(token, network, 'confidential'),
+        priceUsd: token.price,
+        updatedAt: token.priceUpdatedAt
+      })),
+    subscribeCatalog: setIntentsCatalogPriceListener
   })
 }
