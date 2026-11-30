@@ -57,7 +57,7 @@ import {
 } from '@/popup/services/chain-explorer'
 import { useNavigate } from '@/popup/provider/Router'
 import { useActiveAccountNetworks } from '@/popup/hooks/useActiveAccountNetworks'
-import { useDAppExecutionMode } from '@/popup/hooks/useDAppExecutionMode'
+import { useIncognitoSetup } from '@/popup/hooks/useIncognitoSetup'
 import { useLendingMarketRate } from '@/popup/hooks/useLendingMarketRate'
 import { BalanceSkeleton, ListSkeleton, Skeleton } from '@/popup/components/ui/skeleton'
 import { useWalletAssets } from '@/popup/hooks/useWalletAssets'
@@ -79,11 +79,7 @@ import { buildShieldActionPath, SHIELD_ACTIONS } from '@/popup/services/shield-a
 import { shieldFundsPath, type ShieldFundsDirection } from '@/popup/services/shield-funds-route'
 import { canSwapNativeShieldZec } from '@/popup/services/shield-swap-zec-sources'
 import type { KeySource } from '@/types/wallet'
-import {
-  getAssetDomainRaw,
-  type AssetDomain,
-  type ShieldProvider
-} from '@/popup/services/asset-domains'
+import type { AssetDomain, ShieldProvider } from '@/popup/services/asset-domains'
 
 const DETAIL_MODES: readonly { value: AssetDomain; label: string }[] = [
   { value: 'all', label: 'Total' },
@@ -297,18 +293,15 @@ export function AssetDetail() {
     : null
   const modeScopeKey = JSON.stringify([currentNetwork, effectiveWalletId, effectiveAccountId])
   const enabledIncognito = useSettingsStore(state => state.incognitoCardScopes[modeScopeKey])
-  const { state: executionMode } = useDAppExecutionMode(
-    chain?.chain.family === 'evm' && !enabledIncognito && !accountContextChanging,
+  const { status: incognitoStatus } = useIncognitoSetup(
+    currentNetwork,
     effectiveWalletId,
     effectiveAccountId,
-    currentNetwork
+    !accountContextChanging &&
+      supportsEvmPrivateExecution(storageV2Account?.walletSource) &&
+      Boolean(storageV2Account?.networks.some(network => network.chain.family === 'evm'))
   )
-  const showIncognito =
-    enabledIncognito ||
-    executionMode?.privateSetupCompleted ||
-    visibleModel?.assets.some(
-      candidate => BigInt(getAssetDomainRaw(candidate, 'private') ?? '0') > 0n
-    )
+  const showIncognito = enabledIncognito || incognitoStatus === 'complete'
   const detailModes = DETAIL_MODES.filter(mode => mode.value !== 'private' || showIncognito)
   const requestedDomain = searchParams.get('domain')
   const initialDomain =
