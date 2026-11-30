@@ -7,13 +7,17 @@ import { needsShieldHardwareTab, openShieldHardwareTab } from '@/popup/services/
 
 type BalanceScope = Readonly<{ network: Network; keyDomainId: string; accountId: string }>
 
+const INITIAL_RETRY_DELAYS_MS = [2000, 4000, 8000]
+const BACKGROUND_RETRY_DELAY_MS = 30_000
+
 export function useShieldBalances({
   active,
   enabled,
   scopeKey,
   scope,
   hardware,
-  authorizationPath
+  authorizationPath,
+  retryInBackground = false
 }: Readonly<{
   active: boolean
   enabled: boolean
@@ -21,6 +25,7 @@ export function useShieldBalances({
   scope: BalanceScope | null
   hardware: boolean
   authorizationPath?: string
+  retryInBackground?: boolean
 }>) {
   const { pathname, search } = useLocation()
   const connectPath = authorizationPath ?? `${pathname}${search}`
@@ -71,6 +76,7 @@ export function useShieldBalances({
     [freshAssets]
   )
   const autoRecovering = active && enabled && autoRecoveringKey === lifecycleKey && !balances
+  const canStartRecovery = settled || autoAttemptedKey.current === lifecycleKey
 
   useEffect(() => {
     setConnecting(false)
@@ -96,22 +102,22 @@ export function useShieldBalances({
       force = true,
       authorize = !hardware || lastErrorCode.current === 'authorization_required',
       notifyPortfolio = true,
-      automatic = false
+      attemptMode: 'manual' | 'automatic' | 'background' = 'manual'
     ): Promise<boolean> => {
       if (!scope || !enabled || !active) return Promise.resolve(false)
-      if (!automatic) cancelAutoRecovery.current?.()
+      if (attemptMode === 'manual') cancelAutoRecovery.current?.()
       if (!force && balances) return Promise.resolve(true)
       const requestKey = JSON.stringify([lifecycleKey, authorize, notifyPortfolio])
       if (inFlight.current?.key === requestKey) return inFlight.current.promise
       const operationId = ++activeRequest.current
       const request = (async () => {
-        setConnecting(true)
+        if (attemptMode !== 'background') setConnecting(true)
         try {
           if (authorize && needsShieldHardwareTab(hardware)) {
             await openShieldHardwareTab(connectPath)
             return false
           }
-          setFailure(null)
+          if (attemptMode !== 'background') setFailure(null)
           lastErrorCode.current = null
           const refreshed = await refreshSource({
             source: 'near-confidential',
@@ -121,6 +127,13 @@ export function useShieldBalances({
           if (!refreshed) {
             throw new Error('Shield balance unavailable')
           }
+          if (
+            attemptMode === 'background' &&
+            currentKey.current === lifecycleKey &&
+            currentActive.current &&
+            activeRequest.current === operationId
+          )
+            setFailure(null)
           return true
         } catch (cause) {
           const code =
@@ -174,11 +187,12 @@ export function useShieldBalances({
   )
 
   useEffect(() => {
+    if (retryInBackground && balances) autoAttemptedKey.current = null
     if (
       !active ||
       !enabled ||
       !scope ||
-      !settled ||
+      !canStartRecovery ||
       balances ||
       autoAttemptedKey.current === lifecycleKey
     )
@@ -187,7 +201,7 @@ export function useShieldBalances({
     let cancelled = false
     let started = false
     let retryTimer: number | null = null
-    let retries = 0
+    let initialRetries = 0
     const stop = () => {
       cancelled = true
       if (!started && autoAttemptedKey.current === lifecycleKey) autoAttemptedKey.current = null
@@ -196,30 +210,44 @@ export function useShieldBalances({
       setAutoRecoveringKey(current => (current === lifecycleKey ? null : current))
     }
     cancelAutoRecovery.current = stop
-    const attempt = async (authorize: boolean) => {
-      const success = await refreshBalances(false, authorize, true, true)
+    const attempt = async (mode: 'automatic' | 'background') => {
+      const authorize =
+        !hardware && (initialRetries === 0 || lastErrorCode.current === 'authorization_required')
+      const success = await refreshBalances(false, authorize, true, mode)
       if (cancelled) return
-      if (success || lastErrorCode.current !== 'balance_unavailable' || retries >= 3) {
+      const retryable =
+        lastErrorCode.current === 'balance_unavailable' ||
+        (retryInBackground && !hardware && lastErrorCode.current === 'authorization_required')
+      const initialDelay = INITIAL_RETRY_DELAYS_MS[initialRetries]
+      const delay = initialDelay ?? (retryInBackground ? BACKGROUND_RETRY_DELAY_MS : undefined)
+      if (success || !retryable || delay === undefined) {
         stop()
         return
       }
-      retries += 1
-      retryTimer = window.setTimeout(
-        () => {
-          retryTimer = null
-          void attempt(false)
-        },
-        2000 * 2 ** (retries - 1)
-      )
+      if (initialDelay !== undefined) initialRetries += 1
+      else setAutoRecoveringKey(null)
+      retryTimer = window.setTimeout(() => {
+        retryTimer = null
+        void attempt(initialDelay === undefined ? 'background' : 'automatic')
+      }, delay)
     }
     queueMicrotask(() => {
       if (cancelled) return
       started = true
       setAutoRecoveringKey(lifecycleKey)
-      void attempt(!hardware)
+      void attempt('automatic')
     })
     return stop
-  }, [active, enabled, hardware, settled, Boolean(balances), lifecycleKey, refreshBalances])
+  }, [
+    active,
+    enabled,
+    hardware,
+    canStartRecovery,
+    Boolean(balances),
+    lifecycleKey,
+    refreshBalances,
+    retryInBackground
+  ])
 
   const currentFailure =
     active && enabled && !autoRecovering && failure?.key === lifecycleKey ? failure : null
