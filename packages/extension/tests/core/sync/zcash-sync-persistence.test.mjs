@@ -38,7 +38,7 @@ function createSync({
     pendingBalance: false,
     quarantine: null,
     job: null,
-    sync: { isSyncing: false },
+    sync: { isSyncing: false, syncProgress: 0, currentHeight: 0, latestHeight: 0 },
     persistCalls: 0
   }
   const wallet = { id: 'wallet', accounts: [{ id: 'account', birthdayHeight: 100 }] }
@@ -241,7 +241,26 @@ test('a routine background scan advances the persisted height without showing pr
   const result = await run({ priority: 'background' })
   assert.equal(result.status, 'completed', JSON.stringify(result))
   assert.equal(state.persistedHeight, 104)
-  assert.equal(progressUpdates.some(update => update.isSyncing === true), false)
+  assert.equal(progressUpdates[0].syncProgress, 100)
+  assert.equal(
+    progressUpdates.some(update => update.isSyncing === true),
+    false
+  )
+})
+
+test('a silent near-tip batch retains visible backlog progress until the scan completes', async () => {
+  const { run, state, progressUpdates } = createSync({
+    snapshot: true,
+    chainTip: 104,
+    abortAfterFirstBatch: false
+  })
+  Object.assign(state.sync, { syncProgress: 99, currentHeight: 99, latestHeight: 104 })
+
+  assert.equal((await run({ priority: 'background' })).status, 'completed')
+  assert.equal(progressUpdates[0].isSyncing, false)
+  assert.equal(progressUpdates[0].syncProgress, 99)
+  assert.equal(progressUpdates.at(-1).currentHeight, 104)
+  assert.equal(progressUpdates.at(-1).syncProgress, 100)
 })
 
 test('anchors the first scan and saves its completed journal batch when interrupted', async () => {
@@ -259,6 +278,11 @@ test('anchors the first scan and saves its completed journal batch when interrup
   assert.equal(state.aborted, true)
   assert.equal(state.quarantine, null)
   assert.equal(state.job.status, 'interrupted')
+  assert.equal(state.sync.isSyncing, false)
+  assert.equal(state.sync.syncProgress, 34)
+  assert.equal(state.sync.currentHeight, state.persistedHeight)
+  assert.equal(state.sync.latestHeight, 3000)
+  assert.equal(state.sync.etaMs, null)
   assert.equal(events.includes('mark-dirty'), false)
 })
 
@@ -282,6 +306,7 @@ test('preserves the base snapshot and journal if the interrupted checkpoint writ
   assert.equal(result.status, 'partial')
   assert.equal(state.persistedHeight, 99)
   assert.equal(state.pendingJournal, 1)
+  assert.equal(state.sync.currentHeight, state.persistedHeight)
   assert.equal(state.snapshot, true)
   assert.equal(events.includes('clear-journal'), false)
   assert.equal(events.includes('mark-dirty'), true)

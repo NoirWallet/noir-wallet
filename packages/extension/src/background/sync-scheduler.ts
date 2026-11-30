@@ -112,20 +112,19 @@ export class SyncScheduler {
       }
     }
     const key = getWalletSyncKey(targetWalletId ?? undefined)
-    const cached = this.syncStates.get(key) || { isSyncing: false, syncProgress: 0 }
+    const network = backgroundZcashWalletRuntime.getNetwork()
+    const stored = targetWalletId
+      ? useAccountDataStore.getState().getWalletSyncState(network, targetWalletId)
+      : undefined
+    const cached = this.syncStates.get(key) ?? stored
     return {
-      isSyncing: cached.isSyncing ?? false,
-      network: backgroundZcashWalletRuntime.getNetwork(),
-      syncProgress: cached.syncProgress ?? 0,
-      currentHeight: cached.currentHeight ?? 0,
-      latestHeight: cached.latestHeight ?? 0,
-      etaMs: cached.etaMs ?? null,
-      syncReason: targetWalletId
-        ? useAccountDataStore
-            .getState()
-            .getWalletSyncState(backgroundZcashWalletRuntime.getNetwork(), targetWalletId)
-            .syncReason
-        : null,
+      isSyncing: cached?.isSyncing ?? false,
+      network,
+      syncProgress: cached?.syncProgress ?? 0,
+      currentHeight: cached?.currentHeight ?? 0,
+      latestHeight: cached?.latestHeight ?? 0,
+      etaMs: cached?.etaMs ?? null,
+      syncReason: stored?.syncReason ?? null,
       transactionHistoryRefreshFailed:
         targetWalletId && targetAccountId
           ? backgroundZcashWalletRuntime.hasTransactionHistoryRefreshFailure(
@@ -139,11 +138,7 @@ export class SyncScheduler {
         ? {
             balance: useAccountDataStore
               .getState()
-              .getBalance(
-                backgroundZcashWalletRuntime.getNetwork(),
-                targetWalletId,
-                targetAccountId
-              )
+              .getBalance(network, targetWalletId, targetAccountId)
           }
         : {})
     }

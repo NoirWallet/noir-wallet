@@ -757,7 +757,13 @@ export function Home() {
   }
 
   const showZcashSyncStatus = supportsZcash && walletMode === 'public'
-  const showInlineSyncProgress = showZcashSyncStatus && isSyncing
+  const isSyncPaused =
+    !isSyncing &&
+    !syncReason &&
+    syncProgress < 100 &&
+    currentHeight > 0 &&
+    currentHeight < latestHeight
+  const showInlineSyncProgress = showZcashSyncStatus && (isSyncing || isSyncPaused)
   const syncIssue = showZcashSyncStatus && !isSyncing ? getHomeZcashSyncIssue(syncReason) : null
   const quickShield = useHomeQuickShield({
     active: !accountContextChanging,
@@ -1062,6 +1068,7 @@ export function Home() {
               {showInlineSyncProgress && (
                 <ZcashSyncProgress
                   className="shrink-0"
+                  paused={isSyncPaused}
                   syncProgress={syncProgress}
                   currentHeight={currentHeight}
                   latestHeight={latestHeight}

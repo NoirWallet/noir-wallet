@@ -240,6 +240,12 @@ function isNearChainTip(scannedHeight: number, tipHeight: number): boolean {
   return tipHeight - scannedHeight <= WALLET_CONFIG.SYNC.SILENT_SYNC_THRESHOLD_BLOCKS
 }
 
+function getPartialSyncProgress(scannedHeight: number, baseHeight: number, tipHeight: number) {
+  if (tipHeight <= baseHeight) return 0
+  const percent = Math.round(((scannedHeight - baseHeight) / (tipHeight - baseHeight)) * 100)
+  return Math.min(99, Math.max(0, percent))
+}
+
 function isSpendabilityMetadataError(error: unknown): boolean {
   const message = error instanceof Error ? error.message : String(error)
   return message.includes('WALLET_SPENDABILITY_INCONSISTENT')
@@ -4714,6 +4720,10 @@ export class BackgroundZcashWalletRuntime {
       const isSmallSync =
         totalRange <= getSyncBatchSize(totalRange, syncWalletId === this.currentWalletId)
       const showSyncUi = !isSilentSync
+      const hasPreviousProgress =
+        currentSyncState.currentHeight > 0 &&
+        currentSyncState.currentHeight < currentSyncState.latestHeight
+      const silentSyncProgress = hasPreviousProgress ? currentSyncState.syncProgress : 100
 
       if (isSilentSync) {
         logger.log(
@@ -4724,10 +4734,11 @@ export class BackgroundZcashWalletRuntime {
         setSyncState({ isSyncing: false, lastSyncTime: Date.now(), etaMs: null })
         this.updateSyncProgressForWallet(syncWalletId, {
           isSyncing: false,
-          syncProgress: currentSyncState.syncProgress ?? 100,
+          syncProgress: silentSyncProgress,
           currentHeight: fullyScannedHeight,
           latestHeight,
-          etaMs: null
+          etaMs: null,
+          syncReason: currentSyncState.syncReason ?? null
         })
       } else if (showSyncUi) {
         setSyncState({ isSyncing: true, lastSyncTime: Date.now(), etaMs: null })
@@ -4736,7 +4747,7 @@ export class BackgroundZcashWalletRuntime {
       setSyncState({
         currentHeight: initialHeight,
         latestHeight,
-        syncProgress: showSyncUi ? initialProgress : isSilentSync ? 100 : 0,
+        syncProgress: showSyncUi ? initialProgress : silentSyncProgress,
         etaMs: null
       })
       if (showSyncUi) {
@@ -5387,7 +5398,7 @@ export class BackgroundZcashWalletRuntime {
           setSyncState({
             currentHeight: estimatedHeight,
             latestHeight,
-            syncProgress: 100,
+            syncProgress: silentSyncProgress,
             isSyncing: false
           })
         }
@@ -5495,9 +5506,15 @@ export class BackgroundZcashWalletRuntime {
             batchCount
           })
           .catch(() => {})
+        const checkpointHeight = persistedOnAbort ? abortHeight : fullyScannedHeight
         this.updateSyncProgressForWallet(syncWalletId, {
           isSyncing: false,
-          syncProgress: 0
+          syncProgress: isSilentSync
+            ? silentSyncProgress
+            : getPartialSyncProgress(checkpointHeight, syncBase, latestHeight),
+          currentHeight: checkpointHeight,
+          latestHeight,
+          etaMs: null
         })
         return { status: hasScannedBatch ? 'partial' : 'aborted' }
       }
@@ -5534,18 +5551,9 @@ export class BackgroundZcashWalletRuntime {
 
       if (!isActuallyComplete) {
         const partialHeight = Math.max(finalHeight, syncBase)
-        const partialProgress =
-          totalRange > 0
-            ? Math.min(
-                99,
-                Math.max(
-                  0,
-                  Math.round(
-                    ((partialHeight - syncBase) / Math.max(1, finalTargetHeight - syncBase)) * 100
-                  )
-                )
-              )
-            : 0
+        const partialProgress = isSilentSync
+          ? silentSyncProgress
+          : getPartialSyncProgress(partialHeight, syncBase, finalTargetHeight)
         // Wallet was invalidated by an external tx catch-up (markDirty);
         // this is not a real stall - the next foreground sync will recover
         // automatically. Avoid surfacing "Sync paused" to the user.
@@ -5967,13 +5975,7 @@ export class BackgroundZcashWalletRuntime {
           matchedAccount.id
         )
 
-        this.broadcastSyncProgress({
-          isSyncing: false,
-          syncProgress: 100,
-          balance,
-          walletId,
-          accountId: matchedAccount.id
-        })
+        this.broadcastBalanceUpdate(walletId, matchedAccount.id, balance)
       }
 
       if (

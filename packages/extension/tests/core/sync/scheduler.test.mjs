@@ -27,7 +27,7 @@ function loadScheduler(dependencies) {
   return new module.exports.SyncScheduler()
 }
 
-function createSchedulerHarness() {
+function createSchedulerHarness({ storedSyncState } = {}) {
   let quarantine = null
   let hasSession = true
   let initializationCount = 0
@@ -61,7 +61,7 @@ function createSchedulerHarness() {
     '@/store/account-data-store': {
       useAccountDataStore: {
         getState: () => ({
-          getWalletSyncState: () => ({ syncReason: null }),
+          getWalletSyncState: () => storedSyncState ?? { syncReason: null },
           getBalance: () => null,
           setWalletSyncStateFor: (_network, _walletId, state) => syncStates.push(state)
         })
@@ -87,6 +87,37 @@ function createSchedulerHarness() {
     messages
   }
 }
+
+test('returns the persisted checkpoint before the first sync event in a new background session', () => {
+  const storedSyncState = {
+    isSyncing: false,
+    syncProgress: 11,
+    currentHeight: 199,
+    latestHeight: 1000,
+    etaMs: null,
+    syncReason: null
+  }
+  const { scheduler } = createSchedulerHarness({ storedSyncState })
+  assert.deepEqual(scheduler.getSyncState(), {
+    ...storedSyncState,
+    network: 'mainnet',
+    walletId: 'wallet-a',
+    accountId: 'account-a',
+    balance: null,
+    transactionHistoryRefreshFailed: false
+  })
+
+  scheduler.applySyncProgressMessage({
+    network: 'mainnet',
+    walletId: 'wallet-a',
+    isSyncing: false,
+    syncProgress: 100,
+    currentHeight: 1000,
+    latestHeight: 1000
+  })
+  assert.equal(scheduler.getSyncState().currentHeight, 1000)
+  assert.equal(scheduler.getSyncState().syncProgress, 100)
+})
 
 test('sync snapshots keep transaction history refresh failures scoped to the requested account', () => {
   const failures = new Set()
