@@ -2,27 +2,46 @@ import { test } from 'node:test'
 import { expect } from '@playwright/test'
 import { ONE_CLICK_TOKEN_CATALOG_URL } from '../../../src/config/intents.ts'
 
+import { BackgroundSwapTokenCatalog } from '../../../src/background/swap-token-catalog.ts'
 import {
-  fetchQuote,
-  fetchIntentsWalletTokens,
-  fetchSwapTokens,
   evaluateIntentsStatusQuoteBinding,
-  getCachedTokens,
-  INTENTS_SWAP_TOKEN_CATALOG_TTL_MS,
-  parseCoinGeckoIconCatalogResponse,
-  parseQuoteSuccessResponse,
-  parseSwapStatusResponse,
-  parseSwapTokenCatalogResponse,
-  refreshSwapTokenIcons,
-  refreshSwapTokenCatalog
+  parseSwapTokenCatalogResponse
 } from '../../../src/core/services/intents-api.ts'
+import { fetchQuote } from '../../../src/services/swap/one-click-swap-quote.ts'
+import {
+  parseQuoteSuccessResponse,
+  parseSwapStatusResponse
+} from '../../../src/services/swap/one-click-swap-response.ts'
+import { parseCoinGeckoIconCatalogResponse } from '../../../src/services/swap/swap-token-icons.ts'
+
+function installCatalogStorage(testContext) {
+  const original = globalThis.chrome
+  const snapshots = {}
+  globalThis.chrome = {
+    ...original,
+    alarms: { create: async () => {} },
+    storage: {
+      local: {
+        get: async key => ({ [key]: snapshots[key] }),
+        set: async entries => Object.assign(snapshots, structuredClone(entries)),
+        remove: async key => delete snapshots[key]
+      }
+    }
+  }
+  testContext.after(() => {
+    globalThis.chrome = original
+  })
+  return new BackgroundSwapTokenCatalog()
+}
 
 Object.defineProperty(globalThis, '__CONFIDENTIAL_ONE_CLICK_API_URL__', {
   value: '',
   configurable: true
 })
 
-test('Intents token directory stays cached for one hour', async () => {
+test('Intents token directory stays cached for one hour across Background restarts', async context => {
+  const catalog = installCatalogStorage(context)
+  const catalogTtl = 60 * 60 * 1_000
   const originalFetch = globalThis.fetch
   const originalNow = Date.now
   let now = originalNow()
@@ -39,22 +58,28 @@ test('Intents token directory stays cached for one hour', async () => {
   }
   Date.now = () => now
   globalThis.fetch = async input => {
-    expect(String(input)).toBe('https://api.zknoir.com/v1/1click/v0/tokens')
+    if (String(input) !== ONE_CLICK_TOKEN_CATALOG_URL) return Response.json([])
     calls++
     return Response.json([token])
   }
   try {
-    getCachedTokens().splice(0)
-    expect(INTENTS_SWAP_TOKEN_CATALOG_TTL_MS).toBe(60 * 60 * 1_000)
-    await fetchSwapTokens()
-    now += INTENTS_SWAP_TOKEN_CATALOG_TTL_MS - 1
-    await fetchSwapTokens()
+    const [first, parallel, raw] = await Promise.all([
+      catalog.refresh(),
+      catalog.refresh(),
+      catalog.readOneClickCatalog()
+    ])
+    expect(first).toEqual(parallel)
+    expect(raw).toEqual([token])
+    await catalog.refreshIcons()
+    const restarted = new BackgroundSwapTokenCatalog()
+    now += catalogTtl - 1
+    expect(await restarted.refresh()).toEqual(first)
     expect(calls).toBe(1)
     now += 1
-    await fetchSwapTokens()
+    await restarted.refresh()
+    await restarted.refreshIcons()
     expect(calls).toBe(2)
   } finally {
-    getCachedTokens().splice(0)
     Date.now = originalNow
     globalThis.fetch = originalFetch
   }
@@ -290,7 +315,8 @@ test.describe('CoinGecko token icon parsing', () => {
     }
   })
 
-  test('enriches the 1Click catalog from RHEA and one CoinGecko batch', async () => {
+  test('enriches the 1Click catalog from RHEA and one CoinGecko batch', async context => {
+    const catalog = installCatalogStorage(context)
     const originalFetch = globalThis.fetch
     const requestedUrls = []
     const priceUpdatedAt = new Date().toISOString()
@@ -326,8 +352,9 @@ test.describe('CoinGecko token icon parsing', () => {
     }
 
     try {
-      await refreshSwapTokenCatalog()
-      await expect(refreshSwapTokenIcons()).resolves.toEqual([
+      await catalog.refresh()
+      await catalog.refreshIcons()
+      expect(catalog.getCachedTokens()).toEqual([
         { ...token, icon: rheaIcon, coingeckoIcon: coinGeckoIcon }
       ])
       expect(
@@ -336,12 +363,12 @@ test.describe('CoinGecko token icon parsing', () => {
         )
       ).toHaveLength(1)
     } finally {
-      getCachedTokens().splice(0)
       globalThis.fetch = originalFetch
     }
   })
 
-  test('enriches wallet-discovered tokens with CoinGecko icons when RHEA has none', async () => {
+  test('enriches wallet-discovered tokens with CoinGecko icons when RHEA has none', async context => {
+    const catalog = installCatalogStorage(context)
     const originalFetch = globalThis.fetch
     const requestedUrls = []
     const coingeckoIcon = 'https://coin-images.coingecko.com/coins/images/99999/large/new-token.png'
@@ -374,24 +401,25 @@ test.describe('CoinGecko token icon parsing', () => {
     }
 
     try {
-      await fetchIntentsWalletTokens()
-      await refreshSwapTokenIcons()
-      await expect(fetchIntentsWalletTokens()).resolves.toEqual([{ ...token, coingeckoIcon }])
+      await catalog.refresh()
+      await catalog.refreshIcons()
+      expect(await catalog.refresh()).toEqual([{ ...token, coingeckoIcon }])
       expect(
         requestedUrls.some(url => url.endsWith('/get_multichain_lending_tokens_data/near.json'))
       ).toBe(true)
     } finally {
-      getCachedTokens().splice(0)
       globalThis.fetch = originalFetch
     }
   })
 
-  test('isolates RHEA icon failures by chain and preserves the last cached icon', async () => {
+  test('isolates RHEA icon failures by chain and preserves the last cached icon', async context => {
+    const catalog = installCatalogStorage(context)
     const originalFetch = globalThis.fetch
-    const originalConsoleError = console.error
+    const originalNow = Date.now
+    let now = originalNow()
     const requestedUrls = []
     let catalogRequests = 0
-    const priceUpdatedAt = new Date().toISOString()
+    const priceUpdatedAt = new Date(now).toISOString()
     const goodToken = {
       assetId: 'asset:icon-chain-good',
       blockchain: 'icon-chain-good',
@@ -414,7 +442,7 @@ test.describe('CoinGecko token icon parsing', () => {
     }
     const rheaIcon = 'https://assets.rhea.finance/good.png'
 
-    console.error = () => undefined
+    Date.now = () => now
     globalThis.fetch = async input => {
       const url = String(input)
       requestedUrls.push(url)
@@ -435,13 +463,19 @@ test.describe('CoinGecko token icon parsing', () => {
     }
 
     try {
-      await refreshSwapTokenCatalog()
-      await expect(refreshSwapTokenIcons()).resolves.toEqual([
+      await catalog.refresh()
+      await catalog.refreshIcons()
+      expect(catalog.getCachedTokens()).toEqual([
         { ...goodToken, icon: rheaIcon, coingeckoIcon: null },
         { ...unavailableToken, coingeckoIcon: null }
       ])
-      await refreshSwapTokenCatalog()
-      await expect(refreshSwapTokenIcons()).resolves.toEqual([
+      const restarted = new BackgroundSwapTokenCatalog()
+      await restarted.refresh()
+      now += 60_000
+      await restarted.refresh(true)
+      await restarted.refreshIcons()
+      expect(catalogRequests).toBe(2)
+      expect(restarted.getCachedTokens()).toEqual([
         { ...goodToken, icon: rheaIcon, coingeckoIcon: null },
         { ...unavailableToken, coingeckoIcon: null }
       ])
@@ -451,8 +485,7 @@ test.describe('CoinGecko token icon parsing', () => {
         )
       ).toHaveLength(2)
     } finally {
-      getCachedTokens().splice(0)
-      console.error = originalConsoleError
+      Date.now = originalNow
       globalThis.fetch = originalFetch
     }
   })

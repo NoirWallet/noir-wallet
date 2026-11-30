@@ -5,7 +5,7 @@ import {
   getRheaSwapMinimumAmountMessage,
   RheaSwapHttpError,
   type RheaSwapErrorStage
-} from './rhea-swap-error'
+} from '@/core/services/rhea-swap/rhea-swap-error'
 
 const DEFAULT_TIMEOUT_MS = 15_000
 const MAXIMUM_RESPONSE_BYTES = 2 * 1024 * 1024

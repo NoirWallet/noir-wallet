@@ -27,9 +27,9 @@ import {
 import { credentialSession } from './credential-session'
 import type {
   OneClickAccount,
-  OneClickChallenge,
   OneClickTokenScope
 } from '@/core/services/near-intents/one-click-status-client'
+import type { OneClickChallenge } from '@/services/swap/one-click-status-api'
 
 const storage = new IndexedDbStorageV2Repository()
 const evmSigner = new EvmMultichainSigningClient({ credentials: credentialSession })

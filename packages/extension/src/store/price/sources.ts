@@ -262,7 +262,8 @@ export function createBackgroundAssetPriceService(
   fourMeme: FourMemeMarketClient,
   userEvmAssets: readonly AssetDefinitionInput[] = [],
   protocolAssets: readonly AssetDefinitionInput[] = [],
-  protocolPriceMappings: readonly IntentsProtocolAssetPriceMapping[] = []
+  protocolPriceMappings: readonly IntentsProtocolAssetPriceMapping[] = [],
+  readCatalog?: import('./one-click-asset-price-service').OneClickAssetPriceServiceOptions['readCatalog']
 ): BackgroundAssetPriceService {
   const chains = createBuildFeatureGatedChainRegistry(createInitialProductChainRegistry(network))
   const userAssetIds = userEvmAssets.map(
@@ -310,6 +311,7 @@ export function createBackgroundAssetPriceService(
   )
   return new BackgroundAssetPriceService(
     new OneClickAssetPriceService({
+      readCatalog,
       mappings: Object.freeze([...priceMappings.values()]),
       cache: scope.repository(PRICE_CACHE_KEYS.asset, parseAssetPriceCacheSnapshot)
     }),
@@ -357,6 +359,7 @@ export function createBackgroundAssetPriceService(
             ? {}
             : {
                 fallback: new OneClickAssetPriceService({
+                  readCatalog,
                   mappings: oneClickMappings,
                   cache: scope.repository(
                     PRICE_CACHE_KEYS.userAssetOneClick,

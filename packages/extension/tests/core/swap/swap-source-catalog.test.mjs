@@ -6,11 +6,9 @@ import {
   RHEA_SWAP_TOKEN_CATALOG_TTL_MS,
   toRheaSwapToken
 } from '../../../src/core/services/rhea-swap/index.ts'
-import {
-  RheaSwapCatalogClient,
-  normalizeFromTokenList
-} from '../../../src/core/services/rhea-swap/rhea-swap-catalog-client.ts'
-import { RheaSwapApi } from '../../../src/core/services/rhea-swap/rhea-swap-api.ts'
+import { RheaSwapCatalogClient } from '../../../src/core/services/rhea-swap/rhea-swap-catalog-client.ts'
+import { normalizeFromTokenList } from '../../../src/services/swap/rhea-swap-token-catalog.ts'
+import { RheaSwapApi } from '../../../src/services/swap/rhea-swap-api.ts'
 import {
   findSwapTokenInCatalog,
   mergeSelectedSwapSourceCatalog

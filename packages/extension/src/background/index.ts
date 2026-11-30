@@ -431,11 +431,7 @@ import { createBackgroundUserEvmAssetRuntime } from './user-evm-assets'
 import type { SwapToken } from '@/core/services/intents-api'
 import { ASSET_PRICE_ALARM, ASSET_PRICE_PORT } from '@/core/prices/asset-price-channel'
 import { createBackgroundAssetPriceStore } from '@/store/price/background'
-import {
-  readBackgroundSwapCatalog,
-  refreshBackgroundSwapCatalog,
-  SWAP_CATALOG_REFRESH_ALARM
-} from './swap-token-catalog'
+import { backgroundSwapTokenCatalog, SWAP_CATALOG_REFRESH_ALARM } from './swap-token-catalog'
 import {
   resolveManagedIntentsAssets,
   resolveSwapTokenAssetIds
@@ -2301,7 +2297,7 @@ const multichainStartupReady = runtimeNetworkReady.then(async () => {
     })
   }
   if (DEFAULT_NETWORK === 'mainnet') {
-    void refreshBackgroundSwapCatalog().catch(error => {
+    void backgroundSwapTokenCatalog.refresh().catch(error => {
       console.warn(
         '[Intents assets] Startup token catalog prewarm failed:',
         error instanceof Error ? error.name : 'UnknownError'
@@ -2658,7 +2654,7 @@ chrome.alarms.onAlarm.addListener(alarm => {
     .then(() => {
       if (alarm.name === SWAP_CATALOG_REFRESH_ALARM) {
         if (DEFAULT_NETWORK === 'mainnet') {
-          void refreshBackgroundSwapCatalog().catch(() => {})
+          void backgroundSwapTokenCatalog.refresh().catch(() => {})
           void refreshIntentsProtocolAssets().catch(() => {})
         } else {
           void chrome.alarms.clear(SWAP_CATALOG_REFRESH_ALARM)
@@ -4222,7 +4218,8 @@ const handleRuntimeMessage: Parameters<typeof chrome.runtime.onMessage.addListen
   }
 
   if (message.type === 'GET_SWAP_TOKEN_CATALOG') {
-    void readBackgroundSwapCatalog()
+    void backgroundSwapTokenCatalog
+      .read()
       .then(tokens => {
         sendResponse({ result: tokens })
         void refreshIntentsProtocolAssets().catch(() => {})

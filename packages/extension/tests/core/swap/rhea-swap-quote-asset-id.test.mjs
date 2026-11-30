@@ -3,7 +3,7 @@ import { it } from 'node:test'
 import {
   normalizeCrossChainToTokenList,
   normalizeFromTokenList
-} from '../../../src/core/services/rhea-swap/rhea-swap-catalog-client.ts'
+} from '../../../src/services/swap/rhea-swap-token-catalog.ts'
 import { serializeQuoteRequest } from '../../../src/core/services/rhea-swap/rhea-swap-protocol.ts'
 import {
   parseRheaSwapQuoteRequest,

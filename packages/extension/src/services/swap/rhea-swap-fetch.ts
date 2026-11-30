@@ -1,5 +1,8 @@
 import { readBoundedResponseText } from '@/lib/fetch-utils'
-import { getRheaSwapMinimumAmountMessage, RheaSwapHttpError } from './rhea-swap-error'
+import {
+  getRheaSwapMinimumAmountMessage,
+  RheaSwapHttpError
+} from '@/core/services/rhea-swap/rhea-swap-error'
 
 const MAXIMUM_QUOTE_ERROR_BYTES = 64 * 1024
 const PROVIDER_TIMEOUT = /\b(?:timed? out|timeout|deadline exceeded)\b/i

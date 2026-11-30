@@ -1,10 +1,6 @@
-import {
-  getCachedTokens,
-  parseSwapStatusResponse,
-  refreshSwapTokenCatalog,
-  evaluateIntentsStatusQuoteBinding,
-  type SwapStatus
-} from '@/core/services/intents-api'
+import { evaluateIntentsStatusQuoteBinding, type SwapStatus } from '@/core/services/intents-api'
+import { parseSwapStatusResponse } from '@/services/swap/one-click-swap-response'
+import { backgroundSwapTokenCatalog } from './swap-token-catalog'
 import { transactionRecorder } from './transaction-recorder'
 import { zcashTxMonitor } from './zcash-tx-monitor'
 import { formatChainName } from '@/lib/format'
@@ -162,9 +158,9 @@ export class TransactionMonitor {
               ? nativeQuote
               : null
           const destinationToken = nativeSwap
-            ? getCachedTokens().find(
-                token => token.assetId === transaction.quoteBinding?.destinationAsset
-              )
+            ? backgroundSwapTokenCatalog
+                .getCachedTokens()
+                .find(token => token.assetId === transaction.quoteBinding?.destinationAsset)
             : undefined
           const restored = registerIntentsProgress(
             {
@@ -583,16 +579,16 @@ export class TransactionMonitor {
     if (binding.recipientType === 'CONFIDENTIAL_INTENTS' && !actualAmount) return 'unknown'
     if (binding.minAmountOut && actualAmount) {
       const nativeQuote = await readNativeZecIntentsSwapMetadata(binding).catch(() => null)
-      let destinationToken = getCachedTokens().find(
-        token => token.assetId === binding.destinationAsset
-      )
+      let destinationToken = backgroundSwapTokenCatalog
+        .getCachedTokens()
+        .find(token => token.assetId === binding.destinationAsset)
       if (
         !nativeQuote &&
         !destinationToken &&
         binding.provider === 'near-intents' &&
         binding.quoteHandle
       ) {
-        destinationToken = (await refreshSwapTokenCatalog().catch(() => [])).find(
+        destinationToken = (await backgroundSwapTokenCatalog.refresh(true).catch(() => [])).find(
           token => token.assetId === binding.destinationAsset
         )
       }

@@ -7,7 +7,8 @@ import {
 } from '@/config/intents'
 import { parseZcashAddress } from '@/core/address-book/address-book'
 import { getEvmRouteAssetIdentity } from '@/core/chains/cross-chain-asset-group'
-import { fetchSwapTokens, type SwapToken } from '@/core/services/intents-api'
+import type { SwapToken } from '@/core/services/intents-api'
+import { backgroundSwapTokenCatalog } from './swap-token-catalog'
 import { isDeprecatedIntentsToken } from '@/core/services/intents-evm-assets'
 import { confidentialQuoteAppFeeBps } from '@/core/services/confidential-funding'
 import type { OneClickOrder, OneClickViewer } from '@/core/services/near-intents/one-click-order'
@@ -30,7 +31,7 @@ import type {
 import {
   parseConfidentialOneClickStatus,
   type ConfidentialFundingApi
-} from './confidential-funding-api'
+} from '@/services/confidential/confidential-funding-api'
 import type { queryOneClickOrderStatus, resolveZcashOneClickViewer } from './one-click-status'
 
 const ROUTER = 'nearintents'
@@ -81,7 +82,8 @@ export class PublicConfidentialTransfer {
   constructor(
     private readonly api: Pick<ConfidentialFundingApi, 'quote'>,
     private readonly queryStatus: typeof queryOneClickOrderStatus,
-    private readonly getTokens: () => Promise<readonly SwapToken[]> = fetchSwapTokens,
+    private readonly getTokens: () => Promise<readonly SwapToken[]> = () =>
+      backgroundSwapTokenCatalog.refresh().catch(() => []),
     private readonly resolveZcashViewer?: typeof resolveZcashOneClickViewer,
     private readonly resolvePrivateWithdrawRefundAddress?: ResolvePrivateWithdrawRefundAddress
   ) {}

@@ -18,7 +18,7 @@ const {
   readNativeZecIntentsSwapStatus
 } = await import('../../../src/background/native-zec-intents-swap.ts')
 const { ConfidentialFundingApi } =
-  await import('../../../src/background/confidential-funding-api.ts')
+  await import('../../../src/services/confidential/confidential-funding-api.ts')
 after(() => {
   delete globalThis.chrome
   delete globalThis.location
@@ -469,7 +469,7 @@ test('native ZEC Confidential destination binds the internal ZEC asset and activ
     await expect(coordinator.prepare(request)).rejects.toThrow(
       'Native ZEC Intents Swap account changed'
     )
-    expect(values.size).toBe(0)
+    expect([...values.keys()].filter(key => key.startsWith('native_zec_intents_swap:'))).toEqual([])
     activeAccountId = 'account-one'
     switchDuringAuthorization = false
     switchDuringIdentityResolution = true
@@ -477,7 +477,7 @@ test('native ZEC Confidential destination binds the internal ZEC asset and activ
     await expect(coordinator.prepare(request)).rejects.toThrow(
       'Native ZEC Intents Swap account changed'
     )
-    expect(values.size).toBe(0)
+    expect([...values.keys()].filter(key => key.startsWith('native_zec_intents_swap:'))).toEqual([])
     activeAccountId = 'account-one'
     switchDuringIdentityResolution = false
     const review = await coordinator.prepare(request)
@@ -572,14 +572,15 @@ test('native ZEC Confidential destination binds the internal ZEC asset and activ
       fundingSource: 'shielded',
       requestId: 'ledger-shielded-zec-confidential-swap'
     })
-    const ledgerShieldedBinding = (await coordinator.get(ledgerShieldedReview.quoteId))
-      .quoteBinding
+    const ledgerShieldedBinding = (await coordinator.get(ledgerShieldedReview.quoteId)).quoteBinding
     expect(ledgerShieldedBinding).toMatchObject({
       fundingSource: 'shielded',
       refundTo: refundAddress,
       oneClickOrder: { depositAddress: ledgerShieldedDepositAddress, viewer: hardwareViewer }
     })
-    expect(readNativeZecIntentsStatusViewer(ledgerShieldedBinding, 'mainnet')).toEqual(hardwareViewer)
+    expect(readNativeZecIntentsStatusViewer(ledgerShieldedBinding, 'mainnet')).toEqual(
+      hardwareViewer
+    )
     const spend = {
       walletId: request.walletId,
       accountId: request.accountId,
@@ -589,9 +590,9 @@ test('native ZEC Confidential destination binds the internal ZEC asset and activ
       amount: '2',
       fundingSource: 'shielded'
     }
-    await expect(coordinator.claimSpend({ ...spend, fundingSource: 'transparent' })).rejects.toThrow(
-      'quote changed or was already submitted'
-    )
+    await expect(
+      coordinator.claimSpend({ ...spend, fundingSource: 'transparent' })
+    ).rejects.toThrow('quote changed or was already submitted')
     expect(await coordinator.claimSpend(spend)).toBe(ledgerShieldedReview.expiresAt)
 
     const storedKey = `native_zec_intents_swap:${hardwareReview.quoteId}`

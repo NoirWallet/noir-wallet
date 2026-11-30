@@ -22,9 +22,7 @@ import {
   requestOneClickQuote,
   type OneClickQuoteOptions,
   type OneClickQuoteRequest
-} from '@/core/services/near-intents/one-click-quote'
-import { DedupPromise } from '@/lib/async-utils'
-import { logDevelopmentError } from '@/lib/development-console'
+} from '@/services/swap/one-click-quote'
 import { parseSiweMessage } from 'viem/siwe'
 import { isAddress } from 'viem'
 import type {
@@ -36,8 +34,15 @@ import {
   assertConfidentialQuoteBinding,
   assertFlexibleExternalDepositQuoteBinding
 } from '@/core/services/confidential-funding'
+import {
+  ConfidentialFundingApiError,
+  isRecord,
+  optionalString,
+  requestJson
+} from './confidential-http'
 
-const REQUEST_TIMEOUT_MS = 30_000
+export { ConfidentialFundingApiError } from './confidential-http'
+
 const MAX_CONFIDENTIAL_PROVIDER_FEE_BPS = 25
 const INTENTS_CONTRACT = 'intents.near'
 const VERSIONED_NONCE_PREFIX = new Uint8Array([86, 40, 246, 198])
@@ -120,31 +125,10 @@ export interface ConfidentialOrderAuthToken {
   readonly mcaAccountId: string | null
 }
 
-export class ConfidentialFundingApiError extends Error {
-  constructor(
-    message: string,
-    readonly status: number | null,
-    readonly ambiguous: boolean,
-    readonly businessCode: number | null = null
-  ) {
-    super(message)
-    this.name = 'ConfidentialFundingApiError'
-  }
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return Boolean(value) && typeof value === 'object' && !Array.isArray(value)
-}
-
 function requiredString(record: Record<string, unknown>, key: string, label: string): string {
   const value = record[key]
   if (typeof value !== 'string' || !value.trim()) throw new Error(`${label} is missing`)
   return value.trim()
-}
-
-function optionalString(record: Record<string, unknown>, key: string): string | undefined {
-  const value = record[key]
-  return typeof value === 'string' && value.trim() ? value.trim() : undefined
 }
 
 function optionalDepositMemo(record: Record<string, unknown>): string | undefined {
@@ -452,85 +436,6 @@ function parseQuote(value: unknown, viewer: OneClickViewer | null = null): Confi
   })
 }
 
-async function readJson(response: Response): Promise<unknown> {
-  const text = await response.text()
-  let body: unknown = null
-  try {
-    body = text ? JSON.parse(text) : null
-  } catch (error) {
-    logDevelopmentError('[Confidential Funding] Invalid JSON response', error)
-    throw new ConfidentialFundingApiError(
-      response.ok
-        ? 'Confidential service returned invalid data'
-        : `Confidential request failed (${response.status})`,
-      response.status,
-      false
-    )
-  }
-  if (!response.ok) {
-    const message = isRecord(body)
-      ? (optionalString(body, 'message') ??
-        optionalString(body, 'msg') ??
-        optionalString(body, 'error'))
-      : undefined
-    throw new ConfidentialFundingApiError(
-      message ?? `Confidential request failed (${response.status})`,
-      response.status,
-      false
-    )
-  }
-  if (isRecord(body) && typeof body.code === 'number') {
-    if (body.code !== 0) {
-      throw new ConfidentialFundingApiError(
-        optionalString(body, 'msg') ??
-          optionalString(body, 'message') ??
-          'Confidential request failed',
-        response.status,
-        false,
-        body.code
-      )
-    }
-    return body.data
-  }
-  return body
-}
-
-async function requestJson(
-  url: string,
-  init: RequestInit = {},
-  accessToken?: string
-): Promise<unknown> {
-  const controller = new AbortController()
-  const timer = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS)
-  const signal = init.signal
-  const onAbort = () => controller.abort()
-  signal?.addEventListener('abort', onAbort, { once: true })
-  try {
-    const response = await fetch(url, {
-      ...init,
-      signal: controller.signal,
-      headers: {
-        Accept: 'application/json',
-        ...(init.body ? { 'Content-Type': 'application/json' } : {}),
-        ...(accessToken ? { Authorization: `Bearer ${accessToken}` } : {}),
-        ...init.headers
-      }
-    })
-    return await readJson(response)
-  } catch (error) {
-    if (error instanceof ConfidentialFundingApiError) throw error
-    logDevelopmentError('[Confidential Funding] HTTP request error', error)
-    throw new ConfidentialFundingApiError(
-      'Confidential service is temporarily unavailable',
-      null,
-      true
-    )
-  } finally {
-    clearTimeout(timer)
-    signal?.removeEventListener('abort', onAbort)
-  }
-}
-
 function parseSession(value: unknown, previous?: ConfidentialSession): ConfidentialSession {
   if (!isRecord(value)) throw new Error('Confidential session response is invalid')
   const expiresIn = Number(value.expiresIn)
@@ -551,13 +456,14 @@ function parseSession(value: unknown, previous?: ConfidentialSession): Confident
 }
 
 export class ConfidentialFundingApi {
-  private readonly clusterAppFeeLookup = new DedupPromise<readonly IntentsAppFee[]>()
-
   constructor(
     private readonly config: ConfidentialFundingNetworkConfig,
     private readonly nearRpcUrl: string,
     private readonly rheaAccessToken: string,
-    private readonly historyRequestOrigin: string | undefined = globalThis.location?.origin
+    private readonly historyRequestOrigin: string | undefined = globalThis.location?.origin,
+    private readonly loadClusterAppFees: (
+      read: () => Promise<readonly IntentsAppFee[]>
+    ) => Promise<readonly IntentsAppFee[]> = read => read()
   ) {}
 
   private oneClickUrl(path: string): string {
@@ -972,7 +878,7 @@ export class ConfidentialFundingApi {
       confidentiality: 'basic'
     })
     const appFees = isClusterWithdrawal
-      ? await this.clusterAppFeeLookup.run(async () =>
+      ? await this.loadClusterAppFees(async () =>
           parseClusterAppFees(
             await requestJson(
               this.swapUrl('/api/swap/confidential-app-fee'),

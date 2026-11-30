@@ -26,7 +26,6 @@ import {
 import { resolveCatalogPriceAssetId } from '@/core/prices/catalog-price-identity'
 import type { AssetDefinitionInput } from '@/core/chains/registry'
 import type { IntentsProtocolAssetPriceMapping } from '@/core/services/intents-wallet-assets'
-import { getCachedTokens } from '@/core/services/intents-api'
 import type { EvmNetworkConfig } from '@/config/networks'
 import { UnsupportedAssetMarketHistoryError } from '@/services/market/history'
 import type { AssetMarketHistoryService } from './asset-market-history-service'
@@ -40,7 +39,7 @@ import {
   createBackgroundAssetMarketHistoryService,
   createBackgroundAssetPriceService
 } from '@/store/price/sources'
-import { setIntentsCatalogPriceListener } from '@/background/swap-token-catalog'
+import { backgroundSwapTokenCatalog } from '@/background/swap-token-catalog'
 import type { PortfolioReadModel } from '@/core/portfolio'
 import { needsPortfolioPriceRecovery } from '@/core/portfolio/portfolio-fiat'
 import { VisibleRecovery } from '@/store/visible-recovery'
@@ -259,7 +258,8 @@ export class AssetPriceStore {
         this.fourMeme,
         userEvmAssets,
         protocolAssets,
-        protocolPriceMappings
+        protocolPriceMappings,
+        options => backgroundSwapTokenCatalog.readOneClickCatalog(options)
       )
     this.history = createBackgroundAssetMarketHistoryService(
       this.network,
@@ -533,11 +533,11 @@ export function createBackgroundAssetPriceStore(
     readPortfolio,
     readSwapPrice: readDefiLlamaSwapPrice,
     readCatalog: () =>
-      getCachedTokens().map(token => ({
+      backgroundSwapTokenCatalog.getCachedTokens().map(token => ({
         assetId: resolveCatalogPriceAssetId(token, network, 'confidential'),
         priceUsd: token.price,
         updatedAt: token.priceUpdatedAt
       })),
-    subscribeCatalog: setIntentsCatalogPriceListener
+    subscribeCatalog: listener => backgroundSwapTokenCatalog.setPriceListener(listener)
   })
 }
