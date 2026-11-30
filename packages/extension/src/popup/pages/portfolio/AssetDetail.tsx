@@ -55,6 +55,7 @@ import {
   type BalanceTransferIntent
 } from '@/popup/services/private-balance-transfer'
 import { getShieldTransferChainIds } from '@/popup/services/shield-transfer'
+import { canAuthorizeNearConfidentialShield } from '@/popup/services/shield-login'
 import {
   resolveNearConfidentialZecDetail,
   resolveNearConfidentialZecHolding
@@ -338,9 +339,18 @@ export function AssetDetail() {
     evmMainAddress
   )
   const shieldChainIds = getShieldTransferChainIds(storageV2Account, currentNetwork === 'mainnet')
+  // Chain membership only. NEAR shield login opens near-confidential actions below.
   const evmShieldEligible = Boolean(chain && shieldChainIds.includes(chain.chain.id))
+  const nearConfidentialAuthorized = canAuthorizeNearConfidentialShield(
+    storageV2Account,
+    currentNetwork === 'mainnet'
+  )
   const refreshConfidentialBalances =
     privateTransferEligible ||
+    (nearConfidentialAuthorized &&
+      (Boolean(confidentialOnlyDetail) ||
+        chain?.chain.family === 'near' ||
+        chain?.chain.family === 'zcash')) ||
     (chain?.chain.family === 'zcash' &&
       getPrivateTransferChainIds(storageV2Account, currentNetwork === 'mainnet').length > 0)
   const loadingConfidentialBalance =
@@ -370,6 +380,7 @@ export function AssetDetail() {
   const hasConfidentialCapability =
     currentNetwork === 'mainnet' &&
     (shieldChainIds.length > 0 || getPrivateTransferChainIds(storageV2Account, true).length > 0)
+  const canUseNearConfidential = hasConfidentialCapability || nearConfidentialAuthorized
   const modeScopeKey = JSON.stringify([currentNetwork, effectiveWalletId, effectiveAccountId])
   const enabledIncognito = useSettingsStore(state => state.incognitoCardScopes[modeScopeKey])
   const { state: executionMode } = useDAppExecutionMode(
@@ -676,7 +687,7 @@ export function AssetDetail() {
   }
 
   const confidentialActions = () => {
-    if (!asset || !hasConfidentialCapability) return []
+    if (!asset || !canUseNearConfidential) return []
     return SHIELD_ACTIONS.map(({ action, label }) => ({
       action,
       label,
@@ -786,11 +797,11 @@ export function AssetDetail() {
 
   const handleShieldAction = (action: 'send' | 'receive' | 'swap', provider?: ShieldProvider) => {
     if (!asset || !chain) return
-    if (confidentialOnlyDetail && !hasConfidentialCapability) return
+    if (confidentialOnlyDetail && !canUseNearConfidential) return
     const preferNativeSwap =
       action === 'swap' &&
       canSwapNativeZec &&
-      (!hasConfidentialCapability ||
+      (!canUseNearConfidential ||
         !nearConfidentialZec ||
         BigInt(nearConfidentialZec.availableRaw) === 0n)
     const defaultProvider = confidentialOnlyDetail
@@ -819,7 +830,13 @@ export function AssetDetail() {
         !nearConfidentialZec ||
         BigInt(nearConfidentialZec.availableRaw) === 0n)
     const provider = useNative ? 'zcash-shield' : 'near-confidential'
-    if (useNative || hasConfidentialCapability)
+    const nearConfidentialFunds =
+      provider === 'near-confidential' &&
+      nearConfidentialAuthorized &&
+      (Boolean(confidentialOnlyDetail) ||
+        chain.chain.family === 'near' ||
+        (detailMode === 'shield' && direction === 'unshield'))
+    if (useNative || hasConfidentialCapability || nearConfidentialFunds)
       navigate(shieldFundsPath(direction, asset.asset.id, provider))
   }
 
@@ -925,7 +942,7 @@ export function AssetDetail() {
   const nativeRaw = categories?.raw[detailMode] ?? null
   const displayRaw = confidentialOnlyDetail
     ? (nearConfidentialZec?.availableRaw ?? null)
-    : isZcashAsset && hasConfidentialCapability && (detailMode === 'all' || detailMode === 'shield')
+    : isZcashAsset && canUseNearConfidential && (detailMode === 'all' || detailMode === 'shield')
       ? (sumZcashDetailBalanceRaw(nativeRaw, nearConfidentialZec?.availableRaw ?? null) ??
         nativeRaw)
       : nativeRaw
@@ -1291,7 +1308,7 @@ export function AssetDetail() {
                   label="Send"
                   disabled={
                     detailMode === 'shield'
-                      ? !hasConfidentialCapability &&
+                      ? !canUseNearConfidential &&
                         (Boolean(confidentialOnlyDetail) ||
                           !isZcashAsset ||
                           Boolean(getFundingSourceUnavailableReason(zcashKeySource, 'shielded')))
@@ -1310,7 +1327,7 @@ export function AssetDetail() {
                   disabled={
                     detailMode === 'public'
                       ? !canReceive
-                      : Boolean(confidentialOnlyDetail) && !hasConfidentialCapability
+                      : Boolean(confidentialOnlyDetail) && !canUseNearConfidential
                   }
                   onClick={() =>
                     detailMode === 'shield' ? handleShieldAction('receive') : handleReceive()
@@ -1319,14 +1336,18 @@ export function AssetDetail() {
                 <WalletActionButton
                   icon={<WalletActionIcon action="shield" />}
                   label="Shield"
-                  disabled={!hasConfidentialCapability && !isZcashAsset}
+                  disabled={
+                    !hasConfidentialCapability &&
+                    !isZcashAsset &&
+                    !(nearConfidentialAuthorized && chain.chain.family === 'near')
+                  }
                   onClick={() => handleShieldFunds('shield')}
                 />
                 {detailMode === 'shield' && (
                   <WalletActionButton
                     icon={<WalletActionIcon action="unshield" />}
                     label="Unshield"
-                    disabled={!hasConfidentialCapability && !isZcashAsset}
+                    disabled={!canUseNearConfidential && !isZcashAsset}
                     onClick={() => handleShieldFunds('unshield')}
                   />
                 )}
@@ -1335,7 +1356,7 @@ export function AssetDetail() {
                   label="Swap"
                   disabled={
                     detailMode === 'shield'
-                      ? !hasConfidentialCapability && !canSwapNativeZec
+                      ? !canUseNearConfidential && !canSwapNativeZec
                       : !canSwap ||
                         (isZcashAsset &&
                           Boolean(getFundingSourceUnavailableReason(zcashKeySource, 'transparent')))
@@ -1520,7 +1541,7 @@ export function AssetDetail() {
                 }
               />
             )}
-            {(hasConfidentialCapability || confidentialOnlyDetail) && (
+            {(canUseNearConfidential || confidentialOnlyDetail) && (
               <AssetDetailBalanceRow
                 label="NEAR Confidential"
                 shielded

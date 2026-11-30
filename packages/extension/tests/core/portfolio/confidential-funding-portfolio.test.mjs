@@ -481,6 +481,7 @@ test('only projects Confidential zero after a confirmed empty balance read', asy
       }
     },
     signer: {
+      nearShieldLoginKind: async () => null,
       resolveIdentity: async () => {
         resolvedIdentity = true
         return {
@@ -583,6 +584,7 @@ test(
         network: scope.network,
         evmNetworks: [{ chainId: 'eip155:1', rpcUrl: 'https://rpc.example.test' }],
         signer: {
+          nearShieldLoginKind: async () => null,
           resolveIdentity: () =>
             accountContextTransition.runActiveOperation(async () => ({
               context: { chainAccount: { scope } }

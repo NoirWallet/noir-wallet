@@ -39,8 +39,7 @@ import {
 import { ShieldFundsBanner } from '@/popup/components/zcash/ShieldFundsBanner'
 import { RecipientSelector } from '@/popup/components/transaction/RecipientSelector'
 import { ShieldTokenPicker } from '@/popup/components/tokens/ShieldTokenPicker'
-import { getPrivateTransferChainIds } from '@/popup/services/private-balance-transfer'
-import { getShieldTransferChainIds } from '@/popup/services/shield-transfer'
+import { canAuthorizeNearConfidentialShield } from '@/popup/services/shield-login'
 import {
   ConfidentialSendForm,
   type ShieldWithdrawEntry,
@@ -682,9 +681,10 @@ function SendAssetFlow() {
     !contextChanging &&
     (storageV2Account?.networks.some(network => network.chain.family === 'zcash') ??
       Boolean(currentAccount?.addresses.transparent || currentAccount?.addresses.shielded))
-  const confidentialEnabled =
-    getPrivateTransferChainIds(storageV2Account, currentNetwork === 'mainnet').length > 0 ||
-    getShieldTransferChainIds(storageV2Account, currentNetwork === 'mainnet').length > 0
+  const confidentialEnabled = canAuthorizeNearConfidentialShield(
+    storageV2Account,
+    currentNetwork === 'mainnet'
+  )
   const effectiveAccount = contextChanging
     ? null
     : resolveEffectiveActiveAccountIdentity({
