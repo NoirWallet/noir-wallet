@@ -214,8 +214,6 @@ import {
   hydrateBackgroundRheaSwapCatalog,
   prewarmBackgroundRheaSwapCatalog,
   getCachedBackgroundRheaSwapTokens,
-  getBackgroundRheaCatalogPriceTokens,
-  setRheaCatalogPriceListener,
   readRheaZcashTransferDeadline,
   recoverRheaWithdrawActivity
 } from './rhea-swap'
@@ -643,19 +641,12 @@ const assetPriceStore = runtimeNetworkReady.then(
       isCurrent => createBackgroundAssetPriceService([], [], [], isCurrent),
       () =>
         network === 'mainnet'
-          ? (
-              [
-                ['confidential', getCachedTokens()],
-                ['rhea', getBackgroundRheaCatalogPriceTokens()]
-              ] as const
-            ).flatMap(([provider, tokens]) =>
-              tokens.map(token => ({
-                assetId: resolveCatalogPriceAssetId(token, network, provider),
-                provider,
-                priceUsd: token.price,
-                updatedAt: token.priceUpdatedAt
-              }))
-            )
+          ? getCachedTokens().map(token => ({
+              assetId: resolveCatalogPriceAssetId(token, network, 'confidential'),
+              provider: 'confidential',
+              priceUsd: token.price,
+              updatedAt: token.priceUpdatedAt
+            }))
           : []
     )
 )
@@ -663,7 +654,6 @@ const readAssetPrices = () => assetPriceStore.then(store => store.readCached())
 setObservationPriceReader(readAssetPrices)
 const onCatalogPricesChanged = () =>
   void assetPriceStore.then(store => store.catalogChanged()).catch(() => {})
-setRheaCatalogPriceListener(onCatalogPricesChanged)
 setIntentsCatalogPriceListener(onCatalogPricesChanged)
 let assetMarketHistoryService = createBackgroundAssetMarketHistoryService()
 const rheaSwapService =

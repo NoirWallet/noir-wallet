@@ -154,12 +154,8 @@ function normalizeRows(rows: unknown[], chainId: number): SwapTokenListItem[] {
       coinType: readString(value.coinType),
       name: readString(value.name),
       logoURI: readString(value.logoURI),
-      price:
-        typeof value.price === 'number' || typeof value.price === 'string' ? value.price : null,
-      priceUpdatedAt:
-        typeof value.updated_at === 'number' && Number.isFinite(value.updated_at)
-          ? value.updated_at
-          : null,
+      price: null,
+      priceUpdatedAt: null,
       sources,
       raw: { ...value }
     })

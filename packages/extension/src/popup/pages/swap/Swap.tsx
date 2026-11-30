@@ -6592,7 +6592,7 @@ function SwapWorkflow({ crossChainSend }: { crossChainSend?: CrossChainSendOptio
             toFiat={swap.toFiat}
             recipient={resolvedRecipientAddress ?? ''}
             minAmountOut="0"
-            priceImpact={0}
+            priceImpact={undefined}
             slippage={swap.slippage}
             quoteRefreshing
             isLoading={!message}

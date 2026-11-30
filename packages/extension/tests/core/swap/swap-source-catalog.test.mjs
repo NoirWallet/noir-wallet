@@ -248,7 +248,7 @@ it('retries a partially valid destination catalog and caches its repaired respon
         JSON.stringify({
           code: 0,
           msg: 'success',
-          data: { tokens: [first, calls === 1 ? { ...second, price: -1 } : second] }
+          data: { tokens: [first, calls === 1 ? { ...second, address: 'invalid' } : second] }
         })
       )
     }
@@ -263,6 +263,10 @@ it('retries a partially valid destination catalog and caches its repaired respon
   const repaired = await service.listTokens(request)
   assert.equal(repaired.tokens.length, 2)
   assert.deepEqual(repaired.failedChainIds, [])
+  assert.deepEqual(
+    repaired.tokens.map(token => token.price),
+    [0, 0]
+  )
   assert.equal((await service.listTokens(request)).tokens.length, 2)
   assert.equal(calls, 2)
   now += RHEA_SWAP_TOKEN_CATALOG_TTL_MS - 1
