@@ -4,7 +4,7 @@ import { catalogPriceAssetId } from '../../../src/core/prices/asset-price.ts'
 import {
   getPortfolioAssetUsdValue,
   summarizePortfolioFiat
-} from '../../../src/popup/services/portfolio-prices.ts'
+} from '../../../src/core/portfolio/portfolio-fiat.ts'
 import { getActivityTransactionReferences } from '../../../src/popup/services/activity-transaction-references.ts'
 import { shouldWarnSmallTransfer } from '../../../src/popup/services/activity-small-transfer-warning.ts'
 import { getActivityAddressAlias } from '../../../src/popup/services/activity-address-alias.ts'
@@ -37,7 +37,7 @@ import {
   resolveNearConfidentialZecDetail,
   resolveNearConfidentialZecHolding,
   withNearConfidentialZecChain
-} from '../../../src/popup/services/near-confidential-holdings.ts'
+} from '../../../src/core/portfolio/near-confidential-holdings.ts'
 import {
   getAssetDetailCategories,
   sumZcashDetailBalanceRaw

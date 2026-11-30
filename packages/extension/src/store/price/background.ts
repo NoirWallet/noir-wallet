@@ -28,14 +28,12 @@ import type { AssetDefinitionInput } from '@/core/chains/registry'
 import type { IntentsProtocolAssetPriceMapping } from '@/core/services/intents-wallet-assets'
 import { getCachedTokens } from '@/core/services/intents-api'
 import type { EvmNetworkConfig } from '@/config/networks'
-import {
-  FourMemeMarketClient,
-  UnsupportedAssetMarketHistoryError,
-  type AssetMarketHistoryService
-} from '@/infrastructure/prices'
-import { ChromeAssetPriceCacheScope } from '@/infrastructure/prices/chrome-asset-price-cache-scope'
-import { ChromeUserAssetDexPoolCacheRepository } from '@/infrastructure/prices/chrome-user-asset-pool-cache'
-import { readDefiLlamaSwapPrice } from '@/infrastructure/prices/defi-llama-swap-price'
+import { UnsupportedAssetMarketHistoryError } from '@/services/market/history'
+import type { AssetMarketHistoryService } from './asset-market-history-service'
+import { FourMemeMarketClient } from './four-meme-market-client'
+import { ChromeAssetPriceCacheScope } from './chrome-asset-price-cache-scope'
+import { ChromeUserAssetDexPoolCacheRepository } from './chrome-user-asset-pool-cache'
+import { readDefiLlamaSwapPrice } from './defi-llama-swap-price'
 import type { Network } from '@/types'
 import {
   clearUserAssetPriceCaches,
@@ -43,6 +41,9 @@ import {
   createBackgroundAssetPriceService
 } from '@/store/price/sources'
 import { setIntentsCatalogPriceListener } from '@/background/swap-token-catalog'
+import type { PortfolioReadModel } from '@/core/portfolio'
+import { needsPortfolioPriceRecovery } from '@/core/portfolio/portfolio-fiat'
+import { VisibleRecovery } from '@/store/visible-recovery'
 
 interface AssetPriceSources {
   readCached(): Promise<AssetPriceReadModel>
@@ -64,6 +65,7 @@ interface AssetPriceStoreOptions {
   readonly readCatalog?: () => readonly CatalogPriceObservation[]
   readonly subscribeCatalog?: (listener: () => void) => void
   readonly readSwapPrice?: typeof readDefiLlamaSwapPrice
+  readonly readPortfolio?: () => Promise<PortfolioReadModel | null>
   readonly now?: () => number
 }
 
@@ -220,6 +222,7 @@ export class AssetPriceStore {
   private readonly swapPriceCache = new Map<string, SwapPriceLookup>()
   private readonly swapPriceRequests = new Map<string, Promise<AssetPriceReadModel | null>>()
   private readonly ports = new Map<chrome.runtime.Port, boolean>()
+  private readonly recovery = new VisibleRecovery(() => this.recoverVisiblePrices())
   private snapshot: AssetPriceSnapshot
   private primary: AssetPriceReadModel | null = null
   private serializedPrices = ''
@@ -240,6 +243,7 @@ export class AssetPriceStore {
   }
 
   configure(configuration: AssetPriceStoreConfiguration): void {
+    this.recovery.reset()
     const { userEvmAssets, protocolAssets, protocolPriceMappings, customEvmNetworks } =
       configuration
     const generation = this.generation + 1
@@ -262,16 +266,19 @@ export class AssetPriceStore {
       userEvmAssets,
       protocolAssets,
       protocolPriceMappings,
-      customEvmNetworks
+      customEvmNetworks,
+      isCurrent
     )
     this.generation = generation
     this.sources = sources
     this.poolCache = poolCache
+    this.swapPriceRequests.clear()
+    this.swapPriceCache.clear()
     this.primary = null
     this.tail = Promise.resolve()
     this.refreshes.clear()
     this.hydration = this.enqueue(generation, sources => sources.readCached())
-    if (this.hasVisibleConsumer()) void this.refresh()
+    if (this.hasVisibleConsumer()) this.refreshVisiblePrices()
   }
 
   async readCached(): Promise<AssetPriceReadModel> {
@@ -310,6 +317,7 @@ export class AssetPriceStore {
       if (history !== this.history) return { error: 'Asset market history source changed' }
       return { result, availableRanges: history.getAvailableRanges(assetId) }
     } catch (error) {
+      if (history !== this.history) return { error: 'Asset market history source changed' }
       return error instanceof UnsupportedAssetMarketHistoryError
         ? { status: 'unsupported' }
         : { error: 'Asset market history unavailable' }
@@ -371,9 +379,11 @@ export class AssetPriceStore {
     }
     const existing = this.swapPriceRequests.get(key)
     if (existing) return existing
+    const generation = this.generation
     const operation = readPrice(assetId, decimals, this.now)
       .catch(() => null)
       .then(incoming => {
+        if (generation !== this.generation) return null
         const previous = cached?.quote
         const quote =
           incoming && (!previous || incoming.sourceUpdatedAt >= previous.sourceUpdatedAt)
@@ -392,7 +402,9 @@ export class AssetPriceStore {
         this.publish(this.primary)
         return this.snapshot.prices
       })
-      .finally(() => this.swapPriceRequests.delete(key))
+      .finally(() => {
+        if (this.swapPriceRequests.get(key) === operation) this.swapPriceRequests.delete(key)
+      })
     this.swapPriceRequests.set(key, operation)
     return operation
   }
@@ -411,7 +423,7 @@ export class AssetPriceStore {
       this.ports.set(port, message)
       if (message && !wasVisible) {
         this.catalogChanged()
-        void this.refresh()
+        this.refreshVisiblePrices()
       }
       this.updateAlarm()
     })
@@ -421,9 +433,33 @@ export class AssetPriceStore {
   onAlarm(): void {
     if (this.hasVisibleConsumer()) {
       this.catalogChanged()
-      void this.refresh()
+      this.refreshVisiblePrices()
     }
     this.updateAlarm()
+  }
+
+  onPortfolioChanged(): void {
+    if (this.hasVisibleConsumer() && this.options.readPortfolio) this.recovery.schedule()
+  }
+
+  private refreshVisiblePrices(): void {
+    void this.refresh().then(() => this.onPortfolioChanged())
+  }
+
+  private async recoverVisiblePrices(): Promise<boolean> {
+    const generation = this.generation
+    const needsRecovery = async () => {
+      if (generation !== this.generation || !this.hasVisibleConsumer()) return false
+      const portfolio = await this.options.readPortfolio?.()
+      return (
+        generation === this.generation &&
+        this.hasVisibleConsumer() &&
+        needsPortfolioPriceRecovery(portfolio ?? null, this.snapshot.prices)
+      )
+    }
+    if (!(await needsRecovery())) return false
+    await this.refresh()
+    return needsRecovery()
   }
 
   private enqueue(
@@ -478,6 +514,7 @@ export class AssetPriceStore {
     this.alarmQueue = this.alarmQueue
       .then(async () => {
         if (!this.hasVisibleConsumer()) {
+          this.recovery.reset()
           await chrome.alarms.clear(ASSET_PRICE_ALARM)
         } else if (!(await chrome.alarms.get(ASSET_PRICE_ALARM))) {
           await chrome.alarms.create(ASSET_PRICE_ALARM, { when: this.now() + ASSET_PRICE_CHECK_MS })
@@ -487,9 +524,13 @@ export class AssetPriceStore {
   }
 }
 
-export function createBackgroundAssetPriceStore(network: Network): AssetPriceStore {
-  if (network !== 'mainnet') return new AssetPriceStore(network)
+export function createBackgroundAssetPriceStore(
+  network: Network,
+  readPortfolio?: AssetPriceStoreOptions['readPortfolio']
+): AssetPriceStore {
+  if (network !== 'mainnet') return new AssetPriceStore(network, { readPortfolio })
   return new AssetPriceStore(network, {
+    readPortfolio,
     readSwapPrice: readDefiLlamaSwapPrice,
     readCatalog: () =>
       getCachedTokens().map(token => ({

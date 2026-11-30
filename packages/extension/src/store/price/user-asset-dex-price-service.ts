@@ -15,7 +15,7 @@ import {
   type DiscoveredDexPoolMapping,
   type UserAssetDexPoolCacheRepository
 } from './dex-screener-pool-discovery-service'
-import type { MarketChangeCacheRepository } from './dex-screener-market-change-service'
+import type { MarketChangeCacheRepository } from './market-change-cache'
 import type { OneClickAssetPriceService } from './one-click-asset-price-service'
 import type { FourMemeAssetPriceService } from './four-meme-asset-price-service'
 import Big from '@/lib/big'

@@ -11,10 +11,8 @@ import {
 } from '../../../src/core/chains/registry/index.ts'
 import { parseAssetPriceReadModel } from '../../../src/core/prices/index.ts'
 import { getAssetPriceSourceMappings } from '../../../src/core/prices/asset-market-mappings.ts'
-import {
-  DexScreenerMarketChangeService,
-  OneClickAssetPriceService
-} from '../../../src/infrastructure/prices/index.ts'
+import { DexScreenerMarketChangeService } from '../../../src/store/price/dex-screener-market-change-service.ts'
+import { OneClickAssetPriceService } from '../../../src/store/price/one-click-asset-price-service.ts'
 import {
   BackgroundAssetPriceService,
   mergeAssetMarketChanges
@@ -23,7 +21,7 @@ import { createIntentsWalletAssetCatalog } from '../../../src/core/services/inte
 import {
   hasRetryablePortfolioPriceGap,
   summarizePortfolioFiat
-} from '../../../src/popup/services/portfolio-prices.ts'
+} from '../../../src/core/portfolio/portfolio-fiat.ts'
 
 function token(mapping, now, price, extra = {}) {
   return {

@@ -6,7 +6,7 @@ import { ZCASH_CHAIN_IDS } from '@/core/chains/registry/chain-ids'
 import {
   summarizeNearConfidentialHoldings,
   type NearConfidentialSummary
-} from './near-confidential-holdings'
+} from '@/core/portfolio/near-confidential-holdings'
 
 export type AssetDomain = 'all' | 'public' | 'shield' | 'private'
 export type ShieldProvider = 'near-confidential' | 'zcash-shield'

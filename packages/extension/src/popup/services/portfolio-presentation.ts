@@ -3,10 +3,7 @@ import type { PortfolioAssetView, PortfolioChainView, PortfolioReadModel } from 
 import { type AssetPriceReadModel, findAssetPrice } from '@/core/prices'
 import Big from '@/lib/big'
 import { formatBaseUnitDecimalAmount } from '@/lib/number-format'
-import {
-  getPortfolioAssetUsdValue,
-  LOW_VALUE_USD_THRESHOLD
-} from '@/popup/services/portfolio-prices'
+import { getPortfolioAssetUsdValue, LOW_VALUE_USD_THRESHOLD } from '@/core/portfolio/portfolio-fiat'
 import {
   addNearConfidentialZecFiat,
   getNearConfidentialChainId,
@@ -15,7 +12,7 @@ import {
   sumNearConfidentialChainFiat,
   type StandaloneNearConfidentialHolding,
   type NearConfidentialZecRow
-} from './near-confidential-holdings'
+} from '@/core/portfolio/near-confidential-holdings'
 import type { ChainFeatureFlagValue } from '@/config/multichain-feature-flags'
 import { getEvmNetworkConfigs } from '@/config/networks'
 import { MAINNET_STARTER_PORTFOLIO_ASSET_IDS } from '@/core/chains/registry/product-chain-definitions'
@@ -33,14 +30,6 @@ const ETHEREUM_CHAIN_IDS = new Set<string>(
     .filter(network => network.displayName.startsWith('Ethereum'))
     .map(network => network.chainId)
 )
-
-export function isPortfolioModelForScope(
-  model: PortfolioReadModel | null,
-  walletId: string | null,
-  accountId: string | null
-): model is PortfolioReadModel {
-  return model?.scope.keyDomainId === walletId && model.scope.accountId === accountId
-}
 
 function listSelectablePortfolioChains(
   chains: readonly PortfolioChainView[],

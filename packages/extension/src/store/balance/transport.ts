@@ -1,6 +1,17 @@
-import { parseDetectedEvmAssetRecord, parseUserEvmAssetRecord } from '@/core/chains/user-assets'
+import { getActiveChainEndpointSettings } from '@/core/chains/chain-endpoint-settings'
+import { resolveEvmNetworkCatalog } from '@/core/chains/evm-runtime-config'
+import {
+  detectedEvmAssetToDefinition,
+  parseDetectedEvmAssetRecord,
+  parseUserEvmAssetRecord,
+  userEvmAssetToDefinition,
+  type DetectedEvmAssetRecord,
+  type UserEvmAssetRecord
+} from '@/core/chains/user-assets'
 import {
   createAssetRegistry,
+  createInitialProductChainRegistry,
+  getBundledInitialProductAssetDefinitions,
   parseAssetDisplayMetadata,
   parseChainId,
   type AssetDefinitionInput,
@@ -8,15 +19,15 @@ import {
 } from '@/core/chains/registry'
 import { parsePortfolioReadModel, type PortfolioReadModel } from '@/core/portfolio'
 import { excludeDeprecatedConfidentialAssets } from '@/core/services/confidential-funding/confidential-funding-portfolio'
+import { DEFAULT_NETWORK } from '@/lib/runtime-network'
 import {
   assertExactKeys,
   EvmWalletClientError,
   parseClientInput,
   parseRuntimeResult,
   readRecord,
-  resolveProductRegistries,
-  type EvmRuntimeMessenger
-} from '@/popup/services/evm-wallet-client'
+  type RuntimeMessenger
+} from '@/ports/runtime/evm-wallet-response'
 
 export type ConfidentialBalanceErrorCode =
   | 'authorization_required'
@@ -53,6 +64,32 @@ type PortfolioOptions = {
       readonly authorize: boolean
     }
 )
+
+function resolveProductRegistries(
+  userAssets: readonly UserEvmAssetRecord[] = [],
+  detectedAssets: readonly DetectedEvmAssetRecord[] = [],
+  protocolAssets: readonly AssetDefinitionInput[] = []
+) {
+  const catalog = resolveEvmNetworkCatalog(DEFAULT_NETWORK, getActiveChainEndpointSettings())
+  const custom = catalog.filter(network => network.source === 'custom')
+  const chains = createInitialProductChainRegistry(DEFAULT_NETWORK, custom)
+  const protocolAssetIds = new Set(
+    protocolAssets.map(
+      asset => `${asset.chainId}/${asset.namespace}:${asset.reference.toLowerCase()}`
+    )
+  )
+  return Object.freeze({
+    chains,
+    assets: createAssetRegistry(chains, [
+      ...getBundledInitialProductAssetDefinitions(DEFAULT_NETWORK, custom),
+      ...userAssets.map(userEvmAssetToDefinition),
+      ...detectedAssets
+        .filter(asset => !protocolAssetIds.has(asset.assetId.toLowerCase()))
+        .map(detectedEvmAssetToDefinition),
+      ...protocolAssets
+    ])
+  })
+}
 
 function parseProtocolAssetDefinitions(
   chains: ChainRegistry,
@@ -127,7 +164,7 @@ function parseProtocolAssetDefinitions(
   )
 }
 
-export function createBalanceTransport(sendMessage: EvmRuntimeMessenger) {
+export function createBalanceTransport(sendMessage: RuntimeMessenger) {
   return Object.freeze({
     getPortfolio: async (action: 'read' | 'refresh', options: PortfolioOptions = {}) => {
       const requestedChainIds = options.chainIds

@@ -12,9 +12,9 @@ import {
 import {
   ChromeAssetPriceCacheScope,
   getAssetPriceCacheStorageKey
-} from '../../../src/infrastructure/prices/chrome-asset-price-cache-scope.ts'
+} from '../../../src/store/price/chrome-asset-price-cache-scope.ts'
 import { AssetPriceClient } from '../../../src/store/price/index.ts'
-import { readDefiLlamaSwapPrice } from '../../../src/infrastructure/prices/defi-llama-swap-price.ts'
+import { readDefiLlamaSwapPrice } from '../../../src/store/price/defi-llama-swap-price.ts'
 
 globalThis.__ENABLED_CHAIN_FEATURE_FLAGS__ = ['chain.zcash', 'chain.evm']
 

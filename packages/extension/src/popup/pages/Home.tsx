@@ -35,7 +35,7 @@ import { useHomeQuickShield } from '../components/portfolio/HomeQuickShield'
 import { MultichainPortfolioPanel } from '../components/portfolio/MultichainPortfolioPanel'
 import { Button } from '../components/ui/button'
 import { HomeShieldProviders } from '../components/portfolio/ShieldProviderGrid'
-import { resolveConfidentialDetailAssetId } from '../services/near-confidential-holdings'
+import { resolveConfidentialDetailAssetId } from '@/core/portfolio/near-confidential-holdings'
 import { getHomeZcashSyncIssue } from '../services/home-zcash-sync-issue'
 import { MultichainActivityPanel } from '../components/transaction/MultichainActivityPanel'
 import { MultichainActivityDetail } from '../components/transaction/MultichainActivityDetail'
@@ -51,7 +51,7 @@ import {
   resolveHomeDefaultTab,
   type HomeAssetDomain
 } from '../services/home-navigation'
-import { summarizePortfolioFiat } from '@/popup/services/portfolio-prices'
+import { summarizePortfolioFiat } from '@/core/portfolio/portfolio-fiat'
 import { useActiveAccountNetworks } from '../hooks/useActiveAccountNetworks'
 import { useWalletAssets } from '../hooks/useWalletAssets'
 import { useShieldBalances } from '../hooks/useShieldBalances'

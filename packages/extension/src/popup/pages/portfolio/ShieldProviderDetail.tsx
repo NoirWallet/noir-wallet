@@ -22,7 +22,7 @@ import {
 import {
   getConfidentialWalletDetailAssetId,
   summarizeNearConfidentialHoldings
-} from '@/popup/services/near-confidential-holdings'
+} from '@/core/portfolio/near-confidential-holdings'
 import { getShieldTransferChainIds } from '@/popup/services/shield-transfer'
 import { buildShieldProviderGroups, type ShieldProvider } from '@/popup/services/asset-domains'
 import { NearConfidentialHoldingRow } from '@/popup/components/portfolio/NearConfidentialHoldingRow'

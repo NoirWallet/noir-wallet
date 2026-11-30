@@ -1,5 +1,5 @@
 import { catalogPriceAssetId } from '@/core/prices/asset-price'
-import type { PortfolioAssetView, PortfolioChainView, PortfolioReadModel } from '@/core/portfolio'
+import type { PortfolioAssetView, PortfolioChainView, PortfolioReadModel } from './portfolio-types'
 import {
   createAssetRegistry,
   createInitialProductChainRegistry,

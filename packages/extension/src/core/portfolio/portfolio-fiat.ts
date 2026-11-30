@@ -2,8 +2,8 @@ import Big from 'big.js'
 import { formatBaseUnitDecimalAmount } from '@/lib/number-format'
 import type { PortfolioAssetView, PortfolioReadModel } from '@/core/portfolio'
 import { findAssetPrice, type AssetPriceReadModel } from '@/core/prices'
-import { isBundledWalletAsset } from '@/popup/services/token-display-policy'
-import { summarizeNearConfidentialHoldings } from '@/popup/services/near-confidential-holdings'
+import { isBundledWalletAsset } from '@/core/prices/bundled-market-assets'
+import { summarizeNearConfidentialHoldings } from './near-confidential-holdings'
 
 export const LOW_VALUE_USD_THRESHOLD = new Big('0.1')
 

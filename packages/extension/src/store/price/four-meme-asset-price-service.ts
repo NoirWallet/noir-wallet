@@ -9,13 +9,14 @@ import {
 } from '@/core/prices'
 import { DedupPromise, SerialTaskQueue } from '@/lib/async-utils'
 import Big from '@/lib/big'
-import type { FourMemeMarketClient, FourMemeToken } from './four-meme-market-client'
+import type { FourMemeToken } from '@/services/market/four-meme'
+import type { OneClickAssetPriceSourceMapping } from '@/services/market/one-click'
+import type { FourMemeMarketClient } from './four-meme-market-client'
 import {
   OneClickAssetPriceService,
   parseAssetPriceCacheSnapshot,
   type AssetPriceCacheRepository,
-  type AssetPriceCacheSnapshot,
-  type OneClickAssetPriceSourceMapping
+  type AssetPriceCacheSnapshot
 } from './one-click-asset-price-service'
 
 const BNB_ASSET_ID = 'eip155:56/slip44:714'

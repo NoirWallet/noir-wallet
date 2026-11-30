@@ -34,7 +34,7 @@ import {
   parsePortfolioReadModel
 } from '../../../src/core/portfolio/index.ts'
 import { getAssetProtocolSourceMappings } from '../../../src/core/prices/asset-market-mappings.ts'
-import { listStandaloneNearConfidentialHoldings } from '../../../src/popup/services/near-confidential-holdings.ts'
+import { listStandaloneNearConfidentialHoldings } from '../../../src/core/portfolio/near-confidential-holdings.ts'
 import { getAssetDetailCategories } from '../../../src/popup/services/asset-detail-balance.ts'
 
 test('projects Shield-only holdings independently of Public assets and preserves unknown tokens', () => {
