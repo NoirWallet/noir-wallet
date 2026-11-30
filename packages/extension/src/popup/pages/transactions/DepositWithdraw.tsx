@@ -2841,7 +2841,15 @@ function DepositWithdrawForm({
       ? 'ZEC'
       : symbol || formatSymbol(externalAsset?.token.symbol ?? pendingAssetHint?.symbol)
   const confidentialAssetSource = !receiveEntry && from === 'shield'
-  const assetIcon = (
+  const selectedConfidentialAssetKey = fixedDirection
+    ? fixedNearZecWithdraw
+      ? `near-confidential:${zcashAssetId}`
+      : fixedAssetId
+    : (selected?.asset.asset.id ?? selectedAssetId ?? undefined)
+  const showConfidentialAssetBadge = (key: string | null | undefined) =>
+    confidentialAssetSource && !(fixedDirection && key === zcashAssetId)
+  const confidentialFormBadge = showConfidentialAssetBadge(selectedConfidentialAssetKey)
+  const assetTokenIcon = (
     <TokenIcon
       assetId={
         selected?.asset.asset.id ?? receiveAssetId ?? fixedAssetId ?? selectedAssetId ?? undefined
@@ -2860,8 +2868,14 @@ function DepositWithdrawForm({
               )
             : networkIcon
       }
+      showChainBadge={!confidentialFormBadge}
       size={26}
     />
+  )
+  const assetIcon = confidentialFormBadge ? (
+    <ConfidentialAssetBadge size={14}>{assetTokenIcon}</ConfidentialAssetBadge>
+  ) : (
+    assetTokenIcon
   )
   const assetControl = (
     <button
@@ -3440,7 +3454,7 @@ function DepositWithdrawForm({
           }
           toItem={item => {
             if ('key' in item) {
-              if (!confidentialAssetSource || (fixedDirection && item.key === zcashAssetId)) {
+              if (!showConfidentialAssetBadge(item.key)) {
                 return shieldTokenSelectionItem(item, balancesHidden)
               }
               const row = shieldTokenSelectionItem(
