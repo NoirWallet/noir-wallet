@@ -19,6 +19,7 @@ import {
   MultisigSendError,
   toMultisigSendError
 } from '../../../src/core/multisig/send-errors'
+import { classifyMultisigPrepareFailure } from '../../../src/core/multisig/prepare-failure'
 
 test('multisig errors retain only allowlisted failure categories across page messages', () => {
   const privateText = 'synthetic-private-request-content'
@@ -36,6 +37,30 @@ test('multisig errors retain only allowlisted failure categories across page mes
     'account_not_initialized'
   )
   assert.equal(toMultisigSendError(new Error(privateText)).code, 'signing_unavailable')
+
+  // A Worker preparation failure reaches Background as message text only.
+  const build = classifyMultisigPrepareFailure(
+    'build',
+    new Error(`InsufficientFunds ${privateText}`)
+  )
+  assert.equal(build.code, 'insufficient_funds')
+  assert.equal(build.message.includes(privateText), false)
+  assert.equal(toMultisigSendError(new Error(build.message)).code, 'insufficient_funds')
+  assert.equal(
+    classifyMultisigPrepareFailure('build', privateText).code,
+    'transaction_build_failed'
+  )
+  assert.equal(
+    classifyMultisigPrepareFailure('recipient', new Error(privateText)).code,
+    'recipient_unsupported'
+  )
+  assert.equal(
+    toMultisigSendError(
+      new Error(new MultisigSendError('signing_unavailable').message),
+      'worker_unavailable'
+    ).code,
+    'worker_unavailable'
+  )
 })
 
 const scope = { network: 'testnet' as const, walletId: 'wallet', accountId: 'account' }

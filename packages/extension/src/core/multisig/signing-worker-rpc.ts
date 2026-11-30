@@ -31,6 +31,7 @@ import {
 } from './nonce-checkpoint'
 import type { StoredMultisigTransaction } from './worker-transaction'
 import type { ReviewedMultisigChainPolicy } from './production-review'
+import { MultisigSendError } from './send-errors'
 
 export interface SigningWorkerReference {
   walletId: string
@@ -563,8 +564,9 @@ export function createSigningWorkerRpcHandler(
         transport: request.transport,
         summary: { ...entry.summary }
       }
-    } catch {
-      throw new Error(FAIL)
+    } catch (error) {
+      // The review provider may name a public preparation category; anything else stays opaque.
+      throw error instanceof MultisigSendError ? error : new Error(FAIL)
     } finally {
       bytes?.fill(0)
       preparing.delete(request.scope.walletId)

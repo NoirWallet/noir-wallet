@@ -1,5 +1,6 @@
 import { parseDisplayUnitAmount } from '@/lib/number-format'
 import { ZEC_DECIMALS } from '@/config/wallet'
+import { decodeMultisigRecipient } from '@/core/multisig/recipient'
 import { thresholdDeviceCount } from '@/core/multisig/types'
 import { parseVaultGroupScope } from '@/core/multisig/vault-group-rpc'
 import { parseSigningIntentBinding } from '@/core/multisig/signing-journal'
@@ -103,6 +104,17 @@ export function resolveMultisigSendContext(
   )
     return null
   return { scope, group }
+}
+
+/** Mirrors the Worker's recipient rule so an unsupported address is refused before a review. */
+export function isMultisigSendRecipient(address: string, network: string): boolean {
+  if (network !== 'mainnet' && network !== 'testnet') return false
+  try {
+    decodeMultisigRecipient(address, network)
+    return true
+  } catch {
+    return false
+  }
 }
 
 export function parseMultisigSendAmount(amount: string): string | null {

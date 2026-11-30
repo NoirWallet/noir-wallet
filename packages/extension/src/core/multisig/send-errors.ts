@@ -12,10 +12,49 @@ const messages = {
   worker_unavailable: 'The signing runtime is unavailable. Reopen the wallet and try again.',
   roster_unavailable: 'The signing device list is unavailable. Prepare this transfer again.',
   session_initialization_failed:
-    'Signing recovery could not finish. Reopen the wallet and try again.'
+    'Signing recovery could not finish. Reopen the wallet and try again.',
+  recipient_unsupported:
+    'Multisig accounts can only send to a unified address with an Orchard receiver.',
+  signing_account_unavailable:
+    'This multisig account is not ready in the wallet. Reopen the wallet and try again.',
+  wallet_sync_failed:
+    'The wallet could not sync before building the transfer. Check your connection and try again.',
+  chain_node_unreachable:
+    'The Zcash node that verifies the chain tip could not be reached. Try again later.',
+  chain_tip_unverified:
+    'The Zcash node did not report a fully synced, recent chain tip. Try again shortly.',
+  chain_policy_unsupported:
+    'This wallet version does not support multisig signing at the current network upgrade.',
+  insufficient_funds: 'Not enough spendable balance for this amount and the network fee.',
+  transaction_build_failed:
+    'The transfer could not be built. Wait for sync to finish and try again.',
+  transaction_review_failed:
+    'The built transfer did not pass the wallet review. Prepare this transfer again.',
+  preparation_timeout: 'Preparing the transfer timed out. Please try again.'
 } as const
 
 export type MultisigSendErrorCode = keyof typeof messages
+
+/**
+ * A Worker failure reaches Background as its message alone, so a preparation category survives
+ * that hop only as its own fixed public text. Categories outside this list keep their fallback.
+ */
+const workerPreparationCodes = new Map<string, MultisigSendErrorCode>(
+  (
+    [
+      'fee_quote_unavailable',
+      'recipient_unsupported',
+      'signing_account_unavailable',
+      'wallet_sync_failed',
+      'chain_node_unreachable',
+      'chain_tip_unverified',
+      'chain_policy_unsupported',
+      'insufficient_funds',
+      'transaction_build_failed',
+      'transaction_review_failed'
+    ] as const
+  ).map(code => [messages[code], code])
+)
 
 export function isMultisigSendErrorCode(value: unknown): value is MultisigSendErrorCode {
   return typeof value === 'string' && Object.prototype.hasOwnProperty.call(messages, value)
@@ -46,6 +85,8 @@ export function toMultisigSendError(
   if (code) return new MultisigSendError(code)
   // Legacy Worker failures have fixed messages; never forward arbitrary engine/RPC text.
   if (error instanceof Error) {
+    const preparationCode = workerPreparationCodes.get(error.message)
+    if (preparationCode) return new MultisigSendError(preparationCode)
     if (
       [
         'Wallet credential session is locked',

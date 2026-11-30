@@ -48,6 +48,10 @@ import { createVaultDkgRpcHandler } from '../multisig/dkg-rpc'
 import { createSigningWorkerRpcHandler } from '../multisig/signing-worker-rpc'
 import { decodeMultisigRecipient } from '../multisig/recipient'
 import {
+  classifyMultisigPrepareFailure,
+  type MultisigPrepareStage
+} from '../multisig/prepare-failure'
+import {
   assertFreshMultisigReview,
   getVerifiedMultisigChainTip,
   prepareProductionMultisigPayment
@@ -675,64 +679,96 @@ const vaultSigning = createSigningWorkerRpcHandler(
     identity: () => createIndexedDbIdentityStore().load(),
     reviewProvider: {
       available: true,
-      prepare: async ({ scope, source, header, intent, assertAuthorized }) =>
-        runForWallet(scope.walletId, async () => {
-          assertAuthorized()
-          if (
-            source.kind !== 'frost-vault' ||
-            source.network !== scope.network ||
-            source.groupId !== scope.groupId
-          )
-            throw new Error('Invalid external signing source')
-          const wallet = getVaultSigningWallet(scope.walletId)
-          const expectedRecipientRaw = decodeMultisigRecipient(intent.recipient, scope.network)
-          const accountId = await assertVaultSigningAccount(scope, header, wallet)
-          assertAuthorized()
-          const selectedFee = approvedFee(
-            scope.walletId,
-            accountId,
-            intent.marginalFeeZats,
-            intent.feeQuoteId
-          )
-          if (selectedFee.marginalFeeZats !== intent.marginalFeeZats)
-            throw new Error('Network fee changed')
-          return runWithFreshCommitmentTrees(scope.walletId, wallet, async () => {
+      prepare: async ({ scope, source, header, intent, assertAuthorized }) => {
+        const progress: { stage: MultisigPrepareStage } = { stage: 'account' }
+        let authorityLost = false
+        const assertCurrent = () => {
+          try {
             assertAuthorized()
-            const currentAccountId = await assertVaultSigningAccount(scope, header, wallet)
-            assertAuthorized()
-            if (currentAccountId !== accountId) throw new Error('External signing account changed')
-            approvedFee(scope.walletId, accountId, intent.marginalFeeZats, intent.feeQuoteId)
-            const chainTip = await getVerifiedMultisigChainTip(
-              scope.network,
-              getNetworkConfig(scope.network).nodeRpcUrl
+          } catch (error) {
+            authorityLost = true
+            throw error
+          }
+        }
+        try {
+          return await runForWallet(scope.walletId, async () => {
+            assertCurrent()
+            if (
+              source.kind !== 'frost-vault' ||
+              source.network !== scope.network ||
+              source.groupId !== scope.groupId
             )
-            assertAuthorized()
-            const prepared = await prepareProductionMultisigPayment({ PcztTools }, wallet, {
+              throw new Error('Invalid external signing source')
+            const wallet = getVaultSigningWallet(scope.walletId)
+            progress.stage = 'recipient'
+            const expectedRecipientRaw = decodeMultisigRecipient(intent.recipient, scope.network)
+            progress.stage = 'account'
+            const accountId = await assertVaultSigningAccount(scope, header, wallet)
+            assertCurrent()
+            progress.stage = 'fee'
+            const selectedFee = approvedFee(
+              scope.walletId,
               accountId,
-              network: scope.network,
-              recipient: intent.recipient,
-              expectedRecipientRaw,
-              amountZats: intent.amount,
-              memo: intent.memo,
-              marginalFeeZats: intent.marginalFeeZats,
-              fvk: base64ToBytes(header.fvk),
-              groupVerifyingKey: hexToBytes(header.groupVerifyingKey),
-              chainTip,
-              assertAuthorized
-            })
-            try {
-              assertAuthorized()
-              if ((await assertVaultSigningAccount(scope, header, wallet)) !== accountId)
+              intent.marginalFeeZats,
+              intent.feeQuoteId
+            )
+            if (selectedFee.marginalFeeZats !== intent.marginalFeeZats)
+              throw new Error('Network fee changed')
+            progress.stage = 'sync'
+            return runWithFreshCommitmentTrees(scope.walletId, wallet, async () => {
+              assertCurrent()
+              progress.stage = 'account'
+              const currentAccountId = await assertVaultSigningAccount(scope, header, wallet)
+              assertCurrent()
+              if (currentAccountId !== accountId)
                 throw new Error('External signing account changed')
-              assertAuthorized()
+              progress.stage = 'fee'
               approvedFee(scope.walletId, accountId, intent.marginalFeeZats, intent.feeQuoteId)
-              return prepared
-            } catch (error) {
-              prepared.pczt.fill(0)
-              throw error
-            }
+              progress.stage = 'chain'
+              const chainTip = await getVerifiedMultisigChainTip(
+                scope.network,
+                getNetworkConfig(scope.network).nodeRpcUrl
+              )
+              assertCurrent()
+              progress.stage = 'build'
+              const prepared = await prepareProductionMultisigPayment({ PcztTools }, wallet, {
+                accountId,
+                network: scope.network,
+                recipient: intent.recipient,
+                expectedRecipientRaw,
+                amountZats: intent.amount,
+                memo: intent.memo,
+                marginalFeeZats: intent.marginalFeeZats,
+                fvk: base64ToBytes(header.fvk),
+                groupVerifyingKey: hexToBytes(header.groupVerifyingKey),
+                chainTip,
+                assertAuthorized: assertCurrent,
+                onStage: stage => {
+                  progress.stage = stage
+                }
+              })
+              try {
+                assertCurrent()
+                progress.stage = 'account'
+                if ((await assertVaultSigningAccount(scope, header, wallet)) !== accountId)
+                  throw new Error('External signing account changed')
+                assertCurrent()
+                progress.stage = 'fee'
+                approvedFee(scope.walletId, accountId, intent.marginalFeeZats, intent.feeQuoteId)
+                return prepared
+              } catch (error) {
+                prepared.pczt.fill(0)
+                throw error
+              }
+            })
           })
-        })
+        } catch (error) {
+          // Lost authority is not a preparation step failing; it keeps the generic category.
+          if (authorityLost) throw error
+          console.error(`[Worker] Multisig preparation failed at ${progress.stage}:`, error)
+          throw classifyMultisigPrepareFailure(progress.stage, error)
+        }
+      }
     },
     finalize: async ({
       binding,

@@ -2,8 +2,8 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
 import { Icon } from '@iconify/react'
 import { isMultisigUiEnabled } from '@/core/multisig/multisig-runtime-policy'
-import { getMultisigSendErrorMessage } from '@/core/multisig/send-errors'
-import { withTimeout } from '@/lib/async-utils'
+import { getMultisigSendErrorMessage, MultisigSendError } from '@/core/multisig/send-errors'
+import { TimeoutError, withTimeout } from '@/lib/async-utils'
 import { useWalletStore } from '@/store/wallet-store'
 import { useAccountDataStore } from '@/store/account-data-store'
 import { useMultisigGroup, useMultisigGroupStore } from '@/popup/multisig/group-store'
@@ -39,7 +39,7 @@ import { SendReview } from './SendReview'
 import { SendSigning } from './SendSigning'
 import { SendPendingTransactions } from './SendPendingTransactions'
 import { useMultisigSendTransactions } from './useMultisigSendTransactions'
-import { getUnresolvedMultisigTransactions } from './send-model'
+import { getUnresolvedMultisigTransactions, isMultisigSendRecipient } from './send-model'
 
 const SIGNING_TRANSPORT_OPTIONS: { value: MultisigTransportKind; label: string }[] = [
   { value: 'ble', label: 'Bluetooth' },
@@ -200,7 +200,11 @@ function MultisigSendForm({ context }: { context: MultisigSendContext }) {
   const selectedSlots = getMultisigSendSlots(group, selectedPhone)
   const amountZats = parseMultisigSendAmount(amount)
   const recipientAddress = recipient.trim()
-  const isRecipientDraftValid = recipientAddress.length > 0 && recipientAddress.length <= 2048
+  const isRecipientDraftValid =
+    recipientAddress.length > 0 &&
+    recipientAddress.length <= 2048 &&
+    isMultisigSendRecipient(recipientAddress, scope.network)
+  const isRecipientInvalid = recipientAddress.length > 0 && !isRecipientDraftValid
   const memoBytes = new TextEncoder().encode(memo).length
   const isAmountInvalid = amount.length > 0 && amountZats === null
   const availableBalance = balance?.confirmed?.shielded ?? balance?.shielded ?? '0'
@@ -281,7 +285,11 @@ function MultisigSendForm({ context }: { context: MultisigSendContext }) {
       }
     } catch (error) {
       if (!controller.signal.aborted) {
-        setFeedback(getMultisigSendErrorMessage(error))
+        setFeedback(
+          getMultisigSendErrorMessage(
+            error instanceof TimeoutError ? new MultisigSendError('preparation_timeout') : error
+          )
+        )
       }
     } finally {
       controller.abort()
@@ -402,16 +410,25 @@ function MultisigSendForm({ context }: { context: MultisigSendContext }) {
     >
       <div className="space-y-4 pb-4">
         <fieldset disabled={isPreparing} className="min-w-0 space-y-4 disabled:opacity-60">
-          <SendRecipientInputCard
-            id="multisig-recipient"
-            value={recipient}
-            onChange={value => {
-              setRecipient(value)
-              clearFeedback()
-            }}
-            placeholder="Recipient address"
-            invalid={recipient.length > 0 && !isRecipientDraftValid}
-          />
+          <div className="space-y-1.5">
+            <SendRecipientInputCard
+              id="multisig-recipient"
+              value={recipient}
+              onChange={value => {
+                setRecipient(value)
+                clearFeedback()
+              }}
+              placeholder="Recipient address"
+              invalid={isRecipientInvalid}
+              describedBy={isRecipientInvalid ? 'multisig-recipient-error' : undefined}
+            />
+            {isRecipientInvalid && (
+              <p id="multisig-recipient-error" className="text-xs text-danger">
+                Enter a unified address with an Orchard receiver. Transparent and Sapling addresses
+                are not supported.
+              </p>
+            )}
+          </div>
           <div className="space-y-2">
             <div className="flex min-w-0 items-center justify-between gap-2">
               <span className="shrink-0 font-sans text-sm font-medium text-wallet-field-label">

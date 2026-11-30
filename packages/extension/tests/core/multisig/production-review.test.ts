@@ -5,6 +5,7 @@ import {
   assertFreshMultisigReview,
   prepareProductionMultisigPayment
 } from '../../../src/core/multisig/production-review'
+import { classifyMultisigPrepareFailure } from '../../../src/core/multisig/prepare-failure'
 import { loadWalletWasm } from './helpers/vault-wasm'
 import { readFile } from 'node:fs/promises'
 import { hexToBytes } from '../../../src/lib/bytes'
@@ -40,18 +41,32 @@ test('chain tip uses the node network identity and next-block consensus', async 
       height: valid.blocks,
       consensusBranchId: MAIN
     })
-    for (const patch of [
-      { chain: 'test' },
-      { blocks: '3428200' },
-      { blocks: -1 },
-      { headers: 3_428_199 },
-      { estimatedheight: -1 },
-      { verificationprogress: 0.5 },
-      { initial_block_download_complete: false },
-      { consensus: { nextblock: 'ffffffff' } }
-    ]) {
+    for (const [patch, reason] of [
+      [{ chain: 'test' }, 'unverified'],
+      [{ blocks: '3428200' }, 'unverified'],
+      [{ blocks: -1 }, 'unverified'],
+      [{ headers: 3_428_199 }, 'unverified'],
+      [{ estimatedheight: -1 }, 'unverified'],
+      [{ verificationprogress: 0.5 }, 'unverified'],
+      [{ initial_block_download_complete: false }, 'unverified'],
+      [{ consensus: { nextblock: 'ffffffff' } }, 'unsupported']
+    ] as const) {
       globalThis.fetch = node({ ...valid, ...patch })
-      await assert.rejects(getVerifiedMultisigChainTip('mainnet', 'https://node.example'))
+      await assert.rejects(getVerifiedMultisigChainTip('mainnet', 'https://node.example'), {
+        reason
+      })
+    }
+    for (const fetch of [
+      async () => {
+        throw new TypeError('fetch failed')
+      },
+      async () => new Response('unavailable', { status: 503 })
+    ]) {
+      globalThis.fetch = fetch
+      await assert.rejects(
+        getVerifiedMultisigChainTip('mainnet', 'https://node.example'),
+        error => classifyMultisigPrepareFailure('chain', error).code === 'chain_node_unreachable'
+      )
     }
     for (const header of [
       { ...validHeader(), hash: 'b'.repeat(64) },
@@ -70,7 +85,9 @@ test('chain tip uses the node network identity and next-block consensus', async 
           : { result: valid }
       )
     }
-    await assert.rejects(getVerifiedMultisigChainTip('mainnet', 'https://node.example'))
+    await assert.rejects(getVerifiedMultisigChainTip('mainnet', 'https://node.example'), {
+      reason: 'unverified'
+    })
   } finally {
     globalThis.fetch = original
   }

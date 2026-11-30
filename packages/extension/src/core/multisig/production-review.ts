@@ -1,10 +1,23 @@
-import { zcashNodeRpc } from '@/lib/zcash-node-rpc'
+import { ZcashRpcError, zcashNodeRpc } from '@/lib/zcash-node-rpc'
 import { assertPcztConsensusPolicy, reviewPreparedPczt } from './pczt-review'
 import type * as WalletWasm from '@/lib/wasm-pkg/zcash_wallet_wasm'
 
 const MIN_SYNC_PROGRESS = 0.999
 const MAX_CHAIN_TIP_AGE_SECONDS = 30 * 60
 const MAX_FUTURE_BLOCK_SKEW_SECONDS = 2 * 60
+
+/** Why the independent chain query could not vouch for a tip. */
+export type MultisigChainTipFailure = 'unreachable' | 'unverified' | 'unsupported'
+
+export class MultisigChainTipError extends Error {
+  constructor(
+    message: string,
+    readonly reason: MultisigChainTipFailure
+  ) {
+    super(message)
+    this.name = 'MultisigChainTipError'
+  }
+}
 
 export interface VerifiedMultisigChainTip {
   height: number
@@ -28,6 +41,8 @@ export interface ProductionMultisigPaymentInput {
   groupVerifyingKey: Uint8Array
   chainTip: VerifiedMultisigChainTip
   assertAuthorized: () => void
+  /** Reports the step about to run so a failure can be attributed to it. */
+  onStage?: (stage: 'build' | 'review') => void
 }
 
 interface ProductionPcztWallet {
@@ -69,6 +84,7 @@ export async function prepareProductionMultisigPayment(
   const amount = BigInt(amountZats)
   const feeRate = BigInt(marginalFeeZats)
   input.assertAuthorized()
+  input.onStage?.('build')
   const maxFee = await wallet.estimate_pczt_transfer_fee(
     accountId,
     recipient,
@@ -85,6 +101,7 @@ export async function prepareProductionMultisigPayment(
   try {
     input.assertAuthorized()
     pczt = built.serialize()
+    input.onStage?.('review')
     const reviewed = reviewPreparedPczt(wasm, {
       pczt,
       fvk: input.fvk,
@@ -119,14 +136,33 @@ export async function prepareProductionMultisigPayment(
   }
 }
 
+const IDENTITY_UNAVAILABLE = 'Zcash chain identity is unavailable'
+const TIP_UNAVAILABLE = 'Zcash chain tip is unavailable'
+
+async function queryChainNode(
+  rpcUrl: string,
+  method: string,
+  params: unknown[],
+  rejected: string
+): Promise<unknown> {
+  try {
+    return await zcashNodeRpc<unknown>(rpcUrl, method, params)
+  } catch (error) {
+    // A JSON-RPC error proves the node answered; any other failure never produced a reply.
+    throw error instanceof ZcashRpcError
+      ? new MultisigChainTipError(rejected, 'unverified')
+      : new MultisigChainTipError('Zcash chain node is unreachable', 'unreachable')
+  }
+}
+
 export async function getVerifiedMultisigChainTip(
   network: 'mainnet' | 'testnet',
   rpcUrl: string
 ): Promise<VerifiedMultisigChainTip> {
-  if (!rpcUrl) throw new Error('Zcash chain identity is unavailable')
-  const raw: unknown = await zcashNodeRpc(rpcUrl, 'getblockchaininfo')
+  if (!rpcUrl) throw new MultisigChainTipError(IDENTITY_UNAVAILABLE, 'unreachable')
+  const raw = await queryChainNode(rpcUrl, 'getblockchaininfo', [], IDENTITY_UNAVAILABLE)
   if (!raw || typeof raw !== 'object' || Array.isArray(raw))
-    throw new Error('Zcash chain identity is unavailable')
+    throw new MultisigChainTipError(IDENTITY_UNAVAILABLE, 'unverified')
   const info = raw as Record<string, unknown>
   const consensus = info.consensus
   const branch =
@@ -152,13 +188,22 @@ export async function getVerifiedMultisigChainTip(
     typeof branch !== 'string' ||
     !/^[0-9a-fA-F]{8}$/.test(branch)
   )
-    throw new Error('Zcash chain identity is unavailable')
+    throw new MultisigChainTipError(IDENTITY_UNAVAILABLE, 'unverified')
   const height = info.blocks as number
   const consensusBranchId = Number.parseInt(branch, 16)
-  assertPcztConsensusPolicy(network, height, consensusBranchId, height + 1)
-  const header: unknown = await zcashNodeRpc(rpcUrl, 'getblockheader', [info.bestblockhash])
+  try {
+    assertPcztConsensusPolicy(network, height, consensusBranchId, height + 1)
+  } catch {
+    throw new MultisigChainTipError('Zcash consensus policy is unsupported', 'unsupported')
+  }
+  const header = await queryChainNode(
+    rpcUrl,
+    'getblockheader',
+    [info.bestblockhash],
+    TIP_UNAVAILABLE
+  )
   if (!header || typeof header !== 'object' || Array.isArray(header))
-    throw new Error('Zcash chain tip is unavailable')
+    throw new MultisigChainTipError(TIP_UNAVAILABLE, 'unverified')
   const block = header as Record<string, unknown>
   const nowSeconds = Math.floor(Date.now() / 1000)
   if (
@@ -169,7 +214,7 @@ export async function getVerifiedMultisigChainTip(
     Number(block.time) < nowSeconds - MAX_CHAIN_TIP_AGE_SECONDS ||
     Number(block.time) > nowSeconds + MAX_FUTURE_BLOCK_SKEW_SECONDS
   )
-    throw new Error('Zcash chain tip is unavailable')
+    throw new MultisigChainTipError(TIP_UNAVAILABLE, 'unverified')
   return { height, consensusBranchId }
 }
 
