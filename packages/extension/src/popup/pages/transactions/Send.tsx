@@ -82,7 +82,7 @@ import {
 import { CrossChainSendAdapter } from '../swap/Swap'
 import { SwapSettingsButton } from '@/popup/components/swap/SwapSettings'
 import {
-  hydrateEvmSendDestinationCatalogs,
+  loadEvmSendDestinationCatalogs,
   readEvmSendDestinationSupport
 } from '@/popup/services/evm-send-catalog'
 import { getEnabledSwapChains } from '@/popup/services/swap-catalog-loading'
@@ -1043,7 +1043,7 @@ function SendAssetFlow() {
     )
       return
     let cancelled = false
-    void hydrateEvmSendDestinationCatalogs({
+    void loadEvmSendDestinationCatalogs({
       sourceChain: selection.chain.chain,
       destinationChains: destinationCandidates.map(item => item.chain.chain)
     }).then(() => {

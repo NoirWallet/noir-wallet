@@ -976,13 +976,15 @@ function SwapWorkflow({ crossChainSend }: { crossChainSend?: CrossChainSendOptio
     if (!enabled || sourceChainId === null) return
     let cancelled = false
     void Promise.allSettled([
-      rheaSwapClient.hydrateCachedTokens({ direction: 'from', tokenListChainIds: [sourceChainId] }),
-      ...destinationChainIds.map(chainId =>
-        rheaSwapClient.hydrateCachedTokens({
-          direction: 'cross-chain-to',
-          tokenListChainIds: [chainId]
-        })
-      )
+      rheaSwapClient.listTokens({ direction: 'from', tokenListChainIds: [sourceChainId] }),
+      ...(destinationChainIds.length > 0
+        ? [
+            rheaSwapClient.listTokens({
+              direction: 'cross-chain-to',
+              tokenListChainIds: destinationChainIds
+            })
+          ]
+        : [])
     ]).then(() => {
       if (!cancelled) refreshSendSupport(revision => revision + 1)
     })
@@ -1038,7 +1040,7 @@ function SwapWorkflow({ crossChainSend }: { crossChainSend?: CrossChainSendOptio
           direction: 'cross-chain-to',
           tokenListChainIds: [selectedSendDestination.descriptor.tokenListChainId]
         },
-        { bypassCache: sendDestinationCatalogRevision > 0 }
+        { refresh: sendDestinationCatalogRevision > 0 }
       )
       .then(catalog => {
         if (!cancelled)

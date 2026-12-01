@@ -79,7 +79,7 @@ function onCatalogChanged(
     managedIconsDirty = true
     if (iconListeners.size > 0) refreshManagedIcons()
   }
-  if (!(SWAP_TOKEN_CATALOG_CACHE_STORAGE_KEY in changes)) return
+  if (catalogTokens.length > 0 || !(SWAP_TOKEN_CATALOG_CACHE_STORAGE_KEY in changes)) return
   try {
     const snapshot = parseSwapTokenCatalogSnapshot(
       changes[SWAP_TOKEN_CATALOG_CACHE_STORAGE_KEY]?.newValue
@@ -90,6 +90,24 @@ function onCatalogChanged(
   }
 }
 
+function onCatalogIconsUpdated(message: unknown): void {
+  if (
+    DEFAULT_NETWORK !== 'mainnet' ||
+    !message ||
+    typeof message !== 'object' ||
+    !('type' in message) ||
+    message.type !== 'SWAP_TOKEN_CATALOG_ICONS_UPDATED'
+  )
+    return
+  const pending = requests.isPending
+  void swapTokenCatalogClient
+    .refresh()
+    .then(() => {
+      if (pending && iconListeners.size > 0) return swapTokenCatalogClient.refresh()
+    })
+    .catch(() => {})
+}
+
 export const swapTokenCatalogClient = Object.freeze({
   getCachedTokens: (): readonly SwapToken[] => catalogTokens,
   getIcon: (assetId?: string, contractIdentity?: string | null): string | undefined =>
@@ -98,13 +116,15 @@ export const swapTokenCatalogClient = Object.freeze({
   subscribeIcons: (notify: () => void): (() => void) => {
     if (iconListeners.size === 0) {
       chrome.storage.onChanged.addListener(onCatalogChanged)
+      chrome.runtime.onMessage.addListener(onCatalogIconsUpdated)
       managedIconsDirty = true
       void cache
         .readFresh()
         .then(snapshot => {
-          if (snapshot) rememberIcons(snapshot.tokens)
+          if (snapshot && catalogTokens.length === 0) rememberIcons(snapshot.tokens)
         })
         .catch(() => {})
+      if (DEFAULT_NETWORK === 'mainnet') void swapTokenCatalogClient.refresh().catch(() => {})
     }
     iconListeners.add(notify)
     refreshManagedIcons()
@@ -112,6 +132,7 @@ export const swapTokenCatalogClient = Object.freeze({
       iconListeners.delete(notify)
       if (iconListeners.size === 0) {
         chrome.storage.onChanged.removeListener(onCatalogChanged)
+        chrome.runtime.onMessage.removeListener(onCatalogIconsUpdated)
       }
     }
   },

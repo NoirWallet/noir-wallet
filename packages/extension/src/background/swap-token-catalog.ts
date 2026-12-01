@@ -30,10 +30,11 @@ export class BackgroundSwapTokenCatalog {
   private readonly requests = new DedupPromise<readonly SwapToken[]>()
   private readonly icons = new DedupPromise<void>()
   private readonly writes = new SerialTaskQueue()
-  private readonly rheaIcons = new Map<string, string>()
+  private readonly rheaIcons = new Map<string, ReadonlyMap<string, string>>()
   private readonly coinGeckoIcons = new Map<string, string>()
   private readonly iconAttempts = new Map<string, SwapIconRefreshState[string]>()
   private sourceRequest?: { response: Promise<OneClickCatalogResponse>; nextRequestAt: number }
+  private baseTokens = EMPTY_CATALOG
   private tokens = EMPTY_CATALOG
   private hydration: Promise<void> | undefined
   private fetchedAt = 0
@@ -75,15 +76,15 @@ export class BackgroundSwapTokenCatalog {
   }
 
   private hydrate(): Promise<void> {
-    return (this.hydration ??= this.cache.readFresh().then(snapshot => {
+    return (this.hydration ??= this.cache.readFresh(undefined, true).then(snapshot => {
       if (!snapshot) return
-      this.tokens = snapshot.tokens
+      this.baseTokens = snapshot.tokens
+      this.tokens = this.baseTokens
       this.fetchedAt = snapshot.fetchedAt
       for (const [key, state] of Object.entries(snapshot.iconRefreshState ?? {})) {
         this.iconAttempts.set(key, state)
       }
       for (const token of snapshot.tokens) {
-        if (token.icon) this.rheaIcons.set(token.assetId, token.icon)
         if (token.coingeckoId && token.coingeckoIcon) {
           this.coinGeckoIcons.set(token.coingeckoId, token.coingeckoIcon)
         }
@@ -94,17 +95,14 @@ export class BackgroundSwapTokenCatalog {
 
   private persist(): Promise<void> {
     return this.writes.run(() =>
-      this.cache.put(this.tokens, this.fetchedAt, Object.fromEntries(this.iconAttempts))
+      this.cache.put(this.baseTokens, this.fetchedAt, Object.fromEntries(this.iconAttempts))
     )
   }
 
   async read(): Promise<readonly SwapToken[]> {
     assertMainnetProtocolFeature('Swap')
     await this.hydrate()
-    if (this.tokens.length > 0) {
-      void this.refresh().catch(() => {})
-      return this.tokens
-    }
+    if (this.tokens.length > 0) return this.tokens
     return this.refresh()
   }
 
@@ -125,7 +123,8 @@ export class BackgroundSwapTokenCatalog {
       return await this.requests.run(async () => {
         try {
           const tokens = parseSwapTokenCatalogResponse(await this.readOneClickCatalog())
-          this.tokens = this.enrichIcons(tokens)
+          this.baseTokens = this.enrichCoinGeckoIcons(tokens)
+          this.applyRheaIcons()
           this.fetchedAt = Date.now()
           this.retryAt = 0
           this.onPriceTokensChanged?.()
@@ -145,10 +144,9 @@ export class BackgroundSwapTokenCatalog {
 
   refreshIcons(): Promise<void> {
     return this.icons.run(async () => {
+      await this.hydrate()
       const now = Date.now()
-      const chains = [...new Set(this.tokens.map(token => token.blockchain))].filter(chain =>
-        this.iconDue(`rhea:${chain}`, now)
-      )
+      const chains = [...new Set(this.baseTokens.map(token => token.blockchain))]
       const ids = [...new Set(this.tokens.map(token => token.coingeckoId))]
         .filter((id): id is string =>
           Boolean(id && !id.startsWith('custom:') && this.iconDue(`coingecko:${id}`, now))
@@ -157,8 +155,21 @@ export class BackgroundSwapTokenCatalog {
       if (chains.length === 0 && ids.length === 0) return
 
       await Promise.all([this.refreshRheaIcons(chains), this.refreshCoinGeckoIcons(ids)])
-      this.tokens = this.enrichIcons(this.tokens)
-      await this.persist()
+      if (ids.length > 0) this.baseTokens = this.enrichCoinGeckoIcons(this.baseTokens)
+      const previous = this.tokens
+      this.applyRheaIcons()
+      if (
+        this.tokens.some(
+          (token, index) =>
+            token.icon !== previous[index]?.icon ||
+            token.coingeckoIcon !== previous[index]?.coingeckoIcon
+        )
+      ) {
+        void chrome.runtime
+          ?.sendMessage({ type: 'SWAP_TOKEN_CATALOG_ICONS_UPDATED' })
+          .catch(() => {})
+      }
+      if (ids.length > 0) await this.persist()
     })
   }
 
@@ -184,12 +195,8 @@ export class BackgroundSwapTokenCatalog {
       Array.from({ length: Math.min(3, chains.length) }, async () => {
         for (const chain of queue) {
           try {
-            const icons = await fetchRheaTokenIcons(chain)
-            for (const [assetId, icon] of icons) this.rheaIcons.set(assetId, icon)
-            this.recordIconAttempt(`rhea:${chain}`, true)
-          } catch {
-            this.recordIconAttempt(`rhea:${chain}`, false)
-          }
+            this.rheaIcons.set(chain, await fetchRheaTokenIcons(chain))
+          } catch {}
         }
       })
     )
@@ -206,16 +213,21 @@ export class BackgroundSwapTokenCatalog {
     }
   }
 
-  private enrichIcons(tokens: readonly SwapToken[]): readonly SwapToken[] {
-    const previous = new Map(this.tokens.map(token => [token.assetId, token]))
+  private applyRheaIcons(): void {
+    this.tokens = Object.freeze(
+      this.baseTokens.map(token => {
+        const icon = this.rheaIcons.get(token.blockchain)?.get(token.assetId)
+        return icon && icon !== token.icon ? { ...token, icon } : token
+      })
+    )
+  }
+
+  private enrichCoinGeckoIcons(tokens: readonly SwapToken[]): readonly SwapToken[] {
+    const previous = new Map(this.baseTokens.map(token => [token.assetId, token]))
     return Object.freeze(
       tokens.map(token => ({
         ...token,
-        icon:
-          this.rheaIcons.get(token.assetId) ??
-          token.icon ??
-          previous.get(token.assetId)?.icon ??
-          null,
+        icon: token.icon ?? previous.get(token.assetId)?.icon ?? null,
         coingeckoIcon: token.coingeckoId
           ? (this.coinGeckoIcons.get(token.coingeckoId) ??
             token.coingeckoIcon ??

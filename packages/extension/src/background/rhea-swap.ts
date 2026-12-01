@@ -16,7 +16,6 @@ import {
   type RheaSwapQuoteSessionStore
 } from './rhea-swap-service'
 import {
-  RHEA_SWAP_TOKEN_CATALOG_TTL_MS,
   getPrivateWithdrawAsset,
   parseRheaSwapQuoteRequest,
   rheaSwapReferral,
@@ -32,7 +31,6 @@ import { getConfidentialFundingNetworkConfig, NOIR_SWAP_REFERRAL } from '@/confi
 import { RHEA_SWAP_TRANSACTION_MONITOR_ALARM } from './rhea-swap-transaction-monitor'
 import type { FundingSource, QuoteBinding } from '@/types/wallet'
 import { safeBig } from '@/lib/big'
-import { PersistentRheaSwapCatalogCache } from '@/infrastructure/persistence/rhea-swap-catalog-cache'
 import { ConfidentialFundingApi } from '@/services/confidential/confidential-funding-api'
 import {
   PublicConfidentialTransfer,
@@ -527,7 +525,6 @@ export function createBackgroundRheaSwapService(
     baseUrl: 'https://api.rhea.finance',
     apiKey: accessToken,
     timeoutMs: DEFAULT_REQUEST_TIMEOUT_MS,
-    tokenListCacheTtlMs: RHEA_SWAP_TOKEN_CATALOG_TTL_MS,
     ...(confidentialConfig
       ? {
           publicConfidentialTransfer: new PublicConfidentialTransfer(
@@ -545,22 +542,19 @@ export function createBackgroundRheaSwapService(
   return service
 }
 
-let publicCatalog: PersistentRheaSwapCatalogCache | undefined
 let portfolioTokens: readonly RheaSwapToken[] = Object.freeze([])
 
-function getPublicCatalog(): PersistentRheaSwapCatalogCache {
-  return (publicCatalog ??= new PersistentRheaSwapCatalogCache(request => {
-    const service = createBackgroundRheaSwapService()
-    if (!service) throw new Error('RHEA Swap is unavailable')
-    return service.listTokens(request)
-  }))
-}
-
 function rememberPortfolioTokens(result: RheaSwapCatalogResult): void {
-  const chains = new Set(result.tokens.map(token => token.tokenListChainId))
+  const incomplete = new Set(result.failedChainIds)
+  for (const token of result.tokens) {
+    if (token.sources.length === 0 || token.isDisplaySeed) incomplete.add(token.tokenListChainId)
+  }
+  const tokens = result.tokens.filter(token => !incomplete.has(token.tokenListChainId))
+  const chains = new Set(tokens.map(token => token.tokenListChainId))
+  if (chains.size === 0) return
   portfolioTokens = Object.freeze([
     ...portfolioTokens.filter(token => !chains.has(token.tokenListChainId)),
-    ...result.tokens.map(token =>
+    ...tokens.map(token =>
       token.isNative
         ? token
         : Object.freeze({
@@ -575,20 +569,22 @@ export function getCachedBackgroundRheaSwapTokens(): readonly RheaSwapToken[] {
   return portfolioTokens
 }
 
-export async function hydrateBackgroundRheaSwapCatalog(
-  input: Parameters<RheaSwapService['listTokens']>[0]
-): Promise<void> {
-  if (input.direction !== 'from' || input.tokenListChainIds.length === 0) return
-  rememberPortfolioTokens(await getPublicCatalog().readLastGood(input))
-}
-
 export async function readBackgroundRheaSwapCatalog(
   input: Parameters<RheaSwapService['listTokens']>[0]
 ) {
-  const cache = getPublicCatalog()
-  const result = await cache.read(input)
-  if (input.direction === 'from') rememberPortfolioTokens(await cache.readLastGood(input))
+  const service = createBackgroundRheaSwapService()
+  if (!service) throw new Error('RHEA Swap is unavailable')
+  const result = await service.listTokens(input)
+  if (input.direction === 'from') rememberPortfolioTokens(result)
   return result
+}
+
+export async function removeLegacyRheaSwapCatalogs(): Promise<void> {
+  if (!globalThis.caches) return
+  await Promise.all([
+    caches.delete('noir-public-rhea-token-catalog-v1'),
+    caches.delete('noir-public-rhea-token-catalog-v2')
+  ])
 }
 
 export async function prewarmBackgroundRheaSwapCatalog(chainIds: readonly number[]): Promise<void> {
