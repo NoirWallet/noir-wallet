@@ -384,7 +384,6 @@ export function useZcashTransfer({
     currentAccount?.addresses ?? {},
     currentWallet?.keySource
   )
-  const transparentBalance = safeBig(getShieldableTransparentBalance(balance)).toNumber()
   const shieldableBalance = getShieldableTransparentBalance(balance)
 
   const recipientSupportsMemo = supportsZcashMemo(effectiveToAddress)
@@ -1150,14 +1149,7 @@ export function useZcashTransfer({
       source: fundingSource,
       options: fundingOptions,
       onSelect: handleSelectFundingSource,
-      disabled: showReview || isConfirming || isHardwareSigning,
-      migrationBalance:
-        fundingSource === 'shielded' &&
-        Boolean(amount) &&
-        safeBig(amount).gt(sourceBalance.available) &&
-        currentWallet?.keySource !== 'keystone'
-          ? transparentBalance
-          : null
+      disabled: showReview || isConfirming || isHardwareSigning
     },
     recipient: {
       chainId: getZcashChainId(currentNetwork),
