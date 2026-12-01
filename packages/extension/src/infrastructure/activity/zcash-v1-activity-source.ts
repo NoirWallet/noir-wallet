@@ -83,7 +83,8 @@ export function mapZcashSelfTransferReceipt(
 ): ActivityItem | undefined {
   if (transaction.type !== 'shield' && transaction.type !== 'unshield') return undefined
   const segment = sourceItem.segments[0]
-  if (segment?.status !== 'final' || !segment.evidence?.transactionHash) return undefined
+  if (!segment?.evidence?.transactionHash || segment.status === 'failed') return undefined
+  if (transaction.type === 'unshield' && segment.status !== 'final') return undefined
 
   const amount =
     transaction.type === 'shield' && transaction.id.startsWith('wasm_')

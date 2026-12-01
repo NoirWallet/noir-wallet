@@ -12,6 +12,7 @@ import {
   parseTransactionId,
   parseTransactionSegmentId
 } from '../../../src/core/transactions/domain/index.ts'
+import { mergeTransactionsWithWasmHistory } from '../../../src/core/wallet/transparent-history.ts'
 import { ActivityCoordinator } from '../../../src/infrastructure/activity/index.ts'
 import { createEvmTransferGraph } from '../../../src/infrastructure/chains/evm/index.ts'
 import { InMemoryTransactionRepository } from '../../../src/infrastructure/persistence/repositories/index.ts'
@@ -247,6 +248,36 @@ test.describe('Activity coordinator', () => {
         .find(activity => activity.id === transfer.id)
         ?.segments.find(segment => segment.role === 'destination')?.evidence?.settledAmount
     ).toEqual({ assetId: destinationAsset, amountRaw: '144660' })
+  })
+
+  test('shows a native Shield credit once the wallet observes its amount', async () => {
+    const shield = zcashTransaction({ id: 'tx_shield', type: 'shield', status: 'pending' })
+    const observed = {
+      ...shield,
+      id: `wasm_${shield.txHash}`,
+      status: 'confirming',
+      confirmations: 1,
+      amount: '0.49'
+    }
+    let transactions = [shield]
+    const coordinator = new ActivityCoordinator({
+      storageRepository: storage(),
+      transactionRepository: new InMemoryTransactionRepository(),
+      loadZcashTransactions: async () => transactions
+    })
+    const readCredits = async () =>
+      (await coordinator.readActive()).items.filter(item => item.kind === 'receive')
+
+    expect(await readCredits()).toEqual([])
+    transactions = mergeTransactionsWithWasmHistory([shield], [observed], []).transactions
+    expect(await readCredits()).toMatchObject([
+      {
+        id: `receive:${shield.id}`,
+        status: 'confirming',
+        assetDomains: ['shield'],
+        snapshot: { primaryAmount: { amountRaw: '49000000' } }
+      }
+    ])
   })
 
   test('uses the observed transparent credit for Unshield when present and the settled fallback otherwise', async () => {
