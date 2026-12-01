@@ -107,7 +107,8 @@ export class ZcashWalletCore {
     dbKey?: string,
     recreateWorker?: boolean,
     resetWallet?: boolean,
-    lightwalletdUrl?: string
+    lightwalletdUrl?: string,
+    syncRecovery?: boolean
   ): Promise<void> {
     this.seedPhrase = null
     this.sessionCredentialBound = false
@@ -123,6 +124,7 @@ export class ZcashWalletCore {
       dbKey,
       recreateWorker,
       resetWallet,
+      syncRecovery,
       network: this.network,
       lightwalletdUrl: this.lightwalletdUrl
     })

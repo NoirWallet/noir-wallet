@@ -1072,7 +1072,8 @@ export class BackgroundZcashWalletRuntime {
         dbKey,
         options.recreateWorker,
         options.resetWallet,
-        options.lightwalletdUrl
+        options.lightwalletdUrl,
+        options.mode === 'interrupted'
       )
 
       this.clearWalletSummaryCache(walletId)

@@ -347,15 +347,9 @@ async function reconcileWalletState(
   }
 }
 
-async function executeWalletReload(payload: {
-  walletId: string
-  network: Network
-  lightwalletdUrl: string
-  compactBlockCdn?: { baseUrl: string } | null
-  dbKey?: string
-  recreateWorker?: boolean
-  resetWallet?: boolean
-}): Promise<{ generation: number }> {
+async function executeWalletReload(
+  payload: RPCSchema['wallet.reload']['request']
+): Promise<{ generation: number }> {
   const {
     walletId,
     network,
@@ -398,8 +392,17 @@ async function executeWalletReload(payload: {
     // Without a snapshot there is nothing to restore from: keep the in-memory
     // instance (it may hold accounts and scan progress) instead of resetting
     // it into a blank shell that can neither replay journals nor persist.
+    const syncRecovery =
+      payload.syncRecovery === true && !!dbBytes && !resetWallet && !recreateWorker
     if (resetWallet || dbBytes) {
-      await zcashWorkerClient.requestToWorker('wallet.reset', { walletId }).catch(() => {})
+      await zcashWorkerClient
+        .requestToWorker('wallet.reset', {
+          walletId,
+          syncRecovery: syncRecovery ? { network, lightwalletdUrl } : undefined
+        })
+        .catch(error => {
+          if (syncRecovery) throw error
+        })
     } else {
       offscreenWarn('[WALLET RELOAD] no snapshot found, keeping in-memory wallet', walletId)
     }
@@ -411,10 +414,16 @@ async function executeWalletReload(payload: {
         network,
         lightwalletdUrl,
         compactBlockCdn,
-        dbBytes
+        dbBytes,
+        syncRecovery
       })
     } catch (initErr) {
-      if (!isPoisonedSnapshotError(initErr) || !dbBytes) throw initErr
+      if (!isPoisonedSnapshotError(initErr) || !dbBytes) {
+        if (syncRecovery) {
+          await zcashWorkerClient.requestToWorker('wallet.reset', { walletId }).catch(() => {})
+        }
+        throw initErr
+      }
       await recoverFromPoisonedSnapshot(walletId, network, dbKey)
       dbBytes = undefined
       initResult = await zcashWorkerClient.requestToWorker('init', {
@@ -489,7 +498,7 @@ function recoverDirtyWallet(payload: WalletInitPayload): Promise<void> {
   if (existing) return existing
 
   offscreenWarn('Dirty wallet detected, auto-reloading from persisted DB', walletId)
-  const task = executeWalletReload(payload)
+  const task = executeWalletReload({ ...payload, syncRecovery: true })
     .catch(error => {
       // A transient reload failure can leave the worker module poisoned; retry
       // once from a freshly recreated worker before surfacing WALLET_DIRTY.
@@ -1472,15 +1481,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   }
 
   if (message.method === 'wallet.reload') {
-    const payload = message.payload as {
-      walletId: string
-      network: Network
-      lightwalletdUrl: string
-      compactBlockCdn?: { baseUrl: string } | null
-      dbKey?: string
-      recreateWorker?: boolean
-      resetWallet?: boolean
-    }
+    const payload = message.payload as RPCSchema['wallet.reload']['request']
     ;(async () => {
       try {
         const result = await executeWalletReload(payload)

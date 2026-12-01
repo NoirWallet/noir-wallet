@@ -140,6 +140,7 @@ export interface RPCSchema {
       zeroIndexerOptions?: ZeroIndexerOptions | null
       dbBytes?: Uint8Array
       dbKey?: string
+      syncRecovery?: boolean
     }
     response: boolean | 'empty'
   }
@@ -195,7 +196,7 @@ export interface RPCSchema {
     response: number | null
   }
   'wallet.reset': {
-    request: { walletId?: string }
+    request: { walletId?: string; syncRecovery?: { network: Network; lightwalletdUrl: string } }
     response: boolean
   }
   'wallet.getBalance': {
@@ -320,6 +321,7 @@ export interface RPCSchema {
       dbKey?: string
       recreateWorker?: boolean
       resetWallet?: boolean
+      syncRecovery?: boolean
     }
     response: { generation: number }
   }

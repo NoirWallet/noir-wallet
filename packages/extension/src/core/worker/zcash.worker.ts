@@ -728,8 +728,15 @@ self.addEventListener('message', async (event: MessageEvent<RPCRequest<any>>) =>
         break
       }
       case 'init': {
-        const { walletId, network, lightwalletdUrl, compactBlockCdn, dbBytes, zeroIndexerOptions } =
-          payload as RPCSchema['init']['request']
+        const {
+          walletId,
+          network,
+          lightwalletdUrl,
+          compactBlockCdn,
+          dbBytes,
+          zeroIndexerOptions,
+          syncRecovery
+        } = payload as RPCSchema['init']['request']
         result = await walletOperationQueue.runLifecycle(walletId, async () => {
           console.log(
             `[Worker] Init called walletId=${walletId}, network=${network}, dbBytes=${dbBytes ? dbBytes.length + ' bytes' : 'none'}`
@@ -873,7 +880,7 @@ self.addEventListener('message', async (event: MessageEvent<RPCRequest<any>>) =>
             }
           }
 
-          feeQuotes.invalidateWallet(walletId)
+          if (!syncRecovery || !restoredFromDb || entry) feeQuotes.invalidateWallet(walletId)
           wallets.set(walletId, {
             instance: wallet,
             network,
@@ -951,10 +958,18 @@ self.addEventListener('message', async (event: MessageEvent<RPCRequest<any>>) =>
 
       // --- Wallet ---
       case 'wallet.reset': {
-        const { walletId: resetId } = payload as RPCSchema['wallet.reset']['request']
+        const { walletId: resetId, syncRecovery } = payload as RPCSchema['wallet.reset']['request']
         if (resetId) {
           result = await walletOperationQueue.runLifecycle(resetId, async () => {
             const entry = wallets.get(resetId)
+            if (
+              !entry ||
+              !syncRecovery ||
+              entry.network !== syncRecovery.network ||
+              entry.lightwalletdUrl !== syncRecovery.lightwalletdUrl
+            ) {
+              feeQuotes.invalidateWallet(resetId)
+            }
             if (entry) {
               disposeVotingSessions(resetId)
               try {
@@ -964,7 +979,6 @@ self.addEventListener('message', async (event: MessageEvent<RPCRequest<any>>) =>
               }
               wallets.delete(resetId)
               accountIdsByHdIndex.delete(resetId)
-              feeQuotes.invalidateWallet(resetId)
               summaryGateClosed.delete(resetId)
               subtreeRootsFresh.delete(resetId)
               lastSummaryCache.delete(resetId)
