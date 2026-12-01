@@ -146,7 +146,9 @@ export class BackgroundSwapTokenCatalog {
     return this.icons.run(async () => {
       await this.hydrate()
       const now = Date.now()
-      const chains = [...new Set(this.baseTokens.map(token => token.blockchain))]
+      const chains = [...new Set(this.baseTokens.map(token => token.blockchain))].filter(
+        chain => !this.rheaIcons.has(chain)
+      )
       const ids = [...new Set(this.tokens.map(token => token.coingeckoId))]
         .filter((id): id is string =>
           Boolean(id && !id.startsWith('custom:') && this.iconDue(`coingecko:${id}`, now))

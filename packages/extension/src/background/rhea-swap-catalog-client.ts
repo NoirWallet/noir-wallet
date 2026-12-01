@@ -1,4 +1,3 @@
-import { DedupPromise } from '@/lib/async-utils'
 import type { OneClickOrder } from '@/core/services/near-intents/one-click-order'
 import type { PrivateQuotePurpose } from '@/core/services/rhea-swap/rhea-swap-model'
 import { RheaSwapApi } from '@/services/swap/rhea-swap-api'
@@ -78,7 +77,6 @@ function readString(value: unknown): string | null {
 
 export class RheaSwapCatalogClient {
   private readonly api: RheaSwapApi
-  private readonly requests = new Map<string, DedupPromise<SwapTokenListItem[]>>()
   private readonly now: () => number
   private readonly publicConfidentialTransfer: RheaSwapClientConfig['publicConfidentialTransfer']
 
@@ -218,41 +216,27 @@ export class RheaSwapCatalogClient {
     if (!Number.isSafeInteger(request.chainId) || request.chainId <= 0) {
       throw new RheaSwapHttpError('INVALID_REQUEST', 'tokens', 'Token catalog chain is invalid')
     }
-    const key = `${direction}:${request.chainId}`
-    const load = async () => {
-      const raw =
+    const raw =
+      direction === 'from'
+        ? await this.api.fromTokens(request.chainId, options.signal)
+        : await this.api.crossChainToTokens(request.chainId, options.signal)
+    const tokens =
+      direction === 'from'
+        ? normalizeFromTokenList(raw, request.chainId)
+        : normalizeCrossChainToTokenList(raw, request.chainId)
+    const rawCount =
+      direction === 'from'
+        ? Object.keys(raw as Record<string, unknown>).length
+        : (raw as { tokens: unknown[] }).tokens.length
+    if (tokens.length !== rawCount) {
+      throw new RheaSwapHttpError(
+        'INVALID_API_RESPONSE',
+        'tokens',
         direction === 'from'
-          ? await this.api.fromTokens(request.chainId, options.signal)
-          : await this.api.crossChainToTokens(request.chainId, options.signal)
-      const tokens =
-        direction === 'from'
-          ? normalizeFromTokenList(raw, request.chainId)
-          : normalizeCrossChainToTokenList(raw, request.chainId)
-      const rawCount =
-        direction === 'from'
-          ? Object.keys(raw as Record<string, unknown>).length
-          : (raw as { tokens: unknown[] }).tokens.length
-      if (tokens.length !== rawCount) {
-        throw new RheaSwapHttpError(
-          'INVALID_API_RESPONSE',
-          'tokens',
-          direction === 'from'
-            ? 'RHEA source catalog is incomplete'
-            : 'RHEA destination catalog is incomplete'
-        )
-      }
-      return tokens
+          ? 'RHEA source catalog is incomplete'
+          : 'RHEA destination catalog is incomplete'
+      )
     }
-    if (options.signal) return load()
-    let pending = this.requests.get(key)
-    if (!pending) {
-      pending = new DedupPromise()
-      this.requests.set(key, pending)
-    }
-    try {
-      return structuredClone(await pending.run(load))
-    } finally {
-      if (!pending.isPending && this.requests.get(key) === pending) this.requests.delete(key)
-    }
+    return tokens
   }
 }

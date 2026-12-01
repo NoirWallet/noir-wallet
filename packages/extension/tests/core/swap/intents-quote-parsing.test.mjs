@@ -480,9 +480,10 @@ test.describe('CoinGecko token icon parsing', () => {
         { ...goodToken, icon: rheaIcon, coingeckoIcon: null },
         { ...unavailableToken, coingeckoIcon: null }
       ])
-      for (const chain of ['icon-chain-good', 'icon-chain-unavailable']) {
-        expect(requestedUrls.filter(url => url.endsWith(`/${chain}.json`))).toHaveLength(3)
-      }
+      expect(requestedUrls.filter(url => url.endsWith('/icon-chain-good.json'))).toHaveLength(2)
+      expect(
+        requestedUrls.filter(url => url.endsWith('/icon-chain-unavailable.json'))
+      ).toHaveLength(3)
       const stored = await chrome.storage.local.get('swap_token_catalog_cache_v1')
       expect(stored.swap_token_catalog_cache_v1.tokens).toMatchObject([
         { assetId: goodToken.assetId, icon: null },

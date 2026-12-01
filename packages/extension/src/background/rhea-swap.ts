@@ -20,8 +20,7 @@ import {
   parseRheaSwapQuoteRequest,
   rheaSwapReferral,
   toRheaSwapProtocolRequest,
-  type RheaSwapToken,
-  type RheaSwapCatalogResult
+  type RheaSwapToken
 } from '@/core/services/rhea-swap'
 import type { TransactionGraph } from '@/core/transactions/domain'
 import { readRheaSwapStoredString as readStoredString } from './rhea-swap-pending-store'
@@ -542,31 +541,10 @@ export function createBackgroundRheaSwapService(
   return service
 }
 
-let portfolioTokens: readonly RheaSwapToken[] = Object.freeze([])
-
-function rememberPortfolioTokens(result: RheaSwapCatalogResult): void {
-  const incomplete = new Set(result.failedChainIds)
-  for (const token of result.tokens) {
-    if (token.sources.length === 0 || token.isDisplaySeed) incomplete.add(token.tokenListChainId)
-  }
-  const tokens = result.tokens.filter(token => !incomplete.has(token.tokenListChainId))
-  const chains = new Set(tokens.map(token => token.tokenListChainId))
-  if (chains.size === 0) return
-  portfolioTokens = Object.freeze([
-    ...portfolioTokens.filter(token => !chains.has(token.tokenListChainId)),
-    ...tokens.map(token =>
-      token.isNative
-        ? token
-        : Object.freeze({
-            ...token,
-            contractAddress: token.contractAddress ?? token.rheaAddress
-          })
-    )
-  ])
-}
+const EMPTY_SOURCE_CATALOG: readonly RheaSwapToken[] = Object.freeze([])
 
 export function getCachedBackgroundRheaSwapTokens(): readonly RheaSwapToken[] {
-  return portfolioTokens
+  return service?.getCachedSourceTokens() ?? EMPTY_SOURCE_CATALOG
 }
 
 export async function readBackgroundRheaSwapCatalog(
@@ -574,9 +552,7 @@ export async function readBackgroundRheaSwapCatalog(
 ) {
   const service = createBackgroundRheaSwapService()
   if (!service) throw new Error('RHEA Swap is unavailable')
-  const result = await service.listTokens(input)
-  if (input.direction === 'from') rememberPortfolioTokens(result)
-  return result
+  return service.listTokens(input)
 }
 
 export async function removeLegacyRheaSwapCatalogs(): Promise<void> {

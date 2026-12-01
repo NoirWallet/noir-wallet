@@ -532,7 +532,6 @@ const balanceStore = new BalanceStore({
       ...(confidentialFundingCoordinator?.getPortfolioAssetDefinitions(model) ?? [])
     ])
   }),
-  refreshProtocolAssets: () => refreshIntentsProtocolAssets(),
   discoverTokens: refreshDetectedEvmAssetsForActiveAccount,
   observe: model => {
     void assetPriceStore.then(store => store.onPortfolioChanged()).catch(() => {})
@@ -1727,6 +1726,7 @@ function refreshIntentsProtocolAssets(force = false): Promise<void> {
 
   const applyCatalog = async (fullCatalog: readonly SwapToken[]) => {
     if (fullCatalog.length === 0) throw new Error('Intents token catalog is unavailable')
+    if (!force && fullCatalog === intentsFullCatalogTokens && intentsProtocolCatalogKey) return
     const key = JSON.stringify(
       fullCatalog.map(token => [
         token.assetId,
@@ -1774,12 +1774,11 @@ function refreshIntentsProtocolAssets(force = false): Promise<void> {
   const operation = (async () => {
     const input = { direction: 'from' as const, tokenListChainIds: getPortfolioSwapChainIds() }
     if (input.tokenListChainIds.length === 0) return
-    await chrome.alarms.create(SWAP_CATALOG_REFRESH_ALARM, { periodInMinutes: 5 })
     const cached = getCachedBackgroundRheaSwapTokens()
     if (cached.length > 0) await applyCatalog(cached)
     await readBackgroundRheaSwapCatalog(input)
     const refreshed = getCachedBackgroundRheaSwapTokens()
-    if (refreshed.length > 0) await applyCatalog(refreshed)
+    if (refreshed.length > 0 && refreshed !== cached) await applyCatalog(refreshed)
   })()
   intentsProtocolAssetRefresh = operation
   void operation.then(
@@ -4394,7 +4393,8 @@ const handleRuntimeMessage: Parameters<typeof chrome.runtime.onMessage.addListen
       message.type === 'GET_RHEA_SWAP_TOKENS'
         ? readBackgroundRheaSwapCatalog({
             direction: message.direction as 'from' | 'cross-chain-to',
-            tokenListChainIds: message.tokenListChainIds as readonly number[]
+            tokenListChainIds: message.tokenListChainIds as readonly number[],
+            refresh: message.refresh === true
           })
         : message.type === 'QUOTE_RHEA_SWAP'
           ? accountContextTransition.runActiveOperation(async () => {

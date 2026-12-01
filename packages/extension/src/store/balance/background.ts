@@ -85,7 +85,6 @@ interface BalanceStoreOptions {
     readonly detectedAssets: readonly unknown[]
     readonly protocolAssets: readonly unknown[]
   }
-  readonly refreshProtocolAssets: () => Promise<void>
   readonly discoverTokens: (scope: BalanceScope, force: boolean) => Promise<void>
   readonly observe: (model: PortfolioReadModel) => void
 }
@@ -473,13 +472,8 @@ export class BalanceStore {
       throw new Error('Portfolio Account changed')
     }
     if (refresh && model && channel === undefined) this.options.observe(model)
-    if (refreshAll && model) {
-      void this.options.refreshProtocolAssets().catch(() => {})
-      if (!waitForDiscovery)
-        void this.options
-          .discoverTokens(model.scope, message.forceDiscovery === true)
-          .catch(() => {})
-    }
+    if (refreshAll && model && !waitForDiscovery)
+      void this.options.discoverTokens(model.scope, message.forceDiscovery === true).catch(() => {})
     return {
       result: {
         model: model ? applyTokenDisplayPolicy(model, policy, detailAssetId) : null,
