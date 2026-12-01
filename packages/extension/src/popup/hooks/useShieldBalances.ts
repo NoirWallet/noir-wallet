@@ -98,8 +98,6 @@ export function useShieldBalances({
     spendableBalances,
     loading: balanceEnabled && (!settled || connecting || (!balances && !confidential.attempted)),
     connecting,
-    needsHardwareAuthorization:
-      balanceEnabled && hardware && confidential.failure?.code === 'authorization_required',
     error: connecting ? null : (tabState?.error ?? confidential.failure?.message ?? null),
     errorCode: connecting
       ? null

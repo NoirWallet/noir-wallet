@@ -119,10 +119,10 @@ function ShieldProviderContent() {
   const canManageNear =
     getShieldTransferChainIds(activeAccount, currentNetwork === 'mainnet').length > 0
   const {
-    balances: freshShieldBalances,
     connecting,
     loading: loadingShieldBalances,
-    needsHardwareAuthorization,
+    error: connectionError,
+    errorCode: connectionErrorCode,
     refreshBalances: refreshShieldBalances
   } = useShieldBalances({
     hardware: activeAccount?.walletSource.kind === 'hardware',
@@ -130,8 +130,7 @@ function ShieldProviderContent() {
     enabled: canManageNear,
     scope: account
       ? { network: currentNetwork, keyDomainId: account.walletId, accountId: account.accountId }
-      : null,
-    retryInBackground: true
+      : null
   })
   const zcashVaultEntry = resolveShieldZcashVaultEntry({
     network: currentNetwork,
@@ -174,7 +173,7 @@ function ShieldProviderContent() {
     provider === 'near-confidential' &&
     near.status === 'ready' &&
     near.entries.every(entry => Big(entry.asset.availableRaw).eq(0))
-  const showNearEmptyState = nearBalanceEmpty && freshShieldBalances !== null
+  const showNearEmptyState = nearBalanceEmpty && !connecting && !connectionError
   const networks = model?.chains.filter(chain => chain.chain.family === 'zcash') ?? []
   const nearSupport = useMemo(
     () => nearConfidentialVaultSupport(directoryTokens),
@@ -355,18 +354,45 @@ function ShieldProviderContent() {
                     formatShieldProviderFiat(providerFiat, balancesHidden)
                   )}
                 </div>
-                <div className="mt-0.5 text-sm text-[var(--color-wallet-secondary)]">
-                  {provider === 'near-confidential' ? 'Total balance' : 'Shield balance'}
+                <div className="mt-0.5 flex items-center justify-center gap-1.5 text-sm text-[var(--color-wallet-secondary)]">
+                  <span>
+                    {provider === 'near-confidential' ? 'Total balance' : 'Shield balance'}
+                  </span>
+                  {provider === 'near-confidential' && near.status === 'ready' && canManageNear && (
+                    <button
+                      type="button"
+                      title="Refresh Shield balance"
+                      aria-label="Refresh Shield balance"
+                      onClick={() => void refreshShieldBalances()}
+                      disabled={connecting}
+                      className="wallet-interactive rounded-md text-primary enabled:hover:bg-primary/10 enabled:active:bg-primary/15 focus-visible:outline-2 focus-visible:outline-primary focus-visible:outline-offset-2 disabled:opacity-50"
+                    >
+                      <Icon
+                        icon="lucide:refresh-cw"
+                        width={14}
+                        height={14}
+                        className={connecting ? 'animate-spin' : undefined}
+                      />
+                    </button>
+                  )}
                 </div>
-                {needsHardwareAuthorization && (
-                  <button
-                    type="button"
-                    onClick={() => void refreshShieldBalances(true)}
-                    disabled={connecting}
-                    className="wallet-interactive mt-2 rounded-md text-sm font-medium text-primary enabled:hover:bg-primary/10 enabled:active:bg-primary/15 focus-visible:outline-2 focus-visible:outline-primary focus-visible:outline-offset-2 disabled:opacity-50"
-                  >
-                    Connect
-                  </button>
+                {provider === 'near-confidential' &&
+                  connectionError &&
+                  canManageNear &&
+                  !connecting && (
+                    <button
+                      type="button"
+                      onClick={() => void refreshShieldBalances()}
+                      disabled={connecting}
+                      className="wallet-interactive mt-2 rounded-md text-sm font-medium text-primary enabled:hover:bg-primary/10 enabled:active:bg-primary/15 focus-visible:outline-2 focus-visible:outline-primary focus-visible:outline-offset-2 disabled:opacity-50"
+                    >
+                      {connectionErrorCode === 'authorization_required' ? 'Connect' : 'Retry'}
+                    </button>
+                  )}
+                {connectionError && (
+                  <p role="alert" className="px-4 pt-2 text-xs text-warning">
+                    {connectionError}
+                  </p>
                 )}
               </div>
               {provider === 'near-confidential' && near.entries.length > 0 && !nearBalanceEmpty ? (
@@ -410,9 +436,11 @@ function ShieldProviderContent() {
                     />
                   ))}
                 </div>
-              ) : provider === 'zcash-shield' && !providerLoading && group?.fiat !== '0' ? (
+              ) : nearBalanceEmpty ||
+                providerLoading ||
+                (provider === 'zcash-shield' && group?.fiat === '0') ? null : (
                 <p className="px-4 py-5 text-center text-sm text-muted">Balance unavailable</p>
-              ) : null}
+              )}
               {showNearEmptyState && (
                 <p className="px-4 pb-6 pt-7 text-center text-sm text-muted">
                   No shielded assets yet.
