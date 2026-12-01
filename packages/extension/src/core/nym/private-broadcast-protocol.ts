@@ -43,7 +43,7 @@ export type NymWorkerReply =
   | { id: number; ok: false; error: string }
 
 export type NymTunnelCommand =
-  | { id: number; kind: 'setup'; clientId: string }
+  | { id: number; kind: 'setup'; clientId: string; storagePassphrase: string }
   | { id: number; kind: 'fetch'; request: NymFetchRequest }
 
 export type NymTunnelReply =
@@ -64,18 +64,23 @@ export interface NymTunnelClientPlan {
  * client keeps its entry gateway, so tunnels reuse `current` (or, when the offscreen document
  * has none yet, a client an earlier document stored) until the host replaces it after a failed
  * setup. Registering a new client means selecting and registering with a gateway again.
+ * `reuseStored` is false once the passphrase that locks stored clients is gone: a new client
+ * is registered and every stored one is deleted.
  */
 export function planNymTunnelClient(
   current: string | null,
   databaseNames: readonly (string | undefined)[],
-  createClientId: () => string
+  createClientId: () => string,
+  reuseStored = true
 ): NymTunnelClientPlan {
   const stored = databaseNames.filter(
     (name): name is string => name !== undefined && name.startsWith(NYM_CLIENT_STORAGE_PREFIX)
   )
   const clientId =
     current ??
-    stored.map(name => name.slice(NYM_CLIENT_STORAGE_PREFIX.length)).find(Boolean) ??
+    (reuseStored
+      ? stored.map(name => name.slice(NYM_CLIENT_STORAGE_PREFIX.length)).find(Boolean)
+      : undefined) ??
     createClientId()
   const kept = `${NYM_CLIENT_STORAGE_PREFIX}${clientId}`
   return { clientId, staleDatabases: stored.filter(name => name !== kept) }
@@ -293,6 +298,41 @@ export function requiresNymRoute(
   walletSyncDirect = false
 ): boolean {
   return nymRouteCategory(url, routes, walletSyncDirect) !== null
+}
+
+/** Categories whose requests only read: the destination keeps nothing from them. */
+const READ_CATEGORIES: ReadonlySet<NymRouteCategory> = new Set([
+  'feeQuote',
+  'transactionLookup',
+  'transparentHistory',
+  'transparentUtxos'
+])
+
+/**
+ * Whether a request may go out a second time after its first attempt failed at once: Zcash
+ * reads and other plain GETs. Broadcasts and ZEC swap requests are never repeated.
+ */
+export function isReplayableNymRequest(request: NymFetchRequest): boolean {
+  let url: URL
+  try {
+    url = new URL(request.url)
+  } catch {
+    return false
+  }
+  if (intentsSwapMethod(url) !== null) return false
+  const lightwalletd = lightwalletdRouteCategory(lightwalletdMethod(url))
+  if (lightwalletd !== null) return READ_CATEGORIES.has(lightwalletd)
+  if (request.method.toUpperCase() === 'GET') return request.body === null
+  if (!request.body) return false
+  try {
+    const body: unknown = JSON.parse(new TextDecoder().decode(request.body))
+    if (!body || typeof body !== 'object' || Array.isArray(body)) return false
+    const method: unknown = (body as Record<string, unknown>).method
+    const category = typeof method === 'string' ? zcashNodeRpcRouteCategory(method) : null
+    return category !== null && READ_CATEGORIES.has(category)
+  } catch {
+    return false
+  }
 }
 
 /**

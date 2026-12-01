@@ -57,6 +57,24 @@ export const NYM_PRIVATE_BROADCAST = Object.freeze({
   fetchTimeoutMs: 150_000,
   maxTunnelBuildAttempts: 3,
   /**
+   * A read failing this soon after it was sent met a connection the destination had closed;
+   * measured stale connections fail at once, a silent exit only after its 24 s timeout.
+   */
+  quickFailureMs: 5_000,
+  /**
+   * A new tunnel whose first destination check (DNS, TCP and TLS through the mixnet) takes
+   * longer is replaced. Healthy tunnels measured 5.9–9.4 s median and 12.3 s P95; the slow
+   * one measured 23 s median.
+   */
+  slowFirstCheckMs: 20_000,
+  /**
+   * The tunnel closes once it carried nothing for this long, plus up to `idleCloseJitterMs`.
+   * Cover traffic stays on (the SDK default) for as long as a tunnel is up, about 0.8 GB an
+   * hour, so it only runs around routed requests and a send being prepared.
+   */
+  idleCloseMs: 120_000,
+  idleCloseJitterMs: 60_000,
+  /**
    * Wait for one relayed request (txid status lookup, ZEC swap quote or status). A request
    * that outlasts a tunnel rebuild reports an error and its caller retries on its next poll
    * or quote; the rebuild continues.

@@ -11,6 +11,7 @@ const {
   readNymRouting,
   readNymRoutingFromBackground,
   readNymPrewarmOriginsFromBackground,
+  readNymClientSecretFromBackground,
   writeNymPrivateBroadcastEnabled,
   writeNymRouteCategory
 } = await import('../../../../src/infrastructure/chains/nym-private-broadcast-preferences.ts')
@@ -23,6 +24,7 @@ const { getZeroIndexerBroadcastOptions } =
   await import('../../../../src/background/zero-indexer-node-settings.ts')
 const { createNymRoutingSettings } =
   await import('../../../../src/background/nym-routing-settings.ts')
+const { loadNymClientSecret } = await import('../../../../src/background/nym-client-secret.ts')
 
 const SETTINGS_KEY = 'wallet_settings'
 
@@ -376,4 +378,81 @@ test('ZeroIndexer sends wait for the mixnet only while Nym routing is on', async
   assert.equal(lookupOnly.sendTimeoutMs, NYM_PRIVATE_BROADCAST.zeroIndexerSendTimeoutMs)
   await writeNymRouteCategory('transactionLookup', false)
   assert.equal((await getZeroIndexerBroadcastOptions('mainnet', true)).sendTimeoutMs, undefined)
+})
+
+const SECRET = 'A'.repeat(43)
+
+test('the Nym client passphrase from the background is validated, and only offscreen asks', async t => {
+  const originalChrome = globalThis.chrome
+  t.after(() => {
+    globalThis.chrome = originalChrome
+  })
+  const answer = response => {
+    globalThis.chrome = {
+      runtime: {
+        async sendMessage(message) {
+          assert.deepEqual(message, { type: 'GET_NYM_CLIENT_SECRET' })
+          return response
+        }
+      }
+    }
+  }
+  answer({ success: true, secret: SECRET, created: true })
+  assert.deepEqual(await readNymClientSecretFromBackground(), { secret: SECRET, created: true })
+  for (const invalid of [
+    undefined,
+    { success: false },
+    { success: true, secret: SECRET },
+    { success: true, secret: 'short', created: false },
+    { success: true, secret: `${SECRET}\n`, created: false }
+  ]) {
+    answer(invalid)
+    await assert.rejects(readNymClientSecretFromBackground(), /client key is unavailable/)
+  }
+
+  const extensionId = 'abcdefghijklmnopabcdefghijklmnop'
+  const page = { id: extensionId, url: `chrome-extension://${extensionId}/index.html` }
+  const offscreen = {
+    id: extensionId,
+    url: `chrome-extension://${extensionId}/src/offscreen/index.html`
+  }
+  const message = { type: 'GET_NYM_CLIENT_SECRET' }
+  assert.deepEqual(parseTrustedExtensionRuntimeMessage(message), message)
+  assert.equal(isTrustedRuntimeMessageSender(message.type, offscreen, extensionId), true)
+  assert.equal(isTrustedRuntimeMessageSender(message.type, page, extensionId), false)
+})
+
+test('the Nym client passphrase lives in session storage and is created once per session', async t => {
+  const originalChrome = globalThis.chrome
+  t.after(() => {
+    globalThis.chrome = originalChrome
+  })
+  const session = new Map()
+  let writes = 0
+  globalThis.chrome = {
+    storage: {
+      session: {
+        async get(key) {
+          return { [key]: session.get(key) }
+        },
+        async set(values) {
+          writes += 1
+          for (const [key, value] of Object.entries(values)) session.set(key, value)
+        }
+      }
+    }
+  }
+
+  const [first, concurrent] = await Promise.all([loadNymClientSecret(), loadNymClientSecret()])
+  assert.equal(first.created, true)
+  assert.match(first.secret, /^[A-Za-z0-9_-]{43}$/)
+  assert.deepEqual(concurrent, first)
+  assert.equal(writes, 1)
+  assert.deepEqual(await loadNymClientSecret(), { secret: first.secret, created: false })
+
+  // A malformed value is replaced, which also replaces the stored clients.
+  session.set('nymClientStoragePassphrase', 'not-a-passphrase')
+  const replaced = await loadNymClientSecret()
+  assert.equal(replaced.created, true)
+  assert.notEqual(replaced.secret, first.secret)
 })
