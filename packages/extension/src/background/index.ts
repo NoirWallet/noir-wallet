@@ -207,7 +207,7 @@ import {
 import {
   createBackgroundRheaSwapService,
   readBackgroundRheaSwapCatalog,
-  hydrateBackgroundRheaSwapCatalog,
+  removeLegacyRheaSwapCatalogs,
   prewarmBackgroundRheaSwapCatalog,
   getCachedBackgroundRheaSwapTokens,
   readRheaZcashTransferDeadline,
@@ -1775,7 +1775,6 @@ function refreshIntentsProtocolAssets(force = false): Promise<void> {
     const input = { direction: 'from' as const, tokenListChainIds: getPortfolioSwapChainIds() }
     if (input.tokenListChainIds.length === 0) return
     await chrome.alarms.create(SWAP_CATALOG_REFRESH_ALARM, { periodInMinutes: 5 })
-    await hydrateBackgroundRheaSwapCatalog(input)
     const cached = getCachedBackgroundRheaSwapTokens()
     if (cached.length > 0) await applyCatalog(cached)
     await readBackgroundRheaSwapCatalog(input)
@@ -2275,6 +2274,7 @@ enqueueExtensionDisplayModeUpdate(initializeExtensionDisplayMode).catch(error =>
 
 // Network-bound services start only after the persisted global mode is resolved.
 const multichainStartupReady = runtimeNetworkReady.then(async () => {
+  void removeLegacyRheaSwapCatalogs().catch(() => {})
   await prepareWalletStoreForUse()
   await accountContextTransition
     .runActiveOperation(() => credentialLifecycle.reconcileNativeWalletDeletions())
@@ -2285,11 +2285,6 @@ const multichainStartupReady = runtimeNetworkReady.then(async () => {
         undefined,
         error
       )
-    })
-  if (DEFAULT_NETWORK === 'mainnet')
-    await hydrateBackgroundRheaSwapCatalog({
-      direction: 'from',
-      tokenListChainIds: getPortfolioSwapChainIds()
     })
   await scheduleMultichainRuntimeReload()
   if (DEFAULT_NETWORK === 'mainnet' && rheaSwapService) {
@@ -4226,7 +4221,7 @@ const handleRuntimeMessage: Parameters<typeof chrome.runtime.onMessage.addListen
       .read()
       .then(tokens => {
         sendResponse({ result: tokens })
-        void refreshIntentsProtocolAssets().catch(() => {})
+        if (!intentsProtocolCatalogKey) void refreshIntentsProtocolAssets().catch(() => {})
       })
       .catch(() =>
         sendResponse({ error: 'Token list is temporarily unavailable. Please try again shortly.' })

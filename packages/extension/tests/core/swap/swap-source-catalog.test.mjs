@@ -4,10 +4,7 @@ import {
   MemoryRheaSwapQuoteSessionStore,
   RheaSwapService
 } from '../../../src/background/rhea-swap-service.ts'
-import {
-  RHEA_SWAP_TOKEN_CATALOG_TTL_MS,
-  toRheaSwapToken
-} from '../../../src/core/services/rhea-swap/index.ts'
+import { toRheaSwapToken } from '../../../src/core/services/rhea-swap/index.ts'
 import { RheaSwapCatalogClient } from '../../../src/background/rhea-swap-catalog-client.ts'
 import { normalizeFromTokenList } from '../../../src/services/swap/rhea-swap-token-catalog.ts'
 import { RheaSwapApi } from '../../../src/services/swap/rhea-swap-api.ts'
@@ -223,7 +220,7 @@ it('does not treat a protocol native asset ID from another EVM chain as Arbitrum
   )
 })
 
-it('retries a partially valid destination catalog and caches its repaired response', async () => {
+it('retries a partially valid destination catalog through the default HTTP cache', async () => {
   const first = {
     address: '0x1111111111111111111111111111111111111111',
     symbol: 'ONE',
@@ -237,12 +234,11 @@ it('retries a partially valid destination catalog and caches its repaired respon
     symbol: 'TWO'
   }
   let calls = 0
-  let now = 0
   const client = new RheaSwapCatalogClient({
     baseUrl: 'https://catalog.example',
-    now: () => now,
     retry: { maxRetries: 0 },
-    fetch: async () => {
+    fetch: async (url, init) => {
+      assert.equal(new Request(url, init).cache, 'default')
       calls++
       return new Response(
         JSON.stringify({
@@ -267,12 +263,6 @@ it('retries a partially valid destination catalog and caches its repaired respon
     repaired.tokens.map(token => token.price),
     [0, 0]
   )
-  assert.equal((await service.listTokens(request)).tokens.length, 2)
-  assert.equal(calls, 2)
-  now += RHEA_SWAP_TOKEN_CATALOG_TTL_MS - 1
-  assert.equal((await service.listTokens(request)).tokens.length, 2)
-  assert.equal(calls, 2)
-  now += 1
   assert.equal((await service.listTokens(request)).tokens.length, 2)
   assert.equal(calls, 3)
 })

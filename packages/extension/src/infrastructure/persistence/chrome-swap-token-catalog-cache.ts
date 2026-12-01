@@ -66,14 +66,33 @@ export function parseSwapTokenCatalogSnapshot(
 }
 
 export class ChromeSwapTokenCatalogCacheRepository {
-  async readFresh(now = Date.now()): Promise<SwapTokenCatalogSnapshot | null> {
+  async readFresh(
+    now = Date.now(),
+    removeLegacyRheaIcons = false
+  ): Promise<SwapTokenCatalogSnapshot | null> {
     try {
       const stored = await chrome.storage.local.get(SWAP_TOKEN_CATALOG_CACHE_STORAGE_KEY)
-      const snapshot = parseSwapTokenCatalogSnapshot(
+      let snapshot = parseSwapTokenCatalogSnapshot(
         stored[SWAP_TOKEN_CATALOG_CACHE_STORAGE_KEY],
         now
       )
-      if (!snapshot || now - snapshot.fetchedAt > MAX_CACHE_AGE_MS) return null
+      if (!snapshot) return null
+      if (removeLegacyRheaIcons) {
+        const attempts = Object.entries(snapshot.iconRefreshState ?? {})
+        if (attempts.some(([key]) => key.startsWith('rhea:'))) {
+          snapshot = Object.freeze({
+            ...snapshot,
+            tokens: Object.freeze(snapshot.tokens.map(token => ({ ...token, icon: null }))),
+            iconRefreshState: Object.freeze(
+              Object.fromEntries(attempts.filter(([key]) => !key.startsWith('rhea:')))
+            )
+          })
+          await chrome.storage.local
+            .set({ [SWAP_TOKEN_CATALOG_CACHE_STORAGE_KEY]: snapshot })
+            .catch(() => {})
+        }
+      }
+      if (now - snapshot.fetchedAt > MAX_CACHE_AGE_MS) return null
       return snapshot
     } catch (error) {
       console.warn('[Swap token cache] Ignoring invalid persisted catalog', error)

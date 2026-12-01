@@ -1,10 +1,6 @@
 import { DedupPromise } from '@/lib/async-utils'
 import type { OneClickOrder } from '@/core/services/near-intents/one-click-order'
-import {
-  RHEA_SWAP_TOKEN_CATALOG_TTL_MS,
-  toRheaSwapToken,
-  type PrivateQuotePurpose
-} from '@/core/services/rhea-swap/rhea-swap-model'
+import type { PrivateQuotePurpose } from '@/core/services/rhea-swap/rhea-swap-model'
 import { RheaSwapApi } from '@/services/swap/rhea-swap-api'
 import {
   normalizeCrossChainToTokenList,
@@ -41,7 +37,6 @@ interface RheaSwapClientConfig {
   baseUrl: string
   apiKey?: string
   timeoutMs?: number
-  tokenListCacheTtlMs?: number
   now?: () => number
   fetch?: typeof fetch
   retry?: { maxRetries?: number; baseDelayMs?: number; maxDelayMs?: number; jitter?: boolean }
@@ -83,16 +78,13 @@ function readString(value: unknown): string | null {
 
 export class RheaSwapCatalogClient {
   private readonly api: RheaSwapApi
-  private readonly catalogs = new Map<string, { tokens: SwapTokenListItem[]; expiresAt: number }>()
   private readonly requests = new Map<string, DedupPromise<SwapTokenListItem[]>>()
   private readonly now: () => number
-  private readonly cacheTtlMs: number
   private readonly publicConfidentialTransfer: RheaSwapClientConfig['publicConfidentialTransfer']
 
   constructor(config: RheaSwapClientConfig) {
     this.api = new RheaSwapApi(config)
     this.now = config.now ?? Date.now
-    this.cacheTtlMs = config.tokenListCacheTtlMs ?? RHEA_SWAP_TOKEN_CATALOG_TTL_MS
     this.publicConfidentialTransfer = config.publicConfidentialTransfer
   }
 
@@ -227,11 +219,6 @@ export class RheaSwapCatalogClient {
       throw new RheaSwapHttpError('INVALID_REQUEST', 'tokens', 'Token catalog chain is invalid')
     }
     const key = `${direction}:${request.chainId}`
-    const cached = this.catalogs.get(key)
-    if (this.cacheTtlMs > 0 && cached && cached.expiresAt > this.now()) {
-      return structuredClone(cached.tokens)
-    }
-    this.catalogs.delete(key)
     const load = async () => {
       const raw =
         direction === 'from'
@@ -253,21 +240,6 @@ export class RheaSwapCatalogClient {
             ? 'RHEA source catalog is incomplete'
             : 'RHEA destination catalog is incomplete'
         )
-      }
-      const complete =
-        tokens.length > 0 &&
-        tokens.every(token => {
-          try {
-            return toRheaSwapToken(token).sources.length > 0
-          } catch {
-            return false
-          }
-        })
-      if (complete && this.cacheTtlMs > 0) {
-        this.catalogs.set(key, {
-          tokens: structuredClone(tokens),
-          expiresAt: this.now() + this.cacheTtlMs
-        })
       }
       return tokens
     }

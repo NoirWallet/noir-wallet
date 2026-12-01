@@ -412,7 +412,7 @@ test.describe('CoinGecko token icon parsing', () => {
     }
   })
 
-  test('isolates RHEA icon failures by chain and preserves the last cached icon', async context => {
+  test('reloads R2 icons after restart and preserves the OneClick fallback when a chain fails', async context => {
     const catalog = installCatalogStorage(context)
     const originalFetch = globalThis.fetch
     const originalNow = Date.now
@@ -471,6 +471,7 @@ test.describe('CoinGecko token icon parsing', () => {
       ])
       const restarted = new BackgroundSwapTokenCatalog()
       await restarted.refresh()
+      await restarted.refreshIcons()
       now += 60_000
       await restarted.refresh(true)
       await restarted.refreshIcons()
@@ -479,11 +480,14 @@ test.describe('CoinGecko token icon parsing', () => {
         { ...goodToken, icon: rheaIcon, coingeckoIcon: null },
         { ...unavailableToken, coingeckoIcon: null }
       ])
-      expect(
-        requestedUrls.filter(url =>
-          url.startsWith('https://assets.zknoir.com/data/get_multichain_lending_tokens_data/')
-        )
-      ).toHaveLength(2)
+      for (const chain of ['icon-chain-good', 'icon-chain-unavailable']) {
+        expect(requestedUrls.filter(url => url.endsWith(`/${chain}.json`))).toHaveLength(3)
+      }
+      const stored = await chrome.storage.local.get('swap_token_catalog_cache_v1')
+      expect(stored.swap_token_catalog_cache_v1.tokens).toMatchObject([
+        { assetId: goodToken.assetId, icon: null },
+        { assetId: unavailableToken.assetId, icon: cachedIcon }
+      ])
     } finally {
       Date.now = originalNow
       globalThis.fetch = originalFetch
