@@ -228,6 +228,111 @@ test('additional software wallet provision succeeds after selecting a native acc
   assert.equal(syncRequests, 1)
 })
 
+test('Ledger Zcash provisioning recovers a cold runtime from an unlocked EVM account', async ({
+  mock
+}) => {
+  const [
+    { provisionHardwareWallet },
+    { backgroundZcashWalletRuntime: runtime },
+    { createLedgerHardwareCredential },
+    { credentialLifecycle },
+    { syncScheduler }
+  ] = await Promise.all([
+    import('../../../src/background/hardware-wallet-provisioning.ts'),
+    import('../../../src/background/zcash-wallet-runtime.ts'),
+    import('../../../src/core/wallet/hardware-wallet-data.ts'),
+    import('../../../src/background/credential-lifecycle.ts'),
+    import('../../../src/background/sync-scheduler.ts')
+  ])
+  const originalState = useWalletStore.getState()
+  const originalChainFlags = globalThis.__ENABLED_CHAIN_FEATURE_FLAGS__
+  const password = 'synthetic-password'
+  const addresses = { transparent: '', shielded: '' }
+  const retained = {
+    id: 'retained-zcash',
+    name: 'Existing Zcash wallet',
+    keySource: 'seed',
+    accounts: [{ id: 'retained-account', derivationIndex: 0, addresses }]
+  }
+  const imported = {
+    id: 'new-ledger',
+    name: 'Ledger',
+    keySource: 'ledger',
+    accounts: [{ id: 'ledger-account', derivationIndex: 0, addresses }]
+  }
+  const credential = createLedgerHardwareCredential({
+    ufvk: 'uview1ledgerfixture',
+    accountHdIndex: 0,
+    deviceModel: 'nanoX',
+    deviceName: 'Ledger Nano X'
+  })
+  const retainedKey = `seed_${retained.id}`
+  const importedKey = `hw_${imported.id}`
+  const credentials = new Map([
+    [
+      retainedKey,
+      await SecureStorage.encrypt(JSON.stringify({ seedPhrase: 'test-only' }), password)
+    ]
+  ])
+  const readStored = storage.get
+
+  try {
+    globalThis.__ENABLED_CHAIN_FEATURE_FLAGS__ = ['chain.zcash']
+    useWalletStore.setState({ wallets: [retained], currentWalletId: null, currentAccountId: null })
+    assert.equal(runtime.isLocked(), true)
+    mock.method(storage, 'get', async key =>
+      credentials.has(key) ? { [key]: credentials.get(key) } : readStored(key)
+    )
+    mock.method(credentialLifecycle, 'getActiveWalletSetMode', async () => 'native-v2-mixed')
+    mock.method(credentialLifecycle, 'synchronizeRetainedV1', async () => ({
+      status: 'synchronized',
+      generationId: 'ledger-generation'
+    }))
+    mock.method(credentialSession, 'hasUnlockSession', async () => true)
+    mock.method(credentialSession, 'getProvisioningPassword', async () => password)
+    mock.method(credentialSession, 'unlock', async () => ({ unlockedCredentials: [] }))
+    const lockCredentialSession = mock.method(credentialSession, 'lock', async () => {})
+    for (const method of ['pauseForTx', 'abortSync', 'resumeAfterTx', 'onRequestSync']) {
+      mock.method(syncScheduler, method, () => {})
+    }
+    mock.method(SecureStorage, 'getLoginAttempts', async () => ({ isLocked: false }))
+    mock.method(SecureStorage, 'resetLoginAttempts', async () => {})
+    mock.method(SecureStorage, 'saveLastActivityTime', async () => {})
+    mock.method(runtime, 'initialize', async () => {})
+    mock.method(runtime, 'withWalletCoreLock', async () => {})
+    mock.method(runtime, 'createHardwareWallet', async ({ birthdayHeight }) => {
+      assert.equal(runtime.isLocked(), false)
+      assert.equal(useWalletStore.getState().currentWalletId, retained.id)
+      assert.equal(birthdayHeight, 2_000_000)
+      credentials.set(
+        importedKey,
+        await SecureStorage.encrypt(JSON.stringify(credential), password)
+      )
+      useWalletStore.setState({
+        wallets: [retained, imported],
+        currentWalletId: imported.id,
+        currentAccountId: imported.accounts[0].id
+      })
+      return imported.id
+    })
+
+    const result = await provisionHardwareWallet(
+      { credential, displayName: imported.name, birthdayHeight: 2_000_000 },
+      'ledger'
+    )
+
+    assert.equal(result.keyDomainId, imported.id)
+    assert.equal(useWalletStore.getState().currentWalletId, imported.id)
+    assert.equal(runtime.isLocked(), false)
+    assert.equal(lockCredentialSession.mock.callCount(), 0)
+  } finally {
+    runtime.beginLock()
+    useWalletStore.setState(originalState, true)
+    if (originalChainFlags === undefined) delete globalThis.__ENABLED_CHAIN_FEATURE_FLAGS__
+    else globalThis.__ENABLED_CHAIN_FEATURE_FLAGS__ = originalChainFlags
+  }
+})
+
 test('same-wallet session restoration preserves an in-flight backup authorization', async () => {
   const originalState = useWalletStore.getState()
   const originalGetBinding = credentialSession.getCredentialBinding
