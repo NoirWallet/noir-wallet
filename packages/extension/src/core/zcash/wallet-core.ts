@@ -16,6 +16,7 @@ import type {
   HardwarePcztPair,
   JournalReplayOptions,
   LedgerPcztSignatures,
+  RPCSchema,
   VotingActionResult,
   VotingDiscovery,
   VotingEligibility,
@@ -540,7 +541,8 @@ export class ZcashWalletCore {
     params: SendTransactionParams,
     submissionDeadline?: number,
     approvedAccountIndex?: number,
-    transactionContext?: ZcashTransactionContext
+    transactionContext?: ZcashTransactionContext,
+    transparentSpend?: RPCSchema['transaction.send']['request']['transparentSpend']
   ): Promise<TransferResult> {
     if (this.watchOnly) {
       throw new Error('Watch-only wallet: use the hardware signing flow (pcztCreate)')
@@ -562,6 +564,7 @@ export class ZcashWalletCore {
         fundingSource: params.fundingSource,
         marginalFeeZats: params.marginalFeeZats,
         feeQuoteId: params.feeQuoteId,
+        ...(transparentSpend === undefined ? {} : { transparentSpend }),
         ...(submissionDeadline === undefined ? {} : { submissionDeadline })
       },
       transactionContext

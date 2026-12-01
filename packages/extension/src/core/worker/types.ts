@@ -375,6 +375,7 @@ export interface RPCSchema {
       memo?: string
       fundingSource?: FundingSource
       submissionDeadline?: number
+      transparentSpend?: { approvedFeeZats?: string }
       /** ZIP-317 marginal fee per action (zatoshis); defaults to standard. */
       marginalFeeZats?: number
       feeQuoteId?: string

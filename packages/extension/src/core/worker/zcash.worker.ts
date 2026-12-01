@@ -38,11 +38,13 @@ import type {
 import type { Network } from '../../types'
 import { bytesToBase64, base64ToBytes, hexToBytes } from '../../lib/bytes'
 import { mapWasmAccountBalanceToZcashBalance, zeroZcashBalance } from '../wallet/balance-summary'
+import { assertTransparentFundsSpendable } from '../wallet/transparent-spend-preflight'
+import { formatBaseUnitDecimalAmount } from '../../lib/number-format'
 import { DEFAULT_EXPIRY_DELTA_BLOCKS } from '../../config/fee'
 import { fetchStandardMarginalFee } from '../../infrastructure/chains/rpc-registry-client'
 import { FeeQuoteRegistry, type FeeQuoteContext } from '../zcash/fee-quotes'
 import { resolveOneClickExpiryDeltaBlocks } from '../zcash/transaction-expiry'
-import { WALLET_CONFIG } from '../../config/wallet'
+import { WALLET_CONFIG, ZEC_DECIMALS } from '../../config/wallet'
 import { runWithCommitmentTreeRecovery } from './commitment-tree-recovery'
 import { getSafeNewWalletBirthdayHeight } from '../wallet/birthday-height'
 import { parseTransferEstimate, parseTransferResult } from '../zcash/transfer-result'
@@ -335,6 +337,56 @@ async function getSummaryOrCached(
     lastSummaryCache.set(walletId, plain)
   }
   return plain
+}
+
+function readAccountBalance(summary: PlainWalletSummary | null, accountId: number) {
+  const balances = summary?.account_balances
+  const accountBalance = Array.isArray(balances)
+    ? balances.find(entry => Array.isArray(entry) && entry[0] === accountId)?.[1]
+    : balances instanceof Map
+      ? balances.get(accountId)
+      : balances?.[accountId]
+  return accountBalance ? mapWasmAccountBalanceToZcashBalance(accountBalance) : zeroZcashBalance()
+}
+
+async function verifyTransparentSend(
+  wallet: WebWallet,
+  summary: PlainWalletSummary | null,
+  accountId: number,
+  {
+    to,
+    amount,
+    memo,
+    expiryDeltaBlocks
+  }: {
+    to: string
+    amount: bigint
+    memo?: Uint8Array
+    expiryDeltaBlocks: number
+  },
+  marginalFeeZats: number,
+  approvedFeeZats?: string
+): Promise<void> {
+  if (!summary) throw new Error('Wallet balance is unavailable')
+  assertTransparentFundsSpendable(
+    formatBaseUnitDecimalAmount(amount, ZEC_DECIMALS),
+    readAccountBalance(summary, accountId)
+  )
+  if (approvedFeeZats === undefined) return
+
+  const estimate = await wallet.estimate_transfer(
+    accountId,
+    to,
+    amount,
+    'transparent',
+    memo,
+    BigInt(marginalFeeZats),
+    expiryDeltaBlocks
+  )
+  const { feeZats } = parseTransferEstimate(estimate, marginalFeeZats)
+  if (feeZats !== approvedFeeZats) {
+    throw new Error('Network fee changed. Review the transaction again.')
+  }
 }
 
 async function getOneClickExpiryDeltaBlocks(walletId: string, wallet: WebWallet): Promise<number> {
@@ -1073,35 +1125,7 @@ self.addEventListener('message', async (event: MessageEvent<RPCRequest<any>>) =>
         const { walletId, accountId } = payload as RPCSchema['wallet.getBalance']['request']
         result = await runForWallet(walletId, async () => {
           const w = getWallet(walletId)
-          const summary = await getSummaryOrCached(walletId, w)
-          let balance = zeroZcashBalance()
-
-          if (summary) {
-            const balances = summary.account_balances
-
-            let accountBal: any = null
-
-            if (Array.isArray(balances)) {
-              for (const entry of balances) {
-                if (Array.isArray(entry) && entry.length >= 2) {
-                  const [accId, balance] = entry
-                  if (accId === accountId) {
-                    accountBal = balance
-                    break
-                  }
-                }
-              }
-            } else if (balances instanceof Map) {
-              accountBal = balances.get(accountId)
-            } else if (typeof balances === 'object' && balances !== null) {
-              accountBal = balances[accountId]
-            }
-
-            if (accountBal) {
-              balance = mapWasmAccountBalanceToZcashBalance(accountBal)
-            }
-          }
-          return balance
+          return readAccountBalance(await getSummaryOrCached(walletId, w), accountId)
         })
         break
       }
@@ -1503,7 +1527,8 @@ self.addEventListener('message', async (event: MessageEvent<RPCRequest<any>>) =>
           fundingSource = 'shielded',
           marginalFeeZats,
           feeQuoteId,
-          submissionDeadline
+          submissionDeadline,
+          transparentSpend
         } = payload as RPCSchema['transaction.send']['request']
         result = await runForWallet(walletId, async () => {
           const w = getWallet(walletId)
@@ -1514,6 +1539,20 @@ self.addEventListener('message', async (event: MessageEvent<RPCRequest<any>>) =>
 
           return runWithFreshCommitmentTrees(walletId, w, async () => {
             const expiryDeltaBlocks = await getOneClickExpiryDeltaBlocks(walletId, w)
+            const selectedFee = approvedFee(walletId, accountId, marginalFeeZats, feeQuoteId)
+            const amountZats = BigInt(amount)
+            const feeRate = BigInt(selectedFee.marginalFeeZats)
+            if (transparentSpend && fundingSource === 'transparent') {
+              await verifyTransparentSend(
+                w,
+                await getSummaryOrCached(walletId, w),
+                accountId,
+                { to, amount: amountZats, memo: memoBytes, expiryDeltaBlocks },
+                selectedFee.marginalFeeZats,
+                transparentSpend.approvedFeeZats
+              )
+              approvedFee(walletId, accountId, marginalFeeZats, feeQuoteId)
+            }
             assertRheaSwapSubmissionDeadline(submissionDeadline)
             const usk = mnemonic_to_spending_key(
               walletNetwork,
@@ -1523,15 +1562,14 @@ self.addEventListener('message', async (event: MessageEvent<RPCRequest<any>>) =>
             )
 
             try {
-              const selectedFee = approvedFee(walletId, accountId, marginalFeeZats, feeQuoteId)
               const transfer = await w.oneclick_transfer(
                 accountId,
                 to,
-                BigInt(amount),
+                amountZats,
                 usk,
                 fundingSource,
                 memoBytes,
-                BigInt(selectedFee.marginalFeeZats),
+                feeRate,
                 expiryDeltaBlocks
               )
               return parseTransferResult(transfer)
