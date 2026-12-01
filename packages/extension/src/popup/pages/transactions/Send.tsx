@@ -35,7 +35,6 @@ import {
   ZcashTransferRoute,
   ZcashTransferSyncStatus
 } from '@/popup/components/zcash/ZcashTransferDetails'
-import { ShieldFundsBanner } from '@/popup/components/zcash/ShieldFundsBanner'
 import { RecipientSelector } from '@/popup/components/transaction/RecipientSelector'
 import { ShieldTokenPicker } from '@/popup/components/tokens/ShieldTokenPicker'
 import { getShieldTransferChainIds } from '@/popup/services/shield-transfer'
@@ -51,9 +50,7 @@ import {
 } from '@/popup/components/transaction/NetworkSendForm'
 import { SendFormLayout, SendFormSlot } from '@/popup/components/transaction/SendFormLayout'
 import { SendFormActions } from '@/popup/components/transaction/SendInputCards'
-import { PAGE_IDS } from '@/lib/analytics'
 import { openModal } from '@/popup/provider/ModalManager'
-import { useShieldFunds } from '@/popup/hooks/useShieldFunds'
 import { useZcashTransfer } from '@/popup/hooks/useZcashTransfer'
 import { useActiveAccountNetworks } from '@/popup/hooks/useActiveAccountNetworks'
 import { useSettingsStore } from '@/store/settings-store'
@@ -359,7 +356,6 @@ function ZcashSendForm({
 }) {
   const transfer = useZcashTransfer({ ...options, active })
   const { funding, recipient, memoField, route, action } = transfer
-  const { isShielding, handleShieldFunds, shieldSheet } = useShieldFunds(PAGE_IDS.SEND)
   const [destinationPickerOpen, setDestinationPickerOpen] = useState(false)
   const canSelectDestination =
     funding.source === 'transparent' && destinationNetworks.length > 1 && onSelectDestinationNetwork
@@ -530,16 +526,6 @@ function ZcashSendForm({
                 )}
               </div>
             )}
-            {funding.migrationBalance !== null && (
-              <div className="order-4">
-                <ShieldFundsBanner
-                  transparentBalance={funding.migrationBalance}
-                  action="send"
-                  isShielding={isShielding}
-                  onShield={handleShieldFunds}
-                />
-              </div>
-            )}
             <ZcashTransferRoute
               route={route}
               showNotice={showRouteNotices && !transfer.balanceError}
@@ -578,7 +564,6 @@ function ZcashSendForm({
           onSelect={onSelectDestinationNetwork}
         />
       )}
-      {shieldSheet}
     </>
   )
 }
