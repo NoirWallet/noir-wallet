@@ -135,16 +135,20 @@ export function createRheaSwapClient(send: RuntimeMessenger) {
     }
     return tokenCatalog.get(tokenCatalogKey(input)) ?? null
   }
-  const listTokens = async (input: {
-    readonly direction: 'from' | 'cross-chain-to'
-    readonly tokenListChainIds: readonly number[]
-  }): Promise<RheaSwapCatalogResult> => {
+  const listTokens = async (
+    input: {
+      readonly direction: 'from' | 'cross-chain-to'
+      readonly tokenListChainIds: readonly number[]
+    },
+    refresh?: boolean
+  ): Promise<RheaSwapCatalogResult> => {
     const key = tokenCatalogKey(input)
     const request = unwrap(
       await send({
         type: 'GET_RHEA_SWAP_TOKENS',
         direction: input.direction,
-        tokenListChainIds: [...input.tokenListChainIds]
+        tokenListChainIds: [...input.tokenListChainIds],
+        ...(refresh ? { refresh: true } : {})
       }),
       parseRheaSwapCatalogResult
     )
@@ -202,7 +206,9 @@ export function createRheaSwapClient(send: RuntimeMessenger) {
     if (existing) return existing
     const cached = options.refresh ? null : tokenCatalog.get(key)
     if (cached) return Promise.resolve(cached)
-    const request = listTokens(input).finally(() => tokenCatalogRequests.delete(key))
+    const request = listTokens(input, options.refresh).finally(() =>
+      tokenCatalogRequests.delete(key)
+    )
     tokenCatalogRequests.set(key, request)
     return request
   }

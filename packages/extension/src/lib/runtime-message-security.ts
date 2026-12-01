@@ -684,7 +684,8 @@ const TRUSTED_RUNTIME_SCHEMAS: Readonly<Record<string, RuntimeMessageSchema>> = 
     required: {
       direction: isRheaSwapDirection,
       tokenListChainIds: isRheaSwapTokenListChainIdArray
-    }
+    },
+    optional: { refresh: isBoolean }
   },
   QUOTE_RHEA_SWAP: {
     required: { request: isRheaSwapQuoteRequest },

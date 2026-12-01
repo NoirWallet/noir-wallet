@@ -14,8 +14,7 @@ import {
   type SwapOrderStatusDataRaw,
   type SwapOrderSubmitDataRaw,
   type SwapReportRequestRaw,
-  type SwapQuoteDataRaw,
-  type SwapTokenListItem
+  type SwapQuoteDataRaw
 } from '@/core/services/rhea-swap/rhea-swap-protocol'
 import {
   RHEA_SWAP_CHAIN_CATALOG,
@@ -47,6 +46,27 @@ import {
 import { DedupPromise, SerialTaskQueue } from '@/lib/async-utils'
 
 const MAXIMUM_SESSION_RECORDS = 16
+
+function mergeCatalogTokens(tokens: readonly RheaSwapToken[]): readonly RheaSwapToken[] {
+  const unique = new Map<string, RheaSwapToken>()
+  for (const token of tokens) {
+    if (isDeprecatedIntentsToken(token)) continue
+    const key = token.isNative
+      ? `${token.rheaChainId}:native:${token.assetId}`
+      : `${token.rheaChainId}:${token.rheaAddress}`
+    const previous = unique.get(key)
+    unique.set(
+      key,
+      previous
+        ? Object.freeze({
+            ...previous,
+            sources: Object.freeze([...new Set([...previous.sources, ...token.sources])])
+          })
+        : token
+    )
+  }
+  return Object.freeze([...unique.values()])
+}
 
 function sameQuoteAssetAddress(
   left: string,
@@ -173,6 +193,9 @@ export type RheaSwapProtocolClient = Pick<
 export class RheaSwapService {
   private readonly now: () => number
   private readonly createHandle: () => string
+  private readonly catalogs = new Map<string, RheaSwapCatalogResult>()
+  private readonly catalogRequests = new Map<string, Promise<RheaSwapCatalogResult>>()
+  private portfolioTokens: readonly RheaSwapToken[] = Object.freeze([])
   private readonly reportDedup = new Map<string, DedupPromise<RheaSwapSubmissionView>>()
   private readonly sessionQueues = new Map<string, { queue: SerialTaskQueue; active: number }>()
   private clearingSessions = false
@@ -191,6 +214,7 @@ export class RheaSwapService {
     readonly direction: 'from' | 'cross-chain-to'
     readonly tokenListChainIds: readonly number[]
     readonly signal?: AbortSignal
+    readonly refresh?: boolean
   }): Promise<RheaSwapCatalogResult> {
     const chainIds = this.parseTokenListChainIds(input.tokenListChainIds)
     const tokens: RheaSwapToken[] = []
@@ -200,41 +224,17 @@ export class RheaSwapService {
       while (cursor < chainIds.length) {
         const chainId = chainIds[cursor++]
         try {
-          const result = await this.readTokens(input.direction, chainId, input.signal)
-          for (const item of result) {
-            try {
-              tokens.push(toRheaSwapToken(item))
-            } catch {
-              // A malformed catalog entry must not take every asset on its chain offline.
-              // Retain usable rows, but do not treat an omitted asset as unsupported.
-              if (!failedChainIds.includes(chainId)) failedChainIds.push(chainId)
-            }
-          }
+          const result = await this.readChainCatalog(input.direction, chainId, input)
+          for (const token of result.tokens) tokens.push(token)
+          if (result.failedChainIds.length > 0) failedChainIds.push(chainId)
         } catch {
           failedChainIds.push(chainId)
         }
       }
     }
     await Promise.all(Array.from({ length: Math.min(4, chainIds.length) }, worker))
-    const unique = new Map<string, RheaSwapToken>()
-    for (const token of tokens) {
-      if (isDeprecatedIntentsToken(token)) continue
-      const key = token.isNative
-        ? `${token.rheaChainId}:native:${token.assetId}`
-        : `${token.rheaChainId}:${token.rheaAddress}`
-      const previous = unique.get(key)
-      unique.set(
-        key,
-        previous
-          ? Object.freeze({
-              ...previous,
-              sources: Object.freeze([...new Set([...previous.sources, ...token.sources])])
-            })
-          : token
-      )
-    }
     return Object.freeze({
-      tokens: Object.freeze([...unique.values()]),
+      tokens: mergeCatalogTokens(tokens),
       failedChainIds: Object.freeze(failedChainIds.sort((left, right) => left - right))
     })
   }
@@ -974,14 +974,70 @@ export class RheaSwapService {
     }
   }
 
-  private readTokens(
+  getCachedSourceTokens(): readonly RheaSwapToken[] {
+    return this.portfolioTokens
+  }
+
+  private readChainCatalog(
     direction: 'from' | 'cross-chain-to',
     chainId: number,
-    signal?: AbortSignal
-  ): Promise<SwapTokenListItem[]> {
-    return direction === 'from'
-      ? this.client.getFromTokens({ chainId }, { signal })
-      : this.client.getCrossChainToTokens({ chainId }, { signal })
+    options: { readonly signal?: AbortSignal; readonly refresh?: boolean }
+  ): Promise<RheaSwapCatalogResult> {
+    const { signal, refresh } = options
+    signal?.throwIfAborted()
+    const key = `${direction}:${chainId}`
+    const cached = this.catalogs.get(key)
+    if (!refresh && cached) return Promise.resolve(cached)
+
+    const load = async () => {
+      const rows = await (direction === 'from'
+        ? this.client.getFromTokens({ chainId }, { signal })
+        : this.client.getCrossChainToTokens({ chainId }, { signal }))
+      const tokens: RheaSwapToken[] = []
+      let malformed = false
+      for (const item of rows) {
+        try {
+          tokens.push(toRheaSwapToken(item))
+        } catch {
+          malformed = true
+        }
+      }
+      return Object.freeze({
+        tokens: Object.freeze(tokens),
+        failedChainIds: Object.freeze(malformed ? [chainId] : [])
+      })
+    }
+
+    if (signal) return load()
+    const pending = this.catalogRequests.get(key)
+    if (pending) return pending
+    const request = load()
+      .then(result => {
+        if (
+          result.failedChainIds.length === 0 &&
+          result.tokens.length > 0 &&
+          result.tokens.every(token => token.sources.length > 0 && !token.isDisplaySeed)
+        ) {
+          this.catalogs.set(key, result)
+          if (direction === 'from') {
+            this.portfolioTokens = Object.freeze([
+              ...this.portfolioTokens.filter(token => token.tokenListChainId !== chainId),
+              ...mergeCatalogTokens(result.tokens).map(token =>
+                token.isNative
+                  ? token
+                  : Object.freeze({
+                      ...token,
+                      contractAddress: token.contractAddress ?? token.rheaAddress
+                    })
+              )
+            ])
+          }
+        }
+        return result
+      })
+      .finally(() => this.catalogRequests.delete(key))
+    this.catalogRequests.set(key, request)
+    return request
   }
 
   private parseTokenListChainIds(value: readonly number[]): readonly number[] {

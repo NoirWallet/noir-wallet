@@ -6,6 +6,7 @@ import {
   ChromeSwapTokenCatalogCacheRepository,
   parseSwapTokenCatalogSnapshot
 } from '../../../src/infrastructure/persistence/chrome-swap-token-catalog-cache.ts'
+import { cleanRetiredStoreCaches } from '../../../src/store/cache-storage.ts'
 
 const NOW = Date.parse('2026-08-23T00:00:00.000Z')
 
@@ -108,12 +109,17 @@ test('hydrates the persisted Swap catalog before a network refresh', async () =>
   }
 })
 
-test('reclaims persisted R2 icon data while retaining the OneClick catalog and CoinGecko icons', async () => {
+test('reclaims the retired production RHEA catalog cache and preserves active snapshots', async () => {
   const now = Date.now()
   const attempt = { nextAttemptAt: now + 1_000, failures: 0 }
   const cacheKey = 'swap_token_catalog_cache_v1'
   const coinIcon = 'https://coin-images.coingecko.com/coins/images/1/large/token.png'
+  const oneClickIcon = 'https://example.test/sol.png'
+  const originalCaches = globalThis.caches
+  const names = new Set(['noir-public-rhea-token-catalog-v1', 'unrelated-cache'])
+  globalThis.caches = { delete: async name => names.delete(name) }
   const storage = installChromeStorage({
+    'asset-prices:mainnet:active': { quote: 1 },
     [cacheKey]: {
       version: 1,
       fetchedAt: now,
@@ -124,6 +130,12 @@ test('reclaims persisted R2 icon data while retaining the OneClick catalog and C
           icon: 'https://assets.zknoir.com/icons/token.svg',
           coingeckoId: 'ethereum',
           coingeckoIcon: coinIcon
+        },
+        {
+          ...swapToken('nep141:sol.omft.near'),
+          blockchain: 'sol',
+          priceUpdatedAt: new Date(now).toISOString(),
+          icon: oneClickIcon
         }
       ],
       iconRefreshState: { 'rhea:eth': attempt, 'coingecko:ethereum': attempt }
@@ -131,7 +143,7 @@ test('reclaims persisted R2 icon data while retaining the OneClick catalog and C
   })
   try {
     const cache = new ChromeSwapTokenCatalogCacheRepository()
-    const snapshot = await cache.readFresh(now, true)
+    const snapshot = await cleanRetiredStoreCaches(cache)
     expect(snapshot?.tokens[0]).toMatchObject({
       symbol: 'ETH',
       price: 2500,
@@ -139,8 +151,14 @@ test('reclaims persisted R2 icon data while retaining the OneClick catalog and C
       coingeckoIcon: coinIcon
     })
     expect(snapshot?.iconRefreshState).toEqual({ 'coingecko:ethereum': attempt })
+    expect(snapshot?.tokens[1].icon).toBe(oneClickIcon)
     expect(storage.values.get(cacheKey)).toEqual(snapshot)
+    expect(storage.values.get('asset-prices:mainnet:active')).toEqual({ quote: 1 })
+    expect([...names]).toEqual(['unrelated-cache'])
+    expect(await cleanRetiredStoreCaches(cache)).toEqual(snapshot)
   } finally {
+    if (originalCaches === undefined) delete globalThis.caches
+    else globalThis.caches = originalCaches
     storage.restore()
   }
 })

@@ -220,7 +220,7 @@ it('does not treat a protocol native asset ID from another EVM chain as Arbitrum
   )
 })
 
-it('retries a partially valid destination catalog through the default HTTP cache', async () => {
+it('shares a repaired destination snapshot and retains it after a failed explicit refresh', async () => {
   const first = {
     address: '0x1111111111111111111111111111111111111111',
     symbol: 'ONE',
@@ -244,7 +244,7 @@ it('retries a partially valid destination catalog through the default HTTP cache
         JSON.stringify({
           code: 0,
           msg: 'success',
-          data: { tokens: [first, calls === 1 ? { ...second, address: 'invalid' } : second] }
+          data: { tokens: [first, calls === 2 ? second : { ...second, address: 'invalid' }] }
         })
       )
     }
@@ -256,13 +256,21 @@ it('retries a partially valid destination catalog through the default HTTP cache
   assert.equal(partial.tokens.length, 1)
   assert.deepEqual(partial.failedChainIds, [1])
 
-  const repaired = await service.listTokens(request)
+  const [repaired, shared] = await Promise.all([
+    service.listTokens(request),
+    service.listTokens(request)
+  ])
   assert.equal(repaired.tokens.length, 2)
+  assert.deepEqual(shared, repaired)
   assert.deepEqual(repaired.failedChainIds, [])
   assert.deepEqual(
     repaired.tokens.map(token => token.price),
     [0, 0]
   )
-  assert.equal((await service.listTokens(request)).tokens.length, 2)
+  assert.deepEqual(await service.listTokens(request), repaired)
+  assert.equal(calls, 2)
+  assert.deepEqual((await service.listTokens({ ...request, refresh: true })).failedChainIds, [1])
+  assert.equal(calls, 3)
+  assert.deepEqual(await service.listTokens(request), repaired)
   assert.equal(calls, 3)
 })
