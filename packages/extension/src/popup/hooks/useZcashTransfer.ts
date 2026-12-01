@@ -203,10 +203,11 @@ export function useZcashTransfer({
   const [maxSelected, setMaxSelected] = useState(retryDraft?.maxSelected ?? false)
   const [memo, setMemo] = useState(retryDraft?.memo ?? '')
   const [showReview, setShowReview] = useState(false)
-  const [reviewedNativeMax, setReviewedNativeMax] = useState<{
+  const [reviewedTransfer, setReviewedTransfer] = useState<{
     amount: string
     fee: string
   } | null>(null)
+  const [reviewFeeRefreshed, setReviewFeeRefreshed] = useState(false)
   const [isHardwareSigning, setIsHardwareSigning] = useState(false)
   const [isConfirming, setIsConfirming] = useState(false)
   const confirmationInFlight = useRef(false)
@@ -241,7 +242,6 @@ export function useZcashTransfer({
         }
   )
   const syncBlocked = isSelfMove && (syncReadStatus !== 'available' || syncState.isSyncing)
-  const feeSyncScope = syncState.isSyncing ? 'syncing' : 'idle'
   const zecPrice = useZcashUsdPrice(currentNetwork)
   const { setResult, updateStep } = useTransactionResultStore()
 
@@ -471,7 +471,6 @@ export function useZcashTransfer({
     memo: effectiveMemo,
     feeTier,
     fundingSource,
-    scopeKey: feeSyncScope,
     timeoutMs: isNativeMove ? 3_000 : undefined,
     enabled:
       active &&
@@ -495,7 +494,7 @@ export function useZcashTransfer({
   const staleSelectedMax = maxSelected && !!exactMaximum && !isMaxTransferAmount
   const isMaxFeeMode =
     (nativeMoveMax && !nativeMaxFallback) ||
-    (maxSelected && exactMaximum !== null) ||
+    (!nativeMaxFallback && maxSelected && (exactMaximum !== null || maxTransfer.loading)) ||
     isMaxTransferAmount
   const feeEstimate = useFeeEstimate({
     type: 'send',
@@ -504,7 +503,6 @@ export function useZcashTransfer({
     memo: effectiveMemo,
     fundingSource,
     feeTier,
-    scopeKey: feeSyncScope,
     enabled:
       active &&
       balanceKnown &&
@@ -668,11 +666,12 @@ export function useZcashTransfer({
     balanceKnown && !!fromAddress && safeBig(amount || '0').gt(0) && !reviewInsufficient
   const selectedFeeZec = isMaxFeeMode ? (maxTransfer.fee ?? estimatedFeeZec) : estimatedFeeZec
   const selectedFeeQuote = isMaxFeeMode ? maxTransfer.feeQuote : feeEstimate.feeQuote
-  const nativeMaxChanged = Boolean(
-    nativeMoveMax &&
-    reviewedNativeMax &&
+  const transferReviewChanged = Boolean(
+    !isConfidentialMove &&
+    reviewedTransfer &&
     feeReady &&
-    (amount !== reviewedNativeMax.amount || selectedFeeZec !== reviewedNativeMax.fee)
+    (!safeBig(amount).eq(reviewedTransfer.amount) ||
+      !safeBig(selectedFeeZec).eq(reviewedTransfer.fee))
   )
   const latestFee = useRef({
     selectedFeeQuote,
@@ -698,29 +697,16 @@ export function useZcashTransfer({
   }
 
   useEffect(() => {
-    if (showReview && staleSelectedMax && !isConfirming && !isConfidentialMove && !nativeMoveMax)
-      setShowReview(false)
-  }, [showReview, staleSelectedMax, isConfirming, isConfidentialMove, nativeMoveMax])
-
-  useEffect(() => {
     if (
       active &&
       maxSelected &&
       effectiveMaxStr &&
       !(usesBufferedMaximum && showReview) &&
-      !(nativeMoveMax && isConfirming)
+      !isConfirming
     ) {
       setAmount(current => (current === effectiveMaxStr ? current : effectiveMaxStr))
     }
-  }, [
-    active,
-    maxSelected,
-    effectiveMaxStr,
-    usesBufferedMaximum,
-    showReview,
-    nativeMoveMax,
-    isConfirming
-  ])
+  }, [active, maxSelected, effectiveMaxStr, usesBufferedMaximum, showReview, isConfirming])
 
   useEffect(() => {
     if (!active) setShowReview(false)
@@ -831,7 +817,8 @@ export function useZcashTransfer({
         isZcashSendRecipientReady(effectiveToAddress, recipientFormatError, resolvingRecipientName))
     ) {
       if (isConfidentialMove) beginMoveReview()
-      setReviewedNativeMax(nativeMoveMax ? { amount, fee: selectedFeeZec } : null)
+      setReviewedTransfer(isConfidentialMove ? null : { amount, fee: selectedFeeZec })
+      setReviewFeeRefreshed(false)
       setShowReview(true)
     }
   }
@@ -854,7 +841,7 @@ export function useZcashTransfer({
       !currentAccount ||
       syncBlocked ||
       moveUnavailable ||
-      nativeMaxChanged ||
+      (!isConfidentialMove && (!reviewedTransfer || transferReviewChanged)) ||
       (isConfidentialMove && !moveReviewReady)
     )
       return
@@ -862,7 +849,14 @@ export function useZcashTransfer({
     if (!activeScope) return
     confirmationInFlight.current = true
     if (isConfidentialMove) moveQuoteSubmitting.current = reviewedMoveQuote?.quoteId ?? null
+    setReviewFeeRefreshed(false)
     setIsConfirming(true)
+    const refreshReviewFee = () => {
+      if (!activeRef.current || getActiveAccountScopeKey() !== activeScope) return
+      setReviewFeeRefreshed(true)
+      if (isMaxFeeMode) void maxTransfer.request(true)
+      else feeEstimate.retry()
+    }
     try {
       try {
         const currentQuote = await zcashWalletRuntimeClient.getFeeQuote()
@@ -870,7 +864,6 @@ export function useZcashTransfer({
         if (
           !activeRef.current ||
           getActiveAccountScopeKey() !== activeScope ||
-          latest.selectedFeeQuote?.id !== selectedFeeQuote.id ||
           latest.selectedFeeZec !== selectedFeeZec ||
           latest.amount !== amount ||
           latest.effectiveToAddress !== effectiveToAddress ||
@@ -881,14 +874,16 @@ export function useZcashTransfer({
           latest.isSelfMove !== isSelfMove
         )
           return
+        if (latest.selectedFeeQuote?.id !== selectedFeeQuote.id) {
+          setReviewFeeRefreshed(true)
+          return
+        }
         if (currentQuote.id !== selectedFeeQuote.id || selectedFeeQuote.expiresAt <= Date.now()) {
-          if (isMaxFeeMode) void maxTransfer.request(true)
-          else feeEstimate.retry()
+          refreshReviewFee()
           return
         }
       } catch {
-        if (isMaxFeeMode) void maxTransfer.request(true)
-        else feeEstimate.retry()
+        refreshReviewFee()
         return
       }
       assertActiveAccountScope(activeScope)
@@ -1159,8 +1154,11 @@ export function useZcashTransfer({
     (isTransparentToShieldMove && !hasEnoughTransparentBalanceToShield(shieldableBalance)) ||
     (!isSelfMove &&
       !isZcashSendRecipientReady(effectiveToAddress, recipientFormatError, resolvingRecipientName))
-  const reviewAmount =
-    isConfidentialMove && reviewedMoveQuote ? reviewedMoveQuote.amountZec : amount
+  const reviewAmount = isConfidentialMove
+    ? (reviewedMoveQuote?.amountZec ?? amount)
+    : !feeReady && reviewedTransfer
+      ? reviewedTransfer.amount
+      : amount
   const retryBalance =
     currentWalletId && currentAccountId
       ? () => void retryZcashBalanceRead(currentNetwork, currentWalletId, currentAccountId)
@@ -1334,7 +1332,7 @@ export function useZcashTransfer({
       selfTransfer: isSelfMove,
       confidential: isConfidentialMove,
       amount: reviewAmount,
-      amountPrefix: (isConfirming && !isHardwareWallet) || isSelfMove ? '' : '-',
+      amountPrefix: isSelfMove ? '' : '-',
       fiatValue: formatFiatAmount(
         safeBig(reviewAmount || '0')
           .times(zecPrice || 0)
@@ -1353,44 +1351,57 @@ export function useZcashTransfer({
       feeControl,
       quote: reviewedMoveQuote,
       changes: moveReviewStatus.changes,
-      error: nativeMaxChanged
-        ? { message: 'The amount or network fee changed. Review the updated transfer.' }
-        : nativeMoveMax && feeError
-          ? { message: feeErrorMessage, onRetry: retryFeeEstimate }
-          : nativeMoveMax && feeCalculating
-            ? { message: 'Refreshing network fee…', tone: 'muted' as const }
-            : isConfidentialMove && !moveReviewReady && !moveReviewStatus.acceptLabel
-              ? {
-                  message: moveQuoteLoading
-                    ? 'Refreshing quote…'
-                    : (moveQuoteNotice ??
-                      moveQuoteError ??
-                      (moveQuote ? 'Quote expired.' : 'Refreshing quote…')),
-                  tone:
-                    moveQuoteLoading || !moveQuoteError || moveQuoteNotice
-                      ? ('muted' as const)
-                      : undefined,
-                  onRetry:
-                    !moveQuoteLoading && (moveQuoteError || moveQuote) ? retryMoveQuote : undefined
-                }
-              : reviewInsufficient && amountErrorCopy
-                ? { message: amountErrorCopy }
-                : feeError
-                  ? { message: feeErrorMessage, onRetry: retryFeeEstimate }
-                  : null,
+      error:
+        transferReviewChanged && !reviewInsufficient
+          ? { message: 'The amount or network fee changed. Review the updated transfer.' }
+          : nativeMoveMax && feeError
+            ? { message: feeErrorMessage, onRetry: retryFeeEstimate }
+            : nativeMoveMax && feeCalculating
+              ? { message: 'Refreshing network fee…', tone: 'muted' as const }
+              : isConfidentialMove && !moveReviewReady && !moveReviewStatus.acceptLabel
+                ? {
+                    message: moveQuoteLoading
+                      ? 'Refreshing quote…'
+                      : (moveQuoteNotice ??
+                        moveQuoteError ??
+                        (moveQuote ? 'Quote expired.' : 'Refreshing quote…')),
+                    tone:
+                      moveQuoteLoading || !moveQuoteError || moveQuoteNotice
+                        ? ('muted' as const)
+                        : undefined,
+                    onRetry:
+                      !moveQuoteLoading && (moveQuoteError || moveQuote)
+                        ? retryMoveQuote
+                        : undefined
+                  }
+                : reviewInsufficient && amountErrorCopy
+                  ? { message: amountErrorCopy }
+                  : feeError
+                    ? { message: feeErrorMessage, onRetry: retryFeeEstimate }
+                    : reviewFeeRefreshed
+                      ? {
+                          message: feeReady
+                            ? 'Network fee refreshed. Review and confirm again.'
+                            : 'Refreshing network fee…',
+                          tone: 'muted' as const
+                        }
+                      : null,
       confirmLabel: isHardwareSigning
         ? 'Waiting for wallet...'
-        : (moveReviewStatus.acceptLabel ?? (nativeMaxChanged ? 'Accept changes' : 'Confirm')),
+        : isConfirming
+          ? 'Checking network fee…'
+          : (moveReviewStatus.acceptLabel ??
+            (transferReviewChanged ? 'Accept changes' : 'Confirm')),
       confirmTone:
-        moveReviewStatus.acceptLabel || nativeMaxChanged
+        moveReviewStatus.acceptLabel || transferReviewChanged
           ? ('warning' as const)
           : ('default' as const),
       preparing:
         showReview && !syncBlocked && (moveQuoteLoading || (!nativeMoveMax && feeCalculating)),
       confirming: isConfirming,
-      submitting: isConfirming && !isHardwareWallet,
       confirmDisabled:
         !active ||
+        isConfirming ||
         moveUnavailable ||
         (isConfidentialMove && !moveReviewReady && !moveReviewStatus.acceptLabel) ||
         reviewInsufficient ||
@@ -1401,8 +1412,11 @@ export function useZcashTransfer({
       onCancel: () => setReviewOpen(false),
       onConfirm: moveReviewStatus.acceptLabel
         ? acceptMoveReview
-        : nativeMaxChanged
-          ? () => setReviewedNativeMax({ amount, fee: selectedFeeZec })
+        : transferReviewChanged
+          ? () => {
+              setReviewedTransfer({ amount, fee: selectedFeeZec })
+              setReviewFeeRefreshed(false)
+            }
           : () => void handleConfirm()
     }
   }

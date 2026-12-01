@@ -60,6 +60,7 @@ import { traceDebugStage } from '../../lib/debug-performance'
 import { loadVotingState, saveVotingState } from '../../lib/indexed-db'
 import { validateVotingDecisions } from '../../lib/voting'
 import { assertRheaSwapSubmissionDeadline } from '../services/rhea-swap/rhea-swap-quote-validity'
+import { WalletOperationQueue } from './wallet-operation-queue'
 
 /**
  * Prepare a freshly-created PCZT for hardware signing.
@@ -162,7 +163,7 @@ async function resolveRequestedAccountId(
   return resolved
 }
 
-async function signMessageWithTransparent(
+function signMessageWithTransparent(
   walletNetwork: 'main' | 'test',
   seedPhrase: string,
   accountIndex: number,
@@ -225,7 +226,8 @@ async function estimateFeeSelection(
   return { feeQuote, marginalFeeZats: feeQuote.standardMarginalFeeZats }
 }
 const latestZeroIndexerOptions = new Map<string, ZeroIndexerOptions | null>()
-const walletOperationChains = new Map<string, Promise<void>>()
+const walletOperationQueue = new WalletOperationQueue()
+const activeSyncBatches = new Map<string, { batchId: string; controller: AbortController }>()
 const votingSessions = new Map<string, WebVotingSession>()
 
 function votingSessionKey(walletId: string, accountId: number): string {
@@ -298,10 +300,12 @@ async function runWithFreshCommitmentTrees<T>(
 ): Promise<T> {
   return runWithCommitmentTreeRecovery({
     refresh: async () => {
-      console.log(`[Worker] Syncing chain state before transaction build for ${walletId}`)
-      await wallet.sync()
+      await wallet.sync_session_setup()
       subtreeRootsFresh.add(walletId)
       summaryGateClosed.delete(walletId)
+    },
+    recover: async () => {
+      await wallet.sync_next_batch_optimized(WALLET_CONFIG.SYNC.BATCH_MAX_BLOCKS)
     },
     operation
   })
@@ -416,26 +420,8 @@ function getTransferOutputAddress(
   return zcashTransferOutputAddress(recipient, network, fundingSource, memo)
 }
 
-async function runForWallet<T>(walletId: string, operation: () => Promise<T>): Promise<T> {
-  const previous = walletOperationChains.get(walletId) || Promise.resolve()
-  let release!: () => void
-  const current = new Promise<void>(resolve => {
-    release = resolve
-  })
-  const tail = previous.then(() => current)
-
-  walletOperationChains.set(walletId, tail)
-
-  await previous
-
-  try {
-    return await operation()
-  } finally {
-    release()
-    if (walletOperationChains.get(walletId) === tail) {
-      walletOperationChains.delete(walletId)
-    }
-  }
+function runForWallet<T>(walletId: string, operation: () => Promise<T>): Promise<T> {
+  return walletOperationQueue.run(walletId, operation)
 }
 
 function requireSessionIdentifier(value: unknown, label: string, prefix: string): string {
@@ -628,7 +614,6 @@ const originalConsole = {
 const debugLogsEnabled = typeof __DEBUG_LOGS__ !== 'boolean' || __DEBUG_LOGS__
 
 let activeWalletId: string | undefined
-
 function forwardLog(level: 'log' | 'warn' | 'error' | 'info', ...args: any[]) {
   if (!debugLogsEnabled) return
   const walletId = activeWalletId
@@ -806,9 +791,16 @@ self.addEventListener('message', async (event: MessageEvent<RPCRequest<any>>) =>
         break
       }
       case 'init': {
-        const { walletId, network, lightwalletdUrl, compactBlockCdn, dbBytes, zeroIndexerOptions } =
-          payload as RPCSchema['init']['request']
-        result = await runForWallet(walletId, async () => {
+        const {
+          walletId,
+          network,
+          lightwalletdUrl,
+          compactBlockCdn,
+          dbBytes,
+          zeroIndexerOptions,
+          syncRecovery
+        } = payload as RPCSchema['init']['request']
+        result = await walletOperationQueue.runLifecycle(walletId, async () => {
           console.log(
             `[Worker] Init called walletId=${walletId}, network=${network}, dbBytes=${dbBytes ? dbBytes.length + ' bytes' : 'none'}`
           )
@@ -951,7 +943,7 @@ self.addEventListener('message', async (event: MessageEvent<RPCRequest<any>>) =>
             }
           }
 
-          feeQuotes.invalidateWallet(walletId)
+          if (!syncRecovery || !restoredFromDb || entry) feeQuotes.invalidateWallet(walletId)
           wallets.set(walletId, {
             instance: wallet,
             network,
@@ -985,7 +977,7 @@ self.addEventListener('message', async (event: MessageEvent<RPCRequest<any>>) =>
         }
         const options = parseZeroIndexerRuntimeOptions(rawOptions)
         latestZeroIndexerOptions.set(network, options)
-        const walletIds = new Set([...wallets.keys(), ...walletOperationChains.keys()])
+        const walletIds = new Set([...wallets.keys(), ...walletOperationQueue.walletIds()])
         for (const walletId of walletIds) {
           await runForWallet(walletId, async () => {
             const current = wallets.get(walletId)
@@ -1029,10 +1021,18 @@ self.addEventListener('message', async (event: MessageEvent<RPCRequest<any>>) =>
 
       // --- Wallet ---
       case 'wallet.reset': {
-        const { walletId: resetId } = payload as RPCSchema['wallet.reset']['request']
+        const { walletId: resetId, syncRecovery } = payload as RPCSchema['wallet.reset']['request']
         if (resetId) {
-          result = await runForWallet(resetId, async () => {
+          result = await walletOperationQueue.runLifecycle(resetId, async () => {
             const entry = wallets.get(resetId)
+            if (
+              !entry ||
+              !syncRecovery ||
+              entry.network !== syncRecovery.network ||
+              entry.lightwalletdUrl !== syncRecovery.lightwalletdUrl
+            ) {
+              feeQuotes.invalidateWallet(resetId)
+            }
             if (entry) {
               disposeVotingSessions(resetId)
               try {
@@ -1042,7 +1042,6 @@ self.addEventListener('message', async (event: MessageEvent<RPCRequest<any>>) =>
               }
               wallets.delete(resetId)
               accountIdsByHdIndex.delete(resetId)
-              feeQuotes.invalidateWallet(resetId)
               summaryGateClosed.delete(resetId)
               subtreeRootsFresh.delete(resetId)
               lastSummaryCache.delete(resetId)
@@ -1064,7 +1063,7 @@ self.addEventListener('message', async (event: MessageEvent<RPCRequest<any>>) =>
           }
           wallets.clear()
           accountIdsByHdIndex.clear()
-          walletOperationChains.clear()
+          walletOperationQueue.clear()
           summaryGateClosed.clear()
           subtreeRootsFresh.clear()
           lastSummaryCache.clear()
@@ -1206,21 +1205,38 @@ self.addEventListener('message', async (event: MessageEvent<RPCRequest<any>>) =>
         })
         break
       }
+      case 'wallet.interruptSyncBatch': {
+        const { walletId, batchId } = payload as RPCSchema['wallet.interruptSyncBatch']['request']
+        const batch = activeSyncBatches.get(walletId)
+        result = batch !== undefined && batch.batchId === batchId
+        if (batch && result) batch.controller.abort()
+        break
+      }
       case 'wallet.prepareSyncBatch': {
-        const { walletId, batchSize, refresh } = payload as {
-          walletId: string
-          batchSize?: number
-          refresh?: boolean
+        const { walletId, batchId, batchSize, refresh } =
+          payload as RPCSchema['wallet.prepareSyncBatch']['request']
+        if (activeSyncBatches.has(walletId)) throw new Error('SYNC_BUSY: wallet batch in progress')
+        const controller = new AbortController()
+        activeSyncBatches.set(walletId, { batchId, controller })
+        try {
+          result = await runForWallet(walletId, async () => {
+            if (controller.signal.aborted) return 'interrupted'
+            const wallet = getWallet(walletId)
+            const journalData = await wallet.prepare_sync_batch_interruptible(
+              batchSize,
+              refresh ?? true,
+              controller.signal
+            )
+            if (journalData === 'interrupted' || journalData === 'refresh-interrupted') {
+              return journalData
+            }
+            subtreeRootsFresh.add(walletId)
+            summaryGateClosed.delete(walletId)
+            return journalData ?? null
+          })
+        } finally {
+          activeSyncBatches.delete(walletId)
         }
-        result = await runForWallet(walletId, async () => {
-          const w = getWallet(walletId)
-          const journalData = await w.prepare_sync_batch(batchSize ?? undefined, refresh ?? true)
-          // Subtree roots are fresh after either a refreshing batch or a prior
-          // syncSessionSetup; the session contract guarantees one of these ran.
-          subtreeRootsFresh.add(walletId)
-          summaryGateClosed.delete(walletId)
-          return journalData ?? null
-        })
         break
       }
       case 'wallet.syncSessionSetup': {
@@ -1892,18 +1908,15 @@ self.addEventListener('message', async (event: MessageEvent<RPCRequest<any>>) =>
         const { walletId, accountIndex, seedPhrase, message, addressIndex } =
           payload as RPCSchema['message.sign']['request']
 
-        result = await runForWallet(walletId, async () => {
-          const walletNetwork = getWalletNet(walletId)
-          const signed = await signMessageWithTransparent(
-            walletNetwork,
+        result = await walletOperationQueue.runWithWalletIdentity(walletId, () =>
+          signMessageWithTransparent(
+            getWalletNet(walletId),
             resolveWalletMnemonic(walletId, seedPhrase),
             accountIndex,
             message,
             addressIndex
           )
-          console.log('[Worker] Message signing completed')
-          return signed
-        })
+        )
         break
       }
 

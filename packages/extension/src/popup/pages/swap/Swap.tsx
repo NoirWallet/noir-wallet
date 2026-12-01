@@ -4971,13 +4971,11 @@ function SwapWorkflow({ crossChainSend }: { crossChainSend?: CrossChainSendOptio
             feeEstimate.retry()
             return
           }
-        } catch (error) {
+        } catch {
           if (isPrivateFunding) {
             setIsPrivateFundingSubmitting(false)
           }
-          const message = classifyError(error).userMessage
-          swap.setQuoteError(message)
-          setViewStep('input')
+          feeEstimate.retry()
           return
         }
 

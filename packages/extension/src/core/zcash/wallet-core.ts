@@ -108,7 +108,8 @@ export class ZcashWalletCore {
     dbKey?: string,
     recreateWorker?: boolean,
     resetWallet?: boolean,
-    lightwalletdUrl?: string
+    lightwalletdUrl?: string,
+    syncRecovery?: boolean
   ): Promise<void> {
     this.seedPhrase = null
     this.sessionCredentialBound = false
@@ -124,6 +125,7 @@ export class ZcashWalletCore {
       dbKey,
       recreateWorker,
       resetWallet,
+      syncRecovery,
       network: this.network,
       lightwalletdUrl: this.lightwalletdUrl
     })
@@ -708,9 +710,16 @@ export class ZcashWalletCore {
     batchSize?: number,
     network?: string,
     journalWalletId?: string,
-    refresh?: boolean
-  ): Promise<{ rangeStart: number; rangeEnd: number; journalSize: number } | null> {
-    return this.client.prepareSyncBatchWithJournal(batchSize, network, journalWalletId, refresh)
+    refresh?: boolean,
+    signal?: AbortSignal
+  ) {
+    return this.client.prepareSyncBatchWithJournal(
+      batchSize,
+      network,
+      journalWalletId,
+      refresh,
+      signal
+    )
   }
 
   async replayJournalEntries(
@@ -729,7 +738,10 @@ export class ZcashWalletCore {
     return this.client.getLatestBlock()
   }
 
-  async persistDb(key: string, options?: { allowDuringSyncSession?: boolean }): Promise<void> {
+  async persistDb(
+    key: string,
+    options?: { allowDuringSyncSession?: boolean; requireWrite?: boolean }
+  ): Promise<void> {
     return this.client.persistDb(key, options)
   }
 

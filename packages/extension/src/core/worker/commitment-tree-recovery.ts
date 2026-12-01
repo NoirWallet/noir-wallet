@@ -5,9 +5,11 @@ export function isIncompleteCommitmentTreeError(error: unknown): boolean {
 
 export async function runWithCommitmentTreeRecovery<T>({
   refresh,
+  recover,
   operation
 }: {
   refresh: () => Promise<void>
+  recover: () => Promise<void>
   operation: () => Promise<T>
 }): Promise<T> {
   await refresh()
@@ -15,11 +17,14 @@ export async function runWithCommitmentTreeRecovery<T>({
   try {
     return await operation()
   } catch (error) {
-    if (!isIncompleteCommitmentTreeError(error)) {
+    if (
+      !isIncompleteCommitmentTreeError(error) &&
+      !(error instanceof Error && error.name === 'TransparentHistoryIncomplete')
+    ) {
       throw error
     }
 
-    await refresh()
+    await recover()
     return operation()
   }
 }
