@@ -45,7 +45,7 @@ import { findAssetPrice } from '@/core/prices'
 import { useSettingsStore } from '@/store/settings-store'
 import { useSwapPreferences } from '@/store/swap-store'
 import { marginalFeeForTier, staticFeeFallbackZats } from '@/core/zcash/fee-policy'
-import { hasZcashTexPrefix, TEX_TRANSPARENT_ONLY_MESSAGE } from '@/core/zcash/address'
+import { TEX_TRANSPARENT_ONLY_MESSAGE } from '@/core/zcash/address'
 import { zcashWalletRuntimeClient } from '@/popup/services/zcash-wallet-runtime-client'
 import { resolveZcashFundingAvailability } from '@/popup/services/transfer-availability'
 import { resolveTransferMaximum } from '@/popup/services/transfer-maximum'
@@ -254,11 +254,12 @@ export function useZcashTransfer({
   )
   const isHardwareWallet = isZcashHardwareKeySource(currentWallet?.keySource)
   const recipientInput = resolveZcashSendRecipientInput(toAddress, currentNetwork)
-  const zns = useZnsResolve(active && !isSelfMove ? recipientInput.znsInput : '')
+  const znsInput = recipientInput.recipient?.kind === 'zns' ? recipientInput.recipient.name : null
+  const zns = useZnsResolve(active && !isSelfMove ? znsInput : null)
   const externalRecipient =
-    recipientInput.resolvedAddress || (recipientInput.znsInput && zns.address) || ''
-  const resolvingRecipientName = Boolean(recipientInput.znsInput && zns.loading)
-  const texRecipient = !isSelfMove && hasZcashTexPrefix(externalRecipient)
+    recipientInput.recipient?.kind === 'address' ? recipientInput.recipient : zns.recipient
+  const resolvingRecipientName = Boolean(znsInput && zns.loading)
+  const texRecipient = !isSelfMove && externalRecipient?.requiredFundingSource === 'transparent'
   const texFundingUnavailable = texRecipient
     ? getFundingSourceUnavailableReason(currentWallet?.keySource, 'transparent')
     : undefined
@@ -394,7 +395,7 @@ export function useZcashTransfer({
         ? moveQuote!.review.depositAddress
         : ''
       : (selfMove?.toAddress ?? '')
-    : externalRecipient
+    : (externalRecipient?.address ?? '')
   const recipientFormatError = isSelfMove ? null : recipientInput.formatError
 
   const feeTier = useSettingsStore(state => state.feeTier)
@@ -1201,7 +1202,7 @@ export function useZcashTransfer({
       formatError: recipientFormatError,
       transparentOnly: texRecipient,
       zns,
-      znsInput: recipientInput.znsInput
+      znsInput
     },
     memoField: {
       value: memo,

@@ -56,8 +56,7 @@ import {
   MIN_SHIELDING_BALANCE_MESSAGE
 } from '@/core/zcash/shielding'
 import { requireSuccessfulTransfer } from '@/core/zcash/transfer-result'
-import { isTransparentZcashAddress } from '@/lib/zcash-memo'
-import { parseZcashTransferAddress, resolveZcashTransferFundingSource } from '@/core/zcash/address'
+import { parseZcashRecipient, resolveZcashTransferFundingSource } from '@/core/zcash/address'
 import {
   isOwnExtensionRouteSender,
   parseDAppApprovalResultMessage,
@@ -602,9 +601,6 @@ export class DAppHandler {
     }
     if (input.feeTier !== undefined && input.feeTier !== 'standard' && input.feeTier !== 'fast') {
       throw new Error('Invalid params: "feeTier" must be "standard" or "fast"')
-    }
-    if (input.memo && isTransparentZcashAddress(input.to)) {
-      throw new Error('Invalid params: memo is only supported for shielded recipients (zs/u1)')
     }
     const fundingSource = this.validateTransferRecipient(input.to, input)
     const destination = input.to
@@ -1179,9 +1175,6 @@ export class DAppHandler {
     if (p.memo && new TextEncoder().encode(p.memo as string).length > 512) {
       throw new Error('Invalid params: "memo" exceeds maximum size of 512 bytes')
     }
-    if (p.memo && isTransparentZcashAddress(p.to)) {
-      throw new Error('Invalid params: memo is only supported for shielded recipients (zs/u1)')
-    }
     if (p.marginalFeeZats !== undefined) {
       throw new Error(
         'Invalid params: "marginalFeeZats" is not accepted; the fee tier is selected in the wallet.'
@@ -1210,14 +1203,11 @@ export class DAppHandler {
     address: string,
     params: Record<string, unknown>
   ): FundingSource {
-    try {
-      parseZcashTransferAddress(address, useWalletStore.getState().currentNetwork)
-    } catch {
-      throw new Error(
-        'Invalid params: "to" is not a valid Zcash transparent, TEX, shielded, or unified address.'
-      )
+    const recipient = parseZcashRecipient(address, useWalletStore.getState().currentNetwork)
+    if (params.memo && !recipient.supportsMemo) {
+      throw new Error('Invalid params: memo is only supported for shielded recipients (zs/u1)')
     }
-    return resolveZcashTransferFundingSource(address, params.fundingSource)
+    return resolveZcashTransferFundingSource(recipient, params.fundingSource)
   }
 
   private validateSignMessageParam(message: unknown): asserts message is string {

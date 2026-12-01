@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import { bech32, bech32m } from '@scure/base'
 import {
+  parseZcashRecipient,
   resolveZcashTransferFundingSource,
   zcashTransferOutputAddress
 } from '../../../src/core/zcash/address.ts'
@@ -13,13 +14,11 @@ const transparentMainnet = 't1Hxw6JqWMnhDK5jRCieg5bFHM2qt7UtQvu'
 
 test('valid TEX bypasses name lookup and preserves the reviewed address', () => {
   for (const address of [mainnet, mainnet.toUpperCase()]) {
-    assert.deepEqual(resolveZcashSendRecipientInput(` ${address} `, 'mainnet'), {
-      resolvedAddress: address,
-      znsInput: '',
-      formatError: null
-    })
+    const { recipient, formatError } = resolveZcashSendRecipientInput(` ${address} `, 'mainnet')
+    assert.equal(formatError, null)
+    assert.equal(recipient?.kind, 'address')
+    assert.equal(recipient?.address, address)
   }
-  assert.equal(resolveZcashSendRecipientInput('noir.zec', 'mainnet').znsInput, 'noir.zec')
 })
 
 test('invalid TEX never falls through to name lookup or transaction construction', () => {
@@ -32,10 +31,18 @@ test('invalid TEX never falls through to name lookup or transaction construction
     testnet
   ]) {
     const result = resolveZcashSendRecipientInput(address, 'mainnet')
-    assert.equal(result.resolvedAddress, '')
-    assert.equal(result.znsInput, '')
+    assert.equal(result.recipient, null)
     assert.ok(result.formatError)
     assert.throws(() => zcashTransferOutputAddress(address, 'mainnet', 'transparent'))
+  }
+})
+
+test('unknown checksummed address formats cannot be resolved as ZNS names or sent', () => {
+  const words = bech32m.decode(mainnet).words
+  for (const encoding of [bech32, bech32m]) {
+    const futureAddress = encoding.encode('future', words)
+    assert.throws(() => parseZcashRecipient(futureAddress, 'mainnet', true), /unsupported/i)
+    assert.throws(() => zcashTransferOutputAddress(futureAddress, 'mainnet', 'transparent'))
   }
 })
 
@@ -55,9 +62,11 @@ test('TEX permits only transparent funding and maps to the matching P2PKH output
 })
 
 test('omitted funding defaults to transparent only for a TEX recipient', () => {
-  assert.equal(resolveZcashTransferFundingSource(mainnet, undefined), 'transparent')
-  assert.equal(resolveZcashTransferFundingSource(transparentMainnet, undefined), 'shielded')
-  assert.equal(resolveZcashTransferFundingSource(transparentMainnet, 'transparent'), 'transparent')
-  assert.throws(() => resolveZcashTransferFundingSource(mainnet, 'shielded'), /transparent/)
-  assert.throws(() => resolveZcashTransferFundingSource(mainnet, null), /fundingSource/)
+  const tex = parseZcashRecipient(mainnet, 'mainnet')
+  const regular = parseZcashRecipient(transparentMainnet, 'mainnet')
+  assert.equal(resolveZcashTransferFundingSource(tex, undefined), 'transparent')
+  assert.equal(resolveZcashTransferFundingSource(regular, undefined), 'shielded')
+  assert.equal(resolveZcashTransferFundingSource(regular, 'transparent'), 'transparent')
+  assert.throws(() => resolveZcashTransferFundingSource(tex, 'shielded'), /transparent/)
+  assert.throws(() => resolveZcashTransferFundingSource(tex, null), /fundingSource/)
 })

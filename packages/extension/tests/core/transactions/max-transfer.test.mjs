@@ -423,7 +423,6 @@ describe('dynamic maximum transfer regressions', () => {
     assert.doesNotMatch(handler, /zcash_getMaxTransferV2/)
     assert.doesNotMatch(handler, /zcash_sendTransactionV2/)
     assert.match(handler, /fromType: fundingSource/)
-    assert.match(handler, /isTransparentZcashAddress\(p\.to\)/)
     assert.match(worker, /w\.estimate_pczt_max_transparent_transfer\(/)
     assert.match(worker, /w\.estimate_transfer\(/)
     assert.match(worker, /w\.oneclick_transfer\(/)

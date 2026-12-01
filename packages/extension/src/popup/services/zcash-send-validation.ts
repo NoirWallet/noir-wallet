@@ -1,4 +1,4 @@
-import { hasZcashTexPrefix, parseZcashTransferAddress } from '@/core/zcash/address'
+import { parseZcashRecipient } from '@/core/zcash/address'
 import { WALLET_CONFIG } from '@/config/wallet'
 import {
   getFundingAmountError,
@@ -11,47 +11,17 @@ import {
   MIN_SHIELDING_BALANCE_MESSAGE
 } from '@/core/zcash/shielding'
 import { safeBig } from '@/lib/big'
-import { isZnsName } from '@/lib/zns'
 import type { AccountAddresses, Network, ZcashBalance } from '@/types/wallet'
 
-function isNonZnsAddressInput(value: string): boolean {
-  return /^0x[0-9a-fA-F]+$/i.test(value)
-}
-
-export function resolveZcashSendRecipientInput(
-  input: string,
-  network: Network
-): Readonly<{
-  resolvedAddress: string
-  znsInput: string
-  formatError: string | null
-}> {
+export function resolveZcashSendRecipientInput(input: string, network: Network) {
   const trimmed = input.trim()
   if (!trimmed) {
-    return { resolvedAddress: '', znsInput: '', formatError: null }
-  }
-  if (isNonZnsAddressInput(trimmed)) {
-    return {
-      resolvedAddress: '',
-      znsInput: '',
-      formatError: 'Enter a valid Zcash address.'
-    }
-  }
-  if (!hasZcashTexPrefix(trimmed) && isZnsName(trimmed)) {
-    return { resolvedAddress: '', znsInput: trimmed, formatError: null }
+    return { recipient: null, formatError: null }
   }
   try {
-    return {
-      resolvedAddress: parseZcashTransferAddress(trimmed, network),
-      znsInput: '',
-      formatError: null
-    }
+    return { recipient: parseZcashRecipient(trimmed, network, true), formatError: null }
   } catch {
-    return {
-      resolvedAddress: '',
-      znsInput: '',
-      formatError: 'Enter a valid Zcash address.'
-    }
+    return { recipient: null, formatError: 'Enter a valid Zcash address.' }
   }
 }
 
