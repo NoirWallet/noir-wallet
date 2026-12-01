@@ -475,6 +475,8 @@ export function mergeTransactionsWithWasmHistory(
         : undefined
     const shieldedOutput = transaction.type === 'shield' && walletHistory.type === 'shield'
     const transparentOutput = transaction.type === 'unshield' && isTransparentReceive(walletHistory)
+    const observedShieldOutput =
+      shieldedOutput && walletHistory.status !== 'failed' && safeBig(walletHistory.amount).gt(0)
     return mergeTransactionUpdate(
       transaction,
       {
@@ -486,7 +488,7 @@ export function mergeTransactionsWithWasmHistory(
               .plus(walletHistory.fee ?? 0)
               .toFixed()
           : transaction.amount,
-        ...(walletHistory.status === 'success' && (shieldedOutput || transparentOutput)
+        ...(observedShieldOutput || (transparentOutput && walletHistory.status === 'success')
           ? { settledSelfTransferAmount: walletHistory.amount }
           : {})
       },
@@ -521,7 +523,7 @@ export function mergeTransactionsWithWasmHistory(
     const recipient = localShieldRecipients.get(key)
     const transaction: Transaction =
       wasmTransaction.type === 'shield' &&
-      wasmTransaction.status === 'success' &&
+      wasmTransaction.status !== 'failed' &&
       safeBig(wasmTransaction.amount).gt(0) &&
       recipient &&
       !observedShieldReceiptKeys.has(key)
