@@ -10,6 +10,7 @@ import {
 import { safeBig } from '../../../src/lib/big.ts'
 import { isAccountNetworkEnabled } from '../../../src/core/wallet/account-network-selection.ts'
 import { fetchLatestBlockHeight } from '../../../src/infrastructure/chains/rpc-registry-client.ts'
+import { isRpcEndpointError } from '../../../src/lib/errors.ts'
 
 const require = createRequire(import.meta.url)
 const typescript = require('typescript')
@@ -326,6 +327,24 @@ test('cancelled chain-height reads abort transport, drain the summary and preser
   )
   assert.equal(result.latestHeight, 100)
   assert.strictEqual(result.summary, localSummary)
+})
+
+test('sync preflight reports a failed network tip even when the wallet was caught up', async () => {
+  const networkError = new Error('RPC returned HTTP 503')
+  const { runtime } = createRuntime({
+    fetchLatestBlockHeight: async () => {
+      throw networkError
+    }
+  })
+  const core = {
+    getWalletSummary: async () => ({ fully_scanned_height: 100, chain_tip_height: 100 })
+  }
+
+  const result = await runtime.readSyncProgressFromWasm('wallet', core, { forSyncDecision: true })
+
+  assert.equal(result.chainTip, 100)
+  assert.equal(result.networkTipError?.cause, networkError)
+  assert.equal(isRpcEndpointError(result.networkTipError), true)
 })
 
 test('startup returns before WASM init and refreshes after account cache hydration', async () => {

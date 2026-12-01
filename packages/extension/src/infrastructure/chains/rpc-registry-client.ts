@@ -47,8 +47,6 @@ export function getManagedRpcEndpointOptions(
   return chain?.endpoints.slice(0, 5) ?? []
 }
 
-export type RpcProbeFunction = (endpoint: RpcEndpointOption) => Promise<number>
-
 export function parseRpcRegistryDocument(value: unknown): RpcRegistryDocument | null {
   if (!value || typeof value !== 'object') return null
   const candidate = value as Partial<RpcRegistryDocument>
@@ -124,31 +122,6 @@ export async function fetchRpcRegistry(fetchFunction?: typeof fetch): Promise<Rp
   const registry = parseRpcRegistryDocument(await response.json())
   if (!registry) throw new Error('RPC registry returned an invalid document')
   return registry
-}
-
-export async function selectPreferredRpcEndpoint(
-  endpoints: RpcEndpointOption[],
-  persistedEndpointId: string | undefined,
-  probe: RpcProbeFunction = probeRpcEndpoint
-): Promise<RpcEndpointOption> {
-  const persisted = endpoints.find(endpoint => endpoint.id === persistedEndpointId)
-  if (persisted) return persisted
-  if (endpoints.length === 0) throw new Error('No RPC endpoints configured')
-
-  const results = await Promise.all(
-    endpoints.map(async (endpoint, index) => {
-      try {
-        return { endpoint, index, latencyMs: await probe(endpoint) }
-      } catch {
-        return null
-      }
-    })
-  )
-  const reachable = results
-    .filter(result => result !== null)
-    .sort((left, right) => left.latencyMs - right.latencyMs || left.index - right.index)
-
-  return reachable[0]?.endpoint ?? endpoints[0]
 }
 
 export async function probeRpcEndpoint(

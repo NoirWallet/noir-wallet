@@ -129,7 +129,6 @@ export function RpcEndpoint({ chainId }: { readonly chainId: string }) {
   const persistedSettings = useSettingsStore(state => state.chainEndpointSettings)
   const isLoaded = useSettingsStore(state => state.isLoaded)
   const setSettings = useSettingsStore(state => state.setChainEndpointSettings)
-  const rpcEndpointPreferences = useSettingsStore(state => state.rpcEndpointPreferences)
   const loadSettings = useSettingsStore(state => state.loadSettings)
   // Keep background results local so delayed store rehydration cannot replace the editor snapshot.
   const [currentSettings, setCurrentSettings] = useState<ChainEndpointSettings | null>(null)
@@ -210,13 +209,9 @@ export function RpcEndpoint({ chainId }: { readonly chainId: string }) {
   const selectedAutoEndpoint = option && getRpcAutoFirstEndpoint(option)
   const editingRpc = editing ? findChainEndpointOverride(settings, editing.chainId)?.rpc : undefined
   const editingAutoEndpoint = editing ? getRpcAutoFirstEndpoint(editing) : null
-  const zcashAutoEndpoint =
-    editingRegistryGroup?.options.find(option => option.id === rpcEndpointPreferences.zcash) ??
-    editingRegistryGroup?.options[0]
+  const zcashAutoEndpoint = editingRegistryGroup?.options[0]
   const zcashGroup = displayedRpcEndpointGroups.find(group => group.chain === 'zcash')
-  const zcashSelectedEndpoint =
-    zcashGroup?.options.find(endpoint => endpoint.id === rpcEndpointPreferences.zcash) ??
-    zcashGroup?.options[0]
+  const zcashPreferredEndpoint = zcashGroup?.options[0]
 
   useEffect(() => {
     const targets = buildRpcProbeTargets({
@@ -418,7 +413,7 @@ export function RpcEndpoint({ chainId }: { readonly chainId: string }) {
               {isLoaded &&
                 ` · ${(
                   selectedRpc?.url ??
-                  (isZcash ? zcashSelectedEndpoint?.url : selectedAutoEndpoint?.url) ??
+                  (isZcash ? zcashPreferredEndpoint?.url : selectedAutoEndpoint?.url) ??
                   option.defaultUrl
                 ).replace(/^https?:\/\//, '')}`}
             </span>
