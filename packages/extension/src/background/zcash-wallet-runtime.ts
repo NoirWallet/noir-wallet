@@ -962,7 +962,9 @@ export class BackgroundZcashWalletRuntime {
       latestResult.status === 'fulfilled' ? latestResult.value : (cached?.latestHeight ?? 0)
     const networkTipError =
       latestResult.status === 'rejected'
-        ? new Error('Failed to resolve chain height from network', { cause: latestResult.reason })
+        ? Object.assign(new Error('Failed to resolve chain height from network'), {
+            cause: latestResult.reason
+          })
         : undefined
     const summary =
       summaryResult.status === 'fulfilled' ? summaryResult.value : (cached?.summary ?? null)
