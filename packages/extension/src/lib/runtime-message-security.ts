@@ -644,6 +644,7 @@ const TRUSTED_RUNTIME_SCHEMAS: Readonly<Record<string, RuntimeMessageSchema>> = 
   SET_NYM_PRIVATE_BROADCAST_ENABLED: { required: { enabled: isBoolean } },
   SET_NYM_ROUTE_CATEGORY: { required: { category: isNymRouteCategory, enabled: isBoolean } },
   GET_NYM_PREWARM_ORIGINS: {},
+  GET_NYM_CLIENT_SECRET: {},
   GET_ZERO_INDEXER_NODE_STATUS: { optional: { refresh: isBoolean } },
   SELECT_ZERO_INDEXER_NODE: { required: { endpointId: isNullableShortString } },
   ADD_CUSTOM_ZERO_INDEXER_NODE: {
@@ -1172,6 +1173,7 @@ const TRUSTED_RUNTIME_CONTEXTS: Readonly<Record<string, readonly OwnExtensionSen
     SET_NYM_PRIVATE_BROADCAST_ENABLED: ['extension-page'],
     SET_NYM_ROUTE_CATEGORY: ['extension-page'],
     GET_NYM_PREWARM_ORIGINS: ['offscreen-document'],
+    GET_NYM_CLIENT_SECRET: ['offscreen-document'],
     GET_ZERO_INDEXER_NODE_STATUS: ['extension-page'],
     SELECT_ZERO_INDEXER_NODE: ['extension-page'],
     ADD_CUSTOM_ZERO_INDEXER_NODE: ['extension-page'],

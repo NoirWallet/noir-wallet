@@ -41,7 +41,11 @@ async function handle(port: MessagePort, command: NymTunnelCommand): Promise<voi
   try {
     if (command.kind === 'setup') {
       const { setupMixTunnel } = await loadMixFetch()
-      await setupMixTunnel({ clientId: command.clientId })
+      await setupMixTunnel({
+        clientId: command.clientId,
+        // Locks the client's keys in IndexedDB; the passphrase lives only for this browser session.
+        storagePassphrase: command.storagePassphrase
+      })
       const reply: NymTunnelReply = { id: command.id, ok: true }
       port.postMessage(reply)
       return

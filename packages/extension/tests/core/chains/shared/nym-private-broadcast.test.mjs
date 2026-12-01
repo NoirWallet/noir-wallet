@@ -3,6 +3,7 @@ import { test } from 'node:test'
 import {
   NYM_PRIVATE_BROADCAST_PORT_MESSAGE,
   planNymTunnelClient,
+  isReplayableNymRequest,
   nymPrewarmOrigins,
   requiresNymRoute,
   requiresZcashNodeRpcNymRoute
@@ -718,4 +719,47 @@ test('tunnels keep their client until it is replaced, and only stale tunnel clie
     clientId: 'new',
     staleDatabases: []
   })
+})
+
+test('a passphrase new to this browser session registers a new client and deletes stored ones', () => {
+  assert.deepEqual(
+    planNymTunnelClient(
+      null,
+      ['zcash-wallet-db', 'wasm-client-storage-a', 'wasm-client-storage-b'],
+      () => 'new',
+      false
+    ),
+    { clientId: 'new', staleDatabases: ['wasm-client-storage-a', 'wasm-client-storage-b'] }
+  )
+})
+
+test('only reads may go through the tunnel a second time', () => {
+  const grpc = method => ({
+    url: `${LIGHTWALLETD}/${SERVICE}/${method}`,
+    method: 'POST',
+    headers: [],
+    body: new Uint8Array([0])
+  })
+  for (const [method, category] of ROUTED_METHODS) {
+    assert.equal(isReplayableNymRequest(grpc(method)), category !== 'broadcast', method)
+  }
+  const rpc = method => ({
+    url: ZERO_INDEXER,
+    method: 'POST',
+    headers: [],
+    body: new TextEncoder().encode(JSON.stringify({ jsonrpc: '2.0', id: 1, method, params: [] }))
+  })
+  assert.equal(isReplayableNymRequest(rpc('getrawtransaction')), true)
+  assert.equal(isReplayableNymRequest(rpc('getblockcount')), true)
+  assert.equal(isReplayableNymRequest(rpc('getaddresstxids')), true)
+  assert.equal(isReplayableNymRequest(rpc('sendrawtransaction')), false)
+  const get = url => ({ url, method: 'GET', headers: [], body: null })
+  assert.equal(isReplayableNymRequest(get(`${ZERO_INDEXER}/`)), true)
+  // ZEC swap quotes and status reads, with their sign-in, are never repeated.
+  assert.equal(
+    isReplayableNymRequest({ ...grpc('x'), url: 'https://1click.example/v0/quote' }),
+    false
+  )
+  assert.equal(isReplayableNymRequest(get('https://1click.example/v0/status?id=1')), false)
+  assert.equal(isReplayableNymRequest(get('not a url')), false)
 })

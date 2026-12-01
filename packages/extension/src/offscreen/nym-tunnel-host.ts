@@ -10,7 +10,10 @@ import {
 import { createNymPrewarmTrigger } from '@/core/nym/prewarm'
 import type { NymTextRequest, NymTextResponse } from '@/core/nym/private-fetch-relay'
 import { NymTunnelSupervisor, type NymTunnelLink } from '@/core/nym/tunnel-supervisor'
-import { readNymPrewarmOriginsFromBackground } from '@/infrastructure/chains/nym-private-broadcast-preferences'
+import {
+  readNymClientSecretFromBackground,
+  readNymPrewarmOriginsFromBackground
+} from '@/infrastructure/chains/nym-private-broadcast-preferences'
 import { withTimeout } from '@/lib/async-utils'
 
 const TUNNEL_PAGE_PATH = 'src/offscreen/nym-tunnel.html'
@@ -44,22 +47,33 @@ function readExitAddress(response: NymFetchResponse | undefined): string {
 /** The client the next tunnel uses; null until the first tunnel of this document. */
 let tunnelClientId: string | null = null
 
-/** Picks the next tunnel's client and deletes the stored state of replaced clients. */
-async function prepareTunnelClient(): Promise<string> {
+interface TunnelClient {
+  readonly clientId: string
+  readonly storagePassphrase: string
+}
+
+/**
+ * Picks the next tunnel's client and deletes the stored state of replaced clients. Without
+ * the session's passphrase no tunnel is built. A passphrase new to this browser session cannot
+ * open clients stored under an earlier one, so a new client is registered instead.
+ */
+async function prepareTunnelClient(): Promise<TunnelClient> {
+  const { secret, created } = await readNymClientSecretFromBackground()
+  if (created) tunnelClientId = null
   let names: (string | undefined)[] = []
   try {
     names = (await indexedDB.databases()).map(database => database.name)
   } catch {
     debug('could not list tunnel clients')
   }
-  const plan = planNymTunnelClient(tunnelClientId, names, () => crypto.randomUUID())
+  const plan = planNymTunnelClient(tunnelClientId, names, () => crypto.randomUUID(), !created)
   tunnelClientId = plan.clientId
   for (const name of plan.staleDatabases) {
     // Completes once the discarded tunnel's Worker has released the database.
     indexedDB.deleteDatabase(name).onerror = () =>
       debug('could not delete a replaced tunnel client')
   }
-  return plan.clientId
+  return { clientId: plan.clientId, storagePassphrase: secret }
 }
 
 /**
@@ -75,7 +89,7 @@ function replaceTunnelClient(failedClientId: string): void {
 function createFrameLink(
   element: HTMLIFrameElement,
   port: MessagePort,
-  clientId: string
+  { clientId, storagePassphrase }: TunnelClient
 ): NymTunnelLink {
   const pending = new Map<number, (reply: NymTunnelReply) => void>()
   let nextId = 1
@@ -105,7 +119,7 @@ function createFrameLink(
   return {
     async setup(timeoutMs) {
       try {
-        await command({ kind: 'setup', clientId }, timeoutMs)
+        await command({ kind: 'setup', clientId, storagePassphrase }, timeoutMs)
       } catch (error) {
         // A reset (Nym routing turned off) says nothing about the gateway.
         if (!closed) replaceTunnelClient(clientId)
@@ -151,7 +165,7 @@ function createFrameLink(
  * discarded and rebuilt without touching the Zcash Worker.
  */
 async function openTunnelFrame(): Promise<NymTunnelLink> {
-  const clientId = await prepareTunnelClient()
+  const client = await prepareTunnelClient()
   const element = document.createElement('iframe')
   element.hidden = true
   element.src = chrome.runtime.getURL(TUNNEL_PAGE_PATH)
@@ -163,7 +177,7 @@ async function openTunnelFrame(): Promise<NymTunnelLink> {
         element.contentWindow?.postMessage({ type: NYM_TUNNEL_PORT_MESSAGE }, location.origin, [
           channel.port2
         ])
-        resolve(createFrameLink(element, channel.port1, clientId))
+        resolve(createFrameLink(element, channel.port1, client))
       })
       document.body.append(element)
     }),
@@ -185,6 +199,15 @@ export const nymTunnelHost = new NymTunnelSupervisor({
   healthFreshMs: NYM_PRIVATE_BROADCAST.healthFreshMs,
   fetchTimeoutMs: NYM_PRIVATE_BROADCAST.fetchTimeoutMs,
   maxBuildAttempts: NYM_PRIVATE_BROADCAST.maxTunnelBuildAttempts,
+  quickFailureMs: NYM_PRIVATE_BROADCAST.quickFailureMs,
+  slowFirstCheckMs: NYM_PRIVATE_BROADCAST.slowFirstCheckMs,
+  idleCloseMs: NYM_PRIVATE_BROADCAST.idleCloseMs,
+  idleCloseJitterMs: NYM_PRIVATE_BROADCAST.idleCloseJitterMs,
+  random: Math.random,
+  schedule: (callback, delayMs) => {
+    const timer = setTimeout(callback, delayMs)
+    return () => clearTimeout(timer)
+  },
   log: debug
 })
 

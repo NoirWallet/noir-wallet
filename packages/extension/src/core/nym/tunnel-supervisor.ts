@@ -1,6 +1,7 @@
 import {
   isReachableResponse,
   isRefusedExitResponse,
+  isReplayableNymRequest,
   NYM_UNAVAILABLE_ERROR,
   nymDestinationHost,
   nymRequestLabel,
@@ -31,6 +32,21 @@ export interface NymTunnelSupervisorOptions {
   healthFreshMs: number
   fetchTimeoutMs: number
   maxBuildAttempts: number
+  /**
+   * A read that fails this soon after it was sent met a connection the destination closed
+   * while idle. It goes out once more on the same tunnel instead of costing a rebuild.
+   */
+  quickFailureMs: number
+  /** A new tunnel whose first destination check takes longer is replaced while attempts remain. */
+  slowFirstCheckMs: number
+  /** With nothing to carry for this long, the tunnel closes and its cover traffic stops. */
+  idleCloseMs: number
+  /** Up to this much is added at random, so the close does not mark the last request. */
+  idleCloseJitterMs: number
+  /** A number in [0, 1). */
+  random(): number
+  /** Runs `callback` after `delayMs`; the returned function cancels it. */
+  schedule(callback: () => void, delayMs: number): () => void
   log?(message: string): void
 }
 
@@ -70,6 +86,9 @@ export class NymTunnelSupervisor {
   private requestCount = 0
   /** Advanced by close(), so work that started earlier stops instead of rebuilding. */
   private epoch = 0
+  /** fetch and prewarm calls under way; the tunnel only closes for idleness once none are. */
+  private activeCalls = 0
+  private idleClose: { cancel: () => void } | null = null
 
   constructor(private readonly options: NymTunnelSupervisorOptions) {}
 
@@ -92,6 +111,7 @@ export class NymTunnelSupervisor {
       )
     }
     withdrawn?.addEventListener('abort', onWithdrawn, { once: true })
+    this.beginActivity()
     log('waiting for the tunnel')
     try {
       let origin: string
@@ -114,35 +134,58 @@ export class NymTunnelSupervisor {
       sentAt = startedAt
       log(`SENT after waiting ${since(queuedAt)} ms for the tunnel`)
       this.requestsInTunnel += 1
-      try {
-        const response = await link.fetch(request, this.options.fetchTimeoutMs)
-        const refused = isRefusedExitResponse(response)
-        if (this.link === link) {
-          this.requestsInTunnel -= 1
-          // The next request checks the destination again, which replaces a refused exit.
-          if (refused) this.verifiedAt.delete(origin)
-          else this.verifiedAt.set(origin, this.options.now())
+      let attemptAt = startedAt
+      for (let repeated = false; ; repeated = true) {
+        try {
+          const response = await link.fetch(request, this.options.fetchTimeoutMs)
+          const refused = isRefusedExitResponse(response)
+          if (this.link === link) {
+            this.requestsInTunnel -= 1
+            // The next request checks the destination again, which replaces a refused exit.
+            if (refused) this.verifiedAt.delete(origin)
+            else this.verifiedAt.set(origin, this.options.now())
+          }
+          log(
+            `answered ${describeAnswer(response)} ${since(startedAt)} ms after sending` +
+              (repeated ? ' (second attempt)' : '') +
+              (refused ? ' (the destination refused this exit)' : '') +
+              (withdrawn?.aborted ? ' (too late: the caller had stopped waiting)' : '')
+          )
+          return response
+        } catch (error) {
+          // Destinations close idle connections, and the tunnel only notices when it reuses
+          // one: such a read fails at once and works on a fresh connection.
+          if (
+            !repeated &&
+            this.options.now() - attemptAt <= this.options.quickFailureMs &&
+            isReplayableNymRequest(request) &&
+            this.link === link &&
+            link.isAlive() &&
+            !withdrawn?.aborted
+          ) {
+            log(
+              `failed ${since(attemptAt)} ms after sending: ${errorMessage(error)}; ` +
+                'sending the read once more on this tunnel'
+            )
+            attemptAt = this.options.now()
+            continue
+          }
+          // Otherwise the exit has likely stopped forwarding; rebuild before the next request.
+          // Nothing else is repeated: a broadcast or swap request may have reached the
+          // destination.
+          log(`failed ${since(startedAt)} ms after sending: ${errorMessage(error)}`)
+          if (this.link === link) {
+            this.requestsInTunnel -= 1
+            // Other requests are still waiting on this tunnel; their outcome decides its fate.
+            if (this.requestsInTunnel > 0) this.verifiedAt.delete(origin)
+            else this.discard()
+          }
+          throw error
         }
-        log(
-          `answered ${describeAnswer(response)} ${since(startedAt)} ms after sending` +
-            (refused ? ' (the destination refused this exit)' : '') +
-            (withdrawn?.aborted ? ' (too late: the caller had stopped waiting)' : '')
-        )
-        return response
-      } catch (error) {
-        // A failed request usually means the exit stopped forwarding; rebuild before the next
-        // one. The request is not repeated: it may have reached the destination.
-        log(`failed ${since(startedAt)} ms after sending: ${errorMessage(error)}`)
-        if (this.link === link) {
-          this.requestsInTunnel -= 1
-          // Other requests are still waiting on this tunnel; their outcome decides its fate.
-          if (this.requestsInTunnel > 0) this.verifiedAt.delete(origin)
-          else this.discard()
-        }
-        throw error
       }
     } finally {
       withdrawn?.removeEventListener('abort', onWithdrawn)
+      this.endActivity()
     }
   }
 
@@ -152,13 +195,18 @@ export class NymTunnelSupervisor {
    */
   async prewarm(origins: readonly string[]): Promise<void> {
     const epoch = this.epoch
-    for (const value of origins) {
-      if (this.epoch !== epoch) return
-      try {
-        await this.ensureHealthy(new URL(value).origin)
-      } catch (error) {
-        this.options.log?.(`prewarm failed: ${errorMessage(error)}`)
+    this.beginActivity()
+    try {
+      for (const value of origins) {
+        if (this.epoch !== epoch) return
+        try {
+          await this.ensureHealthy(new URL(value).origin)
+        } catch (error) {
+          this.options.log?.(`prewarm failed: ${errorMessage(error)}`)
+        }
       }
+    } finally {
+      this.endActivity()
     }
   }
 
@@ -167,7 +215,41 @@ export class NymTunnelSupervisor {
     this.epoch += 1
     // The build in flight stops on its own; later requests must not wait on it.
     this.building = null
+    this.cancelIdleClose()
     this.discard()
+  }
+
+  private beginActivity(): void {
+    this.activeCalls += 1
+    this.cancelIdleClose()
+  }
+
+  /**
+   * Once nothing uses the tunnel, it closes after a randomized wait. Cover traffic runs for as
+   * long as a tunnel is up, so an idle tunnel costs bandwidth and CPU without protecting a
+   * request; the next request or prewarm builds a new one on the same client.
+   */
+  private endActivity(): void {
+    this.activeCalls -= 1
+    if (this.activeCalls > 0 || !this.link) return
+    const delayMs =
+      this.options.idleCloseMs + Math.floor(this.options.random() * this.options.idleCloseJitterMs)
+    const timer = { cancel: () => {} }
+    timer.cancel = this.options.schedule(() => {
+      if (this.idleClose !== timer) return
+      this.idleClose = null
+      if (this.activeCalls > 0 || !this.link) return
+      this.options.log?.(
+        `closing the tunnel after ${Math.round(delayMs / 1000)} s without requests`
+      )
+      this.discard()
+    }, delayMs)
+    this.idleClose = timer
+  }
+
+  private cancelIdleClose(): void {
+    this.idleClose?.cancel()
+    this.idleClose = null
   }
 
   private isFresh(origin: string): boolean {
@@ -228,6 +310,7 @@ export class NymTunnelSupervisor {
       const elapsed = () => Math.round(this.options.now() - startedAt)
       try {
         let link = this.link
+        const opened = !link
         if (!link) {
           link = await this.options.openLink()
           if (this.epoch !== epoch) {
@@ -239,6 +322,7 @@ export class NymTunnelSupervisor {
           assertNotClosed()
           this.options.log?.(`attempt ${attempt}: tunnel ready in ${elapsed()} ms`)
         }
+        const checkedAt = this.options.now()
         const probe = await link.fetch(
           reachabilityCheckRequest(origin),
           this.verifiedAt.has(origin)
@@ -253,6 +337,19 @@ export class NymTunnelSupervisor {
           )
         }
         if (this.link !== link) throw new Error(RESET_MESSAGE)
+        // A slow exit stays slow for every later request. While attempts remain, a new tunnel
+        // that took this long is replaced; one that already serves others is kept.
+        const checkMs = Math.round(this.options.now() - checkedAt)
+        if (
+          opened &&
+          checkMs > this.options.slowFirstCheckMs &&
+          attempt < attempts &&
+          !this.isUsedElsewhere(origin)
+        ) {
+          throw new Error(
+            `Private broadcast tunnel is too slow: ${host} answered after ${checkMs} ms`
+          )
+        }
         this.verifiedAt.set(origin, this.options.now())
         this.options.log?.(
           `attempt ${attempt}: ${host} reachable (${describeAnswer(probe)}) after ${elapsed()} ms`

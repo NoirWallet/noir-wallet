@@ -6,6 +6,10 @@ const NODE = 'https://node.example'
 const OTHER = 'https://other.example'
 const TIMEOUTS = { setup: 90, check: 60, recheck: 20, fetch: 150 }
 const FRESH_MS = 1_000
+const QUICK_FAILURE_MS = 5
+const SLOW_CHECK_MS = 30
+const IDLE = { close: 120, jitter: 60 }
+const SERVICE = 'cash.z.wallet.sdk.rpc.CompactTxStreamer'
 
 const ok = () => ({ status: 200, statusText: 'OK', headers: [], body: new Uint8Array([1]) })
 const send = origin => ({
@@ -20,7 +24,7 @@ const send = origin => ({
  * each link records its calls as `METHOD url@timeout`.
  */
 function createHarness(respond = () => ok()) {
-  const harness = { time: 0, links: [], respond, opening: null }
+  const harness = { time: 0, links: [], respond, opening: null, timers: [] }
   const openLink = async () => {
     if (harness.opening) await harness.opening
     const pending = new Set()
@@ -58,10 +62,36 @@ function createHarness(respond = () => ok()) {
     recheckTimeoutMs: TIMEOUTS.recheck,
     healthFreshMs: FRESH_MS,
     fetchTimeoutMs: TIMEOUTS.fetch,
-    maxBuildAttempts: 3
+    maxBuildAttempts: 3,
+    quickFailureMs: QUICK_FAILURE_MS,
+    slowFirstCheckMs: SLOW_CHECK_MS,
+    idleCloseMs: IDLE.close,
+    idleCloseJitterMs: IDLE.jitter,
+    random: () => 0.5,
+    schedule(callback, delayMs) {
+      const timer = { callback, delayMs, cancelled: false }
+      harness.timers.push(timer)
+      return () => {
+        timer.cancelled = true
+      }
+    }
   })
   return harness
 }
+
+const armedTimers = harness => harness.timers.filter(timer => !timer.cancelled && !timer.fired)
+const fire = timer => {
+  timer.fired = true
+  timer.callback()
+}
+const flush = () => new Promise(resolve => setImmediate(resolve))
+const lightwalletd = (origin, method) => ({
+  url: `${origin}/${SERVICE}/${method}`,
+  method: 'POST',
+  headers: [],
+  body: new Uint8Array([1])
+})
+const posts = link => link.calls.filter(call => call.startsWith('POST'))
 
 const isProbe = request => request.method === 'GET'
 const challenged = () => ({
@@ -458,4 +488,123 @@ test('a tunnel that finishes opening after a close is discarded', async () => {
   assert.equal(harness.links.length, 1)
   assert.equal(harness.links[0].closed, true)
   assert.deepEqual(harness.links[0].calls, [])
+})
+
+test('a read that fails at once goes out once more on the same tunnel', async () => {
+  let failures = 1
+  const harness = createHarness(request => {
+    if (request.url.endsWith('/GetTransaction') && failures-- > 0) {
+      throw new Error('connection closed by peer')
+    }
+    return ok()
+  })
+  const response = await harness.supervisor.fetch(lightwalletd(NODE, 'GetTransaction'))
+  assert.equal(response.status, 200)
+  assert.equal(harness.links.length, 1)
+  assert.equal(harness.links[0].closed, false)
+  assert.equal(posts(harness.links[0]).length, 2)
+})
+
+test('a broadcast that fails is never sent again', async () => {
+  const harness = createHarness(request => {
+    if (request.url.endsWith('/SendTransaction')) throw new Error('connection closed by peer')
+    return ok()
+  })
+  await assert.rejects(
+    harness.supervisor.fetch(lightwalletd(NODE, 'SendTransaction')),
+    /connection closed/
+  )
+  assert.equal(posts(harness.links[0]).length, 1)
+  assert.equal(harness.links[0].closed, true)
+})
+
+test('a read that fails slowly, or twice, rebuilds the tunnel instead', async () => {
+  const slow = createHarness(request => {
+    if (request.url.endsWith('/GetTransaction')) {
+      slow.time += QUICK_FAILURE_MS + 1
+      throw new Error('timed out')
+    }
+    return ok()
+  })
+  await assert.rejects(slow.supervisor.fetch(lightwalletd(NODE, 'GetTransaction')), /timed out/)
+  assert.equal(posts(slow.links[0]).length, 1)
+  assert.equal(slow.links[0].closed, true)
+
+  const twice = createHarness(request => {
+    if (request.url.endsWith('/GetTransaction')) throw new Error('connection closed by peer')
+    return ok()
+  })
+  await assert.rejects(twice.supervisor.fetch(lightwalletd(NODE, 'GetTransaction')))
+  assert.equal(posts(twice.links[0]).length, 2)
+  assert.equal(twice.links[0].closed, true)
+})
+
+test('a new tunnel that reaches the destination too slowly is replaced while attempts remain', async () => {
+  const harness = createHarness((request, link) => {
+    if (isProbe(request) && link.index === 0) harness.time += SLOW_CHECK_MS + 1
+    return ok()
+  })
+  await harness.supervisor.fetch(send(NODE))
+  assert.equal(harness.links.length, 2)
+  assert.equal(harness.links[0].closed, true)
+  assert.equal(posts(harness.links[0]).length, 0)
+  assert.equal(posts(harness.links[1]).length, 1)
+
+  // With no attempt left, a slow tunnel is better than none.
+  const allSlow = createHarness(request => {
+    if (isProbe(request)) allSlow.time += SLOW_CHECK_MS + 1
+    return ok()
+  })
+  await allSlow.supervisor.fetch(send(NODE))
+  assert.equal(allSlow.links.length, 3)
+  assert.equal(posts(allSlow.links[2]).length, 1)
+})
+
+test('an idle tunnel closes after a randomized wait and the next request builds a new one', async () => {
+  const harness = createHarness()
+  await harness.supervisor.fetch(send(NODE))
+  assert.deepEqual(
+    armedTimers(harness).map(timer => timer.delayMs),
+    [IDLE.close + IDLE.jitter / 2]
+  )
+  fire(armedTimers(harness)[0])
+  assert.equal(harness.links[0].closed, true)
+
+  await harness.supervisor.fetch(send(NODE))
+  assert.equal(harness.links.length, 2)
+  assert.equal(armedTimers(harness).length, 1)
+})
+
+test('a tunnel never closes for idleness while it carries a request', async () => {
+  const harness = createHarness()
+  await harness.supervisor.fetch(send(NODE))
+  const [first] = armedTimers(harness)
+
+  let release
+  harness.respond = () =>
+    new Promise(resolve => {
+      release = () => resolve(ok())
+    })
+  const pending = harness.supervisor.fetch(send(NODE))
+  await flush()
+  assert.equal(first.cancelled, true)
+  // A timer that fires after it was cancelled does nothing.
+  fire(first)
+  assert.equal(harness.links[0].closed, false)
+  assert.equal(armedTimers(harness).length, 0)
+
+  release()
+  await pending
+  assert.equal(armedTimers(harness).length, 1)
+  assert.equal(harness.links[0].closed, false)
+})
+
+test('prewarming arms the idle close, and closing the supervisor cancels it', async () => {
+  const harness = createHarness()
+  await harness.supervisor.prewarm([NODE])
+  assert.equal(harness.links.length, 1)
+  assert.equal(armedTimers(harness).length, 1)
+  harness.supervisor.close()
+  assert.equal(armedTimers(harness).length, 0)
+  assert.equal(harness.links[0].closed, true)
 })

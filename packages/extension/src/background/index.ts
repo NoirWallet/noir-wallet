@@ -148,6 +148,7 @@ import {
   nymRoutedCategories
 } from '@/core/nym/private-broadcast-protocol'
 import { readNymRouting } from '@/infrastructure/chains/nym-private-broadcast-preferences'
+import { loadNymClientSecret } from './nym-client-secret'
 import { createNymRoutingSettings } from './nym-routing-settings'
 import {
   NYM_PRIVATE_FETCH_MESSAGE,
@@ -3975,6 +3976,17 @@ const handleRuntimeMessage: Parameters<typeof chrome.runtime.onMessage.addListen
   if (message.type === 'GET_NYM_PREWARM_ORIGINS') {
     void getNymPrewarmOrigins()
       .then(origins => sendResponse({ success: true, origins }))
+      .catch(() => sendResponse({ success: false }))
+    return true
+  }
+
+  if (message.type === 'GET_NYM_CLIENT_SECRET') {
+    if (!NYM_PRIVATE_BROADCAST.available) {
+      sendResponse({ success: false })
+      return true
+    }
+    void loadNymClientSecret()
+      .then(({ secret, created }) => sendResponse({ success: true, secret, created }))
       .catch(() => sendResponse({ success: false }))
     return true
   }

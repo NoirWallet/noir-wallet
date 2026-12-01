@@ -120,6 +120,30 @@ export async function readNymRoutingFromBackground(): Promise<NymRouting> {
   return { enabled: result.enabled, routes }
 }
 
+/**
+ * The passphrase locking Nym client keys for this browser session. `created` means clients
+ * stored earlier were locked under another passphrase (or none) and cannot be reused.
+ */
+export async function readNymClientSecretFromBackground(): Promise<{
+  secret: string
+  created: boolean
+}> {
+  const response: unknown = await chrome.runtime.sendMessage({ type: 'GET_NYM_CLIENT_SECRET' })
+  if (!response || typeof response !== 'object' || Array.isArray(response)) {
+    throw new Error('Private broadcast client key is unavailable')
+  }
+  const result = response as Record<string, unknown>
+  if (
+    result.success !== true ||
+    typeof result.secret !== 'string' ||
+    !/^[A-Za-z0-9_-]{43}$/.test(result.secret) ||
+    typeof result.created !== 'boolean'
+  ) {
+    throw new Error('Private broadcast client key is unavailable')
+  }
+  return { secret: result.secret, created: result.created }
+}
+
 /** Destinations to prove before a broadcast, as the background resolves them; empty while off. */
 export async function readNymPrewarmOriginsFromBackground(): Promise<string[]> {
   const response: unknown = await chrome.runtime.sendMessage({ type: 'GET_NYM_PREWARM_ORIGINS' })
