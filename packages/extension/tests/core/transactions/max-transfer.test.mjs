@@ -9,6 +9,7 @@ import { MaxTransferEstimateCache } from '../../../src/popup/services/max-transf
 import { getFundingAmountError } from '../../../src/core/wallet/funding-balance.ts'
 import { resolveZcashFundingAvailability } from '../../../src/popup/services/transfer-availability.ts'
 import { selectSwapFeeEstimate } from '../../../src/lib/swap-fee.ts'
+import { WalletOperationQueue } from '../../../src/core/worker/wallet-operation-queue.ts'
 
 const describe = it.describe
 const readSource = relativePath =>
@@ -436,15 +437,35 @@ describe('dynamic maximum transfer regressions', () => {
     assert.match(handler, /backgroundZcashWalletRuntime\.estimateMaxTransferFor\(/)
   })
 
-  it('serializes signing with wallet reset operations', () => {
-    const worker = readSource('src/core/worker/zcash.worker.ts')
-    const signCase = worker.slice(
-      worker.indexOf("case 'message.sign':"),
-      worker.indexOf("case 'wallet.getPublicKey':")
-    )
+  it('signs during a scan but does not sign with an identity pending reset', async () => {
+    const queue = new WalletOperationQueue()
+    const scanStarted = deferred()
+    const finishScan = deferred()
+    let identity = 'original'
+    const signWithIdentity = () => {
+      if (!identity) throw new Error('Wallet reset')
+      return identity
+    }
+    const scan = queue.run('wallet', async () => {
+      scanStarted.resolve()
+      await finishScan.promise
+    })
 
-    assert.match(signCase, /runForWallet\(walletId, async \(\) =>/)
-    assert.match(worker, /const tail = previous\.then\(\(\) => current\)/)
-    assert.match(worker, /walletOperationChains\.get\(walletId\) === tail/)
+    try {
+      await scanStarted.promise
+      assert.equal(await queue.runWithWalletIdentity('wallet', signWithIdentity), 'original')
+      const reset = queue.runLifecycle('wallet', async () => {
+        identity = null
+      })
+      const rejected = assert.rejects(
+        queue.runWithWalletIdentity('wallet', signWithIdentity),
+        /Wallet reset/
+      )
+      finishScan.resolve()
+      await Promise.all([reset, rejected])
+    } finally {
+      finishScan.resolve()
+      await scan
+    }
   })
 })

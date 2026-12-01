@@ -46,6 +46,18 @@ export interface JournalReplayOptions {
   allowAfterAbort?: boolean
 }
 
+export interface SyncOwner {
+  ownerId: string
+  ownerStartedAt: number
+}
+
+export type JournalSyncBatchResult =
+  | { rangeStart: number; rangeEnd: number; journalSize: number }
+  | SyncBatchStatus
+  | 'checkpoint-failed'
+
+type SyncBatchStatus = 'interrupted' | 'checkpoint-required' | 'rewound' | null
+
 /**
  * A PCZT prepared for hardware signing. `full` keeps the prover-only data
  * (witnesses) and stays in the wallet; `redacted` is stripped down for QR
@@ -253,21 +265,24 @@ export interface RPCSchema {
     request: WalletRouted & { key: string; allowDuringSyncSession?: boolean }
     response: boolean
   }
-
   'wallet.prepareSyncBatch': {
-    request: WalletRouted & { batchSize?: number; refresh?: boolean }
-    response: Uint8Array | null
+    request: WalletRouted & { batchId: string; batchSize?: number; refresh?: boolean }
+    response: Uint8Array | SyncBatchStatus
   }
   'wallet.prepareSyncBatchWithJournal': {
-    request: WalletRouted & {
-      ownerId: string
-      ownerStartedAt: number
-      batchSize?: number
-      network?: string
-      journalWalletId?: string
-      refresh?: boolean
-    }
-    response: { rangeStart: number; rangeEnd: number; journalSize: number } | null
+    request: WalletRouted &
+      SyncOwner & {
+        batchId: string
+        batchSize?: number
+        network?: string
+        journalWalletId?: string
+        refresh?: boolean
+      }
+    response: JournalSyncBatchResult
+  }
+  'wallet.interruptSyncBatch': {
+    request: WalletRouted & SyncOwner & { batchId: string }
+    response: boolean
   }
   'wallet.syncSessionSetup': {
     request: WalletRouted
@@ -282,11 +297,11 @@ export interface RPCSchema {
     response: number
   }
   'wallet.beginSyncSession': {
-    request: WalletRouted & { ownerId: string; ownerStartedAt: number }
+    request: WalletRouted & SyncOwner
     response: boolean
   }
   'wallet.endSyncSession': {
-    request: WalletRouted & { ownerId: string; ownerStartedAt: number }
+    request: WalletRouted & SyncOwner
     response: boolean
   }
   'wallet.markDirty': {

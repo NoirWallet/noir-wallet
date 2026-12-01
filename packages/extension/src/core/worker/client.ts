@@ -21,6 +21,8 @@ import type {
   RPCResponse,
   RPCMethod,
   JournalReplayOptions,
+  JournalSyncBatchResult,
+  SyncOwner,
   ZcashTransactionContext
 } from './types'
 import type { Network } from '@/types'
@@ -34,7 +36,10 @@ import { readZeroIndexerOptionsForWorker } from '@/infrastructure/chains/zero-in
 import type { ZeroIndexerOptions } from '@/core/zcash/zero-indexer'
 
 const { LIGHT, MEDIUM, WASM_HEAVY, TRANSACTION } = WALLET_CONFIG.SYNC.RPC_TIMEOUT_MS
-const syncOwner = { ownerId: crypto.randomUUID(), ownerStartedAt: performance.timeOrigin }
+const syncOwner: SyncOwner = {
+  ownerId: crypto.randomUUID(),
+  ownerStartedAt: performance.timeOrigin
+}
 
 // Worker instance singleton
 let worker: Worker | null = null
@@ -116,6 +121,7 @@ const RPC_TIMEOUTS: Record<string, number> = {
   'wallet.replayJournalEntries': WASM_HEAVY,
   'wallet.prepareSyncBatchWithJournal': WASM_HEAVY,
   'wallet.prepareSyncBatch': WASM_HEAVY,
+  'wallet.interruptSyncBatch': LIGHT,
   'wallet.syncSessionSetup': WASM_HEAVY,
   'wallet.sync': WASM_HEAVY,
   'wallet.syncNextBatch': WASM_HEAVY,
@@ -261,6 +267,26 @@ function sendOffscreenRpcOnce(
   })
 }
 
+function sendInterruptibleJournalBatch(
+  payload: RPCSchema['wallet.prepareSyncBatchWithJournal']['request'],
+  timeout: number,
+  signal: AbortSignal
+): Promise<OffscreenRpcResponse> {
+  if (signal.aborted) return Promise.resolve({ result: 'interrupted' })
+  const request = sendOffscreenRpcOnce('wallet.prepareSyncBatchWithJournal', payload, timeout)
+  const { walletId, batchId, ownerId, ownerStartedAt } = payload
+  const interrupt = () => {
+    void sendOffscreenRpcOnce(
+      'wallet.interruptSyncBatch',
+      { walletId, batchId, ownerId, ownerStartedAt },
+      getRpcTimeout('wallet.interruptSyncBatch')
+    ).catch(() => {})
+  }
+  signal.addEventListener('abort', interrupt, { once: true })
+  if (signal.aborted) interrupt()
+  return request.finally(() => signal.removeEventListener('abort', interrupt))
+}
+
 // Plain `init` is rejected while the wallet is dirty (worker reuses in-memory
 // state), so pre-retry recovery must go through `wallet.reload` which resets
 // the worker wallet and restores it from the persisted IndexedDB snapshot.
@@ -295,7 +321,8 @@ async function maybeReloadWalletBeforeRetry(payload: {
 async function forwardToOffscreen<T = any>(
   method: string,
   payload: any,
-  transactionContext?: ZcashTransactionContext
+  transactionContext?: ZcashTransactionContext,
+  dispatch?: (timeout: number) => Promise<OffscreenRpcResponse>
 ): Promise<T> {
   // Check Offscreen API availability
   if (!chrome.offscreen || !chrome.offscreen.hasDocument || !chrome.offscreen.createDocument) {
@@ -354,7 +381,9 @@ async function forwardToOffscreen<T = any>(
   const retryDelays = WALLET_CONFIG.SYNC.OFFSCREEN_RPC_RETRY_DELAYS_MS
 
   for (let attempt = 0; attempt < maxAttempts; attempt++) {
-    const response = await sendOffscreenRpcOnce(method, payload, timeout, transactionContext)
+    const response = await (dispatch
+      ? dispatch(timeout)
+      : sendOffscreenRpcOnce(method, payload, timeout, transactionContext))
 
     if (response.error) {
       const canRetry =
@@ -988,7 +1017,7 @@ export class ZcashWorkerClient {
 
   /**
    * Journal-aware sync: execute one batch (download + scan) and persist journal entry.
-   * Returns { rangeStart, rangeEnd, journalBytes } or null if fully synced.
+   * Returns committed journal metadata, an interruption, or null if no range remains.
    * The journal entry is written to IndexedDB in the offscreen/worker context to
    * avoid serializing large byte arrays through chrome.runtime.sendMessage.
    */
@@ -996,17 +1025,26 @@ export class ZcashWorkerClient {
     batchSize?: number,
     network?: string,
     journalWalletId?: string,
-    refresh?: boolean
-  ): Promise<{ rangeStart: number; rangeEnd: number; journalSize: number } | null> {
+    refresh?: boolean,
+    signal?: AbortSignal
+  ): Promise<JournalSyncBatchResult> {
+    if (signal?.aborted) return 'interrupted'
     await this.ensureInitialized()
-    return this.request('wallet.prepareSyncBatchWithJournal', {
-      walletId: this.wid(),
+    const payload = {
       ...syncOwner,
+      walletId: this.wid(),
+      batchId: crypto.randomUUID(),
       batchSize,
       network,
       journalWalletId,
       refresh
-    })
+    }
+    if (signal && this.environment === 'extension') {
+      return forwardToOffscreen('wallet.prepareSyncBatchWithJournal', payload, undefined, timeout =>
+        sendInterruptibleJournalBatch(payload, timeout, signal)
+      )
+    }
+    return this.request('wallet.prepareSyncBatchWithJournal', payload)
   }
 
   /** Run session-level setup (subtree roots, chain tip, transparent UTXOs) once
@@ -1045,14 +1083,18 @@ export class ZcashWorkerClient {
     return this.request('wallet.getAccountBirthday', { walletId: this.wid(), accountId })
   }
 
-  async persistDb(key: string, options?: { allowDuringSyncSession?: boolean }): Promise<void> {
+  async persistDb(
+    key: string,
+    options?: { allowDuringSyncSession?: boolean; requireWrite?: boolean }
+  ): Promise<void> {
     await this.ensureInitialized()
     if (this.environment === 'extension') {
-      await this.request('wallet.persistDb', {
+      const saved = await this.request('wallet.persistDb', {
         walletId: this.wid(),
         key,
         allowDuringSyncSession: options?.allowDuringSyncSession
       })
+      if (options?.requireWrite && saved !== true) throw new Error('Wallet snapshot was not saved')
     } else {
       const { saveWalletDb } = await import('@/lib/indexed-db')
       const result = await this.requestToWorker('wallet.dbToBytes', { walletId: this.wid() })

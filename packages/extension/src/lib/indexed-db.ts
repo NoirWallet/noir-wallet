@@ -346,7 +346,11 @@ async function getConnection(): Promise<IDBDatabase> {
  * @param key - Storage key (e.g., "testnet_walletId123")
  * @param data - Wallet database bytes, or an array of streamed chunks
  */
-export async function saveWalletDb(key: string, data: Uint8Array | Uint8Array[]): Promise<void> {
+export async function saveWalletDb(
+  key: string,
+  data: Uint8Array | Uint8Array[],
+  options?: { replaceSyncJournal?: boolean }
+): Promise<void> {
   const chunks = toStorageChunks(Array.isArray(data) ? data : [data])
   if (chunks.length === 0) {
     throw new Error('Failed to serialize wallet database snapshot: empty snapshot')
@@ -386,7 +390,12 @@ export async function saveWalletDb(key: string, data: Uint8Array | Uint8Array[])
 
   return new Promise((resolve, reject) => {
     const transaction = db.transaction(
-      [STORE_NAME, WALLET_PERSISTENCE_QUARANTINE_STORE_NAME, WRITE_BLOCK_STORE_NAME],
+      [
+        STORE_NAME,
+        WALLET_PERSISTENCE_QUARANTINE_STORE_NAME,
+        WRITE_BLOCK_STORE_NAME,
+        ...(options?.replaceSyncJournal ? [JOURNAL_STORE_NAME, JOURNAL_MANIFEST_STORE_NAME] : [])
+      ],
       'readwrite'
     )
     const store = transaction.objectStore(STORE_NAME)
@@ -414,6 +423,26 @@ export async function saveWalletDb(key: string, data: Uint8Array | Uint8Array[])
               store.delete(walletDbChunkRange(key))
               chunks.forEach((chunk, i) => store.put(chunk, walletDbChunkKey(key, i)))
               store.put(manifest, key)
+              if (options?.replaceSyncJournal) {
+                transaction
+                  .objectStore(JOURNAL_STORE_NAME)
+                  .delete(IDBKeyRange.bound([key, 0], [key, Number.MAX_SAFE_INTEGER]))
+                const journalManifests = transaction.objectStore(JOURNAL_MANIFEST_STORE_NAME)
+                const request = journalManifests.get(key)
+                request.onsuccess = () => {
+                  const journal = request.result as JournalManifest | undefined
+                  if (!journal) return
+                  journalManifests.put(
+                    {
+                      ...journal,
+                      baseSnapshotSeq: journal.nextSeq,
+                      totalBytes: 0,
+                      updatedAt: Date.now()
+                    },
+                    key
+                  )
+                }
+              }
             } catch (error) {
               abortWith(error)
             }

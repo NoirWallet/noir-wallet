@@ -278,6 +278,31 @@ function assertCurrentSyncOwner(walletId: string, owner: SyncOwner): void {
   }
 }
 
+function assertActiveSyncOwner(walletId: string, owner: SyncOwner): void {
+  assertCurrentSyncOwner(walletId, owner)
+  const active = activeSyncSessionByWallet.get(walletId)
+  if (active?.ownerId !== owner.ownerId || active.ownerStartedAt !== owner.ownerStartedAt) {
+    throw new Error('STALE_WALLET_RPC: active sync session required')
+  }
+}
+
+function parseSyncBatchTarget(payload: Readonly<Record<string, unknown>>): {
+  walletId: string
+  batchId: string
+} {
+  const { walletId, batchId } = payload
+  if (
+    typeof walletId !== 'string' ||
+    !walletId ||
+    typeof batchId !== 'string' ||
+    !batchId ||
+    batchId.length > 128
+  ) {
+    throw new Error('Invalid sync batch target')
+  }
+  return { walletId, batchId }
+}
+
 async function reconcileWalletState(
   walletId: string,
   owner?: SyncOwner,
@@ -584,10 +609,6 @@ function isExclusiveRpc(method: string): boolean {
   return EXCLUSIVE_WAIT_BATCH_METHODS.has(method) || method === 'wallet.persistDb'
 }
 
-// `message.sign` (including the `ping` identity probe) is intentionally not a
-// soft read: it signs from keys derived off the seed phrase and never reads
-// sync state, so it goes through the normal worker queue (serialized by
-// runForWallet) and waits for any in-flight batch instead of failing SYNC_BUSY.
 function isSoftReadRpc(method: string): boolean {
   return SOFT_READ_RPC_METHODS.has(method)
 }
@@ -1542,33 +1563,81 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     return true
   }
 
-  if (message.method === 'wallet.prepareSyncBatchWithJournal') {
-    const { walletId, batchSize, network, journalWalletId, refresh } = message.payload as {
-      walletId: string
-      batchSize?: number
-      network?: string
-      journalWalletId?: string
-      refresh?: boolean
-    }
+  if (rpcMessage.method === 'wallet.interruptSyncBatch') {
     try {
-      assertCurrentSyncOwner(walletId, parseSyncOwner(message.payload))
-      if (activeSyncSessionByWallet.get(walletId)?.ownerId !== message.payload.ownerId) {
-        throw new Error('STALE_WALLET_RPC: sync session owner changed')
+      if (
+        !hasExactRuntimeKeys(rpcMessage.payload, [
+          'walletId',
+          'batchId',
+          'ownerId',
+          'ownerStartedAt'
+        ])
+      ) {
+        throw new Error('Invalid sync batch interrupt request')
+      }
+      const target = parseSyncBatchTarget(rpcMessage.payload)
+      const owner = parseSyncOwner(rpcMessage.payload)
+      assertActiveSyncOwner(target.walletId, owner)
+      void zcashWorkerClient
+        .requestToWorker('wallet.interruptSyncBatch', { ...target, ...owner })
+        .then(result => sendResponse({ result }))
+        .catch(error => sendResponse(encodeWorkerRpcError(error)))
+    } catch (error) {
+      sendResponse({ error: error instanceof Error ? error.message : String(error) })
+    }
+    return true
+  }
+
+  if (rpcMessage.method === 'wallet.prepareSyncBatchWithJournal') {
+    const { batchSize, network, journalWalletId, refresh } = rpcMessage.payload
+    let target: ReturnType<typeof parseSyncBatchTarget>
+    try {
+      target = parseSyncBatchTarget(rpcMessage.payload)
+      assertActiveSyncOwner(target.walletId, parseSyncOwner(rpcMessage.payload))
+      if (
+        (batchSize !== undefined && typeof batchSize !== 'number') ||
+        (network !== undefined && typeof network !== 'string') ||
+        (journalWalletId !== undefined && typeof journalWalletId !== 'string') ||
+        (refresh !== undefined && typeof refresh !== 'boolean')
+      ) {
+        throw new Error('Invalid sync batch request')
+      }
+      if (isSyncBatchActive(target.walletId)) {
+        throw new Error('SYNC_BUSY: wallet operation in progress')
       }
     } catch (error) {
       sendResponse({ error: error instanceof Error ? error.message : String(error) })
       return true
     }
+    const { walletId } = target
     const generation = getWalletGeneration(walletId)
     const batchOperation = zcashWorkerClient
-      .requestToWorker('wallet.prepareSyncBatch', { walletId, batchSize, refresh })
-      .then(async (result: any) => {
+      .requestToWorker('wallet.prepareSyncBatch', { ...target, batchSize, refresh })
+      .then(async result => {
         trySetupLogForwarding()
-        if (!result) {
-          sendResponse({ result: null })
+        if (result === 'rewound' || result === 'checkpoint-required') {
+          try {
+            if ((network !== 'mainnet' && network !== 'testnet') || journalWalletId !== walletId) {
+              throw new Error('Invalid sync checkpoint scope')
+            }
+            const chunks = toDbChunks(
+              await zcashWorkerClient.requestToWorker('wallet.dbToBytes', { walletId })
+            )
+            assertWalletGeneration(walletId, generation)
+            assertActiveSyncOwner(walletId, parseSyncOwner(rpcMessage.payload))
+            await saveWalletDb(`${network}_${walletId}`, chunks, { replaceSyncJournal: true })
+          } catch (error) {
+            if (getWalletGeneration(walletId) === generation) markWalletDirty(walletId)
+            offscreenError('Sync checkpoint write failed', error, walletId)
+            sendResponse({ result: 'checkpoint-failed' })
+            return
+          }
+        }
+        if (result === null || typeof result === 'string') {
+          sendResponse({ result })
           return
         }
-        const bytes = result instanceof Uint8Array ? result : new Uint8Array(result)
+        const bytes = result
         const dv = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength)
         const rangeStart = dv.getUint32(0, true)
         const rangeEnd = dv.getUint32(4, true)
