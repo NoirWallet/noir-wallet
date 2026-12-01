@@ -57,7 +57,7 @@ import {
 import { toShieldProviderErrorShape } from '@/core/dapp/shield-provider'
 import { evmDAppOperationStore } from './evm-dapp-operation-store'
 import { backgroundZcashWalletRuntime } from './zcash-wallet-runtime'
-import { UI_CONFIG } from '@/config/extension'
+import { FOREGROUND_ZCASH_PROBE_PORT, UI_CONFIG } from '@/config/extension'
 import { WALLET_CONFIG, ZEC_DECIMALS, type MnemonicWordCount } from '@/config/wallet'
 import {
   DEFAULT_NETWORK,
@@ -100,7 +100,12 @@ import {
 } from '@/store/wallet-store'
 import { transactionRecorder } from './transaction-recorder'
 import { useAccountDataStore } from '@/store/account-data-store'
-import { syncScheduler, SYNC_KEEPALIVE_ALARM, withTxSyncPause } from './sync-scheduler'
+import {
+  syncScheduler,
+  SYNC_KEEPALIVE_ALARM,
+  withSyncPriority,
+  withTxSyncPause
+} from './sync-scheduler'
 import {
   catchUpAfterOnChainTx,
   markWalletNeedsCatchUp,
@@ -2373,8 +2378,15 @@ async function ensureBalanceSyncAlarm(probeFailed?: boolean): Promise<void> {
   }
 }
 
-syncScheduler.onPassiveSyncOutcome = status => {
+function routineLagKey(network: Network, walletId: string): string {
+  return `zcash-routine-lag:${network}:${walletId}`
+}
+
+syncScheduler.onPassiveSyncOutcome = (status, network, walletId) => {
   if (status === 'aborted' || status === 'skipped') return
+  if (status === 'completed') {
+    void chrome.storage.session.remove(routineLagKey(network, walletId)).catch(() => {})
+  }
   void ensureBalanceSyncAlarm(status === 'failed').catch(error => {
     console.warn('[Background] Failed to schedule next balance sync after scan:', error)
   })
@@ -2517,14 +2529,17 @@ async function checkOffscreenHealth(): Promise<void> {
   }
 }
 
-async function requestPeriodicBalanceSync(): Promise<
-  'scheduled' | 'idle' | 'skipped' | 'probe-failed'
-> {
-  if (syncScheduler.isRunning()) return 'skipped'
+const routineTipProbes = new Map<string, DedupPromise<number>>()
+let routineTip: { key: string; height: number; observedAt: number } | undefined
+
+async function requestPeriodicBalanceSync(
+  homeSignal?: AbortSignal
+): Promise<'scheduled' | 'idle' | 'skipped' | 'probe-failed'> {
+  if (homeSignal?.aborted || syncScheduler.isRunning() || syncScheduler.isTxPaused())
+    return 'skipped'
   await Promise.all([rehydrateWalletStore(), useAccountDataStore.persist.rehydrate()])
-  const { currentWalletId, currentNetwork } = useWalletStore.getState()
-  if (!currentWalletId) return 'skipped'
-  const currentAccountId = useWalletStore.getState().currentAccountId
+  const { currentWalletId, currentNetwork, currentAccountId } = useWalletStore.getState()
+  if (!currentWalletId || homeSignal?.aborted) return 'skipped'
   const currentAccount = currentAccountId
     ? useWalletStore.getState().getAccount(currentWalletId, currentAccountId)
     : null
@@ -2532,45 +2547,108 @@ async function requestPeriodicBalanceSync(): Promise<
     return 'skipped'
   }
 
-  const syncState = useAccountDataStore
+  const rpcUrl = getNetworkConfig(currentNetwork).rpcUrl
+  const isCurrent = () => {
+    const state = useWalletStore.getState()
+    const account = state.getAccount(currentWalletId, currentAccount.id)
+    return (
+      !homeSignal?.aborted &&
+      !syncScheduler.isRunning() &&
+      !syncScheduler.isTxPaused() &&
+      state.currentNetwork === currentNetwork &&
+      state.currentWalletId === currentWalletId &&
+      state.currentAccountId === currentAccountId &&
+      getNetworkConfig(currentNetwork).rpcUrl === rpcUrl &&
+      !!account &&
+      isAccountNetworkEnabled(account, currentNetwork, 'zcash')
+    )
+  }
+  const [hasUnlockSession, snapshot] = await Promise.all([
+    credentialSession.hasUnlockSession(),
+    hasWalletDb(`${currentNetwork}_${currentWalletId}`)
+  ])
+  if (!isCurrent() || (!hasUnlockSession && (homeSignal || !snapshot))) return 'skipped'
+  const key = `${currentNetwork}:${currentWalletId}:${rpcUrl}`
+  let networkHeight: number
+  try {
+    if (
+      routineTip?.key === key &&
+      Date.now() - routineTip.observedAt < WALLET_CONFIG.SYNC.ROUTINE_TIP_CACHE_MS
+    ) {
+      networkHeight = routineTip.height
+    } else {
+      let probe = routineTipProbes.get(key)
+      if (!probe) {
+        probe = new DedupPromise<number>()
+        routineTipProbes.set(key, probe)
+      }
+      try {
+        networkHeight = await probe.run(
+          () => fetchLatestBlockHeight(rpcUrl),
+          height => {
+            routineTip = { key, height, observedAt: Date.now() }
+          }
+        )
+      } finally {
+        if (routineTipProbes.get(key) === probe) routineTipProbes.delete(key)
+      }
+    }
+  } catch {
+    return isCurrent() ? 'probe-failed' : 'skipped'
+  }
+  if (!isCurrent()) return 'skipped'
+  const { currentHeight } = useAccountDataStore
     .getState()
     .getWalletSyncState(currentNetwork, currentWalletId)
-  const hasUnlockSession = await credentialSession.hasUnlockSession()
-  const [isWalletUiOpen, hasPendingCrossChainTransaction, hasPendingZcashTransaction, snapshot] =
-    await Promise.all([
-      isWalletUiContextOpen(),
-      transactionMonitor.hasPendingTransactions(),
-      zcashTxMonitor.hasPendingTransactions(),
-      hasWalletDb(`${currentNetwork}_${currentWalletId}`)
-    ])
-  const hasPendingTransactions = hasPendingCrossChainTransaction || hasPendingZcashTransaction
-  let networkHeight: number | null = null
-  if (!isWalletUiOpen && !hasPendingTransactions) {
-    try {
-      networkHeight = await fetchLatestBlockHeight(getNetworkConfig(currentNetwork).rpcUrl)
-    } catch {
-      return 'probe-failed'
-    }
+  const lagKey = routineLagKey(currentNetwork, currentWalletId)
+  const now = Date.now()
+  const stored = (await chrome.storage.session.get(lagKey))[lagKey]
+  if (!isCurrent()) return 'skipped'
+  if (networkHeight <= currentHeight) {
+    if (typeof stored === 'number') await chrome.storage.session.remove(lagKey)
+    return 'idle'
   }
+  const lagObservedAt = typeof stored === 'number' && stored <= now ? stored : now
+  if (lagObservedAt !== stored) await chrome.storage.session.set({ [lagKey]: lagObservedAt })
+  if (!isCurrent() || (homeSignal && !(await credentialSession.hasUnlockSession())))
+    return 'skipped'
   if (
     !shouldRequestPeriodicSync({
       isSchedulerRunning: syncScheduler.isRunning(),
-      isWalletUiOpen,
-      hasPendingTransactions,
-      isWalletLocked: backgroundZcashWalletRuntime.isLocked() && !hasUnlockSession,
+      isWalletLocked: !hasUnlockSession,
       hasPersistedSnapshot: snapshot,
-      currentHeight: syncState.currentHeight,
+      currentHeight,
       networkHeight,
-      lastSyncTime: syncState.lastSyncTime,
-      now: Date.now(),
+      lagObservedAt,
+      now,
       minBlockGap: WALLET_CONFIG.SYNC.BACKGROUND_MIN_GAP_BLOCKS,
-      maxStaleMs: WALLET_CONFIG.SYNC.BACKGROUND_MAX_STALE_MS
+      maxLagMs: WALLET_CONFIG.SYNC.ROUTINE_MAX_LAG_MS
     })
   ) {
-    return networkHeight !== null ? 'idle' : 'skipped'
+    return 'idle'
   }
 
-  return syncScheduler.requestPassiveSync(0) ? 'scheduled' : 'skipped'
+  return isCurrent() && syncScheduler.requestPassiveSync() ? 'scheduled' : 'skipped'
+}
+
+chrome.runtime.onConnect.addListener(port => {
+  if (port.name !== FOREGROUND_ZCASH_PROBE_PORT) return
+  if (
+    !port.sender ||
+    getOwnExtensionSenderContext(port.sender, chrome.runtime.id) !== 'extension-page'
+  ) {
+    port.disconnect()
+    return
+  }
+  const controller = new AbortController()
+  port.onDisconnect.addListener(() => controller.abort())
+  void requestPeriodicBalanceSync(controller.signal)
+    .catch(() => {})
+    .finally(() => port.disconnect())
+})
+
+syncScheduler.onRoutineYielded = () => {
+  void requestPeriodicBalanceSync().catch(() => {})
 }
 
 chrome.runtime.onConnect.addListener(port => {
@@ -2615,24 +2693,6 @@ function refreshActiveZcashReceiveConfirmations(): void {
     void refreshZcashReceiveConfirmations(DEFAULT_NETWORK, currentWalletId, currentAccountId).catch(
       () => {}
     )
-  }
-}
-
-async function isWalletUiContextOpen(): Promise<boolean> {
-  if (typeof chrome.runtime.getContexts !== 'function') return false
-
-  try {
-    const contexts = await chrome.runtime.getContexts({
-      contextTypes: [
-        chrome.runtime.ContextType.TAB,
-        chrome.runtime.ContextType.POPUP,
-        chrome.runtime.ContextType.SIDE_PANEL
-      ],
-      documentOrigins: [new URL(chrome.runtime.getURL('/')).origin]
-    })
-    return contexts.length > 0
-  } catch {
-    return false
   }
 }
 
@@ -3114,7 +3174,7 @@ const handleRuntimeMessage: Parameters<typeof chrome.runtime.onMessage.addListen
         }
 
         const readyReadCore = readActions.has(action)
-          ? backgroundZcashWalletRuntime.getReadyVotingReadCore(walletId, accountId)
+          ? backgroundZcashWalletRuntime.getReadyAccountCore(walletId, accountId)
           : null
         const execute = async () => {
           const core = readyReadCore ?? (await prepareWalletCoreForTx(walletId, accountId))
@@ -5470,15 +5530,14 @@ const handleRuntimeMessage: Parameters<typeof chrome.runtime.onMessage.addListen
   }
 
   if (message.type === 'RESYNC_ZCASH_WALLET') {
-    enqueueWalletSessionTransition(() =>
-      accountContextTransition.runActiveOperation(() =>
-        handleResyncZcashWallet(
-          message.walletId as string,
-          message.accountId as string,
-          message.birthdayHeight as number
+    const scope = createZcashRecoveryScope(message.walletId, message.accountId)
+    scope
+      .assertCurrent()
+      .then(() =>
+        syncScheduler.runRecoveryStep(scope.walletId, () =>
+          handleResyncZcashWallet(scope, message.birthdayHeight)
         )
       )
-    )
       .then(() => sendResponse({ success: true }))
       .catch(error =>
         sendResponse({
@@ -5615,19 +5674,18 @@ const handleRuntimeMessage: Parameters<typeof chrome.runtime.onMessage.addListen
   }
 
   if (message.type === 'WAIT_FOR_ZCASH_ACCOUNT_READY') {
-    accountContextTransition
-      .runActiveOperation(async () => {
-        await assertCurrentZcashNetworkEnabled()
-        await rehydrateWalletStore()
-        await backgroundZcashWalletRuntime.initialize()
-        if (
-          backgroundZcashWalletRuntime.isLocked() &&
-          !(await restoreBackgroundZcashRuntimeFromSession())
-        ) {
-          throw new Error('Wallet is locked. Please unlock and try again.')
-        }
-        await backgroundZcashWalletRuntime.waitForAccountReady(message.timeoutMs)
-      })
+    withSelectedZcashAccountOperation(undefined, async () => {
+      await assertCurrentZcashNetworkEnabled()
+      await rehydrateWalletStore()
+      await backgroundZcashWalletRuntime.initialize()
+      if (
+        backgroundZcashWalletRuntime.isLocked() &&
+        !(await restoreBackgroundZcashRuntimeFromSession())
+      ) {
+        throw new Error('Wallet is locked. Please unlock and try again.')
+      }
+      await backgroundZcashWalletRuntime.waitForAccountReady(message.timeoutMs)
+    })
       .then(() => sendResponse({ success: true }))
       .catch(error =>
         sendResponse({
@@ -5638,26 +5696,23 @@ const handleRuntimeMessage: Parameters<typeof chrome.runtime.onMessage.addListen
   }
 
   if (message.type === 'ROTATE_ZCASH_SHIELDED_ADDRESS') {
-    accountContextTransition
-      .runActiveOperation(async () => {
-        await assertActiveBackgroundAccountScope(message.walletId, message.accountId)
-        return withTxSyncPause(message.walletId, async () => {
-          await prepareWalletCoreForTx(message.walletId, message.accountId)
-          const addresses = await backgroundZcashWalletRuntime.rotateShieldedReceiveAddress(
-            message.walletId,
-            message.accountId
-          )
-          await dappHandler.notifyAccountAddressesChanged({
-            walletId: message.walletId,
-            accountId: message.accountId,
-            accounts: {
-              transparent: addresses.transparent,
-              shielded: addresses.shielded
-            }
-          })
-          return addresses
-        })
+    withZcashAccountOperation(message.walletId, async () => {
+      await assertActiveBackgroundAccountScope(message.walletId, message.accountId)
+      await prepareWalletCoreForTx(message.walletId, message.accountId)
+      const addresses = await backgroundZcashWalletRuntime.rotateShieldedReceiveAddress(
+        message.walletId,
+        message.accountId
+      )
+      await dappHandler.notifyAccountAddressesChanged({
+        walletId: message.walletId,
+        accountId: message.accountId,
+        accounts: {
+          transparent: addresses.transparent,
+          shielded: addresses.shielded
+        }
       })
+      return addresses
+    })
       .then(addresses => sendResponse({ success: true, addresses }))
       .catch(error =>
         sendResponse({
@@ -6698,6 +6753,13 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   if (isRuntimeRecord(message) && message.type === 'GET_WALLET_SESSION_STATE') {
     return handleRuntimeMessage(message, sender, sendResponse)
   }
+  if (
+    isRuntimeRecord(message) &&
+    message.type === 'GET_BACKGROUND_INITIALIZATION_STATE' &&
+    message.includeZcashRecovery === true
+  ) {
+    return handleRuntimeMessage(message, sender, sendResponse)
+  }
   if (isRuntimeRecord(message) && message.type === 'GET_ACTIVE_WALLET_PRESENCE') {
     if (getOwnExtensionSenderContext(sender, chrome.runtime.id) !== 'extension-page') {
       sendResponse({ error: 'Unauthorized runtime message sender' })
@@ -6963,9 +7025,13 @@ function enqueueWalletSessionTransition<T>(operation: () => Promise<T>): Promise
 
 function handleWalletUnlock(password: string): Promise<any> {
   return enqueueWalletSessionTransition(async () => {
-    const result = await accountContextTransition.runActiveOperation(() =>
-      performWalletUnlock(password)
-    )
+    const result = await withSyncPriority(async () => {
+      syncScheduler.abortSync()
+      if (!(await syncScheduler.waitForActiveSyncIdle(30_000))) {
+        throw new Error('Wallet sync is still stopping. Please try unlocking again.')
+      }
+      return accountContextTransition.runActiveOperation(() => performWalletUnlock(password))
+    })
     if (result?.success) {
       await walletCleanupCoordinator.resumePendingCleanup()
       void multichainStartupReady
@@ -7010,15 +7076,10 @@ function restoreZcashDAppPermissionsAfterUnlock(): void {
 }
 
 async function performWalletUnlock(password: string): Promise<any> {
-  syncScheduler.pauseForTx()
-  syncScheduler.abortSync()
   try {
     await rehydrateWalletStore()
     await backgroundZcashWalletRuntime.initialize()
     await backgroundZcashWalletRuntime.lock()
-    if (!(await syncScheduler.waitForActiveSyncIdle(30_000))) {
-      throw new Error('Wallet sync is still stopping. Please try unlocking again.')
-    }
 
     const walletState = useWalletStore.getState()
     const hasRetainedV1Wallet = walletState.wallets.some(
@@ -7161,8 +7222,6 @@ async function performWalletUnlock(password: string): Promise<any> {
     console.warn('Unlock error:', error)
     await performWalletLockState().catch(() => {})
     throw error
-  } finally {
-    syncScheduler.resumeAfterTx()
   }
 }
 
@@ -7219,6 +7278,7 @@ function handleWalletCreated(
 function beginWalletLockQuiesce(): Promise<
   { readonly success: true } | { readonly success: false; readonly error: unknown }
 > {
+  zcashRecoveryScopeVersion++
   walletLockCleanupPending = true
   cancelAllKeystoneEvmSigning('Wallet was locked. Review this action again.')
   backgroundZcashWalletRuntime.beginLock()
@@ -7501,44 +7561,68 @@ async function handleAddWalletAccount(
   }
 }
 
-async function handleResyncZcashWallet(
-  walletId: string,
-  accountId: string,
-  birthdayHeight: number
-): Promise<void> {
-  await assertActiveBackgroundAccountScope(walletId, accountId)
-  syncScheduler.pauseForTx()
-  try {
-    const syncIdle = await syncScheduler.quiesceWalletForMutation(walletId)
-    if (!syncIdle) {
-      throw new Error('Wallet sync did not stop before Zcash resync')
-    }
+let zcashRecoveryScopeVersion = 0
+useWalletStore.subscribe((state, previous) => {
+  if (
+    state.currentNetwork !== previous.currentNetwork ||
+    state.currentWalletId !== previous.currentWalletId ||
+    state.currentAccountId !== previous.currentAccountId
+  )
+    zcashRecoveryScopeVersion++
+})
 
-    await backgroundZcashWalletRuntime.initialize()
-    if (!(await credentialSession.hasUnlockSession())) {
-      if (!backgroundZcashWalletRuntime.isLocked()) await backgroundZcashWalletRuntime.lock()
-      throw new Error('Wallet is locked. Please unlock and try again.')
-    }
-
-    if (backgroundZcashWalletRuntime.getSessionPassword() === null) {
-      const password = await credentialSession.getProvisioningPassword()
-      const unlocked = await backgroundZcashWalletRuntime.unlock(password, { skipFailCount: true })
-      if (!unlocked.success) {
-        throw new Error('Wallet credential session could not authorize Zcash resync')
+function createZcashRecoveryScope(walletId: string, accountId: string) {
+  const network = backgroundZcashWalletRuntime.getNetwork()
+  const scopeVersion = zcashRecoveryScopeVersion
+  const accountKey = buildAccountKey(network, walletId, accountId)
+  const isCurrent = () => {
+    const state = useWalletStore.getState()
+    return (
+      !networkRestartRequired &&
+      !walletLockCleanupPending &&
+      zcashRecoveryScopeVersion === scopeVersion &&
+      state.currentNetwork === network &&
+      state.currentWalletId === walletId &&
+      state.currentAccountId === accountId
+    )
+  }
+  return {
+    walletId,
+    accountId,
+    network,
+    scopeVersion,
+    isCurrent,
+    assertCurrent: async () => {
+      await assertActiveBackgroundAccountScope(walletId, accountId, accountKey)
+      if (!(await credentialSession.hasUnlockSession()) || !isCurrent()) {
+        throw new Error('Unlock this wallet to recover Zcash.')
       }
     }
-
-    await backgroundZcashWalletRuntime.resyncZcashWallet(walletId, accountId, birthdayHeight)
-  } finally {
-    syncScheduler.resumeAfterTx()
   }
 }
 
+async function handleResyncZcashWallet(
+  scope: ReturnType<typeof createZcashRecoveryScope>,
+  birthdayHeight: number
+): Promise<void> {
+  await scope.assertCurrent()
+  await ensureZcashAccountProvisioningSession()
+  await scope.assertCurrent()
+  await backgroundZcashWalletRuntime.resyncZcashWallet(
+    scope.walletId,
+    scope.accountId,
+    birthdayHeight
+  )
+}
+
 async function handleSwitchWalletAccount(walletId: string, accountId: string) {
-  syncScheduler.pauseForTx()
-  try {
-    syncScheduler.abortSync()
-    const syncIdle = await syncScheduler.waitForActiveSyncIdle(30_000)
+  return withSyncPriority(async () => {
+    await rehydrateWalletStore()
+    const sameWallet = useWalletStore.getState().currentWalletId === walletId
+    syncScheduler.abortSync(sameWallet ? walletId : undefined)
+    const syncIdle = sameWallet
+      ? await syncScheduler.waitForWalletSyncIdle(walletId, 30_000)
+      : await syncScheduler.waitForActiveSyncIdle(30_000)
     if (!syncIdle) throw new Error('Wallet sync did not stop before account switch')
 
     await rehydrateWalletStore()
@@ -7580,9 +7664,7 @@ async function handleSwitchWalletAccount(walletId: string, accountId: string) {
     syncScheduler.onAccountSwitched(walletId)
     await handleAccountSwitched()
     return { selectionStatus: selection.status, generationId: selection.generationId }
-  } finally {
-    syncScheduler.resumeAfterTx()
-  }
+  })
 }
 
 async function synchronizeNativeActiveAccount(walletId: string, accountId: string): Promise<void> {

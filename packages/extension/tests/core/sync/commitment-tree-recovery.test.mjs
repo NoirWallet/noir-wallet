@@ -20,6 +20,7 @@ describe('commitment tree recovery', () => {
         refreshes += 1
         fresh = true
       },
+      recover: async () => assert.fail('A successful build must not scan blocks'),
       operation: async () => {
         operations += 1
         assert.equal(fresh, true)
@@ -34,11 +35,15 @@ describe('commitment tree recovery', () => {
 
   it('refreshes and retries TreeIncomplete once', async () => {
     let refreshes = 0
+    let recoveries = 0
     let operations = 0
 
     const result = await runWithCommitmentTreeRecovery({
       refresh: async () => {
         refreshes += 1
+      },
+      recover: async () => {
+        recoveries += 1
       },
       operation: async () => {
         operations += 1
@@ -52,7 +57,8 @@ describe('commitment tree recovery', () => {
     })
 
     assert.equal(result, 'txid')
-    assert.equal(refreshes, 2)
+    assert.equal(refreshes, 1)
+    assert.equal(recoveries, 1)
     assert.equal(operations, 2)
   })
 
@@ -66,6 +72,7 @@ describe('commitment tree recovery', () => {
         refresh: async () => {
           refreshes += 1
         },
+        recover: async () => assert.fail('Unrelated errors must not scan blocks'),
         operation: async () => {
           operations += 1
           throw expected
@@ -76,6 +83,30 @@ describe('commitment tree recovery', () => {
 
     assert.equal(refreshes, 1)
     assert.equal(operations, 1)
+  })
+
+  it('preserves the transparent history spend guard after one recovery attempt', async () => {
+    const incomplete = new Error('Transparent inputs need more history')
+    incomplete.name = 'TransparentHistoryIncomplete'
+    let recoveries = 0
+    let attempts = 0
+
+    await assert.rejects(
+      runWithCommitmentTreeRecovery({
+        refresh: async () => {},
+        recover: async () => {
+          recoveries += 1
+        },
+        operation: async () => {
+          attempts += 1
+          throw incomplete
+        }
+      }),
+      error => error === incomplete
+    )
+
+    assert.equal(recoveries, 1)
+    assert.equal(attempts, 2)
   })
 
   it('matches the WASM error and wraps all PCZT build paths', () => {

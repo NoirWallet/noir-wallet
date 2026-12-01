@@ -13,7 +13,8 @@ import {
   mergeShieldSiteGrants,
   type WalletConnectedDApp
 } from '@/core/dapp/shield-site-connections'
-import { syncScheduler } from './sync-scheduler'
+import { syncScheduler, withSyncPriority, withTxSyncPause } from './sync-scheduler'
+import type { ZcashWalletCore } from '@/core/zcash/wallet-core'
 import type {
   AccountData,
   FundingSource,
@@ -1645,7 +1646,7 @@ export class DAppHandler {
       throw new Error('User rejected the signature request')
     }
 
-    return this.runBoundZcashOperation(walletId, accountId, async () => {
+    const sign = async (walletCore: ZcashWalletCore) => {
       await this.ensureApprovedAccountContext(origin, walletId, accountId, authorizationRevision)
       const mode: IdentitySigningMode = options?.signingMode ?? 'current'
       const dedupKey = `${walletId}:${accountId}:${message}:${mode}`
@@ -1655,8 +1656,6 @@ export class DAppHandler {
         return pending
       }
 
-      const walletCore = await backgroundZcashWalletRuntime.getWalletCore(walletId, accountId)
-      await this.ensureApprovedAccountContext(origin, walletId, accountId, authorizationRevision)
       const approvedAccount = useWalletStore.getState().getAccount(walletId, accountId)
       if (!approvedAccount) throw new Error('Wallet account no longer available')
       const approvedAccountIndex = approvedAccount.derivationIndex
@@ -1674,11 +1673,25 @@ export class DAppHandler {
 
       this.signMessageInFlight.set(dedupKey, promise)
       const result = await promise
+      await this.ensureApprovedAccountContext(origin, walletId, accountId, authorizationRevision)
       trackEvent(ANALYTICS_EVENTS.DAPP_MESSAGE_SIGNED, {
         pageId: PAGE_IDS.DAPP,
         extra: { signing_mode: mode }
       })
       return result
+    }
+
+    return withSyncPriority(async () => {
+      const result = await accountContextTransition.runActiveOperation(async () => {
+        const core = backgroundZcashWalletRuntime.getReadyAccountCore(walletId, accountId)
+        return core ? sign(core) : null
+      })
+      if (result) return result
+
+      return this.runBoundZcashOperation(walletId, accountId, async () => {
+        await this.ensureApprovedAccountContext(origin, walletId, accountId, authorizationRevision)
+        return sign(await backgroundZcashWalletRuntime.getWalletCore(walletId, accountId))
+      })
     })
   }
 
@@ -2018,18 +2031,13 @@ export class DAppHandler {
     accountId: string,
     operation: () => Promise<T>
   ): Promise<T> {
-    return accountContextTransition.runActiveOperation(async () => {
-      syncScheduler.pauseForTx()
-      try {
-        if (!(await syncScheduler.waitForActiveSyncIdle(WALLET_CONFIG.SYNC.MAX_BLOCKING_WAIT_MS))) {
-          throw new Error('Wallet is syncing. Please try again after sync completes.')
-        }
+    return accountContextTransition.runActiveOperationWhenReady(
+      whenReady => withTxSyncPause(walletId, whenReady),
+      async () => {
         await backgroundZcashWalletRuntime.prepareDAppAccount(walletId, accountId)
         return await operation()
-      } finally {
-        syncScheduler.resumeAfterTx()
       }
-    })
+    )
   }
 
   private async ensureApprovedAccountContext(

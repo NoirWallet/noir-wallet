@@ -9,8 +9,7 @@ import { pendingRequestsManager, type PendingRequest } from './pending-requests'
 import { approvalContextMatches } from './approval-context-policy'
 import { credentialSession } from './credential-session'
 import { accountContextTransition } from './account-context-transition'
-import { syncScheduler } from './sync-scheduler'
-import { WALLET_CONFIG } from '@/config/wallet'
+import { withTxSyncPause } from './sync-scheduler'
 
 const ZCASH_ACTIONS = new Set(['connect', 'sendTransaction', 'signMessage', 'shieldFunds'])
 
@@ -57,12 +56,10 @@ export async function estimateApprovalFee(
   if (request.action !== 'shieldFunds' && request.action !== 'sendTransaction') {
     throw new Error('Request does not support fee estimation')
   }
-  return accountContextTransition.runActiveOperation(async () => {
-    syncScheduler.pauseForTx()
-    try {
-      if (!(await syncScheduler.waitForActiveSyncIdle(WALLET_CONFIG.SYNC.MAX_BLOCKING_WAIT_MS))) {
-        throw new Error('Wallet is syncing. Please try again after sync completes.')
-      }
+  return accountContextTransition.runActiveOperationWhenReady(
+    whenReady => withTxSyncPause(request.walletId, whenReady),
+    async () => {
+      await getApprovalContext(requestId)
       await backgroundZcashWalletRuntime.prepareDAppAccount(request.walletId, request.accountId)
       await backgroundZcashWalletRuntime.getWalletCore(request.walletId, request.accountId)
       await getApprovalContext(requestId)
@@ -102,8 +99,6 @@ export async function estimateApprovalFee(
             })
       await getApprovalContext(requestId)
       return { fee: fee.feeZats, marginalFeeZats: fee.marginalFeeZats, feeQuote: fee.feeQuote }
-    } finally {
-      syncScheduler.resumeAfterTx()
     }
-  })
+  )
 }
