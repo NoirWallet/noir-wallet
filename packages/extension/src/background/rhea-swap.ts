@@ -555,14 +555,6 @@ export async function readBackgroundRheaSwapCatalog(
   return service.listTokens(input)
 }
 
-export async function removeLegacyRheaSwapCatalogs(): Promise<void> {
-  if (!globalThis.caches) return
-  await Promise.all([
-    caches.delete('noir-public-rhea-token-catalog-v1'),
-    caches.delete('noir-public-rhea-token-catalog-v2')
-  ])
-}
-
 export async function prewarmBackgroundRheaSwapCatalog(chainIds: readonly number[]): Promise<void> {
   const unique = [...new Set(chainIds)]
   for (let index = 0; index < unique.length; index += 2) {

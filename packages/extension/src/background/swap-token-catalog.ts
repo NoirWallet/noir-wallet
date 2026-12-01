@@ -7,6 +7,7 @@ import { ChromeSwapTokenCatalogCacheRepository } from '@/infrastructure/persiste
 import { DedupPromise, SerialTaskQueue } from '@/lib/async-utils'
 import { FetchResponseTooLargeError } from '@/lib/fetch-utils'
 import { assertMainnetProtocolFeature } from '@/lib/runtime-network'
+import { cleanRetiredStoreCaches } from '@/store/cache-storage'
 import {
   fetchOneClickTokenCatalog,
   ONE_CLICK_TOKEN_REFRESH_INTERVAL_MS,
@@ -36,6 +37,7 @@ export class BackgroundSwapTokenCatalog {
   private sourceRequest?: { response: Promise<OneClickCatalogResponse>; nextRequestAt: number }
   private baseTokens = EMPTY_CATALOG
   private tokens = EMPTY_CATALOG
+  private cacheStartup: ReturnType<typeof cleanRetiredStoreCaches> | undefined
   private hydration: Promise<void> | undefined
   private fetchedAt = 0
   private retryAt = 0
@@ -47,6 +49,10 @@ export class BackgroundSwapTokenCatalog {
 
   getCachedTokens(): readonly SwapToken[] {
     return this.tokens
+  }
+
+  prepareCacheStorage(): ReturnType<typeof cleanRetiredStoreCaches> {
+    return (this.cacheStartup ??= cleanRetiredStoreCaches(this.cache))
   }
 
   async readOneClickCatalog(options: OneClickCatalogRequestOptions = {}): Promise<unknown> {
@@ -76,7 +82,8 @@ export class BackgroundSwapTokenCatalog {
   }
 
   private hydrate(): Promise<void> {
-    return (this.hydration ??= this.cache.readFresh(undefined, true).then(snapshot => {
+    return (this.hydration ??= this.prepareCacheStorage().then(snapshot => {
+      this.cacheStartup = undefined
       if (!snapshot) return
       this.baseTokens = snapshot.tokens
       this.tokens = this.baseTokens

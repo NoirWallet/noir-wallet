@@ -207,7 +207,6 @@ import {
 import {
   createBackgroundRheaSwapService,
   readBackgroundRheaSwapCatalog,
-  removeLegacyRheaSwapCatalogs,
   prewarmBackgroundRheaSwapCatalog,
   getCachedBackgroundRheaSwapTokens,
   readRheaZcashTransferDeadline,
@@ -2273,7 +2272,7 @@ enqueueExtensionDisplayModeUpdate(initializeExtensionDisplayMode).catch(error =>
 
 // Network-bound services start only after the persisted global mode is resolved.
 const multichainStartupReady = runtimeNetworkReady.then(async () => {
-  void removeLegacyRheaSwapCatalogs().catch(() => {})
+  void backgroundSwapTokenCatalog.prepareCacheStorage().catch(() => {})
   await prepareWalletStoreForUse()
   await accountContextTransition
     .runActiveOperation(() => credentialLifecycle.reconcileNativeWalletDeletions())

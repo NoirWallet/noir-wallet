@@ -66,9 +66,17 @@ export function parseSwapTokenCatalogSnapshot(
 }
 
 export class ChromeSwapTokenCatalogCacheRepository {
-  async readFresh(
-    now = Date.now(),
-    removeLegacyRheaIcons = false
+  readFresh(now = Date.now()): Promise<SwapTokenCatalogSnapshot | null> {
+    return this.read(now, false)
+  }
+
+  readAndCompactRetiredRheaIcons(now = Date.now()): Promise<SwapTokenCatalogSnapshot | null> {
+    return this.read(now, true)
+  }
+
+  private async read(
+    now: number,
+    removeLegacyRheaIcons: boolean
   ): Promise<SwapTokenCatalogSnapshot | null> {
     try {
       const stored = await chrome.storage.local.get(SWAP_TOKEN_CATALOG_CACHE_STORAGE_KEY)
@@ -78,13 +86,22 @@ export class ChromeSwapTokenCatalogCacheRepository {
       )
       if (!snapshot) return null
       if (removeLegacyRheaIcons) {
-        const attempts = Object.entries(snapshot.iconRefreshState ?? {})
-        if (attempts.some(([key]) => key.startsWith('rhea:'))) {
+        const { iconRefreshState = {} } = snapshot
+        const retiredKeys = new Set(
+          Object.keys(iconRefreshState).filter(key => key.startsWith('rhea:'))
+        )
+        if (retiredKeys.size > 0) {
           snapshot = Object.freeze({
             ...snapshot,
-            tokens: Object.freeze(snapshot.tokens.map(token => ({ ...token, icon: null }))),
+            tokens: Object.freeze(
+              snapshot.tokens.map(token =>
+                retiredKeys.has(`rhea:${token.blockchain}`) ? { ...token, icon: null } : token
+              )
+            ),
             iconRefreshState: Object.freeze(
-              Object.fromEntries(attempts.filter(([key]) => !key.startsWith('rhea:')))
+              Object.fromEntries(
+                Object.entries(iconRefreshState).filter(([key]) => !retiredKeys.has(key))
+              )
             )
           })
           await chrome.storage.local
