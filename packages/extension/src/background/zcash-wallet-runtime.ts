@@ -5949,13 +5949,15 @@ export class BackgroundZcashWalletRuntime {
           wasmBalance satisfies WasmAccountBalanceSummary
         )
 
-        logger.log(
-          `[refreshBalances] Formatted balance: transparent=${balance.transparent}, ` +
-            `shielded=${balance.shielded}, total=${balance.total}, spendable=${balance.spendable}, available=${balance.available}, ` +
-            `pending=${balance.pending?.total}`,
-          walletId,
-          matchedAccount.id
-        )
+        if (typeof __DEBUG_LOGS__ !== 'undefined' && __DEBUG_LOGS__) {
+          console.log(
+            logger.getPrefix(walletId, matchedAccount.id),
+            '[Local only]',
+            `[refreshBalances] Formatted balance: transparent=${balance.transparent}, ` +
+              `shielded=${balance.shielded}, total=${balance.total}, spendable=${balance.spendable}, available=${balance.available}, ` +
+              `pending=${balance.pending?.total ?? '0'}`
+          )
+        }
 
         this.setBalanceFor(walletId, matchedAccount.id, balance)
         updatedAccountIds.add(matchedAccount.id)
