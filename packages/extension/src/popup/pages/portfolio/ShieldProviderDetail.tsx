@@ -119,7 +119,6 @@ function ShieldProviderContent() {
   const canManageNear =
     getShieldTransferChainIds(activeAccount, currentNetwork === 'mainnet').length > 0
   const {
-    balances: freshShieldBalances,
     connecting,
     loading: loadingShieldBalances,
     needsHardwareAuthorization,
@@ -170,11 +169,7 @@ function ShieldProviderContent() {
     appliedAssetSelection.current = selectionKey
     openAssetDetail(assetId, true)
   }, [model, near.entries, openAssetDetail, provider, requestedAssetId, scopeKey])
-  const nearBalanceEmpty =
-    provider === 'near-confidential' &&
-    near.status === 'ready' &&
-    near.entries.every(entry => Big(entry.asset.availableRaw).eq(0))
-  const showNearEmptyState = nearBalanceEmpty && freshShieldBalances !== null
+  const hasNearHoldings = near.entries.some(entry => !Big(entry.asset.availableRaw).eq(0))
   const networks = model?.chains.filter(chain => chain.chain.family === 'zcash') ?? []
   const nearSupport = useMemo(
     () => nearConfidentialVaultSupport(directoryTokens),
@@ -369,7 +364,7 @@ function ShieldProviderContent() {
                   </button>
                 )}
               </div>
-              {provider === 'near-confidential' && near.entries.length > 0 && !nearBalanceEmpty ? (
+              {provider === 'near-confidential' && hasNearHoldings ? (
                 <div className="py-1">
                   {near.entries.map(entry => {
                     const matchedAsset = managedAssets.find(
@@ -410,14 +405,11 @@ function ShieldProviderContent() {
                     />
                   ))}
                 </div>
-              ) : provider === 'zcash-shield' && !providerLoading && group?.fiat !== '0' ? (
-                <p className="px-4 py-5 text-center text-sm text-muted">Balance unavailable</p>
-              ) : null}
-              {showNearEmptyState && (
+              ) : !providerLoading && !needsHardwareAuthorization ? (
                 <p className="px-4 pb-6 pt-7 text-center text-sm text-muted">
                   No shielded assets yet.
                 </p>
-              )}
+              ) : null}
               {provider === 'zcash-shield' &&
                 !hasZcashAccount &&
                 zcashVaultEntry.canEnableZcash &&
