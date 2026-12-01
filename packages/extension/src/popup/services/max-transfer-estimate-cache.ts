@@ -1,4 +1,4 @@
-import { DedupPromise } from '@/lib/async-utils'
+import { DedupPromise, TimeoutError, withTimeout } from '@/lib/async-utils'
 import { safeBig } from '@/lib/big'
 import { marginalFeeForTier } from '@/core/zcash/fee-policy'
 import { classifyError } from '@/lib/errors'
@@ -21,6 +21,7 @@ export interface MaxTransferContext {
   readonly rpcPreference: unknown
   readonly rpcScope: string
   readonly scopeKey?: string
+  readonly timeoutMs?: number
 }
 
 type Client = Pick<typeof zcashWalletRuntimeClient, 'getFeeQuote' | 'estimateMaxTransfer'>
@@ -41,7 +42,8 @@ function contextKey(context: MaxTransferContext): string {
     context.pending,
     context.rpcPreference,
     context.rpcScope,
-    context.scopeKey
+    context.scopeKey,
+    context.timeoutMs
   ])
 }
 
@@ -70,7 +72,7 @@ export class MaxTransferEstimateCache {
   private quoteRequest = new DedupPromise<FeeQuote>()
   private estimates = new Map<string, MaxTransferEstimate>()
   private pending = new Map<string, Promise<MaxTransferEstimate | null>>()
-  private errors = new Map<string, string>()
+  private errors = new Map<string, { message: string; timedOut?: true }>()
   private revisions = new Map<string, number>()
 
   constructor(
@@ -113,17 +115,20 @@ export class MaxTransferEstimateCache {
     pending: boolean
     error: boolean
     errorMessage: string | null
+    timedOut?: true
   } {
     const key = entryKey(to, tier)
     const estimate = this.estimates.get(key)
+    const failure = this.errors.get(key)
     return {
       estimate:
         this.canEstimate && estimate && validEstimate(estimate, tier, this.now(), this.quote?.id)
           ? estimate
           : null,
       pending: this.pending.has(key),
-      error: this.errors.has(key),
-      errorMessage: this.errors.get(key) ?? null
+      error: failure !== undefined,
+      errorMessage: failure?.message ?? null,
+      ...(failure?.timedOut ? { timedOut: true } : {})
     }
   }
 
@@ -146,23 +151,33 @@ export class MaxTransferEstimateCache {
     const generation = this.generation
     const revision = this.revisions.get(key) ?? 0
     const { memo, fundingSource } = this.context
+    const timeoutMs = this.context.timeoutMs
+    const deadline = timeoutMs === undefined ? undefined : this.now() + timeoutMs
+    const withinDeadline = <Result>(operation: () => Promise<Result>) => {
+      if (deadline === undefined) return operation()
+      const remainingMs = deadline - this.now()
+      if (remainingMs <= 0) throw new TimeoutError('Zcash Max estimate timed out')
+      return withTimeout(operation(), remainingMs, 'Zcash Max estimate')
+    }
     const promise = (async () => {
       let stage = 'network fee quote'
       try {
-        let quote = await this.getQuote(generation)
+        let quote = await this.getQuote(generation, withinDeadline)
         if (!quote || generation !== this.generation) return null
         const estimateWithQuote = (selected: FeeQuote) =>
-          resolveTransferMaximum({
-            mode: 'exact',
-            estimate: () =>
-              this.client.estimateMaxTransfer({
-                to,
-                memo,
-                fundingSource,
-                marginalFeeZats: marginalFeeForTier(tier, selected.standardMarginalFeeZats),
-                feeQuoteId: selected.id
-              })
-          })
+          withinDeadline(() =>
+            resolveTransferMaximum({
+              mode: 'exact',
+              estimate: () =>
+                this.client.estimateMaxTransfer({
+                  to,
+                  memo,
+                  fundingSource,
+                  marginalFeeZats: marginalFeeForTier(tier, selected.standardMarginalFeeZats),
+                  feeQuoteId: selected.id
+                })
+            })
+          )
         let estimate: MaxTransferEstimate
         try {
           stage = 'maximum transfer proposal'
@@ -180,7 +195,7 @@ export class MaxTransferEstimateCache {
           // Refresh this read-only preview once; execution still reviews its fee.
           if (this.quote?.id === quote.id) this.quote = null
           stage = 'network fee quote refresh'
-          quote = await this.getQuote(generation)
+          quote = await this.getQuote(generation, withinDeadline)
           if (!quote || generation !== this.generation) return null
           stage = 'maximum transfer proposal'
           estimate = await estimateWithQuote(quote)
@@ -196,7 +211,10 @@ export class MaxTransferEstimateCache {
       } catch (cause) {
         if (generation === this.generation && (this.revisions.get(key) ?? 0) === revision) {
           const classified = classifyError(cause)
-          this.errors.set(key, sanitizeDiagnosticMessage(classified.technicalMessage))
+          this.errors.set(key, {
+            message: sanitizeDiagnosticMessage(classified.technicalMessage),
+            ...(cause instanceof TimeoutError ? { timedOut: true } : {})
+          })
           logger.warn(
             `Zcash Max estimate failed at ${stage}`,
             this.context.walletId ?? undefined,
@@ -224,7 +242,7 @@ export class MaxTransferEstimateCache {
     this.revisions.set(key, (this.revisions.get(key) ?? 0) + 1)
     if (!validEstimate(estimate, tier, this.now())) {
       this.estimates.delete(key)
-      this.errors.set(key, 'Invalid maximum transfer fee estimate')
+      this.errors.set(key, { message: 'Invalid maximum transfer fee estimate' })
     } else {
       if (this.quote?.id !== estimate.feeQuote.id) {
         this.estimates.clear()
@@ -248,9 +266,12 @@ export class MaxTransferEstimateCache {
     this.onChange()
   }
 
-  private async getQuote(generation: number): Promise<FeeQuote | null> {
+  private async getQuote(
+    generation: number,
+    withinDeadline: (operation: () => Promise<FeeQuote>) => Promise<FeeQuote>
+  ): Promise<FeeQuote | null> {
     if (this.quote && this.quote.expiresAt > this.now()) return this.quote
-    const quote = await this.quoteRequest.run(() => this.client.getFeeQuote())
+    const quote = await withinDeadline(() => this.quoteRequest.run(() => this.client.getFeeQuote()))
     if (generation !== this.generation) return null
     if (this.quote && this.quote.expiresAt > this.now()) return this.quote
     if (quote.expiresAt <= this.now()) throw new Error('Expired maximum transfer fee quote')
