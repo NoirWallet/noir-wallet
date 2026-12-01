@@ -109,18 +109,14 @@ test('hydrates the persisted Swap catalog before a network refresh', async () =>
   }
 })
 
-test('reclaims retired R2 caches and preserves active snapshots', async () => {
+test('reclaims the retired production RHEA catalog cache and preserves active snapshots', async () => {
   const now = Date.now()
   const attempt = { nextAttemptAt: now + 1_000, failures: 0 }
   const cacheKey = 'swap_token_catalog_cache_v1'
   const coinIcon = 'https://coin-images.coingecko.com/coins/images/1/large/token.png'
   const oneClickIcon = 'https://example.test/sol.png'
   const originalCaches = globalThis.caches
-  const names = new Set([
-    'noir-public-rhea-token-catalog-v1',
-    'noir-public-rhea-token-catalog-v2',
-    'unrelated-cache'
-  ])
+  const names = new Set(['noir-public-rhea-token-catalog-v1', 'unrelated-cache'])
   globalThis.caches = { delete: async name => names.delete(name) }
   const storage = installChromeStorage({
     'asset-prices:mainnet:active': { quote: 1 },
