@@ -141,6 +141,7 @@ import {
 import type { QuoteBinding } from '@/types/wallet'
 
 const SESSION_REFRESH_BUFFER_MS = 60_000
+const PENDING_WITHDRAW_BALANCE_MAX_AGE_MS = 60_000
 const CLUSTER_DEPOSIT_PREFETCH_MS = 60_000
 const MAX_CLUSTER_DEPOSIT_PREFETCHES = 32
 export const CONFIDENTIAL_FUNDING_MONITOR_ALARM = 'confidential-funding-monitor'
@@ -3115,7 +3116,10 @@ export class ConfidentialFundingCoordinator {
     ) {
       return project(snapshot)
     }
-    await this.refreshPortfolioBalances(identity, session.accessToken).catch(() => null)
+    await this.refreshPortfolioBalances(
+      { network: this.options.network, ...identity.context.chainAccount.scope },
+      session.accessToken
+    ).catch(() => null)
     return project(
       await this.options.store
         .getBalanceSnapshot(this.options.network, model.scope.keyDomainId, model.scope.accountId)
@@ -3164,13 +3168,13 @@ export class ConfidentialFundingCoordinator {
     notifyPortfolio = false,
     allowHardwareAuthorization = true
   ): Promise<readonly Readonly<{ tokenId: string; available: string; source: string }>[]> {
-    const { identity, session } = await this.requireConfidentialSession(
+    const { session } = await this.requireConfidentialSession(
       scope,
       authorize,
       !authorize || allowHardwareAuthorization
     )
     try {
-      const balances = await this.refreshPortfolioBalances(identity, session.accessToken)
+      const balances = await this.refreshPortfolioBalances(scope, session.accessToken)
       if (notifyPortfolio) {
         await this.options
           .refreshPortfolio?.({
@@ -3382,7 +3386,7 @@ export class ConfidentialFundingCoordinator {
     const status = await this.readStatus(plan, plan.depositQuote.quote.depositAddress, 'deposit')
     const session = await this.readUsableSessionForPlan(plan).catch(() => null)
     const balances = session
-      ? await this.readAndCacheBalancesForPlan(plan, session.accessToken).catch(() => null)
+      ? await this.readAndCacheScopedBalances(plan, session.accessToken).catch(() => null)
       : null
     const settledOutputRaw = status?.settledAmountOutRaw
     if (
@@ -3713,7 +3717,7 @@ export class ConfidentialFundingCoordinator {
           transactionHash: status.transactionHash
         })
       }
-      const balances = await this.readAndCacheBalancesForPlan(plan, session.accessToken).catch(
+      const balances = await this.readAndCacheScopedBalances(plan, session.accessToken).catch(
         () => null
       )
       const available =
@@ -3859,6 +3863,14 @@ export class ConfidentialFundingCoordinator {
           : await this.recoverOrSubmit(plan, session.accessToken)
     if (plan.phase === 'processing' || plan.phase === 'partial') {
       plan = await this.refreshSettlement(plan, session.accessToken)
+      if (
+        awaitingSettlement &&
+        (plan.phase === 'processing' || plan.phase === 'partial') &&
+        plan.operation === 'withdraw' &&
+        plan.sourceDomain === 'shield'
+      ) {
+        void this.recheckPendingWithdrawBalance(plan, session.accessToken).catch(() => {})
+      }
     }
     if (!isTerminalPhase(plan.phase) && !needsConfidentialSubmissionCheck(plan)) {
       await this.scheduleMonitoring()
@@ -5403,19 +5415,15 @@ export class ConfidentialFundingCoordinator {
     return authenticated
   }
 
-  private async refreshPortfolioBalances(
-    identity: ConfidentialSigningIdentity,
-    accessToken: string
-  ) {
-    const scope = identity.context.chainAccount.scope
-    const key = JSON.stringify([this.options.network, scope.keyDomainId, scope.accountId])
+  private async refreshPortfolioBalances(scope: ExternalShieldDepositScope, accessToken: string) {
+    const key = JSON.stringify([scope.network, scope.keyDomainId, scope.accountId])
     let refresh = this.balanceRefreshes.get(key)
     if (!refresh) {
       refresh = new DedupPromise<readonly ConfidentialBalance[]>()
       this.balanceRefreshes.set(key, refresh)
     }
     try {
-      return await refresh.run(() => this.readAndCacheBalances(identity, accessToken))
+      return await refresh.run(() => this.readAndCacheScopedBalances(scope, accessToken))
     } finally {
       if (this.balanceRefreshes.get(key) === refresh && !refresh.isPending) {
         this.balanceRefreshes.delete(key)
@@ -5423,26 +5431,20 @@ export class ConfidentialFundingCoordinator {
     }
   }
 
-  private async readAndCacheBalances(identity: ConfidentialSigningIdentity, accessToken: string) {
-    const requestedAt = this.now()
-    const balances = await this.options.api.getBalances(accessToken)
-    await this.options.store.putBalances(
-      this.options.network,
-      identity.context.chainAccount.scope.keyDomainId,
-      identity.context.chainAccount.scope.accountId,
-      balances,
-      requestedAt
+  private readAndCacheBalances(identity: ConfidentialSigningIdentity, accessToken: string) {
+    return this.readAndCacheScopedBalances(
+      { network: this.options.network, ...identity.context.chainAccount.scope },
+      accessToken
     )
-    return balances
   }
 
-  private async readAndCacheBalancesForPlan(plan: ConfidentialFundingPlan, accessToken: string) {
+  private async readAndCacheScopedBalances(scope: ExternalShieldDepositScope, accessToken: string) {
     const requestedAt = this.now()
     const balances = await this.options.api.getBalances(accessToken)
     await this.options.store.putBalances(
-      this.options.network,
-      plan.keyDomainId,
-      plan.accountId,
+      scope.network,
+      scope.keyDomainId,
+      scope.accountId,
       balances,
       requestedAt
     )
@@ -5451,15 +5453,28 @@ export class ConfidentialFundingCoordinator {
 
   private async refreshPlanBalance(plan: ConfidentialFundingPlan, accessToken?: string) {
     const balances = accessToken
-      ? await this.readAndCacheBalancesForPlan(plan, accessToken).catch(() => null)
+      ? await this.readAndCacheScopedBalances(plan, accessToken).catch(() => null)
       : null
-    await this.options.refreshPortfolio?.({
+    await this.notifyPlanBalance(plan, balances !== null)
+  }
+
+  private notifyPlanBalance(plan: ConfidentialFundingPlan, balanceUpdated: boolean) {
+    return this.options.refreshPortfolio?.({
       keyDomainId: plan.keyDomainId,
       accountId: plan.accountId,
       chainIds: [plan.source.chainId],
       domain: 'confidential',
-      ...(balances === null ? {} : { balanceUpdated: true as const })
+      ...(balanceUpdated ? { balanceUpdated: true as const } : {})
     })
+  }
+
+  private async recheckPendingWithdrawBalance(plan: ConfidentialFundingPlan, accessToken: string) {
+    const { network, keyDomainId, accountId } = plan
+    const snapshot = await this.options.store.getBalanceSnapshot(network, keyDomainId, accountId)
+    if (snapshot.fresh && this.now() - snapshot.updatedAt < PENDING_WITHDRAW_BALANCE_MAX_AGE_MS)
+      return
+    await this.refreshPortfolioBalances(plan, accessToken)
+    await this.notifyPlanBalance(plan, true)
   }
 
   private async ensureGraph(plan: ConfidentialFundingPlan): Promise<void> {

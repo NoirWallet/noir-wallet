@@ -239,6 +239,9 @@ async function harness(
     async deleteSession() {
       state.session = null
     },
+    async getBalanceSnapshot() {
+      return { fresh: true, updatedAt: state.now }
+    },
     async putBalances() {},
     async getHistorySession() {
       return state.historyToken
@@ -2537,6 +2540,45 @@ test.describe('confidential funding persisted recovery', () => {
       })
     ).toThrow('bindings are invalid')
   })
+  test('refreshes an aging Shield balance while the withdrawal remains in processing', async () => {
+    const { initial, state, store, restart, api } = await harness('processing', true)
+    const balances = [{ tokenId: 'nep141:usdc.omft.near', available: '42', source: 'intents' }]
+    let updatedAt = state.now
+    let reads = 0
+    store.getBalanceSnapshot = async () => ({ fresh: true, updatedAt })
+    store.putBalances = async (network, keyDomainId, accountId, received, requestedAt) => {
+      expect([network, keyDomainId, accountId, received]).toEqual([
+        initial.network,
+        initial.keyDomainId,
+        initial.accountId,
+        balances
+      ])
+      updatedAt = requestedAt
+    }
+    api.getBalances = async () => {
+      reads += 1
+      return balances
+    }
+
+    await restart().resumeAll()
+    expect(reads).toBe(0)
+    state.now += 60_000
+    await restart().resumeAll()
+    await expect
+      .poll(() => state.refreshTargets)
+      .toEqual([
+        {
+          ...scope,
+          chainIds: [initial.source.chainId],
+          domain: 'confidential',
+          balanceUpdated: true
+        }
+      ])
+    expect((await store.getPlan(initial.planId)).phase).toBe('processing')
+    await restart().resumeAll()
+    expect(reads).toBe(1)
+  })
+
   test('submits the original signed intents when storage changes nested object key order', async () => {
     const h = await harness()
     const reordered = JSON.parse(
