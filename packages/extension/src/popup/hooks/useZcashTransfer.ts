@@ -31,7 +31,7 @@ import {
 } from '@/popup/hooks/usePortfolioSnapshot'
 import { retryZcashBalanceRead } from '@/store/balance'
 import { useLocation, useNavigate } from '@/popup/provider/Router'
-import { getAccountDisplayName } from '@/lib/format'
+import { formatInsufficientBalance, getAccountDisplayName } from '@/lib/format'
 import {
   formatFiatAmount,
   formatBaseUnitDecimalAmount,
@@ -87,6 +87,8 @@ import {
   resolveZcashSendRecipientInput,
   shouldRetainZcashSendRecipient
 } from '@/popup/services/zcash-send-validation'
+
+const MAX_ZCASH_MEMO_BYTES = 512
 
 export function useZcashTransfer({
   active = true,
@@ -432,7 +434,7 @@ export function useZcashTransfer({
   const texFundingError =
     texFundingUnavailable ??
     (texRecipient && balanceKnown && !safeBig(sourceBalance.available).gt(0)
-      ? 'Move ZEC to your transparent address before sending to this TEX address.'
+      ? formatInsufficientBalance('transparent ZEC')
       : undefined)
   const {
     preview: privatePreview,
@@ -657,7 +659,9 @@ export function useZcashTransfer({
           balance,
           feeReady ? feeAdjustedAvailable : shieldableBalance
         )
-      : getFundingAmountErrorCopy(amountError))
+      : texRecipient && (amountError === 'insufficient' || amountError === 'fee')
+        ? formatInsufficientBalance('transparent ZEC')
+        : getFundingAmountErrorCopy(amountError))
   const reviewInsufficient =
     Boolean(texFundingError) ||
     amountError !== null ||
@@ -1205,14 +1209,19 @@ export function useZcashTransfer({
     memoField: {
       value: memo,
       byteLength: new TextEncoder().encode(memo).length,
+      maxBytes: MAX_ZCASH_MEMO_BYTES,
       supported: recipientSupportsMemo,
       invalid: memoUnsupported,
       onChange: (value: string) => {
-        if (new TextEncoder().encode(value).length <= 512) setMemo(value)
+        if (new TextEncoder().encode(value).length <= MAX_ZCASH_MEMO_BYTES) setMemo(value)
       }
     },
-    amountField: { value: amount, onChange: changeAmount, invalid: reviewInsufficient },
-    amountError: amountErrorCopy,
+    amountField: {
+      value: amount,
+      onChange: changeAmount,
+      invalid: Boolean(texFundingUnavailable) || (balanceKnown && reviewInsufficient)
+    },
+    amountError: balanceKnown ? amountErrorCopy : texFundingUnavailable,
     balance: balanceKnown ? displayedBalance : null,
     balanceError:
       !balanceKnown && balanceReadStatus === 'error' && retryBalance
@@ -1220,7 +1229,6 @@ export function useZcashTransfer({
         : null,
     sync: {
       progress: syncState.isSyncing && syncReadStatus === 'available' ? syncState : null,
-      loading: isSelfMove && syncReadStatus === 'loading',
       error:
         isSelfMove && syncReadStatus === 'error' && retryBalance
           ? { message: 'Could not check sync status', onRetry: retryBalance }
@@ -1308,16 +1316,17 @@ export function useZcashTransfer({
               onRetry: () => void maxTransfer.request()
             }
           : null,
-      error: sendPrivately
-        ? privatePreviewError
+      feeError:
+        !sendPrivately && !amountErrorCopy && feeError
+          ? { message: feeErrorMessage, onRetry: retryFeeEstimate }
+          : null,
+      error:
+        sendPrivately && privatePreviewError
           ? {
               message: privatePreviewNotice ?? privatePreviewError,
               tone: privatePreviewNotice ? ('muted' as const) : undefined,
               onRetry: retryPrivatePreview
             }
-          : null
-        : !amountErrorCopy && feeError
-          ? { message: feeErrorMessage, onRetry: retryFeeEstimate }
           : null
     },
     action: {
@@ -1357,41 +1366,28 @@ export function useZcashTransfer({
           : nativeMoveMax && feeError
             ? { message: feeErrorMessage, onRetry: retryFeeEstimate }
             : nativeMoveMax && feeCalculating
-              ? { message: 'Refreshing network fee…', tone: 'muted' as const }
+              ? null
               : isConfidentialMove && !moveReviewReady && !moveReviewStatus.acceptLabel
-                ? {
-                    message: moveQuoteLoading
-                      ? 'Refreshing quote…'
-                      : (moveQuoteNotice ??
-                        moveQuoteError ??
-                        (moveQuote ? 'Quote expired.' : 'Refreshing quote…')),
-                    tone:
-                      moveQuoteLoading || !moveQuoteError || moveQuoteNotice
-                        ? ('muted' as const)
-                        : undefined,
-                    onRetry:
-                      !moveQuoteLoading && (moveQuoteError || moveQuote)
-                        ? retryMoveQuote
-                        : undefined
-                  }
+                ? !moveQuoteLoading && (moveQuoteNotice || moveQuoteError || moveQuote)
+                  ? {
+                      message: moveQuoteNotice ?? moveQuoteError ?? 'Quote expired.',
+                      tone: !moveQuoteError || moveQuoteNotice ? ('muted' as const) : undefined,
+                      onRetry: moveQuoteError || moveQuote ? retryMoveQuote : undefined
+                    }
+                  : null
                 : reviewInsufficient && amountErrorCopy
                   ? { message: amountErrorCopy }
                   : feeError
                     ? { message: feeErrorMessage, onRetry: retryFeeEstimate }
-                    : reviewFeeRefreshed
+                    : reviewFeeRefreshed && feeReady
                       ? {
-                          message: feeReady
-                            ? 'Network fee refreshed. Review and confirm again.'
-                            : 'Refreshing network fee…',
+                          message: 'Network fee refreshed. Review and confirm again.',
                           tone: 'muted' as const
                         }
                       : null,
       confirmLabel: isHardwareSigning
         ? 'Waiting for wallet...'
-        : isConfirming
-          ? 'Checking network fee…'
-          : (moveReviewStatus.acceptLabel ??
-            (transferReviewChanged ? 'Accept changes' : 'Confirm')),
+        : (moveReviewStatus.acceptLabel ?? (transferReviewChanged ? 'Accept changes' : 'Confirm')),
       confirmTone:
         moveReviewStatus.acceptLabel || transferReviewChanged
           ? ('warning' as const)

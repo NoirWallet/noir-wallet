@@ -303,7 +303,8 @@ function AssetSelection({
           if (row.kind === 'zcash') onSelectZcash(row.source)
           else onSelect(row.entry)
         }}
-        emptyMessage={loadingAdditional ? 'Loading tokens' : 'No assets found'}
+        emptyMessage="No assets found"
+        loading={loadingAdditional}
         afterRows={
           <>
             {loadingAdditional && (
@@ -364,13 +365,16 @@ function ZcashSendForm({
     onSelectDestinationNetwork
   const recipientError = (recipient.znsInput && recipient.zns.error) || recipient.formatError
   const memoError = !transfer.privacy?.checked && memoField.invalid
-  const showAmountError = !recipientError && Boolean(transfer.amountError)
-  const showMemoError = !recipientError && !showAmountError && memoError
-  const showRouteNotices = !recipientError && !showAmountError && !memoError
-  const balanceOrSyncNotice = showRouteNotices
-    ? (transfer.balanceError ??
-      (!route.maximumError && !route.error && !transfer.sync.progress ? transfer.sync.error : null))
-    : null
+  const showRouteNotices =
+    !recipientError && !transfer.amountError && !memoError && !transfer.balanceError
+  const globalNotice =
+    transfer.balanceError ??
+    (showRouteNotices
+      ? (route.error ??
+        (!route.maximumError && !route.feeError && !transfer.sync.progress
+          ? transfer.sync.error
+          : null))
+      : null)
   if (!active) return null
 
   const selectRecipient = async () => {
@@ -439,33 +443,32 @@ function ZcashSendForm({
                 onSelect: canSelectDestination ? () => setDestinationPickerOpen(true) : undefined,
                 disabled: funding.disabled
               },
-              notice: recipientError && (
-                <TransactionNotice
-                  id="zcash-send-recipient-error"
-                  message={recipientError}
-                  onRetry={
-                    recipient.znsInput && recipient.zns.retryable ? recipient.zns.retry : undefined
+              notice: recipientError
+                ? {
+                    message: recipientError,
+                    onRetry:
+                      recipient.znsInput && recipient.zns.retryable
+                        ? recipient.zns.retry
+                        : undefined,
+                    retrying: recipient.zns.loading
                   }
-                  retrying={recipient.zns.loading}
-                />
-              ),
+                : null,
               feedback: (
                 <>
-                  {recipient.transparentOnly && (
-                    <p className="text-muted text-xs mt-1.5 px-1">
-                      TEX address · Transparent ZEC only
-                    </p>
-                  )}
                   {recipient.znsInput && recipient.zns.loading && (
-                    <p className="text-muted text-xs mt-1.5 px-1 flex items-center gap-1.5">
+                    <div
+                      role="status"
+                      aria-label="Resolving name"
+                      className="mt-1.5 px-1 text-muted"
+                    >
                       <Icon
                         icon="lucide:loader-2"
                         width={12}
                         height={12}
                         className="animate-spin"
+                        aria-hidden
                       />
-                      Resolving name...
-                    </p>
+                    </div>
                   )}
                   {recipient.znsInput && recipient.zns.address && (
                     <p className="text-primary text-xs mt-1.5 px-1 flex items-center gap-1.5">
@@ -480,8 +483,22 @@ function ZcashSendForm({
               testId: 'zcash-amount-card',
               ariaLabel: 'ZEC amount',
               ...transfer.amountField,
-              describedBy: showAmountError ? 'zcash-amount-card-error' : undefined
+              notice: transfer.amountError
+                ? { message: transfer.amountError, tone: 'warning' }
+                : !recipientError && !memoError && !transfer.balanceError
+                  ? route.maximumError
+                  : null
             },
+            memo:
+              !recipient.transparentOnly && !transfer.privacy?.checked
+                ? {
+                    id: 'zcash-send-memo',
+                    ...memoField,
+                    notice: memoError
+                      ? { message: 'This recipient cannot receive a memo.', tone: 'warning' }
+                      : null
+                  }
+                : undefined,
             asset: {
               symbol: 'ZEC',
               networkName: transfer.networkName,
@@ -492,70 +509,18 @@ function ZcashSendForm({
             balance: { value: transfer.balance },
             maximum: transfer.maximum
           }}
+          globalNotice={globalNotice}
           footer={
             <>
-              <ZcashTransferSyncStatus sync={transfer.sync} />
+              <ZcashTransferSyncStatus progress={transfer.sync.progress} />
               <SendFormActions {...action} privacy={transfer.privacy} />
             </>
           }
         >
-          <div className="flex flex-col gap-4">
-            {!recipient.transparentOnly && !transfer.privacy?.checked && (
-              <div className="order-4">
-                <div className="mb-1.5 flex items-center justify-between px-1">
-                  <label htmlFor="zcash-send-memo" className="text-xs text-muted">
-                    Memo (optional)
-                  </label>
-                  {memoField.invalid && (
-                    <button
-                      type="button"
-                      onClick={() => memoField.onChange('')}
-                      className="text-xs text-primary"
-                    >
-                      Clear
-                    </button>
-                  )}
-                </div>
-                <textarea
-                  id="zcash-send-memo"
-                  value={memoField.value}
-                  disabled={!memoField.supported}
-                  aria-invalid={memoField.invalid || undefined}
-                  aria-describedby={showMemoError ? 'zcash-send-memo-error' : undefined}
-                  onChange={event => memoField.onChange(event.target.value)}
-                  placeholder="Add a private memo"
-                  rows={2}
-                  className="w-full resize-none rounded-xl border border-border/60 bg-card/50 px-4 py-3 text-sm placeholder:text-muted/50 focus:border-primary/50 focus:outline-none disabled:opacity-40"
-                />
-                {memoField.value && (
-                  <p className="mt-1 px-1 text-right text-xs text-muted">
-                    {memoField.byteLength}/512 bytes
-                  </p>
-                )}
-              </div>
-            )}
-            <ZcashTransferRoute
-              route={route}
-              showNotice={showRouteNotices && !transfer.balanceError}
-            />
-            {showAmountError ? (
-              <TransactionNotice
-                id="zcash-amount-card-error"
-                className="order-6"
-                tone="warning"
-                message={transfer.amountError}
-              />
-            ) : showMemoError ? (
-              <TransactionNotice
-                id="zcash-send-memo-error"
-                className="order-6"
-                tone="warning"
-                message="This recipient cannot receive a memo."
-              />
-            ) : balanceOrSyncNotice ? (
-              <TransactionNotice className="order-6" {...balanceOrSyncNotice} />
-            ) : null}
-          </div>
+          <ZcashTransferRoute
+            route={route}
+            networkFeeNotice={showRouteNotices ? route.feeError : null}
+          />
         </SendFormSlot>
       ) : (
         <div className="flex-1 flex items-center justify-center px-5">
@@ -1591,7 +1556,8 @@ function SendAssetFlow() {
                   }
                   setSourcePicker(null)
                 }}
-                emptyMessage={loadingSendAssets ? 'Loading tokens' : 'No tokens found'}
+                emptyMessage="No tokens found"
+                loading={loadingSendAssets}
               />
             </div>
           )}
@@ -1746,9 +1712,7 @@ function SendAssetFlow() {
             ) : (
               <div className="px-4 py-6">
                 {accountCatalogLoading ? (
-                  <p role="status" className="text-sm text-muted">
-                    Loading account…
-                  </p>
+                  <ListSkeleton rows={1} label="Loading account" />
                 ) : (
                   <TransactionNotice
                     message="Unable to load account."

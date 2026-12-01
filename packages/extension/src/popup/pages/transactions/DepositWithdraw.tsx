@@ -428,7 +428,10 @@ function NativeZcashMoveForm({
   const notice =
     transfer.depositErrors.find(Boolean) ??
     transfer.balanceError ??
-    (!route.maximumError && !route.error && !sync.progress ? sync.error : null)
+    route.maximumError ??
+    route.error ??
+    route.feeError ??
+    (!sync.progress ? sync.error : null)
   if (!transfer.available) {
     return (
       <div className="flex flex-1 items-center justify-center px-5">
@@ -448,12 +451,12 @@ function NativeZcashMoveForm({
             max={transfer.maximum}
           />
           {accounts}
-          <ZcashTransferRoute route={route} showNotice={!notice} />
+          <ZcashTransferRoute route={route} />
           {notice && <TransactionNotice {...notice} />}
         </div>
       </div>
       <div className="page-footer">
-        <ZcashTransferSyncStatus sync={sync} />
+        <ZcashTransferSyncStatus progress={sync.progress} />
         <Button
           size="wallet"
           disabled={action.disabled}
@@ -3227,9 +3230,7 @@ function DepositWithdrawForm({
           }}
           emptyMessage={
             (shieldAssetPicker ? providerAssetRows.length : pickerRows.length) === 0
-              ? loadState === 'loading' || (from === 'shield' && shieldConnection === 'checking')
-                ? 'Loading assets…'
-                : 'No assets available'
+              ? 'No assets available'
               : 'No assets found'
           }
         />
