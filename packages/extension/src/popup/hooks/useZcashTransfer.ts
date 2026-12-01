@@ -238,7 +238,6 @@ export function useZcashTransfer({
         }
   )
   const syncBlocked = isSelfMove && (syncReadStatus !== 'available' || syncState.isSyncing)
-  const feeSyncScope = syncState.isSyncing ? 'syncing' : 'idle'
   const zecPrice = useZcashUsdPrice(currentNetwork)
   const { setResult, updateStep } = useTransactionResultStore()
 
@@ -437,7 +436,6 @@ export function useZcashTransfer({
     memo: effectiveMemo,
     feeTier,
     fundingSource,
-    scopeKey: feeSyncScope,
     enabled:
       active &&
       balanceKnown &&
@@ -451,6 +449,8 @@ export function useZcashTransfer({
   const exactMaximum = maxTransfer.maxAmount
   const isMaxTransferAmount = !!exactMaximum && safeBig(amount || '0').eq(exactMaximum)
   const staleSelectedMax = maxSelected && !!exactMaximum && !isMaxTransferAmount
+  const isMaxFeeMode =
+    (maxSelected && (exactMaximum !== null || maxTransfer.loading)) || isMaxTransferAmount
   const feeEstimate = useFeeEstimate({
     type: 'send',
     to: effectiveToAddress,
@@ -458,7 +458,6 @@ export function useZcashTransfer({
     memo: effectiveMemo,
     fundingSource,
     feeTier,
-    scopeKey: feeSyncScope,
     enabled:
       active &&
       balanceKnown &&
@@ -472,11 +471,9 @@ export function useZcashTransfer({
         )) &&
       !!effectiveToAddress &&
       !recipientFormatError &&
-      (!maxSelected || exactMaximum === null) &&
-      !isMaxTransferAmount
+      !isMaxFeeMode
   })
 
-  const isMaxFeeMode = (maxSelected && exactMaximum !== null) || isMaxTransferAmount
   const displayedFeeByTier = isMaxFeeMode ? maxTransfer.feeByTier : feeEstimate.feeByTier
   const displayedFeeLoadingByTier = isMaxFeeMode
     ? maxTransfer.loadingByTier
