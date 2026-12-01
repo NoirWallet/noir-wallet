@@ -43,6 +43,7 @@ import { formatBaseUnitDecimalAmount } from '../../lib/number-format'
 import { DEFAULT_EXPIRY_DELTA_BLOCKS } from '../../config/fee'
 import { fetchStandardMarginalFee } from '../../infrastructure/chains/rpc-registry-client'
 import { FeeQuoteRegistry, type FeeQuoteContext } from '../zcash/fee-quotes'
+import { zcashTransferOutputAddress } from '../zcash/address'
 import { resolveOneClickExpiryDeltaBlocks } from '../zcash/transaction-expiry'
 import { WALLET_CONFIG, ZEC_DECIMALS } from '../../config/wallet'
 import { runWithCommitmentTreeRecovery } from './commitment-tree-recovery'
@@ -403,6 +404,16 @@ function getWalletNet(walletId: string): 'main' | 'test' {
   const entry = wallets.get(walletId)
   if (!entry) throw new Error(`Wallet not initialized: ${walletId}`)
   return entry.network === 'mainnet' ? 'main' : 'test'
+}
+
+function getTransferOutputAddress(
+  walletId: string,
+  recipient: string,
+  fundingSource: RPCSchema['transaction.send']['request']['fundingSource'],
+  memo?: string
+): string {
+  const network = getWalletNet(walletId) === 'main' ? 'mainnet' : 'testnet'
+  return zcashTransferOutputAddress(recipient, network, fundingSource, memo)
 }
 
 async function runForWallet<T>(walletId: string, operation: () => Promise<T>): Promise<T> {
@@ -1383,20 +1394,21 @@ self.addEventListener('message', async (event: MessageEvent<RPCRequest<any>>) =>
         } = payload as RPCSchema['pczt.create']['request']
         result = await runForWallet(walletId, async () => {
           const w = getWallet(walletId)
+          const outputAddress = getTransferOutputAddress(walletId, to, fundingSource, memo)
           const memoBytes = memo ? new TextEncoder().encode(memo) : undefined
           const pczt = await runWithFreshCommitmentTrees(walletId, w, () => {
             const selectedFee = approvedFee(walletId, accountId, marginalFeeZats, feeQuoteId)
             return fundingSource === 'transparent'
               ? w.pczt_create_transparent(
                   accountId,
-                  to,
+                  outputAddress,
                   BigInt(amount),
                   memoBytes,
                   BigInt(selectedFee.marginalFeeZats)
                 )
               : w.pczt_create(
                   accountId,
-                  to,
+                  outputAddress,
                   BigInt(amount),
                   memoBytes,
                   BigInt(selectedFee.marginalFeeZats)
@@ -1421,7 +1433,7 @@ self.addEventListener('message', async (event: MessageEvent<RPCRequest<any>>) =>
             return {
               ...serializeForSigner(pczt),
               ...(signer === 'ledger'
-                ? { ledgerDisplayAddress: getLedgerDisplayAddress(walletId, to) }
+                ? { ledgerDisplayAddress: getLedgerDisplayAddress(walletId, outputAddress) }
                 : {})
             }
           } finally {
@@ -1532,6 +1544,7 @@ self.addEventListener('message', async (event: MessageEvent<RPCRequest<any>>) =>
         } = payload as RPCSchema['transaction.send']['request']
         result = await runForWallet(walletId, async () => {
           const w = getWallet(walletId)
+          const outputAddress = getTransferOutputAddress(walletId, to, fundingSource, memo)
           const accountId = await resolveRequestedAccountId(walletId, w, undefined, accountIndex)
           const walletNetwork = getWalletNet(walletId)
           const resolvedSeedPhrase = resolveWalletMnemonic(walletId, seedPhrase)
@@ -1547,7 +1560,7 @@ self.addEventListener('message', async (event: MessageEvent<RPCRequest<any>>) =>
                 w,
                 await getSummaryOrCached(walletId, w),
                 accountId,
-                { to, amount: amountZats, memo: memoBytes, expiryDeltaBlocks },
+                { to: outputAddress, amount: amountZats, memo: memoBytes, expiryDeltaBlocks },
                 selectedFee.marginalFeeZats,
                 transparentSpend.approvedFeeZats
               )
@@ -1564,7 +1577,7 @@ self.addEventListener('message', async (event: MessageEvent<RPCRequest<any>>) =>
             try {
               const transfer = await w.oneclick_transfer(
                 accountId,
-                to,
+                outputAddress,
                 amountZats,
                 usk,
                 fundingSource,
@@ -1648,6 +1661,7 @@ self.addEventListener('message', async (event: MessageEvent<RPCRequest<any>>) =>
         const estimateFee = () =>
           runForWallet(walletId, async () => {
             const w = getWallet(walletId)
+            const outputAddress = getTransferOutputAddress(walletId, to, fundingSource, memo)
             const targetAccountId = await resolveRequestedAccountId(
               walletId,
               w,
@@ -1663,7 +1677,7 @@ self.addEventListener('message', async (event: MessageEvent<RPCRequest<any>>) =>
             )
             const estimate = await w.estimate_transfer(
               targetAccountId,
-              to,
+              outputAddress,
               BigInt(value),
               fundingSource,
               memoBytes,
@@ -1695,6 +1709,7 @@ self.addEventListener('message', async (event: MessageEvent<RPCRequest<any>>) =>
         const estimateMaximum = () =>
           runForWallet(walletId, async () => {
             const w = getWallet(walletId)
+            const outputAddress = getTransferOutputAddress(walletId, to, fundingSource, memo)
             const memoBytes = memo ? new TextEncoder().encode(memo) : undefined
             const selectedFee = await estimateFeeSelection(
               walletId,
@@ -1702,7 +1717,12 @@ self.addEventListener('message', async (event: MessageEvent<RPCRequest<any>>) =>
               marginalFeeZats,
               feeQuoteId
             )
-            const args = [accountId, to, memoBytes, BigInt(selectedFee.marginalFeeZats)] as const
+            const args = [
+              accountId,
+              outputAddress,
+              memoBytes,
+              BigInt(selectedFee.marginalFeeZats)
+            ] as const
             const estimate =
               fundingSource === 'transparent'
                 ? await w.estimate_pczt_max_transparent_transfer(...args)

@@ -358,7 +358,10 @@ function ZcashSendForm({
   const { funding, recipient, memoField, route, action } = transfer
   const [destinationPickerOpen, setDestinationPickerOpen] = useState(false)
   const canSelectDestination =
-    funding.source === 'transparent' && destinationNetworks.length > 1 && onSelectDestinationNetwork
+    !recipient.transparentOnly &&
+    funding.source === 'transparent' &&
+    destinationNetworks.length > 1 &&
+    onSelectDestinationNetwork
   const recipientError = (recipient.znsInput && recipient.zns.error) || recipient.formatError
   const memoError = !transfer.privacy?.checked && memoField.invalid
   const showAmountError = !recipientError && Boolean(transfer.amountError)
@@ -448,7 +451,12 @@ function ZcashSendForm({
               ),
               feedback: (
                 <>
-                  {recipient.zns.loading && (
+                  {recipient.transparentOnly && (
+                    <p className="text-muted text-xs mt-1.5 px-1">
+                      TEX address · Transparent ZEC only
+                    </p>
+                  )}
+                  {recipient.znsInput && recipient.zns.loading && (
                     <p className="text-muted text-xs mt-1.5 px-1 flex items-center gap-1.5">
                       <Icon
                         icon="lucide:loader-2"
@@ -459,7 +467,7 @@ function ZcashSendForm({
                       Resolving name...
                     </p>
                   )}
-                  {recipient.zns.address && (
+                  {recipient.znsInput && recipient.zns.address && (
                     <p className="text-primary text-xs mt-1.5 px-1 flex items-center gap-1.5">
                       <Icon icon="lucide:check-circle" width={12} height={12} />
                       {formatSortAddress(recipient.zns.address)}
@@ -492,7 +500,7 @@ function ZcashSendForm({
           }
         >
           <div className="flex flex-col gap-4">
-            {!transfer.privacy?.checked && (
+            {!recipient.transparentOnly && !transfer.privacy?.checked && (
               <div className="order-4">
                 <div className="mb-1.5 flex items-center justify-between px-1">
                   <label htmlFor="zcash-send-memo" className="text-xs text-muted">
@@ -879,14 +887,26 @@ function SendAssetFlow() {
     },
     []
   )
-  const [{ reviewing: zcashReviewing, busy: zcashBusy }, setZcashState] = useState({
+  const [
+    { reviewing: zcashReviewing, busy: zcashBusy, transparentOnly: zcashTransparentOnly },
+    setZcashState
+  ] = useState({
     reviewing: false,
-    busy: false
+    busy: false,
+    transparentOnly: false
   })
   const handleZcashStateChange = useCallback(
-    (next: { readonly reviewing: boolean; readonly busy: boolean }) => {
+    (next: {
+      readonly reviewing: boolean
+      readonly busy: boolean
+      readonly transparentOnly: boolean
+    }) => {
       setZcashState(previous =>
-        previous.reviewing === next.reviewing && previous.busy === next.busy ? previous : next
+        previous.reviewing === next.reviewing &&
+        previous.busy === next.busy &&
+        previous.transparentOnly === next.transparentOnly
+          ? previous
+          : next
       )
     },
     []
@@ -1506,8 +1526,12 @@ function SendAssetFlow() {
           title={
             <TransactionModeDropdown
               action="Send"
-              value={shieldActive ? 'shield' : 'public'}
-              options={availableShieldProviders.length > 0 ? ['public', 'shield'] : ['public']}
+              value={shieldActive && !(zcashActive && zcashTransparentOnly) ? 'shield' : 'public'}
+              options={
+                availableShieldProviders.length > 0 && !(zcashActive && zcashTransparentOnly)
+                  ? ['public', 'shield']
+                  : ['public']
+              }
               onChange={switchMode}
               disabled={shieldBusy || shieldReviewing || zcashBusy || zcashReviewing}
             />

@@ -1,4 +1,4 @@
-import { parseZcashAddress } from '@/core/address-book/address-book'
+import { hasZcashTexPrefix, parseZcashTransferAddress } from '@/core/zcash/address'
 import { WALLET_CONFIG } from '@/config/wallet'
 import {
   getFundingAmountError,
@@ -37,12 +37,15 @@ export function resolveZcashSendRecipientInput(
       formatError: 'Enter a valid Zcash address.'
     }
   }
-  if (isZnsName(trimmed)) {
+  if (!hasZcashTexPrefix(trimmed) && isZnsName(trimmed)) {
     return { resolvedAddress: '', znsInput: trimmed, formatError: null }
   }
   try {
-    const parsed = parseZcashAddress(trimmed, network)
-    return { resolvedAddress: parsed.address, znsInput: '', formatError: null }
+    return {
+      resolvedAddress: parseZcashTransferAddress(trimmed, network),
+      znsInput: '',
+      formatError: null
+    }
   } catch {
     return {
       resolvedAddress: '',

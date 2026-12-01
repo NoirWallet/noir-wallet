@@ -57,6 +57,7 @@ import {
 } from '@/core/zcash/shielding'
 import { requireSuccessfulTransfer } from '@/core/zcash/transfer-result'
 import { isTransparentZcashAddress } from '@/lib/zcash-memo'
+import { parseZcashTransferAddress, resolveZcashTransferFundingSource } from '@/core/zcash/address'
 import {
   isOwnExtensionRouteSender,
   parseDAppApprovalResultMessage,
@@ -602,15 +603,10 @@ export class DAppHandler {
     if (input.feeTier !== undefined && input.feeTier !== 'standard' && input.feeTier !== 'fast') {
       throw new Error('Invalid params: "feeTier" must be "standard" or "fast"')
     }
-    if (!this.isValidZcashAddress(input.to)) {
-      throw new Error(
-        'Invalid params: "to" is not a valid Zcash transparent, TEX, shielded, or unified address.'
-      )
-    }
     if (input.memo && isTransparentZcashAddress(input.to)) {
       throw new Error('Invalid params: memo is only supported for shielded recipients (zs/u1)')
     }
-    const fundingSource = this.validateFundingSource(input)
+    const fundingSource = this.validateTransferRecipient(input.to, input)
     const destination = input.to
     const feeTier = input.feeTier === 'fast' ? 'fast' : 'standard'
     return this.runBoundZcashOperation(bound.walletId, bound.accountId, async () => {
@@ -1161,15 +1157,6 @@ export class DAppHandler {
     })
   }
 
-  private validateFundingSource(params: Record<string, unknown>): FundingSource {
-    const value = params.fundingSource
-    if (value === undefined) return 'shielded'
-    if (value !== 'shielded' && value !== 'transparent') {
-      throw new Error('Invalid params: "fundingSource" must be "shielded" or "transparent"')
-    }
-    return value
-  }
-
   private validateSendTransactionParams(
     params: unknown
   ): SendTransactionParams & { fundingSource: FundingSource } {
@@ -1200,13 +1187,7 @@ export class DAppHandler {
         'Invalid params: "marginalFeeZats" is not accepted; the fee tier is selected in the wallet.'
       )
     }
-    const fundingSource = this.validateFundingSource(p)
-
-    if (!this.isValidZcashAddress(p.to)) {
-      throw new Error(
-        'Invalid params: "to" is not a valid Zcash transparent, TEX, shielded, or unified address.'
-      )
-    }
+    const fundingSource = this.validateTransferRecipient(p.to, p)
 
     const amount = Number(p.amount)
     if (!Number.isFinite(amount) || amount <= 0) {
@@ -1225,22 +1206,18 @@ export class DAppHandler {
     }
   }
 
-  private isValidZcashAddress(address: string): boolean {
-    // Transparent: t1 (mainnet P2PKH, 35 chars) or t3 (mainnet P2SH, 35 chars)
-    if (/^t[13][a-km-zA-HJ-NP-Z1-9]{33}$/.test(address)) return true
-    // Unified address: u1 (Bech32m encoding, variable length, typically 213+ chars)
-    if (/^u1[qpzry9x8gf2tvdw0s3jn54khce6mua7l]{50,}$/.test(address)) return true
-    // Testnet unified address: utest1 (Bech32m encoding)
-    if (/^utest1[qpzry9x8gf2tvdw0s3jn54khce6mua7l]{50,}$/.test(address)) return true
-    // Sapling shielded: zs (mainnet, 78 chars)
-    if (/^zs[a-km-zA-HJ-NP-Z1-9]{76}$/.test(address)) return true
-    // Testnet transparent: tm (35 chars)
-    if (/^tm[a-km-zA-HJ-NP-Z1-9]{33}$/.test(address)) return true
-    // ZIP-320 transparent-source-only P2PKH addresses (Bech32m)
-    if (/^(?:tex|textest)1[qpzry9x8gf2tvdw0s3jn54khce6mua7l]{38}$/.test(address)) return true
-    // Testnet shielded: ztestsapling (variable length)
-    if (/^ztestsapling[a-km-zA-HJ-NP-Z1-9]{60,}$/.test(address)) return true
-    return false
+  private validateTransferRecipient(
+    address: string,
+    params: Record<string, unknown>
+  ): FundingSource {
+    try {
+      parseZcashTransferAddress(address, useWalletStore.getState().currentNetwork)
+    } catch {
+      throw new Error(
+        'Invalid params: "to" is not a valid Zcash transparent, TEX, shielded, or unified address.'
+      )
+    }
+    return resolveZcashTransferFundingSource(address, params.fundingSource)
   }
 
   private validateSignMessageParam(message: unknown): asserts message is string {
