@@ -9,6 +9,8 @@ import {
   createInitialProductChainRegistry,
   getBundledInitialProductAssetDefinitions
 } from '../../../src/core/chains/registry/index.ts'
+import { filterAssetDefinitionsForChains } from '../../../src/core/chains/registry/asset-registry.ts'
+import { createFeatureGatedChainRegistry } from '../../../src/core/chains/registry/feature-gated-registry.ts'
 import { parseAssetPriceReadModel } from '../../../src/core/prices/index.ts'
 import { getAssetPriceSourceMappings } from '../../../src/core/prices/asset-market-mappings.ts'
 import {
@@ -902,4 +904,18 @@ test('portfolio fiat summary excludes non-zero assets with missing prices', () =
     metadata: { name: 'Custom Token', symbol: 'CUSTOM', decimals: 18 }
   }
   expect(hasRetryablePortfolioPriceGap({ assets: [customAsset] }, prices)).toBe(false)
+})
+
+test('a build without EVM chains maps prices without touching them', () => {
+  // The Zcash-only build gates the chain registry, as the background does at startup.
+  const chains = createFeatureGatedChainRegistry(createInitialProductChainRegistry('mainnet'), [
+    'chain.zcash'
+  ])
+  const assets = createAssetRegistry(
+    chains,
+    filterAssetDefinitionsForChains(getBundledInitialProductAssetDefinitions('mainnet'), chains)
+  )
+  const mappings = getAssetPriceSourceMappings('mainnet', assets)
+  expect(mappings.length).toBeGreaterThan(0)
+  expect(mappings.every(mapping => !mapping.assetId.startsWith('eip155:'))).toBe(true)
 })

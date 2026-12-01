@@ -368,7 +368,13 @@ test('upgrades the frozen v1.0.30 Golden Profile and remains idempotent after re
     const popup = await openExtensionPage(context, upgradedExtensionId, '?v1-golden-upgrade=1', {
       waitForReload: Boolean(v1ExtensionDir)
     })
-    expect(await popup.evaluate(() => chrome.runtime.getManifest().version)).toBe('2.0.0')
+    // The profile now runs the build under test, not v1.
+    const builtVersion = (
+      JSON.parse(readFileSync(path.join(extensionDir, 'manifest.json'), 'utf8')) as {
+        version: string
+      }
+    ).version
+    expect(await popup.evaluate(() => chrome.runtime.getManifest().version)).toBe(builtVersion)
     await waitForBackgroundWalletInitialization(popup)
 
     const retainedBeforeUnlock = await inspectRetainedV1Data(popup)
