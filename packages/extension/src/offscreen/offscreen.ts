@@ -1615,6 +1615,12 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
       .requestToWorker('wallet.prepareSyncBatch', { ...target, batchSize, refresh })
       .then(async result => {
         trySetupLogForwarding()
+        if (result === 'refresh-interrupted') {
+          assertWalletGeneration(walletId, generation)
+          markWalletDirty(walletId)
+          sendResponse({ result })
+          return
+        }
         if (result === 'rewound' || result === 'checkpoint-required') {
           try {
             if ((network !== 'mainnet' && network !== 'testnet') || journalWalletId !== walletId) {

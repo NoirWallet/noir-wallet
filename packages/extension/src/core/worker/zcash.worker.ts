@@ -1178,7 +1178,9 @@ self.addEventListener('message', async (event: MessageEvent<RPCRequest<any>>) =>
               refresh ?? true,
               controller.signal
             )
-            if (journalData === 'interrupted') return journalData
+            if (journalData === 'interrupted' || journalData === 'refresh-interrupted') {
+              return journalData
+            }
             subtreeRootsFresh.add(walletId)
             summaryGateClosed.delete(walletId)
             return journalData ?? null

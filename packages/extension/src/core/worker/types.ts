@@ -56,7 +56,7 @@ export type JournalSyncBatchResult =
   | SyncBatchStatus
   | 'checkpoint-failed'
 
-type SyncBatchStatus = 'interrupted' | 'checkpoint-required' | 'rewound' | null
+type SyncBatchStatus = 'interrupted' | 'refresh-interrupted' | 'checkpoint-required' | 'rewound' | null
 
 /**
  * A PCZT prepared for hardware signing. `full` keeps the prover-only data

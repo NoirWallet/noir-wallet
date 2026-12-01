@@ -852,7 +852,14 @@ export class WebWallet {
     batch_size: number | null | undefined,
     refresh: boolean,
     signal: AbortSignal
-  ): Promise<Uint8Array | 'interrupted' | 'checkpoint-required' | 'rewound' | undefined>
+  ): Promise<
+    | Uint8Array
+    | 'interrupted'
+    | 'refresh-interrupted'
+    | 'checkpoint-required'
+    | 'rewound'
+    | undefined
+  >
   /**
    * Optimized journal-aware sync: same as [`prepare_sync_batch`] but uses
    * External-only IVK scanning for contiguous forward ranges.
@@ -1606,11 +1613,11 @@ export interface InitOutput {
   readonly rustsecp256k1_v0_14_default_illegal_callback_fn: (a: number, b: number) => void
   readonly rustsecp256k1_v0_14_context_create: (a: number) => number
   readonly rustsecp256k1_v0_14_context_destroy: (a: number) => void
-  readonly __wasm_bindgen_func_elem_16698: (a: number, b: number, c: number, d: number) => void
-  readonly __wasm_bindgen_func_elem_16715: (a: number, b: number, c: number, d: number) => void
-  readonly __wasm_bindgen_func_elem_12600: (a: number, b: number, c: number) => void
-  readonly __wasm_bindgen_func_elem_16700: (a: number, b: number, c: number) => void
-  readonly __wasm_bindgen_func_elem_12523: (a: number, b: number) => void
+  readonly __wasm_bindgen_func_elem_16706: (a: number, b: number, c: number, d: number) => void
+  readonly __wasm_bindgen_func_elem_16723: (a: number, b: number, c: number, d: number) => void
+  readonly __wasm_bindgen_func_elem_12608: (a: number, b: number, c: number) => void
+  readonly __wasm_bindgen_func_elem_16708: (a: number, b: number, c: number) => void
+  readonly __wasm_bindgen_func_elem_12531: (a: number, b: number) => void
   readonly memory: WebAssembly.Memory
   readonly __wbindgen_export: (a: number, b: number) => number
   readonly __wbindgen_export2: (a: number, b: number, c: number, d: number) => number

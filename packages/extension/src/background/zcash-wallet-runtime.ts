@@ -4746,27 +4746,7 @@ export class BackgroundZcashWalletRuntime {
       await core.beginSyncSession()
       syncSessionActive = true
 
-      // Hoist the per-batch session setup (subtree roots, chain tip, transparent
-      // UTXOs) out of the loop. On success, batches run with refresh=false and
-      // skip those round-trips; on failure we fall back to per-batch refresh.
       let sessionSetupDone = false
-      try {
-        if (!options?.routine && !isAborted?.()) {
-          await core.syncSessionSetup()
-          sessionSetupDone = true
-        }
-      } catch (e) {
-        if (!isAborted?.()) {
-          logger.warn(
-            `syncSessionSetup failed, falling back to per-batch refresh: ${
-              (e as Error)?.message || e
-            }`,
-            syncWalletId,
-            syncAccountId,
-            e
-          )
-        }
-      }
       let batchesSinceRefresh = 0
       const REFRESH_EVERY_N = WALLET_CONFIG.SYNC.SESSION_SETUP_REFRESH_EVERY_N_BATCHES
 
@@ -4978,7 +4958,7 @@ export class BackgroundZcashWalletRuntime {
             aborted = true
             break
           }
-          if (preparedBatch === 'checkpoint-failed') {
+          if (preparedBatch === 'checkpoint-failed' || preparedBatch === 'refresh-interrupted') {
             hasScannedBatch = false
             snapshotFailed = true
             aborted = true
@@ -5024,6 +5004,7 @@ export class BackgroundZcashWalletRuntime {
             continue
           }
           batchResult = preparedBatch
+          if (refreshBatch) sessionSetupDone = true
           batchesSinceRefresh = refreshBatch ? 0 : batchesSinceRefresh + 1
           if (batchResult) {
             consecutiveRewinds = 0
@@ -5086,12 +5067,6 @@ export class BackgroundZcashWalletRuntime {
               logger.log('Reinitialized after RPC timeout', syncWalletId, syncAccountId)
               await core.beginSyncSession()
               sessionSetupDone = false
-              try {
-                await core.syncSessionSetup()
-                sessionSetupDone = true
-              } catch {
-                /* fall back to per-batch refresh */
-              }
             } catch (reinitErr: any) {
               logger.error(
                 `Reinit after timeout failed: ${reinitErr?.message}`,
