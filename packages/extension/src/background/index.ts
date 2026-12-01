@@ -162,6 +162,7 @@ import {
   withWalletSettingsLock
 } from '@/lib/wallet-settings-storage'
 import {
+  findChainEndpointOverride,
   getChainEndpointRuntimeKey,
   getActiveChainEndpointSettings,
   type ChainEndpointSettings
@@ -2412,12 +2413,20 @@ async function performSilentWasmInitialization(): Promise<void> {
     await backgroundZcashWalletRuntime.initialize()
     await walletCleanupCoordinator.resumePendingCleanup()
 
-    const initialRpcEndpointId = getPreferredRpcEndpointOption('zcash').id
+    const initialRpcEndpoint = getPreferredRpcEndpointOption('zcash')
     void refreshRpcEndpointRegistry()
-      .then(async preferences => {
-        if (preferences.zcash === initialRpcEndpointId) return
+      .then(async () => {
+        const endpoint = getPreferredRpcEndpointOption('zcash')
+        if (endpoint.id === initialRpcEndpoint.id && endpoint.url === initialRpcEndpoint.url) return
         await accountContextTransition.runActiveOperation(async () => {
-          await backgroundZcashWalletRuntime.applyRpcEndpointChange(preferences)
+          const override = findChainEndpointOverride(
+            getActiveChainEndpointSettings(),
+            getZcashChainId(DEFAULT_NETWORK)
+          )
+          if (override?.rpc) {
+            return
+          }
+          await backgroundZcashWalletRuntime.applyRpcEndpointChange()
           syncScheduler.onRequestSync()
         })
       })
@@ -6048,7 +6057,7 @@ const handleRuntimeMessage: Parameters<typeof chrome.runtime.onMessage.addListen
     waitForHydration()
       .then(() =>
         accountContextTransition.runActiveOperation(() =>
-          backgroundZcashWalletRuntime.applyRpcEndpointChange(message.preferences)
+          backgroundZcashWalletRuntime.applyRpcEndpointChange()
         )
       )
       .then(() => {

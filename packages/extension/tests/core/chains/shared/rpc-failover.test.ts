@@ -4,6 +4,8 @@ import {
   RPC_RECOVERY_COOLDOWN_MS,
   RPC_RECOVERY_PROBE_INTERVAL_MS,
   createRpcFailoverState,
+  recordRpcFailure,
+  resetRpcFailoverState,
   registerPreferredRpcProbe,
   registerRpcFailure,
   registerRpcSuccess
@@ -17,7 +19,6 @@ import {
   getRpcEndpointOptions,
   refreshRpcEndpointRegistry,
   setActiveRpcEndpointOverride,
-  setActiveRpcEndpointPreferences,
   syncActiveRpcEndpointPreferencesFromStorage
 } from '../../../../src/infrastructure/chains/rpc-endpoints'
 import {
@@ -25,7 +26,6 @@ import {
   getManagedRpcEndpointOptions,
   parseRpcRegistryDocument,
   probeRpcEndpoint,
-  selectPreferredRpcEndpoint,
   setActiveRpcRegistryDocument
 } from '../../../../src/infrastructure/chains/rpc-registry-client'
 import {
@@ -37,32 +37,12 @@ import {
 import { getBitcoinChainId } from '../../../../src/core/chains/registry'
 import { SOLANA_NETWORKS } from '../../../../src/config/networks'
 
-test('bundles one local Zcash endpoint before the registry is loaded', () => {
-  expect(getRpcEndpointOptions('zcash').map(option => option.id)).toEqual(['deltarpc-web-sg'])
-  expect(getNextRpcEndpointOption('zcash', 'deltarpc-web-sg', 'deltarpc-web-sg')).toBeUndefined()
-})
-
-test('uses the fastest RPC only when no valid persisted preference exists', async () => {
-  const endpoints = [
-    { id: 'primary', label: 'Primary', url: 'https://primary.example.com' },
-    { id: 'fast', label: 'Fast', url: 'https://fast.example.com' },
-    { id: 'slow', label: 'Slow', url: 'https://slow.example.com' }
-  ]
-  const latencies = new Map([
-    [endpoints[0].id, 300],
-    [endpoints[1].id, 80],
-    [endpoints[2].id, 140]
+test('bundles the primary Zcash endpoint and a fallback before the registry is loaded', () => {
+  expect(getRpcEndpointOptions('zcash').map(option => option.id)).toEqual([
+    'zec-rocks',
+    'deltarpc-web'
   ])
-  const probe = async (endpoint: (typeof endpoints)[number]) =>
-    latencies.get(endpoint.id) ?? Number.MAX_SAFE_INTEGER
-
-  await expect(selectPreferredRpcEndpoint(endpoints, undefined, probe)).resolves.toBe(endpoints[1])
-  await expect(selectPreferredRpcEndpoint(endpoints, endpoints[2].id, probe)).resolves.toBe(
-    endpoints[2]
-  )
-  await expect(selectPreferredRpcEndpoint(endpoints, 'removed-endpoint', probe)).resolves.toBe(
-    endpoints[1]
-  )
+  expect(getNextRpcEndpointOption('zcash', 'zec-rocks', 'zec-rocks')?.id).toBe('deltarpc-web')
 })
 
 test('validates the versioned multi-chain RPC registry at the extension boundary', () => {
@@ -380,7 +360,7 @@ test('changing the preferred endpoint discards stale failover state', () => {
   expect(registerRpcSuccess(stale, 'chainsafe')).toEqual(createRpcFailoverState('chainsafe'))
 })
 
-test('restores a Zcash selection from cache without rewriting it on registry failure', async () => {
+test('starts Zcash Auto at the first registry entry and only uses a backup after failure', async () => {
   const originalEndpoints = getRpcEndpointOptions('zcash')
   const cachedRegistry = parseRpcRegistryDocument({
     version: 1,
@@ -404,11 +384,13 @@ test('restores a Zcash selection from cache without rewriting it on registry fai
   expect(cachedRegistry).not.toBeNull()
   if (!cachedRegistry) return
   const storedSettings = {
-    state: { rpcEndpointPreferences: { zcash: 'preferred' } },
+    state: { rpcEndpointPreferences: { zcash: 'fallback' } },
     version: 0
   }
   const writes: unknown[] = []
   let cachedValue: unknown = cachedRegistry
+  let refreshedValue: typeof cachedRegistry | undefined
+  const registryRequests: string[] = []
   const originalChrome = globalThis.chrome
   const originalFetch = globalThis.fetch
   globalThis.chrome = {
@@ -424,7 +406,9 @@ test('restores a Zcash selection from cache without rewriting it on registry fai
       }
     }
   } as typeof chrome
-  globalThis.fetch = async () => {
+  globalThis.fetch = async input => {
+    registryRequests.push(String(input))
+    if (refreshedValue) return Response.json(refreshedValue)
     throw new Error('Registry offline')
   }
 
@@ -437,7 +421,7 @@ test('restores a Zcash selection from cache without rewriting it on registry fai
       }))
     })
     await expect(syncActiveRpcEndpointPreferencesFromStorage()).resolves.toEqual({
-      zcash: 'preferred'
+      zcash: 'fallback'
     })
     expect(getPreferredRpcEndpointOption('zcash').id).toBe('fallback')
     expect(getRpcEndpointOptions('zcash').map(option => option.id)).toEqual(['fallback'])
@@ -452,17 +436,34 @@ test('restores a Zcash selection from cache without rewriting it on registry fai
       'preferred',
       'fallback'
     ])
-    setActiveRpcEndpointOverride('zcash', 'fallback')
+    await expect(ensureRpcEndpointPreferencesLoaded()).resolves.toEqual({ zcash: 'preferred' })
+    expect(getActiveRpcEndpointOption('zcash').id).toBe('preferred')
+    await expect(recordRpcFailure()).resolves.toEqual({
+      reason: 'failover',
+      fromEndpointId: 'preferred',
+      toEndpointId: 'fallback'
+    })
     expect(getActiveRpcEndpointOption('zcash').id).toBe('fallback')
-    setActiveRpcEndpointOverride('zcash')
+    await resetRpcFailoverState()
     expect(getActiveRpcEndpointOption('zcash').id).toBe('preferred')
     await expect(refreshRpcEndpointRegistry()).resolves.toEqual({ zcash: 'preferred' })
     expect(writes).toEqual([{ rpc_registry_refresh_v1: { attemptAt: expect.any(Number) } }])
-    expect(storedSettings.state.rpcEndpointPreferences).toEqual({ zcash: 'preferred' })
+    expect(registryRequests).toHaveLength(1)
+    expect(registryRequests[0]).toContain('/v1/rpc-endpoints')
 
-    setActiveRpcEndpointPreferences({ zcash: 'fallback' })
-    await expect(ensureRpcEndpointPreferencesLoaded()).resolves.toEqual({ zcash: 'fallback' })
-    setActiveRpcEndpointPreferences({ zcash: 'preferred' })
+    refreshedValue = {
+      ...cachedRegistry,
+      chains: cachedRegistry.chains.map(chain => ({
+        ...chain,
+        endpoints: chain.endpoints.toReversed()
+      }))
+    }
+    await expect(refreshRpcEndpointRegistry()).resolves.toEqual({ zcash: 'fallback' })
+    expect(getActiveRpcEndpointOption('zcash').id).toBe('fallback')
+    expect(registryRequests).toHaveLength(2)
+    expect(writes).not.toContainEqual(
+      expect.objectContaining({ wallet_settings: expect.anything() })
+    )
 
     cachedValue = parseRpcRegistryDocument({
       ...cachedRegistry,
@@ -481,7 +482,7 @@ test('restores a Zcash selection from cache without rewriting it on registry fai
     }
     await syncActiveRpcEndpointPreferencesFromStorage()
     setActiveRpcEndpointOverride('zcash')
-    setActiveRpcEndpointPreferences()
+    await resetRpcFailoverState()
     setActiveRpcRegistryDocument(null)
     globalThis.fetch = originalFetch
     if (originalChrome === undefined) delete globalThis.chrome

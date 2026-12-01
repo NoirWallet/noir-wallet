@@ -71,9 +71,7 @@ import {
 import { getNetworkConfig, DEFAULT_NETWORK } from '@/lib/runtime-network'
 import {
   ensureRpcEndpointPreferencesLoaded,
-  setActiveRpcEndpointPreferences,
-  syncActiveRpcEndpointPreferencesFromStorage,
-  type RpcEndpointPreferences
+  syncActiveRpcEndpointPreferencesFromStorage
 } from '@/infrastructure/chains/rpc-endpoints'
 import {
   ensureRpcFailoverStateLoaded,
@@ -262,6 +260,7 @@ type WalletSummaryCacheEntry = {
   latestHeight: number
   summary: Awaited<ReturnType<ZcashWalletCore['getWalletSummary']>>
   fetchedAt: number
+  networkTipError?: Error
 }
 
 function wasmTxidToHex(txid: number[]): string {
@@ -961,6 +960,10 @@ export class BackgroundZcashWalletRuntime {
     options?.signal?.throwIfAborted()
     const latestHeight =
       latestResult.status === 'fulfilled' ? latestResult.value : (cached?.latestHeight ?? 0)
+    const networkTipError =
+      latestResult.status === 'rejected'
+        ? new Error('Failed to resolve chain height from network', { cause: latestResult.reason })
+        : undefined
     const summary =
       summaryResult.status === 'fulfilled' ? summaryResult.value : (cached?.summary ?? null)
     const summaryError =
@@ -976,7 +979,7 @@ export class BackgroundZcashWalletRuntime {
       fetchedAt: Date.now()
     }
     this.walletSummaryCache.set(walletId, entry)
-    return summaryError ? { ...entry, summaryError } : entry
+    return { ...entry, summaryError, networkTipError }
   }
 
   private async readSyncProgressFromWasm(
@@ -988,6 +991,7 @@ export class BackgroundZcashWalletRuntime {
     chainTip: number
     summary: WalletSummaryCacheEntry['summary']
     dirty: boolean
+    networkTipError?: Error
   }> {
     if (options?.forSyncDecision) {
       this.clearWalletSummaryCache(walletId)
@@ -1007,7 +1011,7 @@ export class BackgroundZcashWalletRuntime {
         walletId
       )
     }
-    return { fullyScanned, chainTip, summary, dirty }
+    return { fullyScanned, chainTip, summary, dirty, networkTipError: entry.networkTipError }
   }
 
   private mergeWasmScannedHeight(previousHeight: number, wasmHeight: number): number {
@@ -4121,12 +4125,8 @@ export class BackgroundZcashWalletRuntime {
    * Wallet data (persisted DB, accounts, sync state) is preserved —
    * only the gRPC connection target changes.
    */
-  async applyRpcEndpointChange(preferences?: Partial<RpcEndpointPreferences>): Promise<void> {
-    if (preferences) {
-      setActiveRpcEndpointPreferences(preferences)
-    } else {
-      await syncActiveRpcEndpointPreferencesFromStorage()
-    }
+  async applyRpcEndpointChange(): Promise<void> {
+    await syncActiveRpcEndpointPreferencesFromStorage()
     await resetRpcFailoverState()
     await this.reloadWalletRuntimesForRpc('manual')
   }
@@ -4368,6 +4368,7 @@ export class BackgroundZcashWalletRuntime {
           signal: options?.signal
         })
         if (isAborted?.() || options?.signal?.aborted) return abortBeforeScan()
+        if (wasmProgress.networkTipError) throw wasmProgress.networkTipError
         latestHeight = wasmProgress.chainTip
         fullyScannedHeight = wasmProgress.fullyScanned
 
