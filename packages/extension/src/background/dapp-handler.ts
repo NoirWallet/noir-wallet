@@ -1345,26 +1345,26 @@ export class DAppHandler {
         }
 
         const walletCore = await backgroundZcashWalletRuntime.getWalletCore(walletId, accountId)
-        if (fundingSource === 'transparent') {
-          await prepareTransparentSpend(walletCore, txParams.amount, approvedAccountIndex)
+        const approvedFeeZats = String(approvedFee.feeZats)
+        const transparentSpend = fundingSource === 'transparent' ? { approvedFeeZats } : undefined
+        if (!transparentSpend) {
+          const feeEstimate = await walletCore.estimateTransferFee(
+            params.to,
+            params.amount,
+            params.memo,
+            approvedFee.marginalFeeZats,
+            fundingSource,
+            undefined,
+            approvedFee.feeQuoteId
+          )
+          if (
+            feeEstimate.feeQuote.id !== approvedFee.feeQuoteId ||
+            feeEstimate.feeZats !== approvedFeeZats
+          ) {
+            throw new Error('Network fee changed. Review the transaction again.')
+          }
         }
-
-        const feeEstimate = await walletCore.estimateTransferFee(
-          params.to,
-          params.amount,
-          params.memo,
-          approvedFee.marginalFeeZats,
-          fundingSource,
-          undefined,
-          approvedFee.feeQuoteId
-        )
-        if (
-          feeEstimate.feeQuote.id !== approvedFee.feeQuoteId ||
-          feeEstimate.feeZats !== String(approvedFee.feeZats)
-        ) {
-          throw new Error('Network fee changed. Review the transaction again.')
-        }
-        const feeZec = formatBaseUnitDecimalAmount(feeEstimate.feeZats, ZEC_DECIMALS)
+        const feeZec = formatBaseUnitDecimalAmount(approvedFeeZats, ZEC_DECIMALS)
 
         const tx = await transactionRecorder.addTransaction({
           accountKey,
@@ -1388,7 +1388,9 @@ export class DAppHandler {
         const transferResult = await walletCore.sendTransaction(
           txParams,
           undefined,
-          approvedAccountIndex
+          approvedAccountIndex,
+          undefined,
+          transparentSpend
         )
         const { txHash: hash, txHashes } = requireSuccessfulTransfer(transferResult)
         broadcastHash = hash
