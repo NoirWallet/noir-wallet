@@ -7,46 +7,30 @@ import {
 } from './alert-state'
 import { getRpcTargets, probeAllTargets } from './probes'
 import { sendSlackNotification } from './slack'
-import { resultKey, type ProbeResult } from './types'
+import type { ProbeResult } from './types'
 import { handleRegistryRequest } from './api'
-import { RPC_REGISTRY } from './registry'
-import {
-  updateEndpointQuarantine,
-  type EndpointAvailabilityChange,
-  type EndpointQuarantine
-} from './endpoint-availability'
 
 const STORAGE_KEY = 'monitor-snapshot-v2'
-const QUARANTINE_KEY = 'endpoint-quarantine-v1'
 const COORDINATOR_NAME = 'rpc-registry'
-const SCHEDULE_INTERVAL_MS = 5 * 60_000
-const ROTATION_SIZE = 2
-const SLOTS_PER_HOUR = 12
 
 interface Env {
   SLACK_WEBHOOK_URL: string
-  ZCASH_RPC_AUTO_DELIST: string
   MONITOR_COORDINATOR: DurableObjectNamespace<MonitorCoordinator>
 }
 
 export interface MonitorRunSummary {
   checkedAt: string
   results: ProbeResult[]
-  availabilityChanges: EndpointAvailabilityChange[]
   notificationErrors: string[]
 }
 
 export class MonitorCoordinator extends DurableObject<Env> {
-  private inFlight?: Promise<MonitorRunSummary | undefined>
+  private inFlight?: Promise<MonitorRunSummary>
 
-  async getQuarantine(): Promise<EndpointQuarantine> {
-    return (await this.ctx.storage.get<EndpointQuarantine>(QUARANTINE_KEY)) ?? {}
-  }
-
-  run(scheduledTime: number): Promise<MonitorRunSummary | undefined> {
+  run(): Promise<MonitorRunSummary> {
     if (this.inFlight) return this.inFlight
 
-    const run = this.execute(scheduledTime)
+    const run = this.execute()
     this.inFlight = run
     const clearInFlight = () => {
       if (this.inFlight === run) this.inFlight = undefined
@@ -55,33 +39,16 @@ export class MonitorCoordinator extends DurableObject<Env> {
     return run
   }
 
-  private async execute(scheduledTime: number): Promise<MonitorRunSummary | undefined> {
-    const stored = await this.ctx.storage.get<unknown>(STORAGE_KEY)
-    const previous = parseStoredSnapshot(stored)
-    if (previous.lastScheduledTime !== undefined && previous.lastScheduledTime >= scheduledTime)
-      return
-
+  private async execute(): Promise<MonitorRunSummary> {
     const checkedAt = Date.now()
     const targets = getRpcTargets()
-    const slot = Math.floor(scheduledTime / SCHEDULE_INTERVAL_MS)
-    const cohort = slot % ROTATION_SIZE
-    const fullHistory = slot % SLOTS_PER_HOUR < ROTATION_SIZE
-    const results = await probeAllTargets(
-      targets.filter((_, index) => index % ROTATION_SIZE === cohort),
-      undefined,
-      undefined,
-      fullHistory
-    )
-    const transition = advanceMonitorState(previous, results, checkedAt)
+    const results = await probeAllTargets(targets)
+    const stored = await this.ctx.storage.get<unknown>(STORAGE_KEY)
+    const transition = advanceMonitorState(parseStoredSnapshot(stored), results, checkedAt)
     let snapshot: MonitorSnapshot = transition.snapshot
-    snapshot.lastScheduledTime = scheduledTime
     const notificationErrors: string[] = []
-    const { quarantine, changes: availabilityChanges } =
-      this.env.ZCASH_RPC_AUTO_DELIST === 'true'
-        ? updateEndpointQuarantine(RPC_REGISTRY, await this.getQuarantine(), snapshot, results)
-        : { quarantine: {}, changes: [] }
 
-    await this.ctx.storage.put({ [STORAGE_KEY]: snapshot, [QUARANTINE_KEY]: quarantine })
+    await this.ctx.storage.put(STORAGE_KEY, snapshot)
 
     for (const notification of transition.notifications) {
       try {
@@ -95,7 +62,7 @@ export class MonitorCoordinator extends DurableObject<Env> {
           JSON.stringify({
             event: 'slack_notification_failed',
             kind: notification.kind,
-            checks: notification.items.map(resultKey),
+            checks: notification.items.map(item => `${item.targetId}:${item.check}`),
             error: message
           })
         )
@@ -104,9 +71,7 @@ export class MonitorCoordinator extends DurableObject<Env> {
 
     const summary = {
       checkedAt: new Date(checkedAt).toISOString(),
-      fullHistory,
       results,
-      availabilityChanges,
       notificationErrors
     }
     console.log(JSON.stringify({ event: 'rpc_monitor_run', ...summary }))
@@ -115,17 +80,13 @@ export class MonitorCoordinator extends DurableObject<Env> {
 }
 
 export default {
-  fetch(request, env): Promise<Response> {
-    return handleRegistryRequest(
-      request,
-      env.ZCASH_RPC_AUTO_DELIST === 'true'
-        ? () => env.MONITOR_COORDINATOR.getByName(COORDINATOR_NAME).getQuarantine()
-        : undefined
-    )
+  fetch(request): Response {
+    return handleRegistryRequest(request)
   },
-  scheduled(controller, env, ctx): void {
-    const stub = env.MONITOR_COORDINATOR.getByName(COORDINATOR_NAME)
-    ctx.waitUntil(stub.run(controller.scheduledTime).then(() => undefined))
+  scheduled(_controller, env, ctx): void {
+    const id = env.MONITOR_COORDINATOR.idFromName(COORDINATOR_NAME)
+    const stub = env.MONITOR_COORDINATOR.get(id)
+    ctx.waitUntil(stub.run().then(() => undefined))
   }
 } satisfies ExportedHandler<Env>
 

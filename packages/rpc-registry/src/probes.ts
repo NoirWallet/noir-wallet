@@ -2,27 +2,15 @@ import {
   decodeBlockHeight,
   encodeBlockRangeRequest,
   encodeGrpcWebRequest,
-  encodeSubtreeRootsRequest,
-  parseGrpcWebResponse,
-  validateSubtreeRoot
+  encodeIronwoodSubtreeRootsRequest,
+  parseGrpcWebResponse
 } from './grpc-web'
-import {
-  SUBTREE_POOLS,
-  type CheckName,
-  type ProbeAttempt,
-  type ProbeResult,
-  type RpcTarget,
-  type SubtreePool
-} from './types'
+import type { CheckName, ProbeResult, RpcTarget } from './types'
 import { getMonitorTargets } from './registry'
 
 const SERVICE_PATH = '/cash.z.wallet.sdk.rpc.CompactTxStreamer/'
 const MAX_RESPONSE_BYTES = 8 * 1024 * 1024
 const FAILURE_RETRY_COUNT = 2
-const TARGET_CONCURRENCY = 5
-const SUBTREE_SAMPLE_SIZE = 4
-const MAINNET_HISTORY_FLOOR = { sapling: 1_000, orchard: 700 }
-const RPC_REQUEST_BUDGET = 45
 
 const CHECK_TIMEOUTS: Record<CheckName, number> = {
   GetLatestBlock: 8_000,
@@ -35,6 +23,10 @@ export type FetchFunction = (input: RequestInfo | URL, init?: RequestInit) => Pr
 interface RpcResponse {
   dataFrames: Uint8Array[]
 }
+
+type CheckRunner = (operation: () => Promise<ProbeResult>) => Promise<ProbeResult>
+
+const runImmediately: CheckRunner = operation => operation()
 
 export interface ProbeTimeouts {
   GetLatestBlock: number
@@ -52,53 +44,49 @@ export function getRpcTargets(): RpcTarget[] {
 export async function probeAllTargets(
   targets: RpcTarget[],
   fetchFunction: FetchFunction = fetch,
-  timeouts: ProbeTimeouts = CHECK_TIMEOUTS,
-  fullHistory = false
+  timeouts: ProbeTimeouts = CHECK_TIMEOUTS
 ): Promise<ProbeResult[]> {
-  const results: ProbeResult[][] = []
-  let nextIndex = 0
-  let retrySlots = RPC_REQUEST_BUDGET - targets.length * (2 + SUBTREE_POOLS.length)
-  const reserveRetry = () => {
-    if (retrySlots <= 0) return false
-    retrySlots -= 1
-    return true
-  }
-  await Promise.all(
-    Array.from({ length: Math.min(TARGET_CONCURRENCY, targets.length) }, async () => {
-      while (nextIndex < targets.length) {
-        const index = nextIndex++
-        results[index] = await probeTarget(targets[index], fetchFunction, timeouts, {
-          reserveRetry,
-          fullHistory
-        })
-      }
+  const runSubtreeCheck = createSerialCheckRunner()
+  const targetResults = await Promise.all(
+    targets.map(target => probeTarget(target, fetchFunction, timeouts, runSubtreeCheck))
+  )
+  const targetsById = new Map(targets.map(target => [`${target.chainId}:${target.id}`, target]))
+
+  return Promise.all(
+    targetResults.flat().map(result => {
+      if (result.outcome !== 'failure') return result
+      const target = targetsById.get(`${result.chainId}:${result.targetId}`)
+      if (!target) throw new Error(`Missing RPC target for ${result.chainId}:${result.targetId}`)
+      return confirmFailure(target, result, fetchFunction, timeouts, runSubtreeCheck)
     })
   )
-  return results.flat()
 }
 
 export async function probeTarget(
   target: RpcTarget,
   fetchFunction: FetchFunction = fetch,
   timeouts: ProbeTimeouts = CHECK_TIMEOUTS,
-  {
-    reserveRetry = () => false,
-    fullHistory = false
-  }: {
-    reserveRetry?: () => boolean
-    fullHistory?: boolean
-  } = {}
+  runSubtreeCheck: CheckRunner = runImmediately
 ): Promise<ProbeResult[]> {
-  const check = (method: CheckName, height?: number, pool?: SubtreePool) =>
-    runWithRetries(
-      () => probeCheck(target, method, height, fetchFunction, timeouts, pool, fullHistory),
-      reserveRetry
-    )
-  const latest = await check('GetLatestBlock')
+  const subtreePromise = probeCheck(
+    target,
+    'GetSubtreeRoots',
+    undefined,
+    fetchFunction,
+    timeouts,
+    runSubtreeCheck
+  )
+  const latest = await probeCheck(target, 'GetLatestBlock', undefined, fetchFunction, timeouts)
 
   let blockRange: ProbeResult
   if (latest.outcome === 'success' && latest.observedHeight !== undefined) {
-    blockRange = await check('GetBlockRange', latest.observedHeight)
+    blockRange = await probeCheck(
+      target,
+      'GetBlockRange',
+      latest.observedHeight,
+      fetchFunction,
+      timeouts
+    )
   } else {
     blockRange = {
       chainId: target.chainId,
@@ -114,27 +102,40 @@ export async function probeTarget(
     }
   }
 
-  const results = [latest, blockRange]
-  for (const pool of SUBTREE_POOLS) {
-    results.push(await check('GetSubtreeRoots', latest.observedHeight, pool))
+  const subtree = await subtreePromise
+  if (latest.observedHeight !== undefined) {
+    subtree.observedHeight = latest.observedHeight
   }
-  return results
+
+  return [latest, blockRange, subtree]
 }
 
-async function runWithRetries(
-  operation: () => Promise<ProbeResult>,
-  reserveRetry: () => boolean
+async function confirmFailure(
+  target: RpcTarget,
+  initial: ProbeResult,
+  fetchFunction: FetchFunction,
+  timeouts: ProbeTimeouts,
+  runSubtreeCheck: CheckRunner
 ): Promise<ProbeResult> {
-  const attemptDetails: ProbeAttempt[] = []
-  let result = await operation()
-  while (result.outcome !== 'skipped') {
-    const { outcome, elapsedMs, error } = result
-    attemptDetails.push({ outcome, elapsedMs, ...(error === undefined ? {} : { error }) })
-    if (outcome === 'success' || attemptDetails.length > FAILURE_RETRY_COUNT || !reserveRetry())
-      break
-    result = await operation()
+  let elapsedMs = initial.elapsedMs
+  let latest = initial
+
+  for (let retry = 0; retry < FAILURE_RETRY_COUNT; retry += 1) {
+    latest = await probeCheck(
+      target,
+      initial.check,
+      initial.observedHeight,
+      fetchFunction,
+      timeouts,
+      runSubtreeCheck
+    )
+    elapsedMs += latest.elapsedMs
+    if (latest.outcome === 'success') {
+      return { ...latest, attempts: retry + 2, elapsedMs }
+    }
   }
-  return { ...result, attempts: attemptDetails.length, attemptDetails }
+
+  return { ...latest, attempts: FAILURE_RETRY_COUNT + 1, elapsedMs }
 }
 
 async function probeCheck(
@@ -143,8 +144,7 @@ async function probeCheck(
   observedHeight: number | undefined,
   fetchFunction: FetchFunction,
   timeouts: ProbeTimeouts,
-  pool?: SubtreePool,
-  fullHistory = false
+  runSubtreeCheck: CheckRunner = runImmediately
 ): Promise<ProbeResult> {
   if (check === 'GetLatestBlock') {
     return runCheck(target, check, async () => {
@@ -184,38 +184,32 @@ async function probeCheck(
     return result
   }
 
-  if (!pool) throw new Error('GetSubtreeRoots requires a shielded pool')
-  const checkFullHistory = fullHistory && pool !== 'ironwood'
-  const sampleSize = target.network === 'testnet' && pool === 'orchard' ? 3 : SUBTREE_SAMPLE_SIZE
-  const minRoots =
-    pool === 'ironwood'
-      ? 0
-      : checkFullHistory && target.network === 'mainnet'
-        ? MAINNET_HISTORY_FLOOR[pool]
-        : sampleSize
-  const maxEntries = checkFullHistory ? 0 : sampleSize
-  let rootCount: number | undefined
-  const result = await runCheck(target, check, async () => {
-    const { dataFrames } = await requestRpc(
-      target,
-      check,
-      encodeSubtreeRootsRequest(pool, maxEntries),
-      timeouts[check],
-      fetchFunction
-    )
-    rootCount = dataFrames.length
-    if (rootCount < minRoots || (maxEntries > 0 && rootCount > maxEntries)) {
-      const expected = checkFullHistory
-        ? `at least ${minRoots}`
-        : minRoots === 0
-          ? `at most ${maxEntries}`
-          : `${minRoots}`
-      throw new Error(`Expected ${expected} ${pool} subtree roots, received ${rootCount}`)
-    }
-    dataFrames.forEach(validateSubtreeRoot)
-  })
+  const result = await runSubtreeCheck(() =>
+    runCheck(target, check, async () => {
+      await requestRpc(
+        target,
+        check,
+        encodeIronwoodSubtreeRootsRequest(),
+        timeouts[check],
+        fetchFunction
+      )
+    })
+  )
   if (observedHeight !== undefined) result.observedHeight = observedHeight
-  return { ...result, pool, rootCount, ...(checkFullHistory ? { fullHistory: true } : {}) }
+  return result
+}
+
+function createSerialCheckRunner(): CheckRunner {
+  let tail: Promise<void> = Promise.resolve()
+
+  return operation => {
+    const result = tail.then(operation, operation)
+    tail = result.then(
+      () => undefined,
+      () => undefined
+    )
+    return result
+  }
 }
 
 async function requestRpc(
@@ -240,12 +234,10 @@ async function requestRpc(
     })
 
     if (response.status !== 200) {
-      void response.body?.cancel().catch(() => {})
       throw new Error(`HTTP ${response.status}`)
     }
     const contentType = response.headers.get('content-type')?.toLowerCase() ?? ''
     if (!/^application\/grpc-web(?:\+proto)?(?:;|$)/.test(contentType)) {
-      void response.body?.cancel().catch(() => {})
       throw new Error(`Unexpected content type: ${contentType || 'missing'}`)
     }
 

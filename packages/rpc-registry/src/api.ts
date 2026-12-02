@@ -1,16 +1,12 @@
 import { RPC_REGISTRY, ZCASH_RPC_REGISTRY } from './registry'
 import { ZERO_INDEXER_REGISTRY } from './zero-indexer-registry'
 import { DAPP_REGISTRY } from './dapp-registry'
-import { publishRpcRegistry, type EndpointQuarantine } from './endpoint-availability'
 
 const REGISTRY_PATH = '/v1/rpc-endpoints'
 const ZERO_INDEXER_PATH = '/v1/zero-indexer-endpoints'
 const DAPP_PATH = '/v1/dapps'
 
-export async function handleRegistryRequest(
-  request: Request,
-  loadQuarantine?: () => Promise<EndpointQuarantine>
-): Promise<Response> {
+export function handleRegistryRequest(request: Request): Response {
   const url = new URL(request.url)
   if (
     request.method === 'OPTIONS' &&
@@ -37,23 +33,15 @@ export async function handleRegistryRequest(
 
   const registry =
     url.searchParams.get('scope') === 'multichain' ? RPC_REGISTRY : ZCASH_RPC_REGISTRY
-  const headers = registryHeaders(true)
-  if (!loadQuarantine) return Response.json(registry, { headers })
-  try {
-    return Response.json(publishRpcRegistry(registry, await loadQuarantine()), { headers })
-  } catch {
-    return Response.json({ error: 'RPC registry unavailable' }, { status: 503, headers })
-  }
+  return Response.json(registry, { headers: registryHeaders() })
 }
 
-function registryHeaders(dynamic = false): HeadersInit {
+function registryHeaders(): HeadersInit {
   return {
     'access-control-allow-origin': '*',
     'access-control-allow-methods': 'GET, OPTIONS',
-    'cache-control': dynamic ? 'no-store' : 'public, max-age=300, stale-while-revalidate=3600',
-    'cloudflare-cdn-cache-control': dynamic
-      ? 'no-store'
-      : 'public, max-age=3600, stale-while-revalidate=86400',
+    'cache-control': 'public, max-age=300, stale-while-revalidate=3600',
+    'cloudflare-cdn-cache-control': 'public, max-age=3600, stale-while-revalidate=86400',
     'content-type': 'application/json; charset=utf-8',
     'x-content-type-options': 'nosniff'
   }

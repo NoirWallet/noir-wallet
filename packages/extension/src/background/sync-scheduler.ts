@@ -60,7 +60,6 @@ export class SyncScheduler {
   private cancelledPreflightWalletIds = new Set<string>()
   private preflightWalletIds = new Set<string>()
   private activeSyncPromises = new Map<string, Promise<SyncOutcome['status']>>()
-  private readonly activeSyncIdleWaiters = new Set<() => void>()
   private checkpointQueue: Array<{
     walletId: string
     execute: (signal: AbortSignal) => Promise<void>
@@ -303,30 +302,18 @@ export class SyncScheduler {
   }
 
   async waitForActiveSyncIdle(timeoutMs: number): Promise<boolean> {
-    if (this.isActiveSyncIdle()) return true
-    return new Promise(resolve => {
-      const onIdle = () => finish(true)
-      const timer = setTimeout(() => {
-        logger.warn('Timed out waiting for active sync to idle')
-        finish(false)
-      }, timeoutMs)
-      const finish = (idle: boolean) => {
-        clearTimeout(timer)
-        this.activeSyncIdleWaiters.delete(onIdle)
-        resolve(idle)
-      }
-      this.activeSyncIdleWaiters.add(onIdle)
-    })
-  }
-
-  private isActiveSyncIdle(): boolean {
-    return !this.running && this.activeCheckpointWalletId === null && !this.activeSyncPromises.size
-  }
-
-  private notifyActiveSyncIdle(): void {
-    if (this.isActiveSyncIdle()) {
-      for (const onIdle of this.activeSyncIdleWaiters) onIdle()
+    const deadline = Date.now() + timeoutMs
+    while (Date.now() < deadline) {
+      if (
+        this.activeSyncPromises.size === 0 &&
+        !this.running &&
+        this.activeCheckpointWalletId === null
+      )
+        return true
+      await sleep(200)
     }
+    logger.warn('Timed out waiting for active sync to idle before tx')
+    return false
   }
 
   async waitForWalletSyncIdle(walletId: string, timeoutMs: number): Promise<boolean> {
@@ -514,7 +501,6 @@ export class SyncScheduler {
         this.activeCheckpointAbort = null
         this.dispatchNext()
         this.reconsiderYieldedRoutine()
-        this.notifyActiveSyncIdle()
       })
       return
     }
@@ -713,6 +699,8 @@ export class SyncScheduler {
           if (!ready) {
             if (routine) return
             logger.warn('Wallet not ready yet, scheduling sync retry', syncTarget)
+            this.running = false
+            chrome.alarms.clear(SYNC_KEEPALIVE_ALARM)
             setTimeout(() => this.scheduleRun(), WALLET_CONFIG.SYNC.INIT_RETRY_DELAY_MS)
             return
           }
@@ -763,7 +751,6 @@ export class SyncScheduler {
       chrome.alarms.clear(SYNC_KEEPALIVE_ALARM)
       this.dispatchNext()
       this.reconsiderYieldedRoutine()
-      this.notifyActiveSyncIdle()
     }
   }
 
@@ -847,7 +834,6 @@ export class SyncScheduler {
       if (this.syncAbortControllers.get(key) === abortController) {
         this.syncAbortControllers.delete(key)
       }
-      this.notifyActiveSyncIdle()
     })
 
     this.activeSyncPromises.set(key, promise)

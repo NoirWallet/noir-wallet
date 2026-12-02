@@ -13,9 +13,6 @@
   "cache": {
     "enabled": true
   },
-  "vars": {
-    "ZCASH_RPC_AUTO_DELIST": "false"
-  },
   "triggers": {
     "crons": ["*/5 * * * *"]
   },
