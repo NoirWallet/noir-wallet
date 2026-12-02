@@ -60,6 +60,10 @@ function pingKey(chain: RpcEndpointChain, optionId: string): string {
   return `${chain}:${optionId}`
 }
 
+function showRpcValidationFailure(message: string) {
+  toast.error('RPC Validation Failed', message)
+}
+
 function CustomRpcSection({
   endpoints,
   selectedUrl,
@@ -137,6 +141,7 @@ export function RpcEndpoint({ chainId }: { readonly chainId: string }) {
   const [url, setUrl] = useState('')
   const [customName, setCustomName] = useState('')
   const [adding, setAdding] = useState(false)
+  const [addError, setAddError] = useState<string | null>(null)
   const [deleteTarget, setDeleteTarget] = useState<{
     readonly chainId: string
     readonly rpc: CustomChainRpcEndpoint
@@ -322,30 +327,28 @@ export function RpcEndpoint({ chainId }: { readonly chainId: string }) {
     setOpeningChainId(null)
     setUrl('')
     setCustomName('')
+    setAddError(null)
     setAdding(add)
     setEditing(option)
   }
 
   const saveSettings = async (
-    next: ChainEndpointSettings,
-    expectedSettings: ChainEndpointSettings
+    getNextSettings: () => ChainEndpointSettings,
+    onError = showRpcValidationFailure
   ): Promise<boolean> => {
     if (saving) return false
     const operation = ++settingsOperation.current
     setOpeningChainId(null)
     setSaving(true)
     try {
-      const saved = await chainEndpointSettingsClient.apply(next, expectedSettings)
+      const saved = await chainEndpointSettingsClient.apply(getNextSettings(), settings)
       if (operation !== settingsOperation.current) return false
       setCurrentSettings(saved)
       setSettings(saved)
       return true
     } catch (error) {
       if (operation !== settingsOperation.current) return false
-      toast.error(
-        'RPC Validation Failed',
-        error instanceof Error ? error.message : 'The endpoint could not be verified.'
-      )
+      onError(error instanceof Error ? error.message : 'The endpoint could not be verified.')
       return false
     } finally {
       if (operation === settingsOperation.current) setSaving(false)
@@ -354,28 +357,28 @@ export function RpcEndpoint({ chainId }: { readonly chainId: string }) {
 
   const apply = async (customUrl?: string) => {
     if (!editing || saving) return
-    try {
-      const next = buildRpcSelectionSettings(settings, editing, customUrl, customName, adding)
-      if (!(await saveSettings(next, settings))) return
-      toast.success(
-        customUrl === undefined ? 'Auto RPC Enabled' : 'RPC Saved',
-        customUrl === undefined
-          ? `${editing.label} will use available managed endpoints.`
-          : `${editing.label} will prefer the selected endpoint.`
-      )
-      setEditing(null)
-    } catch (error) {
-      toast.error(
-        'RPC Validation Failed',
-        error instanceof Error ? error.message : 'The endpoint could not be verified.'
-      )
-    }
+    setAddError(null)
+    const saved = await saveSettings(
+      () => buildRpcSelectionSettings(settings, editing, customUrl, customName, adding),
+      adding ? setAddError : showRpcValidationFailure
+    )
+    if (!saved) return
+    toast.success(
+      customUrl === undefined ? 'Auto RPC Enabled' : 'RPC Saved',
+      customUrl === undefined
+        ? `${editing.label} will use available managed endpoints.`
+        : `${editing.label} will prefer the selected endpoint.`
+    )
+    setEditing(null)
   }
 
   const remove = async () => {
     if (!deleteTarget || saving) return
-    const next = withoutSavedChainRpcEndpoint(settings, deleteTarget.chainId, deleteTarget.rpc.url)
-    if (await saveSettings(next, settings)) {
+    if (
+      await saveSettings(() =>
+        withoutSavedChainRpcEndpoint(settings, deleteTarget.chainId, deleteTarget.rpc.url)
+      )
+    ) {
       toast.success('Custom RPC Removed')
       setDeleteTarget(null)
     }
@@ -384,9 +387,8 @@ export function RpcEndpoint({ chainId }: { readonly chainId: string }) {
   const selectZcashCustom = async (rpc: CustomChainRpcEndpoint) => {
     if (saving || applyingKey) return
     if (
-      await saveSettings(
-        buildRpcSelectionSettings(settings, zcashOption, rpc.url, rpc.label, true),
-        settings
+      await saveSettings(() =>
+        buildRpcSelectionSettings(settings, zcashOption, rpc.url, rpc.label, true)
       )
     ) {
       toast.success('RPC Saved', `${rpc.label} is now in use`)
@@ -550,15 +552,27 @@ export function RpcEndpoint({ chainId }: { readonly chainId: string }) {
               />
             )}
             {adding && (
-              <Input
-                aria-label={`${editing?.label ?? ''} RPC URL`}
-                type="url"
-                value={url}
-                disabled={saving}
-                onChange={event => setUrl(event.target.value)}
-                placeholder="https://rpc.example"
-                className="h-11 rounded-lg font-mono text-xs"
-              />
+              <div>
+                <Input
+                  aria-label={`${editing?.label ?? ''} RPC URL`}
+                  aria-invalid={addError !== null}
+                  aria-describedby={addError ? 'custom-rpc-url-error' : undefined}
+                  type="url"
+                  value={url}
+                  disabled={saving}
+                  onChange={event => {
+                    setUrl(event.target.value)
+                    setAddError(null)
+                  }}
+                  placeholder="https://rpc.example"
+                  className="h-11 rounded-lg font-mono text-xs"
+                />
+                {addError && (
+                  <p id="custom-rpc-url-error" role="alert" className="mt-1 text-xs text-danger">
+                    {addError}
+                  </p>
+                )}
+              </div>
             )}
             {!adding && editing && editing.presets && editing.presets.length > 0 && (
               <div className="space-y-2">
@@ -616,6 +630,7 @@ export function RpcEndpoint({ chainId }: { readonly chainId: string }) {
                   setAdding(true)
                   setUrl('')
                   setCustomName('')
+                  setAddError(null)
                 }}
                 onSelect={rpc => void apply(rpc.url)}
                 onRemove={rpc => {
