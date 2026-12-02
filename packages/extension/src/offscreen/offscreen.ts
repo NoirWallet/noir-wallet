@@ -372,7 +372,8 @@ async function executeWalletReload(
     compactBlockCdn,
     dbKey,
     recreateWorker,
-    resetWallet
+    resetWallet,
+    requireSnapshot
   } = payload
   offscreenLog('[WALLET RELOAD] starting', walletId)
   await acquireWalletLane(walletId, 'reload')
@@ -411,6 +412,7 @@ async function executeWalletReload(
     // Without a snapshot there is nothing to restore from: keep the in-memory
     // instance (it may hold accounts and scan progress) instead of resetting
     // it into a blank shell that can neither replay journals nor persist.
+    if (requireSnapshot && !dbBytes) throw new Error('Wallet recovery requires a saved snapshot')
     const syncRecovery =
       payload.syncRecovery === true && !!dbBytes && !resetWallet && !recreateWorker
     if (resetWallet || dbBytes) {
@@ -420,7 +422,7 @@ async function executeWalletReload(
           syncRecovery: syncRecovery ? { network, lightwalletdUrl } : undefined
         })
         .catch(error => {
-          if (syncRecovery) throw error
+          if (syncRecovery || requireSnapshot) throw error
         })
     } else {
       offscreenWarn('[WALLET RELOAD] no snapshot found, keeping in-memory wallet', walletId)
@@ -475,6 +477,9 @@ async function executeWalletReload(
         journal: true
       })
     }
+    if (requireSnapshot && (initResult === 'empty' || !dbBytes)) {
+      throw new Error('Wallet recovery could not restore the saved snapshot')
+    }
     rememberInitPayload({ walletId, network, lightwalletdUrl, compactBlockCdn, dbKey })
     clearWalletDirty(walletId)
     trySetupLogForwarding()
@@ -482,7 +487,7 @@ async function executeWalletReload(
     offscreenLog(`[WALLET RELOAD] completed generation=${generation}`, walletId)
     return { generation }
   } catch (error) {
-    if (recoverSyncCheckpoint) markWalletDirty(walletId)
+    if (recoverSyncCheckpoint || requireSnapshot) markWalletDirty(walletId)
     throw error
   } finally {
     releaseWalletLane(walletId, 'reload')
@@ -1818,6 +1823,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
         trySetupLogForwarding()
         sendResponse({ result: replayed })
       } catch (error: any) {
+        markWalletDirty(walletId)
         offscreenError('replayJournalEntries failed', error, walletId)
         sendResponse({ error: error?.message || String(error) })
       }

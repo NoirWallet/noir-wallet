@@ -971,6 +971,7 @@ export class ZcashWorkerClient {
     recreateWorker?: boolean
     resetWallet?: boolean
     syncRecovery?: boolean
+    requireSnapshot?: boolean
     network?: Network
     lightwalletdUrl?: string
   }): Promise<{ generation: number }> {
@@ -986,7 +987,8 @@ export class ZcashWorkerClient {
       dbKey: options?.dbKey,
       recreateWorker: options?.recreateWorker,
       resetWallet: options?.resetWallet,
-      syncRecovery: options?.syncRecovery
+      syncRecovery: options?.syncRecovery,
+      requireSnapshot: options?.requireSnapshot
     })
     // Sync client config only after the worker actually reloaded, so a failed
     // reload keeps configChanged detection working for the next init attempt

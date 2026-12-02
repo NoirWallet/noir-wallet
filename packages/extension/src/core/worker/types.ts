@@ -341,6 +341,7 @@ export interface RPCSchema {
       recreateWorker?: boolean
       resetWallet?: boolean
       syncRecovery?: boolean
+      requireSnapshot?: boolean
     }
     response: { generation: number }
   }

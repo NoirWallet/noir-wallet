@@ -571,6 +571,7 @@ export class SyncScheduler {
     const network = backgroundZcashWalletRuntime.getNetwork()
     const quarantine = await getWalletPersistenceQuarantine(`${network}_${walletId}`)
     if (!quarantine?.snapshotQuarantined && !quarantine?.journalQuarantined) return false
+    if (backgroundZcashWalletRuntime.canRecoverSyncJournal(quarantine)) return false
 
     backgroundZcashWalletRuntime.finishSyncPreflight(walletId)
     this.preflightWalletIds.delete(walletId)

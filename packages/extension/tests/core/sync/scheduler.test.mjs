@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { test } from 'node:test'
 import { isAccountNetworkEnabled } from '../../../src/core/wallet/account-network-selection.ts'
+import { isRecoverableSyncJournal } from '../../../src/lib/indexed-db-quarantine.ts'
 
 const require = createRequire(import.meta.url)
 const typescript = require('typescript')
@@ -36,6 +37,7 @@ function createSchedulerHarness({ storedSyncState } = {}) {
   const runtime = {
     getNetwork: () => 'mainnet',
     getWalletScannedHeight: () => 20,
+    canRecoverSyncJournal: isRecoverableSyncJournal,
     hasTransactionHistoryRefreshFailure: () => false,
     isWalletSyncing: () => false,
     finishSyncPreflight: () => {},
@@ -48,7 +50,10 @@ function createSchedulerHarness({ storedSyncState } = {}) {
   const dependencies = {
     './zcash-wallet-runtime': { backgroundZcashWalletRuntime: runtime },
     '@/lib/logger': { logger: { warn: () => {} } },
-    '@/lib/indexed-db': { getWalletPersistenceQuarantine: async () => quarantine },
+    '@/lib/indexed-db': {
+      getWalletPersistenceQuarantine: async () => quarantine,
+      hasWalletDb: async () => false
+    },
     '@/store/wallet-store': {
       prepareWalletStoreForUse: async () => {},
       useWalletStore: {
@@ -190,7 +195,11 @@ test('a wallet with Zcash disabled cannot start foreground or transaction catch-
 
 test('quarantined wallet stays idle until explicit recovery removes its marker', async () => {
   const harness = createSchedulerHarness()
-  harness.setQuarantine({ snapshotQuarantined: false, journalQuarantined: true })
+  harness.setQuarantine({
+    snapshotQuarantined: false,
+    journalQuarantined: true,
+    reasons: ['journal-without-snapshot']
+  })
 
   await harness.scheduler.run()
   await harness.scheduler.run()
@@ -206,6 +215,24 @@ test('quarantined wallet stays idle until explicit recovery removes its marker',
   harness.setSessionActive(false)
   await harness.scheduler.run()
   assert.equal(harness.getInitializationCount(), 1)
+})
+
+test('a replay-only quarantine reaches normal sync initialization without requesting Restore', async () => {
+  const harness = createSchedulerHarness()
+  harness.setSessionActive(false)
+  harness.setQuarantine({
+    snapshotQuarantined: false,
+    journalQuarantined: true,
+    reasons: ['journal-replay-failed']
+  })
+
+  await harness.scheduler.run()
+
+  assert.equal(harness.getInitializationCount(), 1)
+  assert.equal(
+    harness.syncStates.some(state => state.syncReason === 'wallet_state_error'),
+    false
+  )
 })
 
 test('settlement for a different height is queued behind an active scan and account operations', async () => {
