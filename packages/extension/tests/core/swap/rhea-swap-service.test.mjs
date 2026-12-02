@@ -856,10 +856,21 @@ test('Private Swap quote remains bound to the same Account and its managed desti
   expect(() =>
     assertPrivateQuoteRoute(publicZcash, publicZcashAccount, 'public-private-send')
   ).not.toThrow()
+  const tex = 'tex16dn6q2he97g552dq5e8ll8p6cnecatcnh8jxqp'
+  for (const recipient of [`t3${'B'.repeat(33)}`, tex]) {
+    expect(() =>
+      assertPrivateQuoteRoute(
+        { ...publicZcash, recipient },
+        publicZcashAccount,
+        'public-private-send'
+      )
+    ).not.toThrow()
+  }
   for (const changed of [
     { sender: `t1${'C'.repeat(33)}` },
     { recipient: `u1${'q'.repeat(80)}` },
     { recipient: `tm${'B'.repeat(33)}` },
+    { recipient: `${tex.slice(0, -1)}q` },
     { toChain: 'near' },
     { tokenOut: destinationAsset },
     { confidentiality: undefined }

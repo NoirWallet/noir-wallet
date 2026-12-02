@@ -1,4 +1,5 @@
 import { parseZcashAddress } from '@/core/address-book/address-book'
+import { normalizeZcashTransparentRecipient } from '@/core/zcash/address'
 import type {
   AssetRef,
   ChainRef,
@@ -122,22 +123,12 @@ export function assertPrivateQuoteRoute(
       request.fromChain === 'zcash'
         ? account.networks.find(network => network.chainId === getZcashChainId('mainnet'))
         : null
-    let validZcashRecipient = false
-    if (zcashSource) {
-      try {
-        validZcashRecipient = parseZcashAddress(
-          request.recipient ?? '',
-          'mainnet'
-        ).scheme.startsWith('zcash-transparent-')
-      } catch {
-        /* Reject malformed recipients. */
-      }
-    }
     if (
       request.fromChain !== request.toChain ||
       request.tokenIn.address.toLowerCase() !== request.tokenOut.address.toLowerCase() ||
       (request.fromChain === 'zcash'
-        ? !validZcashRecipient ||
+        ? !request.recipient ||
+          normalizeZcashTransparentRecipient(request.recipient, 'mainnet') !== request.recipient ||
           !zcashSource?.addresses?.some(
             address => address.value === request.sender && /^t[13]/.test(address.value)
           )

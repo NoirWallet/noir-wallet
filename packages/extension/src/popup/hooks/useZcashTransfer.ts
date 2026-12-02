@@ -45,7 +45,10 @@ import { findAssetPrice } from '@/core/prices'
 import { useSettingsStore } from '@/store/settings-store'
 import { useSwapPreferences } from '@/store/swap-store'
 import { marginalFeeForTier, staticFeeFallbackZats } from '@/core/zcash/fee-policy'
-import { TEX_TRANSPARENT_ONLY_MESSAGE } from '@/core/zcash/address'
+import {
+  normalizeZcashTransparentRecipient,
+  TEX_TRANSPARENT_ONLY_MESSAGE
+} from '@/core/zcash/address'
 import { zcashWalletRuntimeClient } from '@/popup/services/zcash-wallet-runtime-client'
 import { resolveZcashFundingAvailability } from '@/popup/services/transfer-availability'
 import { resolveTransferMaximum } from '@/popup/services/transfer-maximum'
@@ -62,11 +65,7 @@ import type { FundingSource } from '@/types'
 import { safeBig } from '@/lib/big'
 import { ZEC_DECIMALS } from '@/config/wallet'
 import { useZnsResolve } from '@/popup/hooks/useZnsResolve'
-import {
-  isTransparentZcashAddress,
-  sanitizeMemoForRecipient,
-  supportsZcashMemo
-} from '@/lib/zcash-memo'
+import { sanitizeMemoForRecipient, supportsZcashMemo } from '@/lib/zcash-memo'
 import {
   getShieldableTransparentBalance,
   hasEnoughTransparentBalanceToShield,
@@ -276,9 +275,6 @@ export function useZcashTransfer({
     () => () => onStateChange?.({ reviewing: false, busy: false, transparentOnly: false }),
     [onStateChange]
   )
-  useEffect(() => {
-    if (texRecipient) setPrivateSendScope(null)
-  }, [texRecipient])
   const fundingSource =
     moveSource ??
     (texRecipient
@@ -418,12 +414,12 @@ export function useZcashTransfer({
   const recipientSupportsMemo = supportsZcashMemo(effectiveToAddress)
   const effectiveMemo = isSelfMove ? '' : sanitizeMemoForRecipient(effectiveToAddress, memo)
   const privacyScope = JSON.stringify([currentNetwork, currentWalletId, currentAccountId])
+  const privateRecipient = normalizeZcashTransparentRecipient(effectiveToAddress, currentNetwork)
   const privateSendAvailable =
     !isSelfMove &&
-    !texRecipient &&
     currentNetwork === 'mainnet' &&
     fundingSource === 'transparent' &&
-    (!effectiveToAddress || isTransparentZcashAddress(effectiveToAddress)) &&
+    (!effectiveToAddress || Boolean(privateRecipient)) &&
     !getFundingSourceUnavailableReason(currentWallet?.keySource, 'transparent')
   const sendPrivately = privateSendAvailable && privateSendScope === privacyScope
   const usesBufferedMaximum = isConfidentialMove || sendPrivately
@@ -446,7 +442,7 @@ export function useZcashTransfer({
     enabled: active && sendPrivately && !!currentWalletId && !!currentAccountId,
     scopeKey: privacyScope,
     sender: fromAddress,
-    recipient: effectiveToAddress,
+    recipient: privateRecipient ?? '',
     amount,
     available: sourceBalance.available,
     feeTier,
@@ -787,6 +783,7 @@ export function useZcashTransfer({
       if (
         !privatePreviewReady ||
         !privatePreview ||
+        !privateRecipient ||
         !currentWalletId ||
         !currentAccountId ||
         !isValidAmount
@@ -796,7 +793,7 @@ export function useZcashTransfer({
         carryQuotePreview(
           buildPublicPrivateEvmSendPath({
             assetId: ZEC_ZCASH_ASSET,
-            recipient: effectiveToAddress,
+            recipient: privateRecipient,
             amount,
             maximum: maxSelected,
             walletId: currentWalletId,

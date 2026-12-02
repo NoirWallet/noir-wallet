@@ -144,6 +144,16 @@ export function parseZcashRecipient(
   throw new Error('Invalid or unsupported Zcash recipient.')
 }
 
+export function normalizeZcashTransparentRecipient(value: string, network: Network): string | null {
+  try {
+    const recipient = parseZcashRecipient(value, network)
+    if (recipient.scheme === 'zcash-tex') return recipient.address.toLowerCase()
+    return recipient.scheme.startsWith('zcash-transparent-') ? recipient.address : null
+  } catch {
+    return null
+  }
+}
+
 export function parseZcashAddress(
   value: unknown,
   network: Network
