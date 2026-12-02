@@ -366,7 +366,11 @@ function ZcashSendForm({
   const recipientError = (recipient.znsInput && recipient.zns.error) || recipient.formatError
   const memoError = !transfer.privacy?.checked && memoField.invalid
   const showRouteNotices =
-    !recipientError && !transfer.amountError && !memoError && !transfer.balanceError
+    !recipientError &&
+    !recipient.fundingError &&
+    !transfer.amountError &&
+    !memoError &&
+    !transfer.balanceError
   const globalNotice =
     transfer.balanceError ??
     (showRouteNotices
@@ -435,7 +439,7 @@ function ZcashSendForm({
               value: recipient.address,
               onChange: recipient.setRecipient,
               placeholder: 'Recipient address',
-              invalid: Boolean(recipientError),
+              invalid: Boolean(recipient.fundingError || recipientError),
               onSelectRecipient: selectRecipient,
               network: {
                 name: transfer.networkName,
@@ -443,16 +447,18 @@ function ZcashSendForm({
                 onSelect: canSelectDestination ? () => setDestinationPickerOpen(true) : undefined,
                 disabled: funding.disabled
               },
-              notice: recipientError
-                ? {
-                    message: recipientError,
-                    onRetry:
-                      recipient.znsInput && recipient.zns.retryable
-                        ? recipient.zns.retry
-                        : undefined,
-                    retrying: recipient.zns.loading
-                  }
-                : null,
+              notice: recipient.fundingError
+                ? { message: recipient.fundingError, tone: 'warning' }
+                : recipientError
+                  ? {
+                      message: recipientError,
+                      onRetry:
+                        recipient.znsInput && recipient.zns.retryable
+                          ? recipient.zns.retry
+                          : undefined,
+                      retrying: recipient.zns.loading
+                    }
+                  : null,
               feedback: (
                 <>
                   {recipient.znsInput && recipient.zns.loading && (
@@ -485,7 +491,7 @@ function ZcashSendForm({
               ...transfer.amountField,
               notice: transfer.amountError
                 ? { message: transfer.amountError, tone: 'warning' }
-                : !recipientError && !memoError && !transfer.balanceError
+                : showRouteNotices
                   ? route.maximumError
                   : null
             },
@@ -852,26 +858,14 @@ function SendAssetFlow() {
     },
     []
   )
-  const [
-    { reviewing: zcashReviewing, busy: zcashBusy, transparentOnly: zcashTransparentOnly },
-    setZcashState
-  ] = useState({
+  const [{ reviewing: zcashReviewing, busy: zcashBusy }, setZcashState] = useState({
     reviewing: false,
-    busy: false,
-    transparentOnly: false
+    busy: false
   })
   const handleZcashStateChange = useCallback(
-    (next: {
-      readonly reviewing: boolean
-      readonly busy: boolean
-      readonly transparentOnly: boolean
-    }) => {
+    (next: { readonly reviewing: boolean; readonly busy: boolean }) => {
       setZcashState(previous =>
-        previous.reviewing === next.reviewing &&
-        previous.busy === next.busy &&
-        previous.transparentOnly === next.transparentOnly
-          ? previous
-          : next
+        previous.reviewing === next.reviewing && previous.busy === next.busy ? previous : next
       )
     },
     []
@@ -1491,12 +1485,8 @@ function SendAssetFlow() {
           title={
             <TransactionModeDropdown
               action="Send"
-              value={shieldActive && !(zcashActive && zcashTransparentOnly) ? 'shield' : 'public'}
-              options={
-                availableShieldProviders.length > 0 && !(zcashActive && zcashTransparentOnly)
-                  ? ['public', 'shield']
-                  : ['public']
-              }
+              value={shieldActive ? 'shield' : 'public'}
+              options={availableShieldProviders.length > 0 ? ['public', 'shield'] : ['public']}
               onChange={switchMode}
               disabled={shieldBusy || shieldReviewing || zcashBusy || zcashReviewing}
             />
