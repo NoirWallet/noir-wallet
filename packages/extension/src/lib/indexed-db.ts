@@ -1119,7 +1119,8 @@ function journalWalletKey(network: string, walletId: string): string {
 
 export async function getJournalManifest(
   network: string,
-  walletId: string
+  walletId: string,
+  requireRead = false
 ): Promise<JournalManifest | null> {
   try {
     const db = await getConnection()
@@ -1132,6 +1133,7 @@ export async function getJournalManifest(
       req.onerror = () => reject(req.error)
     })
   } catch (e) {
+    if (requireRead) throw e
     console.warn('[IndexedDB] Failed to load journal manifest:', e)
     return null
   }

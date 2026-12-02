@@ -8,7 +8,13 @@ import { decodeWorkerRpcError, encodeWorkerRpcError } from '@/core/worker/rpc-er
 import { isTransactionSubmissionUnknown } from '@/core/zcash/transfer-result'
 import { replayJournalPages } from '@/lib/sync-journal'
 import { zcashWorkerBroadcastResult } from '@/lib/transaction-replacement'
-import { loadWalletDb, quarantineWalletPersistence, saveWalletDb } from '@/lib/indexed-db'
+import {
+  getJournalManifest,
+  loadJournalPage,
+  loadWalletDb,
+  quarantineWalletPersistence,
+  saveWalletDb
+} from '@/lib/indexed-db'
 import { writeLocalActivity } from '@/infrastructure/persistence/repositories/local-activity'
 import {
   registerOffscreenSyncAbortListener,
@@ -355,7 +361,8 @@ async function reconcileWalletState(
 }
 
 async function executeWalletReload(
-  payload: RPCSchema['wallet.reload']['request']
+  payload: RPCSchema['wallet.reload']['request'],
+  recoverSyncCheckpoint = false
 ): Promise<{ generation: number }> {
   const {
     walletId,
@@ -381,7 +388,8 @@ async function executeWalletReload(
         pendingInitStartedAt.delete(key)
       }
     }
-    bumpWalletGeneration(walletId)
+    const reloadGeneration = bumpWalletGeneration(walletId)
+    const journal = recoverSyncCheckpoint ? await getJournalManifest(network, walletId, true) : null
 
     if (recreateWorker) {
       await credentialSessionHost.invalidateForWorkerRestart()
@@ -394,6 +402,9 @@ async function executeWalletReload(
         offscreenLog(`[WALLET RELOAD] loaded ${loaded.length} bytes from ${dbKey}`, walletId)
         dbBytes = loaded
       }
+    }
+    if (recoverSyncCheckpoint && !dbBytes) {
+      throw new Error('No wallet snapshot available for transaction recovery')
     }
 
     // Without a snapshot there is nothing to restore from: keep the in-memory
@@ -425,7 +436,7 @@ async function executeWalletReload(
         syncRecovery
       })
     } catch (initErr) {
-      if (!isPoisonedSnapshotError(initErr) || !dbBytes) {
+      if (recoverSyncCheckpoint || !isPoisonedSnapshotError(initErr) || !dbBytes) {
         if (syncRecovery) {
           await zcashWorkerClient.requestToWorker('wallet.reset', { walletId }).catch(() => {})
         }
@@ -440,6 +451,18 @@ async function executeWalletReload(
         compactBlockCdn
       })
     }
+    if (recoverSyncCheckpoint && initResult === 'empty') {
+      throw new Error('Unable to restore wallet snapshot for transaction recovery')
+    }
+    if (dbKey && journal && journal.nextSeq > (journal.baseSnapshotSeq ?? 0)) {
+      await replayWalletJournal(walletId, network, walletId, journal, () => {
+        assertWalletGeneration(walletId, reloadGeneration)
+      })
+      const result = await zcashWorkerClient.requestToWorker('wallet.dbToBytes', { walletId })
+      assertWalletGeneration(walletId, reloadGeneration)
+      await saveWalletDb(dbKey, toDbChunks(result), { replaceSyncJournal: true })
+    }
+    if (recoverSyncCheckpoint) assertWalletGeneration(walletId, reloadGeneration)
     if (initResult === 'empty' && dbBytes && dbKey) {
       offscreenWarn(`Persisted DB restore was rejected; quarantining ${dbKey}`, walletId)
       await quarantineWalletPersistence({
@@ -457,6 +480,9 @@ async function executeWalletReload(
     const generation = getWalletGeneration(walletId)
     offscreenLog(`[WALLET RELOAD] completed generation=${generation}`, walletId)
     return { generation }
+  } catch (error) {
+    if (recoverSyncCheckpoint) markWalletDirty(walletId)
+    throw error
   } finally {
     releaseWalletLane(walletId, 'reload')
   }
@@ -494,6 +520,29 @@ function isPoisonedSnapshotError(error: unknown): boolean {
 }
 
 const dirtyRecoveryByWallet = new Map<string, Promise<void>>()
+const transferRecoveryByWallet = new Map<string, Promise<void>>()
+
+function ensureWalletReadyForTransfer(walletId: string): Promise<void> {
+  const existing = transferRecoveryByWallet.get(walletId)
+  if (existing) return existing
+
+  const task = (async () => {
+    await dirtyRecoveryByWallet.get(walletId)
+    const payload = initPayloadsByWallet.get(walletId)
+    if (!payload) throw new Error('Wallet is not initialized for sending')
+
+    const generation = getWalletGeneration(walletId)
+    const journal = await getJournalManifest(payload.network, walletId, true)
+    assertWalletGeneration(walletId, generation)
+    if (isSyncUnsafeReadActive(walletId)) throw new Error('SYNC_BUSY: wallet sync in progress')
+    const hasPendingJournal = !!journal && journal.nextSeq > (journal.baseSnapshotSeq ?? 0)
+    if (isWalletDirty(walletId) || hasPendingJournal) {
+      await executeWalletReload({ ...payload, syncRecovery: true }, true)
+    }
+  })().finally(() => transferRecoveryByWallet.delete(walletId))
+  transferRecoveryByWallet.set(walletId, task)
+  return task
+}
 
 // A dirty wallet's in-memory state is unreliable (e.g. sync aborted before a
 // snapshot could be persisted). Plain `init` cannot fix it because the worker
@@ -542,6 +591,7 @@ const EXCLUSIVE_WAIT_BATCH_METHODS = new Set([
   'wallet.createAccount',
   'wallet.dbToBytes',
   'transaction.send',
+  'transaction.estimateFee',
   'transaction.oneclick_shield'
 ])
 
@@ -585,6 +635,9 @@ function clearWalletDirty(walletId: string): void {
 
 function beginSyncSession(walletId: string, owner: SyncOwner): void {
   assertCurrentSyncOwner(walletId, owner)
+  if (getWalletLane(walletId)?.state === 'reload') {
+    throw new Error('SYNC_BUSY: wallet reload in progress')
+  }
   const active = activeSyncSessionByWallet.get(walletId)
   if (active) {
     if (active.ownerId !== owner.ownerId) {
@@ -905,6 +958,23 @@ function isTransactionMutation(method: string): boolean {
 
 function rememberInitPayload(payload: WalletInitPayload) {
   initPayloadsByWallet.set(payload.walletId, payload)
+}
+
+function replayWalletJournal(
+  walletId: string,
+  network: string,
+  journalWalletId: string,
+  manifest: { baseSnapshotSeq?: number; nextSeq: number },
+  ensureActive: () => void
+): Promise<number> {
+  return replayJournalPages({
+    fromSeq: manifest.baseSnapshotSeq ?? 0,
+    toSeq: manifest.nextSeq,
+    readPage: (fromSeq, toSeq) => loadJournalPage(network, journalWalletId, fromSeq, toSeq),
+    applyPage: entries =>
+      zcashWorkerClient.requestToWorker('wallet.replayJournalEntries', { walletId, entries }),
+    ensureActive
+  })
 }
 
 async function restoreEmptyFastPathWallet(
@@ -1715,25 +1785,22 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
       }
     ;(async () => {
       try {
-        const { getJournalManifest, loadJournalPage } = await import('@/lib/indexed-db')
         const manifest = await getJournalManifest(network, journalWalletId)
         if (!manifest || manifest.nextSeq <= (manifest.baseSnapshotSeq ?? 0)) {
           sendResponse({ result: 0 })
           return
         }
-        const replayed = await replayJournalPages({
-          fromSeq: manifest.baseSnapshotSeq ?? 0,
-          toSeq: manifest.nextSeq,
-          readPage: (fromSeq, toSeq) => loadJournalPage(network, journalWalletId, fromSeq, toSeq),
-          applyPage: entries =>
-            zcashWorkerClient.requestToWorker('wallet.replayJournalEntries', { walletId, entries }),
-          ensureActive: () => {
-            // A completed batch can still finish recovery after scan cancellation.
+        const replayed = await replayWalletJournal(
+          walletId,
+          network,
+          journalWalletId,
+          manifest,
+          () => {
             if (allowAfterAbort !== true && isSyncAbortRequested(walletId)) {
               throw new SyncAbortedError(walletId)
             }
           }
-        })
+        )
         trySetupLogForwarding()
         sendResponse({ result: replayed })
       } catch (error: any) {
@@ -1832,7 +1899,14 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   }
 
   ;(async () => {
-    if (rpcWalletId && message.method !== 'wallet.reset' && isWalletDirty(rpcWalletId)) {
+    const isTransferProposal =
+      message.method === 'transaction.send' || message.method === 'transaction.estimateFee'
+    if (
+      rpcWalletId &&
+      !isTransferProposal &&
+      message.method !== 'wallet.reset' &&
+      isWalletDirty(rpcWalletId)
+    ) {
       const isMutation = isTransactionMutation(message.method)
       // Transaction mutations must never run on a stale in-memory wallet, so we
       // recover even while a sync is active (the reload aborts it). Other RPCs
@@ -1879,6 +1953,16 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
           return
         }
         throw e
+      }
+    }
+
+    if (isTransferProposal && rpcWalletId) {
+      try {
+        await ensureWalletReadyForTransfer(rpcWalletId)
+      } catch (error) {
+        offscreenError('Wallet state recovery before transfer proposal failed', error, rpcWalletId)
+        sendResponse({ error: 'SYNC_BUSY: wallet sync in progress' })
+        return
       }
     }
 
@@ -1939,6 +2023,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
         offscreenWarn(`RPC ${message.method} failed (${msg}), reinitializing...`, walletId)
         try {
           await ensureWalletInitialized(walletId)
+          if (isTransferProposal) await ensureWalletReadyForTransfer(walletId)
           const retryResult = await zcashWorkerClient.requestToWorker(
             message.method,
             message.payload,
