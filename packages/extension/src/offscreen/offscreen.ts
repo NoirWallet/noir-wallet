@@ -6,6 +6,7 @@ import { isZcashAccountIndex } from '@/core/wallet/account-index'
 import type { RPCSchema, ZcashTransactionContext } from '@/core/worker/types'
 import { decodeWorkerRpcError, encodeWorkerRpcError } from '@/core/worker/rpc-errors'
 import { isTransactionSubmissionUnknown } from '@/core/zcash/transfer-result'
+import { TRANSFER_SYNC_REQUIRED_MESSAGE } from '@/core/worker/commitment-tree-recovery'
 import { replayJournalPages } from '@/lib/sync-journal'
 import { zcashWorkerBroadcastResult } from '@/lib/transaction-replacement'
 import {
@@ -589,10 +590,18 @@ const SOFT_READ_RPC_METHODS = new Set([
 const EXCLUSIVE_WAIT_BATCH_METHODS = new Set([
   'wallet.reset',
   'wallet.createAccount',
-  'wallet.dbToBytes',
+  'wallet.dbToBytes'
+])
+
+const TRANSACTION_WALLET_STATE_METHODS = new Set([
   'transaction.send',
   'transaction.estimateFee',
-  'transaction.oneclick_shield'
+  'transaction.estimateMaxTransfer',
+  'transaction.estimateShieldFee',
+  'transaction.oneclick_shield',
+  'pczt.create',
+  'pczt.shieldCreate',
+  'pczt.proveSend'
 ])
 
 function isSyncBatchActive(walletId?: string): boolean {
@@ -675,7 +684,11 @@ function isSyncUnsafeReadActive(walletId?: string): boolean {
 }
 
 function isExclusiveRpc(method: string): boolean {
-  return EXCLUSIVE_WAIT_BATCH_METHODS.has(method) || method === 'wallet.persistDb'
+  return (
+    EXCLUSIVE_WAIT_BATCH_METHODS.has(method) ||
+    TRANSACTION_WALLET_STATE_METHODS.has(method) ||
+    method === 'wallet.persistDb'
+  )
 }
 
 function isSoftReadRpc(method: string): boolean {
@@ -1028,6 +1041,7 @@ async function restoreEmptyFastPathWallet(
 function isNonCorruptingTransactionError(msg: string): boolean {
   const lower = msg.toLowerCase()
   return (
+    msg === TRANSFER_SYNC_REQUIRED_MESSAGE ||
     lower.includes('insufficientfunds') ||
     lower.includes('insufficient funds') ||
     lower.includes('invalidamount') ||
@@ -1899,11 +1913,10 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   }
 
   ;(async () => {
-    const isTransferProposal =
-      message.method === 'transaction.send' || message.method === 'transaction.estimateFee'
+    const needsTransactionState = TRANSACTION_WALLET_STATE_METHODS.has(message.method)
     if (
       rpcWalletId &&
-      !isTransferProposal &&
+      !needsTransactionState &&
       message.method !== 'wallet.reset' &&
       isWalletDirty(rpcWalletId)
     ) {
@@ -1956,11 +1969,11 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
       }
     }
 
-    if (isTransferProposal && rpcWalletId) {
+    if (needsTransactionState && rpcWalletId) {
       try {
         await ensureWalletReadyForTransfer(rpcWalletId)
       } catch (error) {
-        offscreenError('Wallet state recovery before transfer proposal failed', error, rpcWalletId)
+        offscreenError('Wallet state recovery before transaction RPC failed', error, rpcWalletId)
         sendResponse({ error: 'SYNC_BUSY: wallet sync in progress' })
         return
       }
@@ -2037,7 +2050,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
         offscreenWarn(`RPC ${message.method} failed (${msg}), reinitializing...`, walletId)
         try {
           await ensureWalletInitialized(walletId)
-          if (isTransferProposal) await ensureWalletReadyForTransfer(walletId)
+          if (needsTransactionState) await ensureWalletReadyForTransfer(walletId)
           const retryResult = await zcashWorkerClient.requestToWorker(
             message.method,
             message.payload,
