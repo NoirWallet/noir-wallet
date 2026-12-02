@@ -438,6 +438,49 @@ test('a transaction pause signals the recovery step and holds its retry until th
   assert.equal(retryStarted, true)
 })
 
+test('automatic settlement waits for foreground sync, yields to new foreground work, and coalesces wallet scans', async () => {
+  const firstForeground = deferred()
+  const finishForeground = deferred()
+  const firstSettlement = deferred()
+  const scans = []
+  const scheduler = createPauseScheduler({
+    runtime: {
+      getWalletScannedHeight: () => 20,
+      syncBlocks: async (_isAborted, walletId, _accountId, { signal, priority, maxDurationMs }) => {
+        scans.push(walletId)
+        if (scans.length === 1) {
+          firstForeground.resolve(signal)
+          await finishForeground.promise
+        } else if (scans.length === 2) {
+          assert.equal(priority, 'background')
+          assert.ok(maxDurationMs > 0)
+          firstSettlement.resolve(signal)
+          await new Promise(resolve => signal.addEventListener('abort', resolve, { once: true }))
+          return { status: 'aborted' }
+        }
+        return { status: 'completed' }
+      }
+    }
+  })
+
+  scheduler.onRequestSync()
+  const foregroundSignal = await firstForeground.promise
+  const settle = height =>
+    scheduler.runTransactionSettlement('testnet', 'wallet-other', 'other-account', height)
+  const first = settle(19)
+  const duplicate = settle(21)
+  assert.equal(foregroundSignal.aborted, false)
+  assert.deepEqual(scans, ['wallet'])
+
+  finishForeground.resolve()
+  const settlementSignal = await firstSettlement.promise
+  scheduler.onRequestSync()
+  assert.equal(settlementSignal.aborted, true)
+  assert.deepEqual(await Promise.all([first, duplicate]), ['aborted', 'aborted'])
+  assert.deepEqual(await Promise.all([settle(19), settle(21)]), ['completed', 'partial'])
+  assert.deepEqual(scans, ['wallet', 'wallet-other', 'wallet', 'wallet-other'])
+})
+
 test('a paused partial scan releases its wallet without waiting for history I/O', async () => {
   const started = deferred()
   const done = deferred()
