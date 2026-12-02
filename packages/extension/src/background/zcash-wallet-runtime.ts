@@ -121,6 +121,7 @@ import { mapWasmAccountAddresses, mergeAccountAddresses } from '@/core/zcash/acc
 import { fetchBlockTime, fetchLatestBlockHeight } from '@/infrastructure/chains/rpc-registry-client'
 import { withRetry, isRpcEndpointError } from '@/lib/errors'
 import {
+  forwardKeyringRpcToOffscreen,
   getWorkerClient,
   isAnyWorkerInitPending,
   markWalletWorkerUnhealthy
@@ -133,6 +134,7 @@ import type { BirthdayHeightSource } from '@/lib/zcash-birthday'
 import { hasPendingZcashTxForWallet } from '@/core/wallet/pending-zcash-tx'
 import {
   isAccountNetworkEnabled,
+  supportsZcashViewingKeyExport,
   type AccountNetworkFamily
 } from '@/core/wallet/account-network-selection'
 import {
@@ -729,7 +731,8 @@ export class BackgroundZcashWalletRuntime {
 
   private async inspectWalletCredential(
     wallet: WalletItem,
-    password: string
+    password: string,
+    hardwareAccount?: { accountIndex: number; network: Network }
   ): Promise<
     | { status: 'valid'; credential: WalletCredential }
     | { status: 'missing' }
@@ -746,8 +749,10 @@ export class BackgroundZcashWalletRuntime {
       try {
         const parsed = parseStoredHardwareCredential(result.data)
         if (parsed.vendor !== wallet.keySource) return { status: 'invalid' }
-        const hw = legacyZcashHardwareWalletData(parsed)
-        if (!hw) return { status: 'invalid' }
+        const hw = legacyZcashHardwareWalletData(parsed, hardwareAccount)
+        if (!hw || (hardwareAccount && hw.accountHdIndex !== hardwareAccount.accountIndex)) {
+          return { status: 'invalid' }
+        }
         return {
           status: 'valid',
           credential: { kind: 'hardware', hw }
@@ -1697,6 +1702,67 @@ export class BackgroundZcashWalletRuntime {
     }
     const { phrase } = await this.readAuthorizedSeedPhrase(targetWalletId, password)
     return phrase
+  }
+
+  async exportViewingKey(walletId: string, accountId: string, password?: string): Promise<string> {
+    const network = this.store.currentNetwork
+    const wallet = this.store.getWallet(walletId)
+    const account = this.store.getAccount(walletId, accountId)
+    if (!wallet || !account || !supportsZcashViewingKeyExport(wallet, account, network)) {
+      throw new Error('Zcash viewing key is unavailable for this account and network')
+    }
+
+    const epoch = await credentialSession.getUnlockEpoch()
+    if (!epoch) throw new Error('Wallet is locked')
+    const assertCurrent = async () => {
+      const currentEpoch = await credentialSession.getUnlockEpoch()
+      const currentWallet = this.store.getWallet(walletId)
+      const currentAccount = this.store.getAccount(walletId, accountId)
+      if (
+        currentEpoch !== epoch ||
+        this.store.currentNetwork !== network ||
+        this.purgingWalletIds.has(walletId) ||
+        currentWallet?.createdAt !== wallet.createdAt ||
+        currentWallet?.keySource !== wallet.keySource ||
+        currentAccount?.derivationIndex !== account.derivationIndex ||
+        !isAccountNetworkEnabled(currentAccount, network, 'zcash')
+      ) {
+        throw new Error('Wallet account or network changed. Try again.')
+      }
+    }
+
+    let viewingKey: string
+    if (isZcashHardwareKeySource(wallet.keySource)) {
+      const credential = await this.inspectWalletCredential(
+        wallet,
+        password ?? (await credentialSession.getProvisioningPassword()),
+        { accountIndex: account.derivationIndex, network }
+      )
+      if (credential.status === 'wrong_password') throw new Error('Incorrect password')
+      if (credential.status !== 'valid' || credential.credential.kind !== 'hardware') {
+        throw new Error('Zcash viewing key is unavailable for this account and network')
+      }
+      await assertCurrent()
+      viewingKey = await forwardKeyringRpcToOffscreen<string>('wallet.exportViewingKey', {
+        walletId,
+        network,
+        ufvk: credential.credential.hw.ufvk
+      })
+    } else {
+      if (password !== undefined) {
+        const credential = await this.inspectWalletCredential(wallet, password)
+        if (credential.status === 'wrong_password') throw new Error('Incorrect password')
+        if (credential.status !== 'valid') throw new Error('Zcash wallet credential is unavailable')
+      }
+      await assertCurrent()
+      viewingKey = await credentialSession.exportZcashViewingKey(
+        walletId,
+        network,
+        account.derivationIndex
+      )
+    }
+    await assertCurrent()
+    return viewingKey
   }
 
   private async loadWalletBackupSeedWords(

@@ -11,12 +11,18 @@ import { credentialSession } from './credential-session'
 import { accountContextTransition } from './account-context-transition'
 import { withTxSyncPause } from './sync-scheduler'
 
-const ZCASH_ACTIONS = new Set(['connect', 'sendTransaction', 'signMessage', 'shieldFunds'])
+export const ZCASH_APPROVAL_ACTIONS = Object.freeze([
+  'connect',
+  'sendTransaction',
+  'signMessage',
+  'shieldFunds',
+  'exportViewingKey'
+])
 
 export async function getApprovalContext(requestId: string): Promise<PendingRequest> {
   const request = pendingRequestsManager.get(requestId)
   if (!request) throw new Error('Request not found or expired')
-  if (!ZCASH_ACTIONS.has(request.action)) return request
+  if (!ZCASH_APPROVAL_ACTIONS.includes(request.action)) return request
 
   await rehydrateWalletStore()
   const authorization = await dappManager.getAuthorization(request.origin)

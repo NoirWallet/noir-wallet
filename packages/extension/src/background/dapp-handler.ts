@@ -18,6 +18,7 @@ import type { ZcashWalletCore } from '@/core/zcash/wallet-core'
 import type {
   AccountData,
   FundingSource,
+  Network,
   SendTransactionParams,
   WalletItem,
   ZcashBalance
@@ -28,11 +29,12 @@ import { isValidMarginalFeeZats, type FeeTier } from '@/config/fee'
 import { marginalFeeForTier } from '@/core/zcash/fee-policy'
 import { formatBaseUnitDecimalAmount } from '@/lib/number-format'
 import { prepareTransparentSpend } from '@/core/wallet/transparent-spend-preflight'
+import { supportsZcashViewingKeyExport } from '@/core/wallet/account-network-selection'
 import { closeAllPopupWindows } from './window-manager'
 import { useWalletStore, rehydrateWalletStore } from '@/store/wallet-store'
 import { useAccountDataStore, buildAccountKey } from '@/store/account-data-store'
 import { EVM_GAS_FUNDING_APPROVAL_TIMEOUT_MS, pendingRequestsManager } from './pending-requests'
-import { getApprovalContext } from './approval-context'
+import { getApprovalContext, ZCASH_APPROVAL_ACTIONS } from './approval-context'
 import { signApprovedDAppMessage } from './dapp-message-signing'
 import { sleep } from '@/lib/utils'
 import { logger } from '@/lib/logger'
@@ -158,7 +160,7 @@ const CONNECT_APPROVAL_ACTIONS = new Set([
 ])
 
 const APPROVAL_ACTION_PREFIXES = Object.freeze({
-  zcash: Object.freeze(['connect', 'sendTransaction', 'signMessage', 'shieldFunds']),
+  zcash: ZCASH_APPROVAL_ACTIONS,
   evm: Object.freeze([
     'evmConnect',
     'evmTransaction',
@@ -1584,6 +1586,72 @@ export class DAppHandler {
     })
   }
 
+  async exportViewingKey(origin: string, signal: AbortSignal): Promise<string> {
+    const epoch = await credentialSession.getUnlockEpoch()
+    if (!epoch) throw new Error('Wallet is locked. Unlock and try again.')
+    const bound = await this.getBoundZcashAccount(origin)
+    if (!bound) throw new Error('Not authorized. Connect this site to Zcash first.')
+    const state = useWalletStore.getState()
+    const network = state.currentNetwork
+    if (!supportsZcashViewingKeyExport(bound.wallet, bound.account, network)) {
+      throw new Error('Zcash viewing key is unavailable for this account')
+    }
+    const accountContext = new AbortController()
+    const requestSignal = AbortSignal.any([signal, accountContext.signal])
+    const matchesContext = (current: typeof state) =>
+      current.currentNetwork === network &&
+      current.currentWalletId === state.currentWalletId &&
+      current.currentAccountId === state.currentAccountId
+    const assertAuthorized = async () => {
+      const current = await this.getBoundZcashAccount(origin)
+      const currentEpoch = await credentialSession.getUnlockEpoch()
+      requestSignal.throwIfAborted()
+      if (
+        currentEpoch !== epoch ||
+        !matchesContext(useWalletStore.getState()) ||
+        current?.walletId !== bound.walletId ||
+        current.accountId !== bound.accountId ||
+        current.revision !== bound.revision ||
+        current.account.derivationIndex !== bound.account.derivationIndex
+      ) {
+        throw new Error('Wallet account or site connection changed. Review a new request.')
+      }
+    }
+
+    const unsubscribe = useWalletStore.subscribe(current => {
+      if (!matchesContext(current)) {
+        accountContext.abort(new Error('Wallet account or network changed. Review a new request.'))
+      }
+    })
+    try {
+      await assertAuthorized()
+      const decision = await this.createUserApprovalWithId(
+        origin,
+        'exportViewingKey',
+        {
+          accountName: getAccountDisplayName(
+            bound.walletId,
+            bound.accountId,
+            bound.account.name,
+            state.accountDisplayNames
+          )
+        },
+        { viewingKeyContext: { bound, network, signal: requestSignal, assertAuthorized } }
+      )
+      requestSignal.throwIfAborted()
+      if (!decision.approved) throw new Error('User rejected the viewing key request')
+      await assertAuthorized()
+      const key = await backgroundZcashWalletRuntime.exportViewingKey(
+        bound.walletId,
+        bound.accountId
+      )
+      await assertAuthorized()
+      return key
+    } finally {
+      unsubscribe()
+    }
+  }
+
   private async signMessage(
     origin: string,
     message: string,
@@ -2200,20 +2268,28 @@ export class DAppHandler {
       readonly onEvmFeeTierPreviews?: () => Promise<unknown>
       readonly onEvmTransferPrivacyChange?: (enabled: boolean) => Promise<unknown>
       readonly cancelOnNetworkFeeTierChangeError?: boolean
+      readonly viewingKeyContext?: {
+        readonly bound: BoundZcashAccount
+        readonly network: Network
+        readonly signal: AbortSignal
+        readonly assertAuthorized: () => Promise<void>
+      }
     },
     onWindowCreated?: (windowId: number) => void
   ): Promise<DAppApprovalDecision> {
+    const viewingKeyContext = options?.viewingKeyContext
     const bound =
-      action !== 'connect' && APPROVAL_ACTION_PREFIXES.zcash.includes(action)
+      viewingKeyContext?.bound ??
+      (action !== 'connect' && APPROVAL_ACTION_PREFIXES.zcash.includes(action)
         ? await this.getBoundZcashAccount(origin)
-        : null
+        : null)
     if (action !== 'connect' && APPROVAL_ACTION_PREFIXES.zcash.includes(action) && !bound) {
       throw new Error('Wallet account or site connection changed. Reconnect and try again.')
     }
     const capturedWalletId = bound?.walletId ?? useWalletStore.getState().currentWalletId ?? ''
     const capturedAccountId =
       bound?.accountId ?? backgroundZcashWalletRuntime.getCurrentAccount()?.id ?? ''
-    const capturedNetwork = useWalletStore.getState().currentNetwork
+    const capturedNetwork = viewingKeyContext?.network ?? useWalletStore.getState().currentNetwork
     let releaseLaunch = () => {}
     const nextLaunch = new Promise<void>(resolve => {
       releaseLaunch = resolve
@@ -2228,7 +2304,9 @@ export class DAppHandler {
     const windowWidth = UI_CONFIG.DAPP_WINDOW.WIDTH
     const windowHeight = UI_CONFIG.DAPP_WINDOW.HEIGHT
     try {
-      authorizationRevision = await dappManager.getAuthorizationRevision(origin)
+      await viewingKeyContext?.assertAuthorized()
+      authorizationRevision =
+        viewingKeyContext?.bound.revision ?? (await dappManager.getAuthorizationRevision(origin))
       const executionModeRequestToken =
         capturedWalletId &&
         capturedAccountId &&
@@ -2260,6 +2338,7 @@ export class DAppHandler {
       )
 
       const lastWindow = await chrome.windows.getLastFocused()
+      viewingKeyContext?.signal.throwIfAborted()
 
       left =
         lastWindow?.left !== undefined && lastWindow?.width !== undefined
@@ -2267,6 +2346,7 @@ export class DAppHandler {
           : undefined
       top = lastWindow?.top !== undefined ? lastWindow.top + 100 : undefined
     } catch (error) {
+      if (requestId && viewingKeyContext) pendingRequestsManager.cancel(requestId)
       releaseLaunch()
       throw error
     }
@@ -2325,6 +2405,8 @@ export class DAppHandler {
           let timeoutId: ReturnType<typeof setTimeout>
           let removeCancellationListener = () => {}
 
+          const onSourceLeft = () => finish(false)
+
           const finish = (
             approved: boolean,
             extras?: {
@@ -2341,6 +2423,7 @@ export class DAppHandler {
             finished = true
             clearInterval(checkInterval)
             clearTimeout(timeoutId)
+            viewingKeyContext?.signal.removeEventListener('abort', onSourceLeft)
             removeCancellationListener()
             chrome.runtime.onMessage.removeListener(messageListener)
             pendingRequestsManager.complete(requestId)
@@ -2532,6 +2615,7 @@ export class DAppHandler {
               return false
             }
             void getApprovalContext(requestId)
+              .then(() => viewingKeyContext?.assertAuthorized())
               .then(() => {
                 if (finished) {
                   sendResponse({ error: 'Approval request is no longer active' })
@@ -2581,6 +2665,8 @@ export class DAppHandler {
             },
             action === 'evmGasFunding' ? EVM_GAS_FUNDING_APPROVAL_TIMEOUT_MS : 120000
           )
+          viewingKeyContext?.signal.addEventListener('abort', onSourceLeft, { once: true })
+          if (viewingKeyContext?.signal.aborted) finish(false)
           releaseLaunch()
         }
       )

@@ -56,7 +56,12 @@ export type JournalSyncBatchResult =
   | SyncBatchStatus
   | 'checkpoint-failed'
 
-type SyncBatchStatus = 'interrupted' | 'refresh-interrupted' | 'checkpoint-required' | 'rewound' | null
+type SyncBatchStatus =
+  | 'interrupted'
+  | 'refresh-interrupted'
+  | 'checkpoint-required'
+  | 'rewound'
+  | null
 
 /**
  * A PCZT prepared for hardware signing. `full` keeps the prover-only data
@@ -129,6 +134,20 @@ export interface RPCSchema {
   'credential.lockAll': {
     request: { globalUnlockEpoch: string }
     response: true
+  }
+  'wallet.exportViewingKey': {
+    request: { walletId: string; network: Network } & (
+      | {
+          accountIndex: number
+          keyDomainId: string
+          credentialGenerationId: string
+          globalUnlockEpoch: string
+          masterKey: CryptoKey
+          capsule: ZcashCredentialCapsule
+        }
+      | { ufvk: string }
+    )
+    response: string
   }
 
   init: {

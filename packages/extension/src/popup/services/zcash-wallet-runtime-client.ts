@@ -268,6 +268,22 @@ export const zcashWalletRuntimeClient = Object.freeze({
     return [indices[0], indices[1]]
   },
 
+  async exportViewingKey(walletId: string, accountId: string, password: string): Promise<string> {
+    const response = await send({ type: 'EXPORT_ZCASH_VIEWING_KEY', walletId, accountId, password })
+    const error = getResponseErrorMessage(response)
+    if (error !== undefined) {
+      if (/^(incorrect|invalid) password\.?$/i.test(error)) {
+        throw new Error('Incorrect password. Please try again.')
+      }
+      if (/^wallet is locked\.?$/i.test(error)) throw new Error('Wallet is locked.')
+      throw new Error('Could not export the Zcash viewing key.')
+    }
+    if (typeof response.result !== 'string' || !response.result.trim()) {
+      throw new Error('Could not export the Zcash viewing key.')
+    }
+    return response.result
+  },
+
   async confirmWalletBackup(
     walletId: string,
     verification: WalletBackupVerification

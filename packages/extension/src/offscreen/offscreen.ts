@@ -2,6 +2,7 @@ self.addEventListener('error', e => e.preventDefault())
 self.addEventListener('unhandledrejection', e => e.preventDefault())
 
 import { getOffscreenClient } from '@/core/worker/client'
+import { isZcashAccountIndex } from '@/core/wallet/account-index'
 import type { RPCSchema, ZcashTransactionContext } from '@/core/worker/types'
 import { decodeWorkerRpcError, encodeWorkerRpcError } from '@/core/worker/rpc-errors'
 import { isTransactionSubmissionUnknown } from '@/core/zcash/transfer-result'
@@ -130,6 +131,12 @@ async function verifyKeystoneZcashAccount(value: unknown) {
 const zcashCredentialSessionPort: ZcashCredentialSessionPort = {
   async bind(input) {
     await zcashWorkerClient.requestToWorker('credential.bind', {
+      walletId: input.keyDomainId,
+      ...input
+    })
+  },
+  exportViewingKey(input) {
+    return zcashWorkerClient.requestToWorker('wallet.exportViewingKey', {
       walletId: input.keyDomainId,
       ...input
     })
@@ -1157,6 +1164,28 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
       .bindZcashCredential(message.payload.descriptor, message.payload.keyDomainId)
       .then(() => sendResponse({ result: true }))
       .catch(() => sendResponse({ error: 'Zcash credential session binding failed' }))
+    return true
+  }
+
+  if (message.method === 'session.export-zcash-viewing-key') {
+    const { descriptor, keyDomainId, network, accountIndex } = rpcMessage.payload
+    if (
+      !hasExactRuntimeKeys(rpcMessage.payload, [
+        'descriptor',
+        'keyDomainId',
+        'network',
+        'accountIndex'
+      ]) ||
+      (network !== 'mainnet' && network !== 'testnet') ||
+      !isZcashAccountIndex(accountIndex)
+    ) {
+      sendResponse({ error: 'Invalid Zcash viewing key export request' })
+      return true
+    }
+    void credentialSessionHost
+      .exportZcashViewingKey(descriptor, keyDomainId, network, accountIndex)
+      .then(result => sendResponse({ result }))
+      .catch(() => sendResponse({ error: 'Zcash viewing key export failed' }))
     return true
   }
 

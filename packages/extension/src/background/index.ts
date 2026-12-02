@@ -2893,6 +2893,13 @@ async function applyLatestZeroIndexerRuntime(): Promise<string | undefined> {
   }
 }
 
+function assertViewingKeyExportAvailable(signal?: AbortSignal): void {
+  signal?.throwIfAborted()
+  if (networkRestartRequired || walletLockCleanupPending) {
+    throw new Error('Viewing key export was interrupted. Try again.')
+  }
+}
+
 const handleRuntimeMessage: Parameters<typeof chrome.runtime.onMessage.addListener>[0] = (
   message,
   sender,
@@ -2941,13 +2948,53 @@ const handleRuntimeMessage: Parameters<typeof chrome.runtime.onMessage.addListen
       sendResponse({ requestId: parsedMessage.requestId, ...response })
     }
 
-    void trustedStorageAccessReady.then(async storageRestricted => {
+    let viewingKeySource: { signal: AbortSignal; dispose: () => void } | undefined
+    if (parsedMessage.request.method === 'zcash_exportViewingKey') {
+      const tabId = sender.tab?.id
+      if (tabId === undefined || sender.documentLifecycle !== 'active') {
+        respond({ error: 'The requesting page is no longer active' })
+        return true
+      }
+      const lifetime = new AbortController()
+      const abort = () =>
+        lifetime.abort(new Error('The requesting page changed or the request expired'))
+      const onRemoved = (removedTabId: number) => {
+        if (removedTabId === tabId) abort()
+      }
+      const onUpdated = (updatedTabId: number, update: chrome.tabs.TabChangeInfo) => {
+        if (updatedTabId === tabId && (update.status === 'loading' || update.url !== undefined)) {
+          abort()
+        }
+      }
+      chrome.tabs.onRemoved.addListener(onRemoved)
+      chrome.tabs.onUpdated.addListener(onUpdated)
+      const timeout = setTimeout(abort, 120_000)
+      viewingKeySource = {
+        signal: lifetime.signal,
+        dispose: () => {
+          clearTimeout(timeout)
+          chrome.tabs.onRemoved.removeListener(onRemoved)
+          chrome.tabs.onUpdated.removeListener(onUpdated)
+        }
+      }
+    }
+
+    const handling = trustedStorageAccessReady.then(async storageRestricted => {
       if (!storageRestricted) {
         respond({ error: 'Wallet security initialization failed' })
         return
       }
 
       try {
+        if (viewingKeySource) {
+          await ensureDAppHandlerReady()
+          const { signal } = viewingKeySource
+          assertViewingKeyExportAvailable(signal)
+          const result = await dappHandler.exportViewingKey(origin, signal)
+          assertViewingKeyExportAvailable(signal)
+          respond({ result })
+          return
+        }
         const { chainId, request } = parsedMessage
         if (
           chainId === 'evm' ||
@@ -2961,7 +3008,10 @@ const handleRuntimeMessage: Parameters<typeof chrome.runtime.onMessage.addListen
         }
         if (chainId === 'evm' && !evmFeatureRuntimePolicy.newOperationsEnabled) {
           respond({
-            error: { code: 4200, message: 'The EVM provider is unavailable in this wallet build.' }
+            error: {
+              code: 4200,
+              message: 'The EVM provider is unavailable in this wallet build.'
+            }
           })
           return
         }
@@ -2985,7 +3035,10 @@ const handleRuntimeMessage: Parameters<typeof chrome.runtime.onMessage.addListen
         }
         if (chainId === 'near' && !areNearOperationsEnabled()) {
           respond({
-            error: { code: 4200, message: 'The NEAR provider is unavailable in this wallet build.' }
+            error: {
+              code: 4200,
+              message: 'The NEAR provider is unavailable in this wallet build.'
+            }
           })
           return
         }
@@ -3091,6 +3144,7 @@ const handleRuntimeMessage: Parameters<typeof chrome.runtime.onMessage.addListen
         })
       }
     })
+    void handling.finally(() => viewingKeySource?.dispose())
     return true
   }
 
@@ -3460,6 +3514,11 @@ const handleRuntimeMessage: Parameters<typeof chrome.runtime.onMessage.addListen
 
     if (rpcMessage.method === 'zeroIndexer.setOptions') {
       sendResponse({ error: 'Privacy broadcast settings are Background-only' })
+      return true
+    }
+
+    if (rpcMessage.method === 'wallet.exportViewingKey') {
+      sendResponse({ error: 'Viewing key Worker RPC is Background-only' })
       return true
     }
 
@@ -5490,6 +5549,33 @@ const handleRuntimeMessage: Parameters<typeof chrome.runtime.onMessage.addListen
       .catch(error =>
         sendResponse({
           error: error instanceof Error ? error.message : 'Private-key Wallet import failed'
+        })
+      )
+    return true
+  }
+
+  if (message.type === 'EXPORT_ZCASH_VIEWING_KEY') {
+    const { walletId, accountId, password } = message as {
+      walletId: string
+      accountId: string
+      password: string
+    }
+    void accountContextTransition
+      .runActiveOperation(async () => {
+        assertViewingKeyExportAvailable()
+        await rehydrateWalletStore()
+        const result = await backgroundZcashWalletRuntime.exportViewingKey(
+          walletId,
+          accountId,
+          password
+        )
+        assertViewingKeyExportAvailable()
+        return result
+      })
+      .then(result => sendResponse({ result }))
+      .catch(error =>
+        sendResponse({
+          error: error instanceof Error ? error.message : 'Viewing key export failed'
         })
       )
     return true

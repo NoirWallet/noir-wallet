@@ -30,7 +30,10 @@ import { toast } from '@/store/toast-store'
 import { useResyncZcash } from '../../hooks/useResyncZcash'
 import { accountNetworksClient } from '../../services/account-networks-client'
 import { zcashSettingsPath } from '../../services/account-network-presentation'
-import { isAccountNetworkEnabled } from '@/core/wallet/account-network-selection'
+import {
+  isAccountNetworkEnabled,
+  supportsZcashViewingKeyExport
+} from '@/core/wallet/account-network-selection'
 import { DEFAULT_NETWORK } from '@/lib/runtime-network'
 import { AccountAvatar } from '../../components/account/AccountAvatar'
 
@@ -100,6 +103,16 @@ export function AccountDetail() {
               )
           }
         : null,
+    supportsZcashViewingKeyExport(wallet, account, DEFAULT_NETWORK)
+      ? {
+          label: 'Export Zcash Viewing Key',
+          icon: 'lucide:key-round',
+          action: () =>
+            navigate(
+              `/export-viewing-key?walletId=${encodeURIComponent(wallet.id)}&accountId=${encodeURIComponent(account.id)}`
+            )
+        }
+      : null,
     // Hardware wallets are watch-only: there is no seed phrase on this device
     isHardwareWallet
       ? {

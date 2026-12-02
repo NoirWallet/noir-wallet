@@ -52,6 +52,7 @@ export const ZCASH_DAPP_RUNTIME_METHODS = Object.freeze([
   'zcash_getAddresses',
   'zcash_sendTransaction',
   'zcash_signMessage',
+  'zcash_exportViewingKey',
   'zcash_shieldFunds',
   'zcash_switchNetwork',
   'zcash_checkLendingMcaAccount',
@@ -569,6 +570,13 @@ const TRUSTED_RUNTIME_SCHEMAS: Readonly<Record<string, RuntimeMessageSchema>> = 
       password: isLegacyPasswordString
     },
     optional: { bitcoinAddressType: isBitcoinAddressType }
+  },
+  EXPORT_ZCASH_VIEWING_KEY: {
+    required: {
+      walletId: isShortString,
+      accountId: isShortString,
+      password: isLegacyPasswordString
+    }
   },
   RESYNC_ZCASH_WALLET: {
     required: {
@@ -1137,6 +1145,7 @@ const TRUSTED_RUNTIME_CONTEXTS: Readonly<Record<string, readonly OwnExtensionSen
     PREVIEW_PRIVATE_KEY_WALLET: ['extension-page'],
     IMPORT_PRIVATE_KEY_WALLET: ['extension-page'],
     EXPORT_PRIVATE_KEY: ['extension-page'],
+    EXPORT_ZCASH_VIEWING_KEY: ['extension-page'],
     RESYNC_ZCASH_WALLET: ['extension-page'],
     GET_ZCASH_SEED_PHRASE: ['extension-page'],
     GET_ZCASH_BLOCK_BY_TIME: ['extension-page'],
@@ -1630,6 +1639,13 @@ export function parseDAppRuntimeRequestMessage(value: unknown): DAppRuntimeReque
       (paramsAreArray && (value.request.params as unknown[]).length > 16))
   ) {
     throw new Error('Invalid dApp runtime params')
+  }
+  if (
+    value.request.method === 'zcash_exportViewingKey' &&
+    value.request.params !== undefined &&
+    (!Array.isArray(value.request.params) || value.request.params.length !== 0)
+  ) {
+    throw new Error('Zcash viewing key export does not accept parameters')
   }
 
   const params =

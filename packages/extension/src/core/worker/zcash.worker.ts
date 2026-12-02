@@ -20,6 +20,7 @@ import init, {
   Pczt,
   mnemonic_to_spending_key,
   mnemonic_to_seed_fingerprint,
+  UnifiedFullViewingKey,
   parse_unified_address,
   sign_message_with_transparent,
   WebVotingSession
@@ -38,6 +39,7 @@ import type {
 import type { Network } from '../../types'
 import { bytesToBase64, base64ToBytes, hexToBytes } from '../../lib/bytes'
 import { mapWasmAccountBalanceToZcashBalance, zeroZcashBalance } from '../wallet/balance-summary'
+import { isZcashAccountIndex } from '../wallet/account-index'
 import { assertTransparentFundsSpendable } from '../wallet/transparent-spend-preflight'
 import { formatBaseUnitDecimalAmount } from '../../lib/number-format'
 import { DEFAULT_EXPIRY_DELTA_BLOCKS } from '../../config/fee'
@@ -726,6 +728,51 @@ self.addEventListener('message', async (event: MessageEvent<RPCRequest<any>>) =>
     }
 
     switch (method) {
+      case 'wallet.exportViewingKey': {
+        const input = payload as RPCSchema['wallet.exportViewingKey']['request']
+        if (input.network !== 'mainnet' && input.network !== 'testnet') {
+          throw new Error('Invalid Zcash network')
+        }
+        const network = input.network === 'mainnet' ? 'main' : 'test'
+        try {
+          if ('ufvk' in input) {
+            const viewingKey = new UnifiedFullViewingKey(network, input.ufvk)
+            try {
+              result = viewingKey.encode(network)
+            } finally {
+              viewingKey.free()
+            }
+          } else {
+            if (input.keyDomainId !== input.walletId || !isZcashAccountIndex(input.accountIndex)) {
+              throw new Error('Invalid Zcash viewing key export binding')
+            }
+            const capsule = requireCredentialCapsule(
+              input.capsule,
+              input.keyDomainId,
+              input.credentialGenerationId
+            )
+            const mnemonic = await openCredentialCapsule(
+              input.masterKey,
+              input.globalUnlockEpoch,
+              capsule
+            )
+            const spendingKey = mnemonic_to_spending_key(network, mnemonic, '', input.accountIndex)
+            try {
+              const viewingKey = spendingKey.to_unified_full_viewing_key()
+              try {
+                result = viewingKey.encode(network)
+              } finally {
+                viewingKey.free()
+              }
+            } finally {
+              spendingKey.free()
+            }
+          }
+        } catch {
+          throw new Error('Zcash viewing key is unavailable for this account and network')
+        }
+        break
+      }
       case 'credential.bind': {
         const {
           walletId,
