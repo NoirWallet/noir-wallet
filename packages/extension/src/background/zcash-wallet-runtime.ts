@@ -4970,7 +4970,10 @@ export class BackgroundZcashWalletRuntime {
       const progressAt = (height: number, tip = latestHeight) =>
         getPartialSyncProgress(height, progressBase, tip)
       const initialProgress = progressAt(initialHeight)
-      const silentSyncProgress = hasPreviousProgress ? currentSyncState.syncProgress : 100
+      const silentSyncProgress =
+        hasPreviousProgress && currentSyncState.syncProgress > 0
+          ? currentSyncState.syncProgress
+          : 100
       if (!isSilentSync) {
         this.updateSyncProgressForWallet(syncWalletId, {
           isSyncing: true,

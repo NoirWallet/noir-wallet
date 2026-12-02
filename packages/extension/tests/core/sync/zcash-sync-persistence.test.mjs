@@ -429,20 +429,34 @@ test('routine catch-up keeps the journal when a user action interrupts its batch
   assert.equal(state.job.resumeOnStartup, false)
 })
 
-test('a silent near-tip batch retains visible backlog progress until the scan completes', async () => {
-  const { run, state, progressUpdates } = createSync({
-    snapshot: true,
+for (const { label, chainTip, previousProgress, silentProgress } of [
+  {
+    label: 'retains visible backlog progress',
     chainTip: 104,
-    abortAfterFirstBatch: false
-  })
-  Object.assign(state.sync, { syncProgress: 99, currentHeight: 99, latestHeight: 104 })
+    previousProgress: 99,
+    silentProgress: 99
+  },
+  { label: 'ignores stale zero progress', chainTip: 100, previousProgress: 0, silentProgress: 100 }
+]) {
+  test(`a silent near-tip batch ${label} until the scan completes`, async () => {
+    const { run, state, progressUpdates } = createSync({
+      snapshot: true,
+      chainTip,
+      abortAfterFirstBatch: false
+    })
+    Object.assign(state.sync, {
+      syncProgress: previousProgress,
+      currentHeight: 99,
+      latestHeight: chainTip
+    })
 
-  assert.equal((await run({ priority: 'background' })).status, 'completed')
-  assert.equal(progressUpdates[0].isSyncing, false)
-  assert.equal(progressUpdates[0].syncProgress, 99)
-  assert.equal(progressUpdates.at(-1).currentHeight, 104)
-  assert.equal(progressUpdates.at(-1).syncProgress, 100)
-})
+    assert.equal((await run({ priority: 'background' })).status, 'completed')
+    assert.equal(progressUpdates[0].isSyncing, false)
+    assert.equal(progressUpdates[0].syncProgress, silentProgress)
+    assert.equal(progressUpdates.at(-1).currentHeight, chainTip)
+    assert.equal(progressUpdates.at(-1).syncProgress, 100)
+  })
+}
 
 test('cancels an in-flight historical batch without advancing the durable checkpoint', async () => {
   const controller = new AbortController()
