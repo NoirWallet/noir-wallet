@@ -257,10 +257,7 @@ export function RpcEndpoint({ chainId }: { readonly chainId: string }) {
       toast.success('RPC Saved', `${option.label} is now selected`)
     } catch (error) {
       if (operation !== settingsOperation.current) return
-      toast.error(
-        'RPC Validation Failed',
-        error instanceof Error ? error.message : 'RPC unavailable'
-      )
+      showRpcValidationFailure(error instanceof Error ? error.message : 'RPC unavailable')
     } finally {
       if (operation === settingsOperation.current) setApplyingKey(null)
     }
@@ -360,7 +357,7 @@ export function RpcEndpoint({ chainId }: { readonly chainId: string }) {
     setAddError(null)
     const saved = await saveSettings(
       () => buildRpcSelectionSettings(settings, editing, customUrl, customName, adding),
-      adding ? setAddError : showRpcValidationFailure
+      adding ? setAddError : undefined
     )
     if (!saved) return
     toast.success(
