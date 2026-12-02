@@ -563,9 +563,9 @@ function NetworkFeeTierEditContent({
             <TransactionActionDetails>{details}</TransactionActionDetails>
           )}
           {updating && (
-            <p role="status" className="text-xs text-muted">
-              Updating fee…
-            </p>
+            <div role="status" aria-label="Updating fee" className="flex justify-end text-muted">
+              <Icon icon="lucide:loader-circle" className="size-4 animate-spin" aria-hidden />
+            </div>
           )}
           {error}
         </div>

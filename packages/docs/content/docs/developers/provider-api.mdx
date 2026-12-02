@@ -162,7 +162,7 @@ Calculates send-max without opening approval. The connected wallet must be unloc
 - `to: string` — destination on the installed network.
 - `memo?: string` — shielded recipients only; at most 512 UTF-8 bytes.
 - `feeTier?: "standard" | "fast"` — defaults to `"standard"`.
-- `fundingSource?: "shielded" | "transparent"` — defaults to `"shielded"`.
+- `fundingSource?: "shielded" | "transparent"` — defaults to `"shielded"` for most recipients. TEX addresses require `"transparent"` and default to it.
 
 ```ts
 const estimate = await wallet.zcash.getMaxTransfer({
@@ -194,7 +194,7 @@ sendTransaction(params: SendTransactionParams): Promise<string>
 - `to: string` — required destination on the installed network.
 - `amount: string` — positive decimal ZEC with at most 8 decimal places.
 - `memo?: string` — shielded recipients only; at most 512 UTF-8 bytes.
-- `fundingSource?: "shielded" | "transparent"` — defaults to `"shielded"`.
+- `fundingSource?: "shielded" | "transparent"` — defaults to `"shielded"` for most recipients. TEX addresses require `"transparent"` and default to it.
 
 <include cwd lang="ts" meta='title="send-transaction.ts"'>
   ./examples/send-transaction.ts

@@ -38,7 +38,10 @@ import { formatSendFiatValue } from '@/popup/services/send-transfer-model'
 import { TransactionReviewParty } from '@/popup/components/transaction/TransactionReviewParty'
 import { QuoteReviewChanges } from '@/popup/components/transaction/QuoteReviewChanges'
 import { openConfidentialActivity } from '@/popup/components/transaction/ConfidentialActivitySheet'
-import { TransactionNotice } from '@/popup/components/transaction/TransactionNotice'
+import {
+  TransactionNotice,
+  type TransactionNoticeContent
+} from '@/popup/components/transaction/TransactionNotice'
 import { ShieldHardwareTabNotice } from '@/popup/components/transaction/ShieldHardwareTabNotice'
 import { needsShieldHardwareTab } from '@/popup/services/shield-hardware-tab'
 import { buildShieldActionPath } from '@/popup/services/shield-action-selection'
@@ -458,10 +461,9 @@ export function ConfidentialSendForm({
           icon: withdrawChainIconAlias(chain),
           disabled: !supported,
           priority: supported ? 0 : checkingRoute ? 1 : 2,
-          note: supported
-            ? undefined
-            : checkingRoute
-              ? 'Checking route'
+          note:
+            supported || checkingRoute
+              ? undefined
               : chain.family === 'evm' || chain.family === 'zcash'
                 ? 'No route available'
                 : 'Shield Send unavailable'
@@ -492,6 +494,10 @@ export function ConfidentialSendForm({
         })
       : null
   const recipientValid = isShieldWithdrawRecipient(recipient.trim(), destination, network)
+  const recipientError =
+    recipient && destination && !recipientValid
+      ? `Enter a valid ${destinationNetwork?.family === 'zcash' ? 'Zcash' : 'EVM'} address`
+      : null
   useEffect(() => {
     if (handledPublicModeRequest.current === publicModeRequest) return
     handledPublicModeRequest.current = publicModeRequest
@@ -1127,80 +1133,67 @@ export function ConfidentialSendForm({
   }
 
   const routeDetails = (
-    <>
-      <div>
-        <SendRouteInfoCard
-          fee={
-            preview && previewRequest && !previewLoading && !previewError ? (
-              source && previewRequest && (previewFee || preview.appFeeBps) ? (
-                <QuoteFeeAmount
-                  sourceAmountRaw={previewRequest.source.amountRaw}
-                  decimals={source.asset.metadata.decimals}
-                  symbol={source.asset.metadata.symbol}
-                  bps={preview.appFeeBps}
-                  fallbackAmount={
-                    previewFee && formatBaseUnitDecimalAmount(previewFee.raw, previewFee.decimals)
-                  }
-                />
-              ) : (
-                'Unavailable'
-              )
-            ) : undefined
-          }
-          provider={
-            <span className="inline-flex items-center gap-2">
-              <img src={nearLogo} alt="" className="size-5 rounded" />
-              Confidential
-            </span>
-          }
-          time={
-            previewRequest && destination && !previewError && preview?.timeEstimateSeconds ? (
-              <span>{estimateConfidentialSendTime(preview?.timeEstimateSeconds, undefined)}</span>
-            ) : undefined
-          }
-        />
-      </div>
-      {balanceErrorCode ? (
-        <TransactionNotice
-          message={balanceErrorMessage}
-          tone="warning"
-          onRetry={() => void refreshBalances()}
-          retrying={connecting || recoveryPending}
-          retryLabel={balanceAuthorizationRequired ? 'Connect' : 'Refresh balances'}
-        />
-      ) : recipient && !recipientValid ? (
-        <TransactionNotice
-          message={`Enter a valid ${destinationNetwork?.family === 'zcash' ? 'Zcash' : 'EVM'} address`}
-        />
-      ) : amountState?.error ? (
-        <TransactionNotice message={amountState.error} tone="warning" />
-      ) : error ? (
-        <TransactionNotice
-          message={classifyError(error).userMessage}
-          onRetry={() => void refreshBalances()}
-          retrying={connecting || recoveryPending}
-        />
-      ) : !previewLoading && previewError ? (
-        <TransactionNotice
-          message={
-            previewError === CONFIDENTIAL_PREVIEW_CONNECTION_ERROR
-              ? 'Shield balances need to be updated.'
-              : (previewNotice ?? classifyError(previewError).userMessage)
-          }
-          tone={previewNotice ? 'muted' : 'warning'}
-          onRetry={
-            previewError === CONFIDENTIAL_PREVIEW_CONNECTION_ERROR
-              ? () => void refreshBalances()
-              : retryPreview
-          }
-          retrying={connecting || recoveryPending}
-          retryLabel={
-            previewError === CONFIDENTIAL_PREVIEW_CONNECTION_ERROR ? 'Refresh balances' : undefined
-          }
-        />
-      ) : null}
-    </>
+    <SendRouteInfoCard
+      fee={
+        preview && previewRequest && !previewLoading && !previewError ? (
+          source && previewRequest && (previewFee || preview.appFeeBps) ? (
+            <QuoteFeeAmount
+              sourceAmountRaw={previewRequest.source.amountRaw}
+              decimals={source.asset.metadata.decimals}
+              symbol={source.asset.metadata.symbol}
+              bps={preview.appFeeBps}
+              fallbackAmount={
+                previewFee && formatBaseUnitDecimalAmount(previewFee.raw, previewFee.decimals)
+              }
+            />
+          ) : (
+            'Unavailable'
+          )
+        ) : undefined
+      }
+      provider={
+        <span className="inline-flex items-center gap-2">
+          <img src={nearLogo} alt="" className="size-5 rounded" />
+          Confidential
+        </span>
+      }
+      time={
+        previewRequest && destination && !previewError && preview?.timeEstimateSeconds ? (
+          <span>{estimateConfidentialSendTime(preview?.timeEstimateSeconds, undefined)}</span>
+        ) : undefined
+      }
+    />
   )
+  const retryingBalance = connecting || recoveryPending
+  let globalNotice: TransactionNoticeContent | null = null
+  if (balanceErrorCode) {
+    globalNotice = {
+      message: balanceErrorMessage,
+      tone: 'warning',
+      onRetry: () => void refreshBalances(),
+      retrying: retryingBalance,
+      retryLabel: balanceAuthorizationRequired ? 'Connect' : 'Refresh balances'
+    }
+  } else if (!recipientError && !amountState?.error) {
+    if (error) {
+      globalNotice = {
+        message: classifyError(error).userMessage,
+        onRetry: () => void refreshBalances(),
+        retrying: retryingBalance
+      }
+    } else if (!previewLoading && previewError) {
+      const needsBalanceRefresh = previewError === CONFIDENTIAL_PREVIEW_CONNECTION_ERROR
+      globalNotice = {
+        message: needsBalanceRefresh
+          ? 'Shield balances need to be updated.'
+          : (previewNotice ?? classifyError(previewError).userMessage),
+        tone: previewNotice ? 'muted' : 'warning',
+        onRetry: needsBalanceRefresh ? () => void refreshBalances() : retryPreview,
+        retrying: retryingBalance,
+        retryLabel: needsBalanceRefresh ? 'Refresh balances' : undefined
+      }
+    }
+  }
   return (
     <div ref={formRef} className="flex min-h-0 flex-1 flex-col overflow-hidden">
       <SendFormView
@@ -1215,6 +1208,8 @@ export function ConfidentialSendForm({
             },
             placeholder: 'Enter address',
             disabled: busy || !destination,
+            invalid: Boolean(recipientError),
+            notice: recipientError ? { message: recipientError } : null,
             onSelectRecipient:
               busy || !destination
                 ? undefined
@@ -1237,13 +1232,15 @@ export function ConfidentialSendForm({
             ariaLabel: 'Send amount',
             disabled: busy,
             value: amount,
+            invalid: Boolean(amountState?.error),
             onChange: value => {
               const next = normalizePrivateBalanceTransferInput(value)
               if (next !== null) {
                 keepSelectedSource()
                 setAmount(next)
               }
-            }
+            },
+            notice: amountState?.error ? { message: amountState.error, tone: 'warning' } : null
           },
           asset: {
             assetId: displayedAsset?.asset.id,
@@ -1283,6 +1280,7 @@ export function ConfidentialSendForm({
             }
           }
         }}
+        globalNotice={globalNotice}
         footer={
           <SendFormActions
             loading={busy || previewLoading}
