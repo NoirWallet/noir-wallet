@@ -15,8 +15,8 @@ import {
 } from './lib/wasm-package-integrity.mjs'
 
 const SOURCE_REPOSITORY = 'https://github.com/NoirWallet/zcash-wallet-wasm.git'
-const SOURCE_COMMIT = '2ee42d4cf8ee9d7ebaad1be9b101c426600ca8a0'
-const ABI_VERSION = 'zcash-wallet-2ee42d4-v1'
+const SOURCE_COMMIT = '6ad09ec797d15d885ff9a3561cd85ce0b4fe6c2f'
+const ABI_VERSION = 'zcash-wallet-6ad09ec-v1'
 const RUST_TOOLCHAIN = 'nightly-2026-10-20'
 const RUST_VERSION = '1.101.0-nightly'
 const WASM_PACK_VERSION = '0.14.0'
@@ -37,6 +37,7 @@ const CAPABILITIES = Object.freeze(
     'zcash.message.transparent.sign',
     'zcash.pczt',
     'zcash.sync',
+    'zcash.lightwalletd.failover',
     'zcash.sync.interruptible-batch',
     'zcash.sync.rescan-range',
     'zcash.transaction.enhance',

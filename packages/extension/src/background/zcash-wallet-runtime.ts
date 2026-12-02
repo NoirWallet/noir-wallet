@@ -78,11 +78,6 @@ import {
   ensureRpcEndpointPreferencesLoaded,
   syncActiveRpcEndpointPreferencesFromStorage
 } from '@/infrastructure/chains/rpc-endpoints'
-import {
-  ensureRpcFailoverStateLoaded,
-  resetRpcFailoverState
-} from '@/infrastructure/chains/rpc-failover'
-
 import { safeBig } from '@/lib/big'
 import { normalizeTxHash } from '@/lib/tx-history-dedup'
 import { observeZcashReceipts } from './analytics/observations'
@@ -123,7 +118,8 @@ import {
 import { TransactionRecipientRecovery } from './transaction-recipient-recovery'
 import { lookupBlockHeightByTime } from '@/core/zcash/date-block-lookup'
 import { mapWasmAccountAddresses, mergeAccountAddresses } from '@/core/zcash/account-addresses'
-import { fetchBlockTime, fetchLatestBlockHeight } from '@/infrastructure/chains/rpc-registry-client'
+import { fetchBlockTime } from '@/infrastructure/chains/rpc-registry-client'
+import { fetchZcashChainTip } from '@/infrastructure/chains/zcash/zcash-chain-tip'
 import { withRetry, isRpcEndpointError } from '@/lib/errors'
 import {
   forwardKeyringRpcToOffscreen,
@@ -172,7 +168,6 @@ export type SyncOutcome = {
   status: 'completed' | 'aborted' | 'failed' | 'skipped' | 'partial'
   error?: string
   reason?: SyncReason
-  rpcFailureCount?: number
 }
 
 function normalizeSupportedMnemonic(seedPhrase: string): string {
@@ -965,12 +960,7 @@ export class BackgroundZcashWalletRuntime {
       // Network reads must not occupy the wallet's serialized WASM queue: a
       // stalled endpoint would also block the local summary and account switch.
       options?.knownTip ??
-        fetchLatestBlockHeight(
-          getNetworkConfig(this.network).rpcUrl,
-          undefined,
-          undefined,
-          options?.signal
-        ),
+        fetchZcashChainTip(this.network, getNetworkConfig(this.network), options?.signal),
       core.getWalletSummary({ allowDuringSync: options?.allowDuringSync })
     ])
     options?.signal?.throwIfAborted()
@@ -1260,17 +1250,11 @@ export class BackgroundZcashWalletRuntime {
       return
     }
 
-    // Resolve persisted preference and the session-only failover override before
-    // any core is created, so every extension context uses the same endpoint.
     await ensureRpcEndpointPreferencesLoaded().catch(() => {})
 
     const nextNetwork = network || DEFAULT_NETWORK
     if (nextNetwork !== this.network) this.clearTransactionHistoryCache()
     this.network = nextNetwork
-    if (this.network === 'mainnet') {
-      await ensureRpcFailoverStateLoaded().catch(() => {})
-    }
-
     if (this.store.currentNetwork !== this.network) {
       this.store.setCurrentNetwork(this.network)
     }
@@ -4228,25 +4212,14 @@ export class BackgroundZcashWalletRuntime {
   }
 
   /**
-   * Applies a new RPC endpoint preference and reinitializes the WASM runtime
-   * for all live wallet cores with the new lightwalletd URL.
-   * Wallet data (persisted DB, accounts, sync state) is preserved —
-   * only the gRPC connection target changes.
+   * Reinitialize live wallet cores when their lightwalletd configuration changes.
    */
   async applyRpcEndpointChange(): Promise<void> {
     await syncActiveRpcEndpointPreferencesFromStorage()
-    await resetRpcFailoverState()
-    await this.reloadWalletRuntimesForRpc('manual')
+    await this.reloadZcashRpcConnections()
   }
 
-  async applyAutomaticRpcEndpointChange(reason: 'failover' | 'recovery'): Promise<void> {
-    await ensureRpcFailoverStateLoaded()
-    await this.reloadWalletRuntimesForRpc(reason)
-  }
-
-  private async reloadWalletRuntimesForRpc(
-    reason: 'manual' | 'failover' | 'recovery'
-  ): Promise<void> {
+  async reloadZcashRpcConnections(): Promise<void> {
     const lightwalletdUrl = getNetworkConfig(this.network).rpcUrl
 
     // Live cores plus the current wallet: the current wallet's WebWallet may
@@ -4261,7 +4234,7 @@ export class BackgroundZcashWalletRuntime {
     walletIds.delete('__init__')
     walletIds.delete('temp-query')
 
-    const logPrefix = reason === 'manual' ? 'RPC SWITCH' : 'RPC FAILOVER'
+    const logPrefix = 'RPC SWITCH'
     logger.log(`[${logPrefix}] applying endpoint to ${walletIds.size} wallet(s)`)
 
     const failed: string[] = []
@@ -4567,7 +4540,6 @@ export class BackgroundZcashWalletRuntime {
     let syncSessionActive = false
     let syncNeedsSettlement = false
     let partialReason: SyncReason | undefined
-    let rpcFailureCount = 0
     let automaticResync: { birthdayHeight: number } | null = null
     this.advanceWalletRuntimeGeneration(syncWalletId)
     this.activeSyncWalletIds.add(syncWalletId)
@@ -4660,12 +4632,10 @@ export class BackgroundZcashWalletRuntime {
           etaMs: null,
           syncReason: 'network_error'
         })
-        const endpointFailure = isRpcEndpointError(e)
         return {
           status: 'failed',
           error: String(e),
-          reason: 'network_error',
-          ...(endpointFailure ? { rpcFailureCount: 1 } : {})
+          reason: 'network_error'
         }
       }
 
@@ -4876,10 +4846,9 @@ export class BackgroundZcashWalletRuntime {
             await waitForDelayOrAbort(5000, options?.signal)
             if (isAborted?.() || options?.signal?.aborted || backgroundBudgetReached()) break
             try {
-              latestHeight = await fetchLatestBlockHeight(
-                getNetworkConfig(syncNetwork).rpcUrl,
-                undefined,
-                undefined,
+              latestHeight = await fetchZcashChainTip(
+                syncNetwork,
+                getNetworkConfig(syncNetwork),
                 options?.signal
               )
               if (latestHeight > baselineTip) break
@@ -5273,13 +5242,12 @@ export class BackgroundZcashWalletRuntime {
             break
           }
           consecutiveErrors++
-          if (options?.routine) {
+          if (options?.routine || isRpcEndpointError(batchErr)) {
             if (isRpcTimeout) {
               snapshotFailed = true
               await core.markDirty().catch(() => {})
             }
             partialReason = 'network_error'
-            if (isRpcEndpointError(batchErr)) rpcFailureCount = consecutiveErrors
             throw batchErr
           }
           if (isRpcTimeout && consecutiveErrors <= 2) {
@@ -5428,9 +5396,6 @@ export class BackgroundZcashWalletRuntime {
               batchErr
             )
             partialReason = 'network_error'
-            if (isRpcEndpointError(batchErr)) {
-              rpcFailureCount = consecutiveErrors
-            }
             throw batchErr
           }
           setSyncState({ lastSyncTime: Date.now() })
@@ -5978,8 +5943,7 @@ export class BackgroundZcashWalletRuntime {
         })
         return {
           status: 'partial',
-          reason,
-          ...(reason === 'network_error' && rpcFailureCount > 0 ? { rpcFailureCount } : {})
+          reason
         }
       }
 
@@ -6097,8 +6061,7 @@ export class BackgroundZcashWalletRuntime {
       return {
         status: 'failed',
         error: e instanceof Error ? e.message : String(e),
-        reason: partialReason ?? 'network_error',
-        ...(rpcFailureCount > 0 ? { rpcFailureCount } : {})
+        reason: partialReason ?? 'network_error'
       }
     } finally {
       if (syncSessionActive) {

@@ -86,10 +86,13 @@ async function verifyKeystoneZcashAccount(value: unknown) {
 
     stage = 'worker-init'
     walletId = `__hardware_verification__:${crypto.randomUUID()}`
+    const config = getNetworkConfig(input.network)
     await zcashWorkerClient.requestToWorker('init', {
       walletId,
       network: input.network,
-      lightwalletdUrl: getNetworkConfig(input.network).rpcUrl
+      lightwalletdUrl: config.rpcUrl,
+      lightwalletdFallbackUrls: config.lightwalletdFallbackUrls,
+      compactBlockCdn: config.compactBlockCdn
     })
     stage = 'account-creation'
     const accountId = await zcashWorkerClient.requestToWorker('wallet.createAccountUfvk', {
@@ -186,6 +189,7 @@ interface WalletInitPayload {
   walletId: string
   network: Network
   lightwalletdUrl: string
+  lightwalletdFallbackUrls?: readonly string[]
   compactBlockCdn?: { baseUrl: string } | null
   dbKey?: string
 }
@@ -369,12 +373,20 @@ async function executeWalletReload(
     walletId,
     network,
     lightwalletdUrl,
+    lightwalletdFallbackUrls,
     compactBlockCdn,
     dbKey,
     recreateWorker,
     resetWallet,
     requireSnapshot
   } = payload
+  const initPayload = {
+    walletId,
+    network,
+    lightwalletdUrl,
+    lightwalletdFallbackUrls,
+    compactBlockCdn
+  }
   offscreenLog('[WALLET RELOAD] starting', walletId)
   await acquireWalletLane(walletId, 'reload')
 
@@ -431,10 +443,7 @@ async function executeWalletReload(
     let initResult: boolean | 'empty'
     try {
       initResult = await zcashWorkerClient.requestToWorker('init', {
-        walletId,
-        network,
-        lightwalletdUrl,
-        compactBlockCdn,
+        ...initPayload,
         dbBytes,
         syncRecovery
       })
@@ -448,10 +457,7 @@ async function executeWalletReload(
       await recoverFromPoisonedSnapshot(walletId, network, dbKey)
       dbBytes = undefined
       initResult = await zcashWorkerClient.requestToWorker('init', {
-        walletId,
-        network,
-        lightwalletdUrl,
-        compactBlockCdn
+        ...initPayload
       })
     }
     if (recoverSyncCheckpoint && initResult === 'empty') {
@@ -480,7 +486,7 @@ async function executeWalletReload(
     if (requireSnapshot && (initResult === 'empty' || !dbBytes)) {
       throw new Error('Wallet recovery could not restore the saved snapshot')
     }
-    rememberInitPayload({ walletId, network, lightwalletdUrl, compactBlockCdn, dbKey })
+    rememberInitPayload({ ...initPayload, dbKey })
     clearWalletDirty(walletId)
     trySetupLogForwarding()
     const generation = getWalletGeneration(walletId)
@@ -910,10 +916,7 @@ async function ensureWalletInitialized(walletId?: string): Promise<void> {
       }
       assertWalletGeneration(walletId, generationBefore)
       await zcashWorkerClient.requestToWorker('init', {
-        walletId: payload.walletId,
-        network: payload.network,
-        lightwalletdUrl: payload.lightwalletdUrl,
-        compactBlockCdn: payload.compactBlockCdn,
+        ...payload,
         dbBytes
       })
       trySetupLogForwarding()
@@ -999,7 +1002,7 @@ async function restoreEmptyFastPathWallet(
   payload: WalletInitPayload,
   initResult: boolean | 'empty'
 ): Promise<boolean | 'empty'> {
-  const { walletId, network, lightwalletdUrl, compactBlockCdn, dbKey } = payload
+  const { walletId, network, dbKey, ...connection } = payload
   if (initResult !== 'empty' || !dbKey) return initResult
 
   const dbBytes = await loadWalletDb(dbKey)
@@ -1017,8 +1020,7 @@ async function restoreEmptyFastPathWallet(
     const result = await zcashWorkerClient.requestToWorker('init', {
       walletId,
       network,
-      lightwalletdUrl,
-      compactBlockCdn,
+      ...connection,
       dbBytes
     })
     if (result === 'empty') {
@@ -1038,7 +1040,7 @@ async function restoreEmptyFastPathWallet(
     return zcashWorkerClient.requestToWorker('init', {
       walletId,
       network,
-      lightwalletdUrl
+      ...connection
     })
   }
 }
@@ -1091,10 +1093,7 @@ async function restoreWalletFromPersistedDb(walletId: string): Promise<boolean> 
   bumpWalletGeneration(walletId)
   await zcashWorkerClient.requestToWorker('wallet.reset', { walletId })
   await zcashWorkerClient.requestToWorker('init', {
-    walletId,
-    network: payload.network,
-    lightwalletdUrl: payload.lightwalletdUrl,
-    compactBlockCdn: payload.compactBlockCdn,
+    ...payload,
     dbBytes
   })
   clearWalletDirty(walletId)
@@ -1427,8 +1426,17 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   }
 
   if (message.method === 'init' && message.payload?.dbKey && !message.payload?.dbBytes) {
-    const { walletId, network, lightwalletdUrl, compactBlockCdn, dbKey } = message.payload
-    const pendingKey = `${walletId}:${dbKey}`
+    const { walletId, network, lightwalletdUrl, lightwalletdFallbackUrls, compactBlockCdn, dbKey } =
+      message.payload as RPCSchema['init']['request'] & { dbKey: string }
+    const initPayload = {
+      walletId,
+      network,
+      lightwalletdUrl,
+      lightwalletdFallbackUrls,
+      compactBlockCdn
+    }
+    const poolKey = JSON.stringify(lightwalletdFallbackUrls ?? [])
+    const pendingKey = `${walletId}:${JSON.stringify([dbKey, network, lightwalletdUrl, poolKey, compactBlockCdn?.baseUrl])}`
 
     const resolveInit = async () => {
       const cached = initPayloadsByWallet.get(walletId)
@@ -1437,13 +1445,14 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
         cached.dbKey === dbKey &&
         cached.network === network &&
         cached.lightwalletdUrl === lightwalletdUrl &&
+        JSON.stringify(cached.lightwalletdFallbackUrls ?? []) === poolKey &&
         cached.compactBlockCdn?.baseUrl === compactBlockCdn?.baseUrl
 
       if (isWalletDirty(walletId)) {
         if (isSyncUnsafeReadActive(walletId)) {
           throw new Error('SYNC_BUSY: wallet sync in progress')
         }
-        await recoverDirtyWallet({ walletId, network, lightwalletdUrl, compactBlockCdn, dbKey })
+        await recoverDirtyWallet({ ...initPayload, dbKey })
         return { ok: true, value: true }
       }
 
@@ -1453,7 +1462,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
           throw new Error('SYNC_BUSY: wallet reload in progress')
         }
         if (isCachedMatch) {
-          rememberInitPayload({ walletId, network, lightwalletdUrl, compactBlockCdn, dbKey })
+          rememberInitPayload({ ...initPayload, dbKey })
           offscreenLog('Init deferred during sync (fast-path)', walletId)
           return { ok: true, deferred: true as const }
         }
@@ -1483,21 +1492,13 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
           )
           pendingInit = (async () => {
             await waitForSyncOperationsWithGeneration(walletId, generationBefore)
-            const initResult = await zcashWorkerClient.requestToWorker('init', {
-              walletId,
-              network,
-              lightwalletdUrl,
-              compactBlockCdn
-            })
-            return restoreEmptyFastPathWallet(
-              { walletId, network, lightwalletdUrl, compactBlockCdn, dbKey },
-              initResult
-            )
+            const initResult = await zcashWorkerClient.requestToWorker('init', initPayload)
+            return restoreEmptyFastPathWallet({ ...initPayload, dbKey }, initResult)
           })()
             .then(async result => {
               assertWalletGeneration(walletId, generationBefore)
               trySetupLogForwarding()
-              rememberInitPayload({ walletId, network, lightwalletdUrl, compactBlockCdn, dbKey })
+              rememberInitPayload({ ...initPayload, dbKey })
               offscreenLog('RPC init completed (fast-path)', walletId)
               return result
             })
@@ -1519,10 +1520,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
               offscreenWarn(`No persisted DB found in IndexedDB for ${dbKey}`, walletId)
             }
             const payload = {
-              walletId,
-              network,
-              lightwalletdUrl,
-              compactBlockCdn,
+              ...initPayload,
               dbBytes: dbBytes || undefined
             }
             try {
@@ -1531,12 +1529,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
               if (!isPoisonedSnapshotError(initErr) || !dbBytes) throw initErr
               await recoverFromPoisonedSnapshot(walletId, network, dbKey)
               loadedDbBytes = null
-              return zcashWorkerClient.requestToWorker('init', {
-                walletId,
-                network,
-                lightwalletdUrl,
-                compactBlockCdn
-              })
+              return zcashWorkerClient.requestToWorker('init', initPayload)
             }
           })()
             .then(async result => {
@@ -1553,7 +1546,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
                   journal: true
                 })
               }
-              rememberInitPayload({ walletId, network, lightwalletdUrl, compactBlockCdn, dbKey })
+              rememberInitPayload({ ...initPayload, dbKey })
               clearWalletDirty(walletId)
               offscreenLog('RPC init completed', walletId)
               return result
@@ -1996,18 +1989,27 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
       const result = await zcashWorkerClient.requestToWorker(
         message.method,
         message.payload,
-        transactionContext
+        transactionContext,
+        rpcWalletId ? initPayloadsByWallet.get(rpcWalletId)?.lightwalletdFallbackUrls?.length : 0
       )
       if (debugRequestId) {
         logDebugTiming(debugRequestId, 'offscreen-worker-roundtrip', workerStartedAt)
       }
       if (initPayload && initGeneration !== null) {
-        const { walletId, network, lightwalletdUrl, compactBlockCdn, dbKey } = initPayload
+        const {
+          walletId,
+          network,
+          lightwalletdUrl,
+          lightwalletdFallbackUrls,
+          compactBlockCdn,
+          dbKey
+        } = initPayload
         assertWalletGeneration(walletId, initGeneration)
         rememberInitPayload({
           walletId,
           network,
           lightwalletdUrl,
+          lightwalletdFallbackUrls,
           compactBlockCdn,
           dbKey: dbKey ?? `${network}_${walletId}`
         })
@@ -2060,7 +2062,8 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
           const retryResult = await zcashWorkerClient.requestToWorker(
             message.method,
             message.payload,
-            transactionContext
+            transactionContext,
+            initPayloadsByWallet.get(walletId)?.lightwalletdFallbackUrls?.length
           )
           trySetupLogForwarding()
           if (isTransactionMutation(message.method)) {

@@ -393,11 +393,7 @@ function createPauseScheduler(overrides = {}) {
       hasPendingZcashTxForWallet: overrides.hasPendingZcashTxForWallet ?? (async () => false)
     },
     '@/core/zcash/wallet-core': { isRetryableWalletRpcError: () => false },
-    '@/lib/errors': { isRpcEndpointError: overrides.isRpcEndpointError ?? (() => false) },
-    '@/infrastructure/chains/rpc-failover': {
-      recordRpcFailure: overrides.recordRpcFailure ?? (async () => null),
-      recordRpcSuccess: overrides.recordRpcSuccess ?? (async () => null)
-    }
+    '@/lib/errors': { isRpcEndpointError: overrides.isRpcEndpointError ?? (() => false) }
   })
 }
 
@@ -604,10 +600,9 @@ test('wallet abort signals are scoped and idle waits for the unfinished scan', a
 })
 
 for (const failure of ['outcome', 'throw']) {
-  test(`a paused ${failure} skips RPC failover after the scan settles`, async () => {
+  test(`a paused scan releases its lane after a network failure (${failure})`, async () => {
     const started = deferred()
     const done = deferred()
-    let failoverCalls = 0
     const scheduler = createPauseScheduler({
       runtime: {
         getNetwork: () => 'mainnet',
@@ -615,14 +610,10 @@ for (const failure of ['outcome', 'throw']) {
           started.resolve()
           await done.promise
           if (failure === 'throw') throw new Error('gRPC transport error')
-          return { status: 'failed', reason: 'network_error', rpcFailureCount: 1 }
+          return { status: 'failed', reason: 'network_error' }
         }
       },
-      isRpcEndpointError: error => String(error).includes('gRPC'),
-      recordRpcFailure: async () => {
-        failoverCalls++
-        return null
-      }
+      isRpcEndpointError: error => String(error).includes('gRPC')
     })
     const task = scheduler.runSyncForWallet('wallet', 'account')
     await started.promise
@@ -631,132 +622,11 @@ for (const failure of ['outcome', 'throw']) {
     assert.equal(await scheduler.waitForWalletSyncIdle('wallet', 20), false)
     done.resolve()
     assert.equal(await task, 'failed')
-    assert.equal(failoverCalls, 0)
     assert.equal(await scheduler.waitForWalletSyncIdle('wallet', 100), true)
     scheduler.scheduleRun = () => {}
     scheduler.resumeAfterTx()
   })
 }
-
-for (const transitionSource of ['failure', 'success']) {
-  test(`a ${transitionSource} transition recorded during pause reloads before the next scan`, async () => {
-    const recordStarted = deferred()
-    const finishRecord = deferred()
-    const events = []
-    const reason = transitionSource === 'failure' ? 'failover' : 'recovery'
-    const scheduler = createPauseScheduler({
-      runtime: {
-        getNetwork: () => 'mainnet',
-        syncBlocks: async () =>
-          transitionSource === 'failure'
-            ? { status: 'failed', reason: 'network_error', rpcFailureCount: 1 }
-            : { status: 'completed' },
-        applyAutomaticRpcEndpointChange: async appliedReason => {
-          events.push(`reload:${appliedReason}`)
-        }
-      },
-      recordRpcFailure: async () => {
-        recordStarted.resolve()
-        await finishRecord.promise
-        return { reason }
-      },
-      recordRpcSuccess: async () => {
-        recordStarted.resolve()
-        await finishRecord.promise
-        return { reason }
-      }
-    })
-    const task = scheduler.runSyncForWallet('wallet', 'account')
-    await recordStarted.promise
-    scheduler.pauseForTx()
-    scheduler.abortSync('wallet')
-    finishRecord.resolve()
-    await task
-    assert.deepEqual(events, [])
-    assert.equal(await scheduler.waitForWalletSyncIdle('wallet', 100), true)
-    assert.equal(await scheduler.runSyncForWallet('wallet', 'account'), 'skipped')
-
-    globalThis.chrome = { alarms: { create: () => {}, clear: () => {} } }
-    scheduler.runSyncForWallet = async () => {
-      events.push('sync')
-      return 'skipped'
-    }
-    scheduler.onRequestSync()
-    let resumedRun
-    scheduler.scheduleRun = () => {
-      resumedRun = scheduler.run()
-    }
-    scheduler.resumeAfterTx()
-    await resumedRun
-    assert.deepEqual(events, [`reload:${reason}`, 'sync'])
-  })
-}
-
-test('a deferred mainnet reload is discarded after network mode changes', async () => {
-  const recordStarted = deferred()
-  const finishRecord = deferred()
-  let network = 'mainnet'
-  let reloads = 0
-  const scheduler = createPauseScheduler({
-    runtime: {
-      getNetwork: () => network,
-      syncBlocks: async () => ({ status: 'failed', reason: 'network_error', rpcFailureCount: 1 }),
-      applyAutomaticRpcEndpointChange: async () => reloads++
-    },
-    recordRpcFailure: async () => {
-      recordStarted.resolve()
-      await finishRecord.promise
-      return { reason: 'failover' }
-    }
-  })
-  const task = scheduler.runSyncForWallet('wallet', 'account')
-  await recordStarted.promise
-  scheduler.pauseForTx()
-  scheduler.abortSync('wallet')
-  network = 'testnet'
-  finishRecord.resolve()
-  assert.equal(await task, 'failed')
-
-  globalThis.chrome = { alarms: { create: () => {}, clear: () => {} } }
-  let scans = 0
-  scheduler.runSyncForWallet = async () => {
-    scans++
-    return 'skipped'
-  }
-  scheduler.onRequestSync()
-  let resumedRun
-  scheduler.scheduleRun = () => {
-    resumedRun = scheduler.run()
-  }
-  scheduler.resumeAfterTx()
-  await resumedRun
-  assert.equal(reloads, 0)
-  assert.equal(scans, 1)
-})
-
-test('a reload already started before pause still blocks sync idle', async () => {
-  const reloadStarted = deferred()
-  const finishReload = deferred()
-  const scheduler = createPauseScheduler({
-    runtime: {
-      getNetwork: () => 'mainnet',
-      syncBlocks: async () => ({ status: 'failed', reason: 'network_error', rpcFailureCount: 1 }),
-      applyAutomaticRpcEndpointChange: async () => {
-        reloadStarted.resolve()
-        await finishReload.promise
-      }
-    },
-    recordRpcFailure: async () => ({ reason: 'failover' })
-  })
-  const task = scheduler.runSyncForWallet('wallet', 'account')
-  await reloadStarted.promise
-  scheduler.pauseForTx()
-  scheduler.abortSync('wallet')
-  assert.equal(await scheduler.waitForWalletSyncIdle('wallet', 20), false)
-  finishReload.resolve()
-  assert.equal(await task, 'failed')
-  assert.equal(await scheduler.waitForWalletSyncIdle('wallet', 100), true)
-})
 
 test('an already paused scan preserves its abort marker and never starts recovery', async () => {
   let abortClears = 0

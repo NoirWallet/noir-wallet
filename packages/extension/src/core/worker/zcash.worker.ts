@@ -191,6 +191,7 @@ interface WalletEntry {
   instance: WebWallet
   network: string
   lightwalletdUrl: string
+  lightwalletdFallbackUrls: readonly string[]
   compactBlockCdnUrl: string | null
   zeroIndexerOptions: ZeroIndexerOptions | null
 }
@@ -850,6 +851,7 @@ self.addEventListener('message', async (event: MessageEvent<RPCRequest<any>>) =>
           walletId,
           network,
           lightwalletdUrl,
+          lightwalletdFallbackUrls = [],
           compactBlockCdn,
           dbBytes,
           zeroIndexerOptions,
@@ -870,6 +872,8 @@ self.addEventListener('message', async (event: MessageEvent<RPCRequest<any>>) =>
             !!entry &&
             entry.network === network &&
             entry.lightwalletdUrl === lightwalletdUrl &&
+            JSON.stringify(entry.lightwalletdFallbackUrls) ===
+              JSON.stringify(lightwalletdFallbackUrls) &&
             entry.compactBlockCdnUrl === (compactBlockCdn?.baseUrl ?? null)
 
           // A blank shell (zero accounts) is never newer than a persisted
@@ -906,7 +910,8 @@ self.addEventListener('message', async (event: MessageEvent<RPCRequest<any>>) =>
               dbData,
               WALLET_CONFIG.WASM_CONFIRMATIONS_POLICY,
               compactBlockCdn ?? null,
-              broadcastOptions
+              broadcastOptions,
+              { fallbackUrls: [...lightwalletdFallbackUrls] }
             )
             if (dbData) {
               try {
@@ -982,7 +987,8 @@ self.addEventListener('message', async (event: MessageEvent<RPCRequest<any>>) =>
                 null,
                 WALLET_CONFIG.WASM_CONFIRMATIONS_POLICY,
                 compactBlockCdn ?? null,
-                broadcastOptions
+                broadcastOptions,
+                { fallbackUrls: [...lightwalletdFallbackUrls] }
               )
             } else {
               throw e
@@ -1003,6 +1009,7 @@ self.addEventListener('message', async (event: MessageEvent<RPCRequest<any>>) =>
             instance: wallet,
             network,
             lightwalletdUrl,
+            lightwalletdFallbackUrls,
             compactBlockCdnUrl: compactBlockCdn?.baseUrl ?? null,
             zeroIndexerOptions: broadcastOptions
           })

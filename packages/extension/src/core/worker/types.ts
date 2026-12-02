@@ -155,6 +155,7 @@ export interface RPCSchema {
       walletId: string
       network: Network
       lightwalletdUrl: string
+      lightwalletdFallbackUrls?: readonly string[]
       compactBlockCdn?: { baseUrl: string } | null
       zeroIndexerOptions?: ZeroIndexerOptions | null
       dbBytes?: Uint8Array
@@ -336,6 +337,7 @@ export interface RPCSchema {
     request: WalletRouted & {
       network: Network
       lightwalletdUrl: string
+      lightwalletdFallbackUrls?: readonly string[]
       compactBlockCdn?: { baseUrl: string } | null
       dbKey?: string
       recreateWorker?: boolean

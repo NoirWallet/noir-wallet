@@ -1,24 +1,12 @@
 import { test } from 'node:test'
 import { expect } from '@playwright/test'
-import {
-  RPC_RECOVERY_COOLDOWN_MS,
-  RPC_RECOVERY_PROBE_INTERVAL_MS,
-  createRpcFailoverState,
-  recordRpcFailure,
-  resetRpcFailoverState,
-  registerPreferredRpcProbe,
-  registerRpcFailure,
-  registerRpcSuccess
-} from '../../../../src/infrastructure/chains/rpc-failover'
 import { isRpcEndpointError } from '../../../../src/lib/errors'
 import {
-  getActiveRpcEndpointOption,
   ensureRpcEndpointPreferencesLoaded,
-  getNextRpcEndpointOption,
   getPreferredRpcEndpointOption,
   getRpcEndpointOptions,
+  getZcashRpcUrlsForNetwork,
   refreshRpcEndpointRegistry,
-  setActiveRpcEndpointOverride,
   syncActiveRpcEndpointPreferencesFromStorage
 } from '../../../../src/infrastructure/chains/rpc-endpoints'
 import {
@@ -42,7 +30,6 @@ test('bundles the primary Zcash endpoint and a fallback before the registry is l
     'zec-rocks',
     'deltarpc-web'
   ])
-  expect(getNextRpcEndpointOption('zcash', 'zec-rocks', 'zec-rocks')?.id).toBe('deltarpc-web')
 })
 
 test('validates the versioned multi-chain RPC registry at the extension boundary', () => {
@@ -255,113 +242,13 @@ test('counts endpoint connectivity errors but ignores local worker timeouts', ()
   expect(isRpcEndpointError('WALLET_DIRTY')).toBe(false)
 })
 
-test('fails over after the first RPC connectivity failure', () => {
-  const now = 1_000_000
-  const initial = createRpcFailoverState('deltarpc')
-  const failedOver = registerRpcFailure(initial, 'deltarpc', 'deltarpc-web', now)
-
-  expect(failedOver.transition).toEqual({
-    reason: 'failover',
-    fromEndpointId: 'deltarpc',
-    toEndpointId: 'deltarpc-web'
-  })
-  expect(failedOver.state.activeEndpointId).toBe('deltarpc-web')
-  expect(failedOver.state.recoverAfter).toBe(now + RPC_RECOVERY_COOLDOWN_MS)
-})
-
-test('advances from the first fallback to the next configured endpoint', () => {
-  const now = 1_500_000
-  const firstFallback = registerRpcFailure(
-    createRpcFailoverState('deltarpc'),
-    'deltarpc',
-    'deltarpc-web',
-    now
-  ).state
-  const secondFallback = registerRpcFailure(firstFallback, 'deltarpc', 'deltarpc-web-1', now + 1)
-
-  expect(secondFallback.transition).toEqual({
-    reason: 'failover',
-    fromEndpointId: 'deltarpc-web',
-    toEndpointId: 'deltarpc-web-1'
-  })
-  expect(secondFallback.state.activeEndpointId).toBe('deltarpc-web-1')
-  expect(secondFallback.state.failedOverAt).toBe(now)
-})
-
-test('a successful preferred-endpoint sync keeps the preferred endpoint active', () => {
-  const state = createRpcFailoverState('deltarpc')
-  expect(registerRpcSuccess(state, 'deltarpc')).toBe(state)
-})
-
-test('a successful fallback sync keeps the fallback active until recovery', () => {
-  const state = {
-    ...createRpcFailoverState('deltarpc'),
-    activeEndpointId: 'chainsafe' as const,
-    failedOverAt: 100,
-    recoverAfter: 200
-  }
-
-  expect(registerRpcSuccess(state, 'deltarpc')).toBe(state)
-})
-
-test('requires two successful recovery probes before restoring the preferred endpoint', () => {
-  const now = 2_000_000
-  const failedOver = registerRpcFailure(
-    createRpcFailoverState('deltarpc'),
-    'deltarpc',
-    'chainsafe',
-    now
-  ).state
-
-  const firstProbe = registerPreferredRpcProbe(failedOver, 'deltarpc', true, now)
-  expect(firstProbe.transition).toBeUndefined()
-  expect(firstProbe.state.activeEndpointId).toBe('chainsafe')
-  expect(firstProbe.state.preferredProbeSuccesses).toBe(1)
-  expect(firstProbe.state.recoverAfter).toBe(now + RPC_RECOVERY_PROBE_INTERVAL_MS)
-
-  const recovered = registerPreferredRpcProbe(
-    firstProbe.state,
-    'deltarpc',
-    true,
-    now + RPC_RECOVERY_PROBE_INTERVAL_MS
-  )
-  expect(recovered.transition).toEqual({
-    reason: 'recovery',
-    fromEndpointId: 'chainsafe',
-    toEndpointId: 'deltarpc'
-  })
-  expect(recovered.state).toEqual(createRpcFailoverState('deltarpc'))
-})
-
-test('a failed recovery probe keeps the fallback and restarts the cooldown', () => {
-  const now = 3_000_000
-  const failedOver = registerRpcFailure(
-    createRpcFailoverState('deltarpc'),
-    'deltarpc',
-    'chainsafe',
-    now
-  ).state
-  const probeFailed = registerPreferredRpcProbe(failedOver, 'deltarpc', false, now)
-
-  expect(probeFailed.transition).toBeUndefined()
-  expect(probeFailed.state.activeEndpointId).toBe('chainsafe')
-  expect(probeFailed.state.preferredProbeSuccesses).toBe(0)
-  expect(probeFailed.state.recoverAfter).toBe(now + RPC_RECOVERY_COOLDOWN_MS)
-})
-
-test('changing the preferred endpoint discards stale failover state', () => {
-  const stale = {
-    ...createRpcFailoverState('deltarpc'),
-    activeEndpointId: 'chainsafe' as const,
-    failedOverAt: 100,
-    recoverAfter: 200
-  }
-
-  expect(registerRpcSuccess(stale, 'chainsafe')).toEqual(createRpcFailoverState('chainsafe'))
-})
-
-test('starts Zcash Auto at the first registry entry and only uses a backup after failure', async () => {
+test('uses the full ordered registry pool for Zcash Auto', async () => {
   const originalEndpoints = getRpcEndpointOptions('zcash')
+  const additionalEndpoints = Array.from({ length: 7 }, (_, index) => ({
+    id: `backup-${index + 2}`,
+    label: `Backup ${index + 2}`,
+    url: `https://backup-${index + 2}.example.com`
+  }))
   const cachedRegistry = parseRpcRegistryDocument({
     version: 1,
     updatedAt: '2026-09-30T00:00:00.000Z',
@@ -376,6 +263,8 @@ test('starts Zcash Auto at the first registry entry and only uses a backup after
         endpoints: [
           { id: 'preferred', label: 'Preferred', url: 'https://preferred.example.com' },
           { id: 'fallback', label: 'Fallback', url: 'https://fallback.example.com' },
+          { id: 'duplicate', label: 'Duplicate', url: 'https://fallback.example.com/' },
+          ...additionalEndpoints,
           { id: 'retired', label: 'Retired', url: 'https://zcash-mainnet.chainsafe.dev' }
         ]
       }
@@ -417,7 +306,7 @@ test('starts Zcash Auto at the first registry entry and only uses a backup after
       ...cachedRegistry,
       chains: cachedRegistry.chains.map(chain => ({
         ...chain,
-        endpoints: chain.endpoints.filter(endpoint => endpoint.id !== 'preferred')
+        endpoints: chain.endpoints.filter(endpoint => endpoint.id === 'fallback')
       }))
     })
     await expect(syncActiveRpcEndpointPreferencesFromStorage()).resolves.toEqual({
@@ -432,20 +321,12 @@ test('starts Zcash Auto at the first registry entry and only uses a backup after
       zcash: 'preferred'
     })
     expect(getPreferredRpcEndpointOption('zcash').id).toBe('preferred')
-    expect(getRpcEndpointOptions('zcash').map(option => option.id)).toEqual([
-      'preferred',
-      'fallback'
-    ])
     await expect(ensureRpcEndpointPreferencesLoaded()).resolves.toEqual({ zcash: 'preferred' })
-    expect(getActiveRpcEndpointOption('zcash').id).toBe('preferred')
-    await expect(recordRpcFailure()).resolves.toEqual({
-      reason: 'failover',
-      fromEndpointId: 'preferred',
-      toEndpointId: 'fallback'
-    })
-    expect(getActiveRpcEndpointOption('zcash').id).toBe('fallback')
-    await resetRpcFailoverState()
-    expect(getActiveRpcEndpointOption('zcash').id).toBe('preferred')
+    expect(getZcashRpcUrlsForNetwork('mainnet', 'unused')).toEqual([
+      'https://preferred.example.com',
+      'https://fallback.example.com',
+      ...additionalEndpoints.map(endpoint => endpoint.url)
+    ])
     await expect(refreshRpcEndpointRegistry()).resolves.toEqual({ zcash: 'preferred' })
     expect(writes).toEqual([{ rpc_registry_refresh_v1: { attemptAt: expect.any(Number) } }])
     expect(registryRequests).toHaveLength(1)
@@ -458,8 +339,12 @@ test('starts Zcash Auto at the first registry entry and only uses a backup after
         endpoints: chain.endpoints.toReversed()
       }))
     }
-    await expect(refreshRpcEndpointRegistry()).resolves.toEqual({ zcash: 'fallback' })
-    expect(getActiveRpcEndpointOption('zcash').id).toBe('fallback')
+    await expect(refreshRpcEndpointRegistry()).resolves.toEqual({ zcash: 'backup-8' })
+    expect(getZcashRpcUrlsForNetwork('mainnet', 'unused')).toEqual([
+      ...additionalEndpoints.toReversed().map(endpoint => endpoint.url),
+      'https://fallback.example.com',
+      'https://preferred.example.com'
+    ])
     expect(registryRequests).toHaveLength(2)
     expect(writes).not.toContainEqual(
       expect.objectContaining({ wallet_settings: expect.anything() })
@@ -481,8 +366,6 @@ test('starts Zcash Auto at the first registry entry and only uses a backup after
       chains: cachedRegistry.chains.map(chain => ({ ...chain, endpoints: originalEndpoints }))
     }
     await syncActiveRpcEndpointPreferencesFromStorage()
-    setActiveRpcEndpointOverride('zcash')
-    await resetRpcFailoverState()
     setActiveRpcRegistryDocument(null)
     globalThis.fetch = originalFetch
     if (originalChrome === undefined) delete globalThis.chrome

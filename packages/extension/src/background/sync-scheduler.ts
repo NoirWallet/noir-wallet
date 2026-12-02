@@ -12,7 +12,6 @@ import { prepareWalletStoreForUse, useWalletStore } from '@/store/wallet-store'
 import { useAccountDataStore } from '@/store/account-data-store'
 import type { SyncOutcome } from './zcash-wallet-runtime'
 import { hasPendingZcashTxForWallet } from '../core/wallet/pending-zcash-tx'
-import { recordRpcFailure, recordRpcSuccess } from '@/infrastructure/chains/rpc-failover'
 import { shouldResumeInterruptedSync } from './passive-sync-policy'
 import { isRpcEndpointError } from '@/lib/errors'
 import type { Network, SyncReason, ZcashBalance } from '@/types'
@@ -81,7 +80,6 @@ export class SyncScheduler {
   } | null = null
   private activeRoutineWalletId: string | null = null
   private routineYieldedToTransaction = false
-  private pendingRpcReload: { network: Network; reason: 'failover' | 'recovery' } | null = null
 
   constructor() {
     backgroundZcashWalletRuntime.onSyncRequested = () => this.onRequestSync()
@@ -538,35 +536,6 @@ export class SyncScheduler {
     return true
   }
 
-  private currentPendingRpcReload() {
-    if (
-      this.pendingRpcReload &&
-      this.pendingRpcReload.network !== backgroundZcashWalletRuntime.getNetwork()
-    ) {
-      this.pendingRpcReload = null
-    }
-    return this.pendingRpcReload
-  }
-
-  private async applyPendingRpcReload(): Promise<boolean> {
-    const pending = this.currentPendingRpcReload()
-    if (!pending) return true
-    try {
-      await backgroundZcashWalletRuntime.applyAutomaticRpcEndpointChange(pending.reason)
-      if (this.pendingRpcReload === pending) this.pendingRpcReload = null
-      return true
-    } catch (error) {
-      const message = error instanceof Error ? error.message : String(error)
-      logger.error(
-        `[RPC FAILOVER] deferred runtime reload failed: ${message}`,
-        undefined,
-        undefined,
-        error
-      )
-      return false
-    }
-  }
-
   private async blockQuarantinedSync(walletId: string): Promise<boolean> {
     const network = backgroundZcashWalletRuntime.getNetwork()
     const quarantine = await getWalletPersistenceQuarantine(`${network}_${walletId}`)
@@ -644,8 +613,6 @@ export class SyncScheduler {
         }
 
         await backgroundZcashWalletRuntime.initialize()
-        if (this.yieldToTxPause(routine)) return
-        if (!(await this.applyPendingRpcReload())) return
         if (this.yieldToTxPause(routine)) return
         if (!hasCurrentScope()) continue
 
@@ -803,10 +770,6 @@ export class SyncScheduler {
     if (this.activeSyncPromises.has(key)) {
       return this.activeSyncPromises.get(key)!
     }
-    if (this.currentPendingRpcReload()) {
-      this.scheduleRun()
-      return 'skipped'
-    }
     if (this.yieldToTxPause(routine)) return 'skipped'
 
     const abortController = new AbortController()
@@ -907,10 +870,6 @@ export class SyncScheduler {
         }
       }
 
-      if (!this.yieldToTxPause(routine) && !signal.aborted) {
-        await this.handleRpcEndpointHealth(syncResult, signal)
-      }
-
       return syncResult.status
     } catch (error) {
       const msg = error instanceof Error ? error.message : String(error)
@@ -925,17 +884,6 @@ export class SyncScheduler {
           accountId,
           error
         )
-        if (!this.yieldToTxPause(routine) && !signal.aborted) {
-          await this.handleRpcEndpointHealth(
-            {
-              status: 'failed',
-              error: msg,
-              reason: 'network_error',
-              rpcFailureCount: 1
-            },
-            signal
-          )
-        }
         return 'failed'
       }
       logger.error('Sync failed:', walletId, accountId, error)
@@ -944,47 +892,6 @@ export class SyncScheduler {
       if (this.runningWalletId === walletId) {
         this.runningWalletId = null
       }
-    }
-  }
-
-  private async handleRpcEndpointHealth(
-    syncResult: SyncOutcome,
-    signal: AbortSignal
-  ): Promise<void> {
-    const network = backgroundZcashWalletRuntime.getNetwork()
-    if (network !== 'mainnet') return
-
-    const isNetworkFailure =
-      (syncResult.status === 'failed' || syncResult.status === 'partial') &&
-      syncResult.reason === 'network_error' &&
-      (syncResult.rpcFailureCount ?? 0) > 0
-    const isNetworkSuccess =
-      syncResult.status === 'completed' ||
-      (syncResult.status === 'partial' && syncResult.reason !== 'network_error')
-
-    if (!isNetworkFailure && !isNetworkSuccess) return
-
-    const transition = isNetworkFailure ? await recordRpcFailure() : await recordRpcSuccess()
-    if (!transition) return
-
-    if (this.yieldToTxPause() || signal.aborted) {
-      this.pendingRpcReload = {
-        network,
-        reason: transition.reason
-      }
-      this.pendingRetrigger = true
-      return
-    }
-
-    logger.warn(
-      `[RPC FAILOVER] ${transition.reason}: ${transition.fromEndpointId} -> ${transition.toEndpointId}`
-    )
-    try {
-      await backgroundZcashWalletRuntime.applyAutomaticRpcEndpointChange(transition.reason)
-      this.pendingRetrigger = true
-    } catch (error) {
-      const message = error instanceof Error ? error.message : String(error)
-      logger.error(`[RPC FAILOVER] runtime reload failed: ${message}`, undefined, undefined, error)
     }
   }
 }
