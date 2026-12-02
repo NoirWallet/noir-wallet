@@ -469,7 +469,7 @@ export function PortfolioShell({
                 key={entry.asset.tokenId}
                 entry={entry}
                 chain={chain?.chain}
-                showProvider={domain !== 'all'}
+                showMarketPrice
                 balancesHidden={balancesHidden}
                 pricesLoading={pricesLoading}
                 onClick={() => onSelectConfidentialAsset?.(entry.asset.tokenId)}
@@ -625,7 +625,7 @@ export function PortfolioShell({
                           key={entry.asset.tokenId}
                           entry={entry}
                           chain={chain.chain}
-                          showProvider={domain !== 'all'}
+                          showMarketPrice
                           balancesHidden={balancesHidden}
                           pricesLoading={pricesLoading}
                           onClick={() => onSelectConfidentialAsset?.(entry.asset.tokenId)}
@@ -642,7 +642,7 @@ export function PortfolioShell({
                 <NearConfidentialHoldingRow
                   key={entry.asset.tokenId}
                   entry={entry}
-                  showProvider={domain !== 'all'}
+                  showMarketPrice
                   balancesHidden={balancesHidden}
                   pricesLoading={pricesLoading}
                   onClick={() => onSelectConfidentialAsset?.(entry.asset.tokenId)}
