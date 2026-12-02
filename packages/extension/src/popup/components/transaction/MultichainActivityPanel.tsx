@@ -25,6 +25,7 @@ import { InlineError } from '../common/InlineError'
 import { isSelectableChainFamily } from '@/popup/services/chain-selection-availability'
 import { MultichainActivityRow } from './MultichainActivityRow'
 import { resolveActivityChainId } from '@/core/activity/activity-chain'
+import { withTimeout } from '@/lib/async-utils'
 import { cn } from '@/lib/utils'
 import { getOwnExtensionSenderContext } from '@/lib/runtime-message-security'
 import type { DAppExecutionMode } from '@/core/dapp/dapp-execution-mode'
@@ -83,6 +84,8 @@ interface MultichainActivityPanelProps {
 
 const PENDING_EVM_RECHECK_INTERVAL_MS = 3_000
 const PENDING_ACTIVITY_REFRESH_INTERVAL_MS = 60_000
+const ACTIVITY_LOCAL_READ_TIMEOUT_MS = 5_000
+const ACTIVITY_INITIAL_REFRESH_TIMEOUT_MS = 20_000
 const ACTIVITY_DISPLAY_PAGE_SIZE = 50
 const MAX_HISTORY_PAGE_COUNT = 10
 const EMPTY_ACCOUNT_NETWORKS: readonly AccountNetworkView[] = []
@@ -322,29 +325,36 @@ export function MultichainActivityPanel({
     olderRequestSequence.current += 1
     setOlderStatus('ready')
     setFailedKey(null)
-    try {
-      const local = await evmWalletClient.getActivity('read', 'all', activityOptions)
-      if (request !== requestSequence.current) return
-      if (isActivityModelForScope(local, walletId, accountId)) setModel(local)
-    } catch {
-      // A supplemental refresh can still recover when the local read is temporarily unavailable.
-    }
+    const readLocal = () =>
+      withTimeout(
+        evmWalletClient.getActivity('read', 'all', activityOptions),
+        ACTIVITY_LOCAL_READ_TIMEOUT_MS
+      ).catch(() => null)
+    const local = await readLocal()
+    if (request !== requestSequence.current) return
+    if (isActivityModelForScope(local, walletId, accountId)) setModel(local)
 
-    try {
-      const refreshed = await evmWalletClient.getActivity('refresh', 'all', {
+    const refreshed = await withTimeout(
+      evmWalletClient.getActivity('refresh', 'all', {
         ...activityOptions,
         ...(!focusTransactionId && filteredChainId ? { chainIds: [filteredChainId] } : {})
-      })
-      if (request !== requestSequence.current) return
-      if (!isActivityModelForScope(refreshed, walletId, accountId)) {
-        setFailedKey(activityKey)
-        return
-      }
+      }),
+      ACTIVITY_INITIAL_REFRESH_TIMEOUT_MS
+    ).catch(() => null)
+    if (request !== requestSequence.current) return
+    if (isActivityModelForScope(refreshed, walletId, accountId)) {
       setModel(refreshed)
-    } catch {
-      if (request !== requestSequence.current) return
-      setFailedKey(activityKey)
+      return
     }
+    if (readActivitySnapshot(activityKey)) return
+
+    const recovered = await readLocal()
+    if (request !== requestSequence.current) return
+    if (isActivityModelForScope(recovered, walletId, accountId)) {
+      setModel(recovered)
+      return
+    }
+    if (!readActivitySnapshot(activityKey)) setFailedKey(activityKey)
   }, [
     accountId,
     activityKey,

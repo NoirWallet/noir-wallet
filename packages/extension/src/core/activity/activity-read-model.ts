@@ -500,7 +500,7 @@ function parseActivitySegment(value: unknown): ActivityItem['segments'][number] 
   })
 }
 
-function parseActivityItem(value: unknown, scope: ActivityScope): ActivityItem {
+export function parseActivityItem(value: unknown, scope: ActivityScope): ActivityItem {
   if (
     !isRecord(value) ||
     !hasExactKeys(
