@@ -7,7 +7,7 @@ import {
   getZcashChainId,
   parseAssetId
 } from '@/core/chains/registry'
-import { findAssetPrice, type AssetPriceReadModel } from '@/core/prices'
+import { findAssetPrice, type AssetMarketChange, type AssetPriceReadModel } from '@/core/prices'
 import { getAssetProtocolSourceMappings } from '@/core/prices/asset-market-mappings'
 import Big from '@/lib/big'
 import { formatBaseUnitDecimalAmount } from '@/lib/number-format'
@@ -36,6 +36,7 @@ export interface NearConfidentialHolding {
   readonly amount: string | null
   readonly priceUsd: string | null
   readonly priceFreshness: 'fresh' | 'stale' | null
+  readonly marketChange: AssetMarketChange | null
   readonly fiat: string | null
   readonly identityLabel: string | null
 }
@@ -350,6 +351,7 @@ function valueHolding(
     amount,
     priceUsd: priceUsd ?? null,
     priceFreshness,
+    marketChange: quote?.marketChange ?? null,
     fiat,
     identityLabel
   })
