@@ -3892,8 +3892,8 @@ const handleRuntimeMessage: Parameters<typeof chrome.runtime.onMessage.addListen
   if (message.type === 'WALLET_UNLOCK') {
     handleWalletUnlock(message.password)
       .then(sendResponse)
-      .catch(error => {
-        sendResponse({ error: error.message })
+      .catch(() => {
+        sendResponse({ success: false, failure: 'operation_failed' })
       })
     return true
   }
@@ -7123,7 +7123,7 @@ function handleWalletUnlock(password: string): Promise<any> {
     const result = await withSyncPriority(async () => {
       syncScheduler.abortSync()
       if (!(await syncScheduler.waitForActiveSyncIdle(30_000))) {
-        throw new Error('Wallet sync is still stopping. Please try unlocking again.')
+        return { success: false, failure: 'sync_busy' }
       }
       return accountContextTransition.runActiveOperation(() => performWalletUnlock(password))
     })
@@ -7261,13 +7261,20 @@ async function performWalletUnlock(password: string): Promise<any> {
     }
 
     // Without an active V2 pointer, the verified retained credential must migrate first.
-    const credentials =
-      result.recoveredWalletId && storageV2SupportsZcash !== null
-        ? await credentialLifecycle.resumeActiveRetainedWalletForRecovery(
-            password,
-            result.recoveredWalletId
-          )
-        : await credentialLifecycle.synchronizeRetainedV1(password)
+    let credentials: Awaited<ReturnType<typeof credentialLifecycle.synchronizeRetainedV1>>
+    try {
+      credentials =
+        result.recoveredWalletId && storageV2SupportsZcash !== null
+          ? await credentialLifecycle.resumeActiveRetainedWalletForRecovery(
+              password,
+              result.recoveredWalletId
+            )
+          : await credentialLifecycle.synchronizeRetainedV1(password)
+    } catch (error) {
+      console.warn('[Background] Wallet credential migration failed:', error)
+      await performWalletLockState().catch(() => {})
+      return { success: false, failure: 'upgrade_failed' }
+    }
     if (!result.success && !credentials.detachedHardwareWallet) return result
     if (credentials.detachedHardwareWallet) {
       await rehydrateWalletStore()

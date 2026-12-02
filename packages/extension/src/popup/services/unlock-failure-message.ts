@@ -7,6 +7,9 @@ export function getUnlockFailureMessage(result: UnlockResult): string {
   if (result.failure === 'credential_invalid') {
     return 'Wallet access data is damaged. Restore from your secret phrase.'
   }
+  if (result.failure === 'sync_busy') {
+    return 'Wallet sync is still stopping. Try again.'
+  }
   if (result.failure === 'operation_failed') {
     return 'Wallet could not be unlocked. Try again.'
   }

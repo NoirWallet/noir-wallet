@@ -193,7 +193,23 @@ test.describe('Zcash wallet Background client', () => {
       })
 
       globalThis.chrome.runtime.sendMessage = async () => ({
-        error: 'Credential compatibility migration failed'
+        success: false,
+        failure: 'sync_busy'
+      })
+      await expect(zcashWalletRuntimeClient.unlock('correct-password')).resolves.toEqual({
+        success: false,
+        failure: 'sync_busy'
+      })
+
+      globalThis.chrome.runtime.sendMessage = async () => ({ error: 'Background unavailable' })
+      await expect(zcashWalletRuntimeClient.unlock('correct-password')).resolves.toEqual({
+        success: false,
+        failure: 'operation_failed'
+      })
+
+      globalThis.chrome.runtime.sendMessage = async () => ({
+        success: false,
+        failure: 'upgrade_failed'
       })
       await expect(zcashWalletRuntimeClient.unlock('correct-password')).resolves.toEqual({
         success: false,

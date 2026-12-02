@@ -22,6 +22,7 @@ export interface UnlockResult {
     | 'wrong_password'
     | 'credential_missing'
     | 'credential_invalid'
+    | 'sync_busy'
     | 'operation_failed'
 }
 
@@ -161,21 +162,22 @@ export const zcashWalletRuntimeClient = Object.freeze({
 
   async unlock(password: string): Promise<UnlockResult> {
     const response = await send({ type: 'WALLET_UNLOCK', password })
-    if (response.failure === 'network_initialization_failed') {
-      return { success: false, failure: 'operation_failed' }
-    }
-    if (typeof response.error === 'string' && response.success !== false) {
+    if (response.success === false && response.failure === 'upgrade_failed') {
       return { success: false, upgradeFailed: true }
     }
+    const failure = response.failure
     return {
       success: response.success === true,
       ...(response.needsWalletImport === true ? { needsWalletImport: true } : {}),
-      ...(response.failure === 'wrong_password' ||
-      response.failure === 'credential_missing' ||
-      response.failure === 'credential_invalid' ||
-      response.failure === 'operation_failed'
-        ? { failure: response.failure }
-        : {}),
+      ...(failure === 'wrong_password' ||
+      failure === 'credential_missing' ||
+      failure === 'credential_invalid' ||
+      failure === 'sync_busy'
+        ? { failure }
+        : response.success !== true &&
+            (failure !== undefined || typeof response.remainingAttempts !== 'number')
+          ? { failure: 'operation_failed' }
+          : {}),
       ...(typeof response.isLocked === 'boolean' ? { isLocked: response.isLocked } : {}),
       ...(typeof response.remainingAttempts === 'number'
         ? { remainingAttempts: response.remainingAttempts }

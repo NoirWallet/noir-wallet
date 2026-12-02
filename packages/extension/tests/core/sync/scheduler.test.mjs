@@ -390,6 +390,24 @@ test('a recovery checkpoint blocks transactions only for its own wallet', async 
   assert.equal(await scheduler.waitForWalletSyncIdle('wallet-a', 500), true)
 })
 
+test('the global idle wait times out while a checkpoint holds writes and succeeds once it settles', async () => {
+  const { scheduler } = createSchedulerHarness()
+  const checkpoint = deferred()
+  const recovery = scheduler.runRecoveryStep('wallet-a', () => checkpoint.promise)
+  scheduler.pauseForTx()
+  try {
+    assert.equal(await scheduler.waitForActiveSyncIdle(10), false)
+    const idle = scheduler.waitForActiveSyncIdle(100)
+    checkpoint.resolve()
+    assert.equal(await idle, true)
+    assert.equal(await scheduler.waitForActiveSyncIdle(0), true)
+  } finally {
+    checkpoint.resolve()
+    await recovery
+    scheduler.resumeAfterTx()
+  }
+})
+
 test('a transaction pause signals the recovery step and holds its retry until the send ends', async () => {
   const { scheduler } = createSchedulerHarness()
   const started = deferred()
