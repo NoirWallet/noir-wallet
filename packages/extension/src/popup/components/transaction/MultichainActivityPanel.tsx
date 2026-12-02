@@ -19,7 +19,7 @@ import {
   formatChainAddressExplorerUrl,
   resolveChainExplorerTarget
 } from '@/popup/services/chain-explorer'
-import { ListSkeleton } from '../ui/skeleton'
+import { ListSkeleton, Skeleton } from '../ui/skeleton'
 import { NetworkFilter, NetworkFilterToolbar } from '../common/NetworkFilter'
 import { InlineError } from '../common/InlineError'
 import { isSelectableChainFamily } from '@/popup/services/chain-selection-availability'
@@ -611,6 +611,31 @@ export function MultichainActivityPanel({
     }
   }
   const groups = useMemo(() => groupActivityItemsByDate(displayedItems), [displayedItems])
+  const zcashDiscoveryTxids = useMemo(() => {
+    if (
+      !showsTransparentHistory ||
+      accountMode === 'private' ||
+      (filterAssetId && filterAssetId !== `${getZcashChainId(network)}/slip44:133`) ||
+      (showStatusFilter && statusFilter !== 'all' && statusFilter !== 'pending') ||
+      !visibleModel?.zcashDiscoveryTxids?.length
+    ) {
+      return []
+    }
+    const renderedTxids = new Set(
+      visibleModel.items.flatMap(item =>
+        item.segments.map(segment => segment.evidence?.transactionHash?.toLowerCase())
+      )
+    )
+    return visibleModel.zcashDiscoveryTxids.filter(txid => !renderedTxids.has(txid))
+  }, [
+    accountMode,
+    filterAssetId,
+    network,
+    showStatusFilter,
+    showsTransparentHistory,
+    statusFilter,
+    visibleModel
+  ])
   const historyIssueBanner =
     historyRefreshFailed &&
     showsTransparentHistory &&
@@ -750,7 +775,7 @@ export function MultichainActivityPanel({
     )
   }
 
-  if (!visibleModel || visibleItems.length === 0) {
+  if (!visibleModel || (visibleItems.length === 0 && zcashDiscoveryTxids.length === 0)) {
     if (
       hideWhenEmpty &&
       !showStatusFilter &&
@@ -787,6 +812,21 @@ export function MultichainActivityPanel({
       {sectionHeading}
       {toolbar}
       <div className="space-y-4 pb-4">
+        {zcashDiscoveryTxids.length > 0 && (
+          <div className="divide-y divide-border/50">
+            {zcashDiscoveryTxids.map(txid => (
+              <div
+                key={txid}
+                role="status"
+                className="flex min-h-14 items-center gap-3 px-5 py-2.5"
+              >
+                <Skeleton className="size-9 shrink-0 rounded-full bg-foreground/10" />
+                <span className="min-w-0 flex-1 text-sm">Transaction detected</span>
+                <Skeleton className="h-3 w-16 shrink-0 bg-foreground/10" />
+              </div>
+            ))}
+          </div>
+        )}
         {groups.map(([date, items]) => (
           <section key={date} aria-label={date}>
             <p className="mb-1 px-5 text-[11px] font-medium text-muted">{date}</p>

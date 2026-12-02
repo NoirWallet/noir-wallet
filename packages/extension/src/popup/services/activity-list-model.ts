@@ -22,8 +22,9 @@ export function readActivitySnapshot(key: string): ActivityReadModel | null {
 }
 
 export function rememberActivitySnapshot(key: string, model: ActivityReadModel) {
+  const { zcashDiscoveryTxids: _discoveries, ...snapshot } = model
   recentActivity.delete(key)
-  recentActivity.set(key, model)
+  recentActivity.set(key, snapshot)
   if (recentActivity.size > 8) {
     const oldest = recentActivity.keys().next()
     if (!oldest.done) recentActivity.delete(oldest.value)

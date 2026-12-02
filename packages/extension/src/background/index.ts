@@ -204,6 +204,7 @@ import { notifyBalanceChanged } from '@/store/balance/updates'
 import { createBackgroundActivityCoordinator } from './activity'
 import {
   discoverZcashTransparentReceipts,
+  readZcashTransparentDiscoveries,
   refreshZcashReceiveConfirmations
 } from './zcash-receive-confirmations'
 import {
@@ -4422,7 +4423,17 @@ const handleRuntimeMessage: Parameters<typeof chrome.runtime.onMessage.addListen
             )
             .catch(() => {})
         }
-        sendResponse({ result })
+        const zcashDiscoveryTxids =
+          result && !message.protocolProvider && message.executionMode !== 'private'
+            ? readZcashTransparentDiscoveries(
+                DEFAULT_NETWORK,
+                result.scope.keyDomainId,
+                result.scope.accountId
+              )
+            : []
+        sendResponse({
+          result: zcashDiscoveryTxids.length ? { ...result, zcashDiscoveryTxids } : result
+        })
       })
       .catch(error => {
         console.warn(
