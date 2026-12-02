@@ -1970,6 +1970,9 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
       if (debugRequestId) {
         logDebugTiming(debugRequestId, 'offscreen-dispatch-wait', diagnosticStartedAt)
       }
+      const initPayload =
+        message.method === 'init' ? (message.payload as RPCSchema['init']['request']) : null
+      const initGeneration = initPayload ? getWalletGeneration(initPayload.walletId) : null
       const workerStartedAt = performance.now()
       const result = await zcashWorkerClient.requestToWorker(
         message.method,
@@ -1978,6 +1981,17 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
       )
       if (debugRequestId) {
         logDebugTiming(debugRequestId, 'offscreen-worker-roundtrip', workerStartedAt)
+      }
+      if (initPayload && initGeneration !== null) {
+        const { walletId, network, lightwalletdUrl, compactBlockCdn, dbKey } = initPayload
+        assertWalletGeneration(walletId, initGeneration)
+        rememberInitPayload({
+          walletId,
+          network,
+          lightwalletdUrl,
+          compactBlockCdn,
+          dbKey: dbKey ?? `${network}_${walletId}`
+        })
       }
       trySetupLogForwarding()
       if (message.method === 'wallet.reset' && rpcWalletId) {
