@@ -1,3 +1,5 @@
+import type { SubtreePool } from './types'
+
 const DATA_FRAME = 0x00
 const TRAILER_FRAME = 0x80
 const COMPRESSED_FLAG = 0x01
@@ -33,9 +35,41 @@ export function encodeBlockRangeRequest(height: number): Uint8Array {
   ])
 }
 
-export function encodeIronwoodSubtreeRootsRequest(): Uint8Array {
-  // The wallet leaves startIndex and maxEntries at their proto3 defaults.
-  return Uint8Array.from([0x10, 0x02])
+const SHIELDED_PROTOCOL: Record<SubtreePool, number> = { sapling: 0, orchard: 1, ironwood: 2 }
+
+export function encodeSubtreeRootsRequest(pool: SubtreePool, maxEntries: number): Uint8Array {
+  return Uint8Array.from([0x10, SHIELDED_PROTOCOL[pool], 0x18, ...encodeVarint(maxEntries)])
+}
+
+export function validateSubtreeRoot(message: Uint8Array): void {
+  let offset = 0
+  let hasRootHash = false
+  let hasBlockHash = false
+  let hasBlockHeight = false
+
+  while (offset < message.length) {
+    const key = readVarint(message, offset)
+    offset = key.nextOffset
+    const field = Number(key.value >> 3n)
+    const wireType = Number(key.value & 0x07n)
+    if ((field === 2 || field === 3) && wireType === 2) {
+      const size = readVarint(message, offset)
+      if (size.value !== 32n) throw new Error('Invalid subtree root hash length')
+      offset = checkedOffset(message, size.nextOffset, 32)
+      if (field === 2) hasRootHash = true
+      else hasBlockHash = true
+    } else if (field === 4 && wireType === 0) {
+      const height = readVarint(message, offset)
+      offset = height.nextOffset
+      hasBlockHeight = height.value > 0n
+    } else {
+      offset = skipField(message, offset, wireType)
+    }
+  }
+
+  if (!hasRootHash || !hasBlockHash || !hasBlockHeight) {
+    throw new Error('Incomplete subtree root data frame')
+  }
 }
 
 export function parseGrpcWebResponse(body: Uint8Array): ParsedGrpcWebResponse {

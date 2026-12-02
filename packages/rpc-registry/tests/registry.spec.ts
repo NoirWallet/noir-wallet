@@ -1,10 +1,13 @@
 import { expect, test } from '@playwright/test'
 import { handleRegistryRequest } from '../src/api'
+import { advanceMonitorState, createEmptySnapshot } from '../src/alert-state'
+import { updateEndpointQuarantine, type EndpointQuarantine } from '../src/endpoint-availability'
 import { getMonitorTargets, RPC_REGISTRY, ZCASH_RPC_REGISTRY } from '../src/registry'
+import type { ProbeResult } from '../src/types'
 import { ZERO_INDEXER_REGISTRY } from '../src/zero-indexer-registry'
 
 test('serves broadcast nodes separately from sync RPC monitoring', async () => {
-  const response = handleRegistryRequest(
+  const response = await handleRegistryRequest(
     new Request('https://rpc.zknoir.com/v1/zero-indexer-endpoints')
   )
   expect(response.status).toBe(200)
@@ -21,8 +24,8 @@ test('serves broadcast nodes separately from sync RPC monitoring', async () => {
 })
 
 test('preserves the V1 response and publishes the multi-chain registry on request', async () => {
-  const legacy = handleRegistryRequest(new Request('https://rpc.zknoir.com/v1/rpc-endpoints'))
-  const response = handleRegistryRequest(
+  const legacy = await handleRegistryRequest(new Request('https://rpc.zknoir.com/v1/rpc-endpoints'))
+  const response = await handleRegistryRequest(
     new Request('https://rpc.zknoir.com/v1/rpc-endpoints?scope=multichain')
   )
 
@@ -30,8 +33,8 @@ test('preserves the V1 response and publishes the multi-chain registry on reques
   await expect(legacy.json()).resolves.toEqual(ZCASH_RPC_REGISTRY)
   expect(response.status).toBe(200)
   expect(response.headers.get('access-control-allow-origin')).toBe('*')
-  expect(response.headers.get('cache-control')).toContain('max-age=300')
-  expect(response.headers.get('cloudflare-cdn-cache-control')).toContain('max-age=3600')
+  expect(response.headers.get('cache-control')).toBe('no-store')
+  expect(response.headers.get('cloudflare-cdn-cache-control')).toBe('no-store')
   await expect(response.json()).resolves.toEqual(RPC_REGISTRY)
 
   const zcash = RPC_REGISTRY.chains.find(chain => chain.id === 'zcash-mainnet')
@@ -55,6 +58,86 @@ test('preserves the V1 response and publishes the multi-chain registry on reques
   expect(
     RPC_REGISTRY.chains.find(chain => chain.id === 'near:testnet')?.endpoints.length
   ).toBeGreaterThan(1)
+})
+
+test('delists repeated full-stream failures and relists after that same check recovers', async () => {
+  const endpoint = ZCASH_RPC_REGISTRY.chains[0].endpoints[1]
+  const healthy: ProbeResult = {
+    chainId: 'zcash-mainnet',
+    chain: 'zcash',
+    network: 'mainnet',
+    targetId: endpoint.id,
+    targetLabel: endpoint.label,
+    check: 'GetSubtreeRoots',
+    pool: 'sapling',
+    outcome: 'success',
+    attempts: 1,
+    elapsedMs: 100
+  }
+  const history = { ...healthy, fullHistory: true }
+  const failed = { ...history, outcome: 'failure', attempts: 3 } as const
+  let snapshot = createEmptySnapshot()
+  let quarantine: EndpointQuarantine = {}
+  let time = 0
+  const record = (result: ProbeResult) => {
+    snapshot = advanceMonitorState(snapshot, [result], ++time).snapshot
+    const transition = updateEndpointQuarantine(RPC_REGISTRY, quarantine, snapshot, [result])
+    quarantine = transition.quarantine
+    return transition.changes.map(change => change.action)
+  }
+  const publishedIds = async (query = '') => {
+    const response = await handleRegistryRequest(
+      new Request(`https://rpc.zknoir.com/v1/rpc-endpoints${query}`),
+      async () => quarantine
+    )
+    const registry = (await response.json()) as typeof RPC_REGISTRY
+    return registry.chains
+      .find(chain => chain.id === healthy.chainId)
+      ?.endpoints.map(endpoint => endpoint.id)
+  }
+
+  expect(record({ ...history, attempts: 2 })).toEqual([])
+  expect(record(failed)).toEqual([])
+  expect(record(failed)).toEqual([])
+  expect(record(failed)).toEqual(['delisted'])
+  expect(await publishedIds()).not.toContain(endpoint.id)
+  expect(await publishedIds('?scope=multichain')).not.toContain(endpoint.id)
+  expect(getMonitorTargets().some(target => target.id === endpoint.id)).toBe(true)
+
+  expect(record(healthy)).toEqual([])
+  expect(record(healthy)).toEqual([])
+  expect(record(history)).toEqual([])
+  expect(await publishedIds()).not.toContain(endpoint.id)
+  expect(record(history)).toEqual(['relisted'])
+  expect(await publishedIds()).toEqual(
+    ZCASH_RPC_REGISTRY.chains[0].endpoints.map(endpoint => endpoint.id)
+  )
+})
+
+test('keeps the first endpoint on every network even if stored state marks every endpoint down', async () => {
+  const quarantine = Object.fromEntries(
+    getMonitorTargets().map(target => [
+      `${target.chainId}:${target.id}`,
+      { url: target.url, blockedChecks: [], cleanRounds: 0 }
+    ])
+  )
+  const request = new Request('https://rpc.zknoir.com/v1/rpc-endpoints?scope=multichain')
+  const filtered = await handleRegistryRequest(request, async () => quarantine)
+  const registry = (await filtered.json()) as typeof RPC_REGISTRY
+  for (const chain of RPC_REGISTRY.chains) {
+    const published = registry.chains.find(entry => entry.id === chain.id)
+    expect(published?.endpoints).toEqual(
+      chain.chain === 'zcash' ? chain.endpoints.slice(0, 1) : chain.endpoints
+    )
+  }
+
+  const disabled = await handleRegistryRequest(request)
+  await expect(disabled.json()).resolves.toEqual(RPC_REGISTRY)
+  const unavailable = await handleRegistryRequest(request, async () => {
+    throw new Error('Storage unavailable')
+  })
+  expect(unavailable.status).toBe(503)
+  expect(unavailable.headers.get('access-control-allow-origin')).toBe('*')
 })
 
 test('derives monitor targets from the same registry across chain namespaces', () => {
@@ -88,8 +171,8 @@ test('derives monitor targets from the same registry across chain namespaces', (
 })
 
 test('rejects unknown routes and supports CORS preflight', async () => {
-  const notFound = handleRegistryRequest(new Request('https://rpc.zknoir.com/'))
-  const preflight = handleRegistryRequest(
+  const notFound = await handleRegistryRequest(new Request('https://rpc.zknoir.com/'))
+  const preflight = await handleRegistryRequest(
     new Request('https://rpc.zknoir.com/v1/rpc-endpoints', { method: 'OPTIONS' })
   )
 
