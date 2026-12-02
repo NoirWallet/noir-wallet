@@ -7,6 +7,10 @@ import { withUndeletedWalletAccountMetadata } from '@/lib/wallet-metadata-storag
 import type { MultisigTransactionRecord } from '@/core/multisig/transaction-journal'
 import type { Transaction } from '@/types'
 
+/**
+ * An expired multisig transfer is shown as failed without the `expired` reason: that reason
+ * offers Speed Up, which rebuilds the payment through the single-signer send path.
+ */
 export function projectMultisigActivity(
   record: Readonly<MultisigTransactionRecord>,
   from: string
@@ -15,7 +19,8 @@ export function projectMultisigActivity(
   return {
     id: `multisig_${record.binding.reviewId}`,
     txHash: record.txId,
-    status: record.phase === 'confirmed' ? 'success' : 'pending',
+    status:
+      record.phase === 'confirmed' ? 'success' : record.phase === 'expired' ? 'failed' : 'pending',
     type: 'send',
     amount: formatAmount(record.review.amount),
     fee: formatAmount(record.review.fee),

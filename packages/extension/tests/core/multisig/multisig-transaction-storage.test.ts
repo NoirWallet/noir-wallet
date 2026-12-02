@@ -29,7 +29,9 @@ import {
 import { parseMultisigTransactionRecord } from '../../../src/core/multisig/transaction-journal'
 import {
   beginFinalizationBarrier,
-  clearFinalizationBarrier
+  clearFinalizationBarrier,
+  hasFinalizationBarrier,
+  releaseFinalizationBarrier
 } from '../../../src/lib/multisig-finalization-barrier'
 
 const NOW = 1_800_000_000_000
@@ -386,6 +388,115 @@ test('a barrier for another account in the same wallet blocks metadata and group
   } finally {
     await clearFinalizationBarrier(barrier)
   }
+})
+
+test('an expired signed intent that never produced a transaction is released with its recovery record and barrier', async () => {
+  await sign()
+  await prepareFinalizationRecovery({ binding: BINDING, review: REVIEW }, NOW + 6)
+  await beginFinalizationBarrier(recoveryScope, 'lost-finalizer-token')
+  const journal = createSigningJournal()
+  const expired = BINDING.expiresAt + 1
+  // The review window is still open, so no expiry proof can exist yet.
+  await assert.rejects(journal.releaseExpiredSigningIntent(BINDING, NOW + 7))
+  await assert.rejects(
+    journal.releaseExpiredSigningIntent({ ...BINDING, pcztDigest: 'cd'.repeat(32) }, expired)
+  )
+  assert.equal(
+    await releaseFinalizationBarrier({ ...recoveryScope, reviewId: 'other-review' }),
+    false
+  )
+  assert.equal(await hasFinalizationBarrier(recoveryScope), true)
+  await assert.rejects(deleteMultisigDataForAccount('wallet', 'account'))
+
+  assert.equal(await releaseFinalizationBarrier(recoveryScope), true)
+  assert.equal(await releaseFinalizationBarrier(recoveryScope), false)
+  const released = await journal.releaseExpiredSigningIntent(BINDING, expired)
+  assert.equal(released.phase, 'expired')
+  assert.equal(released.noncePhase, 'consumed')
+  assert.deepEqual(await listFinalizationRecovery(), [])
+  assert.equal((await journal.readSigningIntent(BINDING))?.phase, 'expired')
+  // A released intent is terminal: it cannot be released, finalized or signed again.
+  await assert.rejects(journal.releaseExpiredSigningIntent(BINDING, expired + 1))
+  await assert.rejects(prepareFinalizationRecovery({ binding: BINDING, review: REVIEW }, expired))
+  await deleteMultisigDataForAccount('wallet', 'account')
+})
+
+test('a recorded transaction ends as expired only by its own txid, and never once confirmed', async () => {
+  await sign()
+  await prepareFinalizationRecovery({ binding: BINDING, review: REVIEW }, NOW + 6)
+  await recordFinalizationReceipt(
+    {
+      ...recoveryScope,
+      txId: FINALIZED.txId,
+      rawTxSha256: FINALIZED.rawTxSha256,
+      rawTxLen: FINALIZED.rawTxLen
+    },
+    NOW + 7
+  )
+  const snapshot = {
+    ...recoveryScope,
+    txId: FINALIZED.txId,
+    snapshotSha256: FINALIZED.snapshotSha256
+  }
+  await recordProtectedSnapshotVerified(snapshot, NOW + 8)
+  await recordDurableFinalization(snapshot, NOW + 9)
+  const transactions = createMultisigTransactionJournal()
+  await transactions.recordFinalized(FINALIZED, NOW + 10)
+  await transactions.beginSubmission(BINDING, FINALIZED.txId, NOW + 11)
+  const journal = createSigningJournal()
+  const expired = BINDING.expiresAt + 1
+  // Without the txid the caller has not proven the chain lacks this transaction.
+  await assert.rejects(journal.releaseExpiredSigningIntent(BINDING, expired))
+  await assert.rejects(journal.releaseExpiredSigningIntent(BINDING, expired, 'ef'.repeat(32)))
+  await assert.rejects(journal.releaseExpiredSigningIntent(BINDING, expired, 'not-a-txid'))
+  assert.equal((await journal.readSigningIntent(BINDING))?.phase, 'signed')
+  assert.equal((await listFinalizationRecovery()).length, 1)
+  assert.equal((await transactions.listTransactions())[0].phase, 'submission_unknown')
+
+  assert.equal(
+    (await journal.releaseExpiredSigningIntent(BINDING, expired, FINALIZED.txId)).phase,
+    'expired'
+  )
+  const [record] = await transactions.listTransactions()
+  assert.equal(record.phase, 'expired')
+  assert.equal(record.txId, FINALIZED.txId)
+  assert.deepEqual(await listFinalizationRecovery(), [])
+  // An expired transaction is final: it cannot confirm, be sent or be expired again.
+  await assert.rejects(transactions.recordConfirmed(BINDING, FINALIZED.txId, expired + 1))
+  await assert.rejects(transactions.recordBroadcast(BINDING, FINALIZED.txId, expired + 1))
+  await assert.rejects(journal.releaseExpiredSigningIntent(BINDING, expired + 1, FINALIZED.txId))
+  await deleteMultisigDataForAccount('wallet', 'account')
+})
+
+test('a confirmed transaction is never released as expired', async () => {
+  await sign()
+  await prepareFinalizationRecovery({ binding: BINDING, review: REVIEW }, NOW + 6)
+  await recordFinalizationReceipt(
+    {
+      ...recoveryScope,
+      txId: FINALIZED.txId,
+      rawTxSha256: FINALIZED.rawTxSha256,
+      rawTxLen: FINALIZED.rawTxLen
+    },
+    NOW + 7
+  )
+  const snapshot = {
+    ...recoveryScope,
+    txId: FINALIZED.txId,
+    snapshotSha256: FINALIZED.snapshotSha256
+  }
+  await recordProtectedSnapshotVerified(snapshot, NOW + 8)
+  await recordDurableFinalization(snapshot, NOW + 9)
+  const transactions = createMultisigTransactionJournal()
+  await transactions.recordFinalized(FINALIZED, NOW + 10)
+  await transactions.beginSubmission(BINDING, FINALIZED.txId, NOW + 11)
+  await transactions.recordConfirmed(BINDING, FINALIZED.txId, NOW + 12)
+  const journal = createSigningJournal()
+  await assert.rejects(
+    journal.releaseExpiredSigningIntent(BINDING, BINDING.expiresAt + 1, FINALIZED.txId)
+  )
+  assert.equal((await transactions.listTransactions())[0].phase, 'confirmed')
+  assert.equal((await journal.readSigningIntent(BINDING))?.phase, 'signed')
 })
 
 test('another account prepared to finalize blocks shared wallet cleanup before its barrier exists', async () => {

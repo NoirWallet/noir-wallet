@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import {
   executeMultisigSend,
-  listMultisigSendTransactions
+  listMultisigSendTransactions,
+  statusMultisigSend
 } from '@/popup/services/multisig-send-client'
 import { getMultisigSendErrorCode, getMultisigSendErrorMessage } from '@/core/multisig/send-errors'
 import { mergeMultisigSendTransactions } from './send-model'
@@ -11,7 +12,14 @@ import type {
   VaultSendTransaction
 } from '@/core/multisig/send-rpc'
 
-type SubmissionView = 'signed' | 'executing' | 'notifying' | 'checking' | 'result' | 'recovery'
+type SubmissionView =
+  | 'signed'
+  | 'executing'
+  | 'notifying'
+  | 'checking'
+  | 'result'
+  | 'recovery'
+  | 'expired'
 
 /** One user command authorizes Background's durable finalize-and-submit sequence. */
 export function useMultisigSendSubmission(
@@ -75,11 +83,28 @@ export function useMultisigSendSubmission(
         if (!isMounted.current) return
         const matches = transactions.filter(value => value.binding.reviewId === binding.reviewId)
         if (matches.length !== 1) {
+          // No transaction record means submission never started. Background releases the
+          // account once the chain proves the signed transfer has expired.
+          const phase = await statusMultisigSend(authority).then(
+            progress => progress.phase,
+            () => null
+          )
+          if (!isMounted.current) return
+          if (phase === 'expired') {
+            setView('expired')
+            setNotice(
+              'This transfer was never broadcast and has expired. No funds were moved, and this account can send again.'
+            )
+            return
+          }
           setView('recovery')
-          setNotice('The signed transaction needs checking. Do not sign or submit another payment.')
+          setNotice(
+            'This transfer was not broadcast. Do not sign another payment: this account unlocks on its own once the signed transfer has expired on chain, a few hours after it was signed.'
+          )
           return
         }
         accept(matches[0])
+        if (matches[0].phase === 'expired') setNotice(null)
         if (matches[0].phase === 'broadcast' || matches[0].phase === 'confirmed') {
           setNotice(
             hasPhoneNotificationFailed.current
@@ -93,7 +118,7 @@ export function useMultisigSendSubmission(
         setNotice('Transaction status could not be read. Do not sign or submit another payment.')
       }
     },
-    [accept, binding.reviewId, scope.accountId, scope.network, scope.walletId]
+    [accept, authority, binding.reviewId, scope.accountId, scope.network, scope.walletId]
   )
 
   const sendTransfer = useCallback(async () => {
@@ -141,7 +166,13 @@ export function useMultisigSendSubmission(
   }, [accept, authority, checkStatus, notifyPhones])
 
   useEffect(() => {
-    if (!transaction || transaction.phase === 'confirmed' || view !== 'result') return
+    if (
+      !transaction ||
+      transaction.phase === 'confirmed' ||
+      transaction.phase === 'expired' ||
+      view !== 'result'
+    )
+      return
     const timer = window.setInterval(() => void checkStatus(), 15_000)
     return () => window.clearInterval(timer)
   }, [checkStatus, transaction, view])

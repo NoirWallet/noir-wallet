@@ -199,6 +199,21 @@ export function isSigningIntentTerminal(phase: SigningIntentPhase): boolean {
     phase === 'cancelled' || phase === 'expired' || phase === 'interrupted' || phase === 'confirmed'
   )
 }
+/**
+ * A signed intent otherwise ends only at confirmation. The caller must hold proof that its
+ * transaction was never submitted and can no longer be mined.
+ */
+export function expireSignedIntent(current: SigningIntent, now: number): Readonly<SigningIntent> {
+  if (
+    !time(now) ||
+    now < current.updatedAt ||
+    now < current.expiresAt ||
+    current.phase !== 'signed' ||
+    current.noncePhase !== 'consumed'
+  )
+    throw new Error(FAIL)
+  return parseSigningIntent({ ...current, phase: 'expired', updatedAt: now })
+}
 export function transitionSigningIntent(
   current: SigningIntent,
   edge: SigningIntentTransition,

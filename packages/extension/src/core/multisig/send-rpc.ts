@@ -54,7 +54,11 @@ export interface VaultSendTransaction {
 }
 export interface VaultSendRecovery {
   signedWithoutTransaction: boolean
-  status: 'none' | 'signed_without_receipt' | 'finalization_incomplete'
+  /**
+   * `awaiting_expiry`: the signed transfer was never submitted, and the account is released on its
+   * own once the chain proves that transfer has expired.
+   */
+  status: 'none' | 'signed_without_receipt' | 'finalization_incomplete' | 'awaiting_expiry'
 }
 export interface VaultSendSchema {
   'vault.send.prepare': { request: VaultSendPrepareRequest; response: VaultSendPrepareResponse }

@@ -195,6 +195,11 @@ import {
 } from '@/core/multisig/multisig-runtime-policy'
 import { isVaultGroupMethod } from '@/core/multisig/vault-group-rpc'
 import { isVaultSendMethod } from '@/core/multisig/send-rpc'
+import {
+  createSignedExpiryChain,
+  hasSignedTransactionExpired,
+  isSignedTransactionAbsent
+} from '@/core/multisig/signed-expiry'
 import { createMultisigVaultHandler } from './multisig-vault'
 import { createMultisigSendHandler } from './multisig-send'
 import { forwardPageWorkerRpcWithAccountAuthority } from './page-worker-account-authority'
@@ -211,7 +216,8 @@ import {
   assertFinalizationBarrierOwned,
   beginFinalizationBarrier,
   clearFinalizationBarrier,
-  hasFinalizationBarrier
+  hasFinalizationBarrier,
+  releaseFinalizationBarrier
 } from '@/lib/multisig-finalization-barrier'
 import {
   handleMultisigFinalizationBridge,
@@ -7074,6 +7080,24 @@ const multisigSend = createMultisigSendHandler({
   },
   // Ordinary sends pause sync the same way; two minutes bounds the wait for a running sync.
   withSyncPaused: (walletId, run) => withTxSyncPause(walletId, run, 2 * 60_000),
+  hasSignedTransactionExpired: (network, signedAt) => {
+    const { nodeRpcUrl, rpcUrl } = getNetworkConfig(network)
+    return hasSignedTransactionExpired(
+      signedAt,
+      Date.now(),
+      createSignedExpiryChain(network, { nodeRpcUrl, syncServerUrl: rpcUrl })
+    )
+  },
+  isSignedTransactionAbsent: (network, signedAt, txId) => {
+    const { nodeRpcUrl, rpcUrl } = getNetworkConfig(network)
+    return isSignedTransactionAbsent(
+      signedAt,
+      Date.now(),
+      txId,
+      createSignedExpiryChain(network, { nodeRpcUrl, syncServerUrl: rpcUrl })
+    )
+  },
+  releaseFinalizationBarrier,
   withScope: (scope, operation) =>
     withUndeletedWalletAccountMetadata(
       scope.walletId,

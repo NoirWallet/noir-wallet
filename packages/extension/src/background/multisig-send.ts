@@ -67,6 +67,28 @@ export interface MultisigSendDeps {
   onTransaction?(record: Readonly<MultisigTransactionRecord>): Promise<void>
   onDiagnostic?(stage: 'confirmed_intent_unsettled'): void
   now?: () => number
+  /**
+   * Proof that a transaction signed at `signedAt` can no longer be mined. Without it a signed
+   * intent that never produced a transaction stays a blocker forever.
+   */
+  hasSignedTransactionExpired?(network: 'mainnet' | 'testnet', signedAt: number): Promise<boolean>
+  /**
+   * Proof that the transaction signed at `signedAt` is past its expiry and absent from the chain.
+   * Without it a submitted transaction that never confirms stays a blocker forever.
+   */
+  isSignedTransactionAbsent?(
+    network: 'mainnet' | 'testnet',
+    signedAt: number,
+    txId: string
+  ): Promise<boolean>
+  /** Removes the wallet barrier a failed finalization of this review left behind. */
+  releaseFinalizationBarrier?(owner: {
+    network: 'mainnet' | 'testnet'
+    walletId: string
+    accountId: string
+    reviewId: string
+    sessionId: string
+  }): Promise<unknown>
   /** Runs `run` once this wallet's sync is idle and holds new sync runs off until it settles. */
   withSyncPaused?<T>(walletId: string, run: () => Promise<T>): Promise<T>
   withScope<T>(scope: MultisigGroupScope, run: () => Promise<T>): Promise<T>
@@ -105,6 +127,8 @@ interface Entry extends Context {
   closing: boolean
 }
 const FAIL = 'Multisig signing is unavailable. Review this action again.'
+/** Spacing of repeated chain queries while a signed intent waits for its expiry proof. */
+const EXPIRY_CHECK_INTERVAL_MS = 60_000
 const ref = (binding: SigningReviewBinding): VaultSendAuthority => ({
   walletId: binding.walletId,
   reviewId: binding.reviewId,
@@ -122,6 +146,8 @@ export function createMultisigSendHandler(deps: MultisigSendDeps) {
   const tails = new Map<string, Promise<unknown>>()
   let initialization: Promise<void> | null = null
   let revision = 0
+  const expiryChecks = new Map<string, number>()
+  const expiryReleases = new Map<string, Promise<void>>()
   const transactions = createMultisigTransactionController({
     journal: deps.journal,
     transactions: deps.transactions,
@@ -373,6 +399,131 @@ export function createMultisigSendHandler(deps: MultisigSendDeps) {
       })
     } catch (error) {
       throw started ? error : new MultisigSendError('wallet_sync_busy')
+    }
+  }
+  /** A signed intent with no transaction row never reached submission. */
+  async function listUnsubmittedSigned(scope: MultisigGroupScope): Promise<SigningIntent[]> {
+    return (await listReleasableSigned(scope))
+      .filter(item => !item.transaction)
+      .map(item => item.intent)
+  }
+  /**
+   * Signed intents that an expiry proof may still end: those without a transaction row, and,
+   * when the chain can be asked about a txid, those whose row never reached confirmation.
+   */
+  async function listReleasableSigned(scope: MultisigGroupScope): Promise<
+    {
+      intent: Readonly<SigningIntent>
+      transaction: Readonly<MultisigTransactionRecord> | null
+    }[]
+  > {
+    const transactions = await deps.transactions.listTransactions()
+    const releasable = []
+    for (const intent of await deps.journal.listSigningIntents()) {
+      if (
+        intent.network !== scope.network ||
+        intent.walletId !== scope.walletId ||
+        intent.accountId !== scope.accountId ||
+        intent.phase !== 'signed'
+      )
+        continue
+      const rows = transactions.filter(
+        record =>
+          record.binding.reviewId === intent.reviewId ||
+          record.binding.sessionId === intent.sessionId
+      )
+      if (rows.length === 0) releasable.push({ intent, transaction: null })
+      else if (
+        rows.length === 1 &&
+        deps.isSignedTransactionAbsent &&
+        ['finalized', 'submission_unknown', 'broadcast'].includes(rows[0].phase) &&
+        storageJsonEquals(rows[0].binding, signingIntentBinding(intent))
+      )
+        releasable.push({ intent, transaction: rows[0] })
+    }
+    return releasable
+  }
+  /**
+   * Once the chain proves a signed transaction can no longer be mined, the account is released
+   * for a new payment. An intent without a transaction row never reached submission, and its
+   * signatures exist only in this runtime. A recorded transaction is released only when the chain
+   * also proves it was never included. Every failure here leaves the blocker in place.
+   */
+  function releaseExpiredSigned(scope: MultisigGroupScope): Promise<void> {
+    // The page reads transactions and recovery together; both wait for the same attempt.
+    const key = JSON.stringify([scope.network, scope.walletId, scope.accountId])
+    let release = expiryReleases.get(key)
+    if (!release) {
+      release = releaseExpiredSignedOnce(scope)
+        // A failed attempt leaves the blocker in place and must not fail the status read.
+        .catch(() => {})
+        .finally(() => expiryReleases.delete(key))
+      expiryReleases.set(key, release)
+    }
+    return release
+  }
+  async function releaseExpiredSignedOnce(scope: MultisigGroupScope): Promise<void> {
+    const hasExpired = deps.hasSignedTransactionExpired
+    if (!hasExpired) return
+    for (const candidate of await listReleasableSigned(scope)) {
+      const { reviewId, sessionId, network, updatedAt: signedAt } = candidate.intent
+      const checked = expiryChecks.get(reviewId)
+      if (checked !== undefined && now() - checked < EXPIRY_CHECK_INTERVAL_MS) continue
+      expiryChecks.set(reviewId, now())
+      try {
+        // The signing time never changes while signed, so a proof made here stays valid.
+        if (!candidate.transaction && !(await hasExpired(network, signedAt))) continue
+        // A restarted Background must first destroy whatever the Worker still holds.
+        await initialize()
+        const released = await serialized(reviewId, async () => {
+          // Initialization may have repaired a receipt into a transaction row, and the monitor
+          // may have confirmed a submitted transaction meanwhile.
+          const current = (await listReleasableSigned(scope)).find(
+            value => value.intent.sessionId === sessionId
+          )
+          if (
+            !current ||
+            (current.transaction?.txId ?? null) !== (candidate.transaction?.txId ?? null)
+          )
+            return null
+          const { intent, transaction } = current
+          if (
+            transaction &&
+            !(await deps.isSignedTransactionAbsent?.(network, signedAt, transaction.txId))
+          )
+            return null
+          const entry = entries.get(intent.reviewId)
+          if (entry) {
+            entry.closing = true
+            entry.disarm()
+            if (
+              (await deps.forwardToWorker('vault.sign.worker.close', {
+                ...ref(entry.binding)
+              })) !== true
+            )
+              return null
+          }
+          await deps.releaseFinalizationBarrier?.({
+            network: intent.network,
+            walletId: intent.walletId,
+            accountId: intent.accountId,
+            reviewId: intent.reviewId,
+            sessionId: intent.sessionId
+          })
+          const binding = signingIntentBinding(intent)
+          await deps.journal.releaseExpiredSigningIntent(
+            binding,
+            Math.max(now(), intent.updatedAt, transaction?.updatedAt ?? 0),
+            transaction?.txId
+          )
+          entries.delete(intent.reviewId)
+          expiryChecks.delete(intent.reviewId)
+          return transaction ? deps.transactions.readTransaction(binding, transaction.txId) : null
+        })
+        if (released) void deps.onTransaction?.(released).catch(() => {})
+      } catch {
+        // Unproven or unsaved: the signed intent keeps blocking.
+      }
     }
   }
   async function fail(entry: Entry, error: unknown): Promise<never> {
@@ -808,6 +959,21 @@ export function createMultisigSendHandler(deps: MultisigSendDeps) {
           if (entry) await finish(entry, 'interrupted')
         })
       }
+      // What still has not confirmed may instead be proven expired and absent.
+      const pending = new Map<string, MultisigGroupScope>()
+      for (const record of await deps.transactions.listTransactions())
+        if (
+          record.binding.network === state.network &&
+          (record.phase === 'submission_unknown' || record.phase === 'broadcast')
+        ) {
+          const { network, walletId, accountId } = record.binding
+          pending.set(JSON.stringify([network, walletId, accountId]), {
+            network,
+            walletId,
+            accountId
+          })
+        }
+      for (const scope of pending.values()) await releaseExpiredSigned(scope)
       return (await deps.transactions.listTransactions()).some(
         record =>
           record.binding.network === state.network &&
@@ -861,6 +1027,7 @@ export function createMultisigSendHandler(deps: MultisigSendDeps) {
           const source = parseAccountSource(account?.source)
           await context(scope, source.groupId, 1)
           await repairFinalizationRecords(scope)
+          await releaseExpiredSigned(scope)
           const transactions = (await deps.transactions.listTransactions()).filter(
             record =>
               record.binding.network === scope.network &&
@@ -899,11 +1066,28 @@ export function createMultisigSendHandler(deps: MultisigSendDeps) {
                   storageJsonEquals(record.binding, signingIntentBinding(intent))
                 )
             )
-            const status = incompleteFinalization
-              ? 'finalization_incomplete'
-              : signedWithoutReceipt
-                ? 'signed_without_receipt'
-                : 'none'
+            // Every blocker belongs to an intent that never reached submission and will be
+            // released by its expiry proof.
+            const unsubmitted = deps.hasSignedTransactionExpired
+              ? await listUnsubmittedSigned(scope)
+              : []
+            const awaitingExpiry =
+              unsubmitted.length > 0 &&
+              (await listFinalizationRecovery()).every(
+                record =>
+                  record.binding.network !== scope.network ||
+                  record.binding.walletId !== scope.walletId ||
+                  record.binding.accountId !== scope.accountId ||
+                  isConfirmedFinalizationRecovery(record, transactions) ||
+                  unsubmitted.some(intent => intent.reviewId === record.binding.reviewId)
+              )
+            const status = awaitingExpiry
+              ? 'awaiting_expiry'
+              : incompleteFinalization
+                ? 'finalization_incomplete'
+                : signedWithoutReceipt
+                  ? 'signed_without_receipt'
+                  : 'none'
             await context(scope, source.groupId, 1)
             return {
               signedWithoutTransaction: status !== 'none',

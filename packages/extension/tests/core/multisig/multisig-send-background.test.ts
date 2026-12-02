@@ -7,6 +7,7 @@ import {
 import { createSigningJournal } from '../../../src/lib/multisig-signing-storage'
 import {
   createMultisigTransactionJournal,
+  listFinalizationRecovery,
   recordFinalizationReceipt,
   recordProtectedSnapshotVerified,
   recordDurableFinalization
@@ -1344,6 +1345,10 @@ test('a confirmed transaction is never downgraded by a cached broadcast response
     projectMultisigActivity({ ...stored, phase: 'submission_unknown' }, 'sender')?.status,
     'pending'
   )
+  // Failed, but without the reason that offers a single-signer Speed Up.
+  const expired = projectMultisigActivity({ ...stored, phase: 'expired' }, 'sender')
+  assert.equal(expired?.status, 'failed')
+  assert.equal(expired?.failureReason, undefined)
 })
 
 test('Activity replay keeps one confirmed payment and rejects a conflicting transaction identity', async t => {
@@ -1501,4 +1506,187 @@ test('a signed intent whose runtime session is gone reports the lost session', a
     restarted.handle('vault.send.start', authority),
     error => getMultisigSendErrorCode(error) === 'signing_unavailable'
   )
+})
+
+test('a signed intent that never reached submission is released once the chain proves its expiry', async () => {
+  const s = await prepareSignedTransfer()
+  const forward = s.deps.forwardToWorker
+  s.deps.forwardToWorker = async (method, payload) => {
+    if (method === 'vault.sign.worker.finalize') throw new Error('Finalization failed')
+    return forward(method, payload)
+  }
+  await assert.rejects(s.handler.handle('vault.send.execute', authority))
+  assert.equal((await listFinalizationRecovery())[0]?.phase, 'prepared')
+  const signedAt = (await s.journal.listSigningIntents())[0].updatedAt
+
+  let expired = false
+  const proofs: number[] = []
+  const barriers: string[] = []
+  const restarted = createMultisigSendHandler({
+    ...s.deps,
+    journal: createSigningJournal(),
+    hasSignedTransactionExpired: async (network, at) => {
+      assert.equal(network, scope.network)
+      proofs.push(at)
+      return expired
+    },
+    releaseFinalizationBarrier: async owner => {
+      barriers.push(owner.reviewId)
+    }
+  })
+  s.setTime(binding.expiresAt + 1)
+  assert.deepEqual(await restarted.handle('vault.send.recovery', { scope }), {
+    signedWithoutTransaction: true,
+    status: 'awaiting_expiry'
+  })
+  assert.deepEqual(proofs, [signedAt])
+  await assert.rejects(restarted.handle('vault.send.prepare', draft))
+
+  // An unproven expiry is not asked for again on every status poll.
+  expired = true
+  await restarted.handle('vault.send.transactions', { scope })
+  assert.equal(proofs.length, 1)
+  assert.equal((await s.journal.listSigningIntents())[0].phase, 'signed')
+
+  s.setTime(binding.expiresAt + 60_001)
+  const [transactions, recovery] = await Promise.all([
+    restarted.handle('vault.send.transactions', { scope }),
+    restarted.handle('vault.send.recovery', { scope })
+  ])
+  assert.deepEqual(transactions, [])
+  assert.deepEqual(recovery, { signedWithoutTransaction: false, status: 'none' })
+  assert.equal(proofs.length, 2)
+  assert.deepEqual(barriers, [binding.reviewId])
+  assert.equal((await s.journal.listSigningIntents())[0].phase, 'expired')
+  assert.deepEqual(await listFinalizationRecovery(), [])
+  assert.equal((await restarted.handle('vault.send.status', authority)).phase, 'expired')
+  await assert.rejects(restarted.handle('vault.send.execute', authority))
+  // The account is free again: prepare now gets past its blockers to the stale fee quote.
+  assert.deepEqual(await restarted.handle('vault.send.prepare', draft), {
+    available: false,
+    reason: 'fee_quote_unavailable'
+  })
+})
+
+test('expiry releases a live signed session only after the Worker destroyed it, and never a recorded transaction', async () => {
+  const live = await prepareSignedTransfer()
+  live.deps.hasSignedTransactionExpired = async () => true
+  live.failClose()
+  live.setTime(binding.expiresAt + 1)
+  assert.deepEqual(await live.handler.handle('vault.send.recovery', { scope }), {
+    signedWithoutTransaction: true,
+    status: 'awaiting_expiry'
+  })
+  assert.equal(live.calls.includes('vault.sign.worker.close'), true)
+  assert.equal((await live.journal.listSigningIntents())[0].phase, 'signed')
+  env.restore()
+  env = installStorageEnv()
+
+  const s = await prepareSignedTransfer()
+  const forward = s.deps.forwardToWorker
+  s.deps.forwardToWorker = async (method, payload) => {
+    if (method === 'vault.sign.worker.finalize') return persistFinalizationReceipt()
+    if (method === 'vault.sign.worker.submit') throw new Error('response lost')
+    return forward(method, payload)
+  }
+  assert.equal(
+    (await s.handler.handle('vault.send.execute', authority)).phase,
+    'submission_unknown'
+  )
+  let proofs = 0
+  s.deps.hasSignedTransactionExpired = async () => {
+    proofs++
+    return true
+  }
+  s.setTime(binding.expiresAt + 1)
+  assert.deepEqual(await s.handler.handle('vault.send.recovery', { scope }), {
+    signedWithoutTransaction: false,
+    status: 'none'
+  })
+  assert.equal(proofs, 0)
+  assert.equal((await s.journal.listSigningIntents())[0].phase, 'signed')
+  assert.equal((await s.deps.transactions.listTransactions())[0].phase, 'submission_unknown')
+})
+
+test('a submitted transaction that never confirms is released once the chain proves it expired and absent', async () => {
+  const s = await prepareSignedTransfer()
+  const forward = s.deps.forwardToWorker
+  s.deps.forwardToWorker = async (method, payload) => {
+    if (method === 'vault.sign.worker.finalize') return persistFinalizationReceipt()
+    if (method === 'vault.sign.worker.submit') throw new Error('response lost')
+    return forward(method, payload)
+  }
+  assert.equal(
+    (await s.handler.handle('vault.send.execute', authority)).phase,
+    'submission_unknown'
+  )
+  const signedAt = (await s.journal.listSigningIntents())[0].updatedAt
+
+  let absent = false
+  let confirmations: number | null = null
+  const asked: unknown[] = []
+  const reported: string[] = []
+  s.deps.hasSignedTransactionExpired = async () => true
+  s.deps.isSignedTransactionAbsent = async (network, at, txId) => {
+    asked.push([network, at, txId])
+    return absent
+  }
+  s.deps.confirmations = async () => confirmations
+  s.deps.onTransaction = async record => {
+    reported.push(record.phase)
+  }
+  s.setTime(binding.expiresAt + 1)
+  // Past its expiry but not proven absent: the monitor keeps it pending.
+  assert.equal(await s.handler.reconcileTransactions(), true)
+  assert.deepEqual(asked, [[scope.network, signedAt, finalizedReceipt.txId]])
+  assert.equal((await s.deps.transactions.listTransactions())[0].phase, 'submission_unknown')
+  await assert.rejects(s.handler.handle('vault.send.prepare', draft))
+
+  absent = true
+  s.setTime(binding.expiresAt + 60_001)
+  assert.equal(await s.handler.reconcileTransactions(), false)
+  const [record] = await s.deps.transactions.listTransactions()
+  assert.equal(record.phase, 'expired')
+  assert.equal((await s.journal.listSigningIntents())[0].phase, 'expired')
+  assert.deepEqual(await listFinalizationRecovery(), [])
+  assert.deepEqual(reported, ['expired'])
+  assert.equal(s.calls.includes('vault.sign.worker.close'), true)
+  const listed = await s.handler.handle('vault.send.transactions', { scope })
+  assert.equal(listed[0].phase, 'expired')
+  assert.deepEqual(await s.handler.handle('vault.send.recovery', { scope }), {
+    signedWithoutTransaction: false,
+    status: 'none'
+  })
+  assert.deepEqual(await s.handler.handle('vault.send.prepare', draft), {
+    available: false,
+    reason: 'fee_quote_unavailable'
+  })
+  // A late confirmation report cannot revive what the chain was proven not to contain.
+  confirmations = 99
+  assert.equal(await s.handler.reconcileTransactions(), false)
+  assert.equal((await s.deps.transactions.listTransactions())[0].phase, 'expired')
+})
+
+test('a transaction the chain confirms is settled, never expired', async () => {
+  const s = await prepareSignedTransfer()
+  const forward = s.deps.forwardToWorker
+  s.deps.forwardToWorker = async (method, payload) => {
+    if (method === 'vault.sign.worker.finalize') return persistFinalizationReceipt()
+    if (method === 'vault.sign.worker.submit')
+      return { phase: 'broadcast', txId: finalizedReceipt.txId, outbound: [] }
+    return forward(method, payload)
+  }
+  assert.equal((await s.handler.handle('vault.send.execute', authority)).phase, 'broadcast')
+  let absenceChecks = 0
+  s.deps.hasSignedTransactionExpired = async () => true
+  s.deps.isSignedTransactionAbsent = async () => {
+    absenceChecks++
+    return true
+  }
+  s.deps.confirmations = async () => 99
+  s.setTime(binding.expiresAt + 1)
+  assert.equal(await s.handler.reconcileTransactions(), false)
+  assert.equal(absenceChecks, 0)
+  assert.equal((await s.deps.transactions.listTransactions())[0].phase, 'confirmed')
+  assert.equal((await s.journal.listSigningIntents())[0].phase, 'confirmed')
 })

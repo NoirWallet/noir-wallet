@@ -1,10 +1,12 @@
 import { parseSigningIntentBinding, type SigningIntentBinding } from './signing-journal'
 
+/** `expired`: proven to be absent from the chain after its expiry height; it can never confirm. */
 export type MultisigTransactionPhase =
   | 'finalized'
   | 'submission_unknown'
   | 'broadcast'
   | 'confirmed'
+  | 'expired'
 
 export interface FinalizedMultisigTransaction {
   readonly binding: Readonly<SigningIntentBinding>
@@ -40,7 +42,8 @@ const PHASES: readonly MultisigTransactionPhase[] = [
   'finalized',
   'submission_unknown',
   'broadcast',
-  'confirmed'
+  'confirmed',
+  'expired'
 ]
 
 function exact(value: unknown, keys: readonly string[]): Record<string, unknown> {
@@ -227,7 +230,7 @@ export function parseFinalizationRecoveryRecord(
 }
 
 export function isUnresolvedMultisigTransaction(phase: MultisigTransactionPhase): boolean {
-  return phase !== 'confirmed'
+  return phase !== 'confirmed' && phase !== 'expired'
 }
 
 export function advanceMultisigTransaction(
@@ -240,7 +243,9 @@ export function advanceMultisigTransaction(
     (current.phase === 'finalized' && nextPhase === 'submission_unknown') ||
     (current.phase === 'submission_unknown' &&
       (nextPhase === 'broadcast' || nextPhase === 'confirmed')) ||
-    (current.phase === 'broadcast' && nextPhase === 'confirmed')
+    (current.phase === 'broadcast' && nextPhase === 'confirmed') ||
+    // The caller must hold proof that the chain passed the expiry without this transaction.
+    (isUnresolvedMultisigTransaction(current.phase) && nextPhase === 'expired')
   if (!allowed) throw new Error(FAIL)
   return parseMultisigTransactionRecord({ ...current, phase: nextPhase, updatedAt: now })
 }

@@ -389,7 +389,10 @@ export function SendSigning({
 
   if (isCollected && submission.view !== 'signed') {
     const transaction = submission.transaction
-    const isSettled = transaction?.phase === 'broadcast' || transaction?.phase === 'confirmed'
+    const isSettled =
+      transaction?.phase === 'broadcast' ||
+      transaction?.phase === 'confirmed' ||
+      transaction?.phase === 'expired'
     return (
       <div className="page-container page-container--tab">
         {/* The tab layout centers only header, content and footer, so the result repeats it. */}
@@ -401,6 +404,13 @@ export function SendSigning({
               reason={isSettled ? null : submission.failure}
               startedAt={startedAt}
               footer={isSettled ? <FlowButton onClick={onClose}>Done</FlowButton> : closeFooter}
+            />
+          ) : submission.view === 'expired' ? (
+            <SendTransactionRecovery
+              isExpired
+              notice={submission.notice ?? 'This transfer expired without being broadcast.'}
+              reason={submission.failure}
+              footer={<FlowButton onClick={onClose}>Close</FlowButton>}
             />
           ) : submission.view === 'recovery' ? (
             <SendTransactionRecovery

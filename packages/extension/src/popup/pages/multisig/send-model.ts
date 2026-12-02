@@ -232,7 +232,8 @@ const TRANSACTION_PHASE_RANK = {
   finalized: 0,
   submission_unknown: 1,
   broadcast: 2,
-  confirmed: 3
+  confirmed: 3,
+  expired: 3
 } as const
 
 export function parseMultisigSendRecovery(value: unknown): VaultSendRecovery {
@@ -242,7 +243,7 @@ export function parseMultisigSendRecovery(value: unknown): VaultSendRecovery {
   if (
     Object.keys(recovery).length !== 2 ||
     typeof recovery.signedWithoutTransaction !== 'boolean' ||
-    !['none', 'signed_without_receipt', 'finalization_incomplete'].includes(
+    !['none', 'signed_without_receipt', 'finalization_incomplete', 'awaiting_expiry'].includes(
       recovery.status as string
     ) ||
     recovery.signedWithoutTransaction !== (recovery.status !== 'none')
@@ -281,5 +282,7 @@ export function mergeMultisigSendTransactions(
 export function getUnresolvedMultisigTransactions(
   transactions: readonly VaultSendTransaction[]
 ): VaultSendTransaction[] {
-  return transactions.filter(transaction => transaction.phase !== 'confirmed')
+  return transactions.filter(
+    transaction => transaction.phase !== 'confirmed' && transaction.phase !== 'expired'
+  )
 }

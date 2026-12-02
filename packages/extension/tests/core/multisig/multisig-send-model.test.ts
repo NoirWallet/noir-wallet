@@ -264,6 +264,11 @@ test('send keeps the highest transaction phase and rejects cross-account records
   assert.deepEqual(mergeMultisigSendTransactions([broadcast], [base], scope), [broadcast])
   assert.deepEqual(mergeMultisigSendTransactions([broadcast], [confirmed], scope), [confirmed])
   assert.deepEqual(getUnresolvedMultisigTransactions([broadcast, confirmed]), [broadcast])
+  // An expired transfer is final: a stale broadcast read cannot bring it back, and it no longer
+  // blocks the form.
+  const expired = { ...base, phase: 'expired' as const }
+  assert.deepEqual(mergeMultisigSendTransactions([expired], [broadcast], scope), [expired])
+  assert.deepEqual(getUnresolvedMultisigTransactions([expired]), [])
   assert.throws(() =>
     mergeMultisigSendTransactions(
       [],

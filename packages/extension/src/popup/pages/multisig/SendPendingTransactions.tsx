@@ -9,7 +9,9 @@ const RECOVERY_COPY = {
   signed_without_receipt:
     'A signed transfer has no saved transaction receipt. Its finalization and submission status need recovery before another payment.',
   finalization_incomplete:
-    'Finalization recovery is incomplete. Transaction persistence and submission status need verification before another payment.'
+    'Finalization recovery is incomplete. Transaction persistence and submission status need verification before another payment.',
+  awaiting_expiry:
+    'A signed transfer was never broadcast. This account unlocks on its own once that transfer has expired on chain, a few hours after it was signed.'
 } as const
 
 /** An earlier transfer that is not confirmed yet blocks the form until its status is settled. */

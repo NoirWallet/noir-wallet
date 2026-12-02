@@ -243,6 +243,25 @@ export async function getLightwalletdBlockTime(
   return time
 }
 
+/** Returns the displayed txid of the first transaction in the compact block at `height`. */
+export async function getLightwalletdBlockTransactionId(
+  baseUrl: string,
+  height: number,
+  signal?: AbortSignal
+): Promise<string | null> {
+  const fields = await callLightwalletd(baseUrl, 'GetBlock', [0x08, ...writeVarint(height)], signal)
+  if (readNumber(fields, 2) !== height) throw new Error('Lightwalletd returned a different block')
+  const transaction = readBytes(fields, 7)
+  const hash = transaction && readBytes(readFields(transaction), 2)
+  if (!hash) return null
+  if (hash.length !== 32) throw new Error('Invalid lightwalletd transaction hash')
+  // Compact transactions carry the hash in protocol order, the reverse of the displayed txid.
+  return [...hash]
+    .reverse()
+    .map(byte => byte.toString(16).padStart(2, '0'))
+    .join('')
+}
+
 /** Classifies a transaction by the mined height its sync server reports for the txid. */
 export async function lookupLightwalletdTransaction(
   baseUrl: string,

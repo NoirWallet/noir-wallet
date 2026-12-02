@@ -11,6 +11,8 @@ const CONSENSUS_HEIGHTS = {
   mainnet: { nu63: 3_428_143, nu7: 3_543_405 },
   testnet: { nu63: 4_134_000, nu7: 4_465_026 }
 } as const
+/** The largest gap the pinned builder leaves between its target height and the expiry height. */
+export const MAX_PCZT_EXPIRY_DELTA = 120
 const equal = (left: Uint8Array, right: Uint8Array) =>
   left.length === right.length && left.every((byte, index) => byte === right[index])
 const zats = (value: unknown): value is number =>
@@ -41,7 +43,7 @@ export function assertPcztConsensusPolicy(
 
   // The wallet DB target is its tip + 1. Accept an ordinary expiry only within
   // the pinned builder delta, and reject the whole pre-upgrade target window.
-  const ordinaryDelta = isNu7 ? 120 : 40
+  const ordinaryDelta = isNu7 ? MAX_PCZT_EXPIRY_DELTA : 40
   const ordinaryLimit = chainTipHeight + ordinaryDelta + 1
   if (expiryHeight > ordinaryLimit || (!isNu7 && ordinaryLimit >= nu7)) throw new Error(FAIL)
 }

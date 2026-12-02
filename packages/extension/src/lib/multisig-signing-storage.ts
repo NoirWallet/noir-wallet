@@ -4,6 +4,7 @@ import {
   signingIntentBinding,
   isSigningIntentTerminal,
   transitionSigningIntent,
+  expireSignedIntent,
   signingJournalScopeKey,
   parseSigningJournalScopeKey,
   parseSigningSessionId,
@@ -19,8 +20,15 @@ import {
 } from './multisig-group-storage'
 import { withUndeletedWalletAccountMetadata } from './wallet-metadata-storage'
 import { storageJsonEquals } from './storage-json-equality'
-import { MULTISIG_TRANSACTION_STORAGE_KEY } from './multisig-transaction-guard'
-import { parseMultisigTransactionRecord } from '@/core/multisig/transaction-journal'
+import {
+  MULTISIG_FINALIZATION_RECOVERY_STORAGE_KEY,
+  MULTISIG_TRANSACTION_STORAGE_KEY
+} from './multisig-transaction-guard'
+import {
+  advanceMultisigTransaction,
+  parseFinalizationRecoveryRecord,
+  parseMultisigTransactionRecord
+} from '@/core/multisig/transaction-journal'
 import { MultisigSendError } from '@/core/multisig/send-errors'
 
 // Compact only expired terminal records. Replay IDs and highest nonce phases survive until deletion.
@@ -362,6 +370,96 @@ export function createSigningJournal() {
             await saveVerified(journals)
             owned.delete(binding.sessionId)
             return next
+          })
+      )
+    },
+    /**
+     * Ends a signed intent whose transaction can no longer be mined, together with its
+     * finalization recovery record. The caller must hold that proof. Without `txId` this verifies
+     * that no transaction row exists, so no submission was ever started; with `txId` the caller
+     * must also have proven the chain does not contain it, and its unresolved row ends as expired.
+     */
+    async releaseExpiredSigningIntent(
+      input: SigningIntentBinding,
+      now: number,
+      txId?: string
+    ): Promise<Readonly<SigningIntent>> {
+      const binding = parseSigningIntentBinding(input)
+      if (txId !== undefined && !/^[0-9a-f]{64}$/.test(txId)) throw new Error(FAIL)
+      return withUndeletedWalletAccountMetadata(
+        binding.walletId,
+        binding.accountId,
+        binding.network,
+        () =>
+          withMultisigStorageLock(async () => {
+            const journals = await readStored()
+            const key = signingJournalScopeKey(binding)
+            const account = journals[key]
+            const index =
+              account?.records.findIndex(record => record.sessionId === binding.sessionId) ?? -1
+            const current = account?.records[index]
+            if (!current || !sameBinding(current, binding)) throw new Error(FAIL)
+            const saved = await chrome.storage.local.get([
+              MULTISIG_TRANSACTION_STORAGE_KEY,
+              MULTISIG_FINALIZATION_RECOVERY_STORAGE_KEY
+            ])
+            const scoped = (raw: unknown): unknown[] => {
+              if (raw === undefined) return []
+              if (!raw || typeof raw !== 'object' || Array.isArray(raw)) throw new Error(FAIL)
+              const rows: unknown = (raw as Record<string, unknown>)[key]
+              if (rows !== undefined && !Array.isArray(rows)) throw new Error(FAIL)
+              return rows ?? []
+            }
+            const transactionRows = scoped(saved[MULTISIG_TRANSACTION_STORAGE_KEY]).map(
+              parseMultisigTransactionRecord
+            )
+            const submitted = transactionRows.filter(
+              record =>
+                record.binding.reviewId === binding.reviewId ||
+                record.binding.sessionId === binding.sessionId
+            )
+            if (
+              txId === undefined
+                ? submitted.length !== 0
+                : submitted.length !== 1 ||
+                  submitted[0].txId !== txId ||
+                  !storageJsonEquals(submitted[0].binding, binding)
+            )
+              throw new Error(FAIL)
+            const recoveryRows = scoped(saved[MULTISIG_FINALIZATION_RECOVERY_STORAGE_KEY])
+            const keptRecovery = recoveryRows.filter(row => {
+              const record = parseFinalizationRecoveryRecord(row)
+              return (
+                record.binding.reviewId !== binding.reviewId &&
+                record.binding.sessionId !== binding.sessionId
+              )
+            })
+            account.records[index] = expireSignedIntent(current, now)
+            account.activeSessionId = null
+            const update: Record<string, unknown> = { [MULTISIG_SIGNING_STORAGE_KEY]: journals }
+            if (keptRecovery.length !== recoveryRows.length) {
+              const recovery = {
+                ...(saved[MULTISIG_FINALIZATION_RECOVERY_STORAGE_KEY] as Record<string, unknown>)
+              }
+              if (keptRecovery.length) recovery[key] = keptRecovery
+              else delete recovery[key]
+              update[MULTISIG_FINALIZATION_RECOVERY_STORAGE_KEY] = recovery
+            }
+            if (submitted.length) {
+              const expired = advanceMultisigTransaction(submitted[0], 'expired', now)
+              update[MULTISIG_TRANSACTION_STORAGE_KEY] = {
+                ...(saved[MULTISIG_TRANSACTION_STORAGE_KEY] as Record<string, unknown>),
+                [key]: transactionRows.map(record => (record === submitted[0] ? expired : record))
+              }
+            }
+            // One write, so a signed intent, its transaction and its recovery record never end
+            // apart.
+            await chrome.storage.local.set(update)
+            const readback = await chrome.storage.local.get(Object.keys(update))
+            if (!storageJsonEquals(readback, update))
+              throw new Error('Signing progress could not be saved')
+            owned.delete(binding.sessionId)
+            return account.records[index]
           })
       )
     },

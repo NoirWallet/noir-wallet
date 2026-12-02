@@ -26,7 +26,8 @@ const PHASE_VIEW: Record<
   submission_unknown: {
     status: 'warning',
     title: 'Submission Status Unknown',
-    description: 'The same transaction is being checked. Do not start another payment.'
+    description:
+      'The same transaction is being checked. Do not start another payment. If the network never includes it, this account unlocks on its own after the transaction expires.'
   },
   broadcast: {
     status: 'loading',
@@ -37,6 +38,12 @@ const PHASE_VIEW: Record<
     status: 'success',
     title: 'Transaction Confirmed',
     description: 'Your transaction has been confirmed on the blockchain.'
+  },
+  expired: {
+    status: 'failed',
+    title: 'Transaction Expired',
+    description:
+      'The network did not include this transaction before it expired. No funds were moved, and this account can send again.'
   }
 }
 
@@ -113,13 +120,18 @@ export function SendTransactionProgress({
   )
 }
 
-/** A signed transfer that has no usable transaction record yet and must be checked first. */
+/**
+ * A signed transfer that has no usable transaction record: it is still being checked, or
+ * (`isExpired`) it expired without ever being broadcast.
+ */
 export function SendTransactionRecovery({
   notice,
   reason,
+  isExpired = false,
   footer
 }: {
   notice: string
+  isExpired?: boolean
   /** Why the send command failed, when Background reported a category for it. */
   reason?: string | null
   footer: ReactNode
@@ -127,7 +139,7 @@ export function SendTransactionRecovery({
   return (
     <TransactionResult
       status="warning"
-      title="Transfer Needs Checking"
+      title={isExpired ? 'Transfer Expired' : 'Transfer Needs Checking'}
       layout="single-asset"
       footer={footer}
     >

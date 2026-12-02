@@ -128,7 +128,8 @@ export function createMultisigTransactionController(deps: {
       await deps.authorize(binding)
       const stored = await read(binding)
       if (!stored) throw new Error(FAIL)
-      if (stored.phase === 'confirmed') return projectMultisigTransaction(stored)
+      if (stored.phase === 'confirmed' || stored.phase === 'expired')
+        return projectMultisigTransaction(stored)
       if (stored.phase !== 'finalized')
         return knownBroadcasts.get(binding.reviewId) ?? projectMultisigTransaction(stored)
       // A lost response from here on is uncertainty, including a failure before dispatch.

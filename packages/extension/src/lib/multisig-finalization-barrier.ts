@@ -117,6 +117,35 @@ export async function clearFinalizationBarrier(
   })
 }
 
+/**
+ * Removes the barrier a failed finalization of this review left behind; the finalizer's token is
+ * gone with it. The caller must hold proof that the review's transaction can no longer be mined.
+ * Another review's barrier is left in place.
+ */
+export async function releaseFinalizationBarrier(
+  owner: FinalizationBarrierScope & { accountId: string; reviewId: string; sessionId: string },
+  storage: FinalizationBarrierStorage = browserStorage
+): Promise<boolean> {
+  const key = barrierKey(owner)
+  return storage.runExclusive(key, async () => {
+    const stored = await storage.read(key)
+    if (!stored || typeof stored !== 'object' || Array.isArray(stored)) return false
+    const marker = stored as Record<string, unknown>
+    if (
+      marker.network !== owner.network ||
+      marker.walletId !== owner.walletId ||
+      marker.accountId !== owner.accountId ||
+      marker.reviewId !== owner.reviewId ||
+      marker.sessionId !== owner.sessionId
+    )
+      return false
+    await storage.remove(key)
+    if ((await storage.read(key)) !== undefined)
+      throw new Error('Multisig finalization barrier removal readback failed')
+    return true
+  })
+}
+
 export async function assertFinalizationBarrierOwned(
   marker: FinalizationBarrierRecord,
   storage: FinalizationBarrierStorage = browserStorage
