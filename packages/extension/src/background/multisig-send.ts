@@ -67,6 +67,8 @@ export interface MultisigSendDeps {
   onTransaction?(record: Readonly<MultisigTransactionRecord>): Promise<void>
   onDiagnostic?(stage: 'confirmed_intent_unsettled'): void
   now?: () => number
+  /** Runs `run` once this wallet's sync is idle and holds new sync runs off until it settles. */
+  withSyncPaused?<T>(walletId: string, run: () => Promise<T>): Promise<T>
   withScope<T>(scope: MultisigGroupScope, run: () => Promise<T>): Promise<T>
   readWalletState(): Promise<{
     network: 'mainnet' | 'testnet'
@@ -357,6 +359,22 @@ export function createMultisigSendHandler(deps: MultisigSendDeps) {
       )
     entries.delete(entry.binding.reviewId)
   }
+  /**
+   * Finalization and submission read and save the wallet database, so sync must be idle first.
+   * Failing to reach idle happens before either step starts: it consumes nothing and may be retried.
+   */
+  async function withSyncPaused<T>(walletId: string, run: () => Promise<T>): Promise<T> {
+    if (!deps.withSyncPaused) return run()
+    let started = false
+    try {
+      return await deps.withSyncPaused(walletId, () => {
+        started = true
+        return run()
+      })
+    } catch (error) {
+      throw started ? error : new MultisigSendError('wallet_sync_busy')
+    }
+  }
   async function fail(entry: Entry, error: unknown): Promise<never> {
     if ((await read(entry)).phase === 'signed') throw toMultisigSendError(error)
     await finish(entry, now() >= entry.binding.expiresAt ? 'expired' : 'interrupted')
@@ -645,18 +663,25 @@ export function createMultisigSendHandler(deps: MultisigSendDeps) {
     return serialized(authority.reviewId, async () => {
       const entry = await lookup(authority)
       if (!entry) {
-        if (
-          method !== 'vault.send.status' &&
-          method !== 'vault.send.cancel' &&
-          method !== 'vault.send.close'
-        )
-          throw new Error(FAIL)
         const intent = (await deps.journal.listSigningIntents()).find(
           value =>
             value.walletId === authority.walletId &&
             value.reviewId === authority.reviewId &&
             value.sessionId === authority.sessionId
         )
+        if (
+          method !== 'vault.send.status' &&
+          method !== 'vault.send.cancel' &&
+          method !== 'vault.send.close'
+        )
+          // The signed PCZT lived only in the runtime session, so a signed intent without one
+          // can no longer be finalized; say so instead of the generic category.
+          throw intent?.phase === 'signed' &&
+            (method === 'vault.send.execute' ||
+              method === 'vault.send.finalize' ||
+              method === 'vault.send.submit')
+            ? new MultisigSendError('signed_session_lost')
+            : new Error(FAIL)
         if (!intent || (!isSigningIntentTerminal(intent.phase) && intent.phase !== 'signed'))
           throw new Error(FAIL)
         if (method === 'vault.send.close') return true
@@ -704,14 +729,18 @@ export function createMultisigSendHandler(deps: MultisigSendDeps) {
         const intent = await read(entry)
         if (method === 'vault.send.execute') {
           if (intent.phase !== 'signed') throw new Error(FAIL)
-          await transactions.finalize(entry.binding, entry.review)
-          return await transactions.submit(entry.binding)
+          return await withSyncPaused(entry.binding.walletId, async () => {
+            await transactions.finalize(entry.binding, entry.review)
+            return await transactions.submit(entry.binding)
+          })
         }
         if (method === 'vault.send.finalize' || method === 'vault.send.submit') {
           if (intent.phase !== 'signed') throw new Error(FAIL)
-          return method === 'vault.send.finalize'
-            ? await transactions.finalize(entry.binding, entry.review)
-            : await transactions.submit(entry.binding)
+          return await withSyncPaused(entry.binding.walletId, () =>
+            method === 'vault.send.finalize'
+              ? transactions.finalize(entry.binding, entry.review)
+              : transactions.submit(entry.binding)
+          )
         }
         if (isSigningIntentTerminal(intent.phase)) throw new Error(FAIL)
         if (method === 'vault.send.start' && intent.phase === 'signed') throw new Error(FAIL)

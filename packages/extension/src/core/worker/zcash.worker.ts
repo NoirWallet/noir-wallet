@@ -52,6 +52,10 @@ import {
   type MultisigPrepareStage
 } from '../multisig/prepare-failure'
 import {
+  classifyMultisigFinalizeFailure,
+  type MultisigFinalizeStage
+} from '../multisig/finalize-failure'
+import {
   assertFreshMultisigReview,
   prepareProductionMultisigPayment,
   readMultisigChainTip,
@@ -788,17 +792,29 @@ const vaultSigning = createSigningWorkerRpcHandler(
       reviewedChainPolicy,
       reviewedSummary,
       assertAuthorized
-    }) =>
-      runForWallet(binding.walletId, async () => {
-        assertAuthorized()
+    }) => {
+      const progress: { stage: MultisigFinalizeStage } = { stage: 'account' }
+      let authorityLost = false
+      const assertCurrent = () => {
+        try {
+          assertAuthorized()
+        } catch (error) {
+          authorityLost = true
+          throw error
+        }
+      }
+      return runForWallet(binding.walletId, async () => {
+        assertCurrent()
         const wallet = getVaultSigningWallet(binding.walletId)
         await assertVaultSigningAccount(binding, header, wallet)
-        assertAuthorized()
+        assertCurrent()
+        progress.stage = 'chain'
         const chainTip = await readMultisigChainTip(
           binding.network,
           multisigChainEndpoints(binding.walletId, binding.network)
         )
-        assertAuthorized()
+        assertCurrent()
+        progress.stage = 'review'
         const reviewed = reviewPreparedPczt(
           { PcztTools },
           {
@@ -823,27 +839,38 @@ const vaultSigning = createSigningWorkerRpcHandler(
           reviewed.summary.fee !== reviewedSummary.fee
         )
           throw new Error('Signed multisig review changed')
+        progress.stage = 'account'
         await assertVaultSigningAccount(binding, header, wallet)
-        assertAuthorized()
+        assertCurrent()
         return finalizeSignedPczt(
           { Pczt, PcztTools },
           wallet,
           signedPczt,
           binding.network,
-          assertAuthorized,
+          assertCurrent,
           async () => {
-            assertAuthorized()
+            assertCurrent()
             await assertFreshMultisigReview(
               binding.network,
               multisigChainEndpoints(binding.walletId, binding.network),
               reviewedChainPolicy
             )
-            assertAuthorized()
+            assertCurrent()
+            progress.stage = 'account'
             await assertVaultSigningAccount(binding, header, wallet)
-            assertAuthorized()
+            assertCurrent()
+          },
+          stage => {
+            progress.stage = stage
           }
         )
-      }),
+      }).catch(error => {
+        // Lost authority is not a finalization step failing; it keeps the generic category.
+        if (authorityLost) throw error
+        console.error(`[Worker] Multisig finalization failed at ${progress.stage}:`, error)
+        throw classifyMultisigFinalizeFailure(progress.stage, error)
+      })
+    },
     submit: async ({ receipt, binding, header, reviewedChainPolicy, assertAuthorized }) =>
       runForWallet(binding.walletId, async () => {
         assertAuthorized()

@@ -114,7 +114,16 @@ export function SendTransactionProgress({
 }
 
 /** A signed transfer that has no usable transaction record yet and must be checked first. */
-export function SendTransactionRecovery({ notice, footer }: { notice: string; footer: ReactNode }) {
+export function SendTransactionRecovery({
+  notice,
+  reason,
+  footer
+}: {
+  notice: string
+  /** Why the send command failed, when Background reported a category for it. */
+  reason?: string | null
+  footer: ReactNode
+}) {
   return (
     <TransactionResult
       status="warning"
@@ -122,7 +131,10 @@ export function SendTransactionRecovery({ notice, footer }: { notice: string; fo
       layout="single-asset"
       footer={footer}
     >
-      <TransactionNotice tone="warning" message={notice} />
+      <div className="w-full space-y-3">
+        <TransactionNotice tone="warning" message={notice} />
+        {reason && <TransactionNotice tone="error" message={reason} />}
+      </div>
     </TransactionResult>
   )
 }
@@ -130,11 +142,13 @@ export function SendTransactionRecovery({ notice, footer }: { notice: string; fo
 export function SendTransactionResult({
   transaction,
   notice,
+  reason,
   startedAt,
   footer
 }: {
   transaction: VaultSendTransaction
   notice?: string | null
+  reason?: string | null
   startedAt?: number | null
   footer?: ReactNode
 }) {
@@ -153,7 +167,12 @@ export function SendTransactionResult({
       layout="single-asset"
       footer={footer}
     >
-      {notice && <TransactionNotice tone="warning" message={notice} />}
+      {(notice || reason) && (
+        <div className="w-full space-y-3">
+          {notice && <TransactionNotice tone="warning" message={notice} />}
+          {reason && <TransactionNotice tone="error" message={reason} />}
+        </div>
+      )}
       <TransferDetails summary={transaction.summary} startedAt={startedAt}>
         <TransactionResultDetailRow label="Transaction Hash">
           {explorerUrl ? (

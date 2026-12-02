@@ -7072,6 +7072,8 @@ const multisigSend = createMultisigSendHandler({
         : await lookupMultisigTransaction(nodeRpcUrl, txId)
     return result.status === 'confirmed' ? result.confirmations : null
   },
+  // Ordinary sends pause sync the same way; two minutes bounds the wait for a running sync.
+  withSyncPaused: (walletId, run) => withTxSyncPause(walletId, run, 2 * 60_000),
   withScope: (scope, operation) =>
     withUndeletedWalletAccountMetadata(
       scope.walletId,

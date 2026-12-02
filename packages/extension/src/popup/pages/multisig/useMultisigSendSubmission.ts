@@ -3,6 +3,7 @@ import {
   executeMultisigSend,
   listMultisigSendTransactions
 } from '@/popup/services/multisig-send-client'
+import { getMultisigSendErrorCode, getMultisigSendErrorMessage } from '@/core/multisig/send-errors'
 import { mergeMultisigSendTransactions } from './send-model'
 import type {
   VaultSendAuthority,
@@ -21,6 +22,8 @@ export function useMultisigSendSubmission(
   const [view, setView] = useState<SubmissionView>('signed')
   const [transaction, setTransaction] = useState<VaultSendTransaction | null>(null)
   const [notice, setNotice] = useState<string | null>(null)
+  /** Why the send command failed, kept apart from the notice that later status checks rewrite. */
+  const [failure, setFailure] = useState<string | null>(null)
   const hasAttemptedSend = useRef(false)
   const hasSendStarted = useCallback(() => hasAttemptedSend.current, [])
   const hasPhoneNotificationFailed = useRef(false)
@@ -119,9 +122,20 @@ export function useMultisigSendSubmission(
       ) {
         setNotice('Submission is not confirmed. Check status before any other payment.')
       }
-    } catch {
-      if (isMounted.current)
+    } catch (error) {
+      // Sync was still running, so nothing was finalized: the same signatures can be sent again.
+      if (getMultisigSendErrorCode(error) === 'wallet_sync_busy') {
+        hasAttemptedSend.current = false
+        if (isMounted.current) {
+          setView('signed')
+          setNotice(getMultisigSendErrorMessage(error))
+        }
+        return
+      }
+      if (isMounted.current) {
+        setFailure(getMultisigSendErrorMessage(error))
         setNotice('Submission returned no reliable result. Check status before any other payment.')
+      }
       await checkStatus(true)
     }
   }, [accept, authority, checkStatus, notifyPhones])
@@ -132,5 +146,5 @@ export function useMultisigSendSubmission(
     return () => window.clearInterval(timer)
   }, [checkStatus, transaction, view])
 
-  return { view, transaction, notice, sendTransfer, checkStatus, hasSendStarted }
+  return { view, transaction, notice, failure, sendTransfer, checkStatus, hasSendStarted }
 }

@@ -18,6 +18,11 @@ import {
   saveVerifiedMultisigSnapshot,
   verifyMultisigSnapshot
 } from '@/lib/multisig-transaction-snapshot'
+import {
+  classifyMultisigFinalizeFailure,
+  type MultisigFinalizeStage
+} from '@/core/multisig/finalize-failure'
+import { MultisigSendError } from '@/core/multisig/send-errors'
 import { createMultisigFinalizationBridgeClient } from './multisig-finalization-bridge-client'
 import {
   createMultisigFinalizationExclusion,
@@ -1428,7 +1433,11 @@ function dispatchTrustedWorkerRpc(
       return true
     }
     if (multisigFinalization.isBusy(walletId)) {
-      sendRetryableError(sendResponse, 'MULTISIG_FINALIZATION_BUSY', walletId)
+      sendRetryableError(
+        sendResponse,
+        new MultisigSendError('finalization_wallet_busy').message,
+        walletId
+      )
       return true
     }
     const payload = initPayloadsByWallet.get(walletId)
@@ -1437,13 +1446,16 @@ function dispatchTrustedWorkerRpc(
       (payload.network !== 'mainnet' && payload.network !== 'testnet') ||
       payload.dbKey !== `${payload.network}_${walletId}`
     ) {
-      sendResponse({ error: 'Multisig wallet snapshot is unavailable' })
+      // This wallet was never initialized in the current Offscreen document.
+      sendResponse({ error: new MultisigSendError('signing_account_unavailable').message })
       return true
     }
+    // Names the step that failed; the reply carries only its public category.
+    const progress: { stage: MultisigFinalizeStage } = { stage: 'wallet' }
     void multisigFinalization
       .run(walletId, async () => {
         if (await isMultisigWalletUnsafe(walletId))
-          throw new Error('Multisig wallet requires recovery')
+          throw new MultisigSendError('wallet_recovery_required')
         const generation = getWalletGeneration(walletId)
         await withTimeout(
           waitForSyncOperationsWithGeneration(walletId, generation),
@@ -1456,7 +1468,7 @@ function dispatchTrustedWorkerRpc(
           'Multisig finalization operation wait'
         )
         assertWalletGeneration(walletId, generation)
-        if (isWalletDirty(walletId)) throw new Error('Multisig wallet requires recovery')
+        if (isWalletDirty(walletId)) throw new MultisigSendError('wallet_recovery_required')
         const finalizationRef = {
           network: payload.network,
           walletId,
@@ -1471,41 +1483,53 @@ function dispatchTrustedWorkerRpc(
             {
               beginBarrier: () => {
                 barrierAttempted = true
+                progress.stage = 'barrier'
                 return multisigFinalizationBridge.beginBarrier(finalizationRef)
               },
               finalize: () => {
+                progress.stage = 'worker'
                 return zcashWorkerClient.requestToWorker(
                   'vault.sign.worker.finalize',
                   message.payload
                 )
               },
-              recordReceipt: (receipt, marker) =>
-                multisigFinalizationBridge.recordReceipt(finalizationRef, marker, {
+              recordReceipt: (receipt, marker) => {
+                progress.stage = 'record'
+                return multisigFinalizationBridge.recordReceipt(finalizationRef, marker, {
                   txId: receipt.txId,
                   rawTxSha256: receipt.rawTxSha256,
                   rawTxLen: receipt.rawTxLen
-                }),
-              snapshot: async () =>
-                toDbChunks(
+                })
+              },
+              snapshot: async () => {
+                progress.stage = 'snapshot'
+                return toDbChunks(
                   await zcashWorkerClient.requestToWorker('wallet.dbToBytes', { walletId })
-                ),
+                )
+              },
               saveVerifiedSnapshot: saveVerifiedMultisigSnapshot,
-              recordProtectedSnapshot: (receipt, marker) =>
-                multisigFinalizationBridge.recordProtected(finalizationRef, marker, {
+              recordProtectedSnapshot: (receipt, marker) => {
+                progress.stage = 'record'
+                return multisigFinalizationBridge.recordProtected(finalizationRef, marker, {
                   txId: receipt.txId,
                   snapshotSha256: receipt.snapshotSha256
-                }),
-              saveVerifiedMainSnapshot: ({ chunks }) =>
-                saveAndReadbackMainWalletSnapshot(payload.dbKey!, chunks, {
+                })
+              },
+              saveVerifiedMainSnapshot: ({ chunks }) => {
+                progress.stage = 'snapshot'
+                return saveAndReadbackMainWalletSnapshot(payload.dbKey!, chunks, {
                   saveWalletDb,
                   loadWalletDb
-                }),
+                })
+              },
               assertStable: () => assertWalletGeneration(walletId, generation),
-              recordDurableFinalization: (receipt, marker) =>
-                multisigFinalizationBridge.recordDurable(finalizationRef, marker, {
+              recordDurableFinalization: (receipt, marker) => {
+                progress.stage = 'record'
+                return multisigFinalizationBridge.recordDurable(finalizationRef, marker, {
                   txId: receipt.txId,
                   snapshotSha256: receipt.snapshotSha256
-                }),
+                })
+              },
               clearBarrier: marker =>
                 multisigFinalizationBridge.clearBarrier(finalizationRef, marker)
             }
@@ -1519,12 +1543,15 @@ function dispatchTrustedWorkerRpc(
         }
       })
       .then(result => sendResponse({ result }))
-      .catch(() => {
-        if (unsafeMultisigWallets.has(walletId)) {
-          sendResponse({ error: 'Multisig finalization failed; wallet recovery is required' })
-          return
-        }
-        sendRetryableError(sendResponse, 'MULTISIG_FINALIZATION_BUSY', walletId)
+      .catch(error => {
+        const failure = classifyMultisigFinalizeFailure(progress.stage, error)
+        offscreenError(
+          `Multisig finalization failed at ${progress.stage} (${failure.code})`,
+          error,
+          walletId
+        )
+        // Background maps this fixed public text back to its category; no engine text is sent.
+        sendResponse({ error: failure.message })
       })
     return true
   }

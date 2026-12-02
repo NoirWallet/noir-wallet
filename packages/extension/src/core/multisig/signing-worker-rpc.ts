@@ -711,9 +711,9 @@ export function createSigningWorkerRpcHandler(
           throw new Error(FAIL)
         entry.finalized = Object.freeze({ ...receipt })
         return entry.finalized
-      } catch {
+      } catch (error) {
         abort(entry)
-        throw new Error(FAIL)
+        throw error instanceof MultisigSendError ? error : new Error(FAIL)
       } finally {
         signedPczt.fill(0)
       }

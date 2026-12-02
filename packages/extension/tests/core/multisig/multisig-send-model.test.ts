@@ -20,6 +20,8 @@ import {
   toMultisigSendError
 } from '../../../src/core/multisig/send-errors'
 import { classifyMultisigPrepareFailure } from '../../../src/core/multisig/prepare-failure'
+import { classifyMultisigFinalizeFailure } from '../../../src/core/multisig/finalize-failure'
+import { MultisigChainTipError } from '../../../src/core/multisig/production-review'
 
 test('multisig errors retain only allowlisted failure categories across page messages', () => {
   const privateText = 'synthetic-private-request-content'
@@ -60,6 +62,33 @@ test('multisig errors retain only allowlisted failure categories across page mes
       'worker_unavailable'
     ).code,
     'worker_unavailable'
+  )
+})
+
+test('a finalization failure keeps its stage category across the Worker and Offscreen hops', () => {
+  const privateText = 'synthetic-private-engine-text'
+  const proof = classifyMultisigFinalizeFailure('prove', new Error(privateText))
+  assert.equal(proof.code, 'transaction_proof_failed')
+  assert.equal(proof.message.includes(privateText), false)
+  // Offscreen sees the Worker category as message text and must not replace it with its own stage.
+  assert.equal(
+    classifyMultisigFinalizeFailure('worker', new Error(proof.message)).code,
+    'transaction_proof_failed'
+  )
+  assert.equal(toMultisigSendError(new Error(proof.message)).code, 'transaction_proof_failed')
+  assert.equal(
+    classifyMultisigFinalizeFailure('worker', new Error(privateText)).code,
+    'transaction_finalize_failed'
+  )
+  assert.equal(
+    classifyMultisigFinalizeFailure('fresh', new MultisigChainTipError(privateText, 'unreachable'))
+      .code,
+    'chain_node_unreachable'
+  )
+  assert.equal(
+    classifyMultisigFinalizeFailure('wallet', new MultisigSendError('wallet_recovery_required'))
+      .code,
+    'wallet_recovery_required'
   )
 })
 

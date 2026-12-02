@@ -21,7 +21,7 @@ const STAGE_CODES: Readonly<Record<MultisigPrepareStage, MultisigSendErrorCode>>
   review: 'transaction_review_failed'
 }
 
-const CHAIN_CODES: Readonly<Record<MultisigChainTipFailure, MultisigSendErrorCode>> = {
+export const CHAIN_TIP_CODES: Readonly<Record<MultisigChainTipFailure, MultisigSendErrorCode>> = {
   unreachable: 'chain_node_unreachable',
   unverified: 'chain_tip_unverified',
   unsupported: 'chain_policy_unsupported'
@@ -34,7 +34,7 @@ export function classifyMultisigPrepareFailure(
 ): MultisigSendError {
   if (error instanceof MultisigSendError) return error
   if (error instanceof MultisigChainTipError)
-    return new MultisigSendError(CHAIN_CODES[error.reason])
+    return new MultisigSendError(CHAIN_TIP_CODES[error.reason])
   const text = error instanceof Error ? error.message : String(error)
   if (stage === 'build' && /insufficient/i.test(text))
     return new MultisigSendError('insufficient_funds')

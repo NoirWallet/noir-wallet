@@ -63,9 +63,11 @@ export async function finalizeSignedPczt(
   signedBytes: Uint8Array,
   network: 'mainnet' | 'testnet',
   assertAuthorized: () => void,
-  assertFreshBeforeStore: () => Promise<void>
+  assertFreshBeforeStore: () => Promise<void>,
+  onStage?: (stage: 'prove' | 'fresh' | 'store') => void
 ): Promise<StoredMultisigTransaction> {
   assertAuthorized()
+  onStage?.('prove')
   const signedSighash = wasm.PcztTools.shielded_sighash(signedBytes)
   if (!(signedSighash instanceof Uint8Array) || signedSighash.length !== 32) throw new Error(FAIL)
   const signed = wasm.Pczt.from_bytes(signedBytes)
@@ -79,8 +81,10 @@ export async function finalizeSignedPczt(
     !provedSighash.every((byte, index) => byte === signedSighash[index])
   )
     throw new Error(FAIL)
+  onStage?.('fresh')
   await assertFreshBeforeStore()
   assertAuthorized()
+  onStage?.('store')
   const receipt = parseReceipt(await wallet.pczt_store_detailed(proved), network)
   assertAuthorized()
   await verifyStoredBytes(wallet, receipt)

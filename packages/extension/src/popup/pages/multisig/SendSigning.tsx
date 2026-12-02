@@ -398,6 +398,7 @@ export function SendSigning({
             <SendTransactionResult
               transaction={transaction}
               notice={submission.notice}
+              reason={isSettled ? null : submission.failure}
               startedAt={startedAt}
               footer={isSettled ? <FlowButton onClick={onClose}>Done</FlowButton> : closeFooter}
             />
@@ -407,6 +408,7 @@ export function SendSigning({
                 submission.notice ??
                 'The signed transaction needs recovery. Do not start another payment.'
               }
+              reason={submission.failure}
               footer={closeFooter}
             />
           ) : (
@@ -566,7 +568,12 @@ export function SendSigning({
             )
           })}
         </div>
-        {hint && <p className="mt-4 text-center text-xs text-muted">{hint}</p>}
+        {/* A deferred send takes the hint's place so its reason stays above the fold. */}
+        {isCollected && submission.notice ? (
+          <TransactionNotice className="mt-4" tone="warning" message={submission.notice} />
+        ) : (
+          hint && <p className="mt-4 text-center text-xs text-muted">{hint}</p>
+        )}
         {feedback && <TransactionNotice className="mt-4" tone="error" message={feedback} />}
       </div>
       <div className="page-footer">

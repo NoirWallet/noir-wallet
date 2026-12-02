@@ -1,5 +1,6 @@
 import { parseFinalizedMultisigTransaction } from '@/core/multisig/transaction-journal'
 import { parseEnvelope } from '@/core/multisig/messages'
+import { MultisigSendError } from '@/core/multisig/send-errors'
 import { storageJsonEquals } from '@/lib/storage-json-equality'
 import type { MultisigTransactionRecord } from '@/core/multisig/transaction-journal'
 import type { FinalizedMultisigTransaction } from '@/core/multisig/transaction-journal'
@@ -87,7 +88,11 @@ export function createMultisigTransactionController(deps: {
         throw new Error(FAIL)
       // Even a rejected/late receipt may follow a memory-DB mutation. Never re-finalize it.
       attemptedFinalizations.add(binding.reviewId)
-      await prepareFinalizationRecovery({ binding, review }, deps.now())
+      try {
+        await prepareFinalizationRecovery({ binding, review }, deps.now())
+      } catch {
+        throw new MultisigSendError('finalization_record_failed')
+      }
       await deps.authorize(binding)
       const response = await deps.forwardToWorker('vault.sign.worker.finalize', {
         ...reference(binding),
@@ -113,7 +118,9 @@ export function createMultisigTransactionController(deps: {
         review
       })
       await deps.authorize(binding)
-      const stored = await deps.transactions.recordFinalized(finalized, deps.now())
+      const stored = await deps.transactions.recordFinalized(finalized, deps.now()).catch(() => {
+        throw new MultisigSendError('finalization_record_failed')
+      })
       await deps.authorize(binding)
       return projectMultisigTransaction(stored)
     },

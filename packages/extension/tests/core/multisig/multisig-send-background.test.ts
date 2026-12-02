@@ -1460,3 +1460,45 @@ test('Background finishes the authorized send when its page closes during finali
   await assert.rejects(s.handler.handle('vault.send.execute', authority))
   assert.equal(submissions, 1)
 })
+
+test('a wallet sync that has not gone idle defers the send without consuming the signed session', async () => {
+  const s = await prepareSignedTransfer()
+  const forward = s.deps.forwardToWorker
+  let finalizations = 0
+  s.deps.forwardToWorker = async (method, payload) => {
+    if (method === 'vault.sign.worker.finalize') {
+      finalizations++
+      return persistFinalizationReceipt()
+    }
+    if (method === 'vault.sign.worker.submit')
+      return { phase: 'broadcast', txId: finalizedReceipt.txId, outbound: [] }
+    return forward(method, payload)
+  }
+  let idle = false
+  s.deps.withSyncPaused = async (_walletId, run) => {
+    if (!idle) throw new Error('Wallet is syncing')
+    return run()
+  }
+  await assert.rejects(
+    s.handler.handle('vault.send.execute', authority),
+    error => getMultisigSendErrorCode(error) === 'wallet_sync_busy'
+  )
+  assert.equal(finalizations, 0)
+  assert.deepEqual(await s.handler.handle('vault.send.transactions', { scope }), [])
+  idle = true
+  assert.equal((await s.handler.handle('vault.send.execute', authority)).phase, 'broadcast')
+  assert.equal(finalizations, 1)
+})
+
+test('a signed intent whose runtime session is gone reports the lost session', async () => {
+  const s = await prepareSignedTransfer()
+  const restarted = createMultisigSendHandler({ ...s.deps, journal: createSigningJournal() })
+  await assert.rejects(
+    restarted.handle('vault.send.execute', authority),
+    error => getMultisigSendErrorCode(error) === 'signed_session_lost'
+  )
+  await assert.rejects(
+    restarted.handle('vault.send.start', authority),
+    error => getMultisigSendErrorCode(error) === 'signing_unavailable'
+  )
+})

@@ -30,16 +30,30 @@ const messages = {
     'The transfer could not be built. Wait for sync to finish and try again.',
   transaction_review_failed:
     'The built transfer did not pass the wallet review. Prepare this transfer again.',
-  preparation_timeout: 'Preparing the transfer timed out. Please try again.'
+  preparation_timeout: 'Preparing the transfer timed out. Please try again.',
+  wallet_sync_busy: 'The wallet is still syncing. Wait a moment, then confirm again.',
+  signed_session_lost:
+    'The wallet runtime no longer holds the signed session, so this transfer cannot be finalized.',
+  finalization_wallet_busy: 'The wallet was busy with another operation when finalization started.',
+  wallet_recovery_required:
+    'The local wallet data needs recovery before a multisig transfer can be finalized.',
+  signed_review_rejected:
+    'The signed transfer no longer passes the wallet review. It may have expired or the chain may have changed.',
+  transaction_proof_failed: 'The proof for the signed transfer could not be generated.',
+  transaction_store_failed: 'The signed transfer could not be stored in the wallet.',
+  transaction_finalize_failed: 'The wallet runtime could not finalize the signed transfer.',
+  finalization_record_failed: 'The finalization progress could not be recorded.',
+  wallet_snapshot_failed: 'The wallet data could not be saved after finalizing the transfer.'
 } as const
 
 export type MultisigSendErrorCode = keyof typeof messages
 
 /**
- * A Worker failure reaches Background as its message alone, so a preparation category survives
- * that hop only as its own fixed public text. Categories outside this list keep their fallback.
+ * A Worker or Offscreen failure reaches Background as its message alone, so a preparation or
+ * finalization category survives that hop only as its own fixed public text. Categories outside
+ * this list keep their fallback.
  */
-const workerPreparationCodes = new Map<string, MultisigSendErrorCode>(
+const runtimeFailureCodes = new Map<string, MultisigSendErrorCode>(
   (
     [
       'fee_quote_unavailable',
@@ -51,7 +65,15 @@ const workerPreparationCodes = new Map<string, MultisigSendErrorCode>(
       'chain_policy_unsupported',
       'insufficient_funds',
       'transaction_build_failed',
-      'transaction_review_failed'
+      'transaction_review_failed',
+      'finalization_wallet_busy',
+      'wallet_recovery_required',
+      'signed_review_rejected',
+      'transaction_proof_failed',
+      'transaction_store_failed',
+      'transaction_finalize_failed',
+      'finalization_record_failed',
+      'wallet_snapshot_failed'
     ] as const
   ).map(code => [messages[code], code])
 )
@@ -85,8 +107,8 @@ export function toMultisigSendError(
   if (code) return new MultisigSendError(code)
   // Legacy Worker failures have fixed messages; never forward arbitrary engine/RPC text.
   if (error instanceof Error) {
-    const preparationCode = workerPreparationCodes.get(error.message)
-    if (preparationCode) return new MultisigSendError(preparationCode)
+    const runtimeCode = runtimeFailureCodes.get(error.message)
+    if (runtimeCode) return new MultisigSendError(runtimeCode)
     if (
       [
         'Wallet credential session is locked',
