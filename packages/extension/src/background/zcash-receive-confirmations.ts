@@ -31,7 +31,13 @@ export async function discoverZcashTransparentReceipts(
     walletCreatedTxids: sent
   })
   if (incoming.length > 0) {
-    await writeLocalActivity('legacy-zcash', accountKey, { kind: 'history', receipts: incoming })
+    const { changed } = await writeLocalActivity('legacy-zcash', accountKey, {
+      kind: 'history',
+      receipts: incoming
+    })
+    if (changed) {
+      void chrome.runtime.sendMessage({ type: 'TRANSACTION_UPDATED', accountKey }).catch(() => {})
+    }
   }
   return true
 }

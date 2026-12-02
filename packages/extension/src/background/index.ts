@@ -591,11 +591,7 @@ const activityNotifications = new ActivityNotifications({
       .map(chain => chain.id)
     const zcashChainId = getZcashChainId(network)
     if (account && chainIds.some(chainId => chainId === zcashChainId)) {
-      const [transparentRead, syncJob] = await Promise.all([
-        discoverZcashTransparentReceipts(network, keyDomainId, account).catch(() => false),
-        syncJobStore.get(keyDomainId, network).catch(() => null)
-      ])
-      if (transparentRead) activityNotifications.historyRead(scope, zcashChainId)
+      const syncJob = await syncJobStore.get(keyDomainId, network).catch(() => null)
       if (syncJob?.status === 'completed') {
         activityNotifications.historyRead(scope, zcashChainId, 'shield')
       }
@@ -1486,7 +1482,20 @@ async function reloadMultichainRuntime(
     bitcoinRpcUrl,
     settings,
     (scope, chainId, mode) =>
-      activityNotifications.historyRead({ ...scope, network: DEFAULT_NETWORK }, chainId, mode)
+      activityNotifications.historyRead({ ...scope, network: DEFAULT_NETWORK }, chainId, mode),
+    async scope => {
+      await rehydrateWalletStore()
+      const network = DEFAULT_NETWORK
+      const zcashChainId = getZcashChainId(network)
+      const account = useWalletStore.getState().getAccount(scope.keyDomainId, scope.accountId)
+      if (
+        account &&
+        isAccountChainEnabled(account, network, 'zcash', zcashChainId) &&
+        (await discoverZcashTransparentReceipts(network, scope.keyDomainId, account))
+      ) {
+        activityNotifications.historyRead({ ...scope, network }, zcashChainId)
+      }
+    }
   )
   additionalReceiveTargetsCoordinator = createBackgroundAdditionalReceiveTargetsCoordinator(
     customEvmNetworks,
