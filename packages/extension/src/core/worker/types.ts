@@ -52,6 +52,8 @@ export interface SyncOwner {
   ownerStartedAt: number
 }
 
+export type ZcashRecoveryRange = { startHeight: number; endExclusive: number }
+
 export type JournalSyncBatchResult =
   | { rangeStart: number; rangeEnd: number; journalSize: number }
   | SyncBatchStatus
@@ -325,6 +327,14 @@ export interface RPCSchema {
   'wallet.endSyncSession': {
     request: WalletRouted & SyncOwner
     response: boolean
+  }
+  'wallet.recoveryCheckpoint': {
+    request: WalletRouted & SyncOwner & { stage: 'prepare' | 'commit' }
+    response: boolean
+  }
+  'wallet.recover': {
+    request: WalletRouted & SyncOwner & { range: ZcashRecoveryRange }
+    response: 'applied' | 'tip-too-low'
   }
   'wallet.markDirty': {
     request: WalletRouted

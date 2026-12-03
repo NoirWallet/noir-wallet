@@ -137,6 +137,8 @@ const RPC_TIMEOUTS: Record<string, number> = {
   'wallet.getAccountHdIndex': LIGHT,
   'wallet.beginSyncSession': LIGHT,
   'wallet.endSyncSession': LIGHT,
+  'wallet.recoveryCheckpoint': WALLET_CONFIG.SYNC.RELOAD_TIMEOUT_MS,
+  'wallet.recover': WASM_HEAVY,
   'wallet.markDirty': LIGHT,
   'wallet.reload': WALLET_CONFIG.SYNC.RELOAD_TIMEOUT_MS,
   'wallet.reconcile': WASM_HEAVY,
@@ -1304,6 +1306,14 @@ export class ZcashWorkerClient {
 
   async endSyncSession(): Promise<void> {
     await this.request('wallet.endSyncSession', { walletId: this.wid(), ...syncOwner })
+  }
+
+  async recoveryCheckpoint(stage: RPCSchema['wallet.recoveryCheckpoint']['request']['stage']) {
+    return this.request('wallet.recoveryCheckpoint', { ...syncOwner, walletId: this.wid(), stage })
+  }
+
+  async recover(range: RPCSchema['wallet.recover']['request']['range']) {
+    return this.request('wallet.recover', { ...syncOwner, walletId: this.wid(), range })
   }
 
   async markDirty(): Promise<void> {
