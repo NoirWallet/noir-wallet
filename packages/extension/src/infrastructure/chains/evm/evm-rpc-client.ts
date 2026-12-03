@@ -1,4 +1,7 @@
 import { DEFAULT_REQUEST_TIMEOUT_MS } from '@/config/extension'
+import { nymDirectFetch } from '@/core/nym/fetch-router'
+import { isNymTunnelError } from '@/core/nym/private-fetch-relay'
+import { isNymRoutedRequest, nymRequestTimeoutMs } from '@/core/nym/routing-state'
 import { parseChainId } from '@/core/chains/registry'
 import { readBoundedResponseText } from '@/lib/fetch-utils'
 import { logDevelopmentError } from '@/lib/development-console'
@@ -43,6 +46,23 @@ export interface EvmRpcClientConfig {
   readonly rpcUrl: string
   readonly timeoutMs?: number
   readonly maximumResponseBytes?: number
+  /**
+   * Sends every request directly, outside the Nym router. For requests that are not the
+   * wallet's own transaction, such as the reads a dApp asks the wallet to forward.
+   */
+  readonly direct?: boolean
+}
+
+/** Failures of requests that waited on the Nym tunnel rather than on their endpoint. */
+const nymRoutedFailures = new WeakSet<EvmRpcError>()
+
+/**
+ * Whether `error` is the timeout of a request routed through Nym, or the tunnel's own failure
+ * to carry one. The tunnel cannot withdraw a request, and another endpoint would wait on the
+ * same tunnel as long again.
+ */
+export function isNymRoutedFailure(error: EvmRpcError): boolean {
+  return nymRoutedFailures.has(error)
 }
 
 export interface EvmBalanceRpc {
@@ -314,7 +334,7 @@ async function readResponseText(response: Response, maximumBytes: number): Promi
 
 export function createEvmRpcClient(
   config: EvmRpcClientConfig,
-  fetchImplementation: FetchImplementation = fetch
+  fetchImplementation: FetchImplementation = config.direct ? nymDirectFetch : fetch
 ): EvmBalanceRpc & EvmContractRpc & EvmTransactionRpc & EvmBroadcastRpc & EvmDAppReadRpc {
   const expectedChain = parseExpectedChainId(config.chainId)
   const rpcUrl = parseRpcUrl(config.rpcUrl)
@@ -353,22 +373,28 @@ export function createEvmRpcClient(
     if (externalSignal?.aborted) {
       throw new EvmRpcError('cancelled', 'EVM RPC request was cancelled', undefined, method)
     }
+    requestId = requestId >= 2_147_483_647 ? 1 : requestId + 1
+    const id = requestId
+    const body = JSON.stringify({ jsonrpc: '2.0', id, method, params })
+    // The router judges a call by its method and params, so the wait is sized from the same.
+    const routable = config.direct ? null : { url: rpcUrl, method: 'POST', bodyText: body }
     const controller = new AbortController()
     let timedOut = false
     const onExternalAbort = () => controller.abort()
     externalSignal?.addEventListener('abort', onExternalAbort, { once: true })
-    const timeout = setTimeout(() => {
-      timedOut = true
-      controller.abort()
-    }, timeoutMs)
-    requestId = requestId >= 2_147_483_647 ? 1 : requestId + 1
-    const id = requestId
+    const timeout = setTimeout(
+      () => {
+        timedOut = true
+        controller.abort()
+      },
+      routable ? nymRequestTimeoutMs(routable, timeoutMs) : timeoutMs
+    )
 
     try {
       const response = await fetchImplementation(rpcUrl, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ jsonrpc: '2.0', id, method, params }),
+        body,
         cache: 'no-store',
         credentials: 'omit',
         redirect: 'error',
@@ -401,14 +427,23 @@ export function createEvmRpcClient(
       if (error instanceof EvmRpcError) throw error
       logDevelopmentError(`[EVM RPC] ${method} request failed`, error)
       if (controller.signal.aborted) {
-        throw new EvmRpcError(
+        const failure = new EvmRpcError(
           timedOut ? 'timeout' : 'cancelled',
           timedOut ? 'EVM RPC request timed out' : 'EVM RPC request was cancelled',
           undefined,
           method
         )
+        if (timedOut && routable && isNymRoutedRequest(routable)) nymRoutedFailures.add(failure)
+        throw failure
       }
-      throw new EvmRpcError('network-unavailable', 'EVM RPC request failed', undefined, method)
+      const failure = new EvmRpcError(
+        'network-unavailable',
+        'EVM RPC request failed',
+        undefined,
+        method
+      )
+      if (isNymTunnelError(error)) nymRoutedFailures.add(failure)
+      throw failure
     } finally {
       clearTimeout(timeout)
       externalSignal?.removeEventListener('abort', onExternalAbort)

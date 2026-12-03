@@ -2145,7 +2145,11 @@ function DepositWithdrawForm({
       }
       if (result.phase !== 'prepared') {
         const status = await checkShieldPlan(result.planId, expectedKey)
-        if (replacingReview && scopeStillCurrent() && latestShieldReviewKey.current === expectedKey) {
+        if (
+          replacingReview &&
+          scopeStillCurrent() &&
+          latestShieldReviewKey.current === expectedKey
+        ) {
           if (status !== 'started')
             throw new Error('Transfer review could not be prepared. Try again.')
         }

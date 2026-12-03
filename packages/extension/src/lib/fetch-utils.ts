@@ -1,4 +1,5 @@
 import { DEFAULT_REQUEST_TIMEOUT_MS } from '@/config/extension'
+import { nymRequestTimeoutMs } from '@/core/nym/routing-state'
 
 const DEFAULT_MAX_BYTES = 8 * 1024 * 1024
 const MAX_ERROR_BYTES = 16 * 1024
@@ -39,6 +40,8 @@ export class FetchHttpError extends Error {
 interface FetchOptions extends RequestInit {
   timeoutMs?: number
   maxBytes?: number
+  /** Sends the request instead of the global fetch, e.g. through the Nym tunnel. */
+  transport?: typeof fetch
 }
 
 function joinChunks(chunks: Uint8Array[], length: number): Uint8Array<ArrayBuffer> {
@@ -127,8 +130,20 @@ async function fetchBytes(
     timeoutMs = DEFAULT_REQUEST_TIMEOUT_MS,
     maxBytes = DEFAULT_MAX_BYTES,
     signal: externalSignal,
+    transport,
     ...fetchInit
   } = init || {}
+  // A caller that names its transport has already sized the wait for it.
+  const waitMs = transport
+    ? timeoutMs
+    : nymRequestTimeoutMs(
+        {
+          url: input instanceof Request ? input.url : String(input),
+          method: fetchInit.method ?? (input instanceof Request ? input.method : 'GET'),
+          bodyText: typeof fetchInit.body === 'string' ? fetchInit.body : null
+        },
+        timeoutMs
+      )
   const controller = new AbortController()
   let reader: ReadableStreamDefaultReader<Uint8Array> | null = null
   let rejectAbort: (reason: unknown) => void = () => {}
@@ -143,12 +158,15 @@ async function fetchBytes(
   const abortFromExternal = () => controller.abort(externalSignal?.reason)
   externalSignal?.addEventListener('abort', abortFromExternal, { once: true })
   if (externalSignal?.aborted) abortFromExternal()
-  const timeout = setTimeout(() => controller.abort(new FetchTimeoutError(timeoutMs)), timeoutMs)
+  const timeout = setTimeout(() => controller.abort(new FetchTimeoutError(waitMs)), waitMs)
   try {
     return await Promise.race([
       (async () => {
         if (controller.signal.aborted) throw controller.signal.reason
-        const response = await fetch(input, { ...fetchInit, signal: controller.signal })
+        const response = await (transport ?? fetch)(input, {
+          ...fetchInit,
+          signal: controller.signal
+        })
         if (controller.signal.aborted) {
           void response.body?.cancel().catch(() => {})
           throw controller.signal.reason
@@ -219,13 +237,21 @@ export async function fetchWithTimeout(
   })
 }
 
+export async function readBoundedResponseBytes(
+  response: Response,
+  maximumBytes: number
+): Promise<Uint8Array<ArrayBuffer>> {
+  const { bytes } = await readBody(response, maximumBytes, () => {})
+  return bytes
+}
+
 export async function readBoundedResponseText(
   response: Response,
   maximumBytes: number,
   responseTooLarge: () => Error
 ): Promise<string> {
   try {
-    const { bytes } = await readBody(response, maximumBytes, () => {})
+    const bytes = await readBoundedResponseBytes(response, maximumBytes)
     return new TextDecoder().decode(bytes)
   } catch (error) {
     if (error instanceof FetchResponseTooLargeError) throw responseTooLarge()

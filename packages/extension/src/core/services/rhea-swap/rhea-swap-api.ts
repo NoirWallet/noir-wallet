@@ -1,3 +1,6 @@
+import { NYM_BROADCAST_UNAVAILABLE_MESSAGE } from '@/core/nym/failure-message'
+import { isNymTunnelError, isNymUnsentError } from '@/core/nym/private-fetch-relay'
+import { isNymRoutedRequest, nymRequestTimeoutMs } from '@/core/nym/routing-state'
 import { readBoundedResponseText } from '@/lib/fetch-utils'
 import { createRheaSwapFetch } from './rhea-swap-fetch'
 import {
@@ -125,7 +128,11 @@ export class RheaSwapApi {
           !options.retryable ||
           !failure.retryable ||
           attempt >= maxRetries ||
-          options.signal?.aborted
+          options.signal?.aborted ||
+          // The tunnel cannot withdraw the request that timed out; another one would wait as
+          // long again while the first may still be answered.
+          (failure.code === 'REQUEST_TIMEOUT' &&
+            isNymRoutedRequest({ url: url.toString(), method }))
         ) {
           throw failure
         }
@@ -148,7 +155,10 @@ export class RheaSwapApi {
     if (options.signal?.aborted) {
       throw new RheaSwapHttpError('REQUEST_ABORTED', stage, 'Request aborted')
     }
-    const timeoutMs = this.config.timeoutMs ?? DEFAULT_TIMEOUT_MS
+    const timeoutMs = nymRequestTimeoutMs(
+      { url: url.toString(), method },
+      this.config.timeoutMs ?? DEFAULT_TIMEOUT_MS
+    )
     const controller = new AbortController()
     let timedOut = false
     const onCallerAbort = () => controller.abort()
@@ -262,6 +272,12 @@ export class RheaSwapApi {
           timedOut ? `Request timed out after ${timeoutMs}ms` : 'Request aborted',
           timedOut
         )
+      }
+      // The Nym tunnel could not carry the request. It is not retried: a retry waits on the
+      // same tunnel as long again. A request that may have arrived and must not be repeated
+      // keeps the generic failure its own flow handles.
+      if (isNymTunnelError(error) && (options.retryable || isNymUnsentError(error))) {
+        throw new RheaSwapHttpError('HTTP_ERROR', stage, NYM_BROADCAST_UNAVAILABLE_MESSAGE)
       }
       throw new RheaSwapHttpError('HTTP_ERROR', stage, 'Network request failed', true)
     } finally {
