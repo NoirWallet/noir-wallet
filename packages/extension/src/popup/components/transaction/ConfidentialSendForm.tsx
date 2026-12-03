@@ -335,7 +335,7 @@ export function ConfidentialSendForm({
     () => shieldFundingSources(options, displayBalances),
     [options, displayBalances]
   )
-  const pickerPrices = useAssetPrices(network, active)
+  const pickerPrices = useAssetPrices(network, active || sourceSelectorActive)
   const sources = useMemo(() => {
     const fundedAssetIds = new Set(fundedSources.map(item => item.asset.asset.id))
     return [...fundedSources, ...options.filter(item => !fundedAssetIds.has(item.asset.asset.id))]
