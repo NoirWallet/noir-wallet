@@ -1,3 +1,4 @@
+import { useState } from 'react'
 import { PageHeader } from '@/popup/components/common/PageHeader'
 import { TransactionNotice } from '@/popup/components/transaction/TransactionNotice'
 import { FlowButton } from '@/popup/components/multisig/FlowButton'
@@ -18,14 +19,19 @@ const RECOVERY_COPY = {
 export function SendPendingTransactions({
   transactions,
   recoveryStatus,
+  isRefreshing,
   hasRefreshFailed,
   onRefresh
 }: {
   transactions: readonly VaultSendTransaction[]
   recoveryStatus: VaultSendRecovery['status']
+  isRefreshing: boolean
   hasRefreshFailed: boolean
   onRefresh: () => void
 }) {
+  // Still being on this page after a check means the account is still locked; say so, because
+  // an unchanged page otherwise looks like the button did nothing.
+  const [hasRequestedCheck, setHasRequestedCheck] = useState(false)
   return (
     <div className="page-container page-container--tab">
       <PageHeader title="Send" showBack onBack={() => window.close()} />
@@ -43,7 +49,26 @@ export function SendPendingTransactions({
         {hasRefreshFailed && (
           <TransactionNotice message="Unable to refresh transaction status. The pending transfer remains locked." />
         )}
-        <FlowButton onClick={onRefresh}>Check status</FlowButton>
+        {hasRequestedCheck && !isRefreshing && !hasRefreshFailed && (
+          <TransactionNotice
+            tone="muted"
+            message={
+              recoveryStatus === 'awaiting_expiry'
+                ? 'Checked just now. The signed transfer has not expired yet.'
+                : 'Checked just now. The earlier transfer is not settled yet.'
+            }
+          />
+        )}
+        <FlowButton
+          disabled={isRefreshing}
+          aria-busy={isRefreshing}
+          onClick={() => {
+            setHasRequestedCheck(true)
+            onRefresh()
+          }}
+        >
+          {isRefreshing ? 'Checking status…' : 'Check status'}
+        </FlowButton>
         <FlowButton variant="outline" onClick={() => window.close()}>
           Close
         </FlowButton>

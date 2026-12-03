@@ -374,6 +374,7 @@ function MultisigSendForm({ context }: { context: MultisigSendContext }) {
       <SendPendingTransactions
         transactions={unresolvedTransactions}
         recoveryStatus={transactionHistory.recoveryStatus}
+        isRefreshing={transactionHistory.status === 'loading'}
         hasRefreshFailed={transactionHistory.status === 'error'}
         onRefresh={transactionHistory.refresh}
       />
