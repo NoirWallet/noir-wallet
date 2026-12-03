@@ -235,7 +235,7 @@ test('a replay-only quarantine reaches normal sync initialization without reques
   )
 })
 
-test('settlement for a different height is queued behind an active scan and account operations', async () => {
+test('settlement waits for broadcast catch-up and account operations', async () => {
   const { scheduler } = createSchedulerHarness()
   let startFirstScan
   let finishFirstScan
@@ -262,21 +262,18 @@ test('settlement for a different height is queued behind an active scan and acco
     return 'completed'
   }
 
-  const first = scheduler.runTransactionCatchUp('mainnet', 'wallet-a', 'account-a', 19)
+  const first = scheduler.runTransactionCatchUp('mainnet', 'wallet-a', 'account-a')
   await firstStarted
-  const duplicate = scheduler.runTransactionCatchUp('mainnet', 'wallet-a', 'account-a', 19)
-  const second = scheduler.runTransactionCatchUp('mainnet', 'wallet-a', 'account-a', 21)
+  const duplicate = scheduler.runTransactionCatchUp('mainnet', 'wallet-a', 'account-a')
+  const second = scheduler.runTransactionSettlement('mainnet', 'wallet-a', 'account-a', 21)
   scheduler.pauseForTx()
   finishFirstScan()
   assert.deepEqual(await Promise.all([first, duplicate]), ['completed', 'completed'])
-  assert.deepEqual(scannedTargets, [19])
+  assert.deepEqual(scannedTargets, [undefined])
   scheduler.resumeAfterTx()
   assert.equal(await second, 'partial')
-  assert.deepEqual(scannedTargets, [19, 21])
-  assert.equal(
-    await scheduler.runTransactionCatchUp('testnet', 'wallet-a', 'account-a', 19),
-    'skipped'
-  )
+  assert.deepEqual(scannedTargets, [undefined, 21])
+  assert.equal(await scheduler.runTransactionCatchUp('testnet', 'wallet-a', 'account-a'), 'skipped')
 })
 
 test('sync snapshot reads the current background balance for the requested account and network', () => {

@@ -433,11 +433,8 @@ export function AssetDetail() {
     }
     navigate(`/send?${query.toString()}`, {
       state: {
-        initialPortfolio: visibleModel,
         walletId: effectiveWalletId,
         accountId: effectiveAccountId,
-        network: currentNetwork,
-        endpointRuntimeKey: chainEndpointRuntimeKey,
         sendOriginHistory
       }
     })

@@ -59,7 +59,6 @@ import { useShieldBalances } from '../hooks/useShieldBalances'
 import { useHomeScrollPosition } from '../hooks/useHomeScrollPosition'
 import { getAssetDomainRaw } from '../services/asset-domains'
 import { useSettingsStore } from '@/store/settings-store'
-import { getChainEndpointRuntimeKey } from '@/core/chains/chain-endpoint-settings'
 import { ZcashSyncProgress } from '../components/zcash/ZcashSyncProgress'
 import { useDAppExecutionMode } from '../hooks/useDAppExecutionMode'
 import { DAppExecutionModeClientError } from '../services/dapp-execution-mode-client'
@@ -378,13 +377,8 @@ export function Home() {
     const sendPath = isShieldView ? buildShieldActionPath('send') : '/send?mode=public'
     navigate.navigate(sendPath, {
       state: {
-        initialPortfolio: multichainPortfolio,
         walletId: effectiveWalletId,
-        accountId: effectiveAccountId,
-        network: currentNetwork,
-        endpointRuntimeKey: getChainEndpointRuntimeKey(
-          useSettingsStore.getState().chainEndpointSettings
-        )
+        accountId: effectiveAccountId
       }
     })
   }

@@ -708,14 +708,6 @@ function SendAssetFlow() {
   ])
   const sendEntryKey = `${location.key}:${scopeKey}`
   const activeCrossChainSend = crossChainSession?.key === sendEntryKey ? crossChainSession : null
-  const navigationSnapshot = location.state as {
-    initialPortfolio?: PortfolioReadModel | null
-    walletId?: string | null
-    accountId?: string | null
-    network?: string
-    endpointRuntimeKey?: string
-    preparedSendSelection?: { scopeKey: string; value: SendAsset }
-  } | null
   const currentAssetPicker = assetPickerState?.key === sendEntryKey ? assetPickerState : null
   const assetPickerOpen = currentAssetPicker?.open ?? false
   const setAssetPickerOpen = (open: boolean) => setAssetPickerState({ key: sendEntryKey, open })
@@ -938,17 +930,10 @@ function SendAssetFlow() {
   const selectedAssetId = selectedSnapshot
     ? (selectedSnapshot.value?.asset.asset.id ?? null)
     : requestedAssetId
-  const preparedSelection =
-    !selectedSnapshot &&
-    entryScopeValid &&
-    navigationSnapshot?.preparedSendSelection?.scopeKey === scopeKey &&
-    navigationSnapshot.preparedSendSelection.value.asset.asset.id === requestedAssetId
-      ? navigationSnapshot.preparedSendSelection.value
-      : null
   const selection = resolveSendAssetSelection(
     assets,
     selectedAssetId,
-    selectedSnapshot ? selectedSnapshot.value : preparedSelection
+    selectedSnapshot?.value ?? null
   )
   const zcashNetworkOption =
     zcashEnabled &&

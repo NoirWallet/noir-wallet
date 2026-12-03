@@ -754,11 +754,10 @@ export class SyncScheduler {
   async runTransactionCatchUp(
     network: Network,
     walletId: string,
-    accountId: string,
-    requiredHeight?: number | null
+    accountId: string
   ): Promise<SyncOutcome['status']> {
     if (this.isTxPaused()) return 'skipped'
-    const key = JSON.stringify([network, walletId, accountId, requiredHeight])
+    const key = JSON.stringify([network, walletId, accountId])
     const existing = this.transactionCatchUps.get(key)
     if (existing) return existing
     const catchUp = this.runRecoveryStep(walletId, async () => {
@@ -768,19 +767,7 @@ export class SyncScheduler {
         !isZcashSyncEnabled(walletId, accountId)
       )
         return 'skipped' as const
-      const status = await this.runSyncForWallet(
-        walletId,
-        accountId,
-        false,
-        true,
-        false,
-        requiredHeight
-      )
-      return status === 'completed' &&
-        requiredHeight != null &&
-        backgroundZcashWalletRuntime.getWalletScannedHeight(walletId) < requiredHeight
-        ? 'partial'
-        : status
+      return this.runSyncForWallet(walletId, accountId, false, true)
     }).finally(() => this.transactionCatchUps.delete(key))
     this.transactionCatchUps.set(key, catchUp)
     return catchUp
