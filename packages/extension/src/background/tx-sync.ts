@@ -73,7 +73,7 @@ export async function finalizeTxCatchUp(
   if (!parsed) return false
   const { network, walletId, accountId } = parsed
   return (
-    (await syncScheduler.runTransactionCatchUp(
+    (await syncScheduler.runTransactionSettlement(
       network,
       walletId,
       accountId,

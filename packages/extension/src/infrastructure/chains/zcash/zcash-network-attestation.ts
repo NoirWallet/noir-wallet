@@ -6,6 +6,7 @@ export interface AttestZcashLightwalletdEndpointInput {
   readonly network: Network
   readonly baseUrl: string
   readonly signal?: AbortSignal
+  readonly timeoutMs?: number
 }
 
 const MAXIMUM_RESPONSE_BYTES = 1024 * 1024
@@ -118,7 +119,7 @@ export async function attestZcashLightwalletdEndpoint(
         redirect: 'error',
         referrerPolicy: 'no-referrer',
         signal: input.signal,
-        timeoutMs: DEFAULT_REQUEST_TIMEOUT_MS,
+        timeoutMs: input.timeoutMs ?? DEFAULT_REQUEST_TIMEOUT_MS,
         maxBytes: MAXIMUM_RESPONSE_BYTES,
         acceptHttpErrors: 'status-only'
       }

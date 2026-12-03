@@ -85,9 +85,8 @@ function createRuntime(overrides = {}) {
       getNetworkConfig: () => ({ rpcUrl: 'https://example.invalid' })
     },
     '@/infrastructure/chains/rpc-endpoints': { async ensureRpcEndpointPreferencesLoaded() {} },
-    '@/infrastructure/chains/rpc-failover': { async ensureRpcFailoverStateLoaded() {} },
-    '@/infrastructure/chains/rpc-registry-client': {
-      fetchLatestBlockHeight: overrides.fetchLatestBlockHeight ?? (async () => 100)
+    '@/infrastructure/chains/zcash/zcash-chain-tip': {
+      fetchZcashChainTip: overrides.fetchZcashChainTip ?? (async () => 100)
     },
     '@/lib/logger': {
       logger: {
@@ -261,9 +260,9 @@ test('cancelled chain-height reads abort transport, drain the summary and preser
   const summary = deferred()
   let abortedTransport = false
   const fixture = createRuntime({
-    fetchLatestBlockHeight: (url, _fetch, _timeout, signal) =>
+    fetchZcashChainTip: (_network, config, signal) =>
       fetchLatestBlockHeight(
-        url,
+        config.rpcUrl,
         async (_input, init) => {
           started.resolve()
           return new Promise((_resolve, reject) => {
@@ -332,7 +331,7 @@ test('cancelled chain-height reads abort transport, drain the summary and preser
 test('sync preflight reports a failed network tip even when the wallet was caught up', async () => {
   const networkError = new Error('RPC returned HTTP 503')
   const { runtime } = createRuntime({
-    fetchLatestBlockHeight: async () => {
+    fetchZcashChainTip: async () => {
       throw networkError
     }
   })

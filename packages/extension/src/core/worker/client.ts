@@ -162,8 +162,21 @@ const RPC_TIMEOUTS: Record<string, number> = {
   default: MEDIUM
 }
 
-export function getRpcTimeout(method: string): number {
-  return RPC_TIMEOUTS[method] || RPC_TIMEOUTS.default
+const LIGHTWALLETD_NETWORK_METHODS = new Set([
+  'wallet.getLatestHeight',
+  'wallet.getLatestBlock',
+  'wallet.getBlockByTime',
+  'wallet.getBlockTime',
+  'transaction.estimateFee',
+  'transaction.getFeeQuote',
+  'transaction.estimateMaxTransfer',
+  'transaction.estimateShieldFee'
+])
+
+export function getRpcTimeout(method: string, fallbackCount = 0): number {
+  const timeout = RPC_TIMEOUTS[method] || RPC_TIMEOUTS.default
+  if (!fallbackCount || !LIGHTWALLETD_NETWORK_METHODS.has(method)) return timeout
+  return Math.max(timeout, (1 + 2 * fallbackCount) * 10_000 + 5_000)
 }
 
 const WORKER_RECOVERY_ON_TIMEOUT_METHODS = new Set([
@@ -301,6 +314,8 @@ async function maybeReloadWalletBeforeRetry(payload: {
 
   const network = payload.network ?? DEFAULT_NETWORK
   const dbKey = payload.dbKey ?? `${network}_${walletId}`
+  const config = getNetworkConfig(network)
+  const lightwalletdUrl = payload.lightwalletdUrl ?? config.rpcUrl
 
   await sendOffscreenRpcOnce(
     'wallet.reload',
@@ -308,8 +323,10 @@ async function maybeReloadWalletBeforeRetry(payload: {
       walletId,
       dbKey,
       network,
-      lightwalletdUrl: payload.lightwalletdUrl ?? getNetworkConfig(network).rpcUrl,
-      compactBlockCdn: getNetworkConfig(network).compactBlockCdn
+      lightwalletdUrl,
+      lightwalletdFallbackUrls:
+        lightwalletdUrl === config.rpcUrl ? config.lightwalletdFallbackUrls : [],
+      compactBlockCdn: config.compactBlockCdn
     },
     getRpcTimeout('wallet.reload')
   ).catch(err => {
@@ -322,7 +339,8 @@ async function forwardToOffscreen<T = any>(
   method: string,
   payload: any,
   transactionContext?: ZcashTransactionContext,
-  dispatch?: (timeout: number) => Promise<OffscreenRpcResponse>
+  dispatch?: (timeout: number) => Promise<OffscreenRpcResponse>,
+  fallbackCount = 0
 ): Promise<T> {
   // Check Offscreen API availability
   if (!chrome.offscreen || !chrome.offscreen.hasDocument || !chrome.offscreen.createDocument) {
@@ -374,7 +392,7 @@ async function forwardToOffscreen<T = any>(
   }
 
   // Send RPC to Offscreen with method-specific timeout
-  const timeout = getRpcTimeout(method)
+  const timeout = getRpcTimeout(method, fallbackCount)
   const maxAttempts = OFFSCREEN_RPC_RETRY_METHODS.has(method)
     ? WALLET_CONFIG.SYNC.OFFSCREEN_RPC_RETRY_MAX
     : 1
@@ -417,7 +435,10 @@ export function forwardKeyringRpcToOffscreen<T>(
   method: string,
   payload: Readonly<Record<string, unknown>>
 ): Promise<T> {
-  return forwardToOffscreen<T>(method, payload)
+  const fallbackCount = LIGHTWALLETD_NETWORK_METHODS.has(method)
+    ? (getNetworkConfig(DEFAULT_NETWORK).lightwalletdFallbackUrls?.length ?? 0)
+    : 0
+  return forwardToOffscreen<T>(method, payload, undefined, undefined, fallbackCount)
 }
 
 export async function applyZeroIndexerOptionsToActiveWorker(
@@ -444,6 +465,7 @@ export class ZcashWorkerClient {
   // Config state
   private network: Network = DEFAULT_NETWORK
   private lightwalletdUrl: string = getNetworkConfig(DEFAULT_NETWORK).rpcUrl
+  private lightwalletdFallbackUrls: readonly string[] = []
   private compactBlockCdnUrl: string | null =
     getNetworkConfig(DEFAULT_NETWORK).compactBlockCdn?.baseUrl ?? null
   private dbBytes: Uint8Array | undefined = undefined
@@ -603,14 +625,19 @@ export class ZcashWorkerClient {
     dbBytes?: Uint8Array,
     dbKey?: string
   ): Promise<void> {
-    const compactBlockCdnUrl = getNetworkConfig(network).compactBlockCdn?.baseUrl ?? null
+    const config = getNetworkConfig(network)
+    const fallbackUrls =
+      lightwalletdUrl === config.rpcUrl ? (config.lightwalletdFallbackUrls ?? []) : []
+    const compactBlockCdnUrl = config.compactBlockCdn?.baseUrl ?? null
     const configChanged =
       this.network !== network ||
       this.lightwalletdUrl !== lightwalletdUrl ||
+      JSON.stringify(this.lightwalletdFallbackUrls) !== JSON.stringify(fallbackUrls) ||
       this.compactBlockCdnUrl !== compactBlockCdnUrl
 
     this.network = network
     this.lightwalletdUrl = lightwalletdUrl
+    this.lightwalletdFallbackUrls = fallbackUrls
     this.compactBlockCdnUrl = compactBlockCdnUrl
 
     if (dbBytes) {
@@ -637,7 +664,15 @@ export class ZcashWorkerClient {
     // Re-resolve the active RPC URL at send time: a client whose cached URL
     // predates an endpoint switch must never recreate the wallet on the old
     // endpoint (config resolution is preference-aware per network)
-    this.lightwalletdUrl = getNetworkConfig(this.network).rpcUrl
+    const config = getNetworkConfig(this.network)
+    this.lightwalletdUrl = config.rpcUrl
+    this.lightwalletdFallbackUrls = config.lightwalletdFallbackUrls ?? []
+    this.compactBlockCdnUrl = config.compactBlockCdn?.baseUrl ?? null
+    const connection = {
+      lightwalletdUrl: this.lightwalletdUrl,
+      lightwalletdFallbackUrls: this.lightwalletdFallbackUrls,
+      compactBlockCdn: config.compactBlockCdn
+    }
 
     await this.initDedup.run(
       async () => {
@@ -648,16 +683,14 @@ export class ZcashWorkerClient {
           return this.request('init', {
             walletId: this.walletId,
             network: this.network,
-            lightwalletdUrl: this.lightwalletdUrl,
-            compactBlockCdn: getNetworkConfig(this.network).compactBlockCdn,
+            ...connection,
             dbKey: this.dbKey
           })
         }
         return this.request('init', {
           walletId: this.walletId,
           network: this.network,
-          lightwalletdUrl: this.lightwalletdUrl,
-          compactBlockCdn: getNetworkConfig(this.network).compactBlockCdn,
+          ...connection,
           dbBytes: this.dbBytes
         })
       },
@@ -679,11 +712,22 @@ export class ZcashWorkerClient {
   ): Promise<RPCSchema[M]['response']> {
     // Extension environment (Background/Popup/Windows): forward to Offscreen
     if (this.environment === 'extension') {
-      return forwardToOffscreen(method, payload, transactionContext)
+      return forwardToOffscreen(
+        method,
+        payload,
+        transactionContext,
+        undefined,
+        this.lightwalletdFallbackUrls.length
+      )
     }
 
     // Offscreen or Web environment: use local Worker
-    return this.requestToWorker(method, payload, transactionContext)
+    return this.requestToWorker(
+      method,
+      payload,
+      transactionContext,
+      this.lightwalletdFallbackUrls.length
+    )
   }
 
   /**
@@ -693,7 +737,8 @@ export class ZcashWorkerClient {
   async requestToWorker<M extends RPCMethod>(
     method: M,
     payload: RPCSchema[M]['request'],
-    transactionContext?: ZcashTransactionContext
+    transactionContext?: ZcashTransactionContext,
+    fallbackCount = 0
   ): Promise<RPCSchema[M]['response']> {
     if (method === 'init') {
       const initPayload = payload as RPCSchema['init']['request']
@@ -707,7 +752,7 @@ export class ZcashWorkerClient {
     }
 
     const id = (messageId++).toString()
-    const timeout = getRpcTimeout(method)
+    const timeout = getRpcTimeout(method, fallbackCount)
     const transactionWalletId = isTransactionMutation(method)
       ? (payload as { walletId?: unknown }).walletId
       : undefined
@@ -971,28 +1016,35 @@ export class ZcashWorkerClient {
     recreateWorker?: boolean
     resetWallet?: boolean
     syncRecovery?: boolean
+    requireSnapshot?: boolean
     network?: Network
     lightwalletdUrl?: string
   }): Promise<{ generation: number }> {
     const network = options?.network ?? this.network
-    const lightwalletdUrl = options?.lightwalletdUrl ?? this.lightwalletdUrl
+    const config = getNetworkConfig(network)
+    const lightwalletdUrl = options?.lightwalletdUrl ?? config.rpcUrl
+    const lightwalletdFallbackUrls =
+      lightwalletdUrl === config.rpcUrl ? (config.lightwalletdFallbackUrls ?? []) : []
     this.isInitialized = false
     this.initDedup.abort()
     const result = await this.request('wallet.reload', {
       walletId: this.wid(),
       network,
       lightwalletdUrl,
-      compactBlockCdn: getNetworkConfig(network).compactBlockCdn,
+      lightwalletdFallbackUrls,
+      compactBlockCdn: config.compactBlockCdn,
       dbKey: options?.dbKey,
       recreateWorker: options?.recreateWorker,
       resetWallet: options?.resetWallet,
-      syncRecovery: options?.syncRecovery
+      syncRecovery: options?.syncRecovery,
+      requireSnapshot: options?.requireSnapshot
     })
     // Sync client config only after the worker actually reloaded, so a failed
     // reload keeps configChanged detection working for the next init attempt
     this.network = network
     this.lightwalletdUrl = lightwalletdUrl
-    this.compactBlockCdnUrl = getNetworkConfig(network).compactBlockCdn?.baseUrl ?? null
+    this.lightwalletdFallbackUrls = lightwalletdFallbackUrls
+    this.compactBlockCdnUrl = config.compactBlockCdn?.baseUrl ?? null
     this.isInitialized = true
     this.dbKey = options?.dbKey
     return result

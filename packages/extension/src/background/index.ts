@@ -62,6 +62,7 @@ import { WALLET_CONFIG, ZEC_DECIMALS, type MnemonicWordCount } from '@/config/wa
 import {
   DEFAULT_NETWORK,
   getNetworkConfig,
+  getZcashRpcPoolKey,
   initializeRuntimeNetwork,
   isRuntimeNetworkInitialized
 } from '@/lib/runtime-network'
@@ -203,6 +204,7 @@ import { notifyBalanceChanged } from '@/store/balance/updates'
 import { createBackgroundActivityCoordinator } from './activity'
 import {
   discoverZcashTransparentReceipts,
+  readZcashTransparentDiscoveries,
   refreshZcashReceiveConfirmations
 } from './zcash-receive-confirmations'
 import {
@@ -462,12 +464,13 @@ import {
   persistSidePanelMode
 } from './extension-display-mode'
 import { computePassiveSyncDelayMinutes, shouldRequestPeriodicSync } from './passive-sync-policy'
-import { fetchLatestBlockHeight } from '@/infrastructure/chains/rpc-registry-client'
+import { fetchZcashChainTip } from '@/infrastructure/chains/zcash/zcash-chain-tip'
 import { DedupPromise, SerialTaskQueue, TimeoutError, withTimeout } from '@/lib/async-utils'
 
 import {
-  getPreferredRpcEndpointOption,
-  refreshRpcEndpointRegistry
+  refreshRpcEndpointRegistry,
+  RPC_REGISTRY_CACHE_KEY,
+  syncActiveRpcEndpointPreferencesFromStorage
 } from '@/infrastructure/chains/rpc-endpoints'
 
 const MULTICHAIN_WORKER_RPC_METHODS = new Set(['multichain.execute', 'multichain.abort'])
@@ -591,11 +594,7 @@ const activityNotifications = new ActivityNotifications({
       .map(chain => chain.id)
     const zcashChainId = getZcashChainId(network)
     if (account && chainIds.some(chainId => chainId === zcashChainId)) {
-      const [transparentRead, syncJob] = await Promise.all([
-        discoverZcashTransparentReceipts(network, keyDomainId, account).catch(() => false),
-        syncJobStore.get(keyDomainId, network).catch(() => null)
-      ])
-      if (transparentRead) activityNotifications.historyRead(scope, zcashChainId)
+      const syncJob = await syncJobStore.get(keyDomainId, network).catch(() => null)
       if (syncJob?.status === 'completed') {
         activityNotifications.historyRead(scope, zcashChainId, 'shield')
       }
@@ -1486,7 +1485,20 @@ async function reloadMultichainRuntime(
     bitcoinRpcUrl,
     settings,
     (scope, chainId, mode) =>
-      activityNotifications.historyRead({ ...scope, network: DEFAULT_NETWORK }, chainId, mode)
+      activityNotifications.historyRead({ ...scope, network: DEFAULT_NETWORK }, chainId, mode),
+    async scope => {
+      await rehydrateWalletStore()
+      const network = DEFAULT_NETWORK
+      const zcashChainId = getZcashChainId(network)
+      const account = useWalletStore.getState().getAccount(scope.keyDomainId, scope.accountId)
+      if (
+        account &&
+        isAccountChainEnabled(account, network, 'zcash', zcashChainId) &&
+        (await discoverZcashTransparentReceipts(network, scope.keyDomainId, account))
+      ) {
+        activityNotifications.historyRead({ ...scope, network }, zcashChainId)
+      }
+    }
   )
   additionalReceiveTargetsCoordinator = createBackgroundAdditionalReceiveTargetsCoordinator(
     customEvmNetworks,
@@ -2405,6 +2417,24 @@ ensureBalanceSyncAlarm().catch(error => {
  * Called on Background startup to pre-warm the WASM environment
  */
 let backgroundInitializationPromise: Promise<void> | null = null
+let appliedZcashRpcPoolKey: string | undefined
+
+function applyRefreshedZcashRpcPool(fromStorage = false): Promise<void> {
+  return accountContextTransition.runActiveOperation(async () => {
+    if (networkRestartRequired || appliedZcashRpcPoolKey === undefined) return
+    if (fromStorage) await syncActiveRpcEndpointPreferencesFromStorage()
+    const override = findChainEndpointOverride(
+      getActiveChainEndpointSettings(),
+      getZcashChainId(DEFAULT_NETWORK)
+    )
+    if (override?.rpc) return
+    const poolKey = getZcashRpcPoolKey(getNetworkConfig(DEFAULT_NETWORK))
+    if (poolKey === appliedZcashRpcPoolKey) return
+    await backgroundZcashWalletRuntime.reloadZcashRpcConnections()
+    appliedZcashRpcPoolKey = poolKey
+    syncScheduler.onRequestSync()
+  })
+}
 
 function silentInitializeWasm(): Promise<void> {
   if (!backgroundInitializationPromise) {
@@ -2425,23 +2455,9 @@ async function performSilentWasmInitialization(): Promise<void> {
     await backgroundZcashWalletRuntime.initialize()
     await walletCleanupCoordinator.resumePendingCleanup()
 
-    const initialRpcEndpoint = getPreferredRpcEndpointOption('zcash')
+    appliedZcashRpcPoolKey = getZcashRpcPoolKey(getNetworkConfig(DEFAULT_NETWORK))
     void refreshRpcEndpointRegistry()
-      .then(async () => {
-        const endpoint = getPreferredRpcEndpointOption('zcash')
-        if (endpoint.id === initialRpcEndpoint.id && endpoint.url === initialRpcEndpoint.url) return
-        await accountContextTransition.runActiveOperation(async () => {
-          const override = findChainEndpointOverride(
-            getActiveChainEndpointSettings(),
-            getZcashChainId(DEFAULT_NETWORK)
-          )
-          if (override?.rpc) {
-            return
-          }
-          await backgroundZcashWalletRuntime.applyRpcEndpointChange()
-          syncScheduler.onRequestSync()
-        })
-      })
+      .then(() => applyRefreshedZcashRpcPool())
       .catch(error => {
         console.warn('[Background] RPC registry refresh failed:', error)
       })
@@ -2547,7 +2563,8 @@ async function requestPeriodicBalanceSync(
     return 'skipped'
   }
 
-  const rpcUrl = getNetworkConfig(currentNetwork).rpcUrl
+  const rpcConfig = getNetworkConfig(currentNetwork)
+  const rpcPoolKey = getZcashRpcPoolKey(rpcConfig)
   const isCurrent = () => {
     const state = useWalletStore.getState()
     const account = state.getAccount(currentWalletId, currentAccount.id)
@@ -2558,7 +2575,7 @@ async function requestPeriodicBalanceSync(
       state.currentNetwork === currentNetwork &&
       state.currentWalletId === currentWalletId &&
       state.currentAccountId === currentAccountId &&
-      getNetworkConfig(currentNetwork).rpcUrl === rpcUrl &&
+      getZcashRpcPoolKey(getNetworkConfig(currentNetwork)) === rpcPoolKey &&
       !!account &&
       isAccountNetworkEnabled(account, currentNetwork, 'zcash')
     )
@@ -2568,7 +2585,7 @@ async function requestPeriodicBalanceSync(
     hasWalletDb(`${currentNetwork}_${currentWalletId}`)
   ])
   if (!isCurrent() || (!hasUnlockSession && (homeSignal || !snapshot))) return 'skipped'
-  const key = `${currentNetwork}:${currentWalletId}:${rpcUrl}`
+  const key = `${currentNetwork}:${currentWalletId}:${rpcPoolKey}`
   let networkHeight: number
   try {
     if (
@@ -2584,7 +2601,7 @@ async function requestPeriodicBalanceSync(
       }
       try {
         networkHeight = await probe.run(
-          () => fetchLatestBlockHeight(rpcUrl),
+          () => fetchZcashChainTip(currentNetwork, rpcConfig),
           height => {
             routineTip = { key, height, observedAt: Date.now() }
           }
@@ -2814,6 +2831,11 @@ chrome.alarms.onAlarm.addListener(alarm => {
 })
 
 chrome.storage.onChanged.addListener((changes, areaName) => {
+  if (areaName === 'local' && changes[RPC_REGISTRY_CACHE_KEY]?.newValue !== undefined) {
+    void applyRefreshedZcashRpcPool(true).catch(error => {
+      console.warn('[Background] RPC registry reload failed:', error)
+    })
+  }
   if (
     areaName === 'session' &&
     (changes.session_password?.newValue !== undefined ||
@@ -4401,7 +4423,17 @@ const handleRuntimeMessage: Parameters<typeof chrome.runtime.onMessage.addListen
             )
             .catch(() => {})
         }
-        sendResponse({ result })
+        const zcashDiscoveryTxids =
+          result && !message.protocolProvider && message.executionMode !== 'private'
+            ? readZcashTransparentDiscoveries(
+                DEFAULT_NETWORK,
+                result.scope.keyDomainId,
+                result.scope.accountId
+              )
+            : []
+        sendResponse({
+          result: zcashDiscoveryTxids.length ? { ...result, zcashDiscoveryTxids } : result
+        })
       })
       .catch(error => {
         console.warn(
@@ -6174,21 +6206,24 @@ const handleRuntimeMessage: Parameters<typeof chrome.runtime.onMessage.addListen
     }
     Promise.resolve()
       .then(async () => {
-        if (!message.walletId || !message.accountId) return
+        if (!message.walletId || !message.accountId) return handleAccountSwitched()
         await accountContextTransition.invalidateExcept({
           walletId: message.walletId,
           accountId: message.accountId
         })
         await switchActiveAccountPersistently(message.walletId, message.accountId)
+        const assertCurrent = captureAccountSwitchCompletion(message.walletId, message.accountId)
         if (!backgroundZcashWalletRuntime.isLocked()) {
           await backgroundZcashWalletRuntime.ensureWalletCoreAccount(
             message.walletId,
             message.accountId
           )
         }
+        assertCurrent()
         syncScheduler.onAccountSwitched(message.walletId)
+        await handleAccountSwitched()
+        assertCurrent()
       })
-      .then(() => handleAccountSwitched())
       .then(() => sendResponse({ success: true }))
       .catch(error => sendResponse({ error: error.message }))
     return true
@@ -7687,6 +7722,15 @@ function createZcashRecoveryScope(walletId: string, accountId: string) {
   }
 }
 
+function captureAccountSwitchCompletion(walletId: string, accountId: string): () => void {
+  const { isCurrent } = createZcashRecoveryScope(walletId, accountId)
+  const assertCurrent = () => {
+    if (!isCurrent()) throw new Error('Account switch was superseded. Please try again.')
+  }
+  assertCurrent()
+  return assertCurrent
+}
+
 async function handleResyncZcashWallet(
   scope: ReturnType<typeof createZcashRecoveryScope>,
   birthdayHeight: number
@@ -7713,7 +7757,7 @@ async function handleSwitchWalletAccount(walletId: string, accountId: string) {
 
     await rehydrateWalletStore()
     await backgroundZcashWalletRuntime.initialize()
-    if (!(await credentialSession.hasUnlockSession())) {
+    if (!(await credentialSession.hasUnlockSession()) || walletLockCleanupPending) {
       if (!backgroundZcashWalletRuntime.isLocked()) await backgroundZcashWalletRuntime.lock()
       throw new Error('Wallet is locked. Please unlock and try again.')
     }
@@ -7739,6 +7783,7 @@ async function handleSwitchWalletAccount(walletId: string, accountId: string) {
       throw new Error('Wallet credential is not available in the active session')
     }
     const selection = await switchActiveAccountPersistently(walletId, accountId)
+    const assertCurrent = captureAccountSwitchCompletion(walletId, accountId)
     pendingRequestsManager.cancelExceptContext(walletId, accountId)
     if (restoreFromSession) {
       if (!(await backgroundZcashWalletRuntime.restoreFromCredentialSession(walletId, accountId))) {
@@ -7747,8 +7792,10 @@ async function handleSwitchWalletAccount(walletId: string, accountId: string) {
     } else {
       await backgroundZcashWalletRuntime.ensureWalletCoreAccount(walletId, accountId)
     }
+    assertCurrent()
     syncScheduler.onAccountSwitched(walletId)
     await handleAccountSwitched()
+    assertCurrent()
     return { selectionStatus: selection.status, generationId: selection.generationId }
   })
 }

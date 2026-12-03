@@ -109,6 +109,7 @@ function syncSessionHarness() {
   const started = new Map()
   const aborted = new Set()
   const dirty = new Set()
+  const lanes = new Map()
   const dependencies = {
     activeSyncSessionByWallet: sessions,
     activeSyncBatchByWallet: batches,
@@ -117,6 +118,7 @@ function syncSessionHarness() {
     pendingInitByWallet: new Map(),
     pendingInitStartedAt: new Map(),
     PENDING_INIT_STALE_MS: 90_000,
+    getWalletLane: walletId => lanes.get(walletId),
     isSyncSessionActive: walletId => sessions.has(walletId),
     isSyncBatchActive: walletId => batches.has(walletId),
     signalSyncAbort: async walletId => aborted.add(walletId),
@@ -129,8 +131,20 @@ function syncSessionHarness() {
     ...Object.keys(dependencies),
     `${code}\nreturn { ${names.join(', ')} }`
   )(...Object.values(dependencies))
-  return { ...functions, sessions, batches, aborted, dirty }
+  return { ...functions, sessions, batches, aborted, dirty, lanes }
 }
+
+it('does not admit a new sync session while the wallet is being restored', () => {
+  const harness = syncSessionHarness()
+  const owner = { ownerId: 'worker', ownerStartedAt: 100 }
+  harness.lanes.set('wallet', { state: 'reload' })
+  assert.throws(() => harness.beginSyncSession('wallet', owner), /SYNC_BUSY/)
+  assert.equal(harness.sessions.has('wallet'), false)
+
+  harness.lanes.delete('wallet')
+  harness.beginSyncSession('wallet', owner)
+  assert.equal(harness.sessions.has('wallet'), true)
+})
 
 it('new service worker waits for journal completion and rejects the old session owner', async () => {
   const harness = syncSessionHarness()

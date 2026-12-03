@@ -80,6 +80,7 @@ import { shieldFundsPath, type ShieldFundsDirection } from '@/popup/services/shi
 import { canSwapNativeShieldZec } from '@/popup/services/shield-swap-zec-sources'
 import type { KeySource } from '@/types/wallet'
 import type { AssetDomain, ShieldProvider } from '@/popup/services/asset-domains'
+import { isPortfolioModelForScope } from '@/core/portfolio/recovery'
 
 const DETAIL_MODES: readonly { value: AssetDomain; label: string }[] = [
   { value: 'all', label: 'Total' },
@@ -120,6 +121,8 @@ export function AssetDetail() {
   })
   const effectiveWalletId = effectiveAccount?.walletId ?? null
   const effectiveAccountId = effectiveAccount?.accountId ?? null
+  const modeScopeKey = JSON.stringify([currentNetwork, effectiveWalletId, effectiveAccountId])
+  const detailScopeKey = JSON.stringify([modeScopeKey, requestedAssetId])
   const sendOriginHistory = effectiveAccount
     ? {
         originPath: sendOriginPath,
@@ -137,10 +140,12 @@ export function AssetDetail() {
     getChainEndpointRuntimeKey(state.chainEndpointSettings)
   )
   const [assetRefresh, setAssetRefresh] = useState<{ key: string; success: boolean } | null>(null)
-  const [assetRetry, setAssetRetry] = useState(0)
+  const [assetRetry, setAssetRetry] = useState<{ scope: string; attempt: number } | null>(null)
+  const retryAttempt = assetRetry?.scope === detailScopeKey ? assetRetry.attempt : 0
   const {
     model,
     status,
+    initialChainBalancesPending,
     scopeKey: portfolioScopeKey,
     refresh,
     prices
@@ -149,17 +154,26 @@ export function AssetDetail() {
   })
   const cachedZcashBalance = useZcashBalance(currentNetwork, effectiveWalletId, effectiveAccountId)
   const priceStatus = !prices ? 'loading' : prices.status === 'error' ? 'error' : 'ready'
-  const [bitcoinAccountSwitching, setBitcoinAccountSwitching] = useState(false)
-  const [bitcoinAccountError, setBitcoinAccountError] = useState<string | null>(null)
+  const [bitcoinAccountAction, setBitcoinAccountAction] = useState<{
+    scope: string
+    error: string | null
+  } | null>(null)
+  const bitcoinAccountSwitching =
+    bitcoinAccountAction?.scope === detailScopeKey && bitcoinAccountAction.error === null
+  const bitcoinAccountError =
+    bitcoinAccountAction?.scope === detailScopeKey ? bitcoinAccountAction.error : null
   const { copyToClipboard, showToast, isCopied, copyFailed } = useCopyToClipboard()
-  const [privateCopyAddress, setPrivateCopyAddress] = useState<string | null>(null)
+  const [privateCopy, setPrivateCopy] = useState<{ scope: string; address: string } | null>(null)
+  const privateCopyAddress = privateCopy?.scope === detailScopeKey ? privateCopy.address : null
   useEffect(() => {
-    setPrivateCopyAddress(null)
-  }, [effectiveWalletId, effectiveAccountId, currentNetwork, requestedAssetId])
+    setPrivateCopy(null)
+  }, [detailScopeKey])
 
   const load = useCallback((forceRefresh = false) => refresh(forceRefresh), [refresh])
 
-  const visibleModel = model
+  const visibleModel = isPortfolioModelForScope(model, effectiveWalletId, effectiveAccountId)
+    ? model
+    : null
   const requestedChainId = requestedAsset?.chainId ?? null
   const requestedAccountNetwork =
     requestedChainId !== null &&
@@ -223,19 +237,23 @@ export function AssetDetail() {
     bitcoinDetail ? effectiveAccountId : null
   )
   const assetRefreshKey =
-    (!asset || zcashFallback) && visibleModel && requestedChainEnabled && portfolioScopeKey
-      ? JSON.stringify([portfolioScopeKey, requestedAssetId, assetRetry])
+    (!asset || zcashFallback) &&
+    visibleModel &&
+    requestedChainEnabled &&
+    portfolioScopeKey &&
+    !accountContextChanging
+      ? JSON.stringify([portfolioScopeKey, requestedAssetId, retryAttempt])
       : null
   useEffect(() => {
     if (!assetRefreshKey || !requestedChainId) return
     let active = true
-    void refresh(assetRetry > 0, { additionalChainIds: [requestedChainId] }).then(success => {
+    void refresh(retryAttempt > 0, { additionalChainIds: [requestedChainId] }).then(success => {
       if (active) setAssetRefresh({ key: assetRefreshKey, success })
     })
     return () => {
       active = false
     }
-  }, [assetRefreshKey, assetRetry, requestedChainId, refresh])
+  }, [assetRefreshKey, retryAttempt, requestedChainId, refresh])
   const displayPrices = prices
   const lendingRate = useLendingMarketRate(
     currentNetwork === 'mainnet' &&
@@ -291,7 +309,6 @@ export function AssetDetail() {
         assetId: asset.asset.id
       })
     : null
-  const modeScopeKey = JSON.stringify([currentNetwork, effectiveWalletId, effectiveAccountId])
   const enabledIncognito = useSettingsStore(state => state.incognitoCardScopes[modeScopeKey])
   const { status: incognitoStatus } = useIncognitoSetup(
     currentNetwork,
@@ -433,11 +450,8 @@ export function AssetDetail() {
     }
     navigate(`/send?${query.toString()}`, {
       state: {
-        initialPortfolio: visibleModel,
         walletId: effectiveWalletId,
         accountId: effectiveAccountId,
-        network: currentNetwork,
-        endpointRuntimeKey: chainEndpointRuntimeKey,
         sendOriginHistory
       }
     })
@@ -456,15 +470,22 @@ export function AssetDetail() {
   }
 
   const handleBitcoinAccountChange = async (addressType: BitcoinSupportedAddressType) => {
-    if (!effectiveWalletId || !effectiveAccountId || bitcoinAccountSwitching) return
-    setBitcoinAccountSwitching(true)
-    setBitcoinAccountError(null)
+    if (
+      !effectiveWalletId ||
+      !effectiveAccountId ||
+      accountContextChanging ||
+      bitcoinAccountSwitching
+    )
+      return
+    const action = { scope: detailScopeKey, error: null }
+    setBitcoinAccountAction(action)
     try {
       await setActiveAddressType(addressType)
+      setBitcoinAccountAction(current => (current === action ? null : current))
     } catch {
-      setBitcoinAccountError('Unable to switch the Bitcoin account.')
-    } finally {
-      setBitcoinAccountSwitching(false)
+      setBitcoinAccountAction(current =>
+        current === action ? { ...action, error: 'Unable to switch the Bitcoin account.' } : current
+      )
     }
   }
 
@@ -643,15 +664,19 @@ export function AssetDetail() {
     [currentNetwork, visibleModel, navigate, storageV2Account?.networks, activityFilterDomain]
   )
 
-  const accountLoading =
-    !storageV2Account && !accountNetworksError && (accountNetworksLoading || accountContextChanging)
+  const accountLoading = accountContextChanging || (!storageV2Account && accountNetworksLoading)
   const assetRefreshing = assetRefreshKey !== null && assetRefresh?.key !== assetRefreshKey
   const assetRefreshFailed =
     assetRefreshKey !== null && assetRefresh?.key === assetRefreshKey && !assetRefresh.success
+  const awaitingAsset =
+    accountLoading ||
+    assetRefreshing ||
+    status === 'loading' ||
+    (status !== 'error' && initialChainBalancesPending && !visibleModel)
   if (
-    (!asset || !chain || !display) &&
+    (!asset || !chain || !display || waitingForNativeZcash) &&
     requestedChainId &&
-    (accountLoading || status === 'loading' || assetRefreshing)
+    awaitingAsset
   ) {
     return (
       <div className="page-container">
@@ -680,8 +705,16 @@ export function AssetDetail() {
     )
   }
 
-  if (!requestedAssetId || !asset || !chain || !display) {
-    const refreshFailed = status === 'error' || assetRefreshFailed || accountNetworksError
+  if (
+    !requestedAssetId ||
+    !asset ||
+    !chain ||
+    !display ||
+    (waitingForNativeZcash && assetRefreshFailed)
+  ) {
+    const refreshFailed =
+      Boolean(requestedChainId) &&
+      (status === 'error' || assetRefreshFailed || accountNetworksError)
     return (
       <div className="page-container">
         <PageHeader title="Asset details" showBack />
@@ -695,7 +728,8 @@ export function AssetDetail() {
               message="This asset could not be refreshed. Check your connection."
               onRetry={() => {
                 if (accountNetworksError) void refreshAccountNetworks()
-                if (assetRefreshFailed) setAssetRetry(retry => retry + 1)
+                if (assetRefreshFailed)
+                  setAssetRetry({ scope: detailScopeKey, attempt: retryAttempt + 1 })
                 else if (status === 'error') void load(true)
               }}
               className="mt-4 w-full text-left"
@@ -765,7 +799,7 @@ export function AssetDetail() {
           type="button"
           aria-label={`Copy ${label} address`}
           onClick={() => {
-            if (privateAddress) setPrivateCopyAddress(address)
+            if (privateAddress) setPrivateCopy({ scope: detailScopeKey, address })
             else void copyToClipboard(address, label)
           }}
           className="wallet-interactive pointer-events-auto flex size-5 shrink-0 items-center justify-center rounded text-muted hover:text-foreground"
@@ -898,12 +932,12 @@ export function AssetDetail() {
       <CopyToast show={showToast} error={copyFailed} message="Address copied" />
       <PrivateAddressWarningDialog
         address={privateCopyAddress}
-        onClose={() => setPrivateCopyAddress(null)}
+        onClose={() => setPrivateCopy(null)}
         onConfirm={() => {
           if (!privateCopyAddress) return
           void copyToClipboard(privateCopyAddress, 'Incognito', { toastOnSuccess: true }).then(
             copied => {
-              if (copied) setPrivateCopyAddress(null)
+              if (copied) setPrivateCopy(current => (current === privateCopy ? null : current))
             }
           )
         }}

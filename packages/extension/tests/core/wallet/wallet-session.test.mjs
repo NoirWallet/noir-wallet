@@ -502,6 +502,87 @@ const backgroundSource = ts.createSourceFile(
   ts.ScriptTarget.Latest,
   true
 )
+
+test('a switch cannot report success or schedule sync after reselecting its account', async () => {
+  const switchFunctions = [
+    'createZcashRecoveryScope',
+    'captureAccountSwitchCompletion',
+    'handleSwitchWalletAccount'
+  ].map(name => {
+    const declaration = backgroundSource.statements.find(
+      statement => ts.isFunctionDeclaration(statement) && statement.name?.text === name
+    )
+    assert.ok(declaration)
+    return declaration.getText(backgroundSource)
+  })
+  const compiled = ts.transpileModule(switchFunctions.join('\n'), {
+    compilerOptions: { module: ts.ModuleKind.None, target: ts.ScriptTarget.ES2022 }
+  }).outputText
+  const active = {
+    currentNetwork: 'mainnet',
+    currentWalletId: 'wallet',
+    currentAccountId: 'account',
+    getWallet: () => ({ id: 'wallet' })
+  }
+  let markRestoring
+  const restoring = new Promise(resolve => {
+    markRestoring = resolve
+  })
+  let finishRestore
+  const restored = new Promise(resolve => {
+    finishRestore = resolve
+  })
+  const effects = []
+  const dependencies = {
+    withSyncPriority: operation => operation(),
+    rehydrateWalletStore: async () => {},
+    useWalletStore: { getState: () => active },
+    syncScheduler: {
+      abortSync() {},
+      waitForWalletSyncIdle: async () => true,
+      onAccountSwitched: walletId => effects.push(walletId)
+    },
+    credentialSession: { hasUnlockSession: async () => true },
+    backgroundZcashWalletRuntime: {
+      initialize: async () => {},
+      getNetwork: () => 'mainnet',
+      getSessionPassword: () => true,
+      ensureWalletCoreAccount: async () => {
+        markRestoring()
+        await restored
+      }
+    },
+    switchActiveAccountPersistently: async () => ({ status: 'selected' }),
+    pendingRequestsManager: { cancelExceptContext() {} },
+    buildAccountKey: (...parts) => parts.join(':'),
+    handleAccountSwitched: () => effects.push('notification')
+  }
+  const { switchAccount, select } = new Function(
+    'active',
+    ...Object.keys(dependencies),
+    `
+    let zcashRecoveryScopeVersion = 0;
+    const networkRestartRequired = false, walletLockCleanupPending = false;
+    ${compiled}
+    return {
+      switchAccount: handleSwitchWalletAccount,
+      select(accountId) {
+        active.currentAccountId = accountId;
+        zcashRecoveryScopeVersion++;
+      }
+    };
+    `
+  )(active, ...Object.values(dependencies))
+
+  const switched = assert.rejects(switchAccount('wallet', 'account'), /switch was superseded/i)
+  await restoring
+  select('other-account')
+  select('account')
+  finishRestore()
+  await switched
+  assert.deepEqual(effects, [])
+})
+
 const lockDeclarations = backgroundSource.statements.filter(
   statement =>
     ts.isFunctionDeclaration(statement) && lockFunctionNames.includes(statement.name?.text)

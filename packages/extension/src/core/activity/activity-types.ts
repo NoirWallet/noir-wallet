@@ -11,6 +11,7 @@ import type {
 } from '@/core/transactions/domain'
 
 export const ACTIVITY_SOURCES = Object.freeze(['zcash-v1', 'wallet-v2', 'rpc'] as const)
+export const MAX_ZCASH_ACTIVITY_DISCOVERIES = 5
 
 export type ActivitySource = (typeof ACTIVITY_SOURCES)[number]
 export type ActivityCompleteness = 'complete' | 'partial'
@@ -66,5 +67,6 @@ export interface ActivityReadModel {
   readonly scope: ActivityScope
   readonly items: readonly ActivityItem[]
   readonly partialItemCount: number
+  readonly zcashDiscoveryTxids?: readonly string[]
   readonly hasMore?: boolean
 }

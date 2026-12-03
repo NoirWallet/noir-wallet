@@ -4,7 +4,8 @@ import { readFileSync } from 'node:fs'
 
 import {
   isIncompleteCommitmentTreeError,
-  runWithCommitmentTreeRecovery
+  runWithCommitmentTreeRecovery,
+  TRANSFER_SYNC_REQUIRED_MESSAGE
 } from '../../../src/core/worker/commitment-tree-recovery.ts'
 
 const describe = it.describe
@@ -21,6 +22,7 @@ describe('commitment tree recovery', () => {
         fresh = true
       },
       recover: async () => assert.fail('A successful build must not scan blocks'),
+      pendingScanBlocks: async () => assert.fail('A successful build must not check scan lag'),
       operation: async () => {
         operations += 1
         assert.equal(fresh, true)
@@ -45,6 +47,7 @@ describe('commitment tree recovery', () => {
       recover: async () => {
         recoveries += 1
       },
+      pendingScanBlocks: async () => assert.fail('Tree recovery must not require a lag check'),
       operation: async () => {
         operations += 1
         if (operations === 1) {
@@ -73,6 +76,7 @@ describe('commitment tree recovery', () => {
           refreshes += 1
         },
         recover: async () => assert.fail('Unrelated errors must not scan blocks'),
+        pendingScanBlocks: async () => assert.fail('Unrelated errors must not check scan lag'),
         operation: async () => {
           operations += 1
           throw expected
@@ -97,6 +101,7 @@ describe('commitment tree recovery', () => {
         recover: async () => {
           recoveries += 1
         },
+        pendingScanBlocks: async () => assert.fail('History recovery must not require a lag check'),
         operation: async () => {
           attempts += 1
           throw incomplete
@@ -108,6 +113,48 @@ describe('commitment tree recovery', () => {
     assert.equal(recoveries, 1)
     assert.equal(attempts, 2)
   })
+
+  for (const [pending, remaining, success] of [
+    [292, 0, true],
+    [292, 0, false],
+    [292, 10, false],
+    [0, 0, false],
+    [13_343, 13_343, false]
+  ]) {
+    it(`handles a rejected proposal with ${pending} blocks pending and ${remaining} left (funds selectable: ${success})`, async () => {
+      const insufficient = new Error(
+        'Failed to propose transfer. Possibly insufficient permitted funds: InsufficientFunds { available: Zatoshis(0), required: Zatoshis(510000) }'
+      )
+      let outstanding = pending
+      let recovered = false
+      let submissions = 0
+      const transfer = runWithCommitmentTreeRecovery({
+        refresh: async () => {},
+        pendingScanBlocks: async () => outstanding,
+        recover: async blocks => {
+          assert.equal(recovered, false)
+          assert.equal(blocks, pending)
+          outstanding = remaining
+          recovered = true
+        },
+        operation: async () => {
+          if (!recovered || !success) throw insufficient
+          submissions += 1
+          return 'txid'
+        }
+      })
+      if (success) {
+        assert.equal(await transfer, 'txid')
+        assert.equal(submissions, 1)
+      } else {
+        await assert.rejects(transfer, error =>
+          remaining > 0 ? error.message === TRANSFER_SYNC_REQUIRED_MESSAGE : error === insufficient
+        )
+        assert.equal(submissions, 0)
+      }
+      assert.equal(recovered, pending === 292)
+    })
+  }
 
   it('matches the WASM error and wraps all PCZT build paths', () => {
     assert.equal(

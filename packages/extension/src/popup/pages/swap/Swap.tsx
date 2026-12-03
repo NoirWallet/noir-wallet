@@ -638,6 +638,7 @@ function SwapWorkflow({ crossChainSend }: { crossChainSend?: CrossChainSendOptio
       : null
   const publicPrivacySendRouteReady =
     !publicPrivacySendRequested || (currentNetwork === 'mainnet' && publicPrivacySendRoute !== null)
+  const publicPrivacySendRecipient = publicPrivacySendRoute?.recipient
 
   const privateExecutionSupported = Boolean(
     supportsEvmPrivateExecution(storageV2Account?.walletSource) &&
@@ -2055,7 +2056,8 @@ function SwapWorkflow({ crossChainSend }: { crossChainSend?: CrossChainSendOptio
   const scopedZecRecipient = resolveScopedSwapZcashRecipient(
     zecRecipientSelection,
     walletSourcesScope,
-    currentNetwork
+    currentNetwork,
+    publicPrivacySendRequested ? 'transparent' : undefined
   )
   const recipientError =
     isZecDestination && requiresRecipientAddress ? scopedZecRecipient.error : null
@@ -2695,20 +2697,20 @@ function SwapWorkflow({ crossChainSend }: { crossChainSend?: CrossChainSendOptio
         destinationToken
       ) {
         if (publicPrivacySendRequested && isZecToken(destinationToken)) {
-          if (
-            !publicPrivacySendRouteReady ||
-            !walletSourcesScope ||
-            !isValidSwapZcashRecipient(privateTransferRecipient, currentNetwork)
-          ) {
+          if (!publicPrivacySendRouteReady || !walletSourcesScope || !publicPrivacySendRecipient) {
             return
           }
           setZecRecipientSelection({
             scope: walletSourcesScope,
-            address: privateTransferRecipient
+            address: publicPrivacySendRecipient
           })
         }
         initializedPrivateTransferScope.current = initializationScope
-        swap.setRecipientAddress(crossChainWithdrawRoute?.recipient ?? privateTransferRecipient)
+        swap.setRecipientAddress(
+          crossChainWithdrawRoute?.recipient ??
+            publicPrivacySendRecipient ??
+            privateTransferRecipient
+        )
         swap.updateAmountIn(privateTransferAmount)
         setUseCustomRecipient(true)
       }
@@ -2889,6 +2891,7 @@ function SwapWorkflow({ crossChainSend }: { crossChainSend?: CrossChainSendOptio
     privateTransferAmount,
     publicPrivacySendRequested,
     publicPrivacySendRouteReady,
+    publicPrivacySendRecipient,
     currentNetwork,
     requestedSourceAssetId,
     requestedDestinationAssetId,

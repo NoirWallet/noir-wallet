@@ -235,6 +235,116 @@ test('atomically validates protocol EVM Tokens with the Portfolio model', async 
 
 const emptyStorage = { get: async () => ({}) }
 
+test('isolates Zcash snapshot reads across account switches and keeps newer pushes', async t => {
+  const previousChrome = globalThis.chrome
+  const listeners = new Set()
+  const replies = []
+  const extensionId = 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa'
+  globalThis.chrome = {
+    storage: { local: emptyStorage, session: emptyStorage },
+    runtime: {
+      id: extensionId,
+      onMessage: {
+        addListener: listener => listeners.add(listener),
+        removeListener: listener => listeners.delete(listener)
+      },
+      sendMessage(message) {
+        expect(message.type).toBe('GET_SYNC_STATE')
+        const reply = Promise.withResolvers()
+        replies.push(reply)
+        return reply.promise
+      }
+    }
+  }
+  const { useWalletStore } = await import('../../../src/store/wallet-store.ts')
+  const { useAccountDataStore } = await import('../../../src/store/account-data-store.ts')
+  const store = await import('../../../src/store/balance/index.ts')
+  const previousWallet = useWalletStore.getState()
+  const previousAccountData = useAccountDataStore.getState()
+  const walletStorage = useWalletStore.persist.getOptions().storage
+  const accountDataStorage = useAccountDataStore.persist.getOptions().storage
+  const storage = { getItem: () => null, setItem: () => {}, removeItem: () => {} }
+  useWalletStore.persist.setOptions({ storage })
+  useAccountDataStore.persist.setOptions({ storage })
+  t.after(() => {
+    useWalletStore.setState(previousWallet)
+    useAccountDataStore.setState(previousAccountData)
+    useWalletStore.persist.setOptions({ storage: walletStorage })
+    useAccountDataStore.persist.setOptions({ storage: accountDataStorage })
+    if (previousChrome === undefined) delete globalThis.chrome
+    else globalThis.chrome = previousChrome
+  })
+
+  const network = previousWallet.currentNetwork
+  const accountId = 'zcash-account'
+  const sender = {
+    id: extensionId,
+    url: `chrome-extension://${extensionId}/service-worker-loader.js`
+  }
+  for (const oldReplyFails of [false, true]) {
+    const walletId = oldReplyFails ? 'zcash-wallet-rejected' : 'zcash-wallet-resolved'
+    const scope = { network, walletId, accountId }
+    const { setCurrentAccount } = useWalletStore.getState()
+    const read = () => store.retryZcashBalanceRead(network, walletId, accountId)
+    setCurrentAccount(walletId, accountId)
+    const firstReply = replies.length
+    const unwatch = store.watchZcashBalance(network, walletId, accountId)
+    try {
+      const oldRead = read()
+      expect(replies).toHaveLength(firstReply + 1)
+      setCurrentAccount(walletId, 'other-account')
+      setCurrentAccount(walletId, accountId)
+      const currentRead = read()
+      expect(replies).toHaveLength(firstReply + 2)
+
+      if (oldReplyFails) {
+        replies[firstReply].reject(new Error('Old read failed'))
+        await oldRead
+        expect(store.getZcashSyncStatus().status).toBe('loading')
+        expect(store.getZcashBalanceStatus().status).toBe('loading')
+        expect(read()).toBe(currentRead)
+      }
+
+      const push = oldReplyFails
+        ? { balance: { total: '3' } }
+        : { isSyncing: false, currentHeight: 100 }
+      for (const listener of listeners)
+        listener({ type: 'SYNC_PROGRESS', ...scope, ...push }, sender)
+      replies[firstReply + 1].resolve({
+        ...scope,
+        isSyncing: true,
+        currentHeight: 90,
+        balance: { total: '2' }
+      })
+      await currentRead
+
+      if (!oldReplyFails) {
+        replies[firstReply].resolve({
+          ...scope,
+          isSyncing: true,
+          currentHeight: 10,
+          balance: { total: '1' }
+        })
+        await oldRead
+      }
+      expect(store.readZcashBalance(network, walletId, accountId)?.total).toBe(
+        oldReplyFails ? '3' : '2'
+      )
+      expect(
+        useAccountDataStore.getState().getWalletSyncState(network, walletId).currentHeight
+      ).toBe(oldReplyFails ? 90 : 100)
+
+      const nextRead = read()
+      expect(replies).toHaveLength(firstReply + 3)
+      replies[firstReply + 2].resolve({ ...scope, isSyncing: false, balance: { total: '4' } })
+      await nextRead
+      expect(store.readZcashBalance(network, walletId, accountId)?.total).toBe('4')
+    } finally {
+      unwatch()
+    }
+  }
+})
+
 async function registerScope(walletId, accountId) {
   const [store, { useSettingsStore }, { useWalletStore }] = await Promise.all([
     import('../../../src/store/balance/index.ts'),
@@ -253,6 +363,85 @@ async function registerScope(walletId, accountId) {
   store.getPortfolioSnapshot(key, scope)
   return { store, key, scope }
 }
+
+test('recovers a cold visible Portfolio and reuses only the active account cache', async t => {
+  const previousChrome = globalThis.chrome
+  const previousDocument = globalThis.document
+  const cached = customPortfolioEnvelope()
+  const { keyDomainId: walletId, accountId } = cached.result.model.scope
+  const empty = { result: { ...cached.result, model: null } }
+  let activeReply = empty
+  const sendMessage = t.mock.fn(async message =>
+    message.expectedAccountId === accountId ? activeReply : cached
+  )
+  globalThis.chrome = {
+    storage: { local: emptyStorage, session: emptyStorage },
+    runtime: {
+      onMessage: { addListener() {}, removeListener() {} },
+      connect: () => ({
+        onDisconnect: { addListener() {} },
+        postMessage() {},
+        disconnect() {}
+      }),
+      sendMessage
+    }
+  }
+  const { store, key, scope } = await registerScope(walletId, accountId)
+  const { useWalletStore } = await import('../../../src/store/wallet-store.ts')
+  const walletState = useWalletStore.getState()
+  const walletStorage = useWalletStore.persist.getOptions().storage
+  useWalletStore.persist.setOptions({ storage: { setItem() {} } })
+  t.after(() => {
+    useWalletStore.setState(walletState)
+    useWalletStore.persist.setOptions({ storage: walletStorage })
+    if (previousChrome === undefined) delete globalThis.chrome
+    else globalThis.chrome = previousChrome
+    if (previousDocument === undefined) delete globalThis.document
+    else globalThis.document = previousDocument
+  })
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  const document = new EventTarget()
+  document.visibilityState = 'visible'
+  globalThis.document = document
+  const { setCurrentAccount } = walletState
+  setCurrentAccount(walletId, accountId)
+  const unsubscribe = store.subscribePortfolioSnapshot(key, () => {}, {
+    autoRefresh: false,
+    refreshConfidential: false
+  })
+  try {
+    await expect(store.readPortfolioSnapshot(key)).resolves.toBeNull()
+    expect(store.getPortfolioSnapshot(key)).toMatchObject({ model: null, status: 'loading' })
+    activeReply = cached
+    t.mock.timers.tick(1_000)
+    await new Promise(setImmediate)
+    const warm = store.getPortfolioSnapshot(key)
+    expect(warm).toMatchObject({ model: { assets: [{ asset: { id: customAssetId } }] } })
+    t.mock.timers.tick(30_000)
+    expect(sendMessage.mock.callCount()).toBe(2)
+
+    const lateReply = Promise.withResolvers()
+    activeReply = lateReply.promise
+    const lateRead = store.readPortfolioSnapshot(key)
+    const otherScope = { ...scope, accountId: 'account:other' }
+    const otherKey = store.portfolioSnapshotKey(otherScope)
+    setCurrentAccount(walletId, otherScope.accountId)
+    expect(store.getPortfolioSnapshot(key).model).toBeNull()
+    expect(store.getPortfolioSnapshot(otherKey, otherScope).model).toBeNull()
+    await expect(store.readPortfolioSnapshot(otherKey)).resolves.toBeNull()
+    expect(store.getPortfolioSnapshot(otherKey).model).toBeNull()
+
+    setCurrentAccount(walletId, accountId)
+    expect(store.getPortfolioSnapshot(key)).toBe(warm)
+    activeReply = empty
+    await expect(store.readPortfolioSnapshot(key)).resolves.toBeNull()
+    lateReply.resolve(cached)
+    await expect(lateRead).resolves.toBeNull()
+    expect(store.getPortfolioSnapshot(key)).toBe(warm)
+  } finally {
+    unsubscribe()
+  }
+})
 
 test('deduplicates a cold-cache automatic refresh without broadening its selected chains', async () => {
   const previousChrome = globalThis.chrome

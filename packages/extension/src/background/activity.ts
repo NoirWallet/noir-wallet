@@ -235,7 +235,8 @@ function solanaSignature(item: ActivityItem): string | null {
 export function createBackgroundActivityCoordinator(
   bitcoinCustomRpcUrl?: string,
   endpointSettings?: ChainEndpointSettings,
-  onHistoryRead?: (scope: ActivityScope, chainId: string, mode?: 'main' | 'private') => void
+  onHistoryRead?: (scope: ActivityScope, chainId: string, mode?: 'main' | 'private') => void,
+  discoverZcashReceipts?: (scope: ActivityScope) => Promise<void>
 ): ActivityCoordinator {
   const storageRepository = new IndexedDbStorageV2Repository()
   const peaSigner = new EvmMultichainSigningClient({ credentials: credentialSession })
@@ -883,19 +884,18 @@ export function createBackgroundActivityCoordinator(
   return new ActivityCoordinator({
     storageRepository,
     transactionRepository: new IndexedDbTransactionRepository(),
-    loadZcashTransactions: (scope, options) => {
+    loadZcashTransactions: async (scope, options) => {
       const network = DEFAULT_NETWORK
-      const readCached = () =>
-        loadTransactions(buildAccountKey(network, scope.keyDomainId, scope.accountId))
       if (
         options.includeSupplemental !== false &&
         (!options.chainIds || options.chainIds.includes(getZcashChainId(network)))
       ) {
-        return refreshZcashReceiveConfirmations(network, scope.keyDomainId, scope.accountId).catch(
-          readCached
-        )
+        await Promise.allSettled([
+          discoverZcashReceipts?.(scope),
+          refreshZcashReceiveConfirmations(network, scope.keyDomainId, scope.accountId)
+        ])
       }
-      return readCached()
+      return loadTransactions(buildAccountKey(network, scope.keyDomainId, scope.accountId))
     },
     loadSupplementalItems,
     loadCachedSupplementalItems,

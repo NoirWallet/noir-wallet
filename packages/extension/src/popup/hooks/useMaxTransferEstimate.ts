@@ -16,6 +16,7 @@ import {
 } from '@/popup/services/max-transfer-estimate-cache'
 
 interface TierEstimate {
+  insufficientBalance: boolean
   maxAmount: string | null
   fee: string | null
   feeQuote: FeeQuote | null
@@ -50,7 +51,14 @@ function tierState(
   active: boolean
 ): Pick<
   TierEstimate,
-  'maxAmount' | 'fee' | 'feeQuote' | 'loading' | 'error' | 'errorMessage' | 'timedOut'
+  | 'maxAmount'
+  | 'fee'
+  | 'feeQuote'
+  | 'loading'
+  | 'error'
+  | 'errorMessage'
+  | 'timedOut'
+  | 'insufficientBalance'
 > {
   if (!active || !to)
     return {
@@ -60,9 +68,10 @@ function tierState(
       loading: false,
       error: false,
       errorMessage: null,
+      insufficientBalance: false,
       timedOut: false
     }
-  const { estimate, error, errorMessage, timedOut } = cache.peek(to, tier)
+  const { estimate, error, errorMessage, timedOut, insufficientBalance } = cache.peek(to, tier)
   return {
     maxAmount: estimate ? formatBaseUnitDecimalAmount(estimate.maxAmountZats, ZEC_DECIMALS) : null,
     fee: estimate ? formatBaseUnitDecimalAmount(estimate.feeZats, ZEC_DECIMALS) : null,
@@ -70,6 +79,7 @@ function tierState(
     loading: !estimate && !error,
     error,
     errorMessage,
+    insufficientBalance: Boolean(insufficientBalance),
     timedOut: timedOut === true
   }
 }

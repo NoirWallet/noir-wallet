@@ -6,6 +6,7 @@ import { WALLET_CONFIG } from '../../../src/config/wallet.ts'
 import { withTimeout, waitForDelayOrAbort } from '../../../src/lib/async-utils.ts'
 import { shouldMarkSyncJobInterrupted } from '../../../src/lib/sync-job-store.ts'
 import { isAccountNetworkEnabled } from '../../../src/core/wallet/account-network-selection.ts'
+import { isRecoverableSyncJournal } from '../../../src/lib/indexed-db-quarantine.ts'
 
 const require = createRequire(import.meta.url)
 const typescript = require('typescript')
@@ -29,7 +30,10 @@ function createSync({
   abortAtHeight,
   beforeCommit,
   afterCommit,
-  rewindOnBatch
+  rewindOnBatch,
+  journalReplayError,
+  checkpointReadable = true,
+  previouslyQuarantined = false
 } = {}) {
   const events = []
   const batchSizes = []
@@ -41,12 +45,28 @@ function createSync({
     scannedHeight: completeWithPendingBalance ? 2999 : 99,
     persistedHeight: snapshot ? (completeWithPendingBalance ? 2999 : 99) : null,
     pendingBalance: false,
-    quarantine: null,
+    quarantine: previouslyQuarantined
+      ? {
+          key: 'mainnet_wallet',
+          network: 'mainnet',
+          walletId: 'wallet',
+          snapshotQuarantined: false,
+          journalQuarantined: true,
+          reasons: ['journal-replay-failed'],
+          detectedAt: 1
+        }
+      : null,
     job: null,
     sync: { isSyncing: false, syncProgress: 0, currentHeight: 0, latestHeight: 0 },
     persistCalls: 0
   }
-  const wallet = { id: 'wallet', accounts: [{ id: 'account', birthdayHeight: 100 }] }
+  const wallet = {
+    id: 'wallet',
+    accounts: [
+      { id: 'account', birthdayHeight: 100, derivationIndex: 0 },
+      { id: 'other-account', birthdayHeight: 100, derivationIndex: 1 }
+    ]
+  }
   const walletState = {
     wallets: [wallet],
     currentWalletId: wallet.id,
@@ -90,6 +110,9 @@ function createSync({
       }
     },
     '@/lib/runtime-network': { DEFAULT_NETWORK: 'mainnet' },
+    '@/lib/indexed-db-quarantine': { isRecoverableSyncJournal },
+    '@/core/zcash/wallet-core': { isRetryableWalletRpcError: () => false },
+    '@/lib/sync-abort': { clearSyncAbort: async () => {} },
     '@/core/wallet/account-network-selection': { isAccountNetworkEnabled },
     '@/lib/logger': {
       logger: {
@@ -116,8 +139,21 @@ function createSync({
         state.pendingJournal = 0
       },
       async quarantineWalletPersistence(input) {
-        state.quarantine = input
-        return input
+        state.quarantine = {
+          ...input,
+          snapshotQuarantined: input.snapshot,
+          journalQuarantined: input.journal,
+          reasons: [input.reason],
+          detectedAt: 1
+        }
+        return state.quarantine
+      },
+      async finishSyncJournalRecovery(_record, _manifest, mode) {
+        if (mode === 'rescan') {
+          state.retainedJournal = state.pendingJournal
+          state.pendingJournal = 0
+        }
+        state.quarantine = null
       }
     },
     '@/lib/sync-job-store': { syncJobStore: jobs, shouldMarkSyncJobInterrupted },
@@ -143,10 +179,30 @@ function createSync({
     chain_tip_height: chainTip,
     account_balances: state.pendingBalance ? [[1, { pending_balance: 10 }]] : []
   })
+  let activeDerivationIndex = previouslyQuarantined ? null : 0
   const core = {
-    hasAccount: () => true,
+    hasAccount: () => activeDerivationIndex !== null,
+    hasAccountForDerivation: async derivationIndex => activeDerivationIndex === derivationIndex,
+    async restoreFromDB(derivationIndex) {
+      if (!checkpointReadable) return false
+      activeDerivationIndex = derivationIndex
+      return true
+    },
+    async reloadRuntime(
+      _key,
+      _recreateWorker,
+      _resetWallet,
+      _endpoint,
+      _syncRecovery,
+      requireSnapshot
+    ) {
+      assert.equal(requireSnapshot, true)
+      activeDerivationIndex = null
+      state.scannedHeight = state.persistedHeight
+    },
     getWalletSummary: async () => summary(),
     async beginSyncSession() {
+      assert.equal(activeDerivationIndex, 0)
       events.push('begin-session')
     },
     async syncSessionSetup() {},
@@ -185,6 +241,10 @@ function createSync({
     },
     async replayJournalEntries(_network, _walletId, options) {
       if (state.aborted && options?.allowAfterAbort !== true) throw new Error('Sync aborted')
+      if (journalReplayError && state.pendingJournal && !state.retainedJournal) {
+        state.scannedHeight = 101
+        throw journalReplayError
+      }
       events.push('replay-journal')
       return state.pendingJournal
     },
@@ -220,6 +280,54 @@ function createSync({
     run: options => runtime.syncBlocks(() => state.aborted, wallet.id, 'account', options)
   }
 }
+
+test('starts an incremental scan from the saved checkpoint after journal replay fails twice', async () => {
+  const { state, run, progressUpdates } = createSync({
+    snapshot: true,
+    pendingJournal: 2,
+    chainTip: 104,
+    abortAfterFirstBatch: false,
+    journalReplayError: new Error('Invalid sync journal data at sequence 1')
+  })
+  const result = await run()
+  assert.equal(result.status, 'completed', JSON.stringify(result))
+  assert.equal(state.retainedJournal, 2)
+  assert.equal(state.persistedHeight, 104)
+  assert.equal(state.quarantine, null)
+  assert.equal(
+    progressUpdates.some(update => update.syncReason === 'wallet_state_error'),
+    false
+  )
+})
+
+test('retries an already quarantined journal before starting a new scan', async () => {
+  const { state, run, events } = createSync({
+    snapshot: true,
+    pendingJournal: 2,
+    previouslyQuarantined: true,
+    chainTip: 104,
+    abortAfterFirstBatch: false
+  })
+  const result = await run()
+  assert.equal(result.status, 'completed', JSON.stringify(result))
+  assert.equal(state.quarantine, null)
+  assert.equal(state.retainedJournal, undefined)
+  assert.ok(events.indexOf('replay-journal') < events.indexOf('prepare-batch'))
+})
+
+test('keeps the recovery data and asks for Restore when the checkpoint cannot be reopened', async () => {
+  const { state, run } = createSync({
+    snapshot: true,
+    pendingJournal: 2,
+    checkpointReadable: false,
+    journalReplayError: new Error('Invalid sync journal data at sequence 1')
+  })
+  const result = await run()
+  assert.equal(result.reason, 'wallet_state_error')
+  assert.equal(state.persistedHeight, 99)
+  assert.equal(state.pendingJournal, 2)
+  assert.deepEqual(state.quarantine.reasons, ['journal-replay-failed'])
+})
 
 test('cancellation ends the chain-tip polling delay without waiting for the next poll', async () => {
   const { state, run } = createSync({ snapshot: true, chainTip: 99 })
@@ -321,20 +429,34 @@ test('routine catch-up keeps the journal when a user action interrupts its batch
   assert.equal(state.job.resumeOnStartup, false)
 })
 
-test('a silent near-tip batch retains visible backlog progress until the scan completes', async () => {
-  const { run, state, progressUpdates } = createSync({
-    snapshot: true,
+for (const { label, chainTip, previousProgress, silentProgress } of [
+  {
+    label: 'retains visible backlog progress',
     chainTip: 104,
-    abortAfterFirstBatch: false
-  })
-  Object.assign(state.sync, { syncProgress: 99, currentHeight: 99, latestHeight: 104 })
+    previousProgress: 99,
+    silentProgress: 99
+  },
+  { label: 'ignores stale zero progress', chainTip: 100, previousProgress: 0, silentProgress: 100 }
+]) {
+  test(`a silent near-tip batch ${label} until the scan completes`, async () => {
+    const { run, state, progressUpdates } = createSync({
+      snapshot: true,
+      chainTip,
+      abortAfterFirstBatch: false
+    })
+    Object.assign(state.sync, {
+      syncProgress: previousProgress,
+      currentHeight: 99,
+      latestHeight: chainTip
+    })
 
-  assert.equal((await run({ priority: 'background' })).status, 'completed')
-  assert.equal(progressUpdates[0].isSyncing, false)
-  assert.equal(progressUpdates[0].syncProgress, 99)
-  assert.equal(progressUpdates.at(-1).currentHeight, 104)
-  assert.equal(progressUpdates.at(-1).syncProgress, 100)
-})
+    assert.equal((await run({ priority: 'background' })).status, 'completed')
+    assert.equal(progressUpdates[0].isSyncing, false)
+    assert.equal(progressUpdates[0].syncProgress, silentProgress)
+    assert.equal(progressUpdates.at(-1).currentHeight, chainTip)
+    assert.equal(progressUpdates.at(-1).syncProgress, 100)
+  })
+}
 
 test('cancels an in-flight historical batch without advancing the durable checkpoint', async () => {
   const controller = new AbortController()

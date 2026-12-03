@@ -72,7 +72,10 @@ export class MaxTransferEstimateCache {
   private quoteRequest = new DedupPromise<FeeQuote>()
   private estimates = new Map<string, MaxTransferEstimate>()
   private pending = new Map<string, Promise<MaxTransferEstimate | null>>()
-  private errors = new Map<string, { message: string; timedOut?: true }>()
+  private errors = new Map<
+    string,
+    { message: string; timedOut?: true; insufficientBalance?: true }
+  >()
   private revisions = new Map<string, number>()
 
   constructor(
@@ -115,6 +118,7 @@ export class MaxTransferEstimateCache {
     pending: boolean
     error: boolean
     errorMessage: string | null
+    insufficientBalance?: true
     timedOut?: true
   } {
     const key = entryKey(to, tier)
@@ -128,6 +132,7 @@ export class MaxTransferEstimateCache {
       pending: this.pending.has(key),
       error: failure !== undefined,
       errorMessage: failure?.message ?? null,
+      ...(failure?.insufficientBalance ? { insufficientBalance: true } : {}),
       ...(failure?.timedOut ? { timedOut: true } : {})
     }
   }
@@ -212,7 +217,10 @@ export class MaxTransferEstimateCache {
         if (generation === this.generation && (this.revisions.get(key) ?? 0) === revision) {
           const classified = classifyError(cause)
           this.errors.set(key, {
-            message: sanitizeDiagnosticMessage(classified.technicalMessage),
+            message: classified.balanceAsset
+              ? classified.userMessage
+              : sanitizeDiagnosticMessage(classified.technicalMessage),
+            ...(classified.balanceAsset ? { insufficientBalance: true } : {}),
             ...(cause instanceof TimeoutError ? { timedOut: true } : {})
           })
           logger.warn(

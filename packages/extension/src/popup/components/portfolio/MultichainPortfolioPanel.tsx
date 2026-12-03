@@ -1,5 +1,4 @@
-import { useEffect } from 'react'
-import { Icon } from '@iconify/react'
+import { useEffect, type ComponentProps } from 'react'
 import type { PortfolioReadModel } from '@/core/portfolio'
 import { supportsEvmPrivateExecution } from '@/core/chains/evm'
 import { getShieldTransferChainIds } from '@/popup/services/shield-transfer'
@@ -25,7 +24,6 @@ export interface MultichainPortfolioPanelProps {
   model: PortfolioReadModel | null
   activeAccount?: AccountNetworksView | null
   status: 'loading' | 'ready' | 'error'
-  accountLoading: boolean
   prices: AssetPriceReadModel | null
   priceStatus?: 'loading' | 'ready' | 'error'
   balancesHidden?: boolean
@@ -36,26 +34,6 @@ export interface MultichainPortfolioPanelProps {
   onShieldForAsset?: ComponentProps<typeof PortfolioShell>['onShieldForAsset']
 }
 
-function PortfolioState({
-  icon,
-  title,
-  description
-}: {
-  icon: string
-  title: string
-  description: string
-}) {
-  return (
-    <div className="flex min-h-48 flex-col items-center justify-center px-6 py-8 text-center">
-      <div className="mb-3 flex size-12 items-center justify-center rounded-full bg-foreground/5">
-        <Icon icon={icon} width={24} height={24} className="text-muted" />
-      </div>
-      <p className="text-sm font-medium">{title}</p>
-      <p className="mt-1 max-w-[260px] text-xs leading-5 text-muted">{description}</p>
-    </div>
-  )
-}
-
 export function MultichainPortfolioPanel({
   listHeader,
   domain = 'all',
@@ -64,7 +42,6 @@ export function MultichainPortfolioPanel({
   model,
   activeAccount,
   status,
-  accountLoading,
   prices,
   priceStatus,
   balancesHidden,
@@ -141,34 +118,14 @@ export function MultichainPortfolioPanel({
   const balanceRecoveryNeeded = needsPortfolioBalanceRecovery(visibleModel, status)
   const recoveryNeeded = balanceRecoveryNeeded || needsPortfolioPriceRecovery(visibleModel, prices)
 
-  if (!visibleModel && (accountLoading || status === 'loading')) {
+  if (!visibleModel || !domainModel) {
     return <ListSkeleton rows={3} label="Loading portfolio" className="px-5 py-3" />
-  }
-
-  if (status === 'error' && !visibleModel) {
-    return (
-      <PortfolioState
-        icon="lucide:wifi-off"
-        title="Unable to load portfolio"
-        description="Your wallet data is safe. Noir Wallet is reconnecting automatically."
-      />
-    )
-  }
-
-  if (!visibleModel) {
-    return (
-      <PortfolioState
-        icon="lucide:layers"
-        title="No active account"
-        description="Select an account to view its assets."
-      />
-    )
   }
 
   return (
     <PortfolioShell
       listHeader={listHeader}
-      model={domainModel!}
+      model={domainModel}
       sourceModel={visibleModel}
       network={network}
       domain={domain}
@@ -198,4 +155,3 @@ export function MultichainPortfolioPanel({
     />
   )
 }
-import type { ComponentProps } from 'react'

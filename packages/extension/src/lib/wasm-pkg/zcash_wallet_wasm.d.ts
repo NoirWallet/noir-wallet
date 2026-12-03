@@ -43,6 +43,18 @@ export interface ZeroIndexerOptions {
   sendTimeoutMs?: number
 }
 
+/** Runtime Lightwalletd settings. Supply them again when restoring wallet bytes. */
+export interface LightwalletdOptions {
+  /** Ordered fallback gRPC-Web endpoints for the wallet's network. */
+  fallbackUrls?: string[]
+  /** Timeout for unary requests and for the first message of a stream, in milliseconds. Defaults to 10000. */
+  requestTimeoutMs?: number
+  /** Timeout between messages in a block or transparent history stream, in milliseconds. Defaults to 30000. */
+  streamIdleTimeoutMs?: number
+  /** Total timeout per streaming RPC, in milliseconds. Defaults to 600000. */
+  streamTotalTimeoutMs?: number
+}
+
 export type TransferOverallStatus = 'success' | 'partial' | 'unknown' | 'failed'
 export type TransferSubmissionStatus = 'submitted' | 'rejected' | 'unknown' | 'not_attempted'
 
@@ -710,7 +722,8 @@ export class WebWallet {
     db_bytes?: Uint8Array | null,
     confirmations_policy?: ConfirmationsPolicy | null,
     compact_block_cdn?: CompactBlockCdnOptions | null,
-    zero_indexer_options?: ZeroIndexerOptions | null
+    zero_indexer_options?: ZeroIndexerOptions | null,
+    lightwalletd_options?: LightwalletdOptions | null
   )
   oneclick_pczt_orchard_migration(
     account_id: number,
@@ -1432,7 +1445,8 @@ export interface InitOutput {
     g: number,
     h: number,
     i: number,
-    j: number
+    j: number,
+    k: number
   ) => void
   readonly webwallet_oneclick_pczt_orchard_migration: (
     a: number,
@@ -1579,7 +1593,6 @@ export interface InitOutput {
   readonly webwallet_sync_next_batch: (a: number, b: number) => number
   readonly webwallet_sync_next_batch_optimized: (a: number, b: number) => number
   readonly webwallet_sync_session_setup: (a: number) => number
-  readonly task_worker_entry_point: (a: number, b: number) => void
   readonly __wbg_wbg_rayon_poolbuilder_free: (a: number, b: number) => void
   readonly initThreadPool: (a: number) => number
   readonly wbg_rayon_poolbuilder_build: (a: number) => void
@@ -1596,6 +1609,7 @@ export interface InitOutput {
   readonly rust_sqlite_wasm_realloc: (a: number, b: number) => number
   readonly sqlite3_os_end: () => number
   readonly sqlite3_os_init: () => number
+  readonly task_worker_entry_point: (a: number, b: number) => void
   readonly __wbg_intounderlyingbytesource_free: (a: number, b: number) => void
   readonly __wbg_intounderlyingsink_free: (a: number, b: number) => void
   readonly __wbg_intounderlyingsource_free: (a: number, b: number) => void
@@ -1613,11 +1627,11 @@ export interface InitOutput {
   readonly rustsecp256k1_v0_14_default_illegal_callback_fn: (a: number, b: number) => void
   readonly rustsecp256k1_v0_14_context_create: (a: number) => number
   readonly rustsecp256k1_v0_14_context_destroy: (a: number) => void
-  readonly __wasm_bindgen_func_elem_16706: (a: number, b: number, c: number, d: number) => void
-  readonly __wasm_bindgen_func_elem_16723: (a: number, b: number, c: number, d: number) => void
-  readonly __wasm_bindgen_func_elem_12608: (a: number, b: number, c: number) => void
-  readonly __wasm_bindgen_func_elem_16708: (a: number, b: number, c: number) => void
-  readonly __wasm_bindgen_func_elem_12531: (a: number, b: number) => void
+  readonly __wasm_bindgen_func_elem_16781: (a: number, b: number, c: number, d: number) => void
+  readonly __wasm_bindgen_func_elem_16798: (a: number, b: number, c: number, d: number) => void
+  readonly __wasm_bindgen_func_elem_12683: (a: number, b: number, c: number) => void
+  readonly __wasm_bindgen_func_elem_16783: (a: number, b: number, c: number) => void
+  readonly __wasm_bindgen_func_elem_12605: (a: number, b: number) => void
   readonly memory: WebAssembly.Memory
   readonly __wbindgen_export: (a: number, b: number) => number
   readonly __wbindgen_export2: (a: number, b: number, c: number, d: number) => number

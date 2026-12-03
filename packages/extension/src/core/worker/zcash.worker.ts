@@ -191,6 +191,7 @@ interface WalletEntry {
   instance: WebWallet
   network: string
   lightwalletdUrl: string
+  lightwalletdFallbackUrls: readonly string[]
   compactBlockCdnUrl: string | null
   zeroIndexerOptions: ZeroIndexerOptions | null
 }
@@ -298,16 +299,24 @@ const lastSummaryCache = new Map<string, PlainWalletSummary>()
 async function runWithFreshCommitmentTrees<T>(
   walletId: string,
   wallet: WebWallet,
-  operation: () => Promise<T>
+  operation: () => Promise<T>,
+  { refreshChainState = true } = {}
 ): Promise<T> {
   return runWithCommitmentTreeRecovery({
     refresh: async () => {
+      if (!refreshChainState) return
       await wallet.sync_session_setup()
       subtreeRootsFresh.add(walletId)
       summaryGateClosed.delete(walletId)
     },
-    recover: async () => {
-      await wallet.sync_next_batch_optimized(WALLET_CONFIG.SYNC.BATCH_MAX_BLOCKS)
+    recover: async (minimumBlocks = 0) => {
+      await wallet.sync_next_batch_optimized(
+        Math.max(minimumBlocks, WALLET_CONFIG.SYNC.BATCH_MAX_BLOCKS)
+      )
+    },
+    pendingScanBlocks: async () => {
+      const summary = await getSummaryOrCached(walletId, wallet)
+      return summary ? Math.max(0, summary.chain_tip_height - summary.fully_scanned_height) : 0
     },
     operation
   })
@@ -842,6 +851,7 @@ self.addEventListener('message', async (event: MessageEvent<RPCRequest<any>>) =>
           walletId,
           network,
           lightwalletdUrl,
+          lightwalletdFallbackUrls = [],
           compactBlockCdn,
           dbBytes,
           zeroIndexerOptions,
@@ -862,6 +872,8 @@ self.addEventListener('message', async (event: MessageEvent<RPCRequest<any>>) =>
             !!entry &&
             entry.network === network &&
             entry.lightwalletdUrl === lightwalletdUrl &&
+            JSON.stringify(entry.lightwalletdFallbackUrls) ===
+              JSON.stringify(lightwalletdFallbackUrls) &&
             entry.compactBlockCdnUrl === (compactBlockCdn?.baseUrl ?? null)
 
           // A blank shell (zero accounts) is never newer than a persisted
@@ -898,7 +910,8 @@ self.addEventListener('message', async (event: MessageEvent<RPCRequest<any>>) =>
               dbData,
               WALLET_CONFIG.WASM_CONFIRMATIONS_POLICY,
               compactBlockCdn ?? null,
-              broadcastOptions
+              broadcastOptions,
+              { fallbackUrls: [...lightwalletdFallbackUrls] }
             )
             if (dbData) {
               try {
@@ -974,7 +987,8 @@ self.addEventListener('message', async (event: MessageEvent<RPCRequest<any>>) =>
                 null,
                 WALLET_CONFIG.WASM_CONFIRMATIONS_POLICY,
                 compactBlockCdn ?? null,
-                broadcastOptions
+                broadcastOptions,
+                { fallbackUrls: [...lightwalletdFallbackUrls] }
               )
             } else {
               throw e
@@ -995,6 +1009,7 @@ self.addEventListener('message', async (event: MessageEvent<RPCRequest<any>>) =>
             instance: wallet,
             network,
             lightwalletdUrl,
+            lightwalletdFallbackUrls,
             compactBlockCdnUrl: compactBlockCdn?.baseUrl ?? null,
             zeroIndexerOptions: broadcastOptions
           })
@@ -1738,14 +1753,20 @@ self.addEventListener('message', async (event: MessageEvent<RPCRequest<any>>) =>
               marginalFeeZats,
               feeQuoteId
             )
-            const estimate = await w.estimate_transfer(
-              targetAccountId,
-              outputAddress,
-              BigInt(value),
-              fundingSource,
-              memoBytes,
-              BigInt(selectedFee.marginalFeeZats),
-              DEFAULT_EXPIRY_DELTA_BLOCKS
+            const estimate = await runWithFreshCommitmentTrees(
+              walletId,
+              w,
+              () =>
+                w.estimate_transfer(
+                  targetAccountId,
+                  outputAddress,
+                  BigInt(value),
+                  fundingSource,
+                  memoBytes,
+                  BigInt(selectedFee.marginalFeeZats),
+                  DEFAULT_EXPIRY_DELTA_BLOCKS
+                ),
+              { refreshChainState: false }
             )
             return {
               ...parseTransferEstimate(estimate, selectedFee.marginalFeeZats),

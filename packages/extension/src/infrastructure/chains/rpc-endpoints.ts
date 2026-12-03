@@ -29,6 +29,12 @@ export const DEFAULT_RPC_ENDPOINT_PREFERENCES: RpcEndpointPreferences = {
 
 let activeRpcNetwork: Network = 'mainnet'
 
+function getBundledZcashRpcOptions(network: Network): RpcEndpointOption[] {
+  return network === 'mainnet'
+    ? RPC_ENDPOINT_GROUPS[0].options
+    : [RPC_DEFAULT_ENDPOINTS.zcash[network]]
+}
+
 function ensureRuntimeRpcGroups(): void {
   if (activeRpcNetwork === DEFAULT_NETWORK) return
   activeRpcNetwork = DEFAULT_NETWORK
@@ -37,10 +43,9 @@ function ensureRuntimeRpcGroups(): void {
       chain: 'zcash',
       label: DEFAULT_NETWORK === 'testnet' ? 'Zcash Testnet' : 'Zcash',
       iconChain: 'zec',
-      options: [RPC_DEFAULT_ENDPOINTS.zcash[DEFAULT_NETWORK]]
+      options: getBundledZcashRpcOptions(DEFAULT_NETWORK)
     }
   ])
-  activeRpcEndpointOverrides = {}
 }
 
 let activeRpcEndpointGroups = cloneRpcEndpointGroups(RPC_ENDPOINT_GROUPS)
@@ -74,43 +79,13 @@ export function getRpcEndpointGroups(): RpcEndpointGroup[] {
   return cloneRpcEndpointGroups(activeRpcEndpointGroups)
 }
 
-let activeRpcEndpointOverrides: Partial<Record<RpcEndpointChain, RpcEndpointId>> = {}
-
 function getRpcEndpointPreferences(): RpcEndpointPreferences {
   return { zcash: getPreferredRpcEndpointOption('zcash').id }
-}
-
-export function setActiveRpcEndpointOverride(
-  chain: RpcEndpointChain,
-  endpointId?: RpcEndpointId
-): void {
-  if (endpointId) {
-    activeRpcEndpointOverrides = { ...activeRpcEndpointOverrides, [chain]: endpointId }
-    return
-  }
-
-  const remaining = { ...activeRpcEndpointOverrides }
-  delete remaining[chain]
-  activeRpcEndpointOverrides = remaining
 }
 
 export function getRpcEndpointOptions(chain: RpcEndpointChain): RpcEndpointOption[] {
   ensureRuntimeRpcGroups()
   return [...(rpcEndpointOptionsByChain[chain] || [])]
-}
-
-export function getNextRpcEndpointOption(
-  chain: RpcEndpointChain,
-  preferredEndpointId: RpcEndpointId,
-  activeEndpointId: RpcEndpointId
-): RpcEndpointOption | undefined {
-  const options = getRpcEndpointOptions(chain)
-  const preferred = options.find(option => option.id === preferredEndpointId)
-  if (!preferred) return undefined
-
-  const failoverOrder = [preferred, ...options.filter(option => option.id !== preferredEndpointId)]
-  const activeIndex = failoverOrder.findIndex(option => option.id === activeEndpointId)
-  return activeIndex >= 0 ? failoverOrder[activeIndex + 1] : undefined
 }
 
 export function getPreferredRpcEndpointOption(chain: RpcEndpointChain): RpcEndpointOption {
@@ -119,20 +94,12 @@ export function getPreferredRpcEndpointOption(chain: RpcEndpointChain): RpcEndpo
   return resolved
 }
 
-export function getActiveRpcEndpointOption(chain: RpcEndpointChain): RpcEndpointOption {
-  const preferredOption = getPreferredRpcEndpointOption(chain)
-  const selectedId = activeRpcEndpointOverrides[chain] || preferredOption.id
-  const options = getRpcEndpointOptions(chain)
-  const selectedOption = options.find(option => option.id === selectedId)
-
-  return selectedOption || preferredOption
+export function getZcashRpcUrlsForNetwork(network: Network, bundledUrl: string): string[] {
+  if (network !== DEFAULT_NETWORK) return [bundledUrl]
+  return [...new Set(getRpcEndpointOptions('zcash').map(option => option.url))]
 }
 
-export function getActiveZcashRpcUrlForNetwork(network: Network, fallbackUrl: string): string {
-  return network === DEFAULT_NETWORK ? getActiveRpcEndpointOption('zcash').url : fallbackUrl
-}
-
-const RPC_REGISTRY_CACHE_KEY = 'rpc_registry_cache_v1'
+export const RPC_REGISTRY_CACHE_KEY = 'rpc_registry_cache_v1'
 const RPC_REGISTRY_TIMING_KEY = 'rpc_registry_refresh_v1'
 
 function syncChainSettings(raw: unknown): void {
@@ -150,20 +117,22 @@ async function loadStoredChainSettings(): Promise<void> {
 
 function applyRegistryGroups(registry: ReturnType<typeof parseRpcRegistryDocument>): void {
   ensureRuntimeRpcGroups()
-  if (registry) setActiveRpcRegistryDocument(registry)
-  const zcash = registry?.chains.find(
-    chain => chain.chain === 'zcash' && chain.network === DEFAULT_NETWORK
+  if (!registry) return
+  setActiveRpcRegistryDocument(registry)
+  const zcash = registry.chains.find(
+    chain =>
+      chain.chain === 'zcash' &&
+      chain.network === DEFAULT_NETWORK &&
+      chain.probe === 'zcash-lightwalletd-grpc-web'
   )
-  if (!zcash) return
-  const endpoints = zcash.endpoints.filter(endpoint => !RETIRED_ZCASH_RPC_URLS.has(endpoint.url))
-  if (endpoints.length === 0) return
+  const endpoints = zcash?.endpoints.filter(endpoint => !RETIRED_ZCASH_RPC_URLS.has(endpoint.url))
 
   setRpcEndpointGroups([
     {
       chain: 'zcash',
-      label: zcash.label,
-      iconChain: zcash.iconChain,
-      options: endpoints
+      label: zcash?.label ?? (DEFAULT_NETWORK === 'testnet' ? 'Zcash Testnet' : 'Zcash'),
+      iconChain: zcash?.iconChain ?? 'zec',
+      options: endpoints?.length ? endpoints : getBundledZcashRpcOptions(DEFAULT_NETWORK)
     }
   ])
 }

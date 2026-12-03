@@ -8,6 +8,7 @@ import {
 import { useAccountDataStore, type SyncState } from '@/store/account-data-store'
 import type { SyncStateSnapshot } from '@/background/sync-scheduler'
 import { useSettingsStore } from '@/store/settings-store'
+import { VisibleRecovery } from '@/store/visible-recovery'
 import { useWalletStore } from '@/store/wallet-store'
 import type { Network } from '@/types/wallet'
 import {
@@ -90,6 +91,12 @@ const emptySnapshot: PortfolioSnapshot = Object.freeze({
   settled: true,
   initialChainBalancesPending: false,
   confidential: emptyConfidentialState
+})
+const loadingSnapshot: PortfolioSnapshot = Object.freeze({
+  ...emptySnapshot,
+  status: 'loading',
+  settled: false,
+  initialChainBalancesPending: true
 })
 const entries = new Map<string, Entry>()
 type PortfolioUpdateListener = (channel: BalanceChannel) => void | Promise<void>
@@ -199,22 +206,28 @@ function requestZcashBalance(
   showLoading = false
 ): Promise<void> {
   const scope = `${network}:${walletId}:${accountId}`
+  const isActive = () => {
+    const current = useWalletStore.getState()
+    return (
+      current.currentNetwork === network &&
+      current.currentWalletId === walletId &&
+      current.currentAccountId === accountId
+    )
+  }
+  if (!isActive()) return Promise.resolve()
   const existing = balanceReads.get(scope)
   if (existing) return existing
   const pushRevision = balancePushRevisions.get(scope) ?? 0
   const syncRevision = syncPushRevisions.get(scope) ?? 0
-  if (showLoading || balanceReadState.scope !== scope) setBalanceReadState(scope, 'loading')
-  if (showLoading || syncReadState.scope !== scope) setSyncReadState(scope, 'loading')
+  const isCurrent = (): boolean => balanceReads.get(scope) === request && isActive()
+  const release = () => {
+    unsubscribe()
+    if (balanceReads.get(scope) === request) balanceReads.delete(scope)
+  }
   const request = chrome.runtime
     .sendMessage({ type: 'GET_SYNC_STATE', walletId, accountId })
     .then((snapshot: Partial<SyncStateSnapshot>) => {
-      const current = useWalletStore.getState()
-      if (
-        current.currentNetwork !== network ||
-        current.currentWalletId !== walletId ||
-        current.currentAccountId !== accountId
-      )
-        return
+      if (!isCurrent()) return
       if ((syncPushRevisions.get(scope) ?? 0) === syncRevision) {
         if (
           snapshot.accountId !== accountId ||
@@ -223,7 +236,7 @@ function requestZcashBalance(
         )
           setSyncReadState(scope, 'error')
       }
-      if ((balancePushRevisions.get(scope) ?? 0) !== pushRevision) return
+      if (!isCurrent() || (balancePushRevisions.get(scope) ?? 0) !== pushRevision) return
       if (
         snapshot.network !== network ||
         snapshot.walletId !== walletId ||
@@ -238,6 +251,7 @@ function requestZcashBalance(
       setBalanceReadState(scope, 'available')
     })
     .catch(() => {
+      if (!isCurrent()) return
       if ((syncPushRevisions.get(scope) ?? 0) === syncRevision && syncReadState.scope === scope)
         setSyncReadState(scope, 'error')
       if (
@@ -247,8 +261,14 @@ function requestZcashBalance(
       )
         setBalanceReadState(scope, 'error')
     })
-    .finally(() => balanceReads.delete(scope))
+    .finally(release)
   balanceReads.set(scope, request)
+  const unsubscribe = useWalletStore.subscribe(() => {
+    if (!isActive()) release()
+  })
+  if (showLoading || balanceReadState.scope !== scope) setBalanceReadState(scope, 'loading')
+  if (isCurrent() && (showLoading || syncReadState.scope !== scope))
+    setSyncReadState(scope, 'loading')
   return request
 }
 
@@ -337,12 +357,7 @@ function getEntry(key: string, scope?: PortfolioSnapshotScope): Entry | undefine
     scope,
     snapshot: sharedSnapshot?.model?.assets.some(row => row.asset.id === scope.detailAssetId)
       ? { ...sharedSnapshot, confidential: emptyConfidentialState }
-      : {
-          ...emptySnapshot,
-          status: 'loading',
-          settled: false,
-          initialChainBalancesPending: true
-        },
+      : loadingSnapshot,
     listeners: new Set(),
     refreshes: new Map(),
     initialRefreshes: new Set(),
@@ -401,6 +416,16 @@ function scopeIsActive(entry: Entry): boolean {
         wallet.currentAccountId === entry.scope.accountId)) &&
     getChainEndpointRuntimeKey(useSettingsStore.getState().chainEndpointSettings) ===
       entry.scope.endpointRuntimeKey
+  )
+}
+
+function hasPortfolioData(model: PortfolioReadModel | null): boolean {
+  return Boolean(
+    model &&
+    (model.status === 'ready' ||
+      model.status === 'empty' ||
+      model.assets.length ||
+      model.confidential?.assets.length)
   )
 }
 
@@ -466,6 +491,21 @@ function watchBalanceVisibility(): () => void {
   let reconnect: ReturnType<typeof setTimeout> | undefined
   let connected = false
   let watching = true
+  const coldPortfolioKeys = () =>
+    watching && document.visibilityState === 'visible'
+      ? [...entries.entries()].flatMap(([key, entry]) =>
+          entry.listeners.size &&
+          !entry.scope.detailAssetId &&
+          scopeIsActive(entry) &&
+          !hasPortfolioData(entry.snapshot.model)
+            ? [key]
+            : []
+        )
+      : []
+  const recovery = new VisibleRecovery(async () => {
+    await Promise.all(coldPortfolioKeys().map(key => readPortfolioSnapshot(key)))
+    return coldPortfolioKeys().length > 0
+  })
   const scheduleReconnect = () => {
     if (!watching || reconnect || document.visibilityState !== 'visible') return
     reconnect = setTimeout(() => {
@@ -474,6 +514,8 @@ function watchBalanceVisibility(): () => void {
     }, 1_000)
   }
   const reportVisibility = () => {
+    if (coldPortfolioKeys().length > 0) recovery.schedule()
+    else recovery.reset()
     if (!port) {
       scheduleReconnect()
       return
@@ -529,6 +571,7 @@ function watchBalanceVisibility(): () => void {
   }
   return () => {
     watching = false
+    recovery.reset()
     reportBalanceDemand = undefined
     if (typeof document !== 'undefined') {
       document.removeEventListener('visibilitychange', reportVisibility)
@@ -711,7 +754,9 @@ export function getPortfolioSnapshot(
   key: string,
   scope?: PortfolioSnapshotScope
 ): PortfolioSnapshot {
-  return getEntry(key, scope)?.snapshot ?? emptySnapshot
+  if (scope && key !== portfolioSnapshotKey(scope)) return emptySnapshot
+  const entry = getEntry(key, scope)
+  return entry ? (scopeIsActive(entry) ? entry.snapshot : loadingSnapshot) : emptySnapshot
 }
 
 export function readPortfolioSnapshot(
@@ -721,13 +766,23 @@ export function readPortfolioSnapshot(
   const entry = entries.get(key)
   if (!entry || !scopeIsActive(entry)) return Promise.resolve(null)
   if (entry.read) {
-    if (afterUpdate) {
-      entry.queuedRead ??= entry.read.then(() => {
+    if (afterUpdate && !entry.queuedRead) {
+      const queuedRead = entry.read.then(() => {
+        if (entry.queuedRead !== queuedRead) return null
         entry.queuedRead = undefined
         return readPortfolioSnapshot(key)
       })
+      entry.queuedRead = queuedRead
     }
     return entry.queuedRead ?? entry.read
+  }
+  const isCurrent = (): boolean => entry.read === operation && scopeIsActive(entry)
+  const invalidate = () => {
+    if (scopeIsActive(entry) || entry.read !== operation) return
+    entry.read = undefined
+    entry.queuedRead = undefined
+    unsubscribeWallet()
+    unsubscribeSettings()
   }
   const operation: Promise<PortfolioReadModel | null> = balanceTransport
     .getPortfolio('read', {
@@ -736,19 +791,20 @@ export function readPortfolioSnapshot(
       detailAssetId: entry.scope.detailAssetId
     })
     .then(model => {
-      if (!scopeIsActive(entry)) return null
+      if (!isCurrent()) return null
       if (entry.queuedRead) return entry.snapshot.model
       if (isPortfolioModelForScope(model, entry.scope.walletId, entry.scope.accountId)) {
-        publish(entry, { model, status: 'ready', settled: true })
+        const hasData = hasPortfolioData(model)
+        if (hasData || !hasPortfolioData(entry.snapshot.model)) {
+          const status = hasData ? 'ready' : model.status === 'error' ? 'error' : 'loading'
+          publish(entry, { model, status, settled: status !== 'loading' })
+        }
         return model
-      }
-      if (!entry.snapshot.model && entry.refreshes.size === 0) {
-        publish(entry, { model: null, status: 'ready', settled: true })
       }
       return null
     })
     .catch(() => {
-      if (!scopeIsActive(entry)) return null
+      if (!isCurrent()) return null
       if (entry.queuedRead) return entry.snapshot.model
       if (!entry.snapshot.model && entry.refreshes.size === 0) {
         publish(entry, { model: null, status: 'error', settled: true })
@@ -756,9 +812,13 @@ export function readPortfolioSnapshot(
       return entry.snapshot.model
     })
     .finally(() => {
+      unsubscribeWallet()
+      unsubscribeSettings()
       if (entry.read === operation) entry.read = undefined
     })
   entry.read = operation
+  const unsubscribeWallet = useWalletStore.subscribe(invalidate)
+  const unsubscribeSettings = useSettingsStore.subscribe(invalidate)
   return operation
 }
 

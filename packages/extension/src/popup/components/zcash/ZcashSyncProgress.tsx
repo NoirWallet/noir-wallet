@@ -12,7 +12,6 @@ export interface ZcashSyncProgressState {
 interface ZcashSyncProgressProps extends ZcashSyncProgressState {
   readonly className?: string
   readonly showLabel?: boolean
-  readonly paused?: boolean
 }
 
 function formatSyncHeight(height: number): string {
@@ -34,11 +33,10 @@ export function ZcashSyncProgress({
   latestHeight,
   etaMs,
   className,
-  showLabel = false,
-  paused = false
+  showLabel = false
 }: ZcashSyncProgressProps) {
-  const percent = latestHeight > 0 && (paused || syncProgress > 0) ? `${syncProgress}%` : null
-  const statusLabel = paused ? 'Zcash sync paused' : 'Zcash Syncing'
+  const percent = latestHeight > 0 && syncProgress > 0 ? `${syncProgress}%` : null
+  const statusLabel = 'Zcash Syncing'
   const progressLabel = percent ?? 'Syncing'
   const badgeLabel = showLabel ? [statusLabel, percent].filter(Boolean).join(' · ') : progressLabel
 
@@ -50,34 +48,26 @@ export function ZcashSyncProgress({
           <span className="font-mono text-[10px] opacity-80">
             Height: {formatSyncHeight(currentHeight)} / {formatSyncHeight(latestHeight)}
           </span>
-          {!paused && (
-            <span className="font-mono text-[10px] opacity-80">
-              ETA:{' '}
-              {etaMs != null && etaMs > 0
-                ? formatEta(etaMs)
-                : latestHeight > 0 && currentHeight >= latestHeight
-                  ? 'Finishing'
-                  : '—'}
-            </span>
-          )}
+          <span className="font-mono text-[10px] opacity-80">
+            ETA:{' '}
+            {etaMs != null && etaMs > 0
+              ? formatEta(etaMs)
+              : latestHeight > 0 && currentHeight >= latestHeight
+                ? 'Finishing'
+                : '—'}
+          </span>
         </div>
       }
     >
       <div
         role="status"
-        aria-label={`${paused ? statusLabel : 'Zcash sync progress'}: ${progressLabel}`}
+        aria-label={`Zcash sync progress: ${progressLabel}`}
         className={cn(
-          'flex h-5 items-center gap-1 rounded-full px-2 font-mono text-[10px]',
-          paused ? 'bg-muted/10 text-muted' : 'bg-primary/10 text-primary',
+          'flex h-5 items-center gap-1 rounded-full bg-primary/10 px-2 font-mono text-[10px] text-primary',
           className
         )}
       >
-        <Icon
-          icon={paused ? 'lucide:pause' : 'lucide:refresh-cw'}
-          width={10}
-          height={10}
-          className={paused ? undefined : 'animate-spin'}
-        />
+        <Icon icon="lucide:refresh-cw" width={10} height={10} className="animate-spin" />
         <span>{badgeLabel}</span>
       </div>
     </Tooltip>

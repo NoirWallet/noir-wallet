@@ -3,6 +3,8 @@ import { readFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { test } from 'node:test'
 import { isAccountNetworkEnabled } from '../../../src/core/wallet/account-network-selection.ts'
+import { waitForSharedPromise } from '../../../src/lib/async-utils.ts'
+import { isRecoverableSyncJournal } from '../../../src/lib/indexed-db-quarantine.ts'
 
 const require = createRequire(import.meta.url)
 const typescript = require('typescript')
@@ -20,7 +22,10 @@ const { outputText } = typescript.transpileModule(
 function loadScheduler(dependencies) {
   const module = { exports: {} }
   new Function('require', 'module', 'exports', outputText)(
-    specifier => dependencies[specifier] ?? {},
+    specifier =>
+      specifier === '@/lib/async-utils'
+        ? { waitForSharedPromise }
+        : (dependencies[specifier] ?? {}),
     module,
     module.exports
   )
@@ -36,6 +41,7 @@ function createSchedulerHarness({ storedSyncState } = {}) {
   const runtime = {
     getNetwork: () => 'mainnet',
     getWalletScannedHeight: () => 20,
+    canRecoverSyncJournal: isRecoverableSyncJournal,
     hasTransactionHistoryRefreshFailure: () => false,
     isWalletSyncing: () => false,
     finishSyncPreflight: () => {},
@@ -48,7 +54,10 @@ function createSchedulerHarness({ storedSyncState } = {}) {
   const dependencies = {
     './zcash-wallet-runtime': { backgroundZcashWalletRuntime: runtime },
     '@/lib/logger': { logger: { warn: () => {} } },
-    '@/lib/indexed-db': { getWalletPersistenceQuarantine: async () => quarantine },
+    '@/lib/indexed-db': {
+      getWalletPersistenceQuarantine: async () => quarantine,
+      hasWalletDb: async () => false
+    },
     '@/store/wallet-store': {
       prepareWalletStoreForUse: async () => {},
       useWalletStore: {
@@ -190,7 +199,11 @@ test('a wallet with Zcash disabled cannot start foreground or transaction catch-
 
 test('quarantined wallet stays idle until explicit recovery removes its marker', async () => {
   const harness = createSchedulerHarness()
-  harness.setQuarantine({ snapshotQuarantined: false, journalQuarantined: true })
+  harness.setQuarantine({
+    snapshotQuarantined: false,
+    journalQuarantined: true,
+    reasons: ['journal-without-snapshot']
+  })
 
   await harness.scheduler.run()
   await harness.scheduler.run()
@@ -208,7 +221,25 @@ test('quarantined wallet stays idle until explicit recovery removes its marker',
   assert.equal(harness.getInitializationCount(), 1)
 })
 
-test('settlement for a different height is queued behind an active scan and account operations', async () => {
+test('a replay-only quarantine reaches normal sync initialization without requesting Restore', async () => {
+  const harness = createSchedulerHarness()
+  harness.setSessionActive(false)
+  harness.setQuarantine({
+    snapshotQuarantined: false,
+    journalQuarantined: true,
+    reasons: ['journal-replay-failed']
+  })
+
+  await harness.scheduler.run()
+
+  assert.equal(harness.getInitializationCount(), 1)
+  assert.equal(
+    harness.syncStates.some(state => state.syncReason === 'wallet_state_error'),
+    false
+  )
+})
+
+test('settlement waits for broadcast catch-up and account operations', async () => {
   const { scheduler } = createSchedulerHarness()
   let startFirstScan
   let finishFirstScan
@@ -235,21 +266,18 @@ test('settlement for a different height is queued behind an active scan and acco
     return 'completed'
   }
 
-  const first = scheduler.runTransactionCatchUp('mainnet', 'wallet-a', 'account-a', 19)
+  const first = scheduler.runTransactionCatchUp('mainnet', 'wallet-a', 'account-a')
   await firstStarted
-  const duplicate = scheduler.runTransactionCatchUp('mainnet', 'wallet-a', 'account-a', 19)
-  const second = scheduler.runTransactionCatchUp('mainnet', 'wallet-a', 'account-a', 21)
+  const duplicate = scheduler.runTransactionCatchUp('mainnet', 'wallet-a', 'account-a')
+  const second = scheduler.runTransactionSettlement('mainnet', 'wallet-a', 'account-a', 21)
   scheduler.pauseForTx()
   finishFirstScan()
   assert.deepEqual(await Promise.all([first, duplicate]), ['completed', 'completed'])
-  assert.deepEqual(scannedTargets, [19])
+  assert.deepEqual(scannedTargets, [undefined])
   scheduler.resumeAfterTx()
   assert.equal(await second, 'partial')
-  assert.deepEqual(scannedTargets, [19, 21])
-  assert.equal(
-    await scheduler.runTransactionCatchUp('testnet', 'wallet-a', 'account-a', 19),
-    'skipped'
-  )
+  assert.deepEqual(scannedTargets, [undefined, 21])
+  assert.equal(await scheduler.runTransactionCatchUp('testnet', 'wallet-a', 'account-a'), 'skipped')
 })
 
 test('sync snapshot reads the current background balance for the requested account and network', () => {
@@ -366,11 +394,7 @@ function createPauseScheduler(overrides = {}) {
       hasPendingZcashTxForWallet: overrides.hasPendingZcashTxForWallet ?? (async () => false)
     },
     '@/core/zcash/wallet-core': { isRetryableWalletRpcError: () => false },
-    '@/lib/errors': { isRpcEndpointError: overrides.isRpcEndpointError ?? (() => false) },
-    '@/infrastructure/chains/rpc-failover': {
-      recordRpcFailure: overrides.recordRpcFailure ?? (async () => null),
-      recordRpcSuccess: overrides.recordRpcSuccess ?? (async () => null)
-    }
+    '@/lib/errors': { isRpcEndpointError: overrides.isRpcEndpointError ?? (() => false) }
   })
 }
 
@@ -413,6 +437,80 @@ test('a transaction pause signals the recovery step and holds its retry until th
   scheduler.resumeAfterTx()
   await retry
   assert.equal(retryStarted, true)
+})
+
+test('automatic settlement waits for foreground sync, yields to new foreground work, and coalesces wallet scans', async () => {
+  const firstForeground = deferred()
+  const finishForeground = deferred()
+  const firstSettlement = deferred()
+  const scans = []
+  const scheduler = createPauseScheduler({
+    runtime: {
+      getWalletScannedHeight: () => 20,
+      syncBlocks: async (_isAborted, walletId, _accountId, { signal, priority, maxDurationMs }) => {
+        scans.push(walletId)
+        if (scans.length === 1) {
+          firstForeground.resolve(signal)
+          await finishForeground.promise
+        } else if (scans.length === 2) {
+          assert.equal(priority, 'background')
+          assert.ok(maxDurationMs > 0)
+          firstSettlement.resolve(signal)
+          await new Promise(resolve => signal.addEventListener('abort', resolve, { once: true }))
+          return { status: 'completed' }
+        }
+        return { status: 'completed' }
+      }
+    }
+  })
+
+  scheduler.onRequestSync()
+  const foregroundSignal = await firstForeground.promise
+  const settle = height =>
+    scheduler.runTransactionSettlement('testnet', 'wallet-other', 'other-account', height)
+  const first = settle(19)
+  const duplicate = settle(21)
+  assert.equal(foregroundSignal.aborted, false)
+  assert.deepEqual(scans, ['wallet'])
+
+  finishForeground.resolve()
+  const settlementSignal = await firstSettlement.promise
+  scheduler.onRequestSync()
+  assert.equal(settlementSignal.aborted, true)
+  assert.deepEqual(await Promise.all([first, duplicate]), ['aborted', 'aborted'])
+  assert.deepEqual(await Promise.all([settle(19), settle(21)]), ['completed', 'partial'])
+  assert.deepEqual(scans, ['wallet', 'wallet-other', 'wallet', 'wallet-other'])
+})
+
+test('pausing a settlement releases readiness wait without starting a scan on a late reply', async () => {
+  const entered = deferred()
+  const ready = deferred()
+  let scans = 0
+  const scheduler = createPauseScheduler({
+    runtime: {
+      waitForWalletReady: () => {
+        entered.resolve()
+        return ready.promise
+      },
+      syncBlocks: async () => {
+        scans++
+        return { status: 'completed' }
+      }
+    }
+  })
+  const task = scheduler.runTransactionSettlement('testnet', 'wallet-other', 'other-account', 20)
+  await entered.promise
+  scheduler.pauseForTx()
+  try {
+    assert.ok(await scheduler.waitForActiveSyncIdle(500))
+    assert.equal(await task, 'skipped')
+    ready.resolve(true)
+    await new Promise(resolve => setImmediate(resolve))
+    assert.equal(scans, 0)
+  } finally {
+    ready.resolve(true)
+    scheduler.resumeAfterTx()
+  }
 })
 
 test('a paused partial scan releases its wallet without waiting for history I/O', async () => {
@@ -577,10 +675,9 @@ test('wallet abort signals are scoped and idle waits for the unfinished scan', a
 })
 
 for (const failure of ['outcome', 'throw']) {
-  test(`a paused ${failure} skips RPC failover after the scan settles`, async () => {
+  test(`a paused scan releases its lane after a network failure (${failure})`, async () => {
     const started = deferred()
     const done = deferred()
-    let failoverCalls = 0
     const scheduler = createPauseScheduler({
       runtime: {
         getNetwork: () => 'mainnet',
@@ -588,14 +685,10 @@ for (const failure of ['outcome', 'throw']) {
           started.resolve()
           await done.promise
           if (failure === 'throw') throw new Error('gRPC transport error')
-          return { status: 'failed', reason: 'network_error', rpcFailureCount: 1 }
+          return { status: 'failed', reason: 'network_error' }
         }
       },
-      isRpcEndpointError: error => String(error).includes('gRPC'),
-      recordRpcFailure: async () => {
-        failoverCalls++
-        return null
-      }
+      isRpcEndpointError: error => String(error).includes('gRPC')
     })
     const task = scheduler.runSyncForWallet('wallet', 'account')
     await started.promise
@@ -604,132 +697,11 @@ for (const failure of ['outcome', 'throw']) {
     assert.equal(await scheduler.waitForWalletSyncIdle('wallet', 20), false)
     done.resolve()
     assert.equal(await task, 'failed')
-    assert.equal(failoverCalls, 0)
     assert.equal(await scheduler.waitForWalletSyncIdle('wallet', 100), true)
     scheduler.scheduleRun = () => {}
     scheduler.resumeAfterTx()
   })
 }
-
-for (const transitionSource of ['failure', 'success']) {
-  test(`a ${transitionSource} transition recorded during pause reloads before the next scan`, async () => {
-    const recordStarted = deferred()
-    const finishRecord = deferred()
-    const events = []
-    const reason = transitionSource === 'failure' ? 'failover' : 'recovery'
-    const scheduler = createPauseScheduler({
-      runtime: {
-        getNetwork: () => 'mainnet',
-        syncBlocks: async () =>
-          transitionSource === 'failure'
-            ? { status: 'failed', reason: 'network_error', rpcFailureCount: 1 }
-            : { status: 'completed' },
-        applyAutomaticRpcEndpointChange: async appliedReason => {
-          events.push(`reload:${appliedReason}`)
-        }
-      },
-      recordRpcFailure: async () => {
-        recordStarted.resolve()
-        await finishRecord.promise
-        return { reason }
-      },
-      recordRpcSuccess: async () => {
-        recordStarted.resolve()
-        await finishRecord.promise
-        return { reason }
-      }
-    })
-    const task = scheduler.runSyncForWallet('wallet', 'account')
-    await recordStarted.promise
-    scheduler.pauseForTx()
-    scheduler.abortSync('wallet')
-    finishRecord.resolve()
-    await task
-    assert.deepEqual(events, [])
-    assert.equal(await scheduler.waitForWalletSyncIdle('wallet', 100), true)
-    assert.equal(await scheduler.runSyncForWallet('wallet', 'account'), 'skipped')
-
-    globalThis.chrome = { alarms: { create: () => {}, clear: () => {} } }
-    scheduler.runSyncForWallet = async () => {
-      events.push('sync')
-      return 'skipped'
-    }
-    scheduler.onRequestSync()
-    let resumedRun
-    scheduler.scheduleRun = () => {
-      resumedRun = scheduler.run()
-    }
-    scheduler.resumeAfterTx()
-    await resumedRun
-    assert.deepEqual(events, [`reload:${reason}`, 'sync'])
-  })
-}
-
-test('a deferred mainnet reload is discarded after network mode changes', async () => {
-  const recordStarted = deferred()
-  const finishRecord = deferred()
-  let network = 'mainnet'
-  let reloads = 0
-  const scheduler = createPauseScheduler({
-    runtime: {
-      getNetwork: () => network,
-      syncBlocks: async () => ({ status: 'failed', reason: 'network_error', rpcFailureCount: 1 }),
-      applyAutomaticRpcEndpointChange: async () => reloads++
-    },
-    recordRpcFailure: async () => {
-      recordStarted.resolve()
-      await finishRecord.promise
-      return { reason: 'failover' }
-    }
-  })
-  const task = scheduler.runSyncForWallet('wallet', 'account')
-  await recordStarted.promise
-  scheduler.pauseForTx()
-  scheduler.abortSync('wallet')
-  network = 'testnet'
-  finishRecord.resolve()
-  assert.equal(await task, 'failed')
-
-  globalThis.chrome = { alarms: { create: () => {}, clear: () => {} } }
-  let scans = 0
-  scheduler.runSyncForWallet = async () => {
-    scans++
-    return 'skipped'
-  }
-  scheduler.onRequestSync()
-  let resumedRun
-  scheduler.scheduleRun = () => {
-    resumedRun = scheduler.run()
-  }
-  scheduler.resumeAfterTx()
-  await resumedRun
-  assert.equal(reloads, 0)
-  assert.equal(scans, 1)
-})
-
-test('a reload already started before pause still blocks sync idle', async () => {
-  const reloadStarted = deferred()
-  const finishReload = deferred()
-  const scheduler = createPauseScheduler({
-    runtime: {
-      getNetwork: () => 'mainnet',
-      syncBlocks: async () => ({ status: 'failed', reason: 'network_error', rpcFailureCount: 1 }),
-      applyAutomaticRpcEndpointChange: async () => {
-        reloadStarted.resolve()
-        await finishReload.promise
-      }
-    },
-    recordRpcFailure: async () => ({ reason: 'failover' })
-  })
-  const task = scheduler.runSyncForWallet('wallet', 'account')
-  await reloadStarted.promise
-  scheduler.pauseForTx()
-  scheduler.abortSync('wallet')
-  assert.equal(await scheduler.waitForWalletSyncIdle('wallet', 20), false)
-  finishReload.resolve()
-  assert.equal(await task, 'failed')
-  assert.equal(await scheduler.waitForWalletSyncIdle('wallet', 100), true)
-})
 
 test('an already paused scan preserves its abort marker and never starts recovery', async () => {
   let abortClears = 0

@@ -16,6 +16,7 @@ import { mergeTransactionsWithWasmHistory } from '../../../src/core/wallet/trans
 import { ActivityCoordinator } from '../../../src/infrastructure/activity/index.ts'
 import { createEvmTransferGraph } from '../../../src/infrastructure/chains/evm/index.ts'
 import { InMemoryTransactionRepository } from '../../../src/infrastructure/persistence/repositories/index.ts'
+import { resolveScopedZcashActivityTransaction } from '../../../src/popup/services/zcash-activity-detail.ts'
 
 const chains = createEvmBitcoinChainRegistry('mainnet')
 const assets = createAssetRegistry(chains, getBundledEvmAssetDefinitions('mainnet'))
@@ -172,6 +173,42 @@ test.describe('Activity coordinator', () => {
     expect(loadedScopes).toEqual([scope])
   })
 
+  test('keeps readable history and recovers legacy amounts alongside invalid records', async () => {
+    const legacy = zcashTransaction({
+      id: 'zcash-v1:legacy',
+      txHash: 'legacy',
+      amount: '1e-8',
+      memo: 'Fixture memo'
+    })
+    const transactions = [
+      null,
+      zcashTransaction({ id: 'zcash-v1:invalid', txHash: 'invalid', timestamp: -1 }),
+      legacy,
+      zcashTransaction()
+    ]
+    const coordinator = new ActivityCoordinator({
+      storageRepository: storage(),
+      transactionRepository: new InMemoryTransactionRepository(),
+      loadZcashTransactions: async () => transactions
+    })
+
+    const model = await coordinator.readActive({ includeSupplemental: false })
+    expect(model).toMatchObject({
+      scope,
+      items: [
+        { id: 'zcash-v1:activity', snapshot: { primaryAmount: { amountRaw: '50000000' } } },
+        { id: 'zcash-v1:legacy', snapshot: { primaryAmount: { amountRaw: '1' } } }
+      ]
+    })
+    expect(
+      resolveScopedZcashActivityTransaction(model.items[1], transactions, {
+        walletId: scope.keyDomainId,
+        accountId: scope.accountId,
+        network: 'mainnet'
+      })?.memo
+    ).toBe(legacy.memo)
+  })
+
   test('projects confirmed Zcash destination receipts into the matching transfer only', async () => {
     const destinationHash = 'b'.repeat(64)
     const destinationAsset = 'bip122:00040fe8ec8471911baa1db1266ea15d/slip44:133'
@@ -291,7 +328,7 @@ test.describe('Activity coordinator', () => {
       id: `rpc_treceive_${unshield.txHash}`,
       type: 'receive',
       fromType: 'transparent',
-      amount: '0.49',
+      amount: '4.9e-1',
       confirmations: 5,
       timestamp: unshield.timestamp - 1
     })
