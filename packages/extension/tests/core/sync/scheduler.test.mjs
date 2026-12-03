@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { test } from 'node:test'
 import { isAccountNetworkEnabled } from '../../../src/core/wallet/account-network-selection.ts'
+import { waitForSharedPromise } from '../../../src/lib/async-utils.ts'
 import { isRecoverableSyncJournal } from '../../../src/lib/indexed-db-quarantine.ts'
 
 const require = createRequire(import.meta.url)
@@ -21,7 +22,10 @@ const { outputText } = typescript.transpileModule(
 function loadScheduler(dependencies) {
   const module = { exports: {} }
   new Function('require', 'module', 'exports', outputText)(
-    specifier => dependencies[specifier] ?? {},
+    specifier =>
+      specifier === '@/lib/async-utils'
+        ? { waitForSharedPromise }
+        : (dependencies[specifier] ?? {}),
     module,
     module.exports
   )
@@ -453,7 +457,7 @@ test('automatic settlement waits for foreground sync, yields to new foreground w
           assert.ok(maxDurationMs > 0)
           firstSettlement.resolve(signal)
           await new Promise(resolve => signal.addEventListener('abort', resolve, { once: true }))
-          return { status: 'aborted' }
+          return { status: 'completed' }
         }
         return { status: 'completed' }
       }
@@ -476,6 +480,37 @@ test('automatic settlement waits for foreground sync, yields to new foreground w
   assert.deepEqual(await Promise.all([first, duplicate]), ['aborted', 'aborted'])
   assert.deepEqual(await Promise.all([settle(19), settle(21)]), ['completed', 'partial'])
   assert.deepEqual(scans, ['wallet', 'wallet-other', 'wallet', 'wallet-other'])
+})
+
+test('pausing a settlement releases readiness wait without starting a scan on a late reply', async () => {
+  const entered = deferred()
+  const ready = deferred()
+  let scans = 0
+  const scheduler = createPauseScheduler({
+    runtime: {
+      waitForWalletReady: () => {
+        entered.resolve()
+        return ready.promise
+      },
+      syncBlocks: async () => {
+        scans++
+        return { status: 'completed' }
+      }
+    }
+  })
+  const task = scheduler.runTransactionSettlement('testnet', 'wallet-other', 'other-account', 20)
+  await entered.promise
+  scheduler.pauseForTx()
+  try {
+    assert.ok(await scheduler.waitForActiveSyncIdle(500))
+    assert.equal(await task, 'skipped')
+    ready.resolve(true)
+    await new Promise(resolve => setImmediate(resolve))
+    assert.equal(scans, 0)
+  } finally {
+    ready.resolve(true)
+    scheduler.resumeAfterTx()
+  }
 })
 
 test('a paused partial scan releases its wallet without waiting for history I/O', async () => {

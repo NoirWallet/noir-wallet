@@ -5,6 +5,7 @@ import { logger } from '@/lib/logger'
 import { syncJobStore } from '@/lib/sync-job-store'
 import { getWalletPersistenceQuarantine, hasWalletDb } from '@/lib/indexed-db'
 import { clearSyncAbort, signalSyncAbort } from '@/lib/sync-abort'
+import { waitForSharedPromise } from '@/lib/async-utils'
 import { isRetryableWalletRpcError } from '@/core/zcash/wallet-core'
 import { getWorkerClient } from '@/core/worker/client'
 import { WALLET_CONFIG } from '@/config/wallet'
@@ -794,7 +795,7 @@ export class SyncScheduler {
           if (signal.aborted || !canSettle() || (await this.blockQuarantinedSync(walletId)))
             return 'skipped' as const
           if (signal.aborted || !canSettle()) return 'skipped' as const
-          return this.runSyncForWallet(
+          const status = await this.runSyncForWallet(
             walletId,
             accountId,
             walletId !== this.getForegroundWalletId(),
@@ -803,6 +804,7 @@ export class SyncScheduler {
             requiredHeight,
             signal
           )
+          return signal.aborted && status === 'completed' ? 'aborted' : status
         },
         true
       ).finally(() => this.settlementCatchUps.delete(key))
@@ -887,10 +889,16 @@ export class SyncScheduler {
       )
       if (this.yieldToTxPause(routine) || signal.aborted) return 'skipped'
 
-      const ready = await backgroundZcashWalletRuntime.waitForWalletReady(
-        walletId,
-        WALLET_CONFIG.SYNC.INIT_READY_TIMEOUT_MS
-      )
+      const ready = await waitForSharedPromise(
+        backgroundZcashWalletRuntime.waitForWalletReady(
+          walletId,
+          WALLET_CONFIG.SYNC.INIT_READY_TIMEOUT_MS
+        ),
+        signal
+      ).catch(error => {
+        if (signal.aborted) return false
+        throw error
+      })
       if (this.yieldToTxPause(routine) || signal.aborted) return 'skipped'
       if (!ready) {
         logger.warn('Sync skipped: wallet WASM not ready', walletId, accountId)
@@ -899,7 +907,7 @@ export class SyncScheduler {
 
       const syncKey = getWalletSyncKey(walletId)
       const pendingOnChainTx = !routine && (await hasPendingZcashTxForWallet(walletId))
-      if (this.yieldToTxPause(routine)) return 'skipped'
+      if (this.yieldToTxPause(routine) || signal.aborted) return 'skipped'
       const syncResult = await backgroundZcashWalletRuntime.syncBlocks(
         () => signal.aborted || this.syncAbortFlags.get(syncKey) === true,
         walletId,

@@ -199,22 +199,28 @@ function requestZcashBalance(
   showLoading = false
 ): Promise<void> {
   const scope = `${network}:${walletId}:${accountId}`
+  const isActive = () => {
+    const current = useWalletStore.getState()
+    return (
+      current.currentNetwork === network &&
+      current.currentWalletId === walletId &&
+      current.currentAccountId === accountId
+    )
+  }
+  if (!isActive()) return Promise.resolve()
   const existing = balanceReads.get(scope)
   if (existing) return existing
   const pushRevision = balancePushRevisions.get(scope) ?? 0
   const syncRevision = syncPushRevisions.get(scope) ?? 0
-  if (showLoading || balanceReadState.scope !== scope) setBalanceReadState(scope, 'loading')
-  if (showLoading || syncReadState.scope !== scope) setSyncReadState(scope, 'loading')
+  const isCurrent = (): boolean => balanceReads.get(scope) === request && isActive()
+  const release = () => {
+    unsubscribe()
+    if (balanceReads.get(scope) === request) balanceReads.delete(scope)
+  }
   const request = chrome.runtime
     .sendMessage({ type: 'GET_SYNC_STATE', walletId, accountId })
     .then((snapshot: Partial<SyncStateSnapshot>) => {
-      const current = useWalletStore.getState()
-      if (
-        current.currentNetwork !== network ||
-        current.currentWalletId !== walletId ||
-        current.currentAccountId !== accountId
-      )
-        return
+      if (!isCurrent()) return
       if ((syncPushRevisions.get(scope) ?? 0) === syncRevision) {
         if (
           snapshot.accountId !== accountId ||
@@ -223,7 +229,7 @@ function requestZcashBalance(
         )
           setSyncReadState(scope, 'error')
       }
-      if ((balancePushRevisions.get(scope) ?? 0) !== pushRevision) return
+      if (!isCurrent() || (balancePushRevisions.get(scope) ?? 0) !== pushRevision) return
       if (
         snapshot.network !== network ||
         snapshot.walletId !== walletId ||
@@ -238,6 +244,7 @@ function requestZcashBalance(
       setBalanceReadState(scope, 'available')
     })
     .catch(() => {
+      if (!isCurrent()) return
       if ((syncPushRevisions.get(scope) ?? 0) === syncRevision && syncReadState.scope === scope)
         setSyncReadState(scope, 'error')
       if (
@@ -247,8 +254,14 @@ function requestZcashBalance(
       )
         setBalanceReadState(scope, 'error')
     })
-    .finally(() => balanceReads.delete(scope))
+    .finally(release)
   balanceReads.set(scope, request)
+  const unsubscribe = useWalletStore.subscribe(() => {
+    if (!isActive()) release()
+  })
+  if (showLoading || balanceReadState.scope !== scope) setBalanceReadState(scope, 'loading')
+  if (isCurrent() && (showLoading || syncReadState.scope !== scope))
+    setSyncReadState(scope, 'loading')
   return request
 }
 

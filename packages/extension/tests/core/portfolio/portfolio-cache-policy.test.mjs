@@ -235,6 +235,116 @@ test('atomically validates protocol EVM Tokens with the Portfolio model', async 
 
 const emptyStorage = { get: async () => ({}) }
 
+test('isolates Zcash snapshot reads across account switches and keeps newer pushes', async t => {
+  const previousChrome = globalThis.chrome
+  const listeners = new Set()
+  const replies = []
+  const extensionId = 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa'
+  globalThis.chrome = {
+    storage: { local: emptyStorage, session: emptyStorage },
+    runtime: {
+      id: extensionId,
+      onMessage: {
+        addListener: listener => listeners.add(listener),
+        removeListener: listener => listeners.delete(listener)
+      },
+      sendMessage(message) {
+        expect(message.type).toBe('GET_SYNC_STATE')
+        const reply = Promise.withResolvers()
+        replies.push(reply)
+        return reply.promise
+      }
+    }
+  }
+  const { useWalletStore } = await import('../../../src/store/wallet-store.ts')
+  const { useAccountDataStore } = await import('../../../src/store/account-data-store.ts')
+  const store = await import('../../../src/store/balance/index.ts')
+  const previousWallet = useWalletStore.getState()
+  const previousAccountData = useAccountDataStore.getState()
+  const walletStorage = useWalletStore.persist.getOptions().storage
+  const accountDataStorage = useAccountDataStore.persist.getOptions().storage
+  const storage = { getItem: () => null, setItem: () => {}, removeItem: () => {} }
+  useWalletStore.persist.setOptions({ storage })
+  useAccountDataStore.persist.setOptions({ storage })
+  t.after(() => {
+    useWalletStore.setState(previousWallet)
+    useAccountDataStore.setState(previousAccountData)
+    useWalletStore.persist.setOptions({ storage: walletStorage })
+    useAccountDataStore.persist.setOptions({ storage: accountDataStorage })
+    if (previousChrome === undefined) delete globalThis.chrome
+    else globalThis.chrome = previousChrome
+  })
+
+  const network = previousWallet.currentNetwork
+  const accountId = 'zcash-account'
+  const sender = {
+    id: extensionId,
+    url: `chrome-extension://${extensionId}/service-worker-loader.js`
+  }
+  for (const oldReplyFails of [false, true]) {
+    const walletId = oldReplyFails ? 'zcash-wallet-rejected' : 'zcash-wallet-resolved'
+    const scope = { network, walletId, accountId }
+    const { setCurrentAccount } = useWalletStore.getState()
+    const read = () => store.retryZcashBalanceRead(network, walletId, accountId)
+    setCurrentAccount(walletId, accountId)
+    const firstReply = replies.length
+    const unwatch = store.watchZcashBalance(network, walletId, accountId)
+    try {
+      const oldRead = read()
+      expect(replies).toHaveLength(firstReply + 1)
+      setCurrentAccount(walletId, 'other-account')
+      setCurrentAccount(walletId, accountId)
+      const currentRead = read()
+      expect(replies).toHaveLength(firstReply + 2)
+
+      if (oldReplyFails) {
+        replies[firstReply].reject(new Error('Old read failed'))
+        await oldRead
+        expect(store.getZcashSyncStatus().status).toBe('loading')
+        expect(store.getZcashBalanceStatus().status).toBe('loading')
+        expect(read()).toBe(currentRead)
+      }
+
+      const push = oldReplyFails
+        ? { balance: { total: '3' } }
+        : { isSyncing: false, currentHeight: 100 }
+      for (const listener of listeners)
+        listener({ type: 'SYNC_PROGRESS', ...scope, ...push }, sender)
+      replies[firstReply + 1].resolve({
+        ...scope,
+        isSyncing: true,
+        currentHeight: 90,
+        balance: { total: '2' }
+      })
+      await currentRead
+
+      if (!oldReplyFails) {
+        replies[firstReply].resolve({
+          ...scope,
+          isSyncing: true,
+          currentHeight: 10,
+          balance: { total: '1' }
+        })
+        await oldRead
+      }
+      expect(store.readZcashBalance(network, walletId, accountId)?.total).toBe(
+        oldReplyFails ? '3' : '2'
+      )
+      expect(
+        useAccountDataStore.getState().getWalletSyncState(network, walletId).currentHeight
+      ).toBe(oldReplyFails ? 90 : 100)
+
+      const nextRead = read()
+      expect(replies).toHaveLength(firstReply + 3)
+      replies[firstReply + 2].resolve({ ...scope, isSyncing: false, balance: { total: '4' } })
+      await nextRead
+      expect(store.readZcashBalance(network, walletId, accountId)?.total).toBe('4')
+    } finally {
+      unwatch()
+    }
+  }
+})
+
 async function registerScope(walletId, accountId) {
   const [store, { useSettingsStore }, { useWalletStore }] = await Promise.all([
     import('../../../src/store/balance/index.ts'),

@@ -6206,21 +6206,24 @@ const handleRuntimeMessage: Parameters<typeof chrome.runtime.onMessage.addListen
     }
     Promise.resolve()
       .then(async () => {
-        if (!message.walletId || !message.accountId) return
+        if (!message.walletId || !message.accountId) return handleAccountSwitched()
         await accountContextTransition.invalidateExcept({
           walletId: message.walletId,
           accountId: message.accountId
         })
         await switchActiveAccountPersistently(message.walletId, message.accountId)
+        const assertCurrent = captureAccountSwitchCompletion(message.walletId, message.accountId)
         if (!backgroundZcashWalletRuntime.isLocked()) {
           await backgroundZcashWalletRuntime.ensureWalletCoreAccount(
             message.walletId,
             message.accountId
           )
         }
+        assertCurrent()
         syncScheduler.onAccountSwitched(message.walletId)
+        await handleAccountSwitched()
+        assertCurrent()
       })
-      .then(() => handleAccountSwitched())
       .then(() => sendResponse({ success: true }))
       .catch(error => sendResponse({ error: error.message }))
     return true
@@ -7719,6 +7722,15 @@ function createZcashRecoveryScope(walletId: string, accountId: string) {
   }
 }
 
+function captureAccountSwitchCompletion(walletId: string, accountId: string): () => void {
+  const { isCurrent } = createZcashRecoveryScope(walletId, accountId)
+  const assertCurrent = () => {
+    if (!isCurrent()) throw new Error('Account switch was superseded. Please try again.')
+  }
+  assertCurrent()
+  return assertCurrent
+}
+
 async function handleResyncZcashWallet(
   scope: ReturnType<typeof createZcashRecoveryScope>,
   birthdayHeight: number
@@ -7745,7 +7757,7 @@ async function handleSwitchWalletAccount(walletId: string, accountId: string) {
 
     await rehydrateWalletStore()
     await backgroundZcashWalletRuntime.initialize()
-    if (!(await credentialSession.hasUnlockSession())) {
+    if (!(await credentialSession.hasUnlockSession()) || walletLockCleanupPending) {
       if (!backgroundZcashWalletRuntime.isLocked()) await backgroundZcashWalletRuntime.lock()
       throw new Error('Wallet is locked. Please unlock and try again.')
     }
@@ -7771,6 +7783,7 @@ async function handleSwitchWalletAccount(walletId: string, accountId: string) {
       throw new Error('Wallet credential is not available in the active session')
     }
     const selection = await switchActiveAccountPersistently(walletId, accountId)
+    const assertCurrent = captureAccountSwitchCompletion(walletId, accountId)
     pendingRequestsManager.cancelExceptContext(walletId, accountId)
     if (restoreFromSession) {
       if (!(await backgroundZcashWalletRuntime.restoreFromCredentialSession(walletId, accountId))) {
@@ -7779,8 +7792,10 @@ async function handleSwitchWalletAccount(walletId: string, accountId: string) {
     } else {
       await backgroundZcashWalletRuntime.ensureWalletCoreAccount(walletId, accountId)
     }
+    assertCurrent()
     syncScheduler.onAccountSwitched(walletId)
     await handleAccountSwitched()
+    assertCurrent()
     return { selectionStatus: selection.status, generationId: selection.generationId }
   })
 }
