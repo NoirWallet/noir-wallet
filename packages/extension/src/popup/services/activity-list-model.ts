@@ -1,7 +1,10 @@
 import { getActivityAssetEffects, type ActivityItem, type ActivityReadModel } from '@/core/activity'
 import { getZcashChainId, parseAssetId } from '@/core/chains/registry'
 import { resolveActivityChainId } from '@/core/activity/activity-chain'
-import { getActivityBalanceDomains, resolveActivityReceipts } from './activity-balance-route'
+import {
+  getActivityBalanceDomains,
+  getConfidentialProtocolReceipts
+} from './activity-balance-route'
 
 const ZCASH_CHAIN_IDS = new Set([getZcashChainId('mainnet'), getZcashChainId('testnet')])
 
@@ -73,7 +76,6 @@ export function filterActivityItems(input: {
   readonly confidentialIntentsOnly?: boolean
   readonly includeAllConfidentialChains?: boolean
   readonly shieldProvider?: 'near-confidential' | 'zcash-shield'
-  readonly executionAddressModes?: ReadonlyMap<string, 'Public' | 'Confidential'>
 }): readonly ActivityItem[] {
   const selectedChainIdSet = new Set(input.selectedChainIds)
   let requestedAssetChainId: string | undefined
@@ -91,10 +93,8 @@ export function filterActivityItems(input: {
       : input.accountMode === 'private'
         ? 'private'
         : 'public')
-  const receipts = domain
-    ? resolveActivityReceipts(input.items, domain, input.executionAddressModes)
-    : undefined
-  const items = input.items.concat(receipts?.projected ?? [])
+  const protocolReceipts = domain === 'shield' ? getConfidentialProtocolReceipts(input.items) : []
+  const items = protocolReceipts.length ? input.items.concat(protocolReceipts) : input.items
   const visible = items.filter(item => {
     if (domain && !getActivityBalanceDomains(item).includes(domain)) return false
     if (input.status && input.status !== 'all' && getActivityFilterStatus(item) !== input.status) {
@@ -139,12 +139,8 @@ export function filterActivityItems(input: {
       originMatchesAsset
     )
   })
-  if (receipts?.projected.length) visible.sort((left, right) => right.createdAt - left.createdAt)
-  return receipts?.depositReceiptIds.size
-    ? visible.map(item =>
-        receipts.depositReceiptIds.has(item.id) ? { ...item, incognitoDeposit: true } : item
-      )
-    : visible
+  if (protocolReceipts.length) visible.sort((left, right) => right.createdAt - left.createdAt)
+  return visible
 }
 
 function activityDateLabel(timestamp: number, now: number): string {

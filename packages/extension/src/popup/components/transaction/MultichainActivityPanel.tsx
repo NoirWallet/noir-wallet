@@ -470,8 +470,7 @@ export function MultichainActivityPanel({
         confidentialIntentsOnly,
         includeAllConfidentialChains,
         shieldProvider,
-        accountMode: filterAssetId || allExecutionModes ? undefined : accountMode,
-        executionAddressModes
+        accountMode: filterAssetId || allExecutionModes ? undefined : accountMode
       }),
     [
       accountMode,
@@ -479,7 +478,6 @@ export function MultichainActivityPanel({
       confidentialIntentsOnly,
       includeAllConfidentialChains,
       shieldProvider,
-      executionAddressModes,
       filterAssetId,
       filterDomain,
       selectedChainIds,
