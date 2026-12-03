@@ -39,6 +39,8 @@ packages/docs/.react-router/
 packages/docs/.source/
 packages/rpc-monitor/.wrangler/
 packages/evm-history-worker/.wrangler/
+packages/evm-gas-worker/.wrangler/
+packages/evm-gas-worker/.dev.vars
 
 # Example extension builds
 packages/example/public/extension/*.zip

@@ -76,6 +76,13 @@ export interface RawWalletEngine {
     typedDataJson: string
   ): unknown
   confirmEvmTypedData(sessionId: number, requestId: number): unknown
+  prepareEvm7702Authorization(
+    sessionId: number,
+    chainId: string,
+    addressIndex: number,
+    request: unknown
+  ): unknown
+  confirmEvm7702Authorization(sessionId: number, requestId: number): unknown
   prepareBitcoinPsbt(
     sessionId: number,
     chainId: string,
@@ -822,6 +829,66 @@ export function parseRawSignedEvmTransaction(value: unknown) {
     }),
     signature: readHex(record.signature, 'SignedEvmTransaction.signature', { bytes: 65 })
   })
+}
+
+export function parseRawSignedEvm7702Authorization(value: unknown) {
+  const record = readRecord(value, 'SignedEvm7702Authorization')
+  assertExactKeys(
+    record,
+    ['summary', 'signingHash', 'yParity', 'v', 'r', 's'],
+    [],
+    'SignedEvm7702Authorization'
+  )
+  const summary = readRecord(record.summary, 'SignedEvm7702Authorization.summary')
+  assertExactKeys(
+    summary,
+    ['chainId', 'numericChainId', 'from', 'delegate', 'nonce', 'description'],
+    [],
+    'SignedEvm7702Authorization.summary'
+  )
+  // EIP-7702 y and v are the parity bit. 27/28 is a different signature scheme.
+  const yParity = readLiteral(record.yParity, [0, 1], 'SignedEvm7702Authorization.yParity')
+  const v = readLiteral(record.v, [0, 1], 'SignedEvm7702Authorization.v')
+  if (v !== yParity) throw new Error('EIP-7702 authorization parity does not match')
+  const chainId = readString(summary.chainId, 'SignedEvm7702Authorization.summary.chainId', 64)
+  if (!/^eip155:[1-9][0-9]*$/.test(chainId)) {
+    throw new Error('SignedEvm7702Authorization.summary.chainId is invalid')
+  }
+  const numericChainId = readUnsignedDecimal(
+    summary.numericChainId,
+    'SignedEvm7702Authorization.summary.numericChainId',
+    MAX_UINT64
+  )
+  if (numericChainId !== chainId.slice('eip155:'.length)) {
+    throw new Error('SignedEvm7702Authorization chain id does not match')
+  }
+  readString(summary.description, 'SignedEvm7702Authorization.summary.description')
+  return Object.freeze({
+    summary: Object.freeze({
+      chainId,
+      numericChainId,
+      from: readEvmAddress(summary.from, 'SignedEvm7702Authorization.summary.from'),
+      delegate: readEvmAddress(summary.delegate, 'SignedEvm7702Authorization.summary.delegate'),
+      nonce: readUnsignedDecimal(
+        summary.nonce,
+        'SignedEvm7702Authorization.summary.nonce',
+        MAX_UINT64
+      )
+    }),
+    signingHash: readHex(record.signingHash, 'SignedEvm7702Authorization.signingHash', {
+      bytes: 32
+    }),
+    yParity,
+    v,
+    r: readHex(record.r, 'SignedEvm7702Authorization.r', { bytes: 32 }),
+    s: readHex(record.s, 'SignedEvm7702Authorization.s', { bytes: 32 })
+  })
+}
+
+function readEvmAddress(value: unknown, label: string): string {
+  const address = readString(value, label, 42)
+  if (!/^0x[0-9a-fA-F]{40}$/.test(address)) throw new Error(`${label} is invalid`)
+  return address
 }
 
 export function parseRawSignedEvmMessage(value: unknown) {

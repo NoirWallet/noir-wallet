@@ -890,8 +890,8 @@ test.describe('pinned Multichain WASM in the real MV3 extension', () => {
       await execute<CapabilitiesValue>(popup, 'capabilities.get', {}, { kind: 'unbound' })
     )
     expect(capabilities).toMatchObject({
-      abiVersion: 'wallet-engine-cbd8ffb-v5',
-      sourceCommit: 'cbd8ffbb192d67a3bd19eb5a4dcc38669f5e4f7a'
+      abiVersion: 'wallet-engine-aade972-v5',
+      sourceCommit: 'aade9725d6680e6902daf11581de90413b01c279'
     })
     expect(capabilities.capabilities).toEqual(
       expect.arrayContaining([
@@ -902,6 +902,7 @@ test.describe('pinned Multichain WASM in the real MV3 extension', () => {
         'account.bitcoin.derive',
         'bitcoin.bip322.full.sign',
         'bitcoin.bip322.full.verify',
+        'evm.7702.authorization.sign',
         'evm.transaction.sign',
         'evm.pea-v1.transaction.sign',
         'bitcoin.psbt-v0.sign',
@@ -1598,6 +1599,48 @@ test.describe('pinned Multichain WASM in the real MV3 extension', () => {
       })
     )
     expect(signedTypedData.signature.value).toMatch(/^0x[0-9a-f]{130}$/)
+
+    const authorizationDelegate = '0xe6Cae83BdE06E4c305530e199D7217f42808555B'
+    const preparedAuthorization = expectSuccess(
+      await execute<PreparedSigningValue>(popup, 'signing.prepare', {
+        kind: 'evm-7702-authorization',
+        chainId: 'eip155:84532',
+        addressIndex: 0,
+        delegate: authorizationDelegate,
+        nonce: '0'
+      })
+    )
+    expect(preparedAuthorization.summary).toMatchObject({
+      schema: 'evm.7702-authorization.v1',
+      operation: 'message',
+      fields: {
+        from: evm.identity.value,
+        delegate: authorizationDelegate,
+        nonce: '0',
+        numericChainId: '84532'
+      }
+    })
+    expect(preparedAuthorization.execution).toMatchObject({ kind: 'internal' })
+    const signedAuthorization = expectSuccess(
+      await execute<SignatureValue>(popup, 'signing.confirm', {
+        signingCommandId: preparedAuthorization.commandId
+      })
+    )
+    expect(signedAuthorization.signature.encoding).toBe('utf8')
+    const authorization = JSON.parse(signedAuthorization.signature.value) as {
+      yParity: number
+      v: number
+      r: string
+      s: string
+      address: string
+      hash: string
+    }
+    expect(authorization.yParity === 0 || authorization.yParity === 1).toBe(true)
+    expect(authorization.v).toBe(authorization.yParity)
+    expect(authorization.r).toMatch(/^0x[0-9a-f]{64}$/)
+    expect(authorization.s).toMatch(/^0x[0-9a-f]{64}$/)
+    expect(authorization.hash).toMatch(/^0x[0-9a-f]{64}$/)
+    expect(authorization.address.toLowerCase()).toBe(authorizationDelegate.toLowerCase())
 
     const preparedPeaTypedData = expectSuccess(
       await execute<PreparedSigningValue>(popup, 'signing.prepare', {

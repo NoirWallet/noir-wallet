@@ -54,3 +54,35 @@ export function resolveHistoryApiOrigin(
   }
   return url.origin
 }
+
+/** Empty means gas sponsorship has no worker origin and callers treat it as unavailable. */
+export function resolveGasApiOrigin(
+  configuredOrigin: string | undefined,
+  buildChannel: string
+): string {
+  const configured = configuredOrigin?.trim() ?? ''
+  if (!configured) return ''
+  let url: URL
+  try {
+    url = new URL(configured)
+  } catch {
+    throw new Error('EVM_GAS_API_ORIGIN must be an absolute URL')
+  }
+  const loopbackDevelopmentEndpoint =
+    buildChannel === 'development' &&
+    url.protocol === 'http:' &&
+    (url.hostname === '127.0.0.1' || url.hostname === 'localhost')
+  if (
+    (url.protocol !== 'https:' && !loopbackDevelopmentEndpoint) ||
+    url.username.length > 0 ||
+    url.password.length > 0 ||
+    url.search.length > 0 ||
+    url.hash.length > 0 ||
+    (url.pathname !== '/' && url.pathname !== '')
+  ) {
+    throw new Error(
+      'EVM_GAS_API_ORIGIN must be a credential-free HTTPS origin (loopback HTTP is development-only)'
+    )
+  }
+  return url.origin
+}

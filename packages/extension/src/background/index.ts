@@ -289,6 +289,7 @@ import {
   hasBackgroundEvmTransferCapability,
   type BackgroundEvmTransferRouter
 } from './evm-transfer'
+import { routeEvmGasPaymentMessage } from './evm-gas-payment-router'
 
 import { CONFIDENTIAL_FUNDING_MONITOR_ALARM } from './confidential-funding'
 import type { ConfidentialFundingCoordinator } from './confidential-funding-coordinator'
@@ -5138,6 +5139,8 @@ const handleRuntimeMessage: Parameters<typeof chrome.runtime.onMessage.addListen
       })
     return true
   }
+
+  if (routeEvmGasPaymentMessage(message, sender, sendResponse)) return true
 
   if (message.type === 'GET_EVM_CONFIRMATION_ESTIMATE') {
     const controller = new AbortController()

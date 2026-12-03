@@ -31,7 +31,29 @@ function envelope(schema, chainId, operation, fields, review = { level: 'standar
 test.describe('Chain-specific signing summaries', () => {
   test('freezes the versioned schema registry', () => {
     expect(Object.isFrozen(SIGNING_SUMMARY_SCHEMAS)).toBe(true)
-    expect(SIGNING_SUMMARY_SCHEMAS).toHaveLength(13)
+    expect(SIGNING_SUMMARY_SCHEMAS).toHaveLength(14)
+  })
+
+  test('accepts an EIP-7702 authorization summary bound to its chain', () => {
+    const summary = envelope('evm.7702-authorization.v1', evmChainId, 'message', {
+      from: '0x1111111111111111111111111111111111111111',
+      delegate: '0xe6Cae83BdE06E4c305530e199D7217f42808555B',
+      nonce: '0',
+      numericChainId: '1',
+      signingHash: `0x${digest}`
+    })
+    expect(parseSigningSummary(summary, expectation(evmChainId, 'evm', 'message')).schema).toBe(
+      'evm.7702-authorization.v1'
+    )
+    expect(() =>
+      parseSigningSummary(
+        envelope('evm.7702-authorization.v1', evmChainId, 'message', {
+          ...summary.fields,
+          numericChainId: '84532'
+        }),
+        expectation(evmChainId, 'evm', 'message')
+      )
+    ).toThrow(/chain/)
   })
 
   test('rejects schema, chain, operation, and unknown-field mismatches', () => {

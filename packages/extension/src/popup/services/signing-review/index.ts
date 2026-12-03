@@ -2,6 +2,7 @@ import type { SigningSummary } from '@/core/keyring/domain'
 import {
   bitcoinMessageReview,
   bitcoinPsbtReview,
+  evm7702AuthorizationReview,
   evmPersonalMessageReview,
   evmTransactionReview,
   evmTypedDataReview,
@@ -39,6 +40,8 @@ function presentSigningSummary(
       return evmPersonalMessageReview(summary)
     case 'evm.typed-data.v1':
       return evmTypedDataReview(summary, evmOptions)
+    case 'evm.7702-authorization.v1':
+      return evm7702AuthorizationReview(summary)
     case 'bitcoin.psbt.v1':
       return bitcoinPsbtReview(summary)
     case 'bitcoin.bip322-message.v1':

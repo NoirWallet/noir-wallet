@@ -1,0 +1,46 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "noir-evm-gas-worker",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-08-01",
+  "workers_dev": false,
+  "secrets": { "required": ["PIMLICO_API_KEY"] },
+  "vars": {
+    "ALLOWED_ORIGINS": ""
+  },
+  "ratelimits": [
+    {
+      "name": "GAS_RATE_LIMITER",
+      "namespace_id": "61337011",
+      "simple": { "limit": 60, "period": 60 }
+    },
+    {
+      "name": "GAS_SEND_RATE_LIMITER",
+      "namespace_id": "61337012",
+      "simple": { "limit": 6, "period": 60 }
+    }
+  ],
+  "env": {
+    "local": {
+      "workers_dev": false,
+      "vars": {
+        "ALLOWED_ORIGINS": "",
+        "WORKER_ENV": "local",
+        "FAULT_INJECT": ""
+      },
+      "secrets": { "required": ["PIMLICO_API_KEY"] },
+      "ratelimits": [
+        {
+          "name": "GAS_RATE_LIMITER",
+          "namespace_id": "61337011",
+          "simple": { "limit": 60, "period": 60 }
+        },
+        {
+          "name": "GAS_SEND_RATE_LIMITER",
+          "namespace_id": "61337012",
+          "simple": { "limit": 6, "period": 60 }
+        }
+      ]
+    }
+  }
+}

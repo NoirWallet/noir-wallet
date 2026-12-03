@@ -13,6 +13,8 @@ import type { Network, Transaction } from '@/types'
 import type { PortfolioReadModel } from '@/core/portfolio'
 import type { AccountNetworkView } from '@/popup/services/account-networks-client'
 import { evmWalletClient } from '@/popup/services/evm-wallet-client'
+import { evmGasPaymentClient } from '@/popup/services/evm-gas-payment-client'
+import { isEvmSponsoredTransfer } from '@/popup/services/evm-gas-payment'
 import { bitcoinWalletClient } from '@/popup/services/bitcoin-wallet-client'
 import { formatChainTransactionExplorerUrl } from '@/popup/services/chain-explorer'
 import { useSettingsStore } from '@/store/settings-store'
@@ -496,7 +498,9 @@ export function MultichainActivityDetail({
       const submission =
         recoveryAction === 'retry-bitcoin-broadcast'
           ? await bitcoinWalletClient.resumeTransfer(transactionId)
-          : await evmWalletClient.resumeTransfer(transactionId)
+          : isEvmSponsoredTransfer(visibleItem.snapshot, transactionId)
+            ? await evmGasPaymentClient.resumeSponsoredTransfer(transactionId)
+            : await evmWalletClient.resumeTransfer(transactionId)
       const nextItem = mapTransactionGraphToActivityItem(submission.graph)
       if (
         !isActivityRecoveryTransition(

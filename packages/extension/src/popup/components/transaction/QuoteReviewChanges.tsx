@@ -19,7 +19,8 @@ const labels = {
   minimum: 'Minimum receive',
   route: 'Route',
   appFeeBps: 'Fee rate',
-  withdrawFee: 'Withdrawal fee'
+  withdrawFee: 'Withdrawal fee',
+  maxFee: 'Max fee'
 } as const
 
 function QuoteReviewAmount({
@@ -115,7 +116,7 @@ export function QuoteReviewChanges({
             <QuoteReviewAmount
               value={value}
               asset={asset}
-              profile={field === 'withdrawFee' ? 'fee' : 'review'}
+              profile={field === 'withdrawFee' || field === 'maxFee' ? 'fee' : 'review'}
               label={`${version} ${labels[field].toLowerCase()}`}
               previous={version === 'Previous'}
             />

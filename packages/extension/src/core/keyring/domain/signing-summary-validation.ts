@@ -63,6 +63,7 @@ export const SCHEMA_EXPECTATIONS: Readonly<
   'evm.transaction.v1': Object.freeze({ family: 'evm', operation: 'transaction' }),
   'evm.personal-message.v1': Object.freeze({ family: 'evm', operation: 'message' }),
   'evm.typed-data.v1': Object.freeze({ family: 'evm', operation: 'message' }),
+  'evm.7702-authorization.v1': Object.freeze({ family: 'evm', operation: 'message' }),
   'bitcoin.psbt.v1': Object.freeze({ family: 'bitcoin', operation: 'transaction' }),
   'bitcoin.bip322-message.v1': Object.freeze({ family: 'bitcoin', operation: 'message' }),
   'solana.transaction.v1': Object.freeze({ family: 'solana', operation: 'transaction' }),

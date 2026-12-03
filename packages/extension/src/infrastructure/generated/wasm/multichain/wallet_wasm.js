@@ -56,6 +56,26 @@ export class WalletEngine {
      * @param {number} request_id
      * @returns {any}
      */
+    confirmEvm7702Authorization(session_id, request_id) {
+        try {
+            const retptr = wasm.__wbindgen_add_to_stack_pointer(-16);
+            wasm.walletengine_confirmEvm7702Authorization(retptr, this.__wbg_ptr, session_id, request_id);
+            var r0 = getDataViewMemory0().getInt32(retptr + 4 * 0, true);
+            var r1 = getDataViewMemory0().getInt32(retptr + 4 * 1, true);
+            var r2 = getDataViewMemory0().getInt32(retptr + 4 * 2, true);
+            if (r2) {
+                throw takeObject(r1);
+            }
+            return takeObject(r0);
+        } finally {
+            wasm.__wbindgen_add_to_stack_pointer(16);
+        }
+    }
+    /**
+     * @param {number} session_id
+     * @param {number} request_id
+     * @returns {any}
+     */
     confirmEvmPersonalMessage(session_id, request_id) {
         try {
             const retptr = wasm.__wbindgen_add_to_stack_pointer(-16);
@@ -571,6 +591,30 @@ export class WalletEngine {
             const ptr2 = passStringToWasm0(psbt_base64, wasm.__wbindgen_export, wasm.__wbindgen_export2);
             const len2 = WASM_VECTOR_LEN;
             wasm.walletengine_prepareBitcoinPsbt(retptr, this.__wbg_ptr, session_id, ptr0, len0, ptr1, len1, account_index, ptr2, len2);
+            var r0 = getDataViewMemory0().getInt32(retptr + 4 * 0, true);
+            var r1 = getDataViewMemory0().getInt32(retptr + 4 * 1, true);
+            var r2 = getDataViewMemory0().getInt32(retptr + 4 * 2, true);
+            if (r2) {
+                throw takeObject(r1);
+            }
+            return takeObject(r0);
+        } finally {
+            wasm.__wbindgen_add_to_stack_pointer(16);
+        }
+    }
+    /**
+     * @param {number} session_id
+     * @param {string} chain_id
+     * @param {number} address_index
+     * @param {any} request
+     * @returns {any}
+     */
+    prepareEvm7702Authorization(session_id, chain_id, address_index, request) {
+        try {
+            const retptr = wasm.__wbindgen_add_to_stack_pointer(-16);
+            const ptr0 = passStringToWasm0(chain_id, wasm.__wbindgen_export, wasm.__wbindgen_export2);
+            const len0 = WASM_VECTOR_LEN;
+            wasm.walletengine_prepareEvm7702Authorization(retptr, this.__wbg_ptr, session_id, ptr0, len0, address_index, addHeapObject(request));
             var r0 = getDataViewMemory0().getInt32(retptr + 4 * 0, true);
             var r1 = getDataViewMemory0().getInt32(retptr + 4 * 1, true);
             var r2 = getDataViewMemory0().getInt32(retptr + 4 * 2, true);

@@ -26,6 +26,7 @@ import {
   parseRawPreparedValue,
   parseRawSignedBitcoinMessage,
   parseRawSignedBitcoinPsbt,
+  parseRawSignedEvm7702Authorization,
   parseRawSignedEvmMessage,
   parseRawSignedEvmTransaction,
   RAW_BITCOIN_ADDRESS_TYPES,
@@ -142,6 +143,13 @@ export type ParsedSigningPreparePayload =
       readonly chainId: ChainId
       readonly addressIndex: number
       readonly typedDataJson: string
+    }
+  | {
+      readonly kind: 'evm-7702-authorization'
+      readonly chainId: ChainId
+      readonly addressIndex: number
+      readonly delegate: string
+      readonly nonce: string
     }
   | {
       readonly kind: 'bitcoin-psbt'
@@ -308,6 +316,7 @@ export function parseSigningPreparePayload(value: unknown): ParsedSigningPrepare
       'pea-evm-personal-message',
       'evm-typed-data',
       'pea-evm-typed-data',
+      'evm-7702-authorization',
       'bitcoin-psbt',
       'bitcoin-bip322-message'
     ],
@@ -343,6 +352,19 @@ export function parseSigningPreparePayload(value: unknown): ParsedSigningPrepare
       chainId: parseChainId(record.chainId, 'eip155'),
       addressIndex: readSafeInteger(record.addressIndex, 'addressIndex', MAX_BIP32_INDEX),
       typedDataJson: readString(record.typedDataJson, 'typedDataJson', 256 * 1024)
+    })
+  }
+  if (kind === 'evm-7702-authorization') {
+    assertExactKeys(record, ['kind', 'chainId', 'addressIndex', 'delegate', 'nonce'], [], 'payload')
+    const chainId = parseChainId(record.chainId, 'eip155')
+    const numericChainId = chainId.slice('eip155:'.length)
+    if (numericChainId === '0') throw new Error('EIP-7702 authorization chain is invalid')
+    return Object.freeze({
+      kind,
+      chainId,
+      addressIndex: readSafeInteger(record.addressIndex, 'addressIndex', MAX_BIP32_INDEX),
+      delegate: readEvmAddress(record.delegate, 'delegate'),
+      nonce: readUnsignedDecimal(record.nonce, 'nonce', MAX_UINT64)
     })
   }
   if (kind === 'bitcoin-psbt') {
@@ -1098,6 +1120,88 @@ async function adaptBitcoinMessage(
   })
 }
 
+function addressesMatch(left: string, right: string): boolean {
+  return left.toLowerCase() === right.toLowerCase()
+}
+
+async function adaptEvm7702Authorization(
+  raw: unknown,
+  payload: Extract<ParsedSigningPreparePayload, { kind: 'evm-7702-authorization' }>,
+  signingCommandId: SigningCommandId,
+  expiresAt: number,
+  imported: boolean
+): Promise<AdaptedPreparedSigning> {
+  const prepared = parseRawPreparedValue(raw, 'PreparedEvm7702Authorization')
+  assertExactKeys(
+    prepared.value,
+    ['requestId', 'account', 'signingHash', 'summary'],
+    [],
+    'PreparedEvm7702Authorization'
+  )
+  const account = parseRawEvmAccount(prepared.value.account)
+  assertRawEvmAccountMatches(account, payload.chainId, payload.addressIndex, imported)
+  const signingHash = readHex(
+    prepared.value.signingHash,
+    'PreparedEvm7702Authorization.signingHash',
+    {
+      bytes: 32
+    }
+  )
+  const rawSummary = requireRawSummary(
+    prepared.value.summary,
+    ['chainId', 'numericChainId', 'from', 'delegate', 'nonce', 'description'],
+    'PreparedEvm7702Authorization.summary'
+  )
+  const numericChainId = payload.chainId.slice('eip155:'.length)
+  if (
+    rawSummary.chainId !== payload.chainId ||
+    rawSummary.numericChainId !== numericChainId ||
+    !addressesMatch(String(rawSummary.from), account.address) ||
+    !addressesMatch(String(rawSummary.delegate), payload.delegate) ||
+    rawSummary.nonce !== payload.nonce
+  ) {
+    throw new Error('Prepared EIP-7702 authorization summary does not match its input')
+  }
+  readString(rawSummary.description, 'PreparedEvm7702Authorization.summary.description')
+  const summary = parseSigningSummary(
+    {
+      schema: 'evm.7702-authorization.v1',
+      chainId: payload.chainId,
+      operation: 'message',
+      review: review([]),
+      fields: {
+        from: account.address,
+        delegate: String(rawSummary.delegate),
+        nonce: payload.nonce,
+        numericChainId,
+        signingHash
+      }
+    },
+    { family: 'evm', chainId: payload.chainId, operation: 'message' }
+  )
+  return Object.freeze({
+    rawRequestId: prepared.requestId,
+    kind: payload.kind,
+    account,
+    prepared: preparedCommand(
+      signingCommandId,
+      payload.chainId,
+      'message',
+      summary,
+      await sha256(
+        textEncoder.encode(
+          JSON.stringify({
+            chainId: payload.chainId,
+            delegate: payload.delegate.toLowerCase(),
+            nonce: payload.nonce
+          })
+        )
+      ),
+      expiresAt
+    )
+  })
+}
+
 export async function adaptPreparedSigning(
   raw: unknown,
   payload: ParsedSigningPreparePayload,
@@ -1116,6 +1220,8 @@ export async function adaptPreparedSigning(
     case 'evm-typed-data':
     case 'pea-evm-typed-data':
       return adaptEvmTypedData(raw, payload, signingCommandId, expiresAt, imported)
+    case 'evm-7702-authorization':
+      return adaptEvm7702Authorization(raw, payload, signingCommandId, expiresAt, imported)
     case 'bitcoin-psbt':
       if (!bitcoinAccount) throw new Error('Bitcoin PSBT signer account is missing')
       return adaptBitcoinPsbt(raw, payload, bitcoinAccount, signingCommandId, expiresAt)
@@ -1151,7 +1257,56 @@ export function adaptSignedResult(
       })
     }
     case 'evm-personal-message':
-    case 'pea-evm-personal-message':
+    case 'pea-evm-personal-message': {
+      const signed = parseRawSignedEvmMessage(raw)
+      return Object.freeze({
+        kind: 'signature',
+        signature: Object.freeze({ encoding: 'hex', value: signed.signature }),
+        publicKey: account.publicKey,
+        address: account.address
+      })
+    }
+    case 'evm-7702-authorization': {
+      if (!('addressScheme' in account) || account.addressScheme !== 'evm') {
+        throw new Error('EIP-7702 authorization requires an EVM account')
+      }
+      const signed = parseRawSignedEvm7702Authorization(raw)
+      if (
+        !addressesMatch(signed.summary.from, account.address) ||
+        account.accountId.toLowerCase() !==
+          `${signed.summary.chainId}:${account.address}`.toLowerCase()
+      ) {
+        throw new Error('Signed EIP-7702 authorization does not match the prepared account')
+      }
+      const chainId = Number(signed.summary.numericChainId)
+      const nonce = Number(signed.summary.nonce)
+      if (
+        !Number.isSafeInteger(chainId) ||
+        chainId <= 0 ||
+        !Number.isSafeInteger(nonce) ||
+        nonce < 0
+      ) {
+        throw new Error('Signed EIP-7702 authorization cannot be represented')
+      }
+      return Object.freeze({
+        kind: 'signature',
+        signature: Object.freeze({
+          encoding: 'utf8',
+          value: JSON.stringify({
+            chainId,
+            address: signed.summary.delegate,
+            nonce,
+            yParity: signed.yParity,
+            v: signed.v,
+            r: signed.r,
+            s: signed.s,
+            hash: signed.signingHash
+          })
+        }),
+        publicKey: account.publicKey,
+        address: account.address
+      })
+    }
     case 'evm-typed-data':
     case 'pea-evm-typed-data': {
       const signed = parseRawSignedEvmMessage(raw)

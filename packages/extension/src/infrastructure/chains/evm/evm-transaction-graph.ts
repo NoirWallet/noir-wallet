@@ -32,6 +32,17 @@ export interface CreateEvmTransferGraphInput {
     binding: RheaSwapTransactionBinding
     segmentIds: NearIntentsGraphSegmentIds
   }>
+  /** Token used for the reviewed fee limit. Omitted fees stay on the chain's native asset. */
+  readonly feeAssetId?: string
+  readonly feeLimitRaw?: string
+  readonly submission?: {
+    readonly kind: 'user-operation'
+    readonly userOperationHash: string
+    readonly entryPoint: string
+    readonly provider: 'pimlico'
+    readonly feeTokenAssetId: string
+    readonly validUntil: string
+  }
 }
 
 function maximumNetworkFeeRaw(prepared: PreparedEvmTransfer): string {
@@ -47,11 +58,26 @@ function maximumNetworkFeeRaw(prepared: PreparedEvmTransfer): string {
 }
 
 function resolveFeeAssetId(input: CreateEvmTransferGraphInput) {
+  if (input.feeAssetId) {
+    const listed = input.assets.get(parseAssetId(input.feeAssetId).id)
+    if (!listed) throw new Error('EVM fee asset is not listed')
+    return listed.asset.id
+  }
   const feeAsset = input.assets
     .list(input.prepared.chainId)
     .find(entry => entry.asset.kind === 'native' && entry.asset.namespace === 'slip44')
   if (!feeAsset) throw new Error('EVM native fee asset is not listed')
   return feeAsset.asset.id
+}
+
+function resolveFeeLimitRaw(input: CreateEvmTransferGraphInput): string {
+  if (input.feeLimitRaw !== undefined) {
+    if (!/^(0|[1-9][0-9]{0,77})$/.test(input.feeLimitRaw)) {
+      throw new Error('Invalid prepared EVM fee limit')
+    }
+    return input.feeLimitRaw
+  }
+  return maximumNetworkFeeRaw(input.prepared)
 }
 
 export function classifyEvmContractCall(prepared: PreparedEvmTransfer) {
@@ -102,6 +128,8 @@ export function createEvmTransferGraph(input: CreateEvmTransferGraphInput): Tran
         : ('outgoing' as const)
   const feeAssetId = resolveFeeAssetId(input)
   const createdAt = input.prepared.createdAt
+  const sponsoredHash = input.submission?.userOperationHash.toLowerCase()
+  const initialStatus = sponsoredHash ? 'signed' : 'prepared'
 
   const graph = parseTransactionGraph({
     root: {
@@ -111,7 +139,7 @@ export function createEvmTransferGraph(input: CreateEvmTransferGraphInput): Tran
         accountId: input.scope.accountId
       },
       kind: isCancel ? 'cancel' : (contractCall?.kind ?? 'transfer'),
-      status: 'prepared',
+      status: initialStatus,
       segmentIds: [input.segmentId],
       createdAt,
       updatedAt: createdAt,
@@ -130,7 +158,7 @@ export function createEvmTransferGraph(input: CreateEvmTransferGraphInput): Tran
             }),
         feeLimit: {
           assetId: feeAssetId,
-          amountRaw: maximumNetworkFeeRaw(input.prepared)
+          amountRaw: resolveFeeLimitRaw(input)
         },
         sender: {
           chainId: chainId.id,
@@ -152,11 +180,23 @@ export function createEvmTransferGraph(input: CreateEvmTransferGraphInput): Tran
               ? '0'
               : input.prepared.transaction.maxPriorityFeePerGas,
           gasLimit: input.prepared.transaction.gasLimit,
-          unsignedTransaction: input.prepared.transaction,
+          ...(input.submission ? {} : { unsignedTransaction: input.prepared.transaction }),
           ...(input.prepared.transaction.input.length >= 10
             ? { methodSelector: input.prepared.transaction.input.slice(0, 10).toLowerCase() }
             : {})
-        }
+        },
+        ...(input.submission
+          ? {
+              submission: {
+                kind: 'user-operation' as const,
+                userOperationHash: sponsoredHash,
+                entryPoint: input.submission.entryPoint,
+                provider: 'pimlico' as const,
+                feeTokenAssetId: parseAssetId(input.submission.feeTokenAssetId).id,
+                validUntil: input.submission.validUntil
+              }
+            }
+          : {})
       }
     },
     segments: [
@@ -169,9 +209,12 @@ export function createEvmTransferGraph(input: CreateEvmTransferGraphInput): Tran
           chainId: chainId.id,
           ...(input.chainAccountId === undefined ? {} : { chainAccountId: input.chainAccountId })
         },
-        status: 'prepared',
+        status: initialStatus,
         requiredForFinality: true,
         dependsOn: [],
+        ...(sponsoredHash
+          ? { evidence: { externalReference: `user-operation:${sponsoredHash}` } }
+          : {}),
         createdAt,
         updatedAt: createdAt,
         revision: 0

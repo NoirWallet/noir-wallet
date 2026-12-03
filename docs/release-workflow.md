@@ -18,6 +18,7 @@ Extension CI installs dependencies, type-checks the EVM History Worker, runs `pn
 ```bash
 pnpm install --frozen-lockfile
 pnpm --filter @noir-wallet/evm-history-worker type-check
+pnpm --filter @noir-wallet/evm-gas-worker type-check
 pnpm test
 pnpm build:extension
 ```
@@ -256,3 +257,18 @@ Before enabling a new deployment, verify supported chains, native and token hist
 The Worker also exposes a standalone Base Across receipt index backed by a SQLite Durable Object migration and cron trigger. Its first scan starts at Base block `61274000` and advances through finalized blocks using public Base RPC endpoints.
 
 The website Beta guide pins an existing published ZIP in `packages/web/src/lib/v2-beta-release.ts`. Advance that link only after verifying the new Release download; a source merge alone does not make a Beta available.
+
+## EVM Gas Worker Deployment
+
+The Worker source is `packages/evm-gas-worker/`. It proxies the fixed Pimlico JSON-RPC allowlist used for ERC-20 gas sponsorship. No production route or `zknoir.com` hostname is assigned yet; attach a route only after operations chooses the hostname.
+
+Configure `PIMLICO_API_KEY` as a Worker secret with `wrangler secret`. Do not commit the key or pass it into the extension build. Local development reads `packages/evm-gas-worker/.dev.vars`, which is gitignored. The extension receives only `EVM_GAS_API_ORIGIN`. An empty origin leaves gas sponsorship unavailable. Development builds may use `http://127.0.0.1:8787`; every other channel requires a credential-free HTTPS origin.
+
+```bash
+pnpm --filter @noir-wallet/evm-gas-worker exec wrangler secret put PIMLICO_API_KEY
+pnpm --filter @noir-wallet/evm-gas-worker deploy
+```
+
+Before the first deploy, replace the placeholder rate-limit namespace ids `61337011` and `61337012` in `packages/evm-gas-worker/wrangler.json`. They must not collide with the History proxy namespace `61337001`. Set `ALLOWED_ORIGINS` to the published `chrome-extension://<id>` origin. The committed production value is empty, so non-health requests fail closed until that origin is configured. `wrangler dev --env local` accepts `chrome-extension://` origins and any `localhost` or `127.0.0.1` port without listing them. Production configuration does not set fault injection.
+
+`pnpm --filter @noir-wallet/evm-gas-worker check-supported-tokens` compares the configured token whitelist with Pimlico using `PIMLICO_API_KEY` from the environment. That method is not exposed on the Worker HTTP API. Every Worker response uses `Cache-Control: no-store`.
