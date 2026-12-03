@@ -2255,6 +2255,7 @@ export class BackgroundZcashWalletRuntime {
         addresses,
         derivationIndex: nextIndex,
         birthdayHeight,
+        requiresExplicitIncognitoSetup: true,
         isPinned: false,
         isHidden: false
       }

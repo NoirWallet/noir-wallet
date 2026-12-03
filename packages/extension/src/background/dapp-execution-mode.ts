@@ -1,6 +1,8 @@
 import { DEFAULT_NETWORK } from '@/lib/runtime-network'
 import { supportsEvmPrivateExecution } from '@/core/chains/evm'
 import { getEvmNetworkConfig, type EvmNetworkConfig } from '@/config/networks'
+import { readWalletMetadata } from '@/lib/wallet-metadata-storage'
+import { decodePersistedWalletSettings, SETTINGS_STORAGE_KEY } from '@/lib/wallet-settings-storage'
 import {
   DAPP_EXECUTION_MODE_STORAGE_KEY,
   DAppExecutionModeCoordinator,
@@ -60,6 +62,25 @@ export async function readAccountIncognitoSetup(
 ): Promise<boolean> {
   if (scope.network !== DEFAULT_NETWORK) return false
   if (await dappExecutionModeCoordinator.readPrivateSetup(scope)) return true
+
+  const metadata = await readWalletMetadata()
+  const account = metadata?.state.wallets
+    .find(wallet => wallet.id === scope.keyDomainId)
+    ?.accounts.find(account => account.id === scope.accountId)
+  if (account?.requiresExplicitIncognitoSetup === true) return false
+
+  const stored = await chrome.storage.local.get(SETTINGS_STORAGE_KEY)
+  const remembered = decodePersistedWalletSettings(
+    stored[SETTINGS_STORAGE_KEY]
+  )?.incognitoCardScopes
+  const key = JSON.stringify([scope.network, scope.keyDomainId, scope.accountId])
+  if (
+    remembered &&
+    typeof remembered === 'object' &&
+    Object.getOwnPropertyDescriptor(remembered, key)?.value === true
+  ) {
+    return true
+  }
 
   const pointer = await storageRepository.getActivePointer()
   if (!pointer) return false

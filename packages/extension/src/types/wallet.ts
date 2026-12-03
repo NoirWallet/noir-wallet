@@ -67,6 +67,7 @@ export interface AccountData {
   addresses: AccountAddresses
   derivationIndex: number
   birthdayHeight: number
+  requiresExplicitIncognitoSetup?: true
   isPinned: boolean
   isHidden: boolean
 }

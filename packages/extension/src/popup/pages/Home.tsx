@@ -299,17 +299,11 @@ export function Home() {
   const hardwareWallet =
     storageV2Account?.walletSource.kind === 'hardware' ||
     isZcashHardwareKeySource(currentWallet?.keySource)
-  const requestedAssetDomain = resolveHomeAssetDomain(location.search)
-  const routeAssetDomain =
-    hardwareWallet && requestedAssetDomain === 'private' ? 'public' : requestedAssetDomain
   const modeActionsReady =
     !accountContextChanging &&
     (hardwareWallet || !supportsEvmDAppExecutionMode || dappExecutionMode.ready)
   const modeSelectionDisabled = accountContextChanging || (!modeActionsReady && !modeSwitchPending)
   const privateDAppMode = !hardwareWallet && dappExecutionMode.state?.mode === 'private'
-  const assetDomain = routeAssetDomain
-  const walletMode = assetDomain === 'private' ? 'private' : 'public'
-  const isShieldView = assetDomain === 'shield'
   const { region: homeScrollRegion, nextPosition: nextHomeScrollPosition } = useHomeScrollPosition(
     location.key,
     modeScopeKey
@@ -334,6 +328,15 @@ export function Home() {
     supportsIncognito && Boolean(hasIncognitoNetwork) && !accountContextChanging
   )
   const existingIncognito = incognitoSetup.status === 'complete'
+  const incognitoEnabled =
+    !accountContextChanging &&
+    supportsIncognito &&
+    Boolean(hasIncognitoNetwork && (enabledIncognito || existingIncognito))
+  const requestedAssetDomain = resolveHomeAssetDomain(location.search)
+  const assetDomain =
+    requestedAssetDomain === 'private' && !incognitoEnabled ? 'public' : requestedAssetDomain
+  const walletMode = assetDomain === 'private' ? 'private' : 'public'
+  const isShieldView = assetDomain === 'shield'
   useEffect(() => {
     if (existingIncognito && effectiveWalletId && effectiveAccountId && !accountContextChanging) {
       enableIncognitoCard(modeScopeKey)
@@ -347,8 +350,6 @@ export function Home() {
     modeScopeKey
   ])
   const selectAssetDomain = (domain: HomeAssetDomain) => {
-    if (domain === 'private' && effectiveAccountId && effectiveWalletId)
-      enableIncognitoCard(modeScopeKey)
     if (domain === assetDomain) return
     setFocusTransactionId(null)
     navigate.replace(homeAssetDomainPath(location.search, domain))
@@ -424,9 +425,6 @@ export function Home() {
     navigate.navigate(`/swap?${query.toString()}`)
   }
   const activityFilterAssetId = new URLSearchParams(location.search).get('assetId') || null
-  // Transaction and asset links retain their own Activity domain.
-  const activityDomain =
-    focusTransactionId || activityFilterAssetId ? routeAssetDomain : assetDomain
   const activityFilterAsset = activityFilterAssetId
     ? multichainPortfolio?.assets.find(asset => asset.asset.id === activityFilterAssetId)
     : undefined
@@ -814,9 +812,7 @@ export function Home() {
               supportsIncognito && Boolean(hasIncognitoNetwork || needsIncognitoNetwork)
             }
             hidden={balancesHidden}
-            incognitoEnabled={Boolean(
-              hasIncognitoNetwork && (enabledIncognito || existingIncognito)
-            )}
+            incognitoEnabled={incognitoEnabled}
             onAddIncognitoNetwork={
               needsIncognitoNetwork && effectiveWalletId && effectiveAccountId
                 ? () =>
@@ -1160,10 +1156,10 @@ export function Home() {
                   network={network}
                   portfolio={multichainPortfolio}
                   accountNetworks={storageV2Account?.networks}
-                  accountMode={activityDomain === 'private' ? 'private' : 'main'}
-                  allExecutionModes={activityDomain === 'shield'}
+                  accountMode={assetDomain === 'private' ? 'private' : 'main'}
+                  allExecutionModes={assetDomain === 'shield'}
                   filterAssetId={activityFilterAssetId ?? undefined}
-                  filterDomain={activityDomain}
+                  filterDomain={assetDomain}
                   showToolbar={!activityFilterAssetId}
                   showStatusFilter={isShieldView}
                   focusTransactionId={focusTransactionId}

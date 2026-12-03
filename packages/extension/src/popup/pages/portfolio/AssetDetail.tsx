@@ -310,15 +310,17 @@ export function AssetDetail() {
       })
     : null
   const enabledIncognito = useSettingsStore(state => state.incognitoCardScopes[modeScopeKey])
+  const supportsIncognito =
+    !accountContextChanging &&
+    supportsEvmPrivateExecution(storageV2Account?.walletSource) &&
+    Boolean(storageV2Account?.networks.some(network => network.chain.family === 'evm'))
   const { status: incognitoStatus } = useIncognitoSetup(
     currentNetwork,
     effectiveWalletId,
     effectiveAccountId,
-    !accountContextChanging &&
-      supportsEvmPrivateExecution(storageV2Account?.walletSource) &&
-      Boolean(storageV2Account?.networks.some(network => network.chain.family === 'evm'))
+    supportsIncognito
   )
-  const showIncognito = enabledIncognito || incognitoStatus === 'complete'
+  const showIncognito = supportsIncognito && (enabledIncognito || incognitoStatus === 'complete')
   const detailModes = DETAIL_MODES.filter(mode => mode.value !== 'private' || showIncognito)
   const requestedDomain = searchParams.get('domain')
   const initialDomain =
