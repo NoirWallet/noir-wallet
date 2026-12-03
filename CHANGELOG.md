@@ -4,9 +4,12 @@ All notable user-facing changes to Noir Wallet are documented in this file.
 
 ## [2.1.4]
 
-- Load supported Swap token lists and icons from R2 while continuing to use live quotes.
-- Automatically recover NEAR Confidential Shield balances on Home after importing a software wallet.
-- Open Zcash settings from Account Details to see the account's birthday date and block height.
+- Send transparent ZEC to TEX addresses. On mainnet, Send privately also supports TEX recipients.
+- Use Max when shielding or unshielding ZEC to send the amount available after network fees.
+- Export your Zcash viewing key from Account Details and review requests from connected dApps before sharing it.
+- Find your Zcash account's birthday date and block height in Account Details under Zcash settings.
+- See NEAR Confidential Shield balances on Home automatically after importing a software wallet.
+- Read plain-text EVM messages before approving a signature request.
 
 ## [2.1.3] - 2026-11-27
 
