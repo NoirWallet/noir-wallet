@@ -700,11 +700,20 @@ export function useSwapState(
         )
       }
       setTokenOut(token)
-      if (current.preferenceScope) setSavedSwapToken(current.preferenceScope, 'out', token)
+      if (current.preferenceScope && current.tokenIn) {
+        setSavedTokenSelection(current.preferenceScope, {
+          tokenInId: current.tokenIn.assetId,
+          tokenInSymbol: current.tokenIn.symbol,
+          tokenOutId: token.assetId,
+          tokenOutSymbol: token.symbol
+        })
+      } else if (current.preferenceScope) {
+        setSavedSwapToken(current.preferenceScope, 'out', token)
+      }
       setAmountOut('')
       setQuoteError(null)
     },
-    [catalogScope, markSelectionEdited, setSavedSwapToken]
+    [catalogScope, markSelectionEdited, setSavedSwapToken, setSavedTokenSelection]
   )
 
   const selectTokenOutForFlow = useCallback((token: RheaSwapToken) => {
