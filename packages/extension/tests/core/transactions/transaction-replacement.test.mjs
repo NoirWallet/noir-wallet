@@ -144,6 +144,32 @@ test.describe('Speed Up replacement lifecycle', () => {
     expect(applyLocalZcashActivityWrite(broadcast, discard).transactions).toBe(broadcast)
   })
 
+  test('discards a claimed native swap placeholder only without settlement evidence', () => {
+    const swap = transaction({
+      id: 'tx_native_swap',
+      type: 'swap',
+      txHash: '',
+      status: 'pending',
+      failureReason: undefined,
+      depositAddress: 'synthetic-deposit',
+      quoteBinding: { provider: 'near-intents', quoteHandle: 'synthetic-quote' }
+    })
+    const claim = { kind: 'begin-background-send', id: swap.id }
+    const discard = { kind: 'discard-unsubmitted-send', id: swap.id }
+    const claimed = applyLocalZcashActivityWrite([swap], claim).transactions
+    expect(applyLocalZcashActivityWrite(claimed, discard).transactions).toEqual([])
+
+    const hash = 'e'.repeat(64)
+    for (const evidence of [
+      { txHash: hash },
+      { chainHashes: [{ chain: 'Zcash', hash }] },
+      { destinationTxHash: hash }
+    ]) {
+      const referenced = [{ ...claimed[0], ...evidence }]
+      expect(applyLocalZcashActivityWrite(referenced, discard).transactions).toBe(referenced)
+    }
+  })
+
   test('keeps Speed Up available when the replacement never broadcasts', () => {
     const original = transaction()
     const replacement = transaction({

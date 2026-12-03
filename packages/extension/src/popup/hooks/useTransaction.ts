@@ -13,7 +13,7 @@ import { TimeoutError } from '@/lib/async-utils'
 import { TRANSACTION_PENDING_MESSAGE } from '@/lib/transaction-status-copy'
 import { isValidAddTransactionResponse } from '@/lib/transaction-record-response'
 import { useAccountDataStore } from '@/store/account-data-store'
-import { ZcashSyncRequiredError } from '@/core/zcash/transfer-result'
+import { isZcashPreBroadcastError, type ZcashPreBroadcastError } from '@/core/zcash/transfer-result'
 
 export type TransactionStep = 'idle' | 'pending' | 'submitted' | 'confirming' | 'success' | 'failed'
 
@@ -57,7 +57,7 @@ export interface TransactionResult {
   transactionId?: string
   accountKey?: string
   error?: string
-  failureCode?: ZcashSyncRequiredError['code']
+  failureCode?: ZcashPreBroadcastError['code']
   timestamp?: number
 }
 
@@ -295,7 +295,7 @@ export function useTransaction(): UseTransactionReturn {
             timestamp: tx.timestamp
           }
         }
-        if (err instanceof ZcashSyncRequiredError) {
+        if (isZcashPreBroadcastError(err)) {
           currentTxRef.current = null
           setError(err.message)
           setStep('failed')

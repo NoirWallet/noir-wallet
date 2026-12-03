@@ -52,9 +52,9 @@ import { runWithCommitmentTreeRecovery } from './commitment-tree-recovery'
 import { getSafeNewWalletBirthdayHeight } from '../wallet/birthday-height'
 import {
   isTransactionSubmissionUnknown,
+  isZcashPreBroadcastError,
   parseTransferEstimate,
-  parseTransferResult,
-  ZcashSyncRequiredError
+  parseTransferResult
 } from '../zcash/transfer-result'
 import { encodeWorkerRpcError } from './rpc-errors'
 import { TimeoutError } from '../../lib/async-utils'
@@ -2054,7 +2054,7 @@ self.addEventListener('message', async (event: MessageEvent<RPCRequest<any>>) =>
       method,
       error: errorMessage,
       ...(error instanceof TimeoutError ||
-      error instanceof ZcashSyncRequiredError ||
+      isZcashPreBroadcastError(error) ||
       isTransactionSubmissionUnknown(error)
         ? encodeWorkerRpcError(error)
         : {})

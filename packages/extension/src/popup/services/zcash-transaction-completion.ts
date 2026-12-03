@@ -1,7 +1,7 @@
 import { TimeoutError } from '@/lib/async-utils'
 import { getResponseErrorMessage } from '@/lib/errors'
 import { getOwnExtensionSenderContext } from '@/lib/runtime-message-security'
-import { ZCASH_SYNC_REQUIRED, ZcashSyncRequiredError } from '@/core/zcash/transfer-result'
+import { decodeZcashPreBroadcastError } from '@/core/zcash/transfer-result'
 import type { ZcashTxCompletedMessage } from '@/types/transaction-messages'
 
 export function waitForZcashTxCompleted(
@@ -32,16 +32,12 @@ export function waitForZcashTxCompleted(
       )
         return
 
-      if (message.error) {
-        finish(
-          message.completionPending
-            ? new TimeoutError(message.error)
-            : message.errorCode === ZCASH_SYNC_REQUIRED
-              ? new ZcashSyncRequiredError()
-              : new Error(message.error)
-        )
+      if (message.error && message.completionPending) {
+        finish(new TimeoutError(message.error))
       } else if (message.txHash) {
         finish({ txHash: message.txHash })
+      } else if (message.error) {
+        finish(decodeZcashPreBroadcastError(message.errorCode) ?? new Error(message.error))
       } else {
         finish(new Error('Transaction completed without tx hash'))
       }

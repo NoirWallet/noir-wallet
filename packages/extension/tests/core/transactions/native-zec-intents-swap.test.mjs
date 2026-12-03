@@ -304,9 +304,27 @@ test('native ZEC Intents spend binds the approved quote and survives coordinator
     expect(values.has(`native_zec_intents_swap:${quoteId}`)).toBe(false)
     expect(values.has('native_zec_intents_swap:quote-three')).toBe(true)
     const terminalBinding = values.get('native_zec_intents_swap:quote-three').quoteBinding
-    await markNativeZecIntentsSwapTerminal(terminalBinding, 'transaction-three', 'SUCCESS')
-    expect(values.get('native_zec_intents_swap:quote-three').terminalStatus).toBe('SUCCESS')
+    await expect(
+      markNativeZecIntentsSwapTerminal(terminalBinding, 'transaction-two', 'FAILED')
+    ).rejects.toThrow('terminal status changed')
+    await expect(
+      markNativeZecIntentsSwapTerminal(
+        { ...terminalBinding, minAmountOut: '899' },
+        'transaction-three',
+        'FAILED'
+      )
+    ).rejects.toThrow('terminal status changed')
+    expect(values.get('native_zec_intents_swap:quote-three').terminalAt).toBeUndefined()
+    await markNativeZecIntentsSwapTerminal(terminalBinding, 'transaction-three', 'FAILED')
     const settled = values.get('native_zec_intents_swap:quote-three')
+    expect(settled).toMatchObject({
+      claimedTransactionId: 'transaction-three',
+      terminalStatus: 'FAILED',
+      terminalAt: expect.any(Number)
+    })
+    await expect(
+      markNativeZecIntentsSwapTerminal(terminalBinding, 'transaction-three', 'SUCCESS')
+    ).rejects.toThrow('terminal status changed')
     values.set('native_zec_intents_swap:quote-three', { ...settled, terminalAt: expiredAt })
     await expect(coordinator.prepare(newRequest)).rejects.toThrow('Native ZEC asset is unavailable')
     expect(values.has('native_zec_intents_swap:quote-three')).toBe(false)

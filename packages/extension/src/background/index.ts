@@ -160,8 +160,8 @@ import {
 } from '@/infrastructure/chains/zero-indexer-preferences'
 import {
   isTransactionSubmissionUnknown,
-  requireSuccessfulTransfer,
-  ZcashSyncRequiredError
+  isZcashPreBroadcastError,
+  requireSuccessfulTransfer
 } from '@/core/zcash/transfer-result'
 import { encodeWorkerRpcError } from '@/core/worker/rpc-errors'
 import { CredentialAuthenticationError } from '@/infrastructure/keyring/credential-envelope-authentication'
@@ -290,6 +290,7 @@ import {
 import { CONFIDENTIAL_FUNDING_MONITOR_ALARM } from './confidential-funding'
 import type { ConfidentialFundingCoordinator } from './confidential-funding-coordinator'
 import type { NativeZecIntentsSwapReview } from '@/core/services/native-zec-intents-swap'
+import { markNativeZecIntentsSwapTerminal } from './native-zec-intents-swap'
 import { ChromeConfidentialFundingStore } from './confidential-funding-store'
 import { createEvmWalletRuntimeError, supportsEvmPrivateExecution } from '@/core/chains/evm'
 import {
@@ -5778,7 +5779,7 @@ const handleRuntimeMessage: Parameters<typeof chrome.runtime.onMessage.addListen
       .catch(error =>
         sendResponse({
           error: error instanceof Error ? error.message : 'Unable to estimate Zcash transfer',
-          ...(error instanceof ZcashSyncRequiredError ? { errorCode: error.code } : {})
+          ...(isZcashPreBroadcastError(error) ? { errorCode: error.code } : {})
         })
       )
     return true
@@ -8194,6 +8195,7 @@ async function handleBackgroundZcashTx(params: {
   let onChainAmount = sendParams?.amount
   let broadcastTxHash: string | undefined
   let backgroundSendStarted = false
+  let claimedNativeQuoteBinding: NativeZecIntentsSwapReview['quoteBinding'] | undefined
   let analyticsOperation: ZcashAnalyticsOperation | null = null
   logger.info(`Starting ${actionLabel} operation`, walletId, accountId)
 
@@ -8291,6 +8293,7 @@ async function handleBackgroundZcashTx(params: {
               sendParams!.fundingSource
             )
         if (nativeIntentsQuote) {
+          claimedNativeQuoteBinding = nativeIntentsQuote.quoteBinding
           await transactionRecorder.updateTransaction(accountKey, transactionId, {
             depositAddress: nativeIntentsQuote.depositAddress
           })
@@ -8469,12 +8472,25 @@ async function handleBackgroundZcashTx(params: {
         .catch(() => {})
       return
     }
-    const syncRequired = backgroundSendStarted && error instanceof ZcashSyncRequiredError
-    if (syncRequired) {
+    const rejectedBeforeBroadcast = backgroundSendStarted && isZcashPreBroadcastError(error)
+    if (rejectedBeforeBroadcast) {
       const discarded = await transactionRecorder
         .discardUnsubmittedSend(accountKey, transactionId)
         .catch(() => false)
       if (discarded) {
+        if (claimedNativeQuoteBinding?.recipientType === 'CONFIDENTIAL_INTENTS') {
+          await markNativeZecIntentsSwapTerminal(
+            claimedNativeQuoteBinding,
+            transactionId,
+            'FAILED'
+          ).catch(() => {
+            logger.warn(
+              'Failed to finalize unsubmitted native ZEC Intents quote',
+              walletId,
+              accountId
+            )
+          })
+        }
         const completion: ZcashTxCompletedMessage = {
           type: 'ZCASH_TX_COMPLETED',
           accountKey,
@@ -8486,7 +8502,7 @@ async function handleBackgroundZcashTx(params: {
         return
       }
     }
-    if (error instanceof TimeoutError || syncRequired) {
+    if (error instanceof TimeoutError || rejectedBeforeBroadcast) {
       chrome.runtime
         .sendMessage({
           type: 'ZCASH_TX_COMPLETED',

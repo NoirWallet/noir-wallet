@@ -8,7 +8,7 @@ import type { AccountAddresses, FundingSource } from '@/types'
 import type { BirthdayHeightSource } from '@/lib/zcash-birthday'
 import type { BallotDecision } from '@/core/worker/types'
 import { isValidMarginalFeeZats, type FeeQuote, type QuotedFeeEstimate } from '@/config/fee'
-import { ZCASH_SYNC_REQUIRED, ZcashSyncRequiredError } from '@/core/zcash/transfer-result'
+import { decodeZcashPreBroadcastError } from '@/core/zcash/transfer-result'
 
 type RuntimeResponse = Record<string, unknown>
 
@@ -70,8 +70,10 @@ async function expectSuccess(
 ): Promise<RuntimeResponse> {
   const response = await send(message)
   if (response.success !== true) {
-    if (response.errorCode === ZCASH_SYNC_REQUIRED) throw new ZcashSyncRequiredError()
-    throw new Error(getResponseErrorMessage(response) ?? fallback)
+    throw (
+      decodeZcashPreBroadcastError(response.errorCode) ??
+      new Error(getResponseErrorMessage(response) ?? fallback)
+    )
   }
   return response
 }

@@ -1,4 +1,5 @@
 import { findCatalogPrice } from '@/core/prices/catalog-price-identity'
+import { ZCASH_FEE_QUOTE_EXPIRED, ZcashFeeQuoteExpiredError } from '@/core/zcash/transfer-result'
 import { ShieldSwap } from '../portfolio/ShieldSwap'
 import {
   ShieldTokenPicker,
@@ -907,6 +908,7 @@ function SwapWorkflow({ crossChainSend }: { crossChainSend?: CrossChainSendOptio
   const feeConfirmationInFlight = useRef(false)
   const [isPrivateFundingSubmitting, setIsPrivateFundingSubmitting] = useState(false)
   const [transferPreparationError, setTransferPreparationError] = useState<string | null>(null)
+  const [refreshedNativeFeeScope, setRefreshedNativeFeeScope] = useState<string | null>(null)
   const [swapFeeError, setSwapFeeError] = useState<{
     quoteHandle: string
     message: string
@@ -4586,19 +4588,29 @@ function SwapWorkflow({ crossChainSend }: { crossChainSend?: CrossChainSendOptio
       }
       feeConfirmationInFlight.current = true
       setIsSending(true)
-      let resultOpened = false
+      setRefreshedNativeFeeScope(null)
+      setTransferPreparationError(null)
+      const sequence = quoteRequestSequence.current
+      const isCurrentReview = () => {
+        const active = useWalletStore.getState()
+        return (
+          sequence === quoteRequestSequence.current &&
+          nativeIntentsRequestRef.current?.key === nativeIntentsRequestKey &&
+          active.currentNetwork === currentNetwork &&
+          active.currentWalletId === effectiveWalletId &&
+          active.currentAccountId === effectiveAccountId
+        )
+      }
+      const refreshFee = () => {
+        setRefreshedNativeFeeScope(nativeReviewScope)
+        feeEstimate.retry()
+      }
       try {
-        const sequence = quoteRequestSequence.current
         const feeKey = feeSelectionKey
         const feeQuote = selectedFee.feeQuote
         const current = await getNativeZecIntentsSwap(review.quoteId)
-        const active = useWalletStore.getState()
+        if (!isCurrentReview()) return
         if (
-          sequence !== quoteRequestSequence.current ||
-          nativeIntentsRequestRef.current?.key !== nativeIntentsRequestKey ||
-          active.currentNetwork !== currentNetwork ||
-          active.currentWalletId !== effectiveWalletId ||
-          active.currentAccountId !== effectiveAccountId ||
           current.quoteId !== review.quoteId ||
           current.walletId !== effectiveWalletId ||
           current.accountId !== effectiveAccountId ||
@@ -4611,12 +4623,11 @@ function SwapWorkflow({ crossChainSend }: { crossChainSend?: CrossChainSendOptio
         )
           throw new Error('Intents Swap quote changed. Review again.')
         const currentFee = await zcashWalletRuntimeClient.getFeeQuote()
-        if (
-          currentFee.id !== feeQuote.id ||
-          latestFee.current.feeSelectionKey !== feeKey ||
-          feeQuote.expiresAt <= Date.now()
-        )
-          throw new Error('Network fee changed. Review again.')
+        if (!isCurrentReview() || latestFee.current.feeSelectionKey !== feeKey) return
+        if (currentFee.id !== feeQuote.id || feeQuote.expiresAt <= Date.now()) {
+          refreshFee()
+          return
+        }
         const marginalFeeZats = marginalFeeForTier(feeTier, feeQuote.standardMarginalFeeZats)
         const estimate = await zcashWalletRuntimeClient.estimateTransferFee({
           to: review.depositAddress,
@@ -4625,14 +4636,18 @@ function SwapWorkflow({ crossChainSend }: { crossChainSend?: CrossChainSendOptio
           marginalFeeZats,
           feeQuoteId: feeQuote.id
         })
+        if (!isCurrentReview() || latestFee.current.feeSelectionKey !== feeKey) return
+        if (review.expiresAt <= Date.now() + 5_000) {
+          handleNativeIntentsQuoteExpiry()
+          return
+        }
         if (
           estimate.feeQuote.id !== feeQuote.id ||
-          estimate.feeZats !== String(selectedFee.feeZats) ||
-          sequence !== quoteRequestSequence.current ||
-          latestFee.current.feeSelectionKey !== feeKey ||
-          review.expiresAt <= Date.now() + 5_000
-        )
-          throw new Error('Network fee or quote changed. Review again.')
+          estimate.feeZats !== String(selectedFee.feeZats)
+        ) {
+          refreshFee()
+          return
+        }
         const monitorParams = {
           depositAddress: review.depositAddress,
           tokenInSymbol: 'ZEC',
@@ -4674,8 +4689,6 @@ function SwapWorkflow({ crossChainSend }: { crossChainSend?: CrossChainSendOptio
           }
           return
         }
-        navigateToSwapResult(undefined, 'zcash')
-        resultOpened = true
         const result = await sendTransaction({
           to: review.depositAddress,
           amount: review.amountZec,
@@ -4689,83 +4702,41 @@ function SwapWorkflow({ crossChainSend }: { crossChainSend?: CrossChainSendOptio
           feeQuoteId: feeQuote.id,
           feeTier,
           fee: networkFee,
-          expectedAccountKey: buildAccountKey(
-            currentNetwork,
-            effectiveWalletId,
-            effectiveAccountId
-          ),
-          onCreated: (transaction, accountKey) => {
-            const currentResult = useTransactionResultStore.getState().data
-            if (
-              currentResult?.type === 'swap' &&
-              currentResult.depositAddress === review.depositAddress
-            )
-              updateSwapOriginTransaction('zcash', undefined, {
-                accountKey,
-                transactionId: transaction.id
-              })
-          }
+          expectedAccountKey: buildAccountKey(currentNetwork, effectiveWalletId, effectiveAccountId)
         })
-        if (
-          result.step === 'success' &&
-          result.txHash &&
-          result.transactionId &&
-          result.accountKey
-        ) {
-          const currentResult = useTransactionResultStore.getState().data
-          if (
-            currentResult?.type === 'swap' &&
-            currentResult.depositAddress === review.depositAddress
+        if (!isCurrentReview()) return
+        if (result.step === 'success' || result.step === 'pending' || result.txHash) {
+          navigateToSwapResult(
+            result.txHash,
+            'zcash',
+            result.transactionId,
+            false,
+            result.accountKey
+              ? { accountKey: result.accountKey, transactionId: result.transactionId }
+              : undefined
           )
-            updateSwapOriginTransaction('zcash', result.txHash, {
-              accountKey: result.accountKey,
-              transactionId: result.transactionId
-            })
-        } else if (result.step === 'failed') {
-          const currentResult = useTransactionResultStore.getState().data
-          if (
-            currentResult?.type === 'swap' &&
-            currentResult.depositAddress === review.depositAddress
-          )
-            setResult(
-              {
-                type: 'zcash',
-                step: 'failed',
-                amount: review.amountZec,
-                customTitle: 'Swap Failed',
-                error: result.error
-              },
-              resultReturnPath
-            )
-        }
-      } catch (error) {
-        const active = useWalletStore.getState()
-        if (
-          active.currentNetwork !== currentNetwork ||
-          active.currentWalletId !== effectiveWalletId ||
-          active.currentAccountId !== effectiveAccountId
-        )
           return
-        const message = classifyError(error).userMessage
-        if (resultOpened) {
-          const currentResult = useTransactionResultStore.getState().data
-          if (
-            currentResult?.type === 'swap' &&
-            currentResult.depositAddress === review.depositAddress
-          )
-            setResult(
-              {
-                type: 'zcash',
-                step: 'failed',
-                amount: review.amountZec,
-                customTitle: 'Swap Failed',
-                error: message
-              },
-              resultReturnPath
-            )
-        } else {
-          setTransferPreparationError(message)
         }
+        if (result.failureCode === ZCASH_FEE_QUOTE_EXPIRED) {
+          refreshFee()
+          handleNativeIntentsQuoteExpiry()
+          return
+        }
+        setResult(
+          {
+            type: 'zcash',
+            step: 'failed',
+            amount: review.amountZec,
+            customTitle: 'Swap Failed',
+            error: result.error
+          },
+          resultReturnPath
+        )
+        navigate('/transaction-result', { replace: ordinarySwapRequested })
+      } catch (error) {
+        if (!isCurrentReview()) return
+        if (error instanceof ZcashFeeQuoteExpiredError) refreshFee()
+        else setTransferPreparationError(classifyError(error).userMessage)
       } finally {
         setIsSending(false)
         feeConfirmationInFlight.current = false
@@ -5437,6 +5408,7 @@ function SwapWorkflow({ crossChainSend }: { crossChainSend?: CrossChainSendOptio
     rheaReviewScope,
     rheaReviewId,
     nativeReviewScope,
+    handleNativeIntentsQuoteExpiry,
     isQuoteReviewAccepted,
     isPreparingReview,
     isSending,
@@ -6218,6 +6190,7 @@ function SwapWorkflow({ crossChainSend }: { crossChainSend?: CrossChainSendOptio
 
   const handleReturnToInput = useCallback(() => {
     if (feeConfirmationInFlight.current) return
+    setRefreshedNativeFeeScope(null)
     combinedSwapConsent.current = null
     setCombinedApprovalNetwork(null)
     setBackgroundCombinedProgress(null)
@@ -6726,6 +6699,19 @@ function SwapWorkflow({ crossChainSend }: { crossChainSend?: CrossChainSendOptio
             transferPreparationError ?? (!review && !swap.isQuoting ? swap.quoteError : null)
           }
           onRetryPreparation={handleNativeIntentsQuoteExpiry}
+          actionStatus={
+            refreshedNativeFeeScope &&
+            refreshedNativeFeeScope === nativeReviewScope &&
+            review &&
+            selectedFee.ready &&
+            !transferPreparationError && (
+              <TransactionNotice
+                message="Network fee refreshed. Review and confirm again."
+                tone="muted"
+                className="mb-2"
+              />
+            )
+          }
           feeTier={feeTier}
           onFeeTierChange={setFeeTier}
           feeByTier={displayedFeeByTier}

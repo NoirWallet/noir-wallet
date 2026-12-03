@@ -7,8 +7,8 @@ import type { RPCSchema, ZcashTransactionContext } from '@/core/worker/types'
 import { decodeWorkerRpcError, encodeWorkerRpcError } from '@/core/worker/rpc-errors'
 import {
   isTransactionSubmissionUnknown,
-  TRANSFER_SYNC_REQUIRED_MESSAGE,
-  ZcashSyncRequiredError
+  isZcashPreBroadcastError,
+  TRANSFER_SYNC_REQUIRED_MESSAGE
 } from '@/core/zcash/transfer-result'
 import { replayJournalPages } from '@/lib/sync-journal'
 import { zcashWorkerBroadcastResult } from '@/lib/transaction-replacement'
@@ -2057,7 +2057,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
         sendResponse(encodeWorkerRpcError(error))
         return
       }
-      if (error instanceof ZcashSyncRequiredError) {
+      if (isZcashPreBroadcastError(error)) {
         sendResponse(encodeWorkerRpcError(error))
         return
       }
@@ -2097,7 +2097,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
             sendResponse(encodeWorkerRpcError(retryErr))
             return
           }
-          if (retryErr instanceof ZcashSyncRequiredError) {
+          if (isZcashPreBroadcastError(retryErr)) {
             sendResponse(encodeWorkerRpcError(retryErr))
             return
           }

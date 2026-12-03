@@ -64,7 +64,12 @@ function updateRows(
 }
 
 function isUnsubmittedSendPlaceholder(transaction: Transaction): boolean {
-  return transaction.status === 'pending' && !transaction.txHash && !transaction.chainHashes?.length
+  return (
+    transaction.status === 'pending' &&
+    !transaction.txHash &&
+    !transaction.chainHashes?.length &&
+    !transaction.destinationTxHash
+  )
 }
 
 export function applyLocalZcashActivityWrite(

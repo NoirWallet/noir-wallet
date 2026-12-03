@@ -4,7 +4,9 @@ import { waitForZcashTxCompleted } from '../../../../src/popup/services/zcash-tr
 import { TimeoutError } from '../../../../src/lib/async-utils.ts'
 import {
   TRANSFER_SYNC_REQUIRED_MESSAGE,
-  ZCASH_SYNC_REQUIRED
+  ZCASH_FEE_QUOTE_EXPIRED,
+  ZCASH_SYNC_REQUIRED,
+  ZcashFeeQuoteExpiredError
 } from '../../../../src/core/zcash/transfer-result.ts'
 
 test('transaction dispatch handles rejection, scope, final completion, and cleanup', async t => {
@@ -72,13 +74,23 @@ test('transaction dispatch handles rejection, scope, final completion, and clean
     }
   )
   await t.test('an unknown outcome stays distinguishable from a definitive failure', async () => {
-    const pending = wait(async () => ({ success: true }))
-    complete({
-      error: 'Submission pending',
-      errorCode: ZCASH_SYNC_REQUIRED,
-      completionPending: true
-    })
-    await assert.rejects(pending, error => error instanceof TimeoutError)
+    for (const errorCode of [ZCASH_SYNC_REQUIRED, ZCASH_FEE_QUOTE_EXPIRED]) {
+      const pending = wait(async () => ({ success: true }))
+      complete({ error: 'Submission pending', errorCode, completionPending: true })
+      await assert.rejects(pending, TimeoutError)
+      assert.equal(listeners.size, 0)
+    }
+  })
+  await t.test('returns typed fee expiry and preserves a broadcast hash', async () => {
+    const error = new ZcashFeeQuoteExpiredError()
+    const message = { error: error.message, errorCode: error.code }
+    const rejected = wait(async () => ({ success: true }))
+    complete(message)
+    await assert.rejects(rejected, { code: ZCASH_FEE_QUOTE_EXPIRED, message: error.message })
+
+    const broadcast = wait(async () => ({ success: true }))
+    complete({ ...message, txHash: 'original-hash' })
+    assert.deepEqual(await broadcast, { txHash: 'original-hash' })
     assert.equal(listeners.size, 0)
   })
   await t.test('only a coded Background completion requests a sync retry', async () => {
