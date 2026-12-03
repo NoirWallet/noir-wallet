@@ -842,6 +842,24 @@ test.describe('confidential funding persisted recovery', () => {
             'mainnet'
           )
         ).toBe(legacy)
+        h.state.settlementStatus = {
+          status: 'SUCCESS',
+          transactionHash: '1'.repeat(64),
+          settledAmountOutRaw: '11000'
+        }
+        await expect(h.restart().continuePlan(review.planId)).resolves.toMatchObject({
+          phase: 'ready'
+        })
+        const settled = await h.repository.get(scope, review.transactionId)
+        expect(settled.root.status).toBe('final')
+        expect(settled.segments.find(segment => segment.role === 'destination')).toMatchObject({
+          status: 'final',
+          evidence: {
+            transactionHash: '1'.repeat(64),
+            settledAmount: { assetId: h.zcashAssetId, amountRaw: '11000' }
+          }
+        })
+        h.state.settlementStatus = undefined
       } else {
         await h.coordinator.cancel(review.planId)
         expect(h.state.signatures).toBe(0)
