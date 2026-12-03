@@ -9,6 +9,7 @@ import type { FundingSource } from '@/types'
 import { classifyError } from '@/lib/errors'
 
 interface TierEstimate {
+  insufficientBalance: boolean
   feeZats: number | null
   feeQuote: FeeQuote | null
   loading: boolean
@@ -37,6 +38,7 @@ interface UseFeeEstimateArgs {
 
 type EstimateState = Omit<TierEstimate, 'retry'> & { key: string }
 const emptyEstimate = {
+  insufficientBalance: false,
   feeZats: null,
   feeQuote: null,
   loading: false,
@@ -125,6 +127,7 @@ function useEstimateForTier({
         )
           throw new Error('Invalid network fee estimate')
         setState({
+          insufficientBalance: false,
           feeZats,
           feeQuote: result.feeQuote,
           loading: false,
@@ -134,13 +137,16 @@ function useEstimateForTier({
         })
         expiryTimer = setTimeout(retry, Math.max(0, result.feeQuote.expiresAt - Date.now()))
       } catch (error) {
-        if (current === sequence.current)
+        if (current === sequence.current) {
+          const failure = classifyError(error)
           setState({
             ...emptyEstimate,
             error: true,
-            errorMessage: classifyError(error).userMessage,
+            errorMessage: failure.userMessage,
+            insufficientBalance: Boolean(failure.balanceAsset),
             key
           })
+        }
       }
     }, debounceMs)
     return () => {
@@ -156,6 +162,7 @@ function useEstimateForTier({
         feeQuote: state.feeQuote,
         loading: state.loading,
         error: state.error,
+        insufficientBalance: state.insufficientBalance,
         errorMessage: state.errorMessage,
         retry
       }

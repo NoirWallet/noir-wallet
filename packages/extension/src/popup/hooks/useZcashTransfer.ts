@@ -483,6 +483,7 @@ export function useZcashTransfer({
     (!nativeMaxFallback && maxSelected && (exactMaximum !== null || maxTransfer.loading)) ||
     isMaxTransferAmount
   const feeEstimate = useFeeEstimate({
+    scopeKey: JSON.stringify([sourceBalance.available, syncState.isSyncing]),
     type: 'send',
     to: effectiveToAddress,
     amount,
@@ -638,6 +639,11 @@ export function useZcashTransfer({
     isTransparentToShieldMove || recipientFundingError
       ? null
       : getFundingAmountError(amount, sourceBalance, feeAdjustedAvailable)
+  const estimateInsufficient =
+    !isSelfMove &&
+    !sendPrivately &&
+    feeError &&
+    (isMaxFeeMode ? maxTransfer.insufficientBalance : feeEstimate.insufficientBalance)
   const amountErrorCopy =
     texFundingError ??
     (isTransparentToShieldMove
@@ -648,9 +654,11 @@ export function useZcashTransfer({
         )
       : texRecipient && (amountError === 'insufficient' || amountError === 'fee')
         ? formatInsufficientBalance('transparent ZEC')
-        : getFundingAmountErrorCopy(amountError))
+        : getFundingAmountErrorCopy(amountError)) ??
+    (estimateInsufficient ? feeErrorMessage : undefined)
   const reviewInsufficient =
     Boolean(texFundingError) ||
+    estimateInsufficient ||
     amountError !== null ||
     (isTransparentToShieldMove && amountErrorCopy !== undefined)
   const isValidAmount =
@@ -1305,7 +1313,9 @@ export function useZcashTransfer({
         !usesBufferedMaximum && maxTransfer.error && !isMaxFeeMode && !maxSelected && !feeRequired
           ? {
               message: maxTransfer.errorMessage ?? 'Could not calculate maximum amount',
-              onRetry: () => void maxTransfer.request()
+              onRetry: maxTransfer.insufficientBalance
+                ? undefined
+                : () => void maxTransfer.request()
             }
           : null,
       feeError:
