@@ -23,6 +23,7 @@ export type SyncStateSnapshot = {
   isSyncing: boolean
   syncProgress: number
   currentHeight?: number
+  lastPersistedHeight?: number | null
   latestHeight?: number
   walletId?: string
   accountId?: string
@@ -117,6 +118,7 @@ export class SyncScheduler {
         isSyncing: false,
         syncProgress: 0,
         currentHeight: 0,
+        lastPersistedHeight: null,
         latestHeight: 0,
         etaMs: null,
         syncReason: null,
@@ -136,6 +138,7 @@ export class SyncScheduler {
       network,
       syncProgress: cached?.syncProgress ?? 0,
       currentHeight: cached?.currentHeight ?? 0,
+      lastPersistedHeight: stored?.lastPersistedHeight ?? null,
       latestHeight: cached?.latestHeight ?? 0,
       etaMs: cached?.etaMs ?? null,
       syncReason: stored?.syncReason ?? null,
@@ -583,6 +586,7 @@ export class SyncScheduler {
     useAccountDataStore.getState().setWalletSyncStateFor(network, walletId, {
       isSyncing: false,
       syncProgress: 0,
+      lastPersistedHeight: undefined,
       etaMs: null,
       syncReason: 'wallet_state_error'
     })
@@ -593,6 +597,7 @@ export class SyncScheduler {
         walletId,
         isSyncing: false,
         syncProgress: 0,
+        lastPersistedHeight: null,
         etaMs: null,
         syncReason: 'wallet_state_error'
       })

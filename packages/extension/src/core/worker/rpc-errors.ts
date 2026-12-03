@@ -1,12 +1,13 @@
 import { TimeoutError } from '../../lib/async-utils'
 import {
   isTransactionSubmissionUnknown,
-  TransactionSubmissionUnknownError
+  TransactionSubmissionUnknownError,
+  ZcashSyncRequiredError
 } from '@/core/zcash/transfer-result'
 
 export interface WorkerRpcErrorResponse {
   error: string
-  errorType?: 'timeout' | 'submission_unknown'
+  errorType?: 'timeout' | 'submission_unknown' | 'zcash_sync_required'
   txId?: string
   txIds?: string[]
 }
@@ -25,6 +26,9 @@ function boundedTransactionIds(txId: string, value: unknown): string[] {
 }
 
 export function encodeWorkerRpcError(error: unknown): WorkerRpcErrorResponse {
+  if (error instanceof ZcashSyncRequiredError) {
+    return { error: error.message, errorType: 'zcash_sync_required' }
+  }
   return {
     error: error instanceof Error ? error.message : 'Worker RPC routing failed',
     ...(error instanceof TimeoutError ? { errorType: 'timeout' as const } : {}),
@@ -39,6 +43,7 @@ export function encodeWorkerRpcError(error: unknown): WorkerRpcErrorResponse {
 }
 
 export function decodeWorkerRpcError(response: WorkerRpcErrorResponse): Error {
+  if (response.errorType === 'zcash_sync_required') return new ZcashSyncRequiredError()
   if (response.errorType === 'submission_unknown' && isBoundedTransactionId(response.txId)) {
     return new TransactionSubmissionUnknownError(
       response.txId,

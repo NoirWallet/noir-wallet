@@ -40,6 +40,7 @@ import {
 import { useTransaction } from '@/popup/hooks/useTransaction'
 import { useFeeEstimate } from '@/popup/hooks/useFeeEstimate'
 import { useMaxTransferEstimate } from '@/popup/hooks/useMaxTransferEstimate'
+import { ZCASH_SYNC_REQUIRED } from '@/core/zcash/transfer-result'
 import { useAssetPrices, useZcashUsdPrice } from '@/popup/hooks/useAssetPrices'
 import { findAssetPrice } from '@/core/prices'
 import { useSettingsStore } from '@/store/settings-store'
@@ -234,6 +235,7 @@ export function useZcashTransfer({
           isSyncing: false,
           syncProgress: 0,
           currentHeight: 0,
+          lastPersistedHeight: undefined,
           latestHeight: 0,
           etaMs: null
         }
@@ -451,7 +453,12 @@ export function useZcashTransfer({
     setMaxSelected(draft.maximum)
     setPrivateSendScope(privacyScope)
   }, [location.search, currentWalletId, currentAccountId, currentNetwork, isSelfMove, privacyScope])
+  const syncRecovery = {
+    active: active && !isSelfMove && !sendPrivately && !isHardwareWallet,
+    persistedHeight: syncState.lastPersistedHeight
+  }
   const maxTransfer = useMaxTransferEstimate({
+    syncRecovery: { ...syncRecovery, active: syncRecovery.active && maxSelected },
     to: effectiveToAddress,
     memo: effectiveMemo,
     feeTier,
@@ -480,10 +487,13 @@ export function useZcashTransfer({
   const staleSelectedMax = maxSelected && !!exactMaximum && !isMaxTransferAmount
   const isMaxFeeMode =
     (nativeMoveMax && !nativeMaxFallback) ||
-    (!nativeMaxFallback && maxSelected && (exactMaximum !== null || maxTransfer.loading)) ||
-    isMaxTransferAmount
+    (!nativeMaxFallback &&
+      maxSelected &&
+      (exactMaximum !== null || maxTransfer.loading || maxTransfer.waitingForSync)) ||
+    (isSelfMove && isMaxTransferAmount)
   const feeEstimate = useFeeEstimate({
-    scopeKey: JSON.stringify([sourceBalance.available, syncState.isSyncing]),
+    scopeKey: JSON.stringify([sourceBalance.available, isSelfMove && syncState.isSyncing]),
+    syncRecovery: { ...syncRecovery, active: syncRecovery.active && !isMaxFeeMode },
     type: 'send',
     to: effectiveToAddress,
     amount,
@@ -526,7 +536,12 @@ export function useZcashTransfer({
       (nativeShieldMaxExceedsBalance ? getFundingAmountErrorCopy('fee') : undefined) ??
       'Could not calculate maximum amount')
     : (feeEstimate.errorMessage ?? 'Could not estimate network fee')
+  const selectedEstimate = isMaxFeeMode ? maxTransfer : feeEstimate
+  const waitingNotice = selectedEstimate.waitingForSync
+    ? { message: 'Waiting for Zcash sync to update spendable funds.', tone: 'muted' as const }
+    : null
   const feeReady =
+    !waitingNotice &&
     feeRequired &&
     !feeError &&
     !staleSelectedMax &&
@@ -540,7 +555,8 @@ export function useZcashTransfer({
         !!maxTransfer.fee &&
         safeBig(maxTransfer.fee).gt(0)
       : !feeEstimate.loading && !!feeEstimate.feeQuote && feeEstimate.feeZats !== null)
-  const displayedFeeLoading = feeRequired && !syncBlocked && !feeReady && !feeError
+  const displayedFeeLoading =
+    feeRequired && !syncBlocked && !waitingNotice && !feeReady && !feeError
   const retryFeeEstimate = () => {
     if (moveUnavailable) return
     if (isMaxFeeMode) void maxTransfer.request()
@@ -1006,8 +1022,6 @@ export function useZcashTransfer({
         return
       }
 
-      setShowReview(false)
-
       assertActiveAccountScope(activeScope)
       const executionScope = captureActiveAccountScope()
       if (!executionScope || executionScope.network !== currentNetwork)
@@ -1037,11 +1051,17 @@ export function useZcashTransfer({
               }
             })
       } as const
-      setResult(pendingResult, resultReturnPath, retrySend)
-      navigate('/transaction-result', {
-        replace: !isSelfMove && !resultNavigationState,
-        state: resultNavigationState
-      })
+      const openResult = () => {
+        setShowReview(false)
+        navigate('/transaction-result', {
+          replace: !isSelfMove && !resultNavigationState,
+          state: resultNavigationState
+        })
+      }
+      if (isSelfMove) {
+        setResult(pendingResult, resultReturnPath, retrySend)
+        openResult()
+      }
 
       const result = await sendTransaction({
         to: effectiveToAddress,
@@ -1067,14 +1087,14 @@ export function useZcashTransfer({
               }
             }
           : {}),
-        ...(isSelfMove ? { expectedAccountKey: executionScope.accountKey } : {}),
+        expectedAccountKey: executionScope.accountKey,
         memo: effectiveMemo,
         fee: selectedFeeZec,
         marginalFeeZats,
         feeQuoteId: selectedFeeQuote.id,
         feeTier,
         onCreated: (transaction, accountKey) => {
-          if (useTransactionResultStore.getState().data !== pendingResult) return
+          if (!isSelfMove || useTransactionResultStore.getState().data !== pendingResult) return
           updateStep('pending', {
             accountKey,
             transactionId: transaction.id,
@@ -1086,6 +1106,32 @@ export function useZcashTransfer({
           fundingSource
         }
       })
+
+      if (!isSelfMove) {
+        if (!activeRef.current || getActiveAccountScopeKey() !== activeScope) return
+        if (
+          result.failureCode === ZCASH_SYNC_REQUIRED &&
+          selectedEstimate.markSyncRequired(result.failureCode, syncRecovery.persistedHeight)
+        ) {
+          setReviewFeeRefreshed(true)
+          return
+        }
+        setResult(
+          {
+            ...pendingResult,
+            step: result.step === 'success' ? 'submitted' : result.step,
+            accountKey: result.accountKey,
+            transactionId: result.transactionId,
+            timestamp: result.timestamp,
+            txHash: result.txHash,
+            error: result.error
+          },
+          resultReturnPath,
+          retrySend
+        )
+        openResult()
+        return
+      }
 
       if (result.step === 'success') {
         updateStep(
@@ -1319,9 +1365,10 @@ export function useZcashTransfer({
             }
           : null,
       feeError:
-        !sendPrivately && !amountErrorCopy && feeError
+        waitingNotice ??
+        (!sendPrivately && !amountErrorCopy && feeError
           ? { message: feeErrorMessage, onRetry: retryFeeEstimate }
-          : null,
+          : null),
       error:
         sendPrivately && privatePreviewError
           ? {
@@ -1363,7 +1410,8 @@ export function useZcashTransfer({
       quote: reviewedMoveQuote,
       changes: moveReviewStatus.changes,
       error:
-        transferReviewChanged && !reviewInsufficient
+        waitingNotice ??
+        (transferReviewChanged && !reviewInsufficient
           ? { message: 'The amount or network fee changed. Review the updated transfer.' }
           : nativeMoveMax && feeError
             ? { message: feeErrorMessage, onRetry: retryFeeEstimate }
@@ -1386,7 +1434,7 @@ export function useZcashTransfer({
                           message: 'Network fee refreshed. Review and confirm again.',
                           tone: 'muted' as const
                         }
-                      : null,
+                      : null),
       confirmLabel: isHardwareSigning
         ? 'Waiting for wallet...'
         : (moveReviewStatus.acceptLabel ?? (transferReviewChanged ? 'Accept changes' : 'Confirm')),

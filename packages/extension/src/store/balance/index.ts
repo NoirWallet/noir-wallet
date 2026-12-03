@@ -174,6 +174,13 @@ function applySyncState(
   if (typeof snapshot.isSyncing === 'boolean') patch.isSyncing = snapshot.isSyncing
   if (typeof snapshot.syncProgress === 'number') patch.syncProgress = snapshot.syncProgress
   if (typeof snapshot.currentHeight === 'number') patch.currentHeight = snapshot.currentHeight
+  if (snapshot.lastPersistedHeight === null) patch.lastPersistedHeight = undefined
+  else if (
+    typeof snapshot.lastPersistedHeight === 'number' &&
+    Number.isSafeInteger(snapshot.lastPersistedHeight) &&
+    snapshot.lastPersistedHeight > 0
+  )
+    patch.lastPersistedHeight = snapshot.lastPersistedHeight
   if (typeof snapshot.latestHeight === 'number') patch.latestHeight = snapshot.latestHeight
   if (snapshot.etaMs === null || typeof snapshot.etaMs === 'number') patch.etaMs = snapshot.etaMs
   if (snapshot.syncReason === null || typeof snapshot.syncReason === 'string')
@@ -314,8 +321,10 @@ export function watchZcashBalance(network: Network, walletId: string, accountId:
     if (message.network !== network) return
     const scope = `${network}:${walletId}:${accountId}`
     if (message.accountId !== undefined && message.accountId !== accountId) return
-    applySyncState(message, network, walletId, accountId)
-    if (typeof message.isSyncing === 'boolean')
+    if (
+      applySyncState(message, network, walletId, accountId) &&
+      (typeof message.isSyncing === 'boolean' || message.lastPersistedHeight !== undefined)
+    )
       syncPushRevisions.set(scope, (syncPushRevisions.get(scope) ?? 0) + 1)
     if (message.balance) applyBalance(message)
   }

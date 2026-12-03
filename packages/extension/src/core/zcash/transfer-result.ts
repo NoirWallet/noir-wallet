@@ -14,6 +14,18 @@ const SUBMISSION_STATUSES = new Set<TransferSubmissionStatus>([
   'not_attempted'
 ])
 
+export const ZCASH_SYNC_REQUIRED = 'ZCASH_SYNC_REQUIRED'
+export const TRANSFER_SYNC_REQUIRED_MESSAGE = 'Wait for Zcash sync to finish and try again.'
+
+export class ZcashSyncRequiredError extends Error {
+  readonly code = ZCASH_SYNC_REQUIRED
+
+  constructor() {
+    super(TRANSFER_SYNC_REQUIRED_MESSAGE)
+    this.name = 'ZcashSyncRequiredError'
+  }
+}
+
 export class TransactionSubmissionUnknownError extends Error {
   readonly txId: string
   readonly txIds: string[]

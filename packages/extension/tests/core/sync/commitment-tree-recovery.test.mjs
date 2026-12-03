@@ -4,9 +4,13 @@ import { readFileSync } from 'node:fs'
 
 import {
   isIncompleteCommitmentTreeError,
-  runWithCommitmentTreeRecovery,
-  TRANSFER_SYNC_REQUIRED_MESSAGE
+  runWithCommitmentTreeRecovery
 } from '../../../src/core/worker/commitment-tree-recovery.ts'
+import { decodeWorkerRpcError, encodeWorkerRpcError } from '../../../src/core/worker/rpc-errors.ts'
+import {
+  TRANSFER_SYNC_REQUIRED_MESSAGE,
+  ZCASH_SYNC_REQUIRED
+} from '../../../src/core/zcash/transfer-result.ts'
 
 const describe = it.describe
 
@@ -119,7 +123,7 @@ describe('commitment tree recovery', () => {
     [292, 0, false],
     [292, 10, false],
     [0, 0, false],
-    [13_343, 13_343, false]
+    [556, 556, false]
   ]) {
     it(`handles a rejected proposal with ${pending} blocks pending and ${remaining} left (funds selectable: ${success})`, async () => {
       const insufficient = new Error(
@@ -147,9 +151,15 @@ describe('commitment tree recovery', () => {
         assert.equal(await transfer, 'txid')
         assert.equal(submissions, 1)
       } else {
-        await assert.rejects(transfer, error =>
-          remaining > 0 ? error.message === TRANSFER_SYNC_REQUIRED_MESSAGE : error === insufficient
-        )
+        await assert.rejects(transfer, error => {
+          if (remaining === 0) return error === insufficient
+          const rpcError = JSON.parse(JSON.stringify(encodeWorkerRpcError(error)))
+          const decoded = decodeWorkerRpcError(rpcError)
+          assert.equal(decoded.code, ZCASH_SYNC_REQUIRED)
+          assert.equal(decoded.message, TRANSFER_SYNC_REQUIRED_MESSAGE)
+          assert.equal(rpcError.error, TRANSFER_SYNC_REQUIRED_MESSAGE)
+          return true
+        })
         assert.equal(submissions, 0)
       }
       assert.equal(recovered, pending === 292)

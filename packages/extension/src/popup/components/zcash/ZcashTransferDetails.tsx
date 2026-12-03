@@ -184,7 +184,7 @@ export function ZcashTransferReview({ transfer }: { readonly transfer: ZcashTran
             />
           )
         }
-        error={review.error && <TransactionNotice className="mt-3" {...review.error} />}
+        actionNotice={review.error && <TransactionNotice className="mb-2" {...review.error} />}
         confirmLabel={review.confirmLabel}
         confirmTone={review.confirmTone}
         preparing={review.preparing}

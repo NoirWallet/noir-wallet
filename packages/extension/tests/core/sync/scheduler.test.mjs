@@ -105,6 +105,7 @@ test('returns the persisted checkpoint before the first sync event in a new back
     isSyncing: false,
     syncProgress: 11,
     currentHeight: 199,
+    lastPersistedHeight: 180,
     latestHeight: 1000,
     etaMs: null,
     syncReason: null
@@ -125,9 +126,11 @@ test('returns the persisted checkpoint before the first sync event in a new back
     isSyncing: false,
     syncProgress: 100,
     currentHeight: 1000,
+    lastPersistedHeight: 999,
     latestHeight: 1000
   })
   assert.equal(scheduler.getSyncState().currentHeight, 1000)
+  assert.equal(scheduler.getSyncState().lastPersistedHeight, 180)
   assert.equal(scheduler.getSyncState().syncProgress, 100)
 })
 

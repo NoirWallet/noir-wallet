@@ -129,7 +129,10 @@ import {
   hasEnoughTransparentBalanceToShield,
   MIN_SHIELDING_BALANCE_MESSAGE
 } from '@/core/zcash/shielding'
-import type { TransactionStatusUpdatedMessage } from '@/types/transaction-messages'
+import type {
+  TransactionStatusUpdatedMessage,
+  ZcashTxCompletedMessage
+} from '@/types/transaction-messages'
 import { initializeExtensionUpdates, refreshExtensionUpdateNotice } from './extension-update'
 import type { SendTransactionParams, TransactionType, Network } from '@/types'
 import { isIntentsSettledTransaction } from '@/lib/cross-chain-transaction'
@@ -157,7 +160,8 @@ import {
 } from '@/infrastructure/chains/zero-indexer-preferences'
 import {
   isTransactionSubmissionUnknown,
-  requireSuccessfulTransfer
+  requireSuccessfulTransfer,
+  ZcashSyncRequiredError
 } from '@/core/zcash/transfer-result'
 import { encodeWorkerRpcError } from '@/core/worker/rpc-errors'
 import { CredentialAuthenticationError } from '@/infrastructure/keyring/credential-envelope-authentication'
@@ -5773,7 +5777,8 @@ const handleRuntimeMessage: Parameters<typeof chrome.runtime.onMessage.addListen
       .then(result => sendResponse({ success: true, ...result }))
       .catch(error =>
         sendResponse({
-          error: error instanceof Error ? error.message : 'Unable to estimate Zcash transfer'
+          error: error instanceof Error ? error.message : 'Unable to estimate Zcash transfer',
+          ...(error instanceof ZcashSyncRequiredError ? { errorCode: error.code } : {})
         })
       )
     return true
@@ -8139,6 +8144,8 @@ async function handleHardwarePcztBuild(
   }
 }
 
+const activeBackgroundZcashSends = new Set<string>()
+
 /**
  * Handle Zcash on-chain transaction in background
  * Supports shield and shielded-pool sends, including Unshield transfers.
@@ -8181,8 +8188,12 @@ async function handleBackgroundZcashTx(params: {
     analytics
   } = params
   const actionLabel = action === 'shield' ? 'Shield' : 'Send'
+  const sendKey = action === 'send' ? JSON.stringify([accountKey, transactionId]) : undefined
+  if (sendKey && activeBackgroundZcashSends.has(sendKey)) return
+  if (sendKey) activeBackgroundZcashSends.add(sendKey)
   let onChainAmount = sendParams?.amount
   let broadcastTxHash: string | undefined
+  let backgroundSendStarted = false
   let analyticsOperation: ZcashAnalyticsOperation | null = null
   logger.info(`Starting ${actionLabel} operation`, walletId, accountId)
 
@@ -8196,6 +8207,14 @@ async function handleBackgroundZcashTx(params: {
       const pendingRecord = (await loadTransactions(accountKey)).find(tx => tx.id === transactionId)
       if (!pendingRecord || pendingRecord.status !== 'pending' || pendingRecord.txHash) {
         throw new Error('Transaction record is unavailable or already submitted')
+      }
+      if (action === 'send') {
+        const claim = await writeLocalActivity('legacy-zcash', accountKey, {
+          kind: 'begin-background-send',
+          id: transactionId
+        })
+        if (!claim.changed) return
+        backgroundSendStarted = true
       }
       analyticsOperation = resolveZcashAnalyticsOperation(
         action === 'shield' ? 'shield' : pendingRecord.type === 'swap' ? 'swap' : 'send',
@@ -8407,7 +8426,7 @@ async function handleBackgroundZcashTx(params: {
       chrome.runtime.sendMessage(statusMessage).catch(() => {})
     })
 
-    if (walletId && accountId) {
+    if (walletId && accountId && (action === 'shield' || backgroundSendStarted)) {
       void refreshAfterOnChainBroadcast(walletId).catch(error => {
         logger.warn('Post-send balance refresh failed', walletId, accountId)
         console.error('[Background] refreshAfterOnChainBroadcast failed:', error)
@@ -8450,7 +8469,24 @@ async function handleBackgroundZcashTx(params: {
         .catch(() => {})
       return
     }
-    if (error instanceof TimeoutError) {
+    const syncRequired = backgroundSendStarted && error instanceof ZcashSyncRequiredError
+    if (syncRequired) {
+      const discarded = await transactionRecorder
+        .discardUnsubmittedSend(accountKey, transactionId)
+        .catch(() => false)
+      if (discarded) {
+        const completion: ZcashTxCompletedMessage = {
+          type: 'ZCASH_TX_COMPLETED',
+          accountKey,
+          transactionId,
+          error: error.message,
+          errorCode: error.code
+        }
+        void chrome.runtime.sendMessage(completion).catch(() => {})
+        return
+      }
+    }
+    if (error instanceof TimeoutError || syncRequired) {
       chrome.runtime
         .sendMessage({
           type: 'ZCASH_TX_COMPLETED',
@@ -8481,10 +8517,12 @@ async function handleBackgroundZcashTx(params: {
       const txs = await loadTransactions(accountKey)
       const tx = txs.find(t => t.id === transactionId)
       if (tx) {
-        await transactionRecorder.updateTransaction(accountKey, transactionId, {
-          status: 'failed',
-          notified: true
-        })
+        await transactionRecorder.updateTransaction(
+          accountKey,
+          transactionId,
+          { status: 'failed', notified: true },
+          { onlyIfUnsubmitted: action === 'send' && !backgroundSendStarted }
+        )
       }
     } catch (e) {
       logger.error(`Failed to update ${actionLabel} transaction status:`, walletId, accountId)
@@ -8498,5 +8536,7 @@ async function handleBackgroundZcashTx(params: {
         error: userMessage
       })
       .catch(() => {})
+  } finally {
+    if (sendKey) activeBackgroundZcashSends.delete(sendKey)
   }
 }

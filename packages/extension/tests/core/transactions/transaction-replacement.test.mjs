@@ -106,6 +106,44 @@ test.describe('Speed Up replacement lifecycle', () => {
     expect(canSpeedUp(updated.find(tx => tx.id === original.id))).toBe(false)
   })
 
+  test('discards only a claimed send with no broadcast evidence', () => {
+    const original = transaction()
+    const replacement = transaction({
+      id: 'tx_replacement',
+      txHash: '',
+      status: 'pending',
+      failureReason: undefined,
+      replacesTransactionId: original.id
+    })
+    const begin = { kind: 'begin-background-send', id: replacement.id }
+    const discard = { kind: 'discard-unsubmitted-send', id: replacement.id }
+    const initial = [original, replacement]
+    expect(applyLocalZcashActivityWrite(initial, discard).transactions).toBe(initial)
+
+    const claimed = applyLocalZcashActivityWrite(initial, begin).transactions
+    expect(claimed).not.toBe(initial)
+    expect(applyLocalZcashActivityWrite(claimed, begin).transactions).toBe(claimed)
+    const staleFailure = applyLocalZcashActivityWrite(claimed, {
+      kind: 'update',
+      id: replacement.id,
+      updates: { status: 'failed' },
+      onlyIfUnsubmitted: true
+    })
+    expect(staleFailure.transactions).toBe(claimed)
+    const discarded = applyLocalZcashActivityWrite(claimed, discard).transactions
+    expect(discarded).toEqual([original])
+    expect(applyLocalZcashActivityWrite(discarded, begin).transactions).toBe(discarded)
+
+    const hash = 'd'.repeat(64)
+    const broadcast = applyLocalZcashActivityWrite(claimed, {
+      kind: 'broadcast',
+      id: replacement.id,
+      hash,
+      hashes: [hash]
+    }).transactions
+    expect(applyLocalZcashActivityWrite(broadcast, discard).transactions).toBe(broadcast)
+  })
+
   test('keeps Speed Up available when the replacement never broadcasts', () => {
     const original = transaction()
     const replacement = transaction({

@@ -188,6 +188,7 @@ export interface Transaction {
   timestamp: number
   network: Network
   notified?: boolean
+  backgroundSendStarted?: true
   chainHashes?: { hash: string; chain: string }[]
   depositAddress?: string
   quoteBinding?: QuoteBinding

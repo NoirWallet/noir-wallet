@@ -50,8 +50,12 @@ import { resolveOneClickExpiryDeltaBlocks } from '../zcash/transaction-expiry'
 import { WALLET_CONFIG, ZEC_DECIMALS } from '../../config/wallet'
 import { runWithCommitmentTreeRecovery } from './commitment-tree-recovery'
 import { getSafeNewWalletBirthdayHeight } from '../wallet/birthday-height'
-import { parseTransferEstimate, parseTransferResult } from '../zcash/transfer-result'
-import { isTransactionSubmissionUnknown } from '../zcash/transfer-result'
+import {
+  isTransactionSubmissionUnknown,
+  parseTransferEstimate,
+  parseTransferResult,
+  ZcashSyncRequiredError
+} from '../zcash/transfer-result'
 import { encodeWorkerRpcError } from './rpc-errors'
 import { TimeoutError } from '../../lib/async-utils'
 import { proveHardwarePczt, toHardwarePcztError } from '../zcash/hardware-pczt'
@@ -2049,7 +2053,9 @@ self.addEventListener('message', async (event: MessageEvent<RPCRequest<any>>) =>
       id,
       method,
       error: errorMessage,
-      ...(error instanceof TimeoutError || isTransactionSubmissionUnknown(error)
+      ...(error instanceof TimeoutError ||
+      error instanceof ZcashSyncRequiredError ||
+      isTransactionSubmissionUnknown(error)
         ? encodeWorkerRpcError(error)
         : {})
     }

@@ -110,6 +110,7 @@ export interface SyncState {
   syncProgress: number // 0-100
   progressBaseHeight?: number
   currentHeight: number
+  lastPersistedHeight?: number
   latestHeight: number
   lastSyncTime: number | null
   /** Estimated remaining time in milliseconds, null if not enough data */
@@ -570,11 +571,15 @@ export const useAccountDataStore = create<AccountDataStore>()(
           persisted && typeof persisted === 'object' && !Array.isArray(persisted)
             ? (persisted as Partial<AccountDataStore>)
             : {}
+        const syncStates = restoreSyncStates(value.syncStates)
+        for (const [key, syncState] of syncStates) {
+          syncState.lastPersistedHeight = current.syncStates.get(key)?.lastPersistedHeight
+        }
         return {
           ...current,
           ...value,
           balances: restoreBalances(value.balances),
-          syncStates: restoreSyncStates(value.syncStates),
+          syncStates,
           portfolioValues: restorePortfolioValues(value.portfolioValues),
           transactionsCache: new Map(),
           transactionsLoaded: new Set()
@@ -583,7 +588,12 @@ export const useAccountDataStore = create<AccountDataStore>()(
       partialize: state =>
         ({
           balances: Object.fromEntries(state.balances),
-          syncStates: Object.fromEntries(state.syncStates),
+          syncStates: Object.fromEntries(
+            [...state.syncStates].map(([key, { lastPersistedHeight: _height, ...sync }]) => [
+              key,
+              sync
+            ])
+          ),
           portfolioValues: Object.fromEntries(state.portfolioValues)
         }) as any,
       onRehydrateStorage: () => state => {

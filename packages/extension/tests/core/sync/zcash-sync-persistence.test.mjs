@@ -32,6 +32,7 @@ function createSync({
   afterCommit,
   rewindOnBatch,
   journalReplayError,
+  initialJobHeight,
   checkpointReadable = true,
   previouslyQuarantined = false
 } = {}) {
@@ -56,7 +57,10 @@ function createSync({
           detectedAt: 1
         }
       : null,
-    job: null,
+    job:
+      initialJobHeight === undefined
+        ? null
+        : { status: 'completed', lastPersistedHeight: initialJobHeight },
     sync: { isSyncing: false, syncProgress: 0, currentHeight: 0, latestHeight: 0 },
     persistCalls: 0
   }
@@ -78,8 +82,8 @@ function createSync({
     async get() {
       return state.job
     },
-    async markRunning() {
-      state.job = { status: 'running' }
+    async markRunning(_walletId, _accountId, _network, _targetHeight, lastPersistedHeight) {
+      state.job = { status: 'running', lastPersistedHeight }
     },
     async checkpoint(_walletId, _network, lastPersistedHeight, batchCount) {
       state.job = { ...state.job, lastPersistedHeight, batchCount }
@@ -90,11 +94,11 @@ function createSync({
     async markFailed() {
       state.job = { status: 'failed' }
     },
-    async markInterrupted() {
-      state.job = { status: 'interrupted' }
+    async markInterrupted(_walletId, _network, lastPersistedHeight) {
+      state.job = { ...state.job, status: 'interrupted', lastPersistedHeight }
     },
-    async markCompleted() {
-      state.job = { status: 'completed' }
+    async markCompleted(_walletId, _network, lastPersistedHeight) {
+      state.job = { ...state.job, status: 'completed', lastPersistedHeight }
     }
   }
   const dependencies = {
@@ -260,10 +264,8 @@ function createSync({
   }
   runtime.currentWalletId = wallet.id
   runtime.walletCores.set(wallet.id, core)
-  runtime.updateSyncProgressForWallet = (_walletId, patch) => {
-    progressUpdates.push(patch)
-    Object.assign(state.sync, patch)
-  }
+  runtime.broadcastPortfolioUpdate = () => {}
+  runtime.broadcastSyncProgress = patch => progressUpdates.push(patch)
   runtime.readSyncProgressFromWasm = async () => ({
     fullyScanned: state.scannedHeight,
     chainTip,
@@ -365,9 +367,20 @@ test('cancelled initial chain reads leave the snapshot and journal intact withou
 })
 
 test('a one-batch scan reports active sync while it runs', async () => {
-  const { run, progressUpdates } = createSync({ chainTip: 300 })
-  await run({ priority: 'background' })
-  assert.ok(progressUpdates.some(update => update.isSyncing === true))
+  for (const initialJobHeight of [99, 150, undefined]) {
+    const { run, progressUpdates, state } = createSync({
+      snapshot: true,
+      initialJobHeight,
+      chainTip: 300
+    })
+    await run({ priority: 'background' })
+    const activeProgress = progressUpdates.find(
+      update => update.isSyncing && update.currentHeight === 100
+    )
+    assert.ok(activeProgress)
+    assert.equal(activeProgress.lastPersistedHeight, initialJobHeight === 99 ? 99 : null)
+    assert.equal(progressUpdates.at(-1).lastPersistedHeight, state.persistedHeight)
+  }
 })
 
 test('a routine background scan advances the persisted height without showing progress', async () => {
@@ -379,6 +392,7 @@ test('a routine background scan advances the persisted height without showing pr
   const result = await run({ priority: 'background' })
   assert.equal(result.status, 'completed', JSON.stringify(result))
   assert.equal(state.persistedHeight, 104)
+  assert.equal(progressUpdates.at(-1).lastPersistedHeight, 104)
   assert.equal(progressUpdates[0].syncProgress, 100)
   assert.equal(
     progressUpdates.some(update => update.isSyncing === true),
@@ -511,6 +525,7 @@ test('an interrupted rewind cannot replay an obsolete journal over the rewound d
   for (const failPersistAt of [0, 1]) {
     const { state, events, run } = createSync({
       snapshot: true,
+      initialJobHeight: 99,
       chainTip: 10099,
       abortAfterFirstBatch: false,
       rewindOnBatch: 2,
@@ -521,6 +536,7 @@ test('an interrupted rewind cannot replay an obsolete journal over the rewound d
     assert.equal(state.pendingJournal, failPersistAt ? 1 : 0)
     assert.equal(state.persistedHeight, failPersistAt ? 99 : 5089)
     assert.equal(state.job.lastPersistedHeight, state.persistedHeight)
+    assert.equal(state.sync.lastPersistedHeight, state.persistedHeight)
     assert.equal(state.job.status, failPersistAt ? 'interrupted' : 'paused')
   }
 })
@@ -539,13 +555,18 @@ test('does not scan or discard recovery data if the initial snapshot cannot be s
 })
 
 test('preserves the base snapshot and journal if the interrupted checkpoint write fails', async () => {
-  const { state, events, run } = createSync({ snapshot: true, failPersistAt: 1 })
+  const { state, events, run } = createSync({
+    snapshot: true,
+    initialJobHeight: 99,
+    failPersistAt: 1
+  })
   const result = await run()
 
   assert.equal(result.status, 'partial')
   assert.equal(state.persistedHeight, 99)
   assert.equal(state.pendingJournal, 1)
   assert.equal(state.sync.currentHeight, state.persistedHeight)
+  assert.equal(state.sync.lastPersistedHeight, state.persistedHeight)
   assert.equal(state.snapshot, true)
   assert.equal(events.includes('clear-journal'), false)
   assert.equal(events.includes('mark-dirty'), true)
@@ -568,6 +589,7 @@ test('resumes from the latest periodic snapshot if saving on pause fails', async
   assert.equal(state.job.status, 'interrupted')
   assert.equal(state.job.lastPersistedHeight, state.persistedHeight)
   assert.equal(state.sync.currentHeight, state.persistedHeight)
+  assert.equal(state.sync.lastPersistedHeight, state.persistedHeight)
 })
 
 test('does not manufacture a base snapshot for an existing unanchored journal', async () => {

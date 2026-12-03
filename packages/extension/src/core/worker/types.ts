@@ -6,6 +6,7 @@ import type { FundingSource, Network, ZcashBalance } from '@/types'
 import type { TransferEstimate, TransferResult } from '@/core/zcash/transfer-result'
 import type { FeeQuote, QuotedFeeEstimate } from '@/config/fee'
 import type { ZeroIndexerOptions } from '@/core/zcash/zero-indexer'
+import type { WorkerRpcErrorResponse } from './rpc-errors'
 import type {
   BallotDecision,
   PreparedVotingRound,
@@ -573,12 +574,8 @@ export interface RPCRequest<M extends RPCMethod> {
   payload: RPCSchema[M]['request']
 }
 
-export interface RPCResponse<M extends RPCMethod> {
+export interface RPCResponse<M extends RPCMethod> extends Partial<WorkerRpcErrorResponse> {
   id: string
   method: M
   result?: RPCSchema[M]['response']
-  error?: string
-  errorType?: 'timeout' | 'submission_unknown'
-  txId?: string
-  txIds?: string[]
 }

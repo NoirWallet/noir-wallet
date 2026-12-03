@@ -5,8 +5,11 @@ import { getOffscreenClient } from '@/core/worker/client'
 import { isZcashAccountIndex } from '@/core/wallet/account-index'
 import type { RPCSchema, ZcashTransactionContext } from '@/core/worker/types'
 import { decodeWorkerRpcError, encodeWorkerRpcError } from '@/core/worker/rpc-errors'
-import { isTransactionSubmissionUnknown } from '@/core/zcash/transfer-result'
-import { TRANSFER_SYNC_REQUIRED_MESSAGE } from '@/core/worker/commitment-tree-recovery'
+import {
+  isTransactionSubmissionUnknown,
+  TRANSFER_SYNC_REQUIRED_MESSAGE,
+  ZcashSyncRequiredError
+} from '@/core/zcash/transfer-result'
 import { replayJournalPages } from '@/lib/sync-journal'
 import { zcashWorkerBroadcastResult } from '@/lib/transaction-replacement'
 import {
@@ -2054,6 +2057,10 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
         sendResponse(encodeWorkerRpcError(error))
         return
       }
+      if (error instanceof ZcashSyncRequiredError) {
+        sendResponse(encodeWorkerRpcError(error))
+        return
+      }
       if (isWalletNotInitializedError(msg) && walletId && initPayloadsByWallet.has(walletId)) {
         offscreenWarn(`RPC ${message.method} failed (${msg}), reinitializing...`, walletId)
         try {
@@ -2087,6 +2094,10 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
             await persistWalletDbAfterTransaction(walletId).catch(persistError => {
               offscreenError('Failed to persist uncertain transaction', persistError, walletId)
             })
+            sendResponse(encodeWorkerRpcError(retryErr))
+            return
+          }
+          if (retryErr instanceof ZcashSyncRequiredError) {
             sendResponse(encodeWorkerRpcError(retryErr))
             return
           }

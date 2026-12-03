@@ -1,9 +1,9 @@
+import { ZcashSyncRequiredError } from '../zcash/transfer-result'
+
 export function isIncompleteCommitmentTreeError(error: unknown): boolean {
   const message = error instanceof Error ? error.message : String(error)
   return message.includes('CommitmentTree(Query(TreeIncomplete')
 }
-
-export const TRANSFER_SYNC_REQUIRED_MESSAGE = 'Wait for Zcash sync to finish and try again.'
 
 const MAX_TRANSFER_CATCH_UP_BLOCKS = 500
 
@@ -34,7 +34,7 @@ export async function runWithCommitmentTreeRecovery<T>({
     if (isScanSensitiveProposalError(error)) {
       const pending = await pendingScanBlocks()
       if (pending === 0) throw error
-      if (pending > MAX_TRANSFER_CATCH_UP_BLOCKS) throw new Error(TRANSFER_SYNC_REQUIRED_MESSAGE)
+      if (pending > MAX_TRANSFER_CATCH_UP_BLOCKS) throw new ZcashSyncRequiredError()
       await recover(pending)
     } else if (
       isIncompleteCommitmentTreeError(error) ||
@@ -50,7 +50,7 @@ export async function runWithCommitmentTreeRecovery<T>({
     return await operation()
   } catch (error) {
     if (isScanSensitiveProposalError(error) && (await pendingScanBlocks()) > 0) {
-      throw new Error(TRANSFER_SYNC_REQUIRED_MESSAGE)
+      throw new ZcashSyncRequiredError()
     }
     throw error
   }

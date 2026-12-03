@@ -307,13 +307,14 @@ test('isolates Zcash snapshot reads across account switches and keeps newer push
 
       const push = oldReplyFails
         ? { balance: { total: '3' } }
-        : { isSyncing: false, currentHeight: 100 }
+        : { isSyncing: false, currentHeight: 100, lastPersistedHeight: 80 }
       for (const listener of listeners)
         listener({ type: 'SYNC_PROGRESS', ...scope, ...push }, sender)
       replies[firstReply + 1].resolve({
         ...scope,
         isSyncing: true,
         currentHeight: 90,
+        lastPersistedHeight: 70,
         balance: { total: '2' }
       })
       await currentRead
@@ -323,6 +324,7 @@ test('isolates Zcash snapshot reads across account switches and keeps newer push
           ...scope,
           isSyncing: true,
           currentHeight: 10,
+          lastPersistedHeight: 9,
           balance: { total: '1' }
         })
         await oldRead
@@ -333,12 +335,23 @@ test('isolates Zcash snapshot reads across account switches and keeps newer push
       expect(
         useAccountDataStore.getState().getWalletSyncState(network, walletId).currentHeight
       ).toBe(oldReplyFails ? 90 : 100)
+      expect(
+        useAccountDataStore.getState().getWalletSyncState(network, walletId).lastPersistedHeight
+      ).toBe(oldReplyFails ? 70 : 80)
 
       const nextRead = read()
       expect(replies).toHaveLength(firstReply + 3)
-      replies[firstReply + 2].resolve({ ...scope, isSyncing: false, balance: { total: '4' } })
+      replies[firstReply + 2].resolve({
+        ...scope,
+        isSyncing: false,
+        lastPersistedHeight: null,
+        balance: { total: '4' }
+      })
       await nextRead
       expect(store.readZcashBalance(network, walletId, accountId)?.total).toBe('4')
+      expect(
+        useAccountDataStore.getState().getWalletSyncState(network, walletId).lastPersistedHeight
+      ).toBeUndefined()
     } finally {
       unwatch()
     }

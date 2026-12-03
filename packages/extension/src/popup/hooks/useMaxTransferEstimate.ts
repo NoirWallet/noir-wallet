@@ -8,12 +8,18 @@ import { useActiveZcashBalance } from './usePortfolioSnapshot'
 import { useSettingsStore } from '@/store/settings-store'
 import { getChainEndpointRuntimeKey } from '@/core/chains/chain-endpoint-settings'
 import { getFundingBalance } from '@/core/wallet/funding-balance'
+import { ZCASH_SYNC_REQUIRED } from '@/core/zcash/transfer-result'
 import { safeBig } from '@/lib/big'
 import type { MaxTransferEstimate } from '@/popup/services/zcash-wallet-runtime-client'
 import {
   MaxTransferEstimateCache,
   type MaxTransferContext
 } from '@/popup/services/max-transfer-estimate-cache'
+import {
+  useZcashSendSyncRecovery,
+  type ZcashSendEstimateOutcome,
+  type ZcashSendSyncRecoveryOptions
+} from './useZcashSendSyncRecovery'
 
 interface TierEstimate {
   insufficientBalance: boolean
@@ -32,6 +38,8 @@ interface TierEstimate {
 export interface MaxTransferEstimateState extends TierEstimate {
   feeByTier: Record<FeeTier, number | null>
   loadingByTier: Record<FeeTier, boolean>
+  waitingForSync: boolean
+  markSyncRequired: (error: unknown, startedAtHeight?: number | null) => boolean
 }
 
 interface UseMaxTransferEstimateArgs {
@@ -42,6 +50,7 @@ interface UseMaxTransferEstimateArgs {
   enabled?: boolean
   scopeKey?: string
   timeoutMs?: number
+  syncRecovery?: ZcashSendSyncRecoveryOptions
 }
 
 function tierState(
@@ -92,7 +101,8 @@ export function useMaxTransferEstimate({
   fundingSource = 'shielded',
   enabled = true,
   scopeKey: estimateScopeKey,
-  timeoutMs
+  timeoutMs,
+  syncRecovery
 }: UseMaxTransferEstimateArgs): MaxTransferEstimateState {
   const walletId = useWalletStore(state => state.currentWalletId)
   const accountId = useWalletStore(state => state.currentAccountId)
@@ -132,7 +142,36 @@ export function useMaxTransferEstimate({
   const scopeKey = cache.scopeKey
   const active = cache.canEstimate && !!to
   const selectedRequestRef = useRef('')
-  selectedRequestRef.current = JSON.stringify([scopeKey, to, feeTier])
+  const selectedRequest = JSON.stringify([scopeKey, to, feeTier])
+  selectedRequestRef.current = selectedRequest
+  const recovery = useZcashSendSyncRecovery({
+    options: syncRecovery,
+    draftKey: JSON.stringify([
+      network,
+      walletId,
+      accountId,
+      to,
+      memo,
+      fundingSource,
+      rpcPreference,
+      rpcScope,
+      estimateScopeKey,
+      syncRecovery?.draftKey
+    ]),
+    retryKey: selectedRequest,
+    canRetry: active,
+    retry: async (): Promise<ZcashSendEstimateOutcome> => {
+      if (!to) return 'discarded'
+      const estimate = await cache.get(to, feeTier, true, 'entry')
+      if (!mountedRef.current || selectedRequestRef.current !== selectedRequest) return 'discarded'
+      const current = cache.peek(to, feeTier)
+      if (estimate && estimate === current.estimate) return 'success'
+      if (current.syncRequired) return 'sync-required'
+      return current.error ? 'error' : 'discarded'
+    }
+  })
+  const recoveryEnabled = !!syncRecovery && syncRecovery.active !== false
+  const { canEstimateNormally, getPersistedHeight, markSyncRequired } = recovery
 
   useEffect(() => {
     mountedRef.current = true
@@ -141,21 +180,41 @@ export function useMaxTransferEstimate({
     }
   }, [])
 
+  const estimateSelected = useCallback(
+    async (retry: boolean, refresh = false) => {
+      if (!to || selectedRequestRef.current !== selectedRequest || !canEstimateNormally())
+        return null
+      const startedAtHeight = getPersistedHeight()
+      const estimate = await cache.get(to, feeTier, retry, refresh)
+      if (
+        mountedRef.current &&
+        selectedRequestRef.current === selectedRequest &&
+        cache.peek(to, feeTier).syncRequired
+      )
+        markSyncRequired(ZCASH_SYNC_REQUIRED, startedAtHeight)
+      return estimate
+    },
+    [cache, canEstimateNormally, feeTier, getPersistedHeight, markSyncRequired, selectedRequest, to]
+  )
   const estimateForTarget = useCallback(
-    (target: string) =>
-      cache.scopeKey === scopeKey ? cache.get(target, feeTier, true) : Promise.resolve(null),
-    [cache, feeTier, scopeKey]
+    (target: string) => {
+      if (target === to) return estimateSelected(true)
+      return cache.scopeKey === scopeKey && canEstimateNormally()
+        ? cache.get(target, feeTier, true)
+        : Promise.resolve(null)
+    },
+    [cache, canEstimateNormally, estimateSelected, feeTier, scopeKey, to]
   )
   const request = useCallback(
     async (refresh = false) => {
-      if (!to || cache.scopeKey !== scopeKey) return
-      const pending = cache.get(to, feeTier, true, refresh)
+      if (!canEstimateNormally()) return
+      const pending = estimateSelected(true, refresh)
       if (refresh && mountedRef.current && enabledRef.current) {
         setGeneration(value => value + 1)
       }
       await pending
     },
-    [cache, feeTier, scopeKey, to]
+    [canEstimateNormally, estimateSelected]
   )
   const update = useCallback(
     (estimate: MaxTransferEstimate, target: string) => {
@@ -166,28 +225,45 @@ export function useMaxTransferEstimate({
 
   useEffect(() => {
     if (!active || !to) return
-    const selectedRequest = selectedRequestRef.current
     const timer = setTimeout(() => {
-      if (cache.scopeKey !== scopeKey) return
-      void cache.get(to, feeTier).then(() => {
+      void estimateSelected(false).then(() => {
         if (timeoutMs !== undefined) return
-        if (!mountedRef.current || selectedRequestRef.current !== selectedRequest) return
+        if (
+          !mountedRef.current ||
+          selectedRequestRef.current !== selectedRequest ||
+          !canEstimateNormally() ||
+          (recoveryEnabled && cache.peek(to, feeTier).syncRequired)
+        )
+          return
         const otherTier = feeTier === 'standard' ? 'fast' : 'standard'
         void cache.get(to, otherTier)
       })
     }, 300)
     return () => clearTimeout(timer)
-  }, [active, cache, scopeKey, feeTier, generation, timeoutMs, to])
+  }, [
+    active,
+    cache,
+    canEstimateNormally,
+    estimateSelected,
+    selectedRequest,
+    feeTier,
+    generation,
+    recoveryEnabled,
+    timeoutMs,
+    to
+  ])
 
   const selected = tierState(cache, to, feeTier, active)
   useEffect(() => {
     if (!selected.feeQuote) return
     const timer = setTimeout(
-      () => setGeneration(value => value + 1),
+      () => {
+        if (canEstimateNormally()) setGeneration(value => value + 1)
+      },
       Math.max(0, selected.feeQuote.expiresAt - Date.now())
     )
     return () => clearTimeout(timer)
-  }, [selected.feeQuote])
+  }, [canEstimateNormally, selected.feeQuote])
 
   const standard = tierState(cache, to, 'standard', active)
   const fast = tierState(cache, to, 'fast', active)
@@ -196,6 +272,8 @@ export function useMaxTransferEstimate({
     request,
     update,
     estimateForTarget,
+    waitingForSync: recovery.waitingForSync,
+    markSyncRequired,
     feeByTier: {
       standard: standard.fee === null ? null : safeBig(standard.fee).mul(1e8).toNumber(),
       fast: fast.fee === null ? null : safeBig(fast.fee).mul(1e8).toNumber()

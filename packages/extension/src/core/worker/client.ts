@@ -31,7 +31,7 @@ import { DedupPromise, ReadyFlag, TimeoutError } from '@/lib/async-utils'
 import { WALLET_CONFIG } from '@/config/wallet'
 import { isRetryableWalletRpcError, isWalletDirtyError } from '@/core/zcash/wallet-rpc-errors'
 import { getOwnExtensionSenderContext } from '@/lib/runtime-message-security'
-import { decodeWorkerRpcError } from './rpc-errors'
+import { decodeWorkerRpcError, type WorkerRpcErrorResponse } from './rpc-errors'
 import { readZeroIndexerOptionsForWorker } from '@/infrastructure/chains/zero-indexer-preferences'
 import type { ZeroIndexerOptions } from '@/core/zcash/zero-indexer'
 
@@ -241,12 +241,8 @@ function sleep(ms: number): Promise<void> {
   return new Promise(resolve => setTimeout(resolve, ms))
 }
 
-type OffscreenRpcResponse = {
+type OffscreenRpcResponse = Partial<WorkerRpcErrorResponse> & {
   result?: unknown
-  error?: string
-  errorType?: 'timeout' | 'submission_unknown'
-  txId?: string
-  txIds?: string[]
   retryable?: boolean
   deferred?: boolean
 }

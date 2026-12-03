@@ -2,6 +2,10 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { waitForZcashTxCompleted } from '../../../../src/popup/services/zcash-transaction-completion.ts'
 import { TimeoutError } from '../../../../src/lib/async-utils.ts'
+import {
+  TRANSFER_SYNC_REQUIRED_MESSAGE,
+  ZCASH_SYNC_REQUIRED
+} from '../../../../src/core/zcash/transfer-result.ts'
 
 test('transaction dispatch handles rejection, scope, final completion, and cleanup', async t => {
   const listeners = new Set()
@@ -69,8 +73,23 @@ test('transaction dispatch handles rejection, scope, final completion, and clean
   )
   await t.test('an unknown outcome stays distinguishable from a definitive failure', async () => {
     const pending = wait(async () => ({ success: true }))
-    complete({ error: 'Submission pending', completionPending: true })
+    complete({
+      error: 'Submission pending',
+      errorCode: ZCASH_SYNC_REQUIRED,
+      completionPending: true
+    })
     await assert.rejects(pending, error => error instanceof TimeoutError)
     assert.equal(listeners.size, 0)
+  })
+  await t.test('only a coded Background completion requests a sync retry', async () => {
+    for (const errorCode of [undefined, ZCASH_SYNC_REQUIRED]) {
+      const pending = wait(async () => ({ success: true }))
+      complete({ error: TRANSFER_SYNC_REQUIRED_MESSAGE, errorCode })
+      await assert.rejects(
+        pending,
+        error => error.message === TRANSFER_SYNC_REQUIRED_MESSAGE && error.code === errorCode
+      )
+      assert.equal(listeners.size, 0)
+    }
   })
 })
