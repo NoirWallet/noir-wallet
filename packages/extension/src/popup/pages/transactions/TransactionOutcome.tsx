@@ -48,7 +48,7 @@ import {
   getZcashIntentsOriginStatus
 } from '@/popup/services/transaction-progress'
 import { resolveZcashResultView } from '@/lib/transaction-result-model'
-import { getRheaSwapProgressStatus, getZcashPrivateSendProgress } from '@/lib/swap-progress'
+import { getRheaSwapProgressStatus, getZcashRheaSwapProgress } from '@/lib/swap-progress'
 import { selectActivityObservation } from '@/popup/services/activity-observation'
 import { mapZcashV1TransactionToActivityItem } from '@/infrastructure/activity/zcash-v1-activity-source'
 import { buildActivityPresentationCatalog } from '@/popup/services/activity-presentation-catalog'
@@ -203,26 +203,33 @@ export function TransactionOutcome() {
   )
   const swapDepositAddress = data?.type === 'swap' ? data.depositAddress : undefined
   const rheaQuoteHandle = data?.type === 'swap' ? data.rheaQuoteHandle : undefined
-  const privateSendProgress = getZcashPrivateSendProgress(
+  const reportedStatus = data?.type === 'swap' ? data.status : null
+  const zcashRheaProgress = getZcashRheaSwapProgress(
     swapZcashTransaction,
     rheaQuoteHandle,
-    data?.type === 'swap' ? data.status : null
+    reportedStatus
+  )
+  const swapStatus = zcashRheaProgress ?? reportedStatus
+  const providerSettlesDestination = Boolean(
+    zcashRheaProgress &&
+    swapZcashTransaction?.fromType === 'transparent' &&
+    swapZcashTransaction.quoteBinding?.userAction === 'transfer'
   )
   const nativeIntentsInternalDestination =
     data?.type === 'swap' && data.nativeIntentsInternalDestination === true
   const nativeIntentsQuoteHandle = data?.type === 'swap' ? data.nativeIntentsQuoteHandle : undefined
   const waitsForZcashDestination =
     data?.type === 'swap' &&
-    !privateSendProgress &&
+    !providerSettlesDestination &&
     !nativeIntentsInternalDestination &&
-    data.status?.status === 'SUCCESS' &&
+    swapStatus?.status === 'SUCCESS' &&
     isZcashDestination({
-      destinationAsset: data.status.destinationAsset,
+      destinationAsset: swapStatus.destinationAsset,
       destinationChain: data.destinationChain
     })
   const destinationZcashTxHash =
-    waitsForZcashDestination && data.status?.swapDetails?.destinationChainTxHashes?.length
-      ? data.status.swapDetails.destinationChainTxHashes[0].hash
+    waitsForZcashDestination && swapStatus?.swapDetails?.destinationChainTxHashes?.length
+      ? swapStatus.swapDetails.destinationChainTxHashes[0].hash
       : undefined
   const swapStatusPollingProvider = resolveSwapStatusPollingProvider({
     depositAddress: swapDepositAddress,
@@ -560,9 +567,7 @@ export function TransactionOutcome() {
 
   const handleDone = () => {
     const path =
-      data.type === 'swap' &&
-      data.status?.status === 'SUCCESS' &&
-      data.approvalRequestIdAfterFunding
+      data.type === 'swap' && swapStatus?.status === 'SUCCESS' && data.approvalRequestIdAfterFunding
         ? `/approval?requestId=${encodeURIComponent(data.approvalRequestIdAfterFunding)}&fundingComplete=1`
         : returnPath
     leavingResultRef.current = true
@@ -828,7 +833,7 @@ export function TransactionOutcome() {
           network={currentNetwork}
           portfolio={resultPortfolio}
           confidentialPlan={scopedConfidentialPlan}
-          status={privateSendProgress ?? data.status}
+          status={swapStatus}
           tokenInSymbol={data.tokenInSymbol}
           tokenOutSymbol={data.tokenOutSymbol}
           amountIn={data.amountIn}
@@ -837,7 +842,7 @@ export function TransactionOutcome() {
           router={data.router}
           destinationChain={data.destinationChain}
           internalDestination={nativeIntentsInternalDestination}
-          providerSettlesDestination={Boolean(privateSendProgress)}
+          providerSettlesDestination={providerSettlesDestination}
           destinationConfirmations={destinationConfirmations}
           originChain={data.originChain}
           originTxHash={

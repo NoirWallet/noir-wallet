@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { useTransactionResultStore } from '../../../src/store/transaction-result-store.ts'
 import {
   getRheaSwapProgressStatus,
-  getZcashPrivateSendProgress,
+  getZcashRheaSwapProgress,
   mergeSwapProgressStatus
 } from '../../../src/lib/swap-progress.ts'
 import {
@@ -17,7 +17,7 @@ const hash = (role, value, status = 'broadcast') => ({
   evidence: { transactionHash: value }
 })
 
-test('recovers private ZEC send settlement only from its bound order', () => {
+test('recovers Zcash RHEA transfer and swap settlement only from the bound order', () => {
   const transfer = {
     type: 'swap',
     fromType: 'transparent',
@@ -29,13 +29,23 @@ test('recovers private ZEC send settlement only from its bound order', () => {
       quoteHandle: 'reviewed'
     }
   }
-  assert.equal(getZcashPrivateSendProgress(transfer, 'reviewed', null).status, 'PENDING_DEPOSIT')
+  assert.equal(getZcashRheaSwapProgress(transfer, 'reviewed', null).status, 'PENDING_DEPOSIT')
   const settled = { ...transfer, status: 'success', destinationTxHash: 'destination' }
-  assert.deepEqual(getZcashPrivateSendProgress(settled, 'reviewed', null), {
+  assert.deepEqual(getZcashRheaSwapProgress(settled, 'reviewed', null), {
     status: 'SUCCESS',
     swapDetails: { destinationChainTxHashes: [{ hash: 'destination' }] }
   })
-  assert.equal(getZcashPrivateSendProgress(settled, 'other', null), null)
+  assert.equal(getZcashRheaSwapProgress(settled, 'other', null), null)
+  const swap = {
+    ...settled,
+    fromType: 'shielded',
+    quoteBinding: { ...settled.quoteBinding, userAction: 'swap' }
+  }
+  const processing = { status: 'PROCESSING', destinationAsset: 'eip155:56/slip44:714' }
+  const progress = getZcashRheaSwapProgress(swap, 'reviewed', processing)
+  assert.equal(progress.status, 'SUCCESS')
+  assert.equal(progress.destinationAsset, processing.destinationAsset)
+  assert.deepEqual(progress.swapDetails.destinationChainTxHashes, [{ hash: 'destination' }])
 })
 
 test('binds a Zcash Swap activity before broadcast and ignores callbacks for a different quote', () => {

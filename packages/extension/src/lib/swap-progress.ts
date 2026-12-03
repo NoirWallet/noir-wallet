@@ -13,7 +13,7 @@ type ProgressSegment = Readonly<{
 }>
 type TransactionHashes = NonNullable<SwapStatus['swapDetails']>['originChainTxHashes']
 
-export function getZcashPrivateSendProgress(
+export function getZcashRheaSwapProgress(
   transaction: Transaction | undefined,
   quoteHandle: string | undefined,
   current: SwapStatus | null
@@ -22,9 +22,7 @@ export function getZcashPrivateSendProgress(
   if (
     !quoteHandle ||
     transaction?.type !== 'swap' ||
-    transaction.fromType !== 'transparent' ||
     binding?.provider !== 'rhea-cross-chain-dex' ||
-    binding.userAction !== 'transfer' ||
     binding.quoteHandle !== quoteHandle
   )
     return null
