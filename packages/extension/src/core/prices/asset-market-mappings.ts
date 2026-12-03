@@ -150,21 +150,25 @@ export function getAssetPriceSourceMappings(
   )
   if (network !== 'mainnet') return Object.freeze(mappings)
   const mappedIds = new Set(mappings.map(mapping => mapping.assetId))
-  const bundledTokens = getEvmNetworkConfigs(network).flatMap(evm =>
-    (evm.bundledErc20Assets ?? []).flatMap(({ symbol, contract }) => {
-      const assetId = `${evm.chainId}/erc20:${contract.toLowerCase()}`
-      const asset = assets.resolve(assetId)
-      const price = BUNDLED_ERC20_PRICES[`${evm.chainId}:${symbol}`]
-      if (!price || asset?.source !== 'bundled' || mappedIds.has(assetId)) return []
-      return [
-        marketPriceMapping(
-          { assetId: asset.asset.id, marketAssetId: price.marketAssetId },
-          price.sourceAssetId,
-          network
-        )
-      ]
-    })
-  )
+  // A build that leaves a chain out lists none of its assets, and resolving one would throw.
+  const listedChains = new Set(assets.list().map(entry => entry.asset.chainId as string))
+  const bundledTokens = getEvmNetworkConfigs(network)
+    .filter(evm => listedChains.has(evm.chainId))
+    .flatMap(evm =>
+      (evm.bundledErc20Assets ?? []).flatMap(({ symbol, contract }) => {
+        const assetId = `${evm.chainId}/erc20:${contract.toLowerCase()}`
+        const asset = assets.resolve(assetId)
+        const price = BUNDLED_ERC20_PRICES[`${evm.chainId}:${symbol}`]
+        if (!price || asset?.source !== 'bundled' || mappedIds.has(assetId)) return []
+        return [
+          marketPriceMapping(
+            { assetId: asset.asset.id, marketAssetId: price.marketAssetId },
+            price.sourceAssetId,
+            network
+          )
+        ]
+      })
+    )
   return Object.freeze([...mappings, ...bundledTokens])
 }
 
