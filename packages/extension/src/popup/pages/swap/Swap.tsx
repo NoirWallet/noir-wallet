@@ -7078,6 +7078,7 @@ function SwapWorkflow({ crossChainSend }: { crossChainSend?: CrossChainSendOptio
           }}
           rate={swap.rate}
           provider={rheaReview.router}
+          routerName={rheaReview.routerName}
           quoteRefreshing={isPreparingReview || refreshingMaximumReview}
           quoteAcceptanceLabel={quoteAcceptanceLabel}
           quoteChanges={quoteChanges}
@@ -7389,6 +7390,7 @@ function SwapWorkflow({ crossChainSend }: { crossChainSend?: CrossChainSendOptio
           canGetQuote={canGetQuote}
           actionLoading={isPreparingReview || feeLoading}
           providerName={activeQuote?.router}
+          routerName={activeQuote?.routerName}
           onAmountChange={value => {
             reviewAfterQuoteRefresh.current = null
             setMaxSelected(false)
@@ -7424,6 +7426,7 @@ function SwapWorkflow({ crossChainSend }: { crossChainSend?: CrossChainSendOptio
         />
       )
     }
+    const providerQuote = liveQuoteRequest?.key === liveQuoteKey ? quoteResult : null
     return (
       <SwapInputView
         tokenIn={sharedSourceMatches ? swap.tokenIn : null}
@@ -7458,15 +7461,10 @@ function SwapWorkflow({ crossChainSend }: { crossChainSend?: CrossChainSendOptio
             ? nativeIntentsQuoteReady
               ? 'near-confidential'
               : undefined
-            : liveQuoteRequest?.key === liveQuoteKey
-              ? quoteResult?.router
-              : undefined
+            : providerQuote?.router
         }
-        providerAlternatives={
-          ordinarySwapRequested && liveQuoteRequest?.key === liveQuoteKey
-            ? quoteResult?.alternatives
-            : undefined
-        }
+        providerAlternatives={ordinarySwapRequested ? providerQuote?.alternatives : undefined}
+        routerName={shieldNativeZecSwap ? undefined : providerQuote?.routerName}
         providerSelectedAmountRaw={
           shieldNativeZecSwap
             ? nativeIntentsQuote?.review.expectedOutputRaw

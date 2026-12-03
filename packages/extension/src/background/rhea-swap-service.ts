@@ -21,6 +21,7 @@ import {
   isEvmNativeQuoteAddress,
   parseRheaSwapQuoteRequest,
   publicConfidentialRefundViewer,
+  readRheaSwapRouterName,
   toRheaSwapExecutionView,
   toRheaSwapToken,
   toRheaSwapProtocolRequest,
@@ -1325,11 +1326,13 @@ export class RheaSwapService {
         ? { appFeeBps: bps }
         : {}),
       router: quote.route.router,
+      routerName: readRheaSwapRouterName(quote.route.raw?.routerName),
       alternatives: Object.freeze(
         this.selectableAlternatives(quote).map((route, index) =>
           Object.freeze({
             index: index + 1,
             router: route.router,
+            routerName: readRheaSwapRouterName(route.raw?.routerName),
             estimatedOut: route.amountOut,
             minAmountOut: route.minAmountOut
           })

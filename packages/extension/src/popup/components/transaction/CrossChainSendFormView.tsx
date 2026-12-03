@@ -40,6 +40,7 @@ interface CrossChainSendFormViewProps {
   readonly canGetQuote: boolean
   readonly actionLoading: boolean
   readonly providerName?: string
+  readonly routerName?: string
   readonly onAmountChange: (value: string) => void
   readonly onMaxClick?: () => void
   readonly onRecipientChange: (value: string) => void
@@ -80,6 +81,7 @@ export function CrossChainSendFormView({
   canGetQuote,
   actionLoading,
   providerName,
+  routerName,
   onAmountChange,
   onMaxClick,
   onRecipientChange,
@@ -167,7 +169,13 @@ export function CrossChainSendFormView({
         }
       >
         <SendRouteInfoCard
-          provider={!isQuoting && providerName ? <RouteProviderLabel router={providerName} /> : '—'}
+          provider={
+            !isQuoting && providerName ? (
+              <RouteProviderLabel router={providerName} routerName={routerName} />
+            ) : (
+              '—'
+            )
+          }
           fee={
             !isQuoting && tokenIn && appFee?.bps ? (
               <QuoteFeeAmount

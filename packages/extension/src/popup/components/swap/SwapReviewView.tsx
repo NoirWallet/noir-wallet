@@ -56,6 +56,7 @@ interface SwapReviewViewProps {
   quoteExpired?: boolean
   quoteRefreshing?: boolean
   provider?: string
+  routerName?: string
   sendMethod?: string
   sourceAccount?: SwapReviewAccount
   destinationAccount?: SwapReviewAccount
@@ -129,6 +130,7 @@ export function SwapReviewView({
   quoteExpired,
   quoteRefreshing,
   provider,
+  routerName,
   sendMethod,
   sourceAccount,
   destinationAccount,
@@ -319,7 +321,7 @@ export function SwapReviewView({
           )}
           {provider && (
             <DetailItem label="Provider">
-              <RouteProviderLabel router={provider} />
+              <RouteProviderLabel router={provider} routerName={routerName} />
             </DetailItem>
           )}
           {onRefreshQuote && (
