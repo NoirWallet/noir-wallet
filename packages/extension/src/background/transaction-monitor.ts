@@ -51,9 +51,18 @@ export class TransactionMonitor {
       accountId: string
     }>
   ) => Promise<unknown>
+  private swapReceiptRefresher?: (
+    scope: AccountScope,
+    binding: QuoteBinding,
+    hash: string
+  ) => Promise<void>
 
   setConfidentialBalanceRefresher(refresh: typeof this.confidentialBalanceRefresher): void {
     this.confidentialBalanceRefresher = refresh
+  }
+
+  setSwapReceiptRefresher(refresh: typeof this.swapReceiptRefresher): void {
+    this.swapReceiptRefresher = refresh
   }
 
   async init() {
@@ -488,6 +497,24 @@ export class TransactionMonitor {
       }
 
       await transactionRecorder.updateTransaction(accountKey, transactionId, updates)
+      const binding = tx.quoteBinding
+      const refreshReceipt = this.swapReceiptRefresher
+      if (
+        status.status === 'SUCCESS' &&
+        tx.type === 'swap' &&
+        binding &&
+        binding.provider !== 'rhea-cross-chain-dex' &&
+        binding.recipientType !== 'CONFIDENTIAL_INTENTS' &&
+        refreshReceipt
+      ) {
+        const scope = resolveAccountScope(pendingTx, useWalletStore.getState().wallets)
+        if (scope) {
+          const hashes = new Set(
+            status.swapDetails?.destinationChainTxHashes?.map(transaction => transaction.hash)
+          )
+          for (const hash of hashes) void refreshReceipt(scope, binding, hash).catch(() => {})
+        }
+      }
       if (
         tx.quoteBinding?.recipientType === 'CONFIDENTIAL_INTENTS' &&
         (status.status === 'SUCCESS' || status.status === 'REFUNDED' || status.status === 'FAILED')

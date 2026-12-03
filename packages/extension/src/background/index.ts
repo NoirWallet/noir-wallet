@@ -134,7 +134,7 @@ import type {
   ZcashTxCompletedMessage
 } from '@/types/transaction-messages'
 import { initializeExtensionUpdates, refreshExtensionUpdateNotice } from './extension-update'
-import type { SendTransactionParams, TransactionType, Network } from '@/types'
+import type { Network, QuoteBinding, SendTransactionParams, TransactionType } from '@/types'
 import { isIntentsSettledTransaction } from '@/lib/cross-chain-transaction'
 import {
   buildAccountKey,
@@ -225,6 +225,7 @@ import {
   recoverRheaWithdrawActivity
 } from './rhea-swap'
 import { getSafeRheaSwapRuntimeErrorMessage } from '@/core/services/rhea-swap/rhea-swap-error'
+import { resolveRheaSwapCanonicalAssetId } from '@/core/services/rhea-swap/rhea-swap-asset-identity'
 import {
   assertPrivateQuoteRoute,
   getPrivateWithdrawAsset,
@@ -235,9 +236,12 @@ import {
   type PrivateQuotePurpose
 } from '@/core/services/rhea-swap/rhea-swap-model'
 import {
+  isRheaIntentsRoute,
   parseRheaSwapTransactionBinding,
   parseTransactionId,
-  type RheaSwapTransactionBinding
+  type RheaSwapTransactionBinding,
+  type TransactionAccountScope,
+  type TransactionGraph
 } from '@/core/transactions/domain'
 import {
   RHEA_SWAP_TRANSACTION_MONITOR_ALARM,
@@ -620,12 +624,108 @@ const activityNotifications = new ActivityNotifications({
   }
 })
 
+async function refreshSwapReceipt(
+  scope: TransactionAccountScope,
+  chainId: string,
+  recipient: string,
+  hash: string
+): Promise<void> {
+  if (networkRestartRequired) return
+  const received = await activityCoordinator?.refreshSwapReceipt(scope, chainId, recipient, hash)
+  if (received && !networkRestartRequired) {
+    await chrome.runtime.sendMessage({ type: 'TRANSACTION_STATUS_UPDATED' }).catch(() => {})
+  }
+}
+
+async function refreshLegacySwapReceipt(
+  scope: AccountScope,
+  binding: QuoteBinding,
+  hash: string
+): Promise<void> {
+  if (
+    !isAccountScopeForNetwork(scope, DEFAULT_NETWORK) ||
+    !binding.recipient ||
+    binding.recipientType === 'CONFIDENTIAL_INTENTS'
+  ) {
+    return
+  }
+  let chainId = binding.destinationChain?.includes(':') ? binding.destinationChain : undefined
+  if (!chainId && binding.destinationAsset) {
+    const assetId = resolveRheaSwapCanonicalAssetId(binding.destinationAsset, DEFAULT_NETWORK)
+    if (assetId) chainId = parseAssetId(assetId).chainId
+  }
+  if (!chainId) return
+  await refreshSwapReceipt(
+    { keyDomainId: parseKeyDomainId(scope.walletId), accountId: parseAccountId(scope.accountId) },
+    chainId,
+    binding.recipient,
+    hash
+  )
+}
+
+function readSwapDestinationReceipt(graph: TransactionGraph) {
+  const binding = graph.root.intent?.protocol
+  if (
+    graph.root.kind !== 'swap' ||
+    graph.root.status === 'failed' ||
+    !binding ||
+    (binding.provider === 'rhea-cross-chain-dex' && !isRheaIntentsRoute(binding.router))
+  ) {
+    return null
+  }
+  const { chainId, recipient } = binding.destination
+  const destination = graph.segments.find(
+    segment =>
+      segment.role === 'destination' &&
+      segment.target.kind === 'onchain' &&
+      segment.target.chainId === chainId &&
+      segment.status !== 'failed'
+  )
+  const hash = destination?.evidence?.transactionHash
+  if (!hash) return null
+  return { chainId, recipient, hash }
+}
+
+transactionMonitor.setSwapReceiptRefresher(refreshLegacySwapReceipt)
 observeTransactionGraphCommits((network, graph, previous) => {
   void activityNotifications.observeGraph(network, graph, previous).catch(() => {})
+  if (network !== DEFAULT_NETWORK) return
+  const receipt = readSwapDestinationReceipt(graph)
+  if (!receipt) return
+  const prior = previous && readSwapDestinationReceipt(previous)
+  if (
+    prior?.hash === receipt.hash &&
+    prior.chainId === receipt.chainId &&
+    prior.recipient === receipt.recipient
+  ) {
+    return
+  }
+  void refreshSwapReceipt(graph.root.scope, receipt.chainId, receipt.recipient, receipt.hash).catch(
+    () => {}
+  )
 })
 observeLegacyTransactionCommits((accountKey, previous, current) => {
   const scope = resolveAccountScope({ accountKey }, useWalletStore.getState().wallets)
   if (!scope || !isAccountScopeForNetwork(scope, DEFAULT_NETWORK)) return
+  const before = new Map(previous.map(transaction => [transaction.id, transaction]))
+  for (const transaction of current) {
+    const binding = transaction.quoteBinding
+    const hash = transaction.destinationTxHash
+    if (
+      transaction.network !== DEFAULT_NETWORK ||
+      transaction.type !== 'swap' ||
+      transaction.status === 'failed' ||
+      !hash ||
+      binding?.provider !== 'rhea-cross-chain-dex' ||
+      !binding.router ||
+      !isRheaIntentsRoute(binding.router)
+    ) {
+      continue
+    }
+    const prior = before.get(transaction.id)
+    if (prior?.destinationTxHash === hash && prior.status !== 'failed') continue
+    void refreshLegacySwapReceipt(scope, binding, hash).catch(() => {})
+  }
   void Promise.resolve()
     .then(() =>
       activityNotifications.observeZcash(
