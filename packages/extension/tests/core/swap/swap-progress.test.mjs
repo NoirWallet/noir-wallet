@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import { useTransactionResultStore } from '../../../src/store/transaction-result-store.ts'
 import {
   getRheaSwapProgressStatus,
+  getZcashPrivateSendProgress,
   mergeSwapProgressStatus
 } from '../../../src/lib/swap-progress.ts'
 import {
@@ -14,6 +15,27 @@ const hash = (role, value, status = 'broadcast') => ({
   role,
   status,
   evidence: { transactionHash: value }
+})
+
+test('recovers private ZEC send settlement only from its bound order', () => {
+  const transfer = {
+    type: 'swap',
+    fromType: 'transparent',
+    confirmations: 15,
+    status: 'confirming',
+    quoteBinding: {
+      provider: 'rhea-cross-chain-dex',
+      userAction: 'transfer',
+      quoteHandle: 'reviewed'
+    }
+  }
+  assert.equal(getZcashPrivateSendProgress(transfer, 'reviewed', null).status, 'PENDING_DEPOSIT')
+  const settled = { ...transfer, status: 'success', destinationTxHash: 'destination' }
+  assert.deepEqual(getZcashPrivateSendProgress(settled, 'reviewed', null), {
+    status: 'SUCCESS',
+    swapDetails: { destinationChainTxHashes: [{ hash: 'destination' }] }
+  })
+  assert.equal(getZcashPrivateSendProgress(settled, 'other', null), null)
 })
 
 test('binds a Zcash Swap activity before broadcast and ignores callbacks for a different quote', () => {
