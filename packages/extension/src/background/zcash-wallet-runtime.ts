@@ -1436,6 +1436,7 @@ export class BackgroundZcashWalletRuntime {
   private async internalCreateWalletItem(
     seedPhrase: string,
     password: string,
+    secretPhraseOrigin: 'created' | 'imported',
     accountName: string,
     walletName?: string,
     shouldReset = false,
@@ -1494,6 +1495,7 @@ export class BackgroundZcashWalletRuntime {
         addresses,
         derivationIndex: 0,
         birthdayHeight: effectiveBirthdayHeight,
+        ...(secretPhraseOrigin === 'created' ? { requiresExplicitIncognitoSetup: true } : {}),
         ...(selectedNetworkFamilies === undefined
           ? {}
           : {
@@ -1510,6 +1512,8 @@ export class BackgroundZcashWalletRuntime {
         id: walletId,
         name: walletName || 'Wallet 1',
         seedPhraseKey: `seed_${walletId}`,
+        secretPhraseOrigin,
+        ...(secretPhraseOrigin === 'created' ? { secretPhraseCreationRevision: 1 } : {}),
         accounts: [account],
         createdAt: Date.now(),
         isPinned: false
@@ -1567,15 +1571,13 @@ export class BackgroundZcashWalletRuntime {
     const wallet = await this.internalCreateWalletItem(
       seedString,
       password,
+      'created',
       accountName,
       'Wallet 1',
       true
     )
 
-    await this.setPrimaryWalletState(
-      { ...wallet, secretPhraseOrigin: 'created', secretPhraseCreationRevision: 1 },
-      password
-    )
+    await this.setPrimaryWalletState(wallet, password)
 
     return seedString
   }
@@ -1619,6 +1621,7 @@ export class BackgroundZcashWalletRuntime {
     const wallet = await this.internalCreateWalletItem(
       normalizedSeedPhrase,
       password,
+      secretPhraseOrigin,
       accountName,
       'Wallet 1',
       true,
@@ -1627,14 +1630,7 @@ export class BackgroundZcashWalletRuntime {
       selectedNetworkFamilies
     )
 
-    await this.setPrimaryWalletState(
-      {
-        ...wallet,
-        secretPhraseOrigin,
-        ...(secretPhraseOrigin === 'created' ? { secretPhraseCreationRevision: 1 } : {})
-      },
-      password
-    )
+    await this.setPrimaryWalletState(wallet, password)
   }
 
   private async readAuthorizedSeedPhrase(
@@ -3800,6 +3796,7 @@ export class BackgroundZcashWalletRuntime {
     const wallet = await this.internalCreateWalletItem(
       seedString,
       this.password,
+      'created',
       accountName,
       walletName || `Wallet ${Date.now()}`,
       false, // shouldReset (ignored if skipInit)
@@ -3808,11 +3805,7 @@ export class BackgroundZcashWalletRuntime {
       selectedNetworkFamilies
     )
 
-    await this.addWalletToList({
-      ...wallet,
-      secretPhraseOrigin: 'created',
-      secretPhraseCreationRevision: 1
-    })
+    await this.addWalletToList(wallet)
 
     return { walletId: wallet.id, seedPhrase: seedString }
   }
@@ -3858,6 +3851,7 @@ export class BackgroundZcashWalletRuntime {
     const wallet = await this.internalCreateWalletItem(
       normalizedSeedPhrase,
       this.password,
+      'imported',
       accountName,
       walletName || `Wallet ${Date.now()}`,
       false, // shouldReset (ignored if skipInit)
@@ -3866,7 +3860,7 @@ export class BackgroundZcashWalletRuntime {
       selectedNetworkFamilies
     )
 
-    await this.addWalletToList({ ...wallet, secretPhraseOrigin: 'imported' })
+    await this.addWalletToList(wallet)
 
     return wallet.id
   }
