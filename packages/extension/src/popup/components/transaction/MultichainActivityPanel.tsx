@@ -156,8 +156,10 @@ export function MultichainActivityPanel({
   const [failedKey, setFailedKey] = useState<string | null>(null)
   const [statusFilter, setStatusFilter] = useState<ActivityStatusFilter>('all')
   const [visibleLimit, setVisibleLimit] = useState(pageSize)
-  const [olderStatus, setOlderStatus] = useState<'ready' | 'loading' | 'error'>('ready')
-  const [historyRefreshFailed, setHistoryRefreshFailed] = useState(false)
+  const [olderLoad, setOlderLoad] = useState<{ key: string; status: 'loading' | 'error' } | null>(
+    null
+  )
+  const [historyRefreshFailedKey, setHistoryRefreshFailedKey] = useState<string | null>(null)
   const smallTransferPrices = useAssetPrices(network)
   const [clusterSettlements, setClusterSettlements] = useState<{
     scope: string
@@ -273,12 +275,12 @@ export function MultichainActivityPanel({
   const activityKey = JSON.stringify([network, walletId, accountId, activityOptions])
   const visibleModel =
     loaded?.key === activityKey ? loaded.model : readActivitySnapshot(activityKey)
-  const status =
-    visibleModel || !walletId || !accountId
-      ? 'ready'
-      : failedKey === activityKey
-        ? 'error'
-        : 'loading'
+  const olderStatus = olderLoad?.key === activityKey ? olderLoad.status : 'ready'
+  const status = visibleModel
+    ? 'ready'
+    : walletId && accountId && failedKey === activityKey
+      ? 'error'
+      : 'loading'
   const setModel = useCallback(
     (model: ActivityReadModel) => {
       rememberActivitySnapshot(activityKey, model)
@@ -290,6 +292,7 @@ export function MultichainActivityPanel({
     selectedChainIds.includes(getZcashChainId(network)) &&
     !shieldProvider &&
     (filterDomain === undefined || filterDomain === 'public')
+  const historyScopeKey = JSON.stringify([network, walletId, accountId])
 
   const readHistoryRefreshStatus = useCallback(async () => {
     const request = ++historyStatusRequestSequence.current
@@ -302,34 +305,38 @@ export function MultichainActivityPanel({
       })) as Partial<SyncStateSnapshot>
       if (
         request === historyStatusRequestSequence.current &&
+        snapshot.network === network &&
         snapshot.walletId === walletId &&
         snapshot.accountId === accountId
       ) {
-        setHistoryRefreshFailed(snapshot.transactionHistoryRefreshFailed === true)
+        setHistoryRefreshFailedKey(
+          snapshot.transactionHistoryRefreshFailed === true ? historyScopeKey : null
+        )
       }
     } catch {
       // Keep the last known history state until Background can answer again.
     }
-  }, [accountId, showsTransparentHistory, walletId])
+  }, [accountId, historyScopeKey, network, showsTransparentHistory, walletId])
 
   useEffect(() => {
-    setHistoryRefreshFailed(false)
+    setHistoryRefreshFailedKey(null)
     void readHistoryRefreshStatus()
     return () => {
       historyStatusRequestSequence.current += 1
     }
-  }, [network, readHistoryRefreshStatus])
+  }, [readHistoryRefreshStatus])
 
   const load = useCallback(async () => {
+    if (!walletId || !accountId) return
     const request = ++requestSequence.current
     olderRequestSequence.current += 1
-    setOlderStatus('ready')
+    setOlderLoad(null)
     setFailedKey(null)
     const readLocal = () =>
       withTimeout(
         evmWalletClient.getActivity('read', 'all', activityOptions),
         ACTIVITY_LOCAL_READ_TIMEOUT_MS
-      ).catch(() => null)
+      ).catch(() => undefined)
     const local = await readLocal()
     if (request !== requestSequence.current) return
     if (isActivityModelForScope(local, walletId, accountId)) setModel(local)
@@ -340,7 +347,7 @@ export function MultichainActivityPanel({
         ...(!focusTransactionId && filteredChainId ? { chainIds: [filteredChainId] } : {})
       }),
       ACTIVITY_INITIAL_REFRESH_TIMEOUT_MS
-    ).catch(() => null)
+    ).catch(() => undefined)
     if (request !== requestSequence.current) return
     if (isActivityModelForScope(refreshed, walletId, accountId)) {
       setModel(refreshed)
@@ -354,7 +361,14 @@ export function MultichainActivityPanel({
       setModel(recovered)
       return
     }
-    if (!readActivitySnapshot(activityKey)) setFailedKey(activityKey)
+    if (
+      local === undefined &&
+      refreshed === undefined &&
+      recovered === undefined &&
+      !readActivitySnapshot(activityKey)
+    ) {
+      setFailedKey(activityKey)
+    }
   }, [
     accountId,
     activityKey,
@@ -381,6 +395,10 @@ export function MultichainActivityPanel({
     const listener = (message: unknown, sender: chrome.runtime.MessageSender) => {
       if (getOwnExtensionSenderContext(sender, chrome.runtime.id) !== 'service-worker') return
       if (!message || typeof message !== 'object' || !('type' in message)) return
+      if (message.type === 'ACCOUNT_CONTEXT_CHANGED') {
+        void load()
+        return
+      }
       if (
         message.type !== 'TRANSACTION_ADDED' &&
         message.type !== 'TRANSACTION_UPDATED' &&
@@ -407,7 +425,7 @@ export function MultichainActivityPanel({
       cancelled = true
       chrome.runtime.onMessage.removeListener(listener)
     }
-  }, [accountId, activityOptions, readHistoryRefreshStatus, setModel, walletId])
+  }, [accountId, activityOptions, load, readHistoryRefreshStatus, setModel, walletId])
 
   const selectedNetwork =
     selectedChainIds.length === 1
@@ -416,7 +434,7 @@ export function MultichainActivityPanel({
   useEffect(() => {
     historyPageCount.current = 1
     setVisibleLimit(pageSize)
-    setOlderStatus('ready')
+    setOlderLoad(null)
     olderRequestSequence.current += 1
   }, [
     walletId,
@@ -588,7 +606,7 @@ export function MultichainActivityPanel({
     const request = ++olderRequestSequence.current
     const refreshRequest = requestSequence.current
     const nextPageCount = historyPageCount.current + 1
-    setOlderStatus('loading')
+    setOlderLoad({ key: activityKey, status: 'loading' })
     try {
       const next = await evmWalletClient.getActivity('refresh', 'all', {
         ...activityOptions,
@@ -596,17 +614,19 @@ export function MultichainActivityPanel({
       })
       if (request !== olderRequestSequence.current || refreshRequest !== requestSequence.current)
         return
-      if (!isActivityModelForScope(next, walletId, accountId))
-        throw new Error('Activity is unavailable')
+      if (!isActivityModelForScope(next, walletId, accountId)) return
       historyPageCount.current = nextPageCount
       setModel(next)
       setVisibleLimit(limit => limit + pageSize)
-      setOlderStatus('ready')
     } catch {
-      if (request === olderRequestSequence.current) setOlderStatus('error')
+      if (request === olderRequestSequence.current && refreshRequest === requestSequence.current) {
+        setOlderLoad({ key: activityKey, status: 'error' })
+      }
     } finally {
       if (request === olderRequestSequence.current) {
-        setOlderStatus(current => (current === 'loading' ? 'ready' : current))
+        setOlderLoad(current =>
+          current?.key === activityKey && current.status === 'loading' ? null : current
+        )
       }
     }
   }
@@ -637,7 +657,7 @@ export function MultichainActivityPanel({
     visibleModel
   ])
   const historyIssueBanner =
-    historyRefreshFailed &&
+    historyRefreshFailedKey === historyScopeKey &&
     showsTransparentHistory &&
     status === 'ready' &&
     visibleItems.length === 0 ? (

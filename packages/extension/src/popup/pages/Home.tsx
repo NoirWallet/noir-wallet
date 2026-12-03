@@ -16,7 +16,7 @@ import { useDAppConnection } from '../hooks/useDAppConnection'
 import { useLocation, useNavigate } from '../provider/Router'
 import { useWalletStore } from '@/store/wallet-store'
 import { buildAccountKey, useAccountDataStore } from '@/store/account-data-store'
-import { useZcashBalances } from '@/popup/hooks/usePortfolioSnapshot'
+import { useZcashBalances, useZcashSyncReadStatus } from '@/popup/hooks/usePortfolioSnapshot'
 import { getAccountDisplayName } from '@/lib/format'
 import { isZcashHardwareKeySource } from '@/core/wallet/hardware-wallet-data'
 import { useSpeedUp } from '../hooks/useSpeedUp'
@@ -37,7 +37,7 @@ import { MultichainPortfolioPanel } from '../components/portfolio/MultichainPort
 import { Button } from '../components/ui/button'
 import { HomeShieldProviders } from '../components/portfolio/ShieldProviderGrid'
 import { resolveConfidentialDetailAssetId } from '@/core/portfolio/near-confidential-holdings'
-import { getHomeZcashSyncIssue } from '../services/home-zcash-sync-issue'
+import { useHomeZcashSyncIssue } from '../hooks/useHomeZcashSyncIssue'
 import { MultichainActivityPanel } from '../components/transaction/MultichainActivityPanel'
 import { MultichainActivityDetail } from '../components/transaction/MultichainActivityDetail'
 import type { ActivityItem } from '@/core/activity'
@@ -53,6 +53,7 @@ import {
   type HomeAssetDomain
 } from '../services/home-navigation'
 import { summarizePortfolioFiat } from '@/core/portfolio/portfolio-fiat'
+import { isPortfolioModelForScope } from '@/core/portfolio/recovery'
 import { useActiveAccountNetworks } from '../hooks/useActiveAccountNetworks'
 import { useWalletAssets } from '../hooks/useWalletAssets'
 import { useShieldBalances } from '../hooks/useShieldBalances'
@@ -112,10 +113,8 @@ export function Home() {
   } = useWalletStore()
   const portfolioValues = useAccountDataStore(state => state.portfolioValues)
   const setPortfolioValueFor = useAccountDataStore(state => state.setPortfolioValueFor)
-  const { isSyncing, syncProgress, currentHeight, latestHeight, etaMs, syncReason } =
-    useAccountDataStore(state => state.getCurrentSyncState())
   const balances = useZcashBalances()
-  const [syncActionPending, setSyncActionPending] = useState(false)
+  const [syncActionScope, setSyncActionScope] = useState<string | null>(null)
   const [focusTransactionId, setFocusTransactionId] = useState<string | null>(() =>
     new URLSearchParams(location.search).get('transactionId')
   )
@@ -156,6 +155,13 @@ export function Home() {
   })
   const effectiveWalletId = effectiveAccount?.walletId ?? null
   const effectiveAccountId = effectiveAccount?.accountId ?? null
+  const { isSyncing, syncProgress, currentHeight, latestHeight, etaMs, syncReason } =
+    useAccountDataStore(state => state.getWalletSyncState(currentNetwork, effectiveWalletId ?? ''))
+  const syncReadStatus = useZcashSyncReadStatus(
+    currentNetwork,
+    effectiveWalletId,
+    effectiveAccountId
+  )
   const swapSelections = useSwapPreferences(state => state.tokenSelections)
   const swapEnabledChains = storageV2Account?.networks.map(network => network.chain)
   const swapEnabledChainKey = swapEnabledChains?.map(chain => chain.id).join('|')
@@ -212,8 +218,21 @@ export function Home() {
     : assetPrices.status === 'error'
       ? 'error'
       : 'ready'
-  const multichainPortfolio = initialChainBalancesPending ? null : portfolioSnapshot
-  const portfolioLoadStatus = initialChainBalancesPending ? 'loading' : portfolioSnapshotStatus
+  const accountResolving = !storageV2Account && (accountNetworksLoading || accountContextChanging)
+  const scopedPortfolio = isPortfolioModelForScope(
+    portfolioSnapshot,
+    effectiveWalletId,
+    effectiveAccountId
+  )
+    ? portfolioSnapshot
+    : null
+  const hasCachedBalances =
+    scopedPortfolio?.chains.some(chain => chain.status === 'ready' || chain.assets.length > 0) ||
+    scopedPortfolio?.confidential?.status === 'ready' ||
+    Boolean(scopedPortfolio?.confidential?.assets.length)
+  const portfolioLoading = !hasCachedBalances && (accountResolving || initialChainBalancesPending)
+  const multichainPortfolio = portfolioLoading ? null : scopedPortfolio
+  const portfolioLoadStatus = portfolioLoading ? 'loading' : portfolioSnapshotStatus
   const supportsEvmDAppExecutionMode =
     storageV2Account?.networks.some(network => network.chain.family === 'evm') ??
     Boolean(evmOperationsEnabled && currentAccount)
@@ -642,9 +661,17 @@ export function Home() {
       })
   }
 
-  const showZcashSyncStatus = supportsZcash && walletMode === 'public'
+  const showZcashSyncStatus =
+    supportsZcash &&
+    walletMode === 'public' &&
+    !accountContextChanging &&
+    syncReadStatus === 'available'
   const showInlineSyncProgress = showZcashSyncStatus && isSyncing
-  const syncIssue = showZcashSyncStatus && !isSyncing ? getHomeZcashSyncIssue(syncReason) : null
+  const syncIssue = useHomeZcashSyncIssue(
+    showZcashSyncStatus && !isSyncing ? modeScopeKey : null,
+    syncReason
+  )
+  const syncActionPending = syncActionScope === modeScopeKey
   const quickShield = useHomeQuickShield({
     active: !accountContextChanging,
     activeAccount: storageV2Account,
@@ -656,6 +683,8 @@ export function Home() {
     balancesHidden
   })
   const shieldPortfolioEmpty =
+    !accountContextChanging &&
+    !initialChainBalancesPending &&
     portfolioSettled &&
     !balanceDisplay.loading.shield &&
     multichainPortfolio !== null &&
@@ -678,24 +707,24 @@ export function Home() {
   const darkDAppBar = assetDomain !== 'public'
 
   const retryZcashSync = async () => {
-    if (syncActionPending) return
-    setSyncActionPending(true)
+    if (syncActionPending || latestModeScopeKey.current !== modeScopeKey) return
+    setSyncActionScope(modeScopeKey)
     try {
       const response = await chrome.runtime.sendMessage({ type: 'BACKGROUND_SYNC' })
       if (response?.success !== true) throw new Error('Unable to retry Zcash sync')
     } catch {
-      toast.error('Unable to retry Zcash sync')
+      if (latestModeScopeKey.current === modeScopeKey) toast.error('Unable to retry Zcash sync')
     } finally {
-      setSyncActionPending(false)
+      setSyncActionScope(scope => (scope === modeScopeKey ? null : scope))
     }
   }
 
   const handleSyncIssueAction = async () => {
-    if (syncActionPending) return
+    if (syncActionPending || latestModeScopeKey.current !== modeScopeKey) return
     if (syncIssue?.action === 'retry') {
       void retryZcashSync()
     } else if (syncIssue?.action === 'restore' && currentWalletId && currentAccountId) {
-      setSyncActionPending(true)
+      setSyncActionScope(modeScopeKey)
       try {
         await openResyncZcash(
           currentWalletId,
@@ -706,9 +735,10 @@ export function Home() {
           }
         )
       } catch {
-        toast.error('Unable to open Zcash recovery')
+        if (latestModeScopeKey.current === modeScopeKey)
+          toast.error('Unable to open Zcash recovery')
       } finally {
-        setSyncActionPending(false)
+        setSyncActionScope(scope => (scope === modeScopeKey ? null : scope))
       }
     }
   }
@@ -823,7 +853,7 @@ export function Home() {
           data-wallet-palette={assetDomain === 'public' ? 'public' : undefined}
           className="home-mode-content flex min-h-0 flex-1 flex-col bg-background pt-5 text-foreground"
         >
-          {accountNetworksError && !storageV2Account && (
+          {accountNetworksError && !accountResolving && !storageV2Account && (
             <InlineError
               className="mb-4 px-5"
               message="Unable to load account addresses"
@@ -1045,6 +1075,12 @@ export function Home() {
                       <Icon icon="lucide:arrow-right" width={14} aria-hidden="true" />
                     </Button>
                   </section>
+                ) : !multichainPortfolio && portfolioLoadStatus === 'error' ? (
+                  <InlineError
+                    className="mx-5 my-3"
+                    message="Unable to load portfolio"
+                    onRetry={() => void refreshPortfolio(true)}
+                  />
                 ) : (
                   <MultichainPortfolioPanel
                     domain={assetDomain}
@@ -1053,11 +1089,6 @@ export function Home() {
                     accountId={effectiveAccountId}
                     model={multichainPortfolio}
                     status={portfolioLoadStatus}
-                    accountLoading={
-                      !storageV2Account &&
-                      !accountNetworksError &&
-                      (accountNetworksLoading || accountContextChanging)
-                    }
                     prices={assetPrices}
                     priceStatus={assetPriceStatus}
                     balancesHidden={balancesHidden}

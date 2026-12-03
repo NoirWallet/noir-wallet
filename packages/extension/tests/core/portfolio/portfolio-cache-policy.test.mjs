@@ -364,6 +364,85 @@ async function registerScope(walletId, accountId) {
   return { store, key, scope }
 }
 
+test('recovers a cold visible Portfolio and reuses only the active account cache', async t => {
+  const previousChrome = globalThis.chrome
+  const previousDocument = globalThis.document
+  const cached = customPortfolioEnvelope()
+  const { keyDomainId: walletId, accountId } = cached.result.model.scope
+  const empty = { result: { ...cached.result, model: null } }
+  let activeReply = empty
+  const sendMessage = t.mock.fn(async message =>
+    message.expectedAccountId === accountId ? activeReply : cached
+  )
+  globalThis.chrome = {
+    storage: { local: emptyStorage, session: emptyStorage },
+    runtime: {
+      onMessage: { addListener() {}, removeListener() {} },
+      connect: () => ({
+        onDisconnect: { addListener() {} },
+        postMessage() {},
+        disconnect() {}
+      }),
+      sendMessage
+    }
+  }
+  const { store, key, scope } = await registerScope(walletId, accountId)
+  const { useWalletStore } = await import('../../../src/store/wallet-store.ts')
+  const walletState = useWalletStore.getState()
+  const walletStorage = useWalletStore.persist.getOptions().storage
+  useWalletStore.persist.setOptions({ storage: { setItem() {} } })
+  t.after(() => {
+    useWalletStore.setState(walletState)
+    useWalletStore.persist.setOptions({ storage: walletStorage })
+    if (previousChrome === undefined) delete globalThis.chrome
+    else globalThis.chrome = previousChrome
+    if (previousDocument === undefined) delete globalThis.document
+    else globalThis.document = previousDocument
+  })
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  const document = new EventTarget()
+  document.visibilityState = 'visible'
+  globalThis.document = document
+  const { setCurrentAccount } = walletState
+  setCurrentAccount(walletId, accountId)
+  const unsubscribe = store.subscribePortfolioSnapshot(key, () => {}, {
+    autoRefresh: false,
+    refreshConfidential: false
+  })
+  try {
+    await expect(store.readPortfolioSnapshot(key)).resolves.toBeNull()
+    expect(store.getPortfolioSnapshot(key)).toMatchObject({ model: null, status: 'loading' })
+    activeReply = cached
+    t.mock.timers.tick(1_000)
+    await new Promise(setImmediate)
+    const warm = store.getPortfolioSnapshot(key)
+    expect(warm).toMatchObject({ model: { assets: [{ asset: { id: customAssetId } }] } })
+    t.mock.timers.tick(30_000)
+    expect(sendMessage.mock.callCount()).toBe(2)
+
+    const lateReply = Promise.withResolvers()
+    activeReply = lateReply.promise
+    const lateRead = store.readPortfolioSnapshot(key)
+    const otherScope = { ...scope, accountId: 'account:other' }
+    const otherKey = store.portfolioSnapshotKey(otherScope)
+    setCurrentAccount(walletId, otherScope.accountId)
+    expect(store.getPortfolioSnapshot(key).model).toBeNull()
+    expect(store.getPortfolioSnapshot(otherKey, otherScope).model).toBeNull()
+    await expect(store.readPortfolioSnapshot(otherKey)).resolves.toBeNull()
+    expect(store.getPortfolioSnapshot(otherKey).model).toBeNull()
+
+    setCurrentAccount(walletId, accountId)
+    expect(store.getPortfolioSnapshot(key)).toBe(warm)
+    activeReply = empty
+    await expect(store.readPortfolioSnapshot(key)).resolves.toBeNull()
+    lateReply.resolve(cached)
+    await expect(lateRead).resolves.toBeNull()
+    expect(store.getPortfolioSnapshot(key)).toBe(warm)
+  } finally {
+    unsubscribe()
+  }
+})
+
 test('deduplicates a cold-cache automatic refresh without broadening its selected chains', async () => {
   const previousChrome = globalThis.chrome
   const messages = []
