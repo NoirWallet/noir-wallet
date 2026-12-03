@@ -134,6 +134,7 @@ export interface SwapTokenListItem extends Required<AssetRef> {
 
 interface SwapRoute {
   router: string
+  routerName?: string
   market?: string
   bridgeProvider?: string
   amountOut: string
@@ -347,12 +348,14 @@ function normalizeRoute(raw: Record<string, unknown>): SwapRoute {
   if (BigInt(minAmountOut) > BigInt(amountOut))
     throw new Error('Invalid RHEA Swap quote minimum output')
   const market = optionalText(raw.market, 128)
+  const routerName = optionalText(raw.routerName, 128)
   const bridgeProvider =
     raw.bridgeProvider == null || raw.bridgeProvider === ''
       ? undefined
       : text(raw.bridgeProvider, 'bridge provider', 64)
   return {
     router: text(raw.router, 'quote router', 128),
+    ...(routerName ? { routerName } : {}),
     amountOut,
     minAmountOut,
     ...(market ? { market } : {}),

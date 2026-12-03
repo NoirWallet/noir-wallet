@@ -552,6 +552,7 @@ export interface RheaSwapQuoteView {
   readonly estimatedOut: string
   readonly minAmountOut: string
   readonly router: string
+  readonly routerName?: string
   readonly alternatives?: readonly RheaSwapRouteView[]
   readonly receivedAt: number
   readonly expiresAt: number | null
@@ -560,6 +561,7 @@ export interface RheaSwapQuoteView {
 export interface RheaSwapRouteView {
   readonly index: number
   readonly router: string
+  readonly routerName?: string
   readonly estimatedOut: string
   readonly minAmountOut: string
 }

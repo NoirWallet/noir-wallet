@@ -7092,6 +7092,7 @@ function SwapWorkflow({ crossChainSend }: { crossChainSend?: CrossChainSendOptio
           }}
           rate={swap.rate}
           provider={rheaReview.router}
+          routerName={rheaReview.routerName}
           quoteRefreshing={isPreparingReview || refreshingMaximumReview}
           quoteAcceptanceLabel={quoteAcceptanceLabel}
           quoteChanges={quoteChanges}
@@ -7403,6 +7404,7 @@ function SwapWorkflow({ crossChainSend }: { crossChainSend?: CrossChainSendOptio
           canGetQuote={canGetQuote}
           actionLoading={isPreparingReview || feeLoading}
           providerName={activeQuote?.router}
+          routerName={activeQuote?.routerName}
           onAmountChange={value => {
             reviewAfterQuoteRefresh.current = null
             setMaxSelected(false)
@@ -7479,6 +7481,11 @@ function SwapWorkflow({ crossChainSend }: { crossChainSend?: CrossChainSendOptio
         providerAlternatives={
           ordinarySwapRequested && liveQuoteRequest?.key === liveQuoteKey
             ? quoteResult?.alternatives
+            : undefined
+        }
+        routerName={
+          !shieldNativeZecSwap && liveQuoteRequest?.key === liveQuoteKey
+            ? quoteResult?.routerName
             : undefined
         }
         providerSelectedAmountRaw={

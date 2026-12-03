@@ -1325,11 +1325,13 @@ export class RheaSwapService {
         ? { appFeeBps: bps }
         : {}),
       router: quote.route.router,
+      ...(quote.route.routerName ? { routerName: quote.route.routerName } : {}),
       alternatives: Object.freeze(
         this.selectableAlternatives(quote).map((route, index) =>
           Object.freeze({
             index: index + 1,
             router: route.router,
+            ...(route.routerName ? { routerName: route.routerName } : {}),
             estimatedOut: route.amountOut,
             minAmountOut: route.minAmountOut
           })
