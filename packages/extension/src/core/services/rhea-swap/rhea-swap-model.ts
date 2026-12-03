@@ -566,6 +566,11 @@ export interface RheaSwapRouteView {
   readonly minAmountOut: string
 }
 
+export function readRheaSwapRouterName(value: unknown): string | undefined {
+  const name = typeof value === 'string' ? value.trim() : ''
+  return name && name.length <= 128 && !CONTROL_CHARACTERS.test(name) ? name : undefined
+}
+
 export interface RheaSwapExecutionView {
   readonly kind: SwapExecution['kind']
   readonly chain: ChainRef

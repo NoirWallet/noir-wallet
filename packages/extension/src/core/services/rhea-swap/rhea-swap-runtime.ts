@@ -3,6 +3,7 @@ import { parseSigningSummary } from '@/core/keyring/domain'
 import { parseTransactionGraph } from '@/core/transactions/domain'
 import { parseChainId } from '@/core/chains/registry'
 import {
+  readRheaSwapRouterName,
   RHEA_SWAP_CHAIN_CATALOG,
   normalizeRheaSwapEvmTokenAssetId,
   type RheaSwapCatalogResult,
@@ -501,9 +502,7 @@ export function parseRheaSwapQuoteView(value: unknown): RheaSwapQuoteView {
     return Object.freeze({
       index: item.index,
       router: readString(item.router, 'RHEA Swap alternative router', 128),
-      ...(item.routerName === undefined
-        ? {}
-        : { routerName: readString(item.routerName, 'RHEA Swap alternative router name', 128) }),
+      routerName: readRheaSwapRouterName(item.routerName),
       estimatedOut: readRawAmount(item.estimatedOut, 'RHEA Swap alternative output'),
       minAmountOut: readRawAmount(item.minAmountOut, 'RHEA Swap alternative minimum output')
     })
@@ -515,9 +514,7 @@ export function parseRheaSwapQuoteView(value: unknown): RheaSwapQuoteView {
     minAmountOut: readRawAmount(value.minAmountOut, 'RHEA Swap minimum output'),
     ...(appFeeBps === undefined ? {} : { appFeeBps }),
     router: readString(value.router, 'RHEA Swap router', 128),
-    ...(value.routerName === undefined
-      ? {}
-      : { routerName: readString(value.routerName, 'RHEA Swap router name', 128) }),
+    routerName: readRheaSwapRouterName(value.routerName),
     ...(alternatives === undefined ? {} : { alternatives: Object.freeze(alternatives) }),
     receivedAt: value.receivedAt,
     expiresAt: value.expiresAt
@@ -592,7 +589,7 @@ export function parseRheaSwapReviewView(value: unknown): RheaSwapReviewView {
     estimatedOut: value.estimatedOut,
     minAmountOut: value.minAmountOut,
     router: value.router,
-    ...(value.routerName === undefined ? {} : { routerName: value.routerName }),
+    routerName: value.routerName,
     ...(value.appFeeBps === undefined ? {} : { appFeeBps: value.appFeeBps }),
     receivedAt: value.receivedAt,
     expiresAt: value.expiresAt,

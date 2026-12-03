@@ -7440,6 +7440,7 @@ function SwapWorkflow({ crossChainSend }: { crossChainSend?: CrossChainSendOptio
         />
       )
     }
+    const providerQuote = liveQuoteRequest?.key === liveQuoteKey ? quoteResult : null
     return (
       <SwapInputView
         tokenIn={sharedSourceMatches ? swap.tokenIn : null}
@@ -7474,20 +7475,10 @@ function SwapWorkflow({ crossChainSend }: { crossChainSend?: CrossChainSendOptio
             ? nativeIntentsQuoteReady
               ? 'near-confidential'
               : undefined
-            : liveQuoteRequest?.key === liveQuoteKey
-              ? quoteResult?.router
-              : undefined
+            : providerQuote?.router
         }
-        providerAlternatives={
-          ordinarySwapRequested && liveQuoteRequest?.key === liveQuoteKey
-            ? quoteResult?.alternatives
-            : undefined
-        }
-        routerName={
-          !shieldNativeZecSwap && liveQuoteRequest?.key === liveQuoteKey
-            ? quoteResult?.routerName
-            : undefined
-        }
+        providerAlternatives={ordinarySwapRequested ? providerQuote?.alternatives : undefined}
+        routerName={shieldNativeZecSwap ? undefined : providerQuote?.routerName}
         providerSelectedAmountRaw={
           shieldNativeZecSwap
             ? nativeIntentsQuote?.review.expectedOutputRaw
