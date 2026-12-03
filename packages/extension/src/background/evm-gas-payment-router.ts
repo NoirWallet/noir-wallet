@@ -155,7 +155,7 @@ function rpcFor(chainId: string) {
     candidate => candidate.chainId === chainId
   )
   if (!network)
-    throw new EvmGasPaymentError('gas-payment-unavailable', 'USDC fee payment is unavailable.')
+    throw new EvmGasPaymentError('gas-payment-unavailable', 'Fee payment is unavailable.')
   return createConfiguredEvmRpcClient(DEFAULT_NETWORK, network)
 }
 
@@ -163,7 +163,7 @@ function readTransfer(message: Record<string, unknown>) {
   const intent = isRecord(message.intent) ? message.intent : {}
   const chainId = text(message.chainId) ?? text(intent.chainId)
   if (!chainId)
-    throw new EvmGasPaymentError('gas-payment-unavailable', 'USDC fee payment is unavailable.')
+    throw new EvmGasPaymentError('gas-payment-unavailable', 'Fee payment is unavailable.')
   const executionMode = message.executionMode ?? intent.executionMode
   const mode: 'main' | 'private' | undefined =
     executionMode === 'main' || executionMode === 'private' ? executionMode : undefined

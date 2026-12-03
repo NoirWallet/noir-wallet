@@ -89,7 +89,7 @@ function asWorkerError(error: unknown, now: number): GasWorkerError {
     if (error.status === 400 || error.status === 403) {
       return new GasWorkerError('policy', 'USDC fee payment was rejected.')
     }
-    return new GasWorkerError('unavailable', 'USDC fee payment is unavailable.')
+    return new GasWorkerError('unavailable', 'Fee payment is unavailable.')
   }
   if (error instanceof TypeError) {
     return new GasWorkerError('network', 'USDC fee quote unavailable.', { retryable: true })
@@ -231,10 +231,10 @@ export class EvmGasWorkerClient {
     methodClass: NonNullable<ReturnType<typeof evmGasWorkerMethodClass>>
   ): Promise<unknown> {
     if (!options.bypassCircuit && this.isDegraded(options.chainId)) {
-      throw new GasWorkerError('degraded', 'USDC fee payment is unavailable.')
+      throw new GasWorkerError('degraded', 'Fee payment is unavailable.')
     }
     if (!this.origin) {
-      throw new GasWorkerError('unavailable', 'USDC fee payment is unavailable.')
+      throw new GasWorkerError('unavailable', 'Fee payment is unavailable.')
     }
     const remaining = options.deadlineAt - this.now()
     if (remaining <= 0) {

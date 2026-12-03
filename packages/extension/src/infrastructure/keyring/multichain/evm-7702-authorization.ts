@@ -1,4 +1,4 @@
-import { hashAuthorization, recoverAuthorizationAddress } from 'viem/utils'
+import { hashAuthorization } from 'viem/utils'
 
 import { credentialSession } from '@/background/credential-session'
 import { EVM_GAS_PAYMENT_PROTOCOL } from '@/config/evm-gas-payment'
@@ -9,6 +9,7 @@ import type { Evm7702AuthorizationSummary } from '@/core/keyring/domain/signing-
 import { KeyringError } from '@/core/keyring/protocol/errors'
 import { parseSigningCommandId, type SigningCommandId } from '@/core/keyring/ports/signing'
 import { EvmGasPaymentError } from '@/infrastructure/chains/evm/gas-payment/errors'
+import { recoverSponsoredAuthorizationAddress } from '@/infrastructure/chains/evm/gas-payment/user-operation'
 import { BackgroundMultichainTransport } from './background-transport'
 import { MultichainCommandClient } from './command-client'
 import {
@@ -290,13 +291,11 @@ export async function signEvm7702Authorization(
     }
     const expectedHash = hashAuthorization(authorization)
     if (confirmed.hash.toLowerCase() !== expectedHash.toLowerCase()) reject()
-    const recovered = await recoverAuthorizationAddress({
-      authorization: {
-        ...authorization,
-        yParity: confirmed.yParity,
-        r: confirmed.r,
-        s: confirmed.s
-      }
+    const recovered = recoverSponsoredAuthorizationAddress({
+      ...authorization,
+      yParity: confirmed.yParity,
+      r: confirmed.r,
+      s: confirmed.s
     })
     if (!sameAddress(recovered, request.address)) reject()
     return {

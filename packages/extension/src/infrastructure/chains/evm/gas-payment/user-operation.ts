@@ -1,4 +1,8 @@
-import { encodeFunctionData, type Address, type Hex } from 'viem'
+import { secp256k1 } from '@noble/curves/secp256k1'
+import { encodeFunctionData, keccak256, type Address, type Hex } from 'viem'
+import { hashAuthorization } from 'viem/utils'
+
+import { EvmGasPaymentError } from './errors'
 import {
   getUserOperationHash,
   getUserOperationTypedData,
@@ -10,6 +14,9 @@ export const MAX_UINT256 = (1n << 256n) - 1n
 
 const ESTIMATION_SIGNATURE =
   '0xfffffffffffffffffffffffffffffff0000000000000000000000000000000007aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa1c' as const
+
+/** Unpacked factory sentinel. The bundler packs it into the EntryPoint v0.8 initCode prefix. */
+const EIP7702_INIT_CODE_FACTORY = '0x7702' as const
 
 const executeBatchAbi = [
   {
@@ -200,6 +207,26 @@ export interface Eip7702Authorization {
   readonly s: Hex
 }
 
+/** Recovers the signer without viem's dynamic import, which service workers reject. */
+export function recoverSponsoredAuthorizationAddress(authorization: Eip7702Authorization): Address {
+  const hash = hashAuthorization({
+    chainId: authorization.chainId,
+    address: authorization.address,
+    nonce: authorization.nonce
+  })
+  try {
+    const publicKey = secp256k1.Signature.fromCompact(
+      `${authorization.r.slice(2)}${authorization.s.slice(2)}`
+    )
+      .addRecoveryBit(authorization.yParity)
+      .recoverPublicKey(hash.slice(2))
+      .toHex(false)
+    return `0x${keccak256(`0x${publicKey.slice(2)}` as Hex).slice(-40)}`
+  } catch {
+    throw new EvmGasPaymentError('account-rejected', 'The fee payment was rejected.')
+  }
+}
+
 export interface BuiltSponsoredUserOperation {
   /** viem object used for the EntryPoint hash. Factory is set only with an authorization. */
   readonly forHash: UserOperation<'0.8'>
@@ -229,8 +256,9 @@ function jsonSafe(value: unknown): unknown {
 }
 
 /**
- * Hash initCode matches the EntryPoint. With an authorization, initCode is the delegate
- * address and the wire userOp carries eip7702Auth. Without one, initCode is empty.
+ * Hash initCode matches the EntryPoint. With an authorization, the signed initCode is the
+ * delegate address and the wire userOp carries the 0x7702 marker plus eip7702Auth.
+ * Without one, initCode is empty.
  */
 export function buildSponsoredUserOperation(input: {
   readonly sender: Address
@@ -290,6 +318,8 @@ export function buildSponsoredUserOperation(input: {
     signature
   }
   if (input.authorization) {
+    wire.factory = EIP7702_INIT_CODE_FACTORY
+    wire.factoryData = '0x'
     wire.eip7702Auth = Object.freeze({
       chainId: hexQuantity(BigInt(input.authorization.chainId)),
       address: input.authorization.address,

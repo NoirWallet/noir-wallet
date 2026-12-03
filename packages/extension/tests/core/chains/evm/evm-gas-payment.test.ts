@@ -54,6 +54,7 @@ import {
   buildSponsoredCalls,
   buildSponsoredUserOperation,
   encodeSponsoredCallData,
+  recoverSponsoredAuthorizationAddress,
   sponsoredUserOperationHash,
   sponsoredUserOperationTypedDataJson
 } from '../../../../src/infrastructure/chains/evm/gas-payment/user-operation.ts'
@@ -346,6 +347,8 @@ test('sponsored user operation hash matches viem and omits the factory on the wi
   expect(
     toPackedUserOperation(firstDelegation.forHash, { forHash: true }).initCode.toLowerCase()
   ).toBe(DELEGATE.toLowerCase())
+  expect(firstDelegation.wire.factory).toBe('0x7702')
+  expect(firstDelegation.wire.factoryData).toBe('0x')
   expect(firstDelegation.wire.eip7702Auth).toMatchObject({
     chainId: '0x14a34',
     address: DELEGATE,
@@ -671,6 +674,248 @@ test('token quotes include the entry point and chain id', async () => {
     params: [{ tokens: [USDC.address] }, ENTRY_POINT, '0x14a34']
   })
   expect(rate).toEqual({ exchangeRate: 1n, postOpGas: 0n })
+})
+
+test('eip-7702 authorization recovery uses the static signer', () => {
+  const signer = recoverSponsoredAuthorizationAddress({
+    chainId: 84532,
+    address: DELEGATE,
+    nonce: 0,
+    yParity: 0,
+    r: '0xc54090f79643fb0476ac91ae7bb3a822b07b76a3b4648a10ab42a61b0f3b8ed7',
+    s: '0x067a2555007347554d80dce08e805ce21f4a01ecb282fea3989fa02f52300bb7'
+  })
+  expect(signer.toLowerCase()).toBe('0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266')
+  expect(() =>
+    recoverSponsoredAuthorizationAddress({
+      chainId: 84532,
+      address: DELEGATE,
+      nonce: 0,
+      yParity: 0,
+      r: `0x${'11'.repeat(32)}`,
+      s: `0x${'22'.repeat(32)}`
+    })
+  ).toThrow(EvmGasPaymentError)
+})
+
+test('a fee token with no balance does not call the gas worker', async () => {
+  const chains = createInitialProductChainRegistry('testnet')
+  const assets = createAssetRegistry(chains, getBundledInitialProductAssetDefinitions('testnet'))
+  const chainId = parseChainId(CHAIN_ID).id
+  const native = assets.list(chainId).find(entry => entry.asset.kind === 'native')
+  if (!native) throw new Error('Base Sepolia native asset is missing')
+  let workerCalls = 0
+  const count = async () => {
+    workerCalls += 1
+    throw new Error('Gas worker was called for a fee token with no balance')
+  }
+  const orchestrator = new SponsoredTransferOrchestrator({
+    now: () => 1_700_000_000_000,
+    createId: () => 'gas-empty',
+    networkMode: 'testnet',
+    available: () => true,
+    loadAccount: async () => ({
+      walletId: 'wallet:gas',
+      accountId: 'account:gas',
+      address: SENDER,
+      addressIndex: 0,
+      keyDomainKind: 'software'
+    }),
+    chain: {
+      async assertChain() {},
+      async getCode() {
+        return '0x'
+      },
+      async getNonce() {
+        return 1n
+      },
+      async getNativeBalance() {
+        return 0n
+      },
+      async call(_chainId, _to, data) {
+        if (data.startsWith('0x70a08231')) return word(0n)
+        return word(1n)
+      }
+    },
+    worker: {
+      async getGasPrice() {
+        return count()
+      },
+      async getTokenRate() {
+        return count()
+      },
+      async getStubPaymaster() {
+        return count()
+      },
+      async estimateGas() {
+        return count()
+      },
+      async getPaymasterData() {
+        return count()
+      },
+      async sendUserOperation() {
+        return count()
+      },
+      async getUserOperationReceipt() {
+        return count()
+      },
+      async getUserOperationStatus() {
+        return count()
+      }
+    },
+    store: new MemorySponsoredReviewStore(),
+    repository: new InMemoryTransactionRepository(),
+    resolveAssets: async () => assets,
+    signTypedData: async () => `0x${'11'.repeat(64)}1b`,
+    signAuthorization: async () => {
+      throw new Error('Authorization is not part of quoting')
+    }
+  })
+  const quote = await orchestrator.estimate({
+    chainId: CHAIN_ID,
+    assetId: native.asset.id,
+    recipient: RECIPIENT,
+    amountRaw: '1000',
+    feeTier: 'standard',
+    executionMode: 'main',
+    source: 'extension',
+    phase: 'quote'
+  })
+  expect(workerCalls).toBe(0)
+  expect(quote.tokens).toEqual([
+    expect.objectContaining({
+      unavailable: {
+        message: 'Not enough of the fee token for the network fee.',
+        retriable: false
+      }
+    })
+  ])
+})
+
+test('confirming an undelegated account recovers the authorization signer directly', async () => {
+  const chains = createInitialProductChainRegistry('testnet')
+  const assets = createAssetRegistry(chains, getBundledInitialProductAssetDefinitions('testnet'))
+  const chainId = parseChainId(CHAIN_ID).id
+  const native = assets.list(chainId).find(entry => entry.asset.kind === 'native')
+  if (!native) throw new Error('Base Sepolia native asset is missing')
+  const signer = '0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266' as Address
+  const authorization = {
+    chainId: NUMERIC_CHAIN_ID,
+    address: DELEGATE,
+    nonce: 0,
+    yParity: 0 as const,
+    r: '0xc54090f79643fb0476ac91ae7bb3a822b07b76a3b4648a10ab42a61b0f3b8ed7' as Hex,
+    s: '0x067a2555007347554d80dce08e805ce21f4a01ecb282fea3989fa02f52300bb7' as Hex
+  }
+  const sent: Array<Readonly<Record<string, unknown>>> = []
+  const now = 1_700_000_000_000
+  const orchestrator = new SponsoredTransferOrchestrator({
+    now: () => now,
+    createId: () => 'gas-auth',
+    networkMode: 'testnet',
+    available: () => true,
+    loadAccount: async () => ({
+      walletId: 'wallet:gas',
+      accountId: 'account:gas',
+      address: signer,
+      addressIndex: 0,
+      keyDomainKind: 'software'
+    }),
+    chain: {
+      async assertChain() {},
+      async getCode() {
+        return '0x'
+      },
+      async getNonce() {
+        return 0n
+      },
+      async getNativeBalance() {
+        return 10n ** 18n
+      },
+      async call() {
+        return word(10n ** 12n)
+      }
+    },
+    worker: {
+      async getGasPrice() {
+        const selected = { maxFeePerGas: 1n, maxPriorityFeePerGas: 1n }
+        return { selected, tiers: { low: selected, standard: selected, fast: selected } }
+      },
+      async getTokenRate() {
+        return { exchangeRate: RATE, postOpGas: 0n }
+      },
+      async getStubPaymaster() {
+        return {
+          paymaster: PAYMASTER,
+          paymasterData: '0x' as Hex,
+          paymasterVerificationGasLimit: 1n,
+          paymasterPostOpGasLimit: 1n
+        }
+      },
+      async estimateGas() {
+        return GAS
+      },
+      async getPaymasterData() {
+        return {
+          paymaster: PAYMASTER,
+          paymasterData: paymasterData(RATE, BigInt(Math.floor(now / 1000) + 3600))
+        }
+      },
+      async sendUserOperation(operation) {
+        sent.push(operation)
+        return `0x${'ab'.repeat(32)}`
+      },
+      async getUserOperationReceipt() {
+        return null
+      },
+      async getUserOperationStatus() {
+        return { state: 'submitted' }
+      }
+    },
+    store: new MemorySponsoredReviewStore(),
+    repository: new InMemoryTransactionRepository(),
+    resolveAssets: async () => assets,
+    signTypedData: async () => `0x${'11'.repeat(64)}1b`,
+    signAuthorization: async request => ({
+      ...authorization,
+      nonce: Number(request.nonce),
+      hash: hashAuthorization({
+        chainId: authorization.chainId,
+        address: authorization.address,
+        nonce: Number(request.nonce)
+      })
+    })
+  })
+  const review = await orchestrator.prepare({
+    chainId: CHAIN_ID,
+    assetId: native.asset.id,
+    recipient: RECIPIENT,
+    amountRaw: '1000',
+    feeTokenAssetId: createAssetId(chainId, 'erc20', USDC.address.toLowerCase()),
+    feeTier: 'standard',
+    executionMode: 'main',
+    source: 'extension'
+  })
+  const submitted = await orchestrator.approve({
+    id: review.transactionId,
+    payloadFingerprint: review.payloadFingerprint
+  })
+  expect(submitted.status).toBe('broadcast')
+  expect(sent[0]?.factory).toBe('0x7702')
+  expect(sent[0]?.factoryData).toBe('0x')
+  expect(sent[0]?.eip7702Auth).toMatchObject({
+    chainId: '0x14a34',
+    address: DELEGATE,
+    nonce: '0x0',
+    r: authorization.r,
+    s: authorization.s
+  })
+  expect(
+    recoverSponsoredAuthorizationAddress({
+      ...authorization,
+      nonce: 0
+    }).toLowerCase()
+  ).toBe(signer.toLowerCase())
 })
 
 test('sponsored sends persist a user operation submission without an unsigned transaction', async () => {

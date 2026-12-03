@@ -90,7 +90,7 @@ export function isInsufficientTokenMessage(message: string): boolean {
 
 export function mapWorkerError(error: GasWorkerError): EvmGasPaymentError {
   if (error.kind === 'degraded') {
-    return new EvmGasPaymentError('gas-payment-degraded', 'USDC fee payment is unavailable.', {
+    return new EvmGasPaymentError('gas-payment-degraded', 'Fee payment is unavailable.', {
       retryable: false
     })
   }
@@ -110,7 +110,7 @@ export function mapWorkerError(error: GasWorkerError): EvmGasPaymentError {
     return new EvmGasPaymentError('gas-quote-timeout', 'Request timed out.', { retryable: true })
   }
   if (!error.retryable) {
-    return new EvmGasPaymentError('gas-payment-unavailable', 'USDC fee payment is unavailable.')
+    return new EvmGasPaymentError('gas-payment-unavailable', 'Fee payment is unavailable.')
   }
   return new EvmGasPaymentError('gas-quote-unavailable', 'USDC fee quote unavailable.', {
     retryable: true

@@ -1,7 +1,7 @@
 /**
  * Product configuration for ERC-20 gas sponsorship.
  * Protocol addresses are fixed; do not replace them with server-supplied values.
- * Lower token `priority` is preferred. USDC is 0 and USDT is 1 on each chain.
+ * Lower token `priority` is preferred. Where both are offered, USDC is 0 and USDT is 1.
  */
 
 export type EvmGasPaymentNetworkMode = 'mainnet' | 'testnet'
@@ -56,26 +56,23 @@ export const EVM_GAS_PAYMENT_CHAINS: {
   readonly testnet: readonly EvmGasPaymentChain[]
 } = Object.freeze({
   mainnet: Object.freeze([
-    chain('eip155:1', false, [
+    chain('eip155:1', true, [
       token('0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48', 'USDC', 6, 0),
       token('0xdAC17F958D2ee523a2206206994597C13D831ec7', 'USDT', 6, 1, true)
     ]),
-    chain('eip155:8453', false, [
+    chain('eip155:8453', true, [
       token('0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913', 'USDC', 6, 0),
       token('0xfde4C96c8593536E31F229EA8f37b2ADa2699bb2', 'USDT', 6, 1)
     ]),
-    chain('eip155:42161', false, [
+    chain('eip155:42161', true, [
       token('0xaf88d065e77c8cC2239327C5EDb3A432268e5831', 'USDC', 6, 0),
       token('0xFd086bC7CD5C481DCC9C85ebE478A1C0b69FCbb9', 'USDT', 6, 1)
     ]),
-    chain('eip155:137', false, [
+    chain('eip155:137', true, [
       token('0x3c499c542cEF5E3811e1192ce70d8cC03d5c3359', 'USDC', 6, 0),
       token('0xc2132D05D31c914a87C6611C10748AEb04B58e8F', 'USDT', 6, 1)
     ]),
-    chain('eip155:56', false, [
-      token('0x8AC76a51cc950d9822D68b83fE1Ad97B32Cd580d', 'USDC', 18, 0),
-      token('0x55d398326f99059fF775485246999027B3197955', 'USDT', 18, 1)
-    ])
+    chain('eip155:56', true, [token('0x55d398326f99059fF775485246999027B3197955', 'USDT', 18, 0)])
   ]),
   testnet: Object.freeze([
     chain('eip155:84532', true, [
@@ -114,4 +111,13 @@ export function listEvmGasPaymentTokens(
   chainId: string
 ): readonly EvmGasPaymentToken[] {
   return findChain(networkMode, chainId)?.tokens ?? []
+}
+
+/** Portfolio asset ids for every configured token, including chains that are not enabled. */
+export function listEvmGasPaymentAssetIds(
+  networkMode: EvmGasPaymentNetworkMode
+): readonly string[] {
+  return EVM_GAS_PAYMENT_CHAINS[networkMode].flatMap(chain =>
+    chain.tokens.map(token => `${chain.chainId}/erc20:${token.address.toLowerCase()}`)
+  )
 }

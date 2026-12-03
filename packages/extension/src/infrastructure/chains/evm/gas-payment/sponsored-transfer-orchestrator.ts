@@ -18,7 +18,7 @@ import type { TransactionRepository } from '@/ports/repositories'
 import { LatestAttempt, waitForDelayOrAbort } from '@/lib/async-utils'
 import type { DiagnosticLogDraft } from '@/lib/diagnostic-log'
 import { type Hex } from 'viem'
-import { hashAuthorization, recoverAuthorizationAddress } from 'viem/utils'
+import { hashAuthorization } from 'viem/utils'
 import {
   maxTokenCostFromComponents,
   assertTokenDecimals,
@@ -48,6 +48,7 @@ import {
   encodeEntryPointNonceCall,
   encodeSponsoredCallData,
   estimationAuthorization,
+  recoverSponsoredAuthorizationAddress,
   sponsoredUserOperationHash,
   sponsoredUserOperationTypedDataJson,
   type Eip7702Authorization
@@ -243,7 +244,9 @@ export interface SponsoredTransferOrchestratorDependencies {
     },
     options?: { readonly signal?: AbortSignal }
   ) => Promise<SponsoredAuthorizationSignature>
-  readonly recoverAuthorization?: typeof recoverAuthorizationAddress
+  readonly recoverAuthorization?: (
+    authorization: Eip7702Authorization
+  ) => Promise<`0x${string}`> | `0x${string}`
   readonly diagnostics?: (draft: DiagnosticLogDraft) => void
 }
 
@@ -264,11 +267,11 @@ function decodeWord(value: string): bigint {
 function numericChainId(chainId: string): number {
   const parsed = parseChainId(chainId)
   if (parsed.namespace !== 'eip155') {
-    throw new EvmGasPaymentError('gas-payment-unavailable', 'USDC fee payment is unavailable.')
+    throw new EvmGasPaymentError('gas-payment-unavailable', 'Fee payment is unavailable.')
   }
   const numeric = Number(parsed.reference)
   if (!Number.isSafeInteger(numeric) || numeric <= 0) {
-    throw new EvmGasPaymentError('gas-payment-unavailable', 'USDC fee payment is unavailable.')
+    throw new EvmGasPaymentError('gas-payment-unavailable', 'Fee payment is unavailable.')
   }
   return numeric
 }
@@ -461,7 +464,7 @@ export class SponsoredTransferOrchestrator {
       const message =
         snapshot.decision.reason === 'pending-eoa'
           ? 'Wait for the pending transaction to finish.'
-          : 'USDC fee payment is unavailable.'
+          : 'Fee payment is unavailable.'
       const tokens = this.configuredTokens(input.chainId).map(token =>
         this.unavailableToken(input.chainId, token, message, false)
       )
@@ -535,16 +538,16 @@ export class SponsoredTransferOrchestrator {
   ): Promise<SponsoredReviewView> {
     this.assertRequest(input)
     if (!input.assetId || !input.recipient || !input.amountRaw || !input.feeTokenAssetId) {
-      throw new EvmGasPaymentError('gas-payment-unavailable', 'USDC fee payment is unavailable.')
+      throw new EvmGasPaymentError('gas-payment-unavailable', 'Fee payment is unavailable.')
     }
     const attempt = this.beginAttempt(this.accountKey(account), this.quoteKey(input), true)
     const transfer = await this.resolveTransfer(input)
     const token = this.tokenByAssetId(input.chainId, input.feeTokenAssetId)
     if (!token)
-      throw new EvmGasPaymentError('gas-payment-unavailable', 'USDC fee payment is unavailable.')
+      throw new EvmGasPaymentError('gas-payment-unavailable', 'Fee payment is unavailable.')
     const feeAsset = await this.findAsset(input.chainId, this.feeAssetId(input.chainId, token))
     if (!feeAsset)
-      throw new EvmGasPaymentError('gas-payment-unavailable', 'USDC fee payment is unavailable.')
+      throw new EvmGasPaymentError('gas-payment-unavailable', 'Fee payment is unavailable.')
     assertTokenDecimals(token.decimals, feeAsset.decimals)
     const priced = await this.priceToken({
       account,
@@ -664,7 +667,7 @@ export class SponsoredTransferOrchestrator {
   ): Promise<SponsoredSubmissionResult> {
     const graph = await this.readGraph(current)
     if (graph.root.status === 'failed' || graph.root.status === 'final') {
-      throw new EvmGasPaymentError('gas-payment-unavailable', 'USDC fee payment is unavailable.')
+      throw new EvmGasPaymentError('gas-payment-unavailable', 'Fee payment is unavailable.')
     }
     if (
       graph.root.status === 'broadcast' ||
@@ -717,7 +720,13 @@ export class SponsoredTransferOrchestrator {
           : 'gas-payment-unavailable',
         snapshot.decision.reason === 'pending-eoa'
           ? 'Wait for the pending transaction to finish.'
-          : 'USDC fee payment is unavailable.'
+          : 'Fee payment is unavailable.'
+      )
+    }
+    if (snapshot.feeBalance === 0n) {
+      throw new EvmGasPaymentError(
+        'insufficient-token-balance',
+        'Not enough of the fee token for the network fee.'
       )
     }
     const call = this.workerCall(input.chainId, input.deadlineAt, input)
@@ -994,7 +1003,7 @@ export class SponsoredTransferOrchestrator {
   ): Promise<PricedSponsorship> {
     const token = this.tokenByAssetId(record.chainId, record.feeTokenAssetId)
     if (!token)
-      throw new EvmGasPaymentError('gas-payment-unavailable', 'USDC fee payment is unavailable.')
+      throw new EvmGasPaymentError('gas-payment-unavailable', 'Fee payment is unavailable.')
     const transfer = {
       ...(await this.resolveStoredTransfer(record)),
       recipient: record.recipient,
@@ -1008,7 +1017,7 @@ export class SponsoredTransferOrchestrator {
           : 'gas-payment-unavailable',
         snapshot.decision.reason === 'pending-eoa'
           ? 'Wait for the pending transaction to finish.'
-          : 'USDC fee payment is unavailable.'
+          : 'Fee payment is unavailable.'
       )
     }
     const prices = await this.dependencies.worker.getGasPrice('standard', call)
@@ -1059,7 +1068,7 @@ export class SponsoredTransferOrchestrator {
   ): Promise<SponsoredPendingRecord> {
     const token = this.tokenByAssetId(current.chainId, current.feeTokenAssetId)
     if (!token)
-      throw new EvmGasPaymentError('gas-payment-unavailable', 'USDC fee payment is unavailable.')
+      throw new EvmGasPaymentError('gas-payment-unavailable', 'Fee payment is unavailable.')
     const transfer = await this.resolveStoredTransfer(current)
     const record = await this.recordFromPrice(
       account,
@@ -1173,7 +1182,7 @@ export class SponsoredTransferOrchestrator {
       throw new EvmGasPaymentError('gas-quote-expired', 'Quote expired.')
     const token = this.tokenByAssetId(record.chainId, record.feeTokenAssetId)
     if (!token)
-      throw new EvmGasPaymentError('gas-payment-unavailable', 'USDC fee payment is unavailable.')
+      throw new EvmGasPaymentError('gas-payment-unavailable', 'Fee payment is unavailable.')
     const snapshot = await this.readTokenState(account, record.chainId, token, signal)
     if (snapshot.delegation.state !== record.delegationState) {
       await this.dependencies.store.reject(record.id)
@@ -1196,7 +1205,7 @@ export class SponsoredTransferOrchestrator {
           : 'gas-payment-unavailable',
         snapshot.decision.reason === 'pending-eoa'
           ? 'Wait for the pending transaction to finish.'
-          : 'USDC fee payment is unavailable.'
+          : 'Fee payment is unavailable.'
       )
     }
     if (snapshot.entryPointNonce !== BigInt(record.entryPointNonce)) {
@@ -1436,16 +1445,14 @@ export class SponsoredTransferOrchestrator {
     if (signature.hash.toLowerCase() !== expectedHash.toLowerCase()) {
       throw new EvmGasPaymentError('account-rejected', 'The fee payment was rejected.')
     }
-    const recover = this.dependencies.recoverAuthorization ?? recoverAuthorizationAddress
+    const recover = this.dependencies.recoverAuthorization ?? recoverSponsoredAuthorizationAddress
     const recovered = await recover({
-      authorization: {
-        chainId: signature.chainId,
-        address: signature.address,
-        nonce: signature.nonce,
-        yParity: signature.yParity,
-        r: signature.r,
-        s: signature.s
-      }
+      chainId: signature.chainId,
+      address: signature.address,
+      nonce: signature.nonce,
+      yParity: signature.yParity,
+      r: signature.r,
+      s: signature.s
     })
     if (recovered.toLowerCase() !== account.address.toLowerCase()) {
       throw new EvmGasPaymentError('account-rejected', 'The fee payment was rejected.')
@@ -1510,7 +1517,7 @@ export class SponsoredTransferOrchestrator {
     })
     const created = await this.dependencies.repository.create(graph)
     if (created.status === 'id-conflict') {
-      throw new EvmGasPaymentError('gas-payment-unavailable', 'USDC fee payment is unavailable.')
+      throw new EvmGasPaymentError('gas-payment-unavailable', 'Fee payment is unavailable.')
     }
     return this.applyGraph(created.graph, record.segmentId, 'signed', {
       externalReference: `user-operation:${record.userOperationHash}`
@@ -1526,7 +1533,7 @@ export class SponsoredTransferOrchestrator {
   ): Promise<TransactionGraph> {
     const origin = graph.segments.find(segment => segment.role === 'origin')
     if (!origin)
-      throw new EvmGasPaymentError('gas-payment-unavailable', 'USDC fee payment is unavailable.')
+      throw new EvmGasPaymentError('gas-payment-unavailable', 'Fee payment is unavailable.')
     const observedAt = Math.max(this.now(), origin.updatedAt)
     const result = await this.dependencies.repository.applySegmentEvent({
       scope: graph.root.scope,
@@ -1546,7 +1553,7 @@ export class SponsoredTransferOrchestrator {
       }
     })
     if (!result.graph) {
-      throw new EvmGasPaymentError('gas-payment-unavailable', 'USDC fee payment is unavailable.')
+      throw new EvmGasPaymentError('gas-payment-unavailable', 'Fee payment is unavailable.')
     }
     return result.graph
   }
@@ -1569,7 +1576,7 @@ export class SponsoredTransferOrchestrator {
       parseTransactionId(record.id)
     )
     if (!graph)
-      throw new EvmGasPaymentError('gas-payment-unavailable', 'USDC fee payment is unavailable.')
+      throw new EvmGasPaymentError('gas-payment-unavailable', 'Fee payment is unavailable.')
     return graph
   }
 
@@ -1654,14 +1661,14 @@ export class SponsoredTransferOrchestrator {
     input: SponsoredTransferInput
   ): Promise<ResolvedAsset & { readonly recipient: `0x${string}`; readonly amount: bigint }> {
     if (!input.assetId || !input.recipient || !input.amountRaw || !ADDRESS.test(input.recipient)) {
-      throw new EvmGasPaymentError('gas-payment-unavailable', 'USDC fee payment is unavailable.')
+      throw new EvmGasPaymentError('gas-payment-unavailable', 'Fee payment is unavailable.')
     }
     if (!RAW_AMOUNT.test(input.amountRaw) || BigInt(input.amountRaw) === 0n) {
       throw new EvmGasPaymentError('gas-payment-unavailable', 'Enter an amount to send.')
     }
     const asset = await this.findAsset(input.chainId, input.assetId)
     if (!asset)
-      throw new EvmGasPaymentError('gas-payment-unavailable', 'USDC fee payment is unavailable.')
+      throw new EvmGasPaymentError('gas-payment-unavailable', 'Fee payment is unavailable.')
     return {
       ...asset,
       recipient: input.recipient as `0x${string}`,
@@ -1738,7 +1745,7 @@ export class SponsoredTransferOrchestrator {
     this.assertRequest(input)
     const account = await this.dependencies.loadAccount(input.chainId)
     if (!account || !ADDRESS.test(account.address)) {
-      throw new EvmGasPaymentError('gas-payment-unavailable', 'USDC fee payment is unavailable.')
+      throw new EvmGasPaymentError('gas-payment-unavailable', 'Fee payment is unavailable.')
     }
     if (
       account.keyDomainKind !== 'software' ||
@@ -1776,10 +1783,10 @@ export class SponsoredTransferOrchestrator {
 
   private assertRequest(input: SponsoredTransferInput): void {
     if (!this.dependencies.available()) {
-      throw new EvmGasPaymentError('gas-payment-unavailable', 'USDC fee payment is unavailable.')
+      throw new EvmGasPaymentError('gas-payment-unavailable', 'Fee payment is unavailable.')
     }
     if (!isEvmGasPaymentChainEnabled(this.dependencies.networkMode, input.chainId)) {
-      throw new EvmGasPaymentError('gas-payment-unavailable', 'USDC fee payment is unavailable.')
+      throw new EvmGasPaymentError('gas-payment-unavailable', 'Fee payment is unavailable.')
     }
     if (input.source === 'dapp' || input.executionMode === 'private') {
       throw new EvmGasPaymentError(
@@ -1899,6 +1906,7 @@ export class SponsoredTransferOrchestrator {
   }
 
   private fail(error: unknown): never {
+    console.log('ev-gas fail: %o', error)
     if (error instanceof EvmGasPaymentError) {
       this.note(error.code)
       throw error

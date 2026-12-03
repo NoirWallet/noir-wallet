@@ -195,6 +195,76 @@ test('rejects illegal token, delegate, entry point, paymaster, and call data', a
   assert.equal(calls.length, 0)
 })
 
+const INIT_CODE_FACTORY = '0x7702'
+
+function delegation(overrides = {}) {
+  return {
+    address: DELEGATE,
+    chainId: '0x14a34',
+    nonce: '0x1',
+    r: `0x${'1'.repeat(64)}`,
+    s: `0x${'2'.repeat(64)}`,
+    yParity: '0x1',
+    ...overrides
+  }
+}
+
+test('accepts a first delegation only when the initCode marker matches the authorization', async () => {
+  const seen = []
+  const fetchImpl = async (_url, init) => {
+    seen.push(JSON.parse(init.body))
+    return jsonResult(HASH)
+  }
+  const accepted = await handleEvmGasRequest(
+    request(
+      rpc('eth_sendUserOperation', [
+        userOp({
+          factory: INIT_CODE_FACTORY,
+          factoryData: '0x',
+          eip7702Auth: delegation()
+        }),
+        ENTRY
+      ])
+    ),
+    env(),
+    { fetch: fetchImpl }
+  )
+  assert.equal(accepted.status, 200)
+  assert.equal(seen[0].params[0].factory, INIT_CODE_FACTORY)
+  assert.equal(seen[0].params[0].factoryData, '0x')
+  assert.equal(seen[0].params[0].eip7702Auth.address, DELEGATE)
+
+  const rejected = [
+    userOp({ eip7702Auth: delegation() }),
+    userOp({ factory: INIT_CODE_FACTORY, factoryData: '0x' }),
+    userOp({
+      factory: '0x7702000000000000000000000000000000000000',
+      factoryData: '0x',
+      eip7702Auth: delegation()
+    }),
+    userOp({
+      factory: '0x1111111111111111111111111111111111111111',
+      factoryData: '0x',
+      eip7702Auth: delegation()
+    }),
+    userOp({
+      factory: INIT_CODE_FACTORY,
+      factoryData: '0x1234',
+      eip7702Auth: delegation()
+    })
+  ]
+  for (const operation of rejected) {
+    const response = await handleEvmGasRequest(
+      request(rpc('eth_sendUserOperation', [operation, ENTRY])),
+      env(),
+      { fetch: fetchImpl }
+    )
+    assert.equal(response.status, 403)
+    assert.equal((await response.json()).code, 'policy-rejected')
+  }
+  assert.equal(seen.length, 1)
+})
+
 test('accepts a whitelisted transfer, approve batch, reset batch, and native transfer', async () => {
   const seen = []
   const fetchImpl = async (_url, init) => {
@@ -549,7 +619,7 @@ test('policy token addresses stay grouped by chain', () => {
   assert.equal(base.tokens[1].address, '0xfde4C96c8593536E31F229EA8f37b2ADa2699bb2')
   const bnb = EVM_GAS_POLICY_CHAINS.mainnet.find(chain => chain.chainId === 'eip155:56')
   assert.deepEqual(
-    bnb.tokens.map(token => token.decimals),
-    [18, 18]
+    bnb.tokens.map(token => ({ symbol: token.symbol, decimals: token.decimals })),
+    [{ symbol: 'USDT', decimals: 18 }]
   )
 })

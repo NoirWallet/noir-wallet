@@ -1,5 +1,5 @@
 import { assertSponsoredCallData } from './calldata'
-import { DELEGATE, ENTRY_POINT, PAYMASTER } from './constants'
+import { DELEGATE, EIP7702_INIT_CODE_FACTORY, ENTRY_POINT, PAYMASTER } from './constants'
 import { GasWorkerError, policyError } from './errors'
 import {
   isAddress,
@@ -82,11 +82,6 @@ export const EVM_GAS_POLICY_CHAINS: {
       token({ address: '0xc2132D05D31c914a87C6611C10748AEb04B58e8F', symbol: 'USDT', decimals: 6 })
     ]),
     policyChain('eip155:56', [
-      token({
-        address: '0x8AC76a51cc950d9822D68b83fE1Ad97B32Cd580d',
-        symbol: 'USDC',
-        decimals: 18
-      }),
       token({
         address: '0x55d398326f99059fF775485246999027B3197955',
         symbol: 'USDT',
@@ -353,7 +348,7 @@ function sanitizeUserOperation(
   requireOptionalQuantity(value.paymasterPostOpGasLimit, method === 'pm_getPaymasterStubData')
   requirePaymasterData(method, value.paymasterData)
   requireSignature(method, value.signature)
-  requireAbsentFactory(value.factory, value.factoryData)
+  requireDelegationFactory(value.factory, value.factoryData, value.eip7702Auth)
   validateAuthorization(value.eip7702Auth, numericChainId)
   assertSponsoredCallData(value.callData, {
     paymaster: PAYMASTER,
@@ -403,9 +398,25 @@ function requireSignature(method: GasRpcMethod, value: unknown): void {
   }
 }
 
-function requireAbsentFactory(factory: unknown, factoryData: unknown): void {
-  if (factory !== undefined && factory !== null) throw policyError('User operation is not allowed')
-  if (factoryData !== undefined && factoryData !== null && factoryData !== '0x') {
+function requireDelegationFactory(
+  factory: unknown,
+  factoryData: unknown,
+  authorization: unknown
+): void {
+  const hasAuthorization = authorization !== undefined && authorization !== null
+  const factoryDataPresent =
+    factoryData !== undefined && factoryData !== null && factoryData !== '0x'
+  if (!hasAuthorization) {
+    if ((factory !== undefined && factory !== null) || factoryDataPresent) {
+      throw policyError('User operation is not allowed')
+    }
+    return
+  }
+  if (
+    typeof factory !== 'string' ||
+    !sameAddress(factory, EIP7702_INIT_CODE_FACTORY) ||
+    factoryDataPresent
+  ) {
     throw policyError('User operation is not allowed')
   }
 }
