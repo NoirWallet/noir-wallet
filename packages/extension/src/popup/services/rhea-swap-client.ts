@@ -48,7 +48,7 @@ export function getRheaSwapProviderPresentation(router: string, routerName?: str
   return {
     name: slug === 'near-confidential' ? 'NEAR Confidential Intents' : routerName || id,
     iconUrls: /^[a-z0-9]+(?:[-_][a-z0-9]+)*$/.test(slug)
-      ? [`${iconBase}.svg`, `${iconBase}-simple.svg`]
+      ? [`${iconBase}-simple.svg`, `${iconBase}.svg`]
       : []
   }
 }
