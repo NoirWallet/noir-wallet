@@ -240,7 +240,8 @@ export function createBackgroundActivityCoordinator(
   bitcoinCustomRpcUrl?: string,
   endpointSettings?: ChainEndpointSettings,
   onHistoryRead?: (scope: ActivityScope, chainId: string, mode?: 'main' | 'private') => void,
-  discoverZcashReceipts?: (scope: ActivityScope) => Promise<void>
+  discoverZcashReceipts?: (scope: ActivityScope) => Promise<void>,
+  onSwapReceiptObserved?: () => void
 ) {
   const storageRepository = new IndexedDbStorageV2Repository()
   const peaSigner = new EvmMultichainSigningClient({ credentials: credentialSession })
@@ -267,7 +268,7 @@ export function createBackgroundActivityCoordinator(
   )
   const bitcoinDiscovery = bitcoinHistory ? new IndexedDbBitcoinDiscoveryRepository() : undefined
 
-  const receiptRefreshes = new Map<string, Promise<boolean>>()
+  const receiptRefreshes = new Map<string, Promise<void>>()
   function refreshSwapReceipt(
     scope: ActivityScope,
     chainId: string,
@@ -276,7 +277,7 @@ export function createBackgroundActivityCoordinator(
   ) {
     const entry = evmHistorySources.find(candidate => candidate.chainId === chainId)
     if (!entry || !/^0x[0-9a-f]{40}$/i.test(recipient) || !/^0x[0-9a-f]{64}$/i.test(hash)) {
-      return Promise.resolve(false)
+      return Promise.resolve()
     }
     const address = recipient.toLowerCase()
     const receiptTransactionHash = hash.toLowerCase()
@@ -299,16 +300,16 @@ export function createBackgroundActivityCoordinator(
           scope,
           main => address !== main
         )
-        if (!owned || (address !== owned.main && address !== owned.privateAddress)) return false
+        if (!owned || (address !== owned.main && address !== owned.privateAddress)) return
         const items = await entry.source
           .readAddressActivity({ scope, address, receiptTransactionHash })
           .catch(() => [])
         if (hasObservedEvmReceipt(items, receiptTransactionHash)) {
           onHistoryRead?.(scope, chainId, address === owned.main ? 'main' : 'private')
-          return true
+          onSwapReceiptObserved?.()
+          return
         }
       }
-      return false
     })().finally(() => receiptRefreshes.delete(key))
     receiptRefreshes.set(key, refresh)
     return refresh

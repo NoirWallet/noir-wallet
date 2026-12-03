@@ -240,7 +240,6 @@ import {
   parseRheaSwapTransactionBinding,
   parseTransactionId,
   type RheaSwapTransactionBinding,
-  type TransactionAccountScope,
   type TransactionGraph
 } from '@/core/transactions/domain'
 import {
@@ -624,25 +623,13 @@ const activityNotifications = new ActivityNotifications({
   }
 })
 
-async function refreshSwapReceipt(
-  scope: TransactionAccountScope,
-  chainId: string,
-  recipient: string,
-  hash: string
-): Promise<void> {
-  if (networkRestartRequired) return
-  const received = await activityCoordinator?.refreshSwapReceipt(scope, chainId, recipient, hash)
-  if (received && !networkRestartRequired) {
-    await chrome.runtime.sendMessage({ type: 'TRANSACTION_STATUS_UPDATED' }).catch(() => {})
-  }
-}
-
 async function refreshLegacySwapReceipt(
   scope: AccountScope,
   binding: QuoteBinding,
   hash: string
 ): Promise<void> {
   if (
+    networkRestartRequired ||
     !isAccountScopeForNetwork(scope, DEFAULT_NETWORK) ||
     !binding.recipient ||
     binding.recipientType === 'CONFIDENTIAL_INTENTS'
@@ -655,7 +642,7 @@ async function refreshLegacySwapReceipt(
     if (assetId) chainId = parseAssetId(assetId).chainId
   }
   if (!chainId) return
-  await refreshSwapReceipt(
+  await activityCoordinator?.refreshSwapReceipt(
     { keyDomainId: parseKeyDomainId(scope.walletId), accountId: parseAccountId(scope.accountId) },
     chainId,
     binding.recipient,
@@ -689,7 +676,7 @@ function readSwapDestinationReceipt(graph: TransactionGraph) {
 transactionMonitor.setSwapReceiptRefresher(refreshLegacySwapReceipt)
 observeTransactionGraphCommits((network, graph, previous) => {
   void activityNotifications.observeGraph(network, graph, previous).catch(() => {})
-  if (network !== DEFAULT_NETWORK) return
+  if (networkRestartRequired || network !== DEFAULT_NETWORK) return
   const receipt = readSwapDestinationReceipt(graph)
   if (!receipt) return
   const prior = previous && readSwapDestinationReceipt(previous)
@@ -700,9 +687,9 @@ observeTransactionGraphCommits((network, graph, previous) => {
   ) {
     return
   }
-  void refreshSwapReceipt(graph.root.scope, receipt.chainId, receipt.recipient, receipt.hash).catch(
-    () => {}
-  )
+  void activityCoordinator
+    ?.refreshSwapReceipt(graph.root.scope, receipt.chainId, receipt.recipient, receipt.hash)
+    .catch(() => {})
 })
 observeLegacyTransactionCommits((accountKey, previous, current) => {
   const scope = resolveAccountScope({ accountKey }, useWalletStore.getState().wallets)
@@ -1602,6 +1589,11 @@ async function reloadMultichainRuntime(
         (await discoverZcashTransparentReceipts(network, scope.keyDomainId, account))
       ) {
         activityNotifications.historyRead({ ...scope, network }, zcashChainId)
+      }
+    },
+    () => {
+      if (!networkRestartRequired) {
+        void chrome.runtime.sendMessage({ type: 'TRANSACTION_STATUS_UPDATED' }).catch(() => {})
       }
     }
   )
