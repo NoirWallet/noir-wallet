@@ -535,7 +535,10 @@ export class NativeZecIntentsSwapCoordinator {
       if (storedQuoteCount >= MAX_STORED_QUOTES) {
         throw new Error('Too many recent Intents Swap quotes')
       }
-      const tokens = await backgroundSwapTokenCatalog.refresh(true)
+      const tokens =
+        confidentialZecDestination && input.userAction !== 'swap'
+          ? await backgroundSwapTokenCatalog.read()
+          : await backgroundSwapTokenCatalog.refresh(true)
       const sourceToken = tokens.find(candidate => candidate.assetId === ZEC_ZCASH_ASSET)
       if (
         !sourceToken ||

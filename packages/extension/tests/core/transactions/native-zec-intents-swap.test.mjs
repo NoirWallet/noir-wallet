@@ -1,5 +1,6 @@
 import { after, test } from 'node:test'
 import { expect } from '@playwright/test'
+import { ONE_CLICK_TOKEN_CATALOG_URL } from '../../../src/config/intents.ts'
 import { zatsToZec, zecToZats } from '../../../src/core/services/native-zec-intents-swap.ts'
 
 globalThis.location = {
@@ -364,6 +365,9 @@ test('native ZEC Confidential destination binds the internal ZEC asset and activ
   let switchDuringIdentityResolution = false
   let identityResolutionCount = 0
   let hardwareViewer
+  let catalogUnavailable = false
+  let clockOffsetMs = 0
+  const originalNow = Date.now
   const originalChrome = globalThis.chrome
   const originalFetch = globalThis.fetch
   const originalLocks = Object.getOwnPropertyDescriptor(globalThis.navigator, 'locks')
@@ -392,6 +396,7 @@ test('native ZEC Confidential destination binds the internal ZEC asset and activ
   })
   const oneClickApiUrl = 'https://example.test/proxy/1click/v0'
   const api = new ConfidentialFundingApi({ oneClickApiUrl }, '', '')
+  Date.now = () => originalNow() + clockOffsetMs
   globalThis.fetch = async (url, init) => {
     if (url === `${oneClickApiUrl}/quote`) {
       const quoteRequest = JSON.parse(init.body)
@@ -419,6 +424,8 @@ test('native ZEC Confidential destination binds the internal ZEC asset and activ
         }
       })
     }
+    if (url === ONE_CLICK_TOKEN_CATALOG_URL && catalogUnavailable)
+      throw new TypeError('Failed to fetch')
     return Response.json([
       {
         assetId: protocolAssetId,
@@ -563,6 +570,9 @@ test('native ZEC Confidential destination binds the internal ZEC asset and activ
       }
     })
     expect(await coordinator.cancel(review.quoteId)).toBe(true)
+    clockOffsetMs = 61_000
+    catalogUnavailable = true
+    await expect(coordinator.prepare(request)).rejects.toThrow('Failed to fetch')
     await coordinator.prepare({ ...request, userAction: undefined })
     expect(quoteRequests.at(-1)).toMatchObject({
       dry: false,
@@ -572,6 +582,8 @@ test('native ZEC Confidential destination binds the internal ZEC asset and activ
     const priorReview = await coordinator.prepare({ ...request, userAction: undefined })
     expect(await coordinator.cancel(priorReview.quoteId)).toBe(true)
 
+    clockOffsetMs += 61_000
+    catalogUnavailable = false
     hardwareViewer = { chainFamily: 'evm', walletAddress: recipient, signingMode: 'public' }
     switchDuringAuthorization = true
     const hardwareReview = await coordinator.prepare(request)
@@ -622,6 +634,7 @@ test('native ZEC Confidential destination binds the internal ZEC asset and activ
       'Native ZEC 1Click order binding is invalid'
     )
   } finally {
+    Date.now = originalNow
     globalThis.chrome = originalChrome
     globalThis.fetch = originalFetch
     if (originalLocks === undefined) delete globalThis.navigator.locks
