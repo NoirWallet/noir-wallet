@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { Icon } from '@iconify/react'
 import { AccountDomainBadge } from '../../components/account/AccountDomainBadge'
+import { ZcashRecoveryForm } from '../../components/account/ZcashRecoveryForm'
 import { ShieldedAddressHistorySheet } from '../../components/zcash/ShieldedAddressHistorySheet'
 import { ChainIcon } from '../../components/common/ChainIcon'
 import { CopyFeedbackIcon, CopyToast, useCopyToClipboard } from '../../components/common/CopyToast'
@@ -15,6 +16,7 @@ import {
   type AccountNetworkView
 } from '../../services/account-networks-client'
 import { useResyncZcash } from '../../hooks/useResyncZcash'
+import { openModal } from '../../provider/ModalManager'
 import { zcashWalletRuntimeClient } from '@/popup/services/zcash-wallet-runtime-client'
 import { classifyError } from '@/lib/errors'
 import { formatSortAddress, getAccountDisplayName } from '@/lib/format'
@@ -404,6 +406,22 @@ export function ZcashSettings() {
             </Button>
           )}
         </section>
+
+        {isCurrentAccount && (
+          <Button
+            type="button"
+            variant="outline"
+            className="w-full text-xs"
+            onClick={() =>
+              void openModal({
+                title: 'Scan missing Zcash blocks',
+                body: () => <ZcashRecoveryForm walletId={wallet.id} accountId={account.id} />
+              })
+            }
+          >
+            Scan missing blocks
+          </Button>
+        )}
 
         <section
           className="rounded-xl border border-border bg-card p-3"

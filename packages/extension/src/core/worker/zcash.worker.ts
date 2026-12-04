@@ -629,8 +629,9 @@ const originalConsole = {
 const debugLogsEnabled = typeof __DEBUG_LOGS__ !== 'boolean' || __DEBUG_LOGS__
 
 let activeWalletId: string | undefined
+let activeRecoveryCalls = 0
 function forwardLog(level: 'log' | 'warn' | 'error' | 'info', ...args: any[]) {
-  if (!debugLogsEnabled) return
+  if (!debugLogsEnabled || activeRecoveryCalls) return
   const walletId = activeWalletId
 
   const message = serializeDiagnosticArgs(args)
@@ -1332,6 +1333,41 @@ self.addEventListener('message', async (event: MessageEvent<RPCRequest<any>>) =>
           await w.replay_journal_entries(entries)
           return entries.length
         })
+        break
+      }
+      case 'wallet.recover': {
+        const { walletId, range } = payload as RPCSchema['wallet.recover']['request']
+        result = await runForWallet(
+          walletId,
+          async (): Promise<RPCSchema['wallet.recover']['response']> => {
+            if (blankInstances.has(walletId))
+              throw new Error('Zcash recovery requires a wallet account')
+            const wallet = getWallet(walletId)
+            activeRecoveryCalls++
+            try {
+              let summary = await getSummaryOrCached(walletId, wallet)
+              if (
+                summaryGateClosed.has(walletId) ||
+                !summary ||
+                summary.chain_tip_height < range.endExclusive - 1
+              ) {
+                await wallet.sync_session_setup()
+                subtreeRootsFresh.add(walletId)
+                summaryGateClosed.delete(walletId)
+                summary = await getSummaryOrCached(walletId, wallet)
+              }
+              if (!summary || summary.chain_tip_height < range.endExclusive - 1) {
+                return 'tip-too-low'
+              }
+              await wallet.rescan_range(range.startHeight, range.endExclusive)
+              return 'applied'
+            } catch {
+              throw new Error('Zcash recovery failed')
+            } finally {
+              activeRecoveryCalls--
+            }
+          }
+        )
         break
       }
       case 'wallet.getLatestHeight': {

@@ -14,7 +14,7 @@ import {
 import { logger } from '@/lib/logger'
 import { traceDebugStage } from '@/lib/debug-performance'
 import type { FeeQuote, QuotedFeeEstimate } from '@/config/fee'
-import type { MaxTransferEstimate } from '@/core/worker/types'
+import type { MaxTransferEstimate, ZcashRecoveryRange } from '@/core/worker/types'
 import { MnemonicGenerator } from '@/core/wallet/mnemonic'
 import type {
   Network,
@@ -3211,6 +3211,46 @@ export class BackgroundZcashWalletRuntime {
 
   getWalletScannedHeight(walletId: string): number {
     return this.accountDataStore.getWalletSyncState(this.network, walletId).currentHeight ?? 0
+  }
+
+  async recoverAtCheckpoint(
+    walletId: string,
+    accountId: string,
+    range: ZcashRecoveryRange,
+    assertScope: () => Promise<void>,
+    signal: AbortSignal
+  ) {
+    const assertCurrent = async () => {
+      signal.throwIfAborted()
+      await assertScope()
+      signal.throwIfAborted()
+    }
+    await assertCurrent()
+    const dbKey = `${this.network}_${walletId}`
+    if (!(await hasWalletDb(dbKey)) || (await getWalletPersistenceQuarantine(dbKey))) {
+      throw new Error('Sync Zcash before starting recovery.')
+    }
+    await this.ensureWalletReadyForSync(walletId, accountId)
+    await assertCurrent()
+    return this.withWalletCoreLock(walletId, async () => {
+      const core = this.getOrCreateWalletCore(walletId)
+      await assertCurrent()
+      await core.recoveryCheckpoint('prepare')
+      await clearSyncAbort(walletId)
+      await assertCurrent()
+      await core.beginSyncSession()
+      try {
+        await assertCurrent()
+        const result = await core.recover(range)
+        if (result === 'tip-too-low')
+          throw new Error('End block is above the wallet node’s chain tip.')
+        await assertCurrent()
+        await core.recoveryCheckpoint('commit')
+      } finally {
+        this.clearWalletSummaryCache(walletId)
+        await core.endSyncSession().catch(() => {})
+      }
+    })
   }
 
   async prepareForTxCatchUp(
