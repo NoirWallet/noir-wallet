@@ -1016,13 +1016,13 @@ export class MultichainWorkerRuntime {
           payload.typedDataJson
         )
       } else if (payload.kind === 'evm-7702-authorization') {
-        raw = this.engine.prepareEvm7702Authorization(
+        raw = this.engine.prepareEvmAuthorization(
           session.rawSessionId,
           payload.chainId,
           payload.addressIndex,
           {
             chainId: payload.chainId.slice('eip155:'.length),
-            delegate: payload.delegate,
+            delegateAddress: payload.delegate,
             nonce: payload.nonce
           }
         )
@@ -1158,7 +1158,7 @@ export class MultichainWorkerRuntime {
           raw = this.engine.confirmEvmTypedData(pending.rawSessionId, pending.rawRequestId)
           break
         case 'evm-7702-authorization':
-          raw = this.engine.confirmEvm7702Authorization(pending.rawSessionId, pending.rawRequestId)
+          raw = this.engine.confirmEvmAuthorization(pending.rawSessionId, pending.rawRequestId)
           break
         case 'bitcoin-psbt':
           raw = this.engine.confirmBitcoinPsbt(pending.rawSessionId, pending.rawRequestId)

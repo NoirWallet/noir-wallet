@@ -33,6 +33,7 @@ function rawPrepared(to = checksumContract) {
   return {
     requestId: 1,
     account,
+    transaction: { ...transaction, to: checksumContract },
     signingHash: '0xdcdde2a42022dfd9e650ea05d004c3b0bf8238e19a4b9472643160af7221bdfe',
     summary: {
       transactionType: 'eip1559',

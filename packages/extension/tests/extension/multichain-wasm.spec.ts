@@ -26,6 +26,24 @@ const MNEMONIC =
 const PASSWORD = 'multichain-e2e-password'
 const BITCOIN_MAINNET = 'bip122:000000000019d6689c085ae165831e93'
 const BITCOIN_TESTNET = 'bip122:000000000933ea01ad0ee984209779ba'
+function bitcoinPreviousTransaction(
+  addressValue: string,
+  valueSats: number,
+  network = networks.bitcoin
+) {
+  const funding = new Transaction()
+  funding.version = 2
+  funding.addInput(Buffer.alloc(32), 0xffffffff)
+  funding.addOutput(address.toOutputScript(addressValue, network), valueSats)
+  const transactionId = funding.getId()
+  return {
+    transactionId,
+    previousTransactions: Object.freeze([
+      Object.freeze({ transactionId, rawTransactionHex: funding.toHex() })
+    ])
+  }
+}
+
 const BIP84_PSBT =
   'cHNidP8BAHECAAAAAfk1QvcUM0HGNY9fxRgcgFU8JIoYvg22wORHl2qk+vpMAAAAAAD9////AmDqAAAAAAAAFgAUuZAt225g/uZ9M6gzT3zKA1KDhuRYmAAAAAAAABYAFD40mF3Kb93J+zaZQOTH2OKHP1KcAAAAAAABAFICAAAAAQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA/////wD/////AaCGAQAAAAAAFgAUwM681sPTyox13F7GLr5VMw75EOIAAAAAAQEfoIYBAAAAAAAWABTAzrzWw9PKjHXcXsYuvlUzDvkQ4iIGAzDVT9DdQgpuX402JPXzSCyuNQ951fB1O/W+75wtka88GHPF2gpUAACAAAAAgAAAAIAAAAAAAAAAAAAAIgIDAlMkiI5Cmrjj268feAJki5zQHptBhIXF+kwbm1cA4aYYc8XaClQAAIAAAACAAAAAgAEAAAAAAAAAAA=='
 const CREDENTIAL_BINDING = Object.freeze({
@@ -890,8 +908,8 @@ test.describe('pinned Multichain WASM in the real MV3 extension', () => {
       await execute<CapabilitiesValue>(popup, 'capabilities.get', {}, { kind: 'unbound' })
     )
     expect(capabilities).toMatchObject({
-      abiVersion: 'wallet-engine-aade972-v5',
-      sourceCommit: 'aade9725d6680e6902daf11581de90413b01c279'
+      abiVersion: 'wallet-engine-9870ec6-v8',
+      sourceCommit: '9870ec6ff8dcd9f11855ac626773ede021fae8ba'
     })
     expect(capabilities.capabilities).toEqual(
       expect.arrayContaining([
@@ -1869,10 +1887,12 @@ test.describe('pinned Multichain WASM in the real MV3 extension', () => {
     })
 
     const bitcoinChainId = parseChainId(BITCOIN_MAINNET).id
-    for (const [addressType, source, change, recipient, transactionByte] of [
-      ['p2wpkh', bitcoin, bitcoinChange, taproot, 'aa'],
-      ['p2tr', taproot, taprootChange, bitcoin, 'bb']
+    for (const [addressType, source, change, recipient] of [
+      ['p2wpkh', bitcoin, bitcoinChange, taproot],
+      ['p2tr', taproot, taprootChange, bitcoin]
     ] as const) {
+      const funding =
+        addressType === 'p2tr' ? null : bitcoinPreviousTransaction(source.identity.value, 100_000)
       const selection = selectBitcoinCoins({
         chainId: bitcoinChainId,
         accountIndex: 0,
@@ -1890,7 +1910,7 @@ test.describe('pinned Multichain WASM in the real MV3 extension', () => {
             address: source.identity.value,
             derivationPath: source.derivation.path,
             publicKey: source.publicKey,
-            transactionId: transactionByte.repeat(32),
+            transactionId: funding?.transactionId ?? 'b'.repeat(64),
             outputIndex: 0,
             valueSats: '100000',
             blockHeight: 899_999
@@ -1901,6 +1921,7 @@ test.describe('pinned Multichain WASM in the real MV3 extension', () => {
         selection,
         masterFingerprint: requireBitcoinMasterFingerprint(source),
         lockTime: 900_000,
+        ...(funding === null ? {} : { previousTransactions: funding.previousTransactions }),
         change: {
           address: {
             chainId: bitcoinChainId,
@@ -1955,9 +1976,9 @@ test.describe('pinned Multichain WASM in the real MV3 extension', () => {
       expect(finalized.vbytes).toBeLessThanOrEqual(prepared.estimatedVbytes)
     }
 
-    for (const [addressType, rawAddressType, source, change, transactionByte] of [
-      ['p2pkh', 'p2pkh', legacy, legacyChange, 'dd'],
-      ['p2sh-p2wpkh', 'p2sh_p2wpkh', nested, nestedChange, 'ee']
+    for (const [addressType, rawAddressType, source, change] of [
+      ['p2pkh', 'p2pkh', legacy, legacyChange],
+      ['p2sh-p2wpkh', 'p2sh_p2wpkh', nested, nestedChange]
     ] as const) {
       if (!source.scriptPubKey || !change.scriptPubKey) {
         throw new Error('Legacy Bitcoin derivation is missing scriptPubKey')
@@ -1965,24 +1986,9 @@ test.describe('pinned Multichain WASM in the real MV3 extension', () => {
       if (addressType === 'p2sh-p2wpkh' && (!source.redeemScript || !change.redeemScript)) {
         throw new Error('Nested SegWit derivation is missing redeemScript')
       }
-      let transactionId = transactionByte.repeat(32)
-      let previousTransactions:
-        | readonly {
-            readonly transactionId: string
-            readonly rawTransactionHex: string
-          }[]
-        | undefined
-      if (addressType === 'p2pkh') {
-        const funding = new Transaction()
-        funding.version = 2
-        funding.addInput(Buffer.alloc(32), 0xffffffff)
-        funding.setWitness(0, [Buffer.alloc(71, 1), Buffer.alloc(33, 2)])
-        funding.addOutput(address.toOutputScript(source.identity.value, networks.bitcoin), 100_000)
-        transactionId = funding.getId()
-        previousTransactions = Object.freeze([
-          Object.freeze({ transactionId, rawTransactionHex: funding.toHex() })
-        ])
-      }
+      const funding = bitcoinPreviousTransaction(source.identity.value, 100_000)
+      const transactionId = funding.transactionId
+      const previousTransactions = funding.previousTransactions
       const selection = selectBitcoinCoins({
         chainId: bitcoinChainId,
         accountIndex: 0,
@@ -2058,6 +2064,11 @@ test.describe('pinned Multichain WASM in the real MV3 extension', () => {
     }
 
     const bitcoinTestnetChainId = parseChainId(BITCOIN_TESTNET).id
+    const testnetFunding = bitcoinPreviousTransaction(
+      bitcoinTestnet.identity.value,
+      100_000,
+      networks.testnet
+    )
     const testnetSelection = selectBitcoinCoins({
       chainId: bitcoinTestnetChainId,
       accountIndex: 0,
@@ -2075,7 +2086,7 @@ test.describe('pinned Multichain WASM in the real MV3 extension', () => {
           address: bitcoinTestnet.identity.value,
           derivationPath: bitcoinTestnet.derivation.path,
           publicKey: bitcoinTestnet.publicKey,
-          transactionId: 'cc'.repeat(32),
+          transactionId: testnetFunding.transactionId,
           outputIndex: 0,
           valueSats: '100000',
           blockHeight: 1_999_999
@@ -2086,6 +2097,7 @@ test.describe('pinned Multichain WASM in the real MV3 extension', () => {
       selection: testnetSelection,
       masterFingerprint: requireBitcoinMasterFingerprint(bitcoinTestnet),
       lockTime: 2_000_000,
+      previousTransactions: testnetFunding.previousTransactions,
       change: {
         address: {
           chainId: bitcoinTestnetChainId,

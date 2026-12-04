@@ -205,6 +205,59 @@ function readNullableEvmAddress(value: unknown, label: string): string | null {
   return value === null ? null : readEvmAddress(value, label)
 }
 
+function sameAccessList(
+  left: readonly EvmAccessListItem[],
+  right: readonly EvmAccessListItem[]
+): boolean {
+  return (
+    left.length === right.length &&
+    left.every((item, index) => {
+      const other = right[index]
+      return (
+        other !== undefined &&
+        evmAddressesMatch(item.address, other.address) &&
+        item.storageKeys.length === other.storageKeys.length &&
+        item.storageKeys.every(
+          (key, keyIndex) => key.toLowerCase() === other.storageKeys[keyIndex]?.toLowerCase()
+        )
+      )
+    })
+  )
+}
+
+function sameEvmTransaction(left: EvmTransaction, right: EvmTransaction): boolean {
+  if (
+    left.type !== right.type ||
+    left.chainId !== right.chainId ||
+    left.nonce !== right.nonce ||
+    left.gasLimit !== right.gasLimit ||
+    !evmAddressesMatch(left.to, right.to) ||
+    left.value !== right.value ||
+    left.input.toLowerCase() !== right.input.toLowerCase()
+  ) {
+    return false
+  }
+  if (left.type === 'legacy' || right.type === 'legacy') {
+    return left.type === 'legacy' && right.type === 'legacy' && left.gasPrice === right.gasPrice
+  }
+  if (left.type === 'eip2930' || right.type === 'eip2930') {
+    return (
+      left.type === 'eip2930' &&
+      right.type === 'eip2930' &&
+      left.gasPrice === right.gasPrice &&
+      sameAccessList(left.accessList, right.accessList)
+    )
+  }
+  if (left.type === 'eip1559' && right.type === 'eip1559') {
+    return (
+      left.maxFeePerGas === right.maxFeePerGas &&
+      left.maxPriorityFeePerGas === right.maxPriorityFeePerGas &&
+      sameAccessList(left.accessList, right.accessList)
+    )
+  }
+  return false
+}
+
 function evmAddressesMatch(left: unknown, right: string | null): boolean {
   if (left === null || right === null) return left === right
   return (
@@ -490,10 +543,13 @@ async function adaptEvmTransaction(
   const prepared = parseRawPreparedValue(raw, 'PreparedEvmTransaction')
   assertExactKeys(
     prepared.value,
-    ['requestId', 'account', 'signingHash', 'summary'],
+    ['requestId', 'account', 'transaction', 'signingHash', 'summary'],
     [],
     'PreparedEvmTransaction'
   )
+  if (!sameEvmTransaction(parseEvmTransaction(prepared.value.transaction), payload.transaction)) {
+    throw new Error('Prepared EVM transaction does not match its input')
+  }
   const account =
     payload.kind === 'pea-evm-transaction'
       ? parseRawPeaExecutionAccount(prepared.value.account, payload.chainId, payload.addressIndex)
@@ -1131,38 +1187,32 @@ async function adaptEvm7702Authorization(
   expiresAt: number,
   imported: boolean
 ): Promise<AdaptedPreparedSigning> {
-  const prepared = parseRawPreparedValue(raw, 'PreparedEvm7702Authorization')
+  const prepared = parseRawPreparedValue(raw, 'PreparedEvmAuthorization')
   assertExactKeys(
     prepared.value,
     ['requestId', 'account', 'signingHash', 'summary'],
     [],
-    'PreparedEvm7702Authorization'
+    'PreparedEvmAuthorization'
   )
   const account = parseRawEvmAccount(prepared.value.account)
   assertRawEvmAccountMatches(account, payload.chainId, payload.addressIndex, imported)
-  const signingHash = readHex(
-    prepared.value.signingHash,
-    'PreparedEvm7702Authorization.signingHash',
-    {
-      bytes: 32
-    }
-  )
+  const signingHash = readHex(prepared.value.signingHash, 'PreparedEvmAuthorization.signingHash', {
+    bytes: 32
+  })
   const rawSummary = requireRawSummary(
     prepared.value.summary,
-    ['chainId', 'numericChainId', 'from', 'delegate', 'nonce', 'description'],
-    'PreparedEvm7702Authorization.summary'
+    ['chainId', 'from', 'delegateAddress', 'nonce'],
+    'PreparedEvmAuthorization.summary'
   )
   const numericChainId = payload.chainId.slice('eip155:'.length)
   if (
     rawSummary.chainId !== payload.chainId ||
-    rawSummary.numericChainId !== numericChainId ||
     !addressesMatch(String(rawSummary.from), account.address) ||
-    !addressesMatch(String(rawSummary.delegate), payload.delegate) ||
+    !addressesMatch(String(rawSummary.delegateAddress), payload.delegate) ||
     rawSummary.nonce !== payload.nonce
   ) {
     throw new Error('Prepared EIP-7702 authorization summary does not match its input')
   }
-  readString(rawSummary.description, 'PreparedEvm7702Authorization.summary.description')
   const summary = parseSigningSummary(
     {
       schema: 'evm.7702-authorization.v1',
@@ -1171,7 +1221,7 @@ async function adaptEvm7702Authorization(
       review: review([]),
       fields: {
         from: account.address,
-        delegate: String(rawSummary.delegate),
+        delegate: String(rawSummary.delegateAddress),
         nonce: payload.nonce,
         numericChainId,
         signingHash
@@ -1271,33 +1321,20 @@ export function adaptSignedResult(
         throw new Error('EIP-7702 authorization requires an EVM account')
       }
       const signed = parseRawSignedEvm7702Authorization(raw)
-      if (
-        !addressesMatch(signed.summary.from, account.address) ||
-        account.accountId.toLowerCase() !==
-          `${signed.summary.chainId}:${account.address}`.toLowerCase()
-      ) {
+      const chainRef = `eip155:${signed.chainId}`
+      if (account.accountId.toLowerCase() !== `${chainRef}:${account.address}`.toLowerCase()) {
         throw new Error('Signed EIP-7702 authorization does not match the prepared account')
-      }
-      const chainId = Number(signed.summary.numericChainId)
-      const nonce = Number(signed.summary.nonce)
-      if (
-        !Number.isSafeInteger(chainId) ||
-        chainId <= 0 ||
-        !Number.isSafeInteger(nonce) ||
-        nonce < 0
-      ) {
-        throw new Error('Signed EIP-7702 authorization cannot be represented')
       }
       return Object.freeze({
         kind: 'signature',
         signature: Object.freeze({
           encoding: 'utf8',
           value: JSON.stringify({
-            chainId,
-            address: signed.summary.delegate,
-            nonce,
+            chainId: signed.chainId,
+            address: signed.address,
+            nonce: signed.nonce,
             yParity: signed.yParity,
-            v: signed.v,
+            v: signed.yParity,
             r: signed.r,
             s: signed.s,
             hash: signed.signingHash

@@ -14,8 +14,8 @@ import {
 } from './lib/wasm-package-integrity.mjs'
 
 const SOURCE_REPOSITORY = 'https://github.com/NoirWallet/multichain-wallet-wasm.git'
-const SOURCE_COMMIT = 'aade9725d6680e6902daf11581de90413b01c279'
-const ABI_VERSION = 'wallet-engine-aade972-v5'
+const SOURCE_COMMIT = '9870ec6ff8dcd9f11855ac626773ede021fae8ba'
+const ABI_VERSION = 'wallet-engine-9870ec6-v8'
 const RUST_TOOLCHAIN = '1.96.1'
 const WASM_PACK_VERSION = '0.14.0'
 const WASM_BINDGEN_VERSION = '0.2.126'
