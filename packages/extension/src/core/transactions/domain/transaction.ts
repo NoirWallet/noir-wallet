@@ -117,6 +117,16 @@ export interface TransactionParty {
   readonly address: string
 }
 
+export interface EvmUserOperationSubmission {
+  readonly kind: 'user-operation'
+  readonly userOperationHash: string
+  readonly entryPoint: string
+  readonly provider: 'pimlico'
+  readonly feeTokenAssetId: AssetId
+  /** Unix seconds. The monitor uses this after a service-worker restart. */
+  readonly validUntil: string
+}
+
 export interface TransactionIntentSnapshot {
   readonly schemaVersion: 1
   readonly direction: TransactionDirection
@@ -141,6 +151,7 @@ export interface TransactionIntentSnapshot {
     readonly methodSelector?: string
     readonly unsignedTransaction?: TransactionEvmUnsignedTransaction
   }>
+  readonly submission?: EvmUserOperationSubmission
 }
 
 export type TransactionSegmentTarget =

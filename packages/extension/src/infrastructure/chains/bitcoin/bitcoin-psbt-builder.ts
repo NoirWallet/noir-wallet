@@ -354,9 +354,9 @@ function parsePreviousTransactions(
   value: unknown,
   selection: BitcoinCoinSelection
 ): ReadonlyMap<string, Transaction> {
-  if (selection.addressType !== 'p2pkh') {
+  if (selection.addressType === 'p2tr') {
     if (value !== undefined) {
-      failInvalidBitcoinTransaction('Previous transactions are only valid for P2PKH inputs')
+      failInvalidBitcoinTransaction('Previous transactions are only valid for non-Taproot inputs')
     }
     return new Map()
   }
@@ -365,7 +365,7 @@ function parsePreviousTransactions(
     value.length === 0 ||
     value.length > BITCOIN_MAXIMUM_SELECTION_UTXOS
   ) {
-    failInvalidBitcoinTransaction('P2PKH inputs require previous transactions')
+    failInvalidBitcoinTransaction('Non-Taproot inputs require previous transactions')
   }
   const transactions = new Map<string, Transaction>()
   for (const candidate of value) {
@@ -420,34 +420,39 @@ function addInput(
     utxo.derivationPath,
     masterFingerprint
   )
-  if (selection.addressType === 'p2pkh') {
-    const previous = previousTransactions.get(utxo.transactionId)
-    const output = previous?.outs[utxo.outputIndex]
-    if (
-      !previous ||
-      !output ||
-      output.value !== Number(BigInt(utxo.valueSats)) ||
-      !output.script.equals(script)
-    ) {
-      failInvalidBitcoinTransaction('Bitcoin previous transaction output does not match discovery')
-    }
+  if (selection.addressType === 'p2tr') {
     psbt.addInput({
       hash: utxo.transactionId,
       index: utxo.outputIndex,
       sequence: BITCOIN_RBF_SEQUENCE,
-      nonWitnessUtxo: previous.toBuffer(),
+      witnessUtxo: {
+        script,
+        value: Number(BigInt(utxo.valueSats))
+      },
       ...origin
     })
     return
+  }
+  const previous = previousTransactions.get(utxo.transactionId)
+  const output = previous?.outs[utxo.outputIndex]
+  if (
+    !previous ||
+    !output ||
+    output.value !== Number(BigInt(utxo.valueSats)) ||
+    !output.script.equals(script)
+  ) {
+    failInvalidBitcoinTransaction('Bitcoin previous transaction output does not match discovery')
+  }
+  const witnessUtxo = {
+    script,
+    value: Number(BigInt(utxo.valueSats))
   }
   psbt.addInput({
     hash: utxo.transactionId,
     index: utxo.outputIndex,
     sequence: BITCOIN_RBF_SEQUENCE,
-    witnessUtxo: {
-      script,
-      value: Number(BigInt(utxo.valueSats))
-    },
+    nonWitnessUtxo: previous.toBuffer(),
+    ...(selection.addressType === 'p2pkh' ? {} : { witnessUtxo }),
     ...origin
   })
 }

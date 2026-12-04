@@ -69,9 +69,12 @@ test('maps every bundled priced asset to a bounded trusted history source', () =
       network === 'mainnet'
         ? [
             'eip155:1/erc20:0xdac17f958d2ee523a2206206994597c13d831ec7',
+            'eip155:42161/erc20:0xfd086bc7cd5c481dcc9c85ebe478a1c0b69fcbb9',
             'eip155:56/erc20:0x8ac76a51cc950d9822d68b83fe1ad97b32cd580d',
             'eip155:56/erc20:0x55d398326f99059ff775485246999027b3197955',
-            'eip155:137/erc20:0x7ceb23fd6bc0add59e62ac25578270cff1b9f619'
+            'eip155:8453/erc20:0xfde4c96c8593536e31f229ea8f37b2ada2699bb2',
+            'eip155:137/erc20:0x7ceb23fd6bc0add59e62ac25578270cff1b9f619',
+            'eip155:137/erc20:0xc2132d05d31c914a87c6611c10748aeb04b58e8f'
           ]
         : []
     )

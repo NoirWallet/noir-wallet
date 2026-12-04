@@ -149,6 +149,13 @@ const baseSummaries = [
     nonceBase64: 'AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=',
     recipient: 'example.com',
     callbackUrl: null
+  }),
+  summary('evm.7702-authorization.v1', 'eip155:1', 'message', {
+    from: '0x1111111111111111111111111111111111111111',
+    delegate: '0xe6Cae83BdE06E4c305530e199D7217f42808555B',
+    nonce: '0',
+    numericChainId: '1',
+    signingHash: `0x${digest}`
   })
 ]
 

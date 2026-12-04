@@ -17,6 +17,7 @@ import {
   type TransactionGraph,
   type TransactionIntentSnapshot,
   type TransactionEvmUnsignedTransaction,
+  type EvmUserOperationSubmission,
   type TransactionRoot,
   type TransactionRootReconciliation,
   type TransactionSegment,
@@ -230,6 +231,40 @@ function parseEvmUnsignedTransaction(value: unknown): TransactionEvmUnsignedTran
   })
 }
 
+function parseUserOperationSubmission(value: unknown): EvmUserOperationSubmission {
+  if (
+    !isRecord(value) ||
+    !hasExactKeys(value, [
+      'kind',
+      'userOperationHash',
+      'entryPoint',
+      'provider',
+      'feeTokenAssetId',
+      'validUntil'
+    ]) ||
+    value.kind !== 'user-operation' ||
+    value.provider !== 'pimlico' ||
+    typeof value.userOperationHash !== 'string' ||
+    !/^0x[0-9a-fA-F]{64}$/.test(value.userOperationHash) ||
+    typeof value.entryPoint !== 'string' ||
+    !/^0x[0-9a-fA-F]{40}$/.test(value.entryPoint) ||
+    typeof value.validUntil !== 'string' ||
+    typeof value.feeTokenAssetId !== 'string' ||
+    !RAW_AMOUNT_PATTERN.test(value.validUntil) ||
+    BigInt(value.validUntil) > 0xffffffffffffn
+  ) {
+    throw new Error('Invalid EVM user operation submission')
+  }
+  return Object.freeze({
+    kind: 'user-operation',
+    userOperationHash: value.userOperationHash.toLowerCase(),
+    entryPoint: value.entryPoint,
+    provider: 'pimlico',
+    feeTokenAssetId: parseAssetId(value.feeTokenAssetId).id,
+    validUntil: value.validUntil
+  })
+}
+
 export function parseTransactionIntentSnapshot(value: unknown): TransactionIntentSnapshot {
   if (
     !isRecord(value) ||
@@ -244,7 +279,8 @@ export function parseTransactionIntentSnapshot(value: unknown): TransactionInten
         'recipient',
         'protocol',
         'shield',
-        'evm'
+        'evm',
+        'submission'
       ]
     ) ||
     value.schemaVersion !== 1 ||
@@ -395,7 +431,10 @@ export function parseTransactionIntentSnapshot(value: unknown): TransactionInten
               ...(unsignedTransaction === undefined ? {} : { unsignedTransaction })
             })
           })()
-        })
+        }),
+    ...(value.submission === undefined
+      ? {}
+      : { submission: parseUserOperationSubmission(value.submission) })
   })
 }
 

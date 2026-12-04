@@ -932,6 +932,52 @@ const TRUSTED_RUNTIME_SCHEMAS: Readonly<Record<string, RuntimeMessageSchema>> = 
   },
   REJECT_EVM_TRANSFER: { required: { transactionId: isShortString } },
   RESUME_EVM_TRANSFER: { required: { transactionId: isShortString } },
+  ESTIMATE_EVM_GAS_PAYMENT_QUOTE: {
+    optional: {
+      phase: value => value === 'prefetch' || value === 'quote',
+      chainId: isShortString,
+      intent: isRecord,
+      assetId: isShortString,
+      recipient: isShortString,
+      amountRaw: isShortString,
+      feeTokenAssetId: isShortString,
+      feeTier: isNetworkFeeTier,
+      speed: value => value === 'slow' || value === 'standard' || value === 'fast',
+      executionMode: value => value === 'main' || value === 'private',
+      manualRetry: isBoolean
+    }
+  },
+  PREPARE_EVM_SPONSORED_TRANSFER: {
+    optional: {
+      chainId: isShortString,
+      intent: isRecord,
+      assetId: isShortString,
+      recipient: isShortString,
+      amountRaw: isShortString,
+      feeTokenAssetId: isShortString,
+      feeTier: isNetworkFeeTier,
+      speed: value => value === 'slow' || value === 'standard' || value === 'fast',
+      executionMode: value => value === 'main' || value === 'private',
+      manualRetry: isBoolean
+    }
+  },
+  REFRESH_EVM_SPONSORED_TRANSFER: {
+    optional: {
+      transactionId: isShortString,
+      pendingId: isShortString,
+      payloadFingerprint: isEvmPayloadFingerprint
+    }
+  },
+  APPROVE_EVM_SPONSORED_TRANSFER: {
+    optional: {
+      transactionId: isShortString,
+      pendingId: isShortString,
+      payloadFingerprint: isEvmPayloadFingerprint
+    }
+  },
+  RESUME_EVM_SPONSORED_TRANSFER: {
+    optional: { transactionId: isShortString, pendingId: isShortString }
+  },
   PREPARE_SOLANA_TRANSFER: {
     required: { intent: isRecord },
     optional: { nearIntentsBinding: isRecord }
@@ -1261,6 +1307,11 @@ const TRUSTED_RUNTIME_CONTEXTS: Readonly<Record<string, readonly OwnExtensionSen
     SUBMIT_KEYSTONE_EVM_SIGNATURE: ['extension-page'],
     REJECT_EVM_TRANSFER: ['extension-page'],
     RESUME_EVM_TRANSFER: ['extension-page'],
+    ESTIMATE_EVM_GAS_PAYMENT_QUOTE: ['extension-page'],
+    PREPARE_EVM_SPONSORED_TRANSFER: ['extension-page'],
+    REFRESH_EVM_SPONSORED_TRANSFER: ['extension-page'],
+    APPROVE_EVM_SPONSORED_TRANSFER: ['extension-page'],
+    RESUME_EVM_SPONSORED_TRANSFER: ['extension-page'],
     PREPARE_SOLANA_TRANSFER: ['extension-page'],
     GET_PENDING_SOLANA_TRANSFER: ['extension-page'],
     APPROVE_SOLANA_TRANSFER: ['extension-page'],

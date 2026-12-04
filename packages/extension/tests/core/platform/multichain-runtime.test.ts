@@ -238,6 +238,14 @@ class FakeWalletEngine implements RawWalletEngine {
     throw new Error('Unexpected EVM typed data confirmation')
   }
 
+  prepareEvmAuthorization(): never {
+    throw new Error('Unexpected EIP-7702 authorization')
+  }
+
+  confirmEvmAuthorization(): never {
+    throw new Error('Unexpected EIP-7702 authorization confirmation')
+  }
+
   prepareBitcoinPsbt(): never {
     throw new Error('Unexpected Bitcoin PSBT')
   }

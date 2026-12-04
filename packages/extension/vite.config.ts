@@ -18,6 +18,7 @@ import {
 import { findProhibitedRuntimeModules } from './scripts/lib/runtime-module-policy.mjs'
 import { collectLedgerDependencyNotices } from './scripts/lib/ledger-dependency-notices.mjs'
 import {
+  resolveGasApiOrigin,
   resolveHistoryApiOrigin,
   shouldEnableAnalyticsReporting
 } from './scripts/lib/extension-build-config'
@@ -64,6 +65,7 @@ if (rheaSwapAccessToken.length > 4096 || /[\u0000-\u001f\u007f-\u009f]/.test(rhe
   throw new Error('RHEA_SWAP_ACCESS_TOKEN is invalid')
 }
 const historyApiOrigin = resolveHistoryApiOrigin(process.env.EVM_HISTORY_API_ORIGIN, buildChannel)
+const gasApiOrigin = resolveGasApiOrigin(process.env.EVM_GAS_API_ORIGIN, buildChannel)
 const isExtensionDevServer = process.env.EXTENSION_DEV_SERVER === '1' && !isPlaywrightBuild
 const extensionUpdatesEnabled = buildChannel === 'production' || isPlaywrightBuild
 const e2eBuildProfile = process.env.E2E_BUILD_PROFILE ?? `${networkMode}-default`
@@ -159,6 +161,7 @@ export default defineConfig({
     __EXTENSION_UPDATES_ENABLED__: JSON.stringify(extensionUpdatesEnabled),
     __MULTICHAIN_CONFORMANCE_RPC_ENABLED__: JSON.stringify(isPlaywrightBuild),
     __EVM_HISTORY_API_ORIGIN__: JSON.stringify(historyApiOrigin),
+    __EVM_GAS_API_ORIGIN__: JSON.stringify(gasApiOrigin),
     __GA_API_SECRET__: JSON.stringify(gaApiSecret),
     __CUSTOM_ANALYTICS_PASSWORD__: JSON.stringify(customAnalyticsPassword),
     __RHEA_SWAP_ACCESS_TOKEN__: JSON.stringify(rheaSwapAccessToken),

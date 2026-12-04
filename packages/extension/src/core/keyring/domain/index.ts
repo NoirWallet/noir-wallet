@@ -49,6 +49,7 @@ export {
   type EvmAccessListEntrySummary,
   type EvmPersonalMessageSummary,
   type EvmTransactionSummary,
+  type Evm7702AuthorizationSummary,
   type EvmTypedDataSummary,
   type EvmTypedDataValue,
   type NearAccessKeyPermissionSummary,

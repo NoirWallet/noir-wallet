@@ -111,6 +111,9 @@ jobs:
       - name: Type-check V2 EVM history Worker
         run: pnpm --filter @noir-wallet/evm-history-worker type-check
         working-directory: wallet
+      - name: Type-check V2 EVM gas Worker
+        run: pnpm --filter @noir-wallet/evm-gas-worker type-check
+        working-directory: wallet
       - run: pnpm test
         working-directory: wallet
       - name: Build extension
@@ -121,6 +124,7 @@ jobs:
           CUSTOM_ANALYTICS_PASSWORD: ${{ secrets.CUSTOM_ANALYTICS_PASSWORD }}
 
           EVM_HISTORY_API_ORIGIN: ${{ vars.EVM_HISTORY_API_ORIGIN }}
+          EVM_GAS_API_ORIGIN: ${{ vars.EVM_GAS_API_ORIGIN }}
           RHEA_SWAP_ACCESS_TOKEN: ${{ vars.RHEA_SWAP_ACCESS_TOKEN }}
         run: pnpm build:extension
       - name: Stage wallet ZIPs

@@ -12,6 +12,7 @@ export interface QuoteTerms {
   readonly route?: string
   readonly appFeeBps?: number
   readonly withdrawFee?: string
+  readonly maxFee?: string
 }
 
 export function rheaQuoteTerms(quote: RheaSwapQuoteView): QuoteTerms {
@@ -61,7 +62,15 @@ export interface QuoteTermsChange {
   readonly current: string | number
 }
 
-const fields = ['sourceAmount', 'expected', 'minimum', 'route', 'appFeeBps', 'withdrawFee'] as const
+const fields = [
+  'sourceAmount',
+  'expected',
+  'minimum',
+  'route',
+  'appFeeBps',
+  'withdrawFee',
+  'maxFee'
+] as const
 
 export function compareQuoteTerms(previous: QuoteTerms, current: QuoteTerms): QuoteTermsChange[] {
   return fields.flatMap(field => {

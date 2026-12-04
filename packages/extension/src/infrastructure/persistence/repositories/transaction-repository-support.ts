@@ -215,7 +215,12 @@ export function assertPersistableTransactionGraph(graph: TransactionGraph): void
       return false
     }
     if (segment.target.kind === 'onchain') {
-      return segment.evidence?.transactionHash !== undefined
+      if (segment.evidence?.transactionHash !== undefined) return true
+      const submission = graph.root.intent?.submission
+      return (
+        submission?.kind === 'user-operation' &&
+        segment.evidence?.externalReference === `user-operation:${submission.userOperationHash}`
+      )
     }
     if (
       (graph.root.kind === 'swap' ||

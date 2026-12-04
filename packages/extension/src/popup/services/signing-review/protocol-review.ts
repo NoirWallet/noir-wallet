@@ -1,6 +1,7 @@
 import type {
   BitcoinBip322MessageSummary,
   BitcoinPsbtSummary,
+  Evm7702AuthorizationSummary,
   EvmPersonalMessageSummary,
   EvmTransactionSummary,
   EvmTypedDataSummary,
@@ -348,6 +349,26 @@ export function evmPersonalMessageReview(
     description:
       'A signature can authorize off-chain actions. It does not directly submit a transaction.',
     sections: [messageSection(summary.fields.message)]
+  }
+}
+
+export function evm7702AuthorizationReview(
+  summary: Evm7702AuthorizationSummary
+): SigningSummaryReviewPresentation {
+  return {
+    title: 'Authorize account delegation',
+    description:
+      'This signature delegates the account to one contract. It does not send a transaction.',
+    sections: [
+      {
+        title: 'Delegation',
+        rows: [
+          reviewRow('Account', summary.fields.from, { code: true, breakAll: true }),
+          reviewRow('Delegate', summary.fields.delegate, { code: true, breakAll: true }),
+          reviewRow('Nonce', summary.fields.nonce, { code: true })
+        ]
+      }
+    ]
   }
 }
 

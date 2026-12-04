@@ -1015,6 +1015,17 @@ export class MultichainWorkerRuntime {
           payload.chainId,
           payload.typedDataJson
         )
+      } else if (payload.kind === 'evm-7702-authorization') {
+        raw = this.engine.prepareEvmAuthorization(
+          session.rawSessionId,
+          payload.chainId,
+          payload.addressIndex,
+          {
+            chainId: payload.chainId.slice('eip155:'.length),
+            delegateAddress: payload.delegate,
+            nonce: payload.nonce
+          }
+        )
       } else if (payload.kind === 'bitcoin-psbt') {
         bitcoinAccount = callRaw(
           command,
@@ -1145,6 +1156,9 @@ export class MultichainWorkerRuntime {
         case 'evm-typed-data':
         case 'pea-evm-typed-data':
           raw = this.engine.confirmEvmTypedData(pending.rawSessionId, pending.rawRequestId)
+          break
+        case 'evm-7702-authorization':
+          raw = this.engine.confirmEvmAuthorization(pending.rawSessionId, pending.rawRequestId)
           break
         case 'bitcoin-psbt':
           raw = this.engine.confirmBitcoinPsbt(pending.rawSessionId, pending.rawRequestId)

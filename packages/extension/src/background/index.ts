@@ -289,6 +289,7 @@ import {
   hasBackgroundEvmTransferCapability,
   type BackgroundEvmTransferRouter
 } from './evm-transfer'
+import { routeEvmGasPaymentMessage } from './evm-gas-payment-router'
 
 import { CONFIDENTIAL_FUNDING_MONITOR_ALARM } from './confidential-funding'
 import type { ConfidentialFundingCoordinator } from './confidential-funding-coordinator'
@@ -400,6 +401,7 @@ import {
   NEAR_CHAIN_FEATURE_FLAG,
   SOLANA_CHAIN_FEATURE_FLAG
 } from '@/config/multichain-feature-flags'
+import { listEvmGasPaymentAssetIds } from '@/config/evm-gas-payment'
 import { deriveSoftwareEd25519NetworkMetadata } from './software-ed25519-metadata'
 import { connectionHasEvmAuthorization, dappManager } from '@/core/dapp/dapp-manager'
 import {
@@ -1955,11 +1957,10 @@ async function readTokenDisplayPolicy(): Promise<TokenDisplayPolicy> {
   const overrides = await tokenVisibility?.readUserOverrides().catch(() => undefined)
   const networks = resolveEvmNetworkCatalog(DEFAULT_NETWORK, getActiveChainEndpointSettings())
   return {
-    allowedAssetIds: resolveSwapTokenAssetIds(
-      getCachedBackgroundRheaSwapTokens(),
-      DEFAULT_NETWORK,
-      networks
-    ),
+    allowedAssetIds: new Set([
+      ...resolveSwapTokenAssetIds(getCachedBackgroundRheaSwapTokens(), DEFAULT_NETWORK, networks),
+      ...listEvmGasPaymentAssetIds(DEFAULT_NETWORK)
+    ]),
     visibleAssetIds: new Set([
       ...(overrides?.visibleAssetIds ?? []),
       ...(DEFAULT_NETWORK === 'mainnet' ? MAINNET_STARTER_PORTFOLIO_ASSET_IDS : []),
@@ -5138,6 +5139,8 @@ const handleRuntimeMessage: Parameters<typeof chrome.runtime.onMessage.addListen
       })
     return true
   }
+
+  if (routeEvmGasPaymentMessage(message, sender, sendResponse)) return true
 
   if (message.type === 'GET_EVM_CONFIRMATION_ESTIMATE') {
     const controller = new AbortController()

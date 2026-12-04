@@ -247,7 +247,15 @@ export const BUILTIN_EVM_NETWORKS = Object.freeze({
         slip44Reference: '60'
       },
       explorerUrl: 'https://arbiscan.io',
-      usdcContract: '0xaf88d065e77c8cC2239327C5EDb3A432268e5831'
+      usdcContract: '0xaf88d065e77c8cC2239327C5EDb3A432268e5831',
+      bundledErc20Assets: [
+        {
+          contract: '0xfd086bc7cd5c481dcc9c85ebe478a1c0b69fcbb9',
+          name: 'Tether USD',
+          symbol: 'USDT',
+          decimals: 6
+        }
+      ]
     }),
     defineNetwork({
       networkMode: 'mainnet',
@@ -292,7 +300,15 @@ export const BUILTIN_EVM_NETWORKS = Object.freeze({
         slip44Reference: '60'
       },
       explorerUrl: 'https://basescan.org',
-      usdcContract: '0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913'
+      usdcContract: '0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913',
+      bundledErc20Assets: [
+        {
+          contract: '0xfde4c96c8593536e31f229ea8f37b2ada2699bb2',
+          name: 'Tether USD',
+          symbol: 'USDT',
+          decimals: 6
+        }
+      ]
     }),
     defineNetwork({
       networkMode: 'mainnet',
@@ -315,6 +331,12 @@ export const BUILTIN_EVM_NETWORKS = Object.freeze({
           name: 'Wrapped Ether',
           symbol: 'WETH',
           decimals: 18
+        },
+        {
+          contract: '0xc2132d05d31c914a87c6611c10748aeb04b58e8f',
+          name: 'Tether USD',
+          symbol: 'USDT',
+          decimals: 6
         }
       ]
     })

@@ -100,16 +100,14 @@ function transferContext(addressType = 'p2wpkh', selfChange = false) {
     identity: { kind: 'account-identifier', value: primary.address },
     createdAt: 1
   }
-  let fundingTransaction
-  let fundingTransactionId = 'a'.repeat(64)
+  const fundingTransaction = new Transaction()
+  fundingTransaction.version = 2
+  fundingTransaction.addInput(Buffer.alloc(32), 0xffffffff)
   if (addressType === 'p2pkh') {
-    fundingTransaction = new Transaction()
-    fundingTransaction.version = 2
-    fundingTransaction.addInput(Buffer.alloc(32), 0xffffffff)
     fundingTransaction.setWitness(0, [Buffer.alloc(71, 1), Buffer.alloc(33, 2)])
-    fundingTransaction.addOutput(address.toOutputScript(sender.address, networks.bitcoin), 100000)
-    fundingTransactionId = fundingTransaction.getId()
   }
+  fundingTransaction.addOutput(address.toOutputScript(sender.address, networks.bitcoin), 100000)
+  const fundingTransactionId = fundingTransaction.getId()
   const selection = selectBitcoinCoins({
     chainId,
     accountIndex: 0,
@@ -138,13 +136,9 @@ function transferContext(addressType = 'p2wpkh', selfChange = false) {
     selection,
     masterFingerprint: '0x01020304',
     lockTime: 900_000,
-    ...(fundingTransaction === undefined
-      ? {}
-      : {
-          previousTransactions: [
-            { transactionId: fundingTransactionId, rawTransactionHex: fundingTransaction.toHex() }
-          ]
-        }),
+    previousTransactions: [
+      { transactionId: fundingTransactionId, rawTransactionHex: fundingTransaction.toHex() }
+    ],
     change: { address: change.derived, outputPosition: 'first' }
   })
   const psbt = Psbt.fromBase64(prepared.psbtBase64)

@@ -47,6 +47,7 @@ interface LiveFeePickerProps {
   readonly feeModel?: 'eip1559' | 'legacy'
   readonly fixedGasLimit?: boolean
   readonly loadTierPreviews?: () => Promise<NetworkFeePreviews>
+  readonly hideAmount?: boolean
 }
 
 interface ZcashFeePickerProps {
@@ -104,11 +105,12 @@ export function NetworkFeeTierPicker(props: LiveFeePickerProps | ZcashFeePickerP
     customDefaults,
     feeModel = 'eip1559',
     fixedGasLimit = false,
-    loadTierPreviews
+    loadTierPreviews,
+    hideAmount = false
   } = props
   return (
     <FeePickerDialog
-      value={<AmountDisplay value={amount} symbol={symbol} profile="fee" />}
+      value={hideAmount ? null : <AmountDisplay value={amount} symbol={symbol} profile="fee" />}
       label={selection && selection.kind !== 'tier' ? 'Custom' : getNetworkFeeTierLabel(tier)}
       layout={layout}
       disabled={disabled}

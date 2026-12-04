@@ -10,6 +10,8 @@ on:
       - 'packages/sdk/package.json'
       - 'packages/evm-history-worker/**'
       - '!packages/evm-history-worker/**/*.md'
+      - 'packages/evm-gas-worker/**'
+      - '!packages/evm-gas-worker/**/*.md'
       - 'scripts/extension-release.mjs'
       - 'scripts/lib/extension-release-history.mjs'
       - 'scripts/extract-changelog.mjs'
@@ -96,6 +98,9 @@ jobs:
       - name: Type-check V2 EVM history Worker
         run: pnpm --filter @noir-wallet/evm-history-worker type-check
         working-directory: wallet
+      - name: Type-check V2 EVM gas Worker
+        run: pnpm --filter @noir-wallet/evm-gas-worker type-check
+        working-directory: wallet
       - run: pnpm test
         working-directory: wallet
       - name: Build and type-check fork extension
@@ -110,7 +115,7 @@ jobs:
           import { join } from 'node:path'
           const file = join(process.env.RUNNER_TEMP, 'noir-public-preview-config', 'fork-build-env.json')
           const config = existsSync(file) ? JSON.parse(readFileSync(file, 'utf8')) : {}
-          const allowed = new Set(['RHEA_SWAP_ACCESS_TOKEN', 'EVM_HISTORY_API_ORIGIN'])
+          const allowed = new Set(['RHEA_SWAP_ACCESS_TOKEN', 'EVM_HISTORY_API_ORIGIN', 'EVM_GAS_API_ORIGIN'])
           if (!config || typeof config !== 'object' || Array.isArray(config) ||
               Object.entries(config).some(([key, value]) => !allowed.has(key) || typeof value !== 'string')) {
             throw new Error('Invalid public preview configuration')
@@ -129,6 +134,7 @@ jobs:
           GA_API_SECRET: ${{ secrets.GA_API_SECRET }}
           CUSTOM_ANALYTICS_PASSWORD: ${{ secrets.CUSTOM_ANALYTICS_PASSWORD }}
           EVM_HISTORY_API_ORIGIN: ${{ vars.EVM_HISTORY_API_ORIGIN }}
+          EVM_GAS_API_ORIGIN: ${{ vars.EVM_GAS_API_ORIGIN }}
           RHEA_SWAP_ACCESS_TOKEN: ${{ vars.RHEA_SWAP_ACCESS_TOKEN }}
         run: |
           if [ -z "${RHEA_SWAP_ACCESS_TOKEN//[[:space:]]/}" ]; then

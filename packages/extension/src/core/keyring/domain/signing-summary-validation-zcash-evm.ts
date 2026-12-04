@@ -2,6 +2,7 @@ import type {
   EvmAccessListEntrySummary,
   EvmPersonalMessageSummary,
   EvmTransactionSummary,
+  Evm7702AuthorizationSummary,
   EvmTypedDataSummary,
   EvmTypedDataValue,
   SigningReview,
@@ -456,9 +457,53 @@ function parseEvmTypedData(envelope: ParsedSigningSummaryEnvelope): EvmTypedData
   })
 }
 
+function parseEvm7702Authorization(
+  envelope: ParsedSigningSummaryEnvelope
+): Evm7702AuthorizationSummary {
+  assertReviewIssuesAllowed(envelope.review, [])
+  const fields = envelope.fields
+  assertExactKeys(
+    fields,
+    ['from', 'delegate', 'nonce', 'numericChainId', 'signingHash'],
+    [],
+    'Evm7702AuthorizationSummary.fields'
+  )
+  const numericChainId = readUnsignedDecimal(
+    fields.numericChainId,
+    'Evm7702AuthorizationSummary.fields.numericChainId'
+  )
+  const reference = envelope.chainId.slice('eip155:'.length)
+  if (numericChainId === '0' || numericChainId !== reference) {
+    throw new Error('EIP-7702 authorization chain does not match the summary')
+  }
+  if (BigInt(numericChainId) > (1n << 64n) - 1n) {
+    throw new Error('EIP-7702 authorization chain is outside uint64')
+  }
+  const nonce = readUnsignedDecimal(fields.nonce, 'Evm7702AuthorizationSummary.fields.nonce')
+  if (BigInt(nonce) > (1n << 64n) - 1n) {
+    throw new Error('EIP-7702 authorization nonce is outside uint64')
+  }
+  return Object.freeze({
+    schema: 'evm.7702-authorization.v1',
+    chainId: envelope.chainId,
+    operation: 'message',
+    review: envelope.review,
+    fields: Object.freeze({
+      from: readEvmAddress(fields.from, 'Evm7702AuthorizationSummary.fields.from'),
+      delegate: readEvmAddress(fields.delegate, 'Evm7702AuthorizationSummary.fields.delegate'),
+      nonce,
+      numericChainId,
+      signingHash: readHex(fields.signingHash, 'Evm7702AuthorizationSummary.fields.signingHash', {
+        bytes: 32
+      })
+    })
+  })
+}
+
 export function parseEvmSummary(envelope: ParsedSigningSummaryEnvelope): SigningSummary {
   if (envelope.schema === 'evm.transaction.v1') return parseEvmTransaction(envelope)
   if (envelope.schema === 'evm.personal-message.v1') return parseEvmPersonalMessage(envelope)
   if (envelope.schema === 'evm.typed-data.v1') return parseEvmTypedData(envelope)
+  if (envelope.schema === 'evm.7702-authorization.v1') return parseEvm7702Authorization(envelope)
   throw new Error('Signing summary schema is not valid for EVM')
 }
