@@ -9,7 +9,7 @@ import { AccountSwitcher } from '../components/account/AccountSwitcher'
 import { useIncognitoSetup } from '@/popup/hooks/useIncognitoSetup'
 import { addIncognitoNetworkPath } from '@/popup/services/account-network-presentation'
 import { availableSoftwareAccountFamilies } from '@/popup/services/account-network-selection-client'
-import { supportsEvmPrivateExecution } from '@/core/chains/evm'
+import { canCompleteIncognitoSetup } from '@/popup/services/incognito-card-availability'
 import { HomeBalanceOverview } from '../components/portfolio/HomeBalanceOverview'
 import { openModal } from '../provider/ModalManager'
 import { useDAppConnection } from '../hooks/useDAppConnection'
@@ -26,8 +26,10 @@ import { Popover, PopoverContent, PopoverTrigger } from '../components/ui/popove
 import { ExtensionUpdateBanner } from '../components/shell/ExtensionUpdateBanner'
 import { SidebarModeToggle } from '../components/shell/SidebarModeToggle'
 import { HomeAdBanner } from '../components/shell/HomeAdBanner'
+import { NymIntroSheet } from '../components/shell/NymIntroSheet'
 import { LegacyPoolPrivacyNotice } from '../components/zcash/LegacyPoolPrivacyNotice'
 import { useLegacyPoolPrivacyNotice } from '../hooks/useLegacyPoolPrivacyNotice'
+import { useNymIntroNotice } from '../hooks/useNymIntroNotice'
 import { hasLegacyOrchardBalance } from '@/lib/legacy-pool-privacy-notice'
 import { WalletActionButton } from '@/popup/components/portfolio/WalletActionButton'
 import { WalletActionIcon } from '@/popup/components/portfolio/WalletActionIcon'
@@ -75,7 +77,7 @@ import {
 } from '../services/home-asset-breakdown'
 import { buildShieldActionPath, selectShieldActions } from '../services/shield-action-selection'
 import { canSwapNativeShieldZec } from '../services/shield-swap-zec-sources'
-import { getPrivateTransferChainIds } from '../services/private-balance-transfer'
+import { resolveHomeActionAvailability } from '../services/home-action-availability'
 import { prewarmInitialSwapCatalog } from '../services/swap-catalog-loading'
 import {
   createSwapTokenPreferenceScope,
@@ -290,11 +292,15 @@ export function Home() {
       ? modeScopeKey
       : null
   )
-  const supportsSwap =
-    storageV2Account?.networks.some(network =>
-      ['zcash', 'evm', 'bitcoin'].includes(network.chain.family)
-    ) ??
-    (Boolean(currentAccount) || accountNetworksLoading)
+  const homeActions = resolveHomeActionAvailability({
+    account: storageV2Account ?? null,
+    mainnet: currentNetwork === 'mainnet',
+    evmOperationsEnabled,
+    enabledFlags: __ENABLED_CHAIN_FEATURE_FLAGS__
+  })
+  const supportsSwap = storageV2Account
+    ? homeActions.canSwapPublic
+    : Boolean(currentAccount) || accountNetworksLoading
   const activeTab = resolveHomeDefaultTab(location.search)
   const hardwareWallet =
     storageV2Account?.walletSource.kind === 'hardware' ||
@@ -311,27 +317,23 @@ export function Home() {
   const homeTabs = useRef<HTMLDivElement>(null)
   const enabledIncognito = useSettingsStore(state => state.incognitoCardScopes[modeScopeKey])
   const enableIncognitoCard = useSettingsStore(state => state.enableIncognitoCard)
-  const supportsIncognito = Boolean(
-    storageV2Account && supportsEvmPrivateExecution(storageV2Account.walletSource)
-  )
-  const hasIncognitoNetwork = storageV2Account?.networks.some(
-    network => network.chain.family === 'evm'
-  )
+  const canCompleteIncognito = canCompleteIncognitoSetup(storageV2Account)
+  const hasEvmNetwork = storageV2Account?.networks.some(network => network.chain.family === 'evm')
   const needsIncognitoNetwork =
     storageV2Account?.walletSource.kind === 'software' &&
-    !hasIncognitoNetwork &&
+    !hasEvmNetwork &&
     availableSoftwareAccountFamilies().includes('evm')
+  // Adding an EVM network stays ahead of the setup dialog for mnemonic wallets.
+  const incognitoReady = canCompleteIncognito && !needsIncognitoNetwork
   const incognitoSetup = useIncognitoSetup(
     currentNetwork,
     effectiveWalletId,
     effectiveAccountId,
-    supportsIncognito && Boolean(hasIncognitoNetwork) && !accountContextChanging
+    incognitoReady && !accountContextChanging
   )
   const existingIncognito = incognitoSetup.status === 'complete'
   const incognitoEnabled =
-    !accountContextChanging &&
-    supportsIncognito &&
-    Boolean(hasIncognitoNetwork && (enabledIncognito || existingIncognito))
+    !accountContextChanging && incognitoReady && (enabledIncognito || existingIncognito)
   const requestedAssetDomain = resolveHomeAssetDomain(location.search)
   const assetDomain =
     requestedAssetDomain === 'private' && !incognitoEnabled ? 'public' : requestedAssetDomain
@@ -382,9 +384,6 @@ export function Home() {
     shieldBalances.balances === null &&
     !shieldBalances.loading &&
     shieldBalances.errorCode === 'authorization_required'
-  const canMoveEvm =
-    evmOperationsEnabled &&
-    getPrivateTransferChainIds(storageV2Account, currentNetwork === 'mainnet').length > 0
   const canSwapShield = shieldActions.providersFor('swap').length > 0
   const nativeZecSwapContext = {
     account: storageV2Account,
@@ -455,6 +454,7 @@ export function Home() {
     ) ?? []
   )
   const legacyPoolPrivacyNotice = useLegacyPoolPrivacyNotice(hasLegacyPoolBalance)
+  const nymIntroNotice = useNymIntroNotice(Boolean(currentWallet), legacyPoolPrivacyNotice.isOpen)
 
   const multichainFiat = useMemo(
     () => summarizePortfolioFiat(multichainPortfolio, assetPrices),
@@ -747,6 +747,14 @@ export function Home() {
         open={legacyPoolPrivacyNotice.isOpen}
         onDismiss={legacyPoolPrivacyNotice.dismiss}
       />
+      <NymIntroSheet
+        open={nymIntroNotice.isOpen}
+        onDismiss={nymIntroNotice.dismiss}
+        onSetNow={() => {
+          nymIntroNotice.dismiss()
+          navigate.navigate('/security-privacy')
+        }}
+      />
       <header className="home-wallet-header flex h-14 shrink-0 items-center justify-between gap-3 px-4">
         <AccountSwitcher
           accountName={accountDisplayName}
@@ -808,9 +816,7 @@ export function Home() {
             key={modeScopeKey}
             domain={assetDomain}
             display={balanceDisplay}
-            showIncognito={
-              supportsIncognito && Boolean(hasIncognitoNetwork || needsIncognitoNetwork)
-            }
+            showIncognito={incognitoReady || needsIncognitoNetwork}
             hidden={balancesHidden}
             incognitoEnabled={incognitoEnabled}
             onAddIncognitoNetwork={
@@ -868,7 +874,7 @@ export function Home() {
                 <WalletActionButton
                   icon={<WalletActionIcon action="deposit" />}
                   label="Deposit"
-                  disabled={!canMoveEvm}
+                  disabled={!homeActions.canDepositWithdraw}
                   onClick={() =>
                     navigate.navigate(
                       '/transfer?intent=deposit&mode=private&from=public&to=private'
@@ -878,7 +884,7 @@ export function Home() {
                 <WalletActionButton
                   icon={<WalletActionIcon action="withdraw" />}
                   label="Withdraw"
-                  disabled={!canMoveEvm}
+                  disabled={!homeActions.canDepositWithdraw}
                   onClick={() =>
                     navigate.navigate(
                       '/transfer?intent=withdraw&mode=private&from=private&to=public'
@@ -926,7 +932,7 @@ export function Home() {
               disabled={
                 isTestnet ||
                 !supportsSwap ||
-                (assetDomain === 'private' && !canMoveEvm) ||
+                (assetDomain === 'private' && !homeActions.canSwapPrivate) ||
                 (isShieldView && !canSwapShield && !canSwapNativeZec)
               }
               onClick={openSwap}

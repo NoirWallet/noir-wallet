@@ -11,8 +11,7 @@ import {
   legacyZcashHardwareWalletData,
   parseStoredHardwareCredential
 } from '@/core/wallet/hardware-wallet-data'
-import { logger } from '@/lib/logger'
-import { traceDebugStage } from '@/lib/debug-performance'
+import { logger, traceDebugStage } from '@/lib/logger'
 import type { FeeQuote, QuotedFeeEstimate } from '@/config/fee'
 import type { MaxTransferEstimate } from '@/core/worker/types'
 import { MnemonicGenerator } from '@/core/wallet/mnemonic'
@@ -61,7 +60,8 @@ import {
   commitWalletMetadataDeletion,
   getDeletedAccountIndexes,
   markWalletBackupVerified,
-  readWalletMetadata
+  readWalletMetadata,
+  rememberSoftwareNearSelectionDecisions
 } from '@/lib/wallet-metadata-storage'
 import {
   getWalletsNeedingSecretPhraseBackup,
@@ -1537,6 +1537,7 @@ export class BackgroundZcashWalletRuntime {
     this.store.setCurrentAccount(wallet.id, wallet.accounts[0].id)
     this.store.setCurrentNetwork(this.network)
 
+    await rememberSoftwareNearSelectionDecisions(wallet)
     await Promise.all([flushWalletStore(), SecureStorage.saveLastActivityTime()])
     this.setSessionPassword(password)
     this.sessionCredentialWalletId = null
@@ -3871,6 +3872,7 @@ export class BackgroundZcashWalletRuntime {
     if (!this.store.currentWalletId) {
       this.store.setCurrentAccount(wallet.id, wallet.accounts[0].id)
     }
+    await rememberSoftwareNearSelectionDecisions(wallet)
     await flushWalletStore()
   }
 

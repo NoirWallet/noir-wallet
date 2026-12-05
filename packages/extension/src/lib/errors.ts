@@ -4,8 +4,12 @@
  * Raw errors from WASM/gRPC/Worker are matched against patterns and
  * converted to actionable messages the user can understand.
  */
+import {
+  NYM_BROADCAST_UNAVAILABLE_MESSAGE,
+  nymFailureUserMessage
+} from '@/core/nym/failure-message'
 import { isWalletSnapshotIntegrityError } from './wallet-snapshot-errors'
-import { sanitizeDiagnosticMessage } from './diagnostic-log'
+import { sanitizeDiagnosticMessage } from './logger'
 import { formatInsufficientBalance } from './format'
 
 export const WALLET_SNAPSHOT_RECOVERY_MESSAGE =
@@ -452,6 +456,16 @@ export function classifyError(
       userMessage: WALLET_SNAPSHOT_RECOVERY_MESSAGE,
       technicalMessage: raw,
       retryable: false
+    }
+  }
+
+  // Before the network rules, whose patterns also match the tunnel's own failures.
+  const nymMessage = nymFailureUserMessage(raw)
+  if (nymMessage) {
+    return {
+      userMessage: nymMessage,
+      technicalMessage: raw,
+      retryable: nymMessage === NYM_BROADCAST_UNAVAILABLE_MESSAGE
     }
   }
 

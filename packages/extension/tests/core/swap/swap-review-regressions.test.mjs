@@ -36,6 +36,8 @@ import {
   buildShieldSwapPreviewRequest,
   buildShieldSwapRequest,
   matchesShieldSwapReview,
+  resolveShieldFormCatalogToken,
+  shieldFormDisplaySymbol,
   sortShieldSwapPickerRows
 } from '../../../src/popup/services/shield-swap-form.ts'
 import {
@@ -49,6 +51,8 @@ import {
   getSafeRheaSwapRuntimeErrorMessage
 } from '../../../src/core/services/rhea-swap/rhea-swap-error.ts'
 import { RheaSwapApi } from '../../../src/services/swap/rhea-swap-api.ts'
+import { NYM_BROADCAST_UNAVAILABLE_MESSAGE } from '../../../src/core/nym/failure-message.ts'
+import { NymPrivateFetchError } from '../../../src/core/nym/private-fetch-relay.ts'
 import { classifyError } from '../../../src/lib/errors.ts'
 import { selectSwapFeeEstimate } from '../../../src/lib/swap-fee.ts'
 import {
@@ -964,6 +968,34 @@ it('keeps a quote connection failure retryable with no route as the result', () 
   )
 })
 
+it('does not retry a quote the Nym tunnel could not carry and says so', async () => {
+  const calls = []
+  let tunnelError = 'Private broadcast network unavailable: exit unreachable'
+  const api = new RheaSwapApi({
+    baseUrl: 'https://api.rhea.finance/',
+    retry: { maxRetries: 2, baseDelayMs: 0, maxDelayMs: 0, jitter: false },
+    fetch: async url => {
+      calls.push(new URL(url).pathname)
+      throw new NymPrivateFetchError(tunnelError)
+    }
+  })
+
+  await assert.rejects(api.quote({}), error => {
+    const runtimeMessage = getSafeRheaSwapRuntimeErrorMessage(error)
+    assert.equal(
+      getRheaSwapQuoteFailure(new RheaSwapClientError(runtimeMessage)).message,
+      NYM_BROADCAST_UNAVAILABLE_MESSAGE
+    )
+    return true
+  })
+  assert.deepEqual(calls, ['/crosschain/swap/quote'])
+
+  // An order that was sent and went unanswered may have arrived: no advice to send it again.
+  tunnelError = 'Private broadcast did not complete: Nym tunnel fetch timed out'
+  await assert.rejects(api.submitOrder({}), { message: 'Network request failed' })
+  assert.deepEqual(calls, ['/crosschain/swap/quote', '/api/swap/order-submit'])
+})
+
 it('uses public catalogs and retries authenticated RHEA quotes without replaying writes', async () => {
   const requests = []
   let quoteCalls = 0
@@ -1427,4 +1459,30 @@ it('only routes same-asset Confidential ZEC to the account Unified Address and b
   ]) {
     assert.equal(matchesShieldSwapReview({ ...review, ...change }, request), false)
   }
+})
+
+it('shows native NEAR on the shield form when the catalog row is wNEAR', () => {
+  const asset = {
+    asset: {
+      asset: {
+        id: 'near:mainnet/slip44:397',
+        chainId: 'near:mainnet',
+        kind: 'native',
+        reference: '397'
+      },
+      metadata: { symbol: 'NEAR' }
+    },
+    managed: { protocolAssetId: 'nep141:wrap.near' }
+  }
+  const wrapped = {
+    assetId: 'nep141:wrap.near',
+    rheaChainId: 'near',
+    rheaAddress: 'wrap.near',
+    isNative: false,
+    symbol: 'wNEAR'
+  }
+  const native = { ...wrapped, isNative: true, symbol: 'NEAR' }
+  assert.equal(shieldFormDisplaySymbol(asset), 'NEAR')
+  assert.equal(resolveShieldFormCatalogToken([wrapped], asset)?.symbol, 'wNEAR')
+  assert.equal(resolveShieldFormCatalogToken([wrapped, native], asset), native)
 })

@@ -20,9 +20,12 @@ import {
   RHEA_SWAP_CHAIN_CATALOG,
   parseRheaSwapQuoteRequest
 } from '@/core/services/rhea-swap/rhea-swap-model'
+import { isNymRouteGroup } from '@/core/nym/private-broadcast-protocol'
+import { isNymTunnelStatusTime } from '@/core/nym/tunnel-status'
+import { parseNearAccountId } from '@/core/chains/near/identifiers'
 import { parseRheaSwapTransactionBinding } from '@/core/transactions/domain'
 import { isZcashOperationAnalyticsContext } from './analytics/operations'
-import { isDiagnosticContextId } from './diagnostic-log'
+import { isDiagnosticContextId } from './logger'
 import type { ZcashTransactionContext } from '@/core/worker/types'
 import { parseSelectedNetworkFamilies } from '@/core/wallet/account-network-selection'
 import { parseEvmFeeSelection } from '@/infrastructure/chains/evm/evm-fee-tier'
@@ -305,6 +308,14 @@ const isRheaSwapQuoteRequest: RuntimeFieldValidator = value => {
 }
 const isRheaSwapQuoteHandle: RuntimeFieldValidator = value =>
   typeof value === 'string' && /^rhea-quote:[0-9A-Za-z:_-]{1,128}$/.test(value)
+const isNearRuntimeAccountId: RuntimeFieldValidator = value => {
+  try {
+    parseNearAccountId(value)
+    return true
+  } catch {
+    return false
+  }
+}
 const isRheaSwapRouteIndex: RuntimeFieldValidator = value =>
   Number.isSafeInteger(value) && (value as number) >= 1 && (value as number) <= 12
 const isRheaSwapSourceHash: RuntimeFieldValidator = value =>
@@ -452,7 +463,10 @@ const TRUSTED_RUNTIME_SCHEMAS: Readonly<Record<string, RuntimeMessageSchema>> = 
     optional: { walletId: isShortString }
   },
   FORWARD_WALLET_LOG: { required: { payload: isForwardWalletLogPayload } },
-  APPEND_DIAGNOSTIC_LOG: { required: { entry: isDiagnosticLogDraft } },
+  APPEND_DIAGNOSTIC_LOG: {
+    required: { entry: isDiagnosticLogDraft },
+    optional: { walletId: isShortString, accountId: isShortString }
+  },
   EXPORT_DIAGNOSTIC_LOGS: {},
   ANALYTICS_EVENT: {
     required: { name: isShortString },
@@ -653,6 +667,13 @@ const TRUSTED_RUNTIME_SCHEMAS: Readonly<Record<string, RuntimeMessageSchema>> = 
   GET_ZERO_INDEXER_OPTIONS: { required: { network: isNetworkMode } },
   GET_ZERO_INDEXER_ENABLED: {},
   SET_ZERO_INDEXER_ENABLED: { required: { enabled: isBoolean } },
+  GET_NYM_PRIVATE_BROADCAST_ENABLED: {},
+  SET_NYM_PRIVATE_BROADCAST_ENABLED: { required: { enabled: isBoolean } },
+  SET_NYM_ROUTE_GROUP: { required: { group: isNymRouteGroup, enabled: isBoolean } },
+  GET_NYM_PREWARM_ORIGINS: {},
+  NYM_TUNNEL_STATUS: {
+    required: { connectingSince: isNymTunnelStatusTime, failedAt: isNymTunnelStatusTime }
+  },
   GET_ZERO_INDEXER_NODE_STATUS: { optional: { refresh: isBoolean } },
   SELECT_ZERO_INDEXER_NODE: { required: { endpointId: isNullableShortString } },
   ADD_CUSTOM_ZERO_INDEXER_NODE: {
@@ -735,6 +756,9 @@ const TRUSTED_RUNTIME_SCHEMAS: Readonly<Record<string, RuntimeMessageSchema>> = 
   PREPARE_RHEA_SWAP_NEAR: {
     required: { quoteHandle: isRheaSwapQuoteHandle, binding: isRheaSwapBinding }
   },
+  READ_RHEA_SWAP_NEAR_NATIVE_HOLD: {
+    required: { quoteHandle: isRheaSwapQuoteHandle, sender: isNearRuntimeAccountId }
+  },
   CONFIRM_RHEA_SWAP_NEAR: {
     required: { quoteHandle: isRheaSwapQuoteHandle, payloadFingerprint: isEvmPayloadFingerprint }
   },
@@ -767,6 +791,7 @@ const TRUSTED_RUNTIME_SCHEMAS: Readonly<Record<string, RuntimeMessageSchema>> = 
   },
   GET_CONFIDENTIAL_FUNDING: { required: { planId: isShortString } },
   CHECK_CONFIDENTIAL_FUNDING_SUBMISSION: { required: { planId: isShortString } },
+  ENSURE_CONFIDENTIAL_DEPOSIT_ORDER_STATUS: { required: { planId: isShortString } },
   CANCEL_CONFIDENTIAL_FUNDING: { required: { planId: isShortString } },
   GET_ASSET_MARKET_HISTORY: {
     required: {
@@ -1172,6 +1197,11 @@ const TRUSTED_RUNTIME_CONTEXTS: Readonly<Record<string, readonly OwnExtensionSen
     GET_ZERO_INDEXER_OPTIONS: ['offscreen-document'],
     GET_ZERO_INDEXER_ENABLED: ['extension-page'],
     SET_ZERO_INDEXER_ENABLED: ['extension-page'],
+    GET_NYM_PRIVATE_BROADCAST_ENABLED: ['extension-page', 'offscreen-document'],
+    SET_NYM_PRIVATE_BROADCAST_ENABLED: ['extension-page'],
+    SET_NYM_ROUTE_GROUP: ['extension-page'],
+    GET_NYM_PREWARM_ORIGINS: ['offscreen-document'],
+    NYM_TUNNEL_STATUS: ['offscreen-document'],
     GET_ZERO_INDEXER_NODE_STATUS: ['extension-page'],
     SELECT_ZERO_INDEXER_NODE: ['extension-page'],
     ADD_CUSTOM_ZERO_INDEXER_NODE: ['extension-page'],
@@ -1201,6 +1231,7 @@ const TRUSTED_RUNTIME_CONTEXTS: Readonly<Record<string, readonly OwnExtensionSen
     CONFIRM_RHEA_SWAP_SOLANA: ['extension-page'],
     CANCEL_RHEA_SWAP_SOLANA: ['extension-page'],
     PREPARE_RHEA_SWAP_NEAR: ['extension-page'],
+    READ_RHEA_SWAP_NEAR_NATIVE_HOLD: ['extension-page'],
     CONFIRM_RHEA_SWAP_NEAR: ['extension-page'],
     CANCEL_RHEA_SWAP_NEAR: ['extension-page'],
     RECORD_RHEA_SWAP_SUBMISSION: ['extension-page'],
@@ -1221,6 +1252,7 @@ const TRUSTED_RUNTIME_CONTEXTS: Readonly<Record<string, readonly OwnExtensionSen
     CONFIRM_CONFIDENTIAL_FUNDING: ['extension-page'],
     GET_CONFIDENTIAL_FUNDING: ['extension-page'],
     CHECK_CONFIDENTIAL_FUNDING_SUBMISSION: ['extension-page'],
+    ENSURE_CONFIDENTIAL_DEPOSIT_ORDER_STATUS: ['extension-page'],
     CANCEL_CONFIDENTIAL_FUNDING: ['extension-page'],
     GET_ASSET_MARKET_HISTORY: ['extension-page'],
     GET_ADDITIONAL_RECEIVE_TARGETS: ['extension-page'],
