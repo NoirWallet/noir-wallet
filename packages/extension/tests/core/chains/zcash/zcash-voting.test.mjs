@@ -5,6 +5,7 @@ import {
   advanceVotingBallot,
   createVotingBallot,
   parseVotingDiscovery,
+  parseVotingEligibility,
   validateVotingDecisions
 } from '../../../../src/lib/voting.ts'
 
@@ -111,6 +112,28 @@ test('discovery rejects unknown rejection codes from the worker boundary', () =>
       configFingerprint: 'fingerprint'
     })
   ).toThrow(/rejection code/i)
+})
+
+test('an eligible account can vote when the runtime omits the eligibility reason', () => {
+  const result = {
+    roundId: 'round',
+    eligible: true,
+    snapshotVotingValueZats: '12500000',
+    minimumRequiredZats: '10000000',
+    selectedValueZats: '12500000',
+    votingPower: '12500000',
+    selectedNoteCount: 1,
+    bundleCount: 1,
+    trimmedValueZats: '0'
+  }
+
+  expect(parseVotingEligibility(result)).toEqual({ ...result, reasonCode: null })
+  expect(() => parseVotingEligibility({ ...result, reasonCode: 'UNKNOWN' })).toThrow(
+    /eligibility reason/i
+  )
+  expect(() => parseVotingEligibility({ ...result, eligible: false })).toThrow(
+    /eligibility reason/i
+  )
 })
 
 test('public voting reads reuse only the unlocked active network and account core', async () => {

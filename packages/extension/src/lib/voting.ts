@@ -286,7 +286,7 @@ function parsePhase(value: unknown): VotingRoundPhase {
 
 export function parseVotingEligibility(value: unknown): VotingEligibility {
   const input = record(value, 'voting eligibility')
-  const reason = input.reasonCode
+  const reason = input.eligible === true ? (input.reasonCode ?? null) : input.reasonCode
   if (
     reason !== null &&
     reason !== 'INSUFFICIENT_SNAPSHOT_VALUE' &&
