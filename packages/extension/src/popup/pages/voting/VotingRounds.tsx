@@ -42,7 +42,7 @@ function VotingRoundsContent({ walletId, accountId }: { walletId: string; accoun
 
   const refresh = useCallback<RefreshPollList>(
     async trigger => {
-      console.warn('[Zcash Voting] Poll list refresh started', { trigger })
+      console.warn(`[Zcash Voting] Poll list refresh started trigger=${trigger}`)
       const request = ++sequence.current
       setLoading(true)
       setError(null)

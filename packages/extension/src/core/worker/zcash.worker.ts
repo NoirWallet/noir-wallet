@@ -734,12 +734,18 @@ self.addEventListener('message', async (event: MessageEvent<RPCRequest<any>>) =>
   activeWalletId = (payload as any)?.walletId
   const votingRequest = method.startsWith('voting.')
   const votingStartedAt = debugLogsEnabled && votingRequest ? performance.now() : null
-  let votingStage: 'wasm-init' | 'wallet-queue' | 'credential' | 'session' | 'wasm-call' =
-    'wasm-init'
+  let votingStage:
+    | 'wasm-init'
+    | 'wallet-queue'
+    | 'credential'
+    | 'account-derivation'
+    | 'key-derivation'
+    | 'session'
+    | 'wasm-call' = 'wasm-init'
   const markVotingWasmCall = () => {
     votingStage = 'wasm-call'
     if (votingStartedAt !== null)
-      originalConsole.warn('[Zcash Voting] Worker invoking WASM', { method })
+      originalConsole.warn(`[Zcash Voting] Worker invoking WASM method=${method}`)
   }
   const withVotingSession = <Result>(
     walletId: string,
@@ -752,7 +758,8 @@ self.addEventListener('message', async (event: MessageEvent<RPCRequest<any>>) =>
       markVotingWasmCall()
       return operation(session)
     })
-  if (votingStartedAt !== null) originalConsole.warn('[Zcash Voting] Worker received', { method })
+  if (votingStartedAt !== null)
+    originalConsole.warn(`[Zcash Voting] Worker received method=${method}`)
 
   try {
     // Ensure WASM is initialized for all methods
@@ -1947,6 +1954,7 @@ self.addEventListener('message', async (event: MessageEvent<RPCRequest<any>>) =>
           ) {
             throw new Error('Voting requires the active unlocked wallet credential')
           }
+          votingStage = 'account-derivation'
           const entry = wallets.get(walletId)
           if (!entry) throw new Error(`Wallet not initialized: ${walletId}`)
           const accountIndex = await entry.instance.get_account_hd_index(accountId)
@@ -1957,6 +1965,7 @@ self.addEventListener('message', async (event: MessageEvent<RPCRequest<any>>) =>
           ) {
             throw new Error('Voting Account does not have a valid derivation index')
           }
+          votingStage = 'key-derivation'
           const network = entry.network === 'mainnet' ? 'main' : 'test'
           const usk = mnemonic_to_spending_key(network, credential.mnemonic, '', accountIndex)
           const seedFingerprint = mnemonic_to_seed_fingerprint(credential.mnemonic, '')
@@ -2046,10 +2055,9 @@ self.addEventListener('message', async (event: MessageEvent<RPCRequest<any>>) =>
     }
 
     if (votingStartedAt !== null) {
-      originalConsole.warn('[Zcash Voting] Worker completed', {
-        method,
-        elapsedMs: Math.round(performance.now() - votingStartedAt)
-      })
+      originalConsole.warn(
+        `[Zcash Voting] Worker completed method=${method} elapsedMs=${Math.round(performance.now() - votingStartedAt)}`
+      )
     }
     const response: RPCResponse<any> = { id, method, result }
     if (method === 'wallet.dbToBytes') {
@@ -2067,12 +2075,10 @@ self.addEventListener('message', async (event: MessageEvent<RPCRequest<any>>) =>
   } catch (error) {
     const votingCode = votingRequest ? getVotingErrorCode(error) : undefined
     if (votingStartedAt !== null) {
-      originalConsole.error('[Zcash Voting] Worker failed', {
-        method,
-        stage: votingStage,
-        code: votingCode ?? (error instanceof TimeoutError ? 'TIMEOUT' : 'UNKNOWN'),
-        elapsedMs: Math.round(performance.now() - votingStartedAt)
-      })
+      const code = votingCode ?? (error instanceof TimeoutError ? 'TIMEOUT' : 'UNKNOWN')
+      originalConsole.error(
+        `[Zcash Voting] Worker failed method=${method} stage=${votingStage} code=${code} elapsedMs=${Math.round(performance.now() - votingStartedAt)}`
+      )
     }
     if (votingCode) {
       self.postMessage({ id, method, error: votingCode })

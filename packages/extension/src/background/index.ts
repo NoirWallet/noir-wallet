@@ -3320,7 +3320,7 @@ const handleRuntimeMessage: Parameters<typeof chrome.runtime.onMessage.addListen
     const startedAt = performance.now()
     let stage: 'account-context' | 'sync-idle' | 'wallet-ready' | 'credential' | 'worker' =
       'account-context'
-    console.warn('[Zcash Voting] Background received', { action })
+    console.warn(`[Zcash Voting] Background received action=${action}`)
     void accountContextTransition
       .runActiveOperation(async () => {
         await rehydrateWalletStore()
@@ -3358,11 +3358,11 @@ const handleRuntimeMessage: Parameters<typeof chrome.runtime.onMessage.addListen
           : null
         const markWorkerStage = () => {
           stage = 'worker'
-          console.warn('[Zcash Voting] Background invoking worker', { action })
+          console.warn(`[Zcash Voting] Background dispatching action=${action}`)
         }
         const execute = async () => {
           stage = 'wallet-ready'
-          console.warn('[Zcash Voting] Background checking wallet readiness', { action })
+          console.warn(`[Zcash Voting] Background checking wallet readiness action=${action}`)
           const core = readyReadCore ?? (await prepareWalletCoreForTx(walletId, accountId))
           if (action !== 'submitDelegation') markWorkerStage()
           switch (action) {
@@ -3378,7 +3378,7 @@ const handleRuntimeMessage: Parameters<typeof chrome.runtime.onMessage.addListen
               return core.getVotingRoundProposals(runtimeMessage.roundId as string)
             case 'submitDelegation': {
               stage = 'credential'
-              console.warn('[Zcash Voting] Background checking credential', { action })
+              console.warn(`[Zcash Voting] Background checking credential action=${action}`)
               const binding = await credentialSession.getCredentialBinding(walletId)
               markWorkerStage()
               return core.submitVotingDelegation(runtimeMessage.roundId as string, {
@@ -3408,29 +3408,28 @@ const handleRuntimeMessage: Parameters<typeof chrome.runtime.onMessage.addListen
           return execute()
         }
         stage = 'sync-idle'
-        console.warn('[Zcash Voting] Background waiting for sync idle', { action })
+        console.warn(`[Zcash Voting] Background waiting for sync idle action=${action}`)
         return withTxSyncPause(walletId, execute)
       })
       .then(result => {
-        console.warn('[Zcash Voting] Background completed', {
-          action,
-          elapsedMs: Math.round(performance.now() - startedAt)
-        })
+        console.warn(
+          `[Zcash Voting] Background completed action=${action} elapsedMs=${Math.round(performance.now() - startedAt)}`
+        )
         sendResponse({ success: true, result })
       })
       .catch(error => {
-        console.error('[Zcash Voting] Background failed', {
-          action,
-          stage,
-          code:
+        if (__DEBUG_LOGS__) {
+          const code =
             getVotingErrorCode(error) ??
             (error instanceof WalletSyncNotIdleError
               ? 'SYNC_BUSY'
               : error instanceof TimeoutError
                 ? 'TIMEOUT'
-                : 'UNKNOWN'),
-          elapsedMs: Math.round(performance.now() - startedAt)
-        })
+                : 'UNKNOWN')
+          console.error(
+            `[Zcash Voting] Background failed action=${action} stage=${stage} code=${code} elapsedMs=${Math.round(performance.now() - startedAt)}`
+          )
+        }
         sendResponse({
           success: false,
           error: error instanceof Error ? error.message : 'Zcash voting request failed'

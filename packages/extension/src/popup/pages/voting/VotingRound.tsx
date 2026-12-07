@@ -85,7 +85,7 @@ function VotingRoundContent({
 
   const refresh = useCallback<RefreshRound>(
     async trigger => {
-      console.warn('[Zcash Voting] Round refresh started', { trigger })
+      console.warn(`[Zcash Voting] Round refresh started trigger=${trigger}`)
       const request = ++sequence.current
       const current = () => mounted.current && request === sequence.current
       setLoading(true)
@@ -121,9 +121,9 @@ function VotingRoundContent({
             setProposals(parsed)
           })().catch(cause => {
             if (current()) {
-              console.error('[Zcash Voting] Round proposals failed', {
-                code: getVotingErrorCode(cause) ?? 'UNKNOWN'
-              })
+              console.error(
+                `[Zcash Voting] Round proposals failed code=${getVotingErrorCode(cause) ?? 'UNKNOWN'}`
+              )
               setError(votingErrorMessage(cause))
             }
           }),
@@ -137,14 +137,14 @@ function VotingRoundContent({
               })
             )
             if (current()) {
-              console.warn('[Zcash Voting] Round status checked', { phase: parsed.phase })
+              console.warn(`[Zcash Voting] Round status checked phase=${parsed.phase}`)
               setStatus(parsed)
             }
           })().catch(cause => {
             if (current()) {
-              console.error('[Zcash Voting] Round status failed', {
-                code: getVotingErrorCode(cause) ?? 'UNKNOWN'
-              })
+              console.error(
+                `[Zcash Voting] Round status failed code=${getVotingErrorCode(cause) ?? 'UNKNOWN'}`
+              )
               setStatus(null)
               setError(votingErrorMessage(cause))
             }
@@ -159,17 +159,16 @@ function VotingRoundContent({
               })
             )
             if (current()) {
-              console.warn('[Zcash Voting] Eligibility checked', {
-                eligible: parsed.eligible,
-                reason: parsed.reasonCode
-              })
+              console.warn(
+                `[Zcash Voting] Eligibility checked eligible=${parsed.eligible} reason=${parsed.reasonCode ?? 'none'}`
+              )
               setEligibility(parsed)
             }
           })().catch(cause => {
             if (current()) {
-              console.error('[Zcash Voting] Eligibility check failed', {
-                code: getVotingErrorCode(cause) ?? 'UNKNOWN'
-              })
+              console.error(
+                `[Zcash Voting] Eligibility check failed code=${getVotingErrorCode(cause) ?? 'UNKNOWN'}`
+              )
               setEligibility(null)
               setEligibilityError(votingErrorMessage(cause))
             }
@@ -177,9 +176,9 @@ function VotingRoundContent({
         ])
       } catch (cause) {
         if (current()) {
-          console.error('[Zcash Voting] Round discovery failed', {
-            code: getVotingErrorCode(cause) ?? 'UNKNOWN'
-          })
+          console.error(
+            `[Zcash Voting] Round discovery failed code=${getVotingErrorCode(cause) ?? 'UNKNOWN'}`
+          )
           setError(votingErrorMessage(cause))
           setRound(null)
           setStatus(null)
@@ -220,7 +219,9 @@ function VotingRoundContent({
   const perform = async () => {
     const trigger = recovering ? 'continue' : 'submit'
     const blocked = submitting.current || busy || closed || (!canSubmit && !recovering)
-    console.warn('[Zcash Voting] Vote action', { trigger, phase, blocked })
+    console.warn(
+      `[Zcash Voting] Vote action trigger=${trigger} phase=${phase ?? 'unknown'} blocked=${blocked}`
+    )
     if (blocked) return
     submitting.current = true
     setWorking('Checking vote…')
@@ -237,21 +238,20 @@ function VotingRoundContent({
           if (mounted.current) setWorking(message)
         }
       )
-      console.warn('[Zcash Voting] Vote flow returned', { trigger, phase: next.phase })
+      console.warn(`[Zcash Voting] Vote flow returned trigger=${trigger} phase=${next.phase}`)
       if (mounted.current) setStatus(next)
       if (mounted.current) await refresh('after-submit')
     } catch (cause) {
-      console.error('[Zcash Voting] Vote flow failed', {
-        trigger,
-        code: getVotingErrorCode(cause) ?? 'UNKNOWN'
-      })
+      console.error(
+        `[Zcash Voting] Vote flow failed trigger=${trigger} code=${getVotingErrorCode(cause) ?? 'UNKNOWN'}`
+      )
       if (!mounted.current) return
       const latest = await zcashWalletRuntimeClient
         .voting<unknown>({ ...scope, roundId, action: 'roundStatus' })
         .then(parseVotingRoundStatus)
         .catch(() => null)
       if (mounted.current) {
-        console.warn('[Zcash Voting] Status after vote failure', { phase: latest?.phase })
+        console.warn(`[Zcash Voting] Status after vote failure phase=${latest?.phase ?? 'unknown'}`)
         setStatus(latest)
         if (latest?.phase !== 'shares_confirmed') setError(votingErrorMessage(cause))
       }
