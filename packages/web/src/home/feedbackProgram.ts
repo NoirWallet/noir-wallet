@@ -10,7 +10,8 @@
  */
 
 /** When round 1 opens, as an ISO time with its zone, for example '2026-12-01T16:00:00Z'. */
-export const FIRST_ROUND_START: string | null = null
+// 20:00 Beijing time on Dec 7, 2026; the page shows times in UTC
+export const FIRST_ROUND_START: string | null = '2026-12-07T12:00:00Z'
 
 /** The HackenProof bug bounty, where security issues are reported instead. */
 export const BUG_BOUNTY_URL: string | null = 'https://hackenproof.com/programs/noirwallet'
