@@ -732,12 +732,41 @@ async function initializeWasm() {
 self.addEventListener('message', async (event: MessageEvent<RPCRequest<any>>) => {
   const { id, method, payload } = event.data
   activeWalletId = (payload as any)?.walletId
+  const votingRequest = method.startsWith('voting.')
+  const votingStartedAt = debugLogsEnabled && votingRequest ? performance.now() : null
+  let votingStage:
+    | 'wasm-init'
+    | 'wallet-queue'
+    | 'credential'
+    | 'account-derivation'
+    | 'key-derivation'
+    | 'session'
+    | 'wasm-call' = 'wasm-init'
+  const markVotingWasmCall = () => {
+    votingStage = 'wasm-call'
+    if (votingStartedAt !== null)
+      originalConsole.warn(`[Zcash Voting] Worker invoking WASM method=${method}`)
+  }
+  const withVotingSession = <Result>(
+    walletId: string,
+    accountId: number,
+    operation: (session: WebVotingSession) => Promise<Result>
+  ) =>
+    runForWallet(walletId, async () => {
+      votingStage = 'session'
+      const session = await getVotingSession(walletId, accountId)
+      markVotingWasmCall()
+      return operation(session)
+    })
+  if (votingStartedAt !== null)
+    originalConsole.warn(`[Zcash Voting] Worker received method=${method}`)
 
   try {
     // Ensure WASM is initialized for all methods
     if (!isWasmInitialized) {
       await initializeWasm()
     }
+    if (votingRequest) votingStage = 'wallet-queue'
 
     let result: any
 
@@ -1876,40 +1905,38 @@ self.addEventListener('message', async (event: MessageEvent<RPCRequest<any>>) =>
 
       case 'voting.discoverRounds': {
         const { walletId, accountId } = payload as RPCSchema['voting.discoverRounds']['request']
-        result = await runForWallet(walletId, async () =>
-          (await getVotingSession(walletId, accountId)).discoverRounds()
-        )
+        result = await withVotingSession(walletId, accountId, session => session.discoverRounds())
         break
       }
       case 'voting.checkEligibility': {
         const { walletId, accountId, roundId } =
           payload as RPCSchema['voting.checkEligibility']['request']
-        result = await runForWallet(walletId, async () =>
-          (await getVotingSession(walletId, accountId)).checkEligibility(roundId)
+        result = await withVotingSession(walletId, accountId, session =>
+          session.checkEligibility(roundId)
         )
         break
       }
       case 'voting.roundStatus': {
         const { walletId, accountId, roundId } =
           payload as RPCSchema['voting.roundStatus']['request']
-        result = await runForWallet(walletId, async () =>
-          (await getVotingSession(walletId, accountId)).roundStatus(roundId)
+        result = await withVotingSession(walletId, accountId, session =>
+          session.roundStatus(roundId)
         )
         break
       }
       case 'voting.prepareRound': {
         const { walletId, accountId, roundId } =
           payload as RPCSchema['voting.prepareRound']['request']
-        result = await runForWallet(walletId, async () =>
-          (await getVotingSession(walletId, accountId)).prepareRound(roundId)
+        result = await withVotingSession(walletId, accountId, session =>
+          session.prepareRound(roundId)
         )
         break
       }
       case 'voting.roundProposals': {
         const { walletId, accountId, roundId } =
           payload as RPCSchema['voting.roundProposals']['request']
-        result = await runForWallet(walletId, async () =>
-          (await getVotingSession(walletId, accountId)).roundProposals(roundId)
+        result = await withVotingSession(walletId, accountId, session =>
+          session.roundProposals(roundId)
         )
         break
       }
@@ -1917,6 +1944,7 @@ self.addEventListener('message', async (event: MessageEvent<RPCRequest<any>>) =>
         const { walletId, accountId, roundId, credentialGenerationId, globalUnlockEpoch } =
           payload as RPCSchema['voting.submitDelegation']['request']
         result = await runForWallet(walletId, async () => {
+          votingStage = 'credential'
           const credential = sessionCredentials.get(walletId)
           if (
             !credential ||
@@ -1926,6 +1954,7 @@ self.addEventListener('message', async (event: MessageEvent<RPCRequest<any>>) =>
           ) {
             throw new Error('Voting requires the active unlocked wallet credential')
           }
+          votingStage = 'account-derivation'
           const entry = wallets.get(walletId)
           if (!entry) throw new Error(`Wallet not initialized: ${walletId}`)
           const accountIndex = await entry.instance.get_account_hd_index(accountId)
@@ -1936,13 +1965,15 @@ self.addEventListener('message', async (event: MessageEvent<RPCRequest<any>>) =>
           ) {
             throw new Error('Voting Account does not have a valid derivation index')
           }
+          votingStage = 'key-derivation'
           const network = entry.network === 'mainnet' ? 'main' : 'test'
           const usk = mnemonic_to_spending_key(network, credential.mnemonic, '', accountIndex)
           const seedFingerprint = mnemonic_to_seed_fingerprint(credential.mnemonic, '')
           try {
-            return await (
-              await getVotingSession(walletId, accountId)
-            ).submitDelegation(roundId, usk, seedFingerprint)
+            votingStage = 'session'
+            const session = await getVotingSession(walletId, accountId)
+            markVotingWasmCall()
+            return await session.submitDelegation(roundId, usk, seedFingerprint)
           } finally {
             try {
               usk.free()
@@ -1958,9 +1989,11 @@ self.addEventListener('message', async (event: MessageEvent<RPCRequest<any>>) =>
         const { walletId, accountId, roundId, decisions } =
           payload as RPCSchema['voting.submitBallot']['request']
         result = await runForWallet(walletId, async () => {
+          votingStage = 'session'
           const session = await getVotingSession(walletId, accountId)
           const proposals = await session.roundProposals(roundId)
           const validatedDecisions = validateVotingDecisions(proposals, decisions)
+          markVotingWasmCall()
           return session.submitBallot(roundId, validatedDecisions)
         })
         break
@@ -1968,16 +2001,16 @@ self.addEventListener('message', async (event: MessageEvent<RPCRequest<any>>) =>
       case 'voting.resumeRound': {
         const { walletId, accountId, roundId } =
           payload as RPCSchema['voting.resumeRound']['request']
-        result = await runForWallet(walletId, async () =>
-          (await getVotingSession(walletId, accountId)).resumeRound(roundId)
+        result = await withVotingSession(walletId, accountId, session =>
+          session.resumeRound(roundId)
         )
         break
       }
       case 'voting.clearRound': {
         const { walletId, accountId, roundId } =
           payload as RPCSchema['voting.clearRound']['request']
-        result = await runForWallet(walletId, async () =>
-          (await getVotingSession(walletId, accountId)).clearRound(roundId)
+        result = await withVotingSession(walletId, accountId, session =>
+          session.clearRound(roundId)
         )
         break
       }
@@ -2021,6 +2054,11 @@ self.addEventListener('message', async (event: MessageEvent<RPCRequest<any>>) =>
         throw new Error(`Unknown method: ${method}`)
     }
 
+    if (votingStartedAt !== null) {
+      originalConsole.warn(
+        `[Zcash Voting] Worker completed method=${method} elapsedMs=${Math.round(performance.now() - votingStartedAt)}`
+      )
+    }
     const response: RPCResponse<any> = { id, method, result }
     if (method === 'wallet.dbToBytes') {
       const chunks = result as RPCSchema['wallet.dbToBytes']['response']
@@ -2035,13 +2073,18 @@ self.addEventListener('message', async (event: MessageEvent<RPCRequest<any>>) =>
       self.postMessage(response)
     }
   } catch (error) {
-    const votingCode = method.startsWith('voting.') ? getVotingErrorCode(error) : undefined
+    const votingCode = votingRequest ? getVotingErrorCode(error) : undefined
+    if (votingStartedAt !== null) {
+      const code = votingCode ?? (error instanceof TimeoutError ? 'TIMEOUT' : 'UNKNOWN')
+      originalConsole.error(
+        `[Zcash Voting] Worker failed method=${method} stage=${votingStage} code=${code} elapsedMs=${Math.round(performance.now() - votingStartedAt)}`
+      )
+    }
     if (votingCode) {
-      console.error(`[Worker] ${method} failed: ${votingCode}`)
       self.postMessage({ id, method, error: votingCode })
       return
     }
-    console.error(`[Worker] Error handling ${method}:`, error)
+    if (!votingRequest) console.error(`[Worker] Error handling ${method}:`, error)
     let errorMessage = 'Unknown worker error'
     if (error) {
       if (typeof error === 'string') {
@@ -2060,7 +2103,7 @@ self.addEventListener('message', async (event: MessageEvent<RPCRequest<any>>) =>
         }
       }
     }
-    console.error(`[Worker] Error message extracted: ${errorMessage}`)
+    if (!votingRequest) console.error(`[Worker] Error message extracted: ${errorMessage}`)
     // Send error response
     const response: RPCResponse<any> = {
       id,

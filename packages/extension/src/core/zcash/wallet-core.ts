@@ -516,7 +516,7 @@ export class ZcashWalletCore {
       readonly globalUnlockEpoch: string
     }
   ): Promise<VotingActionResult> {
-    if (!this.isSessionCredentialReady()) throw new Error('Voting requires an unlocked wallet')
+    if (!this.isReady()) throw new Error('Voting requires an unlocked wallet')
     return this.client.submitVotingDelegation({
       accountId: this.requireVotingAccountId(),
       roundId,

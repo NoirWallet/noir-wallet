@@ -16,6 +16,8 @@ import {
 } from '@/lib/voting'
 import type { VotingDiscovery, VotingRoundStatus } from '@/core/worker/types'
 
+type RefreshPollList = (trigger: 'open' | 'refresh' | 'retry') => Promise<void>
+
 export function VotingRounds() {
   const walletId = useWalletStore(state => state.currentWalletId)
   const accountId = useWalletStore(state => state.currentAccountId)
@@ -38,45 +40,49 @@ function VotingRoundsContent({ walletId, accountId }: { walletId: string; accoun
   const [loading, setLoading] = useState(false)
   const sequence = useRef(0)
 
-  const refresh = useCallback(async () => {
-    const request = ++sequence.current
-    setLoading(true)
-    setError(null)
-    try {
-      const raw = await zcashWalletRuntimeClient.voting<unknown>({
-        walletId,
-        accountId,
-        action: 'discoverRounds'
-      })
-      const result = parseVotingDiscovery(raw)
-      if (request !== sequence.current) return
-      setDiscovery(result)
-      const entries = await Promise.all(
-        result.accepted.map(async round => {
-          try {
-            const value = await zcashWalletRuntimeClient.voting<unknown>({
-              walletId,
-              accountId,
-              action: 'roundStatus',
-              roundId: round.roundId
-            })
-            return [round.roundId, parseVotingRoundStatus(value)] as const
-          } catch {
-            return [round.roundId, null] as const
-          }
+  const refresh = useCallback<RefreshPollList>(
+    async trigger => {
+      console.warn(`[Zcash Voting] Poll list refresh started trigger=${trigger}`)
+      const request = ++sequence.current
+      setLoading(true)
+      setError(null)
+      try {
+        const raw = await zcashWalletRuntimeClient.voting<unknown>({
+          walletId,
+          accountId,
+          action: 'discoverRounds'
         })
-      )
-      if (request !== sequence.current) return
-      setStatuses(Object.fromEntries(entries))
-    } catch (cause) {
-      if (request === sequence.current) setError(votingErrorMessage(cause))
-    } finally {
-      if (request === sequence.current) setLoading(false)
-    }
-  }, [walletId, accountId])
+        const result = parseVotingDiscovery(raw)
+        if (request !== sequence.current) return
+        setDiscovery(result)
+        const entries = await Promise.all(
+          result.accepted.map(async round => {
+            try {
+              const value = await zcashWalletRuntimeClient.voting<unknown>({
+                walletId,
+                accountId,
+                action: 'roundStatus',
+                roundId: round.roundId
+              })
+              return [round.roundId, parseVotingRoundStatus(value)] as const
+            } catch {
+              return [round.roundId, null] as const
+            }
+          })
+        )
+        if (request !== sequence.current) return
+        setStatuses(Object.fromEntries(entries))
+      } catch (cause) {
+        if (request === sequence.current) setError(votingErrorMessage(cause))
+      } finally {
+        if (request === sequence.current) setLoading(false)
+      }
+    },
+    [walletId, accountId]
+  )
 
   useEffect(() => {
-    void refresh()
+    void refresh('open')
     return () => {
       sequence.current++
     }
@@ -92,7 +98,7 @@ function VotingRoundsContent({ walletId, accountId }: { walletId: string; accoun
             variant="ghost"
             size="icon"
             aria-label="Refresh voting rounds"
-            onClick={refresh}
+            onClick={() => void refresh('refresh')}
             disabled={loading}
           >
             <Icon
@@ -105,7 +111,9 @@ function VotingRoundsContent({ walletId, accountId }: { walletId: string; accoun
         }
       />
       <div className="page-content space-y-3">
-        {error && <InlineError message={error} onRetry={refresh} retrying={loading} />}
+        {error && (
+          <InlineError message={error} onRetry={() => refresh('retry')} retrying={loading} />
+        )}
         {loading && !discovery && <ListSkeleton rows={3} label="Loading voting rounds" card />}
         {discovery?.accepted.length === 0 && (
           <p className="text-sm text-muted">No voting rounds are available.</p>

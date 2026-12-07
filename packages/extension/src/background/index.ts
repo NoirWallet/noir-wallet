@@ -105,6 +105,7 @@ import { useAccountDataStore } from '@/store/account-data-store'
 import {
   syncScheduler,
   SYNC_KEEPALIVE_ALARM,
+  WalletSyncNotIdleError,
   withSyncPriority,
   withTxSyncPause
 } from './sync-scheduler'
@@ -393,7 +394,7 @@ import {
 import { ChromeSessionSolanaPendingTransferStore } from '@/infrastructure/chains/solana'
 import { ChromeSessionNearPendingTransferStore } from '@/infrastructure/chains/near'
 
-import { validateVotingDecisions } from '@/lib/voting'
+import { getVotingErrorCode, validateVotingDecisions } from '@/lib/voting'
 
 import { BitcoinMultichainDerivationClient } from '@/infrastructure/keyring/multichain/bitcoin-derivation-client'
 import type { NetworkAccountMetadataInput } from '@/infrastructure/keyring/network-account-metadata-coordinator'
@@ -3311,10 +3312,15 @@ const handleRuntimeMessage: Parameters<typeof chrome.runtime.onMessage.addListen
           runtimeMessage.roundId.length > 256 ||
           /[\u0000-\u001f\u007f-\u009f]/.test(runtimeMessage.roundId)))
     ) {
+      console.error('[Zcash Voting] Background rejected malformed request')
       sendResponse({ success: false, error: 'Invalid Zcash voting request' })
       return true
     }
 
+    const startedAt = performance.now()
+    let stage: 'account-context' | 'sync-idle' | 'wallet-ready' | 'credential' | 'worker' =
+      'account-context'
+    console.warn(`[Zcash Voting] Background received action=${action}`)
     void accountContextTransition
       .runActiveOperation(async () => {
         await rehydrateWalletStore()
@@ -3350,8 +3356,15 @@ const handleRuntimeMessage: Parameters<typeof chrome.runtime.onMessage.addListen
         const readyReadCore = readActions.has(action)
           ? backgroundZcashWalletRuntime.getReadyAccountCore(walletId, accountId)
           : null
+        const markWorkerStage = () => {
+          stage = 'worker'
+          console.warn(`[Zcash Voting] Background dispatching action=${action}`)
+        }
         const execute = async () => {
+          stage = 'wallet-ready'
+          console.warn(`[Zcash Voting] Background checking wallet readiness action=${action}`)
           const core = readyReadCore ?? (await prepareWalletCoreForTx(walletId, accountId))
+          if (action !== 'submitDelegation') markWorkerStage()
           switch (action) {
             case 'discoverRounds':
               return core.discoverVotingRounds()
@@ -3364,7 +3377,10 @@ const handleRuntimeMessage: Parameters<typeof chrome.runtime.onMessage.addListen
             case 'roundProposals':
               return core.getVotingRoundProposals(runtimeMessage.roundId as string)
             case 'submitDelegation': {
+              stage = 'credential'
+              console.warn(`[Zcash Voting] Background checking credential action=${action}`)
               const binding = await credentialSession.getCredentialBinding(walletId)
+              markWorkerStage()
               return core.submitVotingDelegation(runtimeMessage.roundId as string, {
                 credentialGenerationId: binding.credentialGenerationId,
                 globalUnlockEpoch: binding.globalUnlockEpoch
@@ -3391,15 +3407,34 @@ const handleRuntimeMessage: Parameters<typeof chrome.runtime.onMessage.addListen
           }
           return execute()
         }
+        stage = 'sync-idle'
+        console.warn(`[Zcash Voting] Background waiting for sync idle action=${action}`)
         return withTxSyncPause(walletId, execute)
       })
-      .then(result => sendResponse({ success: true, result }))
-      .catch(error =>
+      .then(result => {
+        console.warn(
+          `[Zcash Voting] Background completed action=${action} elapsedMs=${Math.round(performance.now() - startedAt)}`
+        )
+        sendResponse({ success: true, result })
+      })
+      .catch(error => {
+        if (__DEBUG_LOGS__) {
+          const code =
+            getVotingErrorCode(error) ??
+            (error instanceof WalletSyncNotIdleError
+              ? 'SYNC_BUSY'
+              : error instanceof TimeoutError
+                ? 'TIMEOUT'
+                : 'UNKNOWN')
+          console.error(
+            `[Zcash Voting] Background failed action=${action} stage=${stage} code=${code} elapsedMs=${Math.round(performance.now() - startedAt)}`
+          )
+        }
         sendResponse({
           success: false,
           error: error instanceof Error ? error.message : 'Zcash voting request failed'
         })
-      )
+      })
     return true
   }
 

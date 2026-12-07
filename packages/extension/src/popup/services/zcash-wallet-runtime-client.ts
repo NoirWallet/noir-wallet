@@ -3,6 +3,7 @@ import type { MnemonicWordCount } from '@/config/wallet'
 import type { AccountNetworkFamily } from '@/core/wallet/account-network-selection'
 import type { SoftwareWalletAddressPreview } from '@/background/software-wallet-provisioning'
 import { getResponseErrorMessage } from '@/lib/errors'
+import { getVotingErrorCode } from '@/lib/voting'
 import type { WalletBackupVerification } from '@/core/wallet/secret-phrase-backup'
 import type { AccountAddresses, FundingSource } from '@/types'
 import type { BirthdayHeightSource } from '@/lib/zcash-birthday'
@@ -574,10 +575,27 @@ export const zcashWalletRuntimeClient = Object.freeze({
           readonly decisions?: readonly BallotDecision[]
         }
   ): Promise<T> {
-    const response = await expectSuccess(
-      { type: 'RUN_ZCASH_VOTING', ...input },
-      'Zcash voting request failed'
-    )
-    return response.result as T
+    const startedAt = performance.now()
+    console.warn(`[Zcash Voting] Request started action=${input.action}`)
+    let stage: 'runtime-message' | 'background-response' = 'runtime-message'
+    try {
+      const response = await send({ type: 'RUN_ZCASH_VOTING', ...input })
+      stage = 'background-response'
+      if (response.success !== true) {
+        throw (
+          decodeZcashPreBroadcastError(response.errorCode) ??
+          new Error(getResponseErrorMessage(response) ?? 'Zcash voting request failed')
+        )
+      }
+      console.warn(
+        `[Zcash Voting] Request completed action=${input.action} elapsedMs=${Math.round(performance.now() - startedAt)}`
+      )
+      return response.result as T
+    } catch (error) {
+      console.error(
+        `[Zcash Voting] Request failed action=${input.action} stage=${stage} code=${getVotingErrorCode(error) ?? 'UNKNOWN'} elapsedMs=${Math.round(performance.now() - startedAt)}`
+      )
+      throw error
+    }
   }
 })
