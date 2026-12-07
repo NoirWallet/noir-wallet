@@ -76,6 +76,7 @@ import { needsUnlock } from '../lib/lock-utils'
 import { transactionMonitor } from './transaction-monitor'
 import { zcashTxMonitor, computeExpiryHeight } from './zcash-tx-monitor'
 import { formatLogError } from '@/lib/log-format'
+import { developmentConsoleErrors } from '@/lib/development-console'
 import { logger } from '@/lib/logger'
 import { syncJobStore } from '@/lib/sync-job-store'
 import { toHardwarePcztError } from '@/core/zcash/hardware-pczt'
@@ -3881,7 +3882,15 @@ const handleRuntimeMessage: Parameters<typeof chrome.runtime.onMessage.addListen
         String(message.message).replace(/^\[Worker\]\s*/, '')
       )
       const consoleMethod = console[message.level as 'log'] || console.log
-      consoleMethod(prefix, workerMessage)
+      const rpcUrl = developmentConsoleErrors && message.level === 'error' ? message.rpcUrl : null
+      const consoleMessage =
+        typeof rpcUrl === 'string'
+          ? workerMessage.replace(
+              'Lightwalletd RPC failed url=[URL] rpc=',
+              () => `Lightwalletd RPC failed url=${rpcUrl} rpc=`
+            )
+          : workerMessage
+      consoleMethod(prefix, consoleMessage)
     }
     return false
   }

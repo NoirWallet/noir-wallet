@@ -948,8 +948,16 @@ const setupLogForwarding = () => {
 
   worker.addEventListener('message', event => {
     if (event.data?.type === 'WORKER_LOG') {
-      const { level, message, walletId } = event.data
-      chrome.runtime.sendMessage({ type: 'WORKER_LOG', level, message, walletId }).catch(() => {})
+      const { level, message, walletId, rpcUrl } = event.data
+      chrome.runtime
+        .sendMessage({
+          type: 'WORKER_LOG',
+          level,
+          message,
+          walletId,
+          ...(rpcUrl ? { rpcUrl } : {})
+        })
+        .catch(() => {})
     }
   })
 
