@@ -2,6 +2,11 @@
 
 All notable user-facing changes to Noir Wallet are documented in this file.
 
+## [2.1.5]
+
+- Submit Zcash votes directly from the poll and resume saved ballots after an interruption.
+- Zcash sync uses an updated compact-block CDN for historical blocks.
+
 ## [2.1.4]
 
 - Zcash sync gives priority to account switching and sending, then resumes from saved progress.
