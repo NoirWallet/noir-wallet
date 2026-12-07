@@ -28,19 +28,11 @@ const Campaign = lazy(() => import('./Campaign'))
 
 /**
  * The site header. Other pages (FeedbackRewards.tsx) pass base="/", so the brand and the section
- * links lead back to the home page; data pages pass plain to set the links in the body typeface.
+ * links lead back to the home page.
  */
-export function SiteHeader({
-  inert = false,
-  base = '',
-  plain = false
-}: {
-  inert?: boolean
-  base?: '' | '/'
-  plain?: boolean
-}) {
+export function SiteHeader({ inert = false, base = '' }: { inert?: boolean; base?: '' | '/' }) {
   return (
-    <header className={plain ? 'site-head is-plain' : 'site-head'} inert={inert}>
+    <header className="site-head" inert={inert}>
       <div className="wrap-head">
         <a
           className="brand"
