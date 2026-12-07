@@ -47,6 +47,18 @@ const VOTING_ERROR_CODES: readonly VotingErrorCode[] = [
   'RECOVERY_CONFLICT'
 ]
 
+function isVotingErrorCode(value: string): value is VotingErrorCode {
+  return VOTING_ERROR_CODES.some(code => code === value)
+}
+
+export function getVotingErrorCode(error: unknown): VotingErrorCode | undefined {
+  if (error instanceof Error && isVotingErrorCode(error.name)) return error.name
+  const message = error instanceof Error ? error.message : error
+  if (typeof message !== 'string') return undefined
+  const code = message.split(':', 1)[0]
+  return isVotingErrorCode(code) ? code : undefined
+}
+
 function record(value: unknown, label: string): Record<string, unknown> {
   if (typeof value !== 'object' || value === null || Array.isArray(value)) {
     throw new Error(`Invalid ${label}`)
@@ -125,7 +137,7 @@ export function votingStatusLabel(status: VotingRoundStatus): string {
     eligible: 'Ready to vote',
     round_prepared: 'Voting power prepared',
     delegation_pending: 'Registering voting power',
-    delegation_confirmed: 'Ready to submit vote',
+    delegation_confirmed: hasSavedVotingBallot(status) ? 'Vote saved' : 'Ready to submit vote',
     vote_pending: 'Confirming vote',
     vote_confirmed: 'Finishing vote',
     shares_confirmed: status.totalVotes > 0 ? 'Vote confirmed' : 'No votes submitted',
@@ -138,10 +150,12 @@ export function votingStatusLabel(status: VotingRoundStatus): string {
 
 export function votingErrorMessage(error: unknown): string {
   const raw = error instanceof Error ? error.message : String(error)
-  const code = raw.split(':', 1)[0]
-  const messages: Record<string, string> = {
+  const code = getVotingErrorCode(error)
+  if (raw.split(':', 1)[0] === 'SYNC_BUSY') {
+    return 'Zcash is syncing. Try again when sync finishes.'
+  }
+  const messages: Record<VotingErrorCode, string> = {
     WALLET_NOT_SYNCED: 'Zcash sync must finish before this vote can continue.',
-    SYNC_BUSY: 'Zcash is syncing. Try again when sync finishes.',
     NOT_ELIGIBLE: 'This account is not eligible for the round.',
     ROUND_EXPIRED: 'This voting round has ended.',
     NETWORK_MISMATCH: 'This round belongs to a different Zcash network.',
@@ -150,12 +164,20 @@ export function votingErrorMessage(error: unknown): string {
     ROUND_UNAUTHENTICATED: 'This voting round failed its authenticity check.',
     OPERATION_IN_PROGRESS: 'A voting operation is already in progress.',
     SUBMISSION_UNKNOWN: 'Submission status is unknown. Resume the round to check it.',
-    PERSISTENCE_FAILED: 'Voting recovery state could not be saved. Reload the wallet.'
+    SUBMISSION_REJECTED: 'The voting server rejected the submission.',
+    PIR_SNAPSHOT_MISMATCH: 'The voting snapshot could not be verified. Try again later.',
+    PROOF_FAILED: 'The voting proof could not be prepared. Try again.',
+    PERSISTENCE_FAILED: 'Voting recovery state could not be saved. Reload the wallet.',
+    RECOVERY_CONFLICT: 'The saved voting state could not be verified.'
   }
-  return messages[code] ?? 'Voting could not continue. Please try again.'
+  return code ? messages[code] : 'Voting could not continue. Please try again.'
 }
 
 export type VotingChoices = Readonly<Record<number, number | 'skip' | undefined>>
+
+export function hasSavedVotingBallot(status: VotingRoundStatus): boolean {
+  return status.totalVotes > 0
+}
 
 type VotingSubmissionRequest = {
   action: 'roundStatus' | 'prepareRound' | 'submitDelegation' | 'submitBallot' | 'resumeRound'
@@ -173,6 +195,7 @@ export async function advanceVotingBallot(
   let status = parseVotingRoundStatus(await request({ action: 'roundStatus', roundId }))
   for (let step = 0; step < 3; step++) {
     const phase = status.phase
+    const savedBallot = hasSavedVotingBallot(status)
     if (['shares_confirmed', 'expired', 'not_eligible', 'round_rejected'].includes(phase)) break
     if (
       [
@@ -182,7 +205,8 @@ export async function advanceVotingBallot(
         'round_prepared',
         'delegation_confirmed'
       ].includes(phase) &&
-      !decisions
+      !decisions &&
+      !savedBallot
     )
       break
     if (['uninitialized', 'config_authenticated', 'eligible'].includes(phase)) {
@@ -193,7 +217,7 @@ export async function advanceVotingBallot(
         phase === 'round_prepared' ||
         (phase === 'delegation_pending' && status.nextAction === 'submit_delegation')
           ? 'submitDelegation'
-          : phase === 'delegation_confirmed'
+          : phase === 'delegation_confirmed' && !savedBallot
             ? 'submitBallot'
             : 'resumeRound'
       onProgress(
@@ -261,12 +285,12 @@ export function parseVotingDiscovery(value: unknown): VotingDiscovery {
   const rejected = input.rejected.map(item => {
     const round = record(item, 'rejected voting round')
     const code = requiredString(round.code, 'voting rejection code')
-    if (!VOTING_ERROR_CODES.includes(code as VotingErrorCode)) {
+    if (!isVotingErrorCode(code)) {
       throw new Error('Invalid voting rejection code')
     }
     return {
       roundId: requiredString(round.roundId, 'round ID'),
-      code: code as VotingErrorCode,
+      code,
       message: requiredString(round.message, 'voting rejection message')
     }
   })
@@ -286,7 +310,7 @@ function parsePhase(value: unknown): VotingRoundPhase {
 
 export function parseVotingEligibility(value: unknown): VotingEligibility {
   const input = record(value, 'voting eligibility')
-  const reason = input.reasonCode
+  const reason = input.eligible === true ? (input.reasonCode ?? null) : input.reasonCode
   if (
     reason !== null &&
     reason !== 'INSUFFICIENT_SNAPSHOT_VALUE' &&

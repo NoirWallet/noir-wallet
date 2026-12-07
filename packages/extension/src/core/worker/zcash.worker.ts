@@ -64,7 +64,7 @@ import { serializeDiagnosticArgs } from '../../lib/diagnostic-log'
 import { developmentConsoleErrors } from '../../lib/development-console'
 import { traceDebugStage } from '../../lib/debug-performance'
 import { loadVotingState, saveVotingState } from '../../lib/indexed-db'
-import { validateVotingDecisions } from '../../lib/voting'
+import { getVotingErrorCode, validateVotingDecisions } from '../../lib/voting'
 import { assertRheaSwapSubmissionDeadline } from '../services/rhea-swap/rhea-swap-quote-validity'
 import { WalletOperationQueue } from './wallet-operation-queue'
 
@@ -2028,6 +2028,12 @@ self.addEventListener('message', async (event: MessageEvent<RPCRequest<any>>) =>
       self.postMessage(response)
     }
   } catch (error) {
+    const votingCode = method.startsWith('voting.') ? getVotingErrorCode(error) : undefined
+    if (votingCode) {
+      console.error(`[Worker] ${method} failed: ${votingCode}`)
+      self.postMessage({ id, method, error: votingCode })
+      return
+    }
     console.error(`[Worker] Error handling ${method}:`, error)
     let errorMessage = 'Unknown worker error'
     if (error) {
