@@ -251,11 +251,17 @@ async function getVotingSession(walletId: string, accountId: number): Promise<We
 
   const storageKey = `${walletEntry.network}_${walletId}_${accountId}`
   const persisted = await loadVotingState(storageKey)
+  const revisionOffset = BigInt(persisted?.revision ?? '0')
+  let previousRevision = persisted?.revision
   const session = new WebVotingSession(
     walletEntry.instance,
     accountId,
     persisted?.bytes ?? null,
-    (bytes, revision) => saveVotingState(storageKey, bytes, revision)
+    async (bytes, revision) => {
+      const nextRevision = revisionOffset + revision
+      await saveVotingState(storageKey, bytes, nextRevision, previousRevision)
+      previousRevision = nextRevision.toString()
+    }
   )
   votingSessions.set(key, session)
   return session
