@@ -2,53 +2,46 @@
 import type { Category, Curve, Mitigation, RiskClass, Stance, Tech } from './types'
 
 export interface RiskStyle {
-  /** The chart's and the list's short name */
+  /** The class table's and the list's short name */
   readonly label: string
-  /** The overview's and the chart centre's name */
-  readonly title: string
   readonly color: string
-  /** One line on what the class means */
+  /** One line on what the class means, shown on hover */
   readonly note: string
 }
 
 export const RISKS: Readonly<Record<RiskClass, RiskStyle>> = {
   bn254: {
     label: 'BN254',
-    title: 'BN254 Exposure',
     color: '#DC4545',
     note: 'Relies on BN254, which has a public security warning.'
   },
   'bls12-381': {
     label: 'BLS12-381',
-    title: 'BLS12-381 Exposure',
     color: '#E8B72D',
     note: 'Relies on BLS12-381: a security concern, not a known break.'
   },
   review: {
-    label: 'Under Review',
-    title: 'Under Review',
-    color: '#9299A6',
+    label: 'Under review',
+    color: '#7A7E86',
     note: 'The dependency or the real exposure is not confirmed yet.'
   },
   frozen: {
-    label: 'Frozen / Historical',
-    title: 'Frozen / Historical',
-    color: '#64748B',
+    label: 'Frozen or historical',
+    color: '#4A4D53',
     note: 'Frozen funds, or a dependency only in the past.'
   },
   other: {
-    label: 'Other Cryptography',
-    title: 'Other Cryptography',
-    color: '#32A886',
+    label: 'Other cryptography',
+    color: '#2E3034',
     note: 'Assessed: neither curve found. Other risks may still exist.'
   }
 }
 
 export const CATEGORY_LABELS: Readonly<Record<Category, string>> = {
-  token: 'Privacy Token',
-  pool: 'Shielded Pool',
+  token: 'Privacy token',
+  pool: 'Shielded pool',
   defi: 'Privacy DeFi',
-  network: 'Privacy Network'
+  network: 'Privacy network'
 }
 
 export const CURVE_LABELS: Readonly<Record<Curve, string>> = {
@@ -63,31 +56,31 @@ export const CURVE_LABELS: Readonly<Record<Curve, string>> = {
 }
 
 export const TECH_LABELS: Readonly<Record<Tech, string>> = {
-  zk: 'Zero-Knowledge Proof',
-  'ring-signature': 'Ring Signature',
+  zk: 'Zero-knowledge proof',
+  'ring-signature': 'Ring signature',
   tee: 'TEE',
   fhe: 'FHE',
   mpc: 'MPC',
   coinjoin: 'CoinJoin',
   mimblewimble: 'Mimblewimble',
-  'stealth-address': 'Stealth Address'
+  'stealth-address': 'Stealth address'
 }
 
 export interface MitigationStyle {
   readonly label: string
   readonly color: string
-  /** One line on what the status means */
+  /** One line on what the status means, shown on hover */
   readonly note: string
 }
 
 export const MITIGATIONS_SHOWN: Readonly<Record<Mitigation, MitigationStyle>> = {
   'migration-required': {
-    label: 'Migration Required',
+    label: 'Migration required',
     color: '#DC4545',
     note: 'Cannot be upgraded or is closing: users have to withdraw.'
   },
   'no-response': {
-    label: 'No Response',
+    label: 'No response',
     color: '#7A7F88',
     note: 'Relies on the curve and the team has said nothing in public.'
   },
@@ -97,17 +90,17 @@ export const MITIGATIONS_SHOWN: Readonly<Record<Mitigation, MitigationStyle>> = 
     note: 'The team has spoken; nothing else stops a forged proof yet.'
   },
   'upgrade-planned': {
-    label: 'Upgrade Planned',
+    label: 'Upgrade planned',
     color: '#E8B72D',
     note: 'An upgrade path is named, without code or a date.'
   },
   'upgrade-in-progress': {
-    label: 'Upgrade In Progress',
+    label: 'Upgrade in progress',
     color: '#4DA3FF',
     note: 'The replacement is being built or rolled out.'
   },
   'partially-mitigated': {
-    label: 'Partially Mitigated',
+    label: 'Partially mitigated',
     color: '#7CD4B0',
     note: 'A second check stops a forged proof from moving funds on its own.'
   },

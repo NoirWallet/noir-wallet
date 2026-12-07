@@ -4,22 +4,14 @@
  * comes first; the BN254 warning and its timeline sit at the bottom. The classification is the
  * registry (privacy/registry.ts); the figures come from the privacy-data Worker at /api/privacy,
  * and the snapshot saved with the site (privacy/snapshot.ts) stands in until it answers, or where
- * it cannot (branch previews). The chart, the overview's risk figures, the legend and the list
- * share one filter state, which the address keeps (?risk=bn254…) so a filtered view can be shared;
- * the rankings open their entry in the list.
+ * it cannot (branch previews). The class table and the list share one filter state, which the
+ * address keeps (?risk=bn254…) so a filtered view can be shared; the fix-progress rows open their
+ * entry in the list.
  */
 import './privacy-dashboard.css'
-import {
-  useEffect,
-  useMemo,
-  useRef,
-  useState,
-  type CSSProperties,
-  type PointerEvent,
-  type RefObject
-} from 'react'
+import { useEffect, useMemo, useRef, useState, type RefObject } from 'react'
 import { PRIVACY } from '../seo'
-import { prefersReducedMotion, useReveals, useSpotlight } from './motion'
+import { prefersReducedMotion, useReveals } from './motion'
 import {
   buildDataset,
   chainsOf,
@@ -67,7 +59,6 @@ import {
   TECHS,
   type Entry,
   type MarketDocument,
-  type Mitigation,
   type Post,
   type RiskClass,
   type Stance
@@ -85,11 +76,7 @@ const REFRESH_MS = 5 * 60_000
 const FIRST_ROWS = 20
 /** Entries in the fix-progress holdings chart */
 const HOLDING_BARS = 10
-/** Posts the official-posts section shows before "Show all" */
-const FIRST_POSTS = 6
 const NAMES: ReadonlyMap<string, string> = new Map(REGISTRY.map(entry => [entry.id, entry.name]))
-
-type Color = CSSProperties & { '--c'?: string; '--h'?: string }
 
 /** The Worker's figures when it answers, otherwise the snapshot saved with the site */
 function useMarket(): MarketDocument {
@@ -148,24 +135,9 @@ function shareOf(dataset: Dataset, value: number): number | null {
   return dataset.total > 0 ? value / dataset.total : null
 }
 
-const HUES = ['#2b3a55', '#3a2b55', '#553a2b', '#2b5546', '#4a2b2b', '#2b4a4a', '#45452b']
-
-function Logo({ name }: { name: string }) {
-  const letter = name.replace(/^(The |Zcash — |Pirate Chain — )/, '').slice(0, 1)
-  const hue = HUES[[...name].reduce((sum, char) => sum + char.charCodeAt(0), 0) % HUES.length]
-  return (
-    <span className="pd-logo" style={{ '--h': hue } as Color} aria-hidden="true">
-      {letter}
-    </span>
-  )
-}
-
-function RiskPill({ risk }: { risk: RiskClass }) {
-  return (
-    <span className="pd-risk" style={{ '--c': RISKS[risk].color } as Color}>
-      {RISKS[risk].label}
-    </span>
-  )
+/** Risk text colour: only the two curves under a warning stand out; every other class is plain */
+function riskTone(risk: RiskClass): string {
+  return risk === 'bn254' ? 'is-bn254' : risk === 'bls12-381' ? 'is-bls' : 'is-plain'
 }
 
 function Change({ value }: { value: number | null }) {
@@ -173,33 +145,19 @@ function Change({ value }: { value: number | null }) {
   return <span className={tone}>{formatChange(value)}</span>
 }
 
-function MitigationPill({ status }: { status: Mitigation }) {
-  return (
-    <span className="pd-status" style={{ '--c': MITIGATIONS_SHOWN[status].color } as Color}>
-      {MITIGATIONS_SHOWN[status].label}
-    </span>
-  )
-}
-
-/** The page's own title, kept to a line: the data comes first */
 function PageTitle({ dataset, now }: { dataset: Dataset; now: number }) {
   return (
     <section className="wrap-n pd-title" aria-labelledby="pd-title">
-      <div>
-        <p className="eyebrow">Privacy Dashboard</p>
-        <h1 id="pd-title">
-          BN254 Security Monitor for <span className="pd-nb">Privacy Assets</span>
-        </h1>
-      </div>
-      <a className="pd-flag" href="#bn254-warning">
-        <i aria-hidden="true" />
-        BN254 security warning · {formatDay(ADVISORY.date)}
-        <span>
-          Details <span aria-hidden="true">↓</span>
-        </span>
-      </a>
+      <p className="eyebrow">Privacy Dashboard</p>
+      <h1 id="pd-title">
+        BN254 Security Monitor for <span className="pd-nb">Privacy Assets</span>
+      </h1>
+      <p className="pd-alert">
+        On {formatDay(ADVISORY.date)} the {ADVISORY.publisher} said BN254 should be treated as
+        insecure. <a href="#bn254-warning">What it said</a>
+      </p>
       <p className="pd-updated">
-        {dataset.stale ? <span className="pd-stale">Stale data</span> : null}
+        {dataset.stale ? <span className="pd-stale">Stale data · </span> : null}
         {dataset.updatedAt
           ? `Updated ${formatAgo(dataset.updatedAt, now).replace(/^Just now$/, 'just now')}`
           : 'No figures yet'}{' '}
@@ -209,191 +167,190 @@ function PageTitle({ dataset, now }: { dataset: Dataset; now: number }) {
   )
 }
 
+/** The headline figures, the share of each class as one bar, and the classes, which filter the list */
+function Exposure({
+  dataset,
+  risk,
+  onPick
+}: {
+  dataset: Dataset
+  risk: RiskClass | 'all'
+  onPick: (risk: RiskClass) => void
+}) {
+  const bn254 = segmentOf(dataset, 'bn254')
+  const describe = dataset.segments
+    .map(
+      s => `${RISKS[s.risk].label} ${formatUsd(s.value)}, ${formatShare(shareOf(dataset, s.value))}`
+    )
+    .join('; ')
+  return (
+    <section className="wrap-n pd-exposure" aria-label="Exposure">
+      <div className="pd-figures">
+        <div>
+          <p className="pd-k">Total private value</p>
+          <p className="pd-v">{formatUsd(dataset.total)}</p>
+        </div>
+        <div>
+          <p className="pd-k">On BN254</p>
+          <p className="pd-v is-bn254">{formatUsd(bn254.value)}</p>
+          <p className="pd-s">
+            {formatShare(shareOf(dataset, bn254.value))} of the total, {projects(bn254.count)}
+          </p>
+        </div>
+      </div>
+      <div className="pd-bar" role="img" aria-label={`Private value by class: ${describe}`}>
+        {dataset.segments.map(segment =>
+          segment.value > 0 ? (
+            <span
+              key={segment.risk}
+              className={risk !== 'all' && risk !== segment.risk ? 'is-dim' : undefined}
+              style={{ flexGrow: segment.value, background: RISKS[segment.risk].color }}
+            />
+          ) : null
+        )}
+      </div>
+      <table className="pd-classes">
+        <thead>
+          <tr>
+            <th scope="col">Class</th>
+            <th scope="col" className="pd-num">
+              Entries
+            </th>
+            <th scope="col" className="pd-num">
+              Value
+            </th>
+            <th scope="col" className="pd-num">
+              Share
+            </th>
+          </tr>
+        </thead>
+        <tbody>
+          {dataset.segments.map(segment => (
+            <tr key={segment.risk} className={risk === segment.risk ? 'is-on' : undefined}>
+              <th scope="row">
+                <button
+                  type="button"
+                  className={riskTone(segment.risk)}
+                  aria-pressed={risk === segment.risk}
+                  title={RISKS[segment.risk].note}
+                  onClick={() => onPick(segment.risk)}
+                >
+                  {RISKS[segment.risk].label}
+                </button>
+              </th>
+              <td className="pd-num">{segment.count}</td>
+              <td className="pd-num">{formatUsd(segment.value)}</td>
+              <td className="pd-num">{formatShare(shareOf(dataset, segment.value))}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </section>
+  )
+}
+
 function FixProgressSection({
   progress,
-  onOpen
+  onOpen,
+  onShowAll
 }: {
   progress: FixProgress
   onOpen: (id: string) => void
+  onShowAll: () => void
 }) {
   const bars = progress.rows.filter(row => row.counted).slice(0, HOLDING_BARS)
   const largest = Math.max(1, ...bars.map(row => row.value ?? 0))
   const filled = progress.counts.filter(item => item.count > 0)
   return (
-    <section className="wrap-n pd-fix" aria-labelledby="pd-fix-title">
-      <header className="pd-head">
-        <div>
-          <h2 id="pd-fix-title" className="pd-h2">
-            Fix Progress
-          </h2>
-          <p className="pd-sub">
-            <b>{progress.rows.length}</b> entries rely on BN254, holding{' '}
-            <b>{formatUsd(progress.value)}</b>.{' '}
-            {progress.resolved === 0
-              ? 'None has moved off it yet.'
-              : `${projects(progress.resolved)} no longer rely on it.`}
-          </p>
-        </div>
-      </header>
-      <div className="pd-fix-grid">
-        <div className="pd-panel pd-card">
-          <p className="pd-k">Entries by fix status</p>
-          <div
-            className="pd-stack"
-            role="img"
-            aria-label={filled
-              .map(item => `${MITIGATIONS_SHOWN[item.status].label}: ${item.count}`)
-              .join(', ')}
-          >
-            {filled.map(item => (
-              <span
-                key={item.status}
-                style={{ flexGrow: item.count, background: MITIGATIONS_SHOWN[item.status].color }}
-              />
-            ))}
-          </div>
-          <ul className="pd-fix-legend">
-            {progress.counts.map(item => (
-              <li key={item.status} className={item.count === 0 ? 'is-zero' : undefined}>
-                <i
-                  style={{ background: MITIGATIONS_SHOWN[item.status].color }}
-                  aria-hidden="true"
-                />
-                <span>
-                  <b>{MITIGATIONS_SHOWN[item.status].label}</b>
-                  <small>{MITIGATIONS_SHOWN[item.status].note}</small>
-                </span>
-                <em>{item.count}</em>
-              </li>
-            ))}
-          </ul>
-        </div>
-        <div className="pd-panel pd-card">
-          <p className="pd-k">What they hold, colored by fix status</p>
-          <ul className="pd-holdings">
-            {bars.map(row => (
-              <li key={row.entry.id}>
-                <button type="button" onClick={() => onOpen(row.entry.id)}>
-                  <span className="pd-hold-name">{row.entry.name}</span>
-                  <span className="pd-hold-track" aria-hidden="true">
-                    <span
-                      style={{
-                        width: `${Math.max(((row.value ?? 0) / largest) * 100, 0.6)}%`,
-                        background: MITIGATIONS_SHOWN[mitigationOf(row.entry)].color
-                      }}
-                    />
-                  </span>
-                  <b>{formatUsd(row.value)}</b>
-                  <span className="sr-only">
-                    , {MITIGATIONS_SHOWN[mitigationOf(row.entry)].label}
-                  </span>
-                </button>
-              </li>
-            ))}
-          </ul>
-          <p className="pd-foot">
-            What a forged proof could reach in the worst case, before any second check.
-          </p>
-        </div>
-      </div>
-    </section>
-  )
-}
-
-function NotAffected({ dataset, onOpen }: { dataset: Dataset; onOpen: (id: string) => void }) {
-  const rows = dataset.rows.filter(
-    row => row.entry.risk === 'other' || row.entry.mitigation === 'resolved'
-  )
-  if (rows.length === 0) return null
-  return (
-    <section className="wrap-n pd-clear" aria-labelledby="pd-clear-title">
-      <header className="pd-head">
-        <div>
-          <h2 id="pd-clear-title" className="pd-h2">
-            Not Affected or Fixed
-          </h2>
-          <p className="pd-sub">
-            {rows.length} entries checked: neither BN254 nor BLS12-381 secures their funds. Other
-            risks may still exist.
-          </p>
-        </div>
-      </header>
-      <ul className="pd-clear-grid">
-        {rows.map(row => (
-          <li key={row.entry.id}>
-            <button type="button" onClick={() => onOpen(row.entry.id)}>
-              <span>
-                <b>{row.entry.name}</b>
-                <small>{row.entry.proofSystem ?? '—'}</small>
-              </span>
-              <em>{row.value === null ? 'N/A' : formatUsd(row.value)}</em>
-            </button>
+    <section className="wrap-n pd-sec pd-fix" aria-labelledby="pd-fix-title">
+      <h2 id="pd-fix-title" className="pd-h2">
+        Fix progress
+      </h2>
+      <p className="pd-sub">
+        {progress.rows.length} entries rely on BN254, holding {formatUsd(progress.value)}.{' '}
+        {progress.resolved === 0
+          ? 'None has moved off it yet.'
+          : `${projects(progress.resolved)} no longer rely on it.`}
+      </p>
+      <ul className="pd-counts">
+        {filled.map(item => (
+          <li key={item.status} title={MITIGATIONS_SHOWN[item.status].note}>
+            <b>{item.count}</b> {MITIGATIONS_SHOWN[item.status].label.toLowerCase()}
           </li>
         ))}
       </ul>
+      <table className="pd-holdings">
+        <thead>
+          <tr>
+            <th scope="col">Project</th>
+            <th scope="col" className="pd-num" colSpan={2}>
+              Funds behind a BN254 proof
+            </th>
+            <th scope="col">Status</th>
+          </tr>
+        </thead>
+        <tbody>
+          {bars.map(row => {
+            const status = mitigationOf(row.entry)
+            return (
+              <tr key={row.entry.id}>
+                <th scope="row">
+                  <button type="button" onClick={() => onOpen(row.entry.id)}>
+                    {row.entry.name}
+                  </button>
+                </th>
+                <td className="pd-hold-track" aria-hidden="true">
+                  <span
+                    style={{ width: `${Math.max(((row.value ?? 0) / largest) * 100, 0.6)}%` }}
+                  />
+                </td>
+                <td className="pd-num">{formatUsd(row.value)}</td>
+                <td
+                  className={status === 'migration-required' ? 'is-bn254' : 'is-plain'}
+                  title={MITIGATIONS_SHOWN[status].note}
+                >
+                  {MITIGATIONS_SHOWN[status].label}
+                </td>
+              </tr>
+            )
+          })}
+        </tbody>
+      </table>
+      {progress.rows.length > bars.length ? (
+        <button type="button" className="pd-link" onClick={onShowAll}>
+          All {progress.rows.length} in the list
+        </button>
+      ) : null}
     </section>
   )
 }
 
 /** The warning itself and how tracked projects answered that day, at the bottom of the page */
-function Bn254Warning({ dataset }: { dataset: Dataset }) {
-  const bn254 = segmentOf(dataset, 'bn254')
-  const largest = dataset.rows.filter(row => row.entry.risk === 'bn254' && row.counted).slice(0, 2)
+function Bn254Warning() {
   return (
-    <section id="bn254-warning" className="wrap-n pd-warning" aria-labelledby="pd-warning-title">
-      <header className="pd-head">
-        <div>
-          <h2 id="pd-warning-title" className="pd-h2">
-            About the BN254 Warning
-          </h2>
-          <p className="pd-sub">
-            What the Ethereum Foundation said, and how tracked projects answered on the day.
-          </p>
-        </div>
-      </header>
+    <section
+      id="bn254-warning"
+      className="wrap-n pd-sec pd-warning"
+      aria-labelledby="pd-warning-title"
+    >
+      <h2 id="pd-warning-title" className="pd-h2">
+        The BN254 warning
+      </h2>
       <div className="pd-warning-grid">
-        <aside className="pd-panel pd-advisory spot" aria-labelledby="pd-advisory">
-          <p className="pd-label">
-            <i aria-hidden="true" />
-            Security warning
-          </p>
-          <p className="pd-advisory-curve" id="pd-advisory">
-            BN254
-          </p>
+        <div className="pd-advisory">
           <p className="pd-advisory-meta">
-            {ADVISORY.publisher} · <time dateTime={ADVISORY.date}>{formatDay(ADVISORY.date)}</time>
+            {ADVISORY.publisher}, <time dateTime={ADVISORY.date}>{formatDay(ADVISORY.date)}</time>
           </p>
-          <p className="pd-advisory-text">
+          <blockquote>
             BN254 is now to be treated as insecure, even against attackers without quantum
             computers. Ethereum itself, and ETH and tokens in ordinary wallets, are not affected.
-          </p>
-          <ul>
-            <li>
-              {bn254.count} tracked {bn254.count === 1 ? 'project relies' : 'projects rely'} on
-              BN254
-            </li>
-            <li>
-              {formatUsd(bn254.value)} held, {formatShare(shareOf(dataset, bn254.value))} of the
-              total
-            </li>
-            {largest.length > 0 ? (
-              <li>
-                Largest:{' '}
-                {largest.map(row => `${row.entry.name} (${formatUsd(row.value)})`).join(' and ')}
-              </li>
-            ) : null}
-          </ul>
-          <a
-            className="pd-advisory-link"
-            href={ADVISORY.url}
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            Read the advisory <span aria-hidden="true">↗</span>
+          </blockquote>
+          <a href={ADVISORY.url} target="_blank" rel="noopener noreferrer">
+            Read the advisory
           </a>
-        </aside>
-        <div className="pd-panel pd-card">
-          <p className="pd-k">Dec 6, 2026 · times in UTC</p>
+        </div>
+        <div>
+          <p className="pd-k">That day, times in UTC</p>
           <ol className="pd-timeline">
             {TIMELINE.map(item => (
               <li key={item.url}>
@@ -402,232 +359,13 @@ function Bn254Warning({ dataset }: { dataset: Dataset }) {
                   <b>{item.who}</b>
                   {item.what}{' '}
                   <a href={item.url} target="_blank" rel="noopener noreferrer">
-                    Source <span aria-hidden="true">↗</span>
+                    Source
                   </a>
                 </span>
               </li>
             ))}
           </ol>
         </div>
-      </div>
-    </section>
-  )
-}
-
-function Overview({
-  dataset,
-  now,
-  risk,
-  onShow
-}: {
-  dataset: Dataset
-  now: number
-  risk: RiskClass | 'all'
-  onShow: (risk: RiskClass) => void
-}) {
-  const bn254 = segmentOf(dataset, 'bn254')
-  return (
-    <section className="wrap-n pd-tiles" aria-label="Overview">
-      <div className="pd-tile pd-tile-total">
-        <p className="pd-k">Total Privacy Asset Value</p>
-        <p className="pd-v">{formatUsd(dataset.total)}</p>
-        <p className="pd-s">Privacy coins at full market cap, plus privacy DeFi, counted once</p>
-      </div>
-      <button
-        type="button"
-        className={`pd-tile pd-tile-risk${risk === 'bn254' ? ' is-on' : ''}`}
-        style={{ '--c': RISKS.bn254.color } as Color}
-        aria-pressed={risk === 'bn254'}
-        onClick={() => onShow('bn254')}
-      >
-        <span className="pd-k">
-          <i aria-hidden="true" />
-          {RISKS.bn254.title}
-        </span>
-        <span className="pd-v">{formatUsd(bn254.value)}</span>
-        <span className="pd-s">
-          <b>{formatShare(shareOf(dataset, bn254.value))}</b> of the total · {projects(bn254.count)}{' '}
-          <span className="pd-go">
-            Show <span aria-hidden="true">→</span>
-          </span>
-        </span>
-      </button>
-      <div className="pd-tile">
-        <p className="pd-k">Tracked Assets &amp; Protocols</p>
-        <p className="pd-v">{dataset.tracked}</p>
-        <p className="pd-s">
-          {dataset.valued} with balance data · {dataset.tracked - dataset.valued} shown as N/A
-        </p>
-      </div>
-      <div className="pd-tile">
-        <p className="pd-k">Last Updated</p>
-        <p className="pd-v pd-v-sm">
-          {dataset.updatedAt ? formatAgo(dataset.updatedAt, now) : 'N/A'}
-        </p>
-        <p className="pd-s">
-          {dataset.stale ? <span className="pd-stale">Stale data</span> : null}
-          {dataset.updatedAt ? formatMoment(dataset.updatedAt) : 'No figures yet'} · prices every 5
-          min, balances every 15 min
-        </p>
-      </div>
-    </section>
-  )
-}
-
-const RADIUS = 150
-const CIRCUMFERENCE = 2 * Math.PI * RADIUS
-
-interface Hover {
-  readonly risk: RiskClass
-  readonly x: number
-  readonly y: number
-  /** Near the right edge: the tip opens to the left of the pointer */
-  readonly flip: boolean
-}
-
-function Distribution({
-  dataset,
-  risk,
-  onPick,
-  onReset
-}: {
-  dataset: Dataset
-  risk: RiskClass | 'all'
-  onPick: (risk: RiskClass) => void
-  onReset: () => void
-}) {
-  const [hover, setHover] = useState<Hover | null>(null)
-  const box = useRef<HTMLDivElement>(null)
-  const track = (event: PointerEvent<SVGCircleElement>, key: RiskClass) => {
-    const rect = box.current?.getBoundingClientRect()
-    if (!rect) return
-    const x = event.clientX - rect.left
-    setHover({ risk: key, x, y: event.clientY - rect.top, flip: x > rect.width - 230 })
-  }
-  let start = 0
-  const arcs = dataset.segments.map(segment => {
-    const length = dataset.total > 0 ? (segment.value / dataset.total) * CIRCUMFERENCE : 0
-    const arc = { segment, length, start }
-    start += length
-    return arc
-  })
-  const picked = risk === 'all' ? null : segmentOf(dataset, risk)
-  const shown = hover ? segmentOf(dataset, hover.risk) : null
-  const describe = dataset.segments
-    .map(
-      s => `${RISKS[s.risk].label} ${formatUsd(s.value)}, ${formatShare(shareOf(dataset, s.value))}`
-    )
-    .join('; ')
-  return (
-    <section className="wrap-n pd-panel pd-dist" aria-labelledby="pd-dist-title">
-      <header className="pd-head">
-        <div>
-          <h2 id="pd-dist-title" className="pd-h2">
-            Cryptographic Exposure Distribution
-          </h2>
-          <p className="pd-sub">
-            Each asset counts once, under its highest risk. Pick a class to filter the list.
-          </p>
-        </div>
-        <button
-          type="button"
-          className="btn btn-ghost btn-sm"
-          disabled={risk === 'all'}
-          onClick={onReset}
-        >
-          Reset
-        </button>
-      </header>
-      <div className="pd-dist-grid">
-        <div className="pd-donut" ref={box} onPointerLeave={() => setHover(null)}>
-          <svg viewBox="0 0 400 400" role="img" aria-label={`Private value by class: ${describe}`}>
-            <circle className="pd-track" cx="200" cy="200" r={RADIUS} />
-            <g transform="rotate(-90 200 200)">
-              {arcs.map(({ segment, length, start: offset }) =>
-                length > 0 ? (
-                  <circle
-                    key={segment.risk}
-                    className={`pd-arc${risk === segment.risk ? ' is-on' : ''}${
-                      risk !== 'all' && risk !== segment.risk ? ' is-dim' : ''
-                    }`}
-                    cx="200"
-                    cy="200"
-                    r={RADIUS}
-                    stroke={RISKS[segment.risk].color}
-                    strokeDasharray={`${Math.max(length - 1.5, 0.75)} ${CIRCUMFERENCE}`}
-                    strokeDashoffset={-offset}
-                    onPointerMove={event => track(event, segment.risk)}
-                    onClick={() => onPick(segment.risk)}
-                  />
-                ) : null
-              )}
-            </g>
-          </svg>
-          <div className="pd-center" aria-hidden="true">
-            {picked ? (
-              <>
-                <p className="pd-c-k" style={{ '--c': RISKS[picked.risk].color } as Color}>
-                  {RISKS[picked.risk].title}
-                </p>
-                <p className="pd-c-v is-class" style={{ '--c': RISKS[picked.risk].color } as Color}>
-                  {formatUsd(picked.value)}
-                </p>
-                <p className="pd-c-s">
-                  {formatShare(shareOf(dataset, picked.value))} of the total ·{' '}
-                  {projects(picked.count)}
-                </p>
-              </>
-            ) : (
-              <>
-                <p className="pd-c-k">Total Privacy Asset Value</p>
-                <p className="pd-c-v">{formatUsd(dataset.total)}</p>
-                <p className="pd-c-s">{dataset.tracked} assets &amp; protocols</p>
-              </>
-            )}
-          </div>
-          {hover && shown ? (
-            <div
-              className={`pd-tip${hover.flip ? ' is-flipped' : ''}`}
-              style={{ left: hover.x, top: hover.y }}
-              aria-hidden="true"
-            >
-              <p style={{ '--c': RISKS[shown.risk].color } as Color}>
-                <i />
-                {RISKS[shown.risk].title}
-              </p>
-              <b>{formatUsd(shown.value)}</b>
-              <span>{formatShare(shareOf(dataset, shown.value))} of the total</span>
-              <span>{projects(shown.count)}</span>
-            </div>
-          ) : null}
-        </div>
-        <ul className="pd-legend">
-          {dataset.segments.map(segment => (
-            <li key={segment.risk}>
-              <button
-                type="button"
-                className={`pd-leg${risk === segment.risk ? ' is-on' : ''}${
-                  risk !== 'all' && risk !== segment.risk ? ' is-dim' : ''
-                }`}
-                style={{ '--c': RISKS[segment.risk].color } as Color}
-                aria-pressed={risk === segment.risk}
-                onClick={() => onPick(segment.risk)}
-              >
-                <i aria-hidden="true" />
-                <span className="pd-leg-n">
-                  <b>{RISKS[segment.risk].label}</b>
-                  <small>{RISKS[segment.risk].note}</small>
-                </span>
-                <span className="pd-leg-v">
-                  <b>{formatUsd(segment.value)}</b>
-                  <small>
-                    {formatShare(shareOf(dataset, segment.value))} · {projects(segment.count)}
-                  </small>
-                </span>
-              </button>
-            </li>
-          ))}
-        </ul>
       </div>
     </section>
   )
@@ -669,45 +407,21 @@ function chainText(chains: readonly string[]): string {
   return chains.length > 1 ? `${chains[0]} +${chains.length - 1}` : chains[0]
 }
 
-function PostCard({
-  post,
-  stance,
-  small = false
-}: {
-  post: Post
-  stance: Stance
-  small?: boolean
-}) {
+function PostCard({ post, stance }: { post: Post; stance: Stance }) {
   return (
-    <article className={`pd-post${small ? ' is-small' : ''}`}>
-      <header>
-        <Logo name={post.author} />
-        <span>
-          <b>{post.author}</b>
-          <small>
-            @{post.handle} · <time dateTime={post.date}>{formatDay(post.date)}</time>
-          </small>
-        </span>
-        <span className="pd-x" aria-hidden="true">
-          𝕏
-        </span>
-      </header>
-      <p>{post.text}</p>
-      <footer>
-        <span className="pd-stance" data-s={stance}>
-          {STANCE_LABELS[stance]}
-        </span>
-        <a href={post.url} target="_blank" rel="noopener noreferrer">
-          View on X <span aria-hidden="true">↗</span>
-        </a>
-      </footer>
+    <article className="pd-post">
+      <p className="pd-post-by">
+        <b>{post.author}</b> @{post.handle},{' '}
+        <time dateTime={post.date}>{formatDay(post.date)}</time>
+        {' · '}
+        {STANCE_LABELS[stance]}
+      </p>
+      <p className="pd-post-text">{post.text}</p>
+      <a href={post.url} target="_blank" rel="noopener noreferrer">
+        View on X
+      </a>
     </article>
   )
-}
-
-/** An X status link's number; newer posts have larger ones */
-function statusId(url: string): string {
-  return /\/status\/(\d+)/.exec(url)?.[1] ?? ''
 }
 
 function postsOf(entry: Entry): { post: Post; stance: Stance }[] {
@@ -728,9 +442,9 @@ function Flag({
 }) {
   const state = value === null ? 'unknown' : value ? (exposed ? 'yes' : 'used') : 'no'
   return (
-    <li className={`pd-flag is-${state}`}>
-      <b>{label}</b>
-      <span>{value === null ? 'Unconfirmed' : value ? 'Yes' : 'No'}</span>
+    <li className={`pd-fact is-${state}`}>
+      <span>{label}</span>
+      <b>{value === null ? 'Unconfirmed' : value ? 'Yes' : 'No'}</b>
     </li>
   )
 }
@@ -811,17 +525,17 @@ function Details({ row, id }: { row: Row; id: string }) {
         </div>
         {entry.mitigation ? (
           <div className="pd-expo-row">
-            <span>Mitigation status</span>
-            <MitigationPill status={entry.mitigation} />
+            <span>Fix status</span>
+            <b title={MITIGATIONS_SHOWN[entry.mitigation].note}>
+              {MITIGATIONS_SHOWN[entry.mitigation].label}
+            </b>
           </div>
         ) : null}
       </div>
       <div className="pd-resp">
         <p className="pd-k">Official response</p>
         {posts.length > 0 ? (
-          posts.map(({ post, stance }) => (
-            <PostCard key={post.url} post={post} stance={stance} small />
-          ))
+          posts.map(({ post, stance }) => <PostCard key={post.url} post={post} stance={stance} />)
         ) : (
           <p className="pd-none">No official post about BN254 found yet.</p>
         )}
@@ -830,7 +544,7 @@ function Details({ row, id }: { row: Row; id: string }) {
           {entry.sources.map(source => (
             <li key={source.url}>
               <a href={source.url} target="_blank" rel="noopener noreferrer">
-                {source.label} <span aria-hidden="true">↗</span>
+                {source.label}
               </a>
             </li>
           ))}
@@ -838,10 +552,7 @@ function Details({ row, id }: { row: Row; id: string }) {
             <li>
               <a href={row.source.url} target="_blank" rel="noopener noreferrer">
                 Value: {row.source.label}
-                {row.source.height
-                  ? `, block ${row.source.height.toLocaleString('en-US')}`
-                  : ''}{' '}
-                <span aria-hidden="true">↗</span>
+                {row.source.height ? `, block ${row.source.height.toLocaleString('en-US')}` : ''}
               </a>
             </li>
           ) : null}
@@ -869,11 +580,8 @@ function AssetRow({ row, open, onToggle }: { row: Row; open: boolean; onToggle: 
         onClick={onToggle}
       >
         <span className="pd-asset">
-          <Logo name={entry.name} />
-          <span>
-            <b>{entry.name}</b>
-            {sub ? <small>{sub}</small> : null}
-          </span>
+          <b>{entry.name}</b>
+          {sub ? <small>{sub}</small> : null}
         </span>
         <span className="pd-chain">
           {chainText(entry.chains)}
@@ -891,9 +599,7 @@ function AssetRow({ row, open, onToggle }: { row: Row; open: boolean; onToggle: 
         <span className="pd-curve">
           {entry.curves.map(curve => CURVE_LABELS[curve]).join(' · ')}
         </span>
-        <span className="pd-c-risk">
-          <RiskPill risk={entry.risk} />
-        </span>
+        <span className={`pd-c-risk ${riskTone(entry.risk)}`}>{RISKS[entry.risk].label}</span>
         <span className="pd-chev" aria-hidden="true" />
       </button>
       {open ? <Details row={row} id={detailId} /> : null}
@@ -925,8 +631,7 @@ function AssetList({
     [dataset.rows, filters]
   )
   const summary = summarize(rows)
-  // The page follows the BN254 warning, so the list sums what rests on BN254
-  const onBn254 = summarize(rows.filter(row => row.entry.risk === 'bn254')).value
+  const missing = rows.filter(row => row.value === null).length
   const openIndex = rows.findIndex(row => row.entry.id === open)
   const everything =
     allFor === filterKey || openIndex >= FIRST_ROWS || rows.length <= FIRST_ROWS + 5
@@ -937,22 +642,21 @@ function AssetList({
     <section
       ref={sectionRef}
       id="assets"
-      className="wrap-n pd-list"
+      className="wrap-n pd-sec pd-list"
       aria-labelledby="pd-list-title"
     >
-      <header className="pd-head">
-        <div>
-          <h2 id="pd-list-title" className="pd-h2">
-            All Privacy Assets &amp; Protocols
-          </h2>
-          <p className="pd-sub" aria-live="polite">
-            Showing <b>{summary.count}</b>{' '}
-            {filters.risk === 'all' ? 'assets & protocols' : `${RISKS[filters.risk].label} entries`}{' '}
-            · <b>{formatUsd(summary.value)}</b> in value ·{' '}
-            <b className="pd-exposed">{formatUsd(onBn254)}</b> on BN254
-          </p>
-        </div>
-      </header>
+      <h2 id="pd-list-title" className="pd-h2">
+        All assets and protocols
+      </h2>
+      <p className="pd-sub" aria-live="polite">
+        {summary.count === dataset.tracked
+          ? `${summary.count} entries`
+          : `${summary.count} of ${dataset.tracked} entries`}
+        , {formatUsd(summary.value)}
+        {missing > 0
+          ? `. ${missing} without a verifiable balance ${missing === 1 ? 'shows' : 'show'} N/A.`
+          : '.'}
+      </p>
       <div className="pd-filters">
         <div className="pd-chips" role="group" aria-label="Risk class">
           {(['all', ...RISK_CLASSES] as const).map(key => (
@@ -960,11 +664,9 @@ function AssetList({
               key={key}
               type="button"
               className={`pd-chip${filters.risk === key ? ' is-on' : ''}`}
-              style={key === 'all' ? undefined : ({ '--c': RISKS[key].color } as Color)}
               aria-pressed={filters.risk === key}
               onClick={() => set({ risk: key })}
             >
-              {key === 'all' ? null : <i aria-hidden="true" />}
               {key === 'all' ? 'All' : RISKS[key].label}
               <span>{key === 'all' ? dataset.tracked : segmentOf(dataset, key).count}</span>
             </button>
@@ -1019,15 +721,15 @@ function AssetList({
         </div>
       </div>
       {rows.length > 0 ? (
-        <ul className="pd-table pd-panel">
+        <ul className="pd-table">
           <li className="pd-row pd-th" aria-hidden="true">
-            <span>Asset / Protocol</span>
+            <span>Asset or protocol</span>
             <span>Chain</span>
-            <span className="pd-num">Private Value</span>
-            <span className="pd-num">24H</span>
-            <span className="pd-proof">Proof System</span>
+            <span className="pd-num">Private value</span>
+            <span className="pd-num">24h</span>
+            <span className="pd-proof">Proof system</span>
             <span>Curve</span>
-            <span>Risk Status</span>
+            <span>Class</span>
             <span />
           </li>
           {visible.map(row => (
@@ -1047,65 +749,13 @@ function AssetList({
           )}
         </ul>
       ) : (
-        <div className="pd-empty pd-panel">
+        <div className="pd-empty">
           <p>No asset or protocol matches these filters.</p>
-          <button
-            type="button"
-            className="btn btn-ghost btn-sm"
-            onClick={() => onChange(() => NO_FILTERS)}
-          >
+          <button type="button" className="pd-link" onClick={() => onChange(() => NO_FILTERS)}>
             Reset all
           </button>
         </div>
       )}
-      <p className="pd-note">
-        N/A: no verifiable balance yet. These rows are listed but never counted as $0.
-      </p>
-    </section>
-  )
-}
-
-function OfficialPosts({ dataset }: { dataset: Dataset }) {
-  const [all, setAll] = useState(false)
-  // A post can belong to several rows (versions of one project); it shows once, newest first by
-  // its status number
-  const seen = new Set<string>()
-  const items = dataset.rows
-    .flatMap(row => postsOf(row.entry))
-    .filter(({ post }) => !seen.has(post.url) && seen.add(post.url))
-    .sort((left, right) => {
-      const [a, b] = [statusId(left.post.url), statusId(right.post.url)]
-      return b.length - a.length || b.localeCompare(a)
-    })
-  if (items.length === 0) return null
-  const shown = all ? items : items.slice(0, FIRST_POSTS)
-  return (
-    <section className="wrap-n pd-posts" aria-labelledby="pd-posts-title">
-      <header className="pd-head">
-        <div>
-          <h2 id="pd-posts-title" className="pd-h2">
-            What projects are saying about BN254
-          </h2>
-          <p className="pd-sub">
-            Official posts from the projects’ own X accounts, newest first. Each one also shows in
-            its project’s row above.
-          </p>
-        </div>
-      </header>
-      <div className="pd-post-grid">
-        {shown.map(({ post, stance }) => (
-          <PostCard key={post.url} post={post} stance={stance} />
-        ))}
-      </div>
-      {items.length > shown.length ? (
-        <button
-          type="button"
-          className="btn btn-ghost btn-sm pd-more-posts"
-          onClick={() => setAll(true)}
-        >
-          Show all {items.length} posts
-        </button>
-      ) : null}
     </section>
   )
 }
@@ -1140,83 +790,47 @@ function Methodology({
     }
   ].filter(source => source !== null)
   return (
-    <section id="methodology" className="wrap-n pd-method" aria-labelledby="pd-method-title">
-      <header className="pd-head">
-        <div>
-          <h2 id="pd-method-title" className="pd-h2">
-            Methodology &amp; Data Sources
-          </h2>
-          <p className="pd-sub">
-            Every privacy token, shielded pool and privacy protocol we track, valued in US dollars
-            and grouped by the cryptography that keeps it safe.
-          </p>
-        </div>
-      </header>
-      <div className="pd-method-grid">
-        <div>
-          <h3>What the total counts</h3>
-          <ul>
-            <li>
-              <b>Privacy coins</b> (Monero, Zcash, Zano…): full market cap, circulating supply ×
-              price. Zcash is split by pool, transparent and lockbox included, so each part keeps
-              its own cryptography.
-            </li>
-            <li>
-              <b>Coins with a privacy option</b> (Litecoin MWEB, Dash): only the private part, never
-              the whole market cap.
-            </li>
-            <li>
-              <b>Privacy DeFi</b>: the assets the protocol holds in its pools. No governance tokens,
-              no volume.
-            </li>
-          </ul>
-        </div>
-        <div>
-          <h3>How exposure is classified</h3>
-          <ul>
-            <li>
-              By the cryptography that actually secures the funds, per version, chain and pool.
-            </li>
-            <li>Curve dependency, fund security and privacy are judged apart.</li>
-            <li>
-              Running on Ethereum, or on a chain that signs blocks with BLS12-381, is not exposure
-              by itself.
-            </li>
-          </ul>
-        </div>
-        <div>
-          <h3>No double counting, no guessing</h3>
-          <ul>
-            <li>Wrapped, bridged and aggregated assets are counted once.</li>
-            <li>Unknown balances show N/A and stay out of every total.</li>
-            <li>A class changes only after an upgrade is live and verified.</li>
-          </ul>
-        </div>
-        <div>
-          <h3>Sources and updates</h3>
-          <ul>
-            <li>Prices every 5 minutes; TVL and pool balances every 15 minutes.</li>
-            <li>Classifications are checked by the team against each project’s own sources.</li>
-            <li>Every figure keeps its source and the time it was read.</li>
-          </ul>
-        </div>
-      </div>
-      <div className="pd-sources">
-        <p className="pd-k">Figures on this page</p>
-        <ul>
+    <section id="methodology" className="wrap-n pd-sec pd-method" aria-labelledby="pd-method-title">
+      <h2 id="pd-method-title" className="pd-h2">
+        How we count
+      </h2>
+      <div className="pd-method-body">
+        <h3>The total</h3>
+        <p>
+          Privacy coins such as Monero, Zcash and Zano count at full market cap. Zcash is split by
+          pool, transparent and lockbox included, so each part keeps its own cryptography. For coins
+          where privacy is an option, such as Litecoin MWEB and Dash, only the private part counts.
+          Privacy DeFi counts the assets held in its pools, not governance tokens or volume.
+        </p>
+        <h3>The classes</h3>
+        <p>
+          An entry is classed by the cryptography that secures its funds, per version, chain and
+          pool. Curve dependency, fund security and privacy are judged separately. Running on
+          Ethereum, or on a chain that signs blocks with BLS12-381, is not exposure by itself. A
+          class changes only once an upgrade is live and verified.
+        </p>
+        <h3>Gaps and duplicates</h3>
+        <p>
+          Wrapped, bridged and aggregated assets count once. {dataset.valued} of {dataset.tracked}{' '}
+          entries have a verifiable balance; the other {dataset.tracked - dataset.valued} show N/A
+          and stay out of every total.
+        </p>
+        <h3>Sources</h3>
+        <p>
+          Prices refresh every 5 minutes, TVL and pool balances every 15. Classifications are
+          checked against each project’s own sources, and every figure keeps its source and the time
+          it was read.
+        </p>
+        <ul className="pd-sources">
           {sources.map(source => (
             <li key={source.name}>
               <a href={source.href} target="_blank" rel="noopener noreferrer">
                 {source.name}
               </a>
-              : {source.what}, read {formatAgo(source.fetchedAt, now).toLowerCase()}
+              , {source.what}, read {formatAgo(source.fetchedAt, now).toLowerCase()}
             </li>
           ))}
         </ul>
-        <p>
-          {dataset.valued} of {dataset.tracked} entries have a verifiable figure; the other{' '}
-          {dataset.tracked - dataset.valued} show N/A and are left out of every total.
-        </p>
       </div>
     </section>
   )
@@ -1224,7 +838,6 @@ function Methodology({
 
 export default function PrivacyDashboard() {
   useReveals()
-  useSpotlight()
   const market = useMarket()
   const now = useNow()
   const dataset = useMemo(() => buildDataset(REGISTRY, market, now), [market, now])
@@ -1291,14 +904,8 @@ export default function PrivacyDashboard() {
       <SiteHeader base="/" />
       <main className="pd">
         <PageTitle dataset={dataset} now={now} />
-        <Overview dataset={dataset} now={now} risk={filters.risk} onShow={show} />
-        <Distribution
-          dataset={dataset}
-          risk={filters.risk}
-          onPick={toggle}
-          onReset={() => setFilters(current => ({ ...current, risk: 'all' }))}
-        />
-        <FixProgressSection progress={progress} onOpen={openRow} />
+        <Exposure dataset={dataset} risk={filters.risk} onPick={toggle} />
+        <FixProgressSection progress={progress} onOpen={openRow} onShowAll={() => show('bn254')} />
         <AssetList
           dataset={dataset}
           filters={filters}
@@ -1307,9 +914,7 @@ export default function PrivacyDashboard() {
           open={open}
           onToggle={toggleRow}
         />
-        <NotAffected dataset={dataset} onOpen={openRow} />
-        <OfficialPosts dataset={dataset} />
-        <Bn254Warning dataset={dataset} />
+        <Bn254Warning />
         <Methodology dataset={dataset} market={market} now={now} />
       </main>
       <SiteFooter statue={false} />
