@@ -73,7 +73,16 @@ export const CHANGELOG: SeoPage = {
   listed: true
 }
 
-export const SEO_PAGES: readonly SeoPage[] = [HOME, CAMPAIGN, FEEDBACK_REWARDS, CHANGELOG]
+export const PRIVACY: SeoPage = {
+  path: '/privacy',
+  title: 'Privacy Dashboard · Noir Wallet',
+  description:
+    'How much crypto value is private, how much of it depends on BN254 or BLS12-381, and which privacy tokens, shielded pools and protocols are exposed.',
+  heading: 'Global Privacy Assets & Cryptographic Risk Monitor',
+  listed: true
+}
+
+export const SEO_PAGES: readonly SeoPage[] = [HOME, CAMPAIGN, FEEDBACK_REWARDS, CHANGELOG, PRIVACY]
 
 /** What a build needs to know about where it is served */
 export interface SeoBuild {

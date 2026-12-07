@@ -152,12 +152,21 @@
   font-family: 'Doto', ui-monospace, monospace;
   font-size: 16px;
   text-decoration: none;
+  white-space: nowrap;
   color: #fff;
   padding: 10px 0;
   transition: color 0.16s;
 }
-.site-nav a:hover {
+.site-nav a:hover,
+.site-nav a[aria-current='page'] {
   color: var(--mint);
+}
+/* Five links do not fit beside the brand and the Install button below 1000px */
+@media (max-width: 999px) {
+  .site-nav .nav-more,
+  .site-nav .nav-downloads {
+    display: none;
+  }
 }
 
 /* ---------- buttons ---------- */
@@ -1808,6 +1817,10 @@
 }
 .foot-links {
   position: relative;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 4px 28px;
   margin-top: 18px;
 }
 .foot-links a {

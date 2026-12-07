@@ -46,7 +46,8 @@ test('each page is written to the file served at its path', () => {
     'index.html',
     'campaign.html',
     'feedback-rewards.html',
-    'changelog.html'
+    'changelog.html',
+    'privacy.html'
   ])
 })
 
@@ -128,7 +129,8 @@ test('the sitemap lists the open pages, and robots.txt points to it', () => {
     [
       'https://www.zknoir.com/',
       'https://www.zknoir.com/campaign',
-      'https://www.zknoir.com/changelog'
+      'https://www.zknoir.com/changelog',
+      'https://www.zknoir.com/privacy'
     ]
   )
   assert.match(robotsTxt(), /^User-agent: \*$/m)

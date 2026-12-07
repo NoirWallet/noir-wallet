@@ -26,6 +26,10 @@ const ExtensionDemo = lazy(loadDemo)
 // over.
 const Campaign = lazy(() => import('./Campaign'))
 
+function onPrivacyPage(): boolean {
+  return window.location.pathname.replace(/\/+$/, '') === '/privacy'
+}
+
 /**
  * The site header. Other pages (FeedbackRewards.tsx) pass base="/", so the brand and the section
  * links lead back to the home page.
@@ -43,9 +47,19 @@ export function SiteHeader({ inert = false, base = '' }: { inert?: boolean; base
           <span>Noir Wallet</span>
         </a>
         <nav className="site-nav" aria-label="Site">
+          {/* Tablet widths shorten this link and drop Downloads (the Install button does that) */}
+          <a
+            href="/privacy"
+            aria-label="Privacy Dashboard"
+            aria-current={onPrivacyPage() ? 'page' : undefined}
+          >
+            Privacy<span className="nav-more"> Dashboard</span>
+          </a>
           <a href={`${base}#features`}>Features</a>
           <a href={`${base}#workflow`}>Workflow</a>
-          <a href={`${base}#downloads`}>Downloads</a>
+          <a className="nav-downloads" href={`${base}#downloads`}>
+            Downloads
+          </a>
           <a {...docsLinkProps}>Docs</a>
         </nav>
         <a className="btn btn-sm" {...walletLinkProps}>
@@ -99,8 +113,9 @@ export function SiteFooter({
           </li>
         ))}
       </ul>
-      {/* The release notes, with the latest version (releases.ts) */}
+      {/* The Privacy Dashboard, and the release notes with the latest version (releases.ts) */}
       <p className="foot-links" data-reveal="up">
+        <a href="/privacy">Privacy Dashboard</a>
         <a href="/changelog">
           Changelog
           <span className="foot-ver">v{__LATEST_RELEASE__.version}</span>

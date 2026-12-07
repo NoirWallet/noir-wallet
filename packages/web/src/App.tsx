@@ -7,6 +7,7 @@ const V2BetaPage = lazy(() => import('./pages/V2BetaPage'))
 const ShieldAndWinPage = lazy(() => import('./pages/ShieldAndWinPage'))
 const FeedbackRewards = lazy(() => import('./home/FeedbackRewards'))
 const Changelog = lazy(() => import('./home/Changelog'))
+const PrivacyDashboard = lazy(() => import('./home/PrivacyDashboard'))
 
 function normalizePath(path: string): string {
   if (path.length > 1 && path.endsWith('/')) {
@@ -79,6 +80,12 @@ export default function App() {
     page = (
       <Suspense fallback={<div style={{ minHeight: '100vh', background: '#000' }} />}>
         <Changelog />
+      </Suspense>
+    )
+  } else if (path === '/privacy') {
+    page = (
+      <Suspense fallback={<div style={{ minHeight: '100vh', background: '#000' }} />}>
+        <PrivacyDashboard />
       </Suspense>
     )
   }
