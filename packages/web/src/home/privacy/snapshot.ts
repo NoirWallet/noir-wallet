@@ -4,9 +4,9 @@ import type { MarketDocument } from './types'
 
 export const MARKET_SNAPSHOT: MarketDocument = {
   version: 1,
-  generatedAt: '2026-12-07T11:54:43.131Z',
+  generatedAt: '2026-12-07T11:57:34.989Z',
   defillama: {
-    fetchedAt: '2026-12-07T11:54:43.127Z',
+    fetchedAt: '2026-12-07T11:57:34.984Z',
     url: 'https://api.llama.fi/protocols',
     protocols: {
       'tornado-cash': {
@@ -192,69 +192,99 @@ export const MARKET_SNAPSHOT: MarketDocument = {
     }
   },
   coingecko: {
-    fetchedAt: '2026-12-07T11:54:42.514Z',
+    fetchedAt: '2026-12-07T11:57:34.077Z',
     url: 'https://api.coingecko.com/api/v3/coins/markets',
     coins: {
       zcash: {
-        price: 797.62,
-        marketCap: 13625216042,
-        change24h: -2.13404,
+        price: 797.1,
+        marketCap: 13622022419,
+        change24h: -1.88787,
         change7d: 8.2952
       },
       monero: {
-        price: 314.8,
-        marketCap: 5931150881,
-        change24h: 9.71767,
+        price: 313.29,
+        marketCap: 5904032769,
+        change24h: 9.77912,
         change7d: -16.9712
       },
       beldex: {
-        price: 0.067483,
-        marketCap: 531247979,
-        change24h: -5.94009,
+        price: 0.067634,
+        marketCap: 532430783,
+        change24h: -5.96193,
         change7d: 10.3722
+      },
+      decred: {
+        price: 9.53,
+        marketCap: 168867127,
+        change24h: 3.51377,
+        change7d: -7.0642
+      },
+      mimblewimblecoin: {
+        price: 8.99,
+        marketCap: 99144246,
+        change24h: 17.39596,
+        change7d: 47.4198
       },
       zano: {
         price: 2.56,
-        marketCap: 39729053,
-        change24h: 2.96884,
+        marketCap: 39736961,
+        change24h: 1.88788,
         change7d: -29.3408
       },
       aleo: {
-        price: 0.021036,
-        marketCap: 34200377,
-        change24h: 3.813,
+        price: 0.02103792,
+        marketCap: 34202330,
+        change24h: 3.78842,
         change7d: -24.6291
       },
+      verge: {
+        price: 0.00153899,
+        marketCap: 25426832,
+        change24h: 7.40393,
+        change7d: -0.1325
+      },
+      zcoin: {
+        price: 0.585523,
+        marketCap: 11323566,
+        change24h: 7.62707,
+        change7d: -8.1331
+      },
       secret: {
-        price: 0.00312155,
-        marketCap: 2190330,
-        change24h: -1.07145,
+        price: 0.003122,
+        marketCap: 2190721,
+        change24h: -1.03183,
         change7d: -6.5031
       },
       nerva: {
-        price: 0.052477,
-        marketCap: 1012561,
-        change24h: -0.65944,
+        price: 0.052356,
+        marketCap: 1010185,
+        change24h: -0.77079,
         change7d: -14.0132
       },
+      beam: {
+        price: 0.00472172,
+        marketCap: 951596,
+        change24h: 1.47541,
+        change7d: -0.0921
+      },
       'zephyr-protocol': {
-        price: 0.064468,
-        marketCap: 804821,
-        change24h: 68.63015,
+        price: 0.064602,
+        marketCap: 807312,
+        change24h: 69.50601,
         change7d: -7.6292
       }
     }
   },
   zecstats: {
-    fetchedAt: '2026-12-07T11:54:42.927Z',
+    fetchedAt: '2026-12-07T11:57:34.583Z',
     url: 'https://zecstats.org/api/zec/summary',
-    updatedAt: '2026-12-07T11:54:24.724Z',
-    height: 3651658,
+    updatedAt: '2026-12-07T11:56:23.259Z',
+    height: 3651667,
     priceUsd: 797.22,
     priceChange24h: -2.146298848699428,
     pools: {
       transparent: {
-        zec: 12067409.6509732,
+        zec: 12067411.30780171,
         change1d: null,
         change7d: null
       },
@@ -264,9 +294,9 @@ export const MARKET_SNAPSHOT: MarketDocument = {
         change7d: 0
       },
       sapling: {
-        zec: 256244.35103576,
-        change1d: -64.25302977001411,
-        change7d: -29125.004741059995
+        zec: 256244.35101576,
+        change1d: -64.25304976999178,
+        change7d: -29125.004761059972
       },
       orchard: {
         zec: 310491.5868966,
@@ -274,12 +304,12 @@ export const MARKET_SNAPSHOT: MarketDocument = {
         change7d: -8131.005015959963
       },
       ironwood: {
-        zec: 4354974.37957804,
-        change1d: 4324.194246489555,
-        change7d: 100853.90315098967
+        zec: 4354974.55522123,
+        change1d: 4325.070039680228,
+        change7d: 100864.4721667897
       },
       lockbox: {
-        zec: 81204.81141738,
+        zec: 81205.06141734,
         change1d: null,
         change7d: null
       }

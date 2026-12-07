@@ -33,7 +33,7 @@ export const REGISTRY: readonly Entry[] = [
       pool: 'sprout'
     },
     site: 'https://z.cash/',
-    x: null,
+    x: 'zcash',
     sources: [
       {
         label: 'ZIP 259: Deployment of the NU7 Network Upgrade',
@@ -89,7 +89,7 @@ export const REGISTRY: readonly Entry[] = [
       pool: 'sapling'
     },
     site: 'https://z.cash/',
-    x: null,
+    x: 'zcash',
     sources: [
       {
         label: 'Zcash Protocol Specification v2026.9.1 [NU7], 2026-12-05',
@@ -145,7 +145,7 @@ export const REGISTRY: readonly Entry[] = [
       pool: 'orchard'
     },
     site: 'https://z.cash/',
-    x: null,
+    x: 'zcash',
     sources: [
       {
         label: 'Zcash Protocol Specification v2026.9.1 [NU7], 2026-12-05',
@@ -205,7 +205,7 @@ export const REGISTRY: readonly Entry[] = [
       pool: 'ironwood'
     },
     site: 'https://z.cash/',
-    x: null,
+    x: 'zcash',
     sources: [
       {
         label: 'ZIP 258: Deployment of the NU6.3 Network Upgrade',
@@ -273,7 +273,7 @@ export const REGISTRY: readonly Entry[] = [
         'No public per-pool balance source found; ARRR is one coin (CoinGecko id pirate-chain) and the Sprout/Sapling/Ironwood split is not published in the sources checked.'
     },
     site: 'https://piratechain.com/',
-    x: null,
+    x: 'PirateChain',
     sources: [
       {
         label: 'Pirate Chain main.cpp',
@@ -326,7 +326,7 @@ export const REGISTRY: readonly Entry[] = [
         'ARRR is one coin split between Sapling and Ironwood; no public per-pool balance source found. Whole-coin market cap is available from CoinGecko id pirate-chain.'
     },
     site: 'https://piratechain.com/',
-    x: null,
+    x: 'PirateChain',
     sources: [
       {
         label: 'Pirate Chain chainparams.cpp',
@@ -341,6 +341,10 @@ export const REGISTRY: readonly Entry[] = [
         url: 'https://github.com/PirateNetwork/pirate/blob/master/doc/release-notes/release-notes-6.0.10.md'
       },
       {
+        label: 'Pirate Chain explorer Insight API status (tip 4,245,131; node 6.0.14.50), 202…',
+        url: 'https://explorer.pirate.black/insight-api-komodo/status?q=getInfo'
+      },
+      {
         label: 'Zcash Protocol Specification v2026.9.1 [NU7], 2026-12-05',
         url: 'https://zips.z.cash/protocol/protocol.pdf'
       },
@@ -352,7 +356,7 @@ export const REGISTRY: readonly Entry[] = [
     posts: [],
     lastVerified: '2026-12-07'
   },
-  /* confidence: medium. proof system: Halo 2 over the Pallas curve (Orchard-derived), v6 transaction format. Pirate's 6.0.0 notes: Ironwood is 'built on the Halo2 proving system over the Pallas curve', began as an integration of Zcash's Orchard protocol and evolved into a distinct pool, and pulls 'the fix for the Orchard double-spend exploit identified upstream' (the notes' words). Activation was scheduled for 2026-10-03 19:00 UTC; chainparams.cpp hard-codes height 4,161,185 and labels that checkpoint 'Ironwood activation block', and later releases (6.0.10, 6.0.14) refer to Ironwood state. This is a separate implementation from Zcash's Ironwood pool, and whether it carries Zcash's ZIP 2005 recoverable notes is not stated. */
+  /* confidence: medium. proof system: Halo 2 over the Pallas curve (Orchard-derived), v6 transaction format. Pirate's 6.0.0 notes: Ironwood is 'built on the Halo2 proving system over the Pallas curve', began as an integration of Zcash's Orchard protocol and evolved into a distinct pool, and pulls 'the fix for the Orchard double-spend exploit identified upstream' (the notes' words). Activation was scheduled for 2026-10-03 19:00 UTC; chainparams.cpp hard-codes height 4,161,185 and labels that checkpoint 'Ironwood activation block', and later releases (6.0.10, 6.0.14) refer to Ironwood state, and the explorer's node reported height 4,245,131 on 2026-12-07, past the activation height. This is a separate implementation from Zcash's Ironwood pool, and whether it carries Zcash's ZIP 2005 recoverable notes is not stated. */
   {
     id: 'pirate-chain-ironwood',
     name: 'Pirate Chain — Ironwood',
@@ -379,7 +383,7 @@ export const REGISTRY: readonly Entry[] = [
         'ARRR is one coin split between Sapling and Ironwood; no public per-pool balance source found. Whole-coin market cap is available from CoinGecko id pirate-chain.'
     },
     site: 'https://piratechain.com/',
-    x: null,
+    x: 'PirateChain',
     sources: [
       {
         label: 'Pirate Chain 6.0.0 release notes',
@@ -392,6 +396,10 @@ export const REGISTRY: readonly Entry[] = [
       {
         label: 'Pirate Chain 6.0.10 release notes',
         url: 'https://github.com/PirateNetwork/pirate/blob/master/doc/release-notes/release-notes-6.0.10.md'
+      },
+      {
+        label: 'Pirate Chain explorer Insight API status (tip 4,245,131; node 6.0.14.50), 202…',
+        url: 'https://explorer.pirate.black/insight-api-komodo/status?q=getInfo'
       },
       {
         label: 'Zcash Protocol Specification v2026.9.1 [NU7], 2026-12-05',
@@ -427,7 +435,7 @@ export const REGISTRY: readonly Entry[] = [
       id: 'monero'
     },
     site: 'https://www.getmonero.org/',
-    x: null,
+    x: 'monero',
     sources: [
       {
         label: 'Monero rctSigs.cpp',
@@ -486,8 +494,8 @@ export const REGISTRY: readonly Entry[] = [
       method: 'coingecko-mcap',
       id: 'zano'
     },
-    site: 'https://zano.org/',
-    x: null,
+    site: 'https://zano.org',
+    x: 'zano_project',
     sources: [
       {
         label: 'Zano features page',
@@ -538,8 +546,8 @@ export const REGISTRY: readonly Entry[] = [
       method: 'coingecko-mcap',
       id: 'beldex'
     },
-    site: 'https://beldex.io',
-    x: null,
+    site: 'https://www.beldex.io/',
+    x: 'BeldexCoin',
     sources: [
       {
         label: 'Beldex-Coin/beldex rctSigs.cpp',
@@ -613,7 +621,7 @@ export const REGISTRY: readonly Entry[] = [
     posts: [],
     lastVerified: '2026-12-07'
   },
-  /* confidence: medium. proof system: RingCT: MLSAG + Bulletproofs (ring size 5) before hard fork 14; CLSAG + Bulletproofs+ (ring size 16) from hard fork 14, all over Ed25519. HF14 activation (block 4,480,000, ~2026-11-10) is taken from the release notes; the activation itself was not confirmed on chain. Release notes say hardware wallets cannot sign HF14 transactions. */
+  /* confidence: medium. proof system: RingCT: MLSAG + Bulletproofs (ring size 5) before hard fork 14; CLSAG + Bulletproofs+ (ring size 16) from hard fork 14, all over Ed25519. HF14 (CLSAG + Bulletproofs+, ring size 16) was scheduled for block 4,480,000 (~2026-11-10); the public API reported mainnet height 4,519,563 on 2026-12-07, past that height, but the fork's activation was not read directly from the chain. Release notes say hardware wallets cannot sign HF14 transactions. */
   {
     id: 'nerva',
     name: 'Nerva',
@@ -638,8 +646,8 @@ export const REGISTRY: readonly Entry[] = [
       method: 'coingecko-mcap',
       id: 'nerva'
     },
-    site: 'https://nerva.one',
-    x: null,
+    site: 'https://nerva.one/',
+    x: 'NervaCurrency',
     sources: [
       {
         label: 'Nerva v0.4.0.0 release notes',
@@ -652,12 +660,16 @@ export const REGISTRY: readonly Entry[] = [
       {
         label: 'Nerva rctTypes.h',
         url: 'https://github.com/nerva-project/nerva/blob/master/src/ringct/rctTypes.h'
+      },
+      {
+        label: 'Nerva public API get_info (mainnet height 4,519,563), 2026-12-07',
+        url: 'https://api.nerva.one/daemon/explorer/index.php?endpoint=get_info'
       }
     ],
     posts: [],
     lastVerified: '2026-12-07'
   },
-  /* confidence: medium. proof system: Monero-derived ring signatures and RingCT (source has CLSAG and Bulletproofs+ types) over Ed25519; Djed-style reserve mechanism. Status unknown: the last release is v2.3.0 (2025-06-11) and the last commit is 2025-06-10, although CoinGecko still shows market data. In 2025 Zephyr ran audit hard forks and invalidated old asset types (ZEPH, ZEPHUSD, ZEPHRSV, ZYIELD). CoinGecko mcap covers ZEPH only, not ZSD/ZRS/ZYS. */
+  /* confidence: medium. proof system: Monero-derived ring signatures and RingCT (source has CLSAG and Bulletproofs+ types) over Ed25519; Djed-style reserve mechanism. The chain is running (explorer reported height 923,943 at hard fork 11 on 2026-12-07), but the last GitHub release is v2.3.0 (2025-06-11) and the last commit is 2025-06-10, so the codebase has been quiet for 18 months. In 2025 Zephyr ran audit hard forks and invalidated old asset types (ZEPH, ZEPHUSD, ZEPHRSV, ZYIELD). CoinGecko mcap covers ZEPH only, not ZSD/ZRS/ZYS. */
   {
     id: 'zephyr-protocol',
     name: 'Zephyr Protocol',
@@ -675,15 +687,15 @@ export const REGISTRY: readonly Entry[] = [
     upgradeable: 'yes',
     upgradeNote:
       'Hard forks v7 (block 433,000, hotfix), v8 audit (481,500), v10 (511,000) and v11 (536,000) in 2025.',
-    status: 'unknown',
+    status: 'live',
     why: 'Zephyr is a Monero fork that gets its untraceability from ring signatures over Ed25519 and adds a reserve-backed stablecoin mechanism, with no pairing curve.',
     mitigation: null,
     valuation: {
       method: 'coingecko-mcap',
       id: 'zephyr-protocol'
     },
-    site: null,
-    x: null,
+    site: 'https://www.zephyrprotocol.com/',
+    x: 'zephyr_org',
     sources: [
       {
         label: 'ZephyrProtocol/zephyr README',
@@ -700,6 +712,10 @@ export const REGISTRY: readonly Entry[] = [
       {
         label: 'Zephyr rctTypes.h',
         url: 'https://github.com/ZephyrProtocol/zephyr/blob/master/src/ringct/rctTypes.h'
+      },
+      {
+        label: 'Zephyr explorer networkinfo (height 923,943, hard fork 11, ~23.6 MH/s), 2026-…',
+        url: 'https://explorer.zephyrprotocol.com/api/networkinfo'
       }
     ],
     posts: [],
@@ -731,7 +747,7 @@ export const REGISTRY: readonly Entry[] = [
       slug: 'namada-shielded-pools'
     },
     site: 'https://namada.net',
-    x: null,
+    x: 'namada',
     sources: [
       {
         label: 'namada-net/masp masp_proofs/Cargo.toml',
@@ -835,8 +851,8 @@ export const REGISTRY: readonly Entry[] = [
       method: 'coingecko-mcap',
       id: 'aleo'
     },
-    site: null,
-    x: null,
+    site: 'https://www.aleo.org/',
+    x: 'AleoHQ',
     sources: [
       {
         label: 'snarkVM environment.rs',
@@ -875,7 +891,7 @@ export const REGISTRY: readonly Entry[] = [
     privacyExposure: false,
     upgradeable: 'yes',
     upgradeNote:
-      'Chain upgrades continue (operator docs target secretd 1.27.2 with a 1.27.3 upgrade page, updated 2026-10-03). The January 2026 roadmap targets moving off the SGX requirement; operator docs still require SGX.',
+      'Chain upgrades continue (operator docs target secretd 1.27.2 with a 1.27.3 upgrade page, updated 2026-10-03). Web search results describe a January 2026 roadmap post aiming to drop the SGX hardware requirement (that page returned 404 here, so unverified); the operator docs updated 2026-10-03 still require SGX.',
     status: 'live',
     why: "Secret's contract privacy comes from Intel SGX enclaves that every mainnet node must run, not from pairing-based proofs, so BN254 and BLS12-381 do not secure funds or privacy.",
     mitigation: null,
@@ -883,8 +899,8 @@ export const REGISTRY: readonly Entry[] = [
       method: 'coingecko-mcap',
       id: 'secret'
     },
-    site: null,
-    x: null,
+    site: 'https://scrt.network',
+    x: 'SecretRebooted',
     sources: [
       {
         label: 'scrtlabs/SecretNetwork README',
@@ -893,6 +909,10 @@ export const REGISTRY: readonly Entry[] = [
       {
         label: 'Secret docs: SGX prerequisites (SGX with FLC and DCAP required; TDX and SEV-S…',
         url: 'https://docs.scrt.network/operators/sgx'
+      },
+      {
+        label: 'Secret3dev/SecretNetwork community-continuance repo README',
+        url: 'https://github.com/Secret3dev/SecretNetwork/tree/secretcommunity-release-1'
       },
       {
         label: 'Cointelegraph: Secret Network cites AI exploit risks in proposed Arbitrum mov…',
@@ -921,14 +941,14 @@ export const REGISTRY: readonly Entry[] = [
     upgradeNote:
       'Protocol changes need majority operator approval; the litepaper plans a lattice-based post-quantum replacement for the input ZKPoK and ZK-MPC for the KMS.',
     status: 'live',
-    why: "Zama's privacy rests on TFHE encryption with threshold MPC decryption, and its only pairing-based piece, the input proof, uses TFHE-rs's custom BLS12-446 curve rather than BN254 or BLS12-381.",
+    why: "Zama's privacy rests on TFHE encryption with threshold MPC decryption, and its encrypted-input proofs are pairing-based proofs that the TFHE-rs library runs on a custom BLS12-446 curve, not on BN254 or BLS12-381.",
     mitigation: null,
     valuation: {
       method: 'defillama',
       slug: 'zama'
     },
     site: 'https://www.zama.org/',
-    x: null,
+    x: 'zama',
     sources: [
       {
         label: 'Zama Protocol litepaper',
@@ -958,7 +978,7 @@ export const REGISTRY: readonly Entry[] = [
     posts: [],
     lastVerified: '2026-12-07'
   },
-  /* confidence: low. Half-checked. Primary documents say confidentiality comes from a permissioned private chain with a private RPC and a TEE-based bridge, and that client-side ZK proving is eliminated; none names a pairing curve. Not established: the TEE vendor for the bridge, how the Private PoA Bridge and Treasury account custody are secured, and the validator set. Secondary articles disagree on whether ZK or MPC is involved (crypto.jobs says yes; Cryptobriefing and ValueTheMarkets say no). The Agent API runs in an Intel TDX VM, which is a separate component. */
+  /* confidence: medium. Judged from NEAR's own blog and docs: confidentiality comes from a permissioned private chain (FAR) with a private RPC and a TEE-based bridge, the blog says client-side ZK proving is eliminated, and external-chain custody is described as a Proof-of-Authority bridge or NEAR Chain Signatures threshold-MPC signing. None of these pages names a pairing curve. Not established: the TEE vendor for the bridge, how the Private PoA Bridge and the Treasury account are secured, and the validator set. Secondary articles disagree on whether ZK or MPC is involved (crypto.jobs says yes; Cryptobriefing and ValueTheMarkets say no), so treat medium confidence as conditional on the primary docs. The Agent API runs in an Intel TDX VM, which is a separate component. */
   {
     id: 'near-confidential-intents',
     name: 'NEAR — Confidential Intents',
@@ -966,17 +986,17 @@ export const REGISTRY: readonly Entry[] = [
     pool: 'Confidential balances',
     category: 'defi',
     chains: ['NEAR'],
-    tech: ['tee'],
+    tech: ['tee', 'mpc'],
     proofSystem: 'TEE bridge',
     curves: ['unknown'],
-    risk: 'review',
-    curveDependency: null,
-    fundExposure: null,
-    privacyExposure: null,
+    risk: 'other',
+    curveDependency: false,
+    fundExposure: false,
+    privacyExposure: false,
     upgradeable: 'unknown',
     upgradeNote: null,
     status: 'live',
-    why: 'Confidential balances sit on a permissioned private NEAR fork reached through a TEE-based bridge, and the documents read describe no pairing-based proof, but the bridge and custody cryptography is not specified.',
+    why: 'Confidential balances sit on a permissioned private NEAR fork reached through a TEE-based bridge, with deposits held by authority-based bridges and threshold-MPC signers, so privacy rests on operators and hardware rather than on a pairing-curve proof.',
     mitigation: null,
     valuation: {
       method: 'none',
@@ -999,6 +1019,14 @@ export const REGISTRY: readonly Entry[] = [
         url: 'https://docs.near-intents.org/integration/distribution-channels/1click-api/quickstart/confidential-swaps.md'
       },
       {
+        label: 'NEAR Intents docs: Token Bridges',
+        url: 'https://docs.near-intents.org/integration/bridging/overview.md'
+      },
+      {
+        label: 'NEAR Intents docs: Omni Bridge',
+        url: 'https://docs.near-intents.org/learn/omni-bridge/how-it-works.md'
+      },
+      {
         label: 'DefiLlama: NEAR Intents',
         url: 'https://defillama.com/protocol/near-intents'
       }
@@ -1006,7 +1034,7 @@ export const REGISTRY: readonly Entry[] = [
     posts: [],
     lastVerified: '2026-12-07'
   },
-  /* confidence: low. Half-checked: only the host-chain dependency (Secret, TEE) was assessed; app-level contracts, audits and liveness were not. Web results mention a CoinGecko page with a roughly $0.72M fully diluted value earlier in 2026, but the CoinGecko API no longer finds the id. */
+  /* confidence: medium. Risk is review because the protocol appears to be out of production, not because of a curve: if it were live, the dependency would be Secret's SGX enclaves (class other). The deprecation comes from DefiLlama's data (hallmarks dated 2026-08-13, TVL points of about $160k, $253k and $16k on 2026-08-12 falling to zero by 2026-10-05), not from a Shade announcement, which was not found. App-level contracts and audits were not reviewed. Web results mention a CoinGecko page with roughly $0.72M fully diluted value earlier in 2026, but the CoinGecko API no longer finds the id. */
   {
     id: 'shade-protocol',
     name: 'Shade Protocol',
@@ -1023,17 +1051,21 @@ export const REGISTRY: readonly Entry[] = [
     privacyExposure: null,
     upgradeable: 'unknown',
     upgradeNote: null,
-    status: 'unknown',
-    why: "Shade's private DeFi apps (ShadeSwap, ShadeLend, Silk) run as Secret Network contracts, so their privacy comes from Secret's SGX enclaves, but whether they still operate after Secret's 2026 turmoil is not confirmed.",
+    status: 'sunset',
+    why: "Shade's private DeFi apps ran as Secret Network contracts, so their privacy came from Secret's SGX enclaves, but DefiLlama marks ShadeSwap and ShadeLend deprecated on 2026-08-13 with TVL at zero since early October 2026, so the protocol may no longer be in production.",
     mitigation: null,
     valuation: {
       method: 'none',
       reason:
-        "CoinGecko API id shade-protocol returned 'coin not found' on 2026-12-07; DefiLlama lists shadeswap, shadelend and shadex with no TVL; CoinPaprika's only match is the unrelated 'Shade Cash'."
+        "Not in production per DefiLlama (apps flagged dead from 2026-09-01, TVL zero). CoinGecko API id shade-protocol returned 'coin not found' on 2026-12-07; CoinPaprika's only match is the unrelated 'Shade Cash'."
     },
-    site: null,
-    x: null,
+    site: 'https://shadeprotocol.io',
+    x: 'Shade_Protocol',
     sources: [
+      {
+        label: 'DefiLlama: Shade Protocol parent',
+        url: 'https://defillama.com/protocol/shade-protocol'
+      },
       {
         label: 'DefiLlama: ShadeSwap on Secret',
         url: 'https://defillama.com/protocol/shadeswap'
@@ -1050,7 +1082,7 @@ export const REGISTRY: readonly Entry[] = [
     posts: [],
     lastVerified: '2026-12-07'
   },
-  /* confidence: low. proof system: Halo 2 (Orchard shielded protocol); curves not named in Dash docs. Half-checked. Dash's docs say the pool uses the Orchard protocol with Halo 2 and name no curve; Pallas/Vesta is inferred from Zcash's Orchard spec. Mainnet activation on 2026-07-17 comes from one secondary article; the docs page gives no date. Unconfirmed: whether Dash's Orchard code includes the corrected circuit from Zcash's NU6.2 fix (ZIP 257); the article says Dash is not directly affected because its system runs separately but does not say which circuit it ships. Dash Core layer 1 has no shielded pool in these sources (the docs list Core only as an asset-lock source and withdrawal destination). */
+  /* confidence: medium. proof system: Halo 2 (Orchard shielded protocol); curves not named in Dash docs. Dash's docs say the pool uses the Orchard protocol with Halo 2 and name no curve. The code shows the pool is built on Dash's fork of the orchard crate (tag dashified-0.14.1, crate version 0.14.0, 2026-06-02 changelog) with halo2_gadgets 0.5 and pasta_curves, i.e. the post-fix release that ZIP 257 names (orchard 0.14.0, halo2_gadgets 0.5.0) and whose builder defaults to the FixedPostNu6_2 circuit; the changes in Dash's fork were not diffed. Mainnet activation on 2026-07-17 comes from one secondary article; the docs page gives no date. Dash Core layer 1 has no shielded pool in these sources (the docs list Core only as an asset-lock source and withdrawal destination). Dash Core uses BLS12-381 for masternode signatures (bls-dash), which under the dashboard rules is not exposure by itself. */
   {
     id: 'dash-shielded',
     name: 'Dash — Shielded',
@@ -1061,21 +1093,22 @@ export const REGISTRY: readonly Entry[] = [
     tech: ['zk'],
     proofSystem: 'Halo 2',
     curves: ['pallas-vesta'],
-    risk: 'review',
+    risk: 'other',
     curveDependency: false,
-    fundExposure: null,
-    privacyExposure: null,
-    upgradeable: 'unknown',
-    upgradeNote: null,
+    fundExposure: false,
+    privacyExposure: false,
+    upgradeable: 'yes',
+    upgradeNote:
+      "Platform ships protocol versions; the pool is built on Dash's fork of the orchard crate (tag dashified-0.14.1).",
     status: 'live',
-    why: 'Dash has no shielded pool on Dash Core (layer 1) in the sources read, but its Platform (Evolution) chain added an Orchard-based Halo 2 shielded pool, whose circuit version is unconfirmed.',
+    why: 'Dash Core has no shielded pool; the pool on Dash Platform uses the Orchard protocol, Halo 2 over Pallas/Vesta with the corrected circuit, so no pairing curve secures it.',
     mitigation: null,
     valuation: {
       method: 'none',
       reason: 'No public source found for the Platform shielded-pool balance.'
     },
     site: 'https://www.dash.org',
-    x: null,
+    x: 'dashpay',
     sources: [
       {
         label: 'Dash Platform docs: Shielded Pool',
@@ -1086,8 +1119,435 @@ export const REGISTRY: readonly Entry[] = [
         url: 'https://cryptopolitan.com/dash-launch-zcash-orchard-technology/'
       },
       {
+        label: 'dashpay/grovedb grovedb-commitment-tree Cargo.toml',
+        url: 'https://github.com/dashpay/grovedb/blob/master/grovedb-commitment-tree/Cargo.toml'
+      },
+      {
+        label: 'dashpay/orchard Cargo.toml and CHANGELOG at dashified-0.14.1',
+        url: 'https://github.com/dashpay/orchard/blob/dashified-0.14.1/Cargo.toml'
+      },
+      {
         label: 'ZIP 257: Orchard temporary vulnerability mitigation and NU6.2',
         url: 'https://zips.z.cash/zip-0257'
+      }
+    ],
+    posts: [],
+    lastVerified: '2026-12-07'
+  },
+  /* confidence: high. proof system: CoinShuffle++ mixing (DiceMix Light variant) with sntrup4591761 post-quantum key exchange; no zk-SNARK; coins secured by secp256k1 signatures. Decred's docs state outputs are mixed via a central coordinating server that learns which inputs and change addresses belong to each peer, and that amounts stay publicly visible; these are privacy limits, not curve exposure. The docs name no curve; secp256k1 and the post-quantum KEM come from the go.mod dependencies of dcrd and its mixing module. */
+  {
+    id: 'decred-stakeshuffle',
+    name: 'Decred',
+    symbol: 'DCR',
+    pool: 'StakeShuffle mixing',
+    category: 'token',
+    chains: ['Decred'],
+    tech: ['coinjoin'],
+    proofSystem: 'CoinShuffle++ mixing',
+    curves: ['secp256k1'],
+    risk: 'other',
+    curveDependency: false,
+    fundExposure: false,
+    privacyExposure: false,
+    upgradeable: 'yes',
+    upgradeNote:
+      'Mixing is opt-in and was upgraded in v1.7 (2022-01-24), which added post-quantum secure mixing to StakeShuffle (Decred release post).',
+    status: 'live',
+    why: "StakeShuffle is a CoinShuffle++ mixer that uses no zk-SNARK or pairing, and the mixed coins stay secured by Decred's secp256k1 signatures, so neither BN254 nor BLS12-381 secures funds or privacy.",
+    mitigation: null,
+    valuation: {
+      method: 'coingecko-mcap',
+      id: 'decred'
+    },
+    site: 'https://decred.org/',
+    x: 'decredproject',
+    sources: [
+      {
+        label: 'Decred docs: CoinShuffle++ overview',
+        url: 'https://docs.decred.org/privacy/cspp/overview/'
+      },
+      {
+        label: 'dcrd go.mod',
+        url: 'https://github.com/decred/dcrd/blob/master/go.mod'
+      },
+      {
+        label: 'dcrd mixing module go.mod',
+        url: 'https://github.com/decred/dcrd/blob/master/mixing/go.mod'
+      },
+      {
+        label: 'Decred 1.7 release post: post-quantum secure mixing added to StakeShuffle, 20…',
+        url: 'https://decred.org/news/2022-01-24-decred-releases-1.7/'
+      },
+      {
+        label: 'dcrdata privacy-participation chart API',
+        url: 'https://dcrdata.decred.org/api/chart/privacy-participation?axis=time&bin=day'
+      }
+    ],
+    posts: [],
+    lastVerified: '2026-12-07'
+  },
+  /* confidence: high. proof system: Spark: one-out-of-many (Grootle) membership proofs, Bulletproofs+ range proofs and Chaum/Schnorr proofs over secp256k1; no trusted setup. Firo's docs name no curve for Spark; secp256k1 is read from the libspark sources (GroupElement wraps secp256k1_gej). Spark Assets and Curve Trees are roadmap items in the 2025-09-28 post (a secondary article says Spark Assets launched in November 2025); the curve cycle Curve Trees would use is not stated and no pairing curve appears in the sources read. CoinGecko lists Firo under the id zcoin. */
+  {
+    id: 'firo-spark',
+    name: 'Firo',
+    symbol: 'FIRO',
+    pool: 'Spark',
+    category: 'token',
+    chains: ['Firo'],
+    tech: ['zk'],
+    proofSystem: 'Spark (Grootle + Bulletproofs+)',
+    curves: ['secp256k1'],
+    risk: 'other',
+    curveDependency: false,
+    fundExposure: false,
+    privacyExposure: false,
+    upgradeable: 'yes',
+    upgradeNote:
+      "Spark replaced Lelantus ('Spark is live' post dated 2024-01-18) and Spark Names launched in 2025; Curve Trees (global anonymity set) is listed as forthcoming in the 2025-09-28 post.",
+    status: 'live',
+    why: "Spark's membership and range proofs are discrete-log proofs over secp256k1 with no trusted setup or pairing, so neither BN254 nor BLS12-381 secures funds or privacy.",
+    mitigation: null,
+    valuation: {
+      method: 'coingecko-mcap',
+      id: 'zcoin'
+    },
+    site: 'https://firo.org/',
+    x: 'firoorg',
+    sources: [
+      {
+        label: 'Firo README',
+        url: 'https://github.com/firoorg/firo'
+      },
+      {
+        label: 'Firo libspark params.h',
+        url: 'https://github.com/firoorg/firo/blob/master/src/libspark/params.h'
+      },
+      {
+        label: 'Firo libspark bpplus.h',
+        url: 'https://github.com/firoorg/firo/blob/master/src/libspark/bpplus.h'
+      },
+      {
+        label: 'Firo libspark grootle.h',
+        url: 'https://github.com/firoorg/firo/blob/master/src/libspark/grootle.h'
+      },
+      {
+        label: 'Firo secp256k1 GroupElement.h',
+        url: 'https://github.com/firoorg/firo/blob/master/src/secp256k1/include/GroupElement.h'
+      },
+      {
+        label: 'Firo tech page',
+        url: 'https://www.firo.org/about/tech/'
+      },
+      {
+        label: 'Firo turns 9 (Spark Assets, Curve Trees roadmap), 2025-09-28',
+        url: 'https://firo.org/2025/09/28/Firo-turns-9.html'
+      }
+    ],
+    posts: [],
+    lastVerified: '2026-12-07'
+  },
+  /* confidence: medium. proof system: Stealth addresses (ShadowCoin lineage) on secp256k1; Schnorr plus ML-DSA-44 signatures for the scheduled PoS and post-quantum rules; no zk-SNARK in the sources read. No shielded pool or ring-signature scheme appears in the repository README, and Verge's network-layer privacy features (Tor, I2P) were not checked, so CoinGecko market cap overstates privacy-protected value. The post-quantum messaging and PoS rules add ML-KEM-768, ML-DSA-44 and Schnorr, none of which is a pairing curve. */
+  {
+    id: 'verge',
+    name: 'Verge',
+    symbol: 'XVG',
+    pool: null,
+    category: 'token',
+    chains: ['Verge'],
+    tech: ['stealth-address'],
+    proofSystem: 'Stealth addresses',
+    curves: ['secp256k1'],
+    risk: 'other',
+    curveDependency: false,
+    fundExposure: false,
+    privacyExposure: false,
+    upgradeable: 'yes',
+    upgradeNote:
+      'v27.1.0 (2026-12-06) schedules post-quantum payments and bonds from mainnet height 9,759,120 and a PoW-to-PoS transition at 9,780,000; mainnet tip was 9,653,542 on 2026-12-07, so neither is active yet.',
+    status: 'live',
+    why: "Verge's stealth-address code uses secp256k1 (OpenSSL NID_secp256k1) and the repository describes no pairing-based proof system, so neither BN254 nor BLS12-381 secures funds or privacy.",
+    mitigation: null,
+    valuation: {
+      method: 'coingecko-mcap',
+      id: 'verge'
+    },
+    site: 'https://vergecurrency.com',
+    x: 'vergecurrency',
+    sources: [
+      {
+        label: 'Verge Core README',
+        url: 'https://github.com/vergecurrency/verge'
+      },
+      {
+        label: 'Verge stealth.cpp',
+        url: 'https://github.com/vergecurrency/verge/blob/master/src/stealth.cpp'
+      },
+      {
+        label: 'Verge mainnet tip height (mempool.vergecurrency.com), 2026-12-07',
+        url: 'https://mempool.vergecurrency.com/api/blocks/tip/height'
+      },
+      {
+        label: 'Verge v27.1.0 release',
+        url: 'https://github.com/vergecurrency/verge/releases/tag/v27.1.0'
+      }
+    ],
+    posts: [],
+    lastVerified: '2026-12-07'
+  },
+  /* confidence: high. proof system: Mimblewimble: Pedersen-commitment confidential amounts with Bulletproofs range proofs via secp256k1-zkp (grin_secp256k1zkp 0.8.0, feature bullet-proof-sizing); Cuckoo Cycle proof of work. Valuation warning: CoinGecko shows circulating supply 871,023 GRIN and market cap about $10k on 2026-12-07, but consensus.rs sets the reward at 60 GRIN per 60-second block (1 GRIN per second) from the 2019-01-15 genesis, i.e. roughly 249M GRIN by December 2026, so the CoinGecko figure looks stale or wrong and understates the market cap by about 286 times. Treat Grin's value as unreliable until corrected. */
+  {
+    id: 'grin',
+    name: 'Grin',
+    symbol: 'GRIN',
+    pool: null,
+    category: 'token',
+    chains: ['Grin'],
+    tech: ['mimblewimble'],
+    proofSystem: 'Mimblewimble + Bulletproofs',
+    curves: ['secp256k1'],
+    risk: 'other',
+    curveDependency: false,
+    fundExposure: false,
+    privacyExposure: false,
+    upgradeable: 'yes',
+    upgradeNote:
+      'Consensus code defines a scheduled hard-fork interval (HARD_FORK_INTERVAL = YEAR_HEIGHT / 2); latest release v5.5.2 (2026-10-09).',
+    status: 'live',
+    why: 'Grin hides amounts with Pedersen commitments and Bulletproofs from the secp256k1-zkp library, with no pairing-based proof, so neither BN254 nor BLS12-381 secures funds or privacy.',
+    mitigation: null,
+    valuation: {
+      method: 'none',
+      reason:
+        'CoinGecko’s circulating supply for Grin (about 0.87M) is far below the issued supply (about 249M), so its market cap is not reliable.'
+    },
+    site: 'https://grin.mw/',
+    x: null,
+    sources: [
+      {
+        label: 'Grin README',
+        url: 'https://github.com/mimblewimble/grin'
+      },
+      {
+        label: 'Grin util/Cargo.toml',
+        url: 'https://github.com/mimblewimble/grin/blob/master/util/Cargo.toml'
+      },
+      {
+        label: 'Grin core/src/consensus.rs',
+        url: 'https://github.com/mimblewimble/grin/blob/master/core/src/consensus.rs'
+      },
+      {
+        label: 'Grin core/src/genesis.rs',
+        url: 'https://github.com/mimblewimble/grin/blob/master/core/src/genesis.rs'
+      },
+      {
+        label: 'Grin v5.5.2 release',
+        url: 'https://github.com/mimblewimble/grin/releases/tag/v5.5.2'
+      }
+    ],
+    posts: [],
+    lastVerified: '2026-12-07'
+  },
+  /* confidence: high. proof system: LelantusMW (Mimblewimble plus Lelantus) with Bulletproofs range proofs on secp256k1 (secp256k1 library in core/ecc_native.h). Not a curve issue but relevant for supply integrity: per Beam's disclosure, a Fiat-Shamir transcript error in Beam's own Bulletproofs inner-product argument (reported 2026-06-13, fixed by emergency HF6) could in theory have allowed a negative-amount output and inflation; the team says exploitation is unlikely and a full-history scan found none, and it proposes a 'lustration' supply-integrity process that is not adopted. The CoinGecko id 'beam' is the privacy coin; 'beam-2' is the unrelated gaming token. DefiLlama protocol 'beam' is also the gaming chain. */
+  {
+    id: 'beam',
+    name: 'Beam',
+    symbol: 'BEAM',
+    pool: null,
+    category: 'token',
+    chains: ['Beam'],
+    tech: ['mimblewimble', 'zk'],
+    proofSystem: 'LelantusMW + Bulletproofs',
+    curves: ['secp256k1'],
+    risk: 'other',
+    curveDependency: false,
+    fundExposure: false,
+    privacyExposure: false,
+    upgradeable: 'yes',
+    upgradeNote:
+      'Hard forks; an emergency hard fork HF6 activated at block 3,928,666 in mid-2026 (Beam disclosure, 2026-07-01).',
+    status: 'live',
+    why: "Beam's LelantusMW and Bulletproofs run on secp256k1 with no pairing-based proof, so neither BN254 nor BLS12-381 secures funds or privacy.",
+    mitigation: null,
+    valuation: {
+      method: 'coingecko-mcap',
+      id: 'beam'
+    },
+    site: 'https://www.beam.mw/',
+    x: 'beamprivacy',
+    sources: [
+      {
+        label: 'Beam README',
+        url: 'https://github.com/BeamMW/beam'
+      },
+      {
+        label: 'Beam core/ecc_native.h',
+        url: 'https://github.com/BeamMW/beam/blob/master/core/ecc_native.h'
+      },
+      {
+        label: 'Beam core/ecc.h',
+        url: 'https://github.com/BeamMW/beam/blob/master/core/ecc.h'
+      },
+      {
+        label: 'Beam: Hardfork Six disclosure (Bulletproofs transcript flaw), 2026-07-01',
+        url: 'https://beam.mw/blog/news/hardfork-six'
+      },
+      {
+        label: 'Beam release beam-7.5.14493',
+        url: 'https://github.com/BeamMW/beam/releases/tag/beam-7.5.14493'
+      }
+    ],
+    posts: [],
+    lastVerified: '2026-12-07'
+  },
+  /* confidence: medium. proof system: Mimblewimble (Grin-derived) with Pedersen commitments and range proofs via the mwc_secp256k1zkp crate on secp256k1; Cuckoo Cycle proof of work. Range proofs are not named in MWC's README; Bulletproofs is assumed from the Grin lineage and the secp256k1-zkp crate (not directly confirmed). The 7.0.0 release says it passed a code audit and 7.1.0 says it addresses further audit findings (release notes only; audit reports not read). */
+  {
+    id: 'mimblewimblecoin',
+    name: 'MimbleWimbleCoin',
+    symbol: 'MWC',
+    pool: null,
+    category: 'token',
+    chains: ['MimbleWimbleCoin'],
+    tech: ['mimblewimble'],
+    proofSystem: 'Mimblewimble',
+    curves: ['secp256k1'],
+    risk: 'other',
+    curveDependency: false,
+    fundExposure: false,
+    privacyExposure: false,
+    upgradeable: 'yes',
+    upgradeNote:
+      'Consensus code defines hard-fork heights (as in Grin); mwc-node 7.0.0 (2026-07-31), 7.1.0 (2026-08-25) and 7.2.0 (2026-11-19) were released.',
+    status: 'live',
+    why: 'MWC is a Grin-derived Mimblewimble chain whose commitments and range proofs come from the secp256k1-zkp library, with no pairing-based proof, so neither BN254 nor BLS12-381 secures funds or privacy.',
+    mitigation: null,
+    valuation: {
+      method: 'coingecko-mcap',
+      id: 'mimblewimblecoin'
+    },
+    site: 'https://www.mwc.mw/',
+    x: 'M_W_Coin',
+    sources: [
+      {
+        label: 'mwc-node README',
+        url: 'https://github.com/mwcproject/mwc-node'
+      },
+      {
+        label: 'mwc-node Cargo.toml',
+        url: 'https://github.com/mwcproject/mwc-node/blob/master/Cargo.toml'
+      },
+      {
+        label: 'mwc-node consensus.rs',
+        url: 'https://github.com/mwcproject/mwc-node/blob/master/core/src/consensus.rs'
+      },
+      {
+        label: 'mwc-node releases 7.0.0 to 7.2.0',
+        url: 'https://github.com/mwcproject/mwc-node/releases'
+      }
+    ],
+    posts: [],
+    lastVerified: '2026-12-07'
+  },
+  /* confidence: medium. proof system: Mimblewimble extension block: Pedersen commitments, Bulletproofs range proofs and Schnorr signatures via secp256k1-zkp (libmw). Non-curve incident, per a secondary KuCoin summary of Litecoin's postmortem (the primary litecoin.com page returned 403 and was not read): in March 2026 MWEB inputs were not fully revalidated at block connection, allowing an inflated peg-out of 85,034 LTC that was recovered, and in April a 13-block invalid chain was reorganised; Litecoin Core 0.21.5.4 is linked to the April edge case. The article does not say MWEB's cryptography or privacy was affected. The curve classification rests on the libmw source and the LIPs, which do not name secp256k1 in text but include secp256k1-zkp.h. */
+  {
+    id: 'litecoin-mweb',
+    name: 'Litecoin — MWEB',
+    symbol: 'LTC',
+    pool: 'MWEB',
+    category: 'pool',
+    chains: ['Litecoin'],
+    tech: ['mimblewimble'],
+    proofSystem: 'Mimblewimble (MWEB)',
+    curves: ['secp256k1'],
+    risk: 'other',
+    curveDependency: false,
+    fundExposure: false,
+    privacyExposure: false,
+    upgradeable: 'yes',
+    upgradeNote:
+      'MWEB was specified as a consensus soft fork (LIP-0002, LIP-0003); fixes ship in Litecoin Core releases (a 2026 validation fix is reported in 0.21.5.4).',
+    status: 'live',
+    why: 'MWEB hides amounts with Pedersen commitments and Bulletproofs from secp256k1-zkp, with no pairing-based proof, so neither BN254 nor BLS12-381 secures funds or privacy.',
+    mitigation: null,
+    valuation: {
+      method: 'none',
+      reason:
+        'Litecoin has optional privacy and the dashboard has no method for MWEB yet. Public candidate: SoChain daily series https://sochain.com/api/v3/charts/LTC/mweb_pool/day?from=<unix> in LTC (475,336 on 2026-12-06 and 478,537 on 2026-12-07, about 0.61% of the 77.9M CoinGecko circulating supply); multiply by the CoinGecko litecoin price. crypto.news cites the same SoChain series for its November 2026 figures.'
+    },
+    site: 'https://litecoin.org',
+    x: 'LTCFoundation',
+    sources: [
+      {
+        label: 'Litecoin libmw source tree',
+        url: 'https://github.com/litecoin-project/litecoin/tree/master/src/libmw'
+      },
+      {
+        label: 'LIP-0003: MimbleWimble via Extension Blocks',
+        url: 'https://github.com/litecoin-project/lips/blob/master/lip-0003.mediawiki'
+      },
+      {
+        label: 'LIP-0002: Extension Blocks',
+        url: 'https://github.com/litecoin-project/lips/blob/master/lip-0002.mediawiki'
+      },
+      {
+        label: 'SoChain MWEB pool chart API',
+        url: 'https://sochain.com/api/v3/charts/LTC/mweb_pool/day?from=1788825600'
+      },
+      {
+        label: 'KuCoin News: Litecoin addresses MWEB bug causing 85,000 LTC inflation (second…',
+        url: 'https://www.kucoin.com/news/flash/litecoin-addresses-mweb-bug-causing-85-000-ltc-inflation'
+      }
+    ],
+    posts: [],
+    lastVerified: '2026-12-07'
+  },
+  /* confidence: high. proof system: None: denominated CoinJoin mixing coordinated by masternodes; standard secp256k1 ECDSA transactions. Dash uses BLS12-381 for masternode (operator) signatures, including the signatures on CoinJoin queue (dsq) and broadcast messages; per the dashboard rules that is not exposure by itself because it authenticates coordination messages and does not secure funds or mixing privacy. The ESORICS 2021 abstract says over 40% of Dash private transactions can be de-anonymized depending on assumptions, which is a privacy-strength caveat unrelated to curves. For the shielded pool on Dash Platform see the row dash-shielded. */
+  {
+    id: 'dash-coinjoin',
+    name: 'Dash — CoinJoin',
+    symbol: 'DASH',
+    pool: 'CoinJoin (PrivateSend)',
+    category: 'token',
+    chains: ['Dash'],
+    tech: ['coinjoin'],
+    proofSystem: 'CoinJoin',
+    curves: ['secp256k1'],
+    risk: 'other',
+    curveDependency: false,
+    fundExposure: false,
+    privacyExposure: false,
+    upgradeable: 'yes',
+    upgradeNote:
+      'Dash Core ships consensus upgrades (e.g. the v24 hard fork in the v24.0.5 release notes).',
+    status: 'live',
+    why: 'CoinJoin mixes denominated secp256k1 ECDSA outputs with no zero-knowledge proof, so funds and privacy do not depend on a pairing curve; masternode BLS12-381 signatures only authenticate the mixing queue messages.',
+    mitigation: null,
+    valuation: {
+      method: 'none',
+      reason:
+        "Dash has optional privacy; no public source for the CoinJoin-mixed DASH balance was found. The ESORICS 2021 paper 'CoinJoin in the Wild: An Empirical Analysis in Dash' analyses mixing on-chain and could guide an estimate, but it is not a data feed."
+    },
+    site: 'https://www.dash.org',
+    x: 'dashpay',
+    sources: [
+      {
+        label: 'Dash Core coinjoin.cpp',
+        url: 'https://github.com/dashpay/dash/blob/master/src/coinjoin/coinjoin.cpp'
+      },
+      {
+        label: 'Dash Core bls.h',
+        url: 'https://github.com/dashpay/dash/blob/master/src/bls/bls.h'
+      },
+      {
+        label: 'Dash Core key.cpp',
+        url: 'https://github.com/dashpay/dash/blob/master/src/key.cpp'
+      },
+      {
+        label: 'Dash Core coinjoin.h',
+        url: 'https://github.com/dashpay/dash/blob/master/src/coinjoin/coinjoin.h'
+      },
+      {
+        label: 'CoinJoin in the Wild: An Empirical Analysis in Dash',
+        url: 'https://aminer.org/pub/6162cd2091e01128aa260a44/coinjoin-in-the-wild-an-empirical-analysis-in-dash'
       }
     ],
     posts: [],
