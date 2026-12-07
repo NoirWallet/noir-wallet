@@ -21,7 +21,7 @@ export interface ConfirmationsPolicy {
 }
 
 export interface CompactBlockCdnOptions {
-  /** Root containing {network}/shielded-default/manifest.json. */
+  /** Dataset root, such as compact-blocks/v1 or compact-blocks/v2. */
   baseUrl: string
   /** Per-request timeout. Defaults to 30000. */
   requestTimeoutMs?: number
@@ -257,9 +257,10 @@ export class Pczt {
    * Strips prover-only data so the PCZT is small enough to transport to an
    * external signer (e.g. Keystone) as an animated QR.
    *
-   * Mirrors the "redact for signer" role used by Zashi: removes spend
+   * Uses the `zcash_client_backend` full signer view: removes spend
    * witnesses (the per-note Merkle authentication paths that dominate the
-   * serialized size) and the `zcash_client_backend` proprietary metadata.
+   * serialized size) from the Sapling, Orchard and Ironwood bundles, dummy
+   * signing keys, and the `zcash_client_backend` proprietary metadata.
    * The signer only needs the spend randomizers, values and derivation
    * paths, so the redacted PCZT still produces valid signatures. The
    * original (full) PCZT must be retained and merged back with [`combine`]
@@ -1627,11 +1628,11 @@ export interface InitOutput {
   readonly rustsecp256k1_v0_14_default_illegal_callback_fn: (a: number, b: number) => void
   readonly rustsecp256k1_v0_14_context_create: (a: number) => number
   readonly rustsecp256k1_v0_14_context_destroy: (a: number) => void
-  readonly __wasm_bindgen_func_elem_16781: (a: number, b: number, c: number, d: number) => void
-  readonly __wasm_bindgen_func_elem_16798: (a: number, b: number, c: number, d: number) => void
-  readonly __wasm_bindgen_func_elem_12683: (a: number, b: number, c: number) => void
-  readonly __wasm_bindgen_func_elem_16783: (a: number, b: number, c: number) => void
-  readonly __wasm_bindgen_func_elem_12605: (a: number, b: number) => void
+  readonly __wasm_bindgen_func_elem_16935: (a: number, b: number, c: number, d: number) => void
+  readonly __wasm_bindgen_func_elem_16952: (a: number, b: number, c: number, d: number) => void
+  readonly __wasm_bindgen_func_elem_12815: (a: number, b: number, c: number) => void
+  readonly __wasm_bindgen_func_elem_16937: (a: number, b: number, c: number) => void
+  readonly __wasm_bindgen_func_elem_12737: (a: number, b: number) => void
   readonly memory: WebAssembly.Memory
   readonly __wbindgen_export: (a: number, b: number) => number
   readonly __wbindgen_export2: (a: number, b: number, c: number, d: number) => number
