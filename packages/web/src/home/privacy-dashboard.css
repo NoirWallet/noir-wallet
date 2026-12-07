@@ -1,7 +1,11 @@
-/* /privacy (PrivacyDashboard.tsx). The header, eyebrow and footer come from site.css, and so do
-   the colours (--line, --hair, --sub, --mute, --mint). A data page, so it stays quiet: sections
-   are divided by rules rather than boxed, and colour marks only BN254 and BLS12-381. */
+/* /BN254Monitor (PrivacyDashboard.tsx). The header and footer come from site.css, and so do the
+   colours (--line, --hair, --sub, --mute, --mint). A data page, so it stays quiet: one typeface
+   (DM Sans) at regular and semibold weights, sections divided by rules rather than boxed, and
+   colour marks only the classes. */
 
+.pd :is(select, option, input, button) {
+  font-family: inherit;
+}
 .pd {
   --bn254: #ff6b6b;
   --bls: #e8b72d;
@@ -22,7 +26,7 @@
 .pd-sub {
   margin-top: 8px;
   font-size: 15px;
-  font-weight: 300;
+  font-weight: 400;
   line-height: 1.5;
   color: var(--sub);
 }
@@ -101,7 +105,7 @@
   padding-left: 12px;
   border-left: 2px solid var(--bn254);
   font-size: 15px;
-  font-weight: 300;
+  font-weight: 400;
   line-height: 1.5;
   color: #e6e6e6;
 }
@@ -125,10 +129,11 @@
 }
 .pd-v {
   margin-top: 6px;
-  font:
-    700 44px/1 'Doto',
-    ui-monospace,
-    monospace;
+  font-size: 44px;
+  font-weight: 600;
+  line-height: 1;
+  letter-spacing: -0.02em;
+  font-variant-numeric: tabular-nums;
   color: #fff;
 }
 .pd-s {
@@ -270,10 +275,8 @@
   border-radius: 2px;
   background: none;
   color: var(--sub);
-  font:
-    400 14px 'DM Sans',
-    system-ui,
-    sans-serif;
+  font: inherit;
+  font-size: 14px;
   white-space: nowrap;
   cursor: pointer;
 }
@@ -395,10 +398,8 @@
   outline: 0;
   background: transparent;
   color: #fff;
-  font:
-    400 14px 'DM Sans',
-    system-ui,
-    sans-serif;
+  font: inherit;
+  font-size: 14px;
 }
 .pd-search:focus-within {
   border-color: #fff;
@@ -409,10 +410,8 @@
   border: 0;
   background: none;
   color: var(--mint);
-  font:
-    400 14px 'DM Sans',
-    system-ui,
-    sans-serif;
+  font: inherit;
+  font-size: 14px;
   cursor: pointer;
 }
 .pd-reset[disabled] {
@@ -435,10 +434,8 @@
   border: 0;
   background: none;
   color: inherit;
-  font:
-    400 14px 'DM Sans',
-    system-ui,
-    sans-serif;
+  font: inherit;
+  font-size: 14px;
   text-align: left;
   cursor: pointer;
 }
@@ -479,11 +476,7 @@ button.pd-row:focus-visible {
   display: none;
 }
 .pd-curve {
-  font:
-    400 13px ui-monospace,
-    'SF Mono',
-    Menlo,
-    monospace;
+  font-size: 13px;
   color: var(--sub);
 }
 .pd-row .pd-num {
@@ -609,10 +602,8 @@ button.pd-row:focus-visible {
   border: 0;
   background: none;
   color: var(--mint);
-  font:
-    400 14px 'DM Sans',
-    system-ui,
-    sans-serif;
+  font: inherit;
+  font-size: 14px;
   cursor: pointer;
 }
 .pd-empty {
@@ -641,7 +632,7 @@ button.pd-row:focus-visible {
 .pd-advisory blockquote {
   margin: 12px 0 16px;
   font-size: 18px;
-  font-weight: 300;
+  font-weight: 400;
   line-height: 1.5;
   color: #fff;
 }
@@ -663,10 +654,8 @@ button.pd-row:focus-visible {
 }
 .pd-timeline time {
   padding-top: 1px;
-  font:
-    400 13px ui-monospace,
-    Menlo,
-    monospace;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
   color: var(--mute);
 }
 .pd-timeline b {
@@ -692,7 +681,7 @@ button.pd-row:focus-visible {
 .pd-sources {
   margin-top: 6px;
   font-size: 15px;
-  font-weight: 300;
+  font-weight: 400;
   line-height: 1.6;
   color: var(--sub);
 }
