@@ -797,7 +797,8 @@ export async function loadVotingState(key: string): Promise<VotingStateEntry | n
 export async function saveVotingState(
   key: string,
   bytes: Uint8Array,
-  revision: bigint
+  revision: bigint,
+  previousRevision: string | undefined
 ): Promise<void> {
   const db = await getConnection()
   return new Promise((resolve, reject) => {
@@ -818,6 +819,9 @@ export async function saveVotingState(
           const current = request.result as VotingStateEntry | undefined
           try {
             if (validateVotingCheckpoint(current, bytes, revision) === 'unchanged') return
+            if (current?.revision !== previousRevision) {
+              throw new Error('Voting checkpoint changed since the session last read or wrote it')
+            }
             store.put(
               {
                 revision: revision.toString(),
