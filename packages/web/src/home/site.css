@@ -159,6 +159,10 @@
 .site-nav a:hover {
   color: var(--mint);
 }
+.site-head.is-plain .site-nav a {
+  font-family: inherit;
+  font-size: 15px;
+}
 
 /* ---------- buttons ---------- */
 .btn {

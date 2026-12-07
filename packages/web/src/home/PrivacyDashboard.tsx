@@ -943,7 +943,7 @@ export default function PrivacyDashboard() {
 
   return (
     <>
-      <SiteHeader base="/" />
+      <SiteHeader base="/" plain />
       <main className="pd">
         <PageTitle dataset={dataset} now={now} />
         <Exposure dataset={dataset} risk={filters.risk} onPick={toggle} />
