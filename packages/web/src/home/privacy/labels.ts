@@ -5,7 +5,7 @@ export interface RiskStyle {
   /** The class table's and the list's short name */
   readonly label: string
   readonly color: string
-  /** One line on what the class means, shown on hover */
+  /** One line on what the class means, shown under the list's class tabs and on hover */
   readonly note: string
 }
 
@@ -13,27 +13,27 @@ export const RISKS: Readonly<Record<RiskClass, RiskStyle>> = {
   bn254: {
     label: 'BN254',
     color: '#DC4545',
-    note: 'Relies on BN254, which has a public security warning.'
+    note: 'Funds rest on BN254 proofs, which the Ethereum Foundation now treats as insecure.'
   },
   'bls12-381': {
     label: 'BLS12-381',
     color: '#E8B72D',
-    note: 'Relies on BLS12-381: a security concern, not a known break.'
+    note: 'Funds rest on BLS12-381 proofs: a security concern, not a known break.'
   },
   review: {
     label: 'Under review',
     color: '#7A7E86',
-    note: 'The dependency or the real exposure is not confirmed yet.'
+    note: 'A curve dependency is suspected, but how much is exposed is not confirmed yet.'
   },
   frozen: {
     label: 'Frozen or historical',
     color: '#4A4D53',
-    note: 'Frozen funds, or a dependency only in the past.'
+    note: 'Funds are frozen, or the dependency was only in the past.'
   },
   other: {
     label: 'Other cryptography',
     color: '#2E3034',
-    note: 'Assessed: neither curve found. Other risks may still exist.'
+    note: 'Checked: neither BN254 nor BLS12-381 secures the funds. Other risks may still exist.'
   }
 }
 

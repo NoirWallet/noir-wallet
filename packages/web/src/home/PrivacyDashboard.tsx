@@ -76,6 +76,8 @@ const REFRESH_MS = 5 * 60_000
 const FIRST_ROWS = 20
 /** Entries in the fix-progress holdings chart */
 const HOLDING_BARS = 10
+/** What the "All" tab shows; each class tab shows its own note from labels.ts */
+const ALL_NOTE = 'Every privacy coin, shielded pool and privacy protocol we track.'
 const NAMES: ReadonlyMap<string, string> = new Map(REGISTRY.map(entry => [entry.id, entry.name]))
 
 /** The Worker's figures when it answers, otherwise the snapshot saved with the site */
@@ -148,7 +150,6 @@ function Change({ value }: { value: number | null }) {
 function PageTitle({ dataset, now }: { dataset: Dataset; now: number }) {
   return (
     <section className="wrap-n pd-title" aria-labelledby="pd-title">
-      <p className="eyebrow">Privacy Dashboard</p>
       <h1 id="pd-title">
         BN254 Security Monitor for <span className="pd-nb">Privacy Assets</span>
       </h1>
@@ -187,7 +188,7 @@ function Exposure({
     <section className="wrap-n pd-exposure" aria-label="Exposure">
       <div className="pd-figures">
         <div>
-          <p className="pd-k">Total private value</p>
+          <p className="pd-k">Total privacy assets</p>
           <p className="pd-v">{formatUsd(dataset.total)}</p>
         </div>
         <div>
@@ -663,7 +664,9 @@ function AssetList({
             <button
               key={key}
               type="button"
-              className={`pd-chip${filters.risk === key ? ' is-on' : ''}`}
+              className={`pd-chip${key === 'all' ? '' : ` ${riskTone(key)}`}${
+                filters.risk === key ? ' is-on' : ''
+              }`}
               aria-pressed={filters.risk === key}
               onClick={() => set({ risk: key })}
             >
@@ -672,6 +675,9 @@ function AssetList({
             </button>
           ))}
         </div>
+        <p className="pd-tab-note" aria-live="polite">
+          {filters.risk === 'all' ? ALL_NOTE : RISKS[filters.risk].note}
+        </p>
         <div className="pd-tools">
           <Select
             label="Category"

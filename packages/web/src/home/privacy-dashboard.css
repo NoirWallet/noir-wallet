@@ -271,6 +271,25 @@
   border-color: #fff;
   color: #fff;
 }
+.pd-chip.is-bn254,
+.pd-chip.is-bls {
+  border-color: color-mix(in srgb, currentColor 40%, transparent);
+}
+.pd-chip.is-bn254.is-on,
+.pd-chip.is-bls.is-on {
+  border-color: currentColor;
+  background: color-mix(in srgb, currentColor 10%, transparent);
+}
+.pd-chip.is-bn254 {
+  color: var(--bn254);
+}
+.pd-chip.is-bls {
+  color: var(--bls);
+}
+.pd-tab-note {
+  font-size: 14px;
+  color: var(--sub);
+}
 .pd-tools {
   display: flex;
   flex-wrap: wrap;
