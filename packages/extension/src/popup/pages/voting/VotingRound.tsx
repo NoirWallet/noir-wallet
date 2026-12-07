@@ -24,7 +24,6 @@ import {
   type VotingChoices
 } from '@/lib/voting'
 import type {
-  BallotDecision,
   VotingDiscovery,
   VotingEligibility,
   VotingProposal,
@@ -72,8 +71,6 @@ function VotingRoundContent({
   const [eligibility, setEligibility] = useState<VotingEligibility | null>(null)
   const [status, setStatus] = useState<VotingRoundStatus | null>(null)
   const [choices, setChoices] = useState<VotingChoices>({})
-  const [review, setReview] = useState<BallotDecision[] | null>(null)
-  const [submissionAttempted, setSubmissionAttempted] = useState(false)
   const [loading, setLoading] = useState(true)
   const [working, setWorking] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
@@ -82,11 +79,6 @@ function VotingRoundContent({
   const mounted = useRef(true)
   const submitting = useRef(false)
   const roster = useRef('')
-  const content = useRef<HTMLDivElement>(null)
-
-  useEffect(() => {
-    content.current?.scrollTo({ top: 0 })
-  }, [review !== null])
 
   const refresh = useCallback(async () => {
     const request = ++sequence.current
@@ -119,10 +111,7 @@ function VotingRoundContent({
           )
           if (!current()) return
           const fingerprint = JSON.stringify(parsed)
-          if (roster.current && roster.current !== fingerprint) {
-            setChoices({})
-            setReview(null)
-          }
+          if (roster.current && roster.current !== fingerprint) setChoices({})
           roster.current = fingerprint
           setProposals(parsed)
         })().catch(cause => {
@@ -181,16 +170,31 @@ function VotingRoundContent({
     }
   }, [refresh])
 
+  const phase = status?.phase
+  const complete = phase === 'shares_confirmed'
+  const savedBallot = status !== null && hasSavedVotingBallot(status)
+  const submitted =
+    complete || savedBallot || phase === 'vote_pending' || phase === 'vote_confirmed'
+  const closed =
+    phase === 'expired' || (round !== null && parseVotingDate(round.endsAt).getTime() <= Date.now())
+  const recovering = phase === 'delegation_pending' || (!complete && submitted)
+  const busy = loading || working !== null
+  const canChoose = !!round && !!status && !!eligibility?.eligible && !submitted && !closed
+  const answered = proposals.filter(proposal => choices[proposal.proposalId] !== undefined).length
+  const selected = proposals.filter(
+    proposal => typeof choices[proposal.proposalId] === 'number'
+  ).length
+  const canSubmit = canChoose && answered === proposals.length && selected > 0
+
   const perform = async () => {
-    if (submitting.current) return
+    if (submitting.current || busy || closed || (!canSubmit && !recovering)) return
     submitting.current = true
-    setSubmissionAttempted(true)
     setWorking('Checking vote…')
     setError(null)
     try {
       const next = await advanceVotingBallot(
         roundId,
-        review,
+        canSubmit ? createVotingBallot(proposals, choices) : null,
         input => {
           if (!mounted.current) return Promise.reject(new Error('Voting page closed'))
           return zcashWalletRuntimeClient.voting<unknown>({ ...scope, ...input })
@@ -217,43 +221,19 @@ function VotingRoundContent({
     }
   }
 
-  const phase = status?.phase
-  const complete = phase === 'shares_confirmed'
-  const savedBallot = status !== null && hasSavedVotingBallot(status)
-  const submitted =
-    complete || savedBallot || phase === 'vote_pending' || phase === 'vote_confirmed'
-  const closed =
-    phase === 'expired' || (round !== null && parseVotingDate(round.endsAt).getTime() <= Date.now())
-  const recovering = phase === 'delegation_pending' || (!complete && submitted)
-  const busy = loading || working !== null
-  const canChoose = !!round && !!status && !!eligibility?.eligible && !submitted && !closed
-  const answered = proposals.filter(proposal => choices[proposal.proposalId] !== undefined).length
-  const selected = proposals.filter(
-    proposal => typeof choices[proposal.proposalId] === 'number'
-  ).length
-  const canReview = proposals.length > 0 && answered === proposals.length && selected > 0
-  const reviewing = review !== null && !submitted
-
   return (
     <div className="page-container">
       <PageHeader
-        title={reviewing ? 'Review vote' : 'Coinholder poll'}
+        title="Coinholder poll"
         showBack
         backDisabled={working !== null}
-        onBack={
-          reviewing && !submissionAttempted
-            ? () => {
-                if (!busy) setReview(null)
-              }
-            : undefined
-        }
         rightContent={
           <Button
             variant="ghost"
             size="icon"
             aria-label="Refresh round"
             onClick={refresh}
-            disabled={busy || (reviewing && !submissionAttempted)}
+            disabled={busy}
           >
             <Icon
               icon="lucide:refresh-cw"
@@ -264,7 +244,7 @@ function VotingRoundContent({
           </Button>
         }
       />
-      <div ref={content} className="page-content space-y-4">
+      <div className="page-content space-y-4">
         {error && <InlineError message={error} onRetry={refresh} retrying={busy} />}
         {loading && !round && <ListSkeleton rows={3} label="Loading poll" card />}
         {round && (
@@ -349,92 +329,77 @@ function VotingRoundContent({
               )}
             <div className="flex items-center justify-between gap-2 text-sm">
               <h3 className="font-medium">{proposals.length || round.proposalCount} proposals</h3>
-              {canChoose && !reviewing && (
+              {canChoose && (
                 <span className="text-xs text-muted">
                   {answered}/{proposals.length} answered
                 </span>
               )}
             </div>
-            {proposals.map((proposal, index) => {
-              const decision = review?.find(item => item.proposalId === proposal.proposalId)
-              return (
-                <section
-                  key={proposal.proposalId}
-                  className="space-y-3 rounded-xl border border-border p-3"
-                >
-                  <h4 className="text-sm font-medium leading-5">
-                    <span className="mr-2 text-muted">{index + 1}.</span>
-                    {proposal.title}
-                  </h4>
-                  {decision && reviewing ? (
-                    <p
+            {proposals.map((proposal, index) => (
+              <section
+                key={proposal.proposalId}
+                className="space-y-3 rounded-xl border border-border p-3"
+              >
+                <h4 className="text-sm font-medium leading-5">
+                  <span className="mr-2 text-muted">{index + 1}.</span>
+                  {proposal.title}
+                </h4>
+                {canChoose ? (
+                  <div role="radiogroup" aria-label={proposal.title} className="space-y-2">
+                    <div
                       className={cn(
-                        'text-sm',
-                        decision.kind === 'choice' ? 'text-primary' : 'text-muted'
+                        'grid gap-2',
+                        proposal.options.length <= 3 ? 'grid-cols-3' : 'grid-cols-1'
                       )}
                     >
-                      {decision.kind === 'skip' ? 'Skipped' : proposal.options[decision.option]}
-                    </p>
-                  ) : canChoose && !reviewing ? (
-                    <div role="radiogroup" aria-label={proposal.title} className="space-y-2">
-                      <div
-                        className={cn(
-                          'grid gap-2',
-                          proposal.options.length <= 3 ? 'grid-cols-3' : 'grid-cols-1'
-                        )}
-                      >
-                        {proposal.options.map((option, optionIndex) => (
-                          <button
-                            key={optionIndex}
-                            type="button"
-                            role="radio"
-                            aria-checked={choices[proposal.proposalId] === optionIndex}
-                            disabled={busy}
-                            onClick={() =>
-                              setChoices(current => ({
-                                ...current,
-                                [proposal.proposalId]: optionIndex
-                              }))
-                            }
-                            className={cn(
-                              'flex min-h-9 items-center justify-center gap-1 rounded-lg border border-border px-2 py-2 text-xs hover:bg-card focus-visible:outline-2 focus-visible:outline-primary disabled:opacity-50',
-                              choices[proposal.proposalId] === optionIndex &&
-                                'border-primary bg-primary/10 text-primary'
-                            )}
-                          >
-                            {choices[proposal.proposalId] === optionIndex && (
-                              <Icon icon="lucide:check" width={12} className="shrink-0" />
-                            )}
-                            {option}
-                          </button>
-                        ))}
-                      </div>
-                      <button
-                        type="button"
-                        role="radio"
-                        aria-checked={choices[proposal.proposalId] === 'skip'}
-                        disabled={busy}
-                        onClick={() =>
-                          setChoices(current => ({ ...current, [proposal.proposalId]: 'skip' }))
-                        }
-                        className="inline-flex items-center gap-1 py-1 text-xs text-muted hover:text-foreground focus-visible:outline-2 focus-visible:outline-primary"
-                      >
-                        {choices[proposal.proposalId] === 'skip' && (
-                          <Icon icon="lucide:check" width={12} />
-                        )}
-                        Skip this proposal
-                      </button>
+                      {proposal.options.map((option, optionIndex) => (
+                        <button
+                          key={optionIndex}
+                          type="button"
+                          role="radio"
+                          aria-checked={choices[proposal.proposalId] === optionIndex}
+                          disabled={busy}
+                          onClick={() =>
+                            setChoices(current => ({
+                              ...current,
+                              [proposal.proposalId]: optionIndex
+                            }))
+                          }
+                          className={cn(
+                            'flex min-h-9 items-center justify-center gap-1 rounded-lg border border-border px-2 py-2 text-xs hover:bg-card focus-visible:outline-2 focus-visible:outline-primary disabled:opacity-50',
+                            choices[proposal.proposalId] === optionIndex &&
+                              'border-primary bg-primary/10 text-primary'
+                          )}
+                        >
+                          {choices[proposal.proposalId] === optionIndex && (
+                            <Icon icon="lucide:check" width={12} className="shrink-0" />
+                          )}
+                          {option}
+                        </button>
+                      ))}
                     </div>
-                  ) : (
-                    !submitted && (
-                      <p className="text-xs text-muted">{proposal.options.join(' · ')}</p>
-                    )
-                  )}
-                </section>
-              )
-            })}
+                    <button
+                      type="button"
+                      role="radio"
+                      aria-checked={choices[proposal.proposalId] === 'skip'}
+                      disabled={busy}
+                      onClick={() =>
+                        setChoices(current => ({ ...current, [proposal.proposalId]: 'skip' }))
+                      }
+                      className="inline-flex items-center gap-1 py-1 text-xs text-muted hover:text-foreground focus-visible:outline-2 focus-visible:outline-primary"
+                    >
+                      {choices[proposal.proposalId] === 'skip' && (
+                        <Icon icon="lucide:check" width={12} />
+                      )}
+                      Skip this proposal
+                    </button>
+                  </div>
+                ) : (
+                  !submitted && <p className="text-xs text-muted">{proposal.options.join(' · ')}</p>
+                )}
+              </section>
+            ))}
             {canChoose &&
-              !reviewing &&
               proposals.length > 0 &&
               answered === proposals.length &&
               selected === 0 && (
@@ -447,26 +412,13 @@ function VotingRoundContent({
       </div>
       {(canChoose || recovering) && !complete && !closed && (
         <div className="page-footer">
-          {reviewing || recovering ? (
-            <Button
-              className="w-full"
-              onClick={() => void perform()}
-              disabled={busy || !status || (!review && !recovering)}
-            >
-              {working ?? (recovering ? 'Continue voting' : 'Submit vote')}
-            </Button>
-          ) : (
-            <Button
-              className="w-full"
-              disabled={busy || !canReview}
-              onClick={() => {
-                setReview(createVotingBallot(proposals, choices))
-                setSubmissionAttempted(false)
-              }}
-            >
-              Review vote
-            </Button>
-          )}
+          <Button
+            className="w-full"
+            onClick={() => void perform()}
+            disabled={busy || (!canSubmit && !recovering)}
+          >
+            {working ?? (recovering ? 'Continue voting' : 'Submit vote')}
+          </Button>
         </div>
       )}
     </div>
