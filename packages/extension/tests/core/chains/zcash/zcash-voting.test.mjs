@@ -6,7 +6,8 @@ import {
   createVotingBallot,
   parseVotingDiscovery,
   parseVotingEligibility,
-  validateVotingDecisions
+  validateVotingDecisions,
+  votingErrorMessage
 } from '../../../../src/lib/voting.ts'
 
 test('voting checkpoints only advance monotonically and equal revisions are idempotent', () => {
@@ -66,9 +67,44 @@ test('a reviewed ballot survives preparation and stops at pending confirmation',
   expect(submitted).toEqual(decisions)
 
   status.phase = 'delegation_confirmed'
+  status.totalVotes = 0
   submitted = null
   await advanceVotingBallot('round', null, request, () => {})
   expect(submitted).toBeNull()
+})
+
+test('a saved ballot resumes after an interruption before the first vote was recorded', async () => {
+  const status = {
+    roundId: 'round',
+    phase: 'delegation_confirmed',
+    completedBundles: 1,
+    totalBundles: 1,
+    nextAction: 'cast_vote',
+    confirmedVotes: 0,
+    totalVotes: 1,
+    confirmedHelpers: 0,
+    requiredHelpers: 0
+  }
+  const result = await advanceVotingBallot(
+    'round',
+    null,
+    async ({ action }) => {
+      if (action === 'roundStatus') return { ...status }
+      expect(action).toBe('resumeRound')
+      status.phase = 'vote_pending'
+      status.nextAction = 'poll_vote'
+      return { ...status }
+    },
+    () => {}
+  )
+  expect(result.phase).toBe('vote_pending')
+})
+
+test('a voting error with unknown submission status directs the user to resume', () => {
+  const error = new Error('The submission outcome is not yet known')
+  error.name = 'SUBMISSION_UNKNOWN'
+  expect(votingErrorMessage(error)).toMatch(/resume the round/i)
+  expect(votingErrorMessage(new Error(error.name))).toBe(votingErrorMessage(error))
 })
 
 test('ballot validation requires one allowed choice or skip for every proposal', () => {

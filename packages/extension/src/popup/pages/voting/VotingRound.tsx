@@ -13,6 +13,7 @@ import {
   createVotingBallot,
   formatVotingDate,
   formatVotingZec,
+  hasSavedVotingBallot,
   parseVotingDiscovery,
   parseVotingEligibility,
   parseVotingProposals,
@@ -72,6 +73,7 @@ function VotingRoundContent({
   const [status, setStatus] = useState<VotingRoundStatus | null>(null)
   const [choices, setChoices] = useState<VotingChoices>({})
   const [review, setReview] = useState<BallotDecision[] | null>(null)
+  const [submissionAttempted, setSubmissionAttempted] = useState(false)
   const [loading, setLoading] = useState(true)
   const [working, setWorking] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
@@ -182,6 +184,7 @@ function VotingRoundContent({
   const perform = async () => {
     if (submitting.current) return
     submitting.current = true
+    setSubmissionAttempted(true)
     setWorking('Checking vote…')
     setError(null)
     try {
@@ -199,7 +202,15 @@ function VotingRoundContent({
       if (mounted.current) setStatus(next)
       if (mounted.current) await refresh()
     } catch (cause) {
-      if (mounted.current) setError(votingErrorMessage(cause))
+      if (!mounted.current) return
+      const latest = await zcashWalletRuntimeClient
+        .voting<unknown>({ ...scope, roundId, action: 'roundStatus' })
+        .then(parseVotingRoundStatus)
+        .catch(() => null)
+      if (mounted.current) {
+        setStatus(latest)
+        if (latest?.phase !== 'shares_confirmed') setError(votingErrorMessage(cause))
+      }
     } finally {
       submitting.current = false
       if (mounted.current) setWorking(null)
@@ -208,11 +219,12 @@ function VotingRoundContent({
 
   const phase = status?.phase
   const complete = phase === 'shares_confirmed'
-  const submitted = complete || phase === 'vote_pending' || phase === 'vote_confirmed'
+  const savedBallot = status !== null && hasSavedVotingBallot(status)
+  const submitted =
+    complete || savedBallot || phase === 'vote_pending' || phase === 'vote_confirmed'
   const closed =
     phase === 'expired' || (round !== null && parseVotingDate(round.endsAt).getTime() <= Date.now())
-  const recovering =
-    phase === 'delegation_pending' || phase === 'vote_pending' || phase === 'vote_confirmed'
+  const recovering = phase === 'delegation_pending' || (!complete && submitted)
   const busy = loading || working !== null
   const canChoose = !!round && !!status && !!eligibility?.eligible && !submitted && !closed
   const answered = proposals.filter(proposal => choices[proposal.proposalId] !== undefined).length
@@ -229,7 +241,7 @@ function VotingRoundContent({
         showBack
         backDisabled={working !== null}
         onBack={
-          reviewing
+          reviewing && !submissionAttempted
             ? () => {
                 if (!busy) setReview(null)
               }
@@ -241,7 +253,7 @@ function VotingRoundContent({
             size="icon"
             aria-label="Refresh round"
             onClick={refresh}
-            disabled={busy || reviewing}
+            disabled={busy || (reviewing && !submissionAttempted)}
           >
             <Icon
               icon="lucide:refresh-cw"
@@ -447,7 +459,10 @@ function VotingRoundContent({
             <Button
               className="w-full"
               disabled={busy || !canReview}
-              onClick={() => setReview(createVotingBallot(proposals, choices))}
+              onClick={() => {
+                setReview(createVotingBallot(proposals, choices))
+                setSubmissionAttempted(false)
+              }}
             >
               Review vote
             </Button>
