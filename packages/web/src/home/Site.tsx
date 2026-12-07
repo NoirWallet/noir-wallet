@@ -99,9 +99,9 @@ export function SiteFooter({
           </li>
         ))}
       </ul>
-      {/* The Privacy Dashboard, and the release notes with the latest version (releases.ts) */}
+      {/* The BN254 monitor, and the release notes with the latest version (releases.ts) */}
       <p className="foot-links" data-reveal="up">
-        <a href="/privacy">Privacy Dashboard</a>
+        <a href="/BN254Monitor">BN254Monitor</a>
         <a href="/changelog">
           Changelog
           <span className="foot-ver">v{__LATEST_RELEASE__.version}</span>
