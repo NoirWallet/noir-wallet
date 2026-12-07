@@ -37,5 +37,12 @@ export const POSTS: Readonly<Record<string, Post>> = {
     handle: 'RAILGUN_Project',
     date: '2026-12-06',
     text: 'The Ethereum Foundation has expressed BN254 should be questioned.\n\nHowever, no successful attack method is known and they stress "Do Not Rush"\n\nRAILGUN v2 is upgradable, and v3 is modular so it can adopt newer proving systems (including hash-based) as they mature.\n\nMore below: https://t.co/8ecpgiAEii'
+  },
+  'https://x.com/UmbraPrivacy/status/2129645821046223028': {
+    url: 'https://x.com/UmbraPrivacy/status/2129645821046223028',
+    author: 'Umbra Privacy',
+    handle: 'UmbraPrivacy',
+    date: '2026-12-06',
+    text: "Today the Ethereum Foundation said BN254 should now be treated as insecure.\n\nWe take this extremely seriously and fortunately we’ve spent the better part of the past month getting ready for exactly this, and we're on schedule. Umbra remains fully functional.\n\nWe weighed every… https://t.co/qk7ApdJBzP"
   }
 }

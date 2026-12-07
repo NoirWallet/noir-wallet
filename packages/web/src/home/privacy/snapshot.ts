@@ -4,9 +4,9 @@ import type { MarketDocument } from './types'
 
 export const MARKET_SNAPSHOT: MarketDocument = {
   version: 1,
-  generatedAt: '2026-12-07T11:00:30.757Z',
+  generatedAt: '2026-12-07T11:17:21.161Z',
   defillama: {
-    fetchedAt: '2026-12-07T11:00:28.151Z',
+    fetchedAt: '2026-12-07T11:17:21.155Z',
     url: 'https://api.llama.fi/protocols',
     protocols: {
       'tornado-cash': {
@@ -19,46 +19,237 @@ export const MARKET_SNAPSHOT: MarketDocument = {
         change1d: -0.060553309014295564,
         change7d: -9.126037927823077
       },
+      zama: {
+        tvl: 80924338.73271245,
+        change1d: 1.4220120765697999,
+        change7d: -12.519187507429379
+      },
       'privacy-pools-v1': {
         tvl: 7930385.801583695,
         change1d: -0.47873687504677775,
         change7d: -2.905083418828667
+      },
+      'shield-swap': {
+        tvl: 2052826.8274150793,
+        change1d: 4.472541684577763,
+        change7d: -8.588386016632683
+      },
+      'privacy-boost': {
+        tvl: 1793236.608463357,
+        change1d: 2.6221139325326845,
+        change7d: 29.587974538618937
+      },
+      'privacy-cash': {
+        tvl: 1498004.4635645337,
+        change1d: -3.5483042033593932,
+        change7d: -9.216473275123292
       },
       'privacy-pools-v2': {
         tvl: 1002760.1888981529,
         change1d: -12.822007534257125,
         change7d: -8.989592731392179
       },
+      tacit: {
+        tvl: 390547.38500019273,
+        change1d: 10.202941419940828,
+        change7d: 23.111280112427067
+      },
+      'the-interfold': {
+        tvl: 285368.0520569932,
+        change1d: 0.018255387069828544,
+        change7d: 0.07170827593876083
+      },
+      zkbob: {
+        tvl: 193859.41982967668,
+        change1d: 1.9918714819635568,
+        change7d: -3.248407317949926
+      },
+      nullmask: {
+        tvl: 147624.71518707223,
+        change1d: 10.946653723359901,
+        change7d: -4.695458588067837
+      },
+      hinkal: {
+        tvl: 146945.34004393333,
+        change1d: -4.380522193966996,
+        change7d: -15.306405980471283
+      },
+      'umbra-privacy-v2': {
+        tvl: 145496.2728522222,
+        change1d: 6.905667589339018,
+        change7d: 69.41502456167669
+      },
+      zerc20: {
+        tvl: 110160.7389924909,
+        change1d: 3.244465884408257,
+        change7d: 22.18563088431671
+      },
       'zk.money': {
         tvl: 104850.20959293896,
         change1d: 2.565406718342061,
         change7d: 8.191993873425304
+      },
+      'umbra-privacy-v1': {
+        tvl: 83554.29720404699,
+        change1d: 3.417535439097662,
+        change7d: -3.679606231032224
+      },
+      sherwood: {
+        tvl: 53937.256852855695,
+        change1d: 2.850912790038109,
+        change7d: -9.959425829550455
+      },
+      nocturne: {
+        tvl: 48010.27011826477,
+        change1d: 7.021900855355483,
+        change7d: -11.155872148368374
+      },
+      cyclone: {
+        tvl: 10404.831064399075,
+        change1d: -64.36940018079585,
+        change7d: -97.12284451978806
+      },
+      'silent-protocol': {
+        tvl: 5088.243119760141,
+        change1d: 5.591635011069769,
+        change7d: -7.510673331988457
+      },
+      'tonnel-network': {
+        tvl: 4029.2151690954092,
+        change1d: 3.305199971425182,
+        change7d: -20.255874491488612
+      },
+      voidify: {
+        tvl: 2680.73903300019,
+        change1d: 4.535005048927417,
+        change7d: -13.856650525789547
+      },
+      encoins: {
+        tvl: 1864.2716158773999,
+        change1d: 5.752209019216693,
+        change7d: -23.682929551969636
+      },
+      common: {
+        tvl: 1235.6568493089922,
+        change1d: 4.815947514423911,
+        change7d: -5.953678342711285
+      },
+      payy: {
+        tvl: 710.6483584782311,
+        change1d: 0.006968602806097124,
+        change7d: -0.004420953367500147
+      },
+      'namada-shielded-pools': {
+        tvl: 361.31976541422245,
+        change1d: 9.545955265047382,
+        change7d: -3.2682103571449375
+      },
+      stelx: {
+        tvl: 76.05797043592725,
+        change1d: 1.1331536627438226,
+        change7d: -5.5760991597161365
+      },
+      'panther-protocol': {
+        tvl: 68.9762315696512,
+        change1d: 3.914775435739145,
+        change7d: -13.976197087755992
+      },
+      'murk-finance': {
+        tvl: 47.01964900829424,
+        change1d: -0.8260714407782928,
+        change7d: -6.035795112822171
+      },
+      nullark: {
+        tvl: 14.829469549999999,
+        change1d: 9.88732084781752,
+        change7d: -10.341811463753473
+      },
+      'nata-network': {
+        tvl: 0.0134166181626235,
+        change1d: -2.108484581145447,
+        change7d: -34.919325652534255
+      },
+      renegade: {
+        tvl: 0.01156507268501791,
+        change1d: 10.327762494873568,
+        change7d: -19.10929265202938
+      },
+      'aztec-connect': {
+        tvl: 0,
+        change1d: null,
+        change7d: null
+      },
+      vortexo: {
+        tvl: 0,
+        change1d: null,
+        change7d: null
+      },
+      zipcoin: {
+        tvl: 0,
+        change1d: null,
+        change7d: null
       }
     }
   },
   coingecko: {
-    fetchedAt: '2026-12-07T11:00:30.757Z',
+    fetchedAt: '2026-12-07T11:17:20.240Z',
     url: 'https://api.coingecko.com/api/v3/coins/markets',
     coins: {
       zcash: {
-        price: 809.99,
-        marketCap: 13838538770,
-        change24h: -0.96252,
+        price: 807.55,
+        marketCap: 13794890356,
+        change24h: -0.96688,
         change7d: 8.2952
       },
       monero: {
-        price: 316.09,
-        marketCap: 5955323773,
-        change24h: 9.14623,
+        price: 315.07,
+        marketCap: 5936122203,
+        change24h: 7.50509,
         change7d: -16.9712
+      },
+      beldex: {
+        price: 0.068714,
+        marketCap: 540936664,
+        change24h: -7.17937,
+        change7d: 10.3722
+      },
+      zano: {
+        price: 2.59,
+        marketCap: 40302868,
+        change24h: 4.25121,
+        change7d: -29.3408
+      },
+      aleo: {
+        price: 0.02109552,
+        marketCap: 34297136,
+        change24h: 4.13684,
+        change7d: -24.6291
+      },
+      secret: {
+        price: 0.00312833,
+        marketCap: 2195087,
+        change24h: -0.78293,
+        change7d: -6.5031
+      },
+      nerva: {
+        price: 0.052427,
+        marketCap: 1011610,
+        change24h: -1.94345,
+        change7d: -14.0132
+      },
+      'zephyr-protocol': {
+        price: 0.059069,
+        marketCap: 737410,
+        change24h: 54.80631,
+        change7d: -7.6292
       }
     }
   },
   zecstats: {
-    fetchedAt: '2026-12-07T11:00:28.559Z',
+    fetchedAt: '2026-12-07T11:17:20.896Z',
     url: 'https://zecstats.org/api/zec/summary',
-    updatedAt: '2026-12-07T11:00:24.489Z',
-    height: 3651529,
+    updatedAt: '2026-12-07T11:16:24.784Z',
+    height: 3651571,
     priceUsd: 812.98,
     priceChange24h: 0.8996877479896813,
     pools: {
@@ -68,19 +259,19 @@ export const MARKET_SNAPSHOT: MarketDocument = {
         change7d: 0
       },
       sapling: {
-        zec: 256214.74497875,
-        change1d: -63.08599165000487,
-        change7d: -29132.030228899966
+        zec: 256213.35482875,
+        change1d: -64.47614165002597,
+        change7d: -29133.233497309993
       },
       orchard: {
-        zec: 311091.79841967,
-        change1d: -208.82838346995413,
-        change7d: -7533.708977889968
+        zec: 310491.5868966,
+        change1d: -809.0399065399542,
+        change7d: -8133.920500959968
       },
       ironwood: {
-        zec: 4354188.03482292,
-        change1d: 3533.696421580389,
-        change7d: 100177.50012120046
+        zec: 4354806.60610307,
+        change1d: 4150.764230060391,
+        change7d: 100844.80374526978
       }
     }
   }
