@@ -4,9 +4,9 @@ import type { MarketDocument } from './types'
 
 export const MARKET_SNAPSHOT: MarketDocument = {
   version: 1,
-  generatedAt: '2026-12-07T11:41:27.898Z',
+  generatedAt: '2026-12-07T11:54:43.131Z',
   defillama: {
-    fetchedAt: '2026-12-07T11:41:27.893Z',
+    fetchedAt: '2026-12-07T11:54:43.127Z',
     url: 'https://api.llama.fi/protocols',
     protocols: {
       'tornado-cash': {
@@ -192,86 +192,96 @@ export const MARKET_SNAPSHOT: MarketDocument = {
     }
   },
   coingecko: {
-    fetchedAt: '2026-12-07T11:41:27.196Z',
+    fetchedAt: '2026-12-07T11:54:42.514Z',
     url: 'https://api.coingecko.com/api/v3/coins/markets',
     coins: {
       zcash: {
-        price: 806.53,
-        marketCap: 13772360433,
-        change24h: -1.02612,
+        price: 797.62,
+        marketCap: 13625216042,
+        change24h: -2.13404,
         change7d: 8.2952
       },
       monero: {
-        price: 315,
-        marketCap: 5935319732,
-        change24h: 8.75375,
+        price: 314.8,
+        marketCap: 5931150881,
+        change24h: 9.71767,
         change7d: -16.9712
       },
       beldex: {
-        price: 0.069829,
-        marketCap: 549251367,
-        change24h: -1.01318,
+        price: 0.067483,
+        marketCap: 531247979,
+        change24h: -5.94009,
         change7d: 10.3722
       },
       zano: {
-        price: 2.58,
-        marketCap: 40028030,
-        change24h: 3.67605,
+        price: 2.56,
+        marketCap: 39729053,
+        change24h: 2.96884,
         change7d: -29.3408
       },
       aleo: {
-        price: 0.0210811,
-        marketCap: 34273697,
-        change24h: 4.04207,
+        price: 0.021036,
+        marketCap: 34200377,
+        change24h: 3.813,
         change7d: -24.6291
       },
       secret: {
-        price: 0.0031127,
-        marketCap: 2184122,
-        change24h: -1.33446,
+        price: 0.00312155,
+        marketCap: 2190330,
+        change24h: -1.07145,
         change7d: -6.5031
       },
       nerva: {
-        price: 0.05238,
-        marketCap: 1011024,
-        change24h: -1.79831,
+        price: 0.052477,
+        marketCap: 1012561,
+        change24h: -0.65944,
         change7d: -14.0132
       },
       'zephyr-protocol': {
-        price: 0.06488,
-        marketCap: 809961,
-        change24h: 70.05198,
+        price: 0.064468,
+        marketCap: 804821,
+        change24h: 68.63015,
         change7d: -7.6292
       }
     }
   },
   zecstats: {
-    fetchedAt: '2026-12-07T11:41:27.768Z',
+    fetchedAt: '2026-12-07T11:54:42.927Z',
     url: 'https://zecstats.org/api/zec/summary',
-    updatedAt: '2026-12-07T11:40:23.626Z',
-    height: 3651627,
-    priceUsd: 807.46,
-    priceChange24h: -1.0877516100963294,
+    updatedAt: '2026-12-07T11:54:24.724Z',
+    height: 3651658,
+    priceUsd: 797.22,
+    priceChange24h: -2.146298848699428,
     pools: {
+      transparent: {
+        zec: 12067409.6509732,
+        change1d: null,
+        change7d: null
+      },
       sprout: {
         zec: 12224.21094946,
         change1d: 0,
         change7d: 0
       },
       sapling: {
-        zec: 256245.45558576,
-        change1d: -69.14752976997988,
-        change7d: -29141.257779699983
+        zec: 256244.35103576,
+        change1d: -64.25302977001411,
+        change7d: -29125.004741059995
       },
       orchard: {
         zec: 310491.5868966,
-        change1d: -809.0198765399982,
-        change7d: -8133.920500959968
+        change1d: -808.999846539984,
+        change7d: -8131.005015959963
       },
       ironwood: {
-        zec: 4354885.74925011,
-        change1d: 4237.818161640316,
-        change7d: 100882.22457594983
+        zec: 4354974.37957804,
+        change1d: 4324.194246489555,
+        change7d: 100853.90315098967
+      },
+      lockbox: {
+        zec: 81204.81141738,
+        change1d: null,
+        change7d: null
       }
     }
   }

@@ -85,16 +85,24 @@ export const MITIGATIONS: readonly Mitigation[] = [
   'resolved'
 ]
 
-export type ZcashPool = 'sprout' | 'sapling' | 'orchard' | 'ironwood'
-export const ZCASH_POOLS: readonly ZcashPool[] = ['sprout', 'sapling', 'orchard', 'ironwood']
+/** Zcash's value pools as ZecStats reports them: the shielded pools, transparent ZEC and the lockbox */
+export type ZcashPool = 'transparent' | 'sprout' | 'sapling' | 'orchard' | 'ironwood' | 'lockbox'
+export const ZCASH_POOLS: readonly ZcashPool[] = [
+  'transparent',
+  'sprout',
+  'sapling',
+  'orchard',
+  'ironwood',
+  'lockbox'
+]
 
 /** Where an entry's private value comes from */
 export type Valuation =
   /** The protocol's TVL on DefiLlama */
   | { readonly method: 'defillama'; readonly slug: string }
-  /** A private-by-default coin: circulating supply × price, from CoinGecko */
+  /** A privacy coin at full market cap: circulating supply × price, from CoinGecko */
   | { readonly method: 'coingecko-mcap'; readonly id: string }
-  /** A Zcash shielded pool: its ZEC balance × the ZEC price, from ZecStats */
+  /** One of Zcash's value pools: its ZEC balance × the ZEC price, from ZecStats */
   | { readonly method: 'zecstats'; readonly pool: ZcashPool }
   /** No verifiable figure yet: the row shows N/A and stays out of every total */
   | { readonly method: 'none'; readonly reason: string }

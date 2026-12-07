@@ -126,10 +126,12 @@ function figureOf(entry: Entry, market: MarketDocument | null): Figure | null {
       if (!data) return null
       const pool = data.pools[valuation.pool]
       const weeklyPrice = market.coingecko?.coins[ZCASH_COIN]?.change7d ?? null
+      // ZecStats gives balance changes for the shielded pools only; the transparent supply and the
+      // lockbox move little against the price, so their changes are the price's
       return {
         value: pool.zec * data.priceUsd,
-        change1d: poolChange(pool.zec, pool.change1d, data.priceChange24h),
-        change7d: poolChange(pool.zec, pool.change7d, weeklyPrice),
+        change1d: poolChange(pool.zec, pool.change1d ?? 0, data.priceChange24h),
+        change7d: poolChange(pool.zec, pool.change7d ?? 0, weeklyPrice),
         source: {
           label: 'ZecStats',
           url: 'https://zecstats.org/shielded',
@@ -224,19 +226,19 @@ export function mitigationOf(entry: Entry): Mitigation {
 }
 
 export interface FixProgress {
-  /** The entries in the BN254 and BLS12-381 classes, largest value first */
+  /** The entries in the BN254 class, largest value first */
   readonly rows: readonly Row[]
   /** How many of them are at each status, in the fix-progress order */
   readonly counts: readonly { readonly status: Mitigation; readonly count: number }[]
   /** What they hold, counted once */
   readonly value: number
-  /** How many no longer rely on their curve */
+  /** How many no longer rely on BN254 */
   readonly resolved: number
 }
 
-/** Where the exposed entries stand: the fix-progress section and the affected-entries ranking */
+/** Where the BN254 entries stand, for the fix-progress section */
 export function fixProgress(dataset: Dataset): FixProgress {
-  const rows = dataset.rows.filter(row => isExposedClass(row.entry.risk))
+  const rows = dataset.rows.filter(row => row.entry.risk === 'bn254')
   return {
     rows,
     counts: MITIGATIONS.map(status => ({

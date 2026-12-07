@@ -379,21 +379,21 @@ test('the saved snapshot covers what the registry needs', () => {
   }
 })
 
-test('fix progress covers the exposed classes, in order, and counts unset statuses as no response', async () => {
+test('fix progress covers the BN254 class, in order, and counts unset statuses as no response', async () => {
   const { fixProgress, mitigationOf } = await import('../src/home/privacy/dataset.ts')
   const { MITIGATIONS } = await import('../src/home/privacy/types.ts')
   const data = buildDataset(ENTRIES, MARKET, NOW)
   const progress = fixProgress(data)
   assert.deepEqual(
     progress.rows.map(row => row.entry.id),
-    ['tornado-cash', 'zcash-sapling', 'railgun', 'zk-money', 'aztec-connect']
+    ['tornado-cash', 'railgun', 'zk-money', 'aztec-connect']
   )
   assert.deepEqual(
     progress.counts.map(item => item.status),
     MITIGATIONS
   )
-  assert.equal(progress.counts.find(item => item.status === 'no-response').count, 5)
-  assert.equal(progress.value, 480e6 + 90e6 + 250_000 * 800)
+  assert.equal(progress.counts.find(item => item.status === 'no-response').count, 4)
+  assert.equal(progress.value, 480e6 + 90e6)
   assert.equal(progress.resolved, 0)
   assert.equal(mitigationOf({ ...ENTRIES[0], mitigation: null }), 'no-response')
 })
@@ -416,4 +416,28 @@ test('the warning timeline is in order and every line links its source', async (
     assert.match(item.url, /^https:\/\//)
     if (index > 0) assert.ok(Date.parse(TIMELINE[index - 1].at) <= Date.parse(item.at), item.at)
   }
+})
+
+test('Zcash counts at full market cap: its transparent supply and lockbox are rows of their own', () => {
+  const pools = ['transparent', 'lockbox', 'sprout', 'sapling', 'orchard', 'ironwood']
+  const zcash = pools.map(pool =>
+    entry({
+      id: `zcash-${pool}`,
+      name: `Zcash — ${pool}`,
+      category: 'pool',
+      curves: ['other'],
+      risk: 'other',
+      valuation: { method: 'zecstats', pool }
+    })
+  )
+  const data = buildDataset(zcash, MARKET, NOW)
+  const supply = Object.values(ZECSTATS.pools).reduce(
+    (sum, value) => (typeof value === 'number' ? sum + value : sum),
+    0
+  )
+  assert.equal(data.total, supply * 800)
+  const transparent = data.rows.find(row => row.entry.id === 'zcash-transparent')
+  // ZecStats gives no balance change for the transparent supply: its change is the price's
+  assert.equal(transparent.change1d.toFixed(6), (1).toFixed(6))
+  assert.equal(transparent.change7d.toFixed(6), (8).toFixed(6))
 })

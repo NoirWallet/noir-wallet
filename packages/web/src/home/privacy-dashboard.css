@@ -219,7 +219,7 @@
 /* ---------- Overview ---------- */
 .pd-tiles {
   display: grid;
-  grid-template-columns: 1.35fr 1fr 1fr 0.85fr 1fr;
+  grid-template-columns: 1.4fr 1fr 0.9fr 1fr;
   gap: 16px;
 }
 .pd-tile {
@@ -969,12 +969,11 @@ button.pd-row:hover .pd-chev {
   color: var(--mute);
 }
 
-/* ---------- Fix progress and the affected-entries ranking ---------- */
+/* ---------- Fix progress ---------- */
 .pd-card {
   padding: 22px 24px;
 }
 .pd-fix,
-.pd-affected,
 .pd-clear,
 .pd-warning {
   margin-top: 72px;
@@ -1093,87 +1092,6 @@ button.pd-row:hover .pd-chev {
   margin-top: 12px;
   font-size: 12.5px;
   color: var(--mute);
-}
-.pd-status-chips {
-  margin-bottom: 14px;
-}
-.pd-ranking {
-  overflow: hidden;
-}
-.pd-rank-row {
-  display: grid;
-  grid-template-columns:
-    34px minmax(0, 1.6fr) minmax(0, 0.9fr) minmax(0, 0.8fr) minmax(0, 1.5fr)
-    176px;
-  align-items: center;
-  gap: 14px;
-  width: 100%;
-  padding: 13px 22px;
-  border: 0;
-  border-top: 1px solid #202028;
-  background: none;
-  color: inherit;
-  font:
-    400 14px 'DM Sans',
-    system-ui,
-    sans-serif;
-  text-align: left;
-}
-button.pd-rank-row {
-  cursor: pointer;
-}
-button.pd-rank-row:hover {
-  background: #17171e;
-}
-button.pd-rank-row:focus-visible {
-  outline: 2px solid var(--mint);
-  outline-offset: -2px;
-}
-.pd-rank-th {
-  border-top: 0;
-  font-size: 12px;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-  color: var(--mute);
-}
-.pd-rank {
-  font:
-    700 16px 'Doto',
-    ui-monospace,
-    monospace;
-  color: var(--mute);
-}
-.pd-rank-name b {
-  display: block;
-  font-size: 15px;
-  font-weight: 600;
-  color: #fff;
-}
-.pd-rank-name small {
-  display: block;
-  margin-top: 2px;
-  font-size: 12.5px;
-  color: var(--mute);
-}
-.pd-rank-cat,
-.pd-rank-rel {
-  color: var(--sub);
-}
-.pd-curve-tag {
-  margin-right: 8px;
-  padding: 2px 7px;
-  border-radius: 4px;
-  background: rgb(220 69 69 / 0.14);
-  color: #ff8a8a;
-  font:
-    500 12px ui-monospace,
-    Menlo,
-    monospace;
-  font-style: normal;
-}
-.pd-curve-tag[data-r='bls12-381'] {
-  background: rgb(232 183 45 / 0.14);
-  color: #f3cd55;
 }
 
 /* ---------- Not affected ---------- */
@@ -1422,7 +1340,7 @@ button.pd-rank-row:focus-visible {
 
 @media (max-width: 1199px) {
   .pd-tiles {
-    grid-template-columns: repeat(4, minmax(0, 1fr));
+    grid-template-columns: repeat(3, minmax(0, 1fr));
   }
   .pd-tile-total {
     grid-column: 1 / -1;
@@ -1435,12 +1353,6 @@ button.pd-rank-row:focus-visible {
   .pd-row .pd-proof {
     display: none;
   }
-  .pd-rank-row {
-    grid-template-columns: 34px minmax(0, 1.7fr) minmax(0, 0.8fr) minmax(0, 1.4fr) 176px;
-  }
-  .pd-rank-row .pd-rank-cat {
-    display: none;
-  }
   .pd-clear-grid {
     grid-template-columns: repeat(3, minmax(0, 1fr));
   }
@@ -1451,7 +1363,7 @@ button.pd-rank-row:focus-visible {
 
 @media (max-width: 999px) {
   .pd-tiles {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-template-columns: repeat(3, minmax(0, 1fr));
   }
   .pd-title {
     grid-template-columns: 1fr;
@@ -1508,37 +1420,6 @@ button.pd-rank-row:focus-visible {
     grid-template-columns: 104px minmax(0, 1fr) 64px;
     gap: 10px;
   }
-  .pd-rank-th {
-    display: none;
-  }
-  .pd-rank-row {
-    grid-template-columns: 26px minmax(0, 1fr) auto;
-    grid-template-areas:
-      'rank name value'
-      'rank rel status';
-    gap: 6px 10px;
-    padding: 14px 16px;
-  }
-  .pd-rank {
-    grid-area: rank;
-    align-self: start;
-    padding-top: 2px;
-  }
-  .pd-rank-name {
-    grid-area: name;
-  }
-  .pd-rank-row .pd-num {
-    grid-area: value;
-    font-weight: 600;
-  }
-  .pd-rank-rel {
-    grid-area: rel;
-    font-size: 12.5px;
-  }
-  .pd-rank-status {
-    grid-area: status;
-    justify-self: end;
-  }
   .pd-clear-grid {
     grid-template-columns: 1fr;
   }
@@ -1552,7 +1433,8 @@ button.pd-rank-row:focus-visible {
     grid-template-columns: 1fr 1fr;
     gap: 10px;
   }
-  .pd-tile-total {
+  .pd-tile-total,
+  .pd-tile-risk {
     grid-column: 1 / -1;
   }
   .pd-tile {
