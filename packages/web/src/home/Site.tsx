@@ -47,7 +47,13 @@ export function SiteHeader({ inert = false, base = '' }: { inert?: boolean; base
           <span>Noir Wallet</span>
         </a>
         <nav className="site-nav" aria-label="Site">
-          {/* Tablet widths shorten this link and drop Downloads (the Install button does that) */}
+          <a href={`${base}#features`}>Features</a>
+          <a href={`${base}#workflow`}>Workflow</a>
+          {/* Tablet widths drop Downloads (the Install button does that) and shorten the last link */}
+          <a className="nav-downloads" href={`${base}#downloads`}>
+            Downloads
+          </a>
+          <a {...docsLinkProps}>Docs</a>
           <a
             href="/privacy"
             aria-label="Privacy Dashboard"
@@ -55,12 +61,6 @@ export function SiteHeader({ inert = false, base = '' }: { inert?: boolean; base
           >
             Privacy<span className="nav-more"> Dashboard</span>
           </a>
-          <a href={`${base}#features`}>Features</a>
-          <a href={`${base}#workflow`}>Workflow</a>
-          <a className="nav-downloads" href={`${base}#downloads`}>
-            Downloads
-          </a>
-          <a {...docsLinkProps}>Docs</a>
         </nav>
         <a className="btn btn-sm" {...walletLinkProps}>
           <Icon name="download" />
