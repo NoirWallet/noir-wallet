@@ -2476,7 +2476,7 @@ export const REGISTRY: readonly Entry[] = [
     privacyExposure: false,
     upgradeable: 'no',
     upgradeNote:
-      'Umbra.sol in the ScopeLift repository is a plain Ownable contract with no proxy; the owner can only change the ETH toll, toll collector and toll receiver. The deployed bytecode was not diffed against the repository.',
+      'The deployed Umbra contract 0xFb2dc580... (7,110 bytes) has no EIP-1967 proxy slots, no DELEGATECALL and no SELFDESTRUCT; per Umbra.sol the owner (a plain account, 0x5777aa6f...) can only change the ETH toll, toll collector and toll receiver. The bytecode was not compiled and diffed against the repository.',
     status: 'live',
     why: "Payers derive one-time stealth addresses from the receiver's secp256k1 spending and viewing public keys, so neither funds nor privacy rely on a pairing curve or zero-knowledge proofs.",
     mitigation: null,
@@ -2503,6 +2503,10 @@ export const REGISTRY: readonly Entry[] = [
       {
         label: 'umbra-js chain configs',
         url: 'https://github.com/ScopeLift/umbra-protocol/blob/master/umbra-js/src/classes/Umbra.ts'
+      },
+      {
+        label: 'Umbra contract on Ethereum',
+        url: 'https://etherscan.io/address/0xFb2dc580Eed955B528407b4d36FfaFe3da685401'
       }
     ],
     posts: [],
@@ -2565,7 +2569,7 @@ export const REGISTRY: readonly Entry[] = [
     ],
     lastVerified: '2026-12-07'
   },
-  /* confidence: high. proof system: Groth16 on BN254 (Circom) for every proof; BLS signatures on BN254 for the combined signature of six attesters; Poseidon over the BN254 scalar field. DefiLlama's V2 SOL vault (BxDCkvgZ...) is owned by the nimBUs55... program, which ties V2 to the Nimbus docs. Groth16 soundness rests on a trusted setup (at least one honest participant per phase); if it failed, the escape hatch could drain pool token accounts with no attester. Privacy additionally assumes AWS Nitro hardware and enclave code. Docs say external audits by Accretion and zkSecurity (AI-assisted) were under way in October 2026 and reports were not yet listed; I found no published firm report. A Robinhood Chain deployment is documented with its own governance timelock. */
+  /* confidence: high. proof system: Groth16 on BN254 (Circom) for every proof; BLS signatures on BN254 for the combined signature of six attesters; Poseidon over the BN254 scalar field. DefiLlama's V2 SOL vault (BxDCkvgZ...) is owned by the nimBUs55... program, which ties V2 to the Nimbus docs. Groth16 soundness rests on a trusted setup (at least one honest participant per phase); if it failed, the escape hatch could drain pool token accounts with no attester. Privacy additionally assumes AWS Nitro hardware and enclave code. Docs say external audits by Accretion and zkSecurity (AI-assisted) were under way in October 2026 and reports were not yet listed; I found no published firm report. A Robinhood Chain deployment is documented with its own governance timelock; the docs say the same circuits are used there, but I did not scan the Robinhood Chain verifier contracts. */
   {
     id: 'umbra-privacy-v2',
     name: 'Umbra Privacy v2',
@@ -2638,7 +2642,7 @@ export const REGISTRY: readonly Entry[] = [
     ],
     lastVerified: '2026-12-07'
   },
-  /* confidence: low. proof system: Shield and Clean SDK: Noir circuits on Aztec (Barretenberg UltraHonk); Proof of Clean Hands: zero-knowledge circuits, proof system not confirmed; WaaP: two-party computation custody; Human Network: threshold key custody. Half-checked. human.tech is a company with several products, not one protocol. Only Shield (compliance-gated privacy bridge on Aztec, built on Clean SDK) uses a ZK stack I could tie to BN254, via Aztec. Not checked: Shield bridge contract addresses and verifiers, whether Aztec v6 mainnet status holds independently of human.tech's own page, the proof system of the Proof of Clean Hands circuits (audited by Hexens in 2024 per Shield docs), and the WaaP/Ika and Human Network cryptography. Human Network's llms.txt says key custody is threshold but decryption requests come from a single approved requester. */
+  /* confidence: medium. proof system: Shield funds: Aztec rollup validity proofs (UltraHonk/Barretenberg over BN254) checked on Ethereum, plus ECDSA (L1) and Grumpkin Schnorr (L2) attestations; Proof of Clean Hands: V3 Groth16 framework (circom, trusted setup) and a VOLE-in-the-head adapter, verified off-chain; Human Network: Feldman-VSS threshold DKG with DLEQ proofs and ElGamal over BabyJubJub; WaaP: two-party computation custody. human.tech is a company with several products, so this row mainly describes Shield. BN254 exposure comes from Aztec: Shield's own contracts only verify ECDSA and Grumpkin Schnorr signatures, and Shield's docs do not name BN254; the curve is taken from Aztec's Barretenberg sources, and I did not scan Aztec's L1 verifier for v6. Proof of Clean Hands proofs are verified off-chain and attested by a trusted verifier (Hub.sol), so the Groth16 curve there is not on-chain and was not confirmed. Human Network: production decryption runs through a single allowlisted decryptor (the 4-of-6 threshold runs on testnet only), and ElGamal over BabyJubJub is called a harvest-now-decrypt-later target in the docs. Bridge contracts were audited by Nethermind (May 2026); Hexens (2024) covered the Clean Hands circuits and Halborn (2024) the threshold cryptography, per Shield's docs; reports were not read. WaaP (Ika 2PC-MPC) was not examined beyond a press release. */
   {
     id: 'human-tech',
     name: 'human.tech',
@@ -2648,20 +2652,21 @@ export const REGISTRY: readonly Entry[] = [
     chains: ['Ethereum', 'Aztec'],
     tech: ['zk', 'mpc'],
     proofSystem: 'UltraHonk (Shield)',
-    curves: ['bn254', 'unknown'],
-    risk: 'review',
+    curves: ['bn254', 'other'],
+    risk: 'bn254',
     curveDependency: true,
-    fundExposure: null,
-    privacyExposure: null,
-    upgradeable: 'unknown',
-    upgradeNote: null,
+    fundExposure: true,
+    privacyExposure: false,
+    upgradeable: 'partial',
+    upgradeNote:
+      "The Shield L1 portals 0x6c34d666... and 0x477a911f... have no proxy slots, no DELEGATECALL and no SELFDESTRUCT, but share an owner (0x1df665c9...) with pause powers; Shield's docs say L1 has full and deposit-only pauses, L2 has an owner pause, L2 attester and signer keys change after a one-hour delay, and each Aztec upgrade gets new Shield deployments.",
     status: 'live',
-    why: 'Shield bridges assets between Ethereum and Aztec using Noir proofs on Aztec, whose proving stack runs on BN254, while WaaP and Human Network use MPC and threshold custody; only the Shield path was examined and only partly.',
-    mitigation: null,
+    why: "Shield's Ethereum portals release escrowed USDC and WETH against Aztec rollup proofs (UltraHonk over BN254) while its identity proofs are checked off-chain and attested with ECDSA, so BN254 secures the bridged funds and not the privacy.",
+    mitigation: 'no-response',
     valuation: {
       method: 'none',
       reason:
-        'Not listed on DefiLlama; no public TVL or unspent-balance source found for Shield or the other products.'
+        'Not listed on DefiLlama; the Shield USDC portal on Ethereum held about $146 on 2026-12-07 (read on chain) and the WETH portal was not totaled.'
     },
     site: 'https://human.tech',
     x: 'humntech',
@@ -2671,12 +2676,28 @@ export const REGISTRY: readonly Entry[] = [
         url: 'https://human.tech/llms.txt'
       },
       {
-        label: 'Shield user docs',
+        label: 'Shield docs: protocol and cryptography',
+        url: 'https://support.shield.human.tech/developers/protocol'
+      },
+      {
+        label: 'Shield docs: contracts',
+        url: 'https://support.shield.human.tech/contracts'
+      },
+      {
+        label: 'Shield docs home',
         url: 'https://support.shield.human.tech'
       },
       {
         label: 'Clean SDK page',
         url: 'https://human.tech/clean-sdk'
+      },
+      {
+        label: 'Human ID Hub.sol',
+        url: 'https://github.com/holonym-foundation/id-hub-contracts/blob/main/contracts/Hub.sol'
+      },
+      {
+        label: 'Shield USDC portal on Ethereum',
+        url: 'https://etherscan.io/address/0x6c34d66633ffc36be2dfddc7b0c652fbb305e74c'
       },
       {
         label: 'Barretenberg README',
@@ -2751,14 +2772,14 @@ export const REGISTRY: readonly Entry[] = [
     posts: [],
     lastVerified: '2026-12-07'
   },
-  /* confidence: high. proof system: Groth16 (circom + snarkjs), Transaction(26,2,2) circuit, Verifier2.sol; Poseidon hashing. The pool, circuit and nullifier scheme derive from Privacy Cash's EVM contracts (four audits); the Sherwood layer has only an AI-supervised review (Fable 5) and a firm audit is on its roadmap. Deposits and withdrawals show amounts and assets publicly. Auto Mode addresses are custodial (held by Turnkey) and wZEC is backed by a Sherwood-run keeper, so neither is trustless. A Solana sister vault exists per the docs; its program was not checked. */
+  /* confidence: high. proof system: Groth16 (circom + snarkjs), Transaction(26,2,2) circuit, Verifier2.sol; Poseidon hashing; the Solana vault program verifies Groth16 through the alt_bn128 syscalls. The pool, circuit and nullifier scheme derive from Privacy Cash's EVM contracts (four audits); the Sherwood layer has only an AI-supervised review (Fable 5) and a firm audit is on its roadmap. Deposits and withdrawals show amounts and assets publicly. Auto Mode addresses are custodial (held by Turnkey) and wZEC is backed by a Sherwood-run keeper, so neither is trustless. The Solana sister vault program (derived from the zkcash/Privacy Cash program) also imports sol_alt_bn128_group_op and sol_poseidon and contains groth16.rs, so it relies on BN254 as well; DefiLlama counts only the Robinhood Chain vault. */
   {
     id: 'sherwood',
     name: 'Sherwood',
     symbol: 'SHERWOOD',
     pool: 'Vault',
     category: 'defi',
-    chains: ['Robinhood Chain'],
+    chains: ['Robinhood Chain', 'Solana'],
     tech: ['zk', 'stealth-address'],
     proofSystem: 'Groth16',
     curves: ['bn254', 'secp256k1'],
@@ -2768,7 +2789,7 @@ export const REGISTRY: readonly Entry[] = [
     privacyExposure: false,
     upgradeable: 'partial',
     upgradeNote:
-      'SherwoodVault is described as immutable (no EIP-1967 slots on chain). SwapLogic (view-only router builder) is a UUPS proxy and wZEC is upgradeable. The Admin 0x93080bdF... (no contract code, so a plain account) registers assets, manages the router allowlist, sets the fee (capped at 10%) and authorizes SwapLogic upgrades; the docs say it cannot touch user funds or forge proofs. The Solana vault program is upgradeable.',
+      'SherwoodVault is described as immutable (no EIP-1967 slots on chain). SwapLogic (view-only router builder) is a UUPS proxy and wZEC is upgradeable. The Admin 0x93080bdF... (no contract code, so a plain account) registers assets, manages the router allowlist, sets the fee (capped at 10%) and authorizes SwapLogic upgrades; the docs say it cannot touch user funds or forge proofs. The Solana vault program GiZYK8Hp... is upgradeable (authority HFcYknznKEVfRYdQZrfF2seSNAz8zWVkKrVyRBduiCLW, a system-owned account).',
     status: 'live',
     why: 'Each withdrawal or private swap is a Groth16 proof over BN254 checked by the snarkjs-generated Verifier2 contract, so vault funds depend on BN254 proof soundness while note privacy comes from Poseidon commitments and the anonymity set.',
     mitigation: 'no-response',
@@ -2806,6 +2827,10 @@ export const REGISTRY: readonly Entry[] = [
       {
         label: 'Verifier2 on Robinhood Chain',
         url: 'https://robinhoodchain.blockscout.com/address/0x3d7bEA6294BC033fAA7e0e06F2D94088106CDb79'
+      },
+      {
+        label: 'Solana vault program',
+        url: 'https://explorer.solana.com/address/GiZYK8HpC75FGAAamAiJryMrykGQAJ91gEGGtxzgtCmJ'
       }
     ],
     posts: [],
@@ -3338,7 +3363,166 @@ export const REGISTRY: readonly Entry[] = [
     posts: [],
     lastVerified: '2026-12-07'
   },
-  /* confidence: low. proof system: WabiSabi anonymous credentials with zero-knowledge range and balance proofs; underlying curve not yet confirmed in this pass. Half-checked interim row. Verified so far: the wallet repository is active, and zkSNACKs shut down its own coordinator on 2024-06-01 so rounds now depend on independently run coordinators. Still to confirm: the curve behind the WabiSabi credentials (expected to be secp256k1, which would make this an 'other' row), the current coordinators, and whether any public source gives a current unspent mixed amount. */
+  /* confidence: high. The classification as 'other' is firm because Whirlpool is a Bitcoin coinjoin with no pairing curve. The offline status is inferred from the 2024-04-24 arrests and domain seizure plus Ashigaru's wording; I did not find a Samourai statement or a live probe. Some outlets reverse the two sentence lengths; the IRS-CI release says Rodriguez 5 years and Hill 4 years. Coins mixed earlier are ordinary Bitcoin outputs in users' own wallets, so nothing is frozen, but remixing through Samourai is not possible. Its protocol lives on as Ashigaru Whirlpool (separate row). */
+  {
+    id: 'samourai-whirlpool',
+    name: 'Whirlpool (Samourai)',
+    symbol: null,
+    pool: 'Coinjoin rounds (coordinator stopped)',
+    category: 'defi',
+    chains: ['Bitcoin'],
+    tech: ['coinjoin'],
+    proofSystem: 'CoinJoin (RSA blind signatures)',
+    curves: ['secp256k1'],
+    risk: 'other',
+    curveDependency: false,
+    fundExposure: false,
+    privacyExposure: false,
+    upgradeable: 'no',
+    upgradeNote:
+      'No on-chain contract: mixes are ordinary Bitcoin transactions arranged by a coordinator server that Samourai operated and that is no longer running.',
+    status: 'sunset',
+    why: 'Whirlpool arranged fixed-size Bitcoin coinjoins using Chaumian RSA blind signatures and ordinary secp256k1 transactions, so no pairing curve or zero-knowledge proof secured funds or privacy, and the Samourai coordinator stopped after the April 2024 takedown.',
+    mitigation: null,
+    valuation: {
+      method: 'none',
+      reason:
+        "No verifiable current unspent amount: the Samourai coordinator has been offline since the April 2024 takedown, no public source tracking unspent Whirlpool outputs was found, and Ashigaru says it cannot identify valid Samourai pool outputs without Samourai's Tx0 database."
+    },
+    site: null,
+    x: null,
+    sources: [
+      {
+        label: 'CoinDesk, 2024-04-24: founders arrested, servers and domain taken',
+        url: 'https://www.coindesk.com/policy/2024/04/24/samourai-wallet-founders-arrested-and-charged-with-money-laundering'
+      },
+      {
+        label: 'IRS Criminal Investigation: sentences of 5 and 4 years (2025-11-06 and 2025-1…',
+        url: 'https://www.irs.gov/compliance/criminal-investigation/founders-of-samourai-wallet-cryptocurrency-mixing-service-sentenced-to-five-and-four-years-in-prison'
+      },
+      {
+        label: 'Ashigaru announcement: describes the original Whirlpool design (RSA keys in t…',
+        url: 'https://ashigaru.rs/news/announcement-whirlpool/'
+      }
+    ],
+    posts: [],
+    lastVerified: '2026-12-07'
+  },
+  /* confidence: high. Announced 2025-06-23 as an implementation of Samourai's Whirlpool: Tx0 pays a fixed 5% anti-Sybil fee of the pool size, up to 20 premix outputs per Tx0, first-mix forward anonymity set of 5 to 10, native SegWit only, multisig mix-to outputs refused. Security notice 2026-11-12: on 2026-11-05 an intruder with command execution on the project's Git server altered the unsigned part of the PGP-signed manifest that Ashigaru mobile uses for updates and PayNym and Soroban URLs; no signing key was obtained, no Bitcoin at risk was identified, and a parser fix was still in development. The project says it has no social media presence, so the X handle is null. The coordinator is reachable only over Tor, so current liveness rests on the project's own news and release notes, not on a probe. */
+  {
+    id: 'ashigaru-whirlpool',
+    name: 'Ashigaru Whirlpool',
+    symbol: null,
+    pool: 'Coinjoin rounds',
+    category: 'defi',
+    chains: ['Bitcoin'],
+    tech: ['coinjoin'],
+    proofSystem: 'CoinJoin (RSA blind signatures)',
+    curves: ['secp256k1'],
+    risk: 'other',
+    curveDependency: false,
+    fundExposure: false,
+    privacyExposure: false,
+    upgradeable: 'no',
+    upgradeNote:
+      'No on-chain contract; behaviour is set by the Tor-only coordinator and the wallet software, both controlled by the Ashigaru project.',
+    status: 'live',
+    why: 'Ashigaru Whirlpool is a Tor-only Chaumian coinjoin coordinator (RSA blind signatures) over ordinary secp256k1 Bitcoin transactions, so no pairing curve or zero-knowledge proof secures funds or privacy.',
+    mitigation: null,
+    valuation: {
+      method: 'none',
+      reason:
+        "Pools are fixed at 0.25 and 0.025 BTC, but the coordinator is Tor-only and publishes no verifiable current unspent total that I could reach; Ashigaru also does not reuse Samourai's pool liquidity."
+    },
+    site: 'https://ashigaru.rs',
+    x: null,
+    sources: [
+      {
+        label: 'Announcement: new Zerolink coinjoin coordinator, 2025-06-23',
+        url: 'https://ashigaru.rs/news/announcement-whirlpool/'
+      },
+      {
+        label: 'Ashigaru news index',
+        url: 'https://ashigaru.rs/news/'
+      },
+      {
+        label: 'Mobile wallet v1.2.0, 2026-11-04',
+        url: 'https://ashigaru.rs/news/mobile-wallet-v1-2-0/'
+      },
+      {
+        label: 'Security notice, 2026-11-12: unauthorized access to the Git server',
+        url: 'https://ashigaru.rs/news/security-notice-2026-11-12/'
+      },
+      {
+        label: 'Ashigaru home page',
+        url: 'https://ashigaru.rs/'
+      }
+    ],
+    posts: [],
+    lastVerified: '2026-12-07'
+  },
+  /* confidence: high. proof system: PoDLE (proof of discrete-log equivalence over secp256k1) commitments for takers; NaCl-encrypted maker/taker messages; fidelity bonds. Not a curve issue, but the main client is retired: the reference repository shows 'archived by the owner on Nov 4, 2026' and its README says not to use the code because major and minor vulnerabilities will not be patched, singling out a send-side PayJoin (BIP78) flaw in v0.7.0 to v0.9.12 that lets a malicious receiver redirect the full value of the spent coins. Secondary sources date the first archiving and the final v0.9.12 release to April 2026, so the dates differ between sources. JoinMarket NG says makers and takers of both implementations share one market; I did not audit it or observe live order-book data. The joinmarket.me domain now redirects to a third-party page, so it is not used as a source. */
+  {
+    id: 'joinmarket',
+    name: 'JoinMarket',
+    symbol: null,
+    pool: 'Maker–taker coinjoin',
+    category: 'defi',
+    chains: ['Bitcoin'],
+    tech: ['coinjoin'],
+    proofSystem: 'CoinJoin (PoDLE)',
+    curves: ['secp256k1', 'ed25519'],
+    risk: 'other',
+    curveDependency: false,
+    fundExposure: false,
+    privacyExposure: false,
+    upgradeable: 'no',
+    upgradeNote:
+      'No on-chain contract; behaviour is set by the maker and taker client software. The reference client is archived and the market continues through a wire-compatible rewrite.',
+    status: 'live',
+    why: 'JoinMarket coinjoins are peer-to-peer Bitcoin transactions on secp256k1 with PoDLE commitments and NaCl-encrypted coordination, so no pairing curve or zero-knowledge SNARK secures funds or privacy.',
+    mitigation: null,
+    valuation: {
+      method: 'none',
+      reason:
+        'JoinMarket has no pooled balance and no public source of current unspent mixed amounts; its order-book watchers list maker offers (available liquidity), which are not unspent mixed amounts.'
+    },
+    site: 'https://github.com/JoinMarket-Org',
+    x: null,
+    sources: [
+      {
+        label: 'joinmarket-clientserver',
+        url: 'https://github.com/JoinMarket-Org/joinmarket-clientserver'
+      },
+      {
+        label: 'jmbitcoin secp256k1_main.py',
+        url: 'https://github.com/JoinMarket-Org/joinmarket-clientserver/blob/master/src/jmbitcoin/secp256k1_main.py'
+      },
+      {
+        label: 'podle.py',
+        url: 'https://github.com/JoinMarket-Org/joinmarket-clientserver/blob/master/src/jmclient/podle.py'
+      },
+      {
+        label: 'enc_wrapper.py',
+        url: 'https://github.com/JoinMarket-Org/joinmarket-clientserver/blob/master/src/jmdaemon/enc_wrapper.py'
+      },
+      {
+        label: 'Sourcing commitments',
+        url: 'https://github.com/JoinMarket-Org/joinmarket-clientserver/blob/master/docs/SOURCING-COMMITMENTS.md'
+      },
+      {
+        label: 'JoinMarket NG README',
+        url: 'https://github.com/joinmarket-ng/joinmarket-ng'
+      },
+      {
+        label: 'Release tracker: v0.9.12 as the final reference release',
+        url: 'https://newreleases.io/project/github/JoinMarket-Org/joinmarket-clientserver/release/v0.9.12'
+      }
+    ],
+    posts: [],
+    lastVerified: '2026-12-07'
+  },
+  /* confidence: high. proof system: WabiSabi keyed-verification anonymous credentials (KVAC over secp256k1) with zero-knowledge range and balance proofs. The curve comes from the package description of the WabiSabi library that Wasabi depends on; I did not read its source. zkSNACKs stopped its own coordinator on 2024-06-01, so rounds depend on independently run coordinators; the Kruw page, Wabisator and LiquiSabi load their data with JavaScript and showed no live figures in this pass, so current round activity is unverified beyond Wasabi's active release cadence. Coordinator-run coinjoins add a trust assumption for privacy (the coordinator sees network metadata); a Wasabi security incident disclosure for 2024-07-09/10 exists on GitHub (discussion 13249) and was not read. */
   {
     id: 'wasabi-wallet-coinjoin',
     name: 'Wasabi Wallet',
@@ -3348,35 +3532,60 @@ export const REGISTRY: readonly Entry[] = [
     chains: ['Bitcoin'],
     tech: ['coinjoin'],
     proofSystem: 'WabiSabi coinjoin',
-    curves: ['unknown'],
-    risk: 'review',
-    curveDependency: null,
-    fundExposure: null,
-    privacyExposure: null,
-    upgradeable: 'unknown',
-    upgradeNote: null,
+    curves: ['secp256k1'],
+    risk: 'other',
+    curveDependency: false,
+    fundExposure: false,
+    privacyExposure: false,
+    upgradeable: 'no',
+    upgradeNote:
+      'No on-chain contract; behaviour is set by the wallet client and whichever coordinator a user connects to.',
     status: 'live',
-    why: 'Wasabi coinjoin rounds run on third-party coordinators using WabiSabi credentials; the curve behind those credentials is still being checked.',
+    why: 'WabiSabi credentials are keyed-verification anonymous credentials over secp256k1 with no pairings, so neither funds nor privacy depend on BN254 or BLS12-381.',
     mitigation: null,
     valuation: {
       method: 'none',
       reason:
-        'No verifiable current unspent mixed amount found yet; coordinator statistics sites were not reviewed in this pass.'
+        'Wabisator and LiquiSabi report coinjoin volume and round data for WabiSabi coordinators, not a verifiable current unspent mixed amount.'
     },
     site: 'https://wasabiwallet.io',
-    x: null,
+    x: 'wasabiwallet',
     sources: [
+      {
+        label: 'WabiSabi 1.3.1 NuGet package metadata',
+        url: 'https://api.nuget.org/v3-flatcontainer/wabisabi/1.3.1/wabisabi.nuspec'
+      },
+      {
+        label: 'Wasabi package versions',
+        url: 'https://github.com/WalletWasabi/WalletWasabi/blob/master/Directory.Packages.props'
+      },
+      {
+        label: 'NWabiSabi repository named in the package metadata',
+        url: 'https://github.com/zkSNACKs/NWabiSabi'
+      },
       {
         label: 'Wasabi Wallet repository',
         url: 'https://github.com/WalletWasabi/WalletWasabi'
+      },
+      {
+        label: 'Wasabi releases',
+        url: 'https://github.com/WalletWasabi/WalletWasabi/releases'
       },
       {
         label: 'zkSNACKs stops its coinjoin coordinator on 1 June 2024',
         url: 'https://blog.wasabiwallet.io/zksnacks-is-discontinuing-its-coinjoin-coordination-service-1st-of-june/'
       },
       {
-        label: 'WabiSabi protocol constants',
-        url: 'https://github.com/WalletWasabi/WalletWasabi/blob/master/WalletWasabi/WabiSabi/ProtocolConstants.cs'
+        label: 'Kruw coordinator page',
+        url: 'https://kruw.io/'
+      },
+      {
+        label: 'Wabisator coordinator monitor',
+        url: 'https://wabisator.com/'
+      },
+      {
+        label: 'LiquiSabi round tracker',
+        url: 'https://liquisabi.com/'
       }
     ],
     posts: [],
