@@ -3805,7 +3805,7 @@ export const REGISTRY: readonly Entry[] = [
       "The ConfidentialPool, router and SP1 guests are immutable (no proxy, upgrade path or pause switch). The CollateralEngine (cUSD and cBTC escrow) is governed by an ops multisig (0x006CD14F...), which is also the pool's lineage steward able to deploy one successor generation that users opt into.",
     status: 'live',
     why: "On Ethereum, SP1 state proofs and the EVM pool's own circuit are verified by immutable Groth16 contracts over BN254, so funds depend on BN254 soundness, while the Bitcoin side hides amounts with secp256k1 Pedersen commitments and Bulletproofs+.",
-    mitigation: 'no-response',
+    mitigation: 'investigating',
     valuation: {
       method: 'defillama',
       slug: 'tacit'

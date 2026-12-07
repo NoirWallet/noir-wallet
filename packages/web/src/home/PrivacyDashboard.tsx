@@ -538,7 +538,7 @@ function Details({ row, id }: { row: Row; id: string }) {
         {posts.length > 0 ? (
           posts.map(({ post, stance }) => <PostCard key={post.url} post={post} stance={stance} />)
         ) : (
-          <p className="pd-none">No official post about BN254 found yet.</p>
+          <p className="pd-none">No official post about BN254 linked yet.</p>
         )}
         <p className="pd-k pd-k-gap">Sources</p>
         <ul className="pd-src">
