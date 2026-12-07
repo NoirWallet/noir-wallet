@@ -73,14 +73,54 @@ export const TECH_LABELS: Readonly<Record<Tech, string>> = {
   'stealth-address': 'Stealth Address'
 }
 
-export const MITIGATION_LABELS: Readonly<Record<Mitigation, string>> = {
-  'no-response': 'No Response',
-  investigating: 'Investigating',
-  'upgrade-planned': 'Upgrade Planned',
-  'upgrade-in-progress': 'Upgrade In Progress',
-  'migration-required': 'Migration Required',
-  resolved: 'Resolved'
+export interface MitigationStyle {
+  readonly label: string
+  readonly color: string
+  /** One line on what the status means */
+  readonly note: string
 }
+
+export const MITIGATIONS_SHOWN: Readonly<Record<Mitigation, MitigationStyle>> = {
+  'migration-required': {
+    label: 'Migration Required',
+    color: '#DC4545',
+    note: 'Cannot be upgraded or is closing: users have to withdraw.'
+  },
+  'no-response': {
+    label: 'No Response',
+    color: '#7A7F88',
+    note: 'Relies on the curve and the team has said nothing in public.'
+  },
+  investigating: {
+    label: 'Investigating',
+    color: '#FFA100',
+    note: 'The team has spoken; nothing else stops a forged proof yet.'
+  },
+  'upgrade-planned': {
+    label: 'Upgrade Planned',
+    color: '#E8B72D',
+    note: 'An upgrade path is named, without code or a date.'
+  },
+  'upgrade-in-progress': {
+    label: 'Upgrade In Progress',
+    color: '#4DA3FF',
+    note: 'The replacement is being built or rolled out.'
+  },
+  'partially-mitigated': {
+    label: 'Partially Mitigated',
+    color: '#7CD4B0',
+    note: 'A second check stops a forged proof from moving funds on its own.'
+  },
+  resolved: {
+    label: 'Resolved',
+    color: '#32A886',
+    note: 'No longer relies on the curve for fund safety.'
+  }
+}
+
+export const MITIGATION_LABELS: Readonly<Record<Mitigation, string>> = Object.fromEntries(
+  Object.entries(MITIGATIONS_SHOWN).map(([key, style]) => [key, style.label])
+) as Record<Mitigation, string>
 
 export const STANCE_LABELS: Readonly<Record<Stance, string>> = {
   affected: 'Affected',

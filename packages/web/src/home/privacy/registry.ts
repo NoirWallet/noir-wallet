@@ -908,7 +908,7 @@ export const REGISTRY: readonly Entry[] = [
     name: 'Zama — Confidential Protocol',
     symbol: 'ZAMA',
     pool: 'Confidential tokens',
-    category: 'network',
+    category: 'defi',
     chains: ['Ethereum', 'Arbitrum'],
     tech: ['fhe', 'mpc', 'tee', 'zk'],
     proofSystem: 'TFHE + threshold MPC',
@@ -1099,7 +1099,7 @@ export const REGISTRY: readonly Entry[] = [
     name: 'Tornado Cash',
     symbol: 'TORN',
     pool: 'Classic pools',
-    category: 'pool',
+    category: 'defi',
     chains: [
       'Ethereum',
       'BNB Chain',
@@ -1229,7 +1229,7 @@ export const REGISTRY: readonly Entry[] = [
     name: 'Privacy Pools v1',
     symbol: null,
     pool: 'v1',
-    category: 'pool',
+    category: 'defi',
     chains: ['Ethereum', 'Arbitrum', 'Optimism'],
     tech: ['zk'],
     proofSystem: 'Groth16',
@@ -1298,7 +1298,7 @@ export const REGISTRY: readonly Entry[] = [
     name: 'Privacy Pools v2',
     symbol: null,
     pool: 'v2',
-    category: 'pool',
+    category: 'defi',
     chains: ['Ethereum', 'Base', 'BNB Chain', 'Optimism', 'Arbitrum', 'Citrea', 'Robinhood Chain'],
     tech: ['zk', 'stealth-address'],
     proofSystem: 'Groth16',
@@ -1369,13 +1369,13 @@ export const REGISTRY: readonly Entry[] = [
     ],
     lastVerified: '2026-12-07'
   },
-  /* confidence: high. proof system: Groth16 (circom/snarkjs; groth16-solana on Solana). One row for Solana and EVM because both use the same circom circuits and snarkjs Groth16 over BN254. EVM deployment addresses were not individually checked on-chain; the repo README lists Base, Ethereum, BNB Chain and Robinhood deploy scripts. */
+  /* confidence: high. proof system: Groth16 (circom/snarkjs; groth16-solana on Solana). One row for Solana and EVM because both use the same circom circuits and snarkjs Groth16 over BN254. On EVM I confirmed the Base EtherPool proxy and its Verifier2 by RPC; the README also lists a Base USDC pool and an Ethereum ETH pool (0x77A1...0dD0), and deploy scripts for BNB Chain, which were not checked. */
   {
     id: 'privacy-cash',
     name: 'Privacy Cash',
     symbol: null,
     pool: null,
-    category: 'pool',
+    category: 'defi',
     chains: ['Solana', 'Base', 'Ethereum', 'Robinhood Chain', 'BNB Chain'],
     tech: ['zk'],
     proofSystem: 'Groth16',
@@ -1414,6 +1414,14 @@ export const REGISTRY: readonly Entry[] = [
         url: 'https://github.com/Privacy-Cash/privacy-cash-core-evm'
       },
       {
+        label: 'Base EtherPool proxy',
+        url: 'https://basescan.org/address/0x7F673790C08Ddf27c0Aa6fa9526CCC8dAaB081Ec'
+      },
+      {
+        label: 'Base Verifier2',
+        url: 'https://basescan.org/address/0x8707551c52F390a262ad796fAb8D2477D56dABD0'
+      },
+      {
         label: 'Solana program audits',
         url: 'https://github.com/Privacy-Cash/privacy-cash/tree/HEAD/audits'
       },
@@ -1425,13 +1433,13 @@ export const REGISTRY: readonly Entry[] = [
     posts: [],
     lastVerified: '2026-12-07'
   },
-  /* confidence: high. proof system: Groth16 (gnark; per-circuit setup, round 3 keys 2026-09-23). ETHBEAT: privacy rests on the operator TEE (the enclave can read every transfer) and the round-3 setup is rated red; the admin multisig can swap verifiers instantly. DefiLlama lists Base, Optimism and Soneium; ETHBEAT lists Base, Ink, OP Mainnet and Soneium and only gives Base addresses. I did not read the Base verifier bytecode by RPC. */
+  /* confidence: high. proof system: Groth16 (gnark; per-circuit setup, round 3 keys 2026-09-23). ETHBEAT: privacy rests on the operator TEE (the enclave can read every transfer) and the round-3 setup is rated red; the admin multisig can swap verifiers instantly. DefiLlama lists Base, Optimism and Soneium; ETHBEAT lists Base, Ink, OP Mainnet and Soneium and only gives Base addresses. I read two Base verifiers and the proxy by RPC (BN254 scalar field in bytecode, EIP-1967 proxy); Optimism and Soneium deployments were not checked. */
   {
     id: 'privacy-boost',
     name: 'Privacy Boost',
     symbol: null,
     pool: null,
-    category: 'pool',
+    category: 'defi',
     chains: ['Base', 'Optimism', 'Soneium'],
     tech: ['zk', 'tee'],
     proofSystem: 'Groth16',
@@ -1466,6 +1474,14 @@ export const REGISTRY: readonly Entry[] = [
         url: 'https://github.com/sunnyside-io/privacy-boost-protocol/tree/HEAD/audits'
       },
       {
+        label: 'Groth16EpochVerifier on Base',
+        url: 'https://basescan.org/address/0xB144eb785E2CCe17681395Cd475093C01AEeb11e'
+      },
+      {
+        label: 'PrivacyBoost proxy on Base',
+        url: 'https://basescan.org/address/0x71A0fD3C76E3E937d8275A3cb6a467b70123bD40'
+      },
+      {
         label: 'ETHBEAT (L2BEAT) privacy review: Privacy Boost',
         url: 'https://ethbeat.org/privacy/projects/privacy-boost'
       }
@@ -1473,7 +1489,7 @@ export const REGISTRY: readonly Entry[] = [
     posts: [],
     lastVerified: '2026-12-07'
   },
-  /* confidence: high. proof system: Groth16 (circom/snarkjs; per-circuit setup). ETHBEAT rates the setup red (one unnamed phase-2 contributor per circuit) and says the operator enclave (Google Confidential Space) receives the nullifying key by default, so privacy also rests on Hinkal. Baby Jubjub (twisted Edwards over the BN254 scalar field) and Curve25519 keys are used for stealth addresses, signing and note encryption; these were not assessed against the EF warning, so privacy exposure is null. I did not read EVM verifier bytecode by RPC. */
+  /* confidence: high. proof system: Groth16 (circom/snarkjs; per-circuit setup). ETHBEAT rates the setup red (one unnamed phase-2 contributor per circuit) and says the operator enclave (Google Confidential Space) receives the nullifying key by default, so privacy also rests on Hinkal. Baby Jubjub (twisted Edwards over the BN254 scalar field) and Curve25519 keys are used for stealth addresses, signing and note encryption; these were not assessed against the EF warning, so privacy exposure is null. I read one EVM verifier (1x2x1) and the pool owner by RPC; the other verifiers and the Solana verifying keys were not read. */
   {
     id: 'hinkal',
     name: 'Hinkal',
@@ -1526,8 +1542,12 @@ export const REGISTRY: readonly Entry[] = [
         url: 'https://hinkal-team.gitbook.io/hinkal/security-and-compliance/security-audits'
       },
       {
-        label: 'Hinkal pool on Ethereum',
+        label: 'Hinkal pool on Ethereum (same address on most EVM chains per docs; owner() is…',
         url: 'https://etherscan.io/address/0x7cb60446d7635C68EDf1c568cac74A1f98c1Cfa4'
+      },
+      {
+        label: 'Hinkal 1x2x1 Groth16 verifier on Ethereum',
+        url: 'https://etherscan.io/address/0x2cd65aC8E4bF2Ac3d21fDb0b9330CF6233b1Ca4d'
       },
       {
         label: 'Hinkal Solana program',
@@ -1547,7 +1567,7 @@ export const REGISTRY: readonly Entry[] = [
     name: 'Nullmask',
     symbol: 'MASK',
     pool: null,
-    category: 'pool',
+    category: 'defi',
     chains: [
       'Ethereum',
       'Solana',
@@ -1622,7 +1642,7 @@ export const REGISTRY: readonly Entry[] = [
       'Upgradeable proxy contracts; the current admin and any way to replace the verifier are not confirmed.',
     status: 'sunset',
     why: 'Nocturne spends were Groth16 JoinSplit proofs over BN254; the protocol is shut down, but the remaining funds still leave through those verifiers.',
-    mitigation: 'no-response',
+    mitigation: 'migration-required',
     valuation: {
       method: 'defillama',
       slug: 'nocturne'
@@ -1660,7 +1680,7 @@ export const REGISTRY: readonly Entry[] = [
     name: 'zkBob',
     symbol: null,
     pool: null,
-    category: 'pool',
+    category: 'defi',
     chains: ['Polygon', 'Optimism', 'Tron'],
     tech: ['zk'],
     proofSystem: 'Groth16',
@@ -1674,7 +1694,7 @@ export const REGISTRY: readonly Entry[] = [
       'Pools are EIP-1967 proxies upgraded through the governance multisig behind a timelock (the 2026-07-05 upgrade ran this way); verifiers are immutables inside each implementation.',
     status: 'sunset',
     why: 'zkBob pool transfers and tree updates are Groth16 proofs over BN254 (verifier source with alt_bn128 PRIME_Q); all pools are deprecated and withdraw-only since 2026-07-06, so remaining funds still sit behind those verifiers.',
-    mitigation: 'no-response',
+    mitigation: 'migration-required',
     valuation: {
       method: 'defillama',
       slug: 'zkbob'
@@ -1764,7 +1784,7 @@ export const REGISTRY: readonly Entry[] = [
     name: 'Cyclone',
     symbol: 'CYC',
     pool: null,
-    category: 'pool',
+    category: 'defi',
     chains: ['IoTeX', 'Polygon', 'BNB Chain', 'Ethereum'],
     tech: ['zk'],
     proofSystem: 'Groth16',
@@ -1862,27 +1882,27 @@ export const REGISTRY: readonly Entry[] = [
     posts: [],
     lastVerified: '2026-12-07'
   },
-  /* confidence: low. proof system: PlonK (KZG) with MPC co-proving (mpc-jellyfish, SPDZ-style ark-mpc). HALF-CHECKED: classified review until the deployed v1/v2 darkpool bytecode and balances are read. DefiLlama lists slug renegade but TVL is about $0 and the URL is flagged dead, so funds at rest in the darkpool are unclear; the docs say private matching is opt-in (zero-knowledge wrapped swaps). A v1 withdraw CLI for the Base contract suggests v1 is being wound down. */
+  /* confidence: medium. proof system: PlonK (KZG) with MPC co-proving (mpc-jellyfish, SPDZ-style ark-mpc). BN254 is established from the contract source (BN254 Plonk verifier, solidity-bn254) and the v1 Base implementation bytecode (embeds the BN254 scalar field); the v2 verifier is a 9.5 KB contract that calls a linked library, so its curve is from source only. By RPC on 2026-12-07 all four darkpool proxies hold 0 USDC, WETH, WBTC or cbBTC and DefiLlama TVL is about $0, so funds at rest look negligible and exposure is design-level. A v1 withdraw CLI for the Base contract suggests v1 is being wound down. Private matching is opt-in per the docs. Audits: github.com/renegade-fi/renegade/tree/main/audits (listed by DefiLlama, not read). */
   {
     id: 'renegade',
     name: 'Renegade',
     symbol: null,
-    pool: null,
+    pool: 'v1 and v2 darkpools',
     category: 'defi',
     chains: ['Base', 'Arbitrum'],
     tech: ['zk', 'mpc'],
     proofSystem: 'PlonK + MPC',
     curves: ['bn254'],
-    risk: 'review',
+    risk: 'bn254',
     curveDependency: true,
-    fundExposure: null,
+    fundExposure: true,
     privacyExposure: null,
-    upgradeable: 'unknown',
+    upgradeable: 'yes',
     upgradeNote:
-      'v2 darkpool sits behind a DarkpoolV2Proxy and an Ownable2Step owner; who can upgrade or swap verification keys was not checked.',
+      'Both darkpools are EIP-1967 proxies; the v2 contract is Ownable2Step and on Base owner() is an EOA (read by RPC), with verification keys held in a separate vkeys contract.',
     status: 'live',
-    why: 'Both darkpool versions settle with PlonK proofs over BN254, verified in Solidity; the deployed contracts and the funds they hold are still being checked.',
-    mitigation: null,
+    why: 'Renegade’s darkpools settle and move private balances only with PlonK proofs verified over BN254, so funds held in a darkpool rely on BN254.',
+    mitigation: 'no-response',
     valuation: {
       method: 'defillama',
       slug: 'renegade'
@@ -1899,6 +1919,10 @@ export const REGISTRY: readonly Entry[] = [
         url: 'https://github.com/renegade-fi/renegade-contracts/blob/HEAD/src/libraries/verifier/VerifierCore.sol'
       },
       {
+        label: 'renegade-contracts DarkpoolV2.sol',
+        url: 'https://github.com/renegade-fi/renegade-contracts/blob/HEAD/src/darkpool/v2/contracts/DarkpoolV2.sol'
+      },
+      {
         label: 'Renegade docs: v2 contract addresses',
         url: 'https://docs.renegade.fi/addresses-and-endpoints/v2'
       },
@@ -1909,6 +1933,10 @@ export const REGISTRY: readonly Entry[] = [
       {
         label: 'v1-withdraw-cli',
         url: 'https://github.com/renegade-fi/v1-withdraw-cli'
+      },
+      {
+        label: 'Renegade v2 darkpool proxy on Base (EIP-1967; verifier() and vkeys() set; rea…',
+        url: 'https://basescan.org/address/0x15d7cf277be6463f153dd0d4d73f92ad65e6348c'
       }
     ],
     posts: [],
@@ -1971,7 +1999,7 @@ export const REGISTRY: readonly Entry[] = [
     posts: [],
     lastVerified: '2026-12-07'
   },
-  /* confidence: low. proof system: PLONK (KZG), Ignition setup. HALF-CHECKED: I read ETH and token balances of the Connect and Aztec 2.0 RollupProcessors by RPC (about zero) but have not read the deployed verifier bytecode or Aztec shutdown posts. Final classification expected: frozen. */
+  /* confidence: medium. proof system: PLONK (KZG over BN254; Verifier28x32), Ignition setup. "frozen" = shut down, immutable and drained; it is not an assessment of BN254. Per the sunset terms, exits went through the Aztec Connect Ejector (which would use the same BN254 PLONK verifier), but RPC balances of the RollupProcessor are about zero (0 ETH, 0 DAI; dust of weDAI and wewstETH) and DefiLlama TVL is 0. Root cause per SlowMist (via DEV Community): processRollup settled only numRealTxs transactions while the proof covered more public-input slots; ETHBEAT dates the exploit 2026-06-15 and about $2.3M. The Medium sunset post URL comes from search results and was not opened. The earlier Aztec 2.0 RollupProcessor (0x7379...) also holds 0. The Aztec Foundation says the product is unrelated to the network running today (per DEV Community). */
   {
     id: 'aztec-connect',
     name: 'Aztec Connect',
@@ -1982,14 +2010,15 @@ export const REGISTRY: readonly Entry[] = [
     tech: ['zk'],
     proofSystem: 'PLONK',
     curves: ['bn254'],
-    risk: 'review',
+    risk: 'frozen',
     curveDependency: true,
-    fundExposure: null,
+    fundExposure: false,
     privacyExposure: null,
-    upgradeable: 'unknown',
-    upgradeNote: null,
+    upgradeable: 'no',
+    upgradeNote:
+      'Aztec permanently gave up the owner and governance powers (May 2024) and ETHBEAT calls the rollup immutable; the proxy admin address is still listed.',
     status: 'sunset',
-    why: 'Aztec Connect used PLONK proofs over BN254 and was sunset (announced 2023-03-13); its RollupProcessor contracts hold about nothing today, so it is likely "frozen" once the verifier and shutdown terms are confirmed.',
+    why: 'Aztec Connect was a PLONK rollup verified on Ethereum over BN254 that was shut down in March 2024; its RollupProcessorV3 was drained of about $2.2M on 2026-06-14 by a settlement-boundary bug (not a curve break), so almost nothing is left to protect.',
     mitigation: null,
     valuation: {
       method: 'defillama',
@@ -1999,22 +2028,38 @@ export const REGISTRY: readonly Entry[] = [
     x: 'aztecnetwork',
     sources: [
       {
-        label: 'DefiLlama aztec-connect: sunset announced 2023-03-13, TVL 0',
-        url: 'https://api.llama.fi/protocol/aztec-connect'
+        label: 'ETHBEAT (L2BEAT) Aztec Connect: archived, PLONK Verifier28x32, control given up',
+        url: 'https://ethbeat.org/scaling/projects/aztecconnect'
       },
       {
-        label: 'Aztec Connect RollupProcessor 0xFF1F...0455',
+        label: 'DEV Community: deprecated Aztec Connect contract drained of 2.19M',
+        url: 'https://dev.to/mrtd/deprecated-aztec-connect-contract-drained-of-219m-three-years-after-shutdown-1mc1'
+      },
+      {
+        label: 'The Defiant: Aztec Connect deprecated contract exploit, about $2.1M',
+        url: 'https://thedefiant.io/news/hacks/aztec-connect-deprecated-contract-exploit-2-1m-zk-proof'
+      },
+      {
+        label: 'Aztec Connect RollupProcessorV3 proxy on Ethereum',
         url: 'https://etherscan.io/address/0xFF1F2B4ADb9dF6FC8eAFecDcbF96A2B351680455'
       },
       {
-        label: 'ETHBEAT zk-catalog: Aztec v1',
-        url: 'https://ethbeat.org/zk-catalog'
+        label: 'Aztec Connect Verifier28x32',
+        url: 'https://etherscan.io/address/0xb7baa1420f88b7758e341c93463426a2b7651cfb'
+      },
+      {
+        label: 'Sunsetting Aztec Connect',
+        url: 'https://medium.com/aztec-protocol/sunsetting-aztec-connect-a786edce5cae'
+      },
+      {
+        label: 'DefiLlama aztec-connect: sunset announced 2023-03-13, TVL 0',
+        url: 'https://api.llama.fi/protocol/aztec-connect'
       }
     ],
     posts: [],
     lastVerified: '2026-12-07'
   },
-  /* confidence: medium. proof system: UltraHonk (Barretenberg/Noir) plus an AWS Nitro enclave co-signature on every withdrawal. Review on purpose: BN254 proofs are one of two layers (proof plus Oxide/Nitro enclave); ETHBEAT says stealing escrow needs both to fail and that either failure breaks privacy. Per-action cap about 5,166 DAI and 100,000 DAI daily capacity (ETHBEAT); Unchained reported $2,500 per action and $50,000 per day at the 2026-09-29 relaunch. The v5 network was frozen after the 2026-07-27 proving-system flaw and refunded into v6 (2026-10-26). The brief slug for zk.money matches DefiLlama zk.money. Aztec Labs said Oxide is being open-sourced (X, 2026-12-06). */
+  /* confidence: medium. proof system: UltraHonk (Barretenberg/Noir) plus an AWS Nitro enclave co-signature on every withdrawal. Review on purpose: BN254 proofs are one of two layers (proof plus Oxide/Nitro enclave); ETHBEAT says stealing escrow needs both to fail and that either failure breaks privacy. Per-action cap about 5,166 DAI and 100,000 DAI daily capacity (ETHBEAT); Unchained reported $2,500 per action and $50,000 per day at the 2026-09-29 relaunch. The v5 network was frozen after the 2026-07-27 proving-system flaw and refunded into v6 (2026-10-26). Aztec Labs said Oxide is being open-sourced (X, 2026-12-06). */
   {
     id: 'zk-money',
     name: 'zk.money',
@@ -2034,7 +2079,7 @@ export const REGISTRY: readonly Entry[] = [
       'Portals, enclave registry, payout contracts and refund verifier keys are immutable (ETHBEAT); the deployer EOA can still bless new deposit-address code, reassign names and add routing.',
     status: 'live',
     why: 'Escrowed funds leave the Ethereum portals only with an Aztec zk proof (UltraHonk, BN254) and a signature from an AWS Nitro enclave, so a BN254 proof forgery alone does not release funds; theft needs the enclave layer to fail too.',
-    mitigation: 'resolved',
+    mitigation: 'partially-mitigated',
     valuation: {
       method: 'defillama',
       slug: 'zk.money'
@@ -2071,26 +2116,27 @@ export const REGISTRY: readonly Entry[] = [
     ],
     lastVerified: '2026-12-07'
   },
-  /* confidence: low. proof system: Nova folding with a final LegoGroth16 proof; curve not yet verified. HALF-CHECKED: only docs read so far. The site says v1 holders must withdraw before 2027-04-30, so v1 and v2 may differ in cryptography; neither verifier was inspected. EVM chains offer BN254 precompiles (and BLS12-381 since Pectra), so the curve cannot be assumed. */
+  /* confidence: medium. proof system: Groth16 (JoinSplit, Exit) and Nova folding compressed to LegoGroth16 (Merge, Root); every send, withdrawal and merge also needs an AWS Nitro attester signature. Review on purpose: BN254 proofs are one of two required layers (proof plus attester), so theft needs the attester enclave to fail too; a compromised attester matters only together with a circuit bug (docs). The homepage counts activity since Feb 2026 but the launch post dates v2 mainnet to 2026-11-04. v1 runs on different contracts with limited features until withdrawals close on 2027-04-30; its cryptography was not inspected (DefiLlama still counts v1 LiquidityManagers, and Klaytn is v1 only). Setup keys are described as from a multi-party ceremony (generated verifier comments). */
   {
     id: 'zerc20',
     name: 'zERC20',
     symbol: null,
     pool: 'v2',
-    category: 'token',
+    category: 'defi',
     chains: ['Ethereum', 'Base', 'Arbitrum', 'Polygon', 'BNB Chain', 'Klaytn'],
     tech: ['zk', 'tee'],
-    proofSystem: 'Nova + LegoGroth16',
-    curves: ['unknown'],
+    proofSystem: 'Groth16 + Nova',
+    curves: ['bn254', 'other'],
     risk: 'review',
-    curveDependency: null,
+    curveDependency: true,
     fundExposure: null,
     privacyExposure: null,
-    upgradeable: 'unknown',
-    upgradeNote: null,
+    upgradeable: 'yes',
+    upgradeNote:
+      'Verifier is a UUPS proxy with owner-only upgrades; on mainnet the admin is a Safe needing 3 of 4 signers including one outside the team, upgrades take effect a day after scheduling, and the admin can swap each proof verifier (docs and source).',
     status: 'live',
-    why: 'zERC20 v2 proves private balances with Nova folding and a final LegoGroth16 proof, plus an enclave signature on every private spend; the curve of the final proof is still being checked.',
-    mitigation: null,
+    why: 'zERC20 v2 verifies Groth16 and Nova/LegoGroth16 proofs over BN254, but every send, withdrawal and merge also needs a signature from an AWS Nitro enclave, so a forged proof alone does not move funds; only the Exit path rests on the proof alone.',
+    mitigation: 'partially-mitigated',
     valuation: {
       method: 'defillama',
       slug: 'zerc20'
@@ -2099,41 +2145,62 @@ export const REGISTRY: readonly Entry[] = [
     x: 'zERC20io',
     sources: [
       {
-        label: 'zERC20 docs: how it works',
-        url: 'https://docs.zerc20.io/how-it-works/'
+        label: 'zERC20 docs: security',
+        url: 'https://docs.zerc20.io/how-it-works/security'
       },
       {
-        label: 'zERC20 docs: compliance',
-        url: 'https://docs.zerc20.io/how-it-works/compliance'
+        label: 'zERC20 docs: circuits',
+        url: 'https://docs.zerc20.io/how-it-works/circuits'
       },
       {
-        label: 'zERC20 source code',
-        url: 'https://github.com/zerc20io/zerc20'
+        label: 'zERC20 docs: trust',
+        url: 'https://docs.zerc20.io/how-it-works/trust'
+      },
+      {
+        label: 'zerc20 repo Verifier.sol',
+        url: 'https://github.com/zerc20io/zerc20/blob/HEAD/contracts/src/Verifier.sol'
+      },
+      {
+        label: 'zerc20 repo RootNovaVerifier.sol',
+        url: 'https://github.com/zerc20io/zerc20/blob/HEAD/contracts/src/verifiers/generated/RootNovaVerifier.sol'
+      },
+      {
+        label: 'zerc20 repo zkp/Cargo.toml',
+        url: 'https://github.com/zerc20io/zerc20/blob/HEAD/zkp/Cargo.toml'
+      },
+      {
+        label: 'zERC20 JoinSplit verifier on Ethereum',
+        url: 'https://etherscan.io/address/0x025F5e05355d45f00F42Ed4Cc63e49DD4180498B'
+      },
+      {
+        label: 'zERC20 v2 mainnet launch post (2026-11-04) and v1 migration page',
+        url: 'https://zerc20.io/blog/zerc20-v2-launches-on-mainnet'
       }
     ],
     posts: [],
     lastVerified: '2026-12-07'
   },
-  /* confidence: low. HALF-CHECKED: no technical source read yet. SLUG WARNING: the brief lists slug "veil", but DefiLlama "veil" is a different Solana project (veilit.xyz, X veilzk); Veil Cash is "veil-cash" (Base, X Veildotcash). Last DefiLlama TVL was about $7.6K on Base (mid-November 2026). */
+  /* confidence: high. proof system: Groth16 (Tornado Cash Nova fork; Poseidon UTXO notes). Kept as bn254 because remaining funds (about 1,381 USDC in the USDC pool and 0 ETH by RPC on 2026-12-07) are still withdrawn through BN254 verifiers until the stated 2026-12-21 deadline. SLUG WARNING: the brief lists DefiLlama slug "veil", but that slug is a different Solana project (veilit.xyz, X veilzk); Veil Cash is "veil-cash" (Base, X Veildotcash) and is flagged deprecated with no current TVL. Sherlock audit (2026-03-10) covers the pool contracts and core ZK components. */
   {
     id: 'veil-cash',
     name: 'Veil Cash',
     symbol: 'VEIL',
-    pool: null,
-    category: 'pool',
+    pool: 'ETH and USDC pools on Base',
+    category: 'defi',
     chains: ['Base'],
     tech: ['zk'],
-    proofSystem: null,
-    curves: ['unknown'],
-    risk: 'review',
-    curveDependency: null,
-    fundExposure: null,
+    proofSystem: 'Groth16',
+    curves: ['bn254'],
+    risk: 'bn254',
+    curveDependency: true,
+    fundExposure: true,
     privacyExposure: null,
-    upgradeable: 'unknown',
-    upgradeNote: null,
-    status: 'unknown',
+    upgradeable: 'no',
+    upgradeNote:
+      'Pools are non-proxy contracts with immutable verifier2/verifier16 and the README says they are not upgradeable; the owner can only update the validator contract (updateValidatorContract).',
+    status: 'sunset',
     why: 'DefiLlama lists Veil Cash as zk-SNARK privacy pools on Base, now deprecated; its proof system and verifier are still being checked.',
-    mitigation: null,
+    mitigation: 'migration-required',
     valuation: {
       method: 'defillama',
       slug: 'veil-cash'
@@ -2142,6 +2209,30 @@ export const REGISTRY: readonly Entry[] = [
     x: 'Veildotcash',
     sources: [
       {
+        label: 'Veil docs: intro',
+        url: 'https://docs.veil.cash/'
+      },
+      {
+        label: 'Veil docs: deployments (pools, Verifier2, Verifier16) and Sherlock audit note',
+        url: 'https://docs.veil.cash/technical/deployments'
+      },
+      {
+        label: 'veil_pool_contracts README',
+        url: 'https://github.com/veildotcash/veil_pool_contracts/blob/HEAD/README.md'
+      },
+      {
+        label: 'veil_pool_contracts VeilETHPool.sol',
+        url: 'https://github.com/veildotcash/veil_pool_contracts/blob/HEAD/src/VeilPool/VeilETHPool.sol'
+      },
+      {
+        label: 'Veil Verifier2 on Base',
+        url: 'https://basescan.org/address/0x69013e62EF76BF1A7B980957607c944C9BD4FDF5'
+      },
+      {
+        label: 'Veil site banner: "Veil is winding down. Deposits are disabled. Withdrawals w…',
+        url: 'https://www.veil.cash/'
+      },
+      {
         label: 'DefiLlama veil-cash',
         url: 'https://api.llama.fi/protocol/veil-cash'
       }
@@ -2149,7 +2240,7 @@ export const REGISTRY: readonly Entry[] = [
     posts: [],
     lastVerified: '2026-12-07'
   },
-  /* confidence: low. HALF-CHECKED: only DefiLlama metadata read (TVL about $5.1K). Docs and audits at silent-protocol.gitbook.io not yet read. */
+  /* confidence: low. proof system: Groth16 per the 2023 zkSecurity audit of the SMASP contracts; production verifier not located. The Groth16/BN254 statement comes from the zkSecurity 2023 audit of the Silent multi-asset shielded pool (a Groth16 verifier, Baby Jubjub implementation, BN254-based Powers of Tau setup); I downloaded that report from the docs and read its text. The production Ghost Layer (v1.0 with a redacted 0VM) may differ and the Gateway implementation (0x4270...3cb75, 21,946 bytes) is unverified and has no BN254 constants in its bytecode, so classification stays review. DefiLlama TVL is about $5.1K; domains silentprotocol.org and .xyz do not resolve. Later audits (Least Authority 2024, SlowMist 2025) were not read. */
   {
     id: 'silent-protocol',
     name: 'Silent Protocol',
@@ -2158,16 +2249,17 @@ export const REGISTRY: readonly Entry[] = [
     category: 'defi',
     chains: ['Ethereum'],
     tech: ['zk'],
-    proofSystem: null,
-    curves: ['unknown'],
+    proofSystem: 'Groth16 (per 2023 audit)',
+    curves: ['bn254'],
     risk: 'review',
     curveDependency: null,
     fundExposure: null,
     privacyExposure: null,
     upgradeable: 'unknown',
-    upgradeNote: null,
+    upgradeNote:
+      'The DefiLlama-tracked Gateway is an EIP-1967 proxy with an unverified implementation, so who can upgrade it and what it verifies is unknown.',
     status: 'unknown',
-    why: 'DefiLlama describes a zero-knowledge Layer 1.5 (Ghost Layer, 0VM, EZEE) on Ethereum but the listing URL is dead and no proof system, verifier or curve has been inspected.',
+    why: 'A 2023 audit describes a Groth16 verifier with a BN254-based setup, but the live gateway contract is unverified and has no BN254 verifier constants; the site is offline.',
     mitigation: null,
     valuation: {
       method: 'defillama',
@@ -2177,6 +2269,18 @@ export const REGISTRY: readonly Entry[] = [
     x: 'silentdao_',
     sources: [
       {
+        label: 'Silent Protocol docs: what is Silent Protocol',
+        url: 'https://silent-protocol.gitbook.io/silent-protocol-1/introduction-to-silent-protocol/what-is-silent-protocol'
+      },
+      {
+        label: 'Silent Protocol docs: audits',
+        url: 'https://silent-protocol.gitbook.io/silent-protocol-1/miscellaneous/audits-and-security'
+      },
+      {
+        label: 'Gateway proxy tracked by DefiLlama',
+        url: 'https://etherscan.io/address/0x149c4DD9A1f2A4de605bE2b63d60540A8865a288'
+      },
+      {
         label: 'DefiLlama silent-protocol',
         url: 'https://api.llama.fi/protocol/silent-protocol'
       }
@@ -2184,27 +2288,27 @@ export const REGISTRY: readonly Entry[] = [
     posts: [],
     lastVerified: '2026-12-07'
   },
-  /* confidence: low. proof system: Groth16 (circom/snarkjs). HALF-CHECKED: read repo code only. Expected final classification: bls12-381 once the mainnet contract address, code hash and liveness are confirmed (DefiLlama shows about $4K TVL on TON). Not exposed to the BN254 warning per the code read. */
+  /* confidence: medium. proof system: Groth16 (circom/snarkjs). BLS12-381 is established from the public v4 repository (circom keys and FunC verifier). I could not locate the mainnet v4 contract address or code hash: tonnel.network and docs.tonnel.network are up, the API is behind a Cloudflare challenge, and the old front-end bundle lists legacy pools as inactive, so that the deployed code matches the repo is assumed. Not exposed to the BN254 warning per the code. No audit listed by DefiLlama. */
   {
     id: 'tonnel-network',
     name: 'Tonnel Network',
     symbol: 'TONNEL',
-    pool: null,
-    category: 'pool',
+    pool: 'v4',
+    category: 'defi',
     chains: ['TON'],
     tech: ['zk'],
     proofSystem: 'Groth16',
     curves: ['bls12-381'],
-    risk: 'review',
+    risk: 'bls12-381',
     curveDependency: true,
-    fundExposure: null,
+    fundExposure: true,
     privacyExposure: null,
     upgradeable: 'yes',
     upgradeNote:
-      'The v4 contract accepts a change_code message from a single admin/fee-recipient address and calls set_code, so code and verification keys can be replaced.',
-    status: 'unknown',
-    why: 'Tonnel v4 verifies Groth16 proofs with TON’s BLS12-381 pairing instructions; its mainnet deployment is still being checked.',
-    mitigation: null,
+      'In the v4 source a change_code message from the admin (fee recipient) address calls set_code, so contract code and verification keys can be replaced; the deployed contract was not checked.',
+    status: 'live',
+    why: 'Tonnel v4 checks Groth16 proofs with TON’s BLS12-381 pairing instructions, and its verification keys are on BLS12-381, so funds rely on BLS12-381 rather than BN254.',
+    mitigation: 'no-response',
     valuation: {
       method: 'defillama',
       slug: 'tonnel-network'
@@ -2217,12 +2321,24 @@ export const REGISTRY: readonly Entry[] = [
         url: 'https://github.com/Tonnel-Network/core-v4/blob/HEAD/contracts/imports/proofs.fc'
       },
       {
-        label: 'Tonnel core-v4 build/transact2/verification_key.json',
+        label: 'Tonnel core-v4 build/transaction2/verification_key.json',
         url: 'https://github.com/Tonnel-Network/core-v4/blob/HEAD/build/transaction2/verification_key.json'
       },
       {
         label: 'Tonnel core-v4 tonnelv4.fc',
         url: 'https://github.com/Tonnel-Network/core-v4/blob/HEAD/contracts/tonnelv4.fc'
+      },
+      {
+        label: 'Tonnel core (v1) README: needs the BLS12-381 TVM opcodes',
+        url: 'https://github.com/Tonnel-Network/core/blob/HEAD/README.md'
+      },
+      {
+        label: 'Tonnel docs: safety and privacy',
+        url: 'https://docs.tonnel.network/ton-and-jetton-privacy-pool/safety-and-privacy'
+      },
+      {
+        label: 'DefiLlama tonnel-network',
+        url: 'https://api.llama.fi/protocol/tonnel-network'
       }
     ],
     posts: [],
@@ -2234,7 +2350,7 @@ export const REGISTRY: readonly Entry[] = [
     name: 'Encoins',
     symbol: 'ENCS',
     pool: null,
-    category: 'pool',
+    category: 'defi',
     chains: ['Cardano'],
     tech: ['zk'],
     proofSystem: 'Bulletproofs (v1)',
@@ -2398,7 +2514,7 @@ export const REGISTRY: readonly Entry[] = [
     name: 'Umbra Privacy v1',
     symbol: 'UMBRA',
     pool: 'V1',
-    category: 'pool',
+    category: 'defi',
     chains: ['Solana'],
     tech: ['zk', 'mpc'],
     proofSystem: 'Groth16 + Arcium MPC',
@@ -2455,7 +2571,7 @@ export const REGISTRY: readonly Entry[] = [
     name: 'Umbra Privacy v2',
     symbol: 'UMBRA',
     pool: 'V2 (Nimbus)',
-    category: 'pool',
+    category: 'defi',
     chains: ['Solana', 'Robinhood Chain'],
     tech: ['zk', 'tee'],
     proofSystem: 'Groth16',
@@ -2641,7 +2757,7 @@ export const REGISTRY: readonly Entry[] = [
     name: 'Sherwood',
     symbol: 'SHERWOOD',
     pool: 'Vault',
-    category: 'pool',
+    category: 'defi',
     chains: ['Robinhood Chain'],
     tech: ['zk', 'stealth-address'],
     proofSystem: 'Groth16',
@@ -2701,7 +2817,7 @@ export const REGISTRY: readonly Entry[] = [
     name: 'Voidify',
     symbol: 'VOID',
     pool: 'Classic and Nova pools',
-    category: 'pool',
+    category: 'defi',
     chains: ['Solana'],
     tech: ['zk'],
     proofSystem: 'Groth16',
@@ -2753,7 +2869,7 @@ export const REGISTRY: readonly Entry[] = [
     name: 'Common',
     symbol: null,
     pool: 'Shielder',
-    category: 'pool',
+    category: 'defi',
     chains: ['Arbitrum', 'Aleph Zero EVM'],
     tech: ['zk'],
     proofSystem: 'Halo2 (KZG)',
@@ -2809,7 +2925,7 @@ export const REGISTRY: readonly Entry[] = [
     name: 'STELX',
     symbol: 'STELX',
     pool: 'Shielded pool',
-    category: 'pool',
+    category: 'defi',
     chains: ['Robinhood Chain'],
     tech: ['zk'],
     proofSystem: 'Groth16 (from bytecode)',
@@ -2853,7 +2969,7 @@ export const REGISTRY: readonly Entry[] = [
     name: 'Murk Finance',
     symbol: null,
     pool: 'MurkPool',
-    category: 'pool',
+    category: 'defi',
     chains: ['Monad'],
     tech: ['zk'],
     proofSystem: 'Groth16 (from bytecode)',
@@ -2897,7 +3013,7 @@ export const REGISTRY: readonly Entry[] = [
     name: 'Nullark',
     symbol: 'NARK',
     pool: 'ETH pool',
-    category: 'pool',
+    category: 'defi',
     chains: ['Robinhood Chain'],
     tech: ['zk'],
     proofSystem: 'Groth16',
@@ -3012,7 +3128,7 @@ export const REGISTRY: readonly Entry[] = [
     name: 'Vortexo',
     symbol: null,
     pool: 'Fixed pools',
-    category: 'pool',
+    category: 'defi',
     chains: ['Ethereum', 'BNB Chain', 'Arbitrum', 'Base'],
     tech: ['zk'],
     proofSystem: 'Groth16',
@@ -3064,7 +3180,7 @@ export const REGISTRY: readonly Entry[] = [
     name: 'Zipcoin',
     symbol: 'ZC',
     pool: 'Privacy pool',
-    category: 'pool',
+    category: 'defi',
     chains: ['Ethereum'],
     tech: ['zk'],
     proofSystem: 'Groth16',
@@ -3228,7 +3344,7 @@ export const REGISTRY: readonly Entry[] = [
     name: 'Wasabi Wallet',
     symbol: null,
     pool: 'Coinjoin rounds',
-    category: 'network',
+    category: 'defi',
     chains: ['Bitcoin'],
     tech: ['coinjoin'],
     proofSystem: 'WabiSabi coinjoin',

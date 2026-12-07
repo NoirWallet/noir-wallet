@@ -378,3 +378,42 @@ test('the saved snapshot covers what the registry needs', () => {
     assert.ok(MARKET_SNAPSHOT.coingecko?.coins[id], `${id} is missing; run privacy:snapshot`)
   }
 })
+
+test('fix progress covers the exposed classes, in order, and counts unset statuses as no response', async () => {
+  const { fixProgress, mitigationOf } = await import('../src/home/privacy/dataset.ts')
+  const { MITIGATIONS } = await import('../src/home/privacy/types.ts')
+  const data = buildDataset(ENTRIES, MARKET, NOW)
+  const progress = fixProgress(data)
+  assert.deepEqual(
+    progress.rows.map(row => row.entry.id),
+    ['tornado-cash', 'zcash-sapling', 'railgun', 'zk-money', 'aztec-connect']
+  )
+  assert.deepEqual(
+    progress.counts.map(item => item.status),
+    MITIGATIONS
+  )
+  assert.equal(progress.counts.find(item => item.status === 'no-response').count, 5)
+  assert.equal(progress.value, 480e6 + 90e6 + 250_000 * 800)
+  assert.equal(progress.resolved, 0)
+  assert.equal(mitigationOf({ ...ENTRIES[0], mitigation: null }), 'no-response')
+})
+
+test('every fix status has a label, a colour and a note', async () => {
+  const { MITIGATIONS_SHOWN } = await import('../src/home/privacy/labels.ts')
+  const { MITIGATIONS } = await import('../src/home/privacy/types.ts')
+  for (const status of MITIGATIONS) {
+    assert.ok(MITIGATIONS_SHOWN[status].label, status)
+    assert.match(MITIGATIONS_SHOWN[status].color, /^#[0-9A-F]{6}$/i, status)
+    assert.ok(MITIGATIONS_SHOWN[status].note, status)
+  }
+})
+
+test('the warning timeline is in order and every line links its source', async () => {
+  const { TIMELINE } = await import('../src/home/privacy/timeline.ts')
+  for (let index = 0; index < TIMELINE.length; index += 1) {
+    const item = TIMELINE[index]
+    assert.ok(!Number.isNaN(Date.parse(item.at)) && item.at.endsWith('Z'), item.at)
+    assert.match(item.url, /^https:\/\//)
+    if (index > 0) assert.ok(Date.parse(TIMELINE[index - 1].at) <= Date.parse(item.at), item.at)
+  }
+})

@@ -70,7 +70,20 @@ export type Mitigation =
   | 'upgrade-planned'
   | 'upgrade-in-progress'
   | 'migration-required'
+  /** A second check that does not use the curve stops a forged proof from moving funds on its own */
+  | 'partially-mitigated'
   | 'resolved'
+
+/** The fix-progress order: no way out first, done last */
+export const MITIGATIONS: readonly Mitigation[] = [
+  'migration-required',
+  'no-response',
+  'investigating',
+  'upgrade-planned',
+  'upgrade-in-progress',
+  'partially-mitigated',
+  'resolved'
+]
 
 export type ZcashPool = 'sprout' | 'sapling' | 'orchard' | 'ironwood'
 export const ZCASH_POOLS: readonly ZcashPool[] = ['sprout', 'sapling', 'orchard', 'ironwood']

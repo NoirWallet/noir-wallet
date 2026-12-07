@@ -1,10 +1,12 @@
 /**
  * /privacy: the Privacy Dashboard. How much value is private, how much of it rests on BN254 or on
- * BLS12-381, and which assets and protocols are exposed. The classification is the registry
- * (privacy/registry.ts); the figures come from the privacy-data Worker at /api/privacy, and the
- * snapshot saved with the site (privacy/snapshot.ts) stands in until it answers, or where it
- * cannot (branch previews). The chart, the overview's risk figures, the legend and the list share
- * one filter state, which the address keeps (?risk=bn254…) so a filtered view can be shared.
+ * BLS12-381, which assets and protocols are exposed and how far their fixes have got. The data
+ * comes first; the BN254 warning and its timeline sit at the bottom. The classification is the
+ * registry (privacy/registry.ts); the figures come from the privacy-data Worker at /api/privacy,
+ * and the snapshot saved with the site (privacy/snapshot.ts) stands in until it answers, or where
+ * it cannot (branch previews). The chart, the overview's risk figures, the legend and the list
+ * share one filter state, which the address keeps (?risk=bn254…) so a filtered view can be shared;
+ * the rankings open their entry in the list.
  */
 import './privacy-dashboard.css'
 import {
@@ -23,14 +25,17 @@ import {
   chainsOf,
   filtersFromQuery,
   filtersToQuery,
+  fixProgress,
   isFiltered,
   matches,
+  mitigationOf,
   NO_FILTERS,
   oneOf,
   segmentOf,
   summarize,
   type Dataset,
   type Filters,
+  type FixProgress,
   type Row
 } from './privacy/dataset'
 import {
@@ -44,7 +49,7 @@ import {
 import {
   CATEGORY_LABELS,
   CURVE_LABELS,
-  MITIGATION_LABELS,
+  MITIGATIONS_SHOWN,
   RISKS,
   STANCE_LABELS,
   TECH_LABELS,
@@ -54,6 +59,7 @@ import { parseMarket } from './privacy/market'
 import { POSTS } from './privacy/posts'
 import { REGISTRY } from './privacy/registry'
 import { MARKET_SNAPSHOT } from './privacy/snapshot'
+import { TIMELINE } from './privacy/timeline'
 import {
   CATEGORIES,
   CURVES,
@@ -61,6 +67,7 @@ import {
   TECHS,
   type Entry,
   type MarketDocument,
+  type Mitigation,
   type Post,
   type RiskClass,
   type Stance
@@ -76,6 +83,10 @@ const MARKET_URL = '/api/privacy'
 const REFRESH_MS = 5 * 60_000
 /** Rows the list shows before "Show all" */
 const FIRST_ROWS = 20
+/** Rows the affected-entries ranking shows before "Show all" */
+const FIRST_AFFECTED = 12
+/** Entries in the fix-progress holdings chart */
+const HOLDING_BARS = 10
 /** Posts the official-posts section shows before "Show all" */
 const FIRST_POSTS = 6
 const NAMES: ReadonlyMap<string, string> = new Map(REGISTRY.map(entry => [entry.id, entry.name]))
@@ -164,33 +175,282 @@ function Change({ value }: { value: number | null }) {
   return <span className={tone}>{formatChange(value)}</span>
 }
 
-function Hero({ dataset, onShow }: { dataset: Dataset; onShow: () => void }) {
+function MitigationPill({ status }: { status: Mitigation }) {
+  return (
+    <span className="pd-status" style={{ '--c': MITIGATIONS_SHOWN[status].color } as Color}>
+      {MITIGATIONS_SHOWN[status].label}
+    </span>
+  )
+}
+
+/** The page's own title, kept to a line: the data comes first */
+function PageTitle({ dataset, now }: { dataset: Dataset; now: number }) {
+  return (
+    <section className="wrap-n pd-title" aria-labelledby="pd-title">
+      <div>
+        <p className="eyebrow">Privacy Dashboard</p>
+        <h1 id="pd-title">
+          Global Privacy Assets &amp; <span className="pd-nb">Cryptographic Risk</span> Monitor
+        </h1>
+      </div>
+      <a className="pd-flag" href="#bn254-warning">
+        <i aria-hidden="true" />
+        BN254 security warning · {formatDay(ADVISORY.date)}
+        <span>
+          Details <span aria-hidden="true">↓</span>
+        </span>
+      </a>
+      <p className="pd-updated">
+        {dataset.stale ? <span className="pd-stale">Stale data</span> : null}
+        {dataset.updatedAt
+          ? `Updated ${formatAgo(dataset.updatedAt, now).replace(/^Just now$/, 'just now')}`
+          : 'No figures yet'}{' '}
+        · DefiLlama, CoinGecko, ZecStats · <a href="#methodology">How we count</a>
+      </p>
+    </section>
+  )
+}
+
+function FixProgressSection({
+  progress,
+  onOpen
+}: {
+  progress: FixProgress
+  onOpen: (id: string) => void
+}) {
+  const bars = progress.rows.filter(row => row.counted).slice(0, HOLDING_BARS)
+  const largest = Math.max(1, ...bars.map(row => row.value ?? 0))
+  const filled = progress.counts.filter(item => item.count > 0)
+  return (
+    <section className="wrap-n pd-fix" aria-labelledby="pd-fix-title">
+      <header className="pd-head">
+        <div>
+          <h2 id="pd-fix-title" className="pd-h2">
+            Fix Progress
+          </h2>
+          <p className="pd-sub">
+            <b>{progress.rows.length}</b> entries rely on BN254 or BLS12-381, holding{' '}
+            <b>{formatUsd(progress.value)}</b>.{' '}
+            {progress.resolved === 0
+              ? 'None has moved off its curve yet.'
+              : `${projects(progress.resolved)} no longer rely on it.`}
+          </p>
+        </div>
+      </header>
+      <div className="pd-fix-grid">
+        <div className="pd-panel pd-card">
+          <p className="pd-k">Entries by fix status</p>
+          <div
+            className="pd-stack"
+            role="img"
+            aria-label={filled
+              .map(item => `${MITIGATIONS_SHOWN[item.status].label}: ${item.count}`)
+              .join(', ')}
+          >
+            {filled.map(item => (
+              <span
+                key={item.status}
+                style={{ flexGrow: item.count, background: MITIGATIONS_SHOWN[item.status].color }}
+              />
+            ))}
+          </div>
+          <ul className="pd-fix-legend">
+            {progress.counts.map(item => (
+              <li key={item.status} className={item.count === 0 ? 'is-zero' : undefined}>
+                <i
+                  style={{ background: MITIGATIONS_SHOWN[item.status].color }}
+                  aria-hidden="true"
+                />
+                <span>
+                  <b>{MITIGATIONS_SHOWN[item.status].label}</b>
+                  <small>{MITIGATIONS_SHOWN[item.status].note}</small>
+                </span>
+                <em>{item.count}</em>
+              </li>
+            ))}
+          </ul>
+        </div>
+        <div className="pd-panel pd-card">
+          <p className="pd-k">What they hold, colored by fix status</p>
+          <ul className="pd-holdings">
+            {bars.map(row => (
+              <li key={row.entry.id}>
+                <button type="button" onClick={() => onOpen(row.entry.id)}>
+                  <span className="pd-hold-name">{row.entry.name}</span>
+                  <span className="pd-hold-track" aria-hidden="true">
+                    <span
+                      style={{
+                        width: `${Math.max(((row.value ?? 0) / largest) * 100, 0.6)}%`,
+                        background: MITIGATIONS_SHOWN[mitigationOf(row.entry)].color
+                      }}
+                    />
+                  </span>
+                  <b>{formatUsd(row.value)}</b>
+                  <span className="sr-only">
+                    , {MITIGATIONS_SHOWN[mitigationOf(row.entry)].label}
+                  </span>
+                </button>
+              </li>
+            ))}
+          </ul>
+          <p className="pd-foot">
+            What a forged proof could reach in the worst case, before any second check.
+          </p>
+        </div>
+      </div>
+    </section>
+  )
+}
+
+function AffectedEntries({
+  progress,
+  onOpen
+}: {
+  progress: FixProgress
+  onOpen: (id: string) => void
+}) {
+  const [status, setStatus] = useState<Mitigation | 'all'>('all')
+  const [all, setAll] = useState(false)
+  const rows = progress.rows.filter(row => status === 'all' || mitigationOf(row.entry) === status)
+  const shown = all || rows.length <= FIRST_AFFECTED + 3 ? rows : rows.slice(0, FIRST_AFFECTED)
+  return (
+    <section className="wrap-n pd-affected" aria-labelledby="pd-affected-title">
+      <header className="pd-head">
+        <div>
+          <h2 id="pd-affected-title" className="pd-h2">
+            Affected Entries, Ranked by Value at Risk
+          </h2>
+          <p className="pd-sub">
+            The {progress.rows.length} entries that rely on BN254 or BLS12-381, largest first. Open
+            one for what a break would allow and what the team has said.
+          </p>
+        </div>
+      </header>
+      <div className="pd-chips pd-status-chips" role="group" aria-label="Fix status">
+        <button
+          type="button"
+          className={`pd-chip${status === 'all' ? ' is-on' : ''}`}
+          aria-pressed={status === 'all'}
+          onClick={() => setStatus('all')}
+        >
+          Any status<span>{progress.rows.length}</span>
+        </button>
+        {progress.counts
+          .filter(item => item.count > 0)
+          .map(item => (
+            <button
+              key={item.status}
+              type="button"
+              className={`pd-chip${status === item.status ? ' is-on' : ''}`}
+              style={{ '--c': MITIGATIONS_SHOWN[item.status].color } as Color}
+              aria-pressed={status === item.status}
+              onClick={() => setStatus(item.status)}
+            >
+              <i aria-hidden="true" />
+              {MITIGATIONS_SHOWN[item.status].label}
+              <span>{item.count}</span>
+            </button>
+          ))}
+      </div>
+      <div className="pd-panel pd-ranking">
+        <div className="pd-rank-row pd-rank-th" aria-hidden="true">
+          <span>#</span>
+          <span>Project</span>
+          <span className="pd-rank-cat">Category</span>
+          <span className="pd-num">Value at Risk</span>
+          <span>Relies On</span>
+          <span>Fix Status</span>
+        </div>
+        <ol>
+          {shown.map(row => (
+            <li key={row.entry.id}>
+              <button type="button" className="pd-rank-row" onClick={() => onOpen(row.entry.id)}>
+                <span className="pd-rank">{progress.rows.indexOf(row) + 1}</span>
+                <span className="pd-rank-name">
+                  <b>{row.entry.name}</b>
+                  <small>{row.entry.chains.slice(0, 3).join(' · ')}</small>
+                </span>
+                <span className="pd-rank-cat">{CATEGORY_LABELS[row.entry.category]}</span>
+                <span className="pd-num">
+                  <span className="sr-only">Value at risk </span>
+                  {row.value === null ? <span className="pd-na">N/A</span> : formatUsd(row.value)}
+                </span>
+                <span className="pd-rank-rel">
+                  <em className="pd-curve-tag" data-r={row.entry.risk}>
+                    {RISKS[row.entry.risk].label}
+                  </em>
+                  {row.entry.proofSystem ?? ''}
+                </span>
+                <span className="pd-rank-status">
+                  <MitigationPill status={mitigationOf(row.entry)} />
+                </span>
+              </button>
+            </li>
+          ))}
+        </ol>
+        {shown.length < rows.length ? (
+          <button type="button" className="pd-more" onClick={() => setAll(true)}>
+            Show all {rows.length}
+          </button>
+        ) : null}
+      </div>
+    </section>
+  )
+}
+
+function NotAffected({ dataset, onOpen }: { dataset: Dataset; onOpen: (id: string) => void }) {
+  const rows = dataset.rows.filter(
+    row => row.entry.risk === 'other' || row.entry.mitigation === 'resolved'
+  )
+  if (rows.length === 0) return null
+  return (
+    <section className="wrap-n pd-clear" aria-labelledby="pd-clear-title">
+      <header className="pd-head">
+        <div>
+          <h2 id="pd-clear-title" className="pd-h2">
+            Not Affected or Fixed
+          </h2>
+          <p className="pd-sub">
+            {rows.length} entries checked: neither BN254 nor BLS12-381 secures their funds. Other
+            risks may still exist.
+          </p>
+        </div>
+      </header>
+      <ul className="pd-clear-grid">
+        {rows.map(row => (
+          <li key={row.entry.id}>
+            <button type="button" onClick={() => onOpen(row.entry.id)}>
+              <span>
+                <b>{row.entry.name}</b>
+                <small>{row.entry.proofSystem ?? '—'}</small>
+              </span>
+              <em>{row.value === null ? 'N/A' : formatUsd(row.value)}</em>
+            </button>
+          </li>
+        ))}
+      </ul>
+    </section>
+  )
+}
+
+/** The warning itself and how tracked projects answered that day, at the bottom of the page */
+function Bn254Warning({ dataset }: { dataset: Dataset }) {
   const bn254 = segmentOf(dataset, 'bn254')
   const largest = dataset.rows.filter(row => row.entry.risk === 'bn254' && row.counted).slice(0, 2)
   return (
-    <section className="pd-hero" aria-labelledby="pd-title">
-      <div className="wrap-n pd-hero-grid">
+    <section id="bn254-warning" className="wrap-n pd-warning" aria-labelledby="pd-warning-title">
+      <header className="pd-head">
         <div>
-          <p className="eyebrow" data-reveal="up">
-            Privacy Dashboard
+          <h2 id="pd-warning-title" className="pd-h2">
+            About the BN254 Warning
+          </h2>
+          <p className="pd-sub">
+            What the Ethereum Foundation said, and how tracked projects answered on the day.
           </p>
-          <h1 id="pd-title" data-reveal="up">
-            Global Privacy Assets &amp; <span className="pd-nb">Cryptographic Risk</span> Monitor
-          </h1>
-          <p className="pd-lede" data-reveal="up">
-            Every privacy token, shielded pool and privacy protocol we track, valued in US dollars
-            and grouped by the cryptography that keeps it safe.
-          </p>
-          <div className="cta-row" data-reveal="up">
-            <button type="button" className="btn" onClick={onShow}>
-              See BN254 exposure
-            </button>
-            <a className="btn btn-ghost" href="#methodology">
-              How we count
-            </a>
-          </div>
         </div>
-        <aside className="pd-panel pd-advisory spot" aria-labelledby="pd-advisory" data-reveal="up">
+      </header>
+      <div className="pd-warning-grid">
+        <aside className="pd-panel pd-advisory spot" aria-labelledby="pd-advisory">
           <p className="pd-label">
             <i aria-hidden="true" />
             Security warning
@@ -230,6 +490,23 @@ function Hero({ dataset, onShow }: { dataset: Dataset; onShow: () => void }) {
             Read the advisory <span aria-hidden="true">↗</span>
           </a>
         </aside>
+        <div className="pd-panel pd-card">
+          <p className="pd-k">Dec 6, 2026 · times in UTC</p>
+          <ol className="pd-timeline">
+            {TIMELINE.map(item => (
+              <li key={item.url}>
+                <time dateTime={item.at}>{item.at.slice(11, 16)}</time>
+                <span>
+                  <b>{item.who}</b>
+                  {item.what}{' '}
+                  <a href={item.url} target="_blank" rel="noopener noreferrer">
+                    Source <span aria-hidden="true">↗</span>
+                  </a>
+                </span>
+              </li>
+            ))}
+          </ol>
+        </div>
       </div>
     </section>
   )
@@ -639,9 +916,7 @@ function Details({ row, id }: { row: Row; id: string }) {
         {entry.mitigation ? (
           <div className="pd-expo-row">
             <span>Mitigation status</span>
-            <span className="pd-mit" data-m={entry.mitigation}>
-              {MITIGATION_LABELS[entry.mitigation]}
-            </span>
+            <MitigationPill status={entry.mitigation} />
           </div>
         ) : null}
       </div>
@@ -734,18 +1009,18 @@ function AssetList({
   dataset,
   filters,
   onChange,
-  sectionRef
+  sectionRef,
+  open,
+  onToggle
 }: {
   dataset: Dataset
   filters: Filters
   onChange: (update: (filters: Filters) => Filters) => void
   sectionRef: RefObject<HTMLElement | null>
+  /** The entry whose details are open */
+  open: string | null
+  onToggle: (id: string) => void
 }) {
-  const [linked] = useState<string | null>(() => {
-    const id = decodeURIComponent(window.location.hash.slice(1))
-    return NAMES.has(id) ? id : null
-  })
-  const [open, setOpen] = useState<string | null>(linked)
   const filterKey = filtersToQuery(filters)
   const [allFor, setAllFor] = useState<string | null>(null)
   const chains = useMemo(() => chainsOf(dataset.rows), [dataset.rows])
@@ -759,12 +1034,6 @@ function AssetList({
     allFor === filterKey || openIndex >= FIRST_ROWS || rows.length <= FIRST_ROWS + 5
   const visible = everything ? rows : rows.slice(0, FIRST_ROWS)
 
-  // A link to a row (/privacy#railgun) opens it and scrolls to it once
-  useEffect(() => {
-    if (linked)
-      document.getElementById(linked)?.scrollIntoView({ behavior: 'instant', block: 'start' })
-  }, [linked])
-
   const set = (update: Partial<Filters>) => onChange(current => ({ ...current, ...update }))
   return (
     <section
@@ -776,7 +1045,7 @@ function AssetList({
       <header className="pd-head">
         <div>
           <h2 id="pd-list-title" className="pd-h2">
-            Privacy Assets &amp; Protocols
+            All Privacy Assets &amp; Protocols
           </h2>
           <p className="pd-sub" aria-live="polite">
             Showing <b>{summary.count}</b>{' '}
@@ -868,7 +1137,7 @@ function AssetList({
               key={row.entry.id}
               row={row}
               open={open === row.entry.id}
-              onToggle={() => setOpen(current => (current === row.entry.id ? null : row.entry.id))}
+              onToggle={() => onToggle(row.entry.id)}
             />
           ))}
           {everything ? null : (
@@ -979,6 +1248,10 @@ function Methodology({
           <h2 id="pd-method-title" className="pd-h2">
             Methodology &amp; Data Sources
           </h2>
+          <p className="pd-sub">
+            Every privacy token, shielded pool and privacy protocol we track, valued in US dollars
+            and grouped by the cryptography that keeps it safe.
+          </p>
         </div>
       </header>
       <div className="pd-method-grid">
@@ -1056,8 +1329,38 @@ export default function PrivacyDashboard() {
   const market = useMarket()
   const now = useNow()
   const dataset = useMemo(() => buildDataset(REGISTRY, market, now), [market, now])
+  const progress = useMemo(() => fixProgress(dataset), [dataset])
   const [filters, setFilters] = useState<Filters>(() => filtersFromQuery(window.location.search))
   const listRef = useRef<HTMLElement>(null)
+  // A link to a row (/privacy#railgun) opens it; the rankings open rows the same way
+  const [open, setOpen] = useState<string | null>(() => {
+    const id = decodeURIComponent(window.location.hash.slice(1))
+    return NAMES.has(id) ? id : null
+  })
+  const [scrollTo, setScrollTo] = useState<{ id: string; smooth: boolean } | null>(() =>
+    open ? { id: open, smooth: false } : null
+  )
+
+  // Runs after the list has rendered the opened row
+  useEffect(() => {
+    if (!scrollTo) return
+    document.getElementById(scrollTo.id)?.scrollIntoView({
+      behavior: scrollTo.smooth && !prefersReducedMotion() ? 'smooth' : 'instant',
+      block: 'start'
+    })
+    setScrollTo(null)
+  }, [scrollTo])
+
+  const openRow = (id: string) => {
+    const row = dataset.rows.find(item => item.entry.id === id)
+    // The list shows every row, so a filter that hides this one is cleared first
+    if (row && !matches(row, filters)) setFilters(NO_FILTERS)
+    setOpen(id)
+    setScrollTo({ id, smooth: true })
+    const { pathname, search } = window.location
+    window.history.replaceState(window.history.state, '', `${pathname}${search}#${id}`)
+  }
+  const toggleRow = (id: string) => setOpen(current => (current === id ? null : id))
 
   useEffect(() => {
     const previous = document.title
@@ -1088,7 +1391,7 @@ export default function PrivacyDashboard() {
     <>
       <SiteHeader base="/" />
       <main className="pd">
-        <Hero dataset={dataset} onShow={() => show('bn254')} />
+        <PageTitle dataset={dataset} now={now} />
         <Overview dataset={dataset} now={now} risk={filters.risk} onShow={show} />
         <Distribution
           dataset={dataset}
@@ -1096,8 +1399,19 @@ export default function PrivacyDashboard() {
           onPick={toggle}
           onReset={() => setFilters(current => ({ ...current, risk: 'all' }))}
         />
-        <AssetList dataset={dataset} filters={filters} onChange={setFilters} sectionRef={listRef} />
+        <FixProgressSection progress={progress} onOpen={openRow} />
+        <AffectedEntries progress={progress} onOpen={openRow} />
+        <AssetList
+          dataset={dataset}
+          filters={filters}
+          onChange={setFilters}
+          sectionRef={listRef}
+          open={open}
+          onToggle={toggleRow}
+        />
+        <NotAffected dataset={dataset} onOpen={openRow} />
         <OfficialPosts dataset={dataset} />
+        <Bn254Warning dataset={dataset} />
         <Methodology dataset={dataset} market={market} now={now} />
       </main>
       <SiteFooter statue={false} />

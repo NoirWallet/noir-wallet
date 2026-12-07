@@ -72,61 +72,65 @@
     linear-gradient(180deg, #4f4f57, #2a2a31) border-box;
 }
 
-/* ---------- Hero: the copy, and the BN254 warning on a still dot grid ---------- */
-.pd-hero {
-  position: relative;
-  isolation: isolate;
-  padding: clamp(48px, 6.4vw, 96px) 0 36px;
-  overflow: hidden;
-}
-.pd-hero::before {
-  content: '';
-  position: absolute;
-  inset: 0;
-  z-index: -1;
-  background-image: radial-gradient(circle, rgb(255 255 255 / 0.17) 1px, transparent 1.6px);
-  background-size: 22px 22px;
-  -webkit-mask-image: radial-gradient(ellipse 62% 78% at 74% 44%, #000, transparent);
-  mask-image: radial-gradient(ellipse 62% 78% at 74% 44%, #000, transparent);
-}
-.pd-hero::after {
-  content: '';
-  position: absolute;
-  z-index: -1;
-  top: 4%;
-  right: max(-120px, calc((100% - 1236px) / 2 - 90px));
-  width: 640px;
-  height: 640px;
-  background: radial-gradient(closest-side, rgb(220 69 69 / 0.1), transparent);
-  pointer-events: none;
-}
-.pd-hero-grid {
+/* ---------- Title: one line, so the figures come first ---------- */
+.pd-title {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 420px);
-  align-items: center;
-  gap: 48px 72px;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: end;
+  gap: 10px 24px;
+  padding: 40px 0 26px;
 }
-.pd-hero h1 {
-  max-width: 920px;
-  margin-top: 14px;
-  font-size: clamp(36px, 3.7vw, 56px);
+.pd-title h1 {
+  margin-top: 8px;
+  font-size: clamp(26px, 2.3vw, 32px);
   font-weight: 700;
-  line-height: 1.14;
-  letter-spacing: -0.015em;
+  line-height: 1.2;
+  letter-spacing: -0.01em;
 }
 .pd-nb {
   white-space: nowrap;
 }
-.pd-lede {
-  max-width: 640px;
-  margin-top: 22px;
-  font-size: 18px;
-  font-weight: 300;
-  line-height: 1.55;
-  color: #d9d9d9;
+.pd-flag {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 14px;
+  border: 1px solid rgb(220 69 69 / 0.45);
+  border-radius: 999px;
+  background: rgb(220 69 69 / 0.08);
+  color: #f2d5d5;
+  font-size: 13.5px;
+  text-decoration: none;
+  white-space: nowrap;
 }
-.pd-hero .cta-row {
-  margin-top: 32px;
+.pd-flag i {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #dc4545;
+  box-shadow: 0 0 0 3px rgb(220 69 69 / 0.2);
+}
+.pd-flag > span {
+  color: #ff8a8a;
+}
+.pd-flag:hover {
+  border-color: rgb(220 69 69 / 0.8);
+}
+.pd-flag:focus-visible {
+  outline: 2px solid #ff8a8a;
+  outline-offset: 2px;
+}
+.pd-updated {
+  grid-column: 1 / -1;
+  font-size: 13px;
+  color: var(--mute);
+}
+.pd-updated a {
+  color: var(--mint);
+  text-decoration: none;
+}
+.pd-updated .pd-stale {
+  margin-right: 8px;
 }
 .pd-advisory {
   padding: 30px 32px 28px;
@@ -885,27 +889,29 @@ button.pd-row:hover .pd-chev {
 .pd-expo-row b.is-exposed {
   color: #ff6b6b;
 }
-.pd-mit {
-  padding: 3px 10px;
+/* A fix status, in its colour from labels.ts; the same shape as the class tags */
+.pd-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  height: 28px;
+  padding: 0 11px;
+  border: 1px solid color-mix(in srgb, var(--c) 40%, transparent);
   border-radius: 999px;
-  background: #24242c;
-  color: #cfd2d8;
+  background: color-mix(in srgb, var(--c) 12%, transparent);
+  color: color-mix(in srgb, var(--c) 70%, #fff);
   font-size: 12.5px;
+  font-weight: 500;
+  line-height: 1;
   white-space: nowrap;
 }
-.pd-mit[data-m='upgrade-planned'],
-.pd-mit[data-m='upgrade-in-progress'],
-.pd-mit[data-m='investigating'] {
-  background: rgb(255 161 0 / 0.14);
-  color: #ffc266;
-}
-.pd-mit[data-m='migration-required'] {
-  background: rgb(220 69 69 / 0.16);
-  color: #ff8a8a;
-}
-.pd-mit[data-m='resolved'] {
-  background: rgb(50 168 134 / 0.16);
-  color: #6fe0bd;
+.pd-status::before {
+  content: '';
+  flex: none;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--c);
 }
 .pd-none {
   margin-top: 8px;
@@ -961,6 +967,305 @@ button.pd-row:hover .pd-chev {
   margin-top: 12px;
   font-size: 13px;
   color: var(--mute);
+}
+
+/* ---------- Fix progress and the affected-entries ranking ---------- */
+.pd-card {
+  padding: 22px 24px;
+}
+.pd-fix,
+.pd-affected,
+.pd-clear,
+.pd-warning {
+  margin-top: 72px;
+  scroll-margin-top: 96px;
+}
+.pd-fix-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.25fr);
+  gap: 16px;
+}
+.pd-stack {
+  display: flex;
+  gap: 3px;
+  height: 14px;
+  margin: 16px 0 18px;
+  border-radius: 4px;
+  overflow: hidden;
+}
+.pd-stack span {
+  flex-basis: 0;
+}
+.pd-fix-legend {
+  display: grid;
+  gap: 10px;
+}
+.pd-fix-legend li {
+  display: grid;
+  grid-template-columns: 10px minmax(0, 1fr) auto;
+  align-items: start;
+  gap: 12px;
+}
+.pd-fix-legend i {
+  width: 10px;
+  height: 10px;
+  margin-top: 5px;
+  border-radius: 3px;
+}
+.pd-fix-legend b {
+  display: block;
+  font-size: 14px;
+  font-weight: 600;
+  color: #fff;
+}
+.pd-fix-legend small {
+  display: block;
+  margin-top: 2px;
+  font-size: 12.5px;
+  font-weight: 300;
+  color: var(--mute);
+}
+.pd-fix-legend em {
+  font:
+    700 20px/1.2 'Doto',
+    ui-monospace,
+    monospace;
+  font-style: normal;
+  color: #fff;
+}
+.pd-fix-legend .is-zero {
+  opacity: 0.45;
+}
+.pd-holdings {
+  display: grid;
+  gap: 4px;
+  margin-top: 14px;
+}
+.pd-holdings button {
+  display: grid;
+  grid-template-columns: 150px minmax(0, 1fr) 76px;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  padding: 5px 6px;
+  border: 0;
+  border-radius: 4px;
+  background: none;
+  color: inherit;
+  font:
+    400 13.5px 'DM Sans',
+    system-ui,
+    sans-serif;
+  text-align: left;
+  cursor: pointer;
+}
+.pd-holdings button:hover {
+  background: #1a1a22;
+}
+.pd-holdings button:focus-visible {
+  outline: 2px solid var(--mint);
+  outline-offset: 0;
+}
+.pd-hold-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: #e6e6e6;
+}
+.pd-hold-track {
+  height: 10px;
+  border-radius: 3px;
+  background: #1d1d25;
+  overflow: hidden;
+}
+.pd-hold-track span {
+  display: block;
+  height: 100%;
+  border-radius: 3px;
+}
+.pd-holdings b {
+  text-align: right;
+  font-weight: 500;
+  color: #fff;
+  font-variant-numeric: tabular-nums;
+}
+.pd-foot {
+  margin-top: 12px;
+  font-size: 12.5px;
+  color: var(--mute);
+}
+.pd-status-chips {
+  margin-bottom: 14px;
+}
+.pd-ranking {
+  overflow: hidden;
+}
+.pd-rank-row {
+  display: grid;
+  grid-template-columns:
+    34px minmax(0, 1.6fr) minmax(0, 0.9fr) minmax(0, 0.8fr) minmax(0, 1.5fr)
+    176px;
+  align-items: center;
+  gap: 14px;
+  width: 100%;
+  padding: 13px 22px;
+  border: 0;
+  border-top: 1px solid #202028;
+  background: none;
+  color: inherit;
+  font:
+    400 14px 'DM Sans',
+    system-ui,
+    sans-serif;
+  text-align: left;
+}
+button.pd-rank-row {
+  cursor: pointer;
+}
+button.pd-rank-row:hover {
+  background: #17171e;
+}
+button.pd-rank-row:focus-visible {
+  outline: 2px solid var(--mint);
+  outline-offset: -2px;
+}
+.pd-rank-th {
+  border-top: 0;
+  font-size: 12px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--mute);
+}
+.pd-rank {
+  font:
+    700 16px 'Doto',
+    ui-monospace,
+    monospace;
+  color: var(--mute);
+}
+.pd-rank-name b {
+  display: block;
+  font-size: 15px;
+  font-weight: 600;
+  color: #fff;
+}
+.pd-rank-name small {
+  display: block;
+  margin-top: 2px;
+  font-size: 12.5px;
+  color: var(--mute);
+}
+.pd-rank-cat,
+.pd-rank-rel {
+  color: var(--sub);
+}
+.pd-curve-tag {
+  margin-right: 8px;
+  padding: 2px 7px;
+  border-radius: 4px;
+  background: rgb(220 69 69 / 0.14);
+  color: #ff8a8a;
+  font:
+    500 12px ui-monospace,
+    Menlo,
+    monospace;
+  font-style: normal;
+}
+.pd-curve-tag[data-r='bls12-381'] {
+  background: rgb(232 183 45 / 0.14);
+  color: #f3cd55;
+}
+
+/* ---------- Not affected ---------- */
+.pd-clear-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 10px;
+}
+.pd-clear-grid button {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  width: 100%;
+  height: 100%;
+  padding: 14px 16px;
+  border: 1px solid #24242c;
+  border-left: 3px solid #32a886;
+  border-radius: 4px;
+  background: #0e0e12;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.pd-clear-grid button:hover {
+  border-color: #2f3a36;
+  border-left-color: #32a886;
+  background: #12141a;
+}
+.pd-clear-grid button:focus-visible {
+  outline: 2px solid var(--mint);
+  outline-offset: 2px;
+}
+.pd-clear-grid b {
+  display: block;
+  font-size: 14.5px;
+  font-weight: 600;
+  color: #fff;
+}
+.pd-clear-grid small {
+  display: block;
+  margin-top: 3px;
+  font-size: 12.5px;
+  color: var(--mute);
+}
+.pd-clear-grid em {
+  flex: none;
+  font-size: 13.5px;
+  font-style: normal;
+  color: #d9d9d9;
+}
+
+/* ---------- The BN254 warning and its timeline ---------- */
+.pd-warning-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 420px) minmax(0, 1fr);
+  align-items: start;
+  gap: 16px;
+}
+.pd-timeline {
+  display: grid;
+  gap: 14px;
+  margin-top: 16px;
+}
+.pd-timeline li {
+  display: grid;
+  grid-template-columns: 52px minmax(0, 1fr);
+  gap: 14px;
+  font-size: 14px;
+  line-height: 1.5;
+  color: var(--sub);
+}
+.pd-timeline time {
+  padding-top: 2px;
+  font:
+    500 13px ui-monospace,
+    Menlo,
+    monospace;
+  color: #ff8a8a;
+}
+.pd-timeline b {
+  display: block;
+  font-weight: 600;
+  color: #fff;
+}
+.pd-timeline a {
+  color: var(--mint);
+  text-decoration: none;
+  white-space: nowrap;
+}
+.pd-timeline a:hover {
+  text-decoration: underline;
 }
 
 /* ---------- Official posts ---------- */
@@ -1130,6 +1435,15 @@ button.pd-row:hover .pd-chev {
   .pd-row .pd-proof {
     display: none;
   }
+  .pd-rank-row {
+    grid-template-columns: 34px minmax(0, 1.7fr) minmax(0, 0.8fr) minmax(0, 1.4fr) 176px;
+  }
+  .pd-rank-row .pd-rank-cat {
+    display: none;
+  }
+  .pd-clear-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
   .pd-method-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
@@ -1139,8 +1453,19 @@ button.pd-row:hover .pd-chev {
   .pd-tiles {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
-  .pd-hero-grid {
+  .pd-title {
     grid-template-columns: 1fr;
+    align-items: start;
+  }
+  .pd-flag {
+    justify-self: start;
+  }
+  .pd-fix-grid,
+  .pd-warning-grid {
+    grid-template-columns: 1fr;
+  }
+  .pd-clear-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
   .pd-advisory {
     max-width: 560px;
@@ -1167,8 +1492,55 @@ button.pd-row:hover .pd-chev {
 }
 
 @media (max-width: 759px) {
-  .pd-hero h1 {
-    font-size: 34px;
+  .pd-title {
+    padding: 28px 0 20px;
+  }
+  .pd-title h1 {
+    font-size: 24px;
+  }
+  .pd-flag {
+    white-space: normal;
+  }
+  .pd-card {
+    padding: 18px 16px;
+  }
+  .pd-holdings button {
+    grid-template-columns: 104px minmax(0, 1fr) 64px;
+    gap: 10px;
+  }
+  .pd-rank-th {
+    display: none;
+  }
+  .pd-rank-row {
+    grid-template-columns: 26px minmax(0, 1fr) auto;
+    grid-template-areas:
+      'rank name value'
+      'rank rel status';
+    gap: 6px 10px;
+    padding: 14px 16px;
+  }
+  .pd-rank {
+    grid-area: rank;
+    align-self: start;
+    padding-top: 2px;
+  }
+  .pd-rank-name {
+    grid-area: name;
+  }
+  .pd-rank-row .pd-num {
+    grid-area: value;
+    font-weight: 600;
+  }
+  .pd-rank-rel {
+    grid-area: rel;
+    font-size: 12.5px;
+  }
+  .pd-rank-status {
+    grid-area: status;
+    justify-self: end;
+  }
+  .pd-clear-grid {
+    grid-template-columns: 1fr;
   }
   .pd-advisory {
     padding: 24px 20px;

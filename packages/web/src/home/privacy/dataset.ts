@@ -9,12 +9,14 @@ import { ZCASH_COIN } from './market'
 import {
   CATEGORIES,
   CURVES,
+  MITIGATIONS,
   RISK_CLASSES,
   TECHS,
   type Category,
   type Curve,
   type Entry,
   type MarketDocument,
+  type Mitigation,
   type RiskClass,
   type Tech
 } from './types'
@@ -214,6 +216,36 @@ export function segmentOf(dataset: Dataset, risk: RiskClass): Segment {
       valued: 0
     }
   )
+}
+
+/** An exposed entry's mitigation; an entry nobody has filled in counts as no response */
+export function mitigationOf(entry: Entry): Mitigation {
+  return entry.mitigation ?? 'no-response'
+}
+
+export interface FixProgress {
+  /** The entries in the BN254 and BLS12-381 classes, largest value first */
+  readonly rows: readonly Row[]
+  /** How many of them are at each status, in the fix-progress order */
+  readonly counts: readonly { readonly status: Mitigation; readonly count: number }[]
+  /** What they hold, counted once */
+  readonly value: number
+  /** How many no longer rely on their curve */
+  readonly resolved: number
+}
+
+/** Where the exposed entries stand: the fix-progress section and the affected-entries ranking */
+export function fixProgress(dataset: Dataset): FixProgress {
+  const rows = dataset.rows.filter(row => isExposedClass(row.entry.risk))
+  return {
+    rows,
+    counts: MITIGATIONS.map(status => ({
+      status,
+      count: rows.filter(row => mitigationOf(row.entry) === status).length
+    })),
+    value: rows.reduce((sum, row) => sum + (row.counted ? (row.value ?? 0) : 0), 0),
+    resolved: rows.filter(row => mitigationOf(row.entry) === 'resolved').length
+  }
 }
 
 export interface Filters {
