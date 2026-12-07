@@ -655,9 +655,10 @@
 }
 .pd-row {
   display: grid;
+  /* The risk column fits the longest class name, so every toggle lines up on the right */
   grid-template-columns:
-    minmax(0, 2.3fr) minmax(0, 1.05fr) minmax(0, 0.95fr) minmax(0, 0.65fr)
-    minmax(0, 1.3fr) minmax(0, 1.3fr) minmax(0, 1.1fr) 20px;
+    minmax(0, 2.3fr) minmax(0, 1fr) minmax(0, 0.95fr) minmax(0, 0.65fr)
+    minmax(0, 1.25fr) minmax(0, 1.25fr) 164px 28px;
   align-items: center;
   gap: 16px;
   width: 100%;
@@ -739,38 +740,61 @@ button.pd-row:focus-visible {
   font-variant-numeric: tabular-nums;
   color: #fff;
 }
+/* Class tags and the row toggle share one height, outline and corner, so they read as a set */
 .pd-risk {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
-  padding: 4px 10px;
-  border: 1px solid color-mix(in srgb, var(--c) 45%, transparent);
+  gap: 7px;
+  height: 28px;
+  padding: 0 11px;
+  border: 1px solid color-mix(in srgb, var(--c) 34%, transparent);
   border-radius: 999px;
-  background: color-mix(in srgb, var(--c) 15%, transparent);
-  color: color-mix(in srgb, var(--c) 72%, #fff);
+  background: color-mix(in srgb, var(--c) 10%, transparent);
+  color: color-mix(in srgb, var(--c) 68%, #fff);
   font-size: 12.5px;
   font-weight: 500;
+  line-height: 1;
   white-space: nowrap;
 }
 .pd-risk::before {
   content: '';
+  flex: none;
   width: 6px;
   height: 6px;
   border-radius: 50%;
   background: var(--c);
 }
+.pd-chev {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  border: 1px solid #2e2e37;
+  border-radius: 50%;
+  transition:
+    border-color 0.15s,
+    background 0.15s;
+}
 .pd-chev::before {
   content: '';
-  display: block;
-  width: 7px;
-  height: 7px;
-  margin: 0 auto;
+  width: 6px;
+  height: 6px;
   border: solid var(--mute);
   border-width: 0 1.5px 1.5px 0;
-  transform: translateY(-2px) rotate(45deg);
+  transform: translateY(-1.5px) rotate(45deg);
+}
+button.pd-row:hover .pd-chev {
+  border-color: #4a4a55;
+  background: #1c1c24;
+}
+.pd-item.is-open .pd-chev {
+  border-color: rgb(61 255 190 / 0.45);
+  background: rgb(61 255 190 / 0.08);
 }
 .pd-item.is-open .pd-chev::before {
-  transform: translateY(2px) rotate(-135deg);
+  border-color: var(--mint);
+  transform: translateY(1.5px) rotate(-135deg);
 }
 .pd-item.is-open,
 .pd-item.is-open button.pd-row {
@@ -1101,7 +1125,7 @@ button.pd-row:focus-visible {
   .pd-row {
     grid-template-columns:
       minmax(0, 2.2fr) minmax(0, 1fr) minmax(0, 0.95fr) minmax(0, 0.7fr)
-      minmax(0, 1.2fr) minmax(0, 1.1fr) 20px;
+      minmax(0, 1.1fr) 164px 28px;
   }
   .pd-row .pd-proof {
     display: none;
@@ -1282,7 +1306,8 @@ button.pd-row:focus-visible {
 @media (prefers-reduced-motion: reduce) {
   .pd-arc,
   .pd-leg,
-  .pd-tile-risk {
+  .pd-tile-risk,
+  .pd-chev {
     transition: none;
   }
 }
