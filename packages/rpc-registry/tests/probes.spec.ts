@@ -53,7 +53,7 @@ test('checks all wallet reads and only accepts an empty subtree stream for Ironw
       .filter(request => request.url.endsWith('/GetSubtreeRoots'))
       .map(request => [...request.body])
   ).toEqual([
-    [0, 0, 0, 0, 4, 0x10, 0x00, 0x18, 4],
+    [0, 0, 0, 0, 2, 0x18, 4],
     [0, 0, 0, 0, 4, 0x10, 0x01, 0x18, 4],
     [0, 0, 0, 0, 4, 0x10, 0x02, 0x18, 4]
   ])
@@ -120,7 +120,7 @@ test('preserves HTTP and incomplete-stream failures when a healthy retry succeed
     const url = String(input)
     const response = standardReadResponse(url)
     if (response) return response
-    if ((init?.body as Uint8Array)[6] !== 0) return subtreeResponse(init?.body)
+    if (subtreeRequest(init?.body).protocol !== 0) return subtreeResponse(init?.body)
     subtreeCalls += 1
     if (subtreeCalls === 1) return new Response('unavailable', { status: 503 })
     if (subtreeCalls === 2) return subtreeResponse(init?.body, 3)
@@ -148,7 +148,7 @@ test('reports a failure only after all three attempts fail', async () => {
     const url = String(input)
     const response = standardReadResponse(url)
     if (response) return response
-    if ((init?.body as Uint8Array)[6] !== 0) return subtreeResponse(init?.body)
+    if (subtreeRequest(init?.body).protocol !== 0) return subtreeResponse(init?.body)
     subtreeCalls += 1
     return new Response('unavailable', { status: 503 })
   }
@@ -205,7 +205,7 @@ test('keeps retries scoped when chains reuse the same endpoint id', async () => 
     const response = standardReadResponse(url)
     if (response) return response
 
-    if ((init?.body as Uint8Array)[6] !== 0) return subtreeResponse(init?.body)
+    if (subtreeRequest(init?.body).protocol !== 0) return subtreeResponse(init?.body)
     const origin = new URL(url).origin
     subtreeCalls.set(origin, (subtreeCalls.get(origin) ?? 0) + 1)
     return origin === TARGET.url
@@ -231,8 +231,8 @@ test('distinguishes a partial mainnet history from the shorter expected testnet 
   const fetchFunction: FetchFunction = async (input, init) => {
     const response = standardReadResponse(String(input))
     if (response) return response
-    const body = init?.body as Uint8Array
-    return subtreeResponse(body, body[8] === 0 ? (body[6] === 1 ? 3 : 6) : undefined)
+    const { protocol, maxEntries } = subtreeRequest(init?.body)
+    return subtreeResponse(init?.body, maxEntries === 0 ? (protocol === 1 ? 3 : 6) : undefined)
   }
   const mainnet = await probeTarget(TARGET, fetchFunction, undefined, { fullHistory: true })
   const testnet = await probeTarget(
@@ -355,9 +355,18 @@ function standardReadResponse(url: string, tip = 300): Response | undefined {
   }
 }
 
+function subtreeRequest(body: RequestInit['body']): { protocol: number; maxEntries: number } {
+  if (!(body instanceof Uint8Array)) throw new Error('Expected a binary subtree request')
+  const fields = new Map<number, number>()
+  for (let index = 5; index < body.length; index += 2) {
+    fields.set(body[index], body[index + 1])
+  }
+  return { protocol: fields.get(0x10) ?? 0, maxEntries: fields.get(0x18) ?? 0 }
+}
+
 function subtreeResponse(body: RequestInit['body'], rootCount?: number): Response {
-  const request = body as Uint8Array
-  const count = rootCount ?? (request[6] === 2 ? 0 : request[8])
+  const { protocol, maxEntries } = subtreeRequest(body)
+  const count = rootCount ?? (protocol === 2 ? 0 : maxEntries)
   const root = frame(
     0,
     Uint8Array.from([0x12, 32, ...Array(32).fill(1), 0x1a, 32, ...Array(32).fill(2), 0x20, 0x64])
