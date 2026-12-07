@@ -5,6 +5,8 @@
 .pd {
   --bn254: #ff6b6b;
   --bls: #e8b72d;
+  --review: #8fa3bf;
+  --frozen: #7d8087;
   --row: #0d0d0d;
   padding-bottom: 24px;
 }
@@ -48,6 +50,12 @@
 }
 .is-bls {
   color: var(--bls);
+}
+.is-review {
+  color: var(--review);
+}
+.is-frozen {
+  color: var(--frozen);
 }
 .is-plain {
   color: var(--sub);
@@ -272,11 +280,15 @@
   color: #fff;
 }
 .pd-chip.is-bn254,
-.pd-chip.is-bls {
+.pd-chip.is-bls,
+.pd-chip.is-review,
+.pd-chip.is-frozen {
   border-color: color-mix(in srgb, currentColor 40%, transparent);
 }
 .pd-chip.is-bn254.is-on,
-.pd-chip.is-bls.is-on {
+.pd-chip.is-bls.is-on,
+.pd-chip.is-review.is-on,
+.pd-chip.is-frozen.is-on {
   border-color: currentColor;
   background: color-mix(in srgb, currentColor 10%, transparent);
 }
@@ -285,6 +297,12 @@
 }
 .pd-chip.is-bls {
   color: var(--bls);
+}
+.pd-chip.is-review {
+  color: var(--review);
+}
+.pd-chip.is-frozen {
+  color: var(--frozen);
 }
 .pd-tab-note {
   font-size: 14px;

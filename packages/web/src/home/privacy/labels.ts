@@ -22,12 +22,12 @@ export const RISKS: Readonly<Record<RiskClass, RiskStyle>> = {
   },
   review: {
     label: 'Under review',
-    color: '#7A7E86',
+    color: '#8FA3BF',
     note: 'A curve dependency is suspected, but how much is exposed is not confirmed yet.'
   },
   frozen: {
     label: 'Frozen or historical',
-    color: '#4A4D53',
+    color: '#5C5F66',
     note: 'Funds are frozen, or the dependency was only in the past.'
   },
   other: {

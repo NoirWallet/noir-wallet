@@ -137,9 +137,18 @@ function shareOf(dataset: Dataset, value: number): number | null {
   return dataset.total > 0 ? value / dataset.total : null
 }
 
-/** Risk text colour: only the two curves under a warning stand out; every other class is plain */
+/** Risk text colour: red and amber for the two curves under a warning, muted tints for the
+ classes still being confirmed or out of play, plain for the rest */
+const RISK_TONES: Readonly<Record<RiskClass, string>> = {
+  bn254: 'is-bn254',
+  'bls12-381': 'is-bls',
+  review: 'is-review',
+  frozen: 'is-frozen',
+  other: 'is-plain'
+}
+
 function riskTone(risk: RiskClass): string {
-  return risk === 'bn254' ? 'is-bn254' : risk === 'bls12-381' ? 'is-bls' : 'is-plain'
+  return RISK_TONES[risk]
 }
 
 function Change({ value }: { value: number | null }) {
