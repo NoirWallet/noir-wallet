@@ -15,7 +15,7 @@ import {
 import {
   formatAgo,
   formatChange,
-  formatNetWithdrawn,
+  formatNetFlow,
   formatShare,
   formatUsd
 } from '../src/home/privacy/format.ts'
@@ -471,10 +471,10 @@ test('net withdrawals count token balances before the advisory against now, at t
   assert.equal(parseFlow(history, '2026-12-01T00:00:00Z'), null)
   assert.equal(parseFlow({ error: 'not found' }, '2026-12-06T14:12:00Z'), null)
 
-  assert.equal(formatNetWithdrawn(40e6), '$40.0M')
-  assert.equal(formatNetWithdrawn(-36_000), '−$36.0K')
-  assert.equal(formatNetWithdrawn(-200), '$0')
-  assert.equal(formatNetWithdrawn(null), 'N/A')
+  assert.deepEqual(formatNetFlow(40e6), { text: '$40.0M out', direction: 'out' })
+  assert.deepEqual(formatNetFlow(-36_000), { text: '$36.0K in', direction: 'in' })
+  assert.deepEqual(formatNetFlow(-200), { text: '$0', direction: null })
+  assert.deepEqual(formatNetFlow(null), { text: 'N/A', direction: null })
 })
 
 test('flows are read on the hourly refresh, and a protocol that fails keeps its last figure', async () => {

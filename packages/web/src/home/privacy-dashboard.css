@@ -239,6 +239,12 @@
   height: 6px;
   background: #4a4a4a;
 }
+.pd-holdings .is-out {
+  color: var(--bn254);
+}
+.pd-holdings .is-in {
+  color: var(--mint);
+}
 .pd-holdings td:last-child {
   width: 20%;
 }
