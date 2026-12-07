@@ -13,6 +13,7 @@ import {
   createVotingBallot,
   formatVotingDate,
   formatVotingZec,
+  getVotingErrorCode,
   hasSavedVotingBallot,
   parseVotingDiscovery,
   parseVotingEligibility,
@@ -29,6 +30,8 @@ import type {
   VotingProposal,
   VotingRoundStatus
 } from '@/core/worker/types'
+
+type RefreshRound = (trigger: 'open' | 'refresh' | 'retry' | 'after-submit') => Promise<void>
 
 export function VotingRound() {
   const location = useLocation()
@@ -80,90 +83,117 @@ function VotingRoundContent({
   const submitting = useRef(false)
   const roster = useRef('')
 
-  const refresh = useCallback(async () => {
-    const request = ++sequence.current
-    const current = () => mounted.current && request === sequence.current
-    setLoading(true)
-    setError(null)
-    setEligibilityError(null)
-    try {
-      const discovery = parseVotingDiscovery(
-        await zcashWalletRuntimeClient.voting<unknown>({
-          walletId,
-          accountId,
-          action: 'discoverRounds'
-        })
-      )
-      if (!current()) return
-      const authenticated = discovery.accepted.find(candidate => candidate.roundId === roundId)
-      if (!authenticated) throw new Error('ROUND_UNAUTHENTICATED')
-      setRound(authenticated)
-      // Public proposals remain readable even when this account is still syncing.
-      await Promise.all([
-        (async () => {
-          const parsed = parseVotingProposals(
-            await zcashWalletRuntimeClient.voting<unknown>({
-              walletId,
-              accountId,
-              action: 'roundProposals',
-              roundId
-            })
-          )
-          if (!current()) return
-          const fingerprint = JSON.stringify(parsed)
-          if (roster.current && roster.current !== fingerprint) setChoices({})
-          roster.current = fingerprint
-          setProposals(parsed)
-        })().catch(cause => {
-          if (current()) setError(votingErrorMessage(cause))
-        }),
-        (async () => {
-          const parsed = parseVotingRoundStatus(
-            await zcashWalletRuntimeClient.voting<unknown>({
-              walletId,
-              accountId,
-              action: 'roundStatus',
-              roundId
-            })
-          )
-          if (current()) setStatus(parsed)
-        })().catch(cause => {
-          if (current()) {
-            setStatus(null)
-            setError(votingErrorMessage(cause))
-          }
-        }),
-        (async () => {
-          const parsed = parseVotingEligibility(
-            await zcashWalletRuntimeClient.voting<unknown>({
-              walletId,
-              accountId,
-              action: 'checkEligibility',
-              roundId
-            })
-          )
-          if (current()) setEligibility(parsed)
-        })().catch(cause => {
-          if (current()) {
-            setEligibility(null)
-            setEligibilityError(votingErrorMessage(cause))
-          }
-        })
-      ])
-    } catch (cause) {
-      if (current()) {
-        setError(votingErrorMessage(cause))
-        setRound(null)
-        setStatus(null)
+  const refresh = useCallback<RefreshRound>(
+    async trigger => {
+      console.warn('[Zcash Voting] Round refresh started', { trigger })
+      const request = ++sequence.current
+      const current = () => mounted.current && request === sequence.current
+      setLoading(true)
+      setError(null)
+      setEligibilityError(null)
+      try {
+        const discovery = parseVotingDiscovery(
+          await zcashWalletRuntimeClient.voting<unknown>({
+            walletId,
+            accountId,
+            action: 'discoverRounds'
+          })
+        )
+        if (!current()) return
+        const authenticated = discovery.accepted.find(candidate => candidate.roundId === roundId)
+        if (!authenticated) throw new Error('ROUND_UNAUTHENTICATED')
+        setRound(authenticated)
+        // Public proposals remain readable even when this account is still syncing.
+        await Promise.all([
+          (async () => {
+            const parsed = parseVotingProposals(
+              await zcashWalletRuntimeClient.voting<unknown>({
+                walletId,
+                accountId,
+                action: 'roundProposals',
+                roundId
+              })
+            )
+            if (!current()) return
+            const fingerprint = JSON.stringify(parsed)
+            if (roster.current && roster.current !== fingerprint) setChoices({})
+            roster.current = fingerprint
+            setProposals(parsed)
+          })().catch(cause => {
+            if (current()) {
+              console.error('[Zcash Voting] Round proposals failed', {
+                code: getVotingErrorCode(cause) ?? 'UNKNOWN'
+              })
+              setError(votingErrorMessage(cause))
+            }
+          }),
+          (async () => {
+            const parsed = parseVotingRoundStatus(
+              await zcashWalletRuntimeClient.voting<unknown>({
+                walletId,
+                accountId,
+                action: 'roundStatus',
+                roundId
+              })
+            )
+            if (current()) {
+              console.warn('[Zcash Voting] Round status checked', { phase: parsed.phase })
+              setStatus(parsed)
+            }
+          })().catch(cause => {
+            if (current()) {
+              console.error('[Zcash Voting] Round status failed', {
+                code: getVotingErrorCode(cause) ?? 'UNKNOWN'
+              })
+              setStatus(null)
+              setError(votingErrorMessage(cause))
+            }
+          }),
+          (async () => {
+            const parsed = parseVotingEligibility(
+              await zcashWalletRuntimeClient.voting<unknown>({
+                walletId,
+                accountId,
+                action: 'checkEligibility',
+                roundId
+              })
+            )
+            if (current()) {
+              console.warn('[Zcash Voting] Eligibility checked', {
+                eligible: parsed.eligible,
+                reason: parsed.reasonCode
+              })
+              setEligibility(parsed)
+            }
+          })().catch(cause => {
+            if (current()) {
+              console.error('[Zcash Voting] Eligibility check failed', {
+                code: getVotingErrorCode(cause) ?? 'UNKNOWN'
+              })
+              setEligibility(null)
+              setEligibilityError(votingErrorMessage(cause))
+            }
+          })
+        ])
+      } catch (cause) {
+        if (current()) {
+          console.error('[Zcash Voting] Round discovery failed', {
+            code: getVotingErrorCode(cause) ?? 'UNKNOWN'
+          })
+          setError(votingErrorMessage(cause))
+          setRound(null)
+          setStatus(null)
+        }
+      } finally {
+        if (current()) setLoading(false)
       }
-    } finally {
-      if (current()) setLoading(false)
-    }
-  }, [walletId, accountId, roundId])
+    },
+    [walletId, accountId, roundId]
+  )
 
   useEffect(() => {
     mounted.current = true
-    void refresh()
+    void refresh('open')
     return () => {
       mounted.current = false
       sequence.current++
@@ -185,9 +215,13 @@ function VotingRoundContent({
     proposal => typeof choices[proposal.proposalId] === 'number'
   ).length
   const canSubmit = canChoose && answered === proposals.length && selected > 0
+  const retry = () => refresh('retry')
 
   const perform = async () => {
-    if (submitting.current || busy || closed || (!canSubmit && !recovering)) return
+    const trigger = recovering ? 'continue' : 'submit'
+    const blocked = submitting.current || busy || closed || (!canSubmit && !recovering)
+    console.warn('[Zcash Voting] Vote action', { trigger, phase, blocked })
+    if (blocked) return
     submitting.current = true
     setWorking('Checking vote…')
     setError(null)
@@ -203,15 +237,21 @@ function VotingRoundContent({
           if (mounted.current) setWorking(message)
         }
       )
+      console.warn('[Zcash Voting] Vote flow returned', { trigger, phase: next.phase })
       if (mounted.current) setStatus(next)
-      if (mounted.current) await refresh()
+      if (mounted.current) await refresh('after-submit')
     } catch (cause) {
+      console.error('[Zcash Voting] Vote flow failed', {
+        trigger,
+        code: getVotingErrorCode(cause) ?? 'UNKNOWN'
+      })
       if (!mounted.current) return
       const latest = await zcashWalletRuntimeClient
         .voting<unknown>({ ...scope, roundId, action: 'roundStatus' })
         .then(parseVotingRoundStatus)
         .catch(() => null)
       if (mounted.current) {
+        console.warn('[Zcash Voting] Status after vote failure', { phase: latest?.phase })
         setStatus(latest)
         if (latest?.phase !== 'shares_confirmed') setError(votingErrorMessage(cause))
       }
@@ -232,7 +272,7 @@ function VotingRoundContent({
             variant="ghost"
             size="icon"
             aria-label="Refresh round"
-            onClick={refresh}
+            onClick={() => void refresh('refresh')}
             disabled={busy}
           >
             <Icon
@@ -245,7 +285,7 @@ function VotingRoundContent({
         }
       />
       <div className="page-content space-y-4">
-        {error && <InlineError message={error} onRetry={refresh} retrying={busy} />}
+        {error && <InlineError message={error} onRetry={retry} retrying={busy} />}
         {loading && !round && <ListSkeleton rows={3} label="Loading poll" card />}
         {round && (
           <>
@@ -292,7 +332,7 @@ function VotingRoundContent({
                   )}
                 </>
               ) : eligibilityError ? (
-                <InlineError message={eligibilityError} onRetry={refresh} retrying={busy} />
+                <InlineError message={eligibilityError} onRetry={retry} retrying={busy} />
               ) : (
                 <span className="text-muted">Checking voting power…</span>
               )}
