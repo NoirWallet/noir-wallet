@@ -44,6 +44,8 @@ export interface Row {
   readonly exposed: number | null
   /** Added to the totals: it has a figure and no other entry already includes it */
   readonly counted: boolean
+  /** USD withdrawn, less deposits, since the EF advisory; null where it is not tracked */
+  readonly netWithdrawn: number | null
   readonly source: FigureSource | null
 }
 
@@ -126,12 +128,10 @@ function figureOf(entry: Entry, market: MarketDocument | null): Figure | null {
       if (!data) return null
       const pool = data.pools[valuation.pool]
       const weeklyPrice = market.coingecko?.coins[ZCASH_COIN]?.change7d ?? null
-      // ZecStats gives balance changes for the shielded pools only; the transparent supply and the
-      // lockbox move little against the price, so their changes are the price's
       return {
         value: pool.zec * data.priceUsd,
-        change1d: poolChange(pool.zec, pool.change1d ?? 0, data.priceChange24h),
-        change7d: poolChange(pool.zec, pool.change7d ?? 0, weeklyPrice),
+        change1d: poolChange(pool.zec, pool.change1d, data.priceChange24h),
+        change7d: poolChange(pool.zec, pool.change7d, weeklyPrice),
         source: {
           label: 'ZecStats',
           url: 'https://zecstats.org/shielded',
@@ -143,6 +143,12 @@ function figureOf(entry: Entry, market: MarketDocument | null): Figure | null {
     case 'none':
       return null
   }
+}
+
+function netWithdrawnOf(entry: Entry, market: MarketDocument | null): number | null {
+  const { valuation } = entry
+  if (valuation.method !== 'defillama') return null
+  return market?.flows?.protocols[valuation.slug]?.netWithdrawn ?? null
 }
 
 function byValue(left: Row, right: Row): number {
@@ -181,6 +187,7 @@ export function buildDataset(
         share: counted && total > 0 ? figure.value / total : null,
         exposed: counted && isExposedClass(entry.risk) ? figure.value : null,
         counted,
+        netWithdrawn: netWithdrawnOf(entry, market),
         source: figure?.source ?? null
       }
     })

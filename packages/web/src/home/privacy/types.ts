@@ -85,16 +85,9 @@ export const MITIGATIONS: readonly Mitigation[] = [
   'resolved'
 ]
 
-/** Zcash's value pools as ZecStats reports them: the shielded pools, transparent ZEC and the lockbox */
-export type ZcashPool = 'transparent' | 'sprout' | 'sapling' | 'orchard' | 'ironwood' | 'lockbox'
-export const ZCASH_POOLS: readonly ZcashPool[] = [
-  'transparent',
-  'sprout',
-  'sapling',
-  'orchard',
-  'ironwood',
-  'lockbox'
-]
+/** Zcash's shielded pools as ZecStats reports them */
+export type ZcashPool = 'sprout' | 'sapling' | 'orchard' | 'ironwood'
+export const ZCASH_POOLS: readonly ZcashPool[] = ['sprout', 'sapling', 'orchard', 'ironwood']
 
 /** Where an entry's private value comes from */
 export type Valuation =
@@ -102,7 +95,7 @@ export type Valuation =
   | { readonly method: 'defillama'; readonly slug: string }
   /** A privacy coin at full market cap: circulating supply × price, from CoinGecko */
   | { readonly method: 'coingecko-mcap'; readonly id: string }
-  /** One of Zcash's value pools: its ZEC balance × the ZEC price, from ZecStats */
+  /** A Zcash shielded pool: its ZEC balance × the ZEC price, from ZecStats */
   | { readonly method: 'zecstats'; readonly pool: ZcashPool }
   /** No verifiable figure yet: the row shows N/A and stays out of every total */
   | { readonly method: 'none'; readonly reason: string }
@@ -217,6 +210,22 @@ export interface ZecStatsData extends SourceStamp {
   readonly pools: Readonly<Record<ZcashPool, PoolFigures>>
 }
 
+/** A protocol's net flow since the EF advisory, from its token balances on DefiLlama */
+export interface FlowFigures {
+  /** USD at today's prices: balances before the advisory less balances now; below 0 is net inflow */
+  readonly netWithdrawn: number
+  /** The DefiLlama daily figure the balances are compared with, ISO 8601 */
+  readonly from: string
+  /** DefiLlama's latest figure, ISO 8601 */
+  readonly to: string
+}
+
+export interface FlowsData extends SourceStamp {
+  /** The advisory the flows are counted from, ISO 8601 */
+  readonly since: string
+  readonly protocols: Readonly<Record<string, FlowFigures>>
+}
+
 /** Everything the dashboard reads from outside, as served by the privacy-data Worker */
 export interface MarketDocument {
   readonly version: 1
@@ -224,6 +233,7 @@ export interface MarketDocument {
   readonly defillama: DefiLlamaData | null
   readonly coingecko: CoinGeckoData | null
   readonly zecstats: ZecStatsData | null
+  readonly flows: FlowsData | null
 }
 
 /** What the market document has to cover for the registry's valuations */
@@ -231,4 +241,6 @@ export interface MarketNeeds {
   readonly defillama: readonly string[]
   readonly coingecko: readonly string[]
   readonly zecstats: boolean
+  /** DefiLlama slugs of the BN254 entries, whose flows since the EF advisory are tracked */
+  readonly flows: readonly string[]
 }

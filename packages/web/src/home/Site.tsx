@@ -26,10 +26,6 @@ const ExtensionDemo = lazy(loadDemo)
 // over.
 const Campaign = lazy(() => import('./Campaign'))
 
-function onPrivacyPage(): boolean {
-  return window.location.pathname.replace(/\/+$/, '') === '/privacy'
-}
-
 /**
  * The site header. Other pages (FeedbackRewards.tsx) pass base="/", so the brand and the section
  * links lead back to the home page.
@@ -49,18 +45,8 @@ export function SiteHeader({ inert = false, base = '' }: { inert?: boolean; base
         <nav className="site-nav" aria-label="Site">
           <a href={`${base}#features`}>Features</a>
           <a href={`${base}#workflow`}>Workflow</a>
-          {/* Tablet widths drop Downloads (the Install button does that) and shorten the last link */}
-          <a className="nav-downloads" href={`${base}#downloads`}>
-            Downloads
-          </a>
+          <a href={`${base}#downloads`}>Downloads</a>
           <a {...docsLinkProps}>Docs</a>
-          <a
-            href="/privacy"
-            aria-label="Privacy Dashboard"
-            aria-current={onPrivacyPage() ? 'page' : undefined}
-          >
-            Privacy<span className="nav-more"> Dashboard</span>
-          </a>
         </nav>
         <a className="btn btn-sm" {...walletLinkProps}>
           <Icon name="download" />

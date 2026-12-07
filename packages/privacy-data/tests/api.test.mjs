@@ -7,7 +7,8 @@ const MARKET = {
   generatedAt: '2026-12-07T09:50:00.000Z',
   defillama: null,
   coingecko: null,
-  zecstats: null
+  zecstats: null,
+  flows: null
 }
 
 function fakeStore(latest) {
@@ -25,8 +26,9 @@ function fakeStore(latest) {
   }
 }
 
-test('prices refresh every run; TVL and pool balances every fifteen minutes', () => {
-  assert.equal(refreshScope(Date.parse('2026-12-07T10:00:00Z')), 'all')
+test('prices refresh every run, TVL and pool balances every fifteen minutes, flows hourly', () => {
+  assert.equal(refreshScope(Date.parse('2026-12-07T10:00:00Z')), 'hourly')
+  assert.equal(refreshScope(Date.parse('2026-12-07T10:15:00Z')), 'all')
   assert.equal(refreshScope(Date.parse('2026-12-07T10:05:00Z')), 'prices')
   assert.equal(refreshScope(Date.parse('2026-12-07T10:45:00Z')), 'all')
 })

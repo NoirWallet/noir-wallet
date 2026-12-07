@@ -35,6 +35,7 @@ import {
   formatChange,
   formatDay,
   formatMoment,
+  formatNetWithdrawn,
   formatShare,
   formatUsd
 } from './privacy/format'
@@ -259,6 +260,9 @@ function Exposure({
   )
 }
 
+const NET_WITHDRAWN_NOTE =
+  'Token balances on the last DefiLlama daily figure before the advisory (6 Dec 2026, 00:00 UTC) less balances now, at today’s prices. A minus means more came in than left.'
+
 function FixProgressSection({
   progress,
   onOpen,
@@ -296,6 +300,9 @@ function FixProgressSection({
             <th scope="col" className="pd-num" colSpan={2}>
               Funds behind a BN254 proof
             </th>
+            <th scope="col" className="pd-num" title={NET_WITHDRAWN_NOTE}>
+              Net withdrawn since EF advisory
+            </th>
             <th scope="col">Status</th>
           </tr>
         </thead>
@@ -315,6 +322,7 @@ function FixProgressSection({
                   />
                 </td>
                 <td className="pd-num">{formatUsd(row.value)}</td>
+                <td className="pd-num">{formatNetWithdrawn(row.netWithdrawn)}</td>
                 <td
                   className={status === 'migration-required' ? 'is-bn254' : 'is-plain'}
                   title={MITIGATIONS_SHOWN[status].note}
@@ -802,6 +810,12 @@ function Methodology({
       href: 'https://zecstats.org/',
       what: `Zcash pool balances at block ${market.zecstats.height.toLocaleString('en-US')} (CC BY 4.0)`,
       fetchedAt: market.zecstats.fetchedAt
+    },
+    market.flows && {
+      name: 'DefiLlama',
+      href: 'https://defillama.com/',
+      what: 'BN254 protocols’ token balances, for net withdrawals',
+      fetchedAt: market.flows.fetchedAt
     }
   ].filter(source => source !== null)
   return (
@@ -812,9 +826,9 @@ function Methodology({
       <div className="pd-method-body">
         <h3>The total</h3>
         <p>
-          Privacy coins such as Monero, Zcash and Zano count at full market cap. Zcash is split by
-          pool, transparent and lockbox included, so each part keeps its own cryptography. For coins
-          where privacy is an option, such as Litecoin MWEB and Dash, only the private part counts.
+          Privacy coins such as Monero and Zano count at full market cap. Zcash counts its shielded
+          pools only, each with its own cryptography; transparent ZEC is public. For coins where
+          privacy is an option, such as Litecoin MWEB and Dash, only the private part counts.
           Privacy DeFi counts the assets held in its pools, not governance tokens or volume.
         </p>
         <h3>The classes</h3>
@@ -824,6 +838,12 @@ function Methodology({
           Ethereum, or on a chain that signs blocks with BLS12-381, is not exposure by itself. A
           class changes only once an upgrade is live and verified.
         </p>
+        <h3>Net withdrawals</h3>
+        <p>
+          For each BN254 protocol on DefiLlama, token balances on its last daily figure before the
+          EF advisory (6 Dec 2026, 00:00 UTC) less its balances now, at today’s prices, so price
+          moves do not count as withdrawals. A minus means more came in than left.
+        </p>
         <h3>Gaps and duplicates</h3>
         <p>
           Wrapped, bridged and aggregated assets count once. {dataset.valued} of {dataset.tracked}{' '}
@@ -832,13 +852,13 @@ function Methodology({
         </p>
         <h3>Sources</h3>
         <p>
-          Prices refresh every 5 minutes, TVL and pool balances every 15. Classifications are
-          checked against each project’s own sources, and every figure keeps its source and the time
-          it was read.
+          Prices refresh every 5 minutes, TVL and pool balances every 15, net withdrawals every
+          hour. Classifications are checked against each project’s own sources, and every figure
+          keeps its source and the time it was read.
         </p>
         <ul className="pd-sources">
           {sources.map(source => (
-            <li key={source.name}>
+            <li key={source.what}>
               <a href={source.href} target="_blank" rel="noopener noreferrer">
                 {source.name}
               </a>

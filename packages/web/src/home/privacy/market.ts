@@ -1,7 +1,8 @@
 /**
  * The figures the dashboard reads from public data sources: protocol TVL from DefiLlama, coin
  * prices and market caps from CoinGecko, and Zcash shielded pool balances from ZecStats (CC BY
- * 4.0). The privacy-data Worker refreshes them on a schedule; the snapshot script saves a copy that
+ * 4.0), and the BN254 protocols' token balances from DefiLlama's history, for their net flows
+ * since the EF advisory. The privacy-data Worker refreshes them on a schedule; the snapshot script saves a copy that
  * the page shows until the Worker answers. A source that fails keeps its last figures and the time
  * they were read, so the page can tell how old each one is.
  */
@@ -11,6 +12,8 @@ import {
   type CoinGeckoData,
   type DefiLlamaData,
   type Entry,
+  type FlowFigures,
+  type FlowsData,
   type MarketDocument,
   type MarketNeeds,
   type PoolFigures,
@@ -22,22 +25,35 @@ import {
 export const DEFILLAMA_URL = 'https://api.llama.fi/protocols'
 export const COINGECKO_URL = 'https://api.coingecko.com/api/v3/coins/markets'
 export const ZECSTATS_URL = 'https://zecstats.org/api/zec/summary'
+export const DEFILLAMA_PROTOCOL_URL = 'https://api.llama.fi/protocol/'
+/** The Ethereum Foundation's BN254 warning (timeline.ts): net flows are counted from here */
+export const EF_ADVISORY_AT = '2026-12-06T14:12:00Z'
 /** ZecStats gives ZEC's daily price change; its weekly one comes from CoinGecko */
 export const ZCASH_COIN = 'zcash'
 const TIMEOUT_MS = 20_000
+/** Some protocol histories run to tens of megabytes */
+const HISTORY_TIMEOUT_MS = 60_000
 
 /** The protocols, coins and pools the registry's valuations read */
 export function needsOf(entries: readonly Entry[]): MarketNeeds {
   const defillama = new Set<string>()
   const coingecko = new Set<string>()
+  const flows = new Set<string>()
   let zecstats = false
-  for (const { valuation } of entries) {
-    if (valuation.method === 'defillama') defillama.add(valuation.slug)
-    else if (valuation.method === 'coingecko-mcap') coingecko.add(valuation.id)
+  for (const { valuation, risk } of entries) {
+    if (valuation.method === 'defillama') {
+      defillama.add(valuation.slug)
+      if (risk === 'bn254') flows.add(valuation.slug)
+    } else if (valuation.method === 'coingecko-mcap') coingecko.add(valuation.id)
     else if (valuation.method === 'zecstats') zecstats = true
   }
   if (zecstats) coingecko.add(ZCASH_COIN)
-  return { defillama: [...defillama].sort(), coingecko: [...coingecko].sort(), zecstats }
+  return {
+    defillama: [...defillama].sort(),
+    coingecko: [...coingecko].sort(),
+    zecstats,
+    flows: [...flows].sort()
+  }
 }
 
 /** The needs file the site publishes (privacy-needs.json); null if it is not one */
@@ -48,7 +64,10 @@ export function parseNeeds(value: unknown): MarketNeeds | null {
   const defillama = strings(value.defillama)
   const coingecko = strings(value.coingecko)
   if (!defillama || !coingecko || typeof value.zecstats !== 'boolean') return null
-  return { defillama, coingecko, zecstats: value.zecstats }
+  // Needs published before flows were tracked have none
+  const flows = value.flows === undefined ? [] : strings(value.flows)
+  if (!flows) return null
+  return { defillama, coingecko, zecstats: value.zecstats, flows }
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -142,6 +161,54 @@ export function parseZecStats(value: unknown, fetchedAt: string): ZecStatsData |
   }
 }
 
+/** One day of DefiLlama's token history: the date (Unix seconds) and the amount of each token */
+function readDay(value: unknown): { date: number; tokens: Record<string, number> } | null {
+  if (!isRecord(value) || !isRecord(value.tokens)) return null
+  const date = finite(value.date)
+  if (date === null) return null
+  const tokens: Record<string, number> = {}
+  for (const [token, amount] of Object.entries(value.tokens)) {
+    const number = finite(amount)
+    if (number !== null) tokens[token] = number
+  }
+  return { date, tokens }
+}
+
+/**
+ * A protocol's net withdrawals since a moment, from DefiLlama's /protocol/{slug}: its token
+ * balances on the last daily figure before the moment, less its balances now, at today's prices.
+ * Counting tokens rather than TVL keeps price moves out. Null without a figure on both sides.
+ */
+export function parseFlow(value: unknown, since: string): FlowFigures | null {
+  if (!isRecord(value) || !Array.isArray(value.tokens) || !Array.isArray(value.tokensInUsd)) {
+    return null
+  }
+  const cutoff = Date.parse(since) / 1000
+  const days = value.tokens.map(readDay).filter(day => day !== null)
+  const values = value.tokensInUsd.map(readDay).filter(day => day !== null)
+  const before = days.filter(day => day.date <= cutoff).at(-1)
+  const beforeUsd = values.filter(day => day.date <= cutoff).at(-1)
+  const now = days.at(-1)
+  const nowUsd = values.at(-1)
+  if (!before || !beforeUsd || !now || !nowUsd || now.date <= cutoff) return null
+  const price = (token: string): number => {
+    const amount = now.tokens[token]
+    if (amount) return (nowUsd.tokens[token] ?? 0) / amount
+    // A token the protocol no longer holds: its price on the earlier day
+    const earlier = before.tokens[token]
+    return earlier ? (beforeUsd.tokens[token] ?? 0) / earlier : 0
+  }
+  let netWithdrawn = 0
+  for (const token of new Set([...Object.keys(before.tokens), ...Object.keys(now.tokens)])) {
+    netWithdrawn += ((before.tokens[token] ?? 0) - (now.tokens[token] ?? 0)) * price(token)
+  }
+  return {
+    netWithdrawn,
+    from: new Date(before.date * 1000).toISOString(),
+    to: new Date(now.date * 1000).toISOString()
+  }
+}
+
 function readStamp(value: Record<string, unknown>): { fetchedAt: string; url: string } | null {
   return isTime(value.fetchedAt) && typeof value.url === 'string'
     ? { fetchedAt: value.fetchedAt, url: value.url }
@@ -215,6 +282,18 @@ function readZecStats(value: unknown): ZecStatsData | null {
   }
 }
 
+function readFlows(value: unknown): FlowsData | null {
+  if (!isRecord(value) || !isTime(value.since)) return null
+  const stamp = readStamp(value)
+  const protocols = readFigures(value.protocols, item => {
+    const netWithdrawn = finite(item.netWithdrawn)
+    return netWithdrawn === null || !isTime(item.from) || !isTime(item.to)
+      ? null
+      : { netWithdrawn, from: item.from, to: item.to }
+  })
+  return stamp && protocols ? { ...stamp, since: value.since, protocols } : null
+}
+
 /** A market document as the Worker serves it or the snapshot stores it; null if it is not one */
 export function parseMarket(value: unknown): MarketDocument | null {
   if (!isRecord(value) || value.version !== 1 || !isTime(value.generatedAt)) return null
@@ -223,17 +302,24 @@ export function parseMarket(value: unknown): MarketDocument | null {
     generatedAt: value.generatedAt,
     defillama: readDefiLlama(value.defillama),
     coingecko: readCoinGecko(value.coingecko),
-    zecstats: readZecStats(value.zecstats)
+    zecstats: readZecStats(value.zecstats),
+    flows: readFlows(value.flows)
   }
 }
+
+export type RefreshScope = 'prices' | 'all' | 'hourly'
 
 export interface FetchMarketOptions {
   readonly fetch?: typeof fetch
   readonly now?: () => Date
   /** The last document: a source that fails, or is not refreshed this time, keeps its figures */
   readonly previous?: MarketDocument | null
-  /** 'prices' refreshes CoinGecko only, for the frequent price updates; 'all' reads every source */
-  readonly scope?: 'prices' | 'all'
+  /**
+   * 'prices' refreshes CoinGecko only, for the frequent price updates; 'all' reads every source
+   * but the flows, which are large and change slowly; 'hourly' reads the flows as well. 'all' reads
+   * them too while the last document has none.
+   */
+  readonly scope?: RefreshScope
   /** A CoinGecko demo key, for higher rate limits */
   readonly coingeckoKey?: string
 }
@@ -256,12 +342,18 @@ export async function fetchMarket(
   const request = options.fetch ?? fetch
   const now = options.now ?? (() => new Date())
   const previous = options.previous ?? null
-  const all = (options.scope ?? 'all') === 'all'
-  const readJson = async (url: string, headers: Record<string, string> = {}): Promise<unknown> => {
+  const scope = options.scope ?? 'all'
+  const all = scope !== 'prices'
+  const flowsDue = scope === 'hourly' || (scope === 'all' && !previous?.flows)
+  const readJson = async (
+    url: string,
+    headers: Record<string, string> = {},
+    timeout = TIMEOUT_MS
+  ): Promise<unknown> => {
     const response = await request(url, {
       // CoinGecko refuses requests without a User-Agent, and Workers send none by default
       headers: { Accept: 'application/json', 'User-Agent': 'privacy-dashboard/1.0', ...headers },
-      signal: AbortSignal.timeout(TIMEOUT_MS)
+      signal: AbortSignal.timeout(timeout)
     })
     if (!response.ok) throw new Error(`${url} answered ${response.status}`)
     return response.json()
@@ -284,11 +376,37 @@ export async function fetchMarket(
       ? readJson(ZECSTATS_URL).then(value => parseZecStats(value, now().toISOString()), failed)
       : null
   ])
+  const flows = flowsDue && needs.flows.length > 0 ? await readFlowsOf(needs.flows) : null
   return {
     version: 1,
     generatedAt: now().toISOString(),
     defillama: defillama ?? previous?.defillama ?? null,
     coingecko: coingecko ?? previous?.coingecko ?? null,
-    zecstats: zecstats ?? previous?.zecstats ?? null
+    zecstats: zecstats ?? previous?.zecstats ?? null,
+    flows: flows ?? previous?.flows ?? null
+  }
+
+  /** One protocol at a time: some histories run to tens of megabytes */
+  async function readFlowsOf(slugs: readonly string[]): Promise<FlowsData | null> {
+    const protocols: Record<string, FlowFigures> = {}
+    let read = 0
+    for (const slug of slugs) {
+      const url = `${DEFILLAMA_PROTOCOL_URL}${encodeURIComponent(slug)}`
+      const flow = await readJson(url, {}, HISTORY_TIMEOUT_MS).then(
+        value => parseFlow(value, EF_ADVISORY_AT),
+        failed
+      )
+      // A protocol that fails keeps its last figure
+      const figure = flow ?? previous?.flows?.protocols[slug]
+      if (flow) read += 1
+      if (figure) protocols[slug] = figure
+    }
+    if (read === 0) return null
+    return {
+      fetchedAt: now().toISOString(),
+      url: DEFILLAMA_PROTOCOL_URL,
+      since: EF_ADVISORY_AT,
+      protocols
+    }
   }
 }

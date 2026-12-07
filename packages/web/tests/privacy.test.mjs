@@ -12,13 +12,21 @@ import {
   STALE_AFTER_MS,
   summarize
 } from '../src/home/privacy/dataset.ts'
-import { formatAgo, formatChange, formatShare, formatUsd } from '../src/home/privacy/format.ts'
+import {
+  formatAgo,
+  formatChange,
+  formatNetWithdrawn,
+  formatShare,
+  formatUsd
+} from '../src/home/privacy/format.ts'
 import {
   fetchMarket,
   needsOf,
   parseCoinGecko,
   parseDefiLlama,
+  parseFlow,
   parseMarket,
+  parseNeeds,
   parseZecStats
 } from '../src/home/privacy/market.ts'
 import { postFromOembed } from '../src/home/privacy/oembed.ts'
@@ -99,7 +107,19 @@ const MARKET = {
       zcash: { price: 800, marketCap: 14e9, change24h: 1, change7d: 8 }
     }
   },
-  zecstats: parseZecStats(ZECSTATS, AT)
+  zecstats: parseZecStats(ZECSTATS, AT),
+  flows: {
+    fetchedAt: AT,
+    url: 'https://api.llama.fi/protocol/',
+    since: '2026-12-06T14:12:00Z',
+    protocols: {
+      'tornado-cash': {
+        netWithdrawn: 40e6,
+        from: '2026-12-06T00:00:00.000Z',
+        to: '2026-12-07T09:00:00.000Z'
+      }
+    }
+  }
 }
 
 const ENTRIES = [
@@ -170,8 +190,11 @@ test('the market needs cover every valuation, and ZEC’s weekly price with the 
   assert.deepEqual(needsOf(ENTRIES), {
     defillama: ['railgun', 'tornado-cash', 'zk.money'],
     coingecko: ['monero', 'zcash'],
-    zecstats: true
+    zecstats: true,
+    flows: ['railgun', 'tornado-cash', 'zk.money']
   })
+  // A needs file published before flows were tracked still reads
+  assert.deepEqual(parseNeeds({ defillama: [], coingecko: [], zecstats: false }).flows, [])
 })
 
 test('DefiLlama, CoinGecko and ZecStats answers are read and checked', () => {
@@ -418,26 +441,74 @@ test('the warning timeline is in order and every line links its source', async (
   }
 })
 
-test('Zcash counts at full market cap: its transparent supply and lockbox are rows of their own', () => {
-  const pools = ['transparent', 'lockbox', 'sprout', 'sapling', 'orchard', 'ironwood']
-  const zcash = pools.map(pool =>
-    entry({
-      id: `zcash-${pool}`,
-      name: `Zcash — ${pool}`,
-      category: 'pool',
-      curves: ['other'],
-      risk: 'other',
-      valuation: { method: 'zecstats', pool }
-    })
+const DAY = 86_400
+const DEC_5 = Date.parse('2026-12-05T00:00:00Z') / 1000
+
+test('net withdrawals count token balances before the advisory against now, at today’s prices', () => {
+  const history = {
+    tokens: [
+      { date: DEC_5, tokens: { ETH: 120, DAI: 1_000 } },
+      { date: DEC_5 + DAY, tokens: { ETH: 100, DAI: 1_000, OLD: 5 } },
+      { date: DEC_5 + 2 * DAY + 3_600, tokens: { ETH: 90, DAI: 1_500 } }
+    ],
+    tokensInUsd: [
+      { date: DEC_5, tokens: { ETH: 360_000, DAI: 1_000 } },
+      { date: DEC_5 + DAY, tokens: { ETH: 300_000, DAI: 1_000, OLD: 50 } },
+      // ETH rose to $4,000: the 10 ETH that left count at that price, the rise itself does not
+      { date: DEC_5 + 2 * DAY + 3_600, tokens: { ETH: 360_000, DAI: 1_500 } }
+    ]
+  }
+  const flow = parseFlow(history, '2026-12-06T14:12:00Z')
+  // 10 ETH out at $4,000, 500 DAI in, and 5 OLD gone at its last price of $10
+  assert.equal(flow.netWithdrawn, 40_000 - 500 + 50)
+  assert.equal(flow.from, '2026-12-06T00:00:00.000Z')
+  assert.equal(flow.to, new Date((DEC_5 + 2 * DAY + 3_600) * 1000).toISOString())
+  // Nothing since the advisory, or nothing before it: no figure
+  assert.equal(
+    parseFlow({ ...history, tokens: history.tokens.slice(0, 2) }, '2026-12-06T14:12:00Z'),
+    null
   )
-  const data = buildDataset(zcash, MARKET, NOW)
-  const supply = Object.values(ZECSTATS.pools).reduce(
-    (sum, value) => (typeof value === 'number' ? sum + value : sum),
-    0
-  )
-  assert.equal(data.total, supply * 800)
-  const transparent = data.rows.find(row => row.entry.id === 'zcash-transparent')
-  // ZecStats gives no balance change for the transparent supply: its change is the price's
-  assert.equal(transparent.change1d.toFixed(6), (1).toFixed(6))
-  assert.equal(transparent.change7d.toFixed(6), (8).toFixed(6))
+  assert.equal(parseFlow(history, '2026-12-01T00:00:00Z'), null)
+  assert.equal(parseFlow({ error: 'not found' }, '2026-12-06T14:12:00Z'), null)
+
+  assert.equal(formatNetWithdrawn(40e6), '$40.0M')
+  assert.equal(formatNetWithdrawn(-36_000), '−$36.0K')
+  assert.equal(formatNetWithdrawn(-200), '$0')
+  assert.equal(formatNetWithdrawn(null), 'N/A')
+})
+
+test('flows are read on the hourly refresh, and a protocol that fails keeps its last figure', async () => {
+  const calls = []
+  const history = {
+    tokens: [
+      { date: DEC_5 + DAY, tokens: { ETH: 100 } },
+      { date: DEC_5 + 2 * DAY, tokens: { ETH: 99 } }
+    ],
+    tokensInUsd: [
+      { date: DEC_5 + DAY, tokens: { ETH: 300_000 } },
+      { date: DEC_5 + 2 * DAY, tokens: { ETH: 297_000 } }
+    ]
+  }
+  const fakeFetch = async url => {
+    calls.push(url)
+    if (url.endsWith('/protocol/railgun')) return Response.json(history)
+    if (url.includes('/protocol/')) return new Response('busy', { status: 503 })
+    if (url.includes('coingecko')) return Response.json([])
+    if (url.includes('llama')) return Response.json([])
+    return Response.json(ZECSTATS)
+  }
+  const now = () => new Date(NOW)
+  const options = { fetch: fakeFetch, now, previous: MARKET }
+  await fetchMarket(needsOf(ENTRIES), options)
+  assert.equal(calls.filter(url => url.includes('/protocol/')).length, 0)
+
+  const hourly = await fetchMarket(needsOf(ENTRIES), { ...options, scope: 'hourly' })
+  assert.equal(calls.filter(url => url.includes('/protocol/')).length, 3)
+  assert.equal(hourly.flows.protocols.railgun.netWithdrawn, 3_000)
+  assert.equal(hourly.flows.protocols['tornado-cash'], MARKET.flows.protocols['tornado-cash'])
+  assert.equal(hourly.flows.protocols['zk.money'], undefined)
+
+  const row = id => buildDataset(ENTRIES, hourly, NOW).rows.find(item => item.entry.id === id)
+  assert.equal(row('railgun').netWithdrawn, 3_000)
+  assert.equal(row('aztec-connect').netWithdrawn, null)
 })

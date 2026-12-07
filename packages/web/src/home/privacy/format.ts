@@ -10,6 +10,12 @@ export function formatUsd(value: number | null): string {
   return value > 0 ? '<$1K' : '$0'
 }
 
+/** Net withdrawals in USD: below zero (more deposited than withdrawn) carries a minus sign */
+export function formatNetWithdrawn(value: number | null): string {
+  if (value === null || value >= 0) return formatUsd(value)
+  return value <= -1e3 ? `${MINUS}${formatUsd(-value)}` : '$0'
+}
+
 /** A share of the total, from 0 to 1 */
 export function formatShare(share: number | null): string {
   if (share === null) return '—'

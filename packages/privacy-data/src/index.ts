@@ -1,12 +1,18 @@
 /**
  * The Privacy Dashboard's figures (www.zknoir.com/api/privacy, see packages/web/src/home/privacy).
- * A cron refreshes prices every five minutes and also reads DefiLlama and ZecStats every fifteen.
+ * A cron refreshes prices every five minutes, also reads DefiLlama and ZecStats every fifteen, and
+ * the BN254 protocols' DefiLlama histories every hour.
  * One Durable Object keeps the latest document and the last one of each day. What to read comes
  * from the deployed site's privacy-needs.json, so the Worker follows the registry without a
  * deploy of its own; it keeps the last needs it read if the site cannot be reached.
  */
 import { DurableObject } from 'cloudflare:workers'
-import { fetchMarket, parseMarket, parseNeeds } from '../../web/src/home/privacy/market'
+import {
+  fetchMarket,
+  parseMarket,
+  parseNeeds,
+  type RefreshScope
+} from '../../web/src/home/privacy/market'
 import type { MarketDocument, MarketNeeds } from '../../web/src/home/privacy/types'
 import { refreshScope, respond, type MarketStore } from './api'
 
@@ -28,7 +34,7 @@ export class PrivacyData extends DurableObject<Env> implements MarketStore {
     return parseMarket(await this.ctx.storage.get(LATEST))
   }
 
-  async refresh(scope: 'prices' | 'all'): Promise<MarketDocument> {
+  async refresh(scope: RefreshScope): Promise<MarketDocument> {
     const previous = await this.latest()
     const market = await fetchMarket(await this.needs(), {
       previous,
@@ -62,7 +68,8 @@ export class PrivacyData extends DurableObject<Env> implements MarketStore {
       parseNeeds(await this.ctx.storage.get(NEEDS)) ?? {
         defillama: [],
         coingecko: [],
-        zecstats: false
+        zecstats: false,
+        flows: []
       }
     )
   }
