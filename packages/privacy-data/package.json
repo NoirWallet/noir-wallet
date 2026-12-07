@@ -1,0 +1,19 @@
+{
+  "name": "@noir-wallet/privacy-data",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "wrangler dev --test-scheduled --port 8789",
+    "deploy": "wrangler deploy",
+    "test": "node --import ../../scripts/register-test-loader.mjs --test tests/*.test.mjs",
+    "type-check": "tsc --noEmit",
+    "verify": "pnpm type-check && pnpm test && wrangler deploy --dry-run"
+  },
+  "devDependencies": {
+    "@cloudflare/workers-types": "5.20260904.1",
+    "@types/node": "22.19.7",
+    "typescript": "5.9.3",
+    "wrangler": "4.129.0"
+  }
+}

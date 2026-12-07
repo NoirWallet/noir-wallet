@@ -1,0 +1,19 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "noir-privacy-data",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-09-07",
+  "workers_dev": false,
+  "routes": [
+    { "pattern": "www.zknoir.com/api/privacy*", "zone_name": "zknoir.com" },
+    { "pattern": "zknoir.com/api/privacy*", "zone_name": "zknoir.com" }
+  ],
+  "triggers": { "crons": ["*/5 * * * *"] },
+  "vars": {
+    "NEEDS_URL": "https://www.zknoir.com/privacy-needs.json"
+  },
+  "durable_objects": {
+    "bindings": [{ "name": "PRIVACY_DATA", "class_name": "PrivacyData" }]
+  },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["PrivacyData"] }]
+}
