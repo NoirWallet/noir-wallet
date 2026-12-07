@@ -449,7 +449,7 @@ const TRUSTED_RUNTIME_SCHEMAS: Readonly<Record<string, RuntimeMessageSchema>> = 
   },
   WORKER_LOG: {
     required: { level: isLogLevel, message: isShortString },
-    optional: { walletId: isShortString }
+    optional: { walletId: isShortString, rpcUrl: isShortString }
   },
   FORWARD_WALLET_LOG: { required: { payload: isForwardWalletLogPayload } },
   APPEND_DIAGNOSTIC_LOG: { required: { entry: isDiagnosticLogDraft } },

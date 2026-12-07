@@ -634,6 +634,12 @@ function forwardLog(level: 'log' | 'warn' | 'error' | 'info', ...args: any[]) {
   const walletId = activeWalletId
 
   const message = serializeDiagnosticArgs(args)
+  const rpcUrl =
+    developmentConsoleErrors && level === 'error' && typeof args[0] === 'string'
+      ? /tonic_web_wasm_client_compat::lightwalletd_rpc: Lightwalletd RPC failed url=(https?:\/\/[^\s?#]+) rpc=/.exec(
+          args[0]
+        )?.[1]
+      : undefined
   if (developmentConsoleErrors && (level === 'error' || level === 'warn')) {
     originalConsole[level].apply(console, args)
   } else if (!walletId) {
@@ -646,6 +652,7 @@ function forwardLog(level: 'log' | 'warn' | 'error' | 'info', ...args: any[]) {
         type: 'WORKER_LOG',
         level,
         message,
+        ...(rpcUrl && rpcUrl.length <= 2_048 ? { rpcUrl } : {}),
         walletId,
         timestamp: Date.now()
       })
