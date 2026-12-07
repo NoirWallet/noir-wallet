@@ -65,6 +65,8 @@ export default defineConfig({
             // The campaign page moved; App.tsx does the same in the browser (dev server)
             '/shield-and-win  /campaign  302',
             '/shield-and-win/ /campaign  302',
+            '/privacy         /BN254Monitor  302',
+            '/privacy/        /BN254Monitor  302',
             '/*               /index.html  200',
             ''
           ].join('\n')

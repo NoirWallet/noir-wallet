@@ -1,5 +1,5 @@
 /**
- * /privacy: the Privacy Dashboard. How much value is private, how much of it rests on BN254 or on
+ * /BN254Monitor: the BN254 Security Monitor for Privacy Assets. How much value is private, how much of it rests on BN254 or on
  * BLS12-381, which assets and protocols are exposed and how far their fixes have got. The data
  * comes first; the BN254 warning and its timeline sit at the bottom. The classification is the
  * registry (privacy/registry.ts); the figures come from the privacy-data Worker at /api/privacy,
@@ -886,7 +886,7 @@ export default function PrivacyDashboard() {
   const progress = useMemo(() => fixProgress(dataset), [dataset])
   const [filters, setFilters] = useState<Filters>(() => filtersFromQuery(window.location.search))
   const listRef = useRef<HTMLElement>(null)
-  // A link to a row (/privacy#railgun) opens it; the rankings open rows the same way
+  // A link to a row (/BN254Monitor#railgun) opens it; the rankings open rows the same way
   const [open, setOpen] = useState<string | null>(() => {
     const id = decodeURIComponent(window.location.hash.slice(1))
     return NAMES.has(id) ? id : null

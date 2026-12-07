@@ -74,7 +74,7 @@ export const CHANGELOG: SeoPage = {
 }
 
 export const PRIVACY: SeoPage = {
-  path: '/privacy',
+  path: '/BN254Monitor',
   title: 'BN254 Security Monitor for Privacy Assets · Noir Wallet',
   description:
     'Which privacy coins, shielded pools and protocols rely on BN254, how much they hold, and how far their fixes have got since the Ethereum Foundation’s warning.',

@@ -21,7 +21,10 @@ function normalizePath(path: string): string {
  * bar switches to the new path without a reload.
  */
 const MOVED_PATHS: Readonly<Record<string, string>> = {
-  '/shield-and-win': '/campaign'
+  '/shield-and-win': '/campaign',
+  // The BN254 monitor's preview address, and its path typed in lower case
+  '/privacy': '/BN254Monitor',
+  '/bn254monitor': '/BN254Monitor'
 }
 
 export default function App() {
@@ -82,7 +85,7 @@ export default function App() {
         <Changelog />
       </Suspense>
     )
-  } else if (path === '/privacy') {
+  } else if (path === '/BN254Monitor') {
     page = (
       <Suspense fallback={<div style={{ minHeight: '100vh', background: '#000' }} />}>
         <PrivacyDashboard />
