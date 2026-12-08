@@ -33,6 +33,11 @@ export async function respond(request: Request, store: MarketStore): Promise<Res
   // The first request after a deploy fills the store instead of waiting for the cron
   const market = (await store.latest()) ?? (await store.refresh('all'))
   return Response.json(market, {
-    headers: { 'Cache-Control': 'public, max-age=60', 'X-Content-Type-Options': 'nosniff' }
+    headers: {
+      'Cache-Control': 'public, max-age=60',
+      'X-Content-Type-Options': 'nosniff',
+      // Public figures read by www.zknoir.com from the workers.dev address
+      'Access-Control-Allow-Origin': '*'
+    }
   })
 }
