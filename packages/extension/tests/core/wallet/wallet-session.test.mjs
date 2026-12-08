@@ -522,7 +522,8 @@ test('a switch cannot report success or schedule sync after reselecting its acco
     currentNetwork: 'mainnet',
     currentWalletId: 'wallet',
     currentAccountId: 'account',
-    getWallet: () => ({ id: 'wallet' })
+    getWallet: () => ({ id: 'wallet' }),
+    getAccount: () => undefined
   }
   let markRestoring
   const restoring = new Promise(resolve => {
@@ -536,6 +537,7 @@ test('a switch cannot report success or schedule sync after reselecting its acco
   const dependencies = {
     withSyncPriority: operation => operation(),
     rehydrateWalletStore: async () => {},
+    waitForAccountDataHydration: async () => {},
     useWalletStore: { getState: () => active },
     syncScheduler: {
       abortSync() {},
@@ -547,15 +549,16 @@ test('a switch cannot report success or schedule sync after reselecting its acco
       initialize: async () => {},
       getNetwork: () => 'mainnet',
       getSessionPassword: () => true,
-      ensureWalletCoreAccount: async () => {
-        markRestoring()
-        await restored
-      }
+      isLocked: () => false,
+      needsSyncCredential: () => false
     },
     switchActiveAccountPersistently: async () => ({ status: 'selected' }),
     pendingRequestsManager: { cancelExceptContext() {} },
     buildAccountKey: (...parts) => parts.join(':'),
-    handleAccountSwitched: () => effects.push('notification')
+    handleAccountSwitched: async () => {
+      markRestoring()
+      await restored
+    }
   }
   const { switchAccount, select } = new Function(
     'active',

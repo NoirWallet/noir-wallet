@@ -6198,9 +6198,9 @@ const handleRuntimeMessage: Parameters<typeof chrome.runtime.onMessage.addListen
         await switchActiveAccountPersistently(message.walletId, message.accountId)
         const assertCurrent = captureAccountSwitchCompletion(message.walletId, message.accountId)
         assertCurrent()
-        syncScheduler.onAccountSwitched(message.walletId)
         await handleAccountSwitched()
         assertCurrent()
+        syncScheduler.onAccountSwitched(message.walletId)
       })
       .then(() => sendResponse({ success: true }))
       .catch(error => sendResponse({ error: error.message }))
@@ -7767,9 +7767,9 @@ async function handleSwitchWalletAccount(walletId: string, accountId: string) {
     const assertCurrent = captureAccountSwitchCompletion(walletId, accountId)
     pendingRequestsManager.cancelExceptContext(walletId, accountId)
     assertCurrent()
-    syncScheduler.onAccountSwitched(walletId)
     await handleAccountSwitched()
     assertCurrent()
+    syncScheduler.onAccountSwitched(walletId)
     return { selectionStatus: selection.status, generationId: selection.generationId }
   })
 }
