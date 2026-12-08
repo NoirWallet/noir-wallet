@@ -23,6 +23,7 @@ import {
 import {
   LETTER_LIMITS,
   LetterError,
+  feedbackApi,
   letterPayload,
   letterProblems,
   sendLetter,
@@ -255,4 +256,16 @@ test('the form asks the Worker whether Turnstile is on, and goes without it when
     }),
     null
   )
+})
+
+test('the live site and the dev server use their own /api; branch previews use the live one', () => {
+  assert.equal(feedbackApi('/api/feedback', 'www.zknoir.com'), '/api/feedback')
+  assert.equal(feedbackApi('/api/feedback', 'zknoir.com'), '/api/feedback')
+  assert.equal(feedbackApi('/api/feedback/config', 'localhost'), '/api/feedback/config')
+  assert.equal(
+    feedbackApi('/api/feedback', 'fix-feedback-rewards-dates.noir-wallet.pages.dev'),
+    'https://www.zknoir.com/api/feedback'
+  )
+  // Outside a browser (the tests) the address stays relative
+  assert.equal(feedbackApi('/api/feedback'), '/api/feedback')
 })

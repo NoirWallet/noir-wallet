@@ -5,6 +5,21 @@
  */
 import { checkShieldedAddress } from './zcash-address'
 
+/** Hosts that answer /api themselves: the live site, and the dev server (Vite's proxy) */
+const OWN_API_HOSTS = new Set(['www.zknoir.com', 'zknoir.com', 'localhost', '127.0.0.1', ''])
+const LIVE_SITE = 'https://www.zknoir.com'
+
+/**
+ * The address of a feedback endpoint. Branch previews (*.noir-wallet.pages.dev) have no /api of
+ * their own, so they use the live one, which accepts them (FEEDBACK_PREVIEW_SUFFIX in the Worker).
+ */
+export function feedbackApi(
+  path: string,
+  hostname: string = typeof window === 'undefined' ? '' : window.location.hostname
+): string {
+  return OWN_API_HOSTS.has(hostname) ? path : `${LIVE_SITE}${path}`
+}
+
 /** The Worker's limits, in characters (LETTER_LIMITS in feedback-api.ts; the tests compare them) */
 export const LETTER_LIMITS = { letterMin: 30, letterMax: 5000, link: 500, contact: 200 } as const
 
@@ -136,7 +151,7 @@ export async function sendLetter(
   try {
     let response: Response
     try {
-      response = await fetcher('/api/feedback', {
+      response = await fetcher(feedbackApi('/api/feedback'), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(payload),
@@ -176,7 +191,10 @@ export async function turnstileSiteKey(
   fetcher: typeof fetch = fetch
 ): Promise<string | null> {
   try {
-    const response = await fetcher('/api/feedback/config', { cache: 'no-store', signal })
+    const response = await fetcher(feedbackApi('/api/feedback/config'), {
+      cache: 'no-store',
+      signal
+    })
     const body: unknown = response.ok ? await response.json() : null
     return typeof body === 'object' &&
       body !== null &&

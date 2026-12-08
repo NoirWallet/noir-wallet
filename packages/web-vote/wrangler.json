@@ -22,6 +22,7 @@
     "FEEDBACK_FIRST_ROUND_START": "2026-12-09T00:00:00Z",
     "FEEDBACK_ROUND_DAYS": "14",
     "FEEDBACK_ROUND_COUNT": "2",
+    "FEEDBACK_PREVIEW_SUFFIX": ".noir-wallet.pages.dev",
     "TURNSTILE_SITE_KEY": ""
   },
   "durable_objects": {

@@ -96,6 +96,11 @@ export function roundAt(schedule: Schedule, now: number): RoundAt {
 
 export interface FeedbackSettings {
   allowedOrigins: readonly string[]
+  /**
+   * The host suffix of the site's branch previews, such as '.noir-wallet.pages.dev': their pages
+   * (https only) may use these endpoints too. Null turns that off.
+   */
+  previewSuffix?: string | null
   schedule: Schedule
   /** The export's bearer token; without one there is no export */
   exportToken: string | null
@@ -112,7 +117,10 @@ export async function handleFeedbackRequest(
   settings: FeedbackSettings
 ): Promise<Response> {
   const origin = request.headers.get('origin')
-  const allowed = origin !== null && settings.allowedOrigins.includes(origin)
+  const allowed =
+    origin !== null &&
+    (settings.allowedOrigins.includes(origin) ||
+      isPreviewOrigin(origin, settings.previewSuffix ?? null))
   const headers = new Headers({
     'cache-control': 'no-store',
     'x-content-type-options': 'nosniff',
@@ -184,6 +192,23 @@ export async function handleFeedbackRequest(
     if (error instanceof RequestError) return fail(error.status, error.code)
     headers.set('retry-after', '5')
     return fail(503, 'FEEDBACK_UNAVAILABLE')
+  }
+}
+
+/** A branch preview of the site, such as https://my-branch.noir-wallet.pages.dev */
+function isPreviewOrigin(origin: string, suffix: string | null): boolean {
+  if (!suffix) return false
+  try {
+    const url = new URL(origin)
+    return (
+      url.protocol === 'https:' &&
+      url.port === '' &&
+      url.origin === origin &&
+      url.hostname.endsWith(suffix) &&
+      url.hostname.length > suffix.length
+    )
+  } catch {
+    return false
   }
 }
 

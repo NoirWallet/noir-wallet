@@ -644,3 +644,41 @@ test('a Slack post is JSON, and a refusal is a failure', async () => {
     /404/
   )
 })
+
+test('the site’s own branch previews may send letters too, when the Worker allows them', async t => {
+  const { store } = createStore(t)
+  const preview = 'https://fix-feedback-rewards-dates.noir-wallet.pages.dev'
+  const previews = settings({ previewSuffix: '.noir-wallet.pages.dev' })
+  const sent = await handleFeedbackRequest(post(LETTER, { origin: preview }), store, previews)
+  assert.equal(sent.status, 200)
+  assert.equal(sent.headers.get('access-control-allow-origin'), preview)
+  const preflight = await handleFeedbackRequest(
+    new Request(`${origin}/api/feedback`, { method: 'OPTIONS', headers: { origin: preview } }),
+    store,
+    previews
+  )
+  assert.equal(preflight.status, 204)
+  assert.equal(preflight.headers.get('access-control-allow-origin'), preview)
+  for (const other of [
+    'https://noir-wallet.pages.dev.evil.example',
+    'https://evilnoir-wallet.pages.dev',
+    'https://noir-wallet.pages.dev',
+    'http://fix.noir-wallet.pages.dev',
+    'https://fix.noir-wallet.pages.dev:8443'
+  ]) {
+    const refused = await handleFeedbackRequest(
+      post({ ...LETTER, letter: `${LETTER.letter} ${other}` }, { origin: other }),
+      store,
+      previews
+    )
+    assert.equal(refused.status, 403, other)
+  }
+  // Without the setting, a preview is refused like any other site
+  const off = await handleFeedbackRequest(
+    post({ ...LETTER, letter: `${LETTER.letter} Off.` }, { origin: preview }),
+    store,
+    settings()
+  )
+  assert.equal(off.status, 403)
+  assert.equal((await store.letters(null)).length, 1)
+})

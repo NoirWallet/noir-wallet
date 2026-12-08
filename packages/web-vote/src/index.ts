@@ -25,6 +25,8 @@ interface Env extends MailSecrets {
   FEEDBACK_ROUND_COUNT?: string
   /** The bearer token for /api/feedback/export, at least 32 characters; the export is off without it */
   FEEDBACK_EXPORT_TOKEN?: string
+  /** The branch previews' host suffix (.noir-wallet.pages.dev): their pages may send letters too */
+  FEEDBACK_PREVIEW_SUFFIX?: string
   /** Cloudflare Turnstile on the feedback form, on when both are set */
   TURNSTILE_SITE_KEY?: string
   TURNSTILE_SECRET?: string
@@ -117,8 +119,11 @@ function feedbackSettings(env: Env): FeedbackSettings {
   const token = env.FEEDBACK_EXPORT_TOKEN?.trim() ?? ''
   const siteKey = env.TURNSTILE_SITE_KEY?.trim() ?? ''
   const secret = env.TURNSTILE_SECRET?.trim() ?? ''
+  // A suffix must start with a dot, so it can only match whole subdomains
+  const preview = env.FEEDBACK_PREVIEW_SUFFIX?.trim() ?? ''
   return {
     allowedOrigins: allowedOrigins(env),
+    previewSuffix: preview.startsWith('.') && preview.length > 1 ? preview : null,
     schedule: scheduleFrom(
       env.FEEDBACK_FIRST_ROUND_START,
       env.FEEDBACK_ROUND_DAYS,

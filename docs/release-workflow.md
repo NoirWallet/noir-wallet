@@ -230,6 +230,8 @@ The feedback page at `https://www.zknoir.com/feedback-rewards` sends its letters
 
 The round dates are Wrangler `vars`: `FEEDBACK_FIRST_ROUND_START`, `FEEDBACK_ROUND_DAYS` and `FEEDBACK_ROUND_COUNT`. They must match `packages/web/src/home/feedbackProgram.ts`, and the website tests check that they do.
 
+Branch previews (`https://*.noir-wallet.pages.dev`) have no `/api` of their own, so their letter form calls the live endpoint. The Worker accepts them through the `FEEDBACK_PREVIEW_SUFFIX` var, which is `.noir-wallet.pages.dev`; set it to `""` to refuse previews. Letters sent from a preview are real letters: they are stored, posted to Slack and exported like any other, so write "test" in them and skip their numbers when judging.
+
 In **Workers & Pages → noir-web-vote → Settings → Variables and Secrets**, configure these runtime **Secrets**:
 
 | Secret                  | Value                                                                                                                                        |
