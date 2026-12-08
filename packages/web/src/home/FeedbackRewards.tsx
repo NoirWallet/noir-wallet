@@ -1,666 +1,559 @@
 /**
- * /feedback-rewards: the Community Feedback Rewards page, in the home page's look. It shares the
- * header, footer, buttons and section titles with the home page (site.css); its own sections are
- * styled in feedback-rewards.css. Dates, links and the rules' data are in feedbackProgram.ts.
+ * /feedback-rewards: the Community Feedback Rewards page. The letter comes first ("Dear Noir,"),
+ * then how letters are chosen, what counts, and the small print. Letters go to the feedback
+ * Worker through lib/feedback-letter.ts; the program's dates and copy are in feedbackProgram.ts.
+ * Each round's public review is on /feedback-rewards/review (FeedbackReview.tsx).
  */
-import './feedback-rewards.css'
-import { useEffect, useState, type ReactNode } from 'react'
-import { openZendeskChat } from '../lib/zendesk'
-import { FEEDBACK_REWARDS } from '../seo'
-import { DeskNote } from './DeskNote'
 import {
-  BUG_BOUNTY_URL,
-  EXAMPLE,
-  FEEDBACK_TYPES,
-  FIRST_ROUND_START,
-  INVALID,
-  LEADERBOARD,
-  PAST_WINNERS,
-  POINT_VALUES,
-  PRIZES,
-  REPORT_CHECKLIST,
-  ROUND_COUNT,
-  ROUND_POOL,
-  SCORING_NOTES,
-  byRank,
-  countdownTarget,
-  payoutDay,
+  useEffect,
+  useId,
+  useRef,
+  useState,
+  type FormEvent,
+  type ReactNode,
+  type RefObject
+} from 'react'
+import {
+  LetterError,
+  letterPayload,
+  letterProblems,
+  sendLetter,
+  turnstileSiteKey,
+  type LetterField,
+  type Persona,
+  type PromptId
+} from '../lib/feedback-letter'
+import { useTurnstile } from '../lib/turnstile'
+import { FEEDBACK_REWARDS } from '../seo'
+import {
+  ANYTHING_ELSE,
+  CRITERIA,
+  OBJECTION_HOURS,
+  PERSONAS,
+  PROMPTS,
+  WHAT_COUNTS,
+  longMoment,
+  postmark,
+  prizeLine,
   programState,
-  roundSpan,
-  roundStatus,
-  roundsFrom,
-  submitNote,
-  timeLeft,
-  totalPoints,
-  utcMoment,
+  roundLine,
+  scheduleLine,
   type ProgramState,
-  type TimeLeft
+  type Round
 } from './feedbackProgram'
-import { Icon } from './Icon'
-import { useReveals, useSpotlight } from './motion'
-import { SiteFooter, SiteHeader } from './Site'
-import { docsLinkProps, walletLinkProps } from './walletStore'
+import {
+  COIN,
+  FeedbackFooter,
+  FeedbackHeader,
+  REVIEW_PATH,
+  ROUNDS,
+  Stamps,
+  TELEGRAM_URL,
+  useNow,
+  usePageTitle
+} from './FeedbackParts'
 
-// The 3D coin the campaign uses (108 × 108)
-const COIN = '/shield-and-win/zec-coin.png'
-
-const ROUNDS = roundsFrom(FIRST_ROUND_START)
-
-/** The time now, refreshed every `ms` milliseconds */
-function useNow(ms: number): Date {
-  const [now, setNow] = useState(() => new Date())
-  useEffect(() => {
-    const timer = window.setInterval(() => setNow(new Date()), ms)
-    return () => window.clearInterval(timer)
-  }, [ms])
-  return now
+type Draft = {
+  persona: Persona | null
+  letter: string
+  link: string
+  address: string
+  contact: string
+  /** The hidden field (a honeypot) */
+  subject: string
 }
 
-function External({
-  href,
-  className,
-  children
-}: {
-  href: string
-  className?: string
-  children: ReactNode
-}) {
-  return (
-    <a className={className} href={href} target="_blank" rel="noopener noreferrer">
-      {children}
-      <Icon name="external" className="ext" />
-    </a>
-  )
-}
+const EMPTY: Draft = { persona: null, letter: '', link: '', address: '', contact: '', subject: '' }
+const FIELDS: readonly LetterField[] = ['letter', 'link', 'address', 'contact']
+const TRY_AGAIN = 'Your letter couldn’t be sent. Please try again in a moment.'
 
-/** Opens the Zendesk support chat, where all feedback goes (its launcher sits at the bottom right). */
-function ChatButton({ className, children }: { className: string; children: ReactNode }) {
-  return (
-    <button type="button" className={className} onClick={() => openZendeskChat()}>
-      <Icon name="chat" />
-      {children}
-    </button>
-  )
-}
-
-function Hero({ state }: { state: ProgramState }) {
-  return (
-    <section className="fr-hero" aria-labelledby="fr-title">
-      <div className="wrap-n fr-hero-grid">
-        <div>
-          <p className="eyebrow" data-reveal="up">
-            Community Feedback Rewards
-          </p>
-          <h1 id="fr-title" data-reveal="up">
-            Make Noir Better. <span className="fr-nb">Earn ZEC.</span>
-          </h1>
-          <p className="fr-lede" data-reveal="up">
-            Report bugs, share ideas, and help shape the future of private finance. Earn points and
-            compete for ZEC rewards.
-          </p>
-          <div className="cta-row" data-reveal="up">
-            {state.phase === 'live' ? (
-              <ChatButton className="btn">Submit Feedback</ChatButton>
-            ) : (
-              <a className="btn" {...walletLinkProps}>
-                <Icon name="download" />
-                Install Wallet
-              </a>
-            )}
-            <a className="btn btn-ghost" href="#scoring">
-              Scoring Rules
-            </a>
-          </div>
-        </div>
-        <CurrentRound />
-      </div>
-    </section>
-  )
-}
-
-function Countdown({ label, left }: { label: string; left: TimeLeft }) {
-  const parts = [
-    { value: left.days, unit: left.days === 1 ? 'Day' : 'Days' },
-    { value: left.hours, unit: 'Hours' },
-    { value: left.minutes, unit: 'Minutes' },
-    { value: left.seconds, unit: 'Seconds' }
-  ]
-  return (
-    <div className="fr-countdown">
-      <p className="fr-label">{label}</p>
-      <ol role="timer">
-        {parts.map((part, index) => (
-          <li key={index}>
-            <b className="doto">{String(part.value).padStart(2, '0')}</b>
-            <span>{part.unit}</span>
-          </li>
-        ))}
-      </ol>
-    </div>
-  )
-}
-
-/** The round under way, or the next or the last one: its dates, the time left and its status */
-function CurrentRound() {
-  const now = useNow(1000)
-  const state = programState(ROUNDS, now)
-  const status = roundStatus(state)
-  const target = countdownTarget(state)
-  return (
-    <aside className="fr-round fr-panel spot" aria-labelledby="fr-round-title" data-reveal="up">
-      <img className="fr-coin" src={COIN} alt="" width={54} height={54} />
-      <p className="fr-label" id="fr-round-title">
-        Current Round
-      </p>
-      <div className="fr-round-name">
-        <p>
-          Round {state.phase === 'unscheduled' ? 1 : state.round.number}
-          <span> of {ROUND_COUNT}</span>
-        </p>
-        <span className={`fr-tag is-${state.phase}`}>
-          <i aria-hidden="true" />
-          {status.tag}
-        </span>
-      </div>
-      {target ? (
-        <Countdown label={target.label} left={timeLeft(target.at, now)} />
-      ) : (
-        <p className="fr-countdown-off">
-          {state.phase === 'over'
-            ? `Closed ${utcMoment(state.round.end)}`
-            : 'Dates to be announced'}
-        </p>
-      )}
-      <dl className="fr-round-facts">
-        <div>
-          <dt>Round dates</dt>
-          <dd>{state.phase === 'unscheduled' ? 'To be announced' : roundSpan(state.round)}</dd>
-        </div>
-        <div>
-          <dt>Status</dt>
-          <dd>{status.note}</dd>
-        </div>
-      </dl>
-    </aside>
-  )
-}
-
-function SectionHead({
-  id,
-  eyebrow,
-  title,
-  children
-}: {
-  id: string
-  eyebrow: string
-  title: string
-  children?: ReactNode
-}) {
-  return (
-    <>
-      <p className="eyebrow" data-reveal="up">
-        {eyebrow}
-      </p>
-      <h2 className="h2" id={id} data-reveal="up">
-        {title}
-      </h2>
-      {children && (
-        <p className="sec-lede" data-reveal="up">
-          {children}
-        </p>
-      )}
-    </>
-  )
-}
-
-function HowItWorks() {
-  return (
-    <section className="fr-sec" id="how-it-works" aria-labelledby="how-title">
-      <div className="wrap-n">
-        <SectionHead id="how-title" eyebrow="Take part" title="How It Works">
-          Four steps from using the wallet to winning ZEC.
-        </SectionHead>
-        <ol className="fr-how">
-          <li className="fr-panel spot" data-reveal="up">
-            <span className="fr-how-no doto">01</span>
-            <h3>Use the Wallet</h3>
-            <p>
-              Install Noir Wallet and use it as you normally would: send, receive, shield funds and
-              connect to dApps.
-            </p>
-            <a className="fr-link" {...walletLinkProps}>
-              Install Wallet
-              <Icon name="external" className="ext" />
-            </a>
-          </li>
-          <li className="fr-panel spot" data-reveal="up">
-            <span className="fr-how-no doto">02</span>
-            <h3>Submit Feedback</h3>
-            <p>
-              Report bugs and share ideas through the support chat at the bottom right of every
-              page.
-            </p>
-            <button type="button" className="fr-link" onClick={() => openZendeskChat()}>
-              Open the Chat
-              <Icon name="arrow" className="ext" />
-            </button>
-          </li>
-          <li className="fr-panel spot" data-reveal="up">
-            <span className="fr-how-no doto">03</span>
-            <h3>Review &amp; Points</h3>
-            <p>
-              The team checks each report and scores it by its real value. The leaderboard is
-              updated every week on X.
-            </p>
-            <External className="fr-link" href={LEADERBOARD.href}>
-              {LEADERBOARD.handle}
-            </External>
-          </li>
-          <li className="fr-panel spot" data-reveal="up">
-            <span className="fr-how-no doto">04</span>
-            <h3>Win ZEC</h3>
-            <p>When a round ends, its top three share {ROUND_POOL} ZEC.</p>
-            <ol className="fr-prizes">
-              {PRIZES.map(prize => (
-                <li key={prize.place}>
-                  <span>{prize.place}</span>
-                  <span>
-                    <b>{prize.amount}</b> ZEC
-                  </span>
-                </li>
-              ))}
-            </ol>
-          </li>
-        </ol>
-      </div>
-    </section>
-  )
-}
-
-function Scoring() {
-  const ranked = [...EXAMPLE].sort(byRank)
-  const totals = ranked.map(entrant => totalPoints(entrant.counts))
-  const tied = (total: number) => totals.filter(other => other === total).length > 1
-  return (
-    <section className="fr-sec" id="scoring" aria-labelledby="scoring-title">
-      <div className="wrap-n">
-        <SectionHead id="scoring-title" eyebrow="Points" title="Scoring Rules">
-          Every valid report earns points for its real value to the product, and quality beats
-          volume.
-        </SectionHead>
-
-        <h3 className="fr-sub" data-reveal="up">
-          <span>01</span>
-          Feedback Types
-        </h3>
-        <ul className="fr-points">
-          {FEEDBACK_TYPES.map(type => (
-            <li key={type.name} data-reveal="up">
-              <span className="fr-pts">
-                <b>{type.points}</b>
-                {type.points === 1 ? ' point' : ' points'}
-              </span>
-              <h4>{type.name}</h4>
-              <p>{type.about}</p>
-            </li>
-          ))}
-        </ul>
-
-        <h3 className="fr-sub" data-reveal="up">
-          <span>02</span>
-          How Scoring Works
-        </h3>
-        <div className="fr-split">
-          <div>
-            <ul className="fr-notes" data-reveal="up">
-              {SCORING_NOTES.map(note => (
-                <li key={note.title}>
-                  <b>{note.title}.</b> {note.body}
-                </li>
-              ))}
-            </ul>
-            <p className="fr-order-lede" data-reveal="up">
-              Each round is ranked by these rules, in order:
-            </p>
-            <ol className="fr-order" data-reveal="up">
-              <li>Higher total points</li>
-              <li>More 10-point reports</li>
-              <li>More 5-point reports</li>
-              <li>First to reach their final total</li>
-            </ol>
-            <p className="fr-fine" data-reveal="up">
-              Timing comes from when our system recorded each valid report, so how fast we review
-              never changes the result.
-            </p>
-          </div>
-          <figure className="fr-example fr-panel" data-reveal="up">
-            <figcaption>Example: three people tie on 25 points</figcaption>
-            <div className="fr-scroll">
-              <table>
-                <thead>
-                  <tr>
-                    <th scope="col">User</th>
-                    {POINT_VALUES.map(value => (
-                      <th scope="col" key={value}>
-                        {value}
-                        <span className="fr-unit"> pt{value === 1 ? '' : 's'}</span>
-                      </th>
-                    ))}
-                    <th scope="col">Total</th>
-                    <th scope="col">Rank</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {ranked.map((entrant, index) => (
-                    <tr key={entrant.user} className={index < 3 ? 'is-winner' : undefined}>
-                      <th scope="row">
-                        <span className="fr-unit">User </span>
-                        {entrant.user}
-                      </th>
-                      {entrant.counts.map((count, column) => (
-                        <td
-                          key={column}
-                          className={column === 0 && tied(totals[index]) ? 'is-key' : undefined}
-                        >
-                          {count}
-                        </td>
-                      ))}
-                      <td className="fr-total">{totals[index]}</td>
-                      <td className="fr-rank">{index + 1}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-            <p>
-              A, B and C all have 25 points, so 10-point reports decide: A has two, B one, C none. D
-              sent the most reports (13) but ranks fourth with 23 points.
-            </p>
-          </figure>
-        </div>
-
-        <h3 className="fr-sub" data-reveal="up">
-          <span>03</span>
-          Invalid Feedback
-        </h3>
-        <p className="fr-sub-lede" data-reveal="up">
-          These earn no points.
-        </p>
-        <ul className="fr-cards">
-          {INVALID.map(item => (
-            <li key={item.title} className="fr-panel spot" data-reveal="up">
-              <span className="fr-x" aria-hidden="true">
-                <Icon name="close" />
-              </span>
-              <h4>{item.title}</h4>
-              <p>{item.body}</p>
-            </li>
-          ))}
-        </ul>
-      </div>
-    </section>
-  )
-}
-
-function PastWinners() {
-  const winners = [...PAST_WINNERS].sort((a, b) => b.round - a.round || a.place - b.place)
-  const first = ROUNDS[0]
-  return (
-    <section className="fr-sec" id="winners" aria-labelledby="winners-title">
-      <div className="wrap-n">
-        <SectionHead id="winners-title" eyebrow="Rewards" title="Past Winners">
-          Each round’s top three and the status of their ZEC payouts.
-        </SectionHead>
-        <div className="fr-winners fr-panel" data-reveal="up">
-          <div className="fr-scroll">
-            <table className={winners.length ? undefined : 'is-empty'}>
-              <thead>
-                <tr>
-                  <th scope="col">Round</th>
-                  <th scope="col">Place</th>
-                  <th scope="col">Winner</th>
-                  <th scope="col">Points</th>
-                  <th scope="col">Reward</th>
-                  <th scope="col">Payout</th>
-                </tr>
-              </thead>
-              <tbody>
-                {winners.length === 0 ? (
-                  <tr>
-                    <td colSpan={6} className="fr-empty">
-                      <img src={COIN} alt="" width={44} height={44} />
-                      <b>No winners yet</b>
-                      <span>
-                        {first
-                          ? `Round 1 closes ${utcMoment(first.end)}. Its top three and their payouts will appear here once the final ranking is out.`
-                          : 'Each round’s top three and their payouts will appear here once its final ranking is out.'}
-                      </span>
-                    </td>
-                  </tr>
-                ) : (
-                  winners.map(winner => (
-                    <tr key={`${winner.round}-${winner.place}`}>
-                      <td>Round {winner.round}</td>
-                      <td className={`fr-place is-${winner.place}`}>
-                        {PRIZES[winner.place - 1].place}
-                      </td>
-                      <th scope="row">{winner.name}</th>
-                      <td>{winner.points}</td>
-                      <td>
-                        <b>{PRIZES[winner.place - 1].amount}</b> ZEC
-                      </td>
-                      <td>
-                        {winner.paid ? (
-                          <span className="fr-paid">
-                            Paid {payoutDay(winner.paid)}
-                            {winner.tx && (
-                              <a href={winner.tx} target="_blank" rel="noopener noreferrer">
-                                View
-                                <Icon name="external" className="ext" />
-                              </a>
-                            )}
-                          </span>
-                        ) : (
-                          <span className="fr-pending">Pending</span>
-                        )}
-                      </td>
-                    </tr>
-                  ))
-                )}
-              </tbody>
-            </table>
-          </div>
-        </div>
-      </div>
-    </section>
-  )
-}
-
-function Faq({ state }: { state: ProgramState }) {
-  const note = submitNote(state)
-  const items: readonly { question: string; answer: ReactNode }[] = [
-    {
-      question: 'How long does the program run?',
-      answer: (
-        <>
-          <p>
-            It starts as a trial of two rounds, two weeks each
-            {ROUNDS.length ? ':' : ', with dates to be announced.'}
-          </p>
-          {ROUNDS.length > 0 && (
-            <ul className="fr-dates">
-              {ROUNDS.map(round => (
-                <li key={round.number}>
-                  <b>Round {round.number}</b> {roundSpan(round)}
-                </li>
-              ))}
-            </ul>
-          )}
-          <p>
-            Each round is scored on its own: points don’t carry over, and you can win in more than
-            one round. After the trial, we’ll look at how it went and decide whether to continue.
-          </p>
-        </>
-      )
-    },
-    {
-      question: 'How do I submit feedback?',
-      answer: (
-        <>
-          <p>
-            Through our support chat, the chat button at the bottom right of this page. A good
-            report includes:
-          </p>
-          <ul className="fr-checklist">
-            {REPORT_CHECKLIST.map(item => (
-              <li key={item}>
-                <Icon name="check" />
-                {item}
-              </li>
-            ))}
-          </ul>
-          <div className="fr-submit">
-            <ChatButton className="btn">Contact Us</ChatButton>
-            {note && <p className="fr-fine">{note}</p>}
-          </div>
-        </>
-      )
-    },
-    {
-      question: 'Who can take part, and who can win?',
-      answer: (
-        <p>
-          Anyone in the community can take part. Noir Wallet staff and official testers aren’t
-          ranked. Winners need at least one valid report; if fewer than three people qualify, the
-          open places are not awarded.
-        </p>
-      )
-    },
-    {
-      question: 'How are winners decided and paid?',
-      answer: (
-        <p>
-          The team confirms whether each report is valid and what it scores; major issues, disputed
-          feedback and the final top three are checked by at least two team members. When a round
-          ends, we publish a preliminary ranking, and you have 48 hours to raise an objection. Once
-          objections are settled, we publish the final ranking and contact the winners to send their
-          ZEC.
-        </p>
-      )
-    },
-    {
-      question: 'Where can I follow the leaderboard?',
-      answer: (
-        <p>
-          It’s updated every week on X,{' '}
-          <a href={LEADERBOARD.href} target="_blank" rel="noopener noreferrer">
-            {LEADERBOARD.handle}
-          </a>
-          . It shows nicknames, valid report counts, points by type and totals, never personal
-          details or issues that aren’t fixed yet.
-        </p>
-      )
-    }
-  ]
-  return (
-    <section className="fr-sec" id="faq" aria-labelledby="faq-title">
-      <div className="wrap-n fr-split">
-        <div>
-          <SectionHead id="faq-title" eyebrow="Questions" title="FAQ">
-            The program’s rules, staying safe, and where security issues go.
-          </SectionHead>
-          <div className="fr-callouts">
-            <div className="fr-callout is-warn" data-reveal="up">
-              <Icon name="alert" />
-              <h3>Never Share Secrets</h3>
-              <p>
-                Never include your recovery phrase, private keys, wallet password or other sensitive
-                information in feedback, screenshots or recordings. No one from Noir Wallet will
-                ever ask for them.
-              </p>
-            </div>
-            <div className="fr-callout is-security" id="security" data-reveal="up">
-              <Icon name="shield" />
-              <h3>Found a Security Vulnerability?</h3>
-              <p>
-                Issues involving fund safety, unauthorized transactions or privacy leaks must be
-                reported privately through our HackenProof bug bounty. They are not part of this
-                program or its ranking.
-              </p>
-              {BUG_BOUNTY_URL && <External href={BUG_BOUNTY_URL}>Report on HackenProof</External>}
-            </div>
-          </div>
-        </div>
-        <div className="fr-faq">
-          {items.map(item => (
-            <details key={item.question} data-reveal="up">
-              <summary>{item.question}</summary>
-              <div className="fr-answer">{item.answer}</div>
-            </details>
-          ))}
-        </div>
-      </div>
-    </section>
-  )
-}
-
-function Closing({ live }: { live: boolean }) {
-  return (
-    <section className="end fr-end" aria-labelledby="fr-end-title">
-      <div className="wrap">
-        <h2 id="fr-end-title" data-reveal="up">
-          Every Report Makes
-          <br />
-          Noir Better.
-        </h2>
-        <div className="cta-row" data-reveal="up">
-          <a className="btn" {...walletLinkProps}>
-            <Icon name="download" />
-            Install Wallet
-          </a>
-          {live ? (
-            <ChatButton className="btn btn-ghost">Submit Feedback</ChatButton>
-          ) : (
-            <a className="btn btn-ghost" {...docsLinkProps}>
-              Docs
-              <Icon name="external" className="ext" />
-            </a>
-          )}
-        </div>
-        <DeskNote />
-      </div>
-    </section>
-  )
+/** The opening lines found in a letter, in the order they appear */
+function promptsIn(letter: string): PromptId[] {
+  return PROMPTS.map(prompt => ({ id: prompt.id, at: letter.indexOf(prompt.line) }))
+    .filter(found => found.at !== -1)
+    .sort((a, b) => a.at - b.at)
+    .map(found => found.id)
 }
 
 export default function FeedbackRewards() {
-  useReveals()
-  useSpotlight()
-
-  useEffect(() => {
-    const previous = document.title
-    document.title = FEEDBACK_REWARDS.title
-    return () => {
-      document.title = previous
-    }
-  }, [])
-
-  // Checked every minute, so the buttons change when a round opens or closes
+  usePageTitle(FEEDBACK_REWARDS.title)
+  // Checked every minute, so the letter opens and closes with the rounds
   const now = useNow(60_000)
   const state = programState(ROUNDS, now)
-
   return (
     <>
-      <SiteHeader base="/" />
-      <main className="fr">
-        <Hero state={state} />
-        <HowItWorks />
-        <Scoring />
-        <PastWinners />
-        <Faq state={state} />
-        <Closing live={state.phase === 'live'} />
+      <FeedbackHeader page="letter" />
+      <main className="fb">
+        <section className="fb-hero" aria-labelledby="fb-title">
+          <div className="fb-wrap">
+            <h1 id="fb-title">Tell us what we can improve</h1>
+            <p className="fb-prize">
+              <img src={COIN} alt="" />
+              {prizeLine()}
+            </p>
+            <p className="fb-lede">
+              Our goal is to be the best privacy wallet on the market, and that starts with your
+              experience. Write to us about anything that feels confusing, slow or missing.{' '}
+              {roundLine(state)}
+            </p>
+          </div>
+        </section>
+        <section className="fb-wrap" id="letter" aria-label="Your letter">
+          <Letter state={state} />
+        </section>
+        <Rules
+          id="fb-choose"
+          title="How we choose"
+          lede="We read every letter and post a public review when each round ends. Your address and contact are never shown. The final choice is ours."
+        >
+          <dl className="fb-list">
+            {CRITERIA.map(criterion => (
+              <div key={criterion.name}>
+                <dt>{criterion.name}</dt>
+                <dd>{criterion.about}</dd>
+              </div>
+            ))}
+          </dl>
+        </Rules>
+        <Rules
+          id="fb-counts"
+          title="What counts"
+          lede="Anything that makes Noir better. These are only examples."
+        >
+          <dl className="fb-list">
+            {WHAT_COUNTS.map(id => {
+              const prompt = PROMPTS.find(candidate => candidate.id === id)!
+              return (
+                <div key={id}>
+                  <dt>{prompt.line}…</dt>
+                  <dd>{prompt.covers}</dd>
+                </div>
+              )
+            })}
+            <div>
+              <dt>Anything else</dt>
+              <dd>{ANYTHING_ELSE}</dd>
+            </div>
+          </dl>
+        </Rules>
+        <Rules id="fb-small-print" title="Small print" lede="The rest of the rules, kept short.">
+          <div className="fb-faq">
+            <details>
+              <summary>When does it run?</summary>
+              <p>{scheduleLine(ROUNDS)} Each round is judged on its own, so you can win twice.</p>
+            </details>
+            <details>
+              <summary>Who can win?</summary>
+              <p>
+                Anyone except Noir staff and official testers. Send as many letters as you like. If
+                two people write about the same thing, the first one counts. Spam and extra accounts
+                don’t.
+              </p>
+            </details>
+            <details>
+              <summary>How do I get paid?</summary>
+              <p>
+                We post the top three when a round ends. After {OBJECTION_HOURS} hours for
+                objections, we send ZEC to the address in your letter.
+              </p>
+            </details>
+          </div>
+        </Rules>
       </main>
-      <SiteFooter statue={false} />
+      <FeedbackFooter />
     </>
+  )
+}
+
+function Rules({
+  id,
+  title,
+  lede,
+  children
+}: {
+  id: string
+  title: string
+  lede: string
+  children: ReactNode
+}) {
+  return (
+    <section className="fb-rules" aria-labelledby={id}>
+      <div className="fb-wrap fb-rules-grid">
+        <div>
+          <h2 id={id}>{title}</h2>
+          <p>{lede}</p>
+        </div>
+        {children}
+      </div>
+    </section>
+  )
+}
+
+/** The letter while a round is open, the postmarked one once it's sent, or a note between rounds */
+function Letter({ state }: { state: ProgramState }) {
+  const [draft, setDraft] = useState<Draft>(EMPTY)
+  const [sent, setSent] = useState<Round | null>(null)
+  const sentTitle = useRef<HTMLHeadingElement>(null)
+  const text = useRef<HTMLTextAreaElement>(null)
+  const writingAgain = useRef(false)
+
+  useEffect(() => {
+    if (sent) {
+      sentTitle.current?.focus()
+    } else if (writingAgain.current) {
+      writingAgain.current = false
+      text.current?.focus()
+    }
+  }, [sent])
+
+  if (state.phase === 'over') {
+    return (
+      <div className="fb-letter">
+        <div className="fb-letter-top">
+          <h2 className="fb-dear">Thank you</h2>
+          <Stamps />
+        </div>
+        <div className="fb-letter-foot">
+          <p>The trial has ended, so letters are closed. See what we heard in the public review.</p>
+          <a className="fb-button" href={REVIEW_PATH}>
+            Public review
+          </a>
+        </div>
+      </div>
+    )
+  }
+
+  if (sent) {
+    return (
+      <div className="fb-letter">
+        <div className="fb-letter-top is-sent">
+          <h2 className="fb-dear" ref={sentTitle} tabIndex={-1}>
+            Letter sent
+          </h2>
+          <div className="fb-stamped">
+            <Postmark lines={postmark(sent)} />
+            <Stamps />
+          </div>
+        </div>
+        <div className="fb-letter-foot">
+          <p>
+            We read every letter and post a public review when the round ends. Your address and
+            contact stay private.
+          </p>
+          <div className="fb-letter-actions">
+            <button
+              type="button"
+              className="fb-button"
+              onClick={() => {
+                // A new letter, from the same writer
+                writingAgain.current = true
+                setDraft(current => ({
+                  ...EMPTY,
+                  persona: current.persona,
+                  address: current.address,
+                  contact: current.contact
+                }))
+                setSent(null)
+              }}
+            >
+              Write another
+            </button>
+            <a className="fb-text-link" href={REVIEW_PATH}>
+              About the public review
+            </a>
+          </div>
+        </div>
+      </div>
+    )
+  }
+
+  return (
+    <LetterForm
+      state={state}
+      draft={draft}
+      setDraft={setDraft}
+      text={text}
+      onSent={round => setSent(round)}
+    />
+  )
+}
+
+function LetterForm({
+  state,
+  draft,
+  setDraft,
+  text,
+  onSent
+}: {
+  state: ProgramState
+  draft: Draft
+  setDraft: (update: (current: Draft) => Draft) => void
+  text: RefObject<HTMLTextAreaElement | null>
+  onSent: (round: Round) => void
+}) {
+  const id = useId()
+  const open = state.phase === 'live'
+  const [problems, setProblems] = useState<Partial<Record<LetterField, string>>>({})
+  const [error, setError] = useState<string | null>(null)
+  const [sending, setSending] = useState(false)
+  const [siteKey, setSiteKey] = useState<string | null>(null)
+  const turnstile = useTurnstile(siteKey)
+  const link = useRef<HTMLInputElement>(null)
+  const address = useRef<HTMLInputElement>(null)
+  const contact = useRef<HTMLInputElement>(null)
+  const fields = { letter: text, link, address, contact }
+
+  // Whether the Worker wants a Turnstile token with each letter
+  useEffect(() => {
+    if (!open) return
+    const controller = new AbortController()
+    void turnstileSiteKey(controller.signal).then(key => {
+      if (!controller.signal.aborted) setSiteKey(key)
+    })
+    return () => controller.abort()
+  }, [open])
+
+  const edit = (field: keyof Draft, value: string) => {
+    setDraft(current => ({ ...current, [field]: value }))
+    if (field in problems) {
+      setProblems(current => ({ ...current, [field]: undefined }))
+    }
+    setError(null)
+  }
+
+  /** Starts the letter with an opening line, or adds one as a new paragraph */
+  const pickPrompt = (line: string) => {
+    const area = text.current
+    const current = draft.letter.trim()
+    const fresh = current === '' || PROMPTS.some(prompt => current === prompt.line)
+    const letter = fresh ? `${line} ` : `${draft.letter.trimEnd()}\n\n${line} `
+    edit('letter', letter)
+    // Write on from the end of the new line
+    requestAnimationFrame(() => {
+      if (!area) return
+      area.focus()
+      area.setSelectionRange(letter.length, letter.length)
+    })
+  }
+
+  const submit = async (event: FormEvent) => {
+    event.preventDefault()
+    if (!open || sending) return
+    const letter = { ...draft, prompts: promptsIn(draft.letter) }
+    const found = letterProblems(letter)
+    setProblems(found)
+    const first = FIELDS.find(field => found[field])
+    if (first) {
+      fields[first].current?.focus()
+      return
+    }
+    setSending(true)
+    setError(null)
+    try {
+      // With Turnstile on, the letter waits a few seconds for its token if it isn't there yet
+      const token = siteKey ? await turnstile.nextToken(10_000) : null
+      if (siteKey && token === null) {
+        setError('We couldn’t check that a person is writing. Reload the page and try again.')
+        setSending(false)
+        return
+      }
+      const { round } = await sendLetter(letterPayload(letter, token))
+      onSent(ROUNDS.find(candidate => candidate.number === round) ?? state.round)
+    } catch (caught) {
+      const failure = caught instanceof LetterError ? caught : new LetterError(TRY_AGAIN)
+      if (failure.field) {
+        setProblems({ [failure.field]: failure.message })
+        fields[failure.field].current?.focus()
+      } else {
+        setError(failure.message)
+      }
+      setSending(false)
+    } finally {
+      // Each token works once
+      if (siteKey) turnstile.reset()
+    }
+  }
+
+  const problem = (field: LetterField) =>
+    problems[field] ? (
+      <p className="fb-problem" id={`${id}-${field}-problem`}>
+        {problems[field]}
+      </p>
+    ) : null
+  const describedBy = (field: LetterField) =>
+    problems[field] ? `${id}-${field}-problem` : undefined
+
+  return (
+    <form className="fb-letter" onSubmit={submit} noValidate>
+      <div className="fb-letter-top">
+        <div>
+          <h2 className="fb-dear">Dear Noir,</h2>
+          <div className="fb-persona" role="radiogroup" aria-labelledby={`${id}-persona`}>
+            <span id={`${id}-persona`}>I’m</span>
+            {PERSONAS.map(persona => (
+              <label key={persona.id}>
+                <input
+                  type="radio"
+                  name="persona"
+                  value={persona.id}
+                  checked={draft.persona === persona.id}
+                  onChange={() => setDraft(current => ({ ...current, persona: persona.id }))}
+                />
+                {persona.label}
+              </label>
+            ))}
+          </div>
+        </div>
+        <Stamps />
+      </div>
+
+      <div className="fb-prompts" role="group" aria-label="First lines">
+        {PROMPTS.map(prompt => (
+          <button
+            key={prompt.id}
+            type="button"
+            aria-pressed={draft.letter.includes(prompt.line)}
+            onClick={() => pickPrompt(prompt.line)}
+          >
+            {prompt.line}…
+          </button>
+        ))}
+      </div>
+
+      <label className="sr" htmlFor={`${id}-letter`}>
+        Your letter
+      </label>
+      <textarea
+        id={`${id}-letter`}
+        ref={text}
+        className="fb-text"
+        rows={5}
+        value={draft.letter}
+        placeholder="Pick a first line above, or just start writing."
+        aria-invalid={problems.letter ? true : undefined}
+        aria-describedby={describedBy('letter')}
+        onChange={event => edit('letter', event.target.value)}
+      />
+      {problem('letter')}
+
+      <div className="fb-field">
+        <label htmlFor={`${id}-link`}>
+          <b>Enclose a link</b> (optional)
+        </label>
+        <input
+          id={`${id}-link`}
+          ref={link}
+          type="text"
+          inputMode="url"
+          autoComplete="url"
+          placeholder="Google Doc or GitHub PR link"
+          value={draft.link}
+          aria-invalid={problems.link ? true : undefined}
+          aria-describedby={describedBy('link')}
+          onChange={event => edit('link', event.target.value)}
+        />
+        {problem('link')}
+      </div>
+
+      <div className="fb-pair">
+        <div className="fb-field">
+          <label htmlFor={`${id}-address`}>
+            <b>If I win, send my ZEC to</b>
+          </label>
+          <input
+            id={`${id}-address`}
+            ref={address}
+            type="text"
+            autoComplete="off"
+            autoCapitalize="none"
+            autoCorrect="off"
+            spellCheck={false}
+            placeholder="Your ZEC shielded address"
+            value={draft.address}
+            aria-invalid={problems.address ? true : undefined}
+            aria-describedby={describedBy('address')}
+            onChange={event => edit('address', event.target.value)}
+          />
+          {problem('address')}
+        </div>
+        <div className="fb-field">
+          <label htmlFor={`${id}-contact`}>
+            <b>P.S. You can reach me at</b> (optional)
+          </label>
+          <input
+            id={`${id}-contact`}
+            ref={contact}
+            type="text"
+            autoComplete="off"
+            placeholder="X, Telegram or email"
+            value={draft.contact}
+            aria-invalid={problems.contact ? true : undefined}
+            aria-describedby={describedBy('contact')}
+            onChange={event => edit('contact', event.target.value)}
+          />
+          {problem('contact')}
+        </div>
+      </div>
+
+      {/* Hidden from people; scripts that fill in every field give themselves away */}
+      <div className="fb-trap" aria-hidden="true">
+        <label>
+          Subject
+          <input
+            type="text"
+            name="subject"
+            tabIndex={-1}
+            autoComplete="off"
+            value={draft.subject}
+            onChange={event => edit('subject', event.target.value)}
+          />
+        </label>
+      </div>
+      {siteKey && <div className="fb-turnstile" ref={turnstile.container} />}
+
+      <div className="fb-send">
+        <button type="submit" className="fb-button" disabled={!open || sending}>
+          {sending ? 'Sending…' : 'Send letter'}
+        </button>
+        <p className="fb-note">
+          {!open && (
+            <strong>
+              {state.phase === 'upcoming'
+                ? `Letters open ${longMoment(state.round.start)}. `
+                : 'Letters open once the round dates are set. '}
+            </strong>
+          )}
+          Never include your recovery phrase or private keys. To report a bug that needs immediate
+          attention,{' '}
+          <a href={TELEGRAM_URL} target="_blank" rel="noopener noreferrer">
+            join our Telegram
+          </a>{' '}
+          and contact our team.
+        </p>
+      </div>
+      <p className="fb-error" role="alert">
+        {error}
+      </p>
+    </form>
+  )
+}
+
+/** The round's postmark, its wavy lines running across the first stamp */
+function Postmark({ lines }: { lines: readonly [string, string, string] }) {
+  // One half-wave every 12 px
+  const wave = `q6 -4.5 12 0${' t12 0'.repeat(11)}`
+  return (
+    <svg className="fb-postmark" viewBox="0 0 280 124" aria-hidden="true">
+      <circle className="fb-postmark-ring" cx="62" cy="62" r="58" />
+      <circle cx="62" cy="62" r="52" />
+      {lines.map((line, index) => (
+        <text key={index} x="62" y={46 + index * 23}>
+          {line}
+        </text>
+      ))}
+      {[40, 54, 68, 82].map(y => (
+        <path key={y} d={`M116 ${y} ${wave}`} />
+      ))}
+    </svg>
   )
 }

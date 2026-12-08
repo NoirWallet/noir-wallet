@@ -6,6 +6,7 @@ const FrostVotePage = lazy(() => import('./pages/FrostVotePage'))
 const V2BetaPage = lazy(() => import('./pages/V2BetaPage'))
 const ShieldAndWinPage = lazy(() => import('./pages/ShieldAndWinPage'))
 const FeedbackRewards = lazy(() => import('./home/FeedbackRewards'))
+const FeedbackReview = lazy(() => import('./home/FeedbackReview'))
 const Changelog = lazy(() => import('./home/Changelog'))
 const PrivacyDashboard = lazy(() => import('./home/PrivacyDashboard'))
 
@@ -77,6 +78,12 @@ export default function App() {
     page = (
       <Suspense fallback={<div style={{ minHeight: '100vh', background: '#000' }} />}>
         <FeedbackRewards />
+      </Suspense>
+    )
+  } else if (path === '/feedback-rewards/review') {
+    page = (
+      <Suspense fallback={<div style={{ minHeight: '100vh', background: '#000' }} />}>
+        <FeedbackReview />
       </Suspense>
     )
   } else if (path === '/changelog') {

@@ -1,155 +1,262 @@
 import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
 import { test } from 'node:test'
 import {
   BUG_BOUNTY_URL,
-  EXAMPLE,
   FIRST_ROUND_START,
-  LEADERBOARD,
-  PAST_WINNERS,
   PRIZES,
+  PROMPTS,
+  REVIEWS,
   ROUND_COUNT,
+  ROUND_DAYS,
   ROUND_POOL,
-  byRank,
-  countdownTarget,
+  WHAT_COUNTS,
+  longMoment,
   payoutDay,
+  postmark,
+  prizeLine,
   programState,
-  roundSpan,
-  roundStatus,
+  reviewNote,
+  reviewPhase,
+  roundLine,
   roundsFrom,
-  submitNote,
-  timeLeft,
-  totalPoints
+  scheduleLine
 } from '../src/home/feedbackProgram.ts'
+import {
+  LETTER_LIMITS,
+  LetterError,
+  letterPayload,
+  letterProblems,
+  sendLetter,
+  turnstileSiteKey,
+  withScheme
+} from '../src/lib/feedback-letter.ts'
+import {
+  LETTER_LIMITS as WORKER_LIMITS,
+  PROMPTS as WORKER_PROMPTS
+} from '../../web-vote/src/feedback-api.ts'
 
-const START = '2026-12-01T16:00:00Z'
+const START = '2026-12-09T00:00:00Z'
+const rounds = roundsFrom(START)
 
-test('the configured first round start, once set, is a valid time', () => {
-  if (FIRST_ROUND_START !== null) {
-    assert.equal(roundsFrom(FIRST_ROUND_START).length, ROUND_COUNT)
+// A Sapling address made for the tests, with a valid checksum (nobody holds its keys)
+const SAPLING = 'zs1qynykuy4ht0sg22wwwvtmcs893ghdx7qu59z74renmp7srfj2a72r3htzq645laye8hpxpsx8ad'
+
+test('the site and the feedback Worker keep the same schedule and limits', () => {
+  const worker = JSON.parse(readFileSync(new URL('../../web-vote/wrangler.json', import.meta.url)))
+  for (const vars of [worker.vars, worker.env.local.vars]) {
+    assert.equal(vars.FEEDBACK_FIRST_ROUND_START, FIRST_ROUND_START)
+    assert.equal(Number(vars.FEEDBACK_ROUND_DAYS), ROUND_DAYS)
+    assert.equal(Number(vars.FEEDBACK_ROUND_COUNT), ROUND_COUNT)
   }
+  assert.deepEqual(LETTER_LIMITS, WORKER_LIMITS)
+  assert.deepEqual(
+    PROMPTS.map(prompt => prompt.id),
+    [...WORKER_PROMPTS]
+  )
 })
 
-// A link without its scheme would turn into a path on this site
-test('the configured links, once set, are full https addresses', () => {
-  for (const url of [BUG_BOUNTY_URL, LEADERBOARD.href]) {
-    if (url !== null) assert.equal(new URL(url).protocol, 'https:')
-  }
+test('the form and the Worker check addresses with the same code', () => {
+  const site = readFileSync(new URL('../src/lib/zcash-address.ts', import.meta.url), 'utf8')
+  const worker = readFileSync(
+    new URL('../../web-vote/src/zcash-address.ts', import.meta.url),
+    'utf8'
+  )
+  assert.equal(site, worker)
 })
 
 test('rounds run back to back for two weeks each', () => {
-  const rounds = roundsFrom(START)
   assert.deepEqual(
     rounds.map(round => [round.number, round.start.toISOString(), round.end.toISOString()]),
     [
-      [1, '2026-12-01T16:00:00.000Z', '2026-12-15T16:00:00.000Z'],
-      [2, '2026-12-15T16:00:00.000Z', '2026-12-29T16:00:00.000Z']
+      [1, '2026-12-09T00:00:00.000Z', '2026-12-23T00:00:00.000Z'],
+      [2, '2026-12-23T00:00:00.000Z', '2027-01-06T00:00:00.000Z']
     ]
   )
-  assert.equal(roundSpan(rounds[0]), 'Dec 1, 16:00 – Dec 15, 16:00 UTC')
-})
-
-test('no start, or an invalid one, means no rounds yet', () => {
   assert.deepEqual(roundsFrom(null), [])
   assert.deepEqual(roundsFrom('soon'), [])
-  const state = programState([], new Date(START))
-  assert.deepEqual(state, { phase: 'unscheduled' })
-  assert.equal(roundStatus(state).tag, 'Coming soon')
-  assert.equal(countdownTarget(state), null)
 })
 
-test('the program moves from upcoming through both rounds to over', () => {
-  const rounds = roundsFrom(START)
-  const at = iso => programState(rounds, new Date(iso))
-  assert.equal(at('2026-12-01T15:59:59Z').phase, 'upcoming')
-  assert.equal(at('2026-12-01T15:59:59Z').round.number, 1)
-  assert.equal(at(START).phase, 'live')
-  assert.equal(at(START).round.number, 1)
-  assert.equal(at('2026-12-15T16:00:00Z').round.number, 2)
-  assert.equal(at('2026-12-29T15:59:59Z').round.number, 2)
-  // Once the trial is over, the Current Round card keeps showing the last round
-  assert.equal(at('2026-12-29T16:00:00Z').phase, 'over')
-  assert.equal(at('2026-12-29T16:00:00Z').round.number, 2)
+test('the hero says when the round closes, or when letters open', () => {
+  const at = iso => roundLine(programState(rounds, new Date(iso)))
+  assert.equal(at('2026-12-08T12:00:00Z'), 'Round 1 opens December 9, 00:00 UTC.')
+  assert.equal(at(START), 'Round 1 closes December 23, 00:00 UTC.')
+  assert.equal(at('2026-12-23T00:00:00Z'), 'Round 2 closes January 6, 00:00 UTC.')
+  assert.equal(at('2027-01-06T00:00:00Z'), 'The trial ended January 6, 00:00 UTC.')
+  assert.equal(roundLine(programState([], new Date(START))), 'Round dates are coming soon.')
+  assert.equal(prizeLine(), 'Win up to 0.25 ZEC. The best three letters share 0.5 ZEC.')
+  assert.equal(longMoment(new Date('2026-12-23T00:00:00Z')), 'December 23, 00:00 UTC')
 })
 
-test('the Current Round card counts down to the start, then to the end', () => {
-  const rounds = roundsFrom(START)
-  const before = programState(rounds, new Date('2026-11-30T14:58:30Z'))
-  assert.deepEqual(roundStatus(before), {
-    tag: 'Upcoming',
-    note: 'Not open yet. Feedback starts counting when Round 1 opens.'
-  })
-  const start = countdownTarget(before)
-  assert.equal(start?.label, 'Starts in')
-  assert.deepEqual(timeLeft(start.at, new Date('2026-11-30T14:58:30Z')), {
-    days: 1,
-    hours: 1,
-    minutes: 1,
-    seconds: 30
-  })
-
-  const live = programState(rounds, new Date('2026-12-10T00:00:00Z'))
-  assert.equal(roundStatus(live).tag, 'Live')
-  assert.equal(countdownTarget(live)?.label, 'Ends in')
-  assert.equal(countdownTarget(live)?.at.toISOString(), '2026-12-15T16:00:00.000Z')
-
-  const over = programState(rounds, new Date('2027-01-05T00:00:00Z'))
-  assert.equal(roundStatus(over).tag, 'Ended')
-  assert.equal(countdownTarget(over), null)
-})
-
-test('the countdown stops at zero', () => {
-  assert.deepEqual(timeLeft(new Date(START), new Date('2026-12-02T00:00:00Z')), {
-    days: 0,
-    hours: 0,
-    minutes: 0,
-    seconds: 0
-  })
-})
-
-test('the note under the chat button says when feedback counts', () => {
-  const rounds = roundsFrom(START)
-  const at = iso => submitNote(programState(rounds, new Date(iso)))
-  assert.equal(submitNote({ phase: 'unscheduled' }), 'Feedback starts counting when Round 1 opens.')
+test('the small print and the postmark follow the schedule', () => {
   assert.equal(
-    at('2026-11-30T00:00:00Z'),
-    'Feedback starts counting when Round 1 opens on Dec 1, 16:00 UTC.'
+    scheduleLine(rounds),
+    'Round 1 runs December 9 to December 23. Round 2 runs December 23 to January 6. Both change over at 00:00 UTC.'
   )
-  assert.equal(at('2026-12-20T00:00:00Z'), null)
-  assert.equal(
-    at('2027-01-05T00:00:00Z'),
-    'The trial has ended, so new feedback no longer counts toward a round.'
-  )
+  assert.deepEqual(postmark(rounds[0]), ['Round 1', 'Dec 9', 'to 23'])
+  assert.deepEqual(postmark(rounds[1]), ['Round 2', 'Dec 23', 'to Jan 6'])
 })
 
-test('the prizes add up to the round pool', () => {
+test('a round’s review is to be held while it is open, then in review until it is posted', () => {
+  const at = iso => new Date(iso)
+  assert.equal(reviewPhase(rounds[1], undefined, at('2026-12-10T00:00:00Z')), 'upcoming')
+  assert.equal(reviewPhase(rounds[0], undefined, at('2026-12-10T00:00:00Z')), 'open')
+  assert.equal(
+    reviewNote(rounds[0], undefined, at('2026-12-10T00:00:00Z')),
+    'Round 1 closes December 23, 00:00 UTC. After that, we’ll post our public review of all feedback here, along with the winners.'
+  )
+  assert.equal(reviewPhase(rounds[0], undefined, at('2026-12-24T00:00:00Z')), 'in-review')
+  const review = {
+    round: 1,
+    posted: '2026-12-26T12:00:00Z',
+    summary: ['We heard a lot about sync.'],
+    winners: [
+      { place: 1, quote: 'I got lost when…', paid: null },
+      { place: 2, quote: 'It was slow when…', paid: null },
+      { place: 3, quote: 'I wish Noir could…', paid: null }
+    ]
+  }
+  assert.equal(reviewPhase(rounds[0], review, at('2026-12-27T00:00:00Z')), 'posted')
+  assert.equal(
+    reviewNote(rounds[0], review, at('2026-12-27T00:00:00Z')),
+    'Objections are open until December 28, 12:00 UTC. Then we send the ZEC to the winners’ addresses.'
+  )
+  const paid = {
+    ...review,
+    winners: review.winners.map(winner => ({ ...winner, paid: '2026-12-28' }))
+  }
+  assert.equal(reviewPhase(rounds[0], paid, at('2026-12-29T00:00:00Z')), 'paid')
+  assert.equal(payoutDay('2026-12-28'), 'Dec 28')
+})
+
+test('posted reviews name a real round, each place once, and well-formed payouts', () => {
+  for (const review of REVIEWS) {
+    assert.ok(review.round >= 1 && review.round <= ROUND_COUNT, `round ${review.round}`)
+    assert.ok(!Number.isNaN(Date.parse(review.posted)), review.posted)
+    assert.deepEqual(
+      review.winners.map(winner => winner.place).sort(),
+      [...new Set(review.winners.map(winner => winner.place))].sort()
+    )
+    for (const winner of review.winners) {
+      assert.ok([1, 2, 3].includes(winner.place))
+      if (winner.paid !== null) assert.match(winner.paid, /^\d{4}-\d{2}-\d{2}$/)
+      if (winner.tx !== undefined) assert.equal(new URL(winner.tx).protocol, 'https:')
+    }
+  }
+})
+
+test('the prizes add up to the round pool, and the links are full https addresses', () => {
   const cents = PRIZES.reduce((sum, prize) => sum + Math.round(Number(prize.amount) * 100), 0)
   assert.equal(cents, Math.round(Number(ROUND_POOL) * 100))
+  if (BUG_BOUNTY_URL !== null) assert.equal(new URL(BUG_BOUNTY_URL).protocol, 'https:')
+  assert.deepEqual([...WHAT_COUNTS].sort(), PROMPTS.map(prompt => prompt.id).sort())
 })
 
-test('past winners name a real round and place once, and their payouts are well formed', () => {
-  const seen = new Set()
-  for (const winner of PAST_WINNERS) {
-    assert.ok(winner.round >= 1 && winner.round <= ROUND_COUNT, `round ${winner.round}`)
-    assert.ok([1, 2, 3].includes(winner.place), `place ${winner.place}`)
-    const key = `${winner.round}-${winner.place}`
-    assert.ok(!seen.has(key), `round ${winner.round}, place ${winner.place} is listed twice`)
-    seen.add(key)
-    if (winner.paid !== null) assert.match(winner.paid, /^\d{4}-\d{2}-\d{2}$/)
-    if (winner.tx !== undefined) assert.equal(new URL(winner.tx).protocol, 'https:')
-  }
-  assert.equal(payoutDay('2026-12-27'), 'Dec 27')
+const DRAFT = {
+  persona: 'evm',
+  prompts: ['slow'],
+  letter: 'It was slow when I opened the wallet after a week away.',
+  link: '',
+  address: SAPLING,
+  contact: '',
+  subject: ''
+}
+
+test('a letter is checked before it goes, with a message for each field', () => {
+  assert.deepEqual(letterProblems(DRAFT), {})
+  const problems = letterProblems({
+    ...DRAFT,
+    letter: 'Too short',
+    link: 'javascript:alert(1)',
+    address: 't1Rv4exT7bqhZqi2j7xz8bUHDMxwosrjADU',
+    contact: 'x'.repeat(201)
+  })
+  assert.deepEqual(Object.keys(problems).sort(), ['address', 'contact', 'letter', 'link'])
+  assert.match(problems.address, /transparent/)
+  assert.match(problems.letter, /at least 30 characters/)
+  assert.equal(letterProblems({ ...DRAFT, letter: '' }).letter, 'Write your letter first.')
+  assert.match(letterProblems({ ...DRAFT, address: '' }).address, /Add the shielded ZEC address/)
+  assert.match(letterProblems({ ...DRAFT, address: `${SAPLING.slice(0, -1)}q` }).address, /typos/)
+  assert.deepEqual(letterProblems({ ...DRAFT, link: 'docs.google.com/document/d/1' }), {})
 })
 
-test('the ranking example matches the rules', () => {
+test('links get https:// when typed without it, and stray control characters are dropped', () => {
+  assert.equal(withScheme(' docs.google.com/document/d/1 '), 'https://docs.google.com/document/d/1')
+  assert.equal(withScheme('http://example.com'), 'http://example.com')
+  assert.equal(withScheme(''), '')
   assert.deepEqual(
-    EXAMPLE.map(entrant => totalPoints(entrant.counts)),
-    [25, 25, 25, 23]
+    letterPayload(
+      {
+        ...DRAFT,
+        letter: ' It was slow\r\nwhen I synced.\u000b ',
+        link: 'github.com/x/y',
+        contact: 'a\nb '
+      },
+      'token'
+    ),
+    {
+      persona: 'evm',
+      prompts: ['slow'],
+      letter: 'It was slow\nwhen I synced.',
+      link: 'https://github.com/x/y',
+      address: SAPLING,
+      contact: 'a b',
+      subject: '',
+      turnstileToken: 'token'
+    }
   )
-  assert.deepEqual(
-    [...EXAMPLE]
-      .reverse()
-      .sort(byRank)
-      .map(entrant => entrant.user),
-    ['A', 'B', 'C', 'D']
+  assert.equal('turnstileToken' in letterPayload(DRAFT, null), false)
+})
+
+function answer(status, body) {
+  return async () =>
+    new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } })
+}
+
+test('sending a letter returns its round, and nothing about how many letters there are', async () => {
+  let sent
+  const receipt = await sendLetter(letterPayload(DRAFT, null), undefined, async (url, init) => {
+    sent = { url, init }
+    return new Response(JSON.stringify({ ok: true, round: 1 }), { status: 200 })
+  })
+  assert.deepEqual(receipt, { round: 1 })
+  assert.equal(sent.url, '/api/feedback')
+  assert.equal(sent.init.method, 'POST')
+  assert.deepEqual(JSON.parse(sent.init.body), letterPayload(DRAFT, null))
+})
+
+test('the Worker’s refusals become messages for the writer, on the right field', async () => {
+  const fail = async (fetcher, field, message) => {
+    await assert.rejects(sendLetter(letterPayload(DRAFT, null), undefined, fetcher), error => {
+      assert.ok(error instanceof LetterError)
+      assert.equal(error.field, field)
+      assert.match(error.message, message)
+      return true
+    })
+  }
+  await fail(answer(400, { error: 'INVALID_ADDRESS' }), 'address', /shielded ZEC address/)
+  await fail(answer(400, { error: 'INVALID_LETTER' }), 'letter', /30 to 5,000 characters/)
+  await fail(answer(429, { error: 'RATE_LIMITED' }), null, /in an hour/)
+  await fail(answer(409, { error: 'CLOSED' }), null, /closed/)
+  await fail(answer(503, { error: 'FEEDBACK_UNAVAILABLE' }), null, /try again in a moment/)
+  await fail(answer(200, { ok: true }), null, /try again in a moment/)
+  await fail(
+    async () => {
+      throw new TypeError('offline')
+    },
+    null,
+    /try again in a moment/
+  )
+})
+
+test('the form asks the Worker whether Turnstile is on, and goes without it when it can’t tell', async () => {
+  assert.equal(await turnstileSiteKey(undefined, answer(200, { turnstile: '0x4AAA' })), '0x4AAA')
+  assert.equal(await turnstileSiteKey(undefined, answer(200, { turnstile: null })), null)
+  assert.equal(await turnstileSiteKey(undefined, answer(404, { error: 'NOT_FOUND' })), null)
+  assert.equal(
+    await turnstileSiteKey(undefined, async () => {
+      throw new TypeError('offline')
+    }),
+    null
   )
 })

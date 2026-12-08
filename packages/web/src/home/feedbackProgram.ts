@@ -1,29 +1,23 @@
 /**
- * Community Feedback Rewards (/feedback-rewards, FeedbackRewards.tsx): community members use the
- * wallet, report what they find, and earn points; each round's top three share 0.5 ZEC. It starts
- * as a trial of two two-week rounds. This is a product-feedback program, not the security bug
- * bounty: vulnerabilities go to HackenProof.
+ * Community Feedback Rewards: people write to the team ("Dear Noir," on /feedback-rewards,
+ * FeedbackRewards.tsx), and after each round the team picks the three most useful letters, which
+ * share 0.5 ZEC. It starts as a trial of two two-week rounds. The public review of each round is
+ * on /feedback-rewards/review (FeedbackReview.tsx). Security issues go to the HackenProof bug
+ * bounty instead.
  *
- * Feedback goes through the site's Zendesk support chat, the launcher at the bottom right of every
- * page. Fill in the round start below once it is announced; until then the page says the dates
- * are still to come. Add each round's top three to PAST_WINNERS once its final ranking is out,
- * and their payout once it is sent.
+ * Letters go to the feedback Worker (packages/web-vote, /api/feedback), whose wrangler.json keeps
+ * the same schedule; the tests check that the two agree. Once a round's review is out, add it to
+ * REVIEWS, then each payout once it is sent.
  */
+import type { Persona, PromptId } from '../lib/feedback-letter'
 
-/** When round 1 opens, as an ISO time with its zone, for example '2026-12-01T16:00:00Z'. */
+/** When round 1 opens, as an ISO time with its zone */
 // 00:00 UTC on Dec 9, 2026 (08:00 Beijing time)
 export const FIRST_ROUND_START: string | null = '2026-12-09T00:00:00Z'
-
-/** The HackenProof bug bounty, where security issues are reported instead. */
-export const BUG_BOUNTY_URL: string | null = 'https://hackenproof.com/programs/noirwallet'
-
-/** Where the weekly leaderboard is posted. */
-export const LEADERBOARD = { handle: '@noir_wallet', href: 'https://x.com/noir_wallet' } as const
-
 export const ROUND_DAYS = 14
 export const ROUND_COUNT = 2
 
-/** Prize pool of each round (ZEC) and its split among the top three. */
+/** Prize pool of each round (ZEC) and its split among the top three */
 export const ROUND_POOL = '0.5'
 export const PRIZES = [
   { place: '1st', amount: '0.25' },
@@ -31,141 +25,73 @@ export const PRIZES = [
   { place: '3rd', amount: '0.10' }
 ] as const
 
-/** Points a report earns, by its real value to the product. A report counts in one type only. */
-export const FEEDBACK_TYPES: readonly { points: number; name: string; about: string }[] = [
+/** How long the winners stay posted before their ZEC goes out, for objections */
+export const OBJECTION_HOURS = 48
+
+/** The HackenProof bug bounty, where security issues are reported instead */
+export const BUG_BOUNTY_URL: string | null = 'https://hackenproof.com/programs/noirwallet'
+
+export const PERSONAS: readonly { id: Persona; label: string }[] = [
+  { id: 'evm', label: 'an EVM user' },
+  { id: 'zcash', label: 'a Zcash user' },
+  { id: 'both', label: 'both' }
+]
+
+/** The opening lines the letter offers, in its order, and what each covers (What Counts) */
+export const PROMPTS: readonly { id: PromptId; line: string; covers: string }[] = [
+  { id: 'lost', line: 'I got lost when', covers: 'A screen that’s hard to read or use' },
+  { id: 'wish', line: 'I wish Noir could', covers: 'An idea people would really use' },
+  { id: 'confused', line: 'This text confused me', covers: 'Unclear text or a bad translation' },
   {
-    points: 10,
-    name: 'Major functional issue',
-    about: 'A core feature does not work and seriously gets in the way of using the wallet.'
+    id: 'slow',
+    line: 'It was slow when',
+    covers: 'Sync, speed, browsers, hardware wallets, dApps'
+  },
+  { id: 'broke', line: 'Something broke when', covers: 'A feature fails or misbehaves' }
+]
+
+/** What Counts lists the opening lines in this order, then anything else */
+export const WHAT_COUNTS: readonly PromptId[] = ['broke', 'slow', 'wish', 'lost', 'confused']
+export const ANYTHING_ELSE = 'Design, content, a new feature. It all counts.'
+
+/** How the team chooses, most important first */
+export const CRITERIA: readonly { name: string; about: string }[] = [
+  {
+    name: 'Usefulness',
+    about: 'The main factor. How well your feedback fits Noir, and whether we can act on it.'
   },
   {
-    points: 5,
-    name: 'Functional issue',
-    about: 'A feature misbehaves and gets in the way of normal use.'
-  },
-  {
-    points: 5,
-    name: 'Performance or compatibility issue',
-    about: 'Problems with sync, speed, hardware wallets, browsers or dApps.'
-  },
-  {
-    points: 3,
-    name: 'Product suggestion',
-    about:
-      'A clear improvement with a real use case and practical value. It doesn’t have to be built to count.'
-  },
-  {
-    points: 2,
-    name: 'UI / UX issue',
-    about: 'Problems with how screens display, respond or feel to use.'
-  },
-  {
-    points: 1,
-    name: 'Copy or translation issue',
-    about: 'Text that is wrong or easy to misread.'
+    name: 'Impact and creativity',
+    about: 'Considered next. How much it would improve the product, and how original the idea is.'
   }
 ]
 
-/** How reports are scored, besides their type. */
-export const SCORING_NOTES: readonly { title: string; body: string }[] = [
-  {
-    title: 'One type per report',
-    body: 'Severity follows real impact: a sync problem that makes the wallet’s core features unusable can score as a major functional issue.'
-  },
-  {
-    title: 'First report counts',
-    body: 'The same issue scores once, for the first person to report it validly.'
-  },
-  {
-    title: 'One defect, one score',
-    body: 'Related problems caused by the same defect are normally scored together.'
-  },
-  {
-    title: 'No limit',
-    body: 'There is no cap on how many valid reports you send.'
-  }
-]
-
-/** Report values that the ranking example counts, highest first. */
-export const POINT_VALUES = [10, 5, 3, 2, 1] as const
-
-/** Ranking example: how many reports of each value (POINT_VALUES order) users A–D sent. */
-export const EXAMPLE: readonly { user: string; counts: readonly number[] }[] = [
-  { user: 'A', counts: [2, 1, 0, 0, 0] },
-  { user: 'B', counts: [1, 3, 0, 0, 0] },
-  { user: 'C', counts: [0, 5, 0, 0, 0] },
-  { user: 'D', counts: [0, 0, 2, 6, 5] }
-]
-
-export function totalPoints(counts: readonly number[]): number {
-  return counts.reduce((sum, count, index) => sum + count * POINT_VALUES[index], 0)
-}
-
-/**
- * Ranking order: total points, then more 10-point reports, then more 5-point reports. (The last
- * tie-break, who reached their final total first, needs submission times the example doesn't
- * have.)
- */
-export function byRank(a: { counts: readonly number[] }, b: { counts: readonly number[] }) {
-  return (
-    totalPoints(b.counts) - totalPoints(a.counts) ||
-    b.counts[0] - a.counts[0] ||
-    b.counts[1] - a.counts[1]
-  )
-}
-
-/** Feedback that earns no points. */
-export const INVALID: readonly { title: string; body: string }[] = [
-  {
-    title: 'Duplicates and Known Issues',
-    body: 'Issues that are already known or reported, and the same report sent again. A fixed issue that comes back in a new version can still score.'
-  },
-  {
-    title: 'Not Verifiable',
-    body: 'Feedback without enough detail for the team to verify it, or without real value to the product.'
-  },
-  {
-    title: 'Gaming the Program',
-    body: 'Multiple accounts, fake feedback and spam resubmissions can’t earn rewards.'
-  },
-  {
-    title: 'Security Vulnerabilities',
-    body: 'Fund-safety and privacy issues go privately to our bug bounty, not to this program.'
-  }
-]
-
-/** What a report should include. */
-export const REPORT_CHECKLIST = [
-  'Your community username',
-  'Your Noir Wallet version',
-  'What happened, or your suggestion',
-  'Steps to reproduce, if relevant',
-  'Screenshots or a screen recording, if relevant',
-  'Browser, device and network, if relevant'
-] as const
-
-/** One of a round's top three, listed once the round's final ranking is out. */
-export type Winner = {
+/** A round's public review, posted on /feedback-rewards/review after the round closes */
+export type RoundReview = {
   round: number
-  /** The prize is PRIZES[place - 1] */
-  place: 1 | 2 | 3
-  /** Their nickname, as on the leaderboard */
-  name: string
-  points: number
-  /** The day their ZEC was sent, as 'YYYY-MM-DD'; null while the payout is pending */
-  paid: string | null
-  /** The payout transaction on a block explorer, when it can be shown */
-  tx?: string
+  /** When the review went up, as an ISO time; the ZEC goes out OBJECTION_HOURS later */
+  posted: string
+  /** The review itself, one paragraph per entry */
+  summary: readonly string[]
+  /** The top three, named by a quote from their letter, never by address or contact */
+  winners: readonly {
+    place: 1 | 2 | 3
+    quote: string
+    /** The day the ZEC was sent, as 'YYYY-MM-DD'; null until then */
+    paid: string | null
+    /** The payout transaction on a block explorer, when it can be shown */
+    tx?: string
+  }[]
 }
 
-/** Every round's top three, in any order (the page sorts them). */
-export const PAST_WINNERS: readonly Winner[] = []
+/** Every round's review, once it is posted */
+export const REVIEWS: readonly RoundReview[] = []
 
 const DAY_MS = 86_400_000
 
 export type Round = { number: number; start: Date; end: Date }
 
-/** The trial's rounds, back to back from the first start; none while the start is unset or invalid. */
+/** The trial's rounds, back to back from the first start; none while the start is unset or invalid */
 export function roundsFrom(start: string | null): Round[] {
   const first = start ? new Date(start).getTime() : Number.NaN
   if (Number.isNaN(first)) return []
@@ -176,14 +102,7 @@ export function roundsFrom(start: string | null): Round[] {
   }))
 }
 
-export type RoundPhase = 'upcoming' | 'live' | 'ended'
-
-export function roundPhase(round: Round, now: Date): RoundPhase {
-  if (now < round.start) return 'upcoming'
-  return now < round.end ? 'live' : 'ended'
-}
-
-/** Where the program stands, with the round the Current Round card shows */
+/** Where the program stands: before, during or after its rounds, with the round in question */
 export type ProgramState =
   | { phase: 'unscheduled' }
   | { phase: 'upcoming'; round: Round }
@@ -192,88 +111,124 @@ export type ProgramState =
 
 export function programState(rounds: readonly Round[], now: Date): ProgramState {
   if (rounds.length === 0) return { phase: 'unscheduled' }
-  const live = rounds.find(round => roundPhase(round, now) === 'live')
+  const live = rounds.find(round => round.start <= now && now < round.end)
   if (live) return { phase: 'live', round: live }
   return now < rounds[0].start
     ? { phase: 'upcoming', round: rounds[0] }
     : { phase: 'over', round: rounds[rounds.length - 1] }
 }
 
-/** The Current Round card's status: its tag and the line that explains it. */
-export function roundStatus(state: ProgramState): { tag: string; note: string } {
-  switch (state.phase) {
-    case 'unscheduled':
-      return { tag: 'Coming soon', note: 'Round dates are coming soon.' }
-    case 'upcoming':
-      return {
-        tag: 'Upcoming',
-        note: `Not open yet. Feedback starts counting when Round ${state.round.number} opens.`
-      }
-    case 'live':
-      return { tag: 'Live', note: 'Open now. Every valid report counts toward this round.' }
-    case 'over':
-      return { tag: 'Ended', note: 'The trial has ended. Thanks for taking part!' }
-  }
+const longDayFormat = new Intl.DateTimeFormat('en-US', {
+  month: 'long',
+  day: 'numeric',
+  timeZone: 'UTC'
+})
+const shortDayFormat = new Intl.DateTimeFormat('en-US', {
+  month: 'short',
+  day: 'numeric',
+  timeZone: 'UTC'
+})
+
+/** "December 23" */
+function longDay(date: Date): string {
+  return longDayFormat.format(date)
 }
 
-/** What the countdown counts to: the round's start before it opens, its end while it's open. */
-export function countdownTarget(state: ProgramState): { label: string; at: Date } | null {
-  switch (state.phase) {
-    case 'upcoming':
-      return { label: 'Starts in', at: state.round.start }
-    case 'live':
-      return { label: 'Ends in', at: state.round.end }
-    default:
-      return null
-  }
-}
-
-export type TimeLeft = { days: number; hours: number; minutes: number; seconds: number }
-
-/** Whole days, hours, minutes and seconds from now until a time; all zero once it has passed. */
-export function timeLeft(target: Date, now: Date): TimeLeft {
-  const left = Math.max(0, Math.floor((target.getTime() - now.getTime()) / 1000))
-  return {
-    days: Math.floor(left / 86_400),
-    hours: Math.floor((left % 86_400) / 3600),
-    minutes: Math.floor((left % 3600) / 60),
-    seconds: left % 60
-  }
-}
-
-const day = new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' })
-
-function dayTime(date: Date): string {
+/** "00:00 UTC" */
+function utcTime(date: Date): string {
   const hours = String(date.getUTCHours()).padStart(2, '0')
   const minutes = String(date.getUTCMinutes()).padStart(2, '0')
-  return `${day.format(date)}, ${hours}:${minutes}`
+  return `${hours}:${minutes} UTC`
 }
 
-/** "Dec 1, 16:00 UTC" */
-export function utcMoment(date: Date): string {
-  return `${dayTime(date)} UTC`
+/** "December 23, 00:00 UTC" */
+export function longMoment(date: Date): string {
+  return `${longDay(date)}, ${utcTime(date)}`
 }
 
-/** "Dec 1, 16:00 – Dec 15, 16:00 UTC" */
-export function roundSpan(round: Round): string {
-  return `${dayTime(round.start)} – ${utcMoment(round.end)}`
+/** "Win up to 0.25 ZEC. The best three letters share 0.5 ZEC." */
+export function prizeLine(): string {
+  return `Win up to ${PRIZES[0].amount} ZEC. The best three letters share ${ROUND_POOL} ZEC.`
+}
+
+/** The hero's last sentence: when the round closes, or when letters open */
+export function roundLine(state: ProgramState): string {
+  switch (state.phase) {
+    case 'unscheduled':
+      return 'Round dates are coming soon.'
+    case 'upcoming':
+      return `Round ${state.round.number} opens ${longMoment(state.round.start)}.`
+    case 'live':
+      return `Round ${state.round.number} closes ${longMoment(state.round.end)}.`
+    case 'over':
+      return `The trial ended ${longMoment(state.round.end)}.`
+  }
+}
+
+/** "Round 1 runs December 9 to December 23. Round 2 runs … Both change over at 00:00 UTC." */
+export function scheduleLine(rounds: readonly Round[]): string {
+  if (rounds.length === 0) return 'Round dates are coming soon.'
+  const runs = rounds.map(
+    round => `Round ${round.number} runs ${longDay(round.start)} to ${longDay(round.end)}.`
+  )
+  const time = utcTime(rounds[0].start)
+  const changeover =
+    rounds.length === 1
+      ? `It opens and closes at ${time}.`
+      : `${rounds.length === 2 ? 'Both' : 'They'} change over at ${time}.`
+  return [...runs, changeover].join(' ')
+}
+
+/** The postmark on a sent letter: "Round 1", "Dec 9", "to 23" (or "to Jan 6" across months) */
+export function postmark(round: Round): [string, string, string] {
+  const sameMonth = round.start.getUTCMonth() === round.end.getUTCMonth()
+  return [
+    `Round ${round.number}`,
+    shortDayFormat.format(round.start),
+    `to ${sameMonth ? round.end.getUTCDate() : shortDayFormat.format(round.end)}`
+  ]
+}
+
+/** Where a round's public review stands */
+export type ReviewPhase = 'upcoming' | 'open' | 'in-review' | 'posted' | 'paid'
+
+export function reviewPhase(round: Round, review: RoundReview | undefined, now: Date): ReviewPhase {
+  if (now < round.start) return 'upcoming'
+  if (now < round.end) return 'open'
+  if (!review) return 'in-review'
+  return review.winners.length > 0 && review.winners.every(winner => winner.paid !== null)
+    ? 'paid'
+    : 'posted'
+}
+
+export const REVIEW_TAGS: Record<ReviewPhase, string> = {
+  upcoming: 'Not started',
+  open: 'To be held',
+  'in-review': 'In review',
+  posted: 'Posted',
+  paid: 'Paid'
+}
+
+/** The line under a round's review card */
+export function reviewNote(round: Round, review: RoundReview | undefined, now: Date): string {
+  const phase = reviewPhase(round, review, now)
+  if (phase === 'upcoming') {
+    return `Round ${round.number} runs ${longDay(round.start)} to ${longDay(round.end)}. Letters sent then count toward it.`
+  }
+  if (phase === 'open') {
+    return `Round ${round.number} closes ${longMoment(round.end)}. After that, we’ll post our public review of all feedback here, along with the winners.`
+  }
+  if (phase === 'paid') return 'All three prizes are paid. Thank you to everyone who wrote to us.'
+  if (review === undefined) {
+    return `Round ${round.number} closed ${longMoment(round.end)}. We’re reading every letter now, and will post our review and the winners here.`
+  }
+  const payout = new Date(Date.parse(review.posted) + OBJECTION_HOURS * 3_600_000)
+  return now < payout
+    ? `Objections are open until ${longMoment(payout)}. Then we send the ZEC to the winners’ addresses.`
+    : 'The objection period is over. The ZEC is on its way to the winners.'
 }
 
 /** "Dec 27" from '2026-12-27' */
 export function payoutDay(paid: string): string {
-  return day.format(new Date(`${paid}T00:00:00Z`))
-}
-
-/** The line under the chat button, saying when feedback counts; none while a round is open. */
-export function submitNote(state: ProgramState): string | null {
-  switch (state.phase) {
-    case 'unscheduled':
-      return 'Feedback starts counting when Round 1 opens.'
-    case 'upcoming':
-      return `Feedback starts counting when Round 1 opens on ${utcMoment(state.round.start)}.`
-    case 'live':
-      return null
-    case 'over':
-      return 'The trial has ended, so new feedback no longer counts toward a round.'
-  }
+  return shortDayFormat.format(new Date(`${paid}T00:00:00Z`))
 }

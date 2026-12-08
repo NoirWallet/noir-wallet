@@ -4,6 +4,7 @@ import { test } from 'node:test'
 import {
   CAMPAIGN,
   CHANGELOG,
+  FEEDBACK_REVIEW,
   FEEDBACK_REWARDS,
   HOME,
   SEO_PAGES,
@@ -46,6 +47,7 @@ test('each page is written to the file served at its path', () => {
     'index.html',
     'campaign.html',
     'feedback-rewards.html',
+    'feedback-rewards/review.html',
     'changelog.html',
     'BN254Monitor.html'
   ])
@@ -117,6 +119,7 @@ test('the dev server picks the page by path and falls back to the home page', ()
   assert.equal(seoPageFor('/campaign'), CAMPAIGN)
   assert.equal(seoPageFor('/campaign/?utm_source=x#prizes'), CAMPAIGN)
   assert.equal(seoPageFor('/feedback-rewards'), FEEDBACK_REWARDS)
+  assert.equal(seoPageFor('/feedback-rewards/review/'), FEEDBACK_REVIEW)
   assert.equal(seoPageFor('/changelog/#v2.1.3'), CHANGELOG)
   assert.equal(seoPageFor('/frost'), HOME)
 })

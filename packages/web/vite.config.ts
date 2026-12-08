@@ -135,7 +135,8 @@ export default defineConfig({
     port: 5001,
     strictPort: false,
     proxy: {
-      '/api/frost-signups': 'http://127.0.0.1:8788'
+      '/api/frost-signups': 'http://127.0.0.1:8788',
+      '/api/feedback': 'http://127.0.0.1:8788'
     }
   }
 })

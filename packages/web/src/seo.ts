@@ -58,9 +58,18 @@ export const FEEDBACK_REWARDS: SeoPage = {
   path: '/feedback-rewards',
   title: 'Community Feedback Rewards · Noir Wallet',
   description:
-    'Report bugs, share ideas, and help shape the future of private finance with Noir Wallet. Earn points and compete for ZEC rewards.',
-  heading: 'Make Noir Better. Earn ZEC.',
-  // Nothing links here until the first round is scheduled (FIRST_ROUND_START)
+    'Tell Noir Wallet what feels confusing, slow or missing. Each round, the three most useful letters share 0.5 ZEC.',
+  heading: 'Tell us what we can improve',
+  // Nothing links here until the program is announced
+  listed: false
+}
+
+export const FEEDBACK_REVIEW: SeoPage = {
+  path: '/feedback-rewards/review',
+  title: 'Public Review · Community Feedback Rewards · Noir Wallet',
+  description:
+    'Noir Wallet’s public review of each feedback round: what we heard, the three winning letters and their ZEC payouts.',
+  heading: 'Public review',
   listed: false
 }
 
@@ -82,7 +91,14 @@ export const PRIVACY: SeoPage = {
   listed: true
 }
 
-export const SEO_PAGES: readonly SeoPage[] = [HOME, CAMPAIGN, FEEDBACK_REWARDS, CHANGELOG, PRIVACY]
+export const SEO_PAGES: readonly SeoPage[] = [
+  HOME,
+  CAMPAIGN,
+  FEEDBACK_REWARDS,
+  FEEDBACK_REVIEW,
+  CHANGELOG,
+  PRIVACY
+]
 
 /** What a build needs to know about where it is served */
 export interface SeoBuild {
@@ -96,7 +112,10 @@ export function pageUrl(page: SeoPage): string {
   return `${SITE_URL}${page.path === '/' ? '/' : page.path}`
 }
 
-/** The HTML file the build writes for a page. Cloudflare Pages serves campaign.html at /campaign. */
+/**
+ * The HTML file the build writes for a page. Cloudflare Pages serves campaign.html at /campaign,
+ * and feedback-rewards/review.html at /feedback-rewards/review.
+ */
 export function htmlFile(page: SeoPage): string {
   return page.path === '/' ? 'index.html' : `${page.path.slice(1)}.html`
 }

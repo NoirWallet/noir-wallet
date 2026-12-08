@@ -1,5 +1,13 @@
 import { DurableObject } from 'cloudflare:workers'
 import { handleSignupRequest } from './api'
+import {
+  FEEDBACK_PATH,
+  handleFeedbackRequest,
+  scheduleFrom,
+  type FeedbackSettings,
+  type LetterEntry
+} from './feedback-api'
+import { FeedbackStore } from './feedback-store'
 import { SignupStore } from './signup-store'
 import { readMailSettings, type MailSecrets } from './signup-mail'
 import { ensureMailAlarm, runSignupMailAlarm, scheduleNextMail } from './mail-delivery'
@@ -7,8 +15,18 @@ import { sendGmail } from './gmail-smtp'
 
 interface Env extends MailSecrets {
   FROST_VOTES: DurableObjectNamespace<FrostVotes>
+  FEEDBACK_LETTERS: DurableObjectNamespace<FeedbackLetters>
   ALLOWED_ORIGINS: string
   MAIL_MODE?: string
+  /** The feedback program's rounds (feedback-api.ts); the site's feedbackProgram.ts matches them */
+  FEEDBACK_FIRST_ROUND_START?: string
+  FEEDBACK_ROUND_DAYS?: string
+  FEEDBACK_ROUND_COUNT?: string
+  /** The bearer token for /api/feedback/export, at least 32 characters; the export is off without it */
+  FEEDBACK_EXPORT_TOKEN?: string
+  /** Cloudflare Turnstile on the feedback form, on when both are set */
+  TURNSTILE_SITE_KEY?: string
+  TURNSTILE_SECRET?: string
 }
 
 // Preserve the deployed class and binding names while using a separate object for signups.
@@ -57,14 +75,68 @@ export class FrostVotes extends DurableObject<Env> {
   }
 }
 
+/** The feedback program's letters (feedback-api.ts), one object for all of them */
+export class FeedbackLetters extends DurableObject<Env> {
+  private readonly letters: FeedbackStore
+
+  constructor(ctx: DurableObjectState, env: Env) {
+    super(ctx, env)
+    this.letters = new FeedbackStore(ctx.storage.sql, callback =>
+      ctx.storage.transactionSync(callback)
+    )
+  }
+
+  submit(entry: LetterEntry, round: number, ip: string, now: number) {
+    return this.letters.submit(entry, round, ip, now)
+  }
+
+  list(round: number | null) {
+    return this.letters.letters(round)
+  }
+}
+
+function allowedOrigins(env: Env): string[] {
+  return env.ALLOWED_ORIGINS.split(',').map(value => value.trim())
+}
+
+function feedbackSettings(env: Env): FeedbackSettings {
+  const token = env.FEEDBACK_EXPORT_TOKEN?.trim() ?? ''
+  const siteKey = env.TURNSTILE_SITE_KEY?.trim() ?? ''
+  const secret = env.TURNSTILE_SECRET?.trim() ?? ''
+  return {
+    allowedOrigins: allowedOrigins(env),
+    schedule: scheduleFrom(
+      env.FEEDBACK_FIRST_ROUND_START,
+      env.FEEDBACK_ROUND_DAYS,
+      env.FEEDBACK_ROUND_COUNT
+    ),
+    exportToken: token.length >= 32 ? token : null,
+    turnstile: siteKey && secret ? { siteKey, secret } : null
+  }
+}
+
 export default {
   fetch(request, env): Promise<Response> {
+    const { pathname } = new URL(request.url)
+    if (pathname === FEEDBACK_PATH || pathname.startsWith(`${FEEDBACK_PATH}/`)) {
+      let settings: FeedbackSettings
+      try {
+        settings = feedbackSettings(env)
+      } catch {
+        return Promise.resolve(Response.json({ error: 'FEEDBACK_UNAVAILABLE' }, { status: 503 }))
+      }
+      const stub = env.FEEDBACK_LETTERS.get(env.FEEDBACK_LETTERS.idFromName('feedback-letters-v1'))
+      return handleFeedbackRequest(
+        request,
+        {
+          submit: (entry, round, ip, now) => stub.submit(entry, round, ip, now),
+          letters: round => stub.list(round)
+        },
+        settings
+      )
+    }
     const id = env.FROST_VOTES.idFromName('frost-early-signup-v1')
     const signups = env.FROST_VOTES.get(id)
-    return handleSignupRequest(
-      request,
-      signups,
-      env.ALLOWED_ORIGINS.split(',').map(value => value.trim())
-    )
+    return handleSignupRequest(request, signups, allowedOrigins(env))
   }
 } satisfies ExportedHandler<Env>
