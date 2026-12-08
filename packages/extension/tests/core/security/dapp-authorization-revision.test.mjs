@@ -500,8 +500,7 @@ test('Dashboard hides saved Zcash accounts while the active account only enables
   await verifyZcashAvailable()
 })
 
-async function verifySavedDashboardSelection(kind) {
-  const site = 'https://noirdevelop.refburrow.top'
+async function verifySavedZcashSelection(site, kind, retainsSiteBinding) {
   const chainId = 'bip122:00040fe8ec8471911baa1db1266ea15d'
   const second = { walletId: account.walletId, accountId: 'account-2' }
   const { manager } = managerFixture()
@@ -534,7 +533,13 @@ async function verifySavedDashboardSelection(kind) {
   state.currentAccountId = second.accountId
   await handler.notifyAccountsChanged({ transparent: 't-second', shielded: 'zs-second' })
   assert.deepEqual(notifications, ['zs-second'])
-  assert.equal((await handler.getSilentAccounts(site))?.shielded, 'zs-second')
+  const connection = await handler.getSilentAccounts(site)
+  assert.equal(connection?.shielded, 'zs-second')
+  assert.deepEqual(
+    connection.accounts.map(item => item.accountId),
+    [second.accountId, account.accountId]
+  )
+  assert.deepEqual(await handler.getSessionAccounts(site), ['zs-second', 'zs-first'])
   assert.equal(await isCurrent(account), false)
   assert.equal(await isCurrent(second), true)
   assert.deepEqual(await handler.handleRequest({ method: 'zcash_getAddresses', origin: site }), {
@@ -543,16 +548,25 @@ async function verifySavedDashboardSelection(kind) {
   })
 
   await saveSelection([account])
-  assert.equal(await handler.getSilentAccounts(site), null)
-  assert.deepEqual(await handler.getSessionAccounts(site), [])
+  await handler.notifyAccountsChanged({ transparent: 't-second', shielded: 'zs-second' })
+  assert.equal(notifications.at(-1), retainsSiteBinding ? 'zs-first' : null)
+  assert.equal(
+    (await handler.getSilentAccounts(site))?.shielded,
+    retainsSiteBinding ? 'zs-first' : undefined
+  )
+  assert.deepEqual(await handler.getSessionAccounts(site), retainsSiteBinding ? ['zs-first'] : [])
   assert.deepEqual(await manager.getAuthorizedAccounts(site), [account])
   state.currentAccountId = account.accountId
   assert.equal((await handler.getSilentAccounts(site))?.shielded, 'zs-first')
 }
 
-test('saved Dashboard sessions follow the active Zcash account within the approved selection', async t => {
-  for (const kind of ['legacy', 'CAIP-25']) {
-    await t.test(kind, () => verifySavedDashboardSelection(kind))
+test('Zcash account changes follow the active account only within each approved selection', async t => {
+  for (const site of ['https://noirdevelop.refburrow.top', 'https://noirwallet.github.io']) {
+    for (const kind of ['legacy', 'CAIP-25']) {
+      await t.test(`${site} ${kind}`, () =>
+        verifySavedZcashSelection(site, kind, site === 'https://noirwallet.github.io')
+      )
+    }
   }
 })
 
@@ -605,8 +619,8 @@ test('Zcash balance reads retain the site binding and recheck it after account r
         releaseResolution = resolve
       })
       const resolveBalances = handler.resolveAccountBalances.bind(handler)
-      handler.resolveAccountBalances = async site => {
-        const accounts = await resolveBalances(site)
+      handler.resolveAccountBalances = async (...args) => {
+        const accounts = await resolveBalances(...args)
         signalResolved()
         await hold
         return accounts
