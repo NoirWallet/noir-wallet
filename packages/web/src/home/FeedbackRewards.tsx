@@ -134,35 +134,18 @@ export default function FeedbackRewards() {
     <>
       <SiteHeader base="/" />
       <main className="fr">
+        {/* Kept short, so the letter shows in the first screen */}
         <section className="fr-hero" aria-labelledby="fr-title">
           <div className="wrap-n">
-            <p className="eyebrow" data-reveal="up">
-              Community Feedback Rewards
-            </p>
-            <h1 id="fr-title" data-reveal="up">
-              Tell Us What We Can Improve
-            </h1>
-            <p className="fr-prize" data-reveal="up">
-              <img src={COIN} alt="" width={40} height={40} />
-              <span>
-                Win up to <b>{PRIZES[0].amount} ZEC</b>. The best three letters share{' '}
-                <b>{ROUND_POOL} ZEC</b>.
-              </span>
-            </p>
-            <p className="fr-lede" data-reveal="up">
-              Our goal is to be the best privacy wallet on the market, and that starts with your
-              experience. Write to us about anything that feels confusing, slow or missing.{' '}
-              {roundLine(state)}
-            </p>
-            <div className="cta-row" data-reveal="up">
-              <button type="button" className="btn" onClick={toLetter}>
-                <Icon name="arrow" />
-                Write a Letter
-              </button>
-              <button type="button" className="btn btn-ghost" onClick={openReview}>
+            <h1 id="fr-title">Tell Us What We Can Improve</h1>
+            <p className="fr-lede">
+              Write to us about anything that feels confusing, slow or missing. The best three
+              letters share <b>{ROUND_POOL} ZEC</b>. {roundLine(state)}{' '}
+              <button type="button" className="fr-link fr-hero-review" onClick={openReview}>
                 Public Review
+                <Icon name="arrow" />
               </button>
-            </div>
+            </p>
           </div>
         </section>
 

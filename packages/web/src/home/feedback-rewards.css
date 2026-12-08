@@ -29,11 +29,12 @@
   color: var(--mute-2);
 }
 
-/* ---------- Hero: over a still version of the home page's dot grid ---------- */
+/* ---------- Hero: a title and one paragraph, kept short so the letter shows in the first
+   screen, over a still version of the home page's dot grid ---------- */
 .fr-hero {
   position: relative;
   isolation: isolate;
-  padding: clamp(48px, 6vw, 88px) 0 0;
+  padding: clamp(28px, 3.4vw, 48px) 0 0;
   overflow: hidden;
 }
 .fr-hero::before {
@@ -59,52 +60,36 @@
   pointer-events: none;
 }
 .fr-hero h1 {
-  max-width: 860px;
-  margin-top: 14px;
-  font-size: clamp(40px, 4vw, 60px);
+  font-size: clamp(30px, 3.05vw, 46px);
   font-weight: 700;
-  line-height: 1.14;
-  letter-spacing: -0.015em;
-}
-.fr-prize {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  margin-top: 22px;
-  font-size: clamp(17px, 1.5vw, 20px);
-  font-weight: 500;
-  line-height: 1.4;
-}
-.fr-prize img {
-  flex: none;
-  width: 40px;
-  height: 40px;
-  filter: drop-shadow(0 6px 12px rgb(0 0 0 / 0.5));
-}
-.fr-prize b {
-  font-weight: 700;
-  color: var(--gold);
+  line-height: 1.2;
+  letter-spacing: -0.01em;
 }
 .fr-lede {
-  max-width: 640px;
-  margin-top: 16px;
-  font-size: 18px;
+  max-width: 760px;
+  margin-top: 10px;
+  font-size: clamp(15px, 1.25vw, 17px);
   font-weight: 300;
-  line-height: 1.55;
+  line-height: 1.6;
   color: #d9d9d9;
 }
-.fr-hero .cta-row {
-  margin-top: 30px;
+.fr-lede b {
+  font-weight: 600;
+  color: var(--gold);
 }
-.fr-hero .cta-row .btn {
-  min-width: 177px;
-  min-height: 44px;
-  font-size: 16px;
+/* Public Review, at the end of the paragraph */
+.fr-link.fr-hero-review {
+  display: inline-flex;
+  margin: 0 0 0 4px;
+  font-size: inherit;
+  font-weight: 400;
+  white-space: nowrap;
+  vertical-align: baseline;
 }
 
 /* ---------- The letter ---------- */
 .fr-letter-sec {
-  padding-top: clamp(40px, 4.4vw, 64px);
+  padding-top: clamp(20px, 2.2vw, 32px);
 }
 .fr-letter {
   position: relative;
@@ -817,12 +802,6 @@
   }
 }
 @media (max-width: 759px) {
-  .fr-prize {
-    align-items: flex-start;
-  }
-  .fr-hero .cta-row .btn {
-    flex: 1 1 100%;
-  }
   .fr-prizes {
     align-self: stretch;
     gap: 8px;
