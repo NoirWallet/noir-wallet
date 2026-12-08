@@ -101,7 +101,7 @@ import {
   flushWalletStore
 } from '@/store/wallet-store'
 import { transactionRecorder } from './transaction-recorder'
-import { useAccountDataStore } from '@/store/account-data-store'
+import { useAccountDataStore, waitForAccountDataHydration } from '@/store/account-data-store'
 import {
   syncScheduler,
   SYNC_KEEPALIVE_ALARM,
@@ -2651,7 +2651,7 @@ async function requestPeriodicBalanceSync(
 ): Promise<'scheduled' | 'idle' | 'skipped' | 'probe-failed'> {
   if (homeSignal?.aborted || syncScheduler.isRunning() || syncScheduler.isTxPaused())
     return 'skipped'
-  await Promise.all([rehydrateWalletStore(), useAccountDataStore.persist.rehydrate()])
+  await Promise.all([rehydrateWalletStore(), waitForAccountDataHydration()])
   const { currentWalletId, currentNetwork, currentAccountId } = useWalletStore.getState()
   if (!currentWalletId || homeSignal?.aborted) return 'skipped'
   const currentAccount = currentAccountId
@@ -3729,11 +3729,6 @@ const handleRuntimeMessage: Parameters<typeof chrome.runtime.onMessage.addListen
   } catch {
     sendResponse({ error: 'Invalid or unsupported runtime message' })
     return true
-  }
-
-  if (message.type === 'SYNC_PROGRESS') {
-    syncScheduler.applySyncProgressMessage(message)
-    return false
   }
 
   if (message.type === 'WORKER_LOG') {
@@ -6199,14 +6194,9 @@ const handleRuntimeMessage: Parameters<typeof chrome.runtime.onMessage.addListen
           walletId: message.walletId,
           accountId: message.accountId
         })
+        await waitForAccountDataHydration()
         await switchActiveAccountPersistently(message.walletId, message.accountId)
         const assertCurrent = captureAccountSwitchCompletion(message.walletId, message.accountId)
-        if (!backgroundZcashWalletRuntime.isLocked()) {
-          await backgroundZcashWalletRuntime.ensureWalletCoreAccount(
-            message.walletId,
-            message.accountId
-          )
-        }
         assertCurrent()
         syncScheduler.onAccountSwitched(message.walletId)
         await handleAccountSwitched()
@@ -6255,10 +6245,11 @@ const handleRuntimeMessage: Parameters<typeof chrome.runtime.onMessage.addListen
   }
 
   if (message.type === 'GET_SYNC_STATE') {
-    const { currentWalletId, currentAccountId } = useWalletStore.getState()
-    const wid = message.walletId || currentWalletId
-    const aid = message.accountId || currentAccountId
-    sendResponse(syncScheduler.getSyncState(wid, aid))
+    void Promise.all([runtimeNetworkReady, waitForHydration(), waitForAccountDataHydration()])
+      .then(([network]) => {
+        sendResponse(syncScheduler.getSyncState(message.walletId, message.accountId, network))
+      })
+      .catch(() => sendResponse({ error: 'Unable to read Zcash sync state' }))
     return true
   }
 
@@ -6859,7 +6850,10 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   if (isRuntimeRecord(message) && handleEvmWalletChoiceMessage(message, sender, sendResponse)) {
     return true
   }
-  if (isRuntimeRecord(message) && message.type === 'GET_WALLET_SESSION_STATE') {
+  if (
+    isRuntimeRecord(message) &&
+    (message.type === 'GET_WALLET_SESSION_STATE' || message.type === 'GET_SYNC_STATE')
+  ) {
     return handleRuntimeMessage(message, sender, sendResponse)
   }
   if (
@@ -7743,7 +7737,7 @@ async function handleSwitchWalletAccount(walletId: string, accountId: string) {
       : await syncScheduler.waitForActiveSyncIdle(30_000)
     if (!syncIdle) throw new Error('Wallet sync did not stop before account switch')
 
-    await rehydrateWalletStore()
+    await Promise.all([rehydrateWalletStore(), waitForAccountDataHydration()])
     await backgroundZcashWalletRuntime.initialize()
     if (!(await credentialSession.hasUnlockSession()) || walletLockCleanupPending) {
       if (!backgroundZcashWalletRuntime.isLocked()) await backgroundZcashWalletRuntime.lock()
@@ -7759,27 +7753,19 @@ async function handleSwitchWalletAccount(walletId: string, accountId: string) {
         return { selectionStatus: selection.status, generationId: selection.generationId }
       })
     }
-    const restoreFromSession = backgroundZcashWalletRuntime.getSessionPassword() === null
-    // Restore the selected credential without requiring a Zcash binding for
-    // the previous account. Hardware credentials have no software capsule.
+    const walletState = useWalletStore.getState()
+    const account = walletState.getAccount(walletId, accountId)
     if (
-      restoreFromSession &&
+      account &&
+      isAccountNetworkEnabled(account, walletState.currentNetwork, 'zcash') &&
       !isZcashHardwareKeySource(wallet.keySource) &&
-      !(await credentialSession.bindZcashCredential(walletId))
+      backgroundZcashWalletRuntime.needsSyncCredential(walletId)
     ) {
-      await backgroundZcashWalletRuntime.lock().catch(() => {})
-      throw new Error('Wallet credential is not available in the active session')
+      await credentialSession.getCredentialBinding(walletId)
     }
     const selection = await switchActiveAccountPersistently(walletId, accountId)
     const assertCurrent = captureAccountSwitchCompletion(walletId, accountId)
     pendingRequestsManager.cancelExceptContext(walletId, accountId)
-    if (restoreFromSession) {
-      if (!(await backgroundZcashWalletRuntime.restoreFromCredentialSession(walletId, accountId))) {
-        throw new Error('Wallet credential session could not restore the selected account')
-      }
-    } else {
-      await backgroundZcashWalletRuntime.ensureWalletCoreAccount(walletId, accountId)
-    }
     assertCurrent()
     syncScheduler.onAccountSwitched(walletId)
     await handleAccountSwitched()

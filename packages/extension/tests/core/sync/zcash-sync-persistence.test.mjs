@@ -605,9 +605,13 @@ test('does not manufacture a base snapshot for an existing unanchored journal', 
 })
 
 test('returns partial for pending settlement after durable scan completion', async () => {
-  const { state, run } = createSync({ snapshot: true, completeWithPendingBalance: true })
+  const { state, run, progressUpdates } = createSync({
+    snapshot: true,
+    completeWithPendingBalance: true
+  })
   const result = await run()
 
   assert.equal(result.status, 'partial')
   assert.equal(state.job.status, 'completed')
+  assert.equal(progressUpdates.at(-1).syncProgress, 99)
 })

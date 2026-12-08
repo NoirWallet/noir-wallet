@@ -180,7 +180,6 @@ const WORKER_LIMITS: CopyLimits = {
 const isBoolean: RuntimeFieldValidator = value => typeof value === 'boolean'
 const isFiniteNumber: RuntimeFieldValidator = value =>
   typeof value === 'number' && Number.isFinite(value)
-const isNullableNumber: RuntimeFieldValidator = value => value === null || isFiniteNumber(value)
 const isShortString: RuntimeFieldValidator = value =>
   typeof value === 'string' && value.length > 0 && value.length <= 4_096
 const isWalletBackupVerification: RuntimeFieldValidator = value => {
@@ -431,20 +430,6 @@ const TRUSTED_RUNTIME_SCHEMAS: Readonly<Record<string, RuntimeMessageSchema>> = 
       channel: isBalanceChannel,
       epoch: value => isFiniteNumber(value) && Number(value) >= 0,
       revision: isPositiveSafeInteger
-    }
-  },
-  SYNC_PROGRESS: {
-    optional: {
-      network: isNetworkMode,
-      walletId: isShortString,
-      accountId: isShortString,
-      isSyncing: isBoolean,
-      syncProgress: isFiniteNumber,
-      currentHeight: isFiniteNumber,
-      latestHeight: isFiniteNumber,
-      balance: isRecord,
-      etaMs: isNullableNumber,
-      syncReason: isNullableShortString
     }
   },
   WORKER_LOG: {
@@ -1121,7 +1106,6 @@ const TRUSTED_RUNTIME_SCHEMAS: Readonly<Record<string, RuntimeMessageSchema>> = 
 const TRUSTED_RUNTIME_CONTEXTS: Readonly<Record<string, readonly OwnExtensionSenderContext[]>> =
   Object.freeze({
     PORTFOLIO_UPDATED: ['service-worker'],
-    SYNC_PROGRESS: ['extension-page'],
     WORKER_LOG: ['offscreen-document'],
     FORWARD_WALLET_LOG: ['offscreen-document'],
     APPEND_DIAGNOSTIC_LOG: ['extension-page', 'offscreen-document'],

@@ -20,6 +20,7 @@ import { isAccountNetworkEnabled } from '@/core/wallet/account-network-selection
 
 export type SyncStateSnapshot = {
   network?: Network
+  syncEnabled?: boolean
   isSyncing: boolean
   syncProgress: number
   currentHeight?: number
@@ -44,19 +45,22 @@ function sleep(ms: number): Promise<void> {
   return new Promise(resolve => setTimeout(resolve, ms))
 }
 
-function isZcashSyncEnabled(walletId: string, accountId?: string | null): boolean {
+function isZcashSyncEnabled(
+  walletId: string,
+  accountId?: string | null,
+  network?: Network
+): boolean {
   const state = useWalletStore.getState()
   const wallet = state.getWallet(walletId)
   const account = accountId
     ? wallet?.accounts.find(candidate => candidate.id === accountId)
     : wallet?.accounts[0]
-  return !!account && isAccountNetworkEnabled(account, state.currentNetwork, 'zcash')
+  return !!account && isAccountNetworkEnabled(account, network ?? state.currentNetwork, 'zcash')
 }
 
 export class SyncScheduler {
   onPassiveSyncOutcome?: (status: SyncOutcome['status'], network: Network, walletId: string) => void
   onRoutineYielded?: () => void
-  private syncStates = new Map<string, SyncStateSnapshot>()
   private syncAbortFlags = new Map<string, boolean>()
   private syncAbortControllers = new Map<string, AbortController>()
   private cancelledPreflightWalletIds = new Set<string>()
@@ -90,14 +94,6 @@ export class SyncScheduler {
   constructor() {
     backgroundZcashWalletRuntime.onSyncRequested = () => this.onRequestSync()
     backgroundZcashWalletRuntime.onSyncAbortRequested = walletId => this.abortSync(walletId)
-    backgroundZcashWalletRuntime.onSyncProgress = data => {
-      const key = getWalletSyncKey(data.walletId)
-      const { balance: _balance, ...syncData } = data
-      this.syncStates.set(key, {
-        ...(this.syncStates.get(key) || { isSyncing: false, syncProgress: 0 }),
-        ...syncData
-      })
-    }
   }
 
   isRunning(): boolean {
@@ -109,12 +105,21 @@ export class SyncScheduler {
     return this.foregroundWalletId || currentWalletId
   }
 
-  getSyncState(walletId?: string, accountId?: string): SyncStateSnapshot {
+  getSyncState(
+    walletId?: string,
+    accountId?: string,
+    network = backgroundZcashWalletRuntime.getNetwork()
+  ): SyncStateSnapshot {
     const { currentWalletId, currentAccountId } = useWalletStore.getState()
     const targetWalletId = walletId ?? currentWalletId
     const targetAccountId = accountId ?? currentAccountId
-    if (targetWalletId && targetAccountId && !isZcashSyncEnabled(targetWalletId, targetAccountId)) {
+    if (
+      targetWalletId &&
+      targetAccountId &&
+      !isZcashSyncEnabled(targetWalletId, targetAccountId, network)
+    ) {
       return {
+        syncEnabled: false,
         isSyncing: false,
         syncProgress: 0,
         currentHeight: 0,
@@ -122,26 +127,23 @@ export class SyncScheduler {
         latestHeight: 0,
         etaMs: null,
         syncReason: null,
-        network: backgroundZcashWalletRuntime.getNetwork(),
+        network,
         walletId: targetWalletId,
         accountId: targetAccountId
       }
     }
-    const key = getWalletSyncKey(targetWalletId ?? undefined)
-    const network = backgroundZcashWalletRuntime.getNetwork()
-    const stored = targetWalletId
+    const cached = targetWalletId
       ? useAccountDataStore.getState().getWalletSyncState(network, targetWalletId)
       : undefined
-    const cached = this.syncStates.get(key) ?? stored
     return {
       isSyncing: cached?.isSyncing ?? false,
       network,
       syncProgress: cached?.syncProgress ?? 0,
       currentHeight: cached?.currentHeight ?? 0,
-      lastPersistedHeight: stored?.lastPersistedHeight ?? null,
+      lastPersistedHeight: cached?.lastPersistedHeight ?? null,
       latestHeight: cached?.latestHeight ?? 0,
       etaMs: cached?.etaMs ?? null,
-      syncReason: stored?.syncReason ?? null,
+      syncReason: cached?.syncReason ?? null,
       transactionHistoryRefreshFailed:
         targetWalletId && targetAccountId
           ? backgroundZcashWalletRuntime.hasTransactionHistoryRefreshFailure(
@@ -159,22 +161,6 @@ export class SyncScheduler {
           }
         : {})
     }
-  }
-
-  applySyncProgressMessage(message: Partial<SyncStateSnapshot> & { walletId?: string }): void {
-    if (message.network !== backgroundZcashWalletRuntime.getNetwork()) return
-    const key = getWalletSyncKey(message.walletId)
-    const current = this.syncStates.get(key) || { isSyncing: false, syncProgress: 0 }
-    this.syncStates.set(key, {
-      ...current,
-      ...(message.isSyncing !== undefined ? { isSyncing: message.isSyncing } : {}),
-      ...(message.syncProgress !== undefined ? { syncProgress: message.syncProgress } : {}),
-      ...(message.currentHeight !== undefined ? { currentHeight: message.currentHeight } : {}),
-      ...(message.latestHeight !== undefined ? { latestHeight: message.latestHeight } : {}),
-      ...(message.walletId !== undefined ? { walletId: message.walletId } : {}),
-      ...(message.accountId !== undefined ? { accountId: message.accountId } : {}),
-      ...(message.etaMs !== undefined ? { etaMs: message.etaMs } : {})
-    })
   }
 
   abortSync(walletId?: string): void {
@@ -577,12 +563,6 @@ export class SyncScheduler {
 
     backgroundZcashWalletRuntime.finishSyncPreflight(walletId)
     this.preflightWalletIds.delete(walletId)
-    this.syncStates.set(getWalletSyncKey(walletId), {
-      ...(this.syncStates.get(getWalletSyncKey(walletId)) || { syncProgress: 0 }),
-      isSyncing: false,
-      syncProgress: 0,
-      etaMs: null
-    })
     useAccountDataStore.getState().setWalletSyncStateFor(network, walletId, {
       isSyncing: false,
       syncProgress: 0,
@@ -658,20 +638,23 @@ export class SyncScheduler {
           if (!backgroundZcashWalletRuntime.isLocked()) await backgroundZcashWalletRuntime.lock()
           if (!passiveRun) return
         }
-        if (hasUnlockSession && backgroundZcashWalletRuntime.isLocked()) {
-          const { currentWalletId, currentAccountId } = useWalletStore.getState()
-          if (currentWalletId && (await this.blockQuarantinedSync(currentWalletId))) continue
-          const wallet = currentWalletId
-            ? useWalletStore.getState().getWallet(currentWalletId)
-            : null
+        const active = useWalletStore.getState()
+        const credentialWalletId = active.currentWalletId
+        if (
+          hasUnlockSession &&
+          credentialWalletId &&
+          backgroundZcashWalletRuntime.needsSyncCredential(credentialWalletId)
+        ) {
+          if (await this.blockQuarantinedSync(credentialWalletId)) continue
+          if (!hasCurrentScope()) continue
+          const wallet = active.getWallet(credentialWalletId)
           if (
-            !currentWalletId ||
             !wallet ||
             (!isZcashHardwareKeySource(wallet.keySource) &&
-              !(await credentialSession.bindZcashCredential(currentWalletId))) ||
+              !(await credentialSession.bindZcashCredential(credentialWalletId))) ||
             !(await backgroundZcashWalletRuntime.restoreFromCredentialSession(
-              currentWalletId,
-              currentAccountId || undefined
+              credentialWalletId,
+              active.currentAccountId || undefined
             ))
           ) {
             logger.error('Sync: failed to restore the credential session')
@@ -918,7 +901,6 @@ export class SyncScheduler {
         walletId,
         accountId,
         {
-          force: true,
           priority: passive ? 'background' : 'foreground',
           waitForTipAdvance: pendingOnChainTx || transaction,
           settlementHeight,

@@ -48,7 +48,8 @@ function createSchedulerHarness({ storedSyncState } = {}) {
     initialize: async () => {
       initializationCount++
     },
-    isLocked: () => true
+    isLocked: () => true,
+    needsSyncCredential: () => true
   }
   const wallet = { id: 'wallet-a', accounts: [{ id: 'account-a' }] }
   const dependencies = {
@@ -75,7 +76,10 @@ function createSchedulerHarness({ storedSyncState } = {}) {
         getState: () => ({
           getWalletSyncState: () => storedSyncState ?? { syncReason: null },
           getBalance: () => null,
-          setWalletSyncStateFor: (_network, _walletId, state) => syncStates.push(state)
+          setWalletSyncStateFor: (_network, _walletId, state) => {
+            syncStates.push(state)
+            storedSyncState = { ...storedSyncState, ...state }
+          }
         })
       }
     },
@@ -120,13 +124,10 @@ test('returns the persisted checkpoint before the first sync event in a new back
     transactionHistoryRefreshFailed: false
   })
 
-  scheduler.applySyncProgressMessage({
-    network: 'mainnet',
-    walletId: 'wallet-a',
+  Object.assign(storedSyncState, {
     isSyncing: false,
     syncProgress: 100,
     currentHeight: 1000,
-    lastPersistedHeight: 999,
     latestHeight: 1000
   })
   assert.equal(scheduler.getSyncState().currentHeight, 1000)
@@ -319,12 +320,6 @@ test('sync snapshot reads the current background balance for the requested accou
       }
     }
   })
-  scheduler.applySyncProgressMessage({
-    walletId: 'wallet-a',
-    isSyncing: true,
-    balance: { total: '9' }
-  })
-
   assert.equal(scheduler.getSyncState('wallet-a', 'account-a').balance.total, '0')
   assert.equal(scheduler.getSyncState('wallet-a', 'account-b').balance.total, '9')
   assert.equal(scheduler.getSyncState('wallet-b', 'account-a').balance.total, '6')
@@ -334,6 +329,7 @@ test('sync snapshot reads the current background balance for the requested accou
   wallets[0].accounts[0].networkSelections = { mainnet: ['evm'] }
   assert.equal('balance' in scheduler.getSyncState('wallet-a', 'account-a'), false)
   assert.equal(scheduler.getSyncState('wallet-a', 'account-a').isSyncing, false)
+  assert.equal(scheduler.getSyncState('wallet-a', 'account-a').syncEnabled, false)
 
   selected.currentAccountId = null
   assert.equal('balance' in scheduler.getSyncState(), false)
@@ -357,6 +353,7 @@ function createPauseScheduler(overrides = {}) {
     refreshWalletTransactionHistoriesFromWasm: async () => {},
     initialize: async () => {},
     isLocked: () => false,
+    needsSyncCredential: () => false,
     getNetwork: () => 'testnet',
     isWalletSyncing: () => false,
     ...overrides.runtime

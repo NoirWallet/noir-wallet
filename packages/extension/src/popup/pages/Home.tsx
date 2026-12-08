@@ -82,7 +82,11 @@ import {
   resolveSharedSwapPair
 } from '../services/swap-token-selection'
 import { useSwapPreferences } from '@/store/swap-store'
-import { isRetainedV1ZcashOnlyAccount } from '@/core/wallet/account-network-selection'
+import {
+  isAccountNetworkEnabled,
+  isRetainedV1ZcashOnlyAccount
+} from '@/core/wallet/account-network-selection'
+import { WALLET_CONFIG } from '@/config/wallet'
 
 const evmOperationsEnabled = resolveEvmFeatureRuntimePolicy(
   __ENABLED_CHAIN_FEATURE_FLAGS__
@@ -280,7 +284,7 @@ export function Home() {
       : 'Account 1')
   const supportsZcash =
     storageV2Account?.networks.some(network => network.chain.family === 'zcash') ??
-    Boolean(currentAccount)
+    (currentAccount ? isAccountNetworkEnabled(currentAccount, currentNetwork, 'zcash') : false)
   useHomeZcashTipProbe(
     storageV2Account?.active &&
       supportsZcash &&
@@ -659,14 +663,17 @@ export function Home() {
       })
   }
 
-  const showZcashSyncStatus =
-    supportsZcash &&
-    walletMode === 'public' &&
-    !accountContextChanging &&
-    syncReadStatus === 'available'
-  const showInlineSyncProgress = showZcashSyncStatus && isSyncing
+  const showZcashSyncStatus = supportsZcash && walletMode === 'public'
+  const syncIncomplete =
+    syncProgress < 100 &&
+    (syncProgress > 0 ||
+      latestHeight - currentHeight > WALLET_CONFIG.SYNC.SILENT_SYNC_THRESHOLD_BLOCKS)
+  const showInlineSyncProgress =
+    showZcashSyncStatus && (isSyncing || (!syncReason && syncIncomplete))
   const syncIssue = useHomeZcashSyncIssue(
-    showZcashSyncStatus && !isSyncing ? modeScopeKey : null,
+    showZcashSyncStatus && !isSyncing && !accountContextChanging && syncReadStatus === 'available'
+      ? modeScopeKey
+      : null,
     syncReason
   )
   const syncActionPending = syncActionScope === modeScopeKey

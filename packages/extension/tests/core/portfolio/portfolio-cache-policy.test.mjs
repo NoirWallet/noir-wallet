@@ -286,15 +286,19 @@ test('isolates Zcash snapshot reads across account switches and keeps newer push
     const scope = { network, walletId, accountId }
     const { setCurrentAccount } = useWalletStore.getState()
     const read = () => store.retryZcashBalanceRead(network, walletId, accountId)
+    useWalletStore.setState({ wallets: [{ id: walletId, accounts: [{ id: accountId }] }] })
     setCurrentAccount(walletId, accountId)
     const firstReply = replies.length
+    const unwatchSync = store.watchZcashSyncProgress()
     const unwatch = store.watchZcashBalance(network, walletId, accountId)
     try {
       const oldRead = read()
+      await new Promise(resolve => setImmediate(resolve))
       expect(replies).toHaveLength(firstReply + 1)
       setCurrentAccount(walletId, 'other-account')
       setCurrentAccount(walletId, accountId)
       const currentRead = read()
+      await new Promise(resolve => setImmediate(resolve))
       expect(replies).toHaveLength(firstReply + 2)
 
       if (oldReplyFails) {
@@ -306,10 +310,10 @@ test('isolates Zcash snapshot reads across account switches and keeps newer push
       }
 
       const push = oldReplyFails
-        ? { balance: { total: '3' } }
+        ? { accountId, balance: { total: '3' } }
         : { isSyncing: false, currentHeight: 100, lastPersistedHeight: 80 }
       for (const listener of listeners)
-        listener({ type: 'SYNC_PROGRESS', ...scope, ...push }, sender)
+        listener({ type: 'SYNC_PROGRESS', network, walletId, ...push }, sender)
       replies[firstReply + 1].resolve({
         ...scope,
         isSyncing: true,
@@ -340,6 +344,7 @@ test('isolates Zcash snapshot reads across account switches and keeps newer push
       ).toBe(oldReplyFails ? 70 : 80)
 
       const nextRead = read()
+      await new Promise(resolve => setImmediate(resolve))
       expect(replies).toHaveLength(firstReply + 3)
       replies[firstReply + 2].resolve({
         ...scope,
@@ -354,6 +359,7 @@ test('isolates Zcash snapshot reads across account switches and keeps newer push
       ).toBeUndefined()
     } finally {
       unwatch()
+      unwatchSync()
     }
   }
 })

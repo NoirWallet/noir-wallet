@@ -180,7 +180,6 @@ function normalizeSupportedMnemonic(seedPhrase: string): string {
 
 export type SyncBlocksOptions = {
   signal?: AbortSignal
-  force?: boolean
   priority?: 'foreground' | 'background'
   waitForTipAdvance?: boolean
   settlementHeight?: number | null
@@ -398,7 +397,6 @@ export class BackgroundZcashWalletRuntime {
         .catch(() => {})
     }
   })
-  onSyncProgress: ((data: any) => void) | null = null
   onSyncRequested: (() => void) | null = null
   onSyncAbortRequested: ((walletId?: string) => void) | null = null
 
@@ -1201,14 +1199,21 @@ export class BackgroundZcashWalletRuntime {
   }
 
   notifySyncStarting(walletId: string): void {
-    this.advanceWalletRuntimeGeneration(walletId)
     const snapshot = this.accountDataStore.getWalletSyncState(this.network, walletId)
     const currentHeight = snapshot.currentHeight ?? 0
     const latestHeight = snapshot.latestHeight ?? 0
-    if (isNearChainTip(currentHeight, latestHeight)) {
+    if (
+      this.isWalletSyncOperationActive(walletId) ||
+      this.syncPreflightWalletIds.has(walletId) ||
+      (!snapshot.isSyncing &&
+        !snapshot.syncReason &&
+        snapshot.syncProgress === 100 &&
+        isNearChainTip(currentHeight, latestHeight))
+    ) {
       return
     }
 
+    this.advanceWalletRuntimeGeneration(walletId)
     this.syncPreflightWalletIds.add(walletId)
 
     this.updateSyncProgressForWallet(walletId, {
@@ -2523,6 +2528,10 @@ export class BackgroundZcashWalletRuntime {
 
   private hasSessionCredentialFor(walletId: string): boolean {
     return this.sessionCredentialWalletId === walletId
+  }
+
+  needsSyncCredential(walletId: string): boolean {
+    return this.password === null && !this.hasSessionCredentialFor(walletId)
   }
 
   private async restoreHardwareFromCredentialSession(
@@ -4512,7 +4521,6 @@ export class BackgroundZcashWalletRuntime {
     }
 
     const currentSyncState = this.accountDataStore.getWalletSyncState(syncNetwork, syncWalletId)
-    const lastSyncTime = currentSyncState.lastSyncTime || 0
     const startedWithSyncedBalance =
       currentSyncState.latestHeight > 0 &&
       currentSyncState.currentHeight >= currentSyncState.latestHeight
@@ -4534,19 +4542,9 @@ export class BackgroundZcashWalletRuntime {
       setSyncState({ lastPersistedHeight })
     }
 
-    if (currentSyncState.isSyncing) {
-      const stuck = now - lastSyncTime > WALLET_CONFIG.SYNC.MAX_BLOCKING_WAIT_MS
-      if (options?.force || stuck) {
-        if (stuck) {
-          logger.warn('Appears stuck, forcing reset', syncWalletId, syncAccountId)
-        } else {
-          logger.log('Force restart sync', syncWalletId, syncAccountId)
-        }
-        setSyncState({ isSyncing: false })
-      } else {
-        logger.log('Already in progress, skipping', syncWalletId, syncAccountId)
-        return { status: 'skipped' }
-      }
+    if (this.isWalletSyncOperationActive(syncWalletId)) {
+      logger.log('Already in progress, skipping', syncWalletId, syncAccountId)
+      return { status: 'skipped' }
     }
 
     logger.log('Starting sync...', syncWalletId, syncAccountId)
@@ -4572,7 +4570,7 @@ export class BackgroundZcashWalletRuntime {
         if (isCancelled()) return false
         this.updateSyncProgressForWallet(syncWalletId, {
           isSyncing: true,
-          syncProgress: 0,
+          syncProgress: currentSyncState.syncProgress,
           syncReason: null
         })
         try {
@@ -4594,8 +4592,8 @@ export class BackgroundZcashWalletRuntime {
         recoveredJournal = true
         setLastPersistedHeight(fullyScannedHeight)
         this.updateSyncProgressForWallet(syncWalletId, {
-          isSyncing: false,
-          syncProgress: 0,
+          isSyncing: true,
+          syncProgress: currentSyncState.syncProgress,
           currentHeight: fullyScannedHeight,
           syncReason: null
         })
@@ -4778,6 +4776,15 @@ export class BackgroundZcashWalletRuntime {
             try {
               if (isCancelled()) {
                 return finishAborted()
+              }
+              if (!isNearChainTip(fullyScannedHeight, latestHeight)) {
+                this.updateSyncProgressForWallet(syncWalletId, {
+                  isSyncing: true,
+                  syncProgress: currentSyncState.syncProgress,
+                  currentHeight: fullyScannedHeight,
+                  latestHeight,
+                  etaMs: null
+                })
               }
               await clearSyncAbort(syncWalletId!).catch(() => {})
               const replayedCount = await core.replayJournalEntries(syncNetwork, syncWalletId!)
@@ -4967,10 +4974,12 @@ export class BackgroundZcashWalletRuntime {
       }
 
       const isSilentSync =
-        isNearChainTip(fullyScannedHeight, latestHeight) ||
-        (options?.priority === 'background' &&
-          fullyScannedHeight > 0 &&
-          latestHeight - fullyScannedHeight <= WALLET_CONFIG.SYNC.BACKGROUND_SILENT_SYNC_MAX_BLOCKS)
+        !this.accountDataStore.getWalletSyncState(syncNetwork, syncWalletId).isSyncing &&
+        (isNearChainTip(fullyScannedHeight, latestHeight) ||
+          (options?.priority === 'background' &&
+            fullyScannedHeight > 0 &&
+            latestHeight - fullyScannedHeight <=
+              WALLET_CONFIG.SYNC.BACKGROUND_SILENT_SYNC_MAX_BLOCKS))
       const syncTargetHeight = latestHeight
       const initialHeight = fullyScannedHeight || birthdayHeight
       const syncBase = Math.max(fullyScannedHeight, birthdayHeight)
@@ -6083,27 +6092,28 @@ export class BackgroundZcashWalletRuntime {
         shouldKeepJobInterrupted || summaryPendingAtEnd || pendingSettlementUnresolved
           ? 'partial'
           : 'completed'
+      const finalProgress = outcomeStatus === 'completed' ? 100 : 99
 
       logSyncDone(
         syncLogPrefix,
-        `${outcomeStatus === 'completed' ? 'COMPLETED' : 'PARTIAL'} 0%→100% in ${totalMin}min (${totalSec}s) | ${batchCount} batches | scanned ${finalHeight}/${finalTargetHeight}`
+        `${outcomeStatus.toUpperCase()} 0%→${finalProgress}% in ${totalMin}min (${totalSec}s) | ${batchCount} batches | scanned ${finalHeight}/${finalTargetHeight}`
       )
       logger.info(
         `Sync ${outcomeStatus}, will refresh account balances (took ${totalMin}min / ${totalSec}s, ${batchCount} batches, scanned ${finalHeight}/${finalTargetHeight})`,
         syncWalletId,
         syncAccountId
       )
-      setSyncState({ lastSyncTime: Date.now(), syncProgress: 100, etaMs: null })
+      setSyncState({ lastSyncTime: Date.now(), etaMs: null })
       if (finalHeight > 0) {
         setSyncState({ currentHeight: finalHeight, latestHeight: finalTargetHeight })
       }
 
       this.updateSyncProgressForWallet(syncWalletId, {
         isSyncing: false,
-        syncProgress: 100,
+        syncProgress: finalProgress,
         currentHeight: finalHeight,
         latestHeight: finalTargetHeight,
-        syncReason: null
+        syncReason: shouldKeepJobInterrupted ? 'sync_stall' : null
       })
       this.automaticResyncAttemptedWalletIds.delete(syncWalletId)
       return { status: outcomeStatus }
@@ -6369,24 +6379,6 @@ export class BackgroundZcashWalletRuntime {
 
         this.broadcastBalanceUpdate(walletId, matchedAccount.id, balance)
       }
-
-      if (
-        summary.fully_scanned_height != null &&
-        summary.chain_tip_height != null &&
-        summary.fully_scanned_height >= summary.chain_tip_height
-      ) {
-        if (options && !options.canApply()) return
-        const syncState = this.accountDataStore.getWalletSyncState(this.network, walletId)
-        if (!syncState.isSyncing && syncState.syncReason) {
-          this.updateSyncProgressForWallet(walletId, {
-            isSyncing: false,
-            syncProgress: 100,
-            currentHeight: summary.fully_scanned_height,
-            latestHeight: summary.chain_tip_height,
-            syncReason: null
-          })
-        }
-      }
     } catch (e) {
       logger.error('Failed to refresh balances from summary:', walletId)
     }
@@ -6419,7 +6411,6 @@ export class BackgroundZcashWalletRuntime {
     etaMs?: number | null
     syncReason?: SyncReason | null
   }): void {
-    this.onSyncProgress?.(data)
     chrome.runtime
       .sendMessage({ type: 'SYNC_PROGRESS', network: this.network, ...data })
       .catch(() => {})

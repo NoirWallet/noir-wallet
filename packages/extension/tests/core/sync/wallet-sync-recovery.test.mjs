@@ -430,7 +430,6 @@ describe('Wallet sync recovery', () => {
       await import('../../../src/background/zcash-wallet-runtime.ts')
     const originalSyncRequested = backgroundZcashWalletRuntime.onSyncRequested
     const originalAbortRequested = backgroundZcashWalletRuntime.onSyncAbortRequested
-    const originalSyncProgress = backgroundZcashWalletRuntime.onSyncProgress
     const scheduler = new SyncScheduler()
     const aborted = []
     const idleChecks = []
@@ -459,7 +458,6 @@ describe('Wallet sync recovery', () => {
     } finally {
       backgroundZcashWalletRuntime.onSyncRequested = originalSyncRequested
       backgroundZcashWalletRuntime.onSyncAbortRequested = originalAbortRequested
-      backgroundZcashWalletRuntime.onSyncProgress = originalSyncProgress
       if (originalLocation === undefined) delete globalThis.location
       else globalThis.location = originalLocation
       if (originalChrome === undefined) delete globalThis.chrome
