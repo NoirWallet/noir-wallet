@@ -34,7 +34,6 @@ import {
 } from '@/core/portfolio/near-confidential-holdings'
 import { ZcashFundingBadge } from '@/popup/components/zcash/ZcashFundingBadge'
 import { Tooltip } from '@/popup/components/ui/tooltip'
-import { useVisibleAssetPriceRow } from '@/popup/hooks/useFastAssetPrices'
 
 export const portfolioAssetRowClassName =
   'flex min-h-[72px] w-full min-w-0 items-center gap-[9px] px-4 py-2.5 text-left'
@@ -95,7 +94,6 @@ export function PortfolioAssetRowContent({
 
 interface PortfolioAssetGroupCardProps {
   readonly domain?: AssetDomain
-  readonly trackFastPrices?: boolean
   readonly group: PortfolioAssetGroup
   readonly prices: AssetPriceReadModel | null
   readonly balancesHidden: boolean
@@ -111,7 +109,6 @@ interface PortfolioAssetGroupCardProps {
 
 interface PortfolioAssetBalanceRowProps {
   readonly domain?: AssetDomain
-  readonly trackFastPrices?: boolean
   readonly entry: PortfolioAssetGroupEntry
   readonly prices: AssetPriceReadModel | null
   readonly balancesHidden: boolean
@@ -206,7 +203,6 @@ function PendingAssetAmount({ amount, symbol }: { readonly amount: Big; readonly
 function PortfolioAssetBalanceRow({
   entry,
   domain,
-  trackFastPrices = false,
   prices,
   balancesHidden,
   confidentialZec,
@@ -217,10 +213,6 @@ function PortfolioAssetBalanceRow({
   onShield,
   swapCatalog
 }: PortfolioAssetBalanceRowProps) {
-  const priceRowRef = useVisibleAssetPriceRow(
-    [entry.asset.asset.id],
-    trackFastPrices && showUnitPrice
-  )
   const amount = assetAmount(entry.asset)
   const pendingAmount = assetPendingAmount(entry.asset)
   const zec = confidentialZec?.assetId === entry.asset.asset.id ? confidentialZec : null
@@ -236,7 +228,6 @@ function PortfolioAssetBalanceRow({
     <div>
       <PortfolioAssetActions symbol={entry.asset.metadata.symbol} onShield={onShield}>
         <button
-          ref={priceRowRef}
           type="button"
           aria-label={`View ${formatSymbol(entry.asset.metadata.symbol)} details on ${entry.chain.chain.displayName}`}
           onClick={() => onSelectAsset?.(entry.asset.asset.id)}
@@ -318,7 +309,6 @@ export function PortfolioChainAssetRow(props: Omit<PortfolioAssetBalanceRowProps
 export function PortfolioAssetGroupCard({
   group,
   domain = 'all',
-  trackFastPrices = false,
   prices,
   balancesHidden,
   confidentialZec,
@@ -330,10 +320,6 @@ export function PortfolioAssetGroupCard({
   onShield,
   swapCatalog
 }: PortfolioAssetGroupCardProps) {
-  const priceRowRef = useVisibleAssetPriceRow(
-    group.entries.map(entry => entry.asset.asset.id),
-    trackFastPrices
-  )
   const totalAmount = group.entries.reduce(
     (sum, entry) => sum.plus(assetAmount(entry.asset)),
     new Big(0)
@@ -362,7 +348,6 @@ export function PortfolioAssetGroupCard({
     <article className="overflow-hidden">
       <PortfolioAssetActions symbol={group.symbol} onShield={onShield}>
         <button
-          ref={priceRowRef}
           type="button"
           aria-label={
             directAsset
@@ -468,7 +453,6 @@ export function PortfolioAssetGroupCard({
               leading="chain"
               pricesLoading={pricesLoading}
               showUnitPrice={unitQuote === null}
-              trackFastPrices={trackFastPrices}
               onSelectAsset={onSelectAsset}
             />
           ))}

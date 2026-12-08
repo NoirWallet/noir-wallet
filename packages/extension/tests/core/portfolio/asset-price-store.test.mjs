@@ -378,11 +378,13 @@ test('shares visible refresh across multiple extension windows and stops when al
   }
   const first = connect()
   const second = connect()
-  first.visible({ visible: true, assetIds: [ETH, TOWNS] })
-  second.visible({ visible: true, assetIds: [ETH, BASE_ETH] })
+  first.visible(true)
+  second.visible(true)
   await new Promise(resolve => setImmediate(resolve))
   expect(refresh.mock.callCount()).toBe(1)
-  expect(requests).toEqual([[ETH, BASE_ETH].sort()])
+  expect(requests).toHaveLength(1)
+  expect(requests[0]).toEqual(expect.arrayContaining([ETH, BASE_ETH]))
+  expect(requests[0]).not.toContain(TOWNS)
   expect(alarms.size).toBe(1)
   t.mock.timers.tick(3_000)
   expect(requests).toHaveLength(1)
@@ -416,7 +418,7 @@ test('shares visible refresh across multiple extension windows and stops when al
   expect(alarms.size).toBe(0)
 })
 
-test('shares price demand and cancels reconnection when the last consumer unsubscribes', async t => {
+test('disconnects the price port and cancels reconnection when the last listener unsubscribes', t => {
   const savedDocument = globalThis.document
   const savedChrome = globalThis.chrome
   t.after(() => {
@@ -453,25 +455,16 @@ test('shares price demand and cancels reconnection when the last consumer unsubs
   const client = new AssetPriceClient(async () => ({ result: null }))
   const first = client.subscribe(() => {})
   const second = client.subscribe(() => {})
-  const assets = client.registerFastAssets([ETH])
-  const swap = client.registerFastAssets([ETH, BASE_ETH])
   const port = ports[0]
   expect(ports).toHaveLength(1)
   port.onSnapshot({ network: 'mainnet', revision: 0, prices: market('190') })
-  expect(port.postMessage.mock.calls.map(call => call.arguments)).toEqual([
-    [{ visible: true, assetIds: [ETH, BASE_ETH].sort() }]
-  ])
-  swap()
-  await Promise.resolve()
-  expect(port.postMessage.mock.calls.at(-1).arguments).toEqual([{ visible: true, assetIds: [ETH] }])
+  expect(port.postMessage.mock.calls.map(call => call.arguments)).toEqual([[true]])
   first()
   expect(port.disconnect.mock.callCount()).toBe(0)
   second()
-  expect(port.disconnect.mock.callCount()).toBe(0)
-  assets()
   expect(port.disconnect.mock.callCount()).toBe(1)
   document.dispatchEvent(new Event('visibilitychange'))
-  expect(port.postMessage.mock.callCount()).toBe(2)
+  expect(port.postMessage.mock.callCount()).toBe(1)
 
   const last = client.subscribe(() => {})
   expect(ports).toHaveLength(2)

@@ -18,7 +18,7 @@ import {
 } from '../../../src/core/prices/asset-price.ts'
 import { getAssetPriceSourceMappings } from '../../../src/core/prices/asset-market-mappings.ts'
 import {
-  isFastPriceAsset,
+  MAINNET_FAST_PRICE_ASSET_IDS,
   readRheaBatchPrices
 } from '../../../src/services/market/rhea-batch-prices.ts'
 import { DexScreenerMarketChangeService } from '../../../src/store/price/dex-screener-market-change-service.ts'
@@ -80,8 +80,10 @@ test('RHEA batch prices translate native coin identities and keep wrappers tied 
     'catalog:rhea/test'
   ]
   const fastIds = [...nativeIds, ...wrappers]
-  expect(fastIds.filter(isFastPriceAsset)).toEqual(fastIds)
-  expect([...lookalikeIds, ...unsupportedIds].filter(isFastPriceAsset)).toEqual([])
+  expect(MAINNET_FAST_PRICE_ASSET_IDS).toEqual(expect.arrayContaining(fastIds))
+  expect(
+    [...lookalikeIds, ...unsupportedIds].filter(id => MAINNET_FAST_PRICE_ASSET_IDS.includes(id))
+  ).toEqual([])
 
   const fetchedAt = Date.parse('2026-12-08T12:00:00Z')
   context.mock.method(Date, 'now', () => fetchedAt)

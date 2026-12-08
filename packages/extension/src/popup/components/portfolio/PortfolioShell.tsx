@@ -43,7 +43,6 @@ interface PortfolioShellProps {
   readonly model: PortfolioReadModel
   readonly sourceModel: PortfolioReadModel
   readonly network: Network
-  readonly trackFastPrices?: boolean
   readonly prices: AssetPriceReadModel | null
   readonly priceStatus?: 'loading' | 'ready' | 'error'
   readonly balancesHidden?: boolean
@@ -226,7 +225,6 @@ export function PortfolioShell({
   sourceModel,
   network,
   domain,
-  trackFastPrices = false,
   prices: sourcePrices,
   priceStatus = 'ready',
   balancesHidden = false,
@@ -298,7 +296,6 @@ export function PortfolioShell({
       <div key={key}>
         <PortfolioAssetGroupCard
           domain={domain}
-          trackFastPrices={trackFastPrices}
           group={group}
           prices={prices}
           confidentialZec={confidentialZec}
@@ -454,7 +451,6 @@ export function PortfolioShell({
                 entry={entry}
                 chain={chain?.chain}
                 showMarketPrice
-                trackFastPrices={trackFastPrices}
                 balancesHidden={balancesHidden}
                 pricesLoading={pricesLoading}
                 onClick={() => onSelectConfidentialAsset?.(entry.asset.tokenId)}
@@ -596,7 +592,6 @@ export function PortfolioShell({
                           key={asset.asset.id}
                           entry={{ asset, chain }}
                           domain={domain}
-                          trackFastPrices={trackFastPrices}
                           prices={prices}
                           confidentialZec={confidentialZec}
                           balancesHidden={balancesHidden}
@@ -612,7 +607,6 @@ export function PortfolioShell({
                           entry={entry}
                           chain={chain.chain}
                           showMarketPrice
-                          trackFastPrices={trackFastPrices}
                           balancesHidden={balancesHidden}
                           pricesLoading={pricesLoading}
                           onClick={() => onSelectConfidentialAsset?.(entry.asset.tokenId)}
@@ -630,7 +624,6 @@ export function PortfolioShell({
                   key={entry.asset.tokenId}
                   entry={entry}
                   showMarketPrice
-                  trackFastPrices={trackFastPrices}
                   balancesHidden={balancesHidden}
                   pricesLoading={pricesLoading}
                   onClick={() => onSelectConfidentialAsset?.(entry.asset.tokenId)}

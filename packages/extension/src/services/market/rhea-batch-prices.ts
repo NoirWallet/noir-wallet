@@ -44,7 +44,8 @@ for (const { chainId, slip44Reference } of evmNativeIdentities) {
   }
 }
 
-const fastContractIds = new Set([
+export const MAINNET_FAST_PRICE_ASSET_IDS = Object.freeze([
+  ...nativePriceIds.keys(),
   WBTC,
   WETH,
   WBNB,
@@ -84,11 +85,6 @@ function resolvePriceIdentity(assetId: string): PriceIdentity | null {
     return null
   }
   return null
-}
-
-export function isFastPriceAsset(assetId: string): boolean {
-  const identity = resolvePriceIdentity(assetId)
-  return identity !== null && fastContractIds.has(identity.queryId)
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {

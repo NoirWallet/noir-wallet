@@ -19,7 +19,6 @@ const FAST_TRANSACTION_RECHECK_INTERVAL_MS = 5_000
 export interface MultichainPortfolioPanelProps {
   listHeader?: ComponentProps<typeof PortfolioShell>['listHeader']
   domain?: AssetDomain
-  trackFastPrices?: boolean
   walletId: string | null
   accountId: string | null
   model: PortfolioReadModel | null
@@ -38,7 +37,6 @@ export interface MultichainPortfolioPanelProps {
 export function MultichainPortfolioPanel({
   listHeader,
   domain = 'all',
-  trackFastPrices,
   walletId,
   accountId,
   model,
@@ -131,7 +129,6 @@ export function MultichainPortfolioPanel({
       sourceModel={visibleModel}
       network={network}
       domain={domain}
-      trackFastPrices={trackFastPrices}
       prices={prices}
       priceStatus={priceStatus}
       balancesHidden={balancesHidden}

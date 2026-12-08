@@ -45,7 +45,10 @@ import { backgroundSwapTokenCatalog } from '@/background/swap-token-catalog'
 import type { PortfolioReadModel } from '@/core/portfolio'
 import { needsPortfolioPriceRecovery } from '@/core/portfolio/portfolio-fiat'
 import { VisibleRecovery } from '@/store/visible-recovery'
-import { isFastPriceAsset, readRheaBatchPrices } from '@/services/market/rhea-batch-prices'
+import {
+  MAINNET_FAST_PRICE_ASSET_IDS,
+  readRheaBatchPrices
+} from '@/services/market/rhea-batch-prices'
 import { BatchPriceRequests, FAST_PRICE_INTERVAL_MS } from './batch-price-requests'
 
 interface AssetPriceSources {
@@ -245,10 +248,9 @@ export class AssetPriceStore {
   private readonly refreshes = new Map<string, Promise<AssetPriceReadModel | null>>()
   private readonly swapPriceCache = new Map<string, SwapPriceLookup>()
   private readonly swapPriceRequests = new Map<string, Promise<AssetPriceReadModel | null>>()
-  private readonly ports = new Map<chrome.runtime.Port, readonly string[] | null>()
+  private readonly ports = new Map<chrome.runtime.Port, boolean>()
   private batchRequests?: BatchPriceRequests
   private readonly visibleQuotes = new Map<string, AssetPriceQuote>()
-  private fastIds: readonly string[] = []
   private fastTimer?: ReturnType<typeof setInterval>
   private fastPending = false
   private readonly recovery = new VisibleRecovery(() => this.recoverVisiblePrices())
@@ -458,34 +460,18 @@ export class AssetPriceStore {
   }
 
   attach(port: chrome.runtime.Port): void {
-    this.ports.set(port, null)
+    this.ports.set(port, false)
     port.onDisconnect.addListener(() => {
       const wasVisible = this.ports.get(port)
       this.ports.delete(port)
       if (wasVisible) this.updateConsumers()
     })
     port.onMessage.addListener((message: unknown) => {
-      if (!this.ports.has(port)) return
-      let ids: readonly string[] | null
-      if (typeof message === 'boolean') ids = message ? [] : null
-      else if (
-        message &&
-        typeof message === 'object' &&
-        'visible' in message &&
-        typeof message.visible === 'boolean' &&
-        'assetIds' in message &&
-        Array.isArray(message.assetIds) &&
-        message.assetIds.length <= MAXIMUM_ASSET_PRICE_ITEMS
-      ) {
-        ids = message.visible
-          ? message.assetIds.filter(
-              (id): id is string => typeof id === 'string' && isFastPriceAsset(id)
-            )
-          : null
-      } else return
+      if (typeof message !== 'boolean' || this.ports.get(port) === message || !this.ports.has(port))
+        return
       const wasVisible = this.hasVisibleConsumer()
-      this.ports.set(port, ids)
-      if (ids && !wasVisible) {
+      this.ports.set(port, message)
+      if (message && !wasVisible) {
         this.catalogChanged()
         this.refreshVisiblePrices()
       }
@@ -513,38 +499,29 @@ export class AssetPriceStore {
   private updateConsumers(): void {
     this.updateAlarm()
     if (!this.batchRequests) return
-    const ids = [...new Set([...this.ports.values()].flatMap(demand => demand ?? []))].sort()
-    if (ids.length === this.fastIds.length && ids.every((id, index) => this.fastIds[index] === id))
-      return
-    const added = ids.some(id => !this.fastIds.includes(id))
-    this.fastIds = ids
-    if (!ids.length) {
+    if (!this.hasVisibleConsumer()) {
       clearInterval(this.fastTimer)
       this.fastTimer = undefined
-    } else {
-      this.fastTimer ??= setInterval(() => this.refreshFastPrices(true), FAST_PRICE_INTERVAL_MS)
-      if (added) queueMicrotask(() => this.refreshFastPrices())
+    } else if (this.fastTimer === undefined) {
+      this.fastTimer = setInterval(() => this.refreshFastPrices(true), FAST_PRICE_INTERVAL_MS)
+      this.refreshFastPrices()
     }
   }
 
   private refreshFastPrices(force = false): void {
     const requests = this.batchRequests
-    const ids = this.fastIds
-    if (!requests || this.fastPending || !ids.length) return
+    if (!requests || this.fastPending || !this.hasVisibleConsumer()) return
     this.fastPending = true
     void requests
-      .read(ids, force)
+      .read(MAINNET_FAST_PRICE_ASSET_IDS, force)
       .then(quotes => {
-        if (requests !== this.batchRequests) return
-        for (const quote of quotes) {
-          if (this.fastIds.includes(quote.assetId)) this.visibleQuotes.set(quote.assetId, quote)
-        }
-        if (this.fastIds.length) this.publish(this.primary)
+        if (requests !== this.batchRequests || !this.hasVisibleConsumer()) return
+        for (const quote of quotes) this.visibleQuotes.set(quote.assetId, quote)
+        this.publish(this.primary)
       })
       .finally(() => {
         if (requests !== this.batchRequests) return
         this.fastPending = false
-        if (this.fastIds.some(id => !ids.includes(id))) this.refreshFastPrices()
       })
   }
 
@@ -610,7 +587,7 @@ export class AssetPriceStore {
   }
 
   private hasVisibleConsumer(): boolean {
-    return [...this.ports.values()].some(demand => demand !== null)
+    return [...this.ports.values()].includes(true)
   }
 
   private updateAlarm(): void {
