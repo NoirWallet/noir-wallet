@@ -4,7 +4,7 @@ import type { ZcashWalletCore } from '@/core/zcash/wallet-core'
 import { TimeoutError } from '@/lib/async-utils'
 import { hasExactRuntimeKeys } from '@/lib/runtime-message-security'
 import { DEFAULT_NETWORK } from '@/lib/runtime-network'
-import { getVotingErrorCode, isVotingProgressId, validateVotingDecisions } from '@/lib/voting'
+import { getVotingErrorCode, isVotingProgressId, parseBallotDecisions } from '@/lib/voting'
 import { rehydrateWalletStore, useWalletStore } from '@/store/wallet-store'
 import { accountContextTransition } from './account-context-transition'
 import type { AccountNetworksCoordinator } from './account-networks'
@@ -49,7 +49,6 @@ function parseVotingRequest(message: Record<string, unknown>) {
     case 'roundStatus':
     case 'prepareRound':
     case 'roundProposals':
-    case 'clearRound':
       return hasExactRuntimeKeys(message, keys) ? { ...round, action } : null
     case 'submitDelegation':
     case 'submitBallot':
@@ -60,9 +59,9 @@ function parseVotingRequest(message: Record<string, unknown>) {
       }
       if (action === 'submitBallot') {
         keys.push('decisions')
-        return hasExactRuntimeKeys(message, keys)
-          ? { ...round, action, progressId, decisions: message.decisions }
-          : null
+        if (!hasExactRuntimeKeys(message, keys)) return null
+        const decisions = parseBallotDecisions(message.decisions)
+        return decisions ? { ...round, action, progressId, decisions } : null
       }
       return hasExactRuntimeKeys(message, keys) ? { ...round, action, progressId } : null
     }
@@ -94,7 +93,9 @@ async function assertVotingAccount(
   if (!wallet.accounts.some(candidate => candidate.id === accountId)) {
     throw new Error('Active Zcash account is unavailable')
   }
-  const catalog = await context.accountNetworksCoordinator.readCatalog()
+  const catalog = await context.accountNetworksCoordinator.readCatalog({
+    deriveMissingAddresses: false
+  })
   const activeAccount = catalog?.accounts.find(
     candidate => candidate.active && candidate.accountId === accountId
   )
@@ -116,38 +117,38 @@ async function runVotingRequest(
   setStage('worker')
   switch (request.action) {
     case 'discoverRounds':
-      return core.discoverVotingRounds()
+      return core.voting('voting.discoverRounds', {})
     case 'checkEligibility':
-      return core.checkVotingEligibility(request.roundId)
+      return core.voting('voting.checkEligibility', { roundId: request.roundId })
     case 'roundStatus':
-      return core.getVotingRoundStatus(request.roundId)
+      return core.voting('voting.roundStatus', { roundId: request.roundId })
     case 'prepareRound':
-      return core.prepareVotingRound(request.roundId)
+      return core.voting('voting.prepareRound', { roundId: request.roundId })
     case 'roundProposals':
-      return core.getVotingRoundProposals(request.roundId)
+      return core.voting('voting.roundProposals', { roundId: request.roundId })
     case 'submitDelegation': {
       setStage('credential')
       const { credentialGenerationId, globalUnlockEpoch } =
         await credentialSession.getCredentialBinding(request.walletId)
       setStage('worker')
-      return core.submitVotingDelegation(
-        request.roundId,
-        { credentialGenerationId, globalUnlockEpoch },
-        request.progressId
-      )
+      return core.voting('voting.submitDelegation', {
+        roundId: request.roundId,
+        credentialGenerationId,
+        globalUnlockEpoch,
+        progressId: request.progressId
+      })
     }
-    case 'submitBallot': {
-      const proposals = await core.getVotingRoundProposals(request.roundId)
-      return core.submitVotingBallot(
-        request.roundId,
-        validateVotingDecisions(proposals, request.decisions),
-        request.progressId
-      )
-    }
+    case 'submitBallot':
+      return core.voting('voting.submitBallot', {
+        roundId: request.roundId,
+        decisions: request.decisions,
+        progressId: request.progressId
+      })
     case 'resumeRound':
-      return core.resumeVotingRound(request.roundId, request.progressId)
-    case 'clearRound':
-      return core.clearVotingRound(request.roundId)
+      return core.voting('voting.resumeRound', {
+        roundId: request.roundId,
+        progressId: request.progressId
+      })
   }
 }
 

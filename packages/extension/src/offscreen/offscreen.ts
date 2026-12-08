@@ -166,7 +166,6 @@ const zcashCredentialSessionPort: ZcashCredentialSessionPort = {
   },
   forceRestart() {
     zcashWorkerClient.recreateWorker()
-    workerEventForwardingEnabled = false
     clearAllWalletRuntimeState()
   }
 }
@@ -198,7 +197,6 @@ interface WalletInitPayload {
   dbKey?: string
 }
 
-let workerEventForwardingEnabled = false
 const initPayloadsByWallet = new Map<string, WalletInitPayload>()
 const reinitializingByWallet = new Map<string, Promise<void>>()
 const pendingInitByWallet = new Map<string, Promise<any>>()
@@ -492,7 +490,6 @@ async function executeWalletReload(
     }
     rememberInitPayload({ ...initPayload, dbKey })
     clearWalletDirty(walletId)
-    setupWorkerEventForwarding()
     const generation = getWalletGeneration(walletId)
     offscreenLog(`[WALLET RELOAD] completed generation=${generation}`, walletId)
     return { generation }
@@ -835,10 +832,6 @@ async function waitForSyncOperationsWithGeneration(
   assertWalletGeneration(walletId, generationBefore)
 }
 
-zcashWorkerClient.onWorkerRecreated = () => {
-  workerEventForwardingEnabled = false
-}
-
 function getMessageWalletId(message: any): string | undefined {
   return message?.payload?.walletId
 }
@@ -923,7 +916,6 @@ async function ensureWalletInitialized(walletId?: string): Promise<void> {
         ...payload,
         dbBytes
       })
-      setupWorkerEventForwarding()
       offscreenLog('Wallet reinitialized successfully', payload.walletId)
     } catch (e) {
       if (getWalletGeneration(walletId) === generationBefore) {
@@ -940,29 +932,31 @@ async function ensureWalletInitialized(walletId?: string): Promise<void> {
   return reinitializing
 }
 
-function setupWorkerEventForwarding() {
-  if (workerEventForwardingEnabled) return
+zcashWorkerClient.onWorkerEvent = event => {
+  if (forwardZcashVotingProgress(event)) return
+  if (
+    !debugLogsEnabled ||
+    typeof event !== 'object' ||
+    event === null ||
+    !('type' in event) ||
+    event.type !== 'WORKER_LOG' ||
+    !('level' in event) ||
+    !('message' in event)
+  ) {
+    return
+  }
 
-  const worker = zcashWorkerClient.getWorker()
-  if (!worker) return
-
-  worker.addEventListener('message', event => {
-    if (forwardZcashVotingProgress(event.data)) return
-    if (debugLogsEnabled && event.data?.type === 'WORKER_LOG') {
-      const { level, message, walletId, rpcUrl } = event.data
-      chrome.runtime
-        .sendMessage({
-          type: 'WORKER_LOG',
-          level,
-          message,
-          walletId,
-          ...(rpcUrl ? { rpcUrl } : {})
-        })
-        .catch(() => {})
-    }
-  })
-
-  workerEventForwardingEnabled = true
+  const walletId = 'walletId' in event ? event.walletId : undefined
+  const rpcUrl = 'rpcUrl' in event ? event.rpcUrl : undefined
+  chrome.runtime
+    .sendMessage({
+      type: 'WORKER_LOG',
+      level: event.level,
+      message: event.message,
+      walletId,
+      ...(rpcUrl ? { rpcUrl } : {})
+    })
+    .catch(() => {})
 }
 
 function isWalletNotInitializedError(msg: string): boolean {
@@ -1103,7 +1097,6 @@ async function restoreWalletFromPersistedDb(walletId: string): Promise<boolean> 
     dbBytes
   })
   clearWalletDirty(walletId)
-  setupWorkerEventForwarding()
   return true
 }
 
@@ -1417,7 +1410,6 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     void credentialSessionHost
       .invalidateForWorkerRestart()
       .then(() => {
-        setupWorkerEventForwarding()
         sendResponse({ result: true })
       })
       .catch(() => sendResponse({ error: 'Credential session invalidation failed' }))
@@ -1503,7 +1495,6 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
           })()
             .then(async result => {
               assertWalletGeneration(walletId, generationBefore)
-              setupWorkerEventForwarding()
               rememberInitPayload({ ...initPayload, dbKey })
               offscreenLog('RPC init completed (fast-path)', walletId)
               return result
@@ -1540,7 +1531,6 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
           })()
             .then(async result => {
               assertWalletGeneration(walletId, generationBefore)
-              setupWorkerEventForwarding()
               if (result === 'empty' && loadedDbBytes && dbKey) {
                 offscreenWarn(`Persisted DB restore was rejected; quarantining ${dbKey}`, walletId)
                 await quarantineWalletPersistence({
@@ -1732,7 +1722,6 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     const batchOperation = zcashWorkerClient
       .requestToWorker('wallet.prepareSyncBatch', { ...target, batchSize, refresh })
       .then(async result => {
-        setupWorkerEventForwarding()
         if (result === 'refresh-interrupted') {
           assertWalletGeneration(walletId, generation)
           markWalletDirty(walletId)
@@ -1819,7 +1808,6 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
             }
           }
         )
-        setupWorkerEventForwarding()
         sendResponse({ result: replayed })
       } catch (error: any) {
         markWalletDirty(walletId)
@@ -2020,7 +2008,6 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
           dbKey: dbKey ?? `${network}_${walletId}`
         })
       }
-      setupWorkerEventForwarding()
       if (message.method === 'wallet.reset' && rpcWalletId) {
         clearWalletDirty(rpcWalletId)
       }
@@ -2075,7 +2062,6 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
             transactionContext,
             initPayloadsByWallet.get(walletId)?.lightwalletdFallbackUrls?.length
           )
-          setupWorkerEventForwarding()
           if (isTransactionMutation(message.method)) {
             await persistBroadcastHashSafely(
               message.method,
@@ -2124,8 +2110,6 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
 })
 
 setTimeout(() => {
-  setupWorkerEventForwarding()
-
   chrome.runtime.sendMessage({ type: 'OFFSCREEN_READY' }).catch(err => {
     console.warn('[Offscreen] Failed to send ready signal:', err)
   })

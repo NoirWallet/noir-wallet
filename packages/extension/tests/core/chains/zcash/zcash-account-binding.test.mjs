@@ -90,22 +90,34 @@ test('delegation uses the attested Worker credential for a password-unlocked acc
     }
     core.client = {
       markAccountReady: () => {},
-      submitVotingDelegation: async input => {
-        submitted.push(input)
+      requestVoting: async (method, input) => {
+        submitted.push({ method, input })
         return { phase: 'delegation_pending' }
       }
     }
 
     core.accountId = 7
-    expect(() => core.submitVotingDelegation('synthetic-round', binding)).toThrow()
+    const delegate = () =>
+      core.voting('voting.submitDelegation', { roundId: 'synthetic-round', ...binding })
+    expect(delegate).toThrow()
     core.setWatchOnly()
-    expect(() => core.submitVotingDelegation('synthetic-round', binding)).toThrow()
+    expect(delegate).toThrow()
 
     core.setSeedPhrase('synthetic test credential')
-    await expect(core.submitVotingDelegation('synthetic-round', binding)).resolves.toEqual({
+    await expect(delegate()).resolves.toEqual({
       phase: 'delegation_pending'
     })
-    expect(submitted).toEqual([{ accountId: 7, roundId: 'synthetic-round', ...binding }])
+    expect(submitted).toEqual([
+      {
+        method: 'voting.submitDelegation',
+        input: {
+          walletId: 'synthetic-voting-binding',
+          accountId: 7,
+          roundId: 'synthetic-round',
+          ...binding
+        }
+      }
+    ])
   } finally {
     globalThis.location = previousLocation
   }

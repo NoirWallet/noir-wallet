@@ -8,9 +8,8 @@ import type {
 } from '@/core/worker/types'
 import {
   advanceVotingBallot,
-  hasSavedVotingBallot,
-  isVotingTerminal,
-  parseVotingDate,
+  createVotingBallot,
+  getVotingRoundControls,
   parseVotingDiscovery,
   parseVotingEligibility,
   parseVotingProposals,
@@ -157,22 +156,27 @@ export function useVotingRound({ roundId, walletId, accountId }: VotingRoundScop
     }
   }, [refresh])
 
-  const phase = status?.phase
-  const complete = phase === 'shares_confirmed'
-  const savedBallot = status !== null && hasSavedVotingBallot(status)
-  const submitted =
-    complete || savedBallot || phase === 'vote_pending' || phase === 'vote_confirmed'
-  const closed =
-    phase === 'expired' || (round !== null && parseVotingDate(round.endsAt).getTime() <= Date.now())
-  const recovering = phase === 'delegation_pending' || (!complete && submitted)
-  const canAct = !!round && !!status && !closed && !isVotingTerminal(phase)
-  const canRecover = canAct && recovering
-  const canChoose = canAct && !submitted && !!eligibility?.eligible && proposals.length > 0
   const busy = loading || working !== null
+  const controls = getVotingRoundControls({
+    round,
+    status,
+    eligibility,
+    proposals,
+    choices,
+    submissionFailed: submissionError !== null
+  })
+  const { autoResume, footerAction } = controls
 
   useEffect(() => {
-    if (!busy && canRecover && savedBallot && !submissionError) void perform(null)
-  }, [busy, canRecover, savedBallot, submissionError, perform])
+    if (!busy && autoResume) void perform(null)
+  }, [busy, autoResume, perform])
+
+  const runFooterAction = () => {
+    if (footerAction?.kind === 'resume') void perform(null)
+    else if (footerAction?.kind === 'submit' && !footerAction.disabled) {
+      void perform(() => createVotingBallot(proposals, choices))
+    }
+  }
 
   return {
     round,
@@ -188,13 +192,7 @@ export function useVotingRound({ roundId, walletId, accountId }: VotingRoundScop
     eligibilityError,
     submissionError,
     refresh,
-    perform,
-    complete,
-    submitted,
-    closed,
-    recovering,
-    canChoose,
-    canRecover,
-    savedBallot
+    controls,
+    runFooterAction
   }
 }

@@ -4,6 +4,8 @@ import { validateVotingCheckpoint } from '../../../../src/lib/indexed-db.ts'
 import {
   advanceVotingBallot,
   createVotingBallot,
+  getVotingRoundControls,
+  parseBallotDecisions,
   parseVotingDiscovery,
   parseVotingEligibility,
   validateVotingDecisions,
@@ -82,6 +84,7 @@ test('one reviewed ballot runs through preparation and share confirmation withou
     return { ...status }
   }
   const observed = []
+  const round = { endsAt: '2099-01-01T00:00:00.000Z' }
   const result = advanceVotingBallot({
     roundId: 'round',
     decisions,
@@ -91,8 +94,33 @@ test('one reviewed ballot runs through preparation and share confirmation withou
   })
   await new Promise(resolve => setImmediate(resolve))
   expect(observed.at(-1)).toMatchObject({ phase: 'vote_confirmed', confirmedHelpers: 2 })
+  const finishing = {
+    round,
+    status: observed.at(-1),
+    eligibility: { eligible: true },
+    proposals: [{ proposalId: 4, options: ['Yes', 'No'] }],
+    choices: { 4: 0 }
+  }
+  expect(getVotingRoundControls({ ...finishing, submissionFailed: false })).toMatchObject({
+    autoResume: true,
+    footerAction: null,
+    canChoose: false
+  })
+  expect(getVotingRoundControls({ ...finishing, submissionFailed: true })).toMatchObject({
+    autoResume: false,
+    footerAction: { kind: 'resume' },
+    canChoose: false
+  })
   t.mock.timers.runAll()
-  await expect(result).resolves.toMatchObject({ phase: 'shares_confirmed', confirmedHelpers: 16 })
+  const confirmed = await result
+  expect(confirmed).toMatchObject({ phase: 'shares_confirmed', confirmedHelpers: 16 })
+  expect(
+    getVotingRoundControls({
+      ...finishing,
+      status: confirmed,
+      submissionFailed: false
+    })
+  ).toMatchObject({ complete: true, autoResume: false, footerAction: null })
   expect(submissions).toEqual([decisions])
 
   status.phase = 'delegation_confirmed'
@@ -179,15 +207,14 @@ test('ballot validation requires one allowed choice or skip for every proposal',
     { proposalId: 4, title: 'First', options: ['Yes', 'No'] },
     { proposalId: 9, title: 'Second', options: ['A', 'B'] }
   ]
-  expect(
-    validateVotingDecisions(proposals, [
-      { kind: 'choice', proposalId: 4, option: 1 },
-      { kind: 'skip', proposalId: 9 }
-    ])
-  ).toEqual([
+  const decisions = [
     { kind: 'choice', proposalId: 4, option: 1 },
     { kind: 'skip', proposalId: 9 }
-  ])
+  ]
+  expect(parseBallotDecisions(decisions)).toEqual(decisions)
+  expect(() => validateVotingDecisions(proposals, decisions)).not.toThrow()
+  expect(parseBallotDecisions([{ kind: 'skip', proposalId: 4, option: 0 }])).toBeNull()
+  expect(parseBallotDecisions([{ kind: 'choice', proposalId: 4, option: '1' }])).toBeNull()
   expect(() => validateVotingDecisions(proposals, [{ kind: 'skip', proposalId: 4 }])).toThrow(
     /each proposal/i
   )

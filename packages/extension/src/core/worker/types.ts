@@ -521,10 +521,6 @@ export interface RPCSchema {
     request: WalletRouted & { accountId: number; roundId: string; progressId?: string }
     response: VotingActionResult
   }
-  'voting.clearRound': {
-    request: WalletRouted & { accountId: number; roundId: string }
-    response: void
-  }
 
   // Message Signing
   'message.sign': {
@@ -569,6 +565,7 @@ export interface WasmTransactionEntry {
 }
 
 export type RPCMethod = keyof RPCSchema
+export type VotingMethod = Extract<RPCMethod, `voting.${string}`>
 
 export interface RPCRequest<M extends RPCMethod> {
   id: string

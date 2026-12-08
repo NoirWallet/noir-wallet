@@ -569,7 +569,6 @@ export const zcashWalletRuntimeClient = Object.freeze({
             | 'submitDelegation'
             | 'submitBallot'
             | 'resumeRound'
-            | 'clearRound'
           readonly walletId: string
           readonly accountId: string
           readonly roundId: string
@@ -591,17 +590,10 @@ export const zcashWalletRuntimeClient = Object.freeze({
     }
     if (progressId) chrome.runtime.onMessage.addListener(listener)
     try {
-      const response = await send({
-        type: 'RUN_ZCASH_VOTING',
-        ...input,
-        ...(progressId ? { progressId } : {})
-      })
-      if (response.success !== true) {
-        throw (
-          decodeZcashPreBroadcastError(response.errorCode) ??
-          new Error(getResponseErrorMessage(response) ?? 'Zcash voting request failed')
-        )
-      }
+      const response = await expectSuccess(
+        { type: 'RUN_ZCASH_VOTING', ...input, ...(progressId ? { progressId } : {}) },
+        'Zcash voting request failed'
+      )
       return response.result as T
     } finally {
       if (progressId) chrome.runtime.onMessage.removeListener(listener)

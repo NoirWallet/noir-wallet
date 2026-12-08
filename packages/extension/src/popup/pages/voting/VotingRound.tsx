@@ -7,12 +7,7 @@ import { PageHeader } from '@/popup/components/common/PageHeader'
 import { useWalletStore } from '@/store/wallet-store'
 import { useVotingRound } from '@/popup/hooks/useVotingRound'
 import { cn } from '@/lib/utils'
-import {
-  createVotingBallot,
-  formatVotingDate,
-  formatVotingZec,
-  votingStatusLabel
-} from '@/lib/voting'
+import { formatVotingDate, formatVotingZec, votingStatusLabel } from '@/lib/voting'
 
 export function VotingRound() {
   const location = useLocation()
@@ -63,25 +58,12 @@ function VotingRoundContent({
     eligibilityError,
     submissionError,
     refresh,
-    perform,
-    complete,
-    submitted,
-    closed,
-    recovering,
-    canChoose,
-    canRecover,
-    savedBallot
+    controls,
+    runFooterAction
   } = useVotingRound({ roundId, walletId, accountId })
   const phase = status?.phase
-  const answered = proposals.filter(proposal => choices[proposal.proposalId] !== undefined).length
-  const selected = proposals.filter(
-    proposal => typeof choices[proposal.proposalId] === 'number'
-  ).length
-  const canSubmit = canChoose && answered === proposals.length && selected > 0
-
-  const submitVote = () => {
-    if (!busy && canSubmit) void perform(() => createVotingBallot(proposals, choices))
-  }
+  const { complete, submitted, closed, showStatus, canChoose, answered, allSkipped, footerAction } =
+    controls
 
   return (
     <div className="page-container">
@@ -160,12 +142,7 @@ function VotingRoundContent({
                 <span className="text-muted">Checking voting power…</span>
               )}
             </section>
-            {(working ||
-              (status &&
-                (submitted ||
-                  recovering ||
-                  phase === 'round_prepared' ||
-                  phase === 'delegation_confirmed'))) && (
+            {(working || showStatus) && (
               <section className="space-y-2 rounded-xl border border-border p-3" aria-live="polite">
                 <div className={cn('text-sm font-medium', complete && 'text-primary')}>
                   {phase === 'vote_confirmed' && status
@@ -268,25 +245,22 @@ function VotingRoundContent({
                 )}
               </section>
             ))}
-            {canChoose &&
-              proposals.length > 0 &&
-              answered === proposals.length &&
-              selected === 0 && (
-                <p role="status" className="text-xs text-warning">
-                  Choose an option for at least one proposal.
-                </p>
-              )}
+            {allSkipped && (
+              <p role="status" className="text-xs text-warning">
+                Choose an option for at least one proposal.
+              </p>
+            )}
           </>
         )}
       </div>
-      {!busy && (canChoose || (canRecover && (submissionError || !savedBallot))) && (
+      {!busy && footerAction && (
         <div className="page-footer">
           <Button
             className="w-full"
-            onClick={canSubmit || !canRecover ? submitVote : () => void perform(null)}
-            disabled={!canSubmit && !canRecover}
+            onClick={runFooterAction}
+            disabled={footerAction.kind === 'submit' && footerAction.disabled}
           >
-            {canRecover && !canSubmit ? 'Resume vote' : 'Submit vote'}
+            {footerAction.kind === 'resume' ? 'Resume vote' : 'Submit vote'}
           </Button>
         </div>
       )}

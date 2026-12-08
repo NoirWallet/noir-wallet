@@ -23,6 +23,7 @@ import type {
   JournalReplayOptions,
   JournalSyncBatchResult,
   SyncOwner,
+  VotingMethod,
   ZcashTransactionContext
 } from './types'
 import type { Network } from '@/types'
@@ -151,7 +152,6 @@ const RPC_TIMEOUTS: Record<string, number> = {
   'voting.submitDelegation': WASM_HEAVY,
   'voting.submitBallot': WASM_HEAVY,
   'voting.resumeRound': WASM_HEAVY,
-  'voting.clearRound': MEDIUM,
   'transaction.send': TRANSACTION,
   'transaction.oneclick_shield': TRANSACTION,
   'pczt.proveSend': TRANSACTION,
@@ -515,19 +515,20 @@ export class ZcashWorkerClient {
       const { id, result, error } = event.data
       const pending = pendingRequests.get(id)
 
-      if (pending) {
-        pendingRequests.delete(id)
-        if (pending.timedOut) {
-          pending.onLateResult?.(event.data)
-          return
-        }
-        if (error) {
-          pending.reject(
-            decodeWorkerRpcError(event.data as OffscreenRpcResponse & { error: string })
-          )
-        } else {
-          pending.resolve(result)
-        }
+      if (!pending) {
+        this.onWorkerEvent?.(event.data)
+        return
+      }
+
+      pendingRequests.delete(id)
+      if (pending.timedOut) {
+        pending.onLateResult?.(event.data)
+        return
+      }
+      if (error) {
+        pending.reject(decodeWorkerRpcError(event.data as OffscreenRpcResponse & { error: string }))
+      } else {
+        pending.resolve(result)
       }
     }
 
@@ -610,10 +611,9 @@ export class ZcashWorkerClient {
     }
     this.isInitialized = false
     this.initDedup.reset()
-    this.onWorkerRecreated?.()
   }
 
-  onWorkerRecreated?: () => void
+  onWorkerEvent?: (message: unknown) => void
 
   async init(
     network: Network,
@@ -902,80 +902,13 @@ export class ZcashWorkerClient {
     return this.request('wallet.getBalance', { walletId: this.wid(), accountId })
   }
 
-  async discoverVotingRounds(accountId: number) {
+  async requestVoting<Method extends VotingMethod>(
+    method: Method,
+    payload: RPCSchema[NoInfer<Method>]['request']
+  ): Promise<RPCSchema[Method]['response']> {
     await this.ensureInitialized()
     await this.ensureAccountReady()
-    return this.request('voting.discoverRounds', { walletId: this.wid(), accountId })
-  }
-
-  async checkVotingEligibility(accountId: number, roundId: string) {
-    await this.ensureInitialized()
-    await this.ensureAccountReady()
-    return this.request('voting.checkEligibility', { walletId: this.wid(), accountId, roundId })
-  }
-
-  async getVotingRoundStatus(accountId: number, roundId: string) {
-    await this.ensureInitialized()
-    await this.ensureAccountReady()
-    return this.request('voting.roundStatus', { walletId: this.wid(), accountId, roundId })
-  }
-
-  async prepareVotingRound(accountId: number, roundId: string) {
-    await this.ensureInitialized()
-    await this.ensureAccountReady()
-    return this.request('voting.prepareRound', { walletId: this.wid(), accountId, roundId })
-  }
-
-  async getVotingRoundProposals(accountId: number, roundId: string) {
-    await this.ensureInitialized()
-    await this.ensureAccountReady()
-    return this.request('voting.roundProposals', { walletId: this.wid(), accountId, roundId })
-  }
-
-  async submitVotingDelegation(params: {
-    readonly accountId: number
-    readonly roundId: string
-    readonly credentialGenerationId: string
-    readonly globalUnlockEpoch: string
-    readonly progressId?: string
-  }) {
-    await this.ensureInitialized()
-    await this.ensureAccountReady()
-    return this.request('voting.submitDelegation', { ...params, walletId: this.wid() })
-  }
-
-  async submitVotingBallot(
-    accountId: number,
-    roundId: string,
-    decisions: RPCSchema['voting.submitBallot']['request']['decisions'],
-    progressId?: string
-  ) {
-    await this.ensureInitialized()
-    await this.ensureAccountReady()
-    return this.request('voting.submitBallot', {
-      walletId: this.wid(),
-      accountId,
-      roundId,
-      decisions,
-      ...(progressId ? { progressId } : {})
-    })
-  }
-
-  async resumeVotingRound(accountId: number, roundId: string, progressId?: string) {
-    await this.ensureInitialized()
-    await this.ensureAccountReady()
-    return this.request('voting.resumeRound', {
-      walletId: this.wid(),
-      accountId,
-      roundId,
-      ...(progressId ? { progressId } : {})
-    })
-  }
-
-  async clearVotingRound(accountId: number, roundId: string) {
-    await this.ensureInitialized()
-    await this.ensureAccountReady()
-    return this.request('voting.clearRound', { walletId: this.wid(), accountId, roundId })
+    return this.request(method, payload)
   }
 
   async getUnifiedAddresses(accountId: number) {
@@ -1336,10 +1269,6 @@ export class ZcashWorkerClient {
       await new Promise(resolve => setTimeout(resolve, 100))
     }
     return this.isInitialized
-  }
-
-  getWorker(): Worker | null {
-    return worker
   }
 }
 

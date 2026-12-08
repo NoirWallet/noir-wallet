@@ -5,8 +5,6 @@ import { formatBaseUnitAmount } from './number-format'
 import type { KeySource } from '@/types'
 import type {
   BallotDecision,
-  PreparedVotingRound,
-  VotingActionResult,
   VotingDiscovery,
   VotingEligibility,
   VotingErrorCode,
@@ -125,10 +123,12 @@ function requiredString(value: unknown, label: string): string {
 }
 
 function requiredSafeInteger(value: unknown, label: string): number {
-  if (typeof value !== 'number' || !Number.isSafeInteger(value) || value < 0) {
-    throw new Error(`Invalid ${label}`)
-  }
+  if (!isNonNegativeInteger(value)) throw new Error(`Invalid ${label}`)
   return value
+}
+
+function isNonNegativeInteger(value: unknown): value is number {
+  return typeof value === 'number' && Number.isSafeInteger(value) && value >= 0
 }
 
 export function parseVotingDate(value: string): Date {
@@ -228,7 +228,7 @@ export function votingErrorMessage(error: unknown): string {
 
 export type VotingChoices = Readonly<Record<number, number | 'skip' | undefined>>
 
-export function hasSavedVotingBallot(status: VotingRoundStatus): boolean {
+function hasSavedVotingBallot(status: VotingRoundStatus): boolean {
   return status.totalVotes > 0
 }
 
@@ -242,7 +242,7 @@ type VotingSubmissionRequest = (VotingSubmissionAction | { action: 'roundStatus'
 
 const VOTING_CONFIRMATION_INTERVAL_MS = 15_000
 
-export function isVotingTerminal(phase: VotingRoundPhase | undefined): boolean {
+function isVotingTerminal(phase: VotingRoundPhase): boolean {
   return (
     phase === 'shares_confirmed' ||
     phase === 'expired' ||
@@ -255,14 +255,76 @@ function isVotingPending(phase: VotingRoundPhase): boolean {
   return phase === 'delegation_pending' || phase === 'vote_pending' || phase === 'vote_confirmed'
 }
 
+function canResumeVoting(status: VotingRoundStatus): boolean {
+  return (
+    !isVotingTerminal(status.phase) &&
+    (hasSavedVotingBallot(status) || isVotingPending(status.phase))
+  )
+}
+
+type VotingFooterAction = { kind: 'submit'; disabled: boolean } | { kind: 'resume' } | null
+
+export function getVotingRoundControls({
+  round,
+  status,
+  eligibility,
+  proposals,
+  choices,
+  submissionFailed
+}: {
+  round: VotingDiscovery['accepted'][number] | null
+  status: VotingRoundStatus | null
+  eligibility: VotingEligibility | null
+  proposals: readonly VotingProposal[]
+  choices: VotingChoices
+  submissionFailed: boolean
+}) {
+  const phase = status?.phase
+  const savedBallot = status !== null && hasSavedVotingBallot(status)
+  const complete = phase === 'shares_confirmed'
+  const submitted =
+    complete || savedBallot || phase === 'vote_pending' || phase === 'vote_confirmed'
+  const closed =
+    phase === 'expired' || (round !== null && parseVotingDate(round.endsAt).getTime() <= Date.now())
+  const active = round !== null && status !== null && !closed && !isVotingTerminal(status.phase)
+  const resumable = active && canResumeVoting(status)
+  const autoResume = resumable && savedBallot && !submissionFailed
+  const canChoose = active && !submitted && eligibility?.eligible === true && proposals.length > 0
+  const answered = proposals.filter(proposal => choices[proposal.proposalId] !== undefined).length
+  const hasSelection = proposals.some(proposal => typeof choices[proposal.proposalId] === 'number')
+  const allAnswered = answered === proposals.length
+  const canSubmit = canChoose && allAnswered && hasSelection
+  let footerAction: VotingFooterAction = null
+  if (!autoResume) {
+    if (canSubmit) footerAction = { kind: 'submit', disabled: false }
+    else if (resumable) footerAction = { kind: 'resume' }
+    else if (canChoose) footerAction = { kind: 'submit', disabled: true }
+  }
+
+  return {
+    complete,
+    submitted,
+    closed,
+    showStatus:
+      submitted ||
+      phase === 'delegation_pending' ||
+      phase === 'round_prepared' ||
+      phase === 'delegation_confirmed',
+    canChoose,
+    answered,
+    allSkipped: canChoose && allAnswered && !hasSelection,
+    autoResume,
+    footerAction
+  }
+}
+
 function nextVotingAction(
   status: VotingRoundStatus,
   decisions: readonly BallotDecision[] | null
 ): VotingSubmissionAction | null {
   const { phase, nextAction } = status
   if (isVotingTerminal(phase)) return null
-  const saved = hasSavedVotingBallot(status)
-  if (!decisions && !saved && phase !== 'delegation_pending') return null
+  if (!decisions && !canResumeVoting(status)) return null
 
   switch (phase) {
     case 'uninitialized':
@@ -274,7 +336,7 @@ function nextVotingAction(
     case 'delegation_pending':
       return { action: nextAction === 'submit_delegation' ? 'submitDelegation' : 'resumeRound' }
     case 'delegation_confirmed':
-      if (saved) return { action: 'resumeRound' }
+      if (hasSavedVotingBallot(status)) return { action: 'resumeRound' }
       return decisions ? { action: 'submitBallot', decisions } : null
     default:
       return { action: 'resumeRound' }
@@ -325,12 +387,7 @@ export async function advanceVotingBallot({
 
     signal?.throwIfAborted()
     onProgress(votingActionProgress(step.action, status))
-    const result = await request({ ...step, roundId })
-    if (step.action === 'prepareRound') {
-      parsePreparedVotingRound(result)
-    } else {
-      parseVotingActionResult(result)
-    }
+    await request({ ...step, roundId })
     const next = await readStatus()
     if (step.action === 'submitBallot') {
       reviewedBallot = null
@@ -351,16 +408,14 @@ export function createVotingBallot(
   proposals: readonly VotingProposal[],
   choices: VotingChoices
 ): BallotDecision[] {
-  const decisions = validateVotingDecisions(
-    proposals,
-    proposals.map(proposal => {
-      const choice = choices[proposal.proposalId]
-      if (choice === undefined) throw new Error('Choose an option or skip each proposal.')
-      return choice === 'skip'
-        ? { kind: 'skip', proposalId: proposal.proposalId }
-        : { kind: 'choice', proposalId: proposal.proposalId, option: choice }
-    })
-  )
+  const decisions = proposals.map<BallotDecision>(proposal => {
+    const choice = choices[proposal.proposalId]
+    if (choice === undefined) throw new Error('Choose an option or skip each proposal.')
+    return choice === 'skip'
+      ? { kind: 'skip', proposalId: proposal.proposalId }
+      : { kind: 'choice', proposalId: proposal.proposalId, option: choice }
+  })
+  validateVotingDecisions(proposals, decisions)
   if (!decisions.some(decision => decision.kind === 'choice')) {
     throw new Error('Choose an option for at least one proposal.')
   }
@@ -449,17 +504,6 @@ export function parseVotingRoundStatus(value: unknown): VotingRoundStatus {
   }
 }
 
-export function parsePreparedVotingRound(value: unknown): PreparedVotingRound {
-  const input = record(value, 'prepared voting round')
-  return {
-    roundId: requiredString(input.roundId, 'round ID'),
-    bundleCount: requiredSafeInteger(input.bundleCount, 'bundle count'),
-    selectedNoteCount: requiredSafeInteger(input.selectedNoteCount, 'selected note count'),
-    votingPower: requiredString(input.votingPower, 'voting power'),
-    state: parsePhase(input.state)
-  }
-}
-
 export function parseVotingProposals(value: unknown): VotingProposal[] {
   if (!Array.isArray(value)) throw new Error('Invalid voting proposals')
   return value.map(item => {
@@ -473,46 +517,46 @@ export function parseVotingProposals(value: unknown): VotingProposal[] {
   })
 }
 
-export function parseVotingActionResult(value: unknown): VotingActionResult {
-  const input = record(value, 'voting action result')
-  return {
-    roundId: requiredString(input.roundId, 'round ID'),
-    phase: parsePhase(input.phase),
-    completedBundles: requiredSafeInteger(input.completedBundles, 'completed bundle count'),
-    totalBundles: requiredSafeInteger(input.totalBundles, 'total bundle count'),
-    nextAction: requiredString(input.nextAction, 'next voting action')
+export function parseBallotDecisions(value: unknown): BallotDecision[] | null {
+  if (!Array.isArray(value)) return null
+  const decisions: BallotDecision[] = []
+  for (const item of value) {
+    if (typeof item !== 'object' || item === null || Array.isArray(item)) return null
+    if (!('proposalId' in item) || !isNonNegativeInteger(item.proposalId) || !('kind' in item))
+      return null
+    if (item.kind === 'skip' && Object.keys(item).length === 2) {
+      decisions.push({ kind: 'skip', proposalId: item.proposalId })
+    } else if (
+      item.kind === 'choice' &&
+      Object.keys(item).length === 3 &&
+      'option' in item &&
+      isNonNegativeInteger(item.option)
+    ) {
+      decisions.push({ kind: 'choice', proposalId: item.proposalId, option: item.option })
+    } else {
+      return null
+    }
   }
+  return decisions
 }
 
 export function validateVotingDecisions(
   proposals: readonly VotingProposal[],
-  value: unknown
-): BallotDecision[] {
-  if (!Array.isArray(value) || value.length !== proposals.length) {
+  decisions: readonly BallotDecision[]
+): void {
+  if (decisions.length !== proposals.length) {
     throw new Error('Each proposal requires one voting decision')
   }
   const byProposal = new Map(proposals.map(proposal => [proposal.proposalId, proposal]))
-  const decisions = value.map(item => {
-    const input = record(item, 'voting decision')
-    const proposalId = requiredSafeInteger(input.proposalId, 'voting proposal ID')
-    const proposal = byProposal.get(proposalId)
+  for (const decision of decisions) {
+    const proposal = byProposal.get(decision.proposalId)
     if (!proposal) throw new Error('Voting decision references an unknown proposal')
-    byProposal.delete(proposalId)
-    if (input.kind === 'skip' && Object.keys(input).length === 2) {
-      return { kind: 'skip' as const, proposalId }
-    }
     if (
-      input.kind === 'choice' &&
-      Object.keys(input).length === 3 &&
-      typeof input.option === 'number' &&
-      Number.isSafeInteger(input.option) &&
-      input.option >= 0 &&
-      input.option < proposal.options.length
+      decision.kind === 'choice' &&
+      (!isNonNegativeInteger(decision.option) || decision.option >= proposal.options.length)
     ) {
-      return { kind: 'choice' as const, proposalId, option: input.option }
+      throw new Error('Voting decision is invalid')
     }
-    throw new Error('Voting decision is invalid')
-  })
-  if (byProposal.size > 0) throw new Error('Each proposal requires one voting decision')
-  return decisions
+    byProposal.delete(decision.proposalId)
+  }
 }
