@@ -5186,11 +5186,11 @@ export class BackgroundZcashWalletRuntime {
       let historicDisplayScanned = 0
       let lastPersistTime = 0
       let lastDisplayHeight = syncBase
-      const publishScanProgress = (etaMs?: number | null) => {
+      const publishScanProgress = (etaMs?: number | null, progressTargetHeight = latestHeight) => {
         if (!showSyncUi) return
         this.updateSyncProgressForWallet(syncWalletId, {
           isSyncing: true,
-          syncProgress: progressAt(lastDisplayHeight),
+          syncProgress: progressAt(lastDisplayHeight, progressTargetHeight),
           currentHeight: lastDisplayHeight,
           latestHeight,
           etaMs
@@ -5955,7 +5955,7 @@ export class BackgroundZcashWalletRuntime {
       const finalScannedHeight =
         !dirtyAtEnd && finalWasmProgress?.summary ? finalWasmProgress.fullyScanned : 0
       const finalHeight = finalScannedHeight > 0 ? finalScannedHeight : lastDisplayHeight
-      const finalTargetHeight = latestHeight
+      const observedTipHeight = latestHeight
       // New blocks observed during finalization belong to the next incremental sync.
       // A rewind or failed journal flush still leaves this job partial.
       const isActuallyComplete =
@@ -5967,7 +5967,7 @@ export class BackgroundZcashWalletRuntime {
           ? silentSyncProgress
           : progressAt(
               partialHeight,
-              finalTargetHeight,
+              observedTipHeight,
               !dirtyAtEnd && !snapshotFailed && !flushFailed
             )
         // Wallet was invalidated by an external tx catch-up (markDirty);
@@ -5994,7 +5994,7 @@ export class BackgroundZcashWalletRuntime {
             this.clearWalletSummaryCache(syncWalletId)
             logSyncPersisted(
               syncLogPrefix,
-              `partial | fully_scanned=${finalHeight} / ${finalTargetHeight} | journal cleared`
+              `partial | fully_scanned=${finalHeight} / ${observedTipHeight} | journal cleared`
             )
           } catch (persistErr: any) {
             logger.warn(
@@ -6007,7 +6007,7 @@ export class BackgroundZcashWalletRuntime {
         }
 
         logger.warn(
-          `Sync stopped before chain tip (scanned=${finalHeight}, tip=${finalTargetHeight})${
+          `Sync stopped before chain tip (scanned=${finalHeight}, tip=${observedTipHeight})${
             dirtyAtEnd
               ? ' due to dirty wallet, will recover on next sync'
               : '; keeping partial progress'
@@ -6028,7 +6028,7 @@ export class BackgroundZcashWalletRuntime {
           isSyncing: false,
           syncProgress: partialProgress,
           currentHeight: partialHeight,
-          latestHeight: finalTargetHeight,
+          latestHeight: observedTipHeight,
           etaMs: null,
           syncReason: reason ?? null
         })
@@ -6036,7 +6036,7 @@ export class BackgroundZcashWalletRuntime {
           isSyncing: false,
           syncProgress: partialProgress,
           currentHeight: partialHeight,
-          latestHeight: finalTargetHeight,
+          latestHeight: observedTipHeight,
           etaMs: null,
           syncReason: reason ?? null
         })
@@ -6047,7 +6047,7 @@ export class BackgroundZcashWalletRuntime {
       }
 
       lastDisplayHeight = finalHeight
-      publishScanProgress(null)
+      publishScanProgress(null, syncTargetHeight)
       const pendingZcashTxAtEnd = await hasPendingZcashTxForWallet(syncWalletId!)
       const pendingJournalAtEnd = await this.hasPendingJournal(syncWalletId)
       let summaryPendingAtEnd = false
@@ -6079,7 +6079,7 @@ export class BackgroundZcashWalletRuntime {
             this.clearWalletSummaryCache(syncWalletId)
             logSyncPersisted(
               syncLogPrefix,
-              `complete | block ${finalHeight} / ${finalTargetHeight} | journal cleared`
+              `complete | block ${finalHeight} / ${syncTargetHeight} | journal cleared`
             )
           } catch (e: any) {
             finalPersistFailed = true
@@ -6121,30 +6121,27 @@ export class BackgroundZcashWalletRuntime {
           ? 'partial'
           : 'completed'
       if (outcomeStatus === 'completed') await options?.refreshBalancesBeforeCompletion?.()
-      const finalProgress =
-        outcomeStatus === 'completed' && finalHeight >= finalTargetHeight
-          ? 100
-          : progressAt(finalHeight, finalTargetHeight)
+      const finalProgress = outcomeStatus === 'completed' ? 100 : 99
 
       logSyncDone(
         syncLogPrefix,
-        `${outcomeStatus.toUpperCase()} 0%→${finalProgress}% in ${totalMin}min (${totalSec}s) | ${batchCount} batches | scanned ${finalHeight}/${finalTargetHeight}`
+        `${outcomeStatus.toUpperCase()} 0%→${finalProgress}% in ${totalMin}min (${totalSec}s) | ${batchCount} batches | scanned ${finalHeight}/${syncTargetHeight} (tip ${observedTipHeight})`
       )
       logger.info(
-        `Sync ${outcomeStatus} (took ${totalMin}min / ${totalSec}s, ${batchCount} batches, scanned ${finalHeight}/${finalTargetHeight})`,
+        `Sync ${outcomeStatus} (took ${totalMin}min / ${totalSec}s, ${batchCount} batches, scanned ${finalHeight}/${syncTargetHeight}, tip ${observedTipHeight})`,
         syncWalletId,
         syncAccountId
       )
       setSyncState({ lastSyncTime: Date.now(), etaMs: null })
       if (finalHeight > 0) {
-        setSyncState({ currentHeight: finalHeight, latestHeight: finalTargetHeight })
+        setSyncState({ currentHeight: finalHeight, latestHeight: observedTipHeight })
       }
 
       this.updateSyncProgressForWallet(syncWalletId, {
         isSyncing: false,
         syncProgress: finalProgress,
         currentHeight: finalHeight,
-        latestHeight: finalTargetHeight,
+        latestHeight: observedTipHeight,
         syncReason: shouldKeepJobInterrupted ? 'sync_stall' : null
       })
       this.automaticResyncAttemptedWalletIds.delete(syncWalletId)

@@ -101,8 +101,8 @@ function createSync({
     async markInterrupted(_walletId, _network, lastPersistedHeight) {
       state.job = { ...state.job, status: 'interrupted', lastPersistedHeight }
     },
-    async markCompleted(_walletId, _network, lastPersistedHeight) {
-      state.job = { ...state.job, status: 'completed', lastPersistedHeight }
+    async markCompleted(_walletId, _network, lastPersistedHeight, targetHeight) {
+      state.job = { ...state.job, status: 'completed', lastPersistedHeight, targetHeight }
     }
   }
   const dependencies = {
@@ -799,8 +799,17 @@ test('returns partial for pending settlement after durable scan completion', asy
   assert.equal(progressUpdates.at(-1).syncProgress, 99)
 })
 
-test('publishes completion only after the balance refresh finishes', async () => {
-  const { state, run } = createSync({ snapshot: true, chainTip: 199, abortAfterFirstBatch: false })
+test('settles the completed target before publishing 100% and leaves new blocks for the next sync', async () => {
+  const { state, runtime, events, progressUpdates, run } = createSync({
+    snapshot: true,
+    chainTip: 199,
+    abortAfterFirstBatch: false
+  })
+  const readProgress = runtime.readSyncProgressFromWasm
+  runtime.readSyncProgressFromWasm = async (...args) => {
+    if (events.includes('end-session')) state.chainTip = 201
+    return readProgress(...args)
+  }
   let finishRefresh
   const refresh = new Promise(resolve => {
     finishRefresh = resolve
@@ -820,10 +829,19 @@ test('publishes completion only after the balance refresh finishes', async () =>
   try {
     assert.equal(state.persistedHeight, 199)
     assert.equal(state.sync.syncProgress, 99)
+    assert.equal(state.sync.latestHeight, 201)
     assert.equal(state.sync.isSyncing, true)
   } finally {
     finishRefresh()
   }
   assert.equal((await scan).status, 'completed')
   assert.equal(state.sync.syncProgress, 100)
+  assert.equal(state.sync.isSyncing, false)
+  assert.equal(state.sync.currentHeight, 199)
+  assert.equal(state.sync.latestHeight, 201)
+  assert.equal(state.job.targetHeight, 199)
+  assert.ok(progressUpdates.slice(0, -1).every(update => update.syncProgress < 100))
+
+  assert.equal((await run({ priority: 'background', routine: true })).status, 'completed')
+  assert.equal(state.persistedHeight, 201)
 })
