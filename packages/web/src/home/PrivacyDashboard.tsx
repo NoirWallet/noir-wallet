@@ -2,9 +2,8 @@
  * /BN254Monitor: the BN254 Security Monitor for Privacy Assets. How much value is private, how much of it rests on BN254 or on
  * BLS12-381, which assets and protocols are exposed and how far their fixes have got. The data
  * comes first; the BN254 warning and its timeline sit at the bottom. The classification is the
- * registry (privacy/registry.ts); the figures come from the privacy-data Worker at /api/privacy,
- * and the snapshot saved with the site (privacy/snapshot.ts) stands in until it answers, or where
- * it cannot (branch previews). The class table and the list share one filter state, which the
+ * registry (privacy/registry.ts); the figures come from the privacy-data Worker on workers.dev,
+ * and the snapshot saved with the site (privacy/snapshot.ts) stands in until it answers. The class table and the list share one filter state, which the
  * address keeps (?risk=bn254…) so a filtered view can be shared; the fix-progress rows open their
  * entry in the list.
  */
@@ -71,7 +70,7 @@ const ADVISORY = {
   date: '2026-12-06',
   url: 'https://blog.ethereum.org/en/2026/12/06/bn254-security-warning'
 }
-const MARKET_URL = '/api/privacy'
+const MARKET_URL = 'https://noir-privacy-data.aidai524.workers.dev/api/privacy'
 const REFRESH_MS = 5 * 60_000
 /** Rows the list shows before "Show all" */
 const FIRST_ROWS = 20

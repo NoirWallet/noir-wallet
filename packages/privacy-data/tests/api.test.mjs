@@ -38,6 +38,7 @@ test('the API serves the stored document and fills an empty store first', async 
   const response = await respond(new Request('https://www.zknoir.com/api/privacy'), stored)
   assert.equal(response.status, 200)
   assert.match(response.headers.get('content-type'), /application\/json/)
+  assert.equal(response.headers.get('access-control-allow-origin'), '*')
   assert.deepEqual(await response.json(), MARKET)
   assert.deepEqual(stored.calls, ['latest'])
 

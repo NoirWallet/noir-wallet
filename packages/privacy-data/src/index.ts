@@ -1,5 +1,6 @@
 /**
- * The Privacy Dashboard's figures (www.zknoir.com/api/privacy, see packages/web/src/home/privacy).
+ * The BN254 monitor's figures (noir-privacy-data.aidai524.workers.dev/api/privacy, see
+ * packages/web/src/home/privacy).
  * A cron refreshes prices every five minutes, also reads DefiLlama and ZecStats every fifteen, and
  * the BN254 protocols' DefiLlama histories every hour.
  * One Durable Object keeps the latest document and the last one of each day. What to read comes
