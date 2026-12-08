@@ -221,7 +221,7 @@ import {
   receiveTargetsClient,
   type AdditionalReceiveTargetsView
 } from '@/popup/services/receive-targets-client'
-import { useWalletAssets } from '@/popup/hooks/useWalletAssets'
+import { usePortfolioSnapshot } from '@/popup/hooks/usePortfolioSnapshot'
 import { useRestoreSwapPair } from '@/popup/hooks/useRestoreSwapPair'
 import { findAssetPrice } from '@/core/prices'
 import { resolveRheaSwapCanonicalAssetId } from '@/core/services/rhea-swap/rhea-swap-asset-identity'
@@ -625,8 +625,7 @@ function SwapWorkflow({ crossChainSend }: { crossChainSend?: CrossChainSendOptio
     effectiveWalletId && effectiveAccountId
       ? `${currentNetwork}:${effectiveWalletId}:${effectiveAccountId}:${chainEndpointRuntimeKey}`
       : null
-  const portfolioSnapshot = useWalletAssets(effectiveWalletId, effectiveAccountId)
-  const { prices: cachedAssetPrices } = portfolioSnapshot
+  const portfolioSnapshot = usePortfolioSnapshot(effectiveWalletId, effectiveAccountId)
   const storeBalance = useZcashBalance(currentNetwork, effectiveWalletId, effectiveAccountId)
   const publicPrivacySendRoute =
     publicPrivacySendRequested && effectiveWalletId && effectiveAccountId && requestedSourceAssetId
@@ -866,8 +865,9 @@ function SwapWorkflow({ crossChainSend }: { crossChainSend?: CrossChainSendOptio
               : defaultSwapChainId
     },
     currentNetwork,
-    cachedAssetPrices
+    ordinarySwapRequested && !confidentialShieldSwapActive
   )
+  const { prices: cachedAssetPrices } = swap
   const sharedSourceMatches =
     !activeSharedPair?.tokenInId ||
     Boolean(swap.tokenIn && isSameSwapAsset(swap.tokenIn.assetId, activeSharedPair.tokenInId))
@@ -3118,21 +3118,6 @@ function SwapWorkflow({ crossChainSend }: { crossChainSend?: CrossChainSendOptio
   const spendableBalance = swap.isZecSource
     ? zcashAvailability.amount
     : (walletAvailability?.display ?? '—')
-  useEffect(() => {
-    if (
-      nativeMaximum === null ||
-      viewStep !== 'input' ||
-      preparingReview.current ||
-      reviewAfterQuoteRefresh.current !== null
-    )
-      return
-    const amount = resolveSelectedSwapMaximum({
-      selected: maxSelected,
-      currentAmount: swap.amountIn,
-      maximumAmount: nativeMaximum
-    })
-    if (amount !== null) swap.updateAmountIn(amount)
-  }, [maxSelected, viewStep, nativeMaximum, swap.amountIn, swap.updateAmountIn])
   const selectedFee = selectSwapFeeEstimate(swap.amountIn, false, null, feeEstimate, feeEstimate)
   const networkFee =
     selectedFee.feeZats === null
@@ -5808,6 +5793,7 @@ function SwapWorkflow({ crossChainSend }: { crossChainSend?: CrossChainSendOptio
           >
             <SwapTokenSelector
               scopeNetwork={currentNetwork}
+              spotPriceNetwork={ordinarySwapRequested ? currentNetwork : undefined}
               onScopeInvalidated={() => resolve(undefined)}
               openingWalletPointer={{ walletId: currentWalletId, accountId: currentAccountId }}
               filterLocalTokens={type === 'out' ? filterDestinations : filterSources}
@@ -7451,8 +7437,7 @@ function SwapWorkflow({ crossChainSend }: { crossChainSend?: CrossChainSendOptio
         reverseUnavailableReason={reverseUnavailableReason}
         switchingTokens={swap.isSwitchingTokens}
         amountIn={swap.amountIn}
-        estimatedOut={unsupportedPrivateDestination ? '' : swap.displayOut}
-        isEstimatedOut={swap.isEstimatedOut}
+        estimatedOut={unsupportedPrivateDestination ? '' : swap.amountOut}
         fromFiat={swap.fromFiat}
         toFiat={unsupportedPrivateDestination ? '' : swap.toFiat}
         rate={unsupportedPrivateDestination ? '' : swap.rate}
@@ -7937,6 +7922,7 @@ function SwapWorkflow({ crossChainSend }: { crossChainSend?: CrossChainSendOptio
                 active={confidentialShieldSwapActive}
                 portfolio={portfolio}
                 portfolioLoading={walletSourcesLoading}
+                rankingPrices={cachedAssetPrices}
                 tokens={shieldCatalogTokens}
                 sharedPair={displaySharedPair}
                 preferenceScope={swapPreferencesHydrated ? swapPreferenceScope : null}
@@ -8144,6 +8130,7 @@ function SwapWorkflow({ crossChainSend }: { crossChainSend?: CrossChainSendOptio
         <TokenSelectorDialog open onOpenChange={setShieldDestinationPickerOpen}>
           <ShieldTokenPicker
             rows={shieldDestinationPickerRows}
+            spotPriceNetwork={currentNetwork}
             balancesHidden={balancesHidden}
             loading={!shieldDestinationPickerReady}
             emptyMessage="No tokens found"
@@ -8165,6 +8152,7 @@ function SwapWorkflow({ crossChainSend }: { crossChainSend?: CrossChainSendOptio
         {shieldZecPickerOpen && (
           <ShieldTokenPicker
             rows={shieldPickerRows}
+            spotPriceNetwork={ordinarySwapRequested ? currentNetwork : undefined}
             policy="all"
             balancesHidden={balancesHidden}
             initialNetwork={shieldPickerNetwork}

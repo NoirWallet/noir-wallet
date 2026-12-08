@@ -101,7 +101,6 @@ interface SwapInputViewProps {
   switchingTokens?: boolean
   amountIn: string
   estimatedOut: string
-  isEstimatedOut: boolean
   fromFiat: string
   toFiat: string
   rate: string
@@ -194,7 +193,6 @@ interface SwapAssetCardProps {
   maxDisabledReason?: string
   isReadOnly?: boolean
   isAmountLoading?: boolean
-  isEstimatedAmount?: boolean
   amountErrorId?: string
   balanceHelp?: boolean
   pendingBalance?: string
@@ -277,7 +275,6 @@ export function SwapAssetCard({
   maxDisabledReason,
   isReadOnly = false,
   isAmountLoading = false,
-  isEstimatedAmount = false,
   amountErrorId,
   balanceHelp = false,
   pendingBalance
@@ -444,12 +441,10 @@ export function SwapAssetCard({
           <div className="min-w-0 flex-1 text-right">
             <div
               aria-live="polite"
-              aria-label={isEstimatedAmount && amount ? `Estimated output: ${amount}` : undefined}
               title={amount || undefined}
               className={cn(
                 'flex h-[26px] items-center justify-end whitespace-nowrap font-sans text-xl font-semibold leading-[26px]',
                 amount ? 'overflow-x-auto' : 'overflow-hidden',
-                isEstimatedAmount && 'text-muted',
                 isAmountLoading && amount && 'swap-quote-shimmer'
               )}
             >
@@ -459,10 +454,7 @@ export function SwapAssetCard({
                   <Skeleton className="h-5 w-20 max-w-full shrink-0" />
                 </>
               ) : amount ? (
-                <>
-                  {isEstimatedAmount && <span aria-hidden="true">≈ </span>}
-                  {formatTokenQuantity(amount)}
-                </>
+                formatTokenQuantity(amount)
               ) : (
                 '—'
               )}
@@ -471,18 +463,9 @@ export function SwapAssetCard({
               {isAmountLoading && !amount ? (
                 <Skeleton className="h-2.5 w-12 max-w-full shrink-0" />
               ) : (
-                <>
-                  {isAmountLoading && isEstimatedAmount && (
-                    <Skeleton className="h-2 w-3 shrink-0" />
-                  )}
-                  <span className="min-w-0 truncate">
-                    {fiatValue
-                      ? `${isEstimatedAmount ? '≈' : ''}${formatFiatAmount(fiatValue, { showSign: true })}`
-                      : isEstimatedAmount
-                        ? 'Estimated'
-                        : '—'}
-                  </span>
-                </>
+                <span className="min-w-0 truncate">
+                  {fiatValue ? formatFiatAmount(fiatValue, { showSign: true }) : '—'}
+                </span>
               )}
             </div>
           </div>
@@ -592,7 +575,6 @@ export function SwapInputView({
   switchingTokens = false,
   amountIn,
   estimatedOut,
-  isEstimatedOut,
   fromFiat,
   toFiat,
   rate,
@@ -801,7 +783,6 @@ export function SwapInputView({
             tokenSelectDisabled={destinationAssetsLoading}
             tokenSelectLocked={destinationAssetLocked}
             isAmountLoading={isQuoting}
-            isEstimatedAmount={isEstimatedOut}
           />
         </div>
 
@@ -890,8 +871,8 @@ export function SwapInputView({
                 className="min-w-0 truncate text-right"
                 title={`1 ${formatSymbol(tokenIn?.symbol)} = ${rate} ${formatSymbol(tokenOut?.symbol)}`}
               >
-                1 {formatSymbol(tokenIn?.symbol) || '—'} = {isEstimatedOut ? '≈ ' : ''}
-                {formatTokenQuantity(rate)} {formatSymbol(tokenOut?.symbol) || '—'}
+                1 {formatSymbol(tokenIn?.symbol) || '—'} = {formatTokenQuantity(rate)}{' '}
+                {formatSymbol(tokenOut?.symbol) || '—'}
               </span>
             </div>
             {networkFee && isZecSource && !showProviderCard && (

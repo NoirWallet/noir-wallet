@@ -1,7 +1,7 @@
 import { useAssetPrices } from '@/popup/hooks/useAssetPrices'
-import { findAssetPrice } from '@/core/prices'
+import { findAssetPrice, type AssetPriceReadModel } from '@/core/prices'
 import { getZcashChainId } from '@/core/chains/registry'
-import { findCatalogPrice } from '@/core/prices/catalog-price-identity'
+import { findCatalogPrice, resolveCatalogPriceAssetId } from '@/core/prices/catalog-price-identity'
 import {
   memo,
   useCallback,
@@ -38,7 +38,7 @@ import {
   SwapDestinationPanel,
   SwapProviderCard
 } from '@/popup/components/swap/SwapInputView'
-import { estimateSwapOutputFromPrices, getSwapAmountValues } from '@/popup/services/swap-estimate'
+import { getSwapAmountValues } from '@/popup/services/swap-estimate'
 import { AmountDisplay } from '@/popup/components/common/AmountDisplay'
 import { QuoteFeeAmount } from '@/popup/components/transaction/QuoteFeeAmount'
 import { TransactionNotice } from '@/popup/components/transaction/TransactionNotice'
@@ -126,6 +126,7 @@ interface ShieldSwapProps {
   readonly active: boolean
   readonly portfolio: PortfolioReadModel | null
   readonly portfolioLoading: boolean
+  readonly rankingPrices: AssetPriceReadModel | null
   readonly tokens: readonly SwapToken[]
   readonly sharedPair?: SavedSwapTokenSelection
   readonly preferenceScope: string | null
@@ -157,6 +158,7 @@ function ShieldSwapForm({
   active,
   portfolio: model,
   portfolioLoading,
+  rankingPrices,
   tokens,
   sharedPair,
   preferenceScope,
@@ -329,8 +331,12 @@ function ShieldSwapForm({
     : null
   const matchesAsset = (asset: ShieldFundingAsset, id: string) =>
     isSameSwapAsset(asset.asset.asset.id, id) || isSameSwapAsset(asset.managed.protocolAssetId, id)
-  const prices = useAssetPrices(network)
-  const defaultSource = selectDefaultShieldWithdrawSource(options, displayBalances, prices, network)
+  const defaultSource = selectDefaultShieldWithdrawSource(
+    options,
+    displayBalances,
+    rankingPrices,
+    network
+  )
   const from = confidentialFromAssetId
     ? (sourceChoices.find(asset => matchesAsset(asset, confidentialFromAssetId)) ?? null)
     : balanceLoading || (!displayBalances && portfolioLoading)
@@ -363,6 +369,21 @@ function ShieldSwapForm({
         ) ??
         options.find(asset => asset.asset.asset.id !== from?.asset.asset.id) ??
         null)
+  const fromToken = tokens.find(token => token.assetId === from?.managed.protocolAssetId) ?? null
+  const toToken = tokens.find(token => token.assetId === to?.managed.protocolAssetId) ?? null
+  const fromPriceId = fromToken
+    ? resolveCatalogPriceAssetId(fromToken, network, 'confidential')
+    : from?.asset.asset.id
+  const toPriceId = nativeZecDestination
+    ? `${getZcashChainId(network)}/slip44:133`
+    : toToken
+      ? resolveCatalogPriceAssetId(toToken, network, 'confidential')
+      : to?.asset.asset.id
+  const prices = useAssetPrices(
+    network,
+    true,
+    active ? { kind: 'swap', assetIds: [fromPriceId, toPriceId] } : undefined
+  )
   const nativeZecRecipient =
     nativeZecDestination && zcashAccountEnabled
       ? nativeZecAddresses?.[nativeZecDestination]
@@ -463,8 +484,6 @@ function ShieldSwapForm({
     preview && to
       ? formatBaseUnitDecimalAmount(preview.amountOutRaw, to.asset.metadata.decimals)
       : null
-  const fromToken = tokens.find(token => token.assetId === from?.managed.protocolAssetId) ?? null
-  const toToken = tokens.find(token => token.assetId === to?.managed.protocolAssetId) ?? null
   const rememberToken = (side: 'in' | 'out', asset: ShieldFundingAsset | undefined) => {
     if (!preferenceScope || !asset) return
     const token = tokens.find(token => token.assetId === asset.managed.protocolAssetId)
@@ -498,18 +517,9 @@ function ShieldSwapForm({
   const toPrice = toToken
     ? findCatalogPrice(prices, toToken, network, 'confidential')?.priceUsd
     : undefined
-  const displayOutput =
-    previewOutput ??
-    (previewLoading
-      ? estimateSwapOutputFromPrices({
-          amountIn: amount,
-          tokenInPrice: fromPrice ? Number(fromPrice) : undefined,
-          tokenOutPrice: toPrice ? Number(toPrice) : undefined
-        })
-      : '')
   const { fromFiat, toFiat } = getSwapAmountValues({
     amountIn: amount,
-    amountOut: displayOutput,
+    amountOut: previewOutput ?? '',
     tokenInPrice: fromPrice ? Number(fromPrice) : undefined,
     tokenOutPrice: toPrice ? Number(toPrice) : undefined
   })
@@ -1312,13 +1322,12 @@ function ShieldSwapForm({
           tokenNetworkLabel={nativeDestinationChain?.chainName ?? 'NEAR Confidential'}
           zcashFundingSource={nativeZecDestination ?? undefined}
           accountAddress={nativeZecRecipient}
-          amount={displayOutput}
+          amount={previewOutput ?? ''}
           fiatValue={toPrice ? toFiat : ''}
           onTokenSelect={() => setPicker('to')}
           tokenSelectDisabled={tokens.length === 0}
           tokenSelectLocked={busy}
           isAmountLoading={previewLoading}
-          isEstimatedAmount={previewLoading && Boolean(displayOutput)}
         />
         {preview && previewRequest && from && to && previewOutput && (
           <SwapProviderCard
@@ -1429,6 +1438,7 @@ function ShieldSwapForm({
         <TokenSelectorDialog open onOpenChange={open => !open && setPicker(null)}>
           <ShieldTokenPicker
             rows={toPickerRows}
+            spotPriceNetwork={network}
             policy="grouped"
             balancesHidden={hidden}
             loading={!toPickerReady}
@@ -1465,6 +1475,7 @@ function ShieldSwapForm({
         {active && picker === 'from' && (
           <ShieldTokenPicker
             rows={fromPickerItems}
+            spotPriceNetwork={network}
             policy="grouped"
             balancesHidden={hidden}
             loading={!fromPickerReady || status === 'loading'}

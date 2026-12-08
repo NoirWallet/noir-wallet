@@ -18,6 +18,8 @@ import {
 import {
   ASSET_PRICE_ALARM,
   ASSET_PRICE_CHECK_MS,
+  parseAssetPricePortMessage,
+  type AssetPricePortMessage,
   type AssetPriceSnapshot
 } from '@/core/prices/asset-price-channel'
 import {
@@ -47,7 +49,8 @@ import { needsPortfolioPriceRecovery } from '@/core/portfolio/portfolio-fiat'
 import { VisibleRecovery } from '@/store/visible-recovery'
 import {
   MAINNET_FAST_PRICE_ASSET_IDS,
-  readRheaBatchPrices
+  readRheaBatchPrices,
+  supportsRheaBatchPrice
 } from '@/services/market/rhea-batch-prices'
 import { BatchPriceRequests, FAST_PRICE_INTERVAL_MS } from './batch-price-requests'
 
@@ -97,6 +100,8 @@ interface SwapPriceLookup {
 
 const MAXIMUM_SWAP_PRICE_CACHE_ITEMS = 64
 const SWAP_PRICE_RETRY_MS = 60_000
+
+type VisiblePriceDemand = Extract<AssetPricePortMessage, { kind: 'demand' }>
 
 function agePrimaryQuote(quote: AssetPriceQuote, now: number): AssetPriceQuote | null {
   const isDex = quote.source === ASSET_PRICE_QUOTE_SOURCES.dexScreener
@@ -248,11 +253,12 @@ export class AssetPriceStore {
   private readonly refreshes = new Map<string, Promise<AssetPriceReadModel | null>>()
   private readonly swapPriceCache = new Map<string, SwapPriceLookup>()
   private readonly swapPriceRequests = new Map<string, Promise<AssetPriceReadModel | null>>()
-  private readonly ports = new Map<chrome.runtime.Port, boolean>()
+  private readonly ports = new Map<chrome.runtime.Port, VisiblePriceDemand | null>()
   private batchRequests?: BatchPriceRequests
   private readonly visibleQuotes = new Map<string, AssetPriceQuote>()
   private fastTimer?: ReturnType<typeof setInterval>
-  private fastPending = false
+  private fastAssetIds = new Set<string>()
+  private readonly pendingSpotAssetIds = new Set<string>()
   private readonly recovery = new VisibleRecovery(() => this.recoverVisiblePrices())
   private snapshot: AssetPriceSnapshot
   private primary: AssetPriceReadModel | null = null
@@ -313,12 +319,12 @@ export class AssetPriceStore {
     this.swapPriceRequests.clear()
     this.swapPriceCache.clear()
     this.visibleQuotes.clear()
-    this.fastPending = false
+    this.pendingSpotAssetIds.clear()
     this.primary = null
     this.tail = Promise.resolve()
     this.refreshes.clear()
     this.hydration = this.enqueue(generation, sources => sources.readCached())
-    this.refreshFastPrices()
+    this.refreshSpotPrices([...this.fastAssetIds])
     if (this.hasVisibleConsumer()) this.refreshVisiblePrices()
   }
 
@@ -460,22 +466,21 @@ export class AssetPriceStore {
   }
 
   attach(port: chrome.runtime.Port): void {
-    this.ports.set(port, false)
-    port.onDisconnect.addListener(() => {
-      const wasVisible = this.ports.get(port)
-      this.ports.delete(port)
-      if (wasVisible) this.updateConsumers()
-    })
+    this.ports.set(port, null)
+    port.onDisconnect.addListener(() => this.detach(port))
     port.onMessage.addListener((message: unknown) => {
-      if (typeof message !== 'boolean' || this.ports.get(port) === message || !this.ports.has(port))
+      if (!this.ports.has(port)) return
+      const request = parseAssetPricePortMessage(message)
+      if (request?.network !== this.network) return
+      if (request.kind === 'picker') {
+        if (this.ports.get(port)?.visible) {
+          this.refreshSpotPrices(request.assetIds.filter(supportsRheaBatchPrice), true)
+        }
         return
-      const wasVisible = this.hasVisibleConsumer()
-      this.ports.set(port, message)
-      if (message && !wasVisible) {
-        this.catalogChanged()
-        this.refreshVisiblePrices()
       }
-      this.updateConsumers()
+      const wasVisible = this.hasVisibleConsumer()
+      this.ports.set(port, request)
+      this.updateConsumers(wasVisible)
     })
     this.send(port)
   }
@@ -496,32 +501,65 @@ export class AssetPriceStore {
     void this.refresh().then(() => this.onPortfolioChanged())
   }
 
-  private updateConsumers(): void {
-    this.updateAlarm()
+  private updateConsumers(wasVisible: boolean): void {
+    const visible = this.hasVisibleConsumer()
+    if (wasVisible !== visible) {
+      this.updateAlarm()
+      if (visible) {
+        this.catalogChanged()
+        this.refreshVisiblePrices()
+      }
+    }
     if (!this.batchRequests) return
-    if (!this.hasVisibleConsumer()) {
+    const selected = new Set<string>()
+    for (const demand of this.ports.values()) {
+      if (!demand?.visible) continue
+      if (demand.assets) {
+        for (const id of MAINNET_FAST_PRICE_ASSET_IDS) selected.add(id)
+      }
+      for (const id of demand.swapAssetIds) {
+        if (supportsRheaBatchPrice(id)) selected.add(id)
+      }
+    }
+    const added = [...selected].filter(id => !this.fastAssetIds.has(id))
+    this.fastAssetIds = selected
+    if (!selected.size) {
       clearInterval(this.fastTimer)
       this.fastTimer = undefined
     } else if (this.fastTimer === undefined) {
-      this.fastTimer = setInterval(() => this.refreshFastPrices(true), FAST_PRICE_INTERVAL_MS)
-      this.refreshFastPrices()
+      this.fastTimer = setInterval(
+        () => this.refreshSpotPrices([...this.fastAssetIds], true),
+        FAST_PRICE_INTERVAL_MS
+      )
     }
+    this.refreshSpotPrices(added)
   }
 
-  private refreshFastPrices(force = false): void {
+  private refreshSpotPrices(assetIds: readonly string[], force = false): void {
     const requests = this.batchRequests
-    if (!requests || this.fastPending || !this.hasVisibleConsumer()) return
-    this.fastPending = true
+    const remaining = assetIds.filter(id => !this.pendingSpotAssetIds.has(id))
+    if (!requests || remaining.length === 0) return
+    for (const id of remaining) this.pendingSpotAssetIds.add(id)
     void requests
-      .read(MAINNET_FAST_PRICE_ASSET_IDS, force)
+      .read(remaining, force)
       .then(quotes => {
-        if (requests !== this.batchRequests || !this.hasVisibleConsumer()) return
-        for (const quote of quotes) this.visibleQuotes.set(quote.assetId, quote)
+        if (requests !== this.batchRequests) return
+        for (const quote of quotes) {
+          if ((this.visibleQuotes.get(quote.assetId)?.fetchedAt ?? -1) > quote.fetchedAt) continue
+          this.visibleQuotes.delete(quote.assetId)
+          this.visibleQuotes.set(quote.assetId, quote)
+        }
+        while (this.visibleQuotes.size > MAXIMUM_ASSET_PRICE_ITEMS) {
+          const oldest = this.visibleQuotes.keys().next().value
+          if (oldest === undefined) break
+          this.visibleQuotes.delete(oldest)
+        }
         this.publish(this.primary)
       })
+      .catch(() => {})
       .finally(() => {
         if (requests !== this.batchRequests) return
-        this.fastPending = false
+        for (const id of remaining) this.pendingSpotAssetIds.delete(id)
       })
   }
 
@@ -580,14 +618,17 @@ export class AssetPriceStore {
     try {
       port.postMessage(this.snapshot)
     } catch {
-      const wasVisible = this.ports.get(port)
-      this.ports.delete(port)
-      if (wasVisible) this.updateConsumers()
+      this.detach(port)
     }
   }
 
+  private detach(port: chrome.runtime.Port): void {
+    const wasVisible = this.hasVisibleConsumer()
+    if (this.ports.delete(port)) this.updateConsumers(wasVisible)
+  }
+
   private hasVisibleConsumer(): boolean {
-    return [...this.ports.values()].includes(true)
+    return [...this.ports.values()].some(demand => demand?.visible)
   }
 
   private updateAlarm(): void {

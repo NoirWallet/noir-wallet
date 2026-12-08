@@ -19,11 +19,7 @@ import {
   isSameSwapTokenRouteIdentity,
   type SwapInitialCatalogOptions
 } from '@/popup/services/swap-catalog-loading'
-import {
-  estimateSwapOutputFromPrices,
-  getSwapAmountValues,
-  resolveSwapMarketPrice
-} from '@/popup/services/swap-estimate'
+import { getSwapAmountValues, resolveSwapMarketPrice } from '@/popup/services/swap-estimate'
 import type { AssetPriceReadModel } from '@/core/prices'
 import type { Network } from '@/types'
 import {
@@ -31,6 +27,7 @@ import {
   getSwapDestinationTokens
 } from '@/popup/services/swap-token-selection'
 import { rheaSwapClient } from '@/popup/services/rhea-swap-client'
+import { useAssetPrices } from './useAssetPrices'
 
 function useSelectedSwapTokenPrice(
   token: RheaSwapToken | null,
@@ -59,7 +56,7 @@ export function useSwapState(
   preferenceScope: string | null,
   options: SwapInitialCatalogOptions & { readonly allowSameZecAssetPair?: boolean },
   network: Network,
-  prices: AssetPriceReadModel | null
+  fastPricesActive: boolean
 ) {
   const allowSameZecAssetPair = options.allowSameZecAssetPair === true
   const enabledChainKey = options.enabledChains?.map(chain => chain.id).join('|')
@@ -503,34 +500,31 @@ export function useSwapState(
   )
 
   // Derived state
+  const prices = useAssetPrices(
+    network,
+    true,
+    fastPricesActive
+      ? {
+          kind: 'swap',
+          assetIds: [
+            tokenIn ? resolveCatalogPriceAssetId(tokenIn, network, 'rhea') : undefined,
+            tokenOut ? resolveCatalogPriceAssetId(tokenOut, network, 'rhea') : undefined
+          ]
+        }
+      : undefined
+  )
   useSelectedSwapTokenPrice(tokenIn, network, prices)
   useSelectedSwapTokenPrice(tokenOut, network, prices)
   const isZecSource = isZecToken(tokenIn)
   const tokenInPrice = resolveSwapMarketPrice(tokenIn, prices, network)
   const tokenOutPrice = resolveSwapMarketPrice(tokenOut, prices, network)
 
-  const provisionalAmountOut = useMemo(
-    () =>
-      estimateSwapOutputFromPrices({
-        amountIn,
-        tokenInPrice,
-        tokenOutPrice
-      }),
-    [amountIn, tokenInPrice, tokenOutPrice]
-  )
-  const displayOut = amountOut || (quoteError ? '' : provisionalAmountOut)
-  const isEstimatedOut = amountOut === '' && displayOut !== ''
-  const {
-    rate: displayRate,
-    fromFiat,
-    toFiat
-  } = getSwapAmountValues({
+  const { rate, fromFiat, toFiat } = getSwapAmountValues({
     amountIn,
-    amountOut: displayOut,
+    amountOut,
     tokenInPrice,
     tokenOutPrice
   })
-  const rate = displayOut ? displayRate : '...'
 
   // Actions
   const setRecipientAddress = useCallback(
@@ -812,12 +806,11 @@ export function useSwapState(
     // Derived
     isZecSource,
     rate,
-    displayOut,
-    isEstimatedOut,
     fromFiat,
     toFiat,
     tokenInPrice,
     tokenOutPrice,
+    prices,
 
     // Setters
     setAmountOut,

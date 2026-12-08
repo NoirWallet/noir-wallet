@@ -24,6 +24,36 @@ const ETH = 'eip155:1/slip44:60'
 const TOWNS_ADDRESS = '0x00000000a22c618fd6b4d7e9a335c4b96b189a38'
 const TOWNS = `eip155:8453/erc20:${TOWNS_ADDRESS}`
 const TOWNS_KEY = `base:${TOWNS_ADDRESS}`
+const USDC = 'eip155:1/erc20:0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48'
+
+const demand = (visible, { assets = false, swapAssetIds = [] } = {}) => ({
+  kind: 'demand',
+  network: 'mainnet',
+  visible,
+  assets,
+  swapAssetIds
+})
+
+function connectPriceStore(store) {
+  const onMessage = new EventTarget()
+  const onDisconnect = new EventTarget()
+  const snapshots = []
+  store.attach({
+    postMessage: snapshot => snapshots.push(snapshot),
+    onMessage: {
+      addListener: listener =>
+        onMessage.addEventListener('message', event => listener(event.detail))
+    },
+    onDisconnect: {
+      addListener: listener => onDisconnect.addEventListener('disconnect', listener)
+    }
+  })
+  return {
+    snapshots,
+    send: message => onMessage.dispatchEvent(new CustomEvent('message', { detail: message })),
+    close: () => onDisconnect.dispatchEvent(new Event('disconnect'))
+  }
+}
 
 function market(priceUsd, sourceUpdatedAt = NOW) {
   return {
@@ -357,36 +387,17 @@ test('shares visible refresh across multiple extension windows and stops when al
     },
     now: () => NOW
   })
-  function connect() {
-    const onMessage = new EventTarget()
-    const onDisconnect = new EventTarget()
-    store.attach({
-      postMessage() {},
-      onMessage: {
-        addListener: listener =>
-          onMessage.addEventListener('visibility', event => listener(event.detail))
-      },
-      onDisconnect: {
-        addListener: listener => onDisconnect.addEventListener('disconnect', listener)
-      }
-    })
-    return {
-      visible: visible =>
-        onMessage.dispatchEvent(new CustomEvent('visibility', { detail: visible })),
-      close: () => onDisconnect.dispatchEvent(new Event('disconnect'))
-    }
-  }
-  const first = connect()
-  const second = connect()
-  first.visible(true)
-  second.visible(true)
+  const first = connectPriceStore(store)
+  const second = connectPriceStore(store)
+  first.send(demand(true, { assets: true }))
+  second.send(demand(true, { assets: true }))
   await new Promise(resolve => setImmediate(resolve))
   expect(refresh.mock.callCount()).toBe(1)
   expect(requests).toHaveLength(1)
   expect(requests[0]).toEqual(expect.arrayContaining([ETH, BASE_ETH]))
   expect(requests[0]).not.toContain(TOWNS)
   expect(alarms.size).toBe(1)
-  t.mock.timers.tick(3_000)
+  t.mock.timers.tick(5_000)
   expect(requests).toHaveLength(1)
   finishRequest([
     {
@@ -397,7 +408,9 @@ test('shares visible refresh across multiple extension windows and stops when al
   ])
   await new Promise(resolve => setImmediate(resolve))
   expect(findAssetPrice(await store.readCached(), ETH)?.priceUsd).toBe('220')
-  t.mock.timers.tick(3_000)
+  t.mock.timers.tick(4_999)
+  expect(requests).toHaveLength(1)
+  t.mock.timers.tick(1)
   expect(requests).toHaveLength(2)
   finishRequest([])
   await new Promise(resolve => setImmediate(resolve))
@@ -409,8 +422,8 @@ test('shares visible refresh across multiple extension windows and stops when al
   await new Promise(resolve => setImmediate(resolve))
   expect(refresh.mock.callCount()).toBe(2)
   expect(alarms.size).toBe(1)
-  second.visible(false)
-  t.mock.timers.tick(9_000)
+  second.send(demand(false))
+  t.mock.timers.tick(15_000)
   expect(requests).toHaveLength(2)
   store.onAlarm()
   await new Promise(resolve => setImmediate(resolve))
@@ -418,7 +431,81 @@ test('shares visible refresh across multiple extension windows and stops when al
   expect(alarms.size).toBe(0)
 })
 
-test('disconnects the price port and cancels reconnection when the last listener unsubscribes', t => {
+test('shares one fast timer across Assets and the current supported Swap pair', async t => {
+  t.mock.timers.enable({ apis: ['setInterval'] })
+  const savedChrome = globalThis.chrome
+  t.after(() => {
+    globalThis.chrome = savedChrome
+  })
+  globalThis.chrome = {
+    alarms: { get: async () => undefined, create: async () => {}, clear: async () => {} }
+  }
+  const refresh = t.mock.fn(async () => market('190'))
+  const readBatchPrices = t.mock.fn(async () => [])
+  const store = new AssetPriceStore('mainnet', {
+    createSources: () => ({ readCached: async () => market('190'), refresh }),
+    readBatchPrices,
+    now: () => NOW
+  })
+  const settle = () => new Promise(resolve => setImmediate(resolve))
+  const passive = connectPriceStore(store)
+  passive.send(demand(true))
+  await settle()
+  t.mock.timers.tick(5_000)
+  expect(refresh.mock.callCount()).toBe(1)
+  expect(readBatchPrices.mock.callCount()).toBe(0)
+
+  const main = connectPriceStore(store)
+  const shield = connectPriceStore(store)
+  main.send(demand(true, { swapAssetIds: [ETH, USDC] }))
+  await settle()
+  expect(readBatchPrices.mock.calls.map(call => call.arguments[0])).toEqual([[ETH, USDC]])
+  t.mock.timers.tick(4_999)
+  expect(readBatchPrices.mock.callCount()).toBe(1)
+  t.mock.timers.tick(1)
+  await settle()
+  expect(readBatchPrices.mock.calls.at(-1).arguments[0]).toEqual([ETH, USDC])
+
+  const assets = connectPriceStore(store)
+  assets.send(demand(true, { assets: true }))
+  await settle()
+  const beforeTick = readBatchPrices.mock.callCount()
+  t.mock.timers.tick(5_000)
+  await settle()
+  expect(readBatchPrices.mock.callCount()).toBe(beforeTick + 1)
+  expect(readBatchPrices.mock.calls.at(-1).arguments[0]).toEqual(
+    expect.arrayContaining([BASE_ETH, ETH, USDC])
+  )
+
+  assets.close()
+  main.send(demand(true))
+  shield.send(demand(true, { swapAssetIds: [BASE_ETH, 'catalog:rhea/unmapped'] }))
+  await settle()
+  t.mock.timers.tick(5_000)
+  await settle()
+  expect(readBatchPrices.mock.calls.at(-1).arguments[0]).toEqual([BASE_ETH])
+
+  const beforePicker = readBatchPrices.mock.callCount()
+  const picker = { kind: 'picker', network: 'mainnet', assetIds: [TOWNS] }
+  shield.send({ ...picker, assetIds: Array(51).fill(TOWNS) })
+  shield.send(picker)
+  await settle()
+  expect(readBatchPrices.mock.callCount()).toBe(beforePicker + 1)
+  expect(readBatchPrices.mock.calls.at(-1).arguments[0]).toEqual([TOWNS])
+  t.mock.timers.tick(5_000)
+  await settle()
+  expect(readBatchPrices.mock.calls.at(-1).arguments[0]).toEqual([BASE_ETH])
+
+  shield.close()
+  const afterClose = readBatchPrices.mock.callCount()
+  t.mock.timers.tick(10_000)
+  expect(readBatchPrices.mock.callCount()).toBe(afterClose)
+  store.onAlarm()
+  await settle()
+  expect(refresh.mock.callCount()).toBe(2)
+})
+
+test('sends scoped demand and one-shot picker requests through the existing price port', async t => {
   const savedDocument = globalThis.document
   const savedChrome = globalThis.chrome
   t.after(() => {
@@ -458,13 +545,34 @@ test('disconnects the price port and cancels reconnection when the last listener
   const port = ports[0]
   expect(ports).toHaveLength(1)
   port.onSnapshot({ network: 'mainnet', revision: 0, prices: market('190') })
-  expect(port.postMessage.mock.calls.map(call => call.arguments)).toEqual([[true]])
+  expect(port.postMessage.mock.calls.map(call => call.arguments)).toEqual([[demand(true)]])
+  const releasePair = client.requestDemand('mainnet', { kind: 'swap', assetIds: [ETH, USDC] })
+  await Promise.resolve()
+  expect(port.postMessage.mock.calls.at(-1).arguments).toEqual([
+    demand(true, { swapAssetIds: [USDC, ETH] })
+  ])
+  const candidates = Array.from(
+    { length: 55 },
+    (_, index) => `eip155:1/erc20:0x${(index + 1).toString(16).padStart(40, '0')}`
+  )
+  client.requestPickerPrices('mainnet', ['catalog:rhea/unmapped', ...candidates])
+  await Promise.resolve()
+  expect(port.postMessage.mock.calls.at(-1).arguments).toEqual([
+    { kind: 'picker', network: 'mainnet', assetIds: candidates.slice(0, 50) }
+  ])
+  client.requestPickerPrices('mainnet', [TOWNS])()
+  await Promise.resolve()
+  expect(port.postMessage.mock.callCount()).toBe(3)
+  document.visibilityState = 'hidden'
+  document.dispatchEvent(new Event('visibilitychange'))
+  expect(port.postMessage.mock.calls.at(-1).arguments).toEqual([demand(false)])
+  releasePair()
   first()
   expect(port.disconnect.mock.callCount()).toBe(0)
   second()
   expect(port.disconnect.mock.callCount()).toBe(1)
   document.dispatchEvent(new Event('visibilitychange'))
-  expect(port.postMessage.mock.callCount()).toBe(1)
+  expect(port.postMessage.mock.callCount()).toBe(4)
 
   const last = client.subscribe(() => {})
   expect(ports).toHaveLength(2)

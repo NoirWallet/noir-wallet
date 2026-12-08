@@ -87,6 +87,10 @@ function resolvePriceIdentity(assetId: string): PriceIdentity | null {
   return null
 }
 
+export function supportsRheaBatchPrice(assetId: string): boolean {
+  return resolvePriceIdentity(assetId) !== null
+}
+
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
 }

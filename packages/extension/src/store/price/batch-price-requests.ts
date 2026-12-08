@@ -1,6 +1,6 @@
 import { MAXIMUM_ASSET_PRICE_ITEMS, type AssetPriceQuote } from '@/core/prices/asset-price'
 
-export const FAST_PRICE_INTERVAL_MS = 3_000
+export const FAST_PRICE_INTERVAL_MS = 5_000
 
 export class BatchPriceRequests {
   private readonly pending = new Map<string, Promise<ReadonlyMap<string, AssetPriceQuote>>>()

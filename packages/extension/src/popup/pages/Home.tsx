@@ -194,6 +194,7 @@ export function Home() {
       if (timeoutId !== undefined) window.clearTimeout(timeoutId)
     }
   }, [effectiveWalletId, effectiveAccountId, currentNetwork, swapEnabledChainKey, swapSelections])
+  const activeTab = resolveHomeDefaultTab(location.search)
   const {
     model: portfolioSnapshot,
     status: portfolioSnapshotStatus,
@@ -201,7 +202,9 @@ export function Home() {
     initialChainBalancesPending,
     refresh: refreshWalletAssets,
     prices: assetPrices
-  } = useWalletAssets(effectiveWalletId, effectiveAccountId)
+  } = useWalletAssets(effectiveWalletId, effectiveAccountId, {
+    priceDemand: activeTab === 'assets' ? { kind: 'assets' } : undefined
+  })
   const refreshPortfolio = useCallback(
     async (forceDiscovery = false) => {
       await refreshWalletAssets(forceDiscovery, { forceDiscovery })
@@ -290,7 +293,6 @@ export function Home() {
       ['zcash', 'evm', 'bitcoin'].includes(network.chain.family)
     ) ??
     (Boolean(currentAccount) || accountNetworksLoading)
-  const activeTab = resolveHomeDefaultTab(location.search)
   const hardwareWallet =
     storageV2Account?.walletSource.kind === 'hardware' ||
     isZcashHardwareKeySource(currentWallet?.keySource)

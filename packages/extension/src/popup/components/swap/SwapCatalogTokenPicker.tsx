@@ -1,6 +1,8 @@
 import { useState, useEffect, useMemo, useRef, useDeferredValue } from 'react'
 import type { SwapToken } from '@/core/services/intents-api'
-import type { FundingSource } from '@/types'
+import type { FundingSource, Network } from '@/types'
+import { resolveCatalogPriceAssetId } from '@/core/prices/catalog-price-identity'
+import { getZcashChainId } from '@/core/chains/registry'
 import { ZcashFundingBadge } from '../zcash/ZcashFundingBadge'
 import { Icon } from '@iconify/react'
 import { RHEA_SWAP_CHAIN_CATALOG } from '@/core/services/rhea-swap'
@@ -57,6 +59,7 @@ export interface SwapCatalogTokenPickerProps {
   balanceLoadStates?: ReadonlyMap<string, 'loading' | 'error'>
   onRetryBalances?: () => void
   extraItems?: readonly TokenSelectorExtraItem[]
+  spotPriceNetwork?: Network
 }
 
 export function SwapCatalogTokenPicker({
@@ -80,7 +83,8 @@ export function SwapCatalogTokenPicker({
   onDiscoveredToken,
   balanceLoadStates,
   onRetryBalances,
-  extraItems = []
+  extraItems = [],
+  spotPriceNetwork
 }: SwapCatalogTokenPickerProps) {
   const currentNetwork = useWalletStore(state => state.currentNetwork)
   const currentWalletId = useWalletStore(state => state.currentWalletId)
@@ -266,6 +270,17 @@ export function SwapCatalogTokenPicker({
         queryKey: filterKey
       }}
       rows={rows}
+      spotPrices={
+        spotPriceNetwork && {
+          network: spotPriceNetwork,
+          assetId: row =>
+            'onSelect' in row
+              ? row.blockchain === 'zec'
+                ? `${getZcashChainId(spotPriceNetwork)}/slip44:133`
+                : undefined
+              : resolveCatalogPriceAssetId(row, spotPriceNetwork, 'rhea')
+        }
+      }
       toItem={toItem}
       isDisabled={row => 'onSelect' in row && Boolean(row.disabledReason)}
       selectedKey={
