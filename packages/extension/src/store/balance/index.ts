@@ -1,6 +1,8 @@
+import { DEFAULT_REQUEST_TIMEOUT_MS } from '@/config/extension'
 import type { PortfolioReadModel } from '@/core/portfolio'
 import { getChainEndpointRuntimeKey } from '@/core/chains/chain-endpoint-settings'
 import type { BitcoinSupportedAddressType } from '@/core/chains/bitcoin'
+import { withTimeout } from '@/lib/async-utils'
 import {
   getOwnExtensionSenderContext,
   parseTrustedExtensionRuntimeMessage
@@ -229,8 +231,15 @@ function requestZcashBalance(
     if (balanceReads.get(scope) === request) balanceReads.delete(scope)
   }
   const request = waitForAccountDataHydration()
-    .then(() => chrome.runtime.sendMessage({ type: 'GET_SYNC_STATE', walletId, accountId }))
-    .then((snapshot: Partial<SyncStateSnapshot>) => {
+    .then(() => {
+      if (!isCurrent()) return undefined
+      return withTimeout<Partial<SyncStateSnapshot> | undefined>(
+        chrome.runtime.sendMessage({ type: 'GET_SYNC_STATE', walletId, accountId }),
+        DEFAULT_REQUEST_TIMEOUT_MS,
+        'Zcash sync state read'
+      )
+    })
+    .then(snapshot => {
       if (!isCurrent()) return
       if ((syncPushRevisions.get(walletKey) ?? 0) === syncRevision) {
         const matchesAccount =
@@ -244,7 +253,7 @@ function requestZcashBalance(
       } else setSyncReadState(scope, 'available')
       if (!isCurrent() || (balancePushRevisions.get(scope) ?? 0) !== pushRevision) return
       if (
-        snapshot.network !== network ||
+        snapshot?.network !== network ||
         snapshot.walletId !== walletId ||
         snapshot.accountId !== accountId ||
         !snapshot.balance
@@ -360,11 +369,40 @@ export function watchZcashBalance(network: Network, walletId: string, accountId:
     setBalanceReadState(scope, 'available')
   }
   const refresh = () => requestZcashBalance(network, walletId, accountId)
+  const needsRecovery = () => {
+    const current = useWalletStore.getState()
+    return (
+      !cancelled &&
+      typeof document !== 'undefined' &&
+      document.visibilityState === 'visible' &&
+      current.currentNetwork === network &&
+      current.currentWalletId === walletId &&
+      current.currentAccountId === accountId &&
+      syncReadState.scope === scope &&
+      syncReadState.status === 'error'
+    )
+  }
+  const recovery = new VisibleRecovery(async () => {
+    if (!needsRecovery()) return false
+    await refresh()
+    return needsRecovery()
+  })
+  const updateRecovery = () => {
+    if (needsRecovery()) recovery.schedule()
+    else recovery.reset()
+  }
+  const stopWatchingSyncStatus = subscribeZcashSyncStatus(updateRecovery)
+  if (typeof document !== 'undefined') document.addEventListener('visibilitychange', updateRecovery)
   refreshWatchedZcashBalance = refresh
   stopWatchingBalances ??= watchBalanceVisibility()
+  updateRecovery()
   void refresh()
   return () => {
     cancelled = true
+    stopWatchingSyncStatus()
+    if (typeof document !== 'undefined')
+      document.removeEventListener('visibilitychange', updateRecovery)
+    recovery.reset()
     chrome.runtime.onMessage.removeListener(listener)
     if (refreshWatchedZcashBalance === refresh) refreshWatchedZcashBalance = undefined
     stopWatchingIfIdle()
