@@ -30,7 +30,7 @@ import { QuoteFeeAmount } from '@/popup/components/transaction/QuoteFeeAmount'
 import { ChainSelector, type ChainSelectorOption } from '@/popup/components/common/ChainSelector'
 import { SHIELD_PROVIDERS } from '@/popup/components/portfolio/shield-providers'
 import type { ShieldTokenPickerItem } from '@/popup/services/shield-transfer'
-import { resolveTransferMaximum } from '@/popup/services/transfer-maximum'
+import { useMaximumSelection } from '@/popup/hooks/useMaximumSelection'
 import { sortSendAssetsByBalanceValue, sortSendNetworks } from '@/popup/services/send-asset-order'
 import { RecipientSelector } from '@/popup/components/transaction/RecipientSelector'
 import { TransactionReviewView } from '@/popup/components/transaction/TransactionReviewView'
@@ -477,6 +477,21 @@ export function ConfidentialSendForm({
     applyRouteSelection(source.asset.asset.id, destination?.chain.chain.id ?? source.chain.chain.id)
   }, [catalogSettled, awaitingCatalog, source, destination, applyRouteSelection])
   const availableRaw = shieldFundingAvailableRaw(source, displayBalances)
+  const maximum = useMaximumSelection({
+    scope: JSON.stringify([scopeKey, entryKey, selectedSourceAssetId]),
+    reserve: source
+      ? {
+          availableRaw: spendableBalances ? availableRaw : null,
+          decimals: source.asset.metadata.decimals,
+          payFeeFromAsset: false
+        }
+      : undefined,
+    amount,
+    onAmountChange: amount => {
+      keepSelectedSource()
+      setAmount(amount)
+    }
+  })
   const balanceAuthorizationRequired = balanceErrorCode === 'authorization_required'
   const balanceErrorMessage = balanceAuthorizationRequired
     ? 'Connect your Shield account to load balances.'
@@ -1261,23 +1276,14 @@ export function ConfidentialSendForm({
             loading: !displayBalances && loadingBalances
           },
           maximum: {
-            disabled: busy || !spendableBalances || !source || availableRaw === '0',
+            disabled: busy || maximum.selectableAmount === null,
             title:
               !source || !displayBalances
                 ? 'Shield balance unavailable'
                 : availableRaw === '0'
                   ? 'No Shield balance to send'
                   : 'Use maximum balance',
-            onClick: () => {
-              if (!source) return
-              keepSelectedSource()
-              const maximumRaw = resolveTransferMaximum({
-                mode: 'reserve',
-                availableRaw,
-                payFeeFromAsset: false
-              })
-              setAmount(formatBaseUnitDecimalAmount(maximumRaw, source.asset.metadata.decimals))
-            }
+            onClick: maximum.selectMaximum
           }
         }}
         globalNotice={globalNotice}

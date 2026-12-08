@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { PortfolioAssetView, PortfolioChainView } from '@/core/portfolio'
 import { parseSupportedBitcoinAddress } from '@/core/chains/bitcoin'
+import { findAssetPrice } from '@/core/prices'
 import {
   BitcoinWalletClientError,
   bitcoinWalletClient,
@@ -8,11 +9,7 @@ import {
   type BitcoinTransferSubmission
 } from '@/popup/services/bitcoin-wallet-client'
 import type { BitcoinTransferAmount } from '@/infrastructure/chains/bitcoin'
-import {
-  formatBaseUnitAmount,
-  formatBaseUnitDecimalAmount,
-  parseDisplayUnitAmount
-} from '@/lib/number-format'
+import { formatBaseUnitAmount, parseDisplayUnitAmount } from '@/lib/number-format'
 import { formatPortfolioNetworkName } from '@/popup/services/portfolio-format'
 import { openMultichainHardwareSignTab } from '@/lib/hardware-tab'
 import {
@@ -31,16 +28,21 @@ import { openModal } from '@/popup/provider/ModalManager'
 import { RecipientSelector } from '@/popup/components/transaction/RecipientSelector'
 import type { SendTransferViewState } from '@/popup/components/transaction/SendTransferView'
 import { DEFAULT_NETWORK_FEE_TIER, type NetworkFeeTier } from '@/core/transactions/domain'
+import {
+  fallbackTransferMaximum,
+  isTransferAmountSpendable
+} from '@/core/transactions/transfer-maximum'
 import { useActiveAccountNetworks } from '@/popup/hooks/useActiveAccountNetworks'
+import { useAssetPrices } from '@/popup/hooks/useAssetPrices'
+import { useMaximumSelection } from '@/popup/hooks/useMaximumSelection'
 import { useTransferFeePreview } from '@/popup/hooks/useTransferFeePreview'
-import { useTransferMaximum } from '@/popup/hooks/useTransferMaximum'
 import { resolvePortfolioTransferAvailability } from '@/popup/services/transfer-availability'
 import { useBitcoinBalanceCatalog } from '@/popup/hooks/usePortfolioSnapshot'
 import {
   createNativeTransferSource,
-  estimateNativeTransferMaximum,
-  fallbackTransferMaximum
+  estimateNativeTransferMaximum
 } from '@/popup/services/transfer-maximum'
+import { useWalletStore } from '@/store/wallet-store'
 
 interface BitcoinSendAsset {
   readonly asset: PortfolioAssetView
@@ -61,14 +63,13 @@ export function useBitcoinSendTransfer({
   readonly selection: BitcoinSendAsset
   readonly onSubmitted: (submission: BitcoinTransferSubmission) => void
 }) {
-  const [amount, setAmount] = useState('')
+  const [manualAmount, setAmount] = useState('')
   const [recipient, setRecipient] = useState('')
   const [selectedRecipient, setSelectedRecipient] = useState<{
     address: string
     name: string
   } | null>(null)
   const [feeTier, setFeeTier] = useState<NetworkFeeTier>(DEFAULT_NETWORK_FEE_TIER)
-  const [sendMaximum, setSendMaximum] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [preparing, setPreparing] = useState(false)
   const [approving, setApproving] = useState(false)
@@ -82,6 +83,8 @@ export function useBitcoinSendTransfer({
   const pendingReview = useRef<BitcoinTransferReview | null>(null)
   const asset = selection.asset
   const chain = selection.chain
+  const network = useWalletStore(state => state.currentNetwork)
+  const priceUsd = findAssetPrice(useAssetPrices(network), asset.asset.id)?.priceUsd
   const bitcoinAddressType = addressCatalog?.activeAddressType ?? 'p2wpkh'
   const selectedAvailableRaw = addressCatalog?.availableRaw ?? asset.balance.availableRaw
   const balanceKnown = Boolean(
@@ -96,13 +99,13 @@ export function useBitcoinSendTransfer({
     []
   )
 
-  const amountRaw = useMemo(() => {
+  const manualAmountRaw = useMemo(() => {
     try {
-      return parseDisplayUnitAmount(amount, asset.metadata.decimals)
+      return parseDisplayUnitAmount(manualAmount, asset.metadata.decimals)
     } catch {
       return null
     }
-  }, [amount, asset.metadata.decimals])
+  }, [manualAmount, asset.metadata.decimals])
   const parsedRecipient = useMemo(() => {
     try {
       return parseSupportedBitcoinAddress(recipient, chain.chain.id)
@@ -110,36 +113,49 @@ export function useBitcoinSendTransfer({
       return null
     }
   }, [chain.chain.id, recipient])
-  const maximum = useTransferMaximum({
-    enabled:
-      balanceKnown &&
-      parsedRecipient !== null &&
-      BigInt(selectedAvailableRaw) > 0n &&
-      !preparing &&
-      review === null,
-    requestKey: `${activeAccount?.walletId}:${activeAccount?.accountId}:${selectedAvailableRaw}:${parsedRecipient}:${feeTier}:${bitcoinAddressType}`,
-    fallback: () =>
-      fallbackTransferMaximum(
-        createNativeTransferSource({
-          asset,
-          chain,
-          availableRaw: selectedAvailableRaw,
-          sender: '',
-          bitcoinAddressType
+  const {
+    maxSelected: sendMaximum,
+    selectedAmount,
+    selectedRaw,
+    maximumPending,
+    estimation: maximum,
+    selectMaximum: captureMaximum,
+    clearMaximum
+  } = useMaximumSelection({
+    scope: `${activeAccount?.walletId}:${activeAccount?.accountId}:${asset.asset.id}:${bitcoinAddressType}`,
+    estimate: {
+      decimals: asset.metadata.decimals,
+      enabled:
+        balanceKnown &&
+        parsedRecipient !== null &&
+        BigInt(selectedAvailableRaw) > 0n &&
+        !preparing &&
+        review === null,
+      requestKey: `${activeAccount?.walletId}:${activeAccount?.accountId}:${selectedAvailableRaw}:${parsedRecipient}:${feeTier}:${bitcoinAddressType}`,
+      fallback: () =>
+        fallbackTransferMaximum(
+          createNativeTransferSource({
+            asset,
+            chain,
+            availableRaw: selectedAvailableRaw,
+            sender: '',
+            bitcoinAddressType
+          }),
+          priceUsd
+        ),
+      estimate: () =>
+        estimateNativeTransferMaximum({
+          source: createNativeTransferSource({
+            asset,
+            chain,
+            availableRaw: selectedAvailableRaw,
+            sender: '',
+            bitcoinAddressType
+          }),
+          recipient: parsedRecipient ?? '',
+          feeTier
         })
-      ),
-    estimate: () =>
-      estimateNativeTransferMaximum({
-        source: createNativeTransferSource({
-          asset,
-          chain,
-          availableRaw: selectedAvailableRaw,
-          sender: '',
-          bitcoinAddressType
-        }),
-        recipient: parsedRecipient ?? '',
-        feeTier
-      })
+    }
   })
   const transferAvailability = resolvePortfolioTransferAvailability({
     balanceRaw: selectedAvailableRaw,
@@ -152,16 +168,16 @@ export function useBitcoinSendTransfer({
     : chain.status === 'error'
       ? '—'
       : 'Updating…'
-  useEffect(() => {
-    if (sendMaximum && maximum.value)
-      setAmount(formatBaseUnitDecimalAmount(maximum.value.amountRaw, asset.metadata.decimals))
-  }, [sendMaximum, maximum.value, asset.metadata.decimals])
-  const validAmount = isBitcoinSendAmountValid({
-    sendMaximum,
-    amountRaw,
-    availableRaw: maximum.value?.amountRaw ?? '0',
-    balanceKnown: balanceKnown && maximum.value !== null
-  })
+  const amount = sendMaximum ? (selectedAmount ?? '') : manualAmount
+  const amountRaw = sendMaximum ? selectedRaw : manualAmountRaw
+  const validAmount = sendMaximum
+    ? !maximumPending && isTransferAmountSpendable(selectedRaw, selectedAvailableRaw)
+    : isBitcoinSendAmountValid({
+        sendMaximum,
+        amountRaw: manualAmountRaw,
+        availableRaw: maximum.value?.amountRaw ?? '0',
+        balanceKnown: balanceKnown && maximum.value !== null
+      })
 
   const rejectPrepared = async (value: BitcoinTransferReview) => {
     pendingReview.current = null
@@ -318,7 +334,6 @@ export function useBitcoinSendTransfer({
 
       pendingReview.current = replacement
       setFeeTier(nextFeeTier)
-      setAmount(formatBaseUnitDecimalAmount(recipientOutputs[0].amountSats, 8))
       setReview({
         recipient: current.recipient,
         amountRaw: recipientOutputs[0].amountSats,
@@ -431,7 +446,7 @@ export function useBitcoinSendTransfer({
     setInputAmount: value => {
       if (/^\d*\.?\d*$/.test(value)) {
         setAmount(value)
-        setSendMaximum(false)
+        clearMaximum()
       }
     },
     setInputRecipient: value => {
@@ -440,8 +455,8 @@ export function useBitcoinSendTransfer({
     },
     selectRecipient: handleSelectRecipient,
     selectMaximum: () => {
-      setSendMaximum(true)
-      void maximum.request()
+      setAmount('')
+      captureMaximum()
     },
     continueTransfer: handleContinue,
     closeReview: handleCloseReview,
@@ -454,10 +469,7 @@ export function useBitcoinSendTransfer({
     bitcoinAddressType,
     changeFeeTier: (nextTier: NetworkFeeTier) => {
       setFeeTier(nextTier)
-      if (sendMaximum) {
-        setSendMaximum(false)
-        setAmount('')
-      }
+      clearMaximum()
     },
     review:
       review && summary?.schema === 'bitcoin.psbt.v1'

@@ -292,7 +292,7 @@ test('does not deduct native gas from a token balance or invent transaction gas 
   await expect(resolveSwapMaximumAdjustment(signature, dependencies)).resolves.toBeNull()
 })
 
-test('rejects a token approval on a native route and falls back when simulation fails', async () => {
+test('rejects a token approval on a native route and requires a USD quote if simulation fails', async () => {
   const dependencies = {
     getEvmTransactionPlan: async () => ({ approval: {} }),
     estimateMaximum: async () => {
@@ -303,10 +303,10 @@ test('rejects a token approval on a native route and falls back when simulation 
   dependencies.getEvmTransactionPlan = async () => ({ approval: null, transaction: {} })
   await expect(
     resolveSwapMaximumAdjustment(input({ currentAmount: '0.97' }), dependencies)
-  ).resolves.toEqual({
-    amount: '0.95',
-    adjustmentCount: 1
-  })
+  ).rejects.toThrow('simulation failed')
+  await expect(
+    resolveSwapMaximumAdjustment(input({ currentAmount: '0.97', priceUsd: '25' }), dependencies)
+  ).resolves.toEqual({ amount: '0.96', adjustmentCount: 1 })
   dependencies.estimateMaximum = async () => {
     throw new Error('Invalid signing summary')
   }

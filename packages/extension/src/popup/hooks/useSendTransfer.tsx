@@ -1,18 +1,22 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { PortfolioAssetView, PortfolioChainView } from '@/core/portfolio'
+import { findAssetPrice } from '@/core/prices'
 import type { TransactionGraph, TransactionId } from '@/core/transactions/domain'
-import { formatBaseUnitAmount, formatBaseUnitDecimalAmount } from '@/lib/number-format'
+import {
+  fallbackTransferMaximum,
+  isTransferAmountSpendable
+} from '@/core/transactions/transfer-maximum'
+import { formatBaseUnitAmount } from '@/lib/number-format'
 import { RecipientSelector } from '@/popup/components/transaction/RecipientSelector'
 import type { SendTransferViewState } from '@/popup/components/transaction/SendTransferView'
+import { useAssetPrices } from '@/popup/hooks/useAssetPrices'
 import { formatPortfolioNetworkName } from '@/popup/services/portfolio-format'
+import { useMaximumSelection } from '@/popup/hooks/useMaximumSelection'
 import { useTransferFeePreview } from '@/popup/hooks/useTransferFeePreview'
-import { useTransferMaximum } from '@/popup/hooks/useTransferMaximum'
 import { openModal } from '@/popup/provider/ModalManager'
 import {
   createNativeTransferSource,
-  estimateNativeTransferMaximum,
-  fallbackTransferMaximum,
-  isTransferAmountSpendable
+  estimateNativeTransferMaximum
 } from '@/popup/services/transfer-maximum'
 import { resolvePortfolioTransferAvailability } from '@/popup/services/transfer-availability'
 import {
@@ -21,6 +25,7 @@ import {
   recordSendSubmission
 } from '@/popup/services/send-transaction-analytics'
 import { formatSendReviewAmounts, parseSendAmount } from '@/popup/services/send-transfer-model'
+import { useWalletStore } from '@/store/wallet-store'
 
 interface TransferReview {
   readonly graph: TransactionGraph
@@ -67,7 +72,7 @@ export interface SendTransferConfig<R extends TransferReview, S extends Transfer
 export function useSendTransfer<R extends TransferReview, S extends TransferSubmission>(
   config: SendTransferConfig<R, S>
 ): SendTransferViewState {
-  const [amount, setAmount] = useState(config.initialAmount ?? '')
+  const [manualAmount, setAmount] = useState(config.initialAmount ?? '')
   const [recipient, setRecipient] = useState(config.initialRecipient ?? '')
   const [selectedRecipient, setSelectedRecipient] = useState<{
     address: string
@@ -76,12 +81,14 @@ export function useSendTransfer<R extends TransferReview, S extends TransferSubm
   const [error, setError] = useState<string | null>(null)
   const [preparing, setPreparing] = useState(false)
   const [approving, setApproving] = useState(false)
-  const [maxSelected, setMaxSelected] = useState(false)
   const [review, setReview] = useState<{ recipient: string; amountRaw: string; value: R } | null>(
     null
   )
   const pendingReview = useRef<R | null>(null)
   const { asset, chain } = config.selection
+  const isNative = asset.asset.kind === 'native'
+  const network = useWalletStore(state => state.currentNetwork)
+  const priceUsd = findAssetPrice(useAssetPrices(network, isNative), asset.asset.id)?.priceUsd
   const networkName = formatPortfolioNetworkName(chain)
 
   const reject = config.reject
@@ -93,10 +100,6 @@ export function useSendTransfer<R extends TransferReview, S extends TransferSubm
     [reject]
   )
 
-  const amountRaw = useMemo(
-    () => parseSendAmount(amount, asset.metadata.decimals),
-    [amount, asset.metadata.decimals]
-  )
   const parsedRecipient = useMemo(() => {
     try {
       return config.parseRecipient(recipient)
@@ -104,56 +107,75 @@ export function useSendTransfer<R extends TransferReview, S extends TransferSubm
       return null
     }
   }, [recipient, config.parseRecipient])
-  const maximum = useTransferMaximum({
-    enabled:
-      asset.asset.kind === 'native' &&
-      parsedRecipient !== null &&
-      BigInt(asset.balance.availableRaw) > 0n &&
-      review === null &&
-      !preparing,
-    requestKey: `${asset.asset.id}:${asset.balance.availableRaw}:${parsedRecipient}`,
-    fallback: () =>
-      fallbackTransferMaximum(
-        createNativeTransferSource({
-          asset,
-          chain,
+  const {
+    maxSelected,
+    selectableAmount,
+    selectedAmount,
+    selectedRaw,
+    maximumPending,
+    estimation: maximum,
+    selectMaximum: captureMaximum,
+    clearMaximum
+  } = useMaximumSelection({
+    scope: `${chain.chain.id}:${asset.asset.id}`,
+    reserve: isNative
+      ? undefined
+      : {
           availableRaw: asset.balance.availableRaw,
-          sender: ''
-        })
-      ),
-    estimate: () =>
-      estimateNativeTransferMaximum({
-        source: createNativeTransferSource({
-          asset,
-          chain,
-          availableRaw: asset.balance.availableRaw,
-          sender: ''
-        }),
-        recipient: parsedRecipient ?? ''
-      })
+          decimals: asset.metadata.decimals,
+          payFeeFromAsset: false
+        },
+    estimate: isNative
+      ? {
+          decimals: asset.metadata.decimals,
+          enabled:
+            parsedRecipient !== null &&
+            BigInt(asset.balance.availableRaw) > 0n &&
+            review === null &&
+            !preparing,
+          requestKey: `${asset.asset.id}:${asset.balance.availableRaw}:${parsedRecipient}`,
+          fallback: () =>
+            fallbackTransferMaximum(
+              createNativeTransferSource({
+                asset,
+                chain,
+                availableRaw: asset.balance.availableRaw,
+                sender: ''
+              }),
+              priceUsd
+            ),
+          estimate: () =>
+            estimateNativeTransferMaximum({
+              source: createNativeTransferSource({
+                asset,
+                chain,
+                availableRaw: asset.balance.availableRaw,
+                sender: ''
+              }),
+              recipient: parsedRecipient ?? ''
+            })
+        }
+      : undefined
   })
   const availability = resolvePortfolioTransferAvailability({
     balanceRaw: asset.balance.availableRaw,
     decimals: asset.metadata.decimals,
-    isNative: asset.asset.kind === 'native',
+    isNative,
     maximumRaw: maximum.value?.amountRaw ?? null
   })
+  const amount = maxSelected ? (selectedAmount ?? '') : manualAmount
+  const amountRaw = maxSelected
+    ? selectedRaw
+    : parseSendAmount(manualAmount, asset.metadata.decimals)
   const amountWithinBalance = isTransferAmountSpendable(amountRaw, availability.amountRaw)
-  const maximumPending =
-    maxSelected && asset.asset.kind === 'native' && (maximum.loading || !maximum.value)
-  useEffect(() => {
-    if (maxSelected && maximum.value)
-      setAmount(formatBaseUnitDecimalAmount(maximum.value.amountRaw, asset.metadata.decimals))
-  }, [maxSelected, maximum.value, asset.metadata.decimals])
 
   const setInputAmount = (value: string) => {
     if (!/^\d*\.?\d*$/.test(value)) return
-    setMaxSelected(false)
+    clearMaximum()
     setAmount(value)
   }
   const setInputRecipient = (value: string) => {
-    setMaxSelected(false)
-    if (maxSelected) setAmount('')
+    clearMaximum()
     setRecipient(value.trim())
     setSelectedRecipient(null)
   }
@@ -167,8 +189,7 @@ export function useSendTransfer<R extends TransferReview, S extends TransferSubm
         <RecipientSelector
           chainId={chain.chain.id}
           onSelect={(address, name) => {
-            setMaxSelected(false)
-            if (maxSelected) setAmount('')
+            clearMaximum()
             setRecipient(address)
             setSelectedRecipient(name ? { address, name } : null)
             resolve(address)
@@ -178,15 +199,9 @@ export function useSendTransfer<R extends TransferReview, S extends TransferSubm
     })
   }
   const selectMaximum = () => {
-    if (asset.asset.kind === 'token') {
-      setAmount(availability.display)
-      setMaxSelected(true)
-      return
-    }
-    setError(null)
+    if (isNative) setError(null)
     setAmount('')
-    setMaxSelected(true)
-    void maximum.request()
+    captureMaximum()
   }
 
   const estimateFee = useCallback(async () => {
@@ -306,12 +321,11 @@ export function useSendTransfer<R extends TransferReview, S extends TransferSubm
     selectedRecipient,
     recipientInvalid: Boolean(recipient && !parsedRecipient),
     insufficientBalance: amountRaw !== null && !amountWithinBalance,
-    availableDisplay: availability.display,
+    availableDisplay: selectableAmount ?? availability.display,
     maxSelected,
-    maxDisabled:
-      BigInt(asset.balance.availableRaw) <= 0n ||
-      (asset.asset.kind === 'native' && !parsedRecipient) ||
-      maximum.loading,
+    maxDisabled: isNative
+      ? BigInt(asset.balance.availableRaw) <= 0n || !parsedRecipient || maximum.loading
+      : selectableAmount === null,
     continueDisabled:
       !amountWithinBalance || !parsedRecipient || maximumPending || feePreview.loading,
     continueLoading: preparing || (maxSelected && maximum.loading) || feePreview.loading,

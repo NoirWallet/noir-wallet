@@ -202,8 +202,7 @@ import { classifyError, InsufficientBalanceError } from '@/lib/errors'
 import { createDebugRequestId, logDebugTiming, traceDebugStage } from '@/lib/debug-performance'
 import { logger } from '@/lib/logger'
 import { EvmWalletClientError, evmWalletClient } from '@/popup/services/evm-wallet-client'
-import { resolveSelectedSwapMaximum } from '@/popup/services/swap-maximum'
-import { resolveTransferMaximum } from '@/popup/services/transfer-maximum'
+import { useMaximumSelection } from '@/popup/hooks/useMaximumSelection'
 import {
   createRheaSwapBinding,
   listWalletSwapSourceTokens,
@@ -919,7 +918,6 @@ function SwapWorkflow({ crossChainSend }: { crossChainSend?: CrossChainSendOptio
     approval: boolean
     selection: EvmFeeSelection
   } | null>(null)
-  const [maxSelected, setMaxSelected] = useState(searchParams.get('maximum') === '1')
   const [sourceSelectorOpen, setSourceSelectorOpen] = useState(false)
   const [useCustomRecipient, setUseCustomRecipient] = useState(crossChainSendRequested)
   const restoredRecipientAssetId = useRef<string | null>(null)
@@ -1712,6 +1710,37 @@ function SwapWorkflow({ crossChainSend }: { crossChainSend?: CrossChainSendOptio
       : executionSourceMode === 'private'
         ? privateWalletOwnedSource
         : mainWalletOwnedSource
+  const maximumPriceUsd = swap.isZecSource
+    ? walletZecPrice
+    : walletOwnedSource
+      ? findAssetPrice(cachedAssetPrices, walletOwnedSource.asset.asset.id)?.priceUsd
+      : undefined
+  const { maxSelected, selectableAmount, selectMaximum, clearMaximum } = useMaximumSelection({
+    scope: walletSourcesScope ?? currentNetwork,
+    priceUsd: maximumPriceUsd,
+    initialSelected: searchParams.get('maximum') === '1',
+    reserve: swap.isZecSource
+      ? {
+          family: 'zcash',
+          availableRaw: storeBalance
+            ? parseDisplayUnitAmount(zcashFundingBalance.available, ZEC_DECIMALS)
+            : null,
+          decimals: ZEC_DECIMALS
+        }
+      : walletOwnedSource
+        ? {
+            family: walletOwnedSource.family,
+            availableRaw: walletOwnedSource.asset.balance.availableRaw,
+            decimals: walletOwnedSource.asset.metadata.decimals,
+            payFeeFromAsset: walletOwnedSource.asset.asset.kind === 'native'
+          }
+        : undefined,
+    amount: swap.amountIn,
+    onAmountChange: amount => {
+      reviewAfterQuoteRefresh.current = null
+      swap.updateAmountIn(amount)
+    }
+  })
   const walletSwapSourceTokens = useMemo(() => {
     const startedAt = performance.now()
     const tokens = listWalletSwapSourceTokens(swap.sourceTokens, portfolio, receiveTargets, {
@@ -2359,7 +2388,7 @@ function SwapWorkflow({ crossChainSend }: { crossChainSend?: CrossChainSendOptio
       !walletSourcesLoading
     ) {
       if (!privateTransferRequested && !crossChainSendRequested) setSourceMode('main')
-      setMaxSelected(false)
+      clearMaximum()
       swap.updateAmountIn('')
     }
   }, [
@@ -2369,6 +2398,7 @@ function SwapWorkflow({ crossChainSend }: { crossChainSend?: CrossChainSendOptio
     privateTransferRequested,
     publicPrivacySendRequested,
     crossChainSendRequested,
+    clearMaximum,
     swap.updateAmountIn,
     walletOwnedSourceBase?.family,
     walletSourcesLoading
@@ -2425,7 +2455,7 @@ function SwapWorkflow({ crossChainSend }: { crossChainSend?: CrossChainSendOptio
     lastRequestedQuoteKey.current = null
     reviewAfterQuoteRefresh.current = null
     autoReviewStartedScope.current = null
-    setMaxSelected(false)
+    clearMaximum()
     setFundingSource('shielded')
     setShieldDestinationPickerOpen(false)
     swap.resetSwap()
@@ -2435,6 +2465,7 @@ function SwapWorkflow({ crossChainSend }: { crossChainSend?: CrossChainSendOptio
     effectiveAccountId,
     chainEndpointRuntimeKey,
     currentNetwork,
+    clearMaximum,
     discardPreparedQuoteTransfer,
     resetQuoteReview,
     swap.resetSwap
@@ -2994,9 +3025,10 @@ function SwapWorkflow({ crossChainSend }: { crossChainSend?: CrossChainSendOptio
     ].join(':')
     if (initializedPrivateFundingAmountScope.current === amountScope) return
     initializedPrivateFundingAmountScope.current = amountScope
-    setMaxSelected(false)
+    clearMaximum()
     swap.updateAmountIn(privateFundingSuggestedAmount)
   }, [
+    clearMaximum,
     privateFundingRequestId,
     privateFundingSuggestedAmount,
     privateFundingSuggestedOutputRaw,
@@ -3050,31 +3082,6 @@ function SwapWorkflow({ crossChainSend }: { crossChainSend?: CrossChainSendOptio
     selectedFeeZats,
     standardFeeZats
   })
-  const nativeMaximum = swap.isZecSource
-    ? formatBaseUnitDecimalAmount(
-        resolveTransferMaximum({
-          mode: 'reserve',
-          family: 'zcash',
-          availableRaw: parseDisplayUnitAmount(zcashFundingBalance.available, ZEC_DECIMALS),
-          decimals: ZEC_DECIMALS,
-          priceUsd: walletZecPrice
-        }),
-        ZEC_DECIMALS
-      )
-    : walletOwnedSource
-      ? formatBaseUnitDecimalAmount(
-          resolveTransferMaximum({
-            mode: 'reserve',
-            family: walletOwnedSource.family,
-            chainId: walletOwnedSource.chain.chain.id,
-            availableRaw: walletOwnedSource.asset.balance.availableRaw,
-            decimals: walletOwnedSource.asset.metadata.decimals,
-            payFeeFromAsset: walletOwnedSource.asset.asset.kind === 'native',
-            priceUsd: findAssetPrice(cachedAssetPrices, walletOwnedSource.asset.asset.id)?.priceUsd
-          }),
-          walletOwnedSource.asset.metadata.decimals
-        )
-      : null
   const walletAvailability = walletOwnedSource
     ? resolvePortfolioTransferAvailability({
         balanceRaw: walletOwnedSource.asset.balance.availableRaw,
@@ -3083,22 +3090,6 @@ function SwapWorkflow({ crossChainSend }: { crossChainSend?: CrossChainSendOptio
         maximumRaw: null
       })
     : null
-  const walletSpendableBalance = walletAvailability?.display ?? '0'
-  const maximumButtonAmount = nativeMaximum ?? walletSpendableBalance
-  const applyMaximum = () => {
-    const maximum = maximumButtonAmount
-    if (safeBig(maximum).lte(0)) return
-    setMaxSelected(true)
-    const amount = resolveSelectedSwapMaximum({
-      selected: true,
-      currentAmount: swap.amountIn,
-      maximumAmount: maximum
-    })
-    if (amount !== null) {
-      reviewAfterQuoteRefresh.current = null
-      swap.updateAmountIn(amount)
-    }
-  }
   const mainWalletSpendableBalance = mainWalletOwnedSource
     ? resolvePortfolioTransferAvailability({
         balanceRaw: mainWalletOwnedSource.asset.balance.availableRaw,
@@ -5577,7 +5568,7 @@ function SwapWorkflow({ crossChainSend }: { crossChainSend?: CrossChainSendOptio
           if (requestedDestinationAssetId)
             initializedDestinationScope.current = `${walletSourcesScope}:${requestedDestinationAssetId}`
           reviewAfterQuoteRefresh.current = null
-          setMaxSelected(false)
+          clearMaximum()
           if (!isZecDestination) setSourceMode(reversedSourceMode)
           if (!swap.isZecSource) {
             destinationWalletActionMode.setMode(reversedDestinationMode)
@@ -5597,6 +5588,7 @@ function SwapWorkflow({ crossChainSend }: { crossChainSend?: CrossChainSendOptio
       })
   }, [
     canSwitchTokens,
+    clearMaximum,
     shieldNativeZecSwap,
     searchParams,
     navigate,
@@ -5660,7 +5652,7 @@ function SwapWorkflow({ crossChainSend }: { crossChainSend?: CrossChainSendOptio
       swap.setIsQuoting(false)
       if (zec) swap.selectTokenPairForModeChange(zec, targetToken)
       else swap.clearTokenPairForFlow()
-      setMaxSelected(false)
+      clearMaximum()
       if (shieldSwapSelected) setSourceMode('main')
       setFundingSource(source)
       shieldSourceInitialized.current = true
@@ -5691,6 +5683,7 @@ function SwapWorkflow({ crossChainSend }: { crossChainSend?: CrossChainSendOptio
       navigate(`/swap?${params.toString()}`, { replace: true })
     },
     [
+      clearMaximum,
       discardPreparedQuoteTransfer,
       setSourceMode,
       swap,
@@ -5965,7 +5958,7 @@ function SwapWorkflow({ crossChainSend }: { crossChainSend?: CrossChainSendOptio
                   return
                 }
                 reviewAfterQuoteRefresh.current = null
-                setMaxSelected(false)
+                clearMaximum()
                 if (type === 'in') {
                   swap.selectTokenIn(token)
                 } else if (
@@ -5985,6 +5978,7 @@ function SwapWorkflow({ crossChainSend }: { crossChainSend?: CrossChainSendOptio
     [
       swap,
       canSwitchTokens,
+      clearMaximum,
       handleSwitchTokens,
       effectiveWalletId,
       effectiveAccountId,
@@ -6241,7 +6235,7 @@ function SwapWorkflow({ crossChainSend }: { crossChainSend?: CrossChainSendOptio
     setSourceMode(mode)
     if (mode === 'private' && !ordinarySwapRequested && walletSourcesScope)
       setDestinationModeSelection({ scope: walletSourcesScope, mode: 'private' })
-    setMaxSelected(false)
+    clearMaximum()
     swap.updateAmountIn('')
   }
 
@@ -6413,7 +6407,7 @@ function SwapWorkflow({ crossChainSend }: { crossChainSend?: CrossChainSendOptio
                     setQuoteReceivedAt(null)
                     lastRequestedQuoteKey.current = null
                     reviewAfterQuoteRefresh.current = null
-                    setMaxSelected(false)
+                    clearMaximum()
                     swap.updateAmountIn('')
                     swap.setDepositAddress('')
                     swap.setQuoteError(null)
@@ -7308,7 +7302,7 @@ function SwapWorkflow({ crossChainSend }: { crossChainSend?: CrossChainSendOptio
             )
             if (!destination) return
             reviewAfterQuoteRefresh.current = null
-            setMaxSelected(false)
+            clearMaximum()
             setSendDestinationSelection({
               scope: sendDestinationSelectionScope,
               chainId: destination.chain.chain.id
@@ -7363,9 +7357,7 @@ function SwapWorkflow({ crossChainSend }: { crossChainSend?: CrossChainSendOptio
             swap.destinationTokensLoading && swap.destinationTokens.length === 0
           }
           hasInsufficientFunds={hasInsufficientFunds}
-          maxDisabled={
-            !resolvedRecipientAddress || !walletOwnedSource || safeBig(maximumButtonAmount).lte(0)
-          }
+          maxDisabled={!resolvedRecipientAddress || !walletOwnedSource || selectableAmount === null}
           maxDisabledReason={
             walletOwnedSource && BigInt(walletOwnedSource.asset.balance.availableRaw) === 0n
               ? 'No available balance'
@@ -7379,10 +7371,10 @@ function SwapWorkflow({ crossChainSend }: { crossChainSend?: CrossChainSendOptio
           routerName={activeQuote?.routerName}
           onAmountChange={value => {
             reviewAfterQuoteRefresh.current = null
-            setMaxSelected(false)
+            clearMaximum()
             swap.updateAmountIn(value)
           }}
-          onMaxClick={walletOwnedSource ? applyMaximum : undefined}
+          onMaxClick={walletOwnedSource ? selectMaximum : undefined}
           onRecipientChange={handleRecipientAddressChange}
           onSelectRecipient={recipientChainId ? handleSelectRecipient : undefined}
           onRetryCatalog={() => {
@@ -7593,9 +7585,9 @@ function SwapWorkflow({ crossChainSend }: { crossChainSend?: CrossChainSendOptio
                 )
             : undefined
         }
-        maxDisabled={safeBig(maximumButtonAmount).lte(0)}
+        maxDisabled={selectableAmount === null}
         maxDisabledReason={
-          safeBig(maximumButtonAmount).lte(0)
+          selectableAmount === null
             ? 'No available balance'
             : ordinarySwapRequested && !shieldNativeZecSwap && !resolvedRecipientAddress
               ? 'Receive account unavailable'
@@ -7647,14 +7639,14 @@ function SwapWorkflow({ crossChainSend }: { crossChainSend?: CrossChainSendOptio
         }
         onAmountInChange={value => {
           reviewAfterQuoteRefresh.current = null
-          setMaxSelected(false)
+          clearMaximum()
           swap.updateAmountIn(value)
         }}
         focusAmountOnMount={ordinarySwapRequested}
         amountFocusToken={
           ordinarySwapRequested && amountFocusToken > 0 ? amountFocusToken : undefined
         }
-        onMaxClick={swap.isZecSource || walletOwnedSource ? applyMaximum : undefined}
+        onMaxClick={swap.isZecSource || walletOwnedSource ? selectMaximum : undefined}
         onRecipientAddressChange={handleRecipientAddressChange}
         onSelectRecipientFromWallet={recipientChainId ? handleSelectRecipient : undefined}
         onSelectToken={type => {
@@ -8141,7 +8133,7 @@ function SwapWorkflow({ crossChainSend }: { crossChainSend?: CrossChainSendOptio
               )
               if (!token) return
               reviewAfterQuoteRefresh.current = null
-              setMaxSelected(false)
+              clearMaximum()
               swap.selectTokenOut(token)
               setShieldDestinationPickerOpen(false)
             }}

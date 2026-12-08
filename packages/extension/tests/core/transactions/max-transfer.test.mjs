@@ -378,7 +378,7 @@ describe('dynamic maximum transfer regressions', () => {
     assert.match(swap, /previousScope === undefined \|\| previousScope === activeScope/)
     assert.match(
       swap,
-      /quoteRequestSequence\.current \+= 1[\s\S]*?void discardPreparedQuoteTransfer\(\)[\s\S]*?setViewStep\('input'\)[\s\S]*?setQuoteResult\(null\)[\s\S]*?setMaxSelected\(false\)[\s\S]*?swap\.resetSwap\(\)/
+      /quoteRequestSequence\.current \+= 1[\s\S]*?void discardPreparedQuoteTransfer\(\)[\s\S]*?setViewStep\('input'\)[\s\S]*?setQuoteResult\(null\)[\s\S]*?clearMaximum\(\)[\s\S]*?swap\.resetSwap\(\)/
     )
     assert.match(swap, /requestSequence !== quoteRequestSequence\.current/)
     assert.match(popupContextSync, /if \(walletChanged\) await rehydrateWalletStore\(\)/)

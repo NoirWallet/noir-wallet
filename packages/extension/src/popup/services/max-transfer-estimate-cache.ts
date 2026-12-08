@@ -10,7 +10,6 @@ import { sanitizeDiagnosticMessage } from '@/lib/diagnostic-log'
 import { logger } from '@/lib/logger'
 import type { FeeQuote, FeeTier } from '@/config/fee'
 import type { FundingSource } from '@/types'
-import { resolveTransferMaximum } from './transfer-maximum'
 import { zcashWalletRuntimeClient, type MaxTransferEstimate } from './zcash-wallet-runtime-client'
 
 export interface MaxTransferContext {
@@ -185,16 +184,12 @@ export class MaxTransferEstimateCache {
         if (!quote || !isCurrent()) return null
         const estimateWithQuote = (selected: FeeQuote) =>
           withinDeadline(() =>
-            resolveTransferMaximum({
-              mode: 'exact',
-              estimate: () =>
-                this.client.estimateMaxTransfer({
-                  to,
-                  memo,
-                  fundingSource,
-                  marginalFeeZats: marginalFeeForTier(tier, selected.standardMarginalFeeZats),
-                  feeQuoteId: selected.id
-                })
+            this.client.estimateMaxTransfer({
+              to,
+              memo,
+              fundingSource,
+              marginalFeeZats: marginalFeeForTier(tier, selected.standardMarginalFeeZats),
+              feeQuoteId: selected.id
             })
           )
         let estimate: MaxTransferEstimate

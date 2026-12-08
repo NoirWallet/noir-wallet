@@ -1,7 +1,7 @@
 import type { RheaSwapEvmTransactionPlan, RheaSwapReviewView } from '@/core/services/rhea-swap'
 import type { NetworkFeeTier } from '@/core/transactions/domain'
 import { EvmWalletClientError } from './evm-wallet-client'
-import { fallbackTransferMaximum } from './transfer-maximum'
+import { fallbackTransferMaximum } from '@/core/transactions/transfer-maximum'
 import { safeBig } from '@/lib/big'
 import { InsufficientBalanceError } from '@/lib/errors'
 import { formatBaseUnitDecimalAmount, parseDisplayUnitAmount } from '@/lib/number-format'
@@ -20,6 +20,7 @@ interface SwapMaximumInput {
   readonly executionMode: QuoteDepositExecutionMode
   readonly refreshFees: boolean
   readonly adjustmentCount: number
+  readonly priceUsd?: string | null
 }
 
 interface SwapMaximumDependencies {
@@ -88,16 +89,6 @@ export function canUseEstimatedEvmSwapMaximum(
     input.source.asset.metadata.decimals
   )
   return amountRaw === input.review.amountIn && amountRaw === input.maximum.amountRaw
-}
-
-export function resolveSelectedSwapMaximum(input: {
-  readonly selected: boolean
-  readonly currentAmount: string
-  readonly maximumAmount: string
-}): string | null {
-  return input.selected && !safeBig(input.currentAmount || '0').eq(input.maximumAmount)
-    ? input.maximumAmount
-    : null
 }
 
 export function resolveZcashSwapMaximumAdjustment(input: {
@@ -231,10 +222,8 @@ export async function resolveSwapMaximumAdjustment(
       return resolveEvmSwapMaximumInsufficientFundsAdjustment(adjustmentInput, error)
     }
     if (!isFeeServiceFailure(error)) throw error
-    return maximumAdjustment(
-      adjustmentInput,
-      fallbackTransferMaximum(source).amountRaw,
-      adjustmentInput.adjustmentCount
-    )
+    const fallback = fallbackTransferMaximum(source, input.priceUsd)
+    if (fallback.amountRaw === '0') throw error
+    return maximumAdjustment(adjustmentInput, fallback.amountRaw, adjustmentInput.adjustmentCount)
   }
 }

@@ -99,7 +99,7 @@ import {
   shieldSwapFormBalance,
   shieldSwapPickerChain
 } from '@/popup/services/shield-swap-form'
-import { resolveTransferMaximum } from '@/popup/services/transfer-maximum'
+import { useMaximumSelection } from '@/popup/hooks/useMaximumSelection'
 import {
   buildShieldSwapZecSourceOptions,
   resolveShieldConfidentialFromAssetId,
@@ -394,7 +394,22 @@ function ShieldSwapForm({
     to !== null &&
     from.managed.protocolAssetId === to.managed.protocolAssetId
   const balance = shieldSwapFormBalance(from, displayBalances)
-  const currentBalance = shieldSwapFormBalance(from, trustedBalances)
+  const maximum = useMaximumSelection({
+    scope: JSON.stringify([scopeKey, from?.asset.asset.id]),
+    reserve: from
+      ? {
+          availableRaw: trustedBalances ? shieldFundingAvailableRaw(from, trustedBalances) : null,
+          decimals: from.asset.metadata.decimals,
+          payFeeFromAsset: false
+        }
+      : undefined,
+    amount,
+    onAmountChange: amount => {
+      if (!fromId && from) setFromId(from.asset.asset.id)
+      setAmount(amount)
+      setError(null)
+    }
+  })
   const amountError = shieldSwapFormAmountError(amount, from, trustedBalances ?? displayBalances)
   const visibleAmountError = balanceLoading ? null : amountError
   const validAmount = Boolean(amount && from && trustedBalances && !amountError)
@@ -1290,18 +1305,8 @@ function ShieldSwapForm({
             setError(null)
           }}
           amountErrorId={visibleAmountError ? amountErrorId : undefined}
-          onMaxClick={() => {
-            if (!from || !trustedBalances) return
-            if (!fromId) setFromId(from.asset.asset.id)
-            const maximumRaw = resolveTransferMaximum({
-              mode: 'reserve',
-              availableRaw: shieldFundingAvailableRaw(from, trustedBalances),
-              payFeeFromAsset: false
-            })
-            setAmount(formatBaseUnitDecimalAmount(maximumRaw, from.asset.metadata.decimals))
-            setError(null)
-          }}
-          maxDisabled={busy || connecting || currentBalance === null || currentBalance === '0'}
+          onMaxClick={maximum.selectMaximum}
+          maxDisabled={busy || connecting || maximum.selectableAmount === null}
           maxDisabledReason={!trustedBalances ? 'Refresh Shield balance' : 'No available balance'}
         />
         <SwapDestinationPanel

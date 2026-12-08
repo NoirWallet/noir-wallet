@@ -8,7 +8,7 @@ import {
   calculateSwapPriceImpact,
   getSwapAmountValues
 } from '../../../src/popup/services/swap-estimate.ts'
-import { resolveSelectedSwapMaximum } from '../../../src/popup/services/swap-maximum.ts'
+import { resolveSelectedSwapMaximum } from '../../../src/core/transactions/transfer-maximum.ts'
 import {
   resolveSwapSelectorBalanceMode,
   resolveWalletSwapSourceAvailableRaw,
