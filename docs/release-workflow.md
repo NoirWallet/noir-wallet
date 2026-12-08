@@ -269,8 +269,10 @@ Relevant pushes to `main`, pull requests, and manual workflow runs verify the Wo
 Deploy manually from the reviewed `main` checkout using local Cloudflare authentication:
 
 ```bash
-pnpm --filter @noir-wallet/web-vote deploy
+pnpm --filter @noir-wallet/web-vote run deploy
 ```
+
+Keep `run`: `pnpm deploy` is a pnpm command of its own, so without `run` pnpm does not reach the package's script. If your Cloudflare login can see more than one account, choose the one with the zknoir.com zone. You can do this when Wrangler asks, or up front with `CLOUDFLARE_ACCOUNT_ID=<its account ID>` before the command. The account ID is in the dashboard address of the zknoir.com zone. The same applies to `wrangler secret put`.
 
 Cloudflare Git integration can handle deployments once configured. The website's existing Pages deployment remains independent of the signup Worker.
 
