@@ -1,21 +1,13 @@
 /**
- * /feedback-rewards: the Community Feedback Rewards page, in the home page's look. It shares the
- * header, footer, buttons and section titles with the home page (site.css); its own parts are
- * styled in feedback-rewards.css. The letter comes first ("Dear Noir,"), then how letters are
- * chosen, what counts, and the small print. Each round's public review opens in a dialog
- * (FeedbackReview.tsx). Letters go to the feedback Worker through lib/feedback-letter.ts; the
- * program's dates and copy are in feedbackProgram.ts.
+ * /feedback-rewards: the Community Feedback Rewards page, in the home page's look (site.css for
+ * the header, footer, type and buttons; feedback-rewards.css for the rest). It is kept short: a
+ * title, then the letter ("Dear Noir,") with the rules in a narrow column beside it, so writing and
+ * reading take little time. Each round's public review opens in a dialog (FeedbackReview.tsx).
+ * Letters go to the feedback Worker through lib/feedback-letter.ts; dates and copy are in
+ * feedbackProgram.ts.
  */
 import './feedback-rewards.css'
-import {
-  useEffect,
-  useId,
-  useRef,
-  useState,
-  type FormEvent,
-  type ReactNode,
-  type RefObject
-} from 'react'
+import { useEffect, useId, useRef, useState, type FormEvent, type RefObject } from 'react'
 import {
   LetterError,
   letterPayload,
@@ -30,16 +22,13 @@ import { useTurnstile } from '../lib/turnstile'
 import { FEEDBACK_REWARDS } from '../seo'
 import { SOCIAL } from './content'
 import {
-  ANYTHING_ELSE,
   BUG_BOUNTY_URL,
-  CRITERIA,
   FIRST_ROUND_START,
   OBJECTION_HOURS,
   PERSONAS,
   PRIZES,
   PROMPTS,
   ROUND_POOL,
-  WHAT_COUNTS,
   longMoment,
   programState,
   roundDates,
@@ -51,11 +40,8 @@ import {
 } from './feedbackProgram'
 import { PublicReview } from './FeedbackReview'
 import { Icon } from './Icon'
-import { useReveals, useSpotlight } from './motion'
 import { SiteFooter, SiteHeader } from './Site'
 
-// The 3D coin the campaign uses (108 × 108)
-const COIN = '/shield-and-win/zec-coin.png'
 const ROUNDS = roundsFrom(FIRST_ROUND_START)
 const TELEGRAM_URL = SOCIAL.find(link => link.name === 'telegram')!.href
 /** A link to the page with this hash opens the Public Review */
@@ -94,9 +80,6 @@ function promptsIn(letter: string): PromptId[] {
 }
 
 export default function FeedbackRewards() {
-  useReveals()
-  useSpotlight()
-
   useEffect(() => {
     const previous = document.title
     document.title = FEEDBACK_REWARDS.title
@@ -133,119 +116,20 @@ export default function FeedbackRewards() {
   return (
     <>
       <SiteHeader base="/" />
-      <main className="fr">
-        {/* Kept short, so the letter shows in the first screen */}
-        <section className="fr-hero" aria-labelledby="fr-title">
-          <div className="wrap-n">
-            <h1 id="fr-title">Tell Us What We Can Improve</h1>
-            <p className="fr-lede">
-              Write to us about anything that feels confusing, slow or missing. The best three
-              letters share <b>{ROUND_POOL} ZEC</b>. {roundLine(state)}{' '}
-              <button type="button" className="fr-link fr-hero-review" onClick={openReview}>
-                Public Review
-                <Icon name="arrow" />
-              </button>
-            </p>
-          </div>
-        </section>
-
-        <section className="fr-letter-sec" id="letter" aria-label="Your letter">
-          <div className="wrap-n">
+      <main className="fr wrap-n">
+        <header className="fr-intro">
+          <h1 id="fr-title">Tell Us What We Can Improve</h1>
+          <p className="fr-lede">
+            Write to us about anything that feels confusing, slow or missing. The best three letters
+            share <b>{ROUND_POOL} ZEC</b>. {roundLine(state)}
+          </p>
+        </header>
+        <div className="fr-grid">
+          <section id="letter" aria-label="Your letter">
             <Letter state={state} text={text} onReview={openReview} />
-          </div>
-        </section>
-
-        <section className="fr-sec" id="how-we-choose" aria-labelledby="choose-title">
-          <div className="wrap-n">
-            <SectionHead id="choose-title" eyebrow="Judging" title="How We Choose">
-              We read every letter and post a public review when each round ends. Your address and
-              contact are never shown. The final choice is ours.
-            </SectionHead>
-            <ol className="fr-choose">
-              {CRITERIA.map((criterion, index) => (
-                <li key={criterion.name} className="fr-panel spot" data-reveal="up">
-                  <span className="fr-no doto">0{index + 1}</span>
-                  <h3>{criterion.name}</h3>
-                  <p>{criterion.about}</p>
-                </li>
-              ))}
-            </ol>
-            <button type="button" className="fr-link" onClick={openReview} data-reveal="up">
-              See the Public Review
-              <Icon name="arrow" />
-            </button>
-          </div>
-        </section>
-
-        <section className="fr-sec" id="what-counts" aria-labelledby="counts-title">
-          <div className="wrap-n">
-            <SectionHead id="counts-title" eyebrow="Ideas" title="What Counts">
-              Anything that makes Noir better. These are only examples.
-            </SectionHead>
-            <ul className="fr-counts">
-              {WHAT_COUNTS.map(id => {
-                const prompt = PROMPTS.find(candidate => candidate.id === id)!
-                return (
-                  <li key={id} className="fr-panel spot" data-reveal="up">
-                    <h3>“{prompt.line}…”</h3>
-                    <p>{prompt.covers}</p>
-                  </li>
-                )
-              })}
-              <li className="fr-panel spot" data-reveal="up">
-                <h3>Anything Else</h3>
-                <p>{ANYTHING_ELSE}</p>
-              </li>
-            </ul>
-          </div>
-        </section>
-
-        <section className="fr-sec fr-last" id="small-print" aria-labelledby="small-title">
-          <div className="wrap-n fr-split">
-            <div>
-              <SectionHead id="small-title" eyebrow="Rules" title="Small Print">
-                The rest of the rules, kept short.
-              </SectionHead>
-              {BUG_BOUNTY_URL && (
-                <div className="fr-callout is-security" data-reveal="up">
-                  <Icon name="shield" />
-                  <h3>Found a Security Vulnerability?</h3>
-                  <p>
-                    Issues involving fund safety, unauthorized transactions or privacy leaks go
-                    privately to our HackenProof bug bounty, not into a letter.
-                  </p>
-                  <a href={BUG_BOUNTY_URL} target="_blank" rel="noopener noreferrer">
-                    Report on HackenProof
-                    <Icon name="external" className="ext" />
-                  </a>
-                </div>
-              )}
-            </div>
-            <div className="fr-faq">
-              <details data-reveal="up">
-                <summary>When does it run?</summary>
-                <p className="fr-answer">
-                  {scheduleLine(ROUNDS)} Each round is judged on its own, so you can win twice.
-                </p>
-              </details>
-              <details data-reveal="up">
-                <summary>Who can win?</summary>
-                <p className="fr-answer">
-                  Anyone except Noir staff and official testers. Send as many letters as you like.
-                  If two people write about the same thing, the first one counts. Spam and extra
-                  accounts don’t.
-                </p>
-              </details>
-              <details data-reveal="up">
-                <summary>How do I get paid?</summary>
-                <p className="fr-answer">
-                  We post the top three when a round ends. After {OBJECTION_HOURS} hours for
-                  objections, we send ZEC to the address in your letter.
-                </p>
-              </details>
-            </div>
-          </div>
-        </section>
+          </section>
+          <Rules onReview={openReview} />
+        </div>
       </main>
       <SiteFooter statue={false} />
       <PublicReview
@@ -265,50 +149,78 @@ export default function FeedbackRewards() {
   )
 }
 
-function SectionHead({
-  id,
-  eyebrow,
-  title,
-  children
-}: {
-  id: string
-  eyebrow: string
-  title: string
-  children: ReactNode
-}) {
+/** The rules in short, beside the letter */
+function Rules({ onReview }: { onReview: () => void }) {
   return (
-    <>
-      <p className="eyebrow" data-reveal="up">
-        {eyebrow}
-      </p>
-      <h2 className="h2" id={id} data-reveal="up">
-        {title}
-      </h2>
-      <p className="sec-lede" data-reveal="up">
-        {children}
-      </p>
-    </>
-  )
-}
-
-/** The three prizes, the first one highlighted */
-function Prizes() {
-  return (
-    <ol className="fr-prizes" aria-label="Prizes">
-      {PRIZES.map(prize => (
-        <li key={prize.place}>
-          <img src={COIN} alt="" width={36} height={36} />
-          <span className="fr-prize-place">{prize.place} prize</span>
-          <span className="fr-prize-amount">
-            <b>{prize.amount}</b> ZEC
+    <aside className="fr-rules" aria-label="How it works">
+      <dl>
+        <div>
+          <dt>Prizes, every round</dt>
+          <dd>
+            {PRIZES.map((prize, index) => (
+              <span key={prize.place}>
+                {index > 0 && ' · '}
+                <b>{prize.amount}</b>
+              </span>
+            ))}{' '}
+            ZEC for the top three letters.
+          </dd>
+        </div>
+        <div>
+          <dt>How we choose</dt>
+          <dd>
+            Usefulness first: how well it fits Noir, and whether we can act on it. Then impact and
+            creativity.
+          </dd>
+        </div>
+        <div>
+          <dt>What counts</dt>
+          <dd>
+            Anything that makes Noir better: something broken or slow, a confusing screen or text,
+            an idea people would use.
+          </dd>
+        </div>
+      </dl>
+      <div className="fr-faq">
+        <details>
+          <summary>When does it run?</summary>
+          <p>{scheduleLine(ROUNDS)} Each round is judged on its own, so you can win twice.</p>
+        </details>
+        <details>
+          <summary>Who can win?</summary>
+          <p>
+            Anyone except Noir staff and official testers. Send as many letters as you like. If two
+            people write about the same thing, the first one counts. Spam and extra accounts don’t.
+          </p>
+        </details>
+        <details>
+          <summary>How do I get paid?</summary>
+          <p>
+            We post the top three when a round ends. After {OBJECTION_HOURS} hours for objections,
+            we send ZEC to the address in your letter.
+          </p>
+        </details>
+      </div>
+      <p className="fr-rules-links">
+        <button type="button" className="fr-link" onClick={onReview}>
+          Public review
+          <Icon name="arrow" />
+        </button>
+        {BUG_BOUNTY_URL && (
+          <span>
+            Security issue?{' '}
+            <a className="fr-link" href={BUG_BOUNTY_URL} target="_blank" rel="noopener noreferrer">
+              HackenProof
+              <Icon name="external" />
+            </a>
           </span>
-        </li>
-      ))}
-    </ol>
+        )}
+      </p>
+    </aside>
   )
 }
 
-/** The letter while a round is open, the sent card after it goes, or a note after the trial */
+/** The letter while a round is open, a note once it's sent, or after the trial */
 function Letter({
   state,
   text,
@@ -334,44 +246,34 @@ function Letter({
 
   if (state.phase === 'over') {
     return (
-      <div className="fr-letter fr-panel spot fr-done">
-        <span className="fr-done-mark">
-          <Icon name="check" />
-        </span>
-        <h2 className="fr-dear">Thank You</h2>
-        <p className="fr-done-text">
-          The trial has ended, so letters are closed. See what we heard in the public review.
-        </p>
-        <div className="cta-row">
-          <button type="button" className="btn btn-ghost" onClick={onReview}>
-            Public Review
+      <div className="fr-done">
+        <h2 className="fr-dear">Thank you for writing to us.</h2>
+        <p className="fr-done-text">The trial has ended, so letters are closed.</p>
+        <p className="fr-done-actions">
+          <button type="button" className="fr-link" onClick={onReview}>
+            See the public review
+            <Icon name="arrow" />
           </button>
-        </div>
+        </p>
       </div>
     )
   }
 
   if (sent) {
     return (
-      <div className="fr-letter fr-panel spot fr-done">
-        <span className="fr-done-mark">
-          <Icon name="check" />
-        </span>
+      <div className="fr-done">
         <h2 className="fr-dear" ref={sentTitle} tabIndex={-1}>
-          Letter Sent
+          <Icon name="check" />
+          Letter sent. Thank you!
         </h2>
-        <p className="fr-done-round">
-          <span className="doto">Round {sent.number}</span>
-          {roundDates(sent)}
-        </p>
         <p className="fr-done-text">
-          We read every letter and post a public review when the round ends. Your address and
-          contact stay private.
+          It counts toward Round {sent.number} ({roundDates(sent)}). We read every letter and post a
+          public review when the round ends. Your address and contact stay private.
         </p>
-        <div className="cta-row">
+        <p className="fr-done-actions">
           <button
             type="button"
-            className="btn"
+            className="btn btn-sm"
             onClick={() => {
               // A new letter, from the same writer
               writingAgain.current = true
@@ -386,10 +288,11 @@ function Letter({
           >
             Write Another
           </button>
-          <button type="button" className="btn btn-ghost" onClick={onReview}>
-            About the Public Review
+          <button type="button" className="fr-link" onClick={onReview}>
+            About the public review
+            <Icon name="arrow" />
           </button>
-        </div>
+        </p>
       </div>
     )
   }
@@ -511,30 +414,26 @@ function LetterForm({
     problems[field] ? `${id}-${field}-problem` : undefined
 
   return (
-    <form className="fr-letter fr-panel spot" onSubmit={submit} noValidate>
-      <div className="fr-letter-top">
-        <div>
-          <h2 className="fr-dear">Dear Noir,</h2>
-          <div className="fr-persona" role="radiogroup" aria-labelledby={`${id}-persona`}>
-            <span id={`${id}-persona`}>I’m</span>
-            {PERSONAS.map(persona => (
-              <label key={persona.id}>
-                <input
-                  type="radio"
-                  name="persona"
-                  value={persona.id}
-                  checked={draft.persona === persona.id}
-                  onChange={() => setDraft(current => ({ ...current, persona: persona.id }))}
-                />
-                {persona.label}
-              </label>
-            ))}
-          </div>
-        </div>
-        <Prizes />
+    <form className="fr-letter" onSubmit={submit} noValidate>
+      <h2 className="fr-dear">Dear Noir,</h2>
+      <div className="fr-persona" role="radiogroup" aria-labelledby={`${id}-persona`}>
+        <span id={`${id}-persona`}>I’m</span>
+        {PERSONAS.map(persona => (
+          <label key={persona.id}>
+            <input
+              type="radio"
+              name="persona"
+              value={persona.id}
+              checked={draft.persona === persona.id}
+              onChange={() => setDraft(current => ({ ...current, persona: persona.id }))}
+            />
+            {persona.label}
+          </label>
+        ))}
       </div>
 
-      <div className="fr-prompts" role="group" aria-label="First lines">
+      <p className="fr-starters" role="group" aria-labelledby={`${id}-starters`}>
+        <span id={`${id}-starters`}>Start with:</span>
         {PROMPTS.map(prompt => (
           <button
             key={prompt.id}
@@ -545,7 +444,7 @@ function LetterForm({
             {prompt.line}…
           </button>
         ))}
-      </div>
+      </p>
 
       <label className="sr" htmlFor={`${id}-letter`}>
         Your letter
@@ -553,8 +452,8 @@ function LetterForm({
       <textarea
         id={`${id}-letter`}
         ref={text}
-        className="fr-input fr-text"
-        rows={6}
+        className="fr-text"
+        rows={5}
         value={draft.letter}
         placeholder="Pick a first line above, or just start writing."
         aria-invalid={problems.letter ? true : undefined}
@@ -563,65 +462,55 @@ function LetterForm({
       />
       {problem('letter')}
 
-      <div className="fr-field">
-        <label htmlFor={`${id}-link`}>
-          Enclose a link <span>(optional)</span>
-        </label>
+      <div className="fr-line">
+        <label htmlFor={`${id}-link`}>Enclosed:</label>
         <input
           id={`${id}-link`}
           ref={link}
-          className="fr-input"
           type="text"
           inputMode="url"
           autoComplete="url"
-          placeholder="Google Doc or GitHub PR link"
+          placeholder="a Google Doc or GitHub PR link (optional)"
           value={draft.link}
           aria-invalid={problems.link ? true : undefined}
           aria-describedby={describedBy('link')}
           onChange={event => edit('link', event.target.value)}
         />
-        {problem('link')}
       </div>
-
-      <div className="fr-pair">
-        <div className="fr-field">
-          <label htmlFor={`${id}-address`}>If I win, send my ZEC to</label>
-          <input
-            id={`${id}-address`}
-            ref={address}
-            className="fr-input"
-            type="text"
-            autoComplete="off"
-            autoCapitalize="none"
-            autoCorrect="off"
-            spellCheck={false}
-            placeholder="Your ZEC shielded address"
-            value={draft.address}
-            aria-invalid={problems.address ? true : undefined}
-            aria-describedby={describedBy('address')}
-            onChange={event => edit('address', event.target.value)}
-          />
-          {problem('address')}
-        </div>
-        <div className="fr-field">
-          <label htmlFor={`${id}-contact`}>
-            P.S. You can reach me at <span>(optional)</span>
-          </label>
-          <input
-            id={`${id}-contact`}
-            ref={contact}
-            className="fr-input"
-            type="text"
-            autoComplete="off"
-            placeholder="X, Telegram or email"
-            value={draft.contact}
-            aria-invalid={problems.contact ? true : undefined}
-            aria-describedby={describedBy('contact')}
-            onChange={event => edit('contact', event.target.value)}
-          />
-          {problem('contact')}
-        </div>
+      {problem('link')}
+      <div className="fr-line">
+        <label htmlFor={`${id}-address`}>If I win, send my ZEC to</label>
+        <input
+          id={`${id}-address`}
+          ref={address}
+          type="text"
+          autoComplete="off"
+          autoCapitalize="none"
+          autoCorrect="off"
+          spellCheck={false}
+          placeholder="my shielded address, u1… or zs1…"
+          value={draft.address}
+          aria-invalid={problems.address ? true : undefined}
+          aria-describedby={describedBy('address')}
+          onChange={event => edit('address', event.target.value)}
+        />
       </div>
+      {problem('address')}
+      <div className="fr-line">
+        <label htmlFor={`${id}-contact`}>P.S. You can reach me at</label>
+        <input
+          id={`${id}-contact`}
+          ref={contact}
+          type="text"
+          autoComplete="off"
+          placeholder="X, Telegram or email (optional)"
+          value={draft.contact}
+          aria-invalid={problems.contact ? true : undefined}
+          aria-describedby={describedBy('contact')}
+          onChange={event => edit('contact', event.target.value)}
+        />
+      </div>
+      {problem('contact')}
 
       {/* Hidden from people; scripts that fill in every field give themselves away */}
       <div className="fr-trap" aria-hidden="true">
@@ -640,7 +529,7 @@ function LetterForm({
       {siteKey && <div className="fr-turnstile" ref={turnstile.container} />}
 
       <div className="fr-send">
-        <button type="submit" className="btn" disabled={!open || sending}>
+        <button type="submit" className="btn btn-sm" disabled={!open || sending}>
           {sending ? 'Sending…' : 'Send Letter'}
         </button>
         <p className="fr-note">
@@ -651,12 +540,11 @@ function LetterForm({
                 : 'Letters open once the round dates are set. '}
             </strong>
           )}
-          Never include your recovery phrase or private keys. To report a bug that needs immediate
-          attention,{' '}
+          Never include your recovery phrase or private keys. Urgent bug?{' '}
           <a href={TELEGRAM_URL} target="_blank" rel="noopener noreferrer">
-            join our Telegram
-          </a>{' '}
-          and contact our team.
+            Tell us on Telegram
+          </a>
+          .
         </p>
       </div>
       <p className="fr-error" role="alert">

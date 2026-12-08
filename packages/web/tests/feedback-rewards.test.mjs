@@ -10,7 +10,6 @@ import {
   ROUND_COUNT,
   ROUND_DAYS,
   ROUND_POOL,
-  WHAT_COUNTS,
   longMoment,
   payoutDay,
   programState,
@@ -147,7 +146,6 @@ test('the prizes add up to the round pool, and the links are full https addresse
   const cents = PRIZES.reduce((sum, prize) => sum + Math.round(Number(prize.amount) * 100), 0)
   assert.equal(cents, Math.round(Number(ROUND_POOL) * 100))
   if (BUG_BOUNTY_URL !== null) assert.equal(new URL(BUG_BOUNTY_URL).protocol, 'https:')
-  assert.deepEqual([...WHAT_COUNTS].sort(), PROMPTS.map(prompt => prompt.id).sort())
 })
 
 const DRAFT = {

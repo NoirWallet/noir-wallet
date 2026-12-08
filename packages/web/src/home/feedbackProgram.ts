@@ -37,33 +37,13 @@ export const PERSONAS: readonly { id: Persona; label: string }[] = [
   { id: 'both', label: 'both' }
 ]
 
-/** The opening lines the letter offers, in its order, and what each covers (What Counts) */
-export const PROMPTS: readonly { id: PromptId; line: string; covers: string }[] = [
-  { id: 'lost', line: 'I got lost when', covers: 'A screen that’s hard to read or use' },
-  { id: 'wish', line: 'I wish Noir could', covers: 'An idea people would really use' },
-  { id: 'confused', line: 'This text confused me', covers: 'Unclear text or a bad translation' },
-  {
-    id: 'slow',
-    line: 'It was slow when',
-    covers: 'Sync, speed, browsers, hardware wallets, dApps'
-  },
-  { id: 'broke', line: 'Something broke when', covers: 'A feature fails or misbehaves' }
-]
-
-/** What Counts lists the opening lines in this order, then anything else */
-export const WHAT_COUNTS: readonly PromptId[] = ['broke', 'slow', 'wish', 'lost', 'confused']
-export const ANYTHING_ELSE = 'Design, content, a new feature. It all counts.'
-
-/** How the team chooses, most important first */
-export const CRITERIA: readonly { name: string; about: string }[] = [
-  {
-    name: 'Usefulness',
-    about: 'The main factor. How well your feedback fits Noir, and whether we can act on it.'
-  },
-  {
-    name: 'Impact and Creativity',
-    about: 'Considered next. How much it would improve the product, and how original the idea is.'
-  }
+/** The opening lines the letter offers, in its order */
+export const PROMPTS: readonly { id: PromptId; line: string }[] = [
+  { id: 'lost', line: 'I got lost when' },
+  { id: 'wish', line: 'I wish Noir could' },
+  { id: 'confused', line: 'This text confused me' },
+  { id: 'slow', line: 'It was slow when' },
+  { id: 'broke', line: 'Something broke when' }
 ]
 
 /** A round's public review, posted in the page's Public Review dialog after the round closes */

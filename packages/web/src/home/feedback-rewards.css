@@ -1,135 +1,76 @@
-/* /feedback-rewards (FeedbackRewards.tsx) and its Public Review dialog (FeedbackReview.tsx). The
-   header, buttons, eyebrows, section titles and footer come from site.css; these are the page's
-   own parts, in the home page's look. */
+/* /feedback-rewards (FeedbackRewards.tsx) and its Public Review dialog (FeedbackReview.tsx), in
+   the home page's type and colors (site.css gives the header, footer, buttons and the .sr helper).
+   The page is kept small and open: no boxes, a letter on ruled lines with blanks to fill in, and
+   the rules in a narrow column beside it. */
 
-/* Panels: the home page's dark card, with a border that fades downward and turns mint around a
-   mouse pointer (.spot, see useSpotlight) */
-.fr-panel {
-  border: 1px solid transparent;
-  border-radius: 2px;
-  background:
-    linear-gradient(#16161d, #16161d) padding-box,
-    radial-gradient(
-        300px circle at var(--mx, 50%) var(--my, 50%),
-        rgb(61 255 190 / calc(var(--spot, 0) * 0.95)),
-        transparent 70%
-      )
-      border-box,
-    linear-gradient(180deg, #696969, #343434) border-box;
+.fr {
+  padding: clamp(24px, 3vw, 40px) 0 clamp(56px, 6vw, 88px);
 }
-.fr-sec {
-  padding-top: clamp(88px, 9vw, 136px);
-}
-.fr-label {
-  font-size: 13px;
-  font-weight: 300;
-  line-height: 1.4;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-  color: var(--mute-2);
-}
-
-/* ---------- Hero: a title and one paragraph, kept short so the letter shows in the first
-   screen, over a still version of the home page's dot grid ---------- */
-.fr-hero {
-  position: relative;
-  isolation: isolate;
-  padding: clamp(28px, 3.4vw, 48px) 0 0;
-  overflow: hidden;
-}
-.fr-hero::before {
-  content: '';
-  position: absolute;
-  inset: 0;
-  z-index: -1;
-  background-image: radial-gradient(circle, rgb(255 255 255 / 0.17) 1px, transparent 1.6px);
-  background-size: 22px 22px;
-  -webkit-mask-image: radial-gradient(ellipse 62% 78% at 78% 40%, #000, transparent);
-  mask-image: radial-gradient(ellipse 62% 78% at 78% 40%, #000, transparent);
-}
-/* A soft mint light on the right */
-.fr-hero::after {
-  content: '';
-  position: absolute;
-  z-index: -1;
-  top: -6%;
-  right: max(-160px, calc((100% - 1236px) / 2 - 140px));
-  width: 640px;
-  height: 640px;
-  background: radial-gradient(closest-side, rgb(61 255 190 / 0.1), transparent);
-  pointer-events: none;
-}
-.fr-hero h1 {
-  font-size: clamp(30px, 3.05vw, 46px);
+.fr-intro h1 {
+  font-size: clamp(26px, 2.4vw, 34px);
   font-weight: 700;
   line-height: 1.2;
-  letter-spacing: -0.01em;
 }
 .fr-lede {
-  max-width: 760px;
-  margin-top: 10px;
-  font-size: clamp(15px, 1.25vw, 17px);
+  max-width: 700px;
+  margin-top: 8px;
+  font-size: 15px;
   font-weight: 300;
   line-height: 1.6;
-  color: #d9d9d9;
+  color: #d0d0d0;
 }
-.fr-lede b {
+.fr-lede b,
+.fr-rules b {
   font-weight: 600;
   color: var(--gold);
 }
-/* Public Review, at the end of the paragraph */
-.fr-link.fr-hero-review {
-  display: inline-flex;
-  margin: 0 0 0 4px;
-  font-size: inherit;
-  font-weight: 400;
-  white-space: nowrap;
-  vertical-align: baseline;
+.fr-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 300px);
+  align-items: start;
+  gap: 40px 72px;
+  margin-top: clamp(24px, 2.8vw, 36px);
 }
 
-/* ---------- The letter ---------- */
-.fr-letter-sec {
-  padding-top: clamp(20px, 2.2vw, 32px);
-}
-.fr-letter {
-  position: relative;
-  padding: clamp(22px, 3.6vw, 44px);
-}
-.fr-letter-top {
-  display: flex;
-  align-items: flex-end;
-  justify-content: space-between;
-  gap: 28px 40px;
-}
+/* ---------- The letter: a salutation, ruled lines, and blanks to fill in ---------- */
 .fr-dear {
-  font-size: clamp(32px, 3.05vw, 46px);
-  font-weight: 600;
-  line-height: 1.2;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 22px;
+  font-weight: 500;
+  line-height: 1.3;
 }
 .fr-dear:focus {
   outline: none;
+}
+.fr-dear svg {
+  flex: none;
+  width: 22px;
+  height: 22px;
+  color: var(--mint);
+  stroke-width: 2.2;
 }
 .fr-persona {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 10px 22px;
-  margin-top: 18px;
-  font-size: 16px;
+  gap: 6px 18px;
+  margin-top: 12px;
+  font-size: 15px;
   color: var(--sub);
 }
 .fr-persona label {
   display: inline-flex;
   align-items: center;
-  gap: 9px;
-  color: #fff;
+  gap: 7px;
   cursor: pointer;
 }
 .fr-persona input {
   display: grid;
   place-content: center;
-  width: 20px;
-  height: 20px;
+  width: 16px;
+  height: 16px;
   margin: 0;
   border: 1.5px solid #5c5c66;
   border-radius: 50%;
@@ -140,8 +81,8 @@
 }
 .fr-persona input::before {
   content: '';
-  width: 10px;
-  height: 10px;
+  width: 8px;
+  height: 8px;
   border-radius: 50%;
   background: var(--mint);
   transform: scale(0);
@@ -154,157 +95,112 @@
 .fr-persona input:checked::before {
   transform: scale(1);
 }
+.fr-persona label:has(input:checked) {
+  color: #fff;
+}
 
-/* The prizes: the coin, the place and the amount in the dot-matrix face */
-.fr-prizes {
-  display: flex;
-  flex: none;
-  gap: 10px;
+/* Opening lines: plain words with a dotted underline, set in a sentence */
+.fr-starters {
+  margin-top: 12px;
+  font-size: 14px;
+  line-height: 1.8;
+  color: var(--mute);
 }
-.fr-prizes li {
-  display: grid;
-  grid-template-columns: auto 1fr;
-  align-items: center;
-  gap: 2px 10px;
-  min-width: 132px;
-  padding: 12px 16px 12px 12px;
-  border: 1px solid #2c2c35;
-  border-radius: 2px;
-  background: rgb(255 255 255 / 0.025);
+.fr-starters > span {
+  margin-right: 6px;
 }
-.fr-prizes li:first-child {
-  border-color: rgb(255 204 0 / 0.42);
-  background: rgb(255 204 0 / 0.05);
-}
-.fr-prizes img {
-  grid-row: span 2;
-  width: 36px;
-  height: 36px;
-}
-.fr-prize-place {
-  font-size: 12px;
-  font-weight: 400;
-  line-height: 1.3;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-  color: var(--mute-2);
-}
-.fr-prize-amount {
-  font-size: 13px;
+.fr-starters button {
+  margin-right: 11px;
+  padding: 0;
+  border: 0;
+  background: none;
   color: var(--sub);
+  font: inherit;
+  text-decoration: underline dotted;
+  text-decoration-thickness: 1px;
+  text-underline-offset: 4px;
+  cursor: pointer;
+  transition: color 0.15s;
 }
-.fr-prize-amount b {
-  margin-right: 3px;
-  font-size: 24px;
-  font-weight: 700;
-  line-height: 1.15;
-  letter-spacing: -0.01em;
-  color: var(--gold);
+.fr-starters button:hover,
+.fr-starters button[aria-pressed='true'] {
+  color: var(--mint);
 }
 
-/* Opening lines and the fields */
-.fr-prompts {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 10px;
-  margin-top: 32px;
-}
-.fr-prompts button {
-  min-height: 38px;
-  padding: 0 16px;
-  border: 1px solid #424242;
-  border-radius: 999px;
-  background: rgb(255 255 255 / 0.04);
-  color: #e6e6e6;
-  font:
-    400 14px/1 'DM Sans',
-    system-ui,
-    sans-serif;
-  cursor: pointer;
-  transition:
-    border-color 0.15s,
-    color 0.15s,
-    background 0.15s;
-}
-.fr-prompts button:hover {
-  border-color: var(--mint);
-  color: var(--mint);
-}
-.fr-prompts button[aria-pressed='true'] {
-  border-color: var(--mint);
-  background: rgb(61 255 190 / 0.1);
-  color: var(--mint);
-}
-.fr-input {
+/* The letter's body, written on ruled lines that scroll with the text */
+.fr-text {
   display: block;
   box-sizing: border-box;
   width: 100%;
-  min-height: 48px;
-  padding: 12px 16px;
-  border: 1px solid #363636;
-  border-radius: 4px;
+  min-height: 160px;
+  margin-top: 8px;
+  padding: 0 2px;
+  border: 0;
   outline: 0;
-  background: rgb(255 255 255 / 0.03);
+  background: repeating-linear-gradient(transparent 0 31px, #2e2e37 31px 32px) local;
   color: #fff;
   font:
-    400 16px/1.5 'DM Sans',
+    400 16px/32px 'DM Sans',
     system-ui,
     sans-serif;
-  transition:
-    border-color 0.15s,
-    box-shadow 0.15s;
+  resize: vertical;
 }
-.fr-input::placeholder {
+.fr-text::placeholder,
+.fr-line input::placeholder {
   color: var(--mute);
   opacity: 1;
 }
-.fr-input:hover {
-  border-color: #4a4a4a;
+.fr-text:focus {
+  background-image: repeating-linear-gradient(transparent 0 31px, rgb(61 255 190 / 0.45) 31px 32px);
 }
-.fr-input:focus {
-  border-color: var(--mint);
-  box-shadow: 0 0 0 3px rgb(61 255 190 / 0.12);
+.fr-text[aria-invalid='true'] {
+  background-image: repeating-linear-gradient(transparent 0 31px, #8a3b36 31px 32px);
 }
-.fr-input[aria-invalid='true'] {
-  border-color: #ff7b72;
-}
-.fr-text {
-  min-height: 188px;
-  margin-top: 16px;
-  padding: 16px 18px;
-  font-size: 17px;
-  line-height: 1.65;
-  resize: vertical;
-}
-.fr-field {
-  margin-top: 24px;
-}
-.fr-field label {
-  display: block;
-  margin-bottom: 8px;
+
+/* Blanks to fill in: a line of the letter with an underlined space */
+.fr-line {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  margin-top: 14px;
   font-size: 15px;
-  font-weight: 500;
-  line-height: 1.4;
 }
-.fr-field label span {
-  font-weight: 300;
-  color: var(--mute-2);
+.fr-line label {
+  flex: none;
+  color: var(--sub);
 }
-.fr-pair {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 0 24px;
+.fr-line input {
+  flex: 1;
+  min-width: 0;
+  padding: 4px 2px 6px;
+  border: 0;
+  border-bottom: 1px solid #3a3a44;
+  border-radius: 0;
+  outline: 0;
+  background: transparent;
+  color: #fff;
+  font:
+    400 15px/1.5 'DM Sans',
+    system-ui,
+    sans-serif;
+  transition: border-color 0.15s;
+}
+.fr-line input:focus {
+  border-color: var(--mint);
+}
+.fr-line input[aria-invalid='true'] {
+  border-color: #ff7b72;
 }
 .fr-problem,
 .fr-error {
-  margin-top: 8px;
-  font-size: 14px;
+  margin-top: 6px;
+  font-size: 13px;
   line-height: 1.45;
   color: #ff7b72;
 }
 .fr-error {
-  margin-top: 16px;
-  font-size: 15px;
+  margin-top: 12px;
+  font-size: 14px;
 }
 .fr-error:empty {
   margin: 0;
@@ -317,21 +213,19 @@
   overflow: hidden;
 }
 .fr-turnstile {
-  margin-top: 24px;
+  margin-top: 16px;
 }
 
-/* Send Letter, with the safety note beside it */
+/* Send Letter, with a one-line safety note */
 .fr-send {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 18px 32px;
-  margin-top: 32px;
+  gap: 10px 20px;
+  margin-top: 24px;
 }
 .fr-send .btn {
-  flex: none;
-  min-width: 177px;
-  min-height: 48px;
-  font-size: 16px;
+  min-width: 140px;
 }
 .fr-send .btn:disabled {
   opacity: 0.45;
@@ -341,10 +235,9 @@
   background: var(--green);
 }
 .fr-note {
-  max-width: 560px;
-  font-size: 14px;
+  font-size: 13px;
   font-weight: 300;
-  line-height: 1.55;
+  line-height: 1.5;
   color: var(--mute-2);
 }
 .fr-note strong {
@@ -352,201 +245,69 @@
   color: var(--gold);
 }
 .fr-note a,
-.fr-callout > a,
 .fr-review a {
   color: var(--mint);
   text-decoration: none;
 }
 .fr-note a:hover,
-.fr-callout > a:hover,
 .fr-review a:hover {
   text-decoration: underline;
 }
-.fr-prompts button:focus-visible,
-.fr-persona input:focus-visible,
-.fr-note a:focus-visible,
-.fr-callout > a:focus-visible,
-.fr-review a:focus-visible,
-.fr-link:focus-visible,
-.fr-faq summary:focus-visible {
-  outline: 2px solid var(--mint);
-  outline-offset: 2px;
-  border-radius: 2px;
-}
 
-/* After sending, and after the trial: a mint check, the round, and the next steps */
-.fr-done-mark {
-  display: grid;
-  place-items: center;
-  width: 52px;
-  height: 52px;
-  border: 1px solid rgb(61 255 190 / 0.5);
-  border-radius: 50%;
-  background: rgb(61 255 190 / 0.08);
-  color: var(--mint);
-}
-.fr-done-mark svg {
-  width: 26px;
-  height: 26px;
-  stroke-width: 2;
-}
-.fr-done .fr-dear {
-  margin-top: 22px;
-}
-.fr-done-round {
-  display: flex;
-  align-items: baseline;
-  gap: 12px;
-  margin-top: 8px;
-  font-size: 15px;
-  color: var(--mute-2);
-}
-.fr-done-round .doto {
-  font-size: 20px;
-  color: var(--mint);
-  text-shadow: 0 0 14px rgb(61 255 190 / 0.45);
-}
+/* After sending, and after the trial */
 .fr-done-text {
-  max-width: 600px;
-  margin-top: 16px;
-  font-size: 18px;
-  font-weight: 300;
-  line-height: 1.55;
-  color: var(--sub);
-}
-.fr-done .cta-row {
-  margin-top: 30px;
-}
-
-/* ---------- How We Choose and What Counts: cards ---------- */
-.fr-choose {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 24px;
-  margin-top: 48px;
-}
-.fr-choose > li {
-  padding: 28px 28px 26px;
-}
-.fr-no {
-  font-size: 34px;
-  line-height: 1;
-  color: var(--mint);
-}
-.fr-choose h3 {
-  margin-top: 22px;
-  font-size: 22px;
-  font-weight: 700;
-  line-height: 1.3;
-}
-.fr-choose p,
-.fr-counts p {
+  max-width: 560px;
   margin-top: 10px;
-  font-size: 16px;
+  font-size: 15px;
   font-weight: 300;
-  line-height: 1.55;
+  line-height: 1.6;
   color: var(--sub);
 }
-.fr-link {
-  display: inline-flex;
+.fr-done-actions {
+  display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 4px;
-  margin-top: 26px;
-  padding: 0;
-  border: 0;
-  background: none;
-  font: inherit;
-  font-size: 16px;
-  line-height: 1.4;
-  color: var(--mint);
-  cursor: pointer;
-}
-.fr-link:hover {
-  text-decoration: underline;
-}
-.fr-link svg {
-  width: 18px;
-  height: 18px;
-  stroke-width: 1.6;
-}
-.fr-counts {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 20px;
-  margin-top: 48px;
-}
-.fr-counts > li {
-  padding: 24px 24px 22px;
-}
-.fr-counts h3 {
-  font-size: 19px;
-  font-weight: 700;
-  line-height: 1.35;
+  gap: 12px 24px;
+  margin-top: 20px;
 }
 
-/* ---------- Small Print: the security note beside the questions ---------- */
-.fr-last {
-  padding-bottom: clamp(88px, 9vw, 136px);
-}
-.fr-split {
-  display: grid;
-  grid-template-columns: minmax(0, 5fr) minmax(0, 6fr);
-  align-items: start;
-  gap: 48px 80px;
-}
-.fr-callout {
-  position: relative;
-  margin-top: 36px;
-  padding: 26px 28px 26px 74px;
-  border: 1px solid rgb(61 255 190 / 0.32);
-  border-radius: 2px;
-  background: rgb(61 255 190 / 0.045);
-}
-.fr-callout > svg {
-  position: absolute;
-  top: 27px;
-  left: 28px;
-  width: 26px;
-  height: 26px;
-  color: var(--mint);
-}
-.fr-callout h3 {
-  font-size: 20px;
-  font-weight: 700;
-  line-height: 1.35;
-}
-.fr-callout p {
-  margin-top: 8px;
-  font-size: 16px;
+/* ---------- The rules in short, beside the letter ---------- */
+.fr-rules {
+  padding-left: 28px;
+  border-left: 1px solid #24242c;
+  font-size: 14px;
   font-weight: 300;
-  line-height: 1.5;
+  line-height: 1.6;
   color: var(--sub);
 }
-.fr-callout > a {
-  display: inline-flex;
-  align-items: center;
+.fr-rules dl > div + div {
   margin-top: 14px;
-  font-size: 16px;
 }
-.fr-callout > a .ext {
-  width: 26px;
-  height: 26px;
-  margin: -6px -6px -6px -2px;
-  stroke-width: 1.4;
+.fr-rules dt {
+  font-size: 12px;
+  font-weight: 400;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: #00ffa3;
+}
+.fr-rules dd {
+  margin: 3px 0 0;
 }
 .fr-faq {
-  border-top: 1px solid #26262e;
+  margin-top: 18px;
+  border-top: 1px solid #24242c;
 }
 .fr-faq details {
-  border-bottom: 1px solid #26262e;
+  border-bottom: 1px solid #24242c;
 }
 .fr-faq summary {
   position: relative;
   display: block;
-  padding: 22px 48px 22px 4px;
-  font-size: 18px;
+  padding: 10px 24px 10px 0;
+  font-size: 14px;
   font-weight: 500;
   line-height: 1.4;
+  color: #fff;
   list-style: none;
   cursor: pointer;
   transition: color 0.16s;
@@ -560,8 +321,8 @@
   content: '';
   position: absolute;
   top: 50%;
-  right: 12px;
-  width: 14px;
+  right: 4px;
+  width: 10px;
   height: 1.5px;
   margin-top: -0.75px;
   background: var(--mint);
@@ -576,19 +337,56 @@
 .fr-faq summary:hover {
   color: var(--mint);
 }
-.fr-answer {
-  padding: 0 4px 26px;
-  font-size: 16px;
-  font-weight: 300;
-  line-height: 1.6;
-  color: var(--sub);
+.fr-faq details p {
+  padding-bottom: 12px;
+  font-size: 13px;
+}
+.fr-rules-links {
+  display: grid;
+  justify-items: start;
+  gap: 8px;
+  margin-top: 16px;
+}
+.fr-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  font-size: 14px;
+  font-weight: 400;
+  line-height: 1.4;
+  color: var(--mint);
+  text-decoration: none;
+  cursor: pointer;
+}
+.fr-link:hover {
+  text-decoration: underline;
+}
+.fr-link svg {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  stroke-width: 1.6;
+}
+.fr-starters button:focus-visible,
+.fr-persona input:focus-visible,
+.fr-note a:focus-visible,
+.fr-review a:focus-visible,
+.fr-link:focus-visible,
+.fr-faq summary:focus-visible {
+  outline: 2px solid var(--mint);
+  outline-offset: 2px;
+  border-radius: 2px;
 }
 
 /* ---------- Public Review: a native dialog over a dimmed, blurred page ---------- */
 .fr-review {
-  width: min(760px, calc(100% - 32px));
+  width: min(640px, calc(100% - 32px));
   max-width: none;
-  max-height: min(86dvh, 920px);
+  max-height: min(84dvh, 860px);
   margin: auto;
   padding: 0;
   border: 1px solid #34343d;
@@ -618,98 +416,97 @@
 }
 .fr-review-in {
   position: relative;
-  padding: 40px clamp(22px, 5vw, 48px) 44px;
+  padding: 30px clamp(20px, 4vw, 36px) 32px;
+}
+.fr-review .eyebrow {
+  font-size: 13px;
 }
 .fr-review-title {
-  margin-top: 8px;
-  font-size: clamp(30px, 3vw, 40px);
+  margin-top: 4px;
+  font-size: 26px;
   font-weight: 600;
   line-height: 1.2;
 }
 .fr-review-lede {
-  margin-top: 10px;
-  font-size: 16px;
+  margin-top: 6px;
+  font-size: 14px;
   font-weight: 300;
   line-height: 1.55;
   color: var(--sub);
 }
 .fr-review-round {
-  margin-top: 28px;
-  padding: 24px 24px 26px;
-  border: 1px solid #2c2c35;
-  border-radius: 2px;
-  background: rgb(255 255 255 / 0.025);
+  margin-top: 20px;
+  padding-top: 18px;
+  border-top: 1px solid #2a2a33;
 }
 .fr-review-head {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 10px 14px;
+  gap: 8px 12px;
 }
 .fr-review-head h3 {
-  font-size: 24px;
+  font-size: 18px;
   font-weight: 700;
-  line-height: 1.25;
+  line-height: 1.3;
 }
 .fr-review-dates {
   margin-left: auto;
-  font-size: 14px;
+  font-size: 13px;
   color: var(--mute-2);
 }
 .fr-review-note {
-  margin-top: 14px;
-  font-size: 16px;
+  margin-top: 8px;
+  font-size: 14px;
   font-weight: 300;
   line-height: 1.55;
   color: var(--sub);
 }
 .fr-review-write {
-  margin-top: 20px;
+  margin-top: 14px;
 }
 .fr-review-body {
-  margin-top: 18px;
+  margin-top: 12px;
 }
 .fr-review-body > p {
-  font-size: 16px;
+  font-size: 14px;
   font-weight: 300;
   line-height: 1.6;
   color: #e6e6e6;
 }
 .fr-review-body > p + p {
-  margin-top: 12px;
+  margin-top: 8px;
 }
 .fr-review-winners {
   display: grid;
-  gap: 12px;
-  margin-top: 20px;
+  gap: 10px;
+  margin-top: 14px;
 }
 .fr-review-winners li {
-  padding: 16px 18px;
-  border: 1px solid #2c2c35;
-  border-left: 3px solid var(--gold);
-  border-radius: 2px;
+  padding-left: 12px;
+  border-left: 2px solid var(--gold);
 }
 .fr-review-prize {
-  font-size: 13px;
+  font-size: 12px;
   letter-spacing: 0.06em;
   text-transform: uppercase;
   color: var(--mute-2);
 }
 .fr-review-prize b {
   margin-right: 2px;
-  font-size: 18px;
+  font-size: 15px;
   font-weight: 700;
   letter-spacing: 0;
   color: var(--gold);
 }
 .fr-review-winners blockquote {
-  margin: 8px 0 0;
-  font-size: 16px;
+  margin: 4px 0 0;
+  font-size: 14px;
   line-height: 1.55;
 }
 .fr-review-paid {
-  margin-top: 8px;
-  font-size: 14px;
+  margin-top: 4px;
+  font-size: 13px;
   color: var(--mute-2);
 }
 
@@ -717,11 +514,11 @@
 .fr-tag {
   display: inline-flex;
   align-items: center;
-  gap: 8px;
-  padding: 5px 12px 5px 10px;
+  gap: 7px;
+  padding: 3px 10px 3px 8px;
   border: 1px solid #3a3a42;
   border-radius: 999px;
-  font-size: 12px;
+  font-size: 11px;
   font-weight: 500;
   line-height: 1.3;
   letter-spacing: 0.08em;
@@ -730,8 +527,8 @@
   color: var(--mute-2);
 }
 .fr-tag i {
-  width: 7px;
-  height: 7px;
+  width: 6px;
+  height: 6px;
   border-radius: 50%;
   background: currentColor;
 }
@@ -763,12 +560,12 @@
 /* Close: no outline, just a soft round backdrop on hover and keyboard focus */
 .fr-close {
   position: absolute;
-  top: 18px;
-  right: 18px;
+  top: 14px;
+  right: 14px;
   display: grid;
   place-items: center;
-  width: 36px;
-  height: 36px;
+  width: 34px;
+  height: 34px;
   padding: 0;
   border: 0;
   border-radius: 50%;
@@ -783,70 +580,36 @@
   background: rgba(255, 255, 255, 0.12);
 }
 .fr-close svg {
-  width: 24px;
-  height: 24px;
+  width: 22px;
+  height: 22px;
   stroke-width: 2.2;
 }
 
-/* ---------- Smaller screens ---------- */
-@media (max-width: 1099px) {
-  .fr-letter-top {
-    flex-direction: column;
-    align-items: flex-start;
-  }
-  .fr-counts {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-  .fr-split {
+/* ---------- Smaller screens: the rules go under the letter ---------- */
+@media (max-width: 899px) {
+  .fr-grid {
     grid-template-columns: minmax(0, 1fr);
+  }
+  .fr-rules {
+    padding: 24px 0 0;
+    border-top: 1px solid #24242c;
+    border-left: 0;
   }
 }
-@media (max-width: 759px) {
-  .fr-prizes {
-    align-self: stretch;
-    gap: 8px;
+@media (max-width: 599px) {
+  /* Each blank takes its own line under its words */
+  .fr-line {
+    display: block;
+    margin-top: 12px;
   }
-  .fr-prizes li {
-    flex: 1 1 0;
-    grid-template-columns: minmax(0, 1fr);
-    min-width: 0;
-    padding: 10px 10px 10px;
-    text-align: center;
-  }
-  .fr-prizes img {
-    grid-row: auto;
-    justify-self: center;
-    width: 30px;
-    height: 30px;
-  }
-  .fr-prize-place {
-    font-size: 11px;
-  }
-  .fr-prize-amount b {
-    font-size: 19px;
-  }
-  .fr-prompts button {
-    min-height: 36px;
-    padding: 0 13px;
-    font-size: 13px;
-  }
-  .fr-pair,
-  .fr-choose,
-  .fr-counts {
-    grid-template-columns: minmax(0, 1fr);
-  }
-  .fr-send {
-    flex-direction: column;
-    align-items: stretch;
-  }
-  .fr-done .cta-row .btn {
-    flex: 1 1 100%;
+  .fr-line input {
+    display: block;
+    width: 100%;
+    box-sizing: border-box;
+    margin-top: 2px;
   }
   .fr-review {
     width: calc(100% - 24px);
-  }
-  .fr-review-round {
-    padding: 20px 18px 22px;
   }
   .fr-review-dates {
     margin-left: 0;
