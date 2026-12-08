@@ -6,6 +6,7 @@ import {
   dappManager,
   getConnectionAccountRefs,
   getConnectionChainAuthorization,
+  type AccountRef,
   type ConnectedDApp
 } from '../core/dapp/dapp-manager'
 import { shouldAutoConnectDApp } from '@/core/dapp/first-party-policy'
@@ -469,7 +470,7 @@ export class DAppHandler {
       syncScheduler.onRequestSync()
     }
 
-    const accounts = await this.resolveAccounts(origin)
+    const accounts = await this.resolveAccounts(origin, bound)
     await this.assertApprovedAccountAuthorized(
       origin,
       bound.walletId,
@@ -538,7 +539,7 @@ export class DAppHandler {
     }
 
     const zero = { transparent: '0', shielded: '0', total: '0', spendable: '0', available: '0' }
-    const accounts = await this.resolveAccountBalances(origin)
+    const accounts = await this.resolveAccountBalances(origin, bound)
     const latestAuthorization = await dappManager.getAuthorization(origin)
     const currentState = useWalletStore.getState()
     const latestBound = await this.getBoundZcashAccount(origin)
@@ -683,27 +684,30 @@ export class DAppHandler {
 
   private getZcashAccountReference(connection: ConnectedDApp | null) {
     if (!connection) return null
-    if (shouldAutoConnectDApp(connection.origin)) {
-      const { currentWalletId: walletId, currentAccountId: accountId } = useWalletStore.getState()
-      if (!walletId || !accountId) return null
-      const chainId = getZcashChainId(DEFAULT_NETWORK)
-      const scope = connection.caip25Session?.scopes.find(scope => scope.chainId === chainId)
-      if (scope) {
-        const authorization = getConnectionChainAuthorization(connection, chainId)
-        const matches = (ref: { walletId: string; accountId: string }) =>
-          ref.walletId === walletId && ref.accountId === accountId
-        if (
-          !authorization?.accounts.some(matches) ||
-          (scope.accounts !== undefined && !scope.accounts.some(matches))
-        )
-          return null
-      }
-      const reference = { walletId, accountId }
-      return connectionAuthorizesAccount(connection, reference) ? reference : null
+    const chainId = getZcashChainId(DEFAULT_NETWORK)
+    const scope = connection.caip25Session?.scopes.find(scope => scope.chainId === chainId)
+    const chainAuthorization = scope && getConnectionChainAuthorization(connection, chainId)
+    const isAuthorized = (reference: AccountRef) => {
+      const matches = (account: AccountRef) =>
+        account.walletId === reference.walletId && account.accountId === reference.accountId
+      return (
+        connectionAuthorizesAccount(connection, reference) &&
+        (!scope ||
+          (chainAuthorization?.accounts.some(matches) === true &&
+            (scope.accounts?.some(matches) ?? true)))
+      )
     }
 
+    const { currentWalletId, currentAccountId } = useWalletStore.getState()
+    if (currentWalletId && currentAccountId) {
+      const active = { walletId: currentWalletId, accountId: currentAccountId }
+      if (isAuthorized(active)) return active
+    }
+    if (shouldAutoConnectDApp(connection.origin)) return null
+
     const { boundWalletId: walletId, boundAccountId: accountId } = connection
-    return walletId && accountId ? { walletId, accountId } : null
+    const binding = walletId && accountId ? { walletId, accountId } : null
+    return binding && isAuthorized(binding) ? binding : null
   }
 
   private async getBoundZcashAccount(origin: string): Promise<BoundZcashAccount | null> {
@@ -715,7 +719,6 @@ export class DAppHandler {
     if (
       !connection ||
       !reference ||
-      !connectionAuthorizesAccount(connection, reference) ||
       !authorization.accounts.some(
         ref => ref.walletId === reference.walletId && ref.accountId === reference.accountId
       )
@@ -888,12 +891,16 @@ export class DAppHandler {
    * account for pre-batch connections that have no persisted `authorizedAccounts`
    * yet, so already-connected dApps still receive a one-element array.
    */
-  private async resolveAccounts(origin: string): Promise<BatchAccount[]> {
+  private async resolveAccounts(origin: string, bound: BoundZcashAccount): Promise<BatchAccount[]> {
     const batch = await this.buildBatchAccounts(origin)
-    if (batch.length > 0) return batch
+    if (batch.length > 0) {
+      const primaryIndex = batch.findIndex(
+        account => account.walletId === bound.walletId && account.accountId === bound.accountId
+      )
+      if (primaryIndex > 0) batch.unshift(...batch.splice(primaryIndex, 1))
+      return batch
+    }
 
-    const bound = await this.getBoundZcashAccount(origin)
-    if (!bound) return []
     const { wallets, accountDisplayNames } = useWalletStore.getState()
     const multiAccount = bound.wallet.accounts.filter(a => !a.isHidden).length > 1
     return [
@@ -908,8 +915,11 @@ export class DAppHandler {
   }
 
   /** Cached balances for every authorized account; locked/unsynced report `synced: false`. */
-  private async resolveAccountBalances(origin: string): Promise<BatchAccountBalance[]> {
-    const accounts = await this.resolveAccounts(origin)
+  private async resolveAccountBalances(
+    origin: string,
+    bound: BoundZcashAccount
+  ): Promise<BatchAccountBalance[]> {
+    const accounts = await this.resolveAccounts(origin, bound)
     if (accounts.length === 0) return []
 
     const { currentNetwork: network } = useWalletStore.getState()
@@ -1062,12 +1072,12 @@ export class DAppHandler {
   async getSessionAccounts(origin: string): Promise<readonly string[]> {
     if (!(await credentialSession.hasUnlockSession())) return Object.freeze([])
     await rehydrateWalletStore()
-    const accounts = await this.buildBatchAccounts(origin)
-    if (
-      !(await credentialSession.hasUnlockSession()) ||
-      (shouldAutoConnectDApp(origin) && !(await this.getBoundZcashAccount(origin)))
-    )
-      return Object.freeze([])
+    const bound = await this.getBoundZcashAccount(origin)
+    if (!bound && shouldAutoConnectDApp(origin)) return Object.freeze([])
+    const accounts = bound
+      ? await this.resolveAccounts(origin, bound)
+      : await this.buildBatchAccounts(origin)
+    if (!(await credentialSession.hasUnlockSession())) return Object.freeze([])
     return Object.freeze(accounts.map(account => account.addresses.shielded))
   }
 
@@ -1991,21 +2001,7 @@ export class DAppHandler {
   ): Promise<{ transparent: string; shielded: string; accounts: BatchAccount[] } | null> {
     const bound = await this.getBoundZcashAccount(origin)
     if (!bound) return null
-    const { wallets } = useWalletStore.getState()
-
-    const authorizedAccounts = await this.buildBatchAccounts(origin)
-    const accounts =
-      authorizedAccounts.length > 0
-        ? authorizedAccounts
-        : [
-            this.mapToBatchAccount(
-              bound.wallet,
-              bound.account,
-              wallets,
-              useWalletStore.getState().accountDisplayNames,
-              bound.wallet.accounts.filter(item => !item.isHidden).length > 1
-            )
-          ]
+    const accounts = await this.resolveAccounts(origin, bound)
     const latestBound = await this.getBoundZcashAccount(origin)
     if (
       latestBound?.revision !== bound.revision ||
@@ -2768,7 +2764,7 @@ export class DAppHandler {
    * @param accounts - Account info or lock/disconnect state
    *   - { transparent, shielded } = connected and unlocked
    *   - [] = connected but locked (EIP-1193 standard)
-   *   - null = disconnected (only on explicit disconnect)
+   *   - null = no authorized primary account
    */
   async notifyAccountsChanged(
     accounts: { transparent: string; shielded: string } | [] | null
