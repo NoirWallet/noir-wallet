@@ -1,9 +1,9 @@
 /**
- * Community Feedback Rewards: people write to the team ("Dear Noir," on /feedback-rewards,
- * FeedbackRewards.tsx), and after each round the team picks the three most useful letters, which
- * share 0.5 ZEC. It starts as a trial of two two-week rounds. The public review of each round is
- * on /feedback-rewards/review (FeedbackReview.tsx). Security issues go to the HackenProof bug
- * bounty instead.
+ * Community Feedback Rewards (/feedback-rewards, FeedbackRewards.tsx): people write to the team
+ * ("Dear Noir,"), and after each round the team picks the three most useful letters, which share
+ * 0.5 ZEC. It starts as a trial of two two-week rounds. Each round's public review opens in a
+ * dialog on the page (FeedbackReview.tsx). Security issues go to the HackenProof bug bounty
+ * instead.
  *
  * Letters go to the feedback Worker (packages/web-vote, /api/feedback), whose wrangler.json keeps
  * the same schedule; the tests check that the two agree. Once a round's review is out, add it to
@@ -61,12 +61,12 @@ export const CRITERIA: readonly { name: string; about: string }[] = [
     about: 'The main factor. How well your feedback fits Noir, and whether we can act on it.'
   },
   {
-    name: 'Impact and creativity',
+    name: 'Impact and Creativity',
     about: 'Considered next. How much it would improve the product, and how original the idea is.'
   }
 ]
 
-/** A round's public review, posted on /feedback-rewards/review after the round closes */
+/** A round's public review, posted in the page's Public Review dialog after the round closes */
 export type RoundReview = {
   round: number
   /** When the review went up, as an ISO time; the ZEC goes out OBJECTION_HOURS later */
@@ -146,11 +146,6 @@ export function longMoment(date: Date): string {
   return `${longDay(date)}, ${utcTime(date)}`
 }
 
-/** "Win up to 0.25 ZEC. The best three letters share 0.5 ZEC." */
-export function prizeLine(): string {
-  return `Win up to ${PRIZES[0].amount} ZEC. The best three letters share ${ROUND_POOL} ZEC.`
-}
-
 /** The hero's last sentence: when the round closes, or when letters open */
 export function roundLine(state: ProgramState): string {
   switch (state.phase) {
@@ -179,14 +174,9 @@ export function scheduleLine(rounds: readonly Round[]): string {
   return [...runs, changeover].join(' ')
 }
 
-/** The postmark on a sent letter: "Round 1", "Dec 9", "to 23" (or "to Jan 6" across months) */
-export function postmark(round: Round): [string, string, string] {
-  const sameMonth = round.start.getUTCMonth() === round.end.getUTCMonth()
-  return [
-    `Round ${round.number}`,
-    shortDayFormat.format(round.start),
-    `to ${sameMonth ? round.end.getUTCDate() : shortDayFormat.format(round.end)}`
-  ]
+/** "Dec 9 – Dec 23" */
+export function roundDates(round: Round): string {
+  return `${shortDayFormat.format(round.start)} – ${shortDayFormat.format(round.end)}`
 }
 
 /** Where a round's public review stands */

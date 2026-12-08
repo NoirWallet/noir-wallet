@@ -1,9 +1,12 @@
 /**
- * /feedback-rewards: the Community Feedback Rewards page. The letter comes first ("Dear Noir,"),
- * then how letters are chosen, what counts, and the small print. Letters go to the feedback
- * Worker through lib/feedback-letter.ts; the program's dates and copy are in feedbackProgram.ts.
- * Each round's public review is on /feedback-rewards/review (FeedbackReview.tsx).
+ * /feedback-rewards: the Community Feedback Rewards page, in the home page's look. It shares the
+ * header, footer, buttons and section titles with the home page (site.css); its own parts are
+ * styled in feedback-rewards.css. The letter comes first ("Dear Noir,"), then how letters are
+ * chosen, what counts, and the small print. Each round's public review opens in a dialog
+ * (FeedbackReview.tsx). Letters go to the feedback Worker through lib/feedback-letter.ts; the
+ * program's dates and copy are in feedbackProgram.ts.
  */
+import './feedback-rewards.css'
 import {
   useEffect,
   useId,
@@ -25,33 +28,38 @@ import {
 } from '../lib/feedback-letter'
 import { useTurnstile } from '../lib/turnstile'
 import { FEEDBACK_REWARDS } from '../seo'
+import { SOCIAL } from './content'
 import {
   ANYTHING_ELSE,
+  BUG_BOUNTY_URL,
   CRITERIA,
+  FIRST_ROUND_START,
   OBJECTION_HOURS,
   PERSONAS,
+  PRIZES,
   PROMPTS,
+  ROUND_POOL,
   WHAT_COUNTS,
   longMoment,
-  postmark,
-  prizeLine,
   programState,
+  roundDates,
   roundLine,
+  roundsFrom,
   scheduleLine,
   type ProgramState,
   type Round
 } from './feedbackProgram'
-import {
-  COIN,
-  FeedbackFooter,
-  FeedbackHeader,
-  REVIEW_PATH,
-  ROUNDS,
-  Stamps,
-  TELEGRAM_URL,
-  useNow,
-  usePageTitle
-} from './FeedbackParts'
+import { PublicReview } from './FeedbackReview'
+import { Icon } from './Icon'
+import { useReveals, useSpotlight } from './motion'
+import { SiteFooter, SiteHeader } from './Site'
+
+// The 3D coin the campaign uses (108 × 108)
+const COIN = '/shield-and-win/zec-coin.png'
+const ROUNDS = roundsFrom(FIRST_ROUND_START)
+const TELEGRAM_URL = SOCIAL.find(link => link.name === 'telegram')!.href
+/** A link to the page with this hash opens the Public Review */
+const REVIEW_HASH = '#public-review'
 
 type Draft = {
   persona: Persona | null
@@ -67,6 +75,16 @@ const EMPTY: Draft = { persona: null, letter: '', link: '', address: '', contact
 const FIELDS: readonly LetterField[] = ['letter', 'link', 'address', 'contact']
 const TRY_AGAIN = 'Your letter couldn’t be sent. Please try again in a moment.'
 
+/** The time now, refreshed every `ms` milliseconds */
+function useNow(ms: number): Date {
+  const [now, setNow] = useState(() => new Date())
+  useEffect(() => {
+    const timer = window.setInterval(() => setNow(new Date()), ms)
+    return () => window.clearInterval(timer)
+  }, [ms])
+  return now
+}
+
 /** The opening lines found in a letter, in the order they appear */
 function promptsIn(letter: string): PromptId[] {
   return PROMPTS.map(prompt => ({ id: prompt.id, at: letter.indexOf(prompt.line) }))
@@ -76,125 +94,250 @@ function promptsIn(letter: string): PromptId[] {
 }
 
 export default function FeedbackRewards() {
-  usePageTitle(FEEDBACK_REWARDS.title)
+  useReveals()
+  useSpotlight()
+
+  useEffect(() => {
+    const previous = document.title
+    document.title = FEEDBACK_REWARDS.title
+    return () => {
+      document.title = previous
+    }
+  }, [])
+
   // Checked every minute, so the letter opens and closes with the rounds
   const now = useNow(60_000)
   const state = programState(ROUNDS, now)
+  const review = useRef<HTMLDialogElement>(null)
+  const text = useRef<HTMLTextAreaElement>(null)
+
+  const openReview = () => {
+    const dialog = review.current
+    if (!dialog || dialog.open) return
+    dialog.showModal()
+    // Focus on the dialog itself, so its close button doesn't start out with a focus ring
+    dialog.focus()
+  }
+
+  /** Takes the writer to the letter, ready to type when it's open */
+  const toLetter = () => {
+    review.current?.close()
+    document.getElementById('letter')?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+    text.current?.focus({ preventScroll: true })
+  }
+
+  useEffect(() => {
+    if (window.location.hash === REVIEW_HASH) openReview()
+  }, [])
+
   return (
     <>
-      <FeedbackHeader page="letter" />
-      <main className="fb">
-        <section className="fb-hero" aria-labelledby="fb-title">
-          <div className="fb-wrap">
-            <h1 id="fb-title">Tell us what we can improve</h1>
-            <p className="fb-prize">
-              <img src={COIN} alt="" />
-              {prizeLine()}
+      <SiteHeader base="/" />
+      <main className="fr">
+        <section className="fr-hero" aria-labelledby="fr-title">
+          <div className="wrap-n">
+            <p className="eyebrow" data-reveal="up">
+              Community Feedback Rewards
             </p>
-            <p className="fb-lede">
+            <h1 id="fr-title" data-reveal="up">
+              Tell Us What We Can Improve
+            </h1>
+            <p className="fr-prize" data-reveal="up">
+              <img src={COIN} alt="" width={40} height={40} />
+              <span>
+                Win up to <b>{PRIZES[0].amount} ZEC</b>. The best three letters share{' '}
+                <b>{ROUND_POOL} ZEC</b>.
+              </span>
+            </p>
+            <p className="fr-lede" data-reveal="up">
               Our goal is to be the best privacy wallet on the market, and that starts with your
               experience. Write to us about anything that feels confusing, slow or missing.{' '}
               {roundLine(state)}
             </p>
-          </div>
-        </section>
-        <section className="fb-wrap" id="letter" aria-label="Your letter">
-          <Letter state={state} />
-        </section>
-        <Rules
-          id="fb-choose"
-          title="How we choose"
-          lede="We read every letter and post a public review when each round ends. Your address and contact are never shown. The final choice is ours."
-        >
-          <dl className="fb-list">
-            {CRITERIA.map(criterion => (
-              <div key={criterion.name}>
-                <dt>{criterion.name}</dt>
-                <dd>{criterion.about}</dd>
-              </div>
-            ))}
-          </dl>
-        </Rules>
-        <Rules
-          id="fb-counts"
-          title="What counts"
-          lede="Anything that makes Noir better. These are only examples."
-        >
-          <dl className="fb-list">
-            {WHAT_COUNTS.map(id => {
-              const prompt = PROMPTS.find(candidate => candidate.id === id)!
-              return (
-                <div key={id}>
-                  <dt>{prompt.line}…</dt>
-                  <dd>{prompt.covers}</dd>
-                </div>
-              )
-            })}
-            <div>
-              <dt>Anything else</dt>
-              <dd>{ANYTHING_ELSE}</dd>
+            <div className="cta-row" data-reveal="up">
+              <button type="button" className="btn" onClick={toLetter}>
+                <Icon name="arrow" />
+                Write a Letter
+              </button>
+              <button type="button" className="btn btn-ghost" onClick={openReview}>
+                Public Review
+              </button>
             </div>
-          </dl>
-        </Rules>
-        <Rules id="fb-small-print" title="Small print" lede="The rest of the rules, kept short.">
-          <div className="fb-faq">
-            <details>
-              <summary>When does it run?</summary>
-              <p>{scheduleLine(ROUNDS)} Each round is judged on its own, so you can win twice.</p>
-            </details>
-            <details>
-              <summary>Who can win?</summary>
-              <p>
-                Anyone except Noir staff and official testers. Send as many letters as you like. If
-                two people write about the same thing, the first one counts. Spam and extra accounts
-                don’t.
-              </p>
-            </details>
-            <details>
-              <summary>How do I get paid?</summary>
-              <p>
-                We post the top three when a round ends. After {OBJECTION_HOURS} hours for
-                objections, we send ZEC to the address in your letter.
-              </p>
-            </details>
           </div>
-        </Rules>
+        </section>
+
+        <section className="fr-letter-sec" id="letter" aria-label="Your letter">
+          <div className="wrap-n">
+            <Letter state={state} text={text} onReview={openReview} />
+          </div>
+        </section>
+
+        <section className="fr-sec" id="how-we-choose" aria-labelledby="choose-title">
+          <div className="wrap-n">
+            <SectionHead id="choose-title" eyebrow="Judging" title="How We Choose">
+              We read every letter and post a public review when each round ends. Your address and
+              contact are never shown. The final choice is ours.
+            </SectionHead>
+            <ol className="fr-choose">
+              {CRITERIA.map((criterion, index) => (
+                <li key={criterion.name} className="fr-panel spot" data-reveal="up">
+                  <span className="fr-no doto">0{index + 1}</span>
+                  <h3>{criterion.name}</h3>
+                  <p>{criterion.about}</p>
+                </li>
+              ))}
+            </ol>
+            <button type="button" className="fr-link" onClick={openReview} data-reveal="up">
+              See the Public Review
+              <Icon name="arrow" />
+            </button>
+          </div>
+        </section>
+
+        <section className="fr-sec" id="what-counts" aria-labelledby="counts-title">
+          <div className="wrap-n">
+            <SectionHead id="counts-title" eyebrow="Ideas" title="What Counts">
+              Anything that makes Noir better. These are only examples.
+            </SectionHead>
+            <ul className="fr-counts">
+              {WHAT_COUNTS.map(id => {
+                const prompt = PROMPTS.find(candidate => candidate.id === id)!
+                return (
+                  <li key={id} className="fr-panel spot" data-reveal="up">
+                    <h3>“{prompt.line}…”</h3>
+                    <p>{prompt.covers}</p>
+                  </li>
+                )
+              })}
+              <li className="fr-panel spot" data-reveal="up">
+                <h3>Anything Else</h3>
+                <p>{ANYTHING_ELSE}</p>
+              </li>
+            </ul>
+          </div>
+        </section>
+
+        <section className="fr-sec fr-last" id="small-print" aria-labelledby="small-title">
+          <div className="wrap-n fr-split">
+            <div>
+              <SectionHead id="small-title" eyebrow="Rules" title="Small Print">
+                The rest of the rules, kept short.
+              </SectionHead>
+              {BUG_BOUNTY_URL && (
+                <div className="fr-callout is-security" data-reveal="up">
+                  <Icon name="shield" />
+                  <h3>Found a Security Vulnerability?</h3>
+                  <p>
+                    Issues involving fund safety, unauthorized transactions or privacy leaks go
+                    privately to our HackenProof bug bounty, not into a letter.
+                  </p>
+                  <a href={BUG_BOUNTY_URL} target="_blank" rel="noopener noreferrer">
+                    Report on HackenProof
+                    <Icon name="external" className="ext" />
+                  </a>
+                </div>
+              )}
+            </div>
+            <div className="fr-faq">
+              <details data-reveal="up">
+                <summary>When does it run?</summary>
+                <p className="fr-answer">
+                  {scheduleLine(ROUNDS)} Each round is judged on its own, so you can win twice.
+                </p>
+              </details>
+              <details data-reveal="up">
+                <summary>Who can win?</summary>
+                <p className="fr-answer">
+                  Anyone except Noir staff and official testers. Send as many letters as you like.
+                  If two people write about the same thing, the first one counts. Spam and extra
+                  accounts don’t.
+                </p>
+              </details>
+              <details data-reveal="up">
+                <summary>How do I get paid?</summary>
+                <p className="fr-answer">
+                  We post the top three when a round ends. After {OBJECTION_HOURS} hours for
+                  objections, we send ZEC to the address in your letter.
+                </p>
+              </details>
+            </div>
+          </div>
+        </section>
       </main>
-      <FeedbackFooter />
+      <SiteFooter statue={false} />
+      <PublicReview
+        dialog={review}
+        rounds={ROUNDS}
+        now={now}
+        onWrite={toLetter}
+        onClose={() => {
+          // Closing it takes the review's address off the page's address
+          if (window.location.hash === REVIEW_HASH) {
+            const { pathname, search } = window.location
+            window.history.replaceState(window.history.state, '', pathname + search)
+          }
+        }}
+      />
     </>
   )
 }
 
-function Rules({
+function SectionHead({
   id,
+  eyebrow,
   title,
-  lede,
   children
 }: {
   id: string
+  eyebrow: string
   title: string
-  lede: string
   children: ReactNode
 }) {
   return (
-    <section className="fb-rules" aria-labelledby={id}>
-      <div className="fb-wrap fb-rules-grid">
-        <div>
-          <h2 id={id}>{title}</h2>
-          <p>{lede}</p>
-        </div>
+    <>
+      <p className="eyebrow" data-reveal="up">
+        {eyebrow}
+      </p>
+      <h2 className="h2" id={id} data-reveal="up">
+        {title}
+      </h2>
+      <p className="sec-lede" data-reveal="up">
         {children}
-      </div>
-    </section>
+      </p>
+    </>
   )
 }
 
-/** The letter while a round is open, the postmarked one once it's sent, or a note between rounds */
-function Letter({ state }: { state: ProgramState }) {
+/** The three prizes, the first one highlighted */
+function Prizes() {
+  return (
+    <ol className="fr-prizes" aria-label="Prizes">
+      {PRIZES.map(prize => (
+        <li key={prize.place}>
+          <img src={COIN} alt="" width={36} height={36} />
+          <span className="fr-prize-place">{prize.place} prize</span>
+          <span className="fr-prize-amount">
+            <b>{prize.amount}</b> ZEC
+          </span>
+        </li>
+      ))}
+    </ol>
+  )
+}
+
+/** The letter while a round is open, the sent card after it goes, or a note after the trial */
+function Letter({
+  state,
+  text,
+  onReview
+}: {
+  state: ProgramState
+  text: RefObject<HTMLTextAreaElement | null>
+  onReview: () => void
+}) {
   const [draft, setDraft] = useState<Draft>(EMPTY)
   const [sent, setSent] = useState<Round | null>(null)
   const sentTitle = useRef<HTMLHeadingElement>(null)
-  const text = useRef<HTMLTextAreaElement>(null)
   const writingAgain = useRef(false)
 
   useEffect(() => {
@@ -204,20 +347,22 @@ function Letter({ state }: { state: ProgramState }) {
       writingAgain.current = false
       text.current?.focus()
     }
-  }, [sent])
+  }, [sent, text])
 
   if (state.phase === 'over') {
     return (
-      <div className="fb-letter">
-        <div className="fb-letter-top">
-          <h2 className="fb-dear">Thank you</h2>
-          <Stamps />
-        </div>
-        <div className="fb-letter-foot">
-          <p>The trial has ended, so letters are closed. See what we heard in the public review.</p>
-          <a className="fb-button" href={REVIEW_PATH}>
-            Public review
-          </a>
+      <div className="fr-letter fr-panel spot fr-done">
+        <span className="fr-done-mark">
+          <Icon name="check" />
+        </span>
+        <h2 className="fr-dear">Thank You</h2>
+        <p className="fr-done-text">
+          The trial has ended, so letters are closed. See what we heard in the public review.
+        </p>
+        <div className="cta-row">
+          <button type="button" className="btn btn-ghost" onClick={onReview}>
+            Public Review
+          </button>
         </div>
       </div>
     )
@@ -225,43 +370,42 @@ function Letter({ state }: { state: ProgramState }) {
 
   if (sent) {
     return (
-      <div className="fb-letter">
-        <div className="fb-letter-top is-sent">
-          <h2 className="fb-dear" ref={sentTitle} tabIndex={-1}>
-            Letter sent
-          </h2>
-          <div className="fb-stamped">
-            <Postmark lines={postmark(sent)} />
-            <Stamps />
-          </div>
-        </div>
-        <div className="fb-letter-foot">
-          <p>
-            We read every letter and post a public review when the round ends. Your address and
-            contact stay private.
-          </p>
-          <div className="fb-letter-actions">
-            <button
-              type="button"
-              className="fb-button"
-              onClick={() => {
-                // A new letter, from the same writer
-                writingAgain.current = true
-                setDraft(current => ({
-                  ...EMPTY,
-                  persona: current.persona,
-                  address: current.address,
-                  contact: current.contact
-                }))
-                setSent(null)
-              }}
-            >
-              Write another
-            </button>
-            <a className="fb-text-link" href={REVIEW_PATH}>
-              About the public review
-            </a>
-          </div>
+      <div className="fr-letter fr-panel spot fr-done">
+        <span className="fr-done-mark">
+          <Icon name="check" />
+        </span>
+        <h2 className="fr-dear" ref={sentTitle} tabIndex={-1}>
+          Letter Sent
+        </h2>
+        <p className="fr-done-round">
+          <span className="doto">Round {sent.number}</span>
+          {roundDates(sent)}
+        </p>
+        <p className="fr-done-text">
+          We read every letter and post a public review when the round ends. Your address and
+          contact stay private.
+        </p>
+        <div className="cta-row">
+          <button
+            type="button"
+            className="btn"
+            onClick={() => {
+              // A new letter, from the same writer
+              writingAgain.current = true
+              setDraft(current => ({
+                ...EMPTY,
+                persona: current.persona,
+                address: current.address,
+                contact: current.contact
+              }))
+              setSent(null)
+            }}
+          >
+            Write Another
+          </button>
+          <button type="button" className="btn btn-ghost" onClick={onReview}>
+            About the Public Review
+          </button>
         </div>
       </div>
     )
@@ -376,7 +520,7 @@ function LetterForm({
 
   const problem = (field: LetterField) =>
     problems[field] ? (
-      <p className="fb-problem" id={`${id}-${field}-problem`}>
+      <p className="fr-problem" id={`${id}-${field}-problem`}>
         {problems[field]}
       </p>
     ) : null
@@ -384,11 +528,11 @@ function LetterForm({
     problems[field] ? `${id}-${field}-problem` : undefined
 
   return (
-    <form className="fb-letter" onSubmit={submit} noValidate>
-      <div className="fb-letter-top">
+    <form className="fr-letter fr-panel spot" onSubmit={submit} noValidate>
+      <div className="fr-letter-top">
         <div>
-          <h2 className="fb-dear">Dear Noir,</h2>
-          <div className="fb-persona" role="radiogroup" aria-labelledby={`${id}-persona`}>
+          <h2 className="fr-dear">Dear Noir,</h2>
+          <div className="fr-persona" role="radiogroup" aria-labelledby={`${id}-persona`}>
             <span id={`${id}-persona`}>I’m</span>
             {PERSONAS.map(persona => (
               <label key={persona.id}>
@@ -404,10 +548,10 @@ function LetterForm({
             ))}
           </div>
         </div>
-        <Stamps />
+        <Prizes />
       </div>
 
-      <div className="fb-prompts" role="group" aria-label="First lines">
+      <div className="fr-prompts" role="group" aria-label="First lines">
         {PROMPTS.map(prompt => (
           <button
             key={prompt.id}
@@ -426,8 +570,8 @@ function LetterForm({
       <textarea
         id={`${id}-letter`}
         ref={text}
-        className="fb-text"
-        rows={5}
+        className="fr-input fr-text"
+        rows={6}
         value={draft.letter}
         placeholder="Pick a first line above, or just start writing."
         aria-invalid={problems.letter ? true : undefined}
@@ -436,13 +580,14 @@ function LetterForm({
       />
       {problem('letter')}
 
-      <div className="fb-field">
+      <div className="fr-field">
         <label htmlFor={`${id}-link`}>
-          <b>Enclose a link</b> (optional)
+          Enclose a link <span>(optional)</span>
         </label>
         <input
           id={`${id}-link`}
           ref={link}
+          className="fr-input"
           type="text"
           inputMode="url"
           autoComplete="url"
@@ -455,14 +600,13 @@ function LetterForm({
         {problem('link')}
       </div>
 
-      <div className="fb-pair">
-        <div className="fb-field">
-          <label htmlFor={`${id}-address`}>
-            <b>If I win, send my ZEC to</b>
-          </label>
+      <div className="fr-pair">
+        <div className="fr-field">
+          <label htmlFor={`${id}-address`}>If I win, send my ZEC to</label>
           <input
             id={`${id}-address`}
             ref={address}
+            className="fr-input"
             type="text"
             autoComplete="off"
             autoCapitalize="none"
@@ -476,13 +620,14 @@ function LetterForm({
           />
           {problem('address')}
         </div>
-        <div className="fb-field">
+        <div className="fr-field">
           <label htmlFor={`${id}-contact`}>
-            <b>P.S. You can reach me at</b> (optional)
+            P.S. You can reach me at <span>(optional)</span>
           </label>
           <input
             id={`${id}-contact`}
             ref={contact}
+            className="fr-input"
             type="text"
             autoComplete="off"
             placeholder="X, Telegram or email"
@@ -496,7 +641,7 @@ function LetterForm({
       </div>
 
       {/* Hidden from people; scripts that fill in every field give themselves away */}
-      <div className="fb-trap" aria-hidden="true">
+      <div className="fr-trap" aria-hidden="true">
         <label>
           Subject
           <input
@@ -509,13 +654,13 @@ function LetterForm({
           />
         </label>
       </div>
-      {siteKey && <div className="fb-turnstile" ref={turnstile.container} />}
+      {siteKey && <div className="fr-turnstile" ref={turnstile.container} />}
 
-      <div className="fb-send">
-        <button type="submit" className="fb-button" disabled={!open || sending}>
-          {sending ? 'Sending…' : 'Send letter'}
+      <div className="fr-send">
+        <button type="submit" className="btn" disabled={!open || sending}>
+          {sending ? 'Sending…' : 'Send Letter'}
         </button>
-        <p className="fb-note">
+        <p className="fr-note">
           {!open && (
             <strong>
               {state.phase === 'upcoming'
@@ -531,29 +676,9 @@ function LetterForm({
           and contact our team.
         </p>
       </div>
-      <p className="fb-error" role="alert">
+      <p className="fr-error" role="alert">
         {error}
       </p>
     </form>
-  )
-}
-
-/** The round's postmark, its wavy lines running across the first stamp */
-function Postmark({ lines }: { lines: readonly [string, string, string] }) {
-  // One half-wave every 12 px
-  const wave = `q6 -4.5 12 0${' t12 0'.repeat(11)}`
-  return (
-    <svg className="fb-postmark" viewBox="0 0 280 124" aria-hidden="true">
-      <circle className="fb-postmark-ring" cx="62" cy="62" r="58" />
-      <circle cx="62" cy="62" r="52" />
-      {lines.map((line, index) => (
-        <text key={index} x="62" y={46 + index * 23}>
-          {line}
-        </text>
-      ))}
-      {[40, 54, 68, 82].map(y => (
-        <path key={y} d={`M116 ${y} ${wave}`} />
-      ))}
-    </svg>
   )
 }

@@ -13,11 +13,10 @@ import {
   WHAT_COUNTS,
   longMoment,
   payoutDay,
-  postmark,
-  prizeLine,
   programState,
   reviewNote,
   reviewPhase,
+  roundDates,
   roundLine,
   roundsFrom,
   scheduleLine
@@ -84,17 +83,16 @@ test('the hero says when the round closes, or when letters open', () => {
   assert.equal(at('2026-12-23T00:00:00Z'), 'Round 2 closes January 6, 00:00 UTC.')
   assert.equal(at('2027-01-06T00:00:00Z'), 'The trial ended January 6, 00:00 UTC.')
   assert.equal(roundLine(programState([], new Date(START))), 'Round dates are coming soon.')
-  assert.equal(prizeLine(), 'Win up to 0.25 ZEC. The best three letters share 0.5 ZEC.')
   assert.equal(longMoment(new Date('2026-12-23T00:00:00Z')), 'December 23, 00:00 UTC')
 })
 
-test('the small print and the postmark follow the schedule', () => {
+test('the small print and the sent letter follow the schedule', () => {
   assert.equal(
     scheduleLine(rounds),
     'Round 1 runs December 9 to December 23. Round 2 runs December 23 to January 6. Both change over at 00:00 UTC.'
   )
-  assert.deepEqual(postmark(rounds[0]), ['Round 1', 'Dec 9', 'to 23'])
-  assert.deepEqual(postmark(rounds[1]), ['Round 2', 'Dec 23', 'to Jan 6'])
+  assert.equal(roundDates(rounds[0]), 'Dec 9 – Dec 23')
+  assert.equal(roundDates(rounds[1]), 'Dec 23 – Jan 6')
 })
 
 test('a round’s review is to be held while it is open, then in review until it is posted', () => {
