@@ -3,6 +3,8 @@ import react from '@vitejs/plugin-react'
 import tailwindcss from '@tailwindcss/vite'
 import { readFileSync } from 'fs'
 import { resolve } from 'path'
+import { needsOf } from './src/home/privacy/market'
+import { REGISTRY } from './src/home/privacy/registry'
 import { releasesFrom } from './src/home/releases'
 import {
   SEO_PAGES,
@@ -63,9 +65,23 @@ export default defineConfig({
             // The campaign page moved; App.tsx does the same in the browser (dev server)
             '/shield-and-win  /campaign  302',
             '/shield-and-win/ /campaign  302',
+            '/privacy         /BN254Monitor  302',
+            '/privacy/        /BN254Monitor  302',
             '/*               /index.html  200',
             ''
           ].join('\n')
+        })
+      }
+    },
+    // What the privacy-data Worker reads for the Privacy Dashboard's registry: it follows the
+    // deployed registry, so a new protocol or coin needs no Worker deploy of its own
+    {
+      name: 'privacy-needs',
+      generateBundle() {
+        this.emitFile({
+          type: 'asset',
+          fileName: 'privacy-needs.json',
+          source: JSON.stringify(needsOf(REGISTRY))
         })
       }
     },

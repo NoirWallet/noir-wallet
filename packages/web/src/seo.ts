@@ -73,7 +73,16 @@ export const CHANGELOG: SeoPage = {
   listed: true
 }
 
-export const SEO_PAGES: readonly SeoPage[] = [HOME, CAMPAIGN, FEEDBACK_REWARDS, CHANGELOG]
+export const PRIVACY: SeoPage = {
+  path: '/BN254Monitor',
+  title: 'BN254 Security Monitor for Privacy Assets · Noir Wallet',
+  description:
+    'Which privacy coins, shielded pools and protocols rely on BN254, how much they hold, and how far their fixes have got since the Ethereum Foundation’s warning.',
+  heading: 'BN254 Security Monitor for Privacy Assets',
+  listed: true
+}
+
+export const SEO_PAGES: readonly SeoPage[] = [HOME, CAMPAIGN, FEEDBACK_REWARDS, CHANGELOG, PRIVACY]
 
 /** What a build needs to know about where it is served */
 export interface SeoBuild {
