@@ -21,7 +21,7 @@ export interface ConfirmationsPolicy {
 }
 
 export interface CompactBlockCdnOptions {
-  /** Dataset root, such as compact-blocks/v1 or compact-blocks/v2. */
+  /** Dataset root, such as compact-blocks/v2 or compact-blocks/v3. */
   baseUrl: string
   /** Per-request timeout. Defaults to 30000. */
   requestTimeoutMs?: number
@@ -1636,11 +1636,11 @@ export interface InitOutput {
   readonly rustsecp256k1_v0_14_default_illegal_callback_fn: (a: number, b: number) => void
   readonly rustsecp256k1_v0_14_context_create: (a: number) => number
   readonly rustsecp256k1_v0_14_context_destroy: (a: number) => void
-  readonly __wasm_bindgen_func_elem_17551: (a: number, b: number, c: number, d: number) => void
   readonly __wasm_bindgen_func_elem_17568: (a: number, b: number, c: number, d: number) => void
-  readonly __wasm_bindgen_func_elem_13410: (a: number, b: number, c: number) => void
-  readonly __wasm_bindgen_func_elem_17553: (a: number, b: number, c: number) => void
-  readonly __wasm_bindgen_func_elem_13332: (a: number, b: number) => void
+  readonly __wasm_bindgen_func_elem_17585: (a: number, b: number, c: number, d: number) => void
+  readonly __wasm_bindgen_func_elem_13426: (a: number, b: number, c: number) => void
+  readonly __wasm_bindgen_func_elem_17570: (a: number, b: number, c: number) => void
+  readonly __wasm_bindgen_func_elem_13348: (a: number, b: number) => void
   readonly memory: WebAssembly.Memory
   readonly __wbindgen_export: (a: number, b: number) => number
   readonly __wbindgen_export2: (a: number, b: number, c: number, d: number) => number
