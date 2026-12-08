@@ -9,6 +9,7 @@ import { resolveChainIconAlias } from '@/lib/chain-icon'
 import { TokenIcon } from '@/popup/components/tokens/TokenIcon'
 import { Skeleton } from '@/popup/components/ui/skeleton'
 import { PortfolioUnitPrice } from './PortfolioUnitPrice'
+import { useVisibleAssetPriceRow } from '@/popup/hooks/useFastAssetPrices'
 
 export function NearConfidentialHoldingRow({
   entry,
@@ -16,6 +17,7 @@ export function NearConfidentialHoldingRow({
   chain,
   iconChain,
   showMarketPrice = false,
+  trackFastPrices = false,
   showQuantitySymbol = true,
   pricesLoading = false,
   onClick
@@ -25,11 +27,16 @@ export function NearConfidentialHoldingRow({
   readonly chain?: PortfolioChainView['chain']
   readonly iconChain?: string
   readonly showMarketPrice?: boolean
+  readonly trackFastPrices?: boolean
   readonly showQuantitySymbol?: boolean
   readonly pricesLoading?: boolean
   readonly onClick?: () => void
 }) {
   const { asset } = entry
+  const priceRowRef = useVisibleAssetPriceRow(
+    asset.assetId ? [asset.assetId] : [],
+    trackFastPrices && showMarketPrice && Boolean(asset.symbol)
+  )
   const symbol = formatSymbol(asset.symbol) || 'Unknown token'
   const price = entry.priceUsd ? formatTokenPrice(entry.priceUsd, { showSign: true }) : '—'
   const content = (
@@ -93,6 +100,7 @@ export function NearConfidentialHoldingRow({
   const className = 'flex min-h-[72px] w-full min-w-0 items-center gap-3 px-4 py-2.5'
   return onClick ? (
     <button
+      ref={priceRowRef}
       type="button"
       onClick={onClick}
       className={`${className} wallet-interactive hover:bg-white/[0.05] active:bg-white/10 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-primary`}
@@ -100,6 +108,8 @@ export function NearConfidentialHoldingRow({
       {content}
     </button>
   ) : (
-    <div className={className}>{content}</div>
+    <div ref={priceRowRef} className={className}>
+      {content}
+    </div>
   )
 }

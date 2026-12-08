@@ -1,8 +1,10 @@
 import { useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { Icon } from '@iconify/react'
-import type { AddressType, FundingSource } from '@/types'
+import type { AddressType, FundingSource, Network } from '@/types'
 import type { SwapToken } from '@/core/services/intents-api'
 import type { RheaSwapRouteView } from '@/core/services/rhea-swap'
+import { resolveCatalogPriceAssetId } from '@/core/prices/catalog-price-identity'
+import { useFastSwapAssetPrices } from '@/popup/hooks/useFastAssetPrices'
 import {
   formatChainName,
   formatInsufficientBalance,
@@ -89,6 +91,7 @@ export function SwapProviderCard({
 interface SwapInputViewProps {
   tokenIn: SwapToken | null
   tokenOut: SwapToken | null
+  fastPriceNetwork?: Network
   tokenInAssetId?: string
   tokenOutAssetId?: string
   tokenInSymbol?: string
@@ -577,9 +580,15 @@ export function SwapDestinationPanel({
   )
 }
 
+function selectedPriceAssetId(token: SwapToken | null, network: Network | undefined) {
+  if (!network || !token || ('isDisplaySeed' in token && token.isDisplaySeed === true)) return
+  return resolveCatalogPriceAssetId(token, network, 'rhea')
+}
+
 export function SwapInputView({
   tokenIn,
   tokenOut,
+  fastPriceNetwork,
   tokenInAssetId,
   tokenOutAssetId,
   tokenInSymbol,
@@ -656,6 +665,10 @@ export function SwapInputView({
   retryQuoteLabel,
   onGetQuote
 }: SwapInputViewProps) {
+  useFastSwapAssetPrices(
+    selectedPriceAssetId(tokenIn, fastPriceNetwork),
+    selectedPriceAssetId(tokenOut, fastPriceNetwork)
+  )
   const amountErrorId = useId()
   const recipientErrorId = useId()
   const [showRefundAddress, setShowRefundAddress] = useState(false)

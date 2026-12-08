@@ -998,6 +998,9 @@ export function Home() {
                 ) : (
                   <MultichainPortfolioPanel
                     domain={assetDomain}
+                    trackFastPrices={
+                      location.pathname === '/' && activeTab === 'assets' && !accountContextChanging
+                    }
                     activeAccount={storageV2Account}
                     walletId={effectiveWalletId}
                     accountId={effectiveAccountId}

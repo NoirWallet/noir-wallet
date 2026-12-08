@@ -1,4 +1,8 @@
-import { ASSET_PRICE_PORT, type AssetPriceSnapshot } from '@/core/prices/asset-price-channel'
+import {
+  ASSET_PRICE_PORT,
+  type AssetPriceDemand,
+  type AssetPriceSnapshot
+} from '@/core/prices/asset-price-channel'
 import {
   findAssetPrice,
   isAssetMarketHistoryRange,
@@ -7,7 +11,7 @@ import {
   type AssetMarketHistoryRange,
   type AssetMarketHistoryReadModel
 } from '@/core/prices'
-import { isFreshWalletAssetPrice } from '@/core/prices/asset-price'
+import { isFreshWalletAssetPrice, MAXIMUM_ASSET_PRICE_ITEMS } from '@/core/prices/asset-price'
 import type { Network } from '@/types'
 
 type PriceMessenger = (message: Readonly<Record<string, unknown>>) => Promise<unknown>
@@ -59,10 +63,11 @@ function parseAssetMarketHistoryResponse(
 }
 
 function parseAssetPriceSnapshot(value: unknown): AssetPriceSnapshot {
-  if (!value || typeof value !== 'object') throw new Error('Invalid asset price snapshot')
-  const { network, revision, prices } = value as AssetPriceSnapshot
+  if (!isRecord(value)) throw new Error('Invalid asset price snapshot')
+  const { network, revision, prices } = value
   if (
     (network !== 'mainnet' && network !== 'testnet') ||
+    typeof revision !== 'number' ||
     !Number.isSafeInteger(revision) ||
     revision < 0
   )
@@ -77,8 +82,11 @@ function parseAssetPriceSnapshot(value: unknown): AssetPriceSnapshot {
 export class AssetPriceClient {
   private snapshot: AssetPriceSnapshot | null = null
   private closeConnection: (() => void) | undefined
+  private notifyDemand: (() => void) | undefined
+  private demandQueued = false
   private reconnect: ReturnType<typeof setTimeout> | undefined
   private readonly listeners = new Set<() => void>()
+  private readonly fastRegistrations = new Set<readonly string[]>()
   private readonly historyRequests = new Map<string, Promise<AssetMarketHistoryResult>>()
 
   constructor(private readonly sendMessage: PriceMessenger) {}
@@ -126,14 +134,44 @@ export class AssetPriceClient {
     this.connect()
     return () => {
       this.listeners.delete(listener)
-      if (this.listeners.size > 0) return
-      this.closeConnection?.()
-      clearTimeout(this.reconnect)
-      this.reconnect = undefined
-      if (typeof document !== 'undefined') {
-        document.removeEventListener('visibilitychange', this.resume)
-      }
+      this.disconnectIfUnused()
     }
+  }
+
+  registerFastAssets = (assetIds: readonly string[]): (() => void) => {
+    if (assetIds.length === 0) return () => {}
+    const registration = [...assetIds]
+    this.fastRegistrations.add(registration)
+    this.connect()
+    this.queueDemand()
+    return () => {
+      if (!this.fastRegistrations.delete(registration)) return
+      this.disconnectIfUnused()
+      this.queueDemand()
+    }
+  }
+
+  private hasConsumers(): boolean {
+    return this.listeners.size > 0 || this.fastRegistrations.size > 0
+  }
+
+  private disconnectIfUnused(): void {
+    if (this.hasConsumers()) return
+    this.closeConnection?.()
+    clearTimeout(this.reconnect)
+    this.reconnect = undefined
+    if (typeof document !== 'undefined') {
+      document.removeEventListener('visibilitychange', this.resume)
+    }
+  }
+
+  private queueDemand(): void {
+    if (this.demandQueued || !this.notifyDemand) return
+    this.demandQueued = true
+    queueMicrotask(() => {
+      this.demandQueued = false
+      this.notifyDemand?.()
+    })
   }
 
   async refresh(network: Network, assetId?: string) {
@@ -178,7 +216,7 @@ export class AssetPriceClient {
     if (
       this.closeConnection ||
       this.reconnect ||
-      this.listeners.size === 0 ||
+      !this.hasConsumers() ||
       typeof document === 'undefined'
     ) {
       return
@@ -186,14 +224,26 @@ export class AssetPriceClient {
     document.removeEventListener('visibilitychange', this.resume)
     const port = chrome.runtime.connect({ name: ASSET_PRICE_PORT })
     let revision = -1
+    let lastDemand: string | undefined
     const notify = () => {
-      if (this.closeConnection !== close) return
+      if (this.closeConnection !== close || revision === -1) return
+      const visible = document.visibilityState === 'visible'
+      const assetIds = visible
+        ? [...new Set([...this.fastRegistrations].flat())]
+            .sort()
+            .slice(0, MAXIMUM_ASSET_PRICE_ITEMS)
+        : []
+      const demand: AssetPriceDemand = { visible, assetIds }
+      const serializedDemand = JSON.stringify(demand)
+      if (serializedDemand === lastDemand) return
       try {
-        port.postMessage(document.visibilityState === 'visible')
+        port.postMessage(demand)
+        lastDemand = serializedDemand
       } catch {}
     }
     const detach = () => {
       this.closeConnection = undefined
+      this.notifyDemand = undefined
       document.removeEventListener('visibilitychange', notify)
     }
     const close = () => {
@@ -201,13 +251,15 @@ export class AssetPriceClient {
       port.disconnect()
     }
     this.closeConnection = close
+    this.notifyDemand = notify
     port.onMessage.addListener((message: unknown) => {
       if (this.closeConnection !== close) return
       try {
         const incoming = parseAssetPriceSnapshot(message)
         if (incoming.revision <= revision) return
-        if (revision === -1) notify()
+        const firstSnapshot = revision === -1
         revision = incoming.revision
+        if (firstSnapshot) notify()
         if (incoming.prices === null && this.snapshot?.network === incoming.network) return
         this.snapshot = incoming
         this.listeners.forEach(listener => listener())
@@ -218,7 +270,7 @@ export class AssetPriceClient {
       void chrome.runtime.lastError
       if (this.closeConnection !== close) return
       detach()
-      if (this.listeners.size > 0) {
+      if (this.hasConsumers()) {
         this.reconnect = setTimeout(() => {
           this.reconnect = undefined
           if (document.visibilityState === 'visible') this.connect()

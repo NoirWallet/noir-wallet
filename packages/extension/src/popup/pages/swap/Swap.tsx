@@ -7429,6 +7429,12 @@ function SwapWorkflow({ crossChainSend }: { crossChainSend?: CrossChainSendOptio
     const providerQuote = liveQuoteRequest?.key === liveQuoteKey ? quoteResult : null
     return (
       <SwapInputView
+        fastPriceNetwork={
+          ordinarySwapRequested &&
+          (location.pathname === '/swap' || location.pathname === '/shield-swap')
+            ? currentNetwork
+            : undefined
+        }
         tokenIn={sharedSourceMatches ? swap.tokenIn : null}
         tokenOut={
           sharedDestinationMatches && !awaitingNativeDestinationRestore ? swap.tokenOut : null

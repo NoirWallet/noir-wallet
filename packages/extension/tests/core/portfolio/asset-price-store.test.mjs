@@ -329,6 +329,7 @@ test('sends targeted refresh intent with the active runtime network', async () =
 })
 
 test('shares visible refresh across multiple extension windows and stops when all are hidden', async t => {
+  t.mock.timers.enable({ apis: ['setInterval'] })
   const previousChrome = globalThis.chrome
   t.after(() => {
     globalThis.chrome = previousChrome
@@ -344,8 +345,16 @@ test('shares visible refresh across multiple extension windows and stops when al
     }
   }
   const refresh = t.mock.fn(async () => market('190'))
+  const requests = []
+  let finishRequest
   const store = new AssetPriceStore('mainnet', {
     createSources: () => ({ readCached: async () => market('190'), refresh }),
+    readBatchPrices: ids => {
+      requests.push(ids)
+      return new Promise(resolve => {
+        finishRequest = resolve
+      })
+    },
     now: () => NOW
   })
   function connect() {
@@ -369,11 +378,29 @@ test('shares visible refresh across multiple extension windows and stops when al
   }
   const first = connect()
   const second = connect()
-  first.visible(true)
-  second.visible(true)
+  first.visible({ visible: true, assetIds: [ETH, TOWNS] })
+  second.visible({ visible: true, assetIds: [ETH, BASE_ETH] })
   await new Promise(resolve => setImmediate(resolve))
   expect(refresh.mock.callCount()).toBe(1)
+  expect(requests).toEqual([[ETH, BASE_ETH].sort()])
   expect(alarms.size).toBe(1)
+  t.mock.timers.tick(3_000)
+  expect(requests).toHaveLength(1)
+  finishRequest([
+    {
+      ...market('220').quotes[0],
+      source: 'rhea-batch',
+      sourceUpdatedAt: NOW - ASSET_PRICE_EXPIRES_MS
+    }
+  ])
+  await new Promise(resolve => setImmediate(resolve))
+  expect(findAssetPrice(await store.readCached(), ETH)?.priceUsd).toBe('220')
+  t.mock.timers.tick(3_000)
+  expect(requests).toHaveLength(2)
+  finishRequest([])
+  await new Promise(resolve => setImmediate(resolve))
+  expect(findAssetPrice(await store.readCached(), ETH)?.priceUsd).toBe('220')
+  expect(refresh.mock.callCount()).toBe(1)
   first.close()
   alarms.clear()
   store.onAlarm()
@@ -381,13 +408,15 @@ test('shares visible refresh across multiple extension windows and stops when al
   expect(refresh.mock.callCount()).toBe(2)
   expect(alarms.size).toBe(1)
   second.visible(false)
+  t.mock.timers.tick(9_000)
+  expect(requests).toHaveLength(2)
   store.onAlarm()
   await new Promise(resolve => setImmediate(resolve))
   expect(refresh.mock.callCount()).toBe(2)
   expect(alarms.size).toBe(0)
 })
 
-test('disconnects the price port and cancels reconnection when the last listener unsubscribes', t => {
+test('shares price demand and cancels reconnection when the last consumer unsubscribes', async t => {
   const savedDocument = globalThis.document
   const savedChrome = globalThis.chrome
   t.after(() => {
@@ -424,16 +453,25 @@ test('disconnects the price port and cancels reconnection when the last listener
   const client = new AssetPriceClient(async () => ({ result: null }))
   const first = client.subscribe(() => {})
   const second = client.subscribe(() => {})
+  const assets = client.registerFastAssets([ETH])
+  const swap = client.registerFastAssets([ETH, BASE_ETH])
   const port = ports[0]
   expect(ports).toHaveLength(1)
   port.onSnapshot({ network: 'mainnet', revision: 0, prices: market('190') })
-  expect(port.postMessage.mock.calls.map(call => call.arguments)).toEqual([[true]])
+  expect(port.postMessage.mock.calls.map(call => call.arguments)).toEqual([
+    [{ visible: true, assetIds: [ETH, BASE_ETH].sort() }]
+  ])
+  swap()
+  await Promise.resolve()
+  expect(port.postMessage.mock.calls.at(-1).arguments).toEqual([{ visible: true, assetIds: [ETH] }])
   first()
   expect(port.disconnect.mock.callCount()).toBe(0)
   second()
+  expect(port.disconnect.mock.callCount()).toBe(0)
+  assets()
   expect(port.disconnect.mock.callCount()).toBe(1)
   document.dispatchEvent(new Event('visibilitychange'))
-  expect(port.postMessage.mock.callCount()).toBe(1)
+  expect(port.postMessage.mock.callCount()).toBe(2)
 
   const last = client.subscribe(() => {})
   expect(ports).toHaveLength(2)

@@ -15,7 +15,7 @@ import {
   type AssetPriceQuote,
   type AssetPriceReadModel
 } from '@/core/prices'
-import { DedupPromise } from '@/lib/async-utils'
+import { DedupPromise, SerialTaskQueue } from '@/lib/async-utils'
 
 const PRICE_CACHE_VERSION = 1
 const MAX_CLOCK_SKEW_MS = 5 * 60 * 1000
@@ -146,6 +146,8 @@ export class OneClickAssetPriceService {
       'mappings' | 'cache' | 'fetch' | 'timeoutMs' | 'readCatalog'
     >
   private readonly refreshGates = new Map<string, DedupPromise<AssetPriceReadModel>>()
+  private readonly refreshQueue = new SerialTaskQueue()
+  private readonly partialRefreshTimes = new Map<string, number>()
 
   constructor(options: OneClickAssetPriceServiceOptions) {
     if (
@@ -234,7 +236,12 @@ export class OneClickAssetPriceService {
       gate = new DedupPromise<AssetPriceReadModel>()
       this.refreshGates.set(key, gate)
     }
-    return gate.run(() => this.refreshOnce(assetId))
+    return gate.run(() => this.refreshQueue.run(() => this.refreshOnce(assetId)))
+  }
+
+  refreshExcluding(assetIds: ReadonlySet<string>): Promise<AssetPriceReadModel> {
+    if (assetIds.size === 0) return this.refresh()
+    return this.refreshQueue.run(() => this.refreshOnce(undefined, assetIds))
   }
 
   private readNow(): number {
@@ -243,11 +250,27 @@ export class OneClickAssetPriceService {
     return now
   }
 
-  private async refreshOnce(assetId?: string): Promise<AssetPriceReadModel> {
+  private async refreshOnce(
+    assetId?: string,
+    excludedAssetIds?: ReadonlySet<string>
+  ): Promise<AssetPriceReadModel> {
     const now = this.readNow()
-    const mappings = assetId
-      ? this.options.mappings.filter(mapping => mapping.assetId === assetId)
-      : this.options.mappings
+    const selectedMappings = this.options.mappings.filter(
+      mapping =>
+        (!assetId || mapping.assetId === assetId) && !excludedAssetIds?.has(mapping.assetId)
+    )
+    const fullRefresh = !assetId && selectedMappings.length === this.options.mappings.length
+    const mappings =
+      excludedAssetIds && !fullRefresh
+        ? selectedMappings.filter(mapping => {
+            const lastRefresh = this.partialRefreshTimes.get(mapping.assetId)
+            return (
+              lastRefresh === undefined ||
+              now < lastRefresh ||
+              now - lastRefresh >= ONE_CLICK_TOKEN_REFRESH_INTERVAL_MS
+            )
+          })
+        : selectedMappings
     if (mappings.length === 0) return this.readCached()
     let cached: AssetPriceCacheSnapshot | null = null
     try {
@@ -259,7 +282,8 @@ export class OneClickAssetPriceService {
       cached &&
       now - cached.fetchedAt >= 0 &&
       now - cached.fetchedAt < ONE_CLICK_TOKEN_REFRESH_INTERVAL_MS &&
-      (!assetId || cached.quotes.some(quote => quote.assetId === assetId))
+      (fullRefresh ||
+        mappings.every(mapping => cached.quotes.some(quote => quote.assetId === mapping.assetId)))
     ) {
       return materialize(cached, this.options.mappings, now)
     }
@@ -280,19 +304,17 @@ export class OneClickAssetPriceService {
           resolved.set(assetId, fallback)
         }
       }
-      const mappedAssetIds = new Set(this.options.mappings.map(mapping => mapping.assetId))
-      const previousQuotes = assetId
-        ? (cached?.quotes.filter(quote => quote.assetId !== assetId) ?? [])
-        : (cached?.quotes.filter(
-            quote =>
-              !mappedAssetIds.has(quote.assetId) &&
-              now - quote.sourceUpdatedAt >= -MAX_CLOCK_SKEW_MS &&
-              now - quote.sourceUpdatedAt <= ASSET_PRICE_EXPIRES_MS
-          ) ?? [])
+      const selectedAssetIds = new Set(mappings.map(mapping => mapping.assetId))
+      const previousQuotes = (cached?.quotes ?? []).filter(
+        quote =>
+          !selectedAssetIds.has(quote.assetId) &&
+          now - quote.sourceUpdatedAt >= -MAX_CLOCK_SKEW_MS &&
+          now - quote.sourceUpdatedAt <= ASSET_PRICE_EXPIRES_MS
+      )
       const capacity = MAXIMUM_ASSET_PRICE_ITEMS - resolved.size
       const snapshot = Object.freeze({
         version: PRICE_CACHE_VERSION,
-        fetchedAt: assetId ? (cached?.fetchedAt ?? 0) : now,
+        fetchedAt: fullRefresh ? now : (cached?.fetchedAt ?? 0),
         quotes: Object.freeze([
           ...previousQuotes
             .sort((left, right) => right.sourceUpdatedAt - left.sourceUpdatedAt)
@@ -301,6 +323,9 @@ export class OneClickAssetPriceService {
         ])
       })
       await this.options.cache.put(snapshot)
+      if (!fullRefresh) {
+        for (const mapping of mappings) this.partialRefreshTimes.set(mapping.assetId, now)
+      }
       return materialize(snapshot, this.options.mappings, now)
     } catch (error) {
       console.warn(

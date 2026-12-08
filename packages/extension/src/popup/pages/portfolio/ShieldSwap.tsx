@@ -1,4 +1,5 @@
 import { useAssetPrices } from '@/popup/hooks/useAssetPrices'
+import { useFastSwapAssetPrices } from '@/popup/hooks/useFastAssetPrices'
 import { findAssetPrice } from '@/core/prices'
 import { getZcashChainId } from '@/core/chains/registry'
 import { findCatalogPrice } from '@/core/prices/catalog-price-identity'
@@ -363,6 +364,12 @@ function ShieldSwapForm({
         ) ??
         options.find(asset => asset.asset.asset.id !== from?.asset.asset.id) ??
         null)
+  const needsHardwareTab = needsShieldHardwareTab(activeAccount?.walletSource.kind === 'hardware')
+  useFastSwapAssetPrices(
+    from?.managed.assetId,
+    to?.managed.assetId,
+    active && canManageNear && !needsHardwareTab && !activeActivity && !prepared
+  )
   const nativeZecRecipient =
     nativeZecDestination && zcashAccountEnabled
       ? nativeZecAddresses?.[nativeZecDestination]
@@ -995,11 +1002,7 @@ function ShieldSwapForm({
     )
   }
 
-  if (
-    active &&
-    canManageNear &&
-    needsShieldHardwareTab(activeAccount?.walletSource.kind === 'hardware')
-  ) {
+  if (active && canManageNear && needsHardwareTab) {
     const query = new URLSearchParams({
       balanceDomain: 'shield',
       provider: 'near-confidential',
