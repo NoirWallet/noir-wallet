@@ -23,9 +23,9 @@ import init, {
   UnifiedFullViewingKey,
   parse_unified_address,
   sign_message_with_transparent,
+  warmVoteProvingCache,
   WebVotingSession
 } from '../../lib/wasm-pkg/zcash_wallet_wasm'
-import * as zcashWasm from '../../lib/wasm-pkg/zcash_wallet_wasm'
 import { loadPinnedZcashWasmBinary } from '../zcash/pinned-wasm'
 import { findExactBlockHeightByTime } from '../zcash/block-time'
 
@@ -684,12 +684,10 @@ let votingWarmupRequested = false
 
 function prewarmVotingProofs(): void {
   if (!rayonReady || votingWarmupRequested) return
-  const warm = Reflect.get(zcashWasm, 'warmVoteProvingCache')
-  if (typeof warm !== 'function') return
   votingWarmupRequested = true
   const started = performance.now()
   void Promise.resolve()
-    .then(() => warm())
+    .then(() => warmVoteProvingCache())
     .then(
       () => {
         if (debugLogsEnabled) {
@@ -709,11 +707,9 @@ async function trackVotingSubmission<Result>(
   progressId: string | undefined,
   submit: () => Promise<Result>
 ): Promise<Result> {
-  const setListener = Reflect.get(session, 'setProgressListener')
-  if (typeof setListener !== 'function') return submit()
   if (!progressId && !debugLogsEnabled) return submit()
   const eventId = progressId ?? crypto.randomUUID()
-  setListener.call(session, (stage: string, elapsedMs: number, proof: number, total: number) => {
+  session.setProgressListener((stage: string, elapsedMs: number, proof: number, total: number) => {
     const progress = parseVotingProgress({
       type: 'ZCASH_VOTING_PROGRESS',
       progressId: eventId,
@@ -732,7 +728,7 @@ async function trackVotingSubmission<Result>(
   try {
     return await submit()
   } finally {
-    setListener.call(session, undefined)
+    session.setProgressListener()
   }
 }
 
@@ -2043,25 +2039,22 @@ self.addEventListener('message', async (event: MessageEvent<RPCRequest<any>>) =>
           ) {
             throw new Error('Voting Account does not have a valid derivation index')
           }
-          votingStage = 'key-derivation'
-          const network = entry.network === 'mainnet' ? 'main' : 'test'
-          const usk = mnemonic_to_spending_key(network, credential.mnemonic, '', accountIndex)
-          const seedFingerprint = mnemonic_to_seed_fingerprint(credential.mnemonic, '')
-          try {
-            votingStage = 'session'
-            const session = await getVotingSession(walletId, accountId)
-            markVotingWasmCall()
-            return await trackVotingSubmission(session, progressId, () =>
-              session.submitDelegation(roundId, usk, seedFingerprint)
-            )
-          } finally {
+          votingStage = 'session'
+          const session = await getVotingSession(walletId, accountId)
+          return trackVotingSubmission(session, progressId, () => {
+            votingStage = 'key-derivation'
+            const network = entry.network === 'mainnet' ? 'main' : 'test'
+            const seedFingerprint = mnemonic_to_seed_fingerprint(credential.mnemonic, '')
+            let spendingKey: ReturnType<typeof mnemonic_to_spending_key>
             try {
-              usk.free()
+              spendingKey = mnemonic_to_spending_key(network, credential.mnemonic, '', accountIndex)
+            } catch (error) {
               seedFingerprint.free()
-            } catch {
-              // WASM may have consumed these handles while submitting.
+              throw error
             }
-          }
+            markVotingWasmCall()
+            return session.submitDelegation(roundId, spendingKey, seedFingerprint)
+          })
         })
         break
       }

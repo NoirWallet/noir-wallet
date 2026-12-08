@@ -232,13 +232,68 @@ export function hasSavedVotingBallot(status: VotingRoundStatus): boolean {
   return status.totalVotes > 0
 }
 
-type VotingSubmissionRequest = {
-  action: 'roundStatus' | 'prepareRound' | 'submitDelegation' | 'submitBallot' | 'resumeRound'
+type VotingSubmissionAction =
+  | { action: 'prepareRound' | 'submitDelegation' | 'resumeRound' }
+  | { action: 'submitBallot'; decisions: readonly BallotDecision[] }
+
+type VotingSubmissionRequest = (VotingSubmissionAction | { action: 'roundStatus' }) & {
   roundId: string
-  decisions?: readonly BallotDecision[]
 }
 
 const VOTING_CONFIRMATION_INTERVAL_MS = 15_000
+
+export function isVotingTerminal(phase: VotingRoundPhase | undefined): boolean {
+  return (
+    phase === 'shares_confirmed' ||
+    phase === 'expired' ||
+    phase === 'not_eligible' ||
+    phase === 'round_rejected'
+  )
+}
+
+function isVotingPending(phase: VotingRoundPhase): boolean {
+  return phase === 'delegation_pending' || phase === 'vote_pending' || phase === 'vote_confirmed'
+}
+
+function nextVotingAction(
+  status: VotingRoundStatus,
+  decisions: readonly BallotDecision[] | null
+): VotingSubmissionAction | null {
+  const { phase, nextAction } = status
+  if (isVotingTerminal(phase)) return null
+  const saved = hasSavedVotingBallot(status)
+  if (!decisions && !saved && phase !== 'delegation_pending') return null
+
+  switch (phase) {
+    case 'uninitialized':
+    case 'config_authenticated':
+    case 'eligible':
+      return { action: 'prepareRound' }
+    case 'round_prepared':
+      return { action: 'submitDelegation' }
+    case 'delegation_pending':
+      return { action: nextAction === 'submit_delegation' ? 'submitDelegation' : 'resumeRound' }
+    case 'delegation_confirmed':
+      if (saved) return { action: 'resumeRound' }
+      return decisions ? { action: 'submitBallot', decisions } : null
+    default:
+      return { action: 'resumeRound' }
+  }
+}
+
+function votingActionProgress(
+  action: VotingSubmissionAction['action'],
+  status: VotingRoundStatus
+): string {
+  if (action === 'prepareRound') return 'Preparing voting power…'
+  if (action === 'submitDelegation') return 'Registering voting power…'
+  if (status.nextAction === 'submit_shares') return 'Delivering encrypted vote shares…'
+  if (status.phase === 'vote_confirmed') return 'Waiting for final confirmation…'
+  if (['poll_delegation', 'poll_vote', 'poll_vote_batch'].includes(status.nextAction)) {
+    return 'Waiting for confirmation…'
+  }
+  return 'Submitting vote…'
+}
 
 export async function advanceVotingBallot({
   roundId,
@@ -265,58 +320,30 @@ export async function advanceVotingBallot({
   let status = await readStatus()
   let reviewedBallot = decisions
   while (true) {
-    const phase = status.phase
-    const savedBallot = hasSavedVotingBallot(status)
-    if (['shares_confirmed', 'expired', 'not_eligible', 'round_rejected'].includes(phase)) break
-    if (!reviewedBallot && !savedBallot && phase !== 'delegation_pending') break
+    const step = nextVotingAction(status, reviewedBallot)
+    if (!step) return status
 
-    const preparing = ['uninitialized', 'config_authenticated', 'eligible'].includes(phase)
-    const action = preparing
-      ? 'prepareRound'
-      : phase === 'round_prepared' ||
-          (phase === 'delegation_pending' && status.nextAction === 'submit_delegation')
-        ? 'submitDelegation'
-        : phase === 'delegation_confirmed' && !savedBallot
-          ? 'submitBallot'
-          : 'resumeRound'
     signal?.throwIfAborted()
-    if (action === 'prepareRound') {
-      onProgress('Preparing voting power…')
-      parsePreparedVotingRound(await request({ action: 'prepareRound', roundId }))
+    onProgress(votingActionProgress(step.action, status))
+    const result = await request({ ...step, roundId })
+    if (step.action === 'prepareRound') {
+      parsePreparedVotingRound(result)
     } else {
-      onProgress(
-        action === 'submitDelegation'
-          ? 'Registering voting power…'
-          : phase === 'vote_confirmed'
-            ? status.nextAction === 'submit_shares'
-              ? 'Delivering encrypted vote shares…'
-              : 'Waiting for final confirmation…'
-            : ['poll_delegation', 'poll_vote', 'poll_vote_batch'].includes(status.nextAction)
-              ? 'Waiting for confirmation…'
-              : 'Submitting vote…'
-      )
-      const ballot = action === 'submitBallot' ? reviewedBallot : null
-      if (action === 'submitBallot') reviewedBallot = null
-      parseVotingActionResult(
-        await request({
-          action,
-          roundId,
-          ...(ballot ? { decisions: ballot } : {})
-        })
-      )
+      parseVotingActionResult(result)
     }
     const next = await readStatus()
-    if (action === 'submitBallot' && !hasSavedVotingBallot(next) && next.phase !== 'expired') {
-      throw new Error('SUBMISSION_UNKNOWN')
+    if (step.action === 'submitBallot') {
+      reviewedBallot = null
+      if (!hasSavedVotingBallot(next) && !isVotingTerminal(next.phase)) {
+        throw new Error('SUBMISSION_UNKNOWN')
+      }
     }
-    if (next.phase === phase && next.nextAction === status.nextAction) {
-      const pending = ['delegation_pending', 'vote_pending', 'vote_confirmed'].includes(phase)
-      if (!pending) throw new Error('SUBMISSION_UNKNOWN')
+    if (next.phase === status.phase && next.nextAction === status.nextAction) {
+      if (!isVotingPending(next.phase)) throw new Error('SUBMISSION_UNKNOWN')
       await waitForDelayOrAbort(VOTING_CONFIRMATION_INTERVAL_MS, signal)
     }
     status = next
   }
-  return status
 }
 
 /** Only explicit, reviewed decisions may become a ballot; an empty ballot casts no vote. */

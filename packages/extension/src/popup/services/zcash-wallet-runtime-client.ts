@@ -577,7 +577,11 @@ export const zcashWalletRuntimeClient = Object.freeze({
         },
     onProgress?: (message: string) => void
   ): Promise<T> {
-    const progressId = onProgress ? crypto.randomUUID() : undefined
+    const reportsProgress =
+      input.action === 'submitDelegation' ||
+      input.action === 'submitBallot' ||
+      input.action === 'resumeRound'
+    const progressId = onProgress && reportsProgress ? crypto.randomUUID() : undefined
     const listener = (message: unknown, sender: chrome.runtime.MessageSender) => {
       if (getOwnExtensionSenderContext(sender, chrome.runtime.id) !== 'offscreen-document') return
       const progress = parseVotingProgress(message)

@@ -71,6 +71,86 @@ function parseVotingRequest(message: Record<string, unknown>) {
   }
 }
 
+type VotingRequest = NonNullable<ReturnType<typeof parseVotingRequest>>
+type VotingFailureStage = 'account-context' | 'sync-idle' | 'wallet-ready' | 'credential' | 'worker'
+
+async function assertVotingAccount(
+  context: VotingMessageContext,
+  { walletId, accountId }: VotingRequest
+) {
+  await rehydrateWalletStore()
+  const state = useWalletStore.getState()
+  if (!state.currentWalletId || !state.currentAccountId) {
+    throw new Error('Select an active Zcash account')
+  }
+  if (state.currentWalletId !== walletId || state.currentAccountId !== accountId) {
+    throw new Error('Active account changed. Review this action again.')
+  }
+  const wallet = state.getWallet(walletId)
+  if (!wallet || isZcashHardwareKeySource(wallet.keySource)) {
+    throw new Error('Voting requires a software wallet')
+  }
+  await context.assertActiveBackgroundAccountScope(walletId, accountId)
+  if (!wallet.accounts.some(candidate => candidate.id === accountId)) {
+    throw new Error('Active Zcash account is unavailable')
+  }
+  const catalog = await context.accountNetworksCoordinator.readCatalog()
+  const activeAccount = catalog?.accounts.find(
+    candidate => candidate.active && candidate.accountId === accountId
+  )
+  if (
+    !activeAccount ||
+    activeAccount.walletId !== walletId ||
+    activeAccount.walletSource.kind !== 'software' ||
+    !activeAccount.networks.some(network => network.chainId === getZcashChainId(DEFAULT_NETWORK))
+  ) {
+    throw new Error('The active account does not support Zcash voting')
+  }
+}
+
+async function runVotingRequest(
+  core: ZcashWalletCore,
+  request: VotingRequest,
+  setStage: (stage: VotingFailureStage) => void
+) {
+  setStage('worker')
+  switch (request.action) {
+    case 'discoverRounds':
+      return core.discoverVotingRounds()
+    case 'checkEligibility':
+      return core.checkVotingEligibility(request.roundId)
+    case 'roundStatus':
+      return core.getVotingRoundStatus(request.roundId)
+    case 'prepareRound':
+      return core.prepareVotingRound(request.roundId)
+    case 'roundProposals':
+      return core.getVotingRoundProposals(request.roundId)
+    case 'submitDelegation': {
+      setStage('credential')
+      const { credentialGenerationId, globalUnlockEpoch } =
+        await credentialSession.getCredentialBinding(request.walletId)
+      setStage('worker')
+      return core.submitVotingDelegation(
+        request.roundId,
+        { credentialGenerationId, globalUnlockEpoch },
+        request.progressId
+      )
+    }
+    case 'submitBallot': {
+      const proposals = await core.getVotingRoundProposals(request.roundId)
+      return core.submitVotingBallot(
+        request.roundId,
+        validateVotingDecisions(proposals, request.decisions),
+        request.progressId
+      )
+    }
+    case 'resumeRound':
+      return core.resumeVotingRound(request.roundId, request.progressId)
+    case 'clearRound':
+      return core.clearVotingRound(request.roundId)
+  }
+}
+
 export function handleZcashVotingMessage(
   message: Record<string, unknown>,
   sendResponse: (response: unknown) => void,
@@ -83,117 +163,49 @@ export function handleZcashVotingMessage(
   }
 
   const { action, walletId, accountId } = request
-  const startedAt = performance.now()
-  let stage: 'account-context' | 'sync-idle' | 'wallet-ready' | 'credential' | 'worker' =
-    'account-context'
-  void accountContextTransition
-    .runActiveOperation(async () => {
-      await rehydrateWalletStore()
-      const state = useWalletStore.getState()
-      if (!state.currentWalletId || !state.currentAccountId) {
-        throw new Error('Select an active Zcash account')
-      }
-      if (state.currentWalletId !== walletId || state.currentAccountId !== accountId) {
-        throw new Error('Active account changed. Review this action again.')
-      }
-      const wallet = state.getWallet(walletId)
-      if (!wallet || isZcashHardwareKeySource(wallet.keySource)) {
-        throw new Error('Voting requires a software wallet')
-      }
-      await context.assertActiveBackgroundAccountScope(walletId, accountId)
-      if (!wallet.accounts.some(candidate => candidate.id === accountId)) {
-        throw new Error('Active Zcash account is unavailable')
-      }
-      const catalog = await context.accountNetworksCoordinator.readCatalog()
-      const activeAccount = catalog?.accounts.find(
-        candidate => candidate.active && candidate.accountId === accountId
-      )
-      if (
-        !activeAccount ||
-        activeAccount.walletId !== walletId ||
-        activeAccount.walletSource.kind !== 'software' ||
-        !activeAccount.networks.some(
-          network => network.chainId === getZcashChainId(DEFAULT_NETWORK)
-        )
-      ) {
-        throw new Error('The active account does not support Zcash voting')
-      }
-
-      const readyReadCore =
+  const startedAt = __DEBUG_LOGS__ ? performance.now() : null
+  let stage: VotingFailureStage = 'account-context'
+  const setStage = (next: VotingFailureStage) => {
+    stage = next
+  }
+  const execute = () =>
+    accountContextTransition.runActiveOperation(async () => {
+      await assertVotingAccount(context, request)
+      const publicRead =
         action === 'discoverRounds' || action === 'roundStatus' || action === 'roundProposals'
-          ? backgroundZcashWalletRuntime.getReadyAccountCore(walletId, accountId)
-          : null
-      const execute = async () => {
-        stage = 'wallet-ready'
-        const core = readyReadCore ?? (await context.prepareWalletCoreForTx(walletId, accountId))
-        if (request.action !== 'submitDelegation') stage = 'worker'
-        switch (request.action) {
-          case 'discoverRounds':
-            return core.discoverVotingRounds()
-          case 'checkEligibility':
-            return core.checkVotingEligibility(request.roundId)
-          case 'roundStatus':
-            return core.getVotingRoundStatus(request.roundId)
-          case 'prepareRound':
-            return core.prepareVotingRound(request.roundId)
-          case 'roundProposals':
-            return core.getVotingRoundProposals(request.roundId)
-          case 'submitDelegation': {
-            stage = 'credential'
-            const binding = await credentialSession.getCredentialBinding(walletId)
-            stage = 'worker'
-            return core.submitVotingDelegation(
-              request.roundId,
-              {
-                credentialGenerationId: binding.credentialGenerationId,
-                globalUnlockEpoch: binding.globalUnlockEpoch
-              },
-              request.progressId
-            )
-          }
-          case 'submitBallot': {
-            const proposals = await core.getVotingRoundProposals(request.roundId)
-            return core.submitVotingBallot(
-              request.roundId,
-              validateVotingDecisions(proposals, request.decisions),
-              request.progressId
-            )
-          }
-          case 'resumeRound':
-            return core.resumeVotingRound(request.roundId, request.progressId)
-          case 'clearRound':
-            return core.clearVotingRound(request.roundId)
-        }
-      }
-      if (readyReadCore) {
+      const readyCore = publicRead
+        ? backgroundZcashWalletRuntime.getReadyAccountCore(walletId, accountId)
+        : null
+      if (readyCore) {
         if (!(await credentialSession.hasUnlockSession())) {
           throw new Error('Wallet locked and no attested credential session is available')
         }
-        return execute()
+        return runVotingRequest(readyCore, request, setStage)
       }
       stage = 'sync-idle'
-      return withTxSyncPause(walletId, execute)
+      return withTxSyncPause(walletId, async () => {
+        stage = 'wallet-ready'
+        const core = await context.prepareWalletCoreForTx(walletId, accountId)
+        return runVotingRequest(core, request, setStage)
+      })
     })
-    .then(result => {
-      sendResponse({ success: true, result })
-    })
-    .catch(error => {
-      if (__DEBUG_LOGS__) {
-        const code =
-          getVotingErrorCode(error) ??
-          (error instanceof WalletSyncNotIdleError
-            ? 'SYNC_BUSY'
-            : error instanceof TimeoutError
-              ? 'TIMEOUT'
-              : 'UNKNOWN')
+  void execute().then(
+    result => sendResponse({ success: true, result }),
+    error => {
+      const code =
+        getVotingErrorCode(error) ??
+        (error instanceof WalletSyncNotIdleError ? 'SYNC_BUSY' : undefined)
+      if (startedAt !== null) {
+        const diagnosticCode = code ?? (error instanceof TimeoutError ? 'TIMEOUT' : 'UNKNOWN')
         console.error(
-          `[Zcash Voting] Background failed action=${action} stage=${stage} code=${code} elapsedMs=${Math.round(performance.now() - startedAt)}`
+          `[Zcash Voting] Background failed action=${action} stage=${stage} code=${diagnosticCode} elapsedMs=${Math.round(performance.now() - startedAt)}`
         )
       }
       sendResponse({
         success: false,
-        error: error instanceof Error ? error.message : 'Zcash voting request failed'
+        error: code ?? (error instanceof Error ? error.message : 'Zcash voting request failed')
       })
-    })
+    }
+  )
   return true
 }
