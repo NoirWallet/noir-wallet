@@ -504,6 +504,7 @@ export interface RPCSchema {
       roundId: string
       credentialGenerationId: string
       globalUnlockEpoch: string
+      progressId?: string
     }
     response: VotingActionResult
   }
@@ -512,11 +513,12 @@ export interface RPCSchema {
       accountId: number
       roundId: string
       decisions: BallotDecision[]
+      progressId?: string
     }
     response: VotingActionResult
   }
   'voting.resumeRound': {
-    request: WalletRouted & { accountId: number; roundId: string }
+    request: WalletRouted & { accountId: number; roundId: string; progressId?: string }
     response: VotingActionResult
   }
   'voting.clearRound': {

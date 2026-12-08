@@ -514,22 +514,33 @@ export class ZcashWalletCore {
     credentialBinding: {
       readonly credentialGenerationId: string
       readonly globalUnlockEpoch: string
-    }
+    },
+    progressId?: string
   ): Promise<VotingActionResult> {
     if (!this.isReady()) throw new Error('Voting requires an unlocked wallet')
     return this.client.submitVotingDelegation({
       accountId: this.requireVotingAccountId(),
       roundId,
-      ...credentialBinding
+      ...credentialBinding,
+      ...(progressId ? { progressId } : {})
     })
   }
 
-  submitVotingBallot(roundId: string, decisions: BallotDecision[]): Promise<VotingActionResult> {
-    return this.client.submitVotingBallot(this.requireVotingAccountId(), roundId, decisions)
+  submitVotingBallot(
+    roundId: string,
+    decisions: BallotDecision[],
+    progressId?: string
+  ): Promise<VotingActionResult> {
+    return this.client.submitVotingBallot(
+      this.requireVotingAccountId(),
+      roundId,
+      decisions,
+      progressId
+    )
   }
 
-  resumeVotingRound(roundId: string): Promise<VotingActionResult> {
-    return this.client.resumeVotingRound(this.requireVotingAccountId(), roundId)
+  resumeVotingRound(roundId: string, progressId?: string): Promise<VotingActionResult> {
+    return this.client.resumeVotingRound(this.requireVotingAccountId(), roundId, progressId)
   }
 
   clearVotingRound(roundId: string): Promise<void> {

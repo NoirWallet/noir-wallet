@@ -16,6 +16,58 @@ import type {
 
 export type VotingDisplayStatus = 'active' | 'voted' | 'completed' | 'closed'
 
+const votingProgressLabels = {
+  'tree-sync': 'Syncing vote tree…',
+  'delegation-proof': 'Generating voting power proof…',
+  'vote-proof': 'Generating vote proofs…',
+  broadcast: 'Submitting to the voting network…',
+  confirm: 'Waiting for confirmation…',
+  checkpoint: null
+}
+
+function isVotingProgressStage(stage: string): stage is keyof typeof votingProgressLabels {
+  return Object.prototype.hasOwnProperty.call(votingProgressLabels, stage)
+}
+
+export function isVotingProgressId(value: unknown): value is string {
+  return typeof value === 'string' && /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(value)
+}
+
+export function parseVotingProgress(value: unknown) {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) return null
+  if (!('type' in value) || value.type !== 'ZCASH_VOTING_PROGRESS') return null
+  if (!('progressId' in value) || !isVotingProgressId(value.progressId)) return null
+  if (!('stage' in value) || typeof value.stage !== 'string') return null
+  if (!isVotingProgressStage(value.stage)) return null
+  if (!('proof' in value) || !('total' in value)) return null
+  const { proof, total } = value
+  if (
+    typeof proof !== 'number' ||
+    !Number.isSafeInteger(proof) ||
+    proof < 0 ||
+    typeof total !== 'number' ||
+    !Number.isSafeInteger(total) ||
+    total < proof
+  )
+    return null
+  return {
+    type: value.type,
+    progressId: value.progressId,
+    stage: value.stage,
+    proof,
+    total
+  }
+}
+
+export function votingProgressMessage(
+  progress: NonNullable<ReturnType<typeof parseVotingProgress>>
+) {
+  if (progress.stage === 'vote-proof' && progress.proof > 0) {
+    return `Generating vote proof ${progress.proof}/${progress.total}…`
+  }
+  return votingProgressLabels[progress.stage]
+}
+
 const VOTING_PHASES: readonly VotingRoundPhase[] = [
   'uninitialized',
   'config_authenticated',

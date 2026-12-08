@@ -25,6 +25,7 @@ import init, {
   sign_message_with_transparent,
   WebVotingSession
 } from '../../lib/wasm-pkg/zcash_wallet_wasm'
+import * as zcashWasm from '../../lib/wasm-pkg/zcash_wallet_wasm'
 import { loadPinnedZcashWasmBinary } from '../zcash/pinned-wasm'
 import { findExactBlockHeightByTime } from '../zcash/block-time'
 
@@ -64,7 +65,7 @@ import { serializeDiagnosticArgs } from '../../lib/diagnostic-log'
 import { developmentConsoleErrors } from '../../lib/development-console'
 import { traceDebugStage } from '../../lib/debug-performance'
 import { loadVotingState, saveVotingState } from '../../lib/indexed-db'
-import { getVotingErrorCode, validateVotingDecisions } from '../../lib/voting'
+import { getVotingErrorCode, parseVotingProgress, validateVotingDecisions } from '../../lib/voting'
 import { assertRheaSwapSubmissionDeadline } from '../services/rhea-swap/rhea-swap-quote-validity'
 import { WalletOperationQueue } from './wallet-operation-queue'
 
@@ -678,6 +679,62 @@ if (__DEBUG_LOGS__) {
 //
 // Initialize WASM
 let initPromise: Promise<void> | null = null
+let rayonReady = false
+let votingWarmupRequested = false
+
+function prewarmVotingProofs(): void {
+  if (!rayonReady || votingWarmupRequested) return
+  const warm = Reflect.get(zcashWasm, 'warmVoteProvingCache')
+  if (typeof warm !== 'function') return
+  votingWarmupRequested = true
+  const started = performance.now()
+  void Promise.resolve()
+    .then(() => warm())
+    .then(
+      () => {
+        if (debugLogsEnabled) {
+          originalConsole.info(
+            `[Zcash Voting] Proof cache warmed elapsedMs=${Math.round(performance.now() - started)}`
+          )
+        }
+      },
+      () => {
+        if (debugLogsEnabled) originalConsole.warn('[Zcash Voting] Proof cache warmup failed')
+      }
+    )
+}
+
+async function trackVotingSubmission<Result>(
+  session: WebVotingSession,
+  progressId: string | undefined,
+  submit: () => Promise<Result>
+): Promise<Result> {
+  const setListener = Reflect.get(session, 'setProgressListener')
+  if (typeof setListener !== 'function') return submit()
+  if (!progressId && !debugLogsEnabled) return submit()
+  const eventId = progressId ?? crypto.randomUUID()
+  setListener.call(session, (stage: string, elapsedMs: number, proof: number, total: number) => {
+    const progress = parseVotingProgress({
+      type: 'ZCASH_VOTING_PROGRESS',
+      progressId: eventId,
+      stage,
+      proof,
+      total
+    })
+    if (!progress) return
+    if (elapsedMs >= 0 && debugLogsEnabled) {
+      originalConsole.info(
+        `[Zcash Voting] Stage finished stage=${progress.stage} elapsedMs=${Math.round(elapsedMs)}`
+      )
+    }
+    if (elapsedMs === -1 && progressId) self.postMessage(progress)
+  })
+  try {
+    return await submit()
+  } finally {
+    setListener.call(session, undefined)
+  }
+}
 
 async function initializeWasm() {
   if (isWasmInitialized) return
@@ -711,6 +768,7 @@ async function initializeWasm() {
             `[Worker] Initializing thread pool with ${threads} threads (cores=${cores}, cap=${import.meta.env.VITE_WASM_THREADS ?? 'unset'})...`
           )
           await initThreadPool(threads)
+          rayonReady = true
           console.log('[Worker] Thread pool initialized')
         } catch (e) {
           console.warn('[Worker] Failed to init thread pool, falling back to single thread', e)
@@ -1917,9 +1975,21 @@ self.addEventListener('message', async (event: MessageEvent<RPCRequest<any>>) =>
       case 'voting.checkEligibility': {
         const { walletId, accountId, roundId } =
           payload as RPCSchema['voting.checkEligibility']['request']
-        result = await withVotingSession(walletId, accountId, session =>
-          session.checkEligibility(roundId)
-        )
+        result = await withVotingSession(walletId, accountId, async session => {
+          const eligibility = await session.checkEligibility(roundId)
+          if (eligibility.eligible && rayonReady && !votingWarmupRequested) {
+            const status = await session.roundStatus(roundId).catch(() => null)
+            if (
+              status &&
+              ['eligible', 'round_prepared', 'delegation_pending', 'delegation_confirmed'].includes(
+                status.phase
+              )
+            ) {
+              prewarmVotingProofs()
+            }
+          }
+          return eligibility
+        })
         break
       }
       case 'voting.roundStatus': {
@@ -1947,8 +2017,14 @@ self.addEventListener('message', async (event: MessageEvent<RPCRequest<any>>) =>
         break
       }
       case 'voting.submitDelegation': {
-        const { walletId, accountId, roundId, credentialGenerationId, globalUnlockEpoch } =
-          payload as RPCSchema['voting.submitDelegation']['request']
+        const {
+          walletId,
+          accountId,
+          roundId,
+          credentialGenerationId,
+          globalUnlockEpoch,
+          progressId
+        } = payload as RPCSchema['voting.submitDelegation']['request']
         result = await runForWallet(walletId, async () => {
           votingStage = 'credential'
           const credential = sessionCredentials.get(walletId)
@@ -1979,7 +2055,9 @@ self.addEventListener('message', async (event: MessageEvent<RPCRequest<any>>) =>
             votingStage = 'session'
             const session = await getVotingSession(walletId, accountId)
             markVotingWasmCall()
-            return await session.submitDelegation(roundId, usk, seedFingerprint)
+            return await trackVotingSubmission(session, progressId, () =>
+              session.submitDelegation(roundId, usk, seedFingerprint)
+            )
           } finally {
             try {
               usk.free()
@@ -1992,7 +2070,7 @@ self.addEventListener('message', async (event: MessageEvent<RPCRequest<any>>) =>
         break
       }
       case 'voting.submitBallot': {
-        const { walletId, accountId, roundId, decisions } =
+        const { walletId, accountId, roundId, decisions, progressId } =
           payload as RPCSchema['voting.submitBallot']['request']
         result = await runForWallet(walletId, async () => {
           votingStage = 'session'
@@ -2000,15 +2078,17 @@ self.addEventListener('message', async (event: MessageEvent<RPCRequest<any>>) =>
           const proposals = await session.roundProposals(roundId)
           const validatedDecisions = validateVotingDecisions(proposals, decisions)
           markVotingWasmCall()
-          return session.submitBallot(roundId, validatedDecisions)
+          return trackVotingSubmission(session, progressId, () =>
+            session.submitBallot(roundId, validatedDecisions)
+          )
         })
         break
       }
       case 'voting.resumeRound': {
-        const { walletId, accountId, roundId } =
+        const { walletId, accountId, roundId, progressId } =
           payload as RPCSchema['voting.resumeRound']['request']
         result = await withVotingSession(walletId, accountId, session =>
-          session.resumeRound(roundId)
+          trackVotingSubmission(session, progressId, () => session.resumeRound(roundId))
         )
         break
       }

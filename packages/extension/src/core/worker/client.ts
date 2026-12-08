@@ -937,6 +937,7 @@ export class ZcashWorkerClient {
     readonly roundId: string
     readonly credentialGenerationId: string
     readonly globalUnlockEpoch: string
+    readonly progressId?: string
   }) {
     await this.ensureInitialized()
     await this.ensureAccountReady()
@@ -946,7 +947,8 @@ export class ZcashWorkerClient {
   async submitVotingBallot(
     accountId: number,
     roundId: string,
-    decisions: RPCSchema['voting.submitBallot']['request']['decisions']
+    decisions: RPCSchema['voting.submitBallot']['request']['decisions'],
+    progressId?: string
   ) {
     await this.ensureInitialized()
     await this.ensureAccountReady()
@@ -954,14 +956,20 @@ export class ZcashWorkerClient {
       walletId: this.wid(),
       accountId,
       roundId,
-      decisions
+      decisions,
+      ...(progressId ? { progressId } : {})
     })
   }
 
-  async resumeVotingRound(accountId: number, roundId: string) {
+  async resumeVotingRound(accountId: number, roundId: string, progressId?: string) {
     await this.ensureInitialized()
     await this.ensureAccountReady()
-    return this.request('voting.resumeRound', { walletId: this.wid(), accountId, roundId })
+    return this.request('voting.resumeRound', {
+      walletId: this.wid(),
+      accountId,
+      roundId,
+      ...(progressId ? { progressId } : {})
+    })
   }
 
   async clearVotingRound(accountId: number, roundId: string) {

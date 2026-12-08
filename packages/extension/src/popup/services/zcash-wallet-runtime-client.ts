@@ -3,7 +3,8 @@ import type { MnemonicWordCount } from '@/config/wallet'
 import type { AccountNetworkFamily } from '@/core/wallet/account-network-selection'
 import type { SoftwareWalletAddressPreview } from '@/background/software-wallet-provisioning'
 import { getResponseErrorMessage } from '@/lib/errors'
-import { getVotingErrorCode } from '@/lib/voting'
+import { getVotingErrorCode, parseVotingProgress, votingProgressMessage } from '@/lib/voting'
+import { getOwnExtensionSenderContext } from '@/lib/runtime-message-security'
 import type { WalletBackupVerification } from '@/core/wallet/secret-phrase-backup'
 import type { AccountAddresses, FundingSource } from '@/types'
 import type { BirthdayHeightSource } from '@/lib/zcash-birthday'
@@ -573,13 +574,27 @@ export const zcashWalletRuntimeClient = Object.freeze({
           readonly accountId: string
           readonly roundId: string
           readonly decisions?: readonly BallotDecision[]
-        }
+        },
+    onProgress?: (message: string) => void
   ): Promise<T> {
+    const progressId = onProgress ? crypto.randomUUID() : undefined
+    const listener = (message: unknown, sender: chrome.runtime.MessageSender) => {
+      if (getOwnExtensionSenderContext(sender, chrome.runtime.id) !== 'offscreen-document') return
+      const progress = parseVotingProgress(message)
+      if (!progress || progress.progressId !== progressId) return
+      const label = votingProgressMessage(progress)
+      if (label) onProgress?.(label)
+    }
+    if (progressId) chrome.runtime.onMessage.addListener(listener)
     const startedAt = performance.now()
     console.warn(`[Zcash Voting] Request started action=${input.action}`)
     let stage: 'runtime-message' | 'background-response' = 'runtime-message'
     try {
-      const response = await send({ type: 'RUN_ZCASH_VOTING', ...input })
+      const response = await send({
+        type: 'RUN_ZCASH_VOTING',
+        ...input,
+        ...(progressId ? { progressId } : {})
+      })
       stage = 'background-response'
       if (response.success !== true) {
         throw (
@@ -596,6 +611,8 @@ export const zcashWalletRuntimeClient = Object.freeze({
         `[Zcash Voting] Request failed action=${input.action} stage=${stage} code=${getVotingErrorCode(error) ?? 'UNKNOWN'} elapsedMs=${Math.round(performance.now() - startedAt)}`
       )
       throw error
+    } finally {
+      if (progressId) chrome.runtime.onMessage.removeListener(listener)
     }
   }
 })

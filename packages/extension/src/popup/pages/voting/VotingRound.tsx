@@ -232,7 +232,18 @@ function VotingRoundContent({
         canSubmit ? createVotingBallot(proposals, choices) : null,
         input => {
           if (!mounted.current) return Promise.reject(new Error('Voting page closed'))
-          return zcashWalletRuntimeClient.voting<unknown>({ ...scope, ...input })
+          const reportsProgress =
+            input.action === 'submitDelegation' ||
+            input.action === 'submitBallot' ||
+            input.action === 'resumeRound'
+          return zcashWalletRuntimeClient.voting<unknown>(
+            { ...scope, ...input },
+            reportsProgress
+              ? message => {
+                  if (mounted.current) setWorking(message)
+                }
+              : undefined
+          )
         },
         message => {
           if (mounted.current) setWorking(message)

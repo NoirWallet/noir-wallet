@@ -30,6 +30,7 @@ import { WALLET_CONFIG } from '@/config/wallet'
 import { TimeoutError } from '@/lib/async-utils'
 import { sanitizeDiagnosticMessage } from '@/lib/diagnostic-log'
 import { logDebugTiming } from '@/lib/debug-performance'
+import { forwardZcashVotingProgress } from './zcash-voting-progress'
 import type { Network } from '@/types'
 import {
   hasExactRuntimeKeys,
@@ -165,7 +166,7 @@ const zcashCredentialSessionPort: ZcashCredentialSessionPort = {
   },
   forceRestart() {
     zcashWorkerClient.recreateWorker()
-    logForwardingEnabled = false
+    workerEventForwardingEnabled = false
     clearAllWalletRuntimeState()
   }
 }
@@ -197,7 +198,7 @@ interface WalletInitPayload {
   dbKey?: string
 }
 
-let logForwardingEnabled = false
+let workerEventForwardingEnabled = false
 const initPayloadsByWallet = new Map<string, WalletInitPayload>()
 const reinitializingByWallet = new Map<string, Promise<void>>()
 const pendingInitByWallet = new Map<string, Promise<any>>()
@@ -835,7 +836,7 @@ async function waitForSyncOperationsWithGeneration(
 }
 
 zcashWorkerClient.onWorkerRecreated = () => {
-  logForwardingEnabled = false
+  workerEventForwardingEnabled = false
 }
 
 function getMessageWalletId(message: any): string | undefined {
@@ -940,14 +941,14 @@ async function ensureWalletInitialized(walletId?: string): Promise<void> {
 }
 
 const setupLogForwarding = () => {
-  if (!debugLogsEnabled) return false
-  if (logForwardingEnabled) return
+  if (workerEventForwardingEnabled) return
 
   const worker = zcashWorkerClient.getWorker()
   if (!worker) return false
 
   worker.addEventListener('message', event => {
-    if (event.data?.type === 'WORKER_LOG') {
+    if (forwardZcashVotingProgress(event.data)) return
+    if (debugLogsEnabled && event.data?.type === 'WORKER_LOG') {
       const { level, message, walletId, rpcUrl } = event.data
       chrome.runtime
         .sendMessage({
@@ -961,13 +962,12 @@ const setupLogForwarding = () => {
     }
   })
 
-  logForwardingEnabled = true
+  workerEventForwardingEnabled = true
   return true
 }
 
 function trySetupLogForwarding() {
-  if (!debugLogsEnabled) return
-  if (!logForwardingEnabled) setupLogForwarding()
+  if (!workerEventForwardingEnabled) setupLogForwarding()
 }
 
 function isWalletNotInitializedError(msg: string): boolean {
