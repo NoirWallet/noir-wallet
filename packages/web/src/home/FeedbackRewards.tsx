@@ -1,8 +1,8 @@
 /**
  * /feedback-rewards: the Community Feedback Rewards page, in the home page's look (site.css for
  * the header, footer, type and buttons; feedback-rewards.css for the rest). It is kept short: a
- * title, then the letter ("Dear Noir,") with the rules in a narrow column beside it, so writing and
- * reading take little time. Each round's public review opens in a dialog (FeedbackReview.tsx).
+ * title, then the letter ("Dear Noir,") on a sheet of cream writing paper, with the rules in a
+ * narrow column beside it, so writing and reading take little time. Each round's public review opens in a dialog (FeedbackReview.tsx).
  * Letters go to the feedback Worker through lib/feedback-letter.ts; dates and copy are in
  * feedbackProgram.ts.
  */
@@ -246,7 +246,7 @@ function Letter({
 
   if (state.phase === 'over') {
     return (
-      <div className="fr-done">
+      <div className="fr-done fr-paper">
         <h2 className="fr-dear">Thank you for writing to us.</h2>
         <p className="fr-done-text">The trial has ended, so letters are closed.</p>
         <p className="fr-done-actions">
@@ -261,7 +261,7 @@ function Letter({
 
   if (sent) {
     return (
-      <div className="fr-done">
+      <div className="fr-done fr-paper">
         <h2 className="fr-dear" ref={sentTitle} tabIndex={-1}>
           <Icon name="check" />
           Letter sent. Thank you!
@@ -414,7 +414,7 @@ function LetterForm({
     problems[field] ? `${id}-${field}-problem` : undefined
 
   return (
-    <form className="fr-letter" onSubmit={submit} noValidate>
+    <form className="fr-letter fr-paper" onSubmit={submit} noValidate>
       <h2 className="fr-dear">Dear Noir,</h2>
       <div className="fr-persona" role="radiogroup" aria-labelledby={`${id}-persona`}>
         <span id={`${id}-persona`}>I’m</span>
@@ -432,8 +432,7 @@ function LetterForm({
         ))}
       </div>
 
-      <p className="fr-starters" role="group" aria-labelledby={`${id}-starters`}>
-        <span id={`${id}-starters`}>Start with:</span>
+      <p className="fr-starters" role="group" aria-label="First lines">
         {PROMPTS.map(prompt => (
           <button
             key={prompt.id}

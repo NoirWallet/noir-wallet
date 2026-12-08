@@ -1,7 +1,7 @@
 /* /feedback-rewards (FeedbackRewards.tsx) and its Public Review dialog (FeedbackReview.tsx), in
    the home page's type and colors (site.css gives the header, footer, buttons and the .sr helper).
-   The page is kept small and open: no boxes, a letter on ruled lines with blanks to fill in, and
-   the rules in a narrow column beside it. */
+   The page is kept small: the letter on a sheet of cream writing paper, with ruled lines and
+   blanks to fill in, and the rules in a narrow column beside it. */
 
 .fr {
   padding: clamp(24px, 3vw, 40px) 0 clamp(56px, 6vw, 88px);
@@ -26,10 +26,44 @@
 }
 .fr-grid {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 300px);
+  grid-template-columns: minmax(0, 1fr) minmax(0, 280px);
   align-items: start;
-  gap: 40px 72px;
+  gap: 40px 64px;
   margin-top: clamp(24px, 2.8vw, 36px);
+}
+
+/* ---------- The paper: cream, a little grain, a red margin rule, a soft shadow ---------- */
+.fr-paper {
+  /* Ink on the paper, its lighter tone, the blue of its rules, and the green and red of its
+     links and mistakes (darker than the page's own, to read on cream) */
+  --ink: #25304f;
+  --ink-2: #535a72;
+  --ink-3: #9c9ca6;
+  --ruling: rgb(74 112 168 / 0.38);
+  --ink-green: #17805d;
+  --ink-red: #b3261e;
+  --margin: 48px;
+  position: relative;
+  padding: 34px 36px 30px calc(var(--margin) + 20px);
+  border-radius: 3px;
+  color: var(--ink);
+  background-color: #f5efe0;
+  background-image:
+    linear-gradient(
+      90deg,
+      transparent var(--margin),
+      rgb(205 70 68 / 0.6) var(--margin) calc(var(--margin) + 1.5px),
+      transparent calc(var(--margin) + 1.5px)
+    ),
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='220' height='220'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.85' numOctaves='3' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 .42 0 0 0 0 .34 0 0 0 0 .22 0 0 0 .1 0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E"),
+    radial-gradient(120% 80% at 30% 0%, rgb(255 255 255 / 0.6), transparent 65%),
+    linear-gradient(180deg, #f8f2e5, #eee4cf);
+  box-shadow:
+    0 28px 56px -18px rgb(0 0 0 / 0.7),
+    0 10px 22px rgb(0 0 0 / 0.35);
+}
+.fr-paper :focus-visible {
+  outline-color: var(--ink);
 }
 
 /* ---------- The letter: a salutation, ruled lines, and blanks to fill in ---------- */
@@ -48,7 +82,7 @@
   flex: none;
   width: 22px;
   height: 22px;
-  color: var(--mint);
+  color: var(--ink-green);
   stroke-width: 2.2;
 }
 .fr-persona {
@@ -58,7 +92,7 @@
   gap: 6px 18px;
   margin-top: 12px;
   font-size: 15px;
-  color: var(--sub);
+  color: var(--ink-2);
 }
 .fr-persona label {
   display: inline-flex;
@@ -72,9 +106,9 @@
   width: 16px;
   height: 16px;
   margin: 0;
-  border: 1.5px solid #5c5c66;
+  border: 1.5px solid #8f92a3;
   border-radius: 50%;
-  background: transparent;
+  background: rgb(255 255 255 / 0.55);
   appearance: none;
   cursor: pointer;
   transition: border-color 0.15s;
@@ -84,37 +118,34 @@
   width: 8px;
   height: 8px;
   border-radius: 50%;
-  background: var(--mint);
+  background: var(--ink);
   transform: scale(0);
   transition: transform 0.12s;
 }
 .fr-persona input:hover,
 .fr-persona input:checked {
-  border-color: var(--mint);
+  border-color: var(--ink);
 }
 .fr-persona input:checked::before {
   transform: scale(1);
 }
 .fr-persona label:has(input:checked) {
-  color: #fff;
+  color: var(--ink);
 }
 
-/* Opening lines: plain words with a dotted underline, set in a sentence */
+/* Opening lines: plain words with a dotted underline; two even lines when they don't fit one */
 .fr-starters {
   margin-top: 12px;
-  font-size: 14px;
+  font-size: 13.5px;
   line-height: 1.8;
-  color: var(--mute);
-}
-.fr-starters > span {
-  margin-right: 6px;
+  text-wrap: balance;
 }
 .fr-starters button {
-  margin-right: 11px;
+  margin-right: 12px;
   padding: 0;
   border: 0;
   background: none;
-  color: var(--sub);
+  color: #34406a;
   font: inherit;
   text-decoration: underline dotted;
   text-decoration-thickness: 1px;
@@ -122,9 +153,12 @@
   cursor: pointer;
   transition: color 0.15s;
 }
+.fr-starters button:last-child {
+  margin-right: 0;
+}
 .fr-starters button:hover,
 .fr-starters button[aria-pressed='true'] {
-  color: var(--mint);
+  color: var(--ink-red);
 }
 
 /* The letter's body, written on ruled lines that scroll with the text */
@@ -137,8 +171,8 @@
   padding: 0 2px;
   border: 0;
   outline: 0;
-  background: repeating-linear-gradient(transparent 0 31px, #2e2e37 31px 32px) local;
-  color: #fff;
+  background: repeating-linear-gradient(transparent 0 31px, var(--ruling) 31px 32px) local;
+  color: var(--ink);
   font:
     400 16px/32px 'DM Sans',
     system-ui,
@@ -147,14 +181,14 @@
 }
 .fr-text::placeholder,
 .fr-line input::placeholder {
-  color: var(--mute);
+  color: var(--ink-3);
   opacity: 1;
 }
 .fr-text:focus {
-  background-image: repeating-linear-gradient(transparent 0 31px, rgb(61 255 190 / 0.45) 31px 32px);
+  --ruling: rgb(37 48 79 / 0.55);
 }
 .fr-text[aria-invalid='true'] {
-  background-image: repeating-linear-gradient(transparent 0 31px, #8a3b36 31px 32px);
+  --ruling: rgb(179 38 30 / 0.55);
 }
 
 /* Blanks to fill in: a line of the letter with an underlined space */
@@ -167,18 +201,18 @@
 }
 .fr-line label {
   flex: none;
-  color: var(--sub);
+  color: var(--ink-2);
 }
 .fr-line input {
   flex: 1;
   min-width: 0;
   padding: 4px 2px 6px;
   border: 0;
-  border-bottom: 1px solid #3a3a44;
+  border-bottom: 1px solid rgb(74 112 168 / 0.5);
   border-radius: 0;
   outline: 0;
   background: transparent;
-  color: #fff;
+  color: var(--ink);
   font:
     400 15px/1.5 'DM Sans',
     system-ui,
@@ -186,17 +220,17 @@
   transition: border-color 0.15s;
 }
 .fr-line input:focus {
-  border-color: var(--mint);
+  border-color: var(--ink);
 }
 .fr-line input[aria-invalid='true'] {
-  border-color: #ff7b72;
+  border-color: var(--ink-red);
 }
 .fr-problem,
 .fr-error {
   margin-top: 6px;
   font-size: 13px;
   line-height: 1.45;
-  color: #ff7b72;
+  color: var(--ink-red);
 }
 .fr-error {
   margin-top: 12px;
@@ -236,15 +270,18 @@
 }
 .fr-note {
   font-size: 13px;
-  font-weight: 300;
+  font-weight: 400;
   line-height: 1.5;
-  color: var(--mute-2);
+  color: #6c7082;
 }
 .fr-note strong {
-  font-weight: 500;
-  color: var(--gold);
+  font-weight: 600;
+  color: #a5650a;
 }
-.fr-note a,
+.fr-note a {
+  color: var(--ink-green);
+  text-decoration: none;
+}
 .fr-review a {
   color: var(--mint);
   text-decoration: none;
@@ -259,9 +296,8 @@
   max-width: 560px;
   margin-top: 10px;
   font-size: 15px;
-  font-weight: 300;
   line-height: 1.6;
-  color: var(--sub);
+  color: var(--ink-2);
 }
 .fr-done-actions {
   display: flex;
@@ -269,6 +305,9 @@
   align-items: center;
   gap: 12px 24px;
   margin-top: 20px;
+}
+.fr-paper .fr-link {
+  color: var(--ink-green);
 }
 
 /* ---------- The rules in short, beside the letter ---------- */
@@ -597,6 +636,10 @@
   }
 }
 @media (max-width: 599px) {
+  .fr-paper {
+    --margin: 22px;
+    padding: 24px 18px 22px calc(var(--margin) + 14px);
+  }
   /* Each blank takes its own line under its words */
   .fr-line {
     display: block;
