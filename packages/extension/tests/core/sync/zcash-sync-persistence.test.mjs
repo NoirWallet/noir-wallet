@@ -329,7 +329,7 @@ test('retries an already quarantined journal before starting a new scan', async 
   assert.ok(events.indexOf('replay-journal') < events.indexOf('prepare-batch'))
 })
 
-test('keeps the recovery data and asks for Restore when the checkpoint cannot be reopened', async () => {
+test('keeps recovery data and reports a wallet state error when the checkpoint cannot be reopened', async () => {
   const { state, run } = createSync({
     snapshot: true,
     pendingJournal: 2,

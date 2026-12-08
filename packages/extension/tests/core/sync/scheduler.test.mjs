@@ -225,7 +225,7 @@ test('quarantined wallet stays idle until explicit recovery removes its marker',
   assert.equal(harness.getInitializationCount(), 1)
 })
 
-test('a replay-only quarantine reaches normal sync initialization without requesting Restore', async () => {
+test('a recoverable journal quarantine reaches normal sync initialization without a wallet state error', async () => {
   const harness = createSchedulerHarness()
   harness.setSessionActive(false)
   harness.setQuarantine({

@@ -16,11 +16,10 @@ import { useDAppConnection } from '../hooks/useDAppConnection'
 import { useLocation, useNavigate } from '../provider/Router'
 import { useWalletStore } from '@/store/wallet-store'
 import { buildAccountKey, useAccountDataStore } from '@/store/account-data-store'
-import { useZcashBalances, useZcashSyncReadStatus } from '@/popup/hooks/usePortfolioSnapshot'
+import { useZcashBalances } from '@/popup/hooks/usePortfolioSnapshot'
 import { getAccountDisplayName } from '@/lib/format'
 import { isZcashHardwareKeySource } from '@/core/wallet/hardware-wallet-data'
 import { useSpeedUp } from '../hooks/useSpeedUp'
-import { useResyncZcash } from '../hooks/useResyncZcash'
 import { useHomeZcashTipProbe } from '../hooks/useHomeZcashTipProbe'
 import { Popover, PopoverContent, PopoverTrigger } from '../components/ui/popover'
 import { ExtensionUpdateBanner } from '../components/shell/ExtensionUpdateBanner'
@@ -37,7 +36,6 @@ import { MultichainPortfolioPanel } from '../components/portfolio/MultichainPort
 import { Button } from '../components/ui/button'
 import { HomeShieldProviders } from '../components/portfolio/ShieldProviderGrid'
 import { resolveConfidentialDetailAssetId } from '@/core/portfolio/near-confidential-holdings'
-import { useHomeZcashSyncIssue } from '../hooks/useHomeZcashSyncIssue'
 import { MultichainActivityPanel } from '../components/transaction/MultichainActivityPanel'
 import { MultichainActivityDetail } from '../components/transaction/MultichainActivityDetail'
 import type { ActivityItem } from '@/core/activity'
@@ -94,7 +92,6 @@ const evmOperationsEnabled = resolveEvmFeatureRuntimePolicy(
 const canUseSharedPortfolioTotalCache = __ENABLED_CHAIN_FEATURE_FLAGS__.length > 1
 
 export function Home() {
-  const openResyncZcash = useResyncZcash()
   const { confirm } = useDialog()
   const navigate = useNavigate()
   const location = useLocation()
@@ -118,7 +115,6 @@ export function Home() {
   const portfolioValues = useAccountDataStore(state => state.portfolioValues)
   const setPortfolioValueFor = useAccountDataStore(state => state.setPortfolioValueFor)
   const balances = useZcashBalances()
-  const [syncActionScope, setSyncActionScope] = useState<string | null>(null)
   const [focusTransactionId, setFocusTransactionId] = useState<string | null>(() =>
     new URLSearchParams(location.search).get('transactionId')
   )
@@ -161,11 +157,6 @@ export function Home() {
   const effectiveAccountId = effectiveAccount?.accountId ?? null
   const { isSyncing, syncProgress, currentHeight, latestHeight, etaMs, syncReason } =
     useAccountDataStore(state => state.getWalletSyncState(currentNetwork, effectiveWalletId ?? ''))
-  const syncReadStatus = useZcashSyncReadStatus(
-    currentNetwork,
-    effectiveWalletId,
-    effectiveAccountId
-  )
   const swapSelections = useSwapPreferences(state => state.tokenSelections)
   const swapEnabledChains = storageV2Account?.networks.map(network => network.chain)
   const swapEnabledChainKey = swapEnabledChains?.map(chain => chain.id).join('|')
@@ -663,20 +654,14 @@ export function Home() {
       })
   }
 
-  const showZcashSyncStatus = supportsZcash && walletMode === 'public'
   const syncIncomplete =
     syncProgress < 100 &&
     (syncProgress > 0 ||
       latestHeight - currentHeight > WALLET_CONFIG.SYNC.SILENT_SYNC_THRESHOLD_BLOCKS)
   const showInlineSyncProgress =
-    showZcashSyncStatus && (isSyncing || (!syncReason && syncIncomplete))
-  const syncIssue = useHomeZcashSyncIssue(
-    showZcashSyncStatus && !isSyncing && !accountContextChanging && syncReadStatus === 'available'
-      ? modeScopeKey
-      : null,
-    syncReason
-  )
-  const syncActionPending = syncActionScope === modeScopeKey
+    supportsZcash &&
+    walletMode === 'public' &&
+    (isSyncing || (syncReason !== 'wallet_state_error' && syncIncomplete))
   const quickShield = useHomeQuickShield({
     active: !accountContextChanging,
     activeAccount: storageV2Account,
@@ -710,43 +695,6 @@ export function Home() {
         }
       : undefined
   const darkDAppBar = assetDomain !== 'public'
-
-  const retryZcashSync = async () => {
-    if (syncActionPending || latestModeScopeKey.current !== modeScopeKey) return
-    setSyncActionScope(modeScopeKey)
-    try {
-      const response = await chrome.runtime.sendMessage({ type: 'BACKGROUND_SYNC' })
-      if (response?.success !== true) throw new Error('Unable to retry Zcash sync')
-    } catch {
-      if (latestModeScopeKey.current === modeScopeKey) toast.error('Unable to retry Zcash sync')
-    } finally {
-      setSyncActionScope(scope => (scope === modeScopeKey ? null : scope))
-    }
-  }
-
-  const handleSyncIssueAction = async () => {
-    if (syncActionPending || latestModeScopeKey.current !== modeScopeKey) return
-    if (syncIssue?.action === 'retry') {
-      void retryZcashSync()
-    } else if (syncIssue?.action === 'restore' && currentWalletId && currentAccountId) {
-      setSyncActionScope(modeScopeKey)
-      try {
-        await openResyncZcash(
-          currentWalletId,
-          currentAccountId,
-          currentAccount?.birthdayHeight || 0,
-          {
-            recovery: true
-          }
-        )
-      } catch {
-        if (latestModeScopeKey.current === modeScopeKey)
-          toast.error('Unable to open Zcash recovery')
-      } finally {
-        setSyncActionScope(scope => (scope === modeScopeKey ? null : scope))
-      }
-    }
-  }
 
   return (
     <div className="page-container min-h-0 overflow-hidden" data-home-domain={assetDomain}>
@@ -988,43 +936,6 @@ export function Home() {
               )}
             </div>
             <div className="flex flex-1 flex-col">
-              {syncIssue && activeTab !== 'dapp' && (
-                <div
-                  className={
-                    syncIssue.description
-                      ? 'mx-5 mt-2 mb-3 rounded-xl border border-danger/20 bg-danger/5 px-3 py-2'
-                      : 'px-5 py-1'
-                  }
-                >
-                  <div className="flex min-h-7 flex-wrap items-center justify-end gap-2">
-                    <span
-                      role="status"
-                      className={`flex min-w-0 items-center gap-1 text-xs ${syncIssue.description ? 'mr-auto' : ''} ${syncIssue.tone === 'warning' ? 'text-warning' : 'text-danger'}`}
-                    >
-                      <Icon icon={syncIssue.icon} width={13} height={13} className="shrink-0" />
-                      {syncIssue.label}
-                    </span>
-                    {(syncIssue.action === 'retry' ||
-                      Boolean(currentWalletId && currentAccountId)) && (
-                      <button
-                        type="button"
-                        onClick={handleSyncIssueAction}
-                        disabled={syncActionPending}
-                        className="wallet-interactive shrink-0 rounded-sm px-2 py-1 text-xs font-medium text-primary enabled:hover:bg-primary/10 enabled:active:bg-primary/15 focus-visible:outline-2 focus-visible:outline-primary focus-visible:outline-offset-2 disabled:opacity-50"
-                      >
-                        {syncIssue.action === 'restore'
-                          ? 'Restore'
-                          : syncActionPending
-                            ? 'Retrying...'
-                            : 'Retry'}
-                      </button>
-                    )}
-                  </div>
-                  {syncIssue.description && (
-                    <p className="mt-1 text-xs leading-4 text-muted">{syncIssue.description}</p>
-                  )}
-                </div>
-              )}
               {showProviders ? (
                 <TabsContent value="providers" className="mt-0">
                   {activeTab === 'providers' && (

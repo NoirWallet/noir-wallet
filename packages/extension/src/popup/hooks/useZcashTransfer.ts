@@ -1273,11 +1273,7 @@ export function useZcashTransfer({
         ? { message: 'ZEC balance unavailable.', onRetry: retryBalance }
         : null,
     sync: {
-      progress: syncState.isSyncing && syncReadStatus === 'available' ? syncState : null,
-      error:
-        isSelfMove && syncReadStatus === 'error' && retryBalance
-          ? { message: 'Could not check sync status', onRetry: retryBalance }
-          : null
+      progress: syncState.isSyncing && syncReadStatus === 'available' ? syncState : null
     },
     maximum: {
       selected: maxSelected,

@@ -371,14 +371,7 @@ function ZcashSendForm({
     !transfer.amountError &&
     !memoError &&
     !transfer.balanceError
-  const globalNotice =
-    transfer.balanceError ??
-    (showRouteNotices
-      ? (route.error ??
-        (!route.maximumError && !route.feeError && !transfer.sync.progress
-          ? transfer.sync.error
-          : null))
-      : null)
+  const globalNotice = transfer.balanceError ?? (showRouteNotices ? route.error : null)
   if (!active) return null
 
   const selectRecipient = async () => {
