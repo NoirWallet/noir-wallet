@@ -7,9 +7,11 @@ export function useFastSwapAssetPrices(
   enabled = true
 ) {
   useLayoutEffect(() => {
-    if (!enabled || !sourceAssetId || !destinationAssetId) return
+    if (!enabled) return
     return assetPriceClient.registerFastAssets(
-      [sourceAssetId, destinationAssetId].filter(assetId => !assetId.startsWith('catalog:'))
+      [sourceAssetId, destinationAssetId].filter((assetId): assetId is string =>
+        Boolean(assetId && !assetId.startsWith('catalog:'))
+      )
     )
   }, [enabled, sourceAssetId, destinationAssetId])
 }
