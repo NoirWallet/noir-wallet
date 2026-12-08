@@ -78,7 +78,6 @@ export function handleZcashVotingMessage(
 ): true {
   const request = parseVotingRequest(message)
   if (!request) {
-    console.error('[Zcash Voting] Background rejected malformed request')
     sendResponse({ success: false, error: 'Invalid Zcash voting request' })
     return true
   }
@@ -87,7 +86,6 @@ export function handleZcashVotingMessage(
   const startedAt = performance.now()
   let stage: 'account-context' | 'sync-idle' | 'wallet-ready' | 'credential' | 'worker' =
     'account-context'
-  console.warn(`[Zcash Voting] Background received action=${action}`)
   void accountContextTransition
     .runActiveOperation(async () => {
       await rehydrateWalletStore()
@@ -125,15 +123,10 @@ export function handleZcashVotingMessage(
         action === 'discoverRounds' || action === 'roundStatus' || action === 'roundProposals'
           ? backgroundZcashWalletRuntime.getReadyAccountCore(walletId, accountId)
           : null
-      const markWorkerStage = () => {
-        stage = 'worker'
-        console.warn(`[Zcash Voting] Background dispatching action=${action}`)
-      }
       const execute = async () => {
         stage = 'wallet-ready'
-        console.warn(`[Zcash Voting] Background checking wallet readiness action=${action}`)
         const core = readyReadCore ?? (await context.prepareWalletCoreForTx(walletId, accountId))
-        if (request.action !== 'submitDelegation') markWorkerStage()
+        if (request.action !== 'submitDelegation') stage = 'worker'
         switch (request.action) {
           case 'discoverRounds':
             return core.discoverVotingRounds()
@@ -147,9 +140,8 @@ export function handleZcashVotingMessage(
             return core.getVotingRoundProposals(request.roundId)
           case 'submitDelegation': {
             stage = 'credential'
-            console.warn(`[Zcash Voting] Background checking credential action=${action}`)
             const binding = await credentialSession.getCredentialBinding(walletId)
-            markWorkerStage()
+            stage = 'worker'
             return core.submitVotingDelegation(
               request.roundId,
               {
@@ -180,13 +172,9 @@ export function handleZcashVotingMessage(
         return execute()
       }
       stage = 'sync-idle'
-      console.warn(`[Zcash Voting] Background waiting for sync idle action=${action}`)
       return withTxSyncPause(walletId, execute)
     })
     .then(result => {
-      console.warn(
-        `[Zcash Voting] Background completed action=${action} elapsedMs=${Math.round(performance.now() - startedAt)}`
-      )
       sendResponse({ success: true, result })
     })
     .catch(error => {

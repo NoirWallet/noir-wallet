@@ -808,8 +808,6 @@ self.addEventListener('message', async (event: MessageEvent<RPCRequest<any>>) =>
     | 'wasm-call' = 'wasm-init'
   const markVotingWasmCall = () => {
     votingStage = 'wasm-call'
-    if (votingStartedAt !== null)
-      originalConsole.warn(`[Zcash Voting] Worker invoking WASM method=${method}`)
   }
   const withVotingSession = <Result>(
     walletId: string,
@@ -822,8 +820,6 @@ self.addEventListener('message', async (event: MessageEvent<RPCRequest<any>>) =>
       markVotingWasmCall()
       return operation(session)
     })
-  if (votingStartedAt !== null)
-    originalConsole.warn(`[Zcash Voting] Worker received method=${method}`)
 
   try {
     // Ensure WASM is initialized for all methods
@@ -2140,11 +2136,6 @@ self.addEventListener('message', async (event: MessageEvent<RPCRequest<any>>) =>
         throw new Error(`Unknown method: ${method}`)
     }
 
-    if (votingStartedAt !== null) {
-      originalConsole.warn(
-        `[Zcash Voting] Worker completed method=${method} elapsedMs=${Math.round(performance.now() - votingStartedAt)}`
-      )
-    }
     const response: RPCResponse<any> = { id, method, result }
     if (method === 'wallet.dbToBytes') {
       const chunks = result as RPCSchema['wallet.dbToBytes']['response']

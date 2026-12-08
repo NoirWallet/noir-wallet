@@ -3,7 +3,7 @@ import type { MnemonicWordCount } from '@/config/wallet'
 import type { AccountNetworkFamily } from '@/core/wallet/account-network-selection'
 import type { SoftwareWalletAddressPreview } from '@/background/software-wallet-provisioning'
 import { getResponseErrorMessage } from '@/lib/errors'
-import { getVotingErrorCode, parseVotingProgress, votingProgressMessage } from '@/lib/voting'
+import { parseVotingProgress, votingProgressMessage } from '@/lib/voting'
 import { getOwnExtensionSenderContext } from '@/lib/runtime-message-security'
 import type { WalletBackupVerification } from '@/core/wallet/secret-phrase-backup'
 import type { AccountAddresses, FundingSource } from '@/types'
@@ -586,31 +586,19 @@ export const zcashWalletRuntimeClient = Object.freeze({
       if (label) onProgress?.(label)
     }
     if (progressId) chrome.runtime.onMessage.addListener(listener)
-    const startedAt = performance.now()
-    console.warn(`[Zcash Voting] Request started action=${input.action}`)
-    let stage: 'runtime-message' | 'background-response' = 'runtime-message'
     try {
       const response = await send({
         type: 'RUN_ZCASH_VOTING',
         ...input,
         ...(progressId ? { progressId } : {})
       })
-      stage = 'background-response'
       if (response.success !== true) {
         throw (
           decodeZcashPreBroadcastError(response.errorCode) ??
           new Error(getResponseErrorMessage(response) ?? 'Zcash voting request failed')
         )
       }
-      console.warn(
-        `[Zcash Voting] Request completed action=${input.action} elapsedMs=${Math.round(performance.now() - startedAt)}`
-      )
       return response.result as T
-    } catch (error) {
-      console.error(
-        `[Zcash Voting] Request failed action=${input.action} stage=${stage} code=${getVotingErrorCode(error) ?? 'UNKNOWN'} elapsedMs=${Math.round(performance.now() - startedAt)}`
-      )
-      throw error
     } finally {
       if (progressId) chrome.runtime.onMessage.removeListener(listener)
     }

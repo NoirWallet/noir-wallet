@@ -1,5 +1,6 @@
 import { isZcashHardwareKeySource } from '@/core/wallet/hardware-wallet-data'
 import { ZEC_DECIMALS } from '@/config/wallet'
+import { waitForDelayOrAbort } from './async-utils'
 import { formatBaseUnitAmount } from './number-format'
 import type { KeySource } from '@/types'
 import type {
@@ -191,7 +192,7 @@ export function votingStatusLabel(status: VotingRoundStatus): string {
     delegation_pending: 'Registering voting power',
     delegation_confirmed: hasSavedVotingBallot(status) ? 'Vote saved' : 'Ready to submit vote',
     vote_pending: 'Confirming vote',
-    vote_confirmed: 'Finishing vote',
+    vote_confirmed: 'Vote submitted',
     shares_confirmed: status.totalVotes > 0 ? 'Vote confirmed' : 'No votes submitted',
     not_eligible: 'Not eligible',
     round_rejected: 'Poll unavailable',
@@ -237,62 +238,83 @@ type VotingSubmissionRequest = {
   decisions?: readonly BallotDecision[]
 }
 
-/** Advance only the reviewed ballot; confirmation recovery uses the engine's saved intent. */
-export async function advanceVotingBallot(
-  roundId: string,
-  decisions: readonly BallotDecision[] | null,
-  request: (input: VotingSubmissionRequest) => Promise<unknown>,
+const VOTING_CONFIRMATION_INTERVAL_MS = 15_000
+
+export async function advanceVotingBallot({
+  roundId,
+  decisions,
+  request,
+  onProgress,
+  onStatus,
+  signal
+}: {
+  roundId: string
+  decisions: readonly BallotDecision[] | null
+  request: (input: VotingSubmissionRequest) => Promise<unknown>
   onProgress: (message: string) => void
-): Promise<VotingRoundStatus> {
-  let status = parseVotingRoundStatus(await request({ action: 'roundStatus', roundId }))
-  for (let step = 0; step < 3; step++) {
+  onStatus: (status: VotingRoundStatus) => void
+  signal?: AbortSignal
+}): Promise<VotingRoundStatus> {
+  const readStatus = async () => {
+    signal?.throwIfAborted()
+    const status = parseVotingRoundStatus(await request({ action: 'roundStatus', roundId }))
+    signal?.throwIfAborted()
+    onStatus(status)
+    return status
+  }
+  let status = await readStatus()
+  let reviewedBallot = decisions
+  while (true) {
     const phase = status.phase
     const savedBallot = hasSavedVotingBallot(status)
     if (['shares_confirmed', 'expired', 'not_eligible', 'round_rejected'].includes(phase)) break
-    if (
-      [
-        'uninitialized',
-        'config_authenticated',
-        'eligible',
-        'round_prepared',
-        'delegation_confirmed'
-      ].includes(phase) &&
-      !decisions &&
-      !savedBallot
-    )
-      break
-    if (['uninitialized', 'config_authenticated', 'eligible'].includes(phase)) {
+    if (!reviewedBallot && !savedBallot && phase !== 'delegation_pending') break
+
+    const preparing = ['uninitialized', 'config_authenticated', 'eligible'].includes(phase)
+    const action = preparing
+      ? 'prepareRound'
+      : phase === 'round_prepared' ||
+          (phase === 'delegation_pending' && status.nextAction === 'submit_delegation')
+        ? 'submitDelegation'
+        : phase === 'delegation_confirmed' && !savedBallot
+          ? 'submitBallot'
+          : 'resumeRound'
+    signal?.throwIfAborted()
+    if (action === 'prepareRound') {
       onProgress('Preparing voting power…')
       parsePreparedVotingRound(await request({ action: 'prepareRound', roundId }))
     } else {
-      const action =
-        phase === 'round_prepared' ||
-        (phase === 'delegation_pending' && status.nextAction === 'submit_delegation')
-          ? 'submitDelegation'
-          : phase === 'delegation_confirmed' && !savedBallot
-            ? 'submitBallot'
-            : 'resumeRound'
       onProgress(
         action === 'submitDelegation'
           ? 'Registering voting power…'
-          : action === 'submitBallot'
-            ? 'Submitting vote…'
-            : 'Checking confirmation…'
+          : phase === 'vote_confirmed'
+            ? status.nextAction === 'submit_shares'
+              ? 'Delivering encrypted vote shares…'
+              : 'Waiting for final confirmation…'
+            : ['poll_delegation', 'poll_vote', 'poll_vote_batch'].includes(status.nextAction)
+              ? 'Waiting for confirmation…'
+              : 'Submitting vote…'
       )
+      const ballot = action === 'submitBallot' ? reviewedBallot : null
+      if (action === 'submitBallot') reviewedBallot = null
       parseVotingActionResult(
         await request({
           action,
           roundId,
-          ...(action === 'submitBallot' && decisions ? { decisions } : {})
+          ...(ballot ? { decisions: ballot } : {})
         })
       )
     }
-    status = parseVotingRoundStatus(await request({ action: 'roundStatus', roundId }))
-    if (
-      status.phase === phase ||
-      ['delegation_pending', 'vote_pending', 'vote_confirmed'].includes(status.phase)
-    )
-      break
+    const next = await readStatus()
+    if (action === 'submitBallot' && !hasSavedVotingBallot(next) && next.phase !== 'expired') {
+      throw new Error('SUBMISSION_UNKNOWN')
+    }
+    if (next.phase === phase && next.nextAction === status.nextAction) {
+      const pending = ['delegation_pending', 'vote_pending', 'vote_confirmed'].includes(phase)
+      if (!pending) throw new Error('SUBMISSION_UNKNOWN')
+      await waitForDelayOrAbort(VOTING_CONFIRMATION_INTERVAL_MS, signal)
+    }
+    status = next
   }
   return status
 }
