@@ -23,7 +23,10 @@ import {
 import {
   LETTER_LIMITS,
   LetterError,
+  PREVIEW_SUFFIX,
+  TEST_ROUND,
   feedbackApi,
+  isPreviewHost,
   letterPayload,
   letterProblems,
   sendLetter,
@@ -32,7 +35,8 @@ import {
 } from '../src/lib/feedback-letter.ts'
 import {
   LETTER_LIMITS as WORKER_LIMITS,
-  PROMPTS as WORKER_PROMPTS
+  PROMPTS as WORKER_PROMPTS,
+  TEST_ROUND as WORKER_TEST_ROUND
 } from '../../web-vote/src/feedback-api.ts'
 
 const START = '2026-12-09T00:00:00Z'
@@ -49,6 +53,8 @@ test('the site and the feedback Worker keep the same schedule and limits', () =>
     assert.equal(Number(vars.FEEDBACK_ROUND_COUNT), ROUND_COUNT)
   }
   assert.deepEqual(LETTER_LIMITS, WORKER_LIMITS)
+  assert.equal(worker.vars.FEEDBACK_PREVIEW_SUFFIX, PREVIEW_SUFFIX)
+  assert.equal(TEST_ROUND, WORKER_TEST_ROUND)
   assert.deepEqual(
     PROMPTS.map(prompt => prompt.id),
     [...WORKER_PROMPTS]
@@ -220,6 +226,11 @@ test('sending a letter returns its round, and nothing about how many letters the
   assert.equal(sent.url, '/api/feedback')
   assert.equal(sent.init.method, 'POST')
   assert.deepEqual(JSON.parse(sent.init.body), letterPayload(DRAFT, null))
+  // A preview's test letter comes back as TEST_ROUND
+  assert.deepEqual(
+    await sendLetter(letterPayload(DRAFT, null), undefined, answer(200, { ok: true, round: 0 })),
+    { round: TEST_ROUND }
+  )
 })
 
 test('the Worker’s refusals become messages for the writer, on the right field', async () => {
@@ -268,4 +279,22 @@ test('the live site and the dev server use their own /api; branch previews use t
   )
   // Outside a browser (the tests) the address stays relative
   assert.equal(feedbackApi('/api/feedback'), '/api/feedback')
+})
+
+test('only branch previews send test letters', () => {
+  assert.equal(isPreviewHost('fix-feedback-rewards-dates.noir-wallet.pages.dev'), true)
+  assert.equal(isPreviewHost('91375c76.noir-wallet.pages.dev'), true)
+  for (const host of [
+    'www.zknoir.com',
+    'zknoir.com',
+    'localhost',
+    'noir-wallet.pages.dev',
+    'evil-noir-wallet.pages.dev',
+    'noir-wallet.pages.dev.example.com',
+    ''
+  ]) {
+    assert.equal(isPreviewHost(host), false, host)
+  }
+  // Outside a browser (the tests) the page is not a preview
+  assert.equal(isPreviewHost(), false)
 })

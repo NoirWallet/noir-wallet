@@ -9,6 +9,22 @@ import { checkShieldedAddress } from './zcash-address'
 const OWN_API_HOSTS = new Set(['www.zknoir.com', 'zknoir.com', 'localhost', '127.0.0.1', ''])
 const LIVE_SITE = 'https://www.zknoir.com'
 
+/** The site's branch previews on Cloudflare Pages (FEEDBACK_PREVIEW_SUFFIX in the Worker) */
+export const PREVIEW_SUFFIX = '.noir-wallet.pages.dev'
+
+/** The round the Worker keeps test letters in (TEST_ROUND in feedback-api.ts) */
+export const TEST_ROUND = 0
+
+/**
+ * Whether the page is a branch preview. Its letters are tests: the Worker takes them at any time,
+ * keeps them in TEST_ROUND and marks them as tests in Slack, so they never count toward a round.
+ */
+export function isPreviewHost(
+  hostname: string = typeof window === 'undefined' ? '' : window.location.hostname
+): boolean {
+  return hostname.length > PREVIEW_SUFFIX.length && hostname.endsWith(PREVIEW_SUFFIX)
+}
+
 /**
  * The address of a feedback endpoint. Branch previews (*.noir-wallet.pages.dev) have no /api of
  * their own, so they use the live one, which accepts them (FEEDBACK_PREVIEW_SUFFIX in the Worker).

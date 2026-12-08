@@ -226,11 +226,11 @@ The feedback page at `https://www.zknoir.com/feedback-rewards` sends its letters
 
 - `POST /api/feedback` stores a letter while a round is open, in the `FeedbackLetters` Durable Object (object name `feedback-letters-v1`, created by migration `v2`). It answers with the round only, never with how many letters there are.
 - `GET /api/feedback/config` tells the page whether Cloudflare Turnstile is on.
-- `GET /api/feedback/export` returns every letter as CSV, or JSON with `format=json`, and one round with `round=1`. It needs a bearer token.
+- `GET /api/feedback/export` returns every letter as CSV, or JSON with `format=json`, and one round with `round=1`. `round=0` gives the test letters from branch previews. It needs a bearer token.
 
 The round dates are Wrangler `vars`: `FEEDBACK_FIRST_ROUND_START`, `FEEDBACK_ROUND_DAYS` and `FEEDBACK_ROUND_COUNT`. They must match `packages/web/src/home/feedbackProgram.ts`, and the website tests check that they do.
 
-Branch previews (`https://*.noir-wallet.pages.dev`) have no `/api` of their own, so their letter form calls the live endpoint. The Worker accepts them through the `FEEDBACK_PREVIEW_SUFFIX` var, which is `.noir-wallet.pages.dev`; set it to `""` to refuse previews. Letters sent from a preview are real letters: they are stored, posted to Slack and exported like any other, so write "test" in them and skip their numbers when judging.
+Branch previews (`https://*.noir-wallet.pages.dev`) have no `/api` of their own, so their letter form calls the live endpoint. The Worker accepts them through the `FEEDBACK_PREVIEW_SUFFIX` var, which is `.noir-wallet.pages.dev`; set it to `""` to refuse previews. A letter sent from a preview is a test letter. The form takes it at any time, even before Round 1 opens, and the Worker keeps it in round 0, apart from the real rounds. Slack posts it as a "Test letter", and only an export with `round=0` or with no round includes it. Rate limits still apply. Judge with `round=1` and `round=2`; test letters are never judged.
 
 In **Workers & Pages → noir-web-vote → Settings → Variables and Secrets**, configure these runtime **Secrets**:
 
@@ -242,7 +242,7 @@ In **Workers & Pages → noir-web-vote → Settings → Variables and Secrets**,
 
 They can also be set from `packages/web-vote` with `pnpm exec wrangler secret put <NAME> --env=""`, which asks for the value. Keep them in Worker Secrets only, like the signup secrets. Anyone with the Slack webhook URL can post to the channel.
 
-A Slack post gives the round, the letter's number, the writer's persona, whether the letter has a link or a contact, and its first 400 characters. The reward address and the contact never go to Slack. After 20 posts in an hour, one note says the rest are in the export. Posts go out after the writer gets their answer, and a Slack failure never fails a letter.
+A Slack post gives the round (or says it is a test letter), the letter's number, the writer's persona, whether the letter has a link or a contact, and its first 400 characters. The reward address and the contact never go to Slack. After 20 posts in an hour, one note says the rest are in the export. Posts go out after the writer gets their answer, and a Slack failure never fails a letter.
 
 To read the letters, download the export:
 
@@ -280,7 +280,7 @@ Cloudflare Git integration can handle deployments once configured. The website's
 
 Deployment uses the committed Wrangler configuration, including runtime caching and the existing Durable Object binding and migration. Signups use a separate named instance from historical votes; neither stored dataset is reset, and local test data is not uploaded. Feedback letters use their own Durable Object class, which migration `v2` creates on the first deployment that includes it.
 
-After deployment, check `GET https://www.zknoir.com/api/frost-signups` for HTTP 200 and `{ "status": "ok" }`, then verify email delivery as described above. For feedback letters, check `GET https://www.zknoir.com/api/feedback/config` for HTTP 200 and `{ "turnstile": null }`, or the Turnstile site key. Then, while a round is open, send one short letter from the page. It should reach the Slack channel and the export. Note its number so it is skipped when judging. If credential or route setup fails, correct the relevant Cloudflare authentication or DNS configuration before retrying. Do not remove the Durable Object or reset stored data to recover a failed deployment. For a code regression, revert the affected change on `main` and deploy the corrected revision. No production deployment is verified merely by a local dry run.
+After deployment, check `GET https://www.zknoir.com/api/frost-signups` for HTTP 200 and `{ "status": "ok" }`, then verify email delivery as described above. For feedback letters, check `GET https://www.zknoir.com/api/feedback/config` for HTTP 200 and `{ "turnstile": null }`, or the Turnstile site key. Then send a test letter from a branch preview, which works at any time: it should reach the Slack channel as a "Test letter" and the `round=0` export. Once a round is open, a short letter from the live page also checks the live site; note its number so it is skipped when judging. If credential or route setup fails, correct the relevant Cloudflare authentication or DNS configuration before retrying. Do not remove the Durable Object or reset stored data to recover a failed deployment. For a code regression, revert the affected change on `main` and deploy the corrected revision. No production deployment is verified merely by a local dry run.
 
 ## History Proxy Deployment
 

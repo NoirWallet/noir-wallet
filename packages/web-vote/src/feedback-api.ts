@@ -88,6 +88,12 @@ export function scheduleFrom(
 
 export type RoundAt = { status: 'open'; round: number } | { status: 'not-open' | 'closed' }
 
+/**
+ * The round that test letters from the site's branch previews are kept in. It is never judged,
+ * and the export only gives it with round=0, or with no round.
+ */
+export const TEST_ROUND = 0
+
 export function roundAt(schedule: Schedule, now: number): RoundAt {
   if (now < schedule.firstStart) return { status: 'not-open' }
   const index = Math.floor((now - schedule.firstStart) / schedule.roundMs)
@@ -117,10 +123,11 @@ export async function handleFeedbackRequest(
   settings: FeedbackSettings
 ): Promise<Response> {
   const origin = request.headers.get('origin')
-  const allowed =
-    origin !== null &&
-    (settings.allowedOrigins.includes(origin) ||
-      isPreviewOrigin(origin, settings.previewSuffix ?? null))
+  const site = origin !== null && settings.allowedOrigins.includes(origin)
+  // The site's branch previews send test letters (TEST_ROUND)
+  const preview =
+    origin !== null && !site && isPreviewOrigin(origin, settings.previewSuffix ?? null)
+  const allowed = site || preview
   const headers = new Headers({
     'cache-control': 'no-store',
     'x-content-type-options': 'nosniff',
@@ -167,7 +174,10 @@ export async function handleFeedbackRequest(
     }
 
     const now = (settings.now ?? Date.now)()
-    const at = roundAt(settings.schedule, now)
+    // A test letter from a preview is taken at any time, and kept apart from the rounds
+    const at: RoundAt = preview
+      ? { status: 'open', round: TEST_ROUND }
+      : roundAt(settings.schedule, now)
     if (at.status !== 'open') return fail(409, at.status === 'not-open' ? 'NOT_OPEN' : 'CLOSED')
     const type = request.headers.get('content-type')?.split(';')[0].trim().toLowerCase()
     if (type !== 'application/json') return fail(415, 'JSON_REQUIRED')
@@ -329,7 +339,10 @@ async function exportLetters(
 ): Promise<Response> {
   const roundText = url.searchParams.get('round')
   const round = roundText === null ? null : Number(roundText)
-  if (round !== null && !(Number.isInteger(round) && round >= 1 && round <= schedule.count)) {
+  if (
+    round !== null &&
+    !(Number.isInteger(round) && round >= TEST_ROUND && round <= schedule.count)
+  ) {
     return fail(400, 'INVALID_ROUND')
   }
   const format = url.searchParams.get('format') ?? 'csv'

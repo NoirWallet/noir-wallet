@@ -682,3 +682,81 @@ test('the site’s own branch previews may send letters too, when the Worker all
   assert.equal(off.status, 403)
   assert.equal((await store.letters(null)).length, 1)
 })
+
+test('letters from a preview are tests: taken any time, kept as round 0, and labeled in Slack', async t => {
+  const { store } = createStore(t)
+  const preview = 'https://fix-feedback-rewards-dates.noir-wallet.pages.dev'
+  const previews = now => settings({ previewSuffix: '.noir-wallet.pages.dev', now: () => now })
+  // Before Round 1 opens, and while it is open, a preview letter is a test
+  const early = await handleFeedbackRequest(
+    post(LETTER, { origin: preview }),
+    store,
+    previews(START - DAY)
+  )
+  assert.equal(early.status, 200)
+  assert.deepEqual(await early.json(), { ok: true, round: 0 })
+  const during = await handleFeedbackRequest(
+    post(
+      { ...LETTER, letter: `${LETTER.letter} During the round.` },
+      { origin: preview, 'cf-connecting-ip': '203.0.113.9' }
+    ),
+    store,
+    previews(START + DAY)
+  )
+  assert.deepEqual(await during.json(), { ok: true, round: 0 })
+  // The site's own letters still follow the rounds
+  const site = await handleFeedbackRequest(
+    post(
+      { ...LETTER, letter: `${LETTER.letter} From the site.` },
+      { 'cf-connecting-ip': '192.0.2.4' }
+    ),
+    store,
+    previews(START + DAY)
+  )
+  assert.deepEqual(await site.json(), { ok: true, round: 1 })
+  assert.equal(
+    (
+      await handleFeedbackRequest(
+        post({ ...LETTER, letter: `${LETTER.letter} Too early.` }),
+        store,
+        previews(START - DAY)
+      )
+    ).status,
+    409
+  )
+  assert.deepEqual(
+    (await store.letters(0)).map(letter => [letter.round, letter.number]),
+    [
+      [0, 1],
+      [0, 2]
+    ]
+  )
+  assert.deepEqual(
+    (await store.letters(1)).map(letter => letter.number),
+    [1]
+  )
+  // The export gives the tests on their own with round=0
+  const auth = { authorization: `Bearer ${EXPORT_TOKEN}` }
+  const tests = await handleFeedbackRequest(
+    get('/api/feedback/export?round=0&format=json', auth),
+    store,
+    previews(START + DAY)
+  )
+  assert.deepEqual(
+    (await tests.json()).letters.map(letter => letter.round),
+    [0, 0]
+  )
+  // Slack calls them test letters
+  assert.match(
+    slackMessage({
+      kind: 'letter',
+      round: 0,
+      number: 2,
+      persona: null,
+      letter: 'test',
+      link: false,
+      contact: false
+    }).text,
+    /^\*Test letter\* · from a branch preview, not counted · No\. 2\n> test$/
+  )
+})

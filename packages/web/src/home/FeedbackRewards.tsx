@@ -10,6 +10,8 @@ import './feedback-rewards.css'
 import { useEffect, useId, useRef, useState, type FormEvent, type RefObject } from 'react'
 import {
   LetterError,
+  TEST_ROUND,
+  isPreviewHost,
   letterPayload,
   letterProblems,
   sendLetter,
@@ -35,8 +37,7 @@ import {
   roundLine,
   roundsFrom,
   scheduleLine,
-  type ProgramState,
-  type Round
+  type ProgramState
 } from './feedbackProgram'
 import { PublicReview } from './FeedbackReview'
 import { Icon } from './Icon'
@@ -46,6 +47,8 @@ const ROUNDS = roundsFrom(FIRST_ROUND_START)
 const TELEGRAM_URL = SOCIAL.find(link => link.name === 'telegram')!.href
 /** A link to the page with this hash opens the Public Review */
 const REVIEW_HASH = '#public-review'
+/** On a branch preview the letter is open at any time, and what it sends is a test letter */
+const PREVIEW = isPreviewHost()
 
 type Draft = {
   persona: Persona | null
@@ -231,12 +234,13 @@ function Letter({
   onReview: () => void
 }) {
   const [draft, setDraft] = useState<Draft>(EMPTY)
-  const [sent, setSent] = useState<Round | null>(null)
+  // The round the Worker says the letter counts toward (TEST_ROUND for a test letter)
+  const [sent, setSent] = useState<number | null>(null)
   const sentTitle = useRef<HTMLHeadingElement>(null)
   const writingAgain = useRef(false)
 
   useEffect(() => {
-    if (sent) {
+    if (sent !== null) {
       sentTitle.current?.focus()
     } else if (writingAgain.current) {
       writingAgain.current = false
@@ -259,17 +263,26 @@ function Letter({
     )
   }
 
-  if (sent) {
+  if (sent !== null) {
+    const round = ROUNDS.find(candidate => candidate.number === sent)
     return (
       <div className="fr-done fr-paper">
         <h2 className="fr-dear" ref={sentTitle} tabIndex={-1}>
           <Icon name="check" />
-          Letter sent. Thank you!
+          {sent === TEST_ROUND ? 'Test letter sent.' : 'Letter sent. Thank you!'}
         </h2>
-        <p className="fr-done-text">
-          It counts toward Round {sent.number} ({roundDates(sent)}). We read every letter and post a
-          public review when the round ends. Your address and contact stay private.
-        </p>
+        {sent === TEST_ROUND ? (
+          <p className="fr-done-text">
+            It came from a branch preview, so it’s kept apart as a test and never counts toward a
+            round. Slack shows it as a test letter.
+          </p>
+        ) : (
+          <p className="fr-done-text">
+            It counts toward Round {sent}
+            {round && ` (${roundDates(round)})`}. We read every letter and post a public review when
+            the round ends. Your address and contact stay private.
+          </p>
+        )}
         <p className="fr-done-actions">
           <button
             type="button"
@@ -319,10 +332,10 @@ function LetterForm({
   draft: Draft
   setDraft: (update: (current: Draft) => Draft) => void
   text: RefObject<HTMLTextAreaElement | null>
-  onSent: (round: Round) => void
+  onSent: (round: number) => void
 }) {
   const id = useId()
-  const open = state.phase === 'live'
+  const open = state.phase === 'live' || PREVIEW
   const [problems, setProblems] = useState<Partial<Record<LetterField, string>>>({})
   const [error, setError] = useState<string | null>(null)
   const [sending, setSending] = useState(false)
@@ -388,7 +401,7 @@ function LetterForm({
         return
       }
       const { round } = await sendLetter(letterPayload(letter, token))
-      onSent(ROUNDS.find(candidate => candidate.number === round) ?? state.round)
+      onSent(round)
     } catch (caught) {
       const failure = caught instanceof LetterError ? caught : new LetterError(TRY_AGAIN)
       if (failure.field) {
@@ -532,6 +545,11 @@ function LetterForm({
           {sending ? 'Sending…' : 'Send Letter'}
         </button>
         <p className="fr-note">
+          {PREVIEW && (
+            <strong>
+              Branch preview: this sends a test letter, which never counts toward a round.{' '}
+            </strong>
+          )}
           {!open && (
             <strong>
               {state.phase === 'upcoming'

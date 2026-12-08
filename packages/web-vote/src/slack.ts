@@ -3,7 +3,7 @@
  * secret). A note gives the round, the letter's number and its opening; the reward address and
  * the contact stay out of Slack, in the export.
  */
-import type { Persona } from './feedback-api'
+import { TEST_ROUND, type Persona } from './feedback-api'
 import type { Notice } from './feedback-store'
 
 const SLACK_HOOKS = 'https://hooks.slack.com/'
@@ -26,8 +26,9 @@ export function slackMessage(notice: Notice): { text: string } {
       text: 'Lots of letters are coming in this hour, so the rest of them are not posted here one by one. Every letter is in the feedback export.'
     }
   }
+  const test = notice.round === TEST_ROUND
   const facts = [
-    `Round ${notice.round}`,
+    test ? 'from a branch preview, not counted' : `Round ${notice.round}`,
     `No. ${notice.number}`,
     notice.persona ? PERSONAS[notice.persona] : null,
     notice.link ? 'with a link' : null,
@@ -40,7 +41,7 @@ export function slackMessage(notice: Notice): { text: string } {
     .split('\n')
     .map(line => `> ${line}`)
     .join('\n')
-  return { text: `*New letter* · ${facts.join(' · ')}\n${quote}` }
+  return { text: `*${test ? 'Test letter' : 'New letter'}* · ${facts.join(' · ')}\n${quote}` }
 }
 
 /** Only Slack's own webhook addresses get letters */
