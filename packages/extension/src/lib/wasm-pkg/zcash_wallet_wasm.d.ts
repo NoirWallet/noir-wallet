@@ -27,7 +27,7 @@ export interface CompactBlockCdnOptions {
   requestTimeoutMs?: number
   /** Maximum decompressed chunk size. Defaults to 128 MiB. */
   maxChunkBytes?: number
-  /** Maximum concurrent CDN chunk requests. Defaults to 4; valid range is 1 through 8. */
+  /** Maximum concurrent CDN chunk requests. Defaults to 8; valid range is 1 through 8. */
   maxConcurrentChunkRequests?: number
 }
 
@@ -1636,11 +1636,11 @@ export interface InitOutput {
   readonly rustsecp256k1_v0_14_default_illegal_callback_fn: (a: number, b: number) => void
   readonly rustsecp256k1_v0_14_context_create: (a: number) => number
   readonly rustsecp256k1_v0_14_context_destroy: (a: number) => void
-  readonly __wasm_bindgen_func_elem_17522: (a: number, b: number, c: number, d: number) => void
-  readonly __wasm_bindgen_func_elem_17539: (a: number, b: number, c: number, d: number) => void
-  readonly __wasm_bindgen_func_elem_13381: (a: number, b: number, c: number) => void
-  readonly __wasm_bindgen_func_elem_17524: (a: number, b: number, c: number) => void
-  readonly __wasm_bindgen_func_elem_13303: (a: number, b: number) => void
+  readonly __wasm_bindgen_func_elem_17537: (a: number, b: number, c: number, d: number) => void
+  readonly __wasm_bindgen_func_elem_17554: (a: number, b: number, c: number, d: number) => void
+  readonly __wasm_bindgen_func_elem_13396: (a: number, b: number, c: number) => void
+  readonly __wasm_bindgen_func_elem_17539: (a: number, b: number, c: number) => void
+  readonly __wasm_bindgen_func_elem_13318: (a: number, b: number) => void
   readonly memory: WebAssembly.Memory
   readonly __wbindgen_export: (a: number, b: number) => number
   readonly __wbindgen_export2: (a: number, b: number, c: number, d: number) => number

@@ -1,8 +1,8 @@
 import manifest from '../../lib/wasm-pkg/wasm-integrity.json'
 import { fetchArrayBufferWithTimeout } from '@/lib/fetch-utils'
 
-export const PINNED_ZCASH_ABI_VERSION = 'zcash-wallet-cbc7ccd-v1'
-export const PINNED_ZCASH_SOURCE_COMMIT = 'cbc7ccd1f566e01e497cf3fbee1e6edc693cf731'
+export const PINNED_ZCASH_ABI_VERSION = 'zcash-wallet-ec1d5ac-v1'
+export const PINNED_ZCASH_SOURCE_COMMIT = 'ec1d5ace539ad1efdf6a055c5453082101b37452'
 export const PINNED_ZCASH_CAPABILITIES = Object.freeze(
   [
     'account.zcash.derive',
