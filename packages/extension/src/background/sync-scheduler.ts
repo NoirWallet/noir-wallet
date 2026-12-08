@@ -896,6 +896,18 @@ export class SyncScheduler {
       const syncKey = getWalletSyncKey(walletId)
       const pendingOnChainTx = !routine && (await hasPendingZcashTxForWallet(walletId))
       if (this.yieldToTxPause(routine) || signal.aborted) return 'skipped'
+      const isForegroundWallet = () =>
+        walletId === (this.foregroundWalletId || useWalletStore.getState().currentWalletId)
+      const refreshBalances = async () => {
+        if (this.yieldToTxPause(routine) || signal.aborted || !isForegroundWallet()) return
+        await backgroundZcashWalletRuntime
+          .refreshBalances(walletId, true, {
+            ...(routine ? { localOnly: true } : {}),
+            signal,
+            canApply: () => !signal.aborted && isForegroundWallet()
+          })
+          .catch(() => {})
+      }
       const syncResult = await backgroundZcashWalletRuntime.syncBlocks(
         () => signal.aborted || this.syncAbortFlags.get(syncKey) === true,
         walletId,
@@ -905,6 +917,7 @@ export class SyncScheduler {
           waitForTipAdvance: pendingOnChainTx || transaction,
           settlementHeight,
           signal,
+          refreshBalancesBeforeCompletion: refreshBalances,
           ...(routine ? { routine: true } : {}),
           ...(passive
             ? {
@@ -917,18 +930,8 @@ export class SyncScheduler {
       )
 
       if (syncResult.status === 'completed' || syncResult.status === 'partial') {
-        if (this.yieldToTxPause(routine) || signal.aborted) return syncResult.status
-        const { currentWalletId } = useWalletStore.getState()
-        const fgWalletId = this.foregroundWalletId || currentWalletId
-        if (walletId === fgWalletId) {
-          await backgroundZcashWalletRuntime
-            .refreshBalances(walletId, true, {
-              ...(routine ? { localOnly: true } : {}),
-              signal,
-              canApply: () => !signal.aborted
-            })
-            .catch(() => {})
-          if (this.yieldToTxPause(routine) || signal.aborted) return syncResult.status
+        if (syncResult.status === 'partial') await refreshBalances()
+        if (!this.yieldToTxPause(routine) && !signal.aborted && isForegroundWallet()) {
           await backgroundZcashWalletRuntime
             .refreshWalletTransactionHistoriesFromWasm(walletId, { signal, localOnly: routine })
             .catch(() => {})

@@ -33,6 +33,7 @@ import {
   loadWalletDb,
   hasWalletDb,
   getJournalManifest,
+  loadJournalScanRanges,
   clearJournalEntries,
   loadTransactions,
   deleteVotingState,
@@ -185,6 +186,7 @@ export type SyncBlocksOptions = {
   settlementHeight?: number | null
   maxDurationMs?: number
   routine?: boolean
+  refreshBalancesBeforeCompletion?: () => Promise<void>
 }
 
 /**
@@ -196,10 +198,6 @@ type WalletCredential =
   | { kind: 'seed'; seedPhrase: string }
   | { kind: 'hardware'; hw: HardwareWalletData }
 
-/**
- * Adaptive batch size: large gap → big batches for throughput,
- * small gap → small batches for responsiveness (event loop yields).
- */
 function formatEtaForLog(ms: number): string {
   const totalSeconds = Math.ceil(ms / 1000)
   if (totalSeconds < 60) return '<1min'
@@ -235,10 +233,56 @@ function isNearChainTip(scannedHeight: number, tipHeight: number): boolean {
   return tipHeight - scannedHeight <= WALLET_CONFIG.SYNC.SILENT_SYNC_THRESHOLD_BLOCKS
 }
 
-function getPartialSyncProgress(scannedHeight: number, baseHeight: number, tipHeight: number) {
+function getPartialSyncProgress(
+  scannedHeight: number,
+  baseHeight: number,
+  tipHeight: number,
+  additionalScannedBlocks = 0
+) {
+  if (tipHeight > 0 && scannedHeight >= tipHeight) return 99
   if (tipHeight <= baseHeight) return 0
-  const percent = Math.round(((scannedHeight - baseHeight) / (tipHeight - baseHeight)) * 100)
-  return Math.min(99, Math.max(0, percent))
+  const scannedBlocks = Math.max(0, scannedHeight - baseHeight) + additionalScannedBlocks
+  const percent = Math.round((scannedBlocks / (tipHeight - baseHeight)) * 100)
+  return Math.min(98, Math.max(0, percent))
+}
+
+function recordScannedRange(
+  ranges: Array<{ start: number; end: number }>,
+  start: number,
+  end: number
+): void {
+  if (!Number.isSafeInteger(start) || !Number.isSafeInteger(end) || start < 0 || end <= start) {
+    return
+  }
+  let first = 0
+  while (first < ranges.length && ranges[first].end < start) first++
+  let next = first
+  while (next < ranges.length && ranges[next].start <= end) {
+    start = Math.min(start, ranges[next].start)
+    end = Math.max(end, ranges[next].end)
+    next++
+  }
+  ranges.splice(first, next - first, { start, end })
+}
+
+function getScanBatchLimit(remaining: number): number {
+  const { SCAN_BATCH_MIN_BLOCKS, SCAN_BATCH_MAX_BLOCKS, SCAN_TARGET_BATCHES } = WALLET_CONFIG.SYNC
+  const batchCount = Math.max(
+    2,
+    Math.min(SCAN_TARGET_BATCHES, Math.floor(remaining / SCAN_BATCH_MIN_BLOCKS))
+  )
+  return Math.max(
+    SCAN_BATCH_MIN_BLOCKS,
+    Math.min(SCAN_BATCH_MAX_BLOCKS, Math.ceil(remaining / batchCount))
+  )
+}
+
+function getScanBatchSize(remaining: number, limit: number): number {
+  const minimum = WALLET_CONFIG.SYNC.SCAN_BATCH_MIN_BLOCKS
+  if (remaining <= 0) return minimum
+  if (remaining <= limit) return remaining
+  if (remaining - limit < minimum) return Math.max(minimum, Math.ceil(remaining / 2))
+  return limit
 }
 
 function isSpendabilityMetadataError(error: unknown): boolean {
@@ -1018,13 +1062,6 @@ export class BackgroundZcashWalletRuntime {
       )
     }
     return { fullyScanned, chainTip, summary, dirty, networkTipError: entry.networkTipError }
-  }
-
-  private mergeWasmScannedHeight(previousHeight: number, wasmHeight: number): number {
-    if (wasmHeight > 0) {
-      return Math.max(previousHeight, wasmHeight)
-    }
-    return previousHeight
   }
 
   private cancelActiveRestore(walletId?: string, allWallets = false): void {
@@ -4441,7 +4478,6 @@ export class BackgroundZcashWalletRuntime {
 
   /**
    * Synchronize blockchain data by downloading and processing new blocks.
-   * Does NOT update balances - call refreshBalances() after sync completes.
    * Broadcasts progress via chrome.runtime.sendMessage so popup can update UI.
    * Should only be called from background service worker context.
    * @param isAborted - optional callback that returns true if sync should be cancelled
@@ -4521,6 +4557,15 @@ export class BackgroundZcashWalletRuntime {
     }
 
     const currentSyncState = this.accountDataStore.getWalletSyncState(syncNetwork, syncWalletId)
+    const publishSyncFailure = (reason: SyncReason) => {
+      const { syncProgress } = this.accountDataStore.getWalletSyncState(syncNetwork, syncWalletId)
+      this.updateSyncProgressForWallet(syncWalletId, {
+        isSyncing: false,
+        syncProgress,
+        etaMs: null,
+        syncReason: reason
+      })
+    }
     const startedWithSyncedBalance =
       currentSyncState.latestHeight > 0 &&
       currentSyncState.currentHeight >= currentSyncState.latestHeight
@@ -4606,7 +4651,7 @@ export class BackgroundZcashWalletRuntime {
         setSyncState({ isSyncing: false, etaMs: null })
         this.updateSyncProgressForWallet(syncWalletId, {
           isSyncing: false,
-          syncProgress: 0,
+          syncProgress: currentSyncState.syncProgress,
           etaMs: null
         })
         return { status: 'aborted' }
@@ -4623,6 +4668,16 @@ export class BackgroundZcashWalletRuntime {
         })
         if (isAborted?.() || options?.signal?.aborted) return abortBeforeScan()
         if (wasmProgress.networkTipError) throw wasmProgress.networkTipError
+        if (
+          !recoveredJournal &&
+          !wasmProgress.summary &&
+          !wasmProgress.dirty &&
+          currentSyncState.currentHeight > 0 &&
+          currentSyncState.syncProgress > 0
+        ) {
+          publishSyncFailure('sync_stall')
+          return { status: 'partial', reason: 'sync_stall' }
+        }
         latestHeight = wasmProgress.chainTip
         hasCleanScanSummary = !!wasmProgress.summary && !wasmProgress.dirty
         if (!recoveredJournal) fullyScannedHeight = wasmProgress.fullyScanned
@@ -4637,19 +4692,8 @@ export class BackgroundZcashWalletRuntime {
       } catch (e) {
         if (isAborted?.() || options?.signal?.aborted) return abortBeforeScan()
         logger.warn('Failed to fetch latest height', syncWalletId, syncAccountId, e)
-        this.updateSyncProgressForWallet(syncWalletId, {
-          isSyncing: false,
-          syncProgress: 0,
-          etaMs: null
-        })
-        setSyncState({ isSyncing: false })
         await syncJobStore.markFailed(syncWalletId, syncNetwork).catch(() => {})
-        this.updateSyncProgressForWallet(syncWalletId, {
-          isSyncing: false,
-          syncProgress: 0,
-          etaMs: null,
-          syncReason: 'network_error'
-        })
+        publishSyncFailure('network_error')
         return {
           status: 'failed',
           error: String(e),
@@ -4658,11 +4702,32 @@ export class BackgroundZcashWalletRuntime {
       }
 
       const syncThreshold = WALLET_CONFIG.SYNC.SILENT_SYNC_THRESHOLD_BLOCKS
+      const birthdayBase = Math.max(0, birthdayHeight - 1)
+      const hasPreviousProgress =
+        currentSyncState.currentHeight > 0 && currentSyncState.syncProgress < 100
+      const resolveProgressBase = (scanBase: number) => {
+        const previousBase = currentSyncState.progressBaseHeight
+        return hasPreviousProgress &&
+          previousBase !== undefined &&
+          previousBase >= birthdayBase &&
+          previousBase <= scanBase
+          ? previousBase
+          : scanBase
+      }
+      let replayProgressBase: number | undefined
+      const journaledScanRanges: Array<{ start: number; end: number }> = []
+      const scannedBeyondHeight = (height: number, tip = latestHeight) =>
+        journaledScanRanges.reduce(
+          (count, range) =>
+            count + Math.max(0, Math.min(range.end, tip + 1) - Math.max(range.start, height + 1)),
+          0
+        )
       const finishAborted = async (preserveCheckpoint = false): Promise<SyncOutcome> => {
         setSyncState({ isSyncing: false, etaMs: null })
+        const { syncProgress } = this.accountDataStore.getWalletSyncState(syncNetwork, syncWalletId)
         this.updateSyncProgressForWallet(syncWalletId, {
           isSyncing: false,
-          syncProgress: preserveCheckpoint ? currentSyncState.syncProgress : 0,
+          syncProgress,
           etaMs: null
         })
         if (preserveCheckpoint) {
@@ -4778,9 +4843,34 @@ export class BackgroundZcashWalletRuntime {
                 return finishAborted()
               }
               if (!isNearChainTip(fullyScannedHeight, latestHeight)) {
+                const scanBase = Math.max(fullyScannedHeight, birthdayBase)
+                const progressBase = resolveProgressBase(scanBase)
+                const ranges = await loadJournalScanRanges(
+                  syncNetwork,
+                  syncWalletId,
+                  journalManifest.baseSnapshotSeq ?? 0,
+                  journalManifest.nextSeq
+                ).catch(() => [])
+                if (isCancelled()) return finishAborted()
+                for (const { start, end } of ranges)
+                  recordScannedRange(journaledScanRanges, start, end)
+                const syncProgress = Math.min(
+                  98,
+                  Math.max(
+                    hasPreviousProgress ? currentSyncState.syncProgress : 0,
+                    getPartialSyncProgress(
+                      scanBase,
+                      progressBase,
+                      latestHeight,
+                      scannedBeyondHeight(scanBase, latestHeight)
+                    )
+                  )
+                )
+                replayProgressBase = progressBase
+                setSyncState({ progressBaseHeight: progressBase })
                 this.updateSyncProgressForWallet(syncWalletId, {
                   isSyncing: true,
-                  syncProgress: currentSyncState.syncProgress,
+                  syncProgress,
                   currentHeight: fullyScannedHeight,
                   latestHeight,
                   etaMs: null
@@ -4809,6 +4899,8 @@ export class BackgroundZcashWalletRuntime {
               if (isCancelled()) {
                 return finishAborted()
               }
+              journaledScanRanges.length = 0
+              replayProgressBase = undefined
               const replayMessage =
                 replayErr instanceof Error ? replayErr.message : String(replayErr)
               if (replayMessage.includes('Sync aborted')) {
@@ -4842,14 +4934,9 @@ export class BackgroundZcashWalletRuntime {
       }
 
       if (!Number.isSafeInteger(latestHeight) || latestHeight <= 0) {
-        setSyncState({ isSyncing: false })
-        this.updateSyncProgressForWallet(syncWalletId, {
-          isSyncing: false,
-          syncProgress: 0,
-          etaMs: null
-        })
         await syncJobStore.markFailed(syncWalletId, syncNetwork).catch(() => {})
-        return { status: 'failed', error: 'invalid chain height' }
+        publishSyncFailure('network_error')
+        return { status: 'failed', error: 'invalid chain height', reason: 'network_error' }
       }
 
       // Every journal needs a persisted account/chain-state anchor, even when
@@ -4937,15 +5024,6 @@ export class BackgroundZcashWalletRuntime {
             syncWalletId,
             syncAccountId
           )
-          setSyncState({ isSyncing: false, syncProgress: 100, lastSyncTime: now, etaMs: null })
-          this.updateSyncProgressForWallet(syncWalletId, {
-            isSyncing: false,
-            syncProgress: 100,
-            currentHeight: fullyScannedHeight,
-            latestHeight,
-            etaMs: null,
-            syncReason: null
-          })
           if (lastPersistedHeight === undefined) {
             await syncJobStore.upsert(syncWalletId, syncNetwork, {
               status: 'completed',
@@ -4960,6 +5038,16 @@ export class BackgroundZcashWalletRuntime {
               latestHeight
             )
           }
+          await options?.refreshBalancesBeforeCompletion?.()
+          setSyncState({ lastSyncTime: now })
+          this.updateSyncProgressForWallet(syncWalletId, {
+            isSyncing: false,
+            syncProgress: 100,
+            currentHeight: fullyScannedHeight,
+            latestHeight,
+            etaMs: null,
+            syncReason: null
+          })
           this.automaticResyncAttemptedWalletIds.delete(syncWalletId)
           return { status: 'completed' }
         }
@@ -4981,20 +5069,20 @@ export class BackgroundZcashWalletRuntime {
             latestHeight - fullyScannedHeight <=
               WALLET_CONFIG.SYNC.BACKGROUND_SILENT_SYNC_MAX_BLOCKS))
       const syncTargetHeight = latestHeight
-      const initialHeight = fullyScannedHeight || birthdayHeight
-      const syncBase = Math.max(fullyScannedHeight, birthdayHeight)
-      const totalRange = latestHeight - syncBase
-      const hasPreviousProgress =
-        currentSyncState.currentHeight > 0 &&
-        currentSyncState.currentHeight < currentSyncState.latestHeight
-      const previousBase = currentSyncState.progressBaseHeight ?? syncBase
-      const progressBase =
-        hasPreviousProgress && previousBase >= birthdayHeight && previousBase <= syncBase
-          ? previousBase
-          : syncBase
-      const progressAt = (height: number, tip = latestHeight) =>
-        getPartialSyncProgress(height, progressBase, tip)
-      const initialProgress = progressAt(initialHeight)
+      const syncBase = Math.max(fullyScannedHeight, birthdayBase)
+      const totalRange = Math.max(0, latestHeight - syncBase)
+      const scanBatchLimit = getScanBatchLimit(totalRange)
+      const isSmallRoutineSync =
+        options?.routine === true && totalRange <= WALLET_CONFIG.SYNC.SCAN_BATCH_MIN_BLOCKS
+      const progressBase = replayProgressBase ?? resolveProgressBase(syncBase)
+      const progressAt = (height: number, tip = latestHeight, includeJournaled = true) =>
+        getPartialSyncProgress(
+          height,
+          progressBase,
+          tip,
+          includeJournaled ? scannedBeyondHeight(Math.max(height, progressBase), tip) : 0
+        )
+      const initialProgress = progressAt(syncBase)
       const silentSyncProgress =
         hasPreviousProgress && currentSyncState.syncProgress > 0
           ? currentSyncState.syncProgress
@@ -5003,7 +5091,7 @@ export class BackgroundZcashWalletRuntime {
         this.updateSyncProgressForWallet(syncWalletId, {
           isSyncing: true,
           syncProgress: initialProgress,
-          currentHeight: initialHeight,
+          currentHeight: syncBase,
           latestHeight,
           etaMs: null
         })
@@ -5018,12 +5106,6 @@ export class BackgroundZcashWalletRuntime {
       const REFRESH_EVERY_N = WALLET_CONFIG.SYNC.SESSION_SETUP_REFRESH_EVERY_N_BATCHES
 
       const smallBatchSize = WALLET_CONFIG.SYNC.BATCH_MAX_BLOCKS
-      const batchSizeForRemaining = (remaining: number) =>
-        !options?.routine && options?.priority !== 'background' && remaining > smallBatchSize
-          ? WALLET_CONFIG.SYNC.HISTORICAL_BATCH_MAX_BLOCKS
-          : smallBatchSize
-      const batchSize = batchSizeForRemaining(latestHeight - fullyScannedHeight)
-      const isSmallSync = totalRange <= batchSize
       const showSyncUi = !isSilentSync
 
       if (isSilentSync) {
@@ -5046,7 +5128,7 @@ export class BackgroundZcashWalletRuntime {
       }
 
       setSyncState({
-        currentHeight: initialHeight,
+        currentHeight: syncBase,
         latestHeight,
         progressBaseHeight: progressBase,
         syncProgress: showSyncUi ? initialProgress : silentSyncProgress,
@@ -5056,7 +5138,7 @@ export class BackgroundZcashWalletRuntime {
         this.updateSyncProgressForWallet(syncWalletId, {
           isSyncing: true,
           syncProgress: initialProgress,
-          currentHeight: initialHeight,
+          currentHeight: syncBase,
           latestHeight,
           etaMs: null
         })
@@ -5076,7 +5158,7 @@ export class BackgroundZcashWalletRuntime {
       )
 
       logger.log(
-        `Serial sync: base=${syncBase} latest=${latestHeight} range=${totalRange} batchSize=${batchSize}${isCurrentWallet ? ' (current)' : ''}`,
+        `Serial sync: base=${syncBase} latest=${latestHeight} range=${totalRange} batchLimit=${scanBatchLimit}${isCurrentWallet ? ' (current)' : ''}`,
         syncWalletId,
         syncAccountId
       )
@@ -5084,8 +5166,8 @@ export class BackgroundZcashWalletRuntime {
       let hasMore = true
       let batchCount = 0
       let lastSnapshotHeight = fullyScannedHeight
-      let lastSummaryHeight = fullyScannedHeight || syncBase
-      let lastJournalRangeEnd = fullyScannedHeight || syncBase
+      let lastSummaryHeight = syncBase
+      let lastJournalRangeEnd = syncBase
       let aborted = false
       let interruptedBeforeCommit = false
       let hasScannedBatch = false
@@ -5103,8 +5185,27 @@ export class BackgroundZcashWalletRuntime {
       let historicElapsedMs = 0
       let historicDisplayScanned = 0
       let lastPersistTime = 0
-      let displayedScannedBlocks = Math.max(0, Math.min(initialHeight, latestHeight) - syncBase)
-      let lastDisplayHeight = Math.min(syncBase + displayedScannedBlocks, latestHeight)
+      let lastDisplayHeight = syncBase
+      const publishScanProgress = (etaMs?: number | null) => {
+        if (!showSyncUi) return
+        this.updateSyncProgressForWallet(syncWalletId, {
+          isSyncing: true,
+          syncProgress: progressAt(lastDisplayHeight),
+          currentHeight: lastDisplayHeight,
+          latestHeight,
+          etaMs
+        })
+      }
+      const observeScanProgress = (progress: {
+        fullyScanned: number
+        chainTip: number
+        dirty: boolean
+      }) => {
+        latestHeight = Math.max(latestHeight, progress.chainTip)
+        if (progress.dirty || progress.fullyScanned <= 0) return
+        lastSummaryHeight = Math.max(lastSummaryHeight, progress.fullyScanned)
+        lastDisplayHeight = Math.max(lastDisplayHeight, progress.fullyScanned)
+      }
       let lastStallKey = ''
       let stallCount = 0
       const REORG_STALL_MAX = WALLET_CONFIG.SYNC.REORG_STALL_MAX_ATTEMPTS
@@ -5184,17 +5285,11 @@ export class BackgroundZcashWalletRuntime {
         }
 
         const batchT0 = performance.now()
+        const previouslyScanned = lastDisplayHeight + scannedBeyondHeight(lastDisplayHeight)
         let batchResult: { rangeStart: number; rangeEnd: number; journalSize: number } | null = null
         try {
           setSyncState({ lastSyncTime: Date.now() })
-          if (showSyncUi) {
-            this.updateSyncProgressForWallet(syncWalletId, {
-              isSyncing: true,
-              syncProgress: progressAt(lastDisplayHeight),
-              currentHeight: lastDisplayHeight,
-              latestHeight
-            })
-          }
+          publishScanProgress()
           const preparingBatch = batchCount + 1
           // refresh=false reuses the one-time session setup; periodically force a
           // refresh to advance the chain tip and re-pull transparent UTXOs.
@@ -5202,7 +5297,10 @@ export class BackgroundZcashWalletRuntime {
           // below the live tip, so the tail is re-queued and scanned in-session.
           const refreshBatch =
             !sessionSetupDone || forceRefreshNext || batchesSinceRefresh >= REFRESH_EVERY_N
-          const prepareBatchSize = batchSizeForRemaining(latestHeight - lastSummaryHeight)
+          const prepareBatchSize = getScanBatchSize(
+            latestHeight - lastSummaryHeight,
+            scanBatchLimit
+          )
           forceRefreshNext = false
           lastPrepareWasRefresh = refreshBatch
           logSyncBatch(
@@ -5217,7 +5315,7 @@ export class BackgroundZcashWalletRuntime {
             budgetExhausted = true
             break
           }
-          routineBatchDispatched = options?.routine === true
+          routineBatchDispatched = isSmallRoutineSync
           const preparedBatch = await core.prepareSyncBatchWithJournal(
             prepareBatchSize,
             syncNetwork,
@@ -5238,6 +5336,7 @@ export class BackgroundZcashWalletRuntime {
           }
           if (preparedBatch === 'rewound' || preparedBatch === 'checkpoint-required') {
             hasScannedBatch = false
+            journaledScanRanges.length = 0
             setLastPersistedHeight()
             this.clearWalletSummaryCache(syncWalletId)
             try {
@@ -5285,6 +5384,11 @@ export class BackgroundZcashWalletRuntime {
             batchCount++
             hasScannedBatch = true
             journalAccumulatedBytes += batchResult.journalSize || 0
+            recordScannedRange(journaledScanRanges, batchResult.rangeStart, batchResult.rangeEnd)
+            lastJournalRangeEnd = Math.max(
+              lastJournalRangeEnd,
+              Math.min(batchResult.rangeEnd - 1, latestHeight)
+            )
           }
           if (isAborted?.()) {
             logger.log('Sync aborted after batch prepare', syncWalletId, syncAccountId)
@@ -5462,14 +5566,7 @@ export class BackgroundZcashWalletRuntime {
             throw batchErr
           }
           setSyncState({ lastSyncTime: Date.now() })
-          if (showSyncUi) {
-            this.updateSyncProgressForWallet(syncWalletId, {
-              isSyncing: true,
-              syncProgress: progressAt(lastDisplayHeight),
-              currentHeight: lastDisplayHeight,
-              latestHeight
-            })
-          }
+          publishScanProgress()
           await waitForDelayOrAbort(3000, options?.signal)
           continue
         }
@@ -5478,18 +5575,21 @@ export class BackgroundZcashWalletRuntime {
           const wasmProgress = await this.readSyncProgressFromWasm(syncWalletId, core, {
             forSyncDecision: true
           })
-          lastSummaryHeight = this.mergeWasmScannedHeight(
-            lastSummaryHeight,
-            wasmProgress.fullyScanned
-          )
-          latestHeight = Math.max(latestHeight, wasmProgress.chainTip)
-          lastDisplayHeight = Math.max(
-            syncBase,
-            Math.min(lastSummaryHeight, latestHeight, lastDisplayHeight)
-          )
+          observeScanProgress(wasmProgress)
+          publishScanProgress()
           const noRangeSummary = wasmProgress.summary
 
           if (options?.routine) {
+            if (
+              !isSmallRoutineSync &&
+              !wasmProgress.dirty &&
+              wasmProgress.fullyScanned < wasmProgress.chainTip &&
+              !lastPrepareWasRefresh
+            ) {
+              forceRefreshNext = true
+              hasMore = true
+              continue
+            }
             budgetExhausted = wasmProgress.dirty || wasmProgress.fullyScanned < syncTargetHeight
             break
           }
@@ -5535,11 +5635,8 @@ export class BackgroundZcashWalletRuntime {
                     forSyncDecision: true
                   })
                   settlementSummary = afterSettlement.summary
-                  lastSummaryHeight = this.mergeWasmScannedHeight(
-                    lastSummaryHeight,
-                    afterSettlement.fullyScanned
-                  )
-                  latestHeight = Math.max(latestHeight, afterSettlement.chainTip)
+                  observeScanProgress(afterSettlement)
+                  publishScanProgress(null)
                   pendingRemaining = this.summaryHasPendingBalance(settlementSummary)
                   if (!pendingRemaining) break
                   if (attempt + 1 < settlementMaxAttempts && !backgroundBudgetReached()) {
@@ -5562,16 +5659,6 @@ export class BackgroundZcashWalletRuntime {
               }
             }
 
-            if (aborted) break
-            if (totalRange > batchSize) {
-              setSyncState({ syncProgress: 99, currentHeight: lastDisplayHeight })
-              this.updateSyncProgressForWallet(syncWalletId, {
-                isSyncing: true,
-                syncProgress: 99,
-                currentHeight: lastDisplayHeight,
-                latestHeight
-              })
-            }
             break
           }
 
@@ -5618,7 +5705,9 @@ export class BackgroundZcashWalletRuntime {
             let fallbackProcessed = false
             try {
               fallbackProcessed = await withTimeout(
-                core.syncNextBatch(smallBatchSize),
+                core.syncNextBatch(
+                  getScanBatchSize(wasmProgress.chainTip - lastSummaryHeight, scanBatchLimit)
+                ),
                 WALLET_CONFIG.SYNC.FALLBACK_SYNC_TIMEOUT_MS,
                 'syncNextBatch fallback'
               )
@@ -5650,15 +5739,8 @@ export class BackgroundZcashWalletRuntime {
             const afterFallback = await this.readSyncProgressFromWasm(syncWalletId, core, {
               forSyncDecision: true
             })
-            lastSummaryHeight = this.mergeWasmScannedHeight(
-              lastSummaryHeight,
-              afterFallback.fullyScanned
-            )
-            latestHeight = Math.max(latestHeight, afterFallback.chainTip)
-            lastDisplayHeight = Math.max(
-              syncBase,
-              Math.min(lastSummaryHeight, latestHeight, lastDisplayHeight)
-            )
+            observeScanProgress(afterFallback)
+            publishScanProgress()
 
             if (!afterFallback.dirty && afterFallback.fullyScanned >= syncTargetHeight) {
               break
@@ -5669,21 +5751,9 @@ export class BackgroundZcashWalletRuntime {
             }
           }
 
-          if (aborted) break
-
-          if (totalRange > batchSize) {
-            setSyncState({ syncProgress: 99, currentHeight: lastDisplayHeight })
-            this.updateSyncProgressForWallet(syncWalletId, {
-              isSyncing: true,
-              syncProgress: 99,
-              currentHeight: lastDisplayHeight,
-              latestHeight
-            })
-          }
           break
         }
 
-        const previousDisplayHeight = lastDisplayHeight
         const batchMs = performance.now() - batchT0
 
         let verifiedBatchHeight: number | undefined
@@ -5692,89 +5762,45 @@ export class BackgroundZcashWalletRuntime {
             forSyncDecision: true,
             knownTip: latestHeight
           })
-          lastSummaryHeight = this.mergeWasmScannedHeight(
-            lastSummaryHeight,
-            postBatchWasm.fullyScanned
-          )
-          if (!postBatchWasm.dirty)
+          observeScanProgress(postBatchWasm)
+          if (!postBatchWasm.dirty) {
             verifiedBatchHeight = postBatchWasm.summary?.fully_scanned_height
-          latestHeight = Math.max(latestHeight, postBatchWasm.chainTip)
+          }
         } catch {
-          /* keep journal-derived heights */
+          /* keep the last verified height */
         }
 
-        if (batchResult?.rangeEnd) {
-          lastJournalRangeEnd = Math.max(
-            lastJournalRangeEnd,
-            Math.min(batchResult.rangeEnd, latestHeight)
-          )
-        }
-
-        const batchRangeBlocks = Math.max(
-          0,
-          Math.min(batchResult!.rangeEnd, latestHeight) -
-            Math.max(batchResult!.rangeStart, syncBase)
-        )
-        displayedScannedBlocks = Math.min(totalRange, displayedScannedBlocks + batchRangeBlocks)
-        lastDisplayHeight = Math.max(
-          lastDisplayHeight,
-          Math.min(syncBase + displayedScannedBlocks, latestHeight, lastJournalRangeEnd)
-        )
-        const displayDelta = Math.max(0, lastDisplayHeight - previousDisplayHeight)
+        const scannedBeyond = scannedBeyondHeight(lastDisplayHeight)
+        const displayDelta = Math.max(0, lastDisplayHeight + scannedBeyond - previouslyScanned)
 
         if (displayDelta > 0 && batchMs >= MIN_BATCH_MS_FOR_ETA) {
           historicElapsedMs += batchMs
           historicDisplayScanned += displayDelta
         }
 
-        const actualProgress = totalRange > 0 ? progressAt(lastDisplayHeight) : 100
-        const estimatedHeight = lastDisplayHeight
         let etaMs: number | null = null
         if (hasMore && historicDisplayScanned > 0 && batchCount >= 2) {
           const blocksPerMs = historicDisplayScanned / historicElapsedMs
           etaMs =
             blocksPerMs > 0
-              ? Math.round(Math.max(0, latestHeight - lastDisplayHeight) / blocksPerMs)
+              ? Math.round(
+                  Math.max(0, latestHeight - lastDisplayHeight - scannedBeyond) / blocksPerMs
+                )
               : null
         }
         const etaDisplay = etaMs != null ? formatEtaForLog(etaMs) : '—'
         const batchSec = (batchMs / 1000).toFixed(1)
 
-        const logProgress = isSmallSync
-          ? hasMore
-            ? '—'
-            : '100'
-          : hasMore
-            ? String(actualProgress)
-            : '100'
         logSyncBatch(
           syncLogPrefix,
-          `batch ${batchCount} | ${logProgress}% | ~block ${estimatedHeight.toLocaleString()} / ${latestHeight.toLocaleString()} | ${batchSec}s | ETA ${etaDisplay}`
+          `batch ${batchCount} | ${progressAt(lastDisplayHeight)}% | block ${lastDisplayHeight.toLocaleString()} / ${latestHeight.toLocaleString()} | ${batchSec}s | ETA ${etaDisplay}`
         )
 
         if (showSyncUi) {
-          const uiProgress = hasMore ? actualProgress : 99
-          const progressPatch: {
-            currentHeight: number
-            syncProgress: number
-            etaMs?: number
-          } = {
-            currentHeight: estimatedHeight,
-            syncProgress: uiProgress
-          }
-          if (etaMs != null) progressPatch.etaMs = etaMs
-          setSyncState(progressPatch)
-
-          this.updateSyncProgressForWallet(syncWalletId, {
-            isSyncing: true,
-            syncProgress: uiProgress,
-            currentHeight: estimatedHeight,
-            latestHeight,
-            ...(etaMs != null && { etaMs })
-          })
+          publishScanProgress(lastDisplayHeight >= latestHeight ? null : etaMs)
         } else if (isSilentSync) {
           setSyncState({
-            currentHeight: estimatedHeight,
+            currentHeight: lastDisplayHeight,
             latestHeight,
             syncProgress: silentSyncProgress,
             isSyncing: false
@@ -5900,7 +5926,9 @@ export class BackgroundZcashWalletRuntime {
           .catch(() => {})
         this.updateSyncProgressForWallet(syncWalletId, {
           isSyncing: false,
-          syncProgress: isSilentSync ? silentSyncProgress : progressAt(checkpointHeight),
+          syncProgress: isSilentSync
+            ? silentSyncProgress
+            : progressAt(checkpointHeight, latestHeight, persistedOnAbort),
           currentHeight: checkpointHeight,
           latestHeight,
           etaMs: null
@@ -5918,32 +5946,30 @@ export class BackgroundZcashWalletRuntime {
         finalWasmProgress = await this.readSyncProgressFromWasm(syncWalletId, core, {
           forSyncDecision: true
         })
-        lastSummaryHeight = this.mergeWasmScannedHeight(
-          lastSummaryHeight,
-          finalWasmProgress.fullyScanned
-        )
         latestHeight = Math.max(latestHeight, finalWasmProgress.chainTip)
       } catch {
         /* use loop values */
       }
 
-      const finalHeight = finalWasmProgress?.fullyScanned ?? lastSummaryHeight
-      const finalTargetHeight = finalWasmProgress?.chainTip ?? latestHeight
       const dirtyAtEnd = finalWasmProgress?.dirty === true
+      const finalScannedHeight =
+        !dirtyAtEnd && finalWasmProgress?.summary ? finalWasmProgress.fullyScanned : 0
+      const finalHeight = finalScannedHeight > 0 ? finalScannedHeight : lastDisplayHeight
+      const finalTargetHeight = latestHeight
       // New blocks observed during finalization belong to the next incremental sync.
       // A rewind or failed journal flush still leaves this job partial.
       const isActuallyComplete =
-        finalWasmProgress !== null &&
-        !dirtyAtEnd &&
-        !snapshotFailed &&
-        !flushFailed &&
-        finalHeight >= syncTargetHeight
+        finalScannedHeight > 0 && !snapshotFailed && !flushFailed && finalHeight >= syncTargetHeight
 
       if (!isActuallyComplete) {
         const partialHeight = Math.max(finalHeight, syncBase)
         const partialProgress = isSilentSync
           ? silentSyncProgress
-          : progressAt(partialHeight, finalTargetHeight)
+          : progressAt(
+              partialHeight,
+              finalTargetHeight,
+              !dirtyAtEnd && !snapshotFailed && !flushFailed
+            )
         // Wallet was invalidated by an external tx catch-up (markDirty);
         // this is not a real stall - the next foreground sync will recover
         // automatically. Avoid surfacing "Sync paused" to the user.
@@ -6020,6 +6046,8 @@ export class BackgroundZcashWalletRuntime {
         }
       }
 
+      lastDisplayHeight = finalHeight
+      publishScanProgress(null)
       const pendingZcashTxAtEnd = await hasPendingZcashTxForWallet(syncWalletId!)
       const pendingJournalAtEnd = await this.hasPendingJournal(syncWalletId)
       let summaryPendingAtEnd = false
@@ -6092,14 +6120,18 @@ export class BackgroundZcashWalletRuntime {
         shouldKeepJobInterrupted || summaryPendingAtEnd || pendingSettlementUnresolved
           ? 'partial'
           : 'completed'
-      const finalProgress = outcomeStatus === 'completed' ? 100 : 99
+      if (outcomeStatus === 'completed') await options?.refreshBalancesBeforeCompletion?.()
+      const finalProgress =
+        outcomeStatus === 'completed' && finalHeight >= finalTargetHeight
+          ? 100
+          : progressAt(finalHeight, finalTargetHeight)
 
       logSyncDone(
         syncLogPrefix,
         `${outcomeStatus.toUpperCase()} 0%→${finalProgress}% in ${totalMin}min (${totalSec}s) | ${batchCount} batches | scanned ${finalHeight}/${finalTargetHeight}`
       )
       logger.info(
-        `Sync ${outcomeStatus}, will refresh account balances (took ${totalMin}min / ${totalSec}s, ${batchCount} batches, scanned ${finalHeight}/${finalTargetHeight})`,
+        `Sync ${outcomeStatus} (took ${totalMin}min / ${totalSec}s, ${batchCount} batches, scanned ${finalHeight}/${finalTargetHeight})`,
         syncWalletId,
         syncAccountId
       )
@@ -6131,11 +6163,7 @@ export class BackgroundZcashWalletRuntime {
         } catch {}
       }
       await syncJobStore.markFailed(syncWalletId, syncNetwork).catch(() => {})
-      this.updateSyncProgressForWallet(syncWalletId, {
-        isSyncing: false,
-        syncProgress: 0,
-        syncReason: partialReason ?? 'network_error'
-      })
+      publishSyncFailure(partialReason ?? 'network_error')
       return {
         status: 'failed',
         error: e instanceof Error ? e.message : String(e),

@@ -1345,6 +1345,40 @@ export async function appendJournalEntry(
   })
 }
 
+export async function loadJournalScanRanges(
+  network: string,
+  walletId: string,
+  fromSeq: number,
+  toSeq: number
+): Promise<Array<{ start: number; end: number }>> {
+  const db = await getConnection()
+  const walletKey = journalWalletKey(network, walletId)
+  const range = IDBKeyRange.bound([walletKey, fromSeq], [walletKey, toSeq], false, true)
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction(JOURNAL_STORE_NAME, 'readonly')
+    const request = tx.objectStore(JOURNAL_STORE_NAME).openCursor(range)
+    const ranges: Array<{ start: number; end: number }> = []
+    request.onsuccess = () => {
+      const cursor = request.result
+      if (!cursor) return
+      const { seq, rangeStart, rangeEnd, data } = cursor.value as JournalEntry
+      if (seq !== fromSeq + ranges.length || !(data instanceof Uint8Array) || data.length < 8) {
+        tx.abort()
+        return
+      }
+      const header = new DataView(data.buffer, data.byteOffset, data.byteLength)
+      if (header.getUint32(0, true) !== rangeStart || header.getUint32(4, true) !== rangeEnd) {
+        tx.abort()
+        return
+      }
+      ranges.push({ start: rangeStart, end: rangeEnd })
+      cursor.continue()
+    }
+    tx.oncomplete = () => resolve(ranges.length === toSeq - fromSeq ? ranges : [])
+    tx.onabort = () => reject(tx.error ?? new Error('Sync journal range read aborted'))
+  })
+}
+
 export async function loadJournalPage(
   network: string,
   walletId: string,

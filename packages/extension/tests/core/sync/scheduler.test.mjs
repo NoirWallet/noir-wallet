@@ -618,6 +618,10 @@ test('a pause during balance refresh prevents later history I/O', async () => {
   let historyRefreshes = 0
   const scheduler = createPauseScheduler({
     runtime: {
+      syncBlocks: async (_isAborted, _walletId, _accountId, options) => {
+        await options.refreshBalancesBeforeCompletion()
+        return { status: 'completed' }
+      },
       refreshBalances: async () => {
         started.resolve()
         await done.promise

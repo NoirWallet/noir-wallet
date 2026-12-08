@@ -87,7 +87,9 @@ export const WALLET_CONFIG = {
    */
   SYNC: {
     BATCH_MAX_BLOCKS: 100,
-    HISTORICAL_BATCH_MAX_BLOCKS: 5000,
+    SCAN_BATCH_MIN_BLOCKS: 50,
+    SCAN_BATCH_MAX_BLOCKS: 5000,
+    SCAN_TARGET_BATCHES: 10,
     /** Per catch-up session the subtree-root / chain-tip / transparent-UTXO setup
      *  runs once (sync_session_setup), saving ~3.9s of network round-trips per
      *  batch. We still re-run it every N batches so a long-running session keeps
