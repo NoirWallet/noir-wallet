@@ -388,6 +388,7 @@ export class SyncScheduler {
     )
       return false
 
+    this.cancelledPreflightWalletIds.delete(currentWalletId)
     this.foregroundWalletId = currentWalletId
     this.pendingPassiveRun = {
       reason: 'routine',

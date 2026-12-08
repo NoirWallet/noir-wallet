@@ -2649,7 +2649,12 @@ let routineTip: { key: string; height: number; observedAt: number } | undefined
 async function requestPeriodicBalanceSync(
   homeSignal?: AbortSignal
 ): Promise<'scheduled' | 'idle' | 'skipped' | 'probe-failed'> {
-  if (homeSignal?.aborted || syncScheduler.isRunning() || syncScheduler.isTxPaused())
+  if (
+    walletLockCleanupPending ||
+    homeSignal?.aborted ||
+    syncScheduler.isRunning() ||
+    syncScheduler.isTxPaused()
+  )
     return 'skipped'
   await Promise.all([rehydrateWalletStore(), waitForAccountDataHydration()])
   const { currentWalletId, currentNetwork, currentAccountId } = useWalletStore.getState()
@@ -2667,6 +2672,7 @@ async function requestPeriodicBalanceSync(
     const state = useWalletStore.getState()
     const account = state.getAccount(currentWalletId, currentAccount.id)
     return (
+      !walletLockCleanupPending &&
       !homeSignal?.aborted &&
       !syncScheduler.isRunning() &&
       !syncScheduler.isTxPaused() &&

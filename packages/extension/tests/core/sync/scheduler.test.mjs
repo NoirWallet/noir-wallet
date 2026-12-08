@@ -368,7 +368,10 @@ function createPauseScheduler(overrides = {}) {
     '@/lib/logger': {
       logger: { log: noop, warn: noop, error: noop, getWalletLabel: id => id }
     },
-    '@/lib/indexed-db': { getWalletPersistenceQuarantine: async () => null },
+    '@/lib/indexed-db': {
+      getWalletPersistenceQuarantine: async () => null,
+      hasWalletDb: overrides.hasWalletDb ?? (async () => false)
+    },
     '@/lib/sync-abort': {
       clearSyncAbort: overrides.clearSyncAbort ?? (async () => {}),
       signalSyncAbort: overrides.signalSyncAbort ?? (async () => {})
@@ -397,6 +400,53 @@ function createPauseScheduler(overrides = {}) {
     '@/lib/errors': { isRpcEndpointError: overrides.isRpcEndpointError ?? (() => false) }
   })
 }
+
+test('the next periodic scan can use the wallet snapshot after locking cancels an active scan', async () => {
+  const foregroundStarted = deferred()
+  const foregroundStopped = deferred()
+  const scans = []
+  let sessionActive = true
+  const scheduler = createPauseScheduler({
+    hasUnlockSession: async () => sessionActive,
+    hasWalletDb: async () => true,
+    runtime: {
+      isLocked: () => !sessionActive,
+      syncBlocks: async (isAborted, walletId, accountId, { signal, priority }) => {
+        scans.push({ walletId, accountId, priority, sessionActive })
+        if (priority === 'background') {
+          return { status: isAborted() ? 'aborted' : 'completed' }
+        }
+        foregroundStarted.resolve(signal)
+        await foregroundStopped.promise
+        return { status: isAborted() ? 'aborted' : 'completed' }
+      }
+    }
+  })
+
+  scheduler.onRequestSync()
+  const foregroundSignal = await foregroundStarted.promise
+  sessionActive = false
+  scheduler.pauseForTx()
+  try {
+    scheduler.abortSync()
+    assert.equal(foregroundSignal.aborted, true)
+    assert.equal(scheduler.requestPassiveSync(), false)
+  } finally {
+    foregroundStopped.resolve()
+    assert.equal(await scheduler.waitForActiveSyncIdle(1000), true)
+    scheduler.resumeAfterTx()
+  }
+
+  const outcomes = []
+  scheduler.onPassiveSyncOutcome = status => outcomes.push(status)
+  assert.equal(scheduler.requestPassiveSync(), true)
+  assert.equal(await scheduler.waitForActiveSyncIdle(1000), true)
+  assert.deepEqual(scans, [
+    { walletId: 'wallet', accountId: 'account', priority: 'foreground', sessionActive: true },
+    { walletId: 'wallet', accountId: 'account', priority: 'background', sessionActive: false }
+  ])
+  assert.deepEqual(outcomes, ['completed'])
+})
 
 test('a recovery checkpoint blocks transactions only for its own wallet', async () => {
   const { scheduler } = createSchedulerHarness()
