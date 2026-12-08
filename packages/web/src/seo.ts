@@ -58,8 +58,8 @@ export const FEEDBACK_REWARDS: SeoPage = {
   path: '/feedback-rewards',
   title: 'Community Feedback Rewards · Noir Wallet',
   description:
-    'Use Noir Wallet and report the bugs and rough edges you find. Every valid report earns points, and each round’s top three win ZEC.',
-  heading: 'Report What You Find. Earn ZEC.',
+    'Report bugs, share ideas, and help shape the future of private finance with Noir Wallet. Earn points and compete for ZEC rewards.',
+  heading: 'Make Noir Better. Earn ZEC.',
   // Nothing links here until the first round is scheduled (FIRST_ROUND_START)
   listed: false
 }
