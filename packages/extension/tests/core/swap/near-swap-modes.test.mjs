@@ -959,6 +959,12 @@ test('lists Shield NEAR nep141 assets from confidential balances when the chain 
       listed.find(item => item.managed.protocolAssetId === 'nep141:token.near')?.asset.balance
         .confidentialRaw
     ).toBe('42')
+    const destinations = listShieldFundingAssets({ ...model, chains: [] }, [], tokens, 'mainnet', {
+      confidentialDestination: true
+    })
+    expect(destinations.map(item => item.managed.protocolAssetId)).toEqual(
+      listed.map(item => item.managed.protocolAssetId)
+    )
   } finally {
     globalThis.__ENABLED_CHAIN_FEATURE_FLAGS__ = previous
   }

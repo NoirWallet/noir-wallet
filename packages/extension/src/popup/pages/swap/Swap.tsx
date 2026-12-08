@@ -109,7 +109,6 @@ import {
   openHardwareSignTab,
   openMultichainHardwareSignTab
 } from '@/lib/hardware-tab'
-import type { HardwareSignSurface } from '@/lib/hardware/sign-launcher'
 import { isSidePanelSurface } from '@/lib/extension-display-mode'
 import { ANALYTICS_EVENTS, PAGE_IDS, sendAnalyticsEvent, type TrackOptions } from '@/lib/analytics'
 import {
@@ -626,12 +625,9 @@ function SwapWorkflow({ crossChainSend }: { crossChainSend?: CrossChainSendOptio
   )
   const isHardwareWallet =
     storageV2Account?.walletSource.kind === 'hardware' || legacyHardwareWallet
-  const isLedgerWallet =
-    storageV2Account?.walletSource.kind === 'hardware' &&
-    storageV2Account.walletSource.hardware.vendor === 'ledger'
   const useSharedSwapPair =
     ordinarySwapRequested &&
-    !(isLedgerWallet && shieldNativeZecSwap) &&
+    !shieldNativeZecSwap &&
     !searchParams.has('assetId') &&
     !requestedSourceAssetId &&
     !requestedDestinationAssetId
@@ -1178,12 +1174,11 @@ function SwapWorkflow({ crossChainSend }: { crossChainSend?: CrossChainSendOptio
             nativeIntentsManagedAssets,
             nativeIntentsCatalog,
             currentNetwork,
-            { zcashOnly: isLedgerWallet }
+            { confidentialDestination: true }
           )
         : [],
     [
       shieldNativeZecSwap,
-      isLedgerWallet,
       portfolio,
       nativeIntentsManagedAssets,
       nativeIntentsCatalog,
@@ -2549,69 +2544,35 @@ function SwapWorkflow({ crossChainSend }: { crossChainSend?: CrossChainSendOptio
       nativeConfidentialDestinationTokens.length === 0
     )
       return
-    const current =
-      swap.tokenOut &&
-      resolveNativeZecIntentsDestination(
-        swap.tokenOut,
-        portfolio,
-        currentNetwork,
-        nativeIntentsManagedAssets,
-        nativeIntentsCatalog,
-        nativeConfidentialDestinations
-      )
-    const preferredDestinationId = isLedgerWallet
-      ? nativeConfidentialDestinationTokens[0]?.assetId
-      : (requestedDestinationAssetId ?? activeSharedPair?.tokenOutId)
-    const saved = findSavedSwapToken(nativeConfidentialDestinationTokens, preferredDestinationId)
-    if (
-      initializedNativeDestinationScope.current !== swapPreferenceScope &&
-      !saved &&
-      !nativeIntentsCatalogSettled
-    )
-      return
-    if (preferredDestinationId) {
-      initializedNativeDestinationScope.current = swapPreferenceScope
-      if (saved && (swap.tokenOut?.assetId !== saved.assetId || swap.tokenOut.isDisplaySeed)) {
-        swap.selectTokenOutForFlow(saved)
-      } else if (
-        !saved &&
-        swap.tokenIn &&
-        swap.tokenOut &&
-        !isSameSwapAsset(swap.tokenOut.assetId, preferredDestinationId)
-      ) {
-        swap.setTokenPair(swap.tokenIn, null)
-      }
-      return
-    }
+    const restoring = initializedNativeDestinationScope.current !== swapPreferenceScope
+    const preferred = restoring
+      ? findSavedSwapToken(
+          nativeConfidentialDestinationTokens,
+          requestedDestinationAssetId ?? savedTokenSelection?.tokenOutId
+        )
+      : undefined
+    if (restoring && !preferred && !nativeIntentsCatalogSettled) return
     const selected =
-      (initializedNativeDestinationScope.current !== swapPreferenceScope ? saved : undefined) ??
-      nativeConfidentialDestinationTokens.find(token => token.assetId === current?.assetId) ??
-      saved ??
+      preferred ??
+      findSavedSwapToken(nativeConfidentialDestinationTokens, swap.tokenOut?.assetId) ??
       nativeConfidentialDestinationTokens.find(
         token => token.blockchain === 'eth' && token.isNative
       ) ??
       nativeConfidentialDestinationTokens[0]
     initializedNativeDestinationScope.current = swapPreferenceScope
-    if (swap.tokenOut?.assetId !== selected.assetId) swap.selectTokenOutForFlow(selected)
+    if (swap.tokenOut?.assetId !== selected.assetId || swap.tokenOut.isDisplaySeed)
+      swap.selectTokenOutForFlow(selected)
   }, [
     shieldNativeZecSwap,
-    isLedgerWallet,
     swapPreferencesHydrated,
     swapPreferenceScope,
     swap.selectionReady,
     swap.isZecSource,
-    swap.tokenIn,
     swap.tokenOut,
-    swap.setTokenPair,
     swap.selectTokenOutForFlow,
     nativeConfidentialDestinationTokens,
-    portfolio,
-    currentNetwork,
-    nativeIntentsManagedAssets,
-    nativeIntentsCatalog,
-    nativeConfidentialDestinations,
     nativeIntentsCatalogSettled,
-    activeSharedPair?.tokenOutId,
+    savedTokenSelection?.tokenOutId,
     requestedDestinationAssetId
   ])
   const awaitingNativeDestinationRestore =
@@ -3606,8 +3567,10 @@ function SwapWorkflow({ crossChainSend }: { crossChainSend?: CrossChainSendOptio
       !sharedPairMatches ||
       !swap.selectionReady ||
       !swap.isZecSource ||
+      !nativeIntentsCatalog.some(
+        token => token.assetId === ZEC_ZCASH_ASSET && token.decimals === ZEC_DECIMALS
+      ) ||
       !swap.tokenOut ||
-      swap.tokenIn?.isDisplaySeed === true ||
       swap.tokenOut.isDisplaySeed === true ||
       !swap.amountIn ||
       !effectiveWalletId ||
@@ -3658,7 +3621,6 @@ function SwapWorkflow({ crossChainSend }: { crossChainSend?: CrossChainSendOptio
     swap.selectionReady,
     swap.isZecSource,
     swap.tokenOut,
-    swap.tokenIn?.isDisplaySeed,
     swap.amountIn,
     swap.slippage,
     effectiveWalletId,
@@ -4005,13 +3967,11 @@ function SwapWorkflow({ crossChainSend }: { crossChainSend?: CrossChainSendOptio
                 chainId: walletOwnedSource.chain.chain.id,
                 owner: walletOwnedSource.refundAddress,
                 executionMode: executionSourceMode,
-                getTokenAllowance: evmWalletClient.getTokenAllowance
+                getTokenAllowance: evmWalletClient.getTokenAllowance,
+                keySource: zcashKeySource
               })
             )
             if (requiredApproval) {
-              if (isHardwareWallet && !isLedgerWallet) {
-                throw new Error('ERC-20 approval Swap routes are not yet supported with Keystone')
-              }
               const approvalReview = await measure('evm-prepare-approval', () =>
                 evmWalletClient.prepareContractCall(
                   {
@@ -4109,9 +4069,6 @@ function SwapWorkflow({ crossChainSend }: { crossChainSend?: CrossChainSendOptio
             walletOwnedSource.family === 'evm' &&
             review.execution.kind === 'evm-signature'
           ) {
-            if (isHardwareWallet && !isLedgerWallet) {
-              throw new Error('EVM signature Swap routes are not supported with Keystone')
-            }
             const signaturePlan = await measure('rhea-evm-signature-plan', () =>
               rheaSwapClient.getEvmSignaturePlan(result.quoteHandle)
             )
@@ -4170,9 +4127,6 @@ function SwapWorkflow({ crossChainSend }: { crossChainSend?: CrossChainSendOptio
             walletOwnedSource.family === 'solana' &&
             review.execution.kind === 'solana-transaction'
           ) {
-            if (isHardwareWallet && !isLedgerWallet) {
-              throw new Error('Solana Swap routes are not supported with Keystone')
-            }
             const solanaReview = await measure('rhea-prepare-solana', () =>
               rheaSwapClient.prepareSolanaTransaction(result.quoteHandle, binding)
             )
@@ -4189,9 +4143,6 @@ function SwapWorkflow({ crossChainSend }: { crossChainSend?: CrossChainSendOptio
             walletOwnedSource.family === 'near' &&
             review.execution.kind === 'near-transaction-batch'
           ) {
-            if (isHardwareWallet && !isLedgerWallet) {
-              throw new Error('NEAR Swap routes are not supported with Keystone')
-            }
             const nearReview = await measure('rhea-prepare-near', () =>
               rheaSwapClient.prepareNearTransactionBatch(result.quoteHandle, binding)
             )
@@ -4375,7 +4326,7 @@ function SwapWorkflow({ crossChainSend }: { crossChainSend?: CrossChainSendOptio
       scopedCustomFee,
       executionSourceMode,
       isHardwareWallet,
-      isLedgerWallet,
+      zcashKeySource,
       ordinarySwapRequested,
       addRecentRecipientAddress,
       discardPreparedQuoteTransfer,
@@ -5307,7 +5258,7 @@ function SwapWorkflow({ crossChainSend }: { crossChainSend?: CrossChainSendOptio
         if (submission.value.status === 'external-signature-required') {
           const approvalTransactionId = submission.value.transactionId
           const fromSidePanel = isSidePanelSurface(window.location.search)
-          let signer: HardwareSignSurface
+          let signer: Awaited<ReturnType<typeof openMultichainHardwareSignTab>>
           try {
             if (pendingRheaEvmAfterApproval) {
               if (
@@ -5356,7 +5307,7 @@ function SwapWorkflow({ crossChainSend }: { crossChainSend?: CrossChainSendOptio
             throw handoffError
           }
           if (
-            isLedgerWallet &&
+            signer.supportsSwapApprovalContinuation &&
             submission.family === 'evm' &&
             pendingRheaEvmAfterApproval &&
             fromSidePanel
@@ -5494,7 +5445,6 @@ function SwapWorkflow({ crossChainSend }: { crossChainSend?: CrossChainSendOptio
     swap.tokenOut,
     currentAccount,
     isHardwareWallet,
-    isLedgerWallet,
     feeTier,
     fundingSource,
     navigateToSwapResult,
@@ -5786,7 +5736,8 @@ function SwapWorkflow({ crossChainSend }: { crossChainSend?: CrossChainSendOptio
         setShieldZecSource(source === 'shielded' ? 'native-shielded' : 'native-transparent')
       const params = new URLSearchParams(searchParams)
       params.delete('nativeZecDestination')
-      if (!useSharedSwapPair && targetToken) params.set('destination', targetToken.assetId)
+      if ((!useSharedSwapPair || shieldSwapSelected) && targetToken)
+        params.set('destination', targetToken.assetId)
       else params.delete('destination')
       if (!useSharedSwapPair) params.set('source', zecAssetId)
       else params.delete('source')
@@ -6379,6 +6330,7 @@ function SwapWorkflow({ crossChainSend }: { crossChainSend?: CrossChainSendOptio
       params.delete('assetId')
       if (!useSharedSwapPair) params.set('source', sourceAssetId)
       else params.delete('source')
+      if (shieldNativeZecSwap && kind === 'intents') params.delete('destination')
       params.set('balanceDomain', 'shield')
       params.set('shieldZecSource', shieldSwapZecSourceParam(kind))
       if (effectiveWalletId && effectiveAccountId) {
@@ -6387,7 +6339,14 @@ function SwapWorkflow({ crossChainSend }: { crossChainSend?: CrossChainSendOptio
       }
       navigate(`/swap?${params.toString()}`, { replace: true })
     },
-    [effectiveAccountId, effectiveWalletId, navigate, searchParams, useSharedSwapPair]
+    [
+      effectiveAccountId,
+      effectiveWalletId,
+      navigate,
+      searchParams,
+      shieldNativeZecSwap,
+      useSharedSwapPair
+    ]
   )
 
   const activateShieldNativeZecSwap = useCallback(() => {

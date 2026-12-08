@@ -4927,7 +4927,7 @@ const handleRuntimeMessage: Parameters<typeof chrome.runtime.onMessage.addListen
                 )
               : message.type === 'GET_RHEA_SWAP_EVM_SIGNATURE_PLAN'
                 ? runScopedSwap(message.quoteHandle as string, () =>
-                    rheaSwapService.readEvmSignaturePlan(message.quoteHandle as string)
+                    rheaSwapEvmSignatureCoordinator.readPlan(message.quoteHandle as string)
                   )
                 : message.type === 'PREPARE_RHEA_SWAP_EVM_SIGNATURE'
                   ? runScopedSwap(

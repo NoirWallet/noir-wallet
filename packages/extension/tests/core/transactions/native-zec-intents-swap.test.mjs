@@ -351,12 +351,17 @@ test('native ZEC Confidential destination binds the internal ZEC asset and activ
   const shieldedRefundAddress = `u1${'q'.repeat(55)}`
   const shieldedDepositAddress = `t1${'C'.repeat(33)}`
   const ledgerShieldedDepositAddress = `t1${'F'.repeat(33)}`
+  const nearDestination = {
+    chainId: 'near:mainnet',
+    assetId: 'near:mainnet/slip44:397',
+    protocolAssetId: 'nep141:wrap.near'
+  }
   const shieldedViewer = {
     chainFamily: 'zcash',
     walletAddress: `t1${'D'.repeat(33)}`,
     signingMode: 'derived'
   }
-  const recipient = '0x1111111111111111111111111111111111111111'
+  let recipient = '0x1111111111111111111111111111111111111111'
   const destination = { chainId, assetId, protocolAssetId }
   const values = new Map()
   const quoteRequests = []
@@ -370,6 +375,7 @@ test('native ZEC Confidential destination binds the internal ZEC asset and activ
   const originalNow = Date.now
   const originalChrome = globalThis.chrome
   const originalFetch = globalThis.fetch
+  const originalFlags = globalThis.__ENABLED_CHAIN_FEATURE_FLAGS__
   const originalLocks = Object.getOwnPropertyDescriptor(globalThis.navigator, 'locks')
   globalThis.chrome = {
     storage: {
@@ -412,11 +418,13 @@ test('native ZEC Confidential destination binds the internal ZEC asset and activ
             minAmountOut: quoteRequest.amount,
             ...(!quoteRequest.dry && {
               depositAddress:
-                quoteRequest.refundTo === shieldedRefundAddress
-                  ? shieldedDepositAddress
-                  : quoteRequest.amount === '200000000'
-                    ? ledgerShieldedDepositAddress
-                    : depositAddress,
+                quoteRequest.destinationAsset === nearDestination.protocolAssetId
+                  ? `t1${(quoteRequest.userChainFamily === 'near' ? 'G' : 'H').repeat(33)}`
+                  : quoteRequest.refundTo === shieldedRefundAddress
+                    ? shieldedDepositAddress
+                    : quoteRequest.amount === '200000000'
+                      ? ledgerShieldedDepositAddress
+                      : depositAddress,
               ...(!hardwareViewer && { depositMemo: ' ref+id ' })
             }),
             deadline: quoteRequest.deadline
@@ -434,6 +442,15 @@ test('native ZEC Confidential destination binds the internal ZEC asset and activ
         price: 1,
         priceUpdatedAt: new Date().toISOString(),
         symbol: 'ZEC'
+      },
+      {
+        assetId: nearDestination.protocolAssetId,
+        blockchain: 'near',
+        contractAddress: 'wrap.near',
+        decimals: 24,
+        price: 1,
+        priceUpdatedAt: new Date().toISOString(),
+        symbol: 'wNEAR'
       }
     ])
   }
@@ -441,7 +458,10 @@ test('native ZEC Confidential destination binds the internal ZEC asset and activ
     const coordinator = new NativeZecIntentsSwapCoordinator({
       network: 'mainnet',
       assets: {
-        get: id => (id === assetId ? { metadata: { decimals: 8 } } : undefined)
+        get: id => {
+          if (id === assetId) return { metadata: { decimals: 8 } }
+          if (id === nearDestination.assetId) return { metadata: { decimals: 24 } }
+        }
       },
       evmNetworks: [],
       assetMappings: [{ assetId, protocolAssetId }],
@@ -625,6 +645,34 @@ test('native ZEC Confidential destination binds the internal ZEC asset and activ
     ).rejects.toThrow('quote changed or was already submitted')
     expect(await coordinator.claimSpend(spend)).toBe(ledgerShieldedReview.expiresAt)
 
+    const nearRequest = {
+      ...request,
+      destination: nearDestination,
+      fundingSource: 'shielded',
+      requestId: undefined
+    }
+    globalThis.__ENABLED_CHAIN_FEATURE_FLAGS__ = []
+    await expect(coordinator.prepare(nearRequest)).rejects.toThrow('asset catalog changed')
+    globalThis.__ENABLED_CHAIN_FEATURE_FLAGS__ = ['chain.near']
+    for (const owner of [
+      hardwareViewer,
+      { ...hardwareViewer, chainFamily: 'near', walletAddress: 'alice.near' }
+    ]) {
+      hardwareViewer = owner
+      recipient = owner.walletAddress
+      const nearReview = await coordinator.prepare(nearRequest)
+      expect(quoteRequests.at(-1)).toMatchObject({
+        destinationAsset: nearDestination.protocolAssetId,
+        recipient: owner.walletAddress,
+        recipientType: 'CONFIDENTIAL_INTENTS',
+        user: owner.walletAddress,
+        userChainFamily: owner.chainFamily
+      })
+      const persisted = await coordinator.get(nearReview.quoteId)
+      expect(readNativeZecIntentsStatusViewer(persisted.quoteBinding, 'mainnet')).toEqual(owner)
+      expect(persisted.destination).toEqual({ ...nearDestination, recipient: owner.walletAddress })
+    }
+
     const storedKey = `native_zec_intents_swap:${hardwareReview.quoteId}`
     values.get(storedKey).quoteBinding.oneClickOrder.viewer = {
       ...hardwareViewer,
@@ -637,6 +685,7 @@ test('native ZEC Confidential destination binds the internal ZEC asset and activ
     Date.now = originalNow
     globalThis.chrome = originalChrome
     globalThis.fetch = originalFetch
+    globalThis.__ENABLED_CHAIN_FEATURE_FLAGS__ = originalFlags
     if (originalLocks === undefined) delete globalThis.navigator.locks
     else Object.defineProperty(globalThis.navigator, 'locks', originalLocks)
   }

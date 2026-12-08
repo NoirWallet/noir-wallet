@@ -630,7 +630,9 @@ export async function openMultichainHardwareSignTab(
   transactionId: TransactionId,
   family: 'evm' | 'bitcoin',
   fromSidePanel = false
-): Promise<chrome.tabs.Tab & HardwareSignSurface> {
+): Promise<
+  chrome.tabs.Tab & HardwareSignSurface & { readonly supportsSwapApprovalContinuation: boolean }
+> {
   const response = await chrome.runtime.sendMessage({
     type: 'GET_HARDWARE_TRANSFER_VENDOR',
     transactionId,
@@ -646,5 +648,5 @@ export async function openMultichainHardwareSignTab(
     vendor === 'ledger' ? `ledger-sign?family=${family}&tx=${tx}` : `${family}-sign?tx=${tx}`
   const url = chrome.runtime.getURL(`index.html#/hardware/${route}`)
   const tab = await launchHardwareSignSurface(url, fromSidePanel)
-  return { ...tab, url }
+  return { ...tab, url, supportsSwapApprovalContinuation: vendor === 'ledger' && family === 'evm' }
 }

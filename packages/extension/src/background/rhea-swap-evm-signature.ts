@@ -225,6 +225,25 @@ export class RheaSwapEvmSignatureCoordinator {
     this.createId = options.createId ?? (() => crypto.randomUUID())
   }
 
+  async readPlan(quoteHandle: string) {
+    const plan = await this.options.service.readEvmSignaturePlan(quoteHandle)
+    await this.loadSigningContext(parseChainId(`eip155:${plan.chainId}`).id, 'main')
+    return plan
+  }
+
+  private async loadSigningContext(chainId: string, executionMode: 'main' | 'private') {
+    const active = await this.options.loadContext(chainId)
+    if (active?.keyDomainSource.kind === 'hardware') {
+      if (active.keyDomainSource.vendor !== 'ledger' || executionMode !== 'main') {
+        throw new Error('RHEA Swap signature is unavailable for this hardware Wallet')
+      }
+      if (DEFAULT_NETWORK !== 'mainnet' || !this.options.ledger) {
+        throw new Error('Ledger RHEA Swap signing is available on Mainnet only')
+      }
+    }
+    return active
+  }
+
   async prepare(
     quoteHandle: string,
     bindingValue: unknown,
@@ -251,14 +270,8 @@ export class RheaSwapEvmSignatureCoordinator {
     const binding = parseRheaSwapTransactionBinding(bindingValue)
     this.assertBinding(plan, binding)
     const chainId = parseChainId(`eip155:${plan.chainId}`).id
-    const active = await this.options.loadContext(chainId)
+    const active = await this.loadSigningContext(chainId, executionModeValue)
     if (active?.keyDomainSource.kind === 'hardware') {
-      if (active.keyDomainSource.vendor !== 'ledger' || executionModeValue !== 'main') {
-        throw new Error('RHEA Swap signature is unavailable for this hardware Wallet')
-      }
-      if (DEFAULT_NETWORK !== 'mainnet' || !this.options.ledger) {
-        throw new Error('Ledger RHEA Swap signing is available on Mainnet only')
-      }
       const account = await this.loadLedgerContext(chainId, plan.sender)
       this.assertLedgerSigningScheme(plan.signingScheme)
       const typedData = this.parseLedgerTypedData(plan.typedDataJson, plan.chainId)
