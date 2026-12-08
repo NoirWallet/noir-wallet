@@ -4,16 +4,15 @@ import type { EvmNetworkConfig } from '@/config/networks'
 import { Eip1193ProviderError } from '@/core/dapp/eip1193'
 import { getConfidentialFundingNetworkConfig } from '@/config/intents'
 import { parseNearIntentsTransactionBinding, parseTransactionId } from '@/core/transactions/domain'
+import type { OneClickOrder, OneClickViewer } from '@/services/clients/near-intents/types'
 import {
   parseOneClickDepositMemo,
-  parseOneClickViewer,
-  type OneClickOrder,
-  type OneClickViewer
-} from '@/core/services/near-intents/one-click-order'
+  parseOneClickViewer
+} from '@/services/clients/near-intents/order'
 import {
   ConfidentialFundingApi,
   parseConfidentialOneClickStatus
-} from '@/services/confidential/confidential-funding-api'
+} from '@/services/clients/near-intents/private/client'
 import type { queryOneClickOrderStatus } from './one-click-status'
 import {
   RHEA_SWAP_CHAIN_CATALOG,

@@ -1,6 +1,6 @@
 import { Icon } from '@iconify/react'
 import type { ChainDefinition } from '@/core/chains/registry'
-import type { SwapToken } from '@/core/services/intents-api'
+import type { NearIntentsToken } from '@/services/clients/near-intents/types'
 import { cn } from '@/lib/utils'
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/popup/components/ui/dialog'
 import type { ShieldProvider } from '@/popup/services/asset-domains'
@@ -23,7 +23,7 @@ export function ShieldProviderDialog({
   readonly available: Readonly<Record<ShieldProvider, boolean>>
   readonly onSelect: (provider: ShieldProvider) => void
   readonly networks: readonly ChainDefinition[]
-  readonly tokens: readonly SwapToken[] | null
+  readonly tokens: readonly NearIntentsToken[] | null
 }) {
   return (
     <Dialog open={open} onOpenChange={next => !next && onClose()}>

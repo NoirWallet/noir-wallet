@@ -1,7 +1,8 @@
 import { findCatalogPrice } from '@/core/prices/catalog-price-identity'
 import { startTransition, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { RHEA_SWAP_CHAIN_CATALOG, type RheaSwapToken } from '@/core/services/rhea-swap'
-import { isZecToken, type SwapToken } from '@/core/services/intents-api'
+import type { NearIntentsToken } from '@/services/clients/near-intents/types'
+import { isZecToken } from '@/popup/pages/swap/helper'
 import type { Network } from '@/types'
 import { useWalletStore } from '@/store/wallet-store'
 import { getOwnExtensionSenderContext } from '@/lib/runtime-message-security'
@@ -42,7 +43,7 @@ interface SelectorFilter {
   readonly network: string
 }
 
-function swapTokenKey(token: SwapToken): string {
+function swapTokenKey(token: NearIntentsToken): string {
   const route = token as RheaSwapToken
   const address = /^[1-9]\d*$/.test(route.rheaChainId)
     ? route.rheaAddress.toLowerCase()

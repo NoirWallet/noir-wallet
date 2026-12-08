@@ -1,7 +1,7 @@
 import { useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { Icon } from '@iconify/react'
 import type { AddressType, FundingSource } from '@/types'
-import type { SwapToken } from '@/core/services/intents-api'
+import type { NearIntentsToken } from '@/services/clients/near-intents/types'
 import type { RheaSwapRouteView } from '@/core/services/rhea-swap'
 import {
   formatChainName,
@@ -87,8 +87,8 @@ export function SwapProviderCard({
 }
 
 interface SwapInputViewProps {
-  tokenIn: SwapToken | null
-  tokenOut: SwapToken | null
+  tokenIn: NearIntentsToken | null
+  tokenOut: NearIntentsToken | null
   tokenInAssetId?: string
   tokenOutAssetId?: string
   tokenInSymbol?: string
@@ -168,7 +168,7 @@ interface SwapInputViewProps {
 
 interface SwapAssetCardProps {
   direction: 'From' | 'To'
-  token: SwapToken | null
+  token: NearIntentsToken | null
   fallbackAssetId?: string
   fallbackSymbol?: string
   displaySymbol?: string
@@ -739,7 +739,9 @@ export function SwapInputView({
             token={tokenOut}
             fallbackAssetId={tokenOutAssetId}
             fallbackSymbol={tokenOutSymbol}
-            zcashFundingSource={isZecDestination && !destinationIsConfidential ? addressType : undefined}
+            zcashFundingSource={
+              isZecDestination && !destinationIsConfidential ? addressType : undefined
+            }
             tokenNetworkLabel={destinationIsConfidential ? 'NEAR Confidential' : undefined}
             amount={estimatedOut}
             fiatValue={toFiat}

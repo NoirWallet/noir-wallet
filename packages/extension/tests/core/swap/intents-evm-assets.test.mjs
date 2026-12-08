@@ -1,12 +1,12 @@
+import {
+  resolveManagedIntentsAssets,
+  resolveIntentsEvmAssets,
+  resolveIntentsEvmChainId
+} from '../../../src/services/clients/near-intents/assets/index.ts'
 import { test } from 'node:test'
 import { expect } from '@playwright/test'
 import { getEvmNetworkConfigs, getKnownEvmNetworkIdentities } from '../../../src/config/networks.ts'
-import { resolveManagedIntentsAssets } from '../../../src/core/services/intents-managed-assets.ts'
 import { buildManagedTokenRows } from '../../../src/popup/services/managed-token-list.ts'
-import {
-  resolveIntentsEvmAssets,
-  resolveIntentsEvmChainId
-} from '../../../src/core/services/intents-evm-assets.ts'
 
 const updatedAt = '2026-08-25T00:00:00.000Z'
 

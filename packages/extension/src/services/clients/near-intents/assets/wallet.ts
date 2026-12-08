@@ -1,51 +1,18 @@
-import { getNearNetworkConfig, getSolanaNetworkConfig } from '@/config/networks'
 import { WNEAR_NEAR_ASSET } from '@/config/intents'
-import type { Network } from '@/types'
-import {
-  getBundledInitialProductAssetDefinitions,
-  type AssetDefinitionInput
-} from '@/core/chains/registry'
-import { createMarketAssetId, type MarketAssetId } from '@/core/prices'
+import { getNearNetworkConfig, getSolanaNetworkConfig } from '@/config/networks'
 import { parseNearAccountId } from '@/core/chains/near'
+import { getBundledInitialProductAssetDefinitions } from '@/core/chains/registry'
 import { parseSolanaPublicKey } from '@/core/chains/solana'
-
-import { resolveSwapTokenIconUrl, type SwapToken } from './intents-api'
-import { isDeprecatedIntentsToken } from './intents-evm-assets'
-
-export interface IntentsWalletAssetDescriptor {
-  readonly assetId: string
-  readonly chainId: string
-  readonly namespace: 'slip44' | 'token' | 'nep141'
-  readonly reference: string
-  readonly kind: 'native' | 'token'
-}
-
-export interface IntentsProtocolAssetPreference {
-  readonly assetId: string
-  readonly visibleByDefault: boolean
-}
-
-export interface IntentsProtocolAssetPriceMapping {
-  readonly assetId: string
-  readonly marketAssetId: MarketAssetId
-  readonly sourceAssetId: string
-}
-
-export interface IntentsWalletAssetCatalogEntry extends IntentsWalletAssetDescriptor {
-  readonly protocolAssetId: string
-  readonly blockchain: string
-  readonly symbol: string
-  readonly decimals: number
-  readonly iconUrl?: string
-  readonly visibleByDefault: boolean
-}
-
-export interface IntentsWalletAssetCatalog {
-  readonly entries: readonly IntentsWalletAssetCatalogEntry[]
-  readonly definitions: readonly AssetDefinitionInput[]
-  readonly preferences: readonly IntentsProtocolAssetPreference[]
-  readonly priceMappings: readonly IntentsProtocolAssetPriceMapping[]
-}
+import { createMarketAssetId, type MarketAssetId } from '@/core/prices'
+import type { Network } from '@/types'
+import type {
+  IntentsWalletAssetCatalog,
+  IntentsWalletAssetCatalogEntry,
+  IntentsWalletAssetDescriptor,
+  NearIntentsToken
+} from '../types'
+import { resolveTokenIconUrl } from '../token'
+import { isDeprecatedIntentsToken } from './deprecated'
 
 const ONE_CLICK_ASSET_ID_PATTERN = /^[-%:._a-zA-Z0-9]{1,256}$/
 const FALLBACK_MARKET_ASSET_ID = createMarketAssetId('intents-asset')
@@ -62,7 +29,7 @@ const RHEA_LIQUID_NEAR_ASSET = Object.freeze({
   visibleByDefault: false
 })
 
-function resolveMarketAssetId(token: SwapToken): MarketAssetId {
+function resolveMarketAssetId(token: NearIntentsToken): MarketAssetId {
   if (!token.coingeckoId) return FALLBACK_MARKET_ASSET_ID
   try {
     return createMarketAssetId(token.coingeckoId)
@@ -76,7 +43,7 @@ function nearContractReference(contractId: string): string {
 }
 
 export function resolveIntentsWalletAsset(
-  token: SwapToken,
+  token: NearIntentsToken,
   network: Network
 ): IntentsWalletAssetDescriptor | null {
   if (network !== 'mainnet' || isDeprecatedIntentsToken(token)) return null
@@ -137,7 +104,7 @@ export function resolveIntentsWalletAsset(
 }
 
 export function createIntentsWalletAssetCatalog(
-  tokens: readonly SwapToken[],
+  tokens: readonly NearIntentsToken[],
   network: Network
 ): IntentsWalletAssetCatalog {
   const entries = new Map<string, IntentsWalletAssetCatalogEntry>()
@@ -145,7 +112,7 @@ export function createIntentsWalletAssetCatalog(
   for (const token of tokens) {
     const descriptor = resolveIntentsWalletAsset(token, network)
     if (!descriptor) continue
-    const iconUrl = resolveSwapTokenIconUrl(token)
+    const iconUrl = resolveTokenIconUrl(token)
     const entry: IntentsWalletAssetCatalogEntry = Object.freeze({
       ...descriptor,
       protocolAssetId: token.assetId,

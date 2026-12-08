@@ -1,6 +1,6 @@
-import { jsonRequestInit } from '@/lib/fetch-utils'
 import type { IntentsAppFee, NoirIntentsReferral } from '@/config/intents'
-import type { OneClickViewer } from '@/core/services/near-intents/one-click-order'
+import type { OneClickViewer } from '@/services/clients/near-intents/types'
+import { postQuote } from '@/services/clients/near-intents/api'
 
 export interface OneClickQuoteRequest {
   readonly dry: boolean
@@ -45,12 +45,11 @@ export function requestOneClickQuote<Result>(
 ): Promise<Result> {
   const viewer = quote.dry ? null : options.viewer
   if (viewer === undefined) throw new Error('1Click quote owner must be specified')
-  return request(
-    `${endpoint}/quote`,
-    jsonRequestInit(
-      { method: 'POST', signal: options.signal },
-      { ...quote, user: viewer?.walletAddress, userChainFamily: viewer?.chainFamily }
-    )
+  return postQuote(
+    endpoint,
+    { ...quote, user: viewer?.walletAddress, userChainFamily: viewer?.chainFamily },
+    request,
+    options.signal
   )
 }
 

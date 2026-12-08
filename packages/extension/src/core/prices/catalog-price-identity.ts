@@ -1,11 +1,11 @@
+import { resolveIntentsWalletAsset } from '@/services/clients/near-intents/assets'
 import type { Network } from '@/types'
 import { resolveRheaSwapCanonicalAssetId } from '@/core/services/rhea-swap/rhea-swap-asset-identity'
-import { resolveIntentsWalletAsset } from '@/core/services/intents-wallet-assets'
-import type { SwapToken } from '@/core/services/intents-api'
+import type { NearIntentsToken } from '@/services/clients/near-intents/types'
 import { catalogPriceAssetId, findAssetPrice, type AssetPriceReadModel } from './asset-price'
 
 export function resolveCatalogPriceAssetId(
-  token: SwapToken,
+  token: NearIntentsToken,
   network: Network,
   provider: 'rhea' | 'confidential'
 ): string {
@@ -22,7 +22,7 @@ export function resolveCatalogPriceAssetId(
 
 export function findCatalogPrice(
   prices: AssetPriceReadModel | null,
-  token: SwapToken,
+  token: NearIntentsToken,
   network: Network,
   provider: 'rhea' | 'confidential' = 'rhea'
 ) {

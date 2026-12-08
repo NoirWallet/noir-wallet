@@ -58,7 +58,8 @@ import {
 } from '@/core/chains/feature-runtime-policy'
 import { marginalFeeForTier, staticFeeFallbackZats } from '@/core/zcash/fee-policy'
 import { selectSwapFeeEstimate } from '@/lib/swap-fee'
-import { isZecToken, type SwapToken } from '@/core/services/intents-api'
+import type { NearIntentsToken } from '@/services/clients/near-intents/types'
+import { isZecToken } from './helper'
 import type {
   RheaSwapEvmCallView,
   RheaSwapEvmSignatureReview,
@@ -1113,7 +1114,7 @@ function SwapWorkflow({ crossChainSend }: { crossChainSend?: CrossChainSendOptio
     (walletActionMode.mode === 'private' ||
       searchParams.get('balanceDomain') === 'private' ||
       requestedCrossChainSourceMode === 'private')
-  const [nativeIntentsCatalog, setNativeIntentsCatalog] = useState<readonly SwapToken[]>([])
+  const [nativeIntentsCatalog, setNativeIntentsCatalog] = useState<readonly NearIntentsToken[]>([])
   const nativeIntentsCatalogScope = shieldSwapSelected
     ? `${effectiveWalletId}:${effectiveAccountId}`
     : null

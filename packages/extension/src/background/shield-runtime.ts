@@ -3,7 +3,7 @@ import type { ChainEndpointSettings } from '@/core/chains/chain-endpoint-setting
 import type { AssetDefinitionInput } from '@/core/chains/registry'
 import { connectionAuthorizesAccountForWalletStatus, dappManager } from '@/core/dapp/dapp-manager'
 import { isShieldUnlockRetryError } from '@/core/dapp/shield-provider'
-import type { SwapToken } from '@/core/services/intents-api'
+import type { NearIntentsToken } from '@/services/clients/near-intents/types'
 import type { CreateExternalShieldDepositInput } from '@/core/services/confidential-funding'
 import { ExternalShieldDepositError } from '@/core/services/confidential-funding/confidential-external-deposit'
 import { isAccountNetworkEnabled } from '@/core/wallet/account-network-selection'
@@ -32,7 +32,7 @@ export function createBackgroundShieldFundingRuntime(deps: {
   readonly customEvmNetworks: readonly EvmNetworkConfig[]
   readonly userEvmAssets: readonly AssetDefinitionInput[]
   readonly protocolAssets: readonly AssetDefinitionInput[]
-  readonly protocolTokens: readonly SwapToken[]
+  readonly protocolTokens: readonly NearIntentsToken[]
   readonly endpointSettings: ChainEndpointSettings
   readonly store: ChromeConfidentialFundingStore
   readonly balanceStore: Pick<BalanceStore, 'invalidate' | 'isActiveAccount'>

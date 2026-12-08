@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import { expect } from '@playwright/test'
 
-import { ConfidentialFundingApi } from '../../../src/services/confidential/confidential-funding-api.ts'
+import { ConfidentialFundingApi } from '../../../src/services/clients/near-intents/private/client.ts'
 import { confidentialSigningChainId } from '../../../src/background/confidential-funding-coordinator.ts'
 import { ConfidentialFundingSigner } from '../../../src/background/confidential-funding-signer.ts'
 import { ChromeConfidentialFundingStore } from '../../../src/background/confidential-funding-store.ts'
@@ -24,7 +24,6 @@ const LEDGER_NEAR = {
 
 const apiConfig = {
   oneClickApiUrl: 'https://example.test/1click',
-  oneClickDirectApiUrl: 'https://direct.example.test/v0',
   rheaSwapApiUrl: 'https://example.test'
 }
 

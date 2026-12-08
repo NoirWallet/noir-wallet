@@ -368,7 +368,6 @@ it('does not let SDK row filtering or missing metadata prove exclusion', async (
     { native: row }
   ]
   const client = new RheaSwapCatalogClient({
-    baseUrl: 'https://catalog.example',
     retry: { maxRetries: 0 },
     fetch: async () => {
       calls++

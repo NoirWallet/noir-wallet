@@ -1,6 +1,6 @@
 import { formatUnits } from 'viem'
-import type { QuoteResult, SwapStatus, SwapStatusType } from '@/core/services/intents-api'
-import { parseOneClickDepositMemo } from '@/core/services/near-intents/one-click-order'
+import type { QuoteResult, SwapStatus, SwapStatusType } from '@/services/clients/near-intents/types'
+import { parseOneClickDepositMemo } from '@/services/clients/near-intents/order'
 
 const SWAP_STATUS_TYPES = Object.freeze([
   'KNOWN_DEPOSIT_TX',

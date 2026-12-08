@@ -19,7 +19,7 @@ const {
   readNativeZecIntentsSwapStatus
 } = await import('../../../src/background/native-zec-intents-swap.ts')
 const { ConfidentialFundingApi } =
-  await import('../../../src/services/confidential/confidential-funding-api.ts')
+  await import('../../../src/services/clients/near-intents/private/client.ts')
 after(() => {
   delete globalThis.chrome
   delete globalThis.location

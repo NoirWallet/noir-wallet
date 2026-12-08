@@ -1,3 +1,4 @@
+import { isDeprecatedIntentsToken } from '@/services/clients/near-intents/assets'
 import type {
   PortfolioAssetView,
   PortfolioReadModel,
@@ -9,9 +10,7 @@ import {
   NEAR_WRAPPED_PROTOCOL_ASSET_ID,
   nearConfidentialPortfolioAssetId
 } from '@/core/chains/near/near-portfolio-assets'
-import type { SwapToken } from '@/core/services/intents-api'
-import { isDeprecatedIntentsToken } from '@/core/services/intents-evm-assets'
-import type { IntentsManagedAsset } from '@/core/services/intents-managed-assets'
+import type { NearIntentsToken, IntentsManagedAsset } from '@/services/clients/near-intents/types'
 import type { Network } from '@/types'
 import Big from 'big.js'
 
@@ -160,7 +159,7 @@ export function combineConfidentialSignerBalances(
 
 export function buildConfidentialPortfolioView(
   balances: readonly ConfidentialPortfolioBalance[],
-  tokens: readonly SwapToken[],
+  tokens: readonly NearIntentsToken[],
   managedAssets: readonly IntentsManagedAsset[],
   mappings: readonly ConfidentialPortfolioAssetMapping[],
   assets: AssetRegistry

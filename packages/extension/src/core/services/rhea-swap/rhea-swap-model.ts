@@ -9,8 +9,7 @@ import type {
   SwapExecution,
   SwapTokenListItem
 } from './rhea-swap-protocol'
-import type { SwapToken } from '@/core/services/intents-api'
-import type { OneClickViewer } from '@/core/services/near-intents/one-click-order'
+import type { NearIntentsToken, OneClickViewer } from '@/services/clients/near-intents/types'
 import type { SigningSummary } from '@/core/keyring/domain'
 import type { TransactionGraph } from '@/core/transactions/domain'
 import {
@@ -566,7 +565,7 @@ export const RHEA_SWAP_CHAIN_CATALOG: readonly RheaSwapChainDescriptor[] = Objec
   { apiChainId: 'aptos', tokenListChainId: 900012, blockchain: 'aptos', displayName: 'Aptos' }
 ])
 
-export interface RheaSwapToken extends SwapToken {
+export interface RheaSwapToken extends NearIntentsToken {
   readonly rheaChainId: ChainRef
   readonly tokenListChainId: number
   readonly rheaAddress: string

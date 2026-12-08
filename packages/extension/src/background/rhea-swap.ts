@@ -30,7 +30,7 @@ import { getConfidentialFundingNetworkConfig, NOIR_SWAP_REFERRAL } from '@/confi
 import { RHEA_SWAP_TRANSACTION_MONITOR_ALARM } from './rhea-swap-transaction-monitor'
 import type { FundingSource, QuoteBinding } from '@/types/wallet'
 import { safeBig } from '@/lib/big'
-import { ConfidentialFundingApi } from '@/services/confidential/confidential-funding-api'
+import { ConfidentialFundingApi } from '@/services/clients/near-intents/private/client'
 import {
   PublicConfidentialTransfer,
   type ResolvePrivateWithdrawRefundAddress
@@ -521,7 +521,6 @@ export function createBackgroundRheaSwapService(
   }
   const confidentialConfig = getConfidentialFundingNetworkConfig('mainnet')
   const client = new RheaSwapCatalogClient({
-    baseUrl: 'https://api.rhea.finance',
     apiKey: accessToken,
     timeoutMs: DEFAULT_REQUEST_TIMEOUT_MS,
     ...(confidentialConfig

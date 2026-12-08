@@ -1,3 +1,4 @@
+import { isDeprecatedIntentsToken } from '@/services/clients/near-intents/assets'
 import {
   RHEA_SWAP_CHAIN_CATALOG,
   getRheaSwapTokenRouteAddress,
@@ -9,7 +10,6 @@ import { getChainFromAssetId } from '@/lib/format'
 import { createDebugRequestId, logDebugTiming, traceDebugStage } from '@/lib/logger'
 import { resolveEvmChainIconAlias } from '@/config/icons'
 import { BITCOIN_CHAIN_IDS, ZCASH_CHAIN_IDS } from '@/core/chains/registry/chain-ids'
-import { isDeprecatedIntentsToken } from '@/core/services/intents-evm-assets'
 import {
   ASSET_PRICE_SOURCE_ASSETS,
   EVM_USDC_PROTOCOL_ASSET_BY_CHAIN_ID,

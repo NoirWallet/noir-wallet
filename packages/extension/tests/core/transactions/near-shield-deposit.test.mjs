@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import { expect } from '@playwright/test'
-import { ConfidentialFundingApi } from '../../../src/services/confidential/confidential-funding-api.ts'
-import { ConfidentialFundingApiError } from '../../../src/services/confidential/confidential-funding-api.ts'
+import { ConfidentialFundingApi } from '../../../src/services/clients/near-intents/private/client.ts'
+import { ConfidentialFundingApiError } from '../../../src/services/clients/near-intents/private/client.ts'
 import { ConfidentialFundingCoordinator } from '../../../src/background/confidential-funding-coordinator.ts'
 import {
   createNearShieldDeposit,
@@ -19,7 +19,6 @@ import { InMemoryTransactionRepository } from '../../../src/infrastructure/persi
 
 const apiConfig = {
   oneClickApiUrl: 'https://example.test/1click',
-  oneClickDirectApiUrl: 'https://direct.example.test/v0',
   rheaSwapApiUrl: 'https://example.test'
 }
 const checksummedRecipient = '0x52908400098527886E0F7030069857D2E4169EE7'

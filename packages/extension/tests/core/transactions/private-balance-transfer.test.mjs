@@ -1,3 +1,4 @@
+import { resolveManagedIntentsAssets } from '../../../src/services/clients/near-intents/assets/index.ts'
 import { test } from 'node:test'
 import { expect } from '@playwright/test'
 
@@ -15,7 +16,6 @@ import {
 import { createInitialProductChainRegistry } from '../../../src/core/chains/registry/index.ts'
 import { ZCASH_CHAIN_IDS } from '../../../src/core/chains/registry/chain-ids.ts'
 import { getEvmNetworkConfigs } from '../../../src/config/networks.ts'
-import { resolveManagedIntentsAssets } from '../../../src/core/services/intents-managed-assets.ts'
 import {
   buildExternalShieldWithdrawRequest,
   buildShieldTransferRequest,

@@ -1,3 +1,4 @@
+import type { IntentsProtocolAssetPriceMapping } from '@/services/clients/near-intents/types'
 import {
   ASSET_MARKET_CHANGE_EXPIRES_MS,
   ASSET_MARKET_CHANGE_FRESH_MS,
@@ -25,7 +26,6 @@ import {
 } from '@/core/prices/asset-market-history'
 import { resolveCatalogPriceAssetId } from '@/core/prices/catalog-price-identity'
 import type { AssetDefinitionInput } from '@/core/chains/registry'
-import type { IntentsProtocolAssetPriceMapping } from '@/core/services/intents-wallet-assets'
 import type { EvmNetworkConfig } from '@/config/networks'
 import { UnsupportedAssetMarketHistoryError } from '@/services/market/history'
 import type { AssetMarketHistoryService } from './asset-market-history-service'

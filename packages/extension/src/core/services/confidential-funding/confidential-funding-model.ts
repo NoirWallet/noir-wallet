@@ -1,5 +1,5 @@
 import type { Network } from '@/types'
-import type { OneClickOrder } from '@/core/services/near-intents/one-click-order'
+import type { OneClickOrder } from '@/services/clients/near-intents/types'
 import { confidentialPrivateTokenId } from './confidential-funding-portfolio'
 
 export const CONFIDENTIAL_WITHDRAW_MIN_COUNT = 2

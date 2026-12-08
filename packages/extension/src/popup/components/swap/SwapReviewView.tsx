@@ -1,7 +1,7 @@
 import { Icon } from '@iconify/react'
 import { useState, type ReactNode } from 'react'
 import { Button } from '../ui/button'
-import type { SwapToken } from '@/core/services/intents-api'
+import type { NearIntentsToken } from '@/services/clients/near-intents/types'
 import {
   formatChainName,
   formatInsufficientBalance,
@@ -38,8 +38,8 @@ export interface SwapReviewAccount {
 }
 
 interface SwapReviewViewProps {
-  tokenIn: SwapToken
-  tokenOut: SwapToken
+  tokenIn: NearIntentsToken
+  tokenOut: NearIntentsToken
   amountIn: string
   amountOut: string
   recipient: string
@@ -553,7 +553,7 @@ function QuoteAssetRow({
   showAccountDetails = true
 }: {
   direction: 'pay' | 'receive'
-  token: SwapToken
+  token: NearIntentsToken
   amount: string
   fiatValue: string
   account: SwapReviewAccount

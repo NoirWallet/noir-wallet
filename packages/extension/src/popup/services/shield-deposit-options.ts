@@ -1,3 +1,7 @@
+import {
+  isDeprecatedIntentsToken,
+  resolveIntentsEvmChainId
+} from '@/services/clients/near-intents/assets'
 import { getActiveChainEndpointSettings } from '@/core/chains/chain-endpoint-settings'
 import { resolveEvmNetworkCatalog } from '@/core/chains/evm-runtime-config'
 import {
@@ -9,11 +13,7 @@ import {
   type ChainDefinition
 } from '@/core/chains/registry'
 import { getAssetProtocolSourceMappings } from '@/core/prices/asset-market-mappings'
-import {
-  isDeprecatedIntentsToken,
-  resolveIntentsEvmChainId
-} from '@/core/services/intents-evm-assets'
-import type { SwapToken } from '@/core/services/intents-api'
+import type { NearIntentsToken } from '@/services/clients/near-intents/types'
 import { resolveManagedIntentsCatalogAsset } from './intents-asset-manager-client'
 import { DEFAULT_NETWORK } from '@/lib/runtime-network'
 import { NEAR_CHAIN_FEATURE_FLAG } from '@/config/multichain-feature-flags'
@@ -41,7 +41,10 @@ const bundledAssetMappings = getAssetProtocolSourceMappings(
   )
 )
 
-export function depositSourceAssetId(token: SwapToken, network: ChainDefinition): string | null {
+export function depositSourceAssetId(
+  token: NearIntentsToken,
+  network: ChainDefinition
+): string | null {
   if (depositTokenChainId(token) !== network.id) return null
   if (
     readEnabledChainFeatureFlags().includes(NEAR_CHAIN_FEATURE_FLAG) &&
@@ -60,7 +63,7 @@ export function depositSourceAssetId(token: SwapToken, network: ChainDefinition)
   return managed?.chainId === network.id ? managed.assetId : null
 }
 
-export function depositTokenChainId(token: SwapToken): string | null {
+export function depositTokenChainId(token: NearIntentsToken): string | null {
   const blockchain = token.blockchain.trim().toLowerCase()
   if (blockchain === 'zec' || blockchain === 'zcash') return getZcashChainId('mainnet')
   if (blockchain === 'near') return DEFAULT_NETWORK === 'mainnet' ? 'near:mainnet' : null
@@ -81,9 +84,9 @@ export function depositSourceNetworks(): readonly ChainDefinition[] {
 }
 
 export function availableDepositTokens(
-  tokens: readonly SwapToken[],
+  tokens: readonly NearIntentsToken[],
   networks: readonly ChainDefinition[]
-): readonly SwapToken[] {
+): readonly NearIntentsToken[] {
   return tokens.filter(token => {
     if (isDeprecatedIntentsToken(token)) return false
     const chainId = depositTokenChainId(token)
@@ -94,15 +97,15 @@ export function availableDepositTokens(
 
 interface DepositTokenChoice {
   readonly id: string
-  readonly token: SwapToken
+  readonly token: NearIntentsToken
   readonly assetIds: readonly string[]
   readonly distinguish: boolean
 }
 
 export function listDepositTokenChoices(
-  tokens: readonly SwapToken[]
+  tokens: readonly NearIntentsToken[]
 ): readonly DepositTokenChoice[] {
-  const groups = new Map<string, SwapToken[]>()
+  const groups = new Map<string, NearIntentsToken[]>()
   for (const token of tokens) {
     const symbol = token.symbol.trim().toLowerCase()
     const group = groups.get(symbol)
@@ -131,10 +134,10 @@ export function listDepositTokenChoices(
 }
 
 export function depositTokenForNetwork(
-  tokens: readonly SwapToken[],
+  tokens: readonly NearIntentsToken[],
   selectionId: string | null,
   network: ChainDefinition | null
-): SwapToken | null {
+): NearIntentsToken | null {
   if (!selectionId || !network) return null
   const matches = tokens.filter(
     token =>

@@ -3,10 +3,8 @@ import { expect } from '@playwright/test'
 import { ONE_CLICK_TOKEN_CATALOG_URL } from '../../../src/config/intents.ts'
 
 import { BackgroundSwapTokenCatalog } from '../../../src/background/swap-token-catalog.ts'
-import {
-  evaluateIntentsStatusQuoteBinding,
-  parseSwapTokenCatalogResponse
-} from '../../../src/core/services/intents-api.ts'
+import { evaluateIntentsStatusQuoteBinding } from '@/services/clients/near-intents/status'
+import { parseSwapTokenCatalogResponse } from '@/services/clients/near-intents/validate'
 import { fetchQuote } from '../../../src/services/swap/one-click-swap-quote.ts'
 import {
   parseQuoteSuccessResponse,

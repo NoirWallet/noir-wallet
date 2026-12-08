@@ -1,6 +1,6 @@
 import { writeLocalActivity } from '@/infrastructure/persistence/repositories/local-activity'
 import type { RheaSwapService } from './rhea-swap-service'
-import type { SwapStatus } from '@/core/services/intents-api'
+import type { SwapStatus } from '@/services/clients/near-intents/types'
 import {
   isRheaIntentsRoute,
   parseTransactionEventId,

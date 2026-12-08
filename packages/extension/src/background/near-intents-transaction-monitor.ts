@@ -6,7 +6,7 @@ import type {
   TransactionAccountScope
 } from '@/core/transactions/domain'
 import { parseSwapStatusResponse } from '@/services/swap/one-click-swap-response'
-import type { OneClickViewer } from '@/core/services/near-intents/one-click-order'
+import type { OneClickViewer } from '@/services/clients/near-intents/types'
 import {
   NearIntentsTransactionMonitor,
   parseNearIntentsStatusObservation,
@@ -19,7 +19,7 @@ import {
 } from '@/infrastructure/persistence/repositories'
 import { getRequiredConfirmations } from '@/lib/transaction-status'
 import { lookupTransaction } from '@/lib/zcash-node-rpc'
-import { parseConfidentialOneClickStatus } from '@/services/confidential/confidential-funding-api'
+import { parseConfidentialOneClickStatus } from '@/services/clients/near-intents/private/client'
 import { queryOneClickOrderStatus } from './one-click-status'
 
 export const NEAR_INTENTS_TRANSACTION_MONITOR_ALARM = 'near-intents-transaction-monitor-alarm'

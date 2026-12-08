@@ -1,3 +1,4 @@
+import { resolveIntentsWalletAsset } from '../../../src/services/clients/near-intents/assets/index.ts'
 import { test } from 'node:test'
 import { expect } from '@playwright/test'
 
@@ -12,7 +13,6 @@ import {
   nearDirectNativeHoldYocto,
   prependRheaSwapNearWrap
 } from '../../../src/core/services/rhea-swap/rhea-swap-near-wrap.ts'
-import { resolveIntentsWalletAsset } from '../../../src/core/services/intents-wallet-assets.ts'
 import { nearPeaRequestJson } from '../../../src/infrastructure/keyring/multichain/raw-wallet-engine.ts'
 import {
   nearPrivateSwapExecutionAvailable,

@@ -11,7 +11,7 @@ import type { PortfolioAssetView } from '@/core/portfolio'
 import { findAssetPrice, type AssetPriceReadModel } from '@/core/prices'
 import { resolveChainIconAlias } from '@/lib/chain-icon'
 import { ChainIcon } from '@/popup/components/common/ChainIcon'
-import type { SwapToken } from '@/core/services/intents-api'
+import type { NearIntentsToken } from '@/services/clients/near-intents/types'
 import { TokenIcon } from '@/popup/components/tokens/TokenIcon'
 import {
   lookupSwapTokenForWalletAsset,
@@ -106,7 +106,7 @@ interface PortfolioAssetGroupCardProps {
   readonly onToggle?: () => void
   readonly onSelectAsset?: (assetId: string) => void
   readonly onShield?: (trigger: HTMLButtonElement) => void
-  readonly swapCatalog?: readonly SwapToken[]
+  readonly swapCatalog?: readonly NearIntentsToken[]
 }
 
 interface PortfolioAssetBalanceRowProps {
@@ -120,12 +120,12 @@ interface PortfolioAssetBalanceRowProps {
   readonly showUnitPrice?: boolean
   readonly onSelectAsset?: (assetId: string) => void
   readonly onShield?: (trigger: HTMLButtonElement) => void
-  readonly swapCatalog?: readonly SwapToken[]
+  readonly swapCatalog?: readonly NearIntentsToken[]
 }
 
 function portfolioTokenIconProps(
   asset: PortfolioAssetView,
-  catalog: readonly SwapToken[] | undefined,
+  catalog: readonly NearIntentsToken[] | undefined,
   blockchain?: string
 ) {
   const assetId = asset.asset.id

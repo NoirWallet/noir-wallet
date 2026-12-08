@@ -1,4 +1,4 @@
-import type { OneClickOrder } from '@/core/services/near-intents/one-click-order'
+import type { OneClickOrder } from '@/services/clients/near-intents/types'
 import type { PrivateQuotePurpose } from '@/core/services/rhea-swap/rhea-swap-model'
 import { RheaSwapApi } from '@/services/swap/rhea-swap-api'
 import {
@@ -33,7 +33,6 @@ export interface PublicConfidentialBuildScope extends PublicConfidentialStatusSc
 }
 
 interface RheaSwapClientConfig {
-  baseUrl: string
   apiKey?: string
   timeoutMs?: number
   now?: () => number

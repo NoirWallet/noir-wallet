@@ -1,3 +1,8 @@
+import {
+  resolveManagedIntentsAsset,
+  resolveIntentsEvmChainId,
+  resolveIntentsWalletAsset
+} from '@/services/clients/near-intents/assets'
 import { isAddress } from 'viem'
 import type { AssetRegistry } from '@/core/chains/registry'
 import { getZcashChainId, parseAssetId, parseChainId } from '@/core/chains/registry'
@@ -7,7 +12,11 @@ import { parseSolanaPublicKey } from '@/core/chains/solana'
 import { NOIR_RECEIVE_REFERRAL, NOIR_SWAP_REFERRAL, ZEC_ZCASH_ASSET } from '@/config/intents'
 import type { EvmNetworkConfig } from '@/config/networks'
 import { getNearNetworkConfig, getSolanaNetworkConfig } from '@/config/networks'
-import type { SwapStatus } from '@/core/services/intents-api'
+import type {
+  SwapStatus,
+  OneClickOrder,
+  OneClickViewer
+} from '@/services/clients/near-intents/types'
 import { fetchQuote } from '@/services/swap/one-click-swap-quote'
 import { parseSwapStatusResponse } from '@/services/swap/one-click-swap-response'
 import { backgroundSwapTokenCatalog } from './swap-token-catalog'
@@ -15,15 +24,10 @@ import {
   assertConfidentialQuoteBinding,
   type ConfidentialQuote
 } from '@/core/services/confidential-funding'
-import { resolveManagedIntentsAsset } from '@/core/services/intents-managed-assets'
-import { resolveIntentsEvmChainId } from '@/core/services/intents-evm-assets'
-import { resolveIntentsWalletAsset } from '@/core/services/intents-wallet-assets'
 import {
   createOneClickOrder,
-  parseOneClickDepositMemo,
-  type OneClickOrder,
-  type OneClickViewer
-} from '@/core/services/near-intents/one-click-order'
+  parseOneClickDepositMemo
+} from '@/services/clients/near-intents/order'
 import {
   sameNativeZecQuoteBinding,
   zatsToZec,
@@ -35,7 +39,7 @@ import {
 import { SerialTaskQueue } from '@/lib/async-utils'
 import { withUndeletedWalletAccountMetadata } from '@/lib/wallet-metadata-storage'
 import { withMetadataLock } from '@/lib/wallet-metadata-storage'
-import { readConfidentialQuoteAppFees } from '@/services/confidential/confidential-funding-api'
+import { readConfidentialQuoteAppFees } from '@/services/clients/near-intents/private/client'
 import { credentialSession } from './credential-session'
 import { queryOneClickOrderStatus, resolveZcashOneClickViewer } from './one-click-status'
 import type { FundingSource, Network, QuoteBinding } from '@/types/wallet'

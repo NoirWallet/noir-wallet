@@ -1,5 +1,5 @@
 import { useState, useEffect, useMemo, useRef, useDeferredValue } from 'react'
-import type { SwapToken } from '@/core/services/intents-api'
+import type { NearIntentsToken } from '@/services/clients/near-intents/types'
 import type { FundingSource } from '@/types'
 import { ZcashFundingBadge } from '../zcash/ZcashFundingBadge'
 import { Icon } from '@iconify/react'
@@ -28,7 +28,7 @@ import {
 } from '@/popup/services/chain-selection-availability'
 import { useWalletStore } from '@/store/wallet-store'
 
-const defaultTokenKey = (token: SwapToken) => `${token.blockchain}:${token.assetId}`
+const defaultTokenKey = (token: NearIntentsToken) => `${token.blockchain}:${token.assetId}`
 
 export interface TokenSelectorExtraItem extends TokenSelectionItem {
   readonly blockchain: string
@@ -38,11 +38,11 @@ export interface TokenSelectorExtraItem extends TokenSelectionItem {
 }
 
 export interface SwapCatalogTokenPickerProps {
-  selectedToken?: SwapToken
-  onSelect: (token: SwapToken) => void
-  tokenKey?: (token: SwapToken) => string
-  tokens: readonly SwapToken[]
-  defaultTokens?: readonly SwapToken[]
+  selectedToken?: NearIntentsToken
+  onSelect: (token: NearIntentsToken) => void
+  tokenKey?: (token: NearIntentsToken) => string
+  tokens: readonly NearIntentsToken[]
+  defaultTokens?: readonly NearIntentsToken[]
   balances?: ReadonlyMap<string, string>
   pricesByTokenKey?: ReadonlyMap<string, string>
   zcashFundingSource?: FundingSource
@@ -145,7 +145,7 @@ export function SwapCatalogTokenPicker({
   const filteredTokens = useMemo(() => {
     const startedAt = performance.now()
     const searching = Boolean(deferredSearch.trim())
-    const searchRanks = new Map<SwapToken, number>()
+    const searchRanks = new Map<NearIntentsToken, number>()
     const previous =
       stableCatalogOrder && !searching && previousRows.current?.filter === filterKey
         ? new Map(previousRows.current.keys.map((key, index) => [key, index]))
@@ -217,7 +217,7 @@ export function SwapCatalogTokenPicker({
     if (effectiveBlockchain !== 'all' && item.blockchain !== effectiveBlockchain) return false
     return rankTokenSearchFields(item, deferredSearch) < 99
   })
-  let rows: readonly (SwapToken | TokenSelectorExtraItem)[] = filteredTokens
+  let rows: readonly (NearIntentsToken | TokenSelectorExtraItem)[] = filteredTokens
   if (visibleExtraItems.length > 0) {
     rows = [...visibleExtraItems, ...filteredTokens]
     if (deferredSearch.trim()) {
@@ -227,7 +227,7 @@ export function SwapCatalogTokenPicker({
         .map(({ row }) => row)
     }
   }
-  const toItem = (row: SwapToken | TokenSelectorExtraItem): TokenSelectionItem => {
+  const toItem = (row: NearIntentsToken | TokenSelectorExtraItem): TokenSelectionItem => {
     if ('onSelect' in row) return row
     const token = row
     const balance = balances?.get(swapTokenBalanceKey(token))

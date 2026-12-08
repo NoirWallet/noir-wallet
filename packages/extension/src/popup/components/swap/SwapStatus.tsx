@@ -1,6 +1,6 @@
 import { useMemo } from 'react'
 import { Button } from '../ui/button'
-import type { SwapStatus } from '@/core/services/intents-api'
+import type { SwapStatus } from '@/services/clients/near-intents/types'
 import {
   TransactionResult,
   TransactionResultDetailRow,

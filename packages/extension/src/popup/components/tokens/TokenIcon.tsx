@@ -1,4 +1,4 @@
-import { type SwapToken } from '@/core/services/intents-api'
+import type { NearIntentsToken } from '@/services/clients/near-intents/types'
 import { cn } from '@/lib/utils'
 import { formatSymbol } from '@/lib/format'
 import {
@@ -26,7 +26,7 @@ import {
 } from '@/popup/services/token-contract-icon'
 
 interface TokenIconProps {
-  token?: SwapToken
+  token?: NearIntentsToken
   assetId?: string
   symbol?: string
   icon?: string
@@ -173,7 +173,7 @@ export function TokenIcon({
         />
       )}
 
-      {/* Chain badge for SwapToken context */}
+      {/* Chain badge for NearIntentsToken context */}
       {showChainBadge && blockchain && (
         <ChainIcon
           chain={blockchain}

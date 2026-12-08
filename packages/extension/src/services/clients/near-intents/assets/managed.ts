@@ -1,23 +1,10 @@
 import type { EvmNetworkConfig } from '@/config/networks'
+import type { RheaSwapToken } from '@/core/services/rhea-swap/rhea-swap-model'
 import type { Network } from '@/types'
-
-import type { SwapToken } from './intents-api'
-import type { RheaSwapToken } from './rhea-swap/rhea-swap-model'
-import { isDeprecatedIntentsToken, resolveIntentsEvmAssets } from './intents-evm-assets'
-import { createIntentsWalletAssetCatalog, resolveIntentsWalletAsset } from './intents-wallet-assets'
-
-export interface IntentsManagedAsset {
-  readonly protocolAssetId: string
-  readonly assetId: string
-  readonly chainId: string
-  readonly namespace: string
-  readonly reference: string
-  readonly blockchain: string
-  readonly symbol: string
-  readonly decimals: number
-  readonly iconUrl?: string
-  readonly management: 'evm' | 'protocol'
-}
+import type { IntentsManagedAsset, NearIntentsToken } from '../types'
+import { isDeprecatedIntentsToken } from './deprecated'
+import { resolveIntentsEvmAssets } from './evm'
+import { createIntentsWalletAssetCatalog, resolveIntentsWalletAsset } from './wallet'
 
 export function resolveSwapTokenAssetIds(
   tokens: readonly RheaSwapToken[],
@@ -58,7 +45,7 @@ export function resolveSwapTokenAssetIds(
 }
 
 export function resolveManagedIntentsAssets(
-  tokens: readonly SwapToken[],
+  tokens: readonly NearIntentsToken[],
   network: Network,
   evmNetworks: readonly EvmNetworkConfig[]
 ): readonly IntentsManagedAsset[] {
@@ -106,7 +93,7 @@ export function resolveManagedIntentsAssets(
 }
 
 export function resolveManagedIntentsAsset(
-  tokens: readonly SwapToken[],
+  tokens: readonly NearIntentsToken[],
   protocolAssetId: string,
   network: Network,
   evmNetworks: readonly EvmNetworkConfig[]

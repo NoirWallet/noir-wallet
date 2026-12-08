@@ -478,21 +478,21 @@ import { readLedgerProvisioningCredential } from './ledger-signing-bridge'
 import type { ChromeTokenVisibilityRepository } from '@/infrastructure/portfolio/chrome-token-visibility'
 import type { DetectedEvmAssetRecord, UserEvmAssetRecord } from '@/core/chains/user-assets'
 import { createBackgroundUserEvmAssetRuntime } from './user-evm-assets'
-import type { SwapToken } from '@/core/services/intents-api'
+import type {
+  NearIntentsToken,
+  IntentsProtocolAssetPriceMapping
+} from '@/services/clients/near-intents/types'
 import { ASSET_PRICE_ALARM, ASSET_PRICE_PORT } from '@/core/prices/asset-price-channel'
 import { createBackgroundAssetPriceStore } from '@/store/price/background'
 import { backgroundSwapTokenCatalog, SWAP_CATALOG_REFRESH_ALARM } from './swap-token-catalog'
 import {
   resolveManagedIntentsAssets,
-  resolveSwapTokenAssetIds
-} from '@/core/services/intents-managed-assets'
+  resolveSwapTokenAssetIds,
+  createIntentsWalletAssetCatalog,
+  resolveIntentsWalletAsset
+} from '@/services/clients/near-intents/assets'
 import { getBundledInitialProductAssetDefinitions } from '@/core/chains/registry'
 import { MAINNET_STARTER_PORTFOLIO_ASSET_IDS } from '@/core/chains/registry/product-chain-definitions'
-import {
-  createIntentsWalletAssetCatalog,
-  resolveIntentsWalletAsset,
-  type IntentsProtocolAssetPriceMapping
-} from '@/core/services/intents-wallet-assets'
 
 import { TRANSACTION_PENDING_MESSAGE } from '@/lib/transaction-status-copy'
 import {
@@ -980,7 +980,7 @@ let rheaSwapSolanaCoordinator: RheaSwapSolanaCoordinator | null = null
 let nearTransferController: ReturnType<typeof createBackgroundNearTransferController> | null = null
 let rheaSwapNearCoordinator: RheaSwapNearCoordinator | null = null
 let intentsProtocolAssets: readonly AssetDefinitionInput[] = Object.freeze([])
-let intentsFullCatalogTokens: readonly SwapToken[] = Object.freeze([])
+let intentsFullCatalogTokens: readonly NearIntentsToken[] = Object.freeze([])
 let intentsProtocolAssetIds: readonly string[] = Object.freeze([])
 let intentsProtocolPriceMappings: readonly IntentsProtocolAssetPriceMapping[] = Object.freeze([])
 let intentsProtocolAssetRefresh: Promise<void> | null = null
@@ -1928,7 +1928,7 @@ function refreshIntentsProtocolAssets(force = false): Promise<void> {
   }
   if (intentsProtocolAssetRefresh) return intentsProtocolAssetRefresh
 
-  const applyCatalog = async (fullCatalog: readonly SwapToken[]) => {
+  const applyCatalog = async (fullCatalog: readonly NearIntentsToken[]) => {
     if (fullCatalog.length === 0) throw new Error('Intents token catalog is unavailable')
     if (!force && fullCatalog === intentsFullCatalogTokens && intentsProtocolCatalogKey) return
     const key = JSON.stringify(

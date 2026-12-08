@@ -1,10 +1,10 @@
+import type { IntentsManagedAsset } from '@/services/clients/near-intents/types'
 import {
   getNearNetworkConfig,
   getSolanaNetworkConfig,
   type EvmNetworkConfig
 } from '@/config/networks'
 import type { UserEvmAssetCandidate } from '@/core/chains/user-assets'
-import type { IntentsManagedAsset } from '@/core/services/intents-managed-assets'
 import { parseNearAccountId } from '@/core/chains/near'
 import { parseSolanaPublicKey } from '@/core/chains/solana'
 import type { Network } from '@/types'

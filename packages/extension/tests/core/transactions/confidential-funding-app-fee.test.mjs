@@ -4,7 +4,7 @@ import { expect } from '@playwright/test'
 import {
   CONFIDENTIAL_QUOTED_FEE_UNREPRESENTABLE_ERROR,
   confidentialQuoteAppFeeUnrepresentable
-} from '../../../src/services/confidential/confidential-funding-api.ts'
+} from '../../../src/services/clients/near-intents/private/client.ts'
 import { ConfidentialFundingCoordinator } from '../../../src/background/confidential-funding-coordinator.ts'
 import { serializeConfidentialFundingPlan } from '../../../src/background/confidential-funding-store.ts'
 import {

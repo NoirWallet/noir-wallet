@@ -5,7 +5,7 @@ import { privateKeyToAccount } from 'viem/accounts'
 import {
   ConfidentialFundingApi,
   parseConfidentialOneClickStatus
-} from '../../../src/services/confidential/confidential-funding-api.ts'
+} from '../../../src/services/clients/near-intents/private/client.ts'
 import { ConfidentialFundingCoordinator } from '../../../src/background/confidential-funding-coordinator.ts'
 import { ConfidentialFundingSigner } from '../../../src/background/confidential-funding-signer.ts'
 import {
@@ -384,7 +384,6 @@ test('Shield Receive defaults ZEC to Native, requires an explicit multichain cho
 
 const apiConfig = {
   oneClickApiUrl: 'https://example.test/1click',
-  oneClickDirectApiUrl: 'https://direct.example.test/v0',
   rheaSwapApiUrl: 'https://example.test'
 }
 
@@ -1425,7 +1424,7 @@ test.describe('confidential funding safety rules', () => {
     }
     try {
       await expect(api.getBalances('session')).rejects.toThrow('balance row is invalid')
-      expect(request.url).toBe('https://direct.example.test/v0/account/balances')
+      expect(request.url).toBe('https://1click.chaindefuser.com/v0/account/balances')
       expect(new Headers(request.init.headers).get('Authorization')).toBe('Bearer session')
     } finally {
       globalThis.fetch = originalFetch

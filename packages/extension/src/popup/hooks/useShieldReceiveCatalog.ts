@@ -1,14 +1,14 @@
 import { useEffect, useState } from 'react'
-import type { SwapToken } from '@/core/services/intents-api'
+import type { NearIntentsToken } from '@/services/clients/near-intents/types'
 import { swapTokenCatalogClient } from '@/popup/services/swap-token-catalog-client'
 
-const EMPTY_CATALOG: readonly SwapToken[] = []
+const EMPTY_CATALOG: readonly NearIntentsToken[] = []
 
 export function useShieldReceiveCatalog(enabled: boolean) {
   const [attempt, setAttempt] = useState(0)
   const [result, setResult] = useState<{
     attempt: number
-    tokens: readonly SwapToken[] | null
+    tokens: readonly NearIntentsToken[] | null
   } | null>(null)
 
   useEffect(() => {

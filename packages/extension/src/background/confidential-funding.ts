@@ -1,4 +1,8 @@
 import {
+  isDeprecatedIntentsToken,
+  resolveIntentsEvmAssets
+} from '@/services/clients/near-intents/assets'
+import {
   getConfidentialFundingNetworkConfig,
   type ConfidentialFundingNetworkConfig,
   type IntentsAppFee
@@ -22,11 +26,7 @@ import {
   type AssetRegistry
 } from '@/core/chains/registry'
 import { nearConfidentialPortfolioAssetId } from '@/core/chains/near/near-portfolio-assets'
-import type { SwapToken } from '@/core/services/intents-api'
-import {
-  isDeprecatedIntentsToken,
-  resolveIntentsEvmAssets
-} from '@/core/services/intents-evm-assets'
+import type { NearIntentsToken } from '@/services/clients/near-intents/types'
 import { backgroundSwapTokenCatalog } from './swap-token-catalog'
 import { loadActiveEvmPortfolioContext } from '@/infrastructure/chains/evm'
 import {
@@ -45,7 +45,7 @@ import {
 } from '@/infrastructure/persistence/repositories'
 import { credentialSession } from './credential-session'
 import { accountContextTransition } from './account-context-transition'
-import { ConfidentialFundingApi } from '@/services/confidential/confidential-funding-api'
+import { ConfidentialFundingApi } from '@/services/clients/near-intents/private/client'
 import {
   CONFIDENTIAL_FUNDING_MONITOR_ALARM,
   ConfidentialFundingCoordinator,
@@ -241,7 +241,7 @@ export function createNearShieldDeposit(
 }
 
 function nearConfidentialCatalogDefinitions(
-  tokens: readonly SwapToken[],
+  tokens: readonly NearIntentsToken[],
   existing: AssetRegistry
 ): readonly AssetDefinitionInput[] {
   if (
@@ -292,7 +292,7 @@ export function createBackgroundConfidentialFundingCoordinator(
   customEvmNetworks: readonly EvmNetworkConfig[],
   userEvmAssets: readonly AssetDefinitionInput[],
   protocolAssets: readonly AssetDefinitionInput[],
-  protocolTokens: readonly SwapToken[],
+  protocolTokens: readonly NearIntentsToken[],
   endpointSettings: ChainEndpointSettings,
   refreshPortfolio: NonNullable<ConfidentialFundingCoordinatorOptions['refreshPortfolio']>,
   store: ChromeConfidentialFundingStore = new ChromeConfidentialFundingStore(),

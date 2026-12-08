@@ -1,9 +1,9 @@
+import { resolveManagedIntentsAssets } from '@/services/clients/near-intents/assets'
 import type { Network } from '@/types'
 import { NOIR_RECEIVE_REFERRAL, NOIR_SEND_REFERRAL } from '@/config/intents'
 import { isAddress } from 'viem'
 import { parseZcashAddress } from '@/core/address-book/address-book'
 import { formatBaseUnitDecimalAmount, parseDisplayUnitAmount } from '@/lib/number-format'
-import { resolveManagedIntentsAssets } from '@/core/services/intents-managed-assets'
 import { getPrivateCrossChainTransferAssetGroup } from '@/core/chains/cross-chain-asset-group'
 import { getAssetMarketMappings } from '@/core/prices/asset-market-mappings'
 import {

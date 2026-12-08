@@ -1,14 +1,13 @@
+import {
+  resolveManagedIntentsAsset,
+  resolveManagedIntentsAssets
+} from '@/services/clients/near-intents/assets'
 import { DEFAULT_NETWORK } from '@/lib/runtime-network'
 import { resolveEvmNetworkCatalog } from '@/core/chains/evm-runtime-config'
 import { getActiveChainEndpointSettings } from '@/core/chains/chain-endpoint-settings'
 import { createInitialProductChainRegistry } from '@/core/chains/registry'
 import { parseUserEvmAssetRecord, type UserEvmAssetRecord } from '@/core/chains/user-assets'
-import type { SwapToken } from '@/core/services/intents-api'
-import {
-  resolveManagedIntentsAsset,
-  resolveManagedIntentsAssets,
-  type IntentsManagedAsset
-} from '@/core/services/intents-managed-assets'
+import type { NearIntentsToken, IntentsManagedAsset } from '@/services/clients/near-intents/types'
 import { swapTokenCatalogClient } from './swap-token-catalog-client'
 
 function readRecord(value: unknown, label: string): Record<string, unknown> {
@@ -29,13 +28,13 @@ function resolveNetworks() {
 }
 
 export function resolveManagedIntentsCatalog(
-  tokens: readonly SwapToken[]
+  tokens: readonly NearIntentsToken[]
 ): readonly IntentsManagedAsset[] {
   return resolveManagedIntentsAssets(tokens, DEFAULT_NETWORK, resolveNetworks())
 }
 
 export function resolveManagedIntentsCatalogAsset(
-  tokens: readonly SwapToken[],
+  tokens: readonly NearIntentsToken[],
   protocolAssetId: string
 ): IntentsManagedAsset | null {
   return resolveManagedIntentsAsset(tokens, protocolAssetId, DEFAULT_NETWORK, resolveNetworks())

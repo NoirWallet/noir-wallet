@@ -1,6 +1,5 @@
 import type { PortfolioAssetView, PortfolioChainView } from '@/core/portfolio'
-import type { IntentsManagedAsset } from '@/core/services/intents-managed-assets'
-import type { SwapToken } from '@/core/services/intents-api'
+import type { NearIntentsToken, IntentsManagedAsset } from '@/services/clients/near-intents/types'
 import type { Network } from '@/types'
 import { getConfidentialAvailableForAsset } from '@/core/services/confidential-funding'
 import {
@@ -56,7 +55,7 @@ export function selectShieldTransferAssetId(input: {
   readonly assets: readonly BalanceTransferAsset[]
   readonly eligibleChainIds: readonly string[]
   readonly managedAssets: readonly IntentsManagedAsset[]
-  readonly catalogTokens: readonly SwapToken[]
+  readonly catalogTokens: readonly NearIntentsToken[]
   readonly network: Network
   readonly from: TransferDomain
   readonly shieldBalances?: readonly Readonly<{ tokenId: string; available: string }>[] | null

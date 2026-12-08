@@ -1,8 +1,5 @@
-import {
-  parseSwapTokenCatalogResponse,
-  type SwapIconRefreshState,
-  type SwapToken
-} from '@/core/services/intents-api'
+import type { SwapIconRefreshState, NearIntentsToken } from '@/services/clients/near-intents/types'
+import { parseSwapTokenCatalogResponse } from '@/services/clients/near-intents/validate'
 import { ChromeSwapTokenCatalogCacheRepository } from '@/infrastructure/persistence/chrome-swap-token-catalog-cache'
 import { DedupPromise, SerialTaskQueue } from '@/lib/async-utils'
 import { FetchResponseTooLargeError } from '@/lib/fetch-utils'
@@ -24,11 +21,11 @@ export const SWAP_CATALOG_REFRESH_ALARM = 'swap-token-catalog-refresh'
 const CATALOG_TTL_MS = 60 * 60 * 1000
 const ICON_CACHE_TTL_MS = 24 * 60 * 60 * 1000
 const ICON_RETRY_DELAY_MS = 5 * 60 * 1000
-const EMPTY_CATALOG: readonly SwapToken[] = Object.freeze([])
+const EMPTY_CATALOG: readonly NearIntentsToken[] = Object.freeze([])
 
 export class BackgroundSwapTokenCatalog {
   private readonly cache = new ChromeSwapTokenCatalogCacheRepository()
-  private readonly requests = new DedupPromise<readonly SwapToken[]>()
+  private readonly requests = new DedupPromise<readonly NearIntentsToken[]>()
   private readonly icons = new DedupPromise<void>()
   private readonly writes = new SerialTaskQueue()
   private readonly rheaIcons = new Map<string, ReadonlyMap<string, string>>()
@@ -47,7 +44,7 @@ export class BackgroundSwapTokenCatalog {
     this.onPriceTokensChanged = listener
   }
 
-  getCachedTokens(): readonly SwapToken[] {
+  getCachedTokens(): readonly NearIntentsToken[] {
     return this.tokens
   }
 
@@ -106,14 +103,14 @@ export class BackgroundSwapTokenCatalog {
     )
   }
 
-  async read(): Promise<readonly SwapToken[]> {
+  async read(): Promise<readonly NearIntentsToken[]> {
     assertMainnetProtocolFeature('Swap')
     await this.hydrate()
     if (this.tokens.length > 0) return this.tokens
     return this.refresh()
   }
 
-  async refresh(force = false): Promise<readonly SwapToken[]> {
+  async refresh(force = false): Promise<readonly NearIntentsToken[]> {
     assertMainnetProtocolFeature('Swap')
     await this.hydrate()
     void chrome.alarms?.create(SWAP_CATALOG_REFRESH_ALARM, { periodInMinutes: 5 }).catch(() => {})
@@ -231,7 +228,7 @@ export class BackgroundSwapTokenCatalog {
     )
   }
 
-  private enrichCoinGeckoIcons(tokens: readonly SwapToken[]): readonly SwapToken[] {
+  private enrichCoinGeckoIcons(tokens: readonly NearIntentsToken[]): readonly NearIntentsToken[] {
     const previous = new Map(this.baseTokens.map(token => [token.assetId, token]))
     return Object.freeze(
       tokens.map(token => ({

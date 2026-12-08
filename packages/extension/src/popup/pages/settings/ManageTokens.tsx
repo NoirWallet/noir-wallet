@@ -1,3 +1,5 @@
+import { findManagedIntentsAssetByReference } from '@/services/clients/near-intents/assets'
+import type { IntentsManagedAsset } from '@/services/clients/near-intents/types'
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { Icon } from '@iconify/react'
 import { formatSortAddress } from '@/lib/format'
@@ -5,10 +7,6 @@ import { DEFAULT_NETWORK } from '@/lib/runtime-network'
 import { resolveEvmNetworkCatalog } from '@/core/chains/evm-runtime-config'
 import { createInitialProductChainRegistry } from '@/core/chains/registry'
 import type { DetectedEvmAssetRecord, UserEvmAssetRecord } from '@/core/chains/user-assets'
-import {
-  findManagedIntentsAssetByReference,
-  type IntentsManagedAsset
-} from '@/core/services/intents-managed-assets'
 import { useSettingsStore } from '@/store/settings-store'
 import { toast } from '@/store/toast-store'
 import { ChainIcon } from '../../components/common/ChainIcon'

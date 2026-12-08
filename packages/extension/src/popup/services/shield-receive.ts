@@ -1,7 +1,8 @@
 import { getZcashChainId, type ChainDefinition } from '@/core/chains/registry'
 import type { PortfolioReadModel } from '@/core/portfolio'
 import { findAssetPrice, type AssetPriceReadModel } from '@/core/prices'
-import { resolveSwapTokenIconUrl, type SwapToken } from '@/core/services/intents-api'
+import type { NearIntentsToken } from '@/services/clients/near-intents/types'
+import { resolveTokenIconUrl } from '@/services/clients/near-intents/token'
 import { ZEC_DECIMALS } from '@/config/wallet'
 import Big from '@/lib/big'
 import { formatBaseUnitDecimalAmount } from '@/lib/number-format'
@@ -44,7 +45,7 @@ export function canReceiveNearShield(network: Network, account: AccountNetworksV
 export function listShieldReceiveTokens(
   network: Network,
   account: AccountNetworksView,
-  catalog: readonly SwapToken[]
+  catalog: readonly NearIntentsToken[]
 ): readonly ShieldReceiveToken[] {
   const external = canReceiveNearShield(network, account)
     ? listExternalShieldReceiveAssets(network, catalog, account.networks)
@@ -56,7 +57,7 @@ export function listShieldReceiveTokens(
       symbol: choice.token.symbol,
       name: choice.token.name,
       contractAddress: choice.token.contractAddress || undefined,
-      iconUrl: resolveSwapTokenIconUrl(choice.token),
+      iconUrl: resolveTokenIconUrl(choice.token),
       subtitle: choice.distinguish
         ? choice.token.contractAddress || choice.token.name
         : choice.token.name !== choice.token.symbol

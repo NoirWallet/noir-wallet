@@ -11,7 +11,7 @@ import type {
   ExternalShieldDeposit as StoredExternalShieldDeposit,
   ExternalShieldDepositScope
 } from '@/core/services/confidential-funding'
-import type { SwapStatus } from '@/core/services/intents-api'
+import type { SwapStatus } from '@/services/clients/near-intents/types'
 import { NETWORK_FEE_TIERS, type NetworkFeeTier } from '@/core/transactions/domain'
 import type { EvmFeeSelection } from '@/infrastructure/chains/evm'
 import type { Network } from '@/types'

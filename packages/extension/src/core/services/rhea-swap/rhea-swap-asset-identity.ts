@@ -1,3 +1,4 @@
+import { resolveIntentsEvmChainId } from '@/services/clients/near-intents/assets'
 import {
   getKnownEvmNetworkIdentities,
   getNearNetworkConfig,
@@ -13,7 +14,6 @@ import {
   parseChainId
 } from '@/core/chains/registry'
 import { getAssetProtocolSourceMappings } from '@/core/prices/asset-market-mappings'
-import { resolveIntentsEvmChainId } from '@/core/services/intents-evm-assets'
 import type { AssetId } from '@/core/chains/domain'
 import type { Network } from '@/types'
 

@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import { expect } from '@playwright/test'
 import { decodeFunctionData, erc20Abi } from 'viem'
-import { ConfidentialFundingApi } from '../../../src/services/confidential/confidential-funding-api.ts'
+import { ConfidentialFundingApi } from '../../../src/services/clients/near-intents/private/client.ts'
 import { parseNearDAppTransactionBatch } from '../../../src/background/near-dapp-codecs.ts'
 import { PublicConfidentialTransfer } from '../../../src/background/public-confidential-transfer.ts'
 import { RheaSwapCatalogClient } from '../../../src/background/rhea-swap-catalog-client.ts'
@@ -82,7 +82,6 @@ test('uses the 1Click route and refund owner for all basic confidential quotes a
   }
   const config = {
     oneClickApiUrl: 'https://example.test/1click',
-    oneClickDirectApiUrl: 'https://example.test/1click',
     rheaSwapApiUrl: 'https://example.test'
   }
   const fees = [{ recipient: 'noir_swap.near', fee: 2 }]
@@ -155,7 +154,6 @@ test('uses the 1Click route and refund owner for all basic confidential quotes a
       async () => '0x5555555555555555555555555555555555555555'
     )
     const client = new RheaSwapCatalogClient({
-      baseUrl: config.rheaSwapApiUrl,
       publicConfidentialTransfer: adapter
     })
     const sessions = new MemoryRheaSwapQuoteSessionStore()
@@ -332,7 +330,6 @@ test('quotes a NEAR public-private move through 1Click and pays the solver depos
   }
   const config = {
     oneClickApiUrl: 'https://example.test/1click',
-    oneClickDirectApiUrl: 'https://example.test/1click',
     rheaSwapApiUrl: 'https://example.test'
   }
   const fees = [{ recipient: 'noir_swap.near', fee: 2 }]
@@ -377,7 +374,6 @@ test('quotes a NEAR public-private move through 1Click and pays the solver depos
       async () => [usdt]
     )
     const client = new RheaSwapCatalogClient({
-      baseUrl: config.rheaSwapApiUrl,
       publicConfidentialTransfer: adapter
     })
     const service = new RheaSwapService(client, new MemoryRheaSwapQuoteSessionStore())

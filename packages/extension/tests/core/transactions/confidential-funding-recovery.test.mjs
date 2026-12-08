@@ -3,7 +3,7 @@ import { expect } from '@playwright/test'
 
 import { ConfidentialFundingCoordinator } from '../../../src/background/confidential-funding-coordinator.ts'
 import { OneClickStatusClient } from '../../../src/background/one-click-status-client.ts'
-import { ConfidentialFundingApiError } from '../../../src/services/confidential/confidential-funding-api.ts'
+import { ConfidentialFundingApiError } from '../../../src/services/clients/near-intents/private/client.ts'
 import { serializeConfidentialFundingPlan } from '../../../src/background/confidential-funding-store.ts'
 import {
   createConfidentialFundingGraph,

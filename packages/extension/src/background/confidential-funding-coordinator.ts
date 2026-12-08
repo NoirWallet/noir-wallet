@@ -1,3 +1,9 @@
+import {
+  isDeprecatedIntentsToken,
+  resolveIntentsEvmAssets,
+  resolveIntentsEvmChainId,
+  resolveManagedIntentsAssets
+} from '@/services/clients/near-intents/assets'
 import { writeLocalActivity } from '@/infrastructure/persistence/repositories/local-activity'
 import type { Network } from '@/types'
 import {
@@ -33,15 +39,12 @@ import { supportsLedgerNativeZecConfidentialSwap } from '@/core/chains/evm/execu
 import { parseZcashAddress } from '@/core/address-book/address-book'
 import { isValidExternalRecipient } from './confidential-funding-recipient'
 import type { PortfolioReadModel } from '@/core/portfolio'
-import type { SwapToken } from '@/core/services/intents-api'
-import type { OneClickOrder, OneClickViewer } from '@/core/services/near-intents/one-click-order'
+import type {
+  NearIntentsToken,
+  OneClickOrder,
+  OneClickViewer
+} from '@/services/clients/near-intents/types'
 import { ZEC_ZCASH_ASSET } from '@/config/intents'
-import {
-  isDeprecatedIntentsToken,
-  resolveIntentsEvmAssets,
-  resolveIntentsEvmChainId
-} from '@/core/services/intents-evm-assets'
-import { resolveManagedIntentsAssets } from '@/core/services/intents-managed-assets'
 import type { ChainId } from '@/core/chains/domain'
 import { parseAccountId } from '@/core/accounts/domain'
 import { resolveConfidentialIdentity } from '@/core/accounts/confidential-identity'
@@ -124,12 +127,14 @@ import {
   CONFIDENTIAL_QUOTED_FEE_UNREPRESENTABLE_ERROR,
   confidentialQuoteAppFeeUnrepresentable,
   parseConfidentialOneClickStatus,
-  readConfidentialQuoteAppFees,
-  type ConfidentialBalance,
-  type ConfidentialPrivateOrder,
-  type ConfidentialSession,
-  type ConfidentialStatus
-} from '@/services/confidential/confidential-funding-api'
+  readConfidentialQuoteAppFees
+} from '@/services/clients/near-intents/private/client'
+import type {
+  ConfidentialBalance,
+  ConfidentialPrivateOrder,
+  ConfidentialSession,
+  ConfidentialStatus
+} from '@/services/clients/near-intents/types'
 import {
   EvmConfidentialDepositAdapter,
   isEvmConfidentialDepositIdentity,
@@ -403,8 +408,8 @@ export interface ConfidentialFundingCoordinatorOptions {
   readonly assets: AssetRegistry
   readonly evmNetworks: readonly EvmNetworkConfig[]
   readonly assetMappings: readonly ConfidentialPortfolioAssetMapping[]
-  readonly protocolTokens?: readonly SwapToken[]
-  readonly getProtocolTokens?: () => readonly SwapToken[]
+  readonly protocolTokens?: readonly NearIntentsToken[]
+  readonly getProtocolTokens?: () => readonly NearIntentsToken[]
   readonly getNativeZecActiveAccount?: () => NativeZecActiveAccountSnapshot
   readonly broadcastZcashShieldDeposit?: (input: {
     readonly walletId: string

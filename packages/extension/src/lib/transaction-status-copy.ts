@@ -1,4 +1,4 @@
-import type { SwapStatusType } from '@/core/services/intents-api'
+import type { SwapStatusType } from '@/services/clients/near-intents/types'
 import type { Transaction, TransactionStatus, TransactionType } from '@/types'
 import type { TxFailureReason } from '@/types/wallet'
 import { isIntentsSettledTransaction } from '@/lib/cross-chain-transaction'

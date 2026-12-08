@@ -1,0 +1,14 @@
+export const RHEA_SWAP_API_BASE = 'https://api.rhea.finance'
+export const INTENTS_API_BASE = `${RHEA_SWAP_API_BASE}/api/1click`
+export const ONE_CLICK_API_BASE = `${RHEA_SWAP_API_BASE}/proxy/1click/v0`
+export const ONE_CLICK_DIRECT_API_BASE = 'https://1click.chaindefuser.com/v0'
+export const MAX_TOKEN_COUNT = 4_096
+export const MAX_TOKEN_CLOCK_SKEW_MS = 5 * 60 * 1000
+export const QUOTE_TIMEOUT_MS = 20_000
+export const QUOTE_MAX_BYTES = 1024 * 1024
+export const STATUS_TIMEOUT_MS = 15_000
+export const STATUS_MAX_BYTES = 1024 * 1024
+export const TOKEN_CATALOG_MAX_BYTES = 8 * 1024 * 1024
+export const STATUS_AUTH_CHALLENGE_PATH = '/api/1click/status/auth/challenge'
+export const STATUS_AUTH_VERIFY_PATH = '/api/1click/status/auth/verify'
+export const STATUS_OWNER_PATH = '/status/owner'

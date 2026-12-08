@@ -1,3 +1,8 @@
+import {
+  resolveIntentsEvmAssets,
+  resolveIntentsEvmChainId,
+  resolveIntentsWalletAsset
+} from '@/services/clients/near-intents/assets'
 import type { PortfolioAssetView, PortfolioChainView, PortfolioReadModel } from '@/core/portfolio'
 import type { EvmFeeEstimate, EvmFeeSelection } from '@/infrastructure/chains/evm'
 import type { NetworkFeeTier, TransactionGraph } from '@/core/transactions/domain'
@@ -7,7 +12,7 @@ import {
   type NearIntentsTransactionBinding,
   type RheaSwapTransactionBinding
 } from '@/core/transactions/domain'
-import type { QuoteResult, SwapToken } from '@/core/services/intents-api'
+import type { QuoteResult, NearIntentsToken } from '@/services/clients/near-intents/types'
 import type {
   RheaSwapQuoteView,
   RheaSwapEvmCallView,
@@ -52,12 +57,7 @@ import type {
   BitcoinWalletClient
 } from './bitcoin-wallet-client'
 import { bitcoinWalletClient } from './bitcoin-wallet-client'
-import {
-  resolveIntentsEvmAssets,
-  resolveIntentsEvmChainId
-} from '@/core/services/intents-evm-assets'
 import type { BitcoinSupportedAddressType } from '@/core/chains/bitcoin'
-import { resolveIntentsWalletAsset } from '@/core/services/intents-wallet-assets'
 import {
   solanaWalletClient,
   type SolanaTransferReview,
@@ -293,7 +293,7 @@ const assets = createAssetRegistry(
 )
 const protocolSourceMappings = getAssetProtocolSourceMappings(DEFAULT_NETWORK, assets)
 function resolveUserEvmPortfolioAsset(
-  token: SwapToken,
+  token: NearIntentsToken,
   portfolio: PortfolioReadModel
 ): PortfolioAssetView | null {
   if ('rheaChainId' in token) {
@@ -361,7 +361,7 @@ function receiveTargetsMatchPortfolio(
 }
 
 function resolveMappedPortfolioAsset(
-  token: SwapToken,
+  token: NearIntentsToken,
   portfolio: PortfolioReadModel,
   mappings: readonly AssetProtocolSourceMapping[]
 ): Pick<WalletOwnedQuoteAsset, 'asset' | 'networkFeeAsset' | 'chain' | 'sourceAssetId'> | null {
@@ -403,7 +403,7 @@ function resolveMappedPortfolioAsset(
 }
 
 export function resolveWalletOwnedQuoteAsset(
-  token: SwapToken,
+  token: NearIntentsToken,
   portfolio: PortfolioReadModel,
   receiveTargets: AdditionalReceiveTargetsView | null,
   mappings: readonly AssetProtocolSourceMapping[] = protocolSourceMappings
@@ -463,7 +463,7 @@ export function selectWalletOwnedQuoteAssetExecution(
 }
 
 export function resolveWalletQuoteReceiveTarget(
-  token: SwapToken,
+  token: NearIntentsToken,
   portfolio: PortfolioReadModel,
   receiveTargets: AdditionalReceiveTargetsView | null,
   mappings: readonly AssetProtocolSourceMapping[] = protocolSourceMappings
@@ -499,11 +499,11 @@ export function resolveWalletQuoteReceiveTarget(
 
 export function resolveWalletSwapSourceToken(
   requestedAssetId: string | null | undefined,
-  tokens: readonly SwapToken[],
+  tokens: readonly NearIntentsToken[],
   portfolio: PortfolioReadModel | null,
   receiveTargets: AdditionalReceiveTargetsView | null,
   mappings: readonly AssetProtocolSourceMapping[] = protocolSourceMappings
-): SwapToken | null {
+): NearIntentsToken | null {
   if (!requestedAssetId) return null
   const mappedProtocolAssetId = mappings.find(
     candidate => candidate.assetId === requestedAssetId
@@ -518,7 +518,7 @@ export function resolveWalletSwapSourceToken(
   return null
 }
 
-export function listWalletSwapSourceTokens<T extends SwapToken>(
+export function listWalletSwapSourceTokens<T extends NearIntentsToken>(
   tokens: readonly T[],
   portfolio: PortfolioReadModel | null,
   receiveTargets: AdditionalReceiveTargetsView | null,
@@ -544,8 +544,8 @@ export function listWalletSwapSourceTokens<T extends SwapToken>(
 export function createNearIntentsSwapBinding(input: {
   readonly source: WalletOwnedQuoteAsset
   readonly destination?: WalletOwnedQuoteAsset
-  readonly tokenIn: SwapToken
-  readonly tokenOut: SwapToken
+  readonly tokenIn: NearIntentsToken
+  readonly tokenOut: NearIntentsToken
   readonly originProtocolAssetId?: string
   readonly amountInRaw: string
   readonly recipient: string

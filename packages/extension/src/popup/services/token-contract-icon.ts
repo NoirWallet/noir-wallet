@@ -1,4 +1,4 @@
-import type { SwapToken } from '@/core/services/intents-api'
+import type { NearIntentsToken } from '@/services/clients/near-intents/types'
 import { getEvmNetworkConfigs } from '@/config/networks'
 
 export function resolveAssetIdContractIconIdentity(assetId: string | undefined): string | null {
@@ -7,7 +7,7 @@ export function resolveAssetIdContractIconIdentity(assetId: string | undefined):
   return match ? `${match[1]}/erc20:${match[2].toLowerCase()}` : null
 }
 
-export function resolveTokenContractIconIdentity(token: SwapToken): string | null {
+export function resolveTokenContractIconIdentity(token: NearIntentsToken): string | null {
   const rheaChainId = 'rheaChainId' in token ? token.rheaChainId : null
   if (
     typeof rheaChainId !== 'string' ||

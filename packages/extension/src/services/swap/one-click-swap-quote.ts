@@ -12,7 +12,7 @@ import {
 import { assertMainnetProtocolFeature } from '@/lib/runtime-network'
 import { isNymTunnelError } from '@/core/nym/private-fetch-relay'
 import { NYM_BROADCAST_UNAVAILABLE_MESSAGE } from '@/core/zcash/wallet-rpc-errors'
-import type { QuoteParams, QuoteResult } from '@/core/services/intents-api'
+import type { QuoteParams, QuoteResult } from '@/services/clients/near-intents/types'
 import {
   createOneClickQuoteRequest,
   matchesOneClickQuoteViewer,

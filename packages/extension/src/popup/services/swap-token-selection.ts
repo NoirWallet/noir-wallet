@@ -1,4 +1,4 @@
-import type { SwapToken } from '@/core/services/intents-api'
+import type { NearIntentsToken } from '@/services/clients/near-intents/types'
 import type { ChainDefinition } from '@/core/chains/registry'
 import type { SavedSwapTokenSelection } from '@/store/swap-store'
 import { getEnabledSwapChains, getSwapCatalogDisplaySeeds } from './swap-catalog-loading'
@@ -9,7 +9,7 @@ import type { PortfolioReadModel } from '@/core/portfolio'
 import type { ManagedTokenRow } from './managed-token-list'
 import { toManagedEvmSwapToken, toWalletEvmQuoteToken } from './token-address-discovery'
 
-function isNativeToken(token: SwapToken): boolean {
+function isNativeToken(token: NearIntentsToken): boolean {
   return (
     ('isNative' in token && token.isNative === true) ||
     (!token.contractAddress &&
@@ -18,7 +18,9 @@ function isNativeToken(token: SwapToken): boolean {
   )
 }
 
-export function getDefaultSwapSourceAssetId(tokens: readonly SwapToken[]): string | undefined {
+export function getDefaultSwapSourceAssetId(
+  tokens: readonly NearIntentsToken[]
+): string | undefined {
   return (
     tokens.find(token => token.blockchain === 'zec' && isNativeToken(token)) ??
     tokens.find(token => token.blockchain === 'eth' && isNativeToken(token)) ??
@@ -27,16 +29,16 @@ export function getDefaultSwapSourceAssetId(tokens: readonly SwapToken[]): strin
   )?.assetId
 }
 
-export interface ResolvedSwapTokenSelection<T extends SwapToken = SwapToken> {
+export interface ResolvedSwapTokenSelection<T extends NearIntentsToken = NearIntentsToken> {
   readonly tokenIn: T | null
   readonly tokenOut: T | null
 }
 
-export function matchesSwapTokenSearch(token: SwapToken, search: string): boolean {
+export function matchesSwapTokenSearch(token: NearIntentsToken, search: string): boolean {
   return rankTokenSearchFields(token, search) < 99
 }
 
-export function getNativeEvmSwapDisplayId(token: SwapToken): string | null {
+export function getNativeEvmSwapDisplayId(token: NearIntentsToken): string | null {
   if (token.contractAddress) return null
   const canonicalId = resolveRheaSwapCanonicalAssetId(token.assetId)
   const chainId = canonicalId?.split('/')[0]
@@ -47,11 +49,11 @@ export function getNativeEvmSwapDisplayId(token: SwapToken): string | null {
 }
 
 export function deduplicateNativeEvmSwapDisplayRows(
-  tokens: readonly SwapToken[],
-  tokenKey: (token: SwapToken) => string,
+  tokens: readonly NearIntentsToken[],
+  tokenKey: (token: NearIntentsToken) => string,
   selectedKey?: string
-): readonly SwapToken[] {
-  const displayRows: SwapToken[] = []
+): readonly NearIntentsToken[] {
+  const displayRows: NearIntentsToken[] = []
   const shownNative = new Map<string, number>()
   for (const token of tokens) {
     const displayId = getNativeEvmSwapDisplayId(token)
@@ -136,8 +138,8 @@ export function rankTokenSearchFields(token: TokenSearchFields, search: string):
 }
 
 export function compareSwapTokenSearchRelevance(
-  left: SwapToken,
-  right: SwapToken,
+  left: NearIntentsToken,
+  right: NearIntentsToken,
   search: string
 ): number {
   return rankTokenSearchFields(left, search) - rankTokenSearchFields(right, search)
@@ -190,7 +192,7 @@ export function getSavedSwapDestinationAssetId(
     : undefined
 }
 
-export function findSavedSwapToken<T extends SwapToken>(
+export function findSavedSwapToken<T extends NearIntentsToken>(
   tokens: readonly T[],
   assetId?: string | null
 ): T | undefined {
@@ -236,10 +238,10 @@ export function shouldWaitForSwapDestination(input: {
   )
 }
 
-function findDefaultDestination<T extends SwapToken>(
-  tokenIn: SwapToken,
+function findDefaultDestination<T extends NearIntentsToken>(
+  tokenIn: NearIntentsToken,
   tokens: readonly T[],
-  walletSourceTokens: readonly SwapToken[],
+  walletSourceTokens: readonly NearIntentsToken[],
   enabledBlockchains: readonly string[],
   preferStableDestination = false
 ): T | null {
@@ -273,7 +275,7 @@ function findDefaultDestination<T extends SwapToken>(
   return null
 }
 
-function getSwapTokenEvmChainId(token: SwapToken): string | undefined {
+function getSwapTokenEvmChainId(token: NearIntentsToken): string | undefined {
   if (
     'rheaChainId' in token &&
     typeof token.rheaChainId === 'string' &&
@@ -284,8 +286,8 @@ function getSwapTokenEvmChainId(token: SwapToken): string | undefined {
   return token.blockchain === 'eth' ? 'eip155:1' : undefined
 }
 
-export function getSwapDestinationTokens<T extends SwapToken>(
-  tokenIn: SwapToken | null,
+export function getSwapDestinationTokens<T extends NearIntentsToken>(
+  tokenIn: NearIntentsToken | null,
   sourceTokens: readonly T[],
   crossChainTokens: readonly T[]
 ): readonly T[] {
@@ -305,7 +307,7 @@ export function getSwapDestinationTokens<T extends SwapToken>(
   return [
     ...new Map(
       eligible.map(token => [
-        // Native NEAR and wNEAR share assetId. SwapToken does not declare isNative.
+        // Native NEAR and wNEAR share assetId. NearIntentsToken does not declare isNative.
         `${token.blockchain}:${token.assetId}:${'isNative' in token && token.isNative ? 'native' : ''}`,
         token
       ])
@@ -313,7 +315,7 @@ export function getSwapDestinationTokens<T extends SwapToken>(
   ]
 }
 
-export function resolveSwapTokenSelection<T extends SwapToken>(input: {
+export function resolveSwapTokenSelection<T extends NearIntentsToken>(input: {
   readonly tokens: readonly T[]
   readonly walletSourceTokens: readonly T[]
   readonly sourceTokens?: readonly T[]

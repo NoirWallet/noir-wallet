@@ -1,3 +1,4 @@
+import { resolveIntentsEvmAssets } from '@/services/clients/near-intents/assets'
 import type { ChainEndpointSettings } from '@/core/chains/chain-endpoint-settings'
 import { resolveEvmNetworkCatalog } from '@/core/chains/evm-runtime-config'
 import {
@@ -8,8 +9,7 @@ import {
   parseAssetDisplayMetadata,
   type AssetRegistryEntry
 } from '@/core/chains/registry'
-import type { SwapToken } from '@/core/services/intents-api'
-import { resolveIntentsEvmAssets } from '@/core/services/intents-evm-assets'
+import type { NearIntentsToken } from '@/services/clients/near-intents/types'
 import {
   userEvmAssetToDefinition,
   type DetectedEvmAssetRecord,
@@ -31,7 +31,7 @@ interface ActivityPresentationCatalogInput {
   readonly endpointSettings: ChainEndpointSettings
   readonly userEvmAssets: readonly UserEvmAssetRecord[]
   readonly detectedEvmAssets?: readonly DetectedEvmAssetRecord[]
-  readonly catalogTokens?: readonly SwapToken[]
+  readonly catalogTokens?: readonly NearIntentsToken[]
   readonly portfolio?: PortfolioReadModel | null
 }
 

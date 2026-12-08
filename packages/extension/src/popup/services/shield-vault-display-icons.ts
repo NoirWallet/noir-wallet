@@ -1,5 +1,5 @@
 import type { ChainDefinition } from '@/core/chains/registry'
-import type { SwapToken } from '@/core/services/intents-api'
+import type { NearIntentsToken } from '@/services/clients/near-intents/types'
 import { resolveChainIconAlias } from '@/lib/chain-icon'
 import type { Network } from '@/types'
 import {
@@ -8,7 +8,7 @@ import {
   depositTokenChainId
 } from './shield-deposit-options'
 
-export function nearConfidentialVaultSupport(directoryTokens: readonly SwapToken[] | null) {
+export function nearConfidentialVaultSupport(directoryTokens: readonly NearIntentsToken[] | null) {
   if (!directoryTokens) return { networks: [], tokens: null }
 
   const publicNetworks = depositSourceNetworks()

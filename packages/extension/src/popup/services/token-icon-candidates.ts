@@ -1,4 +1,4 @@
-import type { SwapToken } from '@/core/services/intents-api'
+import type { NearIntentsToken } from '@/services/clients/near-intents/types'
 import {
   NEAR_MAINNET_NATIVE_ASSET_ID,
   NEAR_WRAPPED_PROTOCOL_ASSET_ID
@@ -10,7 +10,10 @@ import {
 } from '@/core/prices/bundled-market-assets'
 
 interface TokenIconCandidateInput {
-  readonly token?: Pick<SwapToken, 'blockchain' | 'contractAddress' | 'icon' | 'coingeckoIcon'>
+  readonly token?: Pick<
+    NearIntentsToken,
+    'blockchain' | 'contractAddress' | 'icon' | 'coingeckoIcon'
+  >
   readonly icon?: string
   readonly assetId?: string
   readonly symbol?: string
@@ -70,7 +73,7 @@ function isCanonicalNearTokenAsset(assetId: string | undefined): boolean {
 
 function getBundledNativeIconFallback(
   assetId: string | undefined,
-  token?: Pick<SwapToken, 'contractAddress'>
+  token?: Pick<NearIntentsToken, 'contractAddress'>
 ): string | undefined {
   if (!assetId || (token !== undefined && token.contractAddress != null)) return undefined
   if (!(isBundledWalletAsset(assetId) && assetId.includes('/slip44:')) && !token) {
@@ -82,7 +85,7 @@ function getBundledNativeIconFallback(
 
 export function isBundledEthIconIdentity(
   assetId: string | undefined,
-  token?: Pick<SwapToken, 'contractAddress'>,
+  token?: Pick<NearIntentsToken, 'contractAddress'>,
   symbol?: string
 ): boolean {
   if (!assetId) return false

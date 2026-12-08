@@ -14,7 +14,7 @@ import type {
   ConfidentialBalance,
   ConfidentialOrderAuthToken,
   ConfidentialSession
-} from '@/services/confidential/confidential-funding-api'
+} from '@/services/clients/near-intents/types'
 
 export function isConfidentialEvmSigner(signerId: string): boolean {
   return /^0x[0-9a-fA-F]{40}$/.test(signerId)

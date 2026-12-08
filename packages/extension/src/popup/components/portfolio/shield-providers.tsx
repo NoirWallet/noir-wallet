@@ -1,7 +1,7 @@
 import nearLogo from '@/images/figma-near-confidential.svg'
 import zcashLogo from '@/images/figma-zcash-shield.svg'
 import type { ChainDefinition } from '@/core/chains/registry'
-import type { SwapToken } from '@/core/services/intents-api'
+import type { NearIntentsToken } from '@/services/clients/near-intents/types'
 import { cn } from '@/lib/utils'
 import { ChainIcon } from '@/popup/components/common/ChainIcon'
 import { TokenIcon } from '@/popup/components/tokens/TokenIcon'
@@ -42,7 +42,7 @@ export function ShieldProviderSupport({
 }: {
   readonly provider: ShieldProvider
   readonly networks: readonly ChainDefinition[]
-  readonly tokens: readonly SwapToken[] | null
+  readonly tokens: readonly NearIntentsToken[] | null
 }) {
   const support = shieldSupportAdapters[provider](networks, tokens)
   return (

@@ -1,9 +1,8 @@
+import { isDeprecatedIntentsToken } from '@/services/clients/near-intents/assets'
 import type { PortfolioAssetView, PortfolioChainView, PortfolioReadModel } from '@/core/portfolio'
 import type { ActivityItem } from '@/core/activity'
 import { supportsEvmConfidentialShield } from '@/core/chains/evm'
-import type { IntentsManagedAsset } from '@/core/services/intents-managed-assets'
-import type { SwapToken } from '@/core/services/intents-api'
-import { isDeprecatedIntentsToken } from '@/core/services/intents-evm-assets'
+import type { NearIntentsToken, IntentsManagedAsset } from '@/services/clients/near-intents/types'
 import { findAssetPrice, type AssetPriceReadModel } from '@/core/prices'
 import { getEvmNetworkConfigs } from '@/config/networks'
 import Big from '@/lib/big'
@@ -209,12 +208,12 @@ function fundingAssetView(
 export function listShieldFundingAssets(
   model: PortfolioReadModel | null,
   managedAssets: readonly IntentsManagedAsset[],
-  catalogTokens: readonly SwapToken[],
+  catalogTokens: readonly NearIntentsToken[],
   network: Network,
   options?: Readonly<{ zcashOnly: boolean }>
 ): readonly ShieldFundingAsset[] {
   if (!model && !options?.zcashOnly) return []
-  const tokensByAssetId = new Map<string, SwapToken>()
+  const tokensByAssetId = new Map<string, NearIntentsToken>()
   for (const token of catalogTokens) {
     if (!tokensByAssetId.has(token.assetId)) tokensByAssetId.set(token.assetId, token)
   }
@@ -327,7 +326,7 @@ function nearNativeShieldHolding(
 function nearShieldFundingAsset(
   model: PortfolioReadModel,
   chains: ReadonlyMap<string, PortfolioChainView>,
-  tokensByAssetId: ReadonlyMap<string, SwapToken>,
+  tokensByAssetId: ReadonlyMap<string, NearIntentsToken>,
   network: Network,
   seen: Set<string>
 ): readonly ShieldFundingAsset[] {
@@ -496,7 +495,7 @@ export function selectDefaultShieldWithdrawSource(
 export function resolveShieldManagedAsset(
   asset: PortfolioAssetView,
   managed: readonly IntentsManagedAsset[],
-  tokens: readonly SwapToken[],
+  tokens: readonly NearIntentsToken[],
   network: Network
 ): ShieldTransferAsset | null {
   const catalogAsset = managed.find(
@@ -582,7 +581,7 @@ type NearShieldPickerAsset = Readonly<{
 export function listNearShieldPickerAssets(input: {
   readonly assets: readonly NearShieldPickerAsset[]
   readonly managedAssets: readonly IntentsManagedAsset[]
-  readonly catalogTokens: readonly SwapToken[]
+  readonly catalogTokens: readonly NearIntentsToken[]
   readonly network: Network
   readonly from: TransferDomain
   readonly shieldBalances?: readonly Readonly<{ tokenId: string; available: string }>[] | null

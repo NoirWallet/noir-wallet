@@ -1,9 +1,9 @@
-import type { SwapToken } from '@/core/services/intents-api'
+import type { NearIntentsToken } from '@/services/clients/near-intents/types'
 import { swapTokenBalanceKey } from './swap-page-model'
 import { parseTokenBalanceDecimal } from './token-balance-format'
 
 interface RankedToken {
-  readonly token: SwapToken
+  readonly token: NearIntentsToken
   readonly index: number
   readonly tier: number
   readonly amount: ReturnType<typeof parseTokenBalanceDecimal>
@@ -12,17 +12,17 @@ interface RankedToken {
 
 interface TokenBalanceOrderOptions {
   readonly balances?: ReadonlyMap<string, string>
-  readonly priceForToken?: (token: SwapToken) => string | undefined
+  readonly priceForToken?: (token: NearIntentsToken) => string | undefined
   readonly previousOrder?: ReadonlyMap<string, number>
   readonly defaultOrder?: ReadonlyMap<string, number>
 }
 
-function tokenOrderKey(token: SwapToken): string {
+function tokenOrderKey(token: NearIntentsToken): string {
   return `${token.blockchain}:${token.assetId}`
 }
 
 function rankToken(
-  token: SwapToken,
+  token: NearIntentsToken,
   index: number,
   { balances, priceForToken }: TokenBalanceOrderOptions
 ): RankedToken {
@@ -38,9 +38,9 @@ function rankToken(
 
 /** Keeps held assets ahead of unowned assets and preserves prior order within balance tiers. */
 export function sortTokensByBalanceValue(
-  tokens: readonly SwapToken[],
+  tokens: readonly NearIntentsToken[],
   options: TokenBalanceOrderOptions = {}
-): readonly SwapToken[] {
+): readonly NearIntentsToken[] {
   const { balances, previousOrder, defaultOrder } = options
   if (!balances && !previousOrder && !defaultOrder) return tokens
 

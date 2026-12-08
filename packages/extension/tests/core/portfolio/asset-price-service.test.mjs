@@ -1,3 +1,4 @@
+import { createIntentsWalletAssetCatalog } from '../../../src/services/clients/near-intents/assets/index.ts'
 import {
   createPriceMappings as createMappings,
   createMarketMappings
@@ -17,7 +18,6 @@ import {
   BackgroundAssetPriceService,
   mergeAssetMarketChanges
 } from '../../../src/store/price/sources.ts'
-import { createIntentsWalletAssetCatalog } from '../../../src/core/services/intents-wallet-assets.ts'
 import { BackgroundSwapTokenCatalog } from '../../../src/background/swap-token-catalog.ts'
 import {
   hasRetryablePortfolioPriceGap,

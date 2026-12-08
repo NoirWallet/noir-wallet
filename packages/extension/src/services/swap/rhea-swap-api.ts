@@ -14,6 +14,7 @@ import {
   RheaSwapHttpError,
   type RheaSwapErrorStage
 } from '@/core/services/rhea-swap/rhea-swap-error'
+import { RHEA_SWAP_API_BASE } from '@/services/clients/near-intents/constants'
 
 const DEFAULT_TIMEOUT_MS = 15_000
 const MAXIMUM_RESPONSE_BYTES = 2 * 1024 * 1024
@@ -21,7 +22,6 @@ const MAXIMUM_TOKEN_CATALOG_RESPONSE_BYTES = 8 * 1024 * 1024
 const DEFAULT_RETRIES = 2
 
 interface RheaSwapApiConfig {
-  baseUrl: string
   apiKey?: string
   timeoutMs?: number
   fetch?: typeof fetch
@@ -48,7 +48,7 @@ function safeProviderMessage(value: unknown): string | null {
 export class RheaSwapApi {
   private readonly baseUrl: string
   constructor(private readonly config: RheaSwapApiConfig) {
-    this.baseUrl = config.baseUrl.replace(/\/$/, '')
+    this.baseUrl = RHEA_SWAP_API_BASE.replace(/\/$/, '')
   }
 
   quote(body: unknown, signal?: AbortSignal): Promise<unknown> {

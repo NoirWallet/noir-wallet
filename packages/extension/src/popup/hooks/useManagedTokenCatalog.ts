@@ -1,7 +1,7 @@
+import type { IntentsManagedAsset } from '@/services/clients/near-intents/types'
 import { startTransition, useEffect, useMemo, useState } from 'react'
 import type { Network } from '@/types'
 import type { DetectedEvmAssetRecord, UserEvmAssetRecord } from '@/core/chains/user-assets'
-import type { IntentsManagedAsset } from '@/core/services/intents-managed-assets'
 import { resolveEvmNetworkCatalog } from '@/core/chains/evm-runtime-config'
 import { ChromeTokenVisibilityRepository } from '@/infrastructure/portfolio/chrome-token-visibility'
 import { DEFAULT_NETWORK } from '@/lib/runtime-network'

@@ -1,8 +1,7 @@
 import { formatBaseUnitDecimalAmount } from '@/lib/number-format'
 import type { ConfidentialPortfolioView } from '@/core/portfolio'
 import { getZcashChainId } from '@/core/chains/registry'
-import type { SwapToken } from '@/core/services/intents-api'
-import type { IntentsManagedAsset } from '@/core/services/intents-managed-assets'
+import type { NearIntentsToken, IntentsManagedAsset } from '@/services/clients/near-intents/types'
 import type { Network } from '@/types'
 import type { ConfidentialPortfolioAssetMapping } from './confidential-funding-portfolio'
 
@@ -99,7 +98,7 @@ function compareCodePoint(left: string, right: string): number {
  * plus mapped native EVM assets and ZEC. Route quotes are not evaluated here.
  */
 export function projectShieldDappCatalog(input: {
-  readonly tokens: readonly SwapToken[]
+  readonly tokens: readonly NearIntentsToken[]
   readonly managedAssets: readonly IntentsManagedAsset[]
   readonly mappings: readonly ConfidentialPortfolioAssetMapping[]
   readonly assets: { readonly get: (assetId: string) => CatalogAsset | undefined }

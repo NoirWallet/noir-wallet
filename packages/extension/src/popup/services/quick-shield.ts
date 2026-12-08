@@ -5,7 +5,7 @@ import { NEAR_MAINNET_CHAIN_ID } from '@/core/chains/near/near-portfolio-assets'
 import type { ChainFeatureFlagValue } from '@/config/multichain-feature-flags'
 import { isNewWalletFamilyEnabled } from '@/core/chains/feature-runtime-policy'
 import { findAssetPrice, type AssetPriceReadModel } from '@/core/prices'
-import type { SwapToken } from '@/core/services/intents-api'
+import type { NearIntentsToken } from '@/services/clients/near-intents/types'
 import { formatBaseUnitDecimalAmount } from '@/lib/number-format'
 import type { Network } from '@/types'
 import { getAssetDomainRaw, type ShieldProvider } from './asset-domains'
@@ -45,7 +45,7 @@ export function getQuickShieldAssets({
   readonly model: PortfolioReadModel
   readonly account: AccountNetworksView
   readonly network: Network
-  readonly catalog: readonly SwapToken[]
+  readonly catalog: readonly NearIntentsToken[]
   readonly prices: AssetPriceReadModel | null
   readonly enabledFlags: readonly ChainFeatureFlagValue[]
 }): QuickShieldAsset[] {

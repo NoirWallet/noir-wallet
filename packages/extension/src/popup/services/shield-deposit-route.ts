@@ -1,4 +1,4 @@
-import type { SwapToken } from '@/core/services/intents-api'
+import type { NearIntentsToken } from '@/services/clients/near-intents/types'
 import type { Network } from '@/types/wallet'
 import type { AccountNetworkView } from './account-networks-client'
 import type { ShieldProvider } from './asset-domains'
@@ -40,7 +40,7 @@ export function resolveShieldReceiveProvider(input: {
 
 export function listExternalShieldReceiveAssets(
   network: Network,
-  tokens: readonly SwapToken[],
+  tokens: readonly NearIntentsToken[],
   accountNetworks: readonly AccountNetworkView[]
 ) {
   if (network !== 'mainnet') return []

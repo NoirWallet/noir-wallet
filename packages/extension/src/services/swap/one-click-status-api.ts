@@ -1,5 +1,10 @@
-import type { OneClickOrder, OneClickViewer } from '@/core/services/near-intents/one-click-order'
-import { FetchHttpError, fetchJsonWithTimeout, jsonRequestInit } from '@/lib/fetch-utils'
+import type { OneClickOrder, OneClickViewer } from '@/services/clients/near-intents/types'
+import { fetchJsonWithTimeout } from '@/lib/fetch-utils'
+import {
+  challengeStatus,
+  queryOwnerStatus,
+  verifyStatus
+} from '@/services/clients/near-intents/api'
 
 export interface OneClickChallenge {
   readonly id: string
@@ -73,38 +78,8 @@ export function parseOneClickChallenge(
 export class OneClickStatusApi {
   constructor(private readonly request = fetchJsonWithTimeout) {}
 
-  private async requestJson(url: URL, init: RequestInit): Promise<unknown> {
-    try {
-      return await this.request(url, {
-        ...init,
-        redirect: 'error',
-        credentials: 'omit',
-        cache: 'no-store',
-        maxBytes: 1024 * 1024,
-        timeoutMs: 15_000
-      })
-    } catch (error) {
-      if (error instanceof FetchHttpError) throw new FetchHttpError(error.status, '')
-      throw error
-    }
-  }
-
-  private authorize(
-    endpoint: string,
-    path: 'challenge' | 'verify',
-    body: unknown
-  ): Promise<unknown> {
-    return this.requestJson(
-      new URL(`/api/1click/status/auth/${path}`, endpoint),
-      jsonRequestInit({ method: 'POST' }, body)
-    )
-  }
-
   challenge(endpoint: string, viewer: OneClickViewer): Promise<unknown> {
-    return this.authorize(endpoint, 'challenge', {
-      chainFamily: viewer.chainFamily,
-      walletAddress: viewer.walletAddress
-    })
+    return challengeStatus(endpoint, viewer, this.request)
   }
 
   async verify(
@@ -113,7 +88,7 @@ export class OneClickStatusApi {
     proof: Record<string, string>
   ): Promise<string> {
     const token = record(
-      record(await this.authorize(endpoint, 'verify', { challengeId, proof })).data
+      record(await verifyStatus(endpoint, challengeId, proof, this.request)).data
     ).token
     if (typeof token !== 'string' || !/^[a-zA-Z0-9._~+\/=-]{1,8192}$/.test(token)) {
       throw new Error('Invalid 1Click status token')
@@ -127,9 +102,6 @@ export class OneClickStatusApi {
     order: OneClickOrder,
     signal?: AbortSignal
   ): Promise<unknown> {
-    const query = new URL(`${endpoint}/status/owner`)
-    query.searchParams.set('depositAddress', order.depositAddress)
-    if (order.depositMemo !== undefined) query.searchParams.set('depositMemo', order.depositMemo)
-    return this.requestJson(query, { headers: { Authorization: `Bearer ${token}` }, signal })
+    return queryOwnerStatus(endpoint, token, order, signal, this.request)
   }
 }

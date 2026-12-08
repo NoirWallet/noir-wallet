@@ -14,7 +14,7 @@ import {
 } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { Icon } from '@iconify/react'
-import type { SwapToken } from '@/core/services/intents-api'
+import type { NearIntentsToken } from '@/services/clients/near-intents/types'
 import type { ConfidentialFundingReview } from '@/core/services/confidential-funding'
 import type { PortfolioReadModel } from '@/core/portfolio'
 import type { RheaSwapToken } from '@/core/services/rhea-swap'
@@ -129,7 +129,7 @@ interface ShieldSwapProps {
   readonly active: boolean
   readonly portfolio: PortfolioReadModel | null
   readonly portfolioLoading: boolean
-  readonly tokens: readonly SwapToken[]
+  readonly tokens: readonly NearIntentsToken[]
   readonly sharedPair?: SavedSwapTokenSelection
   readonly preferenceScope: string | null
   readonly onRefreshPortfolio: () => Promise<void>

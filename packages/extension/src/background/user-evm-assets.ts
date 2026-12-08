@@ -1,3 +1,4 @@
+import { resolveSwapTokenAssetIds } from '@/services/clients/near-intents/assets'
 import type { EvmNetworkConfig } from '@/config/networks'
 import { DEFAULT_NETWORK } from '@/lib/runtime-network'
 import {
@@ -23,7 +24,6 @@ import {
 import { EvmTokenDiscoverySchedule } from '@/infrastructure/chains/evm/evm-token-discovery-schedule'
 import { ChromeTokenVisibilityRepository } from '@/infrastructure/portfolio/chrome-token-visibility'
 import { getCachedBackgroundRheaSwapTokens } from './rhea-swap'
-import { resolveSwapTokenAssetIds } from '@/core/services/intents-managed-assets'
 import type { AssetPriceStore } from '@/store/price/background'
 
 const tokenDiscoverySchedule = new EvmTokenDiscoverySchedule(DEFAULT_NETWORK)

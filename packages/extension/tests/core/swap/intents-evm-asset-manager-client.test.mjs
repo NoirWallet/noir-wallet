@@ -1,11 +1,11 @@
-import { test } from 'node:test'
-import { expect } from '@playwright/test'
 import {
   findManagedIntentsAssetByReference,
   resolveManagedIntentsAsset,
   resolveManagedIntentsAssets,
   resolveSwapTokenAssetIds
-} from '../../../src/core/services/intents-managed-assets.ts'
+} from '../../../src/services/clients/near-intents/assets/index.ts'
+import { test } from 'node:test'
+import { expect } from '@playwright/test'
 import { resolveEvmNetworkCatalog } from '../../../src/core/chains/evm-runtime-config.ts'
 import { DEFAULT_CHAIN_ENDPOINT_SETTINGS } from '../../../src/core/chains/chain-endpoint-settings.ts'
 

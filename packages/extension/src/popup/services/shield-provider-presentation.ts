@@ -1,11 +1,11 @@
 import type { ChainDefinition } from '@/core/chains/registry'
-import type { SwapToken } from '@/core/services/intents-api'
+import type { NearIntentsToken } from '@/services/clients/near-intents/types'
 import { resolveChainIconAlias } from '@/lib/chain-icon'
 import { formatFiatAmount } from '@/lib/number-format'
 import type { ShieldProvider } from './asset-domains'
 
 type SupportToken =
-  | { readonly token: SwapToken }
+  | { readonly token: NearIntentsToken }
   | { readonly symbol: string; readonly nativeChain: string }
 
 interface ShieldSupport {
@@ -17,7 +17,10 @@ interface ShieldSupport {
 
 export const shieldSupportAdapters: Record<
   ShieldProvider,
-  (networks: readonly ChainDefinition[], tokens: readonly SwapToken[] | null) => ShieldSupport
+  (
+    networks: readonly ChainDefinition[],
+    tokens: readonly NearIntentsToken[] | null
+  ) => ShieldSupport
 > = {
   'near-confidential': (networks, tokens) => ({
     networks: [

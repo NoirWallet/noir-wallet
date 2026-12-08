@@ -11,10 +11,7 @@ import type { TransactionId } from '@/core/transactions/domain'
 import { launchHardwareSignSurface, type HardwareSignSurface } from './hardware/sign-launcher'
 import { waitForHardwareSignResult, type HardwareSignResult } from './hardware-sign-result'
 import { hardwareConnectRoute, type HardwareConnectVendor } from './hardware-connect-options'
-import {
-  createOneClickOrder,
-  parseOneClickViewer
-} from '@/core/services/near-intents/one-click-order'
+import { createOneClickOrder, parseOneClickViewer } from '@/services/clients/near-intents/order'
 
 export type HardwareSignKind = 'send' | 'shield' | 'unshield' | 'swap'
 

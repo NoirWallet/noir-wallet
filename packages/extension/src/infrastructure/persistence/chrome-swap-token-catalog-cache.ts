@@ -1,8 +1,5 @@
-import {
-  parseSwapTokenCatalogResponse,
-  type SwapToken,
-  type SwapIconRefreshState
-} from '@/core/services/intents-api'
+import type { NearIntentsToken, SwapIconRefreshState } from '@/services/clients/near-intents/types'
+import { parseSwapTokenCatalogResponse } from '@/services/clients/near-intents/validate'
 import { SWAP_TOKEN_CATALOG_CACHE_STORAGE_KEY } from './swap-token-catalog-storage'
 
 const CACHE_VERSION = 1
@@ -12,7 +9,7 @@ const MAX_CLOCK_SKEW_MS = 5 * 60 * 1000
 export interface SwapTokenCatalogSnapshot {
   readonly version: typeof CACHE_VERSION
   readonly fetchedAt: number
-  readonly tokens: readonly SwapToken[]
+  readonly tokens: readonly NearIntentsToken[]
   readonly iconRefreshState?: SwapIconRefreshState
 }
 
@@ -119,7 +116,7 @@ export class ChromeSwapTokenCatalogCacheRepository {
   }
 
   async put(
-    tokens: readonly SwapToken[],
+    tokens: readonly NearIntentsToken[],
     now = Date.now(),
     iconRefreshState?: SwapIconRefreshState
   ): Promise<void> {

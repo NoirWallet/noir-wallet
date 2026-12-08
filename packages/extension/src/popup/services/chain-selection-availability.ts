@@ -1,3 +1,4 @@
+import { resolveIntentsEvmChainId } from '@/services/clients/near-intents/assets'
 import {
   BITCOIN_CHAIN_FEATURE_FLAG,
   EVM_CHAIN_FEATURE_FLAG,
@@ -7,7 +8,6 @@ import {
   type ChainFeatureFlagValue
 } from '@/config/multichain-feature-flags'
 import { getEvmNetworkConfigs } from '@/config/networks'
-import { resolveIntentsEvmChainId } from '@/core/services/intents-evm-assets'
 import { RHEA_SWAP_CHAIN_CATALOG } from '@/core/services/rhea-swap/rhea-swap-model'
 
 export type SelectableChainFamily = 'zcash' | 'evm' | 'bitcoin' | 'solana' | 'near'

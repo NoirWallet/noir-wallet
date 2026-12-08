@@ -17,7 +17,7 @@ import { ChromeSessionRheaSwapPendingStore } from '../../../src/background/rhea-
 import { prepareRheaSwapZcashDestinationCatchUp } from '../../../src/background/rhea-swap-zcash-sync.ts'
 import { getZcashChainId } from '../../../src/core/chains/registry/index.ts'
 import { normalizeOrderStatus } from '../../../src/core/services/rhea-swap/rhea-swap-protocol.ts'
-import { parseConfidentialOneClickStatus } from '../../../src/services/confidential/confidential-funding-api.ts'
+import { parseConfidentialOneClickStatus } from '../../../src/services/clients/near-intents/private/client.ts'
 import { resolveRheaSwapCanonicalAssetId } from '../../../src/core/services/rhea-swap/rhea-swap-asset-identity.ts'
 import {
   getRheaSwapQuoteDeadline,

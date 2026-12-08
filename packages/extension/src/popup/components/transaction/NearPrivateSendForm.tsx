@@ -4,7 +4,7 @@ import { formatBaseUnitDecimalAmount } from '@/lib/number-format'
 import { collectNearDirectoryIncognitoAccountIds } from '@/core/accounts/near-address-role'
 import { parseNearAccountId } from '@/core/chains/near'
 import type { PortfolioAssetView, PortfolioChainView } from '@/core/portfolio'
-import { postExactNearIntentsQuote } from '@/core/services/intents-api'
+import { postExactQuote } from '@/services/clients/near-intents/api'
 import { AmountDisplay } from '@/popup/components/common/AmountDisplay'
 import type { ChainSelectorOption } from '@/popup/components/common/ChainSelector'
 import { RecipientSelector } from '@/popup/components/transaction/RecipientSelector'
@@ -267,7 +267,7 @@ export function NearPrivateSendForm({
         setError(quoted?.action === 'stopped' ? quoted.message : PRIVATE_PREPARE_ERROR)
         return
       }
-      const quote = await postExactNearIntentsQuote(quoted.route.quoteRequest, abort.signal)
+      const quote = await postExactQuote(quoted.route.quoteRequest, abort.signal)
       if (abort.signal.aborted) return
       const fundedRoute = buildNearPrivateSendRouteInput({
         chainId: chain.chain.id,

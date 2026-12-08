@@ -1,10 +1,10 @@
-import { test } from 'node:test'
-import { expect } from '@playwright/test'
-
 import {
   createIntentsWalletAssetCatalog,
   resolveIntentsWalletAsset
-} from '../../../src/core/services/intents-wallet-assets.ts'
+} from '../../../src/services/clients/near-intents/assets/index.ts'
+import { test } from 'node:test'
+import { expect } from '@playwright/test'
+
 import {
   createAssetRegistry,
   createInitialProductChainRegistry,

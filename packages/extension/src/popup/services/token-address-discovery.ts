@@ -3,7 +3,7 @@ import { getActiveChainEndpointSettings } from '@/core/chains/chain-endpoint-set
 import type { UserEvmAssetCandidate, UserEvmAssetRecord } from '@/core/chains/user-assets'
 import type { AssetDisplayMetadata } from '@/core/chains/domain'
 import type { PortfolioAssetView } from '@/core/portfolio'
-import type { SwapToken } from '@/core/services/intents-api'
+import type { NearIntentsToken } from '@/services/clients/near-intents/types'
 import { RHEA_SWAP_CHAIN_CATALOG, type RheaSwapToken } from '@/core/services/rhea-swap'
 import { DEFAULT_NETWORK } from '@/lib/runtime-network'
 import { userEvmAssetsClient } from './user-evm-assets-client'
@@ -11,7 +11,7 @@ import type { ManagedTokenRow } from './managed-token-list'
 
 export interface InspectedTokenAddress {
   readonly candidate: UserEvmAssetCandidate
-  readonly token: SwapToken
+  readonly token: NearIntentsToken
 }
 
 export function isEvmTokenContractAddress(value: string): boolean {
@@ -29,7 +29,7 @@ function requireNetwork(chainId: string) {
 
 export function toDiscoveredSwapToken(
   asset: UserEvmAssetCandidate | UserEvmAssetRecord
-): SwapToken {
+): NearIntentsToken {
   const network = requireNetwork(asset.chainId)
   const rheaChain = RHEA_SWAP_CHAIN_CATALOG.find(
     chain => chain.walletFamily === 'evm' && `eip155:${chain.apiChainId}` === asset.chainId
@@ -168,7 +168,9 @@ export async function inspectTokenAddress(input: {
   return Object.freeze({ candidate, token: toDiscoveredSwapToken(candidate) })
 }
 
-export async function addInspectedToken(candidate: UserEvmAssetCandidate): Promise<SwapToken> {
+export async function addInspectedToken(
+  candidate: UserEvmAssetCandidate
+): Promise<NearIntentsToken> {
   requireNetwork(candidate.chainId)
   const added = await userEvmAssetsClient.add(candidate)
   if (added.assetId !== candidate.assetId || added.chainId !== candidate.chainId) {

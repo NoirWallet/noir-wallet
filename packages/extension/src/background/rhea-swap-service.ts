@@ -1,3 +1,4 @@
+import { isDeprecatedIntentsToken } from '@/services/clients/near-intents/assets'
 import {
   isOneClickConfidentialRoute,
   normalizeBuild,
@@ -37,7 +38,6 @@ import {
   type RheaSwapCatalogResult,
   type PrivateQuotePurpose
 } from '@/core/services/rhea-swap/rhea-swap-model'
-import { isDeprecatedIntentsToken } from '@/core/services/intents-evm-assets'
 import { isRheaIntentsRoute } from '@/core/transactions/domain/protocol'
 import { readRheaDestinationHash } from '@/core/services/rhea-swap/rhea-order-status'
 import {

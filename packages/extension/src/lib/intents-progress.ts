@@ -1,4 +1,4 @@
-import type { SwapStatusType } from '@/core/services/intents-api'
+import type { SwapStatusType } from '@/services/clients/near-intents/types'
 import { WALLET_CONFIG } from '@/config/wallet'
 
 export const INTENTS_PROGRESS_STALE_MS = 60 * 60 * 1000

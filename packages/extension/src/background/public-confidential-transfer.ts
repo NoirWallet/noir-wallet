@@ -1,3 +1,4 @@
+import { isDeprecatedIntentsToken } from '@/services/clients/near-intents/assets'
 import bs58check from 'bs58check'
 import { encodeFunctionData, erc20Abi, isAddress, type Address } from 'viem'
 import {
@@ -19,11 +20,13 @@ import {
   type NearIntentsDepositAction
 } from '@/core/chains/near'
 import { acceptNearDirectDeposit } from '@/core/chains/near/near-incognito-move'
-import type { SwapToken } from '@/core/services/intents-api'
+import type {
+  NearIntentsToken,
+  OneClickOrder,
+  OneClickViewer
+} from '@/services/clients/near-intents/types'
 import { backgroundSwapTokenCatalog } from './swap-token-catalog'
-import { isDeprecatedIntentsToken } from '@/core/services/intents-evm-assets'
 import { confidentialQuoteAppFeeBps } from '@/core/services/confidential-funding'
-import type { OneClickOrder, OneClickViewer } from '@/core/services/near-intents/one-click-order'
 import { isEvmNativeQuoteAddress, resolveRheaSwapCanonicalAssetId } from '@/core/services/rhea-swap'
 import type { PublicConfidentialBuildScope } from './rhea-swap-catalog-client'
 import {
@@ -43,7 +46,7 @@ import type {
 import {
   parseConfidentialOneClickStatus,
   type ConfidentialFundingApi
-} from '@/services/confidential/confidential-funding-api'
+} from '@/services/clients/near-intents/private/client'
 import type { queryOneClickOrderStatus, resolveZcashOneClickViewer } from './one-click-status'
 
 const ROUTER = 'nearintents'
@@ -70,7 +73,7 @@ function nearProtocolAssetId(address: string): string | null {
   }
 }
 
-function resolveAsset(asset: AssetRef, tokens: readonly SwapToken[]): SwapToken {
+function resolveAsset(asset: AssetRef, tokens: readonly NearIntentsToken[]): NearIntentsToken {
   const nearProtocolId = asset.chain === 'near' ? nearProtocolAssetId(asset.address) : null
   const evm = /^[1-9]\d*$/.test(asset.chain)
   const identity = evm
@@ -154,7 +157,7 @@ export class PublicConfidentialTransfer {
   constructor(
     private readonly api: Pick<ConfidentialFundingApi, 'quote'>,
     private readonly queryStatus: typeof queryOneClickOrderStatus,
-    private readonly getTokens: () => Promise<readonly SwapToken[]> = () =>
+    private readonly getTokens: () => Promise<readonly NearIntentsToken[]> = () =>
       backgroundSwapTokenCatalog.refresh().catch(() => []),
     private readonly resolveZcashViewer?: typeof resolveZcashOneClickViewer,
     private readonly resolvePrivateWithdrawRefundAddress?: ResolvePrivateWithdrawRefundAddress

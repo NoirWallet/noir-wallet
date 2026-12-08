@@ -1,11 +1,11 @@
+import { resolveIntentsEvmAssets } from '@/services/clients/near-intents/assets'
 import type { PortfolioReadModel } from '@/core/portfolio'
 import { decodeFunctionData, parseAbi } from 'viem'
 import { parseZcashAddress } from '@/core/address-book/address-book'
 import { normalizeZcashTransparentRecipient } from '@/core/zcash/address'
-import { isZecToken, type SwapToken } from '@/core/services/intents-api'
-import type { IntentsManagedAsset } from '@/core/services/intents-managed-assets'
+import type { NearIntentsToken, IntentsManagedAsset } from '@/services/clients/near-intents/types'
+import { isZecToken } from '@/popup/pages/swap/helper'
 import { getEvmNetworkConfigs } from '@/config/networks'
-import { resolveIntentsEvmAssets } from '@/core/services/intents-evm-assets'
 import { DEFAULT_NETWORK } from '@/lib/runtime-network'
 import {
   RHEA_SWAP_CHAIN_CATALOG,
@@ -136,7 +136,7 @@ export function resolveNativeZecIntentsDestination(
   portfolio: PortfolioReadModel | null,
   network: Network,
   managedAssets: readonly IntentsManagedAsset[],
-  protocolTokens: readonly SwapToken[],
+  protocolTokens: readonly NearIntentsToken[],
   destinations: readonly ShieldFundingAsset[] = []
 ): Readonly<{ chainId: string; assetId: string; protocolAssetId: string }> | null {
   const internal = destinations.find(
@@ -178,7 +178,7 @@ export function resolveNativeZecIntentsDestination(
 // Adapt internal assets to the shared form model without loading a Public swap catalog.
 export function confidentialDestinationFormToken(
   asset: ShieldFundingAsset,
-  token: SwapToken
+  token: NearIntentsToken
 ): RheaSwapToken | null {
   const descriptor = RHEA_SWAP_CHAIN_CATALOG.find(chain => chain.blockchain === token.blockchain)
   if (!descriptor || asset.managed.protocolAssetId !== token.assetId) return null
@@ -285,7 +285,7 @@ export function resolveSwapReviewAction(input: {
 export function resolveSwapSourceExecutionTarget(input: {
   readonly review: RheaSwapReviewView
   readonly prepared: PreparedQuoteDepositTransfer | null
-  readonly tokenIn: SwapToken
+  readonly tokenIn: NearIntentsToken
   readonly approvalPending: boolean
 }): { readonly label: 'Deposit address' | 'Contract'; readonly address: string } | null {
   const { review, prepared, tokenIn, approvalPending } = input

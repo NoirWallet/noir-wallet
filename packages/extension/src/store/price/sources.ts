@@ -1,3 +1,4 @@
+import type { IntentsProtocolAssetPriceMapping } from '@/services/clients/near-intents/types'
 import Big from 'big.js'
 import {
   getAssetPriceCacheStorageKey,
@@ -49,7 +50,6 @@ import {
   parseAssetPriceCacheSnapshot
 } from './one-click-asset-price-service'
 import { UserAssetDexPriceService } from './user-asset-dex-price-service'
-import type { IntentsProtocolAssetPriceMapping } from '@/core/services/intents-wallet-assets'
 
 const MAXIMUM_MARKET_PRICE_DIVERGENCE = new Big('0.05')
 const PRICE_CACHE_KEYS = {

@@ -1,4 +1,5 @@
-import { parseSwapTokenCatalogResponse, type SwapToken } from '@/core/services/intents-api'
+import type { NearIntentsToken } from '@/services/clients/near-intents/types'
+import { parseSwapTokenCatalogResponse } from '@/services/clients/near-intents/validate'
 import {
   ChromeSwapTokenCatalogCacheRepository,
   parseSwapTokenCatalogSnapshot
@@ -12,9 +13,9 @@ import { nearProtocolAssetIdFromWalletAsset } from '@/core/chains/near/near-port
 import { userEvmAssetsClient } from './user-evm-assets-client'
 
 const cache = new ChromeSwapTokenCatalogCacheRepository()
-const requests = new DedupPromise<readonly SwapToken[]>()
+const requests = new DedupPromise<readonly NearIntentsToken[]>()
 const iconListeners = new Set<() => void>()
-const emptyTokens: readonly SwapToken[] = Object.freeze([])
+const emptyTokens: readonly NearIntentsToken[] = Object.freeze([])
 let catalogTokens = emptyTokens
 let catalogIcons = new Map<string, string>()
 let managedIcons = new Map<string, string>()
@@ -55,7 +56,7 @@ function refreshManagedIcons(): void {
   )
 }
 
-function rememberIcons(tokens: readonly SwapToken[]): void {
+function rememberIcons(tokens: readonly NearIntentsToken[]): void {
   const next = new Map(
     tokens.flatMap(token => {
       const icon = token.icon ?? token.coingeckoIcon
@@ -118,7 +119,7 @@ function catalogIcon(assetId: string | undefined): string | undefined {
 }
 
 export const swapTokenCatalogClient = Object.freeze({
-  getCachedTokens: (): readonly SwapToken[] => catalogTokens,
+  getCachedTokens: (): readonly NearIntentsToken[] => catalogTokens,
   getIcon: (assetId?: string, contractIdentity?: string | null): string | undefined =>
     (contractIdentity ? managedIcons.get(contractIdentity) : undefined) ?? catalogIcon(assetId),
   subscribeIcons: (notify: () => void): (() => void) => {
@@ -144,7 +145,7 @@ export const swapTokenCatalogClient = Object.freeze({
       }
     }
   },
-  readCached: async (): Promise<readonly SwapToken[]> => {
+  readCached: async (): Promise<readonly NearIntentsToken[]> => {
     if (catalogTokens.length > 0) return catalogTokens
     const snapshot = await cache.readFresh()
     if (snapshot && catalogTokens.length === 0) {
@@ -154,7 +155,7 @@ export const swapTokenCatalogClient = Object.freeze({
     return catalogTokens
   },
 
-  refresh: (): Promise<readonly SwapToken[]> =>
+  refresh: (): Promise<readonly NearIntentsToken[]> =>
     requests.run(async () => {
       try {
         const response = await chrome.runtime.sendMessage({ type: 'GET_SWAP_TOKEN_CATALOG' })

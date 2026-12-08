@@ -1,16 +1,4 @@
-export type OneClickChainFamily = 'evm' | 'solana' | 'near' | 'btc' | 'zcash'
-
-export interface OneClickViewer {
-  readonly chainFamily: OneClickChainFamily
-  readonly walletAddress: string
-  readonly signingMode?: 'derived' | 'transparent' | 'public' | 'private'
-}
-
-export interface OneClickOrder {
-  readonly depositAddress: string
-  readonly depositMemo?: string
-  readonly viewer?: OneClickViewer
-}
+import type { OneClickOrder, OneClickViewer } from './types'
 
 const CONTROL_CHARACTERS = /[\u0000-\u001f\u007f-\u009f]/
 const STRING_LIMIT = 512

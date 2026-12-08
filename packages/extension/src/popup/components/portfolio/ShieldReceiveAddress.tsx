@@ -3,8 +3,8 @@ import { findCatalogPrice } from '@/core/prices/catalog-price-identity'
 import { useCallback, useEffect, useEffectEvent, useRef, useState } from 'react'
 import { Icon } from '@iconify/react'
 import type { ChainDefinition } from '@/core/chains/registry'
-import type { SwapToken } from '@/core/services/intents-api'
-import { resolveSwapTokenIconUrl } from '@/core/services/intents-api'
+import type { NearIntentsToken } from '@/services/clients/near-intents/types'
+import { resolveTokenIconUrl } from '@/services/clients/near-intents/token'
 import {
   externalShieldDepositFailureMessage,
   hasExternalShieldDepositFunding,
@@ -56,7 +56,7 @@ export interface ShieldReceiveAddressProps {
   readonly network: Network
   readonly account: AccountNetworksView | null
   readonly accountCatalog: AccountNetworksCatalogView | null
-  readonly asset: { assetId: string; token: SwapToken; chain: ChainDefinition } | null
+  readonly asset: { assetId: string; token: NearIntentsToken; chain: ChainDefinition } | null
   readonly zcashAddress?: string
   readonly slippageBps: number
   readonly enabled: boolean
@@ -459,7 +459,7 @@ export function ShieldReceiveAddress({
                 <TokenIcon
                   assetId={currentRecord.source.assetId}
                   symbol={formatShieldSymbol(symbol)}
-                  icon={asset ? resolveSwapTokenIconUrl(asset.token) : undefined}
+                  icon={asset ? resolveTokenIconUrl(asset.token) : undefined}
                   blockchain={sourceChain ? chainIcon(sourceChain) : undefined}
                   size={40}
                 />

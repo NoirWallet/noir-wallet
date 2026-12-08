@@ -1,5 +1,5 @@
 import type { ActivityItem } from '@/core/activity'
-import type { SwapStatusType } from '@/core/services/intents-api'
+import type { SwapStatusType } from '@/services/clients/near-intents/types'
 import type { TransactionLifecycleStatus } from '@/core/transactions/domain'
 import { getIntentsStatusCopy } from '@/lib/transaction-status-copy'
 import {

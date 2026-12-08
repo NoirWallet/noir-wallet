@@ -97,7 +97,7 @@ import {
 } from '@/popup/components/ui/dialog'
 import { resolveEffectiveActiveAccountIdentity } from '@/popup/lib/effective-active-account'
 import { toWalletEvmQuoteToken } from '@/popup/services/token-address-discovery'
-import type { SwapToken } from '@/core/services/intents-api'
+import type { NearIntentsToken, IntentsManagedAsset } from '@/services/clients/near-intents/types'
 import { resolvePortfolioTransferAvailability } from '@/popup/services/transfer-availability'
 import { selectZcashUsdPrice } from '@/popup/hooks/useAssetPrices'
 import {
@@ -116,7 +116,6 @@ import type {
 import { getConfidentialAvailableForAsset } from '@/core/services/confidential-funding'
 import { swapTokenCatalogClient } from '@/popup/services/swap-token-catalog-client'
 import { resolveManagedIntentsCatalog } from '@/popup/services/intents-asset-manager-client'
-import type { IntentsManagedAsset } from '@/core/services/intents-managed-assets'
 import {
   buildShieldTransferRequest,
   formatShieldQuoteTime,
@@ -663,7 +662,7 @@ function DepositWithdrawForm({
   const userPickedMethod = useRef(launchHasDraft)
   const [catalogReady, setCatalogReady] = useState(false)
   const [managedAssets, setManagedAssets] = useState<readonly IntentsManagedAsset[]>([])
-  const [catalogTokens, setCatalogTokens] = useState<readonly SwapToken[]>([])
+  const [catalogTokens, setCatalogTokens] = useState<readonly NearIntentsToken[]>([])
   const shieldChainIds = useMemo(
     () => getShieldTransferChainIds(activeAccount, currentNetwork === 'mainnet'),
     [activeAccount, currentNetwork]

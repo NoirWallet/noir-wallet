@@ -1,7 +1,6 @@
 import type { PortfolioAssetView, PortfolioChainView, PortfolioReadModel } from '@/core/portfolio'
 import { findAssetPrice, type AssetPriceReadModel } from '@/core/prices'
-import type { IntentsManagedAsset } from '@/core/services/intents-managed-assets'
-import type { SwapToken } from '@/core/services/intents-api'
+import type { NearIntentsToken, IntentsManagedAsset } from '@/services/clients/near-intents/types'
 import { getConfidentialAvailableForAsset } from '@/core/services/confidential-funding'
 import Big from '@/lib/big'
 import { formatBaseUnitDecimalAmount } from '@/lib/number-format'
@@ -63,7 +62,7 @@ export function listBalanceTransferAssetPickerRows(input: {
   readonly portfolio: PortfolioReadModel | null
   readonly shieldBalances: readonly ShieldBalance[] | null
   readonly managedAssets: readonly IntentsManagedAsset[]
-  readonly catalogTokens: readonly SwapToken[]
+  readonly catalogTokens: readonly NearIntentsToken[]
 }): readonly BalanceTransferAssetPickerRow[] {
   const rows = input.assets.flatMap(item => {
     const managed =

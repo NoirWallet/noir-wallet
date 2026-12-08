@@ -1,9 +1,9 @@
 import { isNoirPublicConfidentialTransferReferral } from '@/config/intents'
+import type { OneClickOrder } from '@/services/clients/near-intents/types'
 import {
   parseOneClickDepositMemo,
-  parseOneClickViewer,
-  type OneClickOrder
-} from '@/core/services/near-intents/one-click-order'
+  parseOneClickViewer
+} from '@/services/clients/near-intents/order'
 
 export type ChainRef = `${number}` | 'solana' | 'aptos' | 'near' | 'tron' | 'btc' | 'zcash' | 'sui'
 

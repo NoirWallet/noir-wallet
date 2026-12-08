@@ -1,4 +1,5 @@
-import { evaluateIntentsStatusQuoteBinding, type SwapStatus } from '@/core/services/intents-api'
+import type { SwapStatus } from '@/services/clients/near-intents/types'
+import { evaluateIntentsStatusQuoteBinding } from '@/services/clients/near-intents/status'
 import { parseSwapStatusResponse } from '@/services/swap/one-click-swap-response'
 import { backgroundSwapTokenCatalog } from './swap-token-catalog'
 import { transactionRecorder } from './transaction-recorder'
