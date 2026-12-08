@@ -8,6 +8,7 @@ import {
   type LetterEntry
 } from './feedback-api'
 import { FeedbackStore } from './feedback-store'
+import { isSlackWebhook, postToSlack } from './slack'
 import { SignupStore } from './signup-store'
 import { readMailSettings, type MailSecrets } from './signup-mail'
 import { ensureMailAlarm, runSignupMailAlarm, scheduleNextMail } from './mail-delivery'
@@ -27,6 +28,8 @@ interface Env extends MailSecrets {
   /** Cloudflare Turnstile on the feedback form, on when both are set */
   TURNSTILE_SITE_KEY?: string
   TURNSTILE_SECRET?: string
+  /** The team channel's Slack incoming webhook; new letters are posted there when it is set */
+  SLACK_WEBHOOK_URL?: string
 }
 
 // Preserve the deployed class and binding names while using a separate object for signups.
@@ -86,8 +89,19 @@ export class FeedbackLetters extends DurableObject<Env> {
     )
   }
 
-  submit(entry: LetterEntry, round: number, ip: string, now: number) {
-    return this.letters.submit(entry, round, ip, now)
+  async submit(entry: LetterEntry, round: number, ip: string, now: number) {
+    const result = await this.letters.submit(entry, round, ip, now)
+    if (!result.ok) return result
+    // Slack hears about it after the writer's answer, and a Slack failure never fails the letter
+    const webhook = this.env.SLACK_WEBHOOK_URL?.trim()
+    if (result.notice && isSlackWebhook(webhook)) {
+      this.ctx.waitUntil(
+        postToSlack(webhook, result.notice).catch((error: unknown) => {
+          console.error('Slack notice failed', error instanceof Error ? error.message : error)
+        })
+      )
+    }
+    return { ok: true as const }
   }
 
   list(round: number | null) {

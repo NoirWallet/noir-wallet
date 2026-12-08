@@ -2,7 +2,8 @@ import assert from 'node:assert/strict'
 import { DatabaseSync } from 'node:sqlite'
 import { test } from 'node:test'
 import { handleFeedbackRequest, lettersCsv, roundAt, scheduleFrom } from '../src/feedback-api.ts'
-import { FeedbackStore, SENDER_LIMITS } from '../src/feedback-store.ts'
+import { FeedbackStore, NOTICES_PER_HOUR, SENDER_LIMITS } from '../src/feedback-store.ts'
+import { isSlackWebhook, postToSlack, slackMessage } from '../src/slack.ts'
 import { checkShieldedAddress, decodeBech32 } from '../src/zcash-address.ts'
 
 const origin = 'https://www.zknoir.com'
@@ -554,4 +555,92 @@ test('the Bech32 and Bech32m checks agree with the BIP 173 and BIP 350 test vect
   assert.deepEqual(decodeBech32('a12uel5l', 'bech32', 90), { prefix: 'a', words: [] })
   assert.equal(encode('a', [], 'bech32'), 'a12uel5l')
   assert.equal(encode('a', [], 'bech32m'), 'a1lqfn3a')
+})
+
+test('each new letter gets a Slack note without its address or contact; a resend gets none', async t => {
+  const { store } = createStore(t)
+  const first = await store.submit(LETTER, 1, '198.51.100.7', START + DAY)
+  assert.deepEqual(first, {
+    ok: true,
+    notice: {
+      kind: 'letter',
+      round: 1,
+      number: 1,
+      persona: 'zcash',
+      letter: LETTER.letter,
+      link: true,
+      contact: true
+    }
+  })
+  assert.deepEqual(await store.submit(LETTER, 1, '198.51.100.7', START + DAY), {
+    ok: true,
+    notice: null
+  })
+})
+
+test('past the hourly limit Slack gets one note saying so, then nothing until the next hour', async t => {
+  const { store } = createStore(t)
+  const at = START + DAY
+  const send = (index, now) =>
+    store.submit(
+      { ...LETTER, letter: `${LETTER.letter} Note ${index}.` },
+      1,
+      `203.0.113.${index}`,
+      now
+    )
+  for (let index = 0; index < NOTICES_PER_HOUR; index++) {
+    assert.equal((await send(index, at)).notice.kind, 'letter')
+  }
+  assert.deepEqual((await send(100, at)).notice, { kind: 'overflow' })
+  assert.equal((await send(101, at)).notice, null)
+  assert.equal((await send(102, at + HOUR)).notice.kind, 'letter')
+  // Every letter is still kept
+  assert.equal((await store.letters(1)).length, NOTICES_PER_HOUR + 3)
+})
+
+test('Slack notes quote the opening and escape markup, so a letter cannot mention anyone', () => {
+  const notice = {
+    kind: 'letter',
+    round: 1,
+    number: 12,
+    persona: 'zcash',
+    letter: 'I got lost when <!channel> & <https://evil.example|here>\nSecond line.',
+    link: true,
+    contact: false
+  }
+  assert.deepEqual(slackMessage(notice), {
+    text: '*New letter* · Round 1 · No. 12 · Zcash user · with a link\n> I got lost when &lt;!channel&gt; &amp; &lt;https://evil.example|here&gt;\n> Second line.'
+  })
+  const long = slackMessage({ ...notice, persona: null, link: false, letter: 'x'.repeat(450) }).text
+  assert.equal(long, `*New letter* · Round 1 · No. 12\n> ${'x'.repeat(400)}…`)
+  assert.match(slackMessage({ kind: 'overflow' }).text, /export/)
+  assert.ok(isSlackWebhook('https://hooks.slack.com/services/T0/B0/x'))
+  assert.equal(isSlackWebhook('https://evil.example/hooks.slack.com/'), false)
+  assert.equal(isSlackWebhook(undefined), false)
+})
+
+test('a Slack post is JSON, and a refusal is a failure', async () => {
+  const calls = []
+  await postToSlack(
+    'https://hooks.slack.com/services/T0/B0/x',
+    { kind: 'overflow' },
+    async (url, init) => {
+      calls.push([url, init.method, init.headers['content-type'], JSON.parse(init.body)])
+      return new Response('ok', { status: 200 })
+    }
+  )
+  assert.deepEqual(calls[0].slice(0, 3), [
+    'https://hooks.slack.com/services/T0/B0/x',
+    'POST',
+    'application/json'
+  ])
+  assert.equal(calls[0][3].text, slackMessage({ kind: 'overflow' }).text)
+  await assert.rejects(
+    postToSlack(
+      'https://hooks.slack.com/services/T0/B0/x',
+      { kind: 'overflow' },
+      async () => new Response('no', { status: 404 })
+    ),
+    /404/
+  )
 })
