@@ -390,6 +390,7 @@ export class WebVotingSession {
   resumeRound(round_id: string): Promise<VotingActionResult>
   roundProposals(round_id: string): Promise<VotingProposal[]>
   roundStatus(round_id: string): Promise<VotingRoundStatus>
+  setProgressListener(listener?: Function | null): void
   submitBallot(round_id: string, decisions: BallotDecision[]): Promise<VotingActionResult>
   submitDelegation(
     round_id: string,
@@ -1158,6 +1159,11 @@ export function task_worker_entry_point(ptr: number): void
  */
 export function validate_mnemonic(phrase: string): void
 
+/**
+ * Warms the shared ZKP2 proving cache. Call after `initThreadPool` resolves.
+ */
+export function warmVoteProvingCache(): Promise<void>
+
 export class wbg_rayon_PoolBuilder {
   private constructor()
   free(): void
@@ -1306,6 +1312,7 @@ export interface InitOutput {
   readonly unifiedspendingkey_to_unified_full_viewing_key: (a: number) => number
   readonly validate_mnemonic: (a: number, b: number, c: number) => void
   readonly walletsummary_account_balances: (a: number, b: number) => void
+  readonly warmVoteProvingCache: () => number
   readonly webvotingsession_checkEligibility: (a: number, b: number, c: number) => number
   readonly webvotingsession_clearRound: (a: number, b: number, c: number) => number
   readonly webvotingsession_discoverRounds: (a: number) => number
@@ -1322,6 +1329,7 @@ export interface InitOutput {
   readonly webvotingsession_resumeRound: (a: number, b: number, c: number) => number
   readonly webvotingsession_roundProposals: (a: number, b: number, c: number) => number
   readonly webvotingsession_roundStatus: (a: number, b: number, c: number) => number
+  readonly webvotingsession_setProgressListener: (a: number, b: number) => void
   readonly webvotingsession_storageKey: (a: number, b: number) => void
   readonly webvotingsession_submitBallot: (a: number, b: number, c: number, d: number) => number
   readonly webvotingsession_submitDelegation: (
@@ -1628,11 +1636,11 @@ export interface InitOutput {
   readonly rustsecp256k1_v0_14_default_illegal_callback_fn: (a: number, b: number) => void
   readonly rustsecp256k1_v0_14_context_create: (a: number) => number
   readonly rustsecp256k1_v0_14_context_destroy: (a: number) => void
-  readonly __wasm_bindgen_func_elem_17503: (a: number, b: number, c: number, d: number) => void
-  readonly __wasm_bindgen_func_elem_17520: (a: number, b: number, c: number, d: number) => void
-  readonly __wasm_bindgen_func_elem_13366: (a: number, b: number, c: number) => void
-  readonly __wasm_bindgen_func_elem_17505: (a: number, b: number, c: number) => void
-  readonly __wasm_bindgen_func_elem_13288: (a: number, b: number) => void
+  readonly __wasm_bindgen_func_elem_17553: (a: number, b: number, c: number, d: number) => void
+  readonly __wasm_bindgen_func_elem_17570: (a: number, b: number, c: number, d: number) => void
+  readonly __wasm_bindgen_func_elem_13411: (a: number, b: number, c: number) => void
+  readonly __wasm_bindgen_func_elem_17555: (a: number, b: number, c: number) => void
+  readonly __wasm_bindgen_func_elem_13333: (a: number, b: number) => void
   readonly memory: WebAssembly.Memory
   readonly __wbindgen_export: (a: number, b: number) => number
   readonly __wbindgen_export2: (a: number, b: number, c: number, d: number) => number
