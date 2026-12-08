@@ -17,7 +17,7 @@ import {
 } from '@/core/chains/registry'
 import type { ChainFeatureFlagValue } from '@/config/multichain-feature-flags'
 import { getFundingSourceUnavailableReason } from '@/core/wallet/funding-source'
-import type { KeySource, Network } from '@/types'
+import type { FundingSource, KeySource, Network } from '@/types'
 import type { AccountNetworksView } from './account-networks-client'
 import { getAssetDomainRaw } from './asset-domains'
 import type { ShieldFundingAsset } from './shield-transfer'
@@ -127,16 +127,17 @@ export function hasNativeZecConfidentialSwapRoute(
   )
 }
 
-export function canSwapNativeShieldZec(input: {
+export function canFundNativeZecConfidential(input: {
   readonly account: AccountNetworksView | null
   readonly network: Network
   readonly enabledFlags: readonly ChainFeatureFlagValue[]
   readonly keySource: KeySource | undefined
+  readonly fundingSource: FundingSource
 }): boolean {
-  const { account, network, enabledFlags, keySource } = input
+  const { account, network, enabledFlags, keySource, fundingSource } = input
   return (
     network === 'mainnet' &&
-    !getFundingSourceUnavailableReason(keySource, 'shielded') &&
+    !getFundingSourceUnavailableReason(keySource, fundingSource) &&
     hasNativeZecConfidentialSwapRoute(account, network, enabledFlags) &&
     resolveShieldNativeZecSwapAvailable({
       network,
@@ -145,6 +146,12 @@ export function canSwapNativeShieldZec(input: {
       zcashAccountEnabled: account?.networks.some(entry => entry.chain.family === 'zcash') ?? false
     })
   )
+}
+
+export function canSwapNativeShieldZec(
+  input: Omit<Parameters<typeof canFundNativeZecConfidential>[0], 'fundingSource'>
+): boolean {
+  return canFundNativeZecConfidential({ ...input, fundingSource: 'shielded' })
 }
 
 export function buildShieldSwapZecSourceOptions(input: {

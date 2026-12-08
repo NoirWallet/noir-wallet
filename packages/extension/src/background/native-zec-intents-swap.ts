@@ -118,7 +118,8 @@ function assertNativeZecOrder(
 
 function getConfidentialOrderRecipient(binding: QuoteBinding): string | undefined {
   return binding.recipientType === 'CONFIDENTIAL_INTENTS' &&
-    binding.userAction === 'swap' &&
+    (binding.userAction === 'swap' ||
+      (binding.userAction === undefined && binding.destinationAsset === ZEC_ZCASH_ASSET)) &&
     (binding.fundingSource === 'transparent' || binding.fundingSource === 'shielded') &&
     binding.originAsset === ZEC_ZCASH_ASSET
     ? binding.recipient
@@ -618,11 +619,13 @@ export class NativeZecIntentsSwapCoordinator {
       const hardwareViewer = confidential
         ? await this.options.resolveHardwareConfidentialViewer?.({ ...scope, recipient })
         : undefined
-      if (
-        hardwareViewer &&
-        (input.userAction !== 'swap' || refund.scheme !== 'zcash-transparent-p2pkh')
-      ) {
-        throw new Error('Ledger Confidential swap requires a transparent ZEC refund address')
+      if (hardwareViewer) {
+        if (refund.scheme !== 'zcash-transparent-p2pkh') {
+          throw new Error('Ledger Confidential funding requires a transparent ZEC refund address')
+        }
+        if (input.userAction === undefined && !confidentialZecDestination) {
+          throw new Error('Ledger Confidential funding requires a ZEC destination')
+        }
       }
       const viewer =
         hardwareViewer ?? (await resolveViewer(scope, input.refundAddress, refundSource))
@@ -720,13 +723,6 @@ export class NativeZecIntentsSwapCoordinator {
       }
       const quoteId = crypto.randomUUID()
       const oneClickOrder = createOneClickOrder(quote.depositAddress, quote.depositMemo, viewer)
-      assertNativeZecOrder(
-        oneClickOrder,
-        quote.depositAddress,
-        input.refundAddress,
-        input.network,
-        hardwareViewer ? recipient : undefined
-      )
       const quoteBinding: QuoteBinding = Object.freeze({
         provider: 'near-intents',
         ...(input.userAction ? { userAction: input.userAction } : {}),
@@ -746,6 +742,13 @@ export class NativeZecIntentsSwapCoordinator {
         refundTo: input.refundAddress,
         deadline: expiresAt
       })
+      assertNativeZecOrder(
+        oneClickOrder,
+        quote.depositAddress,
+        input.refundAddress,
+        input.network,
+        getConfidentialOrderRecipient(quoteBinding)
+      )
       const record: NativeZecIntentsSwapRecord = Object.freeze({
         schemaVersion: confidential ? 2 : 1,
         quoteId,

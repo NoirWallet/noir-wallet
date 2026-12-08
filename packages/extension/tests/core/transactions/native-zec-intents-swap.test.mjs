@@ -350,6 +350,7 @@ test('native ZEC Confidential destination binds the internal ZEC asset and activ
   const depositAddress = `t1${'B'.repeat(33)}`
   const shieldedRefundAddress = `u1${'q'.repeat(55)}`
   const shieldedDepositAddress = `t1${'C'.repeat(33)}`
+  const ledgerTransparentDepositAddress = `t1${'E'.repeat(33)}`
   const ledgerShieldedDepositAddress = `t1${'F'.repeat(33)}`
   const nearDestination = {
     chainId: 'near:mainnet',
@@ -424,7 +425,9 @@ test('native ZEC Confidential destination binds the internal ZEC asset and activ
                     ? shieldedDepositAddress
                     : quoteRequest.amount === '200000000'
                       ? ledgerShieldedDepositAddress
-                      : depositAddress,
+                      : quoteRequest.amount === '300000000'
+                        ? ledgerTransparentDepositAddress
+                        : depositAddress,
               ...(!hardwareViewer && { depositMemo: ' ref+id ' })
             }),
             deadline: quoteRequest.deadline
@@ -616,6 +619,32 @@ test('native ZEC Confidential destination binds the internal ZEC asset and activ
     expect(
       (await coordinator.get(hardwareReview.quoteId)).quoteBinding.oneClickOrder.viewer
     ).toEqual(hardwareViewer)
+    const ledgerShieldReview = await coordinator.prepare({
+      ...request,
+      amountZats: '300000000',
+      requestId: undefined,
+      userAction: undefined
+    })
+    expect(quoteRequests.at(-1)).toMatchObject({
+      referral: 'noir_receive',
+      recipient,
+      refundTo: refundAddress,
+      user: recipient,
+      userChainFamily: 'evm'
+    })
+    const ledgerShieldBinding = (await coordinator.get(ledgerShieldReview.quoteId)).quoteBinding
+    expect(readNativeZecIntentsStatusViewer(ledgerShieldBinding, 'mainnet')).toEqual(hardwareViewer)
+    expect(
+      await coordinator.claimSpend({
+        walletId: request.walletId,
+        accountId: request.accountId,
+        transactionId: 'ledger-shield-deposit',
+        binding: ledgerShieldBinding,
+        to: ledgerTransparentDepositAddress,
+        amount: '3',
+        fundingSource: 'transparent'
+      })
+    ).toBe(ledgerShieldReview.expiresAt)
     const ledgerShieldedReview = await coordinator.prepare({
       ...request,
       amountZats: '200000000',

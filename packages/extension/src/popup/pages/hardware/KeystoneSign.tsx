@@ -642,17 +642,17 @@ export function KeystoneSign() {
   }
 
   const deviceName = vendor === 'ledger' ? 'Ledger' : vendor === 'keystone' ? 'Keystone' : null
+  const confidentialLedgerOrder =
+    vendor === 'ledger' && request?.quoteBinding?.recipientType === 'CONFIDENTIAL_INTENTS'
   const operation =
     request?.kind === 'shield'
       ? 'Shield'
       : request?.kind === 'unshield'
         ? 'Unshield'
         : request?.kind === 'swap'
-          ? 'Swap'
+          ? (request.monitorParams?.actionName ?? 'Swap')
           : 'Send'
   const title = deviceName ? `${operation} with ${deviceName}` : operation
-  const confidentialLedgerSwap =
-    vendor === 'ledger' && request?.quoteBinding?.recipientType === 'CONFIDENTIAL_INTENTS'
 
   return (
     <div className="page-container page-container--tab">
@@ -672,12 +672,10 @@ export function KeystoneSign() {
       {step === 'building' && (
         <>
           <div className="page-content space-y-5 pt-5">
-            <HardwareSigningProgress
-              title={confidentialLedgerSwap ? 'Preparing Ledger swap' : 'Building transaction'}
-            >
-              {confidentialLedgerSwap && (
+            <HardwareSigningProgress title="Building transaction">
+              {confidentialLedgerOrder && (
                 <p role="status" className="text-center text-sm text-muted">
-                  Follow any prompts to authorize with the Ethereum app.
+                  Follow the Ledger authorization prompts.
                 </p>
               )}
               {request ? (
@@ -756,7 +754,7 @@ export function KeystoneSign() {
               ledgerDisplayAddress={ledgerDisplayAddress ?? undefined}
             />
             <p className="mt-4 text-xs text-muted text-center">
-              {confidentialLedgerSwap ? 'Open the Ledger Zcash app' : 'Requires Ledger Zcash app'}{' '}
+              {confidentialLedgerOrder ? 'Open the Ledger Zcash app' : 'Requires Ledger Zcash app'}{' '}
               {minimumLedgerZcashAppVersion(
                 ledgerZcashTransactionBranchId(ledgerPayload.transaction)
               )}{' '}

@@ -77,11 +77,7 @@ import {
 } from '@/popup/components/zcash/ZcashTransferDetails'
 import { useZcashTransfer } from '@/popup/hooks/useZcashTransfer'
 import type { FundingSource } from '@/types'
-import { isZcashHardwareKeySource } from '@/core/wallet/hardware-wallet-data'
-import {
-  hasNativeZecConfidentialSwapRoute,
-  resolveShieldNativeZecSwapAvailable
-} from '@/popup/services/shield-swap-zec-sources'
+import { canFundNativeZecConfidential } from '@/popup/services/shield-swap-zec-sources'
 import { ChainSelector, type ChainSelectorOption } from '@/popup/components/common/ChainSelector'
 import { ExecutionAccountIcon } from '@/popup/components/account/ExecutionAccountSelector'
 import { Button } from '@/popup/components/ui/button'
@@ -1089,19 +1085,13 @@ function DepositWithdrawForm({
   const supportsConfidentialZec =
     (receiveEntry || fixedDirection === 'shield') &&
     canLoadShield &&
-    currentNetwork === 'mainnet' &&
-    !isZcashHardwareKeySource(currentWallet?.keySource) &&
     Boolean(zcashPublicAddress) &&
-    hasNativeZecConfidentialSwapRoute(
-      activeAccount,
-      currentNetwork,
-      __ENABLED_CHAIN_FEATURE_FLAGS__
-    ) &&
-    resolveShieldNativeZecSwapAvailable({
+    canFundNativeZecConfidential({
+      account: activeAccount,
       network: currentNetwork,
-      portfolio: null,
       enabledFlags: __ENABLED_CHAIN_FEATURE_FLAGS__,
-      zcashAccountEnabled: true
+      keySource: currentWallet?.keySource,
+      fundingSource: fixedDirection === 'shield' ? fixedZcashSource : receiveFundingSource
     })
   const canSpendShieldedZec = Boolean(
     zcashReceiveAddress &&
