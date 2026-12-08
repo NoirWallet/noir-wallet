@@ -232,6 +232,7 @@ import {
   EVM_TRANSACTION_MONITOR_ALARM
 } from './evm-transaction-monitor'
 import { createBackgroundEvmPortfolioCoordinator } from './evm-portfolio'
+import { handlePortfolioMessage } from './wallet/portfolio-messages'
 import { BalanceStore } from '@/store/balance/background'
 import { notifyBalanceChanged } from '@/store/balance/updates'
 import { ChromeDetectedNearAssetCatalogRepository } from '@/infrastructure/chains/near/near-detected-asset-catalog'
@@ -4630,23 +4631,6 @@ const handleRuntimeMessage: Parameters<typeof chrome.runtime.onMessage.addListen
     return true
   }
 
-  if (message.type === 'GET_EVM_PORTFOLIO') {
-    if (!evmPortfolioConformanceCoordinator) {
-      sendResponse({ error: createEvmWalletRuntimeError('unavailable') })
-      return true
-    }
-    const operation =
-      message.action === 'read'
-        ? evmPortfolioConformanceCoordinator.readCachedActive()
-        : evmPortfolioConformanceCoordinator.refreshActive()
-    void operation
-      .then(result => sendResponse({ result }))
-      .catch(error => {
-        sendResponse({ error: mapEvmWalletRuntimeError(error) })
-      })
-    return true
-  }
-
   if (message.type === 'GET_SWAP_TOKEN_CATALOG') {
     void backgroundSwapTokenCatalog
       .read()
@@ -4682,7 +4666,10 @@ const handleRuntimeMessage: Parameters<typeof chrome.runtime.onMessage.addListen
     return true
   }
 
-  if (balanceStore.route(message, sendResponse)) return true
+  if (
+    handlePortfolioMessage(message, sendResponse, balanceStore, evmPortfolioConformanceCoordinator)
+  )
+    return true
 
   if (message.type === 'GET_ACTIVITY') {
     void activityCoordinator
