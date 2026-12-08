@@ -1,4 +1,9 @@
-import { resolveIntentsEvmAssets } from '@/services/clients/near-intents/assets'
+import {
+  resolveIntentsEvmAssets,
+  resolveIntentsWalletAsset
+} from '@/services/clients/near-intents/assets'
+import { resolveTokenIconUrl } from '@/services/clients/near-intents/token'
+import type { NearIntentsToken } from '@/services/clients/near-intents/types'
 import type { ChainEndpointSettings } from '@/core/chains/chain-endpoint-settings'
 import { resolveEvmNetworkCatalog } from '@/core/chains/evm-runtime-config'
 import {
@@ -9,7 +14,6 @@ import {
   parseAssetDisplayMetadata,
   type AssetRegistryEntry
 } from '@/core/chains/registry'
-import type { NearIntentsToken } from '@/services/clients/near-intents/types'
 import {
   userEvmAssetToDefinition,
   type DetectedEvmAssetRecord,
@@ -112,6 +116,26 @@ export function buildActivityPresentationCatalog({
         symbol: token.symbol,
         decimals: token.decimals,
         ...(token.iconUrl ? { iconUrl: token.iconUrl } : {})
+      })
+      catalogMetadata.set(asset.id, {
+        asset: { ...asset, kind: 'token' },
+        metadata
+      })
+    } catch {
+      // Catalog labels and icon URLs outside wallet limits cannot supplement Activity.
+    }
+  }
+  for (const token of catalogTokens) {
+    try {
+      const descriptor = resolveIntentsWalletAsset(token, network)
+      if (!descriptor || descriptor.kind !== 'token') continue
+      const asset = parseAssetId(descriptor.assetId)
+      const iconUrl = resolveTokenIconUrl(token)
+      const metadata = parseAssetDisplayMetadata({
+        name: token.symbol,
+        symbol: token.symbol,
+        decimals: token.decimals,
+        ...(iconUrl ? { iconUrl } : {})
       })
       catalogMetadata.set(asset.id, {
         asset: { ...asset, kind: 'token' },

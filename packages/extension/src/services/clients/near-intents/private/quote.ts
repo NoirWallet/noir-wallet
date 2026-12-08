@@ -2,7 +2,6 @@ import { parseNearAccountId } from '@/core/chains/near/identifiers'
 import type { ConfidentialQuote } from '@/core/services/confidential-funding'
 import type { IntentsAppFee } from '@/config/intents'
 import {
-  CONFIDENTIAL_WITHDRAW_PROVIDER_APP_FEE,
   NOIR_PUBLIC_CONFIDENTIAL_TRANSFER_APP_FEES,
   NOIR_RECEIVE_REFERRAL,
   NOIR_SEND_REFERRAL,
@@ -111,13 +110,6 @@ export function confidentialQuoteAppFeeUnrepresentable(quote: ConfidentialQuote)
   return BigInt(amountOut) === BigInt(amountIn)
 }
 
-function isConfidentialWithdrawProviderAppFee(fee: IntentsAppFee): boolean {
-  return (
-    fee.recipient === CONFIDENTIAL_WITHDRAW_PROVIDER_APP_FEE.recipient &&
-    fee.fee === CONFIDENTIAL_WITHDRAW_PROVIDER_APP_FEE.fee
-  )
-}
-
 function assertQuoteAppFees(
   quote: ConfidentialQuote,
   expected: readonly IntentsAppFee[],
@@ -193,6 +185,12 @@ function optionalRawAmount(value: unknown): string | undefined {
   return typeof value === 'string' && /^\d+$/.test(value) ? value : undefined
 }
 
+/** One whole token, used when a bridge floor of zero cannot be quoted. */
+function oneWholeTokenRaw(decimals: number): string | undefined {
+  if (!Number.isInteger(decimals) || decimals < 0 || decimals > 36) return undefined
+  return (10n ** BigInt(decimals)).toString()
+}
+
 function requiredCorrelation(value: Record<string, unknown>): string {
   const correlationId = value.correlationId
   if (typeof correlationId !== 'string' || !correlationId.trim()) {
@@ -227,8 +225,7 @@ async function requestQuoteWithFees(
 async function quoteProviderFees(
   context: ConfidentialFundingContext,
   request: OneClickQuoteRequest,
-  signal?: AbortSignal,
-  acceptObservedWithdrawFee = false
+  signal?: AbortSignal
 ) {
   const baseline = { ...request, dry: true }
   const quote = parseQuote(
@@ -241,11 +238,7 @@ async function quoteProviderFees(
   if (
     Object.entries(baseline).some(([key, expected]) => quote.quoteRequest[key] !== expected) ||
     fees.length > 1 ||
-    fees.some(
-      fee =>
-        fee.fee > MAX_CONFIDENTIAL_PROVIDER_FEE_BPS &&
-        !(acceptObservedWithdrawFee && isConfidentialWithdrawProviderAppFee(fee))
-    )
+    fees.some(fee => fee.fee > MAX_CONFIDENTIAL_PROVIDER_FEE_BPS)
   ) {
     throw new Error('Confidential provider fee quote is invalid')
   }
@@ -337,35 +330,16 @@ export async function quote(
       ? []
       : isInternalSwap
         ? NOIR_SWAP_APP_FEES
-        : isWithdrawal && input.referral === NOIR_SEND_REFERRAL
-          ? []
-          : NOIR_PUBLIC_CONFIDENTIAL_TRANSFER_APP_FEES
-  // Successful confidential withdrawals settle this provider fee. Request it only
-  // when the dry quote omitted every app fee, so it is never stacked to 100 bps.
-  const acceptObservedWithdrawFee =
-    !isClusterWithdrawal &&
-    isWithdrawal &&
-    input.referral === NOIR_SEND_REFERRAL &&
-    appFees.length === 0
+        : NOIR_PUBLIC_CONFIDENTIAL_TRANSFER_APP_FEES
   let providerFees: readonly IntentsAppFee[] = []
-  let quotedAppFees = appFees
   if (!isClusterWithdrawal) {
-    const { quote: baseline, fees } = await quoteProviderFees(
-      context,
-      request,
-      signal,
-      acceptObservedWithdrawFee
-    )
+    const { quote: baseline, fees } = await quoteProviderFees(context, request, signal)
     assertConfidentialQuoteBinding(baseline, normalized)
     if (nearSource && baseline.quote.depositMemo) {
       throw new Error('NEAR Shield quote must not include a memo')
     }
     providerFees = fees
-    quotedAppFees =
-      acceptObservedWithdrawFee && providerFees.length === 0
-        ? [CONFIDENTIAL_WITHDRAW_PROVIDER_APP_FEE]
-        : appFees
-    if (input.dry && quotedAppFees.length === 0) return baseline
+    if (input.dry && appFees.length === 0) return baseline
   }
   const explicitViewer = input.dry ? undefined : input.viewer
   const viewer =
@@ -379,14 +353,14 @@ export async function quote(
               signingMode: 'public'
             } as const)
           : null))
-  const priced = await requestQuoteWithFees(context, request, quotedAppFees, providerFees, {
+  const priced = await requestQuoteWithFees(context, request, appFees, providerFees, {
     viewer,
     signal
   })
   if (Object.entries(request).some(([key, value]) => priced.quoteRequest[key] !== value)) {
     throw new Error('Confidential quote does not match the requested funding route')
   }
-  assertQuoteAppFees(priced, quotedAppFees, providerFees)
+  assertQuoteAppFees(priced, appFees, providerFees)
   if (nearSource && priced.quote.depositMemo) {
     throw new Error('NEAR Shield quote must not include a memo')
   }
@@ -402,6 +376,7 @@ export async function quoteFlexibleDeposit(
     readonly refundTo: string
     readonly slippageBps: number
     readonly viewer: OneClickViewer
+    readonly decimals: number
   }
 ): Promise<ConfidentialQuote> {
   const normalized = normalizeNearConfidentialQuote({
@@ -453,10 +428,13 @@ export async function quoteFlexibleDeposit(
     }
     minimumInputRaw = quoted.quote.minAmountIn!
   } catch (error) {
-    const minimum =
+    const reported =
       error instanceof ConfidentialFundingApiError && error.status === 400
-        ? error.message.match(/amount is too low for bridge,?\s*try at least ([1-9][0-9]*)\b/i)?.[1]
+        ? error.message.match(
+            /amount is too low for bridge,?\s*try at least (0|[1-9][0-9]*)\b/i
+          )?.[1]
         : undefined
+    const minimum = reported === '0' ? oneWholeTokenRaw(input.decimals) : reported
     if (!minimum || minimum.length > 78 || BigInt(minimum) <= BigInt(request.amount)) throw error
     minimumInputRaw = minimum
   }

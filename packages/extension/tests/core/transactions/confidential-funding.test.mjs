@@ -1409,6 +1409,74 @@ test.describe('confidential funding safety rules', () => {
       globalThis.fetch = originalFetch
     }
   })
+
+  test('treats a zero bridge minimum as one whole token before the existing buffer', async () => {
+    const originalFetch = globalThis.fetch
+    const requests = []
+    const signerId = '0x1111111111111111111111111111111111111111'
+    const refundTo = '0x2222222222222222222222222222222222222222'
+    const oneToken = '1000000000000000000000000'
+    const buffered = '1100000000000000000000000'
+    const transferFee = { recipient: 'noir_swap.near', fee: 2 }
+    const viewer = { chainFamily: 'evm', walletAddress: refundTo, signingMode: 'private' }
+    let followUpFails = false
+    globalThis.fetch = async (_url, init) => {
+      const request = JSON.parse(init.body)
+      requests.push(request)
+      if (request.amount === '1' || followUpFails) {
+        return new Response(
+          JSON.stringify({ message: 'Amount is too low for bridge, try at least 0' }),
+          { status: 400 }
+        )
+      }
+      return new Response(
+        JSON.stringify({
+          correlationId: 'flex-zero-floor',
+          quoteRequest: request,
+          quote: {
+            amountIn: request.amount,
+            minAmountIn: oneToken,
+            amountOut: request.amount,
+            minAmountOut: request.amount,
+            depositAddress: '0x3333333333333333333333333333333333333333',
+            deadline: new Date(Date.now() + 60_000).toISOString()
+          }
+        }),
+        { status: 201 }
+      )
+    }
+    try {
+      const api = new ConfidentialFundingApi(apiConfig, 'https://near.example.test', '')
+      const input = {
+        originAsset: 'nep141:wrap.near',
+        signerId,
+        refundTo,
+        slippageBps: 125,
+        viewer,
+        decimals: 24
+      }
+      const quote = await api.quoteFlexibleDeposit(input)
+      expect(requests.map(request => [request.dry, request.amount])).toEqual([
+        [true, '1'],
+        [true, buffered],
+        [false, buffered]
+      ])
+      expect(requests.map(request => request.appFees)).toEqual([undefined, undefined, [transferFee]])
+      expect(quote.quote).toMatchObject({ amountIn: buffered, minAmountIn: oneToken })
+      followUpFails = true
+      const failedAt = requests.length
+      await expect(api.quoteFlexibleDeposit(input)).rejects.toThrow(
+        'Amount is too low for bridge, try at least 0'
+      )
+      expect(requests.slice(failedAt).map(request => [request.dry, request.amount])).toEqual([
+        [true, '1'],
+        [true, buffered]
+      ])
+    } finally {
+      globalThis.fetch = originalFetch
+    }
+  })
+
   test('does not turn a malformed balance response into a confirmed zero', async () => {
     const originalFetch = globalThis.fetch
     const api = new ConfidentialFundingApi(apiConfig, 'https://near.example.test', '')
@@ -1636,18 +1704,14 @@ test.describe('confidential funding safety rules', () => {
         }
       ]) {
         const quote = await api.quote(input)
-        const walletFees =
-          input.referral === 'noir_send' && input.recipientType === 'DESTINATION_CHAIN'
-            ? []
-            : [transferFee]
         expect(quote.quoteRequest).toMatchObject({
           referral: input.referral,
           dry: input.dry,
-          appFees: [...walletFees, providerFee]
+          appFees: [transferFee, providerFee]
         })
         expect(quoteRequests.splice(0).map(request => request.appFees)).toEqual([
           undefined,
-          walletFees.length ? walletFees : undefined
+          [transferFee]
         ])
       }
       const swap = {
@@ -1707,9 +1771,9 @@ test.describe('confidential funding safety rules', () => {
     }
   })
 
-  test('requests the observed withdraw fee when a noir_send quote omits it', async () => {
+  test('requests the production transfer fee for a native NEAR Unshield', async () => {
     const originalFetch = globalThis.fetch
-    const observedFee = { recipient: 'cross_confidential.near', fee: 50 }
+    const obsoleteProviderFee = { recipient: 'cross_confidential.near', fee: 50 }
     const transferFee = { recipient: 'noir_swap.near', fee: 2 }
     let providerFee
     const requests = []
@@ -1741,11 +1805,11 @@ test.describe('confidential funding safety rules', () => {
       const api = new ConfidentialFundingApi(apiConfig, 'https://near.example.test', '')
       const withdrawal = {
         referral: 'noir_send',
-        originAsset: 'nep141:eth.omft.near',
-        destinationAsset: 'nep141:eth.omft.near',
+        originAsset: 'nep141:wrap.near',
+        destinationAsset: 'nep141:wrap.near',
         amountRaw: '1000000',
         signerId: '0x1111111111111111111111111111111111111111',
-        recipient: '0x2222222222222222222222222222222222222222',
+        recipient: 'recipient.near',
         depositType: 'CONFIDENTIAL_INTENTS',
         refundType: 'CONFIDENTIAL_INTENTS',
         recipientType: 'DESTINATION_CHAIN',
@@ -1757,19 +1821,19 @@ test.describe('confidential funding safety rules', () => {
         const quote = await api.quote({ ...withdrawal, dry })
         expect(requests.map(request => [request.dry, request.appFees])).toEqual([
           [true, undefined],
-          [dry, [observedFee]]
+          [dry, [transferFee]]
         ])
-        expect(quote.quoteRequest.appFees).toEqual([observedFee])
+        expect(quote.quoteRequest).toMatchObject({ appFees: [transferFee], depositMode: 'SIMPLE' })
         expect(BigInt(quote.quote.amountOut) < BigInt(quote.quote.amountIn)).toBe(true)
       }
 
-      providerFee = observedFee
+      providerFee = obsoleteProviderFee
       for (const dry of [true, false]) {
         requests.length = 0
-        const quote = await api.quote({ ...withdrawal, dry })
-        expect(requests.every(request => request.appFees === undefined)).toBe(true)
-        expect(quote.quoteRequest.appFees).toEqual([observedFee])
-        expect(requests).toHaveLength(dry ? 1 : 2)
+        await expect(api.quote({ ...withdrawal, dry })).rejects.toThrow(
+          'Confidential provider fee quote is invalid'
+        )
+        expect(requests.map(request => [request.dry, request.appFees])).toEqual([[true, undefined]])
       }
 
       providerFee = undefined
