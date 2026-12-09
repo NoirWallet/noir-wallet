@@ -50,7 +50,7 @@ import { ExportPrivateKey } from './pages/account/ExportPrivateKey'
 import { ExportViewingKey } from './pages/account/ExportViewingKey'
 
 // Transaction Pages
-import { Send } from './pages/transactions/Send'
+import { Send } from './pages/send'
 import { DepositWithdraw } from './pages/transactions/DepositWithdraw'
 import { ShieldFundsPage, UnshieldFundsPage } from './pages/transactions/ShieldFunds'
 import { TransactionOutcome } from './pages/transactions/TransactionOutcome'
