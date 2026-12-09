@@ -1,4 +1,4 @@
-import { NOIR_SEND_REFERRAL } from '@/config/intents'
+import { NOIR_SEND_REFERRAL } from '@/services/clients/near-intents/constants'
 import { parseNearAccountId } from '@/core/chains/near'
 import {
   resolveNearAddressRole,

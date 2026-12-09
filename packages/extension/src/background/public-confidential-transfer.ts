@@ -1,11 +1,8 @@
-import { isDeprecatedIntentsToken } from '@/services/clients/near-intents/assets'
+import { isDeprecatedIntentsToken, ZEC_ZCASH_ASSET } from '@/services/clients/near-intents/assets'
 import bs58check from 'bs58check'
 import { encodeFunctionData, erc20Abi, isAddress, type Address } from 'viem'
-import {
-  isNoirPublicConfidentialTransferReferral,
-  NOIR_SWAP_REFERRAL,
-  ZEC_ZCASH_ASSET
-} from '@/config/intents'
+import { NOIR_SWAP_REFERRAL } from '@/services/clients/near-intents/constants'
+import { isNoirPublicConfidentialTransferReferral } from '@/services/clients/near-intents/validate'
 import { parseZcashAddress } from '@/core/address-book/address-book'
 import { getEvmRouteAssetIdentity } from '@/core/chains/cross-chain-asset-group'
 import {

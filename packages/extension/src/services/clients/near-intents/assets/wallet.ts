@@ -1,4 +1,4 @@
-import { WNEAR_NEAR_ASSET } from '@/config/intents'
+import { WNEAR_NEAR_ASSET } from './ids'
 import { getNearNetworkConfig, getSolanaNetworkConfig } from '@/config/networks'
 import { parseNearAccountId } from '@/core/chains/near'
 import { getBundledInitialProductAssetDefinitions } from '@/core/chains/registry'

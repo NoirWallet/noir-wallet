@@ -1,4 +1,4 @@
-import { isNoirPublicConfidentialTransferReferral } from '@/config/intents'
+import { isNoirPublicConfidentialTransferReferral } from '@/services/clients/near-intents/validate'
 import type { OneClickOrder } from '@/services/clients/near-intents/types'
 import {
   parseOneClickDepositMemo,

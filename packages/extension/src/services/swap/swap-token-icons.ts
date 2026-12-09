@@ -1,7 +1,6 @@
-import { RHEA_CATALOG_BASE_URL } from '@/config/intents'
 import { isSwapTokenRecord, isCoinGeckoImageUrl } from '@/services/clients/near-intents/validate'
 import { readTokenString } from '@/lib/validate/string'
-import { MAX_TOKEN_COUNT } from '@/services/clients/near-intents/constants'
+import { MAX_TOKEN_COUNT, RHEA_CATALOG_BASE_URL } from '@/services/clients/near-intents/constants'
 import { fetchWithTimeout } from '@/lib/fetch-utils'
 
 const COINGECKO_MARKETS_API = 'https://api.coingecko.com/api/v3/coins/markets'

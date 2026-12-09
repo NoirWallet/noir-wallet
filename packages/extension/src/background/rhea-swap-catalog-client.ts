@@ -1,6 +1,15 @@
 import type { OneClickOrder } from '@/services/clients/near-intents/types'
 import type { PrivateQuotePurpose } from '@/core/services/rhea-swap/rhea-swap-model'
-import { RheaSwapApi } from '@/services/swap/rhea-swap-api'
+import {
+  fetchCrossChainToTokens,
+  fetchFromTokens,
+  postSwapBuild,
+  postSwapOrder,
+  postSwapQuote,
+  postSwapReport,
+  querySwapOrderStatus
+} from '@/services/clients/crosschain/api'
+import type { CrosschainRequestOptions } from '@/services/clients/crosschain/types'
 import {
   normalizeCrossChainToTokenList,
   normalizeFromTokenList
@@ -75,14 +84,23 @@ function readString(value: unknown): string | null {
 }
 
 export class RheaSwapCatalogClient {
-  private readonly api: RheaSwapApi
+  private readonly requestOptions: CrosschainRequestOptions
   private readonly now: () => number
   private readonly publicConfidentialTransfer: RheaSwapClientConfig['publicConfidentialTransfer']
 
   constructor(config: RheaSwapClientConfig) {
-    this.api = new RheaSwapApi(config)
+    this.requestOptions = {
+      apiKey: config.apiKey,
+      timeoutMs: config.timeoutMs,
+      fetch: config.fetch,
+      retry: config.retry
+    }
     this.now = config.now ?? Date.now
     this.publicConfidentialTransfer = config.publicConfidentialTransfer
+  }
+
+  private transport(signal?: AbortSignal): CrosschainRequestOptions {
+    return { ...this.requestOptions, signal }
   }
 
   async quote(
@@ -96,7 +114,7 @@ export class RheaSwapCatalogClient {
             options.signal,
             options.scope
           )
-        : await this.api.quote(serializeQuoteRequest(request), options.signal)
+        : await postSwapQuote(serializeQuoteRequest(request), this.transport(options.signal))
     return normalizeQuote(request, raw, this.now())
   }
 
@@ -126,7 +144,7 @@ export class RheaSwapCatalogClient {
             input.signal,
             input.scope
           )
-        : await this.api.build(request, input.signal)
+        : await postSwapBuild(request, this.transport(input.signal))
     return normalizeBuild(raw, crypto.randomUUID(), request)
   }
 
@@ -147,7 +165,7 @@ export class RheaSwapCatalogClient {
     request: { router: string; quoteId: string; signature: string; signingScheme?: string },
     options: ApiRequestOptions = {}
   ): Promise<SwapOrderSubmitDataRaw> {
-    const raw = await this.api.submitOrder(request, options.signal)
+    const raw = await postSwapOrder(request, this.transport(options.signal))
     if (!isRecord(raw) || !readString(raw.router) || !readString(raw.orderId)) {
       throw new RheaSwapHttpError(
         'INVALID_API_RESPONSE',
@@ -163,7 +181,7 @@ export class RheaSwapCatalogClient {
     options: ApiRequestOptions = {}
   ): Promise<{ id?: number | string; from_hash?: string }> {
     const { confidentiality: _legacyConfidentiality, ...report } = body
-    const raw = await this.api.report(report, options.signal)
+    const raw = await postSwapReport(report, this.transport(options.signal))
     if (
       !isRecord(raw) ||
       (raw.id !== undefined && typeof raw.id !== 'number' && typeof raw.id !== 'string') ||
@@ -182,7 +200,7 @@ export class RheaSwapCatalogClient {
     params: { recordId: string } | { orderId: string; router: string; chainId?: string },
     options: ApiRequestOptions = {}
   ): Promise<SwapOrderStatusDataRaw> {
-    const raw = await this.api.orderStatus(params, options.signal)
+    const raw = await querySwapOrderStatus(params, this.transport(options.signal))
     if (!isRecord(raw)) {
       throw new RheaSwapHttpError(
         'INVALID_API_RESPONSE',
@@ -217,8 +235,8 @@ export class RheaSwapCatalogClient {
     }
     const raw =
       direction === 'from'
-        ? await this.api.fromTokens(request.chainId, options.signal)
-        : await this.api.crossChainToTokens(request.chainId, options.signal)
+        ? await fetchFromTokens(request.chainId, this.transport(options.signal))
+        : await fetchCrossChainToTokens(request.chainId, this.transport(options.signal))
     const tokens =
       direction === 'from'
         ? normalizeFromTokenList(raw, request.chainId)

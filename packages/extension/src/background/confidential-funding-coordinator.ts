@@ -2,16 +2,16 @@ import {
   isDeprecatedIntentsToken,
   resolveIntentsEvmAssets,
   resolveIntentsEvmChainId,
-  resolveManagedIntentsAssets
+  resolveManagedIntentsAssets,
+  ZEC_ZCASH_ASSET
 } from '@/services/clients/near-intents/assets'
 import { writeLocalActivity } from '@/infrastructure/persistence/repositories/local-activity'
 import type { Network } from '@/types'
 import {
   NOIR_RECEIVE_REFERRAL,
   NOIR_SEND_REFERRAL,
-  NOIR_SWAP_REFERRAL,
-  type NoirIntentsReferral
-} from '@/config/intents'
+  NOIR_SWAP_REFERRAL
+} from '@/services/clients/near-intents/constants'
 import { trackEvent } from '@/background/analytics/reporter'
 import { DedupPromise, SerialTaskQueue } from '@/lib/async-utils'
 import { developmentErrorArgs, logDevelopmentError, logger } from '@/lib/logger'
@@ -41,10 +41,10 @@ import { isValidExternalRecipient } from './confidential-funding-recipient'
 import type { PortfolioReadModel } from '@/core/portfolio'
 import type {
   NearIntentsToken,
+  NoirIntentsReferral,
   OneClickOrder,
   OneClickViewer
 } from '@/services/clients/near-intents/types'
-import { ZEC_ZCASH_ASSET } from '@/config/intents'
 import type { ChainId } from '@/core/chains/domain'
 import { parseAccountId } from '@/core/accounts/domain'
 import { resolveConfidentialIdentity } from '@/core/accounts/confidential-identity'

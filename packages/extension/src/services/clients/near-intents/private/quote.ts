@@ -1,14 +1,14 @@
 import { parseNearAccountId } from '@/core/chains/near/identifiers'
 import type { ConfidentialQuote } from '@/core/services/confidential-funding'
-import type { IntentsAppFee } from '@/config/intents'
+import type { IntentsAppFee } from '../types'
 import {
   NOIR_PUBLIC_CONFIDENTIAL_TRANSFER_APP_FEES,
   NOIR_RECEIVE_REFERRAL,
   NOIR_SEND_REFERRAL,
   NOIR_SWAP_APP_FEES,
-  NOIR_SWAP_REFERRAL,
-  isNoirPublicConfidentialTransferReferral
-} from '@/config/intents'
+  NOIR_SWAP_REFERRAL
+} from '../constants'
+import { isNoirPublicConfidentialTransferReferral } from '../validate'
 import {
   assertConfidentialQuoteBinding,
   assertFlexibleExternalDepositQuoteBinding

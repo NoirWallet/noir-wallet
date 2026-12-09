@@ -1,5 +1,8 @@
-import type { IntentsAppFee, NoirIntentsReferral } from '@/config/intents'
-import type { OneClickViewer } from '@/services/clients/near-intents/types'
+import type {
+  IntentsAppFee,
+  NoirIntentsReferral,
+  OneClickViewer
+} from '@/services/clients/near-intents/types'
 import { postQuote } from '@/services/clients/near-intents/api'
 
 export interface OneClickQuoteRequest {

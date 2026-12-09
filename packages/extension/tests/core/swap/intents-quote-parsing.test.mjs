@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import { expect } from '@playwright/test'
-import { ONE_CLICK_TOKEN_CATALOG_URL } from '../../../src/config/intents.ts'
+import { ONE_CLICK_TOKEN_CATALOG_URL } from '../../../src/services/clients/near-intents/constants.ts'
 
 import { BackgroundSwapTokenCatalog } from '../../../src/background/swap-token-catalog.ts'
 import { evaluateIntentsStatusQuoteBinding } from '@/services/clients/near-intents/status'

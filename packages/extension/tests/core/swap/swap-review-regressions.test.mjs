@@ -50,7 +50,15 @@ import {
   getRheaSwapMinimumAmountMessage,
   getSafeRheaSwapRuntimeErrorMessage
 } from '../../../src/core/services/rhea-swap/rhea-swap-error.ts'
-import { RheaSwapApi } from '../../../src/services/swap/rhea-swap-api.ts'
+import {
+  fetchCrossChainToTokens,
+  fetchFromTokens,
+  postSwapBuild,
+  postSwapOrder,
+  postSwapQuote,
+  postSwapReport,
+  querySwapOrderStatus
+} from '../../../src/services/clients/crosschain/api.ts'
 import { NYM_BROADCAST_UNAVAILABLE_MESSAGE } from '../../../src/core/nym/failure-message.ts'
 import { NymPrivateFetchError } from '../../../src/core/nym/private-fetch-relay.ts'
 import { classifyError } from '../../../src/lib/errors.ts'
@@ -962,8 +970,7 @@ it('keeps minimum amounts while removing nested provider metadata without changi
 })
 
 it('keeps a quote timeout retryable when a successful HTTP response also mentions an unsupported route', async () => {
-  const api = new RheaSwapApi({
-    baseUrl: 'https://api.rhea.finance',
+  const options = {
     retry: { maxRetries: 0 },
     fetch: async () =>
       new Response(
@@ -976,8 +983,8 @@ it('keeps a quote timeout retryable when a successful HTTP response also mention
         }),
         { status: 200, headers: { 'content-type': 'application/json' } }
       )
-  })
-  await assert.rejects(api.quote({}), error => {
+  }
+  await assert.rejects(postSwapQuote({}, options), error => {
     assert.equal(error.code, 'REQUEST_TIMEOUT')
     const runtimeMessage = getSafeRheaSwapRuntimeErrorMessage(error)
     assert.equal(runtimeMessage, 'quote_timeout')
@@ -1001,13 +1008,12 @@ it('distinguishes an exhausted route from retryable aggregate quote failures', a
       { message: 'Request failed.', retryable: true }
     ]
   ]) {
-    const api = new RheaSwapApi({
-      baseUrl: 'https://quote.invalid',
+    const options = {
       retry: { maxRetries: 0 },
       fetch: async () =>
         Response.json({ code: 400, data: { errors }, errorCode: '' }, { status: 400 })
-    })
-    await assert.rejects(api.quote({}), error => {
+    }
+    await assert.rejects(postSwapQuote({}, options), error => {
       const runtimeMessage = getSafeRheaSwapRuntimeErrorMessage(error)
       assert.deepEqual(getRheaSwapQuoteFailure(new RheaSwapClientError(runtimeMessage)), expected)
       return true
@@ -1031,16 +1037,15 @@ it('keeps a quote connection failure retryable with no route as the result', () 
 it('does not retry a quote the Nym tunnel could not carry and says so', async () => {
   const calls = []
   let tunnelError = 'Private broadcast network unavailable: exit unreachable'
-  const api = new RheaSwapApi({
-    baseUrl: 'https://api.rhea.finance/',
+  const options = {
     retry: { maxRetries: 2, baseDelayMs: 0, maxDelayMs: 0, jitter: false },
     fetch: async url => {
       calls.push(new URL(url).pathname)
       throw new NymPrivateFetchError(tunnelError)
     }
-  })
+  }
 
-  await assert.rejects(api.quote({}), error => {
+  await assert.rejects(postSwapQuote({}, options), error => {
     const runtimeMessage = getSafeRheaSwapRuntimeErrorMessage(error)
     assert.equal(
       getRheaSwapQuoteFailure(new RheaSwapClientError(runtimeMessage)).message,
@@ -1052,7 +1057,7 @@ it('does not retry a quote the Nym tunnel could not carry and says so', async ()
 
   // An order that was sent and went unanswered may have arrived: no advice to send it again.
   tunnelError = 'Private broadcast did not complete: Nym tunnel fetch timed out'
-  await assert.rejects(api.submitOrder({}), { message: 'Network request failed' })
+  await assert.rejects(postSwapOrder({}, options), { message: 'Network request failed' })
   assert.deepEqual(calls, ['/crosschain/swap/quote', '/api/swap/order-submit'])
 })
 
@@ -1064,8 +1069,7 @@ it('uses public catalogs and retries authenticated RHEA quotes without replaying
     quoteProviderWarnings: [{ errorCode: 'QUOTE_TIMEOUT' }]
   }
   const buildData = { router: 'sushi', executionType: 'transaction' }
-  const api = new RheaSwapApi({
-    baseUrl: 'https://api.rhea.finance/',
+  const options = {
     apiKey: 'test-key',
     retry: { maxRetries: 1, baseDelayMs: 0, maxDelayMs: 0, jitter: false },
     fetch: async (url, init) => {
@@ -1098,25 +1102,25 @@ it('uses public catalogs and retries authenticated RHEA quotes without replaying
       }
       return new Response(JSON.stringify({ code: 0, msg: 'success', data: {} }))
     }
-  })
+  }
 
-  assert.deepEqual(await api.quote({ fromChain: '1' }), quoteData)
-  assert.deepEqual(await api.build({ router: 'route' }), buildData)
-  await api.fromTokens(1)
-  await api.crossChainToTokens(1)
-  await api.orderStatus({ recordId: '123' })
-  await assert.rejects(api.submitOrder({ signature: 'test' }), error => {
+  assert.deepEqual(await postSwapQuote({ fromChain: '1' }, options), quoteData)
+  assert.deepEqual(await postSwapBuild({ router: 'route' }, options), buildData)
+  await fetchFromTokens(1, options)
+  await fetchCrossChainToTokens(1, options)
+  await querySwapOrderStatus({ recordId: '123' }, options)
+  await assert.rejects(postSwapOrder({ signature: 'test' }, options), error => {
     assert.equal(error.message, 'RHEA Swap HTTP 503')
     return true
   })
-  await assert.rejects(api.report({ from_hash: 'hash' }), error => {
+  await assert.rejects(postSwapReport({ from_hash: 'hash' }, options), error => {
     assert.equal(error.message, 'RHEA Swap HTTP 503')
     return true
   })
   const confidential = { confidentiality: 'basic' }
-  await assert.rejects(api.quote(confidential), /require 1Click/)
-  await assert.rejects(api.build(confidential), /require 1Click/)
-  await assert.rejects(api.report(confidential), /require 1Click/)
+  await assert.rejects(postSwapQuote(confidential, options), /require 1Click/)
+  await assert.rejects(postSwapBuild(confidential, options), /require 1Click/)
+  await assert.rejects(postSwapReport(confidential, options), /require 1Click/)
   assert.deepEqual(
     requests.map(request => request.url.pathname),
     [
@@ -1156,8 +1160,7 @@ it('uses public catalogs and retries authenticated RHEA quotes without replaying
 })
 
 it('accepts successful RHEA report and order status responses without msg', async () => {
-  const api = new RheaSwapApi({
-    baseUrl: 'https://api.rhea.finance/',
+  const options = {
     fetch: async url =>
       Response.json({
         code: 0,
@@ -1166,10 +1169,12 @@ it('accepts successful RHEA report and order status responses without msg', asyn
           ? { id: 123 }
           : { status: 'SUCCESS', toHash: `0x${'a'.repeat(64)}` }
       })
-  })
+  }
 
-  assert.deepEqual(await api.report({ from_hash: `0x${'b'.repeat(64)}` }), { id: 123 })
-  assert.deepEqual(await api.orderStatus({ recordId: '123' }), {
+  assert.deepEqual(await postSwapReport({ from_hash: `0x${'b'.repeat(64)}` }, options), {
+    id: 123
+  })
+  assert.deepEqual(await querySwapOrderStatus({ recordId: '123' }, options), {
     status: 'SUCCESS',
     toHash: `0x${'a'.repeat(64)}`
   })

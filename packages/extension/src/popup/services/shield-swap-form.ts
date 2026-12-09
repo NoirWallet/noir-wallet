@@ -1,7 +1,7 @@
 import { findAssetPrice, type AssetPriceReadModel } from '@/core/prices'
 import { getZcashChainId } from '@/core/chains/registry'
 import type { Network } from '@/types'
-import { ZEC_ZCASH_ASSET } from '@/config/intents'
+import { ZEC_ZCASH_ASSET } from '@/services/clients/near-intents/assets'
 import { ZEC_DECIMALS } from '@/config/wallet'
 import { parseZcashAddress } from '@/core/address-book/address-book'
 import {

@@ -1,5 +1,10 @@
 import type { ConfidentialQuote } from '@/core/services/confidential-funding'
 
+export interface ConfidentialFundingNetworkConfig {
+  readonly oneClickApiUrl: string
+  readonly rheaSwapApiUrl: string
+}
+
 export interface ConfidentialSession {
   readonly accessToken: string
   readonly refreshToken: string

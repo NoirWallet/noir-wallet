@@ -40,7 +40,7 @@ import { formatBaseUnitDecimalAmount, parseDisplayUnitAmount } from '@/lib/numbe
 import type { LedgerSigningPayload } from '@/core/worker/types'
 import { resolveEvmAddressRole } from '@/core/accounts/evm-address-role'
 import { parseEvmTransferIntent } from '@/infrastructure/chains/evm'
-import { isNoirPublicConfidentialTransferReferral } from '@/config/intents'
+import { isNoirPublicConfidentialTransferReferral } from '@/services/clients/near-intents/validate'
 
 import {
   projectZcashOperationEvent,

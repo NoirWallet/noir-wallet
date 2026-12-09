@@ -1,6 +1,5 @@
 import { useMemo, useRef, useState } from 'react'
 import { formatFiatAmount } from '@/lib/number-format'
-import { resolveChainIconAlias } from '@/lib/chain-icon'
 import { cn } from '@/lib/utils'
 import { useWalletStore } from '@/store/wallet-store'
 import { useSwapTokenCatalog } from '@/popup/hooks/useSwapTokenCatalog'
@@ -13,8 +12,8 @@ import {
 import { ShieldFundsForm } from '@/popup/pages/transactions/ShieldFunds'
 import type { ShieldFundsFormState } from '@/popup/services/shield-funds-route'
 import type { ShieldProvider } from '@/popup/services/asset-domains'
-import { ShieldTokenPicker } from '@/popup/components/tokens/ShieldTokenPicker'
-import { TokenSelectorContent } from '@/popup/components/tokens/TokenSelectorDialog'
+import { ShieldTokenPicker } from '@/popup/components/tokens/token-picker/shield'
+import { TokenSelectorContent } from '@/popup/components/tokens/token-picker/token-selector-dialog'
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/popup/components/ui/dialog'
 import { fullHeightTransactionDialogClassName } from '@/popup/components/transaction/TransactionResult'
 import type { MultichainPortfolioPanelProps } from './MultichainPortfolioPanel'
@@ -176,33 +175,11 @@ export function useHomeQuickShield({
               <TokenSelectorContent title="Select asset" onBack={close}>
                 <DialogDescription className="sr-only">Choose an asset</DialogDescription>
                 <ShieldTokenPicker
-                  rows={assets.map(item => ({
-                    item,
-                    key: item.asset.asset.id,
-                    assetId: item.asset.asset.id,
-                    symbol: item.asset.metadata.symbol,
-                    name: item.asset.metadata.name,
-                    contractAddress:
-                      item.asset.asset.kind === 'token' ? item.asset.asset.reference : undefined,
-                    iconUrl: item.asset.metadata.iconUrl,
-                    chainId: item.chain.id,
-                    chainName: item.chain.displayName,
-                    badgeBlockchain: resolveChainIconAlias(
-                      item.chain.family,
-                      item.chain.displayName,
-                      item.chain.id
-                    ),
-                    zcashFundingSource:
-                      item.chain.family === 'zcash' && item.asset.asset.kind === 'native'
-                        ? ('transparent' as const)
-                        : undefined,
-                    availableRaw: item.availableRaw,
-                    decimals: item.asset.metadata.decimals,
-                    priceUsd: item.priceUsd
-                  }))}
-                  policy="funded"
-                  balancesHidden={balancesHidden}
-                  onSelect={row => selectAsset(row.item)}
+                  purpose="quick-shield"
+                  onSelect={selection => {
+                    const asset = byId.get(selection.assetId)
+                    if (asset) selectAsset(asset)
+                  }}
                 />
               </TokenSelectorContent>
             ))}

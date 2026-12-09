@@ -1,4 +1,3 @@
-import { ONE_CLICK_TOKEN_CATALOG_URL } from '@/config/intents'
 import type { OneClickOrder, OneClickViewer } from './types'
 import {
   FetchHttpError,
@@ -10,6 +9,7 @@ import {
 import { assertMainnetProtocolFeature } from '@/lib/runtime-network'
 import {
   INTENTS_API_BASE,
+  ONE_CLICK_TOKEN_CATALOG_URL,
   QUOTE_MAX_BYTES,
   QUOTE_TIMEOUT_MS,
   STATUS_AUTH_CHALLENGE_PATH,

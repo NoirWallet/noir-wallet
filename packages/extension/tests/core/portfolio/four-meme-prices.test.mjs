@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import { expect } from '@playwright/test'
 import { ASSET_PRICE_SOURCE_ASSETS } from '../../../src/config/asset-market-assets.ts'
-import { ONE_CLICK_TOKEN_CATALOG_URL } from '../../../src/config/intents.ts'
+import { ONE_CLICK_TOKEN_CATALOG_URL } from '../../../src/services/clients/near-intents/constants.ts'
 import { parseAssetPriceReadModel } from '../../../src/core/prices/index.ts'
 import { FourMemeMarketClient } from '../../../src/store/price/four-meme-market-client.ts'
 import { FourMemeAssetPriceService } from '../../../src/store/price/four-meme-asset-price-service.ts'

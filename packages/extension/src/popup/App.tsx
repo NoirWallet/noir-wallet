@@ -59,7 +59,7 @@ import { ShieldProviderDetail } from './pages/portfolio/ShieldProviderDetail'
 import { Receive } from './pages/portfolio/Receive'
 
 // Swap Page
-import { Swap } from './pages/swap/Swap'
+import { Swap } from './pages/swap'
 
 // Hardware Wallet Pages (full-tab flows)
 import { KeystoneConnect } from './pages/hardware/KeystoneConnect'

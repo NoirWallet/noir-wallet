@@ -362,13 +362,16 @@ describe('dynamic maximum transfer regressions', () => {
   })
 
   it('does not attach shielded memos to transparent protocol deposit transfers', () => {
-    const swap = readSource('src/popup/pages/swap/Swap.tsx')
+    const swap = readSource('src/popup/pages/swap/use-swap-submit.ts')
 
     assert.doesNotMatch(swap, /memo:\s*`Swap /)
   })
 
   it('clears a pending wallet Max and quote when the active Account or chain scope changes', () => {
-    const swap = readSource('src/popup/pages/swap/Swap.tsx')
+    const swap = [
+      readSource('src/popup/pages/swap/use-swap-session.tsx'),
+      readSource('src/popup/pages/swap/use-swap-quote.ts')
+    ].join('\n')
     const background = readSource('src/background/index.ts')
     const popupContextSync = readSource('src/popup/hooks/usePersistedExtensionContextSync.ts')
     const resultPage = readSource('src/popup/pages/transactions/TransactionOutcome.tsx')

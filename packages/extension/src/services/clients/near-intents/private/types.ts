@@ -1,14 +1,14 @@
 import type {
-  ConfidentialFundingNetworkConfig,
-  IntentsAppFee,
-  NoirIntentsReferral
-} from '@/config/intents'
-import type {
   ConfidentialQuote,
   ConfidentialSignedPayload,
   ConfidentialWithdrawRequest
 } from '@/core/services/confidential-funding'
-import type { OneClickViewer } from '../types'
+import type {
+  ConfidentialFundingNetworkConfig,
+  IntentsAppFee,
+  NoirIntentsReferral,
+  OneClickViewer
+} from '../types'
 
 export type {
   ConfidentialBalance,

@@ -1,5 +1,5 @@
 import type { NearIntentsToken } from '@/services/clients/near-intents/types'
-import { parseSwapTokenCatalogResponse } from '@/services/clients/near-intents/validate'
+import { parseSwapTokenCatalogResponse } from '@/services/clients/near-intents/token'
 import {
   ChromeSwapTokenCatalogCacheRepository,
   parseSwapTokenCatalogSnapshot

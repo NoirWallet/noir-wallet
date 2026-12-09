@@ -35,10 +35,13 @@ const resultStoreSource = readFileSync(
   new URL('../../../src/store/transaction-result-store.ts', import.meta.url),
   'utf-8'
 )
-const swapSource = readFileSync(
-  new URL('../../../src/popup/pages/swap/Swap.tsx', import.meta.url),
-  'utf-8'
-)
+const swapSource = [
+  new URL('../../../src/popup/pages/swap/index.tsx', import.meta.url),
+  new URL('../../../src/popup/pages/swap/use-swap-quote.ts', import.meta.url),
+  new URL('../../../src/popup/pages/swap/use-swap-submit.ts', import.meta.url)
+]
+  .map(url => readFileSync(url, 'utf-8'))
+  .join('\n')
 const swapReviewSource = readFileSync(
   new URL('../../../src/popup/components/swap/SwapReviewView.tsx', import.meta.url),
   'utf-8'

@@ -1,6 +1,9 @@
 import { resolveManagedIntentsAssets } from '@/services/clients/near-intents/assets'
 import type { Network } from '@/types'
-import { NOIR_RECEIVE_REFERRAL, NOIR_SEND_REFERRAL } from '@/config/intents'
+import {
+  NOIR_RECEIVE_REFERRAL,
+  NOIR_SEND_REFERRAL
+} from '@/services/clients/near-intents/constants'
 import { isAddress } from 'viem'
 import { parseZcashAddress } from '@/core/address-book/address-book'
 import { formatBaseUnitDecimalAmount, parseDisplayUnitAmount } from '@/lib/number-format'

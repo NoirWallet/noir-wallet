@@ -32,10 +32,8 @@ import {
 import { AmountDisplay } from '@/popup/components/common/AmountDisplay'
 import { QuoteFeeAmount } from '@/popup/components/transaction/QuoteFeeAmount'
 import { ChainSelector, type ChainSelectorOption } from '@/popup/components/common/ChainSelector'
-import { SHIELD_PROVIDERS } from '@/popup/components/portfolio/shield-providers'
-import type { ShieldTokenPickerItem } from '@/popup/services/shield-transfer'
 import { resolveTransferMaximum } from '@/popup/services/transfer-maximum'
-import { sortSendAssetsByBalanceValue, sortSendNetworks } from '@/popup/services/send-asset-order'
+import { sortSendNetworks } from '@/popup/services/send-asset-order'
 import { RecipientSelector } from '@/popup/components/transaction/RecipientSelector'
 import {
   TransactionReviewExchangeSummary,
@@ -97,9 +95,7 @@ export interface ShieldWithdrawEntry {
 }
 
 export interface ShieldWithdrawSourcePickerState {
-  readonly items: readonly ShieldTokenPickerItem[]
   readonly selectedAssetId?: string
-  readonly balancesHidden: boolean
   readonly onSelect: (assetId: string) => void
 }
 
@@ -342,39 +338,6 @@ export function ConfidentialSendForm({
     const fundedAssetIds = new Set(fundedSources.map(item => item.asset.asset.id))
     return [...fundedSources, ...options.filter(item => !fundedAssetIds.has(item.asset.asset.id))]
   }, [fundedSources, options])
-  const sourcePickerItems = useMemo(() => {
-    if (!sourceSelectorActive) return []
-    return sortSendAssetsByBalanceValue(
-      sources.map(item => ({
-        key: item.asset.asset.id,
-        amount: formatBaseUnitDecimalAmount(
-          shieldFundingAvailableRaw(item, displayBalances),
-          item.asset.metadata.decimals
-        ),
-        priceUsd: findAssetPrice(pickerPrices, item.asset.asset.id)?.priceUsd ?? null,
-        item
-      }))
-    ).map(row => ({
-      key: row.item.asset.asset.id,
-      assetId: row.item.asset.asset.id,
-      contractAddress:
-        row.item.asset.asset.namespace === 'erc20' ? row.item.asset.asset.reference : undefined,
-      symbol: row.item.asset.metadata.symbol,
-      iconUrl: row.item.asset.metadata.iconUrl,
-      chainName: row.item.chain.chain.displayName,
-      subtitle: SHIELD_PROVIDERS['near-confidential'].name,
-      chainId: row.item.chain.chain.id,
-      badgeBlockchain: resolveChainIconAlias(
-        row.item.chain.chain.family,
-        row.item.chain.chain.displayName,
-        row.item.chain.chain.id
-      ),
-      nativeIconChain: row.item.asset.metadata.symbol.toUpperCase() === 'ZEC' ? 'zcash' : undefined,
-      availableRaw: shieldFundingAvailableRaw(row.item, displayBalances),
-      decimals: row.item.asset.metadata.decimals,
-      priceUsd: row.priceUsd
-    }))
-  }, [sourceSelectorActive, displayBalances, pickerPrices, sources])
   const routedPublicAsset = model?.assets.find(item => item.asset.id === sourceId)
   const routedManaged = routedPublicAsset
     ? resolveShieldManagedAsset(routedPublicAsset, managedAssets, catalogTokens, network)
@@ -427,19 +390,10 @@ export function ConfidentialSendForm({
   useEffect(() => {
     if (!sourceSelectorActive || !onSourcePickerState) return
     onSourcePickerState({
-      items: sourcePickerItems,
       selectedAssetId: selectedSourceAssetId,
-      balancesHidden,
       onSelect: selectSource
     })
-  }, [
-    sourceSelectorActive,
-    onSourcePickerState,
-    sourcePickerItems,
-    selectedSourceAssetId,
-    balancesHidden,
-    selectSource
-  ])
+  }, [sourceSelectorActive, onSourcePickerState, selectedSourceAssetId, selectSource])
   const keepSelectedSource = () => {
     if (!sourceId && selectedSourceAssetId)
       setRouteSelection(selection => ({ ...selection, sourceId: selectedSourceAssetId }))

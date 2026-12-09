@@ -1,4 +1,4 @@
-import { ZEC_ZCASH_ASSET } from '@/config/intents'
+import { ZEC_ZCASH_ASSET } from '@/services/clients/near-intents/assets'
 import { getNativeZecIntentsSwap } from '@/popup/services/native-zec-intents-swap-client'
 import { sameNativeZecQuoteBinding, zecToZats } from '@/core/services/native-zec-intents-swap'
 import {

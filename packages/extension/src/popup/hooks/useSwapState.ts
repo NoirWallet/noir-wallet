@@ -1,5 +1,5 @@
 import { useState, useCallback, useMemo, useEffect, useRef } from 'react'
-import { isZecToken } from '@/popup/pages/swap/helper'
+import { isZecToken } from '@/popup/pages/swap/utils/helper'
 import { type RheaSwapToken } from '@/core/services/rhea-swap'
 import { findAssetPrice } from '@/core/prices/asset-price'
 import { resolveCatalogPriceAssetId } from '@/core/prices/catalog-price-identity'

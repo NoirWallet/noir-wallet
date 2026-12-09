@@ -1,5 +1,5 @@
 import type { SwapIconRefreshState, NearIntentsToken } from '@/services/clients/near-intents/types'
-import { parseSwapTokenCatalogResponse } from '@/services/clients/near-intents/validate'
+import { parseSwapTokenCatalogResponse } from '@/services/clients/near-intents/token'
 import { ChromeSwapTokenCatalogCacheRepository } from '@/infrastructure/persistence/chrome-swap-token-catalog-cache'
 import { DedupPromise, SerialTaskQueue } from '@/lib/async-utils'
 import { FetchResponseTooLargeError } from '@/lib/fetch-utils'

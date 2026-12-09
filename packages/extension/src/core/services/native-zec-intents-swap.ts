@@ -52,6 +52,43 @@ export interface NativeZecIntentsSwapRecord extends NativeZecIntentsSwapReview {
   readonly terminalAt?: number
 }
 
+const NATIVE_ZEC_REVIEW_EXPIRY_SKEW_MS = 5_000
+
+export function sameNativeZecDestination(
+  left: NativeZecIntentsSwapReview['destination'],
+  right: NativeZecIntentsSwapReview['destination']
+): boolean {
+  return (
+    left.chainId === right.chainId &&
+    left.assetId === right.assetId &&
+    left.protocolAssetId === right.protocolAssetId &&
+    left.recipient === right.recipient
+  )
+}
+
+export function nativeZecIntentsReviewChanged(input: {
+  readonly current: NativeZecIntentsSwapReview
+  readonly reviewed: NativeZecIntentsSwapReview
+  readonly walletId: string
+  readonly accountId: string
+  readonly now?: number
+  readonly checkRefundAddress?: boolean
+}): boolean {
+  const now = input.now ?? Date.now()
+  const { current, reviewed } = input
+  return (
+    current.quoteId !== reviewed.quoteId ||
+    current.walletId !== input.walletId ||
+    current.accountId !== input.accountId ||
+    current.amountZats !== reviewed.amountZats ||
+    current.depositAddress !== reviewed.depositAddress ||
+    (input.checkRefundAddress === true && current.refundAddress !== reviewed.refundAddress) ||
+    !sameNativeZecDestination(current.destination, reviewed.destination) ||
+    !sameNativeZecQuoteBinding(current.quoteBinding, reviewed.quoteBinding) ||
+    current.expiresAt <= now + NATIVE_ZEC_REVIEW_EXPIRY_SKEW_MS
+  )
+}
+
 export function sameNativeZecQuoteBinding(left: QuoteBinding, right: QuoteBinding): boolean {
   return (
     Boolean(left && right) &&

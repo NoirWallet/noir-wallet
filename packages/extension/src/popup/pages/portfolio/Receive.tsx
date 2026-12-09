@@ -5,7 +5,7 @@ import { TransactionNotice } from '@/popup/components/transaction/TransactionNot
 import { ListSkeleton } from '@/popup/components/ui/skeleton'
 import { useActiveAccountNetworks } from '@/popup/hooks/useActiveAccountNetworks'
 import { resolveEffectiveActiveAccountIdentity } from '@/popup/lib/effective-active-account'
-import { ShieldReceive } from './ShieldReceive'
+import { ShieldReceive } from './shield-receive'
 import { useWalletStore } from '@/store/wallet-store'
 import { useTranslation } from '@/popup/i18n'
 import { portfolioMessages } from '@/popup/i18n/portfolio-messages'

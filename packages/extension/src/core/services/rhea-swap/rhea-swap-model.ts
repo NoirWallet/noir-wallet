@@ -17,11 +17,11 @@ import {
   getEvmNativeProtocolAssetId
 } from '@/config/asset-market-assets'
 import {
-  isNoirPublicConfidentialTransferReferral,
   NOIR_MOVE_REFERRAL,
   NOIR_PRIVATELY_REFERRAL,
   NOIR_SWAP_REFERRAL
-} from '@/config/intents'
+} from '@/services/clients/near-intents/constants'
+import { isNoirPublicConfidentialTransferReferral } from '@/services/clients/near-intents/validate'
 import { createInitialProductChainRegistry, getZcashChainId } from '@/core/chains/registry'
 import {
   getEvmRouteAssetIdentity,

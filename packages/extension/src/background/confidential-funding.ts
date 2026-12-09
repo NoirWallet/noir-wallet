@@ -2,11 +2,6 @@ import {
   isDeprecatedIntentsToken,
   resolveIntentsEvmAssets
 } from '@/services/clients/near-intents/assets'
-import {
-  getConfidentialFundingNetworkConfig,
-  type ConfidentialFundingNetworkConfig,
-  type IntentsAppFee
-} from '@/config/intents'
 import { readEnabledChainFeatureFlags } from '@/config/enabled-chain-feature-flags'
 import { NEAR_CHAIN_FEATURE_FLAG } from '@/config/multichain-feature-flags'
 import { DedupPromise } from '@/lib/async-utils'
@@ -26,7 +21,7 @@ import {
   type AssetRegistry
 } from '@/core/chains/registry'
 import { nearConfidentialPortfolioAssetId } from '@/core/chains/near/near-portfolio-assets'
-import type { NearIntentsToken } from '@/services/clients/near-intents/types'
+import type { IntentsAppFee, NearIntentsToken } from '@/services/clients/near-intents/types'
 import { backgroundSwapTokenCatalog } from './swap-token-catalog'
 import { loadActiveEvmPortfolioContext } from '@/infrastructure/chains/evm'
 import {
@@ -73,12 +68,11 @@ import {
 import { queryOneClickOrderStatus } from './one-click-status'
 
 export function createBackgroundConfidentialFundingApi(
-  config: ConfidentialFundingNetworkConfig,
   nearRpcUrl: string,
   rheaAccessToken: string
 ) {
   const clusterAppFeeLookup = new DedupPromise<readonly IntentsAppFee[]>()
-  return new ConfidentialFundingApi(config, nearRpcUrl, rheaAccessToken, undefined, read =>
+  return new ConfidentialFundingApi(nearRpcUrl, rheaAccessToken, undefined, read =>
     clusterAppFeeLookup.run(read)
   )
 }
@@ -303,8 +297,7 @@ export function createBackgroundConfidentialFundingCoordinator(
     >
   >
 ): ConfidentialFundingCoordinator | null {
-  const config = getConfidentialFundingNetworkConfig(DEFAULT_NETWORK)
-  if (!config) return null
+  if (DEFAULT_NETWORK !== 'mainnet') return null
   const chains = createInitialProductChainRegistry(DEFAULT_NETWORK, customEvmNetworks)
   const existingDefinitions = [
     ...getBundledInitialProductAssetDefinitions(DEFAULT_NETWORK, customEvmNetworks),
@@ -409,7 +402,7 @@ export function createBackgroundConfidentialFundingCoordinator(
   }
   return new ConfidentialFundingCoordinator({
     network: DEFAULT_NETWORK,
-    api: createBackgroundConfidentialFundingApi(config, near.rpcUrl, __RHEA_SWAP_ACCESS_TOKEN__),
+    api: createBackgroundConfidentialFundingApi(near.rpcUrl, __RHEA_SWAP_ACCESS_TOKEN__),
     queryOneClickOrderStatus,
     store,
     getActiveGenerationId: async () => (await storage.getActivePointer())?.generationId ?? null,

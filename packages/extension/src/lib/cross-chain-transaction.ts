@@ -1,4 +1,4 @@
-import { ZEC_ZCASH_ASSET } from '@/config/intents'
+import { ZEC_ZCASH_ASSET } from '@/services/clients/near-intents/assets'
 import type { QuoteBinding, Transaction, TransactionStatus, TransactionType } from '@/types'
 import type { TransactionLifecycleStatus } from '@/core/transactions/domain'
 

@@ -1,43 +1,37 @@
 import { SendCopyScope, useSendCopy } from '@/popup/i18n/send-scope'
 import { MARKET_ASSETS } from '@/config/asset-market-assets'
 import { Icon } from '@iconify/react'
-import { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useLocation, useSearchParams } from 'react-router-dom'
 import type { PortfolioReadModel } from '@/core/portfolio'
 import { findAssetPrice, type AssetPriceReadModel } from '@/core/prices'
 import { formatSortAddress } from '@/lib/format'
 import { resolveChainIconAlias } from '@/lib/chain-icon'
-import type { TokenSelectionItem } from '@/popup/components/tokens/TokenPicker'
-import { TokenPicker } from '@/popup/components/tokens/TokenPicker'
-import { TokenSelectorDialog } from '@/popup/components/tokens/TokenSelectorDialog'
+import { NormalTokenPicker } from '@/popup/components/tokens/token-picker/normal'
+import { TokenSelectorDialog } from '@/popup/components/tokens/token-picker/token-selector-dialog'
 import { PageHeader } from '@/popup/components/common/PageHeader'
 import { ChainSelector, type ChainSelectorOption } from '@/popup/components/common/ChainSelector'
 import { TransactionNotice } from '@/popup/components/transaction/TransactionNotice'
 import { ListSkeleton } from '@/popup/components/ui/skeleton'
 import { TransactionModeDropdown } from '@/popup/components/transaction/TransactionModeDropdown'
-import { TokenIcon } from '@/popup/components/tokens/TokenIcon'
-import { TokenBalanceDisplay } from '@/popup/components/tokens/TokenBalanceDisplay'
-import { ZcashFundingBadge } from '@/popup/components/zcash/ZcashFundingBadge'
 import type { EvmTransferSubmission } from '@/popup/services/evm-wallet-client'
 import { useNavigate } from '@/popup/provider/Router'
 import { useWalletStore } from '@/store/wallet-store'
 import {
   getFundingSourceOptions,
-  getFundingSourceUnavailableReason,
-  type FundingSourceOption
+  getFundingSourceUnavailableReason
 } from '@/core/wallet/funding-source'
 import { isZcashHardwareKeySource } from '@/core/wallet/hardware-wallet-data'
-import { ZEC_ZCASH_ASSET } from '@/config/intents'
-import { ZEC_DECIMALS } from '@/config/wallet'
+import { ZEC_ZCASH_ASSET } from '@/services/clients/near-intents/assets'
 import type { FundingSource, KeySource } from '@/types'
-import { getAssetDomainRaw, type ShieldProvider } from '@/popup/services/asset-domains'
+import type { ShieldProvider } from '@/popup/services/asset-domains'
 import {
   ZcashTransferReview,
   ZcashTransferRoute,
   ZcashTransferSyncStatus
 } from '@/popup/components/zcash/ZcashTransferDetails'
 import { RecipientSelector } from '@/popup/components/transaction/RecipientSelector'
-import { ShieldTokenPicker } from '@/popup/components/tokens/ShieldTokenPicker'
+import { ShieldTokenPicker } from '@/popup/components/tokens/token-picker/shield'
 import { canAuthorizeNearConfidentialShield } from '@/popup/services/shield-login'
 import {
   ConfidentialSendForm,
@@ -59,13 +53,8 @@ import { getChainEndpointRuntimeKey } from '@/core/chains/chain-endpoint-setting
 import { getZcashChainId } from '@/core/chains/registry'
 import { useWalletAssets } from '@/popup/hooks/useWalletAssets'
 import { useZcashBalance } from '@/popup/hooks/usePortfolioSnapshot'
-import { selectZcashUsdPrice } from '@/popup/hooks/useAssetPrices'
 import { offerSaveRecipient } from '@/popup/services/save-recipient-prompt'
-import {
-  buildSendAssetSelectionModel,
-  resolveSendAssetSelection,
-  type SendAsset
-} from '@/popup/services/send-asset-order'
+import { resolveSendAssetSelection, type SendAsset } from '@/popup/services/send-asset-order'
 import { isSelectableChainFamily } from '@/popup/services/chain-selection-availability'
 import { isPortfolioModelForScope } from '@/core/portfolio/recovery'
 import { parsePublicPrivateEvmSendDraft } from '@/popup/services/evm-send-validation'
@@ -76,7 +65,7 @@ import {
   getCrossChainSendDestinationAssetId,
   type CrossChainSendDraft
 } from '@/popup/services/cross-chain-send-assets'
-import { CrossChainSendAdapter } from '../swap/Swap'
+import { CrossChainSendAdapter } from '../swap'
 import { SwapSettingsButton } from '@/popup/components/swap/SwapSettings'
 import {
   loadEvmSendDestinationCatalogs,
@@ -88,10 +77,6 @@ import {
   type PublicSendNetworkChain
 } from '@/popup/services/public-send-networks'
 import { getEnabledSwapChains } from '@/popup/services/swap-catalog-loading'
-import {
-  getZcashTokenPickerChain,
-  type ShieldTokenPickerItem
-} from '@/popup/services/shield-transfer'
 import { homeActivityPath } from '@/popup/services/home-navigation'
 import {
   resolveEvmFeatureRuntimePolicy,
@@ -131,219 +116,6 @@ function availableUsdPrice(
   prices: AssetPriceReadModel | null
 ): string | null {
   return findAssetPrice(prices, asset.asset.id)?.priceUsd ?? null
-}
-
-function AssetSelection({
-  accountScope,
-  assets,
-  zcashSources,
-  zcashEnabled,
-  zcashNetwork,
-  zecPrice,
-  prices,
-  loadingAdditional,
-  additionalError,
-  onSelectZcash,
-  onSelect,
-  onRetry
-}: {
-  accountScope: Readonly<{ walletId: string; accountId: string }> | null
-  assets: readonly SendAsset[]
-  zcashSources: readonly FundingSourceOption[]
-  zcashEnabled: boolean
-  zcashNetwork: 'mainnet' | 'testnet'
-  zecPrice: number
-  prices: AssetPriceReadModel | null
-  loadingAdditional: boolean
-  additionalError: boolean
-  onSelectZcash: (source: FundingSource) => void
-  onSelect: (asset: SendAsset) => void
-  onRetry: (chainId?: string) => Promise<void>
-}) {
-  const { t } = useSendCopy()
-  const [query, setQuery] = useState('')
-  const deferredQuery = useDeferredValue(query)
-  const [selectedNetwork, setSelectedNetwork] = useState('all')
-  const filterKey = `${selectedNetwork}:${deferredQuery}`
-  const runtimeNetwork = useWalletStore(state => state.currentNetwork)
-  const { networkOptions, orderedRows } = useMemo(
-    () =>
-      buildSendAssetSelectionModel({
-        assets,
-        zcashSources,
-        zcashEnabled,
-        zcashNetwork,
-        zecPrice,
-        prices,
-        selectedNetwork,
-        searchQuery: deferredQuery,
-        enabledFlags: __ENABLED_CHAIN_FEATURE_FLAGS__
-      }),
-    [
-      assets,
-      prices,
-      deferredQuery,
-      selectedNetwork,
-      zcashSources,
-      zcashEnabled,
-      zcashNetwork,
-      zecPrice
-    ]
-  )
-  if (!networkOptions.some(option => !option.disabled) && (loadingAdditional || additionalError)) {
-    return (
-      <div className="flex h-full min-h-0 flex-col pt-2">
-        {loadingAdditional ? (
-          <ListSkeleton label={t('loadingTokens')} className="py-2" />
-        ) : (
-          <TransactionNotice
-            message="Unable to load tokens."
-            onRetry={() => void onRetry()}
-            className="mt-2 px-3 py-2.5"
-          />
-        )}
-      </div>
-    )
-  }
-  return (
-    <div className="flex h-full min-h-0 flex-col pt-2">
-      <TokenPicker
-        networks={networkOptions.map(option => ({
-          id: option.id,
-          label: option.label,
-          iconChain: option.iconAlias,
-          disabledReason: option.disabled ? 'Coming soon' : undefined
-        }))}
-        filter={{
-          search: query,
-          onSearchChange: setQuery,
-          selectedNetwork,
-          onNetworkChange: chainId => {
-            setSelectedNetwork(chainId)
-            if (
-              chainId.startsWith('eip155:') &&
-              assets.some(
-                entry =>
-                  entry.chain.chain.id === chainId &&
-                  getAssetDomainRaw(entry.asset, 'public') === null
-              )
-            )
-              onRetry(chainId)
-          },
-          queryKey: filterKey
-        }}
-        discovery={
-          accountScope
-            ? {
-                scopeKey: `${runtimeNetwork}:${accountScope.walletId}:${accountScope.accountId}`,
-                chainId: selectedNetwork.startsWith('eip155:') ? selectedNetwork : null,
-                onAdded: async () => {
-                  await onRetry()
-                  return 'Added to wallet'
-                }
-              }
-            : undefined
-        }
-        rows={orderedRows}
-        toItem={(row): TokenSelectionItem => {
-          if (row.kind === 'zcash') {
-            const networkName = zcashNetwork === 'testnet' ? 'Zcash Testnet' : 'Zcash'
-            return {
-              key: row.key,
-              symbol: 'ZEC',
-              symbolSuffix: <ZcashFundingBadge source={row.source} />,
-              ariaLabel: t('sendZec', {
-                source: t(row.source === 'shielded' ? 'shield' : 'transparent'),
-                network: networkName
-              }),
-              subtitle: networkName,
-              icon: (
-                <TokenIcon
-                  symbol="ZEC"
-                  nativeChain="zcash"
-                  blockchain="zec"
-                  size={32}
-                  className="shrink-0"
-                />
-              ),
-              balance: (
-                <TokenBalanceDisplay amount={row.amount} symbol="ZEC" priceUsd={row.priceUsd} />
-              )
-            }
-          }
-          const { entry } = row
-          const { asset, metadata, source } = entry.asset
-          const customToken = asset.kind === 'token' && source === 'user-added'
-          const networkName = entry.chain.chain.displayName
-          return {
-            key: row.key,
-            symbol: metadata.symbol,
-            symbolSuffix: customToken ? (
-              <span className="shrink-0 rounded bg-white/8 px-1.5 py-0.5 text-[9px] text-muted">
-                Custom
-              </span>
-            ) : undefined,
-            ariaLabel: t(customToken ? 'sendCustomAsset' : 'sendAsset', {
-              symbol: metadata.symbol,
-              network: networkName
-            }),
-            subtitle: `${networkName}${customToken ? ` · ${formatSortAddress(asset.reference)}` : ''}`,
-            icon: (
-              <TokenIcon
-                assetId={asset.id}
-                symbol={metadata.symbol}
-                icon={metadata.iconUrl}
-                blockchain={resolveChainIconAlias(
-                  entry.chain.chain.family,
-                  networkName,
-                  entry.chain.chain.id
-                )}
-                size={32}
-                className="shrink-0"
-              />
-            ),
-            balance: (
-              <TokenBalanceDisplay
-                amount={row.amount}
-                symbol={metadata.symbol}
-                priceUsd={row.priceUsd}
-              />
-            )
-          }
-        }}
-        onSelect={row => {
-          if (row.kind === 'zcash') onSelectZcash(row.source)
-          else onSelect(row.entry)
-        }}
-        emptyMessage={t('noAssets')}
-        loading={loadingAdditional}
-        afterRows={
-          <>
-            {loadingAdditional && (
-              <div
-                role="status"
-                aria-label={t('loadNetworks')}
-                className="flex animate-pulse items-center gap-3 py-3"
-              >
-                <div className="size-10 rounded-full bg-card" />
-                <div className="flex-1 space-y-2">
-                  <div className="h-3 w-16 rounded bg-card" />
-                  <div className="h-2.5 w-28 rounded bg-card/70" />
-                </div>
-              </div>
-            )}
-            {additionalError && (
-              <TransactionNotice
-                message="Additional networks are unavailable."
-                onRetry={onRetry}
-                className="mt-2 px-3 py-2.5"
-              />
-            )}
-          </>
-        }
-      />
-    </div>
-  )
 }
 
 export function Send({ multiChainEnabled }: { readonly multiChainEnabled: boolean }) {
@@ -665,7 +437,6 @@ function SendAssetFlow() {
     prices: assetPrices
   } = useWalletAssets(effectiveWalletId, effectiveAccountId)
   const zcashBalance = useZcashBalance(currentNetwork, effectiveWalletId, effectiveAccountId)
-  const zecPrice = selectZcashUsdPrice(assetPrices, currentNetwork)
   const zcashSources = useMemo(
     () => getFundingSourceOptions(zcashBalance, currentAccount?.addresses ?? {}, zcashKeySource),
     [zcashBalance, currentAccount?.addresses, zcashKeySource]
@@ -900,25 +671,10 @@ function SendAssetFlow() {
       : goBack
   const visibleModel = model
   const loadingSendAssets = accountLoading || loadStatus === 'loading'
-  const sendAssetsError =
-    !loadingSendAssets && !visibleModel && (loadStatus === 'error' || !effectiveAccount)
   const availableShieldProviders: ShieldProvider[] = [
     ...(confidentialEnabled ? (['near-confidential'] as const) : []),
     ...(shieldedZcashAvailable ? (['zcash-shield'] as const) : [])
   ]
-
-  const load = useCallback(
-    async (forceRefresh = false, refreshChainId?: string) => {
-      await refresh(forceRefresh, refreshChainId ? { chainIds: [refreshChainId] } : {})
-    },
-    [refresh]
-  )
-  const retrySendAssets = async (chainId?: string) => {
-    if (!storageV2Account && (!effectiveAccount || accountCatalogError)) {
-      await refreshAccountCatalog()
-    }
-    await load(true, chainId)
-  }
 
   useEffect(() => {
     setSelectionSnapshot(null)
@@ -1336,38 +1092,6 @@ function SendAssetFlow() {
   }, [loadStatus, visibleModel, selectedAssetId, shieldActive, sendEntryKey])
 
   const nearPicker = nearSourceOptions?.key === sendEntryKey ? nearSourceOptions.value : null
-  const shieldPickerRows = useMemo((): readonly ShieldTokenPickerItem[] => {
-    if (sourcePicker?.mode !== 'shield') return []
-    const zec = zcashEnabled
-      ? zcashSources.find(source => source.type === 'shielded' && !source.disabledReason)
-      : undefined
-    return [
-      ...(zec
-        ? [
-            {
-              ...getZcashTokenPickerChain(currentNetwork),
-              key: 'zcash:shielded',
-              assetId: ZEC_ZCASH_ASSET,
-              symbol: 'ZEC',
-              nativeIconChain: 'zcash',
-              zcashFundingSource: 'shielded' as const,
-              decimals: ZEC_DECIMALS,
-              displayBalance: zec.available,
-              priceUsd: zecPrice
-            }
-          ]
-        : []),
-      ...(confidentialEnabled ? (nearPicker?.items ?? []) : [])
-    ]
-  }, [
-    sourcePicker?.mode,
-    zcashEnabled,
-    zcashSources,
-    currentNetwork,
-    zecPrice,
-    confidentialEnabled,
-    nearPicker?.items
-  ])
 
   if (submission && selection && submission.family === selection.chain.chain.family) {
     return (
@@ -1568,44 +1292,37 @@ function SendAssetFlow() {
       {sourcePicker && (
         <TokenSelectorDialog open onOpenChange={open => !open && dismissSourcePicker()}>
           {sourcePicker.mode === 'zcash-public' && (
-            <AssetSelection
+            <NormalTokenPicker
               key={`${sendEntryKey}:${sourcePicker.mode}:zcash`}
-              accountScope={effectiveAccount}
-              assets={assets}
-              zcashSources={zcashSources.filter(source => source.type === 'transparent')}
-              zcashEnabled={zcashEnabled}
-              zcashNetwork={currentNetwork}
-              zecPrice={zecPrice}
-              prices={assetPrices}
-              loadingAdditional={loadingSendAssets}
-              additionalError={sendAssetsError}
-              onSelectZcash={source => {
-                selectZcash(source)
-                setSourcePicker(null)
-              }}
-              onSelect={asset => {
+              purpose="send"
+              selectedKey="zcash:transparent"
+              onSelect={selection => {
+                if (selection.fundingSource === 'transparent') {
+                  selectZcash('transparent')
+                  setSourcePicker(null)
+                  return
+                }
+                const asset = assets.find(item => item.asset.asset.id === selection.assetId)
+                if (!asset) return
                 selectAssetFromPublicZcash(asset)
                 setSourcePicker(null)
               }}
-              onRetry={retrySendAssets}
             />
           )}
           {sourcePicker.mode === 'shield' && (
             <div className="flex h-full min-h-0 flex-col pt-2">
               <ShieldTokenPicker
                 key={sendEntryKey}
-                rows={shieldPickerRows}
-                policy="funded"
-                balancesHidden={nearPicker?.balancesHidden ?? false}
+                purpose="send"
                 selectedKey={
                   currentSession.shieldProvider === 'zcash-shield'
                     ? 'zcash:shielded'
                     : nearPicker?.selectedAssetId
                 }
-                onSelect={item => {
-                  if (item.zcashFundingSource) selectZcash(item.zcashFundingSource)
+                onSelect={selection => {
+                  if (selection.zcashFundingSource) selectZcash(selection.zcashFundingSource)
                   else {
-                    nearPicker?.onSelect(item.assetId)
+                    nearPicker?.onSelect(selection.assetId)
                     setDomainSession({
                       ...currentSession,
                       source: 'shield',
@@ -1614,8 +1331,6 @@ function SendAssetFlow() {
                   }
                   setSourcePicker(null)
                 }}
-                emptyMessage="No tokens found"
-                loading={loadingSendAssets}
               />
             </div>
           )}
@@ -1819,20 +1534,19 @@ function SendAssetFlow() {
       )}
       {showPublicAssetPicker && (
         <TokenSelectorDialog open onOpenChange={open => !open && dismissAssetPicker()}>
-          <AssetSelection
+          <NormalTokenPicker
             key={sendEntryKey}
-            accountScope={effectiveAccount}
-            assets={assets}
-            zcashSources={zcashSources.filter(source => source.type === 'transparent')}
-            zcashEnabled={zcashEnabled}
-            zcashNetwork={currentNetwork}
-            zecPrice={zecPrice}
-            prices={assetPrices}
-            loadingAdditional={loadingSendAssets}
-            additionalError={sendAssetsError}
-            onSelectZcash={source => selectReturnedSource(null, source)}
-            onRetry={retrySendAssets}
-            onSelect={asset => selectReturnedSource(asset)}
+            purpose="send"
+            selectedKey={
+              currentSession.publicZcash ? 'zcash:transparent' : selection?.asset.asset.id
+            }
+            onSelect={picked => {
+              if (picked.fundingSource === 'transparent') selectReturnedSource(null, 'transparent')
+              else {
+                const asset = assets.find(item => item.asset.asset.id === picked.assetId)
+                if (asset) selectReturnedSource(asset)
+              }
+            }}
           />
         </TokenSelectorDialog>
       )}

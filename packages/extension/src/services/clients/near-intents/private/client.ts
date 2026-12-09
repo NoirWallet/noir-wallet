@@ -1,4 +1,4 @@
-import type { ConfidentialFundingNetworkConfig, IntentsAppFee } from '@/config/intents'
+import type { IntentsAppFee } from '../types'
 import type {
   ConfidentialSignedPayload,
   ConfidentialWithdrawRequest
@@ -24,12 +24,12 @@ import type {
 
 export { ConfidentialFundingApiError } from './api'
 export { CONFIDENTIAL_QUOTED_FEE_UNREPRESENTABLE_ERROR } from './constants'
+import { ONE_CLICK_API_URL, RHEA_SWAP_API_BASE } from '../constants'
 export { readConfidentialQuoteAppFees, confidentialQuoteAppFeeUnrepresentable } from './quote'
 export { parseConfidentialOneClickStatus } from './status'
 
 export class ConfidentialFundingApi {
   constructor(
-    private readonly config: ConfidentialFundingNetworkConfig,
     private readonly nearRpcUrl: string,
     private readonly rheaAccessToken: string,
     private readonly historyRequestOrigin: string | undefined = globalThis.location?.origin,
@@ -40,7 +40,10 @@ export class ConfidentialFundingApi {
 
   private context(): ConfidentialFundingContext {
     return {
-      config: this.config,
+      config: {
+        oneClickApiUrl: ONE_CLICK_API_URL,
+        rheaSwapApiUrl: RHEA_SWAP_API_BASE
+      },
       nearRpcUrl: this.nearRpcUrl,
       rheaAccessToken: this.rheaAccessToken,
       historyRequestOrigin: this.historyRequestOrigin,

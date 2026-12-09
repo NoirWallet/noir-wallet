@@ -1,9 +1,4 @@
 import {
-  NOIR_SWAP_APP_FEES,
-  NOIR_SWAP_REFERRAL,
-  getConfidentialFundingNetworkConfig
-} from '@/config/intents'
-import {
   FetchHttpError,
   FetchTimeoutError,
   FetchResponseTooLargeError,
@@ -19,6 +14,11 @@ import {
   requestOneClickQuote
 } from './one-click-quote'
 import { parseQuoteSuccessResponse } from './one-click-swap-response'
+import {
+  NOIR_SWAP_APP_FEES,
+  NOIR_SWAP_REFERRAL,
+  ONE_CLICK_API_URL
+} from '@/services/clients/near-intents/constants'
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   if (typeof value !== 'object' || value === null || Array.isArray(value)) return false
@@ -46,8 +46,6 @@ function getSwapQuoteErrorMessage(error: unknown): string {
 export async function fetchQuote(params: QuoteParams): Promise<QuoteResult> {
   assertMainnetProtocolFeature('Swap')
   try {
-    const oneClickApiUrl = getConfidentialFundingNetworkConfig('mainnet')?.oneClickApiUrl
-    if (!oneClickApiUrl) throw new Error('Near Intents quote is unavailable')
     const requestBody = createOneClickQuoteRequest({
       originAsset: params.originAsset,
       destinationAsset: params.destinationAsset,
@@ -65,7 +63,7 @@ export async function fetchQuote(params: QuoteParams): Promise<QuoteResult> {
     })
 
     const response = await requestOneClickQuote(
-      oneClickApiUrl,
+      ONE_CLICK_API_URL,
       requestBody,
       (url, init) => fetchWithTimeout(url, { ...init, timeoutMs: 20000, maxBytes: 1024 * 1024 }),
       { viewer: params.viewer, signal: params.signal }

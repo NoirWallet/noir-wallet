@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type RefObject } from 'react'
-import { ZEC_ZCASH_ASSET } from '@/config/intents'
+import { ZEC_ZCASH_ASSET } from '@/services/clients/near-intents/assets'
 import { getZcashChainId } from '@/core/chains/registry'
 import { zecToZats } from '@/core/services/native-zec-intents-swap'
 import { safeBig } from '@/lib/big'

@@ -1,4 +1,4 @@
-import { ZEC_ZCASH_ASSET } from '@/config/intents'
+import { ZEC_ZCASH_ASSET } from '@/services/clients/near-intents/assets'
 import { getEvmNetworkConfigs } from '@/config/networks'
 import type { PortfolioReadModel } from '@/core/portfolio'
 import { getZcashChainId } from '@/core/chains/registry'
@@ -17,30 +17,29 @@ import {
 import type { ChainFeatureFlagValue } from '@/config/multichain-feature-flags'
 import { getFundingSourceUnavailableReason } from '@/core/wallet/funding-source'
 import type { KeySource, Network } from '@/types'
+import type { IntentsManagedAsset } from '@/services/clients/near-intents/types/managed-asset'
+import type { NearIntentsToken } from '@/services/clients/near-intents/types'
 import type { AccountNetworksView } from './account-networks-client'
 import { getAssetDomainRaw } from './asset-domains'
 import type { ShieldFundingAsset } from './shield-transfer'
-import { getZcashTokenPickerChain, shieldFundingAvailableRaw } from './shield-transfer'
+import {
+  getZcashTokenPickerChain,
+  listShieldFundingAssets,
+  shieldFundingAvailableRaw,
+  shieldFundingSources
+} from './shield-transfer'
+import {
+  parseShieldSwapZecSourceParam,
+  shieldSwapZecSourceParam,
+  type ShieldSwapZecSourceKind
+} from './shield-swap-zec-source-param'
+
+export { parseShieldSwapZecSourceParam, shieldSwapZecSourceParam, type ShieldSwapZecSourceKind }
 
 export const SHIELD_SWAP_ZEC_INTENTS_SELECTION_ID = 'shield-swap-source:zec:intents' as const
 export const SHIELD_SWAP_ZEC_NATIVE_SELECTION_ID = 'shield-swap-source:zec:native-shielded' as const
 export const SHIELD_SWAP_ZEC_TRANSPARENT_SELECTION_ID =
   'shield-swap-source:zec:transparent' as const
-
-export type ShieldSwapZecSourceKind = 'intents' | 'native-shielded' | 'native-transparent'
-
-export function parseShieldSwapZecSourceParam(
-  value: string | null | undefined
-): ShieldSwapZecSourceKind | null {
-  if (value === 'intents') return 'intents'
-  if (value === 'native' || value === 'native-shielded') return 'native-shielded'
-  if (value === 'native-transparent') return 'native-transparent'
-  return null
-}
-
-export function shieldSwapZecSourceParam(kind: ShieldSwapZecSourceKind): string {
-  return kind === 'native-shielded' ? 'native' : kind
-}
 
 export function isShieldSwapZecSelectionId(id: string | null | undefined): boolean {
   return (
@@ -201,6 +200,53 @@ export function buildShieldSwapZecSourceOptions(input: {
   }
 
   return Object.freeze(options)
+}
+
+export const EMPTY_SHIELD_SWAP_FUNDING_CATALOG = Object.freeze({
+  fundingOptions: Object.freeze([]) as readonly ShieldFundingAsset[],
+  sourceChoices: Object.freeze([]) as readonly ShieldFundingAsset[],
+  zecSourceOptions: Object.freeze([]) as readonly ShieldSwapZecSourceOption[]
+})
+
+export function buildShieldSwapFundingCatalog(input: {
+  readonly portfolio: PortfolioReadModel | null
+  readonly managedAssets: readonly IntentsManagedAsset[]
+  readonly tokens: readonly NearIntentsToken[]
+  readonly network: Network
+  readonly balances: readonly Readonly<{ tokenId: string; available: string }>[] | null
+  readonly enabledFlags: readonly ChainFeatureFlagValue[]
+  readonly zcashAccountEnabled: boolean
+  readonly keySource: KeySource | undefined
+}): {
+  readonly fundingOptions: readonly ShieldFundingAsset[]
+  readonly sourceChoices: readonly ShieldFundingAsset[]
+  readonly zecSourceOptions: readonly ShieldSwapZecSourceOption[]
+} {
+  const fundingOptions = listShieldFundingAssets(
+    input.portfolio,
+    input.managedAssets,
+    input.tokens,
+    input.network
+  )
+  const funded = shieldFundingSources(fundingOptions, input.balances)
+  const fundedIds = new Set(funded.map(asset => asset.asset.asset.id))
+  const sourceChoices = [
+    ...funded,
+    ...fundingOptions.filter(asset => !fundedIds.has(asset.asset.asset.id))
+  ]
+  return {
+    fundingOptions,
+    sourceChoices,
+    zecSourceOptions: buildShieldSwapZecSourceOptions({
+      network: input.network,
+      sources: sourceChoices,
+      balances: input.balances,
+      portfolio: input.portfolio,
+      enabledFlags: input.enabledFlags,
+      zcashAccountEnabled: input.zcashAccountEnabled,
+      keySource: input.keySource
+    })
+  }
 }
 
 export function resolveShieldConfidentialFromAssetId(

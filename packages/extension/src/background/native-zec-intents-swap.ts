@@ -1,7 +1,8 @@
 import {
   resolveManagedIntentsAsset,
   resolveIntentsEvmChainId,
-  resolveIntentsWalletAsset
+  resolveIntentsWalletAsset,
+  ZEC_ZCASH_ASSET
 } from '@/services/clients/near-intents/assets'
 import { isAddress } from 'viem'
 import type { AssetRegistry } from '@/core/chains/registry'
@@ -9,7 +10,10 @@ import { getZcashChainId, parseAssetId, parseChainId } from '@/core/chains/regis
 import { parseZcashAddress } from '@/core/address-book/address-book'
 import { parseNearAccountId } from '@/core/chains/near'
 import { parseSolanaPublicKey } from '@/core/chains/solana'
-import { NOIR_RECEIVE_REFERRAL, NOIR_SWAP_REFERRAL, ZEC_ZCASH_ASSET } from '@/config/intents'
+import {
+  NOIR_RECEIVE_REFERRAL,
+  NOIR_SWAP_REFERRAL
+} from '@/services/clients/near-intents/constants'
 import type { EvmNetworkConfig } from '@/config/networks'
 import { getNearNetworkConfig, getSolanaNetworkConfig } from '@/config/networks'
 import type {

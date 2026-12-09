@@ -1,4 +1,4 @@
-import { ZEC_ZCASH_ASSET } from '@/config/intents'
+import { ZEC_ZCASH_ASSET } from '@/services/clients/near-intents/assets'
 import { parseNearAccountId } from '@/core/chains/near/identifiers'
 import { NEAR_MAINNET_CHAIN_ID } from '@/core/chains/near/near-portfolio-assets'
 import { normalizeZcashTransparentRecipient } from '@/core/zcash/address'

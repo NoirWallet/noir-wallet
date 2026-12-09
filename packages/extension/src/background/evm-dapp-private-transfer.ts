@@ -2,7 +2,6 @@ import { ANALYTICS_EVENTS } from '@/lib/analytics/constants'
 import { emitDAppEvent, type DAppAnalyticsSink } from './dapp-analytics'
 import type { EvmNetworkConfig } from '@/config/networks'
 import { Eip1193ProviderError } from '@/core/dapp/eip1193'
-import { getConfidentialFundingNetworkConfig } from '@/config/intents'
 import { parseNearIntentsTransactionBinding, parseTransactionId } from '@/core/transactions/domain'
 import type { OneClickOrder, OneClickViewer } from '@/services/clients/near-intents/types'
 import {
@@ -465,9 +464,10 @@ export class EvmDAppPrivateTransferCoordinator implements EvmDAppPrivateTransfer
 
   private requireExactOutputApi(): Pick<ConfidentialFundingApi, 'quoteExactOutput' | 'getStatus'> {
     if (this.exactOutputApi) return this.exactOutputApi
-    const config = getConfidentialFundingNetworkConfig(this.options.network.networkMode)
-    if (!config) throw new Error('Confidential exact-output transfers require mainnet')
-    this.exactOutputApi = new ConfidentialFundingApi(config, '', __RHEA_SWAP_ACCESS_TOKEN__)
+
+    if (this.options.network.networkMode !== 'mainnet')
+      throw new Error('Confidential exact-output transfers require mainnet')
+    this.exactOutputApi = new ConfidentialFundingApi('', __RHEA_SWAP_ACCESS_TOKEN__)
     return this.exactOutputApi
   }
 

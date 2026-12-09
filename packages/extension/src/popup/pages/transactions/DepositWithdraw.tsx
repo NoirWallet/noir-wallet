@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { useLocation, useNavigate as useRouterNavigate, useSearchParams } from 'react-router-dom'
 import { Icon } from '@iconify/react'
-import { NOIR_PUBLIC_CONFIDENTIAL_TRANSFER_APP_FEES } from '@/config/intents'
+import { NOIR_PUBLIC_CONFIDENTIAL_TRANSFER_APP_FEES } from '@/services/clients/near-intents/constants'
 import type { PortfolioAssetView, PortfolioChainView } from '@/core/portfolio'
 import { findAssetPrice } from '@/core/prices'
 import {
@@ -46,16 +46,9 @@ import { ShieldHardwareTabNotice } from '@/popup/components/transaction/ShieldHa
 import { needsShieldHardwareTab } from '@/popup/services/shield-hardware-tab'
 import { AmountDisplay } from '@/popup/components/common/AmountDisplay'
 import { TokenIcon } from '@/popup/components/tokens/TokenIcon'
-import { TokenSelectorDialog } from '@/popup/components/tokens/TokenSelectorDialog'
-import { TokenPicker, type TokenPickerAdapter } from '@/popup/components/tokens/TokenPicker'
-import {
-  shieldTokenSelectionItem,
-  shieldTokenPickerAdapter
-} from '@/popup/components/tokens/ShieldTokenPicker'
-import {
-  shieldTokenPickerBalance,
-  type ShieldTokenPickerItem
-} from '@/popup/services/shield-transfer'
+import { type TokenPickerAdapter } from '@/popup/components/tokens/token-picker'
+import { TokenSelectorDialog } from '@/popup/components/tokens/token-picker/token-selector-dialog'
+import { ShieldTokenPicker } from '@/popup/components/tokens/token-picker/shield'
 import { ShieldProviderDialog } from '@/popup/components/portfolio/ShieldProviderPicker'
 import { ShieldProviderLogo, SHIELD_PROVIDERS } from '@/popup/components/portfolio/shield-providers'
 import type { ShieldProvider } from '@/popup/services/asset-domains'
@@ -99,7 +92,6 @@ import { resolveEffectiveActiveAccountIdentity } from '@/popup/lib/effective-act
 import { toWalletEvmQuoteToken } from '@/popup/services/token-address-discovery'
 import type { NearIntentsToken, IntentsManagedAsset } from '@/services/clients/near-intents/types'
 import { resolvePortfolioTransferAvailability } from '@/popup/services/transfer-availability'
-import { selectZcashUsdPrice } from '@/popup/hooks/useAssetPrices'
 import {
   listBalanceTransferAssetPickerRows,
   listPrivateTransferDestinationAssets
@@ -122,7 +114,6 @@ import { resolveManagedIntentsCatalog } from '@/popup/services/intents-asset-man
 import {
   buildShieldTransferRequest,
   formatShieldQuoteTime,
-  getZcashTokenPickerChain,
   canOpenShieldActivity,
   getShieldTransferChainIds,
   hasShieldTransferStarted,
@@ -132,7 +123,6 @@ import {
   listNearShieldPickerAssets,
   listShieldFundingAssets,
   listShieldMoveDestinations,
-  listShieldTokenPickerNetworks,
   matchesShieldReview,
   resolveShieldManagedAsset,
   shieldFundingSources,
@@ -194,7 +184,6 @@ import {
   type ShieldFundsFormProps
 } from '@/popup/services/shield-funds-route'
 import { getZcashChainId } from '@/core/chains/registry'
-import { ZEC_DECIMALS } from '@/config/wallet'
 import {
   readShieldTransferPreference,
   selectShieldTransferAssetId,
@@ -211,23 +200,17 @@ import {
 
 type TransferAsset = { asset: PortfolioAssetView; chain: PortfolioChainView }
 
-type TransferPickerRow =
-  | ReturnType<typeof listBalanceTransferAssetPickerRows>[number]
-  | ShieldTokenPickerItem
+type TransferPickerRow = ReturnType<typeof listBalanceTransferAssetPickerRows>[number]
 
 const transferAssetSearch: TokenPickerAdapter<TransferPickerRow> = {
-  chainId: item => ('key' in item ? shieldTokenPickerAdapter.chainId(item) : item.chain.chain.id),
-  searchFields: item =>
-    'key' in item
-      ? shieldTokenPickerAdapter.searchFields(item)
-      : {
-          symbol: item.asset.metadata.symbol,
-          name: item.asset.metadata.name,
-          contractAddress:
-            item.asset.asset.namespace === 'erc20' ? item.asset.asset.reference : null,
-          assetId: item.asset.asset.id,
-          searchTerms: [item.chain.chain.displayName]
-        }
+  chainId: item => item.chain.chain.id,
+  searchFields: item => ({
+    symbol: item.asset.metadata.symbol,
+    name: item.asset.metadata.name,
+    contractAddress: item.asset.asset.namespace === 'erc20' ? item.asset.asset.reference : null,
+    assetId: item.asset.asset.id,
+    searchTerms: [item.chain.chain.displayName]
+  })
 }
 
 function TransferBalanceOption({
@@ -635,7 +618,6 @@ function DepositWithdrawForm({
     effective?.walletId ?? null,
     effective?.accountId ?? null
   )
-  const zecPrice = selectZcashUsdPrice(assetPrices, currentNetwork)
   const fixedActionLabel =
     fixedDirection === 'shield' ? 'Shield' : fixedDirection ? 'Unshield' : undefined
   const actionLabel =
@@ -1236,128 +1218,14 @@ function DepositWithdrawForm({
   )
   const shieldAssetPicker = shieldEntry || from === 'shield' || to === 'shield'
   const withdrawalPicker = fixedDirection === 'unshield' || intent === 'withdraw'
-  const evmShieldPickerRows: ShieldTokenPickerItem[] = pickerRows.map(item => ({
-    key: item.asset.asset.id,
-    assetId: item.asset.asset.id,
-    contractAddress:
-      item.asset.asset.namespace === 'erc20' ? item.asset.asset.reference : undefined,
-    name: item.asset.metadata.name,
-    symbol: item.asset.metadata.symbol,
-    iconUrl: item.asset.metadata.iconUrl,
-    chainName: item.chain.chain.displayName,
-    subtitle:
-      !receiveEntry && from === 'shield' ? SHIELD_PROVIDERS['near-confidential'].name : undefined,
-    chainId: item.chain.chain.id,
-    badgeBlockchain: resolveChainIconAlias(
-      item.chain.chain.family,
-      item.chain.chain.displayName,
-      item.chain.chain.id
-    ),
-    availableRaw: item.sourceRaw,
-    decimals: item.asset.metadata.decimals,
-    priceUsd: findAssetPrice(assetPrices, item.asset.asset.id)?.priceUsd,
-    disabledReason:
-      withdrawalPicker && BigInt(item.sourceRaw) === 0n ? 'No available balance' : undefined
-  }))
-  const receivePickerRows: ShieldTokenPickerItem[] = receiveEntry
-    ? [
-        ...(externalReceive
-          ? externalAssets
-              .filter(item => !zcashReceiveAddress || item.assetId !== zcashAssetId)
-              .map(item => ({
-                key: item.assetId,
-                assetId: item.assetId,
-                symbol: item.token.symbol,
-                chainName: item.chain.displayName,
-                chainId: item.chain.id,
-                badgeBlockchain: resolveChainIconAlias(
-                  item.chain.family,
-                  item.chain.displayName,
-                  item.chain.id
-                ),
-                decimals: item.token.decimals
-              }))
-          : evmShieldPickerRows),
-        ...(zcashReceiveAddress
-          ? [
-              {
-                key: zcashAssetId,
-                assetId: zcashAssetId,
-                symbol: 'ZEC',
-                ...getZcashTokenPickerChain(currentNetwork),
-                nativeIconChain: 'zcash',
-                decimals: ZEC_DECIMALS,
-                ...(externalReceive
-                  ? {}
-                  : {
-                      availableRaw: parseDisplayUnitAmount(
-                        getFundingBalance(zcashBalance, receiveFundingSource).available,
-                        ZEC_DECIMALS
-                      ),
-                      priceUsd: zecPrice
-                    })
-              }
-            ]
-          : [])
-      ]
-    : []
-  const providerAssetRows: readonly ShieldTokenPickerItem[] = fixedDirection
-    ? [
-        ...evmShieldPickerRows,
-        ...(fixedZcashNativeAvailable || (fixedDirection === 'shield' && supportsConfidentialZec)
-          ? [
-              {
-                key: zcashAssetId,
-                assetId: zcashAssetId,
-                symbol: 'ZEC',
-                ...getZcashTokenPickerChain(currentNetwork),
-                nativeIconChain: 'zcash',
-                zcashFundingSource: fixedZcashSource,
-                availableRaw: parseDisplayUnitAmount(fixedZcashAvailable, ZEC_DECIMALS),
-                decimals: ZEC_DECIMALS,
-                priceUsd: zecPrice,
-                disabledReason:
-                  withdrawalPicker && Number(fixedZcashAvailable) <= 0
-                    ? 'No available balance'
-                    : undefined
-              } satisfies ShieldTokenPickerItem
-            ]
-          : []),
-        ...(fixedDirection === 'unshield' && fixedNearZecAsset
-          ? [
-              {
-                key: `near-confidential:${zcashAssetId}`,
-                assetId: zcashAssetId,
-                symbol: 'ZEC',
-                ...getZcashTokenPickerChain(currentNetwork),
-                subtitle: SHIELD_PROVIDERS['near-confidential'].name,
-                nativeIconChain: 'zcash',
-                availableRaw: fixedNearZecRaw ?? '0',
-                decimals: ZEC_DECIMALS,
-                priceUsd: zecPrice,
-                disabledReason:
-                  BigInt(fixedNearZecRaw ?? '0') > 0n ? undefined : 'No available balance'
-              }
-            ]
-          : [])
-      ]
-    : receiveEntry
-      ? receivePickerRows
-      : evmShieldPickerRows
   const groupedAssetPicker = !receiveEntry && Boolean(fixedDirection || intent)
-  const getTokenPickerBalance = (item: TransferPickerRow) =>
-    'key' in item
-      ? shieldTokenPickerBalance({ ...item, pinned: item.key === zcashAssetId })
-      : {
-          availableRaw: item.sourceRaw,
-          symbol: item.asset.metadata.symbol,
-          decimals: item.asset.metadata.decimals,
-          isNative: item.asset.asset.kind === 'native',
-          priceUsd: findAssetPrice(assetPrices, item.asset.asset.id)?.priceUsd
-        }
-  const selectionRows: readonly TransferPickerRow[] = shieldAssetPicker
-    ? providerAssetRows
-    : pickerRows
+  const getTokenPickerBalance = (item: TransferPickerRow) => ({
+    availableRaw: item.sourceRaw,
+    symbol: item.asset.metadata.symbol,
+    decimals: item.asset.metadata.decimals,
+    isNative: item.asset.asset.kind === 'native',
+    priceUsd: findAssetPrice(assetPrices, item.asset.asset.id)?.priceUsd
+  })
   const withdrawalReady =
     withdrawalPicker &&
     loadState === 'ready' &&
@@ -3256,53 +3124,105 @@ function DepositWithdrawForm({
         </>
       )}
 
-      <TokenSelectorDialog
-        open={assetPickerOpen}
-        onOpenChange={open => {
-          if (!open && startsWithPicker && !explicitAssetSelection.current) exitForm()
-          else setAssetPickerOpen(open)
-        }}
-        title="Select asset"
-      >
-        {connectShieldRequired && (
-          <TransactionNotice
-            className="mx-4 mb-2"
-            message={shieldBalanceError}
-            retryLabel="Connect"
-            retrying={shieldConnecting}
-            onRetry={() => void connectShield()}
+      {shieldAssetPicker ? (
+        <TokenSelectorDialog
+          open={assetPickerOpen}
+          onOpenChange={open => {
+            if (!open && startsWithPicker && !explicitAssetSelection.current) exitForm()
+            else setAssetPickerOpen(open)
+          }}
+          title="Select asset"
+        >
+          {connectShieldRequired ? (
+            <TransactionNotice
+              className="mb-2"
+              message={shieldBalanceError}
+              retryLabel="Connect"
+              retrying={shieldConnecting}
+              onRetry={() => void connectShield()}
+            />
+          ) : null}
+          <ShieldTokenPicker
+            purpose="transfer"
+            selectedKey={
+              fixedDirection
+                ? fixedNearZecWithdraw
+                  ? `near-confidential:${zcashAssetId}`
+                  : (fixedAssetId ?? undefined)
+                : receiveEntry
+                  ? (receiveAssetId ?? undefined)
+                  : selected?.asset.asset.id
+            }
+            transfer={{
+              direction: fixedDirection ?? undefined,
+              intent,
+              receive: receiveEntry,
+              externalReceive,
+              shieldEntry,
+              from,
+              to,
+              receiveFundingSource
+            }}
+            emptyAction={
+              withdrawalReady
+                ? {
+                    label: fixedDirection ? 'Shield First' : 'Deposit First',
+                    onClick: () =>
+                      routerNavigate(
+                        fixedDirection
+                          ? '/shield'
+                          : '/transfer?intent=deposit&mode=private&from=public&to=private',
+                        { replace: true }
+                      )
+                  }
+                : undefined
+            }
+            emptyMessage="No assets available"
+            onSelect={selection => {
+              userEditedMove.current = true
+              explicitAssetSelection.current = true
+              setSelectedAssetId(selection.assetId)
+              if (fixedDirection) {
+                if (selection.assetId === zcashAssetId) {
+                  if (fixedDirection === 'shield') setFrom('public')
+                  else setTo('public')
+                }
+                if (selection.provider) setPreferredReceiveProvider(selection.provider)
+              }
+              if (receiveEntry && selection.assetId !== zcashAssetId) {
+                setReceiveFundingSource('transparent')
+              }
+              setDestinationAssetId(null)
+              setAmount('')
+              setMaxSelected(false)
+              setShieldError(null)
+              setAssetPickerOpen(false)
+            }}
           />
-        )}
-        <TokenPicker<TransferPickerRow>
-          networks={
-            shieldAssetPicker
-              ? listShieldTokenPickerNetworks(providerAssetRows)
-              : Array.from(
-                  new Map(pickerRows.map(item => [item.chain.chain.id, item.chain])).values()
-                ).map(chain => ({
-                  id: chain.chain.id,
-                  label: chain.chain.displayName,
-                  iconChain: resolveChainIconAlias(
-                    chain.chain.family,
-                    chain.chain.displayName,
-                    chain.chain.id
-                  )
-                }))
-          }
-          selectedKey={
-            fixedDirection
-              ? fixedNearZecWithdraw
-                ? `near-confidential:${zcashAssetId}`
-                : (fixedAssetId ?? undefined)
-              : receiveEntry
-                ? (receiveAssetId ?? undefined)
-                : selected?.asset.asset.id
-          }
-          rows={selectionRows}
+        </TokenSelectorDialog>
+      ) : (
+        <TokenSelectorDialog<TransferPickerRow>
+          open={assetPickerOpen}
+          onOpenChange={open => {
+            if (!open && startsWithPicker && !explicitAssetSelection.current) exitForm()
+            else setAssetPickerOpen(open)
+          }}
+          title="Select asset"
+          networks={Array.from(
+            new Map(pickerRows.map(item => [item.chain.chain.id, item.chain])).values()
+          ).map(chain => ({
+            id: chain.chain.id,
+            label: chain.chain.displayName,
+            iconChain: resolveChainIconAlias(
+              chain.chain.family,
+              chain.chain.displayName,
+              chain.chain.id
+            )
+          }))}
+          selectedKey={selected?.asset.asset.id}
+          rows={pickerRows}
           adapter={transferAssetSearch}
-          loading={
-            loadState === 'loading' || (from === 'shield' && shieldConnection === 'checking')
-          }
+          loading={loadState === 'loading'}
           visibility={
             groupedAssetPicker
               ? {
@@ -3311,114 +3231,70 @@ function DepositWithdrawForm({
                 }
               : undefined
           }
-          isDisabled={item =>
-            'key' in item
-              ? Boolean(item.disabledReason)
-              : withdrawalPicker && BigInt(item.sourceRaw) === 0n
-          }
+          isDisabled={item => withdrawalPicker && BigInt(item.sourceRaw) === 0n}
           emptyAction={
             withdrawalReady
               ? {
-                  label: fixedDirection ? 'Shield First' : 'Deposit First',
+                  label: 'Deposit First',
                   onClick: () =>
-                    routerNavigate(
-                      fixedDirection
-                        ? '/shield'
-                        : '/transfer?intent=deposit&mode=private&from=public&to=private',
-                      { replace: true }
-                    )
+                    routerNavigate('/transfer?intent=deposit&mode=private&from=public&to=private', {
+                      replace: true
+                    })
                 }
               : undefined
           }
-          toItem={item => {
-            if ('key' in item) {
-              return shieldTokenSelectionItem(item, balancesHidden)
-            }
-            return {
-              key: item.asset.asset.id,
-              symbol: formatSymbol(item.asset.metadata.symbol),
-              icon: (
-                <TokenIcon
-                  assetId={item.asset.asset.id}
-                  symbol={formatSymbol(item.asset.metadata.symbol)}
-                  icon={item.asset.metadata.iconUrl}
-                  blockchain={resolveChainIconAlias(
-                    item.chain.chain.family,
-                    item.chain.chain.displayName,
-                    item.chain.chain.id
-                  )}
-                  size={32}
-                />
-              ),
-              subtitle: item.chain.chain.displayName,
-              disabledReason:
-                withdrawalPicker && BigInt(item.sourceRaw) === 0n
-                  ? 'No available balance'
-                  : undefined,
-              balance: (
-                <span className="block truncate text-base tabular-nums">
+          toItem={item => ({
+            key: item.asset.asset.id,
+            symbol: formatSymbol(item.asset.metadata.symbol),
+            icon: (
+              <TokenIcon
+                assetId={item.asset.asset.id}
+                symbol={formatSymbol(item.asset.metadata.symbol)}
+                icon={item.asset.metadata.iconUrl}
+                blockchain={resolveChainIconAlias(
+                  item.chain.chain.family,
+                  item.chain.chain.displayName,
+                  item.chain.chain.id
+                )}
+                size={32}
+              />
+            ),
+            subtitle: item.chain.chain.displayName,
+            disabledReason:
+              withdrawalPicker && BigInt(item.sourceRaw) === 0n
+                ? 'No available balance'
+                : undefined,
+            balance: (
+              <span className="block truncate text-base tabular-nums">
+                {balancesHidden
+                  ? '••••'
+                  : `${formatTokenQuantity(
+                      formatBaseUnitAmount(item.sourceRaw, item.asset.metadata.decimals)
+                    )} ${formatSymbol(item.asset.metadata.symbol)}`}
+                <span className="block truncate text-xs text-muted">
                   {balancesHidden
                     ? '••••'
-                    : `${formatTokenQuantity(
-                        formatBaseUnitAmount(item.sourceRaw, item.asset.metadata.decimals)
-                      )} ${formatSymbol(item.asset.metadata.symbol)}`}
-                  <span className="block truncate text-xs text-muted">
-                    {balancesHidden
-                      ? '••••'
-                      : item.valueUsd !== null
-                        ? formatFiatAmount(item.valueUsd)
-                        : '—'}
-                  </span>
+                    : item.valueUsd !== null
+                      ? formatFiatAmount(item.valueUsd)
+                      : '—'}
                 </span>
-              )
-            }
-          }}
-          onSelect={item => {
-            const key = 'key' in item ? item.key : item.asset.asset.id
-            if (fixedDirection) {
-              const row = providerAssetRows.find(candidate => candidate.key === key)
-              if (!row) return
-              userEditedMove.current = true
-              explicitAssetSelection.current = true
-              setSelectedAssetId(row.assetId)
-              if (row.assetId === zcashAssetId) {
-                if (fixedDirection === 'shield') setFrom('public')
-                else setTo('public')
-              }
-              setPreferredReceiveProvider(
-                key === zcashAssetId && fixedZcashNativeAvailable
-                  ? 'zcash-shield'
-                  : 'near-confidential'
-              )
-              setDestinationAssetId(null)
-              setAmount('')
-              setMaxSelected(false)
-              setShieldError(null)
-              setAssetPickerOpen(false)
-              return
-            }
-            if (
-              receiveEntry
-                ? !receivePickerRows.some(item => item.key === key)
-                : !pickerRows.some(row => row.asset.asset.id === key)
+              </span>
             )
-              return
+          })}
+          onSelect={item => {
+            const key = item.asset.asset.id
+            if (!pickerRows.some(row => row.asset.asset.id === key)) return
             userEditedMove.current = true
             explicitAssetSelection.current = true
             setSelectedAssetId(key)
-            if (receiveEntry && key !== zcashAssetId) setReceiveFundingSource('transparent')
             setDestinationAssetId(null)
             setAmount('')
             setMaxSelected(false)
             setAssetPickerOpen(false)
           }}
-          emptyMessage={
-            (shieldAssetPicker ? providerAssetRows.length : pickerRows.length) === 0
-              ? 'No assets available'
-              : 'No assets found'
-          }
+          emptyMessage={pickerRows.length === 0 ? 'No assets available' : 'No assets found'}
         />
-      </TokenSelectorDialog>
+      )}
       <ChainSelector
         open={canSelectTargetNetwork && networkPickerOpen}
         onOpenChange={setNetworkPickerOpen}

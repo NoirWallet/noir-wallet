@@ -8,7 +8,7 @@ import {
 
 export interface TokenPickerDiscovery {
   readonly scopeKey: string
-  readonly chainId: string | null
+  readonly chainId?: string | null
   readonly onAdded: (result: InspectedTokenAddress) => string | void | Promise<string | void>
 }
 

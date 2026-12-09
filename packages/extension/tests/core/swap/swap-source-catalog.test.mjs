@@ -7,7 +7,10 @@ import {
 import { toRheaSwapToken } from '../../../src/core/services/rhea-swap/index.ts'
 import { RheaSwapCatalogClient } from '../../../src/background/rhea-swap-catalog-client.ts'
 import { normalizeFromTokenList } from '../../../src/services/swap/rhea-swap-token-catalog.ts'
-import { RheaSwapApi } from '../../../src/services/swap/rhea-swap-api.ts'
+import {
+  fetchFromTokens,
+  postSwapQuote
+} from '../../../src/services/clients/crosschain/api.ts'
 import {
   findSwapTokenInCatalog,
   mergeSelectedSwapSourceCatalog
@@ -46,13 +49,12 @@ it('accepts a large source catalog while keeping transaction responses bounded',
       }
     }
   }
-  const api = new RheaSwapApi({
-    baseUrl: 'https://catalog.example',
+  const options = {
     retry: { maxRetries: 0 },
     fetch: async () => Response.json(payload)
-  })
-  assert.equal((await api.fromTokens(1)).native.symbol, 'ETH')
-  await assert.rejects(api.quote({ fromChain: '1' }), /response is too large/)
+  }
+  assert.equal((await fetchFromTokens(1, options)).native.symbol, 'ETH')
+  await assert.rejects(postSwapQuote({ fromChain: '1' }, options), /response is too large/)
 })
 
 it('keeps same-chain destinations after selecting Ethereum USDC from a progressively loaded source selector', () => {

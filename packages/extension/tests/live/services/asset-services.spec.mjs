@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test'
-import { ONE_CLICK_TOKEN_CATALOG_URL } from '../../../src/config/intents.ts'
+import { ONE_CLICK_TOKEN_CATALOG_URL } from '../../../src/services/clients/near-intents/constants.ts'
 import { DexScreenerMarketChangeService } from '../../../src/store/price/dex-screener-market-change-service.ts'
 import { OneClickAssetPriceService } from '../../../src/store/price/one-click-asset-price-service.ts'
 import { mergeAssetMarketChanges } from '../../../src/store/price/sources.ts'

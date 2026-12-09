@@ -4,7 +4,7 @@ import { decodeFunctionData, parseAbi } from 'viem'
 import { parseZcashAddress } from '@/core/address-book/address-book'
 import { normalizeZcashTransparentRecipient } from '@/core/zcash/address'
 import type { NearIntentsToken, IntentsManagedAsset } from '@/services/clients/near-intents/types'
-import { isZecToken } from '@/popup/pages/swap/helper'
+import { isZecToken } from '@/popup/pages/swap/utils/helper'
 import { getEvmNetworkConfigs } from '@/config/networks'
 import { DEFAULT_NETWORK } from '@/lib/runtime-network'
 import {
