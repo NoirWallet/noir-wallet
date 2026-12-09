@@ -7,12 +7,19 @@ import {
   NEAR_FULL_ACCESS_KEYS_STORAGE_KEY,
   resolveNearSigner
 } from '../../../../src/core/chains/near/access-keys/index.ts'
+import { parseNearAnyPublicKey } from '../../../../src/core/chains/near/keys/public-key.ts'
 
 const chainId = 'near:mainnet'
 const ed25519PublicKey = `ed25519:${'1'.repeat(32)}`
 const otherEd25519PublicKey = 'ed25519:3StNUx6QwKCgDxygKPgFXhuaz5TVpy3t3WFg6Q9h7j2D'
 const mlDsaPublicKey = `ml-dsa-65:${'1'.repeat(1952)}`
-const mlDsaPublicKeyHash = `ml-dsa-65-hash:${'1'.repeat(32)}`
+const mlDsaPublicKeyHash = mlDsaHash(mlDsaPublicKey)
+
+function mlDsaHash(publicKey) {
+  const parsed = parseNearAnyPublicKey(publicKey)
+  if (parsed.scheme !== 'ml-dsa-65') throw new Error('ML-DSA fixture must be ml-dsa-65')
+  return parsed.publicKeyHash
+}
 
 function memoryStorage() {
   const data = new Map()
@@ -53,9 +60,44 @@ function softwareWallet(publicKey = ed25519PublicKey) {
 }
 
 describe('resolveNearSigner', () => {
-  it('returns a stored wallet-seed signer and ignores the wallet ed25519 key', async () => {
+  it('returns the primary signer and keeps both stored keys', async () => {
     const store = openStore()
     await store.save(storedMlDsa({ kind: 'wallet-seed', accountIndex: 2 }))
+    await store.save({
+      walletId: 'wallet-1',
+      accountId: 'account-1',
+      chainId,
+      nearAccountId: 'alice.near',
+      scheme: 'ed25519',
+      publicKey: ed25519PublicKey,
+      signer: { kind: 'account' }
+    })
+    assert.deepEqual(
+      (await store.read({ walletId: 'wallet-1', accountId: 'account-1', chainId }))
+        .map(record => record.scheme)
+        .sort(),
+      ['ed25519', 'ml-dsa-65']
+    )
+    assert.deepEqual(
+      await store.resolveSigner(
+        'wallet-1',
+        'account-1',
+        chainId,
+        softwareWallet(otherEd25519PublicKey)
+      ),
+      {
+        scheme: 'ed25519',
+        signer: { kind: 'account' },
+        publicKey: otherEd25519PublicKey
+      }
+    )
+    await store.setPrimary('wallet-1', 'account-1', chainId, mlDsaPublicKey)
+    assert.deepEqual(
+      (await store.read({ walletId: 'wallet-1', accountId: 'account-1', chainId }))
+        .map(record => record.scheme)
+        .sort(),
+      ['ed25519', 'ml-dsa-65']
+    )
     assert.deepEqual(
       await store.resolveSigner('wallet-1', 'account-1', chainId, softwareWallet()),
       {
@@ -81,6 +123,7 @@ describe('resolveNearSigner', () => {
   it('uses the wallet ed25519 key when that chain has no record', async () => {
     const store = openStore()
     await store.save(storedMlDsa({ kind: 'account' }))
+    await store.setPrimary('wallet-1', 'account-1', chainId, mlDsaPublicKey)
     assert.deepEqual(
       await store.resolveSigner('wallet-1', 'account-1', 'near:testnet', softwareWallet()),
       {
@@ -193,6 +236,14 @@ describe('chrome nearFullAccessKeys.v1', () => {
               accountId: 'account-2',
               nearAccountId: 'bob.near'
             }
+          ],
+          primaries: [
+            {
+              walletId: 'wallet-1',
+              accountId: 'account-1',
+              chainId,
+              publicKey: mlDsaPublicKey
+            }
           ]
         }
       ]
@@ -248,6 +299,7 @@ describe('chrome nearFullAccessKeys.v1', () => {
           nearAccountId: 'bob.near'
         }
       ])
+      assert.deepEqual(sets[0][NEAR_FULL_ACCESS_KEYS_STORAGE_KEY].primaries, [])
       await deleteNearAccessKeysForAccount('wallet-1', 'account-1')
       assert.equal(sets.length, 1)
     } finally {

@@ -1,14 +1,19 @@
 /**
  * nearFullAccessKeys.v1 lives in chrome.storage.local.
- * One record per walletId, accountId, and chainId. Writes take the shared metadata lock.
+ * A record is unique by walletId, accountId, chainId, and publicKey.
+ * A primary is unique by walletId, accountId, and chainId, and points at one stored public key.
+ * Writes take the shared metadata lock.
  */
 import { withMetadataLock } from '@/lib/wallet-metadata-storage'
 import {
+  assertExactKeys,
   parseNearAccessKeyOwner,
+  parseNearAccessKeyPrimary,
   parseNearAccessKeyRecord,
   parseNearAccessKeyScope,
   readPlainRecord,
   type NearAccessKeyChainId,
+  type NearAccessKeyPrimary,
   type NearAccessKeyRecord,
   type NearAccessKeyScope,
   type NearResolvedSigner,
@@ -27,8 +32,20 @@ export interface NearAccessKeyStoragePort {
 }
 
 export interface NearAccessKeyStore {
-  read(scope: NearAccessKeyScope): Promise<NearAccessKeyRecord | null>
+  read(scope: NearAccessKeyScope): Promise<readonly NearAccessKeyRecord[]>
   save(record: unknown): Promise<void>
+  setPrimary(
+    walletId: string,
+    accountId: string,
+    chainId: NearAccessKeyChainId,
+    publicKey: string
+  ): Promise<void>
+  deleteRecord(
+    walletId: string,
+    accountId: string,
+    chainId: NearAccessKeyChainId,
+    publicKey: string
+  ): Promise<void>
   deleteForAccount(walletId: string, accountId: string): Promise<void>
   resolveSigner(
     walletId: string,
@@ -40,9 +57,13 @@ export interface NearAccessKeyStore {
 
 interface Catalog {
   readonly records: readonly NearAccessKeyRecord[]
+  readonly primaries: readonly NearAccessKeyPrimary[]
 }
 
-const EMPTY_CATALOG: Catalog = Object.freeze({ records: Object.freeze([]) })
+const EMPTY_CATALOG: Catalog = Object.freeze({
+  records: Object.freeze([]),
+  primaries: Object.freeze([])
+})
 
 const chromeNearAccessKeyStorage: NearAccessKeyStoragePort = Object.freeze({
   async get(keys: readonly string[]): Promise<Readonly<Record<string, unknown>>> {
@@ -64,14 +85,51 @@ export function createNearAccessKeyStore(
 ): NearAccessKeyStore {
   return {
     async read(scope) {
-      return readRecord(storage, parseNearAccessKeyScope(scope))
+      const parsed = parseNearAccessKeyScope(scope)
+      const catalog = await readCatalog(storage)
+      return Object.freeze(catalog.records.filter(record => sameScope(record, parsed)))
     },
     async save(record) {
       const parsed = parseNearAccessKeyRecord(record)
       assertPersistableNearAccessKey(parsed)
       await lock(async () => {
         const catalog = await readCatalog(storage)
-        await writeCatalog(storage, { records: upsert(catalog.records, parsed) })
+        await writeCatalog(storage, {
+          records: upsertRecord(catalog.records, parsed),
+          primaries: catalog.primaries
+        })
+      })
+    },
+    async setPrimary(walletId, accountId, chainId, publicKey) {
+      const target = parseNearAccessKeyPrimary({ walletId, accountId, chainId, publicKey })
+      await lock(async () => {
+        const catalog = await readCatalog(storage)
+        if (!catalog.records.some(record => sameRecord(record, target))) {
+          throw new Error('NEAR access key primary does not match a record')
+        }
+        const current = catalog.primaries.find(item => sameScope(item, target))
+        if (current?.publicKey === target.publicKey) return
+        const primaries = catalog.primaries.filter(item => !sameScope(item, target))
+        primaries.push(target)
+        await writeCatalog(storage, {
+          records: catalog.records,
+          primaries: Object.freeze(primaries)
+        })
+      })
+    },
+    async deleteRecord(walletId, accountId, chainId, publicKey) {
+      const target = parseNearAccessKeyPrimary({ walletId, accountId, chainId, publicKey })
+      await lock(async () => {
+        const catalog = await readCatalog(storage)
+        const records = catalog.records.filter(record => !sameRecord(record, target))
+        if (records.length === catalog.records.length) return
+        const primaries = catalog.primaries.filter(
+          item => !(sameScope(item, target) && item.publicKey === target.publicKey)
+        )
+        await writeCatalog(storage, {
+          records: Object.freeze(records),
+          primaries: Object.freeze(primaries)
+        })
       })
     },
     async deleteForAccount(walletId, accountId) {
@@ -80,8 +138,8 @@ export function createNearAccessKeyStore(
     },
     async resolveSigner(walletId, accountId, chainId, wallet) {
       const scope = parseNearAccessKeyScope({ walletId, accountId, chainId })
-      const record = await readRecord(storage, scope)
-      return selectNearSigner(record, wallet)
+      const catalog = await readCatalog(storage)
+      return selectNearSigner(primaryRecord(catalog, scope), wallet)
     }
   }
 }
@@ -104,48 +162,56 @@ export function resolveNearSigner(
   )
 }
 
-async function readRecord(
-  storage: NearAccessKeyStoragePort,
-  scope: NearAccessKeyScope
-): Promise<NearAccessKeyRecord | null> {
-  const catalog = await readCatalog(storage)
-  return findRecord(catalog.records, scope)
-}
-
 async function removeAccount(
   storage: NearAccessKeyStoragePort,
   walletId: string,
   accountId: string
 ): Promise<void> {
-  const catalog = await readCatalog(storage)
+  // Skip the uniqueness check so this delete can remove a duplicate record.
+  const catalog = (await readStoredCatalog(storage)) ?? EMPTY_CATALOG
   const records = catalog.records.filter(
     record => record.walletId !== walletId || record.accountId !== accountId
   )
-  if (records.length === catalog.records.length) return
-  await writeCatalog(storage, { records: Object.freeze(records) })
+  const primaries = catalog.primaries.filter(
+    primary => primary.walletId !== walletId || primary.accountId !== accountId
+  )
+  if (records.length === catalog.records.length && primaries.length === catalog.primaries.length) {
+    return
+  }
+  const next: Catalog = Object.freeze({
+    records: Object.freeze(records),
+    primaries: Object.freeze(primaries)
+  })
+  assertCatalogInvariants(next)
+  await writeCatalog(storage, next)
 }
 
-function upsert(
+function upsertRecord(
   records: readonly NearAccessKeyRecord[],
   record: NearAccessKeyRecord
 ): readonly NearAccessKeyRecord[] {
-  const next = records.filter(item => !sameScope(item, record))
-  next.push(record)
+  const next = records.slice()
+  const index = next.findIndex(item => sameRecord(item, record))
+  if (index >= 0) next[index] = record
+  else next.push(record)
   if (next.length > MAX_RECORDS) throw new Error('NEAR access key catalog is full')
   return Object.freeze(next)
 }
 
-function findRecord(
-  records: readonly NearAccessKeyRecord[],
-  scope: NearAccessKeyScope
-): NearAccessKeyRecord | null {
-  const matches = records.filter(record => sameScope(record, scope))
-  if (matches.length > 1) throw new Error('NEAR access key record is ambiguous')
-  return matches[0] ?? null
+function primaryRecord(catalog: Catalog, scope: NearAccessKeyScope): NearAccessKeyRecord | null {
+  const primary = catalog.primaries.find(item => sameScope(item, scope))
+  if (!primary) return null
+  const record = catalog.records.find(item => sameRecord(item, primary))
+  if (!record) throw new Error('NEAR access key primary does not match a record')
+  return record
+}
+
+function sameRecord(record: NearAccessKeyPrimary, target: NearAccessKeyPrimary): boolean {
+  return sameScope(record, target) && record.publicKey === target.publicKey
 }
 
 function sameScope(
-  record: NearAccessKeyRecord,
+  record: { readonly walletId: string; readonly accountId: string; readonly chainId: string },
   scope: { readonly walletId: string; readonly accountId: string; readonly chainId: string }
 ): boolean {
   return (
@@ -156,37 +222,62 @@ function sameScope(
 }
 
 async function readCatalog(storage: NearAccessKeyStoragePort): Promise<Catalog> {
+  const catalog = (await readStoredCatalog(storage)) ?? EMPTY_CATALOG
+  assertCatalogInvariants(catalog)
+  return catalog
+}
+
+async function readStoredCatalog(storage: NearAccessKeyStoragePort): Promise<Catalog | null> {
   const stored = await storage.get([NEAR_FULL_ACCESS_KEYS_STORAGE_KEY])
   const metadata = stored[NEAR_FULL_ACCESS_KEYS_STORAGE_KEY]
-  if (metadata === undefined) return EMPTY_CATALOG
-  return Object.freeze({ records: Object.freeze(parseRecords(metadata)) })
+  if (metadata === undefined) return null
+  return parseCatalogEntries(metadata)
 }
 
 async function writeCatalog(storage: NearAccessKeyStoragePort, catalog: Catalog): Promise<void> {
   await storage.set({
     [NEAR_FULL_ACCESS_KEYS_STORAGE_KEY]: {
       version: METADATA_VERSION,
-      records: catalog.records
+      records: catalog.records,
+      primaries: catalog.primaries
     }
   })
 }
 
-function parseRecords(value: unknown): readonly NearAccessKeyRecord[] {
+function parseCatalogEntries(value: unknown): Catalog {
   const record = readPlainRecord(value, 'NEAR access key metadata')
-  assertMetadataKeys(record)
+  assertExactKeys(record, ['version', 'records', 'primaries'], 'NEAR access key metadata')
   if (record.version !== METADATA_VERSION) throw new Error('Unsupported NEAR access key metadata')
   if (!Array.isArray(record.records) || record.records.length > MAX_RECORDS) {
     throw new Error('NEAR access key records must be a bounded array')
   }
-  return record.records.map(item => parseNearAccessKeyRecord(item))
+  if (!Array.isArray(record.primaries) || record.primaries.length > MAX_RECORDS) {
+    throw new Error('NEAR access key primaries must be a bounded array')
+  }
+  return Object.freeze({
+    records: Object.freeze(record.records.map(item => parseNearAccessKeyRecord(item))),
+    primaries: Object.freeze(record.primaries.map(item => parseNearAccessKeyPrimary(item)))
+  })
 }
 
-function assertMetadataKeys(value: Record<string, unknown>): void {
-  const allowed = new Set(['version', 'records'])
-  if (
-    !['version', 'records'].every(key => Object.prototype.hasOwnProperty.call(value, key)) ||
-    Object.keys(value).some(key => !allowed.has(key))
-  ) {
-    throw new Error('NEAR access key metadata has invalid fields')
+function assertCatalogInvariants(catalog: Catalog): void {
+  for (let index = 0; index < catalog.records.length; index += 1) {
+    const record = catalog.records[index]
+    for (let earlier = 0; earlier < index; earlier += 1) {
+      if (sameRecord(catalog.records[earlier], record)) {
+        throw new Error('NEAR access key record is ambiguous')
+      }
+    }
+  }
+  for (let index = 0; index < catalog.primaries.length; index += 1) {
+    const primary = catalog.primaries[index]
+    for (let earlier = 0; earlier < index; earlier += 1) {
+      if (sameScope(catalog.primaries[earlier], primary)) {
+        throw new Error('NEAR access key primary is ambiguous')
+      }
+    }
+    if (!catalog.records.some(record => sameRecord(record, primary))) {
+      throw new Error('NEAR access key primary does not match a record')
+    }
   }
 }

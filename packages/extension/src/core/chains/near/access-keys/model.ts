@@ -1,17 +1,11 @@
 /**
- * One NEAR full-access key for a wallet account on one chain.
- * publicKeyHash is stored only for ml-dsa-65.
+ * A wallet account on one chain may store an ed25519 record and an ML-DSA-65 record.
+ * publicKeyHash is stored only for ml-dsa-65 and must match that public key.
  * addedAt is stored after Full Access is confirmed. This module does not call RPC.
  * mnemonic-vault and hardware remain valid signer kinds for a later period.
  */
 import { parseNearAccountId, parseNearPublicKey } from '../identifiers'
-
-const BASE58_ALPHABET = '123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz'
-const ED25519_PUBLIC_KEY_PREFIX = 'ed25519:'
-const ML_DSA_65_PUBLIC_KEY_PREFIX = 'ml-dsa-65:'
-const ML_DSA_65_PUBLIC_KEY_HASH_PREFIX = 'ml-dsa-65-hash:'
-const ML_DSA_65_PUBLIC_KEY_BYTES = 1952
-const ML_DSA_65_PUBLIC_KEY_HASH_BYTES = 32
+import { parseNearAnyPublicKey, type NearPublicKey } from '../keys/public-key'
 
 export type NearAccessKeyScheme = 'ed25519' | 'ml-dsa-65'
 export type NearAccessKeyChainId = 'near:mainnet' | 'near:testnet'
@@ -53,6 +47,13 @@ export interface NearAccessKeyScope {
   readonly walletId: string
   readonly accountId: string
   readonly chainId: NearAccessKeyChainId
+}
+
+export interface NearAccessKeyPrimary {
+  readonly walletId: string
+  readonly accountId: string
+  readonly chainId: NearAccessKeyChainId
+  readonly publicKey: string
 }
 
 export interface NearResolvedSigner {
@@ -107,6 +108,20 @@ export function parseNearAccessKeyScope(value: unknown): NearAccessKeyScope {
   })
 }
 
+export function parseNearAccessKeyPrimary(value: unknown): NearAccessKeyPrimary {
+  const record = readPlainRecord(value, 'NEAR access key primary')
+  assertExactKeys(
+    record,
+    ['walletId', 'accountId', 'chainId', 'publicKey'],
+    'NEAR access key primary'
+  )
+  return Object.freeze({
+    ...parseNearAccessKeyOwner(record.walletId, record.accountId),
+    chainId: parseNearAccessKeyChainId(record.chainId),
+    publicKey: parseStoredPublicKey(record.publicKey)
+  })
+}
+
 export function parseNearAccessKeyRecord(value: unknown): NearAccessKeyRecord {
   const record = readPlainRecord(value, 'NEAR access key record')
   assertExactKeys(
@@ -144,8 +159,8 @@ export function parseNearAccessKeyRecord(value: unknown): NearAccessKeyRecord {
 }
 
 export function parseNearSchemePublicKey(scheme: NearAccessKeyScheme, value: unknown): string {
-  if (scheme === 'ed25519') return parseEd25519PublicKey(value, 'NEAR wallet public key')
-  return parseMlDsaPublicKey(value, 'NEAR wallet public key')
+  if (scheme === 'ed25519') return parseNearPublicKey(value, 'NEAR wallet public key')
+  return parseMlDsaPublicKey(value).publicKey
 }
 
 export function readPlainRecord(value: unknown, label: string): Record<string, unknown> {
@@ -187,16 +202,20 @@ function parseKeyMaterial(
     }
     return Object.freeze({
       scheme,
-      publicKey: parseEd25519PublicKey(publicKey, 'NEAR access key public key')
+      publicKey: parseNearPublicKey(publicKey, 'NEAR access key public key')
     })
   }
+  const parsed = parseMlDsaPublicKey(publicKey)
   if (publicKeyHash === undefined || publicKeyHash === null) {
     throw new Error('ml-dsa-65 NEAR access key publicKeyHash is required')
   }
+  if (publicKeyHash !== parsed.publicKeyHash) {
+    throw new Error('ml-dsa-65 NEAR access key publicKeyHash does not match')
+  }
   return Object.freeze({
     scheme,
-    publicKey: parseMlDsaPublicKey(publicKey, 'NEAR access key public key'),
-    publicKeyHash: parseMlDsaPublicKeyHash(publicKeyHash, 'NEAR access key public key hash')
+    publicKey: parsed.publicKey,
+    publicKeyHash: parsed.publicKeyHash
   })
 }
 
@@ -209,65 +228,24 @@ function parseAddedAt(record: Record<string, unknown>): number | undefined {
   return value
 }
 
-function parseEd25519PublicKey(value: unknown, label: string): string {
-  if (typeof value !== 'string' || !value.startsWith(ED25519_PUBLIC_KEY_PREFIX)) {
-    throw new Error(`${label} must start with ed25519:`)
+function parseStoredPublicKey(value: unknown): string {
+  if (typeof value !== 'string') {
+    throw new Error('NEAR access key public key must be an ed25519 or ml-dsa-65 key')
   }
-  return parseNearPublicKey(value, label)
+  return parseNearAnyPublicKey(value).publicKey
 }
 
-function parseMlDsaPublicKey(value: unknown, label: string): string {
-  if (typeof value !== 'string' || !value.startsWith(ML_DSA_65_PUBLIC_KEY_PREFIX)) {
-    throw new Error(`${label} must start with ml-dsa-65:`)
+function parseMlDsaPublicKey(
+  value: unknown
+): Extract<NearPublicKey, { readonly scheme: 'ml-dsa-65' }> {
+  if (typeof value !== 'string' || !value.startsWith('ml-dsa-65:')) {
+    throw new Error('NEAR public key must start with ml-dsa-65:')
   }
-  assertBase58ByteLength(
-    value.slice(ML_DSA_65_PUBLIC_KEY_PREFIX.length),
-    ML_DSA_65_PUBLIC_KEY_BYTES,
-    `${label} key bytes`
-  )
-  return value
-}
-
-function parseMlDsaPublicKeyHash(value: unknown, label: string): string {
-  if (typeof value !== 'string' || !value.startsWith(ML_DSA_65_PUBLIC_KEY_HASH_PREFIX)) {
-    throw new Error(`${label} must start with ml-dsa-65-hash:`)
+  const parsed = parseNearAnyPublicKey(value)
+  if (parsed.scheme !== 'ml-dsa-65') {
+    throw new Error('NEAR public key must start with ml-dsa-65:')
   }
-  assertBase58ByteLength(
-    value.slice(ML_DSA_65_PUBLIC_KEY_HASH_PREFIX.length),
-    ML_DSA_65_PUBLIC_KEY_HASH_BYTES,
-    `${label} hash bytes`
-  )
-  return value
-}
-
-// parseNearPublicKey rejects strings longer than 128 characters.
-function assertBase58ByteLength(value: string, expectedBytes: number, label: string): void {
-  const maximumCharacters = expectedBytes * 2
-  if (value.length === 0 || value.length > maximumCharacters) {
-    throw new Error(`${label} must encode ${expectedBytes} bytes`)
-  }
-  const littleEndianBytes = [0]
-  for (const character of value) {
-    const digit = BASE58_ALPHABET.indexOf(character)
-    if (digit < 0) throw new Error(`${label} must be base58`)
-    let carry = digit
-    for (let index = 0; index < littleEndianBytes.length; index += 1) {
-      carry += littleEndianBytes[index] * 58
-      littleEndianBytes[index] = carry & 0xff
-      carry >>= 8
-    }
-    while (carry > 0) {
-      littleEndianBytes.push(carry & 0xff)
-      carry >>= 8
-    }
-  }
-  let leadingZeroBytes = 0
-  while (value[leadingZeroBytes] === '1') leadingZeroBytes += 1
-  const significantBytes =
-    littleEndianBytes.length === 1 && littleEndianBytes[0] === 0 ? 0 : littleEndianBytes.length
-  if (leadingZeroBytes + significantBytes !== expectedBytes) {
-    throw new Error(`${label} must encode ${expectedBytes} bytes`)
-  }
+  return parsed
 }
 
 function parseSigner(value: unknown, scheme: NearAccessKeyScheme): NearAccessKeySigner {

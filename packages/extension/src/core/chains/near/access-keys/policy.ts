@@ -1,6 +1,6 @@
 /**
- * A stored record is the signer for that wallet account and chain.
- * With no record, a software or hardware wallet uses its ed25519 account key.
+ * The primary record is the signer for that wallet account and chain.
+ * With no primary, a software or hardware wallet uses its ed25519 account key.
  * A private-key vault uses nearKeyType from its session when the session names one,
  * then the vault public metadata, then ed25519.
  */
