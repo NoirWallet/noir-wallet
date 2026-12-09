@@ -509,7 +509,18 @@ export class RheaSwapNearCoordinator {
       }
       requests = spent.transactions
     }
-    const accessKey = await this.options.rpc.getAccessKey(sender, identity.publicKey)
+    const [accessKey, gasPriceRaw, costs] = await Promise.all([
+      this.options.rpc.getAccessKey(sender, identity.publicKey),
+      this.options.rpc.getGasPrice(),
+      this.options.rpc.getNativeTransferCostConfig()
+    ])
+    // Price the requests that will be signed. A quote plan can be rewritten before this point.
+    const networkFeeYocto = nearDirectExpectedFeeYocto(
+      requests,
+      gasPriceRaw,
+      costs,
+      nearMlDsaExtraExecutionGas(identity.publicKey)
+    )
     if (!accessKey || accessKey.permission.kind !== 'full-access') {
       throw new Error(
         identity.kind === 'pea-near-transaction'
@@ -621,7 +632,8 @@ export class RheaSwapNearCoordinator {
       sender,
       summaries: Object.freeze(prepared.map(command => command.summary)),
       payloadFingerprint: pending.payloadFingerprint,
-      expiresAt: pending.expiresAt
+      expiresAt: pending.expiresAt,
+      networkFeeYocto
     })
   }
 

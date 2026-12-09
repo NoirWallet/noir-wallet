@@ -308,6 +308,7 @@ import {
   isIncognitoSwapDestinationToken,
   isPrivateSwapDestinationSupported,
   isSelectableNearIncognitoSource,
+  getNearBatchNetworkFee,
   getPreparedSwapNetworkFee,
   isPreparedSwapFeeUnaffordable,
   isRheaSwapQuoteFresh,
@@ -6875,7 +6876,15 @@ function SwapWorkflow({ crossChainSend }: { crossChainSend?: CrossChainSendOptio
           : undefined
       const refreshReview = () => void reviewLiveQuote(undefined, true)
       const retryPreparation = () => void reviewLiveQuote(networkFeeTier).catch(() => {})
-      const sourceNetworkFee = getPreparedSwapNetworkFee(preparedQuoteTransfer)
+      const preparedNetworkFee = getPreparedSwapNetworkFee(preparedQuoteTransfer)
+      const nearBatchNetworkFee =
+        rheaSigningReview?.kind === 'near-transaction-batch' && walletOwnedSource
+          ? getNearBatchNetworkFee(rheaSigningReview.review.networkFeeYocto, {
+              decimals: walletOwnedSource.networkFeeAsset.metadata.decimals,
+              symbol: walletOwnedSource.networkFeeAsset.metadata.symbol
+            })
+          : null
+      const sourceNetworkFee = preparedNetworkFee ?? nearBatchNetworkFee
       const summary = preparedQuoteTransfer?.review.review.summary
       const evmFeeFields = summary?.schema === 'evm.transaction.v1' ? summary.fields : undefined
       const sourceFeeControl =

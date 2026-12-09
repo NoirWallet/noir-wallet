@@ -7,6 +7,12 @@ import {
   NEAR_MOVE_DEPOSIT_ADDRESS,
   NEAR_MOVE_MEMO
 } from '../../../src/core/chains/near/near-incognito-move.ts'
+import { parseRheaSwapNearTransactionBatchReview } from '../../../src/core/services/rhea-swap/rhea-swap-runtime.ts'
+import {
+  nearExpectedNetworkFeeFromConfig,
+  nearFunctionCallArgBytes
+} from '../../../src/infrastructure/chains/near/near-network-fee.ts'
+import { getNearBatchNetworkFee } from '../../../src/popup/services/swap-page-model.ts'
 import { NearRpcError } from '../../../src/infrastructure/chains/near/near-rpc-client.ts'
 import { InMemoryTransactionRepository } from '../../../src/infrastructure/persistence/repositories/in-memory-transaction-repository.ts'
 import { assertPersistableTransactionGraph } from '../../../src/infrastructure/persistence/repositories/transaction-repository-support.ts'
@@ -1252,4 +1258,134 @@ test('public-private-send signs one memo-free NEAR direct deposit', async () => 
     unusable.coordinator.prepare(binding(true).quoteHandle, binding(true))
   ).rejects.toThrow(NEAR_MOVE_DEPOSIT_ADDRESS)
   expect(unusable.calls).not.toContain('prepare:0')
+})
+
+function usdtBinding() {
+  return {
+    ...binding(),
+    origin: {
+      chainId: 'near:mainnet',
+      assetId: 'near:mainnet/nep141:usdt.tether-token.near',
+      protocolChainId: 'near',
+      protocolAssetId: 'nep141:usdt.tether-token.near'
+    }
+  }
+}
+
+function quoteSenderService() {
+  return {
+    async readQuoteSecurityContext() {
+      return { request: { sender } }
+    },
+    async readNearTransactionBatchPlan() {
+      return { ...plan(), tokenIn: 'usdt.tether-token.near' }
+    }
+  }
+}
+
+test('NEAR batch review prices the transactions that will be signed', async () => {
+  const harness = createHarness({ service: quoteSenderService() })
+  const review = await harness.coordinator.prepare(usdtBinding().quoteHandle, usdtBinding())
+  const quotedFee = await harness.coordinator.readNearDirectNetworkFee(
+    usdtBinding().quoteHandle,
+    sender
+  )
+  expect(review.networkFeeYocto).toBe(quotedFee)
+  expect(review.networkFeeYocto).toBe((1_000_000_000_000n * 100_000_000n).toString())
+})
+
+test('public-private-send prices the rewritten deposit instead of the quote plan', async () => {
+  const depositAddress = 'ab'.repeat(32)
+  const costs = {
+    ...nearCostConfig(),
+    functionCall: { executionGas: '1', sendNotSirGas: '0', sendSirGas: '0' },
+    functionCallPerByte: { executionGas: '1', sendNotSirGas: '0', sendSirGas: '0' }
+  }
+  const harness = createHarness({
+    service: {
+      async readPreparedBuild() {
+        return {
+          request: { confidentiality: 'basic' },
+          fromChain: 'near',
+          toChain: 'near',
+          raw: {},
+          execution: { depositAddress },
+          deposit: { depositAddress }
+        }
+      },
+      async readQuoteSecurityContext() {
+        return {
+          scope: { purpose: 'public-private-send' },
+          request: { sender, recipient: 'bob.near', amountIn: '1000' }
+        }
+      },
+      async readNearTransactionBatchPlan() {
+        return { ...plan(), tokenIn: 'usdt.tether-token.near' }
+      }
+    },
+    rpc: {
+      async getFungibleTokenBalance(contractId, accountId) {
+        return { contractId, accountId, amountRaw: '5000' }
+      },
+      async isTransferRecipientRegistered() {
+        return true
+      },
+      async getNativeTransferCostConfig() {
+        return costs
+      }
+    }
+  })
+  const review = await harness.coordinator.prepare(usdtBinding().quoteHandle, usdtBinding())
+  const signed = harness.preparedTransactions[0].actions[0]
+  const rewrittenFee = nearExpectedNetworkFeeFromConfig({
+    gasPriceYocto: 100_000_000n,
+    costs,
+    selfReceiver: false,
+    actions: [
+      {
+        kind: 'function-call',
+        methodName: 'ft_transfer',
+        argsByteLength: nearFunctionCallArgBytes('ft_transfer', {
+          receiver_id: depositAddress,
+          amount: '1000'
+        }),
+        attachedGas: BigInt(signed.gas)
+      }
+    ]
+  }).toString()
+  const quotedFee = await harness.coordinator.readNearDirectNetworkFee(
+    usdtBinding().quoteHandle,
+    sender
+  )
+  expect(harness.preparedTransactions).toHaveLength(1)
+  expect(signed.methodName).toBe('ft_transfer')
+  expect(review.networkFeeYocto).toBe(rewrittenFee)
+  expect(review.networkFeeYocto).not.toBe(quotedFee)
+})
+
+test('NEAR batch review rejects a missing or non-canonical network fee', () => {
+  const review = {
+    quoteHandle: 'rhea-quote:near-one',
+    executionId: 'execution-near-one',
+    chainId: 'near:mainnet',
+    sender,
+    summaries: [{}],
+    payloadFingerprint: 'a'.repeat(64),
+    expiresAt: 5_000
+  }
+  expect(() => parseRheaSwapNearTransactionBatchReview(review)).toThrow(/invalid fields/)
+  for (const networkFeeYocto of ['01', '-1', '1.0', '']) {
+    expect(() =>
+      parseRheaSwapNearTransactionBatchReview({ ...review, networkFeeYocto })
+    ).toThrow(/network fee/)
+  }
+})
+
+test('formats a NEAR batch network fee for the confirmation page', () => {
+  expect(
+    getNearBatchNetworkFee('100000000000000000000', { decimals: 24, symbol: 'NEAR' })
+  ).toEqual({
+    amount: '0.0001',
+    symbol: 'NEAR'
+  })
 })
