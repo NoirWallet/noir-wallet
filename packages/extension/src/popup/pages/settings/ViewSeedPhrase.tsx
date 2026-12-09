@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { Button } from '../../components/ui/button'
-import { Input } from '../../components/ui/input'
 import { PageHeader } from '../../components/common/PageHeader'
+import { WalletPasswordField } from '../../components/auth/WalletPasswordField'
 import { SeedPhraseDisplay } from '../../components/seed-phrase/SeedPhraseDisplay'
 import { BackupWordInputs } from '../../components/seed-phrase/BackupWordInputs'
 import { CopyFeedbackIcon, CopyToast, useCopyToClipboard } from '../../components/common/CopyToast'
@@ -191,17 +191,14 @@ function SeedPhraseContent({
         <div className="page-content">
           {backupMode && <p className="mb-4 text-sm font-medium break-words">{targetName}</p>}
           <p className="mb-5 text-sm text-muted">{t('sharingRisk')}</p>
-          <label htmlFor="secret-phrase-password" className="block text-sm text-muted mb-2">
-            {t('passwordLabel')}
-          </label>
-          <Input
+          <WalletPasswordField
             id="secret-phrase-password"
-            type="password"
+            label={t('passwordLabel')}
             value={password}
-            onChange={event => setPassword(event.target.value)}
             placeholder={t('passwordPlaceholder')}
-            className="h-[46px] rounded-xl mb-4"
-            onKeyDown={event => event.key === 'Enter' && void handleUnlock()}
+            className="mb-4"
+            onChange={setPassword}
+            onEnter={() => void handleUnlock()}
           />
           {error && (
             <p role="alert" className="text-sm text-danger mt-2">
