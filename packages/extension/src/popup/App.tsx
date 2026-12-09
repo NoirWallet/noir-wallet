@@ -51,7 +51,7 @@ import { ExportViewingKey } from './pages/account/ExportViewingKey'
 
 // Transaction Pages
 import { Send } from './pages/send'
-import { DepositWithdraw } from './pages/transactions/DepositWithdraw'
+import { DepositWithdraw } from './pages/transactions/deposit-withdraw'
 import { ShieldFundsPage, UnshieldFundsPage } from './pages/transactions/ShieldFunds'
 import { TransactionOutcome } from './pages/transactions/TransactionOutcome'
 import { AssetDetail } from './pages/portfolio/AssetDetail'
