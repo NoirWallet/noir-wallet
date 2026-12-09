@@ -32,6 +32,7 @@ import { SecureWallet } from './pages/onboarding/SecureWallet'
 import { ViewPhrase } from './pages/onboarding/ViewPhrase'
 import { ConfirmPhrase } from './pages/onboarding/ConfirmPhrase'
 import { Congratulations } from './pages/onboarding/Congratulations'
+import { NearNamedAccountPage } from './pages/near/NearNamedAccountPage'
 import { ImportWordCount } from './pages/onboarding/ImportWordCount'
 import { CreateWordCount } from './pages/onboarding/CreateWordCount'
 import { ImportWallet } from './pages/onboarding/ImportWallet'
@@ -195,6 +196,7 @@ function AppRoutes() {
         <Route path="create-word-count" element={<CreateWordCount />} />
         <Route path="view-phrase" element={<ViewPhrase />} />
         <Route path="confirm-phrase" element={<ConfirmPhrase />} />
+        <Route path="near-named-account" element={<NearNamedAccountPage />} />
         <Route path="congratulations" element={<Congratulations />} />
         <Route path="import-word-count" element={<ImportWordCount />} />
         <Route path="import" element={<ImportWallet />} />

@@ -1,0 +1,403 @@
+import assert from 'node:assert/strict'
+import { describe, it } from 'node:test'
+
+import { nearImplicitAccountIdFromPublicKey } from '../../../../src/core/chains/near/identifiers.ts'
+import {
+  NEAR_NAME_AVAILABILITY_DEBOUNCE_MS,
+  NEAR_NAMED_ACCOUNT_PATH,
+  ONBOARDING_CONGRATULATIONS_PATH,
+  applyNearMnemonicCreatePlan,
+  createNearMnemonicCreateFinish,
+  nearMnemonicCreatePath,
+  planNearMnemonicCreate,
+  readNearDerivedPublicAccount,
+  recoverableNamedAccount,
+  revertNamedMnemonicKeys,
+  startImplicitAfterNamedAbandon,
+  type NearMnemonicCreateEffect,
+  type NearMnemonicCreateInput,
+  type NearMnemonicSavedKey
+} from '../../../../src/core/chains/near/mnemonic-create.ts'
+import { NearAccountCreationVaultError } from '../../../../src/background/near/near-account-creation-key.ts'
+import {
+  createNearAccountCreationController,
+  type NearAccountCreationIntent
+} from '../../../../src/background/near/near-named-account.ts'
+import {
+  namedAccountCreationView,
+  namedAccountRecoveryPath,
+  nearNamedAccountAbandonMessage,
+  nearNamedAccountCreateMessage,
+  nearNamedAccountStatusMessage
+} from '../../../../src/popup/pages/near/near-named-account-client.ts'
+import {
+  INITIAL_NEAR_NAMED_ACCOUNT_FORM,
+  reduceNearNamedAccountForm
+} from '../../../../src/popup/pages/near/near-named-account-state.ts'
+
+const PUBLIC_KEY = 'ed25519:6j4b6zUaty6fD1awqcGCCU9JYGCWYUgdJhQrzfZhqE25'
+const IMPLICIT = nearImplicitAccountIdFromPublicKey(PUBLIC_KEY)
+const ML_DSA_KEY = 'ml-dsa-65:test'
+
+const base: NearMnemonicCreateInput = {
+  source: 'mnemonic',
+  mode: 'create',
+  network: 'mainnet',
+  nearSelected: true,
+  kind: 'named',
+  wordCount: 24,
+  duplicate: false,
+  accountIndex: 0
+}
+
+describe('NEAR mnemonic account creation', () => {
+  it('writes one ML-DSA record for a new 24-word named mainnet account and does not start implicit creation', async () => {
+    const outcome = await run(base)
+    assert.equal(outcome.plan.route, 'near-named-account')
+    assert.equal(outcome.routeName, 'named')
+    assert.deepEqual(outcome.derives, ['ed25519', 'ml-dsa-65'])
+    assert.equal(outcome.saves.filter(record => record.scheme === 'ml-dsa-65').length, 1)
+    assert.equal(outcome.saves[0]?.scheme, 'ed25519')
+    assert.equal(outcome.saves[1]?.scheme, 'ml-dsa-65')
+    assert.deepEqual(outcome.saves[0]?.signer, { kind: 'account' })
+    assert.deepEqual(outcome.saves[1]?.signer, { kind: 'wallet-seed', accountIndex: 0 })
+    assert.equal(outcome.saves[0]?.nearAccountId, IMPLICIT)
+    assert.equal(outcome.saves[1]?.nearAccountId, IMPLICIT)
+    assert.equal('addedAt' in outcome.saves[0]!, false)
+    assert.equal('addedAt' in outcome.saves[1]!, false)
+    assert.deepEqual(outcome.primaries, [{ scheme: 'ml-dsa-65', publicKey: ML_DSA_KEY }])
+    assert.deepEqual(outcome.pins, [])
+    assert.equal(outcome.starts, 0)
+    assert.equal(outcome.plan.startImplicit, false)
+  })
+
+  it('keeps a 12-word named account on ed25519 and opens the named page', async () => {
+    const outcome = await run({ ...base, wordCount: 12 })
+    assert.equal(outcome.plan.route, 'near-named-account')
+    assert.deepEqual(outcome.derives, ['ed25519'])
+    assert.deepEqual(
+      outcome.saves.map(record => record.scheme),
+      ['ed25519']
+    )
+    assert.deepEqual(outcome.primaries, [{ scheme: 'ed25519', publicKey: PUBLIC_KEY }])
+    assert.deepEqual(outcome.pins, [])
+    assert.equal(outcome.starts, 0)
+  })
+
+  it('starts implicit creation once for a new mainnet account and does not derive ML-DSA', async () => {
+    for (const wordCount of [12, 24]) {
+      const outcome = await run({ ...base, kind: 'implicit', wordCount })
+      assert.equal(outcome.plan.route, 'congratulations')
+      assert.equal(outcome.routeName, 'congratulations')
+      assert.deepEqual(outcome.derives, ['ed25519'])
+      assert.equal(
+        outcome.saves.some(record => record.scheme === 'ml-dsa-65'),
+        false
+      )
+      assert.deepEqual(outcome.primaries, [{ scheme: 'ed25519', publicKey: PUBLIC_KEY }])
+      assert.deepEqual(outcome.pins, [IMPLICIT])
+      assert.equal(outcome.starts, 1)
+    }
+  })
+
+  it('skips key setup, the named page, and implicit creation', async () => {
+    const skipped: NearMnemonicCreateInput[] = [
+      { ...base, network: 'testnet' },
+      { ...base, duplicate: true },
+      { ...base, source: 'private-key' },
+      { ...base, source: 'ledger' },
+      { ...base, accountIndex: 1 },
+      { ...base, nearSelected: false },
+      { ...base, mode: 'import' },
+      { ...base, wordCount: 18 },
+      { ...base, kind: 'implicit', network: 'testnet' },
+      { ...base, kind: 'implicit', duplicate: true },
+      { ...base, kind: 'implicit', accountIndex: 1 }
+    ]
+    for (const input of skipped) {
+      const outcome = await run(input)
+      assert.equal(outcome.plan.route, 'congratulations')
+      assert.deepEqual(outcome.derives, [])
+      assert.deepEqual(outcome.saves, [])
+      assert.deepEqual(outcome.pins, [])
+      assert.equal(outcome.starts, 0)
+    }
+  })
+
+  it('routes the named page only after the wallet save', () => {
+    assert.equal(nearMnemonicCreatePath('near-named-account'), '/onboarding/near-named-account')
+    assert.equal(nearMnemonicCreatePath('congratulations'), ONBOARDING_CONGRATULATIONS_PATH)
+    assert.equal(NEAR_NAMED_ACCOUNT_PATH, '/onboarding/near-named-account')
+    assert.equal(NEAR_NAME_AVAILABILITY_DEBOUNCE_MS, 400)
+    const recovery = { walletId: 'wallet', accountId: 'account', nearAccountId: 'alice.near' }
+    assert.equal(namedAccountRecoveryPath(recovery, '/'), NEAR_NAMED_ACCOUNT_PATH)
+    assert.equal(
+      namedAccountRecoveryPath(recovery, '/onboarding/congratulations'),
+      NEAR_NAMED_ACCOUNT_PATH
+    )
+    assert.equal(namedAccountRecoveryPath(recovery, '/?tab=activity'), NEAR_NAMED_ACCOUNT_PATH)
+    assert.equal(namedAccountRecoveryPath(recovery, NEAR_NAMED_ACCOUNT_PATH), null)
+    assert.equal(namedAccountRecoveryPath(recovery, '/send'), null)
+    assert.equal(namedAccountRecoveryPath(null, '/'), null)
+  })
+
+  it('returns to the named page only for a non-rejected named intent', () => {
+    const named = {
+      kind: 'named',
+      phase: 'submitted',
+      walletId: 'wallet',
+      accountId: 'account',
+      nearAccountId: 'alice.near',
+      publicKey: PUBLIC_KEY
+    }
+    assert.deepEqual(recoverableNamedAccount([named]), {
+      walletId: 'wallet',
+      accountId: 'account',
+      nearAccountId: 'alice.near'
+    })
+    assert.equal(recoverableNamedAccount([{ ...named, phase: 'rejected' }]), null)
+    assert.equal(recoverableNamedAccount([{ ...named, kind: 'implicit', phase: 'unsent' }]), null)
+  })
+
+  it('accepts the short NEAR path and rejects the long path', () => {
+    const derived = readNearDerivedPublicAccount(publicAccount("m/44'/397'/0'"), 0)
+    assert.equal(derived.address, IMPLICIT)
+    assert.equal(derived.publicKey, PUBLIC_KEY)
+    assert.equal(derived.derivationPath, "m/44'/397'/0'")
+    assert.throws(() => readNearDerivedPublicAccount(publicAccount("m/44'/397'/0'/0'/1'"), 0))
+  })
+
+  it('reverts a named account to the local ed25519 key and implicit pin', async () => {
+    const deleted: string[] = []
+    const primaries: string[] = []
+    const pins: string[] = []
+    await revertNamedMnemonicKeys({
+      records: [
+        { scheme: 'ml-dsa-65', publicKey: ML_DSA_KEY, nearAccountId: IMPLICIT },
+        { scheme: 'ed25519', publicKey: PUBLIC_KEY, nearAccountId: IMPLICIT }
+      ],
+      implicitAddress: IMPLICIT,
+      async deleteRecord(publicKey) {
+        deleted.push(publicKey)
+      },
+      async setPrimary(publicKey) {
+        primaries.push(publicKey)
+      },
+      async pinImplicit(address) {
+        pins.push(address)
+      }
+    })
+    assert.deepEqual(deleted, [ML_DSA_KEY])
+    assert.deepEqual(primaries, [PUBLIC_KEY])
+    assert.deepEqual(pins, [IMPLICIT])
+  })
+
+  it('starts implicit creation once after a mainnet abandon and does not wait for it', () => {
+    let starts = 0
+    const hanging = new Promise<void>(() => undefined)
+    startImplicitAfterNamedAbandon('abandoned', 'mainnet', () => {
+      starts += 1
+      return hanging
+    })
+    startImplicitAfterNamedAbandon('abandoned', 'testnet', () => {
+      starts += 1
+      return Promise.resolve()
+    })
+    startImplicitAfterNamedAbandon('unavailable', 'mainnet', () => {
+      starts += 1
+      return Promise.resolve()
+    })
+    assert.equal(starts, 1)
+  })
+
+  it('keeps popup named-account messages free of keys and secrets', () => {
+    const create = nearNamedAccountCreateMessage({
+      walletId: 'wallet',
+      accountId: 'account',
+      nearAccountId: 'alice.near'
+    })
+    assert.deepEqual(Object.keys(create).sort(), ['accountId', 'nearAccountId', 'type', 'walletId'])
+    const status = nearNamedAccountStatusMessage({ walletId: 'wallet', accountId: 'account' })
+    const abandon = nearNamedAccountAbandonMessage({ walletId: 'wallet', accountId: 'account' })
+    assert.deepEqual(Object.keys(status).sort(), ['accountId', 'type', 'walletId'])
+    assert.deepEqual(Object.keys(abandon).sort(), ['accountId', 'type', 'walletId'])
+    for (const message of [create, status, abandon]) {
+      assert.equal('publicKey' in message, false)
+      assert.equal('mnemonic' in message, false)
+      assert.equal('password' in message, false)
+    }
+    assert.deepEqual(namedAccountCreationView({ status: 'created' }), { type: 'success' })
+    assert.deepEqual(namedAccountCreationView({ status: 'abandoned' }), { type: 'ignore' })
+    assert.deepEqual(namedAccountCreationView({ status: 'idle' }), { type: 'ignore' })
+  })
+
+  it('lets a failed name stay editable and still be abandoned', () => {
+    const failed = reduceNearNamedAccountForm(INITIAL_NEAR_NAMED_ACCOUNT_FORM, {
+      type: 'failure',
+      error: 'timeout'
+    })
+    assert.equal(failed.canAbandon, true)
+    assert.equal(failed.phase, 'idle')
+    const edited = reduceNearNamedAccountForm(failed, { type: 'prefix', namePrefix: 'alice' })
+    assert.equal(edited.error, null)
+    assert.equal(edited.canAbandon, true)
+    const creating = reduceNearNamedAccountForm(edited, { type: 'creating' })
+    assert.equal(creating.canAbandon, false)
+    assert.equal(creating.phase, 'creating')
+  })
+
+  it('abandons a named account by deleting ML-DSA and pinning the implicit address', async () => {
+    const deleted: string[] = []
+    const primaries: string[] = []
+    const pins: string[] = []
+    const controller = controllerWith(deleted, primaries, pins, null)
+    const abandoned = await controller.abandon({ walletId: 'wallet', accountId: 'account' })
+    assert.equal(abandoned.status, 'abandoned')
+    assert.deepEqual(deleted, [ML_DSA_KEY])
+    assert.deepEqual(primaries, [PUBLIC_KEY])
+    assert.deepEqual(pins, [IMPLICIT])
+
+    const blocked = await controllerWith([], [], [], {
+      kind: 'implicit'
+    } as NearAccountCreationIntent).abandon({ walletId: 'wallet', accountId: 'account' })
+    assert.equal(blocked.status, 'unsupported')
+  })
+})
+
+async function run(input: NearMnemonicCreateInput) {
+  const plan = planNearMnemonicCreate(input)
+  const derives: string[] = []
+  const saves: NearMnemonicSavedKey[] = []
+  const primaries: { scheme: string; publicKey: string }[] = []
+  const pins: string[] = []
+  let starts = 0
+  const hanging = new Promise<void>(() => undefined)
+  await applyNearMnemonicCreatePlan(plan, effect(derives, saves, primaries, pins))
+  const finish = createNearMnemonicCreateFinish({
+    plan,
+    start() {
+      starts += 1
+      return hanging
+    }
+  })
+  const routeName = finish()
+  finish()
+  return { plan, derives, saves, primaries, pins, starts, routeName }
+}
+
+function effect(
+  derives: string[],
+  saves: NearMnemonicSavedKey[],
+  primaries: { scheme: string; publicKey: string }[],
+  pins: string[]
+): NearMnemonicCreateEffect {
+  return {
+    async derive(scheme) {
+      derives.push(scheme)
+      if (scheme === 'ml-dsa-65') {
+        return { publicKey: ML_DSA_KEY, publicKeyHash: 'hash', implicitAddress: '' }
+      }
+      return { publicKey: PUBLIC_KEY, implicitAddress: IMPLICIT }
+    },
+    async save(record) {
+      saves.push(record)
+    },
+    async setPrimary(scheme, publicKey) {
+      primaries.push({ scheme, publicKey })
+    },
+    async pinImplicit(address) {
+      pins.push(address)
+    }
+  }
+}
+
+function publicAccount(path: string) {
+  return {
+    chainId: 'near:mainnet',
+    derivation: { scheme: 'slip10', path },
+    identity: { kind: 'account-identifier', value: IMPLICIT },
+    addresses: [
+      {
+        value: IMPLICIT,
+        scheme: 'near',
+        purpose: 'identity',
+        derivation: { scheme: 'slip10', path }
+      }
+    ],
+    publicKey: PUBLIC_KEY
+  }
+}
+
+function controllerWith(
+  deleted: string[],
+  primaries: string[],
+  pins: string[],
+  intent: NearAccountCreationIntent | null
+) {
+  return createNearAccountCreationController({
+    now: () => 1,
+    async sleep() {},
+    async network() {
+      return 'mainnet'
+    },
+    loadKey() {
+      return Promise.reject(new NearAccountCreationVaultError('unsupported'))
+    },
+    chain: {
+      async viewAccessKey() {
+        return 'missing-account'
+      },
+      async transactionStatus() {
+        return 'confirming'
+      }
+    },
+    async submit() {
+      throw new Error('named account creation must not call the live API')
+    },
+    intents: {
+      async read() {
+        return intent
+      },
+      async write() {},
+      async delete() {},
+      async list() {
+        return []
+      }
+    },
+    keys: {
+      async save() {},
+      async setPrimary(_walletId, _accountId, _chainId, publicKey) {
+        primaries.push(publicKey)
+      },
+      async read() {
+        return [accessKey('ml-dsa-65', ML_DSA_KEY), accessKey('ed25519', PUBLIC_KEY)]
+      },
+      async deleteRecord(_walletId, _accountId, _chainId, publicKey) {
+        deleted.push(publicKey)
+      }
+    },
+    pins: {
+      async write(pin) {
+        pins.push(pin.address)
+      }
+    },
+    async notifyAccountsChanged() {},
+    recordDiagnostic() {}
+  })
+}
+
+function accessKey(scheme: 'ed25519' | 'ml-dsa-65', publicKey: string) {
+  return {
+    walletId: 'wallet',
+    accountId: 'account',
+    chainId: 'near:mainnet' as const,
+    nearAccountId: IMPLICIT,
+    scheme,
+    publicKey,
+    ...(scheme === 'ml-dsa-65' ? { publicKeyHash: 'hash' } : {}),
+    signer:
+      scheme === 'ml-dsa-65'
+        ? { kind: 'wallet-seed' as const, accountIndex: 0 as const }
+        : { kind: 'account' as const }
+  }
+}

@@ -8,7 +8,11 @@ import { getAccountNameValidationError } from '@/core/wallet/account-name'
 import { getDefaultImportNetworkFamilies } from '@/core/wallet/account-network-selection'
 import { availableSoftwareAccountFamilies } from '@/popup/services/account-network-selection-client'
 import { AccountNetworkFamilyChoices } from '@/popup/components/account/AccountNetworkFamilyChoices'
+import { NearAccountKindSelector } from '@/popup/components/near/NearAccountKindSelector'
+import { shouldOfferNearAccountKind } from '@/popup/components/near/near-account-ui-model'
 import { useOnboardingTranslation } from '@/popup/components/onboarding/useOnboardingTranslation'
+import { DEFAULT_NETWORK, initializeRuntimeNetwork } from '@/lib/runtime-network'
+import { useEffect, useState } from 'react'
 
 export function CreateWordCount() {
   const { t } = useOnboardingTranslation()
@@ -19,12 +23,23 @@ export function CreateWordCount() {
     accountName,
     setAccountName,
     selectedNetworkFamilies,
-    setSelectedNetworkFamilies
+    setSelectedNetworkFamilies,
+    nearAccountKind,
+    setNearAccountKind
   } = useOnboardingStore()
+  const [networkMode, setNetworkMode] = useState(DEFAULT_NETWORK)
+  useEffect(() => {
+    void initializeRuntimeNetwork().then(setNetworkMode)
+  }, [])
   const accountNameError = getAccountNameValidationError(accountName)
   const availableFamilies = availableSoftwareAccountFamilies()
   const selected =
     selectedNetworkFamilies ?? getDefaultImportNetworkFamilies(mnemonicWordCount, availableFamilies)
+  const offerNearAccountKind = shouldOfferNearAccountKind({
+    nearChainSelected: selected.includes('near'),
+    flow: 'create',
+    networkMode
+  })
 
   return (
     <div className="page-container">
@@ -53,6 +68,12 @@ export function CreateWordCount() {
             onChange={setSelectedNetworkFamilies}
           />
         </div>
+        {offerNearAccountKind && (
+          <div className="mt-5">
+            <h2 className="mb-3 text-sm text-muted">{t('nearAccountKindLabel')}</h2>
+            <NearAccountKindSelector value={nearAccountKind} onChange={setNearAccountKind} />
+          </div>
+        )}
       </div>
 
       <div className="page-footer">

@@ -15,6 +15,13 @@ import {
   type VerificationWordOption
 } from '@/core/wallet/recovery-phrase-confirmation'
 import { DEFAULT_ACCOUNT_NAME, normalizeAccountName } from '@/core/wallet/account-name'
+import {
+  NEAR_NAMED_ACCOUNT_PATH,
+  ONBOARDING_CONGRATULATIONS_PATH,
+  stageNearMnemonicCreateKind,
+  type NearMnemonicAccountKind,
+  type NearMnemonicCreateRouteName
+} from '@/core/chains/near/mnemonic-create'
 import type { ImportZcashHistorySelection } from '@/popup/services/import-zcash-history-selection'
 import type { AccountNetworkFamily } from '@/core/wallet/account-network-selection'
 
@@ -24,6 +31,7 @@ export interface OnboardingState {
   flowMode: FlowMode
   mode: 'create' | 'import'
   mnemonicWordCount: MnemonicWordCount
+  nearAccountKind: NearMnemonicAccountKind
   accountName: string
   password: string
   confirmPassword: string
@@ -45,6 +53,7 @@ export interface OnboardingState {
   setFlowMode: (mode: FlowMode) => void
   setMode: (mode: 'create' | 'import') => void
   setMnemonicWordCount: (wordCount: MnemonicWordCount) => void
+  setNearAccountKind: (kind: NearMnemonicAccountKind) => void
   setAccountName: (accountName: string) => void
   setPassword: (password: string) => void
   setConfirmPassword: (password: string) => void
@@ -60,12 +69,16 @@ export interface OnboardingState {
   refreshVerificationChallenge: () => void
   generateSeedPhrase: () => Promise<void>
   verifySeedPhrase: () => boolean
-  createWallet: () => Promise<boolean>
+  createWallet: () => Promise<string | null>
   importWallet: () => Promise<boolean>
   reset: () => void
   validatePassword: () => boolean
-  addWallet: () => Promise<boolean>
+  addWallet: () => Promise<string | null>
   addImportedWallet: () => Promise<boolean>
+}
+
+function nearCreatePath(route: NearMnemonicCreateRouteName): string {
+  return route === 'named' ? NEAR_NAMED_ACCOUNT_PATH : ONBOARDING_CONGRATULATIONS_PATH
 }
 
 const importAttempts = new LatestAttempt()
@@ -108,6 +121,7 @@ export const useOnboardingStore = create<OnboardingState>((set, get) => ({
   flowMode: 'onboarding',
   mode: 'create',
   mnemonicWordCount: WALLET_CONFIG.MNEMONIC_LENGTH,
+  nearAccountKind: 'named',
   accountName: DEFAULT_ACCOUNT_NAME,
   password: '',
   confirmPassword: '',
@@ -156,6 +170,7 @@ export const useOnboardingStore = create<OnboardingState>((set, get) => ({
       error: null
     })
   },
+  setNearAccountKind: nearAccountKind => set({ nearAccountKind }),
   setAccountName: accountName => set({ accountName, error: null }),
   setPassword: password => set({ password, error: null }),
   setConfirmPassword: confirmPassword => set({ confirmPassword, error: null }),
@@ -272,13 +287,15 @@ export const useOnboardingStore = create<OnboardingState>((set, get) => ({
         accountName,
         verificationPassed,
         mnemonicWordCount,
+        nearAccountKind,
         selectedNetworkFamilies
       } = get()
       if (!verificationPassed || seedPhrase.length !== mnemonicWordCount) {
         throw new Error('Confirm your recovery phrase before creating the wallet')
       }
       if (!selectedNetworkFamilies?.length) throw new Error('Select at least one network')
-      await zcashWalletRuntimeClient.provisionPrimarySoftwareWallet({
+      await stageNearMnemonicCreateKind(nearAccountKind)
+      const route = await zcashWalletRuntimeClient.provisionPrimarySoftwareWallet({
         mode: 'create',
         mnemonic: seedPhrase.join(' '),
         password,
@@ -289,11 +306,11 @@ export const useOnboardingStore = create<OnboardingState>((set, get) => ({
       sendAnalyticsEvent(ANALYTICS_EVENTS.WALLET_CREATED, { params: { method: 'create' } })
 
       set(clearedSensitiveOnboardingState())
-      return true
+      return nearCreatePath(route)
     } catch (err) {
       const { userMessage } = classifyError(err)
       set({ isLoading: false, error: userMessage })
-      return false
+      return null
     }
   },
 
@@ -360,6 +377,7 @@ export const useOnboardingStore = create<OnboardingState>((set, get) => ({
       flowMode: 'onboarding',
       mode: 'create',
       mnemonicWordCount: WALLET_CONFIG.MNEMONIC_LENGTH,
+      nearAccountKind: 'named',
       accountName: DEFAULT_ACCOUNT_NAME,
       password: '',
       confirmPassword: '',
@@ -387,13 +405,15 @@ export const useOnboardingStore = create<OnboardingState>((set, get) => ({
         accountName,
         verificationPassed,
         mnemonicWordCount,
+        nearAccountKind,
         selectedNetworkFamilies
       } = get()
       if (!verificationPassed || seedPhrase.length !== mnemonicWordCount) {
         throw new Error('Confirm your recovery phrase before creating the wallet')
       }
       if (!selectedNetworkFamilies?.length) throw new Error('Select at least one network')
-      await provisionAdditionalSoftwareWallet({
+      await stageNearMnemonicCreateKind(nearAccountKind)
+      const created = await provisionAdditionalSoftwareWallet({
         mode: 'create',
         mnemonic: seedPhrase.join(' '),
         accountName: normalizeAccountName(accountName),
@@ -403,11 +423,11 @@ export const useOnboardingStore = create<OnboardingState>((set, get) => ({
       sendAnalyticsEvent(ANALYTICS_EVENTS.WALLET_CREATED, { params: { method: 'create' } })
 
       set(clearedSensitiveOnboardingState())
-      return true
+      return nearCreatePath(created.nearCreateRoute)
     } catch (err) {
       const { userMessage } = classifyError(err)
       set({ isLoading: false, error: userMessage })
-      return false
+      return null
     }
   },
 
