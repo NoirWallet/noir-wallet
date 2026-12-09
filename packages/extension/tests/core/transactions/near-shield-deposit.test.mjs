@@ -1461,169 +1461,185 @@ test('Shield login keeps a NEAR principal off the legacy EVM session', async () 
 })
 
 test('Ledger NEAR deposits use the public account and reject private execution', async () => {
-  const ledgerSource = {
-    kind: 'hardware',
-    vendor: 'ledger',
-    firmwareProfile: 'generic',
-    capabilities: ['evm', 'near']
-  }
-  const importedSource = { kind: 'private-key', chainFamily: 'near' }
-  const calls = { derive: 0, prepare: [], cancel: 0 }
-  const signer = {
-    async deriveNearPea() {
-      calls.derive += 1
-      return { address: 'b'.repeat(64) }
-    },
-    async prepare(_keyDomainId, payload) {
-      calls.prepare.push(payload)
-      return {
-        commandId: 'command-ledger',
-        operation: 'transaction',
-        payloadFingerprint: { digestHex: 'd'.repeat(64) },
-        execution: { kind: payload.kind === 'near-transaction' ? 'external' : 'internal' },
-        expiresAt: Date.now() + 60_000
+  const previousChrome = globalThis.chrome
+  // Account-identifier resolution reads the access-key catalog.
+  globalThis.chrome = {
+    storage: {
+      local: {
+        async get() {
+          return {}
+        }
       }
-    },
-    async confirm() {
-      throw new Error('confirm was not expected')
-    },
-    async cancel() {
-      calls.cancel += 1
     }
   }
-  const deposit = createNearShieldDeposit(
-    activeNearStorage(importedSource),
-    'https://near.example',
-    signer
-  )
-  const imported = await deposit.resolveAccount(nearDepositIdentity(importedSource))
-  expect(imported.mainAccountId).toBe(nearAccount)
-  expect(imported.peaAccountId).toBe('b'.repeat(64))
-  expect(imported.walletSource).toEqual({
-    kind: 'private-key',
-    chainFamily: 'near',
-    accountIndex: 0
-  })
-  expect(calls.derive).toBe(1)
-
-  calls.derive = 0
-  const ledgerDeposit = createNearShieldDeposit(
-    activeNearStorage(ledgerSource),
-    'https://near.example',
-    signer
-  )
-  const ledger = await ledgerDeposit.resolveAccount(nearDepositIdentity(ledgerSource))
-  expect(ledger.mainAccountId).toBe(nearAccount)
-  expect(ledger.peaAccountId).toBeNull()
-  expect(ledger.walletSource).toEqual({ kind: 'hardware' })
-  expect(ledger.publicKey.startsWith('ed25519:')).toBe(true)
-  expect(calls.derive).toBe(0)
-
-  await expect(
-    createNearShieldDeposit(
-      activeNearStorage({
-        kind: 'hardware',
-        vendor: 'ledger',
-        firmwareProfile: 'generic',
-        capabilities: ['evm']
-      }),
+  try {
+    const ledgerSource = {
+      kind: 'hardware',
+      vendor: 'ledger',
+      firmwareProfile: 'generic',
+      capabilities: ['evm', 'near']
+    }
+    const importedSource = { kind: 'private-key', chainFamily: 'near' }
+    const calls = { derive: 0, prepare: [], cancel: 0 }
+    const signer = {
+      async deriveNearPea() {
+        calls.derive += 1
+        return { address: 'b'.repeat(64) }
+      },
+      async prepare(_keyDomainId, payload) {
+        calls.prepare.push(payload)
+        return {
+          commandId: 'command-ledger',
+          operation: 'transaction',
+          payloadFingerprint: { digestHex: 'd'.repeat(64) },
+          execution: { kind: payload.kind === 'near-transaction' ? 'external' : 'internal' },
+          expiresAt: Date.now() + 60_000
+        }
+      },
+      async confirm() {
+        throw new Error('confirm was not expected')
+      },
+      async cancel() {
+        calls.cancel += 1
+      }
+    }
+    const deposit = createNearShieldDeposit(
+      activeNearStorage(importedSource),
       'https://near.example',
       signer
-    ).resolveAccount(
-      nearDepositIdentity({
-        kind: 'hardware',
-        vendor: 'ledger',
-        capabilities: ['evm']
-      })
     )
-  ).rejects.toThrow('NEAR Shield deposit requires the active NEAR account')
-  await expect(
-    createNearShieldDeposit(
-      activeNearStorage({
-        kind: 'hardware',
-        vendor: 'keystone',
-        firmwareProfile: 'multi-coin',
-        capabilities: ['evm', 'near']
-      }),
+    const imported = await deposit.resolveAccount(nearDepositIdentity(importedSource))
+    expect(imported.mainAccountId).toBe(nearAccount)
+    expect(imported.peaAccountId).toBe('b'.repeat(64))
+    expect(imported.walletSource).toEqual({
+      kind: 'private-key',
+      chainFamily: 'near',
+      accountIndex: 0
+    })
+    expect(calls.derive).toBe(1)
+
+    calls.derive = 0
+    const ledgerDeposit = createNearShieldDeposit(
+      activeNearStorage(ledgerSource),
       'https://near.example',
       signer
-    ).resolveAccount(nearDepositIdentity({ kind: 'hardware', vendor: 'keystone' }))
-  ).rejects.toThrow('NEAR Shield deposit requires the active NEAR account')
-  await expect(
-    createNearShieldDeposit(
-      activeNearStorage(importedSource, 1),
-      'https://near.example',
-      signer
-    ).resolveAccount(nearDepositIdentity(importedSource))
-  ).rejects.toThrow('NEAR Shield deposit requires the active NEAR account')
-  expect(calls.derive).toBe(0)
+    )
+    const ledger = await ledgerDeposit.resolveAccount(nearDepositIdentity(ledgerSource))
+    expect(ledger.mainAccountId).toBe(nearAccount)
+    expect(ledger.peaAccountId).toBeNull()
+    expect(ledger.walletSource).toEqual({ kind: 'hardware' })
+    expect(ledger.publicKey.startsWith('ed25519:')).toBe(true)
+    expect(calls.derive).toBe(0)
 
-  const hardwareIdentity = nearDepositIdentity(ledgerSource)
-  const signing = createNearShieldDepositSigning(signer)
-  await expect(
-    signing.prepare({
-      identity: hardwareIdentity,
-      kind: 'pea-near-transaction',
-      prepared: depositPrepared()
-    })
-  ).rejects.toThrow('Private execution cannot use a hardware signer')
-  expect(calls.prepare).toEqual([])
-  expect(calls.cancel).toBe(0)
+    await expect(
+      createNearShieldDeposit(
+        activeNearStorage({
+          kind: 'hardware',
+          vendor: 'ledger',
+          firmwareProfile: 'generic',
+          capabilities: ['evm']
+        }),
+        'https://near.example',
+        signer
+      ).resolveAccount(
+        nearDepositIdentity({
+          kind: 'hardware',
+          vendor: 'ledger',
+          capabilities: ['evm']
+        })
+      )
+    ).rejects.toThrow('NEAR Shield deposit requires the active NEAR account')
+    await expect(
+      createNearShieldDeposit(
+        activeNearStorage({
+          kind: 'hardware',
+          vendor: 'keystone',
+          firmwareProfile: 'multi-coin',
+          capabilities: ['evm', 'near']
+        }),
+        'https://near.example',
+        signer
+      ).resolveAccount(nearDepositIdentity({ kind: 'hardware', vendor: 'keystone' }))
+    ).rejects.toThrow('NEAR Shield deposit requires the active NEAR account')
+    await expect(
+      createNearShieldDeposit(
+        activeNearStorage(importedSource, 1),
+        'https://near.example',
+        signer
+      ).resolveAccount(nearDepositIdentity(importedSource))
+    ).rejects.toThrow('NEAR Shield deposit requires the active NEAR account')
+    expect(calls.derive).toBe(0)
 
-  const approved = await signing.prepare({
-    identity: hardwareIdentity,
-    kind: 'near-transaction',
-    prepared: depositPrepared()
-  })
-  expect(approved).toMatchObject({
-    commandId: 'command-ledger',
-    payloadFingerprint: 'd'.repeat(64)
-  })
-  expect(calls.prepare.map(payload => payload.kind)).toEqual(['near-transaction'])
-  expect(calls.cancel).toBe(0)
+    const hardwareIdentity = nearDepositIdentity(ledgerSource)
+    const signing = createNearShieldDepositSigning(signer)
+    await expect(
+      signing.prepare({
+        identity: hardwareIdentity,
+        kind: 'pea-near-transaction',
+        prepared: depositPrepared()
+      })
+    ).rejects.toThrow('Private execution cannot use a hardware signer')
+    expect(calls.prepare).toEqual([])
+    expect(calls.cancel).toBe(0)
 
-  const software = createNearShieldDepositSigning({
-    ...signer,
-    async prepare(_keyDomainId, payload) {
-      calls.prepare.push(payload)
-      return {
-        commandId: 'command-software',
-        operation: 'transaction',
-        payloadFingerprint: { digestHex: 'e'.repeat(64) },
-        execution: { kind: 'internal' },
-        expiresAt: Date.now() + 60_000
-      }
-    }
-  })
-  await expect(
-    software.prepare({
-      identity: nearDepositIdentity(importedSource),
-      kind: 'pea-near-transaction',
-      prepared: depositPrepared()
-    })
-  ).resolves.toMatchObject({ commandId: 'command-software' })
-  expect(calls.cancel).toBe(0)
-
-  const expired = createNearShieldDepositSigning({
-    ...signer,
-    async prepare() {
-      return {
-        commandId: 'command-expired',
-        operation: 'transaction',
-        payloadFingerprint: { digestHex: 'f'.repeat(64) },
-        execution: { kind: 'external' },
-        expiresAt: Date.now() - 1
-      }
-    }
-  })
-  await expect(
-    expired.prepare({
+    const approved = await signing.prepare({
       identity: hardwareIdentity,
       kind: 'near-transaction',
       prepared: depositPrepared()
     })
-  ).rejects.toThrow('NEAR Shield signing request cannot be approved')
-  expect(calls.cancel).toBe(1)
+    expect(approved).toMatchObject({
+      commandId: 'command-ledger',
+      payloadFingerprint: 'd'.repeat(64)
+    })
+    expect(calls.prepare.map(payload => payload.kind)).toEqual(['near-transaction'])
+    expect(calls.cancel).toBe(0)
+
+    const software = createNearShieldDepositSigning({
+      ...signer,
+      async prepare(_keyDomainId, payload) {
+        calls.prepare.push(payload)
+        return {
+          commandId: 'command-software',
+          operation: 'transaction',
+          payloadFingerprint: { digestHex: 'e'.repeat(64) },
+          execution: { kind: 'internal' },
+          expiresAt: Date.now() + 60_000
+        }
+      }
+    })
+    await expect(
+      software.prepare({
+        identity: nearDepositIdentity(importedSource),
+        kind: 'pea-near-transaction',
+        prepared: depositPrepared()
+      })
+    ).resolves.toMatchObject({ commandId: 'command-software' })
+    expect(calls.cancel).toBe(0)
+
+    const expired = createNearShieldDepositSigning({
+      ...signer,
+      async prepare() {
+        return {
+          commandId: 'command-expired',
+          operation: 'transaction',
+          payloadFingerprint: { digestHex: 'f'.repeat(64) },
+          execution: { kind: 'external' },
+          expiresAt: Date.now() - 1
+        }
+      }
+    })
+    await expect(
+      expired.prepare({
+        identity: hardwareIdentity,
+        kind: 'near-transaction',
+        prepared: depositPrepared()
+      })
+    ).rejects.toThrow('NEAR Shield signing request cannot be approved')
+    expect(calls.cancel).toBe(1)
+  } finally {
+    if (previousChrome === undefined) delete globalThis.chrome
+    else globalThis.chrome = previousChrome
+  }
 })
 
 test('a rejected hardware NEAR status proof leaves the broadcast deposit confirming', async () => {
