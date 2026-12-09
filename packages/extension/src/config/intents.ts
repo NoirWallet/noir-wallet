@@ -2,6 +2,7 @@ import type { Network } from '@/types'
 
 export const ONE_CLICK_TOKEN_CATALOG_URL = 'https://api.zknoir.com/v1/1click/v0/tokens'
 export const RHEA_CATALOG_BASE_URL = 'https://assets.zknoir.com/data'
+export const RHEA_ONE_CLICK_PROXY_URL = 'https://api.rhea.finance/proxy/1click'
 
 export interface ConfidentialFundingNetworkConfig {
   readonly oneClickApiUrl: string
@@ -9,29 +10,12 @@ export interface ConfidentialFundingNetworkConfig {
   readonly rheaSwapApiUrl: string
 }
 
-function parseServiceUrl(value: string, label: string): string {
-  const trimmed = value.trim().replace(/\/+$/, '')
-  let url: URL
-  try {
-    url = new URL(trimmed)
-  } catch {
-    throw new Error(`${label} must be an absolute URL`)
-  }
-  if (url.protocol !== 'https:' || url.username || url.password || url.search || url.hash) {
-    throw new Error(`${label} must be a credential-free HTTPS URL without query or fragment`)
-  }
-  return trimmed
-}
-
 export function getConfidentialFundingNetworkConfig(
   network: Network
 ): ConfidentialFundingNetworkConfig | null {
   if (network !== 'mainnet') return null
   return Object.freeze({
-    oneClickApiUrl: parseServiceUrl(
-      __CONFIDENTIAL_ONE_CLICK_API_URL__ || 'https://api.rhea.finance/proxy/1click/v0',
-      'Confidential Mainnet 1Click URL'
-    ),
+    oneClickApiUrl: `${RHEA_ONE_CLICK_PROXY_URL}/v0`,
     oneClickDirectApiUrl: 'https://1click.chaindefuser.com/v0',
     rheaSwapApiUrl: 'https://api.rhea.finance'
   })

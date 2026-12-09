@@ -394,11 +394,10 @@ test('native ZEC Confidential destination binds the internal ZEC asset and activ
     configurable: true,
     value: { request: async (_name, operation) => operation() }
   })
-  const oneClickApiUrl = 'https://example.test/proxy/1click/v0'
-  const api = new ConfidentialFundingApi({ oneClickApiUrl }, '', '')
+  const api = new ConfidentialFundingApi({}, '', 'test-token')
   Date.now = () => originalNow() + clockOffsetMs
   globalThis.fetch = async (url, init) => {
-    if (url === `${oneClickApiUrl}/quote`) {
+    if (url === 'https://api.rhea.finance/proxy/1click/quote') {
       const quoteRequest = JSON.parse(init.body)
       quoteRequests.push(quoteRequest)
       return Response.json({

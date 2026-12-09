@@ -89,7 +89,7 @@ test('uses the 1Click route and refund owner for all basic confidential quotes a
   let shieldRefundAddress
   let wrongBuildRefund = false
   globalThis.fetch = async (url, init) => {
-    expect(url).toBe(`${config.oneClickApiUrl}/quote`)
+    expect(url).toBe('https://api.rhea.finance/proxy/1click/quote')
     const body = JSON.parse(init.body)
     expect(body).toMatchObject({
       referral,
@@ -140,7 +140,7 @@ test('uses the 1Click route and refund owner for all basic confidential quotes a
     let status = null
     const reads = []
     const adapter = new PublicConfidentialTransfer(
-      new ConfidentialFundingApi(config, '', ''),
+      new ConfidentialFundingApi(config, '', 'test-token'),
       async input => {
         reads.push(input)
         return status

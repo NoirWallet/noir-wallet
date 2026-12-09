@@ -479,6 +479,10 @@ export class ConfidentialFundingApi {
     return this.rheaAccessToken
   }
 
+  private requestQuote(request: OneClickQuoteRequest, options: OneClickQuoteOptions) {
+    return requestOneClickQuote(request, requestJson, options, this.rheaAccessToken)
+  }
+
   async submitWithdraws(
     request: ConfidentialWithdrawRequest
   ): Promise<Readonly<{ orderId: string }>> {
@@ -952,7 +956,7 @@ export class ConfidentialFundingApi {
     let minimumInputRaw: string
     try {
       const quote = parseQuote(
-        await requestOneClickQuote(this.config.oneClickApiUrl, request, requestJson, {
+        await this.requestQuote(request, {
           viewer: null
         })
       )
@@ -1010,7 +1014,7 @@ export class ConfidentialFundingApi {
       confidentiality: 'basic'
     })
     const { fees: providerFees } = await this.quoteProviderFees(request)
-    const value = await requestOneClickQuote(this.config.oneClickApiUrl, request, requestJson, {
+    const value = await this.requestQuote(request, {
       viewer: input.viewer
     })
     const quote = parseQuote(value, input.viewer)
@@ -1059,12 +1063,7 @@ export class ConfidentialFundingApi {
       throw new Error('Confidential provider fee quote already includes the wallet fee recipient')
     }
     const quote = parseQuote(
-      await requestOneClickQuote(
-        this.config.oneClickApiUrl,
-        { ...request, ...(appFees.length > 0 ? { appFees } : {}) },
-        requestJson,
-        options
-      ),
+      await this.requestQuote({ ...request, ...(appFees.length > 0 ? { appFees } : {}) }, options),
       options.viewer
     )
     assertQuoteAppFees(quote, appFees, providerFees)
@@ -1074,7 +1073,7 @@ export class ConfidentialFundingApi {
   private async quoteProviderFees(request: OneClickQuoteRequest, signal?: AbortSignal) {
     const baseline = { ...request, dry: true }
     const quote = parseQuote(
-      await requestOneClickQuote(this.config.oneClickApiUrl, baseline, requestJson, {
+      await this.requestQuote(baseline, {
         viewer: null,
         signal
       })

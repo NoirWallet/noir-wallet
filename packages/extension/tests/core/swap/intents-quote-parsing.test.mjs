@@ -34,8 +34,8 @@ function installCatalogStorage(testContext) {
   return new BackgroundSwapTokenCatalog()
 }
 
-Object.defineProperty(globalThis, '__CONFIDENTIAL_ONE_CLICK_API_URL__', {
-  value: '',
+Object.defineProperty(globalThis, '__RHEA_SWAP_ACCESS_TOKEN__', {
+  value: 'test-rhea-access-token',
   configurable: true
 })
 
@@ -127,9 +127,11 @@ test('swap quote keeps the shielded refund and binds a separate viewer through t
   const viewerAddress = `t1${'A'.repeat(33)}`
   const depositMemo = ' memo+1 & 2 '
   let quoteUrl
+  let authentication
   let submittedBody
   globalThis.fetch = async (input, init) => {
     quoteUrl = String(input)
+    authentication = new Headers(init.headers).get('Authentication')
     submittedBody = JSON.parse(init.body)
     return Response.json(response({ depositMemo }))
   }
@@ -144,7 +146,8 @@ test('swap quote keeps the shielded refund and binds a separate viewer through t
       viewer: { chainFamily: 'zcash', walletAddress: viewerAddress, signingMode: 'derived' }
     })
     expect(result.quoteSuccessResult?.quote.depositMemo).toBe(depositMemo)
-    expect(quoteUrl).toBe('https://api.rhea.finance/proxy/1click/v0/quote')
+    expect(quoteUrl).toBe('https://api.rhea.finance/proxy/1click/quote')
+    expect(authentication).toBe('Bearer test-rhea-access-token')
     expect(submittedBody).toMatchObject({
       dry: false,
       refundType: 'ORIGIN_CHAIN',

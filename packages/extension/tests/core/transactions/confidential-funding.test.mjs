@@ -380,14 +380,13 @@ const apiConfig = {
 
 test.describe('confidential funding safety rules', () => {
   test('persisted catalog assets do not shadow verified receiving assets or bypass quarantine checks', t => {
-    for (const key of ['__CONFIDENTIAL_ONE_CLICK_API_URL__', '__RHEA_SWAP_ACCESS_TOKEN__']) {
-      const previous = Object.getOwnPropertyDescriptor(globalThis, key)
-      Object.defineProperty(globalThis, key, { value: '', configurable: true })
-      t.after(() => {
-        if (previous) Object.defineProperty(globalThis, key, previous)
-        else delete globalThis[key]
-      })
-    }
+    const key = '__RHEA_SWAP_ACCESS_TOKEN__'
+    const previous = Object.getOwnPropertyDescriptor(globalThis, key)
+    Object.defineProperty(globalThis, key, { value: '', configurable: true })
+    t.after(() => {
+      if (previous) Object.defineProperty(globalThis, key, previous)
+      else delete globalThis[key]
+    })
     const network = getEvmNetworkConfigs('mainnet')
     for (const [chainId, blockchain, contractAddress, decimals, protocolAssetId] of [
       [
@@ -1147,7 +1146,7 @@ test.describe('confidential funding safety rules', () => {
       )
     }
     try {
-      const api = new ConfidentialFundingApi(apiConfig, 'https://near.example.test', '')
+      const api = new ConfidentialFundingApi(apiConfig, 'https://near.example.test', 'test-token')
       const input = { originAsset: asset, signerId, refundTo, slippageBps: 125, viewer }
       const quote = await api.quoteFlexibleDeposit(input)
       expect(requests.map(request => [request.dry, request.amount, request.swapType])).toEqual([
@@ -1256,7 +1255,7 @@ test.describe('confidential funding safety rules', () => {
     const viewer = { chainFamily: 'evm', walletAddress: sender, signingMode: 'private' }
     let changeRecipient = false
     globalThis.fetch = async (url, init) => {
-      expect(url).toBe('https://example.test/1click/quote')
+      expect(url).toBe('https://api.rhea.finance/proxy/1click/quote')
       const request = JSON.parse(init.body)
       expect(request.appFees).toBeUndefined()
       expect(request).toMatchObject({
@@ -1359,7 +1358,7 @@ test.describe('confidential funding safety rules', () => {
     const quoteRequests = []
     let providerFee = { recipient: 'provider.near', fee: 20 }
     globalThis.fetch = async (url, init) => {
-      expect(url).toBe('https://example.test/1click/quote')
+      expect(url).toBe('https://api.rhea.finance/proxy/1click/quote')
       const requestBody = JSON.parse(init.body)
       quoteRequests.push(requestBody)
       const responseFees =
@@ -1387,7 +1386,7 @@ test.describe('confidential funding safety rules', () => {
       )
     }
     try {
-      const api = new ConfidentialFundingApi(apiConfig, 'https://near.example.test', '')
+      const api = new ConfidentialFundingApi(apiConfig, 'https://near.example.test', 'test-token')
       const withdrawal = {
         referral: 'noir_send',
         originAsset: 'nep141:eth.omft.near',
@@ -1510,7 +1509,7 @@ test.describe('confidential funding safety rules', () => {
           }
         })
       }
-      expect(url).toBe('https://example.test/1click/quote')
+      expect(url).toBe('https://api.rhea.finance/proxy/1click/quote')
       const request = JSON.parse(init.body)
       requests.push(request)
       return Response.json({
@@ -1568,7 +1567,7 @@ test.describe('confidential funding safety rules', () => {
     let formalFees
     let formalDestinationAsset
     globalThis.fetch = async (url, init) => {
-      expect(url).toBe('https://example.test/1click/quote')
+      expect(url).toBe('https://api.rhea.finance/proxy/1click/quote')
       const request = JSON.parse(init.body)
       requests.push(request)
       return Response.json({

@@ -162,9 +162,6 @@ export default defineConfig({
     __GA_API_SECRET__: JSON.stringify(gaApiSecret),
     __CUSTOM_ANALYTICS_PASSWORD__: JSON.stringify(customAnalyticsPassword),
     __RHEA_SWAP_ACCESS_TOKEN__: JSON.stringify(rheaSwapAccessToken),
-    __CONFIDENTIAL_ONE_CLICK_API_URL__: JSON.stringify(
-      process.env.CONFIDENTIAL_ONE_CLICK_API_URL ?? ''
-    ),
     __ENABLED_CHAIN_FEATURE_FLAGS__: JSON.stringify(enabledChainFeatureFlags),
     'import.meta.env.NOIR_PROVIDER_ICON_DATA_URL': JSON.stringify(providerIconDataUrl),
     'import.meta.env.NOIR_WALLET_RDNS': JSON.stringify(NOIR_WALLET_RDNS),
