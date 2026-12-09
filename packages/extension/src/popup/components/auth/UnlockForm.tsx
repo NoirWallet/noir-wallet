@@ -11,7 +11,6 @@ import { DialogFooter } from '../ui/dialog'
 import { SecureStorage } from '@/core/wallet/secure-storage'
 import { hasAttestedCredentialSession } from '@/core/wallet/credential-session-client'
 import { CREDENTIAL_SESSION_DESCRIPTOR_KEY } from '@/core/wallet/credential-session-state'
-import { BlockingWalletFailure } from '../shell/BlockingWalletFailure'
 import { zcashWalletRuntimeClient } from '@/popup/services/zcash-wallet-runtime-client'
 import { getUnlockFailureMessage } from '@/popup/services/unlock-failure-message'
 
@@ -44,7 +43,6 @@ export function UnlockForm({
   const [isLoading, setIsLoading] = useState(false)
   const [lockRemainingSeconds, setLockRemainingSeconds] = useState(0)
   const [isAccountLocked, setIsAccountLocked] = useState(false)
-  const [walletUpgradeFailed, setWalletUpgradeFailed] = useState(false)
 
   useEffect(() => {
     checkLockStatus()
@@ -131,10 +129,6 @@ export function UnlockForm({
         replace('/onboarding')
         return
       }
-      if (result.upgradeFailed) {
-        setWalletUpgradeFailed(true)
-        return
-      }
       if (result.success) {
         await rehydrateWalletStore()
         setPassword('')
@@ -207,18 +201,6 @@ export function UnlockForm({
         setIsLoading(false)
       }
     }
-  }
-
-  if (walletUpgradeFailed) {
-    return (
-      <BlockingWalletFailure
-        title="Wallet upgrade failed"
-        description="Noir Wallet could not finish upgrading this wallet. It will stay locked until the upgrade completes."
-        assurance="Your existing wallet data is still stored on this device. Noir Wallet will not open a partially upgraded wallet."
-        isRetrying={isLoading}
-        onRetry={handleUnlock}
-      />
-    )
   }
 
   return (

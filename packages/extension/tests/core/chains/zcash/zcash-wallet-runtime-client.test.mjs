@@ -195,7 +195,7 @@ test.describe('Zcash wallet Background client', () => {
     }
   })
 
-  test('distinguishes invalid passwords and startup failures from a blocking upgrade failure', async () => {
+  test('distinguishes invalid passwords from network and background operation failures', async () => {
     const originalChrome = globalThis.chrome
     globalThis.chrome = {
       runtime: {
@@ -227,7 +227,7 @@ test.describe('Zcash wallet Background client', () => {
       })
       await expect(zcashWalletRuntimeClient.unlock('correct-password')).resolves.toEqual({
         success: false,
-        upgradeFailed: true
+        failure: 'operation_failed'
       })
     } finally {
       globalThis.chrome = originalChrome

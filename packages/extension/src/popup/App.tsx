@@ -7,9 +7,7 @@ import { SecretPhraseBackupBanner } from './components/shell/SecretPhraseBackupB
 import { ModalProvider } from './provider/ModalManager'
 import { DialogProvider } from './hooks/useDialog'
 import { RouteLoadingSkeleton } from './components/common/RouteLoadingSkeleton'
-import { WalletInitializing } from './components/ui/wallet-initializing'
-import { BlockingWalletFailure } from './components/shell/BlockingWalletFailure'
-import { PageHeader } from './components/common/PageHeader'
+import { WalletInitializing, WalletStartupRetry } from './components/ui/wallet-initializing'
 import { useAppRouting } from './hooks/useAppRouting'
 import { usePersistedExtensionContextSync } from './hooks/usePersistedExtensionContextSync'
 import { useAccountDataStore, buildAccountKey } from '@/store/account-data-store'
@@ -289,7 +287,7 @@ function AppRoutes() {
 }
 
 function AppContent() {
-  const { isLoading, initializationFailure, retryInitialization } = useAppRouting()
+  const { isLoading, initializationFailure } = useAppRouting()
   const location = useLocation()
   const { navigate } = useNavigate()
   const sidePanelWindowId = useRef<number | null>(null)
@@ -380,30 +378,7 @@ function AppContent() {
     }
   }, [reloadTransactions])
 
-  if (initializationFailure) {
-    const isUpgradeFailure = initializationFailure === 'upgrade'
-
-    return (
-      <div className="page-container">
-        <PageHeader />
-        <BlockingWalletFailure
-          title={isUpgradeFailure ? 'Wallet upgrade failed' : 'Wallet startup failed'}
-          description={
-            isUpgradeFailure
-              ? 'Noir Wallet could not finish upgrading this wallet. It will stay locked until the upgrade completes.'
-              : 'Noir Wallet could not finish starting. The wallet will remain unavailable until startup succeeds.'
-          }
-          assurance={
-            isUpgradeFailure
-              ? 'Your existing wallet data is still stored on this device. Noir Wallet will not open a partially upgraded wallet.'
-              : 'Wallet data on this device has not been cleared. Retry to start Noir Wallet again.'
-          }
-          isRetrying={isLoading}
-          onRetry={() => void retryInitialization()}
-        />
-      </div>
-    )
-  }
+  if (initializationFailure) return <WalletStartupRetry />
 
   if (isLoading) {
     return <WalletInitializing />
