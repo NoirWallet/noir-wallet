@@ -59,6 +59,12 @@ import {
   type RawWalletEngine
 } from './raw-wallet-engine'
 import { bindMultichainVaultPassword } from './password-binding'
+import { createNearAttachedKeyMaterial as createAttachedKeyMaterial } from '@/infrastructure/keyring/near-attached-keys/material'
+import {
+  openNearAttachedKeyVault,
+  type NearAttachedKeyScheme
+} from '@/infrastructure/keyring/near-attached-keys/slot'
+import type { NearAttachedKeySigningMaterial } from './signing-adapter-near'
 
 const DEFAULT_MAX_PENDING_SIGNING = 64
 const DEFAULT_SIGNING_TTL_MS = 5 * 60_000
@@ -103,6 +109,7 @@ interface PendingSigning {
     | RawPeaExecutionAccount
     | RawNearMlDsaAccessKey
   readonly expiresAt: number
+  readonly releaseSession: boolean
 }
 
 function readPositiveInteger(value: number | undefined, fallback: number, maximum: number): number {
@@ -472,6 +479,15 @@ export class MultichainWorkerRuntime {
       const code = error instanceof KeyringError ? error.code : 'INTERNAL_ERROR'
       return createKeyringCommandFailure(command.commandId, code)
     }
+  }
+
+  createNearAttachedKeyMaterial(input: {
+    readonly password: string
+    readonly scheme: NearAttachedKeyScheme
+    readonly chainId: 'near:mainnet' | 'near:testnet'
+  }) {
+    if (this.disposed) throw new KeyringError('WORKER_UNAVAILABLE')
+    return createAttachedKeyMaterial(this.engine, input)
   }
 
   dispose(): void {
@@ -1033,6 +1049,9 @@ export class MultichainWorkerRuntime {
 
   private async prepareSigning(command: KeyringCommand) {
     const binding = requireCredentialBinding(command)
+    if (commandHasAttachedKey(command.payload)) {
+      return this.prepareAttachedKeySigning(command, binding)
+    }
     const session = this.requireSession(binding)
     if (this.pending.size >= this.maxPendingSigning) throw new KeyringError('CAPACITY_EXCEEDED')
     let payload: ParsedSigningPreparePayload
@@ -1245,10 +1264,134 @@ export class MultichainWorkerRuntime {
         rawRequestId: adapted.rawRequestId,
         kind: adapted.kind,
         account: adapted.account,
-        expiresAt
+        expiresAt,
+        releaseSession: false
       })
     )
     return adapted.prepared
+  }
+
+  private async prepareAttachedKeySigning(
+    command: KeyringCommand,
+    binding: Extract<KeyringCommandBinding, { kind: 'credential' }>
+  ) {
+    if (this.pending.size >= this.maxPendingSigning) throw new KeyringError('CAPACITY_EXCEEDED')
+    let payload: ParsedSigningPreparePayload
+    try {
+      payload = parseSigningPreparePayload(command.payload)
+    } catch {
+      throw new KeyringError('UNSUPPORTED_PAYLOAD')
+    }
+    if (
+      (payload.kind !== 'near-transaction' && payload.kind !== 'near-nep413-message') ||
+      payload.attachedKey === undefined
+    ) {
+      throw new KeyringError('UNSUPPORTED_PAYLOAD')
+    }
+    if (payload.accountIndex !== 0) throw new KeyringError('INVALID_COMMAND')
+    const material = payload.attachedKey
+    if (material.keyDomainId !== binding.keyDomainId) {
+      throw new KeyringError('INVALID_CREDENTIAL')
+    }
+    const signingCommandId = readSigningCommandId(this.createSigningCommandId())
+    if (this.pending.has(signingCommandId)) throw new KeyringError('SIGNING_COMMAND_CONFLICT')
+    const expiresAt = this.now() + this.signingTtlMs
+    if (!Number.isSafeInteger(expiresAt)) throw new KeyringError('INTERNAL_ERROR')
+    let session: CredentialSession | null = null
+    try {
+      session = await this.openAttachedKeySession(command, binding, material)
+      let raw: unknown
+      try {
+        if (payload.kind === 'near-transaction') {
+          raw =
+            payload.scheme === 'ml-dsa-65'
+              ? this.engine.prepareNearMlDsa65Transaction(session.rawSessionId, payload.transaction)
+              : this.engine.prepareNearTransaction(session.rawSessionId, payload.transaction)
+        } else {
+          raw =
+            payload.scheme === 'ml-dsa-65'
+              ? this.engine.prepareNearMlDsa65Message(session.rawSessionId, payload.request)
+              : this.engine.prepareNearMessage(session.rawSessionId, payload.request)
+        }
+      } catch (error) {
+        throw mapRawError(error, command.operation)
+      }
+      let adapted: AdaptedPreparedSigning
+      try {
+        adapted = await adaptPreparedSigning(
+          raw,
+          payload,
+          signingCommandId,
+          expiresAt,
+          undefined,
+          true
+        )
+      } catch {
+        this.rejectRawRequest(session.rawSessionId, raw)
+        throw new KeyringError('INVALID_RESPONSE')
+      }
+      if (isKeyringCommandExpired(command, this.now())) {
+        this.engine.rejectSigningRequest(session.rawSessionId, adapted.rawRequestId)
+        throw new KeyringError('COMMAND_TIMEOUT')
+      }
+      this.pending.set(
+        signingCommandId,
+        Object.freeze({
+          commandId: signingCommandId,
+          keyDomainId: binding.keyDomainId,
+          credentialGenerationId: binding.credentialGenerationId,
+          globalUnlockEpoch: binding.globalUnlockEpoch,
+          rawSessionId: session.rawSessionId,
+          rawRequestId: adapted.rawRequestId,
+          kind: adapted.kind,
+          account: adapted.account,
+          expiresAt,
+          releaseSession: true
+        })
+      )
+      session = null
+      return adapted.prepared
+    } finally {
+      if (session) this.releaseRawSession(session.rawSessionId)
+    }
+  }
+
+  private async openAttachedKeySession(
+    command: KeyringCommand,
+    binding: Extract<KeyringCommandBinding, { kind: 'credential' }>,
+    material: NearAttachedKeySigningMaterial
+  ): Promise<CredentialSession> {
+    let vault: Awaited<ReturnType<typeof openNearAttachedKeyVault>>
+    try {
+      vault = await openNearAttachedKeyVault({
+        keyDomainId: material.keyDomainId,
+        accountId: material.accountId,
+        attachmentId: material.attachmentId,
+        credentialGenerationId: binding.credentialGenerationId,
+        authenticatedVault: material.authenticatedVault,
+        password: material.password
+      })
+    } catch {
+      throw new KeyringError('INVALID_CREDENTIAL')
+    }
+    const vaultPassword = await bindMultichainVaultPassword(material.password)
+    const rawSession = callRaw(
+      command,
+      () => this.engine.unlock(vault, vaultPassword),
+      parseRawSessionInfo
+    )
+    if (rawSession.kind !== 'private_key' || rawSession.chainFamily !== 'near') {
+      this.releaseRawSession(rawSession.sessionId)
+      throw new KeyringError('INVALID_CREDENTIAL')
+    }
+    return Object.freeze({
+      keyDomainId: binding.keyDomainId,
+      credentialGenerationId: binding.credentialGenerationId,
+      globalUnlockEpoch: binding.globalUnlockEpoch,
+      rawSessionId: rawSession.sessionId,
+      kind: rawSession.kind,
+      chainFamily: rawSession.chainFamily
+    })
   }
 
   private confirmSigning(command: KeyringCommand) {
@@ -1263,53 +1406,57 @@ export class MultichainWorkerRuntime {
       throw new KeyringError('SIGNING_COMMAND_NOT_FOUND')
     }
     this.pending.delete(signingCommandId)
-    if (this.now() >= pending.expiresAt) {
-      this.engine.rejectSigningRequest(pending.rawSessionId, pending.rawRequestId)
-      throw new KeyringError('SIGNING_COMMAND_EXPIRED')
-    }
-    let raw: unknown
     try {
-      switch (pending.kind) {
-        case 'evm-transaction':
-        case 'pea-evm-transaction':
-          raw = this.engine.confirmEvmTransaction(pending.rawSessionId, pending.rawRequestId)
-          break
-        case 'evm-personal-message':
-        case 'pea-evm-personal-message':
-          raw = this.engine.confirmEvmPersonalMessage(pending.rawSessionId, pending.rawRequestId)
-          break
-        case 'evm-typed-data':
-        case 'pea-evm-typed-data':
-          raw = this.engine.confirmEvmTypedData(pending.rawSessionId, pending.rawRequestId)
-          break
-        case 'bitcoin-psbt':
-          raw = this.engine.confirmBitcoinPsbt(pending.rawSessionId, pending.rawRequestId)
-          break
-        case 'bitcoin-bip322-message':
-          raw = this.engine.confirmBitcoinMessage(pending.rawSessionId, pending.rawRequestId)
-          break
-        case 'solana-transaction':
-          raw = this.engine.confirmSolanaTransaction(pending.rawSessionId, pending.rawRequestId)
-          break
-        case 'solana-message':
-          raw = this.engine.confirmSolanaMessage(pending.rawSessionId, pending.rawRequestId)
-          break
-        case 'near-transaction':
-        case 'pea-near-transaction':
-          raw = this.engine.confirmNearTransaction(pending.rawSessionId, pending.rawRequestId)
-          break
-        case 'near-nep413-message':
-        case 'pea-near-message':
-          raw = this.engine.confirmNearMessage(pending.rawSessionId, pending.rawRequestId)
-          break
+      if (this.now() >= pending.expiresAt) {
+        this.engine.rejectSigningRequest(pending.rawSessionId, pending.rawRequestId)
+        throw new KeyringError('SIGNING_COMMAND_EXPIRED')
       }
-    } catch (error) {
-      throw mapRawError(error, command.operation)
-    }
-    try {
-      return adaptSignedResult(pending.kind, raw, pending.account)
-    } catch {
-      throw new KeyringError('INVALID_RESPONSE')
+      let raw: unknown
+      try {
+        switch (pending.kind) {
+          case 'evm-transaction':
+          case 'pea-evm-transaction':
+            raw = this.engine.confirmEvmTransaction(pending.rawSessionId, pending.rawRequestId)
+            break
+          case 'evm-personal-message':
+          case 'pea-evm-personal-message':
+            raw = this.engine.confirmEvmPersonalMessage(pending.rawSessionId, pending.rawRequestId)
+            break
+          case 'evm-typed-data':
+          case 'pea-evm-typed-data':
+            raw = this.engine.confirmEvmTypedData(pending.rawSessionId, pending.rawRequestId)
+            break
+          case 'bitcoin-psbt':
+            raw = this.engine.confirmBitcoinPsbt(pending.rawSessionId, pending.rawRequestId)
+            break
+          case 'bitcoin-bip322-message':
+            raw = this.engine.confirmBitcoinMessage(pending.rawSessionId, pending.rawRequestId)
+            break
+          case 'solana-transaction':
+            raw = this.engine.confirmSolanaTransaction(pending.rawSessionId, pending.rawRequestId)
+            break
+          case 'solana-message':
+            raw = this.engine.confirmSolanaMessage(pending.rawSessionId, pending.rawRequestId)
+            break
+          case 'near-transaction':
+          case 'pea-near-transaction':
+            raw = this.engine.confirmNearTransaction(pending.rawSessionId, pending.rawRequestId)
+            break
+          case 'near-nep413-message':
+          case 'pea-near-message':
+            raw = this.engine.confirmNearMessage(pending.rawSessionId, pending.rawRequestId)
+            break
+        }
+      } catch (error) {
+        throw mapRawError(error, command.operation)
+      }
+      try {
+        return adaptSignedResult(pending.kind, raw, pending.account)
+      } catch {
+        throw new KeyringError('INVALID_RESPONSE')
+      }
+    } finally {
+      this.releaseAttachedSession(pending)
     }
   }
 
@@ -1324,6 +1471,7 @@ export class MultichainWorkerRuntime {
     if (!pending || !matchesBinding(pending, binding)) return Object.freeze({ cancelled: false })
     this.pending.delete(signingCommandId)
     const cancelled = this.engine.rejectSigningRequest(pending.rawSessionId, pending.rawRequestId)
+    this.releaseAttachedSession(pending)
     return Object.freeze({ cancelled })
   }
 
@@ -1384,6 +1532,7 @@ export class MultichainWorkerRuntime {
       if (this.engine.rejectSigningRequest(pending.rawSessionId, pending.rawRequestId)) {
         cancelled += 1
       }
+      this.releaseAttachedSession(pending)
     }
     return Object.freeze({ cancelled })
   }
@@ -1421,6 +1570,7 @@ export class MultichainWorkerRuntime {
       if (now < pending.expiresAt) continue
       this.pending.delete(pending.commandId)
       this.engine.rejectSigningRequest(pending.rawSessionId, pending.rawRequestId)
+      this.releaseAttachedSession(pending)
     }
   }
 
@@ -1429,6 +1579,7 @@ export class MultichainWorkerRuntime {
       if (pending.keyDomainId !== session.keyDomainId) continue
       this.pending.delete(pending.commandId)
       this.engine.rejectSigningRequest(pending.rawSessionId, pending.rawRequestId)
+      this.releaseAttachedSession(pending)
     }
     this.engine.lock(session.rawSessionId)
     this.sessions.delete(session.keyDomainId)
@@ -1439,4 +1590,26 @@ export class MultichainWorkerRuntime {
     this.sessions.clear()
     this.engine.lockAll()
   }
+
+  private releaseAttachedSession(pending: PendingSigning): void {
+    if (!pending.releaseSession) return
+    this.releaseRawSession(pending.rawSessionId)
+  }
+
+  private releaseRawSession(rawSessionId: number): void {
+    try {
+      this.engine.lock(rawSessionId)
+    } catch {
+      // The temporary attached-key session may already have been released.
+    }
+  }
+}
+
+function commandHasAttachedKey(payload: unknown): boolean {
+  return (
+    typeof payload === 'object' &&
+    payload !== null &&
+    !Array.isArray(payload) &&
+    Object.prototype.hasOwnProperty.call(payload, 'attachedKey')
+  )
 }
