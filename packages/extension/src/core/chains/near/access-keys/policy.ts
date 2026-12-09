@@ -21,6 +21,7 @@ export function assertPersistableNearAccessKey(record: NearAccessKeyRecord): voi
   switch (record.signer.kind) {
     case 'account':
     case 'wallet-seed':
+    case 'attached-key':
       return
     case 'mnemonic-vault':
     case 'hardware':

@@ -23,15 +23,41 @@ function facts(overrides = {}) {
 }
 
 describe('NEAR message key gate', () => {
-  it('blocks an ML-DSA primary and an ML-DSA-only private key', () => {
+  it('blocks when the effective signing scheme is ML-DSA', () => {
     assert.equal(nearEd25519MessageBlocked(facts()), true)
     assert.equal(
       nearEd25519MessageBlocked(facts({ primaryScheme: null, privateKeyScheme: 'ml-dsa-65' })),
       true
     )
     assert.equal(nearEd25519MessageBlocked(facts({ primaryScheme: 'ed25519' })), false)
-    assert.equal(nearEd25519MessageBlocked(facts({ ed25519FullAccessOnChain: true })), false)
-    assert.equal(nearEd25519MessageBlocked(facts({ nearAccountId: IMPLICIT })), false)
+    assert.equal(
+      nearEd25519MessageBlocked(facts({ primaryScheme: 'ed25519', privateKeyScheme: 'ml-dsa-65' })),
+      false
+    )
+    assert.equal(
+      nearEd25519MessageBlocked(facts({ primaryScheme: 'ml-dsa-65', privateKeyScheme: 'ed25519' })),
+      true
+    )
+    assert.equal(nearEd25519MessageBlocked(facts({ ed25519FullAccessOnChain: true })), true)
+    assert.equal(nearEd25519MessageBlocked(facts({ nearAccountId: IMPLICIT })), true)
+    assert.equal(
+      nearEd25519MessageBlocked(
+        facts({
+          primaryScheme: 'ed25519',
+          nearAccountId: IMPLICIT,
+          ed25519FullAccessOnChain: true
+        })
+      ),
+      false
+    )
+    assert.equal(
+      nearEd25519MessageBlocked(facts({ primaryScheme: null, privateKeyScheme: null })),
+      false
+    )
+    assert.equal(
+      nearEd25519MessageBlocked(facts({ primaryScheme: null, privateKeyScheme: 'ed25519' })),
+      false
+    )
   })
 
   it('treats a stored ed25519 key as on chain only after it is confirmed', () => {
@@ -72,7 +98,7 @@ describe('NEAR message key gate', () => {
           primaryPublicKey: 'ml-dsa-65:key'
         })
       ),
-      false
+      true
     )
   })
 
@@ -95,13 +121,16 @@ describe('NEAR message key gate', () => {
       }),
       null
     )
-    assert.equal(chooseConfidentialOneClickViewer(named, { blocked: true, nearAccountId: NAMED }), null)
-    assert.deepEqual(
+    assert.equal(
+      chooseConfidentialOneClickViewer(named, { blocked: true, nearAccountId: NAMED }),
+      null
+    )
+    assert.equal(
       chooseConfidentialOneClickViewer(
         { chainFamily: 'near', walletAddress: IMPLICIT },
-        { blocked: true, nearAccountId: IMPLICIT }
+        { blocked: true, nearAccountId: IMPLICIT, evmViewer: choice.evmViewer }
       ),
-      { chainFamily: 'near', walletAddress: IMPLICIT }
+      null
     )
     assert.equal(
       chooseConfidentialOneClickViewer(
@@ -110,6 +139,9 @@ describe('NEAR message key gate', () => {
       ),
       null
     )
-    assert.equal(chooseConfidentialOneClickViewer(named, { blocked: false, nearAccountId: NAMED }), named)
+    assert.equal(
+      chooseConfidentialOneClickViewer(named, { blocked: false, nearAccountId: NAMED }),
+      named
+    )
   })
 })
