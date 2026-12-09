@@ -1669,11 +1669,11 @@ export interface InitOutput {
   readonly rustsecp256k1_v0_14_default_illegal_callback_fn: (a: number, b: number) => void
   readonly rustsecp256k1_v0_14_context_create: (a: number) => number
   readonly rustsecp256k1_v0_14_context_destroy: (a: number) => void
-  readonly __wasm_bindgen_func_elem_17611: (a: number, b: number, c: number, d: number) => void
-  readonly __wasm_bindgen_func_elem_17628: (a: number, b: number, c: number, d: number) => void
-  readonly __wasm_bindgen_func_elem_13467: (a: number, b: number, c: number) => void
-  readonly __wasm_bindgen_func_elem_17613: (a: number, b: number, c: number) => void
-  readonly __wasm_bindgen_func_elem_13389: (a: number, b: number) => void
+  readonly __wasm_bindgen_func_elem_17637: (a: number, b: number, c: number, d: number) => void
+  readonly __wasm_bindgen_func_elem_17654: (a: number, b: number, c: number, d: number) => void
+  readonly __wasm_bindgen_func_elem_13488: (a: number, b: number, c: number) => void
+  readonly __wasm_bindgen_func_elem_17639: (a: number, b: number, c: number) => void
+  readonly __wasm_bindgen_func_elem_13410: (a: number, b: number) => void
   readonly memory: WebAssembly.Memory
   readonly __wbindgen_export: (a: number, b: number) => number
   readonly __wbindgen_export2: (a: number, b: number, c: number, d: number) => number
