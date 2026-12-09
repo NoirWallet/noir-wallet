@@ -1,3 +1,4 @@
+import { WNEAR_NEAR_ASSET } from '@/config/intents'
 import { getZcashChainId, type ChainDefinition } from '@/core/chains/registry'
 import type { PortfolioReadModel } from '@/core/portfolio'
 import { findAssetPrice, type AssetPriceReadModel } from '@/core/prices'
@@ -56,7 +57,11 @@ export function listShieldReceiveTokens(
     ? listExternalShieldReceiveAssets(network, catalog, account.networks)
     : []
   const byProtocolId = new Map(external.map(asset => [asset.token.assetId, asset]))
-  const tokens = listDepositTokenChoices([...byProtocolId.values()].map(asset => asset.token)).map(
+  const tokens = listDepositTokenChoices(
+    [...byProtocolId.values()].map(asset =>
+      asset.token.assetId === WNEAR_NEAR_ASSET ? { ...asset.token, symbol: 'NEAR' } : asset.token
+    )
+  ).map(
     (choice): ShieldReceiveToken => ({
       id: choice.id,
       symbol: choice.token.symbol,

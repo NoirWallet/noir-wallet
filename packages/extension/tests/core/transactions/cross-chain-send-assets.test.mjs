@@ -414,10 +414,56 @@ test('cross-chain Send identifies official USDT0 contracts without trusting a ma
     contractAddress: '0x1111111111111111111111111111111111111111',
     rheaAddress: '0x1111111111111111111111111111111111111111'
   }
-  expect(getCrossChainSendTokenGroup(polygon)).toBe('protocol:usdt0')
+  const base = {
+    ...polygon,
+    assetId: '0xfde4c96c8593536e31f229ea8f37b2ada2699bb2',
+    blockchain: 'base',
+    rheaChainId: '8453',
+    tokenListChainId: 8453,
+    symbol: 'USDT',
+    contractAddress: '0xfde4c96c8593536e31f229ea8f37b2ada2699bb2',
+    rheaAddress: '0xfde4c96c8593536e31f229ea8f37b2ada2699bb2'
+  }
+  const bnb = {
+    ...polygon,
+    assetId: 'nep141:bnb-0x55d398326f99059ff775485246999027b3197955.omdep.near',
+    blockchain: 'bsc',
+    rheaChainId: '56',
+    tokenListChainId: 56,
+    decimals: 18,
+    contractAddress: '0x55d398326f99059ff775485246999027b3197955',
+    rheaAddress: '0x55d398326f99059ff775485246999027b3197955'
+  }
+  const near = {
+    ...polygon,
+    assetId: 'nep141:usdt.tether-token.near',
+    blockchain: 'near',
+    rheaChainId: 'near',
+    tokenListChainId: 900001,
+    contractAddress: 'usdt.tether-token.near',
+    rheaAddress: 'usdt.tether-token.near'
+  }
+  const nearChains = { ...enabledChains, near: true }
+  expect(getCrossChainSendTokenGroup(polygon)).toBe('protocol:usdt')
+  expect(getCrossChainSendTokenGroup(base)).toBe('protocol:usdt')
+  expect(getCrossChainSendTokenGroup(bnb)).toBe('protocol:usdt')
+  expect(getCrossChainSendWalletAssetId(near)).toBe(
+    'near:mainnet/nep141:usdt.tether-token.near'
+  )
+  expect(getCrossChainSendTokenGroup(near)).toBe('protocol:usdt')
   expect(isCrossChainSendDestination(polygon, ethereum, enabledChains)).toBe(true)
   expect(isCrossChainSendDestination(polygon, arbitrum, enabledChains)).toBe(true)
+  expect(isCrossChainSendDestination(polygon, base, enabledChains)).toBe(true)
+  expect(isCrossChainSendDestination(polygon, bnb, enabledChains)).toBe(true)
+  expect(isCrossChainSendDestination(polygon, near, enabledChains)).toBe(false)
+  expect(isCrossChainSendDestination(polygon, near, nearChains)).toBe(true)
+  expect(isCrossChainSendDestination(near, base, nearChains)).toBe(true)
+  expect(isCrossChainSendDestination(near, bnb, nearChains)).toBe(true)
   expect(isCrossChainSendDestination(polygon, counterfeit, enabledChains)).toBe(false)
+  expect(isCrossChainSendRecipientValid(near, 'alice.near')).toBe(true)
+  expect(isCrossChainSendRecipientValid(near, 'a'.repeat(64))).toBe(true)
+  expect(isCrossChainSendRecipientValid(near, 'Not an account')).toBe(false)
+  expect(isCrossChainSendRecipientValid(polygon, 'alice.near')).toBe(false)
   expect(
     resolveCrossChainSendDestinationSupport({
       sourceAssetId: getCrossChainSendWalletAssetId(polygon),
@@ -431,8 +477,136 @@ test('cross-chain Send identifies official USDT0 contracts without trusting a ma
     resolveCrossChainSendDestinationSupport({
       sourceAssetId: getCrossChainSendWalletAssetId(polygon),
       destinationChainId: 'eip155:8453'
+    })
+  ).toEqual({
+    status: 'available',
+    destinationAssetId: 'eip155:8453/erc20:0xfde4c96c8593536e31f229ea8f37b2ada2699bb2'
+  })
+  expect(
+    resolveCrossChainSendDestinationSupport({
+      sourceAssetId: getCrossChainSendWalletAssetId(polygon),
+      destinationChainId: 'eip155:56'
+    })
+  ).toEqual({
+    status: 'available',
+    destinationAssetId: 'eip155:56/erc20:0x55d398326f99059ff775485246999027b3197955'
+  })
+  expect(
+    resolveCrossChainSendDestinationSupport({
+      sourceAssetId: getCrossChainSendWalletAssetId(near),
+      destinationChainId: 'eip155:8453',
+      capabilities: nearChains
+    })
+  ).toEqual({
+    status: 'available',
+    destinationAssetId: 'eip155:8453/erc20:0xfde4c96c8593536e31f229ea8f37b2ada2699bb2'
+  })
+  expect(
+    resolveCrossChainSendDestinationSupport({
+      sourceAssetId: getCrossChainSendWalletAssetId(polygon),
+      destinationChainId: 'near:mainnet',
+      capabilities: nearChains
+    })
+  ).toEqual({
+    status: 'available',
+    destinationAssetId: 'near:mainnet/nep141:usdt.tether-token.near'
+  })
+  expect(
+    resolveCrossChainSendDestinationSupport({
+      sourceAssetId: getCrossChainSendWalletAssetId(polygon),
+      destinationChainId: 'near:mainnet'
     }).status
   ).toBe('unavailable')
+  const lookalike = {
+    ...base,
+    assetId: 'nep141:base-0x1111111111111111111111111111111111111111.omft.near',
+    contractAddress: '0x1111111111111111111111111111111111111111',
+    rheaAddress: '0x1111111111111111111111111111111111111111'
+  }
+  expect(isCrossChainSendDestination(counterfeit, lookalike, enabledChains)).toBe(false)
+  expect(
+    resolveCrossChainSendDestinationSupport({
+      sourceAssetId: getCrossChainSendWalletAssetId(counterfeit),
+      sourceToken: counterfeit,
+      destinationChainId: 'eip155:8453',
+      sourceCatalog: { tokens: [counterfeit], failedChainIds: [] },
+      destinationCatalog: { tokens: [lookalike], failedChainIds: [] }
+    }).status
+  ).toBe('unavailable')
+})
+
+test('cross-chain Send treats native NEAR and the BNB NEAR contract as one asset', () => {
+  const nearNative = {
+    ...eth,
+    assetId: 'nep141:wrap.near',
+    blockchain: 'near',
+    rheaChainId: 'near',
+    tokenListChainId: 900001,
+    symbol: 'NEAR',
+    decimals: 24,
+    isNative: true,
+    contractAddress: null,
+    rheaAddress: 'near'
+  }
+  const bnbNearContract = '0x1fa4a73a3f0133f0025378af00236f3abdee5d63'
+  const bnbNear = {
+    ...eth,
+    assetId: `nep141:bnb-${bnbNearContract}.omdep.near`,
+    blockchain: 'bsc',
+    rheaChainId: '56',
+    tokenListChainId: 56,
+    symbol: 'NEAR',
+    decimals: 18,
+    isNative: false,
+    contractAddress: bnbNearContract,
+    rheaAddress: bnbNearContract
+  }
+  const bnbNative = {
+    ...bnbNear,
+    assetId: 'nep141:bnb.omdep.near',
+    symbol: 'BNB',
+    decimals: 18,
+    isNative: true,
+    contractAddress: null,
+    rheaAddress: '0x0000000000000000000000000000000000000000'
+  }
+  const lookalike = {
+    ...bnbNear,
+    assetId: 'nep141:bnb-0x1111111111111111111111111111111111111111.omdep.near',
+    contractAddress: '0x1111111111111111111111111111111111111111',
+    rheaAddress: '0x1111111111111111111111111111111111111111'
+  }
+  const nearChains = { ...enabledChains, near: true }
+  const bnbNearAssetId = `eip155:56/erc20:${bnbNearContract}`
+  expect(getCrossChainSendWalletAssetId(nearNative)).toBe('near:mainnet/slip44:397')
+  expect(getCrossChainSendTokenGroup(nearNative)).toBe(MARKET_ASSETS.near)
+  expect(getCrossChainSendTokenGroup(bnbNear)).toBe(MARKET_ASSETS.near)
+  expect(getCrossChainSendTokenGroup(bnbNative)).toBe(MARKET_ASSETS.bnb)
+  expect(getCrossChainSendTokenGroup(lookalike)).not.toBe(MARKET_ASSETS.near)
+  expect(getCrossChainSendDestinationAssetId('near:mainnet', MARKET_ASSETS.near)).toBe(
+    'near:mainnet/slip44:397'
+  )
+  expect(getCrossChainSendDestinationAssetId('eip155:56', MARKET_ASSETS.near)).toBe(bnbNearAssetId)
+  expect(isCrossChainSendDestination(nearNative, bnbNear, nearChains)).toBe(true)
+  expect(isCrossChainSendDestination(bnbNear, nearNative, nearChains)).toBe(true)
+  expect(isCrossChainSendDestination(nearNative, bnbNative, nearChains)).toBe(false)
+  expect(isCrossChainSendDestination(nearNative, lookalike, nearChains)).toBe(false)
+  expect(
+    resolveCrossChainSendDestinationSupport({
+      sourceAssetId: 'near:mainnet/slip44:397',
+      destinationChainId: 'eip155:56',
+      capabilities: nearChains
+    })
+  ).toEqual({ status: 'available', destinationAssetId: bnbNearAssetId })
+  expect(
+    resolveCrossChainSendDestinationSupport({
+      sourceAssetId: bnbNearAssetId,
+      destinationChainId: 'near:mainnet',
+      capabilities: nearChains
+    })
+  ).toEqual({ status: 'available', destinationAssetId: 'near:mainnet/slip44:397' })
+  expect(isCrossChainSendRecipientValid(bnbNear, `0x${'ab'.repeat(20)}`)).toBe(true)
+  expect(isCrossChainSendRecipientValid(bnbNear, 'alice.near')).toBe(false)
 })
 
 test('cross-chain Send resolves verified native and provider identities without matching symbols', () => {

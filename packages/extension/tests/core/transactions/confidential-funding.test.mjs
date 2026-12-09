@@ -310,6 +310,69 @@ test('resolves the selected deposit token only on the explicitly selected networ
   expect(depositTokenForNetwork(collidingTokens, 'symbol:usdc', base)).toBeNull()
 })
 
+test('Shield Receive groups wrapped NEAR with BNB NEAR and drops unsupported networks', t => {
+  const previousFlags = globalThis.__ENABLED_CHAIN_FEATURE_FLAGS__
+  t.after(() => {
+    globalThis.__ENABLED_CHAIN_FEATURE_FLAGS__ = previousFlags
+  })
+  globalThis.__ENABLED_CHAIN_FEATURE_FLAGS__ = ['chain.near', 'chain.evm']
+  const network = 'mainnet'
+  const registry = createInitialProductChainRegistry(network)
+  const refundAddress = '0x2222222222222222222222222222222222222222'
+  const account = {
+    walletSource: { kind: 'software' },
+    networks: ['eip155:56', 'near:mainnet'].map(chainId => ({
+      chain: registry.get(chainId),
+      privateExecutionAddress: chainId.startsWith('eip155:') ? refundAddress : undefined,
+      addresses: [{ value: refundAddress, privacy: 'transparent', preferredForReceive: true }]
+    }))
+  }
+  const wrap = {
+    assetId: 'nep141:wrap.near',
+    blockchain: 'near',
+    contractAddress: 'wrap.near',
+    decimals: 24,
+    symbol: 'wNEAR'
+  }
+  const bnbNear = {
+    assetId: 'nep141:bnb-0x1fa4a73a3f0133f0025378af00236f3abdee5d63.omdep.near',
+    blockchain: 'bsc',
+    contractAddress: '0x1fa4a73a3f0133f0025378af00236f3abdee5d63',
+    decimals: 18,
+    symbol: 'NEAR'
+  }
+  const deprecated = {
+    ...bnbNear,
+    assetId: 'nep245:v2_1.omni.hot.tg:56_SZzgw3HSudhZcTwPWUTi2RJB19t',
+    symbol: 'NEAR(DEPRECATED)'
+  }
+  const solNear = { ...wrap, assetId: 'nep141:sol-wnear', blockchain: 'sol', symbol: 'wNEAR' }
+  const hyperNear = {
+    ...wrap,
+    assetId: 'nep141:hypercore-wnear',
+    blockchain: 'hypercore',
+    symbol: 'wNEAR'
+  }
+  const catalog = [wrap, bnbNear, deprecated, solNear, hyperNear]
+  const tokens = listShieldReceiveTokens(network, account, catalog)
+  const near = tokens.find(token => token.symbol === 'NEAR')
+  expect(near.routes.map(route => route.chain.id).sort()).toEqual(['eip155:56', 'near:mainnet'])
+  expect(
+    near.routes.map(route => (route.provider === 'near-confidential' ? route.asset.token : null))
+  ).toEqual([
+    expect.objectContaining({ assetId: wrap.assetId, decimals: 24, symbol: 'wNEAR' }),
+    expect.objectContaining({ assetId: bnbNear.assetId, decimals: 18, symbol: 'NEAR' })
+  ])
+  expect(near.routes.some(route => route.chain.id === 'solana:mainnet')).toBe(false)
+  expect(depositTokenForNetwork(catalog, 'symbol:near', registry.get('near:mainnet'))).toBeNull()
+  expect(depositTokenForNetwork(catalog, 'symbol:wnear', registry.get('near:mainnet'))?.assetId).toBe(
+    wrap.assetId
+  )
+  expect(depositTokenForNetwork(catalog, 'symbol:near', registry.get('eip155:56'))?.assetId).toBe(
+    bnbNear.assetId
+  )
+})
+
 test('Shield Receive defaults ZEC to Native, requires an explicit multichain choice and binds a holding to its route', t => {
   const previousFlags = globalThis.__ENABLED_CHAIN_FEATURE_FLAGS__
   t.after(() => {

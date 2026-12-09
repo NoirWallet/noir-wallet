@@ -22,7 +22,8 @@ const flagsWithoutNear = flags.filter(flag => flag !== NEAR_CHAIN_FEATURE_FLAG)
 const ethereum = chain('eip155:1', 'evm', 'Ethereum')
 const base = chain('eip155:8453', 'evm', 'Base')
 const solana = chain('solana:mainnet', 'solana', 'Solana')
-const near = chain('near:testnet', 'near', 'NEAR Testnet')
+const near = chain('near:mainnet', 'near', 'NEAR')
+const nearTestnet = chain('near:testnet', 'near', 'NEAR Testnet')
 const zcash = { chainId: 'zcash:mainnet', name: 'Zcash', icon: 'zcash' }
 
 function chain(id, family, displayName, transactionAvailable = true) {
@@ -34,23 +35,34 @@ function option(networks, chainId) {
 }
 
 describe('public Send network switching', () => {
-  it('offers NEAR as a chain switch from EVM and keeps bridge networks cross-chain', () => {
+  it('offers NEAR as a same-asset destination from EVM and keeps Zcash as a chain switch', () => {
     const networks = buildPublicSendDestinationNetworks({
       source: ethereum,
-      accountChains: [ethereum, base, solana, near],
+      accountChains: [ethereum, base, solana, near, nearTestnet],
       crossChainChains: [base, solana, near],
       zcash,
       enabledFlags: flags
     })
 
-    assert.equal(option(networks, near.id)?.switchesAsset, true)
-    assert.equal(option(networks, near.id)?.chainId, 'near:testnet')
+    assert.equal(option(networks, near.id)?.switchesAsset, false)
+    assert.equal(option(networks, near.id)?.chainId, 'near:mainnet')
+    assert.equal(option(networks, nearTestnet.id)?.switchesAsset, true)
     assert.equal(option(networks, base.id)?.switchesAsset, false)
     assert.equal(option(networks, solana.id)?.switchesAsset, false)
     assert.equal(option(networks, zcash.chainId)?.switchesAsset, true)
     assert.equal(
       resolvePublicSendNetworkAction({
         destinationChainId: near.id,
+        sourceChainId: ethereum.id,
+        options: networks,
+        zcashChainId: zcash.chainId,
+        crossChainChainIds: [base.id, solana.id, near.id]
+      }),
+      'cross-chain'
+    )
+    assert.equal(
+      resolvePublicSendNetworkAction({
+        destinationChainId: nearTestnet.id,
         sourceChainId: ethereum.id,
         options: networks,
         zcashChainId: zcash.chainId,
@@ -80,27 +92,46 @@ describe('public Send network switching', () => {
     )
   })
 
-  it('switches away from NEAR without starting a cross-chain send', () => {
+  it('starts a cross-chain send from NEAR and keeps same-chain NEAR direct', () => {
     const networks = buildPublicSendDestinationNetworks({
       source: near,
-      accountChains: [ethereum, solana, near],
-      crossChainChains: [ethereum, solana],
+      accountChains: [ethereum, base, solana, near],
+      crossChainChains: [ethereum, base, solana],
       zcash,
       enabledFlags: flags
     })
 
     assert.equal(option(networks, near.id)?.switchesAsset, false)
-    assert.equal(option(networks, ethereum.id)?.switchesAsset, true)
-    assert.equal(option(networks, solana.id)?.switchesAsset, true)
+    assert.equal(option(networks, ethereum.id)?.switchesAsset, false)
+    assert.equal(option(networks, base.id)?.switchesAsset, false)
+    assert.equal(option(networks, solana.id)?.switchesAsset, false)
     assert.equal(option(networks, zcash.chainId)?.switchesAsset, true)
     assert.equal(networks.length > 1, true)
     assert.equal(
       resolvePublicSendNetworkAction({
-        destinationChainId: ethereum.id,
+        destinationChainId: base.id,
         sourceChainId: near.id,
         options: networks,
         zcashChainId: zcash.chainId,
-        crossChainChainIds: [ethereum.id, solana.id]
+        crossChainChainIds: [ethereum.id, base.id, solana.id]
+      }),
+      'cross-chain'
+    )
+    const directOnly = buildPublicSendDestinationNetworks({
+      source: near,
+      accountChains: [ethereum, solana, near],
+      crossChainChains: [],
+      zcash,
+      enabledFlags: flags
+    })
+    assert.equal(option(directOnly, ethereum.id)?.switchesAsset, true)
+    assert.equal(
+      resolvePublicSendNetworkAction({
+        destinationChainId: ethereum.id,
+        sourceChainId: near.id,
+        options: directOnly,
+        zcashChainId: zcash.chainId,
+        crossChainChainIds: []
       }),
       'native'
     )

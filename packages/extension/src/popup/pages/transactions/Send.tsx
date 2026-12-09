@@ -72,6 +72,7 @@ import { isPortfolioModelForScope } from '@/core/portfolio/recovery'
 import { parsePublicPrivateEvmSendDraft } from '@/popup/services/evm-send-validation'
 import { resolveEffectiveActiveAccountIdentity } from '@/popup/lib/effective-active-account'
 import {
+  createCrossChainSendCapabilities,
   getCrossChainSendAssetGroup,
   getCrossChainSendDestinationCandidates,
   getCrossChainSendDestinationAssetId,
@@ -94,10 +95,6 @@ import {
   type ShieldTokenPickerItem
 } from '@/popup/services/shield-transfer'
 import { homeActivityPath } from '@/popup/services/home-navigation'
-import {
-  resolveEvmFeatureRuntimePolicy,
-  resolveSolanaFeatureRuntimePolicy
-} from '@/core/chains/feature-runtime-policy'
 
 type SendSubmission =
   | Readonly<{ family: 'evm'; value: EvmTransferSubmission }>
@@ -122,10 +119,9 @@ interface SendDomainSession {
   zcashInitialFundingSource: FundingSource
 }
 
-const crossChainCapabilities = Object.freeze({
-  evm: resolveEvmFeatureRuntimePolicy(__ENABLED_CHAIN_FEATURE_FLAGS__).newOperationsEnabled,
-  solana: resolveSolanaFeatureRuntimePolicy(__ENABLED_CHAIN_FEATURE_FLAGS__).newOperationsEnabled
-})
+const crossChainCapabilities = Object.freeze(
+  createCrossChainSendCapabilities(__ENABLED_CHAIN_FEATURE_FLAGS__)
+)
 
 function availableUsdPrice(
   asset: PortfolioReadModel['assets'][number],
@@ -988,6 +984,7 @@ function SendAssetFlow() {
   const supportsCrossChainDestination = Boolean(
     selection &&
     (selection.chain.chain.family === 'evm' ||
+      (selection.chain.chain.family === 'near' && crossChainCapabilities.near) ||
       (selection.chain.chain.family === 'solana' &&
         crossChainCapabilities.solana &&
         getCrossChainSendAssetGroup(selection.asset.asset) === MARKET_ASSETS.usdc))
@@ -1097,8 +1094,15 @@ function SendAssetFlow() {
       capabilities: crossChainCapabilities
     })
     if (availability.status === 'unavailable') return
+    const destinationChain = storageV2Account?.networks.find(
+      network => network.chain.id === destinationChainId
+    )
     startCrossChainSend({
       ...draft,
+      recipient:
+        destinationChain && destinationChain.chain.family !== selection.chain.chain.family
+          ? ''
+          : draft.recipient,
       sourceAssetId,
       destinationChainId,
       destinationAssetId: availability.destinationAssetId ?? null
@@ -1217,7 +1221,8 @@ function SendAssetFlow() {
     const enabledDescriptor = (descriptor: typeof destinationDescriptor) =>
       descriptor &&
       ((descriptor.walletFamily === 'evm' && crossChainCapabilities.evm) ||
-        (descriptor.walletFamily === 'solana' && crossChainCapabilities.solana))
+        (descriptor.walletFamily === 'solana' && crossChainCapabilities.solana) ||
+        (descriptor.walletFamily === 'near' && crossChainCapabilities.near))
     const validDestinationChain =
       currentNetwork === 'mainnet' &&
       asset &&
@@ -1498,8 +1503,8 @@ function SendAssetFlow() {
       <CrossChainSendAdapter
         draft={activeCrossChainSend.draft}
         originPath={originPath}
-        localDestinations={[
-          ...(zcashNetworkOption
+        localDestinations={
+          zcashNetworkOption
             ? [
                 {
                   option: {
@@ -1510,24 +1515,8 @@ function SendAssetFlow() {
                   onSelect: openPublicZcash
                 }
               ]
-            : []),
-          ...accountSendChains.flatMap(chain =>
-            chain.family === 'near' &&
-            chain.transactionAvailable &&
-            isSelectableChainFamily('near', __ENABLED_CHAIN_FEATURE_FLAGS__)
-              ? [
-                  {
-                    option: {
-                      id: chain.id,
-                      name: chain.displayName,
-                      icon: resolveChainIconAlias(chain.family, chain.displayName, chain.id)
-                    },
-                    onSelect: () => selectNativePublicNetwork(chain.id)
-                  }
-                ]
-              : []
-          )
-        ]}
+            : []
+        }
         onBack={returnToEntry}
         onReturn={(draft, action) => {
           setCrossChainSession(null)

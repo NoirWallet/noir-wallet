@@ -52,10 +52,6 @@ import {
   getInitialProductChainDefinitions
 } from '@/core/chains/registry'
 import { NEAR_MAINNET_CHAIN_ID } from '@/core/chains/near/near-portfolio-assets'
-import {
-  resolveEvmFeatureRuntimePolicy,
-  resolveSolanaFeatureRuntimePolicy
-} from '@/core/chains/feature-runtime-policy'
 import { marginalFeeForTier, staticFeeFallbackZats } from '@/core/zcash/fee-policy'
 import { selectSwapFeeEstimate } from '@/lib/swap-fee'
 import { isZecToken, type SwapToken } from '@/core/services/intents-api'
@@ -132,6 +128,7 @@ import { calculateSwapPriceImpact, formatSwapReviewFiat } from '@/popup/services
 import { useSwapState } from '../../hooks/useSwapState'
 import {
   buildCrossChainSendNetworkOptions,
+  createCrossChainSendCapabilities,
   getCrossChainSendRouteCost,
   getCrossChainSendDestinationCandidates,
   getCrossChainSendTokenGroup,
@@ -342,10 +339,9 @@ import {
 } from '@/core/wallet/funding-balance'
 
 type SwapViewStep = 'input' | 'review' | 'approval-pending'
-const CROSS_CHAIN_SEND_CAPABILITIES = Object.freeze({
-  evm: resolveEvmFeatureRuntimePolicy(__ENABLED_CHAIN_FEATURE_FLAGS__).newOperationsEnabled,
-  solana: resolveSolanaFeatureRuntimePolicy(__ENABLED_CHAIN_FEATURE_FLAGS__).newOperationsEnabled
-})
+const CROSS_CHAIN_SEND_CAPABILITIES = Object.freeze(
+  createCrossChainSendCapabilities(__ENABLED_CHAIN_FEATURE_FLAGS__)
+)
 
 type PendingRheaEvmAfterApproval = Readonly<{
   readonly approval: Readonly<{
