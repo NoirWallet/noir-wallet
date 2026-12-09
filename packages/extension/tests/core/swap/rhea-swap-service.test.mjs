@@ -14,6 +14,7 @@ import { getZcashChainId } from '../../../src/core/chains/registry/index.ts'
 import { parseTrustedExtensionRuntimeMessage } from '../../../src/lib/runtime-message-security.ts'
 import { readRheaDestinationHash } from '../../../src/core/services/rhea-swap/rhea-order-status.ts'
 import { parseRheaSwapReviewView } from '../../../src/core/services/rhea-swap/rhea-swap-runtime.ts'
+import { EvmRpcError } from '../../../src/infrastructure/chains/evm/evm-rpc-client.ts'
 import {
   MemoryRheaSwapQuoteSessionStore,
   RheaSwapService
@@ -1924,7 +1925,7 @@ test('Solana v1 payloads are rejected before a signing plan is returned', async 
   }
 })
 
-test('EVM plan accepts only an exact ERC-20 approval followed by its bound swap transaction', async () => {
+async function createEvmPlanFixture(chainId = 1) {
   const sessions = new MemoryRheaSwapQuoteSessionStore()
   const sender = '0x52908400098527886E0F7030069857D2E4169EE7'
   const token = '0xaabbccddaabbccddaabbccddaabbccddaabbccdd'
@@ -1933,7 +1934,7 @@ test('EVM plan accepts only an exact ERC-20 approval followed by its bound swap 
   const amount = 1_000_000n
   const approvalData = `0x095ea7b3${spender.slice(2).padStart(64, '0')}${amount.toString(16).padStart(64, '0')}`
   const request = {
-    fromChain: '1',
+    fromChain: String(chainId),
     toChain: 'near',
     tokenIn: token,
     tokenOut: 'wrap.near',
@@ -1954,7 +1955,7 @@ test('EVM plan accepts only an exact ERC-20 approval followed by its bound swap 
     isCrossChain: true,
     chainType: 'evm',
     router: 'odos',
-    fromChain: '1',
+    fromChain: request.fromChain,
     toChain: 'near',
     tokenIn: { address: `0x${token.slice(2).toUpperCase()}`, symbol: 'USDC', decimals: 6 },
     tokenOut: { address: 'wrap.near', symbol: 'NEAR', decimals: 24 },
@@ -1962,26 +1963,26 @@ test('EVM plan accepts only an exact ERC-20 approval followed by its bound swap 
     estimatedOut: request.expectedOut,
     minAmountOut: request.minAmountOut,
     tx: {
-      chainId: 1,
+      chainId,
       from: sender,
       to: router,
       data: '0x1234',
       value: '0',
-      gasLimit: '1000000',
+      gasLimit: '2500000',
       gasPrice: 'unavailable'
     },
     approve: {
       spender,
-      tx: { chainId: 1, from: sender, to: token, data: approvalData, value: '0' }
+      tx: { chainId, from: sender, to: token, data: approvalData, value: '0' }
     }
   }
   await sessions.put({
     schemaVersion: 1,
     quoteHandle: 'rhea-quote:evm',
     request: {
-      fromChain: '1',
+      fromChain: request.fromChain,
       toChain: 'near',
-      tokenIn: { chain: '1', address: token },
+      tokenIn: { chain: request.fromChain, address: token },
       tokenOut: { chain: 'near', address: 'wrap.near' },
       amountIn: amount.toString(),
       slippageBps: 50,
@@ -2009,6 +2010,39 @@ test('EVM plan accepts only an exact ERC-20 approval followed by its bound swap 
     build: { executionId: 'execution-evm', request, raw }
   })
   const service = new RheaSwapService({}, sessions, { now: () => 2_000 })
+  return { sessions, service, sender, token, spender, router, amount, approvalData, request, raw }
+}
+
+test('EVM plan reserves a wallet gas ceiling on BNB Chain when sequential simulation is unavailable', async () => {
+  const { service } = await createEvmPlanFixture(56)
+  const quoteHandle = 'rhea-quote:evm'
+  const executionId = 'execution-evm'
+  await expect(
+    service.estimateEvmTransactionPlan(quoteHandle, executionId, async () => null)
+  ).resolves.not.toHaveProperty('walletGasLimit')
+  await expect(
+    service.estimateEvmTransactionPlan(quoteHandle, executionId, async () => {
+      throw new EvmRpcError('rpc-error', 'Simulation reverted', { code: 3, message: 'reverted' })
+    })
+  ).resolves.not.toHaveProperty('walletGasLimit')
+  await expect(
+    service.estimateEvmTransactionPlan(quoteHandle, executionId, async () => {
+      throw new EvmRpcError(
+        'rpc-error',
+        'Method not found',
+        { code: -32601, message: 'Method not found' },
+        'eth_simulateV1'
+      )
+    })
+  ).resolves.toMatchObject({ walletGasLimit: '1000000' })
+  await expect(service.readEvmTransactionPlan(quoteHandle)).resolves.toMatchObject({
+    walletGasLimit: '1000000'
+  })
+})
+
+test('EVM plan accepts only an exact ERC-20 approval followed by its bound swap transaction', async () => {
+  const { sessions, service, sender, token, spender, router, amount, approvalData, request, raw } =
+    await createEvmPlanFixture()
   expect(() =>
     normalizeBuild(
       {

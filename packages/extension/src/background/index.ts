@@ -4649,13 +4649,11 @@ const handleRuntimeMessage: Parameters<typeof chrome.runtime.onMessage.addListen
                                 data,
                                 valueRaw: value
                               })
-                              return rpc
-                                .estimateGasAfterCall(
-                                  toCall(approval.transaction),
-                                  toCall(transaction),
-                                  AbortSignal.timeout(5_000)
-                                )
-                                .catch(() => null)
+                              return rpc.estimateGasAfterCall(
+                                toCall(approval.transaction),
+                                toCall(transaction),
+                                AbortSignal.timeout(5_000)
+                              )
                             }
                           )
                         : rheaSwapService.readEvmTransactionPlan(quoteHandle),

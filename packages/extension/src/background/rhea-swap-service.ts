@@ -44,9 +44,25 @@ import {
   getRheaSwapQuoteDeadline,
   isRheaSwapQuoteFresh
 } from '@/core/services/rhea-swap/rhea-swap-quote-validity'
+import { EvmRpcError } from '@/infrastructure/chains/evm/evm-rpc-client'
 import { DedupPromise, SerialTaskQueue } from '@/lib/async-utils'
 
 const MAXIMUM_SESSION_RECORDS = 16
+const BNB_SWAP_REVIEW_GAS_LIMIT = '1000000'
+
+function getSwapReviewGasFallback(chainId: number, error: unknown): string | null {
+  if (chainId !== 56 || !(error instanceof EvmRpcError)) return null
+  if (
+    error.code === 'network-unavailable' ||
+    error.code === 'rate-limited' ||
+    error.code === 'timeout' ||
+    error.code === 'cancelled' ||
+    (error.rpcMethod === 'eth_simulateV1' && error.rpcCode === -32601)
+  ) {
+    return BNB_SWAP_REVIEW_GAS_LIMIT
+  }
+  return null
+}
 
 function mergeCatalogTokens(tokens: readonly RheaSwapToken[]): readonly RheaSwapToken[] {
   const unique = new Map<string, RheaSwapToken>()
@@ -470,7 +486,9 @@ export class RheaSwapService {
       if (!plan.approval || plan.transaction.value !== '0' || plan.walletGasLimit !== undefined) {
         return plan
       }
-      const gasLimit = await estimate(plan, record.build.request.sender)
+      const gasLimit = await estimate(plan, record.build.request.sender).catch(error =>
+        getSwapReviewGasFallback(plan.transaction.chainId, error)
+      )
       if (gasLimit === null) return plan
       const updated = { ...record, build: { ...record.build, walletGasLimit: gasLimit } }
       const updatedPlan = this.toEvmTransactionPlan(updated)
