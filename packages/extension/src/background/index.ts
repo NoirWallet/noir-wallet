@@ -1183,6 +1183,9 @@ async function dispatchDAppChainRequest(
   expectedChainId?: string
 ): Promise<unknown> {
   if (chainId === 'evm') {
+    const isConnect =
+      request.method === 'eth_requestAccounts' || request.method === 'wallet_requestPermissions'
+    const previousChainId = isConnect ? (await evmDAppOrigins.get(origin)).getCaip2ChainId() : null
     const result = await evmDAppOrigins.request(
       {
         method: request.method as EvmDAppRuntimeMethod,
@@ -1200,23 +1203,8 @@ async function dispatchDAppChainRequest(
         await assertCaip25MethodPermission(chainId, request.method, origin, activeChainId)
       }
     )
-    if (
-      request.method === 'eth_requestAccounts' ||
-      request.method === 'wallet_requestPermissions'
-    ) {
-      const evm = await evmDAppOrigins.get(origin)
-      if (!(await dappManager.getEvmNetworkState(origin))) {
-        await dappManager.setEvmActiveChain(origin, evm.getCaip2ChainId(), {
-          approve: true,
-          expectedActiveChainId: null
-        })
-      }
-    }
-    if (
-      request.method === 'eth_requestAccounts' ||
-      request.method === 'wallet_requestPermissions' ||
-      request.method === 'wallet_revokePermissions'
-    ) {
+    if (previousChainId !== null) await notifyEvmSiteChainChanged(origin, previousChainId)
+    if (isConnect || request.method === 'wallet_revokePermissions') {
       await multichainSessionDAppHandler?.notifySessionChanged(origin)
     }
     if (request.method === 'wallet_revokePermissions') evmDAppOrigins.invalidate(origin)
@@ -1686,6 +1674,12 @@ async function reloadMultichainRuntime(
   evmDAppOrigins = new EvmDAppOriginRuntime({
     readChainId: async origin =>
       (await dappManager.getEvmNetworkState(origin))?.activeChainId ?? activeEvm.chainId,
+    readReconnectChainId: async origin => {
+      const preferred = await dappManager.getEvmReconnectChainId(origin)
+      if (!preferred || !catalog.some(network => network.chainId === preferred)) return undefined
+      const active = await accountNetworksCoordinator.readActiveAccount()
+      return active?.chainIds.includes(preferred) ? preferred : undefined
+    },
     createHandler: chainId => {
       const network = catalog.find(item => item.chainId === chainId)
       if (!network)

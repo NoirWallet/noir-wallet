@@ -61,12 +61,33 @@ test('EVM network consent is origin-scoped, persistent, and cleared by EVM revoc
     approvedChainIds: ['eip155:1', 'eip155:56']
   })
   assert.equal(await reloaded.getEvmNetworkState(otherOrigin), null)
+  await reloaded.setEvmActiveChain(origin, 'eip155:56', { approve: false })
   await reloaded.removeEvmAuthorization(origin)
-  assert.equal(await new DAppManager(storage).getEvmNetworkState(origin), null)
+  const disconnected = new DAppManager(storage)
+  assert.equal(await disconnected.getEvmNetworkState(origin), null)
+  assert.equal(await disconnected.getChainAuthorization(origin, 'eip155:56'), null)
+  assert.equal(await disconnected.getEvmReconnectChainId(origin), 'eip155:56')
+  assert.equal(await disconnected.getEvmReconnectChainId(otherOrigin), undefined)
   await assert.rejects(
     reloaded.setEvmActiveChain(origin, 'eip155:56', { approve: false }),
     /network permission/
   )
+  await disconnected.setEvmAuthorizedAccounts(
+    origin,
+    {},
+    [account],
+    account,
+    await disconnected.getAuthorizationRevision(origin),
+    'eip155:56'
+  )
+  assert.deepEqual(await disconnected.getEvmNetworkState(origin), {
+    activeChainId: 'eip155:56',
+    approvedChainIds: ['eip155:56']
+  })
+  assert.equal(await disconnected.getEvmReconnectChainId(origin), undefined)
+  await disconnected.removeEvmAuthorization(origin)
+  await disconnected.removeChainAuthorizations(['eip155:56'])
+  assert.equal(await disconnected.getEvmReconnectChainId(origin), undefined)
 })
 
 test('a stale EVM network approval cannot survive revoke and reconnect', async () => {
