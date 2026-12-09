@@ -2,8 +2,8 @@
   "schemaVersion": 2,
   "engine": "multichain",
   "packageVersion": "0.1.0",
-  "abiVersion": "wallet-engine-197c7c2-v1",
-  "sourceCommit": "197c7c25c81bec4fdee3c62d362f285648b9a075",
+  "abiVersion": "wallet-engine-3910be7-v1",
+  "sourceCommit": "3910be7ad0a80a135e278d312cacdfc5c5614d45",
   "artifacts": [
     {
       "path": "package.json",
@@ -14,26 +14,26 @@
     {
       "path": "wallet_wasm.d.ts",
       "role": "types",
-      "bytes": 15010,
-      "sha256": "bccf110711c505f6c38a6c185749f04d912075cd9566c034a0dd211164884918"
+      "bytes": 15779,
+      "sha256": "cf236c55939bc5e2d52cf40bf266a78460e833384ca628266c9cfcdbb6eef563"
     },
     {
       "path": "wallet_wasm.js",
       "role": "loader",
-      "bytes": 78659,
-      "sha256": "b92fef9ef76919d20c80ad8c244bbbc12585efee79bf894d08fc8c06b27d0a44"
+      "bytes": 82231,
+      "sha256": "c0e5af00e8fc5b925580d10a59eb1b356be4534239705de6558dc66ca6950fd1"
     },
     {
       "path": "wallet_wasm_bg.wasm",
       "role": "binary",
-      "bytes": 2429636,
-      "sha256": "5f4cd97219123210efecb7ff78f025ad34405d67581654c866619cec376ac9eb"
+      "bytes": 2521500,
+      "sha256": "224be9ef1d7e4453c3146c117ff96528e99e909da98e5cbb5d494b2abf32a13a"
     },
     {
       "path": "wallet_wasm_bg.wasm.d.ts",
       "role": "binary-types",
-      "bytes": 8362,
-      "sha256": "49032dfdbeb9eccfdd6542005538bcaab0aa9af8a027e0b15f14cd8d2582a608"
+      "bytes": 8828,
+      "sha256": "8e62ed5e7c2b89a2482af01564a7da79113b02389b853e60cccca9ee2aa6c4bc"
     }
   ],
   "sourceRepository": "https://github.com/NoirWallet/multichain-wallet-wasm.git",
@@ -52,6 +52,8 @@
     "account.evm.imported",
     "account.near.derive",
     "account.near.imported",
+    "account.near.ml-dsa-65.derive",
+    "account.near.ml-dsa-65.imported",
     "account.pea-v1.derive",
     "account.solana.derive",
     "account.solana.imported",
@@ -68,6 +70,7 @@
     "credential.import-private-key-bip122",
     "credential.import-private-key-eip155",
     "credential.import-private-key-near",
+    "credential.import-private-key-near-ml-dsa-65",
     "credential.import-private-key-solana",
     "credential.passphrase-empty-only",
     "evm.eip191.sign",
@@ -76,6 +79,9 @@
     "evm.pea-v1.eip712.sign",
     "evm.pea-v1.transaction.sign",
     "evm.transaction.sign",
+    "near.ml-dsa-65.message.sign",
+    "near.ml-dsa-65.pea.derive",
+    "near.ml-dsa-65.transaction.sign",
     "near.nep413.sign",
     "near.nep413.verify",
     "near.transaction.sign",

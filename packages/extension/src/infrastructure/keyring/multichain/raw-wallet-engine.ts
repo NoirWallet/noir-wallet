@@ -338,16 +338,26 @@ export interface RawSessionInfo {
   readonly kind: 'mnemonic' | 'private_key'
   readonly chainFamily?: RawPrivateKeyChainFamily
   readonly bitcoinNetwork?: RawBitcoinNetwork
+  readonly nearKeyType?: 'ed25519' | 'ml-dsa-65'
 }
 
 export function parseRawSessionInfo(value: unknown): RawSessionInfo {
   const record = readRecord(value, 'Session')
-  assertExactKeys(record, ['sessionId', 'kind'], ['chainFamily', 'bitcoinNetwork'], 'Session')
+  assertExactKeys(
+    record,
+    ['sessionId', 'kind'],
+    ['chainFamily', 'bitcoinNetwork', 'nearKeyType'],
+    'Session'
+  )
   const sessionId = readSafeInteger(record.sessionId, 'Session.sessionId')
   if (sessionId === 0) throw new Error('Session.sessionId must be positive')
   const kind = readLiteral(record.kind, ['mnemonic', 'private_key'], 'Session.kind')
   if (kind === 'mnemonic') {
-    if (record.chainFamily !== undefined || record.bitcoinNetwork !== undefined) {
+    if (
+      record.chainFamily !== undefined ||
+      record.bitcoinNetwork !== undefined ||
+      record.nearKeyType !== undefined
+    ) {
       throw new Error('Mnemonic Session must not expose a private-key scope')
     }
     return Object.freeze({ sessionId, kind })
@@ -361,9 +371,14 @@ export function parseRawSessionInfo(value: unknown): RawSessionInfo {
     record.bitcoinNetwork === undefined
       ? undefined
       : readLiteral(record.bitcoinNetwork, ['mainnet', 'testnet'], 'Session.bitcoinNetwork')
+  const nearKeyType =
+    record.nearKeyType === undefined
+      ? undefined
+      : readLiteral(record.nearKeyType, ['ed25519', 'ml-dsa-65'], 'Session.nearKeyType')
   if (
     (chainFamily !== 'bip122' && bitcoinNetwork !== undefined) ||
-    (chainFamily === 'bip122' && bitcoinNetwork === undefined)
+    (chainFamily === 'bip122' && bitcoinNetwork === undefined) ||
+    (chainFamily !== 'near' && nearKeyType !== undefined)
   ) {
     throw new Error('Private-key Session scope is invalid')
   }
@@ -371,7 +386,8 @@ export function parseRawSessionInfo(value: unknown): RawSessionInfo {
     sessionId,
     kind,
     chainFamily,
-    ...(bitcoinNetwork === undefined ? {} : { bitcoinNetwork })
+    ...(bitcoinNetwork === undefined ? {} : { bitcoinNetwork }),
+    ...(nearKeyType === undefined ? {} : { nearKeyType })
   })
 }
 
