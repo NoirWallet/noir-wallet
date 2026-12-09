@@ -175,11 +175,12 @@ export function nearNamedAccountErrorView(
 }
 
 export function nearDiscoveryEmptyView(input: NearDiscoveryEmptyState): NearDiscoveryEmptyView {
-  const mlDsa = input.keyScheme === 'ml-dsa-65'
+  const mlDsaOnly =
+    input.keyScheme === 'ml-dsa-65' && (input.flow === 'private-key' || input.flow === 'ledger')
   return {
-    messageKey: mlDsa ? 'nearDiscoveryEmptyMlDsa' : 'nearDiscoveryEmptyEd25519',
+    messageKey: mlDsaOnly ? 'nearDiscoveryEmptyMlDsa' : 'nearDiscoveryEmptyEd25519',
     showCreateNamed: input.flow === 'mnemonic' && input.networkMode === 'mainnet',
-    showUseImplicit: input.flow === 'mnemonic' || !mlDsa,
+    showUseImplicit: input.flow === 'mnemonic' || !mlDsaOnly,
     showTruncation: input.truncated
   }
 }

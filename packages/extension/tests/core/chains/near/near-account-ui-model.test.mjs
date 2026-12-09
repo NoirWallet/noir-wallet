@@ -220,24 +220,15 @@ test('discovery empty actions follow the flow, network, and key', () => {
       showTruncation: true
     }
   )
-  assert.equal(
-    nearDiscoveryEmptyView({
-      flow: 'mnemonic',
-      keyScheme: 'ml-dsa-65',
-      networkMode: 'mainnet',
-      truncated: false
-    }).showCreateNamed,
-    true
-  )
-  assert.equal(
-    nearDiscoveryEmptyView({
-      flow: 'mnemonic',
-      keyScheme: 'ml-dsa-65',
-      networkMode: 'mainnet',
-      truncated: false
-    }).messageKey,
-    'nearDiscoveryEmptyMlDsa'
-  )
+  const mnemonicMlDsa = nearDiscoveryEmptyView({
+    flow: 'mnemonic',
+    keyScheme: 'ml-dsa-65',
+    networkMode: 'mainnet',
+    truncated: false
+  })
+  assert.equal(mnemonicMlDsa.showCreateNamed, true)
+  assert.equal(mnemonicMlDsa.showUseImplicit, true)
+  assert.equal(mnemonicMlDsa.messageKey, 'nearDiscoveryEmptyEd25519')
   for (const flow of ['private-key', 'ledger']) {
     const ed25519 = nearDiscoveryEmptyView({
       flow,
