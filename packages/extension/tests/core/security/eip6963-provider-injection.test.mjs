@@ -81,8 +81,10 @@ function createHarness(
   const standardWallets = []
   const nearConnectWallets = []
   const pageRequests = []
-  const deferredEvmChainIdResponses = []
-  let deferNextEvmChainId = false
+  let deferMethod = null
+  let deferredResponse
+  let activeEvmChainId = '0x1'
+  let activeEvmAccounts = authorizedEvmAccounts
   const existingEthereum = Object.freeze({ name: 'Existing wallet' })
   const windowMock = {
     ...(includeExistingEthereum ? { ethereum: existingEthereum } : {}),
@@ -156,11 +158,11 @@ function createHarness(
                       requestId: message.requestId,
                       result:
                         method === 'eth_chainId'
-                          ? '0x1'
+                          ? activeEvmChainId
                           : method === 'wallet_switchEthereumChain'
                             ? null
                             : method === 'eth_accounts' || method === 'eth_requestAccounts'
-                              ? authorizedEvmAccounts
+                              ? activeEvmAccounts
                               : []
                     }
       const sendResponse = () => {
@@ -168,12 +170,12 @@ function createHarness(
           listener({ source: windowMock, data: response })
         }
       }
-      if (method === 'eth_chainId' && deferNextEvmChainId) {
-        deferredEvmChainIdResponses.push(sendResponse)
+      if (method === deferMethod) {
+        deferredResponse = sendResponse
+        deferMethod = null
       } else {
         sendResponse()
       }
-      deferNextEvmChainId = false
     },
     setTimeout,
     clearTimeout
@@ -204,12 +206,25 @@ function createHarness(
     existingEthereum,
     announcements,
     pageRequests,
-    deferNextEvmChainIdResponse() {
-      deferNextEvmChainId = true
+    reportEvmState(eventName, data) {
+      if (eventName === 'accountsChanged') activeEvmAccounts = data
+      if (eventName === 'chainChanged') activeEvmChainId = data
+      windowMock.dispatchEvent({
+        type: 'message',
+        source: windowMock,
+        data: { target: 'noir-provider', type: 'NOIR_EVENT', chainId: 'evm', eventName, data }
+      })
     },
-    releaseEvmChainIdResponse() {
-      const respond = deferredEvmChainIdResponses.shift()
-      if (!respond) throw new Error('No deferred eth_chainId response')
+    setEvmChainId(chainId) {
+      activeEvmChainId = chainId
+    },
+    deferNextResponse(method) {
+      deferMethod = method
+    },
+    releaseResponse() {
+      const respond = deferredResponse
+      if (!respond) throw new Error('No deferred provider response')
+      deferredResponse = undefined
       respond()
     },
     standardWallets,
@@ -224,24 +239,14 @@ test.describe('EIP-6963 provider injection', () => {
     const provider = harness.windowMock.noirwallet.ethereum
     expect(provider.chainId).toBe('0x1')
 
-    harness.deferNextEvmChainIdResponse()
+    harness.deferNextResponse('eth_chainId')
     const oldChainRequest = provider.request({ method: 'eth_chainId' })
     await new Promise(resolve => setImmediate(resolve))
-    harness.windowMock.dispatchEvent({
-      type: 'message',
-      source: harness.windowMock,
-      data: {
-        target: 'noir-provider',
-        type: 'NOIR_EVENT',
-        chainId: 'evm',
-        eventName: 'chainChanged',
-        data: '0xa4b1'
-      }
-    })
+    harness.reportEvmState('chainChanged', '0xa4b1')
     expect(provider.chainId).toBe('0xa4b1')
 
-    harness.releaseEvmChainIdResponse()
-    expect(await oldChainRequest).toBe('0x1')
+    harness.releaseResponse()
+    expect(await oldChainRequest).toBe('0xa4b1')
     expect(provider.chainId).toBe('0xa4b1')
   })
 
@@ -253,6 +258,7 @@ test.describe('EIP-6963 provider injection', () => {
     const changes = []
     provider.on('chainChanged', chainId => changes.push(chainId))
 
+    harness.setEvmChainId('0xa4b1')
     await provider.request({
       method: 'wallet_switchEthereumChain',
       params: [{ chainId: '0xA4B1' }]
@@ -260,19 +266,47 @@ test.describe('EIP-6963 provider injection', () => {
     expect(provider.chainId).toBe('0xa4b1')
     expect(changes).toEqual(['0xa4b1'])
 
-    harness.windowMock.dispatchEvent({
-      type: 'message',
-      source: harness.windowMock,
-      data: {
-        target: 'noir-provider',
-        type: 'NOIR_EVENT',
-        chainId: 'evm',
-        eventName: 'chainChanged',
-        data: '0xa4b1'
-      }
-    })
+    harness.reportEvmState('chainChanged', '0xa4b1')
     expect(changes).toEqual(['0xa4b1'])
+
+    harness.deferNextResponse('wallet_switchEthereumChain')
+    const oldSwitch = provider.request({
+      method: 'wallet_switchEthereumChain',
+      params: [{ chainId: '0xa4b1' }]
+    })
+    await new Promise(resolve => setImmediate(resolve))
+    harness.reportEvmState('chainChanged', '0x38')
+    harness.releaseResponse()
+    expect(await oldSwitch).toBeNull()
+    expect(provider.chainId).toBe('0x38')
+    expect(changes).toEqual(['0xa4b1', '0x38'])
   })
+
+  for (const [method, nextAccounts] of [
+    ['eth_accounts', [`0x${'2'.repeat(40)}`]],
+    ['eth_requestAccounts', []]
+  ]) {
+    test(`${method} cannot restore accounts after the wallet changes or revokes them`, async () => {
+      const harness = createHarness(['chain.evm'], [`0x${'1'.repeat(40)}`])
+      await new Promise(resolve => setImmediate(resolve))
+      const provider = harness.windowMock.noirwallet.ethereum
+      const changes = []
+      provider.on('accountsChanged', accounts => {
+        changes.push({ accounts, selectedAddress: provider.selectedAddress })
+      })
+
+      harness.deferNextResponse(method)
+      const oldRequest = provider.request({ method })
+      await new Promise(resolve => setImmediate(resolve))
+      harness.reportEvmState('accountsChanged', nextAccounts)
+      harness.releaseResponse()
+      expect(await oldRequest).toEqual(nextAccounts)
+      harness.reportEvmState('accountsChanged', nextAccounts)
+      expect(changes).toEqual([
+        { accounts: nextAccounts, selectedAddress: nextAccounts[0] ?? null }
+      ])
+    })
+  }
 
   test('keeps the EVM provider absent when the build feature is disabled', async () => {
     const harness = createHarness([])
