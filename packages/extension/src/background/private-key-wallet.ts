@@ -33,6 +33,7 @@ export interface ExportPrivateKeyInput {
   readonly chainId: string
   readonly password: string
   readonly bitcoinAddressType?: 'p2pkh' | 'p2sh-p2wpkh' | 'p2wpkh' | 'p2tr'
+  readonly nearScheme?: 'ed25519' | 'ml-dsa-65'
 }
 
 function validateBoundedString(value: string, maximum: number, label: string): string {
@@ -144,6 +145,7 @@ export async function exportPrivateKey(input: ExportPrivateKeyInput) {
     binding,
     ...(input.bitcoinAddressType === undefined
       ? {}
-      : { bitcoinAddressType: input.bitcoinAddressType })
+      : { bitcoinAddressType: input.bitcoinAddressType }),
+    ...(input.nearScheme === undefined ? {} : { nearScheme: input.nearScheme })
   })
 }

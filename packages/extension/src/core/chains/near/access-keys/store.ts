@@ -36,9 +36,15 @@ export interface NearAccessKeyScopeView {
   readonly primaryPublicKey: string | null
 }
 
+export interface NearAccessKeyCatalog {
+  readonly records: readonly NearAccessKeyRecord[]
+  readonly primaries: readonly NearAccessKeyPrimary[]
+}
+
 export interface NearAccessKeyStore {
   read(scope: NearAccessKeyScope): Promise<readonly NearAccessKeyRecord[]>
   readScope(scope: NearAccessKeyScope): Promise<NearAccessKeyScopeView>
+  readAll(): Promise<NearAccessKeyCatalog>
   save(record: unknown): Promise<void>
   setPrimary(
     walletId: string,
@@ -101,6 +107,9 @@ export function createNearAccessKeyStore(
         records: Object.freeze(catalog.records.filter(record => sameScope(record, parsed))),
         primaryPublicKey: primary?.publicKey ?? null
       })
+    },
+    async readAll() {
+      return readCatalog(storage)
     },
     async save(record) {
       const parsed = parseNearAccessKeyRecord(record)

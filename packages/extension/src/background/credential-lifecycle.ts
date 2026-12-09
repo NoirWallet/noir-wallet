@@ -163,6 +163,7 @@ export interface ExportWalletPrivateKeyInput {
   readonly password: string
   readonly binding: Extract<KeyringCommandBinding, { readonly kind: 'credential' }>
   readonly bitcoinAddressType?: 'p2pkh' | 'p2sh-p2wpkh' | 'p2wpkh' | 'p2tr'
+  readonly nearScheme?: 'ed25519' | 'ml-dsa-65'
 }
 
 function chainIdForAddressScheme(
@@ -991,11 +992,12 @@ export class CredentialLifecycleCoordinator {
         throw new Error('Private-key export chain is outside the credential scope')
       }
     }
+    const nearScheme =
+      input.nearScheme === 'ed25519' || input.nearScheme === 'ml-dsa-65'
+        ? input.nearScheme
+        : await primaryNearAccessKeyScheme(keyDomainId, accountId, chainId)
     const nearExportField = chainId.startsWith('near:')
-      ? nearPrivateKeyExportField(
-          keyDomain.source,
-          await primaryNearAccessKeyScheme(keyDomainId, accountId, chainId)
-        )
+      ? nearPrivateKeyExportField(keyDomain.source, nearScheme)
       : {}
     let payload: Uint8Array
     if (record.manifest.source === 'software') {

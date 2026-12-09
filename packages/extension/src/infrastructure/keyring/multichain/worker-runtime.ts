@@ -528,6 +528,8 @@ export class MultichainWorkerRuntime {
         return this.getCredentialState(command)
       case 'account.derive-public':
         return this.derivePublicAccount(command)
+      case 'near.attached-key.create':
+        return this.createAttachedNearKey(command)
       case 'signing.prepare':
         return this.prepareSigning(command)
       case 'signing.confirm':
@@ -588,7 +590,7 @@ export class MultichainWorkerRuntime {
       assertExactKeys(
         value,
         ['privateKey', 'password', 'chainFamily'],
-        ['bitcoinNetwork'],
+        ['bitcoinNetwork', 'chainId', 'returnPublicKey'],
         'credential.import-private-key payload'
       )
       const chainFamily = readLiteral(
@@ -606,15 +608,27 @@ export class MultichainWorkerRuntime {
       ) {
         throw new KeyringError('INVALID_CREDENTIAL')
       }
+      const returnPublicKey = value.returnPublicKey === true
+      const chainId =
+        value.chainId === undefined
+          ? undefined
+          : readLiteral(value.chainId, ['near:mainnet', 'near:testnet'], 'chainId')
+      if (
+        returnPublicKey !== (chainId !== undefined) ||
+        (returnPublicKey && chainFamily !== 'near')
+      ) {
+        throw new KeyringError('INVALID_CREDENTIAL')
+      }
       return Object.freeze({
         privateKey: parseSecret(value.privateKey),
         password: parseSecret(value.password),
         chainFamily,
-        ...(bitcoinNetwork === undefined ? {} : { bitcoinNetwork })
+        ...(bitcoinNetwork === undefined ? {} : { bitcoinNetwork }),
+        ...(chainId === undefined ? {} : { chainId })
       })
     }, 'INVALID_CREDENTIAL')
     const vaultPassword = await bindMultichainVaultPassword(payload.password)
-    return callRaw(
+    const vault = callRaw(
       command,
       () =>
         this.engine.importPrivateKey(
@@ -629,6 +643,172 @@ export class MultichainWorkerRuntime {
         ),
       parseRawEncryptedVault
     )
+    if (payload.chainId === undefined) return vault
+    return this.publicKeyForImportedVault(
+      command,
+      vault,
+      vaultPassword,
+      payload.chainId,
+      payload.privateKey
+    )
+  }
+
+  private async createAttachedNearKey(command: KeyringCommand) {
+    if (command.binding.kind !== 'unbound') throw new KeyringError('INVALID_COMMAND')
+    const input = parseInput(() => {
+      const payload = readRecord(command.payload, 'near.attached-key.create payload')
+      assertExactKeys(
+        payload,
+        ['password', 'scheme', 'chainId'],
+        [],
+        'near.attached-key.create payload'
+      )
+      return {
+        password: parseSecret(payload.password),
+        scheme: readLiteral(payload.scheme, ['ed25519', 'ml-dsa-65'], 'scheme'),
+        chainId: readLiteral(payload.chainId, ['near:mainnet', 'near:testnet'], 'chainId')
+      }
+    }, 'INVALID_CREDENTIAL')
+    try {
+      const created = await this.createNearAttachedKeyMaterial(input)
+      return Object.freeze({
+        words: created.words,
+        publicKey: created.publicKey,
+        vault: created.vault
+      })
+    } catch (error) {
+      if (error instanceof KeyringError) throw error
+      throw new KeyringError('INTERNAL_ERROR')
+    }
+  }
+
+  private publicKeyForImportedVault(
+    command: KeyringCommand,
+    vault: ReturnType<typeof parseRawEncryptedVault>,
+    vaultPassword: string,
+    chainId: 'near:mainnet' | 'near:testnet',
+    privateKey: string
+  ) {
+    const rawSession = callRaw(
+      command,
+      () => this.engine.unlock(vault, vaultPassword),
+      parseRawSessionInfo
+    )
+    try {
+      if (rawSession.kind !== 'private_key' || rawSession.chainFamily !== 'near') {
+        throw new KeyringError('INVALID_CREDENTIAL')
+      }
+      if (privateKey.startsWith('ml-dsa-65:')) {
+        const accessKey = callRaw(
+          command,
+          () => this.engine.deriveNearMlDsa65Key(rawSession.sessionId, chainId, 0),
+          parseRawNearMlDsaAccessKey
+        )
+        return Object.freeze({
+          vault,
+          scheme: 'ml-dsa-65' as const,
+          publicKey: accessKey.publicKey,
+          publicKeyHash: accessKey.publicKeyHash
+        })
+      }
+      const account = callRaw(
+        command,
+        () => this.engine.deriveNearAccount(rawSession.sessionId, chainId, 0),
+        value => {
+          const derived = parseRawEd25519Account(value, 'near')
+          assertRawEd25519AccountMatches(derived, 'near', chainId, 0, true)
+          return derived
+        }
+      )
+      return Object.freeze({
+        vault,
+        scheme: 'ed25519' as const,
+        publicKey: account.publicKey
+      })
+    } finally {
+      this.releaseRawSession(rawSession.sessionId)
+    }
+  }
+
+  private exportUnlockedVault(
+    command: KeyringCommand,
+    vault: ReturnType<typeof parseRawEncryptedVault>,
+    vaultPassword: string,
+    request: unknown
+  ) {
+    const rawSession = callRaw(
+      command,
+      () => this.engine.unlock(vault, vaultPassword),
+      parseRawSessionInfo
+    )
+    try {
+      if (rawSession.kind !== 'private_key' || rawSession.chainFamily !== 'near') {
+        throw new KeyringError('INVALID_CREDENTIAL')
+      }
+      return callRaw(
+        command,
+        () => this.engine.exportPrivateKey(rawSession.sessionId, vault, vaultPassword, request),
+        parseRawExportedPrivateKey
+      )
+    } finally {
+      this.releaseRawSession(rawSession.sessionId)
+    }
+  }
+
+  private verifyNearMessage(payload: ReturnType<typeof readRecord>) {
+    const request = parseInput(() => {
+      assertExactKeys(
+        payload,
+        [
+          'kind',
+          'chainId',
+          'accountId',
+          'publicKey',
+          'message',
+          'recipient',
+          'nonce',
+          'callbackUrl',
+          'signature'
+        ],
+        [],
+        'signing.verify payload'
+      )
+      if (payload.callbackUrl !== null) throw new KeyringError('UNSUPPORTED_PAYLOAD')
+      const nonce = readArray(
+        payload.nonce,
+        'nonce',
+        byte => {
+          if (!Number.isInteger(byte) || (byte as number) < 0 || (byte as number) > 255) {
+            throw new Error('nonce')
+          }
+          return byte as number
+        },
+        32
+      )
+      if (nonce.length !== 32) throw new KeyringError('UNSUPPORTED_PAYLOAD')
+      return Object.freeze({
+        chainId: readLiteral(payload.chainId, ['near:mainnet', 'near:testnet'], 'chainId'),
+        accountId: readString(payload.accountId, 'accountId', 64),
+        publicKey: readString(payload.publicKey, 'publicKey', 4_096),
+        message: readString(payload.message, 'message', 256),
+        recipient: readString(payload.recipient, 'recipient', 128),
+        nonce,
+        callbackUrl: null,
+        signature: readString(payload.signature, 'signature', 8_192)
+      })
+    }, 'UNSUPPORTED_PAYLOAD')
+    let raw: unknown
+    try {
+      raw = this.engine.verifyNearMessage(request)
+    } catch (error) {
+      throw mapRawError(error, 'signing.verify')
+    }
+    const verified = parseInput(
+      () => readRecord(raw, 'NEAR message verification'),
+      'INVALID_RESPONSE'
+    )
+    if (typeof verified.signatureValid !== 'boolean') throw new KeyringError('INVALID_RESPONSE')
+    return Object.freeze({ signatureValid: verified.signatureValid })
   }
 
   private async exportPrivateKey(command: KeyringCommand) {
@@ -639,9 +819,15 @@ export class MultichainWorkerRuntime {
       assertExactKeys(
         value,
         ['vault', 'password', 'chainId', 'addressIndex'],
-        ['addressType', 'accountIndex', 'change', 'nearKeyType'],
+        ['addressType', 'accountIndex', 'change', 'nearKeyType', 'nearAttached'],
         'credential.export-private-key payload'
       )
+      if (
+        value.nearAttached === true &&
+        !readString(value.chainId, 'chainId', 64).startsWith('near:')
+      ) {
+        throw new KeyringError('INVALID_COMMAND')
+      }
       const chainId = readString(value.chainId, 'chainId', 64)
       const addressIndex = readSafeInteger(value.addressIndex, 'addressIndex', MAX_BIP32_INDEX)
       if (chainId.startsWith('eip155:')) {
@@ -673,6 +859,7 @@ export class MultichainWorkerRuntime {
         return Object.freeze({
           vault: parseRawEncryptedVault(value.vault),
           password: parseSecret(value.password),
+          nearAttached: value.nearAttached === true,
           request: Object.freeze({
             chainId,
             accountIndex: readSafeInteger(value.accountIndex, 'accountIndex', MAX_BIP32_INDEX),
@@ -695,6 +882,9 @@ export class MultichainWorkerRuntime {
       })
     }, 'INVALID_CREDENTIAL')
     const vaultPassword = await bindMultichainVaultPassword(payload.password)
+    if ('nearAttached' in payload && payload.nearAttached) {
+      return this.exportUnlockedVault(command, payload.vault, vaultPassword, payload.request)
+    }
     return callRaw(
       command,
       () =>
@@ -1476,20 +1666,21 @@ export class MultichainWorkerRuntime {
   }
 
   private verifySigning(command: KeyringCommand) {
-    const payload = parseInput(() => {
-      const value = readRecord(command.payload, 'signing.verify payload')
+    const payload = readRecord(command.payload, 'signing.verify payload')
+    if (payload.kind === 'near-nep413-message') return this.verifyNearMessage(payload)
+    const bitcoin = parseInput(() => {
       assertExactKeys(
-        value,
+        payload,
         ['kind', 'chainId', 'address', 'message', 'signature'],
         [],
         'signing.verify payload'
       )
-      return value
+      return payload
     }, 'UNSUPPORTED_PAYLOAD')
-    if (payload.kind !== 'bitcoin-bip322-message') {
+    if (bitcoin.kind !== 'bitcoin-bip322-message') {
       throw new KeyringError('UNSUPPORTED_PAYLOAD')
     }
-    const chainId = readString(payload.chainId, 'chainId', 64)
+    const chainId = readString(bitcoin.chainId, 'chainId', 64)
     if (
       chainId !== 'bip122:000000000019d6689c085ae165831e93' &&
       chainId !== 'bip122:000000000933ea01ad0ee984209779ba'
@@ -1497,20 +1688,20 @@ export class MultichainWorkerRuntime {
       throw new KeyringError('UNSUPPORTED_CHAIN')
     }
     if (
-      !(payload.message instanceof Uint8Array) ||
-      payload.message.byteLength === 0 ||
-      payload.message.byteLength > 4 * 1024
+      !(bitcoin.message instanceof Uint8Array) ||
+      bitcoin.message.byteLength === 0 ||
+      bitcoin.message.byteLength > 4 * 1024
     ) {
       throw new KeyringError('UNSUPPORTED_PAYLOAD')
     }
-    const address = readString(payload.address, 'address', 128)
-    const signature = readString(payload.signature, 'signature', 16_384)
+    const address = readString(bitcoin.address, 'address', 128)
+    const signature = readString(bitcoin.signature, 'signature', 16_384)
     let verified: boolean
     try {
       verified = this.engine.verifyBitcoinMessage(
         chainId,
         address,
-        new Uint8Array(payload.message),
+        new Uint8Array(bitcoin.message),
         signature
       )
     } catch (error) {

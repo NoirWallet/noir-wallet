@@ -56,6 +56,7 @@ export {
   deleteNearAccessKeysForAccount,
   readNearAccessKeyScope,
   resolveNearSigner,
+  type NearAccessKeyCatalog,
   type NearAccessKeyScopeView,
   type NearAccessKeyStoragePort,
   type NearAccessKeyStore

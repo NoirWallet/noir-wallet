@@ -378,6 +378,12 @@ import {
   handleNearNamedAccountMessage,
   resumeNearAccountCreation
 } from './near/near-account-messages'
+import {
+  cancelNearAccessKeyWork,
+  handleNearAccessKeyMessage,
+  isNearAccessKeyRuntimeMessage,
+  resumeNearAccessKeyWork
+} from './near/near-access-key-messages'
 import { prepareAddedNearAccount } from './near/near-mnemonic-create'
 import { refreshPinnedNearIdentityAfterCreation } from './near/near-named-account'
 import { nearMnemonicWordCount } from '@/core/chains/near/mnemonic-create'
@@ -2246,6 +2252,7 @@ async function switchGlobalNetworkMode(target: Network): Promise<{ restartRequir
   }
   cancelAllKeystoneEvmSigning('Network mode changed. Review this action again.')
   await cancelAllLedgerSigning('Network mode changed. Review this action again.')
+  cancelNearAccessKeyWork()
   const hardwareMissingTargetMetadata = hasKeystoneWalletMissingNetworkProjection(
     useWalletStore.getState().wallets,
     target
@@ -2730,6 +2737,7 @@ chrome.notifications.onClicked.addListener(id => {
 })
 void multichainStartupReady.then(() => activityNotifications.initialize()).catch(() => {})
 void resumeNearAccountCreation()
+void resumeNearAccessKeyWork()
 
 chrome.runtime.onInstalled.addListener(details => {
   if (details.reason === 'install') {
@@ -4055,6 +4063,13 @@ const handleRuntimeMessage: Parameters<typeof chrome.runtime.onMessage.addListen
       )
       .then(result => sendResponse({ result }))
       .catch(() => sendResponse({ error: 'unavailable' }))
+    return true
+  }
+
+  if (isNearAccessKeyRuntimeMessage(message)) {
+    void handleNearAccessKeyMessage(message, sender)
+      .then(result => sendResponse(result))
+      .catch(() => sendResponse({ error: 'internal' }))
     return true
   }
 
@@ -7779,6 +7794,7 @@ function handleWalletCreated(
 function beginWalletLockQuiesce(): Promise<
   { readonly success: true } | { readonly success: false; readonly error: unknown }
 > {
+  cancelNearAccessKeyWork()
   zcashRecoveryScopeVersion++
   walletLockCleanupPending = true
   cancelAllKeystoneEvmSigning('Wallet was locked. Review this action again.')
