@@ -1,4 +1,4 @@
-import { useId } from 'react'
+import { useId, type ReactNode } from 'react'
 import { Icon } from '@iconify/react'
 import { InlineError } from '@/popup/components/common/InlineError'
 import { useOnboardingTranslation } from '@/popup/components/onboarding/useOnboardingTranslation'
@@ -22,13 +22,15 @@ export function NearNamedAccountForm({
   onSuggestName,
   onSubmit,
   onRetry,
-  onAbandon
+  onAbandon,
+  leading
 }: NearNamedAccountViewState & {
   readonly onNamePrefixChange: (namePrefix: string) => void
   readonly onSuggestName: () => void
   readonly onSubmit: () => void
   readonly onRetry: () => void
   readonly onAbandon: () => void
+  readonly leading?: ReactNode
 }) {
   const { t } = useOnboardingTranslation()
   const inputId = useId()
@@ -53,6 +55,7 @@ export function NearNamedAccountForm({
       }}
     >
       <div className="page-content">
+        {leading}
         <label htmlFor={inputId} className="mb-2 block text-sm text-muted">
           {t('accountName')}
         </label>

@@ -140,6 +140,35 @@ export function resolveNearMnemonicImportChoice(input: {
   return { kind: 'skip' }
 }
 
+export function nearImportDisplayedAddress(input: {
+  readonly candidates: readonly { readonly accountId: string }[]
+  readonly implicitAddress: string
+}): string | null {
+  if (input.candidates.length > 1) return null
+  if (input.candidates.length === 1) return input.candidates[0]?.accountId ?? input.implicitAddress
+  return input.implicitAddress
+}
+
+export function nearImportNeedsAccountChoice(input: {
+  readonly nearSelected: boolean
+  readonly candidateCount: number
+}): boolean {
+  return input.nearSelected && input.candidateCount > 1
+}
+
+export function nearImportDirectIntent(
+  candidates: readonly { readonly accountId: string; readonly mlDsaFullAccess: boolean }[]
+): NearImportIntent | null {
+  if (candidates.length > 1) return null
+  const candidate = candidates[0]
+  if (!candidate) return { type: 'implicit' }
+  return {
+    type: 'discovered',
+    accountId: candidate.accountId,
+    mlDsaFullAccess: candidate.mlDsaFullAccess
+  }
+}
+
 export function planNearMnemonicImport(input: NearMnemonicImportInput): NearMnemonicImportPlan {
   if (!canImportNearAccount(input) || input.choice.kind === 'skip') return SKIPPED
   if (input.choice.kind === 'create-named') {

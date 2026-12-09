@@ -6,7 +6,6 @@ import { useNavigate } from '../../provider/Router'
 import { useOnboardingStore } from '@/store/onboarding-store'
 import { validateEnglishMnemonicWords } from '@/core/wallet/mnemonic-validation'
 import { getDefaultImportNetworkFamilies } from '@/core/wallet/account-network-selection'
-import { NEAR_IMPORT_DISCOVERY_PATH } from '@/core/chains/near/mnemonic-import'
 import { availableSoftwareAccountFamilies } from '@/popup/services/account-network-selection-client'
 import { zcashWalletRuntimeClient } from '@/popup/services/zcash-wallet-runtime-client'
 import { useOnboardingTranslation } from '@/popup/components/onboarding/useOnboardingTranslation'
@@ -25,8 +24,6 @@ export function ImportWallet() {
     setImportZcashHistorySelection,
     selectedNetworkFamilies,
     setSelectedNetworkFamilies,
-    nearAccountKind,
-    nearImportIntent,
     setNearImportPreview,
     addImportedWallet,
     error
@@ -113,7 +110,6 @@ export function ImportWallet() {
     setChecking(true)
     setDuplicateBlocked(false)
     setPreviewFailed(false)
-    const phraseChanged = seedPhrase !== importedSeedPhrase
     try {
       const preview = await zcashWalletRuntimeClient.previewSoftwareWalletAddresses({
         mnemonic: seedPhrase,
@@ -129,10 +125,7 @@ export function ImportWallet() {
         return
       }
       setNearImportPreview(preview)
-      const intent = phraseChanged ? null : nearImportIntent
-      const offerDiscovery =
-        selected.includes('near') && nearAccountKind === 'named' && intent === null
-      navigate(offerDiscovery ? NEAR_IMPORT_DISCOVERY_PATH : '/onboarding/import-accounts')
+      navigate('/onboarding/import-accounts')
     } catch {
       setPreviewFailed(true)
     } finally {

@@ -1,4 +1,3 @@
-import { useEffect, useState } from 'react'
 import { Button } from '../../components/ui/button'
 import { PageHeader } from '../../components/common/PageHeader'
 import { MnemonicWordCountSelector } from '../../components/onboarding/MnemonicWordCountSelector'
@@ -9,10 +8,7 @@ import { getAccountNameValidationError } from '@/core/wallet/account-name'
 import { getDefaultImportNetworkFamilies } from '@/core/wallet/account-network-selection'
 import { availableSoftwareAccountFamilies } from '@/popup/services/account-network-selection-client'
 import { AccountNetworkFamilyChoices } from '@/popup/components/account/AccountNetworkFamilyChoices'
-import { NearAccountKindSelector } from '@/popup/components/near/NearAccountKindSelector'
-import { shouldOfferNearAccountKind } from '@/popup/components/near/near-account-ui-model'
 import { useOnboardingTranslation } from '@/popup/components/onboarding/useOnboardingTranslation'
-import { DEFAULT_NETWORK, initializeRuntimeNetwork } from '@/lib/runtime-network'
 
 export function ImportWordCount() {
   const { t } = useOnboardingTranslation()
@@ -23,23 +19,12 @@ export function ImportWordCount() {
     accountName,
     setAccountName,
     selectedNetworkFamilies,
-    setSelectedNetworkFamilies,
-    nearAccountKind,
-    setNearAccountKind
+    setSelectedNetworkFamilies
   } = useOnboardingStore()
-  const [networkMode, setNetworkMode] = useState(DEFAULT_NETWORK)
-  useEffect(() => {
-    void initializeRuntimeNetwork().then(setNetworkMode)
-  }, [])
   const accountNameError = getAccountNameValidationError(accountName)
   const availableFamilies = availableSoftwareAccountFamilies()
   const selected =
     selectedNetworkFamilies ?? getDefaultImportNetworkFamilies(mnemonicWordCount, availableFamilies)
-  const offerNearAccountKind = shouldOfferNearAccountKind({
-    nearChainSelected: selected.includes('near'),
-    flow: 'import',
-    networkMode
-  })
 
   return (
     <div className="page-container">
@@ -63,12 +48,6 @@ export function ImportWordCount() {
             onChange={setSelectedNetworkFamilies}
           />
         </div>
-        {offerNearAccountKind && (
-          <div className="mt-5">
-            <h2 className="mb-3 text-sm text-muted">{t('nearAccountKindLabel')}</h2>
-            <NearAccountKindSelector value={nearAccountKind} onChange={setNearAccountKind} />
-          </div>
-        )}
       </div>
 
       <div className="page-footer">

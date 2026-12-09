@@ -7,10 +7,17 @@ import { getDefaultImportNetworkFamilies } from '@/core/wallet/account-network-s
 import { availableSoftwareAccountFamilies } from '@/popup/services/account-network-selection-client'
 import { zcashWalletRuntimeClient } from '@/popup/services/zcash-wallet-runtime-client'
 import { NearAccountDiscoveryList } from '@/popup/components/near/NearAccountDiscoveryList'
-import type { NearDiscoveryAccount } from '@/popup/components/near/near-account-ui-model'
+import { NearAccountKindSelector } from '@/popup/components/near/NearAccountKindSelector'
+import type {
+  NearAccountKind,
+  NearDiscoveryAccount
+} from '@/popup/components/near/near-account-ui-model'
 import { useOnboardingTranslation } from '@/popup/components/onboarding/useOnboardingTranslation'
-import { DEFAULT_NETWORK, initializeRuntimeNetwork } from '@/lib/runtime-network'
-import type { NearImportPreviewCandidate } from '@/core/chains/near/mnemonic-import'
+import { ImportZcashHistorySheet } from '@/popup/components/onboarding/ImportZcashHistorySheet'
+import type {
+  NearImportIntent,
+  NearImportPreviewCandidate
+} from '@/core/chains/near/mnemonic-import'
 
 type DiscoveryAccount = NearDiscoveryAccount & { readonly mlDsaFullAccess: boolean }
 
@@ -18,19 +25,23 @@ export function NearAccountDiscoveryPage() {
   const { t } = useOnboardingTranslation()
   const { navigate, replace } = useNavigate()
   const {
+    flowMode,
     importedSeedPhrase,
     mnemonicWordCount,
     selectedNetworkFamilies,
-    nearAccountKind,
     nearImportPreview,
     setNearImportPreview,
-    setNearImportIntent
+    setNearAccountKind,
+    setNearImportIntent,
+    addImportedWallet,
+    isLoading
   } = useOnboardingStore()
-  const [networkMode, setNetworkMode] = useState(DEFAULT_NETWORK)
+  const [kind, setKind] = useState<NearAccountKind>('named')
   const [selectedAccountIds, setSelectedAccountIds] = useState<readonly string[]>([])
   const [loading, setLoading] = useState(nearImportPreview === null)
   const [failed, setFailed] = useState(false)
   const [attempt, setAttempt] = useState(0)
+  const [historyOpen, setHistoryOpen] = useState(false)
   const selected = useMemo(
     () =>
       selectedNetworkFamilies ??
@@ -41,18 +52,12 @@ export function NearAccountDiscoveryPage() {
   const accounts = (nearRow?.nearCandidates ?? []).map(toDiscoveryAccount)
 
   useEffect(() => {
-    void initializeRuntimeNetwork().then(setNetworkMode)
-  }, [])
-
-  useEffect(() => {
     if (!importedSeedPhrase) replace('/onboarding/import')
-    else if (!selected.includes('near') || nearAccountKind !== 'named') {
-      replace('/onboarding/import-accounts')
-    }
-  }, [importedSeedPhrase, nearAccountKind, replace, selected])
+    else if (!selected.includes('near')) replace('/onboarding/import-accounts')
+  }, [importedSeedPhrase, replace, selected])
 
   useEffect(() => {
-    if (!importedSeedPhrase || !selected.includes('near') || nearAccountKind !== 'named') return
+    if (!importedSeedPhrase || !selected.includes('near')) return
     if (attempt === 0 && useOnboardingStore.getState().nearImportPreview) {
       setLoading(false)
       return
@@ -83,79 +88,86 @@ export function NearAccountDiscoveryPage() {
     return () => {
       cancelled = true
     }
-  }, [
-    attempt,
-    importedSeedPhrase,
-    nearAccountKind,
-    selected,
-    setNearImportPreview
-  ])
+  }, [attempt, importedSeedPhrase, selected, setNearImportPreview])
 
   const selectedAccount = accounts.find(
     account => !account.alreadyImported && selectedAccountIds.includes(account.accountId)
   )
 
+  const finish = (intent: NearImportIntent) => {
+    if (intent.type === 'discovered') setNearAccountKind('named')
+    setNearImportIntent(intent)
+    if (selected.includes('zcash')) {
+      setHistoryOpen(true)
+      return
+    }
+    if (flowMode === 'addWallet') {
+      void addImportedWallet().then(path => {
+        if (path) replace(path)
+      })
+      return
+    }
+    navigate('/onboarding/import-password')
+  }
+
   return (
     <div className="page-container">
-      <PageHeader title={t('nearDiscoveryAccounts')} showBack />
+      <PageHeader title={t('nearAccountKindLabel')} showBack />
       <div className="page-content px-4 pb-5 pt-4">
-        {failed ? (
-          <div className="space-y-3">
-            <p role="alert" className="text-sm text-destructive">
-              {t('addressesFailed')}
-            </p>
-            <Button
-              type="button"
-              variant="link"
-              className="h-auto px-0"
-              onClick={() => setAttempt(value => value + 1)}
-            >
-              {t('retry')}
-            </Button>
+        <NearAccountKindSelector value={kind} onChange={setKind} disabled={isLoading} />
+        {kind === 'named' && (
+          <div className="mt-4">
+            {failed ? (
+              <div className="space-y-3">
+                <p role="alert" className="text-sm text-destructive">
+                  {t('addressesFailed')}
+                </p>
+                <Button
+                  type="button"
+                  variant="link"
+                  className="h-auto px-0"
+                  onClick={() => setAttempt(value => value + 1)}
+                >
+                  {t('retry')}
+                </Button>
+              </div>
+            ) : accounts.length > 0 ? (
+              <NearAccountDiscoveryList
+                mode="single"
+                accounts={accounts}
+                selectedAccountIds={selectedAccountIds}
+                onSelectedAccountIdsChange={setSelectedAccountIds}
+                truncated={nearRow?.nearCandidatesTruncated === true}
+                onRetryBalance={() => setAttempt(value => value + 1)}
+                onCreateNamedAccount={() => undefined}
+                onUseImplicitAccount={() => undefined}
+              />
+            ) : null}
           </div>
-        ) : loading && accounts.length === 0 ? null : (
-          <NearAccountDiscoveryList
-            mode="single"
-            accounts={accounts}
-            selectedAccountIds={selectedAccountIds}
-            onSelectedAccountIdsChange={setSelectedAccountIds}
-            truncated={nearRow?.nearCandidatesTruncated === true}
-            emptyState={{
-              flow: 'mnemonic',
-              keyScheme: 'ed25519',
-              networkMode
-            }}
-            onRetryBalance={() => setAttempt(value => value + 1)}
-            onCreateNamedAccount={() => {
-              setNearImportIntent({ type: 'create-named' })
-              navigate('/onboarding/import-accounts')
-            }}
-            onUseImplicitAccount={() => {
-              setNearImportIntent({ type: 'implicit' })
-              navigate('/onboarding/import-accounts')
-            }}
-          />
         )}
       </div>
-      {accounts.length > 0 && (
-        <div className="page-footer">
-          <Button
-            onClick={() => {
-              if (!selectedAccount) return
-              setNearImportIntent({
-                type: 'discovered',
-                accountId: selectedAccount.accountId,
-                mlDsaFullAccess: selectedAccount.mlDsaFullAccess
-              })
-              navigate('/onboarding/import-accounts')
-            }}
-            disabled={!selectedAccount || loading}
-            className="h-[45px] w-full"
-          >
-            {t('continue')}
-          </Button>
-        </div>
-      )}
+      <div className="page-footer">
+        <Button
+          onClick={() => {
+            if (kind === 'implicit') {
+              finish({ type: 'implicit' })
+              return
+            }
+            if (!selectedAccount) return
+            finish({
+              type: 'discovered',
+              accountId: selectedAccount.accountId,
+              mlDsaFullAccess: selectedAccount.mlDsaFullAccess
+            })
+          }}
+          disabled={isLoading || loading || (kind === 'named' && (!selectedAccount || failed))}
+          isLoading={isLoading}
+          className="h-[45px] w-full"
+        >
+          {t('continue')}
+        </Button>
+      </div>
+      {historyOpen && <ImportZcashHistorySheet onClose={() => setHistoryOpen(false)} />}
     </div>
   )
 }

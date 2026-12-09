@@ -213,8 +213,7 @@ export const useOnboardingStore = create<OnboardingState>((set, get) => ({
       error: null
     })
   },
-  setNearAccountKind: nearAccountKind =>
-    set({ nearAccountKind, nearImportIntent: null, nearImportPreview: null }),
+  setNearAccountKind: nearAccountKind => set({ nearAccountKind }),
   setNearImportIntent: nearImportIntent => set({ nearImportIntent }),
   setNearImportPreview: nearImportPreview => set({ nearImportPreview }),
   setAccountName: accountName => set({ accountName, error: null }),
@@ -333,14 +332,14 @@ export const useOnboardingStore = create<OnboardingState>((set, get) => ({
         accountName,
         verificationPassed,
         mnemonicWordCount,
-        nearAccountKind,
         selectedNetworkFamilies
       } = get()
       if (!verificationPassed || seedPhrase.length !== mnemonicWordCount) {
         throw new Error('Confirm your recovery phrase before creating the wallet')
       }
       if (!selectedNetworkFamilies?.length) throw new Error('Select at least one network')
-      await stageNearMnemonicCreateKind(nearAccountKind)
+      // Named is saved first. The NEAR account page can still switch this wallet to implicit.
+      await stageNearMnemonicCreateKind('named')
       const route = await zcashWalletRuntimeClient.provisionPrimarySoftwareWallet({
         mode: 'create',
         mnemonic: seedPhrase.join(' '),
@@ -455,14 +454,14 @@ export const useOnboardingStore = create<OnboardingState>((set, get) => ({
         accountName,
         verificationPassed,
         mnemonicWordCount,
-        nearAccountKind,
         selectedNetworkFamilies
       } = get()
       if (!verificationPassed || seedPhrase.length !== mnemonicWordCount) {
         throw new Error('Confirm your recovery phrase before creating the wallet')
       }
       if (!selectedNetworkFamilies?.length) throw new Error('Select at least one network')
-      await stageNearMnemonicCreateKind(nearAccountKind)
+      // Named is saved first. The NEAR account page can still switch this wallet to implicit.
+      await stageNearMnemonicCreateKind('named')
       const created = await provisionAdditionalSoftwareWallet({
         mode: 'create',
         mnemonic: seedPhrase.join(' '),

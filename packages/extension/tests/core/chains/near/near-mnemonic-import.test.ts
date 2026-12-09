@@ -22,8 +22,12 @@ import {
 } from '../../../../src/core/chains/near/mnemonic-create.ts'
 import {
   applyNearMnemonicImportPlan,
+  nearImportDirectIntent,
+  nearImportDisplayedAddress,
+  nearImportNeedsAccountChoice,
   nearImportPreviewCandidate,
   planNearMnemonicImport,
+  resolveNearMnemonicImportChoice,
   shouldSyncImportedSoftwareWallet,
   type NearMnemonicImportInput,
   type NearMnemonicImportSavedKey
@@ -46,6 +50,69 @@ const base: NearMnemonicImportInput = {
 }
 
 describe('NEAR mnemonic import', () => {
+  it('keeps one discovered account, shows the implicit address when none exist, and leaves several blank', () => {
+    assert.equal(
+      nearImportDisplayedAddress({ candidates: [], implicitAddress: IMPLICIT }),
+      IMPLICIT
+    )
+    assert.equal(
+      nearImportDisplayedAddress({
+        candidates: [{ accountId: 'alice.near' }],
+        implicitAddress: IMPLICIT
+      }),
+      'alice.near'
+    )
+    assert.equal(
+      nearImportDisplayedAddress({
+        candidates: [{ accountId: 'alice.near' }, { accountId: 'bob.near' }],
+        implicitAddress: IMPLICIT
+      }),
+      null
+    )
+    assert.equal(nearImportNeedsAccountChoice({ nearSelected: true, candidateCount: 2 }), true)
+    assert.equal(nearImportNeedsAccountChoice({ nearSelected: false, candidateCount: 2 }), false)
+    assert.equal(nearImportNeedsAccountChoice({ nearSelected: true, candidateCount: 0 }), false)
+    const implicit = nearImportDirectIntent([])
+    assert.deepEqual(implicit, { type: 'implicit' })
+    assert.deepEqual(
+      resolveNearMnemonicImportChoice({ nearSelected: true, kind: 'named', intent: implicit }),
+      { kind: 'implicit' }
+    )
+    assert.deepEqual(
+      resolveNearMnemonicImportChoice({ nearSelected: true, kind: 'named', intent: null }),
+      { kind: 'skip' }
+    )
+    assert.deepEqual(
+      resolveNearMnemonicImportChoice({
+        nearSelected: false,
+        kind: 'named',
+        intent: { type: 'implicit' }
+      }),
+      { kind: 'skip' }
+    )
+    assert.deepEqual(
+      resolveNearMnemonicImportChoice({
+        nearSelected: true,
+        kind: 'implicit',
+        intent: { type: 'discovered', accountId: 'alice.near', mlDsaFullAccess: false }
+      }),
+      { kind: 'implicit' }
+    )
+    const discovered = nearImportDirectIntent([{ accountId: 'alice.near', mlDsaFullAccess: true }])
+    assert.deepEqual(discovered, {
+      type: 'discovered',
+      accountId: 'alice.near',
+      mlDsaFullAccess: true
+    })
+    assert.equal(
+      nearImportDirectIntent([
+        { accountId: 'alice.near', mlDsaFullAccess: true },
+        { accountId: 'bob.near', mlDsaFullAccess: false }
+      ]),
+      null
+    )
+  })
+
   it('skips discovery, key setup, and the network sync for a duplicate import', async () => {
     assert.equal(shouldSyncImportedSoftwareWallet(true), false)
     const outcome = await run({ ...base, duplicate: true })

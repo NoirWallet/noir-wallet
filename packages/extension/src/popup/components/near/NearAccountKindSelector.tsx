@@ -9,10 +9,12 @@ const OPTIONS = [
 
 export function NearAccountKindSelector({
   value,
-  onChange
+  onChange,
+  disabled = false
 }: {
   readonly value: NearAccountKind
   readonly onChange: (kind: NearAccountKind) => void
+  readonly disabled?: boolean
 }) {
   const { t } = useOnboardingTranslation()
   return (
@@ -25,10 +27,12 @@ export function NearAccountKindSelector({
             type="button"
             role="radio"
             aria-checked={selected}
+            disabled={disabled}
             onClick={() => onChange(option.kind)}
             className={cn(
               'flex min-h-12 items-center gap-3 rounded-lg border px-4 py-3 text-left transition-colors',
               'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50',
+              'disabled:cursor-not-allowed disabled:opacity-50',
               selected
                 ? 'border-primary bg-primary/10 text-foreground'
                 : 'border-white/10 bg-card text-muted hover:bg-accent'

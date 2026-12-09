@@ -1,4 +1,4 @@
-import { useEffect, useReducer, useRef } from 'react'
+import { useEffect, useReducer, useRef, useState } from 'react'
 import { suggestNearAccountName } from '@/core/chains/near/account-name'
 import {
   NEAR_NAME_AVAILABILITY_DEBOUNCE_MS,
@@ -6,8 +6,14 @@ import {
   nearNamedAvailabilityAccountId
 } from '@/core/chains/near/mnemonic-create'
 import { PageHeader } from '@/popup/components/common/PageHeader'
+import { NearAccountKindSelector } from '@/popup/components/near/NearAccountKindSelector'
 import { NearNamedAccountForm } from '@/popup/components/near/NearNamedAccountForm'
-import { nearAccountNamePrefixValidation } from '@/popup/components/near/near-account-ui-model'
+import {
+  nearAccountNamePrefixValidation,
+  nearNamedAccountErrorView,
+  type NearAccountKind
+} from '@/popup/components/near/near-account-ui-model'
+import { Button } from '@/popup/components/ui/button'
 import { useOnboardingTranslation } from '@/popup/components/onboarding/useOnboardingTranslation'
 import { useNavigate } from '@/popup/provider/Router'
 import { useWalletStore } from '@/store/wallet-store'
@@ -37,6 +43,7 @@ export function NearNamedAccountPage() {
   const { t } = useOnboardingTranslation()
   const { replace } = useNavigate()
   const [form, dispatch] = useReducer(reduceNearNamedAccountForm, INITIAL_NEAR_NAMED_ACCOUNT_FORM)
+  const [kind, setKind] = useState<NearAccountKind>('named')
   const scope = useRef<NearNamedAccountMessageScope | null>(null)
   const left = useRef(false)
   const seededName = useRef(false)
@@ -117,7 +124,7 @@ export function NearNamedAccountPage() {
   }, [ready, form.phase, form.namePrefix])
 
   useEffect(() => {
-    if (!ready || form.phase !== 'idle') return
+    if (!ready || form.phase !== 'idle' || kind !== 'named') return
     const accountId = nearNamedAvailabilityAccountId(form.namePrefix)
     const current = scope.current
     if (!accountId || !current) return
@@ -145,7 +152,7 @@ export function NearNamedAccountPage() {
       window.clearTimeout(timer)
       controller.abort()
     }
-  }, [form.namePrefix, form.phase, ready])
+  }, [form.namePrefix, form.phase, kind, ready])
 
   const suggestName = () => {
     if (form.phase !== 'idle') return
@@ -211,10 +218,18 @@ export function NearNamedAccountPage() {
       })
   }
 
+  const busy = form.phase !== 'idle'
+  const errorView = nearNamedAccountErrorView(form.error, form.availability)
+  const kindSelector = (
+    <div className="mb-5">
+      <NearAccountKindSelector value={kind} onChange={setKind} disabled={busy} />
+    </div>
+  )
+
   return (
     <div className="page-container">
       <PageHeader title={t('nearAccountKindLabel')} />
-      {ready && (
+      {ready && kind === 'named' && (
         <NearNamedAccountForm
           namePrefix={form.namePrefix}
           validation={nearAccountNamePrefixValidation(form.namePrefix)}
@@ -222,12 +237,36 @@ export function NearNamedAccountPage() {
           phase={form.phase}
           error={form.error}
           canAbandon={form.canAbandon}
+          leading={kindSelector}
           onNamePrefixChange={namePrefix => dispatch({ type: 'prefix', namePrefix })}
           onSuggestName={suggestName}
           onSubmit={submit}
           onRetry={submit}
           onAbandon={abandon}
         />
+      )}
+      {ready && kind === 'implicit' && (
+        <>
+          <div className="page-content">
+            {kindSelector}
+            {errorView && (
+              <p role="alert" className="text-sm text-danger">
+                {t(errorView.messageKey)}
+              </p>
+            )}
+          </div>
+          <div className="page-footer">
+            <Button
+              type="button"
+              className="h-[45px] w-full"
+              disabled={busy}
+              isLoading={busy}
+              onClick={abandon}
+            >
+              {t('continue')}
+            </Button>
+          </div>
+        </>
       )}
     </div>
   )
