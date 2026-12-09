@@ -915,7 +915,11 @@ export class ConfidentialFundingCoordinator {
           identity.address !== scope.recipient
         )
           throw new Error('Native ZEC Confidential account is unavailable')
-        return { chainFamily: 'evm', signingMode: 'public', walletAddress: identity.address }
+        return {
+          chainFamily: identity.kind,
+          signingMode: 'public',
+          walletAddress: identity.address
+        }
       },
       authorizeConfidentialIdentity: async scope => {
         const identity = await nativeIdentity(scope)
@@ -1122,8 +1126,7 @@ export class ConfidentialFundingCoordinator {
       !input.amount ||
       zecToZats(input.amount) !== review.amountZats ||
       expiresAt <= this.now() ||
-      viewer?.chainFamily !== 'evm' ||
-      viewer.signingMode !== 'public' ||
+      viewer?.signingMode !== 'public' ||
       viewer.walletAddress !== review.destination.recipient ||
       !sameNativeZecQuoteBinding(input.binding, review.quoteBinding)
     )
@@ -1135,6 +1138,7 @@ export class ConfidentialFundingCoordinator {
       !supportsLedgerNativeZecConfidentialSwap(keyDomainSource) ||
       chainAccount.scope.keyDomainId !== input.walletId ||
       chainAccount.scope.accountId !== input.accountId ||
+      identity.kind !== viewer.chainFamily ||
       identity.address !== viewer.walletAddress
     )
       throw new Error('Native ZEC Confidential account changed')
@@ -1144,7 +1148,7 @@ export class ConfidentialFundingCoordinator {
       validate: validateReview
     })
     await validateReview()
-    await authorizeOneClickOrderOwner(
+    await this.authorizeOrderOwner(
       {
         network: this.options.network,
         walletId: input.walletId,
@@ -1152,17 +1156,31 @@ export class ConfidentialFundingCoordinator {
         viewer
       },
       async challenge => {
+        const challengeExpiresAt = Math.min(expiresAt, challenge.expiresAt)
+        if (identity.kind === 'near') {
+          if (!challenge.near) throw new Error('Confidential order status challenge is invalid')
+          return this.options.signer.signNearOrderStatus({
+            identity,
+            chainId: chainAccount.scope.chainId,
+            message: challenge.message,
+            recipient: challenge.near.recipient,
+            nonce: challenge.near.nonce,
+            expiresAt: challengeExpiresAt,
+            validate: validateReview
+          })
+        }
         const signature = await this.options.signer.signHardwarePersonalMessage({
           identity,
           chainId: chainAccount.scope.chainId,
           payload: challenge.message,
-          expiresAt: Math.min(expiresAt, challenge.expiresAt),
+          expiresAt: challengeExpiresAt,
           hardwareReview: { purpose: 'confidential-order-status', validate: validateReview }
         })
         signature[64] += 27
         return { signature: toHex(signature) }
       }
     )
+    await validateReview()
     await this.nativeZecIntents.get(review.quoteId)
     if (expiresAt <= this.now())
       throw new Error('Native ZEC Confidential quote expired. Review again.')

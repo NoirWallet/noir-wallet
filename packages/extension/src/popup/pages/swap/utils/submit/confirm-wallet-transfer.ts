@@ -1,7 +1,6 @@
 import { readSwapPageRefs, readSwapPageState, setSwapPageState } from '../../swap-page-store'
 import { getChainFromAssetId } from '@/lib/format'
 import { openMultichainHardwareSignTab } from '@/lib/hardware-tab'
-import type { HardwareSignSurface } from '@/lib/hardware/sign-launcher'
 import { isSidePanelSurface } from '@/lib/extension-display-mode'
 import { ANALYTICS_EVENTS, sendAnalyticsEvent } from '@/lib/analytics'
 import { sendSwapDepositBroadcast, sendSwapOrTransferSubmitted } from './swap-submission-analytics'
@@ -58,7 +57,6 @@ export async function confirmWalletTransfer(input: {
     currentNetwork,
     requiresRecipientAddress,
     publicPrivacySendRequested,
-    isLedgerWallet,
     rheaReview,
     walletSourcesScope,
     isPrivateFunding,
@@ -123,7 +121,7 @@ export async function confirmWalletTransfer(input: {
     if (submission.value.status === 'external-signature-required') {
       const approvalTransactionId = submission.value.transactionId
       const fromSidePanel = isSidePanelSurface(window.location.search)
-      let signer: HardwareSignSurface
+      let signer: Awaited<ReturnType<typeof openMultichainHardwareSignTab>>
       try {
         if (pendingRheaEvmAfterApproval) {
           if (
@@ -172,7 +170,7 @@ export async function confirmWalletTransfer(input: {
         throw handoffError
       }
       if (
-        isLedgerWallet &&
+        signer.supportsSwapApprovalContinuation &&
         submission.family === 'evm' &&
         pendingRheaEvmAfterApproval &&
         fromSidePanel

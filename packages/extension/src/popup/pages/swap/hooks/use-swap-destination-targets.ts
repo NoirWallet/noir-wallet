@@ -17,8 +17,7 @@ import {
   resolveScopedSwapZcashRecipient,
   resolveLockedWalletSwapSourceToken,
   isSamePublicPrivateSendDestination,
-  isConfidentialSwapDestinationSupported,
-  resolveNativeZecIntentsDestination
+  isConfidentialSwapDestinationSupported
 } from '@/popup/services/swap-page-model'
 import { getFundingSourceUnavailableReason } from '@/core/wallet/funding-source'
 import {
@@ -35,11 +34,7 @@ import {
   isCrossChainSendRecipientValid
 } from '@/popup/services/cross-chain-send-assets'
 import { toWalletEvmSwapToken } from '@/popup/services/token-address-discovery'
-import {
-  getSwapDestinationTokens,
-  findSavedSwapToken,
-  isSameSwapAsset
-} from '@/popup/services/swap-token-selection'
+import { getSwapDestinationTokens, findSavedSwapToken } from '@/popup/services/swap-token-selection'
 import { rheaSwapClient } from '@/popup/services/rhea-swap-client'
 
 export function useSwapDestinationTargets(__input: SwapSessionBindings) {
@@ -106,7 +101,6 @@ export function useSwapDestinationTargets(__input: SwapSessionBindings) {
     swapPreferencesHydrated,
     swapPreferenceScope,
     nativeConfidentialDestinationTokens,
-    activeSharedPair,
     nativeIntentsCatalogSettled,
     savedTokenSelection
   } = __input
@@ -123,11 +117,8 @@ export function useSwapDestinationTargets(__input: SwapSessionBindings) {
     effectiveAccountId,
     effectiveWalletId,
     executionSourceMode,
-    isLedgerWallet,
     isPrivateFunding,
     lockedAssetFlowRequested,
-    nativeIntentsCatalog,
-    nativeIntentsManagedAssets,
     ordinarySwapRequested,
     privateTransferRequested,
     publicPrivacySendRequested,
@@ -640,69 +631,36 @@ export function useSwapDestinationTargets(__input: SwapSessionBindings) {
       nativeConfidentialDestinationTokens.length === 0
     )
       return
-    const current =
-      swap.tokenOut &&
-      resolveNativeZecIntentsDestination(
-        swap.tokenOut,
-        portfolio,
-        currentNetwork,
-        nativeIntentsManagedAssets,
-        nativeIntentsCatalog,
-        nativeConfidentialDestinations
-      )
-    const preferredDestinationId = isLedgerWallet
-      ? nativeConfidentialDestinationTokens[0]?.assetId
-      : (requestedDestinationAssetId ?? activeSharedPair?.tokenOutId)
-    const saved = findSavedSwapToken(nativeConfidentialDestinationTokens, preferredDestinationId)
-    if (
-      initializedNativeDestinationScope.current !== swapPreferenceScope &&
-      !saved &&
-      !nativeIntentsCatalogSettled
-    )
-      return
-    if (preferredDestinationId) {
-      initializedNativeDestinationScope.current = swapPreferenceScope
-      if (saved && (swap.tokenOut?.assetId !== saved.assetId || swap.tokenOut.isDisplaySeed)) {
-        swap.selectTokenOutForFlow(saved)
-      } else if (
-        !saved &&
-        swap.tokenIn &&
-        swap.tokenOut &&
-        !isSameSwapAsset(swap.tokenOut.assetId, preferredDestinationId)
-      ) {
-        swap.setTokenPair(swap.tokenIn, null)
-      }
-      return
-    }
+    const restoring = initializedNativeDestinationScope.current !== swapPreferenceScope
+    const preferred = restoring
+      ? findSavedSwapToken(
+          nativeConfidentialDestinationTokens,
+          requestedDestinationAssetId ?? savedTokenSelection?.tokenOutId
+        )
+      : undefined
+    if (restoring && !preferred && !nativeIntentsCatalogSettled) return
     const selected =
-      (initializedNativeDestinationScope.current !== swapPreferenceScope ? saved : undefined) ??
-      nativeConfidentialDestinationTokens.find(token => token.assetId === current?.assetId) ??
-      saved ??
+      preferred ??
+      findSavedSwapToken(nativeConfidentialDestinationTokens, swap.tokenOut?.assetId) ??
       nativeConfidentialDestinationTokens.find(
         token => token.blockchain === 'eth' && token.isNative
       ) ??
       nativeConfidentialDestinationTokens[0]
+    if (!selected) return
     initializedNativeDestinationScope.current = swapPreferenceScope
-    if (swap.tokenOut?.assetId !== selected.assetId) swap.selectTokenOutForFlow(selected)
+    if (swap.tokenOut?.assetId !== selected.assetId || swap.tokenOut.isDisplaySeed)
+      swap.selectTokenOutForFlow(selected)
   }, [
     shieldNativeZecSwap,
-    isLedgerWallet,
     swapPreferencesHydrated,
     swapPreferenceScope,
     swap.selectionReady,
     swap.isZecSource,
-    swap.tokenIn,
     swap.tokenOut,
-    swap.setTokenPair,
     swap.selectTokenOutForFlow,
     nativeConfidentialDestinationTokens,
-    portfolio,
-    currentNetwork,
-    nativeIntentsManagedAssets,
-    nativeIntentsCatalog,
-    nativeConfidentialDestinations,
     nativeIntentsCatalogSettled,
-    activeSharedPair?.tokenOutId,
+    savedTokenSelection?.tokenOutId,
     requestedDestinationAssetId
   ])
   const awaitingNativeDestinationRestore =

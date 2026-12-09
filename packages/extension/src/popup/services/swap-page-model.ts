@@ -184,6 +184,7 @@ export function confidentialDestinationFormToken(
   if (!descriptor || asset.managed.protocolAssetId !== token.assetId) return null
   return Object.freeze({
     ...token,
+    symbol: asset.asset.metadata.symbol,
     assetId: asset.asset.asset.id,
     rheaChainId: descriptor.apiChainId,
     tokenListChainId: descriptor.tokenListChainId,

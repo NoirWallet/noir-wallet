@@ -53,7 +53,6 @@ export function useSwapCatalogs(__input: SwapSessionBindings) {
     currentNetwork,
     effectiveAccountId,
     effectiveWalletId,
-    isLedgerWallet,
     shieldNativeZecSwap,
     swap,
     walletSourcesScope
@@ -272,12 +271,11 @@ export function useSwapCatalogs(__input: SwapSessionBindings) {
             nativeIntentsManagedAssets,
             nativeIntentsCatalog,
             currentNetwork,
-            { zcashOnly: isLedgerWallet }
+            { confidentialDestination: true }
           )
         : [],
     [
       shieldNativeZecSwap,
-      isLedgerWallet,
       portfolio,
       nativeIntentsManagedAssets,
       nativeIntentsCatalog,

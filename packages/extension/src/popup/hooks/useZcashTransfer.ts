@@ -331,7 +331,6 @@ export function useZcashTransfer({
     isSelfMove &&
     (isConfidentialMove
       ? currentNetwork !== 'mainnet' ||
-        isHardwareWallet ||
         !currentAccount?.addresses.transparent ||
         !currentAccount?.addresses[fundingSource] ||
         Boolean(moveUnavailableReason)
@@ -864,6 +863,7 @@ export function useZcashTransfer({
       return
     const activeScope = getActiveAccountScopeKey()
     if (!activeScope) return
+    let handedOffMoveQuote = false
     confirmationInFlight.current = true
     if (isConfidentialMove) moveQuoteSubmitting.current = reviewedMoveQuote?.quoteId ?? null
     setReviewFeeRefreshed(false)
@@ -904,6 +904,12 @@ export function useZcashTransfer({
         return
       }
       assertActiveAccountScope(activeScope)
+      let confidentialMove:
+        | Pick<
+            Parameters<typeof sendTransaction>[0],
+            'displayTo' | 'quoteBinding' | 'monitorParams'
+          >
+        | undefined
       if (isSelfMove) {
         const wallet = useWalletStore.getState()
         if (isConfidentialMove) {
@@ -938,6 +944,19 @@ export function useZcashTransfer({
             invalidateMoveQuote()
             throw new Error('Quote changed. Review again.')
           }
+          confidentialMove = {
+            displayTo: review.destination.recipient,
+            quoteBinding: review.quoteBinding,
+            monitorParams: {
+              depositAddress: review.depositAddress,
+              tokenInSymbol: 'ZEC',
+              tokenOutSymbol: 'ZEC',
+              amountOut: formatBaseUnitDecimalAmount(review.expectedOutputRaw, ZEC_DECIMALS),
+              actionName: actionLabel,
+              originChain: 'zcash',
+              destinationChain: 'zcash'
+            }
+          }
         } else {
           const currentMove = resolveZcashSelfTransfer(
             wallet.getCurrentAccount()?.addresses,
@@ -968,20 +987,23 @@ export function useZcashTransfer({
         if (!currentWallet || !currentAccount) return
         setShowReview(false)
         const request = {
-          kind: 'send' as const,
+          kind: confidentialMove ? 'swap' : 'send',
           walletId: currentWallet.id,
           accountId: currentAccount.id,
           to: effectiveToAddress,
           amount,
           fundingSource,
-          maxTransfer: maxSelected && isMaxFeeMode,
-          memo: effectiveMemo,
+          ...(confidentialMove ?? {
+            maxTransfer: maxSelected && isMaxFeeMode,
+            memo: effectiveMemo
+          }),
           marginalFeeZats,
           feeQuoteId: selectedFeeQuote.id,
           feeTier
-        }
+        } satisfies Parameters<typeof openHardwareSignTab>[0]
         if (!isSidePanelSurface(window.location.search)) {
           await openHardwareSignTab(request)
+          handedOffMoveQuote = Boolean(confidentialMove)
           window.close()
           return
         }
@@ -1068,25 +1090,7 @@ export function useZcashTransfer({
         amount,
         from: fromAddress,
         fromType: fundingSource,
-        ...(isConfidentialMove && reviewedMoveQuote
-          ? {
-              txType: 'swap' as const,
-              displayTo: reviewedMoveQuote.destination.recipient,
-              quoteBinding: reviewedMoveQuote.quoteBinding,
-              monitorParams: {
-                depositAddress: reviewedMoveQuote.depositAddress,
-                tokenInSymbol: 'ZEC',
-                tokenOutSymbol: 'ZEC',
-                amountOut: formatBaseUnitDecimalAmount(
-                  reviewedMoveQuote.expectedOutputRaw,
-                  ZEC_DECIMALS
-                ),
-                actionName: actionLabel,
-                originChain: 'zcash',
-                destinationChain: 'zcash'
-              }
-            }
-          : {}),
+        ...(confidentialMove && { ...confidentialMove, txType: 'swap' as const }),
         expectedAccountKey: executionScope.accountKey,
         memo: effectiveMemo,
         fee: selectedFeeZec,
@@ -1160,7 +1164,7 @@ export function useZcashTransfer({
         classifyError(cause).userMessage
       )
     } finally {
-      moveQuoteSubmitting.current = null
+      if (!handedOffMoveQuote) moveQuoteSubmitting.current = null
       confirmationInFlight.current = false
       setIsConfirming(false)
     }

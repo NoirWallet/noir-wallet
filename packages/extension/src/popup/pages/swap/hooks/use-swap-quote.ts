@@ -9,6 +9,7 @@ import { loadQuoteDepositEvmFeePreviews } from '@/popup/services/quote-deposit-t
 import { useNativeZecSwapQuote } from './use-native-zec-swap-quote'
 import { useRheaSwapQuote } from './use-rhea-swap-quote'
 import { parseDisplayUnitAmount } from '@/lib/number-format'
+import { ZEC_ZCASH_ASSET } from '@/services/clients/near-intents/assets'
 import { resolveNativeZecIntentsDestination } from '@/popup/services/swap-page-model'
 
 import { prepareSwapReview } from '../utils/quote/prepare-swap-review'
@@ -59,7 +60,8 @@ export function useSwapQuote(exclusive: Record<string, any>) {
     swap,
     walletOwnedSource,
     walletSourcesScope,
-    zcashFundingBalance
+    zcashFundingBalance,
+    zcashKeySource
   } = input
 
   const setQuote = useCallback((quoteResult: RheaSwapQuoteView | null) => {
@@ -129,8 +131,11 @@ export function useSwapQuote(exclusive: Record<string, any>) {
       !sharedPairMatches ||
       !swap.selectionReady ||
       !swap.isZecSource ||
+      !nativeIntentsCatalog.some(
+        (token: { readonly assetId: string; readonly decimals: number }) =>
+          token.assetId === ZEC_ZCASH_ASSET && token.decimals === ZEC_DECIMALS
+      ) ||
       !swap.tokenOut ||
-      swap.tokenIn?.isDisplaySeed === true ||
       swap.tokenOut.isDisplaySeed === true ||
       !swap.amountIn ||
       !effectiveWalletId ||
@@ -181,7 +186,6 @@ export function useSwapQuote(exclusive: Record<string, any>) {
     swap.selectionReady,
     swap.isZecSource,
     swap.tokenOut,
-    swap.tokenIn?.isDisplaySeed,
     swap.amountIn,
     swap.slippage,
     effectiveWalletId,
@@ -235,6 +239,7 @@ export function useSwapQuote(exclusive: Record<string, any>) {
           privateFundingMinimumRaw,
           zcashFundingBalance,
           walletOwnedSource,
+          zcashKeySource,
           expiredPrepareRetryKey,
           setPrivateBalanceTransferReview,
           addRecentRecipientAddress
@@ -252,6 +257,7 @@ export function useSwapQuote(exclusive: Record<string, any>) {
       privateFundingMinimumRaw,
       zcashFundingBalance,
       walletOwnedSource,
+      zcashKeySource,
       expiredPrepareRetryKey,
       setPrivateBalanceTransferReview,
       addRecentRecipientAddress

@@ -68,7 +68,8 @@ export const QUOTE_EXCLUSIVE_KEYS = [
   'setSwapFeeError',
   'sharedPairMatches',
   'walletOwnedSource',
-  'zcashFundingBalance'
+  'zcashFundingBalance',
+  'zcashKeySource'
 ] as const
 
 export const ACTIONS_EXCLUSIVE_KEYS = [

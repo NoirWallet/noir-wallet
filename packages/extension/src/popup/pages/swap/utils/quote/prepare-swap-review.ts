@@ -53,6 +53,7 @@ export async function prepareSwapReview(
     privateFundingMinimumRaw: any
     zcashFundingBalance: any
     walletOwnedSource: any
+    zcashKeySource: any
     expiredPrepareRetryKey: any
     setPrivateBalanceTransferReview: any
     addRecentRecipientAddress: any
@@ -69,6 +70,7 @@ export async function prepareSwapReview(
     privateFundingMinimumRaw,
     zcashFundingBalance,
     walletOwnedSource,
+    zcashKeySource,
     expiredPrepareRetryKey,
     setPrivateBalanceTransferReview,
     addRecentRecipientAddress
@@ -103,7 +105,6 @@ export async function prepareSwapReview(
     networkFeeTier,
     executionSourceMode,
     isHardwareWallet,
-    isLedgerWallet,
     ordinarySwapRequested,
     stageQuoteReview,
     requiresRecipientAddress,
@@ -405,13 +406,11 @@ export async function prepareSwapReview(
             chainId: walletOwnedSource.chain.chain.id,
             owner: walletOwnedSource.refundAddress,
             executionMode: executionSourceMode,
-            getTokenAllowance: evmWalletClient.getTokenAllowance
+            getTokenAllowance: evmWalletClient.getTokenAllowance,
+            keySource: zcashKeySource
           })
         )
         if (requiredApproval) {
-          if (isHardwareWallet && !isLedgerWallet) {
-            throw new Error('ERC-20 approval Swap routes are not yet supported with Keystone')
-          }
           const approvalReview = await measure('evm-prepare-approval', () =>
             evmWalletClient.prepareContractCall(
               {
@@ -506,9 +505,6 @@ export async function prepareSwapReview(
           })
         }
       } else if (walletOwnedSource.family === 'evm' && review.execution.kind === 'evm-signature') {
-        if (isHardwareWallet && !isLedgerWallet) {
-          throw new Error('EVM signature Swap routes are not supported with Keystone')
-        }
         const signaturePlan = await measure('rhea-evm-signature-plan', () =>
           rheaSwapClient.getEvmSignaturePlan(result.quoteHandle)
         )
@@ -569,9 +565,6 @@ export async function prepareSwapReview(
         walletOwnedSource.family === 'solana' &&
         review.execution.kind === 'solana-transaction'
       ) {
-        if (isHardwareWallet && !isLedgerWallet) {
-          throw new Error('Solana Swap routes are not supported with Keystone')
-        }
         const solanaReview = await measure('rhea-prepare-solana', () =>
           rheaSwapClient.prepareSolanaTransaction(result.quoteHandle, binding)
         )
@@ -590,9 +583,6 @@ export async function prepareSwapReview(
         walletOwnedSource.family === 'near' &&
         review.execution.kind === 'near-transaction-batch'
       ) {
-        if (isHardwareWallet && !isLedgerWallet) {
-          throw new Error('NEAR Swap routes are not supported with Keystone')
-        }
         const nearReview = await measure('rhea-prepare-near', () =>
           rheaSwapClient.prepareNearTransactionBatch(result.quoteHandle, binding)
         )

@@ -210,9 +210,9 @@ export function listShieldFundingAssets(
   managedAssets: readonly IntentsManagedAsset[],
   catalogTokens: readonly NearIntentsToken[],
   network: Network,
-  options?: Readonly<{ zcashOnly: boolean }>
+  options?: Readonly<{ confidentialDestination: boolean }>
 ): readonly ShieldFundingAsset[] {
-  if (!model && !options?.zcashOnly) return []
+  if (!model && !options?.confidentialDestination) return []
   const tokensByAssetId = new Map<string, NearIntentsToken>()
   for (const token of catalogTokens) {
     if (!tokensByAssetId.has(token.assetId)) tokensByAssetId.set(token.assetId, token)
@@ -221,6 +221,12 @@ export function listShieldFundingAssets(
     model?.chains.map(chain => [chain.chain.id, chain])
   )
   const productChains = createInitialProductChainRegistry(network)
+  if (options?.confidentialDestination && network === 'mainnet' && nearShieldEnabled()) {
+    const nearChain = productChains.resolve('near:mainnet')
+    if (!chains.has(nearChain.id)) {
+      chains.set(nearChain.id, { chain: nearChain, status: 'ready', assets: [], errorCodes: [] })
+    }
+  }
   const bundled = createAssetRegistry(
     productChains,
     getBundledInitialProductAssetDefinitions(network)
@@ -255,7 +261,6 @@ export function listShieldFundingAssets(
   const catalog = [...managedAssets.filter(asset => asset.management === 'evm'), ...native]
   const seen = new Set<string>()
   const listed = catalog.flatMap(managed => {
-    if (options?.zcashOnly && managed.chainId !== zcashChainId) return []
     if (seen.has(managed.protocolAssetId)) return []
     const chain =
       chains.get(managed.chainId) ??
@@ -276,10 +281,7 @@ export function listShieldFundingAssets(
     seen.add(managed.protocolAssetId)
     return [{ asset, chain, managed, marketAssetId: token.coingeckoId?.trim() || undefined }]
   })
-  return [
-    ...listed,
-    ...(model ? nearShieldFundingAsset(model, chains, tokensByAssetId, network, seen) : [])
-  ]
+  return [...listed, ...nearShieldFundingAsset(model, chains, tokensByAssetId, network, seen)]
 }
 
 function nearShieldEnabled(): boolean {
@@ -324,7 +326,7 @@ function nearNativeShieldHolding(
 }
 
 function nearShieldFundingAsset(
-  model: PortfolioReadModel,
+  model: PortfolioReadModel | null,
   chains: ReadonlyMap<string, PortfolioChainView>,
   tokensByAssetId: ReadonlyMap<string, NearIntentsToken>,
   network: Network,

@@ -216,7 +216,8 @@ export function useSwapTokenActions(exclusive: Record<string, any>, locals: Reco
         setShieldZecSource(source === 'shielded' ? 'native-shielded' : 'native-transparent')
       const params = new URLSearchParams(searchParams)
       params.delete('nativeZecDestination')
-      if (!useSharedSwapPair && targetToken) params.set('destination', targetToken.assetId)
+      if ((!useSharedSwapPair || shieldSwapSelected) && targetToken)
+        params.set('destination', targetToken.assetId)
       else params.delete('destination')
       if (!useSharedSwapPair) params.set('source', zecAssetId)
       else params.delete('source')
@@ -376,6 +377,7 @@ export function useSwapTokenActions(exclusive: Record<string, any>, locals: Reco
       params.delete('assetId')
       if (!useSharedSwapPair) params.set('source', sourceAssetId)
       else params.delete('source')
+      if (shieldNativeZecSwap && kind === 'intents') params.delete('destination')
       params.set('balanceDomain', 'shield')
       params.set('shieldZecSource', shieldSwapZecSourceParam(kind))
       if (effectiveWalletId && effectiveAccountId) {
@@ -384,7 +386,14 @@ export function useSwapTokenActions(exclusive: Record<string, any>, locals: Reco
       }
       navigate(`/swap?${params.toString()}`, { replace: true })
     },
-    [effectiveAccountId, effectiveWalletId, navigate, searchParams, useSharedSwapPair]
+    [
+      effectiveAccountId,
+      effectiveWalletId,
+      navigate,
+      searchParams,
+      shieldNativeZecSwap,
+      useSharedSwapPair
+    ]
   )
 
   const activateShieldNativeZecSwap = useCallback(() => {

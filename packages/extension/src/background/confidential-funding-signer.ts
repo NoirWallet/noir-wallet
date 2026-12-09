@@ -466,6 +466,7 @@ export class ConfidentialFundingSigner {
     readonly recipient: string
     readonly nonce: Uint8Array
     readonly expiresAt: number
+    readonly validate?: () => Promise<void>
   }): Promise<{ accountId: string; publicKey: string; signature: string }> {
     const near = this.nearChain
     if (!near) throw new Error('Confidential NEAR signing chain is unavailable')
@@ -521,6 +522,10 @@ export class ConfidentialFundingSigner {
           summary.fields.message.value !== input.message
         ) {
           throw new Error('Confidential order status challenge cannot be signed')
+        }
+        await input.validate?.()
+        if (Date.now() >= Math.min(input.expiresAt, prepared.expiresAt)) {
+          throw new Error('Confidential order status challenge expired')
         }
         const result = await near.client.confirm(
           input.identity.context.chainAccount.scope.keyDomainId,

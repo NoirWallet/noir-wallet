@@ -150,8 +150,7 @@ export function useSwapSessionSetup(__input: SwapSessionBindings) {
     requestedSourceAssetId,
     requestedCrossChainSourceMode
   })
-  const { currentNetwork, effectiveAccountId, effectiveWalletId, isLedgerWallet } =
-    readSwapPageState()
+  const { currentNetwork, effectiveAccountId, effectiveWalletId } = readSwapPageState()
   const [selectedFundingSource, setFundingSource] = useState<FundingSource>(initialFundingSource)
   const shieldPanelScope = `${currentNetwork}:${currentWalletId}:${currentAccountId}`
   const [visitedShieldScope, setVisitedShieldScope] = useState<string | null>(null)
@@ -207,7 +206,7 @@ export function useSwapSessionSetup(__input: SwapSessionBindings) {
   )
   const useSharedSwapPair =
     ordinarySwapRequested &&
-    !(isLedgerWallet && shieldNativeZecSwap) &&
+    !shieldNativeZecSwap &&
     !searchParams.has('assetId') &&
     !requestedSourceAssetId &&
     !requestedDestinationAssetId
