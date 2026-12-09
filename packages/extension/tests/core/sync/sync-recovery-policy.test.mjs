@@ -102,7 +102,7 @@ test('a routine scan waits for a block gap or a sustained lag and needs a usable
     false
   )
   assert.equal(shouldRequestPeriodicSync({ ...state, networkHeight: 101 }), false)
-  assert.equal(shouldRequestPeriodicSync({ ...state, networkHeight: 103 }), true)
+  assert.equal(shouldRequestPeriodicSync({ ...state, networkHeight: 102 }), true)
   const afterLagWindow = state.lagObservedAt + state.maxLagMs
   assert.equal(
     shouldRequestPeriodicSync({ ...state, networkHeight: 101, now: afterLagWindow }),

@@ -98,7 +98,7 @@ export const WALLET_CONFIG = {
     /** Base interval for background chain-tip probes (minutes) */
     BACKGROUND_POLL_MINUTES: 0.5,
     BACKGROUND_POLL_MAX_BACKOFF_MINUTES: 2,
-    BACKGROUND_MIN_GAP_BLOCKS: 3,
+    BACKGROUND_MIN_GAP_BLOCKS: 2,
     ROUTINE_MAX_LAG_MS: 5 * 60 * 1000,
     ROUTINE_TIP_CACHE_MS: 15_000,
     BACKGROUND_SYNC_BUDGET_MS: 90 * 1000,
