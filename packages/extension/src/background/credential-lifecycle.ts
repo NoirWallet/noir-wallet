@@ -57,7 +57,7 @@ import {
 } from '@/infrastructure/keyring/credential-envelope-authentication'
 import { verifyActiveHardwareCredentialInventory } from '@/infrastructure/keyring/active-hardware-credential-inventory'
 import type { EncryptedCredentialEnvelopeRecord } from '@/ports/repositories'
-import { getEvmNetworkConfig } from '@/config/networks'
+import { getEvmNetworkConfig, getNearNetworkConfig } from '@/config/networks'
 import { DEFAULT_NETWORK } from '@/lib/runtime-network'
 import {
   getBitcoinChainId,
@@ -84,7 +84,16 @@ import type {
   NearIdentityChange,
   NetworkAccountMetadataInput
 } from '@/infrastructure/keyring/network-account-metadata-coordinator'
-import { createExtensionNearIdentityPinStore } from './near/near-identity-pin'
+import {
+  createExtensionNearIdentityPinStore,
+  createNearIdentityPin
+} from './near/near-identity-pin'
+import { createNearAccessKeyStore } from '@/core/chains/near/access-keys'
+import { mlDsaPrivateKeyExportField } from '@/core/keyring/application/private-key-near-import'
+import {
+  createConfiguredNearRpcClient,
+  discoverNearAccountCandidates
+} from '@/infrastructure/chains/near'
 import type { KeyringCommandBinding, KeyringCommandPayload } from '@/core/keyring/ports'
 import { BackgroundMultichainTransport } from '@/infrastructure/keyring/multichain/background-transport'
 import { parseRawExportedPrivateKey } from '@/infrastructure/keyring/multichain/raw-wallet-engine'
@@ -214,6 +223,19 @@ export class CredentialLifecycleCoordinator {
   private readonly credentialRepository = new IndexedDbCredentialRepository()
   private readonly storageRepository = new IndexedDbStorageV2Repository()
   private readonly nearIdentityPins = createExtensionNearIdentityPinStore()
+  private readonly nearAccessKeys = createNearAccessKeyStore({
+    async get(keys) {
+      const stored = await chrome.storage.local.get([...keys])
+      const result: Record<string, unknown> = {}
+      for (const key of keys) {
+        if (Object.prototype.hasOwnProperty.call(stored, key)) result[key] = stored[key]
+      }
+      return result
+    },
+    async set(values) {
+      await chrome.storage.local.set({ ...values })
+    }
+  })
   private readonly networkAccountMetadata = new NetworkAccountMetadataCoordinator({
     credentialRepository: this.credentialRepository,
     storageRepository: this.storageRepository,
@@ -273,7 +295,19 @@ export class CredentialLifecycleCoordinator {
     credentialRepository: this.credentialRepository,
     storageRepository: this.storageRepository,
     readNearIdentityPin: scope => this.nearIdentityPins.read({ network: 'mainnet', ...scope }),
-    onNearIdentityChanged: change => this.publishNearIdentityChange(change)
+    onNearIdentityChanged: change => this.publishNearIdentityChange(change),
+    discoverNearAccountCandidates: input => {
+      const config = getNearNetworkConfig(input.network)
+      return discoverNearAccountCandidates({
+        network: input.network,
+        publicKeys: input.publicKeys,
+        flow: 'private-key',
+        importedAccountIds: input.importedAccountIds,
+        rpc: createConfiguredNearRpcClient({ chainId: config.chainId, rpcUrl: config.rpcUrl })
+      })
+    },
+    writeNearIdentityPin: input => this.nearIdentityPins.write(createNearIdentityPin(input)),
+    nearAccessKeys: this.nearAccessKeys
   })
   private synchronizationQueue: Promise<void> = Promise.resolve()
 
@@ -972,7 +1006,8 @@ export class CredentialLifecycleCoordinator {
                 password: input.password,
                 chainId,
                 accountIndex: account.accountIndex,
-                addressIndex: 0
+                addressIndex: 0,
+                ...(chainId.startsWith('near:') ? mlDsaPrivateKeyExportField(keyDomain.source) : {})
               }
             : (() => {
                 throw new Error('Private-key export does not support this chain')

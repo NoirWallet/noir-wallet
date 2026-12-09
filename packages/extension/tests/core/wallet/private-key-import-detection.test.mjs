@@ -1,9 +1,11 @@
 import { test } from 'node:test'
 import { expect } from '@playwright/test'
 
+import { encodeNearBase58 } from '../../../src/core/chains/near/identifiers.ts'
 import {
   detectPrivateKeyImport,
   normalizeImportedNearPrivateKey,
+  PRIVATE_KEY_IMPORT_MAX_CHARACTERS,
   selectPrivateKeyImportDetection
 } from '../../../src/core/keyring/application/private-key-import-detection.ts'
 
@@ -100,7 +102,9 @@ test.describe('private-key import detection', () => {
     expect(detectPrivateKeyImport('')).toBeNull()
     expect(detectPrivateKeyImport('0x1234')).toBeNull()
     expect(detectPrivateKeyImport('not-a-private-key')).toBeNull()
-    expect(selectPrivateKeyImportDetection(detectPrivateKeyImport(PREFIXED_NEAR), ['eip155'])).toBeNull()
+    expect(
+      selectPrivateKeyImportDetection(detectPrivateKeyImport(PREFIXED_NEAR), ['eip155'])
+    ).toBeNull()
   })
 
   test('prefixes only an unprefixed NEAR Base58 key before it reaches the engine', () => {
@@ -115,5 +119,29 @@ test.describe('private-key import detection', () => {
     expect(normalizeImportedNearPrivateKey(BARE_BASE58, 'solana')).toBe(BARE_BASE58)
     expect(normalizeImportedNearPrivateKey(BARE_BASE58, 'eip155')).toBe(BARE_BASE58)
     expect(normalizeImportedNearPrivateKey('not-base58', 'near')).toBe('not-base58')
+  })
+
+  test('detects an ML-DSA-65 seed or expanded key and does not prefix a bare expanded key', () => {
+    const seed = `ml-dsa-65:${encodeNearBase58(new Uint8Array(32).fill(2))}`
+    const expandedBody = encodeNearBase58(new Uint8Array(4032).fill(3))
+    const expanded = `ml-dsa-65:${expandedBody}`
+    const detected = {
+      chainFamily: 'near',
+      format: 'near-ml-dsa-65',
+      ambiguous: false,
+      compatibleFamilies: ['near']
+    }
+    expect(detectPrivateKeyImport(seed)).toEqual(detected)
+    expect(detectPrivateKeyImport(expanded)).toEqual(detected)
+    expect(
+      detectPrivateKeyImport(`ml-dsa-65:${encodeNearBase58(new Uint8Array(31).fill(2))}`)
+    ).toBeNull()
+    expect(
+      detectPrivateKeyImport(`ml-dsa-65:${'1'.repeat(PRIVATE_KEY_IMPORT_MAX_CHARACTERS)}`)
+    ).toBeNull()
+    expect(normalizeImportedNearPrivateKey(seed, 'near')).toBe(seed)
+    expect(normalizeImportedNearPrivateKey(expanded, 'near')).toBe(expanded)
+    expect(normalizeImportedNearPrivateKey(expandedBody, 'near')).toBe(expandedBody)
+    expect(normalizeImportedNearPrivateKey(BARE_BASE58, 'near')).toBe(`ed25519:${BARE_BASE58}`)
   })
 })

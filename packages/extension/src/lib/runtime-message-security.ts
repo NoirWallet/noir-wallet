@@ -23,6 +23,7 @@ import {
 import { isNymRouteGroup } from '@/core/nym/private-broadcast-protocol'
 import { isNymTunnelStatusTime } from '@/core/nym/tunnel-status'
 import { parseNearAccountId } from '@/core/chains/near/identifiers'
+import { PRIVATE_KEY_IMPORT_MAX_CHARACTERS } from '@/core/keyring/application/private-key-import-detection'
 import { parseRheaSwapTransactionBinding } from '@/core/transactions/domain'
 import { isZcashOperationAnalyticsContext } from './analytics/operations'
 import { isDiagnosticContextId } from './logger'
@@ -388,7 +389,7 @@ const isSoftwareWalletProvisioningMode: RuntimeFieldValidator = value =>
 const isMnemonicPhrase: RuntimeFieldValidator = value =>
   typeof value === 'string' && value.length > 0 && new TextEncoder().encode(value).byteLength <= 512
 const isPrivateKey: RuntimeFieldValidator = value =>
-  typeof value === 'string' && value.length > 0 && value.length <= 512
+  typeof value === 'string' && value.length > 0 && value.length <= PRIVATE_KEY_IMPORT_MAX_CHARACTERS
 const isPrivateKeyChainFamily: RuntimeFieldValidator = value =>
   value === 'eip155' || value === 'bip122' || value === 'solana' || value === 'near'
 const isBitcoinAddressType: RuntimeFieldValidator = value =>

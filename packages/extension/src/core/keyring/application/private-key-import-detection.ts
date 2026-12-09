@@ -1,4 +1,8 @@
+import { decodeNearBase58 } from '@/core/chains/near/identifiers'
+
 export type PrivateKeyImportChainFamily = 'eip155' | 'bip122' | 'solana' | 'near'
+
+export const PRIVATE_KEY_IMPORT_MAX_CHARACTERS = 6_000
 
 export interface PrivateKeyImportDetection {
   readonly chainFamily: PrivateKeyImportChainFamily
@@ -9,6 +13,7 @@ export interface PrivateKeyImportDetection {
     | 'solana-base58'
     | 'solana-json'
     | 'near-ed25519'
+    | 'near-ml-dsa-65'
   readonly ambiguous: boolean
   readonly compatibleFamilies: readonly PrivateKeyImportChainFamily[]
 }
@@ -20,6 +25,10 @@ const BARE_BASE58_PRIVATE_KEY = /^[1-9A-HJ-NP-Za-km-z]+$/
 const SOLANA_BASE58_PRIVATE_KEY = /^[1-9A-HJ-NP-Za-km-z]{43,44}$|^[1-9A-HJ-NP-Za-km-z]{87,88}$/
 const NEAR_PRIVATE_KEY =
   /^ed25519:[1-9A-HJ-NP-Za-km-z]{43,44}$|^ed25519:[1-9A-HJ-NP-Za-km-z]{87,88}$/
+const ML_DSA_PREFIX = 'ml-dsa-65:'
+const ML_DSA_SEED_BYTES = 32
+const ML_DSA_EXPANDED_BYTES = 4_032
+const ML_DSA_EXPANDED_BASE58_CHARACTERS = Math.floor((ML_DSA_EXPANDED_BYTES * 138) / 100) + 1
 
 function detection(
   chainFamily: PrivateKeyImportChainFamily,
@@ -49,8 +58,25 @@ function isSolanaJsonPrivateKey(value: string): boolean {
   }
 }
 
+function isBase58ByteLength(value: string, bytes: number, maximumCharacters: number): boolean {
+  try {
+    decodeNearBase58(value, bytes, 'NEAR ML-DSA-65 private key', maximumCharacters)
+    return true
+  } catch {
+    return false
+  }
+}
+
 export function detectPrivateKeyImport(value: string): PrivateKeyImportDetection | null {
   const candidate = value.trim()
+  if (candidate.startsWith(ML_DSA_PREFIX)) {
+    if (candidate.length > PRIVATE_KEY_IMPORT_MAX_CHARACTERS) return null
+    const body = candidate.slice(ML_DSA_PREFIX.length)
+    const accepted =
+      isBase58ByteLength(body, ML_DSA_SEED_BYTES, 128) ||
+      isBase58ByteLength(body, ML_DSA_EXPANDED_BYTES, ML_DSA_EXPANDED_BASE58_CHARACTERS)
+    return accepted ? detection('near', 'near-ml-dsa-65', false, ['near']) : null
+  }
   if (COMPRESSED_BITCOIN_WIF.test(candidate)) {
     return detection('bip122', 'bitcoin-wif', false, ['bip122'])
   }
@@ -100,6 +126,12 @@ export function normalizeImportedNearPrivateKey(
     chainFamily !== 'near' ||
     privateKey.includes(':') ||
     !BARE_BASE58_PRIVATE_KEY.test(privateKey)
+  ) {
+    return privateKey
+  }
+  if (
+    privateKey.length >= ML_DSA_EXPANDED_BYTES &&
+    isBase58ByteLength(privateKey, ML_DSA_EXPANDED_BYTES, ML_DSA_EXPANDED_BASE58_CHARACTERS)
   ) {
     return privateKey
   }

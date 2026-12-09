@@ -1,6 +1,7 @@
+import { detectPrivateKeyImport } from '@/core/keyring/application/private-key-import-detection'
 import type { AccountNetworkView } from './account-networks-client'
 
-export type PrivateKeyExportFormat = 'hex' | 'wif' | 'base58' | 'near_ed25519'
+export type PrivateKeyExportFormat = 'hex' | 'wif' | 'base58' | 'near_ed25519' | 'near_ml_dsa_65'
 
 export function isValidPrivateKeyExport(
   family: AccountNetworkView['chain']['family'],
@@ -16,8 +17,10 @@ export function isValidPrivateKeyExport(
       return value.format === 'base58' && /^[1-9A-HJ-NP-Za-km-z]{87,88}$/.test(value.privateKey)
     case 'near':
       return (
-        value.format === 'near_ed25519' &&
-        /^ed25519:[1-9A-HJ-NP-Za-km-z]{87,88}$/.test(value.privateKey)
+        (value.format === 'near_ed25519' &&
+          /^ed25519:[1-9A-HJ-NP-Za-km-z]{87,88}$/.test(value.privateKey)) ||
+        (value.format === 'near_ml_dsa_65' &&
+          detectPrivateKeyImport(value.privateKey)?.format === 'near-ml-dsa-65')
       )
     default:
       return false
