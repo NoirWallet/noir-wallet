@@ -50,6 +50,10 @@ import { ZcashSettings } from './pages/account/ZcashSettings'
 import { ImportPrivateKey } from './pages/account/ImportPrivateKey'
 import { ExportPrivateKey } from './pages/account/ExportPrivateKey'
 import { ExportViewingKey } from './pages/account/ExportViewingKey'
+import { NearAccessKeysPage } from './pages/near/access-keys/NearAccessKeysPage'
+import { NearAccessKeyAddPage } from './pages/near/access-keys/NearAccessKeyAddPage'
+import { NearAccessKeyImportPage } from './pages/near/access-keys/NearAccessKeyImportPage'
+import { NearAccessKeyExportPage } from './pages/near/access-keys/NearAccessKeyExportPage'
 
 // Transaction Pages
 import { Send } from './pages/transactions/Send'
@@ -215,6 +219,10 @@ function AppRoutes() {
       <Route path="/asset-detail" element={<AssetDetail />} />
       <Route path="/account-list" element={<AccountList />} />
       <Route path="/account-detail" element={<AccountDetail />} />
+      <Route path="/near-access-keys" element={<NearAccessKeysPage />} />
+      <Route path="/near-access-keys/add" element={<NearAccessKeyAddPage />} />
+      <Route path="/near-access-keys/import" element={<NearAccessKeyImportPage />} />
+      <Route path="/near-access-keys/export" element={<NearAccessKeyExportPage />} />
       <Route path="/account-networks" element={<ManageAccountNetworks />} />
       <Route path="/add-wallet" element={<AddWalletEntry />} />
       <Route path="/import-wallet" element={<ImportWalletEntry />} />

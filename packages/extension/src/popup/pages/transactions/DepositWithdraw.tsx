@@ -3174,7 +3174,13 @@ function DepositWithdrawForm({
                 )}
               </div>
             )}
-            {blockIntentWithdraw ? <NearKeyUnsupportedHint className="pt-3" /> : null}
+            {blockIntentWithdraw ? (
+              <NearKeyUnsupportedHint
+                className="pt-3"
+                walletId={effective?.walletId}
+                accountId={effective?.accountId}
+              />
+            ) : null}
             {clusterSelected &&
               selected?.chain.chain.family === 'evm' &&
               clusterNetworkFee &&

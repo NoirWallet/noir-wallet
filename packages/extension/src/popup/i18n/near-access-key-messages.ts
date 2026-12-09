@@ -100,5 +100,72 @@ export const nearAccessKeyMessages = {
   primaryKeyUpdated: ['Primary key updated', '기본 키를 업데이트했습니다', '已更新主要金鑰'],
   keyType: ['Key type', '키 유형', '金鑰類型'],
   enterPassword: ['Enter password', '비밀번호 입력', '輸入密碼'],
-  walletPassword: ['Wallet password', '지갑 비밀번호', '錢包密碼']
+  walletPassword: ['Wallet password', '지갑 비밀번호', '錢包密碼'],
+  privateKey: ['Private key', '개인 키', '私鑰'],
+  requestFailed: ['Could not complete this request', '요청을 완료할 수 없습니다', '無法完成此請求'],
+  confirmationMismatch: [
+    'Those words do not match',
+    '입력한 단어가 일치하지 않습니다',
+    '這些單字不相符'
+  ],
+  importWarning: [
+    'Only a full-access key that is already on this account can be imported.',
+    '이 계정에 이미 있는 전체 액세스 키만 가져올 수 있습니다.',
+    '只能匯入已經在此帳戶上的完整存取金鑰。'
+  ],
+  exportWarning: [
+    'Never share this private key. Anyone with it can permanently move the assets for this account.',
+    '이 개인 키를 절대 공유하지 마세요. 이 키를 가진 사람은 이 계정의 자산을 영구적으로 옮길 수 있습니다.',
+    '切勿分享此私鑰。持有此私鑰的人可以永久移轉此帳戶的資產。'
+  ],
+  backupWarningTitle: [
+    'Write down these 24 words',
+    '이 24개 단어를 적어 두세요',
+    '請寫下這 24 個單字'
+  ],
+  backupWarningBody: [
+    'Anyone with these words can move this account. Noir cannot show them again.',
+    '이 단어를 가진 사람은 이 계정을 옮길 수 있습니다. Noir는 이 단어를 다시 보여 주지 않습니다.',
+    '持有這些單字的人可以移轉此帳戶。Noir 無法再次顯示這些單字。'
+  ],
+  peaReadOnly: [
+    'This account cannot add a quantum-resistant key',
+    '이 계정에서는 양자 내성 키를 추가할 수 없습니다',
+    '此帳戶無法新增抗量子金鑰'
+  ],
+  seedUsedByAnotherAccount: [
+    "This wallet's key is already a full-access key on another account, so this add uses a new 24-word phrase.",
+    '이 지갑의 키는 이미 다른 계정의 전체 액세스 키입니다. 새 24단어 문구로 추가합니다.',
+    '此錢包的金鑰已是另一個帳戶的完整存取金鑰，因此這次會使用新的 24 個單字助記詞。'
+  ],
+  otherWalletPrimaryWarning: [
+    'Another wallet uses this key as its primary key.',
+    '다른 지갑이 이 키를 기본 키로 사용하고 있습니다.',
+    '另一個錢包把此金鑰設為主要金鑰。'
+  ],
+  revokeReasonPrimary: [
+    'Set another key as primary before revoking this one',
+    '이 키를 해지하기 전에 다른 키를 기본 키로 설정하세요',
+    '撤銷此金鑰前，請先將另一把金鑰設為主要金鑰'
+  ],
+  revokeReasonLastKey: [
+    'Keep at least one key this wallet can sign',
+    '이 지갑이 서명할 수 있는 키를 하나 이상 남겨 두세요',
+    '請至少保留一把此錢包可以簽名的金鑰'
+  ],
+  revokeReasonHashOnly: [
+    'This key cannot be revoked without its full public key',
+    '전체 공개 키가 없으면 이 키를 해지할 수 없습니다',
+    '沒有完整公鑰時無法撤銷此金鑰'
+  ],
+  revokeReasonUnsupported: [
+    'This key cannot be revoked from this wallet',
+    '이 지갑에서는 이 키를 해지할 수 없습니다',
+    '此錢包無法撤銷這把金鑰'
+  ],
+  reopenToContinue: [
+    'Reopen this page to continue.',
+    '계속하려면 이 페이지를 다시 여세요.',
+    '請重新開啟此頁面以繼續。'
+  ]
 } as const satisfies MessageCatalog

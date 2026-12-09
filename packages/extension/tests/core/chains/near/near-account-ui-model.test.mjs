@@ -374,7 +374,7 @@ test('onboarding catalogs contain the NEAR account copy in en, ko, and zh-TW', (
     nearUseImplicitInstead: 'Use an implicit account instead',
     nearCheckingAvailability: 'Checking availability',
     nearBalanceUnavailable: 'Balance unavailable',
-    nearKeyUnsupported: 'Add an Ed25519 key to use Shield.'
+    nearKeyUnsupported: 'Set an Ed25519 key as primary to use this feature'
   }
   const sameInEveryLocale = new Set(['nearKeyEd25519', 'nearKeyMlDsa65'])
   for (const [key, text] of Object.entries(english)) {
