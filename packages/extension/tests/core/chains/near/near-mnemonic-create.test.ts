@@ -1,7 +1,19 @@
 import assert from 'node:assert/strict'
+import { base58 } from '@scure/base'
 import { describe, it } from 'node:test'
 
+import { applyAddedNearAccount } from '../../../../src/background/near/near-added-account-discovery.ts'
+import {
+  createNearIdentityPin,
+  createNearIdentityPinStore
+} from '../../../../src/background/near/near-identity-pin.ts'
+import {
+  mlDsa65PublicKeyHash,
+  NEAR_ML_DSA_65_PUBLIC_KEY_BYTES,
+  nearPublicKeyFromImplicitAccountId
+} from '../../../../src/core/chains/near/index.ts'
 import { nearImplicitAccountIdFromPublicKey } from '../../../../src/core/chains/near/identifiers.ts'
+import { selectNextZcashAccountIndex } from '../../../../src/core/wallet/account-index.ts'
 import {
   NEAR_NAME_AVAILABILITY_DEBOUNCE_MS,
   NEAR_NAMED_ACCOUNT_PATH,
@@ -16,6 +28,7 @@ import {
   readNearNamedAccountScope,
   planNearAddedAccount,
   planNearMnemonicCreate,
+  type NearMnemonicKeyScheme,
   readNearDerivedPublicAccount,
   recoverableNamedAccount,
   revertNamedMnemonicKeys,
@@ -368,6 +381,118 @@ describe('NEAR mnemonic account creation', () => {
   })
 })
 
+describe('24-word added account discovery', () => {
+  const recoveredAt = 1_700_000_000_000
+
+  it('skips the named page when the index ML-DSA key finds an account', async () => {
+    const keys = derivedPair(0xa1)
+    const near = fakeNear({
+      accountsByKey: new Map([
+        [keys.ed25519PublicKey, []],
+        [keys.mlDsaPublicKey, ['alice.near']]
+      ]),
+      fullAccess: new Map([['alice.near', new Set([keys.mlDsaPublicKey])]])
+    })
+    const outcome = await settle(keys, 2, near, 24)
+    assert.equal(outcome.offerNamed, false)
+    assert.equal(outcome.saves.length, 2)
+    assert.equal(outcome.saves[0]?.scheme, 'ed25519')
+    assert.equal(outcome.saves[0]?.nearAccountId, keys.implicitAccountId)
+    assert.equal('addedAt' in (outcome.saves[0] ?? {}), false)
+    assert.equal(outcome.saves[1]?.scheme, 'ml-dsa-65')
+    assert.equal(outcome.saves[1]?.nearAccountId, 'alice.near')
+    assert.equal(outcome.saves[1]?.addedAt, recoveredAt)
+    assert.deepEqual(outcome.saves[1]?.signer, { kind: 'wallet-seed', accountIndex: 2 })
+    assert.deepEqual(outcome.primaries, [{ scheme: 'ml-dsa-65', publicKey: keys.mlDsaPublicKey }])
+    assert.equal(outcome.pin?.address, 'alice.near')
+    assert.equal(outcome.pin?.implicitAddress, keys.implicitAccountId)
+    assert.equal(near.urls.length, 2)
+    assert.equal(
+      near.urls.some(url => url.includes(encodeURIComponent(keys.ed25519PublicKey))),
+      true
+    )
+    assert.equal(
+      near.urls.some(url => url.includes(encodeURIComponent(keys.mlDsaPublicKey))),
+      true
+    )
+  })
+
+  it('still offers the named page when neither key finds an account', async () => {
+    const keys = derivedPair(0xa2)
+    const near = fakeNear({
+      accountsByKey: new Map([
+        [keys.ed25519PublicKey, []],
+        [keys.mlDsaPublicKey, []]
+      ]),
+      fullAccess: new Map()
+    })
+    const outcome = await settle(keys, 2, near, 24)
+    assert.equal(outcome.offerNamed, true)
+    assert.equal(outcome.pin, null)
+    assert.equal(outcome.saves.length, 2)
+    assert.equal(outcome.saves[0]?.nearAccountId, keys.implicitAccountId)
+    assert.equal(outcome.saves[1]?.nearAccountId, keys.implicitAccountId)
+    assert.equal(outcome.saves[1]?.scheme, 'ml-dsa-65')
+    assert.equal('addedAt' in (outcome.saves[1] ?? {}), false)
+    assert.deepEqual(outcome.primaries, [{ scheme: 'ml-dsa-65', publicKey: keys.mlDsaPublicKey }])
+    assert.equal(near.urls.length, 2)
+  })
+
+  it('pins the reused index after the last account is deleted', async () => {
+    const accounts = [0, 1]
+    const last = Math.max(...accounts)
+    const remaining = accounts.filter(index => index !== last)
+    const nextIndex = selectNextZcashAccountIndex(remaining, [])
+    assert.equal(nextIndex, last)
+
+    const keys = derivedPair(0xa3)
+    const near = fakeNear({
+      accountsByKey: new Map([
+        [keys.ed25519PublicKey, []],
+        [keys.mlDsaPublicKey, ['reused.near']]
+      ]),
+      fullAccess: new Map([['reused.near', new Set([keys.mlDsaPublicKey])]])
+    })
+    const outcome = await settle(keys, nextIndex, near, 24)
+    assert.equal(outcome.offerNamed, false)
+    assert.equal(outcome.pin?.address, 'reused.near')
+    assert.deepEqual(outcome.saves[1]?.signer, { kind: 'wallet-seed', accountIndex: nextIndex })
+    assert.equal(outcome.saves[1]?.addedAt, recoveredAt)
+    assert.equal(near.urls.length, 2)
+  })
+
+  it('keeps the 12-word named page and does not look up ML-DSA', async () => {
+    const keys = derivedPair(0xa4)
+    const near = fakeNear({
+      accountsByKey: new Map([[keys.ed25519PublicKey, ['alice.near']]]),
+      fullAccess: new Map([['alice.near', new Set([keys.ed25519PublicKey])]])
+    })
+    const outcome = await settle(keys, 2, near, 12)
+    assert.equal(outcome.offerNamed, true)
+    assert.equal(outcome.pin, null)
+    assert.deepEqual(
+      outcome.saves.map(record => record.scheme),
+      ['ed25519']
+    )
+    assert.deepEqual(outcome.primaries, [{ scheme: 'ed25519', publicKey: keys.ed25519PublicKey }])
+    assert.equal(near.urls.length, 0)
+  })
+
+  it('still offers the named page when discovery fails', async () => {
+    const keys = derivedPair(0xa5)
+    const near = fakeNear({
+      accountsByKey: new Map(),
+      fullAccess: new Map(),
+      fail: true
+    })
+    const outcome = await settle(keys, 3, near, 24)
+    assert.equal(outcome.offerNamed, true)
+    assert.equal(outcome.pin, null)
+    assert.equal(outcome.saves[1]?.nearAccountId, keys.implicitAccountId)
+    assert.equal('addedAt' in (outcome.saves[1] ?? {}), false)
+  })
+})
+
 async function run(input: NearMnemonicCreateInput) {
   const plan = planNearMnemonicCreate(input)
   const derives: string[] = []
@@ -488,6 +613,143 @@ function controllerWith(
     async notifyAccountsChanged() {},
     recordDiagnostic() {}
   })
+}
+
+function derivedPair(fill: number) {
+  const implicitAccountId = fill.toString(16).padStart(2, '0').repeat(32)
+  const bytes = new Uint8Array(NEAR_ML_DSA_65_PUBLIC_KEY_BYTES).fill(fill)
+  return {
+    implicitAccountId,
+    ed25519PublicKey: nearPublicKeyFromImplicitAccountId(implicitAccountId),
+    mlDsaPublicKey: `ml-dsa-65:${base58.encode(bytes)}`,
+    publicKeyHash: mlDsa65PublicKeyHash(bytes)
+  }
+}
+
+function fastNearEcho(publicKey: string): string {
+  if (!publicKey.startsWith('ml-dsa-65:')) return publicKey
+  return mlDsa65PublicKeyHash(base58.decode(publicKey.slice('ml-dsa-65:'.length)))
+}
+
+function fakeNear(input: {
+  readonly accountsByKey: Map<string, readonly string[]>
+  readonly fullAccess: Map<string, ReadonlySet<string>>
+  readonly fail?: boolean
+}) {
+  const urls: string[] = []
+  return {
+    urls,
+    fetchImpl: async (url: string) => {
+      if (input.fail) throw new Error('discovery failed')
+      const publicKey = decodeURIComponent(String(url).split('/v0/public_key/')[1] ?? '')
+      urls.push(String(url))
+      const accountIds = input.accountsByKey.get(publicKey)
+      if (!accountIds) throw new Error('unexpected discovery request')
+      return new Response(
+        JSON.stringify({ account_ids: accountIds, public_key: fastNearEcho(publicKey) }),
+        { status: 200, headers: { 'content-type': 'application/json' } }
+      )
+    },
+    rpc: {
+      async getAccount(accountId: string) {
+        if (!input.fullAccess.has(accountId)) return null
+        return {
+          accountId,
+          amountRaw: '10',
+          lockedRaw: '0',
+          storageUsage: 0,
+          codeHash: '1'.repeat(32),
+          blockHash: '1'.repeat(32),
+          blockHeight: 1
+        }
+      },
+      async getAccessKey(accountId: string, publicKey: string) {
+        if (!input.fullAccess.get(accountId)?.has(publicKey)) return null
+        return {
+          accountId,
+          publicKey,
+          nonce: '1',
+          permission: { kind: 'full-access' as const },
+          blockHash: '1'.repeat(32),
+          blockHeight: 1
+        }
+      }
+    }
+  }
+}
+
+async function settle(
+  keys: ReturnType<typeof derivedPair>,
+  accountIndex: number,
+  near: ReturnType<typeof fakeNear>,
+  wordCount: 12 | 24
+) {
+  const saves: NearMnemonicSavedKey[] = []
+  const primaries: { scheme: NearMnemonicKeyScheme; publicKey: string }[] = []
+  const memory = new Map<string, unknown>()
+  const pinStore = createNearIdentityPinStore(
+    {
+      async get(key) {
+        return memory.has(key) ? memory.get(key) : undefined
+      },
+      async set(key, value) {
+        memory.set(key, value)
+      }
+    },
+    operation => operation()
+  )
+  const offerNamed = await applyAddedNearAccount({
+    plan: planNearAddedAccount({
+      source: 'mnemonic',
+      network: 'mainnet',
+      nearEnabled: true,
+      wordCount,
+      accountIndex
+    }),
+    accountIndex,
+    network: 'mainnet',
+    now: () => 1_700_000_000_000,
+    fetchImpl: near.fetchImpl,
+    rpc: near.rpc,
+    effect: {
+      async derive(scheme) {
+        if (scheme === 'ml-dsa-65') {
+          if (wordCount !== 24) throw new Error('12-word add account derived ML-DSA')
+          return {
+            publicKey: keys.mlDsaPublicKey,
+            publicKeyHash: keys.publicKeyHash,
+            implicitAddress: ''
+          }
+        }
+        return { publicKey: keys.ed25519PublicKey, implicitAddress: keys.implicitAccountId }
+      },
+      async save(record) {
+        saves.push(record)
+      },
+      async setPrimary(scheme, publicKey) {
+        primaries.push({ scheme, publicKey })
+      },
+      async pinImplicit() {
+        throw new Error('added account recovery pinned the implicit account')
+      },
+      async pinAccount(address, implicitAddress) {
+        await pinStore.write(
+          createNearIdentityPin({
+            walletId: 'wallet-1',
+            accountId: 'account-1',
+            address,
+            implicitAddress
+          })
+        )
+      }
+    }
+  })
+  const pin = await pinStore.read({
+    network: 'mainnet',
+    walletId: 'wallet-1',
+    accountId: 'account-1'
+  })
+  return { offerNamed, saves, primaries, pin }
 }
 
 function accessKey(scheme: 'ed25519' | 'ml-dsa-65', publicKey: string) {
