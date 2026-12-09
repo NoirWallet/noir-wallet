@@ -1,5 +1,7 @@
 import { resolveKeyDomain } from '@/core/accounts/application'
 import { nearPublicKeyFromImplicitAccountId } from '@/core/chains/near'
+import { parseAccountIndex } from '@/core/accounts/domain/account'
+import { parseNearAccessKeyChainId, resolveNearSigner } from '@/core/chains/near/access-keys'
 import { DEFAULT_NETWORK } from '@/lib/runtime-network'
 import { resolveNearRuntimeNetworkConfig } from '@/core/chains/solana-near-runtime-config'
 import type { ChainEndpointSettings } from '@/core/chains/chain-endpoint-settings'
@@ -15,7 +17,11 @@ import {
   createConfiguredNearRpcClient,
   NearTransferOrchestrator
 } from '@/infrastructure/chains/near'
-import { NearMultichainSigningClient } from '@/infrastructure/keyring/multichain/near-signing-client'
+import {
+  NearMultichainSigningClient,
+  nearSigningAccountIndex,
+  readNearFullAccessKey
+} from '@/infrastructure/keyring/multichain/near-signing-client'
 import {
   IndexedDbStorageV2Repository,
   IndexedDbTransactionRepository
@@ -68,11 +74,41 @@ export async function loadActiveNearTransferContext(
   )?.value
   if (!implicitAddress) throw new Error('Active NEAR Account has no derived implicit address')
   const keyDomain = resolveKeyDomain(snapshot.keyDomains, active.keyDomainId)
+  const chainAccount = chainAccounts[0]
+  let publicKey = nearPublicKeyFromImplicitAccountId(implicitAddress)
+  let accountIndex = accounts[0].accountIndex
+  if (
+    chainAccount.identity.kind === 'account-identifier' &&
+    (chainId === 'near:mainnet' || chainId === 'near:testnet')
+  ) {
+    const wallet =
+      keyDomain.source.kind === 'private-key'
+        ? {
+            kind: 'private-key' as const,
+            ed25519PublicKey: publicKey
+          }
+        : {
+            kind: keyDomain.source.kind,
+            ed25519PublicKey: publicKey
+          }
+    const resolved = await resolveNearSigner(
+      keyDomain.id,
+      chainAccount.identity.value,
+      parseNearAccessKeyChainId(chainId),
+      wallet
+    )
+    publicKey = resolved.publicKey
+    if (resolved.scheme === 'ml-dsa-65') {
+      accountIndex = parseAccountIndex(
+        nearSigningAccountIndex(resolved.signer, accounts[0].accountIndex, keyDomain.source.kind)
+      )
+    }
+  }
   return Object.freeze({
-    chainAccount: chainAccounts[0],
-    accountIndex: accounts[0].accountIndex,
+    chainAccount,
+    accountIndex,
     keyDomainSource: keyDomain.source,
-    publicKey: nearPublicKeyFromImplicitAccountId(implicitAddress)
+    publicKey
   })
 }
 
@@ -87,9 +123,13 @@ export function createBackgroundNearTransferController(
     ...getBundledInitialProductAssetDefinitions(DEFAULT_NETWORK),
     ...protocolAssets
   ])
+  const rpc = createConfiguredNearRpcClient({ chainId: network.chainId, rpcUrl: network.rpcUrl })
   const signer = new NearMultichainSigningClient({
     credentials: credentialSession,
-    ledger: nearLedgerSigningBridge
+    ledger: nearLedgerSigningBridge,
+    readAccessKey: readNearFullAccessKey((accountId, publicKey, signal) =>
+      rpc.getAccessKey(accountId, publicKey, signal)
+    )
   })
   const deriveNearPea = (
     keyDomainId: Parameters<NearMultichainSigningClient['deriveNearPea']>[0],
@@ -101,7 +141,7 @@ export function createBackgroundNearTransferController(
     pendingStore: new ChromeSessionNearPendingTransferStore(),
     signer,
     deriveNearPea,
-    rpc: createConfiguredNearRpcClient({ chainId: network.chainId, rpcUrl: network.rpcUrl }),
+    rpc,
     assets,
     canBroadcastSigned: scope => isSelectedTransferScope(storageRepository, scope, 'near'),
     onPendingBroadcast: () =>

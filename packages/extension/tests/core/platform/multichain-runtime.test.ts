@@ -199,6 +199,18 @@ class FakeWalletEngine implements RawWalletEngine {
     return NEAR_ACCOUNT
   }
 
+  deriveNearMlDsa65Key(): unknown {
+    throw new Error('ML-DSA NEAR derivation is not available in this test')
+  }
+
+  prepareNearMlDsa65Transaction(): unknown {
+    throw new Error('ML-DSA NEAR transaction signing is not available in this test')
+  }
+
+  prepareNearMlDsa65Message(): unknown {
+    throw new Error('ML-DSA NEAR message signing is not available in this test')
+  }
+
   preparePeaNearTransaction(_sessionId: number, peaRequestJson: string, request: unknown): unknown {
     this.peaRequests.push(peaRequestJson)
     const transaction = request as {

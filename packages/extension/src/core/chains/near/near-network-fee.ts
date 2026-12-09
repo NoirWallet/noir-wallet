@@ -8,6 +8,9 @@ const MAXIMUM_U128 = 340_282_366_920_938_463_463_374_607_431_768_211_455n
  */
 export const NEAR_SIMPLE_FUNCTION_EXECUTION_GAS = 1_000_000_000_000n
 
+/** Burned execution added only when the signer is an ML-DSA-65 access key. 100 Ggas. */
+export const NEAR_ML_DSA_65_EXTRA_EXECUTION_GAS = 100_000_000_000n
+
 const SIMPLE_FUNCTION_METHODS = new Set(['ft_transfer', 'near_deposit', 'storage_deposit'])
 
 export interface NearProtocolGasCost {
@@ -44,6 +47,7 @@ export interface NearExpectedNetworkFeeInput {
   readonly createsImplicitAccount: boolean
   readonly costs: NearExpectedFeeCosts
   readonly actions: readonly NearExpectedFeeAction[]
+  readonly extraExecutionGas?: bigint
 }
 
 function assertNonNegative(value: bigint, label: string): void {
@@ -159,6 +163,10 @@ export function nearExpectedNetworkFeeYocto(input: NearExpectedNetworkFeeInput):
   if (input.createsImplicitAccount && !sawTransfer) {
     throw new Error('NEAR account creation requires a transfer')
   }
+
+  const extraExecutionGas = input.extraExecutionGas ?? 0n
+  assertNonNegative(extraExecutionGas, 'NEAR extra execution gas')
+  execution = checked(execution + extraExecutionGas, 'NEAR execution gas')
 
   const burnedExecution = checked(execution + allowance, 'NEAR execution gas')
   const gasFee = checked((send + burnedExecution) * burnPrice, 'NEAR network fee')

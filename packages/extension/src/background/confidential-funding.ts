@@ -34,7 +34,10 @@ import {
   type PreparedNearConfidentialDeposit
 } from '@/infrastructure/chains/near'
 import { EvmMultichainSigningClient } from '@/infrastructure/keyring/multichain/evm-signing-client'
-import { NearMultichainSigningClient } from '@/infrastructure/keyring/multichain/near-signing-client'
+import {
+  NearMultichainSigningClient,
+  readNearFullAccessKey
+} from '@/infrastructure/keyring/multichain/near-signing-client'
 import { parseChainId } from '@/core/chains/registry'
 import { parseSigningCommandId } from '@/core/keyring/ports/signing'
 import { HardwareEvmSigningContextResolver } from '@/infrastructure/keyring/hardware-evm-signing-context'
@@ -174,12 +177,18 @@ export function createNearShieldDepositSigning(
 export function createNearShieldDeposit(
   storage: Parameters<typeof loadActiveNearTransferContext>[0],
   rpcUrl: string,
-  signer: NearShieldDepositSigner = new NearMultichainSigningClient({
-    credentials: credentialSession,
-    ledger: nearLedgerSigningBridge
-  })
+  signer?: NearShieldDepositSigner
 ): NonNullable<ConfidentialFundingCoordinatorOptions['nearDeposit']> {
   const rpc = createConfiguredNearRpcClient({ chainId: 'near:mainnet', rpcUrl })
+  const nearSigner =
+    signer ??
+    new NearMultichainSigningClient({
+      credentials: credentialSession,
+      ledger: nearLedgerSigningBridge,
+      readAccessKey: readNearFullAccessKey((accountId, publicKey, signal) =>
+        rpc.getAccessKey(accountId, publicKey, signal)
+      )
+    })
   const resolveAccount = async (
     identity: ConfidentialSigningIdentity
   ): Promise<NearConfidentialAccount> => {
@@ -207,7 +216,10 @@ export function createNearShieldDeposit(
     if (source.kind !== 'hardware') {
       try {
         peaAccountId = (
-          await signer.deriveNearPea(context.chainAccount.scope.keyDomainId, context.accountIndex)
+          await nearSigner.deriveNearPea(
+            context.chainAccount.scope.keyDomainId,
+            context.accountIndex
+          )
         ).address
       } catch {
         peaAccountId = null
@@ -230,7 +242,7 @@ export function createNearShieldDeposit(
               }
     }
   }
-  const signing = createNearShieldDepositSigning(signer)
+  const signing = createNearShieldDepositSigning(nearSigner)
   return {
     resolveAccount,
     adapter: new NearConfidentialDepositAdapter({ resolve: resolveAccount }, signing, rpc),
@@ -407,6 +419,7 @@ export function createBackgroundConfidentialFundingCoordinator(
       mappings.set(assetId, Object.freeze({ assetId, protocolAssetId: token.assetId }))
     }
   }
+  const nearRpc = createConfiguredNearRpcClient({ chainId: near.chainId, rpcUrl: near.rpcUrl })
   return new ConfidentialFundingCoordinator({
     network: DEFAULT_NETWORK,
     api: createBackgroundConfidentialFundingApi(config, near.rpcUrl, __RHEA_SWAP_ACCESS_TOKEN__),
@@ -420,9 +433,12 @@ export function createBackgroundConfidentialFundingCoordinator(
       {
         client: new NearMultichainSigningClient({
           credentials: credentialSession,
-          ledger: nearLedgerSigningBridge
+          ledger: nearLedgerSigningBridge,
+          readAccessKey: readNearFullAccessKey((accountId, publicKey, signal) =>
+            nearRpc.getAccessKey(accountId, publicKey, signal)
+          )
         }),
-        rpc: createConfiguredNearRpcClient({ chainId: near.chainId, rpcUrl: near.rpcUrl }),
+        rpc: nearRpc,
         chainId: parseChainId(near.chainId).id,
         loadContext: async chainId => {
           const context = await loadActiveNearTransferContext(storage, chainId)

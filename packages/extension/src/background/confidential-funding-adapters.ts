@@ -305,6 +305,7 @@ export class NearConfidentialDepositAdapter implements ConfidentialDepositAdapte
       signerId: signer.signerId,
       depositAddress,
       amountRaw: input.amountRaw,
+      publicKey: signer.publicKey,
       rpc: this.rpc
     })
   }

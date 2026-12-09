@@ -1,8 +1,8 @@
 import {
   nearPublicKeyFromImplicitAccountId,
   parseNearAccountId,
-  parseNearBase58,
-  parseNearPublicKey
+  parseNearAnyPublicKey,
+  parseNearBase58
 } from '@/core/chains/near'
 import { parseAssetId, parseChainId } from '@/core/chains/registry'
 import { parseNearLendingSupplyBinding } from '@/core/chains/near/near-burrow-supply-binding'
@@ -62,6 +62,13 @@ function readRecord(value: unknown, label: string): Record<string, unknown> {
   return value as Record<string, unknown>
 }
 
+function readNearSigningPublicKey(value: unknown): string {
+  if (typeof value !== 'string') {
+    throw new Error('NEAR public key must be an ed25519 or ml-dsa-65 key')
+  }
+  return parseNearAnyPublicKey(value).publicKey
+}
+
 function assertSigner(signerId: string, publicKey: string): void {
   if (
     /^[0-9a-f]{64}$/.test(signerId) &&
@@ -116,7 +123,7 @@ export function parsePreparedNearLendingSupply(value: unknown): PreparedNearLend
   }
   const accountIndex = parseAccountIndex(record.accountIndex)
   const signerId = parseNearAccountId(record.signerId)
-  const publicKey = parseNearPublicKey(record.publicKey)
+  const publicKey = readNearSigningPublicKey(record.publicKey)
   assertSigner(signerId, publicKey)
   const binding = parseNearLendingSupplyBinding(
     {
