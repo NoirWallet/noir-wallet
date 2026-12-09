@@ -26,6 +26,18 @@ export {
   parseNearBase58,
   parseNearPublicKey
 } from './identifiers'
+export { isNearNamedAccountId, parseNearNamedAccountId } from './account-name'
+export {
+  mlDsa65PublicKeyHash,
+  parseNearAccessKeyListPublicKey,
+  parseNearAnyPublicKey,
+  NEAR_ED25519_PUBLIC_KEY_BYTES,
+  NEAR_ED25519_SIGNATURE_BYTES,
+  NEAR_ML_DSA_65_PUBLIC_KEY_BYTES,
+  NEAR_ML_DSA_65_PUBLIC_KEY_HASH_DOMAIN,
+  NEAR_ML_DSA_65_SIGNATURE_BYTES,
+  type NearPublicKey
+} from './keys/public-key'
 export {
   buildNearConfidentialFungibleDepositActions,
   buildNearIntentsDepositActions,

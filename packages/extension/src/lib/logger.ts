@@ -260,7 +260,8 @@ function redactText(input: string): string {
     .replace(/\b(?:bc1|tb1|bcrt1)[a-z0-9]{25,90}\b/gi, '[Redacted address]')
     .replace(/\b[13][a-km-zA-HJ-NP-Z1-9]{25,34}\b/g, '[Redacted address]')
     .replace(/\b0x[0-9a-fA-F]{40,}\b/g, '[Redacted identifier]')
-    .replace(/\b[a-z0-9_-]{2,64}\.(?:near|testnet)\b/gi, '[Redacted address]')
+    .replace(/\bml-dsa-65(?:-hash)?:[1-9A-HJ-NP-Za-km-z]+\b/g, '[Redacted identifier]')
+    .replace(/\b[a-z0-9]+(?:[._-][a-z0-9]+)*\.(?:near|testnet)\b/gi, '[Redacted address]')
     .replace(/\b[1-9A-HJ-NP-Za-km-z]{32,44}\b/g, '[Redacted address]')
     .replace(/\b[0-9a-fA-F]{64}\b/g, '[Redacted identifier]')
     .replace(

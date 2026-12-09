@@ -1,9 +1,15 @@
-import { parseNearAccountId, parseNearBase58, parseNearPublicKey } from '@/core/chains/near'
+import {
+  parseNearAccessKeyListPublicKey,
+  parseNearAccountId,
+  parseNearAnyPublicKey,
+  parseNearBase58
+} from '@/core/chains/near'
 
 import {
   NearRpcError,
   type NearAccessKeyPermission,
   type NearAccountSnapshot,
+  type NearAccessKeyListSnapshot,
   type NearAccessKeySnapshot,
   type NearFinalBlockSnapshot,
   type NearFungibleTokenBalanceSnapshot,
@@ -48,8 +54,9 @@ export function readNearAccountId(value: unknown, label: string): string {
 }
 
 export function readNearPublicKey(value: unknown, label: string): string {
+  if (typeof value !== 'string') throw invalid(label)
   try {
-    return parseNearPublicKey(value, label)
+    return parseNearAnyPublicKey(value).publicKey
   } catch {
     throw invalid(label)
   }
@@ -202,6 +209,49 @@ export function parseNearAccessKeySnapshot(
     permission: parseNearAccessKeyPermission(value.permission),
     blockHash: readNearHash(value.block_hash, 'NEAR access key block hash'),
     blockHeight: readSafeUnsignedInteger(value.block_height, 'NEAR access key block height')
+  })
+}
+
+const MAXIMUM_ACCESS_KEYS = 1024
+
+export function parseNearAccessKeyList(
+  value: unknown,
+  accountId: string
+): NearAccessKeyListSnapshot {
+  if (
+    !isRecord(value) ||
+    !hasExactKeys(value, ['block_hash', 'block_height', 'keys']) ||
+    !Array.isArray(value.keys) ||
+    value.keys.length > MAXIMUM_ACCESS_KEYS
+  ) {
+    throw invalid('NEAR access key list response')
+  }
+  const keys = value.keys.map(entry => {
+    if (!isRecord(entry) || !hasExactKeys(entry, ['access_key', 'public_key'])) {
+      throw invalid('NEAR access key list entry')
+    }
+    const accessKey = entry.access_key
+    if (!isRecord(accessKey) || !hasExactKeys(accessKey, ['nonce', 'permission'])) {
+      throw invalid('NEAR access key list entry')
+    }
+    if (typeof entry.public_key !== 'string') throw invalid('NEAR access key list public key')
+    let publicKey: string
+    try {
+      publicKey = parseNearAccessKeyListPublicKey(entry.public_key)
+    } catch {
+      throw invalid('NEAR access key list public key')
+    }
+    return Object.freeze({
+      publicKey,
+      nonce: readU64String(accessKey.nonce, 'NEAR access key nonce'),
+      permission: parseNearAccessKeyPermission(accessKey.permission)
+    })
+  })
+  return Object.freeze({
+    accountId,
+    keys: Object.freeze(keys),
+    blockHash: readNearHash(value.block_hash, 'NEAR access key list block hash'),
+    blockHeight: readSafeUnsignedInteger(value.block_height, 'NEAR access key list block height')
   })
 }
 

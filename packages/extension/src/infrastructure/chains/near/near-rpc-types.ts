@@ -59,6 +59,19 @@ export interface NearAccessKeySnapshot {
   readonly blockHeight: number
 }
 
+export interface NearAccessKeyListEntry {
+  readonly publicKey: string
+  readonly nonce: string
+  readonly permission: NearAccessKeyPermission
+}
+
+export interface NearAccessKeyListSnapshot {
+  readonly accountId: string
+  readonly keys: readonly NearAccessKeyListEntry[]
+  readonly blockHash: string
+  readonly blockHeight: number
+}
+
 export interface NearFinalBlockSnapshot {
   readonly hash: string
   readonly height: number
