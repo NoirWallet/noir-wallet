@@ -82,8 +82,12 @@ async function dispatch(
     if (!exactKeys(message, SCOPE_MESSAGE_KEYS))
       return { status: 'invalid', reason: 'named-account' }
     const result = await item.abandon(scope)
-    startImplicitAfterNamedAbandon(result.status, DEFAULT_NETWORK, () =>
-      startImplicitNearAccountCreation(scope)
+    const accountIndex = await readSoftwareAccountIndex(scope)
+    startImplicitAfterNamedAbandon(
+      result.status,
+      DEFAULT_NETWORK,
+      () => startImplicitNearAccountCreation(scope),
+      accountIndex
     )
     return result
   }
@@ -120,7 +124,10 @@ function productionDeps() {
         item => item.keyDomainId === input.walletId && item.id === input.accountId
       )
       const keyDomain = snapshot.keyDomains.find(item => item.id === input.walletId)
-      if (!account || keyDomain?.source.kind !== 'software' || account.accountIndex !== 0) {
+      if (!account || keyDomain?.source.kind !== 'software') {
+        throw new NearAccountCreationVaultError('unsupported')
+      }
+      if (input.kind === 'implicit' && account.accountIndex !== 0) {
         throw new NearAccountCreationVaultError('unsupported')
       }
       const needsPrivateExecutionAddress =
@@ -171,6 +178,18 @@ function productionDeps() {
     recordDiagnostic(stage: string) {
       logger.warn(stage)
     }
+  }
+}
+
+async function readSoftwareAccountIndex(scope: NearAccountScope): Promise<number> {
+  try {
+    const snapshot = await readActiveStorageV2Snapshot(new IndexedDbStorageV2Repository())
+    const account = snapshot?.accounts.find(
+      item => item.keyDomainId === scope.walletId && item.id === scope.accountId
+    )
+    return account?.accountIndex ?? -1
+  } catch {
+    return -1
   }
 }
 

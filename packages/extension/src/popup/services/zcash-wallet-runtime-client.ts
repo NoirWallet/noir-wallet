@@ -563,7 +563,7 @@ export const zcashWalletRuntimeClient = Object.freeze({
       readonly birthdayHeight?: number
       readonly expectedDerivationIndex?: number
     } = {}
-  ): Promise<string> {
+  ): Promise<{ readonly accountId: string; readonly nearNamedAccount: boolean }> {
     const response = await expectSuccess(
       {
         type: 'ADD_ACCOUNT',
@@ -576,7 +576,14 @@ export const zcashWalletRuntimeClient = Object.freeze({
       },
       'Account setup failed'
     )
-    return requireString(response, 'accountId', 'Wallet Background returned an invalid account')
+    return {
+      accountId: requireString(
+        response,
+        'accountId',
+        'Wallet Background returned an invalid account'
+      ),
+      nearNamedAccount: response.nearNamedAccount === true
+    }
   },
 
   async switchAccount(walletId: string, accountId: string): Promise<void> {

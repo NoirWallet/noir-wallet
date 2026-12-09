@@ -6,6 +6,7 @@ import { InlineError } from '../../components/common/InlineError'
 import { InlineEditableName } from '../../components/account/InlineEditableName'
 import { AddWalletContent, type AddWalletAction } from '../../components/account/AddWalletContent'
 import { openModal } from '../../provider/ModalManager'
+import { nearAddedAccountPath } from '@/core/chains/near/mnemonic-create'
 import { zcashWalletRuntimeClient } from '@/popup/services/zcash-wallet-runtime-client'
 import { useNavigate } from '../../provider/Router'
 import { useDialog } from '../../hooks/useDialog'
@@ -351,13 +352,13 @@ export function AccountList() {
         birthdayHeight = selection.mode === 'restore' ? selection.birthdayHeight : undefined
       }
 
-      const accountId = await zcashWalletRuntimeClient.addAccount(walletId, {
+      const added = await zcashWalletRuntimeClient.addAccount(walletId, {
         expectedDerivationIndex: inspection.derivationIndex,
         ...(birthdayHeight === undefined ? {} : { birthdayHeight })
       })
       accountCreated = true
-      await zcashWalletRuntimeClient.switchAccount(walletId, accountId)
-      replace('/')
+      await zcashWalletRuntimeClient.switchAccount(walletId, added.accountId)
+      replace(added.nearNamedAccount ? nearAddedAccountPath(walletId, added.accountId) : '/')
     } catch (e) {
       console.error('Failed to add account:', e)
       await alert({

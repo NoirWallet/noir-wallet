@@ -6,9 +6,15 @@ import {
   NEAR_NAME_AVAILABILITY_DEBOUNCE_MS,
   NEAR_NAMED_ACCOUNT_PATH,
   ONBOARDING_CONGRATULATIONS_PATH,
+  applyNearAddedAccountPlan,
   applyNearMnemonicCreatePlan,
   createNearMnemonicCreateFinish,
   nearMnemonicCreatePath,
+  nearAddedAccountPath,
+  nearMnemonicWordCount,
+  nearNamedAccountFinishPath,
+  readNearNamedAccountScope,
+  planNearAddedAccount,
   planNearMnemonicCreate,
   readNearDerivedPublicAccount,
   recoverableNamedAccount,
@@ -209,6 +215,16 @@ describe('NEAR mnemonic account creation', () => {
       return Promise.resolve()
     })
     assert.equal(starts, 1)
+    startImplicitAfterNamedAbandon(
+      'abandoned',
+      'mainnet',
+      () => {
+        starts += 1
+        return Promise.resolve()
+      },
+      1
+    )
+    assert.equal(starts, 1)
   })
 
   it('keeps popup named-account messages free of keys and secrets', () => {
@@ -273,6 +289,65 @@ describe('NEAR mnemonic account creation', () => {
     const available = reduceNearNamedAccountForm(taken, { type: 'available' })
     assert.equal(available.error, null)
     assert.equal(available.availability, 'available')
+  })
+
+  it('offers ML-DSA for a later 24-word account and ed25519 for 12 words', async () => {
+    const words = (count: number) => Array.from({ length: count }, () => 'abandon').join(' ')
+    assert.equal(nearMnemonicWordCount(words(24)), 24)
+    assert.equal(nearMnemonicWordCount(`  ${words(12)}  `), 12)
+    assert.equal(nearMnemonicWordCount(null), 0)
+    assert.equal(nearNamedAccountFinishPath(0), ONBOARDING_CONGRATULATIONS_PATH)
+    assert.equal(nearNamedAccountFinishPath(2), '/')
+    assert.equal(
+      nearAddedAccountPath('wallet', 'account'),
+      '/onboarding/near-named-account?walletId=wallet&accountId=account'
+    )
+    assert.deepEqual(readNearNamedAccountScope('?walletId=wallet&accountId=account'), {
+      walletId: 'wallet',
+      accountId: 'account'
+    })
+    assert.equal(readNearNamedAccountScope('?walletId=wallet'), null)
+    assert.equal(readNearNamedAccountScope(''), null)
+
+    const added = {
+      source: 'mnemonic' as const,
+      network: 'mainnet' as const,
+      nearEnabled: true,
+      wordCount: 24,
+      accountIndex: 2
+    }
+    const named = planNearAddedAccount(added)
+    assert.equal(named.offerNamed, true)
+    assert.equal(named.primary, 'ml-dsa-65')
+    const derives: string[] = []
+    const saves: NearMnemonicSavedKey[] = []
+    const primaries: { scheme: string; publicKey: string }[] = []
+    const pins: string[] = []
+    await applyNearAddedAccountPlan(named, 2, effect(derives, saves, primaries, pins))
+    assert.deepEqual(derives, ['ed25519', 'ml-dsa-65'])
+    assert.equal(saves[1]?.scheme, 'ml-dsa-65')
+    assert.deepEqual(saves[1]?.signer, { kind: 'wallet-seed', accountIndex: 2 })
+    assert.deepEqual(primaries, [{ scheme: 'ml-dsa-65', publicKey: ML_DSA_KEY }])
+    assert.deepEqual(pins, [])
+
+    const twelve = planNearAddedAccount({ ...added, wordCount: 12 })
+    assert.equal(twelve.primary, 'ed25519')
+    assert.deepEqual(
+      twelve.keys.map(key => key.scheme),
+      ['ed25519']
+    )
+    const skipped = [
+      planNearAddedAccount({ ...added, network: 'testnet' }),
+      planNearAddedAccount({ ...added, nearEnabled: false }),
+      planNearAddedAccount({ ...added, source: 'private-key' }),
+      planNearAddedAccount({ ...added, source: 'ledger' }),
+      planNearAddedAccount({ ...added, wordCount: 18 }),
+      planNearAddedAccount({ ...added, accountIndex: -1 })
+    ]
+    assert.equal(
+      skipped.every(plan => !plan.offerNamed),
+      true
+    )
   })
 
   it('abandons a named account by deleting ML-DSA and pinning the implicit address', async () => {

@@ -632,9 +632,85 @@ describe('NEAR account creation messages and key selection', () => {
     })
     assert.equal(named.publicKey, ML_DSA_PUBLIC_KEY)
     assert.equal(named.scheme, 'ml-dsa-65')
+    assert.equal(named.accountIndex, 0)
     assert.equal(implicit.publicKey, PUBLIC_KEY)
     assert.equal(implicit.scheme, 'ed25519')
     assert.equal(implicit.privateExecutionAddress, PEA)
+
+    const later = selectNearAccountCreationKey({
+      snapshot: {
+        ...snapshot,
+        accounts: [{ id: 'account-1', keyDomainId: 'wallet-1', accountIndex: 2 }]
+      },
+      ...SCOPE,
+      kind: 'named',
+      records: [{ ...records[0], signer: { kind: 'wallet-seed' as const, accountIndex: 2 } }],
+      privateExecutionAddress: null
+    })
+    assert.equal(later.accountIndex, 2)
+    assert.equal(later.scheme, 'ml-dsa-65')
+    assert.deepEqual(later.signer, { kind: 'wallet-seed', accountIndex: 2 })
+    const ed25519Later = selectNearAccountCreationKey({
+      snapshot: {
+        ...snapshot,
+        accounts: [{ id: 'account-1', keyDomainId: 'wallet-1', accountIndex: 2 }]
+      },
+      ...SCOPE,
+      kind: 'named',
+      records: [],
+      privateExecutionAddress: null
+    })
+    assert.equal(ed25519Later.scheme, 'ed25519')
+    assert.equal(ed25519Later.accountIndex, 2)
+    assert.throws(
+      () =>
+        selectNearAccountCreationKey({
+          snapshot: {
+            ...snapshot,
+            accounts: [{ id: 'account-1', keyDomainId: 'wallet-1', accountIndex: 2 }]
+          },
+          ...SCOPE,
+          kind: 'named',
+          records,
+          privateExecutionAddress: null
+        }),
+      (error: unknown) => error instanceof Error && error.message === 'unavailable'
+    )
+  })
+
+  it('creates a named account at a later index and keeps implicit creation on index 0', async () => {
+    let views = 0
+    const named = createHarness({
+      material: {
+        accountIndex: 2,
+        scheme: 'ml-dsa-65',
+        publicKey: ML_DSA_PUBLIC_KEY,
+        implicitAddress: IMPLICIT,
+        privateExecutionAddress: null,
+        signer: { kind: 'wallet-seed', accountIndex: 2 }
+      },
+      view: async () => {
+        views += 1
+        return views < 2 ? 'missing-account' : 'full-access'
+      }
+    })
+    const created = await named.controller.create({ ...SCOPE, nearAccountId: 'alice.near' })
+    assert.deepEqual(created, { status: 'created', accountId: 'alice.near' })
+    assert.equal(named.fetchCalls.length, 1)
+    assert.equal(JSON.stringify(named.access.snapshot()).includes('"accountIndex":2'), true)
+    const implicit = createHarness({
+      material: {
+        accountIndex: 2,
+        scheme: 'ed25519',
+        publicKey: PUBLIC_KEY,
+        implicitAddress: IMPLICIT,
+        privateExecutionAddress: null,
+        signer: { kind: 'account' }
+      }
+    })
+    const refused = await implicit.controller.startImplicit(SCOPE)
+    assert.deepEqual(refused, { status: 'unsupported' })
+    assert.equal(implicit.fetchCalls.length, 0)
   })
 })
 

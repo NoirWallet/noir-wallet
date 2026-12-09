@@ -378,7 +378,9 @@ import {
   handleNearNamedAccountMessage,
   resumeNearAccountCreation
 } from './near/near-account-messages'
+import { prepareAddedNearAccount } from './near/near-mnemonic-create'
 import { refreshPinnedNearIdentityAfterCreation } from './near/near-named-account'
+import { nearMnemonicWordCount } from '@/core/chains/near/mnemonic-create'
 import {
   BackgroundMultichainSessionDAppHandler,
   toCaip25ErrorShape
@@ -8034,7 +8036,7 @@ async function handleAddWalletAccount(
     readonly birthdayHeight?: number
     readonly expectedDerivationIndex?: number
   } = {}
-): Promise<{ accountId: string; credentialStatus: string }> {
+): Promise<{ accountId: string; credentialStatus: string; nearNamedAccount: boolean }> {
   syncScheduler.pauseForTx()
   try {
     const idle = await syncScheduler.quiesceWalletForMutation(walletId)
@@ -8053,8 +8055,20 @@ async function handleAddWalletAccount(
     if (!password) throw new Error('Wallet provisioning requires an unlocked session')
     const credentials = await credentialLifecycle.synchronizeRetainedV1(password)
     await synchronizeCurrentSoftwareWalletNetworkMetadata()
+    let nearNamedAccount = false
+    try {
+      const seedPhrase = await SecureStorage.loadWalletSeedPhrase(walletId, password)
+      nearNamedAccount = await prepareAddedNearAccount({
+        walletId,
+        accountId,
+        nearEnabled: nearBetaEnabled,
+        wordCount: nearMnemonicWordCount(seedPhrase)
+      })
+    } catch {
+      logger.warn('NEAR added account setup failed')
+    }
     syncScheduler.onRequestSync()
-    return { accountId, credentialStatus: credentials.status }
+    return { accountId, credentialStatus: credentials.status, nearNamedAccount }
   } finally {
     syncScheduler.resumeAfterTx()
   }

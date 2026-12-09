@@ -47,9 +47,15 @@ export type NearMnemonicSavedKey = {
   | {
       readonly scheme: 'ml-dsa-65'
       readonly publicKeyHash: string
-      readonly signer: { readonly kind: 'wallet-seed'; readonly accountIndex: 0 }
+      readonly signer: { readonly kind: 'wallet-seed'; readonly accountIndex: number }
     }
 )
+
+export interface NearAddedAccountPlan {
+  readonly offerNamed: boolean
+  readonly keys: readonly { readonly scheme: NearMnemonicKeyScheme }[]
+  readonly primary: NearMnemonicKeyScheme | null
+}
 
 export interface NearMnemonicCreateEffect {
   derive(scheme: NearMnemonicKeyScheme): Promise<NearMnemonicDerivedKey>
@@ -70,6 +76,12 @@ const SKIPPED: NearMnemonicCreatePlan = Object.freeze({
   primary: null,
   pinImplicit: false,
   startImplicit: false
+})
+
+const SKIPPED_ADDED: NearAddedAccountPlan = Object.freeze({
+  offerNamed: false,
+  keys: Object.freeze([]),
+  primary: null
 })
 
 const ED25519_KEY = Object.freeze({ scheme: 'ed25519' as const })
@@ -122,6 +134,60 @@ export function planNearMnemonicCreate(input: NearMnemonicCreateInput): NearMnem
   })
 }
 
+export function nearMnemonicWordCount(mnemonic: string | null): number {
+  if (typeof mnemonic !== 'string' || mnemonic.trim().length === 0) return 0
+  return mnemonic.trim().split(/\s+/).length
+}
+
+export function planNearAddedAccount(input: {
+  readonly source: NearMnemonicCreateSource
+  readonly network: 'mainnet' | 'testnet'
+  readonly nearEnabled: boolean
+  readonly wordCount: number
+  readonly accountIndex: number
+}): NearAddedAccountPlan {
+  if (!canAddNearNamedAccount(input)) return SKIPPED_ADDED
+  if (input.wordCount === 24) {
+    return Object.freeze({
+      offerNamed: true,
+      keys: Object.freeze([ED25519_KEY, ML_DSA_KEY]),
+      primary: 'ml-dsa-65'
+    })
+  }
+  return Object.freeze({
+    offerNamed: true,
+    keys: Object.freeze([ED25519_KEY]),
+    primary: 'ed25519'
+  })
+}
+
+export function nearNamedAccountFinishPath(accountIndex: number): string {
+  return accountIndex > 0 ? '/' : ONBOARDING_CONGRATULATIONS_PATH
+}
+
+export function nearAddedAccountPath(walletId: string, accountId: string): string {
+  return `${NEAR_NAMED_ACCOUNT_PATH}?${new URLSearchParams({ walletId, accountId }).toString()}`
+}
+
+export function readNearNamedAccountScope(
+  search: string
+): { readonly walletId: string; readonly accountId: string } | null {
+  const params = new URLSearchParams(search)
+  const walletId = params.get('walletId')
+  const accountId = params.get('accountId')
+  if (
+    walletId === null ||
+    accountId === null ||
+    walletId.length === 0 ||
+    accountId.length === 0 ||
+    walletId.trim() !== walletId ||
+    accountId.trim() !== accountId
+  ) {
+    return null
+  }
+  return { walletId, accountId }
+}
+
 export function nearMnemonicCreatePath(route: NearMnemonicCreateRoute): string {
   return route === 'near-named-account' ? NEAR_NAMED_ACCOUNT_PATH : ONBOARDING_CONGRATULATIONS_PATH
 }
@@ -136,47 +202,29 @@ export async function applyNearMnemonicCreatePlan(
   plan: NearMnemonicCreatePlan,
   effect: NearMnemonicCreateEffect
 ): Promise<void> {
-  const mlDsaKeys = plan.keys.filter(key => key.scheme === 'ml-dsa-65')
-  if (mlDsaKeys.length > 1) throw new Error('NEAR mnemonic create stores one ML-DSA key')
   if (plan.keys.length === 0 && !plan.pinImplicit) return
-  if (!plan.keys.some(key => key.scheme === 'ed25519')) {
-    throw new Error('NEAR mnemonic create requires an ed25519 key')
-  }
-
-  const ed25519 = await effect.derive('ed25519')
-  const implicitAddress = ed25519.implicitAddress
-  if (plan.keys.some(key => key.scheme === 'ml-dsa-65')) {
-    const mlDsa = await effect.derive('ml-dsa-65')
-    if (typeof mlDsa.publicKeyHash !== 'string' || mlDsa.publicKeyHash.length === 0) {
-      throw new Error('NEAR ML-DSA public key hash is required')
-    }
-    await effect.save({
-      scheme: 'ed25519',
-      publicKey: ed25519.publicKey,
-      nearAccountId: implicitAddress,
-      signer: { kind: 'account' }
-    })
-    await effect.save({
-      scheme: 'ml-dsa-65',
-      publicKey: mlDsa.publicKey,
-      publicKeyHash: mlDsa.publicKeyHash,
-      nearAccountId: implicitAddress,
-      signer: { kind: 'wallet-seed', accountIndex: NEAR_SHORT_ACCOUNT_INDEX }
-    })
-    if (plan.primary === 'ml-dsa-65') await effect.setPrimary('ml-dsa-65', mlDsa.publicKey)
-    else if (plan.primary === 'ed25519') await effect.setPrimary('ed25519', ed25519.publicKey)
-    if (plan.pinImplicit) await effect.pinImplicit(implicitAddress)
-    return
-  }
-
-  await effect.save({
-    scheme: 'ed25519',
-    publicKey: ed25519.publicKey,
-    nearAccountId: implicitAddress,
-    signer: { kind: 'account' }
+  await storePlannedNearKeys({
+    keys: plan.keys,
+    primary: plan.primary,
+    accountIndex: NEAR_SHORT_ACCOUNT_INDEX,
+    pinImplicit: plan.pinImplicit,
+    effect
   })
-  if (plan.primary === 'ed25519') await effect.setPrimary('ed25519', ed25519.publicKey)
-  if (plan.pinImplicit) await effect.pinImplicit(implicitAddress)
+}
+
+export async function applyNearAddedAccountPlan(
+  plan: NearAddedAccountPlan,
+  accountIndex: number,
+  effect: NearMnemonicCreateEffect
+): Promise<void> {
+  if (!plan.offerNamed) return
+  await storePlannedNearKeys({
+    keys: plan.keys,
+    primary: plan.primary,
+    accountIndex,
+    pinImplicit: false,
+    effect
+  })
 }
 
 export function scheduleImplicitNearAccountCreation(
@@ -208,16 +256,23 @@ export function createNearMnemonicCreateFinish(input: {
   }
 }
 
-export function shouldStartImplicitAfterNamedAbandon(status: string, network: string): boolean {
-  return status === 'abandoned' && network === 'mainnet'
+export function shouldStartImplicitAfterNamedAbandon(
+  status: string,
+  network: string,
+  accountIndex: number = NEAR_SHORT_ACCOUNT_INDEX
+): boolean {
+  return (
+    status === 'abandoned' && network === 'mainnet' && accountIndex === NEAR_SHORT_ACCOUNT_INDEX
+  )
 }
 
 export function startImplicitAfterNamedAbandon(
   status: string,
   network: string,
-  start: () => Promise<unknown>
+  start: () => Promise<unknown>,
+  accountIndex: number = NEAR_SHORT_ACCOUNT_INDEX
 ): void {
-  if (!shouldStartImplicitAfterNamedAbandon(status, network)) return
+  if (!shouldStartImplicitAfterNamedAbandon(status, network, accountIndex)) return
   let started: Promise<unknown>
   try {
     started = start()
@@ -321,6 +376,81 @@ export function readNearDerivedPublicAccount(
     publicKey: account.publicKey,
     derivationPath: path
   }
+}
+
+async function storePlannedNearKeys(input: {
+  readonly keys: readonly { readonly scheme: NearMnemonicKeyScheme }[]
+  readonly primary: NearMnemonicKeyScheme | null
+  readonly accountIndex: number
+  readonly pinImplicit: boolean
+  readonly effect: NearMnemonicCreateEffect
+}): Promise<void> {
+  const mlDsaKeys = input.keys.filter(key => key.scheme === 'ml-dsa-65')
+  if (mlDsaKeys.length > 1) throw new Error('NEAR mnemonic create stores one ML-DSA key')
+  if (!input.keys.some(key => key.scheme === 'ed25519')) {
+    throw new Error('NEAR mnemonic create requires an ed25519 key')
+  }
+  if (
+    !Number.isSafeInteger(input.accountIndex) ||
+    input.accountIndex < 0 ||
+    input.accountIndex >= 2 ** 31
+  ) {
+    throw new Error('NEAR mnemonic account index is invalid')
+  }
+
+  const ed25519 = await input.effect.derive('ed25519')
+  const implicitAddress = ed25519.implicitAddress
+  if (mlDsaKeys.length === 1) {
+    const mlDsa = await input.effect.derive('ml-dsa-65')
+    if (typeof mlDsa.publicKeyHash !== 'string' || mlDsa.publicKeyHash.length === 0) {
+      throw new Error('NEAR ML-DSA public key hash is required')
+    }
+    await input.effect.save({
+      scheme: 'ed25519',
+      publicKey: ed25519.publicKey,
+      nearAccountId: implicitAddress,
+      signer: { kind: 'account' }
+    })
+    await input.effect.save({
+      scheme: 'ml-dsa-65',
+      publicKey: mlDsa.publicKey,
+      publicKeyHash: mlDsa.publicKeyHash,
+      nearAccountId: implicitAddress,
+      signer: { kind: 'wallet-seed', accountIndex: input.accountIndex }
+    })
+    if (input.primary === 'ml-dsa-65') await input.effect.setPrimary('ml-dsa-65', mlDsa.publicKey)
+    else if (input.primary === 'ed25519')
+      await input.effect.setPrimary('ed25519', ed25519.publicKey)
+    if (input.pinImplicit) await input.effect.pinImplicit(implicitAddress)
+    return
+  }
+
+  await input.effect.save({
+    scheme: 'ed25519',
+    publicKey: ed25519.publicKey,
+    nearAccountId: implicitAddress,
+    signer: { kind: 'account' }
+  })
+  if (input.primary === 'ed25519') await input.effect.setPrimary('ed25519', ed25519.publicKey)
+  if (input.pinImplicit) await input.effect.pinImplicit(implicitAddress)
+}
+
+function canAddNearNamedAccount(input: {
+  readonly source: NearMnemonicCreateSource
+  readonly network: 'mainnet' | 'testnet'
+  readonly nearEnabled: boolean
+  readonly wordCount: number
+  readonly accountIndex: number
+}): boolean {
+  return (
+    input.source === 'mnemonic' &&
+    input.network === 'mainnet' &&
+    input.nearEnabled &&
+    Number.isSafeInteger(input.accountIndex) &&
+    input.accountIndex >= 0 &&
+    input.accountIndex < 2 ** 31 &&
+    (input.wordCount === 12 || input.wordCount === 24)
+  )
 }
 
 function canCreateNearAccount(input: NearMnemonicCreateInput): boolean {

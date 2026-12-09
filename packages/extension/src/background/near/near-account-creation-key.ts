@@ -45,7 +45,10 @@ export function selectNearAccountCreationKey(input: {
     item => item.keyDomainId === input.walletId && item.id === input.accountId
   )
   if (!keyDomain || !account) throw new NearAccountCreationVaultError('unsupported')
-  if (keyDomain.source.kind !== 'software' || account.accountIndex !== 0) {
+  if (keyDomain.source.kind !== 'software' || !supportedAccountIndex(account.accountIndex)) {
+    throw new NearAccountCreationVaultError('unsupported')
+  }
+  if (input.kind === 'implicit' && account.accountIndex !== 0) {
     throw new NearAccountCreationVaultError('unsupported')
   }
   const chainAccounts = input.snapshot.chainAccounts.filter(
@@ -84,7 +87,7 @@ export function selectNearAccountCreationKey(input: {
   )
   if (input.kind === 'implicit') {
     return Object.freeze({
-      accountIndex: 0,
+      accountIndex: account.accountIndex,
       scheme: 'ed25519',
       publicKey: ed25519PublicKey,
       implicitAddress: implicit.value,
@@ -99,8 +102,14 @@ export function selectNearAccountCreationKey(input: {
     if (record.signer.kind !== 'account' && record.signer.kind !== 'wallet-seed') {
       throw new NearAccountCreationVaultError('unsupported')
     }
+    if (
+      record.signer.kind === 'wallet-seed' &&
+      record.signer.accountIndex !== account.accountIndex
+    ) {
+      throw new NearAccountCreationVaultError('unavailable')
+    }
     return Object.freeze({
-      accountIndex: 0,
+      accountIndex: account.accountIndex,
       scheme: 'ml-dsa-65',
       publicKey: record.publicKey,
       implicitAddress: implicit.value,
@@ -109,13 +118,17 @@ export function selectNearAccountCreationKey(input: {
     })
   }
   return Object.freeze({
-    accountIndex: 0,
+    accountIndex: account.accountIndex,
     scheme: 'ed25519',
     publicKey: ed25519PublicKey,
     implicitAddress: implicit.value,
     privateExecutionAddress: input.privateExecutionAddress,
     signer: Object.freeze({ kind: 'account' })
   })
+}
+
+function supportedAccountIndex(accountIndex: number): boolean {
+  return Number.isSafeInteger(accountIndex) && accountIndex >= 0 && accountIndex < 2 ** 31
 }
 
 function copySigner(signer: NearAccessKeySigner): NearAccessKeySigner {

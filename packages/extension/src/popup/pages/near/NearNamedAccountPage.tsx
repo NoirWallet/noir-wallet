@@ -2,8 +2,9 @@ import { useEffect, useReducer, useRef, useState } from 'react'
 import { suggestNearAccountName } from '@/core/chains/near/account-name'
 import {
   NEAR_NAME_AVAILABILITY_DEBOUNCE_MS,
-  ONBOARDING_CONGRATULATIONS_PATH,
-  nearNamedAvailabilityAccountId
+  nearNamedAccountFinishPath,
+  nearNamedAvailabilityAccountId,
+  readNearNamedAccountScope
 } from '@/core/chains/near/mnemonic-create'
 import { PageHeader } from '@/popup/components/common/PageHeader'
 import { NearAccountKindSelector } from '@/popup/components/near/NearAccountKindSelector'
@@ -15,7 +16,7 @@ import {
 } from '@/popup/components/near/near-account-ui-model'
 import { Button } from '@/popup/components/ui/button'
 import { useOnboardingTranslation } from '@/popup/components/onboarding/useOnboardingTranslation'
-import { useNavigate } from '@/popup/provider/Router'
+import { useLocation, useNavigate } from '@/popup/provider/Router'
 import { useWalletStore } from '@/store/wallet-store'
 import {
   namedAccountCreationView,
@@ -42,28 +43,48 @@ function randomNearAccountNameBytes(size: number): Uint8Array {
 export function NearNamedAccountPage() {
   const { t } = useOnboardingTranslation()
   const { replace } = useNavigate()
+  const location = useLocation()
   const [form, dispatch] = useReducer(reduceNearNamedAccountForm, INITIAL_NEAR_NAMED_ACCOUNT_FORM)
   const [kind, setKind] = useState<NearAccountKind>('named')
   const scope = useRef<NearNamedAccountMessageScope | null>(null)
   const left = useRef(false)
+  const fromAddAccount = useRef(false)
   const seededName = useRef(false)
   const [ready, setReady] = useReducer((_: boolean, next: boolean) => next, false)
 
-  const goCongratulations = () => {
+  const finish = () => {
     if (left.current) return
     left.current = true
-    replace(ONBOARDING_CONGRATULATIONS_PATH)
+    const current = scope.current
+    const account = current
+      ? useWalletStore
+          .getState()
+          .getWallet(current.walletId)
+          ?.accounts.find(item => item.id === current.accountId)
+      : undefined
+    const accountIndex = account?.derivationIndex
+    if (typeof accountIndex === 'number') {
+      replace(nearNamedAccountFinishPath(accountIndex))
+      return
+    }
+    replace(fromAddAccount.current ? '/' : nearNamedAccountFinishPath(0))
   }
 
   useEffect(() => {
     let cancelled = false
     void (async () => {
       const recovery = await readRecoverableNamedAccount()
+      const requested = readNearNamedAccountScope(location.search)
       const wallet = useWalletStore.getState()
-      const walletId = recovery?.walletId ?? wallet.currentWalletId
-      const accountId = recovery?.accountId ?? wallet.currentAccountId
+      const walletId = recovery?.walletId ?? requested?.walletId ?? wallet.currentWalletId
+      const accountId = recovery?.accountId ?? requested?.accountId ?? wallet.currentAccountId
+      fromAddAccount.current =
+        recovery === null &&
+        requested !== null &&
+        requested.walletId === walletId &&
+        requested.accountId === accountId
       if (!walletId || !accountId) {
-        if (!cancelled) goCongratulations()
+        if (!cancelled) finish()
         return
       }
       const nextScope = { walletId, accountId }
@@ -72,7 +93,7 @@ export function NearNamedAccountPage() {
       if (cancelled || left.current) return
       const view = namedAccountCreationView(status)
       if (view.type === 'success') {
-        goCongratulations()
+        finish()
         return
       }
       if (view.type === 'confirming') dispatch({ type: 'confirming' })
@@ -89,7 +110,7 @@ export function NearNamedAccountPage() {
     return () => {
       cancelled = true
     }
-  }, [replace])
+  }, [location.search, replace])
 
   useEffect(() => {
     if (!ready || (form.phase !== 'creating' && form.phase !== 'confirming')) return
@@ -101,7 +122,7 @@ export function NearNamedAccountPage() {
         .then(result => {
           if (cancelled || left.current) return
           const view = namedAccountCreationView(result)
-          if (view.type === 'success') goCongratulations()
+          if (view.type === 'success') finish()
           else if (view.type === 'confirming') dispatch({ type: 'confirming' })
           else if (view.type === 'failure') dispatch({ type: 'failure', error: view.error })
         })
@@ -137,7 +158,7 @@ export function NearNamedAccountPage() {
         .then(result => {
           if (controller.signal.aborted || left.current) return
           if (result.status === 'created') {
-            goCongratulations()
+            finish()
             return
           }
           if (result.status === 'available') dispatch({ type: 'available' })
@@ -172,7 +193,7 @@ export function NearNamedAccountPage() {
           if (left.current) return
           const view = namedAccountCreationView(status)
           if (view.type === 'success') {
-            goCongratulations()
+            finish()
             return
           }
           if (view.type === 'confirming') {
@@ -191,7 +212,7 @@ export function NearNamedAccountPage() {
           return
         }
         const view = namedAccountCreationView(result)
-        if (view.type === 'success') goCongratulations()
+        if (view.type === 'success') finish()
         else if (view.type === 'confirming') dispatch({ type: 'confirming' })
         else if (view.type === 'failure') dispatch({ type: 'failure', error: view.error })
       })
@@ -208,7 +229,7 @@ export function NearNamedAccountPage() {
       .then(result => {
         if (left.current) return
         if (result.status === 'abandoned' || result.status === 'unsupported') {
-          goCongratulations()
+          finish()
           return
         }
         dispatch({ type: 'failure', error: 'unavailable' })
