@@ -24,6 +24,13 @@ export {
   type DiscoverNearAccountsInput,
   type NearAccountDiscoveryResult
 } from './near-account-discovery'
+export {
+  discoverNearAccountCandidates,
+  type DiscoverNearAccountCandidatesInput,
+  type DiscoverNearAccountCandidatesResult,
+  type NearAccountCandidate,
+  type NearDiscoveryFlow
+} from './discovery'
 export { attestNearRpcEndpoint } from './near-network-attestation'
 export type { AttestNearRpcEndpointInput } from './near-network-attestation'
 export { createNearRpcClient, formatNearBalanceShortage, NearRpcError } from './near-rpc-client'
