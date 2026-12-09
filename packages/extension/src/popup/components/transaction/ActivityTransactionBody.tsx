@@ -53,6 +53,7 @@ import {
   getActivityStatusPresentation,
   getActivitySwapPresentation,
   getActivityTransferRecipient,
+  getDirectSwapOrigin,
   getClusterBatchStatusLabel,
   getClusterChildStatusLabel,
   getClusterSettledDestination,
@@ -346,7 +347,7 @@ export function buildActivityTransactionView(input: {
         ? 'NEAR'
         : (resolveActivityChainMetadata(chainId, chainMetadata)?.displayName ?? 'Unknown network')
     ),
-    isCrossChain: item.segments.length > 1,
+    isCrossChain: item.segments.length > 1 && !getDirectSwapOrigin(item),
     isIncoming:
       action.side === 'destination' ||
       (action.side === 'none' && (item.kind === 'receive' || direction === 'incoming')),
@@ -763,16 +764,18 @@ export function ActivityTransactionFee({ view }: { readonly view: ActivityTransa
 }
 
 export function ActivityTransactionReferences({
-  view
+  view,
+  showInlineHashes = !view.isCrossChain
 }: {
   readonly view: ActivityTransactionView
+  readonly showInlineHashes?: boolean
 }) {
   const { copyToClipboard, showToast, copyFailed, isCopied } = useCopyToClipboard()
   const confidentialReference = view.confidentialReference
-  if (view.isCrossChain && !confidentialReference) return null
+  if (!showInlineHashes && !confidentialReference) return null
   return (
     <>
-      {!view.isCrossChain &&
+      {showInlineHashes &&
         view.references.map(reference => (
           <DetailRow key={reference.id} label={reference.label}>
             <TransactionReferenceValue
@@ -789,7 +792,7 @@ export function ActivityTransactionReferences({
             />
           </DetailRow>
         ))}
-      {!view.isCrossChain &&
+      {showInlineHashes &&
         view.replacementReferences.map(reference => (
           <DetailRow key={`${reference.id}:replacement`} label="Replacement Hash">
             <TransactionReferenceValue
@@ -1028,7 +1031,10 @@ export function ActivityTransactionBody({
         <ActivityTransactionParties view={view} />
         <ActivityTransactionFee view={view} />
         {view.isShieldMove && <ActivityTransactionStatus view={view} />}
-        <ActivityTransactionReferences view={view} />
+        <ActivityTransactionReferences
+          view={view}
+          showInlineHashes={!view.isCrossChain && !precedingProgress}
+        />
         {(showAccountRoute || view.item.snapshot?.shield?.operation === 'cluster') && (
           <ActivityTransactionAccountRoute view={view} />
         )}
