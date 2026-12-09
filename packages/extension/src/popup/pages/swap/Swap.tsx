@@ -59,7 +59,6 @@ import { marginalFeeForTier, staticFeeFallbackZats } from '@/core/zcash/fee-poli
 import { selectSwapFeeEstimate } from '@/lib/swap-fee'
 import { isZecToken, type SwapToken } from '@/core/services/intents-api'
 import type {
-  RheaSwapEvmCallView,
   RheaSwapEvmSignatureReview,
   RheaSwapNearTransactionBatchReview,
   RheaSwapQuoteView,
@@ -266,11 +265,10 @@ import {
   parsePublicPrivateEvmSwapRoute
 } from '@/popup/services/evm-send-validation'
 import {
-  canContinueCombinedSwap,
   getCombinedSwapFeeLimit,
-  requiredRheaEvmApproval,
   type CombinedSwapFeeLimit
-} from '@/popup/services/rhea-evm-approval'
+} from '@/core/services/rhea-swap/combined-swap-review'
+import { requiredRheaEvmApproval } from '@/popup/services/rhea-evm-approval'
 import { swapApprovalContinuationClient } from '@/popup/services/swap-approval-continuation-client'
 import type { CombinedEvmSwapProgress } from '@/background/combined-evm-swap'
 import type { RheaSwapTransactionBinding } from '@/core/transactions/domain'
@@ -339,7 +337,6 @@ type PendingRheaEvmAfterApproval = Readonly<{
   }>
   readonly combined?: {
     readonly limit: CombinedSwapFeeLimit
-    readonly transaction: RheaSwapEvmCallView
     readonly binding: RheaSwapTransactionBinding
     readonly feeSelection: EvmFeeSelection
   }
@@ -1402,14 +1399,6 @@ function SwapWorkflow({ crossChainSend }: { crossChainSend?: CrossChainSendOptio
   const restoredApprovalId = useRef<string | null>(null)
   const [pendingRheaEvmAfterApproval, setPendingRheaEvmAfterApproval] =
     useState<PendingRheaEvmAfterApproval | null>(null)
-  const combinedSwapConsent = useRef<{
-    readonly scope: string
-    readonly requestKey: string
-    readonly review: RheaSwapReviewView
-    readonly feeLimit: CombinedSwapFeeLimit
-    readonly transaction: RheaSwapEvmCallView
-    readonly owner: string
-  } | null>(null)
   const pendingQuoteTransfer = useRef<PreparedQuoteDepositTransfer | null>(null)
   const pendingRheaSigningQuote = useRef<Readonly<{
     kind: PendingRheaSigningReview['kind']
@@ -2437,7 +2426,6 @@ function SwapWorkflow({ crossChainSend }: { crossChainSend?: CrossChainSendOptio
 
     quoteRequestSequence.current += 1
     initializedPrivateFundingScope.current = null
-    combinedSwapConsent.current = null
     setCombinedApprovalNetwork(null)
     setBackgroundCombinedProgress(null)
     initializedPrivateFundingAmountScope.current = null
@@ -3738,14 +3726,9 @@ function SwapWorkflow({ crossChainSend }: { crossChainSend?: CrossChainSendOptio
           if (lockedAssetFlowRequested || feeTierOverride) setTransferPreparationError(message)
           return
         }
-        const consent = combinedSwapConsent.current
-        const review =
-          !newlyQuoted &&
-          consent?.scope === walletSourcesScope &&
-          consent.requestKey === requestKey &&
-          consent.review.quoteHandle === result.quoteHandle
-            ? consent.review
-            : await measure('rhea-prepare', () => rheaSwapClient.prepare(result.quoteHandle))
+        const review = await measure('rhea-prepare', () =>
+          rheaSwapClient.prepare(result.quoteHandle)
+        )
         if (requestSequence !== quoteRequestSequence.current) {
           if (newlyQuoted) await rheaSwapClient.discard(result.quoteHandle).catch(() => {})
           return
@@ -3926,7 +3909,6 @@ function SwapWorkflow({ crossChainSend }: { crossChainSend?: CrossChainSendOptio
                   ? {
                       combined: {
                         limit: combinedFeeLimit,
-                        transaction: plan.transaction,
                         binding,
                         feeSelection: parseEvmFeeSelection(
                           swapFeeOptions.feeSelection ?? swapFeeOptions.feeTier
@@ -4236,7 +4218,6 @@ function SwapWorkflow({ crossChainSend }: { crossChainSend?: CrossChainSendOptio
       quoteResult,
       liveQuoteRequest,
       liveQuoteKey,
-      walletSourcesScope,
       quoteReceivedAt,
       viewStep,
       hasInsufficientFunds,
@@ -5140,7 +5121,6 @@ function SwapWorkflow({ crossChainSend }: { crossChainSend?: CrossChainSendOptio
       }
       setIsSending(true)
       try {
-        const requestSequence = quoteRequestSequence.current
         const reviewedCombined = pendingRheaEvmAfterApproval?.combined
         if (
           (ordinarySwapRequested || crossChainSendRequested) &&
@@ -5262,23 +5242,6 @@ function SwapWorkflow({ crossChainSend }: { crossChainSend?: CrossChainSendOptio
               'Token approval is signed but still waiting to broadcast. Resume it from Activity before requesting a new quote.'
             )
             return
-          }
-          const combined = pendingRheaEvmAfterApproval.combined
-          if (
-            combined &&
-            rheaReview &&
-            walletSourcesScope &&
-            liveQuoteRequest &&
-            quoteRequestSequence.current === requestSequence
-          ) {
-            combinedSwapConsent.current = {
-              scope: walletSourcesScope,
-              requestKey: liveQuoteRequest.key,
-              review: rheaReview,
-              feeLimit: combined.limit,
-              transaction: combined.transaction,
-              owner: preparedQuoteTransfer.source.refundAddress
-            }
           }
           setSubmittedApproval({
             graph: submission.value.graph,
@@ -5404,7 +5367,6 @@ function SwapWorkflow({ crossChainSend }: { crossChainSend?: CrossChainSendOptio
     discardPreparedQuoteTransfer,
     refreshExpiredReview,
     pendingRheaEvmAfterApproval,
-    walletSourcesScope,
     networkFeeTier,
     rheaSigningReview,
     executionSourceMode,
@@ -5442,6 +5404,44 @@ function SwapWorkflow({ crossChainSend }: { crossChainSend?: CrossChainSendOptio
       window.clearTimeout(timer)
     }
   }, [backgroundApprovalId, backgroundApprovalPending])
+
+  const combinedReviewReason =
+    backgroundCombinedProgress?.status === 'review-required'
+      ? backgroundCombinedProgress.reason
+      : undefined
+  const resumeCombinedReview =
+    viewStep === 'approval-pending' &&
+    combinedReviewReason !== undefined &&
+    !!liveQuoteRequest &&
+    !!walletSourcesScope &&
+    !walletSourcesLoading &&
+    !isPreparingReview &&
+    !isSending
+  useEffect(() => {
+    if (!resumeCombinedReview) return
+    setBackgroundCombinedProgress(null)
+    setCombinedApprovalNetwork(null)
+    setApprovalReviewScope(walletSourcesScope)
+    if (
+      combinedReviewReason === 'fee-cap-exceeded' &&
+      quoteResult &&
+      liveQuoteKey === liveQuoteRequest?.key &&
+      isRheaSwapQuoteFresh(quoteResult)
+    ) {
+      reviewAfterQuoteRefresh.current = createSwapQuoteRefreshTarget(liveQuoteRequest)
+      setViewStep('input')
+    } else {
+      void refreshExpiredReview()
+    }
+  }, [
+    resumeCombinedReview,
+    combinedReviewReason,
+    liveQuoteKey,
+    liveQuoteRequest,
+    quoteResult,
+    refreshExpiredReview,
+    walletSourcesScope
+  ])
 
   useEffect(() => {
     if (backgroundCombinedProgress?.status !== 'broadcast' || !combinedApprovalNetwork) return
@@ -5489,7 +5489,6 @@ function SwapWorkflow({ crossChainSend }: { crossChainSend?: CrossChainSendOptio
     onError: setApprovalError,
     onReady: ({ restoredQuote, reuseApprovedQuote }) => {
       if (!liveQuoteRequest) return
-      if (!reuseApprovedQuote) combinedSwapConsent.current = null
       if (restoredQuote && swap.tokenOut) {
         setQuoteResult(restoredQuote)
         setLiveQuoteKey(liveQuoteRequest.key)
@@ -5505,36 +5504,6 @@ function SwapWorkflow({ crossChainSend }: { crossChainSend?: CrossChainSendOptio
       if (!reuseApprovedQuote) setQuoteRefreshTick(current => current + 1)
     }
   })
-
-  useEffect(() => {
-    const consent = combinedSwapConsent.current
-    if (!consent || viewStep !== 'review' || isPreparingReview || isSending) return
-    combinedSwapConsent.current = null
-    const summary = preparedQuoteTransfer?.review.review.summary
-    if (
-      consent.scope !== walletSourcesScope ||
-      consent.requestKey !== liveQuoteRequest?.key ||
-      consent.review !== rheaReview ||
-      !rheaQuoteAccepted ||
-      pendingRheaEvmAfterApproval ||
-      summary?.schema !== 'evm.transaction.v1' ||
-      !canContinueCombinedSwap(summary, consent.feeLimit, consent.transaction, consent.owner)
-    ) {
-      return
-    }
-    void handleConfirmSwap().catch(() => {})
-  }, [
-    handleConfirmSwap,
-    isPreparingReview,
-    isSending,
-    liveQuoteRequest?.key,
-    pendingRheaEvmAfterApproval,
-    preparedQuoteTransfer,
-    rheaQuoteAccepted,
-    rheaReview,
-    viewStep,
-    walletSourcesScope
-  ])
 
   useEffect(() => {
     if (viewStep === 'review') setApprovalReviewScope(null)
@@ -6171,7 +6140,6 @@ function SwapWorkflow({ crossChainSend }: { crossChainSend?: CrossChainSendOptio
   const handleReturnToInput = useCallback(() => {
     if (feeConfirmationInFlight.current) return
     setRefreshedNativeFeeScope(null)
-    combinedSwapConsent.current = null
     setCombinedApprovalNetwork(null)
     setBackgroundCombinedProgress(null)
     setCustomReviewFee(null)
@@ -6501,10 +6469,10 @@ function SwapWorkflow({ crossChainSend }: { crossChainSend?: CrossChainSendOptio
                   : 'confirmed'
           }}
           beforeSubmission={{
-            error: 'message' in managed ? managed.message : null,
+            error: !combinedReviewReason && 'message' in managed ? managed.message : null,
             continueDisabled: isPreparingReview || !liveQuoteRequest || walletSourcesLoading,
             onContinue:
-              managed.status === 'review-required'
+              managed.status === 'review-required' && !combinedReviewReason
                 ? () => {
                     setBackgroundCombinedProgress(null)
                     setCombinedApprovalNetwork(null)
@@ -6618,12 +6586,8 @@ function SwapWorkflow({ crossChainSend }: { crossChainSend?: CrossChainSendOptio
           error={approvalError}
           loading={isPreparingReview}
           disabled={isPreparingReview || !liveQuoteRequest || walletSourcesLoading}
-          continuingAutomatically={Boolean(combinedSwapConsent.current) && !approvalError}
           awaitingHardwareSignature={submittedApproval.awaitingHardwareSignature === true}
-          onContinue={() => {
-            combinedSwapConsent.current = null
-            void handleContinueAfterApproval()
-          }}
+          onContinue={() => void handleContinueAfterApproval()}
           onOpenActivity={() =>
             navigate(homeActivityPath(activityDomain, submittedApproval.graph.root.id))
           }

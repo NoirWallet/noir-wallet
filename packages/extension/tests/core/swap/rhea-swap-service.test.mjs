@@ -1961,7 +1961,7 @@ test('EVM plan accepts only an exact ERC-20 approval followed by its bound swap 
     amountIn: amount.toString(),
     estimatedOut: request.expectedOut,
     minAmountOut: request.minAmountOut,
-    tx: { chainId: 1, from: sender, to: router, data: '0x1234', value: '0' },
+    tx: { chainId: 1, from: sender, to: router, data: '0x1234', value: '0', gasLimit: null },
     approve: {
       spender,
       tx: { chainId: 1, from: sender, to: token, data: approvalData, value: '0' }
@@ -1988,6 +1988,7 @@ test('EVM plan accepts only an exact ERC-20 approval followed by its bound swap 
       chainType: 'evm',
       bestQuote: {
         router: 'odos',
+        gas: '855800',
         amountOut: request.expectedOut,
         expectedOut: request.expectedOut,
         minAmountOut: request.minAmountOut,
@@ -2011,7 +2012,7 @@ test('EVM plan accepts only an exact ERC-20 approval followed by its bound swap 
     )
   ).toThrow(/second transaction/)
   await expect(service.readEvmTransactionPlan('rhea-quote:evm')).resolves.toMatchObject({
-    transaction: { chainId: 1, to: router, value: '0' },
+    transaction: { chainId: 1, to: router, value: '0', gasLimit: '855800' },
     approval: { spender, amountRaw: amount.toString() }
   })
 

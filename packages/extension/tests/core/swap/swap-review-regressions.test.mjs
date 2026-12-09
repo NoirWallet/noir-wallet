@@ -4,9 +4,9 @@ import { CombinedEvmSwap } from '../../../src/background/combined-evm-swap.ts'
 import { EvmTransactionError } from '../../../src/infrastructure/chains/evm/evm-transaction-builder.ts'
 import { selectWalletOwnedQuoteAssetExecution } from '../../../src/popup/services/quote-deposit-transfer-client.ts'
 import {
-  canContinueCombinedSwap,
-  getCombinedSwapFeeLimit
-} from '../../../src/popup/services/rhea-evm-approval.ts'
+  getCombinedSwapFeeLimit,
+  getCombinedSwapReviewIssue
+} from '../../../src/core/services/rhea-swap/combined-swap-review.ts'
 import { resolveSwapMaximumAdjustment } from '../../../src/popup/services/swap-maximum.ts'
 import {
   buildLiveSwapQuoteRequest,
@@ -73,7 +73,7 @@ function combinedSwapFixture(t, executionMode) {
     spender: target,
     amountRaw: '1000'
   }
-  const transaction = { chainId: 42161, to: target, data: '0x1234', value: '0' }
+  const transaction = { chainId: 42161, to: target, data: '0x1234', value: '0', gasLimit: '500000' }
   const binding = {
     schemaVersion: 1,
     provider: 'rhea-cross-chain-dex',
@@ -342,7 +342,14 @@ it('stops before signing when authorization, quote or transaction preparation re
       if (scenario === 'expired') assert.match(result.message, /quote expired/i)
       if (scenario === 'insufficient-funds') assert.match(result.message, /network fee/i)
       if (scenario === 'simulation-failed') assert.match(result.message, /failed simulation/i)
-      if (scenario === 'reviewed-fee-cap-too-low') assert.match(result.message, /fee changed/i)
+      assert.equal(
+        result.reason,
+        scenario === 'reviewed-fee-cap-too-low'
+          ? 'fee-cap-exceeded'
+          : scenario === 'expired'
+            ? 'quote-expired'
+            : undefined
+      )
       assert.deepEqual(
         fixture.calls,
         ['insufficient-funds', 'simulation-failed', 'reviewed-fee-cap-too-low'].includes(scenario)
@@ -363,8 +370,10 @@ it('continues a combined approval only for the reviewed swap call within its fee
     value: '0'
   }
   const approval = { maximumFeeWei: '50000', maxFeePerGasWei: '1', gasPriceWei: null }
-  const limit = getCombinedSwapFeeLimit(call, approval, '550000')
-  assert.equal(getCombinedSwapFeeLimit(call, approval, '549999'), null)
+  assert.equal(getCombinedSwapFeeLimit(call, approval, '550000'), null)
+  const estimatedCall = { ...call, gasLimit: '500000' }
+  const limit = getCombinedSwapFeeLimit(estimatedCall, approval, '550000')
+  assert.equal(getCombinedSwapFeeLimit(estimatedCall, approval, '549999'), null)
   assert.ok(limit)
   const fields = {
     from: owner,
@@ -376,21 +385,21 @@ it('continues a combined approval only for the reviewed swap call within its fee
     gasPriceWei: null
   }
   const summary = { chainId: 'eip155:56', fields }
-  assert.equal(canContinueCombinedSwap(summary, limit, call, owner), true)
-  for (const changed of [
-    { maximumFeeWei: '500001' },
-    { maxFeePerGasWei: '2' },
-    { valueWei: '1' },
-    { calldata: { encoding: 'hex', value: '0xbeefdead' } }
+  assert.equal(getCombinedSwapReviewIssue(summary, limit, estimatedCall, owner), null)
+  for (const [changed, reason] of [
+    [{ maximumFeeWei: '500001' }, 'fee-cap-exceeded'],
+    [{ maxFeePerGasWei: '2' }, 'fee-cap-exceeded'],
+    [{ valueWei: '1' }, 'transaction-changed'],
+    [{ calldata: { encoding: 'hex', value: '0xbeefdead' } }, 'transaction-changed']
   ]) {
     assert.equal(
-      canContinueCombinedSwap(
+      getCombinedSwapReviewIssue(
         { ...summary, fields: { ...fields, ...changed } },
         limit,
-        call,
+        estimatedCall,
         owner
       ),
-      false
+      reason
     )
   }
 })

@@ -89,14 +89,23 @@ function sameQuoteAssetAddress(
   return isEvmNativeQuoteAddress(chain, left) && isEvmNativeQuoteAddress(chain, right)
 }
 
-function toEvmCallView(tx: EvmTx): RheaSwapEvmTransactionPlan['transaction'] {
+function toEvmCallView(tx: EvmTx, quotedGas?: unknown): RheaSwapEvmTransactionPlan['transaction'] {
+  let gasLimit = tx.gasLimit
+  if (
+    (gasLimit === undefined || gasLimit === '0') &&
+    typeof quotedGas === 'string' &&
+    /^[1-9]\d{0,15}$/.test(quotedGas) &&
+    Number.isSafeInteger(Number(quotedGas))
+  ) {
+    gasLimit = quotedGas
+  }
   return Object.freeze({
     chainId: tx.chainId,
     to: tx.to,
     data: tx.data,
     value: tx.value,
     from: tx.from ?? null,
-    ...(tx.gasLimit === undefined ? {} : { gasLimit: tx.gasLimit })
+    ...(gasLimit === undefined ? {} : { gasLimit })
   })
 }
 
@@ -472,10 +481,12 @@ export class RheaSwapService {
       tokenIn: build.request.tokenIn,
       amountIn: build.amountIn
     })
+    const quotedGas =
+      build.router === build.request.router ? record.quoteRaw.bestQuote.gas : undefined
     return Object.freeze({
       quoteHandle: record.quoteHandle,
       executionId: build.executionId,
-      transaction: toEvmCallView(build.execution.tx),
+      transaction: toEvmCallView(build.execution.tx, quotedGas),
       approval: approvalView
     })
   }

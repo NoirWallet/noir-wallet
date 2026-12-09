@@ -7,15 +7,13 @@ export interface CombinedSwapFeeLimit {
   readonly maxFeePerGasWei: bigint
 }
 
-const UNESTIMATED_SWAP_GAS_CEILING = 500_000n
-
 export function getCombinedSwapFeeLimit(
   transaction: RheaSwapEvmTransactionPlan['transaction'],
   approval: EvmTransactionSummary['fields'],
   availableWei: string
 ): CombinedSwapFeeLimit | null {
-  if (transaction.value !== '0') return null
-  const gasLimit = BigInt(transaction.gasLimit ?? '0') || UNESTIMATED_SWAP_GAS_CEILING
+  if (transaction.value !== '0' || transaction.gasLimit === undefined) return null
+  const gasLimit = BigInt(transaction.gasLimit)
   const maxFeePerGasWei = BigInt(approval.maxFeePerGasWei ?? approval.gasPriceWei ?? '0')
   if (gasLimit === 0n || maxFeePerGasWei === 0n) return null
   const approvalFeeWei = BigInt(approval.maximumFeeWei)
@@ -24,21 +22,26 @@ export function getCombinedSwapFeeLimit(
   return { approvalFeeWei, swapFeeWei, maxFeePerGasWei }
 }
 
-export function canContinueCombinedSwap(
+export function getCombinedSwapReviewIssue(
   summary: EvmTransactionSummary,
   limit: CombinedSwapFeeLimit,
   original: RheaSwapEvmTransactionPlan['transaction'],
   owner: string
-): boolean {
-  const fee = summary.fields
-  return (
-    summary.chainId === `eip155:${original.chainId}` &&
-    fee.from.toLowerCase() === owner.toLowerCase() &&
-    fee.to?.toLowerCase() === original.to.toLowerCase() &&
-    fee.calldata.encoding === 'hex' &&
-    fee.calldata.value.toLowerCase() === original.data.toLowerCase() &&
-    fee.valueWei === original.value &&
-    BigInt(fee.maximumFeeWei) <= limit.swapFeeWei &&
-    BigInt(fee.maxFeePerGasWei ?? fee.gasPriceWei ?? '0') <= limit.maxFeePerGasWei
+): 'transaction-changed' | 'fee-cap-exceeded' | null {
+  const fields = summary.fields
+  if (
+    summary.chainId !== `eip155:${original.chainId}` ||
+    fields.from.toLowerCase() !== owner.toLowerCase() ||
+    fields.to?.toLowerCase() !== original.to.toLowerCase() ||
+    fields.calldata.encoding !== 'hex' ||
+    fields.calldata.value.toLowerCase() !== original.data.toLowerCase() ||
+    fields.valueWei !== original.value
   )
+    return 'transaction-changed'
+  if (
+    BigInt(fields.maximumFeeWei) > limit.swapFeeWei ||
+    BigInt(fields.maxFeePerGasWei ?? fields.gasPriceWei ?? '0') > limit.maxFeePerGasWei
+  )
+    return 'fee-cap-exceeded'
+  return null
 }

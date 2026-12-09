@@ -8,8 +8,8 @@ import type { RheaSwapService } from './rhea-swap-service'
 import type { SigningSummary } from '@/core/keyring/domain'
 import { getRheaSwapQuoteDeadline } from '@/core/services/rhea-swap/rhea-swap-quote-validity'
 import {
-  canContinueCombinedSwap,
-  getCombinedSwapFeeLimit
+  getCombinedSwapFeeLimit,
+  getCombinedSwapReviewIssue
 } from '@/core/services/rhea-swap/combined-swap-review'
 import {
   EvmTransactionError,
@@ -24,9 +24,6 @@ export const COMBINED_EVM_SWAP_ALARM = 'combined-evm-swap'
 const PREFIX = 'combined_evm_swap:'
 const RETAIN_MS = 24 * 60 * 60_000
 const ALLOWANCE_WAIT_MS = 60_000
-const SWAP_FEE_REVIEW_MESSAGE =
-  'Token approved. The Swap fee changed. Review the Swap again to continue.'
-
 export class CombinedEvmSwapReviewError extends Error {
   constructor(
     readonly reason:
@@ -45,12 +42,19 @@ export class CombinedEvmSwapReviewError extends Error {
   }
 }
 
+type CombinedReviewReason = 'fee-cap-exceeded' | 'quote-expired'
+
 export type CombinedEvmSwapProgress = {
   readonly approvalId: string
   readonly approvalHash?: string
 } & (
   | { readonly status: 'approving' | 'submitting'; readonly message?: string }
-  | { readonly status: 'approval-failed' | 'review-required'; readonly message: string }
+  | { readonly status: 'approval-failed'; readonly message: string }
+  | {
+      readonly status: 'review-required'
+      readonly message: string
+      readonly reason?: CombinedReviewReason
+    }
   | { readonly status: 'broadcast'; readonly swapId: string; readonly swapHash: string }
 )
 
@@ -313,8 +317,10 @@ export class CombinedEvmSwap {
     }
     const approvalHash = origin(approval)?.evidence?.transactionHash
     const base = { approvalId: input.approvalId, ...(approvalHash ? { approvalHash } : {}) }
-    const review = (message: string) =>
-      this.update(record, { ...base, status: 'review-required', message })
+    const review = (message: string, reason?: CombinedReviewReason) =>
+      this.update(record, { ...base, status: 'review-required', message, reason })
+    const reviewFee = () =>
+      review('The network fee exceeds the limit you approved.', 'fee-cap-exceeded')
     const approvalFailed = () =>
       this.update(record, {
         ...base,
@@ -380,7 +386,11 @@ export class CombinedEvmSwap {
       }
       return record
     }
-    if (expired) return review('Token approved. The quote expired. Review a new quote to continue.')
+    if (expired)
+      return review(
+        'Token approved. The quote expired. Review a new quote to continue.',
+        canSign && !record.swap ? 'quote-expired' : undefined
+      )
     if (!canSign) return review('Token approved. Review the Swap again to continue.')
     if (!record.confirmedAt) {
       record = await this.write({
@@ -454,7 +464,7 @@ export class CombinedEvmSwap {
     } catch (error) {
       if (error instanceof EvmTransactionError) {
         if (error.code === 'reviewed-fee-cap-too-low') {
-          return review(SWAP_FEE_REVIEW_MESSAGE)
+          return reviewFee()
         }
         if (error.code === 'insufficient-funds') {
           return review('Token approved. Add funds for the network fee, then review again.')
@@ -466,23 +476,26 @@ export class CombinedEvmSwap {
       throw error
     }
     const summary = prepared.review.summary
-    if (
+    const issue =
       summary.schema !== 'evm.transaction.v1' ||
       prepared.graph.root.scope.keyDomainId !== scope.keyDomainId ||
-      prepared.graph.root.scope.accountId !== scope.accountId ||
-      !canContinueCombinedSwap(
-        summary,
-        {
-          approvalFeeWei: 0n,
-          swapFeeWei: BigInt(feeLimit.swapFeeWei),
-          maxFeePerGasWei: BigInt(feeLimit.maxFeePerGasWei)
-        },
-        plan.transaction,
-        input.binding.sender
-      )
-    ) {
+      prepared.graph.root.scope.accountId !== scope.accountId
+        ? 'transaction-changed'
+        : getCombinedSwapReviewIssue(
+            summary,
+            {
+              approvalFeeWei: 0n,
+              swapFeeWei: BigInt(feeLimit.swapFeeWei),
+              maxFeePerGasWei: BigInt(feeLimit.maxFeePerGasWei)
+            },
+            plan.transaction,
+            input.binding.sender
+          )
+    if (issue) {
       await router.reject(prepared.graph.root.id).catch(() => {})
-      return review(SWAP_FEE_REVIEW_MESSAGE)
+      return issue === 'fee-cap-exceeded'
+        ? reviewFee()
+        : review('The Swap transaction changed after token approval.')
     }
     const reserved = await this.write({
       ...record,
