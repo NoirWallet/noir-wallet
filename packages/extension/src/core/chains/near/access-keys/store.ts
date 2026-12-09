@@ -31,8 +31,14 @@ export interface NearAccessKeyStoragePort {
   set(values: Readonly<Record<string, unknown>>): Promise<void>
 }
 
+export interface NearAccessKeyScopeView {
+  readonly records: readonly NearAccessKeyRecord[]
+  readonly primaryPublicKey: string | null
+}
+
 export interface NearAccessKeyStore {
   read(scope: NearAccessKeyScope): Promise<readonly NearAccessKeyRecord[]>
+  readScope(scope: NearAccessKeyScope): Promise<NearAccessKeyScopeView>
   save(record: unknown): Promise<void>
   setPrimary(
     walletId: string,
@@ -85,9 +91,16 @@ export function createNearAccessKeyStore(
 ): NearAccessKeyStore {
   return {
     async read(scope) {
+      return (await this.readScope(scope)).records
+    },
+    async readScope(scope) {
       const parsed = parseNearAccessKeyScope(scope)
       const catalog = await readCatalog(storage)
-      return Object.freeze(catalog.records.filter(record => sameScope(record, parsed)))
+      const primary = catalog.primaries.find(item => sameScope(item, parsed))
+      return Object.freeze({
+        records: Object.freeze(catalog.records.filter(record => sameScope(record, parsed))),
+        primaryPublicKey: primary?.publicKey ?? null
+      })
     },
     async save(record) {
       const parsed = parseNearAccessKeyRecord(record)
@@ -146,6 +159,18 @@ export function createNearAccessKeyStore(
 
 export function deleteNearAccessKeysForAccount(walletId: string, accountId: string): Promise<void> {
   return createNearAccessKeyStore(chromeNearAccessKeyStorage).deleteForAccount(walletId, accountId)
+}
+
+export function readNearAccessKeyScope(
+  walletId: string,
+  accountId: string,
+  chainId: NearAccessKeyChainId
+): Promise<NearAccessKeyScopeView> {
+  return createNearAccessKeyStore(chromeNearAccessKeyStorage).readScope({
+    walletId,
+    accountId,
+    chainId
+  })
 }
 
 export function resolveNearSigner(

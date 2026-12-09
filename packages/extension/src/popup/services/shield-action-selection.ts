@@ -8,6 +8,7 @@ import { isZcashHardwareKeySource } from '@/core/wallet/hardware-wallet-data'
 import type { KeySource, Network } from '@/types/wallet'
 import type { AccountNetworksView } from './account-networks-client'
 import { getShieldTransferChainIds } from './shield-transfer'
+import type { NearMessageKeyFacts } from '@/core/chains/near/key-capabilities'
 import { canAuthorizeNearConfidentialShield } from './shield-login'
 import type { ShieldProvider } from './asset-domains'
 import { shieldSwapZecSourceParam, type ShieldSwapZecSourceKind } from './shield-swap-zec-sources'
@@ -75,11 +76,15 @@ export function selectNativeZcashActions(
   }
 }
 
-export function selectHomeActions(account: AccountNetworksView | null, network: Network) {
+export function selectHomeActions(
+  account: AccountNetworksView | null,
+  network: Network,
+  facts?: NearMessageKeyFacts | null
+) {
   const mainnet = network === 'mainnet'
   const canManageNear =
     getShieldTransferChainIds(account, mainnet).length > 0 ||
-    canAuthorizeNearConfidentialShield(account, mainnet)
+    canAuthorizeNearConfidentialShield(account, mainnet, facts)
   const chains = account?.networks.map(({ chain }) => chain) ?? []
   const zcash = chains.find(chain => chain.id === getZcashChainId(network))
   const otherPublicChains = chains.filter(

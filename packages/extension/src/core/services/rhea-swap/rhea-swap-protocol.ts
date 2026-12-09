@@ -2,7 +2,8 @@ import { isNoirPublicConfidentialTransferReferral } from '@/config/intents'
 import {
   parseOneClickDepositMemo,
   parseOneClickViewer,
-  type OneClickOrder
+  type OneClickOrder,
+  type OneClickViewer
 } from '@/core/services/near-intents/one-click-order'
 
 export type ChainRef = `${number}` | 'solana' | 'aptos' | 'near' | 'tron' | 'btc' | 'zcash' | 'sui'
@@ -77,6 +78,46 @@ export function isOneClickConfidentialRoute(
   if (confidentiality !== 'basic') return false
   if (isNoirPublicConfidentialTransferReferral(referral)) return true
   return isRecord(bridge) && bridge.provider === ONE_CLICK_CONFIDENTIAL_BRIDGE
+}
+
+const NEAR_IMPLICIT_ACCOUNT = /^[0-9a-f]{64}$/
+const PUBLIC_EVM_ADDRESS = /^0x[0-9a-fA-F]{40}$/
+
+export interface ConfidentialOneClickViewerChoice {
+  readonly blocked: boolean
+  readonly nearAccountId: string | null
+  readonly evmViewer?: OneClickViewer | null
+}
+
+/**
+ * A blocked NEAR viewer moves to the public EVM account.
+ * The account's own implicit id stays. A privacy execution account is not a substitute.
+ */
+export function chooseConfidentialOneClickViewer(
+  viewer: OneClickViewer | null,
+  choice?: ConfidentialOneClickViewerChoice | null
+): OneClickViewer | null {
+  if (!viewer || !choice?.blocked || viewer.chainFamily !== 'near') return viewer
+  if (
+    NEAR_IMPLICIT_ACCOUNT.test(viewer.walletAddress) &&
+    viewer.walletAddress === choice.nearAccountId
+  ) {
+    return viewer
+  }
+  if (NEAR_IMPLICIT_ACCOUNT.test(viewer.walletAddress)) return null
+  const evm = choice.evmViewer
+  if (
+    evm?.chainFamily === 'evm' &&
+    evm.signingMode !== 'private' &&
+    PUBLIC_EVM_ADDRESS.test(evm.walletAddress)
+  ) {
+    return Object.freeze({
+      chainFamily: 'evm',
+      walletAddress: evm.walletAddress.toLowerCase(),
+      signingMode: 'public'
+    })
+  }
+  return null
 }
 
 export function readRheaSwapReportRecordId(value: unknown): string | undefined {
@@ -658,7 +699,8 @@ function readNonEvmExecution(value: unknown, chain: ChainRef): SwapExecution {
 export function normalizeBuild(
   value: unknown,
   executionId: string,
-  request: SwapBuildRequestRaw
+  request: SwapBuildRequestRaw,
+  viewerChoice?: ConfidentialOneClickViewerChoice | null
 ): SwapBuild {
   const raw = record(value, 'build response')
   assertSingleStepSwap(raw)
@@ -704,6 +746,10 @@ export function normalizeBuild(
     request.referral,
     request.bridge
   )
+  const depositViewer =
+    !ownerStatus || depositData?.viewer === undefined
+      ? undefined
+      : chooseConfidentialOneClickViewer(parseOneClickViewer(depositData.viewer), viewerChoice)
   const deposit = depositAddress
     ? {
         depositAddress,
@@ -711,9 +757,7 @@ export function normalizeBuild(
         ...(!ownerStatus || depositData?.depositMemo == null
           ? {}
           : { depositMemo: parseOneClickDepositMemo(depositData.depositMemo) }),
-        ...(!ownerStatus || depositData?.viewer === undefined
-          ? {}
-          : { viewer: parseOneClickViewer(depositData.viewer) }),
+        ...(depositViewer ? { viewer: depositViewer } : {}),
         ...(typeof timeEstimate === 'string' || typeof timeEstimate === 'number'
           ? { timeEstimate }
           : {})

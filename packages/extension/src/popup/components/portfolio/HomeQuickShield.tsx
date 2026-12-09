@@ -10,6 +10,7 @@ import {
   getQuickShieldTotalUsd,
   type QuickShieldAsset
 } from '@/popup/services/quick-shield'
+import { useNearMessageKeyFacts } from '@/popup/hooks/useNearMessageKeyFacts'
 import { ShieldFundsForm } from '@/popup/pages/transactions/ShieldFunds'
 import type { ShieldFundsFormState } from '@/popup/services/shield-funds-route'
 import type { ShieldProvider } from '@/popup/services/asset-domains'
@@ -68,6 +69,7 @@ export function useHomeQuickShield({
       ? activeAccount
       : null
   const catalog = useSwapTokenCatalog(Boolean(account))
+  const nearMessageKey = useNearMessageKeyFacts(account)
   const assets = useMemo(
     () =>
       account && isPortfolioModelForScope(model, walletId, accountId)
@@ -77,10 +79,11 @@ export function useHomeQuickShield({
             network,
             prices,
             catalog: catalog ?? [],
-            enabledFlags: __ENABLED_CHAIN_FEATURE_FLAGS__
+            enabledFlags: __ENABLED_CHAIN_FEATURE_FLAGS__,
+            nearMessageKey
           })
         : [],
-    [account, accountId, catalog, model, network, prices, walletId]
+    [account, accountId, catalog, model, nearMessageKey, network, prices, walletId]
   )
   const byId = useMemo(
     () => new Map<string, QuickShieldAsset>(assets.map(row => [row.asset.asset.id, row])),

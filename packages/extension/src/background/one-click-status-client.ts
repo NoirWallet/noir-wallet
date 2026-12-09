@@ -2,6 +2,7 @@ import type { OneClickOrder, OneClickViewer } from '@/core/services/near-intents
 import { DedupPromise } from '@/lib/async-utils'
 import { FetchHttpError, FetchTimeoutError, type fetchJsonWithTimeout } from '@/lib/fetch-utils'
 import {
+  isOneClickUnsupportedWalletError,
   OneClickStatusApi,
   parseOneClickChallenge,
   type OneClickChallenge
@@ -139,6 +140,9 @@ export class OneClickStatusClient {
         return null
       }
       if (error instanceof FetchHttpError && [401, 404].includes(error.status)) return null
+      if (isOneClickUnsupportedWalletError(error)) {
+        return Object.freeze({ status: 'FAILED', code: 'unsupported_wallet_type' })
+      }
       throw error
     }
     return null

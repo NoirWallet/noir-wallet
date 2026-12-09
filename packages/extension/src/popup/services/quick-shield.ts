@@ -11,6 +11,7 @@ import type { Network } from '@/types'
 import { getAssetDomainRaw, type ShieldProvider } from './asset-domains'
 import { resolveManagedIntentsCatalog } from './intents-asset-manager-client'
 import { accountShieldLoginKind, canAuthorizeNearConfidentialShield } from './shield-login'
+import type { NearMessageKeyFacts } from '@/core/chains/near/key-capabilities'
 import { getShieldTransferChainIds, listShieldFundingAssets } from './shield-transfer'
 import { calculateTokenFiatValue } from './token-balance-format'
 import { getConfidentialZcashTransferRecipients } from './zcash-self-transfer'
@@ -40,7 +41,8 @@ export function getQuickShieldAssets({
   network,
   catalog,
   prices,
-  enabledFlags
+  enabledFlags,
+  nearMessageKey
 }: {
   readonly model: PortfolioReadModel
   readonly account: AccountNetworksView
@@ -48,11 +50,13 @@ export function getQuickShieldAssets({
   readonly catalog: readonly SwapToken[]
   readonly prices: AssetPriceReadModel | null
   readonly enabledFlags: readonly ChainFeatureFlagValue[]
+  readonly nearMessageKey?: NearMessageKeyFacts | null
 }): QuickShieldAsset[] {
-  const shieldLoginKind = accountShieldLoginKind(account)
+  const shieldLoginKind = accountShieldLoginKind(account, nearMessageKey)
   const nearAddressShield = shieldLoginKind === 'near' || shieldLoginKind === 'near-ledger'
   const nearConfidentialChain =
-    nearAddressShield && canAuthorizeNearConfidentialShield(account, network === 'mainnet')
+    nearAddressShield &&
+    canAuthorizeNearConfidentialShield(account, network === 'mainnet', nearMessageKey)
   const nearChains = new Set<string>([
     // A NEAR principal does not fund the shared EVM Shield account.
     ...(nearAddressShield

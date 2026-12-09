@@ -118,3 +118,42 @@ test('keeps later NEAR key indexes closed and lets hardware enter public swap', 
     })
   }
 })
+
+test('keeps deposit and public swap when an ML-DSA-only NEAR key blocks intent swap', () => {
+  const blocked = {
+    nearAccountId: 'alice.near',
+    privateKeyScheme: 'ml-dsa-65',
+    primaryScheme: 'ml-dsa-65',
+    ed25519FullAccessOnChain: false
+  }
+  const source = { kind: 'private-key', chainFamily: 'near' }
+  expect(
+    availability(account({ walletSource: source, networks: [nearNetwork()] }), {
+      nearMessageKey: blocked
+    })
+  ).toEqual({
+    canDepositWithdraw: true,
+    canDepositWithdrawNear: true,
+    canSwapPublic: true,
+    canSwapPrivate: false
+  })
+  expect(
+    availability(account({ walletSource: source, networks: [nearNetwork()] }), {
+      nearMessageKey: { ...blocked, ed25519FullAccessOnChain: true }
+    }).canSwapPrivate
+  ).toBe(true)
+  expect(
+    availability(account({ walletSource: source, networks: [nearNetwork()] }), {
+      nearMessageKey: { ...blocked, nearAccountId: 'ab'.repeat(32) }
+    }).canSwapPrivate
+  ).toBe(true)
+  expect(
+    availability(
+      account({
+        walletSource: { kind: 'software' },
+        networks: [nearNetwork(), evmNetwork()]
+      }),
+      { nearMessageKey: blocked }
+    ).canSwapPrivate
+  ).toBe(true)
+})

@@ -39,6 +39,7 @@ import {
 import { RecipientSelector } from '@/popup/components/transaction/RecipientSelector'
 import { ShieldTokenPicker } from '@/popup/components/tokens/ShieldTokenPicker'
 import { canAuthorizeNearConfidentialShield } from '@/popup/services/shield-login'
+import { useNearMessageKeyFacts } from '@/popup/hooks/useNearMessageKeyFacts'
 import {
   ConfidentialSendForm,
   type ShieldWithdrawEntry,
@@ -644,9 +645,11 @@ function SendAssetFlow() {
     !contextChanging &&
     (storageV2Account?.networks.some(network => network.chain.family === 'zcash') ??
       Boolean(currentAccount?.addresses.transparent || currentAccount?.addresses.shielded))
+  const nearMessageKey = useNearMessageKeyFacts(storageV2Account)
   const confidentialEnabled = canAuthorizeNearConfidentialShield(
     storageV2Account,
-    currentNetwork === 'mainnet'
+    currentNetwork === 'mainnet',
+    nearMessageKey
   )
   const effectiveAccount = contextChanging
     ? null

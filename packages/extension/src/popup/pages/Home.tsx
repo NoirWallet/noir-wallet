@@ -79,6 +79,9 @@ import {
 import { buildShieldActionPath, selectHomeActions } from '../services/shield-action-selection'
 import { canSwapNativeShieldZec } from '../services/shield-swap-zec-sources'
 import { resolveHomeActionAvailability } from '../services/home-action-availability'
+import { nearShieldKeyUnsupported } from '../services/shield-login'
+import { useNearMessageKeyFacts } from '@/popup/hooks/useNearMessageKeyFacts'
+import { NearKeyUnsupportedHint } from '@/popup/components/near/NearKeyUnsupportedHint'
 import { prewarmInitialSwapCatalog } from '../services/swap-catalog-loading'
 import {
   createSwapTokenPreferenceScope,
@@ -296,11 +299,14 @@ export function Home() {
       ? modeScopeKey
       : null
   )
+  const nearMessageKey = useNearMessageKeyFacts(storageV2Account)
+  const nearKeyUnsupported = nearShieldKeyUnsupported(storageV2Account, nearMessageKey)
   const moveAndSwapActions = resolveHomeActionAvailability({
     account: storageV2Account ?? null,
     mainnet: currentNetwork === 'mainnet',
     evmOperationsEnabled,
-    enabledFlags: __ENABLED_CHAIN_FEATURE_FLAGS__
+    enabledFlags: __ENABLED_CHAIN_FEATURE_FLAGS__,
+    nearMessageKey
   })
   const activeTab = resolveHomeDefaultTab(location.search)
   const hardwareWallet =
@@ -357,7 +363,7 @@ export function Home() {
     setFocusTransactionId(null)
     navigate.replace(homeAssetDomainPath(location.search, domain))
   }
-  const homeActions = selectHomeActions(storageV2Account, currentNetwork)
+  const homeActions = selectHomeActions(storageV2Account, currentNetwork, nearMessageKey)
   const shieldBalanceScope =
     !accountContextChanging &&
     effectiveWalletId &&
@@ -973,6 +979,7 @@ export function Home() {
               onClick={openSwap}
             />
           </div>
+          {nearKeyUnsupported ? <NearKeyUnsupportedHint className="mb-4 px-5" /> : null}
 
           <HomeAdBanner />
 

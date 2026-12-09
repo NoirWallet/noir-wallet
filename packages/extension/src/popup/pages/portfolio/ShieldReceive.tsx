@@ -22,6 +22,7 @@ import { SearchInput } from '@/popup/components/ui/input'
 import { ListSkeleton, Skeleton } from '@/popup/components/ui/skeleton'
 import { useActiveAccountNetworks } from '@/popup/hooks/useActiveAccountNetworks'
 import { useAssetPrices } from '@/popup/hooks/useAssetPrices'
+import { useNearMessageKeyFacts } from '@/popup/hooks/useNearMessageKeyFacts'
 import { usePortfolioSnapshot } from '@/popup/hooks/usePortfolioSnapshot'
 import { useShieldReceiveCatalog } from '@/popup/hooks/useShieldReceiveCatalog'
 import type {
@@ -246,10 +247,11 @@ function ShieldReceiveForm({
   readonly onBack: () => void
 }) {
   const slippageBps = useSwapPreferences(state => Math.round(state.slippage * 100))
-  const catalog = useShieldReceiveCatalog(canReceiveNearShield(network, account))
+  const nearMessageKey = useNearMessageKeyFacts(account)
+  const catalog = useShieldReceiveCatalog(canReceiveNearShield(network, account, nearMessageKey))
   const tokens = useMemo(
-    () => listShieldReceiveTokens(network, account, catalog.tokens),
-    [network, account, catalog.tokens]
+    () => listShieldReceiveTokens(network, account, catalog.tokens, nearMessageKey),
+    [network, account, catalog.tokens, nearMessageKey]
   )
   const { model } = usePortfolioSnapshot(account.walletId, account.accountId, {
     autoRefresh: false
