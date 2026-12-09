@@ -73,7 +73,7 @@ function combinedSwapFixture(t, executionMode) {
     spender: target,
     amountRaw: '1000'
   }
-  const transaction = { chainId: 42161, to: target, data: '0x1234', value: '0', gasLimit: '500000' }
+  const transaction = { chainId: 42161, to: target, data: '0x1234', value: '0' }
   const binding = {
     schemaVersion: 1,
     provider: 'rhea-cross-chain-dex',
@@ -233,7 +233,8 @@ function combinedSwapFixture(t, executionMode) {
       readEvmTransactionPlan: async () => ({
         executionId: binding.executionId,
         transaction,
-        approval
+        approval,
+        walletGasLimit: '500000'
       })
     },
     readAccount: async () => account,
@@ -370,10 +371,10 @@ it('continues a combined approval only for the reviewed swap call within its fee
     value: '0'
   }
   const approval = { maximumFeeWei: '50000', maxFeePerGasWei: '1', gasPriceWei: null }
-  assert.equal(getCombinedSwapFeeLimit(call, approval, '550000'), null)
-  const estimatedCall = { ...call, gasLimit: '500000' }
-  const limit = getCombinedSwapFeeLimit(estimatedCall, approval, '550000')
-  assert.equal(getCombinedSwapFeeLimit(estimatedCall, approval, '549999'), null)
+  assert.equal(getCombinedSwapFeeLimit({ transaction: call }, approval, '550000'), null)
+  const plan = { transaction: call, walletGasLimit: '500000' }
+  const limit = getCombinedSwapFeeLimit(plan, approval, '550000')
+  assert.equal(getCombinedSwapFeeLimit(plan, approval, '549999'), null)
   assert.ok(limit)
   const fields = {
     from: owner,
@@ -385,7 +386,7 @@ it('continues a combined approval only for the reviewed swap call within its fee
     gasPriceWei: null
   }
   const summary = { chainId: 'eip155:56', fields }
-  assert.equal(getCombinedSwapReviewIssue(summary, limit, estimatedCall, owner), null)
+  assert.equal(getCombinedSwapReviewIssue(summary, limit, call, owner), null)
   for (const [changed, reason] of [
     [{ maximumFeeWei: '500001' }, 'fee-cap-exceeded'],
     [{ maxFeePerGasWei: '2' }, 'fee-cap-exceeded'],
@@ -396,7 +397,7 @@ it('continues a combined approval only for the reviewed swap call within its fee
       getCombinedSwapReviewIssue(
         { ...summary, fields: { ...fields, ...changed } },
         limit,
-        estimatedCall,
+        call,
         owner
       ),
       reason

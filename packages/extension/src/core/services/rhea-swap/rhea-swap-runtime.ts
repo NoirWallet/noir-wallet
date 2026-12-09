@@ -76,7 +76,7 @@ function readRawAmount(value: unknown, label: string): string {
 
 function parseEvmCall(value: unknown, label: string): RheaSwapEvmCallView {
   if (!isRecord(value)) throw new Error(`${label} must be an object`)
-  assertKeys(value, ['chainId', 'to', 'data', 'value', 'from'], ['gasLimit'], label)
+  assertKeys(value, ['chainId', 'to', 'data', 'value', 'from'], [], label)
   if (
     !Number.isSafeInteger(value.chainId) ||
     (value.chainId as number) <= 0 ||
@@ -95,10 +95,7 @@ function parseEvmCall(value: unknown, label: string): RheaSwapEvmCallView {
     to: value.to,
     data: value.data,
     value: readRawAmount(value.value, `${label}.value`),
-    from: value.from,
-    ...(value.gasLimit === undefined
-      ? {}
-      : { gasLimit: readRawAmount(value.gasLimit, `${label}.gasLimit`) })
+    from: value.from
   })
 }
 
@@ -123,7 +120,7 @@ export function parseRheaSwapEvmTransactionPlan(value: unknown): RheaSwapEvmTran
   assertKeys(
     value,
     ['quoteHandle', 'executionId', 'transaction', 'approval'],
-    [],
+    ['walletGasLimit'],
     'RHEA Swap EVM plan'
   )
   const transaction = parseEvmCall(value.transaction, 'RHEA Swap EVM transaction')
@@ -132,7 +129,10 @@ export function parseRheaSwapEvmTransactionPlan(value: unknown): RheaSwapEvmTran
     quoteHandle: readString(value.quoteHandle, 'RHEA Swap quote handle', 160),
     executionId: readString(value.executionId, 'RHEA Swap execution ID', 160),
     transaction,
-    approval
+    approval,
+    ...(value.walletGasLimit === undefined
+      ? {}
+      : { walletGasLimit: readRawAmount(value.walletGasLimit, 'RHEA Swap wallet gas limit') })
   })
 }
 

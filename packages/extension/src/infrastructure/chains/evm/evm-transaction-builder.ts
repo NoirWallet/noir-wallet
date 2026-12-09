@@ -12,6 +12,7 @@ import { parseEvmAccountBinding } from './evm-account'
 import {
   deriveEvmFeeTierQuote,
   deriveEvmLegacyFeeQuote,
+  padEvmGasEstimate,
   type EvmFeeSelection,
   type EvmFeeTierQuote
 } from './evm-fee-tier'
@@ -25,8 +26,6 @@ import {
 
 const ETHEREUM_MAINNET_PRIORITY_FEE_FLOOR_WEI = 10_000_000n
 const EVM_SIMPLE_TRANSFER_GAS = 21_000n
-const EVM_DYNAMIC_GAS_MARGIN_BPS = 2_000n
-const BASIS_POINTS = 10_000n
 
 function minimumPriorityFeePerGas(
   chainId: ChainId,
@@ -381,8 +380,7 @@ function parseRpcUint64(value: string, label: string): bigint {
 
 function gasLimitWithMargin(estimate: bigint, kind: PreparedEvmTransfer['kind']): bigint {
   if (kind === 'native-transfer' && estimate === EVM_SIMPLE_TRANSFER_GAS) return estimate
-  const limit =
-    (estimate * (BASIS_POINTS + EVM_DYNAMIC_GAS_MARGIN_BPS) + BASIS_POINTS - 1n) / BASIS_POINTS
+  const limit = padEvmGasEstimate(estimate)
   if (limit > MAXIMUM_UINT64) {
     throw new EvmTransactionError('fee-overflow', 'EVM gas limit exceeds signer limits')
   }

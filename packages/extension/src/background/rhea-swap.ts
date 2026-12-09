@@ -236,16 +236,18 @@ function parseStoredRecord(value: unknown): RheaSwapQuoteSessionRecord {
   if (value.build !== undefined) {
     if (!isRecord(value.build)) throw new Error('Stored RHEA Swap build is invalid')
     const keys = Object.keys(value.build)
+    const walletGasLimit = value.build.walletGasLimit
     if (
-      keys.length !== 3 ||
-      !keys.includes('executionId') ||
-      !keys.includes('request') ||
-      !keys.includes('raw') ||
+      keys.some(key => !['executionId', 'request', 'raw', 'walletGasLimit'].includes(key)) ||
       typeof value.build.executionId !== 'string' ||
       value.build.executionId.length === 0 ||
       value.build.executionId.length > 160 ||
       !isRecord(value.build.request) ||
-      !isRecord(value.build.raw)
+      !isRecord(value.build.raw) ||
+      (walletGasLimit !== undefined &&
+        (typeof walletGasLimit !== 'string' ||
+          !/^[1-9]\d{0,19}$/.test(walletGasLimit) ||
+          BigInt(walletGasLimit) >= 2n ** 64n))
     ) {
       throw new Error('Stored RHEA Swap build metadata is invalid')
     }
@@ -255,7 +257,8 @@ function parseStoredRecord(value: unknown): RheaSwapQuoteSessionRecord {
     build = Object.freeze({
       executionId: value.build.executionId,
       request: buildRequest,
-      raw: buildRaw
+      raw: buildRaw,
+      ...(walletGasLimit === undefined ? {} : { walletGasLimit })
     })
   }
   let submission: RheaSwapQuoteSessionRecord['submission']

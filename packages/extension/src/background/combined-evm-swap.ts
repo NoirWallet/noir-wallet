@@ -281,7 +281,7 @@ export class CombinedEvmSwap {
       throw new CombinedEvmSwapReviewError('approval-plan-changed')
     }
     await this.options.validateQuote(input.binding, input.executionMode ?? 'main')
-    const limit = getCombinedSwapFeeLimit(plan.transaction, summary.fields, input.feeBudgetWei)
+    const limit = getCombinedSwapFeeLimit(plan, summary.fields, input.feeBudgetWei)
     if (!limit || limit.approvalFeeWei + limit.swapFeeWei !== BigInt(input.feeBudgetWei)) {
       throw new CombinedEvmSwapReviewError('fee-budget-changed')
     }

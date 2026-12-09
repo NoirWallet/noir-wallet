@@ -597,13 +597,13 @@ export interface RheaSwapEvmCallView {
   readonly data: string
   readonly value: string
   readonly from: string | null
-  readonly gasLimit?: string
 }
 
 export interface RheaSwapEvmTransactionPlan {
   readonly quoteHandle: string
   readonly executionId: string
   readonly transaction: RheaSwapEvmCallView
+  readonly walletGasLimit?: string
   readonly approval: Readonly<{
     readonly transaction: RheaSwapEvmCallView
     readonly spender: string

@@ -1,3 +1,4 @@
+import { decodeFunctionResult, encodeFunctionData, parseAbi } from 'viem'
 import { DEFAULT_REQUEST_TIMEOUT_MS } from '@/config/extension'
 import { parseChainId } from '@/core/chains/registry'
 import {
@@ -8,6 +9,7 @@ import {
 } from '@/lib/fetch-utils'
 import { logDevelopmentError } from '@/lib/development-console'
 import type { EvmDAppReadMethod } from '@/core/dapp/eip1193'
+import { padEvmGasEstimate } from './evm-fee-tier'
 
 export const EVM_RPC_ERROR_CODES = Object.freeze([
   'cancelled',
@@ -119,6 +121,14 @@ export interface EvmTransactionRpc {
   readonly getLatestBlockFee: (signal?: AbortSignal) => Promise<EvmLatestBlockFee>
 }
 
+export interface EvmSequentialSimulationRpc {
+  readonly estimateGasAfterCall: (
+    precedingCall: EvmRpcCall,
+    transaction: EvmRpcCall,
+    signal?: AbortSignal
+  ) => Promise<string | null>
+}
+
 export interface EvmTransactionReceipt {
   readonly transactionHash: string
   readonly blockHash: string
@@ -173,6 +183,10 @@ export interface EvmNonceQueueEndpointSelector {
 const DEFAULT_MAXIMUM_RESPONSE_BYTES = 1024 * 1024
 const MAXIMUM_TIMEOUT_MS = 60_000
 const MAXIMUM_RESPONSE_BYTES = 4 * 1024 * 1024
+const ARBITRUM_NODE_INTERFACE = '0x00000000000000000000000000000000000000c8'
+const ARBITRUM_GAS_ESTIMATE_ABI = parseAbi([
+  'function gasEstimateL1Component(address to, bool contractCreation, bytes data) returns (uint64 gasEstimateForL1, uint256 baseFee, uint256 l1BaseFeeEstimate)'
+])
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   if (typeof value !== 'object' || value === null || Array.isArray(value)) return false
@@ -273,6 +287,24 @@ function rpcCall(call: EvmDAppRpcCall): Readonly<Record<string, string>> {
   })
 }
 
+function readSuccessfulSimulation(result: unknown): { block: bigint; gas: bigint } | null {
+  if (!Array.isArray(result) || result.length !== 1 || !isRecord(result[0])) return null
+  const { number, calls } = result[0]
+  if (!Array.isArray(calls) || calls.length !== 2) return null
+  const [preceding, transaction] = calls
+  if (
+    !isRecord(preceding) ||
+    preceding.status !== '0x1' ||
+    preceding.returnData === `0x${'0'.repeat(64)}` ||
+    !isRecord(transaction) ||
+    transaction.status !== '0x1'
+  )
+    return null
+  const block = parseQuantity(number, 'simulation block number')
+  const gas = parseQuantity(transaction.gasUsed, 'simulation gas used')
+  return block > 0n && gas > 0n && gas < 2n ** 64n ? { block, gas } : null
+}
+
 function parseRpcError(value: unknown, method: string): EvmRpcError {
   if (
     !isRecord(value) ||
@@ -310,7 +342,12 @@ function mapHttpError(status: number, method: string): EvmRpcError {
 export function createEvmRpcClient(
   config: EvmRpcClientConfig,
   fetchImplementation?: typeof fetch
-): EvmBalanceRpc & EvmContractRpc & EvmTransactionRpc & EvmBroadcastRpc & EvmDAppReadRpc {
+): EvmBalanceRpc &
+  EvmContractRpc &
+  EvmTransactionRpc &
+  EvmBroadcastRpc &
+  EvmDAppReadRpc &
+  EvmSequentialSimulationRpc {
   const expectedChain = parseExpectedChainId(config.chainId)
   const rpcUrl = parseRpcUrl(config.rpcUrl)
   const timeoutMs = config.timeoutMs ?? DEFAULT_REQUEST_TIMEOUT_MS
@@ -337,6 +374,7 @@ export function createEvmRpcClient(
       | 'eth_call'
       | 'eth_getTransactionCount'
       | 'eth_estimateGas'
+      | 'eth_simulateV1'
       | 'eth_maxPriorityFeePerGas'
       | 'eth_getBlockByNumber'
       | 'eth_sendRawTransaction'
@@ -536,6 +574,63 @@ export function createEvmRpcClient(
         await request('eth_estimateGas', [rpcCall(call)], signal),
         'gas estimate'
       ).toString(),
+    estimateGasAfterCall: async (
+      precedingCall: EvmRpcCall,
+      transaction: EvmRpcCall,
+      signal?: AbortSignal
+    ) => {
+      const preceding = rpcCall(precedingCall)
+      const swap = rpcCall(transaction)
+      const simulate = async (block: string, gas?: bigint) =>
+        readSuccessfulSimulation(
+          await request(
+            'eth_simulateV1',
+            [
+              {
+                blockStateCalls: [
+                  {
+                    calls: [
+                      preceding,
+                      gas === undefined ? swap : { ...swap, gas: toRpcQuantity(gas) }
+                    ]
+                  }
+                ],
+                validation: false
+              },
+              block
+            ],
+            signal
+          )
+        )
+      const simulation = await simulate('latest')
+      if (!simulation) return null
+      const parent = toRpcQuantity(simulation.block - 1n)
+      const postingGas =
+        expectedChain.numeric === 42161n || expectedChain.numeric === 421614n
+          ? await (async () => {
+              const data = encodeFunctionData({
+                abi: ARBITRUM_GAS_ESTIMATE_ABI,
+                args: [swap.to as `0x${string}`, false, swap.data as `0x${string}`]
+              })
+              const result = await request(
+                'eth_call',
+                [{ from: swap.from, to: ARBITRUM_NODE_INTERFACE, data }, parent],
+                signal
+              )
+              const [gas] = decodeFunctionResult({
+                abi: ARBITRUM_GAS_ESTIMATE_ABI,
+                data: parseData(result as string, 'Arbitrum posting gas estimate') as `0x${string}`
+              })
+              return gas
+            })()
+          : 0n
+      const gasLimit = padEvmGasEstimate(simulation.gas + postingGas)
+      if (gasLimit >= 2n ** 64n) return null
+      const capped = await simulate(parent, gasLimit - postingGas)
+      return capped?.block === simulation.block && capped.gas <= gasLimit - postingGas
+        ? gasLimit.toString()
+        : null
+    },
     getMaximumPriorityFeePerGas: async (signal?: AbortSignal) =>
       parseQuantity(
         await request('eth_maxPriorityFeePerGas', [], signal),

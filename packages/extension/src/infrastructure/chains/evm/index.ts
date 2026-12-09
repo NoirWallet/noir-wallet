@@ -17,6 +17,7 @@ import {
   type EvmContractRpc,
   type EvmDAppReadRpc,
   type EvmNonceQueueEndpointSelector,
+  type EvmSequentialSimulationRpc,
   type EvmTransactionRpc
 } from './evm-rpc-client'
 import { createEvmRpcFailoverClient } from './evm-rpc-failover-client'
@@ -45,6 +46,7 @@ export function createConfiguredEvmRpcClient(
   EvmTransactionRpc &
   EvmBroadcastRpc &
   EvmDAppReadRpc &
+  EvmSequentialSimulationRpc &
   EvmNonceQueueEndpointSelector {
   const builtin = findBuiltinEvmNetworkConfig(network, configuredNetwork.chainId)
   const bundled = builtin ? getEvmRpcEndpointOptions(network, configuredNetwork.chainId) : []

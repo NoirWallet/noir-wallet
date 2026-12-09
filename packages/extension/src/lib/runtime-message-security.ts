@@ -700,7 +700,13 @@ const TRUSTED_RUNTIME_SCHEMAS: Readonly<Record<string, RuntimeMessageSchema>> = 
     required: { quoteHandle: isRheaSwapQuoteHandle, routeIndex: isRheaSwapRouteIndex }
   },
   PREPARE_RHEA_SWAP: { required: { quoteHandle: isRheaSwapQuoteHandle } },
-  GET_RHEA_SWAP_EVM_PLAN: { required: { quoteHandle: isRheaSwapQuoteHandle } },
+  GET_RHEA_SWAP_EVM_PLAN: {
+    required: { quoteHandle: isRheaSwapQuoteHandle },
+    optional: {
+      binding: isRheaSwapBinding,
+      executionMode: value => value === 'main' || value === 'private'
+    }
+  },
   GET_RHEA_SWAP_EVM_SIGNATURE_PLAN: { required: { quoteHandle: isRheaSwapQuoteHandle } },
   PREPARE_RHEA_SWAP_EVM_SIGNATURE: {
     required: { quoteHandle: isRheaSwapQuoteHandle, binding: isRheaSwapBinding },

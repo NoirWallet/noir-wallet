@@ -271,9 +271,12 @@ export function createRheaSwapClient(send: RuntimeMessenger) {
       ),
     prepare: async (quoteHandle: string): Promise<RheaSwapReviewView> =>
       unwrap(await send({ type: 'PREPARE_RHEA_SWAP', quoteHandle }), parseRheaSwapReviewView),
-    getEvmTransactionPlan: async (quoteHandle: string): Promise<RheaSwapEvmTransactionPlan> =>
+    getEvmTransactionPlan: async (
+      quoteHandle: string,
+      estimate?: { binding: RheaSwapTransactionBinding; executionMode: 'main' | 'private' }
+    ): Promise<RheaSwapEvmTransactionPlan> =>
       unwrap(
-        await send({ type: 'GET_RHEA_SWAP_EVM_PLAN', quoteHandle }),
+        await send({ type: 'GET_RHEA_SWAP_EVM_PLAN', quoteHandle, ...estimate }),
         parseRheaSwapEvmTransactionPlan
       ),
     getEvmSignaturePlan: async (quoteHandle: string): Promise<RheaSwapEvmSignaturePlan> =>

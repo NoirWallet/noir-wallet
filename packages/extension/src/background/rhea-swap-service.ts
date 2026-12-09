@@ -89,23 +89,13 @@ function sameQuoteAssetAddress(
   return isEvmNativeQuoteAddress(chain, left) && isEvmNativeQuoteAddress(chain, right)
 }
 
-function toEvmCallView(tx: EvmTx, quotedGas?: unknown): RheaSwapEvmTransactionPlan['transaction'] {
-  let gasLimit = tx.gasLimit
-  if (
-    (gasLimit === undefined || gasLimit === '0') &&
-    typeof quotedGas === 'string' &&
-    /^[1-9]\d{0,15}$/.test(quotedGas) &&
-    Number.isSafeInteger(Number(quotedGas))
-  ) {
-    gasLimit = quotedGas
-  }
+function toEvmCallView(tx: EvmTx): RheaSwapEvmTransactionPlan['transaction'] {
   return Object.freeze({
     chainId: tx.chainId,
     to: tx.to,
     data: tx.data,
     value: tx.value,
-    from: tx.from ?? null,
-    ...(gasLimit === undefined ? {} : { gasLimit })
+    from: tx.from ?? null
   })
 }
 
@@ -162,6 +152,7 @@ export interface RheaSwapQuoteSessionRecord {
     executionId: string
     request: SwapBuildRequestRaw
     raw: SwapBuildDataRaw
+    walletGasLimit?: string
   }>
   readonly submission?: Readonly<{
     sourceHash: string
@@ -461,7 +452,34 @@ export class RheaSwapService {
   }
 
   async readEvmTransactionPlan(quoteHandle: string): Promise<RheaSwapEvmTransactionPlan> {
-    const record = await this.requireSession(quoteHandle)
+    return this.toEvmTransactionPlan(await this.requireSession(quoteHandle))
+  }
+
+  async estimateEvmTransactionPlan(
+    quoteHandle: string,
+    executionId: string,
+    estimate: (plan: RheaSwapEvmTransactionPlan, sender: string) => Promise<string | null>
+  ): Promise<RheaSwapEvmTransactionPlan> {
+    const handle = this.parseQuoteHandle(quoteHandle)
+    return this.runSessionOperation(handle, async () => {
+      const record = await this.requireSession(handle)
+      const plan = this.toEvmTransactionPlan(record)
+      if (!record.build || plan.executionId !== executionId) {
+        throw new Error('RHEA Swap transaction changed. Get a new quote.')
+      }
+      if (!plan.approval || plan.transaction.value !== '0' || plan.walletGasLimit !== undefined) {
+        return plan
+      }
+      const gasLimit = await estimate(plan, record.build.request.sender)
+      if (gasLimit === null) return plan
+      const updated = { ...record, build: { ...record.build, walletGasLimit: gasLimit } }
+      const updatedPlan = this.toEvmTransactionPlan(updated)
+      await this.sessions.put(updated)
+      return updatedPlan
+    })
+  }
+
+  private toEvmTransactionPlan(record: RheaSwapQuoteSessionRecord): RheaSwapEvmTransactionPlan {
     const build = this.readBuild(record)
     if (build.execution.kind !== 'evm-transaction') {
       throw new Error('RHEA Swap build is not an EVM transaction')
@@ -481,13 +499,14 @@ export class RheaSwapService {
       tokenIn: build.request.tokenIn,
       amountIn: build.amountIn
     })
-    const quotedGas =
-      build.router === build.request.router ? record.quoteRaw.bestQuote.gas : undefined
     return Object.freeze({
       quoteHandle: record.quoteHandle,
       executionId: build.executionId,
-      transaction: toEvmCallView(build.execution.tx, quotedGas),
-      approval: approvalView
+      transaction: toEvmCallView(build.execution.tx),
+      approval: approvalView,
+      ...(record.build?.walletGasLimit === undefined
+        ? {}
+        : { walletGasLimit: record.build.walletGasLimit })
     })
   }
 

@@ -4622,9 +4622,53 @@ const handleRuntimeMessage: Parameters<typeof chrome.runtime.onMessage.addListen
                 rheaSwapService.prepare(message.quoteHandle as string)
               )
             : message.type === 'GET_RHEA_SWAP_EVM_PLAN'
-              ? runScopedSwap(message.quoteHandle as string, () =>
-                  rheaSwapService.readEvmTransactionPlan(message.quoteHandle as string)
-                )
+              ? (() => {
+                  const quoteHandle = message.quoteHandle as string
+                  const binding = message.binding
+                    ? parseRheaSwapTransactionBinding(message.binding)
+                    : undefined
+                  return runScopedSwap(
+                    quoteHandle,
+                    () =>
+                      binding
+                        ? rheaSwapService.estimateEvmTransactionPlan(
+                            quoteHandle,
+                            binding.executionId,
+                            async ({ transaction, approval }, sender) => {
+                              if (
+                                !approval ||
+                                !evmFeatureRuntimePolicy.newOperationsEnabled ||
+                                binding.origin.chainId !== `eip155:${transaction.chainId}` ||
+                                binding.sourceTarget.toLowerCase() !== transaction.to.toLowerCase()
+                              )
+                                return null
+                              const network = resolveEvmNetworkCatalog(
+                                DEFAULT_NETWORK,
+                                getActiveChainEndpointSettings()
+                              ).find(candidate => candidate.chainId === binding.origin.chainId)
+                              if (!network || !hasBackgroundEvmTransferCapability(network))
+                                return null
+                              const rpc = createConfiguredEvmRpcClient(DEFAULT_NETWORK, network)
+                              const toCall = ({ to, data, value }: typeof transaction) => ({
+                                from: sender,
+                                to,
+                                data,
+                                valueRaw: value
+                              })
+                              return rpc
+                                .estimateGasAfterCall(
+                                  toCall(approval.transaction),
+                                  toCall(transaction),
+                                  AbortSignal.timeout(5_000)
+                                )
+                                .catch(() => null)
+                            }
+                          )
+                        : rheaSwapService.readEvmTransactionPlan(quoteHandle),
+                    message.executionMode as 'main' | 'private' | undefined,
+                    binding
+                  )
+                })()
               : message.type === 'GET_RHEA_SWAP_EVM_SIGNATURE_PLAN'
                 ? runScopedSwap(message.quoteHandle as string, () =>
                     rheaSwapService.readEvmSignaturePlan(message.quoteHandle as string)

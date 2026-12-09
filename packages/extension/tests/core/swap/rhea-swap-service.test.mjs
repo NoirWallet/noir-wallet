@@ -1961,7 +1961,15 @@ test('EVM plan accepts only an exact ERC-20 approval followed by its bound swap 
     amountIn: amount.toString(),
     estimatedOut: request.expectedOut,
     minAmountOut: request.minAmountOut,
-    tx: { chainId: 1, from: sender, to: router, data: '0x1234', value: '0', gasLimit: null },
+    tx: {
+      chainId: 1,
+      from: sender,
+      to: router,
+      data: '0x1234',
+      value: '0',
+      gasLimit: '1000000',
+      gasPrice: 'unavailable'
+    },
     approve: {
       spender,
       tx: { chainId: 1, from: sender, to: token, data: approvalData, value: '0' }
@@ -2011,10 +2019,27 @@ test('EVM plan accepts only an exact ERC-20 approval followed by its bound swap 
       request
     )
   ).toThrow(/second transaction/)
-  await expect(service.readEvmTransactionPlan('rhea-quote:evm')).resolves.toMatchObject({
-    transaction: { chainId: 1, to: router, value: '0', gasLimit: '855800' },
+  const plan = await service.readEvmTransactionPlan('rhea-quote:evm')
+  expect(plan).toMatchObject({
+    transaction: { chainId: 1, to: router, value: '0' },
     approval: { spender, amountRaw: amount.toString() }
   })
+  expect(plan).not.toHaveProperty('walletGasLimit')
+  expect(plan.transaction).not.toHaveProperty('gasLimit')
+  await expect(
+    service.estimateEvmTransactionPlan('rhea-quote:evm', 'superseded', async () => '900000')
+  ).rejects.toThrow(/transaction changed/)
+  const estimatedPlan = await service.estimateEvmTransactionPlan(
+    'rhea-quote:evm',
+    'execution-evm',
+    async (simulationPlan, simulationSender) => {
+      expect(simulationPlan).toEqual(plan)
+      expect(simulationSender).toBe(sender)
+      return '900000'
+    }
+  )
+  expect(estimatedPlan.walletGasLimit).toBe('900000')
+  await expect(service.readEvmTransactionPlan('rhea-quote:evm')).resolves.toEqual(estimatedPlan)
 
   const boundSession = await sessions.get('rhea-quote:evm')
   await sessions.put({

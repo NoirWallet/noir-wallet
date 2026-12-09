@@ -8,12 +8,15 @@ export interface CombinedSwapFeeLimit {
 }
 
 export function getCombinedSwapFeeLimit(
-  transaction: RheaSwapEvmTransactionPlan['transaction'],
+  {
+    transaction,
+    walletGasLimit
+  }: Pick<RheaSwapEvmTransactionPlan, 'transaction' | 'walletGasLimit'>,
   approval: EvmTransactionSummary['fields'],
   availableWei: string
 ): CombinedSwapFeeLimit | null {
-  if (transaction.value !== '0' || transaction.gasLimit === undefined) return null
-  const gasLimit = BigInt(transaction.gasLimit)
+  if (transaction.value !== '0' || walletGasLimit === undefined) return null
+  const gasLimit = BigInt(walletGasLimit)
   const maxFeePerGasWei = BigInt(approval.maxFeePerGasWei ?? approval.gasPriceWei ?? '0')
   if (gasLimit === 0n || maxFeePerGasWei === 0n) return null
   const approvalFeeWei = BigInt(approval.maximumFeeWei)

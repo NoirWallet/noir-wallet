@@ -3872,28 +3872,38 @@ function SwapWorkflow({ crossChainSend }: { crossChainSend?: CrossChainSendOptio
               if (isHardwareWallet && !isLedgerWallet) {
                 throw new Error('ERC-20 approval Swap routes are not yet supported with Keystone')
               }
-              const approvalReview = await measure('evm-prepare-approval', () =>
-                evmWalletClient.prepareContractCall(
-                  {
-                    chainId: walletOwnedSource.chain.chain.id,
-                    contractAddress: requiredApproval.transaction.to,
-                    valueRaw: requiredApproval.transaction.value,
-                    calldata: requiredApproval.transaction.data
-                  },
-                  {
-                    ...evmFeeOptions(true),
-                    executionMode: executionSourceMode,
-                    debugRequestId: requestId
-                  }
-                )
-              )
+              const canCombine =
+                (ordinarySwapRequested || crossChainSendRequested) && !isHardwareWallet
+              const [approvalReview, swapPlan] = await Promise.all([
+                measure('evm-prepare-approval', () =>
+                  evmWalletClient.prepareContractCall(
+                    {
+                      chainId: walletOwnedSource.chain.chain.id,
+                      contractAddress: requiredApproval.transaction.to,
+                      valueRaw: requiredApproval.transaction.value,
+                      calldata: requiredApproval.transaction.data
+                    },
+                    {
+                      ...evmFeeOptions(true),
+                      executionMode: executionSourceMode,
+                      debugRequestId: requestId
+                    }
+                  )
+                ),
+                canCombine && plan.transaction.value === '0'
+                  ? measure('evm-estimate-swap-gas-after-approval', () =>
+                      rheaSwapClient.getEvmTransactionPlan(result.quoteHandle, {
+                        binding,
+                        executionMode: executionSourceMode
+                      })
+                    )
+                  : plan
+              ])
               const approvalSummary = approvalReview.review.summary
               const combinedFeeLimit =
-                (ordinarySwapRequested || crossChainSendRequested) &&
-                !isHardwareWallet &&
-                approvalSummary.schema === 'evm.transaction.v1'
+                canCombine && approvalSummary.schema === 'evm.transaction.v1'
                   ? getCombinedSwapFeeLimit(
-                      plan.transaction,
+                      swapPlan,
                       approvalSummary.fields,
                       walletOwnedSource.networkFeeAsset.balance.availableRaw
                     )

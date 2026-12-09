@@ -47,6 +47,56 @@ async function captureError(promise) {
 }
 
 test.describe('EVM RPC client', () => {
+  test('validates the padded swap gas on the same state after simulating approval', async () => {
+    const approve = { from: ADDRESS, to: USDC, data: '0x095ea7b3', valueRaw: '0' }
+    const swap = { from: ADDRESS, to: ADDRESS, data: '0x1234', valueRaw: '0' }
+    const simulation = status => [
+      {
+        number: '0x2a',
+        calls: [
+          { status: '0x1', returnData: '0x' },
+          { status, gasUsed: '0x186a1' }
+        ]
+      }
+    ]
+    for (const status of ['0x1', '0x0']) {
+      const transport = scriptedFetch([
+        request => rpcResponse(request, { result: simulation('0x1') }),
+        request => rpcResponse(request, { result: simulation(status) })
+      ])
+      const client = createEvmRpcClient(
+        { chainId: 'eip155:1', rpcUrl: 'https://ethereum.example' },
+        transport.fetch
+      )
+      await expect(client.estimateGasAfterCall(approve, swap)).resolves.toBe(
+        status === '0x1' ? '120002' : null
+      )
+      expect(transport.requests.map(({ request }) => request)).toMatchObject([
+        {
+          method: 'eth_simulateV1',
+          params: [{ blockStateCalls: [{ calls: [approveRpcCall(), swapRpcCall()] }] }, 'latest']
+        },
+        {
+          method: 'eth_simulateV1',
+          params: [
+            {
+              blockStateCalls: [{ calls: [approveRpcCall(), { ...swapRpcCall(), gas: '0x1d4c2' }] }]
+            },
+            '0x29'
+          ]
+        }
+      ])
+    }
+
+    function approveRpcCall() {
+      return { from: ADDRESS, to: USDC, data: approve.data, value: '0x0' }
+    }
+
+    function swapRpcCall() {
+      return { from: ADDRESS, to: ADDRESS, data: swap.data, value: '0x0' }
+    }
+  })
+
   test('keeps arbitrary endpoint construction out of the product adapter surface', async () => {
     const productAdapter = await import('../../../../src/infrastructure/chains/evm/index.ts')
 
