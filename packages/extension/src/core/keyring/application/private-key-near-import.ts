@@ -59,3 +59,16 @@ export function mlDsaPrivateKeyExportField(
   }
   return {}
 }
+
+/**
+ * A mnemonic key domain has no nearKeyType. The access-key primary selects the
+ * exported NEAR secret. With no primary, a private-key vault still uses its own type.
+ */
+export function nearPrivateKeyExportField(
+  source: KeyDomainSource,
+  primaryScheme: NearPrivateKeyType | null
+): { readonly nearKeyType: 'ml-dsa-65' } | Record<string, never> {
+  if (primaryScheme === 'ml-dsa-65') return { nearKeyType: 'ml-dsa-65' }
+  if (primaryScheme === 'ed25519') return {}
+  return mlDsaPrivateKeyExportField(source)
+}

@@ -8,6 +8,7 @@ import { parseNearAnyPublicKey } from '../../../src/core/chains/near/keys/public
 import {
   mlDsaPrivateKeyDerivationRequests,
   mlDsaPrivateKeyExportField,
+  nearPrivateKeyExportField,
   privateKeyWalletIdentityPreimage
 } from '../../../src/core/keyring/application/private-key-near-import.ts'
 import { getNearNetworkConfig } from '../../../src/config/networks.ts'
@@ -382,6 +383,15 @@ test('an ML-DSA private key skips NEAR discovery and derives PEA at account inde
     }),
     {}
   )
+  const softwareSource = { kind: 'software' }
+  const mlDsaVault = { kind: 'private-key', chainFamily: 'near', nearKeyType: 'ml-dsa-65' }
+  assert.deepEqual(nearPrivateKeyExportField(softwareSource, 'ml-dsa-65'), {
+    nearKeyType: 'ml-dsa-65'
+  })
+  assert.deepEqual(nearPrivateKeyExportField(softwareSource, 'ed25519'), {})
+  assert.deepEqual(nearPrivateKeyExportField(softwareSource, null), {})
+  assert.deepEqual(nearPrivateKeyExportField(mlDsaVault, null), { nearKeyType: 'ml-dsa-65' })
+  assert.deepEqual(nearPrivateKeyExportField(mlDsaVault, 'ed25519'), {})
   assert.equal(
     isValidPrivateKeyExport('near', { privateKey: ML_PRIVATE_KEY, format: 'near_ml_dsa_65' }),
     true

@@ -133,7 +133,8 @@ export function ImportWallet() {
       const offerDiscovery =
         selected.includes('near') && nearAccountKind === 'named' && intent === null
       navigate(offerDiscovery ? NEAR_IMPORT_DISCOVERY_PATH : '/onboarding/import-accounts')
-    } catch {
+    } catch (error) {
+      console.log('error: %o', error)
       setPreviewFailed(true)
     } finally {
       setChecking(false)

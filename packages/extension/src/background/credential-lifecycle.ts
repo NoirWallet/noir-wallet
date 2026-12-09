@@ -88,8 +88,11 @@ import {
   createExtensionNearIdentityPinStore,
   createNearIdentityPin
 } from './near/near-identity-pin'
-import { createNearAccessKeyStore } from '@/core/chains/near/access-keys'
-import { mlDsaPrivateKeyExportField } from '@/core/keyring/application/private-key-near-import'
+import { createNearAccessKeyStore, readNearAccessKeyScope } from '@/core/chains/near/access-keys'
+import {
+  nearPrivateKeyExportField,
+  type NearPrivateKeyType
+} from '@/core/keyring/application/private-key-near-import'
 import {
   createConfiguredNearRpcClient,
   discoverNearAccountCandidates
@@ -217,6 +220,19 @@ function resolveChainProfile(snapshot: StorageV2Snapshot): RetainedV1MigrationCh
       provisioning.bitcoinChainId
     )
   })
+}
+
+async function primaryNearAccessKeyScheme(
+  walletId: string,
+  accountId: string,
+  chainId: string
+): Promise<NearPrivateKeyType | null> {
+  if (chainId !== 'near:mainnet' && chainId !== 'near:testnet') return null
+  const scope = await readNearAccessKeyScope(walletId, accountId, chainId)
+  if (scope.primaryPublicKey === null) return null
+  const primary = scope.records.find(record => record.publicKey === scope.primaryPublicKey)
+  if (!primary) throw new Error('NEAR access key primary does not match a record')
+  return primary.scheme
 }
 
 export class CredentialLifecycleCoordinator {
@@ -953,6 +969,12 @@ export class CredentialLifecycleCoordinator {
         throw new Error('Private-key export chain is outside the credential scope')
       }
     }
+    const nearExportField = chainId.startsWith('near:')
+      ? nearPrivateKeyExportField(
+          keyDomain.source,
+          await primaryNearAccessKeyScheme(keyDomainId, accountId, chainId)
+        )
+      : {}
     let payload: Uint8Array
     if (record.manifest.source === 'software') {
       if (!record.zcashEnvelope) throw new Error('Software credential envelope is incomplete')
@@ -1007,7 +1029,7 @@ export class CredentialLifecycleCoordinator {
                 chainId,
                 accountIndex: account.accountIndex,
                 addressIndex: 0,
-                ...(chainId.startsWith('near:') ? mlDsaPrivateKeyExportField(keyDomain.source) : {})
+                ...nearExportField
               }
             : (() => {
                 throw new Error('Private-key export does not support this chain')
