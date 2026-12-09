@@ -1043,8 +1043,9 @@ function ShieldSwapForm({
   if (prepared) {
     const acceptLabel = reviewDescription.acceptLabel
     const needsNewQuote = !uncertain && reviewExpired
+    const confirmLabel = prepared.request.purpose === 'same-asset-zec-swap' ? 'Confirm' : 'Swap'
     const primaryAction = quoteReviewPrimaryAction({
-      confirmLabel: uncertain ? 'Check status' : 'Confirm',
+      confirmLabel: uncertain ? 'Check status' : confirmLabel,
       onConfirm: () => void confirm(),
       confirmDisabled:
         !uncertain &&

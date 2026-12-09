@@ -143,7 +143,6 @@ interface SwapInputViewProps {
   sourceZcashFundingSource?: FundingSource
   destinationBadge?: string
   sourceAccountAction?: ReactNode
-  onSelectDestinationAccount?: () => void
   destinationAssetLocked?: boolean
   sourceAssetLocked?: boolean
   hideSwitchAssets?: boolean
@@ -617,7 +616,6 @@ export function SwapInputView({
   sourceZcashFundingSource,
   destinationBadge: destinationBadgeOverride,
   sourceAccountAction,
-  onSelectDestinationAccount,
   destinationAssetLocked = false,
   sourceAssetLocked = false,
   hideSwitchAssets = false,
@@ -741,11 +739,7 @@ export function SwapInputView({
               !destinationAssetsLoading ? (
                 <button
                   type="button"
-                  onClick={() =>
-                    onSelectDestinationAccount
-                      ? onSelectDestinationAccount()
-                      : setRecipientSelectorOpen(true)
-                  }
+                  onClick={() => setRecipientSelectorOpen(true)}
                   aria-label="Choose receive account"
                   title={destinationAddress || 'Choose receive account'}
                   className="flex min-w-0 items-center gap-1.5 text-xs transition-colors hover:text-primary"
@@ -954,7 +948,7 @@ export function SwapInputView({
       </div>
 
       <Dialog
-        open={recipientSelectorOpen && !hideReceiveAddress && !onSelectDestinationAccount}
+        open={recipientSelectorOpen && !hideReceiveAddress}
         onOpenChange={setRecipientSelectorOpen}
       >
         <DialogContent position="bottom" scroll="body" className="gap-0 p-0" showCloseButton>
