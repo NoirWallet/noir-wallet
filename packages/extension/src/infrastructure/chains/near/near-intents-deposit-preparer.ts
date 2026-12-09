@@ -1,8 +1,8 @@
 import {
   nearPublicKeyFromImplicitAccountId,
   parseNearAccountId,
-  parseNearBase58,
-  parseNearPublicKey
+  parseNearAnyPublicKey,
+  parseNearBase58
 } from '@/core/chains/near'
 import {
   decodeNearContractId,
@@ -30,7 +30,11 @@ import {
 } from '@/core/chains/near/near-native-reserve'
 
 import { encodeNearFunctionArgs } from './near-rpc-codecs'
-import { nearExpectedNetworkFeeFromConfig, nearFunctionCallArgBytes } from './near-network-fee'
+import {
+  nearExpectedNetworkFeeFromConfig,
+  nearFunctionCallArgBytes,
+  nearMlDsaExtraExecutionGas
+} from './near-network-fee'
 import type { NearNativeTransferCostConfig } from './near-rpc-types'
 import { formatNearBalanceShortage } from './near-rpc-client'
 import type { NearReadRpc } from './near-rpc-types'
@@ -165,13 +169,21 @@ function assertExactKeys(value: Record<string, unknown>, keys: readonly string[]
   }
 }
 
+function readNearSigningPublicKey(value: unknown): string {
+  if (typeof value !== 'string') {
+    throw new Error('NEAR public key must be an ed25519 or ml-dsa-65 key')
+  }
+  return parseNearAnyPublicKey(value).publicKey
+}
+
 function expectedDepositFeeYocto(input: {
   readonly gasPriceYocto: bigint
   readonly costs: NearNativeTransferCostConfig
   readonly selfReceiver: boolean
   readonly actions: readonly NearIntentsDepositAction[]
+  readonly extraExecutionGas?: bigint
 }): bigint {
-  const expected = nearExpectedNetworkFeeFromConfig({
+  return nearExpectedNetworkFeeFromConfig({
     gasPriceYocto: input.gasPriceYocto,
     costs: input.costs,
     selfReceiver: input.selfReceiver,
@@ -180,9 +192,9 @@ function expectedDepositFeeYocto(input: {
       methodName: action.methodName,
       argsByteLength: nearFunctionCallArgBytes(action.methodName, action.args),
       attachedGas: BigInt(action.gas)
-    }))
+    })),
+    extraExecutionGas: input.extraExecutionGas ?? 0n
   })
-  return expected
 }
 
 function encodeAction(action: NearIntentsDepositAction): NearTransferAction {
@@ -205,7 +217,7 @@ export async function prepareNearIntentsDeposit(
   const accountIndex = parseAccountIndex(input.accountIndex)
   const signerId = parseNearAccountId(input.signerId, 'NEAR signer account ID')
   const depositAddress = parseNearAccountId(input.depositAddress, 'NEAR Intents deposit address')
-  const publicKey = parseNearPublicKey(input.publicKey)
+  const publicKey = readNearSigningPublicKey(input.publicKey)
   if (
     /^[0-9a-f]{64}$/.test(signerId) &&
     nearPublicKeyFromImplicitAccountId(signerId) !== publicKey
@@ -268,9 +280,13 @@ export async function prepareNearIntentsDeposit(
   })
   const nonce = parseUnsigned(accessKey.nonce, MAXIMUM_U64, 'NEAR access key nonce')
   if (nonce === MAXIMUM_U64) throw new Error('NEAR access key nonce is exhausted')
-  const gasUnits = plan.actions.reduce(
-    (total, action) => checkedU128(total + BigInt(action.gas), 'NEAR action gas'),
-    0n
+  const extraExecutionGas = nearMlDsaExtraExecutionGas(publicKey)
+  const gasUnits = checkedU128(
+    plan.actions.reduce(
+      (total, action) => checkedU128(total + BigInt(action.gas), 'NEAR action gas'),
+      0n
+    ) + extraExecutionGas,
+    'NEAR action gas'
   )
   const gasPrice = parseUnsigned(gasPriceRaw, MAXIMUM_U128, 'NEAR gas price')
   const minimumPurchasePrice = parseUnsigned(
@@ -288,7 +304,8 @@ export async function prepareNearIntentsDeposit(
     gasPriceYocto: gasPrice,
     costs,
     selfReceiver: signerId === plan.receiverId,
-    actions: plan.actions
+    actions: plan.actions,
+    extraExecutionGas
   })
   if (expectedFee > maximumFee) throw new Error('NEAR network fee exceeds its prepaid maximum')
   const storageAmountPerByte = parseUnsigned(
@@ -395,7 +412,7 @@ export function parsePreparedNearIntentsDeposit(value: unknown): PreparedNearInt
   }
   const accountIndex = parseAccountIndex(record.accountIndex)
   const signerId = parseNearAccountId(record.signerId, 'NEAR signer account ID')
-  const publicKey = parseNearPublicKey(record.publicKey)
+  const publicKey = readNearSigningPublicKey(record.publicKey)
   if (
     /^[0-9a-f]{64}$/.test(signerId) &&
     nearPublicKeyFromImplicitAccountId(signerId) !== publicKey
@@ -611,6 +628,7 @@ export async function estimateNearConfidentialDepositNetworkFee(input: {
   readonly signerId: string
   readonly depositAddress: string
   readonly amountRaw: string
+  readonly publicKey?: string
   readonly rpc: Pick<
     NearReadRpc,
     | 'assertExpectedChain'
@@ -631,6 +649,8 @@ export async function estimateNearConfidentialDepositNetworkFee(input: {
   const depositAddress = parseNearAccountId(input.depositAddress, 'NEAR deposit address')
   const amount = parseUnsigned(input.amountRaw, MAXIMUM_U128, 'NEAR deposit amount')
   if (amount === 0n) throw new Error('NEAR deposit amount must be greater than zero')
+  const extraExecutionGas =
+    input.publicKey === undefined ? 0n : nearMlDsaExtraExecutionGas(input.publicKey)
 
   await input.rpc.assertExpectedChain(input.signal)
   if (asset.kind === 'wrap') {
@@ -661,7 +681,8 @@ export async function estimateNearConfidentialDepositNetworkFee(input: {
       gasPriceYocto: parseUnsigned(gasPriceRaw, MAXIMUM_U128, 'NEAR gas price'),
       costs,
       selfReceiver: signerId === plan.receiverId,
-      actions: plan.actions
+      actions: plan.actions,
+      extraExecutionGas
     }).toString()
   }
 
@@ -680,7 +701,8 @@ export async function estimateNearConfidentialDepositNetworkFee(input: {
     gasPriceYocto: parseUnsigned(gasPriceRaw, MAXIMUM_U128, 'NEAR gas price'),
     costs,
     selfReceiver: signerId === plan.receiverId,
-    actions: plan.actions
+    actions: plan.actions,
+    extraExecutionGas
   }).toString()
 }
 
@@ -696,7 +718,7 @@ export async function prepareNearConfidentialFungibleDeposit(
   const assetId = nearFungibleAssetId(chainId.id, contractId)
   const signerId = parseNearAccountId(input.signerId, 'NEAR signer account ID')
   const depositAddress = parseNearAccountId(input.depositAddress, 'NEAR fungible deposit address')
-  const publicKey = parseNearPublicKey(input.publicKey)
+  const publicKey = readNearSigningPublicKey(input.publicKey)
   if (
     /^[0-9a-f]{64}$/.test(signerId) &&
     nearPublicKeyFromImplicitAccountId(signerId) !== publicKey
@@ -746,9 +768,13 @@ export async function prepareNearConfidentialFungibleDeposit(
   })
   const nonce = parseUnsigned(accessKey.nonce, MAXIMUM_U64, 'NEAR access key nonce')
   if (nonce === MAXIMUM_U64) throw new Error('NEAR access key nonce is exhausted')
-  const gasUnits = plan.actions.reduce(
-    (total, action) => checkedU128(total + BigInt(action.gas), 'NEAR action gas'),
-    0n
+  const extraExecutionGas = nearMlDsaExtraExecutionGas(publicKey)
+  const gasUnits = checkedU128(
+    plan.actions.reduce(
+      (total, action) => checkedU128(total + BigInt(action.gas), 'NEAR action gas'),
+      0n
+    ) + extraExecutionGas,
+    'NEAR action gas'
   )
   const gasPrice = parseUnsigned(gasPriceRaw, MAXIMUM_U128, 'NEAR gas price')
   const minimumPurchasePrice = parseUnsigned(
@@ -766,7 +792,8 @@ export async function prepareNearConfidentialFungibleDeposit(
     gasPriceYocto: gasPrice,
     costs,
     selfReceiver: signerId === plan.receiverId,
-    actions: plan.actions
+    actions: plan.actions,
+    extraExecutionGas
   })
   if (expectedFee > maximumFee) throw new Error('NEAR network fee exceeds its prepaid maximum')
   const storageAmountPerByte = parseUnsigned(
@@ -857,7 +884,7 @@ export function parsePreparedNearConfidentialFungibleDeposit(
   }
   const accountIndex = parseAccountIndex(record.accountIndex)
   const signerId = parseNearAccountId(record.signerId, 'NEAR signer account ID')
-  const publicKey = parseNearPublicKey(record.publicKey)
+  const publicKey = readNearSigningPublicKey(record.publicKey)
   if (
     /^[0-9a-f]{64}$/.test(signerId) &&
     nearPublicKeyFromImplicitAccountId(signerId) !== publicKey

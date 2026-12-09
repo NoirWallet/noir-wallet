@@ -6,7 +6,10 @@ import { parseNearAccountId } from '@/core/chains/near'
 import { dappManager } from '@/core/dapp/dapp-manager'
 import { NativeTransferProviderError } from '@/core/dapp/native-transfer-provider'
 import { createConfiguredNearRpcClient } from '@/infrastructure/chains/near'
-import { NearMultichainSigningClient } from '@/infrastructure/keyring/multichain/near-signing-client'
+import {
+  NearMultichainSigningClient,
+  readNearFullAccessKey
+} from '@/infrastructure/keyring/multichain/near-signing-client'
 import { IndexedDbStorageV2Repository } from '@/infrastructure/persistence/repositories'
 
 import { accountContextTransition } from './account-context-transition'
@@ -65,7 +68,10 @@ export function createBackgroundNearDAppHandler(
     rpc,
     signer: new NearMultichainSigningClient({
       credentials: credentialSession,
-      ledger: nearLedgerSigningBridge
+      ledger: nearLedgerSigningBridge,
+      readAccessKey: readNearFullAccessKey((accountId, publicKey, signal) =>
+        rpc.getAccessKey(accountId, publicKey, signal)
+      )
     }),
     requestApproval: (origin, action, data) =>
       dappHandler.requestExternalApproval(origin, action, data),

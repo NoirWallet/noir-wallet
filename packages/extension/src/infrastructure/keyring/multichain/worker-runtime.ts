@@ -37,6 +37,7 @@ import {
   parseRawEvmAccount,
   parseRawGlobalPeaAccount,
   parseRawNearPeaAccount,
+  parseRawNearMlDsaAccessKey,
   parseRawExportedPrivateKey,
   parseRawSessionInfo,
   RAW_BITCOIN_ADDRESS_TYPES,
@@ -52,6 +53,7 @@ import {
   type RawDerivedBitcoinAccount,
   type RawDerivedEd25519Account,
   type RawDerivedPeaAccount,
+  type RawNearMlDsaAccessKey,
   type RawPeaExecutionAccount,
   type RawPrivateKeyChainFamily,
   type RawWalletEngine
@@ -99,6 +101,7 @@ interface PendingSigning {
     | RawDerivedEd25519Account
     | RawDerivedPeaAccount
     | RawPeaExecutionAccount
+    | RawNearMlDsaAccessKey
   readonly expiresAt: number
 }
 
@@ -264,11 +267,16 @@ function parseAccountDerivation(value: unknown):
       readonly family: 'near'
       readonly chainId: string
       readonly accountIndex: number
+    }
+  | {
+      readonly family: 'near-ml-dsa-65'
+      readonly chainId: string
+      readonly accountIndex: number
     } {
   const record = readRecord(value, 'account.derive-public payload')
   const family = readLiteral(
     record.family,
-    ['evm', 'pea', 'near-pea', 'bitcoin', 'solana', 'near'],
+    ['evm', 'pea', 'near-pea', 'bitcoin', 'solana', 'near', 'near-ml-dsa-65'],
     'account family'
   )
   if (family === 'evm') {
@@ -299,6 +307,18 @@ function parseAccountDerivation(value: unknown):
     })
   }
   if (family === 'near') {
+    assertExactKeys(record, ['family', 'chainId', 'accountIndex'], [], 'derive payload')
+    const chainId = readString(record.chainId, 'chainId', 64)
+    if (chainId !== 'near:mainnet' && chainId !== 'near:testnet') {
+      throw new KeyringError('UNSUPPORTED_CHAIN')
+    }
+    return Object.freeze({
+      family,
+      chainId,
+      accountIndex: readSafeInteger(record.accountIndex, 'accountIndex', MAX_BIP32_INDEX)
+    })
+  }
+  if (family === 'near-ml-dsa-65') {
     assertExactKeys(record, ['family', 'chainId', 'accountIndex'], [], 'derive payload')
     const chainId = readString(record.chainId, 'chainId', 64)
     if (chainId !== 'near:mainnet' && chainId !== 'near:testnet') {
@@ -603,7 +623,7 @@ export class MultichainWorkerRuntime {
       assertExactKeys(
         value,
         ['vault', 'password', 'chainId', 'addressIndex'],
-        ['addressType', 'accountIndex', 'change'],
+        ['addressType', 'accountIndex', 'change', 'nearKeyType'],
         'credential.export-private-key payload'
       )
       const chainId = readString(value.chainId, 'chainId', 64)
@@ -612,7 +632,8 @@ export class MultichainWorkerRuntime {
         if (
           value.addressType !== undefined ||
           value.accountIndex !== undefined ||
-          value.change !== undefined
+          value.change !== undefined ||
+          value.nearKeyType !== undefined
         ) {
           throw new KeyringError('INVALID_COMMAND')
         }
@@ -626,16 +647,25 @@ export class MultichainWorkerRuntime {
         if (value.addressType !== undefined || value.change !== undefined || addressIndex !== 0) {
           throw new KeyringError('INVALID_COMMAND')
         }
+        if (value.nearKeyType !== undefined && !chainId.startsWith('near:')) {
+          throw new KeyringError('INVALID_COMMAND')
+        }
+        const nearKeyType =
+          value.nearKeyType === undefined
+            ? undefined
+            : readLiteral(value.nearKeyType, ['ml-dsa-65'], 'nearKeyType')
         return Object.freeze({
           vault: parseRawEncryptedVault(value.vault),
           password: parseSecret(value.password),
           request: Object.freeze({
             chainId,
-            accountIndex: readSafeInteger(value.accountIndex, 'accountIndex', MAX_BIP32_INDEX)
+            accountIndex: readSafeInteger(value.accountIndex, 'accountIndex', MAX_BIP32_INDEX),
+            ...(nearKeyType === undefined ? {} : { nearKeyType })
           })
         })
       }
       if (!chainId.startsWith('bip122:')) throw new KeyringError('UNSUPPORTED_CHAIN')
+      if (value.nearKeyType !== undefined) throw new KeyringError('INVALID_COMMAND')
       return Object.freeze({
         vault: parseRawEncryptedVault(value.vault),
         password: parseSecret(value.password),
@@ -868,6 +898,18 @@ export class MultichainWorkerRuntime {
         }
       )
       return publicAccount(derivation.chainId, account, 'identity')
+    }
+    if (derivation.family === 'near-ml-dsa-65') {
+      return callRaw(
+        command,
+        () =>
+          this.engine.deriveNearMlDsa65Key(
+            session.rawSessionId,
+            derivation.chainId,
+            derivation.accountIndex
+          ),
+        parseRawNearMlDsaAccessKey
+      )
     }
     if (derivation.family === 'solana' || derivation.family === 'near') {
       const account = callRaw(
@@ -1150,9 +1192,15 @@ export class MultichainWorkerRuntime {
           payload.request
         )
       } else if (payload.kind === 'near-transaction') {
-        raw = this.engine.prepareNearTransaction(session.rawSessionId, payload.transaction)
+        raw =
+          payload.scheme === 'ml-dsa-65'
+            ? this.engine.prepareNearMlDsa65Transaction(session.rawSessionId, payload.transaction)
+            : this.engine.prepareNearTransaction(session.rawSessionId, payload.transaction)
       } else if (payload.kind === 'near-nep413-message') {
-        raw = this.engine.prepareNearMessage(session.rawSessionId, payload.request)
+        raw =
+          payload.scheme === 'ml-dsa-65'
+            ? this.engine.prepareNearMlDsa65Message(session.rawSessionId, payload.request)
+            : this.engine.prepareNearMessage(session.rawSessionId, payload.request)
       } else {
         raw = this.engine.prepareBitcoinMessage(session.rawSessionId, {
           chainId: payload.chainId,

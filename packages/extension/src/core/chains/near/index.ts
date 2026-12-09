@@ -56,6 +56,7 @@ export {
   type NearIntentsDepositPlan
 } from './near-intents-deposit-actions'
 export {
+  NEAR_ML_DSA_65_EXTRA_EXECUTION_GAS,
   NEAR_SIMPLE_FUNCTION_EXECUTION_GAS,
   nearExpectedNetworkFeeYocto,
   type NearExpectedFeeAction,

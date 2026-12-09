@@ -43,6 +43,7 @@ import {
   type RawDerivedBitcoinAccount,
   type RawDerivedEd25519Account,
   type RawDerivedPeaAccount,
+  type RawNearMlDsaAccessKey,
   type RawPeaExecutionAccount,
   type UnknownRecord
 } from './raw-wallet-engine'
@@ -172,6 +173,7 @@ export interface AdaptedPreparedSigning {
     | RawDerivedEd25519Account
     | RawDerivedPeaAccount
     | RawPeaExecutionAccount
+    | RawNearMlDsaAccessKey
   readonly prepared: PreparedSigningCommand
 }
 
@@ -1205,6 +1207,7 @@ export function adaptSignedResult(
     | RawDerivedEd25519Account
     | RawDerivedPeaAccount
     | RawPeaExecutionAccount
+    | RawNearMlDsaAccessKey
 ): SigningResult {
   switch (kind) {
     case 'evm-transaction':
@@ -1220,6 +1223,7 @@ export function adaptSignedResult(
     case 'pea-evm-personal-message':
     case 'evm-typed-data':
     case 'pea-evm-typed-data': {
+      if (isNearMlDsaAccount(account)) throw new Error('EVM signing account is missing')
       const signed = parseRawSignedEvmMessage(raw)
       return Object.freeze({
         kind: 'signature',
@@ -1237,6 +1241,7 @@ export function adaptSignedResult(
       })
     }
     case 'bitcoin-bip322-message': {
+      if (isNearMlDsaAccount(account)) throw new Error('Bitcoin signing account is missing')
       const signed = parseRawSignedBitcoinMessage(raw)
       if (signed.address !== account.address) {
         throw new Error('Signed Bitcoin message address does not match the prepared account')
@@ -1250,13 +1255,33 @@ export function adaptSignedResult(
     }
     case 'solana-transaction':
     case 'solana-message':
-      if (account.curve !== 'ed25519') throw new Error('Ed25519 signing account is missing')
+      if (isNearMlDsaAccount(account) || account.curve !== 'ed25519') {
+        throw new Error('Ed25519 signing account is missing')
+      }
       return adaptSolanaSignedResult(kind, raw, account)
     case 'near-transaction':
     case 'pea-near-transaction':
     case 'near-nep413-message':
     case 'pea-near-message':
+      if (isNearMlDsaAccount(account)) {
+        if (kind === 'pea-near-transaction' || kind === 'pea-near-message') {
+          throw new Error('NEAR signing account is missing')
+        }
+        return adaptNearSignedResult(kind, raw, account)
+      }
       if (account.curve !== 'ed25519') throw new Error('Ed25519 signing account is missing')
       return adaptNearSignedResult(kind, raw, account)
   }
+}
+
+function isNearMlDsaAccount(
+  account:
+    | RawDerivedAccount
+    | RawDerivedBitcoinAccount
+    | RawDerivedEd25519Account
+    | RawDerivedPeaAccount
+    | RawPeaExecutionAccount
+    | RawNearMlDsaAccessKey
+): account is RawNearMlDsaAccessKey {
+  return 'scheme' in account && account.scheme === 'ml-dsa-65'
 }
