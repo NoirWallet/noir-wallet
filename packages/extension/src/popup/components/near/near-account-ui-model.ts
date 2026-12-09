@@ -162,6 +162,19 @@ export function nearDiscoveryEmptyView(input: NearDiscoveryEmptyState): NearDisc
   }
 }
 
+export function defaultNearDiscoverySelection(
+  accounts: readonly {
+    readonly accountId: string
+    readonly kind: NearAccountKind
+    readonly alreadyImported: boolean
+  }[]
+): readonly string[] {
+  const named = accounts.find(account => account.kind === 'named' && !account.alreadyImported)
+  if (named) return [named.accountId]
+  const implicit = accounts.find(account => account.kind === 'implicit' && !account.alreadyImported)
+  return implicit ? [implicit.accountId] : []
+}
+
 export function nextNearDiscoverySelection(
   mode: NearDiscoveryMode,
   selectedAccountIds: readonly string[],

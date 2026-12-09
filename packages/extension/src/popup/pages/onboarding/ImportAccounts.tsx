@@ -13,9 +13,7 @@ import { InlineError } from '@/popup/components/common/InlineError'
 import { zcashWalletRuntimeClient } from '@/popup/services/zcash-wallet-runtime-client'
 import {
   NEAR_IMPORT_DISCOVERY_PATH,
-  nearImportDirectIntent,
-  nearImportDisplayedAddress,
-  nearImportNeedsAccountChoice
+  nearImportDisplayedAddress
 } from '@/core/chains/near/mnemonic-import'
 import type { AccountNetworkFamily } from '@/core/wallet/account-network-selection'
 import type { SoftwareWalletAddressPreview } from '@/background/software-wallet-provisioning'
@@ -32,8 +30,6 @@ export function ImportAccounts() {
     selectedNetworkFamilies,
     setSelectedNetworkFamilies,
     nearImportPreview,
-    setNearAccountKind,
-    setNearImportIntent,
     setNearImportPreview,
     addImportedWallet,
     isLoading,
@@ -53,7 +49,6 @@ export function ImportAccounts() {
   const previousSelection = useRef(selected)
   const nearChecked = selected.includes('near')
   const nearPreview = nearImportPreview?.addresses.find(preview => preview.family === 'near')
-  const nearCandidates = nearPreview?.nearCandidates ?? []
   const nearPreviewReady = !nearChecked || (nearPreview !== undefined && !previewFailed)
 
   useEffect(() => {
@@ -121,15 +116,8 @@ export function ImportAccounts() {
     if (selected.length === 0 || !nearPreviewReady || addressesLoading) return
     setSelectedNetworkFamilies(selected)
     if (nearChecked) {
-      if (
-        nearImportNeedsAccountChoice({ nearSelected: true, candidateCount: nearCandidates.length })
-      ) {
-        navigate(NEAR_IMPORT_DISCOVERY_PATH)
-        return
-      }
-      const intent = nearImportDirectIntent(nearCandidates)
-      if (intent?.type === 'discovered') setNearAccountKind('named')
-      if (intent) setNearImportIntent(intent)
+      navigate(NEAR_IMPORT_DISCOVERY_PATH)
+      return
     }
     if (selected.includes('zcash')) {
       setHistoryOpen(true)

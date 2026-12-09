@@ -3,7 +3,10 @@ import type { MnemonicWordCount } from '@/config/wallet'
 import type { AccountNetworkFamily } from '@/core/wallet/account-network-selection'
 import type { NearMnemonicCreateRouteName } from '@/core/chains/near/mnemonic-create'
 import type { SoftwareWalletAddressPreview } from '@/background/software-wallet-provisioning'
-import { parseNearImportPreviewCandidate } from '@/core/chains/near/mnemonic-import'
+import {
+  parseNearImportPreviewCandidate,
+  parseNearYoctoBalance
+} from '@/core/chains/near/mnemonic-import'
 import { getResponseErrorMessage } from '@/lib/errors'
 import type { WalletBackupVerification } from '@/core/wallet/secret-phrase-backup'
 import type { AccountAddresses, FundingSource } from '@/types'
@@ -202,6 +205,13 @@ export const zcashWalletRuntimeClient = Object.freeze({
       ) {
         throw new Error('Wallet Background returned invalid address previews')
       }
+      if (item.nearImplicitBalanceYocto !== undefined && family !== 'near') {
+        throw new Error('Wallet Background returned invalid address previews')
+      }
+      const nearImplicitBalanceYocto =
+        item.nearImplicitBalanceYocto === undefined
+          ? undefined
+          : parseNearYoctoBalance(item.nearImplicitBalanceYocto)
       counts.set(family, (counts.get(family) ?? 0) + 1)
       addresses.push({
         family,
@@ -210,7 +220,8 @@ export const zcashWalletRuntimeClient = Object.freeze({
         ...(nearCandidates === undefined ? {} : { nearCandidates }),
         ...(item.nearCandidatesTruncated === undefined
           ? {}
-          : { nearCandidatesTruncated: item.nearCandidatesTruncated })
+          : { nearCandidatesTruncated: item.nearCandidatesTruncated }),
+        ...(nearImplicitBalanceYocto === undefined ? {} : { nearImplicitBalanceYocto })
       })
     }
     for (const family of input.selectedNetworkFamilies) {

@@ -259,7 +259,8 @@ async function confirmAccessKey(
   }
 }
 
-// Mnemonic leaves the implicit account to the account-kind selector.
+// Mnemonic import always opens the account page. This lookup still returns named
+// accounts only; the page supplies the implicit account from the derived address.
 // Private-key and Ledger include an ed25519 implicit account when it is on chain,
 // and when this lookup found no named account.
 function selectCandidates(input: {

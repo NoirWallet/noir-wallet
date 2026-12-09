@@ -32,6 +32,7 @@ import {
 import { nearImplicitAccountIdFromPublicKey, parseNearPublicKey } from '@/core/chains/near'
 import {
   nearImportPreviewCandidate,
+  parseNearYoctoBalance,
   shouldSyncImportedSoftwareWallet,
   takeNearMnemonicImportChoice,
   type NearImportPreviewCandidate
@@ -91,6 +92,8 @@ export interface SoftwareWalletAddressPreview {
   readonly address: string
   readonly nearCandidates?: readonly NearImportPreviewCandidate[]
   readonly nearCandidatesTruncated?: boolean
+  /** Liquid balance of the derived implicit account. Null means that read failed. */
+  readonly nearImplicitBalanceYocto?: string | null
 }
 
 export type SoftwareWalletAddressPreviewResult =
@@ -348,10 +351,12 @@ async function nearPreviewRow(input: {
     rpc: recordMlDsaFullAccess(rpc, mlDsaPublicKey ?? null, mlDsaFullAccess),
     ...(input.dependencies.fetchImpl ? { fetchImpl: input.dependencies.fetchImpl } : {})
   })
+  const nearImplicitBalanceYocto = await readImplicitBalanceYocto(rpc, address)
   return {
     family: 'near',
     chainId: input.chainId,
     address,
+    nearImplicitBalanceYocto,
     nearCandidates: discovered.candidates.flatMap(candidate => {
       const preview = nearImportPreviewCandidate({
         accountId: candidate.accountId,
@@ -365,6 +370,20 @@ async function nearPreviewRow(input: {
       return preview ? [preview] : []
     }),
     nearCandidatesTruncated: discovered.truncated
+  }
+}
+
+async function readImplicitBalanceYocto(
+  rpc: Pick<NearReadRpc, 'getAccount'>,
+  address: string
+): Promise<string | null> {
+  try {
+    const account = await rpc.getAccount(address)
+    if (account === null) return '0'
+    if (account.accountId !== address) return null
+    return parseNearYoctoBalance(account.amountRaw)
+  } catch {
+    return null
   }
 }
 

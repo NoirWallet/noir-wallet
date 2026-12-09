@@ -1,3 +1,4 @@
+import { formatSortAddress } from '@/lib/format'
 import { cn } from '@/lib/utils'
 import { useOnboardingTranslation } from '@/popup/components/onboarding/useOnboardingTranslation'
 import type { NearAccountKind } from './near-account-ui-model'
@@ -10,17 +11,23 @@ const OPTIONS = [
 export function NearAccountKindSelector({
   value,
   onChange,
-  disabled = false
+  disabled = false,
+  kinds = ['named', 'implicit'],
+  implicitAddress
 }: {
   readonly value: NearAccountKind
   readonly onChange: (kind: NearAccountKind) => void
   readonly disabled?: boolean
+  readonly kinds?: readonly NearAccountKind[]
+  readonly implicitAddress?: string
 }) {
   const { t } = useOnboardingTranslation()
+  const visible = OPTIONS.filter(option => kinds.includes(option.kind))
   return (
     <div role="radiogroup" aria-label={t('nearAccountKindLabel')} className="grid gap-3">
-      {OPTIONS.map(option => {
+      {visible.map(option => {
         const selected = value === option.kind
+        const address = option.kind === 'implicit' ? implicitAddress : undefined
         return (
           <button
             key={option.kind}
@@ -47,8 +54,15 @@ export function NearAccountKindSelector({
             >
               {selected && <span className="size-2 rounded-full bg-primary" />}
             </span>
-            <span className={cn('text-sm', selected ? 'font-medium' : 'font-normal')}>
-              {t(option.labelKey)}
+            <span className="min-w-0">
+              <span className={cn('block text-sm', selected ? 'font-medium' : 'font-normal')}>
+                {t(option.labelKey)}
+              </span>
+              {address ? (
+                <span className="mt-0.5 block truncate font-mono text-xs" title={address}>
+                  {formatSortAddress(address)}
+                </span>
+              ) : null}
             </span>
           </button>
         )

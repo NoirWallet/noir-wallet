@@ -255,9 +255,15 @@ test.describe('Zcash wallet Background client', () => {
               chainId: 'near:mainnet',
               address: 'a'.repeat(64),
               nearCandidates: [candidate],
-              nearCandidatesTruncated: false
+              nearCandidatesTruncated: false,
+              nearImplicitBalanceYocto: '149980000000000000000000'
             },
-            { family: 'near', chainId: 'near:mainnet', address: 'b'.repeat(64) }
+            {
+              family: 'near',
+              chainId: 'near:mainnet',
+              address: 'b'.repeat(64),
+              nearImplicitBalanceYocto: null
+            }
           ]
         })
       }
@@ -275,9 +281,15 @@ test.describe('Zcash wallet Background client', () => {
             chainId: 'near:mainnet',
             address: 'a'.repeat(64),
             nearCandidates: [candidate],
-            nearCandidatesTruncated: false
+            nearCandidatesTruncated: false,
+            nearImplicitBalanceYocto: '149980000000000000000000'
           },
-          { family: 'near', chainId: 'near:mainnet', address: 'b'.repeat(64) }
+          {
+            family: 'near',
+            chainId: 'near:mainnet',
+            address: 'b'.repeat(64),
+            nearImplicitBalanceYocto: null
+          }
         ]
       })
       globalThis.chrome.runtime.sendMessage = async () => ({
@@ -349,6 +361,23 @@ test.describe('Zcash wallet Background client', () => {
           selectedNetworkFamilies: ['near']
         })
       ).rejects.toThrow(/invalid address previews/)
+      globalThis.chrome.runtime.sendMessage = async () => ({
+        success: true,
+        addresses: [
+          {
+            family: 'near',
+            chainId: 'near:mainnet',
+            address: 'a'.repeat(64),
+            nearImplicitBalanceYocto: '1.5'
+          }
+        ]
+      })
+      await expect(
+        zcashWalletRuntimeClient.previewSoftwareWalletAddresses({
+          mnemonic: `${'abandon '.repeat(11)}about`,
+          selectedNetworkFamilies: ['near']
+        })
+      ).rejects.toThrow(/NEAR import candidate is invalid/)
     } finally {
       globalThis.chrome = originalChrome
     }

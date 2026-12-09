@@ -24,8 +24,10 @@ import {
   applyNearMnemonicImportPlan,
   nearImportDirectIntent,
   nearImportDisplayedAddress,
+  nearImportInitialAccountKind,
   nearImportNeedsAccountChoice,
   nearImportPreviewCandidate,
+  parseNearYoctoBalance,
   planNearMnemonicImport,
   resolveNearMnemonicImportChoice,
   shouldSyncImportedSoftwareWallet,
@@ -69,9 +71,13 @@ describe('NEAR mnemonic import', () => {
       }),
       null
     )
+    assert.equal(nearImportNeedsAccountChoice({ nearSelected: true, candidateCount: 0 }), true)
+    assert.equal(nearImportNeedsAccountChoice({ nearSelected: true, candidateCount: 1 }), true)
     assert.equal(nearImportNeedsAccountChoice({ nearSelected: true, candidateCount: 2 }), true)
     assert.equal(nearImportNeedsAccountChoice({ nearSelected: false, candidateCount: 2 }), false)
-    assert.equal(nearImportNeedsAccountChoice({ nearSelected: true, candidateCount: 0 }), false)
+    assert.equal(nearImportInitialAccountKind(0), 'implicit')
+    assert.equal(nearImportInitialAccountKind(1), 'named')
+    assert.equal(nearImportInitialAccountKind(2), 'named')
     const implicit = nearImportDirectIntent([])
     assert.deepEqual(implicit, { type: 'implicit' })
     assert.deepEqual(
@@ -316,6 +322,11 @@ describe('NEAR mnemonic import', () => {
       assert.equal(near?.address, IMPLICIT)
       assert.equal(near?.nearCandidates?.length, 1)
       assert.equal(near?.nearCandidates?.[0]?.accountId, 'alice.near')
+      assert.equal(
+        near?.nearCandidates?.some(candidate => candidate.accountId === IMPLICIT),
+        false
+      )
+      assert.equal(near?.nearImplicitBalanceYocto, '149980000000000000000000')
       assert.equal(near?.nearCandidates?.[0]?.mlDsaFullAccess, true)
       assert.equal('publicKey' in (near ?? {}), false)
       assert.equal(seen.length, 1)
@@ -341,6 +352,37 @@ describe('NEAR mnemonic import', () => {
     }
   })
 
+  it('records a missing implicit account as zero and a failed read as null', async () => {
+    const runtime = globalThis as { __ENABLED_CHAIN_FEATURE_FLAGS__?: unknown }
+    const { previewSoftwareWalletAddresses } = loadPreviewModule()
+    const flags = runtime.__ENABLED_CHAIN_FEATURE_FLAGS__
+    runtime.__ENABLED_CHAIN_FEATURE_FLAGS__ = ['chain.near']
+    try {
+      const missing = await previewSoftwareWalletAddresses(
+        { mnemonic: PHRASE_12, selectedNetworkFamilies: ['near'] },
+        previewDependencies([], PHRASE_12, 'missing')
+      )
+      assert.equal(missing.status, 'ready')
+      if (missing.status !== 'ready') return
+      const missingNear = missing.addresses.find(row => row.family === 'near')
+      assert.equal(missingNear?.nearCandidates?.[0]?.accountId, 'alice.near')
+      assert.equal(missingNear?.nearImplicitBalanceYocto, '0')
+
+      const failed = await previewSoftwareWalletAddresses(
+        { mnemonic: PHRASE_12, selectedNetworkFamilies: ['near'] },
+        previewDependencies([], PHRASE_12, 'failed')
+      )
+      assert.equal(failed.status, 'ready')
+      if (failed.status !== 'ready') return
+      const failedNear = failed.addresses.find(row => row.family === 'near')
+      assert.equal(failedNear?.nearCandidates?.[0]?.accountId, 'alice.near')
+      assert.equal(failedNear?.nearImplicitBalanceYocto, null)
+    } finally {
+      if (flags === undefined) delete runtime.__ENABLED_CHAIN_FEATURE_FLAGS__
+      else runtime.__ENABLED_CHAIN_FEATURE_FLAGS__ = flags
+    }
+  })
+
   it('sends a ready preview as an address list and a duplicate as the duplicate record', () => {
     const { softwareWalletAddressPreviewMessage } = loadPreviewModule()
     const addresses = [{ family: 'near', chainId: 'near:mainnet', address: IMPLICIT }]
@@ -357,7 +399,8 @@ describe('NEAR mnemonic import', () => {
 
 function previewDependencies(
   seen: string[][],
-  mnemonic: string
+  mnemonic: string,
+  implicitAccount: 'balance' | 'missing' | 'failed' = 'balance'
 ): SoftwareWalletPreviewDependencies {
   const wordCount = mnemonic.split(' ').length
   return {
@@ -394,8 +437,18 @@ function previewDependencies(
       }
     },
     rpc: {
-      async getAccount() {
-        return null
+      async getAccount(accountId: string) {
+        if (implicitAccount === 'failed') throw new Error('implicit balance failed')
+        if (implicitAccount === 'missing' || accountId !== IMPLICIT) return null
+        return {
+          accountId,
+          amountRaw: '149980000000000000000000',
+          lockedRaw: '0',
+          storageUsage: 246,
+          codeHash: 'hash',
+          blockHash: 'hash',
+          blockHeight: 1
+        }
       },
       async getAccessKey(accountId: string, publicKey: string) {
         return {
@@ -533,6 +586,7 @@ function loadPreviewModule(): {
             readonly accountId: string
             readonly mlDsaFullAccess: boolean
           }[]
+          readonly nearImplicitBalanceYocto?: string | null
         }[]
       }
   >
@@ -565,6 +619,7 @@ function loadPreviewModule(): {
     '@/core/chains/near': { nearImplicitAccountIdFromPublicKey, parseNearPublicKey },
     '@/core/chains/near/mnemonic-import': {
       nearImportPreviewCandidate,
+      parseNearYoctoBalance,
       shouldSyncImportedSoftwareWallet,
       takeNearMnemonicImportChoice: async () => null
     }

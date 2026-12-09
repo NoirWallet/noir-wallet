@@ -153,7 +153,12 @@ export function nearImportNeedsAccountChoice(input: {
   readonly nearSelected: boolean
   readonly candidateCount: number
 }): boolean {
-  return input.nearSelected && input.candidateCount > 1
+  // Zero, one, and many named accounts all open the account page.
+  return input.nearSelected
+}
+
+export function nearImportInitialAccountKind(candidateCount: number): 'named' | 'implicit' {
+  return candidateCount === 0 ? 'implicit' : 'named'
 }
 
 export function nearImportDirectIntent(
@@ -285,7 +290,7 @@ export function nearImportPreviewCandidate(input: {
   return Object.freeze({
     accountId: input.accountId,
     kind: input.kind === 'implicit' ? 'implicit' : 'named',
-    balanceYocto: parseBalance(input.balanceYocto),
+    balanceYocto: parseNearYoctoBalance(input.balanceYocto),
     keySchemes: Object.freeze(uniqueSchemes(input.keySchemes)),
     fullAccess: input.fullAccess === true,
     alreadyImported: input.alreadyImported === true,
@@ -313,7 +318,7 @@ export function parseNearImportPreviewCandidate(value: unknown): NearImportPrevi
   const candidate = nearImportPreviewCandidate({
     accountId: record.accountId,
     kind: record.kind,
-    balanceYocto: parseBalance(record.balanceYocto),
+    balanceYocto: parseNearYoctoBalance(record.balanceYocto),
     keySchemes: record.keySchemes.map(parseScheme),
     fullAccess: record.fullAccess === true,
     alreadyImported: record.alreadyImported === true,
@@ -398,7 +403,7 @@ function isSelectableNearAccountId(value: string): boolean {
   }
 }
 
-function parseBalance(value: unknown): string | null {
+export function parseNearYoctoBalance(value: unknown): string | null {
   if (value === null) return null
   if (typeof value !== 'string' || !/^(0|[1-9][0-9]*)$/.test(value)) {
     throw new Error('NEAR import candidate is invalid')

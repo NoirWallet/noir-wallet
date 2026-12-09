@@ -5,6 +5,7 @@ import { onboardingMessages } from '../../../../src/popup/i18n/onboarding-messag
 import {
   isNearAccountNamePrefix,
   nearAccountNamePrefixValidation,
+  defaultNearDiscoverySelection,
   nearDiscoveryEmptyView,
   nearDiscoveryRowView,
   nearNamedAccountErrorView,
@@ -307,6 +308,24 @@ test('discovery rows show the account, key labels, and balance without using ful
   )
 })
 
+test('named discovery rows are selected before an implicit account', () => {
+  assert.deepEqual(
+    defaultNearDiscoverySelection([
+      { accountId: 'alice.near', kind: 'named', alreadyImported: false },
+      { accountId: 'b'.repeat(64), kind: 'implicit', alreadyImported: false }
+    ]),
+    ['alice.near']
+  )
+  assert.deepEqual(
+    defaultNearDiscoverySelection([
+      { accountId: 'alice.near', kind: 'named', alreadyImported: true },
+      { accountId: 'b'.repeat(64), kind: 'implicit', alreadyImported: false }
+    ]),
+    ['b'.repeat(64)]
+  )
+  assert.deepEqual(defaultNearDiscoverySelection([]), [])
+})
+
 test('imported discovery rows cannot be selected', () => {
   const imported = { accountId: 'alice.near', alreadyImported: true }
   const open = { accountId: 'bob.near', alreadyImported: false }
@@ -355,7 +374,7 @@ test('onboarding catalogs contain the NEAR account copy in en, ko, and zh-TW', (
     nearUseImplicitInstead: 'Use an implicit account instead',
     nearCheckingAvailability: 'Checking availability',
     nearBalanceUnavailable: 'Balance unavailable',
-    nearKeyUnsupported: 'Add an Ed25519 key to use this feature.'
+    nearKeyUnsupported: 'Add an Ed25519 key to use Shield.'
   }
   const sameInEveryLocale = new Set(['nearKeyEd25519', 'nearKeyMlDsa65'])
   for (const [key, text] of Object.entries(english)) {
