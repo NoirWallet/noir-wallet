@@ -885,6 +885,18 @@ it('keeps minimum amounts while removing nested provider metadata without changi
     'Minimum swap amount is $1,000.'
   )
   assert.equal(getSwapQuoteFailureMessage(new Error('No route found')), 'no route')
+  assert.equal(
+    getSwapQuoteFailureMessage(new Error('Quoting for this pair is not available')),
+    'no route'
+  )
+  assert.equal(
+    getSwapQuoteFailureMessage(
+      new Error(
+        'quote failed (400): {"message":"Quoting for this pair is not available","correlationId":"test-correlation","timestamp":"2026-01-01","path":"/v0/quote"}'
+      )
+    ),
+    'no route'
+  )
   assert.deepEqual(getRheaSwapQuoteFailure(new RheaSwapClientError('No route found')), {
     message: 'no route',
     retryable: false

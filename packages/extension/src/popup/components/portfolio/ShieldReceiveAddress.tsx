@@ -10,6 +10,11 @@ import {
   hasExternalShieldDepositFunding,
   shouldAutoRefreshExternalShieldDeposit
 } from '@/core/services/confidential-funding/confidential-external-deposit'
+import {
+  getSwapQuoteFailureMessage,
+  getSwapQuoteNotice,
+  SWAP_QUOTE_DISPLAY_ERROR
+} from '@/popup/services/swap-quote-error-message'
 import type { Network } from '@/types'
 import { formatSortAddress, formatShieldSymbol } from '@/lib/format'
 import { resolveChainIconAlias } from '@/lib/chain-icon'
@@ -323,8 +328,13 @@ export function ShieldReceiveAddress({
       setOpen(true)
       pendingRequest.current = null
     } catch (cause) {
-      if (mounted.current && scopeRef.current === requestScope)
-        setError(externalShieldDepositFailureMessage(cause))
+      if (mounted.current && scopeRef.current === requestScope) {
+        const quoteMessage = getSwapQuoteFailureMessage(cause)
+        setError(
+          (quoteMessage ? (getSwapQuoteNotice(quoteMessage) ?? quoteMessage) : null) ??
+            externalShieldDepositFailureMessage(cause)
+        )
+      }
     } finally {
       busyRef.current = false
       if (mounted.current && scopeRef.current === requestScope) setBusy(false)
@@ -796,6 +806,7 @@ export function ShieldReceiveAddress({
             {error ? (
               <TransactionNotice
                 message={error}
+                tone={error === getSwapQuoteNotice(SWAP_QUOTE_DISPLAY_ERROR) ? 'muted' : 'warning'}
                 onRetry={() => void createAddress()}
                 retrying={busy}
               />
@@ -820,7 +831,13 @@ export function ShieldReceiveAddress({
       >
         {busy ? 'Generating...' : 'Generate QR Code'}
       </button>
-      {error && <TransactionNotice message={error} className="mt-2" />}
+      {error && (
+        <TransactionNotice
+          message={error}
+          className="mt-2"
+          tone={error === getSwapQuoteNotice(SWAP_QUOTE_DISPLAY_ERROR) ? 'muted' : 'error'}
+        />
+      )}
       <Dialog open={open} onOpenChange={setOpen}>
         <DialogContent
           position="bottom"

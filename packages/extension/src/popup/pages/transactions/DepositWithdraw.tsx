@@ -20,8 +20,12 @@ import {
 import { getChainEndpointRuntimeKey } from '@/core/chains/chain-endpoint-settings'
 import { resolveChainIconAlias } from '@/lib/chain-icon'
 import { cn } from '@/lib/utils'
-import { classifyError } from '@/lib/errors'
-import { getSwapQuoteFailureMessage } from '@/popup/services/swap-quote-error-message'
+import { classifyError, type ErrorBalanceSymbols } from '@/lib/errors'
+import {
+  getSwapQuoteFailureMessage,
+  getSwapQuoteNotice,
+  SWAP_QUOTE_DISPLAY_ERROR
+} from '@/popup/services/swap-quote-error-message'
 import { useWalletStore } from '@/store/wallet-store'
 import { useSettingsStore } from '@/store/settings-store'
 import { useSwapPreferences } from '@/store/swap-store'
@@ -389,6 +393,14 @@ function MethodCard({
     </button>
   )
 }
+
+function shieldActionErrorMessage(error: unknown, balanceSymbols?: ErrorBalanceSymbols): string {
+  const quoteMessage = getSwapQuoteFailureMessage(error)
+  if (quoteMessage) return getSwapQuoteNotice(quoteMessage) ?? quoteMessage
+  return classifyError(error, balanceSymbols).userMessage
+}
+
+const shieldNoRouteNotice = getSwapQuoteNotice(SWAP_QUOTE_DISPLAY_ERROR)
 
 export function DepositWithdraw({
   receiveEntry = false,
@@ -2336,14 +2348,13 @@ function DepositWithdrawForm({
           setHardwareReviewNeedsAuthorization(true)
           return false
         }
-        const classifiedMessage = classifyError(error, {
-          source: selected.asset.metadata.symbol,
-          fee: nativeFeeAsset?.metadata.symbol
-        }).userMessage
         const userMessage =
           message === 'Gas limit is below the estimated gas required'
             ? 'Gas limit is below the estimated gas required. Edit the network fee and try again.'
-            : classifiedMessage
+            : shieldActionErrorMessage(error, {
+                source: selected.asset.metadata.symbol,
+                fee: nativeFeeAsset?.metadata.symbol
+              })
         setShieldError(userMessage)
         if (replacingReview) throw new Error(userMessage)
       }
@@ -2483,7 +2494,7 @@ function DepositWithdrawForm({
     } catch (error) {
       const status = await checkShieldPlan(pending.planId)
       if (status === 'prepared' && scopeStillCurrent())
-        setShieldError(classifyError(error).userMessage)
+        setShieldError(shieldActionErrorMessage(error))
     } finally {
       confirmingShieldRef.current = false
       if (scopeStillCurrent()) setConfirmingShield(false)
@@ -2534,7 +2545,7 @@ function DepositWithdrawForm({
       if (!scopeStillCurrent() || latestShieldReviewKey.current !== shieldReviewKey) return
       if (await prepareShield(next, true)) updateFeeRefresh(null)
     } catch (error) {
-      if (scopeStillCurrent()) setShieldError(classifyError(error).userMessage)
+      if (scopeStillCurrent()) setShieldError(shieldActionErrorMessage(error))
       throw error
     } finally {
       if (scopeStillCurrent()) setCancellingShield(false)
@@ -2737,7 +2748,9 @@ function DepositWithdrawForm({
               <TransactionNotice
                 className="mt-3"
                 message={shieldError}
-                tone={feeRefresh ? 'warning' : 'error'}
+                tone={
+                  shieldError === shieldNoRouteNotice ? 'muted' : feeRefresh ? 'warning' : 'error'
+                }
                 retrying={cancellingShield || preparingShield}
                 onRetry={
                   feeRefresh
@@ -3216,7 +3229,11 @@ function DepositWithdrawForm({
             ) : transferError ? (
               <TransactionNotice className="mt-2" message={transferError} tone="warning" />
             ) : shieldError && !activeShieldReview ? (
-              <TransactionNotice className="mt-2" message={shieldError} />
+              <TransactionNotice
+                className="mt-2"
+                message={shieldError}
+                tone={shieldError === shieldNoRouteNotice ? 'muted' : 'error'}
+              />
             ) : showGenericEstimateError ? (
               <TransactionNotice
                 className="mt-2"
