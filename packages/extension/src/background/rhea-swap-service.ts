@@ -44,25 +44,10 @@ import {
   getRheaSwapQuoteDeadline,
   isRheaSwapQuoteFresh
 } from '@/core/services/rhea-swap/rhea-swap-quote-validity'
-import { EvmRpcError } from '@/infrastructure/chains/evm/evm-rpc-client'
 import { DedupPromise, SerialTaskQueue } from '@/lib/async-utils'
 
 const MAXIMUM_SESSION_RECORDS = 16
 const BNB_SWAP_REVIEW_GAS_LIMIT = '1000000'
-
-function getSwapReviewGasFallback(chainId: number, error: unknown): string | null {
-  if (chainId !== 56 || !(error instanceof EvmRpcError)) return null
-  if (
-    error.code === 'network-unavailable' ||
-    error.code === 'rate-limited' ||
-    error.code === 'timeout' ||
-    error.code === 'cancelled' ||
-    (error.rpcMethod === 'eth_simulateV1' && error.rpcCode === -32601)
-  ) {
-    return BNB_SWAP_REVIEW_GAS_LIMIT
-  }
-  return null
-}
 
 function mergeCatalogTokens(tokens: readonly RheaSwapToken[]): readonly RheaSwapToken[] {
   const unique = new Map<string, RheaSwapToken>()
@@ -474,7 +459,10 @@ export class RheaSwapService {
   async estimateEvmTransactionPlan(
     quoteHandle: string,
     executionId: string,
-    estimate: (plan: RheaSwapEvmTransactionPlan, sender: string) => Promise<string | null>
+    estimate: (
+      plan: RheaSwapEvmTransactionPlan,
+      sender: string
+    ) => Promise<string | null | undefined>
   ): Promise<RheaSwapEvmTransactionPlan> {
     const handle = this.parseQuoteHandle(quoteHandle)
     return this.runSessionOperation(handle, async () => {
@@ -486,9 +474,15 @@ export class RheaSwapService {
       if (!plan.approval || plan.transaction.value !== '0' || plan.walletGasLimit !== undefined) {
         return plan
       }
-      const gasLimit = await estimate(plan, record.build.request.sender).catch(error =>
-        getSwapReviewGasFallback(plan.transaction.chainId, error)
-      )
+      let estimateResult: Awaited<ReturnType<typeof estimate>>
+      try {
+        estimateResult = await estimate(plan, record.build.request.sender)
+      } catch {
+        estimateResult = null
+      }
+      if (estimateResult === undefined) return plan
+      const fallback = plan.transaction.chainId === 56 ? BNB_SWAP_REVIEW_GAS_LIMIT : null
+      const gasLimit = estimateResult ?? fallback
       if (gasLimit === null) return plan
       const updated = { ...record, build: { ...record.build, walletGasLimit: gasLimit } }
       const updatedPlan = this.toEvmTransactionPlan(updated)

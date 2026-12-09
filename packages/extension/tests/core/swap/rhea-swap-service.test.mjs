@@ -14,7 +14,6 @@ import { getZcashChainId } from '../../../src/core/chains/registry/index.ts'
 import { parseTrustedExtensionRuntimeMessage } from '../../../src/lib/runtime-message-security.ts'
 import { readRheaDestinationHash } from '../../../src/core/services/rhea-swap/rhea-order-status.ts'
 import { parseRheaSwapReviewView } from '../../../src/core/services/rhea-swap/rhea-swap-runtime.ts'
-import { EvmRpcError } from '../../../src/infrastructure/chains/evm/evm-rpc-client.ts'
 import {
   MemoryRheaSwapQuoteSessionStore,
   RheaSwapService
@@ -2013,31 +2012,26 @@ async function createEvmPlanFixture(chainId = 1) {
   return { sessions, service, sender, token, spender, router, amount, approvalData, request, raw }
 }
 
-test('EVM plan reserves a wallet gas ceiling on BNB Chain when sequential simulation is unavailable', async () => {
-  const { service } = await createEvmPlanFixture(56)
+test('BNB swap review reserves gas for failed estimates but skips ineligible routes', async () => {
   const quoteHandle = 'rhea-quote:evm'
   const executionId = 'execution-evm'
-  await expect(
-    service.estimateEvmTransactionPlan(quoteHandle, executionId, async () => null)
-  ).resolves.not.toHaveProperty('walletGasLimit')
-  await expect(
-    service.estimateEvmTransactionPlan(quoteHandle, executionId, async () => {
-      throw new EvmRpcError('rpc-error', 'Simulation reverted', { code: 3, message: 'reverted' })
-    })
-  ).resolves.not.toHaveProperty('walletGasLimit')
-  await expect(
-    service.estimateEvmTransactionPlan(quoteHandle, executionId, async () => {
-      throw new EvmRpcError(
-        'rpc-error',
-        'Method not found',
-        { code: -32601, message: 'Method not found' },
-        'eth_simulateV1'
-      )
-    })
-  ).resolves.toMatchObject({ walletGasLimit: '1000000' })
-  await expect(service.readEvmTransactionPlan(quoteHandle)).resolves.toMatchObject({
-    walletGasLimit: '1000000'
-  })
+  const { service } = await createEvmPlanFixture(56)
+  const failedEstimate = async () => {
+    throw new Error('Simulation failed')
+  }
+  for (const estimate of [failedEstimate, async () => null]) {
+    const { service: swapService } = await createEvmPlanFixture(56)
+    const plan = await swapService.estimateEvmTransactionPlan(quoteHandle, executionId, estimate)
+    expect(plan.walletGasLimit).toBe('1000000')
+    await expect(swapService.readEvmTransactionPlan(quoteHandle)).resolves.toEqual(plan)
+  }
+
+  const skipped = await service.estimateEvmTransactionPlan(
+    quoteHandle,
+    executionId,
+    async () => undefined
+  )
+  expect(skipped).not.toHaveProperty('walletGasLimit')
 })
 
 test('EVM plan accepts only an exact ERC-20 approval followed by its bound swap transaction', async () => {

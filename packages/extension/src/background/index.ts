@@ -4635,13 +4635,13 @@ const handleRuntimeMessage: Parameters<typeof chrome.runtime.onMessage.addListen
                                 binding.origin.chainId !== `eip155:${transaction.chainId}` ||
                                 binding.sourceTarget.toLowerCase() !== transaction.to.toLowerCase()
                               )
-                                return null
+                                return undefined
                               const network = resolveEvmNetworkCatalog(
                                 DEFAULT_NETWORK,
                                 getActiveChainEndpointSettings()
                               ).find(candidate => candidate.chainId === binding.origin.chainId)
                               if (!network || !hasBackgroundEvmTransferCapability(network))
-                                return null
+                                return undefined
                               const rpc = createConfiguredEvmRpcClient(DEFAULT_NETWORK, network)
                               const toCall = ({ to, data, value }: typeof transaction) => ({
                                 from: sender,
