@@ -97,6 +97,14 @@ export type SoftwareWalletAddressPreviewResult =
   | { readonly status: 'duplicate'; readonly walletId: string }
   | { readonly status: 'ready'; readonly addresses: readonly SoftwareWalletAddressPreview[] }
 
+export function softwareWalletAddressPreviewMessage(
+  result: SoftwareWalletAddressPreviewResult
+):
+  | readonly SoftwareWalletAddressPreview[]
+  | Extract<SoftwareWalletAddressPreviewResult, { readonly status: 'duplicate' }> {
+  return result.status === 'duplicate' ? result : result.addresses
+}
+
 export interface SoftwareWalletPreviewDependencies {
   readonly matchExistingMnemonic?: (
     mnemonic: string
@@ -150,9 +158,9 @@ export async function previewSoftwareWalletAddresses(
   const mnemonic = normalizeMnemonic(input.mnemonic)
   const families = importNetworkFamilies(input.selectedNetworkFamilies)
   if (!families) throw new Error('Select at least one supported network')
-  const matched = await (
-    dependencies.matchExistingMnemonic ?? matchExistingSoftwareMnemonic
-  )(mnemonic)
+  const matched = await (dependencies.matchExistingMnemonic ?? matchExistingSoftwareMnemonic)(
+    mnemonic
+  )
   if (matched) return { status: 'duplicate', walletId: matched.walletId }
   const network = DEFAULT_NETWORK
   const available = previewAvailableFamilies(network)
@@ -415,9 +423,7 @@ function importNetworkFamilies(
 ): readonly AccountNetworkFamily[] | undefined {
   if (value === undefined) return undefined
   const families = parseSelectedNetworkFamilies(value)
-  if (
-    !families.every(family => isNewWalletFamilyEnabled(family, enabledChainFeatureFlags()))
-  ) {
+  if (!families.every(family => isNewWalletFamilyEnabled(family, enabledChainFeatureFlags()))) {
     throw new Error('Selected network is unavailable')
   }
   return families

@@ -396,6 +396,7 @@ import {
   generatePrimaryWalletMnemonic,
   previewSoftwareWalletAddresses,
   provisionPrimarySoftwareWallet,
+  softwareWalletAddressPreviewMessage,
   type SoftwareWalletProvisioningMode
 } from './software-wallet-provisioning'
 import { provisionKeystoneHardware, provisionLedgerHardware } from './hardware-wallet-provisioning'
@@ -5897,7 +5898,12 @@ const handleRuntimeMessage: Parameters<typeof chrome.runtime.onMessage.addListen
       mnemonic: message.mnemonic as string,
       selectedNetworkFamilies: parseSelectedNetworkFamilies(message.selectedNetworkFamilies)
     })
-      .then(addresses => sendResponse({ success: true, addresses }))
+      .then(result =>
+        sendResponse({
+          success: true,
+          addresses: softwareWalletAddressPreviewMessage(result)
+        })
+      )
       .catch(error =>
         sendResponse({
           error: error instanceof Error ? error.message : 'Address preview failed'

@@ -396,11 +396,17 @@ function isDiscoveryRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
 }
 
+function fastNearEchoedPublicKey(publicKey: string): string {
+  const parsed = parseNearAnyPublicKey(publicKey)
+  // FastNear echoes an ML-DSA query as the key hash, not the full public key.
+  return parsed.scheme === 'ml-dsa-65' ? parsed.publicKeyHash : parsed.publicKey
+}
+
 function parseFastNearAccounts(value: unknown, expectedPublicKey: string): FastNearLookup {
   if (!isDiscoveryRecord(value)) throw new Error('Invalid NEAR account discovery response')
   if (
     Object.keys(value).length !== 2 ||
-    value.public_key !== expectedPublicKey ||
+    value.public_key !== fastNearEchoedPublicKey(expectedPublicKey) ||
     !Array.isArray(value.account_ids)
   ) {
     throw new Error('Invalid NEAR account discovery response')

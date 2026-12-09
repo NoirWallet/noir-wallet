@@ -46,6 +46,11 @@ function chainAccounts(rows) {
   )
 }
 
+function fastNearEcho(publicKey) {
+  if (!publicKey.startsWith('ml-dsa-65:')) return publicKey
+  return mlDsa65PublicKeyHash(base58.decode(publicKey.slice('ml-dsa-65:'.length)))
+}
+
 function fakeNear({ accountsByKey, chain = chainAccounts([]) }) {
   const urls = []
   const accessKeyCalls = []
@@ -57,10 +62,13 @@ function fakeNear({ accountsByKey, chain = chainAccounts([]) }) {
       urls.push(String(url))
       const accountIds = accountsByKey.get(publicKey)
       if (!accountIds) throw new Error('Unexpected FastNEAR public key')
-      return new Response(JSON.stringify({ account_ids: accountIds, public_key: publicKey }), {
-        status: 200,
-        headers: { 'content-type': 'application/json' }
-      })
+      return new Response(
+        JSON.stringify({ account_ids: accountIds, public_key: fastNearEcho(publicKey) }),
+        {
+          status: 200,
+          headers: { 'content-type': 'application/json' }
+        }
+      )
     },
     rpc: {
       getAccount: async accountId => {
@@ -393,6 +401,39 @@ describe('NEAR account candidate discovery', () => {
         alreadyImported: false
       }
     ])
+  })
+
+  test('an ML-DSA FastNEAR response with a different hash is rejected', async () => {
+    const key = mlDsa(7)
+    const rpc = { getAccount: async () => null, getAccessKey: async () => null }
+    await assert.rejects(
+      () =>
+        discover({
+          flow: 'mnemonic',
+          publicKeys: [key.publicKey],
+          fetchImpl: async () =>
+            new Response(JSON.stringify({ account_ids: [], public_key: mlDsa(8).hash }), {
+              status: 200,
+              headers: { 'content-type': 'application/json' }
+            }),
+          rpc
+        }),
+      /Invalid NEAR account discovery response/
+    )
+    await assert.rejects(
+      () =>
+        discover({
+          flow: 'mnemonic',
+          publicKeys: [key.publicKey],
+          fetchImpl: async () =>
+            new Response(JSON.stringify({ account_ids: [], public_key: key.publicKey }), {
+              status: 200,
+              headers: { 'content-type': 'application/json' }
+            }),
+          rpc
+        }),
+      /Invalid NEAR account discovery response/
+    )
   })
 
   test('the same account found through ed25519 and ML-DSA becomes one candidate', async () => {

@@ -193,7 +193,11 @@ describe('NEAR mnemonic import', () => {
       const outcome = await run(input)
       assert.equal(outcome.starts, 0)
       assert.deepEqual(outcome.pins, [])
-      if (input.network === 'testnet' && input.choice.kind === 'implicit' && input.accountIndex === 0) {
+      if (
+        input.network === 'testnet' &&
+        input.choice.kind === 'implicit' &&
+        input.accountIndex === 0
+      ) {
         assert.deepEqual(
           outcome.saves.map(record => record.scheme),
           ['ed25519']
@@ -249,7 +253,10 @@ describe('NEAR mnemonic import', () => {
       assert.equal('publicKey' in (near ?? {}), false)
       assert.equal(seen.length, 1)
       assert.equal(seen[0]?.includes(PUBLIC_KEY), true)
-      assert.equal(seen[0]?.some(key => key.startsWith('ml-dsa-65:')), true)
+      assert.equal(
+        seen[0]?.some(key => key.startsWith('ml-dsa-65:')),
+        true
+      )
 
       seen.length = 0
       const short = await previewSoftwareWalletAddresses(
@@ -266,9 +273,25 @@ describe('NEAR mnemonic import', () => {
       else runtime.__ENABLED_CHAIN_FEATURE_FLAGS__ = flags
     }
   })
+
+  it('sends a ready preview as an address list and a duplicate as the duplicate record', () => {
+    const { softwareWalletAddressPreviewMessage } = loadPreviewModule()
+    const addresses = [{ family: 'near', chainId: 'near:mainnet', address: IMPLICIT }]
+    assert.deepEqual(softwareWalletAddressPreviewMessage({ status: 'ready', addresses }), addresses)
+    assert.deepEqual(
+      softwareWalletAddressPreviewMessage({ status: 'duplicate', walletId: 'wallet-1' }),
+      {
+        status: 'duplicate',
+        walletId: 'wallet-1'
+      }
+    )
+  })
 })
 
-function previewDependencies(seen: string[][], mnemonic: string): SoftwareWalletPreviewDependencies {
+function previewDependencies(
+  seen: string[][],
+  mnemonic: string
+): SoftwareWalletPreviewDependencies {
   const wordCount = mnemonic.split(' ').length
   return {
     matchExistingMnemonic: async () => null,
@@ -361,41 +384,41 @@ async function run(input: NearMnemonicImportInput) {
   try {
     routeName = await Promise.race([
       applyNearMnemonicImportPlan(
-    plan,
-    {
-      async derive(scheme) {
-        derives.push(scheme)
-        if (scheme === 'ed25519') {
-          return { publicKey: PUBLIC_KEY, implicitAddress: IMPLICIT }
-        }
-        return { publicKey: ML_DSA_KEY, publicKeyHash: 'hash', implicitAddress: '' }
-      },
-      async save(record) {
-        saves.push(record)
-      },
-      async setPrimary(scheme, publicKey) {
-        primaries.push({ scheme, publicKey })
-      },
-      async pin(address, implicitAddress) {
-        pins.push({ address, implicitAddress })
-        await pinStore.write(
-          createNearIdentityPin({
-            walletId: 'wallet-1',
-            accountId: 'account-1',
-            address,
-            implicitAddress
-          })
-        )
-      },
-      startImplicit() {
-        starts += 1
-        startedBeforeReturn = true
-        return pending
-      },
-      now: () => 1_700_000_000_000
-    },
-    selected
-  ),
+        plan,
+        {
+          async derive(scheme) {
+            derives.push(scheme)
+            if (scheme === 'ed25519') {
+              return { publicKey: PUBLIC_KEY, implicitAddress: IMPLICIT }
+            }
+            return { publicKey: ML_DSA_KEY, publicKeyHash: 'hash', implicitAddress: '' }
+          },
+          async save(record) {
+            saves.push(record)
+          },
+          async setPrimary(scheme, publicKey) {
+            primaries.push({ scheme, publicKey })
+          },
+          async pin(address, implicitAddress) {
+            pins.push({ address, implicitAddress })
+            await pinStore.write(
+              createNearIdentityPin({
+                walletId: 'wallet-1',
+                accountId: 'account-1',
+                address,
+                implicitAddress
+              })
+            )
+          },
+          startImplicit() {
+            starts += 1
+            startedBeforeReturn = true
+            return pending
+          },
+          now: () => 1_700_000_000_000
+        },
+        selected
+      ),
       new Promise<never>((_resolve, reject) => {
         setTimeout(() => reject(new Error('implicit creation was awaited')), 50)
       })
@@ -419,6 +442,13 @@ async function run(input: NearMnemonicImportInput) {
 }
 
 function loadPreviewModule(): {
+  softwareWalletAddressPreviewMessage: (
+    result:
+      | { readonly status: 'duplicate'; readonly walletId: string }
+      | { readonly status: 'ready'; readonly addresses: readonly { readonly family: string }[] }
+  ) =>
+    | readonly { readonly family: string }[]
+    | { readonly status: 'duplicate'; readonly walletId: string }
   previewSoftwareWalletAddresses: (
     input: {
       readonly mnemonic: string
@@ -432,7 +462,10 @@ function loadPreviewModule(): {
         readonly addresses: readonly {
           readonly family: string
           readonly address: string
-          readonly nearCandidates?: readonly { readonly accountId: string; readonly mlDsaFullAccess: boolean }[]
+          readonly nearCandidates?: readonly {
+            readonly accountId: string
+            readonly mlDsaFullAccess: boolean
+          }[]
         }[]
       }
   >
