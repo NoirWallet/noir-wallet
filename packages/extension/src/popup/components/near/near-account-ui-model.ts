@@ -1,3 +1,4 @@
+import { isNearNamedAccountId } from '@/core/chains/near/account-name'
 import { formatSortAddress } from '@/lib/format'
 import { formatBaseUnitDecimalAmount, formatDecimalAmount } from '@/lib/number-format'
 
@@ -41,8 +42,6 @@ export interface NearNamedAccountViewState {
 
 const NEAR_YOCTO_DECIMALS = 24
 const NEAR_BALANCE_FRACTION_DIGITS = 6
-const PREFIX_MIN_LENGTH = 2
-const PREFIX_MAX_LENGTH = 32
 const SCHEME_ORDER = ['ed25519', 'ml-dsa-65'] as const
 
 const KEY_LABEL_KEY = {
@@ -101,26 +100,8 @@ export interface NearDiscoveryRowView {
   readonly balance: NearDiscoveryBalanceView
 }
 
-/**
- * Temporary `<prefix>.near` check. T1 replaces this with
- * `core/chains/near/account-name.ts`. It stays next to the popup form model
- * so the two files do not collide.
- */
 export function isNearAccountNamePrefix(prefix: string): boolean {
-  if (prefix.length < PREFIX_MIN_LENGTH || prefix.length > PREFIX_MAX_LENGTH) return false
-  let previousSeparator = false
-  for (let index = 0; index < prefix.length; index += 1) {
-    const character = prefix[index]
-    const alphanumeric =
-      (character >= 'a' && character <= 'z') || (character >= '0' && character <= '9')
-    const separator = character === '-' || character === '_'
-    if (!alphanumeric && !separator) return false
-    if (separator && (previousSeparator || index === 0 || index === prefix.length - 1)) {
-      return false
-    }
-    previousSeparator = separator
-  }
-  return true
+  return isNearNamedAccountId(`${prefix}.near`)
 }
 
 export function nearAccountNamePrefixValidation(prefix: string): NearAccountNameValidation {
