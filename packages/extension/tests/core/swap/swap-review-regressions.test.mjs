@@ -44,12 +44,12 @@ import {
   getRheaSwapErrorMessage,
   getRheaSwapQuoteFailure,
   RheaSwapClientError
-} from '../../../src/popup/services/rhea-swap-client.ts'
+} from '../../../src/services/swap/rhea-swap/client/errors.ts'
 import { getSwapQuoteFailureMessage } from '../../../src/popup/services/swap-quote-error-message.ts'
 import {
   getRheaSwapMinimumAmountMessage,
   getSafeRheaSwapRuntimeErrorMessage
-} from '../../../src/core/services/rhea-swap/rhea-swap-error.ts'
+} from '../../../src/services/swap/rhea-swap/error.ts'
 import {
   fetchCrossChainToTokens,
   fetchFromTokens,

@@ -1,15 +1,28 @@
 import { useEffect, useRef } from 'react'
-import type { RheaSwapQuoteView, RheaSwapReviewView } from '@/core/services/rhea-swap'
-import { isRheaSwapQuoteFresh } from '@/core/services/rhea-swap/rhea-swap-quote-validity'
+import type { RheaSwapQuoteView, RheaSwapReviewView } from '@/services/swap/rhea-swap'
+import { isRheaSwapQuoteFresh } from '@/services/swap/rhea-swap/quote-validity'
 import { logger } from '@/lib/logger'
 import { formatBaseUnitDecimalAmount } from '@/lib/number-format'
-import { getRheaSwapQuoteFailure, rheaSwapClient } from '@/popup/services/rhea-swap-client'
+import { rheaSwapClient } from '@/popup/services/rhea-swap-client'
+import { getRheaSwapQuoteFailure } from '@/services/swap/rhea-swap/client/errors'
 import { isSwapQuoteRefreshReady } from '@/popup/services/swap-page-model'
-import { readSwapPageRefs, readSwapPageState } from '@/popup/pages/swap/swap-page-store'
+import {
+  readSwapPageRefs,
+  readSwapPageState,
+  setSwapPageState
+} from '@/popup/pages/swap/swap-page-store'
+import { quoteBestSwap } from '@/popup/services/best-swap-quote-client'
+import {
+  cancelNativeZecIntentsSwap,
+  type PrepareNativeZecIntentsSwapInput
+} from '@/popup/services/native-zec-intents-swap-client'
 
 const QUOTE_DEBOUNCE_MS = 800
+const NATIVE_QUOTE_EXPIRY_BUFFER_MS = 5_000
 
 interface RheaSwapQuoteOptions {
+  /** Direct Intents request compared with RHEA for public native ZEC swaps. */
+  oneClick: PrepareNativeZecIntentsSwapInput | null
   purpose: Parameters<typeof rheaSwapClient.quote>[1]
   setQuote: (quote: RheaSwapQuoteView | null) => void
   setReview: (review: RheaSwapReviewView | null) => void
@@ -23,7 +36,18 @@ interface RheaSwapQuoteOptions {
   setTransferPreparationError: (message: string | null) => void
 }
 
+export function cancelPublicNativeQuote(): void {
+  const page = readSwapPageState()
+  const quoteId = page.nativeIntentsQuote?.review.quoteId
+  if (page.swapQuoteProvider !== 'one-click' || !quoteId) return
+  setSwapPageState({ swapQuoteProvider: null, nativeIntentsQuote: null })
+  if (readSwapPageRefs().nativeIntentsSubmittingQuoteId.current !== quoteId) {
+    void cancelNativeZecIntentsSwap(quoteId).catch(() => {})
+  }
+}
+
 export function useRheaSwapQuote({
+  oneClick,
   purpose,
   setQuote,
   setReview,
@@ -58,11 +82,26 @@ export function useRheaSwapQuote({
     quoteRequestSequence: sequence,
     reviewAfterQuoteRefresh: reviewRefreshTarget
   } = readSwapPageRefs()
-  const effectKey = JSON.stringify([scopeKey, purpose, request?.key ?? null])
+  const effectKey = JSON.stringify([
+    scopeKey,
+    purpose,
+    request?.key ?? null,
+    oneClick ? JSON.stringify(oneClick.destination) : null
+  ])
   const lastRefreshTick = useRef(refreshTick)
   // Receiving a quote updates display state; only a new intent or refresh starts a request.
-  const snapshot = useRef({ request, currentQuote, currentKey, immediate, walletId, accountId })
-  snapshot.current = { request, currentQuote, currentKey, immediate, walletId, accountId }
+  const snapshot = useRef({
+    request,
+    currentQuote,
+    currentKey,
+    immediate,
+    walletId,
+    accountId,
+    oneClick
+  })
+  snapshot.current = { request, currentQuote, currentKey, immediate, walletId, accountId, oneClick }
+
+  useEffect(() => cancelPublicNativeQuote, [])
 
   useEffect(() => {
     const refreshingReview = viewStep === 'review' && reviewRefreshTarget.current !== null
@@ -71,7 +110,8 @@ export function useRheaSwapQuote({
       return
     }
 
-    const { request, currentQuote, currentKey, immediate, walletId, accountId } = snapshot.current
+    const { request, currentQuote, currentKey, immediate, walletId, accountId, oneClick } =
+      snapshot.current
     const requestChanged = lastRequestedKey.current !== effectKey
     const refreshRequested = lastRefreshTick.current !== refreshTick
     lastRequestedKey.current = effectKey
@@ -94,19 +134,23 @@ export function useRheaSwapQuote({
         setQuote(null)
         setReview(null)
       }
+      cancelPublicNativeQuote()
       clearOutput()
     }
     setQuoteError(null)
     setQuoteRetryable(false)
 
+    const latest = readSwapPageState()
+    const nativeQuote = latest.swapQuoteProvider === 'one-click' ? latest.nativeIntentsQuote : null
     const unchangedFreshQuote =
       !requestChanged &&
       !refreshRequested &&
       !refreshingReview &&
       request &&
       currentKey === request.key &&
-      currentQuote &&
-      isRheaSwapQuoteFresh(currentQuote)
+      ((currentQuote && isRheaSwapQuoteFresh(currentQuote)) ||
+        (nativeQuote?.key === request.key &&
+          nativeQuote.review.expiresAt > Date.now() + NATIVE_QUOTE_EXPIRY_BUFFER_MS))
     if (!request || outputDecimals === undefined || unchangedFreshQuote) {
       // Review preparation shares this counter. Bumping it while the displayed
       // quote is unchanged cancels the Swap click before the review opens.
@@ -121,16 +165,43 @@ export function useRheaSwapQuote({
     const isCurrent = () => !disposed && requestSequence === sequence.current
     const requestQuote = async () => {
       try {
-        const quote = await rheaSwapClient.quote(request.request, purpose, fundingSource)
+        const best =
+          purpose === 'wallet-swap' && request.request.confidentiality === undefined
+            ? await quoteBestSwap({
+                request: request.request,
+                ...(fundingSource ? { zcashFundingSource: fundingSource } : {}),
+                ...(oneClick ? { oneClick } : {})
+              })
+            : {
+                provider: 'rhea' as const,
+                quote: await rheaSwapClient.quote(request.request, purpose, fundingSource)
+              }
         if (!isCurrent()) {
-          void rheaSwapClient.discard(quote.quoteHandle).catch(() => {})
+          void (
+            best.provider === 'rhea'
+              ? rheaSwapClient.discard(best.quote.quoteHandle)
+              : cancelNativeZecIntentsSwap(best.review.quoteId)
+          ).catch(() => {})
           return
         }
-        setQuote(quote)
+        cancelPublicNativeQuote()
         setQuoteKey(request.key)
-        setQuoteReceivedAt(quote.receivedAt)
-        setAmountOut(formatBaseUnitDecimalAmount(quote.estimatedOut, outputDecimals))
-        setDepositAddress('')
+        if (best.provider === 'rhea') {
+          setSwapPageState({ swapQuoteProvider: 'rhea' })
+          setQuote(best.quote)
+          setQuoteReceivedAt(best.quote.receivedAt)
+          setAmountOut(formatBaseUnitDecimalAmount(best.quote.estimatedOut, outputDecimals))
+          setDepositAddress('')
+        } else {
+          setQuote(null)
+          setSwapPageState({
+            swapQuoteProvider: 'one-click',
+            nativeIntentsQuote: { key: request.key, review: best.review }
+          })
+          setQuoteReceivedAt(Date.now())
+          setAmountOut(formatBaseUnitDecimalAmount(best.review.expectedOutputRaw, outputDecimals))
+          setDepositAddress(best.review.depositAddress)
+        }
       } catch (error) {
         if (!isCurrent()) return
         const failure = getRheaSwapQuoteFailure(error)
@@ -140,6 +211,7 @@ export function useRheaSwapQuote({
           setTransferPreparationError(failure.message)
         } else {
           setQuote(null)
+          cancelPublicNativeQuote()
         }
         clearOutput()
         setQuoteError(failure.message)

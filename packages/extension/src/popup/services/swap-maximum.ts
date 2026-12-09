@@ -1,4 +1,4 @@
-import type { RheaSwapEvmTransactionPlan, RheaSwapReviewView } from '@/core/services/rhea-swap'
+import type { RheaSwapEvmTransactionPlan, RheaSwapReviewView } from '@/services/swap/rhea-swap'
 import type { NetworkFeeTier } from '@/core/transactions/domain'
 import { EvmWalletClientError } from './evm-wallet-client'
 import { fallbackTransferMaximum } from './transfer-maximum'

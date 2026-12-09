@@ -1,6 +1,6 @@
 import { DEFAULT_REQUEST_TIMEOUT_MS } from '@/config/extension'
 import { parseAssetId } from '@/core/chains/registry'
-import { ONE_CLICK_TOKEN_REFRESH_INTERVAL_MS } from '@/services/swap/one-click-token-catalog'
+import { ONE_CLICK_TOKEN_REFRESH_INTERVAL_MS } from '@/services/swap/catalog/one-click'
 import {
   readOneClickPrices,
   type OneClickAssetPriceSourceMapping

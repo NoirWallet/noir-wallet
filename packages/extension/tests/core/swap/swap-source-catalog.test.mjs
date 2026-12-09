@@ -3,14 +3,11 @@ import { it } from 'node:test'
 import {
   MemoryRheaSwapQuoteSessionStore,
   RheaSwapService
-} from '../../../src/background/rhea-swap-service.ts'
-import { toRheaSwapToken } from '../../../src/core/services/rhea-swap/index.ts'
-import { RheaSwapCatalogClient } from '../../../src/background/rhea-swap-catalog-client.ts'
-import { normalizeFromTokenList } from '../../../src/services/swap/rhea-swap-token-catalog.ts'
-import {
-  fetchFromTokens,
-  postSwapQuote
-} from '../../../src/services/clients/crosschain/api.ts'
+} from '../../../src/services/swap/rhea-swap/service.ts'
+import { toRheaSwapToken } from '../../../src/services/swap/rhea-swap/index.ts'
+import { RheaSwapCatalogClient } from '../../../src/services/swap/rhea-swap/catalog-client.ts'
+import { normalizeFromTokenList } from '../../../src/services/swap/catalog/rhea.ts'
+import { fetchFromTokens, postSwapQuote } from '../../../src/services/clients/crosschain/api.ts'
 import {
   findSwapTokenInCatalog,
   mergeSelectedSwapSourceCatalog

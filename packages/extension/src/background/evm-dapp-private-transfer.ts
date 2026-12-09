@@ -17,8 +17,8 @@ import {
   RHEA_SWAP_CHAIN_CATALOG,
   resolveRheaPrivateTransferToken,
   type RheaSwapSubmissionView
-} from '@/core/services/rhea-swap'
-import type { RheaSwapService } from './rhea-swap-service'
+} from '@/services/swap/rhea-swap'
+import type { RheaSwapService } from '@/services/swap/rhea-swap/service'
 import { parseRheaSwapTransactionBinding } from '@/core/transactions/domain'
 import {
   ChromeSessionEvmPendingTransferStore,
@@ -27,7 +27,7 @@ import {
   type PeaEvmExecutionAccount
 } from '@/infrastructure/chains/evm'
 import type { BackgroundEvmTransferController } from './evm-transfer-controller'
-import type { RheaSwapEvmSignatureCoordinator } from './rhea-swap-evm-signature'
+import type { RheaSwapEvmSignatureCoordinator } from '@/services/swap/rhea-swap/evm-signature'
 
 const DEFAULT_SLIPPAGE_BPS = 100
 const DEFAULT_WAIT_MS = 15 * 60 * 1_000

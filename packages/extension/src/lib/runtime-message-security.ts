@@ -16,10 +16,7 @@ import {
   SHIELD_DAPP_RUNTIME_METHODS,
   type ShieldDAppRuntimeMethod
 } from '@/core/dapp/shield-provider'
-import {
-  RHEA_SWAP_CHAIN_CATALOG,
-  parseRheaSwapQuoteRequest
-} from '@/core/services/rhea-swap/rhea-swap-model'
+import { RHEA_SWAP_CHAIN_CATALOG, parseRheaSwapQuoteRequest } from '@/services/swap/rhea-swap/model'
 import { isNymRouteGroup } from '@/core/nym/private-broadcast-protocol'
 import { isNymTunnelStatusTime } from '@/core/nym/tunnel-status'
 import { parseNearAccountId } from '@/core/chains/near/identifiers'
@@ -742,6 +739,13 @@ const TRUSTED_RUNTIME_SCHEMAS: Readonly<Record<string, RuntimeMessageSchema>> = 
       zcashFundingSource: (value: unknown) => value === 'transparent' || value === 'shielded'
     }
   },
+  QUOTE_BEST_SWAP: {
+    required: { request: isRheaSwapQuoteRequest },
+    optional: {
+      zcashFundingSource: (value: unknown) => value === 'transparent' || value === 'shielded',
+      oneClick: isNativeZecIntentsSwapRequest
+    }
+  },
   SELECT_RHEA_SWAP_ROUTE: {
     required: { quoteHandle: isRheaSwapQuoteHandle, routeIndex: isRheaSwapRouteIndex }
   },
@@ -1234,6 +1238,7 @@ const TRUSTED_RUNTIME_CONTEXTS: Readonly<Record<string, readonly OwnExtensionSen
     GET_TOKEN_CONTRACT_ICON: ['extension-page'],
     GET_RHEA_SWAP_TOKENS: ['extension-page'],
     QUOTE_RHEA_SWAP: ['extension-page'],
+    QUOTE_BEST_SWAP: ['extension-page'],
     SELECT_RHEA_SWAP_ROUTE: ['extension-page'],
     PREPARE_RHEA_SWAP: ['extension-page'],
     GET_RHEA_SWAP_EVM_PLAN: ['extension-page'],

@@ -24,22 +24,22 @@ import type {
 } from '@/services/clients/near-intents/types'
 import { backgroundSwapTokenCatalog } from './swap-token-catalog'
 import { confidentialQuoteAppFeeBps } from '@/core/services/confidential-funding'
-import { isEvmNativeQuoteAddress, resolveRheaSwapCanonicalAssetId } from '@/core/services/rhea-swap'
-import type { PublicConfidentialBuildScope } from './rhea-swap-catalog-client'
+import { isEvmNativeQuoteAddress, resolveRheaSwapCanonicalAssetId } from '@/services/swap/rhea-swap'
+import type { PublicConfidentialBuildScope } from '@/services/swap/rhea-swap/catalog-client'
 import {
   getRheaSwapTokenRouteAddress,
   isPrivateWithdrawPurpose,
   publicConfidentialRefundViewer,
   RHEA_SWAP_CHAIN_CATALOG
-} from '@/core/services/rhea-swap/rhea-swap-model'
-import { ONE_CLICK_CONFIDENTIAL_BRIDGE } from '@/core/services/rhea-swap/rhea-swap-protocol'
+} from '@/services/swap/rhea-swap/model'
+import { ONE_CLICK_CONFIDENTIAL_BRIDGE } from '@/services/swap/rhea-swap/protocol'
 import type {
   AssetRef,
   Quote,
   QuoteRequest,
   SwapBuildDataRaw,
   SwapQuoteDataRaw
-} from '@/core/services/rhea-swap/rhea-swap-protocol'
+} from '@/services/swap/rhea-swap/protocol'
 import {
   parseConfidentialOneClickStatus,
   type ConfidentialFundingApi

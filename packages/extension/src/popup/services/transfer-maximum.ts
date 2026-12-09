@@ -1,5 +1,5 @@
 import type { PortfolioAssetView, PortfolioChainView } from '@/core/portfolio'
-import type { RheaSwapQuoteRequest, RheaSwapToken } from '@/core/services/rhea-swap'
+import type { RheaSwapQuoteRequest, RheaSwapToken } from '@/services/swap/rhea-swap'
 import type { EvmFeeSelection } from '@/infrastructure/chains/evm'
 import type { BitcoinSupportedAddressType } from '@/core/chains/bitcoin'
 import {

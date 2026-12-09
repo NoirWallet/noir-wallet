@@ -5,7 +5,7 @@ import type {
   NearIntentsTransactionBinding,
   TransactionAccountScope
 } from '@/core/transactions/domain'
-import { parseSwapStatusResponse } from '@/services/swap/one-click-swap-response'
+import { parseSwapStatusResponse } from '@/services/swap/status/one-click'
 import type { OneClickViewer } from '@/services/clients/near-intents/types'
 import {
   NearIntentsTransactionMonitor,

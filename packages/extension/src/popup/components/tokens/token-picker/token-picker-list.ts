@@ -1,5 +1,5 @@
 import type { ChainFeatureFlagValue } from '@/config/multichain-feature-flags'
-import { RHEA_SWAP_CHAIN_CATALOG } from '@/core/services/rhea-swap'
+import { RHEA_SWAP_CHAIN_CATALOG } from '@/services/swap/rhea-swap'
 import { formatBaseUnitDecimalAmount } from '@/lib/number-format'
 import type { FundingSource } from '@/types'
 import {

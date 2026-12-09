@@ -23,10 +23,9 @@ import { createOneClickOrder } from '../order'
 import {
   createOneClickQuoteRequest,
   matchesOneClickQuoteViewer,
-  requestOneClickQuote,
-  type OneClickQuoteOptions,
-  type OneClickQuoteRequest
-} from '@/services/swap/one-click-quote'
+  requestOneClickQuote
+} from '@/services/swap/quote/one-click'
+import type { OneClickQuoteOptions, OneClickQuoteRequest } from '@/services/swap/types'
 import { isAddress } from 'viem'
 import { MAX_CONFIDENTIAL_PROVIDER_FEE_BPS } from './constants'
 import {

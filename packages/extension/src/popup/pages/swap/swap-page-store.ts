@@ -5,7 +5,7 @@ import type {
   RheaSwapEvmCallView,
   RheaSwapQuoteView,
   RheaSwapReviewView
-} from '@/core/services/rhea-swap'
+} from '@/services/swap/rhea-swap'
 import { DEFAULT_NETWORK_FEE_TIER, type NetworkFeeTier } from '@/core/transactions/domain'
 import type { EvmFeeSelection } from '@/infrastructure/chains/evm'
 import type { QuoteReviewCandidate } from '@/popup/services/quote-review'
@@ -18,6 +18,7 @@ import type {
 } from '@/popup/services/native-zec-intents-swap-client'
 import type { PreparedQuoteDepositTransfer } from '@/popup/services/quote-deposit-transfer-client'
 import type { buildLiveSwapQuoteRequest } from '@/popup/services/swap-page-model'
+import type { SwapQuoteProviderId } from '@/services/swap/types'
 import type {
   PendingRheaEvmAfterApproval,
   PendingRheaSigningReview,
@@ -105,6 +106,8 @@ interface SwapPagePublishedData extends NullableUnlessBoolean<SessionSharedSourc
   handleNativeIntentsQuoteExpiry: (() => void) | null
   nativeIntentsQuote: { readonly key: string; readonly review: NativeZecIntentsSwapReview } | null
   nativeIntentsQuoteReady: boolean
+  /** Review and execution use the native ZEC Intents quote instead of RHEA. */
+  nativeIntentsRoute: boolean
   nativeIntentsRequest: NativeIntentsRequest | null
   nativeIntentsRequestKey: string | null
   nativeIntentsSubmittingQuoteId: RefObject<string | null>
@@ -121,6 +124,7 @@ interface SwapPagePublishedData extends NullableUnlessBoolean<SessionSharedSourc
 interface SwapPageData extends SwapPagePublishedData {
   viewStep: SwapViewStep
   quoteResult: RheaSwapQuoteView | null
+  swapQuoteProvider: SwapQuoteProviderId | null
   rheaReview: RheaSwapReviewView | null
   liveQuoteKey: string | null
   quoteRefreshTick: number
@@ -187,6 +191,7 @@ function resetSwapPageRefs() {
 const initialSwapPageData: SwapPageData = {
   viewStep: 'input',
   quoteResult: null,
+  swapQuoteProvider: null,
   rheaReview: null,
   liveQuoteKey: null,
   quoteRefreshTick: 0,
@@ -249,6 +254,7 @@ const initialSwapPageData: SwapPageData = {
   handleNativeIntentsQuoteExpiry: null,
   nativeIntentsQuote: null,
   nativeIntentsQuoteReady: false,
+  nativeIntentsRoute: false,
   nativeIntentsRequest: null,
   nativeIntentsRequestKey: null,
   nativeIntentsSubmittingQuoteId: swapPageRefs.nativeIntentsSubmittingQuoteId,
@@ -355,6 +361,7 @@ const SWAP_PAGE_VIEW_KEYS = [
   'nativeIntentsQuote',
   'nativeIntentsQuoteReady',
   'nativeIntentsRequest',
+  'nativeIntentsRoute',
   'networkFeeTier',
   'ordinarySwapRequested',
   'pendingRheaEvmAfterApproval',

@@ -18,12 +18,12 @@ import type {
   RheaSwapEvmCallView,
   RheaSwapReviewView,
   RheaSwapToken
-} from '@/core/services/rhea-swap'
+} from '@/services/swap/rhea-swap'
 import {
   getRheaSwapQuoteDeadline,
   RHEA_SWAP_CHAIN_CATALOG,
   resolveRheaSwapCanonicalAssetId
-} from '@/core/services/rhea-swap'
+} from '@/services/swap/rhea-swap'
 import {
   getAssetProtocolSourceMappings,
   type AssetProtocolSourceMapping

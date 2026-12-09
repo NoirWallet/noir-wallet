@@ -51,6 +51,7 @@ export const QUOTE_SHARED_KEYS = [
   'nativeIntentsQuoteReady',
   'nativeIntentsRequest',
   'nativeIntentsRequestKey',
+  'nativeIntentsRoute',
   'reviewLiveQuote',
   'rheaReviewScope'
 ] as const

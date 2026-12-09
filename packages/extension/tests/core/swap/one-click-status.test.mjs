@@ -5,7 +5,7 @@ import {
   oneClickTokenKey
 } from '../../../src/background/one-click-status-client.ts'
 import { nearOneClickSigningAccount } from '../../../src/background/one-click-status-signing.ts'
-import { parseOneClickChallenge } from '../../../src/services/swap/one-click-status-api.ts'
+import { parseOneClickChallenge } from '../../../src/services/swap/status/one-click.ts'
 import { FetchHttpError, FetchTimeoutError } from '../../../src/lib/fetch-utils.ts'
 
 const now = Date.parse('2026-11-25T00:00:00Z')

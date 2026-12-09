@@ -4,32 +4,32 @@ import { decodeFunctionData, erc20Abi } from 'viem'
 import { ConfidentialFundingApi } from '../../../src/services/clients/near-intents/private/client.ts'
 import { parseNearDAppTransactionBatch } from '../../../src/background/near-dapp-codecs.ts'
 import { PublicConfidentialTransfer } from '../../../src/background/public-confidential-transfer.ts'
-import { RheaSwapCatalogClient } from '../../../src/background/rhea-swap-catalog-client.ts'
+import { RheaSwapCatalogClient } from '../../../src/services/swap/rhea-swap/catalog-client.ts'
 import {
   createSwapBuildRequest,
   normalizeBuild,
   normalizeQuote,
   serializeQuoteRequest
-} from '../../../src/core/services/rhea-swap/rhea-swap-protocol.ts'
+} from '../../../src/services/swap/rhea-swap/protocol.ts'
 import { getZcashChainId } from '../../../src/core/chains/registry/index.ts'
 import { parseTrustedExtensionRuntimeMessage } from '../../../src/lib/runtime-message-security.ts'
-import { readRheaDestinationHash } from '../../../src/core/services/rhea-swap/rhea-order-status.ts'
+import { readRheaDestinationHash } from '../../../src/services/swap/rhea-swap/order-status.ts'
 import {
   parseRheaSwapCatalogResult,
   parseRheaSwapReviewView
-} from '../../../src/core/services/rhea-swap/rhea-swap-runtime.ts'
-import { withNearNativeCatalogToken } from '../../../src/core/services/rhea-swap/rhea-swap-near-wrap.ts'
+} from '../../../src/services/swap/rhea-swap/runtime.ts'
+import { withNearNativeCatalogToken } from '../../../src/services/swap/rhea-swap/near-wrap.ts'
 import {
   MemoryRheaSwapQuoteSessionStore,
   RheaSwapService
-} from '../../../src/background/rhea-swap-service.ts'
+} from '../../../src/services/swap/rhea-swap/service.ts'
 import {
   RHEA_SWAP_CHAIN_CATALOG,
   assertPrivateQuoteRoute,
   parseRheaSwapQuoteRequest,
   toRheaSwapProtocolRequest,
   toRheaSwapToken
-} from '../../../src/core/services/rhea-swap/index.ts'
+} from '../../../src/services/swap/rhea-swap/index.ts'
 
 const sourceAsset = Object.freeze({
   chain: 'zcash',

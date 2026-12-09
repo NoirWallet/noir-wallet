@@ -15,6 +15,7 @@ type RuntimeResponse = Record<string, unknown>
 export interface UnlockResult {
   readonly success: boolean
   readonly upgradeFailed?: boolean
+  readonly detail?: string
   readonly needsWalletImport?: boolean
   readonly isLocked?: boolean
   readonly remainingAttempts?: number
@@ -171,7 +172,11 @@ export const zcashWalletRuntimeClient = Object.freeze({
       return { success: false, failure: 'operation_failed' }
     }
     if (typeof response.error === 'string' && response.success !== false) {
-      return { success: false, upgradeFailed: true }
+      return {
+        success: false,
+        upgradeFailed: true,
+        detail: response.error.slice(0, 180)
+      }
     }
     return {
       success: response.success === true,

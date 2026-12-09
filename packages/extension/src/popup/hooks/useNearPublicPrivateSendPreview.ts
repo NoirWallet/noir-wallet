@@ -1,11 +1,12 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { PortfolioAssetView, PortfolioChainView } from '@/core/portfolio'
-import type { RheaSwapQuoteView } from '@/core/services/rhea-swap'
+import type { RheaSwapQuoteView } from '@/services/swap/rhea-swap'
 import { getChainEndpointRuntimeKey } from '@/core/chains/chain-endpoint-settings'
 import { formatBaseUnitDecimalAmount } from '@/lib/number-format'
 import { usePortfolioSnapshot } from '@/popup/hooks/usePortfolioSnapshot'
 import { receiveTargetsClient } from '@/popup/services/receive-targets-client'
-import { getRheaSwapErrorMessage, rheaSwapClient } from '@/popup/services/rhea-swap-client'
+import { rheaSwapClient } from '@/popup/services/rhea-swap-client'
+import { getRheaSwapErrorMessage } from '@/services/swap/rhea-swap/client/errors'
 import {
   buildPublicPrivateSendPreviewRequest,
   createPublicPrivateSendPreviewKey,

@@ -1,6 +1,6 @@
 import type { ChainDefinition } from '@/core/chains/registry/chain-registry'
 import type { PortfolioReadModel } from '@/core/portfolio'
-import type { RheaSwapToken } from '@/core/services/rhea-swap'
+import type { RheaSwapToken } from '@/services/swap/rhea-swap'
 import {
   collapseNearWrapReceiveTokens,
   formatSwapReceiveSymbol,

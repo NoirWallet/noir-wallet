@@ -20,7 +20,7 @@ import {
   NEAR_MAINNET_NATIVE_ASSET_ID,
   NEAR_MAINNET_WRAPPED_ASSET_ID
 } from '@/core/chains/near/near-portfolio-assets'
-import { resolveRheaSwapCanonicalAssetId } from '@/core/services/rhea-swap/rhea-swap-asset-identity'
+import { resolveRheaSwapCanonicalAssetId } from '@/services/swap/rhea-swap/asset-identity'
 import type { Transaction, TransactionType } from '@/types'
 import Big from '@/lib/big'
 import { getZcashIntentsOriginStatus } from '@/lib/cross-chain-transaction'

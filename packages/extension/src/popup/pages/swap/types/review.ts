@@ -3,7 +3,7 @@ import type {
   RheaSwapEvmSignatureReview,
   RheaSwapNearTransactionBatchReview,
   RheaSwapSolanaTransactionReview
-} from '@/core/services/rhea-swap'
+} from '@/services/swap/rhea-swap'
 import type { RheaSwapTransactionBinding } from '@/core/transactions/domain'
 import type { EvmFeeSelection } from '@/infrastructure/chains/evm'
 import type { CombinedSwapFeeLimit } from '@/popup/services/rhea-evm-approval'

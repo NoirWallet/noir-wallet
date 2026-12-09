@@ -4,8 +4,8 @@ import {
   createRheaSwapClient,
   getRheaSwapErrorMessage,
   RheaSwapClientError
-} from '../../../src/popup/services/rhea-swap-client.ts'
-import { RHEA_SWAP_CHAIN_CATALOG } from '../../../src/core/services/rhea-swap/index.ts'
+} from '../../../src/services/swap/rhea-swap/client/index.ts'
+import { RHEA_SWAP_CHAIN_CATALOG } from '../../../src/services/swap/rhea-swap/index.ts'
 import { EvmWalletClientError } from '../../../src/popup/services/evm-wallet-client.ts'
 import { isSwapQuotePriceMoved } from '../../../src/popup/services/swap-quote-error-message.ts'
 

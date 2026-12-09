@@ -62,6 +62,7 @@ export function renderSwapInput({
     requiresRecipientAddress,
     resolvedRecipientAddress,
     reviewLiveQuote,
+    nativeIntentsRoute,
     shieldNativeZecSwap,
     swap,
     walletDestinationTarget
@@ -156,7 +157,8 @@ export function renderSwapInput({
   const hasWalletSource = swap.isZecSource
     ? Boolean(currentAccount?.addresses[fundingSource] && currentAccount.addresses.transparent)
     : Boolean(walletOwnedSource)
-  const canGetQuote = shieldNativeZecSwap
+  const publicNativeIntentsRoute = nativeIntentsRoute && !shieldNativeZecSwap
+  const canGetQuote = nativeIntentsRoute
     ? hasWalletSource && nativeIntentsQuoteReady && !swap.isQuoting
     : hasWalletSource &&
       !crossChainPrivateSourceUnavailable &&
@@ -173,7 +175,7 @@ export function renderSwapInput({
     swap.isZecSource &&
     !hasInsufficientFunds &&
     !swap.quoteError &&
-    (shieldNativeZecSwap
+    (nativeIntentsRoute
       ? nativeIntentsQuoteReady
       : liveQuoteRequest !== null &&
         liveQuoteKey === liveQuoteRequest.key &&
@@ -426,31 +428,43 @@ export function renderSwapInput({
       toFiat={unsupportedPrivateDestination ? '' : swap.toFiat}
       rate={unsupportedPrivateDestination ? '' : swap.rate}
       providerName={
-        shieldNativeZecSwap
+        nativeIntentsRoute
           ? nativeIntentsQuoteReady
-            ? 'near-confidential'
+            ? publicNativeIntentsRoute
+              ? 'nearintents'
+              : 'near-confidential'
             : undefined
           : providerQuote?.router
       }
-      providerAlternatives={ordinarySwapRequested ? providerQuote?.alternatives : undefined}
-      routerName={shieldNativeZecSwap ? undefined : providerQuote?.routerName}
+      providerAlternatives={
+        ordinarySwapRequested && !nativeIntentsRoute ? providerQuote?.alternatives : undefined
+      }
+      routerName={
+        nativeIntentsRoute
+          ? publicNativeIntentsRoute
+            ? 'NEAR Intents'
+            : undefined
+          : providerQuote?.routerName
+      }
       providerSelectedAmountRaw={
-        shieldNativeZecSwap
+        nativeIntentsRoute
           ? nativeIntentsQuote?.review.expectedOutputRaw
           : quoteResult?.estimatedOut
       }
       showProviderCard={ordinarySwapRequested}
       providerIsBestPrice={Boolean(
         ordinarySwapRequested &&
-        quoteResult &&
-        isRheaSwapQuoteFresh(quoteResult) &&
-        (quoteResult.alternatives ?? []).every(
-          (route: any) => BigInt(quoteResult.estimatedOut) >= BigInt(route.estimatedOut)
-        )
+        (publicNativeIntentsRoute
+          ? nativeIntentsQuoteReady
+          : quoteResult &&
+            isRheaSwapQuoteFresh(quoteResult) &&
+            (quoteResult.alternatives ?? []).every(
+              (route: any) => BigInt(quoteResult.estimatedOut) >= BigInt(route.estimatedOut)
+            ))
       )}
       onSelectProviderRoute={handleSelectProviderRoute}
       onRefreshQuote={
-        shieldNativeZecSwap
+        nativeIntentsRoute
           ? () => setSwapPageState(state => ({ quoteRefreshTick: state.quoteRefreshTick + 1 }))
           : handleRefreshProviderRoutes
       }

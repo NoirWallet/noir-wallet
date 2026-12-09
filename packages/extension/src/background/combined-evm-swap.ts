@@ -4,13 +4,13 @@ import type {
   TransactionAccountScope,
   TransactionGraph
 } from '@/core/transactions/domain'
-import type { RheaSwapService } from './rhea-swap-service'
+import type { RheaSwapService } from '@/services/swap/rhea-swap/service'
 import type { SigningSummary } from '@/core/keyring/domain'
-import { getRheaSwapQuoteDeadline } from '@/core/services/rhea-swap/rhea-swap-quote-validity'
+import { getRheaSwapQuoteDeadline } from '@/services/swap/rhea-swap/quote-validity'
 import {
   canContinueCombinedSwap,
   getCombinedSwapFeeLimit
-} from '@/core/services/rhea-swap/combined-swap-review'
+} from '@/services/swap/rhea-swap/combined-swap-review'
 import {
   EvmTransactionError,
   parseEvmFeeSelection,

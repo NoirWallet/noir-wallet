@@ -32,7 +32,7 @@ import {
   type BackgroundEvmTransferControllerOptions
 } from './evm-transfer-controller'
 import { BackgroundEvmTransferRouter } from './evm-transfer-router'
-import { recordRheaSwapGraphBroadcast } from './rhea-swap'
+import { recordRheaSwapGraphBroadcast } from '@/services/swap/rhea-swap/factory'
 import { reportBackgroundSendBroadcast } from './analytics/send-broadcast'
 import { readEvmTokenAllowance } from '@/infrastructure/chains/evm/evm-token-allowance'
 import { createBackgroundEvmTransferAssetRegistry } from './evm-transfer-assets'

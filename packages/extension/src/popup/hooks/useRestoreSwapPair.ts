@@ -1,7 +1,7 @@
 import { useEffect } from 'react'
 import type { ChainDefinition } from '@/core/chains/registry'
 import type { PortfolioReadModel } from '@/core/portfolio'
-import type { RheaSwapToken } from '@/core/services/rhea-swap'
+import type { RheaSwapToken } from '@/services/swap/rhea-swap'
 import type { SavedSwapTokenSelection } from '@/store/swap-store'
 import { isSwapAssetOnEnabledChain } from '@/popup/services/swap-catalog-loading'
 import {

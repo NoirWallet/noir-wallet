@@ -22,7 +22,7 @@ import {
   resolveSwapTokenSelection,
   shouldWaitForSwapDestination
 } from '@/popup/services/swap-token-selection'
-import type { RheaSwapToken } from '@/core/services/rhea-swap'
+import type { RheaSwapToken } from '@/services/swap/rhea-swap'
 
 export function useSwapDestinationEligibility(__input: SwapSessionBindings) {
   const {

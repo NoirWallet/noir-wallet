@@ -7,8 +7,8 @@ import {
 import type { SwapApprovalContinuation } from '@/background/swap-approval-continuation'
 import { parseAccountId } from '@/core/accounts/domain'
 import { parseKeyDomainId } from '@/core/keyring/domain'
-import type { RheaSwapQuoteView } from '@/core/services/rhea-swap'
-import { isRheaSwapQuoteFresh } from '@/core/services/rhea-swap/rhea-swap-quote-validity'
+import type { RheaSwapQuoteView } from '@/services/swap/rhea-swap'
+import { isRheaSwapQuoteFresh } from '@/services/swap/rhea-swap/quote-validity'
 import type { TransactionGraph } from '@/core/transactions/domain'
 import { IndexedDbTransactionRepository } from '@/infrastructure/persistence/repositories'
 import {
@@ -17,7 +17,7 @@ import {
 } from '@/lib/hardware/sign-launcher'
 import { evmWalletClient } from '@/popup/services/evm-wallet-client'
 import type { QuoteDepositExecutionMode } from '@/popup/services/quote-deposit-transfer-client'
-import { getRheaSwapErrorMessage } from '@/popup/services/rhea-swap-client'
+import { getRheaSwapErrorMessage } from '@/services/swap/rhea-swap/client/errors'
 import {
   reconcileLedgerSwapApproval,
   swapApprovalContinuationClient

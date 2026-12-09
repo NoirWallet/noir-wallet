@@ -19,7 +19,8 @@ import type { FundingSource } from '@/types/wallet'
 import { AccountAddressSelectorButton } from '../../../components/account/ExecutionAccountSelector'
 import { formatBaseUnitDecimalAmount } from '@/lib/number-format'
 import { type QuoteDepositExecutionMode } from '@/popup/services/quote-deposit-transfer-client'
-import { getRheaSwapQuoteFailure, rheaSwapClient } from '@/popup/services/rhea-swap-client'
+import { rheaSwapClient } from '@/popup/services/rhea-swap-client'
+import { getRheaSwapQuoteFailure } from '@/services/swap/rhea-swap/client/errors'
 import {
   isRheaSwapQuoteFresh,
   isValidSwapZcashRecipient,

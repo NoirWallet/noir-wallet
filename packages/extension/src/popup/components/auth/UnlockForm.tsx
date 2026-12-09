@@ -56,6 +56,7 @@ export function UnlockForm({
   const [lockRemainingSeconds, setLockRemainingSeconds] = useState(0)
   const [isAccountLocked, setIsAccountLocked] = useState(false)
   const [walletUpgradeFailed, setWalletUpgradeFailed] = useState(false)
+  const [upgradeFailureDetail, setUpgradeFailureDetail] = useState<string | null>(null)
 
   useEffect(() => {
     checkLockStatus()
@@ -143,6 +144,7 @@ export function UnlockForm({
         return
       }
       if (result.upgradeFailed) {
+        setUpgradeFailureDetail(result.detail ?? null)
         setWalletUpgradeFailed(true)
         return
       }
@@ -227,7 +229,7 @@ export function UnlockForm({
     return (
       <BlockingWalletFailure
         title={t('upgradeFailed')}
-        description={t('upgradeLocked')}
+        description={upgradeFailureDetail ?? t('upgradeLocked')}
         assurance={t('upgradeAssurance')}
         isRetrying={isLoading}
         retryLabel={t('retry')}

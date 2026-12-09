@@ -65,7 +65,8 @@ import { useSettingsStore } from '@/store/settings-store'
 import { useSwapPreferences } from '@/store/swap-store'
 import { getChainEndpointRuntimeKey } from '@/core/chains/chain-endpoint-settings'
 import { LatestAttempt } from '@/lib/async-utils'
-import { getRheaSwapErrorMessage, rheaSwapClient } from '@/popup/services/rhea-swap-client'
+import { rheaSwapClient } from '@/popup/services/rhea-swap-client'
+import { getRheaSwapErrorMessage } from '@/services/swap/rhea-swap/client/errors'
 import { resolveEffectiveActiveAccountIdentity } from '@/popup/lib/effective-active-account'
 import {
   accountNetworksClient,
@@ -81,7 +82,7 @@ import {
   getPublicPrivateSendRouteCost,
   resolvePublicPrivateSendQuotePair
 } from '@/popup/services/public-private-send-preview'
-import type { RheaSwapQuoteView } from '@/core/services/rhea-swap'
+import type { RheaSwapQuoteView } from '@/services/swap/rhea-swap'
 import { readEvmSendDestinationSupport } from '@/popup/services/evm-send-catalog'
 
 interface EvmSendAsset {

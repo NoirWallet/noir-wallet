@@ -1,5 +1,5 @@
 import { ShieldSwapTokenDialog } from '../components/shield-swap-token-dialog'
-import type { RheaSwapToken } from '@/core/services/rhea-swap'
+import type { RheaSwapToken } from '@/services/swap/rhea-swap'
 import { isZecToken } from '../utils/helper'
 import {
   SHIELD_SWAP_ZEC_INTENTS_SELECTION_ID,

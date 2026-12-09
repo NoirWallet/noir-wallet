@@ -1,6 +1,6 @@
 import type { OneClickOrder, OneClickViewer } from '@/services/clients/near-intents/types'
 import { OneClickStatusClient, type OneClickAccount } from './one-click-status-client'
-import type { OneClickChallenge } from '@/services/swap/one-click-status-api'
+import type { OneClickChallenge } from '@/services/swap/types'
 import { hasOneClickWalletAccount, resolveOneClickSigner } from './one-click-status-signing'
 import { oneClickStatusTokens } from './one-click-status-tokens'
 import { ONE_CLICK_API_URL } from '@/services/clients/near-intents/constants'

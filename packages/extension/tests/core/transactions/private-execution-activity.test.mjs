@@ -7,7 +7,7 @@ import {
 } from '../../../src/core/activity/index.ts'
 import { ActivityCoordinator } from '../../../src/infrastructure/activity/activity-coordinator.ts'
 import { resolveOptionalEvmPrivateHistoryAddress } from '../../../src/background/activity.ts'
-import { recoverRheaWithdrawActivity } from '../../../src/background/rhea-swap.ts'
+import { recoverRheaWithdrawActivity } from '../../../src/services/swap/rhea-swap/factory.ts'
 import { bindRheaSwapTransactionGraph } from '../../../src/core/transactions/domain/index.ts'
 import { filterActivityItems } from '../../../src/popup/services/activity-list-model.ts'
 import {

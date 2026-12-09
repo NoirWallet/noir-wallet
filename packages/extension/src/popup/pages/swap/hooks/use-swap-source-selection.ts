@@ -32,7 +32,7 @@ import {
 import { resolvePrivateSwapRequested, resolveSwapQuotePurpose } from '../utils/swap-page-intent'
 import { getFundingSourceUnavailableReason } from '@/core/wallet/funding-source'
 import { getFundingBalance } from '@/core/wallet/funding-balance'
-import { NEAR_INCOGNITO_UNFUNDED_ERROR } from '@/core/services/rhea-swap/rhea-swap-near-private-route'
+import { NEAR_INCOGNITO_UNFUNDED_ERROR } from '@/services/swap/rhea-swap/near-private-route'
 import { isZecToken } from '../utils/helper'
 import { NEAR_MAINNET_CHAIN_ID } from '@/core/chains/near/near-portfolio-assets'
 import {
@@ -42,7 +42,7 @@ import {
 import { getDefaultSwapSourceAssetId } from '@/popup/services/swap-token-selection'
 import { isBundledWalletAsset } from '@/core/prices/bundled-market-assets'
 import { useWalletStore } from '@/store/wallet-store'
-import type { RheaSwapToken } from '@/core/services/rhea-swap'
+import type { RheaSwapToken } from '@/services/swap/rhea-swap'
 
 export function useSwapSourceSelection(__input: SwapSessionBindings) {
   const { navigate } = useNavigate()

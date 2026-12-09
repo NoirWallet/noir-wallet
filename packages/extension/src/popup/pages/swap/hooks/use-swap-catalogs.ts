@@ -10,7 +10,8 @@ import {
   getCrossChainSendWalletAssetId,
   getCrossChainSendDestinationCandidates
 } from '@/popup/services/cross-chain-send-assets'
-import { rheaSwapClient, getRheaSwapErrorMessage } from '@/popup/services/rhea-swap-client'
+import { rheaSwapClient } from '@/popup/services/rhea-swap-client'
+import { getRheaSwapErrorMessage } from '@/services/swap/rhea-swap/client/errors'
 import { readEvmSendDestinationSupport } from '@/popup/services/evm-send-catalog'
 import { swapTokenCatalogClient } from '@/popup/services/swap-token-catalog-client'
 import { logger } from '@/lib/logger'
@@ -23,11 +24,11 @@ import {
   buildShieldSwapFundingCatalog,
   EMPTY_SHIELD_SWAP_FUNDING_CATALOG
 } from '@/popup/services/shield-swap-zec-sources'
-import { resolveRheaSwapCanonicalAssetId } from '@/core/services/rhea-swap/rhea-swap-asset-identity'
+import { resolveRheaSwapCanonicalAssetId } from '@/services/swap/rhea-swap/asset-identity'
 import { ZEC_ZCASH_ASSET } from '@/services/clients/near-intents/assets'
 import { findAssetPrice } from '@/core/prices'
 import type { AdditionalReceiveTargetsView } from '@/popup/services/receive-targets-client'
-import type { RheaSwapToken } from '@/core/services/rhea-swap'
+import type { RheaSwapToken } from '@/services/swap/rhea-swap'
 import type { NearIntentsToken } from '@/services/clients/near-intents/types'
 
 export function useSwapCatalogs(__input: SwapSessionBindings) {
@@ -213,9 +214,12 @@ export function useSwapCatalogs(__input: SwapSessionBindings) {
   const nativeIntentsCatalog = useSwapPageStore(state => state.nativeIntentsCatalog) ?? []
   const setNativeIntentsCatalog = (tokens: readonly NearIntentsToken[]) =>
     setSwapPageState({ nativeIntentsCatalog: tokens })
-  const nativeIntentsCatalogScope = shieldSwapSelected
-    ? `${effectiveWalletId}:${effectiveAccountId}`
-    : null
+  // Public native ZEC swaps also compare a direct Intents quote.
+  const nativeIntentsCatalogScope =
+    shieldSwapSelected ||
+    (swap?.isZecSource && currentNetwork === 'mainnet' && !crossChainSendRequested)
+      ? `${effectiveWalletId}:${effectiveAccountId}`
+      : null
   const [settledNativeIntentsCatalogScope, setSettledNativeIntentsCatalogScope] = useState<
     string | null
   >(null)

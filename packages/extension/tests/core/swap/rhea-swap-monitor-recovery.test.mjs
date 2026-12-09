@@ -11,24 +11,24 @@ import {
   RHEA_SWAP_TRANSACTION_MONITOR_ALARM,
   RheaSwapTransactionMonitor,
   recoverSignedRheaSwapsAndPoll
-} from '../../../src/background/rhea-swap-transaction-monitor.ts'
-import { ChromeRheaSwapQuoteStore } from '../../../src/background/rhea-swap.ts'
-import { ChromeSessionRheaSwapPendingStore } from '../../../src/background/rhea-swap-pending-store.ts'
-import { prepareRheaSwapZcashDestinationCatchUp } from '../../../src/background/rhea-swap-zcash-sync.ts'
+} from '../../../src/services/swap/rhea-swap/transaction-monitor.ts'
+import { ChromeRheaSwapQuoteStore } from '../../../src/services/swap/rhea-swap/factory.ts'
+import { ChromeSessionRheaSwapPendingStore } from '../../../src/services/swap/rhea-swap/pending-store.ts'
+import { prepareRheaSwapZcashDestinationCatchUp } from '../../../src/services/swap/rhea-swap/zcash-sync.ts'
 import { getZcashChainId } from '../../../src/core/chains/registry/index.ts'
-import { normalizeOrderStatus } from '../../../src/core/services/rhea-swap/rhea-swap-protocol.ts'
+import { normalizeOrderStatus } from '../../../src/services/swap/rhea-swap/protocol.ts'
 import { parseConfidentialOneClickStatus } from '../../../src/services/clients/near-intents/private/client.ts'
-import { resolveRheaSwapCanonicalAssetId } from '../../../src/core/services/rhea-swap/rhea-swap-asset-identity.ts'
+import { resolveRheaSwapCanonicalAssetId } from '../../../src/services/swap/rhea-swap/asset-identity.ts'
 import {
   getRheaSwapQuoteDeadline,
   assertRheaSwapSubmissionDeadline,
   isRheaSwapQuoteFresh
-} from '../../../src/core/services/rhea-swap/rhea-swap-quote-validity.ts'
+} from '../../../src/services/swap/rhea-swap/quote-validity.ts'
 import { resolveRheaSwapDestinationIdentity } from '../../../src/popup/services/quote-deposit-transfer-client.ts'
 import {
   MemoryRheaSwapQuoteSessionStore,
   RheaSwapService
-} from '../../../src/background/rhea-swap-service.ts'
+} from '../../../src/services/swap/rhea-swap/service.ts'
 
 const protocolUsdc = 'nep141:arb-0xaf88d065e77c8cc2239327c5edb3a432268e5831.omft.near'
 const canonicalUsdc = 'eip155:42161/erc20:0xaf88d065e77c8cc2239327c5edb3a432268e5831'

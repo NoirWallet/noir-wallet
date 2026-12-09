@@ -19,6 +19,7 @@ import {
   setSwapPageState,
   useSwapPageStore
 } from '@/popup/pages/swap/swap-page-store'
+import { cancelPublicNativeQuote } from './use-rhea-swap-quote'
 
 const QUOTE_DEBOUNCE_MS = 800
 const QUOTE_EXPIRY_BUFFER_MS = 5_000
@@ -42,6 +43,7 @@ export function useNativeZecSwapQuote({
   const onExpire = page.handleNativeIntentsQuoteExpiry
   const outputDecimals = page.swap?.tokenOut?.decimals
   const active = Boolean(page.shieldNativeZecSwap && page.swap?.isZecSource)
+  const expiryActive = active || page.nativeIntentsRoute
   const pauseExpiry = Boolean(page.isSending || page.viewStep === 'review')
   const { nativeIntentsSubmittingQuoteId: submittingQuoteId, quoteRequestSequence } =
     readSwapPageRefs()
@@ -51,10 +53,12 @@ export function useNativeZecSwapQuote({
   const setQuoteRetryable = (quoteRetryable: boolean) => setSwapPageState({ quoteRetryable })
   const requestKey = request?.key ?? null
   useEffect(() => {
+    // The public best-price quote is owned by the RHEA quote hook.
     if (!active) {
-      setNativeIntentsQuote(null)
+      if (readSwapPageState().swapQuoteProvider !== 'one-click') setNativeIntentsQuote(null)
       return
     }
+    cancelPublicNativeQuote()
     const sequence = ++quoteRequestSequence.current
     const request = useSwapPageStore.getState().nativeIntentsRequest
     setNativeIntentsQuote(null)
@@ -140,7 +144,7 @@ export function useNativeZecSwapQuote({
   )
   useEffect(() => {
     if (
-      !active ||
+      !expiryActive ||
       !nativeIntentsQuote ||
       nativeIntentsQuote.key !== requestKey ||
       pauseExpiry ||
@@ -150,7 +154,7 @@ export function useNativeZecSwapQuote({
     const remaining = nativeIntentsQuote.review.expiresAt - Date.now() - QUOTE_EXPIRY_BUFFER_MS
     const timer = window.setTimeout(onExpire, Math.max(0, remaining))
     return () => window.clearTimeout(timer)
-  }, [active, nativeIntentsQuote, requestKey, pauseExpiry, onExpire])
+  }, [expiryActive, nativeIntentsQuote, requestKey, pauseExpiry, onExpire])
 
   publishSwapPageFields({ nativeIntentsQuoteReady }, ['nativeIntentsQuoteReady'])
 }

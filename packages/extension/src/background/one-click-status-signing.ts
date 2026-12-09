@@ -26,7 +26,7 @@ import {
 } from '@/lib/wallet-metadata-storage'
 import { credentialSession } from './credential-session'
 import type { OneClickAccount, OneClickTokenScope } from './one-click-status-client'
-import type { OneClickChallenge } from '@/services/swap/one-click-status-api'
+import type { OneClickChallenge } from '@/services/swap/types'
 
 const NEAR_IMPLICIT_ACCOUNT = /^[0-9a-f]{64}$/
 

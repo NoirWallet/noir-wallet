@@ -25,8 +25,8 @@ import type {
   OneClickOrder,
   OneClickViewer
 } from '@/services/clients/near-intents/types'
-import { fetchQuote } from '@/services/swap/one-click-swap-quote'
-import { parseSwapStatusResponse } from '@/services/swap/one-click-swap-response'
+import { fetchQuote } from '@/services/swap/quote/one-click'
+import { parseSwapStatusResponse } from '@/services/swap/status/one-click'
 import { backgroundSwapTokenCatalog } from './swap-token-catalog'
 import {
   assertConfidentialQuoteBinding,

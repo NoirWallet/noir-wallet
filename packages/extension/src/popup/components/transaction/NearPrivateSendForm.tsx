@@ -46,7 +46,7 @@ import {
 import { buildPublicPrivateEvmSendPath } from '@/popup/services/evm-send-validation'
 import { formatPortfolioNetworkName } from '@/popup/services/portfolio-format'
 import { rheaQuoteTerms } from '@/popup/services/quote-review'
-import { getRheaSwapErrorMessage } from '@/popup/services/rhea-swap-client'
+import { getRheaSwapErrorMessage } from '@/services/swap/rhea-swap/client/errors'
 import { getSwapQuoteNotice } from '@/popup/services/swap-quote-error-message'
 import { isRheaSwapQuoteFresh } from '@/popup/services/swap-page-model'
 import { formatSendReviewAmounts, parseSendAmount } from '@/popup/services/send-transfer-model'

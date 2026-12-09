@@ -56,6 +56,7 @@ import {
   handleShieldDappChainRequest,
   routeConfidentialFundingMessage
 } from './shield-runtime'
+import { quoteBestSwap } from '@/services/swap/quote/runtime'
 import { toShieldProviderErrorShape } from '@/core/dapp/shield-provider'
 import { evmDAppOperationStore } from './evm-dapp-operation-store'
 import { backgroundZcashWalletRuntime } from './zcash-wallet-runtime'
@@ -253,9 +254,9 @@ import {
   getCachedBackgroundRheaSwapTokens,
   readRheaZcashTransferDeadline,
   recoverRheaWithdrawActivity
-} from './rhea-swap'
-import { getSafeRheaSwapRuntimeErrorMessage } from '@/core/services/rhea-swap/rhea-swap-error'
-import { resolveRheaSwapCanonicalAssetId } from '@/core/services/rhea-swap/rhea-swap-asset-identity'
+} from '@/services/swap/rhea-swap/factory'
+import { getSafeRheaSwapRuntimeErrorMessage } from '@/services/swap/rhea-swap/error'
+import { resolveRheaSwapCanonicalAssetId } from '@/services/swap/rhea-swap/asset-identity'
 import { isNearIncognitoQuoteSender } from '@/core/chains/near/near-incognito-move'
 import {
   assertPrivateQuoteRoute,
@@ -265,7 +266,7 @@ import {
   parseRheaSwapQuoteRequest,
   toRheaSwapProtocolRequest,
   type PrivateQuotePurpose
-} from '@/core/services/rhea-swap/rhea-swap-model'
+} from '@/services/swap/rhea-swap/model'
 import {
   isRheaIntentsRoute,
   parseRheaSwapTransactionBinding,
@@ -279,17 +280,17 @@ import {
   recoverSignedRheaSwaps,
   recoverSignedRheaSwapsAndPoll,
   scheduleRheaSwapTransactionMonitorRetry
-} from './rhea-swap-transaction-monitor'
-import { prepareRheaSwapZcashDestinationCatchUp } from './rhea-swap-zcash-sync'
-import { createBackgroundRheaSwapEvmSignatureCoordinator } from './rhea-swap-evm-signature'
+} from '@/services/swap/rhea-swap/transaction-monitor'
+import { prepareRheaSwapZcashDestinationCatchUp } from '@/services/swap/rhea-swap/zcash-sync'
+import { createBackgroundRheaSwapEvmSignatureCoordinator } from '@/services/swap/rhea-swap/evm-signature'
 import {
   createBackgroundRheaSwapSolanaCoordinator,
   type RheaSwapSolanaCoordinator
-} from './rhea-swap-solana'
+} from '@/services/swap/rhea-swap/solana'
 import {
   createBackgroundRheaSwapNearCoordinator,
   type RheaSwapNearCoordinator
-} from './rhea-swap-near'
+} from '@/services/swap/rhea-swap/near'
 import { parseKeyDomainId } from '@/core/keyring/domain'
 import { parseAccountId, type ChainAccount } from '@/core/accounts/domain'
 import {
@@ -4779,6 +4780,7 @@ const handleRuntimeMessage: Parameters<typeof chrome.runtime.onMessage.addListen
   if (
     message.type === 'GET_RHEA_SWAP_TOKENS' ||
     message.type === 'QUOTE_RHEA_SWAP' ||
+    message.type === 'QUOTE_BEST_SWAP' ||
     message.type === 'SELECT_RHEA_SWAP_ROUTE' ||
     message.type === 'PREPARE_RHEA_SWAP' ||
     message.type === 'GET_RHEA_SWAP_EVM_PLAN' ||
@@ -4835,6 +4837,80 @@ const handleRuntimeMessage: Parameters<typeof chrome.runtime.onMessage.addListen
         await requireCurrentPrivateSwapQuote(quoteHandle, executionMode, binding)
         return action()
       })
+    const quoteRheaSwap = async (
+      requestValue: unknown,
+      purposeValue: unknown,
+      zcashFundingSourceValue: unknown
+    ) => {
+      const request = parseRheaSwapQuoteRequest(requestValue)
+      const catalog = await accountNetworksCoordinator.readCatalog()
+      if (!catalog && /^[1-9]\d*$/.test(request.fromChain)) {
+        throw new Error('Wallet accounts are unavailable')
+      }
+      const account = catalog?.accounts.find(candidate => candidate.active)
+      const privateSender =
+        catalog &&
+        resolveEvmAddressRole(request.sender, `eip155:${request.fromChain}`, catalog.accounts) ===
+          'confidential'
+      const nearPrivateSender = isNearIncognitoQuoteSender(request, account ?? null)
+      const purpose = purposeValue as PrivateQuotePurpose | undefined
+      const requestedZcashFundingSource = zcashFundingSourceValue
+      if (
+        requestedZcashFundingSource !== undefined &&
+        ((purpose !== 'wallet-swap' && purpose !== 'private-swap') ||
+          request.fromChain !== 'zcash' ||
+          (requestedZcashFundingSource !== 'transparent' &&
+            requestedZcashFundingSource !== 'shielded') ||
+          (purpose === 'private-swap' && requestedZcashFundingSource !== 'shielded'))
+      ) {
+        throw new Error('Swap funding source is invalid.')
+      }
+      if (
+        purpose === 'wallet-swap' ||
+        purpose === 'public-cross-chain-send' ||
+        purpose === 'confidential-funding' ||
+        purpose === 'public-private-move'
+      ) {
+        if (privateSender || nearPrivateSender) throw new Error('Swap source mode changed.')
+        const scope = {
+          walletId: account?.walletId ?? '',
+          accountId: account?.accountId ?? '',
+          purpose,
+          ...(purpose === 'wallet-swap' && request.fromChain === 'zcash'
+            ? {
+                zcashFundingSource:
+                  requestedZcashFundingSource === 'shielded'
+                    ? ('shielded' as const)
+                    : ('transparent' as const)
+              }
+            : {})
+        }
+        assertPrivateQuoteRoute(request, account ?? null, purpose, scope)
+        return rheaSwapService.quote(request, undefined, scope)
+      }
+      if (purpose === 'public-private-send') {
+        if (privateSender) throw new Error('Public Confidential Send requires Public funds.')
+        assertPrivateQuoteRoute(request, account ?? null, purpose)
+        return rheaSwapService.quote(request, undefined, {
+          walletId: account!.walletId,
+          accountId: account!.accountId,
+          purpose
+        })
+      }
+      if (!purpose) throw new Error('Swap quote requires a reviewed route.')
+      const privateZcashSource = purpose === 'private-swap' && request.fromChain === 'zcash'
+      if (!privateSender && !privateZcashSource && !nearPrivateSender) {
+        throw new Error('Private quote needs a reviewed route.')
+      }
+      const scope = {
+        walletId: account?.walletId ?? '',
+        accountId: account?.accountId ?? '',
+        purpose,
+        ...(privateZcashSource ? { zcashFundingSource: 'shielded' as const } : {})
+      }
+      assertPrivateQuoteRoute(request, account ?? null, purpose, scope)
+      return rheaSwapService.quote(request, undefined, scope)
+    }
     const operation =
       message.type === 'GET_RHEA_SWAP_TOKENS'
         ? readBackgroundRheaSwapCatalog({
@@ -4843,231 +4919,175 @@ const handleRuntimeMessage: Parameters<typeof chrome.runtime.onMessage.addListen
             refresh: message.refresh === true
           })
         : message.type === 'QUOTE_RHEA_SWAP'
-          ? accountContextTransition.runActiveOperation(async () => {
-              const request = parseRheaSwapQuoteRequest(message.request)
-              const catalog = await accountNetworksCoordinator.readCatalog()
-              if (!catalog && /^[1-9]\d*$/.test(request.fromChain)) {
-                throw new Error('Wallet accounts are unavailable')
-              }
-              const account = catalog?.accounts.find(candidate => candidate.active)
-              const privateSender =
-                catalog &&
-                resolveEvmAddressRole(
-                  request.sender,
-                  `eip155:${request.fromChain}`,
-                  catalog.accounts
-                ) === 'confidential'
-              const nearPrivateSender = isNearIncognitoQuoteSender(request, account ?? null)
-              const purpose = message.purpose as PrivateQuotePurpose | undefined
-              const requestedZcashFundingSource = message.zcashFundingSource
-              if (
-                requestedZcashFundingSource !== undefined &&
-                ((purpose !== 'wallet-swap' && purpose !== 'private-swap') ||
-                  request.fromChain !== 'zcash' ||
-                  (requestedZcashFundingSource !== 'transparent' &&
-                    requestedZcashFundingSource !== 'shielded') ||
-                  (purpose === 'private-swap' && requestedZcashFundingSource !== 'shielded'))
-              ) {
-                throw new Error('Swap funding source is invalid.')
-              }
-              if (
-                purpose === 'wallet-swap' ||
-                purpose === 'public-cross-chain-send' ||
-                purpose === 'confidential-funding' ||
-                purpose === 'public-private-move'
-              ) {
-                if (privateSender || nearPrivateSender) throw new Error('Swap source mode changed.')
-                const scope = {
-                  walletId: account?.walletId ?? '',
-                  accountId: account?.accountId ?? '',
-                  purpose,
-                  ...(purpose === 'wallet-swap' && request.fromChain === 'zcash'
-                    ? {
-                        zcashFundingSource:
-                          requestedZcashFundingSource === 'shielded'
-                            ? ('shielded' as const)
-                            : ('transparent' as const)
-                      }
-                    : {})
-                }
-                assertPrivateQuoteRoute(request, account ?? null, purpose, scope)
-                return rheaSwapService.quote(request, undefined, scope)
-              }
-              if (purpose === 'public-private-send') {
-                if (privateSender)
-                  throw new Error('Public Confidential Send requires Public funds.')
-                assertPrivateQuoteRoute(request, account ?? null, purpose)
-                return rheaSwapService.quote(request, undefined, {
-                  walletId: account!.walletId,
-                  accountId: account!.accountId,
-                  purpose
+          ? accountContextTransition.runActiveOperation(() =>
+              quoteRheaSwap(message.request, message.purpose, message.zcashFundingSource)
+            )
+          : message.type === 'QUOTE_BEST_SWAP'
+            ? accountContextTransition.runActiveOperation(async () => {
+                const wallet = useWalletStore.getState()
+                return quoteBestSwap({
+                  message,
+                  network: await runtimeNetworkReady,
+                  activeAccount:
+                    wallet.currentWalletId && wallet.currentAccountId
+                      ? { walletId: wallet.currentWalletId, accountId: wallet.currentAccountId }
+                      : null,
+                  quoteRhea: quoteRheaSwap,
+                  discardRhea: quoteHandle => rheaSwapService.discard(quoteHandle),
+                  nativeIntents: confidentialFundingCoordinator
                 })
-              }
-              if (!purpose) throw new Error('Swap quote requires a reviewed route.')
-              const privateZcashSource = purpose === 'private-swap' && request.fromChain === 'zcash'
-              if (!privateSender && !privateZcashSource && !nearPrivateSender) {
-                throw new Error('Private quote needs a reviewed route.')
-              }
-              const scope = {
-                walletId: account?.walletId ?? '',
-                accountId: account?.accountId ?? '',
-                purpose,
-                ...(privateZcashSource ? { zcashFundingSource: 'shielded' as const } : {})
-              }
-              assertPrivateQuoteRoute(request, account ?? null, purpose, scope)
-              return rheaSwapService.quote(request, undefined, scope)
-            })
-          : message.type === 'PREPARE_RHEA_SWAP'
-            ? runScopedSwap(message.quoteHandle as string, () =>
-                rheaSwapService.prepare(message.quoteHandle as string)
-              )
-            : message.type === 'GET_RHEA_SWAP_EVM_PLAN'
+              })
+            : message.type === 'PREPARE_RHEA_SWAP'
               ? runScopedSwap(message.quoteHandle as string, () =>
-                  rheaSwapService.readEvmTransactionPlan(message.quoteHandle as string)
+                  rheaSwapService.prepare(message.quoteHandle as string)
                 )
-              : message.type === 'GET_RHEA_SWAP_EVM_SIGNATURE_PLAN'
+              : message.type === 'GET_RHEA_SWAP_EVM_PLAN'
                 ? runScopedSwap(message.quoteHandle as string, () =>
-                    rheaSwapEvmSignatureCoordinator.readPlan(message.quoteHandle as string)
+                    rheaSwapService.readEvmTransactionPlan(message.quoteHandle as string)
                   )
-                : message.type === 'PREPARE_RHEA_SWAP_EVM_SIGNATURE'
-                  ? runScopedSwap(
-                      message.quoteHandle as string,
-                      () =>
-                        rheaSwapEvmSignatureCoordinator.prepare(
-                          message.quoteHandle as string,
-                          message.binding,
-                          message.executionMode
-                        ),
-                      message.executionMode as 'main' | 'private' | undefined,
-                      parseRheaSwapTransactionBinding(message.binding)
+                : message.type === 'GET_RHEA_SWAP_EVM_SIGNATURE_PLAN'
+                  ? runScopedSwap(message.quoteHandle as string, () =>
+                      rheaSwapEvmSignatureCoordinator.readPlan(message.quoteHandle as string)
                     )
-                  : message.type === 'CONFIRM_RHEA_SWAP_EVM_SIGNATURE'
-                    ? runScopedSwap(message.quoteHandle as string, () =>
-                        rheaSwapEvmSignatureCoordinator.confirm(
-                          message.quoteHandle as string,
-                          message.payloadFingerprint as string
-                        )
+                  : message.type === 'PREPARE_RHEA_SWAP_EVM_SIGNATURE'
+                    ? runScopedSwap(
+                        message.quoteHandle as string,
+                        () =>
+                          rheaSwapEvmSignatureCoordinator.prepare(
+                            message.quoteHandle as string,
+                            message.binding,
+                            message.executionMode
+                          ),
+                        message.executionMode as 'main' | 'private' | undefined,
+                        parseRheaSwapTransactionBinding(message.binding)
                       )
-                    : message.type === 'CANCEL_RHEA_SWAP_EVM_SIGNATURE'
-                      ? accountContextTransition
-                          .runActiveOperation(() =>
-                            rheaSwapEvmSignatureCoordinator.cancel(message.quoteHandle as string)
+                    : message.type === 'CONFIRM_RHEA_SWAP_EVM_SIGNATURE'
+                      ? runScopedSwap(message.quoteHandle as string, () =>
+                          rheaSwapEvmSignatureCoordinator.confirm(
+                            message.quoteHandle as string,
+                            message.payloadFingerprint as string
                           )
-                          .then(() => Object.freeze({ success: true }))
-                      : message.type === 'PREPARE_RHEA_SWAP_SOLANA'
-                        ? accountContextTransition.runActiveOperation(() =>
-                            solanaCoordinator
-                              ? solanaCoordinator.prepare(
-                                  message.quoteHandle as string,
-                                  message.binding
-                                )
-                              : Promise.reject(
-                                  new Error('RHEA Swap Solana execution is unavailable')
-                                )
-                          )
-                        : message.type === 'CONFIRM_RHEA_SWAP_SOLANA'
+                        )
+                      : message.type === 'CANCEL_RHEA_SWAP_EVM_SIGNATURE'
+                        ? accountContextTransition
+                            .runActiveOperation(() =>
+                              rheaSwapEvmSignatureCoordinator.cancel(message.quoteHandle as string)
+                            )
+                            .then(() => Object.freeze({ success: true }))
+                        : message.type === 'PREPARE_RHEA_SWAP_SOLANA'
                           ? accountContextTransition.runActiveOperation(() =>
                               solanaCoordinator
-                                ? solanaCoordinator.confirm(
+                                ? solanaCoordinator.prepare(
                                     message.quoteHandle as string,
-                                    message.payloadFingerprint as string
+                                    message.binding
                                   )
                                 : Promise.reject(
                                     new Error('RHEA Swap Solana execution is unavailable')
                                   )
                             )
-                          : message.type === 'CANCEL_RHEA_SWAP_SOLANA'
-                            ? accountContextTransition
-                                .runActiveOperation(() =>
-                                  solanaCoordinator
-                                    ? solanaCoordinator.cancel(message.quoteHandle as string)
-                                    : Promise.reject(
-                                        new Error('RHEA Swap Solana execution is unavailable')
-                                      )
-                                )
-                                .then(() => Object.freeze({ success: true }))
-                            : message.type === 'READ_RHEA_SWAP_NEAR_NATIVE_HOLD'
-                              ? accountContextTransition.runActiveOperation(async () => {
-                                  if (!nearCoordinator) {
-                                    throw new Error('RHEA Swap NEAR execution is unavailable')
-                                  }
-                                  const holdRaw = await nearCoordinator.readNearDirectNativeHold(
-                                    message.quoteHandle as string,
-                                    message.sender as string
+                          : message.type === 'CONFIRM_RHEA_SWAP_SOLANA'
+                            ? accountContextTransition.runActiveOperation(() =>
+                                solanaCoordinator
+                                  ? solanaCoordinator.confirm(
+                                      message.quoteHandle as string,
+                                      message.payloadFingerprint as string
+                                    )
+                                  : Promise.reject(
+                                      new Error('RHEA Swap Solana execution is unavailable')
+                                    )
+                              )
+                            : message.type === 'CANCEL_RHEA_SWAP_SOLANA'
+                              ? accountContextTransition
+                                  .runActiveOperation(() =>
+                                    solanaCoordinator
+                                      ? solanaCoordinator.cancel(message.quoteHandle as string)
+                                      : Promise.reject(
+                                          new Error('RHEA Swap Solana execution is unavailable')
+                                        )
                                   )
-                                  return Object.freeze({ holdRaw })
-                                })
-                              : message.type === 'READ_RHEA_SWAP_NEAR_NETWORK_FEE'
+                                  .then(() => Object.freeze({ success: true }))
+                              : message.type === 'READ_RHEA_SWAP_NEAR_NATIVE_HOLD'
                                 ? accountContextTransition.runActiveOperation(async () => {
                                     if (!nearCoordinator) {
                                       throw new Error('RHEA Swap NEAR execution is unavailable')
                                     }
-                                    const networkFeeRaw =
-                                      await nearCoordinator.readNearDirectNetworkFee(
-                                        message.quoteHandle as string,
-                                        message.sender as string
-                                      )
-                                    return Object.freeze({ networkFeeRaw })
-                                  })
-                                : message.type === 'PREPARE_RHEA_SWAP_NEAR'
-                                  ? accountContextTransition.runActiveOperation(() =>
-                                      nearCoordinator
-                                        ? nearCoordinator.prepare(
-                                            message.quoteHandle as string,
-                                            message.binding
-                                          )
-                                        : Promise.reject(
-                                            new Error('RHEA Swap NEAR execution is unavailable')
-                                          )
+                                    const holdRaw = await nearCoordinator.readNearDirectNativeHold(
+                                      message.quoteHandle as string,
+                                      message.sender as string
                                     )
-                                  : message.type === 'CONFIRM_RHEA_SWAP_NEAR'
+                                    return Object.freeze({ holdRaw })
+                                  })
+                                : message.type === 'READ_RHEA_SWAP_NEAR_NETWORK_FEE'
+                                  ? accountContextTransition.runActiveOperation(async () => {
+                                      if (!nearCoordinator) {
+                                        throw new Error('RHEA Swap NEAR execution is unavailable')
+                                      }
+                                      const networkFeeRaw =
+                                        await nearCoordinator.readNearDirectNetworkFee(
+                                          message.quoteHandle as string,
+                                          message.sender as string
+                                        )
+                                      return Object.freeze({ networkFeeRaw })
+                                    })
+                                  : message.type === 'PREPARE_RHEA_SWAP_NEAR'
                                     ? accountContextTransition.runActiveOperation(() =>
                                         nearCoordinator
-                                          ? nearCoordinator.confirm(
+                                          ? nearCoordinator.prepare(
                                               message.quoteHandle as string,
-                                              message.payloadFingerprint as string
+                                              message.binding
                                             )
                                           : Promise.reject(
                                               new Error('RHEA Swap NEAR execution is unavailable')
                                             )
                                       )
-                                    : message.type === 'CANCEL_RHEA_SWAP_NEAR'
-                                      ? accountContextTransition
-                                          .runActiveOperation(() =>
-                                            nearCoordinator
-                                              ? nearCoordinator.cancel(
-                                                  message.quoteHandle as string
-                                                )
-                                              : Promise.reject(
-                                                  new Error(
-                                                    'RHEA Swap NEAR execution is unavailable'
+                                    : message.type === 'CONFIRM_RHEA_SWAP_NEAR'
+                                      ? accountContextTransition.runActiveOperation(() =>
+                                          nearCoordinator
+                                            ? nearCoordinator.confirm(
+                                                message.quoteHandle as string,
+                                                message.payloadFingerprint as string
+                                              )
+                                            : Promise.reject(
+                                                new Error('RHEA Swap NEAR execution is unavailable')
+                                              )
+                                        )
+                                      : message.type === 'CANCEL_RHEA_SWAP_NEAR'
+                                        ? accountContextTransition
+                                            .runActiveOperation(() =>
+                                              nearCoordinator
+                                                ? nearCoordinator.cancel(
+                                                    message.quoteHandle as string
                                                   )
-                                                )
-                                          )
-                                          .then(() => Object.freeze({ success: true }))
-                                      : message.type === 'RECORD_RHEA_SWAP_SUBMISSION'
-                                        ? rheaSwapService.recordTransactionSubmission(
-                                            message.quoteHandle as string,
-                                            message.sourceHash as string
-                                          )
-                                        : message.type === 'REPORT_RHEA_SWAP_SUBMISSION'
-                                          ? rheaSwapService.reportSubmission(
-                                              message.quoteHandle as string
+                                                : Promise.reject(
+                                                    new Error(
+                                                      'RHEA Swap NEAR execution is unavailable'
+                                                    )
+                                                  )
                                             )
-                                          : message.type === 'GET_RHEA_SWAP_ORDER_STATUS'
-                                            ? rheaSwapService.getOrderStatus(
+                                            .then(() => Object.freeze({ success: true }))
+                                        : message.type === 'RECORD_RHEA_SWAP_SUBMISSION'
+                                          ? rheaSwapService.recordTransactionSubmission(
+                                              message.quoteHandle as string,
+                                              message.sourceHash as string
+                                            )
+                                          : message.type === 'REPORT_RHEA_SWAP_SUBMISSION'
+                                            ? rheaSwapService.reportSubmission(
                                                 message.quoteHandle as string
                                               )
-                                            : message.type === 'SELECT_RHEA_SWAP_ROUTE'
-                                              ? runScopedSwap(message.quoteHandle as string, () =>
-                                                  rheaSwapService.selectRoute(
-                                                    message.quoteHandle as string,
-                                                    message.routeIndex as number
-                                                  )
-                                                )
-                                              : rheaSwapService.discard(
+                                            : message.type === 'GET_RHEA_SWAP_ORDER_STATUS'
+                                              ? rheaSwapService.getOrderStatus(
                                                   message.quoteHandle as string
                                                 )
+                                              : message.type === 'SELECT_RHEA_SWAP_ROUTE'
+                                                ? runScopedSwap(message.quoteHandle as string, () =>
+                                                    rheaSwapService.selectRoute(
+                                                      message.quoteHandle as string,
+                                                      message.routeIndex as number
+                                                    )
+                                                  )
+                                                : rheaSwapService.discard(
+                                                    message.quoteHandle as string
+                                                  )
     void operation
       .then(result => {
         sendResponse(

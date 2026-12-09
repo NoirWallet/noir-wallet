@@ -73,14 +73,14 @@ export type SwapSessionBindings = {
   isLedgerWallet: boolean
   isPrivateFunding: boolean
   isSelectablePrivateSource: (
-    token: import('@/core/services/rhea-swap/rhea-swap-model').RheaSwapToken
+    token: import('@/services/swap/rhea-swap/model').RheaSwapToken
   ) => boolean
   isTransferAnalyticsFlow: boolean
   isZecDestination: boolean
   legacyShieldSwapRequested: boolean
   lockedAssetFlowReady: boolean
   lockedAssetFlowRequested: boolean
-  lockedSourceToken: import('@/core/services/rhea-swap/rhea-swap-model').RheaSwapToken | null
+  lockedSourceToken: import('@/services/swap/rhea-swap/model').RheaSwapToken | null
   mainWalletOwnedSource:
     | import('@/popup/services/quote-deposit-transfer-client').WalletOwnedQuoteAsset
     | null
@@ -89,7 +89,7 @@ export type SwapSessionBindings = {
     import('@/services/clients/near-intents/types/managed-asset').IntentsManagedAsset
   >
   maxSelected: boolean
-  nativeConfidentialDestinationTokens: import('@/core/services/rhea-swap/rhea-swap-model').RheaSwapToken[]
+  nativeConfidentialDestinationTokens: import('@/services/swap/rhea-swap/model').RheaSwapToken[]
   nativeConfidentialDestinations: readonly Readonly<{
     asset: import('@/core/portfolio/portfolio-types').PortfolioAssetView
     chain: import('@/core/portfolio/portfolio-types').PortfolioChainView
@@ -135,20 +135,18 @@ export type SwapSessionBindings = {
   privateFundingAmount: string
   privateFundingDestinationAsset: string | null
   privateFundingDestinationChain: string | null
-  privateFundingDestinationToken:
-    | import('@/core/services/rhea-swap/rhea-swap-model').RheaSwapToken
-    | null
+  privateFundingDestinationToken: import('@/services/swap/rhea-swap/model').RheaSwapToken | null
   privateFundingRequestId: string | null
   privateFundingSuggestedOutputRaw: string | null
   privateSwapDestinationCatalogs: {
-    sameChain: import('@/core/services/rhea-swap/rhea-swap-model').RheaSwapToken[]
-    crossChain: import('@/core/services/rhea-swap/rhea-swap-model').RheaSwapToken[]
+    sameChain: import('@/services/swap/rhea-swap/model').RheaSwapToken[]
+    crossChain: import('@/services/swap/rhea-swap/model').RheaSwapToken[]
   }
   privateSwapRequested: boolean
-  privateSwapSourceTokens: import('@/core/services/rhea-swap/rhea-swap-model').RheaSwapToken[]
+  privateSwapSourceTokens: import('@/services/swap/rhea-swap/model').RheaSwapToken[]
   privateTransferAmount: string
   privateTransferDestinationToken:
-    | import('@/core/services/rhea-swap/rhea-swap-model').RheaSwapToken
+    | import('@/services/swap/rhea-swap/model').RheaSwapToken
     | null
     | undefined
   privateTransferRecipient: string
@@ -156,7 +154,7 @@ export type SwapSessionBindings = {
   privateWalletOwnedSource:
     | import('@/popup/services/quote-deposit-transfer-client').WalletOwnedQuoteAsset
     | null
-  privateWalletSwapSourceTokens: import('@/core/services/rhea-swap/rhea-swap-model').RheaSwapToken[]
+  privateWalletSwapSourceTokens: import('@/services/swap/rhea-swap/model').RheaSwapToken[]
   publicPrivacySendFundingReady: boolean
   publicPrivacySendRecipient: string | undefined
   publicPrivacySendRecipientReady: boolean
@@ -168,16 +166,16 @@ export type SwapSessionBindings = {
     sendPrivately: true
   }> | null
   publicPrivacySendRouteReady: boolean
-  quoteMode: import('@/core/services/rhea-swap/rhea-swap-model').RheaSwapQuoteMode
+  quoteMode: import('@/services/swap/rhea-swap/model').RheaSwapQuoteMode
   quotePurpose: SwapPageQuotePurpose | undefined
-  quoteResult: import('@/core/services/rhea-swap/rhea-swap-model').RheaSwapQuoteView | null
+  quoteResult: import('@/services/swap/rhea-swap/model').RheaSwapQuoteView | null
   receiveTargets:
     | import('@/popup/services/receive-targets-client').AdditionalReceiveTargetsView
     | null
   recipientError: string | null
   requestedCrossChainAmount: string | null
   requestedCrossChainDestinationToken:
-    | import('@/core/services/rhea-swap/rhea-swap-model').RheaSwapToken
+    | import('@/services/swap/rhea-swap/model').RheaSwapToken
     | null
   requestedCrossChainRecipient: string | null
   requestedCrossChainSourceMode: string | null
@@ -187,7 +185,7 @@ export type SwapSessionBindings = {
     | null
   requestedSendDestinationChainId: string | null
   requestedSourceAssetId: string | null
-  requestedSourceToken: import('@/core/services/rhea-swap/rhea-swap-model').RheaSwapToken | null
+  requestedSourceToken: import('@/services/swap/rhea-swap/model').RheaSwapToken | null
   requiresRecipientAddress: boolean
   resetQuoteReview: () => void
   resolvedRecipientAddress: string
@@ -208,7 +206,7 @@ export type SwapSessionBindings = {
   selectedSendDestination:
     | {
         chain: import('@/popup/services/account-networks-client').AccountNetworkView
-        descriptor: import('@/core/services/rhea-swap/rhea-swap-model').RheaSwapChainDescriptor
+        descriptor: import('@/services/swap/rhea-swap/model').RheaSwapChainDescriptor
       }
     | undefined
   selectionSwapChains:
@@ -217,7 +215,7 @@ export type SwapSessionBindings = {
   sendDestinationCatalog: {
     key: string
     revision: number
-    tokens: readonly import('@/core/services/rhea-swap/rhea-swap-model').RheaSwapToken[]
+    tokens: readonly import('@/services/swap/rhea-swap/model').RheaSwapToken[]
     failedChainIds: readonly number[]
     error: string | null
   } | null
@@ -312,18 +310,18 @@ export type SwapSessionBindings = {
   storageV2Account: import('@/popup/services/account-networks-client').AccountNetworksView | null
   storeBalance: import('@/types/wallet').ZcashBalance | null
   supportsPrivateDestination: (
-    token: import('@/core/services/rhea-swap/rhea-swap-model').RheaSwapToken,
+    token: import('@/services/swap/rhea-swap/model').RheaSwapToken,
     mode?: import('@/popup/services/quote-deposit-transfer-client').QuoteDepositExecutionMode
   ) => boolean
   swap: {
     selectionReady: boolean
-    tokenIn: import('@/core/services/rhea-swap/rhea-swap-model').RheaSwapToken | null
+    tokenIn: import('@/services/swap/rhea-swap/model').RheaSwapToken | null
     selectedSourceAssetId: string | null
-    tokenOut: import('@/core/services/rhea-swap/rhea-swap-model').RheaSwapToken | null
-    tokens: readonly import('@/core/services/rhea-swap/rhea-swap-model').RheaSwapToken[]
-    sourceTokens: readonly import('@/core/services/rhea-swap/rhea-swap-model').RheaSwapToken[]
-    crossChainDestinationTokens: readonly import('@/core/services/rhea-swap/rhea-swap-model').RheaSwapToken[]
-    destinationTokens: readonly import('@/core/services/rhea-swap/rhea-swap-model').RheaSwapToken[]
+    tokenOut: import('@/services/swap/rhea-swap/model').RheaSwapToken | null
+    tokens: readonly import('@/services/swap/rhea-swap/model').RheaSwapToken[]
+    sourceTokens: readonly import('@/services/swap/rhea-swap/model').RheaSwapToken[]
+    crossChainDestinationTokens: readonly import('@/services/swap/rhea-swap/model').RheaSwapToken[]
+    destinationTokens: readonly import('@/services/swap/rhea-swap/model').RheaSwapToken[]
     amountIn: string
     amountOut: string
     recipientAddress: string
@@ -364,34 +362,28 @@ export type SwapSessionBindings = {
     retryTokenCatalog: () => void
     resetSwap: () => void
     setTokenPair: (
-      nextTokenIn: import('@/core/services/rhea-swap/rhea-swap-model').RheaSwapToken,
-      nextTokenOut: import('@/core/services/rhea-swap/rhea-swap-model').RheaSwapToken | null
+      nextTokenIn: import('@/services/swap/rhea-swap/model').RheaSwapToken,
+      nextTokenOut: import('@/services/swap/rhea-swap/model').RheaSwapToken | null
     ) => void
     selectTokenPairForModeChange: (
-      nextTokenIn: import('@/core/services/rhea-swap/rhea-swap-model').RheaSwapToken,
-      nextTokenOut: import('@/core/services/rhea-swap/rhea-swap-model').RheaSwapToken | null
+      nextTokenIn: import('@/services/swap/rhea-swap/model').RheaSwapToken,
+      nextTokenOut: import('@/services/swap/rhea-swap/model').RheaSwapToken | null
     ) => void
-    setProvisionalTokenIn: (
-      token: import('@/core/services/rhea-swap/rhea-swap-model').RheaSwapToken
-    ) => void
+    setProvisionalTokenIn: (token: import('@/services/swap/rhea-swap/model').RheaSwapToken) => void
     selectTokenIn: (
-      token: import('@/core/services/rhea-swap/rhea-swap-model').RheaSwapToken,
+      token: import('@/services/swap/rhea-swap/model').RheaSwapToken,
       remember?: boolean
     ) => void
-    selectTokenOut: (
-      token: import('@/core/services/rhea-swap/rhea-swap-model').RheaSwapToken
-    ) => void
-    selectTokenOutForFlow: (
-      token: import('@/core/services/rhea-swap/rhea-swap-model').RheaSwapToken
-    ) => void
+    selectTokenOut: (token: import('@/services/swap/rhea-swap/model').RheaSwapToken) => void
+    selectTokenOutForFlow: (token: import('@/services/swap/rhea-swap/model').RheaSwapToken) => void
     loadSelectorTokens: (
       direction: 'from' | 'cross-chain-to',
       onTokens: (
-        tokens: readonly import('@/core/services/rhea-swap/rhea-swap-model').RheaSwapToken[]
+        tokens: readonly import('@/services/swap/rhea-swap/model').RheaSwapToken[]
       ) => void,
       isCancelled: () => boolean,
       chainIds: readonly number[]
-    ) => Promise<readonly import('@/core/services/rhea-swap/rhea-swap-model').RheaSwapToken[]>
+    ) => Promise<readonly import('@/services/swap/rhea-swap/model').RheaSwapToken[]>
     clearTokenOutForFlow: () => void
     clearTokenPairForFlow: () => void
     updateAmountIn: (value: string) => void
@@ -424,7 +416,7 @@ export type SwapSessionBindings = {
   walletSourcesScope: string | null
   walletSourcesTraceId: string
   walletSwapSourceBalances: ReadonlyMap<string, string>
-  walletSwapSourceTokens: readonly import('@/core/services/rhea-swap/rhea-swap-model').RheaSwapToken[]
+  walletSwapSourceTokens: readonly import('@/services/swap/rhea-swap/model').RheaSwapToken[]
   walletZecPrice: string | undefined
   zcashFundingBalance: import('@/core/wallet/funding-balance').FundingBalance
   zcashKeySource: import('@/types/wallet').KeySource | undefined

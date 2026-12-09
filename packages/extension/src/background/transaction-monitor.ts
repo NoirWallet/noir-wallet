@@ -1,6 +1,6 @@
 import type { SwapStatus } from '@/services/clients/near-intents/types'
 import { evaluateIntentsStatusQuoteBinding } from '@/services/clients/near-intents/status'
-import { parseSwapStatusResponse } from '@/services/swap/one-click-swap-response'
+import { parseSwapStatusResponse } from '@/services/swap/status/one-click'
 import { backgroundSwapTokenCatalog } from './swap-token-catalog'
 import { transactionRecorder } from './transaction-recorder'
 import { zcashTxMonitor } from './zcash-tx-monitor'

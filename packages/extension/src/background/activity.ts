@@ -54,7 +54,7 @@ import type { BitcoinSupportedAddressType } from '@/core/chains/bitcoin'
 import { credentialSession } from './credential-session'
 import { ChromeConfidentialFundingStore } from './confidential-funding-store'
 import { refreshZcashReceiveConfirmations } from './zcash-receive-confirmations'
-import { recoverRheaWithdrawActivity } from './rhea-swap'
+import { recoverRheaWithdrawActivity } from '@/services/swap/rhea-swap/factory'
 
 const ACTIVITY_REFRESH_TTL_MS = 5 * 60_000
 const PENDING_ACTIVITY_REFRESH_TTL_MS = 30_000

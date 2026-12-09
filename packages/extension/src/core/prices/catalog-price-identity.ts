@@ -1,6 +1,6 @@
 import { resolveIntentsWalletAsset } from '@/services/clients/near-intents/assets'
 import type { Network } from '@/types'
-import { resolveRheaSwapCanonicalAssetId } from '@/core/services/rhea-swap/rhea-swap-asset-identity'
+import { resolveRheaSwapCanonicalAssetId } from '@/services/swap/rhea-swap/asset-identity'
 import type { NearIntentsToken } from '@/services/clients/near-intents/types'
 import { catalogPriceAssetId, findAssetPrice, type AssetPriceReadModel } from './asset-price'
 

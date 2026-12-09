@@ -7,15 +7,14 @@ import { assertMainnetProtocolFeature } from '@/lib/runtime-network'
 import { cleanRetiredStoreCaches } from '@/store/cache-storage'
 import {
   fetchOneClickTokenCatalog,
-  ONE_CLICK_TOKEN_REFRESH_INTERVAL_MS,
-  type OneClickCatalogRequestOptions,
-  type OneClickCatalogResponse
-} from '@/services/swap/one-click-token-catalog'
+  ONE_CLICK_TOKEN_REFRESH_INTERVAL_MS
+} from '@/services/swap/catalog/one-click'
+import type { OneClickCatalogRequestOptions, OneClickCatalogResponse } from '@/services/swap/types'
 import {
   fetchCoinGeckoTokenIcons,
   fetchRheaTokenIcons,
   MAX_COINGECKO_ICON_COUNT
-} from '@/services/swap/swap-token-icons'
+} from '@/services/swap/catalog/icons'
 
 export const SWAP_CATALOG_REFRESH_ALARM = 'swap-token-catalog-refresh'
 const CATALOG_TTL_MS = 60 * 60 * 1000

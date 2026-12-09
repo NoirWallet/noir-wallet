@@ -1,6 +1,6 @@
 import { isDeprecatedIntentsToken } from '@/services/clients/near-intents/assets'
 import Big from 'big.js'
-import { fetchOneClickTokenCatalog } from '@/services/swap/one-click-token-catalog'
+import { fetchOneClickTokenCatalog } from '@/services/swap/catalog/one-click'
 import type { AssetPriceSourceMapping } from '@/core/prices/asset-market-mappings'
 import type { OneClickContractAssetPriceSourceMapping } from '@/core/prices/user-asset-price-mappings'
 

@@ -4,7 +4,7 @@ import { parseAccountId } from '@/core/accounts/domain'
 import { parseAssetId } from '@/core/chains/registry'
 import { parseKeyDomainId } from '@/core/keyring/domain'
 import { IndexedDbTransactionRepository } from '@/infrastructure/persistence/repositories'
-import type { RheaSwapQuoteView } from '@/core/services/rhea-swap'
+import type { RheaSwapQuoteView } from '@/services/swap/rhea-swap'
 import type { BackgroundEvmTransferRouter } from './evm-transfer-router'
 
 const APPROVE_ABI = parseAbi(['function approve(address spender, uint256 amount) returns (bool)'])

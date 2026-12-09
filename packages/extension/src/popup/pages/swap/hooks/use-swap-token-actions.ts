@@ -6,7 +6,7 @@ import {
 import { useCallback, useEffect, useRef, useTransition } from 'react'
 import { useNavigate } from '../../../provider/Router'
 import { isZecToken } from '../utils/helper'
-import type { RheaSwapToken } from '@/core/services/rhea-swap'
+import type { RheaSwapToken } from '@/services/swap/rhea-swap'
 import { useSwapPreferences } from '@/store/swap-store'
 import type { BalanceDomain } from '../../../components/account/BalanceDomainTabs'
 import { ZEC_ZCASH_ASSET } from '@/services/clients/near-intents/assets'
@@ -14,7 +14,7 @@ import {
   createSwapTokenPreferenceScope,
   isSameSwapAsset
 } from '@/popup/services/swap-token-selection'
-import { getRheaSwapErrorMessage } from '@/popup/services/rhea-swap-client'
+import { getRheaSwapErrorMessage } from '@/services/swap/rhea-swap/client/errors'
 import {
   resolveNativeZecIntentsDestination,
   resolveSwapRecipientChainId

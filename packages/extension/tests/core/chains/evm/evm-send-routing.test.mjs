@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { it } from 'node:test'
-import { resolveConfidentialEvmAssetSupport } from '../../../../src/core/services/rhea-swap/rhea-confidential-support.ts'
+import { resolveConfidentialEvmAssetSupport } from '../../../../src/services/swap/rhea-swap/confidential-support.ts'
 import {
   isCurrentAccountPrivateEvmAddress,
   resolveEvmAddressRole
@@ -17,7 +17,7 @@ import {
   loadEvmSendCatalog,
   readEvmSendDestinationSupport
 } from '../../../../src/popup/services/evm-send-catalog.ts'
-import { createRheaSwapClient } from '../../../../src/popup/services/rhea-swap-client.ts'
+import { createRheaSwapClient } from '../../../../src/services/swap/rhea-swap/client/index.ts'
 import {
   createNativeTransferSource,
   estimateNativeTransferMaximum,
@@ -27,8 +27,8 @@ import { createQuoteDepositTransferClient } from '../../../../src/popup/services
 import {
   MemoryRheaSwapQuoteSessionStore,
   RheaSwapService
-} from '../../../../src/background/rhea-swap-service.ts'
-import { RheaSwapCatalogClient } from '../../../../src/background/rhea-swap-catalog-client.ts'
+} from '../../../../src/services/swap/rhea-swap/service.ts'
+import { RheaSwapCatalogClient } from '../../../../src/services/swap/rhea-swap/catalog-client.ts'
 import { createEvmWalletClient } from '../../../../src/popup/services/evm-wallet-client.ts'
 
 const chain = { id: 'eip155:1', family: 'evm', network: { kind: 'mainnet' } }

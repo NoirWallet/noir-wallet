@@ -2,7 +2,7 @@ import { test } from 'node:test'
 import { createHash } from 'node:crypto'
 import { expect } from '@playwright/test'
 
-import { RheaSwapNearCoordinator } from '../../../src/background/rhea-swap-near.ts'
+import { RheaSwapNearCoordinator } from '../../../src/services/swap/rhea-swap/near.ts'
 import {
   NEAR_MOVE_DEPOSIT_ADDRESS,
   NEAR_MOVE_MEMO

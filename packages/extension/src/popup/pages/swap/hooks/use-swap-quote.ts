@@ -3,7 +3,7 @@ import { useLocation } from 'react-router-dom'
 import { useSwapPreferences } from '@/store/swap-store'
 import { ZEC_DECIMALS } from '@/config/wallet'
 import type { NetworkFeeTier } from '@/core/transactions/domain'
-import type { RheaSwapQuoteView, RheaSwapReviewView } from '@/core/services/rhea-swap'
+import type { RheaSwapQuoteView, RheaSwapReviewView } from '@/services/swap/rhea-swap'
 import type { EvmFeeSelection } from '@/infrastructure/chains/evm'
 import { loadQuoteDepositEvmFeePreviews } from '@/popup/services/quote-deposit-transfer-client'
 import { useNativeZecSwapQuote } from './use-native-zec-swap-quote'
@@ -11,6 +11,7 @@ import { useRheaSwapQuote } from './use-rhea-swap-quote'
 import { parseDisplayUnitAmount } from '@/lib/number-format'
 import { ZEC_ZCASH_ASSET } from '@/services/clients/near-intents/assets'
 import { resolveNativeZecIntentsDestination } from '@/popup/services/swap-page-model'
+import type { PrepareNativeZecIntentsSwapInput } from '@/popup/services/native-zec-intents-swap-client'
 
 import { prepareSwapReview } from '../utils/quote/prepare-swap-review'
 import { QUOTE_SHARED_KEYS } from '../utils/swap-page-keys'
@@ -82,7 +83,57 @@ export function useSwapQuote(exclusive: Record<string, any>) {
   const setTransferPreparationError = useCallback((transferPreparationError: string | null) => {
     setSwapPageState({ transferPreparationError })
   }, [])
+  const publicOneClickInput = useMemo((): PrepareNativeZecIntentsSwapInput | null => {
+    const request = liveQuoteRequest?.request
+    if (
+      shieldNativeZecSwap ||
+      quotePurpose !== 'wallet-swap' ||
+      !swap.isZecSource ||
+      fundingSource !== 'shielded' ||
+      currentNetwork !== 'mainnet' ||
+      !request ||
+      request.confidentiality !== undefined ||
+      !swap.tokenOut ||
+      swap.tokenOut.isDisplaySeed === true ||
+      !effectiveWalletId ||
+      !effectiveAccountId
+    )
+      return null
+    const destination = resolveNativeZecIntentsDestination(
+      swap.tokenOut,
+      portfolio,
+      currentNetwork,
+      nativeIntentsManagedAssets ?? [],
+      nativeIntentsCatalog
+    )
+    if (!destination) return null
+    return {
+      network: currentNetwork,
+      walletId: effectiveWalletId,
+      accountId: effectiveAccountId,
+      amountZats: request.amountIn,
+      destination: { ...destination, recipient: request.recipient },
+      refundAddress: request.sender,
+      recipientType: 'DESTINATION_CHAIN',
+      fundingSource: 'shielded',
+      slippageBps: request.slippageBps
+    }
+  }, [
+    liveQuoteRequest,
+    shieldNativeZecSwap,
+    quotePurpose,
+    swap.isZecSource,
+    swap.tokenOut,
+    fundingSource,
+    currentNetwork,
+    effectiveWalletId,
+    effectiveAccountId,
+    portfolio,
+    nativeIntentsManagedAssets,
+    nativeIntentsCatalog
+  ])
   useRheaSwapQuote({
+    oneClick: publicOneClickInput,
     purpose: quotePurpose,
     setQuote,
     setReview,
@@ -125,8 +176,12 @@ export function useSwapQuote(exclusive: Record<string, any>) {
   )
 
   const nativeIntentsRequest = useMemo(() => {
+    if (!shieldNativeZecSwap) {
+      return publicOneClickInput && liveQuoteRequest && rheaReviewScope
+        ? { scope: rheaReviewScope, key: liveQuoteRequest.key, input: publicOneClickInput }
+        : null
+    }
     if (
-      !shieldNativeZecSwap ||
       awaitingNativeDestinationRestore ||
       !sharedPairMatches ||
       !swap.selectionReady ||
@@ -182,6 +237,9 @@ export function useSwapQuote(exclusive: Record<string, any>) {
     }
   }, [
     shieldNativeZecSwap,
+    publicOneClickInput,
+    liveQuoteRequest,
+    rheaReviewScope,
     sharedPairMatches,
     swap.selectionReady,
     swap.isZecSource,
@@ -204,17 +262,32 @@ export function useSwapQuote(exclusive: Record<string, any>) {
     quoteRefreshTick
   ])
   const handleNativeIntentsQuoteExpiry = useCallback(() => {
-    setSwapPageState({ transferPreparationError: null })
-    setSwapPageState(state => ({ quoteRefreshTick: state.quoteRefreshTick + 1 }))
+    // Public best-price quotes are refreshed by the input quote flow.
+    setSwapPageState(state => ({
+      transferPreparationError: null,
+      ...(state.shieldNativeZecSwap ? {} : { viewStep: 'input' as const }),
+      quoteRefreshTick: state.quoteRefreshTick + 1
+    }))
   }, [])
   const nativeIntentsRequestKey = nativeIntentsRequest?.key ?? null
+  const { swapQuoteProvider } = readSwapPageState()
+  const nativeIntentsRoute = Boolean(
+    swap.isZecSource &&
+    (shieldNativeZecSwap || (swapQuoteProvider === 'one-click' && nativeIntentsRequest !== null))
+  )
   publishSwapPageFields(
     {
       handleNativeIntentsQuoteExpiry,
       nativeIntentsRequest,
-      nativeIntentsRequestKey
+      nativeIntentsRequestKey,
+      nativeIntentsRoute
     },
-    ['handleNativeIntentsQuoteExpiry', 'nativeIntentsRequest', 'nativeIntentsRequestKey']
+    [
+      'handleNativeIntentsQuoteExpiry',
+      'nativeIntentsRequest',
+      'nativeIntentsRequestKey',
+      'nativeIntentsRoute'
+    ]
   )
   useNativeZecSwapQuote({
     setAmountOut: swap.setAmountOut,

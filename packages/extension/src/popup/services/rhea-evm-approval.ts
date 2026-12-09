@@ -1,11 +1,11 @@
-import type { RheaSwapEvmTransactionPlan } from '@/core/services/rhea-swap'
+import type { RheaSwapEvmTransactionPlan } from '@/services/swap/rhea-swap'
 import type { KeySource } from '@/types/wallet'
 import type { EvmWalletClient } from './evm-wallet-client'
 export {
   canContinueCombinedSwap,
   getCombinedSwapFeeLimit,
   type CombinedSwapFeeLimit
-} from '@/core/services/rhea-swap/combined-swap-review'
+} from '@/services/swap/rhea-swap/combined-swap-review'
 
 export async function requiredRheaEvmApproval(input: {
   readonly approval: RheaSwapEvmTransactionPlan['approval']

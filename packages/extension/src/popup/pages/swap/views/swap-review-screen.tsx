@@ -52,6 +52,7 @@ export function renderSwapReview({ actions, quote, session }: SwapPageSources) {
     reviewLiveQuote,
     rheaReview,
     rheaSigningReview,
+    nativeIntentsRoute,
     shieldNativeZecSwap,
     swap,
     transferPreparationError,
@@ -93,14 +94,9 @@ export function renderSwapReview({ actions, quote, session }: SwapPageSources) {
   } = actions
   const { loadSourceFeeTierPreviews, reviewedEvmFeeSelection, reviewingApproval } = quote
   const { reviewAfterQuoteRefresh } = readSwapPageRefs()
-  if (
-    viewStep === 'review' &&
-    shieldNativeZecSwap &&
-    swap.isZecSource &&
-    swap.tokenIn &&
-    swap.tokenOut
-  ) {
+  if (viewStep === 'review' && nativeIntentsRoute && swap.tokenIn && swap.tokenOut) {
     const review = nativeReview
+    const confidential = shieldNativeZecSwap
     return (
       <SwapReviewView
         tokenIn={swap.tokenIn}
@@ -112,16 +108,26 @@ export function renderSwapReview({ actions, quote, session }: SwapPageSources) {
             : ''
         }
         minAmountOut={review?.minimumOutputRaw ?? ''}
-        recipient=""
-        recipientLabel="NEAR Confidential account"
+        recipient={confidential ? '' : (review?.destination.recipient ?? '')}
+        {...(confidential ? { recipientLabel: 'NEAR Confidential account' } : {})}
         sourceAccount={{
           address: currentAccount?.addresses[fundingSource],
           badge: fundingSource === 'shielded' ? 'Shield' : 'Transparent'
         }}
-        destinationAccount={{
-          badge: 'Confidential'
-        }}
-        destinationDetails={{ network: 'NEAR Confidential', chainIcon: 'near' }}
+        destinationAccount={
+          confidential
+            ? { badge: 'Confidential' }
+            : {
+                name: requiresRecipientAddress ? undefined : accountDisplayName,
+                address: review?.destination.recipient,
+                badge: requiresRecipientAddress ? undefined : 'Public'
+              }
+        }
+        destinationDetails={
+          confidential
+            ? { network: 'NEAR Confidential', chainIcon: 'near' }
+            : { network: formatChainName(swap.tokenOut.blockchain) }
+        }
         fromFiat={swap.fromFiat}
         toFiat={swap.toFiat}
         rate={swap.rate}
@@ -132,7 +138,8 @@ export function renderSwapReview({ actions, quote, session }: SwapPageSources) {
           tokenOutPrice: swap.tokenOutPrice
         })}
         slippage={swap.slippage}
-        provider="near-confidential"
+        provider={confidential ? 'near-confidential' : 'nearintents'}
+        {...(confidential ? {} : { routerName: 'NEAR Intents' })}
         appFee={
           review?.appFeeBps
             ? { sourceAmountRaw: review.amountZats, bps: review.appFeeBps }

@@ -5,12 +5,12 @@ import { ONE_CLICK_TOKEN_CATALOG_URL } from '../../../src/services/clients/near-
 import { BackgroundSwapTokenCatalog } from '../../../src/background/swap-token-catalog.ts'
 import { evaluateIntentsStatusQuoteBinding } from '@/services/clients/near-intents/status'
 import { parseSwapTokenCatalogResponse } from '@/services/clients/near-intents/validate'
-import { fetchQuote } from '../../../src/services/swap/one-click-swap-quote.ts'
 import {
-  parseQuoteSuccessResponse,
-  parseSwapStatusResponse
-} from '../../../src/services/swap/one-click-swap-response.ts'
-import { parseCoinGeckoIconCatalogResponse } from '../../../src/services/swap/swap-token-icons.ts'
+  fetchQuote,
+  parseQuoteSuccessResponse
+} from '../../../src/services/swap/quote/one-click.ts'
+import { parseSwapStatusResponse } from '../../../src/services/swap/status/one-click.ts'
+import { parseCoinGeckoIconCatalogResponse } from '../../../src/services/swap/catalog/icons.ts'
 
 function installCatalogStorage(testContext) {
   const original = globalThis.chrome

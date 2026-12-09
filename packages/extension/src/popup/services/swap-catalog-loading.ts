@@ -3,7 +3,7 @@ import {
   RHEA_SWAP_CHAIN_CATALOG,
   getRheaSwapTokenRouteAddress,
   type RheaSwapToken
-} from '@/core/services/rhea-swap'
+} from '@/services/swap/rhea-swap'
 import type { ChainDefinition } from '@/core/chains/registry'
 import { rheaSwapClient } from './rhea-swap-client'
 import { getChainFromAssetId } from '@/lib/format'

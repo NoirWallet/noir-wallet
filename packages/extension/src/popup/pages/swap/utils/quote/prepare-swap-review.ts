@@ -28,7 +28,8 @@ import { nativeZecQuoteTerms, rheaQuoteTerms } from '@/popup/services/quote-revi
 import { nativeZecIntentsReviewChanged } from '@/core/services/native-zec-intents-swap'
 import { formatSwapReceiveSymbol } from '@/lib/swap-receive-symbol'
 import { formatBaseUnitDecimalAmount } from '@/lib/number-format'
-import { getRheaSwapErrorMessage, rheaSwapClient } from '@/popup/services/rhea-swap-client'
+import { rheaSwapClient } from '@/popup/services/rhea-swap-client'
+import { getRheaSwapErrorMessage } from '@/services/swap/rhea-swap/client/errors'
 import {
   createSwapQuoteRefreshTarget,
   getRheaSwapQuoteDeadline,
@@ -77,7 +78,7 @@ export async function prepareSwapReview(
   } = input
   const page = readSwapPageState()
   const {
-    shieldNativeZecSwap,
+    nativeIntentsRoute,
     swap,
     hasInsufficientFunds,
     nativeIntentsQuoteReady,
@@ -122,7 +123,7 @@ export async function prepareSwapReview(
     quoteRequestSequence,
     reviewAfterQuoteRefresh
   } = readSwapPageRefs()
-  if (shieldNativeZecSwap && swap.isZecSource) {
+  if (nativeIntentsRoute) {
     if (hasInsufficientFunds || preparingReview.current) return
     if (
       !nativeIntentsQuoteReady ||

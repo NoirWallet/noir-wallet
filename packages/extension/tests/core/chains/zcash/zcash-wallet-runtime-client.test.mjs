@@ -227,7 +227,8 @@ test.describe('Zcash wallet Background client', () => {
       })
       await expect(zcashWalletRuntimeClient.unlock('correct-password')).resolves.toEqual({
         success: false,
-        upgradeFailed: true
+        upgradeFailed: true,
+        detail: 'Credential compatibility migration failed'
       })
     } finally {
       globalThis.chrome = originalChrome

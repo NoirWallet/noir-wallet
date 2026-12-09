@@ -1,4 +1,4 @@
-import type { RheaSwapReviewView } from '@/core/services/rhea-swap'
+import type { RheaSwapReviewView } from '@/services/swap/rhea-swap'
 import type { RheaSwapTransactionBinding } from '@/core/transactions/domain'
 import { formatBaseUnitAmount } from '@/lib/number-format'
 

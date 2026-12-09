@@ -43,7 +43,7 @@ import {
   type ActivityPerspective
 } from '@/popup/services/activity-action-label'
 import type { TransactionProgressStep } from '@/popup/services/transaction-progress'
-import { isInternalSwapProvider } from '@/popup/services/rhea-swap-client'
+import { isInternalSwapProvider } from '@/services/swap/rhea-swap/client/presentation'
 import {
   getLifecycleStatusPresentation,
   type TransactionPresentationTone

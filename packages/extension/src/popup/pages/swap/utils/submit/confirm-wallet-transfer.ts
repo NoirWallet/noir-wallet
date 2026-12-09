@@ -10,7 +10,7 @@ import { transactionFailedBeforeBroadcast } from '@/core/transactions/transactio
 import { logger } from '@/lib/logger'
 import { EvmWalletClientError } from '@/popup/services/evm-wallet-client'
 import { quoteDepositTransferClient } from '@/popup/services/quote-deposit-transfer-client'
-import { getRheaSwapErrorMessage } from '@/popup/services/rhea-swap-client'
+import { getRheaSwapErrorMessage } from '@/services/swap/rhea-swap/client/errors'
 import { swapApprovalContinuationClient } from '@/popup/services/swap-approval-continuation-client'
 
 export async function confirmWalletTransfer(input: {

@@ -95,7 +95,7 @@ export function useSwapSubmit(exclusive: Record<string, any>) {
     setCombinedApprovalNetwork,
     setRefreshedNativeFeeScope,
     setSubmittedApproval,
-    shieldNativeZecSwap,
+    nativeIntentsRoute,
     stageQuoteReview,
     submittedApproval,
     swap,
@@ -272,7 +272,7 @@ export function useSwapSubmit(exclusive: Record<string, any>) {
         : quoteResult
           ? 0
           : null,
-    active: viewStep === 'review' && !shieldNativeZecSwap && !isPreparingReview && !isSending,
+    active: viewStep === 'review' && !nativeIntentsRoute && !isPreparingReview && !isSending,
     refresh:
       rheaQuoteAccepted &&
       !transferPreparationError &&
@@ -284,7 +284,7 @@ export function useSwapSubmit(exclusive: Record<string, any>) {
   })
   useQuoteReviewTimer({
     expiresAt: nativeIntentsQuote?.review.expiresAt ?? null,
-    active: viewStep === 'review' && shieldNativeZecSwap && !isSending,
+    active: viewStep === 'review' && nativeIntentsRoute && !isSending,
     refresh:
       nativeReview && isQuoteReviewAccepted(nativeReviewScope, nativeReview.quoteId)
         ? handleNativeIntentsQuoteExpiry
@@ -293,7 +293,7 @@ export function useSwapSubmit(exclusive: Record<string, any>) {
   })
 
   const handleConfirmSwap = useCallback(async () => {
-    if (shieldNativeZecSwap && swap.isZecSource) {
+    if (nativeIntentsRoute) {
       await confirmNativeZecIntentsSwap({
         isQuoteReviewAccepted,
         currentAccount,
@@ -399,7 +399,7 @@ export function useSwapSubmit(exclusive: Record<string, any>) {
       return
     }
   }, [
-    shieldNativeZecSwap,
+    nativeIntentsRoute,
     nativeIntentsQuoteReady,
     nativeIntentsQuote,
     nativeIntentsRequestKey,

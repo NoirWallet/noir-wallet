@@ -1,7 +1,7 @@
 import { findCatalogPrice } from '@/core/prices/catalog-price-identity'
 import Big, { safeBig } from '@/lib/big'
 import { type AssetPriceReadModel } from '@/core/prices'
-import type { RheaSwapToken } from '@/core/services/rhea-swap'
+import type { RheaSwapToken } from '@/services/swap/rhea-swap'
 import type { Network } from '@/types'
 
 interface SwapAmountValuesInput {

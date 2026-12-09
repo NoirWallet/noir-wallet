@@ -1,11 +1,8 @@
 import type { OneClickOrder, OneClickViewer } from '@/services/clients/near-intents/types'
 import { DedupPromise } from '@/lib/async-utils'
 import { FetchHttpError, FetchTimeoutError, type fetchJsonWithTimeout } from '@/lib/fetch-utils'
-import {
-  OneClickStatusApi,
-  parseOneClickChallenge,
-  type OneClickChallenge
-} from '@/services/swap/one-click-status-api'
+import { OneClickStatusApi, parseOneClickChallenge } from '@/services/swap/status/one-click'
+import type { OneClickChallenge } from '@/services/swap/types'
 import type { Network } from '@/types/wallet'
 
 export interface OneClickAccount {

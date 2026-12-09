@@ -8,12 +8,11 @@ import {
   fetchWithTimeout,
   jsonRequestInit
 } from '@/lib/fetch-utils'
-import { classifyRheaQuoteFailure } from '@/services/swap/rhea-swap-quote-failure'
 import {
   getRheaSwapMinimumAmountMessage,
   RheaSwapHttpError,
   type RheaSwapErrorStage
-} from '@/core/services/rhea-swap/rhea-swap-error'
+} from '@/services/swap/rhea-swap/error'
 import { RHEA_SWAP_API_BASE } from '@/services/clients/near-intents/constants'
 import {
   CROSSCHAIN_SWAP_PATH_PREFIX,
@@ -29,6 +28,7 @@ import {
   SWAP_QUOTE_PATH,
   SWAP_REPORT_PATH
 } from './constants'
+import { classifyRheaQuoteFailure } from './quote-failure'
 import type { CrosschainRequestOptions } from './types'
 
 const SWAP_API_BASE = RHEA_SWAP_API_BASE.replace(/\/$/, '')

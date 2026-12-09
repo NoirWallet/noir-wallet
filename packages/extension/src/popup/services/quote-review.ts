@@ -1,4 +1,4 @@
-import type { RheaSwapQuoteView } from '@/core/services/rhea-swap'
+import type { RheaSwapQuoteView } from '@/services/swap/rhea-swap'
 import type {
   ConfidentialFundingPreview,
   ConfidentialFundingReview

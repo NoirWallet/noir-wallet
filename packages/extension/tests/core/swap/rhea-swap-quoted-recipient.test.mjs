@@ -3,12 +3,12 @@ import { it } from 'node:test'
 import {
   parseRheaSwapQuoteRequest,
   toRheaSwapProtocolRequest
-} from '../../../src/core/services/rhea-swap/rhea-swap-model.ts'
+} from '../../../src/services/swap/rhea-swap/model.ts'
 import {
   MemoryRheaSwapQuoteSessionStore,
   RheaSwapService
-} from '../../../src/background/rhea-swap-service.ts'
-import { parseRheaSwapQuoteView } from '../../../src/core/services/rhea-swap/rhea-swap-runtime.ts'
+} from '../../../src/services/swap/rhea-swap/service.ts'
+import { parseRheaSwapQuoteView } from '../../../src/services/swap/rhea-swap/runtime.ts'
 import { createRheaSwapBinding } from '../../../src/popup/services/quote-deposit-transfer-client.ts'
 
 it('returns the requested recipient with the quote and binds transfer activity to it', async () => {

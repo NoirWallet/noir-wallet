@@ -38,7 +38,7 @@ import { BackgroundBitcoinTransferController } from './bitcoin-transfer-controll
 import { getBitcoinAccountPreferences } from './bitcoin-account-preferences'
 import { notifyBalanceChanged } from '@/store/balance/updates'
 import { credentialSession } from './credential-session'
-import { recordRheaSwapGraphBroadcast } from './rhea-swap'
+import { recordRheaSwapGraphBroadcast } from '@/services/swap/rhea-swap/factory'
 import { reportBackgroundSendBroadcast } from './analytics/send-broadcast'
 import { requireSelectedTransferNetwork } from './transfer-account-network-selection'
 

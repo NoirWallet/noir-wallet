@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react'
 import { Icon } from '@iconify/react'
 import type { NearIntentsToken } from '@/services/clients/near-intents/types'
-import type { RheaSwapRouteView } from '@/core/services/rhea-swap'
+import type { RheaSwapRouteView } from '@/services/swap/rhea-swap'
 import { formatBaseUnitDecimalAmount, formatTokenQuantity } from '@/lib/number-format'
 import { formatSwapReceiveSymbol } from '@/lib/swap-receive-symbol'
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/popup/components/ui/dialog'

@@ -3,7 +3,7 @@ import {
   RHEA_SWAP_CHAIN_CATALOG,
   type RheaSwapCatalogResult,
   type RheaSwapToken
-} from '@/core/services/rhea-swap'
+} from '@/services/swap/rhea-swap'
 import { parseSolanaPublicKey } from '@/core/chains/solana'
 import {
   createAssetRegistry,
@@ -18,7 +18,7 @@ import {
   getCrossChainSendDestinationAssetId,
   type CrossChainSendAssetGroup
 } from '@/core/chains/cross-chain-asset-group'
-import { resolveRheaSwapCanonicalAssetId } from '@/core/services/rhea-swap/rhea-swap-asset-identity'
+import { resolveRheaSwapCanonicalAssetId } from '@/services/swap/rhea-swap/asset-identity'
 import type { Network } from '@/types'
 import { getSendRouteCostFromAmounts } from './send-route-cost'
 import type { ChainFeatureFlagValue } from '@/config/multichain-feature-flags'
