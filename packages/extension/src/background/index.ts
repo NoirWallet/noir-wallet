@@ -3524,8 +3524,12 @@ const handleRuntimeMessage: Parameters<typeof chrome.runtime.onMessage.addListen
       return true
     }
 
-    if (rpcMessage.method === 'wallet.exportViewingKey') {
-      sendResponse({ error: 'Viewing key Worker RPC is Background-only' })
+    if (
+      rpcMessage.method === 'wallet.exportViewingKey' ||
+      rpcMessage.method === 'wallet.processTransparentHistory' ||
+      rpcMessage.method === 'wallet.cancelTransparentHistory'
+    ) {
+      sendResponse({ error: 'Wallet Worker RPC is Background-only' })
       return true
     }
 

@@ -14,6 +14,7 @@ import { mapWasmAccountAddresses, mapWasmShieldedAddresses } from './account-add
 import type {
   HardwarePcztPair,
   JournalReplayOptions,
+  WalletSnapshotOptions,
   LedgerPcztSignatures,
   RPCSchema,
   VotingMethod,
@@ -694,14 +695,15 @@ export class ZcashWalletCore {
     return this.client.getLatestHeight()
   }
 
+  processTransparentHistory(signal: AbortSignal) {
+    return this.client.processTransparentHistory(signal)
+  }
+
   async getLatestBlock(): Promise<number> {
     return this.client.getLatestBlock()
   }
 
-  async persistDb(
-    key: string,
-    options?: { allowDuringSyncSession?: boolean; requireWrite?: boolean }
-  ): Promise<void> {
+  async persistDb(key: string, options?: WalletSnapshotOptions): Promise<void> {
     return this.client.persistDb(key, options)
   }
 

@@ -263,7 +263,7 @@ describe('Wallet sync recovery', () => {
     )
     assert.ok(zcashWalletRuntimeSource.includes('automatic: true'))
 
-    const sessionEnd = zcashWalletRuntimeSource.lastIndexOf('await core.endSyncSession()')
+    const sessionEnd = zcashWalletRuntimeSource.lastIndexOf('() => core.endSyncSession()')
     const automaticResync = zcashWalletRuntimeSource.lastIndexOf('await this.resyncZcashWallet(')
     assert.ok(sessionEnd >= 0 && automaticResync > sessionEnd)
   })

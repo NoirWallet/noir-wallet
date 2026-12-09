@@ -415,6 +415,11 @@ export const webwallet_prepare_sync_batch_interruptible: (
   d: number
 ) => number
 export const webwallet_prepare_sync_batch_optimized: (a: number, b: number) => number
+export const webwallet_process_transparent_history_slice: (
+  a: number,
+  b: number,
+  c: number
+) => number
 export const webwallet_replay_journal_entries: (a: number, b: number, c: number) => number
 export const webwallet_rescan_range: (a: number, b: number, c: number) => number
 export const webwallet_scan_journal_entry: (a: number, b: number, c: number) => number
@@ -458,11 +463,11 @@ export const rustsecp256k1_v0_14_default_error_callback_fn: (a: number, b: numbe
 export const rustsecp256k1_v0_14_default_illegal_callback_fn: (a: number, b: number) => void
 export const rustsecp256k1_v0_14_context_create: (a: number) => number
 export const rustsecp256k1_v0_14_context_destroy: (a: number) => void
-export const __wasm_bindgen_func_elem_17591: (a: number, b: number, c: number, d: number) => void
-export const __wasm_bindgen_func_elem_17608: (a: number, b: number, c: number, d: number) => void
-export const __wasm_bindgen_func_elem_13447: (a: number, b: number, c: number) => void
-export const __wasm_bindgen_func_elem_17593: (a: number, b: number, c: number) => void
-export const __wasm_bindgen_func_elem_13369: (a: number, b: number) => void
+export const __wasm_bindgen_func_elem_17611: (a: number, b: number, c: number, d: number) => void
+export const __wasm_bindgen_func_elem_17628: (a: number, b: number, c: number, d: number) => void
+export const __wasm_bindgen_func_elem_13467: (a: number, b: number, c: number) => void
+export const __wasm_bindgen_func_elem_17613: (a: number, b: number, c: number) => void
+export const __wasm_bindgen_func_elem_13389: (a: number, b: number) => void
 export const memory: WebAssembly.Memory
 export const __wbindgen_export: (a: number, b: number) => number
 export const __wbindgen_export2: (a: number, b: number, c: number, d: number) => number

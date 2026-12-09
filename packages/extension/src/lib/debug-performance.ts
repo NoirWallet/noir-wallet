@@ -7,11 +7,11 @@ export function createDebugRequestId(scope: string): string {
 }
 
 export function traceDebugStage<T>(
-  requestId: string,
+  requestId: string | undefined,
   stage: string,
   operation: () => Promise<T>
 ): Promise<T> {
-  if (!debugLogsEnabled) return operation()
+  if (!debugLogsEnabled || !requestId) return operation()
 
   const startedAt = performance.now()
   return operation().then(
@@ -31,7 +31,11 @@ export function traceDebugStage<T>(
   )
 }
 
-export function logDebugTiming(requestId: string, stage: string, startedAt: number): void {
-  if (!debugLogsEnabled) return
+export function logDebugTiming(
+  requestId: string | undefined,
+  stage: string,
+  startedAt: number
+): void {
+  if (!debugLogsEnabled || !requestId) return
   console.log(`[Timing] ${requestId} ${stage} ${Math.round(performance.now() - startedAt)}ms`)
 }

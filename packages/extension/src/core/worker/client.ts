@@ -23,6 +23,7 @@ import type {
   JournalReplayOptions,
   JournalSyncBatchResult,
   SyncOwner,
+  WalletSnapshotOptions,
   VotingMethod,
   ZcashTransactionContext
 } from './types'
@@ -123,6 +124,8 @@ const RPC_TIMEOUTS: Record<string, number> = {
   'wallet.prepareSyncBatchWithJournal': WASM_HEAVY,
   'wallet.prepareSyncBatch': WASM_HEAVY,
   'wallet.interruptSyncBatch': LIGHT,
+  'wallet.processTransparentHistory': WASM_HEAVY,
+  'wallet.cancelTransparentHistory': LIGHT,
   'wallet.syncSessionSetup': WASM_HEAVY,
   'wallet.sync': WASM_HEAVY,
   'wallet.syncNextBatch': WASM_HEAVY,
@@ -1055,8 +1058,26 @@ export class ZcashWorkerClient {
       walletId: this.wid(),
       network,
       journalWalletId,
-      allowAfterAbort: options?.allowAfterAbort
+      allowAfterAbort: options?.allowAfterAbort,
+      debugRequestId: options?.debugRequestId
     })
+  }
+
+  async processTransparentHistory(
+    signal: AbortSignal
+  ): Promise<RPCSchema['wallet.processTransparentHistory']['response'] | null> {
+    await this.ensureInitialized()
+    if (signal.aborted) return null
+    const payload = { walletId: this.wid(), sliceId: crypto.randomUUID() }
+    const cancel = () => {
+      void this.request('wallet.cancelTransparentHistory', payload).catch(() => {})
+    }
+    signal.addEventListener('abort', cancel, { once: true })
+    try {
+      return await this.request('wallet.processTransparentHistory', payload)
+    } finally {
+      signal.removeEventListener('abort', cancel)
+    }
   }
 
   async getLatestHeight(): Promise<number> {
@@ -1074,16 +1095,14 @@ export class ZcashWorkerClient {
     return this.request('wallet.getAccountBirthday', { walletId: this.wid(), accountId })
   }
 
-  async persistDb(
-    key: string,
-    options?: { allowDuringSyncSession?: boolean; requireWrite?: boolean }
-  ): Promise<void> {
+  async persistDb(key: string, options?: WalletSnapshotOptions): Promise<void> {
     await this.ensureInitialized()
     if (this.environment === 'extension') {
       const saved = await this.request('wallet.persistDb', {
         walletId: this.wid(),
         key,
-        allowDuringSyncSession: options?.allowDuringSyncSession
+        allowDuringSyncSession: options?.allowDuringSyncSession,
+        debugRequestId: options?.debugRequestId
       })
       if (options?.requireWrite && saved !== true) throw new Error('Wallet snapshot was not saved')
     } else {

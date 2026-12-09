@@ -351,6 +351,7 @@ function createPauseScheduler(overrides = {}) {
     syncBlocks: async () => ({ status: 'completed' }),
     refreshBalances: async () => {},
     refreshWalletTransactionHistoriesFromWasm: async () => {},
+    backfillTransparentHistory: async () => {},
     initialize: async () => {},
     isLocked: () => false,
     needsSyncCredential: () => false,

@@ -90,6 +90,9 @@ export class SyncScheduler {
   } | null = null
   private activeRoutineWalletId: string | null = null
   private routineYieldedToTransaction = false
+  private pendingHistoryWalletId: string | null = null
+  private activeHistory: { walletId: string; controller: AbortController } | null = null
+  private historyRetry: { walletId: string; timer: ReturnType<typeof setTimeout> } | null = null
 
   constructor() {
     backgroundZcashWalletRuntime.onSyncRequested = () => this.onRequestSync()
@@ -164,6 +167,13 @@ export class SyncScheduler {
   }
 
   abortSync(walletId?: string): void {
+    if (!walletId || this.pendingHistoryWalletId === walletId) this.pendingHistoryWalletId = null
+    if (this.historyRetry && (!walletId || this.historyRetry.walletId === walletId)) {
+      clearTimeout(this.historyRetry.timer)
+      this.historyRetry = null
+    }
+    if (!walletId || this.activeHistory?.walletId === walletId)
+      this.activeHistory?.controller.abort()
     if (this.activeSettlement && (!walletId || this.activeCheckpointWalletId === walletId)) {
       this.activeCheckpointAbort?.abort()
     }
@@ -256,6 +266,7 @@ export class SyncScheduler {
 
   pauseForTx(): void {
     this.txPauseDepth++
+    this.activeHistory?.controller.abort()
     this.activeCheckpointAbort?.abort()
     this.yieldToPriorityWork()
     if (this.activeCheckpointWalletId !== null) {
@@ -301,6 +312,7 @@ export class SyncScheduler {
     while (Date.now() < deadline) {
       if (
         this.activeSyncPromises.size === 0 &&
+        !this.activeHistory &&
         !this.running &&
         this.activeCheckpointWalletId === null
       )
@@ -317,7 +329,12 @@ export class SyncScheduler {
     while (Date.now() < deadline) {
       const schedulerActive = this.activeSyncPromises.has(key)
       const accountSyncing = backgroundZcashWalletRuntime.isWalletSyncing(walletId)
-      if (!schedulerActive && !accountSyncing && this.activeCheckpointWalletId !== walletId)
+      if (
+        !schedulerActive &&
+        !accountSyncing &&
+        this.activeCheckpointWalletId !== walletId &&
+        this.activeHistory?.walletId !== walletId
+      )
         return true
       await sleep(200)
     }
@@ -490,6 +507,11 @@ export class SyncScheduler {
 
   private dispatchNext(): void {
     if (this.isTxPaused() || this.running || this.activeCheckpointWalletId !== null) return
+    if (this.activeHistory) {
+      if (this.pendingRetrigger || this.checkpointQueue.length)
+        this.activeHistory.controller.abort()
+      return
+    }
     const priorityIndex = this.checkpointQueue.findIndex(step => !step.settlement)
     if (priorityIndex === -1 && this.pendingRetrigger) {
       this.run().catch(err => {
@@ -514,6 +536,42 @@ export class SyncScheduler {
       })
       return
     }
+    const historyWalletId = this.pendingHistoryWalletId
+    this.pendingHistoryWalletId = null
+    if (
+      !historyWalletId ||
+      this.removedWalletIds.has(historyWalletId) ||
+      useWalletStore.getState().currentWalletId !== historyWalletId ||
+      backgroundZcashWalletRuntime.isLocked()
+    )
+      return
+    if (this.historyRetry) {
+      clearTimeout(this.historyRetry.timer)
+      this.historyRetry = null
+    }
+    const history = { walletId: historyWalletId, controller: new AbortController() }
+    this.activeHistory = history
+    void backgroundZcashWalletRuntime
+      .backfillTransparentHistory(historyWalletId, history.controller.signal)
+      .then(retryAfterMs => {
+        if (retryAfterMs === undefined || history.controller.signal.aborted) return
+        this.historyRetry = {
+          walletId: historyWalletId,
+          timer: setTimeout(
+            () => {
+              this.historyRetry = null
+              this.pendingHistoryWalletId ??= historyWalletId
+              this.dispatchNext()
+            },
+            Math.min(2_147_483_647, Math.max(1_000, retryAfterMs))
+          )
+        }
+      })
+      .catch(() => logger.warn('Transparent history backfill failed', historyWalletId))
+      .finally(() => {
+        this.activeHistory = null
+        this.dispatchNext()
+      })
   }
 
   runRecoveryStep<T>(walletId: string, execute: (signal: AbortSignal) => Promise<T>): Promise<T> {
@@ -587,6 +645,11 @@ export class SyncScheduler {
   }
 
   async run(): Promise<void> {
+    if (this.activeHistory) {
+      this.pendingRetrigger = true
+      this.activeHistory.controller.abort()
+      return
+    }
     if (this.running || this.activeCheckpointWalletId !== null || this.hasPriorityCheckpoint()) {
       this.pendingRetrigger = true
       return
@@ -899,11 +962,12 @@ export class SyncScheduler {
       if (this.yieldToTxPause(routine) || signal.aborted) return 'skipped'
       const isForegroundWallet = () =>
         walletId === (this.foregroundWalletId || useWalletStore.getState().currentWalletId)
-      const refreshBalances = async () => {
+      const refreshBalances = async (knownTip?: number) => {
         if (this.yieldToTxPause(routine) || signal.aborted || !isForegroundWallet()) return
         await backgroundZcashWalletRuntime
           .refreshBalances(walletId, true, {
             ...(routine ? { localOnly: true } : {}),
+            knownTip,
             signal,
             canApply: () => !signal.aborted && isForegroundWallet()
           })
@@ -931,6 +995,9 @@ export class SyncScheduler {
       )
 
       if (syncResult.status === 'completed' || syncResult.status === 'partial') {
+        if (syncResult.status === 'completed' && !signal.aborted && isForegroundWallet()) {
+          this.pendingHistoryWalletId = walletId
+        }
         if (syncResult.status === 'partial') await refreshBalances()
         if (!this.yieldToTxPause(routine) && !signal.aborted && isForegroundWallet()) {
           await backgroundZcashWalletRuntime

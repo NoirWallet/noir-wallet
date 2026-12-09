@@ -47,14 +47,28 @@ export interface ZeroIndexerOptions {
 export interface LightwalletdOptions {
   /** Ordered fallback gRPC-Web endpoints for the wallet's network. */
   fallbackUrls?: string[]
-  /** Concurrent transparent address history requests. Defaults to 4 and accepts 1 through 4. */
+  /** Concurrent transparent address history requests. Defaults to 6 and accepts 1 through 6. */
   transparentHistoryConcurrency?: number
+  /** Defaults to inline. Background callers must schedule process_transparent_history_slice. */
+  transparentHistoryMode?: 'inline' | 'background'
   /** Timeout for unary requests and for the first message of a stream, in milliseconds. Defaults to 10000. */
   requestTimeoutMs?: number
   /** Timeout between messages in a block or transparent history stream, in milliseconds. Defaults to 30000. */
   streamIdleTimeoutMs?: number
   /** Total timeout per streaming RPC, in milliseconds. Defaults to 600000. */
   streamTotalTimeoutMs?: number
+}
+
+export interface TransparentHistorySliceResult {
+  /** Drained means no work is eligible now. Busy means this instance already has a slice running. */
+  state: 'drained' | 'more' | 'retry' | 'cancelled' | 'busy'
+  pending: boolean
+  /** Includes progress made before a retry or cancellation. Persist it with the wallet snapshot. */
+  walletChanged: boolean
+  /** Earliest known height at which work deferred by block height can start. */
+  nextEligibleHeight?: number
+  /** Earliest known retry time, expressed as a delay in milliseconds. */
+  retryAfterMs?: number
 }
 
 export type TransferOverallStatus = 'success' | 'partial' | 'unknown' | 'failed'
@@ -888,6 +902,17 @@ export class WebWallet {
    */
   prepare_sync_batch_optimized(batch_size?: number | null): Promise<Uint8Array | undefined>
   /**
+   * Processes due transparent address history when background mode is enabled.
+   *
+   * A positive budget limits when new address queries may start. Active streams can finish
+   * after the budget expires. Aborting drops active work and preserves cursors for unfinished
+   * ranges. Callers persist completed work by saving the wallet snapshot.
+   */
+  process_transparent_history_slice(
+    budget_ms: number,
+    signal: AbortSignal
+  ): Promise<TransparentHistorySliceResult>
+  /**
    * Replay multiple journal entries in sequence (for recovery).
    */
   replay_journal_entries(entries: Uint8Array[]): Promise<void>
@@ -1600,6 +1625,7 @@ export interface InitOutput {
     d: number
   ) => number
   readonly webwallet_prepare_sync_batch_optimized: (a: number, b: number) => number
+  readonly webwallet_process_transparent_history_slice: (a: number, b: number, c: number) => number
   readonly webwallet_replay_journal_entries: (a: number, b: number, c: number) => number
   readonly webwallet_rescan_range: (a: number, b: number, c: number) => number
   readonly webwallet_scan_journal_entry: (a: number, b: number, c: number) => number
@@ -1643,11 +1669,11 @@ export interface InitOutput {
   readonly rustsecp256k1_v0_14_default_illegal_callback_fn: (a: number, b: number) => void
   readonly rustsecp256k1_v0_14_context_create: (a: number) => number
   readonly rustsecp256k1_v0_14_context_destroy: (a: number) => void
-  readonly __wasm_bindgen_func_elem_17591: (a: number, b: number, c: number, d: number) => void
-  readonly __wasm_bindgen_func_elem_17608: (a: number, b: number, c: number, d: number) => void
-  readonly __wasm_bindgen_func_elem_13447: (a: number, b: number, c: number) => void
-  readonly __wasm_bindgen_func_elem_17593: (a: number, b: number, c: number) => void
-  readonly __wasm_bindgen_func_elem_13369: (a: number, b: number) => void
+  readonly __wasm_bindgen_func_elem_17611: (a: number, b: number, c: number, d: number) => void
+  readonly __wasm_bindgen_func_elem_17628: (a: number, b: number, c: number, d: number) => void
+  readonly __wasm_bindgen_func_elem_13467: (a: number, b: number, c: number) => void
+  readonly __wasm_bindgen_func_elem_17613: (a: number, b: number, c: number) => void
+  readonly __wasm_bindgen_func_elem_13389: (a: number, b: number) => void
   readonly memory: WebAssembly.Memory
   readonly __wbindgen_export: (a: number, b: number) => number
   readonly __wbindgen_export2: (a: number, b: number, c: number, d: number) => number

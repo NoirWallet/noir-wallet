@@ -29,7 +29,7 @@ import {
 import { WALLET_CONFIG } from '@/config/wallet'
 import { TimeoutError } from '@/lib/async-utils'
 import { sanitizeDiagnosticMessage } from '@/lib/diagnostic-log'
-import { logDebugTiming } from '@/lib/debug-performance'
+import { logDebugTiming, traceDebugStage } from '@/lib/debug-performance'
 import { forwardZcashVotingProgress } from './zcash-voting-progress'
 import type { Network } from '@/types'
 import {
@@ -986,14 +986,24 @@ function replayWalletJournal(
   network: string,
   journalWalletId: string,
   manifest: { baseSnapshotSeq?: number; nextSeq: number },
-  ensureActive: () => void
+  ensureActive: () => void,
+  debugRequestId?: string
 ): Promise<number> {
   return replayJournalPages({
     fromSeq: manifest.baseSnapshotSeq ?? 0,
     toSeq: manifest.nextSeq,
-    readPage: (fromSeq, toSeq) => loadJournalPage(network, journalWalletId, fromSeq, toSeq),
+    readPage: (fromSeq, toSeq) =>
+      traceDebugStage(debugRequestId, 'offscreen-read-journal-page', () =>
+        loadJournalPage(network, journalWalletId, fromSeq, toSeq)
+      ),
     applyPage: entries =>
-      zcashWorkerClient.requestToWorker('wallet.replayJournalEntries', { walletId, entries }),
+      traceDebugStage(debugRequestId, 'offscreen-replay-worker-roundtrip', () =>
+        zcashWorkerClient.requestToWorker('wallet.replayJournalEntries', {
+          walletId,
+          entries,
+          debugRequestId
+        })
+      ),
     ensureActive
   })
 }
@@ -1622,6 +1632,44 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     return true
   }
 
+  if (
+    rpcMessage.method === 'wallet.processTransparentHistory' ||
+    rpcMessage.method === 'wallet.cancelTransparentHistory'
+  ) {
+    const { walletId, sliceId } = rpcMessage.payload
+    if (
+      !hasExactRuntimeKeys(rpcMessage.payload, ['walletId', 'sliceId']) ||
+      typeof walletId !== 'string' ||
+      !walletId ||
+      typeof sliceId !== 'string' ||
+      !/^[a-f0-9-]{36}$/.test(sliceId)
+    ) {
+      sendResponse({ error: 'Invalid transparent history request' })
+      return true
+    }
+    const generation = getWalletGeneration(walletId)
+    if (
+      rpcMessage.method === 'wallet.processTransparentHistory' &&
+      (isSyncUnsafeReadActive(walletId) ||
+        isWalletDirty(walletId) ||
+        getWalletLane(walletId) ||
+        isSyncAbortRequested(walletId))
+    ) {
+      sendResponse({ result: { state: 'busy', pending: true, walletChanged: false } })
+      return true
+    }
+    const method = rpcMessage.method
+    void zcashWorkerClient
+      .requestToWorker(method, { walletId, sliceId })
+      .then(result => {
+        if (method === 'wallet.processTransparentHistory')
+          assertWalletGeneration(walletId, generation)
+        sendResponse({ result })
+      })
+      .catch(error => sendResponse(encodeWorkerRpcError(error)))
+    return true
+  }
+
   if (message.method === 'wallet.beginSyncSession') {
     const walletId = message.payload?.walletId as string | undefined
     try {
@@ -1784,15 +1832,31 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   }
 
   if (message.method === 'wallet.replayJournalEntries') {
-    const { walletId, network, journalWalletId, allowAfterAbort } =
-      message.payload as RPCSchema['wallet.replayJournalEntries']['request'] & {
-        network: string
-        journalWalletId: string
-        allowAfterAbort?: boolean
-      }
+    const {
+      walletId,
+      network,
+      journalWalletId,
+      allowAfterAbort,
+      debugRequestId: requestId
+    } = rpcMessage.payload
+    if (
+      typeof walletId !== 'string' ||
+      (network !== 'mainnet' && network !== 'testnet') ||
+      typeof journalWalletId !== 'string' ||
+      journalWalletId !== walletId
+    ) {
+      sendResponse({ error: 'Invalid journal replay request' })
+      return true
+    }
+    const debugRequestId =
+      typeof requestId === 'string' && /^zcash-sync-\d+$/.test(requestId) ? requestId : undefined
     ;(async () => {
       try {
-        const manifest = await getJournalManifest(network, journalWalletId)
+        const manifest = await traceDebugStage(
+          debugRequestId,
+          'offscreen-read-journal-manifest',
+          () => getJournalManifest(network, journalWalletId, true)
+        )
         if (!manifest || manifest.nextSeq <= (manifest.baseSnapshotSeq ?? 0)) {
           sendResponse({ result: 0 })
           return
@@ -1806,7 +1870,8 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
             if (allowAfterAbort !== true && isSyncAbortRequested(walletId)) {
               throw new SyncAbortedError(walletId)
             }
-          }
+          },
+          debugRequestId
         )
         sendResponse({ result: replayed })
       } catch (error: any) {
@@ -1819,11 +1884,16 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   }
 
   if (message.method === 'wallet.persistDb') {
-    const { walletId, key, allowDuringSyncSession } = message.payload as {
-      walletId: string
-      key: string
-      allowDuringSyncSession?: boolean
-    }
+    const {
+      walletId,
+      key,
+      allowDuringSyncSession,
+      debugRequestId: requestId
+    } = message.payload as RPCSchema['wallet.persistDb']['request']
+    const debugRequestId =
+      typeof requestId === 'string' && /^zcash-(?:sync|history)-\d+$/.test(requestId)
+        ? requestId
+        : undefined
     ;(async () => {
       if (walletId && !allowDuringSyncSession) {
         const generationBefore = getWalletGeneration(walletId)
@@ -1839,7 +1909,11 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
         }
       }
       try {
-        const result = await zcashWorkerClient.requestToWorker('wallet.dbToBytes', { walletId })
+        const result = await traceDebugStage(
+          debugRequestId,
+          'offscreen-snapshot-worker-roundtrip',
+          () => zcashWorkerClient.requestToWorker('wallet.dbToBytes', { walletId })
+        )
         const chunks = toDbChunks(result)
         const totalBytes = chunks.reduce((sum, c) => sum + c.byteLength, 0)
 
@@ -1862,7 +1936,9 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
             : `persistDb: saving ${totalBytes} bytes for key: ${key}`,
           walletId
         )
-        await saveWalletDb(key, chunks)
+        await traceDebugStage(debugRequestId, 'offscreen-write-snapshot', () =>
+          saveWalletDb(key, chunks)
+        )
         sendResponse({ result: true })
       } catch (error: any) {
         offscreenError('persistDb failed', error, walletId)

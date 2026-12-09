@@ -4,6 +4,7 @@ import { createRequire } from 'node:module'
 import { test } from 'node:test'
 import { WALLET_CONFIG } from '../../../src/config/wallet.ts'
 import { withTimeout, waitForDelayOrAbort } from '../../../src/lib/async-utils.ts'
+import * as debugPerformance from '../../../src/lib/debug-performance.ts'
 import { shouldMarkSyncJobInterrupted } from '../../../src/lib/sync-job-store.ts'
 import { isAccountNetworkEnabled } from '../../../src/core/wallet/account-network-selection.ts'
 import { isRecoverableSyncJournal } from '../../../src/lib/indexed-db-quarantine.ts'
@@ -175,14 +176,16 @@ function createSync({
     '@/core/wallet/pending-zcash-tx': { hasPendingZcashTxForWallet: async () => false },
     '@/config/wallet': { WALLET_CONFIG },
     '@/lib/async-utils': { withTimeout, waitForDelayOrAbort },
+    '@/lib/debug-performance': debugPerformance,
     '@/lib/errors': { isRpcEndpointError: () => false },
     './transaction-recipient-recovery': { TransactionRecipientRecovery: class {} }
   }
   const module = { exports: {} }
-  new Function('require', 'module', 'exports', outputText)(
+  new Function('require', 'module', 'exports', '__DEBUG_LOGS__', outputText)(
     specifier => dependencies[specifier] ?? {},
     module,
-    module.exports
+    module.exports,
+    false
   )
   const runtime = new module.exports.BackgroundZcashWalletRuntime()
   const summary = () => ({
@@ -806,7 +809,9 @@ test('settles the completed target before publishing 100% and leaves new blocks 
     abortAfterFirstBatch: false
   })
   const readProgress = runtime.readSyncProgressFromWasm
+  const tipsUsedForCompletion = []
   runtime.readSyncProgressFromWasm = async (...args) => {
+    if (args[2]?.forSyncDecision) tipsUsedForCompletion.push(args[2]?.knownTip)
     if (events.includes('end-session')) state.chainTip = 201
     return readProgress(...args)
   }
@@ -831,6 +836,7 @@ test('settles the completed target before publishing 100% and leaves new blocks 
     assert.equal(state.sync.syncProgress, 99)
     assert.equal(state.sync.latestHeight, 201)
     assert.equal(state.sync.isSyncing, true)
+    assert.deepEqual(tipsUsedForCompletion.slice(-2), [199, 199])
   } finally {
     finishRefresh()
   }

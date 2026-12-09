@@ -10,6 +10,7 @@ import type { WorkerRpcErrorResponse } from './rpc-errors'
 import type {
   BallotDecision,
   PreparedVotingRound,
+  TransparentHistorySliceResult,
   VotingActionResult,
   VotingDiscovery,
   VotingEligibility,
@@ -45,6 +46,13 @@ interface WalletRouted {
 export interface JournalReplayOptions {
   /** Finish applying completed batches before persisting an interrupted sync. */
   allowAfterAbort?: boolean
+  debugRequestId?: string
+}
+
+export interface WalletSnapshotOptions {
+  allowDuringSyncSession?: boolean
+  requireWrite?: boolean
+  debugRequestId?: string
 }
 
 export interface SyncOwner {
@@ -284,7 +292,7 @@ export interface RPCSchema {
     response: Uint8Array[]
   }
   'wallet.persistDb': {
-    request: WalletRouted & { key: string; allowDuringSyncSession?: boolean }
+    request: WalletRouted & WalletSnapshotOptions & { key: string }
     response: boolean
   }
   'wallet.prepareSyncBatch': {
@@ -314,9 +322,17 @@ export interface RPCSchema {
     request: WalletRouted &
       (
         | (JournalReplayOptions & { network: string; journalWalletId: string })
-        | { entries: Uint8Array[] }
+        | { entries: Uint8Array[]; debugRequestId?: string }
       )
     response: number
+  }
+  'wallet.processTransparentHistory': {
+    request: WalletRouted & { sliceId: string }
+    response: TransparentHistorySliceResult
+  }
+  'wallet.cancelTransparentHistory': {
+    request: WalletRouted & { sliceId: string }
+    response: boolean
   }
   'wallet.beginSyncSession': {
     request: WalletRouted & SyncOwner

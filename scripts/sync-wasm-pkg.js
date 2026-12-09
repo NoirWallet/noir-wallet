@@ -15,8 +15,8 @@ import {
 } from './lib/wasm-package-integrity.mjs'
 
 const SOURCE_REPOSITORY = 'https://github.com/NoirWallet/zcash-wallet-wasm.git'
-const SOURCE_COMMIT = '95ba5f3b5760e5eff2d4192a3eb9a8310de8f7cd'
-const ABI_VERSION = 'zcash-wallet-95ba5f3-v1'
+const SOURCE_COMMIT = '54c8179089f1b7d855826873f4ff9f869a5f5678'
+const ABI_VERSION = 'zcash-wallet-54c8179-v1'
 const RUST_TOOLCHAIN = 'nightly-2026-10-20'
 const RUST_VERSION = '1.101.0-nightly'
 const WASM_PACK_VERSION = '0.14.0'

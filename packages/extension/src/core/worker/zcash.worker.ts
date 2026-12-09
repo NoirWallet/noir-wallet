@@ -36,6 +36,7 @@ import type {
   LedgerPcztSignatures,
   ZcashCredentialCapsule
 } from './types'
+import type { TransparentHistorySliceResult } from '../../lib/wasm-pkg/zcash_wallet_wasm'
 import type { Network } from '../../types'
 import { bytesToBase64, base64ToBytes, hexToBytes } from '../../lib/bytes'
 import { mapWasmAccountBalanceToZcashBalance, zeroZcashBalance } from '../wallet/balance-summary'
@@ -62,7 +63,7 @@ import { proveHardwarePczt, toHardwarePcztError } from '../zcash/hardware-pczt'
 import { parseZeroIndexerRuntimeOptions, type ZeroIndexerOptions } from '../zcash/zero-indexer'
 import { serializeDiagnosticArgs } from '../../lib/diagnostic-log'
 import { developmentConsoleErrors } from '../../lib/development-console'
-import { traceDebugStage } from '../../lib/debug-performance'
+import { logDebugTiming, traceDebugStage } from '../../lib/debug-performance'
 import { getVotingErrorCode } from '../../lib/voting'
 import { assertRheaSwapSubmissionDeadline } from '../services/rhea-swap/rhea-swap-quote-validity'
 import { WalletOperationQueue } from './wallet-operation-queue'
@@ -239,6 +240,16 @@ async function estimateFeeSelection(
 const latestZeroIndexerOptions = new Map<string, ZeroIndexerOptions | null>()
 const walletOperationQueue = new WalletOperationQueue()
 const activeSyncBatches = new Map<string, { batchId: string; controller: AbortController }>()
+const transparentHistorySlices = new Map<
+  string,
+  { sliceId: string; controller: AbortController; work?: Promise<TransparentHistorySliceResult> }
+>()
+
+async function stopTransparentHistory(walletId: string): Promise<void> {
+  const slice = transparentHistorySlices.get(walletId)
+  slice?.controller.abort()
+  await slice?.work?.catch(() => {})
+}
 
 interface ZcashSessionCredential {
   readonly keyDomainId: string
@@ -707,6 +718,7 @@ async function initializeWasm() {
 // Message Handler
 self.addEventListener('message', async (event: MessageEvent<RPCRequest<RPCMethod>>) => {
   const { id, method, payload } = event.data
+  const replayReceivedAt = method === 'wallet.replayJournalEntries' ? performance.now() : 0
   activeWalletId = (payload as any)?.walletId
   const votingRequest = isVotingWorkerRequest(event.data) ? event.data : null
   let votingStage: VotingWorkerStage = 'wasm-init'
@@ -840,6 +852,7 @@ self.addEventListener('message', async (event: MessageEvent<RPCRequest<RPCMethod
           if (credential.globalUnlockEpoch === globalUnlockEpoch)
             sessionCredentials.delete(walletId)
         }
+        await Promise.all([...transparentHistorySlices.keys()].map(stopTransparentHistory))
         result = true
         break
       }
@@ -872,11 +885,16 @@ self.addEventListener('message', async (event: MessageEvent<RPCRequest<RPCMethod
             JSON.stringify(entry.lightwalletdFallbackUrls) ===
               JSON.stringify(lightwalletdFallbackUrls) &&
             entry.compactBlockCdnUrl === (compactBlockCdn?.baseUrl ?? null)
+          const lightwalletdOptions = {
+            fallbackUrls: [...lightwalletdFallbackUrls],
+            transparentHistoryMode: 'background' as const
+          }
 
           // A blank shell (zero accounts) is never newer than a persisted
           // snapshot; rebuild from dbBytes instead of reusing it.
           if (configUnchanged && !(dbBytes && blankInstances.has(walletId))) {
             if (JSON.stringify(entry.zeroIndexerOptions) !== JSON.stringify(broadcastOptions)) {
+              await stopTransparentHistory(walletId)
               entry.instance.set_zero_indexer_options(broadcastOptions)
               entry.zeroIndexerOptions = broadcastOptions
             }
@@ -895,6 +913,7 @@ self.addEventListener('message', async (event: MessageEvent<RPCRequest<RPCMethod
             )
           }
 
+          if (entry) await stopTransparentHistory(walletId)
           let dbData = dbBytes ? new Uint8Array(dbBytes) : null
           let wallet: WebWallet
           let restoredFromDb = false
@@ -908,7 +927,7 @@ self.addEventListener('message', async (event: MessageEvent<RPCRequest<RPCMethod
               WALLET_CONFIG.WASM_CONFIRMATIONS_POLICY,
               compactBlockCdn ?? null,
               broadcastOptions,
-              { fallbackUrls: [...lightwalletdFallbackUrls] }
+              lightwalletdOptions
             )
             if (dbData) {
               try {
@@ -985,7 +1004,7 @@ self.addEventListener('message', async (event: MessageEvent<RPCRequest<RPCMethod
                 WALLET_CONFIG.WASM_CONFIRMATIONS_POLICY,
                 compactBlockCdn ?? null,
                 broadcastOptions,
-                { fallbackUrls: [...lightwalletdFallbackUrls] }
+                lightwalletdOptions
               )
             } else {
               throw e
@@ -1041,6 +1060,7 @@ self.addEventListener('message', async (event: MessageEvent<RPCRequest<RPCMethod
           await runForWallet(walletId, async () => {
             const current = wallets.get(walletId)
             if (!current || current.network !== network) return
+            await stopTransparentHistory(walletId)
             current.instance.set_zero_indexer_options(options)
             current.zeroIndexerOptions = options
           })
@@ -1083,6 +1103,7 @@ self.addEventListener('message', async (event: MessageEvent<RPCRequest<RPCMethod
         const { walletId: resetId, syncRecovery } = payload as RPCSchema['wallet.reset']['request']
         if (resetId) {
           result = await walletOperationQueue.runLifecycle(resetId, async () => {
+            await stopTransparentHistory(resetId)
             const entry = wallets.get(resetId)
             if (
               !entry ||
@@ -1111,6 +1132,7 @@ self.addEventListener('message', async (event: MessageEvent<RPCRequest<RPCMethod
           })
         } else {
           console.warn('[Worker] Global reset: clearing ALL wallets')
+          await Promise.all([...transparentHistorySlices.keys()].map(stopTransparentHistory))
           votingRuntime.dispose()
           for (const [id, entry] of wallets) {
             feeQuotes.invalidateWallet(id)
@@ -1311,8 +1333,12 @@ self.addEventListener('message', async (event: MessageEvent<RPCRequest<RPCMethod
         break
       }
       case 'wallet.replayJournalEntries': {
-        const { walletId, entries } = payload as { walletId: string; entries: Uint8Array[] }
+        const { walletId, entries, debugRequestId } = payload as Extract<
+          RPCSchema['wallet.replayJournalEntries']['request'],
+          { entries: Uint8Array[] }
+        >
         result = await runForWallet(walletId, async () => {
+          logDebugTiming(debugRequestId, 'worker-replay-queue', replayReceivedAt)
           const w = getWallet(walletId)
           if (blankInstances.has(walletId)) {
             throw new Error(
@@ -1322,9 +1348,44 @@ self.addEventListener('message', async (event: MessageEvent<RPCRequest<RPCMethod
           if (!subtreeRootsFresh.has(walletId)) {
             summaryGateClosed.add(walletId)
           }
-          await w.replay_journal_entries(entries)
+          await traceDebugStage(debugRequestId, 'worker-wasm-replay', () =>
+            w.replay_journal_entries(entries)
+          )
           return entries.length
         })
+        break
+      }
+      case 'wallet.processTransparentHistory': {
+        const { walletId, sliceId } =
+          payload as RPCSchema['wallet.processTransparentHistory']['request']
+        if (transparentHistorySlices.has(walletId)) {
+          result = { state: 'busy', pending: true, walletChanged: false }
+          break
+        }
+        const slice: NonNullable<ReturnType<typeof transparentHistorySlices.get>> = {
+          sliceId,
+          controller: new AbortController()
+        }
+        transparentHistorySlices.set(walletId, slice)
+        try {
+          await runForWallet(walletId, async () => {
+            if (slice.controller.signal.aborted || blankInstances.has(walletId)) return
+            const wallet = getWallet(walletId)
+            slice.work = wallet.process_transparent_history_slice(5_000, slice.controller.signal)
+            void slice.work.catch(() => {})
+          })
+          result = (await slice.work) ?? { state: 'cancelled', pending: true, walletChanged: false }
+        } finally {
+          transparentHistorySlices.delete(walletId)
+        }
+        break
+      }
+      case 'wallet.cancelTransparentHistory': {
+        const { walletId, sliceId } =
+          payload as RPCSchema['wallet.cancelTransparentHistory']['request']
+        const slice = transparentHistorySlices.get(walletId)
+        if (slice?.sliceId === sliceId) slice.controller.abort()
+        result = slice?.sliceId === sliceId
         break
       }
       case 'wallet.getLatestHeight': {
