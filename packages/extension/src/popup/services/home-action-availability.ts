@@ -1,5 +1,7 @@
+import { resolveShieldLoginKind } from '@/core/accounts/confidential-identity'
 import { supportsNearPrivateExecution } from '@/core/chains/near'
 import type { NearPrivateExecutionWalletSource } from '@/core/chains/near/execution-capability'
+import type { NearMessageKeyFacts } from '@/core/chains/near/key-capabilities'
 import { getNearMoveChainIds } from '@/core/chains/near/near-incognito-move'
 import type { AccountNetworksView } from '@/popup/services/account-networks-client'
 import { nearPrivateSwapExecutionAvailable } from '@/popup/services/near-quote-asset-execution'
@@ -43,6 +45,7 @@ export function resolveHomeActionAvailability(input: {
   readonly mainnet: boolean
   readonly evmOperationsEnabled: boolean
   readonly enabledFlags: readonly string[]
+  readonly nearMessageKey?: NearMessageKeyFacts | null
 }): HomeActionAvailability {
   const { account } = input
   if (!account) {
@@ -74,10 +77,15 @@ export function resolveHomeActionAvailability(input: {
   const canSwapPublic =
     account.networks.some(network => PUBLIC_SWAP_FAMILIES.has(network.chain.family)) ||
     canEnterNearPublicSwap(account)
+  const blockNearIntents =
+    resolveShieldLoginKind(
+      { walletSource: account.walletSource, accountIndex: account.accountIndex },
+      input.nearMessageKey
+    ) === 'near-key-unsupported'
   return {
     canDepositWithdraw: canMoveEvm || canMoveNear,
     canDepositWithdrawNear: canMoveNear,
     canSwapPublic,
-    canSwapPrivate: canMoveEvm || nearPrivateSwap
+    canSwapPrivate: canMoveEvm || (nearPrivateSwap && !blockNearIntents)
   }
 }

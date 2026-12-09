@@ -9,6 +9,7 @@ import type { Network } from '@/types/wallet'
 import type { AccountNetworksView } from './account-networks-client'
 import { getAssetDomainRaw, type ShieldProvider } from './asset-domains'
 import { canAuthorizeNearConfidentialShield } from './shield-login'
+import type { NearMessageKeyFacts } from '@/core/chains/near/key-capabilities'
 import { listDepositTokenChoices } from './shield-deposit-options'
 import { listExternalShieldReceiveAssets } from './shield-deposit-route'
 import { parseTokenBalanceDecimal } from './token-balance-format'
@@ -37,16 +38,21 @@ export interface ShieldReceiveToken {
   readonly routes: readonly ShieldReceiveRoute[]
 }
 
-export function canReceiveNearShield(network: Network, account: AccountNetworksView): boolean {
-  return canAuthorizeNearConfidentialShield(account, network === 'mainnet')
+export function canReceiveNearShield(
+  network: Network,
+  account: AccountNetworksView,
+  facts?: NearMessageKeyFacts | null
+): boolean {
+  return canAuthorizeNearConfidentialShield(account, network === 'mainnet', facts)
 }
 
 export function listShieldReceiveTokens(
   network: Network,
   account: AccountNetworksView,
-  catalog: readonly SwapToken[]
+  catalog: readonly SwapToken[],
+  facts?: NearMessageKeyFacts | null
 ): readonly ShieldReceiveToken[] {
-  const external = canReceiveNearShield(network, account)
+  const external = canReceiveNearShield(network, account, facts)
     ? listExternalShieldReceiveAssets(network, catalog, account.networks)
     : []
   const byProtocolId = new Map(external.map(asset => [asset.token.assetId, asset]))

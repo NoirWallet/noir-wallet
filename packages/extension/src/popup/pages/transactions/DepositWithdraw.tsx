@@ -136,7 +136,12 @@ import {
   shieldPortfolioBalances,
   shieldQuoteFeeRaw
 } from '@/popup/services/shield-transfer'
-import { canAuthorizeNearConfidentialShield } from '@/popup/services/shield-login'
+import {
+  canAuthorizeNearConfidentialShield,
+  nearShieldKeyUnsupported
+} from '@/popup/services/shield-login'
+import { useNearMessageKeyFacts } from '@/popup/hooks/useNearMessageKeyFacts'
+import { NearKeyUnsupportedHint } from '@/popup/components/near/NearKeyUnsupportedHint'
 import { TransactionReviewView } from '@/popup/components/transaction/TransactionReviewView'
 import { TransactionReviewParty } from '@/popup/components/transaction/TransactionReviewParty'
 import {
@@ -666,10 +671,14 @@ function DepositWithdrawForm({
     () => getPrivateTransferChainIds(activeAccount, currentNetwork === 'mainnet'),
     [activeAccount, currentNetwork]
   )
+  const nearMessageKey = useNearMessageKeyFacts(activeAccount)
+  const blockIntentWithdraw =
+    nearShieldKeyUnsupported(activeAccount, nearMessageKey) &&
+    (fixedDirection === 'unshield' || intent === 'withdraw')
   const canLoadShield =
     shieldChainIds.length > 0 ||
     privateChainIds.length > 0 ||
-    canAuthorizeNearConfidentialShield(activeAccount, currentNetwork === 'mainnet')
+    canAuthorizeNearConfidentialShield(activeAccount, currentNetwork === 'mainnet', nearMessageKey)
   const hardwareShield = canLoadShield && activeAccount?.walletSource.kind === 'hardware'
   const shieldPickerOpen =
     domainPicker !== null &&
@@ -1832,7 +1841,8 @@ function DepositWithdrawForm({
   }, [directEstimate.value, nearDirectHoldKey, nearDirectNative])
   const selectedEstimate = clusterSelected ? clusterEstimate : directEstimate
   const maxLoading = maxSelected && selectedEstimate.loading
-  const clusterUnavailable = !clusterAvailable || clusterEstimate.error
+  const clusterUnavailable =
+    !clusterAvailable || Boolean(clusterEstimate.error) || blockIntentWithdraw
   const directUnavailable =
     directEstimate.errorMessage === 'Move route unavailable' ||
     getSwapQuoteFailureMessage(directEstimate.errorMessage) === 'no route'
@@ -1880,6 +1890,9 @@ function DepositWithdrawForm({
       return
     setMethod('cluster')
   }, [clusterPair, clusterAvailable, clusterUnavailable, method])
+  useEffect(() => {
+    if (blockIntentWithdraw && method === 'cluster') setMethod('directly')
+  }, [blockIntentWithdraw, method])
   useEffect(() => {
     if (selected?.chain.chain.family === 'near') return
     if (method === 'cluster' && clusterUnavailable && methodAvailable) {
@@ -3161,6 +3174,7 @@ function DepositWithdrawForm({
                 )}
               </div>
             )}
+            {blockIntentWithdraw ? <NearKeyUnsupportedHint className="pt-3" /> : null}
             {clusterSelected &&
               selected?.chain.chain.family === 'evm' &&
               clusterNetworkFee &&

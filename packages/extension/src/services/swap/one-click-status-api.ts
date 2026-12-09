@@ -1,6 +1,22 @@
 import type { OneClickOrder, OneClickViewer } from '@/core/services/near-intents/one-click-order'
 import { FetchHttpError, fetchJsonWithTimeout, jsonRequestInit } from '@/lib/fetch-utils'
 
+export class OneClickUnsupportedWalletError extends Error {
+  readonly code = 'unsupported_wallet_type'
+
+  constructor() {
+    super('unsupported_wallet_type')
+    this.name = 'OneClickUnsupportedWalletError'
+  }
+}
+
+export function isOneClickUnsupportedWalletError(error: unknown): boolean {
+  if (error instanceof OneClickUnsupportedWalletError) return true
+  if (!(error instanceof FetchHttpError) || error.status !== 400) return false
+  const detail = `${error.detail ?? ''} ${error.message}`
+  return detail.includes('unsupported_wallet_type')
+}
+
 export interface OneClickChallenge {
   readonly id: string
   readonly message: string
@@ -84,6 +100,7 @@ export class OneClickStatusApi {
         timeoutMs: 15_000
       })
     } catch (error) {
+      if (isOneClickUnsupportedWalletError(error)) throw new OneClickUnsupportedWalletError()
       if (error instanceof FetchHttpError) throw new FetchHttpError(error.status, '')
       throw error
     }

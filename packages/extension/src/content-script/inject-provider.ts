@@ -14,6 +14,11 @@ import {
 import { registerNearConnectWallet } from './near-connect-wallet'
 import { NOIR_WALLET_PROVIDER_ICON, NOIR_WALLET_PROVIDER_NAME } from './provider-brand'
 
+const NEAR_ML_DSA_65_PUBLIC_KEY_BYTES = 1952
+const NEAR_ML_DSA_65_PUBLIC_KEY_BASE58_CHARACTERS =
+  Math.floor((NEAR_ML_DSA_65_PUBLIC_KEY_BYTES * 138) / 100) + 1
+const NEAR_ML_DSA_65_SIGNATURE_BASE64_CHARACTERS = Math.ceil(3309 / 3) * 4
+
 interface ProviderRequestArguments {
   readonly method: string
   readonly params?: readonly unknown[] | Readonly<Record<string, unknown>>
@@ -519,6 +524,25 @@ function createSolanaPublicKey(address: string): SolanaPublicKey {
   })
 }
 
+function readNearPublicKey(publicKey: unknown): string | null {
+  if (typeof publicKey !== 'string') return null
+  try {
+    if (publicKey.startsWith('ml-dsa-65:')) {
+      decodeBase58(
+        publicKey.slice('ml-dsa-65:'.length),
+        NEAR_ML_DSA_65_PUBLIC_KEY_BYTES,
+        NEAR_ML_DSA_65_PUBLIC_KEY_BASE58_CHARACTERS
+      )
+      return publicKey
+    }
+    if (!publicKey.startsWith('ed25519:') || publicKey.length > 128) return null
+    decodeBase58(publicKey.slice('ed25519:'.length), 32)
+    return publicKey
+  } catch {
+    return null
+  }
+}
+
 function readNativeConnectResult(value: unknown, provider: 'Solana'): { readonly address: string }
 function readNativeConnectResult(
   value: unknown,
@@ -548,15 +572,11 @@ function readNativeConnectResult(
     decodeBase58(address, 32)
     return Object.freeze({ address })
   }
-  if (
-    typeof publicKey !== 'string' ||
-    !publicKey.startsWith('ed25519:') ||
-    publicKey.length > 128
-  ) {
+  const parsedPublicKey = readNearPublicKey(publicKey)
+  if (!parsedPublicKey) {
     throw new Error('Noir Wallet returned an invalid NEAR access key.')
   }
-  decodeBase58(publicKey.slice('ed25519:'.length), 32)
-  return Object.freeze({ address, publicKey })
+  return Object.freeze({ address, publicKey: parsedPublicKey })
 }
 
 function readNativeAccounts(value: unknown, provider: 'Solana' | 'NEAR'): readonly string[] {
@@ -589,23 +609,26 @@ function readNearSignedMessage(value: unknown): {
   const publicKey = Reflect.get(value, 'publicKey')
   const signature = Reflect.get(value, 'signature')
   const state = Reflect.get(value, 'state')
+  const parsedPublicKey = readNearPublicKey(publicKey)
+  const signatureLimit =
+    parsedPublicKey?.startsWith('ml-dsa-65:') === true
+      ? NEAR_ML_DSA_65_SIGNATURE_BASE64_CHARACTERS
+      : 256
   if (
     typeof accountId !== 'string' ||
     accountId.length === 0 ||
     accountId.length > 128 ||
-    typeof publicKey !== 'string' ||
-    !publicKey.startsWith('ed25519:') ||
-    publicKey.length > 128 ||
+    !parsedPublicKey ||
     typeof signature !== 'string' ||
     signature.length === 0 ||
-    signature.length > 256 ||
+    signature.length > signatureLimit ||
     (state !== undefined && (typeof state !== 'string' || state.length > 2048))
   ) {
     throw new Error('Noir Wallet returned an invalid NEAR message signature.')
   }
   return Object.freeze({
     accountId,
-    publicKey,
+    publicKey: parsedPublicKey,
     signature,
     ...(state === undefined ? {} : { state })
   })

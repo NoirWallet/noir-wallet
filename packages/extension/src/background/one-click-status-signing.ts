@@ -26,7 +26,12 @@ import {
 } from '@/lib/wallet-metadata-storage'
 import { credentialSession } from './credential-session'
 import type { OneClickAccount, OneClickTokenScope } from './one-click-status-client'
-import type { OneClickChallenge } from '@/services/swap/one-click-status-api'
+import {
+  OneClickUnsupportedWalletError,
+  type OneClickChallenge
+} from '@/services/swap/one-click-status-api'
+import { chooseConfidentialOneClickViewer } from '@/core/services/rhea-swap/rhea-swap-protocol'
+import { loadConfidentialViewerChoice } from './confidential-viewer-choice'
 
 const NEAR_IMPLICIT_ACCOUNT = /^[0-9a-f]{64}$/
 
@@ -233,6 +238,22 @@ export async function resolveOneClickSigner(scope: OneClickTokenScope) {
   if (!(await credentialSession.getCredentialBinding(scope.walletId).catch(() => null))) return null
   if (scope.viewer.chainFamily === 'evm') return resolveEvmSigner(scope)
   if (scope.viewer.chainFamily === 'zcash') return resolveZcashSigner(scope)
+  if (scope.viewer.chainFamily === 'near') {
+    try {
+      const choice = await loadConfidentialViewerChoice({
+        walletId: scope.walletId,
+        accountId: scope.accountId,
+        nearAccountId: scope.viewer.walletAddress
+      })
+      const allowed = chooseConfidentialOneClickViewer(scope.viewer, {
+        ...choice,
+        evmViewer: null
+      })
+      if (!allowed) throw new OneClickUnsupportedWalletError()
+    } catch (error) {
+      if (error instanceof OneClickUnsupportedWalletError) throw error
+    }
+  }
   return resolveNativeSigner(scope)
 }
 
