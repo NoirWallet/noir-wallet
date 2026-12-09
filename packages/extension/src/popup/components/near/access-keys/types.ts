@@ -10,7 +10,11 @@ export type NearKeyAddSource = (typeof NEAR_KEY_ADD_SOURCES)[number]
 export const NEAR_KEY_OP_PHASES = ['adding', 'confirming'] as const
 export type NearKeyOpPhase = (typeof NEAR_KEY_OP_PHASES)[number]
 
-export const NEAR_KEY_SECURITY_STATES = ['classical', 'quantum-ready', 'post-quantum'] as const
+export const NEAR_KEY_SECURITY_STATES = [
+  'classical',
+  'quantum-ready',
+  'post-quantum-protected'
+] as const
 export type NearKeySecurityState = (typeof NEAR_KEY_SECURITY_STATES)[number]
 
 export const NEAR_KEY_SHEET_ACTIONS = ['set-primary', 'export', 'revoke'] as const

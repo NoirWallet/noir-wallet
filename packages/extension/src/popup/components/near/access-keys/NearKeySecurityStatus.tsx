@@ -5,7 +5,7 @@ import type { NearKeySecurityState } from './types'
 const STATUS_LABEL = {
   classical: 'securityClassical',
   'quantum-ready': 'securityQuantumReady',
-  'post-quantum': 'securityPostQuantum'
+  'post-quantum-protected': 'securityPostQuantum'
 } as const satisfies Record<NearKeySecurityState, keyof typeof nearAccessKeyMessages>
 
 export function NearKeySecurityStatus({ status }: { readonly status: NearKeySecurityState }) {

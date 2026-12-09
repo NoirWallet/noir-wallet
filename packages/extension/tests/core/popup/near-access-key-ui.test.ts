@@ -77,7 +77,7 @@ test('security status renders one of the three labels', () => {
   const labels = {
     classical: 'Classical',
     'quantum-ready': 'Quantum ready',
-    'post-quantum': 'Post-quantum protected'
+    'post-quantum-protected': 'Post-quantum protected'
   } as const
   for (const [status, label] of Object.entries(labels)) {
     const html = markup(
