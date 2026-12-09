@@ -138,9 +138,9 @@ export function ImportZcashHistorySheet({ onClose }: { readonly onClose: () => v
       )
 
       if (flowMode === 'addWallet') {
-        const success = await addImportedWallet()
+        const path = await addImportedWallet()
         if (!continueAttempts.current.isCurrent(attempt)) return
-        if (success) replace('/onboarding/congratulations')
+        if (path) replace(path)
         else {
           const message = useOnboardingStore.getState().error
           if (message) setError({ message, fallback: 'importFailed' })

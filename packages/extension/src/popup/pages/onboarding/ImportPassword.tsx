@@ -10,9 +10,9 @@ export function ImportPassword() {
 
   const handleSubmit = async (data: { new: string }) => {
     setPassword(data.new)
-    const success = await importWallet()
-    if (success) {
-      navigate('/onboarding/congratulations')
+    const path = await importWallet()
+    if (path) {
+      navigate(path)
     } else {
       const error = useOnboardingStore.getState().error
       throw new Error(error || 'Failed to import wallet')

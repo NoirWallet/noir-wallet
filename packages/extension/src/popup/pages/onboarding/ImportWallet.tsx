@@ -5,22 +5,35 @@ import { PageHeader } from '../../components/common/PageHeader'
 import { useNavigate } from '../../provider/Router'
 import { useOnboardingStore } from '@/store/onboarding-store'
 import { validateEnglishMnemonicWords } from '@/core/wallet/mnemonic-validation'
+import { getDefaultImportNetworkFamilies } from '@/core/wallet/account-network-selection'
+import { NEAR_IMPORT_DISCOVERY_PATH } from '@/core/chains/near/mnemonic-import'
+import { availableSoftwareAccountFamilies } from '@/popup/services/account-network-selection-client'
+import { zcashWalletRuntimeClient } from '@/popup/services/zcash-wallet-runtime-client'
 import { useOnboardingTranslation } from '@/popup/components/onboarding/useOnboardingTranslation'
 
 type ValidationError = 'exactWordCount' | 'invalidEnglishWords' | 'invalidChecksum'
 
 export function ImportWallet() {
   const { t, errorText } = useOnboardingTranslation()
-  const { navigate } = useNavigate()
+  const { navigate, replace } = useNavigate()
   const {
+    flowMode,
     mnemonicWordCount,
     importedSeedPhrase,
     setImportedSeedPhrase,
     setBirthdayHeight,
     setImportZcashHistorySelection,
+    selectedNetworkFamilies,
     setSelectedNetworkFamilies,
+    nearAccountKind,
+    nearImportIntent,
+    setNearImportPreview,
+    addImportedWallet,
     error
   } = useOnboardingStore()
+  const [checking, setChecking] = useState(false)
+  const [duplicateBlocked, setDuplicateBlocked] = useState(false)
+  const [previewFailed, setPreviewFailed] = useState(false)
 
   const [words, setWords] = useState<string[]>(() => {
     const importedWords = importedSeedPhrase.trim().split(/\s+/).filter(Boolean)
@@ -40,6 +53,8 @@ export function ImportWallet() {
   )
   const handleWordChange = (index: number, value: string) => {
     setValidationError(null)
+    setDuplicateBlocked(false)
+    setPreviewFailed(false)
     setImportedSeedPhrase('')
 
     if (value.includes(' ')) {
@@ -86,19 +101,53 @@ export function ImportWallet() {
     }
 
     const seedPhrase = mnemonicValidation.phrase
-    if (seedPhrase) {
-      setImportedSeedPhrase(seedPhrase)
-      setBirthdayHeight(undefined)
-      setImportZcashHistorySelection(null)
-      setSelectedNetworkFamilies(null)
-      navigate('/onboarding/import-accounts')
+    if (!seedPhrase) return
+    const availableFamilies = availableSoftwareAccountFamilies()
+    const selected =
+      selectedNetworkFamilies ??
+      getDefaultImportNetworkFamilies(mnemonicWordCount, availableFamilies)
+    setSelectedNetworkFamilies(selected)
+    setImportedSeedPhrase(seedPhrase)
+    setBirthdayHeight(undefined)
+    setImportZcashHistorySelection(null)
+    setChecking(true)
+    setDuplicateBlocked(false)
+    setPreviewFailed(false)
+    const phraseChanged = seedPhrase !== importedSeedPhrase
+    try {
+      const preview = await zcashWalletRuntimeClient.previewSoftwareWalletAddresses({
+        mnemonic: seedPhrase,
+        selectedNetworkFamilies: selected
+      })
+      if (preview.status === 'duplicate') {
+        if (flowMode === 'addWallet') {
+          const path = await addImportedWallet()
+          if (path) replace(path)
+          return
+        }
+        setDuplicateBlocked(true)
+        return
+      }
+      setNearImportPreview(preview)
+      const intent = phraseChanged ? null : nearImportIntent
+      const offerDiscovery =
+        selected.includes('near') && nearAccountKind === 'named' && intent === null
+      navigate(offerDiscovery ? NEAR_IMPORT_DISCOVERY_PATH : '/onboarding/import-accounts')
+    } catch {
+      setPreviewFailed(true)
+    } finally {
+      setChecking(false)
     }
   }
 
   const isAllFilled = words.every(word => word.trim() !== '')
-  const message = validationError
-    ? t(validationError, { count: mnemonicWordCount })
-    : error && errorText(error, 'importFailed')
+  const message = duplicateBlocked
+    ? t('walletAlreadyImported')
+    : previewFailed
+      ? t('addressesFailed')
+      : validationError
+        ? t(validationError, { count: mnemonicWordCount })
+        : error && errorText(error, 'importFailed')
 
   return (
     <div className="page-container">
@@ -140,7 +189,12 @@ export function ImportWallet() {
         )}
       </div>
       <div className="page-footer">
-        <Button onClick={handleContinue} disabled={!isAllFilled} className="w-full h-[45px]">
+        <Button
+          onClick={() => void handleContinue()}
+          disabled={!isAllFilled || checking}
+          isLoading={checking}
+          className="w-full h-[45px]"
+        >
           {t('continue')}
         </Button>
       </div>

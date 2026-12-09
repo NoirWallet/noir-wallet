@@ -11,7 +11,9 @@ import { DEFAULT_ACCOUNT_NAME } from '@/core/wallet/account-name'
 import { ImportZcashHistorySheet } from '@/popup/components/onboarding/ImportZcashHistorySheet'
 import { InlineError } from '@/popup/components/common/InlineError'
 import { zcashWalletRuntimeClient } from '@/popup/services/zcash-wallet-runtime-client'
+import { NEAR_IMPORT_DISCOVERY_PATH } from '@/core/chains/near/mnemonic-import'
 import type { AccountNetworkFamily } from '@/core/wallet/account-network-selection'
+import type { SoftwareWalletAddressPreview } from '@/background/software-wallet-provisioning'
 import { Checkbox } from '../../components/ui/checkbox'
 
 export function ImportAccounts() {
@@ -24,6 +26,9 @@ export function ImportAccounts() {
     accountName,
     selectedNetworkFamilies,
     setSelectedNetworkFamilies,
+    nearAccountKind,
+    nearImportIntent,
+    nearImportPreview,
     addImportedWallet,
     isLoading,
     error
@@ -39,13 +44,22 @@ export function ImportAccounts() {
   const selected =
     selectedNetworkFamilies ?? getDefaultImportNetworkFamilies(mnemonicWordCount, availableFamilies)
   const previousSelection = useRef(selected)
+  const needsDiscovery =
+    selected.includes('near') && nearAccountKind === 'named' && nearImportIntent === null
 
   useEffect(() => {
     if (!importedSeedPhrase) replace('/onboarding/import')
-  }, [importedSeedPhrase, replace])
+    else if (needsDiscovery) replace(NEAR_IMPORT_DISCOVERY_PATH)
+  }, [importedSeedPhrase, needsDiscovery, replace])
 
   useEffect(() => {
-    if (!importedSeedPhrase) return
+    if (!importedSeedPhrase || needsDiscovery) return
+    if (nearImportPreview) {
+      setAddressPreviews(firstAddressByFamily(nearImportPreview.addresses))
+      setAddressesLoading(false)
+      setPreviewFailed(false)
+      return
+    }
     let cancelled = false
     setAddressPreviews({})
     setAddressesLoading(true)
@@ -55,11 +69,13 @@ export function ImportAccounts() {
         mnemonic: importedSeedPhrase,
         selectedNetworkFamilies: availableFamilies
       })
-      .then(previews => {
-        if (!cancelled)
-          setAddressPreviews(
-            Object.fromEntries(previews.map(preview => [preview.family, preview.address]))
-          )
+      .then(preview => {
+        if (cancelled) return
+        if (preview.status === 'duplicate') {
+          setPreviewFailed(true)
+          return
+        }
+        setAddressPreviews(firstAddressByFamily(preview.addresses))
       })
       .catch(() => {
         if (!cancelled) setPreviewFailed(true)
@@ -70,7 +86,7 @@ export function ImportAccounts() {
     return () => {
       cancelled = true
     }
-  }, [importedSeedPhrase, availableFamilies, previewAttempt])
+  }, [importedSeedPhrase, availableFamilies, nearImportPreview, needsDiscovery, previewAttempt])
 
   const handleContinue = async () => {
     if (selected.length === 0) return
@@ -80,8 +96,8 @@ export function ImportAccounts() {
       return
     }
     if (flowMode === 'addWallet') {
-      const success = await addImportedWallet()
-      if (success) replace('/onboarding/congratulations')
+      const path = await addImportedWallet()
+      if (path) replace(path)
       return
     }
     navigate('/onboarding/import-password')
@@ -158,4 +174,14 @@ export function ImportAccounts() {
       {historyOpen && <ImportZcashHistorySheet onClose={() => setHistoryOpen(false)} />}
     </div>
   )
+}
+
+function firstAddressByFamily(
+  addresses: readonly SoftwareWalletAddressPreview[]
+): Partial<Record<AccountNetworkFamily, string>> {
+  const previews: Partial<Record<AccountNetworkFamily, string>> = {}
+  for (const preview of addresses) {
+    if (previews[preview.family] === undefined) previews[preview.family] = preview.address
+  }
+  return previews
 }

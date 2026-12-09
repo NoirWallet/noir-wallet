@@ -198,7 +198,20 @@ test('additional software wallet provision succeeds after selecting a native acc
         return value
       }
     },
-    '@/core/chains/feature-runtime-policy': { isNewWalletFamilyEnabled: () => true }
+    '@/core/chains/feature-runtime-policy': { isNewWalletFamilyEnabled: () => true },
+    '@/core/chains/near/mnemonic-create': {
+      takeNearMnemonicCreateKind: async () => null
+    },
+    '@/core/chains/near/mnemonic-import': {
+      takeNearMnemonicImportChoice: async () => null,
+      shouldSyncImportedSoftwareWallet: duplicate => duplicate === false
+    },
+    './near/near-mnemonic-create': {
+      prepareMnemonicNearAccount: async () => ({ finish: () => 'congratulations' })
+    },
+    './near/near-mnemonic-import': {
+      prepareImportedMnemonicNearAccount: async () => 'congratulations'
+    }
   }
   const module = { exports: {} }
   new Function('__ENABLED_CHAIN_FEATURE_FLAGS__', 'require', 'module', 'exports', source)(

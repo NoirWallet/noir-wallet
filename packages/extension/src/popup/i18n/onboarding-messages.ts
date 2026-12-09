@@ -148,6 +148,11 @@ export const onboardingMessages = {
   selectAccount: ['Select account', '계정 선택', '選擇帳戶'],
   addressesFailed: ['Could not load addresses.', '주소를 불러오지 못했습니다.', '無法載入地址。'],
   importFailed: ['Failed to import wallet', '지갑을 가져오지 못했습니다', '無法匯入錢包'],
+  walletAlreadyImported: [
+    'This recovery phrase is already in the wallet.',
+    '이 복구 구문은 이미 지갑에 있습니다.',
+    '此恢復片語已在錢包中。'
+  ],
   zcashSetup: ['Zcash account setup', 'Zcash 계정 설정', '設定 Zcash 帳戶'],
   zcashReceivedBefore: [
     'Has this phrase received ZEC before?',
