@@ -323,9 +323,7 @@ export class BackgroundAssetPriceService {
     const covered = new Set(freshBatch.keys())
     const [priceResult, dexResult, changeResult, userResult] = await Promise.allSettled([
       refreshBundled
-        ? (covered.size ? this.prices.refreshExcluding(covered) : this.prices.refresh()).catch(() =>
-            this.prices.readCached()
-          )
+        ? this.prices.refreshExcluding(covered).catch(() => this.prices.readCached())
         : this.prices.readCached(),
       refreshBundled
         ? this.market.refresh().catch(() => this.market.readCached())

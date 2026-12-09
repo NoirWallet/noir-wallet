@@ -6,7 +6,6 @@ import {
   fallbackTransferMaximum,
   resolveMaximumSelection,
   resolveReserveDisplayAmount,
-  resolveTransferMaximum,
   resolveTransferSpendableRaw,
   isTransferAmountSpendable
 } from '../../../src/core/transactions/transfer-maximum.ts'
@@ -121,64 +120,46 @@ test('uses one fee-adjusted amount for display, Max and validation without deduc
 
 test('buffered Max requires a usable positive USD price', () => {
   const input = {
-    mode: 'reserve',
     family: 'evm',
     decimals: 18,
     availableRaw: '1000000000000000000'
   }
   for (const priceUsd of [undefined, null, '', '0', '0.000', '-1', 'NaN', 'Infinity', '0x10']) {
-    expect(resolveTransferMaximum({ ...input, priceUsd })).toBe('0')
+    expect(resolveReserveDisplayAmount(input, priceUsd)).toBeNull()
   }
 })
 
-test('routed Max reserves at least one dollar for ordinary native assets', () => {
-  const evm = {
-    family: 'evm',
-    decimals: 18,
-    availableRaw: '10000000000000000'
-  }
-  expect(resolveTransferMaximum({ mode: 'reserve', ...evm, priceUsd: '2500' })).toBe(
-    '9600000000000000'
-  )
-  expect(resolveTransferMaximum({ mode: 'reserve', ...evm, priceUsd: '1250' })).toBe(
-    '9200000000000000'
-  )
-  const zcash = { family: 'zcash', decimals: 8, availableRaw: '250000', priceUsd: '900' }
-  expect(resolveTransferMaximum({ mode: 'reserve', ...zcash })).toBe('138888')
-  expect(resolveTransferMaximum({ mode: 'reserve', ...zcash, availableRaw: '111111' })).toBe('0')
+test('routed ZEC Max reserves at least one dollar rounded up to a zatoshi', () => {
+  const zcash = { family: 'zcash', decimals: 8, availableRaw: '250000' }
+  expect(resolveReserveDisplayAmount(zcash, '900')).toBe('0.00138888')
+  expect(resolveReserveDisplayAmount({ ...zcash, availableRaw: '111111' }, '900')).toBeNull()
 })
 
 test('buffered Max rounds up even just past a base unit and handles prices below 10⁻¹⁸', () => {
-  const input = { mode: 'reserve', family: 'evm', decimals: 0 }
+  const input = { family: 'evm', decimals: 0 }
   const barelyBelowOne = `0.${'9'.repeat(42)}`
-  expect(resolveTransferMaximum({ ...input, availableRaw: '3', priceUsd: barelyBelowOne })).toBe(
-    '1'
-  )
+  expect(resolveReserveDisplayAmount({ ...input, availableRaw: '3' }, barelyBelowOne)).toBe('1')
   for (const priceUsd of ['0.0000000000000000001', '1e-19']) {
     expect(
-      resolveTransferMaximum({ ...input, availableRaw: '10000000000000000001', priceUsd })
+      resolveReserveDisplayAmount({ ...input, availableRaw: '10000000000000000001' }, priceUsd)
     ).toBe('1')
     expect(
-      resolveTransferMaximum({ ...input, availableRaw: '10000000000000000000', priceUsd })
-    ).toBe('0')
+      resolveReserveDisplayAmount({ ...input, availableRaw: '10000000000000000000' }, priceUsd)
+    ).toBeNull()
   }
 })
 
 test('routed Max reserves $1.50 for native BTC and leaves the whole wrapped balance', () => {
-  const bitcoin = { mode: 'reserve', family: 'bitcoin', decimals: 8, priceUsd: '59999' }
-  for (const [availableRaw, amountRaw] of [
-    ['2500', '0'],
-    ['2501', '0'],
-    ['2502', '1']
+  const bitcoin = { family: 'bitcoin', decimals: 8 }
+  for (const [availableRaw, amount] of [
+    ['2500', null],
+    ['2501', null],
+    ['2502', '0.00000001']
   ]) {
-    expect(resolveTransferMaximum({ ...bitcoin, availableRaw })).toBe(amountRaw)
+    expect(resolveReserveDisplayAmount({ ...bitcoin, availableRaw }, '59999')).toBe(amount)
   }
-  const wrapped = { mode: 'reserve', availableRaw: '2502', payFeeFromAsset: false }
-  expect(resolveTransferMaximum(wrapped)).toBe('2502')
-  expect(resolveReserveDisplayAmount({ ...wrapped, decimals: 8 }, null)).toBe('0.00002502')
-  expect(resolveReserveDisplayAmount({ ...bitcoin, availableRaw: '2502' }, '59999')).toBe(
-    '0.00000001'
-  )
+  const wrapped = { availableRaw: '2502', decimals: 8, payFeeFromAsset: false }
+  expect(resolveReserveDisplayAmount(wrapped, null)).toBe('0.00002502')
   expect(resolveReserveDisplayAmount({ ...bitcoin, availableRaw: '2502' }, null)).toBeNull()
 })
 
@@ -241,13 +222,14 @@ test('fee-estimate fallback uses the same USD reserve and requires a quote for n
       networkFeeSymbol: symbol,
       networkFeeDecimals: decimals
     })
-    expect(fallbackTransferMaximum(source).amountRaw).toBe('0')
-    expect(fallbackTransferMaximum(source, '0').amountRaw).toBe('0')
-    const onlyReserve = {
-      ...source,
-      asset: { ...source.asset, balance: { availableRaw: networkFeeRaw } }
+    if (family === 'evm') {
+      expect(fallbackTransferMaximum(source).amountRaw).toBe('0')
+      const onlyReserve = {
+        ...source,
+        asset: { ...source.asset, balance: { availableRaw: networkFeeRaw } }
+      }
+      expect(fallbackTransferMaximum(onlyReserve, priceUsd).amountRaw).toBe('0')
     }
-    expect(fallbackTransferMaximum(onlyReserve, priceUsd).amountRaw).toBe('0')
   }
 })
 

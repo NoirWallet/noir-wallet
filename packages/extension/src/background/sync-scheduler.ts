@@ -680,7 +680,7 @@ export class SyncScheduler {
         if (!hasCurrentScope()) continue
         if (!hasUnlockSession) {
           if (!backgroundZcashWalletRuntime.isLocked()) await backgroundZcashWalletRuntime.lock()
-          if (!passiveRun) return
+          if (!routine) return
         }
         const active = useWalletStore.getState()
         const credentialWalletId = active.currentWalletId
@@ -755,14 +755,14 @@ export class SyncScheduler {
 
             this.abortNonCurrentSyncs(syncTarget)
             logger.log(
-              passiveRun ? 'Sync periodic background' : 'Sync foreground',
+              routine ? 'Sync periodic background' : 'Sync foreground',
               syncTarget,
               accountId
             )
             const status = await this.runSyncForWallet(
               syncTarget,
               accountId,
-              !!passiveRun,
+              routine,
               false,
               routine
             )

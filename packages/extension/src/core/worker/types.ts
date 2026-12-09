@@ -22,8 +22,6 @@ import type {
 
 export type {
   BallotDecision,
-  PreparedVotingRound,
-  VotingActionResult,
   VotingDiscovery,
   VotingEligibility,
   VotingErrorCode,

@@ -268,7 +268,12 @@ describe('dApp message bridge', () => {
     const harness = createBridgeHarness([
       {
         requestId: 'request-1',
-        result: { id: 'plan-1', layer: 'near-confidential', action: 'receive', status: 'processing' }
+        result: {
+          id: 'plan-1',
+          layer: 'near-confidential',
+          action: 'receive',
+          status: 'processing'
+        }
       }
     ])
 
@@ -309,21 +314,6 @@ describe('dApp message bridge', () => {
     ])
   })
 
-  it('rejects Shield connect because wallet connection authorizes Shield', async () => {
-    const harness = createBridgeHarness([])
-
-    await harness.request('shield_connect', 'request-1', 'shield')
-
-    assert.equal(harness.sentMessages.length, 0)
-    assert.deepEqual(plain(harness.postedMessages), [
-      {
-        target: 'noir-provider',
-        requestId: 'request-1',
-        error: { code: 4200, message: 'The requested Shield method is not supported.' }
-      }
-    ])
-  })
-
   it('forwards Shield transfer to the background', async () => {
     const harness = createBridgeHarness([
       {
@@ -343,35 +333,22 @@ describe('dApp message bridge', () => {
     assert.equal(harness.sentMessages[0].request.method, 'shield_transfer')
   })
 
-  it('rejects Shield disconnect because wallet connection authorizes Shield', async () => {
-    const harness = createBridgeHarness([])
+  for (const method of ['shield_connect', 'shield_disconnect', 'shield_sign']) {
+    it(`rejects the unsupported Shield method ${method} before forwarding`, async () => {
+      const harness = createBridgeHarness([])
 
-    await harness.request('shield_disconnect', 'request-1', 'shield')
+      await harness.request(method, 'request-1', 'shield')
 
-    assert.equal(harness.sentMessages.length, 0)
-    assert.deepEqual(plain(harness.postedMessages), [
-      {
-        target: 'noir-provider',
-        requestId: 'request-1',
-        error: { code: 4200, message: 'The requested Shield method is not supported.' }
-      }
-    ])
-  })
-
-  it('returns code 4200 for an unsupported Shield method', async () => {
-    const harness = createBridgeHarness([])
-
-    await harness.request('shield_sign', 'request-1', 'shield')
-
-    assert.equal(harness.sentMessages.length, 0)
-    assert.deepEqual(plain(harness.postedMessages), [
-      {
-        target: 'noir-provider',
-        requestId: 'request-1',
-        error: { code: 4200, message: 'The requested Shield method is not supported.' }
-      }
-    ])
-  })
+      assert.equal(harness.sentMessages.length, 0)
+      assert.deepEqual(plain(harness.postedMessages), [
+        {
+          target: 'noir-provider',
+          requestId: 'request-1',
+          error: { code: 4200, message: 'The requested Shield method is not supported.' }
+        }
+      ])
+    })
+  }
 
   it('returns EIP-1193 code 4200 for an unsupported EVM method', async () => {
     const harness = createBridgeHarness([])

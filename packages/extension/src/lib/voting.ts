@@ -1,8 +1,6 @@
-import { isZcashHardwareKeySource } from '@/core/wallet/hardware-wallet-data'
 import { ZEC_DECIMALS } from '@/config/wallet'
 import { waitForDelayOrAbort } from './async-utils'
 import { formatBaseUnitAmount } from './number-format'
-import type { KeySource } from '@/types'
 import type {
   BallotDecision,
   VotingDiscovery,
@@ -12,8 +10,6 @@ import type {
   VotingRoundPhase,
   VotingRoundStatus
 } from '@/core/worker/types'
-
-export type VotingDisplayStatus = 'active' | 'voted' | 'completed' | 'closed'
 
 const votingProgressLabels = {
   'tree-sync': 'Syncing vote tree…',
@@ -131,7 +127,7 @@ function isNonNegativeInteger(value: unknown): value is number {
   return typeof value === 'number' && Number.isSafeInteger(value) && value >= 0
 }
 
-export function parseVotingDate(value: string): Date {
+function parseVotingDate(value: string): Date {
   const numeric = Number(value)
   const normalized =
     /^\d+$/.test(value) && Number.isSafeInteger(numeric)
@@ -142,33 +138,15 @@ export function parseVotingDate(value: string): Date {
   return new Date(normalized)
 }
 
-export function supportsVotingKeySource(keySource: KeySource | undefined): boolean {
-  return !isZcashHardwareKeySource(keySource)
-}
-
 export function getVotingDisplayStatus(
   round: VotingDiscovery['accepted'][number],
-  status: VotingRoundStatus | null,
-  now = Date.now()
-): VotingDisplayStatus {
+  status: VotingRoundStatus | null
+): 'active' | 'voted' | 'completed' | 'closed' {
   if (status?.phase === 'shares_confirmed') return status.totalVotes > 0 ? 'voted' : 'completed'
-  if (status?.phase === 'expired' || parseVotingDate(round.endsAt).getTime() <= now) return 'closed'
+  if (status?.phase === 'expired' || parseVotingDate(round.endsAt).getTime() <= Date.now()) {
+    return 'closed'
+  }
   return 'active'
-}
-
-export function getPopulatedVotingStatuses(
-  rounds: ReadonlyArray<{
-    round: VotingDiscovery['accepted'][number]
-    status: VotingRoundStatus | null
-  }>,
-  now = Date.now()
-): VotingDisplayStatus[] {
-  const populated = new Set(
-    rounds.map(({ round, status }) => getVotingDisplayStatus(round, status, now))
-  )
-  return (['active', 'voted', 'completed', 'closed'] as const).filter(status =>
-    populated.has(status)
-  )
 }
 
 export function formatVotingDate(value: string): string {
@@ -255,11 +233,8 @@ function isVotingPending(phase: VotingRoundPhase): boolean {
   return phase === 'delegation_pending' || phase === 'vote_pending' || phase === 'vote_confirmed'
 }
 
-function canResumeVoting(status: VotingRoundStatus): boolean {
-  return (
-    !isVotingTerminal(status.phase) &&
-    (hasSavedVotingBallot(status) || isVotingPending(status.phase))
-  )
+function hasVotingWorkToResume(status: VotingRoundStatus): boolean {
+  return hasSavedVotingBallot(status) || isVotingPending(status.phase)
 }
 
 type VotingFooterAction = { kind: 'submit'; disabled: boolean } | { kind: 'resume' } | null
@@ -287,7 +262,7 @@ export function getVotingRoundControls({
   const closed =
     phase === 'expired' || (round !== null && parseVotingDate(round.endsAt).getTime() <= Date.now())
   const active = round !== null && status !== null && !closed && !isVotingTerminal(status.phase)
-  const resumable = active && canResumeVoting(status)
+  const resumable = active && hasVotingWorkToResume(status)
   const autoResume = resumable && savedBallot && !submissionFailed
   const canChoose = active && !submitted && eligibility?.eligible === true && proposals.length > 0
   const answered = proposals.filter(proposal => choices[proposal.proposalId] !== undefined).length
@@ -324,7 +299,7 @@ function nextVotingAction(
 ): VotingSubmissionAction | null {
   const { phase, nextAction } = status
   if (isVotingTerminal(phase)) return null
-  if (!decisions && !canResumeVoting(status)) return null
+  if (!decisions && !hasVotingWorkToResume(status)) return null
 
   switch (phase) {
     case 'uninitialized':

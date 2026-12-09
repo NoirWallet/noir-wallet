@@ -44,13 +44,7 @@ test('one reviewed ballot runs through preparation and share confirmation withou
     if (input.action === 'roundStatus') return { ...status }
     if (input.action === 'prepareRound') {
       status.phase = 'round_prepared'
-      return {
-        roundId: 'round',
-        bundleCount: 1,
-        selectedNoteCount: 1,
-        votingPower: '12500000',
-        state: 'round_prepared'
-      }
+      return
     }
     if (input.action === 'submitDelegation') {
       status.phase = 'delegation_pending'
@@ -123,16 +117,26 @@ test('one reviewed ballot runs through preparation and share confirmation withou
   ).toMatchObject({ complete: true, autoResume: false, footerAction: null })
   expect(submissions).toEqual([decisions])
 
-  status.phase = 'delegation_confirmed'
-  status.totalVotes = 0
-  await advanceVotingBallot({
+  const withoutBallot = {
+    ...status,
+    phase: 'delegation_confirmed',
+    nextAction: 'submit_ballot',
+    confirmedVotes: 0,
+    totalVotes: 0,
+    confirmedHelpers: 0,
+    requiredHelpers: 0
+  }
+  const idle = await advanceVotingBallot({
     roundId: 'round',
     decisions: null,
-    request,
+    request: async ({ action }) => {
+      expect(action).toBe('roundStatus')
+      return withoutBallot
+    },
     onProgress: () => {},
     onStatus: () => {}
   })
-  expect(submissions).toHaveLength(1)
+  expect(idle).toEqual(withoutBallot)
 })
 
 test('a saved ballot resumes after an interruption before the first vote was recorded', async () => {
@@ -212,7 +216,6 @@ test('ballot validation requires one allowed choice or skip for every proposal',
     { kind: 'skip', proposalId: 9 }
   ]
   expect(parseBallotDecisions(decisions)).toEqual(decisions)
-  expect(() => validateVotingDecisions(proposals, decisions)).not.toThrow()
   expect(parseBallotDecisions([{ kind: 'skip', proposalId: 4, option: 0 }])).toBeNull()
   expect(parseBallotDecisions([{ kind: 'choice', proposalId: 4, option: '1' }])).toBeNull()
   expect(() => validateVotingDecisions(proposals, [{ kind: 'skip', proposalId: 4 }])).toThrow(

@@ -101,10 +101,9 @@ test('whole amounts never use K/M/B or lose integer precision during rendering',
   assert.equal(formatTokenQuantity('-12345.12345'), '-12,345.12')
 })
 
-test('Max follows a lower settled fee estimate while a manually entered amount is preserved', () => {
-  const input = { selected: true, currentAmount: '3.83', maximumAmount: '3.82985' }
+test('the selected Max updates only when the amount changes', () => {
+  const input = { currentAmount: '3.83', maximumAmount: '3.82985' }
   assert.equal(resolveSelectedSwapMaximum(input), '3.82985')
-  assert.equal(resolveSelectedSwapMaximum({ ...input, selected: false }), null)
   assert.equal(resolveSelectedSwapMaximum({ ...input, currentAmount: '3.82985' }), null)
   assert.equal(resolveSelectedSwapMaximum({ ...input, maximumAmount: '0' }), '0')
 })

@@ -548,9 +548,7 @@ test('a switch cannot report success or schedule sync after reselecting its acco
     backgroundZcashWalletRuntime: {
       initialize: async () => {},
       getNetwork: () => 'mainnet',
-      getSessionPassword: () => true,
-      isLocked: () => false,
-      needsSyncCredential: () => false
+      isLocked: () => false
     },
     switchActiveAccountPersistently: async () => ({ status: 'selected' }),
     pendingRequestsManager: { cancelExceptContext() {} },

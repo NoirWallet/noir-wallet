@@ -114,6 +114,19 @@ async function runVotingRequest(
   request: VotingRequest,
   setStage: (stage: VotingFailureStage) => void
 ) {
+  if (request.action === 'submitDelegation') {
+    setStage('credential')
+    const { credentialGenerationId, globalUnlockEpoch } =
+      await credentialSession.getCredentialBinding(request.walletId)
+    setStage('worker')
+    return core.voting('voting.submitDelegation', {
+      roundId: request.roundId,
+      credentialGenerationId,
+      globalUnlockEpoch,
+      progressId: request.progressId
+    })
+  }
+
   setStage('worker')
   switch (request.action) {
     case 'discoverRounds':
@@ -126,18 +139,6 @@ async function runVotingRequest(
       return core.voting('voting.prepareRound', { roundId: request.roundId })
     case 'roundProposals':
       return core.voting('voting.roundProposals', { roundId: request.roundId })
-    case 'submitDelegation': {
-      setStage('credential')
-      const { credentialGenerationId, globalUnlockEpoch } =
-        await credentialSession.getCredentialBinding(request.walletId)
-      setStage('worker')
-      return core.voting('voting.submitDelegation', {
-        roundId: request.roundId,
-        credentialGenerationId,
-        globalUnlockEpoch,
-        progressId: request.progressId
-      })
-    }
     case 'submitBallot':
       return core.voting('voting.submitBallot', {
         roundId: request.roundId,

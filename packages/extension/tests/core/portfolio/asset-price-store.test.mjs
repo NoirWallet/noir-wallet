@@ -37,9 +37,8 @@ const demand = (visible, { assets = false, swapAssetIds = [] } = {}) => ({
 function connectPriceStore(store) {
   const onMessage = new EventTarget()
   const onDisconnect = new EventTarget()
-  const snapshots = []
   store.attach({
-    postMessage: snapshot => snapshots.push(snapshot),
+    postMessage: () => {},
     onMessage: {
       addListener: listener =>
         onMessage.addEventListener('message', event => listener(event.detail))
@@ -49,7 +48,6 @@ function connectPriceStore(store) {
     }
   })
   return {
-    snapshots,
     send: message => onMessage.dispatchEvent(new CustomEvent('message', { detail: message })),
     close: () => onDisconnect.dispatchEvent(new Event('disconnect'))
   }

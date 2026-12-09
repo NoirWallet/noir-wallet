@@ -276,7 +276,7 @@ import type { SwapApprovalContinuation } from '@/background/swap-approval-contin
 import { TransactionReviewView } from '@/popup/components/transaction/TransactionReviewView'
 import { TransactionReviewParty } from '@/popup/components/transaction/TransactionReviewParty'
 import { NetworkFeeTierPicker } from '@/popup/components/transaction/NetworkFeeTierPicker'
-import { parseEvmFeeSelection, type EvmFeeSelection } from '@/infrastructure/chains/evm'
+import type { EvmFeeSelection } from '@/infrastructure/chains/evm'
 import {
   createPrivateBalanceTransferReview,
   type PrivateBalanceTransferReview
@@ -3825,16 +3825,10 @@ function SwapWorkflow({ crossChainSend }: { crossChainSend?: CrossChainSendOptio
           }
           let prepared: PreparedQuoteDepositTransfer | null = null
           let pendingEvmAfterApproval: PendingRheaEvmAfterApproval | null = null
-          const evmFeeOptions = (approval: boolean) => {
-            const selection =
-              evmFeeEdit?.approval === approval
-                ? evmFeeEdit.selection
-                : scopedCustomFee?.approval === approval
-                  ? scopedCustomFee.selection
-                  : undefined
-            return selection
-              ? { feeSelection: selection }
-              : { feeTier: feeTierOverride ?? networkFeeTier }
+          const getEvmFeeSelection = (approval: boolean): EvmFeeSelection => {
+            if (evmFeeEdit?.approval === approval) return evmFeeEdit.selection
+            if (scopedCustomFee?.approval === approval) return scopedCustomFee.selection
+            return { kind: 'tier', tier: feeTierOverride ?? networkFeeTier }
           }
           if (
             walletOwnedSource.family === 'bitcoin' &&
@@ -3887,7 +3881,7 @@ function SwapWorkflow({ crossChainSend }: { crossChainSend?: CrossChainSendOptio
                       calldata: requiredApproval.transaction.data
                     },
                     {
-                      ...evmFeeOptions(true),
+                      feeSelection: getEvmFeeSelection(true),
                       executionMode: executionSourceMode,
                       debugRequestId: requestId
                     }
@@ -3920,7 +3914,6 @@ function SwapWorkflow({ crossChainSend }: { crossChainSend?: CrossChainSendOptio
                 await quoteDepositTransferClient.reject(preparedApproval).catch(() => {})
                 preparationNotice = 'Could not prepare the network fee for this swap.'
               } else {
-                const swapFeeOptions = evmFeeOptions(false)
                 pendingEvmAfterApproval = {
                   approval: Object.freeze({
                     token: requiredApproval.transaction.to,
@@ -3932,9 +3925,7 @@ function SwapWorkflow({ crossChainSend }: { crossChainSend?: CrossChainSendOptio
                         combined: {
                           limit: combinedFeeLimit,
                           binding,
-                          feeSelection: parseEvmFeeSelection(
-                            swapFeeOptions.feeSelection ?? swapFeeOptions.feeTier
-                          )
+                          feeSelection: getEvmFeeSelection(false)
                         }
                       }
                     : {})
@@ -3954,7 +3945,7 @@ function SwapWorkflow({ crossChainSend }: { crossChainSend?: CrossChainSendOptio
                       },
                       {
                         rheaSwapBinding: binding,
-                        ...evmFeeOptions(false),
+                        feeSelection: getEvmFeeSelection(false),
                         executionMode: executionSourceMode,
                         debugRequestId: requestId
                       }
@@ -3970,7 +3961,7 @@ function SwapWorkflow({ crossChainSend }: { crossChainSend?: CrossChainSendOptio
                       },
                       {
                         rheaSwapBinding: binding,
-                        ...evmFeeOptions(false),
+                        feeSelection: getEvmFeeSelection(false),
                         executionMode: executionSourceMode,
                         debugRequestId: requestId
                       }
@@ -4012,7 +4003,7 @@ function SwapWorkflow({ crossChainSend }: { crossChainSend?: CrossChainSendOptio
                     calldata: requiredApproval.transaction.data
                   },
                   {
-                    ...evmFeeOptions(true),
+                    feeSelection: getEvmFeeSelection(true),
                     executionMode: executionSourceMode,
                     debugRequestId: requestId
                   }

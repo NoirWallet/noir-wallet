@@ -613,36 +613,17 @@ test('Shield scope stays empty when neither active nor retained account is selec
   )
 })
 
-test('a disconnected site cannot refresh Shield balances or create a session', async () => {
-  let refreshed = false
-  await assert.rejects(
-    () =>
-      handleShieldDAppRequest(
-        authorizedShieldInput(
-          'shield_refreshBalances',
-          {
-            refreshShieldDappBalances: async () => {
-              refreshed = true
-              return []
-            }
-          },
-          { walletConnected: async () => false }
-        )
-      ),
-    error => error instanceof ShieldProviderError && error.code === 4100
-  )
-  assert.equal(refreshed, false)
-})
-
-test('a disconnected site cannot quote, read status, receive, or transfer', async () => {
+test('a disconnected site cannot read or use Shield account data', async () => {
   const touched = []
   const coordinator = {
+    refreshShieldDappBalances: async () => touched.push('balances'),
     quoteShieldDapp: async () => touched.push('quote'),
     readShieldDappStatus: async () => touched.push('status'),
     prepareShieldDappReceive: async () => touched.push('receive'),
     prepareShieldDappTransfer: async () => touched.push('transfer')
   }
   const requests = [
+    ['shield_refreshBalances', { layer: 'near-confidential' }],
     [
       'shield_getQuote',
       {
@@ -742,18 +723,17 @@ test('a Shield transfer disconnected during approval is cancelled before confirm
   assert.deepEqual(calls, [['cancel', operationId]])
 })
 
-test('a connected account refreshes Shield balances and authorizes a session', async () => {
-  let authorize = null
+test('Shield balance refresh returns the connected account balances', async () => {
+  const balances = [{ chainId: 'eip155:1', symbol: 'ETH', amount: '1' }]
   const result = await handleShieldDAppRequest(
     authorizedShieldInput('shield_refreshBalances', {
-      refreshShieldDappBalances: async (granted, shouldAuthorize) => {
-        authorize = { granted, shouldAuthorize }
-        return [{ chainId: 'eip155:1', symbol: 'ETH', amount: '1' }]
+      refreshShieldDappBalances: async accountScope => {
+        assert.deepEqual(accountScope, scope)
+        return balances
       }
     })
   )
-  assert.deepEqual(authorize, { granted: scope, shouldAuthorize: true })
-  assert.equal(result.balances.length, 1)
+  assert.deepEqual(result, { layer: 'near-confidential', balances })
 })
 
 test('Shield scope prefers the Storage V2 account over a stale retained pointer', () => {

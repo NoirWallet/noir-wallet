@@ -74,7 +74,6 @@ export function useMaximumSelection({
       amount === undefined ||
       !value ||
       resolveSelectedSwapMaximum({
-        selected: true,
         currentAmount: amount,
         maximumAmount: value
       }) !== null

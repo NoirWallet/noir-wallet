@@ -8,13 +8,10 @@ ReserveDecimal.DP = 0
 ReserveDecimal.RM = Big.roundUp
 
 export function resolveSelectedSwapMaximum(input: {
-  readonly selected: boolean
   readonly currentAmount: string
   readonly maximumAmount: string
 }): string | null {
-  return input.selected && !safeBig(input.currentAmount || '0').eq(input.maximumAmount)
-    ? input.maximumAmount
-    : null
+  return !safeBig(input.currentAmount || '0').eq(input.maximumAmount) ? input.maximumAmount : null
 }
 
 function parseReservePrice(priceUsd: MaximumSelection['priceUsd']): Big | null {
@@ -35,13 +32,12 @@ export type MaximumReserve = {
   | { readonly family: ChainFamily; readonly payFeeFromAsset?: boolean }
 )
 
-type ReserveMaximum = (MaximumReserve | { readonly payFeeFromAsset: false }) & {
-  readonly mode: 'reserve'
+type ReserveMaximum = MaximumReserve & {
   readonly availableRaw: string
   readonly priceUsd?: MaximumSelection['priceUsd']
 }
 
-export function resolveTransferMaximum(input: ReserveMaximum): string {
+function resolveTransferMaximum(input: ReserveMaximum): string {
   if (input.payFeeFromAsset === false) return input.availableRaw
   const { availableRaw, decimals, family } = input
   const price = parseReservePrice(input.priceUsd)
@@ -60,7 +56,6 @@ export function resolveReserveDisplayAmount(
   if (reserve?.availableRaw == null) return null
   const raw = resolveTransferMaximum({
     ...reserve,
-    mode: 'reserve',
     availableRaw: reserve.availableRaw,
     priceUsd
   })
@@ -91,7 +86,6 @@ export function fallbackTransferMaximum(
 ) {
   const { availableRaw } = source.asset.balance
   const amountRaw = resolveTransferMaximum({
-    mode: 'reserve',
     family: source.family,
     availableRaw,
     decimals: source.asset.metadata.decimals,

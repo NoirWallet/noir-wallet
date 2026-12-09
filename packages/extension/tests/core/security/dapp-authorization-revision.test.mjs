@@ -427,11 +427,24 @@ test('Zcash batch authorization omits accounts disabled after site approval', as
   )
 })
 
-test('Zcash site bindings stay isolated without changing the active wallet account', async () => {
-  const { manager } = managerFixture()
+test('legacy and batch Zcash site bindings stay isolated without changing the active account', async () => {
+  const { manager, values } = managerFixture()
   const firstSite = 'https://first.example'
   const secondSite = 'https://second.example'
   const second = { walletId: account.walletId, accountId: 'account-2' }
+  values.set('connectedDApps', [
+    {
+      id: 'legacy-zcash',
+      name: 'First Site',
+      host: 'first.example',
+      origin: firstSite,
+      favicon: '',
+      connectedAt: 1,
+      lastActiveAt: 1,
+      boundWalletId: account.walletId,
+      boundAccountId: account.accountId
+    }
+  ])
   const { handler, state, runtime, session } = balanceHandlerFixture(manager)
   await handler.initialize()
   handler.requestUserApprovalWithId = async (_origin, action, data) => {
@@ -447,9 +460,12 @@ test('Zcash site bindings stay isolated without changing the active wallet accou
   assert.equal(connected.shielded, 'zs-second')
   assert.equal(state.currentWalletId, account.walletId)
   assert.equal(state.currentAccountId, account.accountId)
-  await manager.setAuthorizedAccounts(firstSite, {}, [account], account)
-
-  assert.equal((await handler.getSilentAccounts(firstSite)).shielded, 'zs-first')
+  const legacy = await handler.getSilentAccounts(firstSite)
+  assert.equal(legacy.shielded, 'zs-first')
+  assert.deepEqual(
+    legacy.accounts.map(item => item.accountId),
+    [account.accountId]
+  )
   assert.equal((await handler.getSilentAccounts(secondSite)).shielded, 'zs-second')
   runtime.locked = true
   assert.equal(

@@ -45,25 +45,6 @@ function classifyArtifact(relativePath) {
 }
 
 test.describe('WASM package integrity', () => {
-  test('keeps the current Zcash wasm-bindgen loader, types and binary structurally aligned', async () => {
-    const inspection = await inspectWasmBindgenPackage(zcashPackageDir, 'zcash_wallet_wasm')
-
-    expect(inspection).toMatchObject({
-      packageName: 'zcash-wallet-wasm',
-      binaryHasWasmMagic: true,
-      loaderReferencesBinary: true,
-      missingTypeExports: [],
-      missingSupportImports: []
-    })
-    expect(inspection.packageFiles).toEqual(
-      expect.arrayContaining([
-        'zcash_wallet_wasm.js',
-        'zcash_wallet_wasm.d.ts',
-        'zcash_wallet_wasm_bg.wasm'
-      ])
-    )
-  })
-
   test('verifies exact files, byte lengths and hashes against a strict manifest', async () => {
     const artifacts = await hashWasmPackage(zcashPackageDir, classifyArtifact)
     const manifest = {
@@ -202,8 +183,22 @@ test.describe('WASM package integrity', () => {
       await readFile(path.join(multichainPackageDir, 'wasm-integrity.json'), 'utf8')
     )
 
-    expect(inspection.hasAbiVersionApi).toBe(false)
-    expect(inspection.hasCapabilitiesApi).toBe(false)
+    expect(inspection).toMatchObject({
+      packageName: 'zcash-wallet-wasm',
+      binaryHasWasmMagic: true,
+      loaderReferencesBinary: true,
+      missingTypeExports: [],
+      missingSupportImports: [],
+      hasAbiVersionApi: false,
+      hasCapabilitiesApi: false
+    })
+    expect(inspection.packageFiles).toEqual(
+      expect.arrayContaining([
+        'zcash_wallet_wasm.js',
+        'zcash_wallet_wasm.d.ts',
+        'zcash_wallet_wasm_bg.wasm'
+      ])
+    )
     expect(multichainInspection).toMatchObject({
       packageName: 'wallet-wasm',
       binaryHasWasmMagic: true,

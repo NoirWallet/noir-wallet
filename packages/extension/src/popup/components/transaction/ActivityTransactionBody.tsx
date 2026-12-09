@@ -763,12 +763,12 @@ export function ActivityTransactionFee({ view }: { readonly view: ActivityTransa
   ) : null
 }
 
-export function ActivityTransactionReferences({
+function ActivityTransactionReferences({
   view,
-  showInlineHashes = !view.isCrossChain
+  showInlineHashes
 }: {
   readonly view: ActivityTransactionView
-  readonly showInlineHashes?: boolean
+  readonly showInlineHashes: boolean
 }) {
   const { copyToClipboard, showToast, copyFailed, isCopied } = useCopyToClipboard()
   const confidentialReference = view.confidentialReference

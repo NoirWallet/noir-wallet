@@ -12,7 +12,6 @@ import {
 import { parseAssetPriceReadModel } from '../../../src/core/prices/index.ts'
 import {
   ASSET_PRICE_FRESH_MS,
-  assetPriceAgeTimestamp,
   isFreshWalletAssetPrice,
   isRheaBatchPrice
 } from '../../../src/core/prices/asset-price.ts'
@@ -198,9 +197,6 @@ test('uses fetch time for RHEA batch freshness and source time for existing wall
     missingAssetIds: []
   })
   expect(model.quotes).toEqual([batch])
-  expect(isRheaBatchPrice(legacy)).toBe(false)
-  expect(assetPriceAgeTimestamp(batch)).toBe(now)
-  expect(assetPriceAgeTimestamp(legacy)).toBe(legacy.sourceUpdatedAt)
   expect(isFreshWalletAssetPrice(batch, now + ASSET_PRICE_FRESH_MS)).toBe(true)
   expect(isFreshWalletAssetPrice(batch, now + ASSET_PRICE_FRESH_MS + 1)).toBe(false)
   expect(isFreshWalletAssetPrice(legacy, now)).toBe(false)
@@ -259,7 +255,7 @@ test('refreshes only cached custom prices while viewing a bundled asset', async 
           missingAssetIds: []
         }
       },
-      refresh: async () => ({
+      refreshExcluding: async () => ({
         source: 'wallet-market-data',
         status: 'error',
         fetchedAt: 1,

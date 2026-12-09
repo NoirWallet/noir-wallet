@@ -673,10 +673,9 @@ export class ShieldDappCoordinator {
   }
 
   async refreshShieldDappBalances(
-    scope: ShieldAccountScope,
-    authorize: boolean
+    scope: ShieldAccountScope
   ): Promise<readonly ShieldDappBalance[]> {
-    const balances = await this.options.refreshBalances(scope, authorize)
+    const balances = await this.options.refreshBalances(scope, true)
     const { tokens, managedAssets, chains } = this.shieldCatalogInputs()
     const view = buildConfidentialPortfolioView(
       balances,

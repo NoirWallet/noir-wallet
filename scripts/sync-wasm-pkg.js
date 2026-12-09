@@ -215,12 +215,12 @@ function assertFreshBuildMatchesPinnedSource(buildDir) {
     throw new Error('Fresh Zcash build does not match the pinned artifact list')
   }
   for (const relativePath of generatedFiles) {
-    const generated = fs.readFileSync(path.join(buildDir, relativePath))
-    const expected = sourceLock.generatedArtifacts[relativePath]
-    const hash = createHash('sha256').update(generated).digest('hex')
     // Rust embeds checkout paths in the binary, so independently pin the
     // generated ABI files while the V2 manifest records each built binary.
     if (relativePath === 'zcash_wallet_wasm_bg.wasm') continue
+    const generated = fs.readFileSync(path.join(buildDir, relativePath))
+    const expected = sourceLock.generatedArtifacts[relativePath]
+    const hash = createHash('sha256').update(generated).digest('hex')
     if (generated.length !== expected.bytes || hash !== expected.sha256) {
       throw new Error(
         `Fresh Zcash build does not match the pinned source artifact: ${relativePath}`

@@ -721,7 +721,6 @@ export class DAppHandler {
     const authorization = await dappManager.getAuthorization(origin)
     const reference = this.getZcashAccountReference(connection)
     if (
-      !connection ||
       !reference ||
       !authorization.accounts.some(
         ref => ref.walletId === reference.walletId && ref.accountId === reference.accountId
@@ -896,32 +895,13 @@ export class DAppHandler {
     return out
   }
 
-  /**
-   * Authorized accounts for the `accounts[]` field. Falls back to the connected
-   * account for pre-batch connections that have no persisted `authorizedAccounts`
-   * yet, so already-connected dApps still receive a one-element array.
-   */
   private async resolveAccounts(origin: string, bound: BoundZcashAccount): Promise<BatchAccount[]> {
     const batch = await this.buildBatchAccounts(origin)
-    if (batch.length > 0) {
-      const primaryIndex = batch.findIndex(
-        account => account.walletId === bound.walletId && account.accountId === bound.accountId
-      )
-      if (primaryIndex > 0) batch.unshift(...batch.splice(primaryIndex, 1))
-      return batch
-    }
-
-    const { wallets, accountDisplayNames } = useWalletStore.getState()
-    const multiAccount = bound.wallet.accounts.filter(a => !a.isHidden).length > 1
-    return [
-      this.mapToBatchAccount(
-        bound.wallet,
-        bound.account,
-        wallets,
-        accountDisplayNames,
-        multiAccount
-      )
-    ]
+    const primaryIndex = batch.findIndex(
+      account => account.walletId === bound.walletId && account.accountId === bound.accountId
+    )
+    if (primaryIndex > 0) batch.unshift(...batch.splice(primaryIndex, 1))
+    return batch
   }
 
   /** Cached balances for every authorized account; locked/unsynced report `synced: false`. */
