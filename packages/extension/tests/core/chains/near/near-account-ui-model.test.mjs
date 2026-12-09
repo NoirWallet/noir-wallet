@@ -99,14 +99,14 @@ test('a NEAR name prefix is 2 to 32 letters or numbers, with separators only bet
   }
 })
 
-test('the create button stays disabled until the name is valid and the check is not blocking', () => {
-  assert.deepEqual(
+test('the create button stays disabled until the name is available', () => {
+  assert.equal(
     nearNamedAccountSubmitState({
       validation: 'valid',
       availability: 'idle',
       phase: 'idle'
-    }),
-    { disabled: false, loading: false, labelKey: 'nearCreateAccount' }
+    }).disabled,
+    true
   )
   assert.deepEqual(
     nearNamedAccountSubmitState({
@@ -343,7 +343,9 @@ test('onboarding catalogs contain the NEAR account copy in en, ko, and zh-TW', (
     nearUseImplicitAccount: 'Use implicit account',
     nearNameInvalid:
       'Use 2 to 32 lowercase letters or numbers. Hyphens and underscores must sit between characters.',
-    nearNameTaken: 'That name is already taken.',
+    nearNameAvailable: '{account} is available.',
+    nearNameTaken: 'Account name already exists',
+    nearSuggestName: 'Suggest another name',
     nearNameRejected: 'NEAR rejected this name.',
     nearNameUnavailable: 'Account service is unavailable.',
     nearConfirmTimeout: 'Confirmation on NEAR timed out.',

@@ -1,5 +1,3 @@
-import { getNearNetworkConfig } from '@/config/networks'
-import { createConfiguredNearRpcClient } from '@/infrastructure/chains/near'
 import {
   NEAR_NAME_AVAILABILITY_DEBOUNCE_MS,
   NEAR_NAMED_ACCOUNT_PATH,
@@ -26,6 +24,11 @@ export interface NearNamedAccountCreateMessage extends NearNamedAccountMessageSc
   readonly nearAccountId: string
 }
 
+export interface NearNamedAccountCheckMessage extends NearNamedAccountMessageScope {
+  readonly type: 'NEAR_NAMED_ACCOUNT_CHECK'
+  readonly nearAccountId: string
+}
+
 export interface NearNamedAccountScopeMessage extends NearNamedAccountMessageScope {
   readonly type: 'NEAR_NAMED_ACCOUNT_STATUS' | 'NEAR_NAMED_ACCOUNT_ABANDON'
 }
@@ -44,6 +47,19 @@ export function nearNamedAccountCreateMessage(input: {
 }): NearNamedAccountCreateMessage {
   return {
     type: 'NEAR_NAMED_ACCOUNT_CREATE',
+    walletId: input.walletId,
+    accountId: input.accountId,
+    nearAccountId: input.nearAccountId
+  }
+}
+
+export function nearNamedAccountCheckMessage(input: {
+  readonly walletId: string
+  readonly accountId: string
+  readonly nearAccountId: string
+}): NearNamedAccountCheckMessage {
+  return {
+    type: 'NEAR_NAMED_ACCOUNT_CHECK',
     walletId: input.walletId,
     accountId: input.accountId,
     nearAccountId: input.nearAccountId
@@ -129,25 +145,13 @@ export async function readRecoverableNamedAccount(): Promise<NamedAccountRecover
 }
 
 export async function requestNearNamedAccount(
-  message: NearNamedAccountCreateMessage | NearNamedAccountScopeMessage
+  message:
+    | NearNamedAccountCreateMessage
+    | NearNamedAccountCheckMessage
+    | NearNamedAccountScopeMessage
 ): Promise<NearAccountCreationResult> {
   const response = await chrome.runtime.sendMessage(message)
   return readNearNamedAccountResult(response)
-}
-
-export async function viewNearMainnetAccountAvailability(
-  accountId: string,
-  signal: AbortSignal
-): Promise<'available' | 'taken' | 'unavailable'> {
-  try {
-    const network = getNearNetworkConfig('mainnet')
-    const rpc = createConfiguredNearRpcClient({ chainId: network.chainId, rpcUrl: network.rpcUrl })
-    const account = await rpc.getAccount(accountId, signal)
-    if (signal.aborted) return 'unavailable'
-    return account === null ? 'available' : 'taken'
-  } catch {
-    return 'unavailable'
-  }
 }
 
 function readNearNamedAccountResult(value: unknown): NearAccountCreationResult {

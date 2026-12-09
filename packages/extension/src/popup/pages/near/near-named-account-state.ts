@@ -20,6 +20,7 @@ export type NearNamedAccountFormAction =
   | { readonly type: 'check-unavailable' }
   | { readonly type: 'creating' }
   | { readonly type: 'confirming' }
+  | { readonly type: 'idle' }
   | { readonly type: 'failure'; readonly error: NearNamedAccountError }
   | { readonly type: 'resume'; readonly namePrefix: string }
 
@@ -43,15 +44,17 @@ export function reduceNearNamedAccountForm(
     state.phase !== 'idle' &&
     action.type !== 'confirming' &&
     action.type !== 'failure' &&
-    action.type !== 'creating'
+    action.type !== 'creating' &&
+    action.type !== 'idle' &&
+    action.type !== 'resume'
   ) {
     return state
   }
   switch (action.type) {
     case 'checking':
-      return { ...state, availability: 'checking' }
+      return { ...state, availability: 'checking', error: null }
     case 'available':
-      return { ...state, availability: 'available' }
+      return { ...state, availability: 'available', error: null }
     case 'taken':
       return { ...state, availability: 'taken' }
     case 'check-unavailable':
@@ -65,6 +68,14 @@ export function reduceNearNamedAccountForm(
       return { ...state, phase: 'creating', error: null, canAbandon: false }
     case 'confirming':
       return { ...state, phase: 'confirming', canAbandon: false }
+    case 'idle':
+      return {
+        ...state,
+        phase: 'idle',
+        availability: 'idle',
+        error: null,
+        canAbandon: true
+      }
     case 'failure':
       return {
         ...state,

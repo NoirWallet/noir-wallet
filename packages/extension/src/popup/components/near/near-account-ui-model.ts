@@ -135,11 +135,7 @@ export function nearNamedAccountSubmitState(input: {
   return {
     labelKey,
     loading,
-    disabled:
-      loading ||
-      input.validation !== 'valid' ||
-      input.availability === 'checking' ||
-      input.availability === 'taken'
+    disabled: loading || input.validation !== 'valid' || input.availability !== 'available'
   }
 }
 

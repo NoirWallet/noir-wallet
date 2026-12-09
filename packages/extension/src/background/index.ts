@@ -378,6 +378,7 @@ import {
   handleNearNamedAccountMessage,
   resumeNearAccountCreation
 } from './near/near-account-messages'
+import { refreshPinnedNearIdentityAfterCreation } from './near/near-named-account'
 import {
   BackgroundMultichainSessionDAppHandler,
   toCaip25ErrorShape
@@ -4043,6 +4044,12 @@ const handleRuntimeMessage: Parameters<typeof chrome.runtime.onMessage.addListen
     message.type === 'NEAR_NAMED_ACCOUNT_ABANDON'
   ) {
     void handleNearNamedAccountMessage(message)
+      .then(result =>
+        refreshPinnedNearIdentityAfterCreation(
+          result,
+          synchronizeCurrentSoftwareWalletNetworkMetadata
+        )
+      )
       .then(result => sendResponse({ result }))
       .catch(() => sendResponse({ error: 'unavailable' }))
     return true

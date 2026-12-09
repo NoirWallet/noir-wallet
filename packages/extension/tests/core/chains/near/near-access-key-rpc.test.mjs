@@ -3,7 +3,11 @@ import { describe, it } from 'node:test'
 import { base58 } from '@scure/base'
 
 import { NEAR_NETWORKS } from '../../../../src/config/networks.ts'
-import { NEAR_ML_DSA_65_PUBLIC_KEY_BYTES } from '../../../../src/core/chains/near/index.ts'
+import {
+  mlDsa65PublicKeyHash,
+  NEAR_ML_DSA_65_PUBLIC_KEY_BYTES
+} from '../../../../src/core/chains/near/index.ts'
+import { observeNearAccountAccess } from '../../../../src/background/near/near-account-access-observation.ts'
 import { parseNearAccessKeyList } from '../../../../src/infrastructure/chains/near/near-rpc-codecs.ts'
 import {
   createNearRpcClient,
@@ -17,7 +21,23 @@ const meteorJimmygujhHash = 'ml-dsa-65-hash:8NtJ5Pmbx86JK8ix2v72ZFB7XqWD6vxauCP5
 
 function mlDsaPublicKey() {
   const bytes = new Uint8Array(NEAR_ML_DSA_65_PUBLIC_KEY_BYTES).fill(9)
-  return `ml-dsa-65:${base58.encode(bytes)}`
+  return {
+    publicKey: `ml-dsa-65:${base58.encode(bytes)}`,
+    hash: mlDsa65PublicKeyHash(bytes)
+  }
+}
+
+function accessKeyList(publicKey, permission = 'FullAccess') {
+  return {
+    block_hash: blockHash,
+    block_height: 43,
+    keys: [
+      {
+        public_key: publicKey,
+        access_key: { nonce: 7, permission }
+      }
+    ]
+  }
 }
 
 function harness(respond) {
@@ -44,23 +64,53 @@ function jsonResult(body, result) {
 }
 
 describe('NEAR access key RPC', () => {
-  it('queries view_access_key with the full ML-DSA public key', async () => {
-    const publicKey = mlDsaPublicKey()
-    const state = harness(body =>
-      jsonResult(body, {
-        block_hash: blockHash,
-        block_height: 43,
-        nonce: 7,
-        permission: 'FullAccess'
-      })
-    )
+  it('reads an ML-DSA full-access key from view_access_key_list by its hash', async () => {
+    const key = mlDsaPublicKey()
+    const state = harness(body => jsonResult(body, accessKeyList(key.hash)))
 
-    const snapshot = await state.client.getAccessKey('jimmygu2.near', publicKey)
-    assert.equal(snapshot.publicKey, publicKey)
+    const snapshot = await state.client.getAccessKey('alice.near', key.publicKey)
+    assert.equal(snapshot.publicKey, key.publicKey)
+    assert.equal(snapshot.nonce, '7')
     assert.equal(snapshot.permission.kind, 'full-access')
-    assert.equal(state.calls[0].params.request_type, 'view_access_key')
-    assert.equal(state.calls[0].params.public_key, publicKey)
-    assert.equal(state.calls[0].params.public_key.startsWith('ml-dsa-65-hash:'), false)
+    assert.equal(state.calls.length, 1)
+    assert.equal(state.calls[0].params.request_type, 'view_access_key_list')
+    assert.equal(state.calls[0].params.account_id, 'alice.near')
+    assert.equal('public_key' in state.calls[0].params, false)
+    assert.equal(JSON.stringify(state.calls[0].params).includes('ml-dsa-65:'), false)
+    assert.equal(
+      await observeNearAccountAccess(state.client, 'alice.near', key.publicKey),
+      'full-access'
+    )
+  })
+
+  it('returns null when the ML-DSA hash is not on the account', async () => {
+    const key = mlDsaPublicKey()
+    const state = harness(body => jsonResult(body, accessKeyList(jimmygu2Hash)))
+    assert.equal(await state.client.getAccessKey('alice.near', key.publicKey), null)
+    assert.equal(state.calls.length, 1)
+    assert.equal(state.calls[0].params.request_type, 'view_access_key_list')
+  })
+
+  it('returns null when view_access_key_list says the account does not exist', async () => {
+    const key = mlDsaPublicKey()
+    const state = harness(
+      body =>
+        new Response(
+          JSON.stringify({
+            jsonrpc: '2.0',
+            id: body.id,
+            error: {
+              name: 'HANDLER_ERROR',
+              cause: { name: 'UNKNOWN_ACCOUNT', info: {} },
+              code: -32000,
+              message: 'Server error',
+              data: 'account does not exist while viewing'
+            }
+          })
+        )
+    )
+    assert.equal(await state.client.getAccessKey('alice.near', key.publicKey), null)
+    assert.equal(state.calls[0].params.request_type, 'view_access_key_list')
   })
 
   it('keeps an ed25519 view_access_key query on the ed25519 key', async () => {
@@ -134,7 +184,7 @@ describe('NEAR access key RPC', () => {
             block_height: 1,
             keys: [
               {
-                public_key: mlDsaPublicKey(),
+                public_key: mlDsaPublicKey().publicKey,
                 access_key: { nonce: 0, permission: 'FullAccess' }
               }
             ]

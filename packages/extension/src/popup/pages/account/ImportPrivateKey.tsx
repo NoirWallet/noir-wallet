@@ -43,7 +43,7 @@ const FAMILY_PRESENTATION = Object.freeze({
   },
   near: {
     label: 'NEAR',
-    description: 'NEAR Testnet in Testnet Mode',
+    description: 'NEAR Mainnet',
     icon: 'token-branded:near',
     defaultName: 'Imported NEAR Wallet'
   }

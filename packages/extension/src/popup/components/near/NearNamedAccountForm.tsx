@@ -19,11 +19,13 @@ export function NearNamedAccountForm({
   error,
   canAbandon,
   onNamePrefixChange,
+  onSuggestName,
   onSubmit,
   onRetry,
   onAbandon
 }: NearNamedAccountViewState & {
   readonly onNamePrefixChange: (namePrefix: string) => void
+  readonly onSuggestName: () => void
   readonly onSubmit: () => void
   readonly onRetry: () => void
   readonly onAbandon: () => void
@@ -36,6 +38,10 @@ export function NearNamedAccountForm({
   const invalid = validation === 'invalid'
   const checking = availability === 'checking'
   const busy = phase !== 'idle'
+  const availableAccount =
+    validation === 'valid' && availability === 'available' && !error ? `${namePrefix}.near` : null
+  const taken = error === 'taken' || (error === null && availability === 'taken')
+  const otherError = errorView && errorView.messageKey !== 'nearNameTaken' ? errorView : null
 
   return (
     <form
@@ -61,7 +67,7 @@ export function NearNamedAccountForm({
           aria-invalid={invalid || undefined}
           aria-describedby={invalid ? hintId : undefined}
           aria-busy={checking || undefined}
-          className={cn('h-[45px]', checking && 'pr-24')}
+          className={cn('h-[45px]', checking ? 'pr-36' : 'pr-28')}
           onChange={event => onNamePrefixChange(event.target.value)}
           endContent={
             <span className="flex items-center gap-2 text-sm text-muted">
@@ -74,6 +80,15 @@ export function NearNamedAccountForm({
                   aria-hidden="true"
                 />
               )}
+              <button
+                type="button"
+                className="text-muted enabled:hover:text-foreground disabled:opacity-50"
+                disabled={busy}
+                aria-label={t('nearSuggestName')}
+                onClick={onSuggestName}
+              >
+                <Icon icon="lucide:refresh-cw" width={16} height={16} aria-hidden="true" />
+              </button>
               <span>.near</span>
             </span>
           }
@@ -88,12 +103,36 @@ export function NearNamedAccountForm({
             {t('nearNameInvalid')}
           </p>
         )}
-        {errorView && (
+        {availableAccount && (
+          <p role="status" className="mt-2 flex items-start gap-2 text-xs text-success">
+            <Icon
+              icon="lucide:circle-check"
+              width={14}
+              height={14}
+              className="mt-0.5 shrink-0"
+              aria-hidden="true"
+            />
+            <span>{t('nearNameAvailable', { account: availableAccount })}</span>
+          </p>
+        )}
+        {taken && (
+          <p role="alert" className="mt-2 flex items-start gap-2 text-xs text-danger">
+            <Icon
+              icon="lucide:circle-x"
+              width={14}
+              height={14}
+              className="mt-0.5 shrink-0"
+              aria-hidden="true"
+            />
+            <span>{t('nearNameTaken')}</span>
+          </p>
+        )}
+        {otherError && (
           <InlineError
             className="mt-2"
-            message={t(errorView.messageKey)}
+            message={t(otherError.messageKey)}
             retryLabel={t('retry')}
-            onRetry={errorView.retry ? onRetry : undefined}
+            onRetry={otherError.retry ? onRetry : undefined}
           />
         )}
       </div>

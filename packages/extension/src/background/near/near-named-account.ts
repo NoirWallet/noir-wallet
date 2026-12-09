@@ -55,6 +55,16 @@ export type NearAccountCreationResult =
   | { readonly status: 'idle' }
   | { readonly status: 'abandoned' }
 
+/** Applies a saved NEAR identity pin to the wallet catalog before the popup continues. */
+export async function refreshPinnedNearIdentityAfterCreation(
+  result: NearAccountCreationResult,
+  refresh: () => Promise<void>
+): Promise<NearAccountCreationResult> {
+  if (result.status !== 'created') return result
+  await refresh().catch(() => undefined)
+  return result
+}
+
 export interface NearAccountScope {
   readonly walletId: string
   readonly accountId: string
@@ -393,10 +403,8 @@ export function createNearAccountCreationController(
       if (!current || current.phase !== 'submitted') return { status: 'abandoned' }
       const observation = await observe(current.nearAccountId, current.publicKey)
       if (observation === 'full-access') return commit(current, quiet)
-      if (observation === 'present') {
-        await deps.intents.delete(current)
-        return settle(quiet, { status: 'taken' })
-      }
+      // The account can exist before this key is readable. Dropping the submitted
+      // intent here makes the page treat a successful create as abandoned.
       if ((await transactionState(transactionHash, signerId)) === 'failed') {
         await deps.intents.delete(current)
         return settle(quiet, { status: 'unavailable' })
@@ -448,6 +456,13 @@ export function createNearAccountCreationController(
     if (intent.phase === 'rejected') return { status: 'rejected' }
     const observation = await observe(intent.nearAccountId, intent.publicKey)
     if (observation === 'full-access') return commit(intent, false)
+    if (observation === 'present' && intent.phase === 'submitted') {
+      if (expired(intent)) {
+        await deps.intents.delete(scope)
+        return { status: 'timeout' }
+      }
+      return { status: 'confirming', nearAccountId: intent.nearAccountId }
+    }
     if (observation === 'present') {
       await deps.intents.delete(scope)
       return { status: 'taken' }

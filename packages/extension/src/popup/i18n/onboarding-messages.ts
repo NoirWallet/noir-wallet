@@ -447,11 +447,13 @@ export const onboardingMessages = {
     '소문자 또는 숫자 2자에서 32자를 사용하세요. 하이픈과 밑줄은 문자 사이에만 넣을 수 있습니다.',
     '請使用 2 到 32 個小寫字母或數字。連字號和底線只能放在字元之間。'
   ],
-  nearNameTaken: [
-    'That name is already taken.',
-    '이미 사용 중인 이름입니다.',
-    '這個名稱已被使用。'
+  nearNameAvailable: [
+    '{account} is available.',
+    '{account} 이름을 사용할 수 있습니다.',
+    '{account} 可以使用。'
   ],
+  nearNameTaken: ['Account name already exists', '계정 이름이 이미 존재합니다', '帳戶名稱已存在'],
+  nearSuggestName: ['Suggest another name', '다른 이름 제안', '換一個名稱'],
   nearNameRejected: [
     'NEAR rejected this name.',
     'NEAR가 이 이름을 거부했습니다.',

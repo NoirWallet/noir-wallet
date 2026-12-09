@@ -27,6 +27,7 @@ import {
   namedAccountCreationView,
   namedAccountRecoveryPath,
   nearNamedAccountAbandonMessage,
+  nearNamedAccountCheckMessage,
   nearNamedAccountCreateMessage,
   nearNamedAccountStatusMessage
 } from '../../../../src/popup/pages/near/near-named-account-client.ts'
@@ -217,11 +218,18 @@ describe('NEAR mnemonic account creation', () => {
       nearAccountId: 'alice.near'
     })
     assert.deepEqual(Object.keys(create).sort(), ['accountId', 'nearAccountId', 'type', 'walletId'])
+    const check = nearNamedAccountCheckMessage({
+      walletId: 'wallet',
+      accountId: 'account',
+      nearAccountId: 'alice.near'
+    })
     const status = nearNamedAccountStatusMessage({ walletId: 'wallet', accountId: 'account' })
     const abandon = nearNamedAccountAbandonMessage({ walletId: 'wallet', accountId: 'account' })
+    assert.deepEqual(Object.keys(check).sort(), ['accountId', 'nearAccountId', 'type', 'walletId'])
+    assert.equal(check.type, 'NEAR_NAMED_ACCOUNT_CHECK')
     assert.deepEqual(Object.keys(status).sort(), ['accountId', 'type', 'walletId'])
     assert.deepEqual(Object.keys(abandon).sort(), ['accountId', 'type', 'walletId'])
-    for (const message of [create, status, abandon]) {
+    for (const message of [create, check, status, abandon]) {
       assert.equal('publicKey' in message, false)
       assert.equal('mnemonic' in message, false)
       assert.equal('password' in message, false)
@@ -244,6 +252,27 @@ describe('NEAR mnemonic account creation', () => {
     const creating = reduceNearNamedAccountForm(edited, { type: 'creating' })
     assert.equal(creating.canAbandon, false)
     assert.equal(creating.phase, 'creating')
+    const idle = reduceNearNamedAccountForm({ ...creating, error: 'unavailable' }, { type: 'idle' })
+    assert.equal(idle.phase, 'idle')
+    assert.equal(idle.error, null)
+    assert.equal(idle.availability, 'idle')
+    assert.equal(idle.namePrefix, 'alice')
+    assert.equal(idle.canAbandon, true)
+  })
+
+  it('clears a stale taken error when availability is checked again', () => {
+    const taken = reduceNearNamedAccountForm(INITIAL_NEAR_NAMED_ACCOUNT_FORM, {
+      type: 'failure',
+      error: 'taken'
+    })
+    assert.equal(taken.error, 'taken')
+    assert.equal(taken.availability, 'taken')
+    const checking = reduceNearNamedAccountForm(taken, { type: 'checking' })
+    assert.equal(checking.error, null)
+    assert.equal(checking.availability, 'checking')
+    const available = reduceNearNamedAccountForm(taken, { type: 'available' })
+    assert.equal(available.error, null)
+    assert.equal(available.availability, 'available')
   })
 
   it('abandons a named account by deleting ML-DSA and pinning the implicit address', async () => {

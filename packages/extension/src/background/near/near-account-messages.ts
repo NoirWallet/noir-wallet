@@ -4,7 +4,7 @@ import {
   type NearAccessKeyStoragePort
 } from '@/core/chains/near/access-keys'
 import { getNearNetworkConfig } from '@/config/networks'
-import { createConfiguredNearRpcClient, NearRpcError } from '@/infrastructure/chains/near'
+import { createConfiguredNearRpcClient } from '@/infrastructure/chains/near'
 import { submitNearAccountCreation } from '@/infrastructure/chains/near/account-creation'
 import { NearMultichainSigningClient } from '@/infrastructure/keyring/multichain/near-signing-client'
 import { IndexedDbStorageV2Repository } from '@/infrastructure/persistence/repositories'
@@ -25,6 +25,7 @@ import {
   NearAccountCreationVaultError,
   selectNearAccountCreationKey
 } from './near-account-creation-key'
+import { observeNearAccountAccess } from './near-account-access-observation'
 import { createNearIdentityPinStore } from './near-identity-pin'
 import {
   createNearAccountCreationController,
@@ -149,19 +150,8 @@ function productionDeps() {
       })
     },
     chain: {
-      async viewAccessKey(accountId: string, publicKey: string) {
-        try {
-          const accessKey = await rpc.getAccessKey(accountId, publicKey)
-          if (!accessKey) return 'present' as const
-          return accessKey.permission.kind === 'full-access'
-            ? ('full-access' as const)
-            : ('present' as const)
-        } catch (error) {
-          if (error instanceof NearRpcError && error.code === 'account-not-found') {
-            return 'missing-account' as const
-          }
-          return 'unknown' as const
-        }
+      viewAccessKey(accountId: string, publicKey: string) {
+        return observeNearAccountAccess(rpc, accountId, publicKey)
       },
       async transactionStatus(transactionHash: string, signerId: string) {
         try {

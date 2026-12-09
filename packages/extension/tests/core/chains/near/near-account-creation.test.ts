@@ -19,6 +19,7 @@ import {
   submitNearAccountCreation,
   type NearAccountCreationRejectionReason
 } from '../../../../src/infrastructure/chains/near/account-creation/index.ts'
+import { observeNearAccountAccess } from '../../../../src/background/near/near-account-access-observation.ts'
 import { selectNearAccountCreationKey } from '../../../../src/background/near/near-account-creation-key.ts'
 import {
   NEAR_IDENTITY_PIN_STORAGE_KEY,
@@ -29,6 +30,7 @@ import {
   NEAR_ACCOUNT_CREATION_POLL_INTERVAL_MS,
   createNearAccountCreationController,
   createNearAccountCreationIntentStore,
+  refreshPinnedNearIdentityAfterCreation,
   type NearAccountAccessObservation,
   type NearAccountCreationChain,
   type NearAccountCreationDiagnosticStage,
@@ -325,6 +327,123 @@ describe('NEAR account creation orchestration', () => {
     assert.equal(harness.records.snapshot()[NEAR_IDENTITY_PIN_STORAGE_KEY], undefined)
   })
 
+  it('posts when a missing access key is an account that does not exist', async () => {
+    const observation = await observeNearAccountAccess(
+      {
+        async getAccessKey() {
+          return null
+        },
+        async getAccount() {
+          return null
+        }
+      },
+      'alice.near',
+      PUBLIC_KEY
+    )
+    assert.equal(observation, 'missing-account')
+    const harness = createHarness({ view: async () => observation })
+    const result = await harness.controller.create({ ...SCOPE, nearAccountId: 'alice.near' })
+    assert.equal(result.status, 'timeout')
+    assert.equal(harness.fetchCalls.length, 1)
+  })
+
+  it('does not POST when a missing access key belongs to an existing account', async () => {
+    const observation = await observeNearAccountAccess(
+      {
+        async getAccessKey() {
+          return null
+        },
+        async getAccount() {
+          return {
+            accountId: 'alice.near',
+            amountRaw: '1',
+            lockedRaw: '0',
+            storageUsage: 1,
+            codeHash: '11111111111111111111111111111111',
+            blockHash: '11111111111111111111111111111111',
+            blockHeight: 1
+          }
+        }
+      },
+      'alice.near',
+      PUBLIC_KEY
+    )
+    assert.equal(observation, 'present')
+    const harness = createHarness({ view: async () => observation })
+    const result = await harness.controller.create({ ...SCOPE, nearAccountId: 'alice.near' })
+    assert.deepEqual(result, { status: 'taken' })
+    assert.equal(harness.fetchCalls.length, 0)
+  })
+
+  it('keeps a submitted intent while the account exists before its key is readable', async () => {
+    let views = 0
+    let statusDuringPresent: { status: string; nearAccountId?: string } | null = null
+    let readStatus: (() => Promise<{ status: string; nearAccountId?: string }>) | null = null
+    const harness = createHarness({
+      view: async () => {
+        views += 1
+        return views === 1 ? 'missing-account' : 'present'
+      },
+      async onSleep() {
+        if (statusDuringPresent || !readStatus) return
+        statusDuringPresent = await readStatus()
+        const stored = harness.records.snapshot()[NEAR_ACCOUNT_CREATION_INTENT_STORAGE_KEY] as {
+          intents?: { phase?: string }[]
+        }
+        assert.equal(stored.intents?.length, 1)
+        assert.equal(stored.intents?.[0]?.phase, 'submitted')
+      }
+    })
+    readStatus = () => harness.controller.status(SCOPE)
+    const result = await harness.controller.create({ ...SCOPE, nearAccountId: 'alice.near' })
+    assert.deepEqual(statusDuringPresent, { status: 'confirming', nearAccountId: 'alice.near' })
+    assert.deepEqual(result, { status: 'timeout' })
+    assert.equal(harness.fetchCalls.length, 1)
+    assert.equal(harness.sleeps.length > 1, true)
+    assert.equal(harness.records.snapshot()[NEAR_IDENTITY_PIN_STORAGE_KEY], undefined)
+  })
+
+  it('commits after a submitted account is visible but its key arrives later', async () => {
+    let views = 0
+    const harness = createHarness({
+      view: async () => {
+        views += 1
+        if (views === 1) return 'missing-account'
+        return views === 2 ? 'present' : 'full-access'
+      }
+    })
+    const result = await harness.controller.create({ ...SCOPE, nearAccountId: 'alice.near' })
+    assert.deepEqual(result, { status: 'created', accountId: 'alice.near' })
+    assert.equal(harness.fetchCalls.length, 1)
+    assert.deepEqual(harness.sleeps, [NEAR_ACCOUNT_CREATION_POLL_INTERVAL_MS])
+    assert.equal(
+      pins(harness.records).some(pin => pin.address === 'alice.near'),
+      true
+    )
+  })
+
+  it('commits an existing full-access key from check without an intent or POST', async () => {
+    const harness = createHarness({ view: async () => 'full-access' })
+    const first = await harness.controller.check({ ...SCOPE, nearAccountId: 'alice.near' })
+    const second = await harness.controller.check({ ...SCOPE, nearAccountId: 'alice.near' })
+    assert.deepEqual(first, { status: 'created', accountId: 'alice.near' })
+    assert.deepEqual(second, { status: 'created', accountId: 'alice.near' })
+    assert.equal(harness.fetchCalls.length, 0)
+    assert.equal(
+      pins(harness.records).some(pin => pin.address === 'alice.near'),
+      true
+    )
+    assert.deepEqual(await harness.controller.status(SCOPE), { status: 'idle' })
+  })
+
+  it('reports a different existing account as taken from check and does not POST', async () => {
+    const harness = createHarness({ view: async () => 'present' })
+    const result = await harness.controller.check({ ...SCOPE, nearAccountId: 'alice.near' })
+    assert.deepEqual(result, { status: 'taken' })
+    assert.equal(harness.fetchCalls.length, 0)
+    assert.equal(harness.records.snapshot()[NEAR_IDENTITY_PIN_STORAGE_KEY], undefined)
+  })
+
   it('posts once, then polls until the same key is full access', async () => {
     let views = 0
     let storedIntent: unknown
@@ -395,6 +514,34 @@ describe('NEAR account creation orchestration', () => {
     assert.equal(harness.notifies, 0)
     assert.equal(harness.records.snapshot()[NEAR_IDENTITY_PIN_STORAGE_KEY], undefined)
     assert.deepEqual(harness.diagnostics, ['near-account-create:taken'])
+  })
+})
+
+describe('NEAR pinned identity refresh', () => {
+  it('refreshes the wallet catalog after creation and leaves other results unchanged', async () => {
+    let refreshes = 0
+    const refresh = async () => {
+      refreshes += 1
+    }
+    const created = await refreshPinnedNearIdentityAfterCreation(
+      { status: 'created', accountId: 'alice.near' },
+      refresh
+    )
+    assert.deepEqual(created, { status: 'created', accountId: 'alice.near' })
+    assert.equal(refreshes, 1)
+
+    const taken = await refreshPinnedNearIdentityAfterCreation({ status: 'taken' }, refresh)
+    assert.deepEqual(taken, { status: 'taken' })
+    assert.equal(refreshes, 1)
+
+    const failedRefresh = await refreshPinnedNearIdentityAfterCreation(
+      { status: 'created', accountId: 'alice.near' },
+      async () => {
+        throw new Error('metadata sync failed')
+      }
+    )
+    assert.deepEqual(failedRefresh, { status: 'created', accountId: 'alice.near' })
+    assert.equal(refreshes, 1)
   })
 })
 
@@ -525,6 +672,7 @@ function createHarness(input: {
   transactionStatus?: NearAccountCreationChain['transactionStatus']
   material?: NearAccountCreationKeyMaterial
   network?: string
+  onSleep?: () => Promise<void>
 }) {
   const records = memoryRecordStorage()
   const access = memoryAccessStorage()
@@ -538,6 +686,7 @@ function createHarness(input: {
     now: () => now,
     async sleep(ms, signal) {
       sleeps.push(ms)
+      await input.onSleep?.()
       now += ms
       if (signal.aborted) return
     },

@@ -3,7 +3,8 @@ import { describe, it } from 'node:test'
 
 import {
   isNearNamedAccountId,
-  parseNearNamedAccountId
+  parseNearNamedAccountId,
+  suggestNearAccountName
 } from '../../../../src/core/chains/near/account-name.ts'
 
 describe('NEAR named account ids', () => {
@@ -48,5 +49,16 @@ describe('NEAR named account ids', () => {
       assert.throws(() => parseNearNamedAccountId(accountId), /<prefix>\.near/)
     }
     assert.throws(() => parseNearNamedAccountId(undefined), /<prefix>\.near/)
+  })
+
+  it('suggests a readable name the account id rules accept', () => {
+    const zeros = suggestNearAccountName(() => new Uint8Array(11))
+    const high = suggestNearAccountName(() => new Uint8Array(11).fill(255))
+    assert.equal(zeros, 'bababab0000')
+    assert.equal(high, 'fafafaf5555')
+    assert.equal(isNearNamedAccountId(`${zeros}.near`), true)
+    assert.equal(isNearNamedAccountId(`${high}.near`), true)
+    assert.notEqual(zeros, high)
+    assert.throws(() => suggestNearAccountName(() => new Uint8Array(4)), /wrong length/)
   })
 })

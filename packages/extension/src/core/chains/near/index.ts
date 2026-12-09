@@ -26,7 +26,11 @@ export {
   parseNearBase58,
   parseNearPublicKey
 } from './identifiers'
-export { isNearNamedAccountId, parseNearNamedAccountId } from './account-name'
+export {
+  isNearNamedAccountId,
+  parseNearNamedAccountId,
+  suggestNearAccountName
+} from './account-name'
 export {
   mlDsa65PublicKeyHash,
   parseNearAccessKeyListPublicKey,
