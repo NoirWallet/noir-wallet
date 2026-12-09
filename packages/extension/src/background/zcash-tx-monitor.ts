@@ -43,8 +43,7 @@ export interface PendingZcashTx extends AccountScope {
 
 /**
  * Best-effort expiry height for a freshly-sent tx: chain tip + ZIP-317 expiry
- * delta. Returns undefined when the tip is unavailable, so the monitor falls
- * back to the wall-clock timeout instead of mis-declaring expiry.
+ * delta. Returns undefined when the tip is unavailable.
  */
 export async function computeExpiryHeight(
   getTip: () => Promise<number>
@@ -335,14 +334,7 @@ export class ZcashTxMonitor {
         record.status === 'success' &&
         (tx.notificationPending || !isIntentsSettledTransaction(tx.type))
       ) {
-        await this.finalizeTx(
-          tx,
-          record.status,
-          record.status === 'success' ? 'confirmed' : (record.failureReason ?? 'timeout'),
-          record.confirmations,
-          undefined,
-          true
-        )
+        await this.finalizeTx(tx, record.status, 'confirmed', record.confirmations, undefined, true)
         return
       }
       const rpcUrl = this.rpcUrlForCurrentNetwork()
@@ -364,9 +356,6 @@ export class ZcashTxMonitor {
         lookup,
         minConfirmations: requiredConfirmations,
         expired,
-        elapsedMs,
-        timeoutMs: TIMEOUT_MS,
-        hasNode: !!rpcUrl,
         confirmedInDb
       })
 
@@ -407,19 +396,6 @@ export class ZcashTxMonitor {
       case 'expire':
         console.warn(TAG, 'Tx expired past expiry height, marking failed:', tx.txHash)
         await this.finalizeTx(tx, 'failed', 'expired')
-        return
-      case 'timeout':
-        if (lookup.status === 'confirmed' && lookup.confirmations > 0) {
-          console.log(
-            TAG,
-            'Tx mined but immature, extending timeout:',
-            tx.txHash,
-            lookup.confirmations
-          )
-          return
-        }
-        console.warn(TAG, 'Tx timed out:', tx.txHash)
-        await this.finalizeTx(tx, 'failed', 'timeout')
         return
       case 'clear':
         console.log(TAG, 'Tx already confirmed in DB, removing from monitor:', tx.txHash)
