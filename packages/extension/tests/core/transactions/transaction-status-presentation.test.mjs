@@ -8,9 +8,47 @@ import {
 import { getOnchainTransactionStatusPresentation } from '../../../src/popup/services/onchain-transaction-result.ts'
 import {
   getIntentsStatusCopy,
+  getStandardTransactionResultCopy,
   getSubmittedTransactionResultCopy,
   getTransactionStatusCopy
 } from '../../../src/lib/transaction-status-copy.ts'
+import { resolveZcashResultView } from '../../../src/lib/transaction-result-model.ts'
+import { projectZcashV1Activity } from '../../../src/infrastructure/activity/zcash-v1-activity-source.ts'
+
+test('projects a legacy Zcash timeout as pending in both Activity and the result', () => {
+  const transaction = {
+    id: 'tx_legacy_timeout',
+    txHash: 'a'.repeat(64),
+    status: 'failed',
+    failureReason: 'timeout',
+    type: 'send',
+    network: 'mainnet',
+    amount: '1',
+    to: 't1recipient',
+    from: '',
+    fromType: 'shielded',
+    fee: '0.0001',
+    timestamp: 1000
+  }
+  const { items, skippedRecordCount } = projectZcashV1Activity([transaction], {
+    keyDomainId: 'legacy-wallet',
+    accountId: 'legacy-account'
+  })
+  expect(skippedRecordCount).toBe(0)
+  expect(items[0]).toMatchObject({ id: transaction.id, status: 'broadcast' })
+  expect(items[0]).not.toHaveProperty('failureCode')
+  expect(getActivityStatusPresentation(items[0])).toEqual({
+    label: 'Confirmation pending',
+    tone: 'neutral'
+  })
+
+  const result = resolveZcashResultView({ step: 'failed' }, transaction)
+  expect(result.txHash).toBe(transaction.txHash)
+  expect(getStandardTransactionResultCopy(result.step)).toMatchObject({
+    title: 'Confirmation pending',
+    resultStatus: 'submitted'
+  })
+})
 
 const chains = [
   'bip122:000000000019d6689c085ae165831e93',

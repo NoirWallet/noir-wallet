@@ -139,11 +139,13 @@ test('Zcash Activity preserves a known mined-expiry reason without changing appr
   assert.equal(getActivityFailureLabel('expired'), 'Approval expired')
 
   const timeout = mapZcashV1TransactionToActivityItem(
-    { ...transaction, failureReason: 'timeout' },
+    { ...transaction, txHash: 'a'.repeat(64), failureReason: 'timeout' },
     scope
   )
-  assert.equal(timeout.failureCode, 'unknown')
-  assert.equal(timeout.segments[0].failureCode, 'unknown')
+  assert.equal(timeout.status, 'broadcast')
+  assert.equal(timeout.zcashConfirmationDelayed, true)
+  assert.equal(timeout.failureCode, undefined)
+  assert.equal(timeout.segments[0].failureCode, undefined)
 })
 
 test('snapshot recovery accepts a matching unbroadcast record and isolates corruption from RPC errors', () => {

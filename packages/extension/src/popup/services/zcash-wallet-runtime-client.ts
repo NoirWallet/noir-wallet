@@ -16,7 +16,6 @@ type RuntimeResponse = Record<string, unknown>
 
 export interface UnlockResult {
   readonly success: boolean
-  readonly upgradeFailed?: boolean
   readonly needsWalletImport?: boolean
   readonly isLocked?: boolean
   readonly remainingAttempts?: number
@@ -25,6 +24,8 @@ export interface UnlockResult {
     | 'wrong_password'
     | 'credential_missing'
     | 'credential_invalid'
+    | 'account_unavailable'
+    | 'migration_failed'
     | 'operation_failed'
 }
 
@@ -169,21 +170,19 @@ export const zcashWalletRuntimeClient = Object.freeze({
 
   async unlock(password: string): Promise<UnlockResult> {
     const response = await send({ type: 'WALLET_UNLOCK', password })
-    if (response.failure === 'network_initialization_failed') {
-      return { success: false, failure: 'operation_failed' }
-    }
-    if (typeof response.error === 'string' && response.success !== false) {
-      return { success: false, upgradeFailed: true }
-    }
+    const { failure } = response
     return {
       success: response.success === true,
       ...(response.needsWalletImport === true ? { needsWalletImport: true } : {}),
-      ...(response.failure === 'wrong_password' ||
-      response.failure === 'credential_missing' ||
-      response.failure === 'credential_invalid' ||
-      response.failure === 'operation_failed'
-        ? { failure: response.failure }
-        : {}),
+      ...(failure === 'wrong_password' ||
+      failure === 'credential_missing' ||
+      failure === 'credential_invalid' ||
+      failure === 'account_unavailable' ||
+      failure === 'migration_failed'
+        ? { failure }
+        : response.success !== true && response.needsWalletImport !== true && !response.isLocked
+          ? { failure: 'operation_failed' as const }
+          : {}),
       ...(typeof response.isLocked === 'boolean' ? { isLocked: response.isLocked } : {}),
       ...(typeof response.remainingAttempts === 'number'
         ? { remainingAttempts: response.remainingAttempts }

@@ -20,6 +20,7 @@ import { useZcashBalances } from '@/popup/hooks/usePortfolioSnapshot'
 import { getAccountDisplayName } from '@/lib/format'
 import { isZcashHardwareKeySource } from '@/core/wallet/hardware-wallet-data'
 import { useSpeedUp } from '../hooks/useSpeedUp'
+import { useResyncZcash } from '../hooks/useResyncZcash'
 import { useHomeZcashTipProbe } from '../hooks/useHomeZcashTipProbe'
 import { Popover, PopoverContent, PopoverTrigger } from '../components/ui/popover'
 import { ExtensionUpdateBanner } from '../components/shell/ExtensionUpdateBanner'
@@ -104,6 +105,7 @@ export function Home() {
     connectCurrentAccount
   } = useDAppConnection()
   const { requestSpeedUp, speedUpSheet } = useSpeedUp()
+  const openResyncZcash = useResyncZcash()
   const {
     getCurrentAccount,
     getCurrentWallet,
@@ -664,6 +666,27 @@ export function Home() {
     supportsZcash &&
     walletMode === 'public' &&
     (isSyncing || (syncReason !== 'wallet_state_error' && syncIncomplete))
+  const showZcashRecovery =
+    supportsZcash &&
+    walletMode === 'public' &&
+    !accountContextChanging &&
+    !isSyncing &&
+    syncReason === 'wallet_state_error' &&
+    activeTab !== 'dapp'
+
+  const openZcashRecovery = async () => {
+    if (!effectiveWalletId || !effectiveAccountId || latestModeScopeKey.current !== modeScopeKey)
+      return
+    const birthdayHeight =
+      currentAccount?.id === effectiveAccountId ? currentAccount.birthdayHeight : 0
+    try {
+      await openResyncZcash(effectiveWalletId, effectiveAccountId, birthdayHeight ?? 0, {
+        recovery: true
+      })
+    } catch {
+      if (latestModeScopeKey.current === modeScopeKey) toast.error('Unable to open Zcash recovery')
+    }
+  }
   const quickShield = useHomeQuickShield({
     active: !accountContextChanging,
     activeAccount: storageV2Account,
@@ -938,6 +961,16 @@ export function Home() {
               )}
             </div>
             <div className="flex flex-1 flex-col">
+              {showZcashRecovery && effectiveWalletId && effectiveAccountId && (
+                <div className="mx-5 my-2 flex items-center justify-between gap-2 rounded-lg bg-card px-3 py-2">
+                  <span role="status" className="text-xs text-muted">
+                    Could not load Zcash data
+                  </span>
+                  <Button type="button" variant="link" size="xs" onClick={openZcashRecovery}>
+                    Restore
+                  </Button>
+                </div>
+              )}
               {showProviders ? (
                 <TabsContent value="providers" className="mt-0">
                   {activeTab === 'providers' && (

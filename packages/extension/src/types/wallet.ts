@@ -197,6 +197,7 @@ export interface Transaction {
   expiryHeight?: number
   /** Set when the monitor finalizes a failure; only `expired` is Speed Up eligible. */
   failureReason?: TxFailureReason
+  confirmationDelayed?: true
   /** Destination-chain transaction hash reported by an Intents or RHEA order. */
   destinationTxHash?: string
   settledSelfTransferAmount?: string

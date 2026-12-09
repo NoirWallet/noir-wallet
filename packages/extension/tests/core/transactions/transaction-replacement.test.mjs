@@ -192,7 +192,10 @@ test.describe('Speed Up replacement lifecycle', () => {
 
   test('derives one recovery action for every transaction surface', () => {
     expect(getTransactionRecoveryAction(transaction())).toBe('speed_up')
-    expect(getTransactionRecoveryAction(transaction({ failureReason: 'timeout' }))).toBe('retry')
+    expect(getTransactionRecoveryAction(transaction({ failureReason: 'timeout' }))).toBe('none')
+    expect(
+      getTransactionRecoveryAction(transaction({ failureReason: 'timeout', txHash: '' }))
+    ).toBe('none')
     expect(getTransactionRecoveryAction(transaction({ status: 'pending' }))).toBe('none')
   })
 

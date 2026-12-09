@@ -375,10 +375,6 @@ test.describe('Source invariants for confirmation lifecycle', () => {
     )
   })
 
-  test('ZcashTxMonitor does not timeout a mined tx', () => {
-    assert.match(monitorSource, /Tx mined but immature, extending timeout/)
-  })
-
   test('TransactionMonitor only persists destinationTxHash for a Zcash destination', () => {
     assert.match(
       transactionMonitorSource,

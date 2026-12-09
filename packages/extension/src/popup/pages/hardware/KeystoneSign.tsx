@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { Icon } from '@iconify/react'
 import { Button } from '../../components/ui/button'
 import { PageHeader } from '../../components/common/PageHeader'
+import { InlineError } from '../../components/common/InlineError'
 import { AnimatedQR } from '../../components/hardware/AnimatedQR'
 import { QRScanner } from '../../components/hardware/QRScanner'
 import { CenteredNotice } from '../../components/hardware/CenteredNotice'
@@ -61,6 +62,7 @@ import {
   isHardwareDeviceSelectionCancelled
 } from '@/lib/hardware-signing-error'
 import { logger } from '@/lib/logger'
+import { useHardwareSigningRequestRead } from '@/popup/hooks/useHardwareSigningRequestRead'
 
 type Step =
   | 'building'
@@ -81,7 +83,10 @@ type Step =
 export function KeystoneSign() {
   const location = useLocation()
   const requestId = new URLSearchParams(location.search).get('req')
+  return <ZcashHardwareSigning key={requestId} requestId={requestId} />
+}
 
+function ZcashHardwareSigning({ requestId }: { requestId: string | null }) {
   const [step, setStep] = useState<Step>('building')
   const [request, setRequest] = useState<HardwareSignRequest | null>(null)
   const [pcztBytes, setPcztBytes] = useState<Uint8Array | null>(null)
@@ -141,7 +146,6 @@ export function KeystoneSign() {
             shield: request?.kind === 'shield',
             error
           })
-  const startedRef = useRef(false)
   const feeZec = feeZats === null ? undefined : formatBaseUnitDecimalAmount(feeZats, ZEC_DECIMALS)
   const failedCopy = getStandardTransactionResultCopy('failed', { error })
 
@@ -282,12 +286,15 @@ export function KeystoneSign() {
     [requestId, expire]
   )
 
-  useEffect(() => {
-    if (startedRef.current) return
-    startedRef.current = true
-
-    const start = async () => {
-      const req = requestId ? await readHardwareSignRequest(requestId) : null
+  const readRequest = useCallback(
+    () =>
+      requestId && !invalidated.current
+        ? readHardwareSignRequest(requestId)
+        : Promise.resolve(null),
+    [requestId]
+  )
+  const onRequestLoaded = useCallback(
+    (req: HardwareSignRequest | null) => {
       if (invalidated.current) return
       if (!req) {
         setStep('invalid')
@@ -296,17 +303,11 @@ export function KeystoneSign() {
       setRequest(req)
       const keySource = useWalletStore.getState().getWallet(req.walletId)?.keySource
       if (keySource === 'ledger' || keySource === 'keystone') setVendor(keySource)
-      await buildPczt(req)
-    }
-    void start().catch(cause => {
-      if (invalidated.current) return
-      const message = formatHardwareSigningError(cause)
-      logger.error(`[Hardware signing] Request loading failed: ${message}`)
-      setError(message)
-      setRetryable(false)
-      setStep('failed')
-    })
-  }, [requestId, buildPczt])
+      void buildPczt(req)
+    },
+    [buildPczt]
+  )
+  const { readFailed, retryRead } = useHardwareSigningRequestRead(readRequest, onRequestLoaded)
 
   const reportDappResult = (
     req: HardwareSignRequest,
@@ -661,14 +662,27 @@ export function KeystoneSign() {
         <CenteredNotice
           icon="lucide:alert-triangle"
           iconClass="text-warning"
-          title="Request expired"
+          title="Request unavailable"
           description="This signing request is no longer available. Close this page and start again from the wallet."
           actionText="Close"
           onAction={() => window.close()}
         />
       )}
 
-      {step === 'building' && (
+      {step === 'building' && readFailed && (
+        <>
+          <div className="page-content">
+            <InlineError message="Couldn't load the signing request." onRetry={retryRead} />
+          </div>
+          <div className="page-footer">
+            <Button variant="outline" className="w-full" onClick={() => void cancelPending()}>
+              Cancel
+            </Button>
+          </div>
+        </>
+      )}
+
+      {step === 'building' && !readFailed && (
         <>
           <div className="page-content space-y-5 pt-5">
             <HardwareSigningProgress

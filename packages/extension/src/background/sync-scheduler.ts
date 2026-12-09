@@ -5,7 +5,6 @@ import { logger } from '@/lib/logger'
 import { syncJobStore } from '@/lib/sync-job-store'
 import { getWalletPersistenceQuarantine, hasWalletDb } from '@/lib/indexed-db'
 import { clearSyncAbort, signalSyncAbort } from '@/lib/sync-abort'
-import { waitForSharedPromise } from '@/lib/async-utils'
 import { isRetryableWalletRpcError } from '@/core/zcash/wallet-core'
 import { getWorkerClient } from '@/core/worker/client'
 import { WALLET_CONFIG } from '@/config/wallet'
@@ -17,6 +16,7 @@ import { shouldResumeInterruptedSync } from './passive-sync-policy'
 import { isRpcEndpointError } from '@/lib/errors'
 import type { Network, SyncReason, ZcashBalance } from '@/types'
 import { isAccountNetworkEnabled } from '@/core/wallet/account-network-selection'
+import { waitForSharedPromise } from '@/lib/async-utils'
 
 export type SyncStateSnapshot = {
   network?: Network
@@ -77,6 +77,7 @@ export class SyncScheduler {
   private settlementCatchUps = new Map<string, Promise<SyncOutcome['status']>>()
   private running = false
   private runningRoutine = false
+  private readinessWait: { walletId: string; controller: AbortController } | null = null
   private pendingRetrigger = false
   private foregroundWalletId: string | null = null
   private runningWalletId: string | null = null
@@ -171,6 +172,9 @@ export class SyncScheduler {
     }
     if (!walletId || this.activeHistory?.walletId === walletId)
       this.activeHistory?.controller.abort()
+    if (this.readinessWait && (!walletId || this.readinessWait.walletId === walletId)) {
+      this.readinessWait.controller.abort()
+    }
     if (this.activeSettlement && (!walletId || this.activeCheckpointWalletId === walletId)) {
       this.activeCheckpointAbort?.abort()
     }
@@ -722,10 +726,13 @@ export class SyncScheduler {
         if (syncTarget && this.cancelledPreflightWalletIds.has(syncTarget)) continue
 
         if (syncTarget) {
-          const ready = await backgroundZcashWalletRuntime.waitForWalletReady(
-            syncTarget,
-            WALLET_CONFIG.SYNC.INIT_READY_TIMEOUT_MS
-          )
+          const controller = new AbortController()
+          this.readinessWait = { walletId: syncTarget, controller }
+          const ready = await this.waitForWalletReady(syncTarget, controller.signal).finally(() => {
+            this.readinessWait = null
+          })
+          if (this.yieldToTxPause(routine)) return
+          if (controller.signal.aborted) continue
           if (!ready) {
             if (routine) return
             logger.warn('Wallet not ready yet, scheduling sync retry', syncTarget)
@@ -900,6 +907,20 @@ export class SyncScheduler {
     return promise
   }
 
+  private async waitForWalletReady(walletId: string, signal: AbortSignal): Promise<boolean> {
+    const readiness = backgroundZcashWalletRuntime.waitForWalletReady(
+      walletId,
+      WALLET_CONFIG.SYNC.INIT_READY_TIMEOUT_MS,
+      signal
+    )
+    try {
+      return await waitForSharedPromise(readiness, signal)
+    } catch (error) {
+      if (signal.aborted) return false
+      throw error
+    }
+  }
+
   private async executeSync(
     walletId: string,
     accountId: string,
@@ -919,16 +940,7 @@ export class SyncScheduler {
       )
       if (this.yieldToTxPause(routine) || signal.aborted) return 'skipped'
 
-      const ready = await waitForSharedPromise(
-        backgroundZcashWalletRuntime.waitForWalletReady(
-          walletId,
-          WALLET_CONFIG.SYNC.INIT_READY_TIMEOUT_MS
-        ),
-        signal
-      ).catch(error => {
-        if (signal.aborted) return false
-        throw error
-      })
+      const ready = await this.waitForWalletReady(walletId, signal)
       if (this.yieldToTxPause(routine) || signal.aborted) return 'skipped'
       if (!ready) {
         logger.warn('Sync skipped: wallet WASM not ready', walletId, accountId)

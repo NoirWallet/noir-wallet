@@ -356,7 +356,8 @@ export async function prepareWalletStoreForUse(): Promise<void> {
   if (walletStorePrepared) return
   await walletStorePreparation.run(
     async () => {
-      await waitForHydration()
+      if (hydrationFailure) await rehydrateWalletStore()
+      else await waitForHydration()
       await migrateWalletDataIfNeeded()
     },
     () => {

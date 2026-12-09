@@ -54,6 +54,7 @@ export interface ActivityItem {
   readonly updatedAt: number
   readonly failureCode?: TransactionFailureCode
   readonly reconfirming?: true
+  readonly zcashConfirmationDelayed?: true
   readonly cancellationStatus?: (typeof ACTIVITY_CANCELLATION_STATUSES)[number]
   readonly evmReplacement?: Readonly<{
     id: string

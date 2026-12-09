@@ -524,7 +524,7 @@ export function TransactionOutcome() {
             message.accountKey,
             message.transactionId
           )
-        } else if (message.status === 'failed') {
+        } else if (message.status === 'failed' && message.failureReason !== 'timeout') {
           const copy = getConfirmationFailureResultCopy(message.failureReason)
           updateStep(
             'failed',
@@ -573,7 +573,10 @@ export function TransactionOutcome() {
     leavingResultRef.current = true
     const saveRecipient =
       data.type === 'zcash' &&
-      (resultStep === 'submitted' || resultStep === 'confirming' || resultStep === 'success')
+      (resultStep === 'submitted' ||
+        resultStep === 'confirming' ||
+        resultStep === 'confirmation_pending' ||
+        resultStep === 'success')
         ? data.saveRecipient
         : null
     const sendOriginHistory = (

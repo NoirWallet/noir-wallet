@@ -10,7 +10,6 @@ function decide(overrides) {
     expired: false,
     elapsedMs: 0,
     timeoutMs: 1000,
-    hasNode: true,
     confirmedInDb: false,
     ...overrides
   })
@@ -25,7 +24,10 @@ test('isExpiredAtTip requires tip and expiry past the buffer', () => {
 })
 
 test('confirms once confirmations reach the minimum', () => {
-  assert.equal(decide({ lookup: { status: 'confirmed', confirmations: 3 } }), 'confirm')
+  assert.equal(
+    decide({ lookup: { status: 'confirmed', confirmations: 3 }, elapsedMs: 2000 }),
+    'confirm'
+  )
   assert.equal(decide({ lookup: { status: 'confirmed', confirmations: 2 } }), 'confirm')
 })
 
@@ -44,23 +46,20 @@ test('a notfound within its expiry window and timeout keeps waiting', () => {
   assert.equal(decide({ lookup: { status: 'notfound' }, elapsedMs: 500 }), 'wait')
 })
 
-test('a notfound past the timeout fails as timeout', () => {
-  assert.equal(decide({ lookup: { status: 'notfound' }, elapsedMs: 2000 }), 'timeout')
+test('a notfound past the timeout stays pending until expiry is proven', () => {
+  assert.equal(decide({ lookup: { status: 'notfound' }, elapsedMs: 2000 }), 'delay')
+  assert.equal(decide({ lookup: { status: 'notfound' }, elapsedMs: 2000, expired: true }), 'expire')
 })
 
-test('a transient node error never fails a live tx, even past the timeout', () => {
-  assert.equal(decide({ lookup: { status: 'error' }, elapsedMs: 2000 }), 'wait')
+test('an unavailable node cannot prove expiry', () => {
+  assert.equal(decide({ lookup: { status: 'error' }, elapsedMs: 500 }), 'wait')
+  assert.equal(decide({ lookup: { status: 'error' }, elapsedMs: 2000 }), 'delay')
 })
 
 test('a mempool tx keeps waiting past the timeout while the node is reachable', () => {
-  assert.equal(decide({ lookup: { status: 'mempool' }, elapsedMs: 2000 }), 'wait')
+  assert.equal(decide({ lookup: { status: 'mempool' }, elapsedMs: 2000 }), 'delay')
 })
 
 test('clears a tx already confirmed in the local DB past the timeout', () => {
   assert.equal(decide({ elapsedMs: 2000, confirmedInDb: true }), 'clear')
-})
-
-test('with no node configured the wall-clock timeout is the only failure signal', () => {
-  assert.equal(decide({ hasNode: false, lookup: { status: 'error' }, elapsedMs: 2000 }), 'timeout')
-  assert.equal(decide({ hasNode: false, lookup: { status: 'error' }, elapsedMs: 500 }), 'wait')
 })

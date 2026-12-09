@@ -2,6 +2,7 @@ import type { Network, Transaction, WalletItem } from '@/types/wallet'
 import type { ZcashTransactionContext } from '@/core/worker/types'
 import { parseTransferResult, requireSuccessfulTransfer } from '@/core/zcash/transfer-result'
 import { safeBig } from '@/lib/big'
+import { isLegacyZcashConfirmationTimeout } from '@/lib/transaction-status'
 
 export type TransactionRecoveryAction = 'speed_up' | 'retry' | 'none'
 
@@ -27,7 +28,7 @@ export function canSpeedUp(tx: Transaction | undefined): boolean {
 export function getTransactionRecoveryAction(
   tx: Transaction | undefined
 ): TransactionRecoveryAction {
-  if (!tx || tx.status !== 'failed') return 'none'
+  if (!tx || tx.status !== 'failed' || isLegacyZcashConfirmationTimeout(tx)) return 'none'
   return canSpeedUp(tx) ? 'speed_up' : 'retry'
 }
 

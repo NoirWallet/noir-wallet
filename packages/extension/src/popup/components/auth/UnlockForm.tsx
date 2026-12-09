@@ -3,7 +3,7 @@ import { Button } from '../ui/button'
 import { WarningBox } from '../ui/WarningBox'
 import WalletIcon from '@/images/wallet-icon.svg'
 import { PasswordInput } from './PasswordInput'
-import { classifyError } from '@/lib/errors'
+import { TELEGRAM_SUPPORT_URL } from '@/config/social-links'
 import { useNavigate } from '../../provider/Router'
 import { rehydrateWalletStore } from '@/store/wallet-store'
 import { openModal } from '../../provider/ModalManager'
@@ -11,7 +11,6 @@ import { DialogFooter } from '../ui/dialog'
 import { SecureStorage } from '@/core/wallet/secure-storage'
 import { hasAttestedCredentialSession } from '@/core/wallet/credential-session-client'
 import { CREDENTIAL_SESSION_DESCRIPTOR_KEY } from '@/core/wallet/credential-session-state'
-import { BlockingWalletFailure } from '../shell/BlockingWalletFailure'
 import { zcashWalletRuntimeClient } from '@/popup/services/zcash-wallet-runtime-client'
 import { getUnlockFailureMessage } from '@/popup/services/unlock-failure-message'
 
@@ -44,7 +43,7 @@ export function UnlockForm({
   const [isLoading, setIsLoading] = useState(false)
   const [lockRemainingSeconds, setLockRemainingSeconds] = useState(0)
   const [isAccountLocked, setIsAccountLocked] = useState(false)
-  const [walletUpgradeFailed, setWalletUpgradeFailed] = useState(false)
+  const [showHelp, setShowHelp] = useState(false)
 
   useEffect(() => {
     checkLockStatus()
@@ -122,6 +121,7 @@ export function UnlockForm({
 
     setIsLoading(true)
     setError('')
+    setShowHelp(false)
 
     try {
       const result = await zcashWalletRuntimeClient.unlock(password)
@@ -129,10 +129,6 @@ export function UnlockForm({
         await rehydrateWalletStore()
         setPassword('')
         replace('/onboarding')
-        return
-      }
-      if (result.upgradeFailed) {
-        setWalletUpgradeFailed(true)
         return
       }
       if (result.success) {
@@ -148,9 +144,14 @@ export function UnlockForm({
         setError('Too many failed attempts. Account temporarily locked.')
       } else {
         setError(getUnlockFailureMessage(result))
+        setShowHelp(
+          result.failure === 'credential_missing' ||
+            result.failure === 'credential_invalid' ||
+            result.failure === 'migration_failed'
+        )
       }
-    } catch (err) {
-      setError(classifyError(err).userMessage)
+    } catch {
+      setError(getUnlockFailureMessage({ success: false, failure: 'operation_failed' }))
     } finally {
       setIsLoading(false)
     }
@@ -209,18 +210,6 @@ export function UnlockForm({
     }
   }
 
-  if (walletUpgradeFailed) {
-    return (
-      <BlockingWalletFailure
-        title="Wallet upgrade failed"
-        description="Noir Wallet could not finish upgrading this wallet. It will stay locked until the upgrade completes."
-        assurance="Your existing wallet data is still stored on this device. Noir Wallet will not open a partially upgraded wallet."
-        isRetrying={isLoading}
-        onRetry={handleUnlock}
-      />
-    )
-  }
-
   return (
     <div className="flex flex-col h-full">
       <div className="flex-1 flex flex-col items-center justify-center px-5 py-8">
@@ -246,6 +235,16 @@ export function UnlockForm({
             onEnter={handleUnlock}
             disabled={isAccountLocked || isLoading}
           />
+          {showHelp && (
+            <a
+              className="block text-xs text-primary"
+              href={TELEGRAM_SUPPORT_URL}
+              target="_blank"
+              rel="noreferrer"
+            >
+              Get help
+            </a>
+          )}
 
           {isAccountLocked && lockRemainingSeconds > 0 && (
             <div className="p-3 bg-destructive/10 rounded-lg border border-destructive/20">

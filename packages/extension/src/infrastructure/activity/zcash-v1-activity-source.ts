@@ -22,6 +22,10 @@ import Big from '@/lib/big'
 import { getZcashIntentsOriginStatus } from '@/lib/cross-chain-transaction'
 import { parseDisplayUnitAmount } from '@/lib/number-format'
 import { normalizeTxHash } from '@/lib/tx-history-dedup'
+import {
+  isZcashConfirmationDelayed,
+  normalizeZcashConfirmationTimeout
+} from '@/lib/transaction-status'
 
 const ZCASH_DECIMALS = 8
 const RAW_AMOUNT_PATTERN = /^(?:0|[1-9][0-9]{0,77})$/
@@ -376,10 +380,11 @@ function crossChainSegments(
 }
 
 export function mapZcashV1TransactionToActivityItem(
-  transaction: Transaction,
+  record: Transaction,
   scope: ActivityScope,
   destinationReceipt?: Transaction
 ): ActivityItem {
+  const transaction = normalizeZcashConfirmationTimeout(record)
   const chainId = parseChainId(getZcashChainId(transaction.network)).id
   const assetId = createAssetId(chainId, 'slip44', '133')
   const status = mapStatus(transaction)
@@ -454,6 +459,7 @@ export function mapZcashV1TransactionToActivityItem(
     }),
     kind: mapKind(transaction, assetId, counterAssetId),
     status,
+    ...(isZcashConfirmationDelayed(transaction) ? { zcashConfirmationDelayed: true as const } : {}),
     snapshot: Object.freeze({
       schemaVersion: 1,
       direction: direction(transaction.type),

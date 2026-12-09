@@ -4,6 +4,8 @@ import type { TxFailureReason } from '@/types/wallet'
 import { isIntentsSettledTransaction } from '@/lib/cross-chain-transaction'
 import { INTENTS_PROGRESS_STALE_MS } from '@/lib/intents-progress'
 import type { TransactionPresentationTone } from '@/lib/transaction-status-presentation'
+import type { ZcashResultStep } from '@/lib/transaction-result-model'
+import { isZcashConfirmationDelayed } from '@/lib/transaction-status'
 
 export type TransactionStatusTone = TransactionPresentationTone
 export type TransactionResultStatus =
@@ -16,6 +18,7 @@ export type TransactionResultStatus =
 
 export const TRANSACTION_PENDING_MESSAGE =
   'Transaction status is not available yet. Check Activity before trying again.'
+export const CONFIRMATION_PENDING_LABEL = 'Confirmation pending'
 
 export interface StatusNotificationCopy {
   title: string
@@ -172,6 +175,7 @@ export type LocalTransactionStatusKey =
   | 'status_unavailable'
   | 'preparing'
   | 'waiting_confirmation'
+  | 'confirmation_pending'
   | 'confirming'
   | 'destination_sent'
   | 'confirmed'
@@ -207,6 +211,11 @@ const LOCAL_TRANSACTION_STATUS_COPY: Record<
     label: 'Submitted',
     compactLabel: 'Submitted',
     description: 'The transaction was submitted and is waiting for confirmation.',
+    tone: 'neutral'
+  },
+  confirmation_pending: {
+    label: CONFIRMATION_PENDING_LABEL,
+    compactLabel: CONFIRMATION_PENDING_LABEL,
     tone: 'neutral'
   },
   destination_sent: {
@@ -265,6 +274,8 @@ export function getTransactionStatusCopy(
 
   if (tx.replacedByTransactionId) {
     key = 'replaced'
+  } else if (isZcashConfirmationDelayed(tx)) {
+    key = 'confirmation_pending'
   } else if (tx.status === 'failed' && tx.memo === 'Refunded') {
     key = 'refund_submitted'
   } else if (tx.status === 'pending') {
@@ -309,7 +320,7 @@ export function getOnChainStatusCopy(
 }
 
 export function getStandardTransactionResultCopy(
-  step: 'idle' | 'pending' | 'submitted' | 'confirming' | 'success' | 'failed',
+  step: ZcashResultStep,
   options: { shield?: boolean; error?: string | null } = {}
 ): TransactionResultCopy {
   switch (step) {
@@ -333,6 +344,8 @@ export function getStandardTransactionResultCopy(
         description: '',
         resultStatus: 'loading'
       }
+    case 'confirmation_pending':
+      return { title: CONFIRMATION_PENDING_LABEL, description: '', resultStatus: 'submitted' }
     case 'success':
       return {
         title: options.shield ? 'Shield Confirmed' : 'Transaction Confirmed',

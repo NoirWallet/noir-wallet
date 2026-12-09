@@ -127,6 +127,67 @@ async function importTestWallet(popup: Page): Promise<void> {
   await popup.getByRole('button', { name: 'Got it' }).click()
 }
 
+test('keeps unlock usable and offers account-scoped Zcash recovery when a snapshot is unreadable', async ({
+  popup
+}) => {
+  test.setTimeout(120_000)
+  await importTestWallet(popup)
+  await expect(
+    popup.evaluate(() => chrome.runtime.sendMessage({ type: 'WALLET_LOCKED' }))
+  ).resolves.toEqual({ success: true })
+
+  await popup.evaluate(async network => {
+    const { wallet_state: stored } = await chrome.storage.local.get('wallet_state')
+    const { currentWalletId: walletId } = (typeof stored === 'string' ? JSON.parse(stored) : stored)
+      .state
+    if (!walletId) throw new Error('Expected an imported wallet')
+    const database = await new Promise<IDBDatabase>((resolve, reject) => {
+      const request = indexedDB.open('zcash-wallet-db')
+      request.onsuccess = () => resolve(request.result)
+      request.onerror = () => reject(request.error)
+    })
+    try {
+      await new Promise<void>((resolve, reject) => {
+        const key = `${network}_${walletId}`
+        const transaction = database.transaction('walletData', 'readwrite')
+        const snapshots = transaction.objectStore('walletData')
+        snapshots.put(
+          {
+            metadata: { version: 1, timestamp: Date.now(), network, walletId },
+            chunked: true,
+            chunkCount: 1,
+            chunkSizes: [3],
+            totalBytes: 4
+          },
+          key
+        )
+        snapshots.put({ invalid: true }, `${key}::c::0`)
+        transaction.oncomplete = () => resolve()
+        transaction.onabort = () => reject(transaction.error)
+      })
+    } finally {
+      database.close()
+    }
+  }, e2eNetworkMode)
+
+  await popup.reload()
+  const password = popup.getByPlaceholder('Enter Password')
+  const unlock = popup.getByRole('button', { name: 'Unlock', exact: true })
+  await password.fill('incorrect-fixture-password')
+  await unlock.click()
+  await expect(popup.getByText('Incorrect password', { exact: true })).toBeVisible()
+  await password.fill('approval-replay-password')
+  await unlock.click()
+
+  await expect(popup.getByText('Could not load Zcash data')).toBeVisible({ timeout: 30_000 })
+  await popup.getByRole('button', { name: 'Restore', exact: true }).click()
+  const recoveryPrompt = popup.getByText('Restore Zcash', { exact: true })
+  await expect(recoveryPrompt).toBeVisible()
+  await popup.getByRole('button', { name: 'Resync', exact: true }).click()
+  await expect(recoveryPrompt).toBeHidden({ timeout: 30_000 })
+  await expect(popup.getByText('Could not load Zcash data')).toBeHidden()
+})
+
 test('exports the account viewing key only after password verification or a fresh site approval', async ({
   context,
   extensionId,

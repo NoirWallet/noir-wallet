@@ -1,4 +1,5 @@
 import type { BrowserContext, Page, Worker } from '@playwright/test'
+import { NETWORKS } from '../../src/config/networks'
 import { getDefaultEvmRpcEndpoint } from '../../src/config/rpc-endpoints'
 import { expect, test, waitForBackgroundWalletInitialization } from '../helpers/extension-fixtures'
 
@@ -448,6 +449,176 @@ test('reads unified Activity through the real MV3 service worker', async ({
     .poll(() => popup.evaluate(() => Boolean(window.transactionRepositoryIntegration)))
     .toBe(true)
   await popup.evaluate(() => window.transactionRepositoryIntegration!.resetProductionActivity())
+})
+
+test('reconciles a Zcash confirmation timeout after a service worker restart', async ({
+  context,
+  popup,
+  extensionId
+}) => {
+  const walletId = 'key-domain:portfolio'
+  const accountId = 'account:portfolio'
+  const accountKey = `mainnet_${walletId}_${accountId}`
+  const transactionId = 'zcash-v1:legacy-timeout'
+  const txHash = 'b'.repeat(64)
+  const expiryHeight = 3_100_010
+  let tip = expiryHeight - 1
+  let confirmations = 0
+  const lookups: string[] = []
+  const submissions: string[] = []
+  await context.route(NETWORKS.mainnet.nodeRpcUrl + '/', async route => {
+    const { id, method, params } = route.request().postDataJSON()
+    const isLookup = method === 'getrawtransaction'
+    if (isLookup) lookups.push(params[0])
+    if (method === 'sendrawtransaction') submissions.push(method)
+    await route.fulfill({
+      json: {
+        jsonrpc: '2.0',
+        id,
+        ...(isLookup && !confirmations
+          ? { error: { code: -5, message: 'No information available about transaction' } }
+          : {
+              result: isLookup
+                ? { txid: txHash, confirmations }
+                : method === 'getblockcount'
+                  ? tip
+                  : []
+            })
+      }
+    })
+  })
+  await waitForBackgroundWalletInitialization(popup)
+  await popup.goto(
+    `chrome-extension://${extensionId}/tests/extension/transaction-repository-integration.html`
+  )
+  await expect
+    .poll(() => popup.evaluate(() => !!window.transactionRepositoryIntegration))
+    .toBe(true)
+  await popup.evaluate(() =>
+    window.transactionRepositoryIntegration!.initializeProductionActivity()
+  )
+  await popup.evaluate(
+    async ({ walletId, accountId, accountKey, transactionId, txHash, expiryHeight }) => {
+      await chrome.storage.local.set({
+        wallet_state: {
+          state: {
+            currentNetwork: 'mainnet',
+            currentWalletId: walletId,
+            currentAccountId: accountId,
+            wallets: [
+              {
+                id: walletId,
+                name: 'Timeout fixture',
+                seedPhraseKey: `seed_${walletId}`,
+                keySource: 'software',
+                createdAt: 1,
+                isPinned: false,
+                accounts: [
+                  {
+                    id: accountId,
+                    name: 'Account 1',
+                    derivationIndex: 0,
+                    addresses: { transparent: 't1test', shielded: '', fullUnified: '' },
+                    birthdayHeight: 3_100_000,
+                    isPinned: false,
+                    isHidden: false
+                  }
+                ]
+              }
+            ]
+          },
+          version: 0
+        }
+      })
+      const open = indexedDB.open('zcash-wallet-db')
+      const database = await new Promise<IDBDatabase>((resolve, reject) => {
+        open.onsuccess = () => resolve(open.result)
+        open.onerror = () => reject(open.error)
+      })
+      await new Promise<void>((resolve, reject) => {
+        const transaction = database.transaction('transactions', 'readwrite')
+        transaction.objectStore('transactions').put(
+          [
+            {
+              id: transactionId,
+              txHash,
+              type: 'send',
+              status: 'failed',
+              failureReason: 'timeout',
+              notified: false,
+              amount: '1',
+              fee: '0.0001',
+              network: 'mainnet',
+              to: 't1recipient',
+              from: '',
+              fromType: 'transparent',
+              timestamp: Date.now() - 31 * 60_000,
+              expiryHeight
+            }
+          ],
+          accountKey
+        )
+        transaction.oncomplete = () => resolve()
+        transaction.onerror = () => reject(transaction.error)
+      })
+      database.close()
+    },
+    { walletId, accountId, accountKey, transactionId, txHash, expiryHeight }
+  )
+
+  await terminateServiceWorker(context, popup)
+  await popup.goto(`chrome-extension://${extensionId}/index.html`)
+  await waitForBackgroundWalletInitialization(popup)
+  const recheck = () =>
+    popup.evaluate(
+      key => chrome.runtime.sendMessage({ type: 'RECHECK_PENDING_TRANSACTIONS', accountKey: key }),
+      accountKey
+    )
+  const readActivity = () =>
+    popup.evaluate(async id => {
+      const response = await chrome.runtime.sendMessage({ type: 'GET_ACTIVITY' })
+      return response?.result?.items.find((item: { id: string }) => item.id === id)
+    }, transactionId)
+
+  await expect(recheck()).resolves.toMatchObject({ success: true })
+  expect(lookups).toContain(txHash)
+  await expect(readActivity()).resolves.toMatchObject({
+    status: 'broadcast',
+    zcashConfirmationDelayed: true
+  })
+  await expect(
+    popup.evaluate(
+      ({ accountKey, transactionId }) =>
+        chrome.runtime.sendMessage({
+          type: 'MARK_ZCASH_TRANSACTION_NOTIFIED',
+          accountKey,
+          transactionId,
+          status: 'failed'
+        }),
+      { accountKey, transactionId }
+    )
+  ).resolves.toMatchObject({ success: true, found: true, newlyNotified: false })
+  await expect(popup.getByText('Transaction Failed', { exact: true })).toHaveCount(0)
+  expect(await getActivityNotifications(popup)).toEqual([])
+
+  await terminateServiceWorker(context, popup)
+  await waitForBackgroundWalletInitialization(popup)
+  const checksBeforeMining = lookups.length
+  confirmations = 1
+  await expect(recheck()).resolves.toMatchObject({ success: true })
+  expect(lookups.length).toBeGreaterThan(checksBeforeMining)
+  const mined = await readActivity()
+  expect(mined).toMatchObject({
+    status: 'confirming',
+    segments: [{ evidence: { transactionHash: txHash, confirmations: 1 } }]
+  })
+  expect(mined).not.toHaveProperty('zcashConfirmationDelayed')
+
+  confirmations = 0
+  tip = expiryHeight + 1
+  await expect(recheck()).resolves.toMatchObject({ success: true })
+  await expect(readActivity()).resolves.toMatchObject({ status: 'failed', failureCode: 'expired' })
+  expect(submissions).toEqual([])
 })
 
 test('detects a new external receipt with the wallet tab closed', async ({

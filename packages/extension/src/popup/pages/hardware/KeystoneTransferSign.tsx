@@ -6,11 +6,14 @@ import { parseTransactionId, type TransactionId } from '@/core/transactions/doma
 import {
   keystoneEvmDeviceSigningAdapter,
   keystoneTransferAdapters,
+  readKeystoneTransferSigningRequest,
+  type KeystoneSigningRequest,
   type KeystoneTransferAdapter,
   type KeystoneTransferFamily
 } from '@/popup/services/keystone-transfer-adapters'
 import { Button } from '@/popup/components/ui/button'
 import { PageHeader } from '@/popup/components/common/PageHeader'
+import { InlineError } from '@/popup/components/common/InlineError'
 import { AnimatedQR } from '@/popup/components/hardware/AnimatedQR'
 import { QRScanner } from '@/popup/components/hardware/QRScanner'
 import { CenteredNotice } from '@/popup/components/hardware/CenteredNotice'
@@ -21,6 +24,7 @@ import { ListSkeleton, Skeleton } from '@/popup/components/ui/skeleton'
 import { formatHardwareSigningError } from '@/lib/hardware-signing-error'
 import { logger } from '@/lib/logger'
 import { getOwnExtensionSenderContext } from '@/lib/runtime-message-security'
+import { useHardwareSigningRequestRead } from '@/popup/hooks/useHardwareSigningRequestRead'
 
 type Step = 'loading' | 'show-qr' | 'scan' | 'verifying' | 'success' | 'failed' | 'invalid'
 
@@ -69,15 +73,13 @@ function KeystoneTransferSigning<SigningId extends string>({
 }) {
   const { client } = adapter
   const [step, setStep] = useState<Step>('loading')
-  const [request, setRequest] =
-    useState<Awaited<ReturnType<typeof client.getExternalSigningRequest>>>(null)
+  const [request, setRequest] = useState<KeystoneSigningRequest | null>(null)
   const [submission, setSubmission] = useState<Awaited<
     ReturnType<typeof client.submitExternalSignature>
   > | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [scanError, setScanError] = useState<string | null>(null)
   const [scannerKey, setScannerKey] = useState(0)
-  const started = useRef(false)
   const terminal = useRef(false)
   const submitting = useRef(false)
   const requestBase64 = request?.request.value
@@ -130,35 +132,31 @@ function KeystoneTransferSigning<SigningId extends string>({
     return () => window.clearTimeout(timer)
   }, [request, step, expire])
 
-  useEffect(() => {
-    if (started.current) return
-    started.current = true
-    if (!signingId) {
-      setStep('invalid')
-      return
-    }
-    void client
-      .getExternalSigningRequest(signingId)
-      .then(value => {
-        if (terminal.current) return
-        if (!value || value.expiresAt <= Date.now()) {
-          setStep('invalid')
-          return
-        }
-        setRequest(value)
-        setStep('show-qr')
-      })
-      .catch(cause => {
-        if (!terminal.current) {
-          const message = formatHardwareSigningError(cause)
-          logger.error(
-            `[Hardware signing] Keystone ${adapter.name} request loading failed: ${message}`
-          )
-          setError(message)
-          setStep('invalid')
-        }
-      })
-  }, [adapter.name, client, signingId])
+  const readRequest = useCallback(
+    () =>
+      signingId && !terminal.current
+        ? readKeystoneTransferSigningRequest(client, signingId)
+        : Promise.resolve(null),
+    [client, signingId]
+  )
+  const onRequestLoaded = useCallback(
+    (value: KeystoneSigningRequest | null) => {
+      if (terminal.current) return
+      if (!value) {
+        terminal.current = true
+        setStep('invalid')
+        return
+      }
+      if (value.expiresAt <= Date.now()) {
+        expire()
+        return
+      }
+      setRequest(value)
+      setStep('show-qr')
+    },
+    [expire]
+  )
+  const { readFailed, retryRead } = useHardwareSigningRequestRead(readRequest, onRequestLoaded)
 
   const handleScan = useCallback(
     async (ur: UR) => {
@@ -221,7 +219,20 @@ function KeystoneTransferSigning<SigningId extends string>({
     <div className="page-container page-container--tab">
       <PageHeader title={adapter.title} />
 
-      {step === 'loading' && (
+      {step === 'loading' && readFailed && (
+        <>
+          <div className="page-content">
+            <InlineError message="Couldn't load the signing request." onRetry={retryRead} />
+          </div>
+          <div className="page-footer">
+            <Button variant="outline" className="w-full" onClick={() => void close()}>
+              Cancel
+            </Button>
+          </div>
+        </>
+      )}
+
+      {step === 'loading' && !readFailed && (
         <div
           role="status"
           aria-label={`Loading ${adapter.name} signing request`}
@@ -241,10 +252,9 @@ function KeystoneTransferSigning<SigningId extends string>({
           iconClass="text-warning"
           title="Request unavailable"
           description={
-            error ??
-            (adapter.signatureOnly
-              ? 'This signing request expired or was cancelled. Review the action again in Noir Wallet.'
-              : `This ${adapter.name} signing request expired, was cancelled, or belongs to another Wallet. Start a new send from Noir Wallet.`)
+            adapter.signatureOnly
+              ? 'Review the action again in Noir Wallet.'
+              : 'Start a new send from Noir Wallet.'
           }
           actionText="Close"
           onAction={() => void close()}

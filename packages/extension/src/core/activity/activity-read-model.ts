@@ -524,6 +524,7 @@ export function parseActivityItem(value: unknown, scope: ActivityScope): Activit
         'snapshot',
         'failureCode',
         'reconfirming',
+        'zcashConfirmationDelayed',
         'accountMode',
         'assetDomains',
         'cancellationStatus',
@@ -541,6 +542,12 @@ export function parseActivityItem(value: unknown, scope: ActivityScope): Activit
     !Array.isArray(value.segments) ||
     value.segments.length > 32 ||
     (value.reconfirming !== undefined && value.reconfirming !== true) ||
+    (value.zcashConfirmationDelayed !== undefined &&
+      (value.zcashConfirmationDelayed !== true ||
+        value.source !== 'zcash-v1' ||
+        (value.status !== 'created' &&
+          value.status !== 'broadcast' &&
+          value.status !== 'confirming'))) ||
     (value.cancellationStatus !== undefined &&
       !isActivityCancellationStatus(value.cancellationStatus))
   ) {
@@ -579,6 +586,7 @@ export function parseActivityItem(value: unknown, scope: ActivityScope): Activit
   const item = Object.freeze({
     id: parseBoundedString(value.id, 'Activity item ID'),
     source,
+    ...(value.zcashConfirmationDelayed === true ? { zcashConfirmationDelayed: true as const } : {}),
     ...(value.accountMode === 'private' ? { accountMode: 'private' as const } : {}),
     ...(assetDomains === undefined ? {} : { assetDomains }),
     scope: itemScope,

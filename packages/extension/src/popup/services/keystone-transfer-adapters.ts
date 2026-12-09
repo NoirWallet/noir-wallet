@@ -4,12 +4,13 @@ import { resolveEvmNetworkCatalog } from '@/core/chains/evm-runtime-config'
 import { bytesToBase64 } from '@/lib/bytes'
 import { parseKeystoneEthereumSignature, parseSignedBitcoinPsbt, type UR } from '@/lib/keystone'
 import { DEFAULT_NETWORK } from '@/lib/runtime-network'
-import { bitcoinWalletClient } from './bitcoin-wallet-client'
-import { evmWalletClient } from './evm-wallet-client'
+import { isRuntimeRecord } from '@/lib/runtime-message-security'
+import { bitcoinWalletClient, BitcoinWalletClientError } from './bitcoin-wallet-client'
+import { evmWalletClient, EvmWalletClientError } from './evm-wallet-client'
 import type { OnchainTransferSubmission } from './onchain-result-adapters'
 import type { KeystoneEvmSigningView } from '@/background/keystone-evm-message-signing'
 
-type KeystoneSigningRequest = Pick<
+export type KeystoneSigningRequest = Pick<
   NonNullable<Awaited<ReturnType<typeof bitcoinWalletClient.getExternalSigningRequest>>>,
   'chainId' | 'expiresAt' | 'payloadFingerprint' | 'request'
 > &
@@ -39,6 +40,62 @@ export interface KeystoneTransferAdapter<SigningId extends string = TransactionI
   readonly sentDescription: (networkName: string) => string
   readonly failureTitle: string
   readonly failureDescription: string
+}
+
+export async function readKeystoneTransferSigningRequest<SigningId extends string>(
+  client: KeystoneTransferAdapter<SigningId>['client'],
+  signingId: SigningId
+): Promise<KeystoneSigningRequest | null> {
+  try {
+    return await client.getExternalSigningRequest(signingId)
+  } catch (error) {
+    if (
+      (error instanceof EvmWalletClientError || error instanceof BitcoinWalletClientError) &&
+      error.code !== 'unavailable' &&
+      error.code !== 'network-unavailable'
+    ) {
+      return null
+    }
+    throw error
+  }
+}
+
+async function readKeystoneEvmDeviceSigningRequest(
+  requestId: string
+): Promise<KeystoneEvmSigningView | null> {
+  if (!/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(requestId)) return null
+
+  const response: unknown = await chrome.runtime.sendMessage({
+    type: 'GET_KEYSTONE_EVM_DEVICE_SIGNING_REQUEST',
+    requestId
+  })
+  if (response === undefined) throw new Error('Keystone signing request did not respond')
+  if (!isRuntimeRecord(response)) return null
+  const { result } = response
+  if (!isRuntimeRecord(result)) return null
+  const { kind, chainId, expiresAt, payloadFingerprint, request } = result
+  if (
+    (kind !== 'transaction' && kind !== 'personal-sign') ||
+    typeof chainId !== 'string' ||
+    !/^eip155:[1-9]\d*$/.test(chainId) ||
+    typeof expiresAt !== 'number' ||
+    !Number.isSafeInteger(expiresAt) ||
+    typeof payloadFingerprint !== 'string' ||
+    !isRuntimeRecord(request) ||
+    request.encoding !== 'base64' ||
+    typeof request.value !== 'string' ||
+    !/^[A-Za-z0-9+/]+={0,2}$/.test(request.value) ||
+    request.value.length % 4 !== 0
+  ) {
+    return null
+  }
+  return {
+    kind,
+    chainId,
+    expiresAt,
+    payloadFingerprint,
+    request: { encoding: 'base64', value: request.value }
+  }
 }
 
 async function sendKeystoneDeviceMessage<Result>(message: {
@@ -107,11 +164,7 @@ export const keystoneEvmDeviceSigningAdapter: KeystoneTransferAdapter<string> = 
   ...keystoneTransferAdapters.evm,
   signatureOnly: true,
   client: {
-    getExternalSigningRequest: requestId =>
-      sendKeystoneDeviceMessage<KeystoneEvmSigningView>({
-        type: 'GET_KEYSTONE_EVM_DEVICE_SIGNING_REQUEST',
-        requestId
-      }),
+    getExternalSigningRequest: readKeystoneEvmDeviceSigningRequest,
     rejectTransfer: requestId =>
       sendKeystoneDeviceMessage({ type: 'CANCEL_KEYSTONE_EVM_DEVICE_SIGNING_REQUEST', requestId }),
     submitExternalSignature: async (requestId, _payloadFingerprint, signatureCborBase64) => {

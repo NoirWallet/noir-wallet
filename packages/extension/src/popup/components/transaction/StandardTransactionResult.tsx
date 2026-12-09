@@ -6,14 +6,17 @@ import { getZcashChainId } from '@/core/chains/registry'
 import { formatChainTransactionExplorerUrl } from '@/popup/services/chain-explorer'
 import { AmountDisplay } from '@/popup/components/common/AmountDisplay'
 import { useAddressBookStore } from '@/store/address-book-store'
-import type { TransactionStep } from '@/popup/hooks/useTransaction'
-import { getStandardTransactionResultCopy } from '@/lib/transaction-status-copy'
+import type { ZcashResultStep } from '@/lib/transaction-result-model'
+import {
+  CONFIRMATION_PENDING_LABEL,
+  getStandardTransactionResultCopy
+} from '@/lib/transaction-status-copy'
 import { TransactionNotice } from './TransactionNotice'
 import { ActivityTransactionBody, type ActivityTransactionView } from './ActivityTransactionBody'
 
 export interface StandardTransactionResultProps {
   activityView?: ActivityTransactionView | null
-  step: TransactionStep
+  step: ZcashResultStep
   operation?: 'send' | 'move'
   phaseLayout?: boolean
   amount: string
@@ -73,14 +76,15 @@ export function StandardTransactionResult({
   const baseConfig = getStandardTransactionResultCopy(step, { error, shield })
   const title = customTitle || baseConfig.title
   const description = customDescription || baseConfig.description
-  const showStatusDetail =
-    phaseLayout && (step === 'submitted' || step === 'confirming' || step === 'success')
-
-  const footer =
-    step === 'success' ||
+  const hasBroadcast =
     step === 'submitted' ||
     step === 'confirming' ||
-    (step === 'pending' && error) ? (
+    step === 'confirmation_pending' ||
+    step === 'success'
+  const showStatusDetail = phaseLayout && hasBroadcast
+
+  const footer =
+    hasBroadcast || (step === 'pending' && error) ? (
       <Button onClick={onDone} className="w-full h-[45px]">
         Done
       </Button>
@@ -156,7 +160,9 @@ export function StandardTransactionResult({
                   ? 'Confirmed'
                   : step === 'confirming'
                     ? 'Confirming'
-                    : 'Submitted'}
+                    : step === 'confirmation_pending'
+                      ? CONFIRMATION_PENDING_LABEL
+                      : 'Submitted'}
               </TransactionResultDetailRow>
             )}
 
@@ -166,13 +172,11 @@ export function StandardTransactionResult({
               </TransactionResultDetailRow>
             ))}
 
-            {(step === 'success' || step === 'submitted' || step === 'confirming') &&
-              showTime &&
-              timestamp && (
-                <TransactionResultDetailRow label="Time">
-                  <span className="text-muted">{new Date(timestamp).toLocaleString()}</span>
-                </TransactionResultDetailRow>
-              )}
+            {hasBroadcast && showTime && timestamp && (
+              <TransactionResultDetailRow label="Time">
+                <span className="text-muted">{new Date(timestamp).toLocaleString()}</span>
+              </TransactionResultDetailRow>
+            )}
 
             {showTxHash && txHash && (
               <TransactionResultDetailRow label="Transaction Hash">

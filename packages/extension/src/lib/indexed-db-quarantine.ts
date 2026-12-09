@@ -3,6 +3,7 @@ export const WALLET_PERSISTENCE_QUARANTINE_STORE_NAME = 'walletPersistenceQuaran
 export const WALLET_PERSISTENCE_QUARANTINE_REASONS = [
   'wasm-health-timeout',
   'wasm-restore-rejected',
+  'snapshot-read-failed',
   'journal-without-snapshot',
   'journal-replay-aborted',
   'journal-replay-failed',

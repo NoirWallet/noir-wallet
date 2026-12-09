@@ -488,7 +488,18 @@ if (__MULTICHAIN_CONFORMANCE_RPC_ENABLED__) {
   MULTICHAIN_WORKER_RPC_METHODS.add('multichain.conformance-restart')
 }
 
-const runtimeNetworkReady = initializeRuntimeNetwork()
+let resolveRuntimeNetwork: (network: Network) => void
+const runtimeNetworkReady = new Promise<Network>(resolve => {
+  resolveRuntimeNetwork = resolve
+})
+
+async function prepareRuntimeNetwork(): Promise<void> {
+  resolveRuntimeNetwork(await initializeRuntimeNetwork())
+}
+
+void prepareRuntimeNetwork()
+  .catch(() => prepareRuntimeNetwork())
+  .catch(error => console.warn('[Background] Network settings are unavailable:', error))
 
 const evmFeatureRuntimePolicy = resolveEvmFeatureRuntimePolicy(__ENABLED_CHAIN_FEATURE_FLAGS__)
 const bitcoinFeatureRuntimePolicy = resolveBitcoinFeatureRuntimePolicy(
@@ -2530,14 +2541,17 @@ function applyRefreshedZcashRpcPool(fromStorage = false): Promise<void> {
 
 function silentInitializeWasm(): Promise<void> {
   if (!backgroundInitializationPromise) {
-    backgroundInitializationPromise = performSilentWasmInitialization()
+    backgroundInitializationPromise = performSilentWasmInitialization().catch(error => {
+      backgroundInitializationPromise = null
+      throw error
+    })
   }
   return backgroundInitializationPromise
 }
 
 async function performSilentWasmInitialization(): Promise<void> {
   try {
-    await runtimeNetworkReady
+    await prepareRuntimeNetwork()
     await prepareWalletStoreForUse()
 
     restoreStuckWithdrawMonitors().catch(err => {
@@ -6919,7 +6933,8 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   if (isRuntimeNetworkInitialized() && multichainRuntimeKey !== '') {
     return handleRuntimeMessage(message, sender, sendResponse)
   }
-  void Promise.all([backgroundNetworkServicesReady, multichainRuntimeReady])
+  void prepareRuntimeNetwork()
+    .then(() => Promise.all([backgroundNetworkServicesReady, multichainRuntimeReady]))
     .then(() => {
       handleRuntimeMessage(message, sender, sendResponse)
     })
@@ -7173,7 +7188,7 @@ function handleWalletUnlock(password: string): Promise<any> {
     const result = await withSyncPriority(async () => {
       syncScheduler.abortSync()
       if (!(await syncScheduler.waitForActiveSyncIdle(30_000))) {
-        throw new Error('Wallet sync is still stopping. Please try unlocking again.')
+        return { success: false, failure: 'operation_failed' }
       }
       return accountContextTransition.runActiveOperation(() => performWalletUnlock(password))
     })
@@ -7311,13 +7326,20 @@ async function performWalletUnlock(password: string): Promise<any> {
     }
 
     // Without an active V2 pointer, the verified retained credential must migrate first.
-    const credentials =
-      result.recoveredWalletId && storageV2SupportsZcash !== null
-        ? await credentialLifecycle.resumeActiveRetainedWalletForRecovery(
-            password,
-            result.recoveredWalletId
-          )
-        : await credentialLifecycle.synchronizeRetainedV1(password)
+    let credentials: Awaited<ReturnType<typeof credentialLifecycle.synchronizeRetainedV1>>
+    try {
+      credentials =
+        result.recoveredWalletId && storageV2SupportsZcash !== null
+          ? await credentialLifecycle.resumeActiveRetainedWalletForRecovery(
+              password,
+              result.recoveredWalletId
+            )
+          : await credentialLifecycle.synchronizeRetainedV1(password)
+    } catch {
+      logger.warn('Credential migration failed during unlock')
+      await performWalletLockState().catch(() => {})
+      return { success: false, failure: 'migration_failed' }
+    }
     if (!result.success && !credentials.detachedHardwareWallet) return result
     if (credentials.detachedHardwareWallet) {
       await rehydrateWalletStore()

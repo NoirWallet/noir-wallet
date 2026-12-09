@@ -14,6 +14,7 @@ import { replayJournalPages } from '@/lib/sync-journal'
 import { zcashWorkerBroadcastResult } from '@/lib/transaction-replacement'
 import {
   getJournalManifest,
+  getWalletPersistenceQuarantine,
   loadJournalPage,
   loadWalletDb,
   quarantineWalletPersistence,
@@ -545,6 +546,10 @@ function ensureWalletReadyForTransfer(walletId: string): Promise<void> {
     if (!payload) throw new Error('Wallet is not initialized for sending')
 
     const generation = getWalletGeneration(walletId)
+    const quarantine = await getWalletPersistenceQuarantine(`${payload.network}_${walletId}`)
+    if (quarantine?.snapshotQuarantined) {
+      throw new Error('Wallet recovery data is quarantined; explicit resync is required')
+    }
     const journal = await getJournalManifest(payload.network, walletId, true)
     assertWalletGeneration(walletId, generation)
     if (isSyncUnsafeReadActive(walletId)) throw new Error('SYNC_BUSY: wallet sync in progress')

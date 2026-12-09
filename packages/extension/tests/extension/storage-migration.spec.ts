@@ -17,6 +17,43 @@ async function getExtensionId(context: BrowserContext): Promise<string> {
   return new URL(worker.url()).host
 }
 
+test('retries a startup storage read and lets the user recover in the wallet shell', async () => {
+  const userDataDir = await mkdtemp(path.join(tmpdir(), 'noir-startup-retry-e2e-'))
+  let context: BrowserContext | undefined
+  try {
+    context = await launchProfile(userDataDir)
+    const extensionId = await getExtensionId(context)
+    const popup = await context.newPage()
+    await popup.addInitScript(() => {
+      const storage = chrome.storage.local
+      const read = storage.get.bind(storage)
+      let remainingFailures = location.search.includes('manual') ? 2 : 1
+      let settingsReads = 0
+      storage.get = function (...args: Parameters<typeof read>) {
+        if (args[0] === 'wallet_settings' && ++settingsReads > 1 && remainingFailures > 0) {
+          remainingFailures--
+          document.documentElement.dataset.remainingReadFailures = String(remainingFailures)
+          return Promise.reject(new Error('Temporary local storage error'))
+        }
+        return Reflect.apply(read, storage, args)
+      } as typeof storage.get
+    })
+
+    await popup.goto(`chrome-extension://${extensionId}/index.html?automatic=1`)
+    await expect(popup.locator('html')).toHaveAttribute('data-remaining-read-failures', '0')
+    await expect(popup.getByRole('button', { name: 'Import wallet' })).toBeVisible()
+    await popup.goto(`chrome-extension://${extensionId}/index.html?manual=1`)
+    await expect(popup.locator('html')).toHaveAttribute('data-remaining-read-failures', '0')
+    await expect(popup.getByRole('heading', { name: 'Noir Wallet', exact: true })).toBeVisible()
+    await expect(popup.getByText("Couldn't open your wallet.")).toBeVisible()
+    await popup.getByRole('button', { name: 'Retry', exact: true }).click()
+    await expect(popup.getByRole('button', { name: 'Import wallet' })).toBeVisible()
+  } finally {
+    await context?.close()
+    await rm(userDataDir, { recursive: true, force: true })
+  }
+})
+
 test('retains legacy walletData after verified browser restart migration', async () => {
   const userDataDir = await mkdtemp(path.join(tmpdir(), 'noir-migration-e2e-'))
   let context: BrowserContext | undefined

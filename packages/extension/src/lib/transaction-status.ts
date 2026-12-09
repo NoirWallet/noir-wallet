@@ -53,6 +53,33 @@ export function isRecoverableZcashFailure(
   )
 }
 
+export function isLegacyZcashConfirmationTimeout(
+  transaction: Pick<Transaction, 'status' | 'failureReason'>
+): boolean {
+  return transaction?.status === 'failed' && transaction.failureReason === 'timeout'
+}
+
+export function normalizeZcashConfirmationTimeout(transaction: Transaction): Transaction {
+  if (!isLegacyZcashConfirmationTimeout(transaction)) return transaction
+
+  const { failureReason: _failureReason, notified: _notified, ...pending } = transaction
+  return {
+    ...pending,
+    status: transaction.destinationTxHash ? 'relay_confirmed' : 'pending',
+    confirmationDelayed: true
+  }
+}
+
+export function isZcashConfirmationDelayed(transaction: Transaction): boolean {
+  return (
+    isLegacyZcashConfirmationTimeout(transaction) ||
+    (transaction.confirmationDelayed === true &&
+      (transaction.status === 'pending' ||
+        transaction.status === 'relay_confirmed' ||
+        transaction.status === 'confirming'))
+  )
+}
+
 export function resolveMinedTransactionStatus(
   status: string,
   minedHeight: number | null | undefined,

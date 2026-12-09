@@ -11,6 +11,7 @@ import { safeBig } from '../../../src/lib/big.ts'
 import { isAccountNetworkEnabled } from '../../../src/core/wallet/account-network-selection.ts'
 import { fetchLatestBlockHeight } from '../../../src/infrastructure/chains/rpc-registry-client.ts'
 import { isRpcEndpointError } from '../../../src/lib/errors.ts'
+import { isWalletSnapshotIntegrityError } from '../../../src/lib/wallet-snapshot-errors.ts'
 
 const require = createRequire(import.meta.url)
 const typescript = require('typescript')
@@ -102,6 +103,7 @@ function createRuntime(overrides = {}) {
       runWithSpendabilityRecovery
     },
     '@/lib/big': { safeBig },
+    '@/lib/wallet-snapshot-errors': { isWalletSnapshotIntegrityError },
     '@/core/wallet/account-network-selection': { isAccountNetworkEnabled },
     '@/config/wallet': { ZEC_DECIMALS: 8 },
     './sync-status-policy': {

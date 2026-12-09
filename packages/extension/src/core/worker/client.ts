@@ -29,7 +29,7 @@ import type {
 } from './types'
 import type { Network } from '@/types'
 import { DEFAULT_NETWORK, getNetworkConfig } from '@/lib/runtime-network'
-import { DedupPromise, ReadyFlag, TimeoutError } from '@/lib/async-utils'
+import { DedupPromise, ReadyFlag, TimeoutError, waitForDelayOrAbort } from '@/lib/async-utils'
 import { WALLET_CONFIG } from '@/config/wallet'
 import { isRetryableWalletRpcError, isWalletDirtyError } from '@/core/zcash/wallet-rpc-errors'
 import { getOwnExtensionSenderContext } from '@/lib/runtime-message-security'
@@ -1277,17 +1277,17 @@ export class ZcashWorkerClient {
     }
   }
 
-  async waitForInitialized(timeoutMs: number): Promise<boolean> {
+  async waitForInitialized(timeoutMs: number, signal?: AbortSignal): Promise<boolean> {
     const deadline = Date.now() + timeoutMs
-    while (Date.now() < deadline) {
-      if (this.isInitialized) return true
-      if (this.initDedup.isPending) {
-        await new Promise(resolve => setTimeout(resolve, 100))
-        continue
-      }
-      await new Promise(resolve => setTimeout(resolve, 100))
+    while (
+      !this.isInitialized &&
+      this.initDedup.isPending &&
+      !signal?.aborted &&
+      Date.now() < deadline
+    ) {
+      await waitForDelayOrAbort(Math.min(100, deadline - Date.now()), signal)
     }
-    return this.isInitialized
+    return this.isInitialized && !signal?.aborted
   }
 }
 

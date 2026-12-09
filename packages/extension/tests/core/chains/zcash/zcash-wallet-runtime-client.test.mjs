@@ -195,13 +195,13 @@ test.describe('Zcash wallet Background client', () => {
     }
   })
 
-  test('distinguishes invalid passwords and startup failures from a blocking upgrade failure', async () => {
+  test('only classifies explicit unlock failures as password or recovery problems', async () => {
     const originalChrome = globalThis.chrome
     globalThis.chrome = {
       runtime: {
         sendMessage: async () => ({
           success: false,
-          error: 'Invalid password',
+          failure: 'wrong_password',
           remainingAttempts: 4
         })
       }
@@ -210,6 +210,7 @@ test.describe('Zcash wallet Background client', () => {
     try {
       await expect(zcashWalletRuntimeClient.unlock('wrong-password')).resolves.toEqual({
         success: false,
+        failure: 'wrong_password',
         remainingAttempts: 4
       })
 
@@ -223,12 +224,20 @@ test.describe('Zcash wallet Background client', () => {
       })
 
       globalThis.chrome.runtime.sendMessage = async () => ({
-        error: 'Credential compatibility migration failed'
+        error: 'Wallet sync is still stopping'
       })
       await expect(zcashWalletRuntimeClient.unlock('correct-password')).resolves.toEqual({
         success: false,
-        upgradeFailed: true
+        failure: 'operation_failed'
       })
+
+      for (const failure of ['migration_failed', 'account_unavailable']) {
+        globalThis.chrome.runtime.sendMessage = async () => ({ success: false, failure })
+        await expect(zcashWalletRuntimeClient.unlock('correct-password')).resolves.toEqual({
+          success: false,
+          failure
+        })
+      }
     } finally {
       globalThis.chrome = originalChrome
     }

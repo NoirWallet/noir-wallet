@@ -12,6 +12,7 @@ import {
   parseStoredHardwareCredential
 } from '@/core/wallet/hardware-wallet-data'
 import { logger } from '@/lib/logger'
+import { isWalletSnapshotIntegrityError } from '@/lib/wallet-snapshot-errors'
 import { createDebugRequestId, logDebugTiming, traceDebugStage } from '@/lib/debug-performance'
 import type { FeeQuote, QuotedFeeEstimate } from '@/config/fee'
 import type { MaxTransferEstimate } from '@/core/worker/types'
@@ -1343,6 +1344,9 @@ export class BackgroundZcashWalletRuntime {
           })
         })
         .catch(err => {
+          if (this.network === network && isWalletSnapshotIntegrityError(err)) {
+            this.reportSnapshotReadFailure(walletId)
+          }
           if (err.message?.includes('Unsupported proto version')) {
             logger.warn(
               'WASM version incompatible; snapshot retained for explicit recovery',
@@ -1940,7 +1944,12 @@ export class BackgroundZcashWalletRuntime {
     options?: { skipFailCount?: boolean; allowMissingCredentialRecovery?: boolean }
   ): Promise<{
     success: boolean
-    failure?: 'wrong_password' | 'credential_missing' | 'credential_invalid' | 'operation_failed'
+    failure?:
+      | 'wrong_password'
+      | 'credential_missing'
+      | 'credential_invalid'
+      | 'account_unavailable'
+      | 'operation_failed'
     recoveredWalletId?: string
     recoveredAccountId?: string
     isLocked?: boolean
@@ -1988,7 +1997,9 @@ export class BackgroundZcashWalletRuntime {
           }
         }
       }
-      if (inspected.status === 'missing') return { success: false, failure: 'credential_missing' }
+      if (inspected.status === 'missing') {
+        return { success: false, failure: wallet ? 'credential_missing' : 'account_unavailable' }
+      }
       if (inspected.status === 'invalid') return { success: false, failure: 'credential_invalid' }
       if (inspected.status === 'wrong_password') {
         if (options?.skipFailCount) {
@@ -2004,15 +2015,15 @@ export class BackgroundZcashWalletRuntime {
         }
       }
 
-      if (!wallet || !storeWalletId) return { success: false, failure: 'credential_missing' }
+      if (!wallet || !storeWalletId) return { success: false, failure: 'account_unavailable' }
       const latestWallet = this.store.getWallet(storeWalletId)
       if (!latestWallet || latestWallet.keySource !== wallet.keySource) {
-        return { success: false, failure: 'credential_missing' }
+        return { success: false, failure: 'account_unavailable' }
       }
       const currentAccount = storeAccountId
         ? latestWallet.accounts.find(account => account.id === storeAccountId)
         : latestWallet.accounts[0]
-      if (!currentAccount) return { success: false, failure: 'credential_invalid' }
+      if (!currentAccount) return { success: false, failure: 'account_unavailable' }
       if (
         this.store.currentWalletId !== storeWalletId ||
         this.store.currentAccountId !== currentAccount.id
@@ -2192,6 +2203,7 @@ export class BackgroundZcashWalletRuntime {
         })
         .catch(error => {
           if (signal.aborted) return
+          if (isWalletSnapshotIntegrityError(error)) this.reportSnapshotReadFailure(storeWalletId)
           logger.error(
             'Background wallet restore failed; keeping authenticated session',
             storeWalletId,
@@ -3269,7 +3281,8 @@ export class BackgroundZcashWalletRuntime {
     }
   }
 
-  async waitForAccountReady(timeoutMs = 30000): Promise<void> {
+  async waitForAccountReady(timeoutMs = 30000, signal?: AbortSignal): Promise<void> {
+    signal?.throwIfAborted()
     if (!this.activeRestorePromise) {
       return
     }
@@ -3282,21 +3295,24 @@ export class BackgroundZcashWalletRuntime {
         logger.error('Wait for account ready failed: timeout', this.currentWalletId || undefined)
         throw new Error('Account initialization timeout')
       }
-      await new Promise(resolve => setTimeout(resolve, 100))
+      await waitForDelayOrAbort(100, signal)
+      signal?.throwIfAborted()
     }
     logger.log('Account ready', this.currentWalletId || undefined)
   }
 
   async waitForWalletReady(
     walletId: string,
-    timeoutMs = WALLET_CONFIG.SYNC.INIT_READY_TIMEOUT_MS
+    timeoutMs = WALLET_CONFIG.SYNC.INIT_READY_TIMEOUT_MS,
+    signal?: AbortSignal
   ): Promise<boolean> {
+    if (signal?.aborted) return false
     const startTime = Date.now()
     const remaining = () => Math.max(0, timeoutMs - (Date.now() - startTime))
 
     if (this.activeRestorePromise) {
       try {
-        await this.waitForAccountReady(remaining())
+        await this.waitForAccountReady(remaining(), signal)
       } catch {
         return false
       }
@@ -3308,7 +3324,7 @@ export class BackgroundZcashWalletRuntime {
       return true
     }
 
-    return client.waitForInitialized(remaining())
+    return client.waitForInitialized(remaining(), signal)
   }
 
   isWalletInitPending(): boolean {
@@ -4430,6 +4446,15 @@ export class BackgroundZcashWalletRuntime {
 
   requestSync(): void {
     this.onSyncRequested?.()
+  }
+
+  private reportSnapshotReadFailure(walletId: string): void {
+    this.updateSyncProgressForWallet(walletId, {
+      isSyncing: false,
+      syncProgress: 0,
+      etaMs: null,
+      syncReason: 'wallet_state_error'
+    })
   }
 
   canRecoverSyncJournal(record: WalletPersistenceQuarantineRecord | null): boolean {

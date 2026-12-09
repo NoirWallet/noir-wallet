@@ -25,9 +25,8 @@ export function useAppRouting() {
   const hasProjectedWallet = useWalletStore(state => state.wallets.length > 0)
   const [hasCatalogWallet, setHasCatalogWallet] = useState(false)
   const hasAnyWallet = hasProjectedWallet || hasCatalogWallet
-  const [initializationFailure, setInitializationFailure] = useState<'upgrade' | 'startup' | null>(
-    null
-  )
+  const [initializationFailure, setInitializationFailure] = useState(false)
+  const initializing = useRef(false)
 
   const { setCurrentAccount } = useWalletStore()
   const { autoLockMs, loadSettings } = useSettingsStore()
@@ -218,103 +217,106 @@ export function useAppRouting() {
    * Unified wallet initialization for all window types
    * Handles both normal popup and dApp-triggered windows
    */
-  const checkWalletStatus = async () => {
-    let initializationPhase: 'upgrade' | 'startup' = 'upgrade'
+  const initializeWalletRoute = async () => {
+    await prepareWalletStoreForUse()
+    await loadSettings()
 
-    setIsLoading(true)
+    if (isUpdatePage.current) {
+      return
+    }
 
-    try {
-      await prepareWalletStoreForUse()
-      initializationPhase = 'startup'
-      setInitializationFailure(null)
-      await loadSettings()
-
-      if (isUpdatePage.current) {
+    const hasRetainedV1Wallet = useWalletStore.getState().wallets.length > 0
+    const hasNativeWallet = hasRetainedV1Wallet ? false : await accountNetworksClient.hasWallet()
+    setHasCatalogWallet(hasNativeWallet)
+    if (!hasRetainedV1Wallet && !hasNativeWallet) {
+      // Hardware connect tab handles the first-wallet case itself
+      // (collects a password during setup)
+      if (isHardwareTab.current) {
         return
       }
 
-      const hasRetainedV1Wallet = useWalletStore.getState().wallets.length > 0
-      const hasNativeWallet = hasRetainedV1Wallet ? false : await accountNetworksClient.hasWallet()
-      setHasCatalogWallet(hasNativeWallet)
-      if (!hasRetainedV1Wallet && !hasNativeWallet) {
-        // Hardware connect tab handles the first-wallet case itself
-        // (collects a password during setup)
-        if (isHardwareTab.current) {
-          return
-        }
-
-        // Preserve requestId for dApp flow
-        if (isDApp.current) {
-          const urlParams = new URLSearchParams(window.location.hash.split('?')[1] || '')
-          const requestId = urlParams.get('requestId')
-          if (requestId) {
-            replace(`/onboarding?requestId=${requestId}`)
-            return
-          }
-        }
-
-        replace('/onboarding')
-        return
-      }
-
-      // Startup can overlap another page's unlock. Let Background recheck the
-      // shared session inside its lock transition instead of locking a stale read.
-      const session: unknown = await chrome.runtime.sendMessage({ type: 'CHECK_WALLET_AUTO_LOCK' })
-      if (!session || typeof session !== 'object' || !('active' in session)) {
-        throw new Error('Unable to check wallet auto-lock')
-      }
-      const unlockNeeded = session.active !== true
-
-      if (unlockNeeded) {
-        // Build redirect URL with current route and parameters
-        const currentPath = location.pathname
+      // Preserve requestId for dApp flow
+      if (isDApp.current) {
         const urlParams = new URLSearchParams(window.location.hash.split('?')[1] || '')
         const requestId = urlParams.get('requestId')
-
-        const redirectParams = new URLSearchParams()
-
-        // For dApp windows, redirect back to original route
-        if (isDApp.current && currentPath !== '/unlock') {
-          redirectParams.set('redirect', isActivationDApp.current ? '/' : currentPath)
-          if (requestId) {
-            redirectParams.set('requestId', requestId)
-          }
-        } else if (keepTabRoute && currentPath !== '/unlock') {
-          // Hardware tabs must return to their flow (with query, e.g. sign request id)
-          redirectParams.set('redirect', `${currentPath}${location.search || ''}`)
-        } else {
-          redirectParams.set('redirect', walletEntryRoute.current)
-        }
-
-        replace(`/unlock?${redirectParams.toString()}`)
-        return
-      }
-
-      if (hasNativeWallet) {
-        const catalog = await accountNetworksClient.getCatalog()
-        setHasCatalogWallet((catalog?.accounts.length ?? 0) > 0)
-      }
-      await zcashWalletRuntimeClient.initialize()
-
-      {
-        const { currentWalletId: cwid, currentAccountId: caid } = useWalletStore.getState()
-        if (cwid && caid) {
-          setCurrentAccount(cwid, caid)
+        if (requestId) {
+          replace(`/onboarding?requestId=${requestId}`)
+          return
         }
       }
 
-      // Save activity time after successful unlock/init
-      // This ensures activity time is updated even if user closes popup immediately
-      await SecureStorage.saveLastActivityTime()
+      replace('/onboarding')
+      return
+    }
 
-      // dApp windows and hardware tabs stay on their route; normal popup goes home
-      if ((!isDApp.current || isActivationDApp.current) && !keepTabRoute) {
-        replace(walletEntryRoute.current)
+    // Startup can overlap another page's unlock. Let Background recheck the
+    // shared session inside its lock transition instead of locking a stale read.
+    const session: unknown = await chrome.runtime.sendMessage({ type: 'CHECK_WALLET_AUTO_LOCK' })
+    if (!session || typeof session !== 'object' || !('active' in session)) {
+      throw new Error('Unable to check wallet auto-lock')
+    }
+    const unlockNeeded = session.active !== true
+
+    if (unlockNeeded) {
+      // Build redirect URL with current route and parameters
+      const currentPath = location.pathname
+      const urlParams = new URLSearchParams(window.location.hash.split('?')[1] || '')
+      const requestId = urlParams.get('requestId')
+
+      const redirectParams = new URLSearchParams()
+
+      // For dApp windows, redirect back to original route
+      if (isDApp.current && currentPath !== '/unlock') {
+        redirectParams.set('redirect', isActivationDApp.current ? '/' : currentPath)
+        if (requestId) {
+          redirectParams.set('requestId', requestId)
+        }
+      } else if (keepTabRoute && currentPath !== '/unlock') {
+        // Hardware tabs must return to their flow (with query, e.g. sign request id)
+        redirectParams.set('redirect', `${currentPath}${location.search || ''}`)
+      } else {
+        redirectParams.set('redirect', walletEntryRoute.current)
       }
+
+      replace(`/unlock?${redirectParams.toString()}`)
+      return
+    }
+
+    if (hasNativeWallet) {
+      const catalog = await accountNetworksClient.getCatalog()
+      setHasCatalogWallet((catalog?.accounts.length ?? 0) > 0)
+    }
+    await zcashWalletRuntimeClient.initialize()
+
+    {
+      const { currentWalletId: cwid, currentAccountId: caid } = useWalletStore.getState()
+      if (cwid && caid) {
+        setCurrentAccount(cwid, caid)
+      }
+    }
+
+    // Save activity time after successful unlock/init
+    // This ensures activity time is updated even if user closes popup immediately
+    await SecureStorage.saveLastActivityTime()
+
+    // dApp windows and hardware tabs stay on their route; normal popup goes home
+    if ((!isDApp.current || isActivationDApp.current) && !keepTabRoute) {
+      replace(walletEntryRoute.current)
+    }
+  }
+
+  const checkWalletStatus = async () => {
+    if (initializing.current) return
+    initializing.current = true
+    setIsLoading(true)
+    try {
+      await initializeWalletRoute().catch(() => initializeWalletRoute())
+      setInitializationFailure(false)
     } catch (error) {
       console.error('[useAppRouting] Initialization error:', error)
-      setInitializationFailure(initializationPhase)
+      setInitializationFailure(true)
     } finally {
+      initializing.current = false
       setIsLoading(false)
     }
   }

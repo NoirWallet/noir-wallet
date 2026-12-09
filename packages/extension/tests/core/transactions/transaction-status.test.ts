@@ -3,7 +3,8 @@ import { expect } from '@playwright/test'
 import {
   getRequiredConfirmations,
   isRecoverableZcashFailure,
-  mergeTransactionUpdate
+  mergeTransactionUpdate,
+  normalizeZcashConfirmationTimeout
 } from '../../../src/lib/transaction-status'
 import { shouldRestoreZcashOriginMonitor } from '../../../src/background/tx-monitor-policy'
 import { lookupTransaction } from '../../../src/lib/zcash-node-rpc'
@@ -38,10 +39,40 @@ test.describe('Zcash transaction recovery', () => {
         failedTransaction({ id: 'wasm_tx', txHash: '', type: 'send' })
       )
     ).toBe(false)
-    expect(shouldRestoreZcashOriginMonitor(failedTransaction({ type: 'swap' }))).toBe(false)
+    expect(shouldRestoreZcashOriginMonitor(failedTransaction({ type: 'swap' }))).toBe(true)
     expect(getRequiredConfirmations('unshield')).toBe(getRequiredConfirmations('send'))
     expect(isRecoverableZcashFailure(failedTransaction({ type: 'unshield' }))).toBe(true)
     expect(isRecoverableZcashFailure(failedTransaction({ type: 'supply' }))).toBe(false)
+  })
+
+  test('restores a timed-out Zcash destination without reopening its origin', () => {
+    const originHash = 'b'.repeat(64)
+    const recovered = normalizeZcashConfirmationTimeout(
+      failedTransaction({ type: 'swap', txHash: originHash, destinationTxHash: txHash })
+    )
+    expect(recovered).toMatchObject({
+      id: 'tx_local',
+      status: 'relay_confirmed',
+      txHash: originHash,
+      destinationTxHash: txHash,
+      confirmationDelayed: true
+    })
+    expect(shouldRestoreZcashOriginMonitor(recovered)).toBe(false)
+    expect(shouldRestoreZcashOriginMonitor({ ...recovered, status: 'confirming' })).toBe(false)
+    expect(recovered).not.toHaveProperty('failureReason')
+    expect(recovered).not.toHaveProperty('notified')
+  })
+
+  test('allows authoritative confirmation to settle the original pending record', () => {
+    const pending = normalizeZcashConfirmationTimeout(failedTransaction())
+    const confirmations = getRequiredConfirmations('send')
+    expect(
+      mergeTransactionUpdate(
+        pending,
+        { status: 'success', txHash, confirmations },
+        { txHash, confirmations }
+      )
+    ).toMatchObject({ id: pending.id, status: 'success', txHash, confirmations })
   })
 
   test('rejects mismatched tx identity and invalid confirmation counts from the node', async () => {
