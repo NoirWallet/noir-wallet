@@ -18,6 +18,7 @@ import {
 } from '@/lib/runtime-network'
 import { withMetadataLock } from '@/lib/wallet-metadata-storage'
 
+import { startImplicitAfterNamedAbandon } from '@/core/chains/near/mnemonic-create'
 import { credentialSession } from '../credential-session'
 import { createBackgroundNearDAppHandler } from '../near-dapp'
 import {
@@ -79,7 +80,11 @@ async function dispatch(
   if (message.type === 'NEAR_NAMED_ACCOUNT_ABANDON') {
     if (!exactKeys(message, SCOPE_MESSAGE_KEYS))
       return { status: 'invalid', reason: 'named-account' }
-    return item.abandon(scope)
+    const result = await item.abandon(scope)
+    startImplicitAfterNamedAbandon(result.status, DEFAULT_NETWORK, () =>
+      startImplicitNearAccountCreation(scope)
+    )
+    return result
   }
   if (message.type !== 'NEAR_NAMED_ACCOUNT_CHECK' && message.type !== 'NEAR_NAMED_ACCOUNT_CREATE') {
     return { status: 'invalid', reason: 'named-account' }

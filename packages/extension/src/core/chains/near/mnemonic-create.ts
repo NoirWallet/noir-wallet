@@ -1,0 +1,340 @@
+import { isNearNamedAccountId } from './account-name'
+import { nearImplicitAccountIdFromPublicKey } from './identifiers'
+import { assertExactKeys, readPlainRecord } from './access-keys/model'
+
+export const NEAR_MNEMONIC_CREATE_KIND_SESSION_KEY = 'nearMnemonicCreateKind'
+export const NEAR_NAME_AVAILABILITY_DEBOUNCE_MS = 400
+export const NEAR_NAMED_ACCOUNT_PATH = '/onboarding/near-named-account'
+export const ONBOARDING_CONGRATULATIONS_PATH = '/onboarding/congratulations'
+export const NEAR_SHORT_ACCOUNT_INDEX = 0
+
+export type NearMnemonicAccountKind = 'named' | 'implicit'
+export type NearMnemonicCreateSource = 'mnemonic' | 'private-key' | 'ledger'
+export type NearMnemonicKeyScheme = 'ed25519' | 'ml-dsa-65'
+export type NearMnemonicCreateRoute = 'near-named-account' | 'congratulations'
+export type NearMnemonicCreateRouteName = 'named' | 'congratulations'
+
+export interface NearMnemonicCreateInput {
+  readonly source: NearMnemonicCreateSource
+  readonly mode: 'create' | 'import'
+  readonly network: 'mainnet' | 'testnet'
+  readonly nearSelected: boolean
+  readonly kind: NearMnemonicAccountKind
+  readonly wordCount: number
+  readonly duplicate: boolean
+  readonly accountIndex: number
+}
+
+export interface NearMnemonicCreatePlan {
+  readonly route: NearMnemonicCreateRoute
+  readonly keys: readonly { readonly scheme: NearMnemonicKeyScheme }[]
+  readonly primary: NearMnemonicKeyScheme | null
+  readonly pinImplicit: boolean
+  readonly startImplicit: boolean
+}
+
+export interface NearMnemonicDerivedKey {
+  readonly publicKey: string
+  readonly publicKeyHash?: string
+  readonly implicitAddress: string
+}
+
+export type NearMnemonicSavedKey = {
+  readonly nearAccountId: string
+  readonly publicKey: string
+} & (
+  | { readonly scheme: 'ed25519'; readonly signer: { readonly kind: 'account' } }
+  | {
+      readonly scheme: 'ml-dsa-65'
+      readonly publicKeyHash: string
+      readonly signer: { readonly kind: 'wallet-seed'; readonly accountIndex: 0 }
+    }
+)
+
+export interface NearMnemonicCreateEffect {
+  derive(scheme: NearMnemonicKeyScheme): Promise<NearMnemonicDerivedKey>
+  save(record: NearMnemonicSavedKey): Promise<void>
+  setPrimary(scheme: NearMnemonicKeyScheme, publicKey: string): Promise<void>
+  pinImplicit(implicitAddress: string): Promise<void>
+}
+
+export interface NamedAccountRecovery {
+  readonly walletId: string
+  readonly accountId: string
+  readonly nearAccountId: string
+}
+
+const SKIPPED: NearMnemonicCreatePlan = Object.freeze({
+  route: 'congratulations',
+  keys: Object.freeze([]),
+  primary: null,
+  pinImplicit: false,
+  startImplicit: false
+})
+
+const ED25519_KEY = Object.freeze({ scheme: 'ed25519' as const })
+const ML_DSA_KEY = Object.freeze({ scheme: 'ml-dsa-65' as const })
+
+export function nearShortDerivationPath(accountIndex: number): string {
+  return `m/44'/397'/${accountIndex}'`
+}
+
+export function parseNearMnemonicCreateKind(value: unknown): NearMnemonicAccountKind | null {
+  return value === 'named' || value === 'implicit' ? value : null
+}
+
+export async function stageNearMnemonicCreateKind(kind: NearMnemonicAccountKind): Promise<void> {
+  await chrome.storage.session.set({ [NEAR_MNEMONIC_CREATE_KIND_SESSION_KEY]: kind })
+}
+
+export async function takeNearMnemonicCreateKind(): Promise<NearMnemonicAccountKind | null> {
+  const stored = await chrome.storage.session.get(NEAR_MNEMONIC_CREATE_KIND_SESSION_KEY)
+  await chrome.storage.session.remove(NEAR_MNEMONIC_CREATE_KIND_SESSION_KEY)
+  return parseNearMnemonicCreateKind(stored[NEAR_MNEMONIC_CREATE_KIND_SESSION_KEY])
+}
+
+export function planNearMnemonicCreate(input: NearMnemonicCreateInput): NearMnemonicCreatePlan {
+  if (!canCreateNearAccount(input)) return SKIPPED
+  if (input.kind === 'implicit') {
+    return Object.freeze({
+      route: 'congratulations',
+      keys: Object.freeze([ED25519_KEY]),
+      primary: 'ed25519',
+      pinImplicit: true,
+      startImplicit: true
+    })
+  }
+  if (input.wordCount === 24) {
+    return Object.freeze({
+      route: 'near-named-account',
+      keys: Object.freeze([ED25519_KEY, ML_DSA_KEY]),
+      primary: 'ml-dsa-65',
+      pinImplicit: false,
+      startImplicit: false
+    })
+  }
+  return Object.freeze({
+    route: 'near-named-account',
+    keys: Object.freeze([ED25519_KEY]),
+    primary: 'ed25519',
+    pinImplicit: false,
+    startImplicit: false
+  })
+}
+
+export function nearMnemonicCreatePath(route: NearMnemonicCreateRoute): string {
+  return route === 'near-named-account' ? NEAR_NAMED_ACCOUNT_PATH : ONBOARDING_CONGRATULATIONS_PATH
+}
+
+export function nearMnemonicCreateRouteName(
+  route: NearMnemonicCreateRoute
+): NearMnemonicCreateRouteName {
+  return route === 'near-named-account' ? 'named' : 'congratulations'
+}
+
+export async function applyNearMnemonicCreatePlan(
+  plan: NearMnemonicCreatePlan,
+  effect: NearMnemonicCreateEffect
+): Promise<void> {
+  const mlDsaKeys = plan.keys.filter(key => key.scheme === 'ml-dsa-65')
+  if (mlDsaKeys.length > 1) throw new Error('NEAR mnemonic create stores one ML-DSA key')
+  if (plan.keys.length === 0 && !plan.pinImplicit) return
+  if (!plan.keys.some(key => key.scheme === 'ed25519')) {
+    throw new Error('NEAR mnemonic create requires an ed25519 key')
+  }
+
+  const ed25519 = await effect.derive('ed25519')
+  const implicitAddress = ed25519.implicitAddress
+  if (plan.keys.some(key => key.scheme === 'ml-dsa-65')) {
+    const mlDsa = await effect.derive('ml-dsa-65')
+    if (typeof mlDsa.publicKeyHash !== 'string' || mlDsa.publicKeyHash.length === 0) {
+      throw new Error('NEAR ML-DSA public key hash is required')
+    }
+    await effect.save({
+      scheme: 'ed25519',
+      publicKey: ed25519.publicKey,
+      nearAccountId: implicitAddress,
+      signer: { kind: 'account' }
+    })
+    await effect.save({
+      scheme: 'ml-dsa-65',
+      publicKey: mlDsa.publicKey,
+      publicKeyHash: mlDsa.publicKeyHash,
+      nearAccountId: implicitAddress,
+      signer: { kind: 'wallet-seed', accountIndex: NEAR_SHORT_ACCOUNT_INDEX }
+    })
+    if (plan.primary === 'ml-dsa-65') await effect.setPrimary('ml-dsa-65', mlDsa.publicKey)
+    else if (plan.primary === 'ed25519') await effect.setPrimary('ed25519', ed25519.publicKey)
+    if (plan.pinImplicit) await effect.pinImplicit(implicitAddress)
+    return
+  }
+
+  await effect.save({
+    scheme: 'ed25519',
+    publicKey: ed25519.publicKey,
+    nearAccountId: implicitAddress,
+    signer: { kind: 'account' }
+  })
+  if (plan.primary === 'ed25519') await effect.setPrimary('ed25519', ed25519.publicKey)
+  if (plan.pinImplicit) await effect.pinImplicit(implicitAddress)
+}
+
+export function scheduleImplicitNearAccountCreation(
+  plan: NearMnemonicCreatePlan,
+  start: () => Promise<unknown>
+): void {
+  if (!plan.startImplicit) return
+  let started: Promise<unknown>
+  try {
+    started = start()
+  } catch {
+    return
+  }
+  void started.catch(() => undefined)
+}
+
+export function createNearMnemonicCreateFinish(input: {
+  readonly plan: NearMnemonicCreatePlan
+  readonly start: () => Promise<unknown>
+}): () => NearMnemonicCreateRouteName {
+  let started = false
+  const routeName = nearMnemonicCreateRouteName(input.plan.route)
+  return () => {
+    if (!started) {
+      started = true
+      scheduleImplicitNearAccountCreation(input.plan, input.start)
+    }
+    return routeName
+  }
+}
+
+export function shouldStartImplicitAfterNamedAbandon(status: string, network: string): boolean {
+  return status === 'abandoned' && network === 'mainnet'
+}
+
+export function startImplicitAfterNamedAbandon(
+  status: string,
+  network: string,
+  start: () => Promise<unknown>
+): void {
+  if (!shouldStartImplicitAfterNamedAbandon(status, network)) return
+  let started: Promise<unknown>
+  try {
+    started = start()
+  } catch {
+    return
+  }
+  void started.catch(() => undefined)
+}
+
+export function recoverableNamedAccount(
+  intents: readonly {
+    readonly kind: string
+    readonly phase: string
+    readonly walletId: string
+    readonly accountId: string
+    readonly nearAccountId: string
+  }[]
+): NamedAccountRecovery | null {
+  const intent = intents.find(item => item.kind === 'named' && item.phase !== 'rejected')
+  if (!intent || intent.walletId.length === 0 || intent.accountId.length === 0) return null
+  return {
+    walletId: intent.walletId,
+    accountId: intent.accountId,
+    nearAccountId: intent.nearAccountId
+  }
+}
+
+export function nearNamedAvailabilityAccountId(prefix: string): string | null {
+  const accountId = `${prefix}.near`
+  return isNearNamedAccountId(accountId) ? accountId : null
+}
+
+export async function revertNamedMnemonicKeys(input: {
+  readonly records: readonly {
+    readonly scheme: NearMnemonicKeyScheme
+    readonly publicKey: string
+    readonly nearAccountId: string
+  }[]
+  readonly implicitAddress: string | null
+  readonly deleteRecord: (publicKey: string) => Promise<void>
+  readonly setPrimary: (publicKey: string) => Promise<void>
+  readonly pinImplicit: (implicitAddress: string) => Promise<void>
+}): Promise<void> {
+  const mlDsa = input.records.filter(record => record.scheme === 'ml-dsa-65')
+  for (const record of mlDsa) await input.deleteRecord(record.publicKey)
+  const ed25519 = input.records.find(record => record.scheme === 'ed25519')
+  if (ed25519) await input.setPrimary(ed25519.publicKey)
+  const implicit = implicitHex(ed25519?.nearAccountId) ?? implicitHex(input.implicitAddress)
+  if (implicit) await input.pinImplicit(implicit)
+}
+
+export function readNearDerivedPublicAccount(
+  value: unknown,
+  accountIndex: number
+): { readonly address: string; readonly publicKey: string; readonly derivationPath: string } {
+  const account = readPlainRecord(value, 'NEAR derived account')
+  assertExactKeys(
+    account,
+    ['chainId', 'derivation', 'identity', 'addresses', 'publicKey'],
+    'NEAR derived account'
+  )
+  if (account.chainId !== 'near:mainnet' && account.chainId !== 'near:testnet') {
+    throw new Error('NEAR derived account chain is invalid')
+  }
+  const derivation = readPlainRecord(account.derivation, 'NEAR derived account derivation')
+  const identity = readPlainRecord(account.identity, 'NEAR derived account identity')
+  assertExactKeys(derivation, ['scheme', 'path'], 'NEAR derived account derivation')
+  assertExactKeys(identity, ['kind', 'value'], 'NEAR derived account identity')
+  if (derivation.scheme !== 'slip10' || identity.kind !== 'account-identifier') {
+    throw new Error('NEAR derived account derivation is invalid')
+  }
+  if (!Array.isArray(account.addresses) || account.addresses.length !== 1) {
+    throw new Error('NEAR derived account address is invalid')
+  }
+  const address = readPlainRecord(account.addresses[0], 'NEAR derived account address')
+  assertExactKeys(
+    address,
+    ['value', 'scheme', 'purpose', 'derivation'],
+    'NEAR derived account address'
+  )
+  const addressDerivation = readPlainRecord(address.derivation, 'NEAR address derivation')
+  assertExactKeys(addressDerivation, ['scheme', 'path'], 'NEAR address derivation')
+  const path = nearShortDerivationPath(accountIndex)
+  if (
+    address.scheme !== 'near' ||
+    address.purpose !== 'identity' ||
+    addressDerivation.scheme !== 'slip10' ||
+    derivation.path !== path ||
+    addressDerivation.path !== path ||
+    typeof address.value !== 'string' ||
+    identity.value !== address.value ||
+    typeof account.publicKey !== 'string'
+  ) {
+    throw new Error('NEAR derived account path is invalid')
+  }
+  if (nearImplicitAccountIdFromPublicKey(account.publicKey) !== address.value) {
+    throw new Error('NEAR derived account identity is invalid')
+  }
+  return {
+    address: address.value,
+    publicKey: account.publicKey,
+    derivationPath: path
+  }
+}
+
+function canCreateNearAccount(input: NearMnemonicCreateInput): boolean {
+  return (
+    input.source === 'mnemonic' &&
+    input.mode === 'create' &&
+    input.network === 'mainnet' &&
+    input.nearSelected &&
+    !input.duplicate &&
+    input.accountIndex === NEAR_SHORT_ACCOUNT_INDEX &&
+    (input.wordCount === 12 || input.wordCount === 24)
+  )
+}
+
+function implicitHex(value: string | null | undefined): string | null {
+  return typeof value === 'string' && /^[0-9a-f]{64}$/.test(value) ? value : null
+}

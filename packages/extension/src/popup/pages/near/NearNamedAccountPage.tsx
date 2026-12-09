@@ -1,0 +1,189 @@
+import { useEffect, useReducer, useRef } from 'react'
+import { PageHeader } from '@/popup/components/common/PageHeader'
+import { NearNamedAccountForm } from '@/popup/components/near/NearNamedAccountForm'
+import { nearAccountNamePrefixValidation } from '@/popup/components/near/near-account-ui-model'
+import { useOnboardingTranslation } from '@/popup/components/onboarding/useOnboardingTranslation'
+import { useNavigate } from '@/popup/provider/Router'
+import { useWalletStore } from '@/store/wallet-store'
+import {
+  NEAR_NAME_AVAILABILITY_DEBOUNCE_MS,
+  ONBOARDING_CONGRATULATIONS_PATH,
+  nearNamedAvailabilityAccountId
+} from '@/core/chains/near/mnemonic-create'
+import {
+  namedAccountCreationView,
+  nearAccountNamePrefix,
+  nearNamedAccountAbandonMessage,
+  nearNamedAccountCreateMessage,
+  nearNamedAccountStatusMessage,
+  readRecoverableNamedAccount,
+  requestNearNamedAccount,
+  viewNearMainnetAccountAvailability,
+  type NearNamedAccountMessageScope
+} from './near-named-account-client'
+import {
+  INITIAL_NEAR_NAMED_ACCOUNT_FORM,
+  reduceNearNamedAccountForm
+} from './near-named-account-state'
+
+const STATUS_POLL_MS = 1_000
+
+export function NearNamedAccountPage() {
+  const { t } = useOnboardingTranslation()
+  const { replace } = useNavigate()
+  const [form, dispatch] = useReducer(reduceNearNamedAccountForm, INITIAL_NEAR_NAMED_ACCOUNT_FORM)
+  const scope = useRef<NearNamedAccountMessageScope | null>(null)
+  const left = useRef(false)
+  const [ready, setReady] = useReducer((_: boolean, next: boolean) => next, false)
+
+  const goCongratulations = () => {
+    if (left.current) return
+    left.current = true
+    replace(ONBOARDING_CONGRATULATIONS_PATH)
+  }
+
+  useEffect(() => {
+    let cancelled = false
+    void (async () => {
+      const recovery = await readRecoverableNamedAccount()
+      const wallet = useWalletStore.getState()
+      const walletId = recovery?.walletId ?? wallet.currentWalletId
+      const accountId = recovery?.accountId ?? wallet.currentAccountId
+      if (!walletId || !accountId) {
+        if (!cancelled) goCongratulations()
+        return
+      }
+      const nextScope = { walletId, accountId }
+      scope.current = nextScope
+      const status = await requestNearNamedAccount(nearNamedAccountStatusMessage(nextScope))
+      if (cancelled || left.current) return
+      const view = namedAccountCreationView(status)
+      if (view.type === 'success') {
+        goCongratulations()
+        return
+      }
+      if (view.type === 'confirming') dispatch({ type: 'confirming' })
+      else if (view.type === 'pending') {
+        dispatch({ type: 'resume', namePrefix: nearAccountNamePrefix(view.nearAccountId) })
+      } else if (view.type === 'failure') dispatch({ type: 'failure', error: view.error })
+      if (!cancelled) setReady(true)
+    })().catch(() => {
+      if (!cancelled && !left.current) {
+        dispatch({ type: 'failure', error: 'unavailable' })
+        setReady(true)
+      }
+    })
+    return () => {
+      cancelled = true
+    }
+  }, [replace])
+
+  useEffect(() => {
+    if (!ready || (form.phase !== 'creating' && form.phase !== 'confirming')) return
+    let cancelled = false
+    const timer = window.setInterval(() => {
+      const current = scope.current
+      if (!current) return
+      void requestNearNamedAccount(nearNamedAccountStatusMessage(current))
+        .then(result => {
+          if (cancelled || left.current) return
+          const view = namedAccountCreationView(result)
+          if (view.type === 'success') goCongratulations()
+          else if (view.type === 'confirming') dispatch({ type: 'confirming' })
+          else if (view.type === 'failure') dispatch({ type: 'failure', error: view.error })
+        })
+        .catch(() => {
+          if (!cancelled && !left.current) dispatch({ type: 'failure', error: 'unavailable' })
+        })
+    }, STATUS_POLL_MS)
+    return () => {
+      cancelled = true
+      window.clearInterval(timer)
+    }
+  }, [form.phase, ready, replace])
+
+  useEffect(() => {
+    if (!ready || form.phase !== 'idle') return
+    const accountId = nearNamedAvailabilityAccountId(form.namePrefix)
+    if (!accountId) return
+    const controller = new AbortController()
+    const timer = window.setTimeout(() => {
+      dispatch({ type: 'checking' })
+      void viewNearMainnetAccountAvailability(accountId, controller.signal).then(result => {
+        if (controller.signal.aborted) return
+        if (result === 'available') dispatch({ type: 'available' })
+        else if (result === 'taken') dispatch({ type: 'taken' })
+        else dispatch({ type: 'check-unavailable' })
+      })
+    }, NEAR_NAME_AVAILABILITY_DEBOUNCE_MS)
+    return () => {
+      window.clearTimeout(timer)
+      controller.abort()
+    }
+  }, [form.namePrefix, form.phase, ready])
+
+  const submit = () => {
+    const current = scope.current
+    const nearAccountId = nearNamedAvailabilityAccountId(form.namePrefix)
+    if (!current || !nearAccountId || form.phase !== 'idle') return
+    dispatch({ type: 'creating' })
+    void requestNearNamedAccount(nearNamedAccountCreateMessage({ ...current, nearAccountId }))
+      .then(async result => {
+        if (left.current) return
+        if (result.status === 'abandoned') {
+          const status = await requestNearNamedAccount(nearNamedAccountStatusMessage(current))
+          if (namedAccountCreationView(status).type === 'success') {
+            goCongratulations()
+            return
+          }
+          dispatch({ type: 'failure', error: 'unavailable' })
+          return
+        }
+        const view = namedAccountCreationView(result)
+        if (view.type === 'success') goCongratulations()
+        else if (view.type === 'confirming') dispatch({ type: 'confirming' })
+        else if (view.type === 'failure') dispatch({ type: 'failure', error: view.error })
+      })
+      .catch(() => {
+        if (!left.current) dispatch({ type: 'failure', error: 'unavailable' })
+      })
+  }
+
+  const abandon = () => {
+    const current = scope.current
+    if (!current || left.current) return
+    dispatch({ type: 'creating' })
+    void requestNearNamedAccount(nearNamedAccountAbandonMessage(current))
+      .then(result => {
+        if (left.current) return
+        if (result.status === 'abandoned' || result.status === 'unsupported') {
+          goCongratulations()
+          return
+        }
+        dispatch({ type: 'failure', error: 'unavailable' })
+      })
+      .catch(() => {
+        if (!left.current) dispatch({ type: 'failure', error: 'unavailable' })
+      })
+  }
+
+  return (
+    <div className="page-container">
+      <PageHeader title={t('nearAccountKindLabel')} />
+      {ready && (
+        <NearNamedAccountForm
+          namePrefix={form.namePrefix}
+          validation={nearAccountNamePrefixValidation(form.namePrefix)}
+          availability={form.availability}
+          phase={form.phase}
+          error={form.error}
+          canAbandon={form.canAbandon}
+          onNamePrefixChange={namePrefix => dispatch({ type: 'prefix', namePrefix })}
+          onSubmit={submit}
+          onRetry={submit}
+          onAbandon={abandon}
+        />
+      )}
+    </div>
+  )
+}

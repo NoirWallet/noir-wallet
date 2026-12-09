@@ -43,6 +43,8 @@ import {
   type KeyringCommandPayload
 } from '@/core/keyring/ports'
 import { MultichainCommandClient } from '@/infrastructure/keyring/multichain/command-client'
+import { prepareMnemonicNearAccount } from './near/near-mnemonic-create'
+import { takeNearMnemonicCreateKind } from '@/core/chains/near/mnemonic-create'
 import {
   parseRawEncryptedVault,
   readRecord
@@ -61,6 +63,7 @@ export interface AddSoftwareWalletInput {
 export interface AddSoftwareWalletResult {
   readonly walletId: string
   readonly credentialStatus: string
+  readonly nearCreateRoute: 'named' | 'congratulations'
   readonly reimportedAccountId?: string
 }
 
@@ -334,6 +337,7 @@ export async function provisionPrimarySoftwareWallet(
   syncScheduler.pauseForTx()
   syncScheduler.abortSync()
   try {
+    const stagedKind = await takeNearMnemonicCreateKind()
     await rehydrateWalletStore()
     await backgroundZcashWalletRuntime.initialize()
     const reimportedAccountId = await backgroundZcashWalletRuntime.importWallet(
@@ -361,12 +365,21 @@ export async function provisionPrimarySoftwareWallet(
     ) {
       throw new Error('Unable to bind the Zcash credential session')
     }
+    const nearAccount = await prepareMnemonicNearAccount({
+      mode: input.mode,
+      mnemonic,
+      selectedNetworkFamilies,
+      duplicate: typeof reimportedAccountId === 'string',
+      walletId: currentWalletId,
+      stagedKind
+    })
     await synchronizeNetworkMetadata?.()
 
     if (selectedNetworkFamilies?.includes('zcash') !== false) syncScheduler.onRequestSync()
     return Object.freeze({
       walletId: currentWalletId,
       credentialStatus: credentials.status,
+      nearCreateRoute: nearAccount.finish(),
       reimportedAccountId
     })
   } catch (error) {
@@ -390,8 +403,10 @@ export async function addSoftwareWallet(
   syncScheduler.pauseForTx()
   syncScheduler.abortSync()
   try {
+    const stagedKind = await takeNearMnemonicCreateKind()
     await ensureBackgroundPassword(password)
-    const { walletId, reimportedAccountId }: { walletId: string; reimportedAccountId?: string } =
+    const knownWalletIds = new Set(useWalletStore.getState().wallets.map(wallet => wallet.id))
+    const created =
       input.mode === 'create'
         ? await backgroundZcashWalletRuntime.addNewWallet(
             mnemonic,
@@ -406,6 +421,13 @@ export async function addSoftwareWallet(
             accountName,
             selectedNetworkFamilies
           )
+    const walletId = created.walletId
+    const reimportedAccountId =
+      'reimportedAccountId' in created ? created.reimportedAccountId : undefined
+    const duplicate =
+      input.mode === 'create'
+        ? knownWalletIds.has(created.walletId)
+        : reimportedAccountId !== undefined
 
     const credentials = await credentialLifecycle.synchronizeRetainedV1(password)
 
@@ -427,12 +449,21 @@ export async function addSoftwareWallet(
     ) {
       throw new Error('Unable to bind the Zcash credential session')
     }
+    const nearAccount = await prepareMnemonicNearAccount({
+      mode: input.mode,
+      mnemonic,
+      selectedNetworkFamilies,
+      duplicate,
+      walletId,
+      stagedKind
+    })
     await synchronizeNetworkMetadata?.()
 
     if (selectedNetworkFamilies?.includes('zcash') !== false) syncScheduler.onRequestSync()
     return Object.freeze({
       walletId,
       credentialStatus: credentials.status,
+      nearCreateRoute: nearAccount.finish(),
       reimportedAccountId
     })
   } catch (error) {

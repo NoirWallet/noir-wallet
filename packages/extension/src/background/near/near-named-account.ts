@@ -1,5 +1,11 @@
 import { parseNearAnyPublicKey } from '@/core/chains/near/keys/public-key'
-import { parseNearAccessKeyRecord, type NearAccessKeySigner } from '@/core/chains/near/access-keys'
+import {
+  parseNearAccessKeyRecord,
+  type NearAccessKeyChainId,
+  type NearAccessKeyRecord,
+  type NearAccessKeyScope,
+  type NearAccessKeySigner
+} from '@/core/chains/near/access-keys'
 import { parseNearAccountId, parseNearBase58 } from '@/core/chains/near/identifiers'
 import { withMetadataLock } from '@/lib/wallet-metadata-storage'
 import {
@@ -18,6 +24,7 @@ import {
   type NearAccountCreationKeyMaterial
 } from './near-account-creation-key'
 import { createNearIdentityPin, type NearIdentityPinStore } from './near-identity-pin'
+import { revertNamedMnemonicKeys } from '@/core/chains/near/mnemonic-create'
 
 export const NEAR_ACCOUNT_CREATION_INTENT_STORAGE_KEY = 'nearAccountCreationIntents.v1'
 export const NEAR_ACCOUNT_CREATION_POLL_INTERVAL_MS = 3_000
@@ -71,6 +78,13 @@ export interface NearAccountCreationKeyWriter {
     walletId: string,
     accountId: string,
     chainId: 'near:mainnet',
+    publicKey: string
+  ): Promise<void>
+  read(scope: NearAccessKeyScope): Promise<readonly NearAccessKeyRecord[]>
+  deleteRecord(
+    walletId: string,
+    accountId: string,
+    chainId: NearAccessKeyChainId,
     publicKey: string
   ): Promise<void>
 }
@@ -450,9 +464,41 @@ export function createNearAccountCreationController(
 
   async function abandon(scope: NearAccountScope): Promise<NearAccountCreationResult> {
     const intent = await readIntent(scope)
-    if (intent?.kind === 'implicit') return { status: 'unsupported' }
-    abortScope(scopeKey(scope))
+    const key = scopeKey(scope)
+    const current = running.get(key)
+    if (intent?.kind === 'implicit' || current?.kind === 'implicit') {
+      return { status: 'unsupported' }
+    }
+    abortScope(key)
+    if (current?.kind === 'named') await current.promise.catch(() => undefined)
     await deps.intents.delete(scope)
+    if (!(await mainnet())) return { status: 'abandoned' }
+    try {
+      const records = await deps.keys.read({
+        walletId: scope.walletId,
+        accountId: scope.accountId,
+        chainId: 'near:mainnet'
+      })
+      await revertNamedMnemonicKeys({
+        records,
+        implicitAddress: intent?.implicitAddress ?? null,
+        deleteRecord: publicKey =>
+          deps.keys.deleteRecord(scope.walletId, scope.accountId, 'near:mainnet', publicKey),
+        setPrimary: publicKey =>
+          deps.keys.setPrimary(scope.walletId, scope.accountId, 'near:mainnet', publicKey),
+        pinImplicit: implicitAddress =>
+          deps.pins.write(
+            createNearIdentityPin({
+              walletId: scope.walletId,
+              accountId: scope.accountId,
+              address: implicitAddress,
+              implicitAddress
+            })
+          )
+      })
+    } catch {
+      return { status: 'unavailable' }
+    }
     return { status: 'abandoned' }
   }
 

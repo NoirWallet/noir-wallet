@@ -12,6 +12,10 @@ import { didCredentialSessionEnd } from '@/core/wallet/credential-session-state'
 import { getTransactionToastCopy } from '@/lib/transaction-status-copy'
 import { waitForDelayOrAbort, withTimeout } from '@/lib/async-utils'
 import { resolveWalletEntryRoute } from '@/popup/services/home-navigation'
+import {
+  namedAccountRecoveryPath,
+  readRecoverableNamedAccount
+} from '@/popup/pages/near/near-named-account-client'
 import { isShieldHardwareTab } from '@/popup/services/shield-hardware-tab'
 
 /**
@@ -309,7 +313,11 @@ export function useAppRouting() {
 
       // dApp windows and hardware tabs stay on their route; normal popup goes home
       if ((!isDApp.current || isActivationDApp.current) && !keepTabRoute) {
-        replace(walletEntryRoute.current)
+        const entry = walletEntryRoute.current
+        const recovered = isDApp.current
+          ? null
+          : namedAccountRecoveryPath(await readRecoverableNamedAccount(), entry)
+        replace(recovered ?? entry)
       }
     } catch (error) {
       console.error('[useAppRouting] Initialization error:', error)

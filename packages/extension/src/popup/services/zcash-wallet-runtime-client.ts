@@ -1,6 +1,7 @@
 import { withTimeout } from '@/lib/async-utils'
 import type { MnemonicWordCount } from '@/config/wallet'
 import type { AccountNetworkFamily } from '@/core/wallet/account-network-selection'
+import type { NearMnemonicCreateRouteName } from '@/core/chains/near/mnemonic-create'
 import type { SoftwareWalletAddressPreview } from '@/background/software-wallet-provisioning'
 import { getResponseErrorMessage } from '@/lib/errors'
 import type { WalletBackupVerification } from '@/core/wallet/secret-phrase-backup'
@@ -231,8 +232,8 @@ export const zcashWalletRuntimeClient = Object.freeze({
     readonly accountName: string
     readonly birthdayHeight?: number
     readonly selectedNetworkFamilies?: readonly AccountNetworkFamily[]
-  }): Promise<void> {
-    await expectSuccess(
+  }): Promise<NearMnemonicCreateRouteName> {
+    const response = await expectSuccess(
       {
         type: 'PROVISION_PRIMARY_SOFTWARE_WALLET',
         mode: input.mode,
@@ -246,6 +247,7 @@ export const zcashWalletRuntimeClient = Object.freeze({
       },
       'Wallet setup failed'
     )
+    return response.nearCreateRoute === 'named' ? 'named' : 'congratulations'
   },
 
   async getSeedPhrase(password: string, walletId?: string): Promise<string | null> {
