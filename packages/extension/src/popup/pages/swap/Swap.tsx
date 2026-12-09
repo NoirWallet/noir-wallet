@@ -3752,6 +3752,7 @@ function SwapWorkflow({ crossChainSend }: { crossChainSend?: CrossChainSendOptio
           return
         }
         let preparedBalanceTransferReview: PrivateBalanceTransferReview | null = null
+        let preparationNotice: string | null = null
         if (swap.isZecSource) {
           if (
             review.execution.kind !== 'zcash-transfer' ||
@@ -3874,6 +3875,8 @@ function SwapWorkflow({ crossChainSend }: { crossChainSend?: CrossChainSendOptio
               }
               const canCombine =
                 (ordinarySwapRequested || crossChainSendRequested) && !isHardwareWallet
+              const mustCombine =
+                ordinarySwapRequested && executionSourceMode === 'main' && canCombine
               const [approvalReview, swapPlan] = await Promise.all([
                 measure('evm-prepare-approval', () =>
                   evmWalletClient.prepareContractCall(
@@ -3908,30 +3911,36 @@ function SwapWorkflow({ crossChainSend }: { crossChainSend?: CrossChainSendOptio
                       walletOwnedSource.networkFeeAsset.balance.availableRaw
                     )
                   : null
-              const swapFeeOptions = evmFeeOptions(false)
-              pendingEvmAfterApproval = {
-                approval: Object.freeze({
-                  token: requiredApproval.transaction.to,
-                  spender: requiredApproval.spender,
-                  amountRaw: requiredApproval.amountRaw
-                }),
-                ...(combinedFeeLimit
-                  ? {
-                      combined: {
-                        limit: combinedFeeLimit,
-                        binding,
-                        feeSelection: parseEvmFeeSelection(
-                          swapFeeOptions.feeSelection ?? swapFeeOptions.feeTier
-                        )
-                      }
-                    }
-                  : {})
-              }
-              prepared = Object.freeze({
+              const preparedApproval = Object.freeze({
                 family: 'evm' as const,
                 source: walletOwnedSource,
                 review: approvalReview
               })
+              if (mustCombine && !combinedFeeLimit) {
+                await quoteDepositTransferClient.reject(preparedApproval).catch(() => {})
+                preparationNotice = 'Could not prepare the network fee for this swap.'
+              } else {
+                const swapFeeOptions = evmFeeOptions(false)
+                pendingEvmAfterApproval = {
+                  approval: Object.freeze({
+                    token: requiredApproval.transaction.to,
+                    spender: requiredApproval.spender,
+                    amountRaw: requiredApproval.amountRaw
+                  }),
+                  ...(combinedFeeLimit
+                    ? {
+                        combined: {
+                          limit: combinedFeeLimit,
+                          binding,
+                          feeSelection: parseEvmFeeSelection(
+                            swapFeeOptions.feeSelection ?? swapFeeOptions.feeTier
+                          )
+                        }
+                      }
+                    : {})
+                }
+                prepared = preparedApproval
+              }
             } else {
               const isNativeTransfer =
                 walletOwnedSource.asset.asset.kind === 'native' && plan.transaction.data === '0x'
@@ -4115,6 +4124,7 @@ function SwapWorkflow({ crossChainSend }: { crossChainSend?: CrossChainSendOptio
           expiresAt: getRheaSwapQuoteDeadline(result)
         })
         setRheaReview(review)
+        setTransferPreparationError(preparationNotice)
         expiredPrepareRetryKey.current = null
         setPrivateBalanceTransferReview(preparedBalanceTransferReview)
         swap.setDepositAddress(
@@ -7076,7 +7086,11 @@ function SwapWorkflow({ crossChainSend }: { crossChainSend?: CrossChainSendOptio
                 ? `Confirm ${balanceAction}`
                 : isPrivateFunding || privateTransferRequested
                   ? 'Confirm'
-                  : undefined
+                  : ordinarySwapRequested &&
+                      executionSourceMode === 'main' &&
+                      rheaReview.execution.kind === 'evm-transaction'
+                    ? 'Swap'
+                    : undefined
           }
           feeTier={swap.isZecSource ? feeTier : undefined}
           onFeeTierChange={swap.isZecSource ? setFeeTier : undefined}
