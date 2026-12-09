@@ -17,12 +17,22 @@ import {
   nearImplicitAccountIdFromPublicKey,
   nearPublicKeyFromImplicitAccountId,
   parseNearAccountId,
+  parseNearAnyPublicKey,
   parseNearPublicKey
 } from '@/core/chains/near'
+import { parseNearAccessKeyChainId, type NearAccessKeyStore } from '@/core/chains/near/access-keys'
+import { PRIVATE_KEY_IMPORT_MAX_CHARACTERS } from '@/core/keyring/application/private-key-import-detection'
+import {
+  isMlDsaPrivateKeyImport,
+  mlDsaPrivateKeyDerivationRequests,
+  privateKeyWalletIdentityPreimage,
+  type NearPrivateKeyType
+} from '@/core/keyring/application/private-key-near-import'
 import {
   applyPinnedNearIdentity,
   createConfiguredNearRpcClient,
   discoverNearAccounts,
+  type DiscoverNearAccountCandidatesResult,
   type NearAccountDiscoveryResult
 } from '@/infrastructure/chains/near'
 import { getBitcoinChainId, parseChainId } from '@/core/chains/registry'
@@ -66,6 +76,8 @@ import {
 import {
   assertExactKeys,
   parseRawEncryptedVault,
+  parseRawNearMlDsaAccessKey,
+  parseRawNearPeaAccount,
   readHex,
   readLiteral,
   readRecord,
@@ -81,9 +93,30 @@ export interface PrivateKeyProvisioningInput {
   readonly password: string
   readonly network: Network
   readonly evmChainIds?: readonly string[]
+  readonly nearKeyType?: NearPrivateKeyType
+  readonly nearAccountId?: string
 }
 
-export type PrivateKeyPreviewInput = Omit<PrivateKeyProvisioningInput, 'displayName'>
+export type PrivateKeyPreviewInput = Omit<
+  PrivateKeyProvisioningInput,
+  'displayName' | 'nearAccountId'
+>
+
+export interface PrivateKeyNearDiscoveryAccount {
+  readonly accountId: string
+  readonly kind: 'named' | 'implicit'
+  readonly balanceYocto: string | null
+  readonly keySchemes: readonly NearPrivateKeyType[]
+  readonly fullAccess: boolean
+  readonly alreadyImported: boolean
+}
+
+export interface PrivateKeyNearDiscovery {
+  readonly nearKeyType: NearPrivateKeyType
+  readonly implicitAccountId: string | null
+  readonly truncated: boolean
+  readonly accounts: readonly PrivateKeyNearDiscoveryAccount[]
+}
 
 export interface PrivateKeyPreviewResult {
   readonly chainFamily: 'eip155' | 'bip122' | 'solana' | 'near'
@@ -93,6 +126,7 @@ export interface PrivateKeyPreviewResult {
     addressScheme: DerivedPublicAccount['addressScheme']
     preferredForReceive: boolean
   }>[]
+  readonly nearDiscovery?: PrivateKeyNearDiscovery
 }
 
 export interface PrivateKeyProvisioningResult {
@@ -124,6 +158,19 @@ export interface PrivateKeyProvisioningCoordinatorOptions {
     readonly keyDomainId: string
     readonly accountId: string
   }) => Promise<void>
+  readonly discoverNearAccountCandidates?: (input: {
+    readonly network: Network
+    readonly publicKeys: readonly string[]
+    readonly importedAccountIds: ReadonlySet<string>
+  }) => Promise<DiscoverNearAccountCandidatesResult>
+  readonly writeNearIdentityPin?: (input: {
+    readonly walletId: string
+    readonly accountId: string
+    readonly address: string
+    readonly implicitAddress: string | null
+  }) => Promise<void>
+  readonly nearAccessKeys?: Pick<NearAccessKeyStore, 'save' | 'setPrimary'>
+  readonly createCommandClient?: () => Pick<MultichainCommandClient, 'execute' | 'destroy'>
 }
 
 export interface ReconcileImportedNearAccountsResult {
@@ -174,7 +221,7 @@ function validateSecretInput(input: PrivateKeyPreviewInput): void {
   if (
     typeof input.privateKey !== 'string' ||
     input.privateKey.length === 0 ||
-    input.privateKey.length > 512 ||
+    input.privateKey.length > PRIVATE_KEY_IMPORT_MAX_CHARACTERS ||
     typeof input.password !== 'string' ||
     input.password.length === 0 ||
     TEXT_ENCODER.encode(input.password).byteLength > 1024 * 1024
@@ -280,6 +327,81 @@ function withDiscoveredNearAccounts(
     Object.freeze({ ...source, address: accountId })
   )
   return Object.freeze(derived.flatMap(item => (item === source ? replacement : [item])))
+}
+
+function withSelectedNearAccount(
+  derived: readonly DerivedPublicAccount[],
+  nearAccountId: string
+): readonly DerivedPublicAccount[] {
+  const nearAccounts = derived.filter(item => item.addressScheme === 'near')
+  const source = nearAccounts[0]
+  if (nearAccounts.length !== 1 || source === undefined) {
+    throw new Error('Imported NEAR private-key account is invalid')
+  }
+  const selected = Object.freeze({
+    ...source,
+    address: parseNearAccountId(nearAccountId, 'NEAR account')
+  })
+  return Object.freeze(derived.map(item => (item === source ? selected : item)))
+}
+
+function publicAccountTuples(
+  derived: readonly DerivedPublicAccount[]
+): (readonly [string, string, string])[] {
+  return derived.map(item => [item.chainId, item.address, item.publicKey] as const)
+}
+
+function selectedNearAccountId(input: PrivateKeyProvisioningInput): string | undefined {
+  if (input.nearAccountId === undefined) return undefined
+  if (input.chainFamily !== 'near') throw new Error('Invalid private-key Wallet input')
+  return parseNearAccountId(input.nearAccountId, 'NEAR account')
+}
+
+async function deriveMlDsaNearAccount(
+  commandClient: Pick<MultichainCommandClient, 'execute'>,
+  binding: Extract<KeyringCommandBinding, { readonly kind: 'credential' }>,
+  chainId: string
+): Promise<DerivedPublicAccount> {
+  let accessKey: ReturnType<typeof parseRawNearMlDsaAccessKey> | null = null
+  for (const request of mlDsaPrivateKeyDerivationRequests()) {
+    switch (request.family) {
+      case 'near-ml-dsa-65':
+        accessKey = await commandClient.execute(
+          {
+            operation: 'account.derive-public',
+            binding,
+            payload: {
+              family: request.family,
+              chainId,
+              accountIndex: request.accountIndex
+            }
+          },
+          parseRawNearMlDsaAccessKey
+        )
+        break
+      case 'near-pea':
+        await commandClient.execute(
+          {
+            operation: 'account.derive-public',
+            binding,
+            payload: { family: request.family, accountIndex: request.accountIndex }
+          },
+          value => parseRawNearPeaAccount(value, request.accountIndex)
+        )
+        break
+      default: {
+        const unexpected: never = request
+        throw new Error(`Unexpected NEAR private-key derivation ${String(unexpected)}`)
+      }
+    }
+  }
+  if (accessKey === null) throw new Error('Imported NEAR private-key account is invalid')
+  return Object.freeze({
+    chainId,
+    address: accessKey.publicKeyHash,
+    addressScheme: 'near',
+    publicKey: accessKey.publicKey
+  })
 }
 
 interface NearIdentityUpgrade {
@@ -451,7 +573,8 @@ function buildSnapshot(
   derived: readonly DerivedPublicAccount[],
   generationId: ReturnType<typeof parseStorageV2GenerationId>,
   sourceFingerprint: ReturnType<typeof parseStorageV2SourceFingerprint>,
-  timestamp: number
+  timestamp: number,
+  nearKeyType?: NearPrivateKeyType
 ): StorageV2Snapshot {
   const accountId = parseAccountId(entityId(identity, 'account', '0'))
   const account = {
@@ -511,7 +634,10 @@ function buildSnapshot(
   const keyDomain = {
     id: identity.keyDomainId,
     credentialRef: identity.credentialSetRef,
-    source: { kind: 'private-key' as const, ...scope },
+    source:
+      scope.chainFamily === 'near' && nearKeyType !== undefined
+        ? { kind: 'private-key' as const, ...scope, nearKeyType }
+        : { kind: 'private-key' as const, ...scope },
     displayName,
     createdAt: timestamp
   }
@@ -571,8 +697,15 @@ export class PrivateKeyProvisioningCoordinator {
       .catch(() => {})
       .then(async () => {
         const { derived, scope } = await this.derive(input)
-        const discovered = await this.lookupNearBinding(input.network, scope, derived)
-        const presented = withDiscoveredNearAccounts(derived, discovered)
+        const mlDsa = isMlDsaPrivateKeyImport(input)
+        const nearDiscovery = await this.nearDiscoveryPreview(input, derived, scope, mlDsa)
+        const presented =
+          mlDsa || nearDiscovery !== null
+            ? derived
+            : withDiscoveredNearAccounts(
+                derived,
+                await this.lookupNearBinding(input.network, scope, derived)
+              )
         const primaryNear = presented.find(item => item.addressScheme === 'near')
         return Object.freeze({
           chainFamily: input.chainFamily,
@@ -589,7 +722,8 @@ export class PrivateKeyProvisioningCoordinator {
                   item === primaryNear
               })
             )
-          )
+          ),
+          ...(nearDiscovery === null ? {} : { nearDiscovery })
         })
       })
     this.queue = result.then(
@@ -658,10 +792,12 @@ export class PrivateKeyProvisioningCoordinator {
       ),
       globalUnlockEpoch: parseGlobalUnlockEpoch(`global-unlock:${this.createEpochId()}`)
     })
-    const commandClient = new MultichainCommandClient(new BackgroundMultichainTransport(), {
-      defaultTimeoutMs: 120_000,
-      maxTimeoutMs: 120_000
-    })
+    const commandClient = this.options.createCommandClient
+      ? this.options.createCommandClient()
+      : new MultichainCommandClient(new BackgroundMultichainTransport(), {
+          defaultTimeoutMs: 120_000,
+          maxTimeoutMs: 120_000
+        })
     let vault: RawEncryptedVault
     let derived: readonly DerivedPublicAccount[]
     let unlocked = false
@@ -730,18 +866,20 @@ export class PrivateKeyProvisioningCoordinator {
             : getNearNetworkConfig(input.network).chainId
         ).id
         derived = Object.freeze([
-          await commandClient.execute(
-            {
-              operation: 'account.derive-public',
-              binding,
-              payload: {
-                family: input.chainFamily,
-                chainId,
-                accountIndex: 0
-              }
-            },
-            value => parseDerivedPublicAccount(value, chainId)
-          )
+          input.chainFamily === 'near' && isMlDsaPrivateKeyImport(input)
+            ? await deriveMlDsaNearAccount(commandClient, binding, chainId)
+            : await commandClient.execute(
+                {
+                  operation: 'account.derive-public',
+                  binding,
+                  payload: {
+                    family: input.chainFamily,
+                    chainId,
+                    accountIndex: 0
+                  }
+                },
+                value => parseDerivedPublicAccount(value, chainId)
+              )
         ])
       }
     } catch (error) {
@@ -767,13 +905,24 @@ export class PrivateKeyProvisioningCoordinator {
 
   private async run(input: PrivateKeyProvisioningInput): Promise<PrivateKeyProvisioningResult> {
     validateInput(input)
+    const selection = selectedNearAccountId(input)
+    const mlDsa = isMlDsaPrivateKeyImport(input)
+    if (mlDsa && selection === undefined) {
+      throw new Error('Select a NEAR account for this private key')
+    }
     const { vault, derived, scope } = await this.derive(input)
+    const nearKeyType: NearPrivateKeyType | undefined =
+      scope.chainFamily === 'near' ? (mlDsa ? 'ml-dsa-65' : 'ed25519') : undefined
     const identityHash = await sha256(
-      JSON.stringify([
-        'noir-imported-private-key-public-v1',
-        scope,
-        derived.map(item => [item.chainId, item.address, item.publicKey])
-      ])
+      JSON.stringify(
+        privateKeyWalletIdentityPreimage({
+          scope,
+          publicAccounts: publicAccountTuples(derived),
+          ...(selection === undefined
+            ? {}
+            : { selection: { network: input.network, nearAccountId: selection } })
+        })
+      )
     )
     const keyDomainId = parseKeyDomainId(`wallet:private-key-v2:${identityHash}`)
     const activePointer = await this.options.storageRepository.getActivePointer()
@@ -800,6 +949,16 @@ export class PrivateKeyProvisioningCoordinator {
         !privateKeyScopeMatches(existingSet.record.manifest.privateKey, scope)
       ) {
         throw new Error('Existing imported Wallet credential source is inconsistent')
+      }
+      if (selection !== undefined && nearKeyType !== undefined) {
+        await this.rememberSelectedNearAccount({
+          network: input.network,
+          keyDomainId,
+          storageAccountId: entityIdFromSuffix(identityHash.slice(0, 32), 'account', '0'),
+          nearAccountId: selection,
+          derived,
+          nearKeyType
+        })
       }
       await this.reconcileImplicitNearAccountsNow(input.network)
       const activeAfterReconcile = await this.options.storageRepository.getActivePointer()
@@ -845,8 +1004,15 @@ export class PrivateKeyProvisioningCoordinator {
       `storage-v2:private-key-v2:${sourceFingerprint}`
     )
     const createdAt = this.now()
-    const nearAccounts = await this.lookupNearBinding(input.network, scope, derived)
-    const presented = withDiscoveredNearAccounts(derived, nearAccounts)
+    const presented =
+      selection !== undefined
+        ? withSelectedNearAccount(derived, selection)
+        : mlDsa
+          ? derived
+          : withDiscoveredNearAccounts(
+              derived,
+              await this.lookupNearBinding(input.network, scope, derived)
+            )
     const accountId = parseAccountId(entityId(identity, 'account', '0'))
     const firstDerivedAccount = derived[0]
     if (!firstDerivedAccount) throw new Error('Imported private-key Wallet has no public account')
@@ -925,7 +1091,8 @@ export class PrivateKeyProvisioningCoordinator {
       presented,
       generationId,
       sourceFingerprint,
-      createdAt
+      createdAt,
+      selection === undefined ? undefined : nearKeyType
     )
     await this.options.storageRepository.stage(target)
     const verified = nextJournal(journal, 'verified', this.now())
@@ -963,6 +1130,16 @@ export class PrivateKeyProvisioningCoordinator {
       await this.options.credentialRepository.advanceJournal(complete, committed.revision),
       'Private-key provisioning completion'
     )
+    if (selection !== undefined && nearKeyType !== undefined) {
+      await this.rememberSelectedNearAccount({
+        network: input.network,
+        keyDomainId: identity.keyDomainId,
+        storageAccountId: accountId,
+        nearAccountId: selection,
+        derived,
+        nearKeyType
+      })
+    }
     return Object.freeze({
       status: 'committed',
       generationId,
@@ -981,6 +1158,126 @@ export class PrivateKeyProvisioningCoordinator {
       () => undefined
     )
     return result
+  }
+
+  private async nearDiscoveryPreview(
+    input: PrivateKeyPreviewInput,
+    derived: readonly DerivedPublicAccount[],
+    scope: PrivateKeyCredentialScope,
+    mlDsa: boolean
+  ): Promise<PrivateKeyNearDiscovery | null> {
+    if (scope.chainFamily !== 'near') return null
+    if (!mlDsa && this.options.discoverNearAccountCandidates === undefined) return null
+    const near = derived.find(item => item.addressScheme === 'near')
+    if (!near) throw new Error('Imported NEAR private-key account is invalid')
+    const parsed = parseNearAnyPublicKey(near.publicKey)
+    const nearKeyType: NearPrivateKeyType = mlDsa ? 'ml-dsa-65' : 'ed25519'
+    const implicitAccountId =
+      parsed.scheme === 'ed25519' ? nearImplicitAccountIdFromPublicKey(parsed.publicKey) : null
+    if (this.options.discoverNearAccountCandidates === undefined) {
+      return Object.freeze({
+        nearKeyType,
+        implicitAccountId,
+        truncated: false,
+        accounts: Object.freeze([])
+      })
+    }
+    const discovered = await this.options.discoverNearAccountCandidates({
+      network: input.network,
+      publicKeys: [parsed.publicKey],
+      importedAccountIds: new Set<string>()
+    })
+    const imported = await this.importedSelectedAccountIds(input.network, scope, derived)
+    return Object.freeze({
+      nearKeyType,
+      implicitAccountId,
+      truncated: discovered.truncated,
+      accounts: Object.freeze(
+        discovered.candidates.map(candidate =>
+          Object.freeze({
+            accountId: candidate.accountId,
+            kind: candidate.kind,
+            balanceYocto: candidate.balanceYocto,
+            keySchemes: candidate.keySchemes,
+            fullAccess: candidate.fullAccess,
+            alreadyImported: imported.has(candidate.accountId) || candidate.alreadyImported
+          })
+        )
+      )
+    })
+  }
+
+  private async importedSelectedAccountIds(
+    network: Network,
+    scope: PrivateKeyCredentialScope,
+    derived: readonly DerivedPublicAccount[]
+  ): Promise<ReadonlySet<string>> {
+    const pointer = await this.options.storageRepository.getActivePointer()
+    if (!pointer) return new Set()
+    const source = await this.options.storageRepository.getSnapshot(pointer.generationId)
+    if (!source) return new Set()
+    const imported = new Set<string>()
+    const publicAccounts = publicAccountTuples(derived)
+    for (const keyDomain of source.keyDomains) {
+      const account = source.chainAccounts.find(
+        item =>
+          item.scope.keyDomainId === keyDomain.id && item.identity.kind === 'account-identifier'
+      )
+      if (!account || account.identity.kind !== 'account-identifier') continue
+      const hash = await sha256(
+        JSON.stringify(
+          privateKeyWalletIdentityPreimage({
+            scope,
+            publicAccounts,
+            selection: { network, nearAccountId: account.identity.value }
+          })
+        )
+      )
+      if (keyDomain.id === `wallet:private-key-v2:${hash}`) imported.add(account.identity.value)
+    }
+    return imported
+  }
+
+  private async rememberSelectedNearAccount(input: {
+    readonly network: Network
+    readonly keyDomainId: string
+    readonly storageAccountId: string
+    readonly nearAccountId: string
+    readonly derived: readonly DerivedPublicAccount[]
+    readonly nearKeyType: NearPrivateKeyType
+  }): Promise<void> {
+    const account = input.derived.find(item => item.addressScheme === 'near')
+    if (!account) throw new Error('Imported NEAR private-key account is invalid')
+    const parsed = parseNearAnyPublicKey(account.publicKey)
+    const implicitAddress =
+      parsed.scheme === 'ed25519' ? nearImplicitAccountIdFromPublicKey(parsed.publicKey) : null
+    if (this.options.nearAccessKeys) {
+      const chainId = parseNearAccessKeyChainId(getNearNetworkConfig(input.network).chainId)
+      await this.options.nearAccessKeys.save({
+        walletId: input.keyDomainId,
+        accountId: input.storageAccountId,
+        chainId,
+        nearAccountId: input.nearAccountId,
+        scheme: parsed.scheme,
+        publicKey: parsed.publicKey,
+        ...(parsed.scheme === 'ml-dsa-65' ? { publicKeyHash: parsed.publicKeyHash } : {}),
+        signer: { kind: 'account' }
+      })
+      await this.options.nearAccessKeys.setPrimary(
+        input.keyDomainId,
+        input.storageAccountId,
+        chainId,
+        parsed.publicKey
+      )
+    }
+    if (input.network === 'mainnet' && this.options.writeNearIdentityPin) {
+      await this.options.writeNearIdentityPin({
+        walletId: input.keyDomainId,
+        accountId: input.storageAccountId,
+        address: input.nearAccountId,
+        implicitAddress
+      })
+    }
   }
 
   private async lookupNearBinding(
@@ -1061,6 +1358,7 @@ export class PrivateKeyProvisioningCoordinator {
         item => item.scope.keyDomainId === keyDomain.id && item.scope.chainId === nearChainId
       )
       if (!chainAccount || chainAccount.identity.kind !== 'account-identifier') continue
+      const selectedImport = keyDomain.source.nearKeyType !== undefined
       if (network === 'mainnet' && this.options.readNearIdentityPin) {
         const pin = await this.options.readNearIdentityPin({
           walletId: keyDomain.id,
@@ -1072,6 +1370,7 @@ export class PrivateKeyProvisioningCoordinator {
           continue
         }
       }
+      if (selectedImport) continue
       if (!/^[0-9a-f]{64}$/.test(chainAccount.identity.value)) continue
       let publicKey: string
       try {

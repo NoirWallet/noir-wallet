@@ -209,7 +209,7 @@ export function ExportPrivateKey() {
               </button>
             </div>
             <p
-              className={`break-all font-mono text-sm leading-6 ${
+              className={`max-h-48 overflow-y-auto break-all font-mono text-sm leading-6 ${
                 visible ? '' : 'select-none blur-[7px]'
               }`}
             >
