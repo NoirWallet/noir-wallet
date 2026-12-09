@@ -2,7 +2,7 @@ import { Button } from '../../components/ui/button'
 import { PageHeader } from '../../components/common/PageHeader'
 import { useNavigate } from '../../provider/Router'
 import { useOnboardingStore } from '@/store/onboarding-store'
-import { Icon } from '@iconify/react'
+import { BackupWarningBox } from '../../components/seed-phrase/BackupWarningBox'
 import { useOnboardingTranslation } from '@/popup/components/onboarding/useOnboardingTranslation'
 
 export function SecureWallet() {
@@ -26,11 +26,7 @@ export function SecureWallet() {
         <div className="text-base text-muted leading-relaxed space-y-4">
           <p>{t('backUpNow')}</p>
           <p>{t('backupNextScreen', { count: mnemonicWordCount })}</p>
-          <div className="rounded-xl border border-danger/30 bg-danger/[0.08] p-4">
-            <div className="mb-3 flex items-center gap-2 text-danger/90">
-              <Icon icon="lucide:shield-alert" width={17} height={17} />
-              <span className="text-sm font-semibold">{t('protectPhrase')}</span>
-            </div>
+          <BackupWarningBox title={t('protectPhrase')}>
             <ul className="list-disc space-y-2 pl-5 text-foreground/80 marker:text-danger/70">
               <li>
                 <strong>{t('storeSafely')}</strong> {t('writeDown')}
@@ -39,7 +35,7 @@ export function SecureWallet() {
                 <strong>{t('neverShare')}</strong> {t('phraseAccessWarning')}
               </li>
             </ul>
-          </div>
+          </BackupWarningBox>
         </div>
 
         {error && (
