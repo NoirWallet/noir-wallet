@@ -508,11 +508,13 @@ test.describe('confidential funding safety rules', () => {
     const usdtAssetId = 'near:mainnet/nep141:usdt.tether-token.near'
     const nearAssetId = 'near:mainnet/slip44:397'
     const wrapProtocol = 'nep141:wrap.near'
-    const refundAddress = '0x2222222222222222222222222222222222222222'
     const signer = '0x1111111111111111111111111111111111111111'
+    const refundAddress = signer
     const now = 1_000_000
     const records = new Map()
     const quotes = []
+    const resolvedChains = []
+    const signatures = []
     const usdtToken = {
       assetId: usdtProtocol,
       blockchain: 'near',
@@ -595,8 +597,17 @@ test.describe('confidential funding safety rules', () => {
         }
       },
       signer: {
-        async resolveIdentity() {
+        async nearShieldLoginKind() {
+          return 'evm'
+        },
+        async resolveIdentity(chainId) {
+          resolvedChains.push(chainId)
+          if (chainId === 'near:mainnet') {
+            throw new Error('NEAR confidential signature payload is not a NEP-413 signature')
+          }
+          if (chainId !== 'eip155:1') throw new Error(`Unexpected Shield chain ${chainId}`)
           return {
+            kind: 'evm',
             address: signer,
             addressIndex: 0,
             context: {
@@ -609,6 +620,10 @@ test.describe('confidential funding safety rules', () => {
               }
             }
           }
+        },
+        async signMessage() {
+          signatures.push('signed')
+          throw new Error('Mnemonic Shield receive must not sign')
         }
       }
     })
@@ -659,13 +674,21 @@ test.describe('confidential funding safety rules', () => {
       requestId: 'usdt',
       source: usdtSource
     })
-    expect(quotes[0]).toMatchObject({ originAsset: usdtProtocol, refundTo: refundAddress })
+    expect(quotes[0]).toMatchObject({
+      originAsset: usdtProtocol,
+      signerId: signer,
+      refundTo: refundAddress,
+      viewer: { chainFamily: 'evm', walletAddress: refundAddress, signingMode: 'public' }
+    })
     expect(created).toMatchObject({
       source: { protocolAssetId: usdtProtocol, assetId: usdtAssetId },
+      signerId: signer,
       depositAddress: 'a'.repeat(64),
       sourceSymbol: 'USDT'
     })
     expect(created.depositMemo).toBeUndefined()
+    expect(resolvedChains.every(chainId => chainId === 'eip155:1')).toBe(true)
+    expect(signatures).toEqual([])
 
     const wrapped = await coordinator.createExternalDeposit({
       network: 'mainnet',
@@ -680,9 +703,147 @@ test.describe('confidential funding safety rules', () => {
         protocolAssetId: wrapProtocol
       }
     })
-    expect(quotes[1]).toMatchObject({ originAsset: wrapProtocol })
+    expect(quotes[1]).toMatchObject({
+      originAsset: wrapProtocol,
+      signerId: signer,
+      viewer: { chainFamily: 'evm', walletAddress: refundAddress, signingMode: 'public' }
+    })
     expect(wrapped.source.assetId).toBe(nearAssetId)
+    expect(wrapped.signerId).toBe(signer)
     expect(wrapped.depositAddress).toBe('b'.repeat(64))
+    expect(signatures).toEqual([])
+  })
+
+  test('NEAR Shield login receive keeps the NEAR account as signer and viewer', async () => {
+    const nearAccount = `${'ab'.repeat(32)}`
+    const refundAddress = '0x2222222222222222222222222222222222222222'
+    const now = 1_000_000
+    const quotes = []
+    const resolvedChains = []
+    const signatures = []
+    const coordinator = new ConfidentialFundingCoordinator({
+      network: 'mainnet',
+      evmNetworks: getEvmNetworkConfigs('mainnet').filter(
+        network => network.chainId === 'eip155:1'
+      ),
+      assets: {
+        get: id =>
+          id === 'near:mainnet/slip44:397'
+            ? { asset: { namespace: 'slip44' }, metadata: { symbol: 'NEAR', decimals: 24 } }
+            : undefined
+      },
+      assetMappings: [
+        { assetId: 'near:mainnet/slip44:397', protocolAssetId: 'nep141:wrap.near' }
+      ],
+      getProtocolTokens: () => [
+        {
+          assetId: 'nep141:wrap.near',
+          blockchain: 'near',
+          contractAddress: 'wrap.near',
+          decimals: 24,
+          symbol: 'wNEAR',
+          price: 1
+        }
+      ],
+      now: () => now,
+      createId: () => 'external-near-login',
+      scheduleMonitoring: async () => {},
+      api: {
+        async quoteFlexibleDeposit(request) {
+          quotes.push(request)
+          return {
+            correlationId: 'quote-near-login',
+            quoteRequest: {
+              dry: false,
+              swapType: 'FLEX_INPUT',
+              confidentiality: 'basic',
+              originAsset: request.originAsset,
+              destinationAsset: request.originAsset,
+              amount: '1000',
+              refundTo: request.refundTo,
+              depositType: 'ORIGIN_CHAIN',
+              refundType: 'ORIGIN_CHAIN',
+              recipient: request.signerId,
+              recipientType: 'CONFIDENTIAL_INTENTS',
+              slippageTolerance: request.slippageBps
+            },
+            quote: {
+              amountIn: '1000',
+              minAmountIn: '1',
+              amountOut: '1000',
+              minAmountOut: '1000',
+              depositAddress: 'c'.repeat(64),
+              deadline: new Date(now + 60_000).toISOString()
+            }
+          }
+        }
+      },
+      store: {
+        async getSession() {
+          return { accessToken: 'synthetic', expiresAt: now + 1_000_000 }
+        },
+        async listExternalDeposits() {
+          return []
+        },
+        async putExternalDeposit(record) {
+          return record
+        }
+      },
+      signer: {
+        async nearShieldLoginKind() {
+          return 'near'
+        },
+        async resolveIdentity(chainId) {
+          resolvedChains.push(chainId)
+          if (chainId !== 'near:mainnet') {
+            throw new Error(`NEAR Shield login must not resolve ${chainId}`)
+          }
+          return {
+            kind: 'near',
+            address: nearAccount,
+            addressIndex: 0,
+            context: {
+              chainAccount: {
+                scope: {
+                  keyDomainId: 'wallet:one',
+                  accountId: 'account:one',
+                  chainId: 'near:mainnet'
+                }
+              }
+            }
+          }
+        },
+        async signMessage() {
+          signatures.push('signed')
+          throw new Error('An open Shield session must not sign again')
+        }
+      }
+    })
+
+    const created = await coordinator.createExternalDeposit({
+      network: 'mainnet',
+      keyDomainId: 'wallet:one',
+      accountId: 'account:one',
+      refundAddress,
+      requestId: 'near-login',
+      source: {
+        chainId: 'near:mainnet',
+        chainName: 'NEAR',
+        assetId: 'near:mainnet/slip44:397',
+        protocolAssetId: 'nep141:wrap.near'
+      }
+    })
+
+    expect(quotes[0]).toMatchObject({
+      signerId: nearAccount,
+      refundTo: refundAddress,
+      viewer: { chainFamily: 'near', walletAddress: nearAccount }
+    })
+    expect(quotes[0].viewer.walletAddress).not.toBe(refundAddress)
+    expect(created.signerId).toBe(nearAccount)
+    expect(created.depositAddress).toBe('c'.repeat(64))
+    expect(resolvedChains.every(chainId => chainId === 'near:mainnet')).toBe(true)
+    expect(signatures).toEqual([])
   })
 
   test('external Shield deposit is account-bound, idempotent and recovers from status without local signing', async () => {
