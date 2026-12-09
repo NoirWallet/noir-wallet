@@ -1,7 +1,7 @@
 import { resolveKeyDomain } from '@/core/accounts/application'
-import { nearPublicKeyFromImplicitAccountId } from '@/core/chains/near'
+import { readStoredNearImplicitAddress, resolveNearTransferSigner } from '@/core/chains/near'
 import { parseAccountIndex } from '@/core/accounts/domain/account'
-import { parseNearAccessKeyChainId, resolveNearSigner } from '@/core/chains/near/access-keys'
+import { resolveNearSigner } from '@/core/chains/near/access-keys'
 import { DEFAULT_NETWORK } from '@/lib/runtime-network'
 import { resolveNearRuntimeNetworkConfig } from '@/core/chains/solana-near-runtime-config'
 import type { ChainEndpointSettings } from '@/core/chains/chain-endpoint-settings'
@@ -66,49 +66,34 @@ export async function loadActiveNearTransferContext(
   )
   if (chainAccounts.length === 0) return null
   if (chainAccounts.length !== 1) throw new Error('Active Account has ambiguous NEAR ChainAccounts')
-  const implicitAddress = snapshot.addresses.find(
-    address =>
-      address.chainAccountId === chainAccounts[0].id &&
-      address.scheme === 'near' &&
-      /^[0-9a-f]{64}$/.test(address.value)
-  )?.value
-  if (!implicitAddress) throw new Error('Active NEAR Account has no derived implicit address')
-  const keyDomain = resolveKeyDomain(snapshot.keyDomains, active.keyDomainId)
   const chainAccount = chainAccounts[0]
-  let publicKey = nearPublicKeyFromImplicitAccountId(implicitAddress)
-  let accountIndex = accounts[0].accountIndex
-  if (
-    chainAccount.identity.kind === 'account-identifier' &&
-    (chainId === 'near:mainnet' || chainId === 'near:testnet')
-  ) {
-    const wallet =
-      keyDomain.source.kind === 'private-key'
-        ? {
-            kind: 'private-key' as const,
-            ed25519PublicKey: publicKey
-          }
-        : {
-            kind: keyDomain.source.kind,
-            ed25519PublicKey: publicKey
-          }
-    const resolved = await resolveNearSigner(
-      keyDomain.id,
-      chainAccount.identity.value,
-      parseNearAccessKeyChainId(chainId),
-      wallet
-    )
-    publicKey = resolved.publicKey
-    if (resolved.scheme === 'ml-dsa-65') {
-      accountIndex = parseAccountIndex(
-        nearSigningAccountIndex(resolved.signer, accounts[0].accountIndex, keyDomain.source.kind)
-      )
-    }
-  }
+  const account = accounts[0]
+  const keyDomain = resolveKeyDomain(snapshot.keyDomains, active.keyDomainId)
+  const signing = await resolveNearTransferSigner({
+    chainId,
+    walletAccountId: account.id,
+    identityKind: chainAccount.identity.kind,
+    walletKind: keyDomain.source.kind,
+    nearKeyType: keyDomain.source.kind === 'private-key' ? keyDomain.source.nearKeyType : undefined,
+    implicitAddress: readStoredNearImplicitAddress(snapshot.addresses, chainAccount.id),
+    resolveSigner: (walletAccountId, signerChainId, wallet) =>
+      resolveNearSigner(keyDomain.id, walletAccountId, signerChainId, wallet)
+  })
+  const accountIndex =
+    signing.resolved?.scheme === 'ml-dsa-65'
+      ? parseAccountIndex(
+          nearSigningAccountIndex(
+            signing.resolved.signer,
+            account.accountIndex,
+            keyDomain.source.kind
+          )
+        )
+      : account.accountIndex
   return Object.freeze({
     chainAccount,
     accountIndex,
     keyDomainSource: keyDomain.source,
-    publicKey
+    publicKey: signing.publicKey
   })
 }
 

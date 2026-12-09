@@ -371,6 +371,14 @@ test('an ML-DSA private key skips NEAR discovery and derives PEA at account inde
     kind: 'account-identifier',
     value: ALICE
   })
+  assert.deepEqual(
+    snapshot.addresses.filter(item => item.scheme === 'near').map(item => item.value),
+    [ALICE]
+  )
+  assert.equal(
+    snapshot.addresses.some(item => item.value === ML_PUBLIC.publicKeyHash),
+    false
+  )
   assert.deepEqual(mlDsaPrivateKeyExportField(snapshot.keyDomains[0].source), {
     nearKeyType: 'ml-dsa-65'
   })

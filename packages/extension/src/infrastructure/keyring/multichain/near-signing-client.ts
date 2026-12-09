@@ -12,7 +12,8 @@ import {
 } from '@/core/keyring/ports'
 import {
   NEAR_ML_DSA_65_SIGNATURE_BYTES,
-  nearPublicKeyFromImplicitAccountId,
+  nearTransferSigningWallet,
+  readStoredNearImplicitAddress,
   parseNearAccountId,
   parseNearAnyPublicKey,
   parseNearBase58,
@@ -22,8 +23,7 @@ import {
   parseNearAccessKeyChainId,
   resolveNearSigner,
   type NearAccessKeySigner,
-  type NearResolvedSigner,
-  type NearWalletKey
+  type NearResolvedSigner
 } from '@/core/chains/near/access-keys'
 import { assertNearMlDsaFullAccessKey } from '@/core/keyring/domain/signing-summary-validation-near'
 import { readActiveStorageV2Snapshot } from '@/core/keyring/application/active-storage-v2-snapshot'
@@ -692,35 +692,24 @@ async function locateStoredNearSigner(input: {
   if (chainAccount.identity.kind !== 'account-identifier') return null
   const keyDomain = snapshot.keyDomains.find(candidate => candidate.id === input.keyDomainId)
   if (!keyDomain) throw new Error('NEAR signing wallet is missing')
-  const implicitAddress = snapshot.addresses.find(
-    address =>
-      address.chainAccountId === chainAccount.id &&
-      address.scheme === 'near' &&
-      /^[0-9a-f]{64}$/.test(address.value)
-  )?.value
-  const wallet = implicitAddress ? nearWalletKey(keyDomain.source.kind, implicitAddress) : undefined
+  const source = keyDomain.source
+  const wallet = nearTransferSigningWallet({
+    walletKind: source.kind,
+    nearKeyType: source.kind === 'private-key' ? source.nearKeyType : undefined,
+    implicitAddress: readStoredNearImplicitAddress(snapshot.addresses, chainAccount.id)
+  })
   try {
     const resolved = await resolveNearSigner(
       keyDomain.id,
-      chainAccount.identity.value,
+      account.id,
       parseNearAccessKeyChainId(input.chainId),
-      wallet
+      wallet ?? undefined
     )
-    return { resolved, walletKind: keyDomain.source.kind }
+    return { resolved, walletKind: source.kind }
   } catch (error) {
     if (error instanceof Error && error.message === 'NEAR wallet key is required') return null
     throw error
   }
-}
-
-function nearWalletKey(
-  kind: NearStoredSigner['walletKind'],
-  implicitAddress: string
-): NearWalletKey {
-  const ed25519PublicKey = nearPublicKeyFromImplicitAccountId(implicitAddress)
-  if (kind === 'private-key') return { kind: 'private-key', ed25519PublicKey }
-  if (kind === 'hardware') return { kind: 'hardware', ed25519PublicKey }
-  return { kind: 'software', ed25519PublicKey }
 }
 
 function nearPayloadAccountId(

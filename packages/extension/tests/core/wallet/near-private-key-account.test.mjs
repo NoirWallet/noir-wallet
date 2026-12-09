@@ -1,6 +1,10 @@
 import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
 import { test } from 'node:test'
 
+import { createNearAccessKeyStore } from '../../../src/core/chains/near/access-keys/index.ts'
+import { resolveNearTransferSigner } from '../../../src/core/chains/near/transfer-signer.ts'
+import { parseNearAnyPublicKey } from '../../../src/core/chains/near/keys/public-key.ts'
 import { getNearNetworkConfig } from '../../../src/config/networks.ts'
 import { PrivateKeyProvisioningCoordinator } from '../../../src/infrastructure/keyring/private-key-provisioning-coordinator.ts'
 import { InMemoryCredentialRepository } from '../../../src/infrastructure/persistence/repositories/in-memory-credential-repository.ts'
@@ -252,3 +256,135 @@ test('reconcile uses the pinned NEAR account instead of the discovered named acc
   assert.equal(second.status, 'unchanged')
   assert.equal(nearBinding(await state.snapshot()).signerId, 'kept.near')
 })
+
+test('a selected ed25519 NEAR account stays preferred and keeps its implicit address', async () => {
+  const state = fixture(async () => {
+    throw new Error('selected import must not discover accounts')
+  })
+  const imported = await state.coordinator.provision({
+    ...state.input,
+    displayName: NAMED,
+    nearAccountId: NAMED
+  })
+  assert.equal(imported.status, 'committed')
+  assert.deepEqual(nearBinding(await state.snapshot()), {
+    signerId: NAMED,
+    addresses: [
+      { value: NAMED, preferred: true, purpose: 'identity' },
+      { value: IMPLICIT, preferred: false, purpose: 'receive' }
+    ]
+  })
+})
+
+test('a named-only private key uses the access-key primary and software still requires the implicit address', async () => {
+  const mlDsaPublicKey = `ml-dsa-65:${'1'.repeat(1952)}`
+  const mlDsa = parseNearAnyPublicKey(mlDsaPublicKey)
+  if (mlDsa.scheme !== 'ml-dsa-65') throw new Error('ML-DSA fixture must be ml-dsa-65')
+  const store = createNearAccessKeyStore(memoryAccessKeys(), operation => operation())
+  await store.save({
+    walletId: 'wallet-1',
+    accountId: 'account-1',
+    chainId: CHAIN_ID,
+    nearAccountId: NAMED,
+    scheme: 'ed25519',
+    publicKey: PUBLIC_KEY,
+    signer: { kind: 'account' }
+  })
+  await store.setPrimary('wallet-1', 'account-1', CHAIN_ID, PUBLIC_KEY)
+  await store.save({
+    walletId: 'wallet-1',
+    accountId: 'account-ml',
+    chainId: CHAIN_ID,
+    nearAccountId: NAMED,
+    scheme: 'ml-dsa-65',
+    publicKey: mlDsa.publicKey,
+    publicKeyHash: mlDsa.publicKeyHash,
+    signer: { kind: 'account' }
+  })
+  await store.setPrimary('wallet-1', 'account-ml', CHAIN_ID, mlDsa.publicKey)
+
+  let ed25519Wallet = null
+  const ed25519 = await resolveNearTransferSigner({
+    chainId: CHAIN_ID,
+    walletAccountId: 'account-1',
+    identityKind: 'account-identifier',
+    walletKind: 'private-key',
+    nearKeyType: 'ed25519',
+    resolveSigner: (walletAccountId, chainId, wallet) => {
+      ed25519Wallet = wallet
+      return store.resolveSigner('wallet-1', walletAccountId, chainId, wallet)
+    }
+  })
+  assert.deepEqual(ed25519Wallet, { kind: 'private-key', nearKeyType: 'ed25519' })
+  assert.equal(ed25519.publicKey, PUBLIC_KEY)
+  assert.equal(ed25519.resolved.scheme, 'ed25519')
+
+  const ml = await resolveNearTransferSigner({
+    chainId: CHAIN_ID,
+    walletAccountId: 'account-ml',
+    identityKind: 'account-identifier',
+    walletKind: 'private-key',
+    nearKeyType: 'ml-dsa-65',
+    resolveSigner: (walletAccountId, chainId, wallet) =>
+      store.resolveSigner('wallet-1', walletAccountId, chainId, wallet)
+  })
+  assert.equal(ml.publicKey, mlDsa.publicKey)
+  assert.equal(ml.resolved.scheme, 'ml-dsa-65')
+
+  await assert.rejects(
+    () =>
+      resolveNearTransferSigner({
+        chainId: CHAIN_ID,
+        walletAccountId: 'account-1',
+        identityKind: 'account-identifier',
+        walletKind: 'software',
+        resolveSigner: async () => {
+          throw new Error('software must not resolve without an implicit address')
+        }
+      }),
+    /Active NEAR Account has no derived implicit address/
+  )
+  await assert.rejects(
+    () =>
+      resolveNearTransferSigner({
+        chainId: CHAIN_ID,
+        walletAccountId: 'account-1',
+        identityKind: 'account-identifier',
+        walletKind: 'hardware',
+        resolveSigner: async () => {
+          throw new Error('hardware must not resolve without an implicit address')
+        }
+      }),
+    /Active NEAR Account has no derived implicit address/
+  )
+
+  const transfer = readFileSync(
+    new URL('../../../src/background/near-transfer.ts', import.meta.url),
+    'utf8'
+  )
+  const signing = readFileSync(
+    new URL(
+      '../../../src/infrastructure/keyring/multichain/near-signing-client.ts',
+      import.meta.url
+    ),
+    'utf8'
+  )
+  assert.match(transfer, /walletAccountId: account\.id/)
+  assert.match(signing, /resolveNearSigner\(\s*keyDomain\.id,\s*account\.id,/s)
+})
+
+function memoryAccessKeys() {
+  const data = new Map()
+  return {
+    async get(keys) {
+      const result = {}
+      for (const key of keys) {
+        if (data.has(key)) result[key] = structuredClone(data.get(key))
+      }
+      return result
+    },
+    async set(values) {
+      for (const [key, value] of Object.entries(values)) data.set(key, structuredClone(value))
+    }
+  }
+}

@@ -338,11 +338,16 @@ function withSelectedNearAccount(
   if (nearAccounts.length !== 1 || source === undefined) {
     throw new Error('Imported NEAR private-key account is invalid')
   }
-  const selected = Object.freeze({
-    ...source,
-    address: parseNearAccountId(nearAccountId, 'NEAR account')
-  })
-  return Object.freeze(derived.map(item => (item === source ? selected : item)))
+  const selectedAddress = parseNearAccountId(nearAccountId, 'NEAR account')
+  const selected = Object.freeze({ ...source, address: selectedAddress })
+  const retained =
+    /^[0-9a-f]{64}$/.test(source.address) && source.address !== selectedAddress ? source : null
+  return Object.freeze(
+    derived.flatMap(item => {
+      if (item !== source) return [item]
+      return retained ? [selected, retained] : [selected]
+    })
+  )
 }
 
 function publicAccountTuples(

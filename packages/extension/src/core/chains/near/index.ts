@@ -27,6 +27,11 @@ export {
   parseNearPublicKey
 } from './identifiers'
 export {
+  nearTransferSigningWallet,
+  readStoredNearImplicitAddress,
+  resolveNearTransferSigner
+} from './transfer-signer'
+export {
   isNearNamedAccountId,
   parseNearNamedAccountId,
   suggestNearAccountName
