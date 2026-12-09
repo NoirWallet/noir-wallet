@@ -8070,7 +8070,6 @@ async function handleAddWalletAccount(
     const password = backgroundZcashWalletRuntime.getSessionPassword()
     if (!password) throw new Error('Wallet provisioning requires an unlocked session')
     const credentials = await credentialLifecycle.synchronizeRetainedV1(password)
-    await synchronizeCurrentSoftwareWalletNetworkMetadata()
     let nearNamedAccount = false
     try {
       const seedPhrase = await SecureStorage.loadWalletSeedPhrase(walletId, password)
@@ -8083,6 +8082,8 @@ async function handleAddWalletAccount(
     } catch {
       logger.warn('NEAR added account setup failed')
     }
+    // Metadata sync reads a NEAR identity pin written by account recovery.
+    await synchronizeCurrentSoftwareWalletNetworkMetadata()
     syncScheduler.onRequestSync()
     return { accountId, credentialStatus: credentials.status, nearNamedAccount }
   } finally {

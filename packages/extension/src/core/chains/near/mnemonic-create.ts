@@ -42,6 +42,7 @@ export interface NearMnemonicDerivedKey {
 export type NearMnemonicSavedKey = {
   readonly nearAccountId: string
   readonly publicKey: string
+  readonly addedAt?: number
 } & (
   | { readonly scheme: 'ed25519'; readonly signer: { readonly kind: 'account' } }
   | {
@@ -62,6 +63,19 @@ export interface NearMnemonicCreateEffect {
   save(record: NearMnemonicSavedKey): Promise<void>
   setPrimary(scheme: NearMnemonicKeyScheme, publicKey: string): Promise<void>
   pinImplicit(implicitAddress: string): Promise<void>
+  pinAccount?(address: string, implicitAddress: string): Promise<void>
+}
+
+export interface NearAddedAccountCandidate {
+  readonly accountId: string
+  readonly kind: 'named' | 'implicit'
+  readonly fullAccess: boolean
+}
+
+export interface NearAddedAccountRecovery {
+  readonly saves: readonly NearMnemonicSavedKey[]
+  readonly primary: { readonly scheme: NearMnemonicKeyScheme; readonly publicKey: string }
+  readonly pin: { readonly address: string; readonly implicitAddress: string }
 }
 
 export interface NamedAccountRecovery {
@@ -158,6 +172,82 @@ export function planNearAddedAccount(input: {
     offerNamed: true,
     keys: Object.freeze([ED25519_KEY]),
     primary: 'ed25519'
+  })
+}
+
+export function planNearAddedAccountRecovery(input: {
+  readonly accountIndex: number
+  readonly ed25519: NearMnemonicDerivedKey
+  readonly mlDsa: NearMnemonicDerivedKey
+  readonly candidates: readonly NearAddedAccountCandidate[]
+  readonly mlDsaFullAccessAccountIds: ReadonlySet<string>
+  readonly ed25519FullAccessAccountIds: ReadonlySet<string>
+  readonly now: number
+}): NearAddedAccountRecovery | null {
+  if (!Number.isSafeInteger(input.now) || input.now <= 0) {
+    throw new Error('NEAR added account recovery time is invalid')
+  }
+  if (
+    !Number.isSafeInteger(input.accountIndex) ||
+    input.accountIndex < 0 ||
+    input.accountIndex >= 2 ** 31
+  ) {
+    throw new Error('NEAR mnemonic account index is invalid')
+  }
+  if (typeof input.mlDsa.publicKeyHash !== 'string' || input.mlDsa.publicKeyHash.length === 0) {
+    throw new Error('NEAR ML-DSA public key hash is required')
+  }
+  const implicitAddress = implicitHex(input.ed25519.implicitAddress)
+  if (!implicitAddress) throw new Error('NEAR implicit account is invalid')
+
+  const named = input.candidates.filter(
+    candidate =>
+      candidate.kind === 'named' &&
+      candidate.fullAccess &&
+      isNearNamedAccountId(candidate.accountId)
+  )
+  const mlDsaAccount = named.find(candidate =>
+    input.mlDsaFullAccessAccountIds.has(candidate.accountId)
+  )
+  const ed25519Account = named.find(candidate =>
+    input.ed25519FullAccessAccountIds.has(candidate.accountId)
+  )
+  const hit = mlDsaAccount ?? ed25519Account
+  if (!hit) return null
+
+  const mlDsaOnChain = input.mlDsaFullAccessAccountIds.has(hit.accountId)
+  const edOnChain = input.ed25519FullAccessAccountIds.has(hit.accountId)
+  const primary = Object.freeze(
+    mlDsaOnChain
+      ? { scheme: 'ml-dsa-65' as const, publicKey: input.mlDsa.publicKey }
+      : { scheme: 'ed25519' as const, publicKey: input.ed25519.publicKey }
+  )
+  const ed25519Record: NearMnemonicSavedKey = edOnChain
+    ? {
+        scheme: 'ed25519',
+        publicKey: input.ed25519.publicKey,
+        nearAccountId: hit.accountId,
+        signer: { kind: 'account' },
+        addedAt: input.now
+      }
+    : {
+        scheme: 'ed25519',
+        publicKey: input.ed25519.publicKey,
+        nearAccountId: implicitAddress,
+        signer: { kind: 'account' }
+      }
+  const mlDsaRecord: NearMnemonicSavedKey = {
+    scheme: 'ml-dsa-65',
+    publicKey: input.mlDsa.publicKey,
+    publicKeyHash: input.mlDsa.publicKeyHash,
+    nearAccountId: hit.accountId,
+    signer: { kind: 'wallet-seed', accountIndex: input.accountIndex },
+    ...(mlDsaOnChain ? { addedAt: input.now } : {})
+  }
+  return Object.freeze({
+    saves: Object.freeze([ed25519Record, mlDsaRecord]),
+    primary,
+    pin: Object.freeze({ address: hit.accountId, implicitAddress })
   })
 }
 

@@ -1,7 +1,6 @@
 import { NEAR_NETWORKS } from '@/config/networks'
 import { createNearAccessKeyStore } from '@/core/chains/near/access-keys'
 import {
-  applyNearAddedAccountPlan,
   applyNearMnemonicCreatePlan,
   createNearMnemonicCreateFinish,
   NEAR_SHORT_ACCOUNT_INDEX,
@@ -14,6 +13,7 @@ import {
   type NearMnemonicCreateSource,
   type NearMnemonicSavedKey
 } from '@/core/chains/near/mnemonic-create'
+import { createConfiguredNearRpcClient } from '@/infrastructure/chains/near/near-configured-rpc-client'
 import { BackgroundMultichainTransport } from '@/infrastructure/keyring/multichain/background-transport'
 import { MultichainCommandClient } from '@/infrastructure/keyring/multichain/command-client'
 import { parseRawNearMlDsaAccessKey } from '@/infrastructure/keyring/multichain/raw-wallet-engine'
@@ -23,6 +23,7 @@ import type { AccountNetworkFamily } from '@/core/wallet/account-network-selecti
 import type { KeySource } from '@/types/wallet'
 
 import { credentialSession } from '../credential-session'
+import { applyAddedNearAccount } from './near-added-account-discovery'
 import { startImplicitNearAccountCreation } from './near-account-messages'
 import { createExtensionNearIdentityPinStore, createNearIdentityPin } from './near-identity-pin'
 
@@ -78,26 +79,38 @@ export async function prepareAddedNearAccount(input: {
 }): Promise<boolean> {
   const account = readWalletAccountById(input.walletId, input.accountId)
   if (!account) return false
+  const network = DEFAULT_NETWORK === 'mainnet' ? 'mainnet' : 'testnet'
   const plan = planNearAddedAccount({
     source: account.source,
-    network: DEFAULT_NETWORK === 'mainnet' ? 'mainnet' : 'testnet',
+    network,
     nearEnabled: input.nearEnabled,
     wordCount: input.wordCount,
     accountIndex: account.accountIndex
   })
   if (!plan.offerNamed) return false
-  await runNearMnemonicKeyEffect(input.walletId, account.accountId, account.accountIndex, effect =>
-    applyNearAddedAccountPlan(plan, account.accountIndex, effect)
+  const rpc = plan.keys.some(key => key.scheme === 'ml-dsa-65')
+    ? createConfiguredNearRpcClient({
+        chainId: NEAR_MAINNET_CHAIN_ID,
+        rpcUrl: NEAR_NETWORKS.mainnet.rpcUrl
+      })
+    : undefined
+  return runNearMnemonicKeyEffect(input.walletId, account.accountId, account.accountIndex, effect =>
+    applyAddedNearAccount({
+      plan,
+      accountIndex: account.accountIndex,
+      network,
+      effect,
+      ...(rpc === undefined ? {} : { rpc })
+    })
   )
-  return true
 }
 
-async function runNearMnemonicKeyEffect(
+async function runNearMnemonicKeyEffect<T>(
   walletId: string,
   accountId: string,
   accountIndex: number,
-  apply: (effect: NearMnemonicCreateEffect) => Promise<void>
-): Promise<void> {
+  apply: (effect: NearMnemonicCreateEffect) => Promise<T>
+): Promise<T> {
   const client = new MultichainCommandClient(new BackgroundMultichainTransport())
   try {
     const binding = await credentialSession.getCredentialBinding(walletId)
@@ -115,7 +128,7 @@ async function runNearMnemonicKeyEffect(
       }
     })
     const pins = createExtensionNearIdentityPinStore()
-    await apply({
+    return await apply({
       derive(scheme) {
         return scheme === 'ed25519'
           ? client.execute(
@@ -168,6 +181,16 @@ async function runNearMnemonicKeyEffect(
             walletId,
             accountId,
             address: implicitAddress,
+            implicitAddress
+          })
+        )
+      },
+      pinAccount(address, implicitAddress) {
+        return pins.write(
+          createNearIdentityPin({
+            walletId,
+            accountId,
+            address,
             implicitAddress
           })
         )
