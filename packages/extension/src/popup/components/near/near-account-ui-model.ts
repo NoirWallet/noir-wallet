@@ -42,6 +42,8 @@ export interface NearNamedAccountViewState {
 
 const NEAR_YOCTO_DECIMALS = 24
 const NEAR_BALANCE_FRACTION_DIGITS = 6
+const NEAR_DISCOVERY_ID_HEAD = 12
+const NEAR_DISCOVERY_ID_TAIL = 10
 const SCHEME_ORDER = ['ed25519', 'ml-dsa-65'] as const
 
 const KEY_LABEL_KEY = {
@@ -190,6 +192,12 @@ export function nextNearDiscoverySelection(
     return selectedAccountIds.filter(id => id !== account.accountId)
   }
   return [...selectedAccountIds, account.accountId]
+}
+
+/** Account id shown under the discovery title. Short ids stay intact. */
+export function nearDiscoveryAccountSubtitle(accountId: string): string {
+  if (accountId.length <= NEAR_DISCOVERY_ID_HEAD + NEAR_DISCOVERY_ID_TAIL) return accountId
+  return `${accountId.slice(0, NEAR_DISCOVERY_ID_HEAD)}…${accountId.slice(-NEAR_DISCOVERY_ID_TAIL)}`
 }
 
 export function nearDiscoveryRowView(account: NearDiscoveryAccount): NearDiscoveryRowView {

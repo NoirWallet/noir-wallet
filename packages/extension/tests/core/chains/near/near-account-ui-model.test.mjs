@@ -6,6 +6,7 @@ import {
   isNearAccountNamePrefix,
   nearAccountNamePrefixValidation,
   defaultNearDiscoverySelection,
+  nearDiscoveryAccountSubtitle,
   nearDiscoveryEmptyView,
   nearDiscoveryRowView,
   nearNamedAccountErrorView,
@@ -305,6 +306,17 @@ test('discovery rows show the account, key labels, and balance without using ful
   assert.deepEqual(
     nearDiscoveryRowView(account()),
     nearDiscoveryRowView(account({ fullAccess: false }))
+  )
+})
+
+test('discovery subtitles keep short ids and truncate long ids', () => {
+  const named = 'alice-example-account.near'
+  assert.equal(nearDiscoveryAccountSubtitle('jimmygu.near'), 'jimmygu.near')
+  assert.equal(nearDiscoveryAccountSubtitle('a'.repeat(22)), 'a'.repeat(22))
+  assert.equal(nearDiscoveryAccountSubtitle(named), 'alice-exampl…count.near')
+  assert.equal(
+    nearDiscoveryAccountSubtitle(IMPLICIT_ID),
+    `${IMPLICIT_ID.slice(0, 12)}…${IMPLICIT_ID.slice(-10)}`
   )
 })
 

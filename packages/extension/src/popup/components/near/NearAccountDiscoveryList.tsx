@@ -2,9 +2,9 @@ import { InlineError } from '@/popup/components/common/InlineError'
 import { useOnboardingTranslation } from '@/popup/components/onboarding/useOnboardingTranslation'
 import { BalanceSkeleton } from '@/popup/components/ui/skeleton'
 import { Button } from '@/popup/components/ui/button'
-import { Checkbox } from '@/popup/components/ui/checkbox'
 import { cn } from '@/lib/utils'
 import {
+  nearDiscoveryAccountSubtitle,
   nearDiscoveryEmptyView,
   nearDiscoveryRowView,
   nextNearDiscoverySelection,
@@ -12,8 +12,7 @@ import {
   type NearDiscoveryBalanceView,
   type NearDiscoveryEmptyState,
   type NearDiscoveryEmptyView,
-  type NearDiscoveryMode,
-  type NearDiscoveryRowView
+  type NearDiscoveryMode
 } from './near-account-ui-model'
 
 export function NearAccountDiscoveryList({
@@ -129,43 +128,37 @@ function DiscoveryRow({
 }) {
   const { t } = useOnboardingTranslation()
   const row = nearDiscoveryRowView(account)
-  const body = <DiscoveryRowBody row={row} />
+  const title = row.primaryLabelKey ? t(row.primaryLabelKey) : row.primaryText
 
   return (
     <div className={discoveryCardClass(selected, row.disabled)}>
-      {mode === 'single' ? (
-        <button
-          type="button"
-          role="radio"
-          aria-checked={selected}
-          disabled={row.disabled}
-          className="flex w-full items-start gap-3 text-left outline-none focus-visible:ring-2 focus-visible:ring-primary/50"
-          onClick={() => {
-            const next = nextNearDiscoverySelection(mode, selectedAccountIds, account)
-            if (next !== selectedAccountIds) onSelectedAccountIdsChange(next)
-          }}
-        >
-          <RadioDot selected={selected} />
-          {body}
-        </button>
-      ) : (
-        <label className="flex w-full items-start gap-3" aria-disabled={row.disabled || undefined}>
-          <Checkbox
-            className="mt-0.5"
-            checked={selected}
-            disabled={row.disabled}
-            aria-label={account.accountId}
-            onCheckedChange={checked => {
-              const alreadySelected = selectedAccountIds.includes(account.accountId)
-              if (row.disabled || (checked === true) === alreadySelected) return
-              onSelectedAccountIdsChange(
-                nextNearDiscoverySelection(mode, selectedAccountIds, account)
-              )
-            }}
-          />
-          {body}
-        </label>
-      )}
+      <button
+        type="button"
+        role={mode === 'single' ? 'radio' : 'checkbox'}
+        aria-checked={selected}
+        disabled={row.disabled}
+        className="flex min-h-14 w-full items-center gap-3 text-left outline-none focus-visible:ring-2 focus-visible:ring-primary/50"
+        onClick={() => {
+          const next = nextNearDiscoverySelection(mode, selectedAccountIds, account)
+          if (next !== selectedAccountIds) onSelectedAccountIdsChange(next)
+        }}
+      >
+        <SelectionMark selected={selected} />
+        <span className="min-w-0 flex-1">
+          <span className="flex items-center justify-between gap-2 text-xs">
+            <span
+              className="min-w-0 truncate font-medium text-foreground"
+              title={account.accountId}
+            >
+              {title}
+            </span>
+            <DiscoveryBalance balance={row.balance} />
+          </span>
+          <span className="mt-0.5 block font-mono text-xs text-muted" title={account.accountId}>
+            {nearDiscoveryAccountSubtitle(account.accountId)}
+          </span>
+        </span>
+      </button>
       {row.balance.status === 'error' && (
         <InlineError
           className="mt-1"
@@ -175,33 +168,6 @@ function DiscoveryRow({
         />
       )}
     </div>
-  )
-}
-
-function DiscoveryRowBody({ row }: { readonly row: NearDiscoveryRowView }) {
-  const { t } = useOnboardingTranslation()
-  const primary = row.primaryLabelKey ? t(row.primaryLabelKey) : row.primaryText
-  return (
-    <span className="min-w-0 flex-1">
-      <span className="flex items-center justify-between gap-2 text-xs">
-        <span className="min-w-0 truncate font-medium" title={row.title}>
-          {primary}
-        </span>
-        <DiscoveryBalance balance={row.balance} />
-      </span>
-      {row.secondaryText && (
-        <span className="mt-0.5 block font-mono text-xs text-muted" title={row.title}>
-          {row.secondaryText}
-        </span>
-      )}
-      {row.keyLabelKeys.length > 0 && (
-        <span className="mt-0.5 flex flex-wrap gap-2 text-xs text-muted">
-          {row.keyLabelKeys.map(key => (
-            <span key={key}>{t(key)}</span>
-          ))}
-        </span>
-      )}
-    </span>
   )
 }
 
@@ -221,12 +187,12 @@ function DiscoveryBalance({ balance }: { readonly balance: NearDiscoveryBalanceV
   return <span className="shrink-0 text-xs text-muted">{balance.text}</span>
 }
 
-function RadioDot({ selected }: { readonly selected: boolean }) {
+function SelectionMark({ selected }: { readonly selected: boolean }) {
   return (
     <span
       aria-hidden="true"
       className={cn(
-        'mt-0.5 flex size-4 shrink-0 items-center justify-center rounded-full border-2',
+        'flex size-4 shrink-0 items-center justify-center rounded-full border-2',
         selected ? 'border-primary' : 'border-muted'
       )}
     >
@@ -237,7 +203,7 @@ function RadioDot({ selected }: { readonly selected: boolean }) {
 
 function discoveryCardClass(selected: boolean, disabled: boolean) {
   return cn(
-    'w-full rounded-xl border px-3 py-1 text-left transition-colors',
+    'w-full rounded-xl border px-3 text-left transition-colors',
     disabled ? 'cursor-not-allowed opacity-50' : 'hover:border-muted',
     selected && !disabled ? 'border-primary bg-primary/5' : 'border-border bg-card'
   )

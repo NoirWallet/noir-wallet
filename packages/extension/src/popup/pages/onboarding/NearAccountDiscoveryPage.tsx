@@ -1,23 +1,18 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { InlineError } from '@/popup/components/common/InlineError'
 import { Button } from '../../components/ui/button'
-import { BalanceSkeleton } from '@/popup/components/ui/skeleton'
 import { PageHeader } from '../../components/common/PageHeader'
-import { cn } from '@/lib/utils'
 import { useNavigate } from '../../provider/Router'
 import { useOnboardingStore } from '@/store/onboarding-store'
 import { useWalletStore } from '@/store/wallet-store'
 import { getDefaultImportNetworkFamilies } from '@/core/wallet/account-network-selection'
 import { availableSoftwareAccountFamilies } from '@/popup/services/account-network-selection-client'
 import { zcashWalletRuntimeClient } from '@/popup/services/zcash-wallet-runtime-client'
+import { NearAccountDiscoveryList } from '@/popup/components/near/NearAccountDiscoveryList'
 import { NearAccountKindSelector } from '@/popup/components/near/NearAccountKindSelector'
 import {
   defaultNearDiscoverySelection,
-  nearDiscoveryRowView,
-  nextNearDiscoverySelection,
   type NearAccountKind,
-  type NearDiscoveryAccount,
-  type NearDiscoveryBalanceView
+  type NearDiscoveryAccount
 } from '@/popup/components/near/near-account-ui-model'
 import { useOnboardingTranslation } from '@/popup/components/onboarding/useOnboardingTranslation'
 import { ImportZcashHistorySheet } from '@/popup/components/onboarding/ImportZcashHistorySheet'
@@ -170,7 +165,8 @@ export function NearAccountDiscoveryPage() {
           </div>
         ) : null}
         {choosingAccounts ? (
-          <MnemonicNearAccountChoices
+          <NearAccountDiscoveryList
+            mode="single"
             accounts={options}
             selectedAccountIds={selectedAccountIds}
             truncated={nearRow?.nearCandidatesTruncated === true}
@@ -179,6 +175,8 @@ export function NearAccountDiscoveryPage() {
               setSelectedAccountIds(accountIds)
             }}
             onRetryBalance={() => setAttempt(value => value + 1)}
+            onCreateNamedAccount={() => undefined}
+            onUseImplicitAccount={() => undefined}
           />
         ) : null}
         {!failed && !loading && accounts.length === 0 ? (
@@ -233,115 +231,6 @@ export function NearAccountDiscoveryPage() {
       {historyOpen && <ImportZcashHistorySheet onClose={() => setHistoryOpen(false)} />}
     </div>
   )
-}
-
-function MnemonicNearAccountChoices({
-  accounts,
-  selectedAccountIds,
-  truncated,
-  onSelectedAccountIdsChange,
-  onRetryBalance
-}: {
-  readonly accounts: readonly DiscoveryAccount[]
-  readonly selectedAccountIds: readonly string[]
-  readonly truncated: boolean
-  readonly onSelectedAccountIdsChange: (accountIds: readonly string[]) => void
-  readonly onRetryBalance: () => void
-}) {
-  const { t } = useOnboardingTranslation()
-  return (
-    <div className="space-y-3">
-      <div role="radiogroup" aria-label={t('nearDiscoveryAccounts')} className="space-y-1.5">
-        {accounts.map(account => {
-          const row = nearDiscoveryRowView(account)
-          const selected =
-            !account.alreadyImported && selectedAccountIds.includes(account.accountId)
-          const title = account.kind === 'named' ? account.accountId : t('nearImplicitAccount')
-          return (
-            <div
-              key={account.accountId}
-              className={cn(
-                'w-full rounded-xl border px-3 text-left transition-colors',
-                row.disabled ? 'cursor-not-allowed opacity-50' : 'hover:border-muted',
-                selected && !row.disabled ? 'border-primary bg-primary/5' : 'border-border bg-card'
-              )}
-            >
-              <button
-                type="button"
-                role="radio"
-                aria-checked={selected}
-                disabled={row.disabled}
-                className="flex min-h-14 w-full items-center gap-3 text-left outline-none focus-visible:ring-2 focus-visible:ring-primary/50"
-                onClick={() => {
-                  const next = nextNearDiscoverySelection('single', selectedAccountIds, account)
-                  if (next !== selectedAccountIds) onSelectedAccountIdsChange(next)
-                }}
-              >
-                <span
-                  aria-hidden="true"
-                  className={cn(
-                    'flex size-4 shrink-0 items-center justify-center rounded-full border-2',
-                    selected ? 'border-primary' : 'border-muted'
-                  )}
-                >
-                  {selected && <span className="size-2 rounded-full bg-primary" />}
-                </span>
-                <span className="min-w-0 flex-1">
-                  <span className="flex items-center justify-between gap-2 text-xs">
-                    <span
-                      className="min-w-0 truncate font-medium text-foreground"
-                      title={account.accountId}
-                    >
-                      {title}
-                    </span>
-                    <MnemonicNearBalance balance={row.balance} />
-                  </span>
-                  <span
-                    className="mt-0.5 block font-mono text-xs text-muted"
-                    title={account.accountId}
-                  >
-                    {middleNearAccountId(account.accountId)}
-                  </span>
-                </span>
-              </button>
-              {row.balance.status === 'error' && (
-                <InlineError
-                  className="mt-1"
-                  message={t('nearBalanceUnavailable')}
-                  retryLabel={t('retry')}
-                  onRetry={onRetryBalance}
-                />
-              )}
-            </div>
-          )
-        })}
-      </div>
-      {truncated && <p className="text-xs text-muted">{t('nearDiscoveryTruncated')}</p>}
-    </div>
-  )
-}
-
-function MnemonicNearBalance({ balance }: { readonly balance: NearDiscoveryBalanceView }) {
-  const { t } = useOnboardingTranslation()
-  if (balance.status === 'added') {
-    return <span className="shrink-0 text-xs text-muted">{t('nearAdded')}</span>
-  }
-  if (balance.status === 'loading') return <BalanceSkeleton />
-  if (balance.status === 'error') {
-    return (
-      <span className="shrink-0 text-xs text-muted" aria-hidden="true">
-        —
-      </span>
-    )
-  }
-  return <span className="shrink-0 text-xs text-muted">{balance.text}</span>
-}
-
-function middleNearAccountId(accountId: string): string {
-  const head = 12
-  const tail = 10
-  if (accountId.length <= head + tail) return accountId
-  return `${accountId.slice(0, head)}…${accountId.slice(-tail)}`
 }
 
 function discoveryOptions(

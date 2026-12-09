@@ -19,7 +19,9 @@ import {
   parsePrivateKeyPreview,
   type PrivateKeyAddressPreview
 } from '@/popup/services/private-key-preview'
+import { useOnboardingTranslation } from '@/popup/components/onboarding/useOnboardingTranslation'
 import { NearAccountDiscoveryList } from '@/popup/components/near/NearAccountDiscoveryList'
+import { defaultNearDiscoverySelection } from '@/popup/components/near/near-account-ui-model'
 import { useWalletStore } from '@/store/wallet-store'
 
 const FAMILY_PRESENTATION = Object.freeze({
@@ -55,7 +57,8 @@ const AVAILABLE_FAMILIES = FAMILY_OPTIONS.filter(option => option.enabled).map(
 )
 const AVAILABLE_FAMILY_SET = new Set<PrivateKeyImportChainFamily>(AVAILABLE_FAMILIES)
 export function ImportPrivateKey() {
-  const { replace } = useNavigate()
+  const { t } = useOnboardingTranslation()
+  const { replace, goBack } = useNavigate()
   const networkMode = useWalletStore(state =>
     state.currentNetwork === 'testnet' ? 'testnet' : 'mainnet'
   )
@@ -131,7 +134,9 @@ export function ImportPrivateKey() {
     try {
       const nextPreview = await loadPreview()
       setPreview(nextPreview)
-      setSelectedAccountIds([])
+      setSelectedAccountIds(
+        defaultNearDiscoverySelection(nextPreview.nearDiscovery?.accounts ?? [])
+      )
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : 'Private-key preview failed')
     } finally {
@@ -223,10 +228,25 @@ export function ImportPrivateKey() {
     }
   }
 
+  const showingNearAccounts = preview?.nearDiscovery !== undefined
+  const returnToPrivateKey = () => {
+    setPreview(null)
+    setSelectedAccountIds([])
+    setError(null)
+  }
+
   return (
     <div className="page-container">
-      <PageHeader title="Import private key" showBack />
-      <div className="page-content space-y-5 !pt-8">
+      <PageHeader
+        title={showingNearAccounts ? t('nearAccountKindLabel') : 'Import private key'}
+        showBack
+        onBack={showingNearAccounts ? returnToPrivateKey : goBack}
+      />
+      <div
+        className={
+          showingNearAccounts ? 'page-content px-4 pb-5 pt-4' : 'page-content space-y-5 !pt-8'
+        }
+      >
         {!preview && (
           <div>
             <label htmlFor="private-key-value" className="mb-5 block text-sm leading-5 text-muted">
@@ -407,11 +427,13 @@ export function ImportPrivateKey() {
           </div>
         )}
 
-        {error && <p className="text-sm text-danger">{error}</p>}
+        {error && (
+          <p className={cn('text-sm text-danger', showingNearAccounts && 'mt-3')}>{error}</p>
+        )}
       </div>
       <div className="page-footer">
         <Button
-          size="wallet"
+          size={showingNearAccounts ? 'default' : 'wallet'}
           className="h-[45px] w-full"
           disabled={
             !privateKey.trim() ||
