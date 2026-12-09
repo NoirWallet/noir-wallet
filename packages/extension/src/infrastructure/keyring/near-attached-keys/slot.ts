@@ -340,8 +340,8 @@ export class MemoryNearAttachedKeySlotStore implements NearAttachedKeySlotStore 
   async listByKeyDomain(keyDomainId: string): Promise<readonly NearAttachedKeySlotRecord[]> {
     const records: NearAttachedKeySlotRecord[] = []
     for (const value of this.records.values()) {
-      const record = parseNearAttachedKeySlotRecord(value)
-      if (record.keyDomainId === keyDomainId) records.push(record)
+      const record = readNearAttachedKeyListedSlot(value)
+      if (record?.keyDomainId === keyDomainId) records.push(record)
     }
     return Object.freeze(records)
   }
@@ -453,6 +453,15 @@ function parseWrappedVault(value: unknown): Uint8Array {
     throw new NearAttachedKeySlotError(null)
   }
   return new Uint8Array(value)
+}
+
+export function readNearAttachedKeyListedSlot(value: unknown): NearAttachedKeySlotRecord | null {
+  try {
+    return parseNearAttachedKeySlotRecord(value)
+  } catch (error) {
+    if (error instanceof NearAttachedKeySlotError) return null
+    throw error
+  }
 }
 
 function readSlotId(value: unknown): string | null {

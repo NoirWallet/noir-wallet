@@ -390,6 +390,7 @@ test('a bad attached-key record fails only that slot', async () => {
   })
   await expect(store.get('bad-version')).rejects.toBeInstanceOf(NearAttachedKeySlotError)
   await expect(store.get('bad-wrapper')).rejects.toBeInstanceOf(NearAttachedKeySlotError)
+  expect(await store.listByKeyDomain(KEY_DOMAIN_ID)).toEqual([])
   expect(() => parseNearAttachedKeySlotRecord({ version: 2, slotId: 'bad-version' })).toThrow(
     NearAttachedKeySlotError
   )

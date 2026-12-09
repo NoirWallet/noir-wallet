@@ -5,6 +5,7 @@ import {
 } from '@/infrastructure/persistence/repositories/indexed-db-credential-repository'
 import {
   parseNearAttachedKeySlotRecord,
+  readNearAttachedKeyListedSlot,
   type NearAttachedKeySlotRecord,
   type NearAttachedKeySlotStore
 } from './slot'
@@ -32,9 +33,10 @@ export class IndexedDbNearAttachedKeySlotStore implements NearAttachedKeySlotSto
       value => {
         if (!Array.isArray(value)) return Object.freeze([])
         return Object.freeze(
-          value
-            .map(item => parseNearAttachedKeySlotRecord(item))
-            .filter(record => record.keyDomainId === keyDomainId)
+          value.flatMap(item => {
+            const record = readNearAttachedKeyListedSlot(item)
+            return record?.keyDomainId === keyDomainId ? [record] : []
+          })
         )
       }
     )
