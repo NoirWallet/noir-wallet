@@ -44,7 +44,6 @@ import {
   type AddAccountZcashHistorySelection
 } from '../../components/account/AddAccountZcashHistoryContent'
 import { isWalletLockedError } from '@/lib/errors'
-import { switchWalletAccount } from '@/popup/services/account-switch'
 import {
   accountListKey,
   buildVisibleAccountList,
@@ -214,14 +213,7 @@ export function AccountList() {
 
       setSwitchingAccountKey(accountListKey(walletId, accountId))
 
-      const switched = await switchWalletAccount({
-        walletId,
-        accountId,
-        currentWalletId,
-        currentAccountId: currentAccount?.id ?? null,
-        confirm
-      })
-      if (!switched) return
+      await zcashWalletRuntimeClient.switchAccount(walletId, accountId)
       await loadWallets()
       replace('/')
     } catch (error) {
@@ -251,15 +243,7 @@ export function AccountList() {
     }
     setSwitchingAccountKey(key)
     try {
-      const state = useWalletStore.getState()
-      const switched = await switchWalletAccount({
-        walletId,
-        accountId,
-        currentWalletId: state.currentWalletId,
-        currentAccountId: state.currentAccountId,
-        confirm
-      })
-      if (!switched) return
+      await zcashWalletRuntimeClient.switchAccount(walletId, accountId)
       await loadWallets()
       replace('/')
     } catch (error) {

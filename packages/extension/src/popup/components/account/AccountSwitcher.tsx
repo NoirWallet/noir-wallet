@@ -17,7 +17,7 @@ import {
   buildAccountSwitcherGroups,
   type SwitcherAccount
 } from '@/popup/services/account-list-model'
-import { switchWalletAccount } from '@/popup/services/account-switch'
+import { zcashWalletRuntimeClient } from '@/popup/services/zcash-wallet-runtime-client'
 import { useNavigate } from '@/popup/provider/Router'
 import { useDialog } from '@/popup/hooks/useDialog'
 import { CopyFeedbackIcon, CopyToast, useCopyToClipboard } from '../common/CopyToast'
@@ -415,7 +415,7 @@ export function AccountSwitcher({
   readonly defaultEvmMode?: 'public' | 'private'
 }) {
   const { navigate, replace } = useNavigate()
-  const { confirm, alert } = useDialog()
+  const { alert } = useDialog()
   const { copyToClipboard, showToast, isCopied, copyFailed } = useCopyToClipboard()
   const [privateCopy, setPrivateCopy] = useState<{ address: string; key: string } | null>(null)
   const { wallets, accountDisplayNames, currentWalletId, currentAccountId, currentNetwork } =
@@ -612,14 +612,7 @@ export function AccountSwitcher({
     setPreview(null)
     setSwitching(`${account.walletId}:${account.accountId}`)
     try {
-      const switched = await switchWalletAccount({
-        walletId: account.walletId,
-        accountId: account.accountId,
-        currentWalletId,
-        currentAccountId,
-        confirm
-      })
-      if (!switched) return
+      await zcashWalletRuntimeClient.switchAccount(account.walletId, account.accountId)
       setDrawerOpen(false)
       replace('/')
     } catch (error) {
