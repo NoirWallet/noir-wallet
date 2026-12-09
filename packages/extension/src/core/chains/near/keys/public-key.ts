@@ -14,7 +14,7 @@ const ML_DSA_65_PREFIX = 'ml-dsa-65:'
 const ML_DSA_65_HASH_PREFIX = 'ml-dsa-65-hash:'
 const SECP256K1_PUBLIC_KEY_BYTES = 64
 const LIST_PUBLIC_KEY_ERROR =
-  'NEAR access key list public key must be ed25519, secp256k1, or ml-dsa-65-hash'
+  'NEAR access key list public key must be ed25519, secp256k1, ml-dsa-65, or ml-dsa-65-hash'
 const PUBLIC_KEY_HASH_BYTES = 32
 const HASH_DOMAIN_BYTES = new TextEncoder().encode(NEAR_ML_DSA_65_PUBLIC_KEY_HASH_DOMAIN)
 // chain-near uses len * 138 / 100 + 1 as the base58 character ceiling.
@@ -64,7 +64,17 @@ export function parseNearAccessKeyListPublicKey(input: string): string {
     )
     return input
   }
-  // A chain list stores ML-DSA as ml-dsa-65-hash. Keep that hash. Do not rebuild the full key.
+  // Hash form stays a hash. A full ml-dsa-65 key is kept whole so confirmation can match it.
+  if (input.startsWith(ML_DSA_65_PREFIX)) {
+    try {
+      const parsed = parseNearAnyPublicKey(input)
+      if (parsed.scheme !== 'ml-dsa-65') throw new Error(LIST_PUBLIC_KEY_ERROR)
+      return parsed.publicKey
+    } catch (error) {
+      if (error instanceof Error && error.message === LIST_PUBLIC_KEY_ERROR) throw error
+      throw new Error(LIST_PUBLIC_KEY_ERROR)
+    }
+  }
   if (input.startsWith(ML_DSA_65_HASH_PREFIX)) {
     decodeNearBase58(
       input.slice(ML_DSA_65_HASH_PREFIX.length),

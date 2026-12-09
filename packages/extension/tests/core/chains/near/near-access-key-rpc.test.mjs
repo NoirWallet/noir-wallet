@@ -177,22 +177,23 @@ describe('NEAR access key RPC', () => {
     )
     assert.equal(parsed.keys[0].nonce, '228205596000000')
     assert.equal(parsed.keys[2].permission.kind, 'function-call')
-    assert.throws(
-      () =>
-        parseNearAccessKeyList(
+    const fullKey = mlDsaPublicKey().publicKey
+    const fullList = parseNearAccessKeyList(
+      {
+        block_hash: blockHash,
+        block_height: 1,
+        keys: [
           {
-            block_hash: blockHash,
-            block_height: 1,
-            keys: [
-              {
-                public_key: mlDsaPublicKey().publicKey,
-                access_key: { nonce: 0, permission: 'FullAccess' }
-              }
-            ]
-          },
-          'jimmygu2.near'
-        ),
-      error => error instanceof NearRpcError && error.code === 'invalid-response'
+            public_key: fullKey,
+            access_key: { nonce: 0, permission: 'FullAccess' }
+          }
+        ]
+      },
+      'jimmygu2.near'
+    )
+    assert.deepEqual(
+      fullList.keys.map(key => key.publicKey),
+      [fullKey]
     )
   })
 

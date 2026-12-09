@@ -77,7 +77,8 @@ describe('NEAR public keys', () => {
     )
     assert.throws(() => parseNearAnyPublicKey(`ml-dsa-65:${'1'.repeat(129)}`), /1952/)
     assert.throws(() => mlDsa65PublicKeyHash(bytes.slice(0, 32)), /1952/)
-    assert.throws(() => parseNearAccessKeyListPublicKey(text), /ml-dsa-65-hash/)
+    assert.equal(parseNearAccessKeyListPublicKey(text), text)
+    assert.throws(() => parseNearAccessKeyListPublicKey('ml-dsa-65:not-a-key'), /ml-dsa-65/)
   })
 
   it('parses on-chain ML-DSA hashes and leaves ed25519 list keys unchanged', () => {
