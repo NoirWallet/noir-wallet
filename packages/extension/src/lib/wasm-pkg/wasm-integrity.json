@@ -2,8 +2,8 @@
   "schemaVersion": 3,
   "engine": "zcash",
   "packageVersion": "0.1.0",
-  "abiVersion": "zcash-wallet-f1b8bb8-v1",
-  "sourceCommit": "f1b8bb8bde4083513ea4e99c378c7bc979ab882c",
+  "abiVersion": "zcash-wallet-24c4d86-v1",
+  "sourceCommit": "24c4d86247f0360461d23fd36a645e49dd3bc9e6",
   "artifacts": [
     {
       "path": "LICENSE.md",
@@ -14,8 +14,8 @@
     {
       "path": "README.md",
       "role": "support",
-      "bytes": 2665,
-      "sha256": "5864ca3f92b0451ab77e1e306c836e99975bf16596b44aa70cde073420e143dc"
+      "bytes": 3268,
+      "sha256": "55217ec48733a2e9ac92b9f2170f80bcce67e54641c4dd71d548d846d8d0c869"
     },
     {
       "path": "package.json",
@@ -32,26 +32,26 @@
     {
       "path": "zcash_wallet_wasm.d.ts",
       "role": "types",
-      "bytes": 55047,
-      "sha256": "102a109b5f2100be7dc389e79f23b45055a9d46c0651fa950f998df511d881be"
+      "bytes": 55427,
+      "sha256": "df7678541aa86024afbaaf8ed5871a3c6476ffce21471e1fe0ea1bb43778b6fe"
     },
     {
       "path": "zcash_wallet_wasm.js",
       "role": "loader",
-      "bytes": 148479,
-      "sha256": "b67e5db2ffa6e0ebed6deb4893708955d1fe37bc2c044da92e2fbcef9746d241"
+      "bytes": 148703,
+      "sha256": "89ad5047fee8063d7c8d15e6ccf1b0d7ee7ce0b9717ddca492b12244d7d765e8"
     },
     {
       "path": "zcash_wallet_wasm_bg.wasm",
       "role": "binary",
-      "bytes": 67261426,
-      "sha256": "9423a316062ba633e9d4768a15b8cabba92421ff63d5624c2a00b95e288d99b0"
+      "bytes": 67261990,
+      "sha256": "1e7cf5d39963a00c23cc15956adbea66cc829a6fe7c3f72822dcd437bcba1ded"
     },
     {
       "path": "zcash_wallet_wasm_bg.wasm.d.ts",
       "role": "binary-types",
       "bytes": 16639,
-      "sha256": "298fc7e77e98ce0077edaf3ee9f91490a76009320a3faf8e6e061060f8824412"
+      "sha256": "9d7e4bcbf612fcd066c02f5b74b52c459b1643a345d4554acde65a6b7d5451f7"
     }
   ],
   "sourceRepository": "https://github.com/NoirWallet/zcash-wallet-wasm.git",

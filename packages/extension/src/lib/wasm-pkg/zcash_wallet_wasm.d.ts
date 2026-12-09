@@ -21,13 +21,13 @@ export interface ConfirmationsPolicy {
 }
 
 export interface CompactBlockCdnOptions {
-  /** Dataset root, such as compact-blocks/v2 or compact-blocks/v3. */
+  /** Dataset root. WASM appends /{network}/shielded-default/manifest.json. */
   baseUrl: string
   /** Per-request timeout. Defaults to 30000. */
   requestTimeoutMs?: number
   /** Maximum decompressed chunk size. Defaults to 128 MiB. */
   maxChunkBytes?: number
-  /** Maximum concurrent CDN chunk requests. Defaults to 8; valid range is 1 through 8. */
+  /** Maximum concurrent CDN chunk requests. Defaults to 25 and accepts 1 through 25. */
   maxConcurrentChunkRequests?: number
 }
 
@@ -47,6 +47,8 @@ export interface ZeroIndexerOptions {
 export interface LightwalletdOptions {
   /** Ordered fallback gRPC-Web endpoints for the wallet's network. */
   fallbackUrls?: string[]
+  /** Concurrent transparent address history requests. Defaults to 2 and accepts 1 through 4. */
+  transparentHistoryConcurrency?: number
   /** Timeout for unary requests and for the first message of a stream, in milliseconds. Defaults to 10000. */
   requestTimeoutMs?: number
   /** Timeout between messages in a block or transparent history stream, in milliseconds. Defaults to 30000. */
@@ -390,6 +392,11 @@ export class WebVotingSession {
   resumeRound(round_id: string): Promise<VotingActionResult>
   roundProposals(round_id: string): Promise<VotingProposal[]>
   roundStatus(round_id: string): Promise<VotingRoundStatus>
+  /**
+   * Receives submission progress as `(stage, elapsedMs, completed, total)`.
+   * A negative `elapsedMs` indicates work is in progress. Proof counters are
+   * zero for stage-level events. Pass `null` to clear the listener.
+   */
   setProgressListener(listener?: Function | null): void
   submitBallot(round_id: string, decisions: BallotDecision[]): Promise<VotingActionResult>
   submitDelegation(
@@ -1636,11 +1643,11 @@ export interface InitOutput {
   readonly rustsecp256k1_v0_14_default_illegal_callback_fn: (a: number, b: number) => void
   readonly rustsecp256k1_v0_14_context_create: (a: number) => number
   readonly rustsecp256k1_v0_14_context_destroy: (a: number) => void
-  readonly __wasm_bindgen_func_elem_17568: (a: number, b: number, c: number, d: number) => void
-  readonly __wasm_bindgen_func_elem_17585: (a: number, b: number, c: number, d: number) => void
-  readonly __wasm_bindgen_func_elem_13426: (a: number, b: number, c: number) => void
-  readonly __wasm_bindgen_func_elem_17570: (a: number, b: number, c: number) => void
-  readonly __wasm_bindgen_func_elem_13348: (a: number, b: number) => void
+  readonly __wasm_bindgen_func_elem_17573: (a: number, b: number, c: number, d: number) => void
+  readonly __wasm_bindgen_func_elem_17590: (a: number, b: number, c: number, d: number) => void
+  readonly __wasm_bindgen_func_elem_13430: (a: number, b: number, c: number) => void
+  readonly __wasm_bindgen_func_elem_17575: (a: number, b: number, c: number) => void
+  readonly __wasm_bindgen_func_elem_13352: (a: number, b: number) => void
   readonly memory: WebAssembly.Memory
   readonly __wbindgen_export: (a: number, b: number) => number
   readonly __wbindgen_export2: (a: number, b: number, c: number, d: number) => number
