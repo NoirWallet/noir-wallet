@@ -44,6 +44,14 @@ export interface NearPeaSigningBinding {
   readonly mainAddress: string
 }
 
+export interface NearAttachedKeySigningMaterial {
+  readonly password: string
+  readonly authenticatedVault: Uint8Array
+  readonly keyDomainId: string
+  readonly accountId: string
+  readonly attachmentId: string
+}
+
 export type NearSigningPreparePayload =
   | Readonly<{
       kind: 'near-transaction'
@@ -52,6 +60,7 @@ export type NearSigningPreparePayload =
       transaction: UnknownRecord
       scheme?: 'ml-dsa-65'
       signingPublicKey?: string
+      attachedKey?: NearAttachedKeySigningMaterial
     }>
   | Readonly<{
       kind: 'pea-near-transaction'
@@ -66,6 +75,7 @@ export type NearSigningPreparePayload =
       request: UnknownRecord
       scheme?: 'ml-dsa-65'
       signingPublicKey?: string
+      attachedKey?: NearAttachedKeySigningMaterial
     }>
   | Readonly<{
       kind: 'pea-near-message'
@@ -116,7 +126,7 @@ export function parseNearSigningPreparePayload(value: unknown): NearSigningPrepa
       mlDsa
         ? ['kind', 'chainId', 'accountIndex', 'transaction', 'scheme', 'signingPublicKey']
         : ['kind', 'chainId', 'accountIndex', 'transaction'],
-      [],
+      kind === 'near-transaction' ? ['attachedKey'] : [],
       'payload'
     )
     const chainId = readChainId(record.chainId)
@@ -142,6 +152,8 @@ export function parseNearSigningPreparePayload(value: unknown): NearSigningPrepa
       100
     )
     const parsedTransaction = Object.freeze(transaction)
+    const attachedKey =
+      kind === 'near-transaction' ? readAttachedKeySigningMaterial(record) : undefined
     if (mlDsa) {
       return Object.freeze({
         kind: 'near-transaction' as const,
@@ -149,14 +161,16 @@ export function parseNearSigningPreparePayload(value: unknown): NearSigningPrepa
         accountIndex,
         transaction: parsedTransaction,
         scheme: 'ml-dsa-65' as const,
-        signingPublicKey: mlDsa
+        signingPublicKey: mlDsa,
+        ...(attachedKey === undefined ? {} : { attachedKey })
       })
     }
     return Object.freeze({
       kind,
       chainId,
       accountIndex,
-      transaction: parsedTransaction
+      transaction: parsedTransaction,
+      ...(attachedKey === undefined ? {} : { attachedKey })
     })
   }
   const mlDsa = kind === 'near-nep413-message' && readMlDsaSigningFields(record)
@@ -165,7 +179,7 @@ export function parseNearSigningPreparePayload(value: unknown): NearSigningPrepa
     mlDsa
       ? ['kind', 'chainId', 'accountIndex', 'request', 'scheme', 'signingPublicKey']
       : ['kind', 'chainId', 'accountIndex', 'request'],
-    [],
+    kind === 'near-nep413-message' ? ['attachedKey'] : [],
     'payload'
   )
   const chainId = readChainId(record.chainId)
@@ -194,6 +208,8 @@ export function parseNearSigningPreparePayload(value: unknown): NearSigningPrepa
     throw new Error('NEAR message account binding does not match the command')
   }
   const parsedRequest = Object.freeze(request)
+  const attachedKey =
+    kind === 'near-nep413-message' ? readAttachedKeySigningMaterial(record) : undefined
   if (mlDsa) {
     return Object.freeze({
       kind: 'near-nep413-message' as const,
@@ -201,10 +217,45 @@ export function parseNearSigningPreparePayload(value: unknown): NearSigningPrepa
       accountIndex,
       request: parsedRequest,
       scheme: 'ml-dsa-65' as const,
-      signingPublicKey: mlDsa
+      signingPublicKey: mlDsa,
+      ...(attachedKey === undefined ? {} : { attachedKey })
     })
   }
-  return Object.freeze({ kind, chainId, accountIndex, request: parsedRequest })
+  return Object.freeze({
+    kind,
+    chainId,
+    accountIndex,
+    request: parsedRequest,
+    ...(attachedKey === undefined ? {} : { attachedKey })
+  })
+}
+
+function readAttachedKeySigningMaterial(
+  record: UnknownRecord
+): NearAttachedKeySigningMaterial | undefined {
+  if (!Object.prototype.hasOwnProperty.call(record, 'attachedKey')) return undefined
+  const value = readRecord(record.attachedKey, 'attachedKey')
+  assertExactKeys(
+    value,
+    ['password', 'authenticatedVault', 'keyDomainId', 'accountId', 'attachmentId'],
+    [],
+    'attachedKey'
+  )
+  const authenticatedVault = value.authenticatedVault
+  if (
+    !(authenticatedVault instanceof Uint8Array) ||
+    authenticatedVault.byteLength === 0 ||
+    authenticatedVault.byteLength > 256 * 1024
+  ) {
+    throw new Error('attachedKey authenticatedVault is invalid')
+  }
+  return Object.freeze({
+    password: readString(value.password, 'attachedKey.password', 1024 * 1024),
+    authenticatedVault: new Uint8Array(authenticatedVault),
+    keyDomainId: readString(value.keyDomainId, 'attachedKey.keyDomainId', 512),
+    accountId: readString(value.accountId, 'attachedKey.accountId', 512),
+    attachmentId: readString(value.attachmentId, 'attachedKey.attachmentId', 512)
+  })
 }
 
 function readMlDsaSigningFields(record: UnknownRecord): string | false {

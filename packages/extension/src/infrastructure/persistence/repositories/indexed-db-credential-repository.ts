@@ -35,7 +35,7 @@ import {
 
 export const CREDENTIAL_REPOSITORY_DATABASE = Object.freeze({
   name: 'noir-wallet-credential-db',
-  version: 1
+  version: 2
 })
 
 const STORE_NAMES = Object.freeze({
@@ -46,13 +46,14 @@ const STORE_NAMES = Object.freeze({
 })
 
 const ALL_STORE_NAMES = Object.freeze(Object.values(STORE_NAMES))
+export const NEAR_ATTACHED_KEY_SLOT_STORE = 'nearAttachedKeySlots'
 const CREDENTIAL_SET_GENERATION_INDEX = 'byCredentialGenerationId'
 
 export interface IndexedDbCredentialRepositoryOptions {
   readonly databaseName?: string
 }
 
-function openDatabase(databaseName: string): Promise<IDBDatabase> {
+export function openCredentialRepositoryDatabase(databaseName: string): Promise<IDBDatabase> {
   return new Promise((resolve, reject) => {
     const request = indexedDB.open(databaseName, CREDENTIAL_REPOSITORY_DATABASE.version)
     request.onerror = () => reject(request.error ?? new Error('Credential database open failed'))
@@ -75,6 +76,9 @@ function openDatabase(databaseName: string): Promise<IDBDatabase> {
       }
       if (!database.objectStoreNames.contains(STORE_NAMES.retirements)) {
         database.createObjectStore(STORE_NAMES.retirements, { keyPath: 'credentialSetRef' })
+      }
+      if (!database.objectStoreNames.contains(NEAR_ATTACHED_KEY_SLOT_STORE)) {
+        database.createObjectStore(NEAR_ATTACHED_KEY_SLOT_STORE, { keyPath: 'slotId' })
       }
     }
     request.onsuccess = () => {
@@ -149,7 +153,7 @@ async function runWithDatabase<T>(
   databaseName: string,
   operation: (database: IDBDatabase) => Promise<T>
 ): Promise<T> {
-  const database = await openDatabase(databaseName)
+  const database = await openCredentialRepositoryDatabase(databaseName)
   try {
     return await operation(database)
   } finally {

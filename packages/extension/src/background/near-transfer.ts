@@ -80,7 +80,7 @@ export async function loadActiveNearTransferContext(
       resolveNearSigner(keyDomain.id, walletAccountId, signerChainId, wallet)
   })
   const accountIndex =
-    signing.resolved?.scheme === 'ml-dsa-65'
+    signing.resolved?.signer.kind === 'attached-key' || signing.resolved?.scheme === 'ml-dsa-65'
       ? parseAccountIndex(
           nearSigningAccountIndex(
             signing.resolved.signer,
