@@ -188,3 +188,63 @@ export function nearExpectedNetworkFeeYocto(input: NearExpectedNetworkFeeInput):
   }
   return checked(priced + charge, 'NEAR network fee')
 }
+
+const ZERO_PROTOCOL_GAS: NearProtocolGasCost = Object.freeze({
+  executionGas: 0n,
+  sendSirGas: 0n,
+  sendNotSirGas: 0n
+})
+
+export interface NearSelfActionNetworkFee {
+  /** Gas burned at the spot price. */
+  readonly networkFeeYocto: bigint
+  /** Gas the account must hold, priced at max(spot, minimum purchase price). */
+  readonly requiredGasYocto: bigint
+}
+
+/**
+ * Fee for one self-receiver action plus its receipt. Matches
+ * `nearExpectedNetworkFeeYocto` when that action is the only burned gas.
+ */
+export function nearSelfActionNetworkFeeYocto(input: {
+  readonly gasPriceYocto: bigint
+  readonly minimumGasPurchasePriceYocto: bigint
+  readonly receipt: NearProtocolGasCost
+  readonly action: NearProtocolGasCost
+  readonly extraExecutionGas?: bigint
+}): NearSelfActionNetworkFee {
+  const networkFeeYocto = nearExpectedNetworkFeeYocto({
+    gasPriceYocto: input.gasPriceYocto,
+    minimumGasPurchasePriceYocto: input.minimumGasPurchasePriceYocto,
+    accountCreationChargeYocto: 0n,
+    selfReceiver: true,
+    implicitReceiver: false,
+    createsImplicitAccount: false,
+    costs: {
+      actionReceiptCreation: input.receipt,
+      transfer: input.action,
+      createAccount: ZERO_PROTOCOL_GAS,
+      addFullAccessKey: ZERO_PROTOCOL_GAS,
+      functionCall: ZERO_PROTOCOL_GAS,
+      functionCallPerByte: ZERO_PROTOCOL_GAS
+    },
+    actions: Object.freeze([{ kind: 'transfer' }]),
+    extraExecutionGas: input.extraExecutionGas ?? 0n
+  })
+  const price =
+    input.gasPriceYocto > input.minimumGasPurchasePriceYocto
+      ? input.gasPriceYocto
+      : input.minimumGasPurchasePriceYocto
+  const gasUnits = checked(
+    input.receipt.sendSirGas +
+      input.action.sendSirGas +
+      input.receipt.executionGas +
+      input.action.executionGas +
+      (input.extraExecutionGas ?? 0n),
+    'NEAR action gas'
+  )
+  return Object.freeze({
+    networkFeeYocto,
+    requiredGasYocto: checked(gasUnits * price, 'NEAR network fee limit')
+  })
+}

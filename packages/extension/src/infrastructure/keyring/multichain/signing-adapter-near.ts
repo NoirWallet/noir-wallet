@@ -360,6 +360,36 @@ function assertPreparedNearAccount(
   }
 }
 
+function transactionChangesNearKey(transaction: UnknownRecord): boolean {
+  if (!Array.isArray(transaction.actions)) return false
+  return transaction.actions.some(action => {
+    if (typeof action !== 'object' || action === null) return false
+    const type = Reflect.get(action, 'type')
+    return type === 'addKey' || type === 'deleteKey'
+  })
+}
+
+function assertPreparedNearKeyChange(
+  transaction: UnknownRecord,
+  summary: UnknownRecord,
+  actions: readonly NearActionSummary[]
+): void {
+  const changesKey =
+    actions.some(action => action.kind === 'add-key' || action.kind === 'delete-key') ||
+    transactionChangesNearKey(transaction)
+  if (!changesKey) return
+  if (!sameAccount(summary.signerId, summary.receiverId)) {
+    throw new Error('NEAR key change requires the receiver account to equal the signer')
+  }
+  if (!sameAccount(transaction.signerId, transaction.receiverId)) {
+    throw new Error('NEAR key change requires the receiver account to equal the signer')
+  }
+}
+
+function sameAccount(signerId: unknown, receiverId: unknown): boolean {
+  return typeof signerId === 'string' && signerId.length > 0 && signerId === receiverId
+}
+
 async function adaptNearTransaction(
   raw: unknown,
   payload: Extract<
@@ -418,6 +448,7 @@ async function adaptNearTransaction(
   const actions = await Promise.all(
     readArray(rawSummary.actions, 'actions', item => item, 100).map(nearAction)
   )
+  assertPreparedNearKeyChange(payload.transaction, rawSummary, actions)
   const summary = parseSigningSummary(
     {
       schema: 'near.transaction.v1',
@@ -584,6 +615,7 @@ async function adaptMlDsaTransaction(
   const actions = await Promise.all(
     readArray(rawSummary.actions, 'actions', item => item, 100).map(nearAction)
   )
+  assertPreparedNearKeyChange(payload.transaction, rawSummary, actions)
   const summary = parseSigningSummary(
     {
       schema: 'near.transaction.v1',

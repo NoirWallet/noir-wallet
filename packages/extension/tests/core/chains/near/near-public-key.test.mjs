@@ -77,7 +77,8 @@ describe('NEAR public keys', () => {
     )
     assert.throws(() => parseNearAnyPublicKey(`ml-dsa-65:${'1'.repeat(129)}`), /1952/)
     assert.throws(() => mlDsa65PublicKeyHash(bytes.slice(0, 32)), /1952/)
-    assert.throws(() => parseNearAccessKeyListPublicKey(text), /ml-dsa-65-hash/)
+    assert.equal(parseNearAccessKeyListPublicKey(text), text)
+    assert.throws(() => parseNearAccessKeyListPublicKey('ml-dsa-65:not-a-key'), /ml-dsa-65/)
   })
 
   it('parses on-chain ML-DSA hashes and leaves ed25519 list keys unchanged', () => {
@@ -90,6 +91,8 @@ describe('NEAR public keys', () => {
       METEOR_JIMMYGUJH_ACCESS_KEY_HASH
     )
     assert.equal(parseNearAccessKeyListPublicKey(ED25519_KEY), ED25519_KEY)
+    const secp256k1Key = `secp256k1:${base58.encode(new Uint8Array(64).fill(4))}`
+    assert.equal(parseNearAccessKeyListPublicKey(secp256k1Key), secp256k1Key)
     assert.equal(base58.decode(JIMMYGU2_ACCESS_KEY_HASH.slice('ml-dsa-65-hash:'.length)).length, 32)
     assert.equal(
       base58.decode(METEOR_JIMMYGUJH_ACCESS_KEY_HASH.slice('ml-dsa-65-hash:'.length)).length,
