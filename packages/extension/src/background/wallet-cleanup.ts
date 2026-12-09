@@ -1,4 +1,5 @@
 import { parseAccountId } from '@/core/accounts/domain'
+import { deleteNearAccessKeysForAccount } from '@/core/chains/near/access-keys'
 import { parseKeyDomainId } from '@/core/keyring/domain'
 import { backgroundZcashWalletRuntime } from './zcash-wallet-runtime'
 import {
@@ -814,7 +815,8 @@ export class WalletCleanupCoordinator {
       clearActivityNotifications(scope),
       dappExecutionModeCoordinator.removeAccount(walletId, accountId),
       clearSwapApprovalContinuationsForAccount(walletId, accountId),
-      new ChromeEvmDAppPrivateTransferStore().clearForAccount(walletId, accountId)
+      new ChromeEvmDAppPrivateTransferStore().clearForAccount(walletId, accountId),
+      deleteNearAccessKeysForAccount(walletId, accountId)
     ])
   }
 
