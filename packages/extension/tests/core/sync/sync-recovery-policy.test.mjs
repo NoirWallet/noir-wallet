@@ -115,14 +115,18 @@ test('a routine scan waits for a block gap or a sustained lag and needs a usable
   )
 })
 
-test('passive retry delay is bounded and budgeted jobs do not resume at startup', () => {
+test('passive probes start at 30 seconds and back off to two minutes', () => {
   const schedule = {
     baseMinutes: WALLET_CONFIG.SYNC.BACKGROUND_POLL_MINUTES,
     maxMinutes: WALLET_CONFIG.SYNC.BACKGROUND_POLL_MAX_BACKOFF_MINUTES
   }
-  assert.equal(computePassiveSyncDelayMinutes({ ...schedule, failureCount: 0 }), 2)
-  assert.equal(computePassiveSyncDelayMinutes({ ...schedule, failureCount: 1 }), 4)
-  assert.equal(computePassiveSyncDelayMinutes({ ...schedule, failureCount: 8 }), 120)
+  assert.equal(computePassiveSyncDelayMinutes({ ...schedule, failureCount: 0 }), 0.5)
+  assert.equal(computePassiveSyncDelayMinutes({ ...schedule, failureCount: 1 }), 1)
+  assert.equal(computePassiveSyncDelayMinutes({ ...schedule, failureCount: 2 }), 2)
+  assert.equal(computePassiveSyncDelayMinutes({ ...schedule, failureCount: 8 }), 2)
+})
+
+test('budgeted jobs do not resume at startup', () => {
   assert.equal(
     shouldResumeInterruptedSync({
       now: 2_000,

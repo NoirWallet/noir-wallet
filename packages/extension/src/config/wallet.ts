@@ -96,8 +96,8 @@ export const WALLET_CONFIG = {
      *  advancing toward the live tip and refreshes transparent UTXOs. */
     SESSION_SETUP_REFRESH_EVERY_N_BATCHES: 20,
     /** Base interval for background chain-tip probes (minutes) */
-    BACKGROUND_POLL_MINUTES: 2,
-    BACKGROUND_POLL_MAX_BACKOFF_MINUTES: 120,
+    BACKGROUND_POLL_MINUTES: 0.5,
+    BACKGROUND_POLL_MAX_BACKOFF_MINUTES: 2,
     BACKGROUND_MIN_GAP_BLOCKS: 3,
     ROUTINE_MAX_LAG_MS: 5 * 60 * 1000,
     ROUTINE_TIP_CACHE_MS: 15_000,
@@ -115,8 +115,6 @@ export const WALLET_CONFIG = {
     INIT_READY_TIMEOUT_MS: 120_000,
     /** Delay before retrying sync when wallet init is not ready */
     INIT_RETRY_DELAY_MS: 5_000,
-    /** Mid-sync IDB persist interval in batches; 0 = persist only on abort/complete */
-    CHECKPOINT_PERSIST_BATCHES: 0,
     /** Refresh WASM fully_scanned_height for progress/checkpoint every N batches */
     SUMMARY_REFRESH_EVERY_N_BATCHES: 3,
     /** Max syncNextBatch attempts at chain tip while WASM pending balance remains */

@@ -630,16 +630,16 @@ test('transactions that start during async preflight prevent the scan', async ()
   }
 })
 
-test('a routine scan yields cooperatively and is reconsidered after the transaction', async () => {
+test('a routine scan yields cooperatively and leaves the next attempt to the periodic probe', async () => {
   const started = deferred()
   const checkpoint = deferred()
-  let reconsidered = 0
   let hardAborts = 0
-  let scheduled = 0
+  let scans = 0
   const scheduler = createPauseScheduler({
     signalSyncAbort: async () => hardAborts++,
     runtime: {
       syncBlocks: async (isAborted, _walletId, _accountId, options) => {
+        scans++
         assert.equal(options.routine, true)
         started.resolve(isAborted)
         await checkpoint.promise
@@ -647,20 +647,17 @@ test('a routine scan yields cooperatively and is reconsidered after the transact
       }
     }
   })
-  scheduler.onRoutineYielded = () => reconsidered++
-  scheduler.scheduleRun = () => scheduled++
-  const task = scheduler.runSyncForWallet('wallet', 'account', true, false, true)
+  assert.equal(scheduler.requestPassiveSync(), true)
   const isAborted = await started.promise
   assert.equal(isAborted(), false)
   scheduler.pauseForTx()
   assert.equal(isAborted(), true)
   assert.equal(hardAborts, 0)
-  assert.equal(reconsidered, 0)
   checkpoint.resolve()
-  assert.equal(await task, 'partial')
+  assert.equal(await scheduler.waitForActiveSyncIdle(500), true)
   scheduler.resumeAfterTx()
-  assert.equal(reconsidered, 1)
-  assert.equal(scheduled, 0)
+  await new Promise(resolve => setImmediate(resolve))
+  assert.equal(scans, 1)
 })
 
 test('a pause during balance refresh prevents later history I/O', async () => {

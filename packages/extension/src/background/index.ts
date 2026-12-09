@@ -2768,10 +2768,6 @@ chrome.runtime.onConnect.addListener(port => {
     .finally(() => port.disconnect())
 })
 
-syncScheduler.onRoutineYielded = () => {
-  void requestPeriodicBalanceSync().catch(() => {})
-}
-
 chrome.runtime.onConnect.addListener(port => {
   if (balanceStore.attach(port)) return
   if (port.name !== ASSET_PRICE_PORT) return
