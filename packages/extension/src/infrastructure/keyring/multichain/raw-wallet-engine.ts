@@ -663,7 +663,16 @@ export function parseRawEd25519Account(
 
 export function parseRawNearMlDsaAccessKey(value: unknown): RawNearMlDsaAccessKey {
   const record = readRecord(value, 'NearMlDsa65AccessKey')
-  assertExactKeys(record, ['chainId', 'publicKey', 'publicKeyHash'], [], 'NearMlDsa65AccessKey')
+  // The worker returns this parsed value, including scheme, to the next caller.
+  assertExactKeys(
+    record,
+    ['chainId', 'publicKey', 'publicKeyHash'],
+    ['scheme'],
+    'NearMlDsa65AccessKey'
+  )
+  if (record.scheme !== undefined && record.scheme !== 'ml-dsa-65') {
+    throw new Error('NearMlDsa65AccessKey.scheme is invalid')
+  }
   const chainId = readString(record.chainId, 'NearMlDsa65AccessKey.chainId', 64)
   if (chainId !== 'near:mainnet' && chainId !== 'near:testnet') {
     throw new Error('NearMlDsa65AccessKey.chainId is invalid')
