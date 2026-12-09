@@ -3,5 +3,5 @@ import { useOnboardingTranslation } from '@/popup/components/onboarding/useOnboa
 
 export function NearKeyUnsupportedHint({ className }: { readonly className?: string }) {
   const { t } = useOnboardingTranslation()
-  return <InlineError tone="muted" message={t('nearKeyUnsupported')} className={className} />
+  return <InlineError tone="warning" message={t('nearKeyUnsupported')} className={className} />
 }

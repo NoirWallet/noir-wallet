@@ -484,8 +484,8 @@ export const onboardingMessages = {
   ],
   nearBalanceUnavailable: ['Balance unavailable', '잔액을 사용할 수 없습니다', '餘額無法載入'],
   nearKeyUnsupported: [
-    'Add an Ed25519 key to use this feature.',
-    '이 기능을 쓰려면 Ed25519 키를 추가하세요.',
-    '新增 Ed25519 金鑰後才能使用此功能。'
+    'Add an Ed25519 key to use Shield.',
+    'Shield를 사용하려면 Ed25519 키를 추가하세요.',
+    '新增 Ed25519 金鑰以使用 Shield View。'
   ]
 } as const satisfies MessageCatalog
