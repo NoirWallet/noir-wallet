@@ -407,5 +407,78 @@ export const onboardingMessages = {
     'Failed to save wallet data. Please try again.',
     '지갑 데이터를 저장하지 못했습니다. 다시 시도하세요.',
     '無法儲存錢包資料，請再試一次。'
+  ],
+  nearAccountKindLabel: ['NEAR account', 'NEAR 계정', 'NEAR 帳戶'],
+  nearAccountKindNamed: [
+    'A readable name like alice.near',
+    'alice.near처럼 읽기 쉬운 이름',
+    '像 alice.near 這樣可讀的名稱'
+  ],
+  nearAccountKindImplicit: ['A 64-character address', '64자 주소', '64 個字元的地址'],
+  nearDiscoveryAccounts: ['NEAR accounts', 'NEAR 계정 목록', 'NEAR 帳戶清單'],
+  nearImplicitAccount: ['Implicit', '암시적', '隱式'],
+  nearAdded: ['Added', '추가됨', '已新增'],
+  nearKeyEd25519: ['Ed25519', 'Ed25519', 'Ed25519'],
+  nearKeyMlDsa65: ['ML-DSA-65', 'ML-DSA-65', 'ML-DSA-65'],
+  nearDiscoveryTruncated: [
+    'More than 32 accounts were found. Showing the first 32.',
+    '계정을 32개보다 많이 찾았습니다. 앞의 32개만 표시합니다.',
+    '找到超過 32 個帳戶，只顯示前 32 個。'
+  ],
+  nearDiscoveryEmptyMlDsa: [
+    'No NEAR account uses this key.',
+    '이 키를 쓰는 NEAR 계정이 없습니다.',
+    '沒有 NEAR 帳戶使用這把金鑰。'
+  ],
+  nearDiscoveryEmptyEd25519: [
+    'No named NEAR account was found.',
+    '이름 있는 NEAR 계정을 찾지 못했습니다.',
+    '找不到命名的 NEAR 帳戶。'
+  ],
+  nearCreateNamedAccount: ['Create Named account', '이름 있는 계정 만들기', '建立命名帳戶'],
+  nearUseImplicitAccount: ['Use implicit account', '암시적 계정 사용', '使用隱式帳戶'],
+  nearNameInvalid: [
+    'Use 2 to 32 lowercase letters or numbers. Hyphens and underscores must sit between characters.',
+    '소문자 또는 숫자 2자에서 32자를 사용하세요. 하이픈과 밑줄은 문자 사이에만 넣을 수 있습니다.',
+    '請使用 2 到 32 個小寫字母或數字。連字號和底線只能放在字元之間。'
+  ],
+  nearNameTaken: [
+    'That name is already taken.',
+    '이미 사용 중인 이름입니다.',
+    '這個名稱已被使用。'
+  ],
+  nearNameRejected: [
+    'NEAR rejected this name.',
+    'NEAR가 이 이름을 거부했습니다.',
+    'NEAR 拒絕了這個名稱。'
+  ],
+  nearNameUnavailable: [
+    'Account service is unavailable.',
+    '계정 서비스를 사용할 수 없습니다.',
+    '帳戶服務無法使用。'
+  ],
+  nearConfirmTimeout: [
+    'Confirmation on NEAR timed out.',
+    'NEAR 확인 시간이 초과되었습니다.',
+    'NEAR 確認已逾時。'
+  ],
+  nearCreateAccount: ['Create account', '계정 만들기', '建立帳戶'],
+  nearCreatingAccount: ['Creating account', '계정을 만드는 중', '正在建立帳戶'],
+  nearConfirmingAccount: ['Confirming on NEAR', 'NEAR에서 확인 중', '正在 NEAR 上確認'],
+  nearUseImplicitInstead: [
+    'Use an implicit account instead',
+    '대신 암시적 계정을 사용',
+    '改用隱式帳戶'
+  ],
+  nearCheckingAvailability: [
+    'Checking availability',
+    '사용 가능 여부를 확인하는 중',
+    '正在檢查名稱是否可用'
+  ],
+  nearBalanceUnavailable: ['Balance unavailable', '잔액을 사용할 수 없습니다', '餘額無法載入'],
+  nearKeyUnsupported: [
+    'Add an Ed25519 key to use this feature.',
+    '이 기능을 쓰려면 Ed25519 키를 추가하세요.',
+    '新增 Ed25519 金鑰後才能使用此功能。'
   ]
 } as const satisfies MessageCatalog
