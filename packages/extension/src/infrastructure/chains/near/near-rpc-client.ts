@@ -13,6 +13,7 @@ import {
   isNearAccessKeyMissingResult,
   isRecord,
   parseNearAccountSnapshot,
+  parseNearAccessKeyFeeConfig,
   parseNearAccessKeyList,
   parseNearAccessKeySnapshot,
   parseNearFinalBlock,
@@ -36,6 +37,7 @@ import {
 export {
   NEAR_RPC_ERROR_CODES,
   NearRpcError,
+  type NearAccessKeyFeeConfig,
   type NearAccessKeyPermission,
   type NearAccessKeyListSnapshot,
   type NearAccessKeySnapshot,
@@ -370,26 +372,31 @@ export function createNearRpcClient(
     return parseNearFungibleTokenRegistration(result)
   }
 
+  const listAccessKeys: NearReadRpc['listAccessKeys'] = async (accountIdValue, signal) => {
+    const accountId = readNearAccountId(accountIdValue, 'NEAR account ID')
+    return parseNearAccessKeyList(
+      await request(
+        'query',
+        Object.freeze({
+          request_type: 'view_access_key_list',
+          finality: 'final',
+          account_id: accountId
+        }),
+        signal
+      ),
+      accountId
+    )
+  }
+
   const readListedAccessKey = async (
     accountId: string,
     publicKey: string,
     publicKeyHash: string,
     signal?: AbortSignal
   ) => {
-    let listed: ReturnType<typeof parseNearAccessKeyList>
+    let listed: Awaited<ReturnType<typeof listAccessKeys>>
     try {
-      listed = parseNearAccessKeyList(
-        await request(
-          'query',
-          Object.freeze({
-            request_type: 'view_access_key_list',
-            finality: 'final',
-            account_id: accountId
-          }),
-          signal
-        ),
-        accountId
-      )
+      listed = await listAccessKeys(accountId, signal)
     } catch (error) {
       if (error instanceof NearRpcError && error.code === 'account-not-found') return null
       throw error
@@ -441,6 +448,7 @@ export function createNearRpcClient(
       readAccount(accountId, 'final', signal),
     getTransferRecipientAccount: (accountId: string, signal?: AbortSignal) =>
       readAccount(accountId, 'optimistic', signal),
+    listAccessKeys,
     getAccessKey: async (accountIdValue: string, publicKeyValue: string, signal?: AbortSignal) => {
       const accountId = readNearAccountId(accountIdValue, 'NEAR account ID')
       let publicKey: ReturnType<typeof parseNearAnyPublicKey>
@@ -483,6 +491,11 @@ export function createNearRpcClient(
     },
     getNativeTransferCostConfig: async (signal?: AbortSignal) =>
       parseNearNativeTransferCostConfig(
+        await request('EXPERIMENTAL_protocol_config', Object.freeze({ finality: 'final' }), signal),
+        expectedNetwork.network
+      ),
+    getAccessKeyFeeConfig: async (signal?: AbortSignal) =>
+      parseNearAccessKeyFeeConfig(
         await request('EXPERIMENTAL_protocol_config', Object.freeze({ finality: 'final' }), signal),
         expectedNetwork.network
       ),

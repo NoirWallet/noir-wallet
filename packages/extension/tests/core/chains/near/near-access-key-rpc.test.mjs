@@ -8,6 +8,7 @@ import {
   NEAR_ML_DSA_65_PUBLIC_KEY_BYTES
 } from '../../../../src/core/chains/near/index.ts'
 import { observeNearAccountAccess } from '../../../../src/background/near/near-account-access-observation.ts'
+import { nearChainAccessKeysFromList } from '../../../../src/infrastructure/chains/near/access-keys/chain-snapshot.ts'
 import { parseNearAccessKeyList } from '../../../../src/infrastructure/chains/near/near-rpc-codecs.ts'
 import {
   createNearRpcClient,
@@ -193,5 +194,51 @@ describe('NEAR access key RPC', () => {
         ),
       error => error instanceof NearRpcError && error.code === 'invalid-response'
     )
+  })
+
+  it('lists access keys and keeps a hash-only key as a hash', async () => {
+    const secp256k1Key = `secp256k1:${base58.encode(new Uint8Array(64).fill(4))}`
+    const state = harness(body =>
+      jsonResult(body, {
+        block_hash: blockHash,
+        block_height: 9,
+        keys: [
+          {
+            public_key: jimmygu2Hash,
+            access_key: { nonce: 1, permission: 'FullAccess' }
+          },
+          {
+            public_key: ed25519Key,
+            access_key: { nonce: 2, permission: 'FullAccess' }
+          },
+          {
+            public_key: secp256k1Key,
+            access_key: {
+              nonce: 3,
+              permission: {
+                FunctionCall: {
+                  allowance: null,
+                  method_names: ['set'],
+                  receiver_id: 'app.near'
+                }
+              }
+            }
+          }
+        ]
+      })
+    )
+
+    const listed = await state.client.listAccessKeys('alice.near')
+    assert.deepEqual(
+      listed.keys.map(key => key.publicKey),
+      [jimmygu2Hash, ed25519Key, secp256k1Key]
+    )
+    assert.deepEqual(nearChainAccessKeysFromList(listed), [
+      { publicKey: jimmygu2Hash, permission: 'full-access' },
+      { publicKey: ed25519Key, permission: 'full-access' },
+      { publicKey: secp256k1Key, permission: 'function-call' }
+    ])
+    assert.equal(state.calls[0].params.request_type, 'view_access_key_list')
+    assert.equal(state.calls[0].params.account_id, 'alice.near')
   })
 })

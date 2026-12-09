@@ -98,6 +98,14 @@ export interface NearNativeTransferCostConfig {
   readonly functionCallPerByte: NearGasCostComponents
 }
 
+export interface NearAccessKeyFeeConfig {
+  readonly chainId: string
+  readonly minGasPurchasePriceRaw: string
+  readonly actionReceiptCreation: NearGasCostComponents
+  readonly addFullAccessKey: NearGasCostComponents
+  readonly deleteKey: NearGasCostComponents
+}
+
 export interface NearFungibleTokenBalanceSnapshot {
   readonly contractId: string
   readonly accountId: string
@@ -132,11 +140,16 @@ export interface NearReadRpc {
     publicKey: string,
     signal?: AbortSignal
   ) => Promise<NearAccessKeySnapshot | null>
+  readonly listAccessKeys: (
+    accountId: string,
+    signal?: AbortSignal
+  ) => Promise<NearAccessKeyListSnapshot>
   readonly getFinalBlock: (signal?: AbortSignal) => Promise<NearFinalBlockSnapshot>
   readonly getGasPrice: (signal?: AbortSignal) => Promise<string>
   readonly getNativeTransferCostConfig: (
     signal?: AbortSignal
   ) => Promise<NearNativeTransferCostConfig>
+  readonly getAccessKeyFeeConfig: (signal?: AbortSignal) => Promise<NearAccessKeyFeeConfig>
   readonly getTransactionStatus: (
     transactionHash: string,
     signerId: string,

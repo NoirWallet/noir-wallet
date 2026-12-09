@@ -68,10 +68,12 @@ export {
   NEAR_ML_DSA_65_EXTRA_EXECUTION_GAS,
   NEAR_SIMPLE_FUNCTION_EXECUTION_GAS,
   nearExpectedNetworkFeeYocto,
+  nearSelfActionNetworkFeeYocto,
   type NearExpectedFeeAction,
   type NearExpectedFeeCosts,
   type NearExpectedNetworkFeeInput,
-  type NearProtocolGasCost
+  type NearProtocolGasCost,
+  type NearSelfActionNetworkFee
 } from './near-network-fee'
 export {
   nearAccountStorageReserveYocto,

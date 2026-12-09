@@ -13,6 +13,7 @@ import {
   type NearAccessKeySnapshot,
   type NearFinalBlockSnapshot,
   type NearFungibleTokenBalanceSnapshot,
+  type NearAccessKeyFeeConfig,
   type NearGasCostComponents,
   type NearNativeTransferCostConfig
 } from './near-rpc-types'
@@ -341,6 +342,40 @@ export function parseNearNativeTransferCostConfig(
       actionCreationConfig.function_call_cost_per_byte,
       'NEAR function call cost per byte'
     )
+  })
+}
+
+export function parseNearAccessKeyFeeConfig(
+  value: unknown,
+  expectedChainId: string
+): NearAccessKeyFeeConfig {
+  if (
+    !isRecord(value) ||
+    typeof value.chain_id !== 'string' ||
+    !isRecord(value.runtime_config) ||
+    !isRecord(value.runtime_config.transaction_costs) ||
+    !isRecord(value.runtime_config.transaction_costs.action_creation_config)
+  ) {
+    throw invalid('NEAR protocol configuration response')
+  }
+  if (value.chain_id !== expectedChainId) {
+    throw new NearRpcError('chain-mismatch', 'NEAR RPC endpoint returned the wrong chain')
+  }
+  const transactionCosts = value.runtime_config.transaction_costs
+  const actionCreationConfig = transactionCosts.action_creation_config
+  if (!isRecord(actionCreationConfig)) throw invalid('NEAR action creation configuration')
+  return Object.freeze({
+    chainId: expectedChainId,
+    minGasPurchasePriceRaw: readU128(
+      value.runtime_config.min_gas_purchase_price,
+      'NEAR minimum gas purchase price'
+    ),
+    actionReceiptCreation: parseGasCostComponents(
+      transactionCosts.action_receipt_creation_config,
+      'NEAR action receipt creation cost'
+    ),
+    addFullAccessKey: parseFullAccessKeyCost(actionCreationConfig.add_key_cost),
+    deleteKey: parseGasCostComponents(actionCreationConfig.delete_key_cost, 'NEAR delete key cost')
   })
 }
 
