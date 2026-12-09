@@ -59,7 +59,7 @@ function namedDiscovery() {
   }
 }
 
-function fixture(discover) {
+function fixture(discover, options = {}) {
   const credentialRepository = new InMemoryCredentialRepository()
   const storageRepository = new MemoryStorage()
   let clock = 1_700_000_000_000
@@ -67,7 +67,8 @@ function fixture(discover) {
     credentialRepository,
     storageRepository,
     now: () => ++clock,
-    discoverNearAccounts: discover
+    discoverNearAccounts: discover,
+    ...options
   })
   coordinator.derive = async () => ({
     vault: VAULT,
@@ -198,4 +199,56 @@ test('reimporting an implicit NEAR private key upgrades it without changing the 
   assert.equal(second.keyDomainId, first.keyDomainId)
   assert.equal(second.accountId, first.accountId)
   assert.equal(nearBinding(await state.snapshot()).signerId, NAMED)
+})
+
+test('a pinned implicit NEAR account stays implicit and does not call FastNEAR again', async () => {
+  let calls = 0
+  let fail = true
+  const state = fixture(
+    async () => {
+      calls += 1
+      if (fail) throw new Error('NEAR account discovery failed with HTTP 503')
+      return {
+        implicitAccountId: IMPLICIT,
+        primaryAccountId: 'other.near',
+        accountIds: ['other.near', IMPLICIT]
+      }
+    },
+    {
+      readNearIdentityPin: async () => ({ address: IMPLICIT, implicitAddress: IMPLICIT })
+    }
+  )
+  await state.coordinator.provision(state.input)
+  assert.equal(nearBinding(await state.snapshot()).signerId, IMPLICIT)
+  fail = false
+  calls = 0
+  const kept = await state.coordinator.reconcileImplicitNearAccounts('mainnet')
+  assert.equal(calls, 0)
+  assert.equal(kept.status, 'unchanged')
+  assert.equal(nearBinding(await state.snapshot()).signerId, IMPLICIT)
+})
+
+test('reconcile uses the pinned NEAR account instead of the discovered named account', async () => {
+  let calls = 0
+  const state = fixture(
+    async () => {
+      calls += 1
+      return namedDiscovery()
+    },
+    {
+      readNearIdentityPin: async () => ({ address: 'kept.near', implicitAddress: IMPLICIT })
+    }
+  )
+  await state.coordinator.provision(state.input)
+  assert.equal(nearBinding(await state.snapshot()).signerId, NAMED)
+  calls = 0
+  const pinned = await state.coordinator.reconcileImplicitNearAccounts('mainnet')
+  assert.equal(calls, 0)
+  assert.equal(pinned.status, 'synchronized')
+  assert.equal(pinned.upgradedAccounts, 1)
+  assert.equal(nearBinding(await state.snapshot()).signerId, 'kept.near')
+  const second = await state.coordinator.reconcileImplicitNearAccounts('mainnet')
+  assert.equal(calls, 0)
+  assert.equal(second.status, 'unchanged')
+  assert.equal(nearBinding(await state.snapshot()).signerId, 'kept.near')
 })

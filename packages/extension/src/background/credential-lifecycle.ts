@@ -80,7 +80,11 @@ import {
   resolvePersistedNetworkChainEndpointSettings
 } from '@/lib/wallet-settings-storage'
 import { NetworkAccountMetadataCoordinator } from '@/infrastructure/keyring/network-account-metadata-coordinator'
-import type { NetworkAccountMetadataInput } from '@/infrastructure/keyring/network-account-metadata-coordinator'
+import type {
+  NearIdentityChange,
+  NetworkAccountMetadataInput
+} from '@/infrastructure/keyring/network-account-metadata-coordinator'
+import { createExtensionNearIdentityPinStore } from './near/near-identity-pin'
 import type { KeyringCommandBinding, KeyringCommandPayload } from '@/core/keyring/ports'
 import { BackgroundMultichainTransport } from '@/infrastructure/keyring/multichain/background-transport'
 import { parseRawExportedPrivateKey } from '@/infrastructure/keyring/multichain/raw-wallet-engine'
@@ -209,9 +213,12 @@ function resolveChainProfile(snapshot: StorageV2Snapshot): RetainedV1MigrationCh
 export class CredentialLifecycleCoordinator {
   private readonly credentialRepository = new IndexedDbCredentialRepository()
   private readonly storageRepository = new IndexedDbStorageV2Repository()
+  private readonly nearIdentityPins = createExtensionNearIdentityPinStore()
   private readonly networkAccountMetadata = new NetworkAccountMetadataCoordinator({
     credentialRepository: this.credentialRepository,
-    storageRepository: this.storageRepository
+    storageRepository: this.storageRepository,
+    readNearIdentityPin: scope => this.nearIdentityPins.read({ network: 'mainnet', ...scope }),
+    onNearIdentityChanged: change => this.publishNearIdentityChange(change)
   })
   private readonly compatibilityWorker = new OffscreenCompatibilityWorkerPort()
   private readonly keystoneVerifier = new OffscreenKeystoneZcashVerificationPort()
@@ -264,7 +271,9 @@ export class CredentialLifecycleCoordinator {
   })
   private readonly privateKeyProvisioning = new PrivateKeyProvisioningCoordinator({
     credentialRepository: this.credentialRepository,
-    storageRepository: this.storageRepository
+    storageRepository: this.storageRepository,
+    readNearIdentityPin: scope => this.nearIdentityPins.read({ network: 'mainnet', ...scope }),
+    onNearIdentityChanged: change => this.publishNearIdentityChange(change)
   })
   private synchronizationQueue: Promise<void> = Promise.resolve()
 
@@ -332,6 +341,22 @@ export class CredentialLifecycleCoordinator {
       () => undefined
     )
     return operation
+  }
+
+  async readNearChainIdsByAccount(): Promise<ReadonlyMap<string, readonly string[]>> {
+    const pointer = await this.storageRepository.getActivePointer()
+    if (!pointer) return new Map()
+    const snapshot = await this.storageRepository.getSnapshot(pointer.generationId)
+    if (!snapshot) return new Map()
+    const chains = new Map<string, string[]>()
+    for (const chainAccount of snapshot.chainAccounts) {
+      if (!chainAccount.scope.chainId.startsWith('near:')) continue
+      const key = `${chainAccount.scope.keyDomainId}:${chainAccount.scope.accountId}`
+      const current = chains.get(key)
+      if (current) current.push(chainAccount.scope.chainId)
+      else chains.set(key, [chainAccount.scope.chainId])
+    }
+    return chains
   }
 
   synchronizeNetworkAccountMetadata(values: readonly NetworkAccountMetadataInput[]) {
@@ -431,6 +456,12 @@ export class CredentialLifecycleCoordinator {
       () => undefined
     )
     return operation
+  }
+
+  private publishNearIdentityChange(change: NearIdentityChange): Promise<void> {
+    return import('./near/near-identity-change').then(({ publishNearIdentityChange }) =>
+      publishNearIdentityChange(change)
+    )
   }
 
   reconcileImportedNearAccounts(network: Network) {

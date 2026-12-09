@@ -435,7 +435,12 @@ import {
   NEAR_CHAIN_FEATURE_FLAG,
   SOLANA_CHAIN_FEATURE_FLAG
 } from '@/config/multichain-feature-flags'
-import { deriveSoftwareEd25519NetworkMetadata } from './software-ed25519-metadata'
+import { getNearNetworkConfig } from '@/config/networks'
+import { createExtensionNearIdentityPinStore } from './near/near-identity-pin'
+import {
+  deriveSoftwareEd25519NetworkMetadata,
+  softwareNearAccountPresence
+} from './software-ed25519-metadata'
 import { connectionHasEvmAuthorization, dappManager } from '@/core/dapp/dapp-manager'
 import {
   DAppExecutionModeConfirmationRequiredError,
@@ -2122,6 +2127,12 @@ async function prepareSoftwareWalletNetworkMetadata(target: Network): Promise<vo
   const wallets = useWalletStore
     .getState()
     .wallets.filter(wallet => !isZcashHardwareKeySource(wallet.keySource))
+  const nearChainId = getNearNetworkConfig(target).chainId
+  const nearChainsByAccount = nearBetaEnabled
+    ? await credentialLifecycle.readNearChainIdsByAccount()
+    : new Map<string, readonly string[]>()
+  const nearIdentityPins =
+    nearBetaEnabled && target === 'mainnet' ? createExtensionNearIdentityPinStore() : null
   const metadata: NetworkAccountMetadataInput[] = []
 
   for (const wallet of wallets) {
@@ -2145,12 +2156,25 @@ async function prepareSoftwareWalletNetworkMetadata(target: Network): Promise<vo
           addressIndex: 0
         }
       )
+      const nearPresence = softwareNearAccountPresence(
+        nearChainsByAccount.get(`${wallet.id}:${account.id}`) ?? [],
+        nearChainId
+      )
+      const nearIdentityPin = nearIdentityPins
+        ? await nearIdentityPins.read({
+            network: 'mainnet',
+            walletId: wallet.id,
+            accountId: account.id
+          })
+        : null
       const ed25519 = await deriveSoftwareEd25519NetworkMetadata({
         keyDomainId: wallet.id,
         accountIndex: account.derivationIndex,
         network: target,
         solanaEnabled: solanaBetaEnabled,
-        nearEnabled: nearBetaEnabled
+        nearEnabled: nearBetaEnabled && (nearPresence !== 'current' || nearIdentityPin !== null),
+        nearAccountPresence: nearPresence,
+        nearIdentityPin
       })
       metadata.push({
         keyDomainId: parseKeyDomainId(wallet.id),

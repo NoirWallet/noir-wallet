@@ -134,6 +134,31 @@ export function nearImportPreviewAddress(
   return discovered.primaryAccountId
 }
 
+export function applyPinnedNearIdentity<
+  T extends { readonly address: string; readonly implicitAddress?: string }
+>(
+  account: T,
+  pin: { readonly address: string; readonly implicitAddress: string | null }
+): T & {
+  readonly address: string
+  readonly implicitAddress: string
+  readonly accountIds: readonly string[]
+  readonly namedAccountDiscovery: 'resolved'
+} {
+  const implicitAddress = [account.address, account.implicitAddress, pin.implicitAddress].find(
+    (value): value is string => typeof value === 'string' && /^[0-9a-f]{64}$/.test(value)
+  )
+  if (implicitAddress === undefined) throw new Error('NEAR implicit account is invalid')
+  const address = parseNearAccountId(pin.address, 'NEAR identity')
+  return Object.freeze({
+    ...account,
+    address,
+    implicitAddress: parseNearAccountId(implicitAddress, 'NEAR implicit account'),
+    accountIds: Object.freeze(address === implicitAddress ? [address] : [address, implicitAddress]),
+    namedAccountDiscovery: 'resolved'
+  })
+}
+
 /**
  * Applies a completed lookup to a derived implicit NEAR account.
  * `namedAccountDiscovery: "unavailable"` means the lookup failed and an existing
