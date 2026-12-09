@@ -20,6 +20,7 @@ import {
   parseNearPublicKey
 } from '@/core/chains/near'
 import {
+  applyPinnedNearIdentity,
   createConfiguredNearRpcClient,
   discoverNearAccounts,
   type NearAccountDiscoveryResult
@@ -115,6 +116,14 @@ export interface PrivateKeyProvisioningCoordinatorOptions {
   readonly discoverNearAccounts?: (
     input: ImportedNearAccountDiscoveryInput
   ) => Promise<NearAccountDiscoveryResult>
+  readonly readNearIdentityPin?: (scope: {
+    readonly walletId: string
+    readonly accountId: string
+  }) => Promise<{ readonly address: string; readonly implicitAddress: string | null } | null>
+  readonly onNearIdentityChanged?: (change: {
+    readonly keyDomainId: string
+    readonly accountId: string
+  }) => Promise<void>
 }
 
 export interface ReconcileImportedNearAccountsResult {
@@ -275,10 +284,38 @@ function withDiscoveredNearAccounts(
 
 interface NearIdentityUpgrade {
   readonly chainAccountId: StorageV2Snapshot['chainAccounts'][number]['id']
+  readonly keyDomainId: string
+  readonly accountId: string
+  readonly previousIdentity: string
   readonly primaryAccountId: string
   readonly accountIds: readonly string[]
   readonly suffix: string
   readonly chainId: string
+}
+
+function pinnedNearUpgrade(
+  chainAccount: StorageV2Snapshot['chainAccounts'][number],
+  keyDomainId: string,
+  chainId: string,
+  pin: { readonly address: string; readonly implicitAddress: string | null }
+): NearIdentityUpgrade | null {
+  if (chainAccount.identity.kind !== 'account-identifier') return null
+  const current = chainAccount.identity.value
+  const implicitSource = /^[0-9a-f]{64}$/.test(current) ? current : pin.implicitAddress
+  const pinned =
+    implicitSource === null ? null : applyPinnedNearIdentity({ address: implicitSource }, pin)
+  const address = pinned?.address ?? parseNearAccountId(pin.address, 'NEAR identity')
+  if (current === address) return null
+  return Object.freeze({
+    chainAccountId: chainAccount.id,
+    keyDomainId,
+    accountId: chainAccount.scope.accountId,
+    previousIdentity: current,
+    primaryAccountId: address,
+    accountIds: pinned?.accountIds ?? Object.freeze([address]),
+    suffix: privateKeyIdentitySuffix(keyDomainId),
+    chainId
+  })
 }
 
 function rawBitcoinAddressType(addressType: BitcoinSupportedAddressType) {
@@ -1001,6 +1038,7 @@ export class PrivateKeyProvisioningCoordinator {
       }
       const committed = await this.commitNearUpgrades(source, pointer.generationId, upgrades)
       if (committed === 'committed') {
+        await this.emitNearIdentityChanges(upgrades)
         return Object.freeze({ status: 'synchronized', upgradedAccounts: upgrades.length })
       }
       if (committed === 'retry') continue
@@ -1023,6 +1061,17 @@ export class PrivateKeyProvisioningCoordinator {
         item => item.scope.keyDomainId === keyDomain.id && item.scope.chainId === nearChainId
       )
       if (!chainAccount || chainAccount.identity.kind !== 'account-identifier') continue
+      if (network === 'mainnet' && this.options.readNearIdentityPin) {
+        const pin = await this.options.readNearIdentityPin({
+          walletId: keyDomain.id,
+          accountId: chainAccount.scope.accountId
+        })
+        if (pin) {
+          const pinnedUpgrade = pinnedNearUpgrade(chainAccount, keyDomain.id, nearChainId, pin)
+          if (pinnedUpgrade) upgrades.push(pinnedUpgrade)
+          continue
+        }
+      }
       if (!/^[0-9a-f]{64}$/.test(chainAccount.identity.value)) continue
       let publicKey: string
       try {
@@ -1055,6 +1104,9 @@ export class PrivateKeyProvisioningCoordinator {
       }
       upgrades.push({
         chainAccountId: chainAccount.id,
+        keyDomainId: keyDomain.id,
+        accountId: chainAccount.scope.accountId,
+        previousIdentity: chainAccount.identity.value,
         primaryAccountId: parseNearAccountId(discovered.primaryAccountId),
         accountIds: discovered.accountIds.map(accountId => parseNearAccountId(accountId)),
         suffix: privateKeyIdentitySuffix(keyDomain.id),
@@ -1190,5 +1242,18 @@ export class PrivateKeyProvisioningCoordinator {
       keyDomainId,
       accountId: account.id
     })
+  }
+
+  private async emitNearIdentityChanges(upgrades: readonly NearIdentityUpgrade[]): Promise<void> {
+    const notify = this.options.onNearIdentityChanged
+    if (!notify) return
+    const seen = new Set<string>()
+    for (const upgrade of upgrades) {
+      if (upgrade.previousIdentity === upgrade.primaryAccountId) continue
+      const key = `${upgrade.keyDomainId}:${upgrade.accountId}`
+      if (seen.has(key)) continue
+      seen.add(key)
+      await notify({ keyDomainId: upgrade.keyDomainId, accountId: upgrade.accountId })
+    }
   }
 }

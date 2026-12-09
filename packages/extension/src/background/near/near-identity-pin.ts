@@ -58,6 +58,18 @@ export function createNearIdentityPin(input: {
   })
 }
 
+export function createExtensionNearIdentityPinStore(): NearIdentityPinStore {
+  return createNearIdentityPinStore({
+    async get(key) {
+      const stored = await chrome.storage.local.get(key)
+      return Object.prototype.hasOwnProperty.call(stored, key) ? stored[key] : undefined
+    },
+    async set(key, value) {
+      await chrome.storage.local.set({ [key]: value })
+    }
+  })
+}
+
 export function createNearIdentityPinStore(
   storage: NearIdentityPinStorage,
   lock: <T>(operation: () => Promise<T>) => Promise<T> = withMetadataLock

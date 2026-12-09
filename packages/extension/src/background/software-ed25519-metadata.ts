@@ -10,8 +10,10 @@ import type { Network } from '@/types'
 import type { DerivedEd25519NetworkAccount } from '@/infrastructure/keyring/network-account-metadata-coordinator'
 import {
   applyNearNamedAccountDiscovery,
+  applyPinnedNearIdentity,
   createConfiguredNearRpcClient,
   discoverNearAccounts,
+  type DiscoverNearAccountsInput,
   type NearAccountDiscoveryResult
 } from '@/infrastructure/chains/near'
 import { BackgroundMultichainTransport } from '@/infrastructure/keyring/multichain/background-transport'
@@ -36,6 +38,69 @@ export interface DeriveSoftwareEd25519MetadataInput {
   readonly network: Network
   readonly solanaEnabled: boolean
   readonly nearEnabled: boolean
+  readonly nearAccountPresence?: SoftwareNearAccountPresence
+  readonly nearIdentityPin?: PinnedNearIdentity | null
+}
+
+export type SoftwareNearAccountPresence = 'new' | 'current' | 'other-network'
+
+export interface PinnedNearIdentity {
+  readonly address: string
+  readonly implicitAddress: string | null
+}
+
+export function softwareNearAccountPresence(
+  nearChainIds: readonly string[],
+  targetChainId: string
+): SoftwareNearAccountPresence {
+  if (nearChainIds.includes(targetChainId)) return 'current'
+  if (nearChainIds.length > 0) return 'other-network'
+  return 'new'
+}
+
+export async function resolveSoftwareNearAccount(input: {
+  readonly network: Network
+  readonly chainId: string
+  readonly presence: SoftwareNearAccountPresence
+  readonly derived: DerivedEd25519NetworkAccount
+  readonly pin: PinnedNearIdentity | null
+  readonly keyDomainId?: string
+  readonly fetchImpl?: typeof fetch
+  readonly rpc?: DiscoverNearAccountsInput['rpc']
+}): Promise<DerivedEd25519NetworkAccount | undefined> {
+  if (input.network === 'mainnet' && input.pin) {
+    return applyPinnedNearIdentity(input.derived, input.pin)
+  }
+  if (input.presence === 'current') return undefined
+  if (input.presence === 'other-network') {
+    return Object.freeze({
+      ...input.derived,
+      implicitAddress: input.derived.address,
+      accountIds: Object.freeze([input.derived.address]),
+      namedAccountDiscovery: 'unavailable'
+    })
+  }
+  let discovered: NearAccountDiscoveryResult | null = null
+  try {
+    discovered = await discoverNearAccounts({
+      network: input.network,
+      publicKey: input.derived.publicKey,
+      rpc:
+        input.rpc ??
+        createConfiguredNearRpcClient({
+          chainId: input.chainId,
+          rpcUrl: getNearNetworkConfig(input.network).rpcUrl
+        }),
+      ...(input.fetchImpl === undefined ? {} : { fetchImpl: input.fetchImpl })
+    })
+  } catch (error) {
+    const prefix =
+      input.keyDomainId === undefined
+        ? ''
+        : `${formatWalletLogPrefix('Wallet', input.keyDomainId)} `
+    console.warn(`${prefix}NEAR named account discovery failed; using the implicit account`, error)
+  }
+  return applyNearNamedAccountDiscovery(input.derived, discovered)
 }
 
 function toMetadata(
@@ -184,25 +249,14 @@ export async function deriveSoftwareEd25519NetworkMetadata(
     await commandClient.destroy()
   }
   if (near) {
-    let discovered: NearAccountDiscoveryResult | null = null
-    try {
-      discovered = await discoverNearAccounts({
-        network: input.network,
-        publicKey: near.publicKey,
-        rpc: createConfiguredNearRpcClient({
-          chainId: near.chainId,
-          rpcUrl: getNearNetworkConfig(input.network).rpcUrl
-        })
-      })
-    } catch (error) {
-      console.warn(
-        `${formatWalletLogPrefix('Wallet', input.keyDomainId)} NEAR named account discovery failed; using the implicit account`,
-        error
-      )
-    }
-    // A failed lookup keeps the implicit account and marks discovery unavailable
-    // so a previously verified named account is not replaced.
-    near = applyNearNamedAccountDiscovery(near, discovered)
+    near = await resolveSoftwareNearAccount({
+      network: input.network,
+      chainId: near.chainId,
+      presence: input.nearAccountPresence ?? 'new',
+      derived: near,
+      pin: input.nearIdentityPin ?? null,
+      keyDomainId: input.keyDomainId
+    })
   }
   return Object.freeze({
     ...(solana === undefined ? {} : { solana }),

@@ -19,6 +19,7 @@ export {
 export { readNearPortfolioSource, type ReadNearPortfolioSourceInput } from './near-portfolio-source'
 export {
   applyNearNamedAccountDiscovery,
+  applyPinnedNearIdentity,
   discoverNearAccounts,
   nearImportPreviewAddress,
   type DiscoverNearAccountsInput,
