@@ -45,6 +45,14 @@ export class EvmRpcError extends Error {
   }
 }
 
+export class EvmSequentialSimulationRevertedError extends Error {
+  readonly name = 'EvmSequentialSimulationRevertedError'
+
+  constructor() {
+    super('The approval or Swap transaction reverted during simulation.')
+  }
+}
+
 export interface EvmRpcClientConfig {
   readonly chainId: string
   readonly rpcUrl: string
@@ -287,11 +295,24 @@ function rpcCall(call: EvmDAppRpcCall): Readonly<Record<string, string>> {
   })
 }
 
-function readSuccessfulSimulation(result: unknown): { block: bigint; gas: bigint } | null {
+function readSuccessfulSimulation(
+  result: unknown,
+  rejectRevert: boolean
+): { block: bigint; gas: bigint } | null {
   if (!Array.isArray(result) || result.length !== 1 || !isRecord(result[0])) return null
   const { number, calls } = result[0]
   if (!Array.isArray(calls) || calls.length !== 2) return null
   const [preceding, transaction] = calls
+  if (
+    rejectRevert &&
+    isRecord(preceding) &&
+    isRecord(transaction) &&
+    (preceding.status === '0x0' ||
+      (preceding.status === '0x1' &&
+        (preceding.returnData === `0x${'0'.repeat(64)}` || transaction.status === '0x0')))
+  ) {
+    throw new EvmSequentialSimulationRevertedError()
+  }
   if (
     !isRecord(preceding) ||
     preceding.status !== '0x1' ||
@@ -600,9 +621,19 @@ export function createEvmRpcClient(
               block
             ],
             signal
-          )
+          ),
+          gas === undefined
         )
-      const simulation = await simulate('latest')
+      const simulation = await simulate('latest').catch(error => {
+        if (
+          error instanceof EvmRpcError &&
+          error.code === 'rpc-error' &&
+          (error.rpcCode === 3 || /^execution reverted\b/i.test(error.rpcMessage ?? ''))
+        ) {
+          throw new EvmSequentialSimulationRevertedError()
+        }
+        throw error
+      })
       if (!simulation) return null
       const parent = toRpcQuantity(simulation.block - 1n)
       const postingGas =

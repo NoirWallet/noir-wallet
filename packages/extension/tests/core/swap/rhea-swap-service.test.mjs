@@ -15,6 +15,10 @@ import { parseTrustedExtensionRuntimeMessage } from '../../../src/lib/runtime-me
 import { readRheaDestinationHash } from '../../../src/core/services/rhea-swap/rhea-order-status.ts'
 import { parseRheaSwapReviewView } from '../../../src/core/services/rhea-swap/rhea-swap-runtime.ts'
 import {
+  EvmRpcError,
+  EvmSequentialSimulationRevertedError
+} from '../../../src/infrastructure/chains/evm/evm-rpc-client.ts'
+import {
   MemoryRheaSwapQuoteSessionStore,
   RheaSwapService
 } from '../../../src/background/rhea-swap-service.ts'
@@ -80,16 +84,16 @@ test('uses the 1Click route and refund owner for all basic confidential quotes a
     oneClickDirectApiUrl: 'https://example.test/1click',
     rheaSwapApiUrl: 'https://example.test'
   }
-  const fees = [{ recipient: 'noir_swap.near', fee: 2 }]
   const originalFetch = globalThis.fetch
   let referral
   let destination = usdc
-  let repeatFeeInBaseline = false
-  let repeatFeeInBuild = false
+  let feeChangedInBuild = false
+  let expectedToken = 'send-jwt'
   let shieldRefundAddress
   let wrongBuildRefund = false
   globalThis.fetch = async (url, init) => {
     expect(url).toBe('https://api.rhea.finance/proxy/1click/quote')
+    expect(new Headers(init.headers).get('Authentication')).toBe(`Bearer ${expectedToken}`)
     const body = JSON.parse(init.body)
     expect(body).toMatchObject({
       referral,
@@ -111,26 +115,19 @@ test('uses the 1Click route and refund owner for all basic confidential quotes a
         userChainFamily: 'evm'
       })
     }
-    if (referral === 'noir_swap') expect(body.appFees).toBeUndefined()
-    else if (body.appFees) expect(body.appFees).toEqual(fees)
-    else expect(body.dry).toBe(true)
-    const appFees =
-      repeatFeeInBaseline || (repeatFeeInBuild && !body.dry)
-        ? body.appFees
-          ? [...body.appFees, ...fees]
-          : fees
-        : (body.appFees ?? [])
+    expect(body).not.toHaveProperty('appFees')
+    const fee = expectedToken === 'swap-jwt' ? 20 : 2
     return Response.json({
       correlationId: 'public-confidential-quote',
       quoteRequest: {
         ...body,
-        appFees,
+        appFees: [{ recipient: 'noir_swap.near', fee: feeChangedInBuild && !body.dry ? 4 : fee }],
         ...(!body.dry && wrongBuildRefund ? { refundTo: request.sender } : {})
       },
       quote: {
         amountIn: body.amount,
-        amountOut: body.appFees ? '999800' : '1000000',
-        minAmountOut: body.appFees ? '994801' : '995000',
+        amountOut: '999800',
+        minAmountOut: '994801',
         deadline: body.deadline,
         depositAddress: body.dry ? undefined : depositAddress
       }
@@ -140,7 +137,7 @@ test('uses the 1Click route and refund owner for all basic confidential quotes a
     let status = null
     const reads = []
     const adapter = new PublicConfidentialTransfer(
-      new ConfidentialFundingApi(config, '', 'test-token'),
+      new ConfidentialFundingApi(config, '', { send: 'send-jwt', swap: 'swap-jwt' }),
       async input => {
         reads.push(input)
         return status
@@ -151,6 +148,7 @@ test('uses the 1Click route and refund owner for all basic confidential quotes a
     )
     const client = new RheaSwapCatalogClient({
       baseUrl: config.rheaSwapApiUrl,
+      accessTokens: { send: 'send-jwt', swap: 'swap-jwt' },
       publicConfidentialTransfer: adapter
     })
     const sessions = new MemoryRheaSwapQuoteSessionStore()
@@ -165,8 +163,9 @@ test('uses the 1Click route and refund owner for all basic confidential quotes a
       const quote = await service.quote(request, undefined, { ...scope, purpose })
       const privateRefund = purpose === 'private-dapp-transfer'
       expect(quote).toMatchObject({
-        estimatedOut: privateRefund ? '1000000' : '999800',
-        minAmountOut: privateRefund ? '995000' : '994801'
+        estimatedOut: '999800',
+        minAmountOut: '994801',
+        appFeeBps: 2
       })
       const review = await service.prepare(quote.quoteHandle)
       const prepared = await service.readPreparedBuild(quote.quoteHandle)
@@ -186,11 +185,6 @@ test('uses the 1Click route and refund owner for all basic confidential quotes a
         functionName: 'transfer',
         args: [depositAddress, BigInt(request.amountIn)]
       })
-      if (!privateRefund) {
-        repeatFeeInBuild = true
-        await expect(service.prepare(quote.quoteHandle)).rejects.toThrow('app fees do not match')
-        repeatFeeInBuild = false
-      }
       const sourceHash = `0x${'10'.repeat(32)}`
       const destinationHash = `0x${'20'.repeat(32)}`
       await service.recordTransactionSubmission(quote.quoteHandle, sourceHash)
@@ -290,12 +284,26 @@ test('uses the 1Click route and refund owner for all basic confidential quotes a
     })
     await expect(service.prepare(crossChainQuote.quoteHandle)).rejects.toThrow('Get a new quote')
 
-    referral = 'noir_move'
-    destination = usdc
-    repeatFeeInBaseline = true
-    await expect(
-      service.quote(request, undefined, { ...scope, purpose: 'public-private-move' })
-    ).rejects.toThrow('already includes the wallet fee recipient')
+    expectedToken = 'swap-jwt'
+    const privateSwap = await service.quote(
+      {
+        ...request,
+        toChain: 'solana',
+        tokenOut: {
+          chain: 'solana',
+          address: 'So11111111111111111111111111111111111111112',
+          decimals: 9
+        },
+        recipient: solRecipient
+      },
+      undefined,
+      { ...scope, purpose: 'private-swap' }
+    )
+    expect(privateSwap.appFeeBps).toBe(20)
+    feeChangedInBuild = true
+    await expect(service.prepare(privateSwap.quoteHandle)).rejects.toThrow('fees changed')
+    feeChangedInBuild = false
+    await expect(service.prepare(privateSwap.quoteHandle)).resolves.toMatchObject({ appFeeBps: 20 })
   } finally {
     globalThis.fetch = originalFetch
   }
@@ -2012,12 +2020,12 @@ async function createEvmPlanFixture(chainId = 1) {
   return { sessions, service, sender, token, spender, router, amount, approvalData, request, raw }
 }
 
-test('BNB swap review reserves gas for failed estimates but skips ineligible routes', async () => {
+test('BNB swap review falls back on unavailable estimates but stops on a confirmed revert', async () => {
   const quoteHandle = 'rhea-quote:evm'
   const executionId = 'execution-evm'
   const { service } = await createEvmPlanFixture(56)
   const failedEstimate = async () => {
-    throw new Error('Simulation failed')
+    throw new EvmRpcError('unauthorized', 'EVM RPC authorization failed')
   }
   for (const estimate of [failedEstimate, async () => null]) {
     const { service: swapService } = await createEvmPlanFixture(56)
@@ -2032,6 +2040,14 @@ test('BNB swap review reserves gas for failed estimates but skips ineligible rou
     async () => undefined
   )
   expect(skipped).not.toHaveProperty('walletGasLimit')
+  await expect(
+    service.estimateEvmTransactionPlan(quoteHandle, executionId, async () => {
+      throw new EvmSequentialSimulationRevertedError()
+    })
+  ).rejects.toBeInstanceOf(EvmSequentialSimulationRevertedError)
+  await expect(service.readEvmTransactionPlan(quoteHandle)).resolves.not.toHaveProperty(
+    'walletGasLimit'
+  )
 })
 
 test('EVM plan accepts only an exact ERC-20 approval followed by its bound swap transaction', async () => {

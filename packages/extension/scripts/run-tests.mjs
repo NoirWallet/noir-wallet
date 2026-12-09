@@ -5,6 +5,7 @@ const extensionDirectory = fileURLToPath(new URL('..', import.meta.url))
 const testReleaseEnvironment = {
   EVM_HISTORY_API_ORIGIN: 'https://evm-history.test',
   RHEA_SWAP_ACCESS_TOKEN: 'test-rhea-access-token',
+  RHEA_SEND_ACCESS_TOKEN: 'test-rhea-send-access-token',
   GA_API_SECRET: 'test-analytics-api-secret',
   CUSTOM_ANALYTICS_PASSWORD: 'test-analytics-password'
 }

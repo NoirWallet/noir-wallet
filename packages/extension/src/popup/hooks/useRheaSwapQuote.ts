@@ -3,7 +3,11 @@ import type { RheaSwapQuoteView, RheaSwapReviewView } from '@/core/services/rhea
 import { isRheaSwapQuoteFresh } from '@/core/services/rhea-swap/rhea-swap-quote-validity'
 import { logger } from '@/lib/logger'
 import { formatBaseUnitDecimalAmount } from '@/lib/number-format'
-import { getRheaSwapQuoteFailure, rheaSwapClient } from '@/popup/services/rhea-swap-client'
+import {
+  getRheaSwapQuoteFailure,
+  retrySwapRead,
+  rheaSwapClient
+} from '@/popup/services/rhea-swap-client'
 import {
   isSwapQuoteRefreshReady,
   type buildLiveSwapQuoteRequest,
@@ -130,7 +134,10 @@ export function useRheaSwapQuote({
     const isCurrent = () => !disposed && requestSequence === sequence.current
     const requestQuote = async () => {
       try {
-        const quote = await rheaSwapClient.quote(request.request, purpose, fundingSource)
+        const quote = await retrySwapRead(
+          () => rheaSwapClient.quote(request.request, purpose, fundingSource),
+          isCurrent
+        )
         if (!isCurrent()) {
           void rheaSwapClient.discard(quote.quoteHandle).catch(() => {})
           return

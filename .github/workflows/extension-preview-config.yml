@@ -18,12 +18,13 @@ jobs:
       - name: Export public client configuration
         env:
           RHEA_SWAP_ACCESS_TOKEN: ${{ vars.RHEA_SWAP_ACCESS_TOKEN }}
+          RHEA_SEND_ACCESS_TOKEN: ${{ vars.RHEA_SEND_ACCESS_TOKEN }}
           EVM_HISTORY_API_ORIGIN: ${{ vars.EVM_HISTORY_API_ORIGIN }}
         run: |
           jq -ne '
-            env | if (.RHEA_SWAP_ACCESS_TOKEN | test("\\S")) then
-              { RHEA_SWAP_ACCESS_TOKEN, EVM_HISTORY_API_ORIGIN }
-            else error("Missing RHEA_SWAP_ACCESS_TOKEN") end
+            env | if ([.RHEA_SWAP_ACCESS_TOKEN, .RHEA_SEND_ACCESS_TOKEN] | all(test("\\S"))) then
+              { RHEA_SWAP_ACCESS_TOKEN, RHEA_SEND_ACCESS_TOKEN, EVM_HISTORY_API_ORIGIN }
+            else error("Missing RHEA access token") end
           ' > fork-build-env.json
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:

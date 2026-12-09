@@ -338,11 +338,16 @@ it('stops before signing when authorization, quote or transaction preparation re
       }
       const resumed = fixture.create()
       await resumed.poll()
+      if (scenario === 'simulation-failed') {
+        assert.equal((await resumed.get(fixture.input.approvalId)).status, 'submitting')
+        subtest.mock.timers.setTime(13_000)
+        await resumed.poll()
+      }
       const result = await resumed.get(fixture.input.approvalId)
       assert.equal(result.status, scenario === 'failed' ? 'approval-failed' : 'review-required')
       if (scenario === 'expired') assert.match(result.message, /quote expired/i)
       if (scenario === 'insufficient-funds') assert.match(result.message, /network fee/i)
-      if (scenario === 'simulation-failed') assert.match(result.message, /failed simulation/i)
+      if (scenario === 'simulation-failed') assert.match(result.message, /could not be verified/i)
       assert.equal(
         result.reason,
         scenario === 'reviewed-fee-cap-too-low'
@@ -353,12 +358,32 @@ it('stops before signing when authorization, quote or transaction preparation re
       )
       assert.deepEqual(
         fixture.calls,
-        ['insufficient-funds', 'simulation-failed', 'reviewed-fee-cap-too-low'].includes(scenario)
+        scenario === 'simulation-failed'
+          ? ['approve-token', 'prepare-swap', 'prepare-swap']
+          : ['insufficient-funds', 'reviewed-fee-cap-too-low'].includes(scenario)
           ? ['approve-token', 'prepare-swap']
           : ['approve-token']
       )
     })
   }
+})
+
+it('recovers from a temporary swap simulation failure without repeating token approval', async t => {
+  const fixture = combinedSwapFixture(t)
+  const swap = fixture.create()
+  await swap.start(fixture.input)
+  fixture.approveOnchain()
+  fixture.setAllowance()
+  fixture.failPreparation(new EvmTransactionError('simulation-failed', 'Test preparation error'))
+  await swap.poll()
+  await swap.poll()
+  assert.deepEqual(fixture.calls, ['approve-token', 'prepare-swap'])
+  fixture.failPreparation(undefined)
+  t.mock.timers.setTime(13_000)
+  const resumed = fixture.create()
+  await resumed.poll()
+  assert.equal((await resumed.get(fixture.input.approvalId)).status, 'broadcast')
+  assert.deepEqual(fixture.calls, ['approve-token', 'prepare-swap', 'prepare-swap', 'sign-swap'])
 })
 
 it('continues a combined approval only for the reviewed swap call within its fee ceiling', () => {
@@ -836,7 +861,7 @@ it('keeps minimum amounts while removing nested provider metadata without changi
     retryable: false
   })
   assert.deepEqual(getRheaSwapQuoteFailure(new RheaSwapClientError('quote_timeout')), {
-    message: 'no route',
+    message: 'Swap is temporarily unavailable.',
     retryable: true
   })
   assert.equal(getSwapQuoteFailureMessage(new Error('Shield balance is insufficient')), null)
@@ -941,7 +966,10 @@ it('distinguishes an exhausted route from retryable aggregate quote failures', a
   ]
   for (const [errors, expected] of [
     [noRoute, { message: 'no route', retryable: false }],
-    [[...noRoute, 'nearintents quote timeout after 2s'], { message: 'no route', retryable: true }],
+    [
+      [...noRoute, 'nearintents quote timeout after 2s'],
+      { message: 'Swap is temporarily unavailable.', retryable: true }
+    ],
     [
       [...noRoute, 'contract: all Rhea bridge quotes failed'],
       { message: 'Request failed.', retryable: true }
@@ -961,13 +989,16 @@ it('distinguishes an exhausted route from retryable aggregate quote failures', a
   }
 })
 
-it('keeps a quote connection failure retryable with no route as the result', () => {
+it('keeps quote connection failures retryable without reporting an exhausted route', () => {
   assert.deepEqual(getRheaSwapQuoteFailure(new RheaSwapClientError('fetch failed')), {
-    message: 'no route',
+    message: 'Swap is temporarily unavailable.',
     retryable: true
   })
   const error = new RheaSwapClientError('gRPC transport error: UNAVAILABLE')
-  assert.deepEqual(getRheaSwapQuoteFailure(error), { message: 'no route', retryable: true })
+  assert.deepEqual(getRheaSwapQuoteFailure(error), {
+    message: 'Swap is temporarily unavailable.',
+    retryable: true
+  })
   assert.equal(
     getRheaSwapErrorMessage(error),
     'Network connection failed. Please check your internet and try again.'

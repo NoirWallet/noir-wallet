@@ -519,9 +519,6 @@ export function SwapDestinationPanel({
           tabIndex={reverseUnavailableReason ? 0 : undefined}
           aria-label={reverseUnavailableReason ?? undefined}
           aria-describedby={reverseUnavailableReason ? reverseReasonId : undefined}
-          title={
-            reverseUnavailableReason ?? (switchingTokens ? 'Switching assets' : 'Switch assets')
-          }
           className="group absolute -top-3.5 left-1/2 z-10 -translate-x-1/2"
         >
           <Button
@@ -530,9 +527,6 @@ export function SwapDestinationPanel({
             disabled={!canSwitchAssets}
             aria-label="Switch assets"
             aria-busy={switchingTokens}
-            title={
-              reverseUnavailableReason ?? (switchingTokens ? 'Switching assets' : 'Switch assets')
-            }
             className="size-7 rounded-md bg-[#373741] p-0 text-foreground hover:bg-popover disabled:opacity-40"
             variant="secondary"
           >

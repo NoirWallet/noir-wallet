@@ -133,7 +133,10 @@ test('swap quote keeps the shielded refund and binds a separate viewer through t
     quoteUrl = String(input)
     authentication = new Headers(init.headers).get('Authentication')
     submittedBody = JSON.parse(init.body)
-    return Response.json(response({ depositMemo }))
+    return Response.json({
+      ...response({ depositMemo }),
+      quoteRequest: { appFees: [{ recipient: 'noir_swap.near', fee: 20 }] }
+    })
   }
 
   try {
@@ -146,6 +149,7 @@ test('swap quote keeps the shielded refund and binds a separate viewer through t
       viewer: { chainFamily: 'zcash', walletAddress: viewerAddress, signingMode: 'derived' }
     })
     expect(result.quoteSuccessResult?.quote.depositMemo).toBe(depositMemo)
+    expect(result.quoteSuccessResult?.appFeeBps).toBe(20)
     expect(quoteUrl).toBe('https://api.rhea.finance/proxy/1click/quote')
     expect(authentication).toBe('Bearer test-rhea-access-token')
     expect(submittedBody).toMatchObject({
@@ -153,9 +157,9 @@ test('swap quote keeps the shielded refund and binds a separate viewer through t
       refundType: 'ORIGIN_CHAIN',
       refundTo: shieldedRefund,
       user: viewerAddress,
-      userChainFamily: 'zcash',
-      appFees: [{ recipient: 'noir_swap.near', fee: 20 }]
+      userChainFamily: 'zcash'
     })
+    expect(submittedBody).not.toHaveProperty('appFees')
   } finally {
     globalThis.fetch = originalFetch
   }

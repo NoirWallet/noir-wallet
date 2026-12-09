@@ -26,7 +26,11 @@ import type { TransactionGraph } from '@/core/transactions/domain'
 import { readRheaSwapStoredString as readStoredString } from './rhea-swap-pending-store'
 import { IndexedDbTransactionRepository } from '@/infrastructure/persistence/repositories'
 import { DEFAULT_REQUEST_TIMEOUT_MS } from '@/config/extension'
-import { getConfidentialFundingNetworkConfig, NOIR_SWAP_REFERRAL } from '@/config/intents'
+import {
+  getConfidentialFundingNetworkConfig,
+  getRheaAccessTokens,
+  NOIR_SWAP_REFERRAL
+} from '@/config/intents'
 import { RHEA_SWAP_TRANSACTION_MONITOR_ALARM } from './rhea-swap-transaction-monitor'
 import type { FundingSource, QuoteBinding } from '@/types/wallet'
 import { safeBig } from '@/lib/big'
@@ -517,20 +521,20 @@ export function createBackgroundRheaSwapService(
   resolvePrivateWithdrawRefundAddress?: ResolvePrivateWithdrawRefundAddress
 ): RheaSwapService | null {
   if (service !== undefined) return service
-  const accessToken = __RHEA_SWAP_ACCESS_TOKEN__.trim()
-  if (!accessToken) {
+  const accessTokens = getRheaAccessTokens()
+  if (!accessTokens.swap) {
     service = null
     return service
   }
   const confidentialConfig = getConfidentialFundingNetworkConfig('mainnet')
   const client = new RheaSwapCatalogClient({
     baseUrl: 'https://api.rhea.finance',
-    apiKey: accessToken,
+    accessTokens,
     timeoutMs: DEFAULT_REQUEST_TIMEOUT_MS,
     ...(confidentialConfig
       ? {
           publicConfidentialTransfer: new PublicConfidentialTransfer(
-            new ConfidentialFundingApi(confidentialConfig, '', accessToken),
+            new ConfidentialFundingApi(confidentialConfig, '', accessTokens),
             async input => (await import('./one-click-status')).queryOneClickOrderStatus(input),
             undefined,
             async (...input) =>

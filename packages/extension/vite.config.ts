@@ -55,14 +55,18 @@ if (analyticsReportingEnabled && (!gaApiSecret || !customAnalyticsPassword.trim(
 }
 const localDevelopmentEnv =
   buildChannel === 'development' ? loadEnv('development', __dirname, '') : {}
-const rheaSwapAccessToken =
-  (process.env.RHEA_SWAP_ACCESS_TOKEN ?? localDevelopmentEnv.RHEA_SWAP_ACCESS_TOKEN)?.trim() ?? ''
-if ((buildChannel === 'beta' || buildChannel === 'production') && !rheaSwapAccessToken) {
-  throw new Error('RHEA_SWAP_ACCESS_TOKEN is required for release builds')
+function readRheaAccessToken(name: 'RHEA_SEND_ACCESS_TOKEN' | 'RHEA_SWAP_ACCESS_TOKEN') {
+  const token = (process.env[name] ?? localDevelopmentEnv[name])?.trim() ?? ''
+  if ((buildChannel === 'beta' || buildChannel === 'production') && !token) {
+    throw new Error(`${name} is required for release builds`)
+  }
+  if (token.length > 4096 || /[\u0000-\u001f\u007f-\u009f]/.test(token)) {
+    throw new Error(`${name} is invalid`)
+  }
+  return token
 }
-if (rheaSwapAccessToken.length > 4096 || /[\u0000-\u001f\u007f-\u009f]/.test(rheaSwapAccessToken)) {
-  throw new Error('RHEA_SWAP_ACCESS_TOKEN is invalid')
-}
+const rheaSendAccessToken = readRheaAccessToken('RHEA_SEND_ACCESS_TOKEN')
+const rheaSwapAccessToken = readRheaAccessToken('RHEA_SWAP_ACCESS_TOKEN')
 const historyApiOrigin = resolveHistoryApiOrigin(process.env.EVM_HISTORY_API_ORIGIN, buildChannel)
 const isExtensionDevServer = process.env.EXTENSION_DEV_SERVER === '1' && !isPlaywrightBuild
 const extensionUpdatesEnabled = buildChannel === 'production' || isPlaywrightBuild
@@ -162,6 +166,7 @@ export default defineConfig({
     __GA_API_SECRET__: JSON.stringify(gaApiSecret),
     __CUSTOM_ANALYTICS_PASSWORD__: JSON.stringify(customAnalyticsPassword),
     __RHEA_SWAP_ACCESS_TOKEN__: JSON.stringify(rheaSwapAccessToken),
+    __RHEA_SEND_ACCESS_TOKEN__: JSON.stringify(rheaSendAccessToken),
     __ENABLED_CHAIN_FEATURE_FLAGS__: JSON.stringify(enabledChainFeatureFlags),
     'import.meta.env.NOIR_PROVIDER_ICON_DATA_URL': JSON.stringify(providerIconDataUrl),
     'import.meta.env.NOIR_WALLET_RDNS': JSON.stringify(NOIR_WALLET_RDNS),

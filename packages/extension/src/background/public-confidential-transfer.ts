@@ -18,6 +18,7 @@ import {
   getRheaSwapTokenRouteAddress,
   isPrivateWithdrawPurpose,
   publicConfidentialRefundViewer,
+  rheaFeePurpose,
   RHEA_SWAP_CHAIN_CATALOG
 } from '@/core/services/rhea-swap/rhea-swap-model'
 import { ONE_CLICK_CONFIDENTIAL_BRIDGE } from '@/core/services/rhea-swap/rhea-swap-protocol'
@@ -166,6 +167,10 @@ export class PublicConfidentialTransfer {
     )
     const { amountIn, amountOut, minAmountOut, depositAddress, depositMemo, timeEstimate } =
       result.quote
+    const quotedFeeBps = quote.route.raw.appFeeBps
+    if (typeof quotedFeeBps === 'number' && quotedFeeBps !== confidentialQuoteAppFeeBps(result)) {
+      throw new Error('Confidential transfer fees changed. Get a new quote.')
+    }
     if (depositMemo || !depositAddress)
       throw new Error('Unsupported confidential deposit instructions')
     const zcash = quote.fromChain === 'zcash'
@@ -234,6 +239,11 @@ export class PublicConfidentialTransfer {
     }
     const binding = {
       referral,
+      feePurpose: scope?.purpose
+        ? rheaFeePurpose(scope.purpose)
+        : referral === NOIR_SWAP_REFERRAL
+          ? 'swap'
+          : 'send',
       originAsset,
       destinationAsset,
       recipient: /^[1-9]\d*$/.test(request.toChain)

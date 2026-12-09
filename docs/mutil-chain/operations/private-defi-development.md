@@ -72,14 +72,14 @@ From the repository root:
 
 ```bash
 pnpm install
-RHEA_SWAP_ACCESS_TOKEN=replace-with-development-token pnpm dev:extension
+RHEA_SWAP_ACCESS_TOKEN=replace-with-development-swap-token RHEA_SEND_ACCESS_TOKEN=replace-with-development-send-token pnpm dev:extension
 ```
 
 Load `packages/extension/dist-dev/` as the unpacked extension in Chrome. The production `dist/` directory does not receive the development server's HMR updates.
 
 Do not commit the access token. For local files, use a Git-ignored `*.local` environment file and check `git status` before committing.
 
-Confidential Funding creates a coordinator only on Mainnet; Testnet returns unavailable. Release builds require `RHEA_SWAP_ACCESS_TOKEN`. EVM History uses the bundled proxy by default; `EVM_HISTORY_API_ORIGIN` only overrides it. Its [release configuration](../../release-workflow.md#verification-and-build) is separate from Confidential order status.
+Confidential Funding creates a coordinator only on Mainnet; Testnet returns unavailable. Release builds require `RHEA_SWAP_ACCESS_TOKEN` and `RHEA_SEND_ACCESS_TOKEN`. EVM History uses the bundled proxy by default; `EVM_HISTORY_API_ORIGIN` only overrides it. Its [release configuration](../../release-workflow.md#verification-and-build) is separate from Confidential order status.
 
 ## 5. State, Storage, and Recovery
 

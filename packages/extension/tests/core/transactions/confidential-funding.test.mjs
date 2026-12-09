@@ -7,10 +7,7 @@ import {
 } from '../../../src/services/confidential/confidential-funding-api.ts'
 import { ConfidentialFundingCoordinator } from '../../../src/background/confidential-funding-coordinator.ts'
 import { ConfidentialFundingSigner } from '../../../src/background/confidential-funding-signer.ts'
-import {
-  createBackgroundConfidentialFundingApi,
-  createBackgroundConfidentialFundingCoordinator
-} from '../../../src/background/confidential-funding.ts'
+import { createBackgroundConfidentialFundingCoordinator } from '../../../src/background/confidential-funding.ts'
 import { userEvmAssetToDefinition } from '../../../src/core/chains/user-assets/user-evm-asset.ts'
 import { getActiveChainEndpointSettings } from '../../../src/core/chains/chain-endpoint-settings.ts'
 import { InMemoryTransactionRepository } from '../../../src/infrastructure/persistence/repositories/in-memory-transaction-repository.ts'
@@ -372,6 +369,7 @@ test('Shield Receive defaults ZEC to Native, requires an explicit multichain cho
   ).toBe(singleEth.routes[0])
 })
 
+const quoteTokens = { send: 'send-jwt', swap: 'swap-jwt' }
 const apiConfig = {
   oneClickApiUrl: 'https://example.test/1click',
   oneClickDirectApiUrl: 'https://direct.example.test/v0',
@@ -380,13 +378,14 @@ const apiConfig = {
 
 test.describe('confidential funding safety rules', () => {
   test('persisted catalog assets do not shadow verified receiving assets or bypass quarantine checks', t => {
-    const key = '__RHEA_SWAP_ACCESS_TOKEN__'
-    const previous = Object.getOwnPropertyDescriptor(globalThis, key)
-    Object.defineProperty(globalThis, key, { value: '', configurable: true })
-    t.after(() => {
-      if (previous) Object.defineProperty(globalThis, key, previous)
-      else delete globalThis[key]
-    })
+    for (const key of ['__RHEA_SEND_ACCESS_TOKEN__', '__RHEA_SWAP_ACCESS_TOKEN__']) {
+      const previous = Object.getOwnPropertyDescriptor(globalThis, key)
+      Object.defineProperty(globalThis, key, { value: '', configurable: true })
+      t.after(() => {
+        if (previous) Object.defineProperty(globalThis, key, previous)
+        else delete globalThis[key]
+      })
+    }
     const network = getEvmNetworkConfigs('mainnet')
     for (const [chainId, blockchain, contractAddress, decimals, protocolAssetId] of [
       [
@@ -1108,13 +1107,14 @@ test.describe('confidential funding safety rules', () => {
     let tamper = false
     let drySucceeds = false
     let finalMinimumTooHigh = false
-    let omitTransferFee = false
     const bridgeMinimumRaw = '35000000000001'
     const transferFee = { recipient: 'noir_swap.near', fee: 2 }
     const depositMemo = ' exact memo + '
     const viewer = { chainFamily: 'evm', walletAddress: refundTo, signingMode: 'private' }
     globalThis.fetch = async (_url, init) => {
       const request = JSON.parse(init.body)
+      expect(new Headers(init.headers).get('Authentication')).toBe('Bearer send-jwt')
+      expect(request).not.toHaveProperty('appFees')
       requests.push(request)
       if ((!request.dry || !drySucceeds) && BigInt(request.amount) < BigInt(bridgeMinimumRaw)) {
         return new Response(
@@ -1129,8 +1129,8 @@ test.describe('confidential funding safety rules', () => {
           correlationId: 'flex-quote',
           quoteRequest: {
             ...request,
-            recipient: tamper ? refundTo : request.recipient,
-            ...(omitTransferFee ? { appFees: [] } : {})
+            recipient: tamper && !request.dry ? refundTo : request.recipient,
+            appFees: [transferFee]
           },
           quote: {
             amountIn: request.amount,
@@ -1146,27 +1146,19 @@ test.describe('confidential funding safety rules', () => {
       )
     }
     try {
-      const api = new ConfidentialFundingApi(apiConfig, 'https://near.example.test', 'test-token')
+      const api = new ConfidentialFundingApi(apiConfig, 'https://near.example.test', quoteTokens)
       const input = { originAsset: asset, signerId, refundTo, slippageBps: 125, viewer }
       const quote = await api.quoteFlexibleDeposit(input)
       expect(requests.map(request => [request.dry, request.amount, request.swapType])).toEqual([
         [true, '1', 'FLEX_INPUT'],
-        [true, '38500000000002', 'FLEX_INPUT'],
         [false, '38500000000002', 'FLEX_INPUT']
       ])
-      expect(requests.map(request => request.slippageTolerance)).toEqual([125, 125, 125])
-      expect(requests.map(request => request.appFees)).toEqual([
-        undefined,
-        undefined,
-        [transferFee]
-      ])
+      expect(requests.map(request => request.slippageTolerance)).toEqual([125, 125])
       expect(quote.quoteRequest.appFees).toEqual([transferFee])
       expect(requests[0].user).toBeUndefined()
       expect(requests[0].userChainFamily).toBeUndefined()
       expect(requests[1]).toMatchObject({ refundTo, refundType: 'ORIGIN_CHAIN' })
-      expect(requests[1].user).toBeUndefined()
-      expect(requests[1].userChainFamily).toBeUndefined()
-      expect(requests[2]).toMatchObject({ user: refundTo, userChainFamily: 'evm' })
+      expect(requests[1]).toMatchObject({ user: refundTo, userChainFamily: 'evm' })
       expect(quote.oneClickOrder).toEqual({
         depositAddress: quote.quote.depositAddress,
         depositMemo,
@@ -1179,14 +1171,13 @@ test.describe('confidential funding safety rules', () => {
       })
       tamper = true
       await expect(api.quoteFlexibleDeposit(input)).rejects.toThrow(
-        'Confidential provider fee quote is invalid'
+        'Flexible external Shield quote does not match'
       )
       tamper = false
       drySucceeds = true
       const discovered = await api.quoteFlexibleDeposit(input)
-      expect(requests.slice(-3).map(request => [request.dry, request.amount])).toEqual([
+      expect(requests.slice(-2).map(request => [request.dry, request.amount])).toEqual([
         [true, '1'],
-        [true, '38500000000002'],
         [false, '38500000000002']
       ])
       expect(discovered.quote).toMatchObject({
@@ -1197,16 +1188,16 @@ test.describe('confidential funding safety rules', () => {
       await expect(api.quoteFlexibleDeposit(input)).rejects.toThrow(
         'Flexible external Shield quote does not match'
       )
-      finalMinimumTooHigh = false
-      omitTransferFee = true
-      await expect(api.quoteFlexibleDeposit(input)).rejects.toThrow('app fees do not match')
     } finally {
       globalThis.fetch = originalFetch
     }
   })
   test('does not turn a malformed balance response into a confirmed zero', async () => {
     const originalFetch = globalThis.fetch
-    const api = new ConfidentialFundingApi(apiConfig, 'https://near.example.test', '')
+    const api = new ConfidentialFundingApi(apiConfig, 'https://near.example.test', {
+      send: '',
+      swap: ''
+    })
     let request
     globalThis.fetch = async (url, init) => {
       request = { url, init }
@@ -1234,7 +1225,7 @@ test.describe('confidential funding safety rules', () => {
         status: 200
       })
     try {
-      const api = new ConfidentialFundingApi(apiConfig, 'https://near.example.test', 'test-token')
+      const api = new ConfidentialFundingApi(apiConfig, 'https://near.example.test', quoteTokens)
       await expect(api.getStatus('deposit-address', '1')).resolves.toMatchObject({
         status: 'PROCESSING',
         transactionHash: hash
@@ -1250,29 +1241,26 @@ test.describe('confidential funding safety rules', () => {
     const recipient = '0x2222222222222222222222222222222222222222'
     const asset = 'nep141:base-0x3333333333333333333333333333333333333333.omft.near'
     const depositAddress = '0x4444444444444444444444444444444444444444'
-    const destinationHash = `0x${'ab'.repeat(32)}`
     const inactiveAt = new Date(Date.now() + 30_000).toISOString()
     const viewer = { chainFamily: 'evm', walletAddress: sender, signingMode: 'private' }
     let changeRecipient = false
     globalThis.fetch = async (url, init) => {
       expect(url).toBe('https://api.rhea.finance/proxy/1click/quote')
       const request = JSON.parse(init.body)
+      expect(new Headers(init.headers).get('Authentication')).toBe('Bearer send-jwt')
       expect(request.appFees).toBeUndefined()
       expect(request).toMatchObject({
+        dry: false,
         swapType: 'EXACT_OUTPUT',
         referral: 'noir_send',
         depositType: 'ORIGIN_CHAIN',
         recipientType: 'DESTINATION_CHAIN',
         confidentiality: 'basic',
         amount: '1000',
-        refundTo: sender
+        refundTo: sender,
+        user: sender,
+        userChainFamily: 'evm'
       })
-      if (request.dry) {
-        expect(request.user).toBeUndefined()
-        expect(request.userChainFamily).toBeUndefined()
-      } else {
-        expect(request).toMatchObject({ user: sender, userChainFamily: 'evm' })
-      }
       return new Response(
         JSON.stringify({
           code: 0,
@@ -1281,14 +1269,14 @@ test.describe('confidential funding safety rules', () => {
             quoteRequest: {
               ...request,
               quoteWaitingTimeMs: undefined,
-              ...(changeRecipient && !request.dry ? { recipient: sender } : {})
+              ...(changeRecipient ? { recipient: sender } : {})
             },
             quote: {
               amountIn: '1020',
               minAmountIn: '1010',
               amountOut: '1000',
               minAmountOut: '1000',
-              depositAddress: request.dry ? undefined : depositAddress,
+              depositAddress,
               timeWhenInactive: inactiveAt,
               deadline: request.deadline
             }
@@ -1298,30 +1286,13 @@ test.describe('confidential funding safety rules', () => {
       )
     }
     try {
-      const api = new ConfidentialFundingApi(apiConfig, 'https://near.example.test', 'test-token')
+      const api = new ConfidentialFundingApi(apiConfig, 'https://near.example.test', quoteTokens)
       const input = { asset, amountOutRaw: '1000', sender, recipient, slippageBps: 100, viewer }
       await expect(api.quoteExactOutput(input)).resolves.toMatchObject({
         minimumInputRaw: '1010',
         expiresAt: Date.parse(inactiveAt),
         oneClickOrder: { depositAddress, viewer },
         quote: { amountIn: '1020', amountOut: '1000', minAmountOut: '1000' }
-      })
-      expect(
-        parseConfidentialOneClickStatus(
-          {
-            status: 'SUCCESS',
-            quoteResponse: { quote: { depositAddress } },
-            swapDetails: {
-              amountOut: '1000',
-              destinationChainTxHashes: [{ hash: destinationHash }]
-            }
-          },
-          depositAddress
-        )
-      ).toMatchObject({
-        status: 'SUCCESS',
-        settledAmountOutRaw: '1000',
-        transactionHash: destinationHash
       })
       changeRecipient = true
       await expect(api.quoteExactOutput(input)).rejects.toThrow(/does not match/)
@@ -1330,7 +1301,7 @@ test.describe('confidential funding safety rules', () => {
     }
   })
 
-  test('accepts a pending internal swap status and rejects a mismatched echoed quote', () => {
+  test('reads pending and settled status and rejects a mismatched echoed quote', () => {
     const value = (depositAddress, depositMemo) => ({
       status: 'PENDING_DEPOSIT',
       quoteResponse: { quote: { depositAddress, depositMemo } },
@@ -1349,45 +1320,57 @@ test.describe('confidential funding safety rules', () => {
     expect(() => parseConfidentialOneClickStatus(value('deposit-other'), 'deposit-one')).toThrow(
       'does not match'
     )
+    const destinationHash = `0x${'ab'.repeat(32)}`
+    expect(
+      parseConfidentialOneClickStatus(
+        {
+          ...value('deposit-one'),
+          status: 'SUCCESS',
+          swapDetails: {
+            amountOut: '1000',
+            destinationChainTxHashes: [{ hash: destinationHash }]
+          }
+        },
+        'deposit-one'
+      )
+    ).toMatchObject({
+      status: 'SUCCESS',
+      settledAmountOutRaw: '1000',
+      transactionHash: destinationHash
+    })
   })
 
-  test('charges the swap fee only for internal swaps and binds transfer and provider fees', async () => {
+  test('gets confidential Send, Swap, and Cluster fees from the selected quote token', async () => {
     const originalFetch = globalThis.fetch
-    const swapFee = { recipient: 'noir_swap.near', fee: 20 }
-    const transferFee = { recipient: 'noir_swap.near', fee: 2 }
-    let echoedFees
-    const quoteRequests = []
-    let providerFee = { recipient: 'provider.near', fee: 20 }
+    const requests = []
+    let feeOverride
     globalThis.fetch = async (url, init) => {
       expect(url).toBe('https://api.rhea.finance/proxy/1click/quote')
-      const requestBody = JSON.parse(init.body)
-      quoteRequests.push(requestBody)
-      const responseFees =
-        requestBody.appFees && echoedFees
-          ? echoedFees
-          : [...(requestBody.appFees ?? []), ...(providerFee ? [providerFee] : [])]
-      return new Response(
-        JSON.stringify({
-          code: 0,
-          data: {
-            correlationId: 'quote-1',
-            quoteRequest: {
-              ...requestBody,
-              appFees: responseFees
-            },
-            quote: {
-              amountIn: '1000',
-              amountOut: '900',
-              ...(!requestBody.dry ? { depositAddress: 'deposit.near' } : {}),
-              deadline: new Date(Date.now() + 60_000).toISOString()
+      const request = JSON.parse(init.body)
+      const auth = new Headers(init.headers).get('Authentication')
+      expect(request).not.toHaveProperty('appFees')
+      requests.push({ request, auth })
+      return Response.json({
+        correlationId: 'quote-1',
+        quoteRequest: {
+          ...request,
+          appFees: [
+            {
+              recipient: 'noir_swap.near',
+              fee: feeOverride ?? (auth === 'Bearer swap-jwt' ? 20 : 2)
             }
-          }
-        }),
-        { status: 200 }
-      )
+          ]
+        },
+        quote: {
+          amountIn: request.amount,
+          amountOut: '900',
+          depositAddress: request.dry ? undefined : 'deposit.near',
+          deadline: request.deadline
+        }
+      })
     }
     try {
-      const api = new ConfidentialFundingApi(apiConfig, 'https://near.example.test', 'test-token')
+      const api = new ConfidentialFundingApi(apiConfig, 'https://near.example.test', quoteTokens)
       const withdrawal = {
         referral: 'noir_send',
         originAsset: 'nep141:eth.omft.near',
@@ -1398,180 +1381,53 @@ test.describe('confidential funding safety rules', () => {
         depositType: 'CONFIDENTIAL_INTENTS',
         refundType: 'CONFIDENTIAL_INTENTS',
         recipientType: 'DESTINATION_CHAIN',
-        slippageBps: 50,
-        dry: false
-      }
-      for (const input of [
-        withdrawal,
-        { ...withdrawal, referral: 'noir_swap' },
-        {
-          ...withdrawal,
-          destinationAsset: withdrawal.originAsset,
-          recipientType: 'CONFIDENTIAL_INTENTS',
-          dry: true
-        },
-        { ...withdrawal, recipientType: 'CONFIDENTIAL_INTENTS', dry: true },
-        {
-          ...withdrawal,
-          referral: 'noir_receive',
-          depositType: 'ORIGIN_CHAIN',
-          recipientType: 'CONFIDENTIAL_INTENTS'
-        }
-      ]) {
-        const quote = await api.quote(input)
-        expect(quote.quoteRequest).toMatchObject({
-          referral: input.referral,
-          dry: input.dry,
-          appFees: [transferFee, providerFee]
-        })
-        expect(quoteRequests.splice(0).map(request => request.appFees)).toEqual([
-          undefined,
-          [transferFee]
-        ])
+        slippageBps: 50
       }
       const swap = {
         ...withdrawal,
         referral: 'noir_swap',
         recipient: withdrawal.signerId,
-        recipientType: 'CONFIDENTIAL_INTENTS',
-        dry: true
+        recipientType: 'CONFIDENTIAL_INTENTS'
       }
-      for (const input of [swap, { ...swap, dry: false }]) {
-        const quote = await api.quote(input)
-        expect(quote.quoteRequest.appFees).toEqual([swapFee, providerFee])
-        const [probe, final] = quoteRequests.splice(0)
-        expect([probe.appFees, final.appFees]).toEqual([undefined, [swapFee]])
-        expect(probe.user).toBeUndefined()
-        if (input.dry) {
-          expect(final.user).toBeUndefined()
-          expect(quote.oneClickOrder).toBeUndefined()
-        } else {
-          expect(final).toMatchObject({ user: input.signerId, userChainFamily: 'evm' })
-          expect(quote.oneClickOrder?.viewer).toEqual({
-            chainFamily: 'evm',
-            walletAddress: input.signerId,
-            signingMode: 'public'
-          })
-        }
+      for (const [input, token, fee, dry] of [
+        [withdrawal, 'send-jwt', 2, true],
+        [{ ...withdrawal, settlement: 'cluster' }, 'send-jwt', 2, false],
+        [swap, 'swap-jwt', 20, false]
+      ]) {
+        const quote = await api.quote({ ...input, dry })
+        expect(quote.quoteRequest.appFees).toEqual([{ recipient: 'noir_swap.near', fee }])
+        expect(requests.splice(0)).toEqual([
+          {
+            auth: `Bearer ${token}`,
+            request: expect.objectContaining({ dry, ...(dry ? {} : { user: input.signerId }) })
+          }
+        ])
+        if (dry) expect(quote.oneClickOrder).toBeUndefined()
+        else expect(quote.oneClickOrder?.viewer.walletAddress).toBe(input.signerId)
       }
       await expect(
-        api.quote({
-          ...withdrawal,
-          destinationAsset: withdrawal.originAsset,
-          recipient: withdrawal.signerId,
-          recipientType: 'CONFIDENTIAL_INTENTS',
-          dry: true
-        })
+        api.quote({ ...swap, destinationAsset: swap.originAsset, dry: true })
       ).rejects.toThrow('Confidential quote route is invalid')
-      for (const invalidFees of [
-        [{ ...swapFee, fee: 2 }],
-        [swapFee, { ...providerFee, recipient: 'other.near' }],
-        [swapFee, swapFee, providerFee]
-      ]) {
-        echoedFees = invalidFees
-        await expect(api.quote(swap)).rejects.toThrow('app fees do not match')
-      }
-      echoedFees = undefined
-      providerFee = undefined
-      expect((await api.quote(swap)).quoteRequest.appFees).toEqual([swapFee])
-      providerFee = { recipient: 'provider.near', fee: 1 }
-      expect((await api.quote(swap)).quoteRequest.appFees).toEqual([swapFee, providerFee])
-      echoedFees = [swapFee, { ...providerFee, fee: 2 }]
-      await expect(api.quote(swap)).rejects.toThrow('app fees do not match')
-      echoedFees = undefined
-      providerFee = { recipient: 'provider.near', fee: 26 }
-      await expect(api.quote(withdrawal)).rejects.toThrow('provider fee quote is invalid')
+      feeOverride = 40
+      expect((await api.quote({ ...swap, dry: true })).quoteRequest.appFees[0].fee).toBe(40)
+      feeOverride = -1
+      await expect(api.quote({ ...swap, dry: true })).rejects.toThrow('app fees are invalid')
     } finally {
       globalThis.fetch = originalFetch
     }
   })
 
-  test('binds Cluster quotes to the application fees required by batch submission', async () => {
-    const originalFetch = globalThis.fetch
-    const charges = [
-      { recipient: 'wallet.near', fee: 35 },
-      { recipient: 'platform.near', fee: 50 }
-    ]
-    const requests = []
-    let feeReads = 0
-    let appliedCharges = charges
-    let echoCharges = true
-    globalThis.fetch = async (url, init) => {
-      if (url === 'https://example.test/api/swap/confidential-app-fee') {
-        expect(new Headers(init.headers).get('Authorization')).toBe('Bearer swap-jwt')
-        feeReads += 1
-        return Response.json({
-          code: 0,
-          data: {
-            confidentialAppFeeBps: appliedCharges[0]?.fee ?? 0,
-            confidentialAppFeeRecipient: appliedCharges[0]?.recipient ?? '',
-            confidentialPlatformFeeBps: appliedCharges[1]?.fee ?? 0,
-            confidentialPlatformFeeRecipient: appliedCharges[1]?.recipient ?? ''
-          }
-        })
-      }
-      expect(url).toBe('https://api.rhea.finance/proxy/1click/quote')
-      const request = JSON.parse(init.body)
-      requests.push(request)
-      return Response.json({
-        correlationId: 'cluster-quote',
-        quoteRequest: { ...request, ...(!echoCharges ? { appFees: [] } : {}) },
-        quote: { amountIn: request.amount, amountOut: '900' }
-      })
-    }
-    try {
-      const api = createBackgroundConfidentialFundingApi(
-        apiConfig,
-        'https://near.example.test',
-        'swap-jwt'
-      )
-      const cluster = {
-        referral: 'noir_send',
-        originAsset: 'nep141:eth.omft.near',
-        destinationAsset: 'nep141:eth.omft.near',
-        amountRaw: '1000',
-        signerId: '0x1111111111111111111111111111111111111111',
-        recipient: '0x2222222222222222222222222222222222222222',
-        depositType: 'CONFIDENTIAL_INTENTS',
-        refundType: 'CONFIDENTIAL_INTENTS',
-        recipientType: 'DESTINATION_CHAIN',
-        slippageBps: 50,
-        settlement: 'cluster'
-      }
-      await Promise.all([
-        api.quote({ ...cluster, dry: true }),
-        api.quote({ ...cluster, dry: false })
-      ])
-      expect(feeReads).toBe(1)
-      expect(requests.map(({ dry, appFees }) => ({ dry, appFees }))).toEqual([
-        { dry: true, appFees: charges },
-        { dry: false, appFees: charges }
-      ])
-
-      echoCharges = false
-      await expect(api.quote({ ...cluster, dry: false })).rejects.toThrow('app fees do not match')
-
-      appliedCharges = []
-      echoCharges = true
-      await api.quote({ ...cluster, dry: false })
-      expect(requests.at(-1)).not.toHaveProperty('appFees')
-    } finally {
-      globalThis.fetch = originalFetch
-    }
-  })
-
-  test('binds native ZEC Shield Swap and external deposits to the transfer and provider fees', async () => {
+  test('binds native ZEC Shield Swap and external deposits to the requested route and token', async () => {
     const originalFetch = globalThis.fetch
     const requests = []
-    const providerFee = { recipient: 'provider.near', fee: 25 }
-    const transferFee = { recipient: 'noir_swap.near', fee: 2 }
-    let baselineFee = providerFee
     let formalOverrides = {}
     let changeRefundAddress = false
     globalThis.fetch = async (url, init) => {
       expect(url).toBe('https://api.rhea.finance/proxy/1click/quote')
       const request = JSON.parse(init.body)
-      requests.push(request)
+      expect(request).not.toHaveProperty('appFees')
+      const auth = new Headers(init.headers).get('Authentication')
+      requests.push(auth)
       return Response.json({
         correlationId: 'zec-deposit-quote',
         quoteRequest: {
@@ -1580,7 +1436,7 @@ test.describe('confidential funding safety rules', () => {
           recipient: `0x${request.recipient.slice(2).toUpperCase()}`,
           deadline: request.deadline.replace(/Z$/, '+00:00'),
           ...(changeRefundAddress ? { refundTo: request.refundTo.toUpperCase() } : {}),
-          appFees: [...(request.appFees ?? []), baselineFee],
+          appFees: [{ recipient: 'noir_swap.near', fee: auth === 'Bearer swap-jwt' ? 20 : 2 }],
           ...(request.dry ? {} : formalOverrides)
         },
         quote: {
@@ -1592,7 +1448,7 @@ test.describe('confidential funding safety rules', () => {
       })
     }
     try {
-      const api = new ConfidentialFundingApi(apiConfig, 'https://near.example.test', 'swap-jwt')
+      const api = new ConfidentialFundingApi(apiConfig, 'https://near.example.test', quoteTokens)
       const input = {
         referral: 'noir_swap',
         originAsset: 'nep141:zec.omft.near',
@@ -1613,48 +1469,22 @@ test.describe('confidential funding safety rules', () => {
         }
       }
       const quote = await api.quote(input)
-      expect(requests.map(request => request.dry)).toEqual([true, false])
-      expect(requests.splice(0).map(request => request.appFees)).toEqual([undefined, [transferFee]])
-      expect(quote.quoteRequest.appFees).toEqual([transferFee, providerFee])
+      expect(requests.splice(0)).toEqual(['Bearer swap-jwt'])
+      expect(quote.quoteRequest.appFees).toEqual([{ recipient: 'noir_swap.near', fee: 20 }])
 
       const deposit = await api.quote({
         ...input,
         referral: 'noir_receive',
         destinationAsset: input.originAsset
       })
-      expect(requests.map(request => request.appFees)).toEqual([undefined, [transferFee]])
-      expect(deposit.quoteRequest.appFees).toEqual([transferFee, providerFee])
+      expect(requests.splice(0)).toEqual(['Bearer send-jwt'])
+      expect(deposit.quoteRequest.appFees).toEqual([{ recipient: 'noir_swap.near', fee: 2 }])
 
-      formalOverrides = { appFees: [providerFee, transferFee] }
-      expect((await api.quote(input)).quoteRequest.appFees).toEqual([transferFee, providerFee])
       changeRefundAddress = true
-      await expect(api.quote(input)).rejects.toThrow('provider fee quote is invalid')
+      await expect(api.quote(input)).rejects.toThrow('does not match the requested funding route')
       changeRefundAddress = false
-
-      for (const appFees of [[providerFee], [transferFee, transferFee]]) {
-        formalOverrides = { appFees }
-        await expect(api.quote(input)).rejects.toThrow('app fees do not match')
-      }
       formalOverrides = { destinationAsset: 'nep141:other.omft.near' }
       await expect(api.quote(input)).rejects.toThrow('does not match the requested funding route')
-      formalOverrides = {}
-
-      baselineFee = { recipient: transferFee.recipient, fee: 50 }
-      const prepriced = await api.quote(input)
-      expect(requests.slice(-2).map(request => [request.dry, request.appFees])).toEqual([
-        [true, undefined],
-        [false, undefined]
-      ])
-      expect(prepriced.quoteRequest.appFees).toEqual([baselineFee])
-
-      baselineFee = { ...baselineFee, fee: 40 }
-      expect((await api.quote(input)).quoteRequest.appFees).toEqual([baselineFee])
-      formalOverrides = { appFees: [{ ...baselineFee, fee: 51 }] }
-      await expect(api.quote(input)).rejects.toThrow('app fees do not match')
-      baselineFee = { ...baselineFee, fee: 51 }
-      await expect(api.quote(input)).rejects.toThrow('provider fee quote is invalid')
-      baselineFee = { recipient: providerFee.recipient, fee: 50 }
-      await expect(api.quote(input)).rejects.toThrow('provider fee quote is invalid')
     } finally {
       globalThis.fetch = originalFetch
     }
@@ -1891,7 +1721,7 @@ test.describe('confidential funding safety rules', () => {
     ).not.toBe(original)
   })
 
-  test('submits signed single and Cluster withdrawals with Swap authorization', async () => {
+  test('submits signed orders with their operation token', async () => {
     const originalFetch = globalThis.fetch
     const calls = []
     globalThis.fetch = async (url, init) => {
@@ -1901,7 +1731,7 @@ test.describe('confidential funding safety rules', () => {
       })
     }
     try {
-      const api = new ConfidentialFundingApi(apiConfig, 'https://near.example.test', 'swap-jwt')
+      const api = new ConfidentialFundingApi(apiConfig, 'https://near.example.test', quoteTokens)
       const row = sequence => ({
         amount: '10',
         deposit_address: `deposit-${sequence}`,
@@ -1924,7 +1754,7 @@ test.describe('confidential funding safety rules', () => {
       ).resolves.toEqual({ orderId: 'order-1' })
       expect(calls).toHaveLength(1)
       expect(calls[0].url).toBe('https://example.test/v3/private/withdraws')
-      expect(new Headers(calls[0].init.headers).get('Authorization')).toBe('Bearer swap-jwt')
+      expect(new Headers(calls[0].init.headers).get('Authorization')).toBe('Bearer send-jwt')
       expect(JSON.parse(calls[0].init.body)).toMatchObject({
         signer_chain_family: 'evm',
         withdraws: [{ sequence: 0 }, { sequence: 1 }]
@@ -1940,6 +1770,7 @@ test.describe('confidential funding safety rules', () => {
         })
       ).resolves.toEqual({ orderId: 'order-1' })
       expect(calls).toHaveLength(2)
+      expect(new Headers(calls[1].init.headers).get('Authorization')).toBe('Bearer swap-jwt')
       expect(JSON.parse(calls[1].init.body)).toMatchObject({
         mode: 'SWAP',
         signer_chain_family: 'evm',
@@ -1955,7 +1786,7 @@ test.describe('confidential funding safety rules', () => {
     globalThis.fetch = async () =>
       new Response(JSON.stringify({ code: 2002, msg: 'app fee does not match' }), { status: 200 })
     try {
-      const api = new ConfidentialFundingApi(apiConfig, 'https://near.example.test', 'swap-jwt')
+      const api = new ConfidentialFundingApi(apiConfig, 'https://near.example.test', quoteTokens)
       await expect(api.submitWithdraws({ withdraws: [{}, {}] })).rejects.toMatchObject({
         status: 200,
         businessCode: 2002,
@@ -2013,7 +1844,7 @@ test.describe('confidential funding safety rules', () => {
       )
     }
     try {
-      const api = new ConfidentialFundingApi(apiConfig, 'https://near.example.test', 'swap-jwt')
+      const api = new ConfidentialFundingApi(apiConfig, 'https://near.example.test', quoteTokens)
       await expect(
         api.getPrivateOrders({ walletToken: 'wallet-jwt', signerId })
       ).resolves.toMatchObject({
@@ -2104,7 +1935,7 @@ test.describe('confidential funding safety rules', () => {
       const api = new ConfidentialFundingApi(
         apiConfig,
         'https://near.example.test',
-        'swap-jwt',
+        quoteTokens,
         requestOrigin
       )
       const challenge = await api.createOrderAuthChallenge({ walletAddress, chainId: '1' })

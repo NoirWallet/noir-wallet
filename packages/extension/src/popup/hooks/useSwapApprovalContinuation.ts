@@ -8,7 +8,7 @@ import { parseTransactionId, type TransactionGraph } from '@/core/transactions/d
 import { IndexedDbTransactionRepository } from '@/infrastructure/persistence/repositories'
 import { evmWalletClient } from '@/popup/services/evm-wallet-client'
 import type { QuoteDepositExecutionMode } from '@/popup/services/quote-deposit-transfer-client'
-import { getRheaSwapErrorMessage } from '@/popup/services/rhea-swap-client'
+import { getRheaSwapErrorMessage, isRetryableSwapRead } from '@/popup/services/rhea-swap-client'
 import { swapApprovalContinuationClient } from '@/popup/services/swap-approval-continuation-client'
 
 export interface SubmittedSwapApproval {
@@ -78,7 +78,7 @@ export function useSwapApprovalContinuation({
   const origin = approval?.graph.segments.find(segment => segment.role === 'origin')
   const chainId = origin?.target.kind === 'onchain' ? origin.target.chainId : null
 
-  const continueAfterApproval = async () => {
+  const continueAfterApproval = async (automatic = false) => {
     if (!approval || !chainId || !requestKey || preparing.current) return
     preparing.current = true
     onPreparing(true)
@@ -122,7 +122,9 @@ export function useSwapApprovalContinuation({
           (quote !== null && quoteKey === requestKey && isRheaSwapQuoteFresh(quote))
       })
     } catch (error) {
-      if (requestSequence === sequence.current) onError(getRheaSwapErrorMessage(error))
+      if (requestSequence !== sequence.current) return
+      if (automatic && isRetryableSwapRead(error)) return 'pending'
+      onError(getRheaSwapErrorMessage(error))
     } finally {
       preparing.current = false
       onPreparing(false)
@@ -162,7 +164,7 @@ export function useSwapApprovalContinuation({
           timer = window.setTimeout(poll, 2_000)
           return
         }
-        const result = await continueRef.current()
+        const result = await continueRef.current(true)
         if (active && result === 'pending') timer = window.setTimeout(poll, 2_000)
       } catch {
         if (active) timer = window.setTimeout(poll, 2_000)
@@ -182,5 +184,5 @@ export function useSwapApprovalContinuation({
     void swapApprovalContinuationClient.clear(transactionId).catch(() => {})
   }, [phase])
 
-  return continueAfterApproval
+  return () => continueAfterApproval()
 }

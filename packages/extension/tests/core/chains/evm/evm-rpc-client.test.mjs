@@ -3,6 +3,7 @@ import { expect } from '@playwright/test'
 
 import {
   EvmRpcError,
+  EvmSequentialSimulationRevertedError,
   createEvmRpcClient
 } from '../../../../src/infrastructure/chains/evm/evm-rpc-client.ts'
 
@@ -86,6 +87,20 @@ test.describe('EVM RPC client', () => {
           ]
         }
       ])
+    }
+
+    for (const failedSimulation of [
+      { result: simulation('0x0') },
+      { error: { code: 3, message: 'execution reverted' } }
+    ]) {
+      const transport = scriptedFetch([request => rpcResponse(request, failedSimulation)])
+      const client = createEvmRpcClient(
+        { chainId: 'eip155:56', rpcUrl: 'https://bnb.example' },
+        transport.fetch
+      )
+      await expect(client.estimateGasAfterCall(approve, swap)).rejects.toBeInstanceOf(
+        EvmSequentialSimulationRevertedError
+      )
     }
 
     function approveRpcCall() {

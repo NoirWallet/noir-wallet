@@ -11,6 +11,7 @@ declare const __EVM_HISTORY_API_ORIGIN__: string
 declare const __GA_API_SECRET__: string
 declare const __CUSTOM_ANALYTICS_PASSWORD__: string
 declare const __RHEA_SWAP_ACCESS_TOKEN__: string
+declare const __RHEA_SEND_ACCESS_TOKEN__: string
 declare const __ENABLED_CHAIN_FEATURE_FLAGS__: readonly `chain.${string}`[]
 
 interface ImportMetaEnv {

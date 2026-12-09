@@ -36,6 +36,7 @@ export interface QuoteResult {
   quoteStatus: 'success' | 'error'
   message?: string
   quoteSuccessResult?: {
+    appFeeBps?: number
     quote: {
       amountIn: string
       amountOut: string

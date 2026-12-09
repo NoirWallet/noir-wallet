@@ -82,6 +82,7 @@ interface RecordEntry {
   readonly feeLimit: { readonly maxFeePerGasWei: string; readonly swapFeeWei: string }
   readonly createdAt: number
   readonly confirmedAt?: number
+  readonly simulationRetryAfter?: number
   readonly swap?: { readonly id: string; readonly fingerprint: string }
   readonly progress: CombinedEvmSwapProgress
 }
@@ -392,6 +393,7 @@ export class CombinedEvmSwap {
         canSign && !record.swap ? 'quote-expired' : undefined
       )
     if (!canSign) return review('Token approved. Review the Swap again to continue.')
+    if (record.simulationRetryAfter && Date.now() < record.simulationRetryAfter) return record
     if (!record.confirmedAt) {
       record = await this.write({
         ...record,
@@ -470,7 +472,12 @@ export class CombinedEvmSwap {
           return review('Token approved. Add funds for the network fee, then review again.')
         }
         if (error.code === 'simulation-failed') {
-          return review('Token approved. The transaction failed simulation. Review a new quote.')
+          if (!record.simulationRetryAfter) {
+            return this.write({ ...record, simulationRetryAfter: Date.now() + 3_000 })
+          }
+          return review(
+            'Token approved. This Swap route could not be verified. Review a new quote.'
+          )
         }
       }
       throw error

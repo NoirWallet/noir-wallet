@@ -1,5 +1,4 @@
 import { useEffect, useRef, useState, type RefObject } from 'react'
-import { classifyError } from '@/lib/errors'
 import { logger } from '@/lib/logger'
 import { formatBaseUnitDecimalAmount } from '@/lib/number-format'
 import {
@@ -8,11 +7,7 @@ import {
   type NativeZecIntentsSwapReview,
   type PrepareNativeZecIntentsSwapInput
 } from '@/popup/services/native-zec-intents-swap-client'
-import {
-  getSwapQuoteFailureMessage,
-  isSwapQuoteTimeout,
-  SWAP_QUOTE_DISPLAY_ERROR
-} from '@/popup/services/swap-quote-error-message'
+import { getRheaSwapQuoteFailure, retrySwapRead } from '@/popup/services/rhea-swap-client'
 
 const QUOTE_DEBOUNCE_MS = 800
 const QUOTE_EXPIRY_BUFFER_MS = 5_000
@@ -76,11 +71,13 @@ export function useNativeZecSwapQuote({
     setIsQuoting(true)
     let disposed = false
     let preparedQuoteId: string | null = null
+    const isCurrent = () => !disposed && sequence === quoteRequestSequence.current
     const timer = window.setTimeout(() => {
-      void prepareNativeZecIntentsSwap(request.input)
+      const input = { ...request.input, requestId: request.input.requestId ?? crypto.randomUUID() }
+      void retrySwapRead(() => prepareNativeZecIntentsSwap(input), isCurrent)
         .then(review => {
           preparedQuoteId = review.quoteId
-          if (disposed || sequence !== quoteRequestSequence.current) {
+          if (!isCurrent()) {
             void cancelNativeZecIntentsSwap(review.quoteId).catch(() => {})
             return
           }
@@ -101,14 +98,10 @@ export function useNativeZecSwapQuote({
           setDepositAddress(review.depositAddress)
         })
         .catch(error => {
-          if (disposed || sequence !== quoteRequestSequence.current) return
-          const projected = getSwapQuoteFailureMessage(error)
-          setQuoteError(
-            isSwapQuoteTimeout(error) || projected === SWAP_QUOTE_DISPLAY_ERROR
-              ? SWAP_QUOTE_DISPLAY_ERROR
-              : (projected ?? classifyError(error).userMessage)
-          )
-          setQuoteRetryable(true)
+          if (!isCurrent()) return
+          const failure = getRheaSwapQuoteFailure(error)
+          setQuoteError(failure.message)
+          setQuoteRetryable(failure.retryable)
           logger.warn(
             '[Swap] Intents quote failed',
             effectiveWalletId ?? undefined,
@@ -117,7 +110,7 @@ export function useNativeZecSwapQuote({
           )
         })
         .finally(() => {
-          if (!disposed && sequence === quoteRequestSequence.current) setIsQuoting(false)
+          if (isCurrent()) setIsQuoting(false)
         })
     }, QUOTE_DEBOUNCE_MS)
     return () => {

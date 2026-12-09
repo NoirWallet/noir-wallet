@@ -3,6 +3,8 @@ import { expect } from '@playwright/test'
 import {
   createRheaSwapClient,
   getRheaSwapErrorMessage,
+  getRheaSwapQuoteFailure,
+  retrySwapRead,
   RheaSwapClientError
 } from '../../../src/popup/services/rhea-swap-client.ts'
 import { RHEA_SWAP_CHAIN_CATALOG } from '../../../src/core/services/rhea-swap/index.ts'
@@ -29,7 +31,7 @@ function token() {
 test('shows the useful minimum from RHEA quote and swap errors', () => {
   expect(
     getRheaSwapErrorMessage(new RheaSwapClientError('RHEA Swap returned an invalid response'))
-  ).toBe('Swap provider returned an invalid quote. Try again.')
+  ).toBe('Swap is temporarily unavailable.')
   expect(
     getRheaSwapErrorMessage(new RheaSwapClientError('RHEA Swap build does not match its quote'))
   ).toBe('Swap transaction details differ from the quote. Get a new quote.')
@@ -54,6 +56,51 @@ test('shows the useful minimum from RHEA quote and swap errors', () => {
   expect(getRheaSwapErrorMessage(moved)).toBe('Price moved too much, please re-quote')
   expect(getRheaSwapErrorMessage(new Error(moved.message))).toBe(moved.message)
   expect(isSwapQuotePriceMoved(new RheaSwapClientError('Slippage tolerance exceeded'))).toBe(false)
+})
+
+test('retries one invalid swap read and keeps a persistent runtime error out of the UI', async () => {
+  const error = new EvmWalletClientError('invalid-response', 'Invalid EVM runtime result')
+  let attempts = 0
+  const read = async () => {
+    attempts += 1
+    if (attempts !== 2) throw error
+    return '1000'
+  }
+  expect(await retrySwapRead(read, () => true)).toBe('1000')
+  expect(attempts).toBe(2)
+  await expect(retrySwapRead(read, () => true)).rejects.toBe(error)
+  expect(attempts).toBe(4)
+  for (const failure of [
+    error,
+    new RheaSwapClientError(error.message),
+    new Error('Intents Swap response is invalid'),
+    new Error('The message port closed before a response was received.')
+  ]) {
+    expect(getRheaSwapQuoteFailure(failure)).toEqual({
+      message: 'Swap is temporarily unavailable.',
+      retryable: true
+    })
+  }
+})
+
+test('does not retry a business failure or a read for outdated swap inputs', async () => {
+  const insufficientFunds = new EvmWalletClientError('insufficient-funds', 'Insufficient funds')
+  const invalidResult = new EvmWalletClientError('invalid-response', 'Invalid EVM runtime result')
+  let attempts = 0
+  let current = true
+  const read = error => async () => {
+    attempts += 1
+    throw error
+  }
+  await expect(retrySwapRead(read(insufficientFunds), () => current)).rejects.toBe(
+    insufficientFunds
+  )
+  expect(attempts).toBe(1)
+  const pending = retrySwapRead(read(invalidResult), () => current)
+  await Promise.resolve()
+  current = false
+  await expect(pending).rejects.toBe(invalidResult)
+  expect(attempts).toBe(2)
 })
 
 test('shares one catalog request and retains the last complete snapshot after a failed refresh', async () => {

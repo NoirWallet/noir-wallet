@@ -32,8 +32,7 @@ import {
   getSwapQuoteFailureMessage,
   isSwapQuotePriceMoved,
   isSwapQuoteTimeout,
-  readSwapErrorReason,
-  SWAP_QUOTE_DISPLAY_ERROR
+  readSwapErrorReason
 } from './swap-quote-error-message'
 
 export function isInternalSwapProvider(router: string): boolean {
@@ -60,7 +59,55 @@ export class RheaSwapClientError extends Error {
   }
 }
 
+const SWAP_TEMPORARILY_UNAVAILABLE = 'Swap is temporarily unavailable.'
+const TEMPORARY_SWAP_RUNTIME_ERRORS = new Set([
+  'Could not establish connection. Receiving end does not exist.',
+  'The message port closed before a response was received.',
+  'A listener indicated an asynchronous response by returning true, but the message channel closed before a response was received',
+  'Intents Swap is unavailable',
+  'Confidential service is temporarily unavailable'
+])
+
+function isInvalidSwapResponse(error: unknown): boolean {
+  if (error instanceof EvmWalletClientError) return error.code === 'invalid-response'
+  return (
+    error instanceof Error &&
+    (error.message === 'Invalid EVM runtime result' ||
+      error.message === 'RHEA Swap returned an invalid response' ||
+      error.message === 'Intents Swap response is invalid')
+  )
+}
+
+export function isRetryableSwapRead(error: unknown): boolean {
+  if (isInvalidSwapResponse(error)) return true
+  if (error instanceof EvmWalletClientError) return error.code === 'network-unavailable'
+  if (error instanceof Error && TEMPORARY_SWAP_RUNTIME_ERRORS.has(error.message)) return true
+  return (
+    isSwapQuoteTimeout(error) || (!getSwapQuoteFailureMessage(error) && isRpcEndpointError(error))
+  )
+}
+
+export async function retrySwapRead<T>(
+  read: () => Promise<T>,
+  isCurrent: () => boolean
+): Promise<T> {
+  try {
+    return await read()
+  } catch (error) {
+    if (!isCurrent() || !isRetryableSwapRead(error)) throw error
+    await new Promise<void>(resolve => setTimeout(resolve, 300))
+    if (!isCurrent()) throw error
+    return read()
+  }
+}
+
 export function getRheaSwapErrorMessage(error: unknown): string {
+  if (
+    isInvalidSwapResponse(error) ||
+    (error instanceof Error && TEMPORARY_SWAP_RUNTIME_ERRORS.has(error.message))
+  ) {
+    return SWAP_TEMPORARILY_UNAVAILABLE
+  }
   if (error instanceof EvmWalletClientError && error.code === 'network-unavailable') {
     return 'Could not reach the source network. Please try again shortly.'
   }
@@ -73,8 +120,8 @@ export function getRheaSwapErrorMessage(error: unknown): string {
   if (error.message === 'RHEA Swap build does not match its quote') {
     return 'Swap transaction details differ from the quote. Get a new quote.'
   }
-  if (error.message === 'RHEA Swap returned an invalid response') {
-    return 'Swap provider returned an invalid quote. Try again.'
+  if (error.message === 'The approval or Swap transaction reverted during simulation.') {
+    return 'This Swap route could not be verified. Refresh the quote or choose another provider.'
   }
   return (
     getSwapQuoteFailureMessage(error) ??
@@ -87,8 +134,8 @@ export function getRheaSwapQuoteFailure(error: unknown): {
   retryable: boolean
 } {
   const specific = getSwapQuoteFailureMessage(error)
-  if (isSwapQuoteTimeout(error) || (!specific && isRpcEndpointError(error))) {
-    return { message: SWAP_QUOTE_DISPLAY_ERROR, retryable: true }
+  if (isRetryableSwapRead(error)) {
+    return { message: SWAP_TEMPORARILY_UNAVAILABLE, retryable: true }
   }
   return {
     message: getRheaSwapErrorMessage(error),

@@ -1,4 +1,4 @@
-import { NOIR_SWAP_APP_FEES, NOIR_SWAP_REFERRAL } from '@/config/intents'
+import { NOIR_SWAP_REFERRAL } from '@/config/intents'
 import {
   FetchHttpError,
   FetchTimeoutError,
@@ -51,8 +51,7 @@ export async function fetchQuote(params: QuoteParams): Promise<QuoteResult> {
       recipientType: 'DESTINATION_CHAIN',
       depositType: 'ORIGIN_CHAIN',
       referral: NOIR_SWAP_REFERRAL,
-      slippageTolerance: params.slippageTolerance ?? 50,
-      appFees: NOIR_SWAP_APP_FEES
+      slippageTolerance: params.slippageTolerance ?? 50
     })
 
     const response = await requestOneClickQuote(

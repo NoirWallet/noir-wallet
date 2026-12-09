@@ -1,9 +1,5 @@
 import { jsonRequestInit } from '@/lib/fetch-utils'
-import {
-  RHEA_ONE_CLICK_PROXY_URL,
-  type IntentsAppFee,
-  type NoirIntentsReferral
-} from '@/config/intents'
+import { RHEA_ONE_CLICK_PROXY_URL, type NoirIntentsReferral } from '@/config/intents'
 import type { OneClickViewer } from '@/core/services/near-intents/one-click-order'
 
 export interface OneClickQuoteRequest {
@@ -20,7 +16,6 @@ export interface OneClickQuoteRequest {
   readonly recipientType: 'DESTINATION_CHAIN' | 'CONFIDENTIAL_INTENTS'
   readonly referral: NoirIntentsReferral
   readonly confidentiality?: 'basic'
-  readonly appFees?: readonly IntentsAppFee[]
   readonly deadline: string
   readonly quoteWaitingTimeMs: number
 }

@@ -1,7 +1,6 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { useLocation, useNavigate as useRouterNavigate, useSearchParams } from 'react-router-dom'
 import { Icon } from '@iconify/react'
-import { NOIR_PUBLIC_CONFIDENTIAL_TRANSFER_APP_FEES } from '@/config/intents'
 import type { PortfolioAssetView, PortfolioChainView } from '@/core/portfolio'
 import { findAssetPrice } from '@/core/prices'
 import {
@@ -2944,19 +2943,6 @@ function DepositWithdrawForm({
               <p role="status" className="mt-3 text-center text-sm text-muted">
                 No transferable assets
               </p>
-            )}
-            {shieldPair && !clusterSelected && selected && shieldAmountState?.amountRaw && (
-              <div className="mt-3 flex justify-between gap-3 border-t border-border/60 pt-3 text-xs">
-                <span className="text-muted">Fee</span>
-                <span className="text-right">
-                  <QuoteFeeAmount
-                    sourceAmountRaw={shieldAmountState.amountRaw}
-                    decimals={selected.asset.metadata.decimals}
-                    symbol={symbol}
-                    bps={NOIR_PUBLIC_CONFIDENTIAL_TRANSFER_APP_FEES[0]?.fee}
-                  />
-                </span>
-              </div>
             )}
             {selected?.chain.chain.family === 'evm' && clusterPair && (
               <div

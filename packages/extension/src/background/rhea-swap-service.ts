@@ -45,9 +45,18 @@ import {
   isRheaSwapQuoteFresh
 } from '@/core/services/rhea-swap/rhea-swap-quote-validity'
 import { DedupPromise, SerialTaskQueue } from '@/lib/async-utils'
+import { EvmRpcError } from '@/infrastructure/chains/evm/evm-rpc-client'
 
 const MAXIMUM_SESSION_RECORDS = 16
 const BNB_SWAP_REVIEW_GAS_LIMIT = '1000000'
+const BNB_SWAP_FEE_FALLBACK_ERRORS = new Set([
+  'unauthorized',
+  'network-unavailable',
+  'rate-limited',
+  'timeout',
+  'cancelled',
+  'invalid-response'
+])
 
 function mergeCatalogTokens(tokens: readonly RheaSwapToken[]): readonly RheaSwapToken[] {
   const unique = new Map<string, RheaSwapToken>()
@@ -477,7 +486,14 @@ export class RheaSwapService {
       let estimateResult: Awaited<ReturnType<typeof estimate>>
       try {
         estimateResult = await estimate(plan, record.build.request.sender)
-      } catch {
+      } catch (error) {
+        if (
+          !(error instanceof EvmRpcError) ||
+          (!BNB_SWAP_FEE_FALLBACK_ERRORS.has(error.code) &&
+            !(error.rpcMethod === 'eth_simulateV1' && error.rpcCode === -32601))
+        ) {
+          throw error
+        }
         estimateResult = null
       }
       if (estimateResult === undefined) return plan
@@ -751,7 +767,7 @@ export class RheaSwapService {
         signature,
         signingScheme: 'eip712'
       },
-      { signal }
+      { signal, scope: record.privateSwapScope }
     )
     const orderId = this.parseOrderId(submitted.orderId)
     const statusChainId = String(plan.chainId)
@@ -834,7 +850,10 @@ export class RheaSwapService {
       const result =
         record.request.confidentiality === 'basic'
           ? undefined
-          : await this.client.reportRaw(record.submission.reportRequest, { signal })
+          : await this.client.reportRaw(record.submission.reportRequest, {
+              signal,
+              scope: record.privateSwapScope
+            })
       const recordId = readRheaSwapReportRecordId(result?.id)
       const updated = Object.freeze({
         ...record,
@@ -1358,7 +1377,7 @@ export class RheaSwapService {
 
   private toQuoteView(record: RheaSwapQuoteSessionRecord, quote: Quote): RheaSwapQuoteView {
     if (!record.request.recipient) throw new Error('RHEA Swap quote is missing its recipient')
-    const bps = record.request.confidentiality === 'basic' ? quote.route.raw.appFeeBps : undefined
+    const bps = quote.route.raw?.appFeeBps
     return Object.freeze({
       quoteHandle: record.quoteHandle,
       recipient: record.request.recipient,

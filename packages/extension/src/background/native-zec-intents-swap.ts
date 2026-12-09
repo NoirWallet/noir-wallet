@@ -530,6 +530,7 @@ export class NativeZecIntentsSwapCoordinator {
           throw new Error('Native ZEC Intents request ID was reused with different details')
         }
         if (previous.expiresAt <= Date.now()) throw new Error('Native ZEC Intents quote expired')
+        this.assertActiveAccount(input.walletId, input.accountId, input.refundAddress)
         return previous
       }
       if (storedQuoteCount >= MAX_STORED_QUOTES) {
@@ -652,7 +653,7 @@ export class NativeZecIntentsSwapCoordinator {
       }
       const appFeeBps = confidentialQuote
         ? readConfidentialQuoteAppFees(confidentialQuote).reduce((total, fee) => total + fee.fee, 0)
-        : undefined
+        : result?.quoteSuccessResult?.appFeeBps
       const expiresAt = Date.parse(quote.deadline)
       if (
         quote.amountIn !== input.amountZats ||

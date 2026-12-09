@@ -409,8 +409,7 @@ function shieldDepositHasArrived(input: {
 function quotedPrivacyFeeBps(quote: ConfidentialQuote | undefined): number | undefined {
   if (!quote) return undefined
   try {
-    const bps = readConfidentialQuoteAppFees(quote).reduce((sum, fee) => sum + fee.fee, 0)
-    return bps <= 10_000 ? bps : undefined
+    return readConfidentialQuoteAppFees(quote).reduce((sum, fee) => sum + fee.fee, 0)
   } catch {
     return undefined
   }
