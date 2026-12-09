@@ -56,6 +56,7 @@ import {
   depositTokenForNetwork,
   formatDepositAmount,
   formatMinimumDepositPaymentAmount,
+  formatShieldReceiveMinimumDeposit,
   listDepositTokenChoices
 } from '../../../src/popup/services/shield-deposit-options.ts'
 
@@ -213,6 +214,33 @@ test('minimum deposit display rounds up without changing the exact payment amoun
   expect(formatMinimumDepositPaymentAmount('300001', 6)).toBe('0.301')
   expect(formatMinimumDepositPaymentAmount('300000', 6)).toBe('0.3')
   expect(formatMinimumDepositPaymentAmount('1', 18)).toBe('0.000000000000000001')
+})
+
+test('shield receive minimum copy stays at one dollar until the catalog value exceeds it', () => {
+  const oneToken = { amountRaw: '1000000000000000000', sourceDecimals: 18 }
+  expect(formatShieldReceiveMinimumDeposit(oneToken, '1', 'NEAR')).toBe('Minimum deposit $1')
+  expect(formatShieldReceiveMinimumDeposit(oneToken, '0.5', 'NEAR')).toBe('Minimum deposit $1')
+  expect(formatShieldReceiveMinimumDeposit(oneToken, '1.004', 'NEAR')).toBe(
+    'Minimum deposit $1.01 (at least 1 NEAR on this network)'
+  )
+  expect(formatShieldReceiveMinimumDeposit(oneToken, '2', 'ETH')).toBe(
+    'Minimum deposit $2.00 (at least 1 ETH on this network)'
+  )
+  expect(formatShieldReceiveMinimumDeposit(oneToken, undefined, 'NEAR')).toBe(
+    'Minimum deposit $1 (at least 1 NEAR on this network)'
+  )
+  expect(formatShieldReceiveMinimumDeposit(oneToken, '0', 'NEAR')).toBe(
+    'Minimum deposit $1 (at least 1 NEAR on this network)'
+  )
+  const quotedMinimum = {
+    amountRaw: '2000000000000000000',
+    minimumInputRaw: '1000000000000000000',
+    sourceDecimals: 18
+  }
+  expect(formatShieldReceiveMinimumDeposit(quotedMinimum, '0.6', 'NEAR')).toBe('Minimum deposit $1')
+  expect(formatShieldReceiveMinimumDeposit(quotedMinimum, '2', 'NEAR')).toBe(
+    'Minimum deposit $2.00 (at least 1 NEAR on this network)'
+  )
 })
 
 test('uses the selected EVM private refund address while Zcash retains a transparent refund', () => {
@@ -1572,13 +1600,13 @@ test.describe('confidential funding safety rules', () => {
     }
   })
 
-  test('treats a zero bridge minimum as one whole token before the existing buffer', async () => {
+  test('treats a zero bridge minimum as one tenth of a token before the existing buffer', async () => {
     const originalFetch = globalThis.fetch
     const requests = []
     const signerId = '0x1111111111111111111111111111111111111111'
     const refundTo = '0x2222222222222222222222222222222222222222'
-    const oneToken = '1000000000000000000000000'
-    const buffered = '1100000000000000000000000'
+    const tenthToken = '100000000000000000000000'
+    const buffered = '110000000000000000000000'
     const transferFee = { recipient: 'noir_swap.near', fee: 2 }
     const viewer = { chainFamily: 'evm', walletAddress: refundTo, signingMode: 'private' }
     let followUpFails = false
@@ -1597,7 +1625,7 @@ test.describe('confidential funding safety rules', () => {
           quoteRequest: request,
           quote: {
             amountIn: request.amount,
-            minAmountIn: oneToken,
+            minAmountIn: tenthToken,
             amountOut: request.amount,
             minAmountOut: request.amount,
             depositAddress: '0x3333333333333333333333333333333333333333',
@@ -1624,13 +1652,135 @@ test.describe('confidential funding safety rules', () => {
         [false, buffered]
       ])
       expect(requests.map(request => request.appFees)).toEqual([undefined, undefined, [transferFee]])
-      expect(quote.quote).toMatchObject({ amountIn: buffered, minAmountIn: oneToken })
+      expect(quote.quote).toMatchObject({ amountIn: buffered, minAmountIn: tenthToken })
       followUpFails = true
       const failedAt = requests.length
       await expect(api.quoteFlexibleDeposit(input)).rejects.toThrow(
         'Amount is too low for bridge, try at least 0'
       )
       expect(requests.slice(failedAt).map(request => [request.dry, request.amount])).toEqual([
+        [true, '1'],
+        [true, buffered]
+      ])
+    } finally {
+      globalThis.fetch = originalFetch
+    }
+  })
+
+  test('retries a zero-floor probe once when the follow-up quote names a higher minimum', async () => {
+    const originalFetch = globalThis.fetch
+    const requests = []
+    const signerId = '0x1111111111111111111111111111111111111111'
+    const refundTo = '0x2222222222222222222222222222222222222222'
+    const tenthToken = '100000000000000000000000'
+    const tenthBuffered = '110000000000000000000000'
+    const namedFloor = '1000000000000000000000000'
+    const namedBuffered = '1100000000000000000000000'
+    const transferFee = { recipient: 'noir_swap.near', fee: 2 }
+    const viewer = { chainFamily: 'evm', walletAddress: refundTo, signingMode: 'private' }
+    let reportedFloor = namedFloor
+    globalThis.fetch = async (_url, init) => {
+      const request = JSON.parse(init.body)
+      requests.push(request)
+      if (request.amount === '1') {
+        return new Response(
+          JSON.stringify({ message: 'Amount is too low for bridge, try at least 0' }),
+          { status: 400 }
+        )
+      }
+      if (request.amount === tenthBuffered) {
+        return new Response(
+          JSON.stringify({
+            message: `Amount is too low for bridge, try at least ${reportedFloor}`
+          }),
+          { status: 400 }
+        )
+      }
+      return new Response(
+        JSON.stringify({
+          correlationId: 'flex-zero-floor-retry',
+          quoteRequest: request,
+          quote: {
+            amountIn: request.amount,
+            minAmountIn: namedFloor,
+            amountOut: request.amount,
+            minAmountOut: request.amount,
+            depositAddress: '0x3333333333333333333333333333333333333333',
+            deadline: new Date(Date.now() + 60_000).toISOString()
+          }
+        }),
+        { status: 201 }
+      )
+    }
+    try {
+      const api = new ConfidentialFundingApi(apiConfig, 'https://near.example.test', '')
+      const input = {
+        originAsset: 'nep141:wrap.near',
+        signerId,
+        refundTo,
+        slippageBps: 125,
+        viewer,
+        decimals: 24
+      }
+      const quote = await api.quoteFlexibleDeposit(input)
+      expect(requests.map(request => [request.dry, request.amount])).toEqual([
+        [true, '1'],
+        [true, tenthBuffered],
+        [true, namedBuffered],
+        [false, namedBuffered]
+      ])
+      expect(requests.map(request => request.appFees)).toEqual([
+        undefined,
+        undefined,
+        undefined,
+        [transferFee]
+      ])
+      expect(quote.quote).toMatchObject({ amountIn: namedBuffered, minAmountIn: namedFloor })
+      reportedFloor = tenthToken
+      const failedAt = requests.length
+      await expect(api.quoteFlexibleDeposit(input)).rejects.toThrow(
+        `Amount is too low for bridge, try at least ${tenthToken}`
+      )
+      expect(requests.slice(failedAt).map(request => [request.dry, request.amount])).toEqual([
+        [true, '1'],
+        [true, tenthBuffered]
+      ])
+    } finally {
+      globalThis.fetch = originalFetch
+    }
+  })
+
+  test('does not retry when a positive bridge minimum is still too low', async () => {
+    const originalFetch = globalThis.fetch
+    const requests = []
+    const bridgeMinimumRaw = '35000000000001'
+    const buffered = '38500000000002'
+    globalThis.fetch = async (_url, init) => {
+      const request = JSON.parse(init.body)
+      requests.push(request)
+      const minimum = request.amount === '1' ? bridgeMinimumRaw : '99900000000003'
+      return new Response(
+        JSON.stringify({ message: `Amount is too low for bridge, try at least ${minimum}` }),
+        { status: 400 }
+      )
+    }
+    try {
+      const api = new ConfidentialFundingApi(apiConfig, 'https://near.example.test', '')
+      await expect(
+        api.quoteFlexibleDeposit({
+          originAsset: 'nep141:eth.omft.near',
+          signerId: '0x1111111111111111111111111111111111111111',
+          refundTo: '0x2222222222222222222222222222222222222222',
+          slippageBps: 125,
+          viewer: {
+            chainFamily: 'evm',
+            walletAddress: '0x2222222222222222222222222222222222222222',
+            signingMode: 'private'
+          },
+          decimals: 18
+        })
+      ).rejects.toThrow('Amount is too low for bridge, try at least 99900000000003')
+      expect(requests.map(request => [request.dry, request.amount])).toEqual([
         [true, '1'],
         [true, buffered]
       ])

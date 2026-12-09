@@ -41,7 +41,7 @@ import {
   depositSourceAssetId,
   depositStatusLabel,
   formatDepositAmount,
-  formatShieldReceiveNetworkMinimum,
+  formatShieldReceiveMinimumDeposit,
   hasDepositSettlementShortfall
 } from '@/popup/services/shield-deposit-options'
 import {
@@ -403,21 +403,13 @@ export function ShieldReceiveAddress({
     account?.networks.find(item => item.chain.family === 'zcash')?.chain.displayName ??
     'Zcash'
   const receiveWarning = `Only send ${symbol} on ${displayNetwork}. Using a different asset or network can result in loss of funds.`
-  const networkMinimum =
-    currentRecord?.amountMode === 'minimum'
-      ? formatShieldReceiveNetworkMinimum(
-          currentRecord,
-          asset
-            ? Number(findCatalogPrice(prices, asset.token, network, 'confidential')?.priceUsd)
-            : undefined
-        )
-      : null
+  const catalogPriceUsd = asset
+    ? findCatalogPrice(prices, asset.token, network, 'confidential')?.priceUsd
+    : undefined
   const paymentRequirement =
     currentRecord && canPay && !payment?.hasDeposit
       ? currentRecord.amountMode === 'minimum'
-        ? networkMinimum
-          ? `Minimum deposit $1 (at least ${networkMinimum} ${symbol} on this network)`
-          : 'Minimum deposit $1'
+        ? formatShieldReceiveMinimumDeposit(currentRecord, catalogPriceUsd, symbol)
         : `Send exactly ${formatDepositAmount(currentRecord.amountRaw, currentRecord.sourceDecimals)} ${symbol}`
       : null
   const inlineWarning = (
