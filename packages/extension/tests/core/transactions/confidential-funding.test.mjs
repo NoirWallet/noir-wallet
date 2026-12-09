@@ -1280,6 +1280,7 @@ test.describe('confidential funding safety rules', () => {
             correlationId: 'exact-one',
             quoteRequest: {
               ...request,
+              quoteWaitingTimeMs: undefined,
               ...(changeRecipient && !request.dry ? { recipient: sender } : {})
             },
             quote: {
@@ -1564,8 +1565,9 @@ test.describe('confidential funding safety rules', () => {
     const requests = []
     const providerFee = { recipient: 'provider.near', fee: 25 }
     const transferFee = { recipient: 'noir_swap.near', fee: 2 }
-    let formalFees
-    let formalDestinationAsset
+    let baselineFee = providerFee
+    let formalOverrides = {}
+    let changeRefundAddress = false
     globalThis.fetch = async (url, init) => {
       expect(url).toBe('https://api.rhea.finance/proxy/1click/quote')
       const request = JSON.parse(init.body)
@@ -1574,12 +1576,12 @@ test.describe('confidential funding safety rules', () => {
         correlationId: 'zec-deposit-quote',
         quoteRequest: {
           ...request,
-          ...(formalDestinationAsset && !request.dry
-            ? { destinationAsset: formalDestinationAsset }
-            : {}),
-          appFees: request.dry
-            ? [providerFee]
-            : (formalFees ?? [...(request.appFees ?? []), providerFee])
+          quoteWaitingTimeMs: undefined,
+          recipient: `0x${request.recipient.slice(2).toUpperCase()}`,
+          deadline: request.deadline.replace(/Z$/, '+00:00'),
+          ...(changeRefundAddress ? { refundTo: request.refundTo.toUpperCase() } : {}),
+          appFees: [...(request.appFees ?? []), baselineFee],
+          ...(request.dry ? {} : formalOverrides)
         },
         quote: {
           amountIn: request.amount,
@@ -1596,9 +1598,9 @@ test.describe('confidential funding safety rules', () => {
         originAsset: 'nep141:zec.omft.near',
         destinationAsset: 'nep141:arbitrum-usdc.omft.near',
         amountRaw: '200000',
-        signerId: '0x1111111111111111111111111111111111111111',
+        signerId: '0xaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa',
         refundTo: 't1ExampleRefundAddress',
-        recipient: '0x1111111111111111111111111111111111111111',
+        recipient: '0xaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa',
         depositType: 'ORIGIN_CHAIN',
         refundType: 'ORIGIN_CHAIN',
         recipientType: 'CONFIDENTIAL_INTENTS',
@@ -1623,15 +1625,36 @@ test.describe('confidential funding safety rules', () => {
       expect(requests.map(request => request.appFees)).toEqual([undefined, [transferFee]])
       expect(deposit.quoteRequest.appFees).toEqual([transferFee, providerFee])
 
-      formalFees = [providerFee]
-      await expect(api.quote(input)).rejects.toThrow('app fees do not match')
-      formalFees = [transferFee, { ...providerFee, fee: 26 }]
-      await expect(api.quote(input)).rejects.toThrow('app fees do not match')
-      formalFees = [transferFee, { ...providerFee, recipient: 'other.near' }]
-      await expect(api.quote(input)).rejects.toThrow('app fees do not match')
-      formalFees = undefined
-      formalDestinationAsset = 'nep141:other.omft.near'
+      formalOverrides = { appFees: [providerFee, transferFee] }
+      expect((await api.quote(input)).quoteRequest.appFees).toEqual([transferFee, providerFee])
+      changeRefundAddress = true
+      await expect(api.quote(input)).rejects.toThrow('provider fee quote is invalid')
+      changeRefundAddress = false
+
+      for (const appFees of [[providerFee], [transferFee, transferFee]]) {
+        formalOverrides = { appFees }
+        await expect(api.quote(input)).rejects.toThrow('app fees do not match')
+      }
+      formalOverrides = { destinationAsset: 'nep141:other.omft.near' }
       await expect(api.quote(input)).rejects.toThrow('does not match the requested funding route')
+      formalOverrides = {}
+
+      baselineFee = { recipient: transferFee.recipient, fee: 50 }
+      const prepriced = await api.quote(input)
+      expect(requests.slice(-2).map(request => [request.dry, request.appFees])).toEqual([
+        [true, undefined],
+        [false, undefined]
+      ])
+      expect(prepriced.quoteRequest.appFees).toEqual([baselineFee])
+
+      baselineFee = { ...baselineFee, fee: 40 }
+      expect((await api.quote(input)).quoteRequest.appFees).toEqual([baselineFee])
+      formalOverrides = { appFees: [{ ...baselineFee, fee: 51 }] }
+      await expect(api.quote(input)).rejects.toThrow('app fees do not match')
+      baselineFee = { ...baselineFee, fee: 51 }
+      await expect(api.quote(input)).rejects.toThrow('provider fee quote is invalid')
+      baselineFee = { recipient: providerFee.recipient, fee: 50 }
+      await expect(api.quote(input)).rejects.toThrow('provider fee quote is invalid')
     } finally {
       globalThis.fetch = originalFetch
     }

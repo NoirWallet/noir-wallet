@@ -4,6 +4,7 @@ import {
   NOIR_SEND_REFERRAL,
   NOIR_SWAP_APP_FEES,
   NOIR_SWAP_REFERRAL,
+  ZEC_ZCASH_ASSET,
   isNoirPublicConfidentialTransferReferral,
   type NoirIntentsReferral,
   type ConfidentialFundingNetworkConfig,
@@ -44,6 +45,7 @@ import {
 export { ConfidentialFundingApiError } from './confidential-http'
 
 const MAX_CONFIDENTIAL_PROVIDER_FEE_BPS = 25
+const MAX_NATIVE_ZEC_SHIELD_SWAP_PREAPPLIED_FEE_BPS = 50
 const INTENTS_CONTRACT = 'intents.near'
 const VERSIONED_NONCE_PREFIX = new Uint8Array([86, 40, 246, 198])
 const BASE58_ALPHABET = '123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz'
@@ -203,23 +205,52 @@ export function readConfidentialQuoteAppFees(
   })
 }
 
-function assertQuoteAppFees(
+function bindQuoteAppFees(
   quote: ConfidentialQuote,
   expected: readonly IntentsAppFee[],
   providerFees: readonly IntentsAppFee[]
-): void {
+): ConfidentialQuote {
   const actual = readConfidentialQuoteAppFees(quote)
   const allExpected = [...expected, ...providerFees]
+  const feeMismatch = 'Confidential quote app fees do not match the request'
   if (
     allExpected.reduce((sum, fee) => sum + fee.fee, 0) > 10_000 ||
-    actual.length !== allExpected.length ||
-    actual.some(
-      (entry, index) =>
-        entry.recipient !== allExpected[index]?.recipient || entry.fee !== allExpected[index]?.fee
-    )
+    actual.length !== allExpected.length
   ) {
-    throw new Error('Confidential quote app fees do not match the request')
+    throw new Error(feeMismatch)
   }
+  const unmatched = [...actual]
+  let reordered = false
+  for (const [expectedIndex, expectedFee] of allExpected.entries()) {
+    const index = unmatched.findIndex(
+      fee => fee.recipient === expectedFee.recipient && fee.fee === expectedFee.fee
+    )
+    if (index < 0) throw new Error(feeMismatch)
+    reordered ||= unmatched[index] !== actual[expectedIndex]
+    unmatched.splice(index, 1)
+  }
+  if (!reordered) return quote
+  return Object.freeze({
+    ...quote,
+    quoteRequest: Object.freeze({ ...quote.quoteRequest, appFees: Object.freeze(allExpected) })
+  })
+}
+
+function matchesConfidentialQuoteRequest(
+  echoed: ConfidentialQuote['quoteRequest'],
+  request: OneClickQuoteRequest
+): boolean {
+  return Object.entries(request).every(([key, expected]) => {
+    const actual = echoed[key]
+    if (key === 'quoteWaitingTimeMs' || actual === expected) return true
+    if (typeof actual !== 'string' || typeof expected !== 'string') return false
+    if (key === 'deadline') return Date.parse(actual) === Date.parse(expected)
+    return (
+      (key === 'recipient' || key === 'refundTo') &&
+      isAddress(expected, { strict: false }) &&
+      actual.toLowerCase() === expected.toLowerCase()
+    )
+  })
 }
 
 function optionalTimestamp(value: unknown, label: string): number | undefined {
@@ -896,23 +927,35 @@ export class ConfidentialFundingApi {
         : isInternalSwap
           ? NOIR_SWAP_APP_FEES
           : NOIR_PUBLIC_CONFIDENTIAL_TRANSFER_APP_FEES
-    let providerFees: readonly IntentsAppFee[] = []
-    if (!isClusterWithdrawal) {
-      const baseline = await this.quoteProviderFees(request, signal)
+    const walletFee = appFees[0]
+    const preappliedFeeLimit =
+      isDeposit &&
+      input.originAsset === ZEC_ZCASH_ASSET &&
+      input.referral === NOIR_SWAP_REFERRAL &&
+      walletFee
+        ? { recipient: walletFee.recipient, fee: MAX_NATIVE_ZEC_SHIELD_SWAP_PREAPPLIED_FEE_BPS }
+        : undefined
+    const baseline = isClusterWithdrawal
+      ? null
+      : await this.quoteProviderFees(request, signal, preappliedFeeLimit)
+    if (baseline) {
       assertConfidentialQuoteBinding(baseline.quote, input)
       if (input.dry && appFees.length === 0) return baseline.quote
-      providerFees = baseline.fees
     }
     const viewer = input.dry
       ? null
       : input.refundType === 'CONFIDENTIAL_INTENTS'
         ? ({ chainFamily: 'evm', walletAddress: input.signerId, signingMode: 'public' } as const)
         : input.viewer
-    const quote = await this.requestQuoteWithFees(request, appFees, providerFees, {
+    const preappliedRecipient = baseline?.preappliedAppFee?.recipient
+    const feesToRequest = preappliedRecipient
+      ? appFees.filter(fee => fee.recipient !== preappliedRecipient)
+      : appFees
+    const quote = await this.requestQuoteWithFees(request, feesToRequest, baseline?.fees ?? [], {
       viewer,
       signal
     })
-    if (Object.entries(request).some(([key, value]) => quote.quoteRequest[key] !== value)) {
+    if (!matchesConfidentialQuoteRequest(quote.quoteRequest, request)) {
       throw new Error('Confidential quote does not match the requested funding route')
     }
     assertConfidentialQuoteBinding(quote, input)
@@ -1029,15 +1072,13 @@ export class ConfidentialFundingApi {
       typeof value === 'string' ? Date.parse(value) : Number.NaN
     )
     const expiresAt = Math.min(...expirations)
+    const { recipient, refundTo } = quote.quoteRequest
     if (
-      Object.entries(request).some(([key, expected]) => {
-        const actual = quote.quoteRequest[key]
-        return key === 'recipient' || key === 'refundTo'
-          ? typeof actual !== 'string' ||
-              !isAddress(actual) ||
-              actual.toLowerCase() !== String(expected).toLowerCase()
-          : actual !== expected
-      }) ||
+      !matchesConfidentialQuoteRequest(quote.quoteRequest, request) ||
+      typeof recipient !== 'string' ||
+      !isAddress(recipient) ||
+      typeof refundTo !== 'string' ||
+      !isAddress(refundTo) ||
       quote.quote.amountOut !== input.amountOutRaw ||
       quote.quote.minAmountOut !== input.amountOutRaw ||
       BigInt(minimumInputRaw) > BigInt(quote.quote.amountIn) ||
@@ -1049,8 +1090,11 @@ export class ConfidentialFundingApi {
     ) {
       throw new Error('Confidential exact-output quote does not match the requested transfer')
     }
-    assertQuoteAppFees(quote, [], providerFees)
-    return Object.freeze({ ...quote, minimumInputRaw, expiresAt })
+    return Object.freeze({
+      ...bindQuoteAppFees(quote, [], providerFees),
+      minimumInputRaw,
+      expiresAt
+    })
   }
 
   private async requestQuoteWithFees(
@@ -1066,11 +1110,14 @@ export class ConfidentialFundingApi {
       await this.requestQuote({ ...request, ...(appFees.length > 0 ? { appFees } : {}) }, options),
       options.viewer
     )
-    assertQuoteAppFees(quote, appFees, providerFees)
-    return quote
+    return bindQuoteAppFees(quote, appFees, providerFees)
   }
 
-  private async quoteProviderFees(request: OneClickQuoteRequest, signal?: AbortSignal) {
+  private async quoteProviderFees(
+    request: OneClickQuoteRequest,
+    signal?: AbortSignal,
+    preappliedFeeLimit?: IntentsAppFee
+  ) {
     const baseline = { ...request, dry: true }
     const quote = parseQuote(
       await this.requestQuote(baseline, {
@@ -1079,14 +1126,19 @@ export class ConfidentialFundingApi {
       })
     )
     const fees = readConfidentialQuoteAppFees(quote)
+    const preappliedAppFee = preappliedFeeLimit
+      ? fees.find(
+          fee => fee.recipient === preappliedFeeLimit.recipient && fee.fee <= preappliedFeeLimit.fee
+        )
+      : undefined
     if (
-      Object.entries(baseline).some(([key, expected]) => quote.quoteRequest[key] !== expected) ||
+      !matchesConfidentialQuoteRequest(quote.quoteRequest, baseline) ||
       fees.length > 1 ||
-      fees.some(fee => fee.fee > MAX_CONFIDENTIAL_PROVIDER_FEE_BPS)
+      fees.some(fee => fee !== preappliedAppFee && fee.fee > MAX_CONFIDENTIAL_PROVIDER_FEE_BPS)
     ) {
       throw new Error('Confidential provider fee quote is invalid')
     }
-    return { quote, fees }
+    return { quote, fees, preappliedAppFee }
   }
 
   async generateIntent(input: {
