@@ -375,6 +375,10 @@ import {
 import { createBackgroundSolanaDAppHandler } from './solana-dapp'
 import { createBackgroundNearDAppHandler } from './near-dapp'
 import {
+  handleNearNamedAccountMessage,
+  resumeNearAccountCreation
+} from './near/near-account-messages'
+import {
   BackgroundMultichainSessionDAppHandler,
   toCaip25ErrorShape
 } from './multichain-session-dapp-handler'
@@ -2697,6 +2701,7 @@ chrome.notifications.onClicked.addListener(id => {
   void activityNotifications.open(id).catch(() => {})
 })
 void multichainStartupReady.then(() => activityNotifications.initialize()).catch(() => {})
+void resumeNearAccountCreation()
 
 chrome.runtime.onInstalled.addListener(details => {
   if (details.reason === 'install') {
@@ -4004,6 +4009,18 @@ const handleRuntimeMessage: Parameters<typeof chrome.runtime.onMessage.addListen
     message = parseTrustedExtensionRuntimeMessage(runtimeMessage)
   } catch {
     sendResponse({ error: 'Invalid or unsupported runtime message' })
+    return true
+  }
+
+  if (
+    message.type === 'NEAR_NAMED_ACCOUNT_CHECK' ||
+    message.type === 'NEAR_NAMED_ACCOUNT_CREATE' ||
+    message.type === 'NEAR_NAMED_ACCOUNT_STATUS' ||
+    message.type === 'NEAR_NAMED_ACCOUNT_ABANDON'
+  ) {
+    void handleNearNamedAccountMessage(message)
+      .then(result => sendResponse({ result }))
+      .catch(() => sendResponse({ error: 'unavailable' }))
     return true
   }
 

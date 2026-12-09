@@ -990,6 +990,14 @@ const TRUSTED_RUNTIME_SCHEMAS: Readonly<Record<string, RuntimeMessageSchema>> = 
   },
   REJECT_NEAR_TRANSFER: { required: { transactionId: isShortString } },
   RESUME_NEAR_TRANSFER: { required: { transactionId: isShortString } },
+  NEAR_NAMED_ACCOUNT_CHECK: {
+    required: { walletId: isShortString, accountId: isShortString, nearAccountId: isShortString }
+  },
+  NEAR_NAMED_ACCOUNT_CREATE: {
+    required: { walletId: isShortString, accountId: isShortString, nearAccountId: isShortString }
+  },
+  NEAR_NAMED_ACCOUNT_STATUS: { required: { walletId: isShortString, accountId: isShortString } },
+  NEAR_NAMED_ACCOUNT_ABANDON: { required: { walletId: isShortString, accountId: isShortString } },
   PREPARE_BITCOIN_TRANSFER: {
     required: { intent: isRecord },
     optional: {
@@ -1318,6 +1326,10 @@ const TRUSTED_RUNTIME_CONTEXTS: Readonly<Record<string, readonly OwnExtensionSen
     APPROVE_NEAR_TRANSFER: ['extension-page'],
     REJECT_NEAR_TRANSFER: ['extension-page'],
     RESUME_NEAR_TRANSFER: ['extension-page'],
+    NEAR_NAMED_ACCOUNT_CHECK: ['extension-page'],
+    NEAR_NAMED_ACCOUNT_CREATE: ['extension-page'],
+    NEAR_NAMED_ACCOUNT_STATUS: ['extension-page'],
+    NEAR_NAMED_ACCOUNT_ABANDON: ['extension-page'],
     PREPARE_BITCOIN_TRANSFER: ['extension-page'],
     GET_PENDING_BITCOIN_TRANSFER: ['extension-page'],
     APPROVE_BITCOIN_TRANSFER: ['extension-page'],
