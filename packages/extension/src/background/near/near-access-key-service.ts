@@ -2,8 +2,9 @@
  * Background orchestration for NEAR full-access keys.
  * Policy decisions stay in the access-key core. This module only sequences them.
  * A new attached key is stored without addedAt, broadcast, then marked addedAt
- * after confirmation. Cancel does not roll that record back: the broadcast may
- * already have left the process, and the next list reconciles addedAt.
+ * after confirmation. Cancel aborts the wait and drops drafts, but leaves a
+ * prepared operation in place. The next resume completes it from the chain
+ * list without a second broadcast when the key is already present.
  */
 import { parseNearAnyPublicKey } from '@/core/chains/near/keys/public-key'
 import {
@@ -192,6 +193,7 @@ export function createNearAccessKeyService(deps: NearAccessKeyServiceDeps) {
   const now = deps.now ?? Date.now
   const tails = new Map<string, Promise<void>>()
   const controllers = new Set<AbortController>()
+  const settling = new Set<string>()
 
   function enqueue<T>(scope: string, operation: () => Promise<T>): Promise<T> {
     const previous = tails.get(scope) ?? Promise.resolve()
@@ -371,6 +373,26 @@ export function createNearAccessKeyService(deps: NearAccessKeyServiceDeps) {
     }
   }
 
+  async function sweepUnreferencedSlots(): Promise<void> {
+    const catalog = await deps.keys.readAll()
+    const slots = await deps.slots.listAll()
+    for (const slot of slots) {
+      const referenced = catalog.records.some(
+        record =>
+          record.walletId === slot.keyDomainId &&
+          record.accountId === slot.accountId &&
+          record.signer.kind === 'attached-key' &&
+          record.signer.attachmentId === slot.attachmentId
+      )
+      const drafted = (['mainnet', 'testnet'] as const).some(network =>
+        deps.drafts
+          .forScope({ network, walletId: slot.keyDomainId, accountId: slot.accountId })
+          .some(draft => draft.attachmentId === slot.attachmentId)
+      )
+      if (!referenced && !drafted) await deps.slots.delete(slot.slotId)
+    }
+  }
+
   async function dropDraft(draft: NearAccessKeyDraft): Promise<void> {
     const owned = await deps.ops.prepared()
     if (owned.some(op => op.attachmentId === draft.attachmentId)) return
@@ -409,24 +431,25 @@ export function createNearAccessKeyService(deps: NearAccessKeyServiceDeps) {
   }
 
   async function settle(opId: string): Promise<void> {
+    if (settling.has(opId)) return
+    settling.add(opId)
     const op = await deps.ops.read(opId)
-    if (!op || op.phase !== 'prepared') return
+    if (!op || op.phase !== 'prepared') {
+      settling.delete(opId)
+      return
+    }
     const controller = new AbortController()
     controllers.add(controller)
     try {
       const outcome = await broadcast(op, controller.signal)
       const current = await deps.ops.read(opId)
       if (!current || current.phase !== 'prepared') return
-      if (outcome.kind === 'retry') return
-      if (outcome.kind === 'cancelled') {
-        await deps.ops.finish(opId, { phase: 'cancelled' })
-        return
-      }
+      if (outcome.kind === 'retry' || outcome.kind === 'cancelled') return
       if (outcome.kind === 'fail') {
         try {
           await rollback(current)
         } catch {
-          // The chain result is already final. The next list removes an unpublished attached key.
+          return
         }
         await deps.ops.finish(opId, { phase: 'failed', failureCode: outcome.code })
         return
@@ -442,6 +465,7 @@ export function createNearAccessKeyService(deps: NearAccessKeyServiceDeps) {
       await deps.ops.finish(opId, { phase: 'confirmed' })
     } finally {
       controllers.delete(controller)
+      settling.delete(opId)
     }
   }
 
@@ -558,21 +582,6 @@ export function createNearAccessKeyService(deps: NearAccessKeyServiceDeps) {
         continue
       }
       const onChain = chainHasFullAccess(keys, record.publicKey)
-      if (
-        current &&
-        record.signer.kind === 'attached-key' &&
-        record.addedAt === undefined &&
-        !onChain
-      ) {
-        await deps.keys.deleteRecord(
-          record.walletId,
-          record.accountId,
-          record.chainId,
-          record.publicKey
-        )
-        await deleteAttachment(account.keyDomainId, record.accountId, record.signer.attachmentId)
-        continue
-      }
       if (onChain && record.addedAt === undefined) await saveRecord(withAddedAt(record, now()))
       if (!onChain && record.addedAt !== undefined) await saveRecord(withAddedAt(record, undefined))
     }
@@ -617,11 +626,16 @@ export function createNearAccessKeyService(deps: NearAccessKeyServiceDeps) {
     }): Promise<NearAccessKeyListResult> {
       const account = await requireAccount(input)
       await sweepDrafts()
+      await sweepUnreferencedSlots()
       const chain = await chainFor(account)
       if (chain.status === 'ready') await reconcile(account, chain.keys)
       const listed = await optionsFor(account, chain)
       const { views } = await viewsFor(account, chain.keys)
       const catalog = await deps.keys.readAll()
+      void enqueue(scopeOf(account), async () => {
+        const op = await deps.ops.preparedFor(account.network, account.walletId, account.accountId)
+        if (op) await settle(op.opId)
+      })
       return {
         views,
         securityStatus: nearSecurityStatus(chain.keys),
@@ -684,22 +698,6 @@ export function createNearAccessKeyService(deps: NearAccessKeyServiceDeps) {
         throw new NearAccessKeyRequestError('internal')
       }
       const attachmentId = `attached:${crypto.randomUUID()}`
-      try {
-        await saveNearAttachedKeySlot({
-          store: deps.slots,
-          password: sessionPassword,
-          keyDomainId: account.keyDomainId,
-          accountId: account.accountId,
-          attachmentId,
-          credentialGenerationId: account.credentialGenerationId,
-          scheme: input.scheme,
-          origin: 'generated',
-          publicKey: material.publicKey,
-          vault: material.vault
-        })
-      } catch {
-        throw new NearAccessKeyRequestError('save-failed')
-      }
       const previous = deps.drafts.forScope(account)
       const draftId = `draft:${crypto.randomUUID()}`
       const confirmIndexes = chooseConfirmIndexes()
@@ -718,6 +716,23 @@ export function createNearAccessKeyService(deps: NearAccessKeyServiceDeps) {
         attachmentId,
         expiresAt: now() + deps.drafts.ttlMs
       })
+      try {
+        await saveNearAttachedKeySlot({
+          store: deps.slots,
+          password: sessionPassword,
+          keyDomainId: account.keyDomainId,
+          accountId: account.accountId,
+          attachmentId,
+          credentialGenerationId: account.credentialGenerationId,
+          scheme: input.scheme,
+          origin: 'generated',
+          publicKey: material.publicKey,
+          vault: material.vault
+        })
+      } catch {
+        deps.drafts.discard(account, draftId)
+        throw new NearAccessKeyRequestError('save-failed')
+      }
       for (const old of previous) {
         deps.drafts.discard(account, old.draftId)
         await dropDraft(old)
@@ -860,6 +875,7 @@ export function createNearAccessKeyService(deps: NearAccessKeyServiceDeps) {
       if (detected?.format !== 'near-ed25519' && detected?.format !== 'near-ml-dsa-65') {
         throw new NearAccessKeyRequestError('invalid-private-key')
       }
+      await password(account, input.password)
       const chain = await chainFor(account)
       let imported: NearAccessKeyImportedMaterial
       try {
@@ -886,7 +902,6 @@ export function createNearAccessKeyService(deps: NearAccessKeyServiceDeps) {
       ) {
         throw new NearAccessKeyRequestError('already-added')
       }
-      await password(account, input.password)
       if (await deps.ops.preparedFor(account.network, account.walletId, account.accountId)) {
         throw new NearAccessKeyRequestError('operation-in-progress')
       }
@@ -1084,15 +1099,13 @@ export function createNearAccessKeyService(deps: NearAccessKeyServiceDeps) {
     },
 
     async resume(): Promise<void> {
+      await sweepUnreferencedSlots()
       const network = await deps.directory.currentNetwork()
       const ops = await deps.ops.prepared()
       await Promise.all(
         ops.map(op =>
           enqueue(scopeOf(op), async () => {
-            if (op.network !== network) {
-              await deps.ops.finish(op.opId, { phase: 'cancelled' })
-              return
-            }
+            if (op.network !== network) return
             await settle(op.opId)
           }).catch(() => undefined)
         )
@@ -1115,16 +1128,8 @@ export function createNearAccessKeyService(deps: NearAccessKeyServiceDeps) {
   }
 
   async function finishCancel(drafts: readonly NearAccessKeyDraft[]): Promise<void> {
-    const ops = await deps.ops.prepared()
-    await Promise.all(
-      ops.map(op =>
-        enqueue(scopeOf(op), async () => {
-          const current = await deps.ops.read(op.opId)
-          if (current?.phase === 'prepared') await deps.ops.finish(op.opId, { phase: 'cancelled' })
-        })
-      )
-    )
     for (const draft of drafts) await dropDraft(draft)
+    await sweepUnreferencedSlots()
   }
 }
 

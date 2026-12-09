@@ -81,13 +81,24 @@ class ChainFake implements NearAccessKeyChainPort {
   }
 
   execute(
-    input: NearAccessKeyExecutionInput
+    input: NearAccessKeyExecutionInput,
+    signal: AbortSignal
   ): Promise<Awaited<ReturnType<NearAccessKeyChainPort['execute']>>> {
     this.calls += 1
     if (this.mode === 'throw') return Promise.reject(new Error('second-broadcast'))
     if (this.mode === 'fail')
       return Promise.resolve({ status: 'failed', code: 'insufficient-balance' })
-    if (this.mode === 'hang') return new Promise(() => undefined)
+    if (this.mode === 'hang') {
+      return new Promise(resolve => {
+        if (signal.aborted) {
+          resolve({ status: 'failed', code: 'cancelled' })
+          return
+        }
+        signal.addEventListener('abort', () => resolve({ status: 'failed', code: 'cancelled' }), {
+          once: true
+        })
+      })
+    }
     if (this.mode === 'restart') {
       const publicKey = input.operation === 'add' ? input.target.publicKey : input.targetPublicKey
       this.keys.push({ publicKey, permission: 'full-access' })
@@ -473,6 +484,17 @@ describe('NEAR access-key background orchestration', () => {
           walletId: 'wallet-1',
           accountId: 'account-1',
           privateKey: `ed25519:${'2'.repeat(44)}`,
+          password: 'wrong-password'
+        })
+      ),
+      'incorrect-password'
+    )
+    assert.equal(
+      await code(
+        harness.service.importKey({
+          walletId: 'wallet-1',
+          accountId: 'account-1',
+          privateKey: `ed25519:${'2'.repeat(44)}`,
           password: PASSWORD
         })
       ),
@@ -833,6 +855,58 @@ describe('NEAR access-key background orchestration', () => {
       walletId: 'wallet-1',
       accountId: 'account-1',
       opId: revoked.opId
+    })
+    assert.equal(status.status, 'confirmed')
+  })
+
+  it('keeps an interrupted attached key until the chain list shows it', async () => {
+    const harness = open()
+    const created = await draft(harness.service)
+    harness.chain.mode = 'hang'
+    const added = await harness.service.add({
+      walletId: 'wallet-1',
+      accountId: 'account-1',
+      password: PASSWORD,
+      source: 'draft',
+      draftId: created.draftId,
+      answers: answers(created)
+    })
+    await new Promise(resolve => setTimeout(resolve, 0))
+    assert.equal(harness.chain.calls, 1)
+    harness.service.cancel()
+    await harness.service.idle()
+    const before = await harness.keys.readScope({
+      walletId: 'wallet-1',
+      accountId: 'account-1',
+      chainId: CHAIN
+    })
+    assert.equal(
+      before.records.some(record => record.publicKey === ED25519_KEY),
+      true
+    )
+    assert.equal(
+      before.records.find(record => record.publicKey === ED25519_KEY)?.addedAt,
+      undefined
+    )
+    assert.equal((await harness.slots.listByKeyDomain('wallet-1')).length, 1)
+    harness.chain.keys.push({ publicKey: ED25519_KEY, permission: 'full-access' })
+    harness.chain.mode = 'throw'
+    await harness.service.list({ walletId: 'wallet-1', accountId: 'account-1' })
+    await harness.service.idle()
+    const after = await harness.keys.readScope({
+      walletId: 'wallet-1',
+      accountId: 'account-1',
+      chainId: CHAIN
+    })
+    assert.equal(
+      typeof after.records.find(record => record.publicKey === ED25519_KEY)?.addedAt,
+      'number'
+    )
+    assert.equal(harness.chain.calls, 1)
+    const status = await harness.service.opStatus({
+      walletId: 'wallet-1',
+      accountId: 'account-1',
+      opId: added.opId
     })
     assert.equal(status.status, 'confirmed')
   })

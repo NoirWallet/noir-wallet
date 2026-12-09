@@ -92,6 +92,7 @@ export interface NearAttachedKeyPublicIndex {
 export interface NearAttachedKeySlotStore {
   get(slotId: string): Promise<NearAttachedKeySlotRecord | null>
   listByKeyDomain(keyDomainId: string): Promise<readonly NearAttachedKeySlotRecord[]>
+  listAll(): Promise<readonly NearAttachedKeySlotRecord[]>
   put(record: NearAttachedKeySlotRecord): Promise<void>
   delete(slotId: string): Promise<void>
   deleteByScope(scope: { readonly keyDomainId: string; readonly accountId?: string }): Promise<void>
@@ -342,6 +343,15 @@ export class MemoryNearAttachedKeySlotStore implements NearAttachedKeySlotStore 
     for (const value of this.records.values()) {
       const record = readNearAttachedKeyListedSlot(value)
       if (record?.keyDomainId === keyDomainId) records.push(record)
+    }
+    return Object.freeze(records)
+  }
+
+  async listAll(): Promise<readonly NearAttachedKeySlotRecord[]> {
+    const records: NearAttachedKeySlotRecord[] = []
+    for (const value of this.records.values()) {
+      const record = readNearAttachedKeyListedSlot(value)
+      if (record) records.push(record)
     }
     return Object.freeze(records)
   }

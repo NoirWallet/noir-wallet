@@ -27,6 +27,21 @@ export class IndexedDbNearAttachedKeySlotStore implements NearAttachedKeySlotSto
     )
   }
 
+  listAll(): Promise<readonly NearAttachedKeySlotRecord[]> {
+    return this.read(
+      store => store.getAll(),
+      value => {
+        if (!Array.isArray(value)) return Object.freeze([])
+        return Object.freeze(
+          value.flatMap(item => {
+            const record = readNearAttachedKeyListedSlot(item)
+            return record ? [record] : []
+          })
+        )
+      }
+    )
+  }
+
   listByKeyDomain(keyDomainId: string): Promise<readonly NearAttachedKeySlotRecord[]> {
     return this.read(
       store => store.getAll(),
