@@ -437,6 +437,10 @@ export class DAppHandler {
       readonly pageUrl?: string
     } = {}
   ): Promise<{ transparent: string; shielded: string; accounts: BatchAccount[] }> {
+    await rehydrateWalletStore()
+    if (!(await this.hasActiveZcashAccount())) {
+      throw new Error('The active wallet has no Zcash account.')
+    }
     const isConnected = await dappManager.isConnected(origin)
     const authorizationRevision = await dappManager.getAuthorizationRevision(origin)
     const chosen = await this.runConnectApproval(origin, tabInfo)
@@ -727,12 +731,18 @@ export class DAppHandler {
     const wallet = useWalletStore.getState().wallets.find(item => item.id === reference.walletId)
     const account = wallet?.accounts.find(item => item.id === reference.accountId)
     if (!wallet || !account || !(await this.isZcashEnabled(wallet, account))) return null
+    const { currentWalletId, currentAccountId } = useWalletStore.getState()
+    if (!(await this.hasActiveZcashAccount())) return null
     if (
       !(await credentialSession.hasUnlockSession()) ||
       (await dappManager.getAuthorizationRevision(origin)) !== authorization.revision
     )
       return null
-    const latestReference = this.getZcashAccountReference(await dappManager.getConnection(origin))
+    const latestConnection = await dappManager.getConnection(origin)
+    const latest = useWalletStore.getState()
+    if (latest.currentWalletId !== currentWalletId || latest.currentAccountId !== currentAccountId)
+      return null
+    const latestReference = this.getZcashAccountReference(latestConnection)
     if (latestReference?.walletId !== wallet.id || latestReference.accountId !== account.id)
       return null
     return {
@@ -1070,14 +1080,19 @@ export class DAppHandler {
   }
 
   async getSessionAccounts(origin: string): Promise<readonly string[]> {
-    if (!(await credentialSession.hasUnlockSession())) return Object.freeze([])
-    await rehydrateWalletStore()
     const bound = await this.getBoundZcashAccount(origin)
-    if (!bound && shouldAutoConnectDApp(origin)) return Object.freeze([])
-    const accounts = bound
-      ? await this.resolveAccounts(origin, bound)
-      : await this.buildBatchAccounts(origin)
-    if (!(await credentialSession.hasUnlockSession())) return Object.freeze([])
+    if (!bound) return Object.freeze([])
+    const accounts = await this.resolveAccounts(origin, bound)
+    if (
+      !(await this.isAuthorizedZcashAccountCurrent(
+        origin,
+        bound.walletId,
+        bound.accountId,
+        bound.revision
+      ))
+    ) {
+      return Object.freeze([])
+    }
     return Object.freeze(accounts.map(account => account.addresses.shielded))
   }
 
@@ -1122,6 +1137,9 @@ export class DAppHandler {
     const wallet = useWalletStore.getState().getWallet(target.walletId)
     if (!isZcashHardwareKeySource(wallet?.keySource)) {
       await credentialSession.getCredentialBinding(target.walletId)
+    }
+    if (!(await this.hasActiveZcashAccount())) {
+      throw new Error('The active wallet has no Zcash account.')
     }
     await this.persistAuthorized(origin, chosen, target, tabInfo, { expectedRevision })
   }
@@ -2734,8 +2752,8 @@ export class DAppHandler {
 
     const { currentWalletId } = useWalletStore.getState()
     const account = backgroundZcashWalletRuntime.getCurrentAccount()
-    if (!currentWalletId || !account) {
-      throw new Error('No active account')
+    if (!currentWalletId || !account || !(await this.hasActiveZcashAccount())) {
+      throw new Error('The active wallet has no Zcash account.')
     }
 
     await dappManager.addAuthorizedAccount(origin, {
