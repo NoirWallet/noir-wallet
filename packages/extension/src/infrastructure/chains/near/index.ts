@@ -28,6 +28,7 @@ export { attestNearRpcEndpoint } from './near-network-attestation'
 export type { AttestNearRpcEndpointInput } from './near-network-attestation'
 export { createNearRpcClient, formatNearBalanceShortage, NearRpcError } from './near-rpc-client'
 export type {
+  NearAccessKeyListSnapshot,
   NearAccessKeyPermission,
   NearAccessKeySnapshot,
   NearAccountSnapshot,

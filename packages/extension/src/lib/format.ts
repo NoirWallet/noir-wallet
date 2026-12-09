@@ -15,6 +15,7 @@ export function formatTimestamp(timestamp: string | number | Date, template?: st
 export function formatSortAddress(address: string | undefined) {
   if (!address) return ''
   if (/[() ]/.test(address)) return address
+  if (/\.(?:near|testnet)\b/i.test(address)) return address
   const maxLength = 12
   const isLongAddress = address.length > maxLength
   return isLongAddress ? `${address.slice(0, 6)}...${address.slice(-6)}` : address

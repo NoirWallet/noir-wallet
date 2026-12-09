@@ -36,6 +36,7 @@ export {
   NEAR_RPC_ERROR_CODES,
   NearRpcError,
   type NearAccessKeyPermission,
+  type NearAccessKeyListSnapshot,
   type NearAccessKeySnapshot,
   type NearAccountSnapshot,
   type NearFinalBlockSnapshot,
