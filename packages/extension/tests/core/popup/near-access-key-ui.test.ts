@@ -4,10 +4,17 @@ import { createElement, type ReactElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { base58 } from '@scure/base'
 import { SecretTextBlock } from '@/popup/components/secret/SecretTextBlock'
+import { SecretReveal } from '@/popup/pages/near/access-keys/SecretReveal'
 import { NearAccessKeyCard } from '@/popup/components/near/access-keys/NearAccessKeyCard'
 import { NearKeyOpProgress } from '@/popup/components/near/access-keys/NearKeyOpProgress'
 import { NearKeySecurityStatus } from '@/popup/components/near/access-keys/NearKeySecurityStatus'
 import { NearKeyTypeSelector } from '@/popup/components/near/access-keys/NearKeyTypeSelector'
+import { AddKeyChoices, ImportKeyChoices } from '@/popup/pages/near/access-keys/NearAccessKeyFlows'
+import {
+  AccessKeyPhraseBackup,
+  AccessKeyPhraseConfirm
+} from '@/popup/pages/near/access-keys/access-key-phrase-panels'
+import { rememberCreatedAccessKeyLabel } from '@/popup/pages/near/access-keys/access-key-labels'
 import { nearAccessKeyMessages } from '@/popup/i18n/near-access-key-messages'
 import {
   mlDsa65PublicKeyHash,
@@ -46,10 +53,66 @@ test('hidden secret is blurred and a revealed secret shows the value', () => {
   assert.equal(revealed.includes(secret), true)
 })
 
+test('access key secret drawer masks the value and keeps copy at the drawer edge', () => {
+  const hiddenKey = markup(
+    createElement(SecretReveal, {
+      kind: 'private-key',
+      privateKey: secret,
+      words: null,
+      visible: false,
+      onVisible: () => undefined,
+      onCopy: () => undefined
+    })
+  )
+  assert.match(hiddenKey, /blur-\[5px\]/)
+  assert.match(hiddenKey, /aria-label="Reveal secret"/)
+  assert.equal(hiddenKey.includes('>Reveal<'), false)
+  assert.equal(hiddenKey.includes('>Hide<'), false)
+  assert.match(hiddenKey, />Copy</)
+  assert.match(hiddenKey, /h-\[35px\] w-\[82px\]/)
+  assert.match(hiddenKey, /min-h-\[106px\]/)
+  assert.match(hiddenKey, /overflow-y-auto/)
+  assert.equal(hiddenKey.includes('overflow-hidden'), false)
+  assert.equal(hiddenKey.includes('h-full items-center'), false)
+  assert.equal(hiddenKey.includes(secret), true)
+
+  const revealedKey = markup(
+    createElement(SecretReveal, {
+      kind: 'private-key',
+      privateKey: secret,
+      words: null,
+      visible: true,
+      onVisible: () => undefined,
+      onCopy: () => undefined
+    })
+  )
+  assert.equal(revealedKey.includes('blur-[5px]'), false)
+  assert.equal(revealedKey.includes('Reveal secret'), false)
+  assert.match(revealedKey, /aria-label="Hide secret"/)
+  assert.match(revealedKey, /cursor-pointer/)
+  assert.equal(revealedKey.includes(secret), true)
+
+  const phrase = markup(
+    createElement(SecretReveal, {
+      kind: 'phrase',
+      privateKey: null,
+      words: ['huge', 'ethics'],
+      visible: false,
+      onVisible: () => undefined,
+      onCopy: () => undefined
+    })
+  )
+  assert.match(phrase, /grid-cols-2/)
+  assert.equal(phrase.includes('grid-cols-3'), false)
+  assert.match(phrase, /blur-\[5px\]/)
+  assert.match(phrase, />huge</)
+  assert.equal(phrase.includes('------'), false)
+})
+
 test('an on-device card shows secrets and a key that cannot be revoked stays quiet', () => {
   const onDevice = markup(
     createElement(NearAccessKeyCard, {
-      scheme: 'ed25519',
+      label: 'Key #1',
       badge: 'primary',
       publicKey: 'ed25519:4fA2abcdefghijk9k',
       revealPrivateKey: true,
@@ -61,15 +124,15 @@ test('an on-device card shows secrets and a key that cannot be revoked stays qui
     })
   )
   assert.match(onDevice, />Private Key</)
-  assert.match(onDevice, />Secret Phrase</)
-  assert.match(onDevice, />Revoke</)
-  assert.match(onDevice, /Public Key/)
+  assert.match(onDevice, />Seed Phrase</)
+  assert.match(onDevice, /aria-label="Revoke"/)
+  assert.match(onDevice, /Public key/)
   assert.match(onDevice, /ed25519:4fA2abcdefghijk9k/)
   assert.equal(onDevice.includes('Set as primary'), false)
 
   const absent = markup(
     createElement(NearAccessKeyCard, {
-      scheme: 'ml-dsa-65',
+      label: 'Key #2',
       badge: 'not-on-device',
       publicKey: 'ml-dsa-65-hash:3f2a0123456789c1'
     })
@@ -102,7 +165,7 @@ test('security status renders one of the three labels', () => {
   }
 })
 
-test('type selector defaults to ML-DSA-65 and follows the value prop', () => {
+test('type selector defaults to ed25519 and keeps the radio after the label', () => {
   const options = [
     { scheme: 'ml-dsa-65' as const, source: 'wallet-seed' as const },
     { scheme: 'ed25519' as const, source: 'new-mnemonic' as const }
@@ -114,21 +177,30 @@ test('type selector defaults to ML-DSA-65 and follows the value prop', () => {
     })
   )
   assert.match(initial, /role="radiogroup"/)
-  assert.match(initial, /aria-checked="true"[\s\S]*ML-DSA-65 \(Recommended\)/)
-  assert.match(initial, /aria-checked="false"[\s\S]*Ed25519/)
+  const recommended = initial.indexOf('ed25519 (Recommended)')
+  const quantum = initial.indexOf('ML-DSA-65')
+  const selected = initial.indexOf('aria-checked="true"')
+  const unselected = initial.indexOf('aria-checked="false"')
+  assert.ok(selected !== -1 && selected < recommended)
+  assert.ok(recommended < unselected && unselected < quantum)
+  assert.ok(initial.indexOf('bg-primary', recommended) > recommended)
   assert.match(initial, /Post-quantum key with 24-word seed phrase recovery/)
   assert.match(initial, /Standard NEAR key with seed phrase recovery/)
   assert.equal(initial.includes('secp256k1'), false)
+  assert.equal(initial.includes('ML-DSA-65 (Recommended)'), false)
 
   const chosen = markup(
     createElement(NearKeyTypeSelector, {
-      value: 'ed25519',
+      value: 'ml-dsa-65',
       options,
       onChange: () => undefined
     })
   )
-  assert.match(chosen, /aria-checked="false"[\s\S]*ML-DSA-65/)
-  assert.match(chosen, /aria-checked="true"[\s\S]*Ed25519/)
+  const chosenRecommended = chosen.indexOf('ed25519 (Recommended)')
+  const chosenQuantum = chosen.indexOf('ML-DSA-65')
+  assert.ok(chosen.indexOf('aria-checked="false"') < chosenRecommended)
+  assert.ok(chosenRecommended < chosen.indexOf('aria-checked="true"'))
+  assert.ok(chosen.indexOf('aria-checked="true"') < chosenQuantum)
 })
 
 test('progress copy switches with the phase prop', () => {
@@ -147,7 +219,7 @@ test('a short public key stays whole and a long ML-DSA key is shortened', () => 
   const publicKey = 'ed25519:4fA2abcdefghijk9k'
   const active = markup(
     createElement(NearAccessKeyCard, {
-      scheme: 'ed25519',
+      label: 'Key #1',
       badge: 'primary',
       publicKey
     })
@@ -155,14 +227,14 @@ test('a short public key stays whole and a long ML-DSA key is shortened', () => 
   assert.match(active, new RegExp(`title="${publicKey}"`))
   assert.match(active, /ed25519:4fA2abcdefghijk9k/)
   assert.equal(active.includes('ed25519:4fA2...9k'), false)
-  assert.match(active, /text-primary/)
-  assert.match(active, />Primary</)
+  assert.match(active, />Primary Key</)
+  assert.match(active, /title="Key #1"/)
 
   const longBody = 'a'.repeat(120)
   const longKey = `ml-dsa-65:${longBody}`
   const shortened = markup(
     createElement(NearAccessKeyCard, {
-      scheme: 'ml-dsa-65',
+      label: 'Key #1',
       publicKey: longKey
     })
   )
@@ -178,7 +250,7 @@ test('a local ML-DSA card shows the hash instead of the shortened public key', (
   const publicKeyHash = mlDsa65PublicKeyHash(bytes)
   const card = markup(
     createElement(NearAccessKeyCard, {
-      scheme: 'ml-dsa-65',
+      label: 'Trading',
       publicKey,
       revealPrivateKey: true,
       revealPhrase: true,
@@ -191,7 +263,8 @@ test('a local ML-DSA card shows the hash instead of the shortened public key', (
   assert.match(card, new RegExp(`title="${publicKey}"`))
   assert.match(card, new RegExp(publicKeyHash))
   assert.equal(card.includes(`ml-dsa-65:${body.slice(0, 4)}...${body.slice(-2)}`), false)
-  assert.match(card, />Revoke</)
+  assert.match(card, /aria-label="Revoke"/)
+  assert.match(card, /title="Trading"/)
 })
 
 const unchangedLocales = new Set([
@@ -203,6 +276,14 @@ const unchangedLocales = new Set([
 
 const requiredEnglish = {
   accessKeys: 'Access keys',
+  privateKeyManagement: 'Private Key Management',
+  addNewAccessKey: 'Add New Access Key',
+  addKnownAccessKey: 'Add Known Access Key',
+  primaryKey: 'Primary Key',
+  setAsPrimaryKey: 'Set as Primary Key',
+  seedPhrase: 'Seed Phrase',
+  publicKeyLabel: 'Public key',
+  keyNumber: 'Key #{n}',
   fullAccessKeys: 'Full access keys',
   appKeys: 'App keys',
   importAKey: 'Import a key',
@@ -214,16 +295,23 @@ const requiredEnglish = {
   sourceNewPhrase: 'New 24-word recovery phrase',
   networkFee: 'Network fee',
   storageDeposit: 'Storage deposit about 0.0008 NEAR, returned on revoke',
-  savedIt: "I've saved it",
+  savedIt: "I've saved them",
+  accessKeyLabel: 'Access Key Label',
+  accessKeyLabelPlaceholder: 'Enter a label for this access key',
+  secretRecoveryPhrase: 'Secret Recovery Phrase',
+  confirmRecoveryPhrase: 'Confirm Recovery Phrase',
   keyAdded: 'Key added',
   setAsPrimary: 'Set as primary',
   done: 'Done',
   revealPrivateKey: 'Reveal private key',
+  revealSecret: 'Reveal secret',
+  hideSecret: 'Hide secret',
+  privateKeyDrawerTitle: 'Private key',
   publicKey: 'Public Key',
   secretPhrase: 'Secret Phrase',
   generateNewKey: 'Generate New Key',
-  hardwareKey: 'Hardware Key',
-  schemeMlDsaRecommended: 'ML-DSA-65 (Recommended)',
+  hardwareKey: 'Hardware key',
+  schemeEd25519Recommended: 'ed25519 (Recommended)',
   privateKeyWarning:
     'Be very careful where you store or share this key. Anyone who has access to it can take over this wallet account.',
   phraseWarning:
@@ -263,6 +351,10 @@ test('access key catalog has en, ko, and zh-TW for every key', () => {
   assert.match(nearAccessKeyMessages.notAddedFee[0], /0\.0008 NEAR/)
   assert.match(nearAccessKeyMessages.notAddedFee[0], /on-chain first/)
   assert.equal(nearAccessKeyMessages.appKeysCount[0].includes('{count}'), true)
+  assert.equal(nearAccessKeyMessages.keyNumber[0].includes('{n}'), true)
+  assert.equal(nearAccessKeyMessages.keyNumber[1].includes('{n}'), true)
+  assert.equal(nearAccessKeyMessages.keyNumber[2].includes('{n}'), true)
+  assert.match(nearAccessKeyMessages.addKnownAccessKeyBody[0], /not yet known to Noir/)
 })
 
 function createHost() {
@@ -378,4 +470,239 @@ test('clearAfterMs clears that copy, skips a newer copy, and stops after unmount
     if (previousAct === undefined) delete actFlag.IS_REACT_ACT_ENVIRONMENT
     else actFlag.IS_REACT_ACT_ENVIRONMENT = previousAct
   }
+})
+
+const addOptions = [
+  { scheme: 'ml-dsa-65' as const, source: 'new-mnemonic' as const },
+  { scheme: 'ed25519' as const, source: 'wallet-seed' as const }
+]
+
+test('add key choices start expanded and collapse the generate section to the right', () => {
+  const open = markup(
+    createElement(AddKeyChoices, {
+      options: addOptions,
+      scheme: 'ed25519',
+      generateOpen: true,
+      onGenerateOpenChange: () => undefined,
+      onSchemeChange: () => undefined,
+      onHardware: () => undefined,
+      onContinue: () => undefined
+    })
+  )
+  assert.match(open, /aria-expanded="true"/)
+  assert.match(open, /data-chevron="up"/)
+  assert.match(open, /data-chevron="right"/)
+  assert.match(open, /role="radiogroup"/)
+  assert.match(open, /ed25519 \(Recommended\)/)
+  assert.match(open, /Create a new recovery phrase for this wallet/)
+  assert.match(open, /Hardware key/)
+  assert.match(open, /Continue/)
+  const recommended = open.indexOf('ed25519 (Recommended)')
+  const quantum = open.indexOf('ML-DSA-65')
+  assert.ok(recommended !== -1 && recommended < quantum)
+
+  const collapsed = markup(
+    createElement(AddKeyChoices, {
+      options: addOptions,
+      scheme: 'ed25519',
+      generateOpen: false,
+      onGenerateOpenChange: () => undefined,
+      onSchemeChange: () => undefined,
+      onHardware: () => undefined,
+      onContinue: () => undefined
+    })
+  )
+  assert.match(collapsed, /aria-expanded="false"/)
+  assert.match(collapsed, /data-chevron="right"/)
+  assert.equal(collapsed.includes('data-chevron="up"'), false)
+  assert.equal(collapsed.includes('radiogroup'), false)
+  assert.equal(collapsed.includes('ed25519 (Recommended)'), false)
+  assert.match(collapsed, /Continue/)
+})
+
+test('add key continue stays disabled when no scheme is available', () => {
+  const empty = markup(
+    createElement(AddKeyChoices, {
+      options: [],
+      scheme: null,
+      generateOpen: true,
+      onGenerateOpenChange: () => undefined,
+      onSchemeChange: () => undefined,
+      onHardware: () => undefined,
+      onContinue: () => undefined
+    })
+  )
+  const continueButton = empty.slice(empty.lastIndexOf('<button'))
+  assert.match(continueButton, /disabled/)
+  assert.match(continueButton, /Continue/)
+})
+
+test('add key continue stays disabled and busy while a hardware tab is open', () => {
+  const html = markup(
+    createElement(AddKeyChoices, {
+      options: addOptions,
+      scheme: 'ed25519',
+      generateOpen: true,
+      busy: true,
+      onGenerateOpenChange: () => undefined,
+      onSchemeChange: () => undefined,
+      onHardware: () => undefined,
+      onContinue: () => undefined
+    })
+  )
+  const continueButton = html.slice(html.lastIndexOf('<button'))
+  assert.match(continueButton, /disabled/)
+  assert.match(continueButton, /aria-busy="true"/)
+  assert.match(continueButton, /Continue/)
+})
+
+test('import key choices are navigation cards without a radio group or continue', () => {
+  const html = markup(
+    createElement(ImportKeyChoices, {
+      onMaterial: () => undefined,
+      onHardware: () => undefined
+    })
+  )
+  assert.equal(html.includes('radiogroup'), false)
+  assert.equal(/\bContinue\b/.test(html), false)
+  assert.match(html, /Private Key \/ Seed Phrase/)
+  assert.match(html, /Hardware key/)
+  assert.equal(html.match(/data-chevron="right"/g)?.length, 2)
+})
+
+test('generated phrase keeps the blur mask and pins copy above continue', () => {
+  const words = Array.from({ length: 24 }, (_, index) => `word${index}`)
+  const hidden = markup(
+    createElement(AccessKeyPhraseBackup, {
+      label: '',
+      words,
+      revealed: false,
+      saved: false,
+      onLabel: () => undefined,
+      onRevealed: () => undefined,
+      onSaved: () => undefined,
+      onCopy: () => undefined,
+      onContinue: () => undefined
+    })
+  )
+  const footerAt = hidden.indexOf('data-slot="phrase-footer"')
+  const grid = hidden.slice(0, footerAt)
+  const footer = hidden.slice(footerAt)
+  assert.ok(footerAt > hidden.indexOf('data-slot="phrase-grid"'))
+  assert.match(grid, /overflow-y-auto/)
+  assert.match(grid, /blur-\[5px\]/)
+  assert.match(grid, />word23</)
+  assert.equal(grid.includes('------'), false)
+  assert.equal(grid.includes('>Copy<'), false)
+  assert.equal(grid.includes('>Reveal<'), false)
+  assert.match(grid, /aria-label="Reveal secret"/)
+  assert.match(footer, />Copy</)
+  assert.match(footer, /saved them/)
+  assert.match(footer, />Continue</)
+  assert.match(footer, /bg-black\/50/)
+  assert.match(hidden, /Access Key Label/)
+  assert.match(hidden, /Secret Recovery Phrase/)
+  assert.match(hidden, /placeholder="Enter a label for this access key"/)
+  assert.equal(hidden.includes('Key #'), false)
+  assert.match(hidden, /value=""/)
+
+  const revealed = markup(
+    createElement(AccessKeyPhraseBackup, {
+      label: 'Desk',
+      words: ['huge', 'ethics'],
+      revealed: true,
+      saved: true,
+      onLabel: () => undefined,
+      onRevealed: () => undefined,
+      onSaved: () => undefined,
+      onCopy: () => undefined,
+      onContinue: () => undefined
+    })
+  )
+  assert.equal(revealed.includes('blur-[5px]'), false)
+  assert.match(revealed, /aria-label="Hide secret"/)
+  assert.equal(revealed.includes('Reveal secret'), false)
+  assert.equal(revealed.includes('bg-black/50'), false)
+  assert.match(revealed, /value="Desk"/)
+})
+
+test('phrase confirmation drops the cell ordinal and keeps the selected-words box', () => {
+  const huge = { optionId: 3, word: 'huge' }
+  const ethics = { optionId: 10, word: 'ethics' }
+  const html = markup(
+    createElement(AccessKeyPhraseConfirm, {
+      first: '4th',
+      second: '11th',
+      choices: [huge, ethics],
+      selected: [huge],
+      selectedPositions: ['4th'],
+      errorMessage: null,
+      busy: false,
+      onToggle: () => undefined,
+      onSubmit: () => undefined
+    })
+  )
+  const footerAt = html.indexOf('data-slot="confirm-footer"')
+  const choices = html.slice(0, footerAt)
+  const footer = html.slice(footerAt)
+  assert.match(choices, /text-primary">4th</)
+  assert.match(choices, /text-primary">11th</)
+  assert.match(choices, /overflow-y-auto/)
+  const pressed = choices.match(/<button[^>]*aria-pressed="true"[^>]*>[\s\S]*?<\/button>/)
+  assert.ok(pressed)
+  assert.match(pressed[0], /border-primary/)
+  assert.match(pressed[0], /bg-primary\/10/)
+  assert.match(pressed[0], />huge</)
+  assert.equal(pressed[0].includes('4th'), false)
+  const plain = choices.match(/<button[^>]*aria-pressed="false"[^>]*>[\s\S]*?<\/button>/)
+  assert.ok(plain)
+  assert.match(plain[0], /border-white\/15/)
+  assert.equal(plain[0].includes('border-primary'), false)
+  assert.equal(choices.includes('Selected words:'), false)
+  assert.match(footer, /Selected words:/)
+  assert.match(footer, /4th: huge/)
+  assert.match(footer, />Add</)
+  assert.match(footer, /bg-black\/50/)
+})
+
+test('phrase confirmation keeps the add button disabled while the request is in progress', () => {
+  const huge = { optionId: 3, word: 'huge' }
+  const ethics = { optionId: 10, word: 'ethics' }
+  const html = markup(
+    createElement(AccessKeyPhraseConfirm, {
+      first: '5th',
+      second: '14th',
+      choices: [huge, ethics],
+      selected: [huge, ethics],
+      selectedPositions: ['5th', '14th'],
+      errorMessage: null,
+      busy: true,
+      onToggle: () => undefined,
+      onSubmit: () => undefined
+    })
+  )
+  const footer = html.slice(html.indexOf('data-slot="confirm-footer"'))
+  const addButton = footer.slice(footer.lastIndexOf('<button'))
+  assert.match(addButton, /disabled/)
+  assert.match(addButton, /aria-busy="true"/)
+  assert.match(addButton, />Add</)
+  assert.match(footer, /bg-black\/50/)
+})
+
+test('an empty access key label is not stored', async () => {
+  const writes: string[] = []
+  assert.equal(
+    await rememberCreatedAccessKeyLabel('   ', async label => {
+      writes.push(label)
+    }),
+    false
+  )
+  assert.deepEqual(writes, [])
+  assert.equal(
+    await rememberCreatedAccessKeyLabel('  Desk  ', async label => {
+      writes.push(label)
+    }),
+    true
+  )
+  assert.deepEqual(writes, ['Desk'])
 })

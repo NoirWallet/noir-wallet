@@ -35,11 +35,8 @@ import {
   supportsZcashViewingKeyExport
 } from '@/core/wallet/account-network-selection'
 import { DEFAULT_NETWORK } from '@/lib/runtime-network'
-import { useTranslation } from '@/popup/i18n'
-import { nearAccessKeyMessages } from '@/popup/i18n/near-access-key-messages'
 import {
   nearAccessKeysEntryVisible,
-  nearAccessKeysPath,
   nearFeatureEnabled
 } from '../near/access-keys/access-key-screen'
 import { AccountAvatar } from '../../components/account/AccountAvatar'
@@ -50,7 +47,6 @@ export function AccountDetail() {
   const accountId = searchParams.get('accountId')
   const walletId = searchParams.get('walletId')
   const { alert, confirm } = useDialog()
-  const { t: accessKeyText } = useTranslation(nearAccessKeyMessages)
   const { accountDisplayNames, wallets, currentWalletId, currentAccountId } = useWalletStore()
   const openResyncZcash = useResyncZcash()
   const [renameOpen, setRenameOpen] = useState(false)
@@ -80,6 +76,13 @@ export function AccountDetail() {
   const isHardwareWallet = isZcashHardwareKeySource(wallet?.keySource)
   const isCurrentAccount = wallet.id === currentWalletId && account.id === currentAccountId
   const zcashEnabled = isAccountNetworkEnabled(account, DEFAULT_NETWORK, 'zcash')
+  const showPrivateKey =
+    !isHardwareWallet ||
+    nearAccessKeysEntryVisible({
+      nearFeatureEnabled: nearFeatureEnabled(),
+      account,
+      network: DEFAULT_NETWORK
+    })
 
   const menuItems = [
     {
@@ -133,22 +136,11 @@ export function AccountDetail() {
           icon: 'lucide:panel-left',
           action: () => navigate(`/view-seed-phrase?accountId=${accountId}&walletId=${walletId}`)
         },
-    !isHardwareWallet
+    showPrivateKey
       ? {
           label: 'Private Key',
           icon: 'lucide:key-round',
           action: () => navigate(`/export-private-key?accountId=${accountId}&walletId=${walletId}`)
-        }
-      : null,
-    nearAccessKeysEntryVisible({
-      nearFeatureEnabled: nearFeatureEnabled(),
-      account,
-      network: DEFAULT_NETWORK
-    })
-      ? {
-          label: accessKeyText('accessKeys'),
-          icon: 'lucide:key',
-          action: () => navigate(nearAccessKeysPath({ walletId: wallet.id, accountId: account.id }))
         }
       : null
   ].filter(item => item !== null)

@@ -316,6 +316,7 @@ async function draft(service: NearAccessKeyService) {
     accountId: 'account-1',
     scheme: 'ed25519'
   })
+  assert.equal(created.publicKey, ED25519_KEY)
   return created
 }
 
@@ -760,6 +761,7 @@ describe('NEAR access-key background orchestration', () => {
       accountId: 'account-1'
     })
     assert.deepEqual(preview.words, WORDS)
+    assert.equal(preview.publicKey, ML_DSA_KEY)
     assert.equal(
       await code(
         harness.service.add({

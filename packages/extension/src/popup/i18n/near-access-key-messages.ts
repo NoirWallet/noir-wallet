@@ -2,6 +2,35 @@ import type { MessageCatalog } from './messages'
 
 export const nearAccessKeyMessages = {
   accessKeys: ['Access keys', '액세스 키', '存取金鑰'],
+  privateKeyManagement: ['Private Key Management', '개인 키 관리', '私鑰管理'],
+  addNewAccessKey: ['Add New Access Key', '새 액세스 키 추가', '新增存取金鑰'],
+  addNewAccessKeyBody: [
+    'NEAR now supports ML-DSA-65, a post-quantum signature to quantum attacks.',
+    'NEAR는 이제 양자 공격에 대응하는 포스트 양자 서명 ML-DSA-65를 지원합니다.',
+    'NEAR 現已支援 ML-DSA-65，這是可抵禦量子攻擊的後量子簽章。'
+  ],
+  addAction: ['Add', '추가', '新增'],
+  addKnownAccessKey: ['Add Known Access Key', '알려진 액세스 키 추가', '新增已知存取金鑰'],
+  addKnownAccessKeyBody: [
+    'Import an existing access key that is already on-chain but not yet known to Noir.',
+    '이미 체인에 있지만 Noir가 아직 알지 못하는 액세스 키를 가져옵니다.',
+    '匯入已在鏈上、但 Noir 尚未識別的存取金鑰。'
+  ],
+  importAction: ['Import', '가져오기', '匯入'],
+  primaryKey: ['Primary Key', '기본 키', '主要金鑰'],
+  setAsPrimaryKey: ['Set as Primary Key', '기본 키로 설정', '設為主要金鑰'],
+  seedPhrase: ['Seed Phrase', '시드 문구', '助記詞'],
+  publicKeyLabel: ['Public key', '공개 키', '公鑰'],
+  keyNumber: ['Key #{n}', '키 #{n}', '金鑰 #{n}'],
+  editKeyLabel: ['Edit key label', '키 이름 편집', '編輯金鑰名稱'],
+  keyLabel: ['Key label', '키 이름', '金鑰名稱'],
+  accessKeyLabel: ['Access Key Label', '액세스 키 이름', '存取金鑰名稱'],
+  accessKeyLabelPlaceholder: [
+    'Enter a label for this access key',
+    '이 액세스 키의 이름을 입력하세요',
+    '輸入此存取金鑰的名稱'
+  ],
+  saveLabel: ['Save', '저장', '儲存'],
   fullAccessKeys: ['Full access keys', '전체 액세스 키', '完整存取金鑰'],
   appKeys: ['App keys', '앱 키', '應用程式金鑰'],
   appKeysCount: ['App keys ({count})', '앱 키 ({count})', '應用程式金鑰 ({count})'],
@@ -24,11 +53,13 @@ export const nearAccessKeyMessages = {
     '스토리지 보증금 약 0.0008 NEAR, 해지하면 반환됩니다',
     '儲存保證金約 0.0008 NEAR，撤銷時退回'
   ],
-  savedIt: ["I've saved it", '저장했습니다', '我已保存'],
+  savedIt: ["I've saved them", '저장했습니다', '我已保存'],
   keyAdded: ['Key added', '키를 추가했습니다', '已新增金鑰'],
   setAsPrimary: ['Set as primary', '기본 키로 설정', '設為主要金鑰'],
   done: ['Done', '완료', '完成'],
   revealPrivateKey: ['Reveal private key', '개인 키 표시', '顯示私鑰'],
+  revealSecret: ['Reveal secret', '비밀 표시', '顯示機密'],
+  hideSecret: ['Hide secret', '비밀 숨기기', '隱藏機密'],
   copyPrivateKey: ['Copy private key', '개인 키 복사', '複製私鑰'],
   exportPrivateKey: ['Export private key', '개인 키 내보내기', '匯出私鑰'],
   revoke: ['Revoke', '해지', '撤銷'],
@@ -118,17 +149,20 @@ export const nearAccessKeyMessages = {
   enterPassword: ['Enter password', '비밀번호 입력', '輸入密碼'],
   walletPassword: ['Wallet password', '지갑 비밀번호', '錢包密碼'],
   privateKey: ['Private Key', '개인 키', '私鑰'],
+  privateKeyDrawerTitle: ['Private key', '개인 키', '私鑰'],
   publicKey: ['Public Key', '공개 키', '公鑰'],
   secretPhrase: ['Secret Phrase', '복구 문구', '助記詞'],
+  secretRecoveryPhrase: ['Secret Recovery Phrase', '비밀 복구 문구', '秘密恢復助記詞'],
+  confirmRecoveryPhrase: ['Confirm Recovery Phrase', '복구 문구 확인', '確認恢復助記詞'],
   generateNewKey: ['Generate New Key', '새 키 생성', '產生新金鑰'],
   generateNewKeyBody: [
-    'Generate a new seed phrase recovery key for this wallet',
-    '이 지갑의 새 시드 문구 복구 키를 생성합니다',
-    '為此錢包產生新的助記詞恢復金鑰'
+    'Create a new recovery phrase for this wallet',
+    '이 지갑의 새 복구 문구를 만듭니다',
+    '為此錢包建立新的恢復助記詞'
   ],
-  hardwareKey: ['Hardware Key', '하드웨어 키', '硬體金鑰'],
+  hardwareKey: ['Hardware key', '하드웨어 키', '硬體金鑰'],
   hardwareKeyBody: ['Use a hardware device', '하드웨어 기기를 사용합니다', '使用硬體裝置'],
-  schemeMlDsaRecommended: ['ML-DSA-65 (Recommended)', 'ML-DSA-65 (권장)', 'ML-DSA-65（推薦）'],
+  schemeEd25519Recommended: ['ed25519 (Recommended)', 'ed25519 (권장)', 'ed25519（推薦）'],
   schemeEd25519Body: [
     'Standard NEAR key with seed phrase recovery',
     '시드 문구로 복구할 수 있는 표준 NEAR 키입니다',

@@ -1,16 +1,20 @@
-import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
-import { Icon } from '@iconify/react'
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { NEAR_FULL_ACCESS_KEYS_STORAGE_KEY } from '@/core/chains/near/access-keys'
 import { CopyToast, useCopyToClipboard } from '@/popup/components/common/CopyToast'
 import { InlineError } from '@/popup/components/common/InlineError'
 import { PageHeader } from '@/popup/components/common/PageHeader'
 import { SensitivePasswordSheet } from '@/popup/components/auth/SensitivePasswordSheet'
-import { SeedPhraseDisplay } from '@/popup/components/seed-phrase/SeedPhraseDisplay'
-import { SecretTextBlock } from '@/popup/components/secret/SecretTextBlock'
 import { NearAccessKeyListSkeleton } from '@/popup/components/near/access-keys/NearAccessKeyCard'
 import { NearKeyOpProgress } from '@/popup/components/near/access-keys/NearKeyOpProgress'
-import { WarningBox } from '@/popup/components/ui/WarningBox'
 import { Button } from '@/popup/components/ui/button'
+import { Input } from '@/popup/components/ui/input'
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle
+} from '@/popup/components/ui/dialog'
 import { useNavigate } from '@/popup/provider/Router'
 import { useTranslation } from '@/popup/i18n'
 import { nearAccessKeyMessages } from '@/popup/i18n/near-access-key-messages'
@@ -39,8 +43,25 @@ import {
   type NearAccessKeyCardModel
 } from './access-key-screen'
 import { NearAccessKeyAddBody, NearAccessKeyImportBody } from './NearAccessKeyFlows'
+import {
+  NEAR_ACCESS_KEY_LABEL_MAX_LENGTH,
+  NEAR_ACCESS_KEY_LABELS_STORAGE_KEY,
+  pruneStoredNearAccessKeyLabels,
+  readNearAccessKeyLabels,
+  rememberCreatedAccessKeyLabel,
+  saveNearAccessKeyLabel,
+  type NearAccessKeyLabelScope
+} from './access-key-labels'
 import { NearAccessKeysScreen } from './NearAccessKeysScreen'
+import { SecretReveal } from './SecretReveal'
 import { useNearAccessKeyRoute } from './use-near-access-key-route'
+
+type LabelEdit = {
+  readonly publicKey: string
+  readonly draft: string
+  readonly busy: boolean
+  readonly error: boolean
+}
 
 type ListLoad =
   | { readonly status: 'loading' }
@@ -78,7 +99,7 @@ export function NearAccessKeysPage() {
   if (!route.scope) {
     return (
       <div className="page-container">
-        <PageHeader title={t('accessKeys')} showBack />
+        <PageHeader title={t('privateKeyManagement')} showBack />
         <div className="page-content">
           <InlineError message={t('reopenToContinue')} />
         </div>
@@ -121,7 +142,15 @@ function NearAccessKeysLoaded({
   const { copyToClipboard, showToast, copyFailed } = useCopyToClipboard()
   const [load, setLoad] = useState<ListLoad>({ status: 'loading' })
   const [sheet, setSheet] = useState<SheetState>({ status: 'closed' })
+  const labelScope = useMemo<NearAccessKeyLabelScope>(
+    () => ({ network, walletId, accountId }),
+    [network, walletId, accountId]
+  )
+  const [customLabels, setCustomLabels] = useState<Readonly<Record<string, string>>>({})
+  const [labelEdit, setLabelEdit] = useState<LabelEdit | null>(null)
   const [flowBack, setFlowBack] = useState<(() => void) | null>(null)
+  const [addFrame, setAddFrame] = useState<'compact' | 'mnemonic'>('compact')
+  const [addTitleKey, setAddTitleKey] = useState<NearAccessKeyCopyKey | null>(null)
   const mounted = useRef(true)
   const busy = useRef(false)
   const refreshQueued = useRef(false)
@@ -129,6 +158,7 @@ function NearAccessKeysLoaded({
   const refreshId = useRef(0)
   const openedSheet = useRef(false)
   const sheetEpoch = useRef(0)
+  const passwordLock = useRef(false)
 
   const refresh = useCallback(async () => {
     const id = ++refreshId.current
@@ -150,9 +180,12 @@ function NearAccessKeysLoaded({
   }, [refresh])
 
   const closeSheet = useCallback(() => {
+    passwordLock.current = false
     sheetEpoch.current += 1
     pollAlive.current = false
     setFlowBack(null)
+    setAddFrame('compact')
+    setAddTitleKey(null)
     setSheet({ status: 'closed' })
   }, [])
 
@@ -180,6 +213,41 @@ function NearAccessKeysLoaded({
       closeSheet()
     }
   }, [refresh, network, closeSheet])
+
+  useEffect(() => {
+    let alive = true
+    const refreshLabels = () => {
+      void readNearAccessKeyLabels(labelScope).then(
+        next => {
+          if (alive) setCustomLabels(next)
+        },
+        () => undefined
+      )
+    }
+    refreshLabels()
+    const onChanged = (changes: Readonly<Record<string, unknown>>, areaName: string) => {
+      if (areaName !== 'local' || !(NEAR_ACCESS_KEY_LABELS_STORAGE_KEY in changes)) return
+      refreshLabels()
+    }
+    chrome.storage.onChanged.addListener(onChanged)
+    return () => {
+      alive = false
+      chrome.storage.onChanged.removeListener(onChanged)
+    }
+  }, [labelScope])
+
+  const livePublicKeys = useMemo(() => {
+    if (load.status !== 'ready') return null
+    return load.list.views
+      .filter(view => view.permission === 'full-access')
+      .map(view => view.publicKey)
+  }, [load])
+
+  useEffect(() => {
+    // A failed list must not drop labels for keys the request never returned.
+    if (!livePublicKeys) return
+    void pruneStoredNearAccessKeyLabels(labelScope, livePublicKeys).catch(() => undefined)
+  }, [labelScope, livePublicKeys])
 
   const screen =
     load.status === 'ready'
@@ -220,128 +288,154 @@ function NearAccessKeysLoaded({
   }, [screen, requestedSheet, needsFunding, replace, scope.walletId, scope.accountId, t])
 
   const confirmPassword = async () => {
-    if (sheet.status !== 'password' || sheet.busy || sheet.password.length === 0) return
+    if (
+      sheet.status !== 'password' ||
+      sheet.busy ||
+      passwordLock.current ||
+      sheet.password.length === 0
+    )
+      return
+    passwordLock.current = true
     const epoch = sheetEpoch.current
     const password = sheet.password
     const intent = sheet.intent
-    if (intent.kind === 'private-key' || intent.kind === 'phrase') {
-      setSheet({ ...sheet, busy: true, errorKey: null })
-      const result =
-        intent.kind === 'private-key'
-          ? await requestNearAccessKeyExport({ scope, publicKey: intent.publicKey, password })
-          : await requestNearAccessKeyExportPhrase({ scope, publicKey: intent.publicKey, password })
-      if (!mounted.current || sheetEpoch.current !== epoch) return
-      if (!result.ok) {
-        setSheet({ ...sheet, busy: false, errorKey: result.messageKey })
+    try {
+      if (intent.kind === 'private-key' || intent.kind === 'phrase') {
+        setSheet({ ...sheet, busy: true, errorKey: null })
+        const result =
+          intent.kind === 'private-key'
+            ? await requestNearAccessKeyExport({ scope, publicKey: intent.publicKey, password })
+            : await requestNearAccessKeyExportPhrase({
+                scope,
+                publicKey: intent.publicKey,
+                password
+              })
+        if (!mounted.current || sheetEpoch.current !== epoch) return
+        if (!result.ok) {
+          setSheet({ ...sheet, busy: false, errorKey: result.messageKey })
+          return
+        }
+        setSheet({
+          status: 'secret',
+          kind: intent.kind,
+          privateKey: 'privateKey' in result.value ? result.value.privateKey : null,
+          words: 'words' in result.value ? result.value.words : null,
+          visible: false
+        })
         return
       }
-      setSheet({
-        status: 'secret',
-        kind: intent.kind,
-        privateKey: 'privateKey' in result.value ? result.value.privateKey : null,
-        words: 'words' in result.value ? result.value.words : null,
-        visible: false
-      })
-      return
-    }
-    if (intent.kind === 'import' || intent.kind === 'add') {
-      setSheet({ ...sheet, busy: true, errorKey: null })
-      const verified = await requestNearAccessKeyVerifyPassword({ scope, password })
-      if (!mounted.current || sheetEpoch.current !== epoch) return
-      if (!verified.ok) {
-        setSheet({ ...sheet, busy: false, errorKey: verified.messageKey })
+      if (intent.kind === 'import' || intent.kind === 'add') {
+        setSheet({ ...sheet, busy: true, errorKey: null })
+        const verified = await requestNearAccessKeyVerifyPassword({ scope, password })
+        if (!mounted.current || sheetEpoch.current !== epoch) return
+        if (!verified.ok) {
+          setSheet({ ...sheet, busy: false, errorKey: verified.messageKey })
+          return
+        }
+        setSheet({ status: intent.kind, password })
         return
       }
-      setSheet({ status: intent.kind, password })
-      return
-    }
-    if (intent.kind === 'primary') {
-      setSheet({
-        ...sheet,
-        password: '',
-        busy: true,
-        errorKey: null,
-        phase: intent.card.presence === 'not-added' ? 'adding' : 'form'
-      })
+      if (intent.kind === 'primary') {
+        setSheet({
+          ...sheet,
+          busy: true,
+          errorKey: null,
+          phase: intent.card.presence === 'not-added' ? 'adding' : 'form'
+        })
+        busy.current = true
+        pollAlive.current = true
+        const result = await submitNearAccessKeySetPrimary({
+          scope,
+          publicKey: intent.card.publicKey,
+          password,
+          onPhase: phase => {
+            if (!pollAlive.current) return
+            setSheet(current =>
+              current.status === 'password' && current.intent.kind === 'primary'
+                ? { ...current, phase }
+                : current
+            )
+          },
+          shouldContinue: () => pollAlive.current && mounted.current
+        })
+        if (!mounted.current || sheetEpoch.current !== epoch) return
+        if (result.ok) {
+          toast.success(t('primaryKeyUpdated'))
+          closeSheet()
+        } else if (result.status !== 'stopped' && pollAlive.current) {
+          setSheet({
+            status: 'password',
+            intent,
+            password,
+            errorKey: result.messageKey,
+            busy: false,
+            phase: 'form'
+          })
+        }
+        await refreshAfterBusy()
+        return
+      }
+      if (intent.kind !== 'revoke') return
+      setSheet({ ...sheet, busy: true, errorKey: null })
       busy.current = true
       pollAlive.current = true
-      const result = await submitNearAccessKeySetPrimary({
+      const started = await requestNearAccessKeyRevoke({
         scope,
         publicKey: intent.card.publicKey,
-        password,
-        onPhase: phase => {
-          if (!pollAlive.current) return
-          setSheet(current =>
-            current.status === 'password' && current.intent.kind === 'primary'
-              ? { ...current, phase }
-              : current
-          )
-        },
-        shouldContinue: () => pollAlive.current && mounted.current
+        password
       })
       if (!mounted.current || sheetEpoch.current !== epoch) return
-      if (result.ok) {
-        toast.success(t('primaryKeyUpdated'))
-        closeSheet()
-      } else if (result.status !== 'stopped' && pollAlive.current) {
+      if (!started.ok) {
         setSheet({
           status: 'password',
           intent,
-          password: '',
-          errorKey: result.messageKey,
+          password,
+          errorKey: started.messageKey,
+          busy: false,
+          phase: 'form'
+        })
+        await refreshAfterBusy()
+        return
+      }
+      const polled = await pollNearAccessKeyOperation({
+        scope,
+        opId: started.value.opId,
+        onPhase: () => undefined,
+        shouldContinue: () => pollAlive.current && mounted.current
+      })
+      if (!mounted.current || sheetEpoch.current !== epoch) return
+      if (polled.ok) closeSheet()
+      else if (polled.status !== 'stopped' && pollAlive.current) {
+        setSheet({
+          status: 'password',
+          intent,
+          password,
+          errorKey: polled.messageKey,
           busy: false,
           phase: 'form'
         })
       }
       await refreshAfterBusy()
-      return
+    } finally {
+      passwordLock.current = false
     }
-    if (intent.kind !== 'revoke') return
-    setSheet({ ...sheet, password: '', busy: true, errorKey: null })
-    busy.current = true
-    pollAlive.current = true
-    const started = await requestNearAccessKeyRevoke({
-      scope,
-      publicKey: intent.card.publicKey,
-      password
-    })
-    if (!mounted.current || sheetEpoch.current !== epoch) return
-    if (!started.ok) {
-      setSheet({
-        status: 'password',
-        intent,
-        password: '',
-        errorKey: started.messageKey,
-        busy: false,
-        phase: 'form'
-      })
-      await refreshAfterBusy()
-      return
-    }
-    const polled = await pollNearAccessKeyOperation({
-      scope,
-      opId: started.value.opId,
-      onPhase: () => undefined,
-      shouldContinue: () => pollAlive.current && mounted.current
-    })
-    if (!mounted.current || sheetEpoch.current !== epoch) return
-    if (polled.ok) closeSheet()
-    else if (polled.status !== 'stopped' && pollAlive.current) {
-      setSheet({
-        status: 'password',
-        intent,
-        password: '',
-        errorKey: polled.messageKey,
-        busy: false,
-        phase: 'form'
-      })
-    }
-    await refreshAfterBusy()
   }
 
-  const finishFlow = () => {
+  const finishFlow = (created?: { readonly publicKey: string; readonly label: string }) => {
     closeSheet()
-    void refresh()
+    const pending = created
+    void (async () => {
+      if (mounted.current) await refresh()
+      if (!pending || !mounted.current) return
+      try {
+        await rememberCreatedAccessKeyLabel(pending.label, async label => {
+          const next = await saveNearAccessKeyLabel(labelScope, pending.publicKey, label)
+          if (mounted.current) setCustomLabels(next)
+        })
+      } catch {
+        // The key is already on chain. A failed label write keeps the Key #n fallback.
+      }
+    })()
   }
 
   const openCard = (publicKey: string) =>
@@ -349,13 +443,13 @@ function NearAccessKeysLoaded({
 
   const title =
     sheet.status === 'secret'
-      ? t(sheet.kind === 'private-key' ? 'privateKey' : 'secretPhrase')
+      ? t(sheet.kind === 'private-key' ? 'privateKeyDrawerTitle' : 'secretPhrase')
       : sheet.status === 'revoke-confirm'
         ? t('revoke')
         : sheet.status === 'import'
           ? t('importKey')
           : sheet.status === 'add'
-            ? t('addKey')
+            ? t(addTitleKey ?? 'addNewAccessKey')
             : sheet.status === 'password'
               ? t(titleKey(sheet.intent))
               : ''
@@ -377,6 +471,8 @@ function NearAccessKeysLoaded({
         .filter(card => card.presence === 'not-on-device')
         .map(card => card.publicKey) ?? [],
     onDone: finishFlow,
+    onFrameChange: setAddFrame,
+    onTitleChange: setAddTitleKey,
     onBackChange: rememberBack,
     onClose: closeSheet,
     onRevokeConfirmed: () => {
@@ -406,10 +502,10 @@ function NearAccessKeysLoaded({
   return (
     <div className="page-container">
       <CopyToast show={showToast} error={copyFailed} />
-      <PageHeader title={t('accessKeys')} showBack />
+      <PageHeader title={t('privateKeyManagement')} showBack />
       {load.status === 'loading' ? (
         <div className="page-content">
-          <NearAccessKeyListSkeleton label={t('accessKeys')} />
+          <NearAccessKeyListSkeleton label={t('privateKeyManagement')} />
         </div>
       ) : null}
       {load.status === 'error' ? (
@@ -427,6 +523,17 @@ function NearAccessKeysLoaded({
       {screen ? (
         <NearAccessKeysScreen
           screen={screen}
+          labels={customLabels}
+          onEditLabel={publicKey => {
+            const index = screen.fullAccess.findIndex(card => card.publicKey === publicKey)
+            if (index < 0) return
+            setLabelEdit({
+              publicKey,
+              draft: customLabels[publicKey] ?? t('keyNumber', { n: index + 1 }),
+              busy: false,
+              error: false
+            })
+          }}
           onRevealPrivateKey={publicKey => {
             if (openCard(publicKey)?.revealPrivateKey) {
               openPassword({ kind: 'private-key', publicKey })
@@ -463,6 +570,9 @@ function NearAccessKeysLoaded({
       ) : null}
       <SensitivePasswordSheet
         open={sheet.status !== 'closed'}
+        appearance={sheet.status === 'secret' ? 'secret' : 'default'}
+        layout={sheet.status === 'add' || sheet.status === 'import' ? 'choices' : 'default'}
+        frame={sheet.status === 'add' && addFrame === 'mnemonic' ? 'mnemonic' : 'default'}
         title={title}
         notices={notices}
         password={sheet.status === 'password' ? sheet.password : ''}
@@ -471,13 +581,17 @@ function NearAccessKeysLoaded({
         confirmVariant={
           sheet.status === 'password' && sheet.intent.kind === 'revoke' ? 'destructive' : 'default'
         }
-        onPassword={password =>
+        onPassword={password => {
+          if (passwordLock.current) return
           setSheet(current =>
-            current.status === 'password' ? { ...current, password, errorKey: null } : current
+            current.status === 'password' && !current.busy
+              ? { ...current, password, errorKey: null }
+              : current
           )
-        }
+        }}
         onConfirm={() => void confirmPassword()}
         onClose={() => {
+          if (passwordLock.current) return
           if (sheet.status === 'password' && sheet.busy) return
           closeSheet()
         }}
@@ -486,7 +600,118 @@ function NearAccessKeysLoaded({
         }
         body={body}
       />
+      <KeyLabelSheet
+        edit={labelEdit}
+        placeholder={labelPlaceholder(screen, labelEdit, t)}
+        onDraft={draft =>
+          setLabelEdit(current => (current ? { ...current, draft, error: false } : current))
+        }
+        onClose={() => {
+          if (labelEdit?.busy) return
+          setLabelEdit(null)
+        }}
+        onSave={() => {
+          if (!labelEdit || labelEdit.busy) return
+          const saving = labelEdit
+          setLabelEdit({ ...saving, busy: true, error: false })
+          void saveNearAccessKeyLabel(labelScope, saving.publicKey, saving.draft)
+            .then(next => {
+              setCustomLabels(next)
+              setLabelEdit(current => (current?.publicKey === saving.publicKey ? null : current))
+            })
+            .catch(() => {
+              setLabelEdit(current =>
+                current?.publicKey === saving.publicKey
+                  ? { ...current, busy: false, error: true }
+                  : current
+              )
+            })
+        }}
+      />
     </div>
+  )
+}
+
+function labelPlaceholder(
+  screen: ReturnType<typeof nearAccessKeysScreen> | null,
+  edit: LabelEdit | null,
+  t: (key: 'keyNumber', values: { readonly n: number }) => string
+): string {
+  const index = edit
+    ? (screen?.fullAccess.findIndex(card => card.publicKey === edit.publicKey) ?? -1)
+    : -1
+  return t('keyNumber', { n: index >= 0 ? index + 1 : 1 })
+}
+
+function KeyLabelSheet({
+  edit,
+  placeholder,
+  onDraft,
+  onClose,
+  onSave
+}: {
+  readonly edit: LabelEdit | null
+  readonly placeholder: string
+  readonly onDraft: (draft: string) => void
+  readonly onClose: () => void
+  readonly onSave: () => void
+}) {
+  const { t } = useTranslation(nearAccessKeyMessages)
+  return (
+    <Dialog
+      open={edit !== null}
+      onOpenChange={open => {
+        if (!open) onClose()
+      }}
+    >
+      <DialogContent position="bottom" aria-describedby={undefined}>
+        <DialogHeader>
+          <DialogTitle>{t('keyLabel')}</DialogTitle>
+          <DialogDescription className="sr-only">{t('keyLabel')}</DialogDescription>
+        </DialogHeader>
+        <form
+          className="space-y-4"
+          onSubmit={event => {
+            event.preventDefault()
+            onSave()
+          }}
+        >
+          <Input
+            id="near-access-key-label"
+            value={edit?.draft ?? ''}
+            maxLength={NEAR_ACCESS_KEY_LABEL_MAX_LENGTH}
+            placeholder={placeholder}
+            disabled={edit?.busy === true}
+            aria-label={t('keyLabel')}
+            onChange={event =>
+              onDraft(
+                event.target.value.replace(/[\r\n]/g, '').slice(0, NEAR_ACCESS_KEY_LABEL_MAX_LENGTH)
+              )
+            }
+          />
+          {edit?.error ? <InlineError message={t('requestFailed')} /> : null}
+          <div className="grid grid-cols-2 gap-2">
+            <Button
+              type="button"
+              variant="outline"
+              className="h-[45px]"
+              disabled={edit?.busy === true}
+              onClick={onClose}
+            >
+              {t('cancel')}
+            </Button>
+            <Button
+              type="submit"
+              className="h-[45px]"
+              disabled={edit?.busy === true}
+              isLoading={edit?.busy === true}
+            >
+              {t('saveLabel')}
+            </Button>
+          </div>
+        </form>
+      </DialogContent>
+    </Dialog>
   )
 }
 
@@ -514,7 +739,9 @@ function sheetBody(
     readonly accountIndex: number
     readonly options: readonly ParsedAddOption[]
     readonly absentPublicKeys: readonly string[]
-    readonly onDone: () => void
+    readonly onDone: (created?: { readonly publicKey: string; readonly label: string }) => void
+    readonly onFrameChange: (frame: 'compact' | 'mnemonic') => void
+    readonly onTitleChange: (key: NearAccessKeyCopyKey | null) => void
     readonly onVisible: (visible: boolean) => void
     readonly onCopy: () => void
     readonly onBackChange: (back: (() => void) | null) => void
@@ -566,6 +793,8 @@ function sheetBody(
         options={input.options}
         onDone={input.onDone}
         onBackChange={input.onBackChange}
+        onFrameChange={input.onFrameChange}
+        onTitleChange={input.onTitleChange}
       />
     )
   }
@@ -597,42 +826,6 @@ function RevokeConfirm({
           {t('removeKey')}
         </Button>
       </div>
-    </div>
-  )
-}
-
-function SecretReveal({
-  kind,
-  privateKey,
-  words,
-  visible,
-  onVisible,
-  onCopy
-}: {
-  readonly kind: 'private-key' | 'phrase'
-  readonly privateKey: string | null
-  readonly words: readonly string[] | null
-  readonly visible: boolean
-  readonly onVisible: (visible: boolean) => void
-  readonly onCopy: () => void
-}) {
-  const { t } = useTranslation(nearAccessKeyMessages)
-  return (
-    <div className="space-y-3">
-      <WarningBox>{t(kind === 'private-key' ? 'privateKeyWarning' : 'phraseWarning')}</WarningBox>
-      {privateKey ? (
-        <SecretTextBlock value={privateKey} visible={visible} onVisibleChange={onVisible} />
-      ) : (
-        <SeedPhraseDisplay
-          words={[...(words ?? [])]}
-          blurred={!visible}
-          onReveal={() => onVisible(true)}
-        />
-      )}
-      <Button type="button" variant="ghost" className="h-9 px-0" onClick={onCopy}>
-        <Icon icon="lucide:copy" className="mr-1.5 h-4 w-4" />
-        {t('copy')}
-      </Button>
     </div>
   )
 }

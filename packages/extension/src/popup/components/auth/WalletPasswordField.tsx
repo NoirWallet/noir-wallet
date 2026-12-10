@@ -1,3 +1,4 @@
+import { useLayoutEffect, useRef } from 'react'
 import { Input } from '@/popup/components/ui/input'
 import { cn } from '@/lib/utils'
 
@@ -22,12 +23,18 @@ export function WalletPasswordField({
   readonly disabled?: boolean
   readonly className?: string
 }) {
+  const inputRef = useRef<HTMLInputElement>(null)
+  useLayoutEffect(() => {
+    const node = inputRef.current
+    if (node && node.value !== value) node.value = value
+  }, [disabled, value])
   return (
     <div>
       <label htmlFor={id} className="mb-2 block text-sm text-muted">
         {label}
       </label>
       <Input
+        ref={inputRef}
         id={id}
         type="password"
         value={value}
