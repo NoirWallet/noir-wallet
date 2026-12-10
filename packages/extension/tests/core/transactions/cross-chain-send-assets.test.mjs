@@ -586,6 +586,23 @@ test('cross-chain Send treats native NEAR and the BNB NEAR contract as one asset
   expect(getCrossChainSendDestinationAssetId('near:mainnet', MARKET_ASSETS.near)).toBe(
     'near:mainnet/slip44:397'
   )
+  expect(
+    getCrossChainSendAssetGroup({
+      chainId: 'near:mainnet',
+      namespace: 'nep141',
+      reference: 'wrap.near'
+    })
+  ).toBe(MARKET_ASSETS.near)
+  const wrappedNear = {
+    ...nearNative,
+    assetId: 'nep141:wrap.near',
+    symbol: 'wNEAR',
+    isNative: false,
+    contractAddress: 'wrap.near',
+    rheaAddress: 'wrap.near'
+  }
+  expect(getCrossChainSendWalletAssetId(wrappedNear)).toBe('near:mainnet/nep141:wrap.near')
+  expect(getCrossChainSendTokenGroup(wrappedNear)).toBe(MARKET_ASSETS.near)
   expect(getCrossChainSendDestinationAssetId('eip155:56', MARKET_ASSETS.near)).toBe(bnbNearAssetId)
   expect(isCrossChainSendDestination(nearNative, bnbNear, nearChains)).toBe(true)
   expect(isCrossChainSendDestination(bnbNear, nearNative, nearChains)).toBe(true)

@@ -34,7 +34,8 @@ import {
 } from '@/core/services/rhea-swap/rhea-swap-model'
 import {
   ONE_CLICK_CONFIDENTIAL_BRIDGE,
-  chooseConfidentialOneClickViewer
+  chooseConfidentialOneClickViewer,
+  confidentialOneClickViewerError
 } from '@/core/services/rhea-swap/rhea-swap-protocol'
 import type {
   AssetRef,
@@ -237,7 +238,10 @@ export class PublicConfidentialTransfer {
         : null
     const viewer = chooseConfidentialOneClickViewer(resolved, choice)
     if (resolved?.chainFamily === 'near' && !viewer) {
-      throw new Error('Add an Ed25519 key to use this feature.')
+      throw new Error(
+        confidentialOneClickViewerError(resolved, choice) ??
+          'Add an Ed25519 key to use this feature.'
+      )
     }
     const result = await this.requestQuote(
       {

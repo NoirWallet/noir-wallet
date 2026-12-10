@@ -5,7 +5,12 @@ import {
   nearEd25519MessageBlocked,
   nearMessageKeyFactsFromRecords
 } from '../../../../src/core/chains/near/key-capabilities.ts'
-import { chooseConfidentialOneClickViewer } from '../../../../src/core/services/rhea-swap/rhea-swap-protocol.ts'
+import {
+  chooseConfidentialOneClickViewer,
+  confidentialOneClickViewerError,
+  INCOGNITO_VIEWER_UNAUTHORIZED,
+  NEAR_ML_DSA_VIEWER_UNAVAILABLE
+} from '../../../../src/core/services/rhea-swap/rhea-swap-protocol.ts'
 
 const NAMED = 'alice.near'
 const IMPLICIT = 'ab'.repeat(32)
@@ -114,31 +119,39 @@ describe('NEAR message key gate', () => {
       walletAddress: EVM,
       signingMode: 'public'
     })
+    const privateEvm = {
+      ...choice,
+      evmViewer: { chainFamily: 'evm', walletAddress: EVM, signingMode: 'private' }
+    }
+    assert.equal(chooseConfidentialOneClickViewer(named, privateEvm), null)
+    assert.equal(confidentialOneClickViewerError(named, privateEvm), NEAR_ML_DSA_VIEWER_UNAVAILABLE)
+    const missingEvm = { blocked: true, nearAccountId: NAMED }
+    assert.equal(chooseConfidentialOneClickViewer(named, missingEvm), null)
+    assert.equal(confidentialOneClickViewerError(named, missingEvm), NEAR_ML_DSA_VIEWER_UNAVAILABLE)
+    const implicit = { chainFamily: 'near', walletAddress: IMPLICIT }
+    const implicitChoice = {
+      blocked: true,
+      nearAccountId: IMPLICIT,
+      evmViewer: choice.evmViewer
+    }
+    assert.deepEqual(chooseConfidentialOneClickViewer(implicit, implicitChoice), {
+      chainFamily: 'evm',
+      walletAddress: EVM,
+      signingMode: 'public'
+    })
+    assert.equal(confidentialOneClickViewerError(implicit, implicitChoice), null)
     assert.equal(
-      chooseConfidentialOneClickViewer(named, {
-        ...choice,
-        evmViewer: { chainFamily: 'evm', walletAddress: EVM, signingMode: 'private' }
-      }),
+      chooseConfidentialOneClickViewer(implicit, { blocked: true, nearAccountId: IMPLICIT }),
       null
     )
     assert.equal(
-      chooseConfidentialOneClickViewer(named, { blocked: true, nearAccountId: NAMED }),
-      null
+      confidentialOneClickViewerError(implicit, { blocked: true, nearAccountId: IMPLICIT }),
+      NEAR_ML_DSA_VIEWER_UNAVAILABLE
     )
-    assert.equal(
-      chooseConfidentialOneClickViewer(
-        { chainFamily: 'near', walletAddress: IMPLICIT },
-        { blocked: true, nearAccountId: IMPLICIT, evmViewer: choice.evmViewer }
-      ),
-      null
-    )
-    assert.equal(
-      chooseConfidentialOneClickViewer(
-        { chainFamily: 'near', walletAddress: PEA },
-        { blocked: true, nearAccountId: NAMED, evmViewer: choice.evmViewer }
-      ),
-      null
-    )
+    const pea = { chainFamily: 'near', walletAddress: PEA }
+    const peaChoice = { blocked: true, nearAccountId: NAMED, evmViewer: choice.evmViewer }
+    assert.equal(chooseConfidentialOneClickViewer(pea, peaChoice), null)
+    assert.equal(confidentialOneClickViewerError(pea, peaChoice), INCOGNITO_VIEWER_UNAUTHORIZED)
     assert.equal(
       chooseConfidentialOneClickViewer(named, { blocked: false, nearAccountId: NAMED }),
       named

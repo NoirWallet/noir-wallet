@@ -1,9 +1,20 @@
 import { parseNearAccountId } from '@/core/chains/near/identifiers'
+import { supportsNearPrivateExecution } from '@/core/chains/near/execution-capability'
 import { isNearFungibleContractId } from '@/core/chains/near/near-portfolio-assets'
 import { createInitialProductChainRegistry, getZcashChainId } from '@/core/chains/registry'
-import { assertNearIncognitoDirectQuote } from '@/core/chains/near/near-incognito-move'
-import type { QuoteRequest } from './rhea-swap-protocol'
+import {
+  assertNearIncognitoDirectQuote,
+  NEAR_MOVE_CANNOT_SIGN,
+  NEAR_MOVE_UNAVAILABLE,
+  nearIncognitoWalletSource
+} from '@/core/chains/near/near-incognito-move'
+import type { AssetRef, ChainRef, QuoteRequest } from './rhea-swap-protocol'
 import type { PrivateQuotePurpose, PrivateSwapAccountRoute } from './rhea-swap-model'
+
+type PrivateWithdrawAssetLookup = (
+  chain: ChainRef,
+  token: AssetRef
+) => { readonly group: string } | null
 
 type EstablishedPrivateQuoteRoute = (
   request: Pick<
@@ -143,6 +154,153 @@ export function assertPrivateSwapDestination(
   }
 }
 
+function nearAccountNetwork(account: PrivateSwapAccountRoute | null) {
+  return account?.networks.find(network => network.chainId === 'near:mainnet')
+}
+
+function nearCrossChainSigner(account: PrivateSwapAccountRoute): string | null {
+  const extra = account as PrivateSwapAccountRoute & {
+    readonly accountIndex?: number
+    readonly walletSource?: {
+      readonly kind: 'software' | 'hardware' | 'private-key'
+      readonly chainFamily?: 'eip155' | 'bip122' | 'solana' | 'near'
+    }
+  }
+  if (!extra.walletSource) return NEAR_MOVE_CANNOT_SIGN
+  const source = nearIncognitoWalletSource({
+    kind: extra.walletSource.kind,
+    chainFamily:
+      extra.walletSource.kind === 'private-key' ? extra.walletSource.chainFamily : undefined,
+    accountIndex: extra.accountIndex ?? -1
+  })
+  return supportsNearPrivateExecution(source) ? null : NEAR_MOVE_CANNOT_SIGN
+}
+
+function sameNearCrossChainGroup(
+  request: Pick<QuoteRequest, 'fromChain' | 'toChain' | 'tokenIn' | 'tokenOut'>,
+  getAsset: PrivateWithdrawAssetLookup | undefined
+): boolean {
+  if (!getAsset) return false
+  const origin = getAsset(request.fromChain, request.tokenIn)
+  const target = getAsset(request.toChain, request.tokenOut)
+  return Boolean(origin && target && origin.group === target.group)
+}
+
+function assertNearCrossChainDeposit(
+  request: Pick<
+    QuoteRequest,
+    'fromChain' | 'toChain' | 'tokenIn' | 'tokenOut' | 'sender' | 'recipient' | 'confidentiality'
+  >,
+  account: PrivateSwapAccountRoute | null,
+  scope:
+    | (Pick<PrivateSwapAccountRoute, 'walletId' | 'accountId'> & {
+        readonly zcashFundingSource?: 'transparent' | 'shielded'
+      })
+    | undefined,
+  getAsset: PrivateWithdrawAssetLookup | undefined
+): void {
+  const changed = 'Private quote account changed. Get a new quote.'
+  const near = nearAccountNetwork(account)
+  let sender = ''
+  try {
+    sender = parseNearAccountId(request.sender)
+  } catch {
+    sender = ''
+  }
+  const destination = /^[1-9]\d*$/.test(request.toChain)
+    ? account?.networks.find(network => network.chainId === `eip155:${request.toChain}`)
+    : undefined
+  const recipient = request.recipient ?? ''
+  const mainAddresses = near?.addresses?.map(address => address.value) ?? []
+  if (
+    !account ||
+    (scope && (account.walletId !== scope.walletId || account.accountId !== scope.accountId)) ||
+    request.fromChain !== 'near' ||
+    request.confidentiality !== 'basic' ||
+    sender !== request.sender ||
+    !mainAddresses.includes(sender) ||
+    sender === near?.privateExecutionAddress ||
+    !destination?.privateExecutionAddress ||
+    !/^0x[0-9a-fA-F]{40}$/.test(recipient) ||
+    destination.privateExecutionAddress.toLowerCase() !== recipient.toLowerCase()
+  ) {
+    throw new Error(changed)
+  }
+  if (!sameNearCrossChainGroup(request, getAsset)) throw new Error(NEAR_MOVE_UNAVAILABLE)
+}
+
+function destinationPublicRecipient(
+  request: Pick<QuoteRequest, 'toChain' | 'recipient'>,
+  account: PrivateSwapAccountRoute
+): boolean {
+  const chainId = /^[1-9]\d*$/.test(request.toChain)
+    ? `eip155:${request.toChain}`
+    : request.toChain === 'near'
+      ? 'near:mainnet'
+      : null
+  const network = chainId ? account.networks.find(item => item.chainId === chainId) : undefined
+  const recipient = request.recipient
+  if (!chainId || !network || !recipient) return false
+  if (request.toChain === 'near') {
+    let accountId = ''
+    try {
+      accountId = parseNearAccountId(recipient)
+    } catch {
+      return false
+    }
+    return (
+      accountId === recipient &&
+      accountId !== network.privateExecutionAddress &&
+      (network.addresses ?? []).some(address => address.value === accountId)
+    )
+  }
+  const normalized = recipient.toLowerCase()
+  return (
+    /^0x[0-9a-f]{40}$/.test(normalized) &&
+    !/^0x0{40}$/.test(normalized) &&
+    network.privateExecutionAddress?.toLowerCase() !== normalized &&
+    (network.addresses ?? []).some(address => address.value.toLowerCase() === normalized)
+  )
+}
+
+function assertNearCrossChainWithdraw(
+  request: Pick<
+    QuoteRequest,
+    'fromChain' | 'toChain' | 'tokenIn' | 'tokenOut' | 'sender' | 'recipient' | 'confidentiality'
+  >,
+  account: PrivateSwapAccountRoute | null,
+  scope:
+    | (Pick<PrivateSwapAccountRoute, 'walletId' | 'accountId'> & {
+        readonly zcashFundingSource?: 'transparent' | 'shielded'
+      })
+    | undefined,
+  getAsset: PrivateWithdrawAssetLookup | undefined
+): void {
+  const changed = 'Private quote account changed. Get a new quote.'
+  const near = nearAccountNetwork(account)
+  const pea = near?.privateExecutionAddress
+  const mainAddresses = near?.addresses?.map(address => address.value) ?? []
+  if (
+    !account ||
+    !scope ||
+    account.walletId !== scope.walletId ||
+    account.accountId !== scope.accountId ||
+    request.fromChain !== 'near' ||
+    request.toChain === 'near' ||
+    request.confidentiality !== 'basic' ||
+    typeof pea !== 'string' ||
+    !NEAR_IMPLICIT_ACCOUNT.test(pea) ||
+    mainAddresses.includes(pea) ||
+    request.sender !== pea ||
+    !destinationPublicRecipient(request, account)
+  ) {
+    throw new Error(changed)
+  }
+  const signerError = nearCrossChainSigner(account)
+  if (signerError) throw new Error(signerError)
+  if (!sameNearCrossChainGroup(request, getAsset)) throw new Error(NEAR_MOVE_UNAVAILABLE)
+}
+
 /**
  * Public NEAR quotes keep the established account checks. Incognito quotes must
  * use the persisted PEA and never fall through to the public Main route.
@@ -159,10 +317,19 @@ export function assertNearPrivateQuoteRoute(
         readonly zcashFundingSource?: 'transparent' | 'shielded'
       })
     | undefined,
-  assertCurrentPublicRoute: EstablishedPrivateQuoteRoute
+  assertCurrentPublicRoute: EstablishedPrivateQuoteRoute,
+  getAsset?: PrivateWithdrawAssetLookup
 ): void {
   if (purpose === 'wallet-swap' || purpose === 'public-cross-chain-send') {
     assertCurrentPublicRoute(request, account, purpose, scope)
+    return
+  }
+  if (purpose === 'public-private-move' && request.toChain !== 'near') {
+    assertNearCrossChainDeposit(request, account, scope, getAsset)
+    return
+  }
+  if (purpose === 'private-cross-chain-withdraw') {
+    assertNearCrossChainWithdraw(request, account, scope, getAsset)
     return
   }
   if (

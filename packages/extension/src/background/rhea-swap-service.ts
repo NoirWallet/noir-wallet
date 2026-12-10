@@ -1256,7 +1256,9 @@ export class RheaSwapService {
       ['isCrossChain', purpose === 'private-cross-chain-withdraw' && !build.isCrossChain],
       [
         'execution kind',
-        purpose === 'private-cross-chain-withdraw' && build.execution.kind !== 'evm-transaction'
+        purpose === 'private-cross-chain-withdraw' &&
+          build.execution.kind !==
+            (quote.fromChain === 'near' ? 'near-transaction-batch' : 'evm-transaction')
       ],
       ['fromChain', build.fromChain !== quote.fromChain],
       ['toChain', build.toChain !== quote.toChain],

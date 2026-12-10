@@ -2,6 +2,7 @@ import { MARKET_ASSETS } from '@/config/asset-market-assets'
 import { getEvmNetworkConfigs } from '@/config/networks'
 import { getAssetMarketMappings } from '@/core/prices/asset-market-mappings'
 import type { MarketAssetId } from '@/core/prices/market-asset'
+import { decodeNearContractId } from './near/near-portfolio-assets'
 import {
   createAssetRegistry,
   createInitialProductChainRegistry,
@@ -76,6 +77,20 @@ function isBnbNearSendAsset(asset: {
   )
 }
 
+// Wallet wNEAR quotes as wrap.near, the same asset as native NEAR. The NEAR-chain
+// canonical destination stays the native asset, not this wallet id.
+function isNearWrappedSendAsset(asset: {
+  readonly chainId: string
+  readonly namespace: string
+  readonly reference: string
+}): boolean {
+  return (
+    asset.chainId === 'near:mainnet' &&
+    asset.namespace === 'nep141' &&
+    decodeNearContractId(asset.reference) === 'wrap.near'
+  )
+}
+
 export function getCrossChainSendAssetGroup(asset: {
   readonly chainId: string
   readonly namespace: string
@@ -88,7 +103,7 @@ export function getCrossChainSendAssetGroup(asset: {
   ) {
     return MARKET_ASSETS.usdc
   }
-  if (isBnbNearSendAsset(asset)) return MARKET_ASSETS.near
+  if (isBnbNearSendAsset(asset) || isNearWrappedSendAsset(asset)) return MARKET_ASSETS.near
   const reference = asset.namespace === 'erc20' ? asset.reference.toLowerCase() : asset.reference
   const assetId = `${asset.chainId}/${asset.namespace}:${reference}`
   return marketByAssetId.get(assetId) ?? (isUsdtSendAsset(asset) ? USDT_SEND_GROUP : null)

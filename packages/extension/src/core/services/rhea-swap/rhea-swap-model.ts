@@ -23,6 +23,14 @@ import {
   NOIR_PRIVATELY_REFERRAL,
   NOIR_SWAP_REFERRAL
 } from '@/config/intents'
+import { parseNearAccountId } from '@/core/chains/near/identifiers'
+import {
+  isNearFungibleContractId,
+  NEAR_MAINNET_CHAIN_ID,
+  NEAR_MAINNET_NATIVE_ASSET_ID,
+  NEAR_MAINNET_WRAPPED_ASSET_ID,
+  nearFungibleAssetId
+} from '@/core/chains/near/near-portfolio-assets'
 import { createInitialProductChainRegistry, getZcashChainId } from '@/core/chains/registry'
 import {
   getEvmRouteAssetIdentity,
@@ -136,7 +144,8 @@ export function assertPrivateQuoteRoute(
         account,
         purpose,
         scope,
-        assertEstablishedPrivateQuoteRoute
+        assertEstablishedPrivateQuoteRoute,
+        getPrivateWithdrawAsset
       )
       return
     case 'evm':
@@ -255,6 +264,13 @@ function assertEstablishedPrivateQuoteRoute(
       ) {
         throw new Error('Confidential funding must stay in this Account.')
       }
+      if (purpose === 'public-private-move' && request.fromChain !== request.toChain) {
+        const origin = getPrivateWithdrawAsset(request.fromChain, request.tokenIn)
+        const target = getPrivateWithdrawAsset(request.toChain, request.tokenOut)
+        if (!origin || !target || origin.group !== target.group) {
+          throw new Error('Confidential funding must stay in this Account.')
+        }
+      }
       return
     }
     const recipient = request.recipient ?? ''
@@ -298,24 +314,28 @@ function assertEstablishedPrivateQuoteRoute(
     return
   }
   if (purpose === 'private-cross-chain-withdraw') {
-    const destination = account.networks.find(
-      network => network.chainId === `eip155:${request.toChain}`
-    )
-    const recipient = request.recipient?.toLowerCase()
+    const destinationChainId =
+      request.toChain === 'near'
+        ? NEAR_MAINNET_CHAIN_ID
+        : /^[1-9]\d*$/.test(request.toChain)
+          ? `eip155:${request.toChain}`
+          : undefined
+    const destination = destinationChainId
+      ? account.networks.find(network => network.chainId === destinationChainId)
+      : undefined
     const origin = getPrivateWithdrawAsset(request.fromChain, request.tokenIn)
     const target = getPrivateWithdrawAsset(request.toChain, request.tokenOut)
+    const recipientMatches =
+      request.toChain === 'near'
+        ? nearPublicRecipient(request.recipient, destination)
+        : evmPublicRecipient(request.recipient, destination)
     if (
       !scope ||
       request.fromChain === request.toChain ||
       !origin ||
       !target ||
       origin.group !== target.group ||
-      origin.namespace !== target.namespace ||
-      !recipient ||
-      !/^0x[0-9a-f]{40}$/.test(recipient) ||
-      /^0x0{40}$/.test(recipient) ||
-      !destination?.addresses?.some(address => address.value.toLowerCase() === recipient) ||
-      destination.privateExecutionAddress?.toLowerCase() === recipient
+      !recipientMatches
     ) {
       throw new Error('Cross-chain Withdraw must stay in this Account and asset.')
     }
@@ -356,9 +376,78 @@ export function isEvmNativeQuoteAddress(chain: string, address: string): boolean
   ]).has(address.toLowerCase())
 }
 
+export function sameQuotedAccount(left: string, right: string | undefined, chain: string): boolean {
+  if (typeof right !== 'string') return false
+  if (chain !== 'near') return left.toLowerCase() === right.toLowerCase()
+  try {
+    const canonicalLeft = parseNearAccountId(left)
+    const canonicalRight = parseNearAccountId(right)
+    return canonicalLeft === left && canonicalRight === right && canonicalLeft === canonicalRight
+  } catch {
+    return false
+  }
+}
+
+export function samePrivateWithdrawAsset(assetId: string, resolvedId: string | undefined): boolean {
+  if (!resolvedId) return false
+  if (assetId === resolvedId) return true
+  return (
+    (assetId === NEAR_MAINNET_NATIVE_ASSET_ID && resolvedId === NEAR_MAINNET_WRAPPED_ASSET_ID) ||
+    (assetId === NEAR_MAINNET_WRAPPED_ASSET_ID && resolvedId === NEAR_MAINNET_NATIVE_ASSET_ID)
+  )
+}
+
+function evmPublicRecipient(
+  recipient: string | undefined,
+  destination: PrivateSwapAccountRoute['networks'][number] | undefined
+): boolean {
+  const value = recipient?.toLowerCase()
+  return Boolean(
+    value &&
+    /^0x[0-9a-f]{40}$/.test(value) &&
+    !/^0x0{40}$/.test(value) &&
+    destination?.addresses?.some(address => address.value.toLowerCase() === value) &&
+    destination.privateExecutionAddress?.toLowerCase() !== value
+  )
+}
+
+function nearPublicRecipient(
+  recipient: string | undefined,
+  destination: PrivateSwapAccountRoute['networks'][number] | undefined
+): boolean {
+  if (!recipient || !sameQuotedAccount(recipient, recipient, 'near')) return false
+  if (destination?.privateExecutionAddress === recipient) return false
+  return Boolean(destination?.addresses?.some(address => address.value === recipient))
+}
+
+function getNearPrivateWithdrawAsset(token: AssetRef) {
+  const address =
+    token.address === 'near' || token.address === 'native' ? 'wrap.near' : token.address
+  if (token.isNative === true && address !== 'wrap.near') return null
+  if (address === 'wrap.near') {
+    const group = getPrivateCrossChainTransferAssetGroup({
+      chainId: NEAR_MAINNET_CHAIN_ID,
+      namespace: 'slip44',
+      reference: '397'
+    })
+    return group ? { group, namespace: 'slip44' as const, id: NEAR_MAINNET_NATIVE_ASSET_ID } : null
+  }
+  if (!isNearFungibleContractId(address)) return null
+  const asset = {
+    chainId: NEAR_MAINNET_CHAIN_ID,
+    namespace: 'nep141' as const,
+    reference: address
+  }
+  const group = getPrivateCrossChainTransferAssetGroup(asset)
+  return group
+    ? { group, namespace: asset.namespace, id: nearFungibleAssetId(NEAR_MAINNET_CHAIN_ID, address) }
+    : null
+}
+
 export function getPrivateWithdrawAsset(chain: ChainRef, token: AssetRef) {
+  if (token.chain !== chain) return null
+  if (chain === 'near') return getNearPrivateWithdrawAsset(token)
   if (
-    token.chain !== chain ||
     !RHEA_SWAP_CHAIN_CATALOG.some(item => item.apiChainId === chain && item.walletFamily === 'evm')
   )
     return null

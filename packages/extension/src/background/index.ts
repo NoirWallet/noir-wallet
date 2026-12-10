@@ -263,6 +263,8 @@ import {
   isPrivateWithdrawPurpose,
   RHEA_SWAP_CHAIN_CATALOG,
   parseRheaSwapQuoteRequest,
+  samePrivateWithdrawAsset,
+  sameQuotedAccount,
   toRheaSwapProtocolRequest,
   type PrivateQuotePurpose
 } from '@/core/services/rhea-swap/rhea-swap-model'
@@ -944,17 +946,25 @@ async function requireCurrentPrivateSwapQuote(
     const isWithdraw = isPrivateWithdrawPurpose(quote.scope.purpose)
     if (
       binding.quoteHandle !== quoteHandle ||
-      binding.sender.toLowerCase() !== quote.request.sender.toLowerCase() ||
-      binding.destination.recipient.toLowerCase() !== quote.request.recipient?.toLowerCase() ||
+      !sameQuotedAccount(binding.sender, quote.request.sender, quote.request.fromChain) ||
+      !sameQuotedAccount(
+        binding.destination.recipient,
+        quote.request.recipient,
+        quote.request.toChain
+      ) ||
       (binding.balanceTransfer !== undefined && !isWithdraw) ||
       (isCrossChainWithdraw &&
         (!binding.isCrossChain ||
           binding.origin.protocolChainId !== quote.request.fromChain ||
           binding.destination.protocolChainId !== quote.request.toChain ||
-          binding.origin.assetId !==
-            getPrivateWithdrawAsset(quote.request.fromChain, quote.request.tokenIn)?.id ||
-          binding.destination.assetId !==
-            getPrivateWithdrawAsset(quote.request.toChain, quote.request.tokenOut)?.id)) ||
+          !samePrivateWithdrawAsset(
+            binding.origin.assetId,
+            getPrivateWithdrawAsset(quote.request.fromChain, quote.request.tokenIn)?.id
+          ) ||
+          !samePrivateWithdrawAsset(
+            binding.destination.assetId,
+            getPrivateWithdrawAsset(quote.request.toChain, quote.request.tokenOut)?.id
+          ))) ||
       (isSameChainWithdraw &&
         (binding.origin.protocolChainId !== quote.request.fromChain ||
           binding.destination.protocolChainId !== quote.request.toChain ||
@@ -972,6 +982,9 @@ async function requireCurrentPrivateSwapQuote(
       throw new Error('Private quote execution does not match its reviewed route.')
     }
     if (!isWithdraw) return binding
+    if (quote.request.fromChain === 'near') {
+      return Object.freeze({ ...binding, balanceTransfer: 'withdraw', refundDomain: 'shield' })
+    }
     const build = await rheaSwapService.readPreparedBuild(quoteHandle)
     const viewer = build.deposit?.viewer
     const refundAddress = await resolvePrivateWithdrawRefundAddress(quote.scope)

@@ -8,7 +8,12 @@ import { formatBaseUnitDecimalAmount } from '@/lib/number-format'
 import type { Network } from '@/types'
 import { getTransferDomainBalanceRaw, type TransferDomain } from './private-balance-transfer'
 import { resolveShieldManagedAsset } from './shield-transfer'
-import { getPrivateCrossChainTransferAssetGroup } from '@/core/chains/cross-chain-asset-group'
+import {
+  getCrossChainSendDestinationAssetId,
+  getPrivateCrossChainTransferAssetGroup
+} from '@/core/chains/cross-chain-asset-group'
+import { nearDirectQuoteAsset } from '@/core/chains/near/near-incognito-move'
+import { parseAssetId } from '@/core/chains/registry'
 import { toWalletEvmQuoteToken } from './token-address-discovery'
 
 type BalanceTransferAsset = Readonly<{ asset: PortfolioAssetView; chain: PortfolioChainView }>
@@ -17,41 +22,116 @@ type ShieldBalance = Readonly<{ tokenId: string; available: string }>
 type BalanceTransferAssetPickerRow = BalanceTransferAsset &
   Readonly<{ sourceRaw: string; valueUsd: string | null }>
 
+function isPrivateTransferQuoteAsset(item: BalanceTransferAsset): boolean {
+  return Boolean(toWalletEvmQuoteToken(item.asset) || nearDirectQuoteAsset(item.asset.asset))
+}
+
+function isPrivateTransferChain(chain: PortfolioChainView): boolean {
+  return (
+    (chain.chain.family === 'evm' || chain.chain.family === 'near') &&
+    chain.chain.capabilities.transaction.status === 'available'
+  )
+}
+
+function syntheticPrivateDestination(
+  assetId: string,
+  chain: PortfolioChainView,
+  source: BalanceTransferAsset
+): BalanceTransferAsset | null {
+  let parsed: ReturnType<typeof parseAssetId>
+  try {
+    parsed = parseAssetId(assetId)
+  } catch {
+    return null
+  }
+  if (parsed.chainId !== chain.chain.id) return null
+  const asset: PortfolioAssetView = {
+    asset: {
+      id: parsed.id,
+      chainId: parsed.chainId,
+      namespace: parsed.namespace,
+      reference: parsed.reference,
+      kind: parsed.namespace === 'slip44' ? 'native' : 'token'
+    },
+    metadata: {
+      name: source.asset.metadata.symbol,
+      symbol: source.asset.metadata.symbol,
+      decimals: parsed.namespace === 'slip44' && parsed.reference === '397' ? 24 : 18
+    },
+    source: 'protocol',
+    balance: {
+      totalRaw: '0',
+      spendableRaw: '0',
+      availableRaw: '0',
+      pendingRaw: '0'
+    },
+    chainAccountIds: [],
+    freshness: 'fresh',
+    updatedAt: 0
+  }
+  const row = { asset, chain }
+  return isPrivateTransferQuoteAsset(row) ? row : null
+}
+
 export function listPrivateTransferDestinationAssets(input: {
   readonly source: BalanceTransferAsset
   readonly assets: readonly BalanceTransferAsset[]
   readonly catalogAssets?: readonly BalanceTransferAsset[]
   readonly eligibleChainIds: readonly string[]
+  readonly chains?: readonly PortfolioChainView[]
 }): readonly BalanceTransferAsset[] {
-  const sourceGroup = getPrivateCrossChainTransferAssetGroup(input.source.asset.asset)
-  const eligible = new Set(input.eligibleChainIds)
+  const sourceChainId = input.source.chain.chain.id
   if (
-    !eligible.has(input.source.chain.chain.id) ||
-    input.source.chain.chain.capabilities.transaction.status !== 'available' ||
-    !toWalletEvmQuoteToken(input.source.asset)
-  )
+    input.source.asset.asset.chainId !== sourceChainId ||
+    !isPrivateTransferChain(input.source.chain) ||
+    !isPrivateTransferQuoteAsset(input.source)
+  ) {
     return []
-  const candidates = new Map([[input.source.asset.asset.id, input.source]])
-  for (const item of [...input.assets, ...(input.catalogAssets ?? [])]) {
-    if (!candidates.has(item.asset.asset.id)) candidates.set(item.asset.asset.id, item)
   }
-  return [...candidates.values()].filter(item => {
-    if (
-      item.chain.chain.family !== 'evm' ||
-      item.chain.chain.capabilities.transaction.status !== 'available' ||
-      !eligible.has(item.chain.chain.id) ||
-      item.asset.asset.chainId !== item.chain.chain.id ||
-      !toWalletEvmQuoteToken(item.asset)
+  const sourceGroup = getPrivateCrossChainTransferAssetGroup(input.source.asset.asset)
+  const provided = [input.source, ...input.assets, ...(input.catalogAssets ?? [])]
+  const rows = new Map<string, BalanceTransferAsset>()
+  const chainById = new Map<string, PortfolioChainView>()
+  for (const item of provided) {
+    if (!rows.has(item.asset.asset.id)) rows.set(item.asset.asset.id, item)
+    if (!chainById.has(item.chain.chain.id)) chainById.set(item.chain.chain.id, item.chain)
+  }
+  for (const chain of input.chains ?? []) {
+    if (!chainById.has(chain.chain.id)) chainById.set(chain.chain.id, chain)
+  }
+  const result: BalanceTransferAsset[] = [input.source]
+  const eligible = new Set(input.eligibleChainIds)
+  const usable = (item: BalanceTransferAsset, chainId: string) =>
+    item.chain.chain.id === chainId &&
+    item.asset.asset.chainId === chainId &&
+    isPrivateTransferChain(item.chain) &&
+    isPrivateTransferQuoteAsset(item)
+  for (const chainId of input.eligibleChainIds) {
+    if (chainId === sourceChainId || !eligible.has(chainId) || !sourceGroup) continue
+    const destinationId = getCrossChainSendDestinationAssetId(chainId, sourceGroup)
+    if (destinationId) {
+      const existing = rows.get(destinationId)
+      if (existing) {
+        if (usable(existing, chainId)) result.push(existing)
+        continue
+      }
+      const chain = chainById.get(chainId)
+      if (!chain || !isPrivateTransferChain(chain)) continue
+      const synthetic = syntheticPrivateDestination(destinationId, chain, input.source)
+      if (synthetic) result.push(synthetic)
+      continue
+    }
+    // A private-transfer group can name a holding that the send table has no
+    // canonical id for, such as BNB's peg USDC. Keep that existing row.
+    const grouped = [...rows.values()].find(
+      item =>
+        item.asset.asset.id !== input.source.asset.asset.id &&
+        getPrivateCrossChainTransferAssetGroup(item.asset.asset) === sourceGroup &&
+        usable(item, chainId)
     )
-      return false
-    if (item.asset.asset.id === input.source.asset.asset.id) return true
-    return (
-      sourceGroup !== null &&
-      item.chain.chain.id !== input.source.chain.chain.id &&
-      sourceGroup === getPrivateCrossChainTransferAssetGroup(item.asset.asset) &&
-      item.asset.asset.kind === input.source.asset.asset.kind
-    )
-  })
+    if (grouped) result.push(grouped)
+  }
+  return result
 }
 
 export function listBalanceTransferAssetPickerRows(input: {

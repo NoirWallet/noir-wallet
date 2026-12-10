@@ -45,6 +45,7 @@ import {
 } from '@/core/chains/near/near-incognito-move'
 import {
   filterCrossChainSendDestinations,
+  getCrossChainSendWalletAssetId,
   type CrossChainSendCapabilities
 } from '@/popup/services/cross-chain-send-assets'
 
@@ -718,6 +719,10 @@ export function resolveLockedWalletSwapSourceToken(input: {
   )
 }
 
+function matchesCatalogDestinationAsset(token: RheaSwapToken, destinationAsset: string): boolean {
+  return getCrossChainSendWalletAssetId(token) === destinationAsset
+}
+
 export function resolveConfidentialFundingDestinationToken(input: {
   readonly tokens: readonly RheaSwapToken[]
   readonly destinationChain: string | null
@@ -727,7 +732,7 @@ export function resolveConfidentialFundingDestinationToken(input: {
 }): RheaSwapToken | null {
   const { portfolio } = input
   if (!portfolio) return null
-  return (
+  const owned =
     input.tokens.find(token => {
       if (input.destinationChain === 'near') {
         return matchesNearConfidentialFundingDestination(token, input, portfolio)
@@ -740,6 +745,21 @@ export function resolveConfidentialFundingDestinationToken(input: {
         ? token.assetId === input.destinationAsset ||
             destination.asset.asset.id === input.destinationAsset
         : token.isNative
+    }) ?? null
+  if (owned || !input.destinationAsset) return owned
+  return (
+    input.tokens.find(token => {
+      if (input.destinationChain === 'near') {
+        return (
+          token.rheaChainId === 'near' &&
+          matchesCatalogDestinationAsset(token, input.destinationAsset!)
+        )
+      }
+      return (
+        String(token.rheaChainId) === input.destinationChain &&
+        isConfidentialSwapDestinationSupported(token) &&
+        matchesCatalogDestinationAsset(token, input.destinationAsset!)
+      )
     }) ?? null
   )
 }

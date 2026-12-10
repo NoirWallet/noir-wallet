@@ -1,10 +1,16 @@
 import type { PortfolioAssetView, PortfolioChainView } from '@/core/portfolio'
+import { parseNearAccountId } from '@/core/chains/near/identifiers'
 import {
   NEAR_DIRECT_RHEA_TOKEN_LIST_CHAIN_ID,
   nearDirectCatalogToken,
   nearDirectQuoteAsset
 } from '@/core/chains/near/near-incognito-move'
-import { resolveRheaPrivateTransferToken, type RheaSwapQuoteMode } from '@/core/services/rhea-swap'
+import {
+  resolveRheaPrivateTransferToken,
+  type RheaSwapQuoteMode,
+  type RheaSwapToken
+} from '@/core/services/rhea-swap'
+import { findRheaSwapDescriptorForWalletChain } from './cross-chain-send-assets'
 import { preferWalletEvmQuoteToken, toWalletEvmQuoteToken } from './token-address-discovery'
 import type { ConfidentialFundingPreview } from '@/core/services/confidential-funding'
 import { formatBaseUnitDecimalAmount, formatFeeAmount } from '@/lib/number-format'
@@ -81,6 +87,12 @@ export async function estimateDirectTransfer(input: {
   readonly quoteMode: RheaSwapQuoteMode
   readonly signal: AbortSignal
 }): Promise<BalanceTransferEstimate> {
+  if (
+    input.destinationAsset &&
+    input.destinationAsset.asset.chainId !== input.asset.asset.chainId
+  ) {
+    return estimateCrossChainPrivateTransfer(input)
+  }
   if (input.chain.chain.family === 'near') return estimateNearDirectTransfer(input)
   const match = /^eip155:([1-9][0-9]*)$/.exec(input.chain.chain.id)
   if (!match || input.asset.asset.chainId !== input.chain.chain.id) {
@@ -228,6 +240,148 @@ export async function estimateDirectTransfer(input: {
     } catch {
       input.signal.throwIfAborted()
       return result
+    }
+  } finally {
+    await rheaSwapClient.discard(quote.quoteHandle).catch(() => {})
+  }
+}
+
+function sameTransferRecipient(actual: string, expected: string, chain: string): boolean {
+  if (chain !== 'near') return actual.toLowerCase() === expected.toLowerCase()
+  try {
+    const canonical = parseNearAccountId(actual)
+    const wanted = parseNearAccountId(expected)
+    return canonical === actual && wanted === expected && canonical === wanted
+  } catch {
+    return false
+  }
+}
+
+function resolveCrossChainQuoteToken(
+  asset: PortfolioAssetView,
+  tokens: readonly RheaSwapToken[]
+): RheaSwapToken | null {
+  if (asset.asset.chainId === 'near:mainnet') {
+    const quoteAsset = nearDirectQuoteAsset(asset.asset)
+    return quoteAsset ? nearDirectCatalogToken(tokens, quoteAsset) : null
+  }
+  const wallet = toWalletEvmQuoteToken(asset)
+  if (!wallet) return null
+  const catalog = resolveRheaPrivateTransferToken(
+    tokens,
+    asset.asset.kind === 'token' ? asset.asset.reference : null
+  )
+  if (
+    catalog &&
+    catalog.rheaChainId === wallet.rheaChainId &&
+    catalog.isNative === wallet.isNative &&
+    (wallet.isNative || catalog.rheaAddress.toLowerCase() === wallet.rheaAddress.toLowerCase())
+  ) {
+    return catalog
+  }
+  return wallet
+}
+
+async function estimateCrossChainPrivateTransfer(
+  input: Parameters<typeof estimateDirectTransfer>[0]
+): Promise<BalanceTransferEstimate> {
+  const destinationAsset = input.destinationAsset
+  const sourceDescriptor = findRheaSwapDescriptorForWalletChain(input.chain.chain.id)
+  const destinationDescriptor = destinationAsset
+    ? findRheaSwapDescriptorForWalletChain(destinationAsset.asset.chainId)
+    : undefined
+  if (
+    !destinationAsset ||
+    input.asset.asset.chainId !== input.chain.chain.id ||
+    !sourceDescriptor ||
+    !destinationDescriptor
+  ) {
+    throw new Error(
+      destinationAsset
+        ? 'This destination is unavailable for the transfer'
+        : 'This network does not support the transfer'
+    )
+  }
+  const [sourceCatalog, destinationCatalog] = await Promise.all([
+    rheaSwapClient
+      .listTokens({
+        direction: 'from',
+        tokenListChainIds: [sourceDescriptor.tokenListChainId]
+      })
+      .catch(() => null),
+    rheaSwapClient
+      .listTokens({
+        direction: 'cross-chain-to',
+        tokenListChainIds: [destinationDescriptor.tokenListChainId]
+      })
+      .catch(() => null)
+  ])
+  input.signal.throwIfAborted()
+  const token = resolveCrossChainQuoteToken(input.asset, sourceCatalog?.tokens ?? [])
+  if (!token) throw new Error('This asset is unavailable for the transfer')
+  const destination = resolveCrossChainQuoteToken(
+    destinationAsset,
+    destinationCatalog?.tokens ?? []
+  )
+  if (!destination || destination.rheaChainId === token.rheaChainId) {
+    throw new Error('This destination is unavailable for the transfer')
+  }
+  const asset = (item: RheaSwapToken) => ({
+    chain: item.rheaChainId,
+    address: item.rheaAddress,
+    symbol: item.symbol,
+    decimals: item.decimals,
+    isNative: item.isNative
+  })
+  const quote = await rheaSwapClient.quote(
+    {
+      fromChain: token.rheaChainId,
+      toChain: destination.rheaChainId,
+      tokenIn: asset(token),
+      tokenOut: asset(destination),
+      amountIn: input.amountRaw,
+      sender: input.sender,
+      recipient: input.recipient,
+      slippageBps: input.slippageBps,
+      quoteMode: input.quoteMode,
+      confidentiality: 'basic'
+    },
+    input.executionMode === 'private' ? 'private-cross-chain-withdraw' : 'public-private-move'
+  )
+  try {
+    input.signal.throwIfAborted()
+    const review = await rheaSwapClient.prepare(quote.quoteHandle)
+    input.signal.throwIfAborted()
+    const expectedKind = token.rheaChainId === 'near' ? 'near-transaction-batch' : 'evm-transaction'
+    if (
+      !review.isCrossChain ||
+      review.quoteHandle !== quote.quoteHandle ||
+      !review.recipient ||
+      !sameTransferRecipient(review.recipient, input.recipient, destination.rheaChainId) ||
+      review.fromChain !== token.rheaChainId ||
+      review.toChain !== destination.rheaChainId ||
+      review.execution.chain !== token.rheaChainId ||
+      review.execution.kind !== expectedKind
+    ) {
+      throw new Error('Cross-chain transfer execution is unavailable')
+    }
+    if (input.executionMode === 'private' && token.rheaChainId !== 'near') {
+      const plan = await rheaSwapClient.getEvmTransactionPlan(quote.quoteHandle)
+      input.signal.throwIfAborted()
+      if (
+        plan.quoteHandle !== review.quoteHandle ||
+        plan.executionId !== review.executionId ||
+        String(plan.transaction.chainId) !== token.rheaChainId ||
+        (plan.transaction.from !== null &&
+          plan.transaction.from.toLowerCase() !== input.sender.toLowerCase())
+      ) {
+        throw new Error('Cross-chain transfer execution is unavailable')
+      }
+    }
+    return {
+      expiresAt: Math.min(quote.expiresAt ?? Infinity, Date.now() + 30_000),
+      routeFeeRaw: null,
+      time: formatTransferTime(review.timeEstimateSeconds, DIRECT_MAXIMUM_MINUTES)
     }
   } finally {
     await rheaSwapClient.discard(quote.quoteHandle).catch(() => {})

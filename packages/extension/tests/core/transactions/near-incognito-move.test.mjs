@@ -4,6 +4,10 @@ import { expect } from '@playwright/test'
 import { nearPeaRequestJson } from '../../../src/infrastructure/keyring/multichain/raw-wallet-engine.ts'
 import { assertNearPrivateQuoteRoute } from '../../../src/core/services/rhea-swap/rhea-swap-near-private-route.ts'
 import {
+  assertPrivateQuoteRoute,
+  getPrivateWithdrawAsset
+} from '../../../src/core/services/rhea-swap/rhea-swap-model.ts'
+import {
   isNearWrappedProtocolAsset,
   NEAR_MAINNET_NATIVE_ASSET_ID,
   NEAR_MAINNET_WRAPPED_ASSET_ID,
@@ -595,4 +599,167 @@ test('cluster mapping accepts on-chain wNEAR and rejects native NEAR and USDT', 
       [{ ...tokens[0], symbol: 'wNEAR (DEPRECATED)' }]
     )
   ).toBeNull()
+})
+
+test('binds a NEAR Incognito cross-chain quote to the account and asset group', () => {
+  const evmPea = `0x${'1'.repeat(40)}`
+  const evmPublic = `0x${'2'.repeat(40)}`
+  const ethereumUsdt = '0xdac17f958d2ee523a2206206994597c13d831ec7'
+  const nearUsdt = 'usdt.tether-token.near'
+  const bnbNear = '0x1fa4a73a3f0133f0025378af00236f3abdee5d63'
+  const account = {
+    walletId: 'wallet',
+    accountId: 'account',
+    accountIndex: 0,
+    walletSource: { kind: 'software' },
+    networks: [
+      {
+        chainId: 'near:mainnet',
+        privateExecutionAddress: PEA,
+        addresses: [{ value: MAIN }]
+      },
+      {
+        chainId: 'eip155:1',
+        privateExecutionAddress: evmPea,
+        addresses: [{ value: evmPublic }]
+      },
+      {
+        chainId: 'eip155:56',
+        privateExecutionAddress: evmPea,
+        addresses: [{ value: evmPublic }]
+      }
+    ]
+  }
+  const scope = { walletId: 'wallet', accountId: 'account' }
+  const token = (chain, address, isNative = false) => ({ chain, address, isNative })
+  const deposit = {
+    fromChain: 'near',
+    toChain: '1',
+    tokenIn: token('near', nearUsdt),
+    tokenOut: token('1', ethereumUsdt),
+    sender: MAIN,
+    recipient: evmPea,
+    confidentiality: 'basic'
+  }
+  const withdraw = {
+    fromChain: 'near',
+    toChain: '56',
+    tokenIn: token('near', 'wrap.near', true),
+    tokenOut: token('56', bnbNear),
+    sender: PEA,
+    recipient: evmPublic,
+    confidentiality: 'basic'
+  }
+  const rejectPublic = () => {
+    throw new Error('public route')
+  }
+  expect(() =>
+    assertNearPrivateQuoteRoute(deposit, account, 'public-private-move', scope, rejectPublic, getPrivateWithdrawAsset)
+  ).not.toThrow()
+  expect(() =>
+    assertNearPrivateQuoteRoute(
+      withdraw,
+      account,
+      'private-cross-chain-withdraw',
+      scope,
+      rejectPublic,
+      getPrivateWithdrawAsset
+    )
+  ).not.toThrow()
+  expect(() =>
+    assertNearPrivateQuoteRoute(
+      {
+        fromChain: 'near',
+        toChain: 'near',
+        tokenIn: token('near', nearUsdt),
+        tokenOut: token('near', 'wrap.near'),
+        sender: MAIN,
+        recipient: PEA,
+        confidentiality: 'basic'
+      },
+      account,
+      'public-private-move',
+      scope,
+      rejectPublic,
+      getPrivateWithdrawAsset
+    )
+  ).toThrow('NEAR Move is unavailable.')
+  expect(() =>
+    assertNearPrivateQuoteRoute(
+      { ...deposit, sender: PEA },
+      account,
+      'public-private-move',
+      scope,
+      rejectPublic,
+      getPrivateWithdrawAsset
+    )
+  ).toThrow('Private quote account changed. Get a new quote.')
+  expect(() =>
+    assertNearPrivateQuoteRoute(
+      { ...deposit, tokenOut: token('1', bnbNear) },
+      account,
+      'public-private-move',
+      scope,
+      rejectPublic,
+      getPrivateWithdrawAsset
+    )
+  ).toThrow('NEAR Move is unavailable.')
+  expect(() =>
+    assertNearPrivateQuoteRoute(
+      { ...withdraw, recipient: evmPea },
+      account,
+      'private-cross-chain-withdraw',
+      scope,
+      rejectPublic,
+      getPrivateWithdrawAsset
+    )
+  ).toThrow('Private quote account changed. Get a new quote.')
+  const evmWithdraw = {
+    fromChain: '56',
+    toChain: 'near',
+    tokenIn: token('56', bnbNear),
+    tokenOut: token('near', 'wrap.near', true),
+    sender: evmPea,
+    recipient: MAIN,
+    confidentiality: 'basic'
+  }
+  expect(() =>
+    assertPrivateQuoteRoute(evmWithdraw, account, 'private-cross-chain-withdraw', scope)
+  ).not.toThrow()
+  expect(() =>
+    assertPrivateQuoteRoute(
+      { ...evmWithdraw, recipient: PEA },
+      account,
+      'private-cross-chain-withdraw',
+      scope
+    )
+  ).toThrow('Cross-chain Withdraw must stay in this Account and asset.')
+  expect(() =>
+    assertPrivateQuoteRoute(
+      { ...evmWithdraw, recipient: 'Alice.near' },
+      account,
+      'private-cross-chain-withdraw',
+      scope
+    )
+  ).toThrow('Cross-chain Withdraw must stay in this Account and asset.')
+  const evmDeposit = {
+    fromChain: '1',
+    toChain: 'near',
+    tokenIn: token('1', ethereumUsdt),
+    tokenOut: token('near', nearUsdt),
+    sender: evmPublic,
+    recipient: PEA,
+    confidentiality: 'basic'
+  }
+  expect(() =>
+    assertPrivateQuoteRoute(evmDeposit, account, 'public-private-move', scope)
+  ).not.toThrow()
+  expect(() =>
+    assertPrivateQuoteRoute(
+      { ...evmDeposit, tokenOut: token('near', 'wrap.near', true) },
+      account,
+      'public-private-move',
+      scope
+    )
+  ).toThrow('Confidential funding must stay in this Account.')
 })

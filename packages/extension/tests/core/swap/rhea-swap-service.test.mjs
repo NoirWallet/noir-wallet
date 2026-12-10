@@ -1815,6 +1815,75 @@ test('cross-chain Withdraw rejects a non-cross-chain build when reading the sign
   )
 })
 
+test('cross-chain Withdraw from NEAR keeps the NEAR batch execution', async () => {
+  const request = {
+    fromChain: 'near',
+    toChain: '56',
+    tokenIn: { chain: 'near', address: 'wrap.near', decimals: 24, isNative: true },
+    tokenOut: {
+      chain: '56',
+      address: '0x1fa4a73a3f0133f0025378af00236f3abdee5d63',
+      decimals: 18,
+      isNative: false
+    },
+    amountIn: '1000000000000000000000000',
+    slippageBps: 50,
+    sender: 'a'.repeat(64),
+    recipient: `0x${'2'.repeat(40)}`,
+    confidentiality: 'basic'
+  }
+  const quoteRaw = {
+    isCrossChain: true,
+    chainType: 'near',
+    bestQuote: {
+      router: 'nearintents',
+      amountOut: '990000000000000000',
+      minAmountOut: '980000000000000000'
+    }
+  }
+  const quote = normalizeQuote(request, quoteRaw, 1_000)
+  const rawBuild = {
+    isCrossChain: true,
+    chainType: 'near',
+    router: 'nearintents',
+    fromChain: request.fromChain,
+    toChain: request.toChain,
+    tokenIn: { address: 'wrap.near', symbol: 'NEAR', decimals: 24 },
+    tokenOut: { address: request.tokenOut.address, symbol: 'NEAR', decimals: 18 },
+    amountIn: quote.amountIn,
+    estimatedOut: quote.estimatedOut,
+    minAmountOut: quote.minAmountOut,
+    tx: {
+      receiverId: 'wrap.near',
+      actions: [{ type: 'FunctionCall', methodName: 'near_deposit', args: {}, gas: '1', deposit: '1' }]
+    }
+  }
+  const record = {
+    schemaVersion: 1,
+    quoteHandle: 'rhea-quote:near-withdraw-plan',
+    request,
+    privateSwapScope: {
+      walletId: 'wallet-1',
+      accountId: 'account-1',
+      purpose: 'private-cross-chain-withdraw'
+    },
+    quoteRaw,
+    receivedAt: 1_000,
+    expiresAt: 31_000,
+    build: {
+      executionId: 'near-withdraw-execution',
+      request: createSwapBuildRequest(quote),
+      raw: rawBuild
+    }
+  }
+  const sessions = new MemoryRheaSwapQuoteSessionStore()
+  const service = new RheaSwapService({}, sessions, { now: () => 2_000 })
+  await sessions.put(record)
+  await expect(service.readNearTransactionBatchPlan(record.quoteHandle)).resolves.toMatchObject({
+    transactions: [{ receiverId: 'wrap.near' }]
+  })
+})
+
 test('prioritizes the persisted Intents order and only falls back to order-level evidence', async () => {
   const sessions = new MemoryRheaSwapQuoteSessionStore()
   const quoteHandle = 'rhea-quote:intents-source-receipt'

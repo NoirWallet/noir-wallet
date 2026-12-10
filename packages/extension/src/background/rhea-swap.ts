@@ -19,6 +19,8 @@ import {
   getPrivateWithdrawAsset,
   parseRheaSwapQuoteRequest,
   rheaSwapReferral,
+  samePrivateWithdrawAsset,
+  sameQuotedAccount,
   toRheaSwapProtocolRequest,
   type RheaSwapToken
 } from '@/core/services/rhea-swap'
@@ -483,13 +485,17 @@ export async function recoverRheaWithdrawActivity(
     request.toChain !== binding.destination.protocolChainId ||
     request.sender.toLowerCase() !== binding.sender.toLowerCase() ||
     request.sender.toLowerCase() !== intent?.sender?.address.toLowerCase() ||
-    request.recipient?.toLowerCase() !== binding.destination.recipient.toLowerCase() ||
+    !sameQuotedAccount(request.recipient ?? '', binding.destination.recipient, request.toChain) ||
     request.amountIn !== binding.originAmountRaw ||
     (isCrossChainWithdraw
-      ? getPrivateWithdrawAsset(request.fromChain, request.tokenIn)?.id !==
-          binding.origin.assetId ||
-        getPrivateWithdrawAsset(request.toChain, request.tokenOut)?.id !==
-          binding.destination.assetId
+      ? !samePrivateWithdrawAsset(
+          binding.origin.assetId,
+          getPrivateWithdrawAsset(request.fromChain, request.tokenIn)?.id
+        ) ||
+        !samePrivateWithdrawAsset(
+          binding.destination.assetId,
+          getPrivateWithdrawAsset(request.toChain, request.tokenOut)?.id
+        )
       : request.tokenIn.address.toLowerCase() !== request.tokenOut.address.toLowerCase() ||
         request.sender.toLowerCase() === binding.destination.recipient.toLowerCase())
   ) {

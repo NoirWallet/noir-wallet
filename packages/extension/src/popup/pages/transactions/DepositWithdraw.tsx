@@ -22,6 +22,10 @@ import { resolveChainIconAlias } from '@/lib/chain-icon'
 import { cn } from '@/lib/utils'
 import { classifyError, type ErrorBalanceSymbols } from '@/lib/errors'
 import {
+  INCOGNITO_VIEWER_UNAUTHORIZED,
+  NEAR_ML_DSA_VIEWER_UNAVAILABLE
+} from '@/core/services/rhea-swap/rhea-swap-protocol'
+import {
   getSwapQuoteFailureMessage,
   getSwapQuoteNotice,
   SWAP_QUOTE_DISPLAY_ERROR
@@ -1458,7 +1462,17 @@ function DepositWithdrawForm({
             recipient: nearMove.recipient,
             executionMode: nearMove.executionMode
           }
-        : null
+        : nearPublicPrivate &&
+            direction === 'main-to-private' &&
+            destinationAssetId !== null &&
+            mainAddress
+          ? {
+              availableRaw: publicRaw ?? '0',
+              sender: mainAddress,
+              recipient: mainAddress,
+              executionMode: 'main' as const
+            }
+          : null
   const shieldPair =
     !externalReceive &&
     isShieldTransferRoute(from, to) &&
@@ -1473,6 +1487,27 @@ function DepositWithdrawForm({
             catalogTokens,
             currentNetwork
           ) !== null)))
+  const privateTransferChainIds = useMemo(() => {
+    const depositToPrivate = from === 'public' && to === 'private'
+    const nearDestinationIds = nearMoveChainIds.filter(chainId => {
+      if (!depositToPrivate) return true
+      return Boolean(
+        activeAccount?.networks.find(network => network.chain.id === chainId)
+          ?.privateExecutionAddress
+      )
+    })
+    return [...new Set([...privateChainIds, ...nearDestinationIds])]
+  }, [activeAccount, from, nearMoveChainIds, privateChainIds, to])
+  const privateTransferChains = useMemo(
+    () =>
+      activeAccount?.networks.map(network => ({
+        chain: network.chain,
+        status: 'ready' as const,
+        assets: [],
+        errorCodes: []
+      })) ?? [],
+    [activeAccount]
+  )
   const privateTransferOptions = useMemo(
     () =>
       supportedPair && selected
@@ -1480,10 +1515,11 @@ function DepositWithdrawForm({
             source: selected,
             assets,
             catalogAssets: shieldAssets,
-            eligibleChainIds
+            eligibleChainIds: privateTransferChainIds,
+            chains: privateTransferChains
           })
         : [],
-    [supportedPair, selected, assets, shieldAssets, eligibleChainIds]
+    [supportedPair, selected, assets, shieldAssets, privateTransferChainIds, privateTransferChains]
   )
   const privateTransferDestination = supportedPair
     ? destinationAssetId
@@ -1677,14 +1713,23 @@ function DepositWithdrawForm({
           mainAddress &&
           targetAddress)) &&
       toWalletEvmQuoteToken(selected.asset)) ||
-    (nearPublicPrivate && selected && nearDirectQuoteAsset(selected.asset.asset))
+    (nearPublicPrivate &&
+      selected &&
+      nearDirectQuoteAsset(selected.asset.asset) &&
+      (!crossChainPrivateTransfer ||
+        (privateTransferDestination &&
+          privateTransferDestination.chain.chain.id !== selected.chain.chain.id &&
+          targetAddress)))
       ? 'supported'
       : 'unsupported'
   const methodAvailable = supportedPair && routeState === 'supported'
   const showClusterMethod = clusterPair && (!nearPublicPrivate || clusterAvailable)
   const showDirectMethod = clusterPair && (!nearPublicPrivate || methodAvailable)
   const nearDirectNative =
-    nearPublicPrivate && selected?.asset.asset.kind === 'native' && method === 'directly'
+    nearPublicPrivate &&
+    !crossChainPrivateTransfer &&
+    selected?.asset.asset.kind === 'native' &&
+    method === 'directly'
   const nearDirectHoldKey = `${selected?.asset.asset.id ?? ''}:${source?.sender ?? ''}:${method}`
   const [nearDirectHold, setNearDirectHold] = useState<{
     readonly key: string
@@ -1877,16 +1922,23 @@ function DepositWithdrawForm({
           formatSymbol(selected.asset.metadata.symbol)
         )
       : null
+  const viewerQuoteError =
+    selectedEstimate.errorMessage === INCOGNITO_VIEWER_UNAUTHORIZED ||
+    selectedEstimate.errorMessage === NEAR_ML_DSA_VIEWER_UNAVAILABLE
+      ? selectedEstimate.errorMessage
+      : null
   const showGenericEstimateError =
     (clusterPair || crossChainPrivateTransfer) &&
     selectedEstimate.error &&
     !quoteMinimumError &&
+    !viewerQuoteError &&
     !clusterEstimate.loading &&
     !directEstimate.loading
   const transferError =
-    (nearMove && !nearMove.ok ? nearMove.error : null) ??
+    (nearMove && !nearMove.ok && !source ? nearMove.error : null) ??
     amountError ??
     quoteMinimumError ??
+    viewerQuoteError ??
     confidentialRouteError ??
     ((fundingRoute ? shieldAmountState?.amountRaw : amountState?.amountRaw)
       ? tokenFeeBalanceError
@@ -2044,7 +2096,7 @@ function DepositWithdrawForm({
   const review = () => {
     if (!canReview || !selected || !effective || !scopeStillCurrent()) return
     const activityDomain = fixedSide === 'to' ? to : fixedSide === 'from' ? from : walletMode
-    if (nearPublicPrivate && !nearDepositDestination) {
+    if (nearPublicPrivate && !crossChainPrivateTransfer && !nearDepositDestination) {
       if (direction === 'private-to-main' && method === 'directly' && nearMove?.ok) {
         navigate(
           buildNearPrivateWithdrawReviewPath({
