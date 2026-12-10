@@ -25,7 +25,6 @@ import init, {
   sign_message_with_transparent
 } from '../../lib/wasm-pkg/zcash_wallet_wasm'
 import { loadPinnedZcashWasmBinary } from '../zcash/pinned-wasm'
-import { findExactBlockHeightByTime } from '../zcash/block-time'
 
 import type {
   RPCMethod,
@@ -1220,34 +1219,11 @@ self.addEventListener('message', async (event: MessageEvent<RPCRequest<RPCMethod
         })
         break
       }
-      case 'wallet.sync': {
-        const { walletId } = payload as RPCSchema['wallet.sync']['request']
-        result = await runForWallet(walletId, async () => {
-          const w = getWallet(walletId)
-          await w.sync()
-          subtreeRootsFresh.add(walletId)
-          summaryGateClosed.delete(walletId)
-          return undefined
-        })
-        break
-      }
       case 'wallet.syncNextBatch': {
         const { walletId, batchSize } = payload as RPCSchema['wallet.syncNextBatch']['request']
         result = await runForWallet(walletId, async () => {
           const w = getWallet(walletId)
           const processed = await w.sync_next_batch(batchSize ?? undefined)
-          subtreeRootsFresh.add(walletId)
-          summaryGateClosed.delete(walletId)
-          return processed
-        })
-        break
-      }
-      case 'wallet.syncNextBatchOptimized': {
-        const { walletId, batchSize } =
-          payload as RPCSchema['wallet.syncNextBatchOptimized']['request']
-        result = await runForWallet(walletId, async () => {
-          const w = getWallet(walletId)
-          const processed = await w.sync_next_batch_optimized(batchSize ?? undefined)
           subtreeRootsFresh.add(walletId)
           summaryGateClosed.delete(walletId)
           return processed
@@ -1429,31 +1405,6 @@ self.addEventListener('message', async (event: MessageEvent<RPCRequest<RPCMethod
         result = await runForWallet(walletId, async () => {
           const w = getWallet(walletId)
           return await w.get_next_shielded_address(accountId)
-        })
-        break
-      }
-      case 'wallet.getBlockByTime': {
-        const { walletId, timestamp } = payload as RPCSchema['wallet.getBlockByTime']['request']
-        result = await runForWallet(walletId, async () => {
-          const w = getWallet(walletId)
-          const [approximateHeight, latestBlock] = await Promise.all([
-            w.get_block_by_time(timestamp),
-            w.get_latest_block()
-          ])
-          return findExactBlockHeightByTime({
-            targetTimestamp: timestamp,
-            approximateHeight,
-            latestHeight: Number(latestBlock),
-            getBlockTime: async height => w.get_block_time(height)
-          })
-        })
-        break
-      }
-      case 'wallet.getBlockTime': {
-        const { walletId, height } = payload as RPCSchema['wallet.getBlockTime']['request']
-        result = await runForWallet(walletId, async () => {
-          const w = getWallet(walletId)
-          return await w.get_block_time(height)
         })
         break
       }

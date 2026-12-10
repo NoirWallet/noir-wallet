@@ -238,14 +238,6 @@ export interface RPCSchema {
     request: WalletRouted & { accountId: number }
     response: WasmUnifiedAddresses
   }
-  'wallet.getBlockByTime': {
-    request: WalletRouted & { timestamp: number }
-    response: number
-  }
-  'wallet.getBlockTime': {
-    request: WalletRouted & { height: number }
-    response: number
-  }
   'wallet.getTransactionHistory': {
     request: WalletRouted & { accountId: number }
     response: WasmTransactionEntry[]
@@ -260,15 +252,7 @@ export interface RPCSchema {
       next_sapling_subtree_index: number
     } | null
   }
-  'wallet.sync': {
-    request: WalletRouted
-    response: void
-  }
   'wallet.syncNextBatch': {
-    request: WalletRouted & { batchSize?: number }
-    response: boolean
-  }
-  'wallet.syncNextBatchOptimized': {
     request: WalletRouted & { batchSize?: number }
     response: boolean
   }

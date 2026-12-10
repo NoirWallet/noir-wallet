@@ -655,16 +655,8 @@ export class ZcashWalletCore {
     return { txid, amount: actualAmount }
   }
 
-  async sync(): Promise<void> {
-    await this.client.sync()
-  }
-
   async syncNextBatch(batchSize?: number): Promise<boolean> {
     return this.client.syncNextBatch(batchSize)
-  }
-
-  async syncNextBatchOptimized(batchSize?: number): Promise<boolean> {
-    return this.client.syncNextBatchOptimized(batchSize)
   }
 
   async prepareSyncBatchWithJournal(
@@ -705,14 +697,6 @@ export class ZcashWalletCore {
 
   async persistDb(key: string, options?: WalletSnapshotOptions): Promise<void> {
     return this.client.persistDb(key, options)
-  }
-
-  async getBlockByTime(timestamp: number): Promise<number> {
-    return this.client.getBlockByTime(timestamp)
-  }
-
-  async getBlockTime(height: number): Promise<number> {
-    return this.client.getBlockTime(height)
   }
 
   async getTransactionHistory(accountId: number) {

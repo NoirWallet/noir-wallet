@@ -127,9 +127,7 @@ const RPC_TIMEOUTS: Record<string, number> = {
   'wallet.processTransparentHistory': WASM_HEAVY,
   'wallet.cancelTransparentHistory': LIGHT,
   'wallet.syncSessionSetup': WASM_HEAVY,
-  'wallet.sync': WASM_HEAVY,
   'wallet.syncNextBatch': WASM_HEAVY,
-  'wallet.syncNextBatchOptimized': WASM_HEAVY,
   'wallet.dbToBytes': WASM_HEAVY,
   'wallet.persistDb': WASM_HEAVY,
   'wallet.commitSyncCheckpoint': WASM_HEAVY,
@@ -137,8 +135,6 @@ const RPC_TIMEOUTS: Record<string, number> = {
   'wallet.getWalletSummary': LIGHT,
   'wallet.getAccountIds': LIGHT,
   'wallet.getLatestBlock': LIGHT,
-  'wallet.getBlockByTime': LIGHT,
-  'wallet.getBlockTime': LIGHT,
   'wallet.getAccountHdIndex': LIGHT,
   'wallet.beginSyncSession': LIGHT,
   'wallet.endSyncSession': LIGHT,
@@ -169,8 +165,6 @@ const RPC_TIMEOUTS: Record<string, number> = {
 const LIGHTWALLETD_NETWORK_METHODS = new Set([
   'wallet.getLatestHeight',
   'wallet.getLatestBlock',
-  'wallet.getBlockByTime',
-  'wallet.getBlockTime',
   'transaction.estimateFee',
   'transaction.getFeeQuote',
   'transaction.estimateMaxTransfer',
@@ -191,9 +185,7 @@ const WORKER_RECOVERY_ON_TIMEOUT_METHODS = new Set([
   'wallet.prepareSyncBatch',
   'wallet.syncSessionSetup',
   'wallet.replayJournalEntries',
-  'wallet.sync',
-  'wallet.syncNextBatch',
-  'wallet.syncNextBatchOptimized'
+  'wallet.syncNextBatch'
 ])
 
 const WALLET_UNHEALTHY_ON_TIMEOUT_METHODS = new Set([
@@ -925,16 +917,6 @@ export class ZcashWorkerClient {
     return this.request('wallet.getNextShieldedAddress', { walletId: this.wid(), accountId })
   }
 
-  async getBlockByTime(timestamp: number): Promise<number> {
-    await this.ensureInitialized()
-    return this.request('wallet.getBlockByTime', { walletId: this.wid(), timestamp })
-  }
-
-  async getBlockTime(height: number): Promise<number> {
-    await this.ensureInitialized()
-    return this.request('wallet.getBlockTime', { walletId: this.wid(), height })
-  }
-
   async getTransactionHistory(
     accountId: number
   ): Promise<RPCSchema['wallet.getTransactionHistory']['response']> {
@@ -995,19 +977,9 @@ export class ZcashWorkerClient {
     return this.request('wallet.reconcile', { walletId: this.wid(), ...syncOwner, force })
   }
 
-  async sync(): Promise<void> {
-    await this.ensureInitialized()
-    return this.request('wallet.sync', { walletId: this.wid() })
-  }
-
   async syncNextBatch(batchSize?: number): Promise<boolean> {
     await this.ensureInitialized()
     return this.request('wallet.syncNextBatch', { walletId: this.wid(), batchSize })
-  }
-
-  async syncNextBatchOptimized(batchSize?: number): Promise<boolean> {
-    await this.ensureInitialized()
-    return this.request('wallet.syncNextBatchOptimized', { walletId: this.wid(), batchSize })
   }
 
   /**
