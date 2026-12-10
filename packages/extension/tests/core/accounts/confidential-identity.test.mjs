@@ -130,20 +130,36 @@ describe('Confidential identity dispatch', () => {
       firmwareProfile: 'multi-app',
       capabilities: ['near']
     }
-    assert.equal(resolveShieldLoginKind({ walletSource: nearKey, accountIndex: 0 }, blocked), 'near-key-unsupported')
-    assert.equal(resolveShieldLoginKind({ walletSource: ledger, accountIndex: 0 }, blocked), 'near-key-unsupported')
-    assert.equal(resolveShieldLoginKind({ walletSource: { kind: 'software' }, accountIndex: 0 }, blocked), 'evm')
+    assert.equal(
+      resolveShieldLoginKind({ walletSource: nearKey, accountIndex: 0 }, blocked),
+      'near-key-unsupported'
+    )
+    assert.equal(
+      resolveShieldLoginKind({ walletSource: ledger, accountIndex: 0 }, blocked),
+      'near-key-unsupported'
+    )
+    assert.equal(
+      resolveShieldLoginKind({ walletSource: { kind: 'software' }, accountIndex: 0 }, blocked),
+      'evm'
+    )
     assert.equal(
       resolveShieldLoginKind(
         { walletSource: nearKey, accountIndex: 0 },
         { ...blocked, ed25519FullAccessOnChain: true }
       ),
-      'near'
+      'near-key-unsupported'
     )
     assert.equal(
       resolveShieldLoginKind(
         { walletSource: nearKey, accountIndex: 0 },
         { ...blocked, nearAccountId: 'ab'.repeat(32) }
+      ),
+      'near-key-unsupported'
+    )
+    assert.equal(
+      resolveShieldLoginKind(
+        { walletSource: nearKey, accountIndex: 0 },
+        { ...blocked, primaryScheme: 'ed25519', privateKeyScheme: 'ed25519' }
       ),
       'near'
     )

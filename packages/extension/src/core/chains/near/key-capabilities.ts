@@ -1,7 +1,5 @@
 import type { NearAccessKeyRecord, NearAccessKeyScheme } from './access-keys/model'
 
-const NEAR_IMPLICIT_ACCOUNT = /^[0-9a-f]{64}$/
-
 export interface NearMessageKeyFacts {
   readonly nearAccountId: string | null
   readonly privateKeyScheme: NearAccessKeyScheme | null
@@ -32,15 +30,9 @@ export function nearAccessKeyChainId(value: string): 'near:mainnet' | 'near:test
   return value === 'near:mainnet' || value === 'near:testnet' ? value : null
 }
 
-/**
- * NEP-413 intents and Shield login need an ed25519 key.
- * An implicit account is outside this gate. A confirmed on-chain ed25519
- * full-access key clears it. A local-only ed25519 record does not.
- */
+// 交易和 NEP-413 都由生效 key 签名。没有 primary 记录时才看私钥类型。
+// 链上另有 ed25519，或账户 id 是隐式 hex，都不能改去签那把 ed25519。
 export function nearEd25519MessageBlocked(facts: NearMessageKeyFacts): boolean {
-  if (facts.nearAccountId !== null && NEAR_IMPLICIT_ACCOUNT.test(facts.nearAccountId)) {
-    return false
-  }
-  if (facts.ed25519FullAccessOnChain) return false
-  return facts.privateKeyScheme === 'ml-dsa-65' || facts.primaryScheme === 'ml-dsa-65'
+  const scheme = facts.primaryScheme ?? facts.privateKeyScheme
+  return scheme === 'ml-dsa-65'
 }

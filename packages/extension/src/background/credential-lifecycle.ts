@@ -1,5 +1,10 @@
 import { MultichainCommandClient } from '@/infrastructure/keyring/multichain/command-client'
 import {
+  indexedDbNearAttachedKeySlotStore,
+  rewrapNearAttachedKeySlots
+} from '@/infrastructure/keyring/near-attached-keys'
+import { rewrapPrivateKeyVault } from '@/infrastructure/keyring/private-key-vault-rewrap'
+import {
   CredentialPasswordChangeCoordinator,
   KeystoneHardwareMigrationCoordinator,
   MixedRetainedV1MigrationCoordinator,
@@ -158,6 +163,7 @@ export interface ExportWalletPrivateKeyInput {
   readonly password: string
   readonly binding: Extract<KeyringCommandBinding, { readonly kind: 'credential' }>
   readonly bitcoinAddressType?: 'p2pkh' | 'p2sh-p2wpkh' | 'p2wpkh' | 'p2tr'
+  readonly nearScheme?: 'ed25519' | 'ml-dsa-65'
 }
 
 function chainIdForAddressScheme(
@@ -279,7 +285,24 @@ export class CredentialLifecycleCoordinator {
   private readonly passwordChange = new CredentialPasswordChangeCoordinator({
     credentialRepository: this.credentialRepository,
     storageRepository: this.storageRepository,
-    compatibilityWorker: this.compatibilityWorker
+    compatibilityWorker: this.compatibilityWorker,
+    nearAttachedKeys: {
+      rewrap: input =>
+        rewrapNearAttachedKeySlots({
+          store: indexedDbNearAttachedKeySlotStore,
+          currentPassword: input.currentPassword,
+          newPassword: input.newPassword,
+          changes: input.changes,
+          committed: input.committed,
+          rewrapVault: (vault, currentPassword, newPassword) =>
+            rewrapPrivateKeyVault({
+              vault,
+              currentPassword,
+              newPassword,
+              scope: { chainFamily: 'near' }
+            })
+        })
+    }
   })
   private readonly retainedV1Reconciliation = new RetainedV1ReconciliationCoordinator({
     credentialRepository: this.credentialRepository,
@@ -969,11 +992,12 @@ export class CredentialLifecycleCoordinator {
         throw new Error('Private-key export chain is outside the credential scope')
       }
     }
+    const nearScheme =
+      input.nearScheme === 'ed25519' || input.nearScheme === 'ml-dsa-65'
+        ? input.nearScheme
+        : await primaryNearAccessKeyScheme(keyDomainId, accountId, chainId)
     const nearExportField = chainId.startsWith('near:')
-      ? nearPrivateKeyExportField(
-          keyDomain.source,
-          await primaryNearAccessKeyScheme(keyDomainId, accountId, chainId)
-        )
+      ? nearPrivateKeyExportField(keyDomain.source, nearScheme)
       : {}
     let payload: Uint8Array
     if (record.manifest.source === 'software') {

@@ -10,7 +10,10 @@ import { parseSigningCommandId } from '../../../../src/core/keyring/ports/index.
 import { decodeChromeRuntimeCommand } from '../../../../src/infrastructure/keyring/multichain/chrome-runtime-codec.ts'
 import * as utils from 'near-api-js/lib/utils/index.js'
 
-import { NearMultichainSigningClient } from '../../../../src/infrastructure/keyring/multichain/near-signing-client.ts'
+import {
+  NearMultichainSigningClient,
+  nearSigningAccountIndex
+} from '../../../../src/infrastructure/keyring/multichain/near-signing-client.ts'
 
 const chainId = 'near:mainnet'
 const signer = '5510e2b44cae6eb807e3e0e45d579dda058c274abcba15e5cb84636f5d1ee412'
@@ -183,7 +186,10 @@ test('derives a NEAR PEA and prepares private transaction and message signing', 
           }
         })
       }
-      return createKeyringCommandSuccess(command.commandId, preparedValue('signing-command:near:pea'))
+      return createKeyringCommandSuccess(
+        command.commandId,
+        preparedValue('signing-command:near:pea')
+      )
     }
   })
 
@@ -276,7 +282,10 @@ test('keeps an ed25519 primary on the existing prepare payload', async () => {
     forward: async (_method, forwardedPayload) => {
       const command = parseKeyringCommand(decodeChromeRuntimeCommand(forwardedPayload.command))
       calls.push(command.payload)
-      return createKeyringCommandSuccess(command.commandId, preparedValue('signing-command:near:ed'))
+      return createKeyringCommandSuccess(
+        command.commandId,
+        preparedValue('signing-command:near:ed')
+      )
     }
   })
   await client.prepare(keyDomainId, payload)
@@ -376,5 +385,78 @@ test('refuses an ML-DSA primary when the access key was not read', async () => {
   await expect(client.prepare(keyDomainId, payload)).rejects.toThrow(
     /ML-DSA access key check is unavailable/
   )
+  await client.destroy()
+})
+
+test('sends an attached ed25519 key at index 0 and skips the ledger', async () => {
+  const vault = new Uint8Array([9, 8, 7])
+  let ledgerReads = 0
+  let accessReads = 0
+  const calls = []
+  const client = new NearMultichainSigningClient({
+    credentials: { getCredentialBinding: async () => binding },
+    now: () => 1_000,
+    createCommandId: () => 'keyring-command:test:attached',
+    ledger: {
+      resolveAccount: async () => {
+        ledgerReads += 1
+        return null
+      }
+    },
+    resolveSigner: async () => ({
+      resolved: {
+        scheme: 'ed25519',
+        signer: { kind: 'attached-key', attachmentId: 'attachment-1', origin: 'generated' },
+        publicKey
+      },
+      walletKind: 'software',
+      accountId: 'account:attached',
+      credentialGenerationId: binding.credentialGenerationId
+    }),
+    loadAttachedKey: async request => ({
+      version: 1,
+      slotId: 'slot',
+      keyDomainId: request.keyDomainId,
+      accountId: request.accountId,
+      attachmentId: request.attachmentId,
+      credentialGenerationId: binding.credentialGenerationId,
+      scheme: 'ed25519',
+      origin: 'generated',
+      publicKey,
+      authenticatedVault: vault
+    }),
+    readUnlockPassword: async () => 'attached-password',
+    readAccessKey: async () => {
+      accessReads += 1
+      return { publicKey, permission: { kind: 'full-access' } }
+    },
+    forward: async (_method, forwardedPayload) => {
+      const command = parseKeyringCommand(decodeChromeRuntimeCommand(forwardedPayload.command))
+      calls.push(command.payload)
+      return createKeyringCommandSuccess(
+        command.commandId,
+        preparedValue('signing-command:near:attached')
+      )
+    }
+  })
+  expect(
+    nearSigningAccountIndex(
+      { kind: 'attached-key', attachmentId: 'attachment-1', origin: 'imported' },
+      4,
+      'software'
+    )
+  ).toBe(0)
+  await client.prepare(keyDomainId, {
+    ...payload,
+    accountIndex: 2,
+    transaction: { ...transaction, accountIndex: 2 }
+  })
+  expect(ledgerReads).toBe(0)
+  expect(accessReads).toBe(0)
+  expect(calls[0].accountIndex).toBe(0)
+  expect(calls[0].transaction.accountIndex).toBe(0)
+  expect(calls[0].attachedKey.attachmentId).toBe('attachment-1')
+  expect(Array.from(calls[0].attachedKey.authenticatedVault)).toEqual([9, 8, 7])
+  expect(Object.hasOwn(calls[0], 'scheme')).toBe(false)
   await client.destroy()
 })

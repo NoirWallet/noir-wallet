@@ -979,7 +979,13 @@ export function Home() {
               onClick={openSwap}
             />
           </div>
-          {nearKeyUnsupported ? <NearKeyUnsupportedHint className="mb-4 px-5" /> : null}
+          {nearKeyUnsupported ? (
+            <NearKeyUnsupportedHint
+              className="mb-4 px-5"
+              walletId={currentWalletId}
+              accountId={currentAccountId}
+            />
+          ) : null}
 
           <HomeAdBanner />
 

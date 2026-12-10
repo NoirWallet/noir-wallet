@@ -1291,7 +1291,13 @@ export function AssetDetail() {
                 </>
               )}
             </div>
-            {nearKeyUnsupported ? <NearKeyUnsupportedHint className="pb-3" /> : null}
+            {nearKeyUnsupported ? (
+              <NearKeyUnsupportedHint
+                className="pb-3"
+                walletId={effectiveWalletId}
+                accountId={effectiveAccountId}
+              />
+            ) : null}
           </>
         )}
 

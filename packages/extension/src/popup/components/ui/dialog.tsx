@@ -2,6 +2,7 @@
 
 import * as React from 'react'
 import * as DialogPrimitive from '@radix-ui/react-dialog'
+import { Icon } from '@iconify/react'
 
 import { cn } from '@/lib/utils'
 
@@ -41,6 +42,8 @@ function DialogContent({
   children,
   showCloseButton = true,
   closeLabel = 'Close',
+  onBack,
+  backLabel = 'Back',
   position = 'center',
   scroll = 'content',
   fixedHeight = false,
@@ -49,6 +52,8 @@ function DialogContent({
   overlayClassName?: string
   showCloseButton?: boolean
   closeLabel?: string
+  onBack?: () => void
+  backLabel?: string
   position?: 'center' | 'bottom' | 'fullscreen'
   scroll?: 'content' | 'body'
   fixedHeight?: boolean
@@ -80,6 +85,17 @@ function DialogContent({
       <span className="sr-only">{closeLabel}</span>
     </DialogPrimitive.Close>
   ) : null
+  const backButton = onBack ? (
+    <button
+      type="button"
+      data-slot="dialog-back"
+      className="ring-offset-background focus-visible:ring-ring absolute left-4 top-4 z-10 flex size-8 shrink-0 items-center justify-center rounded-full bg-inherit text-muted-foreground transition-colors hover:text-foreground focus-visible:ring-2 focus-visible:ring-offset-2 focus:outline-hidden disabled:pointer-events-none [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4"
+      onClick={onBack}
+    >
+      <Icon icon="lucide:chevron-left" aria-hidden="true" />
+      <span className="sr-only">{backLabel}</span>
+    </button>
+  ) : null
 
   return (
     <DialogPortal data-slot="dialog-portal">
@@ -106,6 +122,7 @@ function DialogContent({
         ) : (
           children
         )}
+        {backButton}
         {closeButton}
       </DialogPrimitive.Content>
     </DialogPortal>

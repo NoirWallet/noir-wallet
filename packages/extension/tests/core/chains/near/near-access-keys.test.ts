@@ -2,12 +2,24 @@ import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
 
 import {
+  buildNearAddFullAccessKeyAction,
+  buildNearDeleteKeyAction,
   createNearAccessKeyStore,
+  mergeNearAccessKeyViews,
+  NearAccessKeyActionError,
   NEAR_FULL_ACCESS_KEYS_STORAGE_KEY,
+  nearAddKeyOptions,
+  nearSecurityStatus,
   parseNearAccessKeyRecord,
   type NearAccessKeyRecord,
-  type NearAccessKeyStoragePort
+  type NearAccessKeyStoragePort,
+  type NearAccessKeyView,
+  type NearAddKeyOptionsInput
 } from '../../../../src/core/chains/near/access-keys/index.ts'
+import {
+  encodeNearBase58,
+  nearImplicitAccountIdFromPublicKey
+} from '../../../../src/core/chains/near/identifiers.ts'
 import { parseNearAnyPublicKey } from '../../../../src/core/chains/near/keys/public-key.ts'
 
 const ED25519_A = `ed25519:${'1'.repeat(32)}`
@@ -119,6 +131,52 @@ describe('NEAR full-access key records', () => {
         signer: { kind: 'mnemonic-vault', recordId: 'vault-ml', wordCount: 24 }
       }).signer,
       { kind: 'mnemonic-vault', recordId: 'vault-ml', wordCount: 24 }
+    )
+    assert.deepEqual(
+      ed25519Record({
+        signer: { kind: 'attached-key', attachmentId: 'slot-ed', origin: 'imported' }
+      }).signer,
+      { kind: 'attached-key', attachmentId: 'slot-ed', origin: 'imported' }
+    )
+    assert.deepEqual(
+      mlDsaRecord({
+        signer: { kind: 'attached-key', attachmentId: 'slot-ml', origin: 'generated' }
+      }).signer,
+      { kind: 'attached-key', attachmentId: 'slot-ml', origin: 'generated' }
+    )
+    assert.equal(
+      ed25519Record({
+        signer: { kind: 'attached-key', attachmentId: 'x'.repeat(128), origin: 'generated' }
+      }).signer.kind,
+      'attached-key'
+    )
+    assert.throws(
+      () =>
+        ed25519Record({
+          signer: { kind: 'attached-key', attachmentId: ' slot', origin: 'generated' }
+        }),
+      /bounded/
+    )
+    assert.throws(
+      () =>
+        ed25519Record({
+          signer: { kind: 'attached-key', attachmentId: '', origin: 'generated' }
+        }),
+      /bounded/
+    )
+    assert.throws(
+      () =>
+        ed25519Record({
+          signer: { kind: 'attached-key', attachmentId: 'x'.repeat(129), origin: 'generated' }
+        }),
+      /bounded/
+    )
+    assert.throws(
+      () =>
+        mlDsaRecord({
+          signer: { kind: 'attached-key', attachmentId: 'slot-ml', origin: 'copied' }
+        }),
+      /origin/
     )
     assert.throws(
       () => ed25519Record({ signer: { kind: 'wallet-seed', accountIndex: 0 } }),
@@ -268,7 +326,7 @@ describe('NEAR full-access key store', () => {
     })
   })
 
-  it('does not store mnemonic-vault or hardware signers', async () => {
+  it('stores an attached or ledger key and rejects mnemonic-vault or keystone signers', async () => {
     const { storage, store } = openStore()
     await assert.rejects(() =>
       store.save(
@@ -282,14 +340,42 @@ describe('NEAR full-access key store', () => {
         ed25519Record({
           signer: {
             kind: 'hardware',
-            vendor: 'ledger',
-            derivationPath: "m/44'/397'/0'"
+            vendor: 'keystone',
+            derivationPath: "m/44'/397'/0'/0'/0'"
           }
         })
       )
     )
     assert.deepEqual(storage.snapshot(), {})
     assert.equal(storage.sets, 0)
+    await store.save(
+      ed25519Record({
+        signer: { kind: 'attached-key', attachmentId: 'slot-ed', origin: 'imported' }
+      })
+    )
+    await store.save(
+      mlDsaRecord({
+        signer: { kind: 'attached-key', attachmentId: 'slot-ml', origin: 'generated' }
+      })
+    )
+    await store.save(
+      ed25519Record({
+        publicKey: ED25519_B,
+        signer: {
+          kind: 'hardware',
+          vendor: 'ledger',
+          derivationPath: "m/44'/397'/0'/0'/0'"
+        }
+      })
+    )
+    assert.deepEqual(
+      (await store.read(SCOPE)).map(record => record.signer),
+      [
+        { kind: 'attached-key', attachmentId: 'slot-ed', origin: 'imported' },
+        { kind: 'attached-key', attachmentId: 'slot-ml', origin: 'generated' },
+        { kind: 'hardware', vendor: 'ledger', derivationPath: "m/44'/397'/0'/0'/0'" }
+      ]
+    )
   })
 
   it('writes inside the caller lock and skips a second delete', async () => {
@@ -437,5 +523,414 @@ describe('NEAR full-access key store', () => {
       /catalog is full/
     )
     assert.equal(JSON.stringify(storage.snapshot()).includes('account-257'), false)
+  })
+})
+
+function filledKey(prefix: string, byteLength: number, fill: number): string {
+  return `${prefix}${encodeNearBase58(new Uint8Array(byteLength).fill(fill))}`
+}
+
+function ed25519Filled(fill: number): string {
+  return filledKey('ed25519:', 32, fill)
+}
+
+function mlDsaFilled(fill: number): string {
+  return filledKey('ml-dsa-65:', 1952, fill)
+}
+
+const SECP256K1_KEY = filledKey('secp256k1:', 64, 4)
+const ML_DSA_OTHER = mlDsaFilled(2)
+const ML_DSA_OTHER_HASH = mlDsaPublicKeyHash(ML_DSA_OTHER)
+
+function chainKey(publicKey: string, permission: 'full-access' | 'function-call' = 'full-access') {
+  return { publicKey, permission }
+}
+
+function listedViews(input: {
+  readonly records?: readonly NearAccessKeyRecord[]
+  readonly chainKeys?: readonly { publicKey: string; permission: 'full-access' | 'function-call' }[]
+  readonly primaryPublicKey?: string | null
+  readonly management?: 'software' | 'ledger' | 'pea'
+}): readonly NearAccessKeyView[] {
+  return mergeNearAccessKeyViews({
+    scope: SCOPE,
+    records: input.records ?? [],
+    chainKeys: input.chainKeys ?? [],
+    primaryPublicKey: input.primaryPublicKey ?? null,
+    management: input.management ?? 'software'
+  })
+}
+
+function findView(views: readonly NearAccessKeyView[], publicKey: string): NearAccessKeyView {
+  const found = views.find(view => view.publicKey === publicKey)
+  assert.ok(found)
+  return found
+}
+
+function actionError(code: 'hash-only-public-key' | 'invalid-public-key') {
+  return (error: unknown): boolean => {
+    assert.equal(error instanceof NearAccessKeyActionError, true)
+    if (!(error instanceof NearAccessKeyActionError)) return false
+    assert.equal(error.code, code)
+    assert.equal(error.message.includes('ed25519:'), false)
+    assert.equal(error.message.includes('ml-dsa-65'), false)
+    assert.equal(error.message.includes('secp256k1:'), false)
+    return true
+  }
+}
+
+describe('NEAR access key views', () => {
+  it('matches a chain hash to the local ML-DSA key and shows the full public key', () => {
+    const views = listedViews({
+      records: [mlDsaRecord()],
+      chainKeys: [chainKey(ML_DSA_HASH), chainKey(ML_DSA_OTHER_HASH)],
+      primaryPublicKey: ML_DSA_PUBLIC_KEY
+    })
+
+    assert.deepEqual(
+      views.map(view => view.publicKey),
+      [ML_DSA_PUBLIC_KEY, ML_DSA_OTHER_HASH]
+    )
+    const matched = findView(views, ML_DSA_PUBLIC_KEY)
+    assert.equal(matched.scheme, 'ml-dsa-65')
+    assert.equal(matched.presence, 'on-chain')
+    assert.equal(matched.permission, 'full-access')
+    assert.equal(matched.primary, true)
+    assert.equal(matched.localRecord?.publicKeyHash, ML_DSA_HASH)
+    const hashOnly = findView(views, ML_DSA_OTHER_HASH)
+    assert.equal(hashOnly.presence, 'not-on-device')
+    assert.equal(hashOnly.localRecord, null)
+    assert.deepEqual(hashOnly.actions, ['revoke'])
+    assert.deepEqual(hashOnly.revoke, { allowed: true })
+  })
+
+  it('allows revoking a hash-only key when another signable key remains', () => {
+    const hashOnly = findView(
+      listedViews({
+        records: [ed25519Record()],
+        chainKeys: [chainKey(ML_DSA_OTHER_HASH), chainKey(ED25519_A)],
+        primaryPublicKey: ED25519_A
+      }),
+      ML_DSA_OTHER_HASH
+    )
+    assert.equal(hashOnly.primary, false)
+    assert.deepEqual(hashOnly.actions, ['revoke'])
+    assert.deepEqual(hashOnly.revoke, { allowed: true })
+  })
+
+  it('refuses to revoke the primary and allows another signable full-access key', () => {
+    const views = listedViews({
+      records: [ed25519Record(), ed25519Record({ publicKey: ED25519_B })],
+      chainKeys: [chainKey(ED25519_A), chainKey(ED25519_B)],
+      primaryPublicKey: ED25519_A
+    })
+    const primary = findView(views, ED25519_A)
+    const other = findView(views, ED25519_B)
+    assert.deepEqual(primary.actions, ['export'])
+    assert.deepEqual(primary.revoke, { allowed: false, reason: 'primary' })
+    assert.deepEqual(other.actions, ['set-primary', 'export', 'revoke'])
+    assert.deepEqual(other.revoke, { allowed: true })
+  })
+
+  it('refuses to revoke the last full-access key this wallet can sign', () => {
+    const onlySignable = findView(
+      listedViews({
+        records: [ed25519Record()],
+        chainKeys: [chainKey(ED25519_A), chainKey(ED25519_B)],
+        primaryPublicKey: ED25519_B
+      }),
+      ED25519_A
+    )
+    assert.equal(onlySignable.primary, false)
+    assert.equal(onlySignable.presence, 'on-chain')
+    assert.deepEqual(onlySignable.revoke, {
+      allowed: false,
+      reason: 'no-remaining-signable-key'
+    })
+    assert.deepEqual(onlySignable.actions, ['set-primary', 'export'])
+  })
+
+  it('lists a function-call key with no actions and ignores it for security status', () => {
+    const functionCall = ed25519Filled(7)
+    const views = listedViews({
+      records: [ed25519Record({ publicKey: functionCall })],
+      chainKeys: [chainKey(functionCall, 'function-call'), chainKey(ML_DSA_HASH, 'function-call')]
+    })
+    assert.deepEqual(
+      views.map(view => view.permission),
+      ['function-call', 'function-call']
+    )
+    for (const view of views) {
+      assert.deepEqual(view.actions, [])
+      assert.deepEqual(view.revoke, { allowed: false, reason: 'function-call' })
+    }
+    assert.equal(
+      nearSecurityStatus([
+        chainKey(functionCall, 'function-call'),
+        chainKey(ML_DSA_HASH, 'function-call'),
+        chainKey(ED25519_A)
+      ]),
+      'classical'
+    )
+    assert.equal(
+      nearSecurityStatus([chainKey(ML_DSA_HASH), chainKey(ED25519_A, 'function-call')]),
+      'post-quantum-protected'
+    )
+  })
+
+  it('reports classical, quantum-ready, and post-quantum-protected from on-chain full access', () => {
+    assert.equal(nearSecurityStatus([]), 'classical')
+    assert.equal(nearSecurityStatus([chainKey(ED25519_A)]), 'classical')
+    assert.equal(nearSecurityStatus([chainKey(SECP256K1_KEY)]), 'classical')
+    assert.equal(nearSecurityStatus([chainKey(ML_DSA_HASH), chainKey(ED25519_A)]), 'quantum-ready')
+    assert.equal(
+      nearSecurityStatus([chainKey(ML_DSA_PUBLIC_KEY), chainKey(SECP256K1_KEY)]),
+      'quantum-ready'
+    )
+    assert.equal(nearSecurityStatus([chainKey(ML_DSA_HASH)]), 'post-quantum-protected')
+    assert.equal(nearSecurityStatus([chainKey(ML_DSA_PUBLIC_KEY)]), 'post-quantum-protected')
+  })
+
+  it('shows a named account implicit ed25519 record as not added', () => {
+    const implicit = nearImplicitAccountIdFromPublicKey(ED25519_A)
+    const otherAccountKey = ed25519Filled(6)
+    const views = listedViews({
+      records: [
+        ed25519Record({ nearAccountId: implicit }),
+        mlDsaRecord({ addedAt: 10 }),
+        ed25519Record({
+          accountId: 'account-2',
+          nearAccountId: implicit,
+          publicKey: otherAccountKey
+        })
+      ],
+      chainKeys: [chainKey(ML_DSA_HASH)],
+      primaryPublicKey: ML_DSA_PUBLIC_KEY
+    })
+
+    assert.deepEqual(
+      views.map(view => view.publicKey),
+      [ML_DSA_PUBLIC_KEY, ED25519_A]
+    )
+    const notAdded = findView(views, ED25519_A)
+    assert.equal(notAdded.presence, 'not-added')
+    assert.equal(notAdded.primary, false)
+    assert.equal(notAdded.localRecord?.nearAccountId, implicit)
+    assert.deepEqual(notAdded.actions, ['set-primary', 'export'])
+    assert.deepEqual(notAdded.revoke, { allowed: false, reason: 'not-on-chain' })
+    assert.equal(nearSecurityStatus([chainKey(ML_DSA_HASH)]), 'post-quantum-protected')
+  })
+
+  it('offers set-primary and export only for keys this wallet can sign', () => {
+    const attached = ed25519Filled(2)
+    const vault = ed25519Filled(3)
+    const keystone = ed25519Filled(4)
+    const ledger = ed25519Filled(5)
+    const absent = ed25519Filled(6)
+    const views = listedViews({
+      records: [
+        ed25519Record(),
+        ed25519Record({
+          publicKey: attached,
+          signer: { kind: 'attached-key', attachmentId: 'slot-ed', origin: 'generated' }
+        }),
+        ed25519Record({
+          publicKey: vault,
+          signer: { kind: 'mnemonic-vault', recordId: 'vault-a', wordCount: 12 }
+        }),
+        ed25519Record({
+          publicKey: keystone,
+          signer: { kind: 'hardware', vendor: 'keystone', derivationPath: "m/44'/397'/0'" }
+        }),
+        ed25519Record({
+          publicKey: ledger,
+          signer: { kind: 'hardware', vendor: 'ledger', derivationPath: "m/44'/397'/0'" }
+        }),
+        mlDsaRecord()
+      ],
+      chainKeys: [
+        chainKey(ED25519_A),
+        chainKey(attached),
+        chainKey(vault),
+        chainKey(keystone),
+        chainKey(ledger),
+        chainKey(absent),
+        chainKey(ML_DSA_HASH),
+        chainKey(SECP256K1_KEY)
+      ],
+      primaryPublicKey: ED25519_A
+    })
+
+    assert.deepEqual(findView(views, attached).actions, ['set-primary', 'export', 'revoke'])
+    assert.deepEqual(findView(views, ML_DSA_PUBLIC_KEY).actions, [
+      'set-primary',
+      'export',
+      'revoke'
+    ])
+    assert.deepEqual(findView(views, vault).actions, ['revoke'])
+    assert.deepEqual(findView(views, keystone).actions, ['revoke'])
+    assert.deepEqual(findView(views, ledger).revoke, { allowed: true })
+    assert.deepEqual(findView(views, ledger).actions, ['revoke'])
+    assert.deepEqual(findView(views, absent).actions, ['revoke'])
+    assert.deepEqual(findView(views, absent).signer, null)
+    assert.equal(findView(views, absent).presence, 'not-on-device')
+    assert.deepEqual(findView(views, SECP256K1_KEY).revoke, {
+      allowed: false,
+      reason: 'unsupported-key'
+    })
+    assert.deepEqual(findView(views, SECP256K1_KEY).actions, [])
+    assert.equal(findView(views, SECP256K1_KEY).scheme, 'secp256k1')
+
+    const ledgerWallet = listedViews({
+      records: [ed25519Record(), ed25519Record({ publicKey: ED25519_B })],
+      chainKeys: [chainKey(ED25519_A), chainKey(ED25519_B)],
+      primaryPublicKey: ED25519_A,
+      management: 'ledger'
+    })
+    assert.deepEqual(findView(ledgerWallet, ED25519_B).actions, ['set-primary', 'export'])
+    assert.deepEqual(findView(ledgerWallet, ED25519_B).revoke, { allowed: false, reason: 'ledger' })
+    const peaWallet = listedViews({
+      records: [ed25519Record(), ed25519Record({ publicKey: ED25519_B })],
+      chainKeys: [chainKey(ED25519_A), chainKey(ED25519_B)],
+      primaryPublicKey: ED25519_A,
+      management: 'pea'
+    })
+    assert.deepEqual(findView(peaWallet, ED25519_B).actions, ['set-primary', 'export'])
+    assert.deepEqual(findView(peaWallet, ED25519_B).revoke, { allowed: false, reason: 'pea' })
+  })
+})
+
+describe('NEAR add key options', () => {
+  const open: NearAddKeyOptionsInput = {
+    walletKind: 'mnemonic-24',
+    accountIndex: 3,
+    accountOnChain: true,
+    balanceSufficient: true,
+    walletSeedOnChain: false,
+    walletSeedUsedByOtherAccount: false,
+    hasOnChainEd25519FullAccess: false,
+    hasLocalNotAddedEd25519: false
+  }
+  const mlSeed = { scheme: 'ml-dsa-65', source: 'wallet-seed', accountIndex: 3 }
+  const mlNew = { scheme: 'ml-dsa-65', source: 'new-mnemonic' }
+  const mlOther = {
+    scheme: 'ml-dsa-65',
+    source: 'new-mnemonic',
+    reason: 'wallet-seed-used-by-other-account'
+  }
+  const edNew = { scheme: 'ed25519', source: 'new-mnemonic' }
+
+  it('returns one blocked reason in priority order, then the allowed sources', () => {
+    const cases: ReadonlyArray<readonly [string, NearAddKeyOptionsInput, unknown]> = [
+      [
+        'ledger',
+        { ...open, walletKind: 'ledger', accountOnChain: false, balanceSufficient: false },
+        { available: true, options: [mlNew, edNew] }
+      ],
+      [
+        'pea',
+        { ...open, walletKind: 'pea', accountOnChain: false, balanceSufficient: false },
+        { available: false, reason: 'pea', options: [] }
+      ],
+      [
+        'account-not-on-chain',
+        { ...open, accountOnChain: false, balanceSufficient: false },
+        { available: true, options: [mlSeed, edNew] }
+      ],
+      [
+        'insufficient-balance',
+        { ...open, balanceSufficient: false },
+        { available: true, options: [mlSeed, edNew] }
+      ],
+      ['wallet-seed and ed25519', open, { available: true, options: [mlSeed, edNew] }],
+      [
+        'wallet-seed index',
+        { ...open, accountIndex: 0, hasOnChainEd25519FullAccess: true },
+        {
+          available: true,
+          options: [{ scheme: 'ml-dsa-65', source: 'wallet-seed', accountIndex: 0 }, edNew]
+        }
+      ],
+      [
+        'local not-added ed25519 still offers ed25519',
+        { ...open, hasLocalNotAddedEd25519: true },
+        { available: true, options: [mlSeed, edNew] }
+      ],
+      [
+        'seed already on chain',
+        { ...open, walletSeedOnChain: true },
+        { available: true, options: [mlNew, edNew] }
+      ],
+      [
+        'seed used by another account',
+        { ...open, walletSeedUsedByOtherAccount: true },
+        { available: true, options: [mlOther, edNew] }
+      ],
+      [
+        'seed on chain and used by another account',
+        {
+          ...open,
+          walletSeedOnChain: true,
+          walletSeedUsedByOtherAccount: true,
+          hasOnChainEd25519FullAccess: true,
+          hasLocalNotAddedEd25519: true
+        },
+        { available: true, options: [mlOther, edNew] }
+      ],
+      [
+        'mnemonic-12',
+        { ...open, walletKind: 'mnemonic-12', walletSeedUsedByOtherAccount: true },
+        { available: true, options: [mlNew, edNew] }
+      ],
+      [
+        'private-key',
+        { ...open, walletKind: 'private-key', hasLocalNotAddedEd25519: true },
+        { available: true, options: [mlNew, edNew] }
+      ]
+    ]
+    for (const [name, input, expected] of cases) {
+      assert.deepEqual(nearAddKeyOptions(input), expected, name)
+    }
+  })
+})
+
+describe('NEAR access key actions', () => {
+  it('builds add and delete actions for a full ed25519 or ML-DSA key', () => {
+    assert.deepEqual(buildNearAddFullAccessKeyAction(ED25519_A), {
+      type: 'addKey',
+      publicKey: ED25519_A,
+      nonce: '0',
+      permission: { type: 'fullAccess' }
+    })
+    assert.deepEqual(buildNearDeleteKeyAction(ML_DSA_PUBLIC_KEY), {
+      type: 'deleteKey',
+      publicKey: ML_DSA_PUBLIC_KEY
+    })
+    assert.deepEqual(buildNearAddFullAccessKeyAction(ML_DSA_OTHER), {
+      type: 'addKey',
+      publicKey: ML_DSA_OTHER,
+      nonce: '0',
+      permission: { type: 'fullAccess' }
+    })
+  })
+
+  it('rejects a hash-only key and any key that is not full ed25519 or ML-DSA', () => {
+    assert.throws(
+      () => buildNearAddFullAccessKeyAction(ML_DSA_HASH),
+      actionError('hash-only-public-key')
+    )
+    assert.throws(
+      () => buildNearDeleteKeyAction(ML_DSA_OTHER_HASH),
+      actionError('hash-only-public-key')
+    )
+    assert.throws(() => buildNearDeleteKeyAction(SECP256K1_KEY), actionError('invalid-public-key'))
+    assert.throws(
+      () => buildNearAddFullAccessKeyAction('ed25519:not-a-key'),
+      actionError('invalid-public-key')
+    )
+    assert.throws(
+      () => buildNearDeleteKeyAction('ml-dsa-65-hash:not-a-hash'),
+      actionError('hash-only-public-key')
+    )
   })
 })

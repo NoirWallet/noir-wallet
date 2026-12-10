@@ -35,6 +35,13 @@ import {
   supportsZcashViewingKeyExport
 } from '@/core/wallet/account-network-selection'
 import { DEFAULT_NETWORK } from '@/lib/runtime-network'
+import { useTranslation } from '@/popup/i18n'
+import { nearAccessKeyMessages } from '@/popup/i18n/near-access-key-messages'
+import {
+  nearAccessKeysEntryVisible,
+  nearAccessKeysPath,
+  nearFeatureEnabled
+} from '../near/access-keys/access-key-screen'
 import { AccountAvatar } from '../../components/account/AccountAvatar'
 
 export function AccountDetail() {
@@ -43,6 +50,7 @@ export function AccountDetail() {
   const accountId = searchParams.get('accountId')
   const walletId = searchParams.get('walletId')
   const { alert, confirm } = useDialog()
+  const { t: accessKeyText } = useTranslation(nearAccessKeyMessages)
   const { accountDisplayNames, wallets, currentWalletId, currentAccountId } = useWalletStore()
   const openResyncZcash = useResyncZcash()
   const [renameOpen, setRenameOpen] = useState(false)
@@ -130,6 +138,17 @@ export function AccountDetail() {
           label: 'Private Key',
           icon: 'lucide:key-round',
           action: () => navigate(`/export-private-key?accountId=${accountId}&walletId=${walletId}`)
+        }
+      : null,
+    nearAccessKeysEntryVisible({
+      nearFeatureEnabled: nearFeatureEnabled(),
+      account,
+      network: DEFAULT_NETWORK
+    })
+      ? {
+          label: accessKeyText('accessKeys'),
+          icon: 'lucide:key',
+          action: () => navigate(nearAccessKeysPath({ walletId: wallet.id, accountId: account.id }))
         }
       : null
   ].filter(item => item !== null)

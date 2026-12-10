@@ -90,20 +90,14 @@ export interface ConfidentialOneClickViewerChoice {
 }
 
 /**
- * A blocked NEAR viewer moves to the public EVM account.
- * The account's own implicit id stays. A privacy execution account is not a substitute.
+ * A blocked named NEAR viewer moves to the public EVM account.
+ * A blocked implicit account does not stay. A privacy execution account is not a substitute.
  */
 export function chooseConfidentialOneClickViewer(
   viewer: OneClickViewer | null,
   choice?: ConfidentialOneClickViewerChoice | null
 ): OneClickViewer | null {
   if (!viewer || !choice?.blocked || viewer.chainFamily !== 'near') return viewer
-  if (
-    NEAR_IMPLICIT_ACCOUNT.test(viewer.walletAddress) &&
-    viewer.walletAddress === choice.nearAccountId
-  ) {
-    return viewer
-  }
   if (NEAR_IMPLICIT_ACCOUNT.test(viewer.walletAddress)) return null
   const evm = choice.evmViewer
   if (

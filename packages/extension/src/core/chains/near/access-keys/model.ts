@@ -2,6 +2,7 @@
  * A wallet account on one chain may store an ed25519 record and an ML-DSA-65 record.
  * publicKeyHash is stored only for ml-dsa-65 and must match that public key.
  * addedAt is stored after Full Access is confirmed. This module does not call RPC.
+ * attached-key points at an encrypted slot by attachmentId.
  * mnemonic-vault and hardware remain valid signer kinds for a later period.
  */
 import { parseNearAccountId, parseNearPublicKey } from '../identifiers'
@@ -13,6 +14,11 @@ export type NearAccessKeyChainId = 'near:mainnet' | 'near:testnet'
 export type NearAccessKeySigner =
   | { readonly kind: 'account' }
   | { readonly kind: 'wallet-seed'; readonly accountIndex: number }
+  | {
+      readonly kind: 'attached-key'
+      readonly attachmentId: string
+      readonly origin: 'generated' | 'imported'
+    }
   | {
       readonly kind: 'mnemonic-vault'
       readonly recordId: string
@@ -48,6 +54,16 @@ export interface NearAccessKeyScope {
   readonly accountId: string
   readonly chainId: NearAccessKeyChainId
 }
+
+export type NearChainAccessKeyPermission = 'full-access' | 'function-call'
+
+export interface NearChainAccessKey {
+  readonly publicKey: string
+  readonly permission: NearChainAccessKeyPermission
+}
+
+export type NearAccessKeyViewScheme = 'ed25519' | 'ml-dsa-65' | 'secp256k1'
+export type NearAccessKeyPresence = 'on-chain' | 'not-added' | 'not-on-device'
 
 export interface NearAccessKeyPrimary {
   readonly walletId: string
@@ -264,6 +280,14 @@ function parseSigner(value: unknown, scheme: NearAccessKeyScheme): NearAccessKey
       accountIndex: parseWalletSeedAccountIndex(record.accountIndex)
     })
   }
+  if (record.kind === 'attached-key') {
+    assertExactKeys(record, ['kind', 'attachmentId', 'origin'], 'NEAR access key signer')
+    return Object.freeze({
+      kind: 'attached-key',
+      attachmentId: parseBoundedString(record.attachmentId, 'NEAR access key attachment id', 128),
+      origin: parseAttachmentOrigin(record.origin)
+    })
+  }
   if (record.kind === 'mnemonic-vault') {
     assertExactKeys(record, ['kind', 'recordId', 'wordCount'], 'NEAR access key signer')
     const wordCount = parseWordCount(record.wordCount)
@@ -290,6 +314,13 @@ function parseSigner(value: unknown, scheme: NearAccessKeyScheme): NearAccessKey
     })
   }
   throw new Error('NEAR access key signer is invalid')
+}
+
+function parseAttachmentOrigin(value: unknown): 'generated' | 'imported' {
+  if (value !== 'generated' && value !== 'imported') {
+    throw new Error('NEAR access key attachment origin is invalid')
+  }
+  return value
 }
 
 function parseWalletSeedAccountIndex(value: unknown): number {

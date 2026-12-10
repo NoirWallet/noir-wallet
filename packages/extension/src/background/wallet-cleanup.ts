@@ -1,5 +1,9 @@
 import { parseAccountId } from '@/core/accounts/domain'
 import { deleteNearAccessKeysForAccount } from '@/core/chains/near/access-keys'
+import {
+  deleteNearAttachedKeySlots,
+  indexedDbNearAttachedKeySlotStore
+} from '@/infrastructure/keyring/near-attached-keys'
 import { parseKeyDomainId } from '@/core/keyring/domain'
 import { backgroundZcashWalletRuntime } from './zcash-wallet-runtime'
 import {
@@ -321,6 +325,7 @@ export class WalletCleanupCoordinator {
       await syncScheduler.prepareWalletRemoval(walletId)
       await backgroundZcashWalletRuntime.removeWalletAuthoritatively(walletId, [])
       await this.credentialRemoval.removeWallet(walletId)
+      await deleteNearAttachedKeySlots(indexedDbNearAttachedKeySlotStore, { walletId })
       await dappHandler.removeAccountReferences(walletId)
       const accountData = useAccountDataStore.getState()
       for (const network of ['mainnet', 'testnet'] as const) {
@@ -816,7 +821,8 @@ export class WalletCleanupCoordinator {
       dappExecutionModeCoordinator.removeAccount(walletId, accountId),
       clearSwapApprovalContinuationsForAccount(walletId, accountId),
       new ChromeEvmDAppPrivateTransferStore().clearForAccount(walletId, accountId),
-      deleteNearAccessKeysForAccount(walletId, accountId)
+      deleteNearAccessKeysForAccount(walletId, accountId),
+      deleteNearAttachedKeySlots(indexedDbNearAttachedKeySlotStore, { walletId, accountId })
     ])
   }
 

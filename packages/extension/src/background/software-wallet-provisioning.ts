@@ -94,6 +94,8 @@ export interface SoftwareWalletAddressPreview {
   readonly nearCandidatesTruncated?: boolean
   /** Liquid balance of the derived implicit account. Null means that read failed. */
   readonly nearImplicitBalanceYocto?: string | null
+  /** Index-0 ML-DSA is Full Access on the derived implicit account. */
+  readonly nearImplicitMlDsaFullAccess?: boolean
 }
 
 export type SoftwareWalletAddressPreviewResult =
@@ -342,21 +344,30 @@ async function nearPreviewRow(input: {
       rpcUrl: getNearNetworkConfig(input.network).rpcUrl
     })
   const mlDsaFullAccess = new Set<string>()
+  const recordingRpc = recordMlDsaFullAccess(rpc, mlDsaPublicKey ?? null, mlDsaFullAccess)
   const discover = input.dependencies.discoverNearAccountCandidates ?? discoverNearAccountCandidates
   const discovered = await discover({
     network: input.network,
     publicKeys,
     flow: 'mnemonic',
     importedAccountIds: input.dependencies.importedAccountIds ?? new Set<string>(),
-    rpc: recordMlDsaFullAccess(rpc, mlDsaPublicKey ?? null, mlDsaFullAccess),
+    rpc: recordingRpc,
     ...(input.dependencies.fetchImpl ? { fetchImpl: input.dependencies.fetchImpl } : {})
   })
   const nearImplicitBalanceYocto = await readImplicitBalanceYocto(rpc, address)
+  if (mlDsaPublicKey) {
+    try {
+      await recordingRpc.getAccessKey(address, mlDsaPublicKey)
+    } catch {
+      // A failed lookup leaves the implicit ML-DSA flag unset.
+    }
+  }
   return {
     family: 'near',
     chainId: input.chainId,
     address,
     nearImplicitBalanceYocto,
+    nearImplicitMlDsaFullAccess: mlDsaPublicKey !== undefined && mlDsaFullAccess.has(address),
     nearCandidates: discovered.candidates.flatMap(candidate => {
       const preview = nearImportPreviewCandidate({
         accountId: candidate.accountId,

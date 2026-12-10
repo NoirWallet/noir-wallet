@@ -198,7 +198,10 @@ export function NearAccountDiscoveryPage() {
             if (choosingAccounts) {
               if (!selectedAccount) return
               if (selectedAccount.kind === 'implicit') {
-                finish({ type: 'implicit' })
+                finish({
+                  type: 'implicit',
+                  mlDsaFullAccess: selectedAccount.mlDsaFullAccess
+                })
                 return
               }
               finish({
@@ -209,7 +212,10 @@ export function NearAccountDiscoveryPage() {
               return
             }
             if (kind === 'implicit') {
-              finish({ type: 'implicit' })
+              finish({
+                type: 'implicit',
+                mlDsaFullAccess: nearRow?.nearImplicitMlDsaFullAccess === true
+              })
               return
             }
             if (!createNamed) return
@@ -254,7 +260,7 @@ function discoveryOptions(
       fullAccess: false,
       alreadyImported: false,
       balanceState: known ? 'ready' : 'error',
-      mlDsaFullAccess: false
+      mlDsaFullAccess: row.nearImplicitMlDsaFullAccess === true
     }
   ]
 }

@@ -141,10 +141,19 @@ test('keeps deposit and public swap when an ML-DSA-only NEAR key blocks intent s
     availability(account({ walletSource: source, networks: [nearNetwork()] }), {
       nearMessageKey: { ...blocked, ed25519FullAccessOnChain: true }
     }).canSwapPrivate
-  ).toBe(true)
+  ).toBe(false)
   expect(
     availability(account({ walletSource: source, networks: [nearNetwork()] }), {
       nearMessageKey: { ...blocked, nearAccountId: 'ab'.repeat(32) }
+    }).canSwapPrivate
+  ).toBe(false)
+  expect(
+    availability(account({ walletSource: source, networks: [nearNetwork()] }), {
+      nearMessageKey: {
+        ...blocked,
+        primaryScheme: 'ed25519',
+        privateKeyScheme: 'ed25519'
+      }
     }).canSwapPrivate
   ).toBe(true)
   expect(

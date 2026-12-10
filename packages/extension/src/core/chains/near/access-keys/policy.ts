@@ -21,10 +21,15 @@ export function assertPersistableNearAccessKey(record: NearAccessKeyRecord): voi
   switch (record.signer.kind) {
     case 'account':
     case 'wallet-seed':
+    case 'attached-key':
       return
     case 'mnemonic-vault':
-    case 'hardware':
       throw new Error('NEAR access key signer is not stored in this version')
+    case 'hardware':
+      if (record.signer.vendor !== 'ledger' || record.scheme !== 'ed25519') {
+        throw new Error('NEAR access key signer is not stored in this version')
+      }
+      return
     default: {
       const unexpected: never = record.signer
       throw new Error(`Unexpected NEAR access key signer ${String(unexpected)}`)
