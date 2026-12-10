@@ -69,6 +69,26 @@ export class DedupPromise<T> {
   }
 }
 
+export class InFlightRequests<T> {
+  private readonly pending = new Map<string, Promise<T>>()
+
+  get(key: string): Promise<T> | undefined {
+    return this.pending.get(key)
+  }
+
+  start(keys: readonly string[], operation: () => Promise<T>): Promise<T> {
+    const request = Promise.resolve()
+      .then(operation)
+      .finally(() => {
+        for (const key of keys) {
+          if (this.pending.get(key) === request) this.pending.delete(key)
+        }
+      })
+    for (const key of keys) this.pending.set(key, request)
+    return request
+  }
+}
+
 /** Runs each task after the previous task settles, including after failures. */
 export class SerialTaskQueue {
   private tail: Promise<void> = Promise.resolve()

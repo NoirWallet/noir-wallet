@@ -1,6 +1,7 @@
 import { test } from 'node:test'
 import { expect } from '@playwright/test'
 
+import { getEvmNetworkConfigs } from '../../../src/config/networks.ts'
 import { createInitialProductChainRegistry } from '../../../src/core/chains/registry/index.ts'
 import {
   createDetectedEvmAssetRecord,
@@ -9,7 +10,6 @@ import {
 } from '../../../src/core/chains/user-assets/index.ts'
 import {
   ChromeDetectedEvmAssetCatalogRepository,
-  DetectedEvmAssetCoordinator,
   EvmTokenDiscoveryClient,
   getDetectedEvmAssetCatalogStorageKey
 } from '../../../src/infrastructure/chains/evm/index.ts'
@@ -18,6 +18,8 @@ import {
   ChromeTokenVisibilityRepository,
   getTokenVisibilityStorageKey
 } from '../../../src/infrastructure/portfolio/chrome-token-visibility.ts'
+import { DetectedEvmAssetCoordinator } from '../../../src/services/tokens/detected-evm-asset-coordinator.ts'
+import { TokenTradabilityService } from '../../../src/services/tokens/token-tradability.ts'
 
 const NOW = 1_800_000_000_000
 const ADDRESS = `0x${'1'.repeat(40)}`
@@ -122,6 +124,144 @@ test('strictly parses the credential-free discovery proxy response', async () =>
     }
   ])
   expect(requests).toEqual([`https://history.example/balances?address=${ADDRESS}&chainIds=1`])
+})
+
+function tokenCandidate(chain, contractAddress = CONTRACT) {
+  return {
+    assetId: `eip155:${chain}/erc20:${contractAddress}`,
+    chainId: `eip155:${chain}`,
+    contractAddress
+  }
+}
+
+function tradabilityResponse(tokens) {
+  return Response.json({ code: 0, data: { tokens } })
+}
+
+const mainnetEvmNetworks = getEvmNetworkConfigs('mainnet')
+
+function intentsCatalogToken(candidate) {
+  return {
+    rheaChainId: candidate.chainId.slice('eip155:'.length),
+    rheaAddress: candidate.contractAddress,
+    sources: ['nearintents']
+  }
+}
+
+test('uses the Intents catalog first and persists chain-specific whitelist decisions', async () => {
+  const storage = memoryChrome().chrome.storage.local
+  const known = tokenCandidate(56, `0x${'a'.repeat(40)}`)
+  const bnb = tokenCandidate(56)
+  const ethereum = tokenCandidate(1)
+  const requests = []
+  let catalog = []
+  const discovery = {
+    evmNetworks: mainnetEvmNetworks,
+    refreshCatalog: async () => {
+      catalog = [intentsCatalogToken(known)]
+    }
+  }
+  const options = {
+    readCatalog: () => catalog,
+    storage,
+    now: () => NOW,
+    fetch: async (url, init) => {
+      requests.push({
+        url,
+        method: init.method,
+        credentials: init.credentials,
+        body: JSON.parse(init.body)
+      })
+      return tradabilityResponse({ 56: [CONTRACT], 1: [] })
+    }
+  }
+  const service = new TokenTradabilityService('mainnet', options)
+  expect((await service.filter([known], discovery)).candidates).toEqual([known])
+  expect(requests).toEqual([])
+
+  const candidates = [known, bnb, ethereum]
+  const concurrent = await Promise.all([
+    service.filter(candidates, discovery),
+    service.filter([bnb], discovery)
+  ])
+  expect(concurrent.map(result => result.candidates)).toEqual([[known, bnb], [bnb]])
+  expect(requests).toEqual([
+    {
+      url: 'https://api.zknoir.com/v1/token/tradable',
+      method: 'POST',
+      credentials: 'omit',
+      body: { tokens: { 1: [CONTRACT], 56: [CONTRACT] } }
+    }
+  ])
+
+  const restarted = new TokenTradabilityService('mainnet', options)
+  const visibility = { evmNetworks: mainnetEvmNetworks, detectedAssets: [bnb, ethereum] }
+  expect(await restarted.readAllowedAssetIds({ ...visibility, detectedAssets: [] })).toEqual(
+    new Set([known.assetId])
+  )
+  expect(await restarted.readAllowedAssetIds(visibility)).toEqual(
+    new Set([known.assetId, bnb.assetId])
+  )
+  expect((await restarted.filter(candidates, discovery)).candidates).toEqual([known, bnb])
+  const testnet = new TokenTradabilityService('testnet', options)
+  expect((await testnet.filter([ethereum], discovery)).candidates).toEqual([ethereum])
+  expect(await testnet.readAllowedAssetIds(visibility)).toEqual(new Set())
+  expect(requests).toHaveLength(1)
+})
+
+test('rechecks expired whitelist decisions without replacing them on a failed batch', async () => {
+  const storage = memoryChrome().chrome.storage.local
+  const known = tokenCandidate(56, `0x${'a'.repeat(40)}`)
+  const bnb = tokenCandidate(56)
+  const ethereum = tokenCandidate(1)
+  const candidates = [known, bnb, ethereum]
+  const catalog = [intentsCatalogToken(known)]
+  const discovery = { evmNetworks: mainnetEvmNetworks }
+  const requests = []
+  let now = NOW
+  let respond = () => tradabilityResponse({ 56: [CONTRACT], 1: [] })
+  const service = new TokenTradabilityService('mainnet', {
+    readCatalog: () => catalog,
+    storage,
+    now: () => now,
+    fetch: async (_url, init) => {
+      requests.push(JSON.parse(init.body))
+      return respond()
+    }
+  })
+  await service.filter(candidates, discovery)
+
+  const hour = 60 * 60 * 1000
+  now += hour
+  respond = () => tradabilityResponse({ 1: [] })
+  expect((await service.filter(candidates, discovery)).candidates).toEqual([known, bnb])
+  expect(requests.at(-1)).toEqual({ tokens: { 1: [CONTRACT] } })
+
+  now = NOW + 24 * hour
+  for (const failure of [
+    () => new Response(null, { status: 503 }),
+    () => Response.json({ code: 1, data: { tokens: { 56: [], 1: [] } } }),
+    () => tradabilityResponse({ 56: [] }),
+    () => tradabilityResponse({ 56: [], 137: [] }),
+    () => tradabilityResponse({ 56: [], 1: [known.contractAddress] })
+  ]) {
+    respond = failure
+    expect(await service.filter(candidates, discovery)).toEqual({
+      candidates: [known, bnb],
+      visibilityChanged: false
+    })
+    expect(requests.at(-1)).toEqual({ tokens: { 1: [CONTRACT], 56: [CONTRACT] } })
+  }
+
+  respond = () => tradabilityResponse({ 56: [], 1: [CONTRACT] })
+  expect(await service.filter(candidates, discovery)).toEqual({
+    candidates: [known, ethereum],
+    visibilityChanged: true
+  })
+  expect(
+    await service.readAllowedAssetIds({ ...discovery, detectedAssets: [bnb, ethereum] })
+  ).toEqual(new Set([known.assetId, ethereum.assetId]))
+  expect(requests).toHaveLength(8)
 })
 
 test('manual discovery joins an in-flight request but bypasses the persisted automatic cooldown', async () => {

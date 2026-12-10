@@ -280,7 +280,6 @@ import {
   type EvmSigningPreparePayload,
   ChromeSessionEvmPendingTransferStore,
   type PeaEvmExecutionAccount,
-  type DetectedEvmAssetCoordinator,
   type UserEvmAssetCoordinator
 } from '@/infrastructure/chains/evm'
 import { estimateEvmFirstConfirmation } from './evm-confirmation-estimate'
@@ -447,15 +446,13 @@ import { readLedgerProvisioningCredential } from './ledger-signing-bridge'
 
 import type { ChromeTokenVisibilityRepository } from '@/infrastructure/portfolio/chrome-token-visibility'
 import type { DetectedEvmAssetRecord, UserEvmAssetRecord } from '@/core/chains/user-assets'
-import { createBackgroundUserEvmAssetRuntime } from './user-evm-assets'
+import type { DetectedEvmAssetCoordinator } from '@/services/tokens/detected-evm-asset-coordinator'
+import { backgroundTokenTradability, createBackgroundUserEvmAssetRuntime } from './user-evm-assets'
 import type { SwapToken } from '@/core/services/intents-api'
 import { ASSET_PRICE_ALARM, ASSET_PRICE_PORT } from '@/core/prices/asset-price-channel'
 import { createBackgroundAssetPriceStore } from '@/store/price/background'
 import { backgroundSwapTokenCatalog, SWAP_CATALOG_REFRESH_ALARM } from './swap-token-catalog'
-import {
-  resolveManagedIntentsAssets,
-  resolveSwapTokenAssetIds
-} from '@/core/services/intents-managed-assets'
+import { resolveManagedIntentsAssets } from '@/core/services/intents-managed-assets'
 import { getBundledInitialProductAssetDefinitions } from '@/core/chains/registry'
 import { MAINNET_STARTER_PORTFOLIO_ASSET_IDS } from '@/core/chains/registry/product-chain-definitions'
 import {
@@ -1525,7 +1522,8 @@ async function reloadMultichainRuntime(
   const userAssets = await createBackgroundUserEvmAssetRuntime(
     catalog,
     customEvmNetworks,
-    priceStore
+    priceStore,
+    refreshIntentsProtocolAssets
   )
   userEvmAssetCoordinator = userAssets.coordinator
   detectedEvmAssetCoordinator = userAssets.detectedCoordinator
@@ -1947,14 +1945,15 @@ async function refreshMultichainRuntimeForUserAssets(
 }
 
 async function readTokenDisplayPolicy(): Promise<TokenDisplayPolicy> {
-  const overrides = await tokenVisibility?.readUserOverrides().catch(() => undefined)
-  const networks = resolveEvmNetworkCatalog(DEFAULT_NETWORK, getActiveChainEndpointSettings())
+  const [overrides, allowedAssetIds] = await Promise.all([
+    tokenVisibility?.readUserOverrides().catch(() => undefined),
+    backgroundTokenTradability[DEFAULT_NETWORK].readAllowedAssetIds({
+      evmNetworks: resolveEvmNetworkCatalog(DEFAULT_NETWORK, getActiveChainEndpointSettings()),
+      detectedAssets: detectedEvmAssetRecords
+    })
+  ])
   return {
-    allowedAssetIds: resolveSwapTokenAssetIds(
-      getCachedBackgroundRheaSwapTokens(),
-      DEFAULT_NETWORK,
-      networks
-    ),
+    allowedAssetIds,
     visibleAssetIds: new Set([
       ...(overrides?.visibleAssetIds ?? []),
       ...(DEFAULT_NETWORK === 'mainnet' ? MAINNET_STARTER_PORTFOLIO_ASSET_IDS : []),

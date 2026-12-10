@@ -219,10 +219,6 @@ export {
   parseDetectedEvmAssetCatalogSnapshot
 } from './chrome-detected-evm-asset-catalog'
 export {
-  DetectedEvmAssetCoordinator,
-  type EvmTokenDiscoveryTarget
-} from './detected-evm-asset-coordinator'
-export {
   EvmTokenDiscoveryClient,
   type EvmTokenDiscoverySource,
   type DetectedEvmTokenCandidate
