@@ -47,6 +47,7 @@ function createSync({
     snapshot,
     chainTip,
     pendingJournal,
+    journalReplayError,
     aborted: false,
     scannedHeight: completeWithPendingBalance ? 2999 : 99,
     persistedHeight: snapshot ? (completeWithPendingBalance ? 2999 : 99) : null,
@@ -173,7 +174,9 @@ function createSync({
     '@/core/worker/client': {
       getWorkerClient: () => ({ abortPendingInit() {}, clearUnhealthy() {} })
     },
-    '@/core/wallet/pending-zcash-tx': { hasPendingZcashTxForWallet: async () => false },
+    '@/core/wallet/pending-zcash-tx': {
+      hasPendingZcashTxForWallet: async () => state.pendingTx ?? false
+    },
     '@/config/wallet': { WALLET_CONFIG },
     '@/lib/async-utils': { withTimeout, waitForDelayOrAbort },
     '@/lib/debug-performance': debugPerformance,
@@ -256,9 +259,9 @@ function createSync({
     },
     async replayJournalEntries(_network, _walletId, options) {
       if (state.aborted && options?.allowAfterAbort !== true) throw new Error('Sync aborted')
-      if (journalReplayError && state.pendingJournal && !state.retainedJournal) {
+      if (state.journalReplayError && state.pendingJournal && !state.retainedJournal) {
         state.scannedHeight = 101
-        throw journalReplayError
+        throw state.journalReplayError
       }
       events.push('replay-journal')
       await onJournalReplay?.()
@@ -318,13 +321,14 @@ test('starts an incremental scan from the saved checkpoint after journal replay 
 })
 
 test('retries an already quarantined journal before starting a new scan', async () => {
-  const { state, run, events } = createSync({
+  const { runtime, state, run, events } = createSync({
     snapshot: true,
     pendingJournal: 2,
     previouslyQuarantined: true,
     chainTip: 104,
     abortAfterFirstBatch: false
   })
+  assert.equal(await runtime.isManualResyncRequired('mainnet', 'wallet'), false)
   const result = await run()
   assert.equal(result.status, 'completed', JSON.stringify(result))
   assert.equal(state.quarantine, null)
@@ -333,7 +337,7 @@ test('retries an already quarantined journal before starting a new scan', async 
 })
 
 test('keeps recovery data and reports a wallet state error when the checkpoint cannot be reopened', async () => {
-  const { state, run } = createSync({
+  const { runtime, state, run } = createSync({
     snapshot: true,
     pendingJournal: 2,
     checkpointReadable: false,
@@ -344,6 +348,22 @@ test('keeps recovery data and reports a wallet state error when the checkpoint c
   assert.equal(state.persistedHeight, 99)
   assert.equal(state.pendingJournal, 2)
   assert.deepEqual(state.quarantine.reasons, ['journal-replay-failed'])
+  assert.equal(await runtime.isManualResyncRequired('mainnet', 'wallet'), true)
+})
+
+test('a transient replay failure resumes on the next sync without a manual rebuild', async () => {
+  const { runtime, state, run } = createSync({
+    snapshot: true,
+    pendingJournal: 2,
+    chainTip: 104,
+    abortAfterFirstBatch: false,
+    journalReplayError: new Error('Worker channel closed')
+  })
+  assert.equal((await run()).reason, 'wallet_state_error')
+  assert.equal(await runtime.isManualResyncRequired('mainnet', 'wallet'), false)
+  state.journalReplayError = undefined
+  assert.equal((await run()).status, 'completed')
+  assert.equal(state.quarantine, null)
 })
 
 test('cancellation ends the chain-tip polling delay without waiting for the next poll', async () => {
@@ -779,7 +799,7 @@ test('resumes from the latest periodic snapshot if saving on pause fails', async
 })
 
 test('does not manufacture a base snapshot for an existing unanchored journal', async () => {
-  const { state, events, run } = createSync({ pendingJournal: 3 })
+  const { runtime, state, events, run } = createSync({ pendingJournal: 3 })
   const result = await run()
 
   assert.equal(result.status, 'failed')
@@ -788,6 +808,17 @@ test('does not manufacture a base snapshot for an existing unanchored journal', 
   assert.equal(state.pendingJournal, 3)
   assert.equal(state.snapshot, false)
   assert.deepEqual(events, [])
+  assert.equal(await runtime.isManualResyncRequired('mainnet', 'wallet'), true)
+  assert.equal(await runtime.isManualResyncRequired('testnet', 'wallet'), false)
+  assert.equal(await runtime.isManualResyncRequired('mainnet', 'other-wallet'), false)
+  state.pendingTx = true
+  assert.equal(await runtime.isManualResyncRequired('mainnet', 'wallet'), false)
+  const pendingRead = Promise.withResolvers()
+  state.pendingTx = pendingRead.promise
+  const checking = runtime.isManualResyncRequired('mainnet', 'wallet', state.quarantine)
+  state.quarantine = null
+  pendingRead.resolve(false)
+  assert.equal(await checking, false)
 })
 
 test('returns partial for pending settlement after durable scan completion', async () => {

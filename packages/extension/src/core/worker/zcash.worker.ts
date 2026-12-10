@@ -1179,10 +1179,14 @@ self.addEventListener('message', async (event: MessageEvent<RPCRequest<RPCMethod
         break
       }
       case 'wallet.getAccountIds': {
-        const { walletId } = payload as RPCSchema['wallet.getAccountIds']['request']
+        const { walletId, requireReadable } =
+          payload as RPCSchema['wallet.getAccountIds']['request']
         result = await runForWallet(walletId, async () => {
           const w = getWallet(walletId)
           const summary = await getSummaryOrCached(walletId, w)
+          if (requireReadable && !Array.isArray(summary?.account_balances)) {
+            throw new Error('Saved Zcash checkpoint accounts are unavailable')
+          }
           const ids: number[] = []
           if (summary && Array.isArray(summary.account_balances)) {
             for (const entry of summary.account_balances) {

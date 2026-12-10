@@ -146,18 +146,37 @@ let balanceReadState: Readonly<{ scope: string; status: BalanceReadStatus }> = {
   status: 'loading'
 }
 const balanceReadListeners = new Set<() => void>()
-const balanceReads = new Map<string, Promise<void>>()
+const balanceReads = new Map<
+  string,
+  { promise: Promise<void>; progress: 'superseded' | 'refresh' | null }
+>()
 const balancePushRevisions = new Map<string, number>()
 const syncPushRevisions = new Map<string, number>()
-let syncReadState: Readonly<{ scope: string; status: BalanceReadStatus }> = {
+let syncReadState: Readonly<{
+  scope: string
+  status: BalanceReadStatus
+  manualResyncRequired: boolean
+}> = {
   scope: '',
-  status: 'loading'
+  status: 'loading',
+  manualResyncRequired: false
 }
 const syncReadListeners = new Set<() => void>()
 
-function setSyncReadState(scope: string, status: BalanceReadStatus): void {
-  if (syncReadState.scope === scope && syncReadState.status === status) return
-  syncReadState = { scope, status }
+function setSyncReadState(
+  scope: string,
+  status: BalanceReadStatus,
+  manualResyncRequired = scope === syncReadState.scope &&
+    status === 'available' &&
+    syncReadState.manualResyncRequired
+): void {
+  if (
+    syncReadState.scope === scope &&
+    syncReadState.status === status &&
+    syncReadState.manualResyncRequired === manualResyncRequired
+  )
+    return
+  syncReadState = { scope, status, manualResyncRequired }
   syncReadListeners.forEach(listener => listener())
 }
 
@@ -165,13 +184,13 @@ function applySyncState(
   snapshot: Partial<SyncStateSnapshot>,
   network: Network,
   walletId: string
-): boolean {
+): void {
   if (
     snapshot.network !== network ||
     snapshot.walletId !== walletId ||
     typeof snapshot.isSyncing !== 'boolean'
   )
-    return false
+    return
   const patch: Partial<SyncState> = { isSyncing: snapshot.isSyncing }
   if (typeof snapshot.syncProgress === 'number') patch.syncProgress = snapshot.syncProgress
   if (typeof snapshot.currentHeight === 'number') patch.currentHeight = snapshot.currentHeight
@@ -187,7 +206,6 @@ function applySyncState(
   if (snapshot.syncReason === null || typeof snapshot.syncReason === 'string')
     patch.syncReason = snapshot.syncReason
   useAccountDataStore.getState().setWalletSyncStateFor(network, walletId, patch)
-  return true
 }
 
 function setBalanceReadState(scope: string, status: BalanceReadStatus): void {
@@ -208,7 +226,8 @@ function requestZcashBalance(
   network: Network,
   walletId: string,
   accountId: string,
-  showLoading = false
+  showLoading = false,
+  refreshAfterPending = false
 ): Promise<void> {
   const scope = `${network}:${walletId}:${accountId}`
   const isActive = () => {
@@ -221,16 +240,19 @@ function requestZcashBalance(
   }
   if (!isActive()) return Promise.resolve()
   const existing = balanceReads.get(scope)
-  if (existing) return existing
+  if (existing) {
+    if (refreshAfterPending) existing.progress = 'refresh'
+    return existing.promise
+  }
   const pushRevision = balancePushRevisions.get(scope) ?? 0
   const walletKey = buildWalletKey(network, walletId)
   const syncRevision = syncPushRevisions.get(walletKey) ?? 0
-  const isCurrent = (): boolean => balanceReads.get(scope) === request && isActive()
+  const isCurrent = (): boolean => balanceReads.get(scope) === read && isActive()
   const release = () => {
     unsubscribe()
-    if (balanceReads.get(scope) === request) balanceReads.delete(scope)
+    if (balanceReads.get(scope) === read) balanceReads.delete(scope)
   }
-  const request = waitForAccountDataHydration()
+  const promise = waitForAccountDataHydration()
     .then(() => {
       if (!isCurrent()) return undefined
       return withTimeout<Partial<SyncStateSnapshot> | undefined>(
@@ -241,16 +263,29 @@ function requestZcashBalance(
     })
     .then(snapshot => {
       if (!isCurrent()) return
-      if ((syncPushRevisions.get(walletKey) ?? 0) === syncRevision) {
-        const matchesAccount =
-          snapshot?.network === network &&
-          snapshot.walletId === walletId &&
-          snapshot.accountId === accountId
-        const available =
-          matchesAccount &&
-          (snapshot.syncEnabled === false || applySyncState(snapshot, network, walletId))
-        setSyncReadState(scope, available ? 'available' : 'error')
-      } else setSyncReadState(scope, 'available')
+      const matchesAccount =
+        snapshot?.network === network &&
+        snapshot.walletId === walletId &&
+        snapshot.accountId === accountId
+      const hasNewerSyncPush = (syncPushRevisions.get(walletKey) ?? 0) !== syncRevision
+      const available =
+        matchesAccount &&
+        (snapshot.syncEnabled === false || typeof snapshot.isSyncing === 'boolean')
+      if (available && !hasNewerSyncPush && snapshot.syncEnabled !== false)
+        applySyncState(snapshot, network, walletId)
+      if (available && !read.progress) {
+        setSyncReadState(
+          scope,
+          'available',
+          snapshot.syncEnabled !== false &&
+            snapshot.isSyncing === false &&
+            snapshot.manualResyncRequired === true
+        )
+      } else if (available || hasNewerSyncPush) {
+        setSyncReadState(scope, 'available')
+      } else if (!read.progress) {
+        setSyncReadState(scope, 'error')
+      }
       if (!isCurrent() || (balancePushRevisions.get(scope) ?? 0) !== pushRevision) return
       if (
         snapshot?.network !== network ||
@@ -267,7 +302,11 @@ function requestZcashBalance(
     })
     .catch(() => {
       if (!isCurrent()) return
-      if ((syncPushRevisions.get(walletKey) ?? 0) === syncRevision && syncReadState.scope === scope)
+      if (
+        !read.progress &&
+        (syncPushRevisions.get(walletKey) ?? 0) === syncRevision &&
+        syncReadState.scope === scope
+      )
         setSyncReadState(scope, 'error')
       if (
         (balancePushRevisions.get(scope) ?? 0) === pushRevision &&
@@ -276,15 +315,20 @@ function requestZcashBalance(
       )
         setBalanceReadState(scope, 'error')
     })
-    .finally(release)
-  balanceReads.set(scope, request)
+    .finally(() => {
+      const needsRefresh = read.progress === 'refresh' && isCurrent()
+      release()
+      if (needsRefresh) void requestZcashBalance(network, walletId, accountId)
+    })
+  const read: NonNullable<ReturnType<typeof balanceReads.get>> = { promise, progress: null }
+  balanceReads.set(scope, read)
   const unsubscribe = useWalletStore.subscribe(() => {
     if (!isActive()) release()
   })
   if (showLoading || balanceReadState.scope !== scope) setBalanceReadState(scope, 'loading')
   if (isCurrent() && (showLoading || syncReadState.scope !== scope))
     setSyncReadState(scope, 'loading')
-  return request
+  return promise
 }
 
 export function subscribeZcashBalanceStatus(listener: () => void): () => void {
@@ -306,21 +350,59 @@ export function watchZcashSyncProgress(): () => void {
     message: Partial<SyncStateSnapshot> & { type?: string },
     sender: chrome.runtime.MessageSender
   ) => {
-    if (getOwnExtensionSenderContext(sender, chrome.runtime.id) !== 'service-worker') return
-    const { network, walletId, accountId } = message
-    if (message.type !== 'SYNC_PROGRESS' || !network || !walletId || accountId !== undefined) return
-    void waitForAccountDataHydration()
-      .then(() => {
-        if (cancelled) return
-        const current = useWalletStore.getState()
-        if (current.currentNetwork !== network || !current.getWallet(walletId)) return
-        if (!applySyncState(message, network, walletId)) return
-        const walletKey = buildWalletKey(network, walletId)
-        syncPushRevisions.set(walletKey, (syncPushRevisions.get(walletKey) ?? 0) + 1)
-        if (current.currentWalletId === walletId && current.currentAccountId)
-          setSyncReadState(`${network}:${walletId}:${current.currentAccountId}`, 'available')
-      })
-      .catch(() => {})
+    if (message?.type !== 'SYNC_PROGRESS') return
+    const { network, walletId } = message
+    if (!network || !walletId || message.accountId !== undefined) return
+    const current = useWalletStore.getState()
+    if (current.currentNetwork !== network) return
+    const extensionId = chrome.runtime.id
+    const trusted = getOwnExtensionSenderContext(sender, extensionId) === 'service-worker'
+    if (trusted && typeof message.isSyncing === 'boolean') {
+      const walletKey = buildWalletKey(network, walletId)
+      syncPushRevisions.set(walletKey, (syncPushRevisions.get(walletKey) ?? 0) + 1)
+      void waitForAccountDataHydration()
+        .then(() => {
+          if (cancelled) return
+          const latest = useWalletStore.getState()
+          if (latest.currentNetwork !== network || !latest.getWallet(walletId)) return
+          applySyncState(message, network, walletId)
+        })
+        .catch(() => {})
+    }
+
+    const accountId = current.currentAccountId
+    if (current.currentWalletId !== walletId || !accountId) return
+    const scope = `${network}:${walletId}:${accountId}`
+    const read = balanceReads.get(scope)
+    if (
+      trusted &&
+      (message.isSyncing === true ||
+        (message.isSyncing === false && typeof message.manualResyncRequired === 'boolean'))
+    ) {
+      if (read) read.progress = 'superseded'
+      setSyncReadState(
+        scope,
+        'available',
+        message.isSyncing === false && message.manualResyncRequired === true
+      )
+      return
+    }
+
+    const urlMissing =
+      sender.id === extensionId &&
+      sender.tab === undefined &&
+      sender.documentId === undefined &&
+      sender.url === undefined &&
+      !('documentUrl' in sender) &&
+      (sender.origin === undefined || sender.origin === `chrome-extension://${extensionId}`)
+    const shouldRefresh =
+      message.isSyncing === false ||
+      message.syncReason === 'wallet_state_error' ||
+      (message.isSyncing === true &&
+        (read || (syncReadState.scope === scope && syncReadState.manualResyncRequired)))
+    if ((trusted || urlMissing) && shouldRefresh) {
+      void requestZcashBalance(network, walletId, accountId, false, true)
+    }
   }
   chrome.runtime.onMessage.addListener(listener)
   return () => {
@@ -331,53 +413,59 @@ export function watchZcashSyncProgress(): () => void {
 
 export function watchZcashBalance(network: Network, walletId: string, accountId: string) {
   let cancelled = false
-  const applyBalance = (snapshot: Partial<SyncStateSnapshot>) => {
-    const current = useWalletStore.getState()
-    if (
-      cancelled ||
-      current.currentNetwork !== network ||
-      current.currentWalletId !== walletId ||
-      current.currentAccountId !== accountId ||
-      snapshot.walletId !== walletId ||
-      snapshot.accountId !== accountId ||
-      !snapshot.balance
-    ) {
-      return
-    }
-    const scope = `${network}:${walletId}:${accountId}`
-    balancePushRevisions.set(scope, (balancePushRevisions.get(scope) ?? 0) + 1)
-    mirrorZcashBalance(network, walletId, accountId, snapshot.balance)
-    setBalanceReadState(scope, 'available')
-  }
+  let scopeRevision = 0
+  const scope = `${network}:${walletId}:${accountId}`
+  const matchesScope = (current: ReturnType<typeof useWalletStore.getState>) =>
+    current.currentNetwork === network &&
+    current.currentWalletId === walletId &&
+    current.currentAccountId === accountId
   const listener = (
     message: Partial<SyncStateSnapshot> & { type?: string },
     sender: chrome.runtime.MessageSender
   ) => {
-    if (getOwnExtensionSenderContext(sender, chrome.runtime.id) !== 'service-worker') return
-    if (message.type !== 'SYNC_PROGRESS' || message.walletId !== walletId) return
-    if (message.network !== network) return
-    if (message.accountId === accountId && message.balance) {
-      void waitForAccountDataHydration()
-        .then(() => applyBalance(message))
-        .catch(() => {})
-    }
+    if (
+      message?.type !== 'SYNC_PROGRESS' ||
+      message.walletId !== walletId ||
+      message.accountId !== accountId ||
+      message.network !== network ||
+      !message.balance ||
+      !matchesScope(useWalletStore.getState()) ||
+      getOwnExtensionSenderContext(sender, chrome.runtime.id) !== 'service-worker'
+    )
+      return
+    const revision = scopeRevision
+    const balance = message.balance
+    void waitForAccountDataHydration()
+      .then(() => {
+        if (cancelled || revision !== scopeRevision) return
+        balancePushRevisions.set(scope, (balancePushRevisions.get(scope) ?? 0) + 1)
+        mirrorZcashBalance(network, walletId, accountId, balance)
+        setBalanceReadState(scope, 'available')
+      })
+      .catch(() => {})
   }
 
   chrome.runtime.onMessage.addListener(listener)
-  const scope = `${network}:${walletId}:${accountId}`
   if (readZcashBalance(network, walletId, accountId)) {
     setBalanceReadState(scope, 'available')
   }
   const refresh = () => requestZcashBalance(network, walletId, accountId)
+  const stopWatchingScope = useWalletStore.subscribe((current, previous) => {
+    if (matchesScope(current) === matchesScope(previous)) return
+    scopeRevision += 1
+    if (matchesScope(current)) {
+      void refresh()
+    } else if (syncReadState.scope === scope) {
+      setSyncReadState('', 'loading')
+    }
+  })
   const needsRecovery = () => {
     const current = useWalletStore.getState()
     return (
       !cancelled &&
       typeof document !== 'undefined' &&
       document.visibilityState === 'visible' &&
-      current.currentNetwork === network &&
-      current.currentWalletId === walletId &&
-      current.currentAccountId === accountId &&
+      matchesScope(current) &&
       syncReadState.scope === scope &&
       syncReadState.status === 'error'
     )
@@ -399,6 +487,7 @@ export function watchZcashBalance(network: Network, walletId: string, accountId:
   void refresh()
   return () => {
     cancelled = true
+    stopWatchingScope()
     stopWatchingSyncStatus()
     if (typeof document !== 'undefined')
       document.removeEventListener('visibilitychange', updateRecovery)

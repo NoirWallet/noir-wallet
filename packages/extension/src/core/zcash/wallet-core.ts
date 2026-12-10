@@ -160,9 +160,12 @@ export class ZcashWalletCore {
     )
   }
 
-  async restoreFromDB(targetDerivationIndex?: number): Promise<boolean> {
+  async restoreFromDB(
+    targetDerivationIndex?: number,
+    options?: { requireReadable?: boolean }
+  ): Promise<boolean> {
     try {
-      const accountIds = await this.client.getAccountIds()
+      const accountIds = await this.client.getAccountIds(options)
       if (!accountIds || accountIds.length === 0) return false
 
       if (targetDerivationIndex !== undefined) {
@@ -192,6 +195,7 @@ export class ZcashWalletCore {
       )
       return true
     } catch (e) {
+      if (options?.requireReadable) throw e
       const msg = e instanceof Error ? e.message : String(e)
       if (isRetryableWalletRpcError(msg)) {
         logger.warn('WalletCore: deferring account restore (retryable)', this.walletId)

@@ -1293,6 +1293,17 @@ test.describe('Runtime message security', () => {
       accountId: 'account-1',
       birthdayHeight: 3_000_000
     })
+    const homeRecovery = {
+      type: 'RESYNC_ZCASH_WALLET',
+      walletId: 'wallet-1',
+      accountId: 'account-1',
+      birthdayHeight: 3_000_000,
+      requiredOnNetwork: 'mainnet'
+    }
+    expect(parseTrustedExtensionRuntimeMessage(homeRecovery)).toEqual(homeRecovery)
+    expect(() =>
+      parseTrustedExtensionRuntimeMessage({ ...homeRecovery, requiredOnNetwork: 'unknown' })
+    ).toThrow(/schema/i)
     expect(() =>
       parseTrustedExtensionRuntimeMessage({
         type: 'RESYNC_ZCASH_WALLET',
