@@ -16,6 +16,7 @@ import { getAnalyticsDeviceMetadata } from '../../lib/analytics/device'
 import { getClientId, sendGaEvent, stopGoogleAnalyticsReporting } from '../../lib/analytics/ga'
 import { buildPayload } from '../../lib/analytics/payload'
 import {
+  getRheaAnalyticsConsent,
   isGoogleAnalyticsEnabled,
   onGoogleAnalyticsPreferenceChange
 } from '../../lib/analytics/preferences'
@@ -67,14 +68,17 @@ export function initializeAnalyticsReporting(): Promise<void> {
       }
     })
   }
-  initialization = (async () => {
-    const enabled = await isGoogleAnalyticsEnabled()
-    if (!enabled) await stopGoogleAnalyticsReporting()
-    await initializeAnalyticsOutbox()
-  })().catch(error => {
-    initialization = null
-    throw error
-  })
+  initialization = Promise.all([
+    initializeAnalyticsOutbox(),
+    isGoogleAnalyticsEnabled().then(enabled => {
+      if (!enabled) return stopGoogleAnalyticsReporting()
+    })
+  ])
+    .then(() => undefined)
+    .catch(error => {
+      initialization = null
+      throw error
+    })
   return initialization
 }
 
@@ -98,8 +102,10 @@ async function finalizeAndEnqueue(
   idempotencyKey?: string
 ): Promise<void> {
   try {
+    const consent = await getRheaAnalyticsConsent()
+    if (!consent) return
     payload.wallet_address = `anon_${await getClientId()}`
-    await enqueueAnalyticsEvent(payload, idempotencyKey)
+    await enqueueAnalyticsEvent(consent, payload, idempotencyKey)
   } catch {
     // Collector failures never affect a wallet operation.
   }
