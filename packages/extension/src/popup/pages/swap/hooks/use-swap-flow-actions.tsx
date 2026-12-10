@@ -20,7 +20,7 @@ import { AccountAddressSelectorButton } from '../../../components/account/Execut
 import { formatBaseUnitDecimalAmount } from '@/lib/number-format'
 import { type QuoteDepositExecutionMode } from '@/popup/services/quote-deposit-transfer-client'
 import { rheaSwapClient } from '@/popup/services/rhea-swap-client'
-import { getRheaSwapQuoteFailure } from '@/services/swap/rhea-swap/client/errors'
+import { getRheaSwapQuoteFailure } from '@/services/swap/rhea-swap/pop-client/errors'
 import {
   isRheaSwapQuoteFresh,
   isValidSwapZcashRecipient,

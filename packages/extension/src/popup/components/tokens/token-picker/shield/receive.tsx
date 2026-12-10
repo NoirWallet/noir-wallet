@@ -15,11 +15,11 @@ import {
   listShieldReceiveTokens,
   sortShieldReceiveTokens,
   type ShieldReceiveToken
-} from '@/popup/services/shield-receive'
+} from '@/services/shield/popup/receive'
 import { useWalletStore } from '@/store/wallet-store'
 import { TokenPicker, type TokenSelectorNetwork } from '../index'
 import type { TokenPickerAsset } from '../token-picker-list'
-import type { ShieldTokenPickerSelection } from './model'
+import type { ShieldTokenPickerSelection } from '@/services/shield/popup/token-picker-model'
 
 const EMPTY_CATALOG: readonly NearIntentsToken[] = []
 

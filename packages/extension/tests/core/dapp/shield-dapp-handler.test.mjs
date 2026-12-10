@@ -3,7 +3,7 @@ import { test } from 'node:test'
 import {
   handleShieldDAppRequest,
   resolveShieldDappScope
-} from '../../../src/background/shield-dapp-handler.ts'
+} from '../../../src/services/shield/background/dapp-handler.ts'
 import { ShieldProviderError } from '../../../src/core/dapp/shield-provider.ts'
 
 const scope = {

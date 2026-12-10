@@ -14,6 +14,7 @@ import type { BirthdayHeightSource } from '@/lib/zcash-birthday'
 import type { BallotDecision } from '@/core/worker/types'
 import { isValidMarginalFeeZats, type FeeQuote, type QuotedFeeEstimate } from '@/config/fee'
 import { decodeZcashPreBroadcastError } from '@/core/zcash/transfer-result'
+import { useWalletStore } from '@/store/wallet-store'
 
 type RuntimeResponse = Record<string, unknown>
 
@@ -518,11 +519,18 @@ export const zcashWalletRuntimeClient = Object.freeze({
     walletId: string,
     accountId: string
   ): Promise<AccountAddresses> {
-    const response = await expectSuccess(
-      { type: 'ROTATE_ZCASH_SHIELDED_ADDRESS', walletId, accountId },
-      'Unable to rotate shielded receive address'
-    )
-    const addresses = response.addresses
+    const response = await send({
+      type: 'SHIELD_EXTENSION',
+      provider: 'zcash-shield',
+      method: 'rotateReceiveAddress',
+      params: { network: useWalletStore.getState().currentNetwork, walletId, accountId }
+    })
+    if (response.success === false || typeof response.error === 'string') {
+      throw new Error(
+        getResponseErrorMessage(response) ?? 'Unable to rotate shielded receive address'
+      )
+    }
+    const addresses = response.result
     if (typeof addresses !== 'object' || addresses === null || Array.isArray(addresses)) {
       throw new Error('Wallet Background returned invalid Zcash addresses')
     }
@@ -534,11 +542,23 @@ export const zcashWalletRuntimeClient = Object.freeze({
     accountId: string,
     shielded: string
   ): Promise<AccountAddresses> {
-    const response = await expectSuccess(
-      { type: 'SET_ZCASH_SHIELDED_ADDRESS', walletId, accountId, shielded },
-      'Unable to select shielded receive address'
-    )
-    const addresses = response.addresses
+    const response = await send({
+      type: 'SHIELD_EXTENSION',
+      provider: 'zcash-shield',
+      method: 'selectReceiveAddress',
+      params: {
+        network: useWalletStore.getState().currentNetwork,
+        walletId,
+        accountId,
+        address: shielded
+      }
+    })
+    if (response.success === false || typeof response.error === 'string') {
+      throw new Error(
+        getResponseErrorMessage(response) ?? 'Unable to select shielded receive address'
+      )
+    }
+    const addresses = response.result
     if (typeof addresses !== 'object' || addresses === null || Array.isArray(addresses)) {
       throw new Error('Wallet Background returned invalid Zcash addresses')
     }

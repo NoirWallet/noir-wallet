@@ -6,7 +6,7 @@ import {
   hasNativeZecConfidentialSwapRoute,
   parseShieldSwapZecSourceParam,
   type ShieldSwapZecSourceKind
-} from '@/popup/services/shield-swap-zec-sources'
+} from '@/services/shield/popup/swap-zec-sources'
 import { ZEC_ZCASH_ASSET } from '@/services/clients/near-intents/assets'
 import { useSwapPreferences } from '@/store/swap-store'
 import { useSettingsStore } from '@/store/settings-store'

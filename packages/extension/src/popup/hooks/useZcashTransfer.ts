@@ -1090,6 +1090,15 @@ export function useZcashTransfer({
         amount,
         from: fromAddress,
         fromType: fundingSource,
+        ...(shieldReceive && shieldReceive.destination !== 'confidential'
+          ? {
+              viaShield: {
+                kind: shieldReceive.destination === 'transparent' ? 'unshield' : 'shield'
+              }
+            }
+          : fundingSource === 'shielded'
+            ? { viaShield: { kind: 'send' } }
+            : {}),
         ...(confidentialMove && { ...confidentialMove, txType: 'swap' as const }),
         expectedAccountKey: executionScope.accountKey,
         memo: effectiveMemo,

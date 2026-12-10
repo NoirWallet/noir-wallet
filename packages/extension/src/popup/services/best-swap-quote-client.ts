@@ -8,7 +8,7 @@ import type {
   PrepareNativeZecIntentsSwapInput
 } from '@/core/services/native-zec-intents-swap'
 import type { BestSwapQuoteResponse } from '@/services/swap/types'
-import { RheaSwapClientError } from '@/services/swap/rhea-swap/client/errors'
+import { RheaSwapClientError } from '@/services/swap/rhea-swap/pop-client/errors'
 
 function parseBestSwapQuoteResponse(value: unknown): BestSwapQuoteResponse {
   if (!value || typeof value !== 'object' || Array.isArray(value)) {

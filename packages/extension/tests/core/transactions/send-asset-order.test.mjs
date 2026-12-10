@@ -7,7 +7,7 @@ import {
   resolveSendAssetSelection,
   sortSendAssetsByBalanceValue
 } from '../../../src/popup/services/send-asset-order.ts'
-import { estimateShieldSendRouteFee } from '../../../src/popup/services/shield-transfer.ts'
+import { estimateShieldSendRouteFee } from '../../../src/services/shield/popup/transfer.ts'
 import {
   isExtraTokenPickerAsset,
   sortTokenPickerRows

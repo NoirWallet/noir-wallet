@@ -362,6 +362,8 @@ const isDAppExecutionModeScope: RuntimeFieldValidator = value => {
 }
 const isEvmPayloadFingerprint: RuntimeFieldValidator = value =>
   typeof value === 'string' && /^[0-9a-f]{64}$/.test(value)
+const isShieldProvider: RuntimeFieldValidator = value =>
+  value === 'near-confidential' || value === 'zcash-shield'
 const isCanonicalBitcoinPsbtBase64: RuntimeFieldValidator = value =>
   typeof value === 'string' &&
   value.length > 0 &&
@@ -644,12 +646,6 @@ const TRUSTED_RUNTIME_SCHEMAS: Readonly<Record<string, RuntimeMessageSchema>> = 
     optional: { feeQuoteId: isShortString }
   },
   WAIT_FOR_ZCASH_ACCOUNT_READY: { required: { timeoutMs: isAccountReadyTimeout } },
-  ROTATE_ZCASH_SHIELDED_ADDRESS: {
-    required: { walletId: isShortString, accountId: isShortString }
-  },
-  SET_ZCASH_SHIELDED_ADDRESS: {
-    required: { walletId: isShortString, accountId: isShortString, shielded: isShortString }
-  },
   PROVISION_KEYSTONE_HARDWARE: {
     required: { credential: isRecord, displayName: isShortString },
     optional: { password: isLegacyPasswordString, birthdayHeight: isBirthdayHeight }
@@ -805,25 +801,38 @@ const TRUSTED_RUNTIME_SCHEMAS: Readonly<Record<string, RuntimeMessageSchema>> = 
   GET_NATIVE_ZEC_INTENTS_SWAP: { required: { quoteId: isNativeZecIntentsQuoteId } },
   GET_NATIVE_ZEC_INTENTS_SWAP_STATUS: { required: { quoteId: isNativeZecIntentsQuoteId } },
   CANCEL_NATIVE_ZEC_INTENTS_SWAP: { required: { quoteId: isNativeZecIntentsQuoteId } },
-  PREPARE_CONFIDENTIAL_FUNDING: { required: { request: isRecord } },
-  PREVIEW_CONFIDENTIAL_FUNDING: {
-    required: { request: isRecord },
-    optional: { clusterFeeOnly: isBoolean }
-  },
-  CREATE_EXTERNAL_SHIELD_DEPOSIT: { required: { request: isRecord } },
-  GET_EXTERNAL_SHIELD_DEPOSIT: { required: { depositId: isShortString } },
-  LIST_EXTERNAL_SHIELD_DEPOSITS: { required: { scope: isRecord } },
-  REFRESH_EXTERNAL_SHIELD_DEPOSIT: {
-    required: { depositId: isShortString },
+  SHIELD_GET_BALANCES: {
+    required: { provider: isShieldProvider, scope: isRecord },
     optional: { force: isBoolean }
   },
-  CONFIRM_CONFIDENTIAL_FUNDING: {
-    required: { planId: isShortString, payloadFingerprint: isEvmPayloadFingerprint }
+  SHIELD_GET_RECEIVE_TARGETS: { required: { provider: isShieldProvider, scope: isRecord } },
+  SHIELD_ESTIMATE: {
+    required: { provider: isShieldProvider, request: isRecord },
+    optional: { intent: isRecord, clusterFeeOnly: isBoolean }
   },
-  GET_CONFIDENTIAL_FUNDING: { required: { planId: isShortString } },
-  CHECK_CONFIDENTIAL_FUNDING_SUBMISSION: { required: { planId: isShortString } },
-  ENSURE_CONFIDENTIAL_DEPOSIT_ORDER_STATUS: { required: { planId: isShortString } },
-  CANCEL_CONFIDENTIAL_FUNDING: { required: { planId: isShortString } },
+  SHIELD_PREPARE: {
+    required: { provider: isShieldProvider },
+    optional: { intent: isRecord, request: isRecord, execution: isRecord }
+  },
+  SHIELD_CONFIRM: {
+    required: {
+      provider: isShieldProvider,
+      reviewId: isShortString,
+      payloadFingerprint: isEvmPayloadFingerprint
+    },
+    optional: { planId: isShortString }
+  },
+  SHIELD_GET_OPERATION: {
+    required: { provider: isShieldProvider },
+    optional: { operationId: isShortString, planId: isShortString }
+  },
+  SHIELD_CANCEL: {
+    required: { provider: isShieldProvider, planId: isShortString },
+    optional: { operationId: isShortString }
+  },
+  SHIELD_EXTENSION: {
+    required: { provider: isShieldProvider, method: isShortString, params: isRecord }
+  },
   GET_ASSET_MARKET_HISTORY: {
     required: {
       assetId: isShortString,
@@ -1311,8 +1320,6 @@ const TRUSTED_RUNTIME_CONTEXTS: Readonly<Record<string, readonly OwnExtensionSen
     ESTIMATE_ZCASH_MAX_TRANSFER: ['extension-page'],
     ESTIMATE_ZCASH_SHIELD_FEE: ['extension-page'],
     WAIT_FOR_ZCASH_ACCOUNT_READY: ['extension-page'],
-    ROTATE_ZCASH_SHIELDED_ADDRESS: ['extension-page'],
-    SET_ZCASH_SHIELDED_ADDRESS: ['extension-page'],
     PROVISION_KEYSTONE_HARDWARE: ['extension-page'],
     PROVISION_LEDGER_HARDWARE: ['extension-page'],
     GET_LEDGER_PROVISIONING_CREDENTIAL: ['extension-page'],
@@ -1376,17 +1383,14 @@ const TRUSTED_RUNTIME_CONTEXTS: Readonly<Record<string, readonly OwnExtensionSen
     GET_NATIVE_ZEC_INTENTS_SWAP: ['extension-page'],
     GET_NATIVE_ZEC_INTENTS_SWAP_STATUS: ['extension-page'],
     CANCEL_NATIVE_ZEC_INTENTS_SWAP: ['extension-page'],
-    PREPARE_CONFIDENTIAL_FUNDING: ['extension-page'],
-    PREVIEW_CONFIDENTIAL_FUNDING: ['extension-page'],
-    CREATE_EXTERNAL_SHIELD_DEPOSIT: ['extension-page'],
-    GET_EXTERNAL_SHIELD_DEPOSIT: ['extension-page'],
-    LIST_EXTERNAL_SHIELD_DEPOSITS: ['extension-page'],
-    REFRESH_EXTERNAL_SHIELD_DEPOSIT: ['extension-page'],
-    CONFIRM_CONFIDENTIAL_FUNDING: ['extension-page'],
-    GET_CONFIDENTIAL_FUNDING: ['extension-page'],
-    CHECK_CONFIDENTIAL_FUNDING_SUBMISSION: ['extension-page'],
-    ENSURE_CONFIDENTIAL_DEPOSIT_ORDER_STATUS: ['extension-page'],
-    CANCEL_CONFIDENTIAL_FUNDING: ['extension-page'],
+    SHIELD_GET_BALANCES: ['extension-page'],
+    SHIELD_GET_RECEIVE_TARGETS: ['extension-page'],
+    SHIELD_ESTIMATE: ['extension-page'],
+    SHIELD_PREPARE: ['extension-page'],
+    SHIELD_CONFIRM: ['extension-page'],
+    SHIELD_GET_OPERATION: ['extension-page'],
+    SHIELD_CANCEL: ['extension-page'],
+    SHIELD_EXTENSION: ['extension-page'],
     GET_ASSET_MARKET_HISTORY: ['extension-page'],
     GET_ADDITIONAL_RECEIVE_TARGETS: ['extension-page'],
     GET_ACCOUNT_NETWORKS: ['extension-page'],

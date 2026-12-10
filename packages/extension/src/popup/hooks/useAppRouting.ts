@@ -16,7 +16,7 @@ import {
   namedAccountRecoveryPath,
   readRecoverableNamedAccount
 } from '@/popup/pages/near/near-named-account-client'
-import { isShieldHardwareTab } from '@/popup/services/shield-hardware-tab'
+import { isShieldHardwareTab } from '@/services/shield/popup/hardware-tab'
 
 /**
  * Custom hook for application routing logic

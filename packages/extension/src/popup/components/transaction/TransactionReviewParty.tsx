@@ -3,7 +3,8 @@ import { resolveChainIconAlias } from '@/lib/chain-icon'
 import { cn } from '@/lib/utils'
 import { AccountDomainBadge } from '../account/AccountDomainBadge'
 import { ChainIcon } from '../common/ChainIcon'
-import { ShieldProviderLogo, SHIELD_PROVIDERS } from '../portfolio/shield-providers'
+import { SHIELD_PROVIDERS } from '@/services/shield/popup/provider-presentation'
+import { ShieldProviderLogo } from '../portfolio/shield-providers'
 import { TransactionReferenceValue } from './TransactionReferenceValue'
 
 export type ReviewPartyChain =

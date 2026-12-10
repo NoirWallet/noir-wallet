@@ -11,19 +11,19 @@ import {
   getCrossChainSendDestinationCandidates
 } from '@/popup/services/cross-chain-send-assets'
 import { rheaSwapClient } from '@/popup/services/rhea-swap-client'
-import { getRheaSwapErrorMessage } from '@/services/swap/rhea-swap/client/errors'
+import { getRheaSwapErrorMessage } from '@/services/swap/rhea-swap/pop-client/errors'
 import { readEvmSendDestinationSupport } from '@/popup/services/evm-send-catalog'
 import { swapTokenCatalogClient } from '@/popup/services/swap-token-catalog-client'
 import { logger } from '@/lib/logger'
 import { resolveManagedIntentsCatalog } from '@/popup/services/intents-asset-manager-client'
-import { listShieldFundingAssets, shieldPortfolioBalances } from '@/popup/services/shield-transfer'
+import { listShieldFundingAssets, shieldPortfolioBalances } from '@/services/shield/popup/transfer'
 import { confidentialDestinationFormToken } from '@/popup/services/swap-page-model'
 import { mergeTokenCatalogs } from '@/popup/services/swap-catalog-loading'
 import { isZecToken } from '../utils/helper'
 import {
   buildShieldSwapFundingCatalog,
   EMPTY_SHIELD_SWAP_FUNDING_CATALOG
-} from '@/popup/services/shield-swap-zec-sources'
+} from '@/services/shield/popup/swap-zec-sources'
 import { resolveRheaSwapCanonicalAssetId } from '@/services/swap/rhea-swap/asset-identity'
 import { ZEC_ZCASH_ASSET } from '@/services/clients/near-intents/assets'
 import { findAssetPrice } from '@/core/prices'

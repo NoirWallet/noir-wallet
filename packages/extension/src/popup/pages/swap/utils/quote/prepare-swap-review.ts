@@ -29,7 +29,7 @@ import { nativeZecIntentsReviewChanged } from '@/core/services/native-zec-intent
 import { formatSwapReceiveSymbol } from '@/lib/swap-receive-symbol'
 import { formatBaseUnitDecimalAmount } from '@/lib/number-format'
 import { rheaSwapClient } from '@/popup/services/rhea-swap-client'
-import { getRheaSwapErrorMessage } from '@/services/swap/rhea-swap/client/errors'
+import { getRheaSwapErrorMessage } from '@/services/swap/rhea-swap/pop-client/errors'
 import {
   createSwapQuoteRefreshTarget,
   getRheaSwapQuoteDeadline,

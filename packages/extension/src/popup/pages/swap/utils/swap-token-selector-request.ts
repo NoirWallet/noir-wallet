@@ -27,7 +27,7 @@ import {
   resolveSwapRecipientChainId,
   resolveSwapSelectorBalanceMode
 } from '@/popup/services/swap-page-model'
-import type { ShieldFundingAsset } from '@/popup/services/shield-transfer'
+import type { ShieldFundingAsset } from '@/services/shield/popup/transfer'
 import type { IntentsManagedAsset, NearIntentsToken } from '@/services/clients/near-intents/types'
 import type { FundingSource, Network } from '@/types'
 

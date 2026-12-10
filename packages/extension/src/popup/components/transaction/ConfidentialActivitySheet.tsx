@@ -17,7 +17,7 @@ import { selectActivityObservation } from '@/popup/services/activity-observation
 import {
   confidentialFundingClient,
   getConfidentialFundingPlanId
-} from '@/popup/services/confidential-funding-client'
+} from '@/services/shield/popup/confidential-funding-client'
 import { ActivityTransactionBody, buildActivityTransactionView } from './ActivityTransactionBody'
 import type { ActivityPerspective } from '@/popup/services/activity-action-label'
 import type { ActivityItem } from '@/core/activity'
@@ -25,7 +25,7 @@ import type { ConfidentialFundingPlan } from '@/core/services/confidential-fundi
 import type { Network } from '@/types'
 import { getActivityStatusPresentation } from '@/popup/services/multichain-activity-presentation'
 import { EvmPendingTransactionActions } from '../evm/EvmPendingTransactionActions'
-import { getShieldFundsNotice } from '@/popup/services/shield-transfer'
+import { getShieldFundsNotice } from '@/services/shield/popup/transfer'
 import { TransactionNotice } from './TransactionNotice'
 
 export interface ConfidentialActivityTarget {

@@ -6,7 +6,7 @@ import { ShieldSwapTokenDialog } from '../components/shield-swap-token-dialog'
 import { Button } from '@/popup/components/ui/button'
 import { classifyError } from '@/lib/errors'
 import { findSavedSwapToken } from '@/popup/services/swap-token-selection'
-import { formatShieldQuoteTime } from '@/popup/services/shield-transfer'
+import { formatShieldQuoteTime } from '@/services/shield/popup/transfer'
 import { SwapAssetPair } from './swap-asset-pair'
 import type { useShieldSwap } from '../hooks/use-shield-swap'
 

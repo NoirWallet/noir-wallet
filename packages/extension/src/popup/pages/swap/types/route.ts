@@ -1,5 +1,5 @@
 import type { PrivateQuotePurpose } from '@/services/swap/rhea-swap'
-import type { ShieldSwapZecSourceKind } from '@/popup/services/shield-swap-zec-sources'
+import type { ShieldSwapZecSourceKind } from '@/services/shield/popup/swap-zec-sources'
 import type { FundingSource } from '@/types/wallet'
 
 export type SwapPageQuotePurpose = Exclude<PrivateQuotePurpose, 'private-dapp-transfer'>

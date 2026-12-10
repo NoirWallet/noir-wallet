@@ -29,16 +29,16 @@ import {
   shieldFundingAvailableRaw,
   shieldFundingSources,
   shieldPortfolioBalances
-} from '../../../src/popup/services/shield-transfer.ts'
+} from '../../../src/services/shield/popup/transfer.ts'
 import {
   buildFixedShieldFundsRequest,
   matchesFixedShieldFundsRecipient
-} from '../../../src/popup/services/shield-funds-route.ts'
+} from '../../../src/services/shield/popup/funds-route.ts'
 import {
   buildShieldSwapRequest,
   buildShieldSwapPreviewRequest,
   matchesShieldSwapReview
-} from '../../../src/popup/services/shield-swap-form.ts'
+} from '../../../src/services/shield/popup/swap-form.ts'
 import { initialBalanceTransferDraft } from '../../../src/popup/services/balance-transfer-draft.ts'
 import { estimateDirectTransfer } from '../../../src/popup/services/balance-transfer-estimate.ts'
 import { listPrivateTransferDestinationAssets } from '../../../src/popup/services/balance-transfer-asset-picker.ts'
@@ -46,7 +46,7 @@ import {
   readShieldTransferPreference,
   selectShieldTransferAssetId,
   shieldTransferPreferenceKey
-} from '../../../src/popup/services/shield-transfer-preference.ts'
+} from '../../../src/services/shield/popup/transfer-preference.ts'
 
 test('keeps Incognito address family labels in lowercase chain family form', () => {
   expect(incognitoAddressFamilyLabel('near')).toBe('near')

@@ -3,7 +3,7 @@ import type { ConfidentialFundingPreview } from '@/core/services/confidential-fu
 import {
   confidentialFundingClient,
   type PrepareConfidentialFundingRequest
-} from '@/popup/services/confidential-funding-client'
+} from '@/services/shield/popup/confidential-funding-client'
 import { getSwapQuoteFailureMessage } from '@/popup/services/swap-quote-error-message'
 
 const PREVIEW_DEBOUNCE_MS = 350

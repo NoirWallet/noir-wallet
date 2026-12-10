@@ -111,7 +111,7 @@ import {
   reconcileReimportedNativeWallets,
   WALLET_STATE_KEY
 } from '@/lib/wallet-metadata-storage'
-import { ChromeConfidentialFundingStore } from './confidential-funding-store'
+import { ChromeConfidentialFundingStore } from '@/services/shield/providers/near-confidential/background/store'
 
 // This migration-only profile anchors identities; it does not enable chain runtime capabilities.
 function getProvisioningChainProfile(): RetainedV1MigrationChainProfile {

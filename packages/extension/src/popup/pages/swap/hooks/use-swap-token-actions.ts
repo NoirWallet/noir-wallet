@@ -1,8 +1,8 @@
-import { getZcashTokenPickerChain } from '@/popup/services/shield-transfer'
+import { getZcashTokenPickerChain } from '@/services/shield/popup/transfer'
 import {
   shieldSwapZecSourceParam,
   type ShieldSwapZecSourceKind
-} from '@/popup/services/shield-swap-zec-sources'
+} from '@/services/shield/popup/swap-zec-sources'
 import { useCallback, useEffect, useRef, useTransition } from 'react'
 import { useNavigate } from '../../../provider/Router'
 import { isZecToken } from '../utils/helper'
@@ -14,7 +14,7 @@ import {
   createSwapTokenPreferenceScope,
   isSameSwapAsset
 } from '@/popup/services/swap-token-selection'
-import { getRheaSwapErrorMessage } from '@/services/swap/rhea-swap/client/errors'
+import { getRheaSwapErrorMessage } from '@/services/swap/rhea-swap/pop-client/errors'
 import {
   resolveNativeZecIntentsDestination,
   resolveSwapRecipientChainId

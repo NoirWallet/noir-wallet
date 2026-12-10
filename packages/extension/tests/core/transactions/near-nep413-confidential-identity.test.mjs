@@ -2,9 +2,9 @@ import { test } from 'node:test'
 import { expect } from '@playwright/test'
 
 import { ConfidentialFundingApi } from '../../../src/services/clients/near-intents/private/client.ts'
-import { confidentialSigningChainId } from '../../../src/background/confidential-funding-coordinator.ts'
-import { ConfidentialFundingSigner } from '../../../src/background/confidential-funding-signer.ts'
-import { ChromeConfidentialFundingStore } from '../../../src/background/confidential-funding-store.ts'
+import { confidentialSigningChainId } from '../../../src/services/shield/providers/near-confidential/background/coordinator.ts'
+import { ConfidentialFundingSigner } from '../../../src/services/shield/providers/near-confidential/background/signer.ts'
+import { ChromeConfidentialFundingStore } from '../../../src/services/shield/providers/near-confidential/background/store.ts'
 import {
   NEAR_MOVE_EVM_PRINCIPAL,
   planNearIncognitoCluster

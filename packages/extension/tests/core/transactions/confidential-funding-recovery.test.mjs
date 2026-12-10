@@ -1,10 +1,11 @@
+import '../services/install-build-defines.ts'
 import { test } from 'node:test'
 import { expect } from '@playwright/test'
 
-import { ConfidentialFundingCoordinator } from '../../../src/background/confidential-funding-coordinator.ts'
+import { ConfidentialFundingCoordinator } from '../../../src/services/shield/providers/near-confidential/background/coordinator.ts'
 import { OneClickStatusClient } from '../../../src/background/one-click-status-client.ts'
 import { ConfidentialFundingApiError } from '../../../src/services/clients/near-intents/private/client.ts'
-import { serializeConfidentialFundingPlan } from '../../../src/background/confidential-funding-store.ts'
+import { serializeConfidentialFundingPlan } from '../../../src/services/shield/providers/near-confidential/background/store.ts'
 import {
   createConfidentialFundingGraph,
   fingerprintConfidentialValue,
@@ -19,9 +20,9 @@ import { parseTransactionGraph } from '../../../src/core/transactions/domain/ind
 import { confidentialPrivateTokenId } from '../../../src/core/services/confidential-funding/confidential-funding-portfolio.ts'
 import { ZCASH_CHAIN_IDS } from '../../../src/core/chains/registry/chain-ids.ts'
 import { getEvmNetworkConfig } from '../../../src/config/networks.ts'
-import { createConfidentialFundingClient } from '../../../src/popup/services/confidential-funding-client.ts'
+import { createConfidentialFundingClient } from '../../../src/services/shield/popup/confidential-funding-client.ts'
 import { getActivityAction } from '../../../src/popup/services/activity-action-label.ts'
-import { getShieldFundsNotice } from '../../../src/popup/services/shield-transfer.ts'
+import { getShieldFundsNotice } from '../../../src/services/shield/popup/transfer.ts'
 import {
   getActivityDetailTitle,
   getActivityRouteTitle
@@ -1003,7 +1004,7 @@ test.describe('confidential funding persisted recovery', () => {
       const stored = await h.coordinator.getPlan(review.planId)
       const client = createConfidentialFundingClient(async message => ({
         success: true,
-        result: message.type === 'PREPARE_CONFIDENTIAL_FUNDING' ? review : stored
+        result: message.type === 'SHIELD_PREPARE' ? review : stored
       }))
       await expect(client.prepare(reviewedRequest)).resolves.toMatchObject({
         purpose,
@@ -4987,7 +4988,7 @@ test.describe('confidential funding persisted recovery', () => {
     const messages = []
     const client = createConfidentialFundingClient(async message => {
       messages.push(message)
-      if (message.type === 'GET_CONFIDENTIAL_FUNDING') {
+      if (message.type === 'SHIELD_GET_OPERATION') {
         return { success: true, result: planFor(recipient) }
       }
       return { success: true, result: reviewFor(recipient) }
@@ -5002,8 +5003,8 @@ test.describe('confidential funding persisted recovery', () => {
       destination: { address: recipient }
     })
     expect(messages.map(message => message.type)).toEqual([
-      'PREPARE_CONFIDENTIAL_FUNDING',
-      'GET_CONFIDENTIAL_FUNDING'
+      'SHIELD_PREPARE',
+      'SHIELD_GET_OPERATION'
     ])
 
     const implicitMessages = []
@@ -5012,7 +5013,7 @@ test.describe('confidential funding persisted recovery', () => {
       return {
         success: true,
         result:
-          message.type === 'GET_CONFIDENTIAL_FUNDING'
+          message.type === 'SHIELD_GET_OPERATION'
             ? planFor(implicitRecipient)
             : reviewFor(implicitRecipient)
       }
@@ -5024,7 +5025,7 @@ test.describe('confidential funding persisted recovery', () => {
     await expect(implicitClient.get(planId)).resolves.toMatchObject({
       externalRecipient: implicitRecipient
     })
-    expect(implicitMessages.some(message => message.type === 'CANCEL_CONFIDENTIAL_FUNDING')).toBe(
+    expect(implicitMessages.some(message => message.type === 'SHIELD_CANCEL')).toBe(
       false
     )
 
@@ -5036,21 +5037,21 @@ test.describe('confidential funding persisted recovery', () => {
       const rejectedMessages = []
       const rejectedClient = createConfidentialFundingClient(async message => {
         rejectedMessages.push(message)
-        if (message.type === 'CANCEL_CONFIDENTIAL_FUNDING') return { success: true, result: null }
+        if (message.type === 'SHIELD_CANCEL') return { success: true, result: null }
         return { success: true, result: rejected }
       })
       await expect(rejectedClient.prepare(request)).rejects.toThrow(
         'Confidential funding review is invalid'
       )
       expect(rejectedMessages.map(message => message.type)).toEqual([
-        'PREPARE_CONFIDENTIAL_FUNDING',
-        'CANCEL_CONFIDENTIAL_FUNDING'
+        'SHIELD_PREPARE',
+        'SHIELD_CANCEL'
       ])
       expect(rejectedMessages[1].planId).toBe(planId)
     }
 
     const failingCancel = createConfidentialFundingClient(async message => {
-      if (message.type === 'CANCEL_CONFIDENTIAL_FUNDING') throw new Error('cancel failed')
+      if (message.type === 'SHIELD_CANCEL') throw new Error('cancel failed')
       return { success: true, result: reviewFor('NOT-AN-ADDRESS') }
     })
     await expect(failingCancel.prepare(request)).rejects.toThrow(
@@ -5066,7 +5067,7 @@ test.describe('confidential funding persisted recovery', () => {
       'Confidential funding review is invalid'
     )
     expect(authorizedMessages.map(message => message.type)).toEqual([
-      'PREPARE_CONFIDENTIAL_FUNDING'
+      'SHIELD_PREPARE'
     ])
 
     const mismatchedPlan = createConfidentialFundingClient(async () => ({

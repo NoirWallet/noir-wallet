@@ -5,7 +5,7 @@ import {
   SHIELD_SWAP_ZEC_INTENTS_SELECTION_ID,
   SHIELD_SWAP_ZEC_NATIVE_SELECTION_ID,
   SHIELD_SWAP_ZEC_TRANSPARENT_SELECTION_ID
-} from '@/popup/services/shield-swap-zec-sources'
+} from '@/services/shield/popup/swap-zec-sources'
 import { useNavigate } from '../../../provider/Router'
 import { readSwapPageRefs, setSwapPageState, useSwapPageView } from '../swap-page-store'
 import type { SwapPageSources } from '../types'

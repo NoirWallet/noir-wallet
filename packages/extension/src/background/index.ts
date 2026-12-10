@@ -54,8 +54,11 @@ import {
   attachShieldFundingRuntime,
   createBackgroundShieldFundingRuntime,
   handleShieldDappChainRequest,
-  routeConfidentialFundingMessage
-} from './shield-runtime'
+  createBackgroundShieldService,
+  routeConfidentialFundingMessage,
+  routeShieldServiceMessage
+} from '@/services/shield/background'
+import type { ShieldService } from '@/services/shield/service'
 import { quoteBestSwap } from '@/services/swap/quote/runtime'
 import { toShieldProviderErrorShape } from '@/core/dapp/shield-provider'
 import { evmDAppOperationStore } from './evm-dapp-operation-store'
@@ -322,11 +325,11 @@ import {
   type BackgroundEvmTransferRouter
 } from './evm-transfer'
 
-import { CONFIDENTIAL_FUNDING_MONITOR_ALARM } from './confidential-funding'
-import type { ConfidentialFundingCoordinator } from './confidential-funding-coordinator'
+import { CONFIDENTIAL_FUNDING_MONITOR_ALARM } from '@/services/shield/providers/near-confidential/background/factory'
+import type { ConfidentialFundingCoordinator } from '@/services/shield/providers/near-confidential/background/coordinator'
 import type { NativeZecIntentsSwapReview } from '@/core/services/native-zec-intents-swap'
 import { markNativeZecIntentsSwapTerminal } from './native-zec-intents-swap'
-import { ChromeConfidentialFundingStore } from './confidential-funding-store'
+import { ChromeConfidentialFundingStore } from '@/services/shield/providers/near-confidential/background/store'
 import { createEvmWalletRuntimeError } from '@/core/chains/evm'
 import {
   applyTokenDisplayPolicy,
@@ -992,6 +995,7 @@ let evmTransferController: ReturnType<
 >['activeController'] = null
 let evmTransferRouter: BackgroundEvmTransferRouter | null = null
 let confidentialFundingCoordinator: ConfidentialFundingCoordinator | null = null
+let shieldService: ShieldService | null = null
 const confidentialFundingStore = new ChromeConfidentialFundingStore()
 let bitcoinTransferController: ReturnType<typeof createBackgroundBitcoinTransferController> | null =
   null
@@ -1756,6 +1760,15 @@ async function reloadMultichainRuntime(
   attachShieldFundingRuntime(confidentialFundingCoordinator, {
     transactionMonitor,
     resumeRecovery: !isRuntimeReconfiguration
+  })
+  shieldService = createBackgroundShieldService({
+    confidentialFundingCoordinator,
+    readAccountCatalog: () => accountNetworksCoordinator.readCatalog({}),
+    assertActiveAccountScope: assertActiveBackgroundAccountScope,
+    prepareWalletCore: async (walletId, accountId) => {
+      await prepareWalletCoreForTx(walletId, accountId)
+    },
+    executeZcashTransaction: params => handleBackgroundZcashTx(params as never)
   })
   bitcoinTransferController =
     bitcoinFeatureRuntimePolicy.newOperationsEnabled && hasBackgroundBitcoinTransferCapability()
@@ -3385,6 +3398,7 @@ const handleRuntimeMessage: Parameters<typeof chrome.runtime.onMessage.addListen
             params: request.params,
             origin,
             getCoordinator: () => confidentialFundingCoordinator,
+            getService: () => shieldService,
             promptUnlock: () => promptUnlock(),
             readActiveAccount: () => accountNetworksCoordinator.readActiveAccount(),
             requestExternalApproval: (approvalOrigin, action, summary) =>
@@ -5248,6 +5262,17 @@ const handleRuntimeMessage: Parameters<typeof chrome.runtime.onMessage.addListen
   }
 
   if (
+    routeShieldServiceMessage(message, sender, sendResponse, {
+      getService: () => shieldService,
+      getCoordinator: () => confidentialFundingCoordinator,
+      refreshIntentsProtocolAssets,
+      accountContextTransition
+    })
+  ) {
+    return true
+  }
+
+  if (
     routeConfidentialFundingMessage(message, sender, sendResponse, {
       getCoordinator: () => confidentialFundingCoordinator,
       refreshIntentsProtocolAssets
@@ -6223,63 +6248,6 @@ const handleRuntimeMessage: Parameters<typeof chrome.runtime.onMessage.addListen
       .catch(error =>
         sendResponse({
           error: error instanceof Error ? error.message : 'Zcash account initialization failed'
-        })
-      )
-    return true
-  }
-
-  if (message.type === 'ROTATE_ZCASH_SHIELDED_ADDRESS') {
-    withZcashAccountOperation(message.walletId, async () => {
-      await assertActiveBackgroundAccountScope(message.walletId, message.accountId)
-      await prepareWalletCoreForTx(message.walletId, message.accountId)
-      const addresses = await backgroundZcashWalletRuntime.rotateShieldedReceiveAddress(
-        message.walletId,
-        message.accountId
-      )
-      await dappHandler.notifyAccountAddressesChanged({
-        walletId: message.walletId,
-        accountId: message.accountId,
-        accounts: {
-          transparent: addresses.transparent,
-          shielded: addresses.shielded
-        }
-      })
-      return addresses
-    })
-      .then(addresses => sendResponse({ success: true, addresses }))
-      .catch(error =>
-        sendResponse({
-          error:
-            error instanceof Error ? error.message : 'Unable to rotate shielded receive address'
-        })
-      )
-    return true
-  }
-
-  if (message.type === 'SET_ZCASH_SHIELDED_ADDRESS') {
-    accountContextTransition
-      .runActiveOperation(async () => {
-        await assertActiveBackgroundAccountScope(message.walletId, message.accountId)
-        if (!(await credentialSession.hasUnlockSession())) {
-          throw new Error('Wallet is locked. Please unlock and try again.')
-        }
-        const addresses = await backgroundZcashWalletRuntime.setShieldedReceiveAddress(
-          message.walletId,
-          message.accountId,
-          message.shielded
-        )
-        await dappHandler.notifyAccountAddressesChanged({
-          walletId: message.walletId,
-          accountId: message.accountId,
-          accounts: { transparent: addresses.transparent, shielded: addresses.shielded }
-        })
-        return addresses
-      })
-      .then(addresses => sendResponse({ success: true, addresses }))
-      .catch(error =>
-        sendResponse({
-          error:
-            error instanceof Error ? error.message : 'Unable to select shielded receive address'
         })
       )
     return true

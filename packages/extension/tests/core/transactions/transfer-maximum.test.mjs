@@ -9,7 +9,7 @@ import {
 } from '../../../src/popup/services/transfer-maximum.ts'
 import { EvmWalletClientError } from '../../../src/popup/services/evm-wallet-client.ts'
 import { TransferMaximumEstimateCache } from '../../../src/popup/services/transfer-maximum-cache.ts'
-import { quickShieldSpendableRaw } from '../../../src/popup/services/quick-shield.ts'
+import { quickShieldSpendableRaw } from '../../../src/services/shield/popup/quick-shield.ts'
 test('quick Shield uses spendable public funds and rejects incomplete domain balances', () => {
   const asset = {
     asset: { chainId: 'eip155:1' },

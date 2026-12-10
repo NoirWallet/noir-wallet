@@ -16,35 +16,22 @@ import {
   summarizeNearConfidentialHoldings,
   type NearConfidentialSummary
 } from '@/core/portfolio/near-confidential-holdings'
-import { NEAR_CHAIN_FEATURE_FLAG } from '@/config/multichain-feature-flags'
-import { readEnabledChainFeatureFlags } from '@/config/enabled-chain-feature-flags'
+import {
+  getAssetShieldProvider as resolveAssetShieldProvider,
+  buildShieldProviderGroups as buildGroups
+} from '@/services/shield'
+
+export type { ShieldProviderId as ShieldProvider } from '@/services/shield'
 
 export type AssetDomain = PortfolioDomain
-export type ShieldProvider = 'near-confidential' | 'zcash-shield'
 
 export function formatAssetDomainFiat(value: string | number | null, partial = false): string {
   if (value === null) return '—'
   return `${partial ? '~' : ''}${formatFiatAmount(value, { showSign: true })}`
 }
 
-export function getAssetShieldProvider(asset: PortfolioAssetView): ShieldProvider | null {
-  const family = domainBalanceFamily(asset)
-  switch (family) {
-    case 'evm':
-    case 'near':
-      return 'near-confidential'
-    case 'zcash':
-      return 'zcash-shield'
-    case 'bitcoin':
-    case 'solana':
-    case 'tron':
-    case 'other':
-      return null
-    default: {
-      const unsupported: never = family
-      throw new Error(`Unsupported domain balance family: ${JSON.stringify(unsupported)}`)
-    }
-  }
+export function getAssetShieldProvider(asset: PortfolioAssetView) {
+  return resolveAssetShieldProvider(asset)
 }
 
 export function getAssetDomainRaw(asset: PortfolioAssetView, domain: AssetDomain): string | null {
@@ -129,72 +116,13 @@ export function projectPortfolioForDomain(
   })
 }
 
-export interface ShieldProviderGroup {
-  readonly id: ShieldProvider
-  readonly entries: readonly Readonly<{
-    asset: PortfolioAssetView
-    chain: PortfolioChainView
-  }>[]
-  readonly fiat: string | null
-}
+export type { ShieldProviderGroup } from '@/services/shield'
 
 export function buildShieldProviderGroups(
   model: PortfolioReadModel,
   prices: AssetPriceReadModel | null
-): readonly ShieldProviderGroup[] {
-  return (['near-confidential', 'zcash-shield'] as const).flatMap(id => {
-    const nearEnabled = readEnabledChainFeatureFlags().includes(NEAR_CHAIN_FEATURE_FLAG)
-    const chains = model.chains.filter(chain =>
-      id === 'near-confidential'
-        ? chain.chain.network.kind === 'mainnet' &&
-          (chain.chain.family === 'evm' ||
-            (nearEnabled &&
-              chain.chain.family === 'near' &&
-              chain.chain.capabilities.transaction.status === 'available'))
-        : chain.chain.family === 'zcash'
-    )
-    if (chains.length === 0) return []
-    const candidates = chains.flatMap(chain =>
-      chain.assets.flatMap(asset =>
-        getAssetShieldProvider(asset) === id ? [{ asset, chain }] : []
-      )
-    )
-    const nearBalanceKnown =
-      id !== 'near-confidential' ||
-      candidates.some(entry => entry.asset.balance.confidentialRaw !== undefined)
-    const unknown =
-      candidates.length === 0 ||
-      !nearBalanceKnown ||
-      chains.some(chain => chain.status === 'error') ||
-      candidates.some(entry => getAssetDomainRaw(entry.asset, 'shield') === null)
-    const projectedEntries = candidates.flatMap(entry => {
-      const raw = getAssetDomainRaw(entry.asset, 'shield')
-      return raw === null ? [] : [{ ...entry, asset: projectDisplayAsset(entry.asset, raw) }]
-    })
-    const heldEntries = projectedEntries.filter(entry => BigInt(entry.asset.balance.totalRaw) > 0n)
-    const entries =
-      heldEntries.length > 0 ? heldEntries : unknown ? [] : projectedEntries.slice(0, 1)
-    let fiat: string | null = unknown ? null : '0'
-    if (fiat !== null) {
-      let total = new Big(0)
-      for (const entry of projectedEntries) {
-        const raw = entry.asset.balance.totalRaw
-        if (BigInt(raw) === 0n) continue
-        const quote = findAssetPrice(prices, entry.asset.asset.id)
-        if (!quote) {
-          fiat = null
-          break
-        }
-        total = total.plus(
-          new Big(formatBaseUnitDecimalAmount(raw, entry.asset.metadata.decimals)).times(
-            quote.priceUsd
-          )
-        )
-      }
-      if (fiat !== null) fiat = total.toFixed()
-    }
-    return [Object.freeze({ id, entries: Object.freeze(entries), fiat })]
-  })
+) {
+  return buildGroups(model, prices)
 }
 
 export function summarizeKnownShieldFiat(

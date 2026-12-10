@@ -46,7 +46,9 @@ test.describe('Background Zcash wallet runtime boundary', () => {
     expect(backgroundRuntime).not.toContain("type: 'SWITCH_ACCOUNT'")
     expect(backgroundRuntime).not.toContain("type: 'CHANGE_WALLET_PASSWORD'")
     expect(background).toContain("message.type === 'ESTIMATE_ZCASH_MAX_TRANSFER'")
-    expect(background).toContain("message.type === 'ROTATE_ZCASH_SHIELDED_ADDRESS'")
+    expect(background).toContain('createZcashShieldAdapter')
+    expect(background).not.toContain("message.type === 'ROTATE_ZCASH_SHIELDED_ADDRESS'")
+    expect(client).toContain("method: 'rotateReceiveAddress'")
     expect(client).toContain("type: 'PROVISION_PRIMARY_SOFTWARE_WALLET'")
     expect(client).toContain("type: 'GET_ZCASH_SEED_PHRASE'")
 

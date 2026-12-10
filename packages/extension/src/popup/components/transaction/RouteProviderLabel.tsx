@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { cn } from '@/lib/utils'
-import { getRheaSwapProviderPresentation } from '@/services/swap/rhea-swap/client/presentation'
+import { getRheaSwapProviderPresentation } from '@/services/swap/rhea-swap/pop-client/presentation'
 
 const iconSizes = { 20: 'size-5', 24: 'size-6', 28: 'size-7' }
 

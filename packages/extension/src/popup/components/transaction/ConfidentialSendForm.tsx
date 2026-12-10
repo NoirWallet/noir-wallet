@@ -20,7 +20,7 @@ import { useShieldBalances } from '@/popup/hooks/useShieldBalances'
 import { resolveEffectiveActiveAccountIdentity } from '@/popup/lib/effective-active-account'
 import { useAssetPrices } from '@/popup/hooks/useAssetPrices'
 import { findAssetPrice } from '@/core/prices'
-import { canAuthorizeNearConfidentialShield } from '@/popup/services/shield-login'
+import { canAuthorizeNearConfidentialShield } from '@/services/shield/popup/login'
 import { useNearMessageKeyFacts } from '@/popup/hooks/useNearMessageKeyFacts'
 import { formatSendFiatValue } from '@/popup/services/send-transfer-model'
 import { useNavigate } from '@/popup/provider/Router'
@@ -48,14 +48,14 @@ import {
   type TransactionNoticeContent
 } from '@/popup/components/transaction/TransactionNotice'
 import { ShieldHardwareTabNotice } from '@/popup/components/transaction/ShieldHardwareTabNotice'
-import { needsShieldHardwareTab } from '@/popup/services/shield-hardware-tab'
-import { buildShieldActionPath } from '@/popup/services/shield-action-selection'
+import { needsShieldHardwareTab } from '@/services/shield/popup/hardware-tab'
+import { buildShieldActionPath } from '@/services/shield/popup/action-selection'
 import { getSwapQuoteNotice } from '@/popup/services/swap-quote-error-message'
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/popup/components/ui/dialog'
 import {
   confidentialFundingClient,
   type PrepareConfidentialFundingRequest
-} from '@/popup/services/confidential-funding-client'
+} from '@/services/shield/popup/confidential-funding-client'
 import { resolveManagedIntentsCatalog } from '@/popup/services/intents-asset-manager-client'
 import { swapTokenCatalogClient } from '@/popup/services/swap-token-catalog-client'
 import {
@@ -73,7 +73,7 @@ import {
   selectDefaultShieldWithdrawSource,
   resolveShieldManagedAsset,
   type ShieldFundingAsset
-} from '@/popup/services/shield-transfer'
+} from '@/services/shield/popup/transfer'
 import {
   normalizePrivateBalanceTransferInput,
   resolvePrivateBalanceTransferAmount

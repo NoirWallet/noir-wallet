@@ -30,7 +30,7 @@ import {
   SHIELD_SWAP_ZEC_INTENTS_SELECTION_ID,
   SHIELD_SWAP_ZEC_NATIVE_SELECTION_ID,
   SHIELD_SWAP_ZEC_TRANSPARENT_SELECTION_ID
-} from '../../../src/popup/services/shield-swap-zec-sources.ts'
+} from '../../../src/services/shield/popup/swap-zec-sources.ts'
 import {
   buildShieldDestinationPickerRows,
   buildShieldSwapPreviewRequest,
@@ -39,7 +39,7 @@ import {
   resolveShieldFormCatalogToken,
   shieldFormDisplaySymbol,
   sortShieldSwapPickerRows
-} from '../../../src/popup/services/shield-swap-form.ts'
+} from '../../../src/services/shield/popup/swap-form.ts'
 import {
   getRheaSwapErrorMessage,
   getRheaSwapQuoteFailure,

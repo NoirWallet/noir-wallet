@@ -60,7 +60,7 @@ import { zcashTxMonitor } from './zcash-tx-monitor'
 import { credentialSession } from './credential-session'
 import { OffscreenCompatibilityWorkerPort } from './offscreen-compatibility-worker'
 import { accountContextTransition } from './account-context-transition'
-import { ChromeConfidentialFundingStore } from './confidential-funding-store'
+import { ChromeConfidentialFundingStore } from '@/services/shield/providers/near-confidential/background/store'
 import {
   clearAllSwapApprovalContinuations,
   clearSwapApprovalContinuationsForAccount

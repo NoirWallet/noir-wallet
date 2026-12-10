@@ -14,7 +14,8 @@ import {
   ShieldReceiveAddress,
   ShieldReceiveAddressSkeleton
 } from '@/popup/components/portfolio/ShieldReceiveAddress'
-import { SHIELD_PROVIDERS, ShieldProviderLogo } from '@/popup/components/portfolio/shield-providers'
+import { SHIELD_PROVIDERS } from '@/services/shield/popup/provider-presentation'
+import { ShieldProviderLogo } from '@/popup/components/portfolio/shield-providers'
 import { TokenSelectorDialog } from '@/popup/components/tokens/token-picker/token-selector-dialog'
 import {
   receiveTokenIcon,
@@ -34,7 +35,7 @@ import {
   canReceiveNearShield,
   listShieldReceiveTokens,
   resolveShieldReceiveSelection
-} from '@/popup/services/shield-receive'
+} from '@/services/shield/popup/receive'
 import { useSwapPreferences } from '@/store/swap-store'
 import { useWalletStore } from '@/store/wallet-store'
 

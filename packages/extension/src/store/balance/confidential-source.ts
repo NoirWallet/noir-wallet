@@ -3,7 +3,7 @@ import {
   type ExternalShieldDepositScope
 } from '@/core/services/confidential-funding'
 import { ConfidentialFundingApiError } from '@/services/clients/near-intents/private/client'
-import type { ConfidentialFundingCoordinator } from '@/background/confidential-funding-coordinator'
+import type { ConfidentialFundingCoordinator } from '@/services/shield/providers/near-confidential/background/coordinator'
 
 type BalanceErrorCode = 'authorization_required' | 'account_unavailable' | 'balance_unavailable'
 

@@ -10,7 +10,7 @@ import { useQuoteReview, useQuoteReviewTimer } from '@/popup/hooks/useQuoteRevie
 import {
   confidentialFundingClient,
   type PrepareConfidentialFundingRequest
-} from '@/popup/services/confidential-funding-client'
+} from '@/services/shield/popup/confidential-funding-client'
 import {
   getSwapQuoteFailureMessage,
   isSwapQuoteTimeout,
@@ -20,8 +20,8 @@ import {
   canOpenShieldActivity,
   isUnsignedShieldTerminal,
   type ShieldFundingAsset
-} from '@/popup/services/shield-transfer'
-import { buildShieldSwapRequest, matchesShieldSwapReview } from '@/popup/services/shield-swap-form'
+} from '@/services/shield/popup/transfer'
+import { buildShieldSwapRequest, matchesShieldSwapReview } from '@/services/shield/popup/swap-form'
 import { confidentialQuoteTerms, shieldSwapPreviewTerms } from '@/popup/services/quote-review'
 import type {
   ConfidentialActivityDisplay,

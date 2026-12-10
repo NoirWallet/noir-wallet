@@ -28,7 +28,7 @@ import {
   swapTokenBalanceKey
 } from '@/popup/services/swap-page-model'
 import type { TokenSearchFields } from '@/popup/services/swap-token-selection'
-import { filterManuallyHiddenSwapTokens } from '@/popup/services/swap-token-visibility'
+import { filterManuallyHiddenSwapTokens } from './token-visibility'
 import {
   findVerifiedRheaSwapToken,
   preferWalletEvmQuoteToken,

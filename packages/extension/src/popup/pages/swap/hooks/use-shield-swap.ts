@@ -35,14 +35,14 @@ import {
   shieldSwapFormAmountError,
   shieldSwapFormBalance,
   shieldSwapPickerChain
-} from '@/popup/services/shield-swap-form'
+} from '@/services/shield/popup/swap-form'
 import {
   getZcashTokenPickerChain,
   selectDefaultShieldWithdrawSource,
   shieldFundingAvailableRaw,
   shieldPortfolioBalances,
   type ShieldFundingAsset
-} from '@/popup/services/shield-transfer'
+} from '@/services/shield/popup/transfer'
 import {
   buildShieldSwapFundingCatalog,
   EMPTY_SHIELD_SWAP_FUNDING_CATALOG,
@@ -50,7 +50,7 @@ import {
   SHIELD_SWAP_ZEC_INTENTS_SELECTION_ID,
   SHIELD_SWAP_ZEC_NATIVE_SELECTION_ID,
   SHIELD_SWAP_ZEC_TRANSPARENT_SELECTION_ID
-} from '@/popup/services/shield-swap-zec-sources'
+} from '@/services/shield/popup/swap-zec-sources'
 import { useShieldSwapReview } from './use-shield-swap-review'
 
 export interface ShieldSwapProps {

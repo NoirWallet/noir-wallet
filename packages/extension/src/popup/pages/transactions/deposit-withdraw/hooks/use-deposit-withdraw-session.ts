@@ -1,10 +1,10 @@
-import type { ShieldFundsFormProps } from '@/popup/services/shield-funds-route'
+import type { ShieldFundsFormProps } from '@/services/shield/popup/funds-route'
 import type { ConfidentialActivityDisplay } from '@/popup/components/transaction/ConfidentialActivitySheet'
 import type { ConfidentialFundingPlan } from '@/core/services/confidential-funding'
 import type { EvmFeeSelection } from '@/infrastructure/chains/evm'
 import type { FundingSource } from '@/types'
 import type { ShieldProvider } from '@/popup/services/asset-domains'
-import type { ShieldTransferPreference } from '@/popup/services/shield-transfer-preference'
+import type { ShieldTransferPreference } from '@/services/shield/popup/transfer-preference'
 import type {
   BalanceTransferIntent,
   TransferDomain
@@ -14,7 +14,7 @@ import {
   fixedTransferSide,
   resolveBalanceTransferIntent
 } from '@/popup/services/private-balance-transfer'
-import { fixedShieldFundsDomains } from '@/popup/services/shield-funds-route'
+import { fixedShieldFundsDomains } from '@/services/shield/popup/funds-route'
 import { getChainEndpointRuntimeKey } from '@/core/chains/chain-endpoint-settings'
 import {
   initialBalanceTransferDraft,
@@ -22,8 +22,8 @@ import {
   readBalanceTransferDraft
 } from '@/popup/services/balance-transfer-draft'
 import { resolveEffectiveActiveAccountIdentity } from '@/popup/lib/effective-active-account'
-import { shieldDepositSource } from '@/popup/services/shield-deposit-route'
-import { shieldTransferPreferenceKey } from '@/popup/services/shield-transfer-preference'
+import { shieldDepositSource } from '@/services/shield/popup/deposit-route'
+import { shieldTransferPreferenceKey } from '@/services/shield/popup/transfer-preference'
 import { useActiveAccountNetworks } from '@/popup/hooks/useActiveAccountNetworks'
 import { useEffect, useRef, useState } from 'react'
 import { useLocation, useNavigate as useRouterNavigate, useSearchParams } from 'react-router-dom'

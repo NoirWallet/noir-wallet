@@ -1,17 +1,17 @@
 import { test } from 'node:test'
 import { expect } from '@playwright/test'
-import { isEvmConfidentialDepositIdentity } from '../../../src/background/confidential-funding-adapters.ts'
+import { isEvmConfidentialDepositIdentity } from '../../../src/services/shield/providers/near-confidential/background/adapters.ts'
 import { privateKeyToAccount } from 'viem/accounts'
 import {
   ConfidentialFundingApi,
   parseConfidentialOneClickStatus
 } from '../../../src/services/clients/near-intents/private/client.ts'
-import { ConfidentialFundingCoordinator } from '../../../src/background/confidential-funding-coordinator.ts'
-import { ConfidentialFundingSigner } from '../../../src/background/confidential-funding-signer.ts'
+import { ConfidentialFundingCoordinator } from '../../../src/services/shield/providers/near-confidential/background/coordinator.ts'
+import { ConfidentialFundingSigner } from '../../../src/services/shield/providers/near-confidential/background/signer.ts'
 import {
   createBackgroundConfidentialFundingApi,
   createBackgroundConfidentialFundingCoordinator
-} from '../../../src/background/confidential-funding.ts'
+} from '../../../src/services/shield/providers/near-confidential/background/factory.ts'
 import { userEvmAssetToDefinition } from '../../../src/core/chains/user-assets/user-evm-asset.ts'
 import { getActiveChainEndpointSettings } from '../../../src/core/chains/chain-endpoint-settings.ts'
 import { InMemoryTransactionRepository } from '../../../src/infrastructure/persistence/repositories/in-memory-transaction-repository.ts'
@@ -46,7 +46,7 @@ import {
 import {
   listShieldReceiveTokens,
   resolveShieldReceiveSelection
-} from '../../../src/popup/services/shield-receive.ts'
+} from '../../../src/services/shield/popup/receive.ts'
 import {
   availableDepositTokens,
   defaultDepositRefundAddress,
@@ -58,7 +58,7 @@ import {
   formatMinimumDepositPaymentAmount,
   formatShieldReceiveMinimumDeposit,
   listDepositTokenChoices
-} from '../../../src/popup/services/shield-deposit-options.ts'
+} from '../../../src/services/shield/popup/deposit-options.ts'
 
 test('passive Confidential balance reads resolve the Shield account before the session', async () => {
   const scope = { network: 'mainnet', keyDomainId: 'wallet:one', accountId: 'account:one' }

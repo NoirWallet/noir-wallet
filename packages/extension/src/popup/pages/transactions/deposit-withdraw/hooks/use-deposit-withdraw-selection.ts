@@ -1,12 +1,12 @@
 import type { DepositWithdrawCatalog } from './use-deposit-withdraw-catalog'
 import type { DepositWithdrawSession } from './use-deposit-withdraw-session'
 import type { ChainSelectorOption } from '@/popup/components/common/ChainSelector'
-import { NEAR_CONFIDENTIAL_CHAIN_ASSET_ID } from '@/background/confidential-near-quote'
+import { NEAR_CONFIDENTIAL_CHAIN_ASSET_ID } from '@/services/shield/providers/near-confidential/quote'
 import type {
   PrivateBalanceTransferDirection,
   TransferDomain
 } from '@/popup/services/private-balance-transfer'
-import type { ShieldTransferPreference } from '@/popup/services/shield-transfer-preference'
+import type { ShieldTransferPreference } from '@/services/shield/popup/transfer-preference'
 import type { TransferAsset, TransferPickerRow } from '../types'
 import {
   buildShieldTransferRequest,
@@ -18,8 +18,8 @@ import {
   resolveShieldManagedAsset,
   shieldFundingSources,
   shieldPortfolioBalances
-} from '@/popup/services/shield-transfer'
-import { canFundNativeZecConfidential } from '@/popup/services/shield-swap-zec-sources'
+} from '@/services/shield/popup/transfer'
+import { canFundNativeZecConfidential } from '@/services/shield/popup/swap-zec-sources'
 import { findAssetPrice } from '@/core/prices'
 import { formatBaseUnitAmount, formatBaseUnitDecimalAmount } from '@/lib/number-format'
 import { formatSymbol, formatWalletNameAtIndex, getAccountDisplayName } from '@/lib/format'
@@ -50,7 +50,7 @@ import {
 import {
   listExternalShieldReceiveAssets,
   resolveShieldReceiveProvider
-} from '@/popup/services/shield-deposit-route'
+} from '@/services/shield/popup/deposit-route'
 import {
   nearDirectQuoteAsset,
   nearIncognitoWalletSource,
@@ -60,8 +60,8 @@ import {
 import { resolveChainIconAlias } from '@/lib/chain-icon'
 import { resolvePortfolioTransferAvailability } from '@/popup/services/transfer-availability'
 import { resolveTransferMaximum } from '@/popup/services/transfer-maximum'
-import { selectShieldFundsAsset } from '@/popup/services/shield-funds-route'
-import { selectShieldTransferAssetId } from '@/popup/services/shield-transfer-preference'
+import { selectShieldFundsAsset } from '@/services/shield/popup/funds-route'
+import { selectShieldTransferAssetId } from '@/services/shield/popup/transfer-preference'
 import { toWalletEvmQuoteToken } from '@/popup/services/token-address-discovery'
 import { useEffect, useMemo, useState } from 'react'
 

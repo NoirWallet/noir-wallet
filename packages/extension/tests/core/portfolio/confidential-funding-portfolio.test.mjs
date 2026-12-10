@@ -2,7 +2,7 @@ import { test } from 'node:test'
 import { expect } from '@playwright/test'
 import { withTimeout } from '../../../src/lib/async-utils.ts'
 
-import { ConfidentialFundingCoordinator } from '../../../src/background/confidential-funding-coordinator.ts'
+import { ConfidentialFundingCoordinator } from '../../../src/services/shield/providers/near-confidential/background/coordinator.ts'
 import { ConfidentialFundingApiError } from '../../../src/services/clients/near-intents/private/client.ts'
 import {
   buildConfidentialPortfolioView,
@@ -695,7 +695,7 @@ test(
     globalThis.chrome = { storage: { local: storage, session: storage } }
     try {
       const { getConfidentialFundingMessageHandler } =
-        await import('../../../src/background/confidential-funding-messages.ts')
+        await import('../../../src/services/shield/providers/near-confidential/background/messages.ts')
       const { AccountContextTransitionCoordinator } =
         await import('../../../src/background/account-context-transition.ts')
       const transition = new AccountContextTransitionCoordinator()

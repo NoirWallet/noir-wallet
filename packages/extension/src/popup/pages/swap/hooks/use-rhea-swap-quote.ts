@@ -4,7 +4,7 @@ import { isRheaSwapQuoteFresh } from '@/services/swap/rhea-swap/quote-validity'
 import { logger } from '@/lib/logger'
 import { formatBaseUnitDecimalAmount } from '@/lib/number-format'
 import { rheaSwapClient } from '@/popup/services/rhea-swap-client'
-import { getRheaSwapQuoteFailure } from '@/services/swap/rhea-swap/client/errors'
+import { getRheaSwapQuoteFailure } from '@/services/swap/rhea-swap/pop-client/errors'
 import { isSwapQuoteRefreshReady } from '@/popup/services/swap-page-model'
 import {
   readSwapPageRefs,

@@ -17,7 +17,7 @@ import {
   isNearChainConfidentialProtocolAsset,
   NEAR_CONFIDENTIAL_DEPOSIT_MODE,
   normalizeNearConfidentialQuote
-} from '@/background/confidential-near-quote'
+} from '@/services/shield/providers/near-confidential/quote'
 import type { OneClickViewer } from '../types'
 import { createOneClickOrder } from '../order'
 import {

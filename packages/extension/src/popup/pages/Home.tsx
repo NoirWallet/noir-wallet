@@ -76,10 +76,11 @@ import {
   resolveHomeAssetDomainDisplay,
   resolveHomePortfolioTotalStatus
 } from '../services/home-asset-breakdown'
-import { buildShieldActionPath, selectHomeActions } from '../services/shield-action-selection'
-import { canSwapNativeShieldZec } from '../services/shield-swap-zec-sources'
+import { buildShieldActionPath, selectHomeActions } from '@/services/shield/popup/action-selection'
+import { isNativePoolProvider, nativePoolProviderId } from '@/services/shield'
+import { canSwapNativeShieldZec } from '@/services/shield/popup/swap-zec-sources'
 import { resolveHomeActionAvailability } from '../services/home-action-availability'
-import { nearShieldKeyUnsupported } from '../services/shield-login'
+import { nearShieldKeyUnsupported } from '@/services/shield/popup/login'
 import { useNearMessageKeyFacts } from '@/popup/hooks/useNearMessageKeyFacts'
 import { NearKeyUnsupportedHint } from '@/popup/components/near/NearKeyUnsupportedHint'
 import { prewarmInitialSwapCatalog } from '../services/swap-catalog-loading'
@@ -400,11 +401,13 @@ export function Home() {
     const useShield = isShieldView || homeActions.sendFromNativeShield
     const useNative =
       !isShieldView ||
-      (shieldSendProviders.length === 1 && shieldSendProviders[0] === 'zcash-shield')
+      (shieldSendProviders.length === 1 &&
+        shieldSendProviders[0] !== undefined &&
+        isNativePoolProvider(shieldSendProviders[0]))
     const sendPath = useShield
       ? buildShieldActionPath('send', {
           account: effectiveAccount,
-          provider: useNative ? 'zcash-shield' : undefined
+          provider: useNative ? nativePoolProviderId() : undefined
         })
       : '/send?mode=public'
     navigate.navigate(sendPath, {
@@ -939,8 +942,9 @@ export function Home() {
                             account: effectiveAccount,
                             provider:
                               shieldReceiveProviders.length === 1 &&
-                              shieldReceiveProviders[0] === 'zcash-shield'
-                                ? 'zcash-shield'
+                              shieldReceiveProviders[0] !== undefined &&
+                              isNativePoolProvider(shieldReceiveProviders[0])
+                                ? nativePoolProviderId()
                                 : undefined
                           })
                         : '/receive'

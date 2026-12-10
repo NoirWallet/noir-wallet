@@ -275,7 +275,7 @@ export type SwapSessionBindings = {
   setShieldDestinationPickerOpen: import('react').Dispatch<import('react').SetStateAction<boolean>>
   setShieldZecSource: import('react').Dispatch<
     import('react').SetStateAction<
-      import('@/popup/services/shield-swap-zec-sources').ShieldSwapZecSourceKind | null
+      import('@/services/shield/popup/swap-zec-sources').ShieldSwapZecSourceKind | null
     >
   >
   setSourceMode: (
@@ -304,7 +304,7 @@ export type SwapSessionBindings = {
   shieldPickerReady: boolean
   shieldSourceInitialized: import('react').RefObject<boolean>
   shieldSwapSelected: boolean
-  shieldZecSource: import('@/popup/services/shield-swap-zec-sources').ShieldSwapZecSourceKind | null
+  shieldZecSource: import('@/services/shield/popup/swap-zec-sources').ShieldSwapZecSourceKind | null
   sourceMode: import('@/popup/services/quote-deposit-transfer-client').QuoteDepositExecutionMode
   sourcePrivateExecutionAddress: string | undefined
   storageV2Account: import('@/popup/services/account-networks-client').AccountNetworksView | null

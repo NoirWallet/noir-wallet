@@ -17,14 +17,14 @@ import {
   type ShieldTokenPickerSelection,
   type ShieldSwapPickerQuery,
   type ShieldTransferPickerQuery
-} from './model'
+} from '@/services/shield/popup/token-picker-model'
 
 export type {
   ShieldTokenPickerPurpose,
   ShieldTokenPickerSelection,
   ShieldSwapPickerQuery,
   ShieldTransferPickerQuery
-} from './model'
+} from '@/services/shield/popup/token-picker-model'
 
 export function ShieldTokenPicker({
   purpose,

@@ -34,11 +34,11 @@ import { offerSaveRecipient } from '@/popup/services/save-recipient-prompt'
 import { evmWalletClient } from '@/popup/services/evm-wallet-client'
 import { resolveSwapStatusPollingProvider } from '@/popup/services/swap-page-model'
 import { homeActivityPath } from '@/popup/services/home-navigation'
-import { needsShieldHardwareTab, openShieldHardwareTab } from '@/popup/services/shield-hardware-tab'
+import { needsShieldHardwareTab, openShieldHardwareTab } from '@/services/shield/popup/hardware-tab'
 import {
   confidentialFundingClient,
   getConfidentialFundingResult
-} from '@/popup/services/confidential-funding-client'
+} from '@/services/shield/popup/confidential-funding-client'
 import { getConfidentialFundingProgress } from '@/core/services/confidential-funding'
 import type { ConfidentialFundingPlan } from '@/core/services/confidential-funding'
 import { toast } from '@/store/toast-store'

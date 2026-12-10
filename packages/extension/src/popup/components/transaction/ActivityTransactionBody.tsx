@@ -35,7 +35,7 @@ import { ActivityRouteTokenIcons } from './ActivityRouteTokenIcons'
 import { TransactionProgressSteps } from './TransactionProgressSteps'
 import { TransactionReferenceValue } from './TransactionReferenceValue'
 import { TransactionNotice } from './TransactionNotice'
-import { getShieldFundsNotice } from '@/popup/services/shield-transfer'
+import { getShieldFundsNotice } from '@/services/shield/popup/transfer'
 import type { TransactionProgressStep } from '@/popup/services/transaction-progress'
 import {
   getActivityApprovalDetails,

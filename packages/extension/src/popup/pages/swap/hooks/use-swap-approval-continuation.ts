@@ -17,7 +17,7 @@ import {
 } from '@/lib/hardware/sign-launcher'
 import { evmWalletClient } from '@/popup/services/evm-wallet-client'
 import type { QuoteDepositExecutionMode } from '@/popup/services/quote-deposit-transfer-client'
-import { getRheaSwapErrorMessage } from '@/services/swap/rhea-swap/client/errors'
+import { getRheaSwapErrorMessage } from '@/services/swap/rhea-swap/pop-client/errors'
 import {
   reconcileLedgerSwapApproval,
   swapApprovalContinuationClient

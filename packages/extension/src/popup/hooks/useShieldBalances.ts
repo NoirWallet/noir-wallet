@@ -2,7 +2,7 @@ import { useCallback, useMemo, useState } from 'react'
 import { useLocation } from 'react-router-dom'
 import { useWalletStore } from '@/store/wallet-store'
 import type { Network } from '@/types/wallet'
-import { needsShieldHardwareTab, openShieldHardwareTab } from '@/popup/services/shield-hardware-tab'
+import { needsShieldHardwareTab, openShieldHardwareTab } from '@/services/shield/popup/hardware-tab'
 import { usePortfolioSnapshot } from './usePortfolioSnapshot'
 
 type BalanceScope = Readonly<{ network: Network; keyDomainId: string; accountId: string }>

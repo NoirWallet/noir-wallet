@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import { expect } from '@playwright/test'
 import { createInitialProductChainRegistry } from '../../../src/core/chains/registry/index.ts'
-import { selectHomeActions } from '../../../src/popup/services/shield-action-selection.ts'
+import { selectHomeActions } from '../../../src/services/shield/popup/action-selection.ts'
 
 import {
   homeAssetDomainPath,

@@ -35,8 +35,8 @@ import type { FundingSource, Network } from '@/types'
 import {
   shieldSwapZecSourceParam,
   type ShieldSwapZecSourceKind
-} from '@/popup/services/shield-swap-zec-sources'
-import type { ShieldFundingAsset } from './shield-transfer'
+} from '@/services/shield/popup/swap-zec-sources'
+import type { ShieldFundingAsset } from '@/services/shield/popup/transfer'
 import { resolveAccountAvailableRaw } from '@/popup/services/transfer-availability'
 import { readNearSwapBalanceRaw } from '@/popup/services/near-quote-asset-execution'
 import {

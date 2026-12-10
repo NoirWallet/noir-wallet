@@ -1,4 +1,4 @@
-import { parseShieldSwapZecSourceParam } from '@/popup/services/shield-swap-zec-source-param'
+import { parseShieldSwapZecSourceParam } from '@/services/shield/popup/swap-zec-source-param'
 import type {
   SwapExecutionMode,
   SwapPageQuotePurpose,

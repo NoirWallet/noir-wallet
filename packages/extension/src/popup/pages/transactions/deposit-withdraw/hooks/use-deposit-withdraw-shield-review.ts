@@ -10,16 +10,16 @@ import { areEvmFeeSelectionsEqual } from '@/infrastructure/chains/evm'
 import {
   buildFixedShieldFundsRequest,
   matchesFixedShieldFundsRecipient
-} from '@/popup/services/shield-funds-route'
+} from '@/services/shield/popup/funds-route'
 import {
   buildShieldTransferRequest,
   canOpenShieldActivity,
   hasShieldTransferStarted,
   isUnsignedShieldTerminal,
   matchesShieldReview
-} from '@/popup/services/shield-transfer'
+} from '@/services/shield/popup/transfer'
 import { shieldActionErrorMessage } from '../deposit-withdraw-model'
-import { confidentialFundingClient } from '@/popup/services/confidential-funding-client'
+import { confidentialFundingClient } from '@/services/shield/popup/confidential-funding-client'
 import { balanceTransferDomainLabel as domainLabel } from '@/popup/services/private-balance-transfer'
 import { findAssetPrice } from '@/core/prices'
 import { formatBaseUnitDecimalAmount } from '@/lib/number-format'

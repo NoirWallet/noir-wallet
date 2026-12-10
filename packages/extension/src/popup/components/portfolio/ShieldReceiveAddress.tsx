@@ -30,7 +30,8 @@ import {
 import { TransactionNotice } from '@/popup/components/transaction/TransactionNotice'
 import { QuoteFeeAmount } from '@/popup/components/transaction/QuoteFeeAmount'
 import { Skeleton } from '@/popup/components/ui/skeleton'
-import { ShieldProviderLogo, SHIELD_PROVIDERS } from './shield-providers'
+import { SHIELD_PROVIDERS } from '@/services/shield/popup/provider-presentation'
+import { ShieldProviderLogo } from './shield-providers'
 import { TokenIcon } from '@/popup/components/tokens/TokenIcon'
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/popup/components/ui/dialog'
 import type { ShieldProvider } from '@/popup/services/asset-domains'
@@ -48,13 +49,13 @@ import {
   formatDepositAmount,
   formatShieldReceiveMinimumDeposit,
   hasDepositSettlementShortfall
-} from '@/popup/services/shield-deposit-options'
+} from '@/services/shield/popup/deposit-options'
 import {
   externalShieldDepositClient,
   type ExternalShieldDeposit
-} from '@/popup/services/confidential-funding-client'
-import { buildShieldActionPath } from '@/popup/services/shield-action-selection'
-import { needsShieldHardwareTab, openShieldHardwareTab } from '@/popup/services/shield-hardware-tab'
+} from '@/services/shield/popup/confidential-funding-client'
+import { buildShieldActionPath } from '@/services/shield/popup/action-selection'
+import { needsShieldHardwareTab, openShieldHardwareTab } from '@/services/shield/popup/hardware-tab'
 
 export interface ShieldReceiveAddressProps {
   readonly provider: ShieldProvider

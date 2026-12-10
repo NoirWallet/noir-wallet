@@ -28,7 +28,7 @@ import { BitcoinAddressBalancesCoordinator } from '@/background/bitcoin-address-
 import { VisibleRecovery } from '@/store/visible-recovery'
 import { needsPortfolioBalanceRecovery } from '@/core/portfolio/recovery'
 import { refreshConfidentialBalanceSource } from '@/store/balance/confidential-source'
-import type { ConfidentialFundingCoordinator } from '@/background/confidential-funding-coordinator'
+import type { ConfidentialFundingCoordinator } from '@/services/shield/providers/near-confidential/background/coordinator'
 import { mapEvmWalletRuntimeError } from '@/background/evm-wallet-runtime-error'
 import { createBackgroundPortfolioCoordinator } from '@/background/portfolio'
 

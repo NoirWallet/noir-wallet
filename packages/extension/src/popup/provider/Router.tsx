@@ -26,7 +26,7 @@ import type { NavigateOptions } from 'react-router-dom'
 import { SecureStorage } from '@/core/wallet/secure-storage'
 import { sendAnalyticsPageView } from '@/lib/analytics'
 import { useAnalyticsEngagement } from '@/popup/hooks/useAnalyticsEngagement'
-import { isShieldHardwareTab } from '@/popup/services/shield-hardware-tab'
+import { isShieldHardwareTab } from '@/services/shield/popup/hardware-tab'
 
 export { useLocation }
 

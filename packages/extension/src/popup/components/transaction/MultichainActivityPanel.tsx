@@ -51,7 +51,7 @@ import type { TransactionAssetAmount } from '@/core/transactions/domain'
 import {
   confidentialFundingClient,
   getConfidentialFundingPlanId
-} from '@/popup/services/confidential-funding-client'
+} from '@/services/shield/popup/confidential-funding-client'
 import { getClusterSettledDestination } from '@/popup/services/multichain-activity-presentation'
 import type { SyncStateSnapshot } from '@/background/sync-scheduler'
 import { useWalletStore } from '@/store/wallet-store'

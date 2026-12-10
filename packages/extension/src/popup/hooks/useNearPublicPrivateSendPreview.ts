@@ -6,7 +6,7 @@ import { formatBaseUnitDecimalAmount } from '@/lib/number-format'
 import { usePortfolioSnapshot } from '@/popup/hooks/usePortfolioSnapshot'
 import { receiveTargetsClient } from '@/popup/services/receive-targets-client'
 import { rheaSwapClient } from '@/popup/services/rhea-swap-client'
-import { getRheaSwapErrorMessage } from '@/services/swap/rhea-swap/client/errors'
+import { getRheaSwapErrorMessage } from '@/services/swap/rhea-swap/pop-client/errors'
 import {
   buildPublicPrivateSendPreviewRequest,
   createPublicPrivateSendPreviewKey,

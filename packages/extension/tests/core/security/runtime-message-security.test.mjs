@@ -1,3 +1,4 @@
+import '../services/install-build-defines.ts'
 import { test } from 'node:test'
 import { expect } from '@playwright/test'
 
@@ -98,7 +99,8 @@ test.describe('Runtime message security', () => {
 
   test('limits confidential funding preview requests to extension pages', () => {
     const message = {
-      type: 'PREVIEW_CONFIDENTIAL_FUNDING',
+      type: 'SHIELD_ESTIMATE',
+      provider: 'near-confidential',
       request: { network: 'mainnet', keyDomainId: 'wallet:one', accountId: 'account:one' }
     }
     expect(parseTrustedExtensionRuntimeMessage(message)).toEqual(message)
@@ -472,8 +474,10 @@ test.describe('Runtime message security', () => {
       isTrustedRuntimeMessageSender(shieldRefresh.type, serviceWorkerSender, extensionId)
     ).toBe(false)
     const submissionCheck = {
-      type: 'CHECK_CONFIDENTIAL_FUNDING_SUBMISSION',
-      planId: 'funding-plan:1'
+      type: 'SHIELD_EXTENSION',
+      provider: 'near-confidential',
+      method: 'checkSubmission',
+      params: { planId: 'funding-plan:1' }
     }
     expect(parseTrustedExtensionRuntimeMessage(submissionCheck)).toEqual(submissionCheck)
     expect(() => parseTrustedExtensionRuntimeMessage({ type: submissionCheck.type })).toThrow()
@@ -485,8 +489,10 @@ test.describe('Runtime message security', () => {
       expect(isTrustedRuntimeMessageSender(submissionCheck.type, sender, extensionId)).toBe(allowed)
     }
     const depositStatus = {
-      type: 'ENSURE_CONFIDENTIAL_DEPOSIT_ORDER_STATUS',
-      planId: 'funding-plan:1'
+      type: 'SHIELD_EXTENSION',
+      provider: 'near-confidential',
+      method: 'ensureDepositOrderStatus',
+      params: { planId: 'funding-plan:1' }
     }
     expect(parseTrustedExtensionRuntimeMessage(depositStatus)).toEqual(depositStatus)
     expect(() => parseTrustedExtensionRuntimeMessage({ type: depositStatus.type })).toThrow()

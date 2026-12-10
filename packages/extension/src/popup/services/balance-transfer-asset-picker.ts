@@ -6,7 +6,7 @@ import Big from '@/lib/big'
 import { formatBaseUnitDecimalAmount } from '@/lib/number-format'
 import type { Network } from '@/types'
 import { getTransferDomainBalanceRaw, type TransferDomain } from './private-balance-transfer'
-import { resolveShieldManagedAsset } from './shield-transfer'
+import { resolveShieldManagedAsset } from '@/services/shield/popup/transfer'
 import { getPrivateCrossChainTransferAssetGroup } from '@/core/chains/cross-chain-asset-group'
 import { toWalletEvmQuoteToken } from './token-address-discovery'
 

@@ -15,11 +15,11 @@ import { useNearMessageKeyFacts } from '@/popup/hooks/useNearMessageKeyFacts'
 import {
   canAuthorizeNearConfidentialShield,
   nearShieldKeyUnsupported
-} from '@/popup/services/shield-login'
+} from '@/services/shield/popup/login'
 import {
   hasNativeZecConfidentialSwapRoute,
   resolveShieldNativeZecSwapAvailable
-} from '@/popup/services/shield-swap-zec-sources'
+} from '@/services/shield/popup/swap-zec-sources'
 import { publishSwapPageFields, readSwapPageState } from '../swap-page-store'
 import { useWalletActionExecutionMode } from '../../../hooks/useWalletActionExecutionMode'
 import type { BalanceDomain } from '../../../components/account/BalanceDomainTabs'

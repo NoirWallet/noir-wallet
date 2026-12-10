@@ -8,7 +8,8 @@ import {
 } from '@/popup/components/ui/dialog'
 import { ExecutionAccountIcon } from '@/popup/components/account/ExecutionAccountSelector'
 import { Icon } from '@iconify/react'
-import { SHIELD_PROVIDERS, ShieldProviderLogo } from '@/popup/components/portfolio/shield-providers'
+import { SHIELD_PROVIDERS } from '@/services/shield/popup/provider-presentation'
+import { ShieldProviderLogo } from '@/popup/components/portfolio/shield-providers'
 import { ShieldProviderDialog } from '@/popup/components/portfolio/ShieldProviderPicker'
 import { TransferBalanceOption } from '../components/transfer-balance-option'
 import {

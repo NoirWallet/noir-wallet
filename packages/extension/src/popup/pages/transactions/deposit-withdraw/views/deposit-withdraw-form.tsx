@@ -16,15 +16,15 @@ import { ShieldReceiveAddress } from '@/popup/components/portfolio/ShieldReceive
 import { SwapSettingsButton } from '@/popup/components/swap/SwapSettings'
 import { TokenIcon } from '@/popup/components/tokens/TokenIcon'
 import { formatSymbol } from '@/lib/format'
-import { needsShieldHardwareTab } from '@/popup/services/shield-hardware-tab'
+import { needsShieldHardwareTab } from '@/services/shield/popup/hardware-tab'
 import { resolveChainIconAlias } from '@/lib/chain-icon'
-import { shieldFundsPath } from '@/popup/services/shield-funds-route'
+import { shieldFundsPath } from '@/services/shield/popup/funds-route'
 import { useDepositWithdrawCatalog } from '../hooks/use-deposit-withdraw-catalog'
 import { useDepositWithdrawQuote } from '../hooks/use-deposit-withdraw-quote'
 import { useDepositWithdrawSelection } from '../hooks/use-deposit-withdraw-selection'
 import { useDepositWithdrawSession } from '../hooks/use-deposit-withdraw-session'
 import { useDepositWithdrawShieldReview } from '../hooks/use-deposit-withdraw-shield-review'
-import type { ShieldFundsFormProps } from '@/popup/services/shield-funds-route'
+import type { ShieldFundsFormProps } from '@/services/shield/popup/funds-route'
 
 export function DepositWithdrawForm({
   receiveEntry,

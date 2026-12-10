@@ -14,6 +14,9 @@ import { TRANSACTION_PENDING_MESSAGE } from '@/lib/transaction-status-copy'
 import { isValidAddTransactionResponse } from '@/lib/transaction-record-response'
 import { useAccountDataStore } from '@/store/account-data-store'
 import { isZcashPreBroadcastError, type ZcashPreBroadcastError } from '@/core/zcash/transfer-result'
+import { getZcashChainId } from '@/core/chains/registry'
+import type { ShieldOperationKind } from '@/services/shield'
+import { confirmShield, prepareZcashShield } from '@/services/shield/client'
 
 export type TransactionStep = 'idle' | 'pending' | 'submitted' | 'confirming' | 'success' | 'failed'
 
@@ -49,6 +52,8 @@ export interface SendTransactionParams {
   /** Context for the background-owned operation outcome event. */
   analytics?: TxAnalyticsSpec
   onCreated?: (transaction: Transaction, accountKey: string) => void
+  /** Route a shielded Zcash action through the Shield service. */
+  viaShield?: Readonly<{ kind: ShieldOperationKind }>
 }
 
 export interface TransactionResult {
@@ -109,7 +114,8 @@ export function useTransaction(): UseTransactionReturn {
         quoteBinding,
         monitorParams,
         analytics,
-        onCreated
+        onCreated,
+        viaShield
       } = params
       const accountChangedMessage = replacesTransactionId
         ? 'Account changed. Reopen Speed Up.'
@@ -158,35 +164,108 @@ export function useTransaction(): UseTransactionReturn {
       let tx: Transaction | undefined
       let hash: string | undefined
       try {
-        const response: unknown = await chrome.runtime.sendMessage({
-          type: 'ADD_TRANSACTION',
-          accountKey,
-          transaction: {
-            txHash: '',
-            status: 'pending',
-            type: txType,
-            amount,
-            to: displayTo || to,
-            from,
-            fromType,
-            memo,
-            fee,
-            timestamp: Date.now(),
-            network: capturedNetwork,
-            notified: false,
-            ...(replacesTransactionId ? { replacesTransactionId } : {}),
-            ...(quoteBinding ? { quoteBinding } : {}),
-            ...(monitorParams?.depositAddress
-              ? { depositAddress: monitorParams.depositAddress }
-              : {})
-          }
-        })
+        const preparedShield = viaShield
+          ? await prepareZcashShield({
+              network: capturedNetwork,
+              walletId: capturedWalletId,
+              accountId: capturedAccountId,
+              intent: {
+                kind: viaShield.kind,
+                provider: 'zcash-shield',
+                scope: {
+                  network: capturedNetwork,
+                  walletId: capturedWalletId,
+                  accountId: capturedAccountId
+                },
+                source: {
+                  chainId: getZcashChainId(capturedNetwork),
+                  assetId: `${getZcashChainId(capturedNetwork)}/slip44:133`
+                },
+                amount:
+                  viaShield.kind === 'shield'
+                    ? { kind: 'all-shieldable' }
+                    : { kind: 'exact', raw: amount },
+                ...(viaShield.kind === 'send' || viaShield.kind === 'unshield'
+                  ? { recipient: to, ...(memo ? { memo: onChainMemo } : {}) }
+                  : {})
+              },
+              execution: {
+                accountKey,
+                transaction: {
+                  txHash: '',
+                  status: 'pending',
+                  type: txType,
+                  amount,
+                  to: displayTo || to,
+                  from,
+                  fromType,
+                  memo,
+                  fee,
+                  timestamp: Date.now(),
+                  network: capturedNetwork,
+                  notified: false,
+                  ...(replacesTransactionId ? { replacesTransactionId } : {}),
+                  ...(quoteBinding ? { quoteBinding } : {}),
+                  ...(monitorParams?.depositAddress
+                    ? { depositAddress: monitorParams.depositAddress }
+                    : {})
+                },
+                execute: {
+                  action: 'send',
+                  walletId: capturedWalletId,
+                  accountId: capturedAccountId,
+                  accountKey,
+                  txType,
+                  sendParams: { to, amount, memo: onChainMemo, fundingSource: fromType },
+                  marginalFeeZats,
+                  feeQuoteId,
+                  feeTier,
+                  monitorParams: monitorParams
+                    ? {
+                        depositAddress: monitorParams.depositAddress,
+                        tokenInSymbol: monitorParams.tokenInSymbol,
+                        tokenOutSymbol: monitorParams.tokenOutSymbol,
+                        amountIn: amount,
+                        amountOut: monitorParams.amountOut,
+                        actionName: monitorParams.actionName,
+                        originChain: monitorParams.originChain,
+                        destinationChain: monitorParams.destinationChain
+                      }
+                    : undefined,
+                  analytics
+                }
+              }
+            })
+          : await chrome.runtime.sendMessage({
+              type: 'ADD_TRANSACTION',
+              accountKey,
+              transaction: {
+                txHash: '',
+                status: 'pending',
+                type: txType,
+                amount,
+                to: displayTo || to,
+                from,
+                fromType,
+                memo,
+                fee,
+                timestamp: Date.now(),
+                network: capturedNetwork,
+                notified: false,
+                ...(replacesTransactionId ? { replacesTransactionId } : {}),
+                ...(quoteBinding ? { quoteBinding } : {}),
+                ...(monitorParams?.depositAddress
+                  ? { depositAddress: monitorParams.depositAddress }
+                  : {})
+              }
+            })
 
-        if (!isValidAddTransactionResponse(response)) {
-          throw new Error(getResponseErrorMessage(response) ?? 'Failed to add transaction')
+        if (!viaShield && !isValidAddTransactionResponse(preparedShield)) {
+          throw new Error(getResponseErrorMessage(preparedShield) ?? 'Failed to add transaction')
         }
 
-        const recordedTx = response.transaction
+        const recordedTx = viaShield ? preparedShield.transaction : preparedShield.transaction
+        if (!recordedTx?.id) throw new Error('Failed to add transaction')
         tx = recordedTx
         if (expectedAccountKey) {
           if (getActiveAccountKey() !== expectedAccountKey) {
@@ -205,32 +284,38 @@ export function useTransaction(): UseTransactionReturn {
           recordedTx.id,
           WALLET_CONFIG.SYNC.RPC_TIMEOUT_MS.TRANSACTION,
           () =>
-            chrome.runtime.sendMessage({
-              type: 'BACKGROUND_ZCASH_TX',
-              action: 'send',
-              walletId: capturedWalletId,
-              accountId: capturedAccountId,
-              accountKey,
-              transactionId: recordedTx.id,
-              txType,
-              sendParams: { to, amount, memo: onChainMemo, fundingSource: fromType },
-              marginalFeeZats,
-              feeQuoteId,
-              feeTier,
-              monitorParams: monitorParams
-                ? {
-                    depositAddress: monitorParams.depositAddress,
-                    tokenInSymbol: monitorParams.tokenInSymbol,
-                    tokenOutSymbol: monitorParams.tokenOutSymbol,
-                    amountIn: amount,
-                    amountOut: monitorParams.amountOut,
-                    actionName: monitorParams.actionName,
-                    originChain: monitorParams.originChain,
-                    destinationChain: monitorParams.destinationChain
-                  }
-                : undefined,
-              analytics
-            })
+            viaShield
+              ? confirmShield({
+                  provider: 'zcash-shield',
+                  reviewId: preparedShield.reviewId,
+                  payloadFingerprint: preparedShield.payloadFingerprint
+                })
+              : chrome.runtime.sendMessage({
+                  type: 'BACKGROUND_ZCASH_TX',
+                  action: 'send',
+                  walletId: capturedWalletId,
+                  accountId: capturedAccountId,
+                  accountKey,
+                  transactionId: recordedTx.id,
+                  txType,
+                  sendParams: { to, amount, memo: onChainMemo, fundingSource: fromType },
+                  marginalFeeZats,
+                  feeQuoteId,
+                  feeTier,
+                  monitorParams: monitorParams
+                    ? {
+                        depositAddress: monitorParams.depositAddress,
+                        tokenInSymbol: monitorParams.tokenInSymbol,
+                        tokenOutSymbol: monitorParams.tokenOutSymbol,
+                        amountIn: amount,
+                        amountOut: monitorParams.amountOut,
+                        actionName: monitorParams.actionName,
+                        originChain: monitorParams.originChain,
+                        destinationChain: monitorParams.destinationChain
+                      }
+                    : undefined,
+                  analytics
+                })
         )
         hash = (await completion).txHash
 
@@ -245,9 +330,9 @@ export function useTransaction(): UseTransactionReturn {
         return {
           step: 'success',
           txHash: hash,
-          transactionId: tx.id,
+          transactionId: recordedTx.id,
           accountKey,
-          timestamp: tx.timestamp
+          timestamp: recordedTx.timestamp
         }
       } catch (err) {
         if (hash && tx) {

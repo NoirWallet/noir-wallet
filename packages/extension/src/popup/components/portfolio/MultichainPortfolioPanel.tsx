@@ -1,7 +1,7 @@
 import { useEffect, type ComponentProps } from 'react'
 import type { PortfolioReadModel } from '@/core/portfolio'
 import { supportsEvmPrivateExecution } from '@/core/chains/evm'
-import { getShieldTransferChainIds } from '@/popup/services/shield-transfer'
+import { getShieldTransferChainIds } from '@/services/shield/popup/transfer'
 import type { AccountNetworksView } from '@/popup/services/account-networks-client'
 import { PortfolioShell } from './PortfolioShell'
 import { resolvePortfolioChainSelection } from '@/popup/services/portfolio-presentation'

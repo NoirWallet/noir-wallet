@@ -9,7 +9,7 @@ import {
 import type { IntentsProgressEntry } from '@/lib/intents-progress'
 import type { Transaction } from '@/types/wallet'
 import { WALLET_CONFIG } from '@/config/wallet'
-import { isInternalSwapProvider } from '@/services/swap/rhea-swap/client/presentation'
+import { isInternalSwapProvider } from '@/services/swap/rhea-swap/pop-client/presentation'
 
 export { getZcashIntentsOriginStatus } from '@/lib/cross-chain-transaction'
 

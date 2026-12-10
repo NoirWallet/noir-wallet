@@ -79,7 +79,7 @@ import {
 import { dappExecutionModeRequestGate } from './dapp-execution-mode'
 import { parseEvmFeeSelection, type EvmFeeSelection } from '@/infrastructure/chains/evm'
 import { createConfiguredNearRpcClient } from '@/infrastructure/chains/near/near-configured-rpc-client'
-import { ChromeConfidentialFundingStore } from './confidential-funding-store'
+import { ChromeConfidentialFundingStore } from '@/services/shield/providers/near-confidential/background/store'
 
 type DAppTabInfo = {
   readonly title?: string

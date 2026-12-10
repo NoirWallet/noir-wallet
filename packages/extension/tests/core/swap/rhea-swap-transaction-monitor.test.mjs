@@ -17,7 +17,7 @@ import { mapTransactionGraphToActivityItem } from '../../../src/core/activity/ac
 import { prepareRheaSwapZcashDestinationCatchUp } from '../../../src/services/swap/rhea-swap/zcash-sync.ts'
 import { EvmTransactionMonitor } from '../../../src/infrastructure/chains/evm/evm-transaction-monitor.ts'
 import { getRheaSwapProgressStatus } from '../../../src/lib/swap-progress.ts'
-import { getShieldFundsNotice } from '../../../src/popup/services/shield-transfer.ts'
+import { getShieldFundsNotice } from '../../../src/services/shield/popup/transfer.ts'
 
 const scope = { keyDomainId: 'wallet:near', accountId: 'account:near' }
 const sourceHashes = ['1'.repeat(32), `${'1'.repeat(31)}2`]

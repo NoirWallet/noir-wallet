@@ -1,5 +1,10 @@
 import { getActivityAssetEffects, type ActivityItem, type ActivityReadModel } from '@/core/activity'
 import { getZcashChainId, parseAssetId } from '@/core/chains/registry'
+import {
+  activityHasConfidentialIntents,
+  classifyShieldActivity,
+  isNativePoolProvider
+} from '@/services/shield'
 import { resolveActivityChainId } from '@/core/activity/activity-chain'
 import {
   getActivityBalanceDomains,
@@ -111,20 +116,9 @@ export function filterActivityItems(input: {
       requestedAssetChainId && originMatchesAsset
         ? requestedAssetChainId
         : resolveActivityChainId(item)
-    const hasConfidentialIntentsSegment = item.segments.some(
-      segment =>
-        segment.target.kind === 'protocol' && segment.target.provider === 'Confidential Intents'
-    )
+    const hasConfidentialIntentsSegment = activityHasConfidentialIntents(item)
     const providerMatches =
-      input.shieldProvider === undefined ||
-      (input.shieldProvider === 'near-confidential'
-        ? hasConfidentialIntentsSegment
-        : !hasConfidentialIntentsSegment &&
-          (item.source === 'zcash-v1' ||
-            item.segments.some(
-              segment =>
-                segment.target.kind === 'onchain' && ZCASH_CHAIN_IDS.has(segment.target.chainId)
-            )))
+      input.shieldProvider === undefined || classifyShieldActivity(item) === input.shieldProvider
     return (
       providerMatches &&
       (!input.confidentialIntentsOnly || hasConfidentialIntentsSegment) &&
@@ -133,7 +127,7 @@ export function filterActivityItems(input: {
         (input.includeAllConfidentialChains &&
           domain === 'shield' &&
           hasConfidentialIntentsSegment) ||
-        (input.shieldProvider === 'zcash-shield'
+        (input.shieldProvider !== undefined && isNativePoolProvider(input.shieldProvider)
           ? ZCASH_CHAIN_IDS.has(chainId)
           : selectedChainIdSet.has(chainId))) &&
       originMatchesAsset

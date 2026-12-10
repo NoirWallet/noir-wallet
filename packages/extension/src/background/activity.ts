@@ -52,7 +52,7 @@ import { ACTIVITY_HISTORY_CACHE_ITEM_LIMIT, ActivityHistoryCache } from './activ
 import { getBitcoinAccountPreferences } from './bitcoin-account-preferences'
 import type { BitcoinSupportedAddressType } from '@/core/chains/bitcoin'
 import { credentialSession } from './credential-session'
-import { ChromeConfidentialFundingStore } from './confidential-funding-store'
+import { ChromeConfidentialFundingStore } from '@/services/shield/providers/near-confidential/background/store'
 import { refreshZcashReceiveConfirmations } from './zcash-receive-confirmations'
 import { recoverRheaWithdrawActivity } from '@/services/swap/rhea-swap/factory'
 

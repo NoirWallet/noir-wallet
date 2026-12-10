@@ -1,3 +1,4 @@
+import '../services/install-build-defines.ts'
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import {
@@ -65,10 +66,15 @@ test('history shows the current selection first and keeps the latest address sel
 test('shielded address selection accepts only a scoped request from an extension page', () => {
   const id = 'abcdefghijklmnopabcdefghijklmnop'
   const message = {
-    type: 'SET_ZCASH_SHIELDED_ADDRESS',
-    walletId: 'wallet',
-    accountId: 'account',
-    shielded: older.shielded
+    type: 'SHIELD_EXTENSION',
+    provider: 'zcash-shield',
+    method: 'selectReceiveAddress',
+    params: {
+      network: 'mainnet',
+      walletId: 'wallet',
+      accountId: 'account',
+      address: older.shielded
+    }
   }
   assert.deepEqual(parseTrustedExtensionRuntimeMessage(message), message)
   assert.equal(
@@ -90,11 +96,11 @@ test('shielded address selection accepts only a scoped request from an extension
     assert.equal(isTrustedRuntimeMessageSender(message.type, sender, id), false)
   }
   for (const patch of [
-    { shielded: '' },
-    { shielded: 1 },
-    { accountId: undefined },
-    { network: 'testnet' },
-    { fullUnified: 'u1-untrusted-full' }
+    { provider: 'public-zcash' },
+    { method: '' },
+    { params: null },
+    { accountId: 'account' },
+    { shielded: older.shielded }
   ]) {
     assert.throws(() => parseTrustedExtensionRuntimeMessage({ ...message, ...patch }))
   }
