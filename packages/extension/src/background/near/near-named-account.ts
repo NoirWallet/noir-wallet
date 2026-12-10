@@ -99,15 +99,19 @@ export interface NearAccountCreationKeyWriter {
   ): Promise<void>
 }
 
+export interface NearAccountCreationIntentKey {
+  readonly scheme: 'ed25519' | 'ml-dsa-65'
+  readonly publicKey: string
+  readonly signer: NearAccessKeySigner
+}
+
 export interface NearAccountCreationIntent extends NearAccountScope {
-  readonly version: 1
+  readonly version: 1 | 2
   readonly network: 'mainnet'
   readonly kind: NearAccountCreationKind
   readonly nearAccountId: string
-  readonly publicKey: string
-  readonly scheme: 'ed25519' | 'ml-dsa-65'
+  readonly keys: readonly NearAccountCreationIntentKey[]
   readonly implicitAddress: string | null
-  readonly signer: NearAccessKeySigner
   readonly phase: 'unsent' | 'submitted' | 'rejected'
   readonly transactionHash: string | null
   readonly signerId: string | null
@@ -149,6 +153,7 @@ export interface NearAccountCreationDeps {
 interface PreparedCreation {
   readonly target: NearAccountCreationTarget
   readonly material: NearAccountCreationKeyMaterial
+  readonly keys: readonly NearAccountCreationIntentKey[]
 }
 
 interface RunningCreation {
@@ -263,16 +268,19 @@ export function createNearAccountCreationController(
     const accountId = kind === 'implicit' ? material.implicitAddress : nearAccountId
     if (typeof accountId !== 'string') return { result: { status: 'unavailable' } }
     try {
-      return {
-        target: assertNearAccountCreationTarget({
-          kind,
-          accountId,
-          publicKey: material.publicKey,
-          privateExecutionAddress: material.privateExecutionAddress
-        }),
-        material
-      }
+      const target = assertNearAccountCreationTarget({
+        kind,
+        accountId,
+        publicKeys: material.keys.map(key => key.publicKey),
+        privateExecutionAddress: material.privateExecutionAddress
+      })
+      return { target, material, keys: alignCreationKeys(material, target) }
     } catch (error) {
+      if (error instanceof NearAccountCreationVaultError) {
+        return {
+          result: { status: error.status === 'unsupported' ? 'unsupported' : 'unavailable' }
+        }
+      }
       if (error instanceof NearAccountCreationRequestError) {
         return { result: { status: 'invalid', reason: error.reason } }
       }
@@ -289,7 +297,7 @@ export function createNearAccountCreationController(
     scope: NearAccountScope,
     prepared: PreparedCreation
   ): Promise<NearAccountCreationResult> {
-    const observation = await observe(prepared.target.accountId, prepared.target.publicKey)
+    const observation = await observeKeys(prepared.target.accountId, prepared.target.publicKeys)
     if (observation === 'full-access') return commit(intentFrom(scope, prepared, 'unsent'), false)
     if (observation === 'present') return { status: 'taken' }
     if (observation === 'missing-account') return { status: 'available' }
@@ -320,7 +328,7 @@ export function createNearAccountCreationController(
       return confirm(existing, quiet)
     }
     if (existing && sameTarget(existing, target) && existing.phase === 'rejected') {
-      const observed = await observe(target.accountId, target.publicKey)
+      const observed = await observeKeys(target.accountId, target.publicKeys)
       if (observed === 'full-access') return commit(intentFrom(scope, prepared, 'unsent'), quiet)
       if (observed === 'present') {
         await deps.intents.delete(scope)
@@ -329,7 +337,7 @@ export function createNearAccountCreationController(
       if (observed !== 'missing-account') return settle(quiet, { status: 'unavailable' })
       return settle(quiet, { status: 'rejected' })
     }
-    const observation = await observe(target.accountId, target.publicKey)
+    const observation = await observeKeys(target.accountId, target.publicKeys)
     if (observation === 'full-access') return commit(intentFrom(scope, prepared, 'unsent'), quiet)
     if (observation === 'present') {
       await deps.intents.delete(scope)
@@ -354,7 +362,7 @@ export function createNearAccountCreationController(
       receipt = await deps.submit({
         kind: intent.kind,
         accountId: intent.nearAccountId,
-        publicKey: intent.publicKey,
+        publicKeys: intent.keys.map(key => key.publicKey),
         privateExecutionAddress: material.privateExecutionAddress
       })
     } catch (error) {
@@ -402,8 +410,14 @@ export function createNearAccountCreationController(
     while (deps.now() < deadline) {
       if (signal.aborted) return { status: 'abandoned' }
       const current = await readIntent(intent)
-      if (!current || current.phase !== 'submitted') return { status: 'abandoned' }
-      const observation = await observe(current.nearAccountId, current.publicKey)
+      if (!current || current.phase !== 'submitted') {
+        // A status poll can commit this submission and remove the intent first.
+        if ((await observeKeys(intent.nearAccountId, intent.keys)) === 'full-access') {
+          return settle(quiet, { status: 'created', accountId: intent.nearAccountId })
+        }
+        return { status: 'abandoned' }
+      }
+      const observation = await observeKeys(current.nearAccountId, current.keys)
       if (observation === 'full-access') return commit(current, quiet)
       // The account can exist before this key is readable. Dropping the submitted
       // intent here makes the page treat a successful create as abandoned.
@@ -424,20 +438,27 @@ export function createNearAccountCreationController(
     intent: NearAccountCreationIntent,
     quiet: boolean
   ): Promise<NearAccountCreationResult> {
-    const key = parseNearAnyPublicKey(intent.publicKey)
-    const record = parseNearAccessKeyRecord({
-      walletId: intent.walletId,
-      accountId: intent.accountId,
-      chainId: 'near:mainnet',
-      nearAccountId: intent.nearAccountId,
-      scheme: key.scheme,
-      publicKey: key.publicKey,
-      ...(key.scheme === 'ml-dsa-65' ? { publicKeyHash: key.publicKeyHash } : {}),
-      signer: intent.signer,
-      addedAt: deps.now()
-    })
-    await deps.keys.save(record)
-    await deps.keys.setPrimary(intent.walletId, intent.accountId, 'near:mainnet', record.publicKey)
+    let primaryPublicKey: string | null = null
+    for (const key of intent.keys) {
+      const parsed = parseNearAnyPublicKey(key.publicKey)
+      const record = parseNearAccessKeyRecord({
+        walletId: intent.walletId,
+        accountId: intent.accountId,
+        chainId: 'near:mainnet',
+        nearAccountId: intent.nearAccountId,
+        scheme: parsed.scheme,
+        publicKey: parsed.publicKey,
+        ...(parsed.scheme === 'ml-dsa-65' ? { publicKeyHash: parsed.publicKeyHash } : {}),
+        signer: key.signer,
+        addedAt: deps.now()
+      })
+      await deps.keys.save(record)
+      if (primaryPublicKey === null || parsed.scheme === 'ml-dsa-65') {
+        primaryPublicKey = record.publicKey
+      }
+    }
+    if (primaryPublicKey === null) return settle(quiet, { status: 'unavailable' })
+    await deps.keys.setPrimary(intent.walletId, intent.accountId, 'near:mainnet', primaryPublicKey)
     await deps.pins.write(
       createNearIdentityPin({
         walletId: intent.walletId,
@@ -456,7 +477,7 @@ export function createNearAccountCreationController(
     const intent = await readIntent(scope)
     if (!intent || intent.kind !== 'named') return { status: 'idle' }
     if (intent.phase === 'rejected') return { status: 'rejected' }
-    const observation = await observe(intent.nearAccountId, intent.publicKey)
+    const observation = await observeKeys(intent.nearAccountId, intent.keys)
     if (observation === 'full-access') return commit(intent, false)
     if (observation === 'present' && intent.phase === 'submitted') {
       if (expired(intent)) {
@@ -525,16 +546,14 @@ export function createNearAccountCreationController(
     phase: 'unsent'
   ): NearAccountCreationIntent {
     return Object.freeze({
-      version: 1,
+      version: 2,
       network: 'mainnet',
       walletId: scope.walletId,
       accountId: scope.accountId,
       kind: prepared.target.kind,
       nearAccountId: prepared.target.accountId,
-      publicKey: prepared.target.publicKey,
-      scheme: prepared.target.scheme,
+      keys: prepared.keys,
       implicitAddress: prepared.material.implicitAddress,
-      signer: copySigner(prepared.material.signer),
       phase,
       transactionHash: null,
       signerId: null,
@@ -564,6 +583,15 @@ export function createNearAccountCreationController(
     } catch {
       return 'unknown'
     }
+  }
+
+  async function observeKeys(
+    accountId: string,
+    keys: readonly { readonly publicKey: string }[]
+  ): Promise<NearAccountAccessObservation> {
+    const observations: NearAccountAccessObservation[] = []
+    for (const key of keys) observations.push(await observe(accountId, key.publicKey))
+    return combineObservations(observations)
   }
 
   async function transactionState(
@@ -628,8 +656,38 @@ function sameTarget(intent: NearAccountCreationIntent, target: NearAccountCreati
   return (
     intent.kind === target.kind &&
     intent.nearAccountId === target.accountId &&
-    intent.publicKey === target.publicKey
+    intent.keys.length === target.publicKeys.length &&
+    intent.keys.every((key, index) => key.publicKey === target.publicKeys[index]?.publicKey)
   )
+}
+
+function combineObservations(
+  observations: readonly NearAccountAccessObservation[]
+): NearAccountAccessObservation {
+  if (observations.length === 0 || observations.some(item => item === 'unknown')) return 'unknown'
+  if (observations.every(item => item === 'full-access')) return 'full-access'
+  if (observations.every(item => item === 'missing-account')) return 'missing-account'
+  // A missing account and an existing account cannot both be true.
+  if (observations.some(item => item === 'missing-account')) return 'unknown'
+  return 'present'
+}
+
+function alignCreationKeys(
+  material: NearAccountCreationKeyMaterial,
+  target: NearAccountCreationTarget
+): readonly NearAccountCreationIntentKey[] {
+  const keys = target.publicKeys.map(targetKey => {
+    const match = material.keys.find(
+      key => key.scheme === targetKey.scheme && key.publicKey === targetKey.publicKey
+    )
+    if (!match) throw new NearAccountCreationVaultError('unavailable')
+    return Object.freeze({
+      scheme: targetKey.scheme,
+      publicKey: targetKey.publicKey,
+      signer: copySigner(match.signer)
+    })
+  })
+  return Object.freeze(keys)
 }
 
 function diagnosticStage(
@@ -715,72 +773,112 @@ async function readCatalog(
   })
 }
 
+const LEGACY_INTENT_FIELDS = [
+  'version',
+  'network',
+  'walletId',
+  'accountId',
+  'kind',
+  'nearAccountId',
+  'publicKey',
+  'scheme',
+  'implicitAddress',
+  'signer',
+  'phase',
+  'transactionHash',
+  'signerId',
+  'startedAt',
+  'submittedAt'
+] as const
+
+const BATCH_INTENT_FIELDS = [
+  'version',
+  'network',
+  'walletId',
+  'accountId',
+  'kind',
+  'nearAccountId',
+  'keys',
+  'implicitAddress',
+  'phase',
+  'transactionHash',
+  'signerId',
+  'startedAt',
+  'submittedAt'
+] as const
+
 function parseIntent(value: unknown): NearAccountCreationIntent | null {
   if (!isRecord(value)) return null
-  const keys = [
-    'version',
-    'network',
-    'walletId',
-    'accountId',
-    'kind',
-    'nearAccountId',
-    'publicKey',
-    'scheme',
-    'implicitAddress',
-    'signer',
-    'phase',
-    'transactionHash',
-    'signerId',
-    'startedAt',
-    'submittedAt'
-  ]
-  if (
-    Object.keys(value).length !== keys.length ||
-    keys.some(key => !Object.prototype.hasOwnProperty.call(value, key))
-  ) {
+  if (value.version === 1 && exactIntentFields(value, LEGACY_INTENT_FIELDS)) {
+    return parseLegacyIntent(value)
+  }
+  if (value.version === 2 && exactIntentFields(value, BATCH_INTENT_FIELDS)) {
+    return parseBatchIntent(value)
+  }
+  return null
+}
+
+function parseLegacyIntent(value: Record<string, unknown>): NearAccountCreationIntent | null {
+  const envelope = parseIntentEnvelope(value)
+  if (!envelope) return null
+  const key = parseIntentKey(value, envelope.walletId, envelope.accountId, envelope.nearAccountId)
+  if (!key) return null
+  return Object.freeze({ version: 1, ...envelope, keys: Object.freeze([key]) })
+}
+
+function parseBatchIntent(value: Record<string, unknown>): NearAccountCreationIntent | null {
+  const envelope = parseIntentEnvelope(value)
+  if (!envelope || !Array.isArray(value.keys) || value.keys.length < 1 || value.keys.length > 2) {
     return null
   }
-  if (value.version !== 1 || value.network !== 'mainnet') return null
+  const keys: NearAccountCreationIntentKey[] = []
+  for (const item of value.keys) {
+    if (!isRecord(item) || !exactIntentFields(item, ['scheme', 'publicKey', 'signer'])) return null
+    const key = parseIntentKey(item, envelope.walletId, envelope.accountId, envelope.nearAccountId)
+    if (!key) return null
+    keys.push(key)
+  }
+  if (!acceptedBatchKeys(envelope.kind, keys)) return null
+  return Object.freeze({ version: 2, ...envelope, keys: Object.freeze(keys) })
+}
+
+function acceptedBatchKeys(
+  kind: NearAccountCreationKind,
+  keys: readonly NearAccountCreationIntentKey[]
+): boolean {
+  if (kind === 'implicit') return keys.length === 1 && keys[0]?.scheme === 'ed25519'
+  if (keys.length === 1) return keys[0]?.scheme === 'ed25519'
+  return keys[0]?.scheme === 'ed25519' && keys[1]?.scheme === 'ml-dsa-65'
+}
+
+function parseIntentEnvelope(
+  value: Record<string, unknown>
+): Omit<NearAccountCreationIntent, 'version' | 'keys'> | null {
+  if (value.network !== 'mainnet') return null
   if (value.kind !== 'named' && value.kind !== 'implicit') return null
-  if (value.phase !== 'unsent' && value.phase !== 'submitted' && value.phase !== 'rejected')
+  if (value.phase !== 'unsent' && value.phase !== 'submitted' && value.phase !== 'rejected') {
     return null
+  }
   if (typeof value.walletId !== 'string' || typeof value.accountId !== 'string') return null
-  if (typeof value.nearAccountId !== 'string' || typeof value.publicKey !== 'string') return null
-  if (value.scheme !== 'ed25519' && value.scheme !== 'ml-dsa-65') return null
+  if (typeof value.nearAccountId !== 'string') return null
   try {
-    const key = parseNearAnyPublicKey(value.publicKey)
-    if (key.scheme !== value.scheme) return null
-    const parsed = parseNearAccessKeyRecord({
-      walletId: value.walletId,
-      accountId: value.accountId,
-      chainId: 'near:mainnet',
-      nearAccountId: value.nearAccountId,
-      scheme: value.scheme,
-      publicKey: value.publicKey,
-      ...(key.scheme === 'ml-dsa-65' ? { publicKeyHash: key.publicKeyHash } : {}),
-      signer: value.signer,
-      addedAt: 1
-    })
-    if (parsed.signer.kind !== 'account' && parsed.signer.kind !== 'wallet-seed') return null
+    const nearAccountId = parseNearAccountId(value.nearAccountId, 'NEAR account ID')
     const implicitAddress = parseStoredImplicitAddress(value.implicitAddress)
     const transactionHash = parseNullableHash(value.transactionHash)
     const signerId = parseNullableAccount(value.signerId)
     const startedAt = parseTime(value.startedAt)
     const submittedAt = value.submittedAt === null ? null : parseTime(value.submittedAt)
     const submitted = value.phase === 'submitted'
-    if (submitted !== (transactionHash !== null && signerId !== null && submittedAt !== null))
+    if (submitted !== (transactionHash !== null && signerId !== null && submittedAt !== null)) {
       return null
+    }
     return Object.freeze({
-      version: 1,
       network: 'mainnet',
-      walletId: parsed.walletId,
-      accountId: parsed.accountId,
+      walletId: value.walletId,
+      accountId: value.accountId,
       kind: value.kind,
-      nearAccountId: parsed.nearAccountId,
-      publicKey: parsed.publicKey,
-      scheme: parsed.scheme,
+      nearAccountId,
       implicitAddress,
-      signer: copySigner(parsed.signer),
       phase: value.phase,
       transactionHash,
       signerId,
@@ -790,6 +888,44 @@ function parseIntent(value: unknown): NearAccountCreationIntent | null {
   } catch {
     return null
   }
+}
+
+function parseIntentKey(
+  value: Record<string, unknown>,
+  walletId: string,
+  accountId: string,
+  nearAccountId: string
+): NearAccountCreationIntentKey | null {
+  if (typeof value.publicKey !== 'string') return null
+  if (value.scheme !== 'ed25519' && value.scheme !== 'ml-dsa-65') return null
+  try {
+    const key = parseNearAnyPublicKey(value.publicKey)
+    if (key.scheme !== value.scheme) return null
+    const parsed = parseNearAccessKeyRecord({
+      walletId,
+      accountId,
+      chainId: 'near:mainnet',
+      nearAccountId,
+      scheme: value.scheme,
+      publicKey: value.publicKey,
+      ...(key.scheme === 'ml-dsa-65' ? { publicKeyHash: key.publicKeyHash } : {}),
+      signer: value.signer,
+      addedAt: 1
+    })
+    if (parsed.signer.kind !== 'account' && parsed.signer.kind !== 'wallet-seed') return null
+    return Object.freeze({
+      scheme: parsed.scheme,
+      publicKey: parsed.publicKey,
+      signer: copySigner(parsed.signer)
+    })
+  } catch {
+    return null
+  }
+}
+
+function exactIntentFields(value: Record<string, unknown>, keys: readonly string[]): boolean {
+  const actual = Object.keys(value)
+  return actual.length === keys.length && keys.every(key => actual.includes(key))
 }
 
 function parseStoredImplicitAddress(value: unknown): string | null {

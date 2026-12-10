@@ -14,6 +14,7 @@ import {
 } from '../../../../src/core/chains/near/access-keys/index.ts'
 import {
   NEAR_ACCOUNT_CREATE_TIMEOUT_MS,
+  NearAccountCreateInvalidResponseError,
   NearAccountCreateResponseError,
   NearAccountCreationRequestError,
   submitNearAccountCreation,
@@ -49,11 +50,12 @@ const SIGNER_ID = 'jakitest.near'
 const SCOPE = { walletId: 'wallet-1', accountId: 'account-1' }
 const LIVE_HOSTS = ['apinoir.refburrow.top', 'api.zknoir.com']
 
+const OTHER_PUBLIC_KEY = `ed25519:${encodeNearBase58(new Uint8Array(32).fill(9))}`
 const successBody = {
   code: 0,
   data: {
     account_id: 'alice.near',
-    public_key: PUBLIC_KEY,
+    new_public_keys: [PUBLIC_KEY],
     tx_hash: TRANSACTION_HASH,
     signer_id: SIGNER_ID
   }
@@ -69,11 +71,25 @@ function ed25519Material(
 ): NearAccountCreationKeyMaterial {
   return {
     accountIndex: 0,
-    scheme: 'ed25519',
-    publicKey: PUBLIC_KEY,
     implicitAddress: IMPLICIT,
     privateExecutionAddress,
-    signer: { kind: 'account' }
+    keys: [{ scheme: 'ed25519', publicKey: PUBLIC_KEY, signer: { kind: 'account' } }]
+  }
+}
+
+function bothKeysMaterial(accountIndex = 0): NearAccountCreationKeyMaterial {
+  return {
+    accountIndex,
+    implicitAddress: IMPLICIT,
+    privateExecutionAddress: null,
+    keys: [
+      { scheme: 'ed25519', publicKey: PUBLIC_KEY, signer: { kind: 'account' } },
+      {
+        scheme: 'ml-dsa-65',
+        publicKey: ML_DSA_PUBLIC_KEY,
+        signer: { kind: 'wallet-seed', accountIndex }
+      }
+    ]
   }
 }
 
@@ -150,7 +166,7 @@ describe('NEAR account creation client', () => {
       {
         kind: 'named',
         accountId: 'alice.near',
-        publicKey: PUBLIC_KEY,
+        publicKeys: [PUBLIC_KEY],
         privateExecutionAddress: PEA,
         url: TEST_URL
       },
@@ -171,7 +187,7 @@ describe('NEAR account creation client', () => {
     const implicit = await submitNearAccountCreation({
       kind: 'implicit',
       accountId: IMPLICIT,
-      publicKey: PUBLIC_KEY,
+      publicKeys: [PUBLIC_KEY],
       privateExecutionAddress: PEA,
       url: TEST_URL,
       fetchImpl: async (url, init) => {
@@ -184,8 +200,11 @@ describe('NEAR account creation client', () => {
     assert.equal(implicit.accountId, IMPLICIT)
     assert.equal(calls[0].timeoutMs, NEAR_ACCOUNT_CREATE_TIMEOUT_MS)
     assert.equal(calls[0].timeoutMs, 60_000)
-    assert.deepEqual(calls[0].body, { new_account_id: 'alice.near', new_public_key: PUBLIC_KEY })
-    assert.deepEqual(calls[1].body, { new_account_id: IMPLICIT, new_public_key: PUBLIC_KEY })
+    assert.deepEqual(calls[0].body, {
+      new_account_id: 'alice.near',
+      new_public_keys: [PUBLIC_KEY]
+    })
+    assert.deepEqual(calls[1].body, { new_account_id: IMPLICIT, new_public_keys: [PUBLIC_KEY] })
     assert.equal(
       calls.every(call => call.url === TEST_URL),
       true
@@ -202,7 +221,7 @@ describe('NEAR account creation client', () => {
         input: {
           kind: 'implicit',
           accountId: PEA,
-          publicKey: PUBLIC_KEY,
+          publicKeys: [PUBLIC_KEY],
           privateExecutionAddress: PEA
         }
       },
@@ -211,7 +230,7 @@ describe('NEAR account creation client', () => {
         input: {
           kind: 'named',
           accountId: EVM_ADDRESS,
-          publicKey: PUBLIC_KEY,
+          publicKeys: [PUBLIC_KEY],
           privateExecutionAddress: null
         }
       },
@@ -220,7 +239,7 @@ describe('NEAR account creation client', () => {
         input: {
           kind: 'implicit',
           accountId: IMPLICIT,
-          publicKey: ML_DSA_PUBLIC_KEY,
+          publicKeys: [ML_DSA_PUBLIC_KEY],
           privateExecutionAddress: null
         }
       },
@@ -229,7 +248,7 @@ describe('NEAR account creation client', () => {
         input: {
           kind: 'implicit',
           accountId: PEA,
-          publicKey: PUBLIC_KEY,
+          publicKeys: [PUBLIC_KEY],
           privateExecutionAddress: null
         }
       },
@@ -238,7 +257,16 @@ describe('NEAR account creation client', () => {
         input: {
           kind: 'named',
           accountId: IMPLICIT,
-          publicKey: PUBLIC_KEY,
+          publicKeys: [PUBLIC_KEY],
+          privateExecutionAddress: null
+        }
+      },
+      {
+        reason: 'named-account',
+        input: {
+          kind: 'named',
+          accountId: 'alice.near',
+          publicKeys: [ML_DSA_PUBLIC_KEY],
           privateExecutionAddress: null
         }
       }
@@ -263,6 +291,83 @@ describe('NEAR account creation client', () => {
     }
   })
 
+  it('accepts both echoed keys in either order', async () => {
+    let body: unknown
+    const created = await submitNearAccountCreation({
+      kind: 'named',
+      accountId: 'alice.near',
+      publicKeys: [ML_DSA_PUBLIC_KEY, PUBLIC_KEY],
+      privateExecutionAddress: null,
+      url: TEST_URL,
+      fetchImpl: async (url, init) => {
+        assertNotLive(String(url))
+        body = JSON.parse(String(init?.body))
+        return successResponse({
+          code: 0,
+          data: {
+            account_id: 'alice.near',
+            new_public_keys: [ML_DSA_PUBLIC_KEY, PUBLIC_KEY],
+            tx_hash: TRANSACTION_HASH,
+            signer_id: SIGNER_ID
+          }
+        })
+      }
+    })
+    assert.equal(created.publicKey, PUBLIC_KEY)
+    assert.equal(created.transactionHash, TRANSACTION_HASH)
+    assert.equal(created.signerId, SIGNER_ID)
+    assert.deepEqual(body, {
+      new_account_id: 'alice.near',
+      new_public_keys: [PUBLIC_KEY, ML_DSA_PUBLIC_KEY]
+    })
+  })
+
+  it('rejects an echoed key set that does not match the submission', async () => {
+    const cases: ReadonlyArray<{
+      submitted: readonly string[]
+      data: Record<string, unknown>
+    }> = [
+      {
+        submitted: [PUBLIC_KEY, ML_DSA_PUBLIC_KEY],
+        data: { ...successBody.data, new_public_keys: [PUBLIC_KEY] }
+      },
+      {
+        submitted: [PUBLIC_KEY],
+        data: { ...successBody.data, new_public_keys: [PUBLIC_KEY, ML_DSA_PUBLIC_KEY] }
+      },
+      {
+        submitted: [PUBLIC_KEY],
+        data: { ...successBody.data, new_public_keys: [OTHER_PUBLIC_KEY] }
+      },
+      {
+        submitted: [PUBLIC_KEY],
+        data: {
+          account_id: 'alice.near',
+          public_key: PUBLIC_KEY,
+          tx_hash: TRANSACTION_HASH,
+          signer_id: SIGNER_ID
+        }
+      }
+    ]
+    for (const testCase of cases) {
+      await assert.rejects(
+        () =>
+          submitNearAccountCreation({
+            kind: 'named',
+            accountId: 'alice.near',
+            publicKeys: testCase.submitted,
+            privateExecutionAddress: null,
+            url: TEST_URL,
+            fetchImpl: async url => {
+              assertNotLive(String(url))
+              return successResponse({ code: 0, data: testCase.data })
+            }
+          }),
+        (error: unknown) => error instanceof NearAccountCreateInvalidResponseError
+      )
+    }
+  })
+
   it('hides the server message when the create endpoint rejects the account', async () => {
     const serverMessage = 'invalid name alice.near'
     await assert.rejects(
@@ -270,7 +375,7 @@ describe('NEAR account creation client', () => {
         submitNearAccountCreation({
           kind: 'named',
           accountId: 'alice.near',
-          publicKey: PUBLIC_KEY,
+          publicKeys: [PUBLIC_KEY],
           privateExecutionAddress: null,
           url: TEST_URL,
           fetchImpl: async url => {
@@ -460,7 +565,7 @@ describe('NEAR account creation orchestration', () => {
     assert.equal(harness.fetchCalls.length, 1)
     assert.deepEqual(harness.fetchCalls[0].body, {
       new_account_id: 'alice.near',
-      new_public_key: PUBLIC_KEY
+      new_public_keys: [PUBLIC_KEY]
     })
     assert.deepEqual(harness.sleeps, [NEAR_ACCOUNT_CREATION_POLL_INTERVAL_MS])
     const serialized = JSON.stringify(storedIntent)
@@ -468,6 +573,130 @@ describe('NEAR account creation orchestration', () => {
     assert.equal(serialized.includes('mnemonic'), false)
     assert.equal(serialized.includes('privateKey'), false)
     assert.equal(serialized.includes('seed'), false)
+  })
+
+  it('returns created when status commits during confirmation', async () => {
+    let ready = false
+    const harness = createHarness({
+      view: async () => (ready ? 'full-access' : 'missing-account'),
+      async onSleep() {
+        ready = true
+        const status = await harness.controller.status(SCOPE)
+        assert.deepEqual(status, { status: 'created', accountId: 'alice.near' })
+      }
+    })
+    const result = await harness.controller.create({ ...SCOPE, nearAccountId: 'alice.near' })
+    assert.deepEqual(result, { status: 'created', accountId: 'alice.near' })
+    assert.equal(harness.fetchCalls.length, 1)
+  })
+
+  it('posts both keys once and commits only when every key is full access', async () => {
+    let views = 0
+    const harness = createHarness({
+      material: bothKeysMaterial(),
+      view: async () => {
+        views += 1
+        if (views <= 2) return 'missing-account'
+        if (views === 3) return 'full-access'
+        if (views === 4) return 'present'
+        return 'full-access'
+      }
+    })
+    const result = await harness.controller.create({ ...SCOPE, nearAccountId: 'alice.near' })
+    assert.deepEqual(result, { status: 'created', accountId: 'alice.near' })
+    assert.equal(harness.fetchCalls.length, 1)
+    assert.deepEqual(harness.fetchCalls[0]?.body, {
+      new_account_id: 'alice.near',
+      new_public_keys: [PUBLIC_KEY, ML_DSA_PUBLIC_KEY]
+    })
+    assert.deepEqual(harness.sleeps, [NEAR_ACCOUNT_CREATION_POLL_INTERVAL_MS])
+    const saved = accessRecords(harness.access).filter(
+      record => record.nearAccountId === 'alice.near'
+    )
+    assert.deepEqual(
+      saved.map(record => record.publicKey),
+      [PUBLIC_KEY, ML_DSA_PUBLIC_KEY]
+    )
+    assert.equal(accessCatalog(harness.access).primaries[0]?.publicKey, ML_DSA_PUBLIC_KEY)
+  })
+
+  it('does not POST when the account exists but only one submitted key is full access', async () => {
+    const harness = createHarness({
+      material: bothKeysMaterial(),
+      view: async publicKey => (publicKey === PUBLIC_KEY ? 'full-access' : 'present')
+    })
+    const result = await harness.controller.create({ ...SCOPE, nearAccountId: 'alice.near' })
+    assert.deepEqual(result, { status: 'taken' })
+    assert.equal(harness.fetchCalls.length, 0)
+  })
+
+  it('confirms a stored single-key intent without posting the second key', async () => {
+    const harness = createHarness({
+      material: bothKeysMaterial(),
+      view: async () => 'full-access'
+    })
+    await harness.records.set(NEAR_ACCOUNT_CREATION_INTENT_STORAGE_KEY, {
+      version: 1,
+      intents: [
+        {
+          version: 1,
+          network: 'mainnet',
+          walletId: SCOPE.walletId,
+          accountId: SCOPE.accountId,
+          kind: 'named',
+          nearAccountId: 'alice.near',
+          publicKey: PUBLIC_KEY,
+          scheme: 'ed25519',
+          implicitAddress: IMPLICIT,
+          signer: { kind: 'account' },
+          phase: 'submitted',
+          transactionHash: TRANSACTION_HASH,
+          signerId: SIGNER_ID,
+          startedAt: 1_700_000_000_000,
+          submittedAt: 1_700_000_000_000
+        }
+      ]
+    })
+    const result = await harness.controller.status(SCOPE)
+    assert.deepEqual(result, { status: 'created', accountId: 'alice.near' })
+    assert.equal(harness.fetchCalls.length, 0)
+    const saved = accessRecords(harness.access)
+    assert.deepEqual(
+      saved.map(record => record.publicKey),
+      [PUBLIC_KEY]
+    )
+  })
+
+  it('does not replace a submitted single-key create with both keys', async () => {
+    const harness = createHarness({
+      material: bothKeysMaterial(),
+      view: async () => 'missing-account'
+    })
+    await harness.records.set(NEAR_ACCOUNT_CREATION_INTENT_STORAGE_KEY, {
+      version: 1,
+      intents: [
+        {
+          version: 1,
+          network: 'mainnet',
+          walletId: SCOPE.walletId,
+          accountId: SCOPE.accountId,
+          kind: 'named',
+          nearAccountId: 'alice.near',
+          publicKey: ML_DSA_PUBLIC_KEY,
+          scheme: 'ml-dsa-65',
+          implicitAddress: IMPLICIT,
+          signer: { kind: 'wallet-seed', accountIndex: 0 },
+          phase: 'submitted',
+          transactionHash: TRANSACTION_HASH,
+          signerId: SIGNER_ID,
+          startedAt: 1_700_000_000_000,
+          submittedAt: 1_700_000_000_000
+        }
+      ]
+    })
+    const result = await harness.controller.create({ ...SCOPE, nearAccountId: 'alice.near' })
+    assert.deepEqual(result, { status: 'unsupported' })
+    assert.equal(harness.fetchCalls.length, 0)
   })
 
   it('stops polling when the create transaction fails', async () => {
@@ -487,11 +716,15 @@ describe('NEAR account creation orchestration', () => {
     const mlDsa = createHarness({
       material: {
         accountIndex: 0,
-        scheme: 'ml-dsa-65',
-        publicKey: ML_DSA_PUBLIC_KEY,
         implicitAddress: IMPLICIT,
         privateExecutionAddress: null,
-        signer: { kind: 'wallet-seed', accountIndex: 0 }
+        keys: [
+          {
+            scheme: 'ml-dsa-65',
+            publicKey: ML_DSA_PUBLIC_KEY,
+            signer: { kind: 'wallet-seed', accountIndex: 0 }
+          }
+        ]
       }
     })
     const pea = createHarness({ material: ed25519Material(IMPLICIT) })
@@ -630,11 +863,17 @@ describe('NEAR account creation messages and key selection', () => {
       records,
       privateExecutionAddress: PEA
     })
-    assert.equal(named.publicKey, ML_DSA_PUBLIC_KEY)
-    assert.equal(named.scheme, 'ml-dsa-65')
+    assert.deepEqual(
+      named.keys.map(key => key.scheme),
+      ['ed25519', 'ml-dsa-65']
+    )
+    assert.equal(named.keys[0]?.publicKey, PUBLIC_KEY)
+    assert.equal(named.keys[1]?.publicKey, ML_DSA_PUBLIC_KEY)
+    assert.deepEqual(named.keys[1]?.signer, { kind: 'wallet-seed', accountIndex: 0 })
     assert.equal(named.accountIndex, 0)
-    assert.equal(implicit.publicKey, PUBLIC_KEY)
-    assert.equal(implicit.scheme, 'ed25519')
+    assert.deepEqual(implicit.keys, [
+      { scheme: 'ed25519', publicKey: PUBLIC_KEY, signer: { kind: 'account' } }
+    ])
     assert.equal(implicit.privateExecutionAddress, PEA)
 
     const later = selectNearAccountCreationKey({
@@ -648,8 +887,11 @@ describe('NEAR account creation messages and key selection', () => {
       privateExecutionAddress: null
     })
     assert.equal(later.accountIndex, 2)
-    assert.equal(later.scheme, 'ml-dsa-65')
-    assert.deepEqual(later.signer, { kind: 'wallet-seed', accountIndex: 2 })
+    assert.deepEqual(
+      later.keys.map(key => key.scheme),
+      ['ed25519', 'ml-dsa-65']
+    )
+    assert.deepEqual(later.keys[1]?.signer, { kind: 'wallet-seed', accountIndex: 2 })
     const ed25519Later = selectNearAccountCreationKey({
       snapshot: {
         ...snapshot,
@@ -660,7 +902,10 @@ describe('NEAR account creation messages and key selection', () => {
       records: [],
       privateExecutionAddress: null
     })
-    assert.equal(ed25519Later.scheme, 'ed25519')
+    assert.deepEqual(
+      ed25519Later.keys.map(key => key.scheme),
+      ['ed25519']
+    )
     assert.equal(ed25519Later.accountIndex, 2)
     assert.throws(
       () =>
@@ -681,32 +926,22 @@ describe('NEAR account creation messages and key selection', () => {
   it('creates a named account at a later index and keeps implicit creation on index 0', async () => {
     let views = 0
     const named = createHarness({
-      material: {
-        accountIndex: 2,
-        scheme: 'ml-dsa-65',
-        publicKey: ML_DSA_PUBLIC_KEY,
-        implicitAddress: IMPLICIT,
-        privateExecutionAddress: null,
-        signer: { kind: 'wallet-seed', accountIndex: 2 }
-      },
+      material: bothKeysMaterial(2),
       view: async () => {
         views += 1
-        return views < 2 ? 'missing-account' : 'full-access'
+        return views <= 2 ? 'missing-account' : 'full-access'
       }
     })
     const created = await named.controller.create({ ...SCOPE, nearAccountId: 'alice.near' })
     assert.deepEqual(created, { status: 'created', accountId: 'alice.near' })
     assert.equal(named.fetchCalls.length, 1)
+    assert.deepEqual(named.fetchCalls[0]?.body, {
+      new_account_id: 'alice.near',
+      new_public_keys: [PUBLIC_KEY, ML_DSA_PUBLIC_KEY]
+    })
     assert.equal(JSON.stringify(named.access.snapshot()).includes('"accountIndex":2'), true)
     const implicit = createHarness({
-      material: {
-        accountIndex: 2,
-        scheme: 'ed25519',
-        publicKey: PUBLIC_KEY,
-        implicitAddress: IMPLICIT,
-        privateExecutionAddress: null,
-        signer: { kind: 'account' }
-      }
+      material: { ...ed25519Material(), accountIndex: 2 }
     })
     const refused = await implicit.controller.startImplicit(SCOPE)
     assert.deepEqual(refused, { status: 'unsupported' })
@@ -744,7 +979,7 @@ function pins(storage: { snapshot(): Record<string, unknown> }) {
 }
 
 function createHarness(input: {
-  view?: () => Promise<NearAccountAccessObservation>
+  view?: (publicKey: string) => Promise<NearAccountAccessObservation>
   transactionStatus?: NearAccountCreationChain['transactionStatus']
   material?: NearAccountCreationKeyMaterial
   network?: string
@@ -773,7 +1008,8 @@ function createHarness(input: {
       return input.material ?? ed25519Material()
     },
     chain: {
-      viewAccessKey: async () => input.view?.() ?? 'missing-account',
+      viewAccessKey: async (_accountId, publicKey) =>
+        input.view?.(publicKey) ?? Promise.resolve('missing-account'),
       transactionStatus: input.transactionStatus ?? (async () => 'confirming')
     },
     submit: request =>
@@ -787,7 +1023,7 @@ function createHarness(input: {
             code: 0,
             data: {
               account_id: request.accountId,
-              public_key: request.publicKey,
+              new_public_keys: request.publicKeys,
               tx_hash: TRANSACTION_HASH,
               signer_id: SIGNER_ID
             }

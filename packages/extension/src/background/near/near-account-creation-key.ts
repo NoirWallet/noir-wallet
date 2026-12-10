@@ -1,5 +1,6 @@
 import type { Account, Address, ChainAccount } from '@/core/accounts/domain'
 import { nearPublicKeyFromImplicitAccountId } from '@/core/chains/near/identifiers'
+import { parseNearAnyPublicKey } from '@/core/chains/near/keys/public-key'
 import type { KeyDomain } from '@/core/keyring/domain'
 import type { NearAccessKeyRecord, NearAccessKeySigner } from '@/core/chains/near/access-keys'
 import type { NearAccountCreationKind } from '@/infrastructure/chains/near/account-creation'
@@ -16,13 +17,17 @@ export class NearAccountCreationVaultError extends Error {
   }
 }
 
-export interface NearAccountCreationKeyMaterial {
-  readonly accountIndex: number
+export interface NearAccountCreationKey {
   readonly scheme: 'ed25519' | 'ml-dsa-65'
   readonly publicKey: string
+  readonly signer: NearAccessKeySigner
+}
+
+export interface NearAccountCreationKeyMaterial {
+  readonly accountIndex: number
+  readonly keys: readonly NearAccountCreationKey[]
   readonly implicitAddress: string
   readonly privateExecutionAddress: string | null
-  readonly signer: NearAccessKeySigner
 }
 
 export interface NearAccountCreationSnapshot {
@@ -85,20 +90,25 @@ export function selectNearAccountCreationKey(input: {
       record.accountId === input.accountId &&
       record.chainId === NEAR_MAINNET_CHAIN_ID
   )
+  const ed25519Key = Object.freeze({
+    scheme: 'ed25519' as const,
+    publicKey: ed25519PublicKey,
+    signer: Object.freeze({ kind: 'account' as const })
+  })
   if (input.kind === 'implicit') {
     return Object.freeze({
       accountIndex: account.accountIndex,
-      scheme: 'ed25519',
-      publicKey: ed25519PublicKey,
+      keys: Object.freeze([ed25519Key]),
       implicitAddress: implicit.value,
-      privateExecutionAddress: input.privateExecutionAddress,
-      signer: Object.freeze({ kind: 'account' })
+      privateExecutionAddress: input.privateExecutionAddress
     })
   }
   const mlDsaRecords = scopedRecords.filter(record => record.scheme === 'ml-dsa-65')
   if (mlDsaRecords.length > 1) throw new NearAccountCreationVaultError('unavailable')
+  const keys: NearAccountCreationKey[] = [ed25519Key]
   if (mlDsaRecords.length === 1) {
     const record = mlDsaRecords[0]
+    if (!record) throw new NearAccountCreationVaultError('unavailable')
     if (record.signer.kind !== 'account' && record.signer.kind !== 'wallet-seed') {
       throw new NearAccountCreationVaultError('unsupported')
     }
@@ -108,22 +118,27 @@ export function selectNearAccountCreationKey(input: {
     ) {
       throw new NearAccountCreationVaultError('unavailable')
     }
-    return Object.freeze({
-      accountIndex: account.accountIndex,
-      scheme: 'ml-dsa-65',
-      publicKey: record.publicKey,
-      implicitAddress: implicit.value,
-      privateExecutionAddress: input.privateExecutionAddress,
-      signer: copySigner(record.signer)
-    })
+    let publicKey: string
+    try {
+      const parsed = parseNearAnyPublicKey(record.publicKey)
+      if (parsed.scheme !== 'ml-dsa-65') throw new Error('NEAR ML-DSA public key is invalid')
+      publicKey = parsed.publicKey
+    } catch {
+      throw new NearAccountCreationVaultError('unavailable')
+    }
+    keys.push(
+      Object.freeze({
+        scheme: 'ml-dsa-65',
+        publicKey,
+        signer: copySigner(record.signer)
+      })
+    )
   }
   return Object.freeze({
     accountIndex: account.accountIndex,
-    scheme: 'ed25519',
-    publicKey: ed25519PublicKey,
+    keys: Object.freeze(keys),
     implicitAddress: implicit.value,
-    privateExecutionAddress: input.privateExecutionAddress,
-    signer: Object.freeze({ kind: 'account' })
+    privateExecutionAddress: input.privateExecutionAddress
   })
 }
 
