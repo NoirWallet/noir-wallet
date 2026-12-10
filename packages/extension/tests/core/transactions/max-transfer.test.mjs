@@ -369,7 +369,7 @@ describe('dynamic maximum transfer regressions', () => {
 
   it('clears a pending wallet Max and quote when the active Account or chain scope changes', () => {
     const swap = readSource('src/popup/pages/swap/Swap.tsx')
-    const background = readSource('src/background/index.ts')
+    const zcashAccountOperations = readSource('src/background/wallet/zcash-account-operations.ts')
     const popupContextSync = readSource('src/popup/hooks/usePersistedExtensionContextSync.ts')
     const resultPage = readSource('src/popup/pages/transactions/TransactionOutcome.tsx')
 
@@ -390,14 +390,14 @@ describe('dynamic maximum transfer regressions', () => {
       /if \(!data && !leavingResultRef\.current\)[\s\S]*?navigate\('\/', \{ replace: true \}\)[\s\S]*?\[data, navigate\]/
     )
     assert.match(
-      background,
+      zcashAccountOperations,
       /assertActiveBackgroundAccountScope\(walletId, accountId, accountKey\)/
     )
   })
 
   it('exposes the parameterized estimate to authorized dApps and the SDK', () => {
     const runtimeMessageSecurity = readSource('src/lib/runtime-message-security.ts')
-    const handler = readSource('src/background/dapp-handler.ts')
+    const handler = readSource('src/background/dapp/dapp-handler.ts')
     const sdkApi = readSource('../sdk/src/chains/zcash/api.ts')
     const sdkTypes = readSource('../sdk/src/chains/zcash/types.ts')
     const sdkExample = readSource('../sdk/example/src/App.tsx')
@@ -413,7 +413,8 @@ describe('dynamic maximum transfer regressions', () => {
 
   it('routes optional dApp funding sources through the existing RPCs', () => {
     const contentScript = readSource('src/content-script/index.ts')
-    const handler = readSource('src/background/dapp-handler.ts')
+    const handler = readSource('src/background/dapp/dapp-handler.ts')
+    const approvalWindow = readSource('src/background/approvals/approval-window.ts')
     const worker = readSource('src/core/worker/zcash.worker.ts')
     const approval = readSource('src/popup/pages/dapp/Approval.tsx')
     const sdkApi = readSource('../sdk/src/chains/zcash/api.ts')
@@ -432,7 +433,7 @@ describe('dynamic maximum transfer regressions', () => {
     assert.match(approval, /Spending transparent funds reveals and may link/)
     assert.match(approval, /feeQuoteId: feeEstimate\.feeQuote\.id/)
     assert.match(approval, /feeZats: feeEstimate\.feeZats/)
-    assert.match(handler, /feeZats: extras\?\.feeZats/)
+    assert.match(approvalWindow, /feeZats: extras\?\.feeZats/)
     assert.match(sdkTypes, /export type FundingSource = 'shielded' \| 'transparent'/)
     assert.match(sdkTypes, /fundingSource\?: FundingSource/)
     assert.match(sdkApi, /method: 'zcash_getMaxTransfer'/)
@@ -442,8 +443,8 @@ describe('dynamic maximum transfer regressions', () => {
   })
 
   it('repairs incomplete spendability metadata once instead of returning a false Max', () => {
-    const backgroundZcashWalletRuntime = readSource('src/background/zcash-wallet-runtime.ts')
-    const handler = readSource('src/background/dapp-handler.ts')
+    const backgroundZcashWalletRuntime = readSource('src/background/wallet/zcash-wallet-runtime.ts')
+    const handler = readSource('src/background/dapp/dapp-handler.ts')
 
     assert.match(backgroundZcashWalletRuntime, /WALLET_SPENDABILITY_INCONSISTENT/)
     assert.match(backgroundZcashWalletRuntime, /spendabilityRecoveryAttemptedWalletIds/)

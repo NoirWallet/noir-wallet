@@ -1,8 +1,8 @@
 import type { EvmNetworkConfig } from '@/config/networks'
-import type { RheaSwapToken } from '@/core/services/rhea-swap/rhea-swap-model'
+import type { RheaSwapToken } from '@/core/transactions/rhea-swap/rhea-swap-model'
 import type { Network } from '@/types'
 import type { IntentsManagedAsset, NearIntentsToken } from '../types'
-import { isDeprecatedIntentsToken } from './deprecated'
+import { isDeprecatedIntentsToken } from '@/config/intents-asset-policy'
 import { resolveIntentsEvmAssets } from './evm'
 import { createIntentsWalletAssetCatalog, resolveIntentsWalletAsset } from './wallet'
 

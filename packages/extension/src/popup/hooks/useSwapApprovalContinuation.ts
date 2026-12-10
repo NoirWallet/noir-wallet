@@ -1,9 +1,9 @@
 import { useEffect, useRef, type RefObject } from 'react'
-import type { SwapApprovalContinuation } from '@/background/swap-approval-continuation'
+import type { SwapApprovalContinuation } from '@/background/approvals/swap-approval-continuation'
 import { parseAccountId } from '@/core/accounts/domain'
 import { parseKeyDomainId } from '@/core/keyring/domain'
-import type { RheaSwapQuoteView } from '@/core/services/rhea-swap'
-import { isRheaSwapQuoteFresh } from '@/core/services/rhea-swap/rhea-swap-quote-validity'
+import type { RheaSwapQuoteView } from '@/core/transactions/rhea-swap'
+import { isRheaSwapQuoteFresh } from '@/core/transactions/rhea-swap/rhea-swap-quote-validity'
 import type { TransactionGraph } from '@/core/transactions/domain'
 import { IndexedDbTransactionRepository } from '@/infrastructure/persistence/repositories'
 import {

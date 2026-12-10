@@ -3,7 +3,7 @@ import { it } from 'node:test'
 import { secp256k1 } from '@noble/curves/secp256k1'
 import { encodeFunctionData, keccak256, parseAbi, parseTransaction } from 'viem'
 import { privateKeyToAccount } from 'viem/accounts'
-import { BackgroundEvmTransferController } from '../../../src/background/evm-transfer-controller.ts'
+import { BackgroundEvmTransferController } from '../../../src/background/transactions/transfer/evm-transfer-controller.ts'
 import {
   createAssetRegistry,
   createEvmBitcoinChainRegistry,
@@ -16,7 +16,7 @@ import {
 } from '../../../src/infrastructure/chains/evm/index.ts'
 import { parseEvmAccountBinding } from '../../../src/infrastructure/chains/evm/evm-account.ts'
 import { loadLedgerSigningView } from '../../../src/popup/services/ledger-signing-view.ts'
-import { saveSwapApprovalContinuation } from '../../../src/background/swap-approval-continuation.ts'
+import { saveSwapApprovalContinuation } from '../../../src/background/approvals/swap-approval-continuation.ts'
 import { HardwareEvmSigningContextResolver } from '../../../src/infrastructure/keyring/hardware-evm-signing-context.ts'
 import { LedgerHardwareProvisioningCoordinator } from '../../../src/infrastructure/keyring/ledger-hardware-provisioning-coordinator.ts'
 import {

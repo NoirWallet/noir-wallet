@@ -10,7 +10,7 @@ const require = createRequire(import.meta.url)
 const typescript = require('typescript')
 
 const { outputText } = typescript.transpileModule(
-  readFileSync(new URL('../../../src/background/sync-scheduler.ts', import.meta.url), 'utf8'),
+  readFileSync(new URL('../../../src/background/wallet/sync-scheduler.ts', import.meta.url), 'utf8'),
   {
     compilerOptions: {
       module: typescript.ModuleKind.CommonJS,
@@ -79,7 +79,7 @@ function createSchedulerHarness({ storedSyncState } = {}) {
         })
       }
     },
-    './credential-session': { credentialSession: { hasUnlockSession: async () => hasSession } }
+    './credentials/credential-session': { credentialSession: { hasUnlockSession: async () => hasSession } }
   }
   globalThis.chrome = {
     alarms: { create: () => {}, clear: () => {} },
@@ -390,10 +390,10 @@ function createPauseScheduler(overrides = {}) {
       }
     },
     '@/core/wallet/account-network-selection': { isAccountNetworkEnabled },
-    './credential-session': {
+    './credentials/credential-session': {
       credentialSession: { hasUnlockSession: overrides.hasUnlockSession ?? (async () => true) }
     },
-    '../core/wallet/pending-zcash-tx': {
+    '../../core/wallet/pending-zcash-tx': {
       hasPendingZcashTxForWallet: overrides.hasPendingZcashTxForWallet ?? (async () => false)
     },
     '@/core/zcash/wallet-core': { isRetryableWalletRpcError: () => false },

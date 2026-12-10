@@ -8,6 +8,8 @@ import {
   getZcashChainId
 } from '../../../../src/core/chains/registry/index.ts'
 import { readZcashPortfolioSource } from '../../../../src/infrastructure/chains/zcash/index.ts'
+import { resolveZcashBalanceRead } from '../../../../src/core/chains/zcash/balance.ts'
+import { zeroZcashBalance } from '../../../../src/core/wallet/balance-summary.ts'
 
 const chainId = getZcashChainId('mainnet')
 const chains = createInitialProductChainRegistry('mainnet')
@@ -94,9 +96,14 @@ test.describe('Zcash Portfolio source', () => {
   })
 
   test('does not turn an unknown ZEC balance into a confirmed zero', () => {
-    expect(read({ balance: null, status: 'loading' })).toMatchObject({
+    const synced = { isSyncing: false, lastSyncTime: 2000 }
+    expect(read(resolveZcashBalanceRead(null, synced))).toMatchObject({
       status: 'loading',
       balances: []
+    })
+    expect(read(resolveZcashBalanceRead(zeroZcashBalance(), synced))).toMatchObject({
+      status: 'ready',
+      balances: [{ totalRaw: '0', availableRaw: '0' }]
     })
     expect(
       read({ balance: null, status: 'error', errorCode: 'network-unavailable' })

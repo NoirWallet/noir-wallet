@@ -21,8 +21,10 @@ const walletConfigSource = readSource('../../../src/config/wallet.ts')
 const shieldingSource = readSource('../../../src/core/zcash/shielding.ts')
 const zcashTransferHookSource = readSource('../../../src/popup/hooks/useZcashTransfer.ts')
 const approvalSource = readSource('../../../src/popup/pages/dapp/Approval.tsx')
-const backgroundSource = readSource('../../../src/background/index.ts')
-const dappHandlerSource = readSource('../../../src/background/dapp-handler.ts')
+const zcashExecutionSource = readSource(
+  '../../../src/background/transactions/zcash-transaction-execution.ts'
+)
+const dappHandlerSource = readSource('../../../src/background/dapp/dapp-handler.ts')
 const walletRpcErrorsSource = readSource('../../../src/core/zcash/wallet-rpc-errors.ts')
 
 describe('Shielding minimum balance regressions', () => {
@@ -99,11 +101,10 @@ describe('Shielding minimum balance regressions', () => {
     const dappShieldCall = dappShieldHandler.indexOf('walletCore.shieldFunds')
     assert.ok(dappValidation !== -1 && dappShieldCall !== -1 && dappValidation < dappShieldCall)
 
-    const backgroundShieldValidation = backgroundSource.indexOf("if (action === 'shield')")
-    const backgroundShieldCall = backgroundSource.indexOf(
-      'walletCore.shieldFunds',
-      backgroundShieldValidation
+    const backgroundShieldValidation = zcashExecutionSource.indexOf(
+      'if (!hasEnoughTransparentBalanceToShield(transparentBalance))'
     )
+    const backgroundShieldCall = zcashExecutionSource.indexOf('walletCore.shieldFunds')
     assert.ok(
       backgroundShieldValidation !== -1 &&
         backgroundShieldCall !== -1 &&
@@ -112,16 +113,9 @@ describe('Shielding minimum balance regressions', () => {
   })
 
   it('does not overwrite a build failure with a confirmation-status failure', () => {
-    const failureHandler = backgroundSource.slice(
-      backgroundSource.indexOf(
-        '} catch (error: any) {',
-        backgroundSource.indexOf('async function handleBackgroundZcashTx')
-      ),
-      backgroundSource.indexOf(
-        '// Chrome notification for failure',
-        backgroundSource.indexOf('async function handleBackgroundZcashTx')
-      )
-    )
+    const failureStart = zcashExecutionSource.indexOf('async function recoverZcashTransaction(')
+    assert.ok(failureStart >= 0)
+    const failureHandler = zcashExecutionSource.slice(failureStart)
 
     assert.match(failureHandler, /transactionRecorder\.updateTransaction/)
     assert.match(failureHandler, /type:\s*'ZCASH_TX_COMPLETED'/)

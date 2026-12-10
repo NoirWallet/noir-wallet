@@ -8,7 +8,7 @@ import {
   type ChainFeatureFlagValue
 } from '@/config/multichain-feature-flags'
 import { getEvmNetworkConfigs } from '@/config/networks'
-import { RHEA_SWAP_CHAIN_CATALOG } from '@/core/services/rhea-swap/rhea-swap-model'
+import { RHEA_SWAP_CHAIN_CATALOG } from '@/core/transactions/rhea-swap/rhea-swap-model'
 
 export type SelectableChainFamily = 'zcash' | 'evm' | 'bitcoin' | 'solana' | 'near'
 

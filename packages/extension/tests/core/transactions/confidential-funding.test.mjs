@@ -1,17 +1,17 @@
 import { test } from 'node:test'
 import { expect } from '@playwright/test'
-import { isEvmConfidentialDepositIdentity } from '../../../src/background/confidential-funding-adapters.ts'
+import { isEvmConfidentialDepositIdentity } from '../../../src/services/shield/providers/near-confidential/background/adapters.ts'
 import { privateKeyToAccount } from 'viem/accounts'
 import {
   ConfidentialFundingApi,
   parseConfidentialOneClickStatus
-} from '../../../src/services/clients/near-intents/private/client.ts'
-import { ConfidentialFundingCoordinator } from '../../../src/background/confidential-funding-coordinator.ts'
-import { ConfidentialFundingSigner } from '../../../src/background/confidential-funding-signer.ts'
+} from '../../../src/services/clients/near-intents/confidential/client.ts'
+import { ConfidentialFundingCoordinator } from '../../../src/services/shield/providers/near-confidential/background/coordinator.ts'
+import { ConfidentialFundingSigner } from '../../../src/services/shield/providers/near-confidential/background/signer.ts'
 import {
   createBackgroundConfidentialFundingApi,
   createBackgroundConfidentialFundingCoordinator
-} from '../../../src/background/confidential-funding.ts'
+} from '../../../src/services/shield/providers/near-confidential/background/factory.ts'
 import { userEvmAssetToDefinition } from '../../../src/core/chains/user-assets/user-evm-asset.ts'
 import { getActiveChainEndpointSettings } from '../../../src/core/chains/chain-endpoint-settings.ts'
 import { InMemoryTransactionRepository } from '../../../src/infrastructure/persistence/repositories/in-memory-transaction-repository.ts'
@@ -22,7 +22,7 @@ import {
   isExternalShieldDepositPending,
   shouldAutoRefreshExternalShieldDeposit,
   projectExternalShieldDepositActivityGraph
-} from '../../../src/core/services/confidential-funding/confidential-external-deposit.ts'
+} from '../../../src/core/transactions/confidential-funding/confidential-external-deposit.ts'
 
 import {
   aggregateConfidentialSettlement,
@@ -32,8 +32,8 @@ import {
   fingerprintConfidentialValue,
   mergeConfidentialWithdrawObservation,
   splitConfidentialFundingAmount
-} from '../../../src/core/services/confidential-funding/confidential-funding-model.ts'
-import { confidentialPrivateTokenId } from '../../../src/core/services/confidential-funding/confidential-funding-portfolio.ts'
+} from '../../../src/core/transactions/confidential-funding/confidential-funding-model.ts'
+import { confidentialPrivateTokenId } from '../../../src/services/clients/near-intents/confidential/token-id.ts'
 import {
   getActivityDetailTitle,
   getActivityRouteTitle
@@ -147,6 +147,7 @@ test('Shield device signatures bind the exact message, account and approval expi
   const payload = '{"intents":[]}'
   let accountId = 'account:one'
   let requests = 0
+  let beforeDeviceReview = () => {}
   let respond = request => account.signMessage({ message: { raw: request.messageHex } })
   const signer = new ConfidentialFundingSigner(
     {},
@@ -168,6 +169,7 @@ test('Shield device signatures bind the exact message, account and approval expi
         expect(vendor).toBe('ledger')
         expect(request.kind).toBe('personal-sign')
         expect(request.derivationPath).toBe(path)
+        beforeDeviceReview()
         await binding.validate()
         return { signatureHex: await respond(request) }
       }
@@ -204,6 +206,43 @@ test('Shield device signatures bind the exact message, account and approval expi
     'expired'
   )
   expect(requests).toBe(5)
+
+  let revoked = true
+  const authorizedRequest = {
+    identity,
+    chainId,
+    payload,
+    async verifyAuthorization() {
+      if (revoked) throw new Error('Confidential authorization revoked')
+    }
+  }
+  await expect(signer.signMessage(authorizedRequest)).rejects.toThrow(
+    'Confidential authorization revoked'
+  )
+  expect(requests).toBe(5)
+
+  revoked = false
+  beforeDeviceReview = () => {
+    revoked = true
+  }
+  let deviceSignatures = 0
+  respond = async request => {
+    deviceSignatures += 1
+    const signature = await account.signMessage({ message: { raw: request.messageHex } })
+    revoked = true
+    return signature
+  }
+  await expect(signer.signMessage(authorizedRequest)).rejects.toThrow(
+    'Confidential authorization revoked'
+  )
+  expect(deviceSignatures).toBe(0)
+
+  revoked = false
+  beforeDeviceReview = () => {}
+  await expect(signer.signMessage(authorizedRequest)).rejects.toThrow(
+    'Confidential authorization revoked'
+  )
+  expect(deviceSignatures).toBe(1)
 })
 
 test('minimum deposit display rounds up without changing the exact payment amount', () => {
@@ -1417,7 +1456,6 @@ test.describe('confidential funding safety rules', () => {
     const refundTo = '0x2222222222222222222222222222222222222222'
     const oneToken = '1000000000000000000000000'
     const buffered = '1100000000000000000000000'
-    const transferFee = { recipient: 'noir_swap.near', fee: 2 }
     const viewer = { chainFamily: 'evm', walletAddress: refundTo, signingMode: 'private' }
     let followUpFails = false
     globalThis.fetch = async (_url, init) => {
@@ -1461,7 +1499,6 @@ test.describe('confidential funding safety rules', () => {
         [true, buffered],
         [false, buffered]
       ])
-      expect(requests.map(request => request.appFees)).toEqual([undefined, undefined, [transferFee]])
       expect(quote.quote).toMatchObject({ amountIn: buffered, minAmountIn: oneToken })
       followUpFails = true
       const failedAt = requests.length
@@ -2228,6 +2265,7 @@ test.describe('confidential funding safety rules', () => {
         quote,
         signerId,
         sourceAsset,
+        sourceTokenId: confidentialPrivateTokenId(sourceAsset),
         sourceAmountRaw: '1000',
         destinationAsset,
         destinationAddress
@@ -2545,6 +2583,8 @@ test('EVM confidential auth signs ERC-191 and rejects missing or unsupported ide
   const peaAddress = '0x2222222222222222222222222222222222222222'
   const chainId = 'eip155:1'
   let preparedPayload = null
+  let confirmations = 0
+  const cancelledCommands = []
   const signer = new ConfidentialFundingSigner(
     {
       async deriveGlobalPea() {
@@ -2561,13 +2601,16 @@ test('EVM confidential auth signs ERC-191 and rejects missing or unsupported ide
         }
       },
       async confirm() {
+        confirmations += 1
         return {
           kind: 'signature',
           signature: { encoding: 'hex', value: `0x${'11'.repeat(64)}00` },
           address
         }
       },
-      async cancel() {}
+      async cancel(_keyDomainId, commandId) {
+        cancelledCommands.push(commandId)
+      }
     },
     async () => ({
       keyDomainSource: { kind: 'software' },
@@ -2587,6 +2630,18 @@ test('EVM confidential auth signs ERC-191 and rejects missing or unsupported ide
   expect(new TextDecoder().decode(preparedPayload.message)).toBe('auth-payload')
   expect(signed).toMatchObject({ standard: 'erc191', payload: 'auth-payload' })
   expect(signed.signature.startsWith('secp256k1:')).toBe(true)
+  await expect(
+    signer.signMessage({
+      identity,
+      chainId,
+      payload: 'auth-payload',
+      async verifyAuthorization() {
+        throw new Error('Confidential authorization revoked')
+      }
+    })
+  ).rejects.toThrow('Confidential authorization revoked')
+  expect(confirmations).toBe(1)
+  expect(cancelledCommands).toEqual(['command-erc191'])
 })
 
 test('confidential account transfer freezes the signed-intent quote for the other account', async () => {

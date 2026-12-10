@@ -1,35 +1,39 @@
 import { test } from 'node:test'
 import { expect } from '@playwright/test'
 import { decodeFunctionData, erc20Abi } from 'viem'
-import { ConfidentialFundingApi } from '../../../src/services/clients/near-intents/private/client.ts'
-import { parseNearDAppTransactionBatch } from '../../../src/background/near-dapp-codecs.ts'
-import { PublicConfidentialTransfer } from '../../../src/background/public-confidential-transfer.ts'
-import { RheaSwapCatalogClient } from '../../../src/background/rhea-swap-catalog-client.ts'
+import { ConfidentialFundingApi } from '../../../src/services/clients/near-intents/confidential/client.ts'
+import { parseNearDAppTransactionBatch } from '../../../src/core/chains/near/dapp-codecs.ts'
+import { PublicConfidentialTransfer } from '../../../src/services/swap/providers/one-click/public-confidential-transfer.ts'
+import { AccountContextTransitionCoordinator } from '../../../src/background/wallet/account-context-transition.ts'
+import { quoteAccountSwap } from '../../../src/background/wallet/swap-quote.ts'
+import { RheaSwapCatalogClient } from '../../../src/services/swap/providers/crosschain-dex/client.ts'
+import { normalizeBuild } from '../../../src/services/swap/providers/crosschain-dex/build.ts'
+import { serializeQuoteRequest } from '../../../src/services/clients/crosschain-dex/protocol.ts'
 import {
   createSwapBuildRequest,
-  normalizeBuild,
-  normalizeQuote,
-  serializeQuoteRequest
-} from '../../../src/core/services/rhea-swap/rhea-swap-protocol.ts'
+  normalizeQuote
+} from '../../../src/services/swap/providers/crosschain-dex/quote.ts'
 import { getZcashChainId } from '../../../src/core/chains/registry/index.ts'
 import { parseTrustedExtensionRuntimeMessage } from '../../../src/lib/runtime-message-security.ts'
-import { readRheaDestinationHash } from '../../../src/core/services/rhea-swap/rhea-order-status.ts'
+import { readRheaDestinationHash } from '../../../src/core/transactions/rhea-swap/rhea-order-status.ts'
 import {
   parseRheaSwapCatalogResult,
   parseRheaSwapReviewView
-} from '../../../src/core/services/rhea-swap/rhea-swap-runtime.ts'
-import { withNearNativeCatalogToken } from '../../../src/core/services/rhea-swap/rhea-swap-near-wrap.ts'
+} from '../../../src/core/transactions/rhea-swap/rhea-swap-runtime.ts'
+import { withNearNativeCatalogToken } from '../../../src/core/chains/near/rhea-swap-near-wrap.ts'
 import {
   MemoryRheaSwapQuoteSessionStore,
   RheaSwapService
-} from '../../../src/background/rhea-swap-service.ts'
+} from '../../../src/services/swap/providers/rhea/background/service.ts'
 import {
   RHEA_SWAP_CHAIN_CATALOG,
   assertPrivateQuoteRoute,
-  parseRheaSwapQuoteRequest,
+  parseRheaSwapQuoteRequest
+} from '../../../src/core/transactions/rhea-swap/index.ts'
+import {
   toRheaSwapProtocolRequest,
   toRheaSwapToken
-} from '../../../src/core/services/rhea-swap/index.ts'
+} from '../../../src/services/swap/providers/crosschain-dex/adapter.ts'
 
 const sourceAsset = Object.freeze({
   chain: 'zcash',
@@ -471,6 +475,74 @@ test('trusted quote messages retain the reviewed wallet route purpose', () => {
     const message = { type: 'QUOTE_RHEA_SWAP', request: quoteRequest, purpose }
     expect(parseTrustedExtensionRuntimeMessage(message)).toEqual(message)
   }
+})
+
+test('a late wallet Swap quote stays with its account while the next account gets its own quote', async () => {
+  const makeAccount = (accountId, sender, recipient) => ({
+    walletId: 'wallet',
+    accountId,
+    active: true,
+    networks: [
+      { chainId: getZcashChainId('mainnet'), addresses: [{ value: sender }] },
+      { chainId: 'near:mainnet', addresses: [{ value: recipient }] }
+    ]
+  })
+  const first = makeAccount('first', quoteRequest.sender, quoteRequest.recipient)
+  const secondRequest = { ...quoteRequest, sender: 't1second', recipient: 'bob.near' }
+  const second = makeAccount('second', secondRequest.sender, secondRequest.recipient)
+  const started = Promise.withResolvers()
+  const release = Promise.withResolvers()
+  const transition = new AccountContextTransitionCoordinator()
+  const service = new RheaSwapService(
+    {
+      async quote(request) {
+        if (request.sender === quoteRequest.sender) {
+          started.resolve()
+          await release.promise
+        }
+        return normalizeQuote(
+          request,
+          { bestQuote: { router: 'nearintents', amountOut: '2500', minAmountOut: '2400' } },
+          1000
+        )
+      }
+    },
+    new MemoryRheaSwapQuoteSessionStore(),
+    { now: () => 2000 }
+  )
+  let current = first
+  const quote = request =>
+    quoteAccountSwap({
+      service,
+      transition,
+      request,
+      purpose: 'wallet-swap',
+      readCatalog: async () => ({ accounts: [current] })
+    })
+  const late = quote(quoteRequest)
+  await started.promise
+  await transition.runAccountSwitch(second, {
+    readCurrent: () => current,
+    validateTarget: () => {},
+    commit: async () => {
+      current = second
+    }
+  })
+  const next = await quote(secondRequest)
+  release.resolve()
+  const previous = await late
+  for (const [view, expected] of [
+    [previous, first],
+    [next, second]
+  ]) {
+    const { scope, request } = await service.readQuoteSecurityContext(view.quoteHandle)
+    expect(scope).toMatchObject({ walletId: expected.walletId, accountId: expected.accountId })
+    expect(() => assertPrivateQuoteRoute(request, expected, scope.purpose, scope)).not.toThrow()
+  }
+  const stored = await service.readQuoteSecurityContext(previous.quoteHandle)
+  expect(() =>
+    assertPrivateQuoteRoute(stored.request, current, stored.scope.purpose, stored.scope)
+  ).toThrow(/account changed/i)
 })
 
 test('cross-chain Withdraw authorizes the same-account Public destination and canonical asset', () => {
@@ -1725,6 +1797,7 @@ test('prioritizes the persisted Intents order and only falls back to order-level
   }
   await sessions.put(record)
   let orderStatus = { status: 'PROCESSING' }
+  let orderRouter = order.router
   let recordStatus = sourceReceipt
   let recordReads = 0
   const service = new RheaSwapService(
@@ -1732,9 +1805,10 @@ test('prioritizes the persisted Intents order and only falls back to order-level
       async getOrderStatusRaw(request) {
         if ('recordId' in request) {
           recordReads++
+          if (recordStatus instanceof Error) throw recordStatus
           return recordStatus
         }
-        expect(request).toEqual(order)
+        expect(request).toEqual({ ...order, router: orderRouter })
         if (orderStatus instanceof Error) throw orderStatus
         return orderStatus
       }
@@ -1782,6 +1856,14 @@ test('prioritizes the persisted Intents order and only falls back to order-level
   await expect(service.getOrderStatus(quoteHandle)).resolves.toMatchObject({
     status: 'pending',
     destinationHash: null
+  })
+  orderRouter = 'bitget'
+  recordStatus = new Error('Report status unavailable')
+  orderStatus = { status: 'FULFILLED', to_hash: destinationHash }
+  await sessions.put({ ...record, submission: { ...submission, router: orderRouter } })
+  await expect(service.getOrderStatus(quoteHandle)).resolves.toMatchObject({
+    status: 'completed',
+    destinationHash
   })
 })
 
@@ -2383,6 +2465,14 @@ test('EVM plan accepts only an exact ERC-20 approval followed by its bound swap 
   await sessions.put(cowRecord)
 
   let submittedOrders = 0
+  let reportBody
+  const reportClient = new RheaSwapCatalogClient({
+    fetch: async (url, init) => {
+      expect(new URL(url).pathname).toBe('/crosschain/swap/report')
+      reportBody = JSON.parse(init.body)
+      return Response.json({ code: 0, data: { id: 123 } })
+    }
+  })
   const submissionService = new RheaSwapService(
     {
       async submitOrderRaw(input) {
@@ -2394,7 +2484,8 @@ test('EVM plan accepts only an exact ERC-20 approval followed by its bound swap 
         submittedOrders += 1
         await Promise.resolve()
         return { orderId: 'order-evm', router: 'cow', chainId: 1 }
-      }
+      },
+      reportRaw: reportClient.reportRaw
     },
     sessions,
     { now: () => 2_000 }
@@ -2406,6 +2497,27 @@ test('EVM plan accepts only an exact ERC-20 approval followed by its bound swap 
   ])
   expect(submittedOrders).toBe(1)
   expect(submissions[0]).toEqual(submissions[1])
+  await expect(submissionService.reportSubmission('rhea-quote:evm')).resolves.toMatchObject({
+    orderId: 'order-evm',
+    reportStatus: 'reported'
+  })
+  expect(reportBody).toEqual({
+    sender,
+    recipient: 'alice.near',
+    from_hash: 'order-evm',
+    from_token: token,
+    to_token: 'wrap.near',
+    deposit_address: '',
+    from_chain: '1',
+    to_chain: 'near',
+    is_cross_chain: true,
+    amount_in: amount.toString(),
+    estimated_out: request.expectedOut,
+    router: 'cow',
+    tx_type: 'cross-chain',
+    swapId: 'order-evm'
+  })
+  expect((await sessions.get('rhea-quote:evm')).submission.recordId).toBe('123')
 
   await sessions.put({
     ...boundSession,

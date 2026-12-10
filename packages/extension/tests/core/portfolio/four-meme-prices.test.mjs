@@ -1,10 +1,10 @@
 import { test } from 'node:test'
 import { expect } from '@playwright/test'
-import { ASSET_PRICE_SOURCE_ASSETS } from '../../../src/config/asset-market-assets.ts'
+import { INTENTS_ASSET_IDS } from '../../../src/config/intents-asset-ids.ts'
 import { ONE_CLICK_TOKEN_CATALOG_URL } from '../../../src/config/intents.ts'
 import { parseAssetPriceReadModel } from '../../../src/core/prices/index.ts'
-import { FourMemeMarketClient } from '../../../src/store/price/four-meme-market-client.ts'
-import { FourMemeAssetPriceService } from '../../../src/store/price/four-meme-asset-price-service.ts'
+import { FourMemeMarketClient } from '../../../src/services/market/four-meme-market-client.ts'
+import { FourMemeAssetPriceService } from '../../../src/services/market/four-meme-asset-price-service.ts'
 
 const NOW = Date.parse('2026-11-10T08:00:00Z')
 const CONTRACT = `0x${'a'.repeat(40)}`
@@ -75,7 +75,7 @@ test('converts Four.Meme curve prices with the exact quote asset and preserves s
     return new Response(
       JSON.stringify([
         {
-          assetId: ASSET_PRICE_SOURCE_ASSETS.bnb,
+          assetId: INTENTS_ASSET_IDS.bnb,
           decimals: 18,
           blockchain: 'bsc',
           symbol: 'BNB',
@@ -175,7 +175,7 @@ test('does not value an unknown quote at one dollar and drops cached curve price
       new Response(
         JSON.stringify([
           {
-            assetId: ASSET_PRICE_SOURCE_ASSETS.bnb,
+            assetId: INTENTS_ASSET_IDS.bnb,
             decimals: 18,
             blockchain: 'bsc',
             price: 600,

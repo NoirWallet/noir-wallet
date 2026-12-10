@@ -2,6 +2,7 @@ import { test } from 'node:test'
 import { expect } from '@playwright/test'
 
 import { NEAR_NETWORKS } from '../../../../src/config/networks.ts'
+import { createWalletNearHistoryReader } from '../../../../src/background/wallet/near-history.ts'
 import { createNearActivityHistorySource } from '../../../../src/infrastructure/chains/near/near-activity-history-source.ts'
 
 const scope = { keyDomainId: 'wallet-domain', accountId: 'account-1' }
@@ -90,5 +91,49 @@ test.describe('NEAR activity history source', () => {
     await expect(source.readAddressActivity({ scope, address: 'alice.near' })).rejects.toThrow(
       /FastNear/
     )
+  })
+
+  test('merges main and private history only within the requested wallet, account and chain', async () => {
+    const chainId = NEAR_NETWORKS.mainnet.chainId
+    const main = {
+      id: 'rpc:near:transfer:0',
+      source: 'rpc',
+      scope,
+      createdAt: 1,
+      updatedAt: 1,
+      segments: [{ target: { kind: 'onchain', chainId } }]
+    }
+    const foreign = [
+      { ...main, id: 'other-wallet', scope: { ...scope, keyDomainId: 'another-wallet' } },
+      { ...main, id: 'other-account', scope: { ...scope, accountId: 'another-account' } },
+      {
+        ...main,
+        id: 'other-network',
+        segments: [{ target: { kind: 'onchain', chainId: 'near:testnet' } }]
+      }
+    ]
+    const privateAddress = 'a'.repeat(64)
+    const unavailable = new Set()
+    const read = createWalletNearHistoryReader({
+      chainId,
+      readMainAddress: async () => 'alice.near',
+      readPrivateAddress: async () => privateAddress,
+      source: {
+        readAddressActivity: async ({ address }) => {
+          if (unavailable.has(address)) throw new Error('offline')
+          return [main, ...foreign]
+        }
+      }
+    })
+    const refreshed = await read(scope, [main, ...foreign])
+    expect(refreshed).toEqual([
+      { ...main, id: 'rpc:near:private:transfer:0', accountMode: 'private' },
+      main
+    ])
+    const cached = [...refreshed, ...foreign]
+    unavailable.add(privateAddress)
+    expect(await read(scope, cached)).toEqual(refreshed)
+    unavailable.add('alice.near')
+    expect(await read(scope, cached)).toEqual(refreshed)
   })
 })

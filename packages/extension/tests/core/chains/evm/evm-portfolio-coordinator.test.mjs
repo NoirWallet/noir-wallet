@@ -234,6 +234,53 @@ test.describe('EVM active Portfolio coordinator', () => {
     await expect(cacheRepository.get(pointer.generationId, chainAccount.id)).resolves.toBeNull()
   })
 
+  test('rejects a different requested chain or account before querying balances', async () => {
+    let reads = 0
+    const coordinator = new EvmPortfolioCoordinator({
+      storageRepository: storage(),
+      cacheRepository: cache(),
+      chainId: 'eip155:1',
+      chains,
+      assets,
+      rpc: rpc(() => {
+        reads += 1
+      })
+    })
+    for (const mismatch of [{ chainId: 'eip155:10' }, { accountId: 'account:other' }]) {
+      const account = { ...chainAccount, scope: { ...chainAccount.scope, ...mismatch } }
+      expect(await coordinator.refreshActiveSource(account)).toBeNull()
+    }
+    expect(reads).toBe(0)
+  })
+
+  test('discards an old account balance when selection changes during the cache read', async () => {
+    let active = snapshot
+    const repository = cache()
+    const coordinator = new EvmPortfolioCoordinator({
+      storageRepository: storage({ getSnapshot: async () => active }),
+      cacheRepository: repository,
+      chainId: 'eip155:1',
+      chains,
+      assets,
+      rpc: rpc()
+    })
+    await coordinator.refreshActive()
+    const read = repository.getForActiveChainAccount
+    repository.getForActiveChainAccount = async (...args) => {
+      const record = await read(...args)
+      expect(record.source.status).toBe('ready')
+      active = {
+        ...snapshot,
+        manifest: {
+          ...snapshot.manifest,
+          activeAccount: { ...snapshot.manifest.activeAccount, accountId: 'account:other' }
+        }
+      }
+      return record
+    }
+    expect(await coordinator.readCachedActive()).toBeNull()
+  })
+
   test('fails closed on a pointer mismatch and returns null without an active EVM account', async () => {
     const mismatch = new EvmPortfolioCoordinator({
       storageRepository: storage({

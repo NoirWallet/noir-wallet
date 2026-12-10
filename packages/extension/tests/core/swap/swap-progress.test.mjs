@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { useTransactionResultStore } from '../../../src/store/transaction-result-store.ts'
 import {
   getRheaSwapProgressStatus,
-  getZcashRheaSwapProgress,
+  getBoundZcashSwapProgress,
   mergeSwapProgressStatus
 } from '../../../src/lib/swap-progress.ts'
 import {
@@ -29,23 +29,47 @@ test('recovers Zcash RHEA transfer and swap settlement only from the bound order
       quoteHandle: 'reviewed'
     }
   }
-  assert.equal(getZcashRheaSwapProgress(transfer, 'reviewed', null).status, 'PENDING_DEPOSIT')
+  assert.equal(
+    getBoundZcashSwapProgress(transfer, 'rhea-cross-chain-dex', 'reviewed', null).status,
+    'PENDING_DEPOSIT'
+  )
   const settled = { ...transfer, status: 'success', destinationTxHash: 'destination' }
-  assert.deepEqual(getZcashRheaSwapProgress(settled, 'reviewed', null), {
+  assert.deepEqual(getBoundZcashSwapProgress(settled, 'rhea-cross-chain-dex', 'reviewed', null), {
     status: 'SUCCESS',
     swapDetails: { destinationChainTxHashes: [{ hash: 'destination' }] }
   })
-  assert.equal(getZcashRheaSwapProgress(settled, 'other', null), null)
+  assert.equal(getBoundZcashSwapProgress(settled, 'rhea-cross-chain-dex', 'other', null), null)
   const swap = {
     ...settled,
     fromType: 'shielded',
     quoteBinding: { ...settled.quoteBinding, userAction: 'swap' }
   }
   const processing = { status: 'PROCESSING', destinationAsset: 'eip155:56/slip44:714' }
-  const progress = getZcashRheaSwapProgress(swap, 'reviewed', processing)
+  const progress = getBoundZcashSwapProgress(swap, 'rhea-cross-chain-dex', 'reviewed', processing)
   assert.equal(progress.status, 'SUCCESS')
   assert.equal(progress.destinationAsset, processing.destinationAsset)
   assert.deepEqual(progress.swapDetails.destinationChainTxHashes, [{ hash: 'destination' }])
+})
+
+test('a persisted Confidential swap failure overrides an earlier provider success for that order', () => {
+  const record = {
+    type: 'swap',
+    status: 'failed',
+    quoteBinding: {
+      provider: 'near-intents',
+      quoteHandle: 'reviewed',
+      recipientType: 'CONFIDENTIAL_INTENTS'
+    }
+  }
+  const reported = { status: 'SUCCESS' }
+  assert.equal(
+    getBoundZcashSwapProgress(record, 'near-intents', 'reviewed', reported).status,
+    'FAILED'
+  )
+  assert.equal(
+    getBoundZcashSwapProgress(record, 'rhea-cross-chain-dex', 'reviewed', reported),
+    null
+  )
 })
 
 test('binds a Zcash Swap activity before broadcast and ignores callbacks for a different quote', () => {

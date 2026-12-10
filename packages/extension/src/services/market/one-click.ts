@@ -1,8 +1,8 @@
-import { isDeprecatedIntentsToken } from '@/services/clients/near-intents/assets'
+import { isDeprecatedIntentsToken } from '@/config/intents-asset-policy'
 import Big from 'big.js'
-import { fetchOneClickTokenCatalog } from '@/services/swap/one-click-token-catalog'
-import type { AssetPriceSourceMapping } from '@/core/prices/asset-market-mappings'
-import type { OneClickContractAssetPriceSourceMapping } from '@/core/prices/user-asset-price-mappings'
+import { fetchOneClickTokenCatalog } from '@/services/clients/near-intents/one-click/catalog'
+import type { AssetPriceSourceMapping } from '@/services/market/asset-price-mappings'
+import type { OneClickContractAssetPriceSourceMapping } from '@/services/market/user-asset-price-mappings'
 
 const MAX_CLOCK_SKEW_MS = 5 * 60 * 1000
 const MAXIMUM_TOKEN_COUNT = 4_096

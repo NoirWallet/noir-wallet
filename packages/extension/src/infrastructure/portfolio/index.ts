@@ -6,8 +6,7 @@ export {
   type BitcoinPortfolioSourceReader,
   type SingleChainPortfolioSourceReader,
   type PortfolioCoordinatorStage,
-  type UnifiedPortfolioCoordinatorOptions,
-  type ZcashPortfolioRuntimeState
+  type UnifiedPortfolioCoordinatorOptions
 } from './unified-portfolio-coordinator'
 export {
   SingleChainPortfolioCoordinator,

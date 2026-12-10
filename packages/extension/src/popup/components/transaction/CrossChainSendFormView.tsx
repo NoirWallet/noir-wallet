@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { QuoteFeeAmount } from './QuoteFeeAmount'
-import type { RheaSwapToken } from '@/core/services/rhea-swap'
+import type { RheaSwapToken } from '@/core/transactions/rhea-swap'
 import { formatChainName, formatInsufficientBalance, formatSymbol } from '@/lib/format'
 import { formatSwapReceiveSymbol } from '@/lib/swap-receive-symbol'
 import { ChainSelector, type ChainSelectorOption } from '@/popup/components/common/ChainSelector'

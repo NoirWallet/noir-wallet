@@ -19,7 +19,7 @@ import {
 import {
   RHEA_SWAP_CHAIN_CATALOG,
   parseRheaSwapQuoteRequest
-} from '@/core/services/rhea-swap/rhea-swap-model'
+} from '@/core/transactions/rhea-swap/rhea-swap-model'
 import { isNymRouteGroup } from '@/core/nym/private-broadcast-protocol'
 import { isNymTunnelStatusTime } from '@/core/nym/tunnel-status'
 import { parseNearAccountId } from '@/core/chains/near/identifiers'

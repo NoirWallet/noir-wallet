@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { resolveAccountIdForRemoval } from '../../../src/background/account-removal-account-id.ts'
+import { resolveAccountIdForRemoval } from '../../../src/background/wallet/account-removal-account-id.ts'
 
 test('account removal uses only a mapping for the same derivation index', async () => {
   assert.equal(

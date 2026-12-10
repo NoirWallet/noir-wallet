@@ -24,10 +24,10 @@ import {
   type RheaSwapSolanaTransactionReview,
   type RheaSwapNearTransactionBatchReview,
   type RheaSwapSubmissionView
-} from '@/core/services/rhea-swap'
+} from '@/core/transactions/rhea-swap'
 import type { RheaSwapTransactionBinding } from '@/core/transactions/domain'
 import { classifyError, isRpcEndpointError } from '@/lib/errors'
-import { withNearNativeCatalogToken } from '@/core/services/rhea-swap/rhea-swap-near-wrap'
+import { withNearNativeCatalogToken } from '@/core/chains/near/rhea-swap-near-wrap'
 import { EvmWalletClientError } from './evm-wallet-client'
 import {
   getSwapQuoteFailureMessage,

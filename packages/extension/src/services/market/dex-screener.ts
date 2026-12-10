@@ -1,5 +1,5 @@
 import Big from 'big.js'
-import type { TrustedDexScreenerPool } from '@/config/asset-market-sources'
+import type { TrustedDexScreenerPool } from '@/services/market/asset-market-sources'
 import { fetchJsonWithTimeout } from '@/lib/fetch-utils'
 
 export const DEX_SCREENER_PAIR_URL = 'https://api.dexscreener.com/latest/dex/pairs'

@@ -2,7 +2,7 @@ import {
   parseMarketHistoryCacheSnapshot,
   type MarketHistoryCacheRepository,
   type MarketHistoryCacheSnapshot
-} from './asset-market-history-service'
+} from '@/services/market/asset-market-history-service'
 
 const STORAGE_KEY = 'asset_market_history_cache_v2'
 

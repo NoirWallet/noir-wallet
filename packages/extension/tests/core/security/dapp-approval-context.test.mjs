@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { approvalContextMatches } from '../../../src/background/approval-context-policy.ts'
-import { signApprovedDAppMessage } from '../../../src/background/dapp-message-signing.ts'
+import { approvalContextMatches } from '../../../src/background/approvals/approval-context-policy.ts'
+import { signApprovedDAppMessage } from '../../../src/background/dapp/dapp-message-signing.ts'
 
 function approval(overrides = {}) {
   return {

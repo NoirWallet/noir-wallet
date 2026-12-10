@@ -1,6 +1,6 @@
-import { findCatalogPrice } from '@/core/prices/catalog-price-identity'
+import { findCatalogPrice } from '@/services/market/catalog-price-identity'
 import { startTransition, useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { RHEA_SWAP_CHAIN_CATALOG, type RheaSwapToken } from '@/core/services/rhea-swap'
+import { RHEA_SWAP_CHAIN_CATALOG, type RheaSwapToken } from '@/core/transactions/rhea-swap'
 import type { NearIntentsToken } from '@/services/clients/near-intents/types'
 import { isZecToken } from '@/popup/pages/swap/helper'
 import type { Network } from '@/types'
@@ -31,7 +31,7 @@ import { useManagedTokenCatalog } from '@/popup/hooks/useManagedTokenCatalog'
 import { useAssetPrices } from '@/popup/hooks/useAssetPrices'
 import { findAssetPrice } from '@/core/prices'
 import { ZEC_ZCASH_ASSET } from '@/config/intents'
-import { resolveRheaSwapCanonicalAssetId } from '@/core/services/rhea-swap/rhea-swap-asset-identity'
+import { resolveRheaSwapCanonicalAssetId } from '@/services/clients/near-intents/assets/protocol-identity'
 import {
   getSwapCatalogDisplaySeeds,
   mergeTokenCatalogs,

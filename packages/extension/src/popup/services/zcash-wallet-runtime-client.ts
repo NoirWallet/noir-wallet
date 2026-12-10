@@ -1,7 +1,7 @@
 import { withTimeout } from '@/lib/async-utils'
 import type { MnemonicWordCount } from '@/config/wallet'
 import type { AccountNetworkFamily } from '@/core/wallet/account-network-selection'
-import type { SoftwareWalletAddressPreview } from '@/background/software-wallet-provisioning'
+import type { SoftwareWalletAddressPreview } from '@/background/wallet/credentials/software-wallet-provisioning'
 import { getResponseErrorMessage } from '@/lib/errors'
 import type { WalletBackupVerification } from '@/core/wallet/secret-phrase-backup'
 import type { AccountAddresses, FundingSource } from '@/types'

@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react'
-import type { RheaSwapReviewView, RheaSwapToken } from '@/core/services/rhea-swap'
+import type { RheaSwapReviewView, RheaSwapToken } from '@/core/transactions/rhea-swap'
 import {
   formatChainName,
   formatInsufficientBalance,

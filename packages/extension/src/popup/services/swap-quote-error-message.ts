@@ -1,4 +1,4 @@
-import { getRheaSwapMinimumAmountMessage } from '@/core/services/rhea-swap/rhea-swap-error'
+import { getRheaSwapMinimumAmountMessage } from '@/services/clients/crosschain-dex/error'
 
 export const SWAP_QUOTE_DISPLAY_ERROR = 'no route'
 const UNSUPPORTED_SWAP_DESTINATION =

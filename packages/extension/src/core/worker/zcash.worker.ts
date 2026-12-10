@@ -65,7 +65,7 @@ import { parseZeroIndexerRuntimeOptions, type ZeroIndexerOptions } from '../zcas
 import { installWorkerLogForwarding, traceDebugStage } from '../../lib/logger'
 import { loadVotingState, saveVotingState } from '../../lib/indexed-db'
 import { validateVotingDecisions } from '../../lib/voting'
-import { assertRheaSwapSubmissionDeadline } from '../services/rhea-swap/rhea-swap-quote-validity'
+import { assertRheaSwapSubmissionDeadline } from '../transactions/rhea-swap/rhea-swap-quote-validity'
 import { WalletOperationQueue } from './wallet-operation-queue'
 
 /**

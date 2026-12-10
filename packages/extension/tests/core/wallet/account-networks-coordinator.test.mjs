@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import { expect } from '@playwright/test'
 
-import { AccountNetworksCoordinator } from '../../../src/background/account-networks.ts'
+import { AccountNetworksCoordinator } from '../../../src/background/wallet/account-networks.ts'
 import {
   getDefaultImportNetworkFamilies,
   isAccountChainEnabled,

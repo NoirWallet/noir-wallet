@@ -1,7 +1,7 @@
 import type {
   NativeZecIntentsSwapReview,
   PrepareNativeZecIntentsSwapInput
-} from '@/core/services/native-zec-intents-swap'
+} from '@/core/transactions/native-zec-intents-swap'
 import type { SwapStatus } from '@/services/clients/near-intents/types'
 
 async function request<T>(message: object): Promise<T> {

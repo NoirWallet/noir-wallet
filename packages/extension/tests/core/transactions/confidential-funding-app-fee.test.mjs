@@ -4,14 +4,14 @@ import { expect } from '@playwright/test'
 import {
   CONFIDENTIAL_QUOTED_FEE_UNREPRESENTABLE_ERROR,
   confidentialQuoteAppFeeUnrepresentable
-} from '../../../src/services/clients/near-intents/private/client.ts'
-import { ConfidentialFundingCoordinator } from '../../../src/background/confidential-funding-coordinator.ts'
-import { serializeConfidentialFundingPlan } from '../../../src/background/confidential-funding-store.ts'
+} from '../../../src/services/clients/near-intents/confidential/client.ts'
+import { ConfidentialFundingCoordinator } from '../../../src/services/shield/providers/near-confidential/background/coordinator.ts'
+import { serializeConfidentialFundingPlan } from '../../../src/services/shield/providers/near-confidential/background/store.ts'
 import {
   createConfidentialFundingGraph,
   projectConfidentialAppFeeRejection
-} from '../../../src/core/services/confidential-funding/index.ts'
-import { confidentialPrivateTokenId } from '../../../src/core/services/confidential-funding/confidential-funding-portfolio.ts'
+} from '../../../src/core/transactions/confidential-funding/index.ts'
+import { confidentialPrivateTokenId } from '../../../src/services/clients/near-intents/confidential/token-id.ts'
 import { parseTransactionGraph } from '../../../src/core/transactions/domain/index.ts'
 import { InMemoryTransactionRepository } from '../../../src/infrastructure/persistence/repositories/in-memory-transaction-repository.ts'
 import { getActivityFailureLabel } from '../../../src/popup/services/multichain-activity-presentation.ts'

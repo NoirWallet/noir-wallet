@@ -12,7 +12,7 @@ import {
   type RheaSwapQuoteRequest,
   type RheaSwapReviewView,
   type RheaSwapToken
-} from '@/core/services/rhea-swap'
+} from '@/core/transactions/rhea-swap'
 import { createInitialProductChainRegistry } from '@/core/chains/registry'
 import { safeBig } from '@/lib/big'
 import {
@@ -235,7 +235,7 @@ export function resolveSwapRefreshChainId(
 export {
   getRheaSwapQuoteDeadline,
   isRheaSwapQuoteFresh
-} from '@/core/services/rhea-swap/rhea-swap-quote-validity'
+} from '@/core/transactions/rhea-swap/rhea-swap-quote-validity'
 
 export function resolveShieldDomainZecFundingSource(input: {
   readonly ordinarySwapRequested: boolean

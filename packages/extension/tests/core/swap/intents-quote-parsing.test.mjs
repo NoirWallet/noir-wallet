@@ -2,14 +2,12 @@ import { test } from 'node:test'
 import { expect } from '@playwright/test'
 import { ONE_CLICK_TOKEN_CATALOG_URL } from '../../../src/config/intents.ts'
 
-import { BackgroundSwapTokenCatalog } from '../../../src/background/swap-token-catalog.ts'
+import { BackgroundSwapTokenCatalog } from '../../../src/services/swap/background/token-catalog.ts'
 import { evaluateIntentsStatusQuoteBinding } from '@/services/clients/near-intents/status'
 import { parseSwapTokenCatalogResponse } from '@/services/clients/near-intents/validate'
-import { fetchQuote } from '../../../src/services/swap/one-click-swap-quote.ts'
-import {
-  parseQuoteSuccessResponse,
-  parseSwapStatusResponse
-} from '../../../src/services/swap/one-click-swap-response.ts'
+import { fetchQuote } from '../../../src/services/swap/providers/one-click/quote.ts'
+import { parseOneClickQuote } from '../../../src/services/clients/near-intents/one-click/quote.ts'
+import { parseSwapStatusResponse } from '../../../src/services/clients/near-intents/one-click/status.ts'
 import { parseCoinGeckoIconCatalogResponse } from '../../../src/services/swap/swap-token-icons.ts'
 
 function installCatalogStorage(testContext) {
@@ -222,21 +220,16 @@ function response(overrides = {}) {
 
 test.describe('Near Intents quote response parsing', () => {
   test('keeps only the bounded fields used for review and signing', () => {
-    expect(parseQuoteSuccessResponse(response())).toEqual({
-      quoteStatus: 'success',
-      quoteSuccessResult: {
-        quote: {
-          amountIn: '1000',
-          amountOut: '900',
-          minAmountOut: '895',
-          amountInFormatted: '0.000000000000001',
-          amountOutFormatted: '0.000009',
-          amountInUsd: '0.01',
-          amountOutUsd: '0.009',
-          depositAddress: '0x2222222222222222222222222222222222222222',
-          deadline: '2026-08-11T01:00:00.000Z'
-        }
-      }
+    expect(parseOneClickQuote(response())).toEqual({
+      amountIn: '1000',
+      amountOut: '900',
+      minAmountOut: '895',
+      amountInFormatted: '0.000000000000001',
+      amountOutFormatted: '0.000009',
+      amountInUsd: '0.01',
+      amountOutUsd: '0.009',
+      depositAddress: '0x2222222222222222222222222222222222222222',
+      deadline: '2026-08-11T01:00:00.000Z'
     })
   })
 
@@ -249,7 +242,7 @@ test.describe('Near Intents quote response parsing', () => {
       { depositAddress: ' address ' },
       { depositAddress: `x${'0'.repeat(512)}` }
     ]) {
-      expect(() => parseQuoteSuccessResponse(response(invalid))).toThrow(/Near Intents/)
+      expect(() => parseOneClickQuote(response(invalid))).toThrow(/Near Intents/)
     }
   })
 })

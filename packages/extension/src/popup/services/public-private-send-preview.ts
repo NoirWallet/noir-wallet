@@ -6,7 +6,7 @@ import {
   nearDirectQuoteAsset
 } from '@/core/chains/near/near-incognito-move'
 import type { PortfolioReadModel } from '@/core/portfolio'
-import type { RheaSwapQuoteMode, RheaSwapToken } from '@/core/services/rhea-swap'
+import type { RheaSwapQuoteMode, RheaSwapToken } from '@/core/transactions/rhea-swap'
 import { getSendRouteCostFromAmounts } from './send-route-cost'
 import { preferWalletEvmQuoteToken } from './token-address-discovery'
 import {

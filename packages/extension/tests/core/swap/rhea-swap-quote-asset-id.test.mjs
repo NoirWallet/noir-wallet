@@ -3,14 +3,14 @@ import { it } from 'node:test'
 import {
   normalizeCrossChainToTokenList,
   normalizeFromTokenList
-} from '../../../src/services/swap/rhea-swap-token-catalog.ts'
-import { serializeQuoteRequest } from '../../../src/core/services/rhea-swap/rhea-swap-protocol.ts'
+} from '../../../src/services/clients/crosschain-dex/token-catalog.ts'
+import { serializeQuoteRequest } from '../../../src/services/clients/crosschain-dex/protocol.ts'
+import { parseRheaSwapQuoteRequest } from '../../../src/core/transactions/rhea-swap/rhea-swap-model.ts'
 import {
-  parseRheaSwapQuoteRequest,
   toRheaSwapToken,
   toRheaSwapProtocolRequest
-} from '../../../src/core/services/rhea-swap/rhea-swap-model.ts'
-import { parseRheaSwapToken } from '../../../src/core/services/rhea-swap/rhea-swap-runtime.ts'
+} from '../../../src/services/swap/providers/crosschain-dex/adapter.ts'
+import { parseRheaSwapToken } from '../../../src/core/transactions/rhea-swap/rhea-swap-runtime.ts'
 import {
   filterSelectableSwapDestinationTokens,
   filterSwapDestinationTokens
@@ -24,7 +24,7 @@ import { resolveSwapTokenSelection } from '../../../src/popup/services/swap-toke
 import {
   MemoryRheaSwapQuoteSessionStore,
   RheaSwapService
-} from '../../../src/background/rhea-swap-service.ts'
+} from '../../../src/services/swap/providers/rhea/background/service.ts'
 
 const zcashCatalogRow = Object.freeze({
   assetId: 'zec:mainnet:native',

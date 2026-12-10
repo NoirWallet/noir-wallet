@@ -2,7 +2,7 @@ import { create } from 'zustand'
 import { persist } from 'zustand/middleware'
 import { createChromeStorageAdapter } from '@/lib/chrome-storage-adapter'
 import type { AddressType } from '@/types'
-import type { RheaSwapQuoteMode } from '@/core/services/rhea-swap'
+import type { RheaSwapQuoteMode } from '@/core/transactions/rhea-swap'
 
 const MAX_RECENT_ADDRESSES = 5
 export const SWAP_PREFERENCES_STORAGE_KEY = 'swap_preferences'

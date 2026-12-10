@@ -1,4 +1,4 @@
-import type { ConfidentialQuote } from '@/core/services/confidential-funding'
+import type { ConfidentialQuote } from '@/core/transactions/confidential-funding'
 
 export interface ConfidentialSession {
   readonly accessToken: string

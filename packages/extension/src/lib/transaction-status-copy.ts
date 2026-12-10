@@ -1,7 +1,7 @@
 import type { SwapStatusType } from '@/services/clients/near-intents/types'
 import type { Transaction, TransactionStatus, TransactionType } from '@/types'
 import type { TxFailureReason } from '@/types/wallet'
-import { isIntentsSettledTransaction } from '@/lib/cross-chain-transaction'
+import { isIntentsSettledTransaction } from '@/core/transactions/domain/cross-chain-settlement'
 import { INTENTS_PROGRESS_STALE_MS } from '@/lib/intents-progress'
 import type { TransactionPresentationTone } from '@/lib/transaction-status-presentation'
 

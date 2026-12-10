@@ -1,21 +1,19 @@
 import { loadActiveReceiveWalletSet } from '@/core/accounts/application/active-wallet-set'
-import type { AccountId } from '@/core/accounts/domain'
+import type { AccountId, ChainAccount } from '@/core/accounts/domain'
 import type { AddressGatedChainRegistry, AssetRegistry } from '@/core/chains/registry'
 import type { KeyDomainId } from '@/core/keyring/domain'
+import type { ReadZcashBalance } from '@/core/chains/zcash/balance'
 import {
   buildPortfolioReadModel,
-  type PortfolioReadErrorCode,
   type PortfolioChainView,
   type PortfolioReadModel,
-  type PortfolioSourceSnapshot,
-  type PortfolioSourceStatus
+  type PortfolioSourceSnapshot
 } from '@/core/portfolio'
 import type { ActiveEvmPortfolioSource } from '@/infrastructure/chains/evm'
 import type { ActiveBitcoinPortfolioSource } from '@/infrastructure/chains/bitcoin'
 import type { ActiveSingleChainPortfolioSource } from './single-chain-portfolio-coordinator'
 import { readZcashPortfolioSource } from '@/infrastructure/chains/zcash'
 import type { StorageV2GenerationId, StorageV2ReadRepository } from '@/ports/repositories'
-import type { ZcashBalance } from '@/types'
 import type { AccountNetworkFamily } from '@/core/wallet/account-network-selection'
 
 type UnifiedPortfolioStorageRepository = Pick<
@@ -32,16 +30,11 @@ interface PortfolioRefreshOptions {
   readonly onChainRefreshed?: (chainId: string, chain?: PortfolioChainView) => void
 }
 
-export interface ZcashPortfolioRuntimeState {
-  readonly balance: ZcashBalance | null
-  readonly status: PortfolioSourceStatus
-  readonly updatedAt: number
-  readonly errorCode?: PortfolioReadErrorCode
-}
-
 export interface EvmPortfolioSourceReader {
-  readonly readCachedActiveSource: () => Promise<ActiveEvmPortfolioSource | null>
-  readonly refreshActiveSource: () => Promise<ActiveEvmPortfolioSource | null>
+  readonly readCachedActiveSource: (
+    account: ChainAccount
+  ) => Promise<ActiveEvmPortfolioSource | null>
+  readonly refreshActiveSource: (account: ChainAccount) => Promise<ActiveEvmPortfolioSource | null>
 }
 
 export interface EvmPortfolioSourceRegistration {
@@ -79,10 +72,7 @@ export interface UnifiedPortfolioCoordinatorOptions {
   readonly nearPortfolio?: SingleChainPortfolioSourceReader
   readonly onBackgroundBitcoinRefreshError?: (error: unknown) => void
   readonly onBackgroundBitcoinRefreshSettled?: (source: ActiveBitcoinPortfolioSource | null) => void
-  readonly readZcashState: (scope: {
-    readonly keyDomainId: KeyDomainId
-    readonly accountId: AccountId
-  }) => ZcashPortfolioRuntimeState
+  readonly readZcashState: ReadZcashBalance
 }
 
 export const PORTFOLIO_COORDINATOR_STAGES = Object.freeze([
@@ -234,7 +224,7 @@ export class UnifiedPortfolioCoordinator {
     if (zcashAccount) {
       sources.push(
         atSynchronousStage('zcash-source', () => {
-          const state = this.options.readZcashState(scope)
+          const state = this.options.readZcashState({ ...scope, chainId: zcashAccount.chain.id })
           return readZcashPortfolioSource({
             chainId: zcashAccount.chain.id,
             chainAccount: zcashAccount.chainAccount,
@@ -280,12 +270,15 @@ export class UnifiedPortfolioCoordinator {
         const readSource = async () => {
           const source = await atStage(`${family}-source`, () => {
             if (family === 'bitcoin') return readBitcoin(refresh)
+            if (family === 'evm') {
+              const portfolio = registrations.get(chain.id)
+              if (!portfolio) throw new Error('Enabled evm Portfolio source is unavailable')
+              return refresh
+                ? portfolio.refreshActiveSource(chainAccount)
+                : portfolio.readCachedActiveSource(chainAccount)
+            }
             const portfolio =
-              family === 'evm'
-                ? registrations.get(chain.id)
-                : family === 'solana'
-                  ? this.options.solanaPortfolio
-                  : this.options.nearPortfolio
+              family === 'solana' ? this.options.solanaPortfolio : this.options.nearPortfolio
             if (!portfolio) throw new Error(`Enabled ${family} Portfolio source is unavailable`)
             return refresh ? portfolio.refreshActiveSource() : portfolio.readCachedActiveSource()
           })

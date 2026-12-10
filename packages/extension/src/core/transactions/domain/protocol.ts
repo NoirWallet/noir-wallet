@@ -1,10 +1,10 @@
 import { parseAssetDisplayMetadata, parseAssetId, parseChainId } from '@/core/chains/registry'
 import type { AssetDisplayMetadata, AssetId, ChainId } from '@/core/chains/domain'
-import type { OneClickOrder } from '@/services/clients/near-intents/types'
 import {
   parseOneClickDepositMemo,
-  parseOneClickViewer
-} from '@/services/clients/near-intents/order'
+  parseOneClickViewer,
+  type OneClickOrder
+} from './one-click-order'
 
 const RAW_AMOUNT_PATTERN = /^(0|[1-9][0-9]{0,77})$/
 const CONTROL_CHARACTERS = /[\u0000-\u001f\u007f-\u009f]/

@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import type { ConfidentialFundingPreview } from '@/core/services/confidential-funding'
+import type { ConfidentialFundingPreview } from '@/core/transactions/confidential-funding'
 import {
   confidentialFundingClient,
   type PrepareConfidentialFundingRequest

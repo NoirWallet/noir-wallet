@@ -1,4 +1,4 @@
-import { isDeprecatedIntentsToken } from '@/services/clients/near-intents/assets'
+import { isDeprecatedIntentsToken } from '@/config/intents-asset-policy'
 import type { PortfolioAssetView, PortfolioChainView, PortfolioReadModel } from '@/core/portfolio'
 import type { ActivityItem } from '@/core/activity'
 import { supportsEvmConfidentialShield } from '@/core/chains/evm'
@@ -14,10 +14,8 @@ import {
   getBundledInitialProductAssetDefinitions,
   parseAssetId
 } from '@/core/chains/registry'
-import {
-  getAssetMarketMappings,
-  getAssetProtocolSourceMappings
-} from '@/core/prices/asset-market-mappings'
+import { getIntentsProtocolAssetMappings } from '@/config/intents-asset-ids'
+import { getAssetMarketMappings } from '@/core/prices/asset-market-identity'
 import type { FundingSource, Network } from '@/types'
 import { isAddress } from 'viem'
 import { parseZcashAddress } from '@/core/address-book/address-book'
@@ -26,16 +24,18 @@ import type { EvmFeeSelection } from '@/infrastructure/chains/evm'
 import type {
   ConfidentialFundingPlan,
   ConfidentialFundingReview
-} from '@/core/services/confidential-funding'
-import { getConfidentialAvailableForAsset } from '@/core/services/confidential-funding'
+} from '@/core/transactions/confidential-funding'
+import { getConfidentialAvailableForAsset } from '@/core/portfolio/confidential-funding-portfolio'
+import {
+  getNearConfidentialAvailableForAsset,
+  toConfidentialPortfolioBalances
+} from '@/services/shield/providers/near-confidential/balances'
 import { NEAR_CHAIN_FEATURE_FLAG } from '@/config/multichain-feature-flags'
 import { readEnabledChainFeatureFlags } from '@/config/enabled-chain-feature-flags'
 import { parseNearAccountId } from '@/core/chains/near/identifiers'
 import {
-  NEAR_CONFIDENTIAL_CHAIN_ASSET_ID,
-  NEAR_CONFIDENTIAL_PROTOCOL_ASSET_ID
-} from '@/background/confidential-near-quote'
-import {
+  NEAR_MAINNET_NATIVE_ASSET_ID,
+  NEAR_WRAPPED_PROTOCOL_ASSET_ID,
   decodeNearContractId,
   isNearWrappedProtocolAsset,
   nearConfidentialPortfolioAssetId
@@ -233,7 +233,7 @@ export function listShieldFundingAssets(
     assets: Object.freeze([]),
     errorCodes: Object.freeze([])
   })
-  const native = getAssetProtocolSourceMappings(network, bundled).flatMap(mapping => {
+  const native = getIntentsProtocolAssetMappings(network, bundled).flatMap(mapping => {
     const entry = bundled.get(mapping.assetId)
     const token = tokensByAssetId.get(mapping.protocolAssetId)
     return entry?.asset.kind === 'native' &&
@@ -292,7 +292,7 @@ function bundledNearSendLabel(network: Network): {
 } {
   const chains = createInitialProductChainRegistry(network)
   const registry = createAssetRegistry(chains, getBundledInitialProductAssetDefinitions(network))
-  const metadata = registry.get(NEAR_CONFIDENTIAL_CHAIN_ASSET_ID)?.metadata
+  const metadata = registry.get(NEAR_MAINNET_NATIVE_ASSET_ID)?.metadata
   return {
     name: metadata?.name ?? 'NEAR',
     symbol: metadata?.symbol ?? 'NEAR'
@@ -307,18 +307,18 @@ function nearNativeShieldHolding(
   const assetId = holding.assetId
   const accepted =
     assetId === undefined ||
-    assetId === NEAR_CONFIDENTIAL_CHAIN_ASSET_ID ||
-    isNearWrappedProtocolAsset(assetId, NEAR_CONFIDENTIAL_PROTOCOL_ASSET_ID)
+    assetId === NEAR_MAINNET_NATIVE_ASSET_ID ||
+    isNearWrappedProtocolAsset(assetId, NEAR_WRAPPED_PROTOCOL_ASSET_ID)
   if (!accepted) return holding
   if (
-    assetId === NEAR_CONFIDENTIAL_CHAIN_ASSET_ID &&
+    assetId === NEAR_MAINNET_NATIVE_ASSET_ID &&
     (holding.chainId === undefined || holding.chainId === 'near:mainnet')
   ) {
     return holding
   }
   return {
     ...holding,
-    assetId: NEAR_CONFIDENTIAL_CHAIN_ASSET_ID,
+    assetId: NEAR_MAINNET_NATIVE_ASSET_ID,
     chainId: 'near:mainnet'
   }
 }
@@ -339,28 +339,28 @@ function nearShieldFundingAsset(
     return []
   }
   const rows: ShieldFundingAsset[] = []
-  const wrapToken = tokensByAssetId.get(NEAR_CONFIDENTIAL_PROTOCOL_ASSET_ID)
+  const wrapToken = tokensByAssetId.get(NEAR_WRAPPED_PROTOCOL_ASSET_ID)
   if (
-    !seen.has(NEAR_CONFIDENTIAL_PROTOCOL_ASSET_ID) &&
+    !seen.has(NEAR_WRAPPED_PROTOCOL_ASSET_ID) &&
     wrapToken &&
     !isDeprecatedIntentsToken(wrapToken) &&
     wrapToken.decimals === 24
   ) {
     const nearLabel = bundledNearSendLabel(network)
     const managed = {
-      assetId: NEAR_CONFIDENTIAL_CHAIN_ASSET_ID,
+      assetId: NEAR_MAINNET_NATIVE_ASSET_ID,
       chainId: 'near:mainnet',
-      protocolAssetId: NEAR_CONFIDENTIAL_PROTOCOL_ASSET_ID,
+      protocolAssetId: NEAR_WRAPPED_PROTOCOL_ASSET_ID,
       blockchain: wrapToken.blockchain,
       symbol: nearLabel.symbol,
       decimals: wrapToken.decimals
     }
     const holding = nearNativeShieldHolding(
-      confidentialHolding(model, NEAR_CONFIDENTIAL_PROTOCOL_ASSET_ID)
+      confidentialHolding(model, NEAR_WRAPPED_PROTOCOL_ASSET_ID)
     )
     const asset = fundingAssetView(model, managed, nearLabel.name, holding)
     if (asset && asset.metadata.decimals === wrapToken.decimals) {
-      seen.add(NEAR_CONFIDENTIAL_PROTOCOL_ASSET_ID)
+      seen.add(NEAR_WRAPPED_PROTOCOL_ASSET_ID)
       rows.push({
         asset,
         chain,
@@ -374,7 +374,7 @@ function nearShieldFundingAsset(
       continue
     }
     const assetId = nearConfidentialPortfolioAssetId(token.assetId)
-    if (!assetId || assetId === NEAR_CONFIDENTIAL_CHAIN_ASSET_ID) continue
+    if (!assetId || assetId === NEAR_MAINNET_NATIVE_ASSET_ID) continue
     const managed = {
       assetId,
       chainId: 'near:mainnet',
@@ -429,7 +429,7 @@ export function shieldFundingAvailableRaw(
 ): string {
   const listed =
     asset && balances
-      ? getConfidentialAvailableForAsset(balances, asset.managed.protocolAssetId)
+      ? getNearConfidentialAvailableForAsset(balances, asset.managed.protocolAssetId)
       : null
   if (asset?.chain.chain.family === 'near') {
     const raw = asset.asset.balance.confidentialRaw
@@ -515,12 +515,12 @@ export function resolveShieldManagedAsset(
   if (catalogAsset) return catalogAsset
   if (
     nearShieldEnabled() &&
-    asset.asset.id === NEAR_CONFIDENTIAL_CHAIN_ASSET_ID &&
+    asset.asset.id === NEAR_MAINNET_NATIVE_ASSET_ID &&
     asset.metadata.decimals === 24
   ) {
     const token = tokens.find(
       item =>
-        item.assetId === NEAR_CONFIDENTIAL_PROTOCOL_ASSET_ID &&
+        item.assetId === NEAR_WRAPPED_PROTOCOL_ASSET_ID &&
         item.decimals === 24 &&
         !isDeprecatedIntentsToken(item)
     )
@@ -528,7 +528,7 @@ export function resolveShieldManagedAsset(
     return Object.freeze({
       assetId: asset.asset.id,
       chainId: asset.asset.chainId,
-      protocolAssetId: NEAR_CONFIDENTIAL_PROTOCOL_ASSET_ID,
+      protocolAssetId: NEAR_WRAPPED_PROTOCOL_ASSET_ID,
       blockchain: token.blockchain
     })
   }
@@ -556,7 +556,7 @@ export function resolveShieldManagedAsset(
   if (asset.asset.kind !== 'native' || !asset.asset.chainId.startsWith('eip155:')) return null
   const chains = createInitialProductChainRegistry(network)
   const registry = createAssetRegistry(chains, getBundledInitialProductAssetDefinitions(network))
-  const mapping = getAssetProtocolSourceMappings(network, registry).find(
+  const mapping = getIntentsProtocolAssetMappings(network, registry).find(
     item => item.assetId === asset.asset.id
   )
   if (!mapping) return null
@@ -586,6 +586,10 @@ export function listNearShieldPickerAssets(input: {
   readonly from: TransferDomain
   readonly shieldBalances?: readonly Readonly<{ tokenId: string; available: string }>[] | null
 }): readonly NearShieldPickerAsset[] {
+  const shieldBalances =
+    input.from === 'shield' && input.shieldBalances
+      ? toConfidentialPortfolioBalances(input.shieldBalances)
+      : null
   return input.assets.filter(item => {
     if (
       item.chain.chain.family !== 'near' ||
@@ -602,10 +606,9 @@ export function listNearShieldPickerAssets(input: {
     if (!managed) return false
     if (input.from === 'shield') {
       return (
-        input.shieldBalances != null &&
-        BigInt(
-          getConfidentialAvailableForAsset(input.shieldBalances, managed.protocolAssetId) ?? '0'
-        ) > 0n
+        shieldBalances !== null &&
+        BigInt(getConfidentialAvailableForAsset(shieldBalances, managed.protocolAssetId) ?? '0') >
+          0n
       )
     }
     // Deposit keeps zero public balances so the grouped picker can fold them.
@@ -691,7 +694,7 @@ function isShieldMoveDestination(
     getAssetMarketMappings(network, assets).map(mapping => [mapping.assetId, mapping.marketAssetId])
   )
   const protocolIds = new Map(
-    getAssetProtocolSourceMappings(network, assets).map(mapping => [
+    getIntentsProtocolAssetMappings(network, assets).map(mapping => [
       mapping.assetId,
       mapping.protocolAssetId
     ])
@@ -1047,7 +1050,7 @@ export function buildShieldTransferRequest(
     input.chain.chain.family === 'near' &&
     input.network === 'mainnet' &&
     nearShieldEnabled() &&
-    (input.managed.protocolAssetId === NEAR_CONFIDENTIAL_PROTOCOL_ASSET_ID ||
+    (input.managed.protocolAssetId === NEAR_WRAPPED_PROTOCOL_ASSET_ID ||
       nearConfidentialPortfolioAssetId(input.managed.protocolAssetId) === input.asset.asset.id)
   if (
     !(input.method === 'cluster'

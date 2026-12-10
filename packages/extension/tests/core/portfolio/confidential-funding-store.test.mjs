@@ -4,7 +4,7 @@ import { expect } from '@playwright/test'
 import {
   ChromeConfidentialFundingStore,
   CONFIDENTIAL_BALANCE_CACHE_TTL_MS
-} from '../../../src/background/confidential-funding-store.ts'
+} from '../../../src/services/shield/providers/near-confidential/background/store.ts'
 
 function storageArea() {
   const values = new Map()

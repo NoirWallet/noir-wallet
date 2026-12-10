@@ -1,10 +1,13 @@
-import type { CombinedEvmSwapInput, CombinedEvmSwapProgress } from '@/background/combined-evm-swap'
+import type {
+  CombinedEvmSwapInput,
+  CombinedEvmSwapProgress
+} from '@/background/swap/combined-evm-swap'
 import type { TransactionGraph } from '@/core/transactions/domain'
 import type {
   SwapApprovalContinuation,
   SwapApprovalContinuationInput,
   SwapApprovalContinuationResult
-} from '@/background/swap-approval-continuation'
+} from '@/background/approvals/swap-approval-continuation'
 
 type LedgerSwapApprovalState =
   | { readonly kind: 'submitted'; readonly graph: TransactionGraph }

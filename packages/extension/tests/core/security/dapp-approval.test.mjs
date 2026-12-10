@@ -66,8 +66,8 @@ globalThis.chrome = {
 }
 
 const [{ DAppHandler }, { pendingRequestsManager }] = await Promise.all([
-  import('../../../src/background/dapp-handler.ts'),
-  import('../../../src/background/pending-requests.ts')
+  import('../../../src/background/dapp/dapp-handler.ts'),
+  import('../../../src/background/approvals/pending-requests.ts')
 ])
 
 after(() => {

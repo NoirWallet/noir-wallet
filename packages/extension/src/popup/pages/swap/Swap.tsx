@@ -1,4 +1,4 @@
-import { findCatalogPrice } from '@/core/prices/catalog-price-identity'
+import { findCatalogPrice } from '@/services/market/catalog-price-identity'
 import { ZCASH_FEE_QUOTE_EXPIRED, ZcashFeeQuoteExpiredError } from '@/core/zcash/transfer-result'
 import { ShieldSwap } from '../portfolio/ShieldSwap'
 import {
@@ -68,7 +68,7 @@ import type {
   RheaSwapReviewView,
   RheaSwapToken,
   RheaSwapSolanaTransactionReview
-} from '@/core/services/rhea-swap'
+} from '@/core/transactions/rhea-swap'
 import {
   detectAddressType,
   formatChainName,
@@ -104,7 +104,7 @@ import {
   rheaQuoteTerms
 } from '@/popup/services/quote-review'
 import { QuoteReviewChanges } from '@/popup/components/transaction/QuoteReviewChanges'
-import { sameNativeZecQuoteBinding } from '@/core/services/native-zec-intents-swap'
+import { sameNativeZecQuoteBinding } from '@/core/transactions/native-zec-intents-swap'
 import {
   openHardwareSignAndWait,
   openHardwareSignTab,
@@ -168,7 +168,7 @@ import {
 } from '@/popup/services/private-balance-transfer'
 import { canAuthorizeNearConfidentialShield } from '@/popup/services/shield-login'
 import { supportsEvmPrivateExecution } from '@/core/chains/evm'
-import { NEAR_INCOGNITO_UNFUNDED_ERROR } from '@/core/services/rhea-swap/rhea-swap-near-private-route'
+import { NEAR_INCOGNITO_UNFUNDED_ERROR } from '@/core/chains/near/rhea-swap-near-private-route'
 import { nearPrivateSwapExecutionAvailable } from '@/popup/services/near-quote-asset-execution'
 import { TransactionNotice } from '../../components/transaction/TransactionNotice'
 import { ZcashSyncProgress } from '../../components/zcash/ZcashSyncProgress'
@@ -230,7 +230,7 @@ import {
 import { useWalletAssets } from '@/popup/hooks/useWalletAssets'
 import { useRestoreSwapPair } from '@/popup/hooks/useRestoreSwapPair'
 import { findAssetPrice } from '@/core/prices'
-import { resolveRheaSwapCanonicalAssetId } from '@/core/services/rhea-swap/rhea-swap-asset-identity'
+import { resolveRheaSwapCanonicalAssetId } from '@/services/clients/near-intents/assets/protocol-identity'
 import {
   createSwapTokenPreferenceScope,
   findSavedSwapToken,
@@ -280,9 +280,9 @@ import {
   type CombinedSwapFeeLimit
 } from '@/popup/services/rhea-evm-approval'
 import { swapApprovalContinuationClient } from '@/popup/services/swap-approval-continuation-client'
-import type { CombinedEvmSwapProgress } from '@/background/combined-evm-swap'
+import type { CombinedEvmSwapProgress } from '@/background/swap/combined-evm-swap'
 import type { RheaSwapTransactionBinding } from '@/core/transactions/domain'
-import type { SwapApprovalContinuation } from '@/background/swap-approval-continuation'
+import type { SwapApprovalContinuation } from '@/background/approvals/swap-approval-continuation'
 import { TransactionReviewView } from '@/popup/components/transaction/TransactionReviewView'
 import { TransactionReviewParty } from '@/popup/components/transaction/TransactionReviewParty'
 import { NetworkFeeTierPicker } from '@/popup/components/transaction/NetworkFeeTierPicker'

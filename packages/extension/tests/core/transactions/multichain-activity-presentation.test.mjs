@@ -3,7 +3,7 @@ import { expect } from '@playwright/test'
 import { selectActivityObservation } from '../../../src/popup/services/activity-observation.ts'
 import { getActivityAction } from '../../../src/popup/services/activity-action-label.ts'
 import { filterActivityItems } from '../../../src/popup/services/activity-list-model.ts'
-import { projectLegacyShieldWithdrawActivityGraph } from '../../../src/core/services/confidential-funding/confidential-funding-graph.ts'
+import { projectLegacyShieldWithdrawActivityGraph } from '../../../src/core/transactions/confidential-funding/confidential-funding-graph.ts'
 
 import {
   buildActivityExecutionAddressModes,

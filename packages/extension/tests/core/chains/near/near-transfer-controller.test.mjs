@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import { expect } from '@playwright/test'
 
-import { BackgroundNearTransferController } from '../../../../src/background/near-transfer-controller.ts'
+import { BackgroundNearTransferController } from '../../../../src/background/transactions/transfer/near-transfer-controller.ts'
 
 const chainId = 'near:testnet'
 const signerId = '00'.repeat(32)

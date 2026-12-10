@@ -1,5 +1,6 @@
 import type { SwapStatus } from '@/services/clients/near-intents/types'
-import type { Transaction } from '@/types'
+import type { QuoteBinding, Transaction } from '@/types'
+import { getRecordedSettlementOutcome } from './transaction-status'
 import type {
   TransactionLifecycleStatus,
   TransactionSegmentEvidence,
@@ -13,8 +14,9 @@ type ProgressSegment = Readonly<{
 }>
 type TransactionHashes = NonNullable<SwapStatus['swapDetails']>['originChainTxHashes']
 
-export function getZcashRheaSwapProgress(
+export function getBoundZcashSwapProgress(
   transaction: Transaction | undefined,
+  provider: NonNullable<QuoteBinding['provider']>,
   quoteHandle: string | undefined,
   current: SwapStatus | null
 ): SwapStatus | null {
@@ -22,25 +24,21 @@ export function getZcashRheaSwapProgress(
   if (
     !quoteHandle ||
     transaction?.type !== 'swap' ||
-    binding?.provider !== 'rhea-cross-chain-dex' ||
+    binding?.provider !== provider ||
     binding.quoteHandle !== quoteHandle
   )
     return null
 
   const status =
-    transaction.status === 'success'
-      ? 'SUCCESS'
-      : transaction.status === 'failed'
-        ? transaction.memo === 'Refunded'
-          ? 'REFUNDED'
-          : 'FAILED'
-        : (current?.status ?? 'PENDING_DEPOSIT')
-  return mergeSwapProgressStatus(current, {
+    getRecordedSettlementOutcome(transaction) ??
+    (transaction.status === 'relay_confirmed' ? 'SUCCESS' : (current?.status ?? 'PENDING_DEPOSIT'))
+  const merged = mergeSwapProgressStatus(current, {
     status,
     ...(transaction.destinationTxHash && {
       swapDetails: { destinationChainTxHashes: [{ hash: transaction.destinationTxHash }] }
     })
   })
+  return merged.status === status ? merged : { ...merged, status }
 }
 
 function mergeHashes(current: TransactionHashes, incoming: TransactionHashes): TransactionHashes {

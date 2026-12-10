@@ -1,7 +1,7 @@
 import { after, test } from 'node:test'
 import { expect } from '@playwright/test'
 import { ONE_CLICK_TOKEN_CATALOG_URL } from '../../../src/config/intents.ts'
-import { zatsToZec, zecToZats } from '../../../src/core/services/native-zec-intents-swap.ts'
+import { zatsToZec, zecToZats } from '../../../src/core/transactions/native-zec-intents-swap.ts'
 
 globalThis.location = {
   href: 'chrome-extension://test/src/background/index.js',
@@ -17,9 +17,9 @@ const {
   NativeZecIntentsSwapCoordinator,
   readNativeZecIntentsStatusViewer,
   readNativeZecIntentsSwapStatus
-} = await import('../../../src/background/native-zec-intents-swap.ts')
+} = await import('../../../src/background/swap/native-zec-intents-swap.ts')
 const { ConfidentialFundingApi } =
-  await import('../../../src/services/clients/near-intents/private/client.ts')
+  await import('../../../src/services/clients/near-intents/confidential/client.ts')
 after(() => {
   delete globalThis.chrome
   delete globalThis.location

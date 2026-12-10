@@ -4,14 +4,17 @@ import {
   nearDirectCatalogToken,
   nearDirectQuoteAsset
 } from '@/core/chains/near/near-incognito-move'
-import { resolveRheaPrivateTransferToken, type RheaSwapQuoteMode } from '@/core/services/rhea-swap'
+import {
+  resolveRheaPrivateTransferToken,
+  type RheaSwapQuoteMode
+} from '@/core/transactions/rhea-swap'
 import { preferWalletEvmQuoteToken, toWalletEvmQuoteToken } from './token-address-discovery'
-import type { ConfidentialFundingPreview } from '@/core/services/confidential-funding'
+import type { ConfidentialFundingPreview } from '@/core/transactions/confidential-funding'
 import { formatBaseUnitDecimalAmount, formatFeeAmount } from '@/lib/number-format'
 import { evmWalletClient, type EvmFeeEstimate } from './evm-wallet-client'
 import { rheaSwapClient } from './rhea-swap-client'
 import { requiredRheaEvmApproval } from './rhea-evm-approval'
-import { CONFIDENTIAL_QUOTED_FEE_UNREPRESENTABLE_ERROR } from '@/services/clients/near-intents/private/client'
+import { CONFIDENTIAL_QUOTED_FEE_UNREPRESENTABLE_ERROR } from '@/services/clients/near-intents/confidential/client'
 import { formatIntentsConfirmationTime } from './confirmation-time-format'
 import { readSwapErrorReason } from './swap-quote-error-message'
 

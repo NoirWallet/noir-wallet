@@ -1,22 +1,22 @@
 import { test } from 'node:test'
 import { expect } from '@playwright/test'
 
-import { ConfidentialFundingCoordinator } from '../../../src/background/confidential-funding-coordinator.ts'
-import { OneClickStatusClient } from '../../../src/background/one-click-status-client.ts'
-import { ConfidentialFundingApiError } from '../../../src/services/clients/near-intents/private/client.ts'
-import { serializeConfidentialFundingPlan } from '../../../src/background/confidential-funding-store.ts'
+import { ConfidentialFundingCoordinator } from '../../../src/services/shield/providers/near-confidential/background/coordinator.ts'
+import { OneClickStatusClient } from '../../../src/services/clients/near-intents/one-click/status-client.ts'
+import { ConfidentialFundingApiError } from '../../../src/services/clients/near-intents/confidential/client.ts'
+import { serializeConfidentialFundingPlan } from '../../../src/services/shield/providers/near-confidential/background/store.ts'
 import {
   createConfidentialFundingGraph,
   fingerprintConfidentialValue,
   fingerprintDirectConfidentialApproval,
   projectLegacyUnifiedZecSwapActivityGraph
-} from '../../../src/core/services/confidential-funding/index.ts'
+} from '../../../src/core/transactions/confidential-funding/index.ts'
 import { InMemoryTransactionRepository } from '../../../src/infrastructure/persistence/repositories/in-memory-transaction-repository.ts'
 import { createEvmTransferGraph } from '../../../src/infrastructure/chains/evm/evm-transaction-graph.ts'
 import { assertPersistableTransactionGraph } from '../../../src/infrastructure/persistence/repositories/transaction-repository-support.ts'
 import { buildActivityReadModel } from '../../../src/core/activity/index.ts'
 import { parseTransactionGraph } from '../../../src/core/transactions/domain/index.ts'
-import { confidentialPrivateTokenId } from '../../../src/core/services/confidential-funding/confidential-funding-portfolio.ts'
+import { confidentialPrivateTokenId } from '../../../src/services/clients/near-intents/confidential/token-id.ts'
 import { ZCASH_CHAIN_IDS } from '../../../src/core/chains/registry/chain-ids.ts'
 import { getEvmNetworkConfig } from '../../../src/config/networks.ts'
 import { createConfidentialFundingClient } from '../../../src/popup/services/confidential-funding-client.ts'
@@ -31,6 +31,8 @@ const scope = { keyDomainId: 'wallet:one', accountId: 'account:one' }
 const signerId = '0x1111111111111111111111111111111111111111'
 const peaAddress = '0x2222222222222222222222222222222222222222'
 const now = 1_000
+const shieldSite = 'https://shield.example.test'
+const shieldAuthorization = { origin: shieldSite, revision: 7 }
 
 function ownerOrder(depositAddress, walletAddress = signerId) {
   return {
@@ -441,7 +443,11 @@ async function harness(
   return { initial, state, store, repository, api, restart, signer, hooks }
 }
 
-function directPreparationHarness(protocolTokens, getNativeZecActiveAccount) {
+function directPreparationHarness(
+  protocolTokens,
+  getNativeZecActiveAccount,
+  { readShieldAuthorizationRevision } = {}
+) {
   const plans = new Map()
   const state = {
     now: 1_000,
@@ -521,7 +527,11 @@ function directPreparationHarness(protocolTokens, getNativeZecActiveAccount) {
           keyDomainSource: state.hardware
             ? { kind: 'hardware', vendor: 'ledger' }
             : { kind: 'software' },
-          chainAccount: { scope: { ...scope, accountId: state.identityAccount, chainId } }
+          chainAccount: {
+            scope: { ...scope, accountId: state.identityAccount, chainId },
+            derivation: { scheme: 'bip44', path: "m/44'/60'/0'/0/0" },
+            identity: { kind: 'account-identifier', value: signerId }
+          }
         }
       }
     },
@@ -533,10 +543,17 @@ function directPreparationHarness(protocolTokens, getNativeZecActiveAccount) {
         expiresAt: state.now + 60_000
       }
     },
+    confirmTransaction: async input => {
+      await input.verifyAuthorization?.()
+      await state.afterDepositSign?.()
+      return { rawTransaction: '0xdeadbeef', transactionHash: settlementHash(0) }
+    },
     cancelTransaction: async () => {},
     signMessage: async input => {
       state.signatures += 1
       state.signingChains.push(input.chainId)
+      await state.beforeSign?.(input)
+      await input.verifyAuthorization?.()
       if (state.allowSigning)
         return { standard: 'erc191', payload: input.payload, signature: 'test-signature' }
       throw new Error('unexpected signature')
@@ -561,10 +578,12 @@ function directPreparationHarness(protocolTokens, getNativeZecActiveAccount) {
       if (!input.dry) state.formalQuotes += 1
       state.lastQuoteAmountRaw = input.amountRaw
       state.lastQuoteDeadline = new Date(state.now + 60_000).toISOString()
+      const depositAddress =
+        input.depositType === 'ORIGIN_CHAIN' ? `0x${'3'.repeat(40)}` : 'deposit.near'
       return {
         correlationId: 'quote-one',
         ...(!input.dry
-          ? { oneClickOrder: ownerOrder('deposit.near', input.viewer?.walletAddress) }
+          ? { oneClickOrder: ownerOrder(depositAddress, input.viewer?.walletAddress) }
           : {}),
         quoteRequest: {
           swapType: 'EXACT_INPUT',
@@ -592,7 +611,7 @@ function directPreparationHarness(protocolTokens, getNativeZecActiveAccount) {
           amountIn: input.amountRaw,
           amountOut: input.amountRaw,
           minAmountOut: input.amountRaw,
-          depositAddress: 'deposit.near',
+          depositAddress,
           deadline: state.lastQuoteDeadline,
           ...(state.quoteOverride?.(input) ?? {})
         }
@@ -625,6 +644,7 @@ function directPreparationHarness(protocolTokens, getNativeZecActiveAccount) {
   const options = {
     network: 'mainnet',
     getNativeZecActiveAccount,
+    readShieldAuthorizationRevision,
     api,
     queryOneClickOrderStatus: async () => ownerStatus(await api.getStatus()),
     store,
@@ -681,6 +701,38 @@ function directPreparationHarness(protocolTokens, getNativeZecActiveAccount) {
     zcashAssetId,
     zcashProtocolId
   }
+}
+
+function shieldDappTransferHarness() {
+  const origin = 'https://shield.example.test'
+  const authorization = { revision: 7 }
+  const harness = directPreparationHarness(
+    [{ assetId: 'nep141:eth.omft.near', blockchain: 'eth', symbol: 'ETH', decimals: 18 }],
+    undefined,
+    {
+      readShieldAuthorizationRevision: async (site, account) =>
+        site === origin &&
+        account.walletId === scope.keyDomainId &&
+        account.accountId === scope.accountId
+          ? authorization.revision
+          : null
+    }
+  )
+  const prepare = () =>
+    harness.coordinator.prepareShieldDappTransfer({
+      origin,
+      authorizationRevision: authorization.revision,
+      scope: { ...scope, network: 'mainnet' },
+      token: { chainId: 'eip155:1', assetId: 'eip155:1/slip44:60' },
+      amount: '0.00000000000000006',
+      destination: {
+        kind: 'public',
+        chainId: 'eip155:1',
+        address: '0x3333333333333333333333333333333333333333'
+      }
+    })
+  harness.state.allowSigning = true
+  return { ...harness, prepare, authorization }
 }
 
 async function nearEvmClusterConfirmHarness(direction) {
@@ -865,6 +917,184 @@ async function nearEvmClusterConfirmHarness(direction) {
 }
 
 test.describe('confidential funding persisted recovery', () => {
+  test('blocks the transparent ZEC payment if the site revokes during preflight', async () => {
+    let revision = shieldAuthorization.revision
+    let broadcasts = 0
+    const operationId = 'zec-shield-deposit'
+    const account = { network: 'mainnet', ...scope }
+    const coordinator = new ConfidentialFundingCoordinator({
+      network: 'mainnet',
+      readShieldAuthorizationRevision: async () => revision,
+      store: {
+        getExternalDeposit: async () => ({
+          ...account,
+          depositId: operationId,
+          phase: 'awaiting-payment',
+          expiresAt: now + 60_000,
+          shieldAuthorization
+        })
+      },
+      api: {},
+      signer: {},
+      repository: {},
+      assets: {},
+      evmNetworks: [],
+      assetMappings: [],
+      now: () => now,
+      broadcastZcashShieldDeposit: async input => {
+        revision = null
+        await input.verifyAuthorization()
+        broadcasts += 1
+        return { txHash: 'a'.repeat(64) }
+      }
+    })
+
+    await expect(
+      coordinator.submitShieldDappZcashReceive({
+        origin: shieldSite,
+        scope: account,
+        operationId,
+        verifySite: async () => {}
+      })
+    ).rejects.toMatchObject({ code: 4100 })
+    expect(broadcasts).toBe(0)
+  })
+
+  test('discards a Shield receive signature when authorization changes during the device prompt', async () => {
+    let revision = shieldAuthorization.revision
+    const harness = directPreparationHarness(
+      [{ assetId: 'nep141:eth.omft.near', blockchain: 'eth', symbol: 'ETH', decimals: 18 }],
+      undefined,
+      { readShieldAuthorizationRevision: async () => revision }
+    )
+    harness.state.hardware = true
+    let broadcasts = 0
+    harness.coordinator.rpcByChain.set('eip155:1', {
+      assertExpectedChain: async () => {},
+      getPendingNonce: async () => '0',
+      getNativeBalance: async () => '1000000000000000000',
+      simulateCall: async () => '0x',
+      estimateGas: async () => '21000',
+      getMaximumPriorityFeePerGas: async () => '1000000000',
+      getLatestBlockFee: async () => ({ blockNumber: '1', baseFeePerGas: '1000000000' }),
+      broadcastRawTransaction: async () => {
+        broadcasts += 1
+        return settlementHash(0)
+      }
+    })
+    const review = await harness.coordinator.prepareShieldDappReceive({
+      origin: shieldSite,
+      authorizationRevision: revision,
+      scope: { network: 'mainnet', ...scope },
+      source: { chainId: 'eip155:1', assetId: 'eip155:1/slip44:60' },
+      amount: '0.01'
+    })
+    harness.state.afterDepositSign = () => {
+      revision += 1
+    }
+
+    await expect(
+      harness.coordinator.confirm(review.planId, review.payloadFingerprint)
+    ).rejects.toMatchObject({ code: 4100 })
+    const stored = await harness.coordinator.getPlan(review.planId)
+    expect(stored).toMatchObject({ phase: 'cancelled', shieldAuthorization })
+    expect(stored.preparedDeposit.rawTransaction).toBeUndefined()
+    expect(broadcasts).toBe(0)
+  })
+
+  test('a revoked Shield review leaves the transfer unsigned and cancellable at the authorization boundary', async () => {
+    const h = directPreparationHarness()
+    const review = await h.coordinator.prepare({
+      ...h.request('60'),
+      destinationDomain: 'public',
+      externalRecipient: '0x3333333333333333333333333333333333333333'
+    })
+    await expect(
+      h.coordinator.confirm(review.planId, review.payloadFingerprint, async () => {
+        throw new Error('Site authorization changed')
+      })
+    ).rejects.toThrow('Site authorization changed')
+    expect(h.state.signatures).toBe(0)
+    expect(h.state.submissions).toBe(0)
+    await h.coordinator.cancel(review.planId)
+    expect(h.plans.has(review.planId)).toBe(false)
+  })
+
+  for (const [change, revision] of [
+    ['revoked', null],
+    ['reconnected', 8]
+  ]) {
+    test(`rejects a ${change} Shield dApp transfer before invoking the signer`, async () => {
+      const harness = shieldDappTransferHarness()
+      const review = await harness.prepare()
+      harness.authorization.revision = revision
+
+      await expect(
+        harness.coordinator.confirm(review.planId, review.payloadFingerprint)
+      ).rejects.toThrow(/authorization changed/i)
+      expect(harness.state.signatures).toBe(0)
+      expect(harness.state.submissions).toBe(0)
+    })
+  }
+
+  test('rejects a Shield dApp transfer revoked after the signer is invoked', async () => {
+    const harness = shieldDappTransferHarness()
+    const review = await harness.prepare()
+    harness.state.beforeSign = input => {
+      expect(input.verifyAuthorization).toEqual(expect.any(Function))
+      harness.authorization.revision = null
+    }
+
+    await expect(
+      harness.coordinator.confirm(review.planId, review.payloadFingerprint)
+    ).rejects.toThrow(/authorization changed/i)
+    expect(harness.state.signatures).toBe(1)
+    expect(harness.plans.get(review.planId)?.withdraws[0]?.signedPayload).toBeUndefined()
+    expect(harness.state.submissions).toBe(0)
+  })
+
+  for (const scenario of ['revoked authorization', 'missing legacy authorization binding']) {
+    test(`recovers a signed Shield dApp transfer with ${scenario} in observation-only mode`, async () => {
+      const harness = shieldDappTransferHarness()
+      const review = await harness.prepare()
+      harness.state.settlementStatus = new ConfidentialFundingApiError('unavailable', 503, true)
+      await harness.coordinator.confirm(review.planId, review.payloadFingerprint)
+      await harness.coordinator.continuePlan(review.planId)
+      const frozen = harness.plans.get(review.planId)
+      expect(frozen).toMatchObject({
+        phase: 'submitting',
+        dedupKey: expect.any(String),
+        shieldAuthorization: { revision: harness.authorization.revision },
+        frozenRequest: expect.any(Object),
+        withdraws: [{ signedPayload: { signature: 'test-signature' } }]
+      })
+      expect(harness.state.submissions).toBe(0)
+
+      if (scenario === 'missing legacy authorization binding') {
+        const legacy = { ...frozen }
+        delete legacy.shieldAuthorization
+        harness.plans.set(review.planId, serializeConfidentialFundingPlan(legacy))
+      } else {
+        harness.authorization.revision = null
+      }
+      harness.state.settlementStatus = { status: 'PENDING_DEPOSIT' }
+      const restarted = harness.restart()
+      await restarted.resumeAll()
+
+      expect(harness.state.submissions).toBe(0)
+      const recovered = harness.plans.get(review.planId)
+      expect(recovered.frozenRequest).toBeUndefined()
+      expect(recovered.withdraws[0].signedPayload).toBeUndefined()
+
+      harness.state.settlementStatus = { status: 'SUCCESS', settledAmountOutRaw: '60' }
+      await expect(restarted.continuePlan(review.planId)).resolves.toMatchObject({
+        withdraws: [{ status: 'SUCCESS', settledOutputRaw: '60' }]
+      })
+      expect(harness.state.signatures).toBe(1)
+      expect(harness.state.submissions).toBe(0)
+    })
+  }
+
   test('waits for a user before resuming an unsigned hardware Shield intent', async () => {
     const h = directPreparationHarness()
     h.state.hardware = true
@@ -1643,7 +1873,9 @@ test.describe('confidential funding persisted recovery', () => {
   })
 
   test('uses the reviewed Unshield quote for the wallet recipient without repricing', async () => {
-    const h = directPreparationHarness()
+    const h = directPreparationHarness(undefined, undefined, {
+      readShieldAuthorizationRevision: async () => null
+    })
     const review = await h.coordinator.prepare({ ...h.request('60'), destinationDomain: 'public' })
     expect(review.destinationAddress).toBe(signerId)
     expect(review.quoteAppFeeBps).toBe(50)
@@ -1652,11 +1884,17 @@ test.describe('confidential funding persisted recovery', () => {
     h.state.formalQuoteAppFees = [
       { recipient: 'platform.near', fee: 50, limitOrderId: 'quote-specific' }
     ]
-    await expect(h.coordinator.confirm(review.planId, review.payloadFingerprint)).rejects.toThrow(
-      'unexpected signature'
-    )
+    h.state.allowSigning = true
+    h.state.settlementStatus = { status: 'PENDING_DEPOSIT' }
+    await expect(
+      h.coordinator.confirm(review.planId, review.payloadFingerprint)
+    ).resolves.toMatchObject({
+      phase: 'submitting'
+    })
+    await h.coordinator.continuePlan(review.planId)
     expect(h.state.formalQuotes).toBe(1)
     expect(h.state.signatures).toBe(1)
+    expect(h.state.submissions).toBe(1)
   })
 
   test('ignores formal quote metadata when direct private Shield withdrawal fees are unchanged', async () => {
@@ -2492,6 +2730,7 @@ test.describe('confidential funding persisted recovery', () => {
       destinationDomain: 'shield',
       phase: 'needs-auth',
       resumePhase: 'deposit-confirming',
+      shieldAuthorization,
       source: {
         chainId: 'eip155:1',
         chainName: 'eth',
@@ -2588,6 +2827,7 @@ test.describe('confidential funding persisted recovery', () => {
 
     expect(
       await coordinator.readShieldDappStatus({
+        origin: shieldSite,
         scope: { network: 'mainnet', ...scope },
         operationId: planId
       })
@@ -2614,6 +2854,7 @@ test.describe('confidential funding persisted recovery', () => {
       sourceDomain: 'public',
       destinationDomain: 'shield',
       phase: 'deposit-confirming',
+      shieldAuthorization,
       source: {
         chainId: 'eip155:1',
         chainName: 'eth',
@@ -2738,6 +2979,7 @@ test.describe('confidential funding persisted recovery', () => {
     expect(
       (
         await coordinatorFor(false, 'SUCCESS').readShieldDappStatus({
+          origin: shieldSite,
           scope: { network: 'mainnet', ...scope },
           operationId: planId
         })
@@ -2749,11 +2991,30 @@ test.describe('confidential funding persisted recovery', () => {
       ).status
     ).toBe('broadcast')
 
-    plan = serializeConfidentialFundingPlan({
-      ...plan,
-      phase: 'deposit-confirming',
-      resumePhase: undefined
-    })
+    const alreadyObserved = plan
+    for (const binding of [shieldAuthorization, undefined]) {
+      plan = serializeConfidentialFundingPlan({
+        ...alreadyObserved,
+        phase: 'deposit-signed',
+        resumePhase: undefined,
+        slippageBps: 50,
+        dedupKey: 'shield:' + 'a'.repeat(64),
+        shieldAuthorization: binding,
+        preparedDeposit: {
+          ...alreadyObserved.preparedDeposit,
+          rawTransaction: '0xdeadbeef',
+          transactionHash
+        }
+      })
+      await expect(
+        coordinatorFor(false, 'PROCESSING').continuePlan(planId)
+      ).resolves.toMatchObject({
+        phase: 'deposit-confirming',
+        errorStatus: 'SITE_AUTHORIZATION_CHANGED',
+        preparedDeposit: { transactionHash }
+      })
+      expect(plan.preparedDeposit.rawTransaction).toBeUndefined()
+    }
     await repository.deleteByAccountScope(scope)
     await withOrigin('final')
     expect((await coordinatorFor(true, 'SUCCESS', true).continuePlan(planId)).phase).toBe(
@@ -2908,6 +3169,7 @@ test.describe('confidential funding persisted recovery', () => {
       destinationDomain: 'shield',
       phase: 'needs-auth',
       resumePhase: 'deposit-confirming',
+      shieldAuthorization,
       source: {
         chainId: 'eip155:1',
         chainName: 'eth',
@@ -3004,6 +3266,7 @@ test.describe('confidential funding persisted recovery', () => {
 
     expect(
       await coordinator.readShieldDappStatus({
+        origin: shieldSite,
         scope: { network: 'mainnet', ...scope },
         operationId: planId
       })
@@ -3030,6 +3293,7 @@ test.describe('confidential funding persisted recovery', () => {
       sourceDomain: 'public',
       destinationDomain: 'shield',
       phase: 'deposit-confirming',
+      shieldAuthorization,
       source: {
         chainId: 'eip155:1',
         chainName: 'eth',
@@ -3162,6 +3426,7 @@ test.describe('confidential funding persisted recovery', () => {
     expect(
       (
         await coordinatorFor(false, 'SUCCESS').readShieldDappStatus({
+          origin: shieldSite,
           scope: { network: 'mainnet', ...scope },
           operationId: planId
         })
@@ -3366,10 +3631,7 @@ test.describe('confidential funding persisted recovery', () => {
         ]
       },
       queryOneClickOrderStatus: async ({ network, walletId, accountId, order }) =>
-        statusClient.query(
-          { endpoint, network, walletId, accountId, viewer: order.viewer },
-          order
-        ),
+        statusClient.query({ endpoint, network, walletId, accountId }, order),
       authorizeOneClickOrderOwner: async (authScope, sign) => {
         const authorized = await statusClient.authorizeOwner({ ...authScope, endpoint }, sign)
         if (!authorized) throw new Error('Could not authorize access to the Confidential order.')
@@ -3419,8 +3681,9 @@ test.describe('confidential funding persisted recovery', () => {
     expect(signs).toBe(0)
     expect(http.some(call => call.path.includes('/auth/'))).toBe(false)
     expect(
-      (await repository.get(scope, transactionId)).segments.find(segment => segment.role === 'relay')
-        .status
+      (await repository.get(scope, transactionId)).segments.find(
+        segment => segment.role === 'relay'
+      ).status
     ).toBe('confirming')
 
     await expect(coordinator.ensureDepositOrderStatus(planId)).rejects.toThrow('User rejected')
@@ -3441,8 +3704,9 @@ test.describe('confidential funding persisted recovery', () => {
       }
     ])
     expect(
-      (await repository.get(scope, transactionId)).segments.find(segment => segment.role === 'relay')
-        .status
+      (await repository.get(scope, transactionId)).segments.find(
+        segment => segment.role === 'relay'
+      ).status
     ).toBe('confirming')
 
     settledAmountOutRaw = '980'
@@ -3629,8 +3893,9 @@ test.describe('confidential funding persisted recovery', () => {
     expect(resumed.withdraws.every(row => row.status === 'PREPARED')).toBe(true)
     expect(resumed.withdraws.every(row => !row.signedPayload)).toBe(true)
     expect(
-      (await repository.get(scope, transactionId)).segments.find(segment => segment.role === 'relay')
-        .status
+      (await repository.get(scope, transactionId)).segments.find(
+        segment => segment.role === 'relay'
+      ).status
     ).toBe('created')
 
     const opened = await coordinator.ensureDepositOrderStatus(planId)
@@ -3834,10 +4099,7 @@ test.describe('confidential funding persisted recovery', () => {
           ]
         },
         queryOneClickOrderStatus: async ({ network, walletId, accountId, order }) =>
-          statusClient.query(
-            { endpoint, network, walletId, accountId, viewer: order.viewer },
-            order
-          ),
+          statusClient.query({ endpoint, network, walletId, accountId }, order),
         authorizeOneClickOrderOwner: async (authScope, sign) => {
           const authorized = await statusClient.authorizeOwner({ ...authScope, endpoint }, sign)
           if (!authorized) throw new Error('Could not authorize access to the Confidential order.')
@@ -5182,9 +5444,7 @@ test.describe('confidential funding persisted recovery', () => {
       test(`requires an owner-scoped ${near ? 'NEAR' : 'EVM'} viewer before freezing a NEAR unshield${frozen ? ' over an unbound review quote' : ''}`, async () => {
         const h = await harness('submitting', true, false, false, true)
         const protocolAssetId = 'nep141:usdt.tether-token.near'
-        const signerId = near
-          ? h.initial.signerId
-          : '0xa1bf5fd8413d771e62f325d22a49a930c92fdb9b'
+        const signerId = near ? h.initial.signerId : '0xa1bf5fd8413d771e62f325d22a49a930c92fdb9b'
         const requests = []
         let signatures = 0
         h.api.quote = async input => {
@@ -5402,7 +5662,9 @@ test.describe('confidential funding persisted recovery', () => {
     expect(h.state.submissions[0].payload).toContain(newDeposit)
     expect(h.state.submissions[0]).not.toEqual(oldPayload)
     expect(trace[0]).toBe(`status:${newDeposit}`)
-    expect(trace.filter(event => event.startsWith('submit:'))).toEqual(['submit:recovered-signature'])
+    expect(trace.filter(event => event.startsWith('submit:'))).toEqual([
+      'submit:recovered-signature'
+    ])
     expect(trace.some(event => event === 'status:deposit-0.near')).toBe(false)
     expect(result.withdraws[0].depositAddress).toBe(newDeposit)
     expect(result.withdraws[0].oneClickOrder).toMatchObject({

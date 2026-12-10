@@ -1,10 +1,10 @@
 import { test } from 'node:test'
 import { expect } from '@playwright/test'
 
-import { ConfidentialFundingApi } from '../../../src/services/clients/near-intents/private/client.ts'
-import { confidentialSigningChainId } from '../../../src/background/confidential-funding-coordinator.ts'
-import { ConfidentialFundingSigner } from '../../../src/background/confidential-funding-signer.ts'
-import { ChromeConfidentialFundingStore } from '../../../src/background/confidential-funding-store.ts'
+import { ConfidentialFundingApi } from '../../../src/services/clients/near-intents/confidential/client.ts'
+import { confidentialSigningChainId } from '../../../src/services/shield/providers/near-confidential/background/coordinator.ts'
+import { ConfidentialFundingSigner } from '../../../src/services/shield/providers/near-confidential/background/signer.ts'
+import { ChromeConfidentialFundingStore } from '../../../src/services/shield/providers/near-confidential/background/store.ts'
 import {
   NEAR_MOVE_EVM_PRINCIPAL,
   planNearIncognitoCluster
@@ -63,9 +63,11 @@ function createNearSigner({
   pea = PEA,
   hasKey = false,
   loadContext,
-  execution
+  execution,
+  onConfirm = () => {}
 }) {
   const prepares = []
+  const cancelledCommands = []
   let views = 0
   let broadcasts = 0
   let derives = 0
@@ -87,6 +89,7 @@ function createNearSigner({
     },
     async confirm() {
       const payload = prepares.at(-1)
+      onConfirm(payload)
       if (payload.kind === 'near-transaction') {
         return { kind: 'signed-payload', payload: { encoding: 'base64', value: 'c2ln' } }
       }
@@ -97,7 +100,9 @@ function createNearSigner({
         publicKey: 'ed25519:message-key'
       }
     },
-    async cancel() {}
+    async cancel(_keyDomainId, commandId) {
+      cancelledCommands.push(commandId)
+    }
   }
   const rpc = {
     async viewFunction(contract, method) {
@@ -134,6 +139,7 @@ function createNearSigner({
   return {
     signer,
     prepares,
+    cancelledCommands,
     counts: () => ({ views, broadcasts, derives })
   }
 }
@@ -434,6 +440,40 @@ test('resolves a NEAR Ledger account as the Shield identity and signs NEP-413', 
   expect(named.prepares[0].request.accountId).toBe(NAMED)
   expect(named.prepares[1].transaction.actions[0].methodName).toBe('add_public_key')
   expect(named.counts()).toMatchObject({ views: 2, broadcasts: 1, derives: 0 })
+})
+
+test('rechecks NEAR authorization before signing and rejects revoked Ledger results', async () => {
+  for (const scenario of [
+    { source: { kind: 'software' }, confirmed: [], cancelled: ['cmd-1'] },
+    { source: LEDGER_NEAR, confirmed: ['near-nep413-message'], cancelled: [] },
+    { source: LEDGER_NEAR, confirmed: ['near-nep413-message', 'near-transaction'], cancelled: [] }
+  ]) {
+    const revokeAfter = scenario.confirmed.at(-1)
+    let revoked = revokeAfter === undefined
+    const confirmations = []
+    const near = createNearSigner({
+      address: NAMED,
+      source: scenario.source,
+      onConfirm(payload) {
+        confirmations.push(payload.kind)
+        if (payload.kind === revokeAfter) revoked = true
+      }
+    })
+    const identity = await near.signer.resolveIdentity('near:mainnet')
+    await expect(
+      near.signer.signMessage({
+        identity,
+        chainId: 'near:mainnet',
+        payload: authEnvelope(NAMED),
+        async verifyAuthorization() {
+          if (revoked) throw new Error('Confidential authorization revoked')
+        }
+      })
+    ).rejects.toThrow('Confidential authorization revoked')
+    expect(confirmations).toEqual(scenario.confirmed)
+    expect(near.cancelledCommands).toEqual(scenario.cancelled)
+    expect(near.counts().broadcasts).toBe(0)
+  }
 })
 
 test('reports the NEAR Shield login kind without deriving a PEA', async () => {

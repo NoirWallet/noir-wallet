@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { TransactionRecipientRecovery } from '../../../src/background/transaction-recipient-recovery.ts'
+import { TransactionRecipientRecovery } from '../../../src/background/transactions/transaction-recipient-recovery.ts'
 import { applyLocalZcashActivityWrite } from '../../../src/core/wallet/local-zcash-activity.ts'
 
 const hash = 'ab'.repeat(32)

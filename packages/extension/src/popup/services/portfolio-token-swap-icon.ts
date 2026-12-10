@@ -3,12 +3,12 @@ import {
   createInitialProductChainRegistry,
   getBundledInitialProductAssetDefinitions
 } from '@/core/chains/registry'
-import { getAssetProtocolSourceMappings } from '@/core/prices/asset-market-mappings'
+import { getIntentsProtocolAssetMappings } from '@/config/intents-asset-ids'
 import type { NearIntentsToken } from '@/services/clients/near-intents/types'
 import { resolveTokenIconUrl } from '@/services/clients/near-intents/token'
 import { DEFAULT_NETWORK } from '@/lib/runtime-network'
 
-const protocolSourceMappings = getAssetProtocolSourceMappings(
+const protocolSourceMappings = getIntentsProtocolAssetMappings(
   DEFAULT_NETWORK,
   createAssetRegistry(
     createInitialProductChainRegistry(DEFAULT_NETWORK),

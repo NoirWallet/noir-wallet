@@ -20,9 +20,9 @@ const { createChromeStorageAdapter } = await import('../../../../src/lib/chrome-
 const { isTrustedRuntimeMessageSender, parseTrustedExtensionRuntimeMessage } =
   await import('../../../../src/lib/runtime-message-security.ts')
 const { getZeroIndexerBroadcastOptions } =
-  await import('../../../../src/background/zero-indexer-node-settings.ts')
+  await import('../../../../src/background/wallet/zero-indexer-node-settings.ts')
 const { createNymRoutingSettings } =
-  await import('../../../../src/background/nym-routing-settings.ts')
+  await import('../../../../src/background/platform/nym-routing-settings.ts')
 
 const SETTINGS_KEY = 'wallet_settings'
 

@@ -3,7 +3,7 @@ import {
   parseDiscoveredDexPoolMapping,
   type DiscoveredDexPoolMapping,
   type UserAssetDexPoolCacheRepository
-} from './dex-screener-pool-discovery-service'
+} from '@/services/market/dex-screener-pool-discovery-service'
 
 export const USER_ASSET_DEX_POOL_CACHE_STORAGE_KEY = 'user_asset_dex_pool_cache_v1'
 

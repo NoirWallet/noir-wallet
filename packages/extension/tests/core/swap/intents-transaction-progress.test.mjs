@@ -4,7 +4,7 @@ import {
   getIntentsProgressPresentation,
   getLegacyIntentsProgressPresentation
 } from '../../../src/popup/services/transaction-progress.ts'
-import { getZcashIntentsOriginStatus } from '../../../src/lib/cross-chain-transaction.ts'
+import { getZcashIntentsOriginStatus } from '../../../src/core/transactions/domain/cross-chain-settlement.ts'
 import { getActivityProgressSteps } from '../../../src/popup/services/multichain-activity-presentation.ts'
 
 test('an origin hash alone does not claim on-chain success', () => {

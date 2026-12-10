@@ -44,7 +44,7 @@ function createRuntime(overrides = {}) {
   }
   const events = []
   const source = readFileSync(
-    new URL('../../../src/background/zcash-wallet-runtime.ts', import.meta.url),
+    new URL('../../../src/background/wallet/zcash-wallet-runtime.ts', import.meta.url),
     'utf8'
   )
   const { outputText } = typescript.transpileModule(source, {
@@ -108,7 +108,7 @@ function createRuntime(overrides = {}) {
       isSyncOccupyingWallet: (operationActive, persistedSyncing, preflight) =>
         operationActive || persistedSyncing || preflight
     },
-    './transaction-recipient-recovery': {
+    '../transactions/transaction-recipient-recovery': {
       TransactionRecipientRecovery: class {}
     }
   }

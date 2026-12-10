@@ -1,8 +1,8 @@
 import { test } from 'node:test'
 import { expect } from '@playwright/test'
 
-import { BackgroundMultichainSessionDAppHandler } from '../../../src/background/multichain-session-dapp-handler.ts'
-import { selectDAppSessionAccounts } from '../../../src/background/dapp-session-accounts.ts'
+import { BackgroundMultichainSessionDAppHandler } from '../../../src/background/dapp/multichain-session-dapp-handler.ts'
+import { selectDAppSessionAccounts } from '../../../src/core/dapp/dapp-session-accounts.ts'
 import { DAppManager } from '../../../src/core/dapp/dapp-manager.ts'
 
 const ethereum = 'eip155:1'

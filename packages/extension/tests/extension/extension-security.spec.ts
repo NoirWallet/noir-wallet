@@ -127,6 +127,88 @@ async function importTestWallet(popup: Page): Promise<void> {
   await popup.getByRole('button', { name: 'Got it' }).click()
 }
 
+test('admits a PCZT build only from its bound Chrome signing tab', async ({ context, popup }) => {
+  const requestId = 'pczt-tab-binding'
+  const message = {
+    type: 'HW_PCZT_BUILD',
+    requestId,
+    kind: 'send',
+    walletId: 'test-wallet',
+    accountId: 'test-account',
+    to: 'u1test-recipient',
+    amount: '1'
+  }
+  const boundPage = await context.newPage()
+  const otherPage = await context.newPage()
+  const url = new URL(popup.url())
+  url.hash = `/hardware/sign?req=${requestId}`
+  await boundPage.goto(url.href)
+  await otherPage.goto(url.href)
+
+  const send = (page: Page) => page.evaluate(input => chrome.runtime.sendMessage(input), message)
+  const unauthorized = { success: false, error: 'Unauthorized hardware signing sender' }
+  await expect(send(boundPage)).resolves.toEqual(unauthorized)
+
+  await boundPage.evaluate(async ({ type: _type, requestId, ...request }) => {
+    const tab = await chrome.tabs.getCurrent()
+    if (tab?.id === undefined) throw new Error('Missing signing tab')
+    await chrome.storage.session.set({
+      [`hw_sign_${requestId}`]: { ...request, createdAt: Date.now() },
+      [`hw_sign_tab_${requestId}`]: tab.id
+    })
+  }, message)
+  await expect(send(otherPage)).resolves.toEqual(unauthorized)
+  await expect(send(boundPage)).resolves.toEqual({ success: false, error: 'Wallet is locked' })
+})
+
+test('rotates the active shielded address and rejects rotation after wallet lock', async ({
+  popup
+}) => {
+  test.setTimeout(120_000)
+  await importTestWallet(popup)
+  const readSelection = () =>
+    popup.evaluate(async () => {
+      const stored = (await chrome.storage.local.get('wallet_state')).wallet_state
+      const { state } = typeof stored === 'string' ? JSON.parse(stored) : stored
+      const wallet = state.wallets.find((item: { id: string }) => item.id === state.currentWalletId)
+      const account = wallet.accounts.find(
+        (item: { id: string }) => item.id === state.currentAccountId
+      )
+      return {
+        walletId: wallet.id,
+        accountId: account.id,
+        addresses: account.addresses,
+        history: account.networkShieldedReceiveAddressHistory?.[state.currentNetwork]
+      }
+    })
+  const original = await readSelection()
+  const rotate = () =>
+    popup.evaluate(
+      scope => chrome.runtime.sendMessage({ type: 'ROTATE_ZCASH_SHIELDED_ADDRESS', ...scope }),
+      { walletId: original.walletId, accountId: original.accountId }
+    )
+  const rotated = await rotate()
+  expect(rotated).toMatchObject({
+    success: true,
+    addresses: { transparent: original.addresses.transparent, shielded: expect.any(String) }
+  })
+  expect(rotated.addresses.shielded).not.toBe(original.addresses.shielded)
+  const updated = await readSelection()
+  expect(updated.addresses).toEqual(rotated.addresses)
+  expect(updated.history).toEqual(
+    expect.arrayContaining(
+      [original.addresses.shielded, rotated.addresses.shielded].map(shielded =>
+        expect.objectContaining({ shielded })
+      )
+    )
+  )
+  await expect(
+    popup.evaluate(() => chrome.runtime.sendMessage({ type: 'WALLET_LOCKED' }))
+  ).resolves.toEqual({ success: true })
+  await expect(rotate()).resolves.toEqual({ error: expect.stringMatching(/lock/i) })
+  expect(await readSelection()).toEqual(updated)
+})
+
 test('exports the account viewing key only after password verification or a fresh site approval', async ({
   context,
   extensionId,

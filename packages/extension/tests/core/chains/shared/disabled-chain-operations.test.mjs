@@ -5,7 +5,7 @@ import {
   isNewWalletFamilyEnabled
 } from '../../../../src/core/chains/feature-runtime-policy.ts'
 import { assertDisabledChainEndpointsUnchanged } from '../../../../src/core/chains/disabled-chain-endpoint-policy.ts'
-import { BackgroundMultichainSessionDAppHandler } from '../../../../src/background/multichain-session-dapp-handler.ts'
+import { BackgroundMultichainSessionDAppHandler } from '../../../../src/background/dapp/multichain-session-dapp-handler.ts'
 
 const betaFlags = ['chain.zcash', 'chain.evm']
 const allFlags = ['chain.zcash', 'chain.evm', 'chain.bitcoin', 'chain.solana', 'chain.near']

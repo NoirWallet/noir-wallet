@@ -7,10 +7,10 @@ import {
 } from '../../../src/core/wallet/transparent-history.ts'
 import { resolveZcashResultView } from '../../../src/lib/transaction-result-model.ts'
 import { isValidAddTransactionResponse } from '../../../src/lib/transaction-record-response.ts'
-import { isSyncOccupyingWallet } from '../../../src/background/sync-status-policy.ts'
+import { isSyncOccupyingWallet } from '../../../src/background/wallet/sync-status-policy.ts'
 import { getZcashDestinationCatchUpThreshold } from '../../../src/lib/intents-progress.ts'
-import { deliverTerminalNotificationAndRemoveTask } from '../../../src/background/tx-monitor-finalization.ts'
-import { shouldRestoreZcashOriginMonitor } from '../../../src/background/tx-monitor-policy.ts'
+import { deliverTerminalNotificationAndRemoveTask } from '../../../src/background/transactions/tx-monitor-finalization.ts'
+import { shouldRestoreZcashOriginMonitor } from '../../../src/background/transactions/tx-monitor-policy.ts'
 
 function transaction(overrides = {}) {
   return {

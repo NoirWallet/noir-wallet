@@ -1,7 +1,8 @@
 import type { PortfolioAssetView, PortfolioChainView, PortfolioReadModel } from '@/core/portfolio'
 import { findAssetPrice, type AssetPriceReadModel } from '@/core/prices'
 import type { NearIntentsToken, IntentsManagedAsset } from '@/services/clients/near-intents/types'
-import { getConfidentialAvailableForAsset } from '@/core/services/confidential-funding'
+import { getConfidentialAvailableForAsset } from '@/core/portfolio/confidential-funding-portfolio'
+import { toConfidentialPortfolioBalances } from '@/services/shield/providers/near-confidential/balances'
 import Big from '@/lib/big'
 import { formatBaseUnitDecimalAmount } from '@/lib/number-format'
 import type { Network } from '@/types'
@@ -64,6 +65,10 @@ export function listBalanceTransferAssetPickerRows(input: {
   readonly managedAssets: readonly IntentsManagedAsset[]
   readonly catalogTokens: readonly NearIntentsToken[]
 }): readonly BalanceTransferAssetPickerRow[] {
+  const shieldBalances =
+    input.from === 'shield' && input.shieldBalances
+      ? toConfidentialPortfolioBalances(input.shieldBalances)
+      : null
   const rows = input.assets.flatMap(item => {
     const managed =
       input.from === 'shield'
@@ -76,8 +81,8 @@ export function listBalanceTransferAssetPickerRows(input: {
         : null
     const sourceRaw =
       input.from === 'shield'
-        ? managed && input.shieldBalances
-          ? (getConfidentialAvailableForAsset(input.shieldBalances, managed.protocolAssetId) ?? '0')
+        ? managed && shieldBalances
+          ? (getConfidentialAvailableForAsset(shieldBalances, managed.protocolAssetId) ?? '0')
           : null
         : getTransferDomainBalanceRaw(item.asset, input.from)
     if (sourceRaw === null || (!input.includeEmpty && BigInt(sourceRaw) === 0n)) return []

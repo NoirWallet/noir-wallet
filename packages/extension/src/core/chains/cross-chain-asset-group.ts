@@ -1,6 +1,6 @@
 import { MARKET_ASSETS } from '@/config/asset-market-assets'
 import { getEvmNetworkConfigs } from '@/config/networks'
-import { getAssetMarketMappings } from '@/core/prices/asset-market-mappings'
+import { getAssetMarketMappings } from '@/core/prices/asset-market-identity'
 import type { MarketAssetId } from '@/core/prices/market-asset'
 import {
   createAssetRegistry,

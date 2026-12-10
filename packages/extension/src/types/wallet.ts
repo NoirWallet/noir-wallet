@@ -5,7 +5,7 @@
 export type Network = 'mainnet' | 'testnet'
 
 import type { AccountNetworkFamily } from '@/core/wallet/account-network-selection'
-import type { OneClickOrder } from '@/services/clients/near-intents/types'
+import type { OneClickOrder } from '@/core/transactions/domain/one-click-order'
 
 export type AddressType = 'transparent' | 'shielded'
 export type FundingSource = AddressType

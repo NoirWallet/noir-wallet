@@ -8,19 +8,23 @@ import { isValidZcashBirthdayHeight } from '../../../src/core/wallet/birthday-he
 const describe = it.describe
 
 const zcashWalletRuntimeSource = readFileSync(
-  new URL('../../../src/background/zcash-wallet-runtime.ts', import.meta.url),
+  new URL('../../../src/background/wallet/zcash-wallet-runtime.ts', import.meta.url),
   'utf-8'
 )
 const syncSchedulerSource = readFileSync(
-  new URL('../../../src/background/sync-scheduler.ts', import.meta.url),
+  new URL('../../../src/background/wallet/sync-scheduler.ts', import.meta.url),
   'utf-8'
 )
 const walletCleanupSource = readFileSync(
-  new URL('../../../src/background/wallet-cleanup.ts', import.meta.url),
+  new URL('../../../src/background/wallet/wallet-cleanup.ts', import.meta.url),
   'utf-8'
 )
-const backgroundSource = readFileSync(
-  new URL('../../../src/background/index.ts', import.meta.url),
+const zcashRoutesSource = readFileSync(
+  new URL('../../../src/background/wallet/zcash-wallet-messages.ts', import.meta.url),
+  'utf-8'
+)
+const zcashAccountOperationsSource = readFileSync(
+  new URL('../../../src/background/wallet/zcash-account-operations.ts', import.meta.url),
   'utf-8'
 )
 const offscreenSource = readFileSync(
@@ -304,18 +308,25 @@ describe('Wallet sync recovery', () => {
     assert.ok(zcashSettingsSource.includes("from '../../hooks/useResyncZcash'"))
     assert.ok(!zcashSettingsSource.includes('backgroundZcashWalletRuntime.resyncZcashWallet('))
 
-    const handlerStart = backgroundSource.indexOf('function createZcashRecoveryScope(')
-    const handlerEnd = backgroundSource.indexOf(
-      'async function handleSwitchWalletAccount(',
+    const scopeStart = zcashAccountOperationsSource.indexOf('function createZcashRecoveryScope(')
+    const scopeEnd = zcashAccountOperationsSource.indexOf(
+      'function captureAccountSwitchCompletion(',
+      scopeStart
+    )
+    const scopeSource = zcashAccountOperationsSource.slice(scopeStart, scopeEnd)
+    const handlerStart = zcashAccountOperationsSource.indexOf('function handleResyncZcashWallet(')
+    const handlerEnd = zcashAccountOperationsSource.indexOf(
+      'async function prepareWalletCoreForTx(',
       handlerStart
     )
-    const handlerSource = backgroundSource.slice(handlerStart, handlerEnd)
+    const handlerSource = zcashAccountOperationsSource.slice(handlerStart, handlerEnd)
 
+    assert.ok(scopeStart >= 0 && scopeEnd > scopeStart)
     assert.ok(handlerStart >= 0 && handlerEnd > handlerStart)
     assert.ok(
-      handlerSource.includes('assertActiveBackgroundAccountScope(walletId, accountId, accountKey)')
+      scopeSource.includes('assertActiveBackgroundAccountScope(walletId, accountId, accountKey)')
     )
-    assert.ok(handlerSource.includes('credentialSession.hasUnlockSession()'))
+    assert.ok(scopeSource.includes('credentialSession.hasUnlockSession()'))
     assert.ok(handlerSource.includes('await ensureZcashAccountProvisioningSession()'))
     assert.ok(handlerSource.includes('backgroundZcashWalletRuntime.resyncZcashWallet('))
   })
@@ -324,25 +335,29 @@ describe('Wallet sync recovery', () => {
     const quiesceStart = syncSchedulerSource.indexOf('async quiesceWalletForMutation(')
     const quiesceEnd = syncSchedulerSource.indexOf('onAccountSwitched(', quiesceStart)
     const quiesceSource = syncSchedulerSource.slice(quiesceStart, quiesceEnd)
-    const addAccountStart = backgroundSource.indexOf('async function handleAddWalletAccount(')
-    const resyncStart = backgroundSource.indexOf("if (message.type === 'RESYNC_ZCASH_WALLET')")
-    const addAccountEnd = backgroundSource.indexOf(
-      'function createZcashRecoveryScope(',
+    const addAccountStart = zcashAccountOperationsSource.indexOf(
+      'async function handleAddWalletAccount('
+    )
+    const addAccountEnd = zcashAccountOperationsSource.indexOf(
+      'function handleResyncZcashWallet(',
       addAccountStart
     )
-    const addAccountSource = backgroundSource.slice(addAccountStart, addAccountEnd)
-    const resyncEnd = backgroundSource.indexOf(
-      "if (message.type === 'GET_ZCASH_SEED_PHRASE'",
-      resyncStart
+    const addAccountSource = zcashAccountOperationsSource.slice(addAccountStart, addAccountEnd)
+    const resyncEnd = zcashAccountOperationsSource.indexOf(
+      'async function prepareWalletCoreForTx(',
+      addAccountEnd
     )
-    const resyncSource = backgroundSource.slice(resyncStart, resyncEnd)
-
+    const resyncSource = zcashAccountOperationsSource.slice(addAccountEnd, resyncEnd)
     assert.ok(quiesceStart >= 0 && quiesceEnd > quiesceStart)
     assert.ok(quiesceSource.includes('WALLET_CONFIG.SYNC.MAX_BLOCKING_WAIT_MS'))
     assert.ok(quiesceSource.includes('await signalSyncAbort(walletId)'))
     assert.ok(quiesceSource.includes('return this.waitForWalletSyncIdle(walletId, timeoutMs)'))
     assert.ok(addAccountSource.includes('syncScheduler.quiesceWalletForMutation(walletId)'))
     assert.ok(resyncSource.includes('syncScheduler.runRecoveryStep('))
+    assert.match(
+      zcashRoutesSource,
+      /\bRESYNC_ZCASH_WALLET\s*\([^)]*\)\s*\{\s*handleResyncZcashWallet\s*\(/
+    )
     assert.ok(!addAccountSource.includes('waitForWalletSyncIdle(walletId, 30_000)'))
     assert.ok(!resyncSource.includes('waitForWalletSyncIdle(walletId, 30_000)'))
   })
@@ -425,9 +440,9 @@ describe('Wallet sync recovery', () => {
     globalThis.chrome = {
       storage: { local: storage, session: storage, onChanged: { addListener: () => {} } }
     }
-    const { SyncScheduler } = await import('../../../src/background/sync-scheduler.ts')
+    const { SyncScheduler } = await import('../../../src/background/wallet/sync-scheduler.ts')
     const { backgroundZcashWalletRuntime } =
-      await import('../../../src/background/zcash-wallet-runtime.ts')
+      await import('../../../src/background/wallet/zcash-wallet-runtime.ts')
     const originalSyncRequested = backgroundZcashWalletRuntime.onSyncRequested
     const originalAbortRequested = backgroundZcashWalletRuntime.onSyncAbortRequested
     const originalSyncProgress = backgroundZcashWalletRuntime.onSyncProgress

@@ -9,8 +9,9 @@ import {
   getConnectionChainAuthorization,
   parseStoredDAppConnection
 } from '../../../src/core/dapp/dapp-manager.ts'
-import { initializeEvmSiteNetworks } from '../../../src/background/wallet-dapp-evm-networks.ts'
-import { AccountContextTransitionCoordinator } from '../../../src/background/account-context-transition.ts'
+import { initializeEvmSiteNetworks } from '../../../src/background/dapp/wallet-dapp-evm-networks.ts'
+import { handleShieldDAppRequest } from '../../../src/background/approvals/shield-dapp-handler.ts'
+import { AccountContextTransitionCoordinator } from '../../../src/background/wallet/account-context-transition.ts'
 import { shouldAutoConnectDApp } from '../../../src/core/dapp/first-party-policy.ts'
 
 const require = createRequire(import.meta.url)
@@ -84,6 +85,61 @@ test('a stale EVM network approval cannot survive revoke and reconnect', async (
     /authorization changed/
   )
   assert.equal(await manager.getEvmNetworkState(origin), null)
+})
+
+test('Shield requires a new transfer approval after reconnecting the same site and account', async () => {
+  const { manager } = managerFixture()
+  const connect = () => manager.setEvmAuthorizedAccounts(origin, {}, [account], account)
+  await connect()
+  const scope = { network: 'mainnet', keyDomainId: account.walletId, accountId: account.accountId }
+  const decisions = []
+  const request = requestApproval =>
+    handleShieldDAppRequest({
+      method: 'shield_transfer',
+      origin,
+      scope,
+      readScope: async () => scope,
+      readAuthorizationRevision: (site, current) =>
+        manager.getWalletAccountAuthorizationRevision(site, {
+          walletId: current.keyDomainId,
+          accountId: current.accountId
+        }),
+      params: {
+        layer: 'near-confidential',
+        amount: '1',
+        token: { chainId: 1, assetId: 'eip155:1/slip44:60' },
+        destination: { kind: 'confidential', accountId: `0x${'1'.repeat(40)}` }
+      },
+      coordinator: {
+        prepareShieldDappTransfer: async () => ({
+          phase: 'prepared',
+          planId: 'plan',
+          payloadFingerprint: 'a'.repeat(64)
+        }),
+        cancel: async () => decisions.push('cancel'),
+        confirm: async () => {
+          decisions.push('confirm')
+          return { planId: 'plan' }
+        },
+        reportStoredShieldDappPlan: plan => ({ id: plan.planId })
+      },
+      requestApproval
+    })
+  await assert.rejects(
+    request(async () => {
+      await manager.removeConnection(origin)
+      await connect()
+      return true
+    }),
+    { code: 4100 }
+  )
+  assert.deepEqual(decisions, ['cancel'])
+  const result = await request(async () => {
+    decisions.push('new approval')
+    return true
+  })
+  assert.equal(result.id, 'plan')
+  assert.deepEqual(decisions, ['cancel', 'new approval', 'confirm'])
 })
 
 test('site revocation keeps a display-only marker for the active tab', async t => {
@@ -236,7 +292,7 @@ function balanceHandlerFixture(manager) {
     available: '2'
   }
   const source = readFileSync(
-    new URL('../../../src/background/dapp-handler.ts', import.meta.url),
+    new URL('../../../src/background/dapp/dapp-handler.ts', import.meta.url),
     'utf8'
   )
   const { outputText } = typescript.transpileModule(source, {
@@ -247,10 +303,17 @@ function balanceHandlerFixture(manager) {
   })
   const module = { exports: {} }
   const dependencies = {
+    '../approvals/approval-window': {
+      DAppApprovalWindow: class {
+        async request() {
+          assert.fail('Unexpected approval request')
+        }
+      }
+    },
     '@/core/wallet/hardware-wallet-data': {
       isZcashHardwareKeySource: keySource => keySource === 'keystone' || keySource === 'ledger'
     },
-    '../core/dapp/dapp-manager': {
+    '../../core/dapp/dapp-manager': {
       dappManager: manager,
       connectionAuthorizesAccount,
       getConnectionAccountRefs,
@@ -260,21 +323,21 @@ function balanceHandlerFixture(manager) {
     '@/core/chains/registry': {
       getZcashChainId: () => 'bip122:00040fe8ec8471911baa1db1266ea15d'
     },
-    './credential-session': {
+    '../wallet/credentials/credential-session': {
       credentialSession: {
         hasUnlockSession: async () => session.unlocked,
         getCredentialBinding: async () => ({ kind: 'credential' })
       }
     },
-    './zcash-wallet-runtime': { backgroundZcashWalletRuntime: runtime },
-    './sync-scheduler': {
+    '../wallet/zcash-wallet-runtime': { backgroundZcashWalletRuntime: runtime },
+    '../wallet/sync-scheduler': {
       syncScheduler: {
         requestPassiveSync() {},
         onRequestSync() {}
       },
       withTxSyncPause: (_walletId, operation) => operation()
     },
-    './account-context-transition': {
+    '../wallet/account-context-transition': {
       accountContextTransition: new AccountContextTransitionCoordinator()
     },
     '@/store/wallet-store': {
@@ -436,7 +499,7 @@ test('Zcash site bindings stay isolated while a non-Zcash account is active', as
   state.currentWalletId = null
   state.currentAccountId = null
   await handler.initialize()
-  handler.requestUserApprovalWithId = async (_origin, action, data) => {
+  handler.approvalWindow.request = async (_origin, action, data) => {
     assert.equal(action, 'connect')
     assert.deepEqual(data.preselectedIds, [`${account.walletId}:${account.accountId}`])
     return { approved: true, selectedIds: [`${second.walletId}:${second.accountId}`] }

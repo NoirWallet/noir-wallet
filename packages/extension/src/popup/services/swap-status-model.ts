@@ -1,7 +1,7 @@
 import type {
   ConfidentialFundingPhase,
   ConfidentialFundingProgress
-} from '@/core/services/confidential-funding'
+} from '@/core/transactions/confidential-funding'
 import type { TransactionResultCopy, TransactionResultStatus } from '@/lib/transaction-status-copy'
 import {
   getKnownEvmNetworkIdentities,

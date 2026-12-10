@@ -1,20 +1,20 @@
 import { test } from 'node:test'
 import { expect } from '@playwright/test'
-import { ConfidentialFundingApi } from '../../../src/services/clients/near-intents/private/client.ts'
-import { ConfidentialFundingApiError } from '../../../src/services/clients/near-intents/private/client.ts'
-import { ConfidentialFundingCoordinator } from '../../../src/background/confidential-funding-coordinator.ts'
+import { ConfidentialFundingApi } from '../../../src/services/clients/near-intents/confidential/client.ts'
+import { ConfidentialFundingApiError } from '../../../src/services/clients/near-intents/confidential/client.ts'
+import { ConfidentialFundingCoordinator } from '../../../src/services/shield/providers/near-confidential/background/coordinator.ts'
 import {
   createNearShieldDeposit,
   createNearShieldDepositSigning
-} from '../../../src/background/confidential-funding.ts'
-import { NearConfidentialDepositAdapter } from '../../../src/background/confidential-funding-adapters.ts'
+} from '../../../src/services/shield/providers/near-confidential/background/factory.ts'
+import { NearConfidentialDepositAdapter } from '../../../src/services/shield/providers/near-confidential/background/adapters.ts'
 import {
   createAssetRegistry,
   createInitialProductChainRegistry,
   getBundledInitialProductAssetDefinitions
 } from '../../../src/core/chains/registry/index.ts'
 import { getEvmNetworkConfig, getEvmNetworkConfigs } from '../../../src/config/networks.ts'
-import { confidentialPrivateTokenId } from '../../../src/core/services/confidential-funding/confidential-funding-portfolio.ts'
+import { confidentialPrivateTokenId } from '../../../src/services/clients/near-intents/confidential/token-id.ts'
 import { InMemoryTransactionRepository } from '../../../src/infrastructure/persistence/repositories/in-memory-transaction-repository.ts'
 
 const apiConfig = {

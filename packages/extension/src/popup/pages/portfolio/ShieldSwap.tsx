@@ -1,7 +1,7 @@
 import { useAssetPrices } from '@/popup/hooks/useAssetPrices'
 import { findAssetPrice } from '@/core/prices'
 import { getZcashChainId } from '@/core/chains/registry'
-import { findCatalogPrice } from '@/core/prices/catalog-price-identity'
+import { findCatalogPrice } from '@/services/market/catalog-price-identity'
 import {
   memo,
   useCallback,
@@ -18,9 +18,9 @@ import type { NearIntentsToken } from '@/services/clients/near-intents/types'
 import {
   CONFIDENTIAL_SESSION_REQUIRED_ERROR,
   type ConfidentialFundingReview
-} from '@/core/services/confidential-funding'
+} from '@/core/transactions/confidential-funding'
 import type { PortfolioReadModel } from '@/core/portfolio'
-import type { RheaSwapToken } from '@/core/services/rhea-swap'
+import type { RheaSwapToken } from '@/core/transactions/rhea-swap'
 import { confidentialDestinationFormToken } from '@/popup/services/swap-page-model'
 import { formatBaseUnitAmount, formatBaseUnitDecimalAmount } from '@/lib/number-format'
 import { classifyError } from '@/lib/errors'

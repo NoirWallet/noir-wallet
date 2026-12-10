@@ -1,4 +1,4 @@
-import { isDeprecatedIntentsToken } from '@/services/clients/near-intents/assets'
+import { isDeprecatedIntentsToken } from '@/config/intents-asset-policy'
 import { NEAR_CHAIN_FEATURE_FLAG } from '@/config/multichain-feature-flags'
 import { resolveConfidentialIdentity } from '@/core/accounts/confidential-identity'
 import type { Network } from '@/types'

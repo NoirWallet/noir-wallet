@@ -421,6 +421,12 @@ test('Shield merges only same-chain ZEC providers in token and network views', (
   }
   const display = buildPortfolioDisplay(input)
   expect(display.confidentialZec?.amount).toBe('1.25')
+  const switched = buildPortfolioDisplay({
+    ...input,
+    model: { ...input.model, scope: { ...model.scope, accountId: 'account-b' } }
+  })
+  expect(switched.confidentialZec).toBeNull()
+  expect(switched.separateConfidential).toEqual([])
   expect(display.separateConfidential).toHaveLength(0)
   const groups = display.primaryAssetGroups
   expect(groups.map(group => group.representativeAssetId).sort()).toEqual(

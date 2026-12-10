@@ -12,7 +12,7 @@ import type {
   NearIntentsToken
 } from '../types'
 import { resolveTokenIconUrl } from '../token'
-import { isDeprecatedIntentsToken } from './deprecated'
+import { isDeprecatedIntentsToken } from '@/config/intents-asset-policy'
 
 const ONE_CLICK_ASSET_ID_PATTERN = /^[-%:._a-zA-Z0-9]{1,256}$/
 const FALLBACK_MARKET_ASSET_ID = createMarketAssetId('intents-asset')

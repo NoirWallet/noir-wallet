@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import { expect } from '@playwright/test'
 
-import { BackgroundNearDAppHandler } from '../../../src/background/near-dapp-handler.ts'
+import { BackgroundNearDAppHandler } from '../../../src/background/dapp/near-dapp-handler.ts'
 
 const chainId = 'near:testnet'
 const address = 'alice.testnet'

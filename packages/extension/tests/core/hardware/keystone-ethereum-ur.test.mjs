@@ -19,7 +19,7 @@ import {
   requestKeystoneEvmPersonalSignature,
   requestKeystoneEvmTransactionSignature,
   submitKeystoneEvmSigningResponse
-} from '../../../src/background/keystone-evm-message-signing.ts'
+} from '../../../src/background/hardware/keystone-evm-message-signing.ts'
 
 const requestId = '9b1deb4d-3b7d-4bad-9bdd-2b0d7b3dcb6d'
 const unsignedTransactionHex =

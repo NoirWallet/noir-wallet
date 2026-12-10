@@ -3,7 +3,7 @@ import { test } from 'node:test'
 import {
   handleShieldDAppRequest,
   resolveShieldDappScope
-} from '../../../src/background/shield-dapp-handler.ts'
+} from '../../../src/background/approvals/shield-dapp-handler.ts'
 import { ShieldProviderError } from '../../../src/core/dapp/shield-provider.ts'
 
 const scope = {
@@ -22,7 +22,7 @@ function authorizedShieldInput(method, coordinator, extras = {}) {
     origin: site,
     scope,
     readScope: async () => scope,
-    walletConnected: async () => true,
+    readAuthorizationRevision: async () => 0,
     ...extras
   }
 }
@@ -31,7 +31,7 @@ function grantedSite(input) {
   return {
     origin: site,
     readScope: async () => scope,
-    walletConnected: async () => true,
+    readAuthorizationRevision: async () => 0,
     ...input
   }
 }
@@ -58,7 +58,7 @@ test('refresh status reads the stored Shield operation for the active account', 
     })
   )
 
-  assert.deepEqual(queried, { scope, operationId })
+  assert.deepEqual(queried, { origin: site, scope, operationId })
   assert.deepEqual(result, {
     id: operationId,
     layer: 'near-confidential',
@@ -473,16 +473,15 @@ test('confidential Shield transfer returns a started plan without confirming aga
           expectedReceive: '0.099',
           expectedSymbol: 'BNB'
         }),
-        getPlan: async planId => {
-          calls.push(['get', planId])
-          return { planId, phase: 'submitting' }
+        readShieldDappStatus: async input => {
+          calls.push(input)
+          return {
+            id: input.operationId,
+            layer: 'near-confidential',
+            action: 'transfer',
+            status: 'submitting'
+          }
         },
-        reportStoredShieldDappPlan: plan => ({
-          id: plan.planId,
-          layer: 'near-confidential',
-          action: 'transfer',
-          status: 'submitting'
-        }),
         confirm: async () => {
           throw new Error('not called')
         }
@@ -493,8 +492,30 @@ test('confidential Shield transfer returns a started plan without confirming aga
       }
     })
   )
-  assert.deepEqual(calls, [['get', operationId]])
+  assert.deepEqual(calls, [{ origin: site, scope, operationId }])
   assert.equal(report.status, 'submitting')
+})
+
+test('withholds a stored Shield report if the site reconnects during the read', async () => {
+  let revision = 0
+  await assert.rejects(
+    handleShieldDAppRequest(
+      authorizedShieldInput(
+        'shield_getTransactionStatus',
+        {
+          readShieldDappStatus: async () => {
+            revision += 1
+            return { id: operationId, status: 'processing' }
+          }
+        },
+        {
+          params: { layer: 'near-confidential', operationId },
+          readAuthorizationRevision: async () => revision
+        }
+      )
+    ),
+    { code: 4100 }
+  )
 })
 
 test('Shield transfer rejects a selected destination token', async () => {
@@ -626,7 +647,7 @@ test('a disconnected site cannot refresh Shield balances or create a session', a
               return []
             }
           },
-          { walletConnected: async () => false }
+          { readAuthorizationRevision: async () => null }
         )
       ),
     error => error instanceof ShieldProviderError && error.code === 4100
@@ -680,7 +701,7 @@ test('a disconnected site cannot quote, read status, receive, or transfer', asyn
       handleShieldDAppRequest(
         authorizedShieldInput(method, coordinator, {
           params,
-          walletConnected: async () => false,
+          readAuthorizationRevision: async () => null,
           requestApproval: async () => true
         })
       ),
@@ -729,7 +750,7 @@ test('a Shield transfer disconnected during approval is cancelled before confirm
               address: '0x1111111111111111111111111111111111111111'
             }
           },
-          walletConnected: async () => connected,
+          readAuthorizationRevision: async () => (connected ? 0 : null),
           requestApproval: async () => {
             connected = false
             return true

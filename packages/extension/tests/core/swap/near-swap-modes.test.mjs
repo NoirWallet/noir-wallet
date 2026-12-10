@@ -2,21 +2,21 @@ import { resolveIntentsWalletAsset } from '../../../src/services/clients/near-in
 import { test } from 'node:test'
 import { expect } from '@playwright/test'
 
-import { RheaSwapNearCoordinator } from '../../../src/background/rhea-swap-near.ts'
-import { normalizeNearConfidentialQuote } from '../../../src/background/confidential-near-quote.ts'
+import { RheaSwapNearCoordinator } from '../../../src/services/swap/providers/rhea/background/near.ts'
+import { normalizeNearConfidentialQuote } from '../../../src/services/clients/near-intents/confidential/near-quote.ts'
 import {
   createInitialProductChainRegistry,
   getZcashChainId
 } from '../../../src/core/chains/registry/index.ts'
-import { assertPrivateQuoteRoute } from '../../../src/core/services/rhea-swap/rhea-swap-model.ts'
+import { assertPrivateQuoteRoute } from '../../../src/core/transactions/rhea-swap/rhea-swap-model.ts'
 import {
   assertNearPrivateQuoteRoute,
   NEAR_INCOGNITO_UNFUNDED_ERROR
-} from '../../../src/core/services/rhea-swap/rhea-swap-near-private-route.ts'
+} from '../../../src/core/chains/near/rhea-swap-near-private-route.ts'
 import {
   nearDirectNativeHoldYocto,
   prependRheaSwapNearWrap
-} from '../../../src/core/services/rhea-swap/rhea-swap-near-wrap.ts'
+} from '../../../src/core/chains/near/rhea-swap-near-wrap.ts'
 import { nearPeaRequestJson } from '../../../src/infrastructure/keyring/multichain/raw-wallet-engine.ts'
 import {
   nearPrivateSwapExecutionAvailable,

@@ -1,9 +1,9 @@
-import type { RheaSwapQuoteView } from '@/core/services/rhea-swap'
+import type { RheaSwapQuoteView } from '@/core/transactions/rhea-swap'
 import type {
   ConfidentialFundingPreview,
   ConfidentialFundingReview
-} from '@/core/services/confidential-funding'
-import type { NativeZecIntentsSwapReview } from '@/core/services/native-zec-intents-swap'
+} from '@/core/transactions/confidential-funding'
+import type { NativeZecIntentsSwapReview } from '@/core/transactions/native-zec-intents-swap'
 
 export interface QuoteTerms {
   readonly sourceAmount?: string

@@ -1,6 +1,6 @@
 import type { AnalyticsChain } from '@/lib/analytics/constants'
 import type { TransactionGraph } from '@/core/transactions/domain'
-import type { PrivateQuotePurpose } from '@/core/services/rhea-swap'
+import type { PrivateQuotePurpose } from '@/core/transactions/rhea-swap'
 import { ASSET_PRICE_FRESH_MS } from '@/core/prices'
 import type { TrackOptions } from '@/lib/analytics'
 import { sanitizeAnalyticsAmount } from '@/lib/analytics/collector-metrics'

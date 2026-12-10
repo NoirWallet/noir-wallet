@@ -1,7 +1,7 @@
 import type { EvmNetworkIdentity } from '@/config/networks'
 import type { IntentsEvmAsset, NearIntentsToken } from '../types'
 import { resolveTokenIconUrl } from '../token'
-import { isDeprecatedIntentsToken } from './deprecated'
+import { isDeprecatedIntentsToken } from '@/config/intents-asset-policy'
 
 const BLOCKCHAIN_ALIASES = new Map<string, readonly string[]>([
   ['eip155:1', ['eth', 'ethereum']],

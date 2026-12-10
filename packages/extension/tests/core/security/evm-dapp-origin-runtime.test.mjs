@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { EvmDAppOriginRuntime } from '../../../src/background/evm-dapp-origin-runtime.ts'
-import { CurrentDAppEvmNetworkCoordinator } from '../../../src/background/wallet-dapp-evm-networks.ts'
+import { EvmDAppOriginRuntime } from '../../../src/background/dapp/evm-dapp-origin-runtime.ts'
+import { CurrentDAppEvmNetworkCoordinator } from '../../../src/background/dapp/wallet-dapp-evm-networks.ts'
 
 const first = 'https://first.example'
 const second = 'https://second.example'

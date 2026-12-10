@@ -30,7 +30,7 @@ import {
   canRetryConfidentialSubmission,
   needsConfidentialSubmissionCheck,
   type ConfidentialFundingPlan
-} from '@/core/services/confidential-funding'
+} from '@/core/transactions/confidential-funding'
 import { toast } from '@/store/toast-store'
 import { DetailRow } from '../common/DetailRow'
 import { AccountDomainBadge } from '../account/AccountDomainBadge'

@@ -23,7 +23,7 @@ import {
   getZeroIndexerBroadcastOptions,
   removeCustomZeroIndexerNode,
   selectZeroIndexerNode
-} from '../../../../src/background/zero-indexer-node-settings.ts'
+} from '../../../../src/background/wallet/zero-indexer-node-settings.ts'
 import { SerialTaskQueue, TimeoutError } from '../../../../src/lib/async-utils.ts'
 import { createChromeStorageAdapter } from '../../../../src/lib/chrome-storage-adapter.ts'
 import {

@@ -11,7 +11,10 @@ import type { TransactionId } from '@/core/transactions/domain'
 import { launchHardwareSignSurface, type HardwareSignSurface } from './hardware/sign-launcher'
 import { waitForHardwareSignResult, type HardwareSignResult } from './hardware-sign-result'
 import { hardwareConnectRoute, type HardwareConnectVendor } from './hardware-connect-options'
-import { createOneClickOrder, parseOneClickViewer } from '@/services/clients/near-intents/order'
+import {
+  createOneClickOrder,
+  parseOneClickViewer
+} from '@/core/transactions/domain/one-click-order'
 
 export type HardwareSignKind = 'send' | 'shield' | 'unshield' | 'swap'
 
@@ -64,12 +67,18 @@ export interface PreparedHardwareSignRequest {
   readonly fullPcztBase64: string
   readonly vendor?: 'keystone' | 'ledger'
   readonly redactedPcztBase64?: string
+  readonly review?: {
+    readonly amount: string
+    readonly feeZats: string
+    readonly unlockEpoch: string
+  }
 }
 
 export const HARDWARE_SIGN_REQUEST_TTL_MS = 10 * 60 * 1000
 
 const SIGN_REQUEST_PREFIX = 'hw_sign_'
 const PREPARED_SIGN_REQUEST_PREFIX = 'hw_sign_prepared_'
+const SIGN_TAB_PREFIX = 'hw_sign_tab_'
 const MAX_PCZT_BASE64_LENGTH = 3 * 1024 * 1024
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -454,7 +463,11 @@ export function isHardwareDAppAuthorizationCurrent(
 export function parsePreparedHardwareSignRequest(value: unknown): PreparedHardwareSignRequest {
   if (
     !isRecord(value) ||
-    !hasExactKeys(value, ['request', 'fullPcztBase64'], ['vendor', 'redactedPcztBase64']) ||
+    !hasExactKeys(
+      value,
+      ['request', 'fullPcztBase64'],
+      ['vendor', 'redactedPcztBase64', 'review']
+    ) ||
     (value.vendor !== undefined && value.vendor !== 'keystone' && value.vendor !== 'ledger')
   ) {
     throw new Error('Invalid prepared hardware signing request')
@@ -484,11 +497,30 @@ export function parsePreparedHardwareSignRequest(value: unknown): PreparedHardwa
   ) {
     throw new Error('Invalid redacted hardware PCZT')
   }
+  const review = value.review
+  if (
+    review !== undefined &&
+    (!isRecord(review) ||
+      !hasExactKeys(review, ['amount', 'feeZats', 'unlockEpoch']) ||
+      typeof review.feeZats !== 'string' ||
+      !/^[1-9][0-9]{0,19}$/.test(review.feeZats))
+  ) {
+    throw new Error('Invalid prepared hardware signing review')
+  }
   return {
     request: parseHardwareSignRequest(value.request),
     fullPcztBase64,
-    ...(value.vendor === undefined ? {} : { vendor: value.vendor as 'keystone' | 'ledger' }),
-    ...(redactedPcztBase64 === undefined ? {} : { redactedPcztBase64 })
+    ...(value.vendor === undefined ? {} : { vendor: value.vendor }),
+    ...(redactedPcztBase64 === undefined ? {} : { redactedPcztBase64 }),
+    ...(review === undefined
+      ? {}
+      : {
+          review: {
+            amount: parseAmount(review.amount, 'reviewed hardware amount', 18),
+            feeZats: parseString(review.feeZats, 'reviewed hardware fee', 20),
+            unlockEpoch: parseString(review.unlockEpoch, 'hardware signing unlock epoch', 256)
+          }
+        })
   }
 }
 
@@ -522,22 +554,40 @@ interface HardwareSignSession {
   tab: chrome.tabs.Tab & { id: number }
 }
 
+export function hardwarePcztSignUrl(id: string): string {
+  return chrome.runtime.getURL(`index.html#/hardware/sign?req=${encodeURIComponent(id)}`)
+}
+
+export async function readHardwareSignTabId(id: string): Promise<number | null> {
+  const key = SIGN_TAB_PREFIX + id
+  const data = await chrome.storage.session.get(key)
+  const tabId: unknown = data[key]
+  return typeof tabId === 'number' && Number.isSafeInteger(tabId) && tabId >= 0 ? tabId : null
+}
+
 async function openHardwareSignSession(
   request: Omit<HardwareSignRequest, 'createdAt'>
 ): Promise<HardwareSignSession> {
   const id = crypto.randomUUID()
   const storedRequest = parseHardwareSignRequest({ ...request, createdAt: Date.now() })
-  await chrome.storage.session.set({
-    [SIGN_REQUEST_PREFIX + id]: storedRequest
-  })
+  let tabId: number | undefined
   try {
     const tab = await launchHardwareSignSurface(
-      chrome.runtime.getURL(`index.html#/hardware/sign?req=${id}`),
+      'about:blank',
       storedRequest.reportToOrigin === true
     )
-    return { requestId: id, tab }
+    tabId = tab.id
+    await chrome.storage.session.set({
+      [SIGN_REQUEST_PREFIX + id]: storedRequest,
+      [SIGN_TAB_PREFIX + id]: tabId
+    })
+    const url = hardwarePcztSignUrl(id)
+    const updated = await chrome.tabs.update(tabId, { url })
+    if (!updated) throw new Error('Hardware signing tab is unavailable')
+    return { requestId: id, tab: { ...updated, id: tabId, url } }
   } catch (error) {
     await clearHardwareSignRequest(id).catch(() => {})
+    if (tabId !== undefined) await chrome.tabs.remove(tabId).catch(() => {})
     throw error
   }
 }
@@ -578,7 +628,11 @@ export async function readHardwareSignRequest(id: string): Promise<HardwareSignR
 }
 
 export async function clearHardwareSignRequest(id: string): Promise<void> {
-  await chrome.storage.session.remove([SIGN_REQUEST_PREFIX + id, PREPARED_SIGN_REQUEST_PREFIX + id])
+  await chrome.storage.session.remove([
+    SIGN_REQUEST_PREFIX + id,
+    PREPARED_SIGN_REQUEST_PREFIX + id,
+    SIGN_TAB_PREFIX + id
+  ])
 }
 
 export async function clearPreparedHardwareSignRequest(id: string): Promise<void> {
@@ -599,12 +653,14 @@ export async function writePreparedHardwareSignRequest(
 }
 
 export async function consumePreparedHardwareSignRequest(
-  id: string
+  id: string,
+  options?: { readonly retainRequest: boolean }
 ): Promise<PreparedHardwareSignRequest | null> {
   const requestKey = SIGN_REQUEST_PREFIX + id
   const key = PREPARED_SIGN_REQUEST_PREFIX + id
   const data = await chrome.storage.session.get([requestKey, key])
-  if (data[requestKey] === undefined && data[key] === undefined) return null
+  if (data[key] === undefined && (options?.retainRequest || data[requestKey] === undefined))
+    return null
   let prepared: PreparedHardwareSignRequest
   try {
     const request = parseHardwareSignRequest(data[requestKey])
@@ -619,7 +675,8 @@ export async function consumePreparedHardwareSignRequest(
     await clearHardwareSignRequest(id)
     return null
   }
-  await chrome.storage.session.remove([requestKey, key])
+  if (options?.retainRequest) await clearPreparedHardwareSignRequest(id)
+  else await clearHardwareSignRequest(id)
   return prepared
 }
 

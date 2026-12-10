@@ -13,7 +13,7 @@ import {
   isZcashDestination,
   isIntentsSettledTransaction,
   needsRelayStatusRecovery
-} from '../../../src/lib/cross-chain-transaction.ts'
+} from '../../../src/core/transactions/domain/cross-chain-settlement.ts'
 import { WALLET_CONFIG } from '../../../src/config/wallet.ts'
 import {
   getRequiredConfirmations,
@@ -173,6 +173,23 @@ test.describe('Transaction status monotonicity', () => {
         requiredConfirmations: 10
       }).status
     ).toBe('confirming')
+  })
+
+  test('late failed and refunded observations retain the recorded outcome and add destination evidence', () => {
+    for (const [recordedMemo, incomingMemo] of [
+      [undefined, 'Refunded'],
+      ['Refunded', undefined]
+    ]) {
+      const recorded = tx({ type: 'swap', status: 'failed', memo: recordedMemo, notified: true })
+      expect(
+        mergeTransactionUpdate(recorded, {
+          status: 'failed',
+          memo: incomingMemo,
+          notified: false,
+          destinationTxHash: 'destination'
+        })
+      ).toEqual({ ...recorded, destinationTxHash: 'destination' })
+    }
   })
 })
 
@@ -340,15 +357,15 @@ test.describe('Withdraw monitor continuation', () => {
 
 test.describe('Source invariants for confirmation lifecycle', () => {
   const monitorSource = readFileSync(
-    new URL('../../../src/background/zcash-tx-monitor.ts', import.meta.url),
+    new URL('../../../src/background/transactions/zcash-tx-monitor.ts', import.meta.url),
     'utf-8'
   )
   const transactionMonitorSource = readFileSync(
-    new URL('../../../src/background/transaction-monitor.ts', import.meta.url),
+    new URL('../../../src/background/transactions/transaction-monitor.ts', import.meta.url),
     'utf-8'
   )
-  const backgroundSource = readFileSync(
-    new URL('../../../src/background/index.ts', import.meta.url),
+  const backgroundStartupSource = readFileSync(
+    new URL('../../../src/background/platform/background-startup-runtime.ts', import.meta.url),
     'utf-8'
   )
   const walletTypes = readFileSync(
@@ -356,7 +373,7 @@ test.describe('Source invariants for confirmation lifecycle', () => {
     'utf-8'
   )
   const zcashWalletRuntimeSource = readFileSync(
-    new URL('../../../src/background/zcash-wallet-runtime.ts', import.meta.url),
+    new URL('../../../src/background/wallet/zcash-wallet-runtime.ts', import.meta.url),
     'utf-8'
   )
 
@@ -394,7 +411,10 @@ test.describe('Source invariants for confirmation lifecycle', () => {
   })
 
   test('Background restores stuck withdraw monitors on startup', () => {
-    assert.match(backgroundSource, /restoreStuckWithdrawMonitors/)
+    assert.match(
+      backgroundStartupSource,
+      /\.restoreStuckWithdrawMonitors\(\s*getZcashAccountScopes\(\),/
+    )
     assert.match(monitorSource, /restoreStuckWithdrawals/)
   })
 

@@ -33,7 +33,7 @@ import { formatActivityTokenAmount } from '@/popup/services/portfolio-format'
 import type {
   ConfidentialFundingPlan,
   ConfidentialWithdrawRow
-} from '@/core/services/confidential-funding'
+} from '@/core/transactions/confidential-funding'
 import { getActivityInteractionPresentation } from '@/popup/services/activity-interaction-adapters'
 import { getActivityAddressAlias } from '@/popup/services/activity-address-alias'
 import { getActivityTransactionReferences } from '@/popup/services/activity-transaction-references'

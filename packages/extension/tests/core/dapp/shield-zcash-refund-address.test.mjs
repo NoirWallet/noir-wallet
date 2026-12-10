@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { selectOwnedTransparentZcashRefundAddress } from '../../../src/background/shield-dapp-coordinator.ts'
+import { selectOwnedTransparentZcashRefundAddress } from '../../../src/services/shield/providers/near-confidential/background/dapp-coordinator.ts'
 
 const transparent = 't1Ku2KLyndDPsR32jwnrTMd3yvi9tfFP8ML'
 const sapling = `zs${'a'.repeat(76)}`

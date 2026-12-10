@@ -25,7 +25,7 @@ import { ResyncZcashContent } from '@/popup/components/account/AccountModals'
 import { resyncZcashWallet } from '@/popup/services/zcash-settings-client'
 import { useSpeedUp } from '@/popup/hooks/useSpeedUp'
 import { isTransactionStatusUpdatedMessage } from '@/types/transaction-messages'
-import { isZcashDestination } from '@/lib/cross-chain-transaction'
+import { isZcashDestination } from '@/core/transactions/domain/cross-chain-settlement'
 import { pollingTransactionConfirmations } from '@/lib/zcash-node-rpc'
 import { getNetworkConfig } from '@/lib/runtime-network'
 import { WALLET_CONFIG } from '@/config/wallet'
@@ -39,8 +39,8 @@ import {
   confidentialFundingClient,
   getConfidentialFundingResult
 } from '@/popup/services/confidential-funding-client'
-import { getConfidentialFundingProgress } from '@/core/services/confidential-funding'
-import type { ConfidentialFundingPlan } from '@/core/services/confidential-funding'
+import { getConfidentialFundingProgress } from '@/core/transactions/confidential-funding'
+import type { ConfidentialFundingPlan } from '@/core/transactions/confidential-funding'
 import { toast } from '@/store/toast-store'
 import type { ActivityItem } from '@/core/activity'
 import {
@@ -49,7 +49,7 @@ import {
   getZcashIntentsOriginStatus
 } from '@/popup/services/transaction-progress'
 import { resolveZcashResultView } from '@/lib/transaction-result-model'
-import { getRheaSwapProgressStatus, getZcashRheaSwapProgress } from '@/lib/swap-progress'
+import { getRheaSwapProgressStatus, getBoundZcashSwapProgress } from '@/lib/swap-progress'
 import { selectActivityObservation } from '@/popup/services/activity-observation'
 import { mapZcashV1TransactionToActivityItem } from '@/infrastructure/activity/zcash-v1-activity-source'
 import { buildActivityPresentationCatalog } from '@/popup/services/activity-presentation-catalog'
@@ -205,14 +205,23 @@ export function TransactionOutcome() {
   const swapDepositAddress = data?.type === 'swap' ? data.depositAddress : undefined
   const rheaQuoteHandle = data?.type === 'swap' ? data.rheaQuoteHandle : undefined
   const reportedStatus = data?.type === 'swap' ? data.status : null
-  const zcashRheaProgress = getZcashRheaSwapProgress(
+  const boundZcashProgress = getBoundZcashSwapProgress(
     swapZcashTransaction,
-    rheaQuoteHandle,
+    rheaQuoteHandle ? 'rhea-cross-chain-dex' : 'near-intents',
+    rheaQuoteHandle ?? (data?.type === 'swap' ? data.nativeIntentsQuoteHandle : undefined),
     reportedStatus
   )
-  const swapStatus = zcashRheaProgress ?? reportedStatus
+  const swapStatus = boundZcashProgress ?? reportedStatus
+  const settledDestinationConfirmations =
+    boundZcashProgress &&
+    swapZcashTransaction?.status === 'success' &&
+    swapZcashTransaction.destinationTxHash &&
+    swapZcashTransaction.txHash === swapZcashTransaction.destinationTxHash
+      ? swapZcashTransaction.confirmations
+      : undefined
   const providerSettlesDestination = Boolean(
-    zcashRheaProgress &&
+    rheaQuoteHandle &&
+    boundZcashProgress &&
     swapZcashTransaction?.fromType === 'transparent' &&
     swapZcashTransaction.quoteBinding?.userAction === 'transfer'
   )
@@ -853,7 +862,7 @@ export function TransactionOutcome() {
           destinationChain={data.destinationChain}
           internalDestination={nativeIntentsInternalDestination}
           providerSettlesDestination={providerSettlesDestination}
-          destinationConfirmations={destinationConfirmations}
+          destinationConfirmations={settledDestinationConfirmations ?? destinationConfirmations}
           originChain={data.originChain}
           originTxHash={
             data.originTxHash ??

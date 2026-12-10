@@ -13,7 +13,7 @@ import {
   accountCanCompleteIncognitoSetup,
   decodePersistedDAppExecutionModes
 } from '../../../src/core/dapp/dapp-execution-mode.ts'
-import { readAccountIncognitoSetup } from '../../../src/background/dapp-execution-mode.ts'
+import { readAccountIncognitoSetup } from '../../../src/background/dapp/dapp-execution-mode.ts'
 import { WALLET_STATE_KEY, writeWalletMetadata } from '../../../src/lib/wallet-metadata-storage.ts'
 import { SETTINGS_STORAGE_KEY } from '../../../src/lib/wallet-settings-storage.ts'
 import {

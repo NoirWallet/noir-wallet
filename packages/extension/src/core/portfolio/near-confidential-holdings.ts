@@ -8,13 +8,13 @@ import {
   parseAssetId
 } from '@/core/chains/registry'
 import { findAssetPrice, type AssetMarketChange, type AssetPriceReadModel } from '@/core/prices'
-import { getAssetProtocolSourceMappings } from '@/core/prices/asset-market-mappings'
+import { getIntentsProtocolAssetMappings } from '@/config/intents-asset-ids'
 import Big from '@/lib/big'
 import { formatBaseUnitDecimalAmount } from '@/lib/number-format'
 import { formatShieldSymbol } from '@/lib/format'
 import { resolveEvmChainIconAlias } from '@/config/icons'
 import type { Network } from '@/types'
-import { excludeDeprecatedConfidentialAssets } from '@/core/services/confidential-funding/confidential-funding-portfolio'
+import { excludeDeprecatedConfidentialAssets } from '@/core/portfolio/confidential-funding-portfolio'
 
 type ConfidentialAsset = NonNullable<PortfolioReadModel['confidential']>['assets'][number]
 
@@ -24,11 +24,12 @@ const mainnetAssets = createAssetRegistry(
   mainnetChains,
   getBundledInitialProductAssetDefinitions('mainnet')
 )
+const protocolMappings = getIntentsProtocolAssetMappings('mainnet', mainnetAssets)
+const zecMapping = protocolMappings.find(
+  mapping => mainnetAssets.get(mapping.assetId)?.asset.chainId === mainnetZcashChain.id
+)
 const protocolChainIds = new Map(
-  getAssetProtocolSourceMappings('mainnet', mainnetAssets).map(mapping => [
-    mapping.protocolAssetId,
-    parseAssetId(mapping.assetId).chainId
-  ])
+  protocolMappings.map(mapping => [mapping.protocolAssetId, parseAssetId(mapping.assetId).chainId])
 )
 
 export interface NearConfidentialHolding {
@@ -76,24 +77,20 @@ export function resolveNearConfidentialZecHolding(input: {
   readonly assetId?: string
 }): NearConfidentialZecHolding | null {
   const { model, network, walletId, accountId, assetId } = input
+  const mapping = zecMapping
   if (
     network !== 'mainnet' ||
     !walletId ||
     !accountId ||
     model?.scope.keyDomainId !== walletId ||
     model.scope.accountId !== accountId ||
-    model.confidential?.status !== 'ready'
+    model.confidential?.status !== 'ready' ||
+    !mapping ||
+    (assetId !== undefined && assetId !== mapping.assetId)
   )
     return null
 
-  const chains = createInitialProductChainRegistry(network)
-  const assets = createAssetRegistry(chains, getBundledInitialProductAssetDefinitions(network))
-  const zcashChainId = getZcashChainId(network)
-  const mapping = getAssetProtocolSourceMappings(network, assets).find(
-    entry => assets.get(entry.assetId)?.asset.chainId === zcashChainId
-  )
-  if (!mapping || (assetId && mapping.assetId !== assetId)) return null
-  const registeredAsset = assets.get(mapping.assetId)
+  const registeredAsset = mainnetAssets.get(mapping.assetId)
   if (!registeredAsset) return null
   const matches = model.confidential.assets.filter(
     holding => holding.protocolAssetId === mapping.protocolAssetId
@@ -245,6 +242,12 @@ export function listStandaloneNearConfidentialHoldings(
   sourceModel: PortfolioReadModel,
   prices: AssetPriceReadModel | null
 ): readonly StandaloneNearConfidentialHolding[] {
+  if (
+    displayedModel.scope !== sourceModel.scope &&
+    (displayedModel.scope.keyDomainId !== sourceModel.scope.keyDomainId ||
+      displayedModel.scope.accountId !== sourceModel.scope.accountId)
+  )
+    return []
   const mergedAssets = new Map<string, string>(
     displayedModel.assets.flatMap(asset =>
       (asset.asset.chainId.startsWith('eip155:') || asset.asset.chainId.startsWith('near:')) &&

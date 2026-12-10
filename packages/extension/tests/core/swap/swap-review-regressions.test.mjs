@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { it } from 'node:test'
-import { CombinedEvmSwap } from '../../../src/background/combined-evm-swap.ts'
+import { CombinedEvmSwap } from '../../../src/background/swap/combined-evm-swap.ts'
 import { EvmTransactionError } from '../../../src/infrastructure/chains/evm/evm-transaction-builder.ts'
 import { selectWalletOwnedQuoteAssetExecution } from '../../../src/popup/services/quote-deposit-transfer-client.ts'
 import {
@@ -49,8 +49,8 @@ import { getSwapQuoteFailureMessage } from '../../../src/popup/services/swap-quo
 import {
   getRheaSwapMinimumAmountMessage,
   getSafeRheaSwapRuntimeErrorMessage
-} from '../../../src/core/services/rhea-swap/rhea-swap-error.ts'
-import { RheaSwapApi } from '../../../src/services/swap/rhea-swap-api.ts'
+} from '../../../src/services/clients/crosschain-dex/error.ts'
+import { RheaSwapApi } from '../../../src/services/clients/crosschain-dex/api.ts'
 import { NYM_BROADCAST_UNAVAILABLE_MESSAGE } from '../../../src/core/nym/failure-message.ts'
 import { NymPrivateFetchError } from '../../../src/core/nym/private-fetch-relay.ts'
 import { classifyError } from '../../../src/lib/errors.ts'

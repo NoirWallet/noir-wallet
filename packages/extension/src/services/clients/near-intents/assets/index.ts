@@ -1,4 +1,3 @@
-export { isDeprecatedIntentsToken } from './deprecated'
 export { resolveIntentsEvmAssets, resolveIntentsEvmChainId } from './evm'
 export {
   findManagedIntentsAssetByReference,

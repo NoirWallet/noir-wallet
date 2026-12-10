@@ -80,6 +80,13 @@ export function resolveMinedTransactionStatus(
   }
 }
 
+export function getRecordedSettlementOutcome(transaction: Pick<Transaction, 'status' | 'memo'>) {
+  if (transaction.status === 'success') return 'SUCCESS'
+  if (transaction.status === 'failed')
+    return transaction.memo === 'Refunded' ? 'REFUNDED' : 'FAILED'
+  return null
+}
+
 export function mergeTransactionUpdate(
   transaction: Transaction,
   updates: Partial<Transaction>,
@@ -115,7 +122,11 @@ export function mergeTransactionUpdate(
   const isTerminal = transaction.status === 'success' || transaction.status === 'failed'
   const changesTerminalStatus = nextStatus != null && nextStatus !== transaction.status
 
-  if (isTerminal && changesTerminalStatus) {
+  const changesRefundOutcome =
+    transaction.status === 'failed' &&
+    'memo' in updates &&
+    (transaction.memo === 'Refunded') !== (updates.memo === 'Refunded')
+  if (isTerminal && (changesTerminalStatus || changesRefundOutcome)) {
     const {
       status: _ignoredStatus,
       notified: _ignoredNotified,

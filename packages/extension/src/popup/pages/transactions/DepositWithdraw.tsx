@@ -112,11 +112,9 @@ import {
 import type {
   ConfidentialFundingPlan,
   ConfidentialFundingReview
-} from '@/core/services/confidential-funding'
-import {
-  CONFIDENTIAL_SESSION_REQUIRED_ERROR,
-  getConfidentialAvailableForAsset
-} from '@/core/services/confidential-funding'
+} from '@/core/transactions/confidential-funding'
+import { CONFIDENTIAL_SESSION_REQUIRED_ERROR } from '@/core/transactions/confidential-funding'
+import { getNearConfidentialAvailableForAsset } from '@/services/shield/providers/near-confidential/balances'
 import { swapTokenCatalogClient } from '@/popup/services/swap-token-catalog-client'
 import { resolveManagedIntentsCatalog } from '@/popup/services/intents-asset-manager-client'
 import {
@@ -201,7 +199,7 @@ import {
   shieldTransferPreferenceKey,
   type ShieldTransferPreference
 } from '@/popup/services/shield-transfer-preference'
-import { NEAR_CONFIDENTIAL_CHAIN_ASSET_ID } from '@/background/confidential-near-quote'
+import { NEAR_MAINNET_NATIVE_ASSET_ID } from '@/core/chains/near/near-portfolio-assets'
 import {
   nearDirectQuoteAsset,
   nearIncognitoWalletSource,
@@ -1076,7 +1074,7 @@ function DepositWithdrawForm({
       : undefined
   const fixedNearZecRaw =
     fixedNearZecAsset && currentShieldBalances
-      ? getConfidentialAvailableForAsset(
+      ? getNearConfidentialAvailableForAsset(
           currentShieldBalances,
           fixedNearZecAsset.managed.protocolAssetId
         )
@@ -1454,7 +1452,7 @@ function DepositWithdrawForm({
       fixedNearZecWithdraw ||
       (selected?.chain.chain.family === 'near' &&
         nearMoveChainIds.includes(selected.chain.chain.id) &&
-        (selected.asset.asset.id === NEAR_CONFIDENTIAL_CHAIN_ASSET_ID ||
+        (selected.asset.asset.id === NEAR_MAINNET_NATIVE_ASSET_ID ||
           resolveShieldManagedAsset(
             selected.asset,
             managedAssets,
@@ -1597,8 +1595,10 @@ function DepositWithdrawForm({
       (from === 'shield'
         ? !currentShieldBalances ||
           BigInt(
-            getConfidentialAvailableForAsset(currentShieldBalances, managedAsset.protocolAssetId) ??
-              '0'
+            getNearConfidentialAvailableForAsset(
+              currentShieldBalances,
+              managedAsset.protocolAssetId
+            ) ?? '0'
           ) === 0n
         : getTransferDomainBalanceRaw(selected.asset, from) === null)
     )
@@ -1642,13 +1642,13 @@ function DepositWithdrawForm({
   const hasShieldSnapshot = shieldBalances !== null
   const refreshedShieldRaw =
     managedAsset && hasShieldSnapshot
-      ? (getConfidentialAvailableForAsset(shieldBalances, managedAsset.protocolAssetId) ?? '0')
+      ? (getNearConfidentialAvailableForAsset(shieldBalances, managedAsset.protocolAssetId) ?? '0')
       : null
   const shieldSourceRaw =
     from === 'shield'
       ? (refreshedShieldRaw ??
         (managedAsset && currentShieldBalances
-          ? (getConfidentialAvailableForAsset(
+          ? (getNearConfidentialAvailableForAsset(
               currentShieldBalances,
               managedAsset.protocolAssetId
             ) ?? null)
@@ -2165,7 +2165,7 @@ function DepositWithdrawForm({
   )
   const shieldPickerRaw =
     currentShieldBalances && pickerManagedAsset
-      ? (getConfidentialAvailableForAsset(
+      ? (getNearConfidentialAvailableForAsset(
           currentShieldBalances,
           pickerManagedAsset.protocolAssetId
         ) ?? '0')

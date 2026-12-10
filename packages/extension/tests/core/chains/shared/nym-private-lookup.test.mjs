@@ -16,7 +16,7 @@ const {
   parseNymRelayRequest,
   setNymPrivateFetchRelay
 } = await import('../../../../src/core/nym/private-fetch-relay.ts')
-const { fetchQuote } = await import('../../../../src/services/swap/one-click-swap-quote.ts')
+const { fetchQuote } = await import('../../../../src/services/swap/providers/one-click/quote.ts')
 const { NYM_BROADCAST_UNAVAILABLE_MESSAGE } =
   await import('../../../../src/core/zcash/wallet-rpc-errors.ts')
 const { createNymRoutedFetch } = await import('../../../../src/core/nym/fetch-router.ts')

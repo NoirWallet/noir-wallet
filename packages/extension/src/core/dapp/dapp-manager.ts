@@ -1298,6 +1298,17 @@ export class DAppManager {
     return (await this.getAuthorization(origin)).revision
   }
 
+  async getWalletAccountAuthorizationRevision(
+    origin: string,
+    account: AccountRef
+  ): Promise<number | null> {
+    await this.waitForStableState()
+    const connection = this.connectedDApps.get(origin)
+    return connection && connectionAuthorizesAccountForWalletStatus(connection, account)
+      ? (this.authorizationState[origin]?.revision ?? 0)
+      : null
+  }
+
   async canAutoConnect(origin: string): Promise<boolean> {
     await this.waitForStableState()
     const state = this.getAutomaticAuthorizationState(origin)

@@ -1,6 +1,6 @@
 export type { TokenCatalogRequestOptions, TokenCatalogResponse } from './catalog'
 export type { IntentsEvmAsset } from './evm-asset'
-export type { IntentsManagedAsset } from './managed-asset'
+export type { ManagedProtocolAsset as IntentsManagedAsset } from '@/core/portfolio/managed-protocol-asset'
 export type {
   ConfidentialBalance,
   ConfidentialExactOutputQuote,
@@ -11,8 +11,6 @@ export type {
   ConfidentialSession,
   ConfidentialStatus
 } from './confidential'
-export type { OneClickChainFamily, OneClickOrder, OneClickViewer } from './order'
-export type { QuoteParams, QuoteResult } from './quote'
 export type { SwapStatus, SwapStatusType } from './status'
 export type { SwapIconRefreshState, NearIntentsToken } from './token'
 export type {

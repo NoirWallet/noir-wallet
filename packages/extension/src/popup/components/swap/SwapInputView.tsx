@@ -2,7 +2,7 @@ import { useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { Icon } from '@iconify/react'
 import type { AddressType, FundingSource } from '@/types'
 import type { NearIntentsToken } from '@/services/clients/near-intents/types'
-import type { RheaSwapRouteView } from '@/core/services/rhea-swap'
+import type { RheaSwapRouteView } from '@/core/transactions/rhea-swap'
 import {
   formatChainName,
   formatInsufficientBalance,

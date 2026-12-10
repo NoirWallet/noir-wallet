@@ -4,7 +4,7 @@ import { safeBig } from '@/lib/big'
 import { buildZcashPublicPrivateSendPreviewRequest } from '@/popup/services/public-private-send-preview'
 import { rheaSwapClient, getRheaSwapErrorMessage } from '@/popup/services/rhea-swap-client'
 import { isRheaSwapQuoteFresh, getRheaSwapQuoteDeadline } from '@/popup/services/swap-page-model'
-import type { RheaSwapQuoteMode, RheaSwapQuoteView } from '@/core/services/rhea-swap'
+import type { RheaSwapQuoteMode, RheaSwapQuoteView } from '@/core/transactions/rhea-swap'
 
 export function useZcashPrivateSendPreview({
   enabled,

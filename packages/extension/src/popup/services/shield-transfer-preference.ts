@@ -1,7 +1,8 @@
 import type { PortfolioAssetView, PortfolioChainView } from '@/core/portfolio'
 import type { NearIntentsToken, IntentsManagedAsset } from '@/services/clients/near-intents/types'
 import type { Network } from '@/types'
-import { getConfidentialAvailableForAsset } from '@/core/services/confidential-funding'
+import { getConfidentialAvailableForAsset } from '@/core/portfolio/confidential-funding-portfolio'
+import { toConfidentialPortfolioBalances } from '@/services/shield/providers/near-confidential/balances'
 import {
   getTransferDomainBalanceRaw,
   type TransferDomain
@@ -61,6 +62,10 @@ export function selectShieldTransferAssetId(input: {
   readonly shieldBalances?: readonly Readonly<{ tokenId: string; available: string }>[] | null
   readonly preferredAssetId?: string | null
 }): string | null {
+  const shieldBalances =
+    input.from === 'shield' && input.shieldBalances
+      ? toConfidentialPortfolioBalances(input.shieldBalances)
+      : null
   const candidates = input.assets.filter(item => {
     const chain = item.chain.chain
     const managed = resolveShieldManagedAsset(
@@ -71,9 +76,9 @@ export function selectShieldTransferAssetId(input: {
     )
     const sourceAvailable =
       input.from === 'shield'
-        ? managed && input.shieldBalances
+        ? managed && shieldBalances
           ? BigInt(
-              getConfidentialAvailableForAsset(input.shieldBalances, managed.protocolAssetId) ?? '0'
+              getConfidentialAvailableForAsset(shieldBalances, managed.protocolAssetId) ?? '0'
             ) > 0n
           : false
         : getTransferDomainBalanceRaw(item.asset, input.from) !== null

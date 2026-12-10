@@ -1,8 +1,8 @@
 import { useState, useCallback, useMemo, useEffect, useRef } from 'react'
 import { isZecToken } from '@/popup/pages/swap/helper'
-import { type RheaSwapToken } from '@/core/services/rhea-swap'
+import { type RheaSwapToken } from '@/core/transactions/rhea-swap'
 import { findAssetPrice } from '@/core/prices/asset-price'
-import { resolveCatalogPriceAssetId } from '@/core/prices/catalog-price-identity'
+import { resolveCatalogPriceAssetId } from '@/services/market/catalog-price-identity'
 import { assetPriceClient } from '@/store/price'
 import { useSwapPreferences } from '@/store/swap-store'
 import {

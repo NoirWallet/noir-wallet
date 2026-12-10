@@ -6,7 +6,7 @@ import { resolveEvmChainIconAlias } from '@/config/icons'
 import {
   CONFIDENTIAL_SESSION_REQUIRED_ERROR,
   type ConfidentialFundingReview
-} from '@/core/services/confidential-funding'
+} from '@/core/transactions/confidential-funding'
 import { formatBaseUnitAmount, formatBaseUnitDecimalAmount } from '@/lib/number-format'
 import { classifyError } from '@/lib/errors'
 import { resolveChainIconAlias } from '@/lib/chain-icon'

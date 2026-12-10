@@ -1,16 +1,4 @@
-export interface NearIntentsToken {
-  assetId: string
-  blockchain: string
-  contractAddress?: string | null
-  decimals: number
-  icon?: string | null
-  price: number
-  priceUpdatedAt: string
-  symbol: string
-  name?: string
-  coingeckoId?: string | null
-  coingeckoIcon?: string | null
-}
+export type { SwapCatalogToken as NearIntentsToken } from '@/core/portfolio/swap-catalog-token'
 
 export type SwapIconRefreshState = Readonly<
   Record<

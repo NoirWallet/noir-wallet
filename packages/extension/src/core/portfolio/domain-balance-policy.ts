@@ -12,6 +12,24 @@ export const PORTFOLIO_DOMAINS = Object.freeze(['all', 'public', 'shield', 'priv
 export type PortfolioDomain = (typeof PORTFOLIO_DOMAINS)[number]
 export type DomainBalanceFamily = ChainFamily | 'other'
 
+export function confidentialSpendableByProtocolAsset(
+  signers: readonly Readonly<{
+    available: ReadonlyMap<string, bigint>
+    reserved: ReadonlyMap<string, bigint>
+  }>[]
+): ReadonlyMap<string, bigint> {
+  const spendable = new Map<string, bigint>()
+  for (const { available, reserved } of signers) {
+    for (const [protocolAssetId, amount] of available) {
+      const remaining = amount - (reserved.get(protocolAssetId) ?? 0n)
+      if (remaining > (spendable.get(protocolAssetId) ?? 0n)) {
+        spendable.set(protocolAssetId, remaining)
+      }
+    }
+  }
+  return spendable
+}
+
 function assertNever(value: never): never {
   throw new Error(`Unsupported domain balance family: ${JSON.stringify(value)}`)
 }

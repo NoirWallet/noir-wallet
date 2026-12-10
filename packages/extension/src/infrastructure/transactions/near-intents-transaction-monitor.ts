@@ -9,19 +9,15 @@ import {
   type TransactionSegmentEvent
 } from '@/core/transactions/domain'
 import type { TransactionRepository } from '@/ports/repositories'
+import {
+  decideNearIntentsSettlement,
+  NEAR_INTENTS_TERMINAL_STATUSES,
+  type NearIntentsStatusObservation
+} from '@/core/transactions/domain/near-intents-settlement'
 
-const TERMINAL_PROTOCOL_STATUSES = Object.freeze(['SUCCESS', 'REFUNDED', 'FAILED'] as const)
-type TerminalProtocolStatus = (typeof TERMINAL_PROTOCOL_STATUSES)[number]
+export type { NearIntentsStatusObservation } from '@/core/transactions/domain/near-intents-settlement'
 
-export interface NearIntentsStatusObservation {
-  readonly status: TerminalProtocolStatus | 'PENDING'
-  readonly originAsset?: string
-  readonly destinationAsset?: string
-  readonly amountOutFormatted?: string
-  readonly amountOutRaw?: string
-  readonly originTransactionHashes: readonly string[]
-  readonly destinationTransactionHashes: readonly string[]
-}
+type TerminalProtocolStatus = (typeof NEAR_INTENTS_TERMINAL_STATUSES)[number]
 
 export interface NearIntentsDestinationObservation {
   readonly status: 'broadcast' | 'confirming' | 'final'
@@ -91,7 +87,7 @@ export function parseNearIntentsStatusObservation(value: unknown): NearIntentsSt
   if (Object.keys(value).some(key => !allowed.has(key))) {
     throw new Error('Near Intents status observation has invalid fields')
   }
-  const status = TERMINAL_PROTOCOL_STATUSES.includes(value.status as TerminalProtocolStatus)
+  const status = NEAR_INTENTS_TERMINAL_STATUSES.includes(value.status as TerminalProtocolStatus)
     ? (value.status as TerminalProtocolStatus)
     : value.status === 'PENDING'
       ? 'PENDING'
@@ -230,7 +226,7 @@ export class NearIntentsTransactionMonitor {
     })
     const settled = await mapWithConcurrency(work, this.concurrency, graph => this.observe(graph))
     const applied = settled.filter(
-      result => result.status === 'fulfilled' && result.value === 'applied'
+      result => result.status === 'fulfilled' && result.value !== 'unchanged'
     ).length
     const unchanged = settled.filter(
       result => result.status === 'fulfilled' && result.value === 'unchanged'
@@ -239,12 +235,15 @@ export class NearIntentsTransactionMonitor {
       checked: settled.length,
       applied,
       unchanged,
-      pending: work.length - applied,
+      pending: settled.filter(result => result.status === 'rejected' || result.value !== 'applied')
+        .length,
       errors: settled.filter(result => result.status === 'rejected').length
     })
   }
 
-  private async observe(graph: TransactionGraph): Promise<'applied' | 'unchanged'> {
+  private async observe(
+    graph: TransactionGraph
+  ): Promise<'applied' | 'advanced-pending' | 'unchanged'> {
     const segments = protocolSegments(graph)
     if (!segments) return 'unchanged'
     let applied = false
@@ -253,33 +252,21 @@ export class NearIntentsTransactionMonitor {
       segments.binding,
       graph.root.scope
     )
-    if (!status || status.status === 'PENDING') return 'unchanged'
-    if (
-      (status.originAsset !== undefined &&
-        status.originAsset !== segments.binding.origin.protocolAssetId) ||
-      (status.destinationAsset !== undefined &&
-        status.destinationAsset !== segments.binding.destination.protocolAssetId)
-    ) {
-      throw new Error('Near Intents status does not match the persisted quote binding')
-    }
-    if (
-      status.status === 'SUCCESS' &&
-      segments.binding.userAction === 'transfer' &&
-      status.amountOutRaw !== segments.binding.destination.expectedAmountRaw
-    ) {
-      throw new Error('Confidential settlement amount does not match the reviewed transfer')
-    }
+    const decision = decideNearIntentsSettlement(
+      segments.binding,
+      segments.destination.target,
+      status
+    )
+    if (decision.kind === 'pending') return 'unchanged'
 
-    if (status.status === 'REFUNDED') {
+    if (decision.kind === 'refunded') {
       applied =
         (await this.applySegment(
           graph.root.scope,
           graph.root.id,
           'refund',
           'final',
-          status.originTransactionHashes.at(-1)
-            ? { transactionHash: status.originTransactionHashes.at(-1) }
-            : undefined
+          decision.transactionHash ? { transactionHash: decision.transactionHash } : undefined
         )) || applied
       applied =
         (await this.applySegment(graph.root.scope, graph.root.id, 'relay', 'failed', undefined, {
@@ -288,7 +275,7 @@ export class NearIntentsTransactionMonitor {
         })) || applied
       return applied ? 'applied' : 'unchanged'
     }
-    if (status.status === 'FAILED') {
+    if (decision.kind === 'failed') {
       applied = await this.applySegment(
         graph.root.scope,
         graph.root.id,
@@ -304,19 +291,23 @@ export class NearIntentsTransactionMonitor {
       (await this.applySegment(graph.root.scope, graph.root.id, 'relay', 'final', {
         externalReference: segments.binding.depositAddress
       })) || applied
-    const destinationHash = status.destinationTransactionHashes[0]
-    if (!destinationHash && segments.binding.kind === 'supply') {
+    const { mode, transactionHash: destinationHash } = decision
+    if (mode === 'protocol') {
       applied =
         (await this.applySegment(graph.root.scope, graph.root.id, 'destination', 'final', {
-          externalReference: segments.binding.depositAddress
+          externalReference: segments.binding.depositAddress,
+          ...(destinationHash && { transactionHash: destinationHash })
         })) || applied
       return applied ? 'applied' : 'unchanged'
     }
-    if (!destinationHash) return applied ? 'applied' : 'unchanged'
+    if (!destinationHash) return applied ? 'advanced-pending' : 'unchanged'
     const destinationObservation = await this.observeDestination?.(
       segments.binding.destination.chainId,
       destinationHash
     )
+    if (mode === 'zcash-confirmations' && !destinationObservation) {
+      return applied ? 'advanced-pending' : 'unchanged'
+    }
     const observation: NearIntentsDestinationObservation =
       destinationObservation ?? Object.freeze({ status: 'final' as const })
     applied =
@@ -329,7 +320,8 @@ export class NearIntentsTransactionMonitor {
           ? {}
           : { requiredConfirmations: observation.requiredConfirmations })
       })) || applied
-    return applied ? 'applied' : 'unchanged'
+    if (!applied) return 'unchanged'
+    return observation.status === 'final' ? 'applied' : 'advanced-pending'
   }
 
   private async applySegment(

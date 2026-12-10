@@ -1,13 +1,13 @@
 import Big from 'big.js'
 import { FetchHttpError, fetchWithTimeout } from '@/lib/fetch-utils'
-import type { AssetMarketHistorySourceMapping } from '@/core/prices/asset-market-source-mappings'
+import type { AssetMarketHistorySourceMapping } from '@/services/market/asset-market-source-mappings'
 import type {
   AssetMarketHistoryPoint,
   AssetMarketHistoryRange,
   AssetMarketHistorySource,
   MarketAssetId
 } from '@/core/prices'
-import { COIN_GECKO_ASSET_PLATFORMS_URL } from '@/core/prices/coingecko-platform-catalog'
+import { COIN_GECKO_ASSET_PLATFORMS_URL } from '@/services/clients/coingecko/platform-catalog'
 
 export const COINMARKETCAP_KEYLESS_KLINE_URL =
   'https://pro-api.coinmarketcap.com/public-api/v1/k-line/points'

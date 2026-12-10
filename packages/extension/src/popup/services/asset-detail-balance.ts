@@ -1,5 +1,5 @@
 import Big from '@/lib/big'
-import { excludeDeprecatedConfidentialAssets } from '@/core/services/confidential-funding/confidential-funding-portfolio'
+import { excludeDeprecatedConfidentialAssets } from '@/core/portfolio/confidential-funding-portfolio'
 import type { PortfolioAssetView, PortfolioBalanceView, PortfolioReadModel } from '@/core/portfolio'
 import {
   getBundledInitialProductAssetDefinitions,

@@ -11,14 +11,14 @@ import {
   getBundledInitialProductAssetDefinitions
 } from '../../../src/core/chains/registry/index.ts'
 import { parseAssetPriceReadModel } from '../../../src/core/prices/index.ts'
-import { getAssetPriceSourceMappings } from '../../../src/core/prices/asset-market-mappings.ts'
-import { DexScreenerMarketChangeService } from '../../../src/store/price/dex-screener-market-change-service.ts'
-import { OneClickAssetPriceService } from '../../../src/store/price/one-click-asset-price-service.ts'
+import { getAssetPriceSourceMappings } from '../../../src/services/market/asset-price-mappings.ts'
+import { DexScreenerMarketChangeService } from '../../../src/services/market/dex-screener-market-change-service.ts'
+import { OneClickAssetPriceService } from '../../../src/services/market/one-click-asset-price-service.ts'
 import {
   BackgroundAssetPriceService,
   mergeAssetMarketChanges
-} from '../../../src/store/price/sources.ts'
-import { BackgroundSwapTokenCatalog } from '../../../src/background/swap-token-catalog.ts'
+} from '../../../src/services/market/asset-price-service.ts'
+import { BackgroundSwapTokenCatalog } from '../../../src/services/swap/background/token-catalog.ts'
 import {
   hasRetryablePortfolioPriceGap,
   summarizePortfolioFiat

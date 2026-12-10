@@ -12,22 +12,20 @@ import {
   type NearIntentsTransactionBinding,
   type RheaSwapTransactionBinding
 } from '@/core/transactions/domain'
-import type { QuoteResult, NearIntentsToken } from '@/services/clients/near-intents/types'
+import type { OneClickQuote } from '@/services/clients/near-intents/one-click/quote'
+import type { NearIntentsToken } from '@/services/clients/near-intents/types'
 import type {
   RheaSwapQuoteView,
   RheaSwapEvmCallView,
   RheaSwapReviewView,
   RheaSwapToken
-} from '@/core/services/rhea-swap'
+} from '@/core/transactions/rhea-swap'
+import { getRheaSwapQuoteDeadline, RHEA_SWAP_CHAIN_CATALOG } from '@/core/transactions/rhea-swap'
+import { resolveRheaSwapCanonicalAssetId } from '@/services/clients/near-intents/assets/protocol-identity'
 import {
-  getRheaSwapQuoteDeadline,
-  RHEA_SWAP_CHAIN_CATALOG,
-  resolveRheaSwapCanonicalAssetId
-} from '@/core/services/rhea-swap'
-import {
-  getAssetProtocolSourceMappings,
-  type AssetProtocolSourceMapping
-} from '@/core/prices/asset-market-mappings'
+  getIntentsProtocolAssetMappings,
+  type IntentsProtocolAssetMapping
+} from '@/config/intents-asset-ids'
 import { DEFAULT_NETWORK } from '@/lib/runtime-network'
 import { InsufficientBalanceError } from '@/lib/errors'
 import { getEvmNetworkConfigs } from '@/config/networks'
@@ -179,8 +177,6 @@ export interface QuoteDepositTransferClient {
   readonly reject: (prepared: PreparedQuoteDepositTransfer) => Promise<TransactionGraph>
 }
 
-type NearIntentsQuote = NonNullable<NonNullable<QuoteResult['quoteSuccessResult']>['quote']>
-
 export function createRheaSwapBinding(input: {
   readonly source: WalletOwnedQuoteAsset
   readonly destinationAssetId: string
@@ -291,7 +287,7 @@ const assets = createAssetRegistry(
   chains,
   getBundledInitialProductAssetDefinitions(DEFAULT_NETWORK)
 )
-const protocolSourceMappings = getAssetProtocolSourceMappings(DEFAULT_NETWORK, assets)
+const protocolSourceMappings = getIntentsProtocolAssetMappings(DEFAULT_NETWORK, assets)
 function resolveUserEvmPortfolioAsset(
   token: NearIntentsToken,
   portfolio: PortfolioReadModel
@@ -363,7 +359,7 @@ function receiveTargetsMatchPortfolio(
 function resolveMappedPortfolioAsset(
   token: NearIntentsToken,
   portfolio: PortfolioReadModel,
-  mappings: readonly AssetProtocolSourceMapping[]
+  mappings: readonly IntentsProtocolAssetMapping[]
 ): Pick<WalletOwnedQuoteAsset, 'asset' | 'networkFeeAsset' | 'chain' | 'sourceAssetId'> | null {
   const mapping = mappings.find(candidate => candidate.protocolAssetId === token.assetId)
   const protocolAsset = resolveIntentsWalletAsset(token, DEFAULT_NETWORK)
@@ -406,7 +402,7 @@ export function resolveWalletOwnedQuoteAsset(
   token: NearIntentsToken,
   portfolio: PortfolioReadModel,
   receiveTargets: AdditionalReceiveTargetsView | null,
-  mappings: readonly AssetProtocolSourceMapping[] = protocolSourceMappings
+  mappings: readonly IntentsProtocolAssetMapping[] = protocolSourceMappings
 ): WalletOwnedQuoteAsset | null {
   if (!receiveTargetsMatchPortfolio(portfolio, receiveTargets)) {
     return null
@@ -466,7 +462,7 @@ export function resolveWalletQuoteReceiveTarget(
   token: NearIntentsToken,
   portfolio: PortfolioReadModel,
   receiveTargets: AdditionalReceiveTargetsView | null,
-  mappings: readonly AssetProtocolSourceMapping[] = protocolSourceMappings
+  mappings: readonly IntentsProtocolAssetMapping[] = protocolSourceMappings
 ): AdditionalReceiveTargetView | null {
   if (!receiveTargetsMatchPortfolio(portfolio, receiveTargets)) return null
 
@@ -502,7 +498,7 @@ export function resolveWalletSwapSourceToken(
   tokens: readonly NearIntentsToken[],
   portfolio: PortfolioReadModel | null,
   receiveTargets: AdditionalReceiveTargetsView | null,
-  mappings: readonly AssetProtocolSourceMapping[] = protocolSourceMappings
+  mappings: readonly IntentsProtocolAssetMapping[] = protocolSourceMappings
 ): NearIntentsToken | null {
   if (!requestedAssetId) return null
   const mappedProtocolAssetId = mappings.find(
@@ -524,7 +520,7 @@ export function listWalletSwapSourceTokens<T extends NearIntentsToken>(
   receiveTargets: AdditionalReceiveTargetsView | null,
   options: {
     readonly includeZcash: boolean
-    readonly mappings?: readonly AssetProtocolSourceMapping[]
+    readonly mappings?: readonly IntentsProtocolAssetMapping[]
   }
 ): readonly T[] {
   const mappings = options.mappings ?? protocolSourceMappings
@@ -549,7 +545,7 @@ export function createNearIntentsSwapBinding(input: {
   readonly originProtocolAssetId?: string
   readonly amountInRaw: string
   readonly recipient: string
-  readonly quote: NearIntentsQuote
+  readonly quote: OneClickQuote
   readonly now?: number
 }): NearIntentsTransactionBinding {
   if (

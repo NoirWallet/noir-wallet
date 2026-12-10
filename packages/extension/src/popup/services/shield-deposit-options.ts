@@ -1,7 +1,5 @@
-import {
-  isDeprecatedIntentsToken,
-  resolveIntentsEvmChainId
-} from '@/services/clients/near-intents/assets'
+import { isDeprecatedIntentsToken } from '@/config/intents-asset-policy'
+import { resolveIntentsEvmChainId } from '@/services/clients/near-intents/assets'
 import { getActiveChainEndpointSettings } from '@/core/chains/chain-endpoint-settings'
 import { resolveEvmNetworkCatalog } from '@/core/chains/evm-runtime-config'
 import {
@@ -12,16 +10,16 @@ import {
   getZcashChainId,
   type ChainDefinition
 } from '@/core/chains/registry'
-import { getAssetProtocolSourceMappings } from '@/core/prices/asset-market-mappings'
+import { getIntentsProtocolAssetMappings } from '@/config/intents-asset-ids'
 import type { NearIntentsToken } from '@/services/clients/near-intents/types'
 import { resolveManagedIntentsCatalogAsset } from './intents-asset-manager-client'
 import { DEFAULT_NETWORK } from '@/lib/runtime-network'
 import { NEAR_CHAIN_FEATURE_FLAG } from '@/config/multichain-feature-flags'
 import { readEnabledChainFeatureFlags } from '@/config/enabled-chain-feature-flags'
 import {
-  NEAR_CONFIDENTIAL_CHAIN_ASSET_ID,
-  NEAR_CONFIDENTIAL_PROTOCOL_ASSET_ID
-} from '@/background/confidential-near-quote'
+  NEAR_MAINNET_NATIVE_ASSET_ID,
+  NEAR_WRAPPED_PROTOCOL_ASSET_ID
+} from '@/core/chains/near/near-portfolio-assets'
 import { parseZcashAddress } from '@/core/address-book/address-book'
 import { formatBaseUnitDecimalAmount, formatDecimalAmount } from '@/lib/number-format'
 import Big from '@/lib/big'
@@ -31,9 +29,9 @@ import type { ExternalShieldDeposit } from './confidential-funding-client'
 import {
   hasExternalShieldDepositFunding,
   isExternalShieldDepositExpired
-} from '@/core/services/confidential-funding/confidential-external-deposit'
+} from '@/core/transactions/confidential-funding/confidential-external-deposit'
 
-const bundledAssetMappings = getAssetProtocolSourceMappings(
+const bundledAssetMappings = getIntentsProtocolAssetMappings(
   'mainnet',
   createAssetRegistry(
     createInitialProductChainRegistry('mainnet'),
@@ -49,10 +47,10 @@ export function depositSourceAssetId(
   if (
     readEnabledChainFeatureFlags().includes(NEAR_CHAIN_FEATURE_FLAG) &&
     network.id === 'near:mainnet' &&
-    token.assetId === NEAR_CONFIDENTIAL_PROTOCOL_ASSET_ID &&
+    token.assetId === NEAR_WRAPPED_PROTOCOL_ASSET_ID &&
     token.decimals === 24
   ) {
-    return NEAR_CONFIDENTIAL_CHAIN_ASSET_ID
+    return NEAR_MAINNET_NATIVE_ASSET_ID
   }
   const bundled = bundledAssetMappings.find(
     mapping =>
