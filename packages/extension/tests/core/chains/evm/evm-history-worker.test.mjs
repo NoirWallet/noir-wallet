@@ -27,6 +27,7 @@ function workerEnv(rateLimitSuccess = true, keys = [`test-key-${++environmentId}
   return {
     ANKR_API_KEYS: keys.join(','),
     ALLOWED_ORIGIN: '*',
+    ANKR_BURST_RATE_LIMITER: { limit: async () => ({ success: true }) },
     HISTORY_RATE_LIMITER: {
       limit: async () => ({ success: rateLimitSuccess })
     }
@@ -282,6 +283,7 @@ test.describe('EVM history Worker', () => {
         compatibilityDate: '2026-08-01',
         bindings: { ANKR_API_KEYS: 'runtime-test-key', ALLOWED_ORIGIN: '*' },
         ratelimits: {
+          ANKR_BURST_RATE_LIMITER: { namespace_id: '2', simple: { limit: 10, period: 10 } },
           HISTORY_RATE_LIMITER: { namespace_id: '1', simple: { limit: 120, period: 60 } }
         },
         outboundService: async request => {

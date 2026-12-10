@@ -16,6 +16,14 @@
   "migrations": [{ "tag": "v1", "new_sqlite_classes": ["BaseAcrossReceiptIndex"] }],
   "ratelimits": [
     {
+      "name": "ANKR_BURST_RATE_LIMITER",
+      "namespace_id": "61337002",
+      "simple": {
+        "limit": 10,
+        "period": 10
+      }
+    },
+    {
       "name": "HISTORY_RATE_LIMITER",
       "namespace_id": "61337001",
       "simple": {
