@@ -38,9 +38,9 @@ import type { HardwareEvmSigningContextResolver } from '@/infrastructure/keyring
 import type { LedgerEvmSigningRequest, LedgerEvmSigningResponse } from '@/lib/ledger/evm'
 import { digestLedgerPayload, ledgerEvmPersonalSummary } from '@/background/ledger-evm-dapp-review'
 import type { LedgerSigningBinding } from '@/background/ledger-signing-coordinator'
+import { encodeBase58 } from '@/services/clients/near-intents/base58'
+import { INTENTS_CONTRACT } from '@/services/clients/near-intents/private/constants'
 
-const BASE58_ALPHABET = '123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz'
-const INTENTS_CONTRACT = 'intents.near'
 const ADD_PUBLIC_KEY_GAS = '30000000000000'
 
 export interface ConfidentialNearSigningContext extends ActiveEvmPortfolioContext {
@@ -59,28 +59,6 @@ export interface ConfidentialNearChain {
   >
   readonly chainId: ChainId
   loadContext(chainId: ChainId): Promise<ConfidentialNearSigningContext | null>
-}
-
-function encodeBase58(bytes: Uint8Array): string {
-  if (bytes.length === 0) return ''
-  const digits = [0]
-  for (const byte of bytes) {
-    let carry = byte
-    for (let index = 0; index < digits.length; index += 1) {
-      carry += digits[index] << 8
-      digits[index] = carry % 58
-      carry = Math.floor(carry / 58)
-    }
-    while (carry > 0) {
-      digits.push(carry % 58)
-      carry = Math.floor(carry / 58)
-    }
-  }
-  let output = ''
-  for (let index = 0; index < bytes.length - 1 && bytes[index] === 0; index += 1) output += '1'
-  for (let index = digits.length - 1; index >= 0; index -= 1)
-    output += BASE58_ALPHABET[digits[index]]
-  return output
 }
 
 function parseSignature(value: string): Uint8Array {

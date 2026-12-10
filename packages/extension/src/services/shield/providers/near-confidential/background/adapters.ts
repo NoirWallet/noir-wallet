@@ -24,7 +24,7 @@ import {
   type PrepareNearConfidentialFungibleDepositInput,
   type PrepareNearIntentsDepositInput
 } from '@/infrastructure/chains/near'
-import { assertNearConfidentialDepositAddress } from '../quote'
+import { assertNearConfidentialDepositAddress } from '@/services/clients/near-intents/confidential-quote'
 import { requireConfidentialPea, type ConfidentialSigningIdentity } from './signer'
 
 export interface ConfidentialDepositPrepareInput {

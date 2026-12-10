@@ -1,4 +1,5 @@
 import { NEAR_CHAIN_FEATURE_FLAG } from '@/config/multichain-feature-flags'
+import { isNonZeroEvmHex } from '@/services/clients/near-intents/address'
 import { resolveShieldLoginKind } from '@/core/accounts/confidential-identity'
 import { supportsEvmConfidentialShield } from '@/core/chains/evm'
 import { NEAR_MAINNET_CHAIN_ID } from '@/core/chains/near/near-portfolio-assets'
@@ -23,8 +24,7 @@ function shieldTransferChainIds(
     chain.network.kind === 'mainnet' &&
     chain.capabilities.transaction.status === 'available' &&
     addresses.some(
-      ({ preferredForReceive, value }) =>
-        preferredForReceive && /^0x[0-9a-f]{40}$/i.test(value) && !/^0x0{40}$/i.test(value)
+      ({ preferredForReceive, value }) => preferredForReceive && isNonZeroEvmHex(value)
     )
       ? [chain.id]
       : []

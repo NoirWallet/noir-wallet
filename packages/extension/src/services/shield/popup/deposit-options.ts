@@ -1,6 +1,8 @@
 import {
   isDeprecatedIntentsToken,
-  resolveIntentsEvmChainId
+  NEAR_NATIVE_WALLET_ASSET_ID,
+  resolveIntentsEvmChainId,
+  WNEAR_NEAR_ASSET
 } from '@/services/clients/near-intents/assets'
 import { getActiveChainEndpointSettings } from '@/core/chains/chain-endpoint-settings'
 import { resolveEvmNetworkCatalog } from '@/core/chains/evm-runtime-config'
@@ -18,10 +20,6 @@ import { resolveManagedIntentsCatalogAsset } from '@/popup/services/intents-asse
 import { DEFAULT_NETWORK } from '@/lib/runtime-network'
 import { NEAR_CHAIN_FEATURE_FLAG } from '@/config/multichain-feature-flags'
 import { readEnabledChainFeatureFlags } from '@/config/enabled-chain-feature-flags'
-import {
-  NEAR_CONFIDENTIAL_CHAIN_ASSET_ID,
-  NEAR_CONFIDENTIAL_PROTOCOL_ASSET_ID
-} from '@/services/shield/providers/near-confidential/quote'
 import { parseZcashAddress } from '@/core/address-book/address-book'
 import { formatBaseUnitDecimalAmount, formatDecimalAmount } from '@/lib/number-format'
 import Big from '@/lib/big'
@@ -49,10 +47,10 @@ export function depositSourceAssetId(
   if (
     readEnabledChainFeatureFlags().includes(NEAR_CHAIN_FEATURE_FLAG) &&
     network.id === 'near:mainnet' &&
-    token.assetId === NEAR_CONFIDENTIAL_PROTOCOL_ASSET_ID &&
+    token.assetId === WNEAR_NEAR_ASSET &&
     token.decimals === 24
   ) {
-    return NEAR_CONFIDENTIAL_CHAIN_ASSET_ID
+    return NEAR_NATIVE_WALLET_ASSET_ID
   }
   const bundled = bundledAssetMappings.find(
     mapping =>

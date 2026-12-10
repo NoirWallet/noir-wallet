@@ -1,4 +1,5 @@
 import type { EvmNetworkIdentity } from '@/config/networks'
+import { isNonZeroEvmHex } from '../address'
 import type { IntentsEvmAsset, NearIntentsToken } from '../types'
 import { resolveTokenIconUrl } from '../token'
 import { isDeprecatedIntentsToken } from './deprecated'
@@ -66,12 +67,7 @@ export function resolveIntentsEvmAssets(
     if (isDeprecatedIntentsToken(token)) continue
     const iconUrl = resolveTokenIconUrl(token)
     const network = networkByAlias.get(token.blockchain.trim().toLowerCase())
-    if (
-      !network ||
-      !token.contractAddress ||
-      !/^0x[0-9a-fA-F]{40}$/.test(token.contractAddress) ||
-      /^0x0{40}$/i.test(token.contractAddress)
-    ) {
+    if (!network || !token.contractAddress || !isNonZeroEvmHex(token.contractAddress)) {
       continue
     }
     const contractAddress = token.contractAddress.toLowerCase() as `0x${string}`

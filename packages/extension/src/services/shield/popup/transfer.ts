@@ -1,4 +1,8 @@
-import { isDeprecatedIntentsToken } from '@/services/clients/near-intents/assets'
+import {
+  isDeprecatedIntentsToken,
+  NEAR_NATIVE_WALLET_ASSET_ID,
+  WNEAR_NEAR_ASSET
+} from '@/services/clients/near-intents/assets'
 import type { PortfolioAssetView, PortfolioChainView, PortfolioReadModel } from '@/core/portfolio'
 import type { ActivityItem } from '@/core/activity'
 import { supportsEvmConfidentialShield } from '@/core/chains/evm'
@@ -31,10 +35,6 @@ import { getConfidentialAvailableForAsset } from '@/core/services/confidential-f
 import { NEAR_CHAIN_FEATURE_FLAG } from '@/config/multichain-feature-flags'
 import { readEnabledChainFeatureFlags } from '@/config/enabled-chain-feature-flags'
 import { parseNearAccountId } from '@/core/chains/near/identifiers'
-import {
-  NEAR_CONFIDENTIAL_CHAIN_ASSET_ID,
-  NEAR_CONFIDENTIAL_PROTOCOL_ASSET_ID
-} from '@/services/shield/providers/near-confidential/quote'
 import {
   decodeNearContractId,
   isNearWrappedProtocolAsset,
@@ -294,7 +294,7 @@ function bundledNearSendLabel(network: Network): {
 } {
   const chains = createInitialProductChainRegistry(network)
   const registry = createAssetRegistry(chains, getBundledInitialProductAssetDefinitions(network))
-  const metadata = registry.get(NEAR_CONFIDENTIAL_CHAIN_ASSET_ID)?.metadata
+  const metadata = registry.get(NEAR_NATIVE_WALLET_ASSET_ID)?.metadata
   return {
     name: metadata?.name ?? 'NEAR',
     symbol: metadata?.symbol ?? 'NEAR'
@@ -309,18 +309,18 @@ function nearNativeShieldHolding(
   const assetId = holding.assetId
   const accepted =
     assetId === undefined ||
-    assetId === NEAR_CONFIDENTIAL_CHAIN_ASSET_ID ||
-    isNearWrappedProtocolAsset(assetId, NEAR_CONFIDENTIAL_PROTOCOL_ASSET_ID)
+    assetId === NEAR_NATIVE_WALLET_ASSET_ID ||
+    isNearWrappedProtocolAsset(assetId, WNEAR_NEAR_ASSET)
   if (!accepted) return holding
   if (
-    assetId === NEAR_CONFIDENTIAL_CHAIN_ASSET_ID &&
+    assetId === NEAR_NATIVE_WALLET_ASSET_ID &&
     (holding.chainId === undefined || holding.chainId === 'near:mainnet')
   ) {
     return holding
   }
   return {
     ...holding,
-    assetId: NEAR_CONFIDENTIAL_CHAIN_ASSET_ID,
+    assetId: NEAR_NATIVE_WALLET_ASSET_ID,
     chainId: 'near:mainnet'
   }
 }
@@ -341,28 +341,26 @@ function nearShieldFundingAsset(
     return []
   }
   const rows: ShieldFundingAsset[] = []
-  const wrapToken = tokensByAssetId.get(NEAR_CONFIDENTIAL_PROTOCOL_ASSET_ID)
+  const wrapToken = tokensByAssetId.get(WNEAR_NEAR_ASSET)
   if (
-    !seen.has(NEAR_CONFIDENTIAL_PROTOCOL_ASSET_ID) &&
+    !seen.has(WNEAR_NEAR_ASSET) &&
     wrapToken &&
     !isDeprecatedIntentsToken(wrapToken) &&
     wrapToken.decimals === 24
   ) {
     const nearLabel = bundledNearSendLabel(network)
     const managed = {
-      assetId: NEAR_CONFIDENTIAL_CHAIN_ASSET_ID,
+      assetId: NEAR_NATIVE_WALLET_ASSET_ID,
       chainId: 'near:mainnet',
-      protocolAssetId: NEAR_CONFIDENTIAL_PROTOCOL_ASSET_ID,
+      protocolAssetId: WNEAR_NEAR_ASSET,
       blockchain: wrapToken.blockchain,
       symbol: nearLabel.symbol,
       decimals: wrapToken.decimals
     }
-    const holding = nearNativeShieldHolding(
-      confidentialHolding(model, NEAR_CONFIDENTIAL_PROTOCOL_ASSET_ID)
-    )
+    const holding = nearNativeShieldHolding(confidentialHolding(model, WNEAR_NEAR_ASSET))
     const asset = fundingAssetView(model, managed, nearLabel.name, holding)
     if (asset && asset.metadata.decimals === wrapToken.decimals) {
-      seen.add(NEAR_CONFIDENTIAL_PROTOCOL_ASSET_ID)
+      seen.add(WNEAR_NEAR_ASSET)
       rows.push({
         asset,
         chain,
@@ -376,7 +374,7 @@ function nearShieldFundingAsset(
       continue
     }
     const assetId = nearConfidentialPortfolioAssetId(token.assetId)
-    if (!assetId || assetId === NEAR_CONFIDENTIAL_CHAIN_ASSET_ID) continue
+    if (!assetId || assetId === NEAR_NATIVE_WALLET_ASSET_ID) continue
     const managed = {
       assetId,
       chainId: 'near:mainnet',
@@ -517,20 +515,18 @@ export function resolveShieldManagedAsset(
   if (catalogAsset) return catalogAsset
   if (
     nearShieldEnabled() &&
-    asset.asset.id === NEAR_CONFIDENTIAL_CHAIN_ASSET_ID &&
+    asset.asset.id === NEAR_NATIVE_WALLET_ASSET_ID &&
     asset.metadata.decimals === 24
   ) {
     const token = tokens.find(
       item =>
-        item.assetId === NEAR_CONFIDENTIAL_PROTOCOL_ASSET_ID &&
-        item.decimals === 24 &&
-        !isDeprecatedIntentsToken(item)
+        item.assetId === WNEAR_NEAR_ASSET && item.decimals === 24 && !isDeprecatedIntentsToken(item)
     )
     if (!token) return null
     return Object.freeze({
       assetId: asset.asset.id,
       chainId: asset.asset.chainId,
-      protocolAssetId: NEAR_CONFIDENTIAL_PROTOCOL_ASSET_ID,
+      protocolAssetId: WNEAR_NEAR_ASSET,
       blockchain: token.blockchain
     })
   }
@@ -1053,7 +1049,7 @@ export function buildShieldTransferRequest(
     input.chain.chain.family === 'near' &&
     input.network === 'mainnet' &&
     nearShieldEnabled() &&
-    (input.managed.protocolAssetId === NEAR_CONFIDENTIAL_PROTOCOL_ASSET_ID ||
+    (input.managed.protocolAssetId === WNEAR_NEAR_ASSET ||
       nearConfidentialPortfolioAssetId(input.managed.protocolAssetId) === input.asset.asset.id)
   if (
     !(input.method === 'cluster'

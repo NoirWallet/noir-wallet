@@ -13,11 +13,12 @@ import {
   assertConfidentialQuoteBinding,
   assertFlexibleExternalDepositQuoteBinding
 } from '@/core/services/confidential-funding'
+import { isNonZeroEvmAddress } from '../address'
 import {
   isNearChainConfidentialProtocolAsset,
   NEAR_CONFIDENTIAL_DEPOSIT_MODE,
   normalizeNearConfidentialQuote
-} from '@/services/shield/providers/near-confidential/quote'
+} from '../confidential-quote'
 import type { OneClickViewer } from '../types'
 import { createOneClickOrder } from '../order'
 import {
@@ -207,6 +208,12 @@ function bufferedFlexibleDepositAmount(minimumRaw: string): string {
   return amountRaw
 }
 
+function assertNearConfidentialQuoteMemo(nearSource: boolean, quote: ConfidentialQuote): void {
+  if (nearSource && quote.quote.depositMemo) {
+    throw new Error('NEAR Shield quote must not include a memo')
+  }
+}
+
 function requiredCorrelation(value: Record<string, unknown>): string {
   const correlationId = value.correlationId
   if (typeof correlationId !== 'string' || !correlationId.trim()) {
@@ -285,8 +292,7 @@ export async function quote(
     input.refundType === 'CONFIDENTIAL_INTENTS' &&
     input.recipientType === 'DESTINATION_CHAIN' &&
     input.refundTo === undefined &&
-    isAddress(input.signerId) &&
-    !/^0x0{40}$/i.test(input.signerId)
+    isNonZeroEvmAddress(input.signerId)
   const isInternalSwap =
     input.depositType === 'CONFIDENTIAL_INTENTS' &&
     input.refundType === 'CONFIDENTIAL_INTENTS' &&
@@ -351,9 +357,7 @@ export async function quote(
   if (!isClusterWithdrawal) {
     const { quote: baseline, fees } = await quoteProviderFees(context, request, signal)
     assertConfidentialQuoteBinding(baseline, normalized)
-    if (nearSource && baseline.quote.depositMemo) {
-      throw new Error('NEAR Shield quote must not include a memo')
-    }
+    assertNearConfidentialQuoteMemo(nearSource, baseline)
     providerFees = fees
     if (input.dry && appFees.length === 0) return baseline
   }
@@ -377,9 +381,7 @@ export async function quote(
     throw new Error('Confidential quote does not match the requested funding route')
   }
   assertQuoteAppFees(priced, appFees, providerFees)
-  if (nearSource && priced.quote.depositMemo) {
-    throw new Error('NEAR Shield quote must not include a memo')
-  }
+  assertNearConfidentialQuoteMemo(nearSource, priced)
   assertConfidentialQuoteBinding(priced, normalized)
   return priced
 }
@@ -440,9 +442,7 @@ export async function quoteFlexibleDeposit(
       })
     )
     assertFlexibleExternalDepositQuoteBinding(quoted, binding, Date.now(), true)
-    if (nearSource && quoted.quote.depositMemo) {
-      throw new Error('NEAR Shield quote must not include a memo')
-    }
+    assertNearConfidentialQuoteMemo(nearSource, quoted)
     minimumInputRaw = quoted.quote.minAmountIn!
   } catch (error) {
     const reported = reportedBridgeMinimum(error)
@@ -465,9 +465,7 @@ export async function quoteFlexibleDeposit(
       { viewer: input.viewer }
     )
     assertFlexibleExternalDepositQuoteBinding(priced, pricedBinding)
-    if (nearSource && priced.quote.depositMemo) {
-      throw new Error('NEAR Shield quote must not include a memo')
-    }
+    assertNearConfidentialQuoteMemo(nearSource, priced)
     return priced
   }
   try {
@@ -541,8 +539,7 @@ export async function quoteExactOutput(
     quoted.quote.amountOut !== input.amountOutRaw ||
     quoted.quote.minAmountOut !== input.amountOutRaw ||
     BigInt(minimumInputRaw) > BigInt(quoted.quote.amountIn) ||
-    !isAddress(quoted.quote.depositAddress) ||
-    /^0x0{40}$/i.test(quoted.quote.depositAddress) ||
+    !isNonZeroEvmAddress(quoted.quote.depositAddress) ||
     expirations.length === 0 ||
     expirations.some(value => !Number.isSafeInteger(value)) ||
     expiresAt <= Date.now()

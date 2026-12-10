@@ -3,15 +3,17 @@ import type { OneClickOrder, OneClickViewer } from './types'
 const CONTROL_CHARACTERS = /[\u0000-\u001f\u007f-\u009f]/
 const STRING_LIMIT = 512
 
+export function isOneClickDepositMemo(value: unknown): value is string {
+  return (
+    typeof value === 'string' &&
+    value.length > 0 &&
+    value.length <= STRING_LIMIT &&
+    !CONTROL_CHARACTERS.test(value)
+  )
+}
+
 export function parseOneClickDepositMemo(value: unknown, label = '1Click deposit memo'): string {
-  if (
-    typeof value !== 'string' ||
-    !value ||
-    value.length > STRING_LIMIT ||
-    CONTROL_CHARACTERS.test(value)
-  ) {
-    throw new Error(`${label} is invalid`)
-  }
+  if (!isOneClickDepositMemo(value)) throw new Error(`${label} is invalid`)
   return value
 }
 

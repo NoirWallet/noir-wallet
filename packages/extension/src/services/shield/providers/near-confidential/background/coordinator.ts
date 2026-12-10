@@ -27,7 +27,7 @@ import {
   ExternalShieldDepositError,
   type ExternalShieldDepositFailureStage
 } from '@/core/services/confidential-funding/confidential-external-deposit'
-import { isAddress, toHex } from 'viem'
+import { toHex } from 'viem'
 import {
   acceptNearDirectDeposit,
   planNearIncognitoCluster,
@@ -147,12 +147,16 @@ import {
   isNearWrappedProtocolAsset,
   nearConfidentialPortfolioAssetId
 } from '@/core/chains/near/near-portfolio-assets'
+import { WNEAR_NEAR_ASSET } from '@/services/clients/near-intents/assets'
+import {
+  isConfidentialEvmSigner,
+  isNonZeroEvmAddress
+} from '@/services/clients/near-intents/address'
 import {
   assertNearConfidentialDepositAddress,
   isNearChainConfidentialProtocolAsset,
-  NEAR_CONFIDENTIAL_PROTOCOL_ASSET_ID,
   normalizeNearConfidentialQuote
-} from '../quote'
+} from '@/services/clients/near-intents/confidential-quote'
 import { parseNearAccountId } from '@/core/chains/near/identifiers'
 import {
   parsePreparedNearConfidentialDeposit,
@@ -164,7 +168,7 @@ import {
   type ConfidentialHardwareMessageReview,
   type ConfidentialSigningIdentity
 } from './signer'
-import { ChromeConfidentialFundingStore, isConfidentialEvmSigner } from './store'
+import { ChromeConfidentialFundingStore } from './store'
 import {
   NativeZecIntentsSwapCoordinator,
   type NativeZecActiveAccountSnapshot
@@ -842,7 +846,7 @@ function directApprovalIntent(plan: ConfidentialFundingPlan): unknown {
 function nearCatalogProtocolMapped(assetId: string, protocolAssetId: string): boolean {
   return (
     readEnabledChainFeatureFlags().includes(NEAR_CHAIN_FEATURE_FLAG) &&
-    protocolAssetId !== NEAR_CONFIDENTIAL_PROTOCOL_ASSET_ID &&
+    protocolAssetId !== WNEAR_NEAR_ASSET &&
     nearConfidentialPortfolioAssetId(protocolAssetId) === assetId
   )
 }
@@ -852,7 +856,7 @@ function nearConfidentialProtocolAccepted(
   protocolAssetId: string,
   operation?: string
 ): boolean {
-  if (protocolAssetId === NEAR_CONFIDENTIAL_PROTOCOL_ASSET_ID) {
+  if (protocolAssetId === WNEAR_NEAR_ASSET) {
     // Native NEAR and wNEAR share nep141:wrap.near. wNEAR is a cluster move only.
     return (
       nearConfidentialPortfolioAssetId(protocolAssetId) === assetId ||
@@ -1005,15 +1009,10 @@ export class ConfidentialFundingCoordinator {
     return this.evmDepositAdapter
   }
 
-  private async quoteBound(
+  private quoteBound(
     input: Parameters<ConfidentialFundingApi['quote']>[0]
   ): Promise<ConfidentialQuote> {
-    const normalized = normalizeNearConfidentialQuote(input)
-    const quote = await this.options.api.quote(normalized)
-    if (isNearChainConfidentialProtocolAsset(normalized.originAsset) && quote.quote.depositMemo) {
-      throw new Error('NEAR Shield quote must not include a memo')
-    }
-    return quote
+    return this.options.api.quote(input)
   }
 
   private assertQuoteBinding(
@@ -1352,7 +1351,7 @@ export class ConfidentialFundingCoordinator {
       ) {
         throw new Error('External Shield deposit requires a transparent Zcash refund address')
       }
-    } else if (!isAddress(refundAddress) || /^0x0{40}$/i.test(refundAddress)) {
+    } else if (!isNonZeroEvmAddress(refundAddress)) {
       throw new Error('External Shield deposit refund address is invalid')
     }
     setStage('account')
@@ -1452,14 +1451,10 @@ export class ConfidentialFundingCoordinator {
       throw new Error('External Shield quote changed its Zcash refund address')
     }
     if (isNear) {
-      if (quote.quote.depositMemo) throw new Error('NEAR Shield quote must not include a memo')
       assertNearConfidentialDepositAddress(quote.quote.depositAddress)
     } else if (isZcash) {
       parseZcashAddress(quote.quote.depositAddress, input.network)
-    } else if (
-      !isAddress(quote.quote.depositAddress) ||
-      /^0x0{40}$/i.test(quote.quote.depositAddress)
-    ) {
+    } else if (!isNonZeroEvmAddress(quote.quote.depositAddress)) {
       throw new Error('External Shield quote has an invalid deposit address')
     }
     if (
@@ -2361,10 +2356,7 @@ export class ConfidentialFundingCoordinator {
           depositMemo: quote.quote.depositMemo
         })
         if (!accepted.ok) throw new Error(accepted.error)
-      } else if (
-        !isAddress(quote.quote.depositAddress) ||
-        /^0x0{40}$/i.test(quote.quote.depositAddress)
-      ) {
+      } else if (!isNonZeroEvmAddress(quote.quote.depositAddress)) {
         throw new Error('Confidential deposit quote has no destination')
       }
       return quote
@@ -2858,7 +2850,6 @@ export class ConfidentialFundingCoordinator {
       this.now()
     )
     if (isDeposit && parseChainId(input.source.chainId).namespace === 'near') {
-      if (quote.quote.depositMemo) throw new Error('NEAR Shield quote must not include a memo')
       assertNearConfidentialDepositAddress(quote.quote.depositAddress)
     } else if (isDeposit && !quote.quote.depositAddress) {
       throw new Error('Confidential deposit quote has no destination')
@@ -4805,8 +4796,7 @@ export class ConfidentialFundingCoordinator {
             value.externalRecipient !== undefined ||
             value.purpose !== undefined ||
             typeof value.confidentialRecipient !== 'string' ||
-            !isAddress(value.confidentialRecipient) ||
-            /^0x0{40}$/i.test(value.confidentialRecipient))) ||
+            !isNonZeroEvmAddress(value.confidentialRecipient))) ||
         (value.confidentialRecipient !== undefined &&
           value.operation !== 'confidential-transfer') ||
         (value.operation === 'cluster' &&
@@ -7260,8 +7250,7 @@ export class ConfidentialFundingCoordinator {
                   plan.destination.address.toLowerCase() !== routeIdentity.address.toLowerCase()
                 : plan.operation === 'confidential-transfer'
                   ? plan.source.address.toLowerCase() !== routeIdentity.address.toLowerCase() ||
-                    !isAddress(plan.destination.address) ||
-                    /^0x0{40}$/i.test(plan.destination.address) ||
+                    !isNonZeroEvmAddress(plan.destination.address) ||
                     (plan.destination.address.toLowerCase() ===
                       routeIdentity.address.toLowerCase() &&
                       plan.source.protocolAssetId === plan.destination.protocolAssetId)

@@ -1,4 +1,5 @@
 import type { EvmNetworkConfig } from '@/config/networks'
+import { isNonZeroEvmHex } from '../address'
 import type { RheaSwapToken } from '@/services/swap/rhea-swap/model'
 import type { Network } from '@/types'
 import type { IntentsManagedAsset, NearIntentsToken } from '../types'
@@ -25,8 +26,7 @@ export function resolveSwapTokenAssetIds(
     if (/^[1-9]\d*$/.test(token.rheaChainId)) {
       const chainId = `eip155:${token.rheaChainId}`
       const address = token.rheaAddress.toLowerCase()
-      if (!chains.has(chainId) || !/^0x[0-9a-f]{40}$/.test(address) || /^0x0{40}$/.test(address))
-        continue
+      if (!chains.has(chainId) || !isNonZeroEvmHex(address)) continue
       if (token.contractAddress && token.contractAddress.toLowerCase() !== address) continue
       assetIds.add(`${chainId}/erc20:${address}`)
     } else if (

@@ -3,7 +3,7 @@ import { test } from 'node:test'
 import { expect } from '@playwright/test'
 
 import { RheaSwapNearCoordinator } from '../../../src/services/swap/rhea-swap/near.ts'
-import { normalizeNearConfidentialQuote } from '../../../src/services/shield/providers/near-confidential/quote.ts'
+import { normalizeNearConfidentialQuote } from '../../../src/services/clients/near-intents/confidential-quote.ts'
 import {
   createInitialProductChainRegistry,
   getZcashChainId

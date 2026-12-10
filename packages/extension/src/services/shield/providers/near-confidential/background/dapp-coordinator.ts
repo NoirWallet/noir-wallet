@@ -4,7 +4,7 @@ import {
   NOIR_RECEIVE_REFERRAL,
   NOIR_SEND_REFERRAL
 } from '@/services/clients/near-intents/constants'
-import { isAddress } from 'viem'
+import { isNonZeroEvmAddress } from '@/services/clients/near-intents/address'
 import { parseZcashAddress } from '@/core/address-book/address-book'
 import { formatBaseUnitDecimalAmount, parseDisplayUnitAmount } from '@/lib/number-format'
 import { getPrivateCrossChainTransferAssetGroup } from '@/core/chains/cross-chain-asset-group'
@@ -272,7 +272,7 @@ export class ShieldDappCoordinator {
 
   private shieldQuoteRecipient(chainId: string, address: string): string {
     if (chainId.startsWith('eip155:')) {
-      if (!isAddress(address) || /^0x0{40}$/i.test(address)) {
+      if (!isNonZeroEvmAddress(address)) {
         throw new Error('Shield destination address is invalid.')
       }
       return address

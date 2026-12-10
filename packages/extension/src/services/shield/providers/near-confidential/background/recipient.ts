@@ -1,16 +1,10 @@
-import { isAddress } from 'viem'
 import { parseZcashAddress } from '@/core/address-book/address-book'
-import { parseNearAccountId } from '@/core/chains/near/identifiers'
 import { getZcashChainId } from '@/core/chains/registry'
+import {
+  isCanonicalNearAccountId,
+  isNonZeroEvmAddress
+} from '@/services/clients/near-intents/address'
 import type { Network } from '@/types'
-
-function isCanonicalNearAccount(address: string): boolean {
-  try {
-    return parseNearAccountId(address) === address
-  } catch {
-    return false
-  }
-}
 
 export function isValidExternalRecipient(
   address: string,
@@ -24,8 +18,8 @@ export function isValidExternalRecipient(
       return false
     }
   }
-  if (destinationChainId.startsWith('near:')) return isCanonicalNearAccount(address)
-  return isAddress(address) && !/^0x0{40}$/i.test(address)
+  if (destinationChainId.startsWith('near:')) return isCanonicalNearAccountId(address)
+  return isNonZeroEvmAddress(address)
 }
 
 export function externalRecipientsMatch(

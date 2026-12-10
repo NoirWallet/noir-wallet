@@ -1,4 +1,4 @@
-import { WNEAR_NEAR_ASSET } from './ids'
+import { NEAR_NATIVE_WALLET_ASSET_ID, WNEAR_NEAR_ASSET } from './ids'
 import { getNearNetworkConfig, getSolanaNetworkConfig } from '@/config/networks'
 import { parseNearAccountId } from '@/core/chains/near'
 import { getBundledInitialProductAssetDefinitions } from '@/core/chains/registry'
@@ -78,7 +78,7 @@ export function resolveIntentsWalletAsset(
     const chainId = getNearNetworkConfig('mainnet').chainId
     if (token.assetId === WNEAR_NEAR_ASSET && !token.contractAddress) {
       return Object.freeze({
-        assetId: `${chainId}/slip44:397`,
+        assetId: NEAR_NATIVE_WALLET_ASSET_ID,
         chainId,
         namespace: 'slip44',
         reference: '397',

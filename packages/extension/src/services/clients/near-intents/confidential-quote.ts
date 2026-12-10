@@ -1,15 +1,8 @@
-import { isAddress } from 'viem'
 import { nearConfidentialPortfolioAssetId } from '@/core/chains/near/near-portfolio-assets'
-import { parseNearAccountId } from '@/core/chains/near/identifiers'
+import { canonicalNearAccountId, lowercaseEvmAddress } from './address'
 
-export const NEAR_CONFIDENTIAL_PROTOCOL_ASSET_ID = 'nep141:wrap.near'
-export const NEAR_CONFIDENTIAL_CHAIN_ASSET_ID = 'near:mainnet/slip44:397'
 export const NEAR_CONFIDENTIAL_DEPOSIT_MODE = 'SIMPLE'
 const NEAR_DEPOSIT_ADDRESS = /^[0-9a-f]{64}$/
-
-export function isNearConfidentialProtocolAsset(assetId: string): boolean {
-  return assetId === NEAR_CONFIDENTIAL_PROTOCOL_ASSET_ID
-}
 
 /** Real NEAR-chain nep141 ids. Bridge omft and omdep assets stay on their origin chain. */
 export function isNearChainConfidentialProtocolAsset(assetId: string): boolean {
@@ -21,19 +14,6 @@ export function assertNearConfidentialDepositAddress(value: string): string {
     throw new Error('NEAR Shield deposit address is invalid')
   }
   return value
-}
-
-function canonicalNearAccount(value: string): string | null {
-  try {
-    const accountId = parseNearAccountId(value)
-    return accountId === value ? accountId : null
-  } catch {
-    return null
-  }
-}
-
-function lowercaseEvmAddress(value: string): string {
-  return isAddress(value) ? value.toLowerCase() : value
 }
 
 // NEAR-source quotes reject a checksummed confidential recipient. EVM-source
@@ -58,7 +38,7 @@ export function normalizeNearConfidentialQuote<
     input.refundType === 'CONFIDENTIAL_INTENTS' &&
     input.recipientType === 'DESTINATION_CHAIN'
   ) {
-    const accountId = canonicalNearAccount(recipient)
+    const accountId = canonicalNearAccountId(recipient)
     if (accountId) refundTo = accountId
   }
   if (recipient === input.recipient && refundTo === input.refundTo) return input

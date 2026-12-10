@@ -1,6 +1,12 @@
 import type { Network } from '@/types'
 import { ZEC_ZCASH_ASSET } from '@/services/clients/near-intents/assets'
-import { parseNearAccountId } from '@/core/chains/near/identifiers'
+import {
+  canonicalConfidentialSigner,
+  isCanonicalNearAccountId,
+  isConfidentialEvmSigner,
+  sameQuotedAddress
+} from '@/services/clients/near-intents/address'
+import { isOneClickDepositMemo } from '@/services/clients/near-intents/order'
 import { getZcashChainId } from '@/core/chains/registry'
 import { externalRecipientsMatch, isValidExternalRecipient } from './recipient'
 import { withMetadataLock, withUndeletedWalletAccountMetadata } from '@/lib/wallet-metadata-storage'
@@ -15,14 +21,6 @@ import type {
   ConfidentialOrderAuthToken,
   ConfidentialSession
 } from '@/services/clients/near-intents/types'
-
-export function isConfidentialEvmSigner(signerId: string): boolean {
-  return /^0x[0-9a-fA-F]{40}$/.test(signerId)
-}
-
-function canonicalConfidentialSigner(signerId: string): string {
-  return isConfidentialEvmSigner(signerId) ? signerId.toLowerCase() : signerId
-}
 
 function sameConfidentialSigner(left: string, right: string): boolean {
   return canonicalConfidentialSigner(left) === canonicalConfidentialSigner(right)
@@ -117,15 +115,6 @@ function isRawAmount(value: unknown, positive = false): value is string {
   )
 }
 
-function isDepositMemo(value: unknown): value is string {
-  return (
-    typeof value === 'string' &&
-    value.length > 0 &&
-    value.length <= 512 &&
-    !/[\u0000-\u001f\u007f-\u009f]/.test(value)
-  )
-}
-
 function samePayloadValue(left: unknown, right: unknown): boolean {
   if (left === right) return true
   return typeof left === 'object' && left !== null && JSON.stringify(left) === JSON.stringify(right)
@@ -144,13 +133,6 @@ function isSignedPayload(value: unknown): boolean {
   )
 }
 
-function sameQuotedAddress(left: unknown, right: unknown): boolean {
-  if (typeof left !== 'string' || typeof right !== 'string') return false
-  return /^0x[0-9a-fA-F]{40}$/.test(right)
-    ? left.toLowerCase() === right.toLowerCase()
-    : left === right
-}
-
 function sameSignedPayload(left: unknown, right: unknown): boolean {
   return (
     isRecord(left) &&
@@ -163,12 +145,7 @@ function sameSignedPayload(left: unknown, right: unknown): boolean {
 }
 
 function isStoredConfidentialSigner(value: string): boolean {
-  if (/^0x[0-9a-f]{40}$/.test(value)) return true
-  try {
-    return parseNearAccountId(value) === value
-  } catch {
-    return false
-  }
+  return /^0x[0-9a-f]{40}$/.test(value) || isCanonicalNearAccountId(value)
 }
 
 function isStoredExternalDepositSigner(value: unknown): boolean {
@@ -179,25 +156,13 @@ function isStoredExternalDepositSigner(value: unknown): boolean {
 }
 
 function isStoredFundingAddress(address: string, chainId: string): boolean {
-  if (chainId.startsWith('near:')) {
-    try {
-      return parseNearAccountId(address) === address
-    } catch {
-      return false
-    }
-  }
+  if (chainId.startsWith('near:')) return isCanonicalNearAccountId(address)
   return /^0x[0-9a-f]{40}$/.test(address)
 }
 
 function isStoredConfidentialDestination(address: string, chainId: string): boolean {
-  if (chainId.startsWith('near:')) {
-    try {
-      return parseNearAccountId(address) === address
-    } catch {
-      return false
-    }
-  }
-  return /^0x[0-9a-fA-F]{40}$/.test(address)
+  if (chainId.startsWith('near:')) return isCanonicalNearAccountId(address)
+  return isConfidentialEvmSigner(address)
 }
 
 function parsePlan(value: unknown): ConfidentialFundingPlan {
@@ -466,7 +431,7 @@ function parseExternalDeposit(value: unknown): ExternalShieldDeposit {
     (value.sourceDecimals as number) > 255 ||
     !isStoredExternalDepositSigner(value.signerId) ||
     !isBoundedString(value.depositAddress, 512) ||
-    (value.depositMemo !== undefined && !isDepositMemo(value.depositMemo)) ||
+    (value.depositMemo !== undefined && !isOneClickDepositMemo(value.depositMemo)) ||
     !isBoundedString(value.refundAddress, 512) ||
     !isRawAmount(value.expectedOutputRaw, true) ||
     !isRawAmount(value.minimumOutputRaw, true) ||

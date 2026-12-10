@@ -1,7 +1,7 @@
 import type { DepositWithdrawCatalog } from './use-deposit-withdraw-catalog'
 import type { DepositWithdrawSession } from './use-deposit-withdraw-session'
 import type { ChainSelectorOption } from '@/popup/components/common/ChainSelector'
-import { NEAR_CONFIDENTIAL_CHAIN_ASSET_ID } from '@/services/shield/providers/near-confidential/quote'
+import { NEAR_NATIVE_WALLET_ASSET_ID } from '@/services/clients/near-intents/assets'
 import type {
   PrivateBalanceTransferDirection,
   TransferDomain
@@ -605,7 +605,7 @@ export function useDepositWithdrawSelection(
       fixedNearZecWithdraw ||
       (selected?.chain.chain.family === 'near' &&
         nearMoveChainIds.includes(selected.chain.chain.id) &&
-        (selected.asset.asset.id === NEAR_CONFIDENTIAL_CHAIN_ASSET_ID ||
+        (selected.asset.asset.id === NEAR_NATIVE_WALLET_ASSET_ID ||
           resolveShieldManagedAsset(
             selected.asset,
             managedAssets,

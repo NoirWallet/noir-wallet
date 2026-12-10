@@ -56,7 +56,10 @@ import {
   type NearConfidentialAccount,
   type NearConfidentialDepositSigning
 } from './adapters'
-import { NEAR_CONFIDENTIAL_CHAIN_ASSET_ID, NEAR_CONFIDENTIAL_PROTOCOL_ASSET_ID } from '../quote'
+import {
+  NEAR_NATIVE_WALLET_ASSET_ID,
+  WNEAR_NEAR_ASSET
+} from '@/services/clients/near-intents/assets'
 import { loadActiveNearTransferContext } from '@/background/near-transfer'
 import { nearLedgerSigningBridge } from '@/background/ledger-signing-bridge'
 import { ChromeConfidentialFundingStore } from './store'
@@ -257,7 +260,7 @@ function nearConfidentialCatalogDefinitions(
     const assetId = nearConfidentialPortfolioAssetId(token.assetId)
     if (
       !assetId ||
-      assetId === NEAR_CONFIDENTIAL_CHAIN_ASSET_ID ||
+      assetId === NEAR_NATIVE_WALLET_ASSET_ID ||
       token.blockchain !== 'near' ||
       isDeprecatedIntentsToken(token) ||
       existing.inspect(assetId)
@@ -379,18 +382,14 @@ export function createBackgroundConfidentialFundingCoordinator(
     DEFAULT_NETWORK === 'mainnet' &&
     readEnabledChainFeatureFlags().includes(NEAR_CHAIN_FEATURE_FLAG) &&
     near.chainId === 'near:mainnet' &&
-    assets.get(NEAR_CONFIDENTIAL_CHAIN_ASSET_ID) !== undefined
+    assets.get(NEAR_NATIVE_WALLET_ASSET_ID) !== undefined
   if (nearShieldEnabled) {
-    if (
-      ![...mappings.values()].some(
-        mapping => mapping.protocolAssetId === NEAR_CONFIDENTIAL_PROTOCOL_ASSET_ID
-      )
-    ) {
+    if (![...mappings.values()].some(mapping => mapping.protocolAssetId === WNEAR_NEAR_ASSET)) {
       mappings.set(
-        NEAR_CONFIDENTIAL_CHAIN_ASSET_ID,
+        NEAR_NATIVE_WALLET_ASSET_ID,
         Object.freeze({
-          assetId: NEAR_CONFIDENTIAL_CHAIN_ASSET_ID,
-          protocolAssetId: NEAR_CONFIDENTIAL_PROTOCOL_ASSET_ID
+          assetId: NEAR_NATIVE_WALLET_ASSET_ID,
+          protocolAssetId: WNEAR_NEAR_ASSET
         })
       )
     }
@@ -398,7 +397,7 @@ export function createBackgroundConfidentialFundingCoordinator(
       const assetId = nearConfidentialPortfolioAssetId(token.assetId)
       if (
         !assetId ||
-        assetId === NEAR_CONFIDENTIAL_CHAIN_ASSET_ID ||
+        assetId === NEAR_NATIVE_WALLET_ASSET_ID ||
         mappings.has(assetId) ||
         assets.get(assetId) === undefined ||
         token.blockchain !== 'near' ||
