@@ -21,6 +21,7 @@ export async function broadcastShieldZcashDeposit(input: {
   readonly depositAddress: string
   readonly amountRaw: string
   readonly refundAddress: string
+  readonly verifyAuthorization: () => Promise<void>
   readonly wallet: WalletRuntimePorts
 }): Promise<{ txHash: string }> {
   await rehydrateWalletStore()
@@ -116,6 +117,7 @@ export async function broadcastShieldZcashDeposit(input: {
     transactionId = tx.id
     let transferResult: Awaited<ReturnType<typeof walletCore.sendTransaction>> | null
     try {
+      await input.verifyAuthorization()
       transferResult = await walletCore.sendTransaction(
         {
           to: input.depositAddress,

@@ -2,7 +2,7 @@ import type { RheaSwapQuoteView } from '@/services/swap/providers/rhea'
 import type {
   ConfidentialFundingPreview,
   ConfidentialFundingReview
-} from '@/core/services/confidential-funding'
+} from '@/core/transactions/confidential-funding'
 import type { NativeZecNearIntentsSwapReview } from '@/services/clients/near-intents/native-zec-swap'
 
 export interface QuoteTerms {

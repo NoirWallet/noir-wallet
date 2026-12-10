@@ -1,6 +1,7 @@
 import { chainAccountsEqual, type ChainAccount } from '@/core/accounts/domain'
 import { supportsEvmPrivateExecution } from '@/core/chains/evm'
-import { keySourceSupportsChainFamily, resolveKeyDomain } from '@/core/accounts/application'
+import { resolveKeyDomain } from '@/core/accounts/application'
+import { selectEvmBalanceAccount } from '@/core/chains/evm/balance'
 import type { AssetRegistry, ChainRegistry } from '@/core/chains/registry'
 import type { KeyDomainSource } from '@/core/keyring/domain'
 import { parseChainId } from '@/core/chains/registry'
@@ -50,14 +51,20 @@ export interface ActiveEvmPortfolioSource extends ActiveEvmPortfolioContext {
 
 export async function loadActiveEvmPortfolioContext(
   storageRepository: EvmPortfolioStorageRepository,
-  chainIdValue: string
+  chainIdValue: string,
+  expectedGenerationId?: StorageV2GenerationId
 ): Promise<ActiveEvmPortfolioContext | null> {
   const chainId = parseChainId(chainIdValue).id
   if (!chainId.startsWith('eip155:')) {
     throw new Error('Active EVM context requires an EVM chain ID')
   }
   const pointer = await storageRepository.getActivePointer()
-  if (!pointer) return null
+  if (
+    !pointer ||
+    (expectedGenerationId !== undefined && pointer.generationId !== expectedGenerationId)
+  ) {
+    return null
+  }
   const snapshot = await storageRepository.getSnapshot(pointer.generationId)
   if (!snapshot) throw new Error('Active Storage V2 generation is missing')
   if (
@@ -70,24 +77,15 @@ export async function loadActiveEvmPortfolioContext(
   const active = snapshot.manifest.activeAccount
   if (!active) return null
   const keyDomain = resolveKeyDomain(snapshot.keyDomains, active.keyDomainId)
-  if (!keySourceSupportsChainFamily(keyDomain.source, 'evm')) return null
-  const candidates = snapshot.chainAccounts.filter(
-    chainAccount =>
-      chainAccount.scope.keyDomainId === active.keyDomainId &&
-      chainAccount.scope.accountId === active.accountId &&
-      chainAccount.scope.chainId === chainId
+  const chainAccount = selectEvmBalanceAccount(
+    { ...active, chainId },
+    snapshot.chainAccounts,
+    keyDomain.source
   )
-  if (candidates.length === 0) return null
-  if (candidates.length !== 1) throw new Error('Active Account has ambiguous EVM ChainAccounts')
-  if (
-    /^m\/44'\/60'\/0'\/(0|[1-9][0-9]*)$/.test(candidates[0].derivation.path) &&
-    (keyDomain.source.kind !== 'hardware' || keyDomain.source.vendor !== 'ledger')
-  ) {
-    throw new Error('Ledger legacy EVM path requires a Ledger KeyDomain')
-  }
+  if (!chainAccount) return null
   return Object.freeze({
     generationId: pointer.generationId,
-    chainAccount: candidates[0],
+    chainAccount,
     keyDomainSource: keyDomain.source
   })
 }
@@ -124,9 +122,12 @@ export class EvmPortfolioCoordinator {
     return active ? this.buildReadModel(active) : null
   }
 
-  async readCachedActiveSource(): Promise<ActiveEvmPortfolioSource | null> {
+  async readCachedActiveSource(
+    expectedAccount?: ChainAccount
+  ): Promise<ActiveEvmPortfolioSource | null> {
     const context = await this.loadActiveContext()
-    if (!context) return null
+    if (!context || (expectedAccount && !chainAccountsEqual(context.chainAccount, expectedAccount)))
+      return null
     const cached = await this.options.cacheRepository.getForActiveChainAccount(
       context.generationId,
       context.chainAccount
@@ -149,7 +150,7 @@ export class EvmPortfolioCoordinator {
           status: 'loading' as const,
           balances: Object.freeze([])
         }
-    return Object.freeze({ ...context, source })
+    return (await this.isCurrent(context)) ? Object.freeze({ ...context, source }) : null
   }
 
   async refreshActive(): Promise<PortfolioReadModel | null> {
@@ -157,9 +158,12 @@ export class EvmPortfolioCoordinator {
     return active ? this.buildReadModel(active) : null
   }
 
-  async refreshActiveSource(): Promise<ActiveEvmPortfolioSource | null> {
+  async refreshActiveSource(
+    expectedAccount?: ChainAccount
+  ): Promise<ActiveEvmPortfolioSource | null> {
     const context = await this.loadActiveContext()
-    if (!context) return null
+    if (!context || (expectedAccount && !chainAccountsEqual(context.chainAccount, expectedAccount)))
+      return null
     const key = JSON.stringify([context.generationId, context.chainAccount.id])
     const gate = this.refreshes.get(key) ?? new DedupPromise<ActiveEvmPortfolioSource | null>()
     this.refreshes.set(key, gate)
@@ -170,8 +174,24 @@ export class EvmPortfolioCoordinator {
       })
   }
 
-  private async loadActiveContext(): Promise<ActiveEvmPortfolioContext | null> {
-    return loadActiveEvmPortfolioContext(this.options.storageRepository, this.options.chainId)
+  private async loadActiveContext(
+    expectedGenerationId?: StorageV2GenerationId
+  ): Promise<ActiveEvmPortfolioContext | null> {
+    return loadActiveEvmPortfolioContext(
+      this.options.storageRepository,
+      this.options.chainId,
+      expectedGenerationId
+    )
+  }
+
+  private async isCurrent(context: ActiveEvmPortfolioContext): Promise<boolean> {
+    if (this.options.canCommit && !(await this.options.canCommit())) return false
+    const current = await this.loadActiveContext(context.generationId)
+    return (
+      current !== null &&
+      chainAccountsEqual(current.chainAccount, context.chainAccount) &&
+      (!this.options.canCommit || (await this.options.canCommit()))
+    )
   }
 
   private buildReadModel(active: ActiveEvmPortfolioSource): PortfolioReadModel {
@@ -236,18 +256,7 @@ export class EvmPortfolioCoordinator {
           })
         : cached?.source
     )
-    if (this.options.canCommit && !(await this.options.canCommit())) return null
-    const pointerBeforeWrite = await this.options.storageRepository.getActivePointer()
-    if (pointerBeforeWrite?.generationId !== context.generationId) return null
-    const activeBeforeWrite = await this.loadActiveContext()
-    if (
-      !activeBeforeWrite ||
-      activeBeforeWrite.generationId !== context.generationId ||
-      !chainAccountsEqual(activeBeforeWrite.chainAccount, context.chainAccount)
-    ) {
-      return null
-    }
-    if (this.options.canCommit && !(await this.options.canCommit())) return null
+    if (!(await this.isCurrent(context))) return null
     await this.options.cacheRepository.put({
       generationId: context.generationId,
       cachedAt: refreshedAt,
@@ -260,16 +269,7 @@ export class EvmPortfolioCoordinator {
     if (!stored || !chainAccountsEqual(stored.source.chainAccount, context.chainAccount)) {
       throw new Error('Refreshed Portfolio cache does not match active ChainAccount')
     }
-    const pointerAfterWrite = await this.options.storageRepository.getActivePointer()
-    if (pointerAfterWrite?.generationId !== context.generationId) return null
-    const activeAfterWrite = await this.loadActiveContext()
-    if (
-      !activeAfterWrite ||
-      activeAfterWrite.generationId !== context.generationId ||
-      !chainAccountsEqual(activeAfterWrite.chainAccount, context.chainAccount)
-    ) {
-      return null
-    }
+    if (!(await this.isCurrent(context))) return null
     return Object.freeze({ ...context, source: stored.source })
   }
 

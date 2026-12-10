@@ -9,7 +9,7 @@ import type { SwapApprovalProgress } from '@/popup/services/transaction-progress
 import type {
   ConfidentialFundingPhase,
   ConfidentialFundingProgress
-} from '@/core/services/confidential-funding'
+} from '@/core/transactions/confidential-funding'
 
 interface ZcashTransactionResult {
   type: 'zcash'

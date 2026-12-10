@@ -7,7 +7,7 @@ import {
 } from '../../../../src/core/chains/chain-endpoint-settings.ts'
 import { saveCustomEvmNetworkSettings } from '../../../../src/core/chains/custom-evm-network-settings.ts'
 import { resolveEvmNetworkCatalog } from '../../../../src/core/chains/evm-runtime-config.ts'
-import { createBackgroundEvmTransferAssetRegistry } from '../../../../src/background/evm-transfer-assets.ts'
+import { createBackgroundEvmTransferAssetRegistry } from '../../../../src/background/transactions/transfer/evm-transfer-assets.ts'
 
 function customNetwork(chainId, numericChainId) {
   return parseCustomEvmNetwork({

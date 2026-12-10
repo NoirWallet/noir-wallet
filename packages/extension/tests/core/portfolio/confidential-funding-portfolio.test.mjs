@@ -5,15 +5,16 @@ import { withTimeout } from '../../../src/lib/async-utils.ts'
 
 import { ConfidentialFundingCoordinator } from '../../../src/services/shield/providers/near-confidential/background/coordinator.ts'
 import { ConfidentialFundingApiError } from '../../../src/services/clients/near-intents/private/client.ts'
+import { confidentialPrivateTokenId } from '../../../src/services/clients/near-intents/confidential/token-id.ts'
+import { toConfidentialPortfolioBalances } from '../../../src/services/shield/providers/near-confidential/balances.ts'
 import {
   buildConfidentialPortfolioView,
   excludeDeprecatedConfidentialAssets,
-  confidentialPrivateTokenId,
   filterConfidentialPortfolioMappings,
   getConfidentialAvailableForAsset,
   mergeConfidentialBalancesIntoPortfolio,
   projectConfidentialOnlyEvmAssets
-} from '../../../src/core/services/confidential-funding/confidential-funding-portfolio.ts'
+} from '../../../src/core/portfolio/confidential-funding-portfolio.ts'
 import {
   projectShieldDappBalances,
   projectShieldDappCatalog,
@@ -23,7 +24,7 @@ import {
   projectShieldDappQuote,
   selectShieldSameTokenAsset,
   shieldSameDecimalsQuoteDifferenceRaw
-} from '../../../src/core/services/confidential-funding/shield-dapp-projection.ts'
+} from '../../../src/core/dapp/shield-dapp-projection.ts'
 import {
   createAssetRegistry,
   createInitialProductChainRegistry,
@@ -35,7 +36,7 @@ import {
   buildPortfolioReadModel,
   parsePortfolioReadModel
 } from '../../../src/core/portfolio/index.ts'
-import { getAssetProtocolSourceMappings } from '../../../src/core/prices/asset-market-mappings.ts'
+import { getIntentsProtocolAssetMappings } from '../../../src/config/intents-asset-ids.ts'
 import { listStandaloneNearConfidentialHoldings } from '../../../src/core/portfolio/near-confidential-holdings.ts'
 import { getAssetDetailCategories } from '../../../src/popup/services/asset-detail-balance.ts'
 
@@ -62,14 +63,14 @@ test('projects Shield-only holdings independently of Public assets and preserves
     available: '1000000000000000000'
   })
   const view = buildConfidentialPortfolioView(
-    [
+    toConfidentialPortfolioBalances([
       legacyBalance,
       { tokenId: protocolAssetId, available: '9' },
       { tokenId: confidentialPrivateTokenId(protocolAssetId), available: '42' },
       { tokenId: confidentialPrivateTokenId(zcashProtocolId), available: '140000' },
       { tokenId: confidentialPrivateTokenId(bitcoinProtocolId), available: '7000' },
       { tokenId: 'unknown:asset', available: '7' }
-    ],
+    ]),
     [
       token,
       { ...token, assetId: legacyId, symbol: 'USDC(DEPRECATED)', decimals: 18 },
@@ -100,7 +101,9 @@ test('projects Shield-only holdings independently of Public assets and preserves
     }
   )
   expect(view.status).toBe('ready')
-  expect(getConfidentialAvailableForAsset([legacyBalance], legacyId)).toBe('1000000000000000000')
+  expect(
+    getConfidentialAvailableForAsset(toConfidentialPortfolioBalances([legacyBalance]), legacyId)
+  ).toBe('1000000000000000000')
   expect(view.assets).toEqual([
     expect.objectContaining({
       tokenId: confidentialPrivateTokenId(protocolAssetId),
@@ -139,13 +142,13 @@ test('keeps funded Ethereum and BNB Chain USDC visible with no protocol catalog'
   const ethereum = 'a0b86991c6218b36c1d19d4a2e9eb0ce3606eb48'
   const bnb = '8ac76a51cc950d9822d68b83fe1ad97b32cd580d'
   const view = buildConfidentialPortfolioView(
-    [
+    toConfidentialPortfolioBalances([
       { tokenId: `nep141:eth-0x${ethereum}.omft.near`, available: '1695414' },
       { tokenId: `nep141:bnb-0x${bnb}.omdep.near`, available: '999789000210000000' }
-    ],
+    ]),
     [],
     [],
-    getAssetProtocolSourceMappings('mainnet', assets),
+    getIntentsProtocolAssetMappings('mainnet', assets),
     assets
   )
   expect(view.assets).toEqual([
@@ -168,17 +171,19 @@ test('only counts the verified treasury token as Shield balance', () => {
   const asset = 'nep141:eth.omft.near'
   expect(
     getConfidentialAvailableForAsset(
-      [
+      toConfidentialPortfolioBalances([
         { tokenId: `imt:${'a'.repeat(64)}:${asset}`, available: '9000' },
         { tokenId: asset, available: '7' },
         { tokenId: confidentialPrivateTokenId(asset), available: '42' }
-      ],
+      ]),
       asset
     )
   ).toBe('42')
   expect(
     getConfidentialAvailableForAsset(
-      [{ tokenId: `imt:${'a'.repeat(64)}:${asset}`, available: '9000' }],
+      toConfidentialPortfolioBalances([
+        { tokenId: `imt:${'a'.repeat(64)}:${asset}`, available: '9000' }
+      ]),
       asset
     )
   ).toBeNull()
@@ -246,7 +251,7 @@ test('removes retired cached Shield balances from every projection without chang
   })
   expect(
     buildConfidentialPortfolioView(
-      [{ tokenId: holding.tokenId, available: holding.availableRaw }],
+      toConfidentialPortfolioBalances([{ tokenId: holding.tokenId, available: holding.availableRaw }]),
       [],
       [],
       [],
@@ -257,7 +262,7 @@ test('removes retired cached Shield balances from every projection without chang
     mergeConfidentialBalancesIntoPortfolio(
       model,
       [{ assetId, protocolAssetId: legacyId }],
-      [{ tokenId: holding.tokenId, available: holding.availableRaw }]
+      toConfidentialPortfolioBalances([{ tokenId: holding.tokenId, available: holding.availableRaw }])
     ).assets[0].balance.confidentialRaw
   ).toBe('0')
 })
@@ -314,10 +319,10 @@ test('keeps Confidential balances out of directly spendable on-chain balances', 
       { assetId: asset.asset.id, protocolAssetId: 'nep141:usdc.omft.near' },
       { assetId: zcashAssetId, protocolAssetId: 'nep141:zec.omft.near' }
     ],
-    [
+    toConfidentialPortfolioBalances([
       { tokenId: 'nep141:usdc.omft.near', available: '25' },
       { tokenId: 'nep141:zec.omft.near', available: '40' }
-    ]
+    ])
   )
   expect(merged.assets[0].balance).toMatchObject({
     totalRaw: '175',
@@ -558,8 +563,10 @@ test(
   { timeout: 5000 },
   async () => {
     const previousChrome = globalThis.chrome
+    const previousLocation = globalThis.location
     const storage = { get: async () => ({}), set: async () => {}, remove: async () => {} }
     const updates = []
+    globalThis.location = { href: 'chrome-extension://wallet/background.js' }
     globalThis.chrome = {
       storage: { local: storage, session: storage },
       runtime: { sendMessage: async message => updates.push(message) }
@@ -569,7 +576,7 @@ test(
     const scope = { network: 'mainnet', keyDomainId: 'wallet:one', accountId: 'account:one' }
     const message = { scope, authorize: true }
     const { AccountContextTransitionCoordinator } =
-      await import('../../../src/background/account-context-transition.ts')
+      await import('../../../src/background/wallet/account-context-transition.ts')
     const { notifyBalanceChanged } = await import('../../../src/store/balance/updates.ts')
     const accountContextTransition = new AccountContextTransitionCoordinator()
     let activeAccount = scope.accountId
@@ -683,6 +690,8 @@ test(
     } finally {
       if (previousChrome === undefined) delete globalThis.chrome
       else globalThis.chrome = previousChrome
+      if (previousLocation === undefined) delete globalThis.location
+      else globalThis.location = previousLocation
     }
   }
 )
@@ -692,35 +701,50 @@ test(
   { timeout: 5000 },
   async () => {
     const previousChrome = globalThis.chrome
+    const previousLocation = globalThis.location
     const storage = { get: async () => ({}), set: async () => {}, remove: async () => {} }
-    globalThis.chrome = { storage: { local: storage, session: storage } }
+    const extensionId = 'wallet'
+    globalThis.location = { href: `chrome-extension://${extensionId}/background.js` }
+    globalThis.chrome = {
+      runtime: { id: extensionId },
+      storage: { local: storage, session: storage }
+    }
     try {
-      const { getConfidentialFundingMessageHandler } =
-        await import('../../../src/services/shield/providers/near-confidential/background/messages.ts')
+      const { routeConfidentialFundingMessage } =
+        await import('../../../src/services/shield/background/message-router.ts')
       const { AccountContextTransitionCoordinator } =
-        await import('../../../src/background/account-context-transition.ts')
+        await import('../../../src/background/wallet/account-context-transition.ts')
       const transition = new AccountContextTransitionCoordinator()
       const events = []
       let active = { walletId: 'wallet:one', accountId: 'account:one' }
       const request = { walletId: active.walletId, accountId: active.accountId }
-      const handler = getConfidentialFundingMessageHandler('PREPARE_NATIVE_ZEC_INTENTS_SWAP')
-      const preparing = handler(
-        {
-          accountContextTransition: transition,
-          coordinator: {
-            prepareNativeZecNearIntentsSwap: async input => {
-              expect(input).toBe(request)
-              events.push('prepare')
-              await transition.runActiveOperation(async () => {
-                events.push('authorize')
-              })
-              events.push('quoted')
-              return { quoteId: 'quote:one' }
-            }
+      const quoteStarted = Promise.withResolvers()
+      const coordinator = {
+        prepareNativeZecNearIntentsSwap: async input => {
+          quoteStarted.resolve()
+          expect(input).toBe(request)
+          events.push('prepare')
+          await transition.runActiveOperation(async () => {
+            events.push('authorize')
+          })
+          events.push('quoted')
+          return { quoteId: 'quote:one' }
+        }
+      }
+      const preparing = Promise.withResolvers()
+      expect(
+        routeConfidentialFundingMessage(
+          { type: 'PREPARE_NATIVE_ZEC_INTENTS_SWAP', request },
+          { id: extensionId, url: `chrome-extension://${extensionId}/index.html` },
+          preparing.resolve,
+          {
+            getCoordinator: () => coordinator,
+            refreshNearIntentsProtocolAssets: async () => {},
+            accountContextTransition: transition
           }
-        },
-        { request }
-      )
+        )
+      ).toBe(true)
+      await withTimeout(quoteStarted.promise, 1000, 'Native ZEC quote start')
       const switching = transition.runAccountSwitch(
         { walletId: 'wallet:one', accountId: 'account:two' },
         {
@@ -733,16 +757,18 @@ test(
         }
       )
       const completed = await withTimeout(
-        Promise.all([preparing, switching]),
+        Promise.all([preparing.promise, switching]),
         2000,
         'Native ZEC quote'
       )
-      expect(completed[0]).toEqual({ quoteId: 'quote:one' })
+      expect(completed[0]).toEqual({ result: { quoteId: 'quote:one' } })
       expect(active.accountId).toBe('account:two')
       expect(events).toEqual(['prepare', 'authorize', 'quoted', 'switched'])
     } finally {
       if (previousChrome === undefined) delete globalThis.chrome
       else globalThis.chrome = previousChrome
+      if (previousLocation === undefined) delete globalThis.location
+      else globalThis.location = previousLocation
     }
   }
 )
@@ -815,11 +841,11 @@ test('maps NEAR Intents balances onto chain assets without bridge assets or doub
       )
     ]
   }
-  const balances = [
+  const balances = toConfidentialPortfolioBalances([
     { tokenId: confidentialPrivateTokenId('nep141:wrap.near'), available: '15' },
     { tokenId: confidentialPrivateTokenId('nep141:token.near'), available: '4' },
     { tokenId: confidentialPrivateTokenId('nep141:btc.omft.near'), available: '9' }
-  ]
+  ])
   expect(
     filterConfidentialPortfolioMappings(
       [
@@ -1164,14 +1190,17 @@ test('projects Shield operation phases without exposing internal signing names',
   ).toEqual({ status: 'awaiting-payment', providerStatus: 'EXPIRED' })
 })
 
-test('reads a Shield operation only for the active account and refreshes an in-flight plan', async () => {
+test('reads a Shield operation only for its site and active account and refreshes an in-flight plan', async () => {
   const operationId = 'd065c72d-9db6-411d-ab1b-f5e977b5c55a'
   const scope = { network: 'mainnet', keyDomainId: 'wallet:one', accountId: 'account:one' }
+  const origin = 'https://shield.example.test'
+  const shieldAuthorization = { origin, revision: 7 }
   const plans = new Map([
     [
       operationId,
       {
         planId: operationId,
+        shieldAuthorization,
         network: 'mainnet',
         keyDomainId: 'wallet:one',
         accountId: 'account:one',
@@ -1185,6 +1214,7 @@ test('reads a Shield operation only for the active account and refreshes an in-f
       'prepared-plan',
       {
         planId: 'prepared-plan',
+        shieldAuthorization,
         network: 'mainnet',
         keyDomainId: 'wallet:one',
         accountId: 'account:one',
@@ -1197,6 +1227,7 @@ test('reads a Shield operation only for the active account and refreshes an in-f
       'other-account',
       {
         planId: 'other-account',
+        shieldAuthorization,
         network: 'mainnet',
         keyDomainId: 'wallet:two',
         accountId: 'account:two',
@@ -1210,6 +1241,7 @@ test('reads a Shield operation only for the active account and refreshes an in-f
       'detailed-plan',
       {
         planId: 'detailed-plan',
+        shieldAuthorization,
         network: 'mainnet',
         keyDomainId: 'wallet:one',
         accountId: 'account:one',
@@ -1243,6 +1275,7 @@ test('reads a Shield operation only for the active account and refreshes an in-f
       'deposit-1',
       {
         depositId: 'deposit-1',
+        shieldAuthorization,
         network: 'mainnet',
         keyDomainId: 'wallet:one',
         accountId: 'account:one',
@@ -1254,6 +1287,7 @@ test('reads a Shield operation only for the active account and refreshes an in-f
       'deposit-detailed',
       {
         depositId: 'deposit-detailed',
+        shieldAuthorization,
         network: 'mainnet',
         keyDomainId: 'wallet:one',
         accountId: 'account:one',
@@ -1289,31 +1323,45 @@ test('reads a Shield operation only for the active account and refreshes an in-f
     scheduleMonitoring: async () => {}
   })
 
-  expect(await coordinator.readShieldDappStatus({ scope, operationId })).toEqual({
+  const read = (operationId, site = origin) =>
+    coordinator.readShieldDappStatus({ scope, origin: site, operationId })
+
+  for (const id of [operationId, 'deposit-1']) {
+    expect(await read(id, 'https://other.example.test')).toEqual({
+      id,
+      layer: 'near-confidential',
+      status: 'unknown'
+    })
+  }
+  expect(plans.get(operationId).phase).toBe('processing')
+  deposits.set('legacy-deposit', { ...deposits.get('deposit-1'), shieldAuthorization: undefined })
+  expect(await read('legacy-deposit')).toMatchObject({ status: 'unknown' })
+
+  expect(await read(operationId)).toEqual({
     id: operationId,
     layer: 'near-confidential',
     action: 'receive',
     status: 'needs-auth'
   })
   expect(plans.get(operationId).phase).toBe('needs-auth')
-  expect(await coordinator.readShieldDappStatus({ scope, operationId: 'prepared-plan' })).toEqual({
+  expect(await read('prepared-plan')).toEqual({
     id: 'prepared-plan',
     layer: 'near-confidential',
     action: 'receive',
     status: 'awaiting-approval'
   })
   expect(plans.get('prepared-plan').phase).toBe('prepared')
-  expect(await coordinator.readShieldDappStatus({ scope, operationId: 'other-account' })).toEqual({
+  expect(await read('other-account')).toEqual({
     id: 'other-account',
     layer: 'near-confidential',
     status: 'unknown'
   })
-  expect(await coordinator.readShieldDappStatus({ scope, operationId: 'missing-plan' })).toEqual({
+  expect(await read('missing-plan')).toEqual({
     id: 'missing-plan',
     layer: 'near-confidential',
     status: 'unknown'
   })
-  expect(await coordinator.readShieldDappStatus({ scope, operationId: 'deposit-1' })).toEqual({
+  expect(await read('deposit-1')).toEqual({
     id: 'deposit-1',
     layer: 'near-confidential',
     action: 'receive',
@@ -1330,12 +1378,8 @@ test('reads a Shield operation only for the active account and refreshes an in-f
     references: { transactionHashes: ['0xabc', '0xdef'], orderId: 'order-1' }
   }
   expect(coordinator.reportStoredShieldDappPlan(plans.get('detailed-plan'))).toEqual(detailed)
-  expect(await coordinator.readShieldDappStatus({ scope, operationId: 'detailed-plan' })).toEqual(
-    detailed
-  )
-  expect(
-    await coordinator.readShieldDappStatus({ scope, operationId: 'deposit-detailed' })
-  ).toEqual({
+  expect(await read('detailed-plan')).toEqual(detailed)
+  expect(await read('deposit-detailed')).toEqual({
     id: 'deposit-detailed',
     layer: 'near-confidential',
     action: 'receive',

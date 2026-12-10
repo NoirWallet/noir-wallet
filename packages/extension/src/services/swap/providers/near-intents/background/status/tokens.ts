@@ -1,7 +1,7 @@
 import { nearIntentsTokenKey, type NearIntentsTokenStore } from './client'
 import { withUndeletedWalletAccountMetadata } from '@/lib/wallet-metadata-storage'
 
-const DATABASE = 'noir-near-intents-status'
+const DATABASE = 'noir-one-click-status'
 const STORE = 'credentials'
 const ENCRYPTION_KEY = 'encryption-key'
 const encoder = new TextEncoder()

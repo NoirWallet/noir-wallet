@@ -24,15 +24,15 @@ import {
   type AssetMarketHistoryRange,
   type AssetMarketHistoryReadModel
 } from '@/core/prices/asset-market-history'
-import { resolveCatalogPriceAssetId } from '@/core/prices/catalog-price-identity'
+import { resolveCatalogPriceAssetId } from '@/services/market/catalog-price-identity'
 import type { AssetDefinitionInput } from '@/core/chains/registry'
 import type { EvmNetworkConfig } from '@/config/networks'
 import { UnsupportedAssetMarketHistoryError } from '@/services/market/history'
-import type { AssetMarketHistoryService } from './asset-market-history-service'
-import { FourMemeMarketClient } from './four-meme-market-client'
+import type { AssetMarketHistoryService } from '@/services/market/asset-market-history-service'
+import { FourMemeMarketClient } from '@/services/market/four-meme-market-client'
 import { ChromeAssetPriceCacheScope } from './chrome-asset-price-cache-scope'
 import { ChromeUserAssetDexPoolCacheRepository } from './chrome-user-asset-pool-cache'
-import { readDefiLlamaSwapPrice } from './defi-llama-swap-price'
+import { readDefiLlamaSwapPrice } from '@/services/market/defi-llama-swap-price'
 import type { Network } from '@/types'
 import {
   clearUserAssetPriceCaches,

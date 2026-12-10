@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import { expect } from '@playwright/test'
 
-import { BackgroundEvmTransferRouter } from '../../../../src/background/evm-transfer-router.ts'
+import { BackgroundEvmTransferRouter } from '../../../../src/background/transactions/transfer/evm-transfer-router.ts'
 
 const ethereum = 'eip155:1'
 const base = 'eip155:8453'

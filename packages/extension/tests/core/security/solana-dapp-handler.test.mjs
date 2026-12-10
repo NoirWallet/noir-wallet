@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import { expect } from '@playwright/test'
 
-import { BackgroundSolanaDAppHandler } from '../../../src/background/solana-dapp-handler.ts'
+import { BackgroundSolanaDAppHandler } from '../../../src/background/dapp/solana-dapp-handler.ts'
 
 const chainId = 'solana:EtWTRABZaYq6iMfeYKouRu166VU2xqa1'
 const address = 'HAgk14JpMQLgt6rVgv7cBQFJWFto5Dqxi472uT3DKpqk'

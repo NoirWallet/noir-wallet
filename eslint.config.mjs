@@ -78,7 +78,7 @@ export default tseslint.config(
       'packages/extension/src/lib/ledger/**/*.ts',
       'packages/extension/src/core/wallet/ledger-hardware-credential.ts',
       'packages/extension/src/core/keyring/protocol/ledger-signing.ts',
-      'packages/extension/src/background/ledger-*.ts',
+      'packages/extension/src/background/**/ledger-*.ts',
       'packages/extension/src/infrastructure/keyring/ledger-*.ts',
       'packages/extension/src/infrastructure/keyring/multichain/ledger-*.ts',
       'packages/extension/src/popup/services/ledger-*.ts',

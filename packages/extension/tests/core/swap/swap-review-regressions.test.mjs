@@ -1130,9 +1130,9 @@ it('uses public catalogs and retries authenticated RHEA quotes without replaying
     return true
   })
   const confidential = { confidentiality: 'basic' }
-  await assert.rejects(postSwapQuote(confidential, options), /require 1Click/)
-  await assert.rejects(postSwapBuild(confidential, options), /require 1Click/)
-  await assert.rejects(postSwapReport(confidential, options), /require 1Click/)
+  await assert.rejects(postSwapQuote(confidential, options), /require Near Intents/)
+  await assert.rejects(postSwapBuild(confidential, options), /require Near Intents/)
+  await assert.rejects(postSwapReport(confidential, options), /require Near Intents/)
   assert.deepEqual(
     requests.map(request => request.url.pathname),
     [

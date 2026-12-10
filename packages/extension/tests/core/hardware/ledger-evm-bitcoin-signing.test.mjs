@@ -14,7 +14,7 @@ import {
   verifyLedgerBitcoinBip322Signature,
   supportsLedgerBitcoinBip322
 } from '../../../src/lib/ledger/bitcoin-model.ts'
-import { ledgerBitcoinPsbtSummary } from '../../../src/background/ledger-bitcoin-dapp-review.ts'
+import { ledgerBitcoinPsbtSummary } from '../../../src/background/hardware/ledger-bitcoin-dapp-review.ts'
 
 const master = HDKey.fromMasterSeed(new Uint8Array(64).fill(3))
 const account = master.derive("m/84'/0'/0'")

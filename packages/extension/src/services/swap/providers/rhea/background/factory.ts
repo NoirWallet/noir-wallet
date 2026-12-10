@@ -30,6 +30,8 @@ import { NOIR_SWAP_REFERRAL } from '@/services/clients/near-intents/constants'
 import { RHEA_SWAP_TRANSACTION_MONITOR_ALARM } from './transaction-monitor'
 import type { FundingSource, QuoteBinding } from '@/types/wallet'
 import { safeBig } from '@/lib/big'
+import { DEFAULT_NETWORK } from '@/lib/runtime-network'
+import { withUndeletedWalletAccountMetadata } from '@/lib/wallet-metadata-storage'
 import { ConfidentialFundingApi } from '@/services/clients/near-intents/private/client'
 import {
   PublicConfidentialTransfer,
@@ -391,6 +393,33 @@ export class ChromeRheaSwapQuoteStore implements RheaSwapQuoteSessionStore {
 
   async put(record: RheaSwapQuoteSessionRecord): Promise<void> {
     const parsed = parseStoredRecord(record)
+    const scope = parsed.privateSwapScope
+    if (scope) {
+      return withUndeletedWalletAccountMetadata(
+        scope.walletId,
+        scope.accountId,
+        DEFAULT_NETWORK,
+        () => this.persist(parsed)
+      )
+    }
+    return this.persist(parsed)
+  }
+
+  async deleteByAccountScope(walletId: string, accountId: string): Promise<void> {
+    const stored = await chrome.storage.local.get(null)
+    const keys = Object.keys(stored).filter(key => {
+      if (!key.startsWith(RECORD_PREFIX)) return false
+      const record: unknown = stored[key]
+      if (!isRecord(record) || !isRecord(record.privateSwapScope)) return false
+      return (
+        record.privateSwapScope.walletId === walletId &&
+        record.privateSwapScope.accountId === accountId
+      )
+    })
+    if (keys.length > 0) await chrome.storage.local.remove(keys)
+  }
+
+  private async persist(parsed: RheaSwapQuoteSessionRecord): Promise<void> {
     const stored = await chrome.storage.local.get(null)
     const existing: Array<{ key: string; record: RheaSwapQuoteSessionRecord }> = []
     const corruptKeys: string[] = []

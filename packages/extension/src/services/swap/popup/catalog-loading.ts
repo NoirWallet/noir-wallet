@@ -11,10 +11,10 @@ import { createDebugRequestId, logDebugTiming, traceDebugStage } from '@/lib/log
 import { resolveEvmChainIconAlias } from '@/config/icons'
 import { BITCOIN_CHAIN_IDS, ZCASH_CHAIN_IDS } from '@/core/chains/registry/chain-ids'
 import {
-  ASSET_PRICE_SOURCE_ASSETS,
+  INTENTS_ASSET_IDS,
   EVM_USDC_PROTOCOL_ASSET_BY_CHAIN_ID,
   getEvmNativeProtocolAssetId
-} from '@/config/asset-market-assets'
+} from '@/config/intents-asset-ids'
 import { getEvmNetworkConfigs } from '@/config/networks'
 
 export function getSwapCatalogDisplaySeeds(chainIds: readonly number[]): readonly RheaSwapToken[] {
@@ -86,28 +86,28 @@ export function getSwapCatalogDisplaySeeds(chainIds: readonly number[]): readonl
     {
       chainId: 900010,
       apiChainId: 'zcash',
-      assetId: ASSET_PRICE_SOURCE_ASSETS.zec,
+      assetId: INTENTS_ASSET_IDS.zec,
       symbol: 'ZEC',
       decimals: 8
     },
     {
       chainId: 900002,
       apiChainId: 'btc',
-      assetId: ASSET_PRICE_SOURCE_ASSETS.btc,
+      assetId: INTENTS_ASSET_IDS.btc,
       symbol: 'BTC',
       decimals: 8
     },
     {
       chainId: 501,
       apiChainId: 'solana',
-      assetId: ASSET_PRICE_SOURCE_ASSETS.sol,
+      assetId: INTENTS_ASSET_IDS.sol,
       symbol: 'SOL',
       decimals: 9
     },
     {
       chainId: 900001,
       apiChainId: 'near',
-      assetId: ASSET_PRICE_SOURCE_ASSETS.near,
+      assetId: INTENTS_ASSET_IDS.near,
       symbol: 'NEAR',
       decimals: 24
     }
@@ -272,7 +272,7 @@ export async function loadReversedSwapPair(input: {
 export function getSwapCatalogChainForAsset(assetId?: string | null) {
   if (!assetId) return undefined
   if (
-    assetId === ASSET_PRICE_SOURCE_ASSETS.bnb ||
+    assetId === INTENTS_ASSET_IDS.bnb ||
     /^nep141:bnb-0x[0-9a-f]{40}\.omdep\.near$/i.test(assetId)
   ) {
     return RHEA_SWAP_CHAIN_CATALOG.find(chain => chain.apiChainId === '56')

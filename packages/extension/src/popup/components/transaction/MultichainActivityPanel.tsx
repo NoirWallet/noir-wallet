@@ -53,7 +53,7 @@ import {
   getConfidentialFundingPlanId
 } from '@/services/shield/popup/confidential-funding-client'
 import { getClusterSettledDestination } from '@/popup/services/multichain-activity-presentation'
-import type { SyncStateSnapshot } from '@/background/sync-scheduler'
+import type { SyncStateSnapshot } from '@/background/wallet/sync-scheduler'
 import { useWalletStore } from '@/store/wallet-store'
 
 interface MultichainActivityPanelProps {

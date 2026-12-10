@@ -1,0 +1,81 @@
+import { getBitcoinNetworkConfig } from '@/config/networks'
+import { DEFAULT_NETWORK } from '@/lib/runtime-network'
+import {
+  BitcoinTransactionMonitor,
+  BitcoinDiscoveryRefresher,
+  BitcoinOwnedTransactionBalanceUpdater,
+  IndexedDbBitcoinDiscoveryRepository,
+  IndexedDbBitcoinInputReservationRepository,
+  createConfiguredBitcoinEsploraClient,
+  type BitcoinTransactionMonitorResult
+} from '@/infrastructure/chains/bitcoin'
+import {
+  IndexedDbStorageV2Repository,
+  IndexedDbTransactionRepository
+} from '@/infrastructure/persistence/repositories'
+import { logger } from '@/lib/logger'
+import { notifyBalanceChanged } from '@/store/balance/updates'
+import { loadTransactionMonitorScopes } from './transaction-monitor-scopes'
+
+export const BITCOIN_TRANSACTION_MONITOR_ALARM = 'bitcoin-transaction-monitor-alarm'
+const POLL_DELAY_MINUTES = 0.5
+
+export class BackgroundBitcoinTransactionMonitor {
+  private readonly storageRepository = new IndexedDbStorageV2Repository()
+  private readonly monitor: BitcoinTransactionMonitor
+
+  constructor(customRpcUrl?: string) {
+    const network = getBitcoinNetworkConfig(DEFAULT_NETWORK)
+    const rpc = createConfiguredBitcoinEsploraClient(DEFAULT_NETWORK, customRpcUrl)
+    const discoveryRepository = new IndexedDbBitcoinDiscoveryRepository()
+    const discoveryRefresher = new BitcoinDiscoveryRefresher({ rpc, concurrency: 1 })
+    const balanceUpdater = new BitcoinOwnedTransactionBalanceUpdater({
+      storageRepository: this.storageRepository,
+      discoveryRepository,
+      chainId: network.chainId,
+      onUpdated: scope => notifyBalanceChanged(scope, 'bitcoin')
+    })
+    this.monitor = new BitcoinTransactionMonitor({
+      repository: new IndexedDbTransactionRepository(),
+      chainId: network.chainId,
+      rpc,
+      inputReservations: new IndexedDbBitcoinInputReservationRepository(),
+      discoveryRepository,
+      discoveryRefresher,
+      requiredConfirmations: network.requiredConfirmations,
+      onBalanceRefreshRequired: async ({ graph, observation }) => {
+        const result = await balanceUpdater.applyObservation(observation)
+        if (result.errors > 0) {
+          logger.warn(
+            'Bitcoin confirmation balance update was incomplete',
+            graph.root.scope.keyDomainId,
+            graph.root.scope.accountId
+          )
+        }
+      }
+    })
+  }
+
+  init(): Promise<BitcoinTransactionMonitorResult> {
+    return this.handleAlarm()
+  }
+
+  async handleAlarm(): Promise<BitcoinTransactionMonitorResult> {
+    const scopes = await loadTransactionMonitorScopes(this.storageRepository, {
+      chainId: getBitcoinNetworkConfig(DEFAULT_NETWORK).chainId,
+      family: 'bitcoin'
+    })
+    const result = await this.monitor.poll(scopes)
+    if (result.errors > 0) {
+      console.warn(`[Bitcoin Transaction Monitor] ${result.errors} observation(s) failed`)
+    }
+    if (result.checked > 0 || result.pendingReconciliation > 0 || result.errors > 0) {
+      await chrome.alarms.create(BITCOIN_TRANSACTION_MONITOR_ALARM, {
+        delayInMinutes: POLL_DELAY_MINUTES
+      })
+    } else {
+      await chrome.alarms.clear(BITCOIN_TRANSACTION_MONITOR_ALARM)
+    }
+    return result
+  }
+}

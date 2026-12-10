@@ -25,9 +25,9 @@ import {
   resolveRheaSwapCanonicalAssetId
 } from '@/services/swap/providers/rhea'
 import {
-  getAssetProtocolSourceMappings,
-  type AssetProtocolSourceMapping
-} from '@/core/prices/asset-market-mappings'
+  getIntentsProtocolAssetMappings,
+  type IntentsProtocolAssetMapping
+} from '@/config/intents-asset-ids'
 import { DEFAULT_NETWORK } from '@/lib/runtime-network'
 import { InsufficientBalanceError } from '@/lib/errors'
 import { getEvmNetworkConfigs } from '@/config/networks'
@@ -294,7 +294,7 @@ const assets = createAssetRegistry(
   chains,
   getBundledInitialProductAssetDefinitions(DEFAULT_NETWORK)
 )
-const protocolSourceMappings = getAssetProtocolSourceMappings(DEFAULT_NETWORK, assets)
+const protocolSourceMappings = getIntentsProtocolAssetMappings(DEFAULT_NETWORK, assets)
 function resolveUserEvmPortfolioAsset(
   token: NearIntentsToken,
   portfolio: PortfolioReadModel
@@ -366,7 +366,7 @@ function receiveTargetsMatchPortfolio(
 function resolveMappedPortfolioAsset(
   token: NearIntentsToken,
   portfolio: PortfolioReadModel,
-  mappings: readonly AssetProtocolSourceMapping[]
+  mappings: readonly IntentsProtocolAssetMapping[]
 ): Pick<WalletOwnedQuoteAsset, 'asset' | 'networkFeeAsset' | 'chain' | 'sourceAssetId'> | null {
   const mapping = mappings.find(candidate => candidate.protocolAssetId === token.assetId)
   const protocolAsset = resolveIntentsWalletAsset(token, DEFAULT_NETWORK)
@@ -409,7 +409,7 @@ export function resolveWalletOwnedQuoteAsset(
   token: NearIntentsToken,
   portfolio: PortfolioReadModel,
   receiveTargets: AdditionalReceiveTargetsView | null,
-  mappings: readonly AssetProtocolSourceMapping[] = protocolSourceMappings
+  mappings: readonly IntentsProtocolAssetMapping[] = protocolSourceMappings
 ): WalletOwnedQuoteAsset | null {
   if (!receiveTargetsMatchPortfolio(portfolio, receiveTargets)) {
     return null
@@ -469,7 +469,7 @@ export function resolveWalletQuoteReceiveTarget(
   token: NearIntentsToken,
   portfolio: PortfolioReadModel,
   receiveTargets: AdditionalReceiveTargetsView | null,
-  mappings: readonly AssetProtocolSourceMapping[] = protocolSourceMappings
+  mappings: readonly IntentsProtocolAssetMapping[] = protocolSourceMappings
 ): AdditionalReceiveTargetView | null {
   if (!receiveTargetsMatchPortfolio(portfolio, receiveTargets)) return null
 
@@ -505,7 +505,7 @@ export function resolveWalletSwapSourceToken(
   tokens: readonly NearIntentsToken[],
   portfolio: PortfolioReadModel | null,
   receiveTargets: AdditionalReceiveTargetsView | null,
-  mappings: readonly AssetProtocolSourceMapping[] = protocolSourceMappings
+  mappings: readonly IntentsProtocolAssetMapping[] = protocolSourceMappings
 ): NearIntentsToken | null {
   if (!requestedAssetId) return null
   const mappedProtocolAssetId = mappings.find(
@@ -527,7 +527,7 @@ export function listWalletSwapSourceTokens<T extends NearIntentsToken>(
   receiveTargets: AdditionalReceiveTargetsView | null,
   options: {
     readonly includeZcash: boolean
-    readonly mappings?: readonly AssetProtocolSourceMapping[]
+    readonly mappings?: readonly IntentsProtocolAssetMapping[]
   }
 ): readonly T[] {
   const mappings = options.mappings ?? protocolSourceMappings

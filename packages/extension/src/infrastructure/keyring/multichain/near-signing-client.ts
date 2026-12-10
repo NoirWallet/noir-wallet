@@ -855,7 +855,7 @@ async function activeCredentialGenerationId(
 }
 
 async function defaultNearAttachedKeyPassword(): Promise<string> {
-  const { credentialSession } = await import('@/background/credential-session')
+  const { credentialSession } = await import('@/background/wallet/credentials/credential-session')
   return credentialSession.getProvisioningPassword()
 }
 

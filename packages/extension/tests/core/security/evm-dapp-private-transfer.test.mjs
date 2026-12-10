@@ -5,7 +5,7 @@ import { BUILTIN_EVM_NETWORKS, EVM_NETWORKS } from '../../../src/config/networks
 import {
   ChromeEvmDAppPrivateTransferStore,
   EvmDAppPrivateTransferCoordinator
-} from '../../../src/background/evm-dapp-private-transfer.ts'
+} from '../../../src/background/dapp/evm-dapp-private-transfer.ts'
 
 const PEA = '0x1111111111111111111111111111111111111111'
 const RECIPIENT = '0x2222222222222222222222222222222222222222'

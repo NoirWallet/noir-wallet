@@ -8,7 +8,7 @@ import {
   nearDirectCatalogToken,
   nearDirectQuoteAsset
 } from '@/core/chains/near/near-incognito-move'
-import type { ConfidentialFundingReview } from '@/core/services/confidential-funding'
+import type { ConfidentialFundingReview } from '@/core/transactions/confidential-funding'
 import Big from '@/lib/big'
 import { resolveChainIconAlias } from '@/lib/chain-icon'
 import { formatInsufficientBalance, formatShieldSymbol } from '@/lib/format'

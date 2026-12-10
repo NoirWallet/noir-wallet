@@ -697,13 +697,14 @@ test('resumes the persisted EVM receipt monitor after service worker reconstruct
   const transactionHash = `0x${'c'.repeat(64)}`
   const blockHash = `0x${'d'.repeat(64)}`
   const rpcMethods: string[] = []
+  let receiptAvailable = false
   await context.route(ethereumMainnetRpcRoute, async route => {
     const request = route.request().postDataJSON() as { id: number; method: string }
     rpcMethods.push(request.method)
     const result =
       request.method === 'eth_chainId'
         ? '0x1'
-        : request.method === 'eth_getTransactionReceipt'
+        : request.method === 'eth_getTransactionReceipt' && receiptAvailable
           ? {
               transactionHash,
               blockHash,
@@ -734,6 +735,7 @@ test('resumes the persisted EVM receipt monitor after service worker reconstruct
 
   await popup.goto(`chrome-extension://${extensionId}/index.html`)
   await terminateServiceWorker(context, popup)
+  receiptAvailable = true
   await expect
     .poll(() =>
       popup.evaluate(() => chrome.runtime.sendMessage({ type: 'GET_WALLET_SESSION_STATE' }))

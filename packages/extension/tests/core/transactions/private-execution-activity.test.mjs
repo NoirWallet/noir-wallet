@@ -6,7 +6,7 @@ import {
   inferPrivateExecutionAddressFromLocalGraphs
 } from '../../../src/core/activity/index.ts'
 import { ActivityCoordinator } from '../../../src/infrastructure/activity/activity-coordinator.ts'
-import { resolveOptionalEvmPrivateHistoryAddress } from '../../../src/background/activity.ts'
+import { resolveOptionalEvmPrivateHistoryAddress } from '../../../src/background/activity/activity.ts'
 import { recoverRheaWithdrawActivity } from '../../../src/services/swap/providers/rhea/background/factory.ts'
 import { bindRheaSwapTransactionGraph } from '../../../src/core/transactions/domain/index.ts'
 import { filterActivityItems } from '../../../src/popup/services/activity-list-model.ts'

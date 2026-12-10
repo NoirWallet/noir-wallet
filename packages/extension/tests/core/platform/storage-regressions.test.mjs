@@ -35,7 +35,7 @@ const offscreenSource = readFileSync(
   'utf-8'
 )
 const zcashWalletRuntimeSource = readFileSync(
-  new URL('../../../src/background/zcash-wallet-runtime.ts', import.meta.url),
+  new URL('../../../src/background/wallet/zcash-wallet-runtime.ts', import.meta.url),
   'utf-8'
 )
 

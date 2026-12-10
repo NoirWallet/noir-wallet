@@ -6,7 +6,7 @@ import { shouldAutoConnectDApp } from '../../../src/core/dapp/first-party-policy
 const describe = it.describe
 
 const handlerSource = readFileSync(
-  new URL('../../../src/background/dapp-handler.ts', import.meta.url),
+  new URL('../../../src/background/dapp/dapp-handler.ts', import.meta.url),
   'utf-8'
 )
 
@@ -43,14 +43,17 @@ describe('zkNoir application integration', () => {
       handlerSource,
       /private async ensurePermission[\s\S]*?shouldAutoConnectDApp\(origin\)[\s\S]*?authorizeAllWalletAccounts\(origin\)/
     )
-    assert.match(handlerSource, /private async sendTransaction[\s\S]*?requestUserApprovalWithId/)
+    assert.match(
+      handlerSource,
+      /private async sendTransaction[\s\S]*?this\.approvalWindow\.request/
+    )
     assert.match(
       handlerSource,
       /private async signMessage[\s\S]*?requestUserApproval\([\s\S]*?origin,[\s\S]*?'signMessage'/
     )
     assert.match(
       handlerSource,
-      /private async shieldFunds[\s\S]*?requestUserApprovalWithId\([\s\S]*?origin,[\s\S]*?'shieldFunds'/
+      /private async shieldFunds[\s\S]*?this\.approvalWindow\.request\([\s\S]*?origin,[\s\S]*?'shieldFunds'/
     )
   })
 })

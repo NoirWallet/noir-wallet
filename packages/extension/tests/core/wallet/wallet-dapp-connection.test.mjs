@@ -1,7 +1,8 @@
+import '../services/install-extension-test-globals.mjs'
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { WalletDAppConnectionCoordinator } from '../../../src/background/wallet-dapp-connection.ts'
-import { AccountContextTransitionCoordinator } from '../../../src/background/account-context-transition.ts'
+import { WalletDAppConnectionCoordinator } from '../../../src/background/dapp/wallet-dapp-connection.ts'
+import { AccountContextTransitionCoordinator } from '../../../src/background/wallet/account-context-transition.ts'
 
 const evmChainId = 'eip155:1'
 const zcashChainId = 'bip122:00040fe8ec8471911baa1db1266ea15d'

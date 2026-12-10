@@ -1,8 +1,8 @@
 import { expect, test } from '@playwright/test'
 import { ONE_CLICK_TOKEN_CATALOG_URL } from '../../../src/services/clients/near-intents/constants.ts'
-import { DexScreenerMarketChangeService } from '../../../src/store/price/dex-screener-market-change-service.ts'
-import { OneClickAssetPriceService } from '../../../src/store/price/one-click-asset-price-service.ts'
-import { mergeAssetMarketChanges } from '../../../src/store/price/sources.ts'
+import { DexScreenerMarketChangeService } from '../../../src/services/market/dex-screener-market-change-service.ts'
+import { OneClickAssetPriceService } from '../../../src/services/market/one-click-asset-price-service.ts'
+import { mergeAssetMarketChanges } from '../../../src/services/market/asset-price-service.ts'
 import {
   createPriceMappings,
   createMarketMappings,

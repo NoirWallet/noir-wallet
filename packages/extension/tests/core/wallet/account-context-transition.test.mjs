@@ -1,7 +1,8 @@
+import '../services/install-extension-test-globals.mjs'
 import { test } from 'node:test'
 import { expect } from '@playwright/test'
 
-import { AccountContextTransitionCoordinator } from '../../../src/background/account-context-transition.ts'
+import { AccountContextTransitionCoordinator } from '../../../src/background/wallet/account-context-transition.ts'
 
 const account0 = Object.freeze({ walletId: 'wallet:0', accountId: 'account:0' })
 const account1 = Object.freeze({ walletId: 'wallet:0', accountId: 'account:1' })
@@ -18,11 +19,11 @@ test('serializes active operations with Account invalidation and pointer commit'
   const operationStarted = new Promise(resolve => {
     markOperationStarted = resolve
   })
-  coordinator.registerInvalidator({
-    invalidate: async request => {
-      events.push(['invalidate', request])
+  coordinator.registerTransferControllers(() => ({
+    cancelAwaitingApprovalsForScope: async scope => {
+      events.push(['invalidate', scope])
     }
-  })
+  }))
 
   const active = coordinator.runActiveOperation(async () => {
     events.push(['operation-start', current])
@@ -55,7 +56,7 @@ test('serializes active operations with Account invalidation and pointer commit'
     ['operation-start', account0],
     ['operation-end', account0],
     ['validate', account1],
-    ['invalidate', { mode: 'scope', scope: account0 }],
+    ['invalidate', { keyDomainId: account0.walletId, accountId: account0.accountId }],
     ['commit', account0, account1],
     ['after-switch', account1]
   ])
@@ -65,11 +66,11 @@ test('does not change the active pointer when context invalidation fails', async
   const coordinator = new AccountContextTransitionCoordinator()
   let current = account0
   let committed = false
-  coordinator.registerInvalidator({
-    invalidate: async () => {
+  coordinator.registerTransferControllers(() => ({
+    cancelAwaitingApprovalsForScope: async () => {
       throw new Error('signing cancellation unavailable')
     }
-  })
+  }))
 
   await expect(
     coordinator.runAccountSwitch(account1, {
@@ -128,11 +129,11 @@ test('keeps a sync wait out of the shared queue and rejects work for an old acco
 test('skips invalidation when selecting the already active Account', async () => {
   const coordinator = new AccountContextTransitionCoordinator()
   let invalidations = 0
-  coordinator.registerInvalidator({
-    invalidate: async () => {
+  coordinator.registerTransferControllers(() => ({
+    cancelAwaitingApprovalsForScope: async () => {
       invalidations += 1
     }
-  })
+  }))
 
   await coordinator.runAccountSwitch(account0, {
     readCurrent: () => account0,

@@ -1,5 +1,5 @@
 import { parseSiweMessage } from 'viem/siwe'
-import type { ConfidentialSignedPayload } from '@/core/services/confidential-funding'
+import type { ConfidentialSignedPayload } from '@/core/transactions/confidential-funding'
 import { BASE58_ALPHABET } from '../base58'
 import {
   isRecord,

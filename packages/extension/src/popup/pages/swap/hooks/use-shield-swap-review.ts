@@ -2,7 +2,7 @@ import { useCallback, useRef, useState, type Dispatch, type SetStateAction } fro
 import type {
   ConfidentialFundingPreview,
   ConfidentialFundingReview
-} from '@/core/services/confidential-funding'
+} from '@/core/transactions/confidential-funding'
 import type { Network } from '@/types'
 import { formatBaseUnitDecimalAmount } from '@/lib/number-format'
 import { formatShieldSymbol } from '@/lib/format'

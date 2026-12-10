@@ -5,7 +5,7 @@
 export type Network = 'mainnet' | 'testnet'
 
 import type { AccountNetworkFamily } from '@/core/wallet/account-network-selection'
-import type { NearIntentsOrder } from '@/services/clients/near-intents/types'
+import type { OneClickOrder } from '@/core/transactions/domain/one-click-order'
 
 export type AddressType = 'transparent' | 'shielded'
 export type FundingSource = AddressType
@@ -160,7 +160,7 @@ export interface QuoteBinding {
   isCrossChain?: boolean
   destinationChain?: string
   depositAddress?: string
-  oneClickOrder?: NearIntentsOrder
+  oneClickOrder?: OneClickOrder
   originAsset?: string
   destinationAsset?: string
   expectedAmountOut?: string

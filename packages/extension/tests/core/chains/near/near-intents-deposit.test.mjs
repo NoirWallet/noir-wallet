@@ -1,7 +1,8 @@
+import '../../services/install-extension-test-globals.mjs'
 import { test } from 'node:test'
 import { expect } from '@playwright/test'
 
-import { BackgroundNearTransferController } from '../../../../src/background/near-transfer-controller.ts'
+import { BackgroundNearTransferController } from '../../../../src/background/transactions/transfer/near-transfer-controller.ts'
 import {
   NEAR_CHAIN_FEATURE_FLAG,
   ZCASH_CHAIN_FEATURE_FLAG

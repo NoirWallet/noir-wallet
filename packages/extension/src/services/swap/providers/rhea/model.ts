@@ -13,9 +13,9 @@ import type { NearIntentsToken, NearIntentsViewer } from '@/services/clients/nea
 import type { SigningSummary } from '@/core/keyring/domain'
 import type { TransactionGraph } from '@/core/transactions/domain'
 import {
-  ASSET_PRICE_SOURCE_ASSETS,
+  INTENTS_ASSET_IDS,
   getEvmNativeProtocolAssetId
-} from '@/config/asset-market-assets'
+} from '@/config/intents-asset-ids'
 import {
   NOIR_MOVE_REFERRAL,
   NOIR_PRIVATELY_REFERRAL,
@@ -383,7 +383,7 @@ const RHEA_NATIVE_QUOTE_ADDRESSES = Object.freeze(
   ])
 )
 const RHEA_NATIVE_CATALOG_ALIASES = new Map([
-  ['zcash:zec:mainnet:native', { assetId: ASSET_PRICE_SOURCE_ASSETS.zec, quoteAddress: 'zec' }]
+  ['zcash:zec:mainnet:native', { assetId: INTENTS_ASSET_IDS.zec, quoteAddress: 'zec' }]
 ])
 
 export function getRheaSwapTokenRouteAddress(

@@ -359,7 +359,7 @@ test('a named-only private key uses the access-key primary and software still re
   )
 
   const transfer = readFileSync(
-    new URL('../../../src/background/near-transfer.ts', import.meta.url),
+    new URL('../../../src/background/transactions/transfer/near-transfer.ts', import.meta.url),
     'utf8'
   )
   const signing = readFileSync(

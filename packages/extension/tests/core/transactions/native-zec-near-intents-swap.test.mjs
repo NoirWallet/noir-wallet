@@ -1,7 +1,10 @@
 import '../services/install-build-defines.ts'
 import { after, test } from 'node:test'
 import { expect } from '@playwright/test'
-import { ONE_CLICK_TOKEN_CATALOG_URL } from '../../../src/services/clients/near-intents/constants.ts'
+import {
+  ONE_CLICK_API_URL,
+  ONE_CLICK_TOKEN_CATALOG_URL
+} from '../../../src/services/clients/near-intents/constants.ts'
 import { zatsToZec, zecToZats } from '../../../src/services/clients/near-intents/native-zec-swap.ts'
 
 globalThis.location = {
@@ -405,11 +408,10 @@ test('native ZEC Confidential destination binds the internal ZEC asset and activ
     configurable: true,
     value: { request: async (_name, operation) => operation() }
   })
-  const oneClickApiUrl = 'https://example.test/proxy/1click/v0'
-  const api = new ConfidentialFundingApi({ oneClickApiUrl }, '', '')
+  const api = new ConfidentialFundingApi('', '')
   Date.now = () => originalNow() + clockOffsetMs
   globalThis.fetch = async (url, init) => {
-    if (url === `${oneClickApiUrl}/quote`) {
+    if (url === `${ONE_CLICK_API_URL}/quote`) {
       const quoteRequest = JSON.parse(init.body)
       quoteRequests.push(quoteRequest)
       return Response.json({
@@ -714,7 +716,7 @@ test('native ZEC Confidential destination binds the internal ZEC asset and activ
       walletAddress: `0x${'2'.repeat(40)}`
     }
     await expect(coordinator.get(hardwareReview.quoteId)).rejects.toThrow(
-      'Native ZEC Near Intents order binding is invalid'
+      /order binding is invalid/
     )
   } finally {
     Date.now = originalNow

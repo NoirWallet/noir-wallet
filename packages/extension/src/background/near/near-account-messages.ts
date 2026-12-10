@@ -19,8 +19,8 @@ import {
 import { withMetadataLock } from '@/lib/wallet-metadata-storage'
 
 import { startImplicitAfterNamedAbandon } from '@/core/chains/near/mnemonic-create'
-import { credentialSession } from '../credential-session'
-import { createBackgroundNearDAppHandler } from '../near-dapp'
+import { credentialSession } from '@/background/wallet/credentials/credential-session'
+import { createBackgroundNearDAppHandler } from '@/background/dapp/near-dapp'
 import {
   NearAccountCreationVaultError,
   selectNearAccountCreationKey

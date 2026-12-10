@@ -5,13 +5,13 @@ import { getIntentsStatusCopy } from '@/lib/transaction-status-copy'
 import {
   getZcashIntentsOriginStatus,
   isIntentsSettledTransaction
-} from '@/lib/cross-chain-transaction'
+} from '@/core/transactions/domain/cross-chain-settlement'
 import type { IntentsProgressEntry } from '@/lib/intents-progress'
 import type { Transaction } from '@/types/wallet'
 import { WALLET_CONFIG } from '@/config/wallet'
 import { isInternalSwapProvider } from '@/services/swap/providers/rhea/popup/presentation'
 
-export { getZcashIntentsOriginStatus } from '@/lib/cross-chain-transaction'
+export { getZcashIntentsOriginStatus } from '@/core/transactions/domain/cross-chain-settlement'
 
 export type ProgressStepState = 'complete' | 'active' | 'pending' | 'warning' | 'failed'
 

@@ -1,7 +1,7 @@
 import { startTransition, useEffect, useMemo, useRef, useState } from 'react'
 import { Icon } from '@iconify/react'
 import { findAssetPrice } from '@/core/prices'
-import { findCatalogPrice } from '@/core/prices/catalog-price-identity'
+import { findCatalogPrice } from '@/services/market/catalog-price-identity'
 import { RHEA_SWAP_CHAIN_CATALOG, type RheaSwapToken } from '@/services/swap/providers/rhea'
 import { resolveRheaSwapCanonicalAssetId } from '@/services/swap/providers/rhea/asset-identity'
 import { getOwnExtensionSenderContext } from '@/lib/runtime-message-security'

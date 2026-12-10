@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import { expect } from '@playwright/test'
-import { getAssetMarketMappings } from '../../../src/core/prices/asset-market-mappings.ts'
-import { getAssetMarketHistorySourceMappings } from '../../../src/core/prices/asset-market-source-mappings.ts'
+import { getAssetMarketMappings } from '../../../src/core/prices/asset-market-identity.ts'
+import { getAssetMarketHistorySourceMappings } from '../../../src/services/market/asset-market-source-mappings.ts'
 import {
   createAssetRegistry,
   createInitialProductChainRegistry,
@@ -14,8 +14,8 @@ import {
   GECKO_TERMINAL_POOL_OHLCV_URL,
   UnsupportedAssetMarketHistoryError
 } from '../../../src/services/market/history.ts'
-import { COIN_GECKO_ASSET_PLATFORMS_URL } from '../../../src/core/prices/coingecko-platform-catalog.ts'
-import { AssetMarketHistoryService } from '../../../src/store/price/asset-market-history-service.ts'
+import { COIN_GECKO_ASSET_PLATFORMS_URL } from '../../../src/services/clients/coingecko/platform-catalog.ts'
+import { AssetMarketHistoryService } from '../../../src/services/market/asset-market-history-service.ts'
 
 function createMappings(network = 'mainnet') {
   const chains = createInitialProductChainRegistry(network)

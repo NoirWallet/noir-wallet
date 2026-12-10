@@ -22,7 +22,7 @@ import { useWalletStore } from '@/store/wallet-store'
 import type { AccountNetworkFamily } from '@/core/wallet/account-network-selection'
 import type { KeySource } from '@/types/wallet'
 
-import { credentialSession } from '../credential-session'
+import { credentialSession } from '@/background/wallet/credentials/credential-session'
 import { applyAddedNearAccount } from './near-added-account-discovery'
 import { startImplicitNearAccountCreation } from './near-account-messages'
 import { createExtensionNearIdentityPinStore, createNearIdentityPin } from './near-identity-pin'

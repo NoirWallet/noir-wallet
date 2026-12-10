@@ -18,10 +18,8 @@ import {
   getBundledInitialProductAssetDefinitions,
   parseAssetId
 } from '@/core/chains/registry'
-import {
-  getAssetMarketMappings,
-  getAssetProtocolSourceMappings
-} from '@/core/prices/asset-market-mappings'
+import { getAssetMarketMappings } from '@/core/prices/asset-market-identity'
+import { getIntentsProtocolAssetMappings } from '@/config/intents-asset-ids'
 import type { FundingSource, Network } from '@/types'
 import { isAddress } from 'viem'
 import { parseZcashAddress } from '@/core/address-book/address-book'
@@ -30,8 +28,8 @@ import type { EvmFeeSelection } from '@/infrastructure/chains/evm'
 import type {
   ConfidentialFundingPlan,
   ConfidentialFundingReview
-} from '@/core/services/confidential-funding'
-import { getConfidentialAvailableForAsset } from '@/core/services/confidential-funding'
+} from '@/core/transactions/confidential-funding'
+import { getNearConfidentialAvailableForAsset } from '../providers/near-confidential/balances'
 import { NEAR_CHAIN_FEATURE_FLAG } from '@/config/multichain-feature-flags'
 import { readEnabledChainFeatureFlags } from '@/config/enabled-chain-feature-flags'
 import { parseNearAccountId } from '@/core/chains/near/identifiers'
@@ -239,7 +237,7 @@ export function listShieldFundingAssets(
     assets: Object.freeze([]),
     errorCodes: Object.freeze([])
   })
-  const native = getAssetProtocolSourceMappings(network, bundled).flatMap(mapping => {
+  const native = getIntentsProtocolAssetMappings(network, bundled).flatMap(mapping => {
     const entry = bundled.get(mapping.assetId)
     const token = tokensByAssetId.get(mapping.protocolAssetId)
     return entry?.asset.kind === 'native' &&
@@ -429,7 +427,7 @@ export function shieldFundingAvailableRaw(
 ): string {
   const listed =
     asset && balances
-      ? getConfidentialAvailableForAsset(balances, asset.managed.protocolAssetId)
+      ? getNearConfidentialAvailableForAsset(balances, asset.managed.protocolAssetId)
       : null
   if (asset?.chain.chain.family === 'near') {
     const raw = asset.asset.balance.confidentialRaw
@@ -554,7 +552,7 @@ export function resolveShieldManagedAsset(
   if (asset.asset.kind !== 'native' || !asset.asset.chainId.startsWith('eip155:')) return null
   const chains = createInitialProductChainRegistry(network)
   const registry = createAssetRegistry(chains, getBundledInitialProductAssetDefinitions(network))
-  const mapping = getAssetProtocolSourceMappings(network, registry).find(
+  const mapping = getIntentsProtocolAssetMappings(network, registry).find(
     item => item.assetId === asset.asset.id
   )
   if (!mapping) return null
@@ -602,7 +600,7 @@ export function listNearShieldPickerAssets(input: {
       return (
         input.shieldBalances != null &&
         BigInt(
-          getConfidentialAvailableForAsset(input.shieldBalances, managed.protocolAssetId) ?? '0'
+          getNearConfidentialAvailableForAsset(input.shieldBalances, managed.protocolAssetId) ?? '0'
         ) > 0n
       )
     }
@@ -689,7 +687,7 @@ function isShieldMoveDestination(
     getAssetMarketMappings(network, assets).map(mapping => [mapping.assetId, mapping.marketAssetId])
   )
   const protocolIds = new Map(
-    getAssetProtocolSourceMappings(network, assets).map(mapping => [
+    getIntentsProtocolAssetMappings(network, assets).map(mapping => [
       mapping.assetId,
       mapping.protocolAssetId
     ])

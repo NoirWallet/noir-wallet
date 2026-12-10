@@ -193,7 +193,7 @@ it('retains detected versions across remote failures and clears installed versio
 
   try {
     const { initializeExtensionUpdates, refreshExtensionUpdateNotice } =
-      await import('../../../src/background/extension-update.ts')
+      await import('../../../src/background/platform/extension-update.ts')
     initializeExtensionUpdates()
 
     listeners.available({ version: '1.0.29' })

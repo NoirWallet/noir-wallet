@@ -1,4 +1,4 @@
-import type { ConfidentialWithdrawRequest } from '@/core/services/confidential-funding'
+import type { ConfidentialWithdrawRequest } from '@/core/transactions/confidential-funding'
 import {
   isRecord,
   optionalRaw,

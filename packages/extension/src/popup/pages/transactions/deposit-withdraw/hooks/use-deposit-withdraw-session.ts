@@ -1,6 +1,6 @@
 import type { ShieldFundsFormProps } from '@/services/shield/popup/funds-route'
 import type { ConfidentialActivityDisplay } from '@/popup/components/transaction/ConfidentialActivitySheet'
-import type { ConfidentialFundingPlan } from '@/core/services/confidential-funding'
+import type { ConfidentialFundingPlan } from '@/core/transactions/confidential-funding'
 import type { EvmFeeSelection } from '@/infrastructure/chains/evm'
 import type { FundingSource } from '@/types'
 import type { ShieldProvider } from '@/popup/services/asset-domains'

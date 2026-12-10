@@ -4,12 +4,10 @@
  * Provides BIP-39 mnemonic phrase generation and validation using WASM via Web Worker.
  */
 
-import { getOffscreenClient } from '../worker/client'
-
-const zcashWorkerClient = getOffscreenClient()
 import { WALLET_CONFIG, type MnemonicWordCount } from '@/config/wallet'
 import { DEFAULT_NETWORK } from '@/lib/runtime-network'
 import type { Network } from '@/types'
+import { getOffscreenClient } from '../worker/client'
 
 export class MnemonicGenerator {
   /**
@@ -19,7 +17,7 @@ export class MnemonicGenerator {
   static async generate(
     wordCount: MnemonicWordCount = WALLET_CONFIG.MNEMONIC_LENGTH
   ): Promise<string> {
-    return zcashWorkerClient.generateMnemonic(wordCount)
+    return getOffscreenClient().generateMnemonic(wordCount)
   }
 
   /**
@@ -27,7 +25,7 @@ export class MnemonicGenerator {
    * @param mnemonic The mnemonic phrase to validate
    */
   static async validate(mnemonic: string): Promise<boolean> {
-    return zcashWorkerClient.validateMnemonic(mnemonic.trim())
+    return getOffscreenClient().validateMnemonic(mnemonic.trim())
   }
 
   /**
@@ -45,7 +43,7 @@ export class MnemonicGenerator {
    * Convert mnemonic to encryption seed
    */
   static async toSeed(mnemonic: string): Promise<Uint8Array> {
-    return zcashWorkerClient.mnemonicToSeed(mnemonic.trim())
+    return getOffscreenClient().mnemonicToSeed(mnemonic.trim())
   }
 
   /**
@@ -56,6 +54,6 @@ export class MnemonicGenerator {
     accountIndex: number = 0,
     network: Network = DEFAULT_NETWORK
   ) {
-    return zcashWorkerClient.mnemonicToAddresses(mnemonic.trim(), accountIndex, network)
+    return getOffscreenClient().mnemonicToAddresses(mnemonic.trim(), accountIndex, network)
   }
 }

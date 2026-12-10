@@ -5,7 +5,7 @@ import {
   isRecoverableZcashFailure,
   mergeTransactionUpdate
 } from '../../../src/lib/transaction-status'
-import { shouldRestoreZcashOriginMonitor } from '../../../src/background/tx-monitor-policy'
+import { shouldRestoreZcashOriginMonitor } from '../../../src/background/transactions/tx-monitor-policy'
 import { lookupTransaction } from '../../../src/lib/zcash-node-rpc'
 import type { Transaction } from '../../../src/types/wallet'
 

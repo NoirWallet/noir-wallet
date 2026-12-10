@@ -929,7 +929,13 @@ export class RheaSwapService {
           return observation
         }
       } catch (error) {
-        if (signal?.aborted || !incompleteOrder) throw error
+        if (signal?.aborted || (!incompleteOrder && (intents || !orderQuery))) throw error
+        if (!intents && orderQuery) {
+          signal?.throwIfAborted()
+          const observation = await this.client.getOrderStatusRaw(orderQuery, { signal })
+          signal?.throwIfAborted()
+          return observation
+        }
       }
     }
     if (incompleteOrder) return incompleteOrder

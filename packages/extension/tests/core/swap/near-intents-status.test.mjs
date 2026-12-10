@@ -5,6 +5,7 @@ import {
   NearIntentsStatusClient,
   nearIntentsTokenKey
 } from '../../../src/services/swap/providers/near-intents/background/status/client.ts'
+import { queryNearIntentsOrderStatus } from '../../../src/services/swap/providers/near-intents/background/status/index.ts'
 import { nearIntentsSigningAccount } from '../../../src/services/swap/providers/near-intents/background/status/signing.ts'
 import {
   NearIntentsUnsupportedWalletError,
@@ -22,7 +23,8 @@ const scope = {
   accountId: 'account-1',
   viewer: { chainFamily: 'evm', walletAddress: `0x${'a'.repeat(40)}`, signingMode: 'public' }
 }
-const order = { depositAddress: 'depositAddress', depositMemo: '  memo +&=  ' }
+const { viewer, ...account } = scope
+const order = { depositAddress: 'depositAddress', depositMemo: '  memo +&=  ', viewer }
 const challenge = {
   challengeId: 'challenge-id',
   signingMethod: 'personal_sign',
@@ -51,7 +53,7 @@ function fixture() {
         chainFamily: scope.viewer.chainFamily,
         walletAddress: scope.viewer.walletAddress
       })
-      return { data: challenge }
+      return { data: { ...challenge, expiresAt: new Date(currentTime + 60_000).toISOString() } }
     }
     if (url.pathname.endsWith('/verify')) {
       assert.deepEqual(JSON.parse(init.body), {
@@ -116,9 +118,13 @@ test('Near Intents order status reuses one proof across concurrent orders and st
     { ...scope, walletId: 'wallet-2' },
     { ...scope, accountId: 'account-2' },
     { ...scope, endpoint: 'https://another.test/proxy/1click/v0' },
-    { ...scope, viewer: { ...scope.viewer, walletAddress: `0x${'b'.repeat(40)}` } }
+    { ...scope, viewer: { ...viewer, walletAddress: `0x${'b'.repeat(40)}` } }
   ])
     assert.equal(await locked.query(other, order), null)
+  assert.equal(
+    await queryNearIntentsOrderStatus({ ...account, order: { ...order, viewer: undefined } }),
+    null
+  )
   assert.equal(harness.signatures(), 1)
 })
 
@@ -142,6 +148,13 @@ test('Near Intents replaces a rejected token once without re-signing for missing
     assert.deepEqual(await client.query(scope, order), { status: 'SUCCESS' })
   }
   assert.equal(harness.signatures(), 2)
+  harness.fail(401)
+  const requests = harness.requests()
+  assert.equal(await client.query(scope, order), null)
+  assert.equal(harness.requests() - requests, 2)
+  assert.equal(harness.signatures(), 3)
+  harness.fail(null)
+  assert.equal(await harness.client(true).query(scope, order), null)
 })
 
 test('Near Intents polls with explicit device authorization without invoking the device again', async () => {

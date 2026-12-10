@@ -13,9 +13,9 @@ import { withMetadataLock, withUndeletedWalletAccountMetadata } from '@/lib/wall
 import {
   CONFIDENTIAL_FUNDING_PURPOSES,
   type ConfidentialFundingPlan
-} from '@/core/services/confidential-funding'
-import type { ExternalShieldDeposit } from '@/core/services/confidential-funding'
-import { getConfidentialFundingPlanId } from '@/core/services/confidential-funding/confidential-funding-graph'
+} from '@/core/transactions/confidential-funding'
+import type { ExternalShieldDeposit } from '@/core/transactions/confidential-funding'
+import { getConfidentialFundingPlanId } from '@/core/transactions/confidential-funding/confidential-funding-graph'
 import type {
   ConfidentialBalance,
   ConfidentialOrderAuthToken,
@@ -76,6 +76,16 @@ function isShieldOrigin(value: unknown): value is string {
   } catch {
     return false
   }
+}
+
+function isShieldAuthorization(value: unknown): boolean {
+  return (
+    isRecord(value) &&
+    isShieldOrigin(value.origin) &&
+    typeof value.revision === 'number' &&
+    Number.isSafeInteger(value.revision) &&
+    value.revision >= 0
+  )
 }
 
 function parseShieldSiteGrant(value: unknown): ShieldSiteGrant {
@@ -190,7 +200,8 @@ function parsePlan(value: unknown): ConfidentialFundingPlan {
     !Array.isArray(value.splitSourceAmounts) ||
     !Array.isArray(value.withdraws) ||
     !Number.isSafeInteger(value.createdAt) ||
-    !Number.isSafeInteger(value.updatedAt)
+    !Number.isSafeInteger(value.updatedAt) ||
+    (value.shieldAuthorization !== undefined && !isShieldAuthorization(value.shieldAuthorization))
   ) {
     throw new Error('Stored confidential funding plan is invalid')
   }
@@ -423,6 +434,7 @@ function parseExternalDeposit(value: unknown): ExternalShieldDeposit {
     !isRawAmount(value.source.amountRaw, true) ||
     value.amountRaw !== value.source.amountRaw ||
     (value.amountMode !== undefined && value.amountMode !== 'minimum') ||
+    (value.shieldAuthorization !== undefined && !isShieldAuthorization(value.shieldAuthorization)) ||
     !isBoundedString(value.destinationAssetId) ||
     value.destinationAssetId !== value.source.assetId ||
     !isBoundedString(value.sourceSymbol, 32) ||

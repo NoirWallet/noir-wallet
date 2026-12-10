@@ -29,7 +29,13 @@ test.describe('Home navigation', () => {
     expect(homeAssetDomainPath('', 'shield')).toBe('/?domain=shield')
   })
 
-  test('uses shielded funding for Zcash-only Keystone without disabling its public receive address', () => {
+  test('uses shielded funding for Zcash-only Keystone without disabling its public receive address', context => {
+    const previousFlags = globalThis.__ENABLED_CHAIN_FEATURE_FLAGS__
+    globalThis.__ENABLED_CHAIN_FEATURE_FLAGS__ = ['chain.zcash']
+    context.after(() => {
+      if (previousFlags === undefined) delete globalThis.__ENABLED_CHAIN_FEATURE_FLAGS__
+      else globalThis.__ENABLED_CHAIN_FEATURE_FLAGS__ = previousFlags
+    })
     const chain = createInitialProductChainRegistry('mainnet')
       .list()
       .find(chain => chain.family === 'zcash')

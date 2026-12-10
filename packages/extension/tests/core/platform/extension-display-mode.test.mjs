@@ -7,7 +7,7 @@ import {
   persistSidePanelMode,
   readPersistedSidePanelMode,
   readSidePanelMode
-} from '../../../src/background/extension-display-mode.ts'
+} from '../../../src/background/platform/extension-display-mode.ts'
 import {
   isSidePanelSurface,
   readStoredExtensionDisplayMode

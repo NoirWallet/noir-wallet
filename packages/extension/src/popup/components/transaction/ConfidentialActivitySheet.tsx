@@ -21,7 +21,7 @@ import {
 import { ActivityTransactionBody, buildActivityTransactionView } from './ActivityTransactionBody'
 import type { ActivityPerspective } from '@/popup/services/activity-action-label'
 import type { ActivityItem } from '@/core/activity'
-import type { ConfidentialFundingPlan } from '@/core/services/confidential-funding'
+import type { ConfidentialFundingPlan } from '@/core/transactions/confidential-funding'
 import type { Network } from '@/types'
 import { getActivityStatusPresentation } from '@/popup/services/multichain-activity-presentation'
 import { EvmPendingTransactionActions } from '../evm/EvmPendingTransactionActions'

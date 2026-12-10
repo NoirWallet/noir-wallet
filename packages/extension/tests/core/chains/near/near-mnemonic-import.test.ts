@@ -5,7 +5,7 @@ import { wordlist } from '@scure/bip39/wordlists/english'
 import { describe, it } from 'node:test'
 import ts from 'typescript'
 
-import type { SoftwareWalletPreviewDependencies } from '../../../../src/background/software-wallet-provisioning.ts'
+import type { SoftwareWalletPreviewDependencies } from '../../../../src/background/wallet/credentials/software-wallet-provisioning.ts'
 import {
   nearImplicitAccountIdFromPublicKey,
   parseNearPublicKey
@@ -619,7 +619,7 @@ function loadPreviewModule(): {
 } {
   const source = ts.transpileModule(
     readFileSync(
-      new URL('../../../../src/background/software-wallet-provisioning.ts', import.meta.url),
+      new URL('../../../../src/background/wallet/credentials/software-wallet-provisioning.ts', import.meta.url),
       'utf8'
     ),
     { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }

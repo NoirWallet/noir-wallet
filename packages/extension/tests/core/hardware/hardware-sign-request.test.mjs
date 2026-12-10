@@ -1,10 +1,10 @@
 import { test } from 'node:test'
 import { expect } from '@playwright/test'
-import { readFileSync } from 'node:fs'
-import { createRequire } from 'node:module'
+import { handleHardwarePcztBuild } from '../../../src/background/transactions/zcash-pczt-build.ts'
 import { proveHardwarePczt } from '../../../src/core/zcash/hardware-pczt.ts'
 
 import {
+  clearHardwareSignRequest,
   consumePreparedHardwareSignRequest,
   isHardwareDAppAuthorizationCurrent,
   isHardwareSignRequestFresh,
@@ -14,9 +14,6 @@ import {
   readHardwareSignRequest,
   writePreparedHardwareSignRequest
 } from '../../../src/lib/hardware-tab.ts'
-
-const require = createRequire(import.meta.url)
-const ts = require('typescript')
 
 test('PCZT failures retain their stage and never submit an unparsed or uncombined transaction', async () => {
   for (const [failedStage, code] of [
@@ -74,48 +71,20 @@ test('PCZT failures retain their stage and never submit an unparsed or uncombine
   }
 })
 
-function loadHardwarePcztBuild(walletCore, keySource = 'ledger') {
-  const source = readFileSync(new URL('../../../src/background/index.ts', import.meta.url), 'utf8')
-  const file = ts.createSourceFile('background.ts', source, ts.ScriptTarget.Latest, true)
-  const handler = file.statements.find(
-    statement =>
-      ts.isFunctionDeclaration(statement) && statement.name?.text === 'handleHardwarePcztBuild'
-  )
-  if (!handler) throw new Error('Hardware PCZT handler is unavailable')
-  const { outputText } = ts.transpileModule(handler.getText(file), {
-    compilerOptions: { target: ts.ScriptTarget.ES2022 }
-  })
+function buildHardwarePczt(params, walletCore, keySource) {
   const account = { id: 'account-1', derivationIndex: 0 }
-  return new Function(
-    'assertActiveBackgroundAccountScope',
-    'useWalletStore',
-    'isZcashHardwareKeySource',
-    'readLedgerProvisioningCredential',
-    'withTxSyncPause',
-    'prepareWalletCoreForTx',
-    'prepareTransparentSpend',
-    'formatBaseUnitDecimalAmount',
-    'ZEC_DECIMALS',
-    'safeBig',
-    'getRetryableWalletRpcUserMessage',
-    `${outputText}\nreturn handleHardwarePcztBuild;`
-  )(
-    async () => {},
-    { getState: () => ({ getWallet: () => ({ keySource, accounts: [account] }) }) },
-    source => source === 'ledger' || source === 'keystone',
-    async () => ({}),
-    async (_, task) => task(),
-    async () => walletCore,
-    async () => {},
-    value => String(Number(value) / 1e8),
-    8,
-    value => ({ gt: other => Number(value) > other }),
-    message => message
-  )
+  return handleHardwarePcztBuild(params, {
+    assertActiveAccount: async () => {},
+    getWallet: () => ({ keySource, accounts: [account] }),
+    readLedgerProvisioningCredential: async () => ({}),
+    withTxSyncPause: async (_, task) => task(),
+    prepareAccount: async () => walletCore
+  })
 }
 
 test('hardware PCZT build requires a real fee before opening signing', async () => {
   const pair = { full: 'full-pczt', redacted: 'redacted-pczt' }
+  const feeError = 'Could not estimate fee'
   const base = {
     walletId: 'wallet-1',
     accountId: 'account-1',
@@ -130,36 +99,41 @@ test('hardware PCZT build requires a real fee before opening signing', async () 
     { keySource: 'ledger', kind: 'shield', maxTransfer: false }
   ]) {
     const walletCore = {
+      syncSessionSetup: async () => {},
+      getBalance: async () => ({ transparent: '1' }),
       pcztCreate: async () => pair,
       pcztShieldCreate: async () => pair,
       pcztLedgerPayload: async () => ({ signingPayload: 'test' }),
       estimateMaxTransfer: async () => ({ maxAmountZats: '100000000', feeZats: '25000' }),
       estimateTransferFee: async () => {
-        throw new Error('fee estimate unavailable')
+        throw new Error(feeError)
       },
       estimateShieldFee: async () => {
-        throw new Error('fee estimate unavailable')
+        throw new Error(feeError)
       }
     }
-    const build = loadHardwarePcztBuild(walletCore, scenario.keySource)
-    const result = await build({
-      ...base,
-      kind: scenario.kind,
-      fundingSource: scenario.kind === 'shield' ? 'transparent' : 'shielded',
-      maxTransfer: scenario.maxTransfer
-    })
-    expect(result).toEqual({ success: false, error: 'fee estimate unavailable' })
+    const result = await buildHardwarePczt(
+      {
+        ...base,
+        kind: scenario.kind,
+        fundingSource: scenario.kind === 'shield' ? 'transparent' : 'shielded',
+        maxTransfer: scenario.maxTransfer
+      },
+      walletCore,
+      scenario.keySource
+    )
+    expect(result).toEqual({ success: false, error: feeError })
   }
 
-  const successfulBuild = loadHardwarePcztBuild(
-    {
-      pcztCreate: async () => pair,
-      estimateTransferFee: async () => ({ feeZats: '37500' })
-    },
-    'keystone'
-  )
   await expect(
-    successfulBuild({ ...base, kind: 'send', fundingSource: 'shielded' })
+    buildHardwarePczt(
+      { ...base, kind: 'send', fundingSource: 'shielded' },
+      {
+        pcztCreate: async () => pair,
+        estimateTransferFee: async () => ({ feeZats: '37500' })
+      },
+      'keystone'
+    )
   ).resolves.toMatchObject({
     success: true,
     feeZats: '37500',
@@ -212,7 +186,7 @@ test.describe('Hardware sign request handoff', () => {
     )
     expect(() => parseHardwareSignRequest({ ...request, feeQuoteId: '' })).toThrow()
   })
-  test('consumes one prepared session request and full PCZT exactly once', async () => {
+  test('claims the prepared PCZT once while retaining the request for cancellation', async () => {
     const originalChrome = globalThis.chrome
     const createdAt = Date.now()
     const request = {
@@ -248,11 +222,14 @@ test.describe('Hardware sign request handoff', () => {
     }
 
     try {
-      await expect(consumePreparedHardwareSignRequest('request-1')).resolves.toMatchObject({
+      const claim = () => consumePreparedHardwareSignRequest('request-1', { retainRequest: true })
+      await expect(claim()).resolves.toMatchObject({
         request: { walletId: 'wallet-1', accountId: 'account-1' },
         fullPcztBase64: 'YWJjZA=='
       })
-      await expect(consumePreparedHardwareSignRequest('request-1')).resolves.toBeNull()
+      await expect(claim()).resolves.toBeNull()
+      await expect(readHardwareSignRequest('request-1')).resolves.toEqual(request)
+      await clearHardwareSignRequest('request-1')
       await expect(readHardwareSignRequest('request-1')).resolves.toBeNull()
     } finally {
       if (originalChrome === undefined) delete globalThis.chrome
@@ -367,9 +344,10 @@ test.describe('Hardware sign request handoff', () => {
         })
       ).rejects.toThrow('tab creation failed')
       expect(removed).toHaveLength(1)
-      expect(removed[0]).toHaveLength(2)
+      expect(removed[0]).toHaveLength(3)
       expect(removed[0][0]).toMatch(/^hw_sign_/)
       expect(removed[0][1]).toMatch(/^hw_sign_prepared_/)
+      expect(removed[0][2]).toMatch(/^hw_sign_tab_/)
     } finally {
       if (originalChrome === undefined) delete globalThis.chrome
       else globalThis.chrome = originalChrome
@@ -568,7 +546,11 @@ test.describe('Hardware sign request handoff', () => {
     try {
       await expect(consumePreparedHardwareSignRequest('request-1')).resolves.toBeNull()
       expect(removed).toHaveLength(1)
-      expect(removed[0]).toEqual(['hw_sign_request-1', 'hw_sign_prepared_request-1'])
+      expect(removed[0]).toEqual([
+        'hw_sign_request-1',
+        'hw_sign_prepared_request-1',
+        'hw_sign_tab_request-1'
+      ])
     } finally {
       if (originalChrome === undefined) delete globalThis.chrome
       else globalThis.chrome = originalChrome
@@ -608,7 +590,9 @@ test.describe('Hardware sign request handoff', () => {
 
     try {
       await expect(consumePreparedHardwareSignRequest('request-1')).resolves.toBeNull()
-      expect(removed).toEqual([['hw_sign_request-1', 'hw_sign_prepared_request-1']])
+      expect(removed).toEqual([
+        ['hw_sign_request-1', 'hw_sign_prepared_request-1', 'hw_sign_tab_request-1']
+      ])
     } finally {
       if (originalChrome === undefined) delete globalThis.chrome
       else globalThis.chrome = originalChrome
@@ -638,7 +622,9 @@ test.describe('Hardware sign request handoff', () => {
 
     try {
       await expect(readHardwareSignRequest('request-1')).resolves.toBeNull()
-      expect(removed).toEqual([['hw_sign_request-1', 'hw_sign_prepared_request-1']])
+      expect(removed).toEqual([
+        ['hw_sign_request-1', 'hw_sign_prepared_request-1', 'hw_sign_tab_request-1']
+      ])
     } finally {
       if (originalChrome === undefined) delete globalThis.chrome
       else globalThis.chrome = originalChrome

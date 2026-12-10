@@ -108,9 +108,13 @@ export function nearImplicitAccountIdFromPublicKey(publicKeyValue: unknown): str
     .join('')
 }
 
+export function isNearImplicitAccountId(value: unknown): value is string {
+  return typeof value === 'string' && /^[0-9a-f]{64}$/.test(value)
+}
+
 export function nearPublicKeyFromImplicitAccountId(accountIdValue: unknown): string {
   const accountId = parseNearAccountId(accountIdValue)
-  if (!/^[0-9a-f]{64}$/.test(accountId)) {
+  if (!isNearImplicitAccountId(accountId)) {
     throw new Error('NEAR account ID must be a lowercase implicit account ID')
   }
   const bytes = new Uint8Array(32)

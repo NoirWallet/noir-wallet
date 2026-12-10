@@ -6,7 +6,7 @@ import {
   parseTrustedExtensionRuntimeMessage
 } from '@/lib/runtime-message-security'
 import { useAccountDataStore, type SyncState } from '@/store/account-data-store'
-import type { SyncStateSnapshot } from '@/background/sync-scheduler'
+import type { SyncStateSnapshot } from '@/background/wallet/sync-scheduler'
 import { useSettingsStore } from '@/store/settings-store'
 import { VisibleRecovery } from '@/store/visible-recovery'
 import { useWalletStore } from '@/store/wallet-store'

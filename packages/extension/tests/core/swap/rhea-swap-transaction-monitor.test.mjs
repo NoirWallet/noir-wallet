@@ -13,6 +13,7 @@ import {
 import { InMemoryTransactionRepository } from '../../../src/infrastructure/persistence/repositories/in-memory-transaction-repository.ts'
 import { assertPersistableTransactionGraph } from '../../../src/infrastructure/persistence/repositories/transaction-repository-support.ts'
 import { getZcashChainId } from '../../../src/core/chains/registry/index.ts'
+import { getRequiredConfirmations } from '../../../src/lib/transaction-status.ts'
 import { mapTransactionGraphToActivityItem } from '../../../src/core/activity/activity-read-model.ts'
 import { prepareRheaSwapZcashDestinationCatchUp } from '../../../src/services/swap/providers/rhea/background/zcash-sync.ts'
 import { EvmTransactionMonitor } from '../../../src/infrastructure/chains/evm/evm-transaction-monitor.ts'
@@ -790,25 +791,29 @@ describe('Zcash destination catch-up', () => {
     })
   }
 
-  function createMonitor(destinationChainId, prepare) {
+  function createMonitor(destinationChainId, prepare, lookUp, getOrderStatus) {
     const repository = new InMemoryTransactionRepository()
     const graph = signedOrder(destinationChainId)
     const notifications = []
-    const monitor = new RheaSwapTransactionMonitor(
-      {
-        async reportSubmission() {},
-        async getOrderStatus() {
-          return { status: 'completed', destinationHash: '0x' + 'a'.repeat(64) }
-        },
-        async retireReportedSubmission() {}
-      },
-      {
-        prepareZcashDestinationCatchUp: prepare,
-        notifyStatus: (_handle, status) => notifications.push(status.status)
-      }
-    )
-    monitor.repository = repository
-    return { monitor, repository, graph, notifications }
+    const service = {
+      async reportSubmission() {},
+      getOrderStatus:
+        getOrderStatus ??
+        (async () => ({ status: 'completed', destinationHash: '0x' + 'a'.repeat(64) })),
+      async retireReportedSubmission() {}
+    }
+    const options = {
+      lookupZcashDestination: lookUp,
+      prepareZcashDestinationCatchUp: prepare,
+      notifyStatus: (_handle, status) => notifications.push(status.status)
+    }
+    const resume = () => {
+      const monitor = new RheaSwapTransactionMonitor(service, options)
+      monitor.repository = repository
+      return monitor
+    }
+    const monitor = resume()
+    return { monitor, repository, graph, notifications, resume }
   }
 
   async function confirmOrigin(repository, graph) {
@@ -844,15 +849,41 @@ describe('Zcash destination catch-up', () => {
         scanSettled = true
       }
     })
-    const zcash = createMonitor(zcashChainId, async destinationScope => {
-      calls.push(destinationScope)
-      if (calls.length === 1) throw new Error('catch-up marker unavailable')
-      await prepareRheaSwapZcashDestinationCatchUp(destinationScope, active.dependencies)
-    })
+    const requiredConfirmations = getRequiredConfirmations('receive')
+    let confirmations = requiredConfirmations - 1
+    let observations = 0
+    const zcash = createMonitor(
+      zcashChainId,
+      async destinationScope => {
+        calls.push(destinationScope)
+        if (calls.length === 1) throw new Error('catch-up marker unavailable')
+        await prepareRheaSwapZcashDestinationCatchUp(destinationScope, active.dependencies)
+      },
+      async hash => {
+        assert.equal(hash, 'a'.repeat(64))
+        return { status: 'confirmed', confirmations }
+      },
+      async () => {
+        observations += 1
+        return { status: 'completed', destinationHash: observations === 1 ? null : 'a'.repeat(64) }
+      }
+    )
     await zcash.repository.create(zcash.graph)
     const readyZcash = await confirmOrigin(zcash.repository, zcash.graph)
 
-    await assert.rejects(zcash.monitor.checkGraph(readyZcash), /catch-up marker unavailable/)
+    assert.equal(await zcash.monitor.checkGraph(readyZcash), false)
+    assert.deepEqual(calls, [])
+    assert.equal(await zcash.monitor.checkGraph(readyZcash), false)
+    const immature = await zcash.repository.get(scope, zcash.graph.root.id)
+    assert.equal(immature.segments.find(segment => segment.role === 'relay').status, 'final')
+    assert.equal(
+      immature.segments.find(segment => segment.role === 'destination').evidence.confirmations,
+      confirmations
+    )
+    assert.deepEqual(zcash.notifications, [])
+    const resumed = zcash.resume()
+    confirmations = requiredConfirmations
+    await assert.rejects(resumed.checkGraph(readyZcash), /catch-up marker unavailable/)
     const retryable = await zcash.repository.get(scope, zcash.graph.root.id)
     assert.equal(retryable.root.status, 'confirming')
     assert.notEqual(
@@ -861,7 +892,8 @@ describe('Zcash destination catch-up', () => {
     )
     assert.deepEqual(zcash.notifications, [])
 
-    await zcash.monitor.checkGraph(readyZcash)
+    await resumed.checkGraph(readyZcash)
+    assert.equal(observations, 2)
     assert.deepEqual(calls, [scope, scope])
     assert.equal((await zcash.repository.get(scope, zcash.graph.root.id)).root.status, 'final')
     assert.deepEqual(zcash.notifications, ['SUCCESS'])
@@ -913,6 +945,10 @@ describe('Zcash destination catch-up', () => {
       {
         loadZcashTransactions: async () => [tx],
         updateZcashTransaction: async (_key, _id, updates) => Object.assign(tx, updates),
+        lookupZcashDestination: async () => ({
+          status: 'confirmed',
+          confirmations: getRequiredConfirmations('receive')
+        }),
         prepareZcashDestinationCatchUp: async () => {
           if (failMarker) throw new Error('catch-up marker unavailable')
         }
@@ -920,15 +956,14 @@ describe('Zcash destination catch-up', () => {
     )
     monitor.pending.set(pending.quoteHandle, pending)
     monitor.loaded = true
-    await assert.rejects(monitor.checkPending(pending), /catch-up marker unavailable/)
-    assert.equal(tx.status, 'pending')
-    assert.equal(monitor.pending.has(pending.quoteHandle), true)
-
     const previousChrome = globalThis.chrome
     globalThis.chrome = { storage: { local: { async set() {} } } }
     try {
+      await assert.rejects(monitor.check(pending), /catch-up marker unavailable/)
+      assert.equal(tx.status, 'pending')
+      assert.equal(monitor.pending.has(pending.quoteHandle), true)
       failMarker = false
-      await monitor.checkPending(pending)
+      await monitor.check(pending)
       assert.equal(tx.status, 'success')
       assert.equal(monitor.pending.has(pending.quoteHandle), false)
     } finally {

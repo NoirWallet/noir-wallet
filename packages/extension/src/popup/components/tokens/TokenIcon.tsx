@@ -1,12 +1,10 @@
 import type { NearIntentsToken } from '@/services/clients/near-intents/types'
 import { cn } from '@/lib/utils'
 import { formatSymbol } from '@/lib/format'
-import {
-  findBundledWalletMarketAssetId,
-  isBundledWalletAsset
-} from '@/core/prices/bundled-market-assets'
+import { isBundledWalletAsset } from '@/core/prices/bundled-market-assets'
 import { MARKET_ASSETS } from '@/config/asset-market-assets'
 import {
+  findTokenIconMarketAssetId,
   getTokenIconCandidates,
   isBundledEthIconIdentity
 } from '@/popup/services/token-icon-candidates'
@@ -75,7 +73,7 @@ export function TokenIcon({
   )
   const blockchain = blockchainProp || token?.blockchain
   const bundledIconForSymbol = bundledTokenIcons[symbol.toUpperCase()]
-  const marketAsset = assetId ? findBundledWalletMarketAssetId(assetId) : null
+  const marketAsset = assetId ? findTokenIconMarketAssetId(assetId) : null
   const mappedIcon = isBundledEthIconIdentity(assetId, token, symbol)
     ? bundledTokenIcons.ETH
     : marketAsset === MARKET_ASSETS.usdc

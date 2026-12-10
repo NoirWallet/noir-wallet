@@ -13,10 +13,12 @@ import {
   recoverSignedRheaSwapsAndPoll
 } from '../../../src/services/swap/providers/rhea/background/transaction-monitor.ts'
 import { ChromeRheaSwapQuoteStore } from '../../../src/services/swap/providers/rhea/background/factory.ts'
+import { commitAccountMetadataDeletion } from '../../../src/lib/wallet-metadata-storage.ts'
 import { ChromeSessionRheaSwapPendingStore } from '../../../src/services/swap/providers/rhea/background/pending-store.ts'
 import { prepareRheaSwapZcashDestinationCatchUp } from '../../../src/services/swap/providers/rhea/background/zcash-sync.ts'
 import { getZcashChainId } from '../../../src/core/chains/registry/index.ts'
-import { normalizeOrderStatus } from '../../../src/services/clients/near-intents/private/viewer.ts'
+import { getRequiredConfirmations } from '../../../src/lib/transaction-status.ts'
+import { normalizeOrderStatus, normalizeQuote } from '../../../src/services/clients/near-intents/private/viewer.ts'
 import { parseConfidentialNearIntentsStatus } from '../../../src/services/clients/near-intents/private/client.ts'
 import { resolveRheaSwapCanonicalAssetId } from '../../../src/services/swap/providers/rhea/asset-identity.ts'
 import {
@@ -45,6 +47,8 @@ function storage(area = 'local') {
       [area]: {
         async get(key) {
           if (key === null) return Object.fromEntries(values)
+          if (Array.isArray(key))
+            return Object.fromEntries(key.map(item => [item, values.get(item)]))
           return { [key]: values.get(key) }
         },
         async set(updates) {
@@ -384,7 +388,7 @@ it('restores the transfer action only from the matching private-send quote sessi
   }
 })
 
-it('settles an external Zcash private send when catch-up marker storage is unavailable', async () => {
+it('resumes destination confirmation for an external Zcash private send after restart', async () => {
   const values = storage()
   const tx = transaction()
   const destinationHash = 'b'.repeat(64)
@@ -403,50 +407,83 @@ it('settles an external Zcash private send when catch-up marker storage is unava
     destinationChain: 'zcash'
   }
   let markerAttempt
-  const monitor = new RheaSwapTransactionMonitor(
-    {
-      async canRecoverTransactionSubmission() {
-        return true
-      },
-      async recordTransactionSubmission() {},
-      async reportSubmission() {},
-      async getOrderStatus() {
-        const order = parseConfidentialNearIntentsStatus(
-          {
-            status: 'SUCCESS',
-            quoteResponse: { quoteRequest: ownerRequest, quote: { depositAddress: 'deposit' } },
-            swapDetails: { destinationChainTxHashes: [{ hash: destinationHash, explorerUrl: '' }] }
-          },
-          'deposit'
-        )
-        return { status: normalizeOrderStatus(order), destinationHash: order.transactionHash }
-      },
-      async discard() {}
+  const requiredConfirmations = getRequiredConfirmations('receive')
+  let confirmations = requiredConfirmations - 1
+  let orderReads = 0
+  let rpcUnavailable = false
+  const service = {
+    async canRecoverTransactionSubmission() {
+      return true
     },
-    {
-      loadZcashTransactions: async key => (key === scope.accountKey ? [tx] : []),
-      updateZcashTransaction: async (key, id, updates) => {
-        assert.equal(key, scope.accountKey)
-        assert.equal(id, tx.id)
-        Object.assign(tx, updates)
-      },
-      prepareZcashDestinationCatchUp: destinationScope =>
-        prepareRheaSwapZcashDestinationCatchUp(destinationScope, {
-          getNetwork: () => 'mainnet',
-          getActiveScope: () => ({ network: 'mainnet', ...scope }),
-          accountExists: () => true,
-          markNeedsCatchUp: async (walletId, accountId) => {
-            markerAttempt = { walletId, accountId, status: tx.status, hash: tx.destinationTxHash }
-            throw new Error('catch-up marker unavailable')
-          },
-          catchUp: async () => assert.fail('Unexpected wallet catch-up'),
-          onCatchUpError: assert.fail
-        })
-    }
-  )
+    async recordTransactionSubmission() {},
+    async reportSubmission() {},
+    async retryPendingReports() {
+      return false
+    },
+    async getOrderStatus() {
+      orderReads += 1
+      const order = parseConfidentialNearIntentsStatus(
+        {
+          status: 'SUCCESS',
+          quoteResponse: { quoteRequest: ownerRequest, quote: { depositAddress: 'deposit' } },
+          swapDetails: { destinationChainTxHashes: [{ hash: destinationHash, explorerUrl: '' }] }
+        },
+        'deposit'
+      )
+      return { status: normalizeOrderStatus(order), destinationHash: order.transactionHash }
+    },
+    async discard() {}
+  }
+  const options = {
+    loadZcashTransactions: async key => (key === scope.accountKey ? [tx] : []),
+    lookupZcashDestination: async hash => {
+      assert.equal(hash, destinationHash)
+      if (rpcUnavailable) return { status: 'error' }
+      return { status: 'confirmed', confirmations }
+    },
+    updateZcashTransaction: async (key, id, updates) => {
+      assert.equal(key, scope.accountKey)
+      assert.equal(id, tx.id)
+      Object.assign(tx, updates)
+    },
+    prepareZcashDestinationCatchUp: destinationScope =>
+      prepareRheaSwapZcashDestinationCatchUp(destinationScope, {
+        getNetwork: () => 'mainnet',
+        getActiveScope: () => ({ network: 'mainnet', ...scope }),
+        accountExists: () => true,
+        markNeedsCatchUp: async (walletId, accountId) => {
+          markerAttempt = { walletId, accountId, status: tx.status, hash: tx.destinationTxHash }
+          throw new Error('catch-up marker unavailable')
+        },
+        catchUp: async () => assert.fail('Unexpected wallet catch-up'),
+        onCatchUpError: assert.fail
+      })
+  }
+  const monitor = new RheaSwapTransactionMonitor(service, options)
   assert.equal(await monitor.restorePendingZcashSwaps([scope]), 1)
   await monitor.check(values.get('rhea_swap_pending_transactions')[0])
+  assert.equal(tx.status, 'pending')
+  assert.equal(markerAttempt, undefined)
+
+  const alarmCalls = []
+  chrome.alarms.create = name => alarmCalls.push(['create', name])
+  chrome.alarms.clear = name => alarmCalls.push(['clear', name])
+  const resumed = new RheaSwapTransactionMonitor(service, options)
+  resumed.storageRepository = {
+    async getActivePointer() {
+      return null
+    }
+  }
+  rpcUnavailable = true
+  await resumed.handleAlarm()
+  assert.equal(tx.status, 'pending')
+  assert.deepEqual(alarmCalls, [['create', RHEA_SWAP_TRANSACTION_MONITOR_ALARM]])
+  rpcUnavailable = false
+  confirmations = requiredConfirmations
+  await resumed.handleAlarm()
+  assert.equal(orderReads, 1)
   assert.equal(tx.status, 'success')
+  assert.equal(tx.confirmations, requiredConfirmations)
   assert.equal(tx.destinationTxHash, destinationHash)
   assert.equal(tx.txHash, 'a'.repeat(64))
   assert.deepEqual(markerAttempt, {
@@ -456,6 +493,7 @@ it('settles an external Zcash private send when catch-up marker storage is unava
     hash: destinationHash
   })
   assert.deepEqual(values.get('rhea_swap_pending_transactions'), [])
+  assert.deepEqual(alarmCalls.at(-1), ['clear', RHEA_SWAP_TRANSACTION_MONITOR_ALARM])
 })
 
 it('settles the original Zcash record and retries reporting without polling a terminal order', async () => {
@@ -499,7 +537,8 @@ it('settles the original Zcash record and retries reporting without polling a te
   await monitor.check(pending)
   assert.equal(tx.status, 'success')
   assert.equal(tx.destinationTxHash, '0x' + 'b'.repeat(64))
-  assert.equal(calls.filter(call => call === `reveal:${canonicalUsdc}`).length, 1)
+  const reveal = `reveal:${canonicalUsdc}`
+  assert.equal(calls.filter(call => call === reveal).length, 1)
   assert.equal(values.get('rhea_swap_pending_transactions')[0].settled, true)
   assert.equal(calls.includes('discard'), false)
 
@@ -511,11 +550,43 @@ it('settles the original Zcash record and retries reporting without polling a te
     }
   }
   await resumed.recheckNow()
-  assert.equal(calls.filter(call => call === `reveal:${canonicalUsdc}`).length, 1)
+  assert.equal(calls.filter(call => call === reveal).length, 1)
   assert.deepEqual(values.get('rhea_swap_pending_transactions'), [])
   assert.equal(calls.filter(call => call === 'status').length, 1)
   assert.equal(calls.filter(call => call === 'report').length, 2)
   assert.equal(calls.filter(call => call === 'discard').length, 1)
+})
+
+it('settles a legacy Confidential ZEC balance without a native destination hash', async () => {
+  const values = storage()
+  const tx = transaction()
+  tx.quoteBinding.destinationAsset = 'nep141:zec.omft.near'
+  tx.quoteBinding.recipientType = 'CONFIDENTIAL_INTENTS'
+  const monitor = new RheaSwapTransactionMonitor(
+    {
+      async canRecoverTransactionSubmission() {
+        return true
+      },
+      async recordTransactionSubmission() {},
+      async reportSubmission() {},
+      async getOrderStatus() {
+        return { status: 'completed', destinationHash: null }
+      },
+      async discard() {}
+    },
+    {
+      loadZcashTransactions: async () => [tx],
+      updateZcashTransaction: async (_key, _id, updates) => Object.assign(tx, updates),
+      lookupZcashDestination: async () =>
+        assert.fail('Confidential settlement does not use Zcash RPC'),
+      prepareZcashDestinationCatchUp: async () =>
+        assert.fail('Confidential settlement does not scan Zcash')
+    }
+  )
+  await monitor.restorePendingZcashSwaps([scope])
+  await monitor.check(values.get('rhea_swap_pending_transactions')[0])
+  assert.equal(tx.status, 'success')
+  assert.equal(tx.destinationTxHash, undefined)
 })
 
 it('loads a persisted monitor with a legacy RHEA protocol destination', async () => {
@@ -559,6 +630,46 @@ it('keeps both pending jobs when monitor registration overlaps', async () => {
     monitor.add({ ...job, quoteHandle: 'rhea-quote:second', transactionId: 'tx:second' })
   ])
   assert.equal(values.get('rhea_swap_pending_transactions').length, 2)
+})
+
+it('discards unsubmitted quotes and rejects a late response for a deleted account', async () => {
+  const values = storage()
+  const { walletId, accountId } = scope
+  values.set('wallet_state', {
+    state: { wallets: [{ id: walletId, accounts: [{ id: accountId }] }] }
+  })
+  const release = Promise.withResolvers()
+  const request = {
+    fromChain: 'zcash',
+    toChain: 'near',
+    tokenIn: { chain: 'zcash', address: 'nep141:zec.omft.near' },
+    tokenOut: { chain: 'near', address: 'wrap.near' },
+    amountIn: '100000000',
+    slippageBps: 50,
+    sender: 't1sender',
+    recipient: 'alice.near'
+  }
+  const response = input =>
+    normalizeQuote(input, {
+      bestQuote: { router: 'nearintents', amountOut: '2500', minAmountOut: '2400' }
+    })
+  const quotes = new ChromeRheaSwapQuoteStore()
+  const owner = { walletId, accountId, purpose: 'wallet-swap' }
+  const late = new RheaSwapService(
+    { quote: input => release.promise.then(() => response(input)) },
+    quotes,
+    { createHandle: () => 'late' }
+  ).quote(request, undefined, owner)
+  const ready = new RheaSwapService({ quote: response }, quotes)
+  const previous = await ready.quote(request, undefined, owner)
+  const retained = await ready.quote(request, undefined, { ...owner, walletId: 'wallet:other' })
+  await commitAccountMetadataDeletion(walletId, accountId, 'mainnet', 0)
+  await quotes.deleteByAccountScope(walletId, accountId)
+  release.resolve()
+  await assert.rejects(late, /Wallet Account metadata is unavailable/)
+  assert.equal(await quotes.get('rhea-quote:late'), null)
+  assert.equal(await quotes.get(previous.quoteHandle), null)
+  assert.ok(await quotes.get(retained.quoteHandle))
 })
 
 it('retains older quote timing budgets when saving new sessions and rejects invalid timings', async () => {

@@ -2,7 +2,7 @@ import type { IntentsAppFee } from '../types'
 import type {
   ConfidentialSignedPayload,
   ConfidentialWithdrawRequest
-} from '@/core/services/confidential-funding'
+} from '@/core/transactions/confidential-funding'
 import { getBalances } from './balances'
 import { createOrderAuthChallenge, authenticateOrderChallenge } from './history'
 import { generateIntent, submitIntent } from './intent'

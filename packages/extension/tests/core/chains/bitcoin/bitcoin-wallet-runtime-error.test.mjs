@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import { expect } from '@playwright/test'
 
-import { mapBitcoinWalletRuntimeError } from '../../../../src/background/bitcoin-wallet-runtime-error.ts'
+import { mapBitcoinWalletRuntimeError } from '../../../../src/background/transactions/transfer/bitcoin-wallet-runtime-error.ts'
 import {
   BitcoinRpcError,
   BitcoinTransactionBuildError

@@ -14,10 +14,6 @@ const contentScriptSource = readFileSync(
   new URL('../../../src/content-script/index.ts', import.meta.url),
   'utf-8'
 )
-const backgroundSource = readFileSync(
-  new URL('../../../src/background/index.ts', import.meta.url),
-  'utf-8'
-)
 const executableContentScriptSource = contentScriptSource.replace(
   /import\s*\{[\s\S]*?\}\s*from '@\/lib\/runtime-message-security'\s*/,
   ''
@@ -461,19 +457,78 @@ describe('dApp message bridge', () => {
     ])
   })
 
-  it('correlates every background response with the provider request ID', () => {
-    assert.match(
-      backgroundSource,
-      /sendResponse\(\{ requestId: parsedMessage\.requestId, \.\.\.response \}\)/
-    )
-    assert.match(backgroundSource, /requestId: parsedMessage\.requestId/)
-    assert.match(
-      backgroundSource,
-      /chainId === 'evm' && !evmFeatureRuntimePolicy\.newOperationsEnabled/
-    )
-    assert.match(
-      backgroundSource,
-      /chainId === 'bitcoin' && !bitcoinFeatureRuntimePolicy\.newOperationsEnabled/
-    )
-  })
+  it(
+    'correlates background replies and blocks disabled providers before dispatch',
+    { timeout: 10_000 },
+    async () => {
+      const previousChrome = globalThis.chrome
+      const previousLocation = globalThis.location
+      const extensionId = 'bridge-test'
+      const storage = { get: async () => ({}) }
+      globalThis.location = { href: `chrome-extension://${extensionId}/background.js` }
+      globalThis.chrome = {
+        runtime: { id: extensionId },
+        storage: { local: storage, session: storage }
+      }
+
+      try {
+        const { createDappRequestHandlers } =
+          await import('../../../src/background/dapp/provider-requests-messages.ts')
+        const dispatched = []
+        const { DAPP_REQUEST: handleRequest } = createDappRequestHandlers({
+          trustedStorageAccessReady: Promise.resolve(true),
+          multichainStartupReady: Promise.resolve(),
+          multichainRuntime: { ready: Promise.resolve() },
+          evmFeatureRuntimePolicy: { newOperationsEnabled: false },
+          bitcoinFeatureRuntimePolicy: { newOperationsEnabled: false },
+          async dispatchDAppChainRequest(chainId, request, origin) {
+            dispatched.push({ chainId, method: request.method, origin })
+            return []
+          }
+        })
+        const origin = 'https://example.com'
+        const sender = { id: extensionId, url: `${origin}/app`, frameId: 0, tab: { id: 1 } }
+        const send = (requestId, chainId, request) => {
+          const reply = Promise.withResolvers()
+          assert.equal(
+            handleRequest(
+              { type: 'DAPP_REQUEST', requestId, chainId, request },
+              sender,
+              reply.resolve
+            ),
+            true
+          )
+          return reply.promise
+        }
+
+        assert.deepEqual(await send('zcash-read', 'zcash', { method: 'zcash_getAccounts' }), {
+          requestId: 'zcash-read',
+          result: []
+        })
+        assert.deepEqual(await send('invalid-envelope', 'zcash', null), {
+          requestId: 'invalid-envelope',
+          error: 'Invalid dApp request'
+        })
+        for (const [chainId, method, provider] of [
+          ['evm', 'eth_accounts', 'EVM'],
+          ['bitcoin', 'getAccounts', 'Bitcoin']
+        ]) {
+          const requestId = `${chainId}-disabled`
+          assert.deepEqual(await send(requestId, chainId, { method }), {
+            requestId,
+            error: {
+              code: 4200,
+              message: `The ${provider} provider is unavailable in this wallet build.`
+            }
+          })
+        }
+        assert.deepEqual(dispatched, [{ chainId: 'zcash', method: 'zcash_getAccounts', origin }])
+      } finally {
+        if (previousChrome === undefined) delete globalThis.chrome
+        else globalThis.chrome = previousChrome
+        if (previousLocation === undefined) delete globalThis.location
+        else globalThis.location = previousLocation
+      }
+    }
+  )
 })

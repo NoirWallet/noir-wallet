@@ -3,11 +3,42 @@ import {
   NEAR_MAINNET_NATIVE_ASSET_ID,
   NEAR_WRAPPED_PROTOCOL_ASSET_ID
 } from '@/core/chains/near/near-portfolio-assets'
-import { MARKET_ASSETS } from '@/config/asset-market-assets'
+import { EVM_NATIVE_MARKET_ASSET_BY_CHAIN_ID, MARKET_ASSETS } from '@/config/asset-market-assets'
+import {
+  getEvmNativeProtocolAssetId,
+  getIntentsProtocolAssetMappings
+} from '@/config/intents-asset-ids'
+import { getRetiredEvmNetworkIdentities } from '@/config/networks'
+import {
+  createAssetRegistry,
+  createInitialProductChainRegistry,
+  getBundledInitialProductAssetDefinitions
+} from '@/core/chains/registry'
+import type { MarketAssetId } from '@/core/prices/market-asset'
 import {
   findBundledWalletMarketAssetId,
   isBundledWalletAsset
 } from '@/core/prices/bundled-market-assets'
+
+const protocolMarketAssetIds = new Map<string, MarketAssetId>()
+const mainnetAssets = createAssetRegistry(
+  createInitialProductChainRegistry('mainnet'),
+  getBundledInitialProductAssetDefinitions('mainnet')
+)
+for (const mapping of getIntentsProtocolAssetMappings('mainnet', mainnetAssets)) {
+  const marketAssetId = findBundledWalletMarketAssetId(mapping.assetId)
+  if (marketAssetId) protocolMarketAssetIds.set(mapping.protocolAssetId, marketAssetId)
+}
+
+for (const { chainId } of getRetiredEvmNetworkIdentities('mainnet')) {
+  const protocolAssetId = getEvmNativeProtocolAssetId(chainId)
+  const marketAssetId = EVM_NATIVE_MARKET_ASSET_BY_CHAIN_ID[chainId]
+  if (protocolAssetId && marketAssetId) protocolMarketAssetIds.set(protocolAssetId, marketAssetId)
+}
+
+export function findTokenIconMarketAssetId(assetId: string): MarketAssetId | null {
+  return findBundledWalletMarketAssetId(assetId) ?? protocolMarketAssetIds.get(assetId) ?? null
+}
 
 interface TokenIconCandidateInput {
   readonly token?: Pick<
@@ -36,7 +67,7 @@ export function formatTokenIcon({
   const marketAsset = isBundledEthIconIdentity(assetId, token, symbol)
     ? MARKET_ASSETS.eth
     : assetId
-      ? findBundledWalletMarketAssetId(assetId)
+      ? findTokenIconMarketAssetId(assetId)
       : null
   return (marketAsset ? customTokenIcons[marketAsset] : undefined) ?? icon
 }
@@ -79,7 +110,7 @@ function getBundledNativeIconFallback(
   if (!(isBundledWalletAsset(assetId) && assetId.includes('/slip44:')) && !token) {
     return undefined
   }
-  const marketAsset = findBundledWalletMarketAssetId(assetId)
+  const marketAsset = findTokenIconMarketAssetId(assetId)
   return marketAsset ? nativeAssetIconUrls[marketAsset] : undefined
 }
 
@@ -92,12 +123,11 @@ export function isBundledEthIconIdentity(
   if (/^eip155:[1-9][0-9]*\/slip44:60$/.test(assetId)) {
     return (
       (token === undefined || token.contractAddress == null) &&
-      (findBundledWalletMarketAssetId(assetId) === MARKET_ASSETS.eth ||
-        symbol?.toUpperCase() === 'ETH')
+      (findTokenIconMarketAssetId(assetId) === MARKET_ASSETS.eth || symbol?.toUpperCase() === 'ETH')
     )
   }
   return (
-    findBundledWalletMarketAssetId(assetId) === MARKET_ASSETS.eth &&
+    findTokenIconMarketAssetId(assetId) === MARKET_ASSETS.eth &&
     token?.contractAddress == null &&
     token !== undefined
   )
@@ -172,7 +202,7 @@ export function getTokenIconCandidates({
   const coinGeckoIcon = isCoinGeckoIconUrl(icon) ? icon : token?.coingeckoIcon
   const nativeIcon = getBundledNativeIconFallback(assetId, token)
   const preferredNativeIcon =
-    assetId && findBundledWalletMarketAssetId(assetId) === MARKET_ASSETS.avax
+    assetId && findTokenIconMarketAssetId(assetId) === MARKET_ASSETS.avax
       ? nativeIcon
       : isCanonicalNearTokenAsset(assetId)
         ? nativeAssetIconUrls[MARKET_ASSETS.near]

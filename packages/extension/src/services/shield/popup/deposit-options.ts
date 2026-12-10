@@ -14,7 +14,7 @@ import {
   getZcashChainId,
   type ChainDefinition
 } from '@/core/chains/registry'
-import { getAssetProtocolSourceMappings } from '@/core/prices/asset-market-mappings'
+import { getIntentsProtocolAssetMappings } from '@/config/intents-asset-ids'
 import type { NearIntentsToken } from '@/services/clients/near-intents/types'
 import { resolveManagedNearIntentsCatalogAsset } from '@/services/clients/near-intents/asset-manager-client'
 import { DEFAULT_NETWORK } from '@/lib/runtime-network'
@@ -29,9 +29,9 @@ import type { ExternalShieldDeposit } from './confidential-funding-client'
 import {
   hasExternalShieldDepositFunding,
   isExternalShieldDepositExpired
-} from '@/core/services/confidential-funding/confidential-external-deposit'
+} from '@/core/transactions/confidential-funding/confidential-external-deposit'
 
-const bundledAssetMappings = getAssetProtocolSourceMappings(
+const bundledAssetMappings = getIntentsProtocolAssetMappings(
   'mainnet',
   createAssetRegistry(
     createInitialProductChainRegistry('mainnet'),

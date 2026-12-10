@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import { expect } from '@playwright/test'
 
-import { authorizeMultichainExtensionCommand } from '../../../../src/background/multichain-rpc-policy.ts'
+import { authorizeMultichainExtensionCommand } from '../../../../src/background/wallet/multichain-rpc-policy.ts'
 
 function command(operation, payload = {}) {
   const binding =

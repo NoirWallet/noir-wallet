@@ -7,11 +7,11 @@ import {
   registerLedgerSigningTabLifecycle,
   requestLedgerSignature,
   submitLedgerSigningResponse
-} from '../../../src/background/ledger-signing-coordinator.ts'
+} from '../../../src/background/hardware/ledger-signing-coordinator.ts'
 import { ed25519 } from '@noble/curves/ed25519'
 import { utils } from 'near-api-js'
 import { ledgerEvmPersonalSummary } from '../../../src/lib/ledger/evm-review.ts'
-import { ledgerBitcoinMessageSummary } from '../../../src/background/ledger-bitcoin-dapp-review.ts'
+import { ledgerBitcoinMessageSummary } from '../../../src/background/hardware/ledger-bitcoin-dapp-review.ts'
 import { getBitcoinChainId } from '../../../src/core/chains/registry/index.ts'
 import { parseLedgerPendingSigning } from '../../../src/core/keyring/protocol/ledger-signing.ts'
 import { buildLedgerNearMessage } from '../../../src/infrastructure/keyring/multichain/ledger-near-summary.ts'
@@ -500,7 +500,7 @@ it('settles cancelled and submitted requests when session record deletion fails'
 it('fails closed after service-worker module reload and clears its stale session record', async () => {
   const active = await begin()
   const restarted = await import(
-    `../../../src/background/ledger-signing-coordinator.ts?restart=${Date.now()}`
+    `../../../src/background/hardware/ledger-signing-coordinator.ts?restart=${Date.now()}`
   )
   await assert.rejects(
     restarted.getLedgerSigningRequest(active.record.requestId, active.record.tabId),

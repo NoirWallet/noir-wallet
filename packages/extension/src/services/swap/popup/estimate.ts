@@ -1,4 +1,4 @@
-import { findCatalogPrice } from '@/core/prices/catalog-price-identity'
+import { findCatalogPrice } from '@/services/market/catalog-price-identity'
 import Big, { safeBig } from '@/lib/big'
 import { type AssetPriceReadModel } from '@/core/prices'
 import type { RheaSwapToken } from '@/services/swap/providers/rhea'

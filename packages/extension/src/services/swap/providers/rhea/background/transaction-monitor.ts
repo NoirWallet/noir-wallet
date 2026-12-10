@@ -11,6 +11,12 @@ import {
   type TransactionSegmentEvent
 } from '@/core/transactions/domain'
 import {
+  getDestinationSettlementMode,
+  isZcashDestination,
+  observeZcashDestinationDepth,
+  parseIndependentZcashDestinationHash
+} from '@/core/transactions/domain/cross-chain-settlement'
+import {
   IndexedDbStorageV2Repository,
   IndexedDbTransactionRepository
 } from '@/infrastructure/persistence/repositories'
@@ -32,6 +38,8 @@ import {
   transactionAnalyticsInputMetadata
 } from '@/core/transactions/transaction-analytics'
 import { sanitizeAnalyticsAmount } from '@/lib/analytics/collector-metrics'
+import { getNetworkConfig } from '@/lib/runtime-network'
+import { lookupTransaction, type TxLookup } from '@/lib/zcash-node-rpc'
 
 export const RHEA_SWAP_TRANSACTION_MONITOR_ALARM = 'rhea-swap-transaction-monitor-alarm'
 
@@ -47,6 +55,8 @@ export interface PendingRheaSwapTransaction {
   readonly isCrossChain: boolean
   readonly destinationAsset?: string
   readonly destinationChain?: string
+  readonly zcashDestinationHash?: string
+  readonly relayCompleted?: boolean
   readonly settled?: boolean
 }
 
@@ -59,6 +69,7 @@ export interface RheaSwapTransactionMonitorOptions {
   readonly recoverWithdrawActivity?: (graph: TransactionGraph) => Promise<TransactionGraph>
   readonly refreshPortfolio?: (request: RheaSwapPortfolioRefreshRequest) => Promise<void>
   readonly revealDestinationAsset?: (assetId: string) => Promise<void>
+  readonly lookupZcashDestination?: (transactionHash: string) => Promise<TxLookup>
   readonly prepareZcashDestinationCatchUp?: (scope: TransactionAccountScope) => Promise<void>
   readonly recheckEvmTransactions?: () => Promise<void>
   readonly notifyStatus?: (quoteHandle: string, status: SwapStatus) => void
@@ -86,11 +97,13 @@ function parsePending(value: unknown, allowLegacyAsset = false): PendingRheaSwap
     'isCrossChain'
   ]
   const optional = ['destinationAsset', 'destinationChain', 'settled']
+  if (allowLegacyAsset) optional.push('zcashDestinationHash', 'relayCompleted')
   const allowed = new Set([...required, ...optional])
   if (
     required.some(key => !Object.prototype.hasOwnProperty.call(record, key)) ||
     Object.keys(record).some(key => !allowed.has(key)) ||
     typeof record.isCrossChain !== 'boolean' ||
+    (record.relayCompleted !== undefined && typeof record.relayCompleted !== 'boolean') ||
     (record.settled !== undefined && typeof record.settled !== 'boolean')
   ) {
     throw new Error('Invalid pending RHEA Swap transaction fields')
@@ -121,6 +134,16 @@ function parsePending(value: unknown, allowLegacyAsset = false): PendingRheaSwap
   if (record.destinationAsset !== undefined && !destinationAsset && !allowLegacyAsset) {
     throw new Error('Invalid pending RHEA Swap destination asset')
   }
+  const zcashDestinationHash =
+    record.zcashDestinationHash === undefined
+      ? null
+      : parseIndependentZcashDestinationHash(read('zcashDestinationHash', 66))
+  if (
+    !zcashDestinationHash &&
+    (record.zcashDestinationHash !== undefined || record.relayCompleted)
+  ) {
+    throw new Error('Invalid pending RHEA Swap Zcash destination hash')
+  }
   return Object.freeze({
     quoteHandle: read('quoteHandle', 160),
     accountKey,
@@ -132,6 +155,8 @@ function parsePending(value: unknown, allowLegacyAsset = false): PendingRheaSwap
     ...(record.destinationChain === undefined
       ? {}
       : { destinationChain: read('destinationChain', 64) }),
+    ...(zcashDestinationHash ? { zcashDestinationHash } : {}),
+    ...(record.relayCompleted === undefined ? {} : { relayCompleted: record.relayCompleted }),
     ...(record.settled === undefined ? {} : { settled: record.settled })
   })
 }
@@ -192,7 +217,10 @@ export class RheaSwapTransactionMonitor {
       ) {
         throw new Error('RHEA Swap quote is already monitored for another transaction')
       }
-      this.pending.set(transaction.quoteHandle, existing?.settled ? existing : transaction)
+      this.pending.set(
+        transaction.quoteHandle,
+        existing?.settled || existing?.zcashDestinationHash ? existing : transaction
+      )
       try {
         await this.save()
       } catch (error) {
@@ -426,6 +454,11 @@ export class RheaSwapTransactionMonitor {
       return
     }
 
+    const nativeDestination = isZcashDestination({
+      destinationAsset: transaction.quoteBinding.destinationAsset ?? value.destinationAsset,
+      destinationChain: transaction.quoteBinding.destinationChain ?? value.destinationChain,
+      recipientType: transaction.quoteBinding.recipientType
+    })
     let status:
       | 'pending'
       | 'processing'
@@ -436,18 +469,42 @@ export class RheaSwapTransactionMonitor {
       | 'unknown'
     let destinationHash: string | null = null
     try {
-      const observation = await this.service.getOrderStatus(value.quoteHandle)
-      status = observation.status
-      destinationHash = observation.destinationHash
+      if (nativeDestination && value.relayCompleted) {
+        status = 'completed'
+      } else {
+        const observation = await this.service.getOrderStatus(value.quoteHandle)
+        status = observation.status
+        destinationHash = observation.destinationHash
+      }
     } catch (error) {
-      if (value.isCrossChain || isTransfer || !classificationResolved) return
+      if (nativeDestination || value.isCrossChain || isTransfer || !classificationResolved) return
       if (!transaction?.confirmations || transaction.confirmations <= 0) return
       status = 'completed'
     }
 
+    if (!this.pending.has(value.quoteHandle)) return
+    let destinationDepth: ReturnType<typeof observeZcashDestinationDepth> | null = null
+    if (nativeDestination) {
+      const originHashes = [transaction.txHash]
+      destinationHash =
+        parseIndependentZcashDestinationHash(destinationHash, originHashes) ??
+        parseIndependentZcashDestinationHash(value.zcashDestinationHash, originHashes) ??
+        parseIndependentZcashDestinationHash(transaction.destinationTxHash, originHashes)
+      if (
+        destinationHash &&
+        (status === 'completed' || status === 'processing' || status === 'pending') &&
+        !(await this.savePendingZcashDestination(value, destinationHash, status === 'completed'))
+      ) {
+        return
+      }
+      if (status === 'completed') {
+        if (!destinationHash) return
+        destinationDepth = await this.observeZcashDestination(destinationHash)
+        if (destinationDepth?.status !== 'final') return
+      }
+    }
     if (status === 'pending' || status === 'processing' || status === 'unknown') {
-      if (!this.pending.has(value.quoteHandle)) return
-      if (destinationHash) {
+      if (destinationHash && !nativeDestination) {
         await this.updateZcashTransaction(value.accountKey, value.transactionId, {
           destinationTxHash: destinationHash
         })
@@ -459,17 +516,23 @@ export class RheaSwapTransactionMonitor {
       const scope = { keyDomainId: value.walletId, accountId: value.accountId }
       const destinationChainId = value.destinationAsset
         ? parseAssetId(value.destinationAsset).chainId
-        : undefined
-      const isZcashDestination = destinationChainId === getZcashChainId('mainnet')
-      if (isZcashDestination && !isTransfer) {
+        : nativeDestination
+          ? getZcashChainId('mainnet')
+          : undefined
+      if (nativeDestination && !isTransfer) {
         await this.options.prepareZcashDestinationCatchUp?.(scope)
       }
+      if (!this.pending.has(value.quoteHandle)) return
       await this.updateZcashTransaction(value.accountKey, value.transactionId, {
         status: 'success',
         ...(destinationHash ? { destinationTxHash: destinationHash } : {}),
+        ...(destinationDepth && {
+          confirmations: destinationDepth.confirmations,
+          requiredConfirmations: destinationDepth.requiredConfirmations
+        }),
         notified: true
       })
-      if (isZcashDestination && isTransfer) {
+      if (nativeDestination && isTransfer) {
         try {
           await this.options.prepareZcashDestinationCatchUp?.(scope)
         } catch (error) {
@@ -517,7 +580,7 @@ export class RheaSwapTransactionMonitor {
       await this.pendingQueue.run(async () => {
         if (!this.pending.has(value.quoteHandle)) return
         const previous = this.pending.get(value.quoteHandle)!
-        this.pending.set(value.quoteHandle, Object.freeze({ ...value, settled: true }))
+        this.pending.set(value.quoteHandle, Object.freeze({ ...previous, settled: true }))
         try {
           await this.save()
         } catch (error) {
@@ -526,6 +589,42 @@ export class RheaSwapTransactionMonitor {
         }
       })
     }
+  }
+
+  private async savePendingZcashDestination(
+    value: PendingRheaSwapTransaction,
+    zcashDestinationHash: string,
+    relayCompleted: boolean
+  ): Promise<boolean> {
+    return this.pendingQueue.run(async () => {
+      const current = this.pending.get(value.quoteHandle)
+      if (!current) return false
+      if (
+        current.zcashDestinationHash === zcashDestinationHash &&
+        current.relayCompleted === relayCompleted
+      ) {
+        return true
+      }
+      this.pending.set(
+        value.quoteHandle,
+        Object.freeze({ ...current, zcashDestinationHash, relayCompleted })
+      )
+      try {
+        await this.save()
+      } catch (error) {
+        this.pending.set(value.quoteHandle, current)
+        throw error
+      }
+      return true
+    })
+  }
+
+  private async observeZcashDestination(transactionHash: string) {
+    const rpcUrl = getNetworkConfig('mainnet').nodeRpcUrl
+    const lookup = await (this.options.lookupZcashDestination?.(transactionHash) ??
+      (rpcUrl ? lookupTransaction(rpcUrl, transactionHash) : undefined))
+    if (!lookup || lookup.status === 'error') return null
+    return observeZcashDestinationDepth(lookup.status === 'confirmed' ? lookup.confirmations : null)
   }
 
   private async finish(value: PendingRheaSwapTransaction): Promise<void> {
@@ -719,13 +818,26 @@ export class RheaSwapTransactionMonitor {
       quoteHandle: binding.quoteHandle,
       transactionId: graph.root.id
     })
-    const orderStatus = await this.service.getOrderStatus(binding.quoteHandle)
-    const status = orderStatus.status
+    const destination = graph.segments.find(segment => segment.role === 'destination')
+    const settlementMode = destination && getDestinationSettlementMode(destination.target)
+    const nativeDestination = settlementMode === 'zcash-confirmations'
+    const relayCompleted = graph.segments.some(
+      segment => segment.role === 'relay' && segment.status === 'final'
+    )
+    const persistedDestinationHash = destination?.evidence?.transactionHash
+    const nativeTxid = nativeDestination
+      ? parseIndependentZcashDestinationHash(persistedDestinationHash, sourceHashes)
+      : null
+    if (nativeDestination && relayCompleted && destination?.status === 'final') return true
+    const orderStatus =
+      nativeTxid && relayCompleted
+        ? { status: 'completed' as const, destinationHash: null }
+        : await this.service.getOrderStatus(binding.quoteHandle)
+    const status = nativeDestination && relayCompleted ? 'completed' : orderStatus.status
     console.info('[RHEA Swap Monitor] Order status received', {
       quoteHandle: binding.quoteHandle,
       status
     })
-    const destination = graph.segments.find(segment => segment.role === 'destination')
     const requiresIndependentDestination = usesNearIntents && destination?.target.kind === 'onchain'
     const evmDestination =
       destination?.target.kind === 'onchain' && destination.target.chainId.startsWith('eip155:')
@@ -739,8 +851,9 @@ export class RheaSwapTransactionMonitor {
       (!evmDestination || /^0x[0-9a-f]{64}$/i.test(hash)) &&
       !sourceHashes.some(source => source.toLowerCase() === hash.toLowerCase())
     const reportedHash = orderStatus.destinationHash
-    const destinationHash =
-      requiresIndependentDestination && !isIndependentDestinationHash(reportedHash)
+    const destinationHash = nativeDestination
+      ? parseIndependentZcashDestinationHash(reportedHash, sourceHashes)
+      : requiresIndependentDestination && !isIndependentDestinationHash(reportedHash)
         ? null
         : reportedHash
     if (destinationHash && destination && !destination.evidence?.transactionHash) {
@@ -765,6 +878,7 @@ export class RheaSwapTransactionMonitor {
     }
     if (status === 'completed') {
       if (
+        !nativeDestination &&
         requiresIndependentDestination &&
         !isIndependentDestinationHash(destination?.evidence?.transactionHash ?? destinationHash)
       ) {
@@ -774,6 +888,8 @@ export class RheaSwapTransactionMonitor {
         return false
       }
       if (
+        !nativeDestination &&
+        settlementMode !== 'protocol' &&
         !binding.isCrossChain &&
         !destinationHash &&
         !graph.segments.some(
@@ -782,21 +898,29 @@ export class RheaSwapTransactionMonitor {
       ) {
         return false
       }
-      if (binding.destination.chainId === getZcashChainId('mainnet')) {
-        await this.options.prepareZcashDestinationCatchUp?.(graph.root.scope)
-      }
       if (isSignedOrder && !binding.isCrossChain) {
         await this.applyGraphSegment(graph.root.scope, graph.root.id, 'origin', 'final')
       }
-      await this.applyGraphSegment(graph.root.scope, graph.root.id, 'relay', 'final', {
-        externalReference: binding.quoteHandle
-      })
-      const destinationApplied =
-        !requiresDestinationReceipt &&
-        (await this.applyGraphSegment(graph.root.scope, graph.root.id, 'destination', 'final', {
+      if (!relayCompleted) {
+        const relayApplied = await this.applyGraphSegment(graph.root.scope, graph.root.id, 'relay', 'final', {
+          externalReference: binding.quoteHandle
+        })
+        if (nativeDestination && !relayApplied) return false
+      }
+      let destinationApplied = false
+      if (nativeDestination && destination) {
+        const txid = nativeTxid ?? destinationHash
+        if (!txid || (persistedDestinationHash && !nativeTxid) || (destinationHash && destinationHash !== txid)) {
+          return false
+        }
+        destinationApplied = await this.settleGraphZcashDestination(graph, destination, txid)
+        if (!destinationApplied) return false
+      } else if (!requiresDestinationReceipt) {
+        destinationApplied = await this.applyGraphSegment(graph.root.scope, graph.root.id, 'destination', 'final', {
           externalReference: binding.executionId,
           ...(destinationHash ? { transactionHash: destinationHash } : {})
-        }))
+        })
+      }
       if (
         destinationApplied &&
         origins.some(
@@ -903,13 +1027,40 @@ export class RheaSwapTransactionMonitor {
       .catch(() => {})
   }
 
+  private async settleGraphZcashDestination(
+    graph: TransactionGraph,
+    destination: TransactionSegment,
+    txid: string
+  ): Promise<boolean> {
+    const depth = await this.observeZcashDestination(txid)
+    if (!depth) return false
+    const { status, confirmations, requiredConfirmations } = depth
+    const previousConfirmations = destination.evidence?.confirmations ?? 0
+    if (status === destination.status && confirmations === previousConfirmations) return false
+    if (status === 'final') await this.options.prepareZcashDestinationCatchUp?.(graph.root.scope)
+    const reorg =
+      confirmations < previousConfirmations ||
+      (status === 'broadcast' && destination.status === 'confirming')
+    const applied = await this.applyGraphSegment(
+      graph.root.scope,
+      graph.root.id,
+      'destination',
+      status,
+      { transactionHash: txid, confirmations, requiredConfirmations },
+      undefined,
+      reorg ? 'reorg' : 'progress'
+    )
+    return status === 'final' && applied
+  }
+
   private async applyGraphSegment(
     scope: TransactionAccountScope,
     transactionId: TransactionGraph['root']['id'],
     role: TransactionSegment['role'],
     status: TransactionLifecycleStatus,
     evidence?: TransactionSegmentEvent['evidence'],
-    failure?: TransactionSegmentEvent['failure']
+    failure?: TransactionSegmentEvent['failure'],
+    cause: TransactionSegmentEvent['cause'] = status === 'failed' ? 'failure' : 'progress'
   ): Promise<boolean> {
     for (let attempt = 0; attempt < 2; attempt += 1) {
       const graph = await this.repository.get(scope, transactionId)
@@ -925,7 +1076,7 @@ export class RheaSwapTransactionMonitor {
         event: Object.freeze({
           id: parseTransactionEventId(`event:rhea-swap:${crypto.randomUUID()}`),
           status,
-          cause: status === 'failed' ? 'failure' : 'progress',
+          cause,
           observedAt,
           ...(evidence === undefined ? {} : { evidence }),
           ...(failure === undefined ? {} : { failure })

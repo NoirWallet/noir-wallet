@@ -23,7 +23,7 @@ import type {
   NearIntentsViewer
 } from '@/services/clients/near-intents/types'
 import { backgroundSwapTokenCatalog } from '@/services/swap/background/token-catalog'
-import { confidentialQuoteAppFeeBps } from '@/core/services/confidential-funding'
+import { confidentialQuoteAppFeeBps } from '@/core/transactions/confidential-funding'
 import {
   isEvmNativeQuoteAddress,
   resolveRheaSwapCanonicalAssetId

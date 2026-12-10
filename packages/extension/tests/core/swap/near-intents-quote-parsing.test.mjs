@@ -6,10 +6,7 @@ import { ONE_CLICK_TOKEN_CATALOG_URL } from '../../../src/services/clients/near-
 import { BackgroundSwapTokenCatalog } from '../../../src/services/swap/background/token-catalog.ts'
 import { evaluateNearIntentsStatusQuoteBinding } from '@/services/clients/near-intents/status-binding'
 import { parseSwapTokenCatalogResponse } from '@/services/clients/near-intents/token'
-import {
-  fetchQuote,
-  parseQuoteSuccessResponse
-} from '../../../src/services/clients/near-intents/quote.ts'
+import { fetchQuote, parseQuoteSuccessResponse } from '../../../src/services/clients/near-intents/quote.ts'
 import { parseSwapStatusResponse } from '../../../src/services/clients/near-intents/status.ts'
 import { parseCoinGeckoIconCatalogResponse } from '../../../src/services/swap/catalog/icons.ts'
 
@@ -223,21 +220,16 @@ function response(overrides = {}) {
 
 test.describe('Near Intents quote response parsing', () => {
   test('keeps only the bounded fields used for review and signing', () => {
-    expect(parseQuoteSuccessResponse(response())).toEqual({
-      quoteStatus: 'success',
-      quoteSuccessResult: {
-        quote: {
-          amountIn: '1000',
-          amountOut: '900',
-          minAmountOut: '895',
-          amountInFormatted: '0.000000000000001',
-          amountOutFormatted: '0.000009',
-          amountInUsd: '0.01',
-          amountOutUsd: '0.009',
-          depositAddress: '0x2222222222222222222222222222222222222222',
-          deadline: '2026-08-11T01:00:00.000Z'
-        }
-      }
+    expect(parseQuoteSuccessResponse(response()).quoteSuccessResult.quote).toEqual({
+      amountIn: '1000',
+      amountOut: '900',
+      minAmountOut: '895',
+      amountInFormatted: '0.000000000000001',
+      amountOutFormatted: '0.000009',
+      amountInUsd: '0.01',
+      amountOutUsd: '0.009',
+      depositAddress: '0x2222222222222222222222222222222222222222',
+      deadline: '2026-08-11T01:00:00.000Z'
     })
   })
 

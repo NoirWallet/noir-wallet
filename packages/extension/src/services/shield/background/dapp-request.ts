@@ -1,4 +1,4 @@
-import { connectionAuthorizesAccountForWalletStatus, dappManager } from '@/core/dapp/dapp-manager'
+import { dappManager } from '@/core/dapp/dapp-manager'
 import { isShieldUnlockRetryError } from '@/core/dapp/shield-provider'
 import { DEFAULT_NETWORK } from '@/lib/runtime-network'
 import { rehydrateWalletStore, useWalletStore } from '@/store/wallet-store'
@@ -52,14 +52,11 @@ export async function handleShieldDappChainRequest(input: {
       origin: input.origin,
       scope: await readShieldScope(),
       readScope: readShieldScope,
-      walletConnected: async (origin, scope) => {
-        const connection = await dappManager.getConnection(origin)
-        if (!connection) return false
-        return connectionAuthorizesAccountForWalletStatus(connection, {
+      readAuthorizationRevision: (origin, scope) =>
+        dappManager.getWalletAccountAuthorizationRevision(origin, {
           walletId: scope.keyDomainId,
           accountId: scope.accountId
-        })
-      },
+        }),
       requestApproval: async (action, summary) => {
         const decision = await input.requestExternalApproval(input.origin, action, summary)
         return decision.approved

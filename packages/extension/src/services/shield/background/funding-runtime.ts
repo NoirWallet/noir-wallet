@@ -1,4 +1,5 @@
 import type { EvmNetworkConfig } from '@/config/networks'
+import { dappManager } from '@/core/dapp/dapp-manager'
 import type { ChainEndpointSettings } from '@/core/chains/chain-endpoint-settings'
 import type { AssetDefinitionInput } from '@/core/chains/registry'
 import type { NearIntentsToken } from '@/services/clients/near-intents/types'
@@ -50,6 +51,11 @@ export function createBackgroundShieldFundingRuntime(deps: {
     },
     deps.store,
     {
+      readShieldAuthorizationRevision: (origin, scope) =>
+        dappManager.getWalletAccountAuthorizationRevision(origin, {
+          walletId: scope.keyDomainId,
+          accountId: scope.accountId
+        }),
       broadcastZcashShieldDeposit: input =>
         broadcastShieldZcashDeposit({ ...input, wallet: deps.runtime.wallet }),
       getNativeZecActiveAccount: () => {

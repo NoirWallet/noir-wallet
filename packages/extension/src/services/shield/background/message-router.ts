@@ -1,5 +1,5 @@
-import type { CreateExternalShieldDepositInput } from '@/core/services/confidential-funding'
-import { ExternalShieldDepositError } from '@/core/services/confidential-funding/confidential-external-deposit'
+import type { CreateExternalShieldDepositInput } from '@/core/transactions/confidential-funding'
+import { ExternalShieldDepositError } from '@/core/transactions/confidential-funding/confidential-external-deposit'
 import { developmentErrorArgs } from '@/lib/logger'
 import { getOwnExtensionSenderContext } from '@/lib/runtime-message-security'
 import type { AccountContextPorts } from '@/ports/runtime/account-context'

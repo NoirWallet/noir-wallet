@@ -3,7 +3,7 @@ import { ZEC_DECIMALS } from '@/config/wallet'
 import { getZcashChainId } from '@/core/chains/registry'
 import type { PortfolioAssetView, PortfolioChainView, PortfolioReadModel } from '@/core/portfolio'
 import { findAssetPrice, type AssetPriceReadModel } from '@/core/prices'
-import { getConfidentialAvailableForAsset } from '@/core/services/confidential-funding'
+import { getNearConfidentialAvailableForAsset } from '../providers/near-confidential/balances'
 import { getShieldableTransparentBalance } from '@/core/zcash/shielding'
 import { isZcashHardwareKeySource } from '@/core/wallet/hardware-wallet-data'
 import { getFundingBalance } from '@/core/wallet/funding-balance'
@@ -705,7 +705,7 @@ function transferRows(
   const nearZec = options.find(item => item.asset.asset.id === zcashId)
   const nearRaw =
     nearZec && shieldBalances
-      ? (getConfidentialAvailableForAsset(shieldBalances, nearZec.managed.protocolAssetId) ?? '0')
+      ? (getNearConfidentialAvailableForAsset(shieldBalances, nearZec.managed.protocolAssetId) ?? '0')
       : null
   return [
     ...mapped,

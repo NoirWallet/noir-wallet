@@ -2,7 +2,7 @@ import type {
   ConfidentialQuote,
   ConfidentialSignedPayload,
   ConfidentialWithdrawRequest
-} from '@/core/services/confidential-funding'
+} from '@/core/transactions/confidential-funding'
 import type {
   ConfidentialFundingNetworkConfig,
   IntentsAppFee,

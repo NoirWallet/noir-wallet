@@ -1,7 +1,7 @@
 import {
   CONFIDENTIAL_SESSION_REQUIRED_ERROR,
   type ExternalShieldDepositScope
-} from '@/core/services/confidential-funding'
+} from '@/core/transactions/confidential-funding'
 import { ConfidentialFundingApiError } from '@/services/clients/near-intents/private/client'
 import type { ConfidentialFundingCoordinator } from '@/services/shield/providers/near-confidential/background/coordinator'
 

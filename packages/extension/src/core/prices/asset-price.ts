@@ -13,7 +13,6 @@ export const ASSET_MARKET_CHANGE_SOURCES = Object.freeze({
   dexScreener: 'dex-screener',
   defiLlama: 'defi-llama'
 } as const)
-export const ASSET_MARKET_CHANGE_SOURCE = ASSET_MARKET_CHANGE_SOURCES.dexScreener
 export const ASSET_PRICE_FRESH_MS = 5 * 60 * 1000
 export const ASSET_PRICE_EXPIRES_MS = 30 * 60 * 1000
 export const ASSET_MARKET_CHANGE_FRESH_MS = 30 * 60 * 1000

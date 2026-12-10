@@ -1,5 +1,5 @@
 import { parseNearAccountId } from '@/core/chains/near/identifiers'
-import type { ConfidentialQuote } from '@/core/services/confidential-funding'
+import type { ConfidentialQuote } from '@/core/transactions/confidential-funding'
 import type { IntentsAppFee } from '../types'
 import {
   NOIR_PUBLIC_CONFIDENTIAL_TRANSFER_APP_FEES,
@@ -12,7 +12,7 @@ import { isNoirPublicConfidentialTransferReferral } from '../validate'
 import {
   assertConfidentialQuoteBinding,
   assertFlexibleExternalDepositQuoteBinding
-} from '@/core/services/confidential-funding'
+} from '@/core/transactions/confidential-funding'
 import { isNonZeroEvmAddress } from '../address'
 import {
   isNearChainConfidentialProtocolAsset,

@@ -1,9 +1,10 @@
+import '../services/install-extension-test-globals.mjs'
 import assert from 'node:assert/strict'
 import { it } from 'node:test'
 import { secp256k1 } from '@noble/curves/secp256k1'
 import { encodeFunctionData, keccak256, parseAbi, parseTransaction } from 'viem'
 import { privateKeyToAccount } from 'viem/accounts'
-import { BackgroundEvmTransferController } from '../../../src/background/evm-transfer-controller.ts'
+import { BackgroundEvmTransferController } from '../../../src/background/transactions/transfer/evm-transfer-controller.ts'
 import {
   createAssetRegistry,
   createEvmBitcoinChainRegistry,

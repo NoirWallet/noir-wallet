@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import { expect } from '@playwright/test'
 
-import { BackgroundEvmDAppHandler } from '../../../src/background/evm-dapp-handler.ts'
+import { BackgroundEvmDAppHandler } from '../../../src/background/dapp/evm-dapp-handler.ts'
 import { BUILTIN_EVM_NETWORKS, EVM_NETWORKS } from '../../../src/config/networks.ts'
 import { EvmRpcError } from '../../../src/infrastructure/chains/evm/evm-rpc-client.ts'
 import { EvmTransactionError } from '../../../src/infrastructure/chains/evm/evm-transaction-builder.ts'

@@ -5,7 +5,7 @@ import {
 import { readEnabledChainFeatureFlags } from '@/config/enabled-chain-feature-flags'
 import { NEAR_CHAIN_FEATURE_FLAG } from '@/config/multichain-feature-flags'
 import { DedupPromise } from '@/lib/async-utils'
-import { getAssetProtocolSourceMappings } from '@/core/prices/asset-market-mappings'
+import { getIntentsProtocolAssetMappings } from '@/config/intents-asset-ids'
 import type { ChainEndpointSettings } from '@/core/chains/chain-endpoint-settings'
 import type { EvmNetworkConfig } from '@/config/networks'
 import { DEFAULT_NETWORK } from '@/lib/runtime-network'
@@ -331,7 +331,9 @@ export function createBackgroundConfidentialFundingCoordinator(
   nativeZecFunding?: Required<
     Pick<
       ConfidentialFundingCoordinatorOptions,
-      'getNativeZecActiveAccount' | 'broadcastZcashShieldDeposit'
+      | 'getNativeZecActiveAccount'
+      | 'broadcastZcashShieldDeposit'
+      | 'readShieldAuthorizationRevision'
     >
   >,
   runtime?: SwapShieldRuntime
@@ -400,7 +402,7 @@ export function createBackgroundConfidentialFundingCoordinator(
   const near = resolveNearRuntimeNetworkConfig(DEFAULT_NETWORK, endpointSettings)
   const mappings = new Map(
     [
-      ...getAssetProtocolSourceMappings(DEFAULT_NETWORK, assets),
+      ...getIntentsProtocolAssetMappings(DEFAULT_NETWORK, assets),
       ...confidentialEvmAssets.map(asset => ({
         assetId: asset.assetId,
         protocolAssetId: asset.protocolAssetId

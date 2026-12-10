@@ -1,4 +1,4 @@
-import { fingerprintDirectConfidentialApproval } from '@/core/services/confidential-funding/confidential-funding-model'
+import { fingerprintDirectConfidentialApproval } from '@/core/transactions/confidential-funding/confidential-funding-model'
 import type { ShieldProviderAdapter, ZcashShieldExecutionRequest } from '../../definition'
 import type { ShieldIntent, ShieldReview, ShieldScope, ShieldSubmitResult } from '../../types'
 

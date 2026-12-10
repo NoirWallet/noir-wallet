@@ -9,7 +9,7 @@ import {
 import {
   EvmDAppNetworkSwitchCoordinator,
   handleEvmDAppNetworkSwitch
-} from '../../../src/background/evm-dapp-network-switch.ts'
+} from '../../../src/background/dapp/evm-dapp-network-switch.ts'
 
 const bscRequest = { chainId: '0x38', numericChainId: 56 }
 

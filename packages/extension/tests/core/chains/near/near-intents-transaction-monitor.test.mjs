@@ -168,6 +168,11 @@ test.describe('Near Intents Transaction V2 monitor', () => {
         repository,
         now: () => 400 + sequence,
         createId: () => `exact-${sequence++}`,
+        observeDestination: async () => ({
+          status: 'final',
+          confirmations: 10,
+          requiredConfirmations: 10
+        }),
         fetchStatus: async (_depositAddress, binding) => {
           expect(binding.userAction).toBe('transfer')
           return {
@@ -195,7 +200,7 @@ test.describe('Near Intents Transaction V2 monitor', () => {
 
   test('persists relay success and waits for destination Zcash finality', async () => {
     const repository = new MemoryRepository(protocolGraph())
-    let confirmations = 3
+    let confirmations = null
     let eventSequence = 0
     const monitor = new NearIntentsTransactionMonitor({
       repository,
@@ -208,14 +213,27 @@ test.describe('Near Intents Transaction V2 monitor', () => {
         originTransactionHashes: ['0xorigin'],
         destinationTransactionHashes: ['zcash-destination']
       }),
-      observeDestination: async () => ({
-        status: confirmations >= 10 ? 'final' : 'confirming',
-        confirmations,
-        requiredConfirmations: 10
-      })
+      observeDestination: async () =>
+        confirmations === null
+          ? null
+          : {
+              status: confirmations >= 10 ? 'final' : 'confirming',
+              confirmations,
+              requiredConfirmations: 10
+            }
     })
 
-    expect(await monitor.poll([scope])).toMatchObject({ checked: 1, applied: 1, errors: 0 })
+    expect(await monitor.poll([scope])).toMatchObject({
+      checked: 1,
+      applied: 1,
+      pending: 1,
+      errors: 0
+    })
+    expect(repository.graph.segments.find(segment => segment.role === 'destination').status).toBe(
+      'created'
+    )
+    confirmations = 3
+    expect(await monitor.poll([scope])).toMatchObject({ applied: 1, pending: 1 })
     expect(repository.graph.root.status).toBe('confirming')
     expect(repository.graph.segments.find(segment => segment.role === 'relay').status).toBe('final')
     expect(repository.graph.segments.find(segment => segment.role === 'destination')).toMatchObject(
@@ -230,7 +248,7 @@ test.describe('Near Intents Transaction V2 monitor', () => {
     )
 
     confirmations = 10
-    await monitor.poll([scope])
+    expect(await monitor.poll([scope])).toMatchObject({ applied: 1, pending: 0 })
     expect(repository.graph.segments.find(segment => segment.role === 'destination').status).toBe(
       'final'
     )

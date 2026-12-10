@@ -4,7 +4,7 @@ import {
   getNearNetworkConfig,
   getRetiredEvmNetworkIdentities
 } from '@/config/networks'
-import { getEvmNativeProtocolAssetId } from '@/config/asset-market-assets'
+import { getEvmNativeProtocolAssetId } from '@/config/intents-asset-ids'
 import {
   createAssetId,
   createAssetRegistry,
@@ -13,7 +13,7 @@ import {
   parseAssetId,
   parseChainId
 } from '@/core/chains/registry'
-import { getAssetProtocolSourceMappings } from '@/core/prices/asset-market-mappings'
+import { getIntentsProtocolAssetMappings } from '@/config/intents-asset-ids'
 import type { AssetId } from '@/core/chains/domain'
 import type { Network } from '@/types'
 
@@ -30,7 +30,7 @@ const byProtocolId = new Map(
     return [
       network,
       new Map([
-        ...getAssetProtocolSourceMappings(network, assets).map(
+        ...getIntentsProtocolAssetMappings(network, assets).map(
           mapping => [mapping.protocolAssetId, mapping.assetId] as const
         ),
         ...(network === 'mainnet'

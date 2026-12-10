@@ -1,7 +1,7 @@
 import { parseZcashAddress } from '@/core/address-book/address-book'
 import { getZcashChainId } from '@/core/chains/registry'
 import type { ShieldProvider } from '@/popup/services/asset-domains'
-import type { ConfidentialFundingReview } from '@/core/services/confidential-funding'
+import type { ConfidentialFundingReview } from '@/core/transactions/confidential-funding'
 import type { PrepareConfidentialFundingRequest } from './confidential-funding-client'
 import { buildExternalShieldWithdrawRequest, buildShieldTransferRequest } from './transfer'
 

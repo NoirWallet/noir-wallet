@@ -3,12 +3,12 @@ import { expect } from '@playwright/test'
 import {
   getUserAssetDexPoolDiscoveryPolicy,
   listUserAssetDexPoolDiscoveryPolicies
-} from '../../../src/config/user-asset-market-policy.ts'
+} from '../../../src/services/market/user-asset-market-policy.ts'
 import { DEX_SCREENER_TOKEN_PAIRS_URL } from '../../../src/services/market/dex-screener.ts'
 import {
   DexScreenerPoolDiscoveryService,
   parseDiscoveredDexPoolMapping
-} from '../../../src/store/price/dex-screener-pool-discovery-service.ts'
+} from '../../../src/services/market/dex-screener-pool-discovery-service.ts'
 import { parseUserAssetDexPoolCacheSnapshot } from '../../../src/store/price/chrome-user-asset-pool-cache.ts'
 
 const NOW = Date.parse('2026-08-15T02:00:00.000Z')

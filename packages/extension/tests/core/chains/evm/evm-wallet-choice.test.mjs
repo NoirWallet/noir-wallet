@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { handleEvmWalletChoiceMessage } from '../../../../src/background/evm-wallet-choice.ts'
+import { handleEvmWalletChoiceMessage } from '../../../../src/background/dapp/evm-wallet-choice.ts'
 
 function event() {
   const listeners = new Set()

@@ -23,7 +23,7 @@ import {
   ChromeUserEvmAssetCatalogRepository,
   getUserEvmAssetCatalogStorageKey
 } from '../../../../src/infrastructure/chains/evm/chrome-user-evm-asset-catalog.ts'
-import { createBackgroundUserEvmAssetRuntime } from '../../../../src/background/user-evm-assets.ts'
+import { createBackgroundUserEvmAssetRuntime } from '../../../../src/background/wallet/user-evm-assets.ts'
 
 const customNetwork = parseCustomEvmNetwork({
   chainId: 'eip155:31337',

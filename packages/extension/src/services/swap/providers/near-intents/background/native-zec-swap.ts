@@ -31,7 +31,7 @@ import { backgroundSwapTokenCatalog } from '@/services/swap/background/token-cat
 import {
   assertConfidentialQuoteBinding,
   type ConfidentialQuote
-} from '@/core/services/confidential-funding'
+} from '@/core/transactions/confidential-funding'
 import {
   createOneClickOrder,
   parseNearIntentsDepositMemo

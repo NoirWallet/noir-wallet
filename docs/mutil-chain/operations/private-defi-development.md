@@ -1,6 +1,6 @@
 # Confidential DeFi Development and Troubleshooting
 
-This guide covers local setup, data sources, recovery, and diagnosis for Global PEA, NEAR Confidential Shield, Confidential Send/Swap, and dApp Confidential transfers. Mnemonic and imported EVM keys share the EVM Shield account. An imported NEAR key at account index 0 and a Ledger with NEAR capability sign in with that NEAR address using NEP-413, stored separately from the EVM erc191 session. EVM-only Ledger and Keystone accounts still sign the EVM personal message. Hardware accounts still have no Global PEA. Account capabilities are defined in `packages/extension/src/core/chains/evm/execution-capability.ts`; funding boundaries are enforced in `packages/extension/src/core/services/confidential-funding/`.
+This guide covers local setup, data sources, recovery, and diagnosis for Global PEA, NEAR Confidential Shield, Confidential Send/Swap, and dApp Confidential transfers. Mnemonic and imported EVM keys share the EVM Shield account. An imported NEAR key at account index 0 and a Ledger with NEAR capability sign in with that NEAR address using NEP-413, stored separately from the EVM erc191 session. EVM-only Ledger and Keystone accounts still sign the EVM personal message. Hardware accounts still have no Global PEA. Account capabilities are defined in `packages/extension/src/core/chains/evm/execution-capability.ts`; funding boundaries are enforced in `packages/extension/src/core/transactions/confidential-funding/`.
 
 ## 1. Account and Balance Model
 
@@ -49,7 +49,7 @@ These rules apply only to wallet same-chain Send. Swap, cross-chain Send, accoun
 
 ### dApp Confidential Asset Transfer
 
-In Private/Confidential mode, native-asset sends, ERC-20 `transfer`, and supported PEA `transferFrom` calls use the RHEA/Intents Confidential route. An unknown token cannot fall back to a direct PEA transfer. An ordinary contract call may execute directly from the PEA, but its approval must identify it as a direct contract interaction. Routing lives in `src/background/evm-dapp-private-transfer.ts`, `evm-transfer-router.ts`, and `evm-dapp-handler.ts`; approval is rendered in `src/popup/pages/dapp/Approval.tsx`.
+In Private/Confidential mode, native-asset sends, ERC-20 `transfer`, and supported PEA `transferFrom` calls use the RHEA/Intents Confidential route. An unknown token cannot fall back to a direct PEA transfer. An ordinary contract call may execute directly from the PEA, but its approval must identify it as a direct contract interaction. Routing lives in `src/background/dapp/evm-dapp-private-transfer.ts`, `evm-transfer-router.ts`, and `evm-dapp-handler.ts`; approval is rendered in `src/popup/pages/dapp/Approval.tsx`.
 
 ## 3. Services and Authoritative State
 
@@ -91,7 +91,7 @@ Confidential Funding creates a coordinator only on Mainnet; Testnet returns unav
 
 ## 5. State, Storage, and Recovery
 
-Legacy batch plans in `src/core/services/confidential-funding/confidential-funding-model.ts` follow these stages. Independent deposits finish after deposit confirmation; independent withdrawals skip the deposit stages:
+Legacy batch plans in `src/core/transactions/confidential-funding/confidential-funding-model.ts` follow these stages. Independent deposits finish after deposit confirmation; independent withdrawals skip the deposit stages:
 
 ```text
 prepared -> authorized -> deposit-signed -> deposit-confirming

@@ -4,7 +4,7 @@ import { expect } from '@playwright/test'
 import {
   BITCOIN_ACCOUNT_PREFERENCES_STORAGE_KEY,
   BitcoinAccountPreferencesRepository
-} from '../../../../src/background/bitcoin-account-preferences.ts'
+} from '../../../../src/background/wallet/bitcoin-account-preferences.ts'
 
 const scope = Object.freeze({
   network: 'mainnet',

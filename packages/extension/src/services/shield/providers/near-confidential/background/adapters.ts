@@ -51,6 +51,7 @@ export interface ConfidentialDepositConfirmInput {
   readonly preparedTransfer: unknown
   readonly sourceDomain?: 'public' | 'private'
   readonly expiresAt?: number
+  readonly verifyAuthorization?: () => Promise<void>
 }
 
 export interface ConfidentialDepositCancelInput {
@@ -405,11 +406,13 @@ export class NearConfidentialDepositAdapter implements ConfidentialDepositAdapte
     if (!signerId || prepared.signerId !== signerId) {
       throw new Error('NEAR Shield deposit signer does not match the account')
     }
+    if (input.verifyAuthorization) await input.verifyAuthorization()
     const signed = await this.signing.confirm({
       identity: input.identity,
       commandId: input.commandId,
       prepared
     })
+    if (input.verifyAuthorization) await input.verifyAuthorization()
     return Object.freeze({
       prepared,
       rawTransaction: signed.rawTransaction,

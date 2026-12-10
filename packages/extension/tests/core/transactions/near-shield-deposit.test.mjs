@@ -1,10 +1,11 @@
 import '../services/install-build-defines.ts'
 import { test } from 'node:test'
 import { expect } from '@playwright/test'
-import { ConfidentialFundingApi } from '../../../src/services/clients/near-intents/private/client.ts'
-import { ConfidentialFundingApiError } from '../../../src/services/clients/near-intents/private/client.ts'
+import {
+  ConfidentialFundingApi,
+  ConfidentialFundingApiError
+} from '../../../src/services/clients/near-intents/private/client.ts'
 import { ConfidentialFundingCoordinator } from '../../../src/services/shield/providers/near-confidential/background/coordinator.ts'
-import { loadActiveNearTransferContext } from '../../../src/background/near-transfer.ts'
 import {
   createNearShieldDeposit,
   createNearShieldDepositSigning
@@ -16,13 +17,9 @@ import {
   getBundledInitialProductAssetDefinitions
 } from '../../../src/core/chains/registry/index.ts'
 import { getEvmNetworkConfig, getEvmNetworkConfigs } from '../../../src/config/networks.ts'
-import { confidentialPrivateTokenId } from '../../../src/core/services/confidential-funding/confidential-funding-portfolio.ts'
+import { confidentialPrivateTokenId } from '../../../src/services/clients/near-intents/confidential/token-id.ts'
 import { InMemoryTransactionRepository } from '../../../src/infrastructure/persistence/repositories/in-memory-transaction-repository.ts'
 
-const apiConfig = {
-  oneClickApiUrl: 'https://example.test/1click',
-  rheaSwapApiUrl: 'https://example.test'
-}
 const checksummedRecipient = '0x52908400098527886E0F7030069857D2E4169EE7'
 const lowercaseRecipient = checksummedRecipient.toLowerCase()
 const nearAccount = 'a'.repeat(64)
@@ -67,7 +64,7 @@ test('NEAR Shield quotes lowercase a confidential EVM recipient and omit order c
     return new Response(JSON.stringify(quoteBody(request)), { status: 200 })
   }
   try {
-    const api = new ConfidentialFundingApi(apiConfig, 'https://near.example.test', 'test-token')
+    const api = new ConfidentialFundingApi('https://near.example.test', 'test-token')
     await api.quote({
       referral: 'noir_receive',
       originAsset: 'nep141:wrap.near',
@@ -168,7 +165,7 @@ test('a NEAR Shield quote with a memo is rejected before use', async () => {
     )
   }
   try {
-    const api = new ConfidentialFundingApi(apiConfig, 'https://near.example.test', 'test-token')
+    const api = new ConfidentialFundingApi('https://near.example.test', 'test-token')
     await expect(
       api.quote({
         referral: 'noir_receive',
@@ -1463,17 +1460,17 @@ test('Shield login keeps a NEAR principal off the legacy EVM session', async () 
 
 test('Ledger NEAR deposits use the public account and reject private execution', async () => {
   const previousChrome = globalThis.chrome
+  const previousLocation = globalThis.location
+  const storage = { get: async () => ({}) }
+  globalThis.location = { href: 'chrome-extension://wallet/background.js' }
   // Account-identifier resolution reads the access-key catalog.
   globalThis.chrome = {
-    storage: {
-      local: {
-        async get() {
-          return {}
-        }
-      }
-    }
+    runtime: { id: 'wallet', getURL: path => `chrome-extension://wallet${path}` },
+    storage: { local: storage, session: storage, onChanged: { addListener() {} } }
   }
   try {
+    const { loadActiveNearTransferContext } =
+      await import('../../../src/background/transactions/transfer/near-transfer.ts')
     const ledgerSource = {
       kind: 'hardware',
       vendor: 'ledger',
@@ -1645,6 +1642,8 @@ test('Ledger NEAR deposits use the public account and reject private execution',
   } finally {
     if (previousChrome === undefined) delete globalThis.chrome
     else globalThis.chrome = previousChrome
+    if (previousLocation === undefined) delete globalThis.location
+    else globalThis.location = previousLocation
   }
 })
 

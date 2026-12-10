@@ -4,7 +4,7 @@ import type { ConfidentialFundingCoordinator } from '../providers/near-confident
 import { ShieldProviderError } from '@/core/dapp/shield-provider'
 import { SHIELD_PROVIDERS } from '@/services/shield/registry'
 import type { ShieldService } from '@/services/shield/background/shield-service'
-import type { ShieldDappOperationReport } from '@/core/services/confidential-funding/shield-dapp-projection'
+import type { ShieldDappOperationReport } from '@/core/dapp/shield-dapp-projection'
 
 const NEAR_CONFIDENTIAL_LAYER = 'near-confidential'
 const CATALOG_KEYS = new Set([
@@ -293,6 +293,11 @@ async function readAuthorizedShieldScope(input: {
 }
 
 type ShieldSite = Readonly<{ origin: string; scope: ShieldScope }>
+type AuthorizedShieldSite = ShieldSite & Readonly<{ authorizationRevision: number }>
+type ReadShieldAuthorizationRevision = (
+  origin: string,
+  scope: ShieldScope
+) => Promise<number | null>
 
 async function readCurrentShieldSite(input: {
   readonly origin?: string
@@ -314,16 +319,17 @@ async function requireConnectedShieldSite(input: {
   readonly origin?: string
   readonly scope: ShieldScope
   readonly readScope?: () => Promise<ShieldScope | null>
-  readonly walletConnected?: (origin: string, scope: ShieldScope) => Promise<boolean>
-}): Promise<ShieldSite> {
+  readonly readAuthorizationRevision?: ReadShieldAuthorizationRevision
+}): Promise<AuthorizedShieldSite> {
   const site = await readCurrentShieldSite(input)
-  if (!input.walletConnected) {
+  if (!input.readAuthorizationRevision) {
     throw new ShieldProviderError(4900, 'Shield authorization is unavailable.')
   }
-  if (!(await input.walletConnected(site.origin, site.scope))) {
+  const authorizationRevision = await input.readAuthorizationRevision(site.origin, site.scope)
+  if (authorizationRevision === null) {
     throw new ShieldProviderError(4100, 'This site is not authorized for the active account.')
   }
-  return site
+  return { ...site, authorizationRevision }
 }
 
 export async function handleShieldDAppRequest(input: {
@@ -334,7 +340,7 @@ export async function handleShieldDAppRequest(input: {
   readonly origin?: string
   readonly scope: ShieldScope | null
   readonly readScope?: () => Promise<ShieldScope | null>
-  readonly walletConnected?: (origin: string, scope: ShieldScope) => Promise<boolean>
+  readonly readAuthorizationRevision?: ReadShieldAuthorizationRevision
   readonly requestApproval?: (
     action: ShieldApprovalAction,
     summary: Readonly<Record<string, string>>
@@ -370,7 +376,7 @@ export async function handleShieldDAppRequest(input: {
     origin: input.origin,
     scope: input.scope,
     readScope: input.readScope,
-    walletConnected: input.walletConnected
+    readAuthorizationRevision: input.readAuthorizationRevision
   }
   if (input.method === 'shield_getQuote') {
     const { scope } = await requireConnectedShieldSite(site)
@@ -429,19 +435,21 @@ export async function handleShieldDAppRequest(input: {
       : Object.freeze({ layer: NEAR_CONFIDENTIAL_LAYER, tokens: catalog.tokens })
   }
   if (input.method === 'shield_getTransactionStatus') {
-    const { scope } = await requireConnectedShieldSite(site)
-    return coordinator.readShieldDappStatus({
-      scope,
+    const owner = await requireConnectedShieldSite(site)
+    const report = await coordinator.readShieldDappStatus({
+      ...owner,
       operationId: readShieldOperationId(input.params)
     })
+    const current = await requireConnectedShieldSite(site)
+    assertSameShieldAuthorization(owner, current)
+    return report
   }
   if (input.method === 'shield_receive' || input.method === 'shield_transfer') {
-    const { origin, scope } = await requireConnectedShieldSite(site)
+    const owner = await requireConnectedShieldSite(site)
     const request = {
       params: input.params,
       coordinator: coordinator,
-      origin,
-      scope,
+      ...owner,
       requestApproval: input.requestApproval,
       verifySite: () => requireConnectedShieldSite(site)
     }
@@ -486,16 +494,27 @@ function shieldApprovalSummary(prepared: object): Readonly<Record<string, string
   return Object.freeze(summary)
 }
 
-interface ShieldOperationRequest {
+interface ShieldOperationRequest extends AuthorizedShieldSite {
   readonly params: unknown
   readonly coordinator: ConfidentialFundingCoordinator
-  readonly origin: string
-  readonly scope: ShieldScope
   readonly requestApproval?: (
     action: ShieldApprovalAction,
     summary: Readonly<Record<string, string>>
   ) => Promise<boolean>
-  readonly verifySite: () => Promise<ShieldSite>
+  readonly verifySite: () => Promise<AuthorizedShieldSite>
+}
+
+function assertSameShieldAuthorization(owner: AuthorizedShieldSite, current: AuthorizedShieldSite) {
+  if (
+    !sameShieldScope(current.scope, owner.scope) ||
+    current.origin !== owner.origin ||
+    current.authorizationRevision !== owner.authorizationRevision
+  ) {
+    throw new ShieldProviderError(
+      4100,
+      'This site authorization changed. Review the request again.'
+    )
+  }
 }
 
 async function confirmApprovedShieldPlan(
@@ -504,19 +523,11 @@ async function confirmApprovedShieldPlan(
   rejectPrepared: () => Promise<void>
 ): Promise<ShieldDappOperationReport> {
   const coordinator = input.coordinator
-  let current: ShieldSite
   try {
-    current = await input.verifySite()
+    assertSameShieldAuthorization(input, await input.verifySite())
   } catch (error) {
     await rejectPrepared()
     throw error
-  }
-  if (!sameShieldScope(current.scope, input.scope)) {
-    await rejectPrepared()
-    throw new ShieldProviderError(
-      4100,
-      'This site authorization changed. Review the request again.'
-    )
   }
   const plan = await coordinator.confirm(prepared.planId, prepared.payloadFingerprint)
   return coordinator.reportStoredShieldDappPlan(plan)
@@ -540,15 +551,11 @@ async function approveExternalShieldReceive(
     throw new ShieldProviderError(4001, 'The Shield receive was rejected.')
   }
   const current = await input.verifySite()
-  if (!sameShieldScope(current.scope, input.scope)) {
-    throw new ShieldProviderError(
-      4100,
-      'This site authorization changed. Review the request again.'
-    )
-  }
+  assertSameShieldAuthorization(input, current)
   return coordinator.submitShieldDappZcashReceive({
-    scope: current.scope,
-    operationId: prepared.planId
+    ...current,
+    operationId: prepared.planId,
+    verifySite: async () => assertSameShieldAuthorization(input, await input.verifySite())
   })
 }
 
@@ -565,6 +572,7 @@ async function receiveShield(input: ShieldOperationRequest): Promise<ShieldDappO
   }
   const prepared = await coordinator.prepareShieldDappReceive({
     origin: input.origin,
+    authorizationRevision: input.authorizationRevision,
     scope: input.scope,
     amount: readQuoteAmount(record.amount),
     source: readTokenRef(record.source, 'Shield source')
@@ -580,6 +588,8 @@ async function receiveShield(input: ShieldOperationRequest): Promise<ShieldDappO
   ) {
     return coordinator.readShieldDappStatus({
       scope: input.scope,
+      origin: input.origin,
+      authorizationRevision: input.authorizationRevision,
       operationId: prepared.planId
     })
   }
@@ -620,6 +630,7 @@ async function transferShield(input: ShieldOperationRequest): Promise<ShieldDapp
   }
   const prepared = await coordinator.prepareShieldDappTransfer({
     origin: input.origin,
+    authorizationRevision: input.authorizationRevision,
     scope: input.scope,
     amount: readQuoteAmount(record.amount),
     token: readTokenRef(record.token, 'Shield token'),

@@ -5,7 +5,7 @@ import type {
   ConfidentialFundingContext,
   ConfidentialSession
 } from './types'
-import type { ConfidentialSignedPayload } from '@/core/services/confidential-funding'
+import type { ConfidentialSignedPayload } from '@/core/transactions/confidential-funding'
 
 function base64Encode(value: Uint8Array): string {
   let binary = ''

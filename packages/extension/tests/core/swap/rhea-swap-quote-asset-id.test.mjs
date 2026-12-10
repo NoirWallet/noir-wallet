@@ -7,10 +7,10 @@ import {
 import { serializeQuoteRequest } from '../../../src/services/clients/near-intents/private/viewer.ts'
 import {
   parseRheaSwapQuoteRequest,
+  parseRheaSwapToken,
   toRheaSwapToken,
   toRheaSwapProtocolRequest
-} from '../../../src/services/swap/providers/rhea/model.ts'
-import { parseRheaSwapToken } from '../../../src/services/swap/providers/rhea/runtime.ts'
+} from '../../../src/services/swap/providers/rhea/index.ts'
 import {
   filterSelectableSwapDestinationTokens,
   filterSwapDestinationTokens

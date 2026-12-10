@@ -10,8 +10,8 @@ import { serializeConfidentialFundingPlan } from '../../../src/services/shield/p
 import {
   createConfidentialFundingGraph,
   projectConfidentialAppFeeRejection
-} from '../../../src/core/services/confidential-funding/index.ts'
-import { confidentialPrivateTokenId } from '../../../src/core/services/confidential-funding/confidential-funding-portfolio.ts'
+} from '../../../src/core/transactions/confidential-funding/index.ts'
+import { confidentialPrivateTokenId } from '../../../src/services/clients/near-intents/confidential/token-id.ts'
 import { parseTransactionGraph } from '../../../src/core/transactions/domain/index.ts'
 import { InMemoryTransactionRepository } from '../../../src/infrastructure/persistence/repositories/in-memory-transaction-repository.ts'
 import { getActivityFailureLabel } from '../../../src/popup/services/multichain-activity-presentation.ts'

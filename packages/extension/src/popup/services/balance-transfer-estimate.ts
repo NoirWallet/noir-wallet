@@ -9,7 +9,7 @@ import {
   type RheaSwapQuoteMode
 } from '@/services/swap/providers/rhea'
 import { preferWalletEvmQuoteToken, toWalletEvmQuoteToken } from './token-address-discovery'
-import type { ConfidentialFundingPreview } from '@/core/services/confidential-funding'
+import type { ConfidentialFundingPreview } from '@/core/transactions/confidential-funding'
 import { formatBaseUnitDecimalAmount, formatFeeAmount } from '@/lib/number-format'
 import { evmWalletClient, type EvmFeeEstimate } from './evm-wallet-client'
 import { rheaSwapClient } from '../../services/swap/popup/rhea-swap-client'

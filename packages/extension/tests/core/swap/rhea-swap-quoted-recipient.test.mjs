@@ -1,9 +1,6 @@
 import assert from 'node:assert/strict'
 import { it } from 'node:test'
-import {
-  parseRheaSwapQuoteRequest,
-  toRheaSwapProtocolRequest
-} from '../../../src/services/swap/providers/rhea/model.ts'
+import { parseRheaSwapQuoteRequest, toRheaSwapProtocolRequest } from '../../../src/services/swap/providers/rhea/model.ts'
 import {
   MemoryRheaSwapQuoteSessionStore,
   RheaSwapService

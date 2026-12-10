@@ -38,8 +38,8 @@ import {
   type NearAccessKeySigner as NearAccessKeyExecutionSigner
 } from '@/infrastructure/chains/near/access-keys'
 import { NearRpcError } from '@/infrastructure/chains/near/near-rpc-types'
-import { credentialLifecycle } from '@/background/credential-lifecycle'
-import { backgroundZcashWalletRuntime } from '@/background/zcash-wallet-runtime'
+import { credentialLifecycle } from '@/background/wallet/credentials/credential-lifecycle'
+import { backgroundZcashWalletRuntime } from '@/background/wallet/zcash-wallet-runtime'
 import {
   IndexedDbCredentialRepository,
   IndexedDbStorageV2Repository
@@ -74,7 +74,7 @@ import {
 } from '@/lib/runtime-network'
 import { useWalletStore } from '@/store/wallet-store'
 
-import { credentialSession } from '../credential-session'
+import { credentialSession } from '@/background/wallet/credentials/credential-session'
 import { createNearAccessKeyDraftStore } from './near-access-key-drafts'
 import { createNearAccessKeyOpStore } from './near-access-key-ops'
 import {
@@ -86,7 +86,7 @@ import {
   type NearAccessKeyService
 } from './near-access-key-service'
 
-const MESSAGE_TYPES = Object.freeze([
+export const NEAR_ACCESS_KEY_MESSAGE_TYPES = Object.freeze([
   'NEAR_ACCESS_KEYS_LIST',
   'NEAR_ACCESS_KEY_DRAFT_CREATE',
   'NEAR_ACCESS_KEY_DRAFT_DISCARD',
@@ -106,7 +106,7 @@ const MESSAGE_TYPES = Object.freeze([
 let runtimePromise: Promise<NearAccessKeyService> | null = null
 
 export function isNearAccessKeyRuntimeMessage(message: { readonly type?: unknown }): boolean {
-  return typeof message.type === 'string' && MESSAGE_TYPES.includes(message.type)
+  return typeof message.type === 'string' && NEAR_ACCESS_KEY_MESSAGE_TYPES.includes(message.type)
 }
 
 export function handleNearAccessKeyMessage(

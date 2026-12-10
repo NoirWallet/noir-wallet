@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import { expect } from '@playwright/test'
 
-import { mapEvmWalletRuntimeError } from '../../../../src/background/evm-wallet-runtime-error.ts'
+import { mapEvmWalletRuntimeError } from '../../../../src/background/transactions/transfer/evm-wallet-runtime-error.ts'
 import { KeyringError } from '../../../../src/core/keyring/ports/index.ts'
 import {
   EvmRpcError,

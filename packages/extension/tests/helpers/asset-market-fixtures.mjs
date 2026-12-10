@@ -3,11 +3,9 @@ import {
   createInitialProductChainRegistry,
   getBundledInitialProductAssetDefinitions
 } from '../../src/core/chains/registry/index.ts'
-import {
-  getAssetPriceSourceMappings,
-  getAssetProtocolSourceMappings
-} from '../../src/core/prices/asset-market-mappings.ts'
-import { getAssetMarketChangeSourceMappings } from '../../src/core/prices/asset-market-source-mappings.ts'
+import { getIntentsProtocolAssetMappings } from '../../src/config/intents-asset-ids.ts'
+import { getAssetPriceSourceMappings } from '../../src/services/market/asset-price-mappings.ts'
+import { getAssetMarketChangeSourceMappings } from '../../src/services/market/asset-market-source-mappings.ts'
 
 function mappings(network, resolve) {
   const chains = createInitialProductChainRegistry(network)
@@ -17,6 +15,6 @@ function mappings(network, resolve) {
 export const createPriceMappings = (network = 'mainnet') =>
   mappings(network, getAssetPriceSourceMappings)
 export const createProtocolMappings = (network = 'mainnet') =>
-  mappings(network, getAssetProtocolSourceMappings)
+  mappings(network, getIntentsProtocolAssetMappings)
 export const createMarketMappings = (network = 'mainnet') =>
   mappings(network, getAssetMarketChangeSourceMappings)

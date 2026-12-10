@@ -12,6 +12,15 @@ interface StoredAccountScope {
   accountId?: unknown
 }
 
+export type WalletAccountContext = Readonly<Pick<AccountScope, 'walletId' | 'accountId'>>
+
+export function matchesWalletAccount(
+  current: WalletAccountContext | null,
+  target: WalletAccountContext
+): boolean {
+  return current?.walletId === target.walletId && current.accountId === target.accountId
+}
+
 const ZCASH_NETWORKS: readonly Network[] = ['mainnet', 'testnet']
 
 export function buildAccountKey(network: Network, walletId: string, accountId: string): string {

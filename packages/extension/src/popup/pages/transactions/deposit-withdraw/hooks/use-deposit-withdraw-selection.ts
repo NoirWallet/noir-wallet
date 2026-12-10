@@ -24,7 +24,7 @@ import { findAssetPrice } from '@/core/prices'
 import { formatBaseUnitAmount, formatBaseUnitDecimalAmount } from '@/lib/number-format'
 import { formatSymbol, formatWalletNameAtIndex, getAccountDisplayName } from '@/lib/format'
 import { formatTransferPickerBalance } from '../utils/deposit-withdraw-view-model'
-import { getConfidentialAvailableForAsset } from '@/core/services/confidential-funding'
+import { getNearConfidentialAvailableForAsset } from '@/services/shield/providers/near-confidential/balances'
 import {
   getConfidentialZcashTransferRecipients,
   resolveZcashSelfTransfer
@@ -347,7 +347,7 @@ export function useDepositWithdrawSelection(
       : undefined
   const fixedNearZecRaw =
     fixedNearZecAsset && currentShieldBalances
-      ? getConfidentialAvailableForAsset(
+      ? getNearConfidentialAvailableForAsset(
           currentShieldBalances,
           fixedNearZecAsset.managed.protocolAssetId
         )
@@ -748,7 +748,7 @@ export function useDepositWithdrawSelection(
       (from === 'shield'
         ? !currentShieldBalances ||
           BigInt(
-            getConfidentialAvailableForAsset(currentShieldBalances, managedAsset.protocolAssetId) ??
+            getNearConfidentialAvailableForAsset(currentShieldBalances, managedAsset.protocolAssetId) ??
               '0'
           ) === 0n
         : getTransferDomainBalanceRaw(selected.asset, from) === null)
@@ -793,13 +793,13 @@ export function useDepositWithdrawSelection(
   const hasShieldSnapshot = shieldBalances !== null
   const refreshedShieldRaw =
     managedAsset && hasShieldSnapshot
-      ? (getConfidentialAvailableForAsset(shieldBalances, managedAsset.protocolAssetId) ?? '0')
+      ? (getNearConfidentialAvailableForAsset(shieldBalances, managedAsset.protocolAssetId) ?? '0')
       : null
   const shieldSourceRaw =
     from === 'shield'
       ? (refreshedShieldRaw ??
         (managedAsset && currentShieldBalances
-          ? (getConfidentialAvailableForAsset(
+          ? (getNearConfidentialAvailableForAsset(
               currentShieldBalances,
               managedAsset.protocolAssetId
             ) ?? null)
@@ -1026,7 +1026,7 @@ export function useDepositWithdrawSelection(
   )
   const shieldPickerRaw =
     currentShieldBalances && pickerManagedAsset
-      ? (getConfidentialAvailableForAsset(
+      ? (getNearConfidentialAvailableForAsset(
           currentShieldBalances,
           pickerManagedAsset.protocolAssetId
         ) ?? '0')

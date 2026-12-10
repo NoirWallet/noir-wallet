@@ -12,7 +12,7 @@ import {
   quoteDepositTransferClient,
   resolveWalletQuoteReceiveTarget
 } from '@/services/swap/popup/quote-deposit-transfer-client'
-import { findCatalogPrice } from '@/core/prices/catalog-price-identity'
+import { findCatalogPrice } from '@/services/market/catalog-price-identity'
 import { parseDisplayUnitAmount, formatBaseUnitDecimalAmount } from '@/lib/number-format'
 import { useFeeEstimate } from '../../../hooks/useFeeEstimate'
 import { staticFeeFallbackZats } from '@/core/zcash/fee-policy'

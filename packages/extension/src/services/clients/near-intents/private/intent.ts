@@ -1,6 +1,6 @@
 import { isRecord, oneClickUrl, requestJson, requiredString } from './api'
 import type { ConfidentialFundingContext } from './types'
-import type { ConfidentialSignedPayload } from '@/core/services/confidential-funding'
+import type { ConfidentialSignedPayload } from '@/core/transactions/confidential-funding'
 
 export async function generateIntent(
   context: ConfidentialFundingContext,

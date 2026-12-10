@@ -1,6 +1,6 @@
 import type { AccountNetworksView } from '@/core/accounts/account-networks-view'
 import { useAssetPrices } from '@/popup/hooks/useAssetPrices'
-import { findCatalogPrice } from '@/core/prices/catalog-price-identity'
+import { findCatalogPrice } from '@/services/market/catalog-price-identity'
 import { useCallback, useEffect, useEffectEvent, useRef, useState } from 'react'
 import { Icon } from '@iconify/react'
 import type { ChainDefinition } from '@/core/chains/registry'
@@ -10,7 +10,7 @@ import {
   externalShieldDepositFailureMessage,
   hasExternalShieldDepositFunding,
   shouldAutoRefreshExternalShieldDeposit
-} from '@/core/services/confidential-funding/confidential-external-deposit'
+} from '@/core/transactions/confidential-funding/confidential-external-deposit'
 import {
   getSwapQuoteFailureMessage,
   getSwapQuoteNotice,

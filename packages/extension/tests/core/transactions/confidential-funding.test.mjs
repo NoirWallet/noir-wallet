@@ -1,6 +1,7 @@
 import { test } from 'node:test'
 import { expect } from '@playwright/test'
 import { isEvmConfidentialDepositIdentity } from '../../../src/services/shield/providers/near-confidential/background/adapters.ts'
+import { ONE_CLICK_API_URL, RHEA_SWAP_API_BASE } from '../../../src/services/clients/near-intents/constants.ts'
 import { privateKeyToAccount } from 'viem/accounts'
 import {
   ConfidentialFundingApi,
@@ -22,7 +23,7 @@ import {
   isExternalShieldDepositPending,
   shouldAutoRefreshExternalShieldDeposit,
   projectExternalShieldDepositActivityGraph
-} from '../../../src/core/services/confidential-funding/confidential-external-deposit.ts'
+} from '../../../src/core/transactions/confidential-funding/confidential-external-deposit.ts'
 
 import {
   aggregateConfidentialSettlement,
@@ -32,8 +33,8 @@ import {
   fingerprintConfidentialValue,
   mergeConfidentialWithdrawObservation,
   splitConfidentialFundingAmount
-} from '../../../src/core/services/confidential-funding/confidential-funding-model.ts'
-import { confidentialPrivateTokenId } from '../../../src/core/services/confidential-funding/confidential-funding-portfolio.ts'
+} from '../../../src/core/transactions/confidential-funding/confidential-funding-model.ts'
+import { confidentialPrivateTokenId } from '../../../src/services/clients/near-intents/confidential/token-id.ts'
 import {
   getActivityDetailTitle,
   getActivityRouteTitle
@@ -148,6 +149,7 @@ test('Shield device signatures bind the exact message, account and approval expi
   const payload = '{"intents":[]}'
   let accountId = 'account:one'
   let requests = 0
+  let beforeDeviceReview = () => {}
   let respond = request => account.signMessage({ message: { raw: request.messageHex } })
   const signer = new ConfidentialFundingSigner(
     {},
@@ -169,6 +171,7 @@ test('Shield device signatures bind the exact message, account and approval expi
         expect(vendor).toBe('ledger')
         expect(request.kind).toBe('personal-sign')
         expect(request.derivationPath).toBe(path)
+        beforeDeviceReview()
         await binding.validate()
         return { signatureHex: await respond(request) }
       }
@@ -205,6 +208,43 @@ test('Shield device signatures bind the exact message, account and approval expi
     'expired'
   )
   expect(requests).toBe(5)
+
+  let revoked = true
+  const authorizedRequest = {
+    identity,
+    chainId,
+    payload,
+    async verifyAuthorization() {
+      if (revoked) throw new Error('Confidential authorization revoked')
+    }
+  }
+  await expect(signer.signMessage(authorizedRequest)).rejects.toThrow(
+    'Confidential authorization revoked'
+  )
+  expect(requests).toBe(5)
+
+  revoked = false
+  beforeDeviceReview = () => {
+    revoked = true
+  }
+  let deviceSignatures = 0
+  respond = async request => {
+    deviceSignatures += 1
+    const signature = await account.signMessage({ message: { raw: request.messageHex } })
+    revoked = true
+    return signature
+  }
+  await expect(signer.signMessage(authorizedRequest)).rejects.toThrow(
+    'Confidential authorization revoked'
+  )
+  expect(deviceSignatures).toBe(0)
+
+  revoked = false
+  beforeDeviceReview = () => {}
+  await expect(signer.signMessage(authorizedRequest)).rejects.toThrow(
+    'Confidential authorization revoked'
+  )
+  expect(deviceSignatures).toBe(1)
 })
 
 test('minimum deposit display rounds up without changing the exact payment amount', () => {
@@ -473,10 +513,6 @@ test('Shield Receive defaults ZEC to Native, requires an explicit multichain cho
   ).toBe(singleEth.routes[0])
 })
 
-const apiConfig = {
-  oneClickApiUrl: 'https://example.test/1click',
-  rheaSwapApiUrl: 'https://example.test'
-}
 
 test.describe('confidential funding safety rules', () => {
   test('persisted catalog assets do not shadow verified receiving assets or bypass quarantine checks', t => {
@@ -1603,7 +1639,7 @@ test.describe('confidential funding safety rules', () => {
       )
     }
     try {
-      const api = new ConfidentialFundingApi(apiConfig, 'https://near.example.test', '')
+      const api = new ConfidentialFundingApi('https://near.example.test', '')
       const input = { originAsset: asset, signerId, refundTo, slippageBps: 125, viewer }
       const quote = await api.quoteFlexibleDeposit(input)
       expect(requests.map(request => [request.dry, request.amount, request.swapType])).toEqual([
@@ -1698,7 +1734,7 @@ test.describe('confidential funding safety rules', () => {
       )
     }
     try {
-      const api = new ConfidentialFundingApi(apiConfig, 'https://near.example.test', '')
+      const api = new ConfidentialFundingApi('https://near.example.test', '')
       const input = {
         originAsset: 'nep141:wrap.near',
         signerId,
@@ -1775,7 +1811,7 @@ test.describe('confidential funding safety rules', () => {
       )
     }
     try {
-      const api = new ConfidentialFundingApi(apiConfig, 'https://near.example.test', '')
+      const api = new ConfidentialFundingApi('https://near.example.test', '')
       const input = {
         originAsset: 'nep141:wrap.near',
         signerId,
@@ -1827,7 +1863,7 @@ test.describe('confidential funding safety rules', () => {
       )
     }
     try {
-      const api = new ConfidentialFundingApi(apiConfig, 'https://near.example.test', '')
+      const api = new ConfidentialFundingApi('https://near.example.test', '')
       await expect(
         api.quoteFlexibleDeposit({
           originAsset: 'nep141:eth.omft.near',
@@ -1853,7 +1889,7 @@ test.describe('confidential funding safety rules', () => {
 
   test('does not turn a malformed balance response into a confirmed zero', async () => {
     const originalFetch = globalThis.fetch
-    const api = new ConfidentialFundingApi(apiConfig, 'https://near.example.test', '')
+    const api = new ConfidentialFundingApi('https://near.example.test', '')
     let request
     globalThis.fetch = async (url, init) => {
       request = { url, init }
@@ -1881,7 +1917,7 @@ test.describe('confidential funding safety rules', () => {
         status: 200
       })
     try {
-      const api = new ConfidentialFundingApi(apiConfig, 'https://near.example.test', 'test-token')
+      const api = new ConfidentialFundingApi('https://near.example.test', 'test-token')
       await expect(api.getStatus('deposit-address', '1')).resolves.toMatchObject({
         status: 'PROCESSING',
         transactionHash: hash
@@ -1902,7 +1938,7 @@ test.describe('confidential funding safety rules', () => {
     const viewer = { chainFamily: 'evm', walletAddress: sender, signingMode: 'private' }
     let changeRecipient = false
     globalThis.fetch = async (url, init) => {
-      if (url === `https://example.test/1click/status?depositAddress=${depositAddress}`) {
+      if (url === `${ONE_CLICK_API_URL}/status?depositAddress=${depositAddress}`) {
         return new Response(
           JSON.stringify({
             status: 'SUCCESS',
@@ -1915,7 +1951,7 @@ test.describe('confidential funding safety rules', () => {
           { status: 200 }
         )
       }
-      expect(url).toBe('https://example.test/1click/quote')
+      expect(url).toBe(`${ONE_CLICK_API_URL}/quote`)
       const request = JSON.parse(init.body)
       expect(request.appFees).toBeUndefined()
       expect(request).toMatchObject({
@@ -1957,7 +1993,7 @@ test.describe('confidential funding safety rules', () => {
       )
     }
     try {
-      const api = new ConfidentialFundingApi(apiConfig, 'https://near.example.test', 'test-token')
+      const api = new ConfidentialFundingApi('https://near.example.test', 'test-token')
       const input = { asset, amountOutRaw: '1000', sender, recipient, slippageBps: 100, viewer }
       await expect(api.quoteExactOutput(input)).resolves.toMatchObject({
         minimumInputRaw: '1010',
@@ -2018,7 +2054,7 @@ test.describe('confidential funding safety rules', () => {
     const quoteRequests = []
     let providerFee = { recipient: 'provider.near', fee: 20 }
     globalThis.fetch = async (url, init) => {
-      expect(url).toBe('https://example.test/1click/quote')
+      expect(url).toBe(`${ONE_CLICK_API_URL}/quote`)
       const requestBody = JSON.parse(init.body)
       quoteRequests.push(requestBody)
       const responseFees =
@@ -2046,7 +2082,7 @@ test.describe('confidential funding safety rules', () => {
       )
     }
     try {
-      const api = new ConfidentialFundingApi(apiConfig, 'https://near.example.test', '')
+      const api = new ConfidentialFundingApi('https://near.example.test', '')
       const withdrawal = {
         referral: 'noir_send',
         originAsset: 'nep141:eth.omft.near',
@@ -2152,7 +2188,7 @@ test.describe('confidential funding safety rules', () => {
     let providerFee
     const requests = []
     globalThis.fetch = async (url, init) => {
-      expect(url).toBe('https://example.test/1click/quote')
+      expect(url).toBe(`${ONE_CLICK_API_URL}/quote`)
       const request = JSON.parse(init.body)
       requests.push(request)
       const echoed = [
@@ -2176,7 +2212,7 @@ test.describe('confidential funding safety rules', () => {
       })
     }
     try {
-      const api = new ConfidentialFundingApi(apiConfig, 'https://near.example.test', '')
+      const api = new ConfidentialFundingApi('https://near.example.test', '')
       const withdrawal = {
         referral: 'noir_send',
         originAsset: 'nep141:wrap.near',
@@ -2238,7 +2274,7 @@ test.describe('confidential funding safety rules', () => {
     let appliedCharges = charges
     let echoCharges = true
     globalThis.fetch = async (url, init) => {
-      if (url === 'https://example.test/api/swap/confidential-app-fee') {
+      if (url === `${RHEA_SWAP_API_BASE}/api/swap/confidential-app-fee`) {
         expect(new Headers(init.headers).get('Authorization')).toBe('Bearer swap-jwt')
         feeReads += 1
         return Response.json({
@@ -2251,7 +2287,7 @@ test.describe('confidential funding safety rules', () => {
           }
         })
       }
-      expect(url).toBe('https://example.test/1click/quote')
+      expect(url).toBe(`${ONE_CLICK_API_URL}/quote`)
       const request = JSON.parse(init.body)
       requests.push(request)
       return Response.json({
@@ -2268,7 +2304,6 @@ test.describe('confidential funding safety rules', () => {
     }
     try {
       const api = createBackgroundConfidentialFundingApi(
-        apiConfig,
         'https://near.example.test',
         'swap-jwt'
       )
@@ -2335,7 +2370,7 @@ test.describe('confidential funding safety rules', () => {
     let formalFees
     let formalDestinationAsset
     globalThis.fetch = async (url, init) => {
-      expect(url).toBe('https://example.test/1click/quote')
+      expect(url).toBe(`${ONE_CLICK_API_URL}/quote`)
       const request = JSON.parse(init.body)
       requests.push(request)
       return Response.json({
@@ -2358,7 +2393,7 @@ test.describe('confidential funding safety rules', () => {
       })
     }
     try {
-      const api = new ConfidentialFundingApi(apiConfig, 'https://near.example.test', 'swap-jwt')
+      const api = new ConfidentialFundingApi('https://near.example.test', 'swap-jwt')
       const input = {
         referral: 'noir_swap',
         originAsset: 'nep141:zec.omft.near',
@@ -2602,6 +2637,7 @@ test.describe('confidential funding safety rules', () => {
         quote,
         signerId,
         sourceAsset,
+        sourceTokenId: confidentialPrivateTokenId(sourceAsset),
         sourceAmountRaw: '1000',
         destinationAsset,
         destinationAddress
@@ -2652,7 +2688,7 @@ test.describe('confidential funding safety rules', () => {
       })
     }
     try {
-      const api = new ConfidentialFundingApi(apiConfig, 'https://near.example.test', 'swap-jwt')
+      const api = new ConfidentialFundingApi('https://near.example.test', 'swap-jwt')
       const row = sequence => ({
         amount: '10',
         deposit_address: `deposit-${sequence}`,
@@ -2674,7 +2710,7 @@ test.describe('confidential funding safety rules', () => {
         })
       ).resolves.toEqual({ orderId: 'order-1' })
       expect(calls).toHaveLength(1)
-      expect(calls[0].url).toBe('https://example.test/v3/private/withdraws')
+      expect(calls[0].url).toBe(`${RHEA_SWAP_API_BASE}/v3/private/withdraws`)
       expect(new Headers(calls[0].init.headers).get('Authorization')).toBe('Bearer swap-jwt')
       expect(JSON.parse(calls[0].init.body)).toMatchObject({
         signer_chain_family: 'evm',
@@ -2706,7 +2742,7 @@ test.describe('confidential funding safety rules', () => {
     globalThis.fetch = async () =>
       new Response(JSON.stringify({ code: 2002, msg: 'app fee does not match' }), { status: 200 })
     try {
-      const api = new ConfidentialFundingApi(apiConfig, 'https://near.example.test', 'swap-jwt')
+      const api = new ConfidentialFundingApi('https://near.example.test', 'swap-jwt')
       await expect(api.submitWithdraws({ withdraws: [{}, {}] })).rejects.toMatchObject({
         status: 200,
         businessCode: 2002,
@@ -2764,7 +2800,7 @@ test.describe('confidential funding safety rules', () => {
       )
     }
     try {
-      const api = new ConfidentialFundingApi(apiConfig, 'https://near.example.test', 'swap-jwt')
+      const api = new ConfidentialFundingApi('https://near.example.test', 'swap-jwt')
       await expect(
         api.getPrivateOrders({ walletToken: 'wallet-jwt', signerId })
       ).resolves.toMatchObject({
@@ -2853,7 +2889,6 @@ test.describe('confidential funding safety rules', () => {
     }
     try {
       const api = new ConfidentialFundingApi(
-        apiConfig,
         'https://near.example.test',
         'swap-jwt',
         requestOrigin
@@ -2919,6 +2954,8 @@ test('EVM confidential auth signs ERC-191 and rejects missing or unsupported ide
   const peaAddress = '0x2222222222222222222222222222222222222222'
   const chainId = 'eip155:1'
   let preparedPayload = null
+  let confirmations = 0
+  const cancelledCommands = []
   const signer = new ConfidentialFundingSigner(
     {
       async deriveGlobalPea() {
@@ -2935,13 +2972,16 @@ test('EVM confidential auth signs ERC-191 and rejects missing or unsupported ide
         }
       },
       async confirm() {
+        confirmations += 1
         return {
           kind: 'signature',
           signature: { encoding: 'hex', value: `0x${'11'.repeat(64)}00` },
           address
         }
       },
-      async cancel() {}
+      async cancel(_keyDomainId, commandId) {
+        cancelledCommands.push(commandId)
+      }
     },
     async () => ({
       keyDomainSource: { kind: 'software' },
@@ -2961,6 +3001,18 @@ test('EVM confidential auth signs ERC-191 and rejects missing or unsupported ide
   expect(new TextDecoder().decode(preparedPayload.message)).toBe('auth-payload')
   expect(signed).toMatchObject({ standard: 'erc191', payload: 'auth-payload' })
   expect(signed.signature.startsWith('secp256k1:')).toBe(true)
+  await expect(
+    signer.signMessage({
+      identity,
+      chainId,
+      payload: 'auth-payload',
+      async verifyAuthorization() {
+        throw new Error('Confidential authorization revoked')
+      }
+    })
+  ).rejects.toThrow('Confidential authorization revoked')
+  expect(confirmations).toBe(1)
+  expect(cancelledCommands).toEqual(['command-erc191'])
 })
 
 test('confidential account transfer freezes the signed-intent quote for the other account', async () => {

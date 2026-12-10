@@ -1,5 +1,5 @@
 import type { DepositWithdrawSession } from './use-deposit-withdraw-session'
-import type { ConfidentialFundingReview } from '@/core/services/confidential-funding'
+import type { ConfidentialFundingReview } from '@/core/transactions/confidential-funding'
 import type { EvmFeeSelection } from '@/infrastructure/chains/evm'
 import type { IntentsManagedAsset, NearIntentsToken } from '@/services/clients/near-intents/types'
 import {

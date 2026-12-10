@@ -18,7 +18,7 @@ import {
   type ChainRegistry
 } from '@/core/chains/registry'
 import { parsePortfolioReadModel, type PortfolioReadModel } from '@/core/portfolio'
-import { excludeDeprecatedConfidentialAssets } from '@/core/services/confidential-funding/confidential-funding-portfolio'
+import { excludeDeprecatedConfidentialAssets } from '@/core/portfolio/confidential-funding-portfolio'
 import { DEFAULT_NETWORK } from '@/lib/runtime-network'
 import {
   assertExactKeys,
