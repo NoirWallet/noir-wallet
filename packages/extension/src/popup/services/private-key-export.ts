@@ -1,7 +1,28 @@
 import { detectPrivateKeyImport } from '@/core/keyring/application/private-key-import-detection'
+import { nearAccessKeyMessages } from '@/popup/i18n/near-access-key-messages'
 import type { AccountNetworkView } from './account-networks-client'
 
 export type PrivateKeyExportFormat = 'hex' | 'wif' | 'base58' | 'near_ed25519' | 'near_ml_dsa_65'
+
+export type PrivateKeyFooterAction = 'reveal' | 'manage'
+
+export function privateKeyFooterAction(input: {
+  readonly hardware: boolean
+  readonly family: string | undefined
+}): PrivateKeyFooterAction {
+  if (input.hardware || input.family === 'near') return 'manage'
+  return 'reveal'
+}
+
+function isNearAccessKeyCopyKey(value: string): value is keyof typeof nearAccessKeyMessages {
+  return Object.prototype.hasOwnProperty.call(nearAccessKeyMessages, value)
+}
+
+export function privateKeyManageErrorMessage(messageKey: string): string {
+  if (messageKey === 'incorrectPassword') return 'Incorrect password. Please try again.'
+  if (isNearAccessKeyCopyKey(messageKey)) return nearAccessKeyMessages[messageKey][0]
+  return 'Could not complete this request'
+}
 
 export function isValidPrivateKeyExport(
   family: AccountNetworkView['chain']['family'],
