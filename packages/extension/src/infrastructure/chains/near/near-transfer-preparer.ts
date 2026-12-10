@@ -1,5 +1,5 @@
 import {
-  nearPublicKeyFromImplicitAccountId,
+  assertNearImplicitAccountSigner,
   parseNearAccountId,
   parseNearAnyPublicKey,
   parseNearBase58
@@ -7,9 +7,14 @@ import {
 import { parseChainId } from '@/core/chains/registry'
 import type { PreparedSigningCommand } from '@/core/keyring/ports'
 import { buildLedgerNearTransaction } from '@/infrastructure/keyring/multichain/ledger-near-summary'
+import { formatBaseUnitDecimalAmount } from '@/lib/number-format'
 
 import type { NearGasCostComponents, NearReadRpc } from './near-rpc-types'
-import { NEAR_FT_TRANSFER_GAS as FUNGIBLE_TOKEN_TRANSFER_GAS } from '@/core/chains/near/near-intents-deposit-actions'
+import {
+  NEAR_FT_TRANSFER_GAS as FUNGIBLE_TOKEN_TRANSFER_GAS,
+  NEAR_STORAGE_DEPOSIT_GAS,
+  NEAR_STORAGE_DEPOSIT_YOCTO
+} from '@/core/chains/near/near-intents-deposit-actions'
 import { nearAccountStorageReserveYocto } from '@/core/chains/near/near-native-reserve'
 import { encodeNearFunctionArgs } from './near-rpc-codecs'
 import {
@@ -28,7 +33,12 @@ import {
 
 const MAXIMUM_U64 = 18_446_744_073_709_551_615n
 const MAXIMUM_U128 = 340_282_366_920_938_463_463_374_607_431_768_211_455n
+const NEAR_YOCTO_DECIMALS = 24
 const NEAR_IMPLICIT_ACCOUNT_ID = /^[0-9a-f]{64}$/
+
+function formatNearAmount(yocto: bigint): string {
+  return `${formatBaseUnitDecimalAmount(yocto, NEAR_YOCTO_DECIMALS)} NEAR`
+}
 
 export type NearTransferErrorCode =
   | 'sender-not-found'
@@ -37,6 +47,7 @@ export type NearTransferErrorCode =
   | 'access-key-not-full-access'
   | 'recipient-token-account-not-registered'
   | 'insufficient-funds'
+  | 'insufficient-fee-reserve'
 
 export class NearTransferError extends Error {
   readonly code: NearTransferErrorCode
@@ -79,13 +90,15 @@ export interface NearTransferTransaction {
 
 export type NearTransferAction =
   | Readonly<{ type: 'transfer'; depositYocto: string }>
-  | Readonly<{
-      type: 'functionCall'
-      methodName: string
-      args: string
-      gas: string
-      depositYocto: string
-    }>
+  | NearFunctionCallAction
+
+type NearFunctionCallAction = Readonly<{
+  type: 'functionCall'
+  methodName: string
+  args: string
+  gas: string
+  depositYocto: string
+}>
 
 export interface PreparedNearNativeTransfer {
   readonly chainId: string
@@ -222,12 +235,11 @@ export function parsePreparedNearNativeTransfer(value: unknown): PreparedNearNat
   const accountIndex = parseAccountIndex(record.accountIndex)
   const signerId = parseNearAccountId(record.signerId, 'Prepared NEAR signer account ID')
   const publicKey = readNearSigningPublicKey(record.publicKey)
-  if (
-    /^[0-9a-f]{64}$/.test(signerId) &&
-    nearPublicKeyFromImplicitAccountId(signerId) !== publicKey
-  ) {
-    throw new Error('Prepared NEAR signer does not match its public key')
-  }
+  assertNearImplicitAccountSigner(
+    signerId,
+    publicKey,
+    'Prepared NEAR signer does not match its public key'
+  )
   const receiverId = parseNearAccountId(record.receiverId, 'Prepared NEAR receiver account ID')
   const deposit = parseUnsigned(record.depositYocto, MAXIMUM_U128, 'NEAR transfer amount')
   const estimatedFee = parseUnsigned(record.estimatedFeeYocto, MAXIMUM_U128, 'NEAR estimated fee')
@@ -298,6 +310,70 @@ export function parsePreparedNearNativeTransfer(value: unknown): PreparedNearNat
   })
 }
 
+function tokenRegistrationDeposit(actions: NearTransferTransaction['actions']): bigint {
+  return actions.some(
+    action => action.type === 'functionCall' && action.methodName === 'storage_deposit'
+  )
+    ? NEAR_STORAGE_DEPOSIT_YOCTO
+    : 0n
+}
+
+function tokenRegistrationAction(recipientId: string): NearFunctionCallAction {
+  return Object.freeze({
+    type: 'functionCall' as const,
+    methodName: 'storage_deposit',
+    args: encodeNearFunctionArgs(
+      Object.freeze({ account_id: recipientId, registration_only: true })
+    ),
+    gas: NEAR_STORAGE_DEPOSIT_GAS.toString(),
+    depositYocto: NEAR_STORAGE_DEPOSIT_YOCTO.toString()
+  })
+}
+
+function tokenTransferAction(recipientId: string, amount: string): NearFunctionCallAction {
+  return Object.freeze({
+    type: 'functionCall' as const,
+    methodName: 'ft_transfer' as const,
+    args: encodeNearFunctionArgs(Object.freeze({ receiver_id: recipientId, amount })),
+    gas: FUNGIBLE_TOKEN_TRANSFER_GAS.toString(),
+    depositYocto: '1' as const
+  })
+}
+
+function readPreparedTokenActions(
+  value: readonly unknown[],
+  recipientId: string,
+  amount: string
+): NearTransferTransaction['actions'] {
+  if (value.length !== 1 && value.length !== 2) {
+    throw new Error('Prepared NEAR token transaction does not match its approval fields')
+  }
+  const expected: readonly NearFunctionCallAction[] =
+    value.length === 2
+      ? [tokenRegistrationAction(recipientId), tokenTransferAction(recipientId, amount)]
+      : [tokenTransferAction(recipientId, amount)]
+  for (let index = 0; index < expected.length; index += 1) {
+    const action = readRecord(value[index], 'Prepared NEAR token transfer action')
+    assertExactKeys(
+      action,
+      ['type', 'methodName', 'args', 'gas', 'depositYocto'],
+      'Prepared NEAR token transfer action'
+    )
+    const wanted = expected[index]
+    if (
+      wanted === undefined ||
+      action.type !== wanted.type ||
+      action.methodName !== wanted.methodName ||
+      action.args !== wanted.args ||
+      action.gas !== wanted.gas ||
+      action.depositYocto !== wanted.depositYocto
+    ) {
+      throw new Error('Prepared NEAR token transfer action does not match its intent')
+    }
+  }
+  return Object.freeze(expected) as NearTransferTransaction['actions']
+}
+
 export function parsePreparedNearTokenTransfer(value: unknown): PreparedNearTokenTransfer {
   const record = readRecord(value, 'Prepared NEAR token transfer')
   assertExactKeys(
@@ -334,12 +410,11 @@ export function parsePreparedNearTokenTransfer(value: unknown): PreparedNearToke
   const accountIndex = parseAccountIndex(record.accountIndex)
   const signerId = parseNearAccountId(record.signerId, 'Prepared NEAR token signer account ID')
   const publicKey = readNearSigningPublicKey(record.publicKey)
-  if (
-    /^[0-9a-f]{64}$/.test(signerId) &&
-    nearPublicKeyFromImplicitAccountId(signerId) !== publicKey
-  ) {
-    throw new Error('Prepared NEAR token signer does not match its public key')
-  }
+  assertNearImplicitAccountSigner(
+    signerId,
+    publicKey,
+    'Prepared NEAR token signer does not match its public key'
+  )
   const recipientId = parseNearAccountId(record.recipientId, 'Prepared NEAR token recipient')
   const contractId = parseNearAccountId(record.contractId, 'Prepared NEAR token contract')
   if (record.assetId !== `${chain.id}/nep141:${contractId.replace(/_/g, '%5F')}`) {
@@ -355,14 +430,6 @@ export function parsePreparedNearTokenTransfer(value: unknown): PreparedNearToke
     'NEAR storage reserve'
   )
   const totalRequired = parseUnsigned(record.totalRequiredYocto, MAXIMUM_U128, 'NEAR total debit')
-  if (
-    amount === 0n ||
-    estimatedFee > maximumFee ||
-    expectedFee > maximumFee ||
-    totalRequired !== maximumFee + storageReserve + 1n
-  ) {
-    throw new Error('Prepared NEAR token transfer has invalid debit fields')
-  }
   const transaction = readRecord(record.transaction, 'Prepared NEAR token transaction')
   assertExactKeys(
     transaction,
@@ -374,31 +441,21 @@ export function parsePreparedNearTokenTransfer(value: unknown): PreparedNearToke
     transaction.accountIndex !== accountIndex ||
     transaction.signerId !== signerId ||
     transaction.receiverId !== contractId ||
-    !Array.isArray(transaction.actions) ||
-    transaction.actions.length !== 1
+    !Array.isArray(transaction.actions)
   ) {
     throw new Error('Prepared NEAR token transaction does not match its approval fields')
   }
   const nonce = parseUnsigned(transaction.nonce, MAXIMUM_U64, 'NEAR transaction nonce')
   if (nonce === 0n) throw new Error('Prepared NEAR transaction nonce must be positive')
   const blockHash = parseNearBase58(transaction.blockHash, 32, 'Prepared NEAR block hash')
-  const action = readRecord(transaction.actions[0], 'Prepared NEAR token transfer action')
-  assertExactKeys(
-    action,
-    ['type', 'methodName', 'args', 'gas', 'depositYocto'],
-    'Prepared NEAR token transfer action'
-  )
-  const expectedArgs = encodeNearFunctionArgs(
-    Object.freeze({ receiver_id: recipientId, amount: amount.toString() })
-  )
+  const actions = readPreparedTokenActions(transaction.actions, recipientId, amount.toString())
   if (
-    action.type !== 'functionCall' ||
-    action.methodName !== 'ft_transfer' ||
-    action.args !== expectedArgs ||
-    action.gas !== FUNGIBLE_TOKEN_TRANSFER_GAS.toString() ||
-    action.depositYocto !== '1'
+    amount === 0n ||
+    estimatedFee > maximumFee ||
+    expectedFee > maximumFee ||
+    totalRequired !== maximumFee + storageReserve + 1n + tokenRegistrationDeposit(actions)
   ) {
-    throw new Error('Prepared NEAR token transfer action does not match its intent')
+    throw new Error('Prepared NEAR token transfer has invalid debit fields')
   }
   return Object.freeze({
     kind: 'token',
@@ -422,15 +479,7 @@ export function parsePreparedNearTokenTransfer(value: unknown): PreparedNearToke
       receiverId: contractId,
       nonce: nonce.toString(),
       blockHash,
-      actions: Object.freeze([
-        Object.freeze({
-          type: 'functionCall' as const,
-          methodName: 'ft_transfer' as const,
-          args: expectedArgs,
-          gas: FUNGIBLE_TOKEN_TRANSFER_GAS.toString(),
-          depositYocto: '1' as const
-        })
-      ]) as NearTransferTransaction['actions']
+      actions
     })
   })
 }
@@ -502,12 +551,7 @@ export async function prepareNearNativeTransfer(
   const signerId = parseNearAccountId(input.signerId, 'NEAR signer account ID')
   const receiverId = parseNearAccountId(input.receiverId, 'NEAR receiver account ID')
   const publicKey = readNearSigningPublicKey(input.publicKey)
-  if (
-    /^[0-9a-f]{64}$/.test(signerId) &&
-    nearPublicKeyFromImplicitAccountId(signerId) !== publicKey
-  ) {
-    throw new Error('NEAR signer does not match its public key')
-  }
+  assertNearImplicitAccountSigner(signerId, publicKey, 'NEAR signer does not match its public key')
   const deposit = parseUnsigned(input.depositYocto, MAXIMUM_U128, 'NEAR transfer amount')
   if (deposit === 0n) throw new Error('NEAR transfer amount must be greater than zero')
 
@@ -585,8 +629,8 @@ export async function prepareNearNativeTransfer(
   const balance = parseUnsigned(sender.amountRaw, MAXIMUM_U128, 'NEAR sender balance')
   if (totalRequired > balance) {
     throw new NearTransferError(
-      'insufficient-funds',
-      'NEAR balance cannot cover the transfer, maximum fee, and storage reserve'
+      deposit > balance ? 'insufficient-funds' : 'insufficient-fee-reserve',
+      `NEAR balance cannot cover the transfer, maximum fee, and storage reserve, totalRequired: ${formatNearAmount(totalRequired)}, balance: ${formatNearAmount(balance)}`
     )
   }
 
@@ -630,12 +674,7 @@ export async function prepareNearTokenTransfer(
   if (input.assetId !== expectedAssetId)
     throw new Error('NEAR token asset does not match its contract')
   const publicKey = readNearSigningPublicKey(input.publicKey)
-  if (
-    /^[0-9a-f]{64}$/.test(signerId) &&
-    nearPublicKeyFromImplicitAccountId(signerId) !== publicKey
-  ) {
-    throw new Error('NEAR signer does not match its public key')
-  }
+  assertNearImplicitAccountSigner(signerId, publicKey, 'NEAR signer does not match its public key')
   const amount = parseUnsigned(input.amountRaw, MAXIMUM_U128, 'NEAR token transfer amount')
   if (amount === 0n) throw new Error('NEAR token transfer amount must be greater than zero')
 
@@ -663,12 +702,6 @@ export async function prepareNearTokenTransfer(
       'NEAR token transfers require a full-access key'
     )
   }
-  if (!recipientRegistered) {
-    throw new NearTransferError(
-      'recipient-token-account-not-registered',
-      'The NEAR recipient is not registered with this token contract'
-    )
-  }
   if (BigInt(tokenBalance.amountRaw) < amount) {
     throw new NearTransferError('insufficient-funds', 'NEAR token balance is insufficient')
   }
@@ -681,20 +714,34 @@ export async function prepareNearTokenTransfer(
     'NEAR minimum gas purchase price'
   )
   const extraExecutionGas = nearMlDsaExtraExecutionGas(publicKey)
-  const feeGas = checkedU128(FUNGIBLE_TOKEN_TRANSFER_GAS + extraExecutionGas, 'NEAR action gas')
+  const registerRecipient = !recipientRegistered
+  const attachedGas =
+    FUNGIBLE_TOKEN_TRANSFER_GAS + (registerRecipient ? NEAR_STORAGE_DEPOSIT_GAS : 0n)
+  const feeGas = checkedU128(attachedGas + extraExecutionGas, 'NEAR action gas')
   const estimatedFee = checkedU128(feeGas * gasPrice, 'NEAR estimated fee')
   const maximumFee = checkedU128(
     feeGas * (gasPrice > minimumPurchasePrice ? gasPrice : minimumPurchasePrice),
     'NEAR maximum fee'
   )
   const transferArgs = Object.freeze({ receiver_id: recipientId, amount: amount.toString() })
+  const registrationArgs = Object.freeze({ account_id: recipientId, registration_only: true })
   const expectedFee = nearExpectedNetworkFeeFromConfig({
     gasPriceYocto: gasPrice,
     costs,
     selfReceiver: signerId === contractId,
     actions: [
+      ...(registerRecipient
+        ? [
+            {
+              kind: 'function-call' as const,
+              methodName: 'storage_deposit',
+              argsByteLength: nearFunctionCallArgBytes('storage_deposit', registrationArgs),
+              attachedGas: NEAR_STORAGE_DEPOSIT_GAS
+            }
+          ]
+        : []),
       {
-        kind: 'function-call',
+        kind: 'function-call' as const,
         methodName: 'ft_transfer',
         argsByteLength: nearFunctionCallArgBytes('ft_transfer', transferArgs),
         attachedGas: FUNGIBLE_TOKEN_TRANSFER_GAS
@@ -712,13 +759,22 @@ export async function prepareNearTokenTransfer(
     BigInt(sender.storageUsage),
     storageAmountPerByte
   )
-  const totalRequired = checkedU128(maximumFee + storageReserve + 1n, 'NEAR total debit')
+  const registrationDeposit = registerRecipient ? NEAR_STORAGE_DEPOSIT_YOCTO : 0n
+  const totalRequired = checkedU128(
+    maximumFee + storageReserve + 1n + registrationDeposit,
+    'NEAR total debit'
+  )
   if (totalRequired > parseUnsigned(sender.amountRaw, MAXIMUM_U128, 'NEAR sender balance')) {
     throw new NearTransferError(
-      'insufficient-funds',
+      'insufficient-fee-reserve',
       'NEAR balance cannot cover the token transfer fee and storage reserve'
     )
   }
+  const actions = (
+    registerRecipient
+      ? [tokenRegistrationAction(recipientId), tokenTransferAction(recipientId, amount.toString())]
+      : [tokenTransferAction(recipientId, amount.toString())]
+  ) as NearTransferTransaction['actions']
   const transaction: NearTransferTransaction = Object.freeze({
     chainId: chainId.id,
     accountIndex,
@@ -726,17 +782,7 @@ export async function prepareNearTokenTransfer(
     receiverId: contractId,
     nonce: (nonce + 1n).toString(),
     blockHash: accessKey.blockHash,
-    actions: Object.freeze([
-      Object.freeze({
-        type: 'functionCall' as const,
-        methodName: 'ft_transfer' as const,
-        args: encodeNearFunctionArgs(
-          Object.freeze({ receiver_id: recipientId, amount: amount.toString() })
-        ),
-        gas: FUNGIBLE_TOKEN_TRANSFER_GAS.toString(),
-        depositYocto: '1' as const
-      })
-    ]) as NearTransferTransaction['actions']
+    actions: Object.freeze(actions)
   })
   return Object.freeze({
     kind: 'token',
@@ -828,13 +874,22 @@ export async function assertNearTransferSigningMatchesPrepared(
   if ('kind' in prepared) {
     switch (prepared.kind) {
       case 'token': {
-        const preparedAction = prepared.transaction.actions[0]
+        const transfer = prepared.transaction.actions.at(-1)
+        const registration =
+          prepared.transaction.actions.length === 2 ? prepared.transaction.actions[0] : null
         if (
           fields.receiverId !== prepared.contractId ||
-          preparedAction.type !== 'functionCall' ||
-          preparedAction.methodName !== 'ft_transfer' ||
-          preparedAction.gas !== FUNGIBLE_TOKEN_TRANSFER_GAS.toString() ||
-          preparedAction.depositYocto !== '1'
+          (prepared.transaction.actions.length !== 1 &&
+            prepared.transaction.actions.length !== 2) ||
+          transfer?.type !== 'functionCall' ||
+          transfer.methodName !== 'ft_transfer' ||
+          transfer.gas !== FUNGIBLE_TOKEN_TRANSFER_GAS.toString() ||
+          transfer.depositYocto !== '1' ||
+          (registration !== null &&
+            (registration.type !== 'functionCall' ||
+              registration.methodName !== 'storage_deposit' ||
+              registration.gas !== NEAR_STORAGE_DEPOSIT_GAS.toString() ||
+              registration.depositYocto !== NEAR_STORAGE_DEPOSIT_YOCTO.toString()))
         ) {
           throw new Error('NEAR signing summary does not match the prepared token transfer')
         }

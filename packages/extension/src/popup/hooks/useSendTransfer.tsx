@@ -52,7 +52,16 @@ export interface SendTransferConfig<R extends TransferReview, S extends Transfer
   }) => Promise<R>
   readonly approve: (id: TransactionId, fingerprint: string) => Promise<S>
   readonly reject: (id: TransactionId) => Promise<TransactionGraph>
-  readonly estimateFeeRaw: (review: R, chainId: string) => string
+  readonly estimateFeeRaw: (
+    review: R,
+    chainId: string
+  ) =>
+    | string
+    | {
+        readonly amountRaw: string
+        readonly details: { readonly registrationDepositRaw: string }
+      }
+  readonly registrationDepositRaw?: (review: R) => string | null
   readonly matchesReview: (
     review: R,
     asset: PortfolioAssetView,
@@ -240,7 +249,7 @@ export function useSendTransfer<R extends TransferReview, S extends TransferSubm
     parsedRecipient,
     publicBlock
   ])
-  const feePreview = useTransferFeePreview({
+  const feePreview = useTransferFeePreview<{ readonly registrationDepositRaw: string }>({
     enabled:
       publicBlock === null &&
       amountWithinBalance &&
@@ -313,6 +322,7 @@ export function useSendTransfer<R extends TransferReview, S extends TransferSubm
     }
   }
 
+  const registrationRaw = review ? (config.registrationDepositRaw?.(review.value) ?? null) : null
   const reviewAmounts = review
     ? formatSendReviewAmounts(
         review.amountRaw,
@@ -365,6 +375,9 @@ export function useSendTransfer<R extends TransferReview, S extends TransferSubm
     previewFee: feePreview.amountRaw
       ? formatBaseUnitAmount(feePreview.amountRaw, config.feeDecimals)
       : '—',
+    previewRegistration: feePreview.details?.registrationDepositRaw
+      ? formatBaseUnitAmount(feePreview.details.registrationDepositRaw, config.feeDecimals)
+      : null,
     approving,
     privacy: config.privacy,
     error: publicBlock ?? error,
@@ -373,6 +386,9 @@ export function useSendTransfer<R extends TransferReview, S extends TransferSubm
         ? {
             recipient: review.recipient,
             sender: config.reviewSender(review.value),
+            registration: registrationRaw
+              ? formatBaseUnitAmount(registrationRaw, config.feeDecimals)
+              : null,
             ...reviewAmounts
           }
         : null,

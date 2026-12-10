@@ -37,6 +37,7 @@ export {
   suggestNearAccountName
 } from './account-name'
 export {
+  assertNearImplicitAccountSigner,
   mlDsa65PublicKeyHash,
   parseNearAccessKeyListPublicKey,
   parseNearAnyPublicKey,

@@ -5526,7 +5526,10 @@ const handleRuntimeMessage: Parameters<typeof chrome.runtime.onMessage.addListen
         }
         sendResponse({ result })
       })
-      .catch(error => sendResponse({ error: mapNearWalletRuntimeError(error) }))
+      .catch(error => {
+        console.log('handleRuntimeMessage Error: %o', error)
+        return sendResponse({ error: mapNearWalletRuntimeError(error) })
+      })
     return true
   }
 

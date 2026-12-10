@@ -1,5 +1,5 @@
 import {
-  nearPublicKeyFromImplicitAccountId,
+  assertNearImplicitAccountSigner,
   parseNearAccountId,
   parseNearAnyPublicKey,
   parseNearBase58
@@ -218,12 +218,7 @@ export async function prepareNearIntentsDeposit(
   const signerId = parseNearAccountId(input.signerId, 'NEAR signer account ID')
   const depositAddress = parseNearAccountId(input.depositAddress, 'NEAR Intents deposit address')
   const publicKey = readNearSigningPublicKey(input.publicKey)
-  if (
-    /^[0-9a-f]{64}$/.test(signerId) &&
-    nearPublicKeyFromImplicitAccountId(signerId) !== publicKey
-  ) {
-    throw new Error('NEAR signer does not match its public key')
-  }
+  assertNearImplicitAccountSigner(signerId, publicKey, 'NEAR signer does not match its public key')
   const amount = parseUnsigned(input.amountRaw, MAXIMUM_U128, 'NEAR Intents deposit amount')
   if (amount === 0n) throw new Error('NEAR Intents deposit amount must be greater than zero')
   const assetId = `${chainId.id}/nep141:${WRAP_NEAR_CONTRACT_ID}`
@@ -413,12 +408,7 @@ export function parsePreparedNearIntentsDeposit(value: unknown): PreparedNearInt
   const accountIndex = parseAccountIndex(record.accountIndex)
   const signerId = parseNearAccountId(record.signerId, 'NEAR signer account ID')
   const publicKey = readNearSigningPublicKey(record.publicKey)
-  if (
-    /^[0-9a-f]{64}$/.test(signerId) &&
-    nearPublicKeyFromImplicitAccountId(signerId) !== publicKey
-  ) {
-    throw new Error('NEAR signer does not match its public key')
-  }
+  assertNearImplicitAccountSigner(signerId, publicKey, 'NEAR signer does not match its public key')
   const recipientId = parseNearAccountId(record.recipientId, 'NEAR Intents deposit address')
   const asset = parseAssetId(record.assetId)
   if (
@@ -719,12 +709,7 @@ export async function prepareNearConfidentialFungibleDeposit(
   const signerId = parseNearAccountId(input.signerId, 'NEAR signer account ID')
   const depositAddress = parseNearAccountId(input.depositAddress, 'NEAR fungible deposit address')
   const publicKey = readNearSigningPublicKey(input.publicKey)
-  if (
-    /^[0-9a-f]{64}$/.test(signerId) &&
-    nearPublicKeyFromImplicitAccountId(signerId) !== publicKey
-  ) {
-    throw new Error('NEAR signer does not match its public key')
-  }
+  assertNearImplicitAccountSigner(signerId, publicKey, 'NEAR signer does not match its public key')
   const amount = parseUnsigned(input.amountRaw, MAXIMUM_U128, 'NEAR fungible deposit amount')
   if (amount === 0n) throw new Error('NEAR fungible deposit amount must be greater than zero')
 
@@ -885,12 +870,7 @@ export function parsePreparedNearConfidentialFungibleDeposit(
   const accountIndex = parseAccountIndex(record.accountIndex)
   const signerId = parseNearAccountId(record.signerId, 'NEAR signer account ID')
   const publicKey = readNearSigningPublicKey(record.publicKey)
-  if (
-    /^[0-9a-f]{64}$/.test(signerId) &&
-    nearPublicKeyFromImplicitAccountId(signerId) !== publicKey
-  ) {
-    throw new Error('NEAR signer does not match its public key')
-  }
+  assertNearImplicitAccountSigner(signerId, publicKey, 'NEAR signer does not match its public key')
   const recipientId = parseNearAccountId(record.recipientId, 'NEAR fungible deposit address')
   const amount = parseUnsigned(record.amountRaw, MAXIMUM_U128, 'NEAR fungible deposit amount')
   if (amount === 0n) throw new Error('NEAR fungible deposit amount must be greater than zero')

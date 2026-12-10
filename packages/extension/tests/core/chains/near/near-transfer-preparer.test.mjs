@@ -10,10 +10,21 @@ import {
   prepareNearTokenTransfer,
   parsePreparedNearTokenTransfer
 } from '../../../../src/infrastructure/chains/near/index.ts'
+import { encodeNearBase58 } from '../../../../src/core/chains/near/identifiers.ts'
+import { NEAR_ML_DSA_65_PUBLIC_KEY_BYTES } from '../../../../src/core/chains/near/keys/public-key.ts'
+import { NEAR_ML_DSA_65_EXTRA_EXECUTION_GAS } from '../../../../src/core/chains/near/near-network-fee.ts'
+import {
+  NEAR_STORAGE_DEPOSIT_GAS,
+  NEAR_STORAGE_DEPOSIT_YOCTO
+} from '../../../../src/core/chains/near/near-intents-deposit-actions.ts'
 import { createNearLendingSupplyMessage } from '../../../../src/core/chains/near/near-burrow-supply-binding.ts'
 
 const signerId = '00'.repeat(32)
 const publicKey = `ed25519:${'1'.repeat(32)}`
+const mlDsaPublicKey = `ml-dsa-65:${encodeNearBase58(new Uint8Array(NEAR_ML_DSA_65_PUBLIC_KEY_BYTES).fill(7))}`
+const unregisteredMlDsaPublicKey = `ml-dsa-65:${encodeNearBase58(new Uint8Array(NEAR_ML_DSA_65_PUBLIC_KEY_BYTES).fill(8))}`
+const gasPriceYocto = 100_000_000n
+const minimumGasPriceYocto = 1_000_000_000n
 const receiverId = 'alice.testnet'
 const blockHash = '11111111111111111111111111111111'
 
@@ -213,7 +224,7 @@ test.describe('NEAR native transfer preparation', () => {
         }
       },
       {
-        code: 'insufficient-funds',
+        code: 'insufficient-fee-reserve',
         overrides: {
           getAccount: async accountId => account(accountId, '2000000000000000000000000')
         }
@@ -233,6 +244,18 @@ test.describe('NEAR native transfer preparation', () => {
         })
       ).rejects.toMatchObject({ code: entry.code })
     }
+
+    await expect(
+      prepareNearNativeTransfer({
+        chainId: 'near:testnet',
+        accountIndex: 0,
+        signerId,
+        publicKey,
+        receiverId,
+        depositYocto: '6000000000000000000000000',
+        rpc: harness().rpc
+      })
+    ).rejects.toMatchObject({ code: 'insufficient-funds' })
   })
 
   test('prepares a transfer that creates a missing implicit account', async () => {
@@ -342,7 +365,7 @@ test.describe('NEAR native transfer preparation', () => {
         depositYocto: '1',
         rpc: short.rpc
       })
-    ).rejects.toMatchObject({ code: 'insufficient-funds' })
+    ).rejects.toMatchObject({ code: 'insufficient-fee-reserve' })
   })
 
   test('supports a verified named signer, rejects an implicit key mismatch and nonce overflow', async () => {
@@ -440,20 +463,198 @@ test.describe('NEAR native transfer preparation', () => {
       }
     })
     expect(parsePreparedNearTokenTransfer(structuredClone(prepared))).toEqual(prepared)
+    expect(prepared.transaction.actions).toHaveLength(1)
+  })
+
+  test('registers an unregistered recipient and still rejects an unaffordable NEAR debit', async () => {
+    const tokenRpc = {
+      getFungibleTokenBalance: async (requestedContract, accountId) => ({
+        contractId: requestedContract,
+        accountId,
+        amountRaw: '2500000',
+        blockHash,
+        blockHeight: 10
+      }),
+      isTransferRecipientRegistered: async () => true
+    }
+    const input = {
+      chainId: 'near:testnet',
+      accountIndex: 0,
+      assetId: 'near:testnet/nep141:token.testnet',
+      signerId,
+      recipientId: receiverId,
+      contractId: 'token.testnet',
+      amountRaw: '1500000'
+    }
+    const registered = await prepareNearTokenTransfer({
+      ...input,
+      publicKey,
+      rpc: harness(tokenRpc).rpc
+    })
+    const unregistered = await prepareNearTokenTransfer({
+      ...input,
+      publicKey,
+      rpc: harness({ ...tokenRpc, isTransferRecipientRegistered: async () => false }).rpc
+    })
+
+    expect(registered.transaction.actions.map(action => action.methodName)).toEqual(['ft_transfer'])
+    expect(unregistered.transaction.actions.map(action => action.methodName)).toEqual([
+      'storage_deposit',
+      'ft_transfer'
+    ])
+    expect(unregistered.transaction.actions[0]).toMatchObject({
+      gas: NEAR_STORAGE_DEPOSIT_GAS.toString(),
+      depositYocto: NEAR_STORAGE_DEPOSIT_YOCTO.toString()
+    })
+    expect(BigInt(unregistered.estimatedFeeYocto) - BigInt(registered.estimatedFeeYocto)).toBe(
+      NEAR_STORAGE_DEPOSIT_GAS * gasPriceYocto
+    )
+    expect(BigInt(unregistered.maximumFeeYocto) - BigInt(registered.maximumFeeYocto)).toBe(
+      NEAR_STORAGE_DEPOSIT_GAS * minimumGasPriceYocto
+    )
+    expect(BigInt(unregistered.expectedFeeYocto)).toBeGreaterThan(
+      BigInt(registered.expectedFeeYocto)
+    )
+    expect(BigInt(unregistered.totalRequiredYocto) - BigInt(registered.totalRequiredYocto)).toBe(
+      BigInt(unregistered.maximumFeeYocto) -
+        BigInt(registered.maximumFeeYocto) +
+        NEAR_STORAGE_DEPOSIT_YOCTO
+    )
+    expect(parsePreparedNearTokenTransfer(structuredClone(unregistered))).toEqual(unregistered)
+    await expect(
+      assertNearTransferSigningMatchesPrepared(unregistered, {
+        chainId: unregistered.chainId,
+        operation: 'transaction',
+        execution: { kind: 'internal' },
+        summary: {
+          schema: 'near.transaction.v1',
+          review: { level: 'standard', issues: [] },
+          fields: {
+            signerId,
+            publicKey,
+            nonce: unregistered.transaction.nonce,
+            receiverId: unregistered.contractId,
+            blockHash,
+            actions: unregistered.transaction.actions.map(action => ({
+              kind: 'function-call',
+              methodName: action.methodName,
+              args: { encoding: 'base64', value: action.args },
+              gas: action.gas,
+              depositYocto: action.depositYocto
+            }))
+          }
+        },
+        payloadFingerprint: {
+          digestHex: await computeNearTransactionFingerprint(unregistered.transaction)
+        }
+      })
+    ).resolves.toBeUndefined()
 
     await expect(
       prepareNearTokenTransfer({
+        ...input,
+        amountRaw: '1',
+        publicKey,
+        rpc: harness({
+          ...tokenRpc,
+          isTransferRecipientRegistered: async () => false,
+          getAccount: async accountId => account(accountId, '1')
+        }).rpc
+      })
+    ).rejects.toMatchObject({ code: 'insufficient-fee-reserve' })
+  })
+
+  test('signs an implicit account with a registered ML-DSA-65 full-access key', async () => {
+    const nativeBaseline = await prepareNearNativeTransfer({
+      chainId: 'near:testnet',
+      accountIndex: 0,
+      signerId,
+      publicKey,
+      receiverId,
+      depositYocto: '1',
+      rpc: harness().rpc
+    })
+    const native = await prepareNearNativeTransfer({
+      chainId: 'near:testnet',
+      accountIndex: 0,
+      signerId,
+      publicKey: mlDsaPublicKey,
+      receiverId,
+      depositYocto: '1',
+      rpc: harness().rpc
+    })
+    expect(native.publicKey).toBe(mlDsaPublicKey)
+    expect(BigInt(native.estimatedFeeYocto) - BigInt(nativeBaseline.estimatedFeeYocto)).toBe(
+      NEAR_ML_DSA_65_EXTRA_EXECUTION_GAS * gasPriceYocto
+    )
+    expect(BigInt(native.expectedFeeYocto) - BigInt(nativeBaseline.expectedFeeYocto)).toBe(
+      NEAR_ML_DSA_65_EXTRA_EXECUTION_GAS * gasPriceYocto
+    )
+    expect(BigInt(native.maximumFeeYocto) - BigInt(nativeBaseline.maximumFeeYocto)).toBe(
+      NEAR_ML_DSA_65_EXTRA_EXECUTION_GAS * minimumGasPriceYocto
+    )
+    expect(parsePreparedNearTransfer(structuredClone(native))).toEqual(native)
+
+    const tokenRpc = {
+      getFungibleTokenBalance: async (requestedContract, accountId) => ({
+        contractId: requestedContract,
+        accountId,
+        amountRaw: '2500000',
+        blockHash,
+        blockHeight: 10
+      }),
+      isTransferRecipientRegistered: async () => true
+    }
+    const tokenInput = {
+      chainId: 'near:testnet',
+      accountIndex: 0,
+      assetId: 'near:testnet/nep141:token.testnet',
+      signerId,
+      recipientId: receiverId,
+      contractId: 'token.testnet',
+      amountRaw: '1500000'
+    }
+    const tokenBaseline = await prepareNearTokenTransfer({
+      ...tokenInput,
+      publicKey,
+      rpc: harness(tokenRpc).rpc
+    })
+    const token = await prepareNearTokenTransfer({
+      ...tokenInput,
+      publicKey: mlDsaPublicKey,
+      rpc: harness(tokenRpc).rpc
+    })
+    expect(token.publicKey).toBe(mlDsaPublicKey)
+    expect(BigInt(token.estimatedFeeYocto) - BigInt(tokenBaseline.estimatedFeeYocto)).toBe(
+      NEAR_ML_DSA_65_EXTRA_EXECUTION_GAS * gasPriceYocto
+    )
+    expect(BigInt(token.expectedFeeYocto) - BigInt(tokenBaseline.expectedFeeYocto)).toBe(
+      NEAR_ML_DSA_65_EXTRA_EXECUTION_GAS * gasPriceYocto
+    )
+    expect(BigInt(token.maximumFeeYocto) - BigInt(tokenBaseline.maximumFeeYocto)).toBe(
+      NEAR_ML_DSA_65_EXTRA_EXECUTION_GAS * minimumGasPriceYocto
+    )
+    expect(parsePreparedNearTokenTransfer(structuredClone(token))).toEqual(token)
+
+    const missingKey = { getAccessKey: async () => null }
+    await expect(
+      prepareNearNativeTransfer({
         chainId: 'near:testnet',
         accountIndex: 0,
-        assetId: 'near:testnet/nep141:token.testnet',
         signerId,
-        publicKey,
-        recipientId: receiverId,
-        contractId,
-        amountRaw: '1',
-        rpc: { ...state.rpc, isTransferRecipientRegistered: async () => false }
+        publicKey: unregisteredMlDsaPublicKey,
+        receiverId,
+        depositYocto: '1',
+        rpc: harness(missingKey).rpc
       })
-    ).rejects.toMatchObject({ code: 'recipient-token-account-not-registered' })
+    ).rejects.toMatchObject({ code: 'access-key-not-found' })
+    await expect(
+      prepareNearTokenTransfer({
+        ...tokenInput,
+        publicKey: unregisteredMlDsaPublicKey,
+        rpc: harness({ ...tokenRpc, ...missingKey }).rpc
+      })
+    ).rejects.toMatchObject({ code: 'access-key-not-found' })
   })
 })
 

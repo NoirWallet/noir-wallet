@@ -323,6 +323,7 @@ export function SendRouteInfoCard({
   provider,
   fee,
   networkFee,
+  registration,
   networkFeeNotice,
   time,
   extra,
@@ -331,6 +332,7 @@ export function SendRouteInfoCard({
   readonly provider?: ReactNode
   readonly fee?: ReactNode
   readonly networkFee?: ReactNode
+  readonly registration?: ReactNode
   readonly networkFeeNotice?: TransactionNoticeContent | null
   readonly time?: ReactNode
   readonly extra?: ReactNode
@@ -355,6 +357,12 @@ export function SendRouteInfoCard({
         <div className="flex min-h-5 items-center justify-between gap-3">
           <span className="text-muted">{t('networkFee')}</span>
           <div className="min-w-0 text-right">{networkFee}</div>
+        </div>
+      )}
+      {registration !== undefined && (
+        <div className="flex min-h-5 items-center justify-between gap-3">
+          <span className="text-muted">{t('registration')}</span>
+          <div className="min-w-0 text-right">{registration}</div>
         </div>
       )}
       {networkFeeNotice && <TransactionNotice {...networkFeeNotice} presentation="field" />}

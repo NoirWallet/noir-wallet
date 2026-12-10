@@ -14,6 +14,10 @@ import {
   type TransactionId
 } from '@/core/transactions/domain'
 import { parseNearLendingSupplyBinding } from '@/core/chains/near/near-burrow-supply-binding'
+import {
+  NEAR_STORAGE_DEPOSIT_GAS,
+  NEAR_STORAGE_DEPOSIT_YOCTO
+} from '@/core/chains/near/near-intents-deposit-actions'
 
 import {
   parseOnchainTransferActivityResponse,
@@ -216,6 +220,19 @@ function parseIntent(value: NearTransferIntent): NearTransferIntent {
   })
 }
 
+function storageDepositMatches(args: string, recipient: string | undefined): boolean {
+  const decoded = JSON.parse(atob(args)) as unknown
+  return (
+    typeof recipient === 'string' &&
+    typeof decoded === 'object' &&
+    decoded !== null &&
+    !Array.isArray(decoded) &&
+    Object.keys(decoded).length === 2 &&
+    (decoded as Record<string, unknown>).account_id === recipient &&
+    (decoded as Record<string, unknown>).registration_only === true
+  )
+}
+
 function parseReview(
   value: unknown,
   expectedTransactionId?: TransactionId,
@@ -305,23 +322,36 @@ function parseReview(
     action?.kind === 'transfer' &&
     action.depositYocto === graph.root.intent?.primaryAmount?.amountRaw
   let tokenMatches = false
+  const tokenAction = summary.fields.actions.at(-1)
+  const registrationAction =
+    summary.fields.actions.length === 2 ? summary.fields.actions[0] : undefined
   if (
     asset?.namespace === 'nep141' &&
+    (summary.fields.actions.length === 1 || summary.fields.actions.length === 2) &&
     summary.fields.receiverId === asset.reference.replace(/%5F/gi, '_') &&
-    action?.kind === 'function-call' &&
-    action.methodName === 'ft_transfer' &&
-    action.args.encoding === 'base64' &&
-    action.depositYocto === '1'
+    tokenAction?.kind === 'function-call' &&
+    tokenAction.methodName === 'ft_transfer' &&
+    tokenAction.args.encoding === 'base64' &&
+    tokenAction.depositYocto === '1'
   ) {
     try {
-      const decoded = JSON.parse(atob(action.args.value)) as unknown
+      const decoded = JSON.parse(atob(tokenAction.args.value)) as unknown
+      const recipient = graph.root.intent?.recipient?.address
+      const registrationMatches =
+        registrationAction === undefined ||
+        (registrationAction.kind === 'function-call' &&
+          registrationAction.methodName === 'storage_deposit' &&
+          registrationAction.args.encoding === 'base64' &&
+          registrationAction.gas === NEAR_STORAGE_DEPOSIT_GAS.toString() &&
+          registrationAction.depositYocto === NEAR_STORAGE_DEPOSIT_YOCTO.toString() &&
+          storageDepositMatches(registrationAction.args.value, recipient))
       tokenMatches =
+        registrationMatches &&
         typeof decoded === 'object' &&
         decoded !== null &&
         !Array.isArray(decoded) &&
         Object.keys(decoded).length === 2 &&
-        (decoded as Record<string, unknown>).receiver_id ===
-          graph.root.intent?.recipient?.address &&
+        (decoded as Record<string, unknown>).receiver_id === recipient &&
         (decoded as Record<string, unknown>).amount === graph.root.intent?.primaryAmount?.amountRaw
     } catch {
       tokenMatches = false

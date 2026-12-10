@@ -5,6 +5,7 @@ export const NEAR_WALLET_RUNTIME_ERROR_CODES = Object.freeze([
   'invalid-request',
   'network-unavailable',
   'insufficient-funds',
+  'insufficient-fee-reserve',
   'request-failed'
 ] as const)
 
@@ -22,6 +23,8 @@ const ERROR_MESSAGES: Readonly<Record<NearWalletRuntimeErrorCode, string>> = Obj
   'invalid-request': 'The NEAR wallet request is invalid',
   'network-unavailable': 'The NEAR network is unavailable',
   'insufficient-funds': 'The NEAR balance is insufficient',
+  'insufficient-fee-reserve':
+    'The NEAR balance cannot cover the reserved network fee and account storage',
   'request-failed': 'The NEAR wallet request failed'
 })
 
