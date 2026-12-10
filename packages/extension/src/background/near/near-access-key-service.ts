@@ -804,6 +804,7 @@ export function createNearAccessKeyService(deps: NearAccessKeyServiceDeps) {
       readonly draftId: string
       readonly words: readonly string[]
       readonly confirmIndexes: readonly [number, number]
+      readonly publicKey: string
     }> {
       const account = await requireAccount(input)
       rejectPea(account)
@@ -890,7 +891,7 @@ export function createNearAccessKeyService(deps: NearAccessKeyServiceDeps) {
         deps.drafts.discard(account, old.draftId)
         await dropDraft(old)
       }
-      return { draftId, words, confirmIndexes }
+      return { draftId, words, confirmIndexes, publicKey: material.publicKey }
     },
 
     async discardDraft(input: {
@@ -1195,6 +1196,7 @@ export function createNearAccessKeyService(deps: NearAccessKeyServiceDeps) {
     }): Promise<{
       readonly words: readonly string[]
       readonly confirmIndexes: readonly [number, number]
+      readonly publicKey: string
     }> {
       const account = await requireAccount(input)
       rejectSecrets(account)
@@ -1212,8 +1214,14 @@ export function createNearAccessKeyService(deps: NearAccessKeyServiceDeps) {
         throw new NearAccessKeyRequestError('locked')
       }
       const words = await walletPhrase(deps.crypto, account, sessionPassword)
-      if (words.length !== 24) throw new NearAccessKeyRequestError('source-unavailable')
-      return { words, confirmIndexes: chooseConfirmIndexes(words.length) }
+      if (words.length !== 24 || !listed.derived) {
+        throw new NearAccessKeyRequestError('source-unavailable')
+      }
+      return {
+        words,
+        confirmIndexes: chooseConfirmIndexes(words.length),
+        publicKey: listed.derived.publicKey
+      }
     },
 
     async exportPhrase(input: {

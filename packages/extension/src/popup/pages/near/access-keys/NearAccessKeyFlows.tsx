@@ -12,9 +12,6 @@ import {
   type NearLedgerKeyTab
 } from '@/lib/near-ledger-key-tab'
 import { InlineError } from '@/popup/components/common/InlineError'
-import { LabeledCheckbox } from '@/popup/components/common/LabeledCheckbox'
-import { BackupWarningBox } from '@/popup/components/seed-phrase/BackupWarningBox'
-import { SeedPhraseDisplay } from '@/popup/components/seed-phrase/SeedPhraseDisplay'
 import { CopyToast, useCopyToClipboard } from '@/popup/components/common/CopyToast'
 import { Button } from '@/popup/components/ui/button'
 import { NearKeyTypeSelector } from '@/popup/components/near/access-keys/NearKeyTypeSelector'
@@ -34,11 +31,18 @@ import {
   type ParsedAddOption
 } from './access-key-client'
 import { NEAR_ACCESS_KEY_SECRET_CLEAR_MS } from './access-key-screen'
+import { AccessKeyPhraseBackup, AccessKeyPhraseConfirm } from './access-key-phrase-panels'
 
 type Phrase = {
   readonly draftId: string | null
+  readonly publicKey: string
   readonly words: readonly string[]
   readonly indexes: readonly [number, number]
+}
+
+type CreatedAccessKey = {
+  readonly publicKey: string
+  readonly label: string
 }
 
 type AddStep =
@@ -52,6 +56,7 @@ type AddStep =
       readonly kind: 'backup'
       readonly option: ParsedAddOption
       readonly phrase: Phrase
+      readonly label: string
       readonly revealed: boolean
       readonly saved: boolean
     }
@@ -59,6 +64,7 @@ type AddStep =
       readonly kind: 'words'
       readonly option: ParsedAddOption
       readonly phrase: Phrase
+      readonly label: string
       readonly choices: readonly VerificationWordOption[]
       readonly selected: readonly VerificationWordOption[]
       readonly errorKey: NearAccessKeyCopyKey | null
@@ -92,14 +98,18 @@ export function NearAccessKeyAddBody({
   accountIndex,
   options,
   onDone,
-  onBackChange
+  onBackChange,
+  onFrameChange,
+  onTitleChange
 }: {
   readonly scope: NearAccessKeyScope
   readonly password: string
   readonly accountIndex: number
   readonly options: readonly ParsedAddOption[]
-  readonly onDone: () => void
+  readonly onDone: (created?: CreatedAccessKey) => void
   readonly onBackChange?: (back: (() => void) | null) => void
+  readonly onFrameChange?: (frame: 'compact' | 'mnemonic') => void
+  readonly onTitleChange?: (key: NearAccessKeyCopyKey | null) => void
 }) {
   const { t, locale } = useTranslation(nearAccessKeyMessages)
   const { copyToClipboard, showToast, copyFailed } = useCopyToClipboard()
@@ -131,6 +141,11 @@ export function NearAccessKeyAddBody({
   }, [options])
 
   useEffect(() => {
+    onFrameChange?.(step.kind === 'backup' || step.kind === 'words' ? 'mnemonic' : 'compact')
+    onTitleChange?.(step.kind === 'words' ? 'confirmRecoveryPhrase' : null)
+  }, [onFrameChange, onTitleChange, step.kind])
+
+  useEffect(() => {
     if (!onBackChange) return
     if (step.kind === 'choose' || step.kind === 'working' || (busy && step.kind === 'words')) {
       onBackChange(null)
@@ -149,6 +164,7 @@ export function NearAccessKeyAddBody({
           kind: 'backup',
           option: current.option,
           phrase: current.phrase,
+          label: current.label,
           revealed: true,
           saved: false
         })
@@ -158,7 +174,7 @@ export function NearAccessKeyAddBody({
   }, [busy, onBackChange, step])
 
   const formatPosition = (number: number) =>
-    locale === 'en' ? `${number}${ordinalSuffix[englishOrdinal.select(number)]}` : number
+    locale === 'en' ? `${number}${ordinalSuffix[englishOrdinal.select(number)]}` : `${number}`
 
   const continueGenerated = async () => {
     if (step.kind !== 'choose' || busy || !step.scheme) return
@@ -178,9 +194,11 @@ export function NearAccessKeyAddBody({
         option,
         phrase: {
           draftId: null,
+          publicKey: preview.value.publicKey,
           words: preview.value.words,
           indexes: preview.value.confirmIndexes
         },
+        label: '',
         revealed: false,
         saved: false
       })
@@ -203,9 +221,11 @@ export function NearAccessKeyAddBody({
       option,
       phrase: {
         draftId: created.value.draftId,
+        publicKey: created.value.publicKey,
         words: created.value.words,
         indexes: created.value.confirmIndexes
       },
+      label: '',
       revealed: false,
       saved: false
     })
@@ -268,11 +288,12 @@ export function NearAccessKeyAddBody({
       })
       return
     }
-    onDone()
+    onDone({ publicKey: current.phrase.publicKey, label: current.label })
   }
 
+  const mnemonic = step.kind === 'backup' || step.kind === 'words'
   return (
-    <div className="space-y-4">
+    <div className={mnemonic ? 'flex min-h-0 flex-1 flex-col' : 'space-y-4'}>
       <CopyToast show={showToast} error={copyFailed} />
       {waiting ? <p className="text-xs text-muted">{t('continueInLedgerTab')}</p> : null}
       {deviceError ? <InlineError message={deviceError} /> : null}
@@ -282,7 +303,6 @@ export function NearAccessKeyAddBody({
           scheme={step.scheme}
           generateOpen={step.generateOpen}
           busy={busy || waiting}
-          continuing={busy && !waiting}
           errorMessage={step.errorKey ? t(step.errorKey) : null}
           onGenerateOpenChange={generateOpen => setStep({ ...step, generateOpen })}
           onSchemeChange={scheme => {
@@ -294,107 +314,56 @@ export function NearAccessKeyAddBody({
         />
       ) : null}
       {step.kind === 'backup' ? (
-        <>
-          <BackupWarningBox title={t('backupWarningTitle')}>
-            <p className="text-sm text-foreground/80">{t('phraseWarning')}</p>
-          </BackupWarningBox>
-          <SeedPhraseDisplay
-            words={[...step.phrase.words]}
-            blurred={!step.revealed}
-            onReveal={() => setStep({ ...step, revealed: true })}
-            onCopy={() =>
-              void copyToClipboard(step.phrase.words.join(' '), 'near-access-key-seed', {
-                toastOnSuccess: true,
-                clearAfterMs: NEAR_ACCESS_KEY_SECRET_CLEAR_MS
-              })
-            }
-          />
-          <LabeledCheckbox
-            checked={step.saved}
-            onChange={saved => setStep({ ...step, saved })}
-            label={t('savedIt')}
-          />
-          <Button
-            type="button"
-            className="h-[45px] w-full"
-            disabled={!step.saved}
-            onClick={() =>
-              setStep({
-                kind: 'words',
-                option: step.option,
-                phrase: step.phrase,
-                choices: shuffleVerificationWordOptions(step.phrase.words, step.phrase.indexes),
-                selected: [],
-                errorKey: null
-              })
-            }
-          >
-            {t('next')}
-          </Button>
-        </>
+        <AccessKeyPhraseBackup
+          label={step.label}
+          words={step.phrase.words}
+          revealed={step.revealed}
+          saved={step.saved}
+          onLabel={label => setStep({ ...step, label })}
+          onRevealed={revealed => setStep({ ...step, revealed })}
+          onSaved={saved => setStep({ ...step, saved })}
+          onCopy={() =>
+            void copyToClipboard(step.phrase.words.join(' '), 'near-access-key-seed', {
+              toastOnSuccess: true,
+              clearAfterMs: NEAR_ACCESS_KEY_SECRET_CLEAR_MS
+            })
+          }
+          onContinue={() =>
+            setStep({
+              kind: 'words',
+              option: step.option,
+              phrase: step.phrase,
+              label: step.label,
+              choices: shuffleVerificationWordOptions(step.phrase.words, step.phrase.indexes),
+              selected: [],
+              errorKey: null
+            })
+          }
+        />
       ) : null}
       {step.kind === 'words' ? (
-        <>
-          <p className="text-sm text-muted">
-            {t('selectPhraseWords', {
-              first: formatPosition(step.phrase.indexes[0] + 1),
-              second: formatPosition(step.phrase.indexes[1] + 1)
-            })}
-          </p>
-          <div className="flex flex-wrap gap-2">
-            {step.choices.map(option => {
-              const selectedIndex = step.selected.findIndex(
-                item => item.optionId === option.optionId
-              )
-              const wordIndex = step.phrase.indexes[selectedIndex]
-              const position =
-                selectedIndex < 0 || wordIndex === undefined
-                  ? null
-                  : t('wordPosition', { position: formatPosition(wordIndex + 1) })
-              return (
-                <WordButton
-                  key={option.optionId}
-                  word={option.word}
-                  position={position}
-                  onClick={() =>
-                    setStep({
-                      ...step,
-                      selected: toggleWord(step.selected, option),
-                      errorKey: null
-                    })
-                  }
-                />
-              )
-            })}
-          </div>
-          {step.selected.length > 0 ? (
-            <div className="rounded-lg bg-card p-3">
-              <p className="mb-2 text-sm text-muted">{t('selectedWords')}</p>
-              <div className="flex flex-wrap gap-x-4 gap-y-1">
-                {step.selected.map((option, index) => {
-                  const wordIndex = step.phrase.indexes[index]
-                  if (wordIndex === undefined) return null
-                  return (
-                    <span key={option.optionId} className="font-mono text-sm text-foreground">
-                      {t('wordPosition', { position: formatPosition(wordIndex + 1) })}:{' '}
-                      {option.word}
-                    </span>
-                  )
-                })}
-              </div>
-            </div>
-          ) : null}
-          {step.errorKey ? <InlineError message={t(step.errorKey)} /> : null}
-          <Button
-            type="button"
-            className="h-[45px] w-full"
-            disabled={step.selected.length !== 2}
-            isLoading={busy}
-            onClick={() => void submitGenerated(step, confirmationAnswers(step.selected))}
-          >
-            {t('confirm')}
-          </Button>
-        </>
+        <AccessKeyPhraseConfirm
+          first={formatPosition(step.phrase.indexes[0] + 1)}
+          second={formatPosition(step.phrase.indexes[1] + 1)}
+          choices={step.choices}
+          selected={step.selected}
+          selectedPositions={step.selected.map((_, index) => {
+            const wordIndex = step.phrase.indexes[index]
+            return wordIndex === undefined
+              ? ''
+              : t('wordPosition', { position: formatPosition(wordIndex + 1) })
+          })}
+          errorMessage={step.errorKey ? t(step.errorKey) : null}
+          busy={busy}
+          onToggle={option =>
+            setStep({
+              ...step,
+              selected: toggleWord(step.selected, option),
+              errorKey: null
+            })
+          }
+          onSubmit={() => void submitGenerated(step, confirmationAnswers(step.selected))}
+        />
       ) : null}
     </div>
   )
@@ -524,7 +493,6 @@ export function AddKeyChoices({
   scheme,
   generateOpen,
   busy = false,
-  continuing = false,
   errorMessage = null,
   onGenerateOpenChange,
   onSchemeChange,
@@ -535,7 +503,6 @@ export function AddKeyChoices({
   readonly scheme: NearAccessKeySchemeName | null
   readonly generateOpen: boolean
   readonly busy?: boolean
-  readonly continuing?: boolean
   readonly errorMessage?: string | null
   readonly onGenerateOpenChange: (open: boolean) => void
   readonly onSchemeChange: (scheme: NearAccessKeySchemeName) => void
@@ -588,7 +555,7 @@ export function AddKeyChoices({
         size="wallet"
         className="mt-5 w-full"
         disabled={scheme === null}
-        isLoading={continuing}
+        isLoading={busy}
         onClick={onContinue}
       >
         {t('continue')}
@@ -665,32 +632,6 @@ function KeyChevron({ direction }: { readonly direction: 'up' | 'right' }) {
         aria-hidden="true"
       />
     </span>
-  )
-}
-
-function WordButton({
-  word,
-  position,
-  onClick
-}: {
-  readonly word: string
-  readonly position: string | null
-  readonly onClick: () => void
-}) {
-  const selected = position !== null
-  return (
-    <button
-      type="button"
-      aria-pressed={selected}
-      aria-label={selected ? `${position} ${word}` : word}
-      className={`inline-flex items-center rounded-lg border px-3 py-2 text-sm ${
-        selected ? 'border-primary bg-primary/10' : 'border-white/10 bg-card'
-      }`}
-      onClick={onClick}
-    >
-      {selected ? <span className="mr-1.5 font-mono text-xs text-primary">{position}</span> : null}
-      {word}
-    </button>
   )
 }
 

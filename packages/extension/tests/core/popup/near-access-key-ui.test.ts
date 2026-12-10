@@ -10,6 +10,11 @@ import { NearKeyOpProgress } from '@/popup/components/near/access-keys/NearKeyOp
 import { NearKeySecurityStatus } from '@/popup/components/near/access-keys/NearKeySecurityStatus'
 import { NearKeyTypeSelector } from '@/popup/components/near/access-keys/NearKeyTypeSelector'
 import { AddKeyChoices, ImportKeyChoices } from '@/popup/pages/near/access-keys/NearAccessKeyFlows'
+import {
+  AccessKeyPhraseBackup,
+  AccessKeyPhraseConfirm
+} from '@/popup/pages/near/access-keys/access-key-phrase-panels'
+import { rememberCreatedAccessKeyLabel } from '@/popup/pages/near/access-keys/access-key-labels'
 import { nearAccessKeyMessages } from '@/popup/i18n/near-access-key-messages'
 import {
   mlDsa65PublicKeyHash,
@@ -290,7 +295,11 @@ const requiredEnglish = {
   sourceNewPhrase: 'New 24-word recovery phrase',
   networkFee: 'Network fee',
   storageDeposit: 'Storage deposit about 0.0008 NEAR, returned on revoke',
-  savedIt: "I've saved it",
+  savedIt: "I've saved them",
+  accessKeyLabel: 'Access Key Label',
+  accessKeyLabelPlaceholder: 'Enter a label for this access key',
+  secretRecoveryPhrase: 'Secret Recovery Phrase',
+  confirmRecoveryPhrase: 'Confirm Recovery Phrase',
   keyAdded: 'Key added',
   setAsPrimary: 'Set as primary',
   done: 'Done',
@@ -528,6 +537,25 @@ test('add key continue stays disabled when no scheme is available', () => {
   assert.match(continueButton, /Continue/)
 })
 
+test('add key continue stays disabled and busy while a hardware tab is open', () => {
+  const html = markup(
+    createElement(AddKeyChoices, {
+      options: addOptions,
+      scheme: 'ed25519',
+      generateOpen: true,
+      busy: true,
+      onGenerateOpenChange: () => undefined,
+      onSchemeChange: () => undefined,
+      onHardware: () => undefined,
+      onContinue: () => undefined
+    })
+  )
+  const continueButton = html.slice(html.lastIndexOf('<button'))
+  assert.match(continueButton, /disabled/)
+  assert.match(continueButton, /aria-busy="true"/)
+  assert.match(continueButton, /Continue/)
+})
+
 test('import key choices are navigation cards without a radio group or continue', () => {
   const html = markup(
     createElement(ImportKeyChoices, {
@@ -540,4 +568,141 @@ test('import key choices are navigation cards without a radio group or continue'
   assert.match(html, /Private Key \/ Seed Phrase/)
   assert.match(html, /Hardware key/)
   assert.equal(html.match(/data-chevron="right"/g)?.length, 2)
+})
+
+test('generated phrase keeps the blur mask and pins copy above continue', () => {
+  const words = Array.from({ length: 24 }, (_, index) => `word${index}`)
+  const hidden = markup(
+    createElement(AccessKeyPhraseBackup, {
+      label: '',
+      words,
+      revealed: false,
+      saved: false,
+      onLabel: () => undefined,
+      onRevealed: () => undefined,
+      onSaved: () => undefined,
+      onCopy: () => undefined,
+      onContinue: () => undefined
+    })
+  )
+  const footerAt = hidden.indexOf('data-slot="phrase-footer"')
+  const grid = hidden.slice(0, footerAt)
+  const footer = hidden.slice(footerAt)
+  assert.ok(footerAt > hidden.indexOf('data-slot="phrase-grid"'))
+  assert.match(grid, /overflow-y-auto/)
+  assert.match(grid, /blur-\[5px\]/)
+  assert.match(grid, />word23</)
+  assert.equal(grid.includes('------'), false)
+  assert.equal(grid.includes('>Copy<'), false)
+  assert.equal(grid.includes('>Reveal<'), false)
+  assert.match(grid, /aria-label="Reveal secret"/)
+  assert.match(footer, />Copy</)
+  assert.match(footer, /saved them/)
+  assert.match(footer, />Continue</)
+  assert.match(footer, /bg-black\/50/)
+  assert.match(hidden, /Access Key Label/)
+  assert.match(hidden, /Secret Recovery Phrase/)
+  assert.match(hidden, /placeholder="Enter a label for this access key"/)
+  assert.equal(hidden.includes('Key #'), false)
+  assert.match(hidden, /value=""/)
+
+  const revealed = markup(
+    createElement(AccessKeyPhraseBackup, {
+      label: 'Desk',
+      words: ['huge', 'ethics'],
+      revealed: true,
+      saved: true,
+      onLabel: () => undefined,
+      onRevealed: () => undefined,
+      onSaved: () => undefined,
+      onCopy: () => undefined,
+      onContinue: () => undefined
+    })
+  )
+  assert.equal(revealed.includes('blur-[5px]'), false)
+  assert.match(revealed, /aria-label="Hide secret"/)
+  assert.equal(revealed.includes('Reveal secret'), false)
+  assert.equal(revealed.includes('bg-black/50'), false)
+  assert.match(revealed, /value="Desk"/)
+})
+
+test('phrase confirmation drops the cell ordinal and keeps the selected-words box', () => {
+  const huge = { optionId: 3, word: 'huge' }
+  const ethics = { optionId: 10, word: 'ethics' }
+  const html = markup(
+    createElement(AccessKeyPhraseConfirm, {
+      first: '4th',
+      second: '11th',
+      choices: [huge, ethics],
+      selected: [huge],
+      selectedPositions: ['4th'],
+      errorMessage: null,
+      busy: false,
+      onToggle: () => undefined,
+      onSubmit: () => undefined
+    })
+  )
+  const footerAt = html.indexOf('data-slot="confirm-footer"')
+  const choices = html.slice(0, footerAt)
+  const footer = html.slice(footerAt)
+  assert.match(choices, /text-primary">4th</)
+  assert.match(choices, /text-primary">11th</)
+  assert.match(choices, /overflow-y-auto/)
+  const pressed = choices.match(/<button[^>]*aria-pressed="true"[^>]*>[\s\S]*?<\/button>/)
+  assert.ok(pressed)
+  assert.match(pressed[0], /border-primary/)
+  assert.match(pressed[0], /bg-primary\/10/)
+  assert.match(pressed[0], />huge</)
+  assert.equal(pressed[0].includes('4th'), false)
+  const plain = choices.match(/<button[^>]*aria-pressed="false"[^>]*>[\s\S]*?<\/button>/)
+  assert.ok(plain)
+  assert.match(plain[0], /border-white\/15/)
+  assert.equal(plain[0].includes('border-primary'), false)
+  assert.equal(choices.includes('Selected words:'), false)
+  assert.match(footer, /Selected words:/)
+  assert.match(footer, /4th: huge/)
+  assert.match(footer, />Add</)
+  assert.match(footer, /bg-black\/50/)
+})
+
+test('phrase confirmation keeps the add button disabled while the request is in progress', () => {
+  const huge = { optionId: 3, word: 'huge' }
+  const ethics = { optionId: 10, word: 'ethics' }
+  const html = markup(
+    createElement(AccessKeyPhraseConfirm, {
+      first: '5th',
+      second: '14th',
+      choices: [huge, ethics],
+      selected: [huge, ethics],
+      selectedPositions: ['5th', '14th'],
+      errorMessage: null,
+      busy: true,
+      onToggle: () => undefined,
+      onSubmit: () => undefined
+    })
+  )
+  const footer = html.slice(html.indexOf('data-slot="confirm-footer"'))
+  const addButton = footer.slice(footer.lastIndexOf('<button'))
+  assert.match(addButton, /disabled/)
+  assert.match(addButton, /aria-busy="true"/)
+  assert.match(addButton, />Add</)
+  assert.match(footer, /bg-black\/50/)
+})
+
+test('an empty access key label is not stored', async () => {
+  const writes: string[] = []
+  assert.equal(
+    await rememberCreatedAccessKeyLabel('   ', async label => {
+      writes.push(label)
+    }),
+    false
+  )
+  assert.deepEqual(writes, [])
+  assert.equal(
+    await rememberCreatedAccessKeyLabel('  Desk  ', async label => {
+      writes.push(label)
+    }),
+    true
+  )
+  assert.deepEqual(writes, ['Desk'])
 })

@@ -44,6 +44,16 @@ export function normalizeNearAccessKeyLabel(value: string): string | null {
   return singleLine.slice(0, NEAR_ACCESS_KEY_LABEL_MAX_LENGTH)
 }
 
+export async function rememberCreatedAccessKeyLabel(
+  raw: string,
+  save: (label: string) => Promise<void>
+): Promise<boolean> {
+  const label = normalizeNearAccessKeyLabel(raw)
+  if (!label) return false
+  await save(label)
+  return true
+}
+
 export function nearAccessKeyLabelAccountKey(scope: NearAccessKeyLabelScope): string {
   return `${scope.network}\u0000${scope.walletId}\u0000${scope.accountId}`
 }

@@ -48,6 +48,7 @@ import {
   NEAR_ACCESS_KEY_LABELS_STORAGE_KEY,
   pruneStoredNearAccessKeyLabels,
   readNearAccessKeyLabels,
+  rememberCreatedAccessKeyLabel,
   saveNearAccessKeyLabel,
   type NearAccessKeyLabelScope
 } from './access-key-labels'
@@ -148,6 +149,8 @@ function NearAccessKeysLoaded({
   const [customLabels, setCustomLabels] = useState<Readonly<Record<string, string>>>({})
   const [labelEdit, setLabelEdit] = useState<LabelEdit | null>(null)
   const [flowBack, setFlowBack] = useState<(() => void) | null>(null)
+  const [addFrame, setAddFrame] = useState<'compact' | 'mnemonic'>('compact')
+  const [addTitleKey, setAddTitleKey] = useState<NearAccessKeyCopyKey | null>(null)
   const mounted = useRef(true)
   const busy = useRef(false)
   const refreshQueued = useRef(false)
@@ -181,6 +184,8 @@ function NearAccessKeysLoaded({
     sheetEpoch.current += 1
     pollAlive.current = false
     setFlowBack(null)
+    setAddFrame('compact')
+    setAddTitleKey(null)
     setSheet({ status: 'closed' })
   }, [])
 
@@ -416,9 +421,21 @@ function NearAccessKeysLoaded({
     }
   }
 
-  const finishFlow = () => {
+  const finishFlow = (created?: { readonly publicKey: string; readonly label: string }) => {
     closeSheet()
-    void refresh()
+    const pending = created
+    void (async () => {
+      if (mounted.current) await refresh()
+      if (!pending || !mounted.current) return
+      try {
+        await rememberCreatedAccessKeyLabel(pending.label, async label => {
+          const next = await saveNearAccessKeyLabel(labelScope, pending.publicKey, label)
+          if (mounted.current) setCustomLabels(next)
+        })
+      } catch {
+        // The key is already on chain. A failed label write keeps the Key #n fallback.
+      }
+    })()
   }
 
   const openCard = (publicKey: string) =>
@@ -432,7 +449,7 @@ function NearAccessKeysLoaded({
         : sheet.status === 'import'
           ? t('importKey')
           : sheet.status === 'add'
-            ? t('addNewAccessKey')
+            ? t(addTitleKey ?? 'addNewAccessKey')
             : sheet.status === 'password'
               ? t(titleKey(sheet.intent))
               : ''
@@ -454,6 +471,8 @@ function NearAccessKeysLoaded({
         .filter(card => card.presence === 'not-on-device')
         .map(card => card.publicKey) ?? [],
     onDone: finishFlow,
+    onFrameChange: setAddFrame,
+    onTitleChange: setAddTitleKey,
     onBackChange: rememberBack,
     onClose: closeSheet,
     onRevokeConfirmed: () => {
@@ -553,6 +572,7 @@ function NearAccessKeysLoaded({
         open={sheet.status !== 'closed'}
         appearance={sheet.status === 'secret' ? 'secret' : 'default'}
         layout={sheet.status === 'add' || sheet.status === 'import' ? 'choices' : 'default'}
+        frame={sheet.status === 'add' && addFrame === 'mnemonic' ? 'mnemonic' : 'default'}
         title={title}
         notices={notices}
         password={sheet.status === 'password' ? sheet.password : ''}
@@ -719,7 +739,9 @@ function sheetBody(
     readonly accountIndex: number
     readonly options: readonly ParsedAddOption[]
     readonly absentPublicKeys: readonly string[]
-    readonly onDone: () => void
+    readonly onDone: (created?: { readonly publicKey: string; readonly label: string }) => void
+    readonly onFrameChange: (frame: 'compact' | 'mnemonic') => void
+    readonly onTitleChange: (key: NearAccessKeyCopyKey | null) => void
     readonly onVisible: (visible: boolean) => void
     readonly onCopy: () => void
     readonly onBackChange: (back: (() => void) | null) => void
@@ -771,6 +793,8 @@ function sheetBody(
         options={input.options}
         onDone={input.onDone}
         onBackChange={input.onBackChange}
+        onFrameChange={input.onFrameChange}
+        onTitleChange={input.onTitleChange}
       />
     )
   }

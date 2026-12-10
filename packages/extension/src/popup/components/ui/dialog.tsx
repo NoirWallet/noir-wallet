@@ -98,7 +98,7 @@ function DialogContent({
     <button
       type="button"
       data-slot="dialog-back"
-      className="ring-offset-background focus-visible:ring-ring absolute left-4 top-4 z-10 flex size-8 shrink-0 items-center justify-center rounded-full bg-inherit text-muted-foreground transition-colors hover:text-foreground focus-visible:ring-2 focus-visible:ring-offset-2 focus:outline-hidden disabled:pointer-events-none [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4"
+      className="ring-offset-background focus-visible:ring-ring absolute left-2 top-2.5 z-10 flex size-8 shrink-0 items-center justify-center rounded-full bg-inherit text-muted-foreground transition-colors hover:text-foreground focus-visible:ring-2 focus-visible:ring-offset-2 focus:outline-hidden disabled:pointer-events-none [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4"
       onClick={onBack}
     >
       <Icon icon="lucide:chevron-left" aria-hidden="true" />
@@ -133,16 +133,17 @@ function DialogContent({
         }}
         {...props}
       >
-        {scroll === 'content' ? (
-          <div
-            data-slot="dialog-scroll"
-            className="grid min-h-0 flex-1 content-start gap-[inherit] overflow-y-auto overscroll-contain px-1 [&>*]:min-w-0"
-          >
-            {children}
-          </div>
-        ) : (
-          children
-        )}
+        <div
+          data-slot="dialog-scroll"
+          className={cn(
+            'min-h-0 flex-1 gap-[inherit] [&>*]:min-w-0',
+            scroll === 'body'
+              ? 'flex flex-col overflow-hidden'
+              : 'grid content-start overflow-y-auto overscroll-contain px-1'
+          )}
+        >
+          {children}
+        </div>
         {backButton}
         {closeButton}
       </DialogPrimitive.Content>

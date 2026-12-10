@@ -24,6 +24,12 @@ export const nearAccessKeyMessages = {
   keyNumber: ['Key #{n}', '키 #{n}', '金鑰 #{n}'],
   editKeyLabel: ['Edit key label', '키 이름 편집', '編輯金鑰名稱'],
   keyLabel: ['Key label', '키 이름', '金鑰名稱'],
+  accessKeyLabel: ['Access Key Label', '액세스 키 이름', '存取金鑰名稱'],
+  accessKeyLabelPlaceholder: [
+    'Enter a label for this access key',
+    '이 액세스 키의 이름을 입력하세요',
+    '輸入此存取金鑰的名稱'
+  ],
   saveLabel: ['Save', '저장', '儲存'],
   fullAccessKeys: ['Full access keys', '전체 액세스 키', '完整存取金鑰'],
   appKeys: ['App keys', '앱 키', '應用程式金鑰'],
@@ -47,7 +53,7 @@ export const nearAccessKeyMessages = {
     '스토리지 보증금 약 0.0008 NEAR, 해지하면 반환됩니다',
     '儲存保證金約 0.0008 NEAR，撤銷時退回'
   ],
-  savedIt: ["I've saved it", '저장했습니다', '我已保存'],
+  savedIt: ["I've saved them", '저장했습니다', '我已保存'],
   keyAdded: ['Key added', '키를 추가했습니다', '已新增金鑰'],
   setAsPrimary: ['Set as primary', '기본 키로 설정', '設為主要金鑰'],
   done: ['Done', '완료', '完成'],
@@ -146,6 +152,8 @@ export const nearAccessKeyMessages = {
   privateKeyDrawerTitle: ['Private key', '개인 키', '私鑰'],
   publicKey: ['Public Key', '공개 키', '公鑰'],
   secretPhrase: ['Secret Phrase', '복구 문구', '助記詞'],
+  secretRecoveryPhrase: ['Secret Recovery Phrase', '비밀 복구 문구', '秘密恢復助記詞'],
+  confirmRecoveryPhrase: ['Confirm Recovery Phrase', '복구 문구 확인', '確認恢復助記詞'],
   generateNewKey: ['Generate New Key', '새 키 생성', '產生新金鑰'],
   generateNewKeyBody: [
     'Create a new recovery phrase for this wallet',

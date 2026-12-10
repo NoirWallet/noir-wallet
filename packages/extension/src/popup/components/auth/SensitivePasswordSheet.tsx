@@ -29,7 +29,8 @@ export function SensitivePasswordSheet({
   onBack,
   body,
   appearance = 'default',
-  layout = 'default'
+  layout = 'default',
+  frame = 'default'
 }: {
   readonly open: boolean
   readonly title: string
@@ -46,11 +47,58 @@ export function SensitivePasswordSheet({
   readonly body?: ReactNode
   readonly appearance?: 'default' | 'secret'
   readonly layout?: 'default' | 'choices'
+  readonly frame?: 'default' | 'mnemonic'
 }) {
   const { t } = useTranslation(nearAccessKeyMessages)
   const secret = appearance === 'secret'
+  const mnemonic = frame === 'mnemonic' && !secret
   const choices = layout === 'choices' && !secret
   const showBack = choices && Boolean(onBack) && !busy
+  const sheetBody = body ?? (
+    <form
+      className="space-y-4"
+      onSubmit={event => {
+        event.preventDefault()
+        onConfirm()
+      }}
+    >
+      {notices?.map(notice => (
+        <p key={notice} className="text-xs text-muted">
+          {notice}
+        </p>
+      ))}
+      <WalletPasswordField
+        id="sensitive-wallet-password"
+        label={t('walletPassword')}
+        value={password}
+        disabled={busy}
+        invalid={errorMessage === t('incorrectPassword')}
+        onChange={onPassword}
+        onEnter={onConfirm}
+      />
+      {errorMessage ? <InlineError message={errorMessage} /> : null}
+      <div className="grid grid-cols-2 gap-2">
+        <Button
+          type="button"
+          variant="outline"
+          className="h-[45px]"
+          disabled={busy}
+          onClick={onClose}
+        >
+          {t('cancel')}
+        </Button>
+        <Button
+          type="submit"
+          variant={confirmVariant}
+          className="h-[45px]"
+          disabled={password.length === 0 || busy}
+          isLoading={busy}
+        >
+          {confirmLabel ?? t('confirm')}
+        </Button>
+      </div>
+    </form>
+  )
   return (
     <Dialog
       open={open}
@@ -60,18 +108,26 @@ export function SensitivePasswordSheet({
     >
       <DialogContent
         position="bottom"
-        scroll={secret ? 'body' : 'content'}
+        scroll={secret || mnemonic ? 'body' : 'content'}
         showCloseButton={!secret}
         closeDisabled={busy}
         overlayClassName={secret ? 'bg-black/50 backdrop-blur-none' : undefined}
         className={
           secret
             ? 'gap-0 rounded-t-[20px] border-0 bg-[#1E1E27] !px-4 !pt-[14px] !pb-[55px] shadow-none'
-            : choices
-              ? 'px-3'
+            : mnemonic
+              ? 'gap-3 !px-4 !pt-3.5 !pb-5'
+              : choices
+                ? 'px-3'
+                : undefined
+        }
+        style={
+          secret
+            ? { maxHeight: 'calc(100% - 16px)' }
+            : mnemonic
+              ? { height: 'calc(100% - 16px)', maxHeight: 'calc(100% - 16px)' }
               : undefined
         }
-        style={secret ? { maxHeight: 'calc(100% - 16px)' } : undefined}
         aria-describedby={undefined}
         onBack={busy ? undefined : onBack}
         backLabel={t('cancel')}
@@ -86,12 +142,12 @@ export function SensitivePasswordSheet({
             <span className="sr-only">Close</span>
           </button>
         ) : null}
-        <DialogHeader className={secret || choices ? 'shrink-0 text-left' : undefined}>
+        <DialogHeader className={secret || choices || mnemonic ? 'shrink-0 text-left' : undefined}>
           <DialogTitle
             className={cn(
               secret
                 ? 'text-base font-bold leading-[21px]'
-                : choices
+                : choices || mnemonic
                   ? 'text-base font-medium'
                   : undefined,
               showBack && 'pl-10'
@@ -101,51 +157,7 @@ export function SensitivePasswordSheet({
           </DialogTitle>
           <DialogDescription className="sr-only">{title}</DialogDescription>
         </DialogHeader>
-        {body ?? (
-          <form
-            className="space-y-4"
-            onSubmit={event => {
-              event.preventDefault()
-              onConfirm()
-            }}
-          >
-            {notices?.map(notice => (
-              <p key={notice} className="text-xs text-muted">
-                {notice}
-              </p>
-            ))}
-            <WalletPasswordField
-              id="sensitive-wallet-password"
-              label={t('walletPassword')}
-              value={password}
-              disabled={busy}
-              invalid={errorMessage === t('incorrectPassword')}
-              onChange={onPassword}
-              onEnter={onConfirm}
-            />
-            {errorMessage ? <InlineError message={errorMessage} /> : null}
-            <div className="grid grid-cols-2 gap-2">
-              <Button
-                type="button"
-                variant="outline"
-                className="h-[45px]"
-                disabled={busy}
-                onClick={onClose}
-              >
-                {t('cancel')}
-              </Button>
-              <Button
-                type="submit"
-                variant={confirmVariant}
-                className="h-[45px]"
-                disabled={password.length === 0 || busy}
-                isLoading={busy}
-              >
-                {confirmLabel ?? t('confirm')}
-              </Button>
-            </div>
-          </form>
-        )}
+        <div className={cn('min-w-0', mnemonic && 'flex min-h-0 flex-1 flex-col')}>{sheetBody}</div>
       </DialogContent>
     </Dialog>
   )
