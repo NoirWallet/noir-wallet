@@ -39,6 +39,8 @@ function canEnterNearPublicSwap(account: AccountNetworksView): boolean {
 /**
  * Incognito NEAR actions need a signing key and a separate privacy address.
  * Hardware wallets can open Public Swap and cannot open those Incognito actions.
+ * An ML-DSA effective key cannot authorize the confidential session, so Deposit,
+ * Withdraw, and private Swap stay closed together.
  */
 export function resolveHomeActionAvailability(input: {
   readonly account: AccountNetworksView | null
@@ -83,8 +85,8 @@ export function resolveHomeActionAvailability(input: {
       input.nearMessageKey
     ) === 'near-key-unsupported'
   return {
-    canDepositWithdraw: canMoveEvm || canMoveNear,
-    canDepositWithdrawNear: canMoveNear,
+    canDepositWithdraw: canMoveEvm || (canMoveNear && !blockNearIntents),
+    canDepositWithdrawNear: canMoveNear && !blockNearIntents,
     canSwapPublic,
     canSwapPrivate: canMoveEvm || (nearPrivateSwap && !blockNearIntents)
   }

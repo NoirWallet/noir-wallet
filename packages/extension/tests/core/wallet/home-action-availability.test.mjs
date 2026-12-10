@@ -119,7 +119,7 @@ test('keeps later NEAR key indexes closed and lets hardware enter public swap', 
   }
 })
 
-test('keeps deposit and public swap when an ML-DSA-only NEAR key blocks intent swap', () => {
+test('blocks incognito deposit and swap when an ML-DSA-only NEAR key cannot sign intents', () => {
   const blocked = {
     nearAccountId: 'alice.near',
     privateKeyScheme: 'ml-dsa-65',
@@ -132,21 +132,29 @@ test('keeps deposit and public swap when an ML-DSA-only NEAR key blocks intent s
       nearMessageKey: blocked
     })
   ).toEqual({
-    canDepositWithdraw: true,
-    canDepositWithdrawNear: true,
+    canDepositWithdraw: false,
+    canDepositWithdrawNear: false,
     canSwapPublic: true,
     canSwapPrivate: false
   })
   expect(
     availability(account({ walletSource: source, networks: [nearNetwork()] }), {
       nearMessageKey: { ...blocked, ed25519FullAccessOnChain: true }
-    }).canSwapPrivate
-  ).toBe(false)
+    })
+  ).toMatchObject({
+    canDepositWithdraw: false,
+    canDepositWithdrawNear: false,
+    canSwapPrivate: false
+  })
   expect(
     availability(account({ walletSource: source, networks: [nearNetwork()] }), {
       nearMessageKey: { ...blocked, nearAccountId: 'ab'.repeat(32) }
-    }).canSwapPrivate
-  ).toBe(false)
+    })
+  ).toMatchObject({
+    canDepositWithdraw: false,
+    canDepositWithdrawNear: false,
+    canSwapPrivate: false
+  })
   expect(
     availability(account({ walletSource: source, networks: [nearNetwork()] }), {
       nearMessageKey: {
@@ -154,15 +162,19 @@ test('keeps deposit and public swap when an ML-DSA-only NEAR key blocks intent s
         primaryScheme: 'ed25519',
         privateKeyScheme: 'ed25519'
       }
-    }).canSwapPrivate
-  ).toBe(true)
-  expect(
-    availability(
-      account({
-        walletSource: { kind: 'software' },
-        networks: [nearNetwork(), evmNetwork()]
-      }),
-      { nearMessageKey: blocked }
-    ).canSwapPrivate
-  ).toBe(true)
+    })
+  ).toMatchObject({
+    canDepositWithdraw: true,
+    canDepositWithdrawNear: true,
+    canSwapPrivate: true
+  })
+  const evmAccount = availability(
+    account({
+      walletSource: { kind: 'software' },
+      networks: [nearNetwork(), evmNetwork()]
+    }),
+    { nearMessageKey: blocked }
+  )
+  expect(evmAccount.canDepositWithdraw).toBe(true)
+  expect(evmAccount.canSwapPrivate).toBe(true)
 })
