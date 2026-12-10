@@ -12,9 +12,6 @@ import {
 } from './SwapCatalogTokenPicker'
 import {
   findVerifiedRheaSwapToken,
-  preferWalletEvmQuoteToken,
-  toManagedEvmSwapToken,
-  toWalletEvmQuoteToken,
   toWalletEvmSwapToken
 } from '@/popup/services/token-address-discovery'
 import { usePortfolioSnapshot } from '@/popup/hooks/usePortfolioSnapshot'
@@ -24,7 +21,6 @@ import {
   buildWalletSwapSourceBalances,
   swapTokenBalanceKey
 } from '@/popup/services/swap-page-model'
-import { resolveAccountAvailableRaw } from '@/popup/services/transfer-availability'
 import { filterManuallyHiddenSwapTokens } from '@/popup/services/swap-token-visibility'
 import { useManagedTokenCatalog } from '@/popup/hooks/useManagedTokenCatalog'
 import { useAssetPrices } from '@/popup/hooks/useAssetPrices'
@@ -32,10 +28,13 @@ import { findAssetPrice } from '@/core/prices'
 import { ZEC_ZCASH_ASSET } from '@/config/intents'
 import { resolveRheaSwapCanonicalAssetId } from '@/core/services/rhea-swap/rhea-swap-asset-identity'
 import {
-  getSwapCatalogDisplaySeeds,
   mergeTokenCatalogs,
   readCachedTokenCatalogByChain
 } from '@/popup/services/swap-catalog-loading'
+import {
+  buildSwapTokenSelectorCatalog,
+  isDefaultSwapSelectorToken
+} from '@/popup/services/swap-token-selector-catalog'
 
 interface SelectorFilter {
   readonly search: string
@@ -48,10 +47,6 @@ function swapTokenKey(token: SwapToken): string {
     ? route.rheaAddress.toLowerCase()
     : route.rheaAddress
   return `${route.rheaChainId}:${address}:${route.assetId}:${route.decimals}:${route.isNative}`
-}
-
-function swapTokenAssetRoute(token: RheaSwapToken): string {
-  return `${token.rheaChainId}:${token.isNative ? 'native' : token.rheaAddress.toLowerCase()}:${token.decimals}`
 }
 
 interface SwapBalanceScope {
@@ -228,57 +223,17 @@ export function SwapTokenSelector({
     scopedPortfolio?.scope.keyDomainId === walletId && scopedPortfolio.scope.accountId === accountId
       ? scopedPortfolio
       : null
-  const { tokens, defaultRoutes } = useMemo(() => {
-    const configured = new Set(chainIds)
-    const defaultRoutes = new Set<string>()
-    const catalog = catalogTokens.filter(token => !token.isDisplaySeed)
-    const byRoute = new Map<string, RheaSwapToken>()
-    for (const token of catalog) {
-      const route = swapTokenAssetRoute(token)
-      if (!byRoute.has(route)) byRoute.set(route, token)
-    }
-    const held: RheaSwapToken[] = []
-    if (scopedAccountPortfolio && balanceScope) {
-      for (const asset of scopedAccountPortfolio.assets) {
-        if (!asset.asset.chainId.startsWith('eip155:')) continue
-        try {
-          if (
-            BigInt(resolveAccountAvailableRaw(asset.balance, balanceScope.evmExecutionMode)) <= 0n
-          )
-            continue
-        } catch {
-          continue
-        }
-        const walletToken = toWalletEvmQuoteToken(asset)
-        if (!walletToken || !configured.has(walletToken.tokenListChainId)) continue
-        const route = swapTokenAssetRoute(walletToken)
-        defaultRoutes.add(route)
-        const preferred = preferWalletEvmQuoteToken(asset, byRoute.get(route))
-        if (!preferred || byRoute.get(route) === preferred) continue
-        held.push(preferred)
-        byRoute.set(route, preferred)
-      }
-    }
-    const managed = managedRows.flatMap(asset => {
-      const token = toManagedEvmSwapToken(asset)
-      if (!token || !configured.has(token.tokenListChainId)) return []
-      const route = swapTokenAssetRoute(token)
-      defaultRoutes.add(route)
-      if (byRoute.has(route)) return []
-      byRoute.set(route, token)
-      return [token]
-    })
-    const seeds = [
-      ...catalogTokens.filter(token => token.isDisplaySeed),
-      ...getSwapCatalogDisplaySeeds(chainIds)
-    ].flatMap(seed => {
-      const route = swapTokenAssetRoute(seed)
-      if (byRoute.has(route)) return []
-      byRoute.set(route, seed)
-      return [seed]
-    })
-    return { tokens: mergeTokenCatalogs(catalog, held, managed, seeds), defaultRoutes }
-  }, [catalogTokens, chainIds, scopedAccountPortfolio, balanceScope, managedRows])
+  const { tokens, defaultRoutes } = useMemo(
+    () =>
+      buildSwapTokenSelectorCatalog({
+        catalogTokens,
+        chainIds,
+        portfolio: scopedAccountPortfolio && balanceScope ? scopedAccountPortfolio : null,
+        balanceMode: balanceScope?.evmExecutionMode ?? 'main',
+        managedRows
+      }),
+    [catalogTokens, chainIds, scopedAccountPortfolio, balanceScope, managedRows]
+  )
   const visibleTokens = useMemo(
     () =>
       !managedReady
@@ -366,8 +321,7 @@ export function SwapTokenSelector({
     () =>
       resolvedItems.tokens.filter(
         token =>
-          token.isNative ||
-          defaultRoutes.has(swapTokenAssetRoute(token)) ||
+          isDefaultSwapSelectorToken(token, defaultRoutes) ||
           (props.selectedToken && swapTokenKey(token) === swapTokenKey(props.selectedToken))
       ),
     [resolvedItems.tokens, defaultRoutes, props.selectedToken]
