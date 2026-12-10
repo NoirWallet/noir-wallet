@@ -22,7 +22,7 @@ import { isAccountScopeForNetwork, type AccountScope } from '@/core/wallet/accou
 import type { Transaction } from '@/types'
 import { parseAccountId } from '@/core/accounts/domain'
 import { parseKeyDomainId } from '@/core/keyring/domain'
-import { getRheaSwapProgressStatus } from '@/lib/swap-progress'
+import { getRheaSwapProgressStatus } from '@/core/services/swap-progress'
 import { DedupPromise, SerialTaskQueue } from '@/lib/async-utils'
 import { ANALYTICS_EVENTS, trackEvent } from '@/background/analytics/reporter'
 import {

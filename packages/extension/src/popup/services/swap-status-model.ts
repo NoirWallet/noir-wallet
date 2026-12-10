@@ -2,6 +2,7 @@ import type {
   ConfidentialFundingPhase,
   ConfidentialFundingProgress
 } from '@/core/services/confidential-funding'
+import type { SwapStatus } from '@/core/services/intents-api'
 import type { TransactionResultCopy, TransactionResultStatus } from '@/lib/transaction-status-copy'
 import {
   getKnownEvmNetworkIdentities,
@@ -80,6 +81,52 @@ export function getSwapTransactionReference(
       formatChainName(rheaHint && chainUrl ? rheaHint : legacyChain),
     url: chainUrl || legacyUrl
   }
+}
+
+export function getSwapTransactionReferences({
+  status,
+  originTxHash,
+  originChain,
+  destinationChain,
+  network
+}: {
+  readonly status: SwapStatus | null
+  readonly originTxHash?: string
+  readonly originChain?: string
+  readonly destinationChain?: string
+  readonly network: Network
+}): readonly { hash: string; label: string; url: string }[] {
+  const details = status?.swapDetails
+  const origin = details?.originChainTxHashes?.length
+    ? details.originChainTxHashes
+    : originTxHash
+      ? [{ hash: originTxHash }]
+      : []
+  const groups = [
+    { role: 'origin', hashes: origin, asset: status?.originAsset, chain: originChain },
+    {
+      role: 'refund',
+      hashes: details?.refundChainTxHashes,
+      asset: status?.originAsset,
+      chain: originChain
+    },
+    {
+      role: 'destination',
+      hashes: details?.destinationChainTxHashes,
+      asset: status?.destinationAsset,
+      chain: destinationChain
+    }
+  ]
+  const seen = new Set<string>()
+  return groups.flatMap(({ role, hashes, asset, chain }) =>
+    (hashes ?? []).flatMap(({ hash }) => {
+      const { label, url } = getSwapTransactionReference(asset, chain, hash, network)
+      const key = url || `${role}:${hash}`
+      if (seen.has(key)) return []
+      seen.add(key)
+      return [{ hash, url, label: role === 'refund' ? 'Refund transaction' : `${label} Tx` }]
+    })
+  )
 }
 
 export function getSwapResultAction(

@@ -36,7 +36,7 @@ import { TransactionProgressSteps } from '../transaction/TransactionProgressStep
 import { TransactionReferenceValue } from '../transaction/TransactionReferenceValue'
 import {
   getConfidentialFundingStatusCopy,
-  getSwapTransactionReference,
+  getSwapTransactionReferences,
   getSwapResultAction,
   getSwapActionLabels,
   type ConfidentialFundingStatusView
@@ -257,53 +257,13 @@ export function SwapStatusDisplay({
         }
       })
     : null
-  const fallbackReferences = [
-    ...(!status?.swapDetails?.originChainTxHashes?.length && originTxHash
-      ? [
-          {
-            role: 'origin' as const,
-            hash: originTxHash,
-            assetId: status?.originAsset,
-            chain: originChainHint
-          }
-        ]
-      : []),
-    ...(status?.swapDetails?.originChainTxHashes?.map(tx => ({
-      role: 'origin' as const,
-      hash: tx.hash,
-      assetId: status.originAsset,
-      chain: originChainHint
-    })) ?? []),
-    ...(status?.swapDetails?.refundChainTxHashes?.map(tx => ({
-      role: 'refund' as const,
-      hash: tx.hash,
-      assetId: status.originAsset,
-      chain: originChainHint
-    })) ?? []),
-    ...(status?.swapDetails?.destinationChainTxHashes?.map(tx => ({
-      role: 'destination' as const,
-      hash: tx.hash,
-      assetId: status.destinationAsset,
-      chain: destinationChainHint
-    })) ?? [])
-  ].map(reference => ({
-    role: reference.role,
-    hash: reference.hash,
-    ...getSwapTransactionReference(reference.assetId, reference.chain, reference.hash, network)
-  }))
-  const transactionReferences = fallbackReferences
-    .filter(
-      (reference, index, all) =>
-        all.findIndex(candidate =>
-          reference.url
-            ? candidate.url === reference.url
-            : candidate.role === reference.role && candidate.hash === reference.hash
-        ) === index
-    )
-    .map(reference => ({
-      ...reference,
-      label: reference.role === 'refund' ? 'Refund transaction' : `${reference.label} Tx`
-    }))
+  const transactionReferences = getSwapTransactionReferences({
+    status,
+    originTxHash,
+    originChain: originChainHint,
+    destinationChain: destinationChainHint,
+    network
+  })
 
   return (
     <TransactionResult

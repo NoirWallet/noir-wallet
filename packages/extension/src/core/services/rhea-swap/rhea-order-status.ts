@@ -1,3 +1,12 @@
+import { isRheaIntentsRoute } from '@/core/transactions/domain/protocol'
+import type { RheaSwapOrderStatusView } from './rhea-swap-model'
+import { normalizeOrderStatus, type SwapOrderStatusDataRaw } from './rhea-swap-protocol'
+
+type RheaOrderSettlement = Pick<
+  RheaSwapOrderStatusView,
+  'status' | 'destinationHash' | 'refundHash'
+>
+
 function record(value: unknown): Record<string, unknown> | null {
   return value && typeof value === 'object' && !Array.isArray(value)
     ? (value as Record<string, unknown>)
@@ -24,10 +33,7 @@ function normalizeRheaTransactionHash(hash: string): string {
   return /^0x[0-9a-fA-F]{64}$/.test(hash) ? hash.toLowerCase() : hash
 }
 
-export function readRheaIntentsOriginRefundHash(
-  value: unknown,
-  sourceHash: string
-): string | undefined {
+function readRheaIntentsOriginRefundHash(value: unknown, sourceHash: string): string | undefined {
   const response = record(value)
   const data = record(response?.data)
   const quote = record(response?.quoteResponse) ?? record(data?.quoteResponse)
@@ -38,6 +44,20 @@ export function readRheaIntentsOriginRefundHash(
   const normalized = normalizeRheaTransactionHash(hash)
   if (normalized === normalizeRheaTransactionHash(sourceHash)) return undefined
   return normalized
+}
+
+export function readRheaOrderSettlement(
+  observation: SwapOrderStatusDataRaw,
+  { router, sourceHash }: { router: string; sourceHash: string }
+): RheaOrderSettlement {
+  const status = normalizeOrderStatus(observation)
+  if (status === 'refunded') {
+    const refundHash = isRheaIntentsRoute(router)
+      ? readRheaIntentsOriginRefundHash(observation, sourceHash)
+      : undefined
+    return { status, destinationHash: null, ...(refundHash === undefined ? {} : { refundHash }) }
+  }
+  return { status, destinationHash: readRheaDestinationHash(observation) ?? null }
 }
 
 export function readRheaDestinationHash(value: unknown): string | undefined {

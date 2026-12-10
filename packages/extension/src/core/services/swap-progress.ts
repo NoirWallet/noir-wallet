@@ -1,4 +1,4 @@
-import type { SwapStatus } from '@/core/services/intents-api'
+import type { SwapStatus } from './intents-api'
 import type { Transaction } from '@/types'
 import type {
   TransactionLifecycleStatus,

@@ -1,7 +1,6 @@
 import {
   isOneClickConfidentialRoute,
   normalizeBuild,
-  normalizeOrderStatus,
   normalizeQuote,
   readRheaSwapReportRecordId,
   type Quote,
@@ -39,10 +38,7 @@ import {
 } from '@/core/services/rhea-swap/rhea-swap-model'
 import { isDeprecatedIntentsToken } from '@/core/services/intents-evm-assets'
 import { isRheaIntentsRoute } from '@/core/transactions/domain/protocol'
-import {
-  readRheaDestinationHash,
-  readRheaIntentsOriginRefundHash
-} from '@/core/services/rhea-swap/rhea-order-status'
+import { readRheaOrderSettlement } from '@/core/services/rhea-swap/rhea-order-status'
 import {
   getRheaSwapQuoteDeadline,
   isRheaSwapQuoteFresh
@@ -889,22 +885,17 @@ export class RheaSwapService {
     const record = await this.requireSession(quoteHandle)
     const submission = record.submission
     if (!submission) throw new Error('RHEA Swap has not been submitted')
-    const status = this.isOneClickOrder(record)
-      ? ((await this.readPublicConfidentialObservation(record, submission.orderId, signal)) ?? {})
+    const settlement = this.isOneClickOrder(record)
+      ? readRheaOrderSettlement(
+          (await this.readPublicConfidentialObservation(record, submission.orderId, signal)) ?? {},
+          submission
+        )
       : await this.readOrderObservation(submission, signal)
-    const orderStatus = normalizeOrderStatus(status)
-    const refundHash =
-      orderStatus === 'refunded' && isRheaIntentsRoute(submission.router)
-        ? readRheaIntentsOriginRefundHash(status, submission.sourceHash)
-        : undefined
     return Object.freeze({
       quoteHandle: record.quoteHandle,
-      orderId: record.submission.orderId,
-      router: record.submission.router,
-      status: orderStatus,
-      destinationHash:
-        orderStatus === 'refunded' ? null : (readRheaDestinationHash(status) ?? null),
-      ...(refundHash === undefined ? {} : { refundHash })
+      orderId: submission.orderId,
+      router: submission.router,
+      ...settlement
     })
   }
 
@@ -944,37 +935,36 @@ export class RheaSwapService {
   private async readOrderObservation(
     submission: NonNullable<RheaSwapQuoteSessionRecord['submission']>,
     signal?: AbortSignal
-  ): Promise<SwapOrderStatusDataRaw> {
+  ): Promise<ReturnType<typeof readRheaOrderSettlement>> {
     const { orderId, recordId, router, statusChainId, sourceHash } = submission
     const intents = isRheaIntentsRoute(router)
     const readSettlement = (observation: SwapOrderStatusDataRaw) => {
-      if (!intents) return observation
-      if (observation.provider === 'evm_receipt') return undefined
-      if (normalizeOrderStatus(observation) === 'refunded') return observation
-      if (readRheaDestinationHash(observation)?.toLowerCase() === sourceHash.toLowerCase()) {
+      if (intents && observation.provider === 'evm_receipt') return undefined
+      const settlement = readRheaOrderSettlement(observation, submission)
+      if (intents && settlement.destinationHash?.toLowerCase() === sourceHash.toLowerCase()) {
         return undefined
       }
-      return observation
+      return settlement
     }
     const orderQuery =
       orderId === null
         ? undefined
         : { orderId, router, ...(statusChainId === null ? {} : { chainId: statusChainId }) }
-    let incompleteOrder: SwapOrderStatusDataRaw | undefined
+    let incompleteOrder: ReturnType<typeof readRheaOrderSettlement> | undefined
     if (orderQuery && (intents || recordId === undefined)) {
       try {
         const observation = readSettlement(
           await this.client.getOrderStatusRaw(orderQuery, { signal })
         )
         if (observation) {
-          const status = normalizeOrderStatus(observation)
+          const { status, destinationHash } = observation
           if (
             !intents ||
             recordId === undefined ||
             status === 'failed' ||
             status === 'refunded' ||
             status === 'expired' ||
-            (status === 'completed' && readRheaDestinationHash(observation))
+            (status === 'completed' && destinationHash)
           ) {
             return observation
           }
@@ -992,9 +982,8 @@ export class RheaSwapService {
         if (
           observation &&
           (!incompleteOrder ||
-            normalizeOrderStatus(observation) === 'refunded' ||
-            (normalizeOrderStatus(observation) === 'completed' &&
-              readRheaDestinationHash(observation)))
+            observation.status === 'refunded' ||
+            (observation.status === 'completed' && observation.destinationHash))
         ) {
           return observation
         }
@@ -1006,7 +995,7 @@ export class RheaSwapService {
     if (orderQuery === undefined && recordId === undefined) {
       throw new Error('RHEA Swap has no order status key')
     }
-    return { status: 'pending' }
+    return { status: 'pending', destinationHash: null }
   }
 
   async hasRecordedOrder(quoteHandle: string): Promise<boolean> {

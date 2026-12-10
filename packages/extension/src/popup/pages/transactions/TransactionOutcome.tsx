@@ -48,7 +48,7 @@ import {
   getZcashIntentsOriginStatus
 } from '@/popup/services/transaction-progress'
 import { resolveZcashResultView } from '@/lib/transaction-result-model'
-import { getRheaSwapProgressStatus, getZcashRheaSwapProgress } from '@/lib/swap-progress'
+import { getRheaSwapProgressStatus, getZcashRheaSwapProgress } from '@/core/services/swap-progress'
 import { selectActivityObservation } from '@/popup/services/activity-observation'
 import { mapZcashV1TransactionToActivityItem } from '@/infrastructure/activity/zcash-v1-activity-source'
 import { buildActivityPresentationCatalog } from '@/popup/services/activity-presentation-catalog'
