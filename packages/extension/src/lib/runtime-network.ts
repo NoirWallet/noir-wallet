@@ -18,6 +18,7 @@ export function initializeRuntimeNetwork(): Promise<Network> {
   if (runtimeNetworkReady) return runtimeNetworkReady
   runtimeNetworkReady = chrome.storage.local
     .get(SETTINGS_STORAGE_KEY)
+    .catch(() => chrome.storage.local.get(SETTINGS_STORAGE_KEY))
     .then(settings => {
       DEFAULT_NETWORK = resolvePersistedNetworkMode(
         settings[SETTINGS_STORAGE_KEY],

@@ -624,8 +624,15 @@ test('transactions that start during async preflight prevent the scan', async ()
     const run = scheduler.run()
     await started.promise
     scheduler.pauseForTx()
-    release.resolve()
-    await run
+    try {
+      if (stage === 'waitForWalletReady') {
+        assert.equal(await scheduler.waitForActiveSyncIdle(500), true)
+      }
+    } finally {
+      release.resolve()
+      await run
+      scheduler.resumeAfterTx()
+    }
     assert.equal(scans, 0, stage)
   }
 })

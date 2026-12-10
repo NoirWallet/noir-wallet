@@ -77,6 +77,7 @@ export class SyncScheduler {
   private settlementCatchUps = new Map<string, Promise<SyncOutcome['status']>>()
   private running = false
   private runningRoutine = false
+  private readinessWait: { walletId: string; controller: AbortController } | null = null
   private pendingRetrigger = false
   private foregroundWalletId: string | null = null
   private runningWalletId: string | null = null
@@ -164,6 +165,9 @@ export class SyncScheduler {
   }
 
   abortSync(walletId?: string): void {
+    if (this.readinessWait && (!walletId || this.readinessWait.walletId === walletId)) {
+      this.readinessWait.controller.abort()
+    }
     if (!walletId || this.pendingHistoryWalletId === walletId) this.pendingHistoryWalletId = null
     if (this.historyRetry && (!walletId || this.historyRetry.walletId === walletId)) {
       clearTimeout(this.historyRetry.timer)
@@ -274,6 +278,7 @@ export class SyncScheduler {
   private yieldToPriorityWork(): void {
     if (this.activeCheckpointWalletId !== null) return
     if (this.running && !this.runningRoutine) this.pendingRetrigger = true
+    this.readinessWait?.controller.abort()
     for (const controller of this.syncAbortControllers.values()) controller.abort()
   }
 
@@ -722,10 +727,26 @@ export class SyncScheduler {
         if (syncTarget && this.cancelledPreflightWalletIds.has(syncTarget)) continue
 
         if (syncTarget) {
-          const ready = await backgroundZcashWalletRuntime.waitForWalletReady(
-            syncTarget,
-            WALLET_CONFIG.SYNC.INIT_READY_TIMEOUT_MS
-          )
+          const controller = new AbortController()
+          this.readinessWait = { walletId: syncTarget, controller }
+          let ready: boolean
+          try {
+            ready = await waitForSharedPromise(
+              backgroundZcashWalletRuntime.waitForWalletReady(
+                syncTarget,
+                WALLET_CONFIG.SYNC.INIT_READY_TIMEOUT_MS
+              ),
+              controller.signal
+            )
+          } catch (error) {
+            if (!controller.signal.aborted) throw error
+            if (this.yieldToTxPause(routine)) return
+            continue
+          } finally {
+            this.readinessWait = null
+          }
+          if (this.yieldToTxPause(routine)) return
+          if (controller.signal.aborted) continue
           if (!ready) {
             if (routine) return
             logger.warn('Wallet not ready yet, scheduling sync retry', syncTarget)
