@@ -5,17 +5,22 @@ import { nearAccessKeyMessages } from '@/popup/i18n/near-access-key-messages'
 import { InlineError } from '@/popup/components/common/InlineError'
 import { Button } from '@/popup/components/ui/button'
 import { NearAccessKeyCard } from '@/popup/components/near/access-keys/NearAccessKeyCard'
-import { NearKeySecurityStatus } from '@/popup/components/near/access-keys/NearKeySecurityStatus'
 import type { NearAccessKeyCardModel, NearAccessKeysScreenModel } from './access-key-screen'
 
 export function NearAccessKeysScreen({
   screen,
-  onSelect,
+  onRevealPrivateKey,
+  onRevealPhrase,
+  onRevoke,
+  onSetPrimary,
   onImport,
   onAdd
 }: {
   readonly screen: NearAccessKeysScreenModel
-  readonly onSelect: (publicKey: string) => void
+  readonly onRevealPrivateKey: (publicKey: string) => void
+  readonly onRevealPhrase: (publicKey: string) => void
+  readonly onRevoke: (publicKey: string) => void
+  readonly onSetPrimary: (publicKey: string) => void
   readonly onImport: () => void
   readonly onAdd: () => void
 }) {
@@ -24,10 +29,7 @@ export function NearAccessKeysScreen({
   return (
     <>
       <div className="page-content space-y-4">
-        <div className="flex items-center justify-between gap-3">
-          <p className="min-w-0 truncate text-sm">{screen.heading}</p>
-          <NearKeySecurityStatus status={screen.securityStatus} />
-        </div>
+        <p className="min-w-0 truncate text-sm">{screen.heading}</p>
         {screen.readOnlyNotice ? (
           <InlineError tone="muted" message={t(screen.readOnlyNotice)} />
         ) : null}
@@ -37,7 +39,10 @@ export function NearAccessKeysScreen({
             <AccessKeyRow
               key={card.publicKey}
               card={card}
-              onSelect={card.selectable ? () => onSelect(card.publicKey) : undefined}
+              onRevealPrivateKey={() => onRevealPrivateKey(card.publicKey)}
+              onRevealPhrase={() => onRevealPhrase(card.publicKey)}
+              onRevoke={() => onRevoke(card.publicKey)}
+              onSetPrimary={() => onSetPrimary(card.publicKey)}
             />
           ))}
         </section>
@@ -61,17 +66,14 @@ export function NearAccessKeysScreen({
               : null}
           </section>
         ) : null}
-        {screen.importVisible ? (
-          <button type="button" className="text-sm text-primary" onClick={onImport}>
-            {t('importAKey')}
-          </button>
-        ) : null}
-        {screen.footerReason ? (
-          <p className="text-xs text-muted">{t(screen.footerReason)}</p>
-        ) : null}
       </div>
       {screen.footerVisible ? (
-        <div className="page-footer">
+        <div className="page-footer space-y-2">
+          {screen.importVisible ? (
+            <Button type="button" variant="outline" className="h-[45px] w-full" onClick={onImport}>
+              {t('importKey')}
+            </Button>
+          ) : null}
           <Button
             type="button"
             className="h-[45px] w-full"
@@ -88,42 +90,32 @@ export function NearAccessKeysScreen({
 
 function AccessKeyRow({
   card,
-  onSelect
+  onRevealPrivateKey,
+  onRevealPhrase,
+  onRevoke,
+  onSetPrimary
 }: {
   readonly card: NearAccessKeyCardModel
-  readonly onSelect?: () => void
+  readonly onRevealPrivateKey?: () => void
+  readonly onRevealPhrase?: () => void
+  readonly onRevoke?: () => void
+  readonly onSetPrimary?: () => void
 }) {
-  if (card.scheme === 'secp256k1') {
-    const className = 'block w-full rounded-xl border border-white/10 bg-card px-4 py-3 text-left'
-    const body = (
-      <>
-        <span className="block text-xs text-muted">secp256k1</span>
-        <span className="mt-1 block font-mono text-sm" title={card.publicKey}>
-          {truncateNearAccessKey(card.publicKey)}
-        </span>
-      </>
-    )
-    if (!onSelect) return <div className={className}>{body}</div>
-    return (
-      <button type="button" className={className} onClick={onSelect}>
-        {body}
-      </button>
-    )
-  }
   return (
     <NearAccessKeyCard
       scheme={card.scheme}
       badge={card.badge ?? undefined}
       publicKey={card.publicKey}
-      onSelect={onSelect}
+      revealPrivateKey={card.revealPrivateKey}
+      revealPhrase={card.revealPhrase}
+      showRevoke={card.showRevoke}
+      revokeDisabled={card.revokeDisabled}
+      showSetPrimary={card.showSetPrimary}
+      setPrimaryDisabled={card.setPrimaryDisabled}
+      onRevealPrivateKey={onRevealPrivateKey}
+      onRevealPhrase={onRevealPhrase}
+      onRevoke={onRevoke}
+      onSetPrimary={onSetPrimary}
     />
   )
-}
-
-function truncateNearAccessKey(value: string): string {
-  const splitAt = value.indexOf(':')
-  const prefix = splitAt >= 0 ? value.slice(0, splitAt + 1) : ''
-  const body = splitAt >= 0 ? value.slice(splitAt + 1) : value
-  if (body.length <= 6) return value
-  return `${prefix}${body.slice(0, 4)}...${body.slice(-2)}`
 }

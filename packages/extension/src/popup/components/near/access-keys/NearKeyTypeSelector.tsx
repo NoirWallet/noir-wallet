@@ -1,17 +1,17 @@
 import { cn } from '@/lib/utils'
 import { useTranslation } from '@/popup/i18n'
 import { nearAccessKeyMessages } from '@/popup/i18n/near-access-key-messages'
-import type { NearAccessKeyScheme, NearKeyAddSource, NearKeyTypeOption } from './types'
+import type { NearAccessKeyScheme, NearKeyTypeOption } from './types'
 
 const SCHEME_LABEL = {
   ed25519: 'schemeEd25519',
-  'ml-dsa-65': 'schemeMlDsa65'
+  'ml-dsa-65': 'schemeMlDsaRecommended'
 } as const satisfies Record<NearAccessKeyScheme, keyof typeof nearAccessKeyMessages>
 
-const SOURCE_LABEL = {
-  'wallet-seed': 'sourceWalletPhrase',
-  'new-mnemonic': 'sourceNewPhrase'
-} as const satisfies Record<NearKeyAddSource, keyof typeof nearAccessKeyMessages>
+const SCHEME_BODY = {
+  ed25519: 'schemeEd25519Body',
+  'ml-dsa-65': 'schemeMlDsaBody'
+} as const satisfies Record<NearAccessKeyScheme, keyof typeof nearAccessKeyMessages>
 
 export function NearKeyTypeSelector({
   value = 'ml-dsa-65',
@@ -60,7 +60,7 @@ export function NearKeyTypeSelector({
                 {t(SCHEME_LABEL[option.scheme])}
               </span>
               <span className="mt-0.5 block text-xs text-muted">
-                {t(SOURCE_LABEL[option.source])}
+                {t(SCHEME_BODY[option.scheme])}
               </span>
             </span>
           </button>

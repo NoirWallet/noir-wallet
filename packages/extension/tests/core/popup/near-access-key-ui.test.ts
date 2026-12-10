@@ -2,13 +2,17 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { createElement, type ReactElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
+import { base58 } from '@scure/base'
 import { SecretTextBlock } from '@/popup/components/secret/SecretTextBlock'
 import { NearAccessKeyCard } from '@/popup/components/near/access-keys/NearAccessKeyCard'
-import { NearKeyActionSheet } from '@/popup/components/near/access-keys/NearKeyActionSheet'
 import { NearKeyOpProgress } from '@/popup/components/near/access-keys/NearKeyOpProgress'
 import { NearKeySecurityStatus } from '@/popup/components/near/access-keys/NearKeySecurityStatus'
 import { NearKeyTypeSelector } from '@/popup/components/near/access-keys/NearKeyTypeSelector'
 import { nearAccessKeyMessages } from '@/popup/i18n/near-access-key-messages'
+import {
+  mlDsa65PublicKeyHash,
+  NEAR_ML_DSA_65_PUBLIC_KEY_BYTES
+} from '@/core/chains/near/keys/public-key'
 
 const secret = 'ed25519:hidden-secret-value'
 
@@ -42,35 +46,41 @@ test('hidden secret is blurred and a revealed secret shows the value', () => {
   assert.equal(revealed.includes(secret), true)
 })
 
-test('action sheet omits revoke when that action is absent and shows the muted reason', () => {
-  const reason = 'Add NEAR to this account to add a key'
-  const sheet = markup(
-    createElement(NearKeyActionSheet, {
-      open: true,
-      onOpenChange: () => undefined,
-      reason,
-      actions: [
-        { id: 'export', onSelect: () => undefined },
-        { id: 'set-primary', disabled: true, onSelect: () => undefined }
-      ]
+test('an on-device card shows secrets and a key that cannot be revoked stays quiet', () => {
+  const onDevice = markup(
+    createElement(NearAccessKeyCard, {
+      scheme: 'ed25519',
+      badge: 'primary',
+      publicKey: 'ed25519:4fA2abcdefghijk9k',
+      revealPrivateKey: true,
+      revealPhrase: true,
+      showRevoke: true,
+      onRevealPrivateKey: () => undefined,
+      onRevealPhrase: () => undefined,
+      onRevoke: () => undefined
     })
   )
-  assert.equal(sheet.includes('Revoke'), false)
-  assert.match(sheet, /Set as primary/)
-  assert.match(sheet, /Export private key/)
-  assert.ok(sheet.indexOf('Set as primary') < sheet.indexOf('Export private key'))
-  assert.match(sheet, /disabled=""/)
-  assert.match(sheet, new RegExp(`<p class="text-xs text-muted">${reason}</p>`))
+  assert.match(onDevice, />Private Key</)
+  assert.match(onDevice, />Secret Phrase</)
+  assert.match(onDevice, />Revoke</)
+  assert.match(onDevice, /Public Key/)
+  assert.match(onDevice, /ed25519:4fA2abcdefghijk9k/)
+  assert.equal(onDevice.includes('Set as primary'), false)
 
-  const withRevoke = markup(
-    createElement(NearKeyActionSheet, {
-      open: true,
-      onOpenChange: () => undefined,
-      actions: [{ id: 'revoke', onSelect: () => undefined }]
+  const absent = markup(
+    createElement(NearAccessKeyCard, {
+      scheme: 'ml-dsa-65',
+      badge: 'not-on-device',
+      publicKey: 'ml-dsa-65-hash:3f2a0123456789c1'
     })
   )
-  assert.match(withRevoke, /text-danger/)
-  assert.match(withRevoke, />Revoke</)
+  assert.equal(absent.includes('Private Key'), false)
+  assert.equal(absent.includes('Secret Phrase'), false)
+  assert.equal(absent.includes('Revoke'), false)
+  assert.equal(absent.includes('Set as primary'), false)
+  assert.equal(absent.includes('This key cannot be revoked without its full public key'), false)
+  assert.match(absent, /Not on this device/)
+  assert.match(absent, /ml-dsa-65-hash:3f2a0123456789c1/)
 })
 
 test('security status renders one of the three labels', () => {
@@ -104,10 +114,11 @@ test('type selector defaults to ML-DSA-65 and follows the value prop', () => {
     })
   )
   assert.match(initial, /role="radiogroup"/)
-  assert.match(initial, /aria-checked="true"[\s\S]*ML-DSA-65/)
+  assert.match(initial, /aria-checked="true"[\s\S]*ML-DSA-65 \(Recommended\)/)
   assert.match(initial, /aria-checked="false"[\s\S]*Ed25519/)
-  assert.match(initial, /From this wallet(?:&#x27;|')s recovery phrase/)
-  assert.match(initial, /New 24-word recovery phrase/)
+  assert.match(initial, /Post-quantum key with 24-word seed phrase recovery/)
+  assert.match(initial, /Standard NEAR key with seed phrase recovery/)
+  assert.equal(initial.includes('secp256k1'), false)
 
   const chosen = markup(
     createElement(NearKeyTypeSelector, {
@@ -132,33 +143,55 @@ test('progress copy switches with the phase prop', () => {
   assert.equal(confirming.includes('Adding key'), false)
 })
 
-test('access key card truncates the public key and stays inert without a handler', () => {
+test('a short public key stays whole and a long ML-DSA key is shortened', () => {
   const publicKey = 'ed25519:4fA2abcdefghijk9k'
   const active = markup(
     createElement(NearAccessKeyCard, {
       scheme: 'ed25519',
       badge: 'primary',
-      publicKey,
-      onSelect: () => undefined
+      publicKey
     })
   )
-  assert.match(active, /<button/)
   assert.match(active, new RegExp(`title="${publicKey}"`))
-  assert.match(active, /ed25519:4fA2\.\.\.9k/)
+  assert.match(active, /ed25519:4fA2abcdefghijk9k/)
+  assert.equal(active.includes('ed25519:4fA2...9k'), false)
   assert.match(active, /text-primary/)
   assert.match(active, />Primary</)
 
-  const inert = markup(
+  const longBody = 'a'.repeat(120)
+  const longKey = `ml-dsa-65:${longBody}`
+  const shortened = markup(
     createElement(NearAccessKeyCard, {
       scheme: 'ml-dsa-65',
-      badge: 'not-on-device',
-      publicKey: 'ml-dsa-65-hash:3f2a0123456789c1'
+      publicKey: longKey
     })
   )
-  assert.equal(inert.includes('<button'), false)
-  assert.match(inert, /title="ml-dsa-65-hash:3f2a0123456789c1"/)
-  assert.match(inert, /ml-dsa-65-hash:3f2a\.\.\.c1/)
-  assert.match(inert, />Not on this device</)
+  assert.match(shortened, new RegExp(`title="${longKey}"`))
+  assert.match(shortened, /ml-dsa-65:aaaa\.\.\.aa/)
+  assert.equal(shortened.split(longBody).length - 1, 1)
+})
+
+test('a local ML-DSA card shows the hash instead of the shortened public key', () => {
+  const bytes = new Uint8Array(NEAR_ML_DSA_65_PUBLIC_KEY_BYTES).fill(9)
+  const body = base58.encode(bytes)
+  const publicKey = `ml-dsa-65:${body}`
+  const publicKeyHash = mlDsa65PublicKeyHash(bytes)
+  const card = markup(
+    createElement(NearAccessKeyCard, {
+      scheme: 'ml-dsa-65',
+      publicKey,
+      revealPrivateKey: true,
+      revealPhrase: true,
+      showRevoke: true,
+      onRevealPrivateKey: () => undefined,
+      onRevealPhrase: () => undefined,
+      onRevoke: () => undefined
+    })
+  )
+  assert.match(card, new RegExp(`title="${publicKey}"`))
+  assert.match(card, new RegExp(publicKeyHash))
+  assert.equal(card.includes(`ml-dsa-65:${body.slice(0, 4)}...${body.slice(-2)}`), false)
+  assert.match(card, />Revoke</)
 })
 
 const unchangedLocales = new Set([
@@ -186,6 +219,15 @@ const requiredEnglish = {
   setAsPrimary: 'Set as primary',
   done: 'Done',
   revealPrivateKey: 'Reveal private key',
+  publicKey: 'Public Key',
+  secretPhrase: 'Secret Phrase',
+  generateNewKey: 'Generate New Key',
+  hardwareKey: 'Hardware Key',
+  schemeMlDsaRecommended: 'ML-DSA-65 (Recommended)',
+  privateKeyWarning:
+    'Be very careful where you store or share this key. Anyone who has access to it can take over this wallet account.',
+  phraseWarning:
+    'Save these words to a password manager, or write them down and store in a secure place. Do not share them with anyone.',
   copyPrivateKey: 'Copy private key',
   revoke: 'Revoke',
   addingKey: 'Adding key',

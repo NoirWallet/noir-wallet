@@ -208,6 +208,12 @@ export const zcashWalletRuntimeClient = Object.freeze({
       if (item.nearImplicitBalanceYocto !== undefined && family !== 'near') {
         throw new Error('Wallet Background returned invalid address previews')
       }
+      if (
+        item.nearImplicitMlDsaFullAccess !== undefined &&
+        (family !== 'near' || typeof item.nearImplicitMlDsaFullAccess !== 'boolean')
+      ) {
+        throw new Error('Wallet Background returned invalid address previews')
+      }
       const nearImplicitBalanceYocto =
         item.nearImplicitBalanceYocto === undefined
           ? undefined
@@ -221,7 +227,10 @@ export const zcashWalletRuntimeClient = Object.freeze({
         ...(item.nearCandidatesTruncated === undefined
           ? {}
           : { nearCandidatesTruncated: item.nearCandidatesTruncated }),
-        ...(nearImplicitBalanceYocto === undefined ? {} : { nearImplicitBalanceYocto })
+        ...(nearImplicitBalanceYocto === undefined ? {} : { nearImplicitBalanceYocto }),
+        ...(item.nearImplicitMlDsaFullAccess === undefined
+          ? {}
+          : { nearImplicitMlDsaFullAccess: item.nearImplicitMlDsaFullAccess })
       })
     }
     for (const family of input.selectedNetworkFamilies) {

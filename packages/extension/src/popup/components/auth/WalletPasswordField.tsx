@@ -9,6 +9,7 @@ export function WalletPasswordField({
   invalid = false,
   label,
   placeholder,
+  disabled = false,
   className
 }: {
   readonly id: string
@@ -18,6 +19,7 @@ export function WalletPasswordField({
   readonly invalid?: boolean
   readonly label: string
   readonly placeholder?: string
+  readonly disabled?: boolean
   readonly className?: string
 }) {
   return (
@@ -31,6 +33,7 @@ export function WalletPasswordField({
         value={value}
         placeholder={placeholder}
         aria-invalid={invalid ? true : undefined}
+        disabled={disabled}
         onChange={event => onChange(event.target.value)}
         onKeyDown={event => {
           if (event.key === 'Enter') onEnter()

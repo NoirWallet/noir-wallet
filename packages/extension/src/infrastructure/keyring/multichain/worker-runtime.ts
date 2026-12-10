@@ -59,7 +59,10 @@ import {
   type RawWalletEngine
 } from './raw-wallet-engine'
 import { bindMultichainVaultPassword } from './password-binding'
-import { createNearAttachedKeyMaterial as createAttachedKeyMaterial } from '@/infrastructure/keyring/near-attached-keys/material'
+import {
+  createNearAttachedKeyMaterial as createAttachedKeyMaterial,
+  importNearAttachedMnemonicMaterial as importAttachedMnemonicMaterial
+} from '@/infrastructure/keyring/near-attached-keys/material'
 import {
   openNearAttachedKeyVault,
   type NearAttachedKeyScheme
@@ -490,6 +493,15 @@ export class MultichainWorkerRuntime {
     return createAttachedKeyMaterial(this.engine, input)
   }
 
+  importNearAttachedMnemonicMaterial(input: {
+    readonly password: string
+    readonly mnemonic: string
+    readonly chainId: 'near:mainnet' | 'near:testnet'
+  }) {
+    if (this.disposed) throw new KeyringError('WORKER_UNAVAILABLE')
+    return importAttachedMnemonicMaterial(this.engine, input)
+  }
+
   dispose(): void {
     if (this.disposed) return
     this.disposed = true
@@ -659,17 +671,34 @@ export class MultichainWorkerRuntime {
       const payload = readRecord(command.payload, 'near.attached-key.create payload')
       assertExactKeys(
         payload,
-        ['password', 'scheme', 'chainId'],
-        [],
+        ['password', 'chainId'],
+        ['scheme', 'mnemonic'],
         'near.attached-key.create payload'
       )
+      const chainId = readLiteral(payload.chainId, ['near:mainnet', 'near:testnet'], 'chainId')
+      const password = parseSecret(payload.password)
+      if (payload.mnemonic !== undefined) {
+        return {
+          password,
+          chainId,
+          mnemonic: parseMnemonic(payload.mnemonic)
+        }
+      }
       return {
-        password: parseSecret(payload.password),
-        scheme: readLiteral(payload.scheme, ['ed25519', 'ml-dsa-65'], 'scheme'),
-        chainId: readLiteral(payload.chainId, ['near:mainnet', 'near:testnet'], 'chainId')
+        password,
+        chainId,
+        scheme: readLiteral(payload.scheme, ['ed25519', 'ml-dsa-65'], 'scheme')
       }
     }, 'INVALID_CREDENTIAL')
     try {
+      if (input.mnemonic !== undefined) {
+        const keys = await this.importNearAttachedMnemonicMaterial({
+          password: input.password,
+          chainId: input.chainId,
+          mnemonic: input.mnemonic
+        })
+        return Object.freeze({ keys })
+      }
       const created = await this.createNearAttachedKeyMaterial(input)
       return Object.freeze({
         words: created.words,

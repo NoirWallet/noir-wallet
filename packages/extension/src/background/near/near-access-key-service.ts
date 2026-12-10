@@ -6,6 +6,7 @@
  * prepared operation in place. The next resume completes it from the chain
  * list without a second broadcast when the key is already present.
  */
+import type { NearMlDsaPublicKeyLookup } from '@/core/chains/near/access-keys/nearblocks-public-key'
 import { parseNearAnyPublicKey } from '@/core/chains/near/keys/public-key'
 import {
   mergeNearAccessKeyViews,
@@ -28,10 +29,14 @@ import {
   type NearSecurityStatus
 } from '@/core/chains/near/access-keys'
 import { detectPrivateKeyImport } from '@/core/keyring/application/private-key-import-detection'
+import { validateLedgerNearDerivationPath } from '@/core/wallet/ledger-derivation-path'
 import type { NearAccessKeyExecutionInput } from '@/infrastructure/chains/near/access-keys'
 import type { RawEncryptedVault } from '@/infrastructure/keyring/multichain/raw-wallet-engine'
 import {
+  NearAttachedKeySlotError,
+  openNearAttachedRecoveryPhrase,
   saveNearAttachedKeySlot,
+  type NearAttachedKeySlotRecord,
   type NearAttachedKeySlotStore
 } from '@/infrastructure/keyring/near-attached-keys'
 
@@ -126,6 +131,10 @@ export interface NearAccessKeyCryptoPort {
     readonly password: string
   }): Promise<'ok' | 'incorrect-password' | 'locked'>
   readSessionPassword(): Promise<string>
+  readWalletMnemonic(input: {
+    readonly walletId: string
+    readonly password: string
+  }): Promise<readonly string[] | null>
   createAttachedKey(input: {
     readonly password: string
     readonly scheme: NearAccessKeyScheme
@@ -146,6 +155,11 @@ export interface NearAccessKeyCryptoPort {
     readonly privateKey: string
     readonly chainId: NearAccessKeyChainId
   }): Promise<NearAccessKeyImportedMaterial>
+  importMnemonic(input: {
+    readonly password: string
+    readonly mnemonic: string
+    readonly chainId: NearAccessKeyChainId
+  }): Promise<readonly NearAccessKeyImportedMaterial[]>
   exportPrivateKey(input: {
     readonly walletId: string
     readonly accountId: string
@@ -165,13 +179,19 @@ export interface NearAccessKeyServiceDeps {
   readonly directory: NearAccessKeyDirectory
   readonly chain: NearAccessKeyChainPort
   readonly crypto: NearAccessKeyCryptoPort
+  readonly resolveMlDsaPublicKey?: (input: NearMlDsaPublicKeyLookup) => Promise<string>
+}
+
+export interface NearAccessKeyListedView extends NearAccessKeyView {
+  readonly hasRecoveryPhrase: boolean
 }
 
 export interface NearAccessKeyListResult {
-  readonly views: readonly NearAccessKeyView[]
+  readonly views: readonly NearAccessKeyListedView[]
   readonly securityStatus: NearSecurityStatus
   readonly addOptions: NearAddKeyAvailability
   readonly balanceCoversAdd: boolean
+  readonly accountOnChain: boolean
   readonly otherWalletPrimaryPublicKeys: readonly string[]
 }
 
@@ -226,9 +246,18 @@ export function createNearAccessKeyService(deps: NearAccessKeyServiceDeps) {
     return found.account
   }
 
-  function rejectHardware(account: NearAccessKeyAccountContext): void {
+  function rejectSecrets(account: NearAccessKeyAccountContext): void {
     if (account.walletKind === 'ledger') throw new NearAccessKeyRequestError('ledger')
     if (account.walletKind === 'pea') throw new NearAccessKeyRequestError('pea')
+  }
+
+  function rejectPea(account: NearAccessKeyAccountContext): void {
+    if (account.walletKind === 'pea') throw new NearAccessKeyRequestError('pea')
+  }
+
+  function requireAddFunding(chain: ChainView): void {
+    if (chain.status !== 'ready') throw new NearAccessKeyRequestError('account-not-on-chain')
+    if (!chain.balanceCoversAdd) throw new NearAccessKeyRequestError('insufficient-balance')
   }
 
   function requireSigner(account: NearAccessKeyAccountContext): NearResolvedSigner {
@@ -342,6 +371,27 @@ export function createNearAccessKeyService(deps: NearAccessKeyServiceDeps) {
         management: account.management
       })
     }
+  }
+
+  async function deleteTargetPublicKey(
+    account: NearAccessKeyAccountContext,
+    view: NearAccessKeyView
+  ): Promise<string> {
+    if (!view.publicKey.startsWith('ml-dsa-65-hash:')) return view.publicKey
+    const resolve = deps.resolveMlDsaPublicKey
+    if (!resolve) throw new NearAccessKeyRequestError('hash-only')
+    let resolved: string
+    try {
+      resolved = await resolve({
+        network: account.network,
+        accountId: account.nearAccountId,
+        publicKeyHash: view.publicKey
+      })
+    } catch (error) {
+      if (error instanceof NearAccessKeyRequestError) throw error
+      throw new NearAccessKeyRequestError('hash-only')
+    }
+    return confirmedMlDsaKey(resolved, view.publicKey)
   }
 
   function findView(
@@ -532,17 +582,7 @@ export function createNearAccessKeyService(deps: NearAccessKeyServiceDeps) {
       if (record.chainId !== op.chainId || !sameNearKey(record.publicKey, op.publicKey)) continue
       const current = sameAccount(record, op)
       if (!current && record.nearAccountId !== op.nearAccountId) continue
-      if (current && record.signer.kind === 'attached-key') {
-        await deps.keys.deleteRecord(
-          record.walletId,
-          record.accountId,
-          record.chainId,
-          record.publicKey
-        )
-        await deleteAttachment(op.keyDomainId, record.accountId, record.signer.attachmentId)
-        continue
-      }
-      if (record.addedAt !== undefined) await saveRecord(withAddedAt(record, undefined))
+      await dropAbsentRecord(record, current ? op.keyDomainId : record.walletId)
     }
   }
 
@@ -581,9 +621,24 @@ export function createNearAccessKeyService(deps: NearAccessKeyServiceDeps) {
       ) {
         continue
       }
-      const onChain = chainHasFullAccess(keys, record.publicKey)
-      if (onChain && record.addedAt === undefined) await saveRecord(withAddedAt(record, now()))
-      if (!onChain && record.addedAt !== undefined) await saveRecord(withAddedAt(record, undefined))
+      const present = chainListsKey(keys, record.publicKey)
+      if (present && record.addedAt === undefined && chainHasFullAccess(keys, record.publicKey)) {
+        await saveRecord(withAddedAt(record, now()))
+      } else if (!present && current && droppedWhenAbsent(record)) {
+        await dropAbsentRecord(record, account.keyDomainId)
+      }
+    }
+  }
+
+  async function dropAbsentRecord(record: NearAccessKeyRecord, keyDomainId: string): Promise<void> {
+    await deps.keys.deleteRecord(
+      record.walletId,
+      record.accountId,
+      record.chainId,
+      record.publicKey
+    )
+    if (record.signer.kind === 'attached-key') {
+      await deleteAttachment(keyDomainId, record.accountId, record.signer.attachmentId)
     }
   }
 
@@ -619,6 +674,95 @@ export function createNearAccessKeyService(deps: NearAccessKeyServiceDeps) {
     })
   }
 
+  async function importMnemonic(
+    account: NearAccessKeyAccountContext,
+    phrase: string,
+    walletPassword: string
+  ): Promise<{ readonly publicKey: string }> {
+    await password(account, walletPassword)
+    const chain = await chainFor(account)
+    let derived: readonly NearAccessKeyImportedMaterial[]
+    try {
+      derived = await deps.crypto.importMnemonic({
+        password: walletPassword,
+        mnemonic: phrase,
+        chainId: account.chainId
+      })
+    } catch (error) {
+      if (error instanceof NearAccessKeyRequestError) throw error
+      throw new NearAccessKeyRequestError('invalid-private-key')
+    }
+    const imported = derived.find(item => chainHasFullAccess(chain.keys, item.publicKey))
+    if (!imported) throw new NearAccessKeyRequestError('key-not-on-account')
+    return saveImportedKey(account, imported, walletPassword, phrase)
+  }
+
+  async function saveImportedKey(
+    account: NearAccessKeyAccountContext,
+    imported: NearAccessKeyImportedMaterial,
+    walletPassword: string,
+    phrase: string | null
+  ): Promise<{ readonly publicKey: string }> {
+    const scope = await deps.keys.readScope(keyScope(account))
+    if (
+      scope.records.some(
+        record =>
+          sameNearKey(record.publicKey, imported.publicKey) &&
+          nearAccessKeySignerCanSign(record.signer)
+      )
+    ) {
+      throw new NearAccessKeyRequestError('already-added')
+    }
+    if (await deps.ops.preparedFor(account.network, account.walletId, account.accountId)) {
+      throw new NearAccessKeyRequestError('operation-in-progress')
+    }
+    if (account.credentialGenerationId.length === 0) {
+      throw new NearAccessKeyRequestError('save-failed')
+    }
+    const attachmentId = `attached:${crypto.randomUUID()}`
+    await enqueue(scopeOf(account), async () => {
+      if (await deps.ops.preparedFor(account.network, account.walletId, account.accountId)) {
+        throw new NearAccessKeyRequestError('operation-in-progress')
+      }
+      try {
+        await saveNearAttachedKeySlot({
+          store: deps.slots,
+          password: walletPassword,
+          keyDomainId: account.keyDomainId,
+          accountId: account.accountId,
+          attachmentId,
+          credentialGenerationId: account.credentialGenerationId,
+          scheme: imported.scheme,
+          origin: 'imported',
+          publicKey: imported.publicKey,
+          vault: imported.vault,
+          ...(phrase ? { recoveryPhrase: phrase } : {})
+        })
+      } catch {
+        throw new NearAccessKeyRequestError('save-failed')
+      }
+      try {
+        await saveRecord(
+          withAddedAt(
+            buildRecord(account, {
+              scheme: imported.scheme,
+              publicKey: imported.publicKey,
+              publicKeyHash:
+                imported.publicKeyHash ?? publicKeyHash(imported.scheme, imported.publicKey),
+              signer: { kind: 'attached-key', attachmentId, origin: 'imported' },
+              nearAccountId: account.nearAccountId
+            }),
+            now()
+          )
+        )
+      } catch (error) {
+        await deleteAttachment(account.keyDomainId, account.accountId, attachmentId)
+        throw error
+      }
+    })
+    return { publicKey: imported.publicKey }
+  }
+
   return {
     async list(input: {
       readonly walletId: string
@@ -631,16 +775,23 @@ export function createNearAccessKeyService(deps: NearAccessKeyServiceDeps) {
       if (chain.status === 'ready') await reconcile(account, chain.keys)
       const listed = await optionsFor(account, chain)
       const { views } = await viewsFor(account, chain.keys)
+      const slots = await deps.slots.listByKeyDomain(account.keyDomainId)
       const catalog = await deps.keys.readAll()
       void enqueue(scopeOf(account), async () => {
         const op = await deps.ops.preparedFor(account.network, account.walletId, account.accountId)
         if (op) await settle(op.opId)
       })
       return {
-        views,
+        views: views.map(view =>
+          Object.freeze({
+            ...view,
+            hasRecoveryPhrase: recoveryPhraseAvailable(view, account, slots)
+          })
+        ),
         securityStatus: nearSecurityStatus(chain.keys),
         addOptions: listed.availability,
         balanceCoversAdd: chain.status === 'ready' && chain.balanceCoversAdd,
+        accountOnChain: chain.status === 'ready',
         otherWalletPrimaryPublicKeys: otherPrimaryKeys(catalog, account, chain.keys)
       }
     },
@@ -655,8 +806,9 @@ export function createNearAccessKeyService(deps: NearAccessKeyServiceDeps) {
       readonly confirmIndexes: readonly [number, number]
     }> {
       const account = await requireAccount(input)
-      rejectHardware(account)
+      rejectPea(account)
       const chain = await chainFor(account)
+      requireAddFunding(chain)
       const listed = await optionsFor(account, chain)
       if (!listed.availability.available)
         throw new NearAccessKeyRequestError(listed.availability.reason)
@@ -727,7 +879,8 @@ export function createNearAccessKeyService(deps: NearAccessKeyServiceDeps) {
           scheme: input.scheme,
           origin: 'generated',
           publicKey: material.publicKey,
-          vault: material.vault
+          vault: material.vault,
+          recoveryPhrase: words.join(' ')
         })
       } catch {
         deps.drafts.discard(account, draftId)
@@ -746,7 +899,7 @@ export function createNearAccessKeyService(deps: NearAccessKeyServiceDeps) {
       readonly draftId: string
     }): Promise<{ readonly discarded: true }> {
       const account = await requireAccount(input)
-      rejectHardware(account)
+      rejectPea(account)
       const draft = deps.drafts.discard(account, input.draftId)
       if (!draft) throw new NearAccessKeyRequestError('draft-not-found')
       await dropDraft(draft)
@@ -760,9 +913,10 @@ export function createNearAccessKeyService(deps: NearAccessKeyServiceDeps) {
       readonly source: 'wallet-seed' | 'draft'
       readonly draftId?: string
       readonly answers?: readonly [string, string]
+      readonly confirmIndexes?: readonly [number, number]
     }): Promise<{ readonly opId: string }> {
       const account = await requireAccount(input)
-      rejectHardware(account)
+      rejectPea(account)
       let requestedExpired = false
       for (const item of deps.drafts.sweepExpired()) {
         if (
@@ -776,9 +930,10 @@ export function createNearAccessKeyService(deps: NearAccessKeyServiceDeps) {
       }
       if (requestedExpired) throw new NearAccessKeyRequestError('draft-expired')
       const chain = await chainFor(account)
+      requireAddFunding(chain)
       const listed = await optionsFor(account, chain)
       if (input.source === 'wallet-seed') {
-        if (input.draftId !== undefined || input.answers !== undefined) {
+        if (input.draftId !== undefined) {
           throw new NearAccessKeyRequestError('invalid-message')
         }
         if (!listed.availability.available)
@@ -788,6 +943,16 @@ export function createNearAccessKeyService(deps: NearAccessKeyServiceDeps) {
         const onChain = chainHasFullAccess(chain.keys, listed.derived.publicKey)
         if (!onChain) requireSigner(account)
         await password(account, input.password)
+        const phrase = await walletPhrase(deps.crypto, account, input.password)
+        if (
+          !input.answers ||
+          !input.confirmIndexes ||
+          !phraseAnswersMatch(phrase, input.confirmIndexes, input.answers)
+        ) {
+          throw new NearAccessKeyRequestError(
+            input.answers && input.confirmIndexes ? 'confirmation-mismatch' : 'invalid-message'
+          )
+        }
         const scope = await deps.keys.readScope(keyScope(account))
         const existing = scope.records.find(record =>
           sameNearKey(record.publicKey, listed.derived?.publicKey ?? '')
@@ -870,7 +1035,9 @@ export function createNearAccessKeyService(deps: NearAccessKeyServiceDeps) {
       readonly password: string
     }): Promise<{ readonly publicKey: string }> {
       const account = await requireAccount(input)
-      rejectHardware(account)
+      rejectPea(account)
+      const phrase = mnemonicPhrase(input.privateKey)
+      if (phrase) return importMnemonic(account, phrase, input.password)
       const detected = detectPrivateKeyImport(input.privateKey)
       if (detected?.format !== 'near-ed25519' && detected?.format !== 'near-ml-dsa-65') {
         throw new NearAccessKeyRequestError('invalid-private-key')
@@ -892,62 +1059,101 @@ export function createNearAccessKeyService(deps: NearAccessKeyServiceDeps) {
       if (!chainHasFullAccess(chain.keys, imported.publicKey)) {
         throw new NearAccessKeyRequestError('key-not-on-account')
       }
+      return saveImportedKey(account, imported, input.password, null)
+    },
+
+    async verifyPassword(input: {
+      readonly walletId: string
+      readonly accountId: string
+      readonly password: string
+    }): Promise<{ readonly verified: true }> {
+      const account = await requireAccount(input)
+      rejectPea(account)
+      await password(account, input.password)
+      return { verified: true }
+    },
+
+    async importHardware(input: {
+      readonly walletId: string
+      readonly accountId: string
+      readonly publicKey: string
+      readonly derivationPath: string
+      readonly password: string
+    }): Promise<{ readonly publicKey: string }> {
+      const account = await requireAccount(input)
+      rejectPea(account)
+      const publicKey = readHardwarePublicKey(input.publicKey)
+      const derivationPath = readHardwarePath(input.derivationPath)
+      await password(account, input.password)
+      const chain = await chainFor(account)
+      if (!chainHasFullAccess(chain.keys, publicKey)) {
+        throw new NearAccessKeyRequestError('key-not-on-account')
+      }
       const scope = await deps.keys.readScope(keyScope(account))
-      if (
-        scope.records.some(
-          record =>
-            sameNearKey(record.publicKey, imported.publicKey) &&
-            nearAccessKeySignerCanSign(record.signer)
-        )
-      ) {
+      if (scope.records.some(record => sameNearKey(record.publicKey, publicKey))) {
         throw new NearAccessKeyRequestError('already-added')
       }
       if (await deps.ops.preparedFor(account.network, account.walletId, account.accountId)) {
         throw new NearAccessKeyRequestError('operation-in-progress')
       }
-      if (account.credentialGenerationId.length === 0)
-        throw new NearAccessKeyRequestError('save-failed')
-      const attachmentId = `attached:${crypto.randomUUID()}`
       await enqueue(scopeOf(account), async () => {
         if (await deps.ops.preparedFor(account.network, account.walletId, account.accountId)) {
           throw new NearAccessKeyRequestError('operation-in-progress')
         }
-        try {
-          await saveNearAttachedKeySlot({
-            store: deps.slots,
-            password: input.password,
-            keyDomainId: account.keyDomainId,
-            accountId: account.accountId,
-            attachmentId,
-            credentialGenerationId: account.credentialGenerationId,
-            scheme: imported.scheme,
-            origin: 'imported',
-            publicKey: imported.publicKey,
-            vault: imported.vault
-          })
-        } catch {
-          throw new NearAccessKeyRequestError('save-failed')
-        }
-        try {
-          await saveRecord(
-            withAddedAt(
-              buildRecord(account, {
-                scheme: imported.scheme,
-                publicKey: imported.publicKey,
-                publicKeyHash:
-                  imported.publicKeyHash ?? publicKeyHash(imported.scheme, imported.publicKey),
-                signer: { kind: 'attached-key', attachmentId, origin: 'imported' },
-                nearAccountId: account.nearAccountId
-              }),
-              now()
-            )
+        await saveRecord(
+          withAddedAt(
+            buildRecord(account, {
+              scheme: 'ed25519',
+              publicKey,
+              signer: { kind: 'hardware', vendor: 'ledger', derivationPath },
+              nearAccountId: account.nearAccountId
+            }),
+            now()
           )
-        } catch (error) {
-          await deleteAttachment(account.keyDomainId, account.accountId, attachmentId)
-          throw error
-        }
+        )
       })
-      return { publicKey: imported.publicKey }
+      return { publicKey }
+    },
+
+    async addHardware(input: {
+      readonly walletId: string
+      readonly accountId: string
+      readonly publicKey: string
+      readonly derivationPath: string
+      readonly password: string
+    }): Promise<{ readonly opId: string }> {
+      const account = await requireAccount(input)
+      rejectPea(account)
+      const publicKey = readHardwarePublicKey(input.publicKey)
+      const derivationPath = readHardwarePath(input.derivationPath)
+      const chain = await chainFor(account)
+      requireAddFunding(chain)
+      if (chainHasFullAccess(chain.keys, publicKey)) {
+        throw new NearAccessKeyRequestError('already-added')
+      }
+      requireSigner(account)
+      await password(account, input.password)
+      const scope = await deps.keys.readScope(keyScope(account))
+      if (scope.records.some(record => sameNearKey(record.publicKey, publicKey))) {
+        throw new NearAccessKeyRequestError('already-added')
+      }
+      if (await deps.ops.preparedFor(account.network, account.walletId, account.accountId)) {
+        throw new NearAccessKeyRequestError('operation-in-progress')
+      }
+      const record = buildRecord(account, {
+        scheme: 'ed25519',
+        publicKey,
+        signer: { kind: 'hardware', vendor: 'ledger', derivationPath },
+        nearAccountId: account.nearAccountId
+      })
+      await saveRecord(record)
+      const opId = await signingOp(account, record, 'add', {
+        setPrimary: false,
+        rollback: 'new-record',
+        rewriteNearAccountId: null,
+        attachmentId: null
+      })
+      return { opId }
     },
 
     async exportKey(input: {
@@ -957,7 +1163,7 @@ export function createNearAccessKeyService(deps: NearAccessKeyServiceDeps) {
       readonly password: string
     }): Promise<{ readonly privateKey: string }> {
       const account = await requireAccount(input)
-      rejectHardware(account)
+      rejectSecrets(account)
       const scope = await deps.keys.readScope(keyScope(account))
       const record = scope.records.find(item => sameNearKey(item.publicKey, input.publicKey))
       if (!record || !nearAccessKeySignerCanSign(record.signer)) {
@@ -983,6 +1189,70 @@ export function createNearAccessKeyService(deps: NearAccessKeyServiceDeps) {
       }
     },
 
+    async previewWalletPhrase(input: {
+      readonly walletId: string
+      readonly accountId: string
+    }): Promise<{
+      readonly words: readonly string[]
+      readonly confirmIndexes: readonly [number, number]
+    }> {
+      const account = await requireAccount(input)
+      rejectSecrets(account)
+      const chain = await chainFor(account)
+      const listed = await optionsFor(account, chain)
+      if (!listed.availability.available)
+        throw new NearAccessKeyRequestError(listed.availability.reason)
+      if (!listed.availability.options.some(option => option.source === 'wallet-seed')) {
+        throw new NearAccessKeyRequestError('source-unavailable')
+      }
+      let sessionPassword: string
+      try {
+        sessionPassword = await deps.crypto.readSessionPassword()
+      } catch {
+        throw new NearAccessKeyRequestError('locked')
+      }
+      const words = await walletPhrase(deps.crypto, account, sessionPassword)
+      if (words.length !== 24) throw new NearAccessKeyRequestError('source-unavailable')
+      return { words, confirmIndexes: chooseConfirmIndexes(words.length) }
+    },
+
+    async exportPhrase(input: {
+      readonly walletId: string
+      readonly accountId: string
+      readonly publicKey: string
+      readonly password: string
+    }): Promise<{ readonly words: readonly string[] }> {
+      const account = await requireAccount(input)
+      rejectSecrets(account)
+      const scope = await deps.keys.readScope(keyScope(account))
+      const record = scope.records.find(item => sameNearKey(item.publicKey, input.publicKey))
+      if (!record || !nearAccessKeySignerCanSign(record.signer)) {
+        throw new NearAccessKeyRequestError('not-signable')
+      }
+      await password(account, input.password)
+      const signer = record.signer
+      if (signer.kind === 'attached-key') {
+        const slots = await deps.slots.listByKeyDomain(account.keyDomainId)
+        const slot = slots.find(
+          item =>
+            item.accountId === account.accountId &&
+            item.attachmentId === signer.attachmentId &&
+            sameNearKey(item.publicKey, record.publicKey)
+        )
+        if (!slot) throw new NearAccessKeyRequestError('not-signable')
+        const phrase = await readSlotPhrase(slot, input.password)
+        return { words: phrase.split(' ') }
+      }
+      if (
+        signer.kind !== 'account' &&
+        signer.kind !== 'wallet-seed' &&
+        signer.kind !== 'mnemonic-vault'
+      ) {
+        throw new NearAccessKeyRequestError('not-signable')
+      }
+      return { words: await walletPhrase(deps.crypto, account, input.password) }
+    },
+
     async setPrimary(input: {
       readonly walletId: string
       readonly accountId: string
@@ -990,7 +1260,7 @@ export function createNearAccessKeyService(deps: NearAccessKeyServiceDeps) {
       readonly password: string
     }): Promise<{ readonly primaryPublicKey: string } | { readonly opId: string }> {
       const account = await requireAccount(input)
-      rejectHardware(account)
+      rejectPea(account)
       const chain = await chainFor(account)
       const { views } = await viewsFor(account, chain.keys)
       const view = findView(views, input.publicKey)
@@ -1001,6 +1271,7 @@ export function createNearAccessKeyService(deps: NearAccessKeyServiceDeps) {
       const onChain = chainHasFullAccess(chain.keys, record.publicKey)
       if (!onChain) {
         requireSigner(account)
+        requireAddFunding(chain)
         const listed = await optionsFor(account, chain)
         if (!listed.availability.available)
           throw new NearAccessKeyRequestError(listed.availability.reason)
@@ -1043,7 +1314,10 @@ export function createNearAccessKeyService(deps: NearAccessKeyServiceDeps) {
       readonly password: string
     }): Promise<{ readonly opId: string }> {
       const account = await requireAccount(input)
-      rejectHardware(account)
+      rejectPea(account)
+      if (account.walletKind === 'ledger' || account.management === 'ledger') {
+        throw new NearAccessKeyRequestError('ledger')
+      }
       requireSigner(account)
       const chain = await chainFor(account)
       const { views } = await viewsFor(account, chain.keys)
@@ -1051,6 +1325,7 @@ export function createNearAccessKeyService(deps: NearAccessKeyServiceDeps) {
       if (!view) throw new NearAccessKeyRequestError('key-not-found')
       if (!view.revoke.allowed) throw new NearAccessKeyRequestError(view.revoke.reason)
       await password(account, input.password)
+      const targetPublicKey = await deleteTargetPublicKey(account, view)
       const record = view.localRecord
       const opId = await begin({
         network: account.network,
@@ -1059,7 +1334,7 @@ export function createNearAccessKeyService(deps: NearAccessKeyServiceDeps) {
         chainId: account.chainId,
         keyDomainId: account.keyDomainId,
         nearAccountId: account.nearAccountId,
-        publicKey: view.publicKey,
+        publicKey: targetPublicKey,
         scheme: record?.scheme ?? (view.scheme === 'secp256k1' ? 'ed25519' : view.scheme),
         action: 'delete',
         setPrimary: false,
@@ -1299,8 +1574,88 @@ function otherPrimaryKeys(
   return Object.freeze(warning)
 }
 
+function mnemonicPhrase(value: string): string | null {
+  const words = value.trim().toLowerCase().split(/\s+/)
+  if ((words.length !== 12 && words.length !== 24) || words.some(word => !/^[a-z]+$/.test(word))) {
+    return null
+  }
+  return words.join(' ')
+}
+
+function readHardwarePublicKey(value: string): string {
+  try {
+    const parsed = readNearChainPublicKey(value)
+    if (parsed.form !== 'ed25519') throw new Error('scheme')
+    return parsed.publicKey
+  } catch (error) {
+    if (error instanceof NearAccessKeyRequestError) throw error
+    throw new NearAccessKeyRequestError('invalid-private-key')
+  }
+}
+
+function readHardwarePath(value: string): string {
+  try {
+    return validateLedgerNearDerivationPath(value)
+  } catch {
+    throw new NearAccessKeyRequestError('invalid-message')
+  }
+}
+
+function recoveryPhraseAvailable(
+  view: NearAccessKeyView,
+  account: NearAccessKeyAccountContext,
+  slots: readonly NearAttachedKeySlotRecord[]
+): boolean {
+  const signer = view.signer
+  if (!signer) return false
+  if (signer.kind === 'attached-key') {
+    return slots.some(
+      slot =>
+        slot.accountId === account.accountId &&
+        slot.attachmentId === signer.attachmentId &&
+        slot.recoveryPhrase !== null &&
+        slot.recoveryPhrase.byteLength > 0
+    )
+  }
+  if (
+    signer.kind === 'account' ||
+    signer.kind === 'wallet-seed' ||
+    signer.kind === 'mnemonic-vault'
+  ) {
+    return account.walletKind === 'mnemonic-12' || account.walletKind === 'mnemonic-24'
+  }
+  return false
+}
+
+function confirmedMlDsaKey(publicKey: string, publicKeyHash: string): string {
+  try {
+    const parsed = parseNearAnyPublicKey(publicKey)
+    if (parsed.scheme === 'ml-dsa-65' && parsed.publicKeyHash === publicKeyHash) {
+      return parsed.publicKey
+    }
+  } catch {
+    throw new NearAccessKeyRequestError('hash-only')
+  }
+  throw new NearAccessKeyRequestError('hash-only')
+}
+
+function chainListsKey(keys: readonly NearChainAccessKey[], publicKey: string): boolean {
+  return keys.some(key => sameNearKey(key.publicKey, publicKey))
+}
+
 function chainHasFullAccess(keys: readonly NearChainAccessKey[], publicKey: string): boolean {
   return keys.some(key => key.permission === 'full-access' && sameNearKey(key.publicKey, publicKey))
+}
+
+// addedAt means this key was confirmed on chain. A successful chain read that no
+// longer lists it removes the record. Attached, hardware, and mnemonic-vault
+// records are removed even after addedAt was cleared, because those signers are
+// stored for a key that was already on the account. Account and wallet-seed
+// records without addedAt are unfinished adds and stay visible.
+function droppedWhenAbsent(record: NearAccessKeyRecord): boolean {
+  if (record.addedAt !== undefined) return true
+  const kind = record.signer.kind
+  return kind === 'attached-key' || kind === 'hardware' || kind === 'mnemonic-vault'
 }
 
 function sameNearKey(left: string, right: string): boolean {
@@ -1326,22 +1681,72 @@ function sameNearKey(left: string, right: string): boolean {
 }
 
 function answersMatch(draft: NearAccessKeyDraft, answers: readonly [string, string]): boolean {
-  const [first, second] = draft.confirmIndexes
+  return phraseAnswersMatch(draft.words, draft.confirmIndexes, answers)
+}
+
+function phraseAnswersMatch(
+  words: readonly string[],
+  indexes: readonly [number, number],
+  answers: readonly [string, string]
+): boolean {
+  const [first, second] = indexes
+  if (
+    !Number.isInteger(first) ||
+    !Number.isInteger(second) ||
+    first < 0 ||
+    second < 0 ||
+    first >= words.length ||
+    second >= words.length ||
+    first === second
+  ) {
+    return false
+  }
   return (
-    normalizeWord(answers[0]) === normalizeWord(draft.words[first] ?? '') &&
-    normalizeWord(answers[1]) === normalizeWord(draft.words[second] ?? '')
+    normalizeWord(answers[0]) === normalizeWord(words[first] ?? '') &&
+    normalizeWord(answers[1]) === normalizeWord(words[second] ?? '')
   )
+}
+
+async function walletPhrase(
+  cryptoPort: NearAccessKeyCryptoPort,
+  account: NearAccessKeyAccountContext,
+  password: string
+): Promise<readonly string[]> {
+  let words: readonly string[] | null
+  try {
+    words = await cryptoPort.readWalletMnemonic({ walletId: account.walletId, password })
+  } catch {
+    throw new NearAccessKeyRequestError('not-signable')
+  }
+  if (
+    !words ||
+    (words.length !== 12 && words.length !== 24) ||
+    words.some(word => word.length === 0)
+  ) {
+    throw new NearAccessKeyRequestError('not-signable')
+  }
+  return words
+}
+
+async function readSlotPhrase(slot: NearAttachedKeySlotRecord, password: string): Promise<string> {
+  try {
+    const phrase = await openNearAttachedRecoveryPhrase(slot, password)
+    if (!phrase) throw new NearAttachedKeySlotError(slot.slotId)
+    return phrase
+  } catch {
+    throw new NearAccessKeyRequestError('not-signable')
+  }
 }
 
 function normalizeWord(word: string): string {
   return word.trim().toLowerCase()
 }
 
-function chooseConfirmIndexes(): readonly [number, number] {
+function chooseConfirmIndexes(count = 24): readonly [number, number] {
   const bytes = new Uint8Array(2)
   crypto.getRandomValues(bytes)
-  const first = (bytes[0] ?? 0) % 24
-  let second = (bytes[1] ?? 0) % 23
+  const first = (bytes[0] ?? 0) % count
+  let second = (bytes[1] ?? 0) % (count - 1)
   if (second >= first) second += 1
-  return [first, second]
+  return first < second ? [first, second] : [second, first]
 }

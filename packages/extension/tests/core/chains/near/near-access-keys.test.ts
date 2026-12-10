@@ -326,7 +326,7 @@ describe('NEAR full-access key store', () => {
     })
   })
 
-  it('stores an attached key and rejects mnemonic-vault or hardware signers', async () => {
+  it('stores an attached or ledger key and rejects mnemonic-vault or keystone signers', async () => {
     const { storage, store } = openStore()
     await assert.rejects(() =>
       store.save(
@@ -340,8 +340,8 @@ describe('NEAR full-access key store', () => {
         ed25519Record({
           signer: {
             kind: 'hardware',
-            vendor: 'ledger',
-            derivationPath: "m/44'/397'/0'"
+            vendor: 'keystone',
+            derivationPath: "m/44'/397'/0'/0'/0'"
           }
         })
       )
@@ -358,11 +358,22 @@ describe('NEAR full-access key store', () => {
         signer: { kind: 'attached-key', attachmentId: 'slot-ml', origin: 'generated' }
       })
     )
+    await store.save(
+      ed25519Record({
+        publicKey: ED25519_B,
+        signer: {
+          kind: 'hardware',
+          vendor: 'ledger',
+          derivationPath: "m/44'/397'/0'/0'/0'"
+        }
+      })
+    )
     assert.deepEqual(
       (await store.read(SCOPE)).map(record => record.signer),
       [
         { kind: 'attached-key', attachmentId: 'slot-ed', origin: 'imported' },
-        { kind: 'attached-key', attachmentId: 'slot-ml', origin: 'generated' }
+        { kind: 'attached-key', attachmentId: 'slot-ml', origin: 'generated' },
+        { kind: 'hardware', vendor: 'ledger', derivationPath: "m/44'/397'/0'/0'/0'" }
       ]
     )
   })
@@ -589,11 +600,11 @@ describe('NEAR access key views', () => {
     const hashOnly = findView(views, ML_DSA_OTHER_HASH)
     assert.equal(hashOnly.presence, 'not-on-device')
     assert.equal(hashOnly.localRecord, null)
-    assert.deepEqual(hashOnly.actions, [])
-    assert.deepEqual(hashOnly.revoke, { allowed: false, reason: 'hash-only' })
+    assert.deepEqual(hashOnly.actions, ['revoke'])
+    assert.deepEqual(hashOnly.revoke, { allowed: true })
   })
 
-  it('refuses to revoke a hash-only key even when another signable key remains', () => {
+  it('allows revoking a hash-only key when another signable key remains', () => {
     const hashOnly = findView(
       listedViews({
         records: [ed25519Record()],
@@ -603,8 +614,8 @@ describe('NEAR access key views', () => {
       ML_DSA_OTHER_HASH
     )
     assert.equal(hashOnly.primary, false)
-    assert.deepEqual(hashOnly.actions, [])
-    assert.deepEqual(hashOnly.revoke, { allowed: false, reason: 'hash-only' })
+    assert.deepEqual(hashOnly.actions, ['revoke'])
+    assert.deepEqual(hashOnly.revoke, { allowed: true })
   })
 
   it('refuses to revoke the primary and allows another signable full-access key', () => {
@@ -758,8 +769,8 @@ describe('NEAR access key views', () => {
     ])
     assert.deepEqual(findView(views, vault).actions, ['revoke'])
     assert.deepEqual(findView(views, keystone).actions, ['revoke'])
-    assert.deepEqual(findView(views, ledger).revoke, { allowed: false, reason: 'ledger' })
-    assert.deepEqual(findView(views, ledger).actions, [])
+    assert.deepEqual(findView(views, ledger).revoke, { allowed: true })
+    assert.deepEqual(findView(views, ledger).actions, ['revoke'])
     assert.deepEqual(findView(views, absent).actions, ['revoke'])
     assert.deepEqual(findView(views, absent).signer, null)
     assert.equal(findView(views, absent).presence, 'not-on-device')
@@ -814,7 +825,7 @@ describe('NEAR add key options', () => {
       [
         'ledger',
         { ...open, walletKind: 'ledger', accountOnChain: false, balanceSufficient: false },
-        { available: false, reason: 'ledger', options: [] }
+        { available: true, options: [mlNew, edNew] }
       ],
       [
         'pea',
@@ -824,12 +835,12 @@ describe('NEAR add key options', () => {
       [
         'account-not-on-chain',
         { ...open, accountOnChain: false, balanceSufficient: false },
-        { available: false, reason: 'account-not-on-chain', options: [] }
+        { available: true, options: [mlSeed, edNew] }
       ],
       [
         'insufficient-balance',
         { ...open, balanceSufficient: false },
-        { available: false, reason: 'insufficient-balance', options: [] }
+        { available: true, options: [mlSeed, edNew] }
       ],
       ['wallet-seed and ed25519', open, { available: true, options: [mlSeed, edNew] }],
       [
@@ -837,13 +848,13 @@ describe('NEAR add key options', () => {
         { ...open, accountIndex: 0, hasOnChainEd25519FullAccess: true },
         {
           available: true,
-          options: [{ scheme: 'ml-dsa-65', source: 'wallet-seed', accountIndex: 0 }]
+          options: [{ scheme: 'ml-dsa-65', source: 'wallet-seed', accountIndex: 0 }, edNew]
         }
       ],
       [
-        'local not-added ed25519 hides the ed25519 option',
+        'local not-added ed25519 still offers ed25519',
         { ...open, hasLocalNotAddedEd25519: true },
-        { available: true, options: [mlSeed] }
+        { available: true, options: [mlSeed, edNew] }
       ],
       [
         'seed already on chain',
@@ -864,7 +875,7 @@ describe('NEAR add key options', () => {
           hasOnChainEd25519FullAccess: true,
           hasLocalNotAddedEd25519: true
         },
-        { available: true, options: [mlOther] }
+        { available: true, options: [mlOther, edNew] }
       ],
       [
         'mnemonic-12',
@@ -874,7 +885,7 @@ describe('NEAR add key options', () => {
       [
         'private-key',
         { ...open, walletKind: 'private-key', hasLocalNotAddedEd25519: true },
-        { available: true, options: [mlNew] }
+        { available: true, options: [mlNew, edNew] }
       ]
     ]
     for (const [name, input, expected] of cases) {

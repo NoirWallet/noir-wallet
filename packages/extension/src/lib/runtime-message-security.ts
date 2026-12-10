@@ -398,6 +398,11 @@ const isNearAccessKeyAnswers: RuntimeFieldValidator = value =>
   Array.isArray(value) &&
   value.length === 2 &&
   value.every(answer => typeof answer === 'string' && answer.length > 0 && answer.length <= 64)
+const isNearAccessKeyIndexes: RuntimeFieldValidator = value =>
+  Array.isArray(value) &&
+  value.length === 2 &&
+  value.every(index => Number.isInteger(index) && index >= 0 && index <= 23) &&
+  value[0] !== value[1]
 const isPrivateKeyChainFamily: RuntimeFieldValidator = value =>
   value === 'eip155' || value === 'bip122' || value === 'solana' || value === 'near'
 const isBitcoinAddressType: RuntimeFieldValidator = value =>
@@ -1021,13 +1026,42 @@ const TRUSTED_RUNTIME_SCHEMAS: Readonly<Record<string, RuntimeMessageSchema>> = 
       password: isLegacyPasswordString,
       source: isNearAccessKeySource
     },
-    optional: { draftId: isShortString, answers: isNearAccessKeyAnswers }
+    optional: {
+      draftId: isShortString,
+      answers: isNearAccessKeyAnswers,
+      confirmIndexes: isNearAccessKeyIndexes
+    }
   },
   NEAR_ACCESS_KEY_IMPORT: {
     required: {
       walletId: isShortString,
       accountId: isShortString,
       privateKey: isPrivateKey,
+      password: isLegacyPasswordString
+    }
+  },
+  NEAR_ACCESS_KEY_VERIFY_PASSWORD: {
+    required: {
+      walletId: isShortString,
+      accountId: isShortString,
+      password: isLegacyPasswordString
+    }
+  },
+  NEAR_ACCESS_KEY_IMPORT_HARDWARE: {
+    required: {
+      walletId: isShortString,
+      accountId: isShortString,
+      publicKey: isShortString,
+      derivationPath: isShortString,
+      password: isLegacyPasswordString
+    }
+  },
+  NEAR_ACCESS_KEY_ADD_HARDWARE: {
+    required: {
+      walletId: isShortString,
+      accountId: isShortString,
+      publicKey: isShortString,
+      derivationPath: isShortString,
       password: isLegacyPasswordString
     }
   },
@@ -1038,6 +1072,17 @@ const TRUSTED_RUNTIME_SCHEMAS: Readonly<Record<string, RuntimeMessageSchema>> = 
       publicKey: isShortString,
       password: isLegacyPasswordString
     }
+  },
+  NEAR_ACCESS_KEY_EXPORT_PHRASE: {
+    required: {
+      walletId: isShortString,
+      accountId: isShortString,
+      publicKey: isShortString,
+      password: isLegacyPasswordString
+    }
+  },
+  NEAR_ACCESS_KEY_WALLET_PHRASE: {
+    required: { walletId: isShortString, accountId: isShortString }
   },
   NEAR_ACCESS_KEY_SET_PRIMARY: {
     required: {
@@ -1395,7 +1440,12 @@ const TRUSTED_RUNTIME_CONTEXTS: Readonly<Record<string, readonly OwnExtensionSen
     NEAR_ACCESS_KEY_DRAFT_DISCARD: ['extension-page'],
     NEAR_ACCESS_KEY_ADD: ['extension-page'],
     NEAR_ACCESS_KEY_IMPORT: ['extension-page'],
+    NEAR_ACCESS_KEY_VERIFY_PASSWORD: ['extension-page'],
+    NEAR_ACCESS_KEY_IMPORT_HARDWARE: ['extension-page'],
+    NEAR_ACCESS_KEY_ADD_HARDWARE: ['extension-page'],
     NEAR_ACCESS_KEY_EXPORT: ['extension-page'],
+    NEAR_ACCESS_KEY_EXPORT_PHRASE: ['extension-page'],
+    NEAR_ACCESS_KEY_WALLET_PHRASE: ['extension-page'],
     NEAR_ACCESS_KEY_SET_PRIMARY: ['extension-page'],
     NEAR_ACCESS_KEY_REVOKE: ['extension-page'],
     NEAR_ACCESS_KEY_OP_STATUS: ['extension-page'],

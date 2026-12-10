@@ -40,8 +40,15 @@ export interface NearAccessKeyCardModel {
   readonly badge: 'primary' | 'not-added' | 'not-on-device' | null
   readonly selectable: boolean
   readonly actions: readonly NearAccessKeyActionModel[]
-  readonly reasonKey: NearAccessKeyCopyKey | null
   readonly presence: ParsedNearAccessKeyView['presence']
+  readonly addedAt: number | null
+  readonly revealPrivateKey: boolean
+  readonly revealPhrase: boolean
+  readonly hasRecoveryPhrase: boolean
+  readonly showRevoke: boolean
+  readonly revokeDisabled: boolean
+  readonly showSetPrimary: boolean
+  readonly setPrimaryDisabled: boolean
   readonly recoveryKey: 'revokeRecoverPhrase' | 'revokeRecoverSavedWords'
   readonly otherWalletPrimary: boolean
 }
@@ -116,16 +123,17 @@ export function nearAccessKeysScreen(input: {
   readonly keySource: KeySource | undefined
 }): NearAccessKeysScreenModel {
   const blocked = input.list.addOptions.available ? null : input.list.addOptions.reason
-  const ledger = input.keySource === 'ledger' || blocked === 'ledger'
   const pea = blocked === 'pea'
-  const readOnly = ledger || pea
-  const readOnlyNotice = ledger ? 'ledgerReadOnly' : pea ? 'peaReadOnly' : null
-  const fullAccess = input.list.views
-    .filter(view => view.permission === 'full-access')
-    .map(view => cardModel(view, input.list, readOnly))
+  const readOnly = pea
+  const readOnlyNotice = pea ? 'peaReadOnly' : null
+  const fullAccess = sortFullAccessKeys(
+    input.list.views
+      .filter(view => view.permission === 'full-access')
+      .map(view => cardModel(view, input.list, readOnly, input.keySource))
+  )
   const appKeys = input.list.views
     .filter(view => view.permission === 'function-call')
-    .map(view => cardModel(view, input.list, true))
+    .map(view => cardModel(view, input.list, true, input.keySource))
   return {
     heading: accountHeading(input.list.views, input.displayName),
     securityStatus: input.list.securityStatus,
@@ -133,10 +141,14 @@ export function nearAccessKeysScreen(input: {
     readOnlyNotice,
     fullAccess,
     appKeys,
-    importVisible: !readOnly,
+    importVisible:
+      !readOnly &&
+      input.list.views.some(
+        view => view.permission === 'full-access' && view.presence === 'not-on-device'
+      ),
     footerVisible: !readOnly,
-    addDisabled: blocked !== null,
-    footerReason: !readOnly && blocked ? blockReasonKey(blocked) : null,
+    addDisabled: false,
+    footerReason: null,
     addOptions: input.list.addOptions
   }
 }
@@ -166,7 +178,7 @@ export function setPrimaryNoticeKeys(
 ): readonly NearAccessKeyCopyKey[] {
   const notices: NearAccessKeyCopyKey[] = []
   if (card.scheme === 'ml-dsa-65') notices.push('shieldIntentsUnavailable')
-  if (card.presence === 'not-added') notices.push('notAddedFee', 'quantumReadyChange')
+  if (card.presence === 'not-added') notices.push('quantumReadyChange')
   return notices
 }
 
@@ -253,23 +265,29 @@ export function watchNearAccessKeySecrets(input: {
 function cardModel(
   view: ParsedNearAccessKeyView,
   list: ParsedNearAccessKeyList,
-  readOnly: boolean
+  readOnly: boolean,
+  keySource: KeySource | undefined
 ): NearAccessKeyCardModel {
-  const balanceBlocksPrimary = view.presence === 'not-added' && !list.balanceCoversAdd
-  const actions = readOnly
-    ? []
-    : view.actions.map(id => ({
-        id,
-        disabled: id === 'set-primary' && balanceBlocksPrimary
-      }))
+  const hideSecrets = keySource === 'ledger' || keySource === 'keystone'
+  const actions = readOnly ? [] : view.actions.map(id => ({ id, disabled: false }))
+  const setPrimary = actions.find(action => action.id === 'set-primary')
+  const revealPrivateKey = !readOnly && !hideSecrets && view.actions.includes('export')
   return {
     publicKey: view.publicKey,
     scheme: view.scheme,
     badge: badgeFor(view),
-    selectable: !readOnly && view.permission === 'full-access',
+    selectable: false,
     actions,
-    reasonKey: readOnly ? null : reasonFor(view, balanceBlocksPrimary),
+    hasRecoveryPhrase: view.hasRecoveryPhrase === true,
     presence: view.presence,
+    addedAt: view.addedAt ?? null,
+    revealPrivateKey,
+    revealPhrase:
+      revealPrivateKey && phraseAvailable(view, keySource, view.hasRecoveryPhrase === true),
+    showRevoke: !readOnly && view.permission === 'full-access' && view.revoke.allowed,
+    revokeDisabled: false,
+    showSetPrimary: !view.primary && setPrimary !== undefined,
+    setPrimaryDisabled: false,
     recoveryKey:
       view.signer?.kind === 'attached' && view.signer.origin === 'generated'
         ? 'revokeRecoverSavedWords'
@@ -280,38 +298,41 @@ function cardModel(
   }
 }
 
-function reasonFor(
+function sortFullAccessKeys(
+  cards: readonly NearAccessKeyCardModel[]
+): readonly NearAccessKeyCardModel[] {
+  const primary = cards.filter(card => card.badge === 'primary')
+  const rest = cards.filter(card => card.badge !== 'primary')
+  const onDevice = rest
+    .filter(card => card.presence !== 'not-on-device')
+    .slice()
+    .sort(
+      (left, right) =>
+        (left.addedAt ?? Number.POSITIVE_INFINITY) - (right.addedAt ?? Number.POSITIVE_INFINITY)
+    )
+  const absent = rest.filter(card => card.presence === 'not-on-device')
+  return [...primary, ...onDevice, ...absent]
+}
+
+function phraseAvailable(
   view: ParsedNearAccessKeyView,
-  balanceBlocksPrimary: boolean
-): NearAccessKeyCopyKey | null {
-  if (view.presence === 'not-added') {
-    return view.actions.includes('set-primary') && balanceBlocksPrimary ? 'addNearToAddKey' : null
-  }
-  if (view.revoke.allowed || view.actions.includes('revoke')) return null
-  switch (view.revoke.reason) {
-    case 'primary':
-      return 'revokeReasonPrimary'
-    case 'no-remaining-signable-key':
-      return 'revokeReasonLastKey'
-    case 'hash-only':
-      return 'revokeReasonHashOnly'
-    case 'unsupported-key':
-      return 'revokeReasonUnsupported'
-    case 'not-on-chain':
-    case 'function-call':
-    case 'ledger':
-    case 'pea':
-      return null
-    default: {
-      const unexpected: never = view.revoke.reason
-      throw new Error(`Unexpected NEAR revoke reason: ${String(unexpected)}`)
-    }
-  }
+  keySource: KeySource | undefined,
+  hasRecoveryPhrase: boolean
+): boolean {
+  if (hasRecoveryPhrase) return true
+  if (view.signer?.kind === 'attached') return view.signer.origin === 'generated'
+  return view.signer?.kind === 'derived' && keySource === 'software'
+}
+
+export function nearAccessKeyNeedsFunding(input: {
+  readonly accountOnChain: boolean
+  readonly balanceCoversAdd: boolean
+}): boolean {
+  return !input.accountOnChain || !input.balanceCoversAdd
 }
 
 function badgeFor(view: ParsedNearAccessKeyView): NearAccessKeyCardModel['badge'] {
   if (view.primary) return 'primary'
-  if (view.presence === 'not-added') return 'not-added'
   if (view.presence === 'not-on-device') return 'not-on-device'
   return null
 }

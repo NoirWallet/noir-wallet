@@ -70,6 +70,9 @@ export interface NearAttachedKeySlotRecord {
   readonly origin: NearAttachedKeyOrigin
   readonly publicKey: string
   readonly authenticatedVault: Uint8Array
+  // AES-GCM ciphertext of a generated 24-word phrase, then MAC'd like the vault.
+  // Imported keys and older slots leave this empty. The words are not stored in plaintext.
+  readonly recoveryPhrase: Uint8Array | null
 }
 
 export interface NearAttachedKeyPublicIndex {
@@ -151,7 +154,7 @@ export function readNearAttachedKeyPublicIndex(
 export function parseNearAttachedKeySlotRecord(value: unknown): NearAttachedKeySlotRecord {
   const slotId = readSlotId(value)
   try {
-    if (!isRecord(value) || !hasExactKeys(value, SLOT_FIELDS)) {
+    if (!isRecord(value) || !hasSlotFields(value)) {
       throw new NearAttachedKeySlotError(slotId)
     }
     if (value.version !== NEAR_ATTACHED_KEY_SLOT_VERSION) {
@@ -165,6 +168,7 @@ export function parseNearAttachedKeySlotRecord(value: unknown): NearAttachedKeyS
     const origin = parseOrigin(value.origin)
     const publicKey = parsePublicKey(value.publicKey, scheme)
     const authenticatedVault = parseWrappedVault(value.authenticatedVault)
+    const recoveryPhrase = readRecoveryPhrase(value)
     const computedId = nearAttachedKeySlotId({
       keyDomainId,
       accountId,
@@ -182,7 +186,8 @@ export function parseNearAttachedKeySlotRecord(value: unknown): NearAttachedKeyS
       scheme,
       origin,
       publicKey,
-      authenticatedVault
+      authenticatedVault,
+      recoveryPhrase
     })
   } catch (error) {
     if (error instanceof NearAttachedKeySlotError) throw error
@@ -201,12 +206,17 @@ export async function saveNearAttachedKeySlot(input: {
   readonly origin: NearAttachedKeyOrigin
   readonly publicKey: string
   readonly vault: RawEncryptedVault
+  readonly recoveryPhrase?: string
 }): Promise<NearAttachedKeySlotRecord> {
   assertPassword(input.password)
   const authenticated = await authenticatePrivateKeyCredentialEnvelope(
     slotEnvelope(input, encodeVault(input.vault)),
     input.password
   )
+  const recoveryPhrase =
+    input.recoveryPhrase === undefined
+      ? null
+      : await sealNearAttachedRecoveryPhrase(input, input.recoveryPhrase)
   const record = parseNearAttachedKeySlotRecord({
     version: NEAR_ATTACHED_KEY_SLOT_VERSION,
     slotId: nearAttachedKeySlotId(input),
@@ -217,7 +227,8 @@ export async function saveNearAttachedKeySlot(input: {
     scheme: input.scheme,
     origin: input.origin,
     publicKey: input.publicKey,
-    authenticatedVault: authenticated.encryptedPayload
+    authenticatedVault: authenticated.encryptedPayload,
+    ...(recoveryPhrase ? { recoveryPhrase } : {})
   })
   await input.store.put(record)
   return record
@@ -264,6 +275,32 @@ export function openNearAttachedKeySlot(
   })
 }
 
+export async function openNearAttachedRecoveryPhrase(
+  record: NearAttachedKeySlotRecord,
+  password: string
+): Promise<string | null> {
+  if (record.recoveryPhrase === null) return null
+  assertPassword(password)
+  let payload: Uint8Array
+  try {
+    payload = await unwrapPrivateKeyCredentialEnvelope(
+      slotEnvelope(
+        {
+          keyDomainId: record.keyDomainId,
+          accountId: record.accountId,
+          attachmentId: record.attachmentId,
+          credentialGenerationId: record.credentialGenerationId
+        },
+        record.recoveryPhrase
+      ),
+      password
+    )
+  } catch {
+    throw new NearAttachedKeySlotError(record.slotId)
+  }
+  return decryptRecoveryPhrase(payload, password, record.slotId)
+}
+
 export async function rewrapNearAttachedKeySlots(input: {
   readonly store: NearAttachedKeySlotStore
   readonly currentPassword: string
@@ -290,6 +327,7 @@ export async function rewrapNearAttachedKeySlots(input: {
         if (slot.credentialGenerationId !== change.sourceCredentialGenerationId) continue
         if (presentTargets.has(slotIdentity(slot))) continue
         const vault = await openNearAttachedKeySlot(slot, input.currentPassword)
+        const recoveryPhrase = await openNearAttachedRecoveryPhrase(slot, input.currentPassword)
         const rewrapped = await input.rewrapVault(vault, input.currentPassword, input.newPassword)
         await saveNearAttachedKeySlot({
           store: input.store,
@@ -301,7 +339,8 @@ export async function rewrapNearAttachedKeySlots(input: {
           scheme: slot.scheme,
           origin: slot.origin,
           publicKey: slot.publicKey,
-          vault: rewrapped
+          vault: rewrapped,
+          ...(recoveryPhrase === null ? {} : { recoveryPhrase })
         })
       }
     }
@@ -512,4 +551,146 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 function hasExactKeys(value: Record<string, unknown>, expected: readonly string[]): boolean {
   const actual = Object.keys(value)
   return actual.length === expected.length && expected.every(key => actual.includes(key))
+}
+
+function hasSlotFields(value: Record<string, unknown>): boolean {
+  const expected = new Set<string>(SLOT_FIELDS)
+  if (Object.prototype.hasOwnProperty.call(value, 'recoveryPhrase')) expected.add('recoveryPhrase')
+  const actual = Object.keys(value)
+  return actual.length === expected.size && actual.every(key => expected.has(key))
+}
+
+function readRecoveryPhrase(value: Record<string, unknown>): Uint8Array | null {
+  if (!Object.prototype.hasOwnProperty.call(value, 'recoveryPhrase')) return null
+  if (value.recoveryPhrase === null) return null
+  return parseWrappedVault(value.recoveryPhrase)
+}
+
+async function sealNearAttachedRecoveryPhrase(
+  input: {
+    readonly keyDomainId: string
+    readonly accountId: string
+    readonly attachmentId: string
+    readonly credentialGenerationId: string
+    readonly password: string
+  },
+  phrase: string
+): Promise<Uint8Array> {
+  const encrypted = await encryptRecoveryPhrase(phrase, input.password)
+  const authenticated = await authenticatePrivateKeyCredentialEnvelope(
+    slotEnvelope(input, encrypted),
+    input.password
+  )
+  return authenticated.encryptedPayload
+}
+
+async function encryptRecoveryPhrase(phrase: string, password: string): Promise<Uint8Array> {
+  const normalized = phrase.trim()
+  const words = normalized.split(' ')
+  if ((words.length !== 12 && words.length !== 24) || words.some(word => word.length === 0)) {
+    throw new NearAttachedKeySlotError(null)
+  }
+  const salt = crypto.getRandomValues(new Uint8Array(16))
+  const iv = crypto.getRandomValues(new Uint8Array(12))
+  const plaintext = TEXT_ENCODER.encode(normalized)
+  try {
+    const key = await deriveRecoveryPhraseKey(password, salt)
+    const encrypted = new Uint8Array(
+      await crypto.subtle.encrypt(
+        { name: 'AES-GCM', iv: iv as BufferSource },
+        key,
+        plaintext as BufferSource
+      )
+    )
+    return TEXT_ENCODER.encode(
+      JSON.stringify({
+        v: 1,
+        salt: base64url(salt),
+        iv: base64url(iv),
+        data: base64url(encrypted)
+      })
+    )
+  } catch (error) {
+    if (error instanceof NearAttachedKeySlotError) throw error
+    throw new NearAttachedKeySlotError(null)
+  } finally {
+    plaintext.fill(0)
+  }
+}
+
+async function decryptRecoveryPhrase(
+  payload: Uint8Array,
+  password: string,
+  slotId: string
+): Promise<string> {
+  assertPassword(password)
+  let plaintext: Uint8Array | null = null
+  try {
+    const parsed = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(payload)) as unknown
+    if (!isRecord(parsed) || parsed.v !== 1) throw new NearAttachedKeySlotError(slotId)
+    if (!hasExactKeys(parsed, ['v', 'salt', 'iv', 'data'])) {
+      throw new NearAttachedKeySlotError(slotId)
+    }
+    if (
+      typeof parsed.salt !== 'string' ||
+      typeof parsed.iv !== 'string' ||
+      typeof parsed.data !== 'string'
+    ) {
+      throw new NearAttachedKeySlotError(slotId)
+    }
+    const salt = decodeBase64Url(parsed.salt)
+    const iv = decodeBase64Url(parsed.iv)
+    const data = decodeBase64Url(parsed.data)
+    if (salt.byteLength !== 16 || iv.byteLength !== 12 || data.byteLength === 0) {
+      throw new NearAttachedKeySlotError(slotId)
+    }
+    const key = await deriveRecoveryPhraseKey(password, salt)
+    plaintext = new Uint8Array(
+      await crypto.subtle.decrypt(
+        { name: 'AES-GCM', iv: iv as BufferSource },
+        key,
+        data as BufferSource
+      )
+    )
+    const phrase = new TextDecoder('utf-8', { fatal: true }).decode(plaintext)
+    const words = phrase.split(' ')
+    if ((words.length !== 12 && words.length !== 24) || words.some(word => word.length === 0)) {
+      throw new NearAttachedKeySlotError(slotId)
+    }
+    return phrase
+  } catch (error) {
+    if (error instanceof NearAttachedKeySlotError) throw error
+    throw new NearAttachedKeySlotError(slotId)
+  } finally {
+    plaintext?.fill(0)
+  }
+}
+
+async function deriveRecoveryPhraseKey(password: string, salt: Uint8Array): Promise<CryptoKey> {
+  const material = await crypto.subtle.importKey(
+    'raw',
+    TEXT_ENCODER.encode(password) as BufferSource,
+    'PBKDF2',
+    false,
+    ['deriveKey']
+  )
+  return crypto.subtle.deriveKey(
+    {
+      name: 'PBKDF2',
+      salt: salt as BufferSource,
+      iterations: 100_000,
+      hash: 'SHA-256'
+    },
+    material,
+    { name: 'AES-GCM', length: 256 },
+    false,
+    ['encrypt', 'decrypt']
+  )
+}
+
+function decodeBase64Url(value: string): Uint8Array {
+  const padded = value.replace(/-/g, '+').replace(/_/g, '/')
+  const pad = padded.length % 4 === 0 ? '' : '='.repeat(4 - (padded.length % 4))
+  const binary = atob(`${padded}${pad}`)
+  return Uint8Array.from(binary, character => character.charCodeAt(0))
 }

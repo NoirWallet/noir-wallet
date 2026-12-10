@@ -82,7 +82,7 @@ describe('NEAR mnemonic import', () => {
     assert.deepEqual(implicit, { type: 'implicit' })
     assert.deepEqual(
       resolveNearMnemonicImportChoice({ nearSelected: true, kind: 'named', intent: implicit }),
-      { kind: 'implicit' }
+      { kind: 'implicit', mlDsaFullAccess: false }
     )
     assert.deepEqual(
       resolveNearMnemonicImportChoice({ nearSelected: true, kind: 'named', intent: null }),
@@ -102,7 +102,7 @@ describe('NEAR mnemonic import', () => {
         kind: 'implicit',
         intent: { type: 'discovered', accountId: 'alice.near', mlDsaFullAccess: false }
       }),
-      { kind: 'implicit' }
+      { kind: 'implicit', mlDsaFullAccess: false }
     )
     const discovered = nearImportDirectIntent([{ accountId: 'alice.near', mlDsaFullAccess: true }])
     assert.deepEqual(discovered, {
@@ -252,6 +252,29 @@ describe('NEAR mnemonic import', () => {
     assert.equal(outcome.startedBeforeReturn, true)
   })
 
+  it('writes the index 0 wallet-seed ML-DSA key when a 24-word implicit account already has it', async () => {
+    const outcome = await run({
+      ...base,
+      choice: { kind: 'implicit', mlDsaFullAccess: true }
+    })
+    assert.deepEqual(outcome.derives, ['ed25519', 'ml-dsa-65'])
+    assert.equal(outcome.saves[1]?.scheme, 'ml-dsa-65')
+    assert.equal(outcome.saves[1]?.nearAccountId, IMPLICIT)
+    assert.equal(outcome.saves[1]?.addedAt, 1_700_000_000_000)
+    assert.deepEqual(outcome.saves[1]?.signer, { kind: 'wallet-seed', accountIndex: 0 })
+    assert.deepEqual(outcome.primaries, [{ scheme: 'ml-dsa-65', publicKey: ML_DSA_KEY }])
+
+    const twelve = await run({
+      ...base,
+      wordCount: 12,
+      choice: { kind: 'implicit', mlDsaFullAccess: true }
+    })
+    assert.deepEqual(
+      twelve.saves.map(record => record.scheme),
+      ['ed25519']
+    )
+  })
+
   it('does not start implicit creation for testnet, a private key, Ledger, or a later account', async () => {
     const cases: readonly NearMnemonicImportInput[] = [
       { ...base, network: 'testnet', choice: { kind: 'implicit' } },
@@ -328,6 +351,7 @@ describe('NEAR mnemonic import', () => {
       )
       assert.equal(near?.nearImplicitBalanceYocto, '149980000000000000000000')
       assert.equal(near?.nearCandidates?.[0]?.mlDsaFullAccess, true)
+      assert.equal(near?.nearImplicitMlDsaFullAccess, true)
       assert.equal('publicKey' in (near ?? {}), false)
       assert.equal(seen.length, 1)
       assert.equal(seen[0]?.includes(PUBLIC_KEY), true)
@@ -345,6 +369,7 @@ describe('NEAR mnemonic import', () => {
       if (short.status !== 'ready') return
       const shortNear = short.addresses.find(row => row.family === 'near')
       assert.equal(shortNear?.nearCandidates?.[0]?.mlDsaFullAccess, false)
+      assert.equal(shortNear?.nearImplicitMlDsaFullAccess, false)
       assert.deepEqual(seen[0], [PUBLIC_KEY])
     } finally {
       if (flags === undefined) delete runtime.__ENABLED_CHAIN_FEATURE_FLAGS__
@@ -587,6 +612,7 @@ function loadPreviewModule(): {
             readonly mlDsaFullAccess: boolean
           }[]
           readonly nearImplicitBalanceYocto?: string | null
+          readonly nearImplicitMlDsaFullAccess?: boolean
         }[]
       }
   >

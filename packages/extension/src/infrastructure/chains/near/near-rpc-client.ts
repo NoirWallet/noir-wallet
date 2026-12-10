@@ -401,7 +401,9 @@ export function createNearRpcClient(
       if (error instanceof NearRpcError && error.code === 'account-not-found') return null
       throw error
     }
-    const match = listed.keys.find(key => key.publicKey === publicKeyHash)
+    const match = listed.keys.find(key =>
+      listedMlDsaKeyMatches(key.publicKey, publicKey, publicKeyHash)
+    )
     if (!match) return null
     return Object.freeze({
       accountId,
@@ -614,4 +616,17 @@ export function createNearRpcClient(
       return Object.freeze(result)
     }
   })
+}
+
+function listedMlDsaKeyMatches(listed: string, publicKey: string, publicKeyHash: string): boolean {
+  if (listed === publicKey || listed === publicKeyHash) return true
+  try {
+    const parsed = parseNearAnyPublicKey(listed)
+    return (
+      parsed.scheme === 'ml-dsa-65' &&
+      (parsed.publicKey === publicKey || parsed.publicKeyHash === publicKeyHash)
+    )
+  } catch {
+    return false
+  }
 }

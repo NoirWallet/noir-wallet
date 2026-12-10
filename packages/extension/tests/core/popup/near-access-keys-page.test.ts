@@ -4,8 +4,8 @@ import { createElement, type ReactElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { MemoryRouter } from 'react-router-dom'
 import { NearKeyUnsupportedHint } from '@/popup/components/near/NearKeyUnsupportedHint'
-import { NearKeyActionSheet } from '@/popup/components/near/access-keys/NearKeyActionSheet'
 import { NearKeyOpProgress } from '@/popup/components/near/access-keys/NearKeyOpProgress'
+import { NearAddKeyConfirmForm } from '@/popup/pages/near/access-keys/NearAddKeyConfirmForm'
 import { submitNearAccessKeySetPrimary } from '@/popup/pages/near/access-keys/access-key-client'
 import type { ParsedNearAccessKeyList } from '@/popup/pages/near/access-keys/access-key-client'
 import {
@@ -34,6 +34,7 @@ function list(overrides: Partial<ParsedNearAccessKeyList> = {}): ParsedNearAcces
         primary: true,
         signer: { kind: 'derived', origin: null },
         nearAccountId: 'alice.near',
+        addedAt: null,
         actions: ['set-primary', 'export', 'revoke'],
         revoke: { allowed: true }
       }
@@ -41,12 +42,13 @@ function list(overrides: Partial<ParsedNearAccessKeyList> = {}): ParsedNearAcces
     securityStatus: 'classical',
     addOptions: { available: false, reason: 'ledger' },
     balanceCoversAdd: true,
+    accountOnChain: true,
     otherWalletPrimaryPublicKeys: [],
     ...overrides
   }
 }
 
-test('a Ledger access-key page is read only', () => {
+test('a Ledger access-key page can add a key but cannot reveal secrets', () => {
   const screen = nearAccessKeysScreen({
     list: list({
       addOptions: {
@@ -60,18 +62,20 @@ test('a Ledger access-key page is read only', () => {
   const html = markup(
     createElement(NearAccessKeysScreen, {
       screen,
-      onSelect: () => undefined,
+      onRevealPrivateKey: () => undefined,
+      onRevealPhrase: () => undefined,
+      onRevoke: () => undefined,
+      onSetPrimary: () => undefined,
       onImport: () => undefined,
       onAdd: () => undefined
     })
   )
-  assert.match(html, /Ledger cannot add a quantum-resistant key yet/)
-  assert.equal(html.includes('Add key'), false)
-  assert.equal(html.includes('Import a key'), false)
-  assert.equal(html.includes('<button'), false)
+  assert.equal(html.includes('Ledger cannot add a quantum-resistant key yet'), false)
+  assert.match(html, /Add key/)
+  assert.equal(html.includes('Import key'), false)
+  assert.equal(html.includes('Private Key'), false)
+  assert.equal(html.includes('Secret Phrase'), false)
   assert.equal(html.includes('Set as primary'), false)
-  assert.equal(html.includes('Export private key'), false)
-  assert.equal(html.includes('Revoke'), false)
   assert.match(html, /alice\.near/)
 })
 
@@ -142,6 +146,7 @@ test('setting a not-added key as primary polls the operation', async () => {
           primary: false,
           signer: { kind: 'derived', origin: null },
           nearAccountId: null,
+          addedAt: null,
           actions: ['set-primary', 'export'],
           revoke: { allowed: false, reason: 'not-on-chain' }
         }
@@ -158,21 +163,24 @@ test('setting a not-added key as primary polls the operation', async () => {
   })
   const card = blocked.fullAccess[0]
   if (!card) throw new Error('Expected the not-added key')
-  assert.equal(card.actions.find(action => action.id === 'set-primary')?.disabled, true)
-  const sheet = markup(
-    createElement(NearKeyActionSheet, {
-      open: true,
-      onOpenChange: () => undefined,
-      reason: 'Add NEAR to this account to add a key',
-      actions: (card?.actions ?? []).map(action => ({
-        id: action.id,
-        disabled: action.disabled,
-        onSelect: () => undefined
-      }))
+  assert.equal(card.actions.find(action => action.id === 'set-primary')?.disabled, false)
+  assert.equal(card.setPrimaryDisabled, false)
+  assert.equal(card.badge, null)
+  const blockedHtml = markup(
+    createElement(NearAccessKeysScreen, {
+      screen: blocked,
+      onRevealPrivateKey: () => undefined,
+      onRevealPhrase: () => undefined,
+      onRevoke: () => undefined,
+      onSetPrimary: () => undefined,
+      onImport: () => undefined,
+      onAdd: () => undefined
     })
   )
-  assert.match(sheet, /disabled=""/)
-  assert.match(sheet, /Add NEAR to this account to add a key/)
+  assert.equal(blockedHtml.includes('Add NEAR to this account to add a key'), false)
+  assert.equal(blockedHtml.includes('Not added'), false)
+  assert.equal(blockedHtml.includes('Network fee'), false)
+  assert.equal(blockedHtml.includes('0.0008'), false)
   const dialog = markup(
     createElement(SetPrimaryDialogBody, {
       card,
@@ -186,6 +194,148 @@ test('setting a not-added key as primary polls the operation', async () => {
     })
   )
   assert.match(dialog, /Adding key/)
+  const form = markup(
+    createElement(SetPrimaryDialogBody, {
+      card,
+      phase: 'form',
+      password: '',
+      errorKey: null,
+      busy: false,
+      onPassword: () => undefined,
+      onCancel: () => undefined,
+      onConfirm: () => undefined
+    })
+  )
+  assert.equal(form.includes('Network fee'), false)
+  assert.equal(form.includes('0.0008'), false)
+  assert.match(form, /The security status will change to Quantum ready/)
+
+  const confirmForm = markup(
+    createElement(NearAddKeyConfirmForm, {
+      password: 'wallet-password',
+      busy: true,
+      errorKey: null,
+      onPassword: () => undefined,
+      onSubmit: () => undefined
+    })
+  )
+  assert.match(confirmForm, /Enter password/)
+  assert.match(confirmForm, /Wallet password/)
+  assert.match(confirmForm, /Confirming on NEAR/)
+  assert.match(confirmForm, /disabled=""/)
+  assert.match(confirmForm, /value="wallet-password"/)
+  assert.equal(confirmForm.includes('Network fee'), false)
+  assert.equal(confirmForm.includes('Storage deposit'), false)
+  assert.equal(confirmForm.includes('Key added'), false)
+})
+
+test('on-device keys show secrets and later keys stay after the primary', () => {
+  const screen = nearAccessKeysScreen({
+    list: list({
+      views: [
+        view({
+          publicKey: 'ed25519:laterkey1',
+          addedAt: 200
+        }),
+        view({
+          publicKey: 'ed25519:absentkey',
+          presence: 'not-on-device',
+          signer: null,
+          actions: ['revoke'],
+          addedAt: null
+        }),
+        view({
+          publicKey: 'ed25519:primary11',
+          primary: true,
+          addedAt: 300,
+          revoke: { allowed: false, reason: 'primary' }
+        }),
+        view({
+          publicKey: 'ed25519:earlykey1',
+          addedAt: 50
+        }),
+        view({
+          scheme: 'ml-dsa-65',
+          publicKey: 'ml-dsa-65-hash:abc12345',
+          presence: 'not-on-device',
+          signer: null,
+          actions: [],
+          addedAt: null,
+          revoke: { allowed: false, reason: 'hash-only' }
+        })
+      ],
+      securityStatus: 'post-quantum-protected',
+      addOptions: {
+        available: true,
+        options: [{ scheme: 'ml-dsa-65', source: 'new-mnemonic', seedUsedElsewhere: false }]
+      }
+    }),
+    displayName: 'Alice',
+    keySource: 'software'
+  })
+  assert.deepEqual(
+    screen.fullAccess.map(card => card.publicKey),
+    [
+      'ed25519:primary11',
+      'ed25519:earlykey1',
+      'ed25519:laterkey1',
+      'ed25519:absentkey',
+      'ml-dsa-65-hash:abc12345'
+    ]
+  )
+  const primary = screen.fullAccess[0]
+  const early = screen.fullAccess[1]
+  const absent = screen.fullAccess[3]
+  const hashOnly = screen.fullAccess[4]
+  if (!primary || !early || !absent || !hashOnly) throw new Error('Expected five keys')
+  assert.equal(primary.revealPrivateKey, true)
+  assert.equal(primary.revealPhrase, true)
+  assert.equal(primary.showSetPrimary, false)
+  assert.equal(primary.showRevoke, false)
+  assert.equal(early.showSetPrimary, true)
+  assert.equal(absent.revealPrivateKey, false)
+  assert.equal(absent.revealPhrase, false)
+  assert.equal(absent.showRevoke, true)
+  assert.equal(hashOnly.showRevoke, false)
+  assert.equal(hashOnly.showSetPrimary, false)
+
+  const html = markup(
+    createElement(NearAccessKeysScreen, {
+      screen,
+      onRevealPrivateKey: () => undefined,
+      onRevealPhrase: () => undefined,
+      onRevoke: () => undefined,
+      onSetPrimary: () => undefined,
+      onImport: () => undefined,
+      onAdd: () => undefined
+    })
+  )
+  assert.ok(html.indexOf('ed25519:primary11') < html.indexOf('ed25519:earlykey1'))
+  assert.ok(html.indexOf('ed25519:earlykey1') < html.indexOf('ed25519:laterkey1'))
+  assert.ok(html.indexOf('ed25519:laterkey1') < html.indexOf('ed25519:absentkey'))
+  assert.match(html, />Private Key</)
+  assert.match(html, />Secret Phrase</)
+  assert.match(html, />Revoke</)
+  assert.equal(html.includes('This key cannot be revoked without its full public key'), false)
+  assert.equal(html.includes('Set another key as primary before revoking this one'), false)
+  assert.equal(html.includes('Classical'), false)
+  assert.equal(html.includes('Quantum ready'), false)
+  assert.equal(html.includes('Post-quantum protected'), false)
+  assert.equal(html.includes('Network fee'), false)
+
+  const privateKeyWallet = nearAccessKeysScreen({
+    list: list({
+      views: [view({ publicKey: 'ed25519:accountkey' })],
+      addOptions: {
+        available: true,
+        options: [{ scheme: 'ml-dsa-65', source: 'new-mnemonic', seedUsedElsewhere: false }]
+      }
+    }),
+    displayName: 'Alice',
+    keySource: 'private-key'
+  })
+  assert.equal(privateKeyWallet.fullAccess[0]?.revealPrivateKey, true)
+  assert.equal(privateKeyWallet.fullAccess[0]?.revealPhrase, false)
 })
 
 test('hiding the export page clears the private key', () => {
@@ -229,6 +379,24 @@ test('hiding the export page clears the private key', () => {
   assert.equal(hidden.includes(exportSecret), false)
   stop()
 })
+
+function view(
+  patch: Partial<ParsedNearAccessKeyList['views'][number]>
+): ParsedNearAccessKeyList['views'][number] {
+  return {
+    scheme: 'ed25519',
+    publicKey: 'ed25519:accountkey',
+    permission: 'full-access',
+    presence: 'on-chain',
+    primary: false,
+    signer: { kind: 'derived', origin: null },
+    nearAccountId: 'alice.near',
+    addedAt: null,
+    actions: ['set-primary', 'export', 'revoke'],
+    revoke: { allowed: true },
+    ...patch
+  }
+}
 
 function isRecord(value: unknown): value is Readonly<Record<string, unknown>> {
   return typeof value === 'object' && value !== null && !Array.isArray(value)

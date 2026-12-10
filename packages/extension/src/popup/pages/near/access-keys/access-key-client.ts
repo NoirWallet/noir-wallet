@@ -47,7 +47,9 @@ export interface ParsedNearAccessKeyView {
   readonly primary: boolean
   readonly signer: ParsedNearAccessKeySigner | null
   readonly nearAccountId: string | null
+  readonly addedAt: number | null
   readonly actions: readonly NearAccessKeyActionName[]
+  readonly hasRecoveryPhrase?: boolean
   readonly revoke:
     | { readonly allowed: true }
     | { readonly allowed: false; readonly reason: NearAccessKeyRevokeReasonName }
@@ -68,6 +70,7 @@ export interface ParsedNearAccessKeyList {
   readonly securityStatus: NearAccessKeySecurityName
   readonly addOptions: ParsedAddOptions
   readonly balanceCoversAdd: boolean
+  readonly accountOnChain: boolean
   readonly otherWalletPrimaryPublicKeys: readonly string[]
 }
 
@@ -99,6 +102,8 @@ export type NearAccessKeyRequest =
       readonly type: 'NEAR_ACCESS_KEY_ADD'
       readonly password: string
       readonly source: 'wallet-seed'
+      readonly answers: readonly [string, string]
+      readonly confirmIndexes: readonly [number, number]
     })
   | (NearAccessKeyScope & {
       readonly type: 'NEAR_ACCESS_KEY_ADD'
@@ -113,10 +118,32 @@ export type NearAccessKeyRequest =
       readonly password: string
     })
   | (NearAccessKeyScope & {
+      readonly type: 'NEAR_ACCESS_KEY_VERIFY_PASSWORD'
+      readonly password: string
+    })
+  | (NearAccessKeyScope & {
+      readonly type: 'NEAR_ACCESS_KEY_IMPORT_HARDWARE'
+      readonly publicKey: string
+      readonly derivationPath: string
+      readonly password: string
+    })
+  | (NearAccessKeyScope & {
+      readonly type: 'NEAR_ACCESS_KEY_ADD_HARDWARE'
+      readonly publicKey: string
+      readonly derivationPath: string
+      readonly password: string
+    })
+  | (NearAccessKeyScope & {
       readonly type: 'NEAR_ACCESS_KEY_EXPORT'
       readonly publicKey: string
       readonly password: string
     })
+  | (NearAccessKeyScope & {
+      readonly type: 'NEAR_ACCESS_KEY_EXPORT_PHRASE'
+      readonly publicKey: string
+      readonly password: string
+    })
+  | (NearAccessKeyScope & { readonly type: 'NEAR_ACCESS_KEY_WALLET_PHRASE' })
   | (NearAccessKeyScope & {
       readonly type: 'NEAR_ACCESS_KEY_SET_PRIMARY'
       readonly publicKey: string
@@ -150,7 +177,8 @@ const COPY_BY_CODE: Readonly<Record<string, NearAccessKeyCopyKey>> = {
   primary: 'revokeReasonPrimary',
   'no-remaining-signable-key': 'revokeReasonLastKey',
   'hash-only': 'revokeReasonHashOnly',
-  'unsupported-key': 'revokeReasonUnsupported'
+  'unsupported-key': 'revokeReasonUnsupported',
+  'primary-unavailable': 'primaryUnavailable'
 }
 
 export function nearAccessKeyMessageKey(code: string): NearAccessKeyCopyKey {
@@ -191,6 +219,8 @@ export function nearAccessKeyAddMessage(
         readonly scope: NearAccessKeyScope
         readonly password: string
         readonly source: 'wallet-seed'
+        readonly answers: readonly [string, string]
+        readonly confirmIndexes: readonly [number, number]
       }
     | {
         readonly scope: NearAccessKeyScope
@@ -206,7 +236,9 @@ export function nearAccessKeyAddMessage(
       walletId: input.scope.walletId,
       accountId: input.scope.accountId,
       password: input.password,
-      source: 'wallet-seed'
+      source: 'wallet-seed',
+      answers: input.answers,
+      confirmIndexes: input.confirmIndexes
     }
   }
   return {
@@ -230,6 +262,72 @@ export function nearAccessKeyImportMessage(input: {
     walletId: input.scope.walletId,
     accountId: input.scope.accountId,
     privateKey: input.privateKey,
+    password: input.password
+  }
+}
+
+export function nearAccessKeyVerifyPasswordMessage(input: {
+  readonly scope: NearAccessKeyScope
+  readonly password: string
+}): NearAccessKeyRequest {
+  return {
+    type: 'NEAR_ACCESS_KEY_VERIFY_PASSWORD',
+    walletId: input.scope.walletId,
+    accountId: input.scope.accountId,
+    password: input.password
+  }
+}
+
+export function nearAccessKeyImportHardwareMessage(input: {
+  readonly scope: NearAccessKeyScope
+  readonly publicKey: string
+  readonly derivationPath: string
+  readonly password: string
+}): NearAccessKeyRequest {
+  return {
+    type: 'NEAR_ACCESS_KEY_IMPORT_HARDWARE',
+    walletId: input.scope.walletId,
+    accountId: input.scope.accountId,
+    publicKey: input.publicKey,
+    derivationPath: input.derivationPath,
+    password: input.password
+  }
+}
+
+export function nearAccessKeyAddHardwareMessage(input: {
+  readonly scope: NearAccessKeyScope
+  readonly publicKey: string
+  readonly derivationPath: string
+  readonly password: string
+}): NearAccessKeyRequest {
+  return {
+    type: 'NEAR_ACCESS_KEY_ADD_HARDWARE',
+    walletId: input.scope.walletId,
+    accountId: input.scope.accountId,
+    publicKey: input.publicKey,
+    derivationPath: input.derivationPath,
+    password: input.password
+  }
+}
+
+export function nearAccessKeyWalletPhraseMessage(scope: NearAccessKeyScope): NearAccessKeyRequest {
+  return {
+    type: 'NEAR_ACCESS_KEY_WALLET_PHRASE',
+    walletId: scope.walletId,
+    accountId: scope.accountId
+  }
+}
+
+export function nearAccessKeyExportPhraseMessage(input: {
+  readonly scope: NearAccessKeyScope
+  readonly publicKey: string
+  readonly password: string
+}): NearAccessKeyRequest {
+  return {
+    type: 'NEAR_ACCESS_KEY_EXPORT_PHRASE',
+    walletId: input.scope.walletId,
+    accountId: input.scope.accountId,
+    publicKey: input.publicKey,
     password: input.password
   }
 }
@@ -347,6 +445,55 @@ export function requestNearAccessKeyImport(
   send?: NearAccessKeySender
 ): Promise<NearAccessKeyResult<{ readonly publicKey: string }>> {
   return sendNearAccessKey(nearAccessKeyImportMessage(input), parseImported, send)
+}
+
+export function requestNearAccessKeyVerifyPassword(
+  input: { readonly scope: NearAccessKeyScope; readonly password: string },
+  send?: NearAccessKeySender
+): Promise<NearAccessKeyResult<{ readonly verified: true }>> {
+  return sendNearAccessKey(nearAccessKeyVerifyPasswordMessage(input), parseVerified, send)
+}
+
+export function requestNearAccessKeyImportHardware(
+  input: {
+    readonly scope: NearAccessKeyScope
+    readonly publicKey: string
+    readonly derivationPath: string
+    readonly password: string
+  },
+  send?: NearAccessKeySender
+): Promise<NearAccessKeyResult<{ readonly publicKey: string }>> {
+  return sendNearAccessKey(nearAccessKeyImportHardwareMessage(input), parseImported, send)
+}
+
+export function requestNearAccessKeyAddHardware(
+  input: {
+    readonly scope: NearAccessKeyScope
+    readonly publicKey: string
+    readonly derivationPath: string
+    readonly password: string
+  },
+  send?: NearAccessKeySender
+): Promise<NearAccessKeyResult<{ readonly opId: string }>> {
+  return sendNearAccessKey(nearAccessKeyAddHardwareMessage(input), parseOp, send)
+}
+
+export function requestNearAccessKeyWalletPhrase(
+  scope: NearAccessKeyScope,
+  send?: NearAccessKeySender
+): Promise<NearAccessKeyResult<ParsedNearAccessKeyDraft>> {
+  return sendNearAccessKey(nearAccessKeyWalletPhraseMessage(scope), parseWalletPhrase, send)
+}
+
+export function requestNearAccessKeyExportPhrase(
+  input: {
+    readonly scope: NearAccessKeyScope
+    readonly publicKey: string
+    readonly password: string
+  },
+  send?: NearAccessKeySender
+): Promise<NearAccessKeyResult<{ readonly words: readonly string[] }>> {
+  return sendNearAccessKey(nearAccessKeyExportPhraseMessage(input), parsePhrase, send)
 }
 
 export function requestNearAccessKeyExport(
@@ -475,6 +622,7 @@ function parseList(value: unknown): ParsedNearAccessKeyList | null {
     !securityStatus ||
     !addOptions ||
     typeof value.balanceCoversAdd !== 'boolean' ||
+    typeof value.accountOnChain !== 'boolean' ||
     !otherWalletPrimaryPublicKeys
   ) {
     return null
@@ -484,8 +632,23 @@ function parseList(value: unknown): ParsedNearAccessKeyList | null {
     securityStatus,
     addOptions,
     balanceCoversAdd: value.balanceCoversAdd,
+    accountOnChain: value.accountOnChain,
     otherWalletPrimaryPublicKeys
   }
+}
+
+function parseWalletPhrase(value: unknown): ParsedNearAccessKeyDraft | null {
+  if (!isRecord(value)) return null
+  const words = parseWords(value.words)
+  const confirmIndexes = parseConfirmIndexes(value.confirmIndexes)
+  if (!words || !confirmIndexes) return null
+  return { draftId: 'wallet-seed', words, confirmIndexes }
+}
+
+function parsePhrase(value: unknown): { readonly words: readonly string[] } | null {
+  if (!isRecord(value)) return null
+  const words = parsePhraseWords(value.words)
+  return words ? { words } : null
 }
 
 function parseDraft(value: unknown): ParsedNearAccessKeyDraft | null {
@@ -504,6 +667,11 @@ function parseDiscard(value: unknown): { readonly discarded: true } | null {
 function parseOp(value: unknown): { readonly opId: string } | null {
   if (!isRecord(value) || !isId(value.opId)) return null
   return { opId: value.opId }
+}
+
+function parseVerified(value: unknown): { readonly verified: true } | null {
+  if (!isRecord(value) || value.verified !== true) return null
+  return { verified: true }
 }
 
 function parseImported(value: unknown): { readonly publicKey: string } | null {
@@ -594,7 +762,9 @@ function parseView(value: unknown): ParsedNearAccessKeyView | null {
     primary: value.primary,
     signer,
     nearAccountId: readNearAccountId(value.localRecord),
+    addedAt: readAddedAt(value.localRecord),
     actions,
+    hasRecoveryPhrase: value.hasRecoveryPhrase === true,
     revoke
   }
 }
@@ -695,9 +865,21 @@ function parseViewScheme(value: unknown): ParsedNearAccessKeyView['scheme'] | nu
 }
 
 function parseWords(value: unknown): readonly string[] | null {
+  return parsePhraseWords(value, [24])
+}
+
+function parsePhraseWords(
+  value: unknown,
+  counts: readonly number[] = [12, 24]
+): readonly string[] | null {
   const words = parseStringList(value)
-  if (!words || words.length !== 24 || words.some(word => word.length === 0 || /\s/.test(word)))
+  if (
+    !words ||
+    !counts.includes(words.length) ||
+    words.some(word => word.length === 0 || /\s/.test(word))
+  ) {
     return null
+  }
   return words
 }
 
@@ -722,6 +904,13 @@ function parseStringList(value: unknown): readonly string[] | null {
 function readNearAccountId(value: unknown): string | null {
   if (!isRecord(value) || typeof value.nearAccountId !== 'string') return null
   return value.nearAccountId
+}
+
+function readAddedAt(value: unknown): number | null {
+  if (!isRecord(value) || !Object.prototype.hasOwnProperty.call(value, 'addedAt')) return null
+  const addedAt = value.addedAt
+  if (typeof addedAt !== 'number' || !Number.isSafeInteger(addedAt) || addedAt < 0) return null
+  return addedAt
 }
 
 function isWordIndex(value: unknown): value is number {

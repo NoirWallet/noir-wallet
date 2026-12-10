@@ -17,15 +17,6 @@ export const NEAR_KEY_SECURITY_STATES = [
 ] as const
 export type NearKeySecurityState = (typeof NEAR_KEY_SECURITY_STATES)[number]
 
-export const NEAR_KEY_SHEET_ACTIONS = ['set-primary', 'export', 'revoke'] as const
-export type NearKeySheetActionId = (typeof NEAR_KEY_SHEET_ACTIONS)[number]
-
-export interface NearKeySheetAction {
-  readonly id: NearKeySheetActionId
-  readonly disabled?: boolean
-  readonly onSelect: () => void
-}
-
 export interface NearKeyTypeOption {
   readonly scheme: NearAccessKeyScheme
   readonly source: NearKeyAddSource

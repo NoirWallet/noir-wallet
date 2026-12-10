@@ -61,19 +61,13 @@ export function nearAccessKeyRevokeDecision(input: {
   if (input.management === 'pea') return refused('pea')
   if (input.target.permission === 'function-call') return refused('function-call')
   if (input.target.presence === 'not-added') return refused('not-on-chain')
-  if (input.target.publicKey.startsWith('ml-dsa-65-hash:')) return refused('hash-only')
   if (input.target.scheme === 'secp256k1') return refused('unsupported-key')
-  if (isLedgerSigner(input.target.signer)) return refused('ledger')
   if (input.target.primary) return refused('primary')
   const remaining = input.onChainFullAccessKeys.filter(
     key => key.publicKey !== input.target.publicKey && nearAccessKeySignerCanSign(key.signer)
   )
   if (remaining.length === 0) return refused('no-remaining-signable-key')
   return Object.freeze({ allowed: true })
-}
-
-function isLedgerSigner(signer: NearAccessKeySigner | null): boolean {
-  return signer?.kind === 'hardware' && signer.vendor === 'ledger'
 }
 
 function refused(reason: NearAccessKeyRevokeReason): NearAccessKeyRevokeDecision {

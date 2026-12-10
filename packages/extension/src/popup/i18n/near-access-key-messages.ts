@@ -32,6 +32,22 @@ export const nearAccessKeyMessages = {
   copyPrivateKey: ['Copy private key', '개인 키 복사', '複製私鑰'],
   exportPrivateKey: ['Export private key', '개인 키 내보내기', '匯出私鑰'],
   revoke: ['Revoke', '해지', '撤銷'],
+  revokeConfirmBody: [
+    'Are you sure you want to remove this access key from your NEAR account?',
+    '이 액세스 키를 NEAR 계정에서 제거하시겠습니까?',
+    '確定要從 NEAR 帳戶移除此存取金鑰嗎？'
+  ],
+  revokeConfirmWarning: [
+    'Be sure that this access key is not linked to any recovery methods you still want to use. They will no longer work.',
+    '계속 사용하려는 복구 수단에 이 액세스 키가 연결되어 있지 않은지 확인하세요. 제거하면 더 이상 작동하지 않습니다.',
+    '請確認這把金鑰沒有連到你之後還想使用的恢復方式。移除後那些方式將無法使用。'
+  ],
+  removeKey: ['Remove Key', '키 제거', '移除金鑰'],
+  primaryUnavailable: [
+    'This account needs an existing full-access key on this device to add a key.',
+    '키를 추가하려면 이 기기에 있는 기존 전체 액세스 키가 필요합니다.',
+    '新增金鑰前，此帳戶需要一把已在此裝置上的完整存取金鑰來簽名。'
+  ],
   addingKey: ['Adding key', '키를 추가하는 중', '正在新增金鑰'],
   confirmingOnNear: ['Confirming on NEAR', 'NEAR에서 확인 중', '正在 NEAR 上確認'],
   continue: ['Continue', '계속', '繼續'],
@@ -101,7 +117,45 @@ export const nearAccessKeyMessages = {
   keyType: ['Key type', '키 유형', '金鑰類型'],
   enterPassword: ['Enter password', '비밀번호 입력', '輸入密碼'],
   walletPassword: ['Wallet password', '지갑 비밀번호', '錢包密碼'],
-  privateKey: ['Private key', '개인 키', '私鑰'],
+  privateKey: ['Private Key', '개인 키', '私鑰'],
+  publicKey: ['Public Key', '공개 키', '公鑰'],
+  secretPhrase: ['Secret Phrase', '복구 문구', '助記詞'],
+  generateNewKey: ['Generate New Key', '새 키 생성', '產生新金鑰'],
+  generateNewKeyBody: [
+    'Generate a new seed phrase recovery key for this wallet',
+    '이 지갑의 새 시드 문구 복구 키를 생성합니다',
+    '為此錢包產生新的助記詞恢復金鑰'
+  ],
+  hardwareKey: ['Hardware Key', '하드웨어 키', '硬體金鑰'],
+  hardwareKeyBody: ['Use a hardware device', '하드웨어 기기를 사용합니다', '使用硬體裝置'],
+  schemeMlDsaRecommended: ['ML-DSA-65 (Recommended)', 'ML-DSA-65 (권장)', 'ML-DSA-65（推薦）'],
+  schemeEd25519Body: [
+    'Standard NEAR key with seed phrase recovery',
+    '시드 문구로 복구할 수 있는 표준 NEAR 키입니다',
+    '可使用助記詞恢復的標準 NEAR 金鑰'
+  ],
+  schemeMlDsaBody: [
+    'Post-quantum key with 24-word seed phrase recovery',
+    '24개 단어 시드 문구로 복구할 수 있는 포스트 양자 키입니다',
+    '可使用 24 個單字助記詞恢復的後量子金鑰'
+  ],
+  selectPhraseWords: [
+    'Select the {first} and {second} words.',
+    '{first}번째와 {second}번째 단어를 선택하세요.',
+    '請選擇第 {first} 和第 {second} 個單字。'
+  ],
+  selectedWords: ['Selected words:', '선택한 단어:', '已選擇的單字：'],
+  wordPosition: ['{position}', '{position}번째', '第 {position} 個'],
+  privateKeyWarning: [
+    'Be very careful where you store or share this key. Anyone who has access to it can take over this wallet account.',
+    '이 키를 저장하거나 공유하는 위치에 매우 주의하세요. 이 키를 가진 사람은 이 지갑 계정을 가져갈 수 있습니다.',
+    '請特別小心存放或分享此金鑰的位置。任何取得此金鑰的人都能接管此錢包帳戶。'
+  ],
+  phraseWarning: [
+    'Save these words to a password manager, or write them down and store in a secure place. Do not share them with anyone.',
+    '이 단어를 비밀번호 관리자에 저장하거나 적어 안전한 곳에 보관하세요. 누구와도 공유하지 마세요.',
+    '請把這些單字存入密碼管理工具，或抄下來放在安全的地方。不要與任何人分享。'
+  ],
   requestFailed: ['Could not complete this request', '요청을 완료할 수 없습니다', '無法完成此請求'],
   confirmationMismatch: [
     'Those words do not match',
@@ -167,5 +221,36 @@ export const nearAccessKeyMessages = {
     'Reopen this page to continue.',
     '계속하려면 이 페이지를 다시 여세요.',
     '請重新開啟此頁面以繼續。'
+  ],
+  copy: ['Copy', '복사', '複製'],
+  privateKeyOrSeed: ['Private Key / Seed Phrase', '개인 키 / 시드 문구', '私鑰 / 助記詞'],
+  privateKeyOrSeedBody: [
+    'Paste a private key or a 12/24-word phrase for a key already on this account.',
+    '이 계정에 이미 있는 키의 개인 키 또는 12/24단어 문구를 붙여 넣으세요.',
+    '貼上已在此帳戶上的金鑰私鑰，或 12/24 個單字助記詞。'
+  ],
+  importMaterialPlaceholder: [
+    'ed25519:... or ml-dsa-65:... or a 12/24-word phrase',
+    'ed25519:... 또는 ml-dsa-65:... 또는 12/24단어 문구',
+    'ed25519:... 或 ml-dsa-65:... 或 12/24 個單字助記詞'
+  ],
+  connectLedger: ['Connect Ledger', 'Ledger 연결', '連接 Ledger'],
+  connectingLedger: ['Connecting Ledger', 'Ledger 연결 중', '正在連接 Ledger'],
+  continueInLedgerTab: [
+    'Continue in the browser tab to connect your Ledger.',
+    'Ledger를 연결하려면 브라우저 탭에서 계속 진행하세요.',
+    '請在瀏覽器分頁中繼續連接 Ledger。'
+  ],
+  ledgerRequestExpired: [
+    'This Ledger request expired. Close this tab and try again from the wallet.',
+    '이 Ledger 요청이 만료되었습니다. 이 탭을 닫고 지갑에서 다시 시도하세요.',
+    '此 Ledger 請求已過期。請關閉此分頁，並從錢包再試一次。'
+  ],
+  hdPath: ['HD path', 'HD 경로', 'HD 路徑'],
+  derivationIndex: ['Index', '인덱스', '索引'],
+  invalidDerivationPath: [
+    'Enter a valid NEAR derivation path.',
+    '유효한 NEAR 파생 경로를 입력하세요.',
+    '請輸入有效的 NEAR 衍生路徑。'
   ]
 } as const satisfies MessageCatalog

@@ -15,7 +15,7 @@ const IMPLICIT_ACCOUNT_ID = /^[0-9a-f]{64}$/
 
 export type NearMnemonicImportChoice =
   | { readonly kind: 'skip' }
-  | { readonly kind: 'implicit' }
+  | { readonly kind: 'implicit'; readonly mlDsaFullAccess?: boolean }
   | { readonly kind: 'create-named' }
   | {
       readonly kind: 'discovered'
@@ -24,7 +24,7 @@ export type NearMnemonicImportChoice =
     }
 
 export type NearImportIntent =
-  | { readonly type: 'implicit' }
+  | { readonly type: 'implicit'; readonly mlDsaFullAccess?: boolean }
   | { readonly type: 'create-named' }
   | { readonly type: 'discovered'; readonly accountId: string; readonly mlDsaFullAccess: boolean }
 
@@ -117,6 +117,11 @@ const CONFIRMED_ML_DSA = Object.freeze({
   addedAt: true,
   account: 'selected' as const
 })
+const CONFIRMED_IMPLICIT_ML_DSA = Object.freeze({
+  scheme: 'ml-dsa-65' as const,
+  addedAt: true,
+  account: 'implicit' as const
+})
 
 export function shouldSyncImportedSoftwareWallet(duplicate: boolean): boolean {
   return duplicate === false
@@ -128,7 +133,12 @@ export function resolveNearMnemonicImportChoice(input: {
   readonly intent: NearImportIntent | null
 }): NearMnemonicImportChoice {
   if (!input.nearSelected) return { kind: 'skip' }
-  if (input.kind === 'implicit' || input.intent?.type === 'implicit') return { kind: 'implicit' }
+  if (input.kind === 'implicit' || input.intent?.type === 'implicit') {
+    return {
+      kind: 'implicit',
+      mlDsaFullAccess: input.intent?.type === 'implicit' && input.intent.mlDsaFullAccess === true
+    }
+  }
   if (input.intent?.type === 'create-named') return { kind: 'create-named' }
   if (input.intent?.type === 'discovered') {
     return {
@@ -195,10 +205,11 @@ export function planNearMnemonicImport(input: NearMnemonicImportInput): NearMnem
         })
   }
   if (input.choice.kind === 'implicit') {
+    const mlDsa = input.wordCount === 24 && input.choice.mlDsaFullAccess === true
     return Object.freeze({
       route: 'congratulations',
-      keys: Object.freeze([LOCAL_ED25519]),
-      primary: 'ed25519',
+      keys: Object.freeze(mlDsa ? [LOCAL_ED25519, CONFIRMED_IMPLICIT_ML_DSA] : [LOCAL_ED25519]),
+      primary: mlDsa ? 'ml-dsa-65' : 'ed25519',
       pin: input.network === 'mainnet' ? 'implicit' : null,
       startImplicit: input.network === 'mainnet'
     })
@@ -347,9 +358,20 @@ export async function takeNearMnemonicImportChoice(): Promise<NearMnemonicImport
 
 export function parseNearMnemonicImportChoice(value: unknown): NearMnemonicImportChoice {
   const record = readRecord(value)
-  if (record.kind === 'skip' || record.kind === 'implicit' || record.kind === 'create-named') {
+  if (record.kind === 'skip' || record.kind === 'create-named') {
     assertExactKeys(record, ['kind'])
     return { kind: record.kind }
+  }
+  if (record.kind === 'implicit') {
+    if (Object.prototype.hasOwnProperty.call(record, 'mlDsaFullAccess')) {
+      assertExactKeys(record, ['kind', 'mlDsaFullAccess'])
+      if (typeof record.mlDsaFullAccess !== 'boolean') {
+        throw new Error('NEAR import choice is invalid')
+      }
+      return { kind: 'implicit', mlDsaFullAccess: record.mlDsaFullAccess }
+    }
+    assertExactKeys(record, ['kind'])
+    return { kind: 'implicit', mlDsaFullAccess: false }
   }
   if (record.kind !== 'discovered') throw new Error('NEAR import choice is invalid')
   assertExactKeys(record, ['kind', 'accountId', 'mlDsaFullAccess'])

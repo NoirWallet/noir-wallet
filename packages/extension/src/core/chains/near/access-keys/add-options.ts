@@ -64,13 +64,8 @@ export function nearAddKeyOptions(input: NearAddKeyOptionsInput): NearAddKeyAvai
   const walletKind = readWalletKind(input.walletKind)
   const accountIndex = readAccountIndex(input.accountIndex)
   const flags = readFlags(input)
-  if (walletKind === 'ledger') return blocked('ledger')
   if (walletKind === 'pea') return blocked('pea')
-  if (!flags.accountOnChain) return blocked('account-not-on-chain')
-  if (!flags.balanceSufficient) return blocked('insufficient-balance')
-  const mlDsa = mlDsaOption(walletKind, flags, accountIndex)
-  const ed25519 = ed25519Option(flags)
-  return ed25519 ? ready(mlDsa, ed25519) : ready(mlDsa)
+  return ready(mlDsaOption(walletKind, flags, accountIndex), ed25519Option())
 }
 
 function mlDsaOption(
@@ -95,8 +90,7 @@ function mlDsaOption(
   return Object.freeze({ scheme: 'ml-dsa-65', source: 'new-mnemonic' })
 }
 
-function ed25519Option(flags: AddKeyFlags): NearAddKeyEd25519Option | undefined {
-  if (flags.hasOnChainEd25519FullAccess || flags.hasLocalNotAddedEd25519) return undefined
+function ed25519Option(): NearAddKeyEd25519Option {
   return Object.freeze({ scheme: 'ed25519', source: 'new-mnemonic' })
 }
 

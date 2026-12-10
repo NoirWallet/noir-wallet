@@ -114,6 +114,11 @@ const LedgerConnect = lazy(() =>
 const LedgerSign = lazy(() =>
   import('./pages/hardware/LedgerSign').then(module => ({ default: module.LedgerSign }))
 )
+const NearLedgerAccessKey = lazy(() =>
+  import('./pages/hardware/NearLedgerAccessKey').then(module => ({
+    default: module.NearLedgerAccessKey
+  }))
+)
 import { useActiveAccountNetworks } from './hooks/useActiveAccountNetworks'
 import { useSoftwareWalletLocale } from './i18n/software-wallet-locale'
 import { useTranslation } from './i18n'
@@ -264,6 +269,14 @@ function AppRoutes() {
         element={
           <Suspense fallback={<RouteLoadingSkeleton title="Ledger signing" variant="form" />}>
             <LedgerSign />
+          </Suspense>
+        }
+      />
+      <Route
+        path="/hardware/near-ledger-key"
+        element={
+          <Suspense fallback={<RouteLoadingSkeleton title="Connect Ledger" variant="form" />}>
+            <NearLedgerAccessKey />
           </Suspense>
         }
       />

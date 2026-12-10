@@ -10,6 +10,7 @@ export {
   NearAttachedKeySlotError,
   openNearAttachedKeySlot,
   openNearAttachedKeyVault,
+  openNearAttachedRecoveryPhrase,
   parseNearAttachedKeySlotRecord,
   readNearAttachedKeyPublicIndex,
   rewrapNearAttachedKeySlots,

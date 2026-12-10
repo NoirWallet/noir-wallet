@@ -12,6 +12,7 @@ import {
 } from '@/core/keyring/ports'
 import {
   NEAR_ML_DSA_65_SIGNATURE_BYTES,
+  nearImplicitAccountIdFromPublicKey,
   nearTransferSigningWallet,
   readStoredNearImplicitAddress,
   parseNearAccountId,
@@ -359,16 +360,36 @@ export class NearMultichainSigningClient {
     signal?: AbortSignal
   ): Promise<PreparedSigningCommand> {
     const located = await this.locateSigner(keyDomainId, payload)
+    const hardwareAccount =
+      located?.resolved.signer.kind === 'hardware' &&
+      located.resolved.signer.vendor === 'ledger' &&
+      located.resolved.scheme === 'ed25519'
+        ? Object.freeze({
+            accountId: located.resolved.publicKey,
+            path: located.resolved.signer.derivationPath,
+            publicKey: located.resolved.publicKey,
+            address: nearImplicitAccountIdFromPublicKey(located.resolved.publicKey)
+          })
+        : null
+    if (
+      hardwareAccount &&
+      !this.options.ledger &&
+      (payload.kind === 'near-transaction' || payload.kind === 'near-nep413-message')
+    ) {
+      throw new Error('Ledger NEAR signing is unavailable')
+    }
     if (
       located?.resolved.signer.kind !== 'attached-key' &&
       this.options.ledger &&
       (payload.kind === 'near-transaction' || payload.kind === 'near-nep413-message')
     ) {
-      const account = await this.options.ledger.resolveAccount(
-        keyDomainId,
-        payload.chainId,
-        payload.accountIndex
-      )
+      const account =
+        hardwareAccount ??
+        (await this.options.ledger.resolveAccount(
+          keyDomainId,
+          payload.chainId,
+          payload.accountIndex
+        ))
       if (account) {
         const built =
           payload.kind === 'near-transaction'

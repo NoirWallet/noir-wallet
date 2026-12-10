@@ -84,6 +84,18 @@ describe('NEAR access key RPC', () => {
     )
   })
 
+  it('reads an ML-DSA full-access key from view_access_key_list by its full public key', async () => {
+    const key = mlDsaPublicKey()
+    const state = harness(body => jsonResult(body, accessKeyList(key.publicKey)))
+    const snapshot = await state.client.getAccessKey('alice.near', key.publicKey)
+    assert.equal(snapshot.publicKey, key.publicKey)
+    assert.equal(snapshot.permission.kind, 'full-access')
+    assert.equal(
+      await observeNearAccountAccess(state.client, 'alice.near', key.publicKey),
+      'full-access'
+    )
+  })
+
   it('returns null when the ML-DSA hash is not on the account', async () => {
     const key = mlDsaPublicKey()
     const state = harness(body => jsonResult(body, accessKeyList(jimmygu2Hash)))

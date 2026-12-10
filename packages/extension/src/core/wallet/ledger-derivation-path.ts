@@ -110,6 +110,31 @@ export function validateLedgerSolanaDerivationPath(path: string): string {
   return path
 }
 
+export const DEFAULT_LEDGER_NEAR_PATH_PREFIX = "44'/397'/0'/0'"
+
+/** Builds one hardened NEAR path from the prefix and index chosen on the Ledger tab. */
+export function composeLedgerNearDerivationPath(
+  prefix: string,
+  accountIndex: number
+): string | null {
+  if (
+    typeof prefix !== 'string' ||
+    prefix !== prefix.trim() ||
+    prefix.length === 0 ||
+    prefix.length > 64
+  ) {
+    return null
+  }
+  if (!Number.isSafeInteger(accountIndex) || accountIndex < 0 || accountIndex > MAX_INDEX) {
+    return null
+  }
+  try {
+    return validateLedgerNearDerivationPath(`m/${prefix}/${accountIndex}'`)
+  } catch {
+    return null
+  }
+}
+
 export function validateLedgerNearDerivationPath(path: string): string {
   const parts = components(path, 'NEAR')
   if (

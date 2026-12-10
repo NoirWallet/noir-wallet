@@ -24,6 +24,11 @@ import { NEAR_CHAIN_FEATURE_FLAG } from '@/config/multichain-feature-flags'
 import { readEnabledChainFeatureFlags } from '@/config/enabled-chain-feature-flags'
 import { getNearNetworkConfig } from '@/config/networks'
 import { isAccountChainEnabled } from '@/core/wallet/account-network-selection'
+import {
+  resolveNearBlocksMlDsaPublicKey,
+  type NearMlDsaPublicKeyLookup
+} from '@/core/chains/near/access-keys/nearblocks-public-key'
+import { fetchJsonWithTimeout } from '@/lib/fetch-utils'
 import { createConfiguredNearRpcClient } from '@/infrastructure/chains/near'
 import {
   estimateNearAccessKeyFee,
@@ -34,6 +39,7 @@ import {
 } from '@/infrastructure/chains/near/access-keys'
 import { NearRpcError } from '@/infrastructure/chains/near/near-rpc-types'
 import { credentialLifecycle } from '@/background/credential-lifecycle'
+import { backgroundZcashWalletRuntime } from '@/background/zcash-wallet-runtime'
 import {
   IndexedDbCredentialRepository,
   IndexedDbStorageV2Repository
@@ -86,7 +92,12 @@ const MESSAGE_TYPES = Object.freeze([
   'NEAR_ACCESS_KEY_DRAFT_DISCARD',
   'NEAR_ACCESS_KEY_ADD',
   'NEAR_ACCESS_KEY_IMPORT',
+  'NEAR_ACCESS_KEY_VERIFY_PASSWORD',
+  'NEAR_ACCESS_KEY_IMPORT_HARDWARE',
+  'NEAR_ACCESS_KEY_ADD_HARDWARE',
   'NEAR_ACCESS_KEY_EXPORT',
+  'NEAR_ACCESS_KEY_EXPORT_PHRASE',
+  'NEAR_ACCESS_KEY_WALLET_PHRASE',
   'NEAR_ACCESS_KEY_SET_PRIMARY',
   'NEAR_ACCESS_KEY_REVOKE',
   'NEAR_ACCESS_KEY_OP_STATUS'
@@ -146,12 +157,34 @@ async function dispatch(
         password: readPassword(message.password),
         source: readSource(message.source),
         ...(message.draftId === undefined ? {} : { draftId: readId(message.draftId) }),
-        ...(message.answers === undefined ? {} : { answers: readAnswers(message.answers) })
+        ...(message.answers === undefined ? {} : { answers: readAnswers(message.answers) }),
+        ...(message.confirmIndexes === undefined
+          ? {}
+          : { confirmIndexes: readConfirmIndexes(message.confirmIndexes) })
       })
     case 'NEAR_ACCESS_KEY_IMPORT':
       return service.importKey({
         ...scope,
         privateKey: readPassword(message.privateKey),
+        password: readPassword(message.password)
+      })
+    case 'NEAR_ACCESS_KEY_VERIFY_PASSWORD':
+      return service.verifyPassword({
+        ...scope,
+        password: readPassword(message.password)
+      })
+    case 'NEAR_ACCESS_KEY_IMPORT_HARDWARE':
+      return service.importHardware({
+        ...scope,
+        publicKey: readId(message.publicKey),
+        derivationPath: readId(message.derivationPath),
+        password: readPassword(message.password)
+      })
+    case 'NEAR_ACCESS_KEY_ADD_HARDWARE':
+      return service.addHardware({
+        ...scope,
+        publicKey: readId(message.publicKey),
+        derivationPath: readId(message.derivationPath),
         password: readPassword(message.password)
       })
     case 'NEAR_ACCESS_KEY_EXPORT':
@@ -160,6 +193,14 @@ async function dispatch(
         publicKey: readId(message.publicKey),
         password: readPassword(message.password)
       })
+    case 'NEAR_ACCESS_KEY_EXPORT_PHRASE':
+      return service.exportPhrase({
+        ...scope,
+        publicKey: readId(message.publicKey),
+        password: readPassword(message.password)
+      })
+    case 'NEAR_ACCESS_KEY_WALLET_PHRASE':
+      return service.previewWalletPhrase(scope)
     case 'NEAR_ACCESS_KEY_SET_PRIMARY':
       return service.setPrimary({
         ...scope,
@@ -191,7 +232,11 @@ function productionDeps() {
     slots: indexedDbNearAttachedKeySlotStore,
     directory,
     chain: createChain(directory, keys),
-    crypto: createCrypto()
+    crypto: createCrypto(),
+    resolveMlDsaPublicKey: (input: NearMlDsaPublicKeyLookup) =>
+      resolveNearBlocksMlDsaPublicKey(input, url =>
+        fetchJsonWithTimeout(url, { timeoutMs: 15_000, maxBytes: 256 * 1024 })
+      )
   }
 }
 
@@ -352,6 +397,18 @@ function createCrypto() {
     readSessionPassword() {
       return credentialSession.getProvisioningPassword()
     },
+    async readWalletMnemonic(input: { readonly walletId: string; readonly password: string }) {
+      const phrase = await backgroundZcashWalletRuntime.getSeedPhrase(
+        input.password,
+        input.walletId
+      )
+      if (!phrase) return null
+      const words = phrase.trim().split(/\s+/)
+      if ((words.length !== 12 && words.length !== 24) || words.some(word => word.length === 0)) {
+        return null
+      }
+      return words
+    },
     async createAttachedKey(input: {
       readonly password: string
       readonly scheme: 'ed25519' | 'ml-dsa-65'
@@ -418,6 +475,31 @@ function createCrypto() {
               }
             },
             parseImportedMaterial
+          )
+        )
+      } catch (error) {
+        if (error instanceof NearAccessKeyRequestError) throw error
+        throw new NearAccessKeyRequestError('invalid-private-key')
+      }
+    },
+    async importMnemonic(input: {
+      readonly password: string
+      readonly mnemonic: string
+      readonly chainId: NearAccessKeyChainId
+    }) {
+      try {
+        return await runCommand(client =>
+          client.execute(
+            {
+              operation: 'near.attached-key.create',
+              binding: { kind: 'unbound' },
+              payload: {
+                password: input.password,
+                mnemonic: input.mnemonic,
+                chainId: input.chainId
+              }
+            },
+            parseImportedMnemonic
           )
         )
       } catch (error) {
@@ -802,6 +884,19 @@ function parseImportedMaterial(value: unknown): {
   }
 }
 
+function parseImportedMnemonic(value: unknown): readonly {
+  readonly scheme: 'ed25519' | 'ml-dsa-65'
+  readonly publicKey: string
+  readonly publicKeyHash?: string
+  readonly vault: RawEncryptedVault
+}[] {
+  const record = readResult(value)
+  if (!Array.isArray(record.keys) || record.keys.length === 0) {
+    throw new NearAccessKeyRequestError('invalid-private-key')
+  }
+  return record.keys.map(item => parseImportedMaterial(item))
+}
+
 function parseVerification(value: unknown): { readonly signatureValid: boolean } {
   const record = readResult(value)
   if (typeof record.signatureValid !== 'boolean') throw new NearAccessKeyRequestError('internal')
@@ -853,6 +948,28 @@ function readPassword(value: unknown): string {
   if (typeof value !== 'string' || value.length === 0)
     throw new NearAccessKeyRequestError('invalid-message')
   return value
+}
+
+function readConfirmIndexes(value: unknown): readonly [number, number] {
+  if (!Array.isArray(value) || value.length !== 2) {
+    throw new NearAccessKeyRequestError('invalid-message')
+  }
+  const first = value[0]
+  const second = value[1]
+  if (
+    typeof first !== 'number' ||
+    typeof second !== 'number' ||
+    !Number.isInteger(first) ||
+    !Number.isInteger(second) ||
+    first < 0 ||
+    second < 0 ||
+    first > 23 ||
+    second > 23 ||
+    first === second
+  ) {
+    throw new NearAccessKeyRequestError('invalid-message')
+  }
+  return [first, second]
 }
 
 function readAnswers(value: unknown): readonly [string, string] {
