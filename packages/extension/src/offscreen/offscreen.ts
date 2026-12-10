@@ -229,7 +229,7 @@ async function acquireWalletLane(
   walletId: string,
   targetState: WalletLaneState,
   timeoutMs = WALLET_CONFIG.SYNC.RELOAD_TIMEOUT_MS
-): Promise<void> {
+): Promise<WalletLaneEntry> {
   const existing = walletLaneByWallet.get(walletId)
   if (existing) {
     if (targetState === 'reload' && existing.state !== 'reload') {
@@ -258,7 +258,9 @@ async function acquireWalletLane(
   const promise = new Promise<void>(resolve => {
     release = resolve
   })
-  walletLaneByWallet.set(walletId, { state: targetState, since: Date.now(), release, promise })
+  const lane = { state: targetState, since: Date.now(), release, promise }
+  walletLaneByWallet.set(walletId, lane)
+  return lane
 }
 
 function releaseWalletLane(walletId: string, expectedState?: WalletLaneState): void {
@@ -1880,6 +1882,56 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
         sendResponse({ error: error?.message || String(error) })
       }
     })()
+    return true
+  }
+
+  if (rpcMessage.method === 'wallet.commitSyncCheckpoint') {
+    const { walletId, network } = rpcMessage.payload
+    if (
+      typeof walletId !== 'string' ||
+      (network !== 'mainnet' && network !== 'testnet') ||
+      initPayloadsByWallet.get(walletId)?.network !== network ||
+      getWalletLane(walletId) ||
+      isSyncUnsafeReadActive(walletId) ||
+      isWalletDirty(walletId)
+    ) {
+      sendResponse({ error: 'Wallet is unavailable for a sync checkpoint' })
+      return true
+    }
+    const generation = getWalletGeneration(walletId)
+    void (async () => {
+      const owner = parseSyncOwner(rpcMessage.payload)
+      const assertActive = () => {
+        assertCurrentSyncOwner(walletId, owner)
+        assertWalletGeneration(walletId, generation)
+      }
+      const lane = await acquireWalletLane(walletId, 'reload')
+      try {
+        assertActive()
+        const journal = await getJournalManifest(network, walletId, true)
+        if (journal && journal.nextSeq > (journal.baseSnapshotSeq ?? 0)) {
+          await replayWalletJournal(walletId, network, walletId, journal, assertActive)
+        }
+        const summary = await zcashWorkerClient.requestToWorker('wallet.getWalletSummary', {
+          walletId,
+          requireFresh: true
+        })
+        const height = summary?.fully_scanned_height
+        if (height === undefined || !Number.isSafeInteger(height) || height <= 0) {
+          throw new Error('Wallet sync checkpoint has no verified scan height')
+        }
+        const result = await zcashWorkerClient.requestToWorker('wallet.dbToBytes', { walletId })
+        assertActive()
+        await saveWalletDb(`${network}_${walletId}`, toDbChunks(result), {
+          replaceSyncJournal: { expected: journal }
+        })
+        sendResponse({ result: height })
+      } finally {
+        if (getWalletLane(walletId) === lane) releaseWalletLane(walletId, 'reload')
+      }
+    })().catch(error => {
+      sendResponse({ error: error instanceof Error ? error.message : String(error) })
+    })
     return true
   }
 

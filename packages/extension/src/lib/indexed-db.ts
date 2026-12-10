@@ -350,8 +350,13 @@ async function getConnection(): Promise<IDBDatabase> {
 export async function saveWalletDb(
   key: string,
   data: Uint8Array | Uint8Array[],
-  options?: { replaceSyncJournal?: boolean }
+  options?: {
+    replaceSyncJournal?:
+      | true
+      | { expected: Pick<JournalManifest, 'baseSnapshotSeq' | 'nextSeq'> | null }
+  }
 ): Promise<void> {
+  const replacement = options?.replaceSyncJournal
   const chunks = toStorageChunks(Array.isArray(data) ? data : [data])
   if (chunks.length === 0) {
     throw new Error('Failed to serialize wallet database snapshot: empty snapshot')
@@ -395,7 +400,7 @@ export async function saveWalletDb(
         STORE_NAME,
         WALLET_PERSISTENCE_QUARANTINE_STORE_NAME,
         WRITE_BLOCK_STORE_NAME,
-        ...(options?.replaceSyncJournal ? [JOURNAL_STORE_NAME, JOURNAL_MANIFEST_STORE_NAME] : [])
+        ...(replacement ? [JOURNAL_STORE_NAME, JOURNAL_MANIFEST_STORE_NAME] : [])
       ],
       'readwrite'
     )
@@ -424,14 +429,24 @@ export async function saveWalletDb(
               store.delete(walletDbChunkRange(key))
               chunks.forEach((chunk, i) => store.put(chunk, walletDbChunkKey(key, i)))
               store.put(manifest, key)
-              if (options?.replaceSyncJournal) {
-                transaction
-                  .objectStore(JOURNAL_STORE_NAME)
-                  .delete(IDBKeyRange.bound([key, 0], [key, Number.MAX_SAFE_INTEGER]))
+              if (replacement) {
                 const journalManifests = transaction.objectStore(JOURNAL_MANIFEST_STORE_NAME)
                 const request = journalManifests.get(key)
                 request.onsuccess = () => {
                   const journal = request.result as JournalManifest | undefined
+                  if (replacement !== true) {
+                    const { expected } = replacement
+                    if (
+                      (journal?.nextSeq ?? null) !== (expected?.nextSeq ?? null) ||
+                      (journal?.baseSnapshotSeq ?? null) !== (expected?.baseSnapshotSeq ?? null)
+                    ) {
+                      abortWith(new Error('Sync journal changed before checkpoint commit'))
+                      return
+                    }
+                  }
+                  transaction
+                    .objectStore(JOURNAL_STORE_NAME)
+                    .delete(IDBKeyRange.bound([key, 0], [key, Number.MAX_SAFE_INTEGER]))
                   if (!journal) return
                   journalManifests.put(
                     {

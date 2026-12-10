@@ -251,7 +251,7 @@ export interface RPCSchema {
     response: WasmTransactionEntry[]
   }
   'wallet.getWalletSummary': {
-    request: WalletRouted & { allowDuringSync?: boolean }
+    request: WalletRouted & { allowDuringSync?: boolean; requireFresh?: boolean }
     response: {
       account_balances: Record<string, any>
       chain_tip_height: number
@@ -292,6 +292,10 @@ export interface RPCSchema {
   'wallet.persistDb': {
     request: WalletRouted & WalletSnapshotOptions & { key: string }
     response: boolean
+  }
+  'wallet.commitSyncCheckpoint': {
+    request: WalletRouted & SyncOwner & { network: Network }
+    response: number
   }
   'wallet.prepareSyncBatch': {
     request: WalletRouted & { batchId: string; batchSize?: number; refresh?: boolean }

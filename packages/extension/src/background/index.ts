@@ -3638,6 +3638,11 @@ const handleRuntimeMessage: Parameters<typeof chrome.runtime.onMessage.addListen
       return true
     }
 
+    if (rpcMessage.method === 'wallet.commitSyncCheckpoint') {
+      sendResponse({ error: 'Worker RPC is Background-only' })
+      return true
+    }
+
     void forwardKeyringRpcToOffscreen(rpcMessage.method, rpcMessage.payload)
       .then(result => sendResponse({ result }))
       .catch(error => {
@@ -7419,7 +7424,7 @@ function handleWalletCreated(
  * Handle wallet lock event
  * Preserves dApp connections (EIP-1193 standard: lock ≠ disconnect)
  */
-function beginWalletLockQuiesce(): Promise<
+async function beginWalletLockQuiesce(): Promise<
   { readonly success: true } | { readonly success: false; readonly error: unknown }
 > {
   zcashRecoveryScopeVersion++
@@ -7430,10 +7435,14 @@ function beginWalletLockQuiesce(): Promise<
   syncScheduler.pauseForTx()
   syncScheduler.abortSync()
   const walletId = useWalletStore.getState().currentWalletId
-  return (walletId ? getWorkerClient(walletId).reconcileWallet(true) : Promise.resolve(true)).then(
-    () => ({ success: true as const }),
-    (error: unknown) => ({ success: false as const, error })
-  )
+  try {
+    if (walletId && !(await syncScheduler.waitForWalletSyncIdle(walletId, 30_000))) {
+      await getWorkerClient(walletId).reconcileWallet(true)
+    }
+    return { success: true }
+  } catch (error) {
+    return { success: false, error }
+  }
 }
 
 async function completeWalletLock(

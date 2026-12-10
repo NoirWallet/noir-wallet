@@ -36,6 +36,7 @@ function createSync({
   journalReplayError,
   journalScanRanges = [],
   onJournalReplay,
+  reloadOnSummaryAfterReplay = false,
   initialJobHeight,
   checkpointReadable = true,
   previouslyQuarantined = false
@@ -106,6 +107,11 @@ function createSync({
       state.job = { ...state.job, status: 'completed', lastPersistedHeight, targetHeight }
     }
   }
+  function persistSnapshot() {
+    if (++state.persistCalls === failPersistAt) throw new Error('Storage write failed')
+    state.snapshot = true
+    state.persistedHeight = state.scannedHeight
+  }
   const dependencies = {
     '@/store/wallet-store': { useWalletStore: { getState: () => walletState } },
     '@/store/account-data-store': {
@@ -171,7 +177,15 @@ function createSync({
     '@/lib/sync-job-store': { syncJobStore: jobs, shouldMarkSyncJobInterrupted },
     '@/lib/sync-abort': { clearSyncAbort: async () => {} },
     '@/core/worker/client': {
-      getWorkerClient: () => ({ abortPendingInit() {}, clearUnhealthy() {} })
+      getWorkerClient: () => ({
+        abortPendingInit() {},
+        clearUnhealthy() {},
+        async commitSyncCheckpoint() {
+          persistSnapshot()
+          state.pendingJournal = 0
+          return state.persistedHeight
+        }
+      })
     },
     '@/core/wallet/pending-zcash-tx': { hasPendingZcashTxForWallet: async () => false },
     '@/config/wallet': { WALLET_CONFIG },
@@ -214,7 +228,12 @@ function createSync({
       activeDerivationIndex = null
       state.scannedHeight = state.persistedHeight
     },
-    getWalletSummary: async () => summary(),
+    async getWalletSummary() {
+      if (reloadOnSummaryAfterReplay && events.includes('replay-journal')) {
+        state.scannedHeight = state.persistedHeight
+      }
+      return summary()
+    },
     async beginSyncSession() {
       assert.equal(activeDerivationIndex, 0)
       events.push('begin-session')
@@ -266,9 +285,7 @@ function createSync({
     },
     async persistDb() {
       events.push('persist')
-      if (++state.persistCalls === failPersistAt) throw new Error('Storage write failed')
-      state.snapshot = true
-      state.persistedHeight = state.scannedHeight
+      persistSnapshot()
     },
     async markDirty() {
       events.push('mark-dirty')
@@ -677,21 +694,17 @@ test('cancels an in-flight historical batch without advancing the durable checkp
   assert.equal(events.includes('mark-dirty'), false)
 })
 
-test('commits the durable checkpoint when cancellation arrives after the historical batch commits', async () => {
+test('retains a completed batch when cancellation races a reload before snapshotting', async () => {
   const controller = new AbortController()
   const { state, events, batchSizes, run } = createSync({
     chainTip: 50099,
     abortAfterFirstBatch: false,
+    reloadOnSummaryAfterReplay: true,
     afterCommit: () => controller.abort()
   })
   const result = await run({ signal: controller.signal })
 
   assert.equal(result.status, 'partial')
-  assert.ok(events.indexOf('persist') < events.indexOf('begin-session'))
-  assert.ok(events.indexOf('begin-session') < events.indexOf('prepare-batch'))
-  assert.ok(events.indexOf('replay-journal') > events.indexOf('end-session'))
-  assert.ok(events.lastIndexOf('persist') > events.indexOf('replay-journal'))
-  assert.ok(events.indexOf('clear-journal') > events.lastIndexOf('persist'))
   assert.deepEqual(batchSizes, [5000])
   assert.equal(state.persistedHeight, 5099)
   assert.equal(state.pendingJournal, 0)
@@ -753,7 +766,6 @@ test('preserves the base snapshot and journal if the interrupted checkpoint writ
   assert.equal(state.sync.currentHeight, state.persistedHeight)
   assert.equal(state.sync.lastPersistedHeight, state.persistedHeight)
   assert.equal(state.snapshot, true)
-  assert.equal(events.includes('clear-journal'), false)
   assert.equal(events.includes('mark-dirty'), true)
   assert.equal(state.job.status, 'interrupted')
   assert.equal(state.job.lastPersistedHeight, state.persistedHeight)

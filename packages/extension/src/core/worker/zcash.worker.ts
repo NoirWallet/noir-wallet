@@ -1467,8 +1467,10 @@ self.addEventListener('message', async (event: MessageEvent<RPCRequest<RPCMethod
         break
       }
       case 'wallet.getWalletSummary': {
-        const { walletId } = payload as RPCSchema['wallet.getWalletSummary']['request']
+        const { walletId, requireFresh } =
+          payload as RPCSchema['wallet.getWalletSummary']['request']
         result = await runForWallet(walletId, async () => {
+          if (requireFresh === true && summaryGateClosed.has(walletId)) return null
           const w = getWallet(walletId)
           const summary = await getSummaryOrCached(walletId, w)
 

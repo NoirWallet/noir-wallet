@@ -132,6 +132,7 @@ const RPC_TIMEOUTS: Record<string, number> = {
   'wallet.syncNextBatchOptimized': WASM_HEAVY,
   'wallet.dbToBytes': WASM_HEAVY,
   'wallet.persistDb': WASM_HEAVY,
+  'wallet.commitSyncCheckpoint': WASM_HEAVY,
   'wallet.getLatestHeight': LIGHT,
   'wallet.getWalletSummary': LIGHT,
   'wallet.getAccountIds': LIGHT,
@@ -1113,6 +1114,14 @@ export class ZcashWorkerClient {
       )
       await saveWalletDb(key, chunks)
     }
+  }
+
+  async commitSyncCheckpoint(network: Network): Promise<number> {
+    return this.request('wallet.commitSyncCheckpoint', {
+      walletId: this.wid(),
+      network,
+      ...syncOwner
+    })
   }
 
   async sendTransaction(

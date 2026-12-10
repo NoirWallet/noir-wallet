@@ -5931,7 +5931,7 @@ export class BackgroundZcashWalletRuntime {
 
       let flushFailed = false
       let flushedHeight: number | undefined
-      if (hasScannedBatch) {
+      if (hasScannedBatch && (options?.routine || !(aborted || isAborted?.()))) {
         try {
           flushedHeight = await this.flushJournalAndGetScannedHeight(
             syncWalletId,
@@ -5955,29 +5955,25 @@ export class BackgroundZcashWalletRuntime {
       }
 
       if (aborted || isAborted?.()) {
-        const abortHeight = Math.min(Math.max(lastSummaryHeight, syncBase), latestHeight)
+        let abortHeight = Math.min(Math.max(lastSummaryHeight, syncBase), latestHeight)
         const durableRoutineProgress = options?.routine && !snapshotFailed && !flushFailed
         let persistedOnAbort = durableRoutineProgress
         if (hasScannedBatch && durableRoutineProgress && flushedHeight !== undefined) {
           setLastPersistedHeight(flushedHeight)
         }
-        if (hasScannedBatch && !persistedOnAbort && !snapshotFailed && !flushFailed) {
-          const journalBatches = await this.getJournalBatchCount(syncWalletId)
+        if (hasScannedBatch && !options?.routine && !snapshotFailed) {
           try {
-            await withTimeout(
-              this.persistWalletDbDuringSync(syncWalletId, debugRequestId),
+            const committedHeight = await withTimeout(
+              trace('background-commit-checkpoint', () =>
+                getWorkerClient(syncWalletId).commitSyncCheckpoint(syncNetwork)
+              ),
               30_000,
-              'persist on abort'
+              'commit interrupted sync checkpoint'
             )
-            setLastPersistedHeight(flushedHeight)
-            await trace('background-clear-journal', () =>
-              clearJournalEntries(syncNetwork, syncWalletId)
-            ).catch(() => {})
+            setLastPersistedHeight(committedHeight)
+            abortHeight = Math.min(committedHeight, latestHeight)
             persistedOnAbort = true
-            logSyncPersisted(
-              syncLogPrefix,
-              `abort | fully_scanned=${abortHeight} | journal_batches=${journalBatches}`
-            )
+            logSyncPersisted(syncLogPrefix, `abort | fully_scanned=${committedHeight}`)
           } catch (error) {
             logger.warn(
               'Snapshot failed on abort, journal preserved',
@@ -5998,8 +5994,7 @@ export class BackgroundZcashWalletRuntime {
         const checkpointHeight = persistedOnAbort ? abortHeight : lastSnapshotHeight
         const pausedAtKnownCheckpoint =
           !snapshotFailed &&
-          !flushFailed &&
-          (hasScannedBatch ? persistedOnAbort : interruptedBeforeCommit)
+          (hasScannedBatch ? persistedOnAbort : !flushFailed && interruptedBeforeCommit)
         await syncJobStore
           .upsert(syncWalletId, syncNetwork, {
             lastPersistedHeight: lastPersistedHeight ?? 0,
