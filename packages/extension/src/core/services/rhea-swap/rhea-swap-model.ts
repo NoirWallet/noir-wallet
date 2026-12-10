@@ -3,7 +3,6 @@ import { normalizeZcashTransparentRecipient } from '@/core/zcash/address'
 import type {
   AssetRef,
   ChainRef,
-  OrderStatus,
   QuoteRequest,
   SwapBuild,
   SwapExecution,
@@ -700,15 +699,6 @@ export interface RheaSwapSubmissionView {
   readonly orderId: string | null
   readonly statusChainId: string | null
   readonly reportStatus: 'pending' | 'reported' | 'failed'
-}
-
-export interface RheaSwapOrderStatusView {
-  readonly quoteHandle: string
-  readonly orderId: string | null
-  readonly router: string
-  readonly status: OrderStatus
-  readonly destinationHash: string | null
-  readonly refundHash?: string
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {

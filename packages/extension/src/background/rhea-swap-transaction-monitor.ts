@@ -18,6 +18,12 @@ import { loadTransactions } from '@/lib/indexed-db'
 import { transactionRecorder } from './transaction-recorder'
 import { getZcashChainId, parseAssetId } from '@/core/chains/registry'
 import { resolveRheaSwapCanonicalAssetId } from '@/core/services/rhea-swap'
+import type { OrderStatus } from '@/core/services/rhea-swap/rhea-swap-protocol'
+import {
+  assessRheaOrderDestination,
+  getRheaOriginSettlement,
+  isDistinctRheaSettlementHash
+} from '@/core/services/rhea-swap/rhea-order-status'
 import { isAccountScopeForNetwork, type AccountScope } from '@/core/wallet/account-scope'
 import type { Transaction } from '@/types'
 import { parseAccountId } from '@/core/accounts/domain'
@@ -205,35 +211,18 @@ export class RheaSwapTransactionMonitor {
   }
 
   async handleAlarm(): Promise<void> {
-    let graphPending = false
-    let reportPending = false
-    let failed = true
+    let needsSchedule = true
     try {
-      const pending = await this.pendingQueue.run(async () => {
-        await this.load()
-        await this.restorePendingZcashSwapsLoaded()
-        return [...this.pending.values()]
-      })
-      await Promise.allSettled(pending.map(value => this.check(value)))
-      graphPending = await this.pollGraphs()
-      reportPending = await this.retryReports()
-      failed = false
+      needsSchedule = await this.pollPending()
     } finally {
-      await this.schedule(failed || graphPending || reportPending)
+      await this.schedule(needsSchedule)
     }
   }
 
   async recheckNow(): Promise<boolean> {
-    const pending = await this.pendingQueue.run(async () => {
-      await this.load()
-      await this.restorePendingZcashSwapsLoaded()
-      return [...this.pending.values()]
-    })
-    await Promise.allSettled(pending.map(value => this.check(value)))
-    const graphPending = await this.pollGraphs()
-    const reportPending = await this.retryReports()
-    await this.schedule(graphPending || reportPending)
-    return this.pending.size > 0 || graphPending || reportPending
+    const graphOrReportPending = await this.pollPending()
+    await this.schedule(graphOrReportPending)
+    return this.pending.size > 0 || graphOrReportPending
   }
 
   async removeAccounts(walletId: string, accountIds: readonly string[]): Promise<void> {
@@ -305,7 +294,8 @@ export class RheaSwapTransactionMonitor {
       let transactions: readonly Transaction[]
       try {
         transactions = await this.readZcashTransactions(scope.accountKey)
-      } catch {
+      } catch (error) {
+        console.error(error)
         continue
       }
       for (const transaction of transactions) {
@@ -386,9 +376,6 @@ export class RheaSwapTransactionMonitor {
       return
     }
     if (!(await this.service.canRecoverTransactionSubmission(value.quoteHandle))) {
-      console.warn('[RHEA Swap Monitor] Recovery session is unavailable', {
-        transactionId: value.transactionId
-      })
       await this.finish(value)
       return
     }
@@ -407,7 +394,8 @@ export class RheaSwapTransactionMonitor {
             quoteBinding: { ...transaction.quoteBinding, userAction: 'transfer' }
           })
         }
-      } catch {
+      } catch (error) {
+        console.error(error)
         classificationResolved = false
         // Display classification must not interrupt submission recovery.
       }
@@ -417,7 +405,8 @@ export class RheaSwapTransactionMonitor {
     try {
       await this.service.reportSubmission(value.quoteHandle)
       reported = true
-    } catch {
+    } catch (error) {
+      console.error(error)
       // Order observation and local finality do not depend on report delivery.
     }
     if (!this.pending.has(value.quoteHandle)) return
@@ -426,22 +415,16 @@ export class RheaSwapTransactionMonitor {
       return
     }
 
-    let status:
-      | 'pending'
-      | 'processing'
-      | 'completed'
-      | 'failed'
-      | 'refunded'
-      | 'expired'
-      | 'unknown'
+    let status: OrderStatus
     let destinationHash: string | null = null
     try {
       const observation = await this.service.getOrderStatus(value.quoteHandle)
       status = observation.status
       destinationHash = observation.destinationHash
     } catch (error) {
+      console.error(error)
       if (value.isCrossChain || isTransfer || !classificationResolved) return
-      if (!transaction?.confirmations || transaction.confirmations <= 0) return
+      if (!transaction.confirmations || transaction.confirmations <= 0) return
       status = 'completed'
     }
 
@@ -473,9 +456,7 @@ export class RheaSwapTransactionMonitor {
         try {
           await this.options.prepareZcashDestinationCatchUp?.(scope)
         } catch (error) {
-          console.warn('[RHEA Swap Monitor] Zcash transfer catch-up could not be prepared', {
-            errorName: error instanceof Error ? error.name : 'UnknownError'
-          })
+          console.error(error)
         }
       }
       if (!isTransfer && value.destinationAsset)
@@ -541,7 +522,7 @@ export class RheaSwapTransactionMonitor {
       }
       return true
     })
-    if (removed) await this.service.discard(value.quoteHandle).catch(() => {})
+    if (removed) await this.service.discard(value.quoteHandle).catch(console.error)
   }
 
   private updateZcashTransaction(
@@ -577,6 +558,18 @@ export class RheaSwapTransactionMonitor {
     await chrome.storage.local.set({ [STORAGE_KEY]: [...this.pending.values()] })
   }
 
+  private async pollPending(): Promise<boolean> {
+    const pending = await this.pendingQueue.run(async () => {
+      await this.load()
+      await this.restorePendingZcashSwapsLoaded()
+      return [...this.pending.values()]
+    })
+    await Promise.allSettled(pending.map(value => this.check(value)))
+    const graphPending = await this.pollGraphs()
+    const reportPending = await this.retryReports()
+    return graphPending || reportPending
+  }
+
   private pollGraphs(): Promise<boolean> {
     return this.graphPoll.run(() => this.pollPersistedGraphs())
   }
@@ -595,15 +588,8 @@ export class RheaSwapTransactionMonitor {
     )
     if (work.length === 0) return false
     const results = await Promise.allSettled(work.map(graph => this.checkGraph(graph)))
-    results.forEach((result, index) => {
-      if (result.status !== 'rejected') return
-      const binding = work[index]?.root.intent?.protocol
-      console.warn('[RHEA Swap Monitor] Graph poll failed', {
-        quoteHandle: binding?.provider === 'rhea-cross-chain-dex' ? binding.quoteHandle : 'unknown',
-        errorName: result.reason instanceof Error ? result.reason.name : 'UnknownError',
-        errorMessage:
-          result.reason instanceof Error ? result.reason.message : 'RHEA Swap graph poll failed'
-      })
+    results.forEach(result => {
+      if (result.status === 'rejected') console.error(result.reason)
     })
     return results.some(
       result => result.status === 'rejected' || (result.status === 'fulfilled' && !result.value)
@@ -664,39 +650,21 @@ export class RheaSwapTransactionMonitor {
       if (sourceHash)
         await this.service.recordTransactionSubmission(binding.quoteHandle, sourceHash)
       await this.service.reportSubmission(binding.quoteHandle)
-    } catch {
+    } catch (error) {
+      console.error(error)
       // A persisted submission retries independently of graph finality.
     }
 
-    const originReceipt = origins[0].evidence
-    const sourceReceiptOutput = originReceipt?.assetEffects?.changes.find(
-      change => change.direction === 'incoming' && change.assetId === binding.destination.assetId
-    )
-    const sourceReceiptSettledSwap =
-      graph.root.kind === 'swap' &&
-      binding.userAction !== 'transfer' &&
-      binding.balanceTransfer === undefined &&
-      binding.origin.chainId.startsWith('eip155:') &&
-      binding.origin.chainId === binding.destination.chainId &&
-      binding.origin.assetId !== binding.destination.assetId &&
-      binding.sender.toLowerCase() === binding.destination.recipient.toLowerCase() &&
-      origins.length === 1 &&
-      origins[0].status === 'final' &&
-      !origins[0].reconfirming &&
-      originReceipt?.blockHash !== undefined &&
-      originReceipt.assetEffects?.source === 'receipt' &&
-      sourceReceiptOutput !== undefined &&
-      !graph.segments.some(
-        segment =>
-          segment.role === 'destination' &&
-          segment.evidence?.transactionHash !== undefined &&
-          segment.evidence.transactionHash.toLowerCase() !== sourceHash?.toLowerCase()
-      )
-    // Intents can settle separately even when both assets use the same chain.
-    if (sourceReceiptSettledSwap || (!binding.isCrossChain && !isSignedOrder && !usesIntents)) {
-      if (origins.some(origin => origin.target.kind === 'onchain' && origin.status !== 'final')) {
-        return false
-      }
+    const originSettlement = getRheaOriginSettlement({
+      graph,
+      binding,
+      origins,
+      sourceHash,
+      isSignedOrder,
+      usesIntents
+    })
+    if (originSettlement === 'pending') return false
+    if (originSettlement === 'settled') {
       await this.applyGraphSegment(graph.root.scope, graph.root.id, 'relay', 'final', {
         externalReference: binding.quoteHandle
       })
@@ -712,7 +680,7 @@ export class RheaSwapTransactionMonitor {
         binding.destination.chainId
       ])
       await this.notifyStatus(graph, 'SUCCESS')
-      await this.service.retireReportedSubmission(binding.quoteHandle).catch(() => {})
+      await this.service.retireReportedSubmission(binding.quoteHandle).catch(console.error)
       return true
     }
 
@@ -726,25 +694,14 @@ export class RheaSwapTransactionMonitor {
       quoteHandle: binding.quoteHandle,
       status
     })
-    const destination = graph.segments.find(segment => segment.role === 'destination')
-    const requiresIndependentDestination = usesIntents && destination?.target.kind === 'onchain'
-    const evmDestination =
-      destination?.target.kind === 'onchain' && destination.target.chainId.startsWith('eip155:')
-    const requiresDestinationReceipt =
-      binding.isCrossChain &&
-      requiresIndependentDestination &&
-      evmDestination &&
-      binding.origin.chainId === binding.destination.chainId
-    const isIndependentDestinationHash = (hash: string | null | undefined): hash is string =>
-      !!hash &&
-      (!evmDestination || /^0x[0-9a-f]{64}$/i.test(hash)) &&
-      !sourceHashes.some(source => source.toLowerCase() === hash.toLowerCase())
-    const reportedHash = orderStatus.destinationHash
-    const destinationHash =
-      status === 'refunded' ||
-      (requiresIndependentDestination && !isIndependentDestinationHash(reportedHash))
-        ? null
-        : reportedHash
+    const { destination, destinationHash, requiresDestinationReceipt, canComplete } =
+      assessRheaOrderDestination({
+        binding,
+        segments: graph.segments,
+        orderStatus,
+        sourceHashes,
+        usesIntents
+      })
     if (destinationHash && destination && !destination.evidence?.transactionHash) {
       const applied = await this.applyGraphSegment(
         graph.root.scope,
@@ -754,7 +711,7 @@ export class RheaSwapTransactionMonitor {
         { transactionHash: destinationHash }
       )
       if (applied && requiresDestinationReceipt) {
-        void Promise.resolve(this.options.recheckEvmTransactions?.()).catch(() => {})
+        void Promise.resolve(this.options.recheckEvmTransactions?.()).catch(console.error)
       }
     }
     if (status === 'pending' || status === 'unknown') return false
@@ -766,24 +723,7 @@ export class RheaSwapTransactionMonitor {
       return false
     }
     if (status === 'completed') {
-      if (
-        requiresIndependentDestination &&
-        !isIndependentDestinationHash(destination?.evidence?.transactionHash ?? destinationHash)
-      ) {
-        return false
-      }
-      if (requiresDestinationReceipt && destination?.status !== 'final') {
-        return false
-      }
-      if (
-        !binding.isCrossChain &&
-        !destinationHash &&
-        !graph.segments.some(
-          segment => segment.role === 'destination' && segment.evidence?.transactionHash
-        )
-      ) {
-        return false
-      }
+      if (!canComplete) return false
       if (binding.destination.chainId === getZcashChainId('mainnet')) {
         await this.options.prepareZcashDestinationCatchUp?.(graph.root.scope)
       }
@@ -808,7 +748,7 @@ export class RheaSwapTransactionMonitor {
             (origin.status === 'broadcast' || origin.status === 'confirming')
         )
       ) {
-        void Promise.resolve(this.options.recheckEvmTransactions?.()).catch(() => {})
+        void Promise.resolve(this.options.recheckEvmTransactions?.()).catch(console.error)
       }
       if (binding.userAction !== 'transfer')
         await this.revealDestinationAsset(binding.destination.assetId)
@@ -824,8 +764,7 @@ export class RheaSwapTransactionMonitor {
       const refundHash = orderStatus.refundHash
       await this.applyGraphSegment(graph.root.scope, graph.root.id, 'refund', 'final', {
         externalReference: binding.quoteHandle,
-        ...(refundHash &&
-        !sourceHashes.some(source => source.toLowerCase() === refundHash.toLowerCase())
+        ...(isDistinctRheaSettlementHash(refundHash, sourceHashes)
           ? { transactionHash: refundHash }
           : {})
       })
@@ -966,7 +905,7 @@ export class RheaSwapTransactionMonitor {
         chainIds: Object.freeze([...new Set(chainIds)])
       })
     } catch (error) {
-      console.warn('[RHEA Swap Monitor] Portfolio refresh after completion failed:', error)
+      console.error(error)
     }
   }
 
@@ -974,9 +913,7 @@ export class RheaSwapTransactionMonitor {
     try {
       await this.options.revealDestinationAsset?.(assetId)
     } catch (error) {
-      console.warn('[RHEA Swap Monitor] Destination asset reveal failed', {
-        errorName: error instanceof Error ? error.name : 'UnknownError'
-      })
+      console.error(error)
     }
   }
 
@@ -984,7 +921,7 @@ export class RheaSwapTransactionMonitor {
     try {
       return await this.service.retryPendingReports()
     } catch (error) {
-      console.warn('[RHEA Swap Monitor] Could not inspect pending reports:', error)
+      console.error(error)
       return true
     }
   }
@@ -1005,26 +942,23 @@ export async function scheduleRheaSwapTransactionMonitorRetry(): Promise<void> {
 }
 
 export async function recoverSignedRheaSwaps(
-  recoveries: readonly { name: string; recover: () => Promise<unknown> }[]
+  recoveries: readonly (() => Promise<unknown>)[]
 ): Promise<boolean> {
   const results = await Promise.allSettled(
-    recoveries.map(({ recover }) => Promise.resolve().then(recover))
+    recoveries.map(recover => Promise.resolve().then(recover))
   )
   let failed = false
-  results.forEach((result, index) => {
+  results.forEach(result => {
     if (result.status === 'rejected') {
       failed = true
-      console.warn(
-        `[RHEA Swap Monitor] ${recoveries[index].name} signed recovery failed:`,
-        result.reason
-      )
+      console.error(result.reason)
     }
   })
   return failed
 }
 
 export async function recoverSignedRheaSwapsAndPoll(
-  recoveries: readonly { name: string; recover: () => Promise<unknown> }[],
+  recoveries: readonly (() => Promise<unknown>)[],
   monitor: Pick<RheaSwapTransactionMonitor, 'handleAlarm'> | null | undefined
 ): Promise<void> {
   const recoveryFailed = await recoverSignedRheaSwaps(recoveries)

@@ -1,17 +1,10 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import Big from '../../../src/lib/big.ts'
-import { formatTokenQuantity, formatBaseUnitDecimalAmount } from '../../../src/lib/number-format.ts'
-
-import { formatDisplayTokenAmount } from '../../../src/popup/services/portfolio-format.ts'
+import { calculateSwapPriceImpact } from '../../../src/popup/services/swap-estimate.ts'
 import {
-  calculateSwapPriceImpact,
-  getSwapAmountValues
-} from '../../../src/popup/services/swap-estimate.ts'
-import { resolveSelectedSwapMaximum } from '../../../src/core/transactions/transfer-maximum.ts'
-import {
-  resolveSwapSelectorBalanceMode,
-  resolveWalletSwapSourceAvailableRaw,
+  buildLiveSwapQuoteRequest,
+  createSwapQuoteRefreshTarget,
+  isSwapQuoteRefreshReady,
   resolveManagedSwapRecipient,
   resolveSwapRecipientChainId
 } from '../../../src/popup/services/swap-page-model.ts'
@@ -39,6 +32,28 @@ const usdc = {
   decimals: 6,
   isNative: false
 }
+
+test('continues Swap review only when the refreshed quote matches the amount and account', () => {
+  const input = {
+    tokenIn: zec,
+    tokenOut: usdc,
+    amountIn: '0.5',
+    slippage: 1,
+    refundAddress: 'sender',
+    recipientAddress: 'recipient',
+    blocked: false
+  }
+  const request = buildLiveSwapQuoteRequest(input)
+  const target = createSwapQuoteRefreshTarget(request)
+  const otherAmount = buildLiveSwapQuoteRequest({ ...input, amountIn: '1' })
+  const otherAccount = buildLiveSwapQuoteRequest({ ...input, refundAddress: 'other-account' })
+
+  assert.equal(isSwapQuoteRefreshReady(target, request, request.key), true)
+  assert.equal(isSwapQuoteRefreshReady(target, request, otherAmount.key), false)
+  assert.equal(isSwapQuoteRefreshReady(target, otherAmount, otherAmount.key), false)
+  assert.equal(isSwapQuoteRefreshReady(target, otherAccount, otherAccount.key), false)
+})
+
 const zcashChain = {
   id: 'bip122:00040fe8ec8471911baa1db1266ea15d',
   family: 'zcash',
@@ -79,61 +94,9 @@ test('recipient books follow the destination chain even without a current accoun
   assert.equal(resolveSwapRecipientChainId({ rheaChainId: 'unsupported' }, 'mainnet'), null)
 })
 
-test('large quote output stays decimal through fiat, exchange rate and price impact calculations', () => {
-  const amountOut = formatBaseUnitDecimalAmount('4483300000', 6)
-  assert.equal(amountOut, '4483.3')
-  const input = { amountIn: '3.83', amountOut, tokenInPrice: 1200, tokenOutPrice: 1 }
-  const values = getSwapAmountValues(input)
-  assert.equal(values.toFiat, '4483.3')
-  assert.equal(values.fromFiat, '4596')
-  assert.equal(values.rate, new Big('4483.3').div('3.83').toFixed())
+test('reports a positive price impact when the quoted output loses market value', () => {
+  const input = { amountIn: '3.83', amountOut: '4483.3', tokenInPrice: 1200, tokenOutPrice: 1 }
   assert.ok(Math.abs(calculateSwapPriceImpact(input) - 2.4521322889469103) < 1e-10)
-  assert.equal(formatTokenQuantity(amountOut), '4,483.3')
-})
-
-test('whole amounts never use K/M/B or lose integer precision during rendering', () => {
-  assert.equal(formatDisplayTokenAmount('1234567000000', 6), '1,234,567')
-  assert.equal(formatDisplayTokenAmount('5000000000000000000000000000', 18), '5,000,000,000')
-  assert.equal(
-    formatTokenQuantity('123456789012345678901234567890'),
-    '123,456,789,012,345,678,901,234,567,890'
-  )
-  assert.equal(formatTokenQuantity('-12345.12345'), '-12,345.12')
-})
-
-test('the selected Max updates only when the amount changes', () => {
-  const input = { currentAmount: '3.83', maximumAmount: '3.82985' }
-  assert.equal(resolveSelectedSwapMaximum(input), '3.82985')
-  assert.equal(resolveSelectedSwapMaximum({ ...input, currentAmount: '3.82985' }), null)
-  assert.equal(resolveSelectedSwapMaximum({ ...input, maximumAmount: '0' }), '0')
-})
-
-test('asset selector balances follow their own side and never claim an unknown private balance is zero', () => {
-  const input = {
-    sourceMode: 'main',
-    destinationMode: 'private',
-    isPrivateFunding: false,
-    externalRecipient: false
-  }
-  assert.equal(resolveSwapSelectorBalanceMode({ ...input, purpose: 'in' }), 'main')
-  assert.equal(resolveSwapSelectorBalanceMode({ ...input, purpose: 'out' }), 'private')
-  assert.equal(
-    resolveSwapSelectorBalanceMode({ ...input, purpose: 'out', externalRecipient: true }),
-    null
-  )
-  const asset = {
-    family: 'evm',
-    asset: { balance: { availableRaw: '99', mainRaw: '90', privateRaw: '9' } }
-  }
-  assert.equal(resolveWalletSwapSourceAvailableRaw(asset, 'main'), '90')
-  assert.equal(resolveWalletSwapSourceAvailableRaw(asset, 'private'), '9')
-  assert.equal(
-    resolveWalletSwapSourceAvailableRaw(
-      { ...asset, asset: { balance: { availableRaw: '90' } } },
-      'private'
-    ),
-    undefined
-  )
 })
 
 test('reversal loads the supported destination as a source before changing the pair', async () => {

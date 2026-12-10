@@ -3,7 +3,6 @@ import {
   parseRheaSwapEvmSignatureReview,
   parseRheaSwapEvmSignaturePlan,
   parseRheaSwapEvmTransactionPlan,
-  parseRheaSwapOrderStatusView,
   parseRheaSwapQuoteRequest,
   parseRheaSwapQuoteView,
   parseRheaSwapReviewView,
@@ -16,7 +15,6 @@ import {
   type RheaSwapEvmSignatureReview,
   type RheaSwapEvmSignaturePlan,
   type RheaSwapEvmTransactionPlan,
-  type RheaSwapOrderStatusView,
   type RheaSwapQuoteRequest,
   type RheaSwapQuoteView,
   type RheaSwapReviewView,
@@ -53,8 +51,8 @@ export function getRheaSwapProviderPresentation(router: string, routerName?: str
 }
 
 export class RheaSwapClientError extends Error {
-  constructor(message: string) {
-    super(message)
+  constructor(message: string, options?: ErrorOptions) {
+    super(message, options)
     this.name = 'RheaSwapClientError'
   }
 }
@@ -97,6 +95,7 @@ export async function retrySwapRead<T>(
     if (!isCurrent() || !isRetryableSwapRead(error)) throw error
     await new Promise<void>(resolve => setTimeout(resolve, 300))
     if (!isCurrent()) throw error
+    console.error(error)
     return read()
   }
 }
@@ -110,6 +109,9 @@ export function getRheaSwapErrorMessage(error: unknown): string {
   }
   if (error instanceof EvmWalletClientError && error.code === 'network-unavailable') {
     return 'Could not reach the source network. Please try again shortly.'
+  }
+  if (error instanceof EvmWalletClientError && error.code === 'minimum-return-not-met') {
+    return error.message
   }
   if (isSwapQuotePriceMoved(error))
     return getSwapQuoteFailureMessage(error) ?? classifyError(error).userMessage
@@ -127,6 +129,20 @@ export function getRheaSwapErrorMessage(error: unknown): string {
     getSwapQuoteFailureMessage(error) ??
     classifyError(new Error(readSwapErrorReason(error.message))).userMessage
   )
+}
+
+export function getSwapPrepareRequoteMessage(stage: string, error: unknown): string | null {
+  if (
+    stage === 'evm-prepare-contract-call' &&
+    error instanceof EvmWalletClientError &&
+    error.code === 'minimum-return-not-met'
+  )
+    return error.message
+  if (stage !== 'rhea-prepare') return null
+  if (isSwapQuotePriceMoved(error)) return getRheaSwapErrorMessage(error)
+  return error instanceof Error && /quote.{0,32}expir|expir.{0,32}quote/i.test(error.message)
+    ? 'Swap quote expired. Refresh it and try again.'
+    : null
 }
 
 export function getRheaSwapQuoteFailure(error: unknown): {
@@ -162,23 +178,36 @@ function tokenCatalogKey(input: {
   ])
 }
 
-function unwrap<T>(value: unknown, parse: (input: unknown) => T): T {
-  if (!value || typeof value !== 'object' || Array.isArray(value)) {
-    throw new RheaSwapClientError('RHEA Swap returned an invalid response')
-  }
-  const response = value as Record<string, unknown>
-  if (typeof response.error === 'string') throw new RheaSwapClientError(response.error)
-  if (!Object.prototype.hasOwnProperty.call(response, 'result')) {
-    throw new RheaSwapClientError('RHEA Swap returned an invalid response')
-  }
-  try {
-    return parse(response.result)
-  } catch {
-    throw new RheaSwapClientError('RHEA Swap returned an invalid response')
-  }
-}
-
 export function createRheaSwapClient(send: RuntimeMessenger) {
+  type Request = Readonly<{ type: string } & Record<string, unknown>>
+  const request = async <T>(message: Request, parse: (input: unknown) => T): Promise<T> => {
+    const response = await send(message)
+    if (response && typeof response === 'object' && !Array.isArray(response)) {
+      const error = Reflect.get(response, 'error')
+      if (typeof error === 'string') throw new RheaSwapClientError(error)
+      if (Object.prototype.hasOwnProperty.call(response, 'result')) {
+        try {
+          return parse(Reflect.get(response, 'result'))
+        } catch (cause) {
+          throw new RheaSwapClientError('RHEA Swap returned an invalid response', { cause })
+        }
+      }
+    }
+    throw new RheaSwapClientError('RHEA Swap returned an invalid response')
+  }
+  const requireSuccess = async (message: Request, failureMessage: string): Promise<void> => {
+    const response = await send(message)
+    if (
+      response &&
+      typeof response === 'object' &&
+      !Array.isArray(response) &&
+      Reflect.get(response, 'success') === true
+    )
+      return
+    const cause =
+      response && typeof response === 'object' ? Reflect.get(response, 'error') : undefined
+    throw new RheaSwapClientError(failureMessage, typeof cause === 'string' ? { cause } : undefined)
+  }
   const tokenCatalog = new Map<string, RheaSwapCatalogResult>()
   const tokenCatalogRequests = new Map<string, Promise<RheaSwapCatalogResult>>()
   const readCachedTokens = (input: {
@@ -207,25 +236,25 @@ export function createRheaSwapClient(send: RuntimeMessenger) {
     refresh?: boolean
   ): Promise<RheaSwapCatalogResult> => {
     const key = tokenCatalogKey(input)
-    const request = unwrap(
-      await send({
+    const result = await request(
+      {
         type: 'GET_RHEA_SWAP_TOKENS',
         direction: input.direction,
         tokenListChainIds: [...input.tokenListChainIds],
         ...(refresh ? { refresh: true } : {})
-      }),
+      },
       parseRheaSwapCatalogResult
     )
-    if (request.tokens.length > 0 && request.failedChainIds.length === 0) {
+    if (result.tokens.length > 0 && result.failedChainIds.length === 0) {
       tokenCatalog.delete(key)
-      tokenCatalog.set(key, request)
+      tokenCatalog.set(key, result)
       while (tokenCatalog.size > MAXIMUM_TOKEN_CATALOG_ENTRIES) {
         const oldest = tokenCatalog.keys().next().value
         if (oldest === undefined) break
         tokenCatalog.delete(oldest)
       }
     }
-    return request
+    return result
   }
 
   const getTokens = (
@@ -248,7 +277,8 @@ export function createRheaSwapClient(send: RuntimeMessenger) {
               { direction: input.direction, tokenListChainIds: [chainId] },
               options
             )
-          } catch {
+          } catch (error) {
+            console.error(error)
             results[index] = { tokens: [], failedChainIds: [chainId] }
           }
         }
@@ -300,35 +330,32 @@ export function createRheaSwapClient(send: RuntimeMessenger) {
         | 'public-private-send',
       zcashFundingSource?: 'transparent' | 'shielded'
     ): Promise<RheaSwapQuoteView> => {
-      const request = parseRheaSwapQuoteRequest(requestValue)
-      return unwrap(
-        await send({
+      const quoteRequest = parseRheaSwapQuoteRequest(requestValue)
+      return request(
+        {
           type: 'QUOTE_RHEA_SWAP',
-          request,
+          request: quoteRequest,
           ...(purpose ? { purpose } : {}),
           ...(zcashFundingSource ? { zcashFundingSource } : {})
-        }),
+        },
         parseRheaSwapQuoteView
       )
     },
     selectRoute: async (quoteHandle: string, routeIndex: number): Promise<RheaSwapQuoteView> =>
-      unwrap(
-        await send({ type: 'SELECT_RHEA_SWAP_ROUTE', quoteHandle, routeIndex }),
-        parseRheaSwapQuoteView
-      ),
+      request({ type: 'SELECT_RHEA_SWAP_ROUTE', quoteHandle, routeIndex }, parseRheaSwapQuoteView),
     prepare: async (quoteHandle: string): Promise<RheaSwapReviewView> =>
-      unwrap(await send({ type: 'PREPARE_RHEA_SWAP', quoteHandle }), parseRheaSwapReviewView),
+      request({ type: 'PREPARE_RHEA_SWAP', quoteHandle }, parseRheaSwapReviewView),
     getEvmTransactionPlan: async (
       quoteHandle: string,
       estimate?: { binding: RheaSwapTransactionBinding; executionMode: 'main' | 'private' }
     ): Promise<RheaSwapEvmTransactionPlan> =>
-      unwrap(
-        await send({ type: 'GET_RHEA_SWAP_EVM_PLAN', quoteHandle, ...estimate }),
+      request(
+        { type: 'GET_RHEA_SWAP_EVM_PLAN', quoteHandle, ...estimate },
         parseRheaSwapEvmTransactionPlan
       ),
     getEvmSignaturePlan: async (quoteHandle: string): Promise<RheaSwapEvmSignaturePlan> =>
-      unwrap(
-        await send({ type: 'GET_RHEA_SWAP_EVM_SIGNATURE_PLAN', quoteHandle }),
+      request(
+        { type: 'GET_RHEA_SWAP_EVM_SIGNATURE_PLAN', quoteHandle },
         parseRheaSwapEvmSignaturePlan
       ),
     prepareEvmSignature: async (
@@ -336,110 +363,84 @@ export function createRheaSwapClient(send: RuntimeMessenger) {
       binding: RheaSwapTransactionBinding,
       executionMode: 'main' | 'private' = 'main'
     ): Promise<RheaSwapEvmSignatureReview> =>
-      unwrap(
-        await send({
+      request(
+        {
           type: 'PREPARE_RHEA_SWAP_EVM_SIGNATURE',
           quoteHandle,
           binding,
           executionMode
-        }),
+        },
         parseRheaSwapEvmSignatureReview
       ),
     confirmEvmSignature: async (
       quoteHandle: string,
       payloadFingerprint: string
     ): Promise<RheaSwapSignedOrderResult> =>
-      unwrap(
-        await send({
+      request(
+        {
           type: 'CONFIRM_RHEA_SWAP_EVM_SIGNATURE',
           quoteHandle,
           payloadFingerprint
-        }),
+        },
         parseRheaSwapSignedOrderResult
       ),
-    cancelEvmSignature: async (quoteHandle: string): Promise<void> => {
-      const response = await send({ type: 'CANCEL_RHEA_SWAP_EVM_SIGNATURE', quoteHandle })
-      if (
-        !response ||
-        typeof response !== 'object' ||
-        Array.isArray(response) ||
-        Reflect.get(response, 'success') !== true
-      ) {
-        throw new RheaSwapClientError('Could not cancel the swap signature.')
-      }
-    },
+    cancelEvmSignature: (quoteHandle: string): Promise<void> =>
+      requireSuccess(
+        { type: 'CANCEL_RHEA_SWAP_EVM_SIGNATURE', quoteHandle },
+        'Could not cancel the swap signature.'
+      ),
     prepareSolanaTransaction: async (
       quoteHandle: string,
       binding: RheaSwapTransactionBinding
     ): Promise<RheaSwapSolanaTransactionReview> =>
-      unwrap(
-        await send({ type: 'PREPARE_RHEA_SWAP_SOLANA', quoteHandle, binding }),
+      request(
+        { type: 'PREPARE_RHEA_SWAP_SOLANA', quoteHandle, binding },
         parseRheaSwapSolanaTransactionReview
       ),
     confirmSolanaTransaction: async (
       quoteHandle: string,
       payloadFingerprint: string
     ): Promise<RheaSwapSignedOrderResult> =>
-      unwrap(
-        await send({ type: 'CONFIRM_RHEA_SWAP_SOLANA', quoteHandle, payloadFingerprint }),
+      request(
+        { type: 'CONFIRM_RHEA_SWAP_SOLANA', quoteHandle, payloadFingerprint },
         parseRheaSwapSignedOrderResult
       ),
-    cancelSolanaTransaction: async (quoteHandle: string): Promise<void> => {
-      const response = await send({ type: 'CANCEL_RHEA_SWAP_SOLANA', quoteHandle })
-      if (
-        !response ||
-        typeof response !== 'object' ||
-        Array.isArray(response) ||
-        Reflect.get(response, 'success') !== true
-      ) {
-        throw new RheaSwapClientError('Could not cancel the Solana transaction.')
-      }
-    },
+    cancelSolanaTransaction: (quoteHandle: string): Promise<void> =>
+      requireSuccess(
+        { type: 'CANCEL_RHEA_SWAP_SOLANA', quoteHandle },
+        'Could not cancel the Solana transaction.'
+      ),
     prepareNearTransactionBatch: async (
       quoteHandle: string,
       binding: RheaSwapTransactionBinding
     ): Promise<RheaSwapNearTransactionBatchReview> =>
-      unwrap(
-        await send({ type: 'PREPARE_RHEA_SWAP_NEAR', quoteHandle, binding }),
+      request(
+        { type: 'PREPARE_RHEA_SWAP_NEAR', quoteHandle, binding },
         parseRheaSwapNearTransactionBatchReview
       ),
     confirmNearTransactionBatch: async (
       quoteHandle: string,
       payloadFingerprint: string
     ): Promise<RheaSwapSignedOrderResult> =>
-      unwrap(
-        await send({ type: 'CONFIRM_RHEA_SWAP_NEAR', quoteHandle, payloadFingerprint }),
+      request(
+        { type: 'CONFIRM_RHEA_SWAP_NEAR', quoteHandle, payloadFingerprint },
         parseRheaSwapSignedOrderResult
       ),
-    cancelNearTransactionBatch: async (quoteHandle: string): Promise<void> => {
-      const response = await send({ type: 'CANCEL_RHEA_SWAP_NEAR', quoteHandle })
-      if (
-        !response ||
-        typeof response !== 'object' ||
-        Array.isArray(response) ||
-        Reflect.get(response, 'success') !== true
-      ) {
-        throw new RheaSwapClientError('Could not cancel the NEAR transactions.')
-      }
-    },
+    cancelNearTransactionBatch: (quoteHandle: string): Promise<void> =>
+      requireSuccess(
+        { type: 'CANCEL_RHEA_SWAP_NEAR', quoteHandle },
+        'Could not cancel the NEAR transactions.'
+      ),
     recordTransactionSubmission: async (
       quoteHandle: string,
       sourceHash: string
     ): Promise<RheaSwapSubmissionView> =>
-      unwrap(
-        await send({ type: 'RECORD_RHEA_SWAP_SUBMISSION', quoteHandle, sourceHash }),
+      request(
+        { type: 'RECORD_RHEA_SWAP_SUBMISSION', quoteHandle, sourceHash },
         parseRheaSwapSubmissionView
       ),
     reportSubmission: async (quoteHandle: string): Promise<RheaSwapSubmissionView> =>
-      unwrap(
-        await send({ type: 'REPORT_RHEA_SWAP_SUBMISSION', quoteHandle }),
-        parseRheaSwapSubmissionView
-      ),
-    getOrderStatus: async (quoteHandle: string): Promise<RheaSwapOrderStatusView> =>
-      unwrap(
-        await send({ type: 'GET_RHEA_SWAP_ORDER_STATUS', quoteHandle }),
-        parseRheaSwapOrderStatusView
-      ),
+      request({ type: 'REPORT_RHEA_SWAP_SUBMISSION', quoteHandle }, parseRheaSwapSubmissionView),
     startMonitoring: async (transaction: {
       readonly quoteHandle: string
       readonly accountKey: string
@@ -449,28 +450,16 @@ export function createRheaSwapClient(send: RuntimeMessenger) {
       readonly isCrossChain: boolean
       readonly destinationAsset?: string
       readonly destinationChain?: string
-    }): Promise<void> => {
-      const response = await send({ type: 'START_RHEA_SWAP_MONITOR', transaction })
-      if (
-        !response ||
-        typeof response !== 'object' ||
-        Array.isArray(response) ||
-        Reflect.get(response, 'success') !== true
-      ) {
-        throw new RheaSwapClientError('Could not start tracking the swap.')
-      }
-    },
-    discard: async (quoteHandle: string): Promise<void> => {
-      const response = await send({ type: 'DISCARD_RHEA_SWAP', quoteHandle })
-      if (
-        !response ||
-        typeof response !== 'object' ||
-        Array.isArray(response) ||
-        Reflect.get(response, 'success') !== true
-      ) {
-        throw new RheaSwapClientError('Could not discard the swap quote.')
-      }
-    }
+    }): Promise<void> =>
+      requireSuccess(
+        { type: 'START_RHEA_SWAP_MONITOR', transaction },
+        'Could not start tracking the swap.'
+      ),
+    discard: (quoteHandle: string): Promise<void> =>
+      requireSuccess(
+        { type: 'DISCARD_RHEA_SWAP', quoteHandle },
+        'Could not discard the swap quote.'
+      )
   })
 }
 

@@ -1,5 +1,4 @@
 import type { AssetRef, ChainRef } from './rhea-swap-protocol'
-import { isRheaTransactionHash } from './rhea-order-status'
 import { parseSigningSummary } from '@/core/keyring/domain'
 import { parseTransactionGraph } from '@/core/transactions/domain'
 import { parseChainId } from '@/core/chains/registry'
@@ -16,7 +15,6 @@ import {
   type RheaSwapSolanaTransactionReview,
   type RheaSwapNearTransactionBatchReview,
   type RheaSwapSignedOrderResult,
-  type RheaSwapOrderStatusView,
   type RheaSwapQuoteView,
   type RheaSwapReviewView,
   type RheaSwapSubmissionView,
@@ -663,48 +661,5 @@ export function parseRheaSwapSubmissionView(value: unknown): RheaSwapSubmissionV
         ? null
         : readString(value.statusChainId, 'RHEA Swap status chain ID', 32),
     reportStatus: value.reportStatus
-  })
-}
-
-export function parseRheaSwapOrderStatusView(value: unknown): RheaSwapOrderStatusView {
-  if (!isRecord(value)) throw new Error('RHEA Swap order status must be an object')
-  assertKeys(
-    value,
-    ['quoteHandle', 'orderId', 'router', 'status', 'destinationHash'],
-    ['refundHash'],
-    'RHEA Swap order status'
-  )
-  const statuses = [
-    'pending',
-    'processing',
-    'completed',
-    'failed',
-    'refunded',
-    'expired',
-    'unknown'
-  ] as const
-  if (
-    typeof value.status !== 'string' ||
-    !statuses.includes(value.status as (typeof statuses)[number]) ||
-    (value.destinationHash !== null &&
-      (typeof value.destinationHash !== 'string' ||
-        !/^0x[0-9a-fA-F]{64}$/.test(value.destinationHash))) ||
-    (value.refundHash !== undefined &&
-      (value.status !== 'refunded' ||
-        value.destinationHash !== null ||
-        !isRheaTransactionHash(value.refundHash)))
-  ) {
-    throw new Error('RHEA Swap order status is invalid')
-  }
-  return Object.freeze({
-    quoteHandle: readString(value.quoteHandle, 'RHEA Swap quote handle', 160),
-    orderId: value.orderId === null ? null : readString(value.orderId, 'RHEA Swap order ID', 256),
-    router: readString(value.router, 'RHEA Swap order router', 128),
-    status: value.status as RheaSwapOrderStatusView['status'],
-    destinationHash:
-      value.destinationHash === null
-        ? null
-        : readString(value.destinationHash, 'RHEA Swap destination transaction hash', 66),
-    ...(value.refundHash === undefined ? {} : { refundHash: value.refundHash })
   })
 }

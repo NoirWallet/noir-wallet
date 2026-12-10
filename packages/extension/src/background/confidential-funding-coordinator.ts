@@ -8,8 +8,7 @@ import {
 } from '@/config/intents'
 import { trackEvent } from '@/background/analytics/reporter'
 import { DedupPromise, SerialTaskQueue } from '@/lib/async-utils'
-import { developmentErrorArgs, logDevelopmentError } from '@/lib/development-console'
-import { logger } from '@/lib/logger'
+import { developmentErrorArgs, logger } from '@/lib/logger'
 import { withMetadataLock } from '@/lib/wallet-metadata-storage'
 import {
   projectConfidentialPlanResult,
@@ -2882,7 +2881,7 @@ export class ConfidentialFundingCoordinator {
       }
     } catch (error) {
       diagnostic.failureDetails = confirmationFailureDetails(error)
-      logDevelopmentError('[Confidential Funding] Deposit signing failed', error)
+      console.error('[Confidential Funding] Deposit signing failed', error)
       await this.updatePlan(plan, { phase: 'failed', errorStatus: 'DEPOSIT_SIGNING_INTERRUPTED' })
       throw error
     }
@@ -2911,7 +2910,7 @@ export class ConfidentialFundingCoordinator {
       })
     } catch (error) {
       diagnostic.failureDetails = confirmationFailureDetails(error)
-      logDevelopmentError(`[Confidential Funding] ${diagnostic.stage} failed`, error)
+      console.error(`[Confidential Funding] ${diagnostic.stage} failed`, error)
       await this.scheduleMonitoring()
       throw new Error('Confidential funding deposit is signed and will retry broadcasting')
     }
@@ -3649,7 +3648,7 @@ export class ConfidentialFundingCoordinator {
         })
       } catch (error) {
         if (!(error instanceof Error && /already known|known transaction/i.test(error.message))) {
-          logDevelopmentError('[Confidential Funding] Deposit broadcast retry failed', error)
+          console.error('[Confidential Funding] Deposit broadcast retry failed', error)
           await this.scheduleMonitoring()
           return plan
         }
@@ -5257,7 +5256,7 @@ export class ConfidentialFundingCoordinator {
       await this.options.store.putSession(this.options.network, keyDomainId, accountId, refreshed)
       return refreshed
     } catch (error) {
-      logDevelopmentError('[Confidential Funding] Session refresh failed', error)
+      console.error('[Confidential Funding] Session refresh failed', error)
       return null
     }
   }

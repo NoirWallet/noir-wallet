@@ -4,7 +4,7 @@ import { createRequire } from 'node:module'
 import { test } from 'node:test'
 import { WALLET_CONFIG } from '../../../src/config/wallet.ts'
 import { withTimeout, waitForDelayOrAbort } from '../../../src/lib/async-utils.ts'
-import * as debugPerformance from '../../../src/lib/debug-performance.ts'
+import { createDebugRequestId, logDebugTiming, traceDebugStage } from '../../../src/lib/logger.ts'
 import { shouldMarkSyncJobInterrupted } from '../../../src/lib/sync-job-store.ts'
 import { isAccountNetworkEnabled } from '../../../src/core/wallet/account-network-selection.ts'
 import { isRecoverableSyncJournal } from '../../../src/lib/indexed-db-quarantine.ts'
@@ -130,6 +130,9 @@ function createSync({
     '@/lib/sync-abort': { clearSyncAbort: async () => {} },
     '@/core/wallet/account-network-selection': { isAccountNetworkEnabled },
     '@/lib/logger': {
+      createDebugRequestId,
+      logDebugTiming,
+      traceDebugStage,
       logger: {
         log() {},
         info() {},
@@ -190,7 +193,6 @@ function createSync({
     '@/core/wallet/pending-zcash-tx': { hasPendingZcashTxForWallet: async () => false },
     '@/config/wallet': { WALLET_CONFIG },
     '@/lib/async-utils': { withTimeout, waitForDelayOrAbort },
-    '@/lib/debug-performance': debugPerformance,
     '@/lib/errors': { isRpcEndpointError: () => false },
     './transaction-recipient-recovery': { TransactionRecipientRecovery: class {} }
   }

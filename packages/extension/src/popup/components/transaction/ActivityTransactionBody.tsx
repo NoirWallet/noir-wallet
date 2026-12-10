@@ -1,25 +1,19 @@
 import { Icon } from '@iconify/react'
 import { useState, type ReactNode } from 'react'
-import { getActivityAssetEffects, type ActivityItem } from '@/core/activity'
 import { isExternalShieldDepositActivity } from '@/core/activity/activity-balance-domains'
-import type { Network } from '@/types'
 import type { ConfidentialFundingPlan } from '@/core/services/confidential-funding'
 import { detectAddressType, formatSortAddress } from '@/lib/format'
-import { formatBaseUnitAmount } from '@/lib/number-format'
 import { cn } from '@/lib/utils'
 import { getTransactionStatusToneClassName } from '@/lib/transaction-status-presentation'
 import {
   formatChainAddressExplorerUrl,
   formatChainTransactionExplorerUrl
 } from '@/popup/services/chain-explorer'
-import {
-  getActivityTransactionReferences,
-  isActivityTransactionHash
-} from '@/popup/services/activity-transaction-references'
+import { isActivityTransactionHash } from '@/popup/services/activity-transaction-references'
 import type {
-  ActivityAssetMetadata,
-  ActivityChainMetadata
-} from '@/popup/services/activity-presentation-catalog'
+  ActivityTransactionFallback,
+  ActivityTransactionView
+} from '@/popup/services/activity-transaction-model'
 import { AmountDisplay } from '../common/AmountDisplay'
 import { ChainIcon } from '../common/ChainIcon'
 import { CopyFeedbackIcon, CopyToast, useCopyToClipboard } from '../common/CopyToast'
@@ -33,332 +27,13 @@ import { ActivityRouteTokenIcons } from './ActivityRouteTokenIcons'
 import { TransactionProgressSteps } from './TransactionProgressSteps'
 import { TransactionReferenceValue } from './TransactionReferenceValue'
 import { TransactionNotice } from './TransactionNotice'
-import { getShieldFundsNotice } from '@/popup/services/shield-transfer'
 import type { TransactionProgressStep } from '@/popup/services/transaction-progress'
-import {
-  getActivityApprovalDetails,
-  getActivityInteractionPresentation
-} from '@/popup/services/activity-interaction-adapters'
-import { resolveActivityChainId } from '@/core/activity/activity-chain'
-import {
-  getActivityAction,
-  isActivityShieldSend,
-  type ActivityPerspective
-} from '@/popup/services/activity-action-label'
 import {
   getActivityAccountRouteLabel,
   getActivityCancellationPresentation,
-  getActivityDisplayChanges,
-  getActivityProgressSteps,
-  getActivityStatusPresentation,
-  getActivitySwapPresentation,
-  getActivityTransferRecipient,
-  getDirectSwapOrigin,
-  getClusterBatchStatusLabel,
   getClusterChildStatusLabel,
-  getClusterSettledDestination,
-  isDirectAccountMove,
-  isOwnedAccountTransfer,
-  resolveActivityChainMetadata
+  isOwnedAccountTransfer
 } from '@/popup/services/multichain-activity-presentation'
-
-type ActivitySwap = NonNullable<ReturnType<typeof getActivitySwapPresentation>>
-type ActivityStatus = ReturnType<typeof getActivityStatusPresentation>
-
-export interface ActivityTransactionFallback {
-  readonly source?: { readonly value: string; readonly symbol: string }
-  readonly destination?: { readonly value: string; readonly symbol: string }
-  readonly sourceNetwork?: string
-  readonly destinationNetwork?: string
-  readonly fee?: { readonly value: string; readonly symbol: string; readonly label?: string }
-}
-
-export interface ActivityTransactionView {
-  readonly item: ActivityItem
-  readonly shieldFundsNotice: string | null
-  readonly network: Network
-  readonly swap: ActivitySwap | null
-  readonly status: ActivityStatus
-  readonly statusLabel: string
-  readonly statusTone: ActivityStatus['tone']
-  readonly clusterPlan: ConfidentialFundingPlan | null
-  readonly amount: {
-    readonly value: string
-    readonly symbol: string
-    readonly prefix: string
-  } | null
-  readonly changes: ReturnType<typeof getActivityDisplayChanges>
-  readonly showChanges: boolean
-  readonly primaryChainId: string | undefined
-  readonly primaryNetworkName: string
-  readonly primaryChainIconAlias: string | undefined
-  readonly interaction: ReturnType<typeof getActivityInteractionPresentation>
-  readonly displayMetadata: ActivityAssetMetadata['metadata'] | undefined
-  readonly recipient: string | undefined
-  readonly recipientLabel: string
-  readonly approvalTokenSymbol: string | undefined
-  readonly senderAddress: string | undefined
-  readonly senderChainId: string | undefined
-  readonly fromLabel: string | undefined
-  readonly toLabel: string | undefined
-  readonly fee: { readonly value: string; readonly symbol: string; readonly label: string } | null
-  readonly references: ReturnType<typeof getActivityTransactionReferences>
-  readonly confidentialReference: { readonly label: string; readonly value: string } | null
-  readonly replacementReferences: readonly {
-    readonly id: string
-    readonly hash: string
-    readonly chainId: string | null
-  }[]
-  readonly progressSteps: ReturnType<typeof getActivityProgressSteps>
-  readonly isCrossChain: boolean
-  readonly isIncoming: boolean
-  readonly isShieldMove: boolean
-  readonly isShieldSend: boolean
-  readonly isMove: boolean
-  readonly isRefunded: boolean
-  readonly actionSide: 'source' | 'destination' | 'none'
-}
-
-export function buildActivityTransactionView(input: {
-  readonly item: ActivityItem
-  readonly network: Network
-  readonly assetMetadata: ReadonlyMap<string, ActivityAssetMetadata>
-  readonly chainMetadata: ReadonlyMap<string, ActivityChainMetadata>
-  readonly executionAddressModes?: ReadonlyMap<string, 'Public' | 'Confidential'>
-  readonly perspective?: ActivityPerspective
-  readonly fallback?: ActivityTransactionFallback
-  readonly refunded?: boolean
-  readonly replacementHash?: string
-  readonly statusLabel?: string
-  readonly statusTone?: ActivityStatus['tone']
-  readonly confidentialPlan?: ConfidentialFundingPlan | null
-}): ActivityTransactionView {
-  const { item, network, assetMetadata, chainMetadata, fallback } = input
-  const plan = input.confidentialPlan
-  const confidentialPlan =
-    plan?.transactionId === item.id &&
-    plan.network === network &&
-    plan.keyDomainId === item.scope.keyDomainId &&
-    plan.accountId === item.scope.accountId
-      ? plan
-      : null
-  const clusterPlan = confidentialPlan?.operation === 'cluster' ? confidentialPlan : null
-  const rawSwap = getActivitySwapPresentation(
-    item,
-    assetMetadata,
-    chainMetadata,
-    input.executionAddressModes,
-    getClusterSettledDestination(item, clusterPlan)
-  )
-  const sourceAmount = item.snapshot?.primaryAmount
-  const destinationAmount = item.snapshot?.counterAmount
-  const swap = rawSwap
-    ? {
-        ...rawSwap,
-        ...(rawSwap.source || !fallback?.source || !sourceAmount
-          ? {}
-          : {
-              source: {
-                assetId: sourceAmount.assetId,
-                symbol: fallback.source.symbol,
-                exact: fallback.source.value,
-                formatted: fallback.source.value
-              }
-            }),
-        ...(rawSwap.destination || !fallback?.destination || !destinationAmount
-          ? {}
-          : {
-              destination: {
-                assetId: destinationAmount.assetId,
-                symbol: fallback.destination.symbol,
-                exact: fallback.destination.value,
-                formatted: fallback.destination.value
-              }
-            }),
-        sourceNetwork:
-          rawSwap.sourceNetwork === 'Unknown network'
-            ? (fallback?.sourceNetwork ?? rawSwap.sourceNetwork)
-            : rawSwap.sourceNetwork,
-        destinationNetwork:
-          rawSwap.destinationNetwork === 'Unknown network'
-            ? (fallback?.destinationNetwork ?? rawSwap.destinationNetwork)
-            : rawSwap.destinationNetwork
-      }
-    : null
-  const action = getActivityAction(
-    item,
-    input.perspective,
-    swap ?? {
-      sourceAccountMode: item.snapshot?.sender?.address
-        ? input.executionAddressModes?.get(item.snapshot.sender.address.toLowerCase())
-        : undefined,
-      destinationAccountMode: item.snapshot?.recipient?.address
-        ? input.executionAddressModes?.get(item.snapshot.recipient.address.toLowerCase())
-        : undefined
-    }
-  )
-  const asset = sourceAmount ? assetMetadata.get(sourceAmount.assetId) : undefined
-  const displayMetadata = asset?.metadata ?? sourceAmount?.metadata
-  const amount =
-    sourceAmount && displayMetadata
-      ? {
-          value: formatBaseUnitAmount(sourceAmount.amountRaw, displayMetadata.decimals),
-          symbol: displayMetadata.symbol,
-          prefix:
-            action.side === 'destination' ||
-            item.failureCode === 'refunded' ||
-            item.kind === 'receive' ||
-            item.snapshot?.direction === 'incoming'
-              ? '+'
-              : action.side === 'source' || item.snapshot?.direction === 'outgoing'
-                ? '−'
-                : ''
-        }
-      : fallback?.source
-        ? {
-            value: fallback.source.value,
-            symbol: fallback.source.symbol,
-            prefix:
-              action.side === 'destination' || item.snapshot?.direction === 'incoming' ? '+' : '−'
-          }
-        : null
-  const changes = getActivityDisplayChanges(item, assetMetadata)
-    .filter(change => !change.isRaw)
-    .sort((left, right) =>
-      left.direction === right.direction || action.side === 'none'
-        ? 0
-        : left.direction === (action.side === 'destination' ? 'incoming' : 'outgoing')
-          ? -1
-          : 1
-    )
-    .slice(0, 2)
-  const showChanges =
-    getActivityAssetEffects(item) !== undefined &&
-    !(item.kind === 'transfer' && item.snapshot?.direction === 'self')
-  const primaryChainId = asset?.asset.chainId ?? resolveActivityChainId(item)
-  const interaction = getActivityInteractionPresentation(item, primaryChainId)
-  const chain = primaryChainId
-    ? resolveActivityChainMetadata(primaryChainId, chainMetadata)
-    : undefined
-  const status = getActivityStatusPresentation(item)
-  const direction = item.snapshot?.direction
-  const isShieldMove = Boolean(
-    item.snapshot?.shield && direction === 'self' && item.snapshot.shield.operation !== 'swap'
-  )
-  const isMove = isShieldMove || (swap !== null && isDirectAccountMove(item, swap))
-  const isShieldSend =
-    isActivityShieldSend(item) ||
-    (item.snapshot?.shield?.operation === 'confidential-transfer' && direction === 'outgoing')
-  const references = getActivityTransactionReferences(item)
-  const confidentialIntentHash = confidentialPlan?.withdraws
-    .find(row => row.intentHash?.trim())
-    ?.intentHash?.trim()
-  const confidentialReference =
-    confidentialPlan?.operation === 'swap' &&
-    confidentialPlan.sourceDomain === 'shield' &&
-    confidentialPlan.destinationDomain === 'shield'
-      ? confidentialIntentHash
-        ? { label: 'Intent Hash', value: confidentialIntentHash }
-        : confidentialPlan.orderId?.trim()
-          ? { label: 'Order ID', value: confidentialPlan.orderId.trim() }
-          : null
-      : null
-  const replacementReferences = item.segments.flatMap(segment => {
-    const hash = segment.evidence?.replacementTransactionHash
-    const chainId = segment.target.kind === 'onchain' ? segment.target.chainId : null
-    return hash && isActivityTransactionHash(hash, chainId)
-      ? [{ id: segment.id, hash, chainId }]
-      : []
-  })
-  const origin = item.segments.find(
-    segment => segment.role === 'origin' && segment.target.kind === 'onchain'
-  )
-  const replacementChainId = origin?.target.kind === 'onchain' ? origin.target.chainId : null
-  if (
-    input.replacementHash &&
-    origin &&
-    replacementChainId &&
-    isActivityTransactionHash(input.replacementHash, replacementChainId) &&
-    !replacementReferences.some(reference => reference.hash === input.replacementHash)
-  ) {
-    replacementReferences.push({
-      id: origin.id,
-      hash: input.replacementHash,
-      chainId: replacementChainId
-    })
-  }
-  let fee: ActivityTransactionView['fee'] = null
-  const feeLimit = item.snapshot?.feeLimit
-  const feeMetadata = feeLimit
-    ? (assetMetadata.get(feeLimit.assetId)?.metadata ?? feeLimit.metadata)
-    : undefined
-  if (feeLimit && feeMetadata) {
-    fee = {
-      value: formatBaseUnitAmount(feeLimit.amountRaw, feeMetadata.decimals),
-      symbol: feeMetadata.symbol,
-      label: item.snapshot?.evm ? 'Max network fee' : 'Network fee'
-    }
-  } else if (fallback?.fee) {
-    fee = { ...fallback.fee, label: fallback.fee.label ?? 'Network fee' }
-  }
-  const sender = item.snapshot?.sender
-  const recipient = swap?.recipientAddress ?? getActivityTransferRecipient(item)
-  const approval = getActivityApprovalDetails(item, assetMetadata)
-  return {
-    item,
-    network,
-    swap,
-    status,
-    statusLabel:
-      input.statusLabel ?? (clusterPlan ? getClusterBatchStatusLabel(clusterPlan) : status.label),
-    statusTone: input.statusTone ?? status.tone,
-    clusterPlan,
-    amount,
-    changes,
-    showChanges,
-    primaryChainId,
-    primaryNetworkName:
-      chain?.displayName ?? interaction?.fallbackNetworkName ?? fallback?.sourceNetwork ?? 'Wallet',
-    primaryChainIconAlias: chain?.iconAlias ?? interaction?.fallbackChainIconAlias,
-    interaction,
-    displayMetadata,
-    recipient,
-    recipientLabel: interaction?.targetLabel ?? 'To',
-    approvalTokenSymbol: approval?.tokenSymbol,
-    senderAddress: sender?.address,
-    senderChainId: sender?.chainId,
-    fromLabel:
-      item.snapshot?.shield?.sourceDomain === 'shield'
-        ? 'NEAR Confidential'
-        : item.source === 'zcash-v1' &&
-            item.kind === 'transfer' &&
-            direction === 'outgoing' &&
-            !sender
-          ? 'Shielded Pool'
-          : undefined,
-    toLabel:
-      item.snapshot?.shield?.destinationDomain === 'shield' ? 'NEAR Confidential' : undefined,
-    fee,
-    references,
-    confidentialReference,
-    replacementReferences,
-    progressSteps: getActivityProgressSteps(item, chainId =>
-      chainId === 'near:mainnet'
-        ? 'NEAR'
-        : (resolveActivityChainMetadata(chainId, chainMetadata)?.displayName ?? 'Unknown network')
-    ),
-    isCrossChain: item.segments.length > 1 && !getDirectSwapOrigin(item),
-    isIncoming:
-      action.side === 'destination' ||
-      (action.side === 'none' && (item.kind === 'receive' || direction === 'incoming')),
-    isShieldMove,
-    isShieldSend,
-    isMove,
-    isRefunded: input.refunded === true || item.failureCode === 'refunded',
-    shieldFundsNotice: getShieldFundsNotice(confidentialPlan, item),
-    actionSide: action.side
-  }
-}
 
 function RouteIcon({ alias }: { readonly alias?: string }) {
   return alias ? (
@@ -532,15 +207,31 @@ export function ActivityTransactionRoute({ view }: { readonly view: ActivityTran
       <ActivityNetworkLabel alias={swap.sourceChainIconAlias} name={swap.sourceNetwork} />
     </DetailRow>
   ) : (
+    <ActivitySwapRoute
+      source={{ name: swap.sourceNetwork, alias: swap.sourceChainIconAlias }}
+      destination={{ name: swap.destinationNetwork, alias: swap.destinationChainIconAlias }}
+    />
+  )
+}
+
+function ActivitySwapRoute({
+  source,
+  destination
+}: {
+  readonly source?: { readonly name: string; readonly alias?: string }
+  readonly destination?: { readonly name: string; readonly alias?: string }
+}) {
+  return (
     <DetailRow label="Route">
-      <span className="flex min-w-0 max-w-[calc(100vw-110px)] items-center justify-end gap-1 whitespace-nowrap text-right text-xs">
-        <ActivityNetworkLabel alias={swap.sourceChainIconAlias} name={swap.sourceNetwork} />
-        <Icon icon="lucide:arrow-right" width={13} height={13} className="shrink-0 text-muted" />
-        <ActivityNetworkLabel
-          alias={swap.destinationChainIconAlias}
-          name={swap.destinationNetwork}
-        />
-      </span>
+      {source && destination ? (
+        <span className="flex min-w-0 max-w-[calc(100vw-110px)] items-center justify-end gap-1 whitespace-nowrap text-right text-xs">
+          <ActivityNetworkLabel {...source} />
+          <Icon icon="lucide:arrow-right" width={13} height={13} className="shrink-0 text-muted" />
+          <ActivityNetworkLabel {...destination} />
+        </span>
+      ) : (
+        <ActivityDetailPlaceholder />
+      )}
     </DetailRow>
   )
 }
@@ -596,30 +287,48 @@ function ActivityTransactionAccountRoute({ view }: { readonly view: ActivityTran
 }
 
 export function ActivityTransactionStatus({ view }: { readonly view: ActivityTransactionView }) {
-  const cancellation = getActivityCancellationPresentation(view.item)
   return (
     <>
-      <DetailRow label="Status">
+      <ActivityStatusRow label={view.statusLabel} tone={view.statusTone} />
+      <ActivityTransactionCancellation view={view} />
+    </>
+  )
+}
+
+function ActivityTransactionCancellation({ view }: { readonly view: ActivityTransactionView }) {
+  const cancellation = getActivityCancellationPresentation(view.item)
+  return (
+    cancellation && (
+      <DetailRow label="Cancellation">
         <span
-          data-activity-status-value
-          className={cn('text-sm', getTransactionStatusToneClassName(view.statusTone))}
+          className={cn(
+            'pl-2 text-right text-sm',
+            getTransactionStatusToneClassName(cancellation.tone)
+          )}
         >
-          {view.statusLabel}
+          {cancellation.label}
         </span>
       </DetailRow>
-      {cancellation && (
-        <DetailRow label="Cancellation">
-          <span
-            className={cn(
-              'pl-2 text-right text-sm',
-              getTransactionStatusToneClassName(cancellation.tone)
-            )}
-          >
-            {cancellation.label}
-          </span>
-        </DetailRow>
-      )}
-    </>
+    )
+  )
+}
+
+function ActivityStatusRow({
+  label,
+  tone
+}: {
+  readonly label: string
+  readonly tone: ActivityTransactionView['statusTone']
+}) {
+  return (
+    <DetailRow label="Status">
+      <span
+        data-activity-status-value
+        className={cn('text-sm', getTransactionStatusToneClassName(tone))}
+      >
+        {label}
+      </span>
+    </DetailRow>
   )
 }
 
@@ -666,13 +375,19 @@ function AddressValue({
   )
 }
 
-export function ActivityTransactionParties({ view }: { readonly view: ActivityTransactionView }) {
+export function ActivityTransactionParties({
+  view,
+  reserveRows = false
+}: {
+  readonly view: ActivityTransactionView | null
+  readonly reserveRows?: boolean
+}) {
   const { copyToClipboard, showToast, copyFailed, isCopied } = useCopyToClipboard()
   const [privateCopyAddress, setPrivateCopyAddress] = useState<string | null>(null)
-  const sender = view.senderAddress
-  const recipient = view.recipient
+  const sender = view?.senderAddress
+  const recipient = view?.recipient
   const zcashReceiveSource =
-    view.item.source === 'zcash-v1' && view.item.kind === 'receive'
+    view?.item.source === 'zcash-v1' && view.item.kind === 'receive'
       ? recipient
         ? detectAddressType(recipient)
         : view.item.assetDomains?.length === 1
@@ -685,11 +400,11 @@ export function ActivityTransactionParties({ view }: { readonly view: ActivityTr
       : null
   return (
     <>
-      {view.fromLabel ? (
+      {view?.fromLabel ? (
         <DetailRow label="From">
           <span className="text-sm">{view.fromLabel}</span>
         </DetailRow>
-      ) : sender && (view.item.kind !== 'shield' || view.item.snapshot?.shield) ? (
+      ) : sender && view && (view.item.kind !== 'shield' || view.item.snapshot?.shield) ? (
         <DetailRow label="From">
           <AddressValue
             address={sender}
@@ -703,13 +418,17 @@ export function ActivityTransactionParties({ view }: { readonly view: ActivityTr
             copied={isCopied('sender')}
           />
         </DetailRow>
+      ) : reserveRows ? (
+        <DetailRow label="From">
+          <ActivityDetailPlaceholder />
+        </DetailRow>
       ) : null}
-      {view.toLabel ? (
+      {view?.toLabel ? (
         <DetailRow label="To">
           <span className="text-sm">{view.toLabel}</span>
         </DetailRow>
-      ) : recipient && (view.item.kind !== 'shield' || view.swap) ? (
-        <DetailRow label={view.recipientLabel}>
+      ) : recipient && view && (view.item.kind !== 'shield' || view.swap) ? (
+        <DetailRow label={reserveRows ? 'To' : view.recipientLabel}>
           <span className="inline-flex min-w-0 max-w-[220px] items-center gap-2">
             {view.approvalTokenSymbol && (
               <span className="shrink-0 text-sm">{view.approvalTokenSymbol}</span>
@@ -731,6 +450,10 @@ export function ActivityTransactionParties({ view }: { readonly view: ActivityTr
       ) : zcashReceiveSource ? (
         <DetailRow label="To">
           <ZcashFundingBadge source={zcashReceiveSource} />
+        </DetailRow>
+      ) : reserveRows ? (
+        <DetailRow label="To">
+          <ActivityDetailPlaceholder />
         </DetailRow>
       ) : null}
       <CopyToast show={showToast} error={copyFailed} message="Address copied" />
@@ -847,13 +570,15 @@ type PrecedingProgress = { readonly step: TransactionProgressStep; readonly refe
 
 export function ActivityTransactionProgress({
   view,
-  precedingProgress
+  precedingProgress,
+  showProgress = view.isCrossChain || Boolean(precedingProgress)
 }: {
   readonly view: ActivityTransactionView
   readonly precedingProgress?: PrecedingProgress
+  readonly showProgress?: boolean
 }) {
   const { copyToClipboard, showToast, copyFailed, isCopied } = useCopyToClipboard()
-  if (!view.isCrossChain && !precedingProgress) return null
+  if (!showProgress) return null
   const referenceByStepId = new Map<string, ReactNode>()
   if (precedingProgress?.reference) {
     referenceByStepId.set(precedingProgress.step.id, precedingProgress.reference)
@@ -996,6 +721,104 @@ function ActivityTransactionAmountDetails({ view }: { readonly view: ActivityTra
             className="text-sm"
           />
         </DetailRow>
+      )}
+    </>
+  )
+}
+
+function ActivityDetailPlaceholder() {
+  return <span className="text-sm text-muted">—</span>
+}
+
+export function ActivitySwapResultDetails({
+  view,
+  fallback,
+  sourceRoute,
+  destinationRoute,
+  status,
+  settled,
+  refunded,
+  progress,
+  references
+}: {
+  readonly view: ActivityTransactionView | null
+  readonly fallback: ActivityTransactionFallback
+  readonly sourceRoute?: React.ComponentProps<typeof ActivitySwapRoute>['source']
+  readonly destinationRoute?: React.ComponentProps<typeof ActivitySwapRoute>['destination']
+  readonly status: React.ComponentProps<typeof ActivityStatusRow>
+  readonly settled: boolean
+  readonly refunded: boolean
+  readonly progress: ReactNode
+  readonly references?: ReactNode
+}) {
+  const swap = view?.swap
+  const amount = swap?.source
+    ? { value: swap.source.exact, symbol: swap.source.symbol, prefix: '−' }
+    : (view?.amount ?? (fallback.source && { ...fallback.source, prefix: '−' }))
+  const expected = swap?.destination
+    ? { value: swap.destination.exact, symbol: swap.destination.symbol }
+    : fallback.destination
+  const fee = view?.fee ?? fallback.fee
+  return (
+    <>
+      <div className="mb-6 space-y-4 [&>div]:h-5">
+        <DetailRow label={refunded ? 'Refund' : 'Amount'}>
+          {amount?.value ? (
+            <AmountDisplay
+              {...amount}
+              prefix={refunded ? undefined : amount.prefix}
+              className="text-sm"
+            />
+          ) : (
+            <ActivityDetailPlaceholder />
+          )}
+        </DetailRow>
+        <DetailRow
+          label={
+            (swap?.destinationIsSettled ?? settled) && !refunded ? 'Received' : 'Expected receive'
+          }
+        >
+          {expected?.value && !refunded && !swap?.hideDestinationCredit ? (
+            <AmountDisplay {...expected} className="text-sm" />
+          ) : (
+            <ActivityDetailPlaceholder />
+          )}
+        </DetailRow>
+        <ActivitySwapRoute
+          source={
+            swap ? { name: swap.sourceNetwork, alias: swap.sourceChainIconAlias } : sourceRoute
+          }
+          destination={
+            swap
+              ? { name: swap.destinationNetwork, alias: swap.destinationChainIconAlias }
+              : destinationRoute
+          }
+        />
+        <ActivityStatusRow
+          {...(view ? { label: view.statusLabel, tone: view.statusTone } : status)}
+        />
+        <ActivityTransactionParties view={view} reserveRows />
+        <DetailRow label={fee?.label ?? 'Network fee'}>
+          {fee ? (
+            <AmountDisplay
+              value={fee.value}
+              symbol={fee.symbol}
+              profile="fee"
+              className="text-sm"
+            />
+          ) : (
+            <ActivityDetailPlaceholder />
+          )}
+        </DetailRow>
+      </div>
+      {progress}
+      {references}
+      {view && (
+        <>
+          <ActivityTransactionCancellation view={view} />
+          <ActivityTransactionReferences view={view} showInlineHashes={false} />
+          <TransactionNotice className="mt-4" message={view.shieldFundsNotice} tone="warning" />
+        </>
       )}
     </>
   )

@@ -16,7 +16,6 @@ import {
 import { createInitialProductChainRegistry } from '@/core/chains/registry'
 import { safeBig } from '@/lib/big'
 import {
-  parseAmount,
   formatBaseUnitAmount,
   formatBaseUnitDecimalAmount,
   parseDisplayUnitAmount
@@ -644,8 +643,6 @@ export function buildLiveSwapQuoteRequest(input: {
   key: string
   scopeKey: string
   amount: string
-  slippageTolerance: number
-  confidentiality?: 'basic'
   request: RheaSwapQuoteRequest
 }> | null {
   if (
@@ -664,7 +661,6 @@ export function buildLiveSwapQuoteRequest(input: {
   try {
     const amount = parseDisplayUnitAmount(input.amountIn, input.tokenIn.decimals)
     if (BigInt(amount) <= 0n) return null
-    const slippageTolerance = Math.round(input.slippage * 100)
     const request: RheaSwapQuoteRequest = {
       fromChain: input.tokenIn.rheaChainId,
       toChain: input.tokenOut.rheaChainId,
@@ -683,7 +679,7 @@ export function buildLiveSwapQuoteRequest(input: {
         isNative: input.tokenOut.isNative
       },
       amountIn: amount,
-      slippageBps: slippageTolerance,
+      slippageBps: Math.round(input.slippage * 100),
       quoteMode: input.quoteMode ?? 'best-price',
       sender: input.refundAddress,
       recipient: input.recipientAddress,
@@ -703,9 +699,7 @@ export function buildLiveSwapQuoteRequest(input: {
         request
       ]),
       amount,
-      slippageTolerance,
-      request,
-      ...(input.confidentiality === undefined ? {} : { confidentiality: input.confidentiality })
+      request
     })
   } catch {
     return null
@@ -718,13 +712,12 @@ export interface SwapQuoteRefreshTarget {
 }
 
 export function createSwapQuoteRefreshTarget(
-  request: ReturnType<typeof buildLiveSwapQuoteRequest>,
-  amount?: { readonly decimal: string; readonly decimals: number }
+  request: ReturnType<typeof buildLiveSwapQuoteRequest>
 ): SwapQuoteRefreshTarget | null {
   if (!request) return null
   return {
     scopeKey: request.scopeKey,
-    amount: amount ? parseAmount(amount.decimal, amount.decimals) : request.amount
+    amount: request.amount
   }
 }
 

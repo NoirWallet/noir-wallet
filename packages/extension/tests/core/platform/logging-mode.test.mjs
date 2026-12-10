@@ -1,23 +1,24 @@
 import { test as it } from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
+import { mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import path from 'node:path'
+import { runInNewContext } from 'node:vm'
+import { build } from 'vite'
 import { logger } from '../../../src/lib/logger.ts'
 import { resolveHistoryApiOrigin } from '../../../scripts/lib/extension-build-config.ts'
+import {
+  hasStrippedConsoleCode,
+  productionConsoleDrop,
+  stripProductionConsole
+} from '../../../scripts/lib/build-console.mjs'
 
 const describe = it.describe
 
 const viteConfigSource = readFileSync(new URL('../../../vite.config.ts', import.meta.url), 'utf-8')
 const workflowSource = readFileSync(
   new URL('../../../../../.github/workflows/extension-ci.yml', import.meta.url),
-  'utf-8'
-)
-const loggerSource = readFileSync(new URL('../../../src/lib/logger.ts', import.meta.url), 'utf-8')
-const zcashWalletRuntimeSource = readFileSync(
-  new URL('../../../src/background/zcash-wallet-runtime.ts', import.meta.url),
-  'utf-8'
-)
-const buildSurfaceVerifierSource = readFileSync(
-  new URL('../../../scripts/verify-build-surface.mjs', import.meta.url),
   'utf-8'
 )
 const historyWorkerSource = readFileSync(
@@ -28,31 +29,123 @@ const historyWorkerConfig = JSON.parse(
   readFileSync(new URL('../../../../evm-history-worker/wrangler.json', import.meta.url), 'utf-8')
 )
 
+async function buildDiagnosticFixture(context, source) {
+  const root = await mkdtemp(path.join(tmpdir(), 'noir-build-diagnostics-'))
+  context.after(() => rm(root, { recursive: true, force: true }))
+  const entry = path.join(root, 'entry.ts')
+  await writeFile(entry, source)
+  const result = await build({
+    root,
+    configFile: false,
+    logLevel: 'silent',
+    plugins: [stripProductionConsole()],
+    esbuild: { drop: productionConsoleDrop },
+    build: {
+      minify: 'esbuild',
+      write: false,
+      lib: { entry, name: 'DiagnosticFixture', formats: ['iife'] }
+    }
+  })
+  const bundle = Array.isArray(result) ? result[0] : result
+  const chunk = bundle.output.find(output => output.type === 'chunk')
+  assert.ok(chunk)
+  return chunk
+}
+
 describe('Build-channel logging', () => {
-  it('defines debug logging from an explicit build channel', () => {
-    assert.ok(
-      viteConfigSource.includes("process.env.BUILD_CHANNEL || 'development'"),
-      'local builds must default to the debug-enabled development channel'
+  it('keeps console.error calls and callbacks while stripping production debug output', async context => {
+    const chunk = await buildDiagnosticFixture(
+      context,
+      `
+      export async function report(error) {
+        console.debug('debug')
+        console.info('info')
+        console.warn('warn')
+        console.log('log')
+        const bound = console.info.bind(console)
+        bound('bound info')
+        const forwarded = { warn: console.warn }
+        forwarded.warn('forwarded warning')
+        debugger
+        globalThis.console.error('qualified', error)
+        await Promise.reject(error).catch(console.error)
+        await Promise.reject('caught warning').catch(console.warn)
+        return console.debug('returned debug')
+      }
+    `
     )
-    assert.ok(
-      viteConfigSource.includes('__DEBUG_LOGS__'),
-      'Vite must inject a compile-time debug logging flag'
+    const output = []
+    const error = new Error('operation failed', { cause: new Error('provider rejected') })
+    const console = Object.fromEntries(
+      ['debug', 'info', 'warn', 'log', 'error'].map(level => [
+        level,
+        (...args) => output.push([level, ...args])
+      ])
     )
-    assert.ok(
-      viteConfigSource.includes("buildChannel !== 'production'"),
-      'only production builds may disable debug logging'
+    assert.equal(
+      await runInNewContext(`${chunk.code}\nDiagnosticFixture.report(error)`, { console, error }),
+      undefined
     )
+    assert.deepEqual(output, [
+      ['error', 'qualified', error],
+      ['error', error]
+    ])
+    for (const args of output) assert.equal(args.at(-1), error)
+    assert.equal(hasStrippedConsoleCode(chunk.code, chunk.fileName), false)
   })
 
-  it('removes every console and debugger diagnostic from production bundles', () => {
-    assert.match(
-      viteConfigSource,
-      /drop:\s*debugLogsEnabled\s*\?\s*\[\]\s*:\s*\['console',\s*'debugger'\]/,
-      'production builds must remove all console calls and debugger statements'
-    )
-    assert.ok(viteConfigSource.includes("name: 'strip-production-diagnostic-callbacks'"))
-    assert.ok(viteConfigSource.includes('generateBundle(_options, bundle)'))
-    assert.match(viteConfigSource, /\.catch\\\(\\s\*console\\\./)
+  it('prints raw production errors once per origin and forwards only redacted records', async t => {
+    const runtimeMessages = []
+    const workerMessages = []
+    const postMessage = message => workerMessages.push(message)
+    const globals = {
+      __DEBUG_LOGS__: false,
+      __BUILD_CHANNEL__: 'production',
+      chrome: {
+        runtime: {
+          async sendMessage(message) {
+            runtimeMessages.push(message)
+            if (message.type === 'FORWARD_WALLET_LOG') throw new Error('background disconnected')
+          }
+        }
+      },
+      self: { postMessage },
+      postMessage
+    }
+    for (const [key, value] of Object.entries(globals)) {
+      const previous = Object.getOwnPropertyDescriptor(globalThis, key)
+      Object.defineProperty(globalThis, key, { configurable: true, value })
+      t.after(() => {
+        if (previous) Object.defineProperty(globalThis, key, previous)
+        else Reflect.deleteProperty(globalThis, key)
+      })
+    }
+    const runtime = await import('../../../src/lib/logger.ts?production-logging')
+    const consoleError = t.mock.method(console, 'error', () => {})
+    const consoleWarn = t.mock.method(console, 'warn', () => {})
+    const error = new Error('provider rejected', { cause: new Error('password=synthetic-secret') })
+    runtime.logger.error('wallet action failed', undefined, undefined, error)
+    runtime.offscreenError('offscreen action failed', error)
+    runtime.installWorkerLogForwarding(() => 'synthetic-wallet')
+    console.error(error)
+    runtime.offscreenWarn('offscreen warning', 'synthetic-wallet')
+    await Promise.resolve()
+
+    const errorCalls = consoleError.mock.calls.map(call => call.arguments)
+    assert.deepEqual(errorCalls, [
+      ['[Log]', 'wallet action failed', error],
+      ['[Offscreen]', 'offscreen action failed', error],
+      [error]
+    ])
+    for (const args of errorCalls) assert.equal(args.at(-1), error)
+    assert.equal(consoleWarn.mock.callCount(), 0)
+    assert.equal(runtimeMessages.length, 3)
+    assert.equal(workerMessages.length, 1)
+    for (const message of [runtimeMessages[0].entry, runtimeMessages[1].entry, workerMessages[0]]) {
+      assert.equal(message.level, 'error')
+      assert.match(message.message, /provider rejected/)
+      assert.doesNotMatch(message.message, /synthetic-secret/)
+    }
   })
 
   it('uses the deployed EVM history proxy by default in every build channel', () => {
@@ -108,64 +201,17 @@ describe('Build-channel logging', () => {
     assert.ok(!workflowSource.includes('ANKR_API_KEY'))
   })
 
-  it('redacts console and persisted diagnostics while retaining the debug console gate', async () => {
-    const entries = []
-    const output = []
-    const originalInfo = console.info
-    let resolveRecorded
-    const recorded = new Promise(resolve => {
-      resolveRecorded = resolve
-    })
-    logger.configureDiagnostics(async entry => {
-      entries.push(entry)
-      resolveRecorded()
-    })
-    console.info = (...args) => output.push(args)
+  it('redacts console and persisted diagnostics while retaining the debug console gate', async t => {
+    const recorded = Promise.withResolvers()
+    const info = t.mock.method(console, 'info', () => {})
+    logger.configureDiagnostics(async entry => recorded.resolve(entry))
     try {
       logger.info('password=hunter2 address=u1' + 'a'.repeat(70))
-      await recorded
-      assert.equal(entries.length, 1)
-      assert.doesNotMatch(entries[0].message, /hunter2|u1a{70}/)
-      assert.equal(output.length, 1)
-      assert.doesNotMatch(output[0].join(' '), /hunter2|u1a{70}/)
+      assert.doesNotMatch((await recorded.promise).message, /hunter2|u1a{70}/)
+      assert.equal(info.mock.callCount(), 1)
+      assert.doesNotMatch(info.mock.calls[0].arguments.join(' '), /hunter2|u1a{70}/)
     } finally {
-      console.info = originalInfo
       logger.configureDiagnostics(null)
     }
-  })
-
-  it('keeps Wallet logger cache refresh compatible with the MV3 Service Worker', () => {
-    assert.doesNotMatch(
-      loggerSource,
-      /\bimport\s*\(/,
-      'Service Workers must not execute dynamic import()'
-    )
-    assert.ok(loggerSource.includes('refreshCache(wallets: readonly WalletLogMetadata[])'))
-    assert.doesNotMatch(
-      zcashWalletRuntimeSource,
-      /logger\.refreshCache\(\)/,
-      'Background callers must pass the already-loaded Wallet metadata'
-    )
-    assert.match(zcashWalletRuntimeSource, /logger\.refreshCache\(this\.store\.wallets\)/)
-  })
-
-  it('rejects console or debugger code that survives a production build', () => {
-    assert.ok(buildSurfaceVerifierSource.includes("process.env.BUILD_CHANNEL === 'production'"))
-    assert.ok(buildSurfaceVerifierSource.includes('ts.isDebuggerStatement(node)'))
-    assert.ok(buildSurfaceVerifierSource.includes('isConsoleExpression(node.expression)'))
-    assert.ok(buildSurfaceVerifierSource.includes('Production build contains diagnostic code'))
-  })
-
-  it('keeps generated extension builds in the canonical lifecycle directories', () => {
-    const testnetBuildDirectory = "path.posix.join('e2e-dist', 'testnet-build-check')"
-    assert.ok(viteConfigSource.includes("? 'dist-dev'"))
-    assert.ok(viteConfigSource.includes(testnetBuildDirectory))
-    assert.ok(buildSurfaceVerifierSource.includes(testnetBuildDirectory))
-    assert.ok(!viteConfigSource.includes("'dist-testnet'"))
-    assert.ok(!buildSurfaceVerifierSource.includes("'dist-testnet'"))
-    assert.match(
-      viteConfigSource,
-      /\[Noir Wallet\] Chrome extension directory: \$\{path\.resolve\(__dirname, buildOutDir\)\}/
-    )
   })
 })

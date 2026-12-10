@@ -6,7 +6,7 @@ import {
 import type { ChainDefinition } from '@/core/chains/registry'
 import { rheaSwapClient } from './rhea-swap-client'
 import { getChainFromAssetId } from '@/lib/format'
-import { createDebugRequestId, logDebugTiming, traceDebugStage } from '@/lib/debug-performance'
+import { createDebugRequestId, logDebugTiming, traceDebugStage } from '@/lib/logger'
 import { resolveEvmChainIconAlias } from '@/config/icons'
 import { BITCOIN_CHAIN_IDS, ZCASH_CHAIN_IDS } from '@/core/chains/registry/chain-ids'
 import { isDeprecatedIntentsToken } from '@/core/services/intents-evm-assets'
@@ -399,18 +399,6 @@ export function findSwapTokenForDisplaySeed(
       candidate.isNative === seed.isNative &&
       (seed.isNative ||
         candidate.contractAddress?.toLowerCase() === seed.contractAddress?.toLowerCase())
-  )
-}
-
-export function pickProvisionalSwapSource(
-  tokens: readonly RheaSwapToken[],
-  savedAssetId?: string | null
-): RheaSwapToken | null {
-  return (
-    tokens.find(token => token.assetId === savedAssetId) ??
-    tokens.find(token => token.isNative) ??
-    tokens[0] ??
-    null
   )
 }
 

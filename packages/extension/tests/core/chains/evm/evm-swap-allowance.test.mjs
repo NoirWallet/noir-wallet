@@ -4,6 +4,7 @@ import { encodeFunctionResult, parseAbi } from 'viem'
 
 import { readEvmTokenAllowance } from '../../../../src/infrastructure/chains/evm/evm-token-allowance.ts'
 import { requiredRheaEvmApproval } from '../../../../src/popup/services/rhea-evm-approval.ts'
+import { prepareRheaEvmReview } from '../../../../src/popup/services/rhea-evm-review.ts'
 
 const token = '0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48'
 const owner = '0x1111111111111111111111111111111111111111'
@@ -84,4 +85,118 @@ test('skips a repeated approval only when the current spender allowance covers t
       }
     })
   ).rejects.toThrow('RPC unavailable')
+})
+
+function approvalReviewFixture(estimatePlan, isCurrent = () => true) {
+  const binding = { quoteHandle: 'rhea-quote:review', executionId: 'execution:review' }
+  const source = {
+    family: 'evm',
+    chain: { chain: { id: 'eip155:1' } },
+    refundAddress: owner,
+    networkFeeAsset: { balance: { availableRaw: '1000000' }, metadata: { symbol: 'ETH' } }
+  }
+  const plan = { approval, transaction: { ...approval.transaction, to: spender } }
+  const review = {
+    review: {
+      summary: {
+        schema: 'evm.transaction.v1',
+        fields: { maximumFeeWei: '50000', maxFeePerGasWei: '2' }
+      }
+    }
+  }
+  const measure = (_stage, operation) => operation()
+  const input = {
+    source,
+    execution: 'evm-transaction',
+    binding,
+    executionMode: 'private',
+    isHardwareWallet: false,
+    isLedgerWallet: false,
+    allowCombinedApproval: true,
+    feeTier: 'fast',
+    feeEdit: { approval: true, selection: { kind: 'tier', tier: 'low' } },
+    customFee: null,
+    debugRequestId: 'swap-prepare-test',
+    isCurrent,
+    measure,
+    measureRead: measure
+  }
+  const estimates = []
+  const preparations = []
+  const clients = {
+    wallet: {
+      getTokenAllowance: async () => '0',
+      prepareContractCall: async (...args) => {
+        preparations.push(args)
+        return review
+      }
+    },
+    rhea: {
+      getEvmTransactionPlan: async (quoteHandle, estimate) => {
+        if (!estimate) return plan
+        estimates.push({ quoteHandle, ...estimate })
+        return estimatePlan(plan)
+      }
+    },
+    reject: async () => {
+      throw new Error('Unexpected rejection')
+    }
+  }
+  return { input, review, estimates, preparations, clients }
+}
+
+test('only combines fees with a usable gas estimate for the bound swap plan', async () => {
+  for (const walletGasLimit of [undefined, '100000']) {
+    const { input, review, estimates, preparations, clients } = approvalReviewFixture(plan => ({
+      ...plan,
+      walletGasLimit
+    }))
+
+    const result = await prepareRheaEvmReview(input, clients)
+
+    expect(estimates).toEqual([
+      {
+        quoteHandle: input.binding.quoteHandle,
+        binding: input.binding,
+        executionMode: 'private'
+      }
+    ])
+    expect(preparations).toEqual([
+      [
+        { chainId: 'eip155:1', contractAddress: token, valueRaw: '0', calldata: '0x' },
+        expect.objectContaining({
+          executionMode: 'private',
+          feeSelection: { kind: 'tier', tier: 'low' }
+        })
+      ]
+    ])
+    expect(result).toEqual({
+      kind: 'prepared',
+      transfer: { family: 'evm', source: input.source, review },
+      afterApproval: {
+        approval: { token, spender, amountRaw: approval.amountRaw },
+        ...(walletGasLimit && {
+          combined: {
+            binding: input.binding,
+            feeSelection: { kind: 'tier', tier: 'fast' },
+            limit: { approvalFeeWei: 50_000n, swapFeeWei: 200_000n, maxFeePerGasWei: 2n }
+          }
+        })
+      }
+    })
+  }
+})
+
+test('does not prepare an approval when the quote changes during the combined gas estimate', async () => {
+  let isCurrent = true
+  const { input, preparations, clients } = approvalReviewFixture(
+    plan => {
+      isCurrent = false
+      return plan
+    },
+    () => isCurrent
+  )
+
+  await expect(prepareRheaEvmReview(input, clients)).resolves.toEqual({ kind: 'cancelled' })
+  expect(preparations).toEqual([])
 })

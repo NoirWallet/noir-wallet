@@ -1,5 +1,7 @@
 import { test } from 'node:test'
 import { expect } from '@playwright/test'
+import { mapEvmWalletRuntimeError } from '../../../src/background/evm-wallet-runtime-error.ts'
+import { EvmTransactionError } from '../../../src/infrastructure/chains/evm/evm-transaction-builder.ts'
 import {
   createRheaSwapClient,
   getRheaSwapErrorMessage,
@@ -8,8 +10,29 @@ import {
   RheaSwapClientError
 } from '../../../src/popup/services/rhea-swap-client.ts'
 import { RHEA_SWAP_CHAIN_CATALOG } from '../../../src/core/services/rhea-swap/index.ts'
-import { EvmWalletClientError } from '../../../src/popup/services/evm-wallet-client.ts'
+import {
+  createEvmWalletClient,
+  EvmWalletClientError
+} from '../../../src/popup/services/evm-wallet-client.ts'
 import { isSwapQuotePriceMoved } from '../../../src/popup/services/swap-quote-error-message.ts'
+import { RheaSwapApi } from '../../../src/services/swap/rhea-swap-api.ts'
+
+test('stops retrying a transient RHEA API error after the retry budget', async () => {
+  let attempts = 0
+  const api = new RheaSwapApi({
+    baseUrl: 'https://example.test',
+    retry: { maxRetries: 1, baseDelayMs: 0 },
+    fetch: async () => {
+      attempts += 1
+      return Response.json({}, { status: 503 })
+    }
+  })
+
+  await expect(api.quote({})).rejects.toMatchObject({
+    code: 'HTTP_ERROR'
+  })
+  expect(attempts).toBe(2)
+})
 
 function token() {
   return {
@@ -51,10 +74,6 @@ test('shows the useful minimum from RHEA quote and swap errors', () => {
       )
     )
   ).toBe('Swap quote expired. Get a new quote and review it again.')
-  const moved = new RheaSwapClientError('Price moved too much, please re-quote')
-  expect(isSwapQuotePriceMoved(moved)).toBe(true)
-  expect(getRheaSwapErrorMessage(moved)).toBe('Price moved too much, please re-quote')
-  expect(getRheaSwapErrorMessage(new Error(moved.message))).toBe(moved.message)
   expect(isSwapQuotePriceMoved(new RheaSwapClientError('Slippage tolerance exceeded'))).toBe(false)
 })
 
@@ -101,6 +120,28 @@ test('does not retry a business failure or a read for outdated swap inputs', asy
   current = false
   await expect(pending).rejects.toBe(invalidResult)
   expect(attempts).toBe(2)
+})
+
+test('shows the minimum-return failure when preparing a recovered EVM Swap', async () => {
+  const error = new EvmTransactionError('minimum-return-not-met', 'RPC revert')
+  let attempts = 0
+  const client = createEvmWalletClient(async request => {
+    attempts += 1
+    return { error: mapEvmWalletRuntimeError(error, request.type) }
+  })
+  const prepare = () =>
+    client.prepareContractCall({
+      chainId: 'eip155:1',
+      contractAddress: `0x${'1'.repeat(40)}`,
+      valueRaw: '0',
+      calldata: '0xdeadbeef'
+    })
+  const failure = await retrySwapRead(prepare, () => true).catch(error => error)
+  expect(failure).toMatchObject({ code: 'minimum-return-not-met' })
+  expect(attempts).toBe(1)
+  expect(getRheaSwapErrorMessage(failure)).toBe(
+    'The Swap no longer meets the minimum amount to receive. Get a new quote.'
+  )
 })
 
 test('shares one catalog request and retains the last complete snapshot after a failed refresh', async () => {

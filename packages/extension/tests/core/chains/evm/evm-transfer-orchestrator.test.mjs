@@ -1056,10 +1056,11 @@ test('keeps one signed raw transaction for exact rebroadcast after an ambiguous 
   let known = false
   let pendingSchedules = 0
   const analytics = []
+  const originalError = new Error('network unavailable')
   const testHarness = harness({
     rpc: rpc({
       broadcastRawTransaction: async () => {
-        throw new Error('network unavailable')
+        throw originalError
       },
       hasTransaction: async () => known
     }),
@@ -1080,6 +1081,8 @@ test('keeps one signed raw transaction for exact rebroadcast after an ambiguous 
     payloadFingerprint: prepared.signing.payloadFingerprint.digestHex
   })
   expect(pending.status).toBe('signed-pending-broadcast')
+  expect(pending.cause).toBe(originalError)
+  expect(Object.keys(pending)).not.toContain('cause')
   expect(analytics).toHaveLength(0)
   expect(pending.graph.root.status).toBe('signed')
   expect(pending.graph.segments[0].evidence).toMatchObject({

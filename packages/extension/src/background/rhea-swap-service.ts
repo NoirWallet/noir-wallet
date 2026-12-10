@@ -26,7 +26,6 @@ import {
   toRheaSwapProtocolRequest,
   type RheaSwapQuoteView,
   type RheaSwapReviewView,
-  type RheaSwapOrderStatusView,
   type RheaSwapEvmTransactionPlan,
   type RheaSwapEvmSignaturePlan,
   type RheaSwapSolanaTransactionPlan,
@@ -38,7 +37,11 @@ import {
 } from '@/core/services/rhea-swap/rhea-swap-model'
 import { isDeprecatedIntentsToken } from '@/core/services/intents-evm-assets'
 import { isRheaIntentsRoute } from '@/core/transactions/domain/protocol'
-import { readRheaOrderSettlement } from '@/core/services/rhea-swap/rhea-order-status'
+import {
+  readReportedRheaOrderSettlement,
+  readRheaOrderSettlement,
+  type RheaOrderSettlement
+} from '@/core/services/rhea-swap/rhea-order-status'
 import {
   getRheaSwapQuoteDeadline,
   isRheaSwapQuoteFresh
@@ -48,7 +51,7 @@ import { EvmRpcError } from '@/infrastructure/chains/evm/evm-rpc-client'
 
 const MAXIMUM_SESSION_RECORDS = 16
 const BNB_SWAP_REVIEW_GAS_LIMIT = '1000000'
-const BNB_SWAP_FEE_FALLBACK_ERRORS = new Set([
+const RECOVERABLE_SWAP_GAS_ERRORS = new Set([
   'unauthorized',
   'network-unavailable',
   'rate-limited',
@@ -237,7 +240,8 @@ export class RheaSwapService {
           const result = await this.readChainCatalog(input.direction, chainId, input)
           for (const token of result.tokens) tokens.push(token)
           if (result.failedChainIds.length > 0) failedChainIds.push(chainId)
-        } catch {
+        } catch (error) {
+          console.error(error)
           failedChainIds.push(chainId)
         }
       }
@@ -488,11 +492,12 @@ export class RheaSwapService {
       } catch (error) {
         if (
           !(error instanceof EvmRpcError) ||
-          (!BNB_SWAP_FEE_FALLBACK_ERRORS.has(error.code) &&
+          (!RECOVERABLE_SWAP_GAS_ERRORS.has(error.code) &&
             !(error.rpcMethod === 'eth_simulateV1' && error.rpcCode === -32601))
         ) {
           throw error
         }
+        console.error(error)
         estimateResult = null
       }
       if (estimateResult === undefined) return plan
@@ -809,7 +814,8 @@ export class RheaSwapService {
     try {
       this.readBuild(record, true)
       return true
-    } catch {
+    } catch (error) {
+      console.error(error)
       return false
     }
   }
@@ -817,6 +823,9 @@ export class RheaSwapService {
   async retryPendingReports(): Promise<boolean> {
     const handles = await this.sessions.listUnreported()
     const outcomes = await Promise.allSettled(handles.map(handle => this.reportSubmission(handle)))
+    for (const outcome of outcomes) {
+      if (outcome.status === 'rejected') console.error(outcome.reason)
+    }
     return outcomes.some(outcome => outcome.status === 'rejected')
   }
 
@@ -873,30 +882,21 @@ export class RheaSwapService {
             submission: Object.freeze({ ...record.submission, reportStatus: 'failed' as const })
           })
         )
-        .catch(() => {})
+        .catch(console.error)
       throw error
     }
   }
 
-  async getOrderStatus(
-    quoteHandle: string,
-    signal?: AbortSignal
-  ): Promise<RheaSwapOrderStatusView> {
+  async getOrderStatus(quoteHandle: string, signal?: AbortSignal): Promise<RheaOrderSettlement> {
     const record = await this.requireSession(quoteHandle)
     const submission = record.submission
     if (!submission) throw new Error('RHEA Swap has not been submitted')
-    const settlement = this.isOneClickOrder(record)
+    return this.isOneClickOrder(record)
       ? readRheaOrderSettlement(
           (await this.readPublicConfidentialObservation(record, submission.orderId, signal)) ?? {},
           submission
         )
-      : await this.readOrderObservation(submission, signal)
-    return Object.freeze({
-      quoteHandle: record.quoteHandle,
-      orderId: submission.orderId,
-      router: submission.router,
-      ...settlement
-    })
+      : this.readOrderObservation(submission, signal)
   }
 
   private isOneClickOrder(record: RheaSwapQuoteSessionRecord): boolean {
@@ -935,26 +935,19 @@ export class RheaSwapService {
   private async readOrderObservation(
     submission: NonNullable<RheaSwapQuoteSessionRecord['submission']>,
     signal?: AbortSignal
-  ): Promise<ReturnType<typeof readRheaOrderSettlement>> {
-    const { orderId, recordId, router, statusChainId, sourceHash } = submission
+  ): Promise<RheaOrderSettlement> {
+    const { orderId, recordId, router, statusChainId } = submission
     const intents = isRheaIntentsRoute(router)
-    const readSettlement = (observation: SwapOrderStatusDataRaw) => {
-      if (intents && observation.provider === 'evm_receipt') return undefined
-      const settlement = readRheaOrderSettlement(observation, submission)
-      if (intents && settlement.destinationHash?.toLowerCase() === sourceHash.toLowerCase()) {
-        return undefined
-      }
-      return settlement
-    }
     const orderQuery =
       orderId === null
         ? undefined
         : { orderId, router, ...(statusChainId === null ? {} : { chainId: statusChainId }) }
-    let incompleteOrder: ReturnType<typeof readRheaOrderSettlement> | undefined
+    let incompleteOrder: RheaOrderSettlement | undefined
     if (orderQuery && (intents || recordId === undefined)) {
       try {
-        const observation = readSettlement(
-          await this.client.getOrderStatusRaw(orderQuery, { signal })
+        const observation = readReportedRheaOrderSettlement(
+          await this.client.getOrderStatusRaw(orderQuery, { signal }),
+          submission
         )
         if (observation) {
           const { status, destinationHash } = observation
@@ -972,12 +965,14 @@ export class RheaSwapService {
         }
       } catch (error) {
         if (signal?.aborted || recordId === undefined) throw error
+        console.error(error)
       }
     }
     if (recordId !== undefined) {
       try {
-        const observation = readSettlement(
-          await this.client.getOrderStatusRaw({ recordId }, { signal })
+        const observation = readReportedRheaOrderSettlement(
+          await this.client.getOrderStatusRaw({ recordId }, { signal }),
+          submission
         )
         if (
           observation &&
@@ -989,6 +984,7 @@ export class RheaSwapService {
         }
       } catch (error) {
         if (signal?.aborted || !incompleteOrder) throw error
+        console.error(error)
       }
     }
     if (incompleteOrder) return incompleteOrder

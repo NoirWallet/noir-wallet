@@ -60,9 +60,7 @@ import { encodeWorkerRpcError } from './rpc-errors'
 import { TimeoutError } from '../../lib/async-utils'
 import { proveHardwarePczt, toHardwarePcztError } from '../zcash/hardware-pczt'
 import { parseZeroIndexerRuntimeOptions, type ZeroIndexerOptions } from '../zcash/zero-indexer'
-import { serializeDiagnosticArgs } from '../../lib/diagnostic-log'
-import { developmentConsoleErrors } from '../../lib/development-console'
-import { logDebugTiming, traceDebugStage } from '../../lib/debug-performance'
+import { installWorkerLogForwarding, logDebugTiming, traceDebugStage } from '../../lib/logger'
 import { getVotingErrorCode } from '../../lib/voting'
 import { assertRheaSwapSubmissionDeadline } from '../services/rhea-swap/rhea-swap-quote-validity'
 import { WalletOperationQueue } from './wallet-operation-queue'
@@ -596,55 +594,12 @@ async function createWalletAccount(
   })
 }
 
-// Forward logs to parent (Offscreen) for debugging
-const originalConsole = {
-  log: console.log,
-  warn: console.warn,
-  error: console.error,
-  info: console.info
-}
 const debugLogsEnabled = typeof __DEBUG_LOGS__ !== 'boolean' || __DEBUG_LOGS__
+const originalConsoleWarn = debugLogsEnabled ? console.warn : undefined
+const originalConsoleError = console.error
 
 let activeWalletId: string | undefined
-function forwardLog(level: 'log' | 'warn' | 'error' | 'info', ...args: any[]) {
-  if (!debugLogsEnabled) return
-  const walletId = activeWalletId
-
-  const message = serializeDiagnosticArgs(args)
-  const rpcUrl =
-    developmentConsoleErrors && level === 'error' && typeof args[0] === 'string'
-      ? /tonic_web_wasm_client_compat::lightwalletd_rpc: Lightwalletd RPC failed url=(https?:\/\/[^\s?#]+) rpc=/.exec(
-          args[0]
-        )?.[1]
-      : undefined
-  if (developmentConsoleErrors && (level === 'error' || level === 'warn')) {
-    originalConsole[level].apply(console, args)
-  } else if (!walletId) {
-    originalConsole[level].call(console, message)
-  }
-
-  if (typeof self !== 'undefined' && typeof postMessage !== 'undefined') {
-    try {
-      self.postMessage({
-        type: 'WORKER_LOG',
-        level,
-        message,
-        ...(rpcUrl && rpcUrl.length <= 2_048 ? { rpcUrl } : {}),
-        walletId,
-        timestamp: Date.now()
-      })
-    } catch (e) {
-      // Ignore forwarding errors
-    }
-  }
-}
-
-if (__DEBUG_LOGS__) {
-  console.log = (...args) => forwardLog('log', ...args)
-  console.warn = (...args) => forwardLog('warn', ...args)
-  console.error = (...args) => forwardLog('error', ...args)
-  console.info = (...args) => forwardLog('info', ...args)
-}
+installWorkerLogForwarding(() => activeWalletId)
 
 //
 // Initialize WASM
@@ -655,7 +610,7 @@ const votingRuntime = createZcashVotingRuntime({
   sessionCredentials,
   runForWallet,
   parallelProofsReady: () => rayonReady,
-  warn: debugLogsEnabled ? originalConsole.warn : undefined
+  warn: originalConsoleWarn
 })
 
 async function initializeWasm() {
@@ -1929,12 +1884,11 @@ self.addEventListener('message', async (event: MessageEvent<RPCRequest<RPCMethod
   } catch (error) {
     if (votingRequest) {
       const votingCode = getVotingErrorCode(error)
-      if (debugLogsEnabled) {
-        const code = votingCode ?? (error instanceof TimeoutError ? 'TIMEOUT' : 'UNKNOWN')
-        originalConsole.error(
-          `[Zcash Voting] Worker failed method=${method} stage=${votingStage} code=${code}`
-        )
-      }
+      const code = votingCode ?? (error instanceof TimeoutError ? 'TIMEOUT' : 'UNKNOWN')
+      originalConsoleError(
+        `[Zcash Voting] Worker failed method=${method} stage=${votingStage} code=${code}`,
+        error
+      )
       if (votingCode) {
         self.postMessage({ id, method, error: votingCode })
         return
@@ -1960,7 +1914,6 @@ self.addEventListener('message', async (event: MessageEvent<RPCRequest<RPCMethod
         }
       }
     }
-    if (!votingRequest) console.error(`[Worker] Error message extracted: ${errorMessage}`)
     // Send error response
     const response: RPCResponse<any> = {
       id,

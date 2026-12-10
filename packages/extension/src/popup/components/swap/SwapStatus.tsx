@@ -1,15 +1,10 @@
 import { useMemo } from 'react'
 import { Button } from '../ui/button'
 import type { SwapStatus } from '@/core/services/intents-api'
-import {
-  TransactionResult,
-  TransactionResultDetailRow,
-  type TransactionStatus
-} from '../transaction/TransactionResult'
+import { TransactionResult } from '../transaction/TransactionResult'
 import { AmountDisplay } from '../common/AmountDisplay'
 import { TransactionNotice } from '../transaction/TransactionNotice'
 import { formatChainName } from '@/lib/format'
-import { isZcashDestination } from '@/lib/cross-chain-transaction'
 import { WALLET_CONFIG } from '@/config/wallet'
 import { getIntentsStatusCopy } from '@/lib/transaction-status-copy'
 import type { TransactionLifecycleStatus } from '@/core/transactions/domain'
@@ -21,9 +16,11 @@ import { buildActivityPresentationCatalog } from '@/popup/services/activity-pres
 import { useSettingsStore } from '@/store/settings-store'
 import { useActivityEvmAssets } from '@/popup/hooks/useActivityEvmAssets'
 import {
+  ActivitySwapResultDetails,
   ActivityTransactionBody,
-  buildActivityTransactionView
+  ActivityTransactionProgress
 } from '../transaction/ActivityTransactionBody'
+import { buildActivityTransactionView } from '@/popup/services/activity-transaction-model'
 import { buildActivityExecutionAddressModes } from '@/popup/services/multichain-activity-presentation'
 import type { AccountNetworksView } from '@/popup/services/account-networks-client'
 import {
@@ -38,7 +35,10 @@ import {
   getConfidentialFundingStatusCopy,
   getSwapTransactionReferences,
   getSwapResultAction,
+  getSwapResultStatus,
+  waitsForSwapZcashDestination,
   getSwapActionLabels,
+  getSwapResultProgressSteps,
   type ConfidentialFundingStatusView
 } from '@/popup/services/swap-status-model'
 
@@ -71,11 +71,22 @@ interface SwapStatusDisplayProps {
   viewActivityDisabled?: boolean
   activityItem?: ActivityItem | null
   approvalProgress?: SwapApprovalProgress
-  beforeSubmission?: {
-    readonly error?: string | null
-    readonly onContinue?: () => void
-    readonly continueDisabled?: boolean
-  }
+  beforeSubmission?:
+    | { readonly kind: 'submitting' }
+    | {
+        readonly kind: 'retry'
+        readonly error: string
+        readonly onRetry: () => void
+        readonly onEdit: () => void
+        readonly disabled: boolean
+      }
+    | { readonly kind: 'approval-failed'; readonly error: string; readonly onEdit: () => void }
+    | {
+        readonly kind: 'review-required'
+        readonly error: string
+        readonly onContinue: () => void
+        readonly continueDisabled: boolean
+      }
   activeAccount?: AccountNetworksView | null
   portfolio?: PortfolioReadModel | null
 }
@@ -124,14 +135,12 @@ export function SwapStatusDisplay({
   const currentStatus = status?.status || 'PENDING_DEPOSIT'
   const destinationTxHash = status?.swapDetails?.destinationChainTxHashes?.[0]?.hash
   const requiredConfirmations = WALLET_CONFIG.SPENDABILITY_CONFIRMATIONS
-  const waitsForZcashDestination =
-    !providerSettlesDestination &&
-    !internalDestination &&
-    currentStatus === 'SUCCESS' &&
-    isZcashDestination({
-      destinationAsset: status?.destinationAsset,
-      destinationChain: destinationChainHint
-    })
+  const waitsForZcashDestination = waitsForSwapZcashDestination(
+    status,
+    destinationChainHint,
+    internalDestination,
+    providerSettlesDestination
+  )
   const destinationIsSpendable =
     destinationConfirmations != null && destinationConfirmations >= requiredConfirmations
   const waitsForSpendability = waitsForZcashDestination && !destinationIsSpendable
@@ -157,7 +166,7 @@ export function SwapStatusDisplay({
     waitsForDestinationConfirmations: waitsForSpendability,
     destinationConfirmations,
     requiredConfirmations,
-    signedOrder
+    signedOrder: signedOrder && !beforeSubmission
   })
   const approvalStep = approvalProgress && getSwapApprovalProgressStep(approvalProgress)
   const approvalReference = approvalProgress?.transactionHash && (
@@ -171,35 +180,35 @@ export function SwapStatusDisplay({
       compact
     />
   )
-  const submittingOrigin =
-    !!beforeSubmission && !beforeSubmission.error && approvalProgress?.status === 'confirmed'
+  const submitting = beforeSubmission?.kind === 'submitting'
+  const approvalFailed = beforeSubmission?.kind === 'approval-failed'
   const sourceNetwork = originChainHint && formatChainName(originChainHint)
   const destinationNetwork = destinationChainHint && formatChainName(destinationChainHint)
-  const fallbackSteps = approvalStep
-    ? progress.steps
-        .filter(step => step.id === 'origin' || originChainHint !== destinationChainHint)
-        .map(step => {
-          switch (step.id) {
-            case 'origin':
-              return {
-                ...step,
-                label: 'Origin transaction',
-                detail: sourceNetwork,
-                ...(submittingOrigin ? { state: 'active' as const, statusLabel: 'Submitting' } : {})
-              }
-            case 'intents':
-              return { ...step, label: 'Cross-chain' }
-            case 'destination':
-              return { ...step, label: 'Destination transaction', detail: destinationNetwork }
-            default:
-              return step
-          }
-        })
+  const detailedResult = (actionLabel === 'Swap' && !confidentialFunding) || !!approvalProgress
+  const fallbackSteps = detailedResult
+    ? getSwapResultProgressSteps({
+        steps: progress.steps,
+        sourceNetwork,
+        destinationNetwork,
+        router,
+        signedOrder,
+        internalDestination,
+        submittingOrigin:
+          submitting && (!approvalProgress || approvalProgress.status === 'confirmed')
+      })
     : progress.steps
-  const steps = approvalStep ? [approvalStep, ...fallbackSteps] : fallbackSteps
+  const downstreamSteps = approvalFailed
+    ? fallbackSteps.map(step => ({
+        ...step,
+        state: 'pending' as const,
+        statusLabel: 'Not started'
+      }))
+    : fallbackSteps
+  const steps = approvalStep ? [approvalStep, ...downstreamSteps] : downstreamSteps
   const referenceByStepId =
     approvalStep && approvalReference ? new Map([[approvalStep.id, approvalReference]]) : undefined
-  const txStatus: TransactionStatus = statusCopy.resultStatus
+  const fallbackStatus = getSwapResultStatus(beforeSubmission?.kind, statusCopy, originTxHash)
+  const txStatus = fallbackStatus.result
   const resultAction = getSwapResultAction(
     txStatus,
     confidentialFunding?.phase === 'needs-auth' && onResumeConfidentialFunding !== undefined,
@@ -235,6 +244,13 @@ export function SwapStatusDisplay({
       }),
     [network, endpointSettings, userEvmAssets, detectedEvmAssets, catalogTokens, scopedPortfolio]
   )
+  const fallback = {
+    source: { value: amountIn, symbol: tokenInSymbol },
+    destination: { value: amountOut, symbol: tokenOutSymbol },
+    sourceNetwork,
+    destinationNetwork,
+    fee: fee ? { value: fee, symbol: 'ZEC', label: 'Network fee' } : undefined
+  }
   const activityView = activityItem
     ? buildActivityTransactionView({
         item: activityItem,
@@ -248,13 +264,7 @@ export function SwapStatusDisplay({
             : undefined,
         confidentialPlan,
         refunded: confidentialFunding?.phase === 'refunded',
-        fallback: {
-          source: { value: amountIn, symbol: tokenInSymbol },
-          destination: { value: amountOut, symbol: tokenOutSymbol },
-          ...(originChainHint ? { sourceNetwork: originChainHint } : {}),
-          ...(destinationChainHint ? { destinationNetwork: destinationChainHint } : {}),
-          ...(fee ? { fee: { value: fee, symbol: 'ZEC', label: 'Network fee' } } : {})
-        }
+        fallback
       })
     : null
   const transactionReferences = getSwapTransactionReferences({
@@ -264,26 +274,68 @@ export function SwapStatusDisplay({
     destinationChain: destinationChainHint,
     network
   })
+  const precedingProgress = approvalStep
+    ? { step: approvalStep, reference: approvalReference }
+    : undefined
 
   return (
     <TransactionResult
       status={txStatus}
       showStatus={isSend || !!confidentialFunding}
-      title={confidentialFunding ? statusCopy.title : progress.title}
-      description={confidentialFunding ? statusCopy.description : progress.description}
+      title={
+        approvalFailed
+          ? 'Token approval failed'
+          : submitting
+            ? 'Submitting'
+            : confidentialFunding
+              ? statusCopy.title
+              : progress.title
+      }
+      description={
+        submitting || approvalFailed
+          ? undefined
+          : confidentialFunding
+            ? statusCopy.description
+            : progress.description
+      }
       footer={
-        beforeSubmission ? (
+        beforeSubmission?.kind === 'retry' ? (
           <div className="w-full space-y-2">
-            {beforeSubmission.error && <TransactionNotice message={beforeSubmission.error} />}
-            {beforeSubmission.onContinue && (
+            <TransactionNotice message={beforeSubmission.error} />
+            <div className="flex gap-2">
               <Button
-                className="h-[45px] w-full"
-                onClick={beforeSubmission.onContinue}
-                disabled={beforeSubmission.continueDisabled}
+                variant="secondary"
+                className="h-[45px] flex-1"
+                onClick={beforeSubmission.onEdit}
               >
-                Review New Quote
+                Back to Edit
               </Button>
-            )}
+              <Button
+                className="h-[45px] flex-1"
+                onClick={beforeSubmission.onRetry}
+                disabled={beforeSubmission.disabled}
+              >
+                Retry
+              </Button>
+            </div>
+          </div>
+        ) : beforeSubmission?.kind === 'approval-failed' ? (
+          <div className="w-full space-y-2">
+            <TransactionNotice message={beforeSubmission.error} />
+            <Button className="h-[45px] w-full" onClick={beforeSubmission.onEdit}>
+              Back to Edit
+            </Button>
+          </div>
+        ) : beforeSubmission?.kind === 'review-required' ? (
+          <div className="w-full space-y-2">
+            <TransactionNotice message={beforeSubmission.error} />
+            <Button
+              className="h-[45px] w-full"
+              onClick={beforeSubmission.onContinue}
+              disabled={beforeSubmission.continueDisabled}
+            >
+              Review New Quote
+            </Button>
           </div>
         ) : resultAction === 'continue' && onResumeConfidentialFunding ? (
           <Button
@@ -297,7 +349,7 @@ export function SwapStatusDisplay({
         ) : (
           <Button
             onClick={resultAction === 'done' ? onClose : onViewActivity}
-            disabled={resultAction !== 'done' && viewActivityDisabled}
+            disabled={submitting || (resultAction !== 'done' && viewActivityDisabled)}
             className="h-[45px] w-full"
           >
             {resultAction === 'done' ? 'Done' : 'View Activity'}
@@ -305,33 +357,50 @@ export function SwapStatusDisplay({
         )
       }
     >
-      {activityView ? (
+      {detailedResult ? (
+        <ActivitySwapResultDetails
+          view={activityView}
+          fallback={fallback}
+          sourceRoute={sourceNetwork ? { name: sourceNetwork, alias: originChainHint } : undefined}
+          destinationRoute={
+            destinationNetwork
+              ? { name: destinationNetwork, alias: destinationChainHint }
+              : undefined
+          }
+          status={fallbackStatus}
+          settled={currentStatus === 'SUCCESS' && !waitsForSpendability}
+          refunded={
+            activityView?.isRefunded ??
+            (currentStatus === 'REFUNDED' || confidentialFunding?.phase === 'refunded')
+          }
+          progress={
+            activityView ? (
+              <ActivityTransactionProgress
+                view={activityView}
+                precedingProgress={precedingProgress}
+                showProgress
+              />
+            ) : (
+              <TransactionProgressSteps
+                steps={steps}
+                referenceByStepId={referenceByStepId}
+                className="mt-5"
+              />
+            )
+          }
+          references={
+            !activityView &&
+            transactionReferences.map((reference, index) => (
+              <TxHashLink key={`${reference.url}:${reference.hash}:${index}`} {...reference} />
+            ))
+          }
+        />
+      ) : activityView ? (
         <ActivityTransactionBody
           view={activityView}
           showAmountsAsDetails
-          precedingProgress={
-            approvalStep ? { step: approvalStep, reference: approvalReference } : undefined
-          }
+          precedingProgress={precedingProgress}
         />
-      ) : beforeSubmission ? (
-        <>
-          <TransactionResultDetailRow label="Amount">
-            <AmountDisplay value={amountIn} prefix="−" symbol={tokenInSymbol} />
-          </TransactionResultDetailRow>
-          <TransactionResultDetailRow label="Expected receive">
-            <AmountDisplay value={amountOut} symbol={tokenOutSymbol} />
-          </TransactionResultDetailRow>
-          {sourceNetwork && destinationNetwork && (
-            <TransactionResultDetailRow label="Route">
-              {sourceNetwork} → {destinationNetwork}
-            </TransactionResultDetailRow>
-          )}
-          <TransactionProgressSteps
-            steps={steps}
-            referenceByStepId={referenceByStepId}
-            className="mt-5"
-          />
-        </>
       ) : (
         <div className="w-full space-y-3">
           <TransactionProgressSteps

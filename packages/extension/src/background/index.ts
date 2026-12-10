@@ -19,11 +19,7 @@ import {
   parseSelectedNetworkFamilies
 } from '@/core/wallet/account-network-selection'
 import { setAccountNetworkSelection } from '@/lib/wallet-metadata-storage'
-import {
-  COMBINED_EVM_SWAP_ALARM,
-  CombinedEvmSwap,
-  CombinedEvmSwapReviewError
-} from './combined-evm-swap'
+import { COMBINED_EVM_SWAP_ALARM, CombinedEvmSwap } from './combined-evm-swap'
 import {
   saveSwapApprovalContinuation,
   readSwapApprovalContinuation,
@@ -75,15 +71,17 @@ import { SecureStorage } from '../core/wallet/secure-storage'
 import { needsUnlock } from '../lib/lock-utils'
 import { transactionMonitor } from './transaction-monitor'
 import { zcashTxMonitor, computeExpiryHeight } from './zcash-tx-monitor'
-import { formatLogError } from '@/lib/log-format'
-import { developmentConsoleErrors } from '@/lib/development-console'
-import { logger } from '@/lib/logger'
+import {
+  appendDiagnosticLog,
+  formatLogError,
+  handleDiagnosticLogMessage,
+  logDebugTiming,
+  logger,
+  traceDebugStage
+} from '@/lib/logger'
 import { syncJobStore } from '@/lib/sync-job-store'
 import { toHardwarePcztError } from '@/core/zcash/hardware-pczt'
 import { formatHardwareSigningError } from '@/lib/hardware-signing-error'
-import { appendDiagnosticLog, exportDiagnosticLogs } from '@/lib/diagnostic-log-store'
-import { parseDiagnosticLogDraft, sanitizeDiagnosticMessage } from '@/lib/diagnostic-log'
-import { logDebugTiming, traceDebugStage } from '@/lib/debug-performance'
 import { hasWalletDb, loadTransactions, observeLegacyTransactionCommits } from '@/lib/indexed-db'
 import { isExternalActivityReceipt } from '@/core/activity/activity-notification'
 import { readActiveStorageV2Snapshot } from '@/core/keyring/application/active-storage-v2-snapshot'
@@ -276,7 +274,6 @@ import {
   computeEvmSigningPayloadFingerprint,
   createConfiguredEvmRpcClient,
   EvmRpcError,
-  EvmTransactionError,
   type EvmSigningPreparePayload,
   ChromeSessionEvmPendingTransferStore,
   type PeaEvmExecutionAccount,
@@ -303,6 +300,7 @@ import {
   type PortfolioScope
 } from '@/core/portfolio'
 import { mapEvmWalletRuntimeError } from './evm-wallet-runtime-error'
+import { getErrorCause } from '@/lib/errors'
 import {
   isNewWalletFamilyEnabled,
   resolveBitcoinFeatureRuntimePolicy,
@@ -709,7 +707,7 @@ observeLegacyTransactionCommits((accountKey, previous, current) => {
     }
     const prior = before.get(transaction.id)
     if (prior?.destinationTxHash === hash && prior.status !== 'failed') continue
-    void refreshLegacySwapReceipt(scope, binding, hash).catch(() => {})
+    void refreshLegacySwapReceipt(scope, binding, hash).catch(console.error)
   }
   void Promise.resolve()
     .then(() =>
@@ -786,11 +784,7 @@ const rheaSwapTransactionMonitor = rheaSwapService
           },
           markNeedsCatchUp: markWalletNeedsCatchUp,
           catchUp: catchUpAfterOnChainTx,
-          onCatchUpError: error => {
-            console.warn('[RHEA Swap Monitor] Zcash destination catch-up failed', {
-              errorName: error instanceof Error ? error.name : 'UnknownError'
-            })
-          }
+          onCatchUpError: console.error
         }),
       refreshPortfolio: async ({ scope, chainIds }) => {
         await balanceStore.invalidate({ network: DEFAULT_NETWORK, ...scope }, chainIds)
@@ -2309,8 +2303,6 @@ if (__EXTENSION_UPDATES_ENABLED__) {
   initializeExtensionUpdates()
 }
 
-const debugLogsEnabled = typeof __DEBUG_LOGS__ !== 'boolean' || __DEBUG_LOGS__
-let forwardedDiagnosticSequence = 0
 logger.configureDiagnostics(appendDiagnosticLog)
 configureLedgerSigningCoordinator(async scope => {
   if (networkRestartRequired || !(await credentialSession.hasUnlockSession()))
@@ -2381,7 +2373,7 @@ enqueueExtensionDisplayModeUpdate(initializeExtensionDisplayMode).catch(error =>
 
 // Network-bound services start only after the persisted global mode is resolved.
 const multichainStartupReady = runtimeNetworkReady.then(async () => {
-  void backgroundSwapTokenCatalog.prepareCacheStorage().catch(() => {})
+  void backgroundSwapTokenCatalog.prepareCacheStorage().catch(console.error)
   await prepareWalletStoreForUse()
   await accountContextTransition
     .runActiveOperation(() => credentialLifecycle.reconcileNativeWalletDeletions())
@@ -2395,37 +2387,18 @@ const multichainStartupReady = runtimeNetworkReady.then(async () => {
     })
   await scheduleMultichainRuntimeReload()
   if (DEFAULT_NETWORK === 'mainnet' && rheaSwapService) {
-    void prewarmBackgroundRheaSwapCatalog(getStartupSwapChainIds()).catch(error => {
-      console.warn(
-        '[RHEA Swap] Token catalog prewarm failed:',
-        error instanceof Error ? error.name : 'UnknownError'
-      )
-    })
+    void prewarmBackgroundRheaSwapCatalog(getStartupSwapChainIds()).catch(console.error)
   }
   if (DEFAULT_NETWORK === 'mainnet') {
-    void backgroundSwapTokenCatalog.refresh().catch(error => {
-      console.warn(
-        '[Intents assets] Startup token catalog prewarm failed:',
-        error instanceof Error ? error.name : 'UnknownError'
-      )
-    })
+    void backgroundSwapTokenCatalog.refresh().catch(console.error)
   }
 })
 
 function rheaSignedRecoveryJobs() {
   return [
-    {
-      name: 'EVM',
-      recover: () => rheaSwapEvmSignatureCoordinator?.recoverSigned() ?? Promise.resolve(0)
-    },
-    {
-      name: 'Solana',
-      recover: () => rheaSwapSolanaCoordinator?.recoverSigned() ?? Promise.resolve(0)
-    },
-    {
-      name: 'NEAR',
-      recover: () => rheaSwapNearCoordinator?.recoverSigned() ?? Promise.resolve(0)
-    }
+    () => rheaSwapEvmSignatureCoordinator?.recoverSigned() ?? Promise.resolve(0),
+    () => rheaSwapSolanaCoordinator?.recoverSigned() ?? Promise.resolve(0),
+    () => rheaSwapNearCoordinator?.recoverSigned() ?? Promise.resolve(0)
   ]
 }
 
@@ -2439,14 +2412,10 @@ const backgroundNetworkServicesReady = multichainStartupReady
       zcashTxMonitor.init(),
       solanaTransactionMonitor?.init(),
       nearTransactionMonitor?.init(),
-      rheaSwapTransactionMonitor?.init().catch(error => {
-        console.warn('[RHEA Swap Monitor] Startup poll failed:', error)
-      }) ?? Promise.resolve()
+      rheaSwapTransactionMonitor?.init().catch(console.error) ?? Promise.resolve()
     ])
     if (await recoverSignedRheaSwaps(rheaSignedRecoveryJobs())) {
-      await scheduleRheaSwapTransactionMonitorRetry().catch(error => {
-        console.warn('[RHEA Swap Monitor] Could not schedule signed recovery retry:', error)
-      })
+      await scheduleRheaSwapTransactionMonitorRetry().catch(console.error)
     }
     void refreshIntentsProtocolAssets().catch(error => {
       console.warn('[Intents assets] Protocol token catalog is unavailable', error)
@@ -2815,7 +2784,7 @@ chrome.alarms.onAlarm.addListener(alarm => {
     return
   }
   if (alarm.name === COMBINED_EVM_SWAP_ALARM) {
-    void multichainStartupReady.then(() => combinedEvmSwap.poll()).catch(() => {})
+    void multichainStartupReady.then(() => combinedEvmSwap.poll()).catch(console.error)
     return
   }
   if (alarm.name === ANALYTICS_OUTBOX_ALARM) {
@@ -2830,7 +2799,7 @@ chrome.alarms.onAlarm.addListener(alarm => {
     .then(() => {
       if (alarm.name === SWAP_CATALOG_REFRESH_ALARM) {
         if (DEFAULT_NETWORK === 'mainnet') {
-          void backgroundSwapTokenCatalog.refresh().catch(() => {})
+          void backgroundSwapTokenCatalog.refresh().catch(console.error)
           void refreshIntentsProtocolAssets().catch(() => {})
         } else {
           void chrome.alarms.clear(SWAP_CATALOG_REFRESH_ALARM)
@@ -2885,9 +2854,7 @@ chrome.alarms.onAlarm.addListener(alarm => {
         void recoverSignedRheaSwapsAndPoll(
           rheaSignedRecoveryJobs(),
           rheaSwapTransactionMonitor
-        ).catch(error => {
-          console.warn('[RHEA Swap Monitor] Poll failed:', error)
-        })
+        ).catch(console.error)
       }
       if (alarm.name === CONFIDENTIAL_FUNDING_MONITOR_ALARM) {
         confidentialFundingCoordinator?.resumeAll().catch(error => {
@@ -3297,13 +3264,7 @@ const handleRuntimeMessage: Parameters<typeof chrome.runtime.onMessage.addListen
       .then(
         result => sendResponse({ result }),
         error => {
-          if (runtimeMessage.type === 'START_COMBINED_EVM_SWAP') {
-            const reason =
-              error instanceof CombinedEvmSwapReviewError
-                ? error.reason
-                : mapEvmWalletRuntimeError(error).code
-            logger.warn(`[Swap] ${runtimeMessage.type} failed (${reason})`)
-          }
+          console.error(error)
           sendResponse({ error: 'Swap review is unavailable. Review the Swap again.' })
         }
       )
@@ -3412,9 +3373,12 @@ const handleRuntimeMessage: Parameters<typeof chrome.runtime.onMessage.addListen
       return true
     })()
       .then(result => sendResponse({ result }))
-      .catch(error =>
-        sendResponse({ error: error instanceof Error ? error.message : 'Swap continuation failed' })
-      )
+      .catch(error => {
+        console.error(error)
+        sendResponse({
+          error: error instanceof Error ? error.message : 'Swap continuation failed'
+        })
+      })
     return true
   }
   if (
@@ -3735,89 +3699,14 @@ const handleRuntimeMessage: Parameters<typeof chrome.runtime.onMessage.addListen
     return true
   }
 
-  if (message.type === 'WORKER_LOG') {
-    void appendDiagnosticLog(
-      {
-        source: 'worker',
-        level:
-          message.level === 'error'
-            ? 'error'
-            : message.level === 'warn'
-              ? 'warn'
-              : message.level === 'info'
-                ? 'info'
-                : 'debug',
-        message: String(message.message),
-        timestamp: Date.now(),
-        sequence: forwardedDiagnosticSequence++
-      },
-      { walletId: message.walletId }
-    ).catch(() => {})
-    if (!debugLogsEnabled) return false
-    if (message.walletId || message.level === 'error' || message.level === 'warn') {
-      const rawLevel = message.level as string
-      const fallbackPrefix = `[Worker ${rawLevel.toUpperCase()}]`
-      const prefix = message.walletId ? logger.getPrefix(message.walletId) : fallbackPrefix
-      const workerMessage = sanitizeDiagnosticMessage(
-        String(message.message).replace(/^\[Worker\]\s*/, '')
-      )
-      const consoleMethod = console[message.level as 'log'] || console.log
-      const rpcUrl = developmentConsoleErrors && message.level === 'error' ? message.rpcUrl : null
-      const consoleMessage =
-        typeof rpcUrl === 'string'
-          ? workerMessage.replace(
-              'Lightwalletd RPC failed url=[URL] rpc=',
-              () => `Lightwalletd RPC failed url=${rpcUrl} rpc=`
-            )
-          : workerMessage
-      consoleMethod(prefix, consoleMessage)
-    }
-    return false
-  }
-
-  if (message.type === 'FORWARD_WALLET_LOG') {
-    const { level, walletId, message: logMessage } = message.payload
-    void appendDiagnosticLog(
-      {
-        source: 'offscreen',
-        level: level === 'error' ? 'error' : level === 'warn' ? 'warn' : 'debug',
-        message: logMessage,
-        timestamp: Date.now(),
-        sequence: forwardedDiagnosticSequence++
-      },
-      { walletId }
-    ).catch(() => {})
-    if (!debugLogsEnabled) return false
-    const prefix = logger.getPrefix(walletId)
-    const consoleMethod = console[level as 'log'] || console.log
-    consoleMethod(prefix, sanitizeDiagnosticMessage(logMessage))
-    return false
-  }
-
-  if (message.type === 'APPEND_DIAGNOSTIC_LOG') {
-    const entry = parseDiagnosticLogDraft(message.entry)
-    if (!entry) {
-      sendResponse({ success: false, error: 'Invalid diagnostic log entry' })
-      return true
-    }
-    const source =
-      getOwnExtensionSenderContext(sender, chrome.runtime.id) === 'offscreen-document'
-        ? 'offscreen'
-        : 'popup'
-    appendDiagnosticLog({ ...entry, source }).then(
-      () => sendResponse({ success: true }),
-      () => sendResponse({ success: false, error: 'Diagnostic logging is unavailable' })
+  if (
+    handleDiagnosticLogMessage(
+      message,
+      sendResponse,
+      () => getOwnExtensionSenderContext(sender, chrome.runtime.id) === 'offscreen-document'
     )
+  )
     return true
-  }
-
-  if (message.type === 'EXPORT_DIAGNOSTIC_LOGS') {
-    exportDiagnosticLogs().then(
-      exported => sendResponse({ success: true, ...exported }),
-      () => sendResponse({ success: false, error: 'Diagnostic export is unavailable' })
-    )
-    return true
-  }
 
   if (message.type === 'ANALYTICS_EVENT' || message.type === 'ANALYTICS_PAGE_VIEW') {
     handleAnalyticsMessage(message)
@@ -4497,11 +4386,12 @@ const handleRuntimeMessage: Parameters<typeof chrome.runtime.onMessage.addListen
     message.type === 'CANCEL_RHEA_SWAP_NEAR' ||
     message.type === 'RECORD_RHEA_SWAP_SUBMISSION' ||
     message.type === 'REPORT_RHEA_SWAP_SUBMISSION' ||
-    message.type === 'GET_RHEA_SWAP_ORDER_STATUS' ||
     message.type === 'DISCARD_RHEA_SWAP'
   ) {
     if (!rheaSwapService || !rheaSwapEvmSignatureCoordinator) {
-      sendResponse({ error: 'RHEA Swap is unavailable in this build or network' })
+      const error = 'RHEA Swap is unavailable in this build or network'
+      console.error(error)
+      sendResponse({ error })
       return true
     }
     const solanaCoordinator = rheaSwapSolanaCoordinator
@@ -4512,7 +4402,9 @@ const handleRuntimeMessage: Parameters<typeof chrome.runtime.onMessage.addListen
         message.type === 'CANCEL_RHEA_SWAP_SOLANA') &&
       !solanaCoordinator
     ) {
-      sendResponse({ error: 'RHEA Swap Solana execution is unavailable in this build' })
+      const error = 'RHEA Swap Solana execution is unavailable in this build'
+      console.error(error)
+      sendResponse({ error })
       return true
     }
     if (
@@ -4521,7 +4413,9 @@ const handleRuntimeMessage: Parameters<typeof chrome.runtime.onMessage.addListen
         message.type === 'CANCEL_RHEA_SWAP_NEAR') &&
       !nearCoordinator
     ) {
-      sendResponse({ error: 'RHEA Swap NEAR execution is unavailable in this build' })
+      const error = 'RHEA Swap NEAR execution is unavailable in this build'
+      console.error(error)
+      sendResponse({ error })
       return true
     }
     const runScopedSwap = <T>(
@@ -4620,7 +4514,7 @@ const handleRuntimeMessage: Parameters<typeof chrome.runtime.onMessage.addListen
                 rheaSwapService.prepare(message.quoteHandle as string)
               )
             : message.type === 'GET_RHEA_SWAP_EVM_PLAN'
-              ? (() => {
+              ? (async () => {
                   const quoteHandle = message.quoteHandle as string
                   const binding = message.binding
                     ? parseRheaSwapTransactionBinding(message.binding)
@@ -4767,18 +4661,14 @@ const handleRuntimeMessage: Parameters<typeof chrome.runtime.onMessage.addListen
                                       ? rheaSwapService.reportSubmission(
                                           message.quoteHandle as string
                                         )
-                                      : message.type === 'GET_RHEA_SWAP_ORDER_STATUS'
-                                        ? rheaSwapService.getOrderStatus(
-                                            message.quoteHandle as string
-                                          )
-                                        : message.type === 'SELECT_RHEA_SWAP_ROUTE'
-                                          ? runScopedSwap(message.quoteHandle as string, () =>
-                                              rheaSwapService.selectRoute(
-                                                message.quoteHandle as string,
-                                                message.routeIndex as number
-                                              )
+                                      : message.type === 'SELECT_RHEA_SWAP_ROUTE'
+                                        ? runScopedSwap(message.quoteHandle as string, () =>
+                                            rheaSwapService.selectRoute(
+                                              message.quoteHandle as string,
+                                              message.routeIndex as number
                                             )
-                                          : rheaSwapService.discard(message.quoteHandle as string)
+                                          )
+                                        : rheaSwapService.discard(message.quoteHandle as string)
     void operation
       .then(result => {
         sendResponse(
@@ -4792,11 +4682,7 @@ const handleRuntimeMessage: Parameters<typeof chrome.runtime.onMessage.addListen
       })
       .catch(error => {
         const safeMessage = getSafeRheaSwapRuntimeErrorMessage(error)
-        console.error('[RHEA Swap] Request failed', {
-          operation: message.type,
-          errorName: error instanceof Error ? error.name : 'UnknownError',
-          errorMessage: safeMessage
-        })
+        console.error(getErrorCause(error))
         sendResponse({ error: safeMessage })
       })
     return true
@@ -5048,23 +4934,21 @@ const handleRuntimeMessage: Parameters<typeof chrome.runtime.onMessage.addListen
         sendResponse({ result })
       })
       .catch(error => {
-        logger.warn(
-          `[EVM Transfer] ${message.type} failed (${error instanceof Error ? error.name : 'UnknownError'})`
-        )
-        console.error('[EVM Transfer] Request failed', {
-          operation: message.type,
-          errorName: error instanceof Error ? error.name : 'UnknownError',
-          errorMessage: error instanceof Error ? error.message : 'EVM transfer request failed',
-          ...(error instanceof EvmRpcError
-            ? { rpcErrorCode: error.code, rpcCode: error.rpcCode, rpcMethod: error.rpcMethod }
-            : error instanceof EvmTransactionError && error.rpcFailure
-              ? {
-                  rpcErrorCode: error.code,
-                  rpcCode: error.rpcFailure.code,
-                  rpcMethod: error.rpcFailure.method
-                }
+        if (message.rheaSwapBinding || message.nearIntentsBinding) {
+          console.error(getErrorCause(error))
+        } else {
+          logger.warn(
+            `[EVM Transfer] ${message.type} failed (${error instanceof Error ? error.name : 'UnknownError'})`
+          )
+          console.error('[EVM Transfer] Request failed', {
+            operation: message.type,
+            errorName: error instanceof Error ? error.name : 'UnknownError',
+            errorMessage: error instanceof Error ? error.message : 'EVM transfer request failed',
+            ...(error instanceof EvmRpcError
+              ? { rpcErrorCode: error.code, rpcCode: error.rpcCode, rpcMethod: error.rpcMethod }
               : {})
-        })
+          })
+        }
         sendResponse({ error: mapEvmWalletRuntimeError(error, message.type) })
       })
     return true
@@ -6627,18 +6511,21 @@ const handleRuntimeMessage: Parameters<typeof chrome.runtime.onMessage.addListen
 
   if (message.type === 'START_RHEA_SWAP_MONITOR') {
     if (!rheaSwapTransactionMonitor) {
-      sendResponse({ success: false, error: 'RHEA Swap monitor is unavailable' })
+      const error = 'RHEA Swap monitor is unavailable'
+      console.error(error)
+      sendResponse({ success: false, error })
       return true
     }
     rheaSwapTransactionMonitor
       .add(message.transaction)
       .then(() => sendResponse({ success: true }))
-      .catch(error =>
+      .catch(error => {
+        console.error(error)
         sendResponse({
           success: false,
           error: error instanceof Error ? error.message : 'Failed to start RHEA Swap monitor'
         })
-      )
+      })
     return true
   }
 

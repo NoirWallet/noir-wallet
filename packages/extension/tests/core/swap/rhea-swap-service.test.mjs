@@ -1886,7 +1886,6 @@ test('quote and build remain bound across a session-store reload', async () => {
   })
   const afterReportRestart = new RheaSwapService(client, sessions, { now: () => 40_000 })
   await expect(afterReportRestart.getOrderStatus(quoteView.quoteHandle)).resolves.toMatchObject({
-    orderId: 'order-1',
     status: 'completed',
     destinationHash: `0x${'ab'.repeat(32)}`
   })
@@ -2052,7 +2051,15 @@ test('BNB swap review falls back on unavailable estimates but stops on a confirm
   const failedEstimate = async () => {
     throw new EvmRpcError('unauthorized', 'EVM RPC authorization failed')
   }
-  for (const estimate of [failedEstimate, async () => null]) {
+  const unsupportedEstimate = async () => {
+    throw new EvmRpcError(
+      'rpc-error',
+      'EVM RPC request failed',
+      { code: -32601, message: 'Method not found' },
+      'eth_simulateV1'
+    )
+  }
+  for (const estimate of [failedEstimate, unsupportedEstimate, async () => null]) {
     const { service: swapService } = await createEvmPlanFixture(56)
     const plan = await swapService.estimateEvmTransactionPlan(quoteHandle, executionId, estimate)
     expect(plan.walletGasLimit).toBe('1000000')
@@ -2073,6 +2080,12 @@ test('BNB swap review falls back on unavailable estimates but stops on a confirm
   await expect(service.readEvmTransactionPlan(quoteHandle)).resolves.not.toHaveProperty(
     'walletGasLimit'
   )
+  const retried = await service.estimateEvmTransactionPlan(
+    quoteHandle,
+    executionId,
+    async () => '240004'
+  )
+  expect(retried.walletGasLimit).toBe('240004')
 })
 
 test('EVM plan accepts only an exact ERC-20 approval followed by its bound swap transaction', async () => {

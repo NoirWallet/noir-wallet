@@ -24,7 +24,8 @@ import type { AssetPriceReadModel } from '@/core/prices'
 import type { Network } from '@/types'
 import {
   getSavedSwapDestinationAssetId,
-  getSwapDestinationTokens
+  getSwapDestinationTokens,
+  resolveSwapApprovalTokenPair
 } from '@/popup/services/swap-token-selection'
 import { rheaSwapClient } from '@/popup/services/rhea-swap-client'
 import { useAssetPrices } from './useAssetPrices'
@@ -756,20 +757,20 @@ export function useSwapState(
       if (
         selectionEdited.current ||
         selectionRestored.current ||
-        activePreferenceScope.current !== preferenceScope ||
-        !selection.sourceAssetId ||
-        selection.sourceAssetId === selection.destinationAssetId
+        activePreferenceScope.current !== preferenceScope
       )
         return false
-      const source = sourceCatalog.find(token => token.assetId === selection.sourceAssetId)
-      const destination = destinationTokens.find(
-        token => token.assetId === selection.destinationAssetId
-      )
-      if (!source || !destination) return false
+      const pair = resolveSwapApprovalTokenPair({
+        sourceAssetId: selection.sourceAssetId,
+        destinationAssetId: selection.destinationAssetId,
+        sourceTokens: sourceCatalog,
+        destinationTokens
+      })
+      if (!pair) return false
       selectionRestored.current = true
-      setTokenIn(source)
-      setSelectedSourceAssetId(source.assetId)
-      setTokenOut(destination)
+      setTokenIn(pair.tokenIn)
+      setSelectedSourceAssetId(pair.tokenIn.assetId)
+      setTokenOut(pair.tokenOut)
       setAmountIn(selection.amountIn.replace(/[^0-9.]/g, ''))
       setAmountOut('')
       setRecipientAddressState(selection.recipientAddress)

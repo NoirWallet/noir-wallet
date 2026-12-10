@@ -9,7 +9,8 @@ import { useAddressBookStore } from '@/store/address-book-store'
 import type { TransactionStep } from '@/popup/hooks/useTransaction'
 import { getStandardTransactionResultCopy } from '@/lib/transaction-status-copy'
 import { TransactionNotice } from './TransactionNotice'
-import { ActivityTransactionBody, type ActivityTransactionView } from './ActivityTransactionBody'
+import { ActivityTransactionBody } from './ActivityTransactionBody'
+import type { ActivityTransactionView } from '@/popup/services/activity-transaction-model'
 
 export interface StandardTransactionResultProps {
   activityView?: ActivityTransactionView | null

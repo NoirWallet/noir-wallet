@@ -24,7 +24,7 @@ import { ResyncZcashContent } from '@/popup/components/account/AccountModals'
 import { resyncZcashWallet } from '@/popup/services/zcash-settings-client'
 import { useSpeedUp } from '@/popup/hooks/useSpeedUp'
 import { isTransactionStatusUpdatedMessage } from '@/types/transaction-messages'
-import { isZcashDestination } from '@/lib/cross-chain-transaction'
+import { waitsForSwapZcashDestination } from '@/popup/services/swap-status-model'
 import { pollingTransactionConfirmations } from '@/lib/zcash-node-rpc'
 import { getNetworkConfig } from '@/lib/runtime-network'
 import { WALLET_CONFIG } from '@/config/wallet'
@@ -52,7 +52,7 @@ import { getRheaSwapProgressStatus, getZcashRheaSwapProgress } from '@/core/serv
 import { selectActivityObservation } from '@/popup/services/activity-observation'
 import { mapZcashV1TransactionToActivityItem } from '@/infrastructure/activity/zcash-v1-activity-source'
 import { buildActivityPresentationCatalog } from '@/popup/services/activity-presentation-catalog'
-import { buildActivityTransactionView } from '../../components/transaction/ActivityTransactionBody'
+import { buildActivityTransactionView } from '@/popup/services/activity-transaction-model'
 import { useSettingsStore } from '@/store/settings-store'
 import { buildAccountKey } from '@/store/account-data-store'
 import { parseKeyDomainId } from '@/core/keyring/domain'
@@ -220,13 +220,12 @@ export function TransactionOutcome() {
   const nativeIntentsQuoteHandle = data?.type === 'swap' ? data.nativeIntentsQuoteHandle : undefined
   const waitsForZcashDestination =
     data?.type === 'swap' &&
-    !providerSettlesDestination &&
-    !nativeIntentsInternalDestination &&
-    swapStatus?.status === 'SUCCESS' &&
-    isZcashDestination({
-      destinationAsset: swapStatus.destinationAsset,
-      destinationChain: data.destinationChain
-    })
+    waitsForSwapZcashDestination(
+      swapStatus,
+      data.destinationChain,
+      nativeIntentsInternalDestination,
+      providerSettlesDestination
+    )
   const destinationZcashTxHash =
     waitsForZcashDestination && swapStatus?.swapDetails?.destinationChainTxHashes?.length
       ? swapStatus.swapDetails.destinationChainTxHashes[0].hash

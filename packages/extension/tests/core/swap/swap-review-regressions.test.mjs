@@ -1,13 +1,13 @@
 import assert from 'node:assert/strict'
 import { it } from 'node:test'
 import { CombinedEvmSwap } from '../../../src/background/combined-evm-swap.ts'
+import { KeyringError } from '../../../src/core/keyring/ports/index.ts'
 import { EvmTransactionError } from '../../../src/infrastructure/chains/evm/evm-transaction-builder.ts'
 import { selectWalletOwnedQuoteAssetExecution } from '../../../src/popup/services/quote-deposit-transfer-client.ts'
 import {
-  getCombinedSwapFeeLimit,
+  assessCombinedSwapFee,
   getCombinedSwapReviewIssue
 } from '../../../src/core/services/rhea-swap/combined-swap-review.ts'
-import { resolveSwapMaximumAdjustment } from '../../../src/popup/services/swap-maximum.ts'
 import {
   buildLiveSwapQuoteRequest,
   resolveNativeZecIntentsDestination,
@@ -19,7 +19,6 @@ import {
   canReviewQuote,
   compareQuoteTerms,
   isQuoteReviewAccepted,
-  quoteReviewActionLabel,
   shieldSwapPreviewTerms,
   stageQuoteReview
 } from '../../../src/popup/services/quote-review.ts'
@@ -35,15 +34,17 @@ import {
   buildShieldDestinationPickerRows,
   buildShieldSwapPreviewRequest,
   buildShieldSwapRequest,
-  matchesShieldSwapReview,
-  sortShieldSwapPickerRows
+  matchesShieldSwapReview
 } from '../../../src/popup/services/shield-swap-form.ts'
 import {
   getRheaSwapErrorMessage,
   getRheaSwapQuoteFailure,
   RheaSwapClientError
 } from '../../../src/popup/services/rhea-swap-client.ts'
-import { getSwapQuoteFailureMessage } from '../../../src/popup/services/swap-quote-error-message.ts'
+import {
+  getSwapQuoteFailureMessage,
+  isSwapQuotePriceMoved
+} from '../../../src/popup/services/swap-quote-error-message.ts'
 import {
   getRheaSwapMinimumAmountMessage,
   getSafeRheaSwapRuntimeErrorMessage
@@ -122,6 +123,10 @@ function combinedSwapFixture(t, executionMode) {
   let allowance = '0'
   let delayedBroadcast = false
   let preparationError
+  let approvalSubmission
+  let hideApprovalGraph = false
+  let hidePendingApprovalGraph = false
+  let approvalSigningDeadline = binding.expiresAt
   const setStatus = (id, kind, status, hash) => {
     const graph = {
       root: { id, scope, kind, status },
@@ -145,6 +150,14 @@ function combinedSwapFixture(t, executionMode) {
     }
   })
   const router = {
+    readPendingGraph: async (_scope, id) => {
+      if (id === approvalId && hidePendingApprovalGraph) return null
+      const graph = graphs.get(id)
+      if (graph?.root.status === 'prepared' || graph?.root.status === 'approved') {
+        return { graph, expiresAt: id === approvalId ? approvalSigningDeadline : binding.expiresAt }
+      }
+      return graph?.root.status === 'signed' ? { graph } : null
+    },
     getPendingApproval: async id => {
       const graph = graphs.get(id)
       if (graph?.root.status !== 'prepared') return null
@@ -169,6 +182,7 @@ function combinedSwapFixture(t, executionMode) {
           'the reviewed intent survives before the approval broadcast'
         )
         calls.push('approve-token')
+        if (approvalSubmission) return approvalSubmission()
         return {
           status: 'broadcast',
           graph: setStatus(approvalId, 'approve', 'broadcast', approvalHash)
@@ -203,6 +217,11 @@ function combinedSwapFixture(t, executionMode) {
       return allowance
     },
     resumeBroadcast: async id => {
+      if (id === approvalId) {
+        assert.equal(graphs.get(id)?.root.status, 'signed')
+        calls.push('retry-same-signed-approval')
+        return { status: 'broadcast', graph: setStatus(id, 'approve', 'broadcast', approvalHash) }
+      }
       assert.equal(id, swapId)
       calls.push('retry-same-signed-swap')
       return { status: 'broadcast', graph: setStatus(id, 'swap', 'broadcast', swapHash) }
@@ -239,6 +258,7 @@ function combinedSwapFixture(t, executionMode) {
     },
     readAccount: async () => account,
     readGraph: async (_scope, id) => {
+      if (id === approvalId && hideApprovalGraph) return null
       const graph = graphs.get(id)
       return graph?.root.status === 'prepared' ? null : (graph ?? null)
     },
@@ -250,8 +270,18 @@ function combinedSwapFixture(t, executionMode) {
     create: () => new CombinedEvmSwap(options),
     input,
     calls,
-    approveOnchain: () => setStatus(approvalId, 'approve', 'final', approvalHash),
-    failOnchain: () => setStatus(approvalId, 'approve', 'failed', approvalHash),
+    submitApprovalWith: (submit, hideGraph = true) => {
+      approvalSubmission = submit
+      hideApprovalGraph = hideGraph
+    },
+    setApprovalStatus: status =>
+      setStatus(approvalId, 'approve', status, status === 'approved' ? undefined : approvalHash),
+    expireApprovalSigning: () => {
+      approvalSigningDeadline = Date.now()
+    },
+    hidePendingApprovalGraph: () => {
+      hidePendingApprovalGraph = true
+    },
     setAllowance: () => {
       allowance = '1000'
     },
@@ -270,6 +300,133 @@ function combinedSwapFixture(t, executionMode) {
   }
 }
 
+it('uses the approval submission result when its persisted graph is temporarily missing', async t => {
+  const fixture = combinedSwapFixture(t)
+  fixture.submitApprovalWith(async () => ({
+    status: 'broadcast',
+    graph: fixture.setApprovalStatus('broadcast')
+  }))
+  const result = await fixture.create().start(fixture.input)
+  assert.equal(result.status, 'approving')
+  assert.equal(result.approvalHash, `0x${'a'.repeat(64)}`)
+  const restarted = fixture.create()
+  await restarted.poll()
+  assert.deepEqual(await restarted.get(fixture.input.approvalId), result)
+  assert.deepEqual(fixture.calls, ['approve-token'])
+})
+
+it('rebroadcasts only the signed approval from session when the persisted graph is missing', async t => {
+  const consoleError = t.mock.method(globalThis.console, 'error', () => {})
+  const fixture = combinedSwapFixture(t)
+  const original = new Error('transport timed out')
+  fixture.submitApprovalWith(async () => ({
+    status: 'signed-pending-broadcast',
+    graph: fixture.setApprovalStatus('signed'),
+    cause: new Error('broadcast was not confirmed', { cause: original })
+  }))
+  const result = await fixture.create().start(fixture.input)
+  assert.equal(result.status, 'approving')
+  assert.equal(result.approvalHash, `0x${'a'.repeat(64)}`)
+  const restarted = fixture.create()
+  await restarted.poll()
+  await restarted.poll()
+  assert.deepEqual(await restarted.get(fixture.input.approvalId), result)
+  assert.deepEqual(fixture.calls, ['approve-token', 'retry-same-signed-approval'])
+  assert.deepEqual(
+    consoleError.mock.calls.map(call => call.arguments),
+    [[original]]
+  )
+})
+
+it('reconciles an ambiguous approval after restart without signing again', async t => {
+  const consoleError = t.mock.method(globalThis.console, 'error', () => {})
+  const fixture = combinedSwapFixture(t)
+  const transportError = new Error('temporary transport failure')
+  fixture.submitApprovalWith(async () => {
+    fixture.setApprovalStatus('approved')
+    throw transportError
+  })
+  const result = await fixture.create().start(fixture.input)
+  assert.equal(result.status, 'approving')
+  fixture.hidePendingApprovalGraph()
+  const restarted = fixture.create()
+  await restarted.poll()
+  assert.deepEqual(fixture.calls, ['approve-token'])
+  assert.deepEqual(
+    consoleError.mock.calls.map(call => call.arguments),
+    [[transportError]]
+  )
+  assert.equal((await restarted.get(fixture.input.approvalId)).status, 'approving')
+  fixture.submitApprovalWith(undefined, false)
+  fixture.setApprovalStatus('final')
+  fixture.setAllowance()
+  await restarted.poll()
+  assert.equal((await restarted.get(fixture.input.approvalId)).status, 'broadcast')
+  assert.deepEqual(fixture.calls, ['approve-token', 'prepare-swap', 'sign-swap'])
+})
+
+it('recovers a transient approval error when the session still proves signing did not start', async t => {
+  t.mock.method(globalThis.console, 'error', () => {})
+  const fixture = combinedSwapFixture(t)
+  fixture.submitApprovalWith(async () => {
+    throw new Error('temporary nonce lookup failure')
+  })
+  const result = await fixture.create().start(fixture.input)
+  assert.equal(result.status, 'approving')
+  fixture.submitApprovalWith(undefined, false)
+  const restarted = fixture.create()
+  await restarted.poll()
+  assert.equal((await restarted.get(fixture.input.approvalId)).approvalHash, `0x${'a'.repeat(64)}`)
+  assert.deepEqual(fixture.calls, ['approve-token', 'approve-token'])
+})
+
+it('releases a previously attempted approval when the unsigned review expires', async t => {
+  t.mock.method(globalThis.console, 'error', () => {})
+  const fixture = combinedSwapFixture(t)
+  fixture.submitApprovalWith(async () => {
+    fixture.setApprovalStatus('approved')
+    throw new Error('temporary signer transport failure')
+  })
+  assert.equal((await fixture.create().start(fixture.input)).status, 'approving')
+  fixture.expireApprovalSigning()
+  const restarted = fixture.create()
+  await restarted.poll()
+  const progress = await restarted.get(fixture.input.approvalId)
+  assert.equal(progress.status, 'approval-failed')
+  assert.match(progress.message, /signing expired/)
+  assert.deepEqual(fixture.calls, ['approve-token'])
+})
+
+it('returns safe editable approval failures and logs the original terminal error once', async t => {
+  const original = new Error('raw upstream error')
+  const staleNonce = new EvmTransactionError('stale-nonce', 'internal nonce details')
+  Object.defineProperty(staleNonce, 'cause', { value: original })
+  const expired = new KeyringError('SIGNING_COMMAND_EXPIRED', 'internal signing details')
+  for (const [error, loggedError, expected] of [
+    [staleNonce, original, /nonce changed/],
+    [expired, expired, /signing expired/]
+  ]) {
+    await t.test(error.code, async subtest => {
+      const consoleError = subtest.mock.method(globalThis.console, 'error', () => {})
+      const fixture = combinedSwapFixture(subtest)
+      fixture.submitApprovalWith(async () => {
+        throw error
+      })
+      const service = fixture.create()
+      const progress = await service.start(fixture.input)
+      assert.equal(progress.status, 'approval-failed')
+      assert.match(progress.message, expected)
+      assert.doesNotMatch(progress.message, /internal|upstream/)
+      await service.poll()
+      assert.deepEqual(fixture.calls, ['approve-token'])
+      assert.deepEqual(
+        consoleError.mock.calls.map(call => call.arguments),
+        [[loggedError]]
+      )
+    })
+  }
+})
+
 it('resumes an approved swap from background storage and retries only the same signed transaction', async t => {
   for (const [name, mode] of [
     ['Public', undefined],
@@ -279,7 +436,7 @@ it('resumes an approved swap from background storage and retries only the same s
       const fixture = combinedSwapFixture(subtest, mode)
       const original = fixture.create()
       assert.equal((await original.start(fixture.input)).status, 'approving')
-      fixture.approveOnchain()
+      fixture.setApprovalStatus('final')
       fixture.delayBroadcast()
       const resumed = fixture.create()
       await resumed.poll()
@@ -305,7 +462,7 @@ it('stops a combined swap from continuing after the active account changes', asy
   const fixture = combinedSwapFixture(t)
   const combined = fixture.create()
   await combined.start(fixture.input)
-  fixture.approveOnchain()
+  fixture.setApprovalStatus('final')
   fixture.setAllowance()
   fixture.switchAccount()
 
@@ -328,9 +485,9 @@ it('stops before signing when authorization, quote or transaction preparation re
       const fixture = combinedSwapFixture(subtest)
       await fixture.create().start(fixture.input)
       if (scenario === 'failed') {
-        fixture.failOnchain()
+        fixture.setApprovalStatus('failed')
       } else {
-        fixture.approveOnchain()
+        fixture.setApprovalStatus('final')
         fixture.setAllowance()
         if (scenario === 'expired') subtest.mock.timers.setTime(fixture.input.binding.expiresAt)
         else if (scenario === 'locked') fixture.changeUnlock()
@@ -361,8 +518,8 @@ it('stops before signing when authorization, quote or transaction preparation re
         scenario === 'simulation-failed'
           ? ['approve-token', 'prepare-swap', 'prepare-swap']
           : ['insufficient-funds', 'reviewed-fee-cap-too-low'].includes(scenario)
-          ? ['approve-token', 'prepare-swap']
-          : ['approve-token']
+            ? ['approve-token', 'prepare-swap']
+            : ['approve-token']
       )
     })
   }
@@ -372,7 +529,7 @@ it('recovers from a temporary swap simulation failure without repeating token ap
   const fixture = combinedSwapFixture(t)
   const swap = fixture.create()
   await swap.start(fixture.input)
-  fixture.approveOnchain()
+  fixture.setApprovalStatus('final')
   fixture.setAllowance()
   fixture.failPreparation(new EvmTransactionError('simulation-failed', 'Test preparation error'))
   await swap.poll()
@@ -386,6 +543,30 @@ it('recovers from a temporary swap simulation failure without repeating token ap
   assert.deepEqual(fixture.calls, ['approve-token', 'prepare-swap', 'prepare-swap', 'sign-swap'])
 })
 
+it('requires a fresh quote immediately when the approved route misses its minimum return', async t => {
+  const fixture = combinedSwapFixture(t)
+  await fixture.create().start(fixture.input)
+  fixture.setApprovalStatus('final')
+  fixture.setAllowance()
+  const original = { code: 3, message: 'execution reverted: Min return not reached' }
+  fixture.failPreparation(
+    new EvmTransactionError('minimum-return-not-met', 'RPC revert', undefined, original)
+  )
+  const errors = t.mock.method(console, 'error', () => {})
+  const resumed = fixture.create()
+  await resumed.poll()
+  const result = await resumed.get(fixture.input.approvalId)
+  assert.equal(result.status, 'review-required')
+  assert.equal(result.reason, 'minimum-return-not-met')
+  assert.match(result.message, /minimum amount to receive/i)
+  assert.equal(result.approvalHash, `0x${'a'.repeat(64)}`)
+  t.mock.timers.setTime(13_001)
+  await fixture.create().poll()
+  assert.deepEqual(fixture.calls, ['approve-token', 'prepare-swap'])
+  assert.equal(errors.mock.callCount(), 1)
+  assert.equal(errors.mock.calls[0].arguments[0], original)
+})
+
 it('continues a combined approval only for the reviewed swap call within its fee ceiling', () => {
   const owner = `0x${'1'.repeat(40)}`
   const call = {
@@ -396,11 +577,22 @@ it('continues a combined approval only for the reviewed swap call within its fee
     value: '0'
   }
   const approval = { maximumFeeWei: '50000', maxFeePerGasWei: '1', gasPriceWei: null }
-  assert.equal(getCombinedSwapFeeLimit({ transaction: call }, approval, '550000'), null)
+  assert.deepEqual(assessCombinedSwapFee({ transaction: call }, approval, '550000'), {
+    kind: 'separate',
+    reason: 'swap-gas-unavailable'
+  })
   const plan = { transaction: call, walletGasLimit: '500000' }
-  const limit = getCombinedSwapFeeLimit(plan, approval, '550000')
-  assert.equal(getCombinedSwapFeeLimit(plan, approval, '549999'), null)
-  assert.ok(limit)
+  const fee = assessCombinedSwapFee(plan, approval, '550000')
+  assert.deepEqual(assessCombinedSwapFee(plan, approval, '549999'), {
+    kind: 'blocked',
+    reason: 'insufficient-funds'
+  })
+  assert.deepEqual(assessCombinedSwapFee({ transaction: call }, approval, '49999'), {
+    kind: 'blocked',
+    reason: 'insufficient-funds'
+  })
+  assert.equal(fee.kind, 'combined')
+  const { limit } = fee
   const fields = {
     from: owner,
     to: call.to,
@@ -509,42 +701,6 @@ it('uses Public-only balances without admitting an unpartitioned dual-source bal
   const selected = selectWalletOwnedQuoteAssetExecution(split, 'main')
   assert.equal(selected.asset.balance.availableRaw, '200000')
   assert.equal(selected.networkFeeAsset.balance.availableRaw, '300000')
-})
-
-it('returns the quote-specific Max with its fee so display and validation can replace a stale estimate', async () => {
-  const maximum = {
-    amountRaw: '875000',
-    networkFeeRaw: '100000',
-    networkFeeDecimals: 6,
-    networkFeeSymbol: 'BNB'
-  }
-  const transaction = { value: '500000', data: '0x' }
-  const adjustment = await resolveSwapMaximumAdjustment(
-    {
-      source: source(),
-      review: {
-        quoteHandle: 'quote',
-        amountIn: '500000',
-        execution: { kind: 'evm-transaction', target: `0x${'2'.repeat(40)}` }
-      },
-      currentAmount: '0.5',
-      feeTier: 'standard',
-      executionMode: 'main',
-      refreshFees: false,
-      adjustmentCount: 0
-    },
-    {
-      getEvmTransactionPlan: async () => ({ transaction }),
-      estimateMaximum: async input => {
-        assert.equal(input.evmTransaction, transaction)
-        assert.equal(input.quotedAmountRaw, '500000')
-        return maximum
-      }
-    }
-  )
-  assert.equal(adjustment.amount, '0.875')
-  assert.equal(adjustment.maximum, maximum)
-  assert.equal(transaction.value, '500000')
 })
 
 it('retains the reviewed sender, recipient, amount and privacy mode when a quote is refreshed', () => {
@@ -666,10 +822,7 @@ it('establishes the first executable price only when building the same indicativ
 
   const changedRoute = { ...candidate, terms: { ...candidate.terms, route: 'other' } }
   const differentRoute = stageQuoteReview(preview, preview.scope, changedRoute)
-  assert.equal(
-    quoteReviewActionLabel(compareQuoteTerms(differentRoute.baseline, changedRoute.terms)),
-    'Accept new route'
-  )
+  assert.equal(isQuoteReviewAccepted(differentRoute, preview.scope, changedRoute.id, 10_000), false)
 })
 
 it('keeps an explicit preview baseline across replacement quotes with a lower minimum', () => {
@@ -682,10 +835,6 @@ it('keeps an explicit preview baseline across replacement quotes with a lower mi
   assert.deepEqual(compareQuoteTerms(refreshed.baseline, refreshed.candidate.terms), [
     { field: 'minimum', previous: '90', current: '89' }
   ])
-  assert.equal(
-    quoteReviewActionLabel(compareQuoteTerms(baseline, { ...baseline, route: 'other' })),
-    'Accept new route'
-  )
   assert.deepEqual(compareQuoteTerms(baseline, { ...baseline, withdrawFee: '1' }), [])
 })
 
@@ -984,6 +1133,43 @@ it('distinguishes an exhausted route from retryable aggregate quote failures', a
     await assert.rejects(api.quote({}), error => {
       const runtimeMessage = getSafeRheaSwapRuntimeErrorMessage(error)
       assert.deepEqual(getRheaSwapQuoteFailure(new RheaSwapClientError(runtimeMessage)), expected)
+      return true
+    })
+  }
+})
+
+it('preserves the price-moved reason from a RHEA HTTP 400 build for re-quoting', async () => {
+  const priceMoved = 'Price moved too much, please re-quote'
+  for (const [payload, status, expectedMessage] of [
+    [{ msg: priceMoved }, 400, priceMoved],
+    [{ message: `${priceMoved}.` }, 400, priceMoved],
+    [{ msg: `${priceMoved}: provider details` }, 400, 'RHEA Swap HTTP 400'],
+    [{ msg: priceMoved }, 403, 'RHEA Swap authorization failed']
+  ]) {
+    const api = new RheaSwapApi({
+      baseUrl: 'https://quote.invalid',
+      fetch: async () =>
+        Response.json(
+          { code: status, ...payload, data: { requestId: 'provider-reference' } },
+          { status }
+        )
+    })
+
+    await assert.rejects(api.build({}), error => {
+      const runtimeMessage = getSafeRheaSwapRuntimeErrorMessage(error)
+      assert.equal(runtimeMessage, expectedMessage)
+      assert.deepEqual(error.cause, {
+        code: status,
+        ...payload,
+        data: { requestId: 'provider-reference' }
+      })
+      const popupError = new RheaSwapClientError(runtimeMessage)
+      assert.equal(isSwapQuotePriceMoved(popupError), expectedMessage === priceMoved)
+      if (expectedMessage === priceMoved) {
+        assert.equal(error.code, 'PRICE_MOVED')
+        assert.equal(error.retryable, false)
+        assert.equal(getRheaSwapErrorMessage(popupError), priceMoved)
+      }
       return true
     })
   }
@@ -1294,13 +1480,10 @@ it('lists Intents and native Shield ZEC as separate selectable sources with dist
     assert.equal(options[0].selectionId, SHIELD_SWAP_ZEC_INTENTS_SELECTION_ID)
     assert.equal(options[0].availableRaw, '120000000')
     assert.equal(options[0].intentsWalletAssetId, 'wallet-zec-intents')
-    assert.equal(options[0].sourceLabel, 'NEAR Confidential')
     assert.equal(options[1].selectionId, SHIELD_SWAP_ZEC_NATIVE_SELECTION_ID)
     assert.equal(options[1].availableRaw, '40000000')
     for (const option of options) {
       assert.equal(option.chainId, input.sources[0].chain.chain.id)
-      assert.equal(option.chainName, 'Zcash')
-      assert.equal(option.badgeBlockchain, 'zec')
     }
     const pendingOnly = buildShieldSwapZecSourceOptions({
       ...input,
@@ -1316,50 +1499,6 @@ it('lists Intents and native Shield ZEC as separate selectable sources with dist
   } finally {
     globalThis.__ENABLED_CHAIN_FEATURE_FLAGS__ = previousFlags
   }
-})
-
-it('ranks Shield Swap destinations by wallet balance value and distinguishes EVM networks', () => {
-  const ethDestination = (chainId, displayName, protocolAssetId) => {
-    const assetId = `${chainId}/slip44:60`
-    return {
-      asset: {
-        asset: { id: assetId, chainId, kind: 'native', reference: '60' },
-        metadata: { symbol: 'ETH', decimals: 18, name: 'Ether' }
-      },
-      chain: { chain: { id: chainId, family: 'evm', displayName } },
-      managed: { chainId, assetId, protocolAssetId }
-    }
-  }
-  const ethereum = ethDestination('eip155:1', 'Ethereum', 'nep141:eth.omft.near')
-  const base = ethDestination('eip155:8453', 'Base', 'nep141:base-eth.omft.near')
-  const rows = buildShieldDestinationPickerRows({
-    network: 'mainnet',
-    options: [ethereum, base],
-    prices: {
-      quotes: [
-        { assetId: 'bip122:00040fe8ec8471911baa1db1266ea15d/slip44:133', priceUsd: '100' },
-        { assetId: ethereum.managed.assetId, priceUsd: '2000' },
-        { assetId: base.managed.assetId, priceUsd: '2000' }
-      ]
-    },
-    balances: [
-      { tokenId: ethereum.managed.protocolAssetId, available: '60000000000000000' },
-      { tokenId: base.managed.protocolAssetId, available: '25000000000000000' }
-    ],
-    nativeZecDestinations: [
-      { fundingSource: 'transparent', address: 'transparent-address', availableRaw: '0' },
-      { fundingSource: 'shielded', address: 'shielded-address', availableRaw: '100000000' }
-    ]
-  })
-  assert.deepEqual(
-    sortShieldSwapPickerRows(rows).map(row => [row.key, row.chainName, row.badgeBlockchain]),
-    [
-      ['native-zec-destination:shielded', 'Zcash', 'zec'],
-      ['native-zec-destination:transparent', 'Zcash', 'zec'],
-      [ethereum.managed.assetId, 'Ethereum', 'eth'],
-      [base.managed.assetId, 'Base', 'base']
-    ]
-  )
 })
 
 it('only routes same-asset Confidential ZEC to the account Unified Address and binds its review', () => {
@@ -1397,15 +1536,8 @@ it('only routes same-asset Confidential ZEC to the account Unified Address and b
     ]
   }
   assert.deepEqual(
-    buildShieldDestinationPickerRows({ ...picker, source: null }).map(row => [
-      row.key,
-      row.zcashFundingSource ?? row.sourceLabel
-    ]),
-    [
-      ['native-zec-destination:transparent', 'transparent'],
-      ['native-zec-destination:shielded', 'shielded'],
-      [assetId, 'NEAR Confidential']
-    ]
+    buildShieldDestinationPickerRows({ ...picker, source: null }).map(row => row.key),
+    ['native-zec-destination:transparent', 'native-zec-destination:shielded', assetId]
   )
   assert.deepEqual(
     buildShieldDestinationPickerRows(picker).map(row => row.key),

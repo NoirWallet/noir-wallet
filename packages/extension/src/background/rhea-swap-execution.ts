@@ -141,7 +141,7 @@ export async function completeRheaSwapExecution(
   result: RheaSwapSignedOrderResult
 ): Promise<RheaSwapSignedOrderResult> {
   await options.scheduleMonitoring()
-  await options.service.reportSubmission(quoteHandle).catch(() => {})
+  await options.service.reportSubmission(quoteHandle).catch(console.error)
   await options.pending.delete(quoteHandle)
   return Object.freeze(result)
 }
@@ -160,5 +160,8 @@ export async function recoverRheaSwapExecutions<
   const results = await Promise.allSettled(
     pending.map(value => confirm(value.quoteHandle, value.payloadFingerprint))
   )
+  for (const result of results) {
+    if (result.status === 'rejected') console.error(result.reason)
+  }
   return results.filter(result => result.status === 'fulfilled').length
 }

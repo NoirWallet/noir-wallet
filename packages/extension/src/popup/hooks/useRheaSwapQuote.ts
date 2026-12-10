@@ -1,8 +1,8 @@
 import { useEffect, useRef, type RefObject } from 'react'
 import type { RheaSwapQuoteView, RheaSwapReviewView } from '@/core/services/rhea-swap'
 import { isRheaSwapQuoteFresh } from '@/core/services/rhea-swap/rhea-swap-quote-validity'
-import { logger } from '@/lib/logger'
 import { formatBaseUnitDecimalAmount } from '@/lib/number-format'
+import { isCurrentRheaSwapQuote } from '@/popup/services/quote-review'
 import {
   getRheaSwapQuoteFailure,
   retrySwapRead,
@@ -18,6 +18,7 @@ const QUOTE_DEBOUNCE_MS = 800
 
 interface RheaSwapQuoteOptions {
   viewStep: 'input' | 'review' | 'approval-pending'
+  recoveringApproval: boolean
   scopeKey: string
   request: ReturnType<typeof buildLiveSwapQuoteRequest>
   purpose: Parameters<typeof rheaSwapClient.quote>[1]
@@ -27,8 +28,6 @@ interface RheaSwapQuoteOptions {
   currentKey: string | null
   outputDecimals: number | undefined
   immediate: boolean
-  walletId: string | null
-  accountId: string | null
   sequence: RefObject<number>
   lastRequestedKey: RefObject<string | null>
   reviewRefreshTarget: RefObject<SwapQuoteRefreshTarget | null>
@@ -36,7 +35,6 @@ interface RheaSwapQuoteOptions {
   setQuote: (quote: RheaSwapQuoteView | null) => void
   setReview: (review: RheaSwapReviewView | null) => void
   setQuoteKey: (key: string | null) => void
-  setQuoteReceivedAt: (time: number | null) => void
   setAmountOut: (amount: string) => void
   setDepositAddress: (address: string) => void
   setQuoteError: (message: string | null) => void
@@ -47,6 +45,7 @@ interface RheaSwapQuoteOptions {
 
 export function useRheaSwapQuote({
   viewStep,
+  recoveringApproval,
   scopeKey,
   request,
   purpose,
@@ -56,8 +55,6 @@ export function useRheaSwapQuote({
   currentKey,
   outputDecimals,
   immediate,
-  walletId,
-  accountId,
   sequence,
   lastRequestedKey,
   reviewRefreshTarget,
@@ -65,7 +62,6 @@ export function useRheaSwapQuote({
   setQuote,
   setReview,
   setQuoteKey,
-  setQuoteReceivedAt,
   setAmountOut,
   setDepositAddress,
   setQuoteError,
@@ -76,18 +72,18 @@ export function useRheaSwapQuote({
   const effectKey = JSON.stringify([scopeKey, purpose, request?.key ?? null])
   const lastRefreshTick = useRef(refreshTick)
   // Receiving a quote updates display state; only a new intent or refresh starts a request.
-  const snapshot = useRef({ request, currentQuote, currentKey, immediate, walletId, accountId })
-  snapshot.current = { request, currentQuote, currentKey, immediate, walletId, accountId }
+  const snapshot = useRef({ request, currentQuote, currentKey, immediate })
+  snapshot.current = { request, currentQuote, currentKey, immediate }
 
   useEffect(() => {
     const refreshingReview = viewStep === 'review' && reviewRefreshTarget.current !== null
-    if (viewStep !== 'input' && !refreshingReview) {
+    if (recoveringApproval || (viewStep !== 'input' && !refreshingReview)) {
       setIsQuoting(false)
       return
     }
 
     const requestSequence = ++sequence.current
-    const { request, currentQuote, currentKey, immediate, walletId, accountId } = snapshot.current
+    const { request, currentQuote, currentKey, immediate } = snapshot.current
     const requestChanged = lastRequestedKey.current !== effectKey
     const refreshRequested = lastRefreshTick.current !== refreshTick
     lastRequestedKey.current = effectKey
@@ -95,7 +91,6 @@ export function useRheaSwapQuote({
 
     const clearOutput = () => {
       setQuoteKey(null)
-      setQuoteReceivedAt(null)
       setAmountOut('')
       setDepositAddress('')
     }
@@ -121,9 +116,7 @@ export function useRheaSwapQuote({
       (!requestChanged &&
         !refreshRequested &&
         !refreshingReview &&
-        currentKey === request.key &&
-        currentQuote &&
-        isRheaSwapQuoteFresh(currentQuote))
+        isCurrentRheaSwapQuote(currentQuote, currentKey, request.key))
     ) {
       setIsQuoting(false)
       return
@@ -144,13 +137,12 @@ export function useRheaSwapQuote({
         }
         setQuote(quote)
         setQuoteKey(request.key)
-        setQuoteReceivedAt(quote.receivedAt)
         setAmountOut(formatBaseUnitDecimalAmount(quote.estimatedOut, outputDecimals))
         setDepositAddress('')
       } catch (error) {
         if (!isCurrent()) return
         const failure = getRheaSwapQuoteFailure(error)
-        logger.warn('[Swap] Quote failed', walletId ?? undefined, accountId ?? undefined, error)
+        console.error(error)
         reviewRefreshTarget.current = null
         if (refreshingReview) {
           setTransferPreparationError(failure.message)
@@ -171,6 +163,7 @@ export function useRheaSwapQuote({
     }
   }, [
     viewStep,
+    recoveringApproval,
     refreshTick,
     effectKey,
     purpose,
@@ -183,7 +176,6 @@ export function useRheaSwapQuote({
     setQuote,
     setReview,
     setQuoteKey,
-    setQuoteReceivedAt,
     setAmountOut,
     setDepositAddress,
     setQuoteError,
@@ -210,11 +202,9 @@ export function useResumeRheaSwapReview({
 }): void {
   useEffect(() => {
     if (
-      !isSwapQuoteRefreshReady(target.current, request, quoteKey) ||
       isQuoting ||
       !quote ||
-      !request ||
-      quoteKey !== request.key ||
+      !isSwapQuoteRefreshReady(target.current, request, quoteKey) ||
       !isRheaSwapQuoteFresh(quote)
     ) {
       return

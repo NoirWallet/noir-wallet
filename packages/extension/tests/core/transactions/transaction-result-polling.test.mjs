@@ -125,7 +125,7 @@ test('applies Private execution only to an EVM source that has a Private account
 })
 
 test('binds Private execution confidentiality into the live quote identity', () => {
-  const publicRequest = buildLiveSwapQuoteRequest({
+  const input = {
     tokenIn: quoteToken,
     tokenOut: { ...quoteToken, assetId: 'nep141:btc.omft.near', rheaChainId: 'btc' },
     amountIn: '1',
@@ -133,19 +133,11 @@ test('binds Private execution confidentiality into the live quote identity', () 
     refundAddress: '0x1111111111111111111111111111111111111111',
     recipientAddress: 'bc1qrecipient',
     blocked: false
-  })
-  const privateRequest = buildLiveSwapQuoteRequest({
-    tokenIn: quoteToken,
-    tokenOut: { ...quoteToken, assetId: 'nep141:btc.omft.near', rheaChainId: 'btc' },
-    amountIn: '1',
-    slippage: 1,
-    refundAddress: '0x2222222222222222222222222222222222222222',
-    recipientAddress: 'bc1qrecipient',
-    confidentiality: 'basic',
-    blocked: false
-  })
+  }
+  const publicRequest = buildLiveSwapQuoteRequest(input)
+  const privateRequest = buildLiveSwapQuoteRequest({ ...input, confidentiality: 'basic' })
 
-  expect(publicRequest).not.toHaveProperty('confidentiality')
-  expect(privateRequest).toMatchObject({ confidentiality: 'basic' })
+  expect(publicRequest.request).not.toHaveProperty('confidentiality')
+  expect(privateRequest.request).toMatchObject({ confidentiality: 'basic' })
   expect(privateRequest?.key).not.toBe(publicRequest?.key)
 })

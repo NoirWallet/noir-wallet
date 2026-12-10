@@ -9,6 +9,7 @@ export const EVM_WALLET_RUNTIME_ERROR_CODES = Object.freeze([
   'asset-unavailable',
   'insufficient-funds',
   'simulation-failed',
+  'minimum-return-not-met',
   'network-unavailable',
   'nonce-recovery-required',
   'nonce-queue-unavailable',
@@ -39,6 +40,8 @@ const ERROR_MESSAGES: Readonly<Record<EvmWalletRuntimeErrorCode, string>> = Obje
   'asset-unavailable': 'The selected EVM asset is unavailable',
   'insufficient-funds': 'The EVM balance is insufficient',
   'simulation-failed': 'The EVM transaction failed simulation',
+  'minimum-return-not-met':
+    'The Swap no longer meets the minimum amount to receive. Get a new quote.',
   'network-unavailable': 'The EVM network is unavailable',
   'nonce-recovery-required': 'Resolve the current EVM nonce before sending another transaction',
   'nonce-queue-unavailable': 'Unable to verify the send queue. Try again.',

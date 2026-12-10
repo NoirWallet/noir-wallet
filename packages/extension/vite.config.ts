@@ -17,6 +17,7 @@ import {
 } from './src/config/multichain-feature-flags'
 import { findProhibitedRuntimeModules } from './scripts/lib/runtime-module-policy.mjs'
 import { collectLedgerDependencyNotices } from './scripts/lib/ledger-dependency-notices.mjs'
+import { productionConsoleDrop, stripProductionConsole } from './scripts/lib/build-console.mjs'
 import {
   resolveHistoryApiOrigin,
   shouldEnableAnalyticsReporting
@@ -116,10 +117,6 @@ const extensionDevServerPort = isExtensionDevServer
   ? await findExtensionDevServerPort()
   : preferredExtensionDevServerPort
 
-function stripDiagnosticCallbacks(code: string): string {
-  return code.replace(/\.catch\(\s*console\.(?:log|info|warn|error)\s*\)/g, '.catch(() => {})')
-}
-
 const WASM_WINDOW_ACCESSOR =
   /typeof window(?:\s*===\s*['"]undefined['"]|\s*>\s*['"]u['"])\s*\?\s*null\s*:\s*window/g
 const WASM_WINDOW_INSTANCE_CHECK = /instanceof Window/g
@@ -174,10 +171,9 @@ export default defineConfig({
     'import.meta.env.NOIR_NETWORK_MODE': JSON.stringify(networkMode),
     'import.meta.env.NOIR_ENABLED_CHAIN_FEATURE_FLAGS': JSON.stringify(enabledChainFeatureFlags)
   },
-  esbuild: {
-    drop: debugLogsEnabled ? [] : ['console', 'debugger']
-  },
+  esbuild: { drop: debugLogsEnabled ? [] : productionConsoleDrop },
   plugins: [
+    ...(!debugLogsEnabled ? [stripProductionConsole()] : []),
     react(),
     tailwindcss(),
     crx({ manifest }),
@@ -302,25 +298,6 @@ export default defineConfig({
       }
     },
     {
-      name: 'strip-production-diagnostic-callbacks',
-      enforce: 'post',
-      generateBundle(_options, bundle) {
-        if (debugLogsEnabled) return
-        for (const output of Object.values(bundle)) {
-          if (output.type === 'chunk') {
-            output.code = stripDiagnosticCallbacks(output.code)
-          } else if (output.fileName.endsWith('.js') && typeof output.source === 'string') {
-            output.source = stripDiagnosticCallbacks(output.source)
-          }
-        }
-      },
-      renderChunk(code) {
-        if (debugLogsEnabled) return null
-        const stripped = stripDiagnosticCallbacks(code)
-        return stripped === code ? null : { code: stripped, map: null }
-      }
-    },
-    {
       name: 'configure-headers',
       configureServer(server) {
         server.config.logger.info(
@@ -402,7 +379,10 @@ export default defineConfig({
   // Ensure worker files are not processed
   worker: {
     format: 'es',
-    plugins: () => [adaptWasmWindowGlobalsForWorker()]
+    plugins: () => [
+      adaptWasmWindowGlobalsForWorker(),
+      ...(!debugLogsEnabled ? [stripProductionConsole()] : [])
+    ]
   },
   server: {
     port: extensionDevServerPort,

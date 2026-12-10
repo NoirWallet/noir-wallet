@@ -7,7 +7,6 @@ import {
   fetchWithTimeout,
   jsonRequestInit
 } from '@/lib/fetch-utils'
-import { logDevelopmentError } from '@/lib/development-console'
 import type { EvmDAppReadMethod } from '@/core/dapp/eip1193'
 import { padEvmGasEstimate } from './evm-fee-tier'
 
@@ -34,9 +33,10 @@ export class EvmRpcError extends Error {
     code: EvmRpcErrorCode,
     message: string,
     rpcError?: Readonly<{ code: number; message: string }>,
-    rpcMethod?: string
+    rpcMethod?: string,
+    cause: unknown = rpcError
   ) {
-    super(message)
+    super(message, cause === undefined ? undefined : { cause })
     this.name = 'EvmRpcError'
     this.code = code
     this.rpcCode = rpcError?.code
@@ -48,8 +48,11 @@ export class EvmRpcError extends Error {
 export class EvmSequentialSimulationRevertedError extends Error {
   readonly name = 'EvmSequentialSimulationRevertedError'
 
-  constructor() {
-    super('The approval or Swap transaction reverted during simulation.')
+  constructor(cause?: unknown) {
+    super(
+      'The approval or Swap transaction reverted during simulation.',
+      isRecord(cause) ? { cause } : undefined
+    )
   }
 }
 
@@ -191,6 +194,7 @@ export interface EvmNonceQueueEndpointSelector {
 const DEFAULT_MAXIMUM_RESPONSE_BYTES = 1024 * 1024
 const MAXIMUM_TIMEOUT_MS = 60_000
 const MAXIMUM_RESPONSE_BYTES = 4 * 1024 * 1024
+const ETHEREUM_MAINNET_MAX_TRANSACTION_GAS = 1n << 24n
 const ARBITRUM_NODE_INTERFACE = '0x00000000000000000000000000000000000000c8'
 const ARBITRUM_GAS_ESTIMATE_ABI = parseAbi([
   'function gasEstimateL1Component(address to, bool contractCreation, bytes data) returns (uint64 gasEstimateForL1, uint256 baseFee, uint256 l1BaseFeeEstimate)'
@@ -295,52 +299,78 @@ function rpcCall(call: EvmDAppRpcCall): Readonly<Record<string, string>> {
   })
 }
 
-function readSuccessfulSimulation(
+function readSequentialSimulation(
   result: unknown,
-  rejectRevert: boolean
-): { block: bigint; gas: bigint } | null {
+  block: bigint
+):
+  | { kind: 'success'; block: bigint; gas: bigint }
+  | {
+      kind: 'approval-reverted' | 'swap-reverted'
+      block: bigint
+      error: EvmSequentialSimulationRevertedError
+    }
+  | null {
   if (!Array.isArray(result) || result.length !== 1 || !isRecord(result[0])) return null
   const { number, calls } = result[0]
   if (!Array.isArray(calls) || calls.length !== 2) return null
   const [preceding, transaction] = calls
-  if (
-    rejectRevert &&
-    isRecord(preceding) &&
-    isRecord(transaction) &&
-    (preceding.status === '0x0' ||
-      (preceding.status === '0x1' &&
-        (preceding.returnData === `0x${'0'.repeat(64)}` || transaction.status === '0x0')))
-  ) {
-    throw new EvmSequentialSimulationRevertedError()
+  if (!isRecord(preceding) || !isRecord(transaction)) return null
+  const simulatedBlock = parseQuantity(number, 'simulation block number')
+  if (simulatedBlock !== block && simulatedBlock !== block + 1n) return null
+  if (preceding.status === '0x0') {
+    return {
+      kind: 'approval-reverted',
+      block: simulatedBlock,
+      error: new EvmSequentialSimulationRevertedError(preceding.error)
+    }
   }
-  if (
-    !isRecord(preceding) ||
-    preceding.status !== '0x1' ||
-    preceding.returnData === `0x${'0'.repeat(64)}` ||
-    !isRecord(transaction) ||
-    transaction.status !== '0x1'
-  )
-    return null
-  const block = parseQuantity(number, 'simulation block number')
+  if (preceding.status !== '0x1') return null
+  if (preceding.returnData === `0x${'0'.repeat(64)}`) {
+    return {
+      kind: 'approval-reverted',
+      block: simulatedBlock,
+      error: new EvmSequentialSimulationRevertedError()
+    }
+  }
+  if (transaction.status === '0x0') {
+    return {
+      kind: 'swap-reverted',
+      block: simulatedBlock,
+      error: new EvmSequentialSimulationRevertedError(transaction.error)
+    }
+  }
+  if (transaction.status !== '0x1') return null
   const gas = parseQuantity(transaction.gasUsed, 'simulation gas used')
-  return block > 0n && gas > 0n && gas < 2n ** 64n ? { block, gas } : null
+  return gas > 0n && gas < 2n ** 64n ? { kind: 'success', block: simulatedBlock, gas } : null
 }
 
-function parseRpcError(value: unknown, method: string): EvmRpcError {
+function isRpcErrorObject(value: unknown): value is Readonly<{ code: number; message: string }> {
+  return (
+    isRecord(value) &&
+    hasExactKeys(value, ['code', 'message'], ['data']) &&
+    Number.isSafeInteger(value.code) &&
+    typeof value.message === 'string' &&
+    value.message.length > 0 &&
+    value.message.length <= 4_096
+  )
+}
+
+function parseRpcError(value: unknown, method: string): Error {
   if (
-    !isRecord(value) ||
-    !hasExactKeys(value, ['code', 'message'], ['data']) ||
-    !Number.isSafeInteger(value.code) ||
-    typeof value.message !== 'string' ||
-    value.message.length === 0 ||
-    value.message.length > 4_096
+    method === 'eth_simulateV1' &&
+    isRecord(value) &&
+    (value.code === 3 ||
+      (typeof value.message === 'string' && /^execution reverted\b/i.test(value.message)))
   ) {
+    return new EvmSequentialSimulationRevertedError(value)
+  }
+  if (!isRpcErrorObject(value)) {
     return new EvmRpcError('invalid-response', 'Invalid EVM RPC error response', undefined, method)
   }
   return new EvmRpcError(
     value.code === -32_005 || value.code === -32_016 ? 'rate-limited' : 'rpc-error',
     'EVM RPC request failed',
-    { code: value.code as number, message: value.message },
+    value,
     method
   )
 }
@@ -433,7 +463,9 @@ export function createEvmRpcClient(
       try {
         decoded = await response.json()
       } catch (error) {
-        logDevelopmentError(`[EVM RPC] ${method} returned invalid JSON`, error)
+        if (method !== 'eth_simulateV1') {
+          console.error(`[EVM RPC] ${method} returned invalid JSON`, error)
+        }
         throw new EvmRpcError('invalid-response', 'EVM RPC response is not valid JSON')
       }
       if (!isRecord(decoded) || decoded.jsonrpc !== '2.0' || decoded.id !== id) {
@@ -450,8 +482,12 @@ export function createEvmRpcClient(
       }
       return decoded.result
     } catch (error) {
-      if (error instanceof EvmRpcError) throw error
-      logDevelopmentError(`[EVM RPC] ${method} request failed`, error)
+      if (error instanceof EvmRpcError || error instanceof EvmSequentialSimulationRevertedError) {
+        throw error
+      }
+      if (method !== 'eth_simulateV1') {
+        console.error(`[EVM RPC] ${method} request failed`, error)
+      }
       if (externalSignal?.aborted || error instanceof FetchTimeoutError) {
         throw new EvmRpcError(
           externalSignal?.aborted ? 'cancelled' : 'timeout',
@@ -463,7 +499,13 @@ export function createEvmRpcClient(
       if (error instanceof FetchResponseTooLargeError) {
         throw new EvmRpcError('invalid-response', 'EVM RPC response exceeds the allowed size')
       }
-      throw new EvmRpcError('network-unavailable', 'EVM RPC request failed', undefined, method)
+      throw new EvmRpcError(
+        'network-unavailable',
+        'EVM RPC request failed',
+        undefined,
+        method,
+        error
+      )
     }
   }
 
@@ -602,8 +644,10 @@ export function createEvmRpcClient(
     ) => {
       const preceding = rpcCall(precedingCall)
       const swap = rpcCall(transaction)
-      const simulate = async (block: string, gas?: bigint) =>
-        readSuccessfulSimulation(
+      const block = parseQuantity(await request('eth_blockNumber', [], signal), 'block number')
+      const blockTag = toRpcQuantity(block)
+      const simulate = async (gas?: bigint) =>
+        readSequentialSimulation(
           await request(
             'eth_simulateV1',
             [
@@ -618,49 +662,69 @@ export function createEvmRpcClient(
                 ],
                 validation: false
               },
-              block
+              blockTag
             ],
             signal
           ),
-          gas === undefined
+          block
         )
-      const simulation = await simulate('latest').catch(error => {
-        if (
-          error instanceof EvmRpcError &&
-          error.code === 'rpc-error' &&
-          (error.rpcCode === 3 || /^execution reverted\b/i.test(error.rpcMessage ?? ''))
-        ) {
-          throw new EvmSequentialSimulationRevertedError()
-        }
-        throw error
-      })
+      const simulation = await simulate()
       if (!simulation) return null
-      const parent = toRpcQuantity(simulation.block - 1n)
-      const postingGas =
-        expectedChain.numeric === 42161n || expectedChain.numeric === 421614n
-          ? await (async () => {
-              const data = encodeFunctionData({
-                abi: ARBITRUM_GAS_ESTIMATE_ABI,
-                args: [swap.to as `0x${string}`, false, swap.data as `0x${string}`]
-              })
-              const result = await request(
-                'eth_call',
-                [{ from: swap.from, to: ARBITRUM_NODE_INTERFACE, data }, parent],
-                signal
-              )
-              const [gas] = decodeFunctionResult({
-                abi: ARBITRUM_GAS_ESTIMATE_ABI,
-                data: parseData(result as string, 'Arbitrum posting gas estimate') as `0x${string}`
-              })
-              return gas
-            })()
-          : 0n
-      const gasLimit = padEvmGasEstimate(simulation.gas + postingGas)
+      if (simulation.kind !== 'success') throw simulation.error
+      const arbitrum = expectedChain.numeric === 42161n || expectedChain.numeric === 421614n
+      const postingGas = arbitrum
+        ? await (async () => {
+            const data = encodeFunctionData({
+              abi: ARBITRUM_GAS_ESTIMATE_ABI,
+              args: [swap.to as `0x${string}`, false, swap.data as `0x${string}`]
+            })
+            const result = await request(
+              'eth_call',
+              [{ from: swap.from, to: ARBITRUM_NODE_INTERFACE, data }, blockTag],
+              signal
+            )
+            const [gas] = decodeFunctionResult({
+              abi: ARBITRUM_GAS_ESTIMATE_ABI,
+              data: parseData(result as string, 'Arbitrum posting gas estimate') as `0x${string}`
+            })
+            return gas
+          })()
+        : 0n
+      const paddedLimit = padEvmGasEstimate(simulation.gas + postingGas)
+      const ethereumMainnet = expectedChain.numeric === 1n
+      const bnbMainnet = expectedChain.numeric === 56n
+      const gasLimit =
+        ethereumMainnet && paddedLimit > ETHEREUM_MAINNET_MAX_TRANSACTION_GAS
+          ? ETHEREUM_MAINNET_MAX_TRANSACTION_GAS
+          : paddedLimit
       if (gasLimit >= 2n ** 64n) return null
-      const capped = await simulate(parent, gasLimit - postingGas)
-      return capped?.block === simulation.block && capped.gas <= gasLimit - postingGas
-        ? gasLimit.toString()
-        : null
+      const cap = gasLimit - postingGas
+      const capped = await simulate(cap)
+      if (capped?.block !== simulation.block) return null
+      if (capped.kind === 'success') return capped.gas <= cap ? gasLimit.toString() : null
+      if (bnbMainnet && capped.kind === 'approval-reverted') throw capped.error
+      if (capped.kind !== 'swap-reverted' || (!ethereumMainnet && !bnbMainnet && !arbitrum)) {
+        return null
+      }
+
+      const doubledCap = cap * 2n
+      const wideCap =
+        ethereumMainnet && doubledCap > ETHEREUM_MAINNET_MAX_TRANSACTION_GAS
+          ? ETHEREUM_MAINNET_MAX_TRANSACTION_GAS
+          : doubledCap
+      const wideGasLimit = wideCap + postingGas
+      if (wideCap > cap && wideGasLimit < 2n ** 64n) {
+        const wide = await simulate(wideCap).catch(error => {
+          if (bnbMainnet && error instanceof EvmRpcError) throw capped.error
+          throw error
+        })
+        if (wide?.block === simulation.block) {
+          if (wide.kind === 'success' && wide.gas <= wideCap) return wideGasLimit.toString()
+          if (bnbMainnet && wide.kind !== 'success') throw wide.error
+        }
+      }
+      if (bnbMainnet) throw capped.error
+      return null
     },
     getMaximumPriorityFeePerGas: async (signal?: AbortSignal) =>
       parseQuantity(

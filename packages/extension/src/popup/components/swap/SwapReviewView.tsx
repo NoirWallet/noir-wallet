@@ -349,7 +349,7 @@ export function SwapReviewView({
                   />
                 </DetailItem>
               )}
-              <DetailItem label={combinedNetworkFee ? 'Approval network fee' : 'Network fee'}>
+              <DetailItem label={approvalDetails ? 'Approval network fee' : 'Network fee'}>
                 {quoteRefreshing ? (
                   <span className="inline-block h-4 w-24 animate-pulse rounded bg-card" />
                 ) : sourceFeeControl ? (

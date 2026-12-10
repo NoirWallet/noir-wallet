@@ -1,4 +1,3 @@
-import { logDevelopmentError } from '@/lib/development-console'
 import { fetchWithTimeout, jsonRequestInit } from '@/lib/fetch-utils'
 
 const REQUEST_TIMEOUT_MS = 30_000
@@ -30,7 +29,7 @@ async function readJson(response: Response): Promise<unknown> {
   try {
     body = text ? JSON.parse(text) : null
   } catch (error) {
-    logDevelopmentError('[Confidential Funding] Invalid JSON response', error)
+    console.error('[Confidential Funding] Invalid JSON response', error)
     throw new ConfidentialFundingApiError(
       response.ok
         ? 'Confidential service returned invalid data'
@@ -85,7 +84,7 @@ export async function requestJson(
     return await readJson(response)
   } catch (error) {
     if (error instanceof ConfidentialFundingApiError) throw error
-    logDevelopmentError('[Confidential Funding] HTTP request error', error)
+    console.error('[Confidential Funding] HTTP request error', error)
     throw new ConfidentialFundingApiError(
       'Confidential service is temporarily unavailable',
       null,

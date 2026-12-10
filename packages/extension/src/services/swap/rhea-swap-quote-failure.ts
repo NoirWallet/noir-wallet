@@ -4,6 +4,8 @@ import {
 } from '@/core/services/rhea-swap/rhea-swap-error'
 
 const MAXIMUM_QUOTE_ERROR_BYTES = 64 * 1024
+const PRICE_MOVED_MESSAGE = 'Price moved too much, please re-quote'
+const PROVIDER_PRICE_MOVED = /^price moved too much,\s*please re-quote\.?$/i
 const PROVIDER_TIMEOUT = /\b(?:timed? out|timeout|deadline exceeded)\b/i
 const PROVIDER_NO_ROUTE =
   /\b(?:unsupported (?:source|destination) chain|route does not support this chain pair|no (?:supported |swap )?route(?: found)?|no liquidity)\.?$/i
@@ -72,6 +74,25 @@ export function classifyRheaQuoteFailure(
     failure === 'timeout' ? 'REQUEST_TIMEOUT' : 'ROUTE_NOT_FOUND',
     'quote',
     failure === 'timeout' ? 'quote_timeout' : 'no route',
-    failure === 'timeout'
+    failure === 'timeout',
+    payload
   )
+}
+
+export function classifyRheaBuildFailure(
+  payload: unknown,
+  status: number
+): RheaSwapHttpError | undefined {
+  if (
+    status !== 400 ||
+    !isRecord(payload) ||
+    typeof payload.code !== 'number' ||
+    payload.code === 0
+  ) {
+    return undefined
+  }
+  const message = payload.msg ?? payload.message
+  return typeof message === 'string' && PROVIDER_PRICE_MOVED.test(message.trim())
+    ? new RheaSwapHttpError('PRICE_MOVED', 'build', PRICE_MOVED_MESSAGE, false, payload)
+    : undefined
 }

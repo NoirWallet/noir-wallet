@@ -3,6 +3,8 @@ import type {
   ConfidentialFundingProgress
 } from '@/core/services/confidential-funding'
 import type { SwapStatus } from '@/core/services/intents-api'
+import { isRheaIntentsRoute } from '@/core/transactions/domain'
+import { isZcashDestination } from '@/lib/cross-chain-transaction'
 import type { TransactionResultCopy, TransactionResultStatus } from '@/lib/transaction-status-copy'
 import {
   getKnownEvmNetworkIdentities,
@@ -18,9 +20,109 @@ import {
 import { formatChainTransactionExplorerUrl } from '@/popup/services/chain-explorer'
 import { formatChainName, formatExplorerUrl, getChainFromAssetId } from '@/lib/format'
 import type { Network } from '@/types'
+import { isInternalSwapProvider } from './rhea-swap-client'
+import type { TransactionProgressStep } from './transaction-progress'
 
 export type ConfidentialFundingStatusView = ConfidentialFundingProgress &
   Readonly<{ phase: ConfidentialFundingPhase }>
+
+export function waitsForSwapZcashDestination(
+  status: SwapStatus | null | undefined,
+  destinationChain: string | undefined,
+  internalDestination: boolean,
+  providerSettlesDestination: boolean
+): boolean {
+  return (
+    !internalDestination &&
+    !providerSettlesDestination &&
+    status?.status === 'SUCCESS' &&
+    isZcashDestination({ destinationAsset: status.destinationAsset, destinationChain })
+  )
+}
+
+export function getSwapResultStatus(
+  beforeSubmission: 'submitting' | 'approval-failed' | 'retry' | 'review-required' | undefined,
+  copy: Pick<TransactionResultCopy, 'title' | 'resultStatus'>,
+  originTxHash?: string
+) {
+  switch (beforeSubmission) {
+    case 'approval-failed':
+      return { result: 'failed', label: 'Failed', tone: 'error' } as const
+    case 'submitting':
+      return { result: 'loading', label: 'Submitting', tone: 'neutral' } as const
+    case 'retry':
+      return { result: copy.resultStatus, label: 'Quote unavailable', tone: 'warning' } as const
+    case 'review-required':
+      return { result: copy.resultStatus, label: 'Review required', tone: 'warning' } as const
+  }
+  const result = copy.resultStatus
+  switch (result) {
+    case 'success':
+      return { result, label: 'Completed', tone: 'success' } as const
+    case 'failed':
+      return { result, label: copy.title, tone: 'error' } as const
+    case 'warning':
+      return { result, label: copy.title, tone: 'warning' } as const
+    default:
+      return { result, label: originTxHash ? 'Submitted' : 'Pending', tone: 'neutral' } as const
+  }
+}
+
+export function getSwapResultProgressSteps({
+  steps,
+  sourceNetwork,
+  destinationNetwork,
+  router,
+  signedOrder,
+  internalDestination,
+  submittingOrigin
+}: {
+  readonly steps: readonly TransactionProgressStep[]
+  readonly sourceNetwork?: string
+  readonly destinationNetwork?: string
+  readonly router?: string
+  readonly signedOrder?: boolean
+  readonly internalDestination: boolean
+  readonly submittingOrigin: boolean
+}): readonly TransactionProgressStep[] {
+  const intents = !!router && isRheaIntentsRoute(router)
+  const direct =
+    !!sourceNetwork &&
+    sourceNetwork === destinationNetwork &&
+    !!router &&
+    !intents &&
+    !signedOrder &&
+    !internalDestination
+  return steps
+    .filter(step => !direct || step.id === 'origin')
+    .map(step => {
+      switch (step.id) {
+        case 'origin':
+          return {
+            ...step,
+            label: signedOrder && !submittingOrigin ? 'Order submitted' : 'Origin transaction',
+            detail: signedOrder ? step.detail : (step.detail ?? sourceNetwork),
+            ...(submittingOrigin ? { state: 'active', statusLabel: 'Submitting' } : {})
+          }
+        case 'intents':
+          return {
+            ...step,
+            label:
+              router && isInternalSwapProvider(router)
+                ? 'Crosschain'
+                : intents
+                  ? 'Intents processing'
+                  : 'Cross-chain'
+          }
+        case 'destination':
+          return step.label === 'Destination transfer'
+            ? { ...step, label: 'Destination transaction', detail: destinationNetwork }
+            : step
+        default:
+          return step
+      }
+    })
+}
 
 function getNativeExplorerChainId(alias: string, network: Network): string | undefined {
   switch (alias) {

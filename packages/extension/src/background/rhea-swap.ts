@@ -383,8 +383,8 @@ export class ChromeRheaSwapQuoteStore implements RheaSwapQuoteSessionStore {
         if (record.submission && record.submission.reportStatus !== 'reported') {
           handles.push(record.quoteHandle)
         }
-      } catch {
-        console.warn('[RHEA Swap Monitor] Invalid persisted quote session', { key })
+      } catch (error) {
+        console.error(error)
       }
     }
     return handles
@@ -405,7 +405,8 @@ export class ChromeRheaSwapQuoteStore implements RheaSwapQuoteSessionStore {
       if (!key.startsWith(RECORD_PREFIX) || key === this.key(parsed.quoteHandle)) continue
       try {
         existing.push({ key, record: parseStoredRecord(value) })
-      } catch {
+      } catch (error) {
+        console.error(error)
         corruptKeys.push(key)
       }
     }

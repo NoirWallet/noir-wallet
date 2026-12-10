@@ -28,8 +28,13 @@ import {
 } from '@/lib/sync-abort'
 import { WALLET_CONFIG } from '@/config/wallet'
 import { TimeoutError } from '@/lib/async-utils'
-import { sanitizeDiagnosticMessage } from '@/lib/diagnostic-log'
-import { logDebugTiming, traceDebugStage } from '@/lib/debug-performance'
+import {
+  logDebugTiming,
+  offscreenError,
+  offscreenLog,
+  offscreenWarn,
+  traceDebugStage
+} from '@/lib/logger'
 import { forwardZcashVotingProgress } from './zcash-voting-progress'
 import type { Network } from '@/types'
 import {
@@ -174,8 +179,6 @@ const credentialSessionHost = new CredentialSessionHost({
   multichain: new MultichainWorkerSessionPort(multichainWorkerHost),
   zcash: zcashCredentialSessionPort
 })
-const debugLogsEnabled = typeof __DEBUG_LOGS__ !== 'boolean' || __DEBUG_LOGS__
-let offscreenDiagnosticSequence = 0
 const SERVICE_WORKER_PATH = 'service-worker-loader.js'
 
 /**
@@ -838,55 +841,6 @@ function getMessageWalletId(message: any): string | undefined {
   return message?.payload?.walletId
 }
 
-function offscreenLog(message: string, walletId?: string): void {
-  if (!debugLogsEnabled) return
-  forwardOffscreenLog('log', message, walletId)
-}
-
-function offscreenWarn(message: string, walletId?: string): void {
-  forwardOffscreenLog('warn', message, walletId)
-}
-
-function offscreenError(message: string, error: unknown, walletId?: string): void {
-  const detail = error instanceof Error ? error.message : String(error)
-  forwardOffscreenLog('error', `${message}: ${detail}`, walletId)
-}
-
-function forwardOffscreenLog(
-  level: 'log' | 'warn' | 'error',
-  message: string,
-  walletId?: string
-): void {
-  const safeMessage = sanitizeDiagnosticMessage(message)
-  const formattedMessage = `Offscreen: ${safeMessage}`
-
-  if (!walletId) {
-    void chrome.runtime
-      .sendMessage({
-        type: 'APPEND_DIAGNOSTIC_LOG',
-        entry: {
-          source: 'offscreen',
-          level: level === 'log' ? 'debug' : level,
-          message: formattedMessage,
-          timestamp: Date.now(),
-          sequence: offscreenDiagnosticSequence++
-        }
-      })
-      .catch(() => {})
-    if (debugLogsEnabled) console[level]('[Offscreen]', safeMessage)
-    return
-  }
-
-  chrome.runtime
-    .sendMessage({
-      type: 'FORWARD_WALLET_LOG',
-      payload: { level, walletId, message: formattedMessage }
-    })
-    .catch(() => {
-      console[level](`[${walletId.slice(0, 6)}]`, formattedMessage)
-    })
-}
-
 async function ensureWalletInitialized(walletId?: string): Promise<void> {
   if (!walletId) return
 
@@ -937,7 +891,6 @@ async function ensureWalletInitialized(walletId?: string): Promise<void> {
 zcashWorkerClient.onWorkerEvent = event => {
   if (forwardZcashVotingProgress(event)) return
   if (
-    !debugLogsEnabled ||
     typeof event !== 'object' ||
     event === null ||
     !('type' in event) ||
@@ -949,14 +902,12 @@ zcashWorkerClient.onWorkerEvent = event => {
   }
 
   const walletId = 'walletId' in event ? event.walletId : undefined
-  const rpcUrl = 'rpcUrl' in event ? event.rpcUrl : undefined
   chrome.runtime
     .sendMessage({
       type: 'WORKER_LOG',
       level: event.level,
       message: event.message,
-      walletId,
-      ...(rpcUrl ? { rpcUrl } : {})
+      walletId
     })
     .catch(() => {})
 }

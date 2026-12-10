@@ -6,8 +6,7 @@ import {
   findSwapTokenForDisplaySeed,
   getSwapCatalogDisplaySeeds,
   loadTokenCatalogByChain,
-  mergeTokenCatalogs,
-  pickProvisionalSwapSource
+  mergeTokenCatalogs
 } from '../../../src/popup/services/swap-catalog-loading.ts'
 
 const zcashChain = {
@@ -285,7 +284,6 @@ test('excludes deprecated routes from cached and live Swap catalogs', async () =
   }
   const cached = mergeTokenCatalogs([current, legacy])
   expect(cached).toEqual([current])
-  expect(pickProvisionalSwapSource(cached, legacy.assetId)).toEqual(current)
 
   const published = []
   const loaded = await loadTokenCatalogByChain(

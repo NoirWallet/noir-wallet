@@ -9,6 +9,9 @@ import {
 
 const ADDRESS = '0x1111111111111111111111111111111111111111'
 const USDC = '0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48'
+const ETHEREUM_RPC = { chainId: 'eip155:1', rpcUrl: 'https://ethereum.example' }
+const APPROVAL_CALL = { from: ADDRESS, to: USDC, data: '0x095ea7b3', valueRaw: '0' }
+const SWAP_CALL = { from: ADDRESS, to: ADDRESS, data: '0x1234', valueRaw: '0' }
 
 function rpcResponse(request, body, init = {}) {
   return new Response(JSON.stringify({ jsonrpc: '2.0', id: request.id, ...body }), {
@@ -33,6 +36,22 @@ function scriptedFetch(handlers, requests = []) {
   }
 }
 
+function simulationResponse({
+  number = '0x2a',
+  approvalReturnData = '0x',
+  swap = { status: '0x1', gasUsed: '0x186a1' }
+} = {}) {
+  return { result: [{ number, calls: [{ status: '0x1', returnData: approvalReturnData }, swap] }] }
+}
+
+function sequentialSimulationClient(responses, config = ETHEREUM_RPC) {
+  const { fetch, requests } = scriptedFetch(
+    [{ result: '0x29' }, ...responses].map(body => request => rpcResponse(request, body))
+  )
+  const client = createEvmRpcClient(config, fetch)
+  return { requests, estimate: () => client.estimateGasAfterCall(APPROVAL_CALL, SWAP_CALL) }
+}
+
 function expectRpcError(error, code) {
   expect(error).toBeInstanceOf(EvmRpcError)
   expect(error.code).toBe(code)
@@ -49,66 +68,133 @@ async function captureError(promise) {
 
 test.describe('EVM RPC client', () => {
   test('validates the padded swap gas on the same state after simulating approval', async () => {
-    const approve = { from: ADDRESS, to: USDC, data: '0x095ea7b3', valueRaw: '0' }
-    const swap = { from: ADDRESS, to: ADDRESS, data: '0x1234', valueRaw: '0' }
-    const simulation = status => [
+    const { estimate, requests } = sequentialSimulationClient([
+      simulationResponse(),
+      simulationResponse()
+    ])
+    const approval = { from: ADDRESS, to: USDC, data: '0x095ea7b3', value: '0x0' }
+    const swap = { from: ADDRESS, to: ADDRESS, data: '0x1234', value: '0x0' }
+
+    await expect(estimate()).resolves.toBe('120002')
+    expect(requests.map(({ request }) => request)).toMatchObject([
+      { method: 'eth_blockNumber', params: [] },
       {
-        number: '0x2a',
-        calls: [
-          { status: '0x1', returnData: '0x' },
-          { status, gasUsed: '0x186a1' }
-        ]
+        method: 'eth_simulateV1',
+        params: [{ blockStateCalls: [{ calls: [approval, swap] }] }, '0x29']
+      },
+      {
+        method: 'eth_simulateV1',
+        params: [{ blockStateCalls: [{ calls: [approval, { ...swap, gas: '0x1d4c2' }] }] }, '0x29']
       }
-    ]
-    for (const status of ['0x1', '0x0']) {
-      const transport = scriptedFetch([
-        request => rpcResponse(request, { result: simulation('0x1') }),
-        request => rpcResponse(request, { result: simulation(status) })
-      ])
-      const client = createEvmRpcClient(
-        { chainId: 'eip155:1', rpcUrl: 'https://ethereum.example' },
-        transport.fetch
-      )
-      await expect(client.estimateGasAfterCall(approve, swap)).resolves.toBe(
-        status === '0x1' ? '120002' : null
-      )
-      expect(transport.requests.map(({ request }) => request)).toMatchObject([
-        {
-          method: 'eth_simulateV1',
-          params: [{ blockStateCalls: [{ calls: [approveRpcCall(), swapRpcCall()] }] }, 'latest']
-        },
-        {
-          method: 'eth_simulateV1',
-          params: [
-            {
-              blockStateCalls: [{ calls: [approveRpcCall(), { ...swapRpcCall(), gas: '0x1d4c2' }] }]
-            },
-            '0x29'
-          ]
-        }
-      ])
-    }
+    ])
 
-    for (const failedSimulation of [
-      { result: simulation('0x0') },
-      { error: { code: 3, message: 'execution reverted' } }
+    const swapError = { code: 3, message: 'execution reverted', data: '0xfb8f41b2' }
+    const sequenceError = { code: 3, message: `execution reverted: ${ADDRESS}`, data: '0x08c379a0' }
+    for (const [failedSimulation, cause] of [
+      [simulationResponse({ approvalReturnData: `0x${'0'.repeat(64)}` }), undefined],
+      [simulationResponse({ swap: { status: '0x0', error: swapError } }), swapError],
+      [{ error: sequenceError }, sequenceError]
     ]) {
-      const transport = scriptedFetch([request => rpcResponse(request, failedSimulation)])
-      const client = createEvmRpcClient(
-        { chainId: 'eip155:56', rpcUrl: 'https://bnb.example' },
-        transport.fetch
-      )
-      await expect(client.estimateGasAfterCall(approve, swap)).rejects.toBeInstanceOf(
-        EvmSequentialSimulationRevertedError
-      )
+      const { estimate, requests } = sequentialSimulationClient([failedSimulation])
+      const error = await captureError(estimate())
+      expect(error).toBeInstanceOf(EvmSequentialSimulationRevertedError)
+      expect(error.cause).toEqual(cause)
+      if (cause === sequenceError) expect(JSON.stringify(error)).not.toContain(ADDRESS)
+      expect(requests).toHaveLength(2)
     }
+  })
 
-    function approveRpcCall() {
-      return { from: ADDRESS, to: USDC, data: approve.data, value: '0x0' }
+  test('only returns a wider Ethereum swap gas limit after simulating it at the pinned block', async () => {
+    const cappedRevert = simulationResponse({ swap: { status: '0x0' } })
+    for (const [wideResponse, expected] of [
+      [simulationResponse(), '240004'],
+      [cappedRevert, null],
+      [simulationResponse({ approvalReturnData: `0x${'0'.repeat(64)}` }), null],
+      [simulationResponse({ number: '0x29' }), null],
+      [simulationResponse({ swap: { status: '0x1', gasUsed: '0x3a985' } }), null]
+    ]) {
+      const { estimate, requests } = sequentialSimulationClient([
+        simulationResponse(),
+        cappedRevert,
+        wideResponse
+      ])
+
+      await expect(estimate()).resolves.toBe(expected)
+      expect(requests).toHaveLength(4)
+      const [, { request: initial }, { request: capped }, { request: wide }] = requests
+      expect(initial.params[1]).toBe('0x29')
+      expect(capped.params[1]).toBe('0x29')
+      expect(wide).toMatchObject({
+        method: 'eth_simulateV1',
+        params: [
+          {
+            blockStateCalls: [
+              {
+                calls: [
+                  capped.params[0].blockStateCalls[0].calls[0],
+                  { ...capped.params[0].blockStateCalls[0].calls[1], gas: '0x3a984' }
+                ]
+              }
+            ]
+          },
+          '0x29'
+        ]
+      })
     }
+  })
 
-    function swapRpcCall() {
-      return { from: ADDRESS, to: ADDRESS, data: swap.data, value: '0x0' }
+  test('Arbitrum includes Nitro posting gas after a successful wider replay of the pinned block', async () => {
+    const success = simulationResponse({ swap: { status: '0x1', gasUsed: '0x521e' } })
+    const postingGas = `0x${'b8'.padStart(64, '0')}${'0'.repeat(128)}`
+    const { estimate, requests } = sequentialSimulationClient(
+      [success, { result: postingGas }, simulationResponse({ swap: { status: '0x0' } }), success],
+      { chainId: 'eip155:42161', rpcUrl: 'https://arbitrum.example' }
+    )
+
+    await expect(estimate()).resolves.toBe('50712')
+    expect(requests.slice(1).map(({ request }) => request.params[1])).toEqual([
+      '0x29',
+      '0x29',
+      '0x29',
+      '0x29'
+    ])
+    const [, , { request: posting }, { request: capped }, { request: wide }] = requests
+    expect(posting.method).toBe('eth_call')
+    expect(posting.params[0]).toMatchObject({ to: '0x00000000000000000000000000000000000000c8' })
+    expect(capped.params[0].blockStateCalls[0].calls[1].gas).toBe('0x62b0')
+    expect(wide.params[0].blockStateCalls[0].calls[1].gas).toBe('0xc560')
+  })
+
+  test('BNB requires a successful replay after a same-block capped revert', async () => {
+    const revert = code => ({ status: '0x0', error: { code, message: 'execution reverted' } })
+    const capped = revert(-3200)
+    const wideRevert = revert(3)
+    const sequenceError = { code: 3, message: 'execution reverted: ERC20: insufficient allowance' }
+    for (const [wideResponse, cause] of [
+      [simulationResponse(), null],
+      [simulationResponse({ swap: wideRevert }), wideRevert.error],
+      [simulationResponse({ number: '0x29' }), capped.error],
+      [{ error: { code: -32601, message: 'Method not found' } }, capped.error],
+      [{ error: sequenceError }, sequenceError]
+    ]) {
+      const { estimate, requests } = sequentialSimulationClient(
+        [simulationResponse(), simulationResponse({ swap: capped }), wideResponse],
+        { chainId: 'eip155:56', rpcUrl: 'https://bnb.example' }
+      )
+
+      if (cause === null) {
+        await expect(estimate()).resolves.toBe('240004')
+      } else {
+        const error = await captureError(estimate())
+        expect(error).toBeInstanceOf(EvmSequentialSimulationRevertedError)
+        expect(error.cause).toEqual(cause)
+      }
+      expect(requests.slice(1).map(({ request }) => request.params[1])).toEqual([
+        '0x29',
+        '0x29',
+        '0x29'
+      ])
+      expect(requests[3].request.params[0].blockStateCalls[0].calls[1].gas).toBe('0x3a984')
     }
   })
 
@@ -177,12 +263,8 @@ test.describe('EVM RPC client', () => {
   })
 
   test('retains validated JSON-RPC errors for the EIP-1193 boundary', async () => {
-    const transport = scriptedFetch([
-      request =>
-        rpcResponse(request, {
-          error: { code: -32602, message: 'invalid block parameter' }
-        })
-    ])
+    const original = { code: -32602, message: 'invalid block parameter', data: '0x1234' }
+    const transport = scriptedFetch([request => rpcResponse(request, { error: original })])
     const client = createEvmRpcClient(
       { chainId: 'eip155:1', rpcUrl: 'https://ethereum.example' },
       transport.fetch
@@ -195,6 +277,7 @@ test.describe('EVM RPC client', () => {
       rpcMessage: 'invalid block parameter',
       rpcMethod: 'eth_getBalance'
     })
+    expect(error.cause).toEqual(original)
   })
 
   test('reads contract code and fixed-call data without exposing arbitrary RPC methods', async () => {
@@ -463,6 +546,21 @@ test.describe('EVM RPC client', () => {
       waitForAbort
     )
     expectRpcError(await captureError(timeoutClient.assertExpectedChain()), 'timeout')
+  })
+
+  test('preserves the original transport exception on a swap simulation network failure', async () => {
+    const original = new TypeError('Failed to fetch')
+    const transport = scriptedFetch([
+      request => rpcResponse(request, { result: '0x2a' }),
+      () => {
+        throw original
+      }
+    ])
+    const client = createEvmRpcClient(ETHEREUM_RPC, transport.fetch)
+
+    const error = await captureError(client.estimateGasAfterCall(APPROVAL_CALL, SWAP_CALL))
+    expectRpcError(error, 'network-unavailable')
+    expect(error.cause).toBe(original)
   })
 
   test('rejects untrusted endpoint shapes and invalid public inputs', async () => {

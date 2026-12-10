@@ -11,6 +11,7 @@ export type RheaSwapErrorCode =
   | 'AUTH_FAILED'
   | 'RATE_LIMITED'
   | 'QUOTE_EXPIRED'
+  | 'PRICE_MOVED'
   | 'HTTP_ERROR'
   | 'API_ERROR'
   | 'INVALID_API_RESPONSE'
@@ -23,9 +24,10 @@ export class RheaSwapHttpError extends Error {
     readonly code: RheaSwapErrorCode,
     readonly stage: RheaSwapErrorStage,
     message: string,
-    readonly retryable = false
+    readonly retryable = false,
+    cause?: unknown
   ) {
-    super(message)
+    super(message, cause === undefined ? undefined : { cause })
   }
 }
 
