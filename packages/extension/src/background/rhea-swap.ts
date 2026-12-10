@@ -33,6 +33,7 @@ import { RHEA_SWAP_TRANSACTION_MONITOR_ALARM } from './rhea-swap-transaction-mon
 import type { FundingSource, QuoteBinding } from '@/types/wallet'
 import { safeBig } from '@/lib/big'
 import { ConfidentialFundingApi } from '@/services/confidential/confidential-funding-api'
+import { queryOneClickOrderStatus, resolveZcashOneClickViewer } from './one-click-status'
 import {
   PublicConfidentialTransfer,
   type ResolvePrivateWithdrawRefundAddress
@@ -534,10 +535,9 @@ export function createBackgroundRheaSwapService(
       ? {
           publicConfidentialTransfer: new PublicConfidentialTransfer(
             new ConfidentialFundingApi(confidentialConfig, '', accessToken),
-            async input => (await import('./one-click-status')).queryOneClickOrderStatus(input),
+            queryOneClickOrderStatus,
             undefined,
-            async (...input) =>
-              (await import('./one-click-status')).resolveZcashOneClickViewer(...input),
+            resolveZcashOneClickViewer,
             resolvePrivateWithdrawRefundAddress
           )
         }

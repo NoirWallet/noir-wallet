@@ -14,7 +14,7 @@ import {
   ConfidentialFundingApi,
   parseConfidentialOneClickStatus
 } from '@/services/confidential/confidential-funding-api'
-import type { queryOneClickOrderStatus } from './one-click-status'
+import { queryOneClickOrderStatus } from './one-click-status'
 import {
   RHEA_SWAP_CHAIN_CATALOG,
   resolveRheaPrivateTransferToken,
@@ -760,8 +760,7 @@ export class EvmDAppPrivateTransferCoordinator implements EvmDAppPrivateTransfer
       ...(stored.depositMemo === undefined ? {} : { depositMemo: stored.depositMemo }),
       viewer: stored.viewer ?? privateRefundViewer(refundAddress)
     }
-    const queryStatus =
-      this.options.queryStatus ?? (await import('./one-click-status')).queryOneClickOrderStatus
+    const queryStatus = this.options.queryStatus ?? queryOneClickOrderStatus
     while (this.now() < deadline) {
       const status = await queryStatus({
         network: stored.networkMode,
