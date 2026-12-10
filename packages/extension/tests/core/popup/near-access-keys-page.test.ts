@@ -87,7 +87,7 @@ test('the unsupported-key hint links to access keys', () => {
       createElement(NearKeyUnsupportedHint, { walletId: 'wallet-1', accountId: 'account-1' })
     )
   )
-  assert.match(html, /Set an Ed25519 key as primary to use this feature/)
+  assert.match(html, /Set an Ed25519 key as primary to use Shield/)
   assert.equal(html.includes('data-near-access-keys-path='), true)
   assert.equal(html.includes('/near-access-keys?'), true)
   assert.equal(html.includes('wallet-1'), true)
