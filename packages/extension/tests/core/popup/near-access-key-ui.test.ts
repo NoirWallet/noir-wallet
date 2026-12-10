@@ -49,7 +49,7 @@ test('hidden secret is blurred and a revealed secret shows the value', () => {
 test('an on-device card shows secrets and a key that cannot be revoked stays quiet', () => {
   const onDevice = markup(
     createElement(NearAccessKeyCard, {
-      scheme: 'ed25519',
+      label: 'Key #1',
       badge: 'primary',
       publicKey: 'ed25519:4fA2abcdefghijk9k',
       revealPrivateKey: true,
@@ -61,15 +61,15 @@ test('an on-device card shows secrets and a key that cannot be revoked stays qui
     })
   )
   assert.match(onDevice, />Private Key</)
-  assert.match(onDevice, />Secret Phrase</)
-  assert.match(onDevice, />Revoke</)
-  assert.match(onDevice, /Public Key/)
+  assert.match(onDevice, />Seed Phrase</)
+  assert.match(onDevice, /aria-label="Revoke"/)
+  assert.match(onDevice, /Public key/)
   assert.match(onDevice, /ed25519:4fA2abcdefghijk9k/)
   assert.equal(onDevice.includes('Set as primary'), false)
 
   const absent = markup(
     createElement(NearAccessKeyCard, {
-      scheme: 'ml-dsa-65',
+      label: 'Key #2',
       badge: 'not-on-device',
       publicKey: 'ml-dsa-65-hash:3f2a0123456789c1'
     })
@@ -147,7 +147,7 @@ test('a short public key stays whole and a long ML-DSA key is shortened', () => 
   const publicKey = 'ed25519:4fA2abcdefghijk9k'
   const active = markup(
     createElement(NearAccessKeyCard, {
-      scheme: 'ed25519',
+      label: 'Key #1',
       badge: 'primary',
       publicKey
     })
@@ -155,14 +155,14 @@ test('a short public key stays whole and a long ML-DSA key is shortened', () => 
   assert.match(active, new RegExp(`title="${publicKey}"`))
   assert.match(active, /ed25519:4fA2abcdefghijk9k/)
   assert.equal(active.includes('ed25519:4fA2...9k'), false)
-  assert.match(active, /text-primary/)
-  assert.match(active, />Primary</)
+  assert.match(active, />Primary Key</)
+  assert.match(active, /title="Key #1"/)
 
   const longBody = 'a'.repeat(120)
   const longKey = `ml-dsa-65:${longBody}`
   const shortened = markup(
     createElement(NearAccessKeyCard, {
-      scheme: 'ml-dsa-65',
+      label: 'Key #1',
       publicKey: longKey
     })
   )
@@ -178,7 +178,7 @@ test('a local ML-DSA card shows the hash instead of the shortened public key', (
   const publicKeyHash = mlDsa65PublicKeyHash(bytes)
   const card = markup(
     createElement(NearAccessKeyCard, {
-      scheme: 'ml-dsa-65',
+      label: 'Trading',
       publicKey,
       revealPrivateKey: true,
       revealPhrase: true,
@@ -191,7 +191,8 @@ test('a local ML-DSA card shows the hash instead of the shortened public key', (
   assert.match(card, new RegExp(`title="${publicKey}"`))
   assert.match(card, new RegExp(publicKeyHash))
   assert.equal(card.includes(`ml-dsa-65:${body.slice(0, 4)}...${body.slice(-2)}`), false)
-  assert.match(card, />Revoke</)
+  assert.match(card, /aria-label="Revoke"/)
+  assert.match(card, /title="Trading"/)
 })
 
 const unchangedLocales = new Set([
@@ -203,6 +204,14 @@ const unchangedLocales = new Set([
 
 const requiredEnglish = {
   accessKeys: 'Access keys',
+  privateKeyManagement: 'Private Key Management',
+  addNewAccessKey: 'Add New Access Key',
+  addKnownAccessKey: 'Add Known Access Key',
+  primaryKey: 'Primary Key',
+  setAsPrimaryKey: 'Set as Primary Key',
+  seedPhrase: 'Seed Phrase',
+  publicKeyLabel: 'Public key',
+  keyNumber: 'Key #{n}',
   fullAccessKeys: 'Full access keys',
   appKeys: 'App keys',
   importAKey: 'Import a key',
@@ -263,6 +272,10 @@ test('access key catalog has en, ko, and zh-TW for every key', () => {
   assert.match(nearAccessKeyMessages.notAddedFee[0], /0\.0008 NEAR/)
   assert.match(nearAccessKeyMessages.notAddedFee[0], /on-chain first/)
   assert.equal(nearAccessKeyMessages.appKeysCount[0].includes('{count}'), true)
+  assert.equal(nearAccessKeyMessages.keyNumber[0].includes('{n}'), true)
+  assert.equal(nearAccessKeyMessages.keyNumber[1].includes('{n}'), true)
+  assert.equal(nearAccessKeyMessages.keyNumber[2].includes('{n}'), true)
+  assert.match(nearAccessKeyMessages.addKnownAccessKeyBody[0], /not yet known to Noir/)
 })
 
 function createHost() {

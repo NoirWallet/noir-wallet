@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { Icon } from '@iconify/react'
 import { NEAR_FULL_ACCESS_KEYS_STORAGE_KEY } from '@/core/chains/near/access-keys'
 import { CopyToast, useCopyToClipboard } from '@/popup/components/common/CopyToast'
@@ -11,6 +11,14 @@ import { NearAccessKeyListSkeleton } from '@/popup/components/near/access-keys/N
 import { NearKeyOpProgress } from '@/popup/components/near/access-keys/NearKeyOpProgress'
 import { WarningBox } from '@/popup/components/ui/WarningBox'
 import { Button } from '@/popup/components/ui/button'
+import { Input } from '@/popup/components/ui/input'
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle
+} from '@/popup/components/ui/dialog'
 import { useNavigate } from '@/popup/provider/Router'
 import { useTranslation } from '@/popup/i18n'
 import { nearAccessKeyMessages } from '@/popup/i18n/near-access-key-messages'
@@ -39,8 +47,23 @@ import {
   type NearAccessKeyCardModel
 } from './access-key-screen'
 import { NearAccessKeyAddBody, NearAccessKeyImportBody } from './NearAccessKeyFlows'
+import {
+  NEAR_ACCESS_KEY_LABEL_MAX_LENGTH,
+  NEAR_ACCESS_KEY_LABELS_STORAGE_KEY,
+  pruneStoredNearAccessKeyLabels,
+  readNearAccessKeyLabels,
+  saveNearAccessKeyLabel,
+  type NearAccessKeyLabelScope
+} from './access-key-labels'
 import { NearAccessKeysScreen } from './NearAccessKeysScreen'
 import { useNearAccessKeyRoute } from './use-near-access-key-route'
+
+type LabelEdit = {
+  readonly publicKey: string
+  readonly draft: string
+  readonly busy: boolean
+  readonly error: boolean
+}
 
 type ListLoad =
   | { readonly status: 'loading' }
@@ -78,7 +101,7 @@ export function NearAccessKeysPage() {
   if (!route.scope) {
     return (
       <div className="page-container">
-        <PageHeader title={t('accessKeys')} showBack />
+        <PageHeader title={t('privateKeyManagement')} showBack />
         <div className="page-content">
           <InlineError message={t('reopenToContinue')} />
         </div>
@@ -121,6 +144,12 @@ function NearAccessKeysLoaded({
   const { copyToClipboard, showToast, copyFailed } = useCopyToClipboard()
   const [load, setLoad] = useState<ListLoad>({ status: 'loading' })
   const [sheet, setSheet] = useState<SheetState>({ status: 'closed' })
+  const labelScope = useMemo<NearAccessKeyLabelScope>(
+    () => ({ network, walletId, accountId }),
+    [network, walletId, accountId]
+  )
+  const [customLabels, setCustomLabels] = useState<Readonly<Record<string, string>>>({})
+  const [labelEdit, setLabelEdit] = useState<LabelEdit | null>(null)
   const [flowBack, setFlowBack] = useState<(() => void) | null>(null)
   const mounted = useRef(true)
   const busy = useRef(false)
@@ -180,6 +209,41 @@ function NearAccessKeysLoaded({
       closeSheet()
     }
   }, [refresh, network, closeSheet])
+
+  useEffect(() => {
+    let alive = true
+    const refreshLabels = () => {
+      void readNearAccessKeyLabels(labelScope).then(
+        next => {
+          if (alive) setCustomLabels(next)
+        },
+        () => undefined
+      )
+    }
+    refreshLabels()
+    const onChanged = (changes: Readonly<Record<string, unknown>>, areaName: string) => {
+      if (areaName !== 'local' || !(NEAR_ACCESS_KEY_LABELS_STORAGE_KEY in changes)) return
+      refreshLabels()
+    }
+    chrome.storage.onChanged.addListener(onChanged)
+    return () => {
+      alive = false
+      chrome.storage.onChanged.removeListener(onChanged)
+    }
+  }, [labelScope])
+
+  const livePublicKeys = useMemo(() => {
+    if (load.status !== 'ready') return null
+    return load.list.views
+      .filter(view => view.permission === 'full-access')
+      .map(view => view.publicKey)
+  }, [load])
+
+  useEffect(() => {
+    // A failed list must not drop labels for keys the request never returned.
+    if (!livePublicKeys) return
+    void pruneStoredNearAccessKeyLabels(labelScope, livePublicKeys).catch(() => undefined)
+  }, [labelScope, livePublicKeys])
 
   const screen =
     load.status === 'ready'
@@ -406,10 +470,10 @@ function NearAccessKeysLoaded({
   return (
     <div className="page-container">
       <CopyToast show={showToast} error={copyFailed} />
-      <PageHeader title={t('accessKeys')} showBack />
+      <PageHeader title={t('privateKeyManagement')} showBack />
       {load.status === 'loading' ? (
         <div className="page-content">
-          <NearAccessKeyListSkeleton label={t('accessKeys')} />
+          <NearAccessKeyListSkeleton label={t('privateKeyManagement')} />
         </div>
       ) : null}
       {load.status === 'error' ? (
@@ -427,6 +491,17 @@ function NearAccessKeysLoaded({
       {screen ? (
         <NearAccessKeysScreen
           screen={screen}
+          labels={customLabels}
+          onEditLabel={publicKey => {
+            const index = screen.fullAccess.findIndex(card => card.publicKey === publicKey)
+            if (index < 0) return
+            setLabelEdit({
+              publicKey,
+              draft: customLabels[publicKey] ?? t('keyNumber', { n: index + 1 }),
+              busy: false,
+              error: false
+            })
+          }}
           onRevealPrivateKey={publicKey => {
             if (openCard(publicKey)?.revealPrivateKey) {
               openPassword({ kind: 'private-key', publicKey })
@@ -486,7 +561,118 @@ function NearAccessKeysLoaded({
         }
         body={body}
       />
+      <KeyLabelSheet
+        edit={labelEdit}
+        placeholder={labelPlaceholder(screen, labelEdit, t)}
+        onDraft={draft =>
+          setLabelEdit(current => (current ? { ...current, draft, error: false } : current))
+        }
+        onClose={() => {
+          if (labelEdit?.busy) return
+          setLabelEdit(null)
+        }}
+        onSave={() => {
+          if (!labelEdit || labelEdit.busy) return
+          const saving = labelEdit
+          setLabelEdit({ ...saving, busy: true, error: false })
+          void saveNearAccessKeyLabel(labelScope, saving.publicKey, saving.draft)
+            .then(next => {
+              setCustomLabels(next)
+              setLabelEdit(current => (current?.publicKey === saving.publicKey ? null : current))
+            })
+            .catch(() => {
+              setLabelEdit(current =>
+                current?.publicKey === saving.publicKey
+                  ? { ...current, busy: false, error: true }
+                  : current
+              )
+            })
+        }}
+      />
     </div>
+  )
+}
+
+function labelPlaceholder(
+  screen: ReturnType<typeof nearAccessKeysScreen> | null,
+  edit: LabelEdit | null,
+  t: (key: 'keyNumber', values: { readonly n: number }) => string
+): string {
+  const index = edit
+    ? (screen?.fullAccess.findIndex(card => card.publicKey === edit.publicKey) ?? -1)
+    : -1
+  return t('keyNumber', { n: index >= 0 ? index + 1 : 1 })
+}
+
+function KeyLabelSheet({
+  edit,
+  placeholder,
+  onDraft,
+  onClose,
+  onSave
+}: {
+  readonly edit: LabelEdit | null
+  readonly placeholder: string
+  readonly onDraft: (draft: string) => void
+  readonly onClose: () => void
+  readonly onSave: () => void
+}) {
+  const { t } = useTranslation(nearAccessKeyMessages)
+  return (
+    <Dialog
+      open={edit !== null}
+      onOpenChange={open => {
+        if (!open) onClose()
+      }}
+    >
+      <DialogContent position="bottom" aria-describedby={undefined}>
+        <DialogHeader>
+          <DialogTitle>{t('keyLabel')}</DialogTitle>
+          <DialogDescription className="sr-only">{t('keyLabel')}</DialogDescription>
+        </DialogHeader>
+        <form
+          className="space-y-4"
+          onSubmit={event => {
+            event.preventDefault()
+            onSave()
+          }}
+        >
+          <Input
+            id="near-access-key-label"
+            value={edit?.draft ?? ''}
+            maxLength={NEAR_ACCESS_KEY_LABEL_MAX_LENGTH}
+            placeholder={placeholder}
+            disabled={edit?.busy === true}
+            aria-label={t('keyLabel')}
+            onChange={event =>
+              onDraft(
+                event.target.value.replace(/[\r\n]/g, '').slice(0, NEAR_ACCESS_KEY_LABEL_MAX_LENGTH)
+              )
+            }
+          />
+          {edit?.error ? <InlineError message={t('requestFailed')} /> : null}
+          <div className="grid grid-cols-2 gap-2">
+            <Button
+              type="button"
+              variant="outline"
+              className="h-[45px]"
+              disabled={edit?.busy === true}
+              onClick={onClose}
+            >
+              {t('cancel')}
+            </Button>
+            <Button
+              type="submit"
+              className="h-[45px]"
+              disabled={edit?.busy === true}
+              isLoading={edit?.busy === true}
+            >
+              {t('saveLabel')}
+            </Button>
+          </div>
+        </form>
+      </DialogContent>
+    </Dialog>
   )
 }
 

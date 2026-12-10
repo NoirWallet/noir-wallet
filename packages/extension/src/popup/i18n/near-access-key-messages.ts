@@ -2,6 +2,29 @@ import type { MessageCatalog } from './messages'
 
 export const nearAccessKeyMessages = {
   accessKeys: ['Access keys', '액세스 키', '存取金鑰'],
+  privateKeyManagement: ['Private Key Management', '개인 키 관리', '私鑰管理'],
+  addNewAccessKey: ['Add New Access Key', '새 액세스 키 추가', '新增存取金鑰'],
+  addNewAccessKeyBody: [
+    'NEAR now supports ML-DSA-65, a post-quantum signature to quantum attacks.',
+    'NEAR는 이제 양자 공격에 대응하는 포스트 양자 서명 ML-DSA-65를 지원합니다.',
+    'NEAR 現已支援 ML-DSA-65，這是可抵禦量子攻擊的後量子簽章。'
+  ],
+  addAction: ['Add', '추가', '新增'],
+  addKnownAccessKey: ['Add Known Access Key', '알려진 액세스 키 추가', '新增已知存取金鑰'],
+  addKnownAccessKeyBody: [
+    'Import an existing access key that is already on-chain but not yet known to Noir.',
+    '이미 체인에 있지만 Noir가 아직 알지 못하는 액세스 키를 가져옵니다.',
+    '匯入已在鏈上、但 Noir 尚未識別的存取金鑰。'
+  ],
+  importAction: ['Import', '가져오기', '匯入'],
+  primaryKey: ['Primary Key', '기본 키', '主要金鑰'],
+  setAsPrimaryKey: ['Set as Primary Key', '기본 키로 설정', '設為主要金鑰'],
+  seedPhrase: ['Seed Phrase', '시드 문구', '助記詞'],
+  publicKeyLabel: ['Public key', '공개 키', '公鑰'],
+  keyNumber: ['Key #{n}', '키 #{n}', '金鑰 #{n}'],
+  editKeyLabel: ['Edit key label', '키 이름 편집', '編輯金鑰名稱'],
+  keyLabel: ['Key label', '키 이름', '金鑰名稱'],
+  saveLabel: ['Save', '저장', '儲存'],
   fullAccessKeys: ['Full access keys', '전체 액세스 키', '完整存取金鑰'],
   appKeys: ['App keys', '앱 키', '應用程式金鑰'],
   appKeysCount: ['App keys ({count})', '앱 키 ({count})', '應用程式金鑰 ({count})'],

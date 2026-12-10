@@ -35,6 +35,13 @@ export async function resolve(specifier, context, nextResolve) {
 }
 
 export async function load(url, context, nextLoad) {
+  if (url.startsWith('file:') && new URL(url).pathname.endsWith('.svg')) {
+    return {
+      format: 'module',
+      source: `export default ${JSON.stringify(url)};`,
+      shortCircuit: true
+    }
+  }
   if (url === sdkPackageJsonUrl) {
     const data = JSON.parse(await readFile(new URL(url), 'utf8'))
     const namedExports = Object.keys(data)
