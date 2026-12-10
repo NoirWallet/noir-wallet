@@ -11,6 +11,9 @@ export function getNearSendPrepareError(error: unknown, networkName: string): st
   if (error.code === 'account-unavailable') {
     return 'This Account has no usable full-access NEAR key.'
   }
+  if (error.code === 'insufficient-fee-reserve') {
+    return 'Not enough NEAR left for the reserved network fee and account storage.'
+  }
   if (error.code === 'insufficient-funds') {
     return formatInsufficientBalance('NEAR')
   }

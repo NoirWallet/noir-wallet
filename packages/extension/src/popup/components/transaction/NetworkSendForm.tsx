@@ -27,7 +27,8 @@ import { estimateBitcoinSendTime, estimateNearSendTime } from '@/popup/services/
 import {
   estimateSolanaFee,
   matchesNearReview,
-  matchesSolanaReview
+  matchesSolanaReview,
+  nearTokenRegistrationDepositRaw
 } from '@/popup/services/send-transfer-model'
 import {
   solanaWalletClient,
@@ -206,8 +207,15 @@ function NearSendBranch({
         prepare: nearWalletClient.prepareTransfer,
         approve: nearWalletClient.approveTransfer,
         reject: nearWalletClient.rejectTransfer,
-        estimateFeeRaw: value =>
-          value.graph.root.intent?.networkFee?.amountRaw ?? value.debit.maximumFeeRaw,
+        estimateFeeRaw: value => {
+          const amountRaw =
+            value.graph.root.intent?.networkFee?.amountRaw ?? value.debit.maximumFeeRaw
+          const registrationDepositRaw = nearTokenRegistrationDepositRaw(value)
+          return registrationDepositRaw === null
+            ? amountRaw
+            : { amountRaw, details: { registrationDepositRaw } }
+        },
+        registrationDepositRaw: nearTokenRegistrationDepositRaw,
         matchesReview: matchesNearReview,
         reviewSender: value => value.review.summary.fields.signerId,
         prepareError: getNearSendPrepareError,

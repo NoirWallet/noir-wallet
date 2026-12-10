@@ -1,6 +1,11 @@
 import { sha3_256 } from '@noble/hashes/sha3'
 
-import { decodeNearBase58, encodeNearBase58, parseNearPublicKey } from '../identifiers'
+import {
+  decodeNearBase58,
+  encodeNearBase58,
+  nearPublicKeyFromImplicitAccountId,
+  parseNearPublicKey
+} from '../identifiers'
 
 export const NEAR_ED25519_PUBLIC_KEY_BYTES = 32
 export const NEAR_ED25519_SIGNATURE_BYTES = 64
@@ -15,6 +20,7 @@ const ML_DSA_65_HASH_PREFIX = 'ml-dsa-65-hash:'
 const SECP256K1_PUBLIC_KEY_BYTES = 64
 const LIST_PUBLIC_KEY_ERROR =
   'NEAR access key list public key must be ed25519, secp256k1, ml-dsa-65, or ml-dsa-65-hash'
+const IMPLICIT_ACCOUNT_ID = /^[0-9a-f]{64}$/
 const PUBLIC_KEY_HASH_BYTES = 32
 const HASH_DOMAIN_BYTES = new TextEncoder().encode(NEAR_ML_DSA_65_PUBLIC_KEY_HASH_DOMAIN)
 // chain-near uses len * 138 / 100 + 1 as the base58 character ceiling.
@@ -41,6 +47,20 @@ export function parseNearAnyPublicKey(input: string): NearPublicKey {
   if (input.startsWith(ED25519_PREFIX)) return parseEd25519PublicKey(input)
   if (input.startsWith(ML_DSA_65_PREFIX)) return parseMlDsa65PublicKey(input)
   throw new Error('NEAR public key must be an ed25519 or ml-dsa-65 key')
+}
+
+// A 64-hex account id is its ed25519 key. ML-DSA-65 cannot be that id; the access-key lookup authorizes it.
+export function assertNearImplicitAccountSigner(
+  signerId: string,
+  publicKey: string,
+  message: string
+): void {
+  if (!IMPLICIT_ACCOUNT_ID.test(signerId)) return
+  const parsed = parseNearAnyPublicKey(publicKey)
+  if (parsed.scheme === 'ml-dsa-65') return
+  if (nearPublicKeyFromImplicitAccountId(signerId) !== parsed.publicKey) {
+    throw new Error(message)
+  }
 }
 
 export function mlDsa65PublicKeyHash(publicKeyBytes: Uint8Array): string {

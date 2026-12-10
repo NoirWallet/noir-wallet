@@ -191,6 +191,7 @@ export const sendMessages = {
   sendAnyway: ['Send anyway', '그래도 보내기', '仍要傳送'],
   acceptChanges: ['Accept changes', '변경 사항 수락', '接受變更'],
   networkFee: ['Network fee', '네트워크 수수료', '網路手續費'],
+  registration: ['Registration', '등록', '登記'],
   fee: ['Fee', '수수료', '手續費'],
   total: ['Total', '합계', '總額'],
   maximumTotal: ['Maximum total', '최대 합계', '最高總額'],

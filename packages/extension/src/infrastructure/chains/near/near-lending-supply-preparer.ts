@@ -1,5 +1,5 @@
 import {
-  nearPublicKeyFromImplicitAccountId,
+  assertNearImplicitAccountSigner,
   parseNearAccountId,
   parseNearAnyPublicKey,
   parseNearBase58
@@ -70,12 +70,7 @@ function readNearSigningPublicKey(value: unknown): string {
 }
 
 function assertSigner(signerId: string, publicKey: string): void {
-  if (
-    /^[0-9a-f]{64}$/.test(signerId) &&
-    nearPublicKeyFromImplicitAccountId(signerId) !== publicKey
-  ) {
-    throw new Error('NEAR signer does not match its public key')
-  }
+  assertNearImplicitAccountSigner(signerId, publicKey, 'NEAR signer does not match its public key')
 }
 
 export function parsePreparedNearLendingSupply(value: unknown): PreparedNearLendingSupply {

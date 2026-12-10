@@ -49,6 +49,7 @@ interface SendTransferReviewState {
   readonly amount: string
   readonly fee: string
   readonly total: string | null
+  readonly registration?: string | null
   readonly asset?: TransactionReviewAsset
   readonly feeContent?: ReactNode
   readonly beforeFeeRows?: readonly TransactionReviewRow[]
@@ -79,6 +80,7 @@ export interface SendTransferViewState {
   readonly maxDisabled: boolean
   readonly feePreviewLoading: boolean
   readonly previewFee: string
+  readonly previewRegistration?: string | null
   readonly continueDisabled: boolean
   readonly continueLoading: boolean
   readonly approving: boolean
@@ -172,6 +174,11 @@ export function SendTransferView({
               </span>
             }
             {...routeInfo}
+            registration={
+              state.previewRegistration
+                ? `${state.previewRegistration} ${feeSymbol}`
+                : routeInfo?.registration
+            }
           />
         )
       }}
@@ -210,6 +217,16 @@ export function SendTransferView({
                 />
               )
             },
+            ...(review.registration
+              ? [
+                  {
+                    label: t('registration'),
+                    content: (
+                      <AmountDisplay value={review.registration} symbol={feeSymbol} profile="fee" />
+                    )
+                  }
+                ]
+              : []),
             ...(review.beforeFeeRows ?? []),
             {
               label: 'Network fee',
