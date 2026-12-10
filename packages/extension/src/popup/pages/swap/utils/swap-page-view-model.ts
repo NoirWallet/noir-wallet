@@ -132,6 +132,8 @@ export function resolveSwapUnavailableNotice(input: {
 }
 
 export function resolveSwapInputQuoteError(input: {
+  readonly nearKeyUnsupported: boolean
+  readonly executionSourceMode: SwapExecutionMode
   readonly nearIncognitoFundingError: string | null
   readonly hasActiveSharedPair: boolean
   readonly amountIn: string
@@ -170,6 +172,12 @@ export function resolveSwapInputQuoteError(input: {
   readonly feeError: string | null
   readonly quoteError: string | null
 }): string | null {
+  if (
+    input.nearKeyUnsupported &&
+    (input.executionSourceMode === 'private' || input.shieldSwapSelected)
+  ) {
+    return 'Add an Ed25519 key to use this feature.'
+  }
   if (input.nearIncognitoFundingError) return input.nearIncognitoFundingError
   if (
     input.hasActiveSharedPair &&

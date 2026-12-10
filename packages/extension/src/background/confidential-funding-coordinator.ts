@@ -463,6 +463,19 @@ function evmRefundViewer(refundTo: string, identity: ConfidentialSigningIdentity
   throw new Error('Confidential refund address does not belong to the current account')
 }
 
+function externalShieldDepositViewer(
+  refundAddress: string,
+  identity: ConfidentialSigningIdentity,
+  nearSource: boolean
+): OneClickViewer {
+  // A NEAR login proves later deposit status as that NEAR account. An EVM
+  // Shield login keeps its EVM refund address; that 0x address is not a NEAR viewer.
+  if (nearSource && identity.kind === 'near') {
+    return { chainFamily: 'near', walletAddress: identity.address }
+  }
+  return evmRefundViewer(refundAddress, identity)
+}
+
 function isPositiveRaw(value: string): boolean {
   return /^[1-9][0-9]*$/.test(value)
 }
@@ -1343,12 +1356,11 @@ export class ConfidentialFundingCoordinator {
       throw new Error('External Shield deposit refund address is invalid')
     }
     setStage('account')
-    const identity = isZcash
-      ? await this.resolveShieldAccountIdentity()
-      : isNear
-        ? await this.options.signer.resolveIdentity(
-            confidentialSigningChainId(chain.id, chain.id, input.network)
-          )
+    // The asset chain is not the Shield login. Mnemonic accounts quote and
+    // authorize with the EVM session. Only a NEAR key or NEAR Ledger uses that account.
+    const identity =
+      isZcash || isNear
+        ? await this.resolveShieldAccountIdentity()
         : await this.options.signer.resolveIdentity(chain.id)
     const identityChain = identity.context.chainAccount.scope.chainId
     if (
@@ -1395,9 +1407,7 @@ export class ConfidentialFundingCoordinator {
     }
     const viewer: OneClickViewer = isZcash
       ? { chainFamily: 'zcash', walletAddress: input.refundAddress, signingMode: 'transparent' }
-      : isNear
-        ? { chainFamily: 'near', walletAddress: refundAddress }
-        : evmRefundViewer(refundAddress, identity)
+      : externalShieldDepositViewer(refundAddress, identity, isNear)
     setStage('quote')
     const quote = minimumMode
       ? await this.options.api.quoteFlexibleDeposit({

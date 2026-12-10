@@ -1,4 +1,5 @@
 import { test } from 'node:test'
+import assert from 'node:assert/strict'
 import { expect } from '@playwright/test'
 import { readFileSync } from 'node:fs'
 import vm from 'node:vm'
@@ -74,7 +75,8 @@ class TestCustomEvent extends TestEvent {
 function createHarness(
   enabledChainFeatureFlags = ['chain.evm'],
   authorizedEvmAccounts = [],
-  includeExistingEthereum = true
+  includeExistingEthereum = true,
+  nearOverride = {}
 ) {
   const listeners = new Map()
   const announcements = []
@@ -139,9 +141,15 @@ function createHarness(
                         ? { address: 'HAgk14JpMQLgt6rVgv7cBQFJWFto5Dqxi472uT3DKpqk' }
                         : {
                             address: 'named-account.near',
-                            publicKey: `ed25519:${'1'.repeat(32)}`
+                            publicKey: nearOverride.publicKey ?? `ed25519:${'1'.repeat(32)}`
                           }
                   }
+                : method === 'signMessage' && message.chainId === 'near'
+                  ? {
+                      target: 'noir-provider',
+                      requestId: message.requestId,
+                      result: nearOverride.signMessage
+                    }
                 : method === 'signAndSendTransaction'
                   ? {
                       target: 'noir-provider',
@@ -586,4 +594,60 @@ test.describe('EIP-6963 provider injection', () => {
       payload: { method: 'disconnect', params: [] }
     })
   })
+})
+
+test('NEAR sign-in and signMessage accept an ML-DSA-65 public key', async () => {
+  const alphabet = '123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz'
+  const bytes = new Uint8Array(1952).fill(2)
+  let number = 0n
+  for (const byte of bytes) number = (number << 8n) | BigInt(byte)
+  let encoded = ''
+  while (number > 0n) {
+    encoded = alphabet[Number(number % 58n)] + encoded
+    number /= 58n
+  }
+  const publicKey = `ml-dsa-65:${encoded}`
+  const signature = 'A'.repeat(Math.ceil(3309 / 3) * 4)
+  const harness = createHarness(['chain.near'], [], true, {
+    publicKey,
+    signMessage: {
+      accountId: 'named-account.near',
+      publicKey,
+      signature
+    }
+  })
+  const connection = await harness.windowMock.noirwallet.near.requestSignIn()
+  expect(connection.accessKey.publicKey).toBe(publicKey)
+  const signed = await harness.windowMock.noirwallet.near.signMessage({
+    message: 'hello',
+    recipient: 'app.near',
+    nonce: new Uint8Array(32)
+  })
+  expect(signed).toMatchObject({ accountId: 'named-account.near', publicKey, signature })
+
+  const shortKey = createHarness(['chain.near'], [], true, {
+    publicKey: `ml-dsa-65:${'1'.repeat(32)}`
+  })
+  await assert.rejects(
+    () => shortKey.windowMock.noirwallet.near.requestSignIn(),
+    /invalid NEAR access key/
+  )
+
+  const longSignature = createHarness(['chain.near'], [], true, {
+    publicKey,
+    signMessage: {
+      accountId: 'named-account.near',
+      publicKey,
+      signature: `${signature}A`
+    }
+  })
+  await assert.rejects(
+    () =>
+      longSignature.windowMock.noirwallet.near.signMessage({
+        message: 'hello',
+        recipient: 'app.near',
+        nonce: new Uint8Array(32)
+      }),
+    /invalid NEAR message signature/
+  )
 })

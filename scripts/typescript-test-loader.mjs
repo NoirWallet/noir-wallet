@@ -22,7 +22,7 @@ export async function resolve(specifier, context, nextResolve) {
       ? new URL(specifier, context.parentURL)
       : null
   if (candidate) {
-    for (const suffix of ['', '.ts', '.tsx', '.js', '/index.ts', '/index.js']) {
+    for (const suffix of ['', '.ts', '.tsx', '.js', '/index.ts', '/index.tsx', '/index.js']) {
       const url = new URL(candidate.href + suffix)
       try {
         if ((await stat(url)).isFile()) return { url: url.href, shortCircuit: true }

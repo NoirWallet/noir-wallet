@@ -170,11 +170,15 @@ export function nearSwapNativeRequiredYocto(
   transactions: readonly NearWrapTransaction[],
   gasPriceYocto: bigint,
   signerId: string,
-  costs: NearSwapNativeCostConfig
+  costs: NearSwapNativeCostConfig,
+  extraExecutionGas = 0n
 ): bigint {
-  if (gasPriceYocto < 0n) throw new Error('RHEA Swap NEAR gas price is invalid')
+  if (gasPriceYocto < 0n || extraExecutionGas < 0n) {
+    throw new Error('RHEA Swap NEAR gas price is invalid')
+  }
   let required = 0n
   for (const transaction of transactions) {
+    required += extraExecutionGas * gasPriceYocto
     const senderIsReceiver = signerId === transaction.receiverId
     required += actionGas(costs.actionReceiptCreation, senderIsReceiver, 'receipt') * gasPriceYocto
     for (const action of transaction.actions) {
@@ -209,6 +213,7 @@ export function nearDirectNativeHoldYocto(
     signerId: string
     costs: NearSwapNativeCostConfig
     storageReserveYocto: bigint
+    extraExecutionGas?: bigint
   }>
 ): bigint {
   if (input.storageReserveYocto < 0n) throw new Error('RHEA Swap NEAR storage reserve is invalid')
@@ -223,7 +228,8 @@ export function nearDirectNativeHoldYocto(
     batch,
     input.gasPriceYocto,
     input.signerId,
-    input.costs
+    input.costs,
+    input.extraExecutionGas ?? 0n
   )
   const hold = required - amount + input.storageReserveYocto
   if (hold < 0n) throw new Error('RHEA Swap NEAR native hold is invalid')

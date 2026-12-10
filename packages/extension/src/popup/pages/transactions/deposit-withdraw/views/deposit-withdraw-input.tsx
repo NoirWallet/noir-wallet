@@ -10,7 +10,9 @@ import { NOIR_PUBLIC_CONFIDENTIAL_TRANSFER_APP_FEES } from '@/services/clients/n
 import { NetworkFeeTierPicker } from '@/popup/components/transaction/NetworkFeeTierPicker'
 import { QuoteFeeAmount } from '@/popup/components/transaction/QuoteFeeAmount'
 import type { ReactNode } from 'react'
+import { NearKeyUnsupportedHint } from '@/popup/components/near/NearKeyUnsupportedHint'
 import { TransactionNotice } from '@/popup/components/transaction/TransactionNotice'
+import { shieldNoRouteNotice } from '../deposit-withdraw-model'
 import { cn } from '@/lib/utils'
 import { formatBalanceTransferFee } from '@/popup/services/balance-transfer-estimate'
 import { formatBaseUnitAmount } from '@/lib/number-format'
@@ -76,6 +78,8 @@ export function DepositWithdrawInput({
     showClusterMethod,
     showDirectMethod,
     clusterUnavailable,
+    blockIntentWithdraw,
+    effective,
     clusterMinimumError,
     clusterEstimate,
     canEstimateMethods,
@@ -290,6 +294,13 @@ export function DepositWithdrawInput({
             )}
           </div>
         )}
+        {blockIntentWithdraw ? (
+          <NearKeyUnsupportedHint
+            className="pt-3"
+            walletId={effective?.walletId}
+            accountId={effective?.accountId}
+          />
+        ) : null}
         {clusterSelected &&
           selected?.chain.chain.family === 'evm' &&
           clusterNetworkFee &&
@@ -329,7 +340,11 @@ export function DepositWithdrawInput({
         ) : transferError ? (
           <TransactionNotice className="mt-2" message={transferError} tone="warning" />
         ) : shieldError && !activeShieldReview ? (
-          <TransactionNotice className="mt-2" message={shieldError} />
+          <TransactionNotice
+            className="mt-2"
+            message={shieldError}
+            tone={shieldError === shieldNoRouteNotice ? 'muted' : 'error'}
+          />
         ) : showGenericEstimateError ? (
           <TransactionNotice
             className="mt-2"

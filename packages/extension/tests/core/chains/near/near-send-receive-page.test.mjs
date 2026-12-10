@@ -14,7 +14,8 @@ import {
   nearPrivatePreparationMatches,
   readNearSendAccount,
   revealNearIncognitoAddress,
-  selectNearReceiveAddress
+  selectNearReceiveAddress,
+  selectNearSendCatalogAccount
 } from '../../../../src/popup/services/near-send-receive-page.ts'
 
 const now = Date.parse('2026-11-23T06:00:00.000Z')
@@ -497,4 +498,91 @@ describe('NEAR send and receive page decisions', () => {
       null
     )
   })
+
+  it('uses the catalog active account when the popup pointer is empty', () => {
+    const ownPea = 'cd'.repeat(32)
+    const externalImplicit = 'aa'.repeat(32)
+    const active = catalogAccount({
+      walletId: 'wallet-native',
+      accountId: 'account-native',
+      active: true,
+      mainAccountId: main,
+      privateExecutionAddress: ownPea
+    })
+    const other = catalogAccount({
+      walletId: 'wallet-other',
+      accountId: 'account-other',
+      active: false,
+      mainAccountId: 'bob.near'
+    })
+    const resolved = selectNearSendCatalogAccount({
+      accounts: [other, active],
+      walletId: null,
+      accountId: null,
+      chainId: 'near:mainnet'
+    })
+    assert.ok(resolved)
+    assert.equal(resolved.mainAccountId, main)
+    assert.equal(resolved.keySource, 'imported')
+    assert.equal(
+      guardNearPublicPrepare({
+        recipient: externalImplicit,
+        amountRaw,
+        chainId: 'near:mainnet',
+        assetId: 'near:mainnet/slip44:397',
+        accountStatus: 'ready',
+        account: resolved,
+        now,
+        localIncognito: false
+      }),
+      null
+    )
+    assert.equal(
+      guardNearPublicPrepare({
+        recipient: ownPea,
+        amountRaw,
+        chainId: 'near:mainnet',
+        assetId: 'near:mainnet/slip44:397',
+        accountStatus: 'ready',
+        account: resolved,
+        now
+      }),
+      NEAR_PRIVATE_SEND_TOGGLE_MESSAGE
+    )
+    assert.equal(
+      selectNearSendCatalogAccount({
+        accounts: [other, active],
+        walletId: 'wallet-other',
+        accountId: 'account-other',
+        chainId: 'near:mainnet'
+      })?.mainAccountId,
+      'bob.near'
+    )
+    assert.equal(
+      selectNearSendCatalogAccount({
+        accounts: [],
+        walletId: null,
+        accountId: null,
+        chainId: 'near:mainnet'
+      }),
+      null
+    )
+  })
 })
+
+function catalogAccount({ walletId, accountId, active, mainAccountId, privateExecutionAddress }) {
+  return {
+    walletId,
+    accountId,
+    accountIndex: 0,
+    active,
+    walletSource: { kind: 'private-key', chainFamily: 'near' },
+    networks: [
+      {
+        chain: { id: 'near:mainnet', family: 'near' },
+        addresses: [{ value: mainAccountId, preferredForReceive: true }],
+        ...(privateExecutionAddress === undefined ? {} : { privateExecutionAddress })
+      }
+    ]
+  }
+}

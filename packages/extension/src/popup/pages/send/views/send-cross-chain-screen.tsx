@@ -1,5 +1,3 @@
-import { resolveChainIconAlias } from '@/lib/chain-icon'
-import { isSelectableChainFamily } from '@/popup/services/chain-selection-availability'
 import { CrossChainSendAdapter } from '../../swap'
 import type { useSendDestinations } from '../hooks/use-send-destinations'
 import type { SendEntry } from '../hooks/use-send-entry'
@@ -20,8 +18,8 @@ export function SendCrossChainScreen({
     <CrossChainSendAdapter
       draft={session.draft}
       originPath={entry.originPath}
-      localDestinations={[
-        ...(zcashNetworkOption
+      localDestinations={
+        zcashNetworkOption
           ? [
               {
                 option: {
@@ -32,24 +30,8 @@ export function SendCrossChainScreen({
                 onSelect: destinations.openPublicZcash
               }
             ]
-          : []),
-        ...destinations.accountSendChains.flatMap(chain =>
-          chain.family === 'near' &&
-          chain.transactionAvailable &&
-          isSelectableChainFamily('near', __ENABLED_CHAIN_FEATURE_FLAGS__)
-            ? [
-                {
-                  option: {
-                    id: chain.id,
-                    name: chain.displayName,
-                    icon: resolveChainIconAlias(chain.family, chain.displayName, chain.id)
-                  },
-                  onSelect: () => destinations.selectNativePublicNetwork(chain.id)
-                }
-              ]
-            : []
-        )
-      ]}
+          : []
+      }
       onBack={onBack}
       onReturn={destinations.handleCrossChainReturn}
     />

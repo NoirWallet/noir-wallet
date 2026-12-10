@@ -36,7 +36,8 @@ import { NEAR_INCOGNITO_UNFUNDED_ERROR } from './near-private-route'
 import { acceptNearDirectDeposit } from '@/core/chains/near/near-incognito-move'
 import {
   nearExpectedNetworkFeeFromConfig,
-  nearFunctionCallArgBytes
+  nearFunctionCallArgBytes,
+  nearMlDsaExtraExecutionGas
 } from '@/infrastructure/chains/near/near-network-fee'
 import type { NearNativeTransferCostConfig } from '@/infrastructure/chains/near/near-rpc-types'
 import {
@@ -53,8 +54,11 @@ import {
   type NearReadRpc
 } from '@/infrastructure/chains/near'
 import type { NearCommitBroadcastRpc } from '@/infrastructure/chains/near/near-rpc-types'
-import type { NearMultichainSigningClient } from '@/infrastructure/keyring/multichain/near-signing-client'
-import { NearMultichainSigningClient as NearSigner } from '@/infrastructure/keyring/multichain/near-signing-client'
+import {
+  NearMultichainSigningClient as NearSigner,
+  readNearFullAccessKey,
+  type NearMultichainSigningClient
+} from '@/infrastructure/keyring/multichain/near-signing-client'
 import {
   IndexedDbStorageV2Repository,
   IndexedDbTransactionRepository
@@ -110,7 +114,8 @@ function isNearNativeHoldToken(tokenIn: string): boolean {
 function nearDirectExpectedFeeYocto(
   transactions: readonly NearWrapTransaction[],
   gasPriceRaw: string,
-  costs: NearNativeTransferCostConfig
+  costs: NearNativeTransferCostConfig,
+  extraExecutionGas = 0n
 ): string {
   if (!/^(?:0|[1-9][0-9]*)$/.test(gasPriceRaw)) {
     throw new Error('RHEA Swap NEAR gas price is unavailable')
@@ -122,6 +127,7 @@ function nearDirectExpectedFeeYocto(
     total += nearExpectedNetworkFeeFromConfig({
       gasPriceYocto,
       costs,
+      extraExecutionGas,
       selfReceiver:
         transaction.signerId !== undefined && transaction.signerId === transaction.receiverId,
       actions: transaction.actions.map(action => {
@@ -506,7 +512,18 @@ export class RheaSwapNearCoordinator {
       }
       requests = spent.transactions
     }
-    const accessKey = await this.options.rpc.getAccessKey(sender, identity.publicKey)
+    const [accessKey, gasPriceRaw, costs] = await Promise.all([
+      this.options.rpc.getAccessKey(sender, identity.publicKey),
+      this.options.rpc.getGasPrice(),
+      this.options.rpc.getNativeTransferCostConfig()
+    ])
+    // Price the requests that will be signed. A quote plan can be rewritten before this point.
+    const networkFeeYocto = nearDirectExpectedFeeYocto(
+      requests,
+      gasPriceRaw,
+      costs,
+      nearMlDsaExtraExecutionGas(identity.publicKey)
+    )
     if (!accessKey || accessKey.permission.kind !== 'full-access') {
       throw new Error(
         identity.kind === 'pea-near-transaction'
@@ -618,7 +635,8 @@ export class RheaSwapNearCoordinator {
       sender,
       summaries: Object.freeze(prepared.map(command => command.summary)),
       payloadFingerprint: pending.payloadFingerprint,
-      expiresAt: pending.expiresAt
+      expiresAt: pending.expiresAt,
+      networkFeeYocto
     })
   }
 
@@ -1196,6 +1214,18 @@ export class RheaSwapNearCoordinator {
     })
   }
 
+  private async nearSigningExtraGas(sender: string): Promise<bigint> {
+    const context = await this.options.loadContext()
+    if (
+      !context ||
+      context.chainAccount.identity.kind !== 'account-identifier' ||
+      context.chainAccount.identity.value !== sender
+    ) {
+      return 0n
+    }
+    return nearMlDsaExtraExecutionGas(context.publicKey)
+  }
+
   async readNearDirectNativeHold(quoteHandle: string, senderValue: string): Promise<string> {
     const sender = parseNearAccountId(senderValue, 'RHEA Swap NEAR sender')
     const quote = await this.options.service.readQuoteSecurityContext(quoteHandle)
@@ -1244,6 +1274,7 @@ export class RheaSwapNearCoordinator {
       gasPriceYocto: spot > minimum ? spot : minimum,
       signerId: sender,
       costs,
+      extraExecutionGas: await this.nearSigningExtraGas(sender),
       storageReserveYocto: nearAccountStorageReserveYocto(
         BigInt(account.storageUsage),
         BigInt(costs.storageAmountPerByteRaw)
@@ -1279,7 +1310,12 @@ export class RheaSwapNearCoordinator {
       this.options.rpc.getGasPrice(),
       this.options.rpc.getNativeTransferCostConfig()
     ])
-    return nearDirectExpectedFeeYocto(transactions, gasPriceRaw, costs)
+    return nearDirectExpectedFeeYocto(
+      transactions,
+      gasPriceRaw,
+      costs,
+      await this.nearSigningExtraGas(sender)
+    )
   }
 
   private async assertNativeNearBalance(
@@ -1306,7 +1342,8 @@ export class RheaSwapNearCoordinator {
       requests,
       spot > minimum ? spot : minimum,
       sender,
-      costs
+      costs,
+      await this.nearSigningExtraGas(sender)
     )
     if (BigInt(account.amountRaw) < required) {
       throw new Error(formatNearBalanceShortage(account.amountRaw, required.toString()))
@@ -1321,7 +1358,13 @@ export function createBackgroundRheaSwapNearCoordinator(
   const network = resolveNearRuntimeNetworkConfig(DEFAULT_NETWORK, settings)
   const storage = new IndexedDbStorageV2Repository()
   const rpc = createConfiguredNearRpcClient({ chainId: network.chainId, rpcUrl: network.rpcUrl })
-  const signer = new NearSigner({ credentials: credentialSession, ledger: nearLedgerSigningBridge })
+  const signer = new NearSigner({
+    credentials: credentialSession,
+    ledger: nearLedgerSigningBridge,
+    readAccessKey: readNearFullAccessKey((accountId, publicKey, signal) =>
+      rpc.getAccessKey(accountId, publicKey, signal)
+    )
+  })
   return new RheaSwapNearCoordinator({
     service,
     signer,

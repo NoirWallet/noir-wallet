@@ -32,10 +32,12 @@ import { SecureWallet } from './pages/onboarding/SecureWallet'
 import { ViewPhrase } from './pages/onboarding/ViewPhrase'
 import { ConfirmPhrase } from './pages/onboarding/ConfirmPhrase'
 import { Congratulations } from './pages/onboarding/Congratulations'
+import { NearNamedAccountPage } from './pages/near/NearNamedAccountPage'
 import { ImportWordCount } from './pages/onboarding/ImportWordCount'
 import { CreateWordCount } from './pages/onboarding/CreateWordCount'
 import { ImportWallet } from './pages/onboarding/ImportWallet'
 import { ImportAccounts } from './pages/onboarding/ImportAccounts'
+import { NearAccountDiscoveryPage } from './pages/onboarding/NearAccountDiscoveryPage'
 import { ImportPassword } from './pages/onboarding/ImportPassword'
 import { Unlock } from './pages/onboarding/Unlock'
 
@@ -48,6 +50,10 @@ import { ZcashSettings } from './pages/account/ZcashSettings'
 import { ImportPrivateKey } from './pages/account/ImportPrivateKey'
 import { ExportPrivateKey } from './pages/account/ExportPrivateKey'
 import { ExportViewingKey } from './pages/account/ExportViewingKey'
+import { NearAccessKeysPage } from './pages/near/access-keys/NearAccessKeysPage'
+import { NearAccessKeyAddPage } from './pages/near/access-keys/NearAccessKeyAddPage'
+import { NearAccessKeyImportPage } from './pages/near/access-keys/NearAccessKeyImportPage'
+import { NearAccessKeyExportPage } from './pages/near/access-keys/NearAccessKeyExportPage'
 
 // Transaction Pages
 import { Send } from './pages/send'
@@ -107,6 +113,11 @@ const LedgerConnect = lazy(() =>
 )
 const LedgerSign = lazy(() =>
   import('./pages/hardware/LedgerSign').then(module => ({ default: module.LedgerSign }))
+)
+const NearLedgerAccessKey = lazy(() =>
+  import('./pages/hardware/NearLedgerAccessKey').then(module => ({
+    default: module.NearLedgerAccessKey
+  }))
 )
 import { useActiveAccountNetworks } from './hooks/useActiveAccountNetworks'
 import { useSoftwareWalletLocale } from './i18n/software-wallet-locale'
@@ -195,9 +206,11 @@ function AppRoutes() {
         <Route path="create-word-count" element={<CreateWordCount />} />
         <Route path="view-phrase" element={<ViewPhrase />} />
         <Route path="confirm-phrase" element={<ConfirmPhrase />} />
+        <Route path="near-named-account" element={<NearNamedAccountPage />} />
         <Route path="congratulations" element={<Congratulations />} />
         <Route path="import-word-count" element={<ImportWordCount />} />
         <Route path="import" element={<ImportWallet />} />
+        <Route path="import-near-discovery" element={<NearAccountDiscoveryPage />} />
         <Route path="import-accounts" element={<ImportAccounts />} />
         <Route path="import-password" element={<ImportPassword />} />
       </Route>
@@ -211,6 +224,10 @@ function AppRoutes() {
       <Route path="/asset-detail" element={<AssetDetail />} />
       <Route path="/account-list" element={<AccountList />} />
       <Route path="/account-detail" element={<AccountDetail />} />
+      <Route path="/near-access-keys" element={<NearAccessKeysPage />} />
+      <Route path="/near-access-keys/add" element={<NearAccessKeyAddPage />} />
+      <Route path="/near-access-keys/import" element={<NearAccessKeyImportPage />} />
+      <Route path="/near-access-keys/export" element={<NearAccessKeyExportPage />} />
       <Route path="/account-networks" element={<ManageAccountNetworks />} />
       <Route path="/add-wallet" element={<AddWalletEntry />} />
       <Route path="/import-wallet" element={<ImportWalletEntry />} />
@@ -252,6 +269,14 @@ function AppRoutes() {
         element={
           <Suspense fallback={<RouteLoadingSkeleton title="Ledger signing" variant="form" />}>
             <LedgerSign />
+          </Suspense>
+        }
+      />
+      <Route
+        path="/hardware/near-ledger-key"
+        element={
+          <Suspense fallback={<RouteLoadingSkeleton title="Connect Ledger" variant="form" />}>
+            <NearLedgerAccessKey />
           </Suspense>
         }
       />

@@ -214,17 +214,36 @@ export function formatMinimumDepositPaymentAmount(
   })
 }
 
-export function formatShieldReceiveNetworkMinimum(
+function positiveCatalogPrice(priceUsd: string | undefined): Big | null {
+  if (!priceUsd) return null
+  try {
+    const price = new Big(priceUsd)
+    return price.gt(0) ? price : null
+  } catch {
+    return null
+  }
+}
+
+function formatRoundedUpDepositUsd(value: Big): string {
+  const [whole, fraction] = value.round(2, Big.roundUp).toFixed(2).split('.')
+  return `$${whole.replace(/\B(?=(\d{3})+(?!\d))/g, ',')}.${fraction}`
+}
+
+export function formatShieldReceiveMinimumDeposit(
   record: ExternalShieldDeposit,
-  priceUsd: number | undefined
-): string | null {
+  priceUsd: string | undefined,
+  symbol: string
+): string {
   const minimumRaw = record.minimumInputRaw ?? record.amountRaw
   const amount = formatDepositAmount(minimumRaw, record.sourceDecimals)
-  if (amount === null) return null
-  if (priceUsd !== undefined && Number.isFinite(priceUsd) && priceUsd > 0) {
-    if (new Big(amount).times(priceUsd).lte(1)) return null
-  }
-  return formatMinimumDepositPaymentAmount(minimumRaw, record.sourceDecimals)
+  const price = positiveCatalogPrice(priceUsd)
+  if (amount !== null && price && price.times(amount).lte(1)) return 'Minimum deposit $1'
+  const tokenAmount = formatMinimumDepositPaymentAmount(minimumRaw, record.sourceDecimals)
+  if (!tokenAmount) return 'Minimum deposit $1'
+  const usd = amount !== null && price ? formatRoundedUpDepositUsd(price.times(amount)) : null
+  return usd
+    ? `Minimum deposit ${usd} (at least ${tokenAmount} ${symbol} on this network)`
+    : `Minimum deposit $1 (at least ${tokenAmount} ${symbol} on this network)`
 }
 
 export function hasDepositSettlementShortfall(record: ExternalShieldDeposit): boolean {

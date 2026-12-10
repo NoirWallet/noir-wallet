@@ -1,5 +1,7 @@
 import {
+  NEAR_ML_DSA_65_EXTRA_EXECUTION_GAS,
   nearExpectedNetworkFeeYocto,
+  parseNearAnyPublicKey,
   type NearExpectedFeeAction,
   type NearExpectedFeeCosts,
   type NearProtocolGasCost
@@ -51,6 +53,12 @@ export function nearFunctionCallArgBytes(
   return new TextEncoder().encode(methodName).length + argBytes
 }
 
+export function nearMlDsaExtraExecutionGas(publicKey: string): bigint {
+  return parseNearAnyPublicKey(publicKey).scheme === 'ml-dsa-65'
+    ? NEAR_ML_DSA_65_EXTRA_EXECUTION_GAS
+    : 0n
+}
+
 export function nearExpectedNetworkFeeFromConfig(input: {
   readonly gasPriceYocto: bigint
   readonly costs: NearNativeTransferCostConfig
@@ -58,6 +66,7 @@ export function nearExpectedNetworkFeeFromConfig(input: {
   readonly implicitReceiver?: boolean
   readonly createsImplicitAccount?: boolean
   readonly actions: readonly NearExpectedFeeAction[]
+  readonly extraExecutionGas?: bigint
 }): bigint {
   const parsed = nearProtocolFeeCosts(input.costs)
   return nearExpectedNetworkFeeYocto({
@@ -68,6 +77,7 @@ export function nearExpectedNetworkFeeFromConfig(input: {
     implicitReceiver: input.implicitReceiver ?? false,
     createsImplicitAccount: input.createsImplicitAccount ?? false,
     costs: parsed,
-    actions: input.actions
+    actions: input.actions,
+    extraExecutionGas: input.extraExecutionGas ?? 0n
   })
 }

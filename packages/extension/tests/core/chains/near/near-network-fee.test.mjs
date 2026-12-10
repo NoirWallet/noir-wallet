@@ -2,6 +2,7 @@ import { test } from 'node:test'
 import { expect } from '@playwright/test'
 
 import {
+  NEAR_ML_DSA_65_EXTRA_EXECUTION_GAS,
   NEAR_SIMPLE_FUNCTION_EXECUTION_GAS,
   nearExpectedNetworkFeeYocto
 } from '../../../../src/core/chains/near/index.ts'
@@ -202,4 +203,24 @@ test('caps the simple-call allowance by attached gas and skips other methods', (
     })
     expect(fee).toBe(0n)
   }
+})
+
+test('adds 100 Ggas of burned execution only when extra gas is set', () => {
+  const input = {
+    gasPriceYocto: gasPrice,
+    minimumGasPurchasePriceYocto: minimumPurchase,
+    accountCreationChargeYocto: accountCreationCharge,
+    selfReceiver: true,
+    implicitReceiver: false,
+    createsImplicitAccount: false,
+    costs: liveCosts,
+    actions: [{ kind: 'transfer' }]
+  }
+  const plain = nearExpectedNetworkFeeYocto(input)
+  const withExtra = nearExpectedNetworkFeeYocto({
+    ...input,
+    extraExecutionGas: NEAR_ML_DSA_65_EXTRA_EXECUTION_GAS
+  })
+  expect(NEAR_ML_DSA_65_EXTRA_EXECUTION_GAS).toBe(100_000_000_000n)
+  expect(withExtra - plain).toBe(NEAR_ML_DSA_65_EXTRA_EXECUTION_GAS * gasPrice)
 })

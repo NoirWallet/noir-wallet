@@ -12,7 +12,7 @@ const ordinalSuffix = { one: 'st', two: 'nd', few: 'rd', other: 'th', zero: 'th'
 
 export function ConfirmPhrase() {
   const { t, locale, errorText } = useOnboardingTranslation()
-  const { navigate } = useNavigate()
+  const { replace } = useNavigate()
   const {
     flowMode,
     seedPhrase,
@@ -35,19 +35,9 @@ export function ConfirmPhrase() {
     locale === 'en' ? `${number}${ordinalSuffix[englishOrdinal.select(number)]}` : number
 
   const handleNext = async () => {
-    if (verifySeedPhrase()) {
-      if (flowMode === 'addWallet') {
-        const success = await addWallet()
-        if (success) {
-          navigate('/onboarding/congratulations')
-        }
-      } else {
-        const success = await createWallet()
-        if (success) {
-          navigate('/onboarding/congratulations')
-        }
-      }
-    }
+    if (!verifySeedPhrase()) return
+    const destination = flowMode === 'addWallet' ? await addWallet() : await createWallet()
+    if (destination) replace(destination)
   }
 
   return (

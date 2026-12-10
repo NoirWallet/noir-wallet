@@ -59,6 +59,19 @@ export interface NearAccessKeySnapshot {
   readonly blockHeight: number
 }
 
+export interface NearAccessKeyListEntry {
+  readonly publicKey: string
+  readonly nonce: string
+  readonly permission: NearAccessKeyPermission
+}
+
+export interface NearAccessKeyListSnapshot {
+  readonly accountId: string
+  readonly keys: readonly NearAccessKeyListEntry[]
+  readonly blockHash: string
+  readonly blockHeight: number
+}
+
 export interface NearFinalBlockSnapshot {
   readonly hash: string
   readonly height: number
@@ -83,6 +96,14 @@ export interface NearNativeTransferCostConfig {
   readonly addFullAccessKey: NearGasCostComponents
   readonly functionCall: NearGasCostComponents
   readonly functionCallPerByte: NearGasCostComponents
+}
+
+export interface NearAccessKeyFeeConfig {
+  readonly chainId: string
+  readonly minGasPurchasePriceRaw: string
+  readonly actionReceiptCreation: NearGasCostComponents
+  readonly addFullAccessKey: NearGasCostComponents
+  readonly deleteKey: NearGasCostComponents
 }
 
 export interface NearFungibleTokenBalanceSnapshot {
@@ -119,11 +140,16 @@ export interface NearReadRpc {
     publicKey: string,
     signal?: AbortSignal
   ) => Promise<NearAccessKeySnapshot | null>
+  readonly listAccessKeys: (
+    accountId: string,
+    signal?: AbortSignal
+  ) => Promise<NearAccessKeyListSnapshot>
   readonly getFinalBlock: (signal?: AbortSignal) => Promise<NearFinalBlockSnapshot>
   readonly getGasPrice: (signal?: AbortSignal) => Promise<string>
   readonly getNativeTransferCostConfig: (
     signal?: AbortSignal
   ) => Promise<NearNativeTransferCostConfig>
+  readonly getAccessKeyFeeConfig: (signal?: AbortSignal) => Promise<NearAccessKeyFeeConfig>
   readonly getTransactionStatus: (
     transactionHash: string,
     signerId: string,

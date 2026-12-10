@@ -716,6 +716,8 @@ export interface RheaSwapNearTransactionBatchReview {
   readonly summaries: readonly SigningSummary[]
   readonly payloadFingerprint: string
   readonly expiresAt: number
+  /** Expected burned NEAR gas for the transactions this review will sign. */
+  readonly networkFeeYocto: string
 }
 
 export interface RheaSwapSignedOrderResult {

@@ -184,10 +184,27 @@ function optionalRawAmount(value: unknown): string | undefined {
   return typeof value === 'string' && /^\d+$/.test(value) ? value : undefined
 }
 
-/** One whole token, used when a bridge floor of zero cannot be quoted. */
-function oneWholeTokenRaw(decimals: number): string | undefined {
+const BRIDGE_MINIMUM_AMOUNT = /amount is too low for bridge,?\s*try at least (0|[1-9][0-9]*)\b/i
+
+function reportedBridgeMinimum(error: unknown): string | undefined {
+  return error instanceof ConfidentialFundingApiError && error.status === 400
+    ? error.message.match(BRIDGE_MINIMUM_AMOUNT)?.[1]
+    : undefined
+}
+
+/** Quote probe when the bridge reports a zero floor. One tenth of a token, not a deposit minimum. */
+function zeroFloorProbeRaw(decimals: number): string | undefined {
   if (!Number.isInteger(decimals) || decimals < 0 || decimals > 36) return undefined
-  return (10n ** BigInt(decimals)).toString()
+  if (decimals === 0) return '1'
+  return (10n ** BigInt(decimals - 1)).toString()
+}
+
+function bufferedFlexibleDepositAmount(minimumRaw: string): string {
+  if (minimumRaw.length > 78) throw new Error('Confidential minimum input is invalid')
+  const minimum = BigInt(minimumRaw)
+  const amountRaw = (minimum + (minimum + 9n) / 10n).toString()
+  if (amountRaw.length > 78) throw new Error('Confidential input amount is invalid')
+  return amountRaw
 }
 
 function requiredCorrelation(value: Record<string, unknown>): string {
@@ -415,6 +432,7 @@ export async function quoteFlexibleDeposit(
     slippageBps: input.slippageBps
   }
   let minimumInputRaw: string
+  let usedZeroFloorProbe = false
   try {
     const quoted = parseQuote(
       await requestOneClickQuote(context.config.oneClickApiUrl, request, requestJson, {
@@ -427,36 +445,46 @@ export async function quoteFlexibleDeposit(
     }
     minimumInputRaw = quoted.quote.minAmountIn!
   } catch (error) {
-    const reported =
-      error instanceof ConfidentialFundingApiError && error.status === 400
-        ? error.message.match(
-            /amount is too low for bridge,?\s*try at least (0|[1-9][0-9]*)\b/i
-          )?.[1]
-        : undefined
-    const minimum = reported === '0' ? oneWholeTokenRaw(input.decimals) : reported
+    const reported = reportedBridgeMinimum(error)
+    const minimum = reported === '0' ? zeroFloorProbeRaw(input.decimals) : reported
     if (!minimum || minimum.length > 78 || BigInt(minimum) <= BigInt(request.amount)) throw error
+    usedZeroFloorProbe = reported === '0'
     minimumInputRaw = minimum
   }
-  if (minimumInputRaw.length > 78) throw new Error('Confidential minimum input is invalid')
-  const minimum = BigInt(minimumInputRaw)
-  const amountRaw = (minimum + (minimum + 9n) / 10n).toString()
-  if (amountRaw.length > 78) throw new Error('Confidential input amount is invalid')
-  const pricedRequest = { ...request, dry: false, amount: amountRaw }
-  const pricedBinding = { ...binding, amountRaw }
-  const baseline = await quoteProviderFees(context, pricedRequest)
-  assertFlexibleExternalDepositQuoteBinding(baseline.quote, pricedBinding, Date.now(), true)
-  const priced = await requestQuoteWithFees(
-    context,
-    pricedRequest,
-    NOIR_PUBLIC_CONFIDENTIAL_TRANSFER_APP_FEES,
-    baseline.fees,
-    { viewer: input.viewer }
-  )
-  assertFlexibleExternalDepositQuoteBinding(priced, pricedBinding)
-  if (nearSource && priced.quote.depositMemo) {
-    throw new Error('NEAR Shield quote must not include a memo')
+  const quoteAtFloor = async (floorRaw: string): Promise<ConfidentialQuote> => {
+    const amountRaw = bufferedFlexibleDepositAmount(floorRaw)
+    const pricedRequest = { ...request, dry: false, amount: amountRaw }
+    const pricedBinding = { ...binding, amountRaw }
+    const baseline = await quoteProviderFees(context, pricedRequest)
+    assertFlexibleExternalDepositQuoteBinding(baseline.quote, pricedBinding, Date.now(), true)
+    const priced = await requestQuoteWithFees(
+      context,
+      pricedRequest,
+      NOIR_PUBLIC_CONFIDENTIAL_TRANSFER_APP_FEES,
+      baseline.fees,
+      { viewer: input.viewer }
+    )
+    assertFlexibleExternalDepositQuoteBinding(priced, pricedBinding)
+    if (nearSource && priced.quote.depositMemo) {
+      throw new Error('NEAR Shield quote must not include a memo')
+    }
+    return priced
   }
-  return priced
+  try {
+    return await quoteAtFloor(minimumInputRaw)
+  } catch (error) {
+    if (!usedZeroFloorProbe) throw error
+    const reported = reportedBridgeMinimum(error)
+    if (
+      !reported ||
+      reported === '0' ||
+      reported.length > 78 ||
+      BigInt(reported) <= BigInt(minimumInputRaw)
+    ) {
+      throw error
+    }
+    return quoteAtFloor(reported)
+  }
 }
 
 export async function quoteExactOutput(

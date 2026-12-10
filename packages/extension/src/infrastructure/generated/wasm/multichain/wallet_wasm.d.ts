@@ -18,6 +18,7 @@ export class WalletEngine {
     confirmTronMessage(session_id: number, request_id: number): any;
     confirmTronTransaction(session_id: number, request_id: number): any;
     coreInfo(): any;
+    createNearMlDsa65Key(chain_id: string, password: string): any;
     createWallet(word_count: number, password: string, bip39_passphrase: string): any;
     deriveBitcoinAccount(session_id: number, chain_id: string, address_type: string, account_index: number, change: boolean, address_index: number): any;
     deriveBitcoinAccounts(session_id: number, chain_id: string, address_type: string, account_index: number, change: boolean, start_address_index: number, count: number): any;
@@ -25,6 +26,7 @@ export class WalletEngine {
     deriveDashAccounts(session_id: number, chain_id: string, account_index: number, change: boolean, start_address_index: number, count: number): any;
     deriveEvmAccount(session_id: number, chain_id: string, address_index: number): any;
     deriveNearAccount(session_id: number, chain_id: string, account_index: number): any;
+    deriveNearMlDsa65Key(session_id: number, chain_id: string, account_index: number): any;
     derivePeaAccount(session_id: number, request: string): any;
     deriveSolanaAccount(session_id: number, chain_id: string, account_index: number): any;
     deriveTronAccount(session_id: number, chain_id: string, address_index: number): any;
@@ -42,6 +44,8 @@ export class WalletEngine {
     prepareEvmTransaction(session_id: number, chain_id: string, address_index: number, request: any): any;
     prepareEvmTypedData(session_id: number, chain_id: string, address_index: number, typed_data_json: string): any;
     prepareNearMessage(session_id: number, request: any): any;
+    prepareNearMlDsa65Message(session_id: number, request: any): any;
+    prepareNearMlDsa65Transaction(session_id: number, request: any): any;
     prepareNearTransaction(session_id: number, request: any): any;
     preparePeaBitcoinMessage(session_id: number, pea_request: string, chain_id: string, message: Uint8Array): any;
     preparePeaBitcoinPsbt(session_id: number, pea_request: string, chain_id: string, psbt_base64: string): any;
@@ -87,6 +91,7 @@ export interface InitOutput {
     readonly walletengine_confirmTronMessage: (a: number, b: number, c: number, d: number) => void;
     readonly walletengine_confirmTronTransaction: (a: number, b: number, c: number, d: number) => void;
     readonly walletengine_coreInfo: (a: number, b: number) => void;
+    readonly walletengine_createNearMlDsa65Key: (a: number, b: number, c: number, d: number, e: number, f: number) => void;
     readonly walletengine_createWallet: (a: number, b: number, c: number, d: number, e: number, f: number, g: number) => void;
     readonly walletengine_deriveBitcoinAccount: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number, j: number) => void;
     readonly walletengine_deriveBitcoinAccounts: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number, j: number, k: number) => void;
@@ -94,6 +99,7 @@ export interface InitOutput {
     readonly walletengine_deriveDashAccounts: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number) => void;
     readonly walletengine_deriveEvmAccount: (a: number, b: number, c: number, d: number, e: number, f: number) => void;
     readonly walletengine_deriveNearAccount: (a: number, b: number, c: number, d: number, e: number, f: number) => void;
+    readonly walletengine_deriveNearMlDsa65Key: (a: number, b: number, c: number, d: number, e: number, f: number) => void;
     readonly walletengine_derivePeaAccount: (a: number, b: number, c: number, d: number) => void;
     readonly walletengine_deriveSolanaAccount: (a: number, b: number, c: number, d: number, e: number, f: number) => void;
     readonly walletengine_deriveTronAccount: (a: number, b: number, c: number, d: number, e: number, f: number) => void;
@@ -111,6 +117,8 @@ export interface InitOutput {
     readonly walletengine_prepareEvmTransaction: (a: number, b: number, c: number, d: number, e: number, f: number, g: number) => void;
     readonly walletengine_prepareEvmTypedData: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number) => void;
     readonly walletengine_prepareNearMessage: (a: number, b: number, c: number, d: number) => void;
+    readonly walletengine_prepareNearMlDsa65Message: (a: number, b: number, c: number, d: number) => void;
+    readonly walletengine_prepareNearMlDsa65Transaction: (a: number, b: number, c: number, d: number) => void;
     readonly walletengine_prepareNearTransaction: (a: number, b: number, c: number, d: number) => void;
     readonly walletengine_preparePeaBitcoinMessage: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number) => void;
     readonly walletengine_preparePeaBitcoinPsbt: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number) => void;

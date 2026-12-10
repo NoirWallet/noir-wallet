@@ -19,7 +19,7 @@ export interface PublicSendNetworkOption {
 
 export type PublicSendNetworkAction = 'ignore' | 'zcash' | 'native' | 'cross-chain'
 
-const BRIDGED_FAMILIES = new Set(['evm', 'solana'])
+const BRIDGED_FAMILIES = new Set(['evm', 'solana', 'near'])
 
 function canSwitchTo(
   chain: PublicSendNetworkChain,
@@ -43,8 +43,9 @@ function toOption(chain: PublicSendNetworkChain, switchesAsset: boolean): Public
 }
 
 /**
- * Public Send network list. EVM and Solana keep same-asset bridge destinations.
- * NEAR and Zcash switch the form to that chain's public transfer instead.
+ * Public Send network list. EVM, Solana, and NEAR keep same-asset bridge destinations
+ * when those chains are cross-chain candidates. Zcash, and account chains outside that
+ * candidate list, switch the form to that chain's public transfer instead.
  */
 export function buildPublicSendDestinationNetworks(input: {
   readonly source: PublicSendNetworkChain

@@ -14,7 +14,7 @@ type ShieldTransferAsset = Pick<
 >
 
 export type SwapSessionBindings = {
-  CROSS_CHAIN_SEND_CAPABILITIES: Readonly<{ evm: boolean; solana: boolean }>
+  CROSS_CHAIN_SEND_CAPABILITIES: Readonly<{ evm: boolean; solana: boolean; near?: boolean }>
   accountNetworksError: boolean
   accountNetworksReady: boolean
   activeScopeRef: import('react').RefObject<string | null | undefined>

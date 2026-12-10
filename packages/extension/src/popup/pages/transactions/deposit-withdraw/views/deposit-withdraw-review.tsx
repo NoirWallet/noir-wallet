@@ -1,5 +1,5 @@
 import { AmountDisplay } from '@/popup/components/common/AmountDisplay'
-import type { DepositWithdrawModel } from '../deposit-withdraw-model'
+import { shieldNoRouteNotice, type DepositWithdrawModel } from '../deposit-withdraw-model'
 import { NetworkFeeTierPicker } from '@/popup/components/transaction/NetworkFeeTierPicker'
 import { QuoteFeeAmount } from '@/popup/components/transaction/QuoteFeeAmount'
 import { ShieldProviderLogo } from '@/popup/components/portfolio/shield-providers'
@@ -215,7 +215,9 @@ export function DepositWithdrawReview({ model }: { readonly model: DepositWithdr
             <TransactionNotice
               className="mt-3"
               message={shieldError}
-              tone={feeRefresh ? 'warning' : 'error'}
+              tone={
+                shieldError === shieldNoRouteNotice ? 'muted' : feeRefresh ? 'warning' : 'error'
+              }
               retrying={cancellingShield || preparingShield}
               onRetry={
                 feeRefresh

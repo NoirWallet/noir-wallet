@@ -1,6 +1,7 @@
 import { isDeprecatedIntentsToken } from '@/services/clients/near-intents/assets'
 import {
   isOneClickConfidentialRoute,
+  chooseConfidentialOneClickViewer,
   normalizeBuild,
   normalizeOrderStatus,
   normalizeQuote,
@@ -38,6 +39,7 @@ import {
   type RheaSwapCatalogResult,
   type PrivateQuotePurpose
 } from './model'
+import { loadConfidentialViewerChoice } from '@/background/confidential-viewer-choice'
 import { isRheaIntentsRoute } from '@/core/transactions/domain/protocol'
 import { readRheaDestinationHash } from './order-status'
 import { getRheaSwapQuoteDeadline, isRheaSwapQuoteFresh } from './quote-validity'
@@ -848,14 +850,21 @@ export class RheaSwapService {
     if (!scope || !record.build || !this.client.getPublicConfidentialTransferStatus) return null
     const order = this.readBuild(record, true).deposit
     if (!order || order.depositAddress !== orderId) return null
-    const viewer =
+    const fallback =
       order.viewer ??
       publicConfidentialRefundViewer(
         record.request.fromChain,
         record.request.sender,
         record.privateSwapScope?.purpose
       )
-    if (!viewer) return null
+    if (!fallback) return null
+    const choice = await loadConfidentialViewerChoice({
+      walletId: scope.walletId,
+      accountId: scope.accountId,
+      nearAccountId: fallback.chainFamily === 'near' ? fallback.walletAddress : null
+    }).catch(() => null)
+    const viewer = chooseConfidentialOneClickViewer(fallback, choice)
+    if (!viewer) return { status: 'FAILED', code: 'unsupported_wallet_type' }
     const { depositAddress, depositMemo } = order
     return this.client.getPublicConfidentialTransferStatus(
       { depositAddress, ...(depositMemo === undefined ? {} : { depositMemo }), viewer },

@@ -1,4 +1,6 @@
 import { resolveShieldLoginKind, type ShieldLoginKind } from '@/core/accounts/confidential-identity'
+import { loadNearMessageKeyFacts } from '@/core/chains/near/near-message-auth'
+import { nearAccessKeyChainId } from '@/core/chains/near/key-capabilities'
 import type { ChainId } from '@/core/chains/domain'
 import { supportsEvmConfidentialShield } from '@/core/chains/evm'
 import {
@@ -193,10 +195,29 @@ export class ConfidentialFundingSigner {
     if (!near || near.chainId !== chainId) return null
     const context = await near.loadContext(chainId)
     if (!context) return null
-    return resolveShieldLoginKind({
-      walletSource: context.keyDomainSource,
-      accountIndex: context.accountIndex
-    })
+    return this.shieldLoginKind(context, context.accountIndex)
+  }
+
+  private async shieldLoginKind(
+    context: ActiveEvmPortfolioContext,
+    accountIndex: number
+  ): Promise<ShieldLoginKind> {
+    const chainId = context.chainAccount.scope.chainId
+    const nearAccountId =
+      context.chainAccount.identity.kind === 'account-identifier'
+        ? context.chainAccount.identity.value
+        : null
+    const nearChainId = nearAccessKeyChainId(chainId)
+    const facts =
+      nearAccountId && nearChainId
+        ? await loadNearMessageKeyFacts({
+            walletId: context.chainAccount.scope.keyDomainId,
+            accountId: context.chainAccount.scope.accountId,
+            chainId: nearChainId,
+            nearAccountId
+          }).catch(() => null)
+        : null
+    return resolveShieldLoginKind({ walletSource: context.keyDomainSource, accountIndex }, facts)
   }
 
   private async resolveEvmIdentity(chainId: ChainId): Promise<ConfidentialSigningIdentity> {
@@ -317,10 +338,10 @@ export class ConfidentialFundingSigner {
     if (!Number.isSafeInteger(accountIndex) || accountIndex < 0) {
       throw new Error('Confidential funding requires an active NEAR Account')
     }
-    const loginKind = resolveShieldLoginKind({
-      walletSource: context.keyDomainSource,
-      accountIndex
-    })
+    const loginKind = await this.shieldLoginKind(context, accountIndex)
+    if (loginKind === 'near-key-unsupported') {
+      throw new Error('Add an Ed25519 key to use this feature.')
+    }
     if (loginKind === 'near-ledger') {
       return Object.freeze({
         kind: 'near' as const,
@@ -365,10 +386,10 @@ export class ConfidentialFundingSigner {
     if (!near) throw new Error('Confidential NEAR signing chain is unavailable')
     return this.runActiveOperation(async () => {
       const current = await this.resolveIdentity(input.chainId)
-      const loginKind = resolveShieldLoginKind({
-        walletSource: current.context.keyDomainSource,
-        accountIndex: current.addressIndex
-      })
+      const loginKind = await this.shieldLoginKind(current.context, current.addressIndex)
+      if (loginKind === 'near-key-unsupported') {
+        throw new Error('Add an Ed25519 key to use this feature.')
+      }
       if (
         current.kind !== 'near' ||
         current.context.chainAccount.scope.keyDomainId !==

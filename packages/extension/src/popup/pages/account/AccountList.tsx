@@ -6,6 +6,8 @@ import { InlineError } from '../../components/common/InlineError'
 import { InlineEditableName } from '../../components/account/InlineEditableName'
 import { AddWalletContent, type AddWalletAction } from '../../components/account/AddWalletContent'
 import { openModal } from '../../provider/ModalManager'
+import { nearAddedAccountPath } from '@/core/chains/near/mnemonic-create'
+import { nearAccessKeysPath } from '@/popup/pages/near/access-keys/access-key-screen'
 import { zcashWalletRuntimeClient } from '@/popup/services/zcash-wallet-runtime-client'
 import { useNavigate } from '../../provider/Router'
 import { useDialog } from '../../hooks/useDialog'
@@ -351,13 +353,13 @@ export function AccountList() {
         birthdayHeight = selection.mode === 'restore' ? selection.birthdayHeight : undefined
       }
 
-      const accountId = await zcashWalletRuntimeClient.addAccount(walletId, {
+      const added = await zcashWalletRuntimeClient.addAccount(walletId, {
         expectedDerivationIndex: inspection.derivationIndex,
         ...(birthdayHeight === undefined ? {} : { birthdayHeight })
       })
       accountCreated = true
-      await zcashWalletRuntimeClient.switchAccount(walletId, accountId)
-      replace('/')
+      await zcashWalletRuntimeClient.switchAccount(walletId, added.accountId)
+      replace(added.nearNamedAccount ? nearAddedAccountPath(walletId, added.accountId) : '/')
     } catch (e) {
       console.error('Failed to add account:', e)
       await alert({
@@ -823,6 +825,7 @@ function NativeAccountItem({
 }) {
   const { navigate } = useNavigate()
   const isPrivateKey = account.walletSource.kind === 'private-key'
+  const hasNear = account.networks.some(network => network.chain.family === 'near')
   const isLedger =
     account.walletSource.kind === 'hardware' && account.walletSource.hardware.vendor === 'ledger'
   return (
@@ -854,7 +857,7 @@ function NativeAccountItem({
       {isLedger && (
         <LedgerNetworksMenuItem walletId={account.walletId} accountId={account.accountId} />
       )}
-      {isPrivateKey && (
+      {isPrivateKey && !hasNear && (
         <DropdownMenuItem
           onClick={event => {
             event.stopPropagation()
@@ -863,6 +866,19 @@ function NativeAccountItem({
         >
           <Icon icon="lucide:key-round" className="mr-2 h-4 w-4" />
           Export private key
+        </DropdownMenuItem>
+      )}
+      {hasNear && (
+        <DropdownMenuItem
+          onClick={event => {
+            event.stopPropagation()
+            navigate(
+              nearAccessKeysPath({ walletId: account.walletId, accountId: account.accountId })
+            )
+          }}
+        >
+          <Icon icon="lucide:key" className="mr-2 h-4 w-4" />
+          Access keys
         </DropdownMenuItem>
       )}
       <DropdownMenuItem

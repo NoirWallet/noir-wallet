@@ -5,14 +5,26 @@ import { useNavigate } from '../../provider/Router'
 import { useOnboardingStore } from '@/store/onboarding-store'
 import { OnboardingAccountNameField } from '../../components/onboarding/OnboardingAccountNameField'
 import { getAccountNameValidationError } from '@/core/wallet/account-name'
+import { getDefaultImportNetworkFamilies } from '@/core/wallet/account-network-selection'
+import { availableSoftwareAccountFamilies } from '@/popup/services/account-network-selection-client'
+import { AccountNetworkFamilyChoices } from '@/popup/components/account/AccountNetworkFamilyChoices'
 import { useOnboardingTranslation } from '@/popup/components/onboarding/useOnboardingTranslation'
 
 export function ImportWordCount() {
   const { t } = useOnboardingTranslation()
   const { navigate } = useNavigate()
-  const { mnemonicWordCount, setMnemonicWordCount, accountName, setAccountName } =
-    useOnboardingStore()
+  const {
+    mnemonicWordCount,
+    setMnemonicWordCount,
+    accountName,
+    setAccountName,
+    selectedNetworkFamilies,
+    setSelectedNetworkFamilies
+  } = useOnboardingStore()
   const accountNameError = getAccountNameValidationError(accountName)
+  const availableFamilies = availableSoftwareAccountFamilies()
+  const selected =
+    selectedNetworkFamilies ?? getDefaultImportNetworkFamilies(mnemonicWordCount, availableFamilies)
 
   return (
     <div className="page-container">
@@ -27,12 +39,24 @@ export function ImportWordCount() {
           <p className="text-sm text-muted mb-3">{t('phraseLength')}</p>
           <MnemonicWordCountSelector value={mnemonicWordCount} onChange={setMnemonicWordCount} />
         </div>
+
+        <div className="mt-5 pb-5">
+          <h2 className="mb-2 text-sm text-muted">{t('networks')}</h2>
+          <AccountNetworkFamilyChoices
+            availableFamilies={availableFamilies}
+            selectedFamilies={selected}
+            onChange={setSelectedNetworkFamilies}
+          />
+        </div>
       </div>
 
       <div className="page-footer">
         <Button
-          onClick={() => navigate('/onboarding/import')}
-          disabled={Boolean(accountNameError)}
+          onClick={() => {
+            setSelectedNetworkFamilies(selected)
+            navigate('/onboarding/import')
+          }}
+          disabled={Boolean(accountNameError) || selected.length === 0}
           className="w-full h-[45px]"
         >
           {t('continue')}

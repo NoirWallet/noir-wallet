@@ -56,6 +56,7 @@ import {
   depositTokenForNetwork,
   formatDepositAmount,
   formatMinimumDepositPaymentAmount,
+  formatShieldReceiveMinimumDeposit,
   listDepositTokenChoices
 } from '../../../src/popup/services/shield-deposit-options.ts'
 
@@ -215,6 +216,33 @@ test('minimum deposit display rounds up without changing the exact payment amoun
   expect(formatMinimumDepositPaymentAmount('1', 18)).toBe('0.000000000000000001')
 })
 
+test('shield receive minimum copy stays at one dollar until the catalog value exceeds it', () => {
+  const oneToken = { amountRaw: '1000000000000000000', sourceDecimals: 18 }
+  expect(formatShieldReceiveMinimumDeposit(oneToken, '1', 'NEAR')).toBe('Minimum deposit $1')
+  expect(formatShieldReceiveMinimumDeposit(oneToken, '0.5', 'NEAR')).toBe('Minimum deposit $1')
+  expect(formatShieldReceiveMinimumDeposit(oneToken, '1.004', 'NEAR')).toBe(
+    'Minimum deposit $1.01 (at least 1 NEAR on this network)'
+  )
+  expect(formatShieldReceiveMinimumDeposit(oneToken, '2', 'ETH')).toBe(
+    'Minimum deposit $2.00 (at least 1 ETH on this network)'
+  )
+  expect(formatShieldReceiveMinimumDeposit(oneToken, undefined, 'NEAR')).toBe(
+    'Minimum deposit $1 (at least 1 NEAR on this network)'
+  )
+  expect(formatShieldReceiveMinimumDeposit(oneToken, '0', 'NEAR')).toBe(
+    'Minimum deposit $1 (at least 1 NEAR on this network)'
+  )
+  const quotedMinimum = {
+    amountRaw: '2000000000000000000',
+    minimumInputRaw: '1000000000000000000',
+    sourceDecimals: 18
+  }
+  expect(formatShieldReceiveMinimumDeposit(quotedMinimum, '0.6', 'NEAR')).toBe('Minimum deposit $1')
+  expect(formatShieldReceiveMinimumDeposit(quotedMinimum, '2', 'NEAR')).toBe(
+    'Minimum deposit $2.00 (at least 1 NEAR on this network)'
+  )
+})
+
 test('uses the selected EVM private refund address while Zcash retains a transparent refund', () => {
   const publicAddress = '0x1111111111111111111111111111111111111111'
   const privateAddress = '0x2222222222222222222222222222222222222222'
@@ -280,6 +308,69 @@ test('resolves the selected deposit token only on the explicitly selected networ
   )
   expect(depositTokenForNetwork(collidingTokens, choices[2].id, ethereum)).toBeNull()
   expect(depositTokenForNetwork(collidingTokens, 'symbol:usdc', base)).toBeNull()
+})
+
+test('Shield Receive groups wrapped NEAR with BNB NEAR and drops unsupported networks', t => {
+  const previousFlags = globalThis.__ENABLED_CHAIN_FEATURE_FLAGS__
+  t.after(() => {
+    globalThis.__ENABLED_CHAIN_FEATURE_FLAGS__ = previousFlags
+  })
+  globalThis.__ENABLED_CHAIN_FEATURE_FLAGS__ = ['chain.near', 'chain.evm']
+  const network = 'mainnet'
+  const registry = createInitialProductChainRegistry(network)
+  const refundAddress = '0x2222222222222222222222222222222222222222'
+  const account = {
+    walletSource: { kind: 'software' },
+    networks: ['eip155:56', 'near:mainnet'].map(chainId => ({
+      chain: registry.get(chainId),
+      privateExecutionAddress: chainId.startsWith('eip155:') ? refundAddress : undefined,
+      addresses: [{ value: refundAddress, privacy: 'transparent', preferredForReceive: true }]
+    }))
+  }
+  const wrap = {
+    assetId: 'nep141:wrap.near',
+    blockchain: 'near',
+    contractAddress: 'wrap.near',
+    decimals: 24,
+    symbol: 'wNEAR'
+  }
+  const bnbNear = {
+    assetId: 'nep141:bnb-0x1fa4a73a3f0133f0025378af00236f3abdee5d63.omdep.near',
+    blockchain: 'bsc',
+    contractAddress: '0x1fa4a73a3f0133f0025378af00236f3abdee5d63',
+    decimals: 18,
+    symbol: 'NEAR'
+  }
+  const deprecated = {
+    ...bnbNear,
+    assetId: 'nep245:v2_1.omni.hot.tg:56_SZzgw3HSudhZcTwPWUTi2RJB19t',
+    symbol: 'NEAR(DEPRECATED)'
+  }
+  const solNear = { ...wrap, assetId: 'nep141:sol-wnear', blockchain: 'sol', symbol: 'wNEAR' }
+  const hyperNear = {
+    ...wrap,
+    assetId: 'nep141:hypercore-wnear',
+    blockchain: 'hypercore',
+    symbol: 'wNEAR'
+  }
+  const catalog = [wrap, bnbNear, deprecated, solNear, hyperNear]
+  const tokens = listShieldReceiveTokens(network, account, catalog)
+  const near = tokens.find(token => token.symbol === 'NEAR')
+  expect(near.routes.map(route => route.chain.id).sort()).toEqual(['eip155:56', 'near:mainnet'])
+  expect(
+    near.routes.map(route => (route.provider === 'near-confidential' ? route.asset.token : null))
+  ).toEqual([
+    expect.objectContaining({ assetId: wrap.assetId, decimals: 24, symbol: 'wNEAR' }),
+    expect.objectContaining({ assetId: bnbNear.assetId, decimals: 18, symbol: 'NEAR' })
+  ])
+  expect(near.routes.some(route => route.chain.id === 'solana:mainnet')).toBe(false)
+  expect(depositTokenForNetwork(catalog, 'symbol:near', registry.get('near:mainnet'))).toBeNull()
+  expect(depositTokenForNetwork(catalog, 'symbol:wnear', registry.get('near:mainnet'))?.assetId).toBe(
+    wrap.assetId
+  )
+  expect(depositTokenForNetwork(catalog, 'symbol:near', registry.get('eip155:56'))?.assetId).toBe(
+    bnbNear.assetId
+  )
 })
 
 test('Shield Receive defaults ZEC to Native, requires an explicit multichain choice and binds a holding to its route', t => {
@@ -507,11 +598,13 @@ test.describe('confidential funding safety rules', () => {
     const usdtAssetId = 'near:mainnet/nep141:usdt.tether-token.near'
     const nearAssetId = 'near:mainnet/slip44:397'
     const wrapProtocol = 'nep141:wrap.near'
-    const refundAddress = '0x2222222222222222222222222222222222222222'
     const signer = '0x1111111111111111111111111111111111111111'
+    const refundAddress = signer
     const now = 1_000_000
     const records = new Map()
     const quotes = []
+    const resolvedChains = []
+    const signatures = []
     const usdtToken = {
       assetId: usdtProtocol,
       blockchain: 'near',
@@ -594,8 +687,17 @@ test.describe('confidential funding safety rules', () => {
         }
       },
       signer: {
-        async resolveIdentity() {
+        async nearShieldLoginKind() {
+          return 'evm'
+        },
+        async resolveIdentity(chainId) {
+          resolvedChains.push(chainId)
+          if (chainId === 'near:mainnet') {
+            throw new Error('NEAR confidential signature payload is not a NEP-413 signature')
+          }
+          if (chainId !== 'eip155:1') throw new Error(`Unexpected Shield chain ${chainId}`)
           return {
+            kind: 'evm',
             address: signer,
             addressIndex: 0,
             context: {
@@ -608,6 +710,10 @@ test.describe('confidential funding safety rules', () => {
               }
             }
           }
+        },
+        async signMessage() {
+          signatures.push('signed')
+          throw new Error('Mnemonic Shield receive must not sign')
         }
       }
     })
@@ -658,13 +764,21 @@ test.describe('confidential funding safety rules', () => {
       requestId: 'usdt',
       source: usdtSource
     })
-    expect(quotes[0]).toMatchObject({ originAsset: usdtProtocol, refundTo: refundAddress })
+    expect(quotes[0]).toMatchObject({
+      originAsset: usdtProtocol,
+      signerId: signer,
+      refundTo: refundAddress,
+      viewer: { chainFamily: 'evm', walletAddress: refundAddress, signingMode: 'public' }
+    })
     expect(created).toMatchObject({
       source: { protocolAssetId: usdtProtocol, assetId: usdtAssetId },
+      signerId: signer,
       depositAddress: 'a'.repeat(64),
       sourceSymbol: 'USDT'
     })
     expect(created.depositMemo).toBeUndefined()
+    expect(resolvedChains.every(chainId => chainId === 'eip155:1')).toBe(true)
+    expect(signatures).toEqual([])
 
     const wrapped = await coordinator.createExternalDeposit({
       network: 'mainnet',
@@ -679,9 +793,147 @@ test.describe('confidential funding safety rules', () => {
         protocolAssetId: wrapProtocol
       }
     })
-    expect(quotes[1]).toMatchObject({ originAsset: wrapProtocol })
+    expect(quotes[1]).toMatchObject({
+      originAsset: wrapProtocol,
+      signerId: signer,
+      viewer: { chainFamily: 'evm', walletAddress: refundAddress, signingMode: 'public' }
+    })
     expect(wrapped.source.assetId).toBe(nearAssetId)
+    expect(wrapped.signerId).toBe(signer)
     expect(wrapped.depositAddress).toBe('b'.repeat(64))
+    expect(signatures).toEqual([])
+  })
+
+  test('NEAR Shield login receive keeps the NEAR account as signer and viewer', async () => {
+    const nearAccount = `${'ab'.repeat(32)}`
+    const refundAddress = '0x2222222222222222222222222222222222222222'
+    const now = 1_000_000
+    const quotes = []
+    const resolvedChains = []
+    const signatures = []
+    const coordinator = new ConfidentialFundingCoordinator({
+      network: 'mainnet',
+      evmNetworks: getEvmNetworkConfigs('mainnet').filter(
+        network => network.chainId === 'eip155:1'
+      ),
+      assets: {
+        get: id =>
+          id === 'near:mainnet/slip44:397'
+            ? { asset: { namespace: 'slip44' }, metadata: { symbol: 'NEAR', decimals: 24 } }
+            : undefined
+      },
+      assetMappings: [
+        { assetId: 'near:mainnet/slip44:397', protocolAssetId: 'nep141:wrap.near' }
+      ],
+      getProtocolTokens: () => [
+        {
+          assetId: 'nep141:wrap.near',
+          blockchain: 'near',
+          contractAddress: 'wrap.near',
+          decimals: 24,
+          symbol: 'wNEAR',
+          price: 1
+        }
+      ],
+      now: () => now,
+      createId: () => 'external-near-login',
+      scheduleMonitoring: async () => {},
+      api: {
+        async quoteFlexibleDeposit(request) {
+          quotes.push(request)
+          return {
+            correlationId: 'quote-near-login',
+            quoteRequest: {
+              dry: false,
+              swapType: 'FLEX_INPUT',
+              confidentiality: 'basic',
+              originAsset: request.originAsset,
+              destinationAsset: request.originAsset,
+              amount: '1000',
+              refundTo: request.refundTo,
+              depositType: 'ORIGIN_CHAIN',
+              refundType: 'ORIGIN_CHAIN',
+              recipient: request.signerId,
+              recipientType: 'CONFIDENTIAL_INTENTS',
+              slippageTolerance: request.slippageBps
+            },
+            quote: {
+              amountIn: '1000',
+              minAmountIn: '1',
+              amountOut: '1000',
+              minAmountOut: '1000',
+              depositAddress: 'c'.repeat(64),
+              deadline: new Date(now + 60_000).toISOString()
+            }
+          }
+        }
+      },
+      store: {
+        async getSession() {
+          return { accessToken: 'synthetic', expiresAt: now + 1_000_000 }
+        },
+        async listExternalDeposits() {
+          return []
+        },
+        async putExternalDeposit(record) {
+          return record
+        }
+      },
+      signer: {
+        async nearShieldLoginKind() {
+          return 'near'
+        },
+        async resolveIdentity(chainId) {
+          resolvedChains.push(chainId)
+          if (chainId !== 'near:mainnet') {
+            throw new Error(`NEAR Shield login must not resolve ${chainId}`)
+          }
+          return {
+            kind: 'near',
+            address: nearAccount,
+            addressIndex: 0,
+            context: {
+              chainAccount: {
+                scope: {
+                  keyDomainId: 'wallet:one',
+                  accountId: 'account:one',
+                  chainId: 'near:mainnet'
+                }
+              }
+            }
+          }
+        },
+        async signMessage() {
+          signatures.push('signed')
+          throw new Error('An open Shield session must not sign again')
+        }
+      }
+    })
+
+    const created = await coordinator.createExternalDeposit({
+      network: 'mainnet',
+      keyDomainId: 'wallet:one',
+      accountId: 'account:one',
+      refundAddress,
+      requestId: 'near-login',
+      source: {
+        chainId: 'near:mainnet',
+        chainName: 'NEAR',
+        assetId: 'near:mainnet/slip44:397',
+        protocolAssetId: 'nep141:wrap.near'
+      }
+    })
+
+    expect(quotes[0]).toMatchObject({
+      signerId: nearAccount,
+      refundTo: refundAddress,
+      viewer: { chainFamily: 'near', walletAddress: nearAccount }
+    })
+    expect(quotes[0].viewer.walletAddress).not.toBe(refundAddress)
+    expect(created.signerId).toBe(nearAccount)
+    expect(created.depositAddress).toBe('c'.repeat(64))
+    expect(resolvedChains.every(chainId => chainId === 'near:mainnet')).toBe(true)
+    expect(signatures).toEqual([])
   })
 
   test('external Shield deposit is account-bound, idempotent and recovers from status without local signing', async () => {
@@ -1410,13 +1662,13 @@ test.describe('confidential funding safety rules', () => {
     }
   })
 
-  test('treats a zero bridge minimum as one whole token before the existing buffer', async () => {
+  test('treats a zero bridge minimum as one tenth of a token before the existing buffer', async () => {
     const originalFetch = globalThis.fetch
     const requests = []
     const signerId = '0x1111111111111111111111111111111111111111'
     const refundTo = '0x2222222222222222222222222222222222222222'
-    const oneToken = '1000000000000000000000000'
-    const buffered = '1100000000000000000000000'
+    const tenthToken = '100000000000000000000000'
+    const buffered = '110000000000000000000000'
     const transferFee = { recipient: 'noir_swap.near', fee: 2 }
     const viewer = { chainFamily: 'evm', walletAddress: refundTo, signingMode: 'private' }
     let followUpFails = false
@@ -1435,7 +1687,7 @@ test.describe('confidential funding safety rules', () => {
           quoteRequest: request,
           quote: {
             amountIn: request.amount,
-            minAmountIn: oneToken,
+            minAmountIn: tenthToken,
             amountOut: request.amount,
             minAmountOut: request.amount,
             depositAddress: '0x3333333333333333333333333333333333333333',
@@ -1462,13 +1714,135 @@ test.describe('confidential funding safety rules', () => {
         [false, buffered]
       ])
       expect(requests.map(request => request.appFees)).toEqual([undefined, undefined, [transferFee]])
-      expect(quote.quote).toMatchObject({ amountIn: buffered, minAmountIn: oneToken })
+      expect(quote.quote).toMatchObject({ amountIn: buffered, minAmountIn: tenthToken })
       followUpFails = true
       const failedAt = requests.length
       await expect(api.quoteFlexibleDeposit(input)).rejects.toThrow(
         'Amount is too low for bridge, try at least 0'
       )
       expect(requests.slice(failedAt).map(request => [request.dry, request.amount])).toEqual([
+        [true, '1'],
+        [true, buffered]
+      ])
+    } finally {
+      globalThis.fetch = originalFetch
+    }
+  })
+
+  test('retries a zero-floor probe once when the follow-up quote names a higher minimum', async () => {
+    const originalFetch = globalThis.fetch
+    const requests = []
+    const signerId = '0x1111111111111111111111111111111111111111'
+    const refundTo = '0x2222222222222222222222222222222222222222'
+    const tenthToken = '100000000000000000000000'
+    const tenthBuffered = '110000000000000000000000'
+    const namedFloor = '1000000000000000000000000'
+    const namedBuffered = '1100000000000000000000000'
+    const transferFee = { recipient: 'noir_swap.near', fee: 2 }
+    const viewer = { chainFamily: 'evm', walletAddress: refundTo, signingMode: 'private' }
+    let reportedFloor = namedFloor
+    globalThis.fetch = async (_url, init) => {
+      const request = JSON.parse(init.body)
+      requests.push(request)
+      if (request.amount === '1') {
+        return new Response(
+          JSON.stringify({ message: 'Amount is too low for bridge, try at least 0' }),
+          { status: 400 }
+        )
+      }
+      if (request.amount === tenthBuffered) {
+        return new Response(
+          JSON.stringify({
+            message: `Amount is too low for bridge, try at least ${reportedFloor}`
+          }),
+          { status: 400 }
+        )
+      }
+      return new Response(
+        JSON.stringify({
+          correlationId: 'flex-zero-floor-retry',
+          quoteRequest: request,
+          quote: {
+            amountIn: request.amount,
+            minAmountIn: namedFloor,
+            amountOut: request.amount,
+            minAmountOut: request.amount,
+            depositAddress: '0x3333333333333333333333333333333333333333',
+            deadline: new Date(Date.now() + 60_000).toISOString()
+          }
+        }),
+        { status: 201 }
+      )
+    }
+    try {
+      const api = new ConfidentialFundingApi(apiConfig, 'https://near.example.test', '')
+      const input = {
+        originAsset: 'nep141:wrap.near',
+        signerId,
+        refundTo,
+        slippageBps: 125,
+        viewer,
+        decimals: 24
+      }
+      const quote = await api.quoteFlexibleDeposit(input)
+      expect(requests.map(request => [request.dry, request.amount])).toEqual([
+        [true, '1'],
+        [true, tenthBuffered],
+        [true, namedBuffered],
+        [false, namedBuffered]
+      ])
+      expect(requests.map(request => request.appFees)).toEqual([
+        undefined,
+        undefined,
+        undefined,
+        [transferFee]
+      ])
+      expect(quote.quote).toMatchObject({ amountIn: namedBuffered, minAmountIn: namedFloor })
+      reportedFloor = tenthToken
+      const failedAt = requests.length
+      await expect(api.quoteFlexibleDeposit(input)).rejects.toThrow(
+        `Amount is too low for bridge, try at least ${tenthToken}`
+      )
+      expect(requests.slice(failedAt).map(request => [request.dry, request.amount])).toEqual([
+        [true, '1'],
+        [true, tenthBuffered]
+      ])
+    } finally {
+      globalThis.fetch = originalFetch
+    }
+  })
+
+  test('does not retry when a positive bridge minimum is still too low', async () => {
+    const originalFetch = globalThis.fetch
+    const requests = []
+    const bridgeMinimumRaw = '35000000000001'
+    const buffered = '38500000000002'
+    globalThis.fetch = async (_url, init) => {
+      const request = JSON.parse(init.body)
+      requests.push(request)
+      const minimum = request.amount === '1' ? bridgeMinimumRaw : '99900000000003'
+      return new Response(
+        JSON.stringify({ message: `Amount is too low for bridge, try at least ${minimum}` }),
+        { status: 400 }
+      )
+    }
+    try {
+      const api = new ConfidentialFundingApi(apiConfig, 'https://near.example.test', '')
+      await expect(
+        api.quoteFlexibleDeposit({
+          originAsset: 'nep141:eth.omft.near',
+          signerId: '0x1111111111111111111111111111111111111111',
+          refundTo: '0x2222222222222222222222222222222222222222',
+          slippageBps: 125,
+          viewer: {
+            chainFamily: 'evm',
+            walletAddress: '0x2222222222222222222222222222222222222222',
+            signingMode: 'private'
+          },
+          decimals: 18
+        })
+      ).rejects.toThrow('Amount is too low for bridge, try at least 99900000000003')
+      expect(requests.map(request => [request.dry, request.amount])).toEqual([
         [true, '1'],
         [true, buffered]
       ])

@@ -1,8 +1,8 @@
 import {
   nearPublicKeyFromImplicitAccountId,
   parseNearAccountId,
-  parseNearBase58,
-  parseNearPublicKey
+  parseNearAnyPublicKey,
+  parseNearBase58
 } from '@/core/chains/near'
 import { parseChainId } from '@/core/chains/registry'
 import type { PreparedSigningCommand } from '@/core/keyring/ports'
@@ -12,7 +12,11 @@ import type { NearGasCostComponents, NearReadRpc } from './near-rpc-types'
 import { NEAR_FT_TRANSFER_GAS as FUNGIBLE_TOKEN_TRANSFER_GAS } from '@/core/chains/near/near-intents-deposit-actions'
 import { nearAccountStorageReserveYocto } from '@/core/chains/near/near-native-reserve'
 import { encodeNearFunctionArgs } from './near-rpc-codecs'
-import { nearExpectedNetworkFeeFromConfig, nearFunctionCallArgBytes } from './near-network-fee'
+import {
+  nearExpectedNetworkFeeFromConfig,
+  nearFunctionCallArgBytes,
+  nearMlDsaExtraExecutionGas
+} from './near-network-fee'
 import {
   parsePreparedNearIntentsDeposit,
   type PreparedNearIntentsDeposit
@@ -153,6 +157,13 @@ function parseUnsigned(value: unknown, maximum: bigint, label: string): bigint {
   return parsed
 }
 
+function readNearSigningPublicKey(value: unknown): string {
+  if (typeof value !== 'string') {
+    throw new Error('NEAR public key must be an ed25519 or ml-dsa-65 key')
+  }
+  return parseNearAnyPublicKey(value).publicKey
+}
+
 function parseAccountIndex(value: unknown): number {
   if (!Number.isSafeInteger(value) || (value as number) < 0 || (value as number) > 0x7fffffff) {
     throw new Error('Invalid NEAR account index')
@@ -210,7 +221,7 @@ export function parsePreparedNearNativeTransfer(value: unknown): PreparedNearNat
   if (chain.namespace !== 'near') throw new Error('Prepared NEAR transfer has the wrong chain')
   const accountIndex = parseAccountIndex(record.accountIndex)
   const signerId = parseNearAccountId(record.signerId, 'Prepared NEAR signer account ID')
-  const publicKey = parseNearPublicKey(record.publicKey, 'Prepared NEAR public key')
+  const publicKey = readNearSigningPublicKey(record.publicKey)
   if (
     /^[0-9a-f]{64}$/.test(signerId) &&
     nearPublicKeyFromImplicitAccountId(signerId) !== publicKey
@@ -322,7 +333,7 @@ export function parsePreparedNearTokenTransfer(value: unknown): PreparedNearToke
     throw new Error('Prepared NEAR token transfer has the wrong chain')
   const accountIndex = parseAccountIndex(record.accountIndex)
   const signerId = parseNearAccountId(record.signerId, 'Prepared NEAR token signer account ID')
-  const publicKey = parseNearPublicKey(record.publicKey, 'Prepared NEAR token public key')
+  const publicKey = readNearSigningPublicKey(record.publicKey)
   if (
     /^[0-9a-f]{64}$/.test(signerId) &&
     nearPublicKeyFromImplicitAccountId(signerId) !== publicKey
@@ -490,7 +501,7 @@ export async function prepareNearNativeTransfer(
   const accountIndex = parseAccountIndex(input.accountIndex)
   const signerId = parseNearAccountId(input.signerId, 'NEAR signer account ID')
   const receiverId = parseNearAccountId(input.receiverId, 'NEAR receiver account ID')
-  const publicKey = parseNearPublicKey(input.publicKey)
+  const publicKey = readNearSigningPublicKey(input.publicKey)
   if (
     /^[0-9a-f]{64}$/.test(signerId) &&
     nearPublicKeyFromImplicitAccountId(signerId) !== publicKey
@@ -535,7 +546,11 @@ export async function prepareNearNativeTransfer(
 
   const nonce = parseUnsigned(accessKey.nonce, MAXIMUM_U64, 'NEAR access key nonce')
   if (nonce === MAXIMUM_U64) throw new Error('NEAR access key nonce is exhausted')
-  const gasUnits = nativeTransferGas(signerId === receiverId, implicitReceiver, costs)
+  const extraExecutionGas = nearMlDsaExtraExecutionGas(publicKey)
+  const gasUnits = checkedU128(
+    nativeTransferGas(signerId === receiverId, implicitReceiver, costs) + extraExecutionGas,
+    'NEAR action gas'
+  )
   const gasPrice = parseUnsigned(gasPriceRaw, MAXIMUM_U128, 'NEAR gas price')
   const minimumPurchasePrice = parseUnsigned(
     costs.minGasPurchasePriceRaw,
@@ -553,7 +568,8 @@ export async function prepareNearNativeTransfer(
     selfReceiver: signerId === receiverId,
     implicitReceiver,
     createsImplicitAccount: receiver === null,
-    actions: [{ kind: 'transfer' }]
+    actions: [{ kind: 'transfer' }],
+    extraExecutionGas
   })
   if (expectedFee > maximumFee) throw new Error('NEAR network fee exceeds its prepaid maximum')
   const storageAmountPerByte = parseUnsigned(
@@ -613,7 +629,7 @@ export async function prepareNearTokenTransfer(
   const expectedAssetId = `${chainId.id}/nep141:${contractId.replace(/_/g, '%5F')}`
   if (input.assetId !== expectedAssetId)
     throw new Error('NEAR token asset does not match its contract')
-  const publicKey = parseNearPublicKey(input.publicKey)
+  const publicKey = readNearSigningPublicKey(input.publicKey)
   if (
     /^[0-9a-f]{64}$/.test(signerId) &&
     nearPublicKeyFromImplicitAccountId(signerId) !== publicKey
@@ -664,10 +680,11 @@ export async function prepareNearTokenTransfer(
     MAXIMUM_U128,
     'NEAR minimum gas purchase price'
   )
-  const estimatedFee = checkedU128(FUNGIBLE_TOKEN_TRANSFER_GAS * gasPrice, 'NEAR estimated fee')
+  const extraExecutionGas = nearMlDsaExtraExecutionGas(publicKey)
+  const feeGas = checkedU128(FUNGIBLE_TOKEN_TRANSFER_GAS + extraExecutionGas, 'NEAR action gas')
+  const estimatedFee = checkedU128(feeGas * gasPrice, 'NEAR estimated fee')
   const maximumFee = checkedU128(
-    FUNGIBLE_TOKEN_TRANSFER_GAS *
-      (gasPrice > minimumPurchasePrice ? gasPrice : minimumPurchasePrice),
+    feeGas * (gasPrice > minimumPurchasePrice ? gasPrice : minimumPurchasePrice),
     'NEAR maximum fee'
   )
   const transferArgs = Object.freeze({ receiver_id: recipientId, amount: amount.toString() })
@@ -682,7 +699,8 @@ export async function prepareNearTokenTransfer(
         argsByteLength: nearFunctionCallArgBytes('ft_transfer', transferArgs),
         attachedGas: FUNGIBLE_TOKEN_TRANSFER_GAS
       }
-    ]
+    ],
+    extraExecutionGas
   })
   if (expectedFee > maximumFee) throw new Error('NEAR network fee exceeds its prepaid maximum')
   const storageAmountPerByte = parseUnsigned(

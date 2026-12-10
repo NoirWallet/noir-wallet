@@ -137,7 +137,11 @@ export const PAGE_IDS = {
   /** Events emitted by the background service worker without visible UI */
   BACKGROUND: 'noir_background',
   /** Events triggered by dApp RPC requests (handled in background) */
-  DAPP: 'noir_dapp'
+  DAPP: 'noir_dapp',
+  NEAR_ACCESS_KEYS: 'noir_near_access_keys',
+  NEAR_ACCESS_KEYS_ADD: 'noir_near_access_keys_add',
+  NEAR_ACCESS_KEYS_IMPORT: 'noir_near_access_keys_import',
+  NEAR_ACCESS_KEYS_EXPORT: 'noir_near_access_keys_export'
 } as const
 
 /** Popup route path -> page_id. Kept in sync with routes in popup/App.tsx. */
@@ -162,6 +166,10 @@ const ROUTE_PAGE_IDS: Record<string, string> = {
   '/asset-detail': PAGE_IDS.ASSET_DETAIL,
   '/account-list': PAGE_IDS.ACCOUNT_LIST,
   '/account-detail': PAGE_IDS.ACCOUNT_DETAIL,
+  '/near-access-keys': PAGE_IDS.NEAR_ACCESS_KEYS,
+  '/near-access-keys/add': PAGE_IDS.NEAR_ACCESS_KEYS_ADD,
+  '/near-access-keys/import': PAGE_IDS.NEAR_ACCESS_KEYS_IMPORT,
+  '/near-access-keys/export': PAGE_IDS.NEAR_ACCESS_KEYS_EXPORT,
   '/account-networks': PAGE_IDS.ACCOUNT_NETWORKS,
   '/add-wallet': PAGE_IDS.ADD_WALLET,
   '/import-wallet': PAGE_IDS.IMPORT_WALLET,

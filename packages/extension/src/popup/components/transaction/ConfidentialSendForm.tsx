@@ -21,6 +21,7 @@ import { resolveEffectiveActiveAccountIdentity } from '@/popup/lib/effective-act
 import { useAssetPrices } from '@/popup/hooks/useAssetPrices'
 import { findAssetPrice } from '@/core/prices'
 import { canAuthorizeNearConfidentialShield } from '@/popup/services/shield-login'
+import { useNearMessageKeyFacts } from '@/popup/hooks/useNearMessageKeyFacts'
 import { formatSendFiatValue } from '@/popup/services/send-transfer-model'
 import { useNavigate } from '@/popup/provider/Router'
 import { useSwapPreferences } from '@/store/swap-store'
@@ -145,8 +146,10 @@ export function ConfidentialSendForm({
     currentAccountId,
     nativeAccount: activeAccount
   })
+  const nearMessageKey = useNearMessageKeyFacts(activeAccount)
   const canManageNear =
-    providerIsNear && canAuthorizeNearConfidentialShield(activeAccount, network === 'mainnet')
+    providerIsNear &&
+    canAuthorizeNearConfidentialShield(activeAccount, network === 'mainnet', nearMessageKey)
   const scopeKey = `${network}:${account?.walletId ?? ''}:${account?.accountId ?? ''}`
   const latestScope = useRef(scopeKey)
   latestScope.current = scopeKey
@@ -400,7 +403,6 @@ export function ConfidentialSendForm({
   }
   const networkOptions: ChainSelectorOption[] = useMemo(() => {
     if (!networkPickerOpen) return []
-    const supportedIds = new Set(routes.networks.map(chain => chain.id))
     const chains = new Map<string, ShieldFundingAsset['chain']['chain']>()
     for (const item of activeAccount?.networks ?? model?.chains ?? []) {
       chains.set(item.chain.id, item.chain)
@@ -408,7 +410,7 @@ export function ConfidentialSendForm({
     for (const chain of routes.networks) chains.set(chain.id, chain)
     return sortSendNetworks(
       [...chains.values()].map(chain => {
-        const supported = supportedIds.has(chain.id)
+        const supported = Boolean(source && routes.getDestination(source, chain.id))
         const routeFamily =
           chain.family === 'evm' || chain.family === 'zcash' || chain.family === 'near'
         const checkingRoute = !supported && !catalogSettled && routeFamily
@@ -423,13 +425,13 @@ export function ConfidentialSendForm({
             : checkingRoute
               ? 'Checking route'
               : routeFamily
-                ? 'No route available'
+                ? 'Same asset unavailable'
                 : 'Shield Send unavailable'
         }
       }),
       option => option
     )
-  }, [networkPickerOpen, activeAccount, model?.chains, routes, catalogSettled])
+  }, [networkPickerOpen, activeAccount, model?.chains, routes, catalogSettled, source])
   useEffect(() => {
     if (!catalogSettled || !awaitingCatalog || !source) return
     applyRouteSelection(source.asset.asset.id, destination?.chain.chain.id ?? source.chain.chain.id)
@@ -450,7 +452,9 @@ export function ConfidentialSendForm({
   const recipientValid = isShieldWithdrawRecipient(recipient.trim(), destination, network)
   const recipientError =
     recipient && destination && !recipientValid
-      ? `Enter a valid ${destinationNetwork?.family === 'zcash' ? 'Zcash' : 'EVM'} address`
+      ? destinationNetwork?.family === 'near'
+        ? 'Enter a valid NEAR account ID'
+        : `Enter a valid ${destinationNetwork?.family === 'zcash' ? 'Zcash' : 'EVM'} address`
       : null
   useEffect(() => {
     if (handledPublicModeRequest.current === publicModeRequest) return
@@ -1277,15 +1281,8 @@ export function ConfidentialSendForm({
         enabledFirst
         selectedId={selectedDestinationNetworkId}
         onSelect={id => {
-          const nextSource = routes.getDestination(source, id)
-            ? source
-            : selectDefaultShieldWithdrawSource(
-                routes.getSources(id),
-                displayBalances,
-                pickerPrices,
-                network
-              )
-          if (nextSource) applyRouteSelection(nextSource.asset.asset.id, id)
+          if (!source || !routes.getDestination(source, id)) return
+          applyRouteSelection(source.asset.asset.id, id)
         }}
       />
     </div>

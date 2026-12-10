@@ -18,7 +18,7 @@ import {
   isUnsignedShieldTerminal,
   matchesShieldReview
 } from '@/popup/services/shield-transfer'
-import { classifyError } from '@/lib/errors'
+import { shieldActionErrorMessage } from '../deposit-withdraw-model'
 import { confidentialFundingClient } from '@/popup/services/confidential-funding-client'
 import { balanceTransferDomainLabel as domainLabel } from '@/popup/services/private-balance-transfer'
 import { findAssetPrice } from '@/core/prices'
@@ -276,14 +276,13 @@ export function useDepositWithdrawShieldReview(
           setHardwareReviewNeedsAuthorization(true)
           return false
         }
-        const classifiedMessage = classifyError(error, {
-          source: selected.asset.metadata.symbol,
-          fee: nativeFeeAsset?.metadata.symbol
-        }).userMessage
         const userMessage =
           message === 'Gas limit is below the estimated gas required'
             ? 'Gas limit is below the estimated gas required. Edit the network fee and try again.'
-            : classifiedMessage
+            : shieldActionErrorMessage(error, {
+                source: selected.asset.metadata.symbol,
+                fee: nativeFeeAsset?.metadata.symbol
+              })
         setShieldError(userMessage)
         if (replacingReview) throw new Error(userMessage)
       }
@@ -423,7 +422,7 @@ export function useDepositWithdrawShieldReview(
     } catch (error) {
       const status = await checkShieldPlan(pending.planId)
       if (status === 'prepared' && scopeStillCurrent())
-        setShieldError(classifyError(error).userMessage)
+        setShieldError(shieldActionErrorMessage(error))
     } finally {
       confirmingShieldRef.current = false
       if (scopeStillCurrent()) setConfirmingShield(false)
@@ -456,7 +455,7 @@ export function useDepositWithdrawShieldReview(
       if (!scopeStillCurrent() || latestShieldReviewKey.current !== shieldReviewKey) return
       if (await prepareShield(next, true)) updateFeeRefresh(null)
     } catch (error) {
-      if (scopeStillCurrent()) setShieldError(classifyError(error).userMessage)
+      if (scopeStillCurrent()) setShieldError(shieldActionErrorMessage(error))
       throw error
     } finally {
       if (scopeStillCurrent()) setCancellingShield(false)

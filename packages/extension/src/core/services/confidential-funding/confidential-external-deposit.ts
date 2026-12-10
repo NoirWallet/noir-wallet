@@ -90,8 +90,6 @@ export function externalShieldDepositFailureMessage(error: unknown): string {
   const message = error instanceof Error ? error.message : ''
   if (message === 'Wallet is locked' || message === 'Credential is not unlocked')
     return 'Unlock your wallet, then try again.'
-  if (message === 'Quoting for this pair is not available')
-    return 'This token and network are temporarily unavailable. Try again or select another network.'
   if (
     message === 'External Shield deposit asset catalog changed' ||
     message === 'External Shield deposit request is invalid'

@@ -8,7 +8,12 @@ import {
 import { parseKeyDomainId } from '../../../../src/core/keyring/domain/index.ts'
 import { parseSigningCommandId } from '../../../../src/core/keyring/ports/index.ts'
 import { decodeChromeRuntimeCommand } from '../../../../src/infrastructure/keyring/multichain/chrome-runtime-codec.ts'
-import { NearMultichainSigningClient } from '../../../../src/infrastructure/keyring/multichain/near-signing-client.ts'
+import * as utils from 'near-api-js/lib/utils/index.js'
+
+import {
+  NearMultichainSigningClient,
+  nearSigningAccountIndex
+} from '../../../../src/infrastructure/keyring/multichain/near-signing-client.ts'
 
 const chainId = 'near:mainnet'
 const signer = '5510e2b44cae6eb807e3e0e45d579dda058c274abcba15e5cb84636f5d1ee412'
@@ -181,7 +186,10 @@ test('derives a NEAR PEA and prepares private transaction and message signing', 
           }
         })
       }
-      return createKeyringCommandSuccess(command.commandId, preparedValue('signing-command:near:pea'))
+      return createKeyringCommandSuccess(
+        command.commandId,
+        preparedValue('signing-command:near:pea')
+      )
     }
   })
 
@@ -243,5 +251,212 @@ test('derives a NEAR PEA and prepares private transaction and message signing', 
       }
     )
   ).rejects.toThrow(/hardware signer/)
+  await client.destroy()
+})
+
+function syntheticMlDsaPublicKey() {
+  const bytes = new Uint8Array(1952)
+  bytes[0] = 1
+  return `ml-dsa-65:${utils.serialize.base_encode(bytes)}`
+}
+
+test('keeps an ed25519 primary on the existing prepare payload', async () => {
+  const calls = []
+  let accessReads = 0
+  const client = new NearMultichainSigningClient({
+    credentials: { getCredentialBinding: async () => binding },
+    now: () => 1_000,
+    createCommandId: () => 'keyring-command:test:ed25519',
+    resolveSigner: async () => ({
+      resolved: {
+        scheme: 'ed25519',
+        signer: { kind: 'account' },
+        publicKey
+      },
+      walletKind: 'software'
+    }),
+    readAccessKey: async () => {
+      accessReads += 1
+      return { publicKey, permission: { kind: 'full-access' } }
+    },
+    forward: async (_method, forwardedPayload) => {
+      const command = parseKeyringCommand(decodeChromeRuntimeCommand(forwardedPayload.command))
+      calls.push(command.payload)
+      return createKeyringCommandSuccess(
+        command.commandId,
+        preparedValue('signing-command:near:ed')
+      )
+    }
+  })
+  await client.prepare(keyDomainId, payload)
+  expect(accessReads).toBe(0)
+  expect(calls[0]).toEqual(payload)
+  expect(Object.hasOwn(calls[0], 'scheme')).toBe(false)
+  await client.destroy()
+})
+
+test('sends an ML-DSA wallet-seed primary through the ML-DSA prepare payload', async () => {
+  const mlDsaKey = syntheticMlDsaPublicKey()
+  const calls = []
+  const client = new NearMultichainSigningClient({
+    credentials: { getCredentialBinding: async () => binding },
+    now: () => 1_000,
+    createCommandId: () => 'keyring-command:test:mldsa',
+    resolveSigner: async () => ({
+      resolved: {
+        scheme: 'ml-dsa-65',
+        signer: { kind: 'wallet-seed', accountIndex: 4 },
+        publicKey: mlDsaKey
+      },
+      walletKind: 'software'
+    }),
+    readAccessKey: async (accountId, key) => {
+      expect(accountId).toBe(signer)
+      expect(key === mlDsaKey).toBe(true)
+      return { publicKey: key, permission: { kind: 'full-access' } }
+    },
+    forward: async (_method, forwardedPayload) => {
+      const command = parseKeyringCommand(decodeChromeRuntimeCommand(forwardedPayload.command))
+      calls.push(command.payload)
+      return createKeyringCommandSuccess(
+        command.commandId,
+        preparedValue('signing-command:near:mldsa')
+      )
+    }
+  })
+  await client.prepare(keyDomainId, payload)
+  expect(calls[0].scheme).toBe('ml-dsa-65')
+  expect(calls[0].accountIndex).toBe(4)
+  expect(calls[0].transaction.accountIndex).toBe(4)
+  expect(calls[0].signingPublicKey === mlDsaKey).toBe(true)
+  await client.destroy()
+})
+
+test('uses index 0 for an ML-DSA private-key vault', async () => {
+  const mlDsaKey = syntheticMlDsaPublicKey()
+  const calls = []
+  const client = new NearMultichainSigningClient({
+    credentials: { getCredentialBinding: async () => binding },
+    now: () => 1_000,
+    createCommandId: () => 'keyring-command:test:vault',
+    resolveSigner: async () => ({
+      resolved: {
+        scheme: 'ml-dsa-65',
+        signer: { kind: 'account' },
+        publicKey: mlDsaKey
+      },
+      walletKind: 'private-key'
+    }),
+    readAccessKey: async (_accountId, key) => ({
+      publicKey: key,
+      permission: { kind: 'full-access' }
+    }),
+    forward: async (_method, forwardedPayload) => {
+      const command = parseKeyringCommand(decodeChromeRuntimeCommand(forwardedPayload.command))
+      calls.push(command.payload)
+      return createKeyringCommandSuccess(
+        command.commandId,
+        preparedValue('signing-command:near:vault')
+      )
+    }
+  })
+  await client.prepare(keyDomainId, {
+    ...payload,
+    accountIndex: 2,
+    transaction: { ...transaction, accountIndex: 2 }
+  })
+  expect(calls[0].accountIndex).toBe(0)
+  expect(calls[0].transaction.accountIndex).toBe(0)
+  await client.destroy()
+})
+
+test('refuses an ML-DSA primary when the access key was not read', async () => {
+  const client = new NearMultichainSigningClient({
+    credentials: { getCredentialBinding: async () => binding },
+    resolveSigner: async () => ({
+      resolved: {
+        scheme: 'ml-dsa-65',
+        signer: { kind: 'account' },
+        publicKey: syntheticMlDsaPublicKey()
+      },
+      walletKind: 'software'
+    })
+  })
+  await expect(client.prepare(keyDomainId, payload)).rejects.toThrow(
+    /ML-DSA access key check is unavailable/
+  )
+  await client.destroy()
+})
+
+test('sends an attached ed25519 key at index 0 and skips the ledger', async () => {
+  const vault = new Uint8Array([9, 8, 7])
+  let ledgerReads = 0
+  let accessReads = 0
+  const calls = []
+  const client = new NearMultichainSigningClient({
+    credentials: { getCredentialBinding: async () => binding },
+    now: () => 1_000,
+    createCommandId: () => 'keyring-command:test:attached',
+    ledger: {
+      resolveAccount: async () => {
+        ledgerReads += 1
+        return null
+      }
+    },
+    resolveSigner: async () => ({
+      resolved: {
+        scheme: 'ed25519',
+        signer: { kind: 'attached-key', attachmentId: 'attachment-1', origin: 'generated' },
+        publicKey
+      },
+      walletKind: 'software',
+      accountId: 'account:attached',
+      credentialGenerationId: binding.credentialGenerationId
+    }),
+    loadAttachedKey: async request => ({
+      version: 1,
+      slotId: 'slot',
+      keyDomainId: request.keyDomainId,
+      accountId: request.accountId,
+      attachmentId: request.attachmentId,
+      credentialGenerationId: binding.credentialGenerationId,
+      scheme: 'ed25519',
+      origin: 'generated',
+      publicKey,
+      authenticatedVault: vault
+    }),
+    readUnlockPassword: async () => 'attached-password',
+    readAccessKey: async () => {
+      accessReads += 1
+      return { publicKey, permission: { kind: 'full-access' } }
+    },
+    forward: async (_method, forwardedPayload) => {
+      const command = parseKeyringCommand(decodeChromeRuntimeCommand(forwardedPayload.command))
+      calls.push(command.payload)
+      return createKeyringCommandSuccess(
+        command.commandId,
+        preparedValue('signing-command:near:attached')
+      )
+    }
+  })
+  expect(
+    nearSigningAccountIndex(
+      { kind: 'attached-key', attachmentId: 'attachment-1', origin: 'imported' },
+      4,
+      'software'
+    )
+  ).toBe(0)
+  await client.prepare(keyDomainId, {
+    ...payload,
+    accountIndex: 2,
+    transaction: { ...transaction, accountIndex: 2 }
+  })
+  expect(ledgerReads).toBe(0)
+  expect(accessReads).toBe(0)
+  expect(calls[0].accountIndex).toBe(0)
+  expect(calls[0].transaction.accountIndex).toBe(0)
+  expect(calls[0].attachedKey.attachmentId).toBe('attachment-1')
+  expect(Array.from(calls[0].attachedKey.authenticatedVault)).toEqual([9, 8, 7])
+  expect(Object.hasOwn(calls[0], 'scheme')).toBe(false)
   await client.destroy()
 })

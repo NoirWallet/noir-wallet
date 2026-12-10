@@ -1964,6 +1964,76 @@ test('builds a direct NEAR USDT Shield request and keeps wNEAR on cluster', () =
         destination: wrapped
       })
     ).toThrow('Shield withdrawal is unavailable')
+    const bnbChain = {
+      chain: chains.resolve('eip155:56'),
+      status: 'ready',
+      assets: [],
+      errorCodes: []
+    }
+    const bnbUsdtId = 'eip155:56/erc20:0x55d398326f99059ff775485246999027b3197955'
+    const unrelatedId = 'eip155:56/erc20:0x1111111111111111111111111111111111111111'
+    const evmHolding = (assetId, reference, protocolAssetId, decimals) => ({
+      asset: {
+        asset: {
+          id: assetId,
+          chainId: 'eip155:56',
+          namespace: 'erc20',
+          reference,
+          kind: 'token'
+        },
+        metadata: { name: 'USDT', symbol: 'USDT', decimals }
+      },
+      chain: bnbChain,
+      managed: {
+        assetId,
+        chainId: 'eip155:56',
+        protocolAssetId,
+        blockchain: 'bsc'
+      }
+    })
+    const bnbUsdt = evmHolding(
+      bnbUsdtId,
+      '0x55d398326f99059ff775485246999027b3197955',
+      'nep141:bnb-0x55d398326f99059ff775485246999027b3197955.omdep.near',
+      18
+    )
+    const unrelated = evmHolding(
+      unrelatedId,
+      '0x1111111111111111111111111111111111111111',
+      'nep141:bnb-0x1111111111111111111111111111111111111111.omdep.near',
+      18
+    )
+    expect(
+      listShieldSendDestinations(usdt, [usdt, bnbUsdt, unrelated, near], 'mainnet').map(
+        item => item.asset.asset.id
+      )
+    ).toEqual([usdt.asset.asset.id, bnbUsdtId])
+    expect(
+      listShieldSendDestinations(near, [near, bnbUsdt], 'mainnet').map(item => item.asset.asset.id)
+    ).toEqual([near.asset.asset.id])
+    const crossRoutes = createShieldSendRoutes([usdt, bnbUsdt, unrelated], 'mainnet')
+    expect(crossRoutes.getDestination(usdt, 'near:mainnet')).toBe(usdt)
+    expect(crossRoutes.getDestination(usdt, 'eip155:56')).toBe(bnbUsdt)
+    expect(crossRoutes.getDestination(usdt, 'eip155:8453')).toBeNull()
+    expect(
+      buildExternalShieldWithdrawRequest({
+        ...request,
+        recipient: `0x${'3'.repeat(40)}`,
+        source: usdt,
+        destination: bnbUsdt
+      }).destination
+    ).toMatchObject({
+      chainId: 'eip155:56',
+      protocolAssetId: bnbUsdt.managed.protocolAssetId
+    })
+    expect(() =>
+      buildExternalShieldWithdrawRequest({
+        ...request,
+        recipient: `0x${'3'.repeat(40)}`,
+        source: usdt,
+        destination: unrelated
+      })
+    ).toThrow('Shield withdrawal is unavailable')
   } finally {
     globalThis.__ENABLED_CHAIN_FEATURE_FLAGS__ = previousFlags
   }

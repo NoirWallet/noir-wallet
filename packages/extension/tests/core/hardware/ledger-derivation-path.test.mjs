@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { it } from 'node:test'
 import {
+  composeLedgerNearDerivationPath,
   ledgerEvmDerivationPath,
   ledgerNearDerivationPath,
   ledgerSolanaDerivationPath,
@@ -36,6 +37,11 @@ it('generates and accepts Ledger account paths used by common wallets', () => {
     validateLedgerNearDerivationPath(ledgerNearDerivationPath('noir', 3)),
     "m/44'/397'/3'/0'/1'"
   )
+  assert.equal(composeLedgerNearDerivationPath("44'/397'/0'/0'", 0), "m/44'/397'/0'/0'/0'")
+  assert.equal(composeLedgerNearDerivationPath("44'/397'/0'/0'", 1), "m/44'/397'/0'/0'/1'")
+  assert.equal(composeLedgerNearDerivationPath("44'/397'/2'/0'", 1), "m/44'/397'/2'/0'/1'")
+  assert.equal(composeLedgerNearDerivationPath("44'/397'/0'/0", 0), null)
+  assert.equal(composeLedgerNearDerivationPath(" 44'/397'/0'/0'", 0), null)
 })
 
 it('rejects ambiguous and overflowing paths before device access', () => {

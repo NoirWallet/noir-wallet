@@ -722,7 +722,11 @@ function isShieldSendDestination(
 ): boolean {
   if (!isValidShieldFundingAsset(source) || !isValidShieldFundingAsset(destination)) return false
   if (source.chain.chain.family === 'near' || destination.chain.chain.family === 'near') {
-    return isNearDirectShieldRoute(source, destination)
+    if (isNearDirectShieldRoute(source, destination)) return true
+    if (network !== 'mainnet' || source.chain.chain.id === destination.chain.chain.id) return false
+    const sourceGroup = getCrossChainSendAssetGroup(source.asset.asset)
+    const destinationGroup = getCrossChainSendAssetGroup(destination.asset.asset)
+    return sourceGroup !== null && sourceGroup === destinationGroup
   }
   const zcashChainId = getZcashChainId(network)
   if (source.chain.chain.family !== 'evm' && source.chain.chain.id !== zcashChainId) return false

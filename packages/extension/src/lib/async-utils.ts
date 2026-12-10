@@ -69,6 +69,21 @@ export class DedupPromise<T> {
   }
 }
 
+const inFlightByKey = new Map<string, Promise<unknown>>()
+
+/** Joins concurrent callers of one key onto the same in-flight promise. */
+export function shareInFlight<T>(key: string, operation: () => Promise<T>): Promise<T> {
+  const existing = inFlightByKey.get(key) as Promise<T> | undefined
+  if (existing) return existing
+  const promise = Promise.resolve()
+    .then(operation)
+    .finally(() => {
+      if (inFlightByKey.get(key) === promise) inFlightByKey.delete(key)
+    })
+  inFlightByKey.set(key, promise)
+  return promise
+}
+
 /** Runs each task after the previous task settles, including after failures. */
 export class SerialTaskQueue {
   private tail: Promise<void> = Promise.resolve()

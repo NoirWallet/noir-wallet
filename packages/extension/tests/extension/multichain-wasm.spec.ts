@@ -890,8 +890,8 @@ test.describe('pinned Multichain WASM in the real MV3 extension', () => {
       await execute<CapabilitiesValue>(popup, 'capabilities.get', {}, { kind: 'unbound' })
     )
     expect(capabilities).toMatchObject({
-      abiVersion: 'wallet-engine-197c7c2-v1',
-      sourceCommit: '197c7c25c81bec4fdee3c62d362f285648b9a075'
+      abiVersion: 'wallet-engine-3910be7-v1',
+      sourceCommit: '3910be7ad0a80a135e278d312cacdfc5c5614d45'
     })
     expect(capabilities.capabilities).toEqual(
       expect.arrayContaining([

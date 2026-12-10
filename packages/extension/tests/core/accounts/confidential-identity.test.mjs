@@ -115,4 +115,53 @@ describe('Confidential identity dispatch', () => {
     )
     assert.equal(resolveShieldLoginKind(null), 'unavailable')
   })
+
+  it('keeps an ML-DSA-only NEAR principal from starting Shield login', () => {
+    const blocked = {
+      nearAccountId: 'alice.near',
+      privateKeyScheme: 'ml-dsa-65',
+      primaryScheme: 'ml-dsa-65',
+      ed25519FullAccessOnChain: false
+    }
+    const nearKey = { kind: 'private-key', chainFamily: 'near' }
+    const ledger = {
+      kind: 'hardware',
+      vendor: 'ledger',
+      firmwareProfile: 'multi-app',
+      capabilities: ['near']
+    }
+    assert.equal(
+      resolveShieldLoginKind({ walletSource: nearKey, accountIndex: 0 }, blocked),
+      'near-key-unsupported'
+    )
+    assert.equal(
+      resolveShieldLoginKind({ walletSource: ledger, accountIndex: 0 }, blocked),
+      'near-key-unsupported'
+    )
+    assert.equal(
+      resolveShieldLoginKind({ walletSource: { kind: 'software' }, accountIndex: 0 }, blocked),
+      'evm'
+    )
+    assert.equal(
+      resolveShieldLoginKind(
+        { walletSource: nearKey, accountIndex: 0 },
+        { ...blocked, ed25519FullAccessOnChain: true }
+      ),
+      'near-key-unsupported'
+    )
+    assert.equal(
+      resolveShieldLoginKind(
+        { walletSource: nearKey, accountIndex: 0 },
+        { ...blocked, nearAccountId: 'ab'.repeat(32) }
+      ),
+      'near-key-unsupported'
+    )
+    assert.equal(
+      resolveShieldLoginKind(
+        { walletSource: nearKey, accountIndex: 0 },
+        { ...blocked, primaryScheme: 'ed25519', privateKeyScheme: 'ed25519' }
+      ),
+      'near'
+    )
+  })
 })

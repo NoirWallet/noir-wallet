@@ -10,6 +10,7 @@ import { useActiveAccountNetworks } from '@/popup/hooks/useActiveAccountNetworks
 import { useZcashBalance } from '@/popup/hooks/usePortfolioSnapshot'
 import { useWalletAssets } from '@/popup/hooks/useWalletAssets'
 import { resolveEffectiveActiveAccountIdentity } from '@/popup/lib/effective-active-account'
+import { useNearMessageKeyFacts } from '@/popup/hooks/useNearMessageKeyFacts'
 import { canAuthorizeNearConfidentialShield } from '@/popup/services/shield-login'
 import { useNavigate } from '@/popup/provider/Router'
 import { useSettingsStore } from '@/store/settings-store'
@@ -53,9 +54,11 @@ export function useSendEntry() {
     !contextChanging &&
     (activeAccount?.networks.some(network => network.chain.family === 'zcash') ??
       Boolean(currentAccount?.addresses.transparent || currentAccount?.addresses.shielded))
+  const nearMessageKey = useNearMessageKeyFacts(activeAccount)
   const confidentialEnabled = canAuthorizeNearConfidentialShield(
     activeAccount,
-    currentNetwork === 'mainnet'
+    currentNetwork === 'mainnet',
+    nearMessageKey
   )
   const effectiveAccount = contextChanging
     ? null

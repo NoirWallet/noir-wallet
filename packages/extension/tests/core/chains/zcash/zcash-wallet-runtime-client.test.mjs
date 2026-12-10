@@ -234,4 +234,153 @@ test.describe('Zcash wallet Background client', () => {
       globalThis.chrome = originalChrome
     }
   })
+
+  test('accepts repeated NEAR rows and a duplicate preview without secret fields', async () => {
+    const originalChrome = globalThis.chrome
+    const candidate = {
+      accountId: 'alice.near',
+      kind: 'named',
+      balanceYocto: '1',
+      keySchemes: ['ed25519'],
+      fullAccess: true,
+      alreadyImported: false,
+      mlDsaFullAccess: false
+    }
+    globalThis.chrome = {
+      runtime: {
+        sendMessage: async () => ({
+          success: true,
+          addresses: [
+            {
+              family: 'near',
+              chainId: 'near:mainnet',
+              address: 'a'.repeat(64),
+              nearCandidates: [candidate],
+              nearCandidatesTruncated: false,
+              nearImplicitBalanceYocto: '149980000000000000000000'
+            },
+            {
+              family: 'near',
+              chainId: 'near:mainnet',
+              address: 'b'.repeat(64),
+              nearImplicitBalanceYocto: null
+            }
+          ]
+        })
+      }
+    }
+    try {
+      const ready = await zcashWalletRuntimeClient.previewSoftwareWalletAddresses({
+        mnemonic: `${'abandon '.repeat(11)}about`,
+        selectedNetworkFamilies: ['near']
+      })
+      expect(ready).toEqual({
+        status: 'ready',
+        addresses: [
+          {
+            family: 'near',
+            chainId: 'near:mainnet',
+            address: 'a'.repeat(64),
+            nearCandidates: [candidate],
+            nearCandidatesTruncated: false,
+            nearImplicitBalanceYocto: '149980000000000000000000'
+          },
+          {
+            family: 'near',
+            chainId: 'near:mainnet',
+            address: 'b'.repeat(64),
+            nearImplicitBalanceYocto: null
+          }
+        ]
+      })
+      globalThis.chrome.runtime.sendMessage = async () => ({
+        success: true,
+        addresses: { status: 'duplicate', walletId: 'wallet-1' }
+      })
+      await expect(
+        zcashWalletRuntimeClient.previewSoftwareWalletAddresses({
+          mnemonic: `${'abandon '.repeat(11)}about`,
+          selectedNetworkFamilies: ['near']
+        })
+      ).resolves.toEqual({ status: 'duplicate', walletId: 'wallet-1' })
+    } finally {
+      globalThis.chrome = originalChrome
+    }
+  })
+
+  test('rejects preview payloads that carry a public key, mnemonic, or password', async () => {
+    const originalChrome = globalThis.chrome
+    const candidate = {
+      accountId: 'alice.near',
+      kind: 'named',
+      balanceYocto: null,
+      keySchemes: ['ed25519'],
+      fullAccess: true,
+      alreadyImported: false,
+      mlDsaFullAccess: false,
+      publicKey: 'ed25519:secret'
+    }
+    globalThis.chrome = {
+      runtime: {
+        sendMessage: async () => ({
+          success: true,
+          addresses: [
+            {
+              family: 'near',
+              chainId: 'near:mainnet',
+              address: 'a'.repeat(64),
+              nearCandidates: [candidate]
+            }
+          ]
+        })
+      }
+    }
+    try {
+      await expect(
+        zcashWalletRuntimeClient.previewSoftwareWalletAddresses({
+          mnemonic: `${'abandon '.repeat(11)}about`,
+          selectedNetworkFamilies: ['near']
+        })
+      ).rejects.toThrow(/invalid address previews|NEAR import candidate is invalid|NEAR import choice is invalid/)
+      globalThis.chrome.runtime.sendMessage = async () => ({
+        success: true,
+        addresses: { status: 'duplicate', walletId: 'wallet-1', mnemonic: 'secret' }
+      })
+      await expect(
+        zcashWalletRuntimeClient.previewSoftwareWalletAddresses({
+          mnemonic: `${'abandon '.repeat(11)}about`,
+          selectedNetworkFamilies: ['near']
+        })
+      ).rejects.toThrow(/invalid address previews/)
+      globalThis.chrome.runtime.sendMessage = async () => ({
+        success: true,
+        addresses: [{ family: 'near', chainId: 'near:mainnet', address: 'a', password: 'secret' }]
+      })
+      await expect(
+        zcashWalletRuntimeClient.previewSoftwareWalletAddresses({
+          mnemonic: `${'abandon '.repeat(11)}about`,
+          selectedNetworkFamilies: ['near']
+        })
+      ).rejects.toThrow(/invalid address previews/)
+      globalThis.chrome.runtime.sendMessage = async () => ({
+        success: true,
+        addresses: [
+          {
+            family: 'near',
+            chainId: 'near:mainnet',
+            address: 'a'.repeat(64),
+            nearImplicitBalanceYocto: '1.5'
+          }
+        ]
+      })
+      await expect(
+        zcashWalletRuntimeClient.previewSoftwareWalletAddresses({
+          mnemonic: `${'abandon '.repeat(11)}about`,
+          selectedNetworkFamilies: ['near']
+        })
+      ).rejects.toThrow(/NEAR import candidate is invalid/)
+    } finally {
+      globalThis.chrome = originalChrome
+    }
+  })
 })

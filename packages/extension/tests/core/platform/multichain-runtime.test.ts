@@ -124,7 +124,24 @@ class FakeWalletEngine implements RawWalletEngine {
     return PRIVATE_KEY_VAULT
   }
 
-  exportPrivateKey(_sessionId: number, _vault: unknown, _password: string): unknown {
+  exportPrivateKey(
+    _sessionId: number,
+    _vault: unknown,
+    _password: string,
+    request?: unknown
+  ): unknown {
+    const chainId =
+      request && typeof request === 'object' && 'chainId' in request
+        ? String(request.chainId)
+        : 'eip155:1'
+    if (chainId.startsWith('near:')) {
+      return {
+        chainId,
+        format: 'near_ed25519',
+        privateKey: `ed25519:${'2'.repeat(64)}`,
+        hex: `0x${'07'.repeat(32)}`
+      }
+    }
     return {
       chainId: 'eip155:1',
       format: 'hex',
@@ -197,6 +214,18 @@ class FakeWalletEngine implements RawWalletEngine {
       }
     }
     return NEAR_ACCOUNT
+  }
+
+  deriveNearMlDsa65Key(): unknown {
+    throw new Error('ML-DSA NEAR derivation is not available in this test')
+  }
+
+  prepareNearMlDsa65Transaction(): unknown {
+    throw new Error('ML-DSA NEAR transaction signing is not available in this test')
+  }
+
+  prepareNearMlDsa65Message(): unknown {
+    throw new Error('ML-DSA NEAR message signing is not available in this test')
   }
 
   preparePeaNearTransaction(_sessionId: number, peaRequestJson: string, request: unknown): unknown {
@@ -391,6 +420,10 @@ class FakeWalletEngine implements RawWalletEngine {
 
   verifyBitcoinMessage(): boolean {
     return false
+  }
+
+  verifyNearMessage(): unknown {
+    return { signatureValid: true }
   }
 
   rejectSigningRequest(_sessionId: number, requestId: number): boolean {
@@ -1137,5 +1170,36 @@ test.describe('Multichain Worker runtime boundaries', () => {
         { ...binding, mainAddress: NEAR_PEA_ADDRESS }
       )
     ).rejects.toThrow(/parent account/)
+  })
+
+  test('creates attached NEAR key material on the worker and hides a generation failure', async () => {
+    const engine = new FakeWalletEngine()
+    const runtime = createRuntime(engine)
+    const created = expectSuccess(
+      await runtime.execute(
+        command(
+          'near.attached-key.create',
+          { password: 'password', scheme: 'ed25519', chainId: 'near:testnet' },
+          { kind: 'unbound' }
+        )
+      )
+    ) as { words?: unknown; publicKey?: unknown; vault?: { version?: unknown } }
+    expect(created.publicKey).toBe(NEAR_ACCOUNT.publicKey)
+    expect(created.vault?.version).toBe(2)
+    expect(typeof created.words).toBe('string')
+    expect(String(created.words).split(' ')).toHaveLength(24)
+
+    engine.createWallet = () => {
+      throw new Error('abandon abandon abandon about')
+    }
+    const failed = await runtime.execute(
+      command(
+        'near.attached-key.create',
+        { password: 'password', scheme: 'ed25519', chainId: 'near:testnet' },
+        { kind: 'unbound' }
+      )
+    )
+    expect(JSON.stringify(failed)).not.toContain('abandon')
+    expectFailure(failed, 'INTERNAL_ERROR')
   })
 })

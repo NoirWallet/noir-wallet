@@ -10,7 +10,25 @@ import {
   type SigningCommandId,
   type SigningResult
 } from '@/core/keyring/ports'
-import { parseNearAccountId, parseNearBase58, parseNearPublicKey } from '@/core/chains/near'
+import {
+  NEAR_ML_DSA_65_SIGNATURE_BYTES,
+  nearImplicitAccountIdFromPublicKey,
+  nearTransferSigningWallet,
+  readStoredNearImplicitAddress,
+  parseNearAccountId,
+  parseNearAnyPublicKey,
+  parseNearBase58,
+  parseNearPublicKey
+} from '@/core/chains/near'
+import {
+  parseNearAccessKeyChainId,
+  resolveNearSigner,
+  type NearAccessKeySigner,
+  type NearResolvedSigner
+} from '@/core/chains/near/access-keys'
+import { assertNearMlDsaFullAccessKey } from '@/core/keyring/domain/signing-summary-validation-near'
+import { readActiveStorageV2Snapshot } from '@/core/keyring/application/active-storage-v2-snapshot'
+import { IndexedDbStorageV2Repository } from '@/infrastructure/persistence/repositories'
 import { parseChainId } from '@/core/chains/registry'
 import type { LedgerConfidentialSigningPurpose } from '@/core/keyring/protocol/ledger-signing'
 import { ed25519 } from '@noble/curves/ed25519'
@@ -29,7 +47,11 @@ import {
   type LedgerSigningBridge,
   type LedgerSigningResume
 } from './ledger-signing-bridge'
-import type { NearSigningPreparePayload } from './signing-adapter-near'
+import type {
+  NearAttachedKeySigningMaterial,
+  NearSigningPreparePayload
+} from './signing-adapter-near'
+import type { NearAttachedKeySlotRecord } from '@/infrastructure/keyring/near-attached-keys'
 import {
   assertExactKeys,
   parseRawNearPeaAccount,
@@ -74,12 +96,72 @@ export interface NearSigningCredentialBindingProvider {
   ) => Promise<Extract<KeyringCommandBinding, { readonly kind: 'credential' }>>
 }
 
+export interface NearMlDsaAccessKeySnapshot {
+  readonly publicKey: string
+  readonly permission: { readonly kind: string }
+}
+
+export interface NearStoredSigner {
+  readonly resolved: NearResolvedSigner
+  readonly walletKind: 'software' | 'hardware' | 'private-key'
+  readonly accountId?: string
+  readonly credentialGenerationId?: string
+  readonly credentialRef?: string
+}
+
+export interface NearAttachedKeySlotRequest {
+  readonly keyDomainId: string
+  readonly accountId: string
+  readonly attachmentId: string
+  readonly credentialGenerationId?: string
+  readonly credentialRef?: string
+}
+
 export interface NearMultichainSigningClientOptions {
   readonly credentials: NearSigningCredentialBindingProvider
   readonly ledger?: LedgerSigningBridge<LedgerNearSigningRequest, LedgerNearSigningResponse>
   readonly forward?: BackgroundMultichainForwarder
   readonly now?: () => number
   readonly createCommandId?: () => string
+  readonly readAccessKey?: (
+    accountId: string,
+    publicKey: string,
+    signal?: AbortSignal
+  ) => Promise<NearMlDsaAccessKeySnapshot>
+  readonly resolveSigner?: (input: {
+    readonly keyDomainId: string
+    readonly chainId: string
+    readonly accountIndex: number
+  }) => Promise<NearStoredSigner | null>
+  readonly loadAttachedKey?: (
+    input: NearAttachedKeySlotRequest
+  ) => Promise<NearAttachedKeySlotRecord | null>
+  readonly readUnlockPassword?: () => Promise<string>
+}
+
+export function nearSigningAccountIndex(
+  signer: NearAccessKeySigner,
+  walletAccountIndex: number,
+  walletKind: 'software' | 'hardware' | 'private-key'
+): number {
+  if (signer.kind === 'attached-key') return 0
+  if (signer.kind === 'wallet-seed') return signer.accountIndex
+  if (walletKind === 'private-key') return 0
+  return walletAccountIndex
+}
+
+export function readNearFullAccessKey(
+  read: (
+    accountId: string,
+    publicKey: string,
+    signal?: AbortSignal
+  ) => Promise<NearMlDsaAccessKeySnapshot | null>
+): NonNullable<NearMultichainSigningClientOptions['readAccessKey']> {
+  return async (accountId, publicKey, signal) => {
+    const accessKey = await read(accountId, publicKey, signal)
+    if (!accessKey) throw new Error('NEAR ML-DSA access key is not registered')
+    return accessKey
+  }
 }
 
 function parseCanonicalBase64(value: unknown, label: string): string {
@@ -180,15 +262,29 @@ function parseSignedNearMessage(value: unknown): SigningResult {
   assertExactKeys(signature, ['encoding', 'value'], [], 'Signed NEAR message signature')
   readLiteral(signature.encoding, ['base64'], 'signed NEAR message signature encoding')
   const signatureValue = parseCanonicalBase64(signature.value, 'signed NEAR message signature')
-  if (atob(signatureValue).length !== 64) {
-    throw new Error('Signed NEAR message signature must be 64 bytes')
+  const publicKey = readSignedNearMessagePublicKey(record.publicKey)
+  const signatureBytes = atob(signatureValue).length
+  if (
+    signatureBytes !== (publicKey.startsWith('ml-dsa-65:') ? NEAR_ML_DSA_65_SIGNATURE_BYTES : 64)
+  ) {
+    throw new Error('Signed NEAR message signature has the wrong length')
   }
   return Object.freeze({
     kind: 'signature' as const,
     signature: Object.freeze({ encoding: 'base64' as const, value: signatureValue }),
-    publicKey: parseNearPublicKey(record.publicKey, 'Signed NEAR message public key'),
+    publicKey,
     address: parseNearAccountId(record.address, 'Signed NEAR message account ID')
   })
+}
+
+function readSignedNearMessagePublicKey(value: unknown): string {
+  if (typeof value !== 'string') throw new Error('Signed NEAR message public key is invalid')
+  if (value.startsWith('ml-dsa-65:')) {
+    const key = parseNearAnyPublicKey(value)
+    if (key.scheme !== 'ml-dsa-65') throw new Error('Signed NEAR message public key is invalid')
+    return key.publicKey
+  }
+  return parseNearPublicKey(value, 'Signed NEAR message public key')
 }
 
 function parseSignedNearResult(value: unknown): SigningResult {
@@ -263,15 +359,37 @@ export class NearMultichainSigningClient {
     payload: NearSigningPreparePayload,
     signal?: AbortSignal
   ): Promise<PreparedSigningCommand> {
+    const located = await this.locateSigner(keyDomainId, payload)
+    const hardwareAccount =
+      located?.resolved.signer.kind === 'hardware' &&
+      located.resolved.signer.vendor === 'ledger' &&
+      located.resolved.scheme === 'ed25519'
+        ? Object.freeze({
+            accountId: located.resolved.publicKey,
+            path: located.resolved.signer.derivationPath,
+            publicKey: located.resolved.publicKey,
+            address: nearImplicitAccountIdFromPublicKey(located.resolved.publicKey)
+          })
+        : null
     if (
+      hardwareAccount &&
+      !this.options.ledger &&
+      (payload.kind === 'near-transaction' || payload.kind === 'near-nep413-message')
+    ) {
+      throw new Error('Ledger NEAR signing is unavailable')
+    }
+    if (
+      located?.resolved.signer.kind !== 'attached-key' &&
       this.options.ledger &&
       (payload.kind === 'near-transaction' || payload.kind === 'near-nep413-message')
     ) {
-      const account = await this.options.ledger.resolveAccount(
-        keyDomainId,
-        payload.chainId,
-        payload.accountIndex
-      )
+      const account =
+        hardwareAccount ??
+        (await this.options.ledger.resolveAccount(
+          keyDomainId,
+          payload.chainId,
+          payload.accountIndex
+        ))
       if (account) {
         const built =
           payload.kind === 'near-transaction'
@@ -314,15 +432,147 @@ export class NearMultichainSigningClient {
       }
     }
     const binding = await this.options.credentials.getCredentialBinding(keyDomainId)
+    const signingPayload = await this.dispatchNearSigner(keyDomainId, payload, located, signal)
     return this.commandClient.execute(
       {
         operation: 'signing.prepare',
         binding,
-        payload: payload as unknown as KeyringCommandPayload,
+        payload: signingPayload as unknown as KeyringCommandPayload,
         signal
       },
-      value => parsePreparedNearSigning(value, payload)
+      value => parsePreparedNearSigning(value, signingPayload)
     )
+  }
+
+  private locateSigner(
+    keyDomainId: KeyDomainId,
+    payload: NearSigningPreparePayload
+  ): Promise<NearStoredSigner | null> {
+    if (payload.kind !== 'near-transaction' && payload.kind !== 'near-nep413-message') {
+      return Promise.resolve(null)
+    }
+    if (this.options.resolveSigner === undefined) {
+      return locateStoredNearSigner({
+        keyDomainId,
+        chainId: payload.chainId,
+        accountIndex: payload.accountIndex
+      })
+    }
+    return this.options.resolveSigner({
+      keyDomainId,
+      chainId: payload.chainId,
+      accountIndex: payload.accountIndex
+    })
+  }
+
+  private async dispatchNearSigner(
+    keyDomainId: KeyDomainId,
+    payload: NearSigningPreparePayload,
+    located: NearStoredSigner | null,
+    signal?: AbortSignal
+  ): Promise<NearSigningPreparePayload> {
+    if (payload.kind !== 'near-transaction' && payload.kind !== 'near-nep413-message') {
+      return payload
+    }
+    const attached = located?.resolved.signer.kind === 'attached-key'
+    if (!located || (located.resolved.scheme === 'ed25519' && !attached)) return payload
+    if (located.resolved.scheme === 'ml-dsa-65') {
+      if (!this.options.readAccessKey) {
+        throw new Error('NEAR ML-DSA access key check is unavailable')
+      }
+      const nearAccountId = nearPayloadAccountId(payload)
+      const accessKey = await this.options.readAccessKey(
+        nearAccountId,
+        located.resolved.publicKey,
+        signal
+      )
+      assertNearMlDsaFullAccessKey({
+        primaryPublicKey: located.resolved.publicKey,
+        accessKeyPublicKey: accessKey.publicKey,
+        permissionKind: accessKey.permission.kind
+      })
+    }
+    const accountIndex = nearSigningAccountIndex(
+      located.resolved.signer,
+      payload.accountIndex,
+      located.walletKind
+    )
+    const attachedKey = attached
+      ? await this.readAttachedSigningMaterial(keyDomainId, located)
+      : undefined
+    if (payload.kind === 'near-transaction') {
+      const transaction =
+        payload.transaction.accountIndex === accountIndex
+          ? payload.transaction
+          : { ...payload.transaction, accountIndex }
+      return {
+        kind: payload.kind,
+        chainId: payload.chainId,
+        accountIndex,
+        transaction,
+        ...(located.resolved.scheme === 'ml-dsa-65'
+          ? {
+              scheme: 'ml-dsa-65' as const,
+              signingPublicKey: located.resolved.publicKey
+            }
+          : {}),
+        ...(attachedKey === undefined ? {} : { attachedKey })
+      }
+    }
+    const request =
+      payload.request.accountIndex === accountIndex
+        ? payload.request
+        : { ...payload.request, accountIndex }
+    return {
+      kind: payload.kind,
+      chainId: payload.chainId,
+      accountIndex,
+      request,
+      ...(located.resolved.scheme === 'ml-dsa-65'
+        ? {
+            scheme: 'ml-dsa-65' as const,
+            signingPublicKey: located.resolved.publicKey
+          }
+        : {}),
+      ...(attachedKey === undefined ? {} : { attachedKey })
+    }
+  }
+
+  private async readAttachedSigningMaterial(
+    keyDomainId: KeyDomainId,
+    located: NearStoredSigner
+  ): Promise<NearAttachedKeySigningMaterial> {
+    const signer = located.resolved.signer
+    if (signer.kind !== 'attached-key' || located.accountId === undefined) {
+      throw new Error('NEAR attached key account is missing')
+    }
+    const loadAttachedKey = this.options.loadAttachedKey ?? defaultLoadNearAttachedKey
+    const record = await loadAttachedKey({
+      keyDomainId,
+      accountId: located.accountId,
+      attachmentId: signer.attachmentId,
+      ...(located.credentialGenerationId === undefined
+        ? {}
+        : { credentialGenerationId: located.credentialGenerationId }),
+      ...(located.credentialRef === undefined ? {} : { credentialRef: located.credentialRef })
+    })
+    if (
+      !record ||
+      record.publicKey !== located.resolved.publicKey ||
+      record.scheme !== located.resolved.scheme ||
+      record.attachmentId !== signer.attachmentId ||
+      record.origin !== signer.origin
+    ) {
+      throw new Error('NEAR attached key is missing')
+    }
+    const readUnlockPassword = this.options.readUnlockPassword ?? defaultNearAttachedKeyPassword
+    return Object.freeze({
+      password: await readUnlockPassword(),
+      authenticatedVault: record.authenticatedVault,
+      keyDomainId: record.keyDomainId,
+      accountId: record.accountId,
+      attachmentId: record.attachmentId
+    })
   }
 
   async confirm(
@@ -512,4 +762,110 @@ function confidentialNearPurpose(
   return purpose === 'confidential-session' || purpose === 'confidential-order-status'
     ? purpose
     : undefined
+}
+
+function nearAccessKeyStorageAvailable(): boolean {
+  const storage = (globalThis as { chrome?: { storage?: { local?: { get?: unknown } } } }).chrome
+    ?.storage?.local
+  return typeof storage?.get === 'function'
+}
+
+async function locateStoredNearSigner(input: {
+  readonly keyDomainId: string
+  readonly chainId: string
+  readonly accountIndex: number
+}): Promise<NearStoredSigner | null> {
+  if (!nearAccessKeyStorageAvailable()) return null
+  if (input.chainId !== 'near:mainnet' && input.chainId !== 'near:testnet') return null
+  const snapshot = await readActiveStorageV2Snapshot(new IndexedDbStorageV2Repository())
+  if (!snapshot) return null
+  const accounts = snapshot.accounts.filter(
+    account =>
+      account.keyDomainId === input.keyDomainId && account.accountIndex === input.accountIndex
+  )
+  if (accounts.length === 0) return null
+  if (accounts.length !== 1) throw new Error('NEAR signing account is ambiguous')
+  const account = accounts[0]
+  const chainAccounts = snapshot.chainAccounts.filter(
+    candidate =>
+      candidate.scope.keyDomainId === input.keyDomainId &&
+      candidate.scope.accountId === account.id &&
+      candidate.scope.chainId === input.chainId
+  )
+  if (chainAccounts.length === 0) return null
+  if (chainAccounts.length !== 1) throw new Error('NEAR signing account is ambiguous')
+  const chainAccount = chainAccounts[0]
+  if (chainAccount.identity.kind !== 'account-identifier') return null
+  const keyDomain = snapshot.keyDomains.find(candidate => candidate.id === input.keyDomainId)
+  if (!keyDomain) throw new Error('NEAR signing wallet is missing')
+  const source = keyDomain.source
+  const wallet = nearTransferSigningWallet({
+    walletKind: source.kind,
+    nearKeyType: source.kind === 'private-key' ? source.nearKeyType : undefined,
+    implicitAddress: readStoredNearImplicitAddress(snapshot.addresses, chainAccount.id)
+  })
+  try {
+    const resolved = await resolveNearSigner(
+      keyDomain.id,
+      account.id,
+      parseNearAccessKeyChainId(input.chainId),
+      wallet ?? undefined
+    )
+    return {
+      resolved,
+      walletKind: source.kind,
+      accountId: account.id,
+      credentialRef: keyDomain.credentialRef
+    }
+  } catch (error) {
+    if (error instanceof Error && error.message === 'NEAR wallet key is required') return null
+    throw error
+  }
+}
+
+async function defaultLoadNearAttachedKey(
+  input: NearAttachedKeySlotRequest
+): Promise<NearAttachedKeySlotRecord | null> {
+  const generationId =
+    input.credentialGenerationId ?? (await activeCredentialGenerationId(input.credentialRef))
+  if (generationId === null) return null
+  const slots = await import('@/infrastructure/keyring/near-attached-keys')
+  return slots.indexedDbNearAttachedKeySlotStore.get(
+    slots.nearAttachedKeySlotId({
+      keyDomainId: input.keyDomainId,
+      accountId: input.accountId,
+      attachmentId: input.attachmentId,
+      credentialGenerationId: generationId
+    })
+  )
+}
+
+async function activeCredentialGenerationId(
+  credentialRef: string | undefined
+): Promise<string | null> {
+  if (credentialRef === undefined) return null
+  const [{ IndexedDbCredentialRepository }, { parseCredentialRef }] = await Promise.all([
+    import('@/infrastructure/persistence/repositories'),
+    import('@/core/keyring/domain')
+  ])
+  const credentialSet = await new IndexedDbCredentialRepository().getCredentialSet(
+    parseCredentialRef(credentialRef)
+  )
+  return credentialSet?.manifest.credentialGenerationId ?? null
+}
+
+async function defaultNearAttachedKeyPassword(): Promise<string> {
+  const { credentialSession } = await import('@/background/credential-session')
+  return credentialSession.getProvisioningPassword()
+}
+
+function nearPayloadAccountId(
+  payload: Extract<NearSigningPreparePayload, { kind: 'near-transaction' | 'near-nep413-message' }>
+): string {
+  const accountId =
+    payload.kind === 'near-transaction' ? payload.transaction.signerId : payload.request.accountId
+  if (typeof accountId !== 'string' || accountId.length === 0) {
+    throw new Error('NEAR signer account is missing')
+  }
+  return accountId
 }

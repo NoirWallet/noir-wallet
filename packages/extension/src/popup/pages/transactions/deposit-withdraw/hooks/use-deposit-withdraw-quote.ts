@@ -37,6 +37,7 @@ export function useDepositWithdrawQuote(
     draftScope,
     scopeKey,
     clusterPair,
+    blockIntentWithdraw,
     eligible,
     preparedShield,
     methodAvailable,
@@ -175,7 +176,8 @@ export function useDepositWithdrawQuote(
   }, [directEstimate.value, nearDirectHoldKey, nearDirectNative])
   const selectedEstimate = clusterSelected ? clusterEstimate : directEstimate
   const maxLoading = maxSelected && selectedEstimate.loading
-  const clusterUnavailable = !clusterAvailable || clusterEstimate.error
+  const clusterUnavailable =
+    !clusterAvailable || Boolean(clusterEstimate.error) || blockIntentWithdraw
   const directUnavailable =
     directEstimate.errorMessage === 'Move route unavailable' ||
     getSwapQuoteFailureMessage(directEstimate.errorMessage) === 'no route'
@@ -223,6 +225,9 @@ export function useDepositWithdrawQuote(
       return
     setMethod('cluster')
   }, [clusterPair, clusterAvailable, clusterUnavailable, method])
+  useEffect(() => {
+    if (blockIntentWithdraw && method === 'cluster') setMethod('directly')
+  }, [blockIntentWithdraw, method])
   useEffect(() => {
     if (selected?.chain.chain.family === 'near') return
     if (method === 'cluster' && clusterUnavailable && methodAvailable) {

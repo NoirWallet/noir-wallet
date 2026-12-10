@@ -1,5 +1,9 @@
 import type { KeyDomainSource } from '@/core/keyring/domain'
 import {
+  nearEd25519MessageBlocked,
+  type NearMessageKeyFacts
+} from '@/core/chains/near/key-capabilities'
+import {
   supportsEvmConfidentialShield,
   supportsEvmPrivateExecution
 } from '@/core/chains/evm/execution-capability'
@@ -72,21 +76,35 @@ export function resolveConfidentialIdentity(
   return Object.freeze({ kind: 'unavailable' })
 }
 
-export type ShieldLoginKind = ConfidentialIdentityKind
+export type ShieldLoginKind = ConfidentialIdentityKind | 'near-key-unsupported'
 
 /**
  * Shield login principal. A mnemonic or imported EVM key keeps the shared EVM
  * account. An imported NEAR key at index 0, and a Ledger that can sign NEAR,
  * keep that NEAR account even when the Ledger can also sign EVM. EVM-only
  * Ledger and Keystone accounts stay on the EVM personal-sign account.
+ * An ML-DSA-only NEAR principal stays visible and cannot start Shield login.
  */
 export function resolveShieldLoginKind(
-  account: ConfidentialIdentityAccount | null | undefined
+  account: ConfidentialIdentityAccount | null | undefined,
+  facts?: NearMessageKeyFacts | null
 ): ShieldLoginKind {
   if (!account) return 'unavailable'
   const kind = resolveConfidentialIdentity(account).kind
-  if (kind !== 'unavailable') return kind
-  return evmConfidentialShieldFallback(account.walletSource) ? 'evm' : 'unavailable'
+  const resolved =
+    kind !== 'unavailable'
+      ? kind
+      : evmConfidentialShieldFallback(account.walletSource)
+        ? 'evm'
+        : 'unavailable'
+  if (
+    (resolved === 'near' || resolved === 'near-ledger') &&
+    facts &&
+    nearEd25519MessageBlocked(facts)
+  ) {
+    return 'near-key-unsupported'
+  }
+  return resolved
 }
 
 function evmConfidentialShieldFallback(source: ConfidentialIdentityWalletSource): boolean {

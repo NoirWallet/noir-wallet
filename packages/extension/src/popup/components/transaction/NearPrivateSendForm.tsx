@@ -36,7 +36,7 @@ import {
   buildNearPrivateSendRouteInput,
   decideNearSendPage,
   nearPrivatePreparationMatches,
-  readNearSendAccount
+  selectNearSendCatalogAccount
 } from '@/popup/services/near-send-receive-page'
 import type { NearPrivateSendAccount } from '@/popup/services/near-send-routing'
 import {
@@ -81,38 +81,17 @@ export function useNearSendAccount(chainId: string): {
       account: null,
       localIncognitoAccountIds: EMPTY_INCOGNITO_ACCOUNT_IDS
     })
-    if (!walletId || !accountId) {
-      setState({
-        status: 'error',
-        account: null,
-        localIncognitoAccountIds: EMPTY_INCOGNITO_ACCOUNT_IDS
-      })
-      return () => {
-        cancelled = true
-      }
-    }
     void accountNetworksClient
       .getCatalog()
       .then(catalog => {
         if (cancelled) return
         const accounts = catalog?.accounts ?? []
-        const entry = accounts.find(
-          candidate => candidate.walletId === walletId && candidate.accountId === accountId
-        )
-        const network = entry?.networks.find(
-          candidate => candidate.chain.id === chainId && candidate.chain.family === 'near'
-        )
-        const account =
-          entry && network
-            ? readNearSendAccount({
-                accountIndex: entry.accountIndex,
-                walletKind: entry.walletSource.kind,
-                mainAccountId:
-                  network.addresses.find(address => address.preferredForReceive)?.value ??
-                  network.addresses[0]?.value,
-                persistedPeaAccountId: network.privateExecutionAddress
-              })
-            : null
+        const account = selectNearSendCatalogAccount({
+          accounts,
+          walletId,
+          accountId,
+          chainId
+        })
         setState({
           status: account ? 'ready' : 'error',
           account,

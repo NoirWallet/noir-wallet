@@ -335,6 +335,16 @@ export function resolveSwapStatusPollingProvider(input: {
   return input.depositAddress ? 'near-intents' : null
 }
 
+export function getNearBatchNetworkFee(
+  networkFeeYocto: string,
+  feeAsset: { readonly decimals: number; readonly symbol: string }
+): { readonly amount: string; readonly symbol: string } {
+  return Object.freeze({
+    amount: formatBaseUnitAmount(networkFeeYocto, feeAsset.decimals),
+    symbol: feeAsset.symbol
+  })
+}
+
 export function getPreparedSwapNetworkFee(
   prepared: PreparedQuoteDepositTransfer | null
 ): { readonly amount: string; readonly symbol: string } | null {

@@ -24,6 +24,7 @@ import {
 import { TransactionNotice } from '@/popup/components/transaction/TransactionNotice'
 import { Skeleton } from '@/popup/components/ui/skeleton'
 import { useActiveAccountNetworks } from '@/popup/hooks/useActiveAccountNetworks'
+import { useNearMessageKeyFacts } from '@/popup/hooks/useNearMessageKeyFacts'
 import type {
   AccountNetworksCatalogView,
   AccountNetworksView
@@ -157,10 +158,11 @@ function ShieldReceiveForm({
   readonly onBack: () => void
 }) {
   const slippageBps = useSwapPreferences(state => Math.round(state.slippage * 100))
-  const catalog = useReceiveCatalog(canReceiveNearShield(network, account))
+  const nearMessageKey = useNearMessageKeyFacts(account)
+  const catalog = useReceiveCatalog(canReceiveNearShield(network, account, nearMessageKey))
   const tokens = useMemo(
-    () => listShieldReceiveTokens(network, account, catalog.tokens),
-    [network, account, catalog.tokens]
+    () => listShieldReceiveTokens(network, account, catalog.tokens, nearMessageKey),
+    [network, account, catalog.tokens, nearMessageKey]
   )
   const [picker, setPicker] = useState<'token' | 'network' | 'provider' | null>(() =>
     entry.assetId || entry.provider ? null : 'token'

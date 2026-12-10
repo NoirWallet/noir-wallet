@@ -1,3 +1,9 @@
+import { decodeNearBase58 } from '@/core/chains/near/identifiers'
+import {
+  NEAR_ML_DSA_65_SIGNATURE_BYTES,
+  parseNearAnyPublicKey
+} from '@/core/chains/near/keys/public-key'
+
 export const RAW_BITCOIN_ADDRESS_TYPES = Object.freeze([
   'p2pkh',
   'p2sh_p2wpkh',
@@ -25,6 +31,7 @@ export interface RawWalletEngine {
   derivePeaAccount(sessionId: number, requestJson: string): unknown
   deriveSolanaAccount(sessionId: number, chainId: string, accountIndex: number): unknown
   deriveNearAccount(sessionId: number, chainId: string, accountIndex: number): unknown
+  deriveNearMlDsa65Key(sessionId: number, chainId: string, accountIndex: number): unknown
   deriveBitcoinAccount(
     sessionId: number,
     chainId: string,
@@ -107,9 +114,11 @@ export interface RawWalletEngine {
     signature: string
   ): boolean
   prepareNearTransaction(sessionId: number, request: unknown): unknown
+  prepareNearMlDsa65Transaction(sessionId: number, request: unknown): unknown
   preparePeaNearTransaction(sessionId: number, peaRequestJson: string, request: unknown): unknown
   confirmNearTransaction(sessionId: number, requestId: number): unknown
   prepareNearMessage(sessionId: number, request: unknown): unknown
+  prepareNearMlDsa65Message(sessionId: number, request: unknown): unknown
   preparePeaNearMessage(sessionId: number, peaRequestJson: string, request: unknown): unknown
   confirmNearMessage(sessionId: number, requestId: number): unknown
   verifyNearMessage(request: unknown): unknown
@@ -338,16 +347,26 @@ export interface RawSessionInfo {
   readonly kind: 'mnemonic' | 'private_key'
   readonly chainFamily?: RawPrivateKeyChainFamily
   readonly bitcoinNetwork?: RawBitcoinNetwork
+  readonly nearKeyType?: 'ed25519' | 'ml-dsa-65'
 }
 
 export function parseRawSessionInfo(value: unknown): RawSessionInfo {
   const record = readRecord(value, 'Session')
-  assertExactKeys(record, ['sessionId', 'kind'], ['chainFamily', 'bitcoinNetwork'], 'Session')
+  assertExactKeys(
+    record,
+    ['sessionId', 'kind'],
+    ['chainFamily', 'bitcoinNetwork', 'nearKeyType'],
+    'Session'
+  )
   const sessionId = readSafeInteger(record.sessionId, 'Session.sessionId')
   if (sessionId === 0) throw new Error('Session.sessionId must be positive')
   const kind = readLiteral(record.kind, ['mnemonic', 'private_key'], 'Session.kind')
   if (kind === 'mnemonic') {
-    if (record.chainFamily !== undefined || record.bitcoinNetwork !== undefined) {
+    if (
+      record.chainFamily !== undefined ||
+      record.bitcoinNetwork !== undefined ||
+      record.nearKeyType !== undefined
+    ) {
       throw new Error('Mnemonic Session must not expose a private-key scope')
     }
     return Object.freeze({ sessionId, kind })
@@ -361,9 +380,14 @@ export function parseRawSessionInfo(value: unknown): RawSessionInfo {
     record.bitcoinNetwork === undefined
       ? undefined
       : readLiteral(record.bitcoinNetwork, ['mainnet', 'testnet'], 'Session.bitcoinNetwork')
+  const nearKeyType =
+    record.nearKeyType === undefined
+      ? undefined
+      : readLiteral(record.nearKeyType, ['ed25519', 'ml-dsa-65'], 'Session.nearKeyType')
   if (
     (chainFamily !== 'bip122' && bitcoinNetwork !== undefined) ||
-    (chainFamily === 'bip122' && bitcoinNetwork === undefined)
+    (chainFamily === 'bip122' && bitcoinNetwork === undefined) ||
+    (chainFamily !== 'near' && nearKeyType !== undefined)
   ) {
     throw new Error('Private-key Session scope is invalid')
   }
@@ -371,7 +395,8 @@ export function parseRawSessionInfo(value: unknown): RawSessionInfo {
     sessionId,
     kind,
     chainFamily,
-    ...(bitcoinNetwork === undefined ? {} : { bitcoinNetwork })
+    ...(bitcoinNetwork === undefined ? {} : { bitcoinNetwork }),
+    ...(nearKeyType === undefined ? {} : { nearKeyType })
   })
 }
 
@@ -394,6 +419,19 @@ export interface RawDerivedEd25519Account {
   readonly addressScheme: 'solana' | 'near'
   readonly derivationScheme: 'slip10' | 'imported'
 }
+
+export interface RawNearMlDsaAccessKey {
+  readonly scheme: 'ml-dsa-65'
+  readonly chainId: 'near:mainnet' | 'near:testnet'
+  readonly publicKey: string
+  readonly publicKeyHash: string
+}
+
+const NEAR_ML_DSA_65_SECRET_BYTES = 4032
+const NEAR_ML_DSA_65_SECRET_BASE58_CHARACTERS =
+  Math.floor((NEAR_ML_DSA_65_SECRET_BYTES * 138) / 100) + 1
+const NEAR_ML_DSA_65_SIGNATURE_BASE58_CHARACTERS =
+  Math.floor((NEAR_ML_DSA_65_SIGNATURE_BYTES * 138) / 100) + 1
 
 export interface RawDerivedPeaAccount {
   readonly address: string
@@ -623,6 +661,40 @@ export function parseRawEd25519Account(
   })
 }
 
+export function parseRawNearMlDsaAccessKey(value: unknown): RawNearMlDsaAccessKey {
+  const record = readRecord(value, 'NearMlDsa65AccessKey')
+  // The worker returns this parsed value, including scheme, to the next caller.
+  assertExactKeys(
+    record,
+    ['chainId', 'publicKey', 'publicKeyHash'],
+    ['scheme'],
+    'NearMlDsa65AccessKey'
+  )
+  if (record.scheme !== undefined && record.scheme !== 'ml-dsa-65') {
+    throw new Error('NearMlDsa65AccessKey.scheme is invalid')
+  }
+  const chainId = readString(record.chainId, 'NearMlDsa65AccessKey.chainId', 64)
+  if (chainId !== 'near:mainnet' && chainId !== 'near:testnet') {
+    throw new Error('NearMlDsa65AccessKey.chainId is invalid')
+  }
+  const parsed = parseNearAnyPublicKey(
+    readString(record.publicKey, 'NearMlDsa65AccessKey.publicKey', 4096)
+  )
+  if (parsed.scheme !== 'ml-dsa-65') {
+    throw new Error('NearMlDsa65AccessKey.publicKey is invalid')
+  }
+  const publicKeyHash = readString(record.publicKeyHash, 'NearMlDsa65AccessKey.publicKeyHash', 80)
+  if (publicKeyHash !== parsed.publicKeyHash) {
+    throw new Error('NearMlDsa65AccessKey.publicKeyHash is invalid')
+  }
+  return Object.freeze({
+    scheme: 'ml-dsa-65',
+    chainId,
+    publicKey: parsed.publicKey,
+    publicKeyHash
+  })
+}
+
 export function assertRawEd25519AccountMatches(
   account: RawDerivedEd25519Account,
   family: 'solana' | 'near',
@@ -819,7 +891,7 @@ export function assertRawBitcoinAccountMatches(
 
 export interface RawExportedPrivateKey {
   readonly chainId: string
-  readonly format: 'hex' | 'wif' | 'base58' | 'near_ed25519'
+  readonly format: 'hex' | 'wif' | 'base58' | 'near_ed25519' | 'near_ml_dsa_65'
   readonly privateKey: string
   readonly hex: string
 }
@@ -830,11 +902,19 @@ export function parseRawExportedPrivateKey(value: unknown): RawExportedPrivateKe
   const chainId = readString(record.chainId, 'ExportedPrivateKey.chainId', 64)
   const format = readLiteral(
     record.format,
-    ['hex', 'wif', 'base58', 'near_ed25519'],
+    ['hex', 'wif', 'base58', 'near_ed25519', 'near_ml_dsa_65'],
     'ExportedPrivateKey.format'
   )
-  const privateKey = readString(record.privateKey, 'ExportedPrivateKey.privateKey', 256)
-  const hex = readHex(record.hex, 'ExportedPrivateKey.hex', { bytes: 32 })
+  const privateKey = readString(
+    record.privateKey,
+    'ExportedPrivateKey.privateKey',
+    format === 'near_ml_dsa_65'
+      ? NEAR_ML_DSA_65_SECRET_BASE58_CHARACTERS + 'ml-dsa-65:'.length
+      : 256
+  )
+  const hex = readHex(record.hex, 'ExportedPrivateKey.hex', {
+    bytes: format === 'near_ml_dsa_65' ? NEAR_ML_DSA_65_SECRET_BYTES : 32
+  })
   if (
     (chainId.startsWith('eip155:') &&
       (format !== 'hex' || privateKey !== hex || !/^0x[0-9a-f]{64}$/.test(privateKey))) ||
@@ -842,8 +922,7 @@ export function parseRawExportedPrivateKey(value: unknown): RawExportedPrivateKe
       (format !== 'wif' || !/^[KL5c9][1-9A-HJ-NP-Za-km-z]{50,51}$/.test(privateKey))) ||
     (chainId.startsWith('solana:') &&
       (format !== 'base58' || !/^[1-9A-HJ-NP-Za-km-z]{64,96}$/.test(privateKey))) ||
-    (chainId.startsWith('near:') &&
-      (format !== 'near_ed25519' || !/^ed25519:[1-9A-HJ-NP-Za-km-z]{64,96}$/.test(privateKey))) ||
+    (chainId.startsWith('near:') && !nearExportedPrivateKeyMatches(format, privateKey)) ||
     (!chainId.startsWith('eip155:') &&
       !chainId.startsWith('bip122:') &&
       !chainId.startsWith('solana:') &&
@@ -983,6 +1062,51 @@ export function parseRawSignedSolanaMessage(value: unknown) {
   })
 }
 
+function nearExportedPrivateKeyMatches(format: string, privateKey: string): boolean {
+  if (format === 'near_ed25519') {
+    return /^ed25519:[1-9A-HJ-NP-Za-km-z]{64,96}$/.test(privateKey)
+  }
+  if (format !== 'near_ml_dsa_65' || !privateKey.startsWith('ml-dsa-65:')) return false
+  try {
+    decodeNearBase58(
+      privateKey.slice('ml-dsa-65:'.length),
+      NEAR_ML_DSA_65_SECRET_BYTES,
+      'ExportedPrivateKey.privateKey',
+      NEAR_ML_DSA_65_SECRET_BASE58_CHARACTERS
+    )
+    return true
+  } catch {
+    return false
+  }
+}
+
+function readNearTransactionSignature(value: unknown): string {
+  const signature = readString(value, 'SignedNearTransaction.signature', 8192)
+  if (/^ed25519:[1-9A-HJ-NP-Za-km-z]+$/.test(signature) && signature.length <= 128) {
+    return signature
+  }
+  if (!signature.startsWith('ml-dsa-65:')) {
+    throw new Error('SignedNearTransaction.signature is invalid')
+  }
+  decodeNearBase58(
+    signature.slice('ml-dsa-65:'.length),
+    NEAR_ML_DSA_65_SIGNATURE_BYTES,
+    'SignedNearTransaction.signature',
+    NEAR_ML_DSA_65_SIGNATURE_BASE58_CHARACTERS
+  )
+  return signature
+}
+
+function readNearMessagePublicKey(value: unknown): string {
+  const publicKey = readString(value, 'SignedNearMessage.publicKey', 4096)
+  if (/^ed25519:[1-9A-HJ-NP-Za-km-z]+$/.test(publicKey) && publicKey.length <= 128) {
+    return publicKey
+  }
+  const parsed = parseNearAnyPublicKey(publicKey)
+  if (parsed.scheme !== 'ml-dsa-65') throw new Error('SignedNearMessage public key is invalid')
+  return parsed.publicKey
+}
+
 export function parseRawSignedNearTransaction(value: unknown) {
   const record = readRecord(value, 'SignedNearTransaction')
   assertExactKeys(
@@ -991,10 +1115,7 @@ export function parseRawSignedNearTransaction(value: unknown) {
     [],
     'SignedNearTransaction'
   )
-  const signature = readString(record.signature, 'SignedNearTransaction.signature', 128)
-  if (!/^ed25519:[1-9A-HJ-NP-Za-km-z]+$/.test(signature)) {
-    throw new Error('SignedNearTransaction.signature is invalid')
-  }
+  const signature = readNearTransactionSignature(record.signature)
   return Object.freeze({
     signedTransaction: readBase64(
       record.signedTransaction,
@@ -1016,14 +1137,18 @@ export function parseRawSignedNearMessage(value: unknown) {
     [],
     'SignedNearMessage'
   )
-  const publicKey = readString(record.publicKey, 'SignedNearMessage.publicKey', 128)
-  if (!/^ed25519:[1-9A-HJ-NP-Za-km-z]+$/.test(publicKey)) {
-    throw new Error('SignedNearMessage public key is invalid')
+  const publicKey = readNearMessagePublicKey(record.publicKey)
+  const signature = readBase64(record.signature, 'SignedNearMessage.signature')
+  const signatureBytes = atob(signature).length
+  if (
+    signatureBytes !== (publicKey.startsWith('ml-dsa-65:') ? NEAR_ML_DSA_65_SIGNATURE_BYTES : 64)
+  ) {
+    throw new Error('SignedNearMessage.signature is invalid')
   }
   return Object.freeze({
     accountId: readString(record.accountId, 'SignedNearMessage.accountId', 128),
     publicKey,
-    signature: readBase64(record.signature, 'SignedNearMessage.signature'),
+    signature,
     state:
       record.state === null
         ? null

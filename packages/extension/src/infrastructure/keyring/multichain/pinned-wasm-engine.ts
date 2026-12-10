@@ -2,8 +2,8 @@ import init, { WalletEngine } from '../../generated/wasm/multichain/wallet_wasm.
 import manifest from '../../generated/wasm/multichain/wasm-integrity.json'
 import { fetchArrayBufferWithTimeout } from '@/lib/fetch-utils'
 
-export const PINNED_MULTICHAIN_ABI_VERSION = 'wallet-engine-197c7c2-v1'
-export const PINNED_MULTICHAIN_SOURCE_COMMIT = '197c7c25c81bec4fdee3c62d362f285648b9a075'
+export const PINNED_MULTICHAIN_ABI_VERSION = 'wallet-engine-3910be7-v1'
+export const PINNED_MULTICHAIN_SOURCE_COMMIT = '3910be7ad0a80a135e278d312cacdfc5c5614d45'
 export const PINNED_MULTICHAIN_CAPABILITIES = Object.freeze(
   [
     'account.bitcoin.batch-derive',
@@ -13,6 +13,8 @@ export const PINNED_MULTICHAIN_CAPABILITIES = Object.freeze(
     'account.evm.imported',
     'account.near.derive',
     'account.near.imported',
+    'account.near.ml-dsa-65.derive',
+    'account.near.ml-dsa-65.imported',
     'account.pea-v1.derive',
     'account.solana.derive',
     'account.solana.imported',
@@ -29,6 +31,7 @@ export const PINNED_MULTICHAIN_CAPABILITIES = Object.freeze(
     'credential.import-private-key-bip122',
     'credential.import-private-key-eip155',
     'credential.import-private-key-near',
+    'credential.import-private-key-near-ml-dsa-65',
     'credential.import-private-key-solana',
     'credential.passphrase-empty-only',
     'evm.eip191.sign',
@@ -37,6 +40,9 @@ export const PINNED_MULTICHAIN_CAPABILITIES = Object.freeze(
     'evm.pea-v1.eip712.sign',
     'evm.pea-v1.transaction.sign',
     'evm.transaction.sign',
+    'near.ml-dsa-65.message.sign',
+    'near.ml-dsa-65.pea.derive',
+    'near.ml-dsa-65.transaction.sign',
     'near.nep413.sign',
     'near.nep413.verify',
     'near.transaction.sign',

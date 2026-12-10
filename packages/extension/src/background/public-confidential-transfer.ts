@@ -32,7 +32,10 @@ import {
   publicConfidentialRefundViewer,
   RHEA_SWAP_CHAIN_CATALOG
 } from '@/services/swap/rhea-swap/model'
-import { ONE_CLICK_CONFIDENTIAL_BRIDGE } from '@/services/swap/rhea-swap/protocol'
+import {
+  ONE_CLICK_CONFIDENTIAL_BRIDGE,
+  chooseConfidentialOneClickViewer
+} from '@/services/swap/rhea-swap/protocol'
 import type {
   AssetRef,
   Quote,
@@ -45,6 +48,7 @@ import {
   type ConfidentialFundingApi
 } from '@/services/clients/near-intents/private/client'
 import type { queryOneClickOrderStatus, resolveZcashOneClickViewer } from './one-click-status'
+import { loadConfidentialViewerChoice } from './confidential-viewer-choice'
 
 const ROUTER = 'nearintents'
 export type ResolvePrivateWithdrawRefundAddress = (
@@ -212,15 +216,29 @@ export class PublicConfidentialTransfer {
       : publicConfidentialRefundViewer(quote.fromChain, request.sender, scope?.purpose)
     const refundScheme =
       quote.fromChain === 'zcash' ? parseZcashAddress(request.sender, 'mainnet').scheme : undefined
-    const viewer =
-      directViewer ??
-      (scope && (refundScheme === 'zcash-full-unified' || refundScheme === 'zcash-sapling')
-        ? await this.resolveZcashViewer?.(
+    const zcashViewer =
+      directViewer ||
+      !scope ||
+      (refundScheme !== 'zcash-full-unified' && refundScheme !== 'zcash-sapling')
+        ? undefined
+        : await this.resolveZcashViewer?.(
             { network: 'mainnet', walletId: scope.walletId, accountId: scope.accountId },
             request.sender,
             'shielded'
           )
-        : undefined)
+    const resolved = directViewer ?? zcashViewer ?? null
+    const choice =
+      scope && resolved?.chainFamily === 'near'
+        ? await loadConfidentialViewerChoice({
+            walletId: scope.walletId,
+            accountId: scope.accountId,
+            nearAccountId: resolved.walletAddress
+          }).catch(() => null)
+        : null
+    const viewer = chooseConfidentialOneClickViewer(resolved, choice)
+    if (resolved?.chainFamily === 'near' && !viewer) {
+      throw new Error('Add an Ed25519 key to use this feature.')
+    }
     const result = await this.requestQuote(
       {
         ...quote,

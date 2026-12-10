@@ -83,6 +83,7 @@ export function useSendDestinations(
   const supportsCrossChainDestination = Boolean(
     selection &&
     (selection.chain.chain.family === 'evm' ||
+      (selection.chain.chain.family === 'near' && crossChainCapabilities.near) ||
       (selection.chain.chain.family === 'solana' &&
         crossChainCapabilities.solana &&
         getCrossChainSendAssetGroup(selection.asset.asset) === MARKET_ASSETS.usdc))
@@ -261,8 +262,15 @@ export function useSendDestinations(
       capabilities: crossChainCapabilities
     })
     if (availability.status === 'unavailable') return
+    const destinationChain = activeAccount?.networks.find(
+      network => network.chain.id === destinationChainId
+    )
     startCrossChainSend({
       ...draft,
+      recipient:
+        destinationChain && destinationChain.chain.family !== selection.chain.chain.family
+          ? ''
+          : draft.recipient,
       sourceAssetId,
       destinationChainId,
       destinationAssetId: availability.destinationAssetId ?? null
@@ -314,7 +322,8 @@ export function useSendDestinations(
     const enabledDescriptor = (descriptor: typeof destinationDescriptor) =>
       descriptor &&
       ((descriptor.walletFamily === 'evm' && crossChainCapabilities.evm) ||
-        (descriptor.walletFamily === 'solana' && crossChainCapabilities.solana))
+        (descriptor.walletFamily === 'solana' && crossChainCapabilities.solana) ||
+        (descriptor.walletFamily === 'near' && crossChainCapabilities.near))
     const validDestinationChain =
       currentNetwork === 'mainnet' &&
       asset &&

@@ -1,7 +1,12 @@
 import { withTimeout } from '@/lib/async-utils'
 import type { MnemonicWordCount } from '@/config/wallet'
 import type { AccountNetworkFamily } from '@/core/wallet/account-network-selection'
+import type { NearMnemonicCreateRouteName } from '@/core/chains/near/mnemonic-create'
 import type { SoftwareWalletAddressPreview } from '@/background/software-wallet-provisioning'
+import {
+  parseNearImportPreviewCandidate,
+  parseNearYoctoBalance
+} from '@/core/chains/near/mnemonic-import'
 import { getResponseErrorMessage } from '@/lib/errors'
 import type { WalletBackupVerification } from '@/core/wallet/secret-phrase-backup'
 import type { AccountAddresses, FundingSource } from '@/types'
@@ -49,6 +54,33 @@ function responseRecord(value: unknown): RuntimeResponse | null {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
     ? (value as RuntimeResponse)
     : null
+}
+
+function hasSecretPreviewField(value: RuntimeResponse): boolean {
+  return PREVIEW_SECRET_FIELDS.some(field => field in value)
+}
+
+function parseDuplicateAddressPreview(value: unknown): SoftwareWalletAddressPreviewResult {
+  const item = responseRecord(value)
+  if (
+    !item ||
+    hasSecretPreviewField(item) ||
+    item.status !== 'duplicate' ||
+    typeof item.walletId !== 'string' ||
+    item.walletId.length === 0
+  ) {
+    throw new Error('Wallet Background returned invalid address previews')
+  }
+  return { status: 'duplicate', walletId: item.walletId }
+}
+
+function parseNearPreviewCandidates(value: unknown) {
+  if (!Array.isArray(value)) throw new Error('Wallet Background returned invalid address previews')
+  return value.map(item => {
+    const candidate = parseNearImportPreviewCandidate(item)
+    if (!candidate) throw new Error('Wallet Background returned invalid address previews')
+    return candidate
+  })
 }
 
 async function send(message: Readonly<Record<string, unknown>>): Promise<RuntimeResponse> {
@@ -122,11 +154,17 @@ function requireFeeEstimate(response: RuntimeResponse): QuotedFeeEstimate {
   }
 }
 
+export type SoftwareWalletAddressPreviewResult =
+  | { readonly status: 'duplicate'; readonly walletId: string }
+  | { readonly status: 'ready'; readonly addresses: readonly SoftwareWalletAddressPreview[] }
+
+const PREVIEW_SECRET_FIELDS = ['publicKey', 'mnemonic', 'password'] as const
+
 export const zcashWalletRuntimeClient = Object.freeze({
   async previewSoftwareWalletAddresses(input: {
     readonly mnemonic: string
     readonly selectedNetworkFamilies: readonly AccountNetworkFamily[]
-  }): Promise<readonly SoftwareWalletAddressPreview[]> {
+  }): Promise<SoftwareWalletAddressPreviewResult> {
     const response = await expectSuccess(
       {
         type: 'PREVIEW_SOFTWARE_WALLET_ADDRESSES',
@@ -135,29 +173,74 @@ export const zcashWalletRuntimeClient = Object.freeze({
       },
       'Address preview failed'
     )
-    const seen = new Set<AccountNetworkFamily>()
-    if (
-      !Array.isArray(response.addresses) ||
-      response.addresses.length !== input.selectedNetworkFamilies.length ||
-      !response.addresses.every(value => {
-        const item = responseRecord(value)
-        if (!item || !input.selectedNetworkFamilies.includes(item.family as AccountNetworkFamily)) {
-          return false
-        }
-        const family = item.family as AccountNetworkFamily
-        if (seen.has(family)) return false
-        seen.add(family)
-        return (
-          typeof item.chainId === 'string' &&
-          item.chainId.length > 0 &&
-          typeof item.address === 'string' &&
-          item.address.length > 0
-        )
+    if (!Array.isArray(response.addresses)) return parseDuplicateAddressPreview(response.addresses)
+    const counts = new Map<AccountNetworkFamily, number>()
+    const addresses: SoftwareWalletAddressPreview[] = []
+    for (const value of response.addresses) {
+      const item = responseRecord(value)
+      if (!item || hasSecretPreviewField(item)) {
+        throw new Error('Wallet Background returned invalid address previews')
+      }
+      if (!input.selectedNetworkFamilies.includes(item.family as AccountNetworkFamily)) {
+        throw new Error('Wallet Background returned invalid address previews')
+      }
+      const family = item.family as AccountNetworkFamily
+      if (
+        typeof item.chainId !== 'string' ||
+        item.chainId.length === 0 ||
+        typeof item.address !== 'string' ||
+        item.address.length === 0
+      ) {
+        throw new Error('Wallet Background returned invalid address previews')
+      }
+      const nearCandidates =
+        item.nearCandidates === undefined
+          ? undefined
+          : parseNearPreviewCandidates(item.nearCandidates)
+      if (nearCandidates !== undefined && family !== 'near') {
+        throw new Error('Wallet Background returned invalid address previews')
+      }
+      if (
+        item.nearCandidatesTruncated !== undefined &&
+        (family !== 'near' || typeof item.nearCandidatesTruncated !== 'boolean')
+      ) {
+        throw new Error('Wallet Background returned invalid address previews')
+      }
+      if (item.nearImplicitBalanceYocto !== undefined && family !== 'near') {
+        throw new Error('Wallet Background returned invalid address previews')
+      }
+      if (
+        item.nearImplicitMlDsaFullAccess !== undefined &&
+        (family !== 'near' || typeof item.nearImplicitMlDsaFullAccess !== 'boolean')
+      ) {
+        throw new Error('Wallet Background returned invalid address previews')
+      }
+      const nearImplicitBalanceYocto =
+        item.nearImplicitBalanceYocto === undefined
+          ? undefined
+          : parseNearYoctoBalance(item.nearImplicitBalanceYocto)
+      counts.set(family, (counts.get(family) ?? 0) + 1)
+      addresses.push({
+        family,
+        chainId: item.chainId,
+        address: item.address,
+        ...(nearCandidates === undefined ? {} : { nearCandidates }),
+        ...(item.nearCandidatesTruncated === undefined
+          ? {}
+          : { nearCandidatesTruncated: item.nearCandidatesTruncated }),
+        ...(nearImplicitBalanceYocto === undefined ? {} : { nearImplicitBalanceYocto }),
+        ...(item.nearImplicitMlDsaFullAccess === undefined
+          ? {}
+          : { nearImplicitMlDsaFullAccess: item.nearImplicitMlDsaFullAccess })
       })
-    ) {
-      throw new Error('Wallet Background returned invalid address previews')
     }
-    return response.addresses as SoftwareWalletAddressPreview[]
+    for (const family of input.selectedNetworkFamilies) {
+      const count = counts.get(family) ?? 0
+      if (count < 1 || (family !== 'near' && count !== 1)) {
+        throw new Error('Wallet Background returned invalid address previews')
+      }
+    }
+    return { status: 'ready', addresses }
   },
   async initialize(): Promise<void> {
     const response = await send({ type: 'GET_BACKGROUND_INITIALIZATION_STATE' })
@@ -236,8 +319,8 @@ export const zcashWalletRuntimeClient = Object.freeze({
     readonly accountName: string
     readonly birthdayHeight?: number
     readonly selectedNetworkFamilies?: readonly AccountNetworkFamily[]
-  }): Promise<void> {
-    await expectSuccess(
+  }): Promise<NearMnemonicCreateRouteName> {
+    const response = await expectSuccess(
       {
         type: 'PROVISION_PRIMARY_SOFTWARE_WALLET',
         mode: input.mode,
@@ -251,6 +334,7 @@ export const zcashWalletRuntimeClient = Object.freeze({
       },
       'Wallet setup failed'
     )
+    return response.nearCreateRoute === 'named' ? 'named' : 'congratulations'
   },
 
   async getSeedPhrase(password: string, walletId?: string): Promise<string | null> {
@@ -504,7 +588,7 @@ export const zcashWalletRuntimeClient = Object.freeze({
       readonly birthdayHeight?: number
       readonly expectedDerivationIndex?: number
     } = {}
-  ): Promise<string> {
+  ): Promise<{ readonly accountId: string; readonly nearNamedAccount: boolean }> {
     const response = await expectSuccess(
       {
         type: 'ADD_ACCOUNT',
@@ -517,7 +601,14 @@ export const zcashWalletRuntimeClient = Object.freeze({
       },
       'Account setup failed'
     )
-    return requireString(response, 'accountId', 'Wallet Background returned an invalid account')
+    return {
+      accountId: requireString(
+        response,
+        'accountId',
+        'Wallet Background returned an invalid account'
+      ),
+      nearNamedAccount: response.nearNamedAccount === true
+    }
   },
 
   async switchAccount(walletId: string, accountId: string): Promise<void> {

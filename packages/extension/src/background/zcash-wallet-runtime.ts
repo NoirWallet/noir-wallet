@@ -3837,6 +3837,29 @@ export class BackgroundZcashWalletRuntime {
     return { walletId: wallet.id, seedPhrase: seedString }
   }
 
+  async findMatchingUnlockedMnemonic(
+    seedPhrase: string
+  ): Promise<{ readonly walletId: string } | undefined> {
+    if (!this.password || !this.isInitialized) return undefined
+    const normalizedSeedPhrase = normalizeSupportedMnemonic(seedPhrase)
+    if (!(await MnemonicGenerator.validate(normalizedSeedPhrase))) return undefined
+    const password = this.password
+    const passwordGeneration = this.passwordGeneration
+    await rehydrateWalletStore()
+    if (passwordGeneration !== this.passwordGeneration) {
+      throw new Error('Wallet changed or locked. Please try again.')
+    }
+    for (const wallet of this.store.wallets) {
+      if (wallet.keySource !== undefined && wallet.keySource !== 'software') continue
+      const existingSeedPhrase = await SecureStorage.loadWalletSeedPhrase(wallet.id, password)
+      if (passwordGeneration !== this.passwordGeneration) {
+        throw new Error('Wallet changed or locked. Please try again.')
+      }
+      if (existingSeedPhrase === normalizedSeedPhrase) return { walletId: wallet.id }
+    }
+    return undefined
+  }
+
   async addImportedWallet(
     seedPhrase: string,
     walletName?: string,

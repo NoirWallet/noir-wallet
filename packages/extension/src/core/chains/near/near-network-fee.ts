@@ -8,6 +8,9 @@ const MAXIMUM_U128 = 340_282_366_920_938_463_463_374_607_431_768_211_455n
  */
 export const NEAR_SIMPLE_FUNCTION_EXECUTION_GAS = 1_000_000_000_000n
 
+/** Burned execution added only when the signer is an ML-DSA-65 access key. 100 Ggas. */
+export const NEAR_ML_DSA_65_EXTRA_EXECUTION_GAS = 100_000_000_000n
+
 const SIMPLE_FUNCTION_METHODS = new Set(['ft_transfer', 'near_deposit', 'storage_deposit'])
 
 export interface NearProtocolGasCost {
@@ -44,6 +47,7 @@ export interface NearExpectedNetworkFeeInput {
   readonly createsImplicitAccount: boolean
   readonly costs: NearExpectedFeeCosts
   readonly actions: readonly NearExpectedFeeAction[]
+  readonly extraExecutionGas?: bigint
 }
 
 function assertNonNegative(value: bigint, label: string): void {
@@ -160,6 +164,10 @@ export function nearExpectedNetworkFeeYocto(input: NearExpectedNetworkFeeInput):
     throw new Error('NEAR account creation requires a transfer')
   }
 
+  const extraExecutionGas = input.extraExecutionGas ?? 0n
+  assertNonNegative(extraExecutionGas, 'NEAR extra execution gas')
+  execution = checked(execution + extraExecutionGas, 'NEAR execution gas')
+
   const burnedExecution = checked(execution + allowance, 'NEAR execution gas')
   const gasFee = checked((send + burnedExecution) * burnPrice, 'NEAR network fee')
   const cap = checked((send + execution + attached) * burnPrice, 'NEAR network fee limit')
@@ -179,4 +187,64 @@ export function nearExpectedNetworkFeeYocto(input: NearExpectedNetworkFeeInput):
     charge = uncovered < refund ? uncovered : refund
   }
   return checked(priced + charge, 'NEAR network fee')
+}
+
+const ZERO_PROTOCOL_GAS: NearProtocolGasCost = Object.freeze({
+  executionGas: 0n,
+  sendSirGas: 0n,
+  sendNotSirGas: 0n
+})
+
+export interface NearSelfActionNetworkFee {
+  /** Gas burned at the spot price. */
+  readonly networkFeeYocto: bigint
+  /** Gas the account must hold, priced at max(spot, minimum purchase price). */
+  readonly requiredGasYocto: bigint
+}
+
+/**
+ * Fee for one self-receiver action plus its receipt. Matches
+ * `nearExpectedNetworkFeeYocto` when that action is the only burned gas.
+ */
+export function nearSelfActionNetworkFeeYocto(input: {
+  readonly gasPriceYocto: bigint
+  readonly minimumGasPurchasePriceYocto: bigint
+  readonly receipt: NearProtocolGasCost
+  readonly action: NearProtocolGasCost
+  readonly extraExecutionGas?: bigint
+}): NearSelfActionNetworkFee {
+  const networkFeeYocto = nearExpectedNetworkFeeYocto({
+    gasPriceYocto: input.gasPriceYocto,
+    minimumGasPurchasePriceYocto: input.minimumGasPurchasePriceYocto,
+    accountCreationChargeYocto: 0n,
+    selfReceiver: true,
+    implicitReceiver: false,
+    createsImplicitAccount: false,
+    costs: {
+      actionReceiptCreation: input.receipt,
+      transfer: input.action,
+      createAccount: ZERO_PROTOCOL_GAS,
+      addFullAccessKey: ZERO_PROTOCOL_GAS,
+      functionCall: ZERO_PROTOCOL_GAS,
+      functionCallPerByte: ZERO_PROTOCOL_GAS
+    },
+    actions: Object.freeze([{ kind: 'transfer' }]),
+    extraExecutionGas: input.extraExecutionGas ?? 0n
+  })
+  const price =
+    input.gasPriceYocto > input.minimumGasPurchasePriceYocto
+      ? input.gasPriceYocto
+      : input.minimumGasPurchasePriceYocto
+  const gasUnits = checked(
+    input.receipt.sendSirGas +
+      input.action.sendSirGas +
+      input.receipt.executionGas +
+      input.action.executionGas +
+      (input.extraExecutionGas ?? 0n),
+    'NEAR action gas'
+  )
+  return Object.freeze({
+    networkFeeYocto,
+    requiredGasYocto: checked(gasUnits * price, 'NEAR network fee limit')
+  })
 }

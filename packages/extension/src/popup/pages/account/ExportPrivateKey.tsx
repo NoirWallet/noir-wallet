@@ -1,12 +1,12 @@
 import { useEffect, useMemo, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
-import { Icon } from '@iconify/react'
 import { getResponseErrorMessage } from '@/lib/errors'
 import { PageHeader } from '../../components/common/PageHeader'
 import { InlineError } from '../../components/common/InlineError'
 import { Button } from '../../components/ui/button'
-import { Input } from '../../components/ui/input'
 import { WarningBox } from '../../components/ui/WarningBox'
+import { WalletPasswordField } from '../../components/auth/WalletPasswordField'
+import { SecretTextBlock } from '../../components/secret/SecretTextBlock'
 import { CopyFeedbackIcon, CopyToast, useCopyToClipboard } from '../../components/common/CopyToast'
 import { ChainIcon } from '../../components/common/ChainIcon'
 import {
@@ -190,32 +190,16 @@ export function ExportPrivateKey() {
             Never share this private key. Anyone with it can permanently move the assets for this
             account.
           </WarningBox>
-          <div className="rounded-2xl border border-border bg-card p-4">
-            <div className="mb-3 flex items-center justify-between">
-              <div className="flex min-w-0 items-center gap-2.5">
-                {selectedGroup && <ExportNetworkIcon group={selectedGroup} />}
-                <div className="min-w-0">
-                  {selected && <p className="truncate text-sm font-medium">{selectedLabel}</p>}
-                  <p className="text-xs uppercase tracking-wide text-muted">{format}</p>
-                </div>
-              </div>
-              <button
-                type="button"
-                onClick={() => setVisible(value => !value)}
-                className="flex items-center gap-1.5 text-xs text-muted"
-              >
-                <Icon icon={visible ? 'lucide:eye-off' : 'lucide:eye'} width={16} height={16} />
-                {visible ? 'Hide' : 'Reveal'}
-              </button>
-            </div>
-            <p
-              className={`break-all font-mono text-sm leading-6 ${
-                visible ? '' : 'select-none blur-[7px]'
-              }`}
-            >
-              {privateKey}
-            </p>
-          </div>
+          <SecretTextBlock
+            value={privateKey}
+            visible={visible}
+            onVisibleChange={setVisible}
+            formatLabel={format ?? undefined}
+            leading={selectedGroup ? <ExportNetworkIcon group={selectedGroup} /> : undefined}
+            title={
+              selected ? <p className="truncate text-sm font-medium">{selectedLabel}</p> : undefined
+            }
+          />
         </div>
         <div className="page-footer">
           <Button className="h-[45px] w-full" onClick={() => void copyToClipboard(privateKey)}>
@@ -288,23 +272,17 @@ export function ExportPrivateKey() {
           </div>
         )}
 
-        <div>
-          <label htmlFor="private-key-export-password" className="mb-2 block text-sm text-muted">
-            Enter password
-          </label>
-          <Input
-            id="private-key-export-password"
-            type="password"
-            value={password}
-            onChange={event => {
-              setPassword(event.target.value)
-              setError(null)
-            }}
-            onKeyDown={event => event.key === 'Enter' && void exportKey()}
-            className="h-[46px] rounded-xl"
-            placeholder="Wallet password"
-          />
-        </div>
+        <WalletPasswordField
+          id="private-key-export-password"
+          label="Enter password"
+          value={password}
+          placeholder="Wallet password"
+          onChange={next => {
+            setPassword(next)
+            setError(null)
+          }}
+          onEnter={() => void exportKey()}
+        />
         {networks.length === 0 && !loading && !error && (
           <p className="text-sm text-muted">No exportable account is available.</p>
         )}

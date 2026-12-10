@@ -376,6 +376,19 @@ import {
 import { createBackgroundSolanaDAppHandler } from './solana-dapp'
 import { createBackgroundNearDAppHandler } from './near-dapp'
 import {
+  handleNearNamedAccountMessage,
+  resumeNearAccountCreation
+} from './near/near-account-messages'
+import {
+  cancelNearAccessKeyWork,
+  handleNearAccessKeyMessage,
+  isNearAccessKeyRuntimeMessage,
+  resumeNearAccessKeyWork
+} from './near/near-access-key-messages'
+import { prepareAddedNearAccount } from './near/near-mnemonic-create'
+import { refreshPinnedNearIdentityAfterCreation } from './near/near-named-account'
+import { nearMnemonicWordCount } from '@/core/chains/near/mnemonic-create'
+import {
   BackgroundMultichainSessionDAppHandler,
   toCaip25ErrorShape
 } from './multichain-session-dapp-handler'
@@ -392,6 +405,7 @@ import {
   generatePrimaryWalletMnemonic,
   previewSoftwareWalletAddresses,
   provisionPrimarySoftwareWallet,
+  softwareWalletAddressPreviewMessage,
   type SoftwareWalletProvisioningMode
 } from './software-wallet-provisioning'
 import { provisionKeystoneHardware, provisionLedgerHardware } from './hardware-wallet-provisioning'
@@ -432,7 +446,12 @@ import {
   NEAR_CHAIN_FEATURE_FLAG,
   SOLANA_CHAIN_FEATURE_FLAG
 } from '@/config/multichain-feature-flags'
-import { deriveSoftwareEd25519NetworkMetadata } from './software-ed25519-metadata'
+import { getNearNetworkConfig } from '@/config/networks'
+import { createExtensionNearIdentityPinStore } from './near/near-identity-pin'
+import {
+  deriveSoftwareEd25519NetworkMetadata,
+  softwareNearAccountPresence
+} from './software-ed25519-metadata'
 import { connectionHasEvmAuthorization, dappManager } from '@/core/dapp/dapp-manager'
 import {
   DAppExecutionModeConfirmationRequiredError,
@@ -2119,6 +2138,12 @@ async function prepareSoftwareWalletNetworkMetadata(target: Network): Promise<vo
   const wallets = useWalletStore
     .getState()
     .wallets.filter(wallet => !isZcashHardwareKeySource(wallet.keySource))
+  const nearChainId = getNearNetworkConfig(target).chainId
+  const nearChainsByAccount = nearBetaEnabled
+    ? await credentialLifecycle.readNearChainIdsByAccount()
+    : new Map<string, readonly string[]>()
+  const nearIdentityPins =
+    nearBetaEnabled && target === 'mainnet' ? createExtensionNearIdentityPinStore() : null
   const metadata: NetworkAccountMetadataInput[] = []
 
   for (const wallet of wallets) {
@@ -2142,12 +2167,25 @@ async function prepareSoftwareWalletNetworkMetadata(target: Network): Promise<vo
           addressIndex: 0
         }
       )
+      const nearPresence = softwareNearAccountPresence(
+        nearChainsByAccount.get(`${wallet.id}:${account.id}`) ?? [],
+        nearChainId
+      )
+      const nearIdentityPin = nearIdentityPins
+        ? await nearIdentityPins.read({
+            network: 'mainnet',
+            walletId: wallet.id,
+            accountId: account.id
+          })
+        : null
       const ed25519 = await deriveSoftwareEd25519NetworkMetadata({
         keyDomainId: wallet.id,
         accountIndex: account.derivationIndex,
         network: target,
         solanaEnabled: solanaBetaEnabled,
-        nearEnabled: nearBetaEnabled
+        nearEnabled: nearBetaEnabled && (nearPresence !== 'current' || nearIdentityPin !== null),
+        nearAccountPresence: nearPresence,
+        nearIdentityPin
       })
       metadata.push({
         keyDomainId: parseKeyDomainId(wallet.id),
@@ -2215,6 +2253,7 @@ async function switchGlobalNetworkMode(target: Network): Promise<{ restartRequir
   }
   cancelAllKeystoneEvmSigning('Network mode changed. Review this action again.')
   await cancelAllLedgerSigning('Network mode changed. Review this action again.')
+  cancelNearAccessKeyWork()
   const hardwareMissingTargetMetadata = hasKeystoneWalletMissingNetworkProjection(
     useWalletStore.getState().wallets,
     target
@@ -2698,6 +2737,8 @@ chrome.notifications.onClicked.addListener(id => {
   void activityNotifications.open(id).catch(() => {})
 })
 void multichainStartupReady.then(() => activityNotifications.initialize()).catch(() => {})
+void resumeNearAccountCreation()
+void resumeNearAccessKeyWork()
 
 chrome.runtime.onInstalled.addListener(details => {
   if (details.reason === 'install') {
@@ -4005,6 +4046,31 @@ const handleRuntimeMessage: Parameters<typeof chrome.runtime.onMessage.addListen
     message = parseTrustedExtensionRuntimeMessage(runtimeMessage)
   } catch {
     sendResponse({ error: 'Invalid or unsupported runtime message' })
+    return true
+  }
+
+  if (
+    message.type === 'NEAR_NAMED_ACCOUNT_CHECK' ||
+    message.type === 'NEAR_NAMED_ACCOUNT_CREATE' ||
+    message.type === 'NEAR_NAMED_ACCOUNT_STATUS' ||
+    message.type === 'NEAR_NAMED_ACCOUNT_ABANDON'
+  ) {
+    void handleNearNamedAccountMessage(message)
+      .then(result =>
+        refreshPinnedNearIdentityAfterCreation(
+          result,
+          synchronizeCurrentSoftwareWalletNetworkMetadata
+        )
+      )
+      .then(result => sendResponse({ result }))
+      .catch(() => sendResponse({ error: 'unavailable' }))
+    return true
+  }
+
+  if (isNearAccessKeyRuntimeMessage(message)) {
+    void handleNearAccessKeyMessage(message, sender)
+      .then(result => sendResponse(result))
+      .catch(() => sendResponse({ error: 'internal' }))
     return true
   }
 
@@ -5869,7 +5935,12 @@ const handleRuntimeMessage: Parameters<typeof chrome.runtime.onMessage.addListen
       mnemonic: message.mnemonic as string,
       selectedNetworkFamilies: parseSelectedNetworkFamilies(message.selectedNetworkFamilies)
     })
-      .then(addresses => sendResponse({ success: true, addresses }))
+      .then(result =>
+        sendResponse({
+          success: true,
+          addresses: softwareWalletAddressPreviewMessage(result)
+        })
+      )
       .catch(error =>
         sendResponse({
           error: error instanceof Error ? error.message : 'Address preview failed'
@@ -7743,6 +7814,7 @@ function handleWalletCreated(
 function beginWalletLockQuiesce(): Promise<
   { readonly success: true } | { readonly success: false; readonly error: unknown }
 > {
+  cancelNearAccessKeyWork()
   zcashRecoveryScopeVersion++
   walletLockCleanupPending = true
   cancelAllKeystoneEvmSigning('Wallet was locked. Review this action again.')
@@ -8000,7 +8072,7 @@ async function handleAddWalletAccount(
     readonly birthdayHeight?: number
     readonly expectedDerivationIndex?: number
   } = {}
-): Promise<{ accountId: string; credentialStatus: string }> {
+): Promise<{ accountId: string; credentialStatus: string; nearNamedAccount: boolean }> {
   syncScheduler.pauseForTx()
   try {
     const idle = await syncScheduler.quiesceWalletForMutation(walletId)
@@ -8018,9 +8090,22 @@ async function handleAddWalletAccount(
     const password = backgroundZcashWalletRuntime.getSessionPassword()
     if (!password) throw new Error('Wallet provisioning requires an unlocked session')
     const credentials = await credentialLifecycle.synchronizeRetainedV1(password)
+    let nearNamedAccount = false
+    try {
+      const seedPhrase = await SecureStorage.loadWalletSeedPhrase(walletId, password)
+      nearNamedAccount = await prepareAddedNearAccount({
+        walletId,
+        accountId,
+        nearEnabled: nearBetaEnabled,
+        wordCount: nearMnemonicWordCount(seedPhrase)
+      })
+    } catch {
+      logger.warn('NEAR added account setup failed')
+    }
+    // Metadata sync reads a NEAR identity pin written by account recovery.
     await synchronizeCurrentSoftwareWalletNetworkMetadata()
     syncScheduler.onRequestSync()
-    return { accountId, credentialStatus: credentials.status }
+    return { accountId, credentialStatus: credentials.status, nearNamedAccount }
   } finally {
     syncScheduler.resumeAfterTx()
   }

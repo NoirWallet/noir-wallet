@@ -19,6 +19,7 @@ import { TransactionReviewView } from '@/popup/components/transaction/Transactio
 import { TransactionReviewParty } from '@/popup/components/transaction/TransactionReviewParty'
 import { NetworkFeeTierPicker } from '@/popup/components/transaction/NetworkFeeTierPicker'
 import {
+  getNearBatchNetworkFee,
   getPreparedSwapNetworkFee,
   isValidSwapZcashRecipient,
   resolveSwapSourceExecutionTarget
@@ -240,7 +241,15 @@ export function renderSwapReview({ actions, quote, session }: SwapPageSources) {
         : undefined
     const refreshReview = () => void reviewLiveQuote(undefined, true)
     const retryPreparation = () => void reviewLiveQuote(networkFeeTier).catch(() => {})
-    const sourceNetworkFee = getPreparedSwapNetworkFee(preparedQuoteTransfer)
+    const preparedNetworkFee = getPreparedSwapNetworkFee(preparedQuoteTransfer)
+    const nearBatchNetworkFee =
+      rheaSigningReview?.kind === 'near-transaction-batch' && walletOwnedSource
+        ? getNearBatchNetworkFee(rheaSigningReview.review.networkFeeYocto, {
+            decimals: walletOwnedSource.networkFeeAsset.metadata.decimals,
+            symbol: walletOwnedSource.networkFeeAsset.metadata.symbol
+          })
+        : null
+    const sourceNetworkFee = preparedNetworkFee ?? nearBatchNetworkFee
     const summary = preparedQuoteTransfer?.review.review.summary
     const evmFeeFields = summary?.schema === 'evm.transaction.v1' ? summary.fields : undefined
     const sourceFeeControl =

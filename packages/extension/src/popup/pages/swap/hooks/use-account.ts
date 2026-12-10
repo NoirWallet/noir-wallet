@@ -11,7 +11,11 @@ import { getChainEndpointRuntimeKey } from '@/core/chains/chain-endpoint-setting
 import { useWalletAssets } from '@/popup/hooks/useWalletAssets'
 import { nearPrivateSwapExecutionAvailable } from '@/popup/services/near-quote-asset-execution'
 import { supportsEvmPrivateExecution } from '@/core/chains/evm'
-import { canAuthorizeNearConfidentialShield } from '@/popup/services/shield-login'
+import { useNearMessageKeyFacts } from '@/popup/hooks/useNearMessageKeyFacts'
+import {
+  canAuthorizeNearConfidentialShield,
+  nearShieldKeyUnsupported
+} from '@/popup/services/shield-login'
 import {
   hasNativeZecConfidentialSwapRoute,
   resolveShieldNativeZecSwapAvailable
@@ -138,9 +142,12 @@ export function useSwapAccount(__input: SwapAccountInput) {
         network => network.chain.family === 'evm' && network.privateExecutionAddress
       )
     )
+  const nearMessageKey = useNearMessageKeyFacts(storageV2Account)
+  const nearKeyUnsupported = nearShieldKeyUnsupported(storageV2Account, nearMessageKey)
   const confidentialShieldAvailable = canAuthorizeNearConfidentialShield(
     storageV2Account,
-    currentNetwork === 'mainnet'
+    currentNetwork === 'mainnet',
+    nearMessageKey
   )
   const nativeZecConfidentialAvailable = hasNativeZecConfidentialSwapRoute(
     storageV2Account,
@@ -166,7 +173,9 @@ export function useSwapAccount(__input: SwapAccountInput) {
   const availableBalanceDomains: BalanceDomain[] = [
     'public',
     ...(privateExecutionSupported ? (['private'] as const) : []),
-    ...(confidentialShieldAvailable || (nativeZecShieldAvailable && nativeZecConfidentialAvailable)
+    ...(confidentialShieldAvailable ||
+    nearKeyUnsupported ||
+    (nativeZecShieldAvailable && nativeZecConfidentialAvailable)
       ? (['shield'] as const)
       : [])
   ]
@@ -268,6 +277,7 @@ export function useSwapAccount(__input: SwapAccountInput) {
     storeBalance,
     privateExecutionSupported,
     confidentialShieldAvailable,
+    nearKeyUnsupported,
     nativeZecConfidentialAvailable,
     nativeZecShieldAvailable,
     zcashKeySource,

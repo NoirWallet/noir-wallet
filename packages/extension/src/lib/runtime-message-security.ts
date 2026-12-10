@@ -20,6 +20,7 @@ import { RHEA_SWAP_CHAIN_CATALOG, parseRheaSwapQuoteRequest } from '@/services/s
 import { isNymRouteGroup } from '@/core/nym/private-broadcast-protocol'
 import { isNymTunnelStatusTime } from '@/core/nym/tunnel-status'
 import { parseNearAccountId } from '@/core/chains/near/identifiers'
+import { PRIVATE_KEY_IMPORT_MAX_CHARACTERS } from '@/core/keyring/application/private-key-import-detection'
 import { parseRheaSwapTransactionBinding } from '@/core/transactions/domain'
 import { isZcashOperationAnalyticsContext } from './analytics/operations'
 import { isDiagnosticContextId } from './logger'
@@ -385,7 +386,20 @@ const isSoftwareWalletProvisioningMode: RuntimeFieldValidator = value =>
 const isMnemonicPhrase: RuntimeFieldValidator = value =>
   typeof value === 'string' && value.length > 0 && new TextEncoder().encode(value).byteLength <= 512
 const isPrivateKey: RuntimeFieldValidator = value =>
-  typeof value === 'string' && value.length > 0 && value.length <= 512
+  typeof value === 'string' && value.length > 0 && value.length <= PRIVATE_KEY_IMPORT_MAX_CHARACTERS
+const isNearAccessKeyScheme: RuntimeFieldValidator = value =>
+  value === 'ed25519' || value === 'ml-dsa-65'
+const isNearAccessKeySource: RuntimeFieldValidator = value =>
+  value === 'wallet-seed' || value === 'draft'
+const isNearAccessKeyAnswers: RuntimeFieldValidator = value =>
+  Array.isArray(value) &&
+  value.length === 2 &&
+  value.every(answer => typeof answer === 'string' && answer.length > 0 && answer.length <= 64)
+const isNearAccessKeyIndexes: RuntimeFieldValidator = value =>
+  Array.isArray(value) &&
+  value.length === 2 &&
+  value.every(index => Number.isInteger(index) && index >= 0 && index <= 23) &&
+  value[0] !== value[1]
 const isPrivateKeyChainFamily: RuntimeFieldValidator = value =>
   value === 'eip155' || value === 'bip122' || value === 'solana' || value === 'near'
 const isBitcoinAddressType: RuntimeFieldValidator = value =>
@@ -994,6 +1008,105 @@ const TRUSTED_RUNTIME_SCHEMAS: Readonly<Record<string, RuntimeMessageSchema>> = 
   },
   REJECT_NEAR_TRANSFER: { required: { transactionId: isShortString } },
   RESUME_NEAR_TRANSFER: { required: { transactionId: isShortString } },
+  NEAR_NAMED_ACCOUNT_CHECK: {
+    required: { walletId: isShortString, accountId: isShortString, nearAccountId: isShortString }
+  },
+  NEAR_NAMED_ACCOUNT_CREATE: {
+    required: { walletId: isShortString, accountId: isShortString, nearAccountId: isShortString }
+  },
+  NEAR_NAMED_ACCOUNT_STATUS: { required: { walletId: isShortString, accountId: isShortString } },
+  NEAR_NAMED_ACCOUNT_ABANDON: { required: { walletId: isShortString, accountId: isShortString } },
+  NEAR_ACCESS_KEYS_LIST: { required: { walletId: isShortString, accountId: isShortString } },
+  NEAR_ACCESS_KEY_DRAFT_CREATE: {
+    required: { walletId: isShortString, accountId: isShortString, scheme: isNearAccessKeyScheme }
+  },
+  NEAR_ACCESS_KEY_DRAFT_DISCARD: {
+    required: { walletId: isShortString, accountId: isShortString, draftId: isShortString }
+  },
+  NEAR_ACCESS_KEY_ADD: {
+    required: {
+      walletId: isShortString,
+      accountId: isShortString,
+      password: isLegacyPasswordString,
+      source: isNearAccessKeySource
+    },
+    optional: {
+      draftId: isShortString,
+      answers: isNearAccessKeyAnswers,
+      confirmIndexes: isNearAccessKeyIndexes
+    }
+  },
+  NEAR_ACCESS_KEY_IMPORT: {
+    required: {
+      walletId: isShortString,
+      accountId: isShortString,
+      privateKey: isPrivateKey,
+      password: isLegacyPasswordString
+    }
+  },
+  NEAR_ACCESS_KEY_VERIFY_PASSWORD: {
+    required: {
+      walletId: isShortString,
+      accountId: isShortString,
+      password: isLegacyPasswordString
+    }
+  },
+  NEAR_ACCESS_KEY_IMPORT_HARDWARE: {
+    required: {
+      walletId: isShortString,
+      accountId: isShortString,
+      publicKey: isShortString,
+      derivationPath: isShortString,
+      password: isLegacyPasswordString
+    }
+  },
+  NEAR_ACCESS_KEY_ADD_HARDWARE: {
+    required: {
+      walletId: isShortString,
+      accountId: isShortString,
+      publicKey: isShortString,
+      derivationPath: isShortString,
+      password: isLegacyPasswordString
+    }
+  },
+  NEAR_ACCESS_KEY_EXPORT: {
+    required: {
+      walletId: isShortString,
+      accountId: isShortString,
+      publicKey: isShortString,
+      password: isLegacyPasswordString
+    }
+  },
+  NEAR_ACCESS_KEY_EXPORT_PHRASE: {
+    required: {
+      walletId: isShortString,
+      accountId: isShortString,
+      publicKey: isShortString,
+      password: isLegacyPasswordString
+    }
+  },
+  NEAR_ACCESS_KEY_WALLET_PHRASE: {
+    required: { walletId: isShortString, accountId: isShortString }
+  },
+  NEAR_ACCESS_KEY_SET_PRIMARY: {
+    required: {
+      walletId: isShortString,
+      accountId: isShortString,
+      publicKey: isShortString,
+      password: isLegacyPasswordString
+    }
+  },
+  NEAR_ACCESS_KEY_REVOKE: {
+    required: {
+      walletId: isShortString,
+      accountId: isShortString,
+      publicKey: isShortString,
+      password: isLegacyPasswordString
+    }
+  },
+  NEAR_ACCESS_KEY_OP_STATUS: {
+    required: { walletId: isShortString, accountId: isShortString, opId: isShortString }
+  },
   PREPARE_BITCOIN_TRANSFER: {
     required: { intent: isRecord },
     optional: {
@@ -1323,6 +1436,24 @@ const TRUSTED_RUNTIME_CONTEXTS: Readonly<Record<string, readonly OwnExtensionSen
     APPROVE_NEAR_TRANSFER: ['extension-page'],
     REJECT_NEAR_TRANSFER: ['extension-page'],
     RESUME_NEAR_TRANSFER: ['extension-page'],
+    NEAR_NAMED_ACCOUNT_CHECK: ['extension-page'],
+    NEAR_NAMED_ACCOUNT_CREATE: ['extension-page'],
+    NEAR_NAMED_ACCOUNT_STATUS: ['extension-page'],
+    NEAR_NAMED_ACCOUNT_ABANDON: ['extension-page'],
+    NEAR_ACCESS_KEYS_LIST: ['extension-page'],
+    NEAR_ACCESS_KEY_DRAFT_CREATE: ['extension-page'],
+    NEAR_ACCESS_KEY_DRAFT_DISCARD: ['extension-page'],
+    NEAR_ACCESS_KEY_ADD: ['extension-page'],
+    NEAR_ACCESS_KEY_IMPORT: ['extension-page'],
+    NEAR_ACCESS_KEY_VERIFY_PASSWORD: ['extension-page'],
+    NEAR_ACCESS_KEY_IMPORT_HARDWARE: ['extension-page'],
+    NEAR_ACCESS_KEY_ADD_HARDWARE: ['extension-page'],
+    NEAR_ACCESS_KEY_EXPORT: ['extension-page'],
+    NEAR_ACCESS_KEY_EXPORT_PHRASE: ['extension-page'],
+    NEAR_ACCESS_KEY_WALLET_PHRASE: ['extension-page'],
+    NEAR_ACCESS_KEY_SET_PRIMARY: ['extension-page'],
+    NEAR_ACCESS_KEY_REVOKE: ['extension-page'],
+    NEAR_ACCESS_KEY_OP_STATUS: ['extension-page'],
     PREPARE_BITCOIN_TRANSFER: ['extension-page'],
     GET_PENDING_BITCOIN_TRANSFER: ['extension-page'],
     APPROVE_BITCOIN_TRANSFER: ['extension-page'],

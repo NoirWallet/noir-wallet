@@ -4,6 +4,7 @@ import { getNearNetworkConfigs } from '@/config/networks'
 import { FetchResponseTooLargeError, FetchTimeoutError } from '@/lib/fetch-utils'
 import { fetchJsonRpcResponse, type JsonRpcTransport } from '../json-rpc-failover-fetch'
 import { formatBaseUnitAmount } from '@/lib/number-format'
+import { parseNearAnyPublicKey } from '@/core/chains/near'
 import { parseChainId } from '@/core/chains/registry'
 
 import {
@@ -12,6 +13,8 @@ import {
   isNearAccessKeyMissingResult,
   isRecord,
   parseNearAccountSnapshot,
+  parseNearAccessKeyFeeConfig,
+  parseNearAccessKeyList,
   parseNearAccessKeySnapshot,
   parseNearFinalBlock,
   parseNearFungibleTokenBalance,
@@ -20,7 +23,6 @@ import {
   parseNearNativeTransferCostConfig,
   readNearAccountId,
   readNearHash,
-  readNearPublicKey,
   readSafeUnsignedInteger,
   readU128
 } from './near-rpc-codecs'
@@ -35,7 +37,9 @@ import {
 export {
   NEAR_RPC_ERROR_CODES,
   NearRpcError,
+  type NearAccessKeyFeeConfig,
   type NearAccessKeyPermission,
+  type NearAccessKeyListSnapshot,
   type NearAccessKeySnapshot,
   type NearAccountSnapshot,
   type NearFinalBlockSnapshot,
@@ -368,6 +372,49 @@ export function createNearRpcClient(
     return parseNearFungibleTokenRegistration(result)
   }
 
+  const listAccessKeys: NearReadRpc['listAccessKeys'] = async (accountIdValue, signal) => {
+    const accountId = readNearAccountId(accountIdValue, 'NEAR account ID')
+    return parseNearAccessKeyList(
+      await request(
+        'query',
+        Object.freeze({
+          request_type: 'view_access_key_list',
+          finality: 'final',
+          account_id: accountId
+        }),
+        signal
+      ),
+      accountId
+    )
+  }
+
+  const readListedAccessKey = async (
+    accountId: string,
+    publicKey: string,
+    publicKeyHash: string,
+    signal?: AbortSignal
+  ) => {
+    let listed: Awaited<ReturnType<typeof listAccessKeys>>
+    try {
+      listed = await listAccessKeys(accountId, signal)
+    } catch (error) {
+      if (error instanceof NearRpcError && error.code === 'account-not-found') return null
+      throw error
+    }
+    const match = listed.keys.find(key =>
+      listedMlDsaKeyMatches(key.publicKey, publicKey, publicKeyHash)
+    )
+    if (!match) return null
+    return Object.freeze({
+      accountId,
+      publicKey,
+      nonce: match.nonce,
+      permission: match.permission,
+      blockHash: listed.blockHash,
+      blockHeight: listed.blockHeight
+    })
+  }
+
   return Object.freeze({
     viewFunction,
     assertExpectedChain: async (signal?: AbortSignal) => {
@@ -403,9 +450,20 @@ export function createNearRpcClient(
       readAccount(accountId, 'final', signal),
     getTransferRecipientAccount: (accountId: string, signal?: AbortSignal) =>
       readAccount(accountId, 'optimistic', signal),
+    listAccessKeys,
     getAccessKey: async (accountIdValue: string, publicKeyValue: string, signal?: AbortSignal) => {
       const accountId = readNearAccountId(accountIdValue, 'NEAR account ID')
-      const publicKey = readNearPublicKey(publicKeyValue, 'NEAR public key')
+      let publicKey: ReturnType<typeof parseNearAnyPublicKey>
+      try {
+        publicKey = parseNearAnyPublicKey(publicKeyValue)
+      } catch {
+        throw new NearRpcError('invalid-response', 'Invalid NEAR public key')
+      }
+      // The chain stores an ML-DSA key as ml-dsa-65-hash. view_access_key rejects that
+      // prefix and does not find the full ml-dsa-65 key, so the key list is the lookup.
+      if (publicKey.scheme === 'ml-dsa-65') {
+        return readListedAccessKey(accountId, publicKey.publicKey, publicKey.publicKeyHash, signal)
+      }
       try {
         const result = await request(
           'query',
@@ -413,12 +471,12 @@ export function createNearRpcClient(
             request_type: 'view_access_key',
             finality: 'final',
             account_id: accountId,
-            public_key: publicKey
+            public_key: publicKey.publicKey
           }),
           signal
         )
-        if (isNearAccessKeyMissingResult(result, publicKey)) return null
-        return parseNearAccessKeySnapshot(result, accountId, publicKey)
+        if (isNearAccessKeyMissingResult(result, publicKey.publicKey)) return null
+        return parseNearAccessKeySnapshot(result, accountId, publicKey.publicKey)
       } catch (error) {
         if (error instanceof NearRpcError && error.code === 'access-key-not-found') return null
         throw error
@@ -435,6 +493,11 @@ export function createNearRpcClient(
     },
     getNativeTransferCostConfig: async (signal?: AbortSignal) =>
       parseNearNativeTransferCostConfig(
+        await request('EXPERIMENTAL_protocol_config', Object.freeze({ finality: 'final' }), signal),
+        expectedNetwork.network
+      ),
+    getAccessKeyFeeConfig: async (signal?: AbortSignal) =>
+      parseNearAccessKeyFeeConfig(
         await request('EXPERIMENTAL_protocol_config', Object.freeze({ finality: 'final' }), signal),
         expectedNetwork.network
       ),
@@ -553,4 +616,17 @@ export function createNearRpcClient(
       return Object.freeze(result)
     }
   })
+}
+
+function listedMlDsaKeyMatches(listed: string, publicKey: string, publicKeyHash: string): boolean {
+  if (listed === publicKey || listed === publicKeyHash) return true
+  try {
+    const parsed = parseNearAnyPublicKey(listed)
+    return (
+      parsed.scheme === 'ml-dsa-65' &&
+      (parsed.publicKey === publicKey || parsed.publicKeyHash === publicKeyHash)
+    )
+  } catch {
+    return false
+  }
 }

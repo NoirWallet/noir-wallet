@@ -98,6 +98,7 @@ export function renderSwapInput({
     nativeZecConfidentialAvailable,
     nativeZecShieldAvailable,
     nearIncognitoFundingError,
+    nearKeyUnsupported,
     networkFee,
     pairCrossChainDestinations,
     pairSameChainDestinations,
@@ -502,6 +503,8 @@ export function renderSwapInput({
       }
       isQuoting={swap.isQuoting}
       quoteError={resolveSwapInputQuoteError({
+        nearKeyUnsupported,
+        executionSourceMode,
         nearIncognitoFundingError,
         hasActiveSharedPair: Boolean(activeSharedPair),
         amountIn: swap.amountIn,

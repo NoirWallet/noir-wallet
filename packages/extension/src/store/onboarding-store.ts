@@ -8,13 +8,28 @@ import {
   generateAddWalletMnemonic,
   provisionAdditionalSoftwareWallet
 } from '@/core/wallet/software-wallet-provisioning-client'
-import { zcashWalletRuntimeClient } from '@/popup/services/zcash-wallet-runtime-client'
+import {
+  zcashWalletRuntimeClient,
+  type SoftwareWalletAddressPreviewResult
+} from '@/popup/services/zcash-wallet-runtime-client'
 import { rehydrateWalletStore } from '@/store/wallet-store'
 import {
   selectDifferentVerificationIndices,
   type VerificationWordOption
 } from '@/core/wallet/recovery-phrase-confirmation'
 import { DEFAULT_ACCOUNT_NAME, normalizeAccountName } from '@/core/wallet/account-name'
+import {
+  NEAR_NAMED_ACCOUNT_PATH,
+  ONBOARDING_CONGRATULATIONS_PATH,
+  stageNearMnemonicCreateKind,
+  type NearMnemonicAccountKind,
+  type NearMnemonicCreateRouteName
+} from '@/core/chains/near/mnemonic-create'
+import {
+  resolveNearMnemonicImportChoice,
+  stageNearMnemonicImportChoice,
+  type NearImportIntent
+} from '@/core/chains/near/mnemonic-import'
 import type { ImportZcashHistorySelection } from '@/popup/services/import-zcash-history-selection'
 import type { AccountNetworkFamily } from '@/core/wallet/account-network-selection'
 
@@ -24,6 +39,9 @@ export interface OnboardingState {
   flowMode: FlowMode
   mode: 'create' | 'import'
   mnemonicWordCount: MnemonicWordCount
+  nearAccountKind: NearMnemonicAccountKind
+  nearImportIntent: NearImportIntent | null
+  nearImportPreview: Extract<SoftwareWalletAddressPreviewResult, { status: 'ready' }> | null
   accountName: string
   password: string
   confirmPassword: string
@@ -45,6 +63,11 @@ export interface OnboardingState {
   setFlowMode: (mode: FlowMode) => void
   setMode: (mode: 'create' | 'import') => void
   setMnemonicWordCount: (wordCount: MnemonicWordCount) => void
+  setNearAccountKind: (kind: NearMnemonicAccountKind) => void
+  setNearImportIntent: (intent: NearImportIntent | null) => void
+  setNearImportPreview: (
+    preview: Extract<SoftwareWalletAddressPreviewResult, { status: 'ready' }> | null
+  ) => void
   setAccountName: (accountName: string) => void
   setPassword: (password: string) => void
   setConfirmPassword: (password: string) => void
@@ -60,12 +83,28 @@ export interface OnboardingState {
   refreshVerificationChallenge: () => void
   generateSeedPhrase: () => Promise<void>
   verifySeedPhrase: () => boolean
-  createWallet: () => Promise<boolean>
-  importWallet: () => Promise<boolean>
+  createWallet: () => Promise<string | null>
+  importWallet: () => Promise<string | null>
   reset: () => void
   validatePassword: () => boolean
-  addWallet: () => Promise<boolean>
-  addImportedWallet: () => Promise<boolean>
+  addWallet: () => Promise<string | null>
+  addImportedWallet: () => Promise<string | null>
+}
+
+function nearCreatePath(route: NearMnemonicCreateRouteName): string {
+  return route === 'named' ? NEAR_NAMED_ACCOUNT_PATH : ONBOARDING_CONGRATULATIONS_PATH
+}
+
+async function stageCurrentImportChoice(
+  state: Pick<OnboardingState, 'nearAccountKind' | 'nearImportIntent' | 'selectedNetworkFamilies'>
+): Promise<void> {
+  await stageNearMnemonicImportChoice(
+    resolveNearMnemonicImportChoice({
+      nearSelected: state.selectedNetworkFamilies?.includes('near') ?? false,
+      kind: state.nearAccountKind,
+      intent: state.nearImportIntent
+    })
+  )
 }
 
 const importAttempts = new LatestAttempt()
@@ -78,6 +117,8 @@ function clearedSensitiveOnboardingState(): Pick<
   | 'seedPhrase'
   | 'importedSeedPhrase'
   | 'selectedNetworkFamilies'
+  | 'nearImportIntent'
+  | 'nearImportPreview'
   | 'birthdayHeight'
   | 'importZcashHistorySelection'
   | 'acknowledgedWarning'
@@ -93,6 +134,8 @@ function clearedSensitiveOnboardingState(): Pick<
     seedPhrase: [],
     importedSeedPhrase: '',
     selectedNetworkFamilies: null,
+    nearImportIntent: null,
+    nearImportPreview: null,
     birthdayHeight: undefined,
     importZcashHistorySelection: null,
     acknowledgedWarning: false,
@@ -108,6 +151,9 @@ export const useOnboardingStore = create<OnboardingState>((set, get) => ({
   flowMode: 'onboarding',
   mode: 'create',
   mnemonicWordCount: WALLET_CONFIG.MNEMONIC_LENGTH,
+  nearAccountKind: 'named',
+  nearImportIntent: null,
+  nearImportPreview: null,
   accountName: DEFAULT_ACCOUNT_NAME,
   password: '',
   confirmPassword: '',
@@ -132,12 +178,21 @@ export const useOnboardingStore = create<OnboardingState>((set, get) => ({
       seedPhrase: [],
       verificationPassed: false,
       selectedNetworkFamilies: null,
+      nearImportIntent: null,
+      nearImportPreview: null,
       importZcashHistorySelection: null
     })
   },
   setMode: mode => {
     generationAttempts.invalidate()
-    set({ mode, seedPhrase: [], verificationPassed: false, selectedNetworkFamilies: null })
+    set({
+      mode,
+      seedPhrase: [],
+      verificationPassed: false,
+      selectedNetworkFamilies: null,
+      nearImportIntent: null,
+      nearImportPreview: null
+    })
   },
   setMnemonicWordCount: mnemonicWordCount => {
     importAttempts.invalidate()
@@ -147,6 +202,8 @@ export const useOnboardingStore = create<OnboardingState>((set, get) => ({
       seedPhrase: [],
       importedSeedPhrase: '',
       selectedNetworkFamilies: null,
+      nearImportIntent: null,
+      nearImportPreview: null,
       selectedVerificationWords: [],
       verificationIndices: [],
       verificationPassed: false,
@@ -156,16 +213,19 @@ export const useOnboardingStore = create<OnboardingState>((set, get) => ({
       error: null
     })
   },
+  setNearAccountKind: nearAccountKind => set({ nearAccountKind }),
+  setNearImportIntent: nearImportIntent => set({ nearImportIntent }),
+  setNearImportPreview: nearImportPreview => set({ nearImportPreview }),
   setAccountName: accountName => set({ accountName, error: null }),
   setPassword: password => set({ password, error: null }),
   setConfirmPassword: confirmPassword => set({ confirmPassword, error: null }),
   setSeedPhrase: seedPhrase => set({ seedPhrase, verificationPassed: false }),
   setImportedSeedPhrase: importedSeedPhrase => {
     importAttempts.invalidate()
+    const phraseChanged = importedSeedPhrase !== get().importedSeedPhrase
     set({
       importedSeedPhrase,
-      selectedNetworkFamilies:
-        importedSeedPhrase === get().importedSeedPhrase ? get().selectedNetworkFamilies : null,
+      ...(phraseChanged ? { nearImportIntent: null, nearImportPreview: null } : {}),
       error: null,
       isLoading: false
     })
@@ -278,7 +338,9 @@ export const useOnboardingStore = create<OnboardingState>((set, get) => ({
         throw new Error('Confirm your recovery phrase before creating the wallet')
       }
       if (!selectedNetworkFamilies?.length) throw new Error('Select at least one network')
-      await zcashWalletRuntimeClient.provisionPrimarySoftwareWallet({
+      // Named is saved first. The NEAR account page can still switch this wallet to implicit.
+      await stageNearMnemonicCreateKind('named')
+      const route = await zcashWalletRuntimeClient.provisionPrimarySoftwareWallet({
         mode: 'create',
         mnemonic: seedPhrase.join(' '),
         password,
@@ -289,11 +351,11 @@ export const useOnboardingStore = create<OnboardingState>((set, get) => ({
       sendAnalyticsEvent(ANALYTICS_EVENTS.WALLET_CREATED, { params: { method: 'create' } })
 
       set(clearedSensitiveOnboardingState())
-      return true
+      return nearCreatePath(route)
     } catch (err) {
       const { userMessage } = classifyError(err)
       set({ isLoading: false, error: userMessage })
-      return false
+      return null
     }
   },
 
@@ -301,9 +363,11 @@ export const useOnboardingStore = create<OnboardingState>((set, get) => ({
     const importAttemptId = importAttempts.begin()
     set({ isLoading: true, error: null })
     try {
+      const state = get()
       const { importedSeedPhrase, password, birthdayHeight, accountName, selectedNetworkFamilies } =
-        get()
-      await zcashWalletRuntimeClient.provisionPrimarySoftwareWallet({
+        state
+      await stageCurrentImportChoice(state)
+      const route = await zcashWalletRuntimeClient.provisionPrimarySoftwareWallet({
         mode: 'import',
         mnemonic: importedSeedPhrase,
         password,
@@ -314,7 +378,7 @@ export const useOnboardingStore = create<OnboardingState>((set, get) => ({
       await rehydrateWalletStore()
 
       if (!importAttempts.isCurrent(importAttemptId)) {
-        return false
+        return null
       }
       sendAnalyticsEvent(ANALYTICS_EVENTS.WALLET_CREATED, {
         params: { method: 'import' },
@@ -322,14 +386,14 @@ export const useOnboardingStore = create<OnboardingState>((set, get) => ({
       })
 
       set(clearedSensitiveOnboardingState())
-      return true
+      return nearCreatePath(route)
     } catch (err) {
       if (!importAttempts.isCurrent(importAttemptId)) {
-        return false
+        return null
       }
       const { userMessage } = classifyError(err)
       set({ isLoading: false, error: userMessage })
-      return false
+      return null
     }
   },
 
@@ -360,6 +424,9 @@ export const useOnboardingStore = create<OnboardingState>((set, get) => ({
       flowMode: 'onboarding',
       mode: 'create',
       mnemonicWordCount: WALLET_CONFIG.MNEMONIC_LENGTH,
+      nearAccountKind: 'named',
+      nearImportIntent: null,
+      nearImportPreview: null,
       accountName: DEFAULT_ACCOUNT_NAME,
       password: '',
       confirmPassword: '',
@@ -393,7 +460,9 @@ export const useOnboardingStore = create<OnboardingState>((set, get) => ({
         throw new Error('Confirm your recovery phrase before creating the wallet')
       }
       if (!selectedNetworkFamilies?.length) throw new Error('Select at least one network')
-      await provisionAdditionalSoftwareWallet({
+      // Named is saved first. The NEAR account page can still switch this wallet to implicit.
+      await stageNearMnemonicCreateKind('named')
+      const created = await provisionAdditionalSoftwareWallet({
         mode: 'create',
         mnemonic: seedPhrase.join(' '),
         accountName: normalizeAccountName(accountName),
@@ -403,11 +472,11 @@ export const useOnboardingStore = create<OnboardingState>((set, get) => ({
       sendAnalyticsEvent(ANALYTICS_EVENTS.WALLET_CREATED, { params: { method: 'create' } })
 
       set(clearedSensitiveOnboardingState())
-      return true
+      return nearCreatePath(created.nearCreateRoute)
     } catch (err) {
       const { userMessage } = classifyError(err)
       set({ isLoading: false, error: userMessage })
-      return false
+      return null
     }
   },
 
@@ -415,8 +484,10 @@ export const useOnboardingStore = create<OnboardingState>((set, get) => ({
     const importAttemptId = importAttempts.begin()
     set({ isLoading: true, error: null })
     try {
-      const { importedSeedPhrase, birthdayHeight, accountName, selectedNetworkFamilies } = get()
-      await provisionAdditionalSoftwareWallet({
+      const state = get()
+      const { importedSeedPhrase, birthdayHeight, accountName, selectedNetworkFamilies } = state
+      await stageCurrentImportChoice(state)
+      const created = await provisionAdditionalSoftwareWallet({
         mode: 'import',
         mnemonic: importedSeedPhrase,
         accountName: normalizeAccountName(accountName),
@@ -426,7 +497,7 @@ export const useOnboardingStore = create<OnboardingState>((set, get) => ({
       await rehydrateWalletStore()
 
       if (!importAttempts.isCurrent(importAttemptId)) {
-        return false
+        return null
       }
       sendAnalyticsEvent(ANALYTICS_EVENTS.WALLET_CREATED, {
         params: { method: 'import' },
@@ -434,14 +505,14 @@ export const useOnboardingStore = create<OnboardingState>((set, get) => ({
       })
 
       set(clearedSensitiveOnboardingState())
-      return true
+      return nearCreatePath(created.nearCreateRoute)
     } catch (err) {
       if (!importAttempts.isCurrent(importAttemptId)) {
-        return false
+        return null
       }
       const { userMessage } = classifyError(err)
       set({ isLoading: false, error: userMessage })
-      return false
+      return null
     }
   }
 }))

@@ -1,11 +1,10 @@
 import { useState, useEffect, useRef } from 'react'
-import {
-  resolveEvmFeatureRuntimePolicy,
-  resolveSolanaFeatureRuntimePolicy
-} from '@/core/chains/feature-runtime-policy'
 import type { SubmittedSwapApproval } from './use-swap-approval-continuation'
 import { useQuoteReview } from '@/popup/hooks/useQuoteReview'
-import { getCrossChainSendWalletAssetId } from '@/popup/services/cross-chain-send-assets'
+import {
+  createCrossChainSendCapabilities,
+  getCrossChainSendWalletAssetId
+} from '@/popup/services/cross-chain-send-assets'
 import type { SwapApprovalProgress } from '@/popup/services/transaction-progress'
 import { type TransactionGraph } from '@/core/transactions/domain'
 import { createDebugRequestId } from '@/lib/logger'
@@ -23,10 +22,9 @@ import { useSwapDestinationTargets } from './use-swap-destination-targets'
 import { useSwapDestinationEligibility } from './use-swap-destination-eligibility'
 import { useSwapLiveQuote } from './use-swap-live-quote'
 
-export const CROSS_CHAIN_SEND_CAPABILITIES = Object.freeze({
-  evm: resolveEvmFeatureRuntimePolicy(__ENABLED_CHAIN_FEATURE_FLAGS__).newOperationsEnabled,
-  solana: resolveSolanaFeatureRuntimePolicy(__ENABLED_CHAIN_FEATURE_FLAGS__).newOperationsEnabled
-})
+export const CROSS_CHAIN_SEND_CAPABILITIES = Object.freeze(
+  createCrossChainSendCapabilities(__ENABLED_CHAIN_FEATURE_FLAGS__)
+)
 
 const emptySwapSearchParams = new URLSearchParams()
 

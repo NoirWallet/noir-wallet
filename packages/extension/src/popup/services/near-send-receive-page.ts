@@ -1,6 +1,8 @@
 import { parseNearAccountId } from '@/core/chains/near'
 import { nearDirectQuoteAsset } from '@/core/chains/near/near-incognito-move'
 import { resolveNearAddressRole } from '@/core/accounts/near-address-role'
+import { resolveEffectiveAccountNetworks } from '@/popup/lib/effective-active-account'
+import type { AccountNetworksView } from '@/popup/services/account-networks-client'
 import {
   describeNearPrivateSendRoute,
   type NearPrivateSendAccount,
@@ -141,6 +143,27 @@ export function readNearSendAccount(input: {
     mainAccountId,
     peaImplicitAccountId:
       typeof input.persistedPeaAccountId === 'string' ? input.persistedPeaAccountId : null
+  })
+}
+
+export function selectNearSendCatalogAccount(input: {
+  readonly accounts: readonly AccountNetworksView[]
+  readonly walletId: string | null
+  readonly accountId: string | null
+  readonly chainId: string
+}): NearPrivateSendAccount | null {
+  const entry = resolveEffectiveAccountNetworks(input.accounts, input.walletId, input.accountId)
+  const network = entry?.networks.find(
+    candidate => candidate.chain.id === input.chainId && candidate.chain.family === 'near'
+  )
+  if (!entry || !network) return null
+  return readNearSendAccount({
+    accountIndex: entry.accountIndex,
+    walletKind: entry.walletSource.kind,
+    mainAccountId:
+      network.addresses.find(address => address.preferredForReceive)?.value ??
+      network.addresses[0]?.value,
+    persistedPeaAccountId: network.privateExecutionAddress
   })
 }
 

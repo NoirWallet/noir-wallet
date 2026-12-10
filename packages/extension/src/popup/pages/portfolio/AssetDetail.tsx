@@ -51,7 +51,10 @@ import {
   type BalanceTransferIntent
 } from '@/popup/services/private-balance-transfer'
 import { getShieldTransferChainIds } from '@/popup/services/shield-transfer'
-import { canAuthorizeNearConfidentialShield } from '@/popup/services/shield-login'
+import {
+  canAuthorizeNearConfidentialShield,
+  nearShieldKeyUnsupported
+} from '@/popup/services/shield-login'
 import {
   resolveNearConfidentialZecDetail,
   resolveNearConfidentialZecHolding
@@ -69,6 +72,8 @@ import {
 } from '@/popup/services/chain-explorer'
 import { useNavigate } from '@/popup/provider/Router'
 import { resolveHomeActionAvailability } from '@/popup/services/home-action-availability'
+import { useNearMessageKeyFacts } from '@/popup/hooks/useNearMessageKeyFacts'
+import { NearKeyUnsupportedHint } from '@/popup/components/near/NearKeyUnsupportedHint'
 import { canCompleteIncognitoSetup } from '@/popup/services/incognito-card-availability'
 import { useActiveAccountNetworks } from '@/popup/hooks/useActiveAccountNetworks'
 import { useIncognitoSetup } from '@/popup/hooks/useIncognitoSetup'
@@ -297,18 +302,22 @@ export function AssetDetail() {
   const evmOperationsEnabled = resolveEvmFeatureRuntimePolicy(
     __ENABLED_CHAIN_FEATURE_FLAGS__
   ).newOperationsEnabled
+  const nearMessageKey = useNearMessageKeyFacts(storageV2Account)
+  const nearKeyUnsupported = nearShieldKeyUnsupported(storageV2Account, nearMessageKey)
   const moveAndSwapActions = resolveHomeActionAvailability({
     account: storageV2Account ?? null,
     mainnet: currentNetwork === 'mainnet',
     evmOperationsEnabled,
-    enabledFlags: __ENABLED_CHAIN_FEATURE_FLAGS__
+    enabledFlags: __ENABLED_CHAIN_FEATURE_FLAGS__,
+    nearMessageKey
   })
   const shieldChainIds = getShieldTransferChainIds(storageV2Account, currentNetwork === 'mainnet')
   // Chain membership only. NEAR shield login opens near-confidential actions below.
   const evmShieldEligible = Boolean(chain && shieldChainIds.includes(chain.chain.id))
   const nearConfidentialAuthorized = canAuthorizeNearConfidentialShield(
     storageV2Account,
-    currentNetwork === 'mainnet'
+    currentNetwork === 'mainnet',
+    nearMessageKey
   )
   const hasConfidentialCapability =
     currentNetwork === 'mainnet' &&
@@ -1169,118 +1178,127 @@ export function AssetDetail() {
         </section>
 
         {detailMode !== 'all' && (
-          <div
-            data-wallet-action-domain={detailMode}
-            className="wallet-action-row grid auto-cols-fr grid-flow-col items-start gap-2 pb-3"
-          >
-            {detailMode === 'private' ? (
-              chain.chain.family === 'near' ? (
-                <>
-                  <WalletActionButton
-                    icon={<WalletActionIcon action="deposit" />}
-                    label="Deposit"
-                    disabled={!moveAndSwapActions.canDepositWithdrawNear}
-                    onClick={() => openNearPrivateTransfer('deposit')}
-                  />
-                  <WalletActionButton
-                    icon={<WalletActionIcon action="withdraw" />}
-                    label="Withdraw"
-                    disabled={!moveAndSwapActions.canDepositWithdrawNear}
-                    onClick={() => openNearPrivateTransfer('withdraw')}
-                  />
-                  <WalletActionButton
-                    icon={<WalletActionIcon action="swap" />}
-                    label="Swap"
-                    disabled={!canSwap || !moveAndSwapActions.canSwapPrivate}
-                    onClick={() => handleSwap('private')}
-                  />
-                </>
+          <>
+            <div
+              data-wallet-action-domain={detailMode}
+              className="wallet-action-row grid auto-cols-fr grid-flow-col items-start gap-2 pb-3"
+            >
+              {detailMode === 'private' ? (
+                chain.chain.family === 'near' ? (
+                  <>
+                    <WalletActionButton
+                      icon={<WalletActionIcon action="deposit" />}
+                      label="Deposit"
+                      disabled={!moveAndSwapActions.canDepositWithdrawNear}
+                      onClick={() => openNearPrivateTransfer('deposit')}
+                    />
+                    <WalletActionButton
+                      icon={<WalletActionIcon action="withdraw" />}
+                      label="Withdraw"
+                      disabled={!moveAndSwapActions.canDepositWithdrawNear}
+                      onClick={() => openNearPrivateTransfer('withdraw')}
+                    />
+                    <WalletActionButton
+                      icon={<WalletActionIcon action="swap" />}
+                      label="Swap"
+                      disabled={!canSwap || !moveAndSwapActions.canSwapPrivate}
+                      onClick={() => handleSwap('private')}
+                    />
+                  </>
+                ) : (
+                  <>
+                    <WalletActionButton
+                      icon={<WalletActionIcon action="deposit" />}
+                      label="Deposit"
+                      disabled={!privateTransferEligible}
+                      onClick={() => handlePrivateTransfer('deposit')}
+                    />
+                    <WalletActionButton
+                      icon={<WalletActionIcon action="withdraw" />}
+                      label="Withdraw"
+                      disabled={!privateTransferEligible}
+                      onClick={() => handlePrivateTransfer('withdraw')}
+                    />
+                    <WalletActionButton
+                      icon={<WalletActionIcon action="swap" />}
+                      label="Swap"
+                      disabled={!privateTransferEligible || !canSwap}
+                      onClick={() => handleSwap('private')}
+                    />
+                  </>
+                )
               ) : (
                 <>
                   <WalletActionButton
-                    icon={<WalletActionIcon action="deposit" />}
-                    label="Deposit"
-                    disabled={!privateTransferEligible}
-                    onClick={() => handlePrivateTransfer('deposit')}
+                    icon={<WalletActionIcon action="send" shielded={detailMode === 'shield'} />}
+                    label="Send"
+                    disabled={
+                      detailMode === 'shield'
+                        ? !canUseNearConfidential &&
+                          (Boolean(confidentialOnlyDetail) || !nativeZcash.canSendShield)
+                        : !canSend
+                    }
+                    onClick={() => {
+                      if (detailMode === 'shield') handleShieldAction('send')
+                      else handleSend('public')
+                    }}
                   />
                   <WalletActionButton
-                    icon={<WalletActionIcon action="withdraw" />}
-                    label="Withdraw"
-                    disabled={!privateTransferEligible}
-                    onClick={() => handlePrivateTransfer('withdraw')}
+                    icon={<WalletActionIcon action="receive" shielded={detailMode === 'shield'} />}
+                    label="Receive"
+                    disabled={
+                      detailMode === 'public'
+                        ? !canReceive
+                        : !canUseNearConfidential &&
+                          (Boolean(confidentialOnlyDetail) || !nativeZcash.canReceive)
+                    }
+                    onClick={() =>
+                      detailMode === 'shield' ? handleShieldAction('receive') : handleReceive()
+                    }
                   />
+                  <WalletActionButton
+                    icon={<WalletActionIcon action="shield" />}
+                    label="Shield"
+                    disabled={
+                      !hasConfidentialCapability &&
+                      !nativeZcash.canShield &&
+                      !(nearConfidentialAuthorized && chain.chain.family === 'near')
+                    }
+                    onClick={() => handleShieldFunds('shield')}
+                  />
+                  {detailMode === 'shield' && (
+                    <WalletActionButton
+                      icon={<WalletActionIcon action="unshield" />}
+                      label="Unshield"
+                      disabled={!canUseNearConfidential && !nativeZcash.canSendShield}
+                      onClick={() => handleShieldFunds('unshield')}
+                    />
+                  )}
                   <WalletActionButton
                     icon={<WalletActionIcon action="swap" />}
                     label="Swap"
-                    disabled={!privateTransferEligible || !canSwap}
-                    onClick={() => handleSwap('private')}
+                    disabled={
+                      detailMode === 'shield'
+                        ? !canUseNearConfidential && !canSwapNativeZec
+                        : !canSwap
+                    }
+                    onClick={() =>
+                      detailMode === 'shield'
+                        ? handleShieldAction('swap')
+                        : handleSwap('public', 'transparent')
+                    }
                   />
                 </>
-              )
-            ) : (
-              <>
-                <WalletActionButton
-                  icon={<WalletActionIcon action="send" shielded={detailMode === 'shield'} />}
-                  label="Send"
-                  disabled={
-                    detailMode === 'shield'
-                      ? !canUseNearConfidential &&
-                        (Boolean(confidentialOnlyDetail) || !nativeZcash.canSendShield)
-                      : !canSend
-                  }
-                  onClick={() => {
-                    if (detailMode === 'shield') handleShieldAction('send')
-                    else handleSend('public')
-                  }}
-                />
-                <WalletActionButton
-                  icon={<WalletActionIcon action="receive" shielded={detailMode === 'shield'} />}
-                  label="Receive"
-                  disabled={
-                    detailMode === 'public'
-                      ? !canReceive
-                      : !canUseNearConfidential &&
-                        (Boolean(confidentialOnlyDetail) || !nativeZcash.canReceive)
-                  }
-                  onClick={() =>
-                    detailMode === 'shield' ? handleShieldAction('receive') : handleReceive()
-                  }
-                />
-                <WalletActionButton
-                  icon={<WalletActionIcon action="shield" />}
-                  label="Shield"
-                  disabled={
-                    !hasConfidentialCapability &&
-                    !nativeZcash.canShield &&
-                    !(nearConfidentialAuthorized && chain.chain.family === 'near')
-                  }
-                  onClick={() => handleShieldFunds('shield')}
-                />
-                {detailMode === 'shield' && (
-                  <WalletActionButton
-                    icon={<WalletActionIcon action="unshield" />}
-                    label="Unshield"
-                    disabled={!canUseNearConfidential && !nativeZcash.canSendShield}
-                    onClick={() => handleShieldFunds('unshield')}
-                  />
-                )}
-                <WalletActionButton
-                  icon={<WalletActionIcon action="swap" />}
-                  label="Swap"
-                  disabled={
-                    detailMode === 'shield'
-                      ? !canUseNearConfidential && !canSwapNativeZec
-                      : !canSwap
-                  }
-                  onClick={() =>
-                    detailMode === 'shield'
-                      ? handleShieldAction('swap')
-                      : handleSwap('public', 'transparent')
-                  }
-                />
-              </>
-            )}
-          </div>
+              )}
+            </div>
+            {nearKeyUnsupported ? (
+              <NearKeyUnsupportedHint
+                className="pb-3"
+                walletId={effectiveWalletId}
+                accountId={effectiveAccountId}
+              />
+            ) : null}
+          </>
         )}
 
         {lendingRate && (

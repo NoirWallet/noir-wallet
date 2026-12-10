@@ -5,7 +5,7 @@ import type {
   SwapStatus,
   SwapStatusType
 } from '@/services/clients/near-intents/types'
-import { fetchJsonWithTimeout } from '@/lib/fetch-utils'
+import { FetchHttpError, fetchJsonWithTimeout } from '@/lib/fetch-utils'
 import {
   challengeStatus,
   queryOwnerStatus,
@@ -86,11 +86,38 @@ export function parseOneClickChallenge(
   return { id: data.challengeId, message: input.message, expiresAt }
 }
 
+export class OneClickUnsupportedWalletError extends Error {
+  readonly code = 'unsupported_wallet_type'
+
+  constructor() {
+    super('unsupported_wallet_type')
+    this.name = 'OneClickUnsupportedWalletError'
+  }
+}
+
+export function isOneClickUnsupportedWalletError(error: unknown): boolean {
+  if (error instanceof OneClickUnsupportedWalletError) return true
+  if (!(error instanceof FetchHttpError) || error.status !== 400) return false
+  const detail = `${error.detail ?? ''} ${error.message}`
+  return detail.includes('unsupported_wallet_type')
+}
+
 export class OneClickStatusApi {
-  constructor(private readonly request = fetchJsonWithTimeout) {}
+  private readonly statusRequest: typeof fetchJsonWithTimeout
+
+  constructor(private readonly request = fetchJsonWithTimeout) {
+    this.statusRequest = async (url, init) => {
+      try {
+        return await this.request(url, init)
+      } catch (error) {
+        if (isOneClickUnsupportedWalletError(error)) throw new OneClickUnsupportedWalletError()
+        throw error
+      }
+    }
+  }
 
   challenge(endpoint: string, viewer: OneClickViewer): Promise<unknown> {
-    return challengeStatus(endpoint, viewer, this.request)
+    return challengeStatus(endpoint, viewer, this.statusRequest)
   }
 
   async verify(
@@ -99,7 +126,7 @@ export class OneClickStatusApi {
     proof: Record<string, string>
   ): Promise<string> {
     const token = record(
-      record(await verifyStatus(endpoint, challengeId, proof, this.request)).data
+      record(await verifyStatus(endpoint, challengeId, proof, this.statusRequest)).data
     ).token
     if (typeof token !== 'string' || !/^[a-zA-Z0-9._~+\/=-]{1,8192}$/.test(token)) {
       throw new Error('Invalid 1Click status token')
@@ -113,7 +140,7 @@ export class OneClickStatusApi {
     order: OneClickOrder,
     signal?: AbortSignal
   ): Promise<unknown> {
-    return queryOwnerStatus(endpoint, token, order, signal, this.request)
+    return queryOwnerStatus(endpoint, token, order, signal, this.statusRequest)
   }
 }
 

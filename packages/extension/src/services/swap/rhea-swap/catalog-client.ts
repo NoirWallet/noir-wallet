@@ -31,6 +31,7 @@ import {
   type SwapQuoteDataRaw,
   type SwapTokenListItem
 } from './protocol'
+import { loadConfidentialViewerChoice } from '@/background/confidential-viewer-choice'
 
 interface PublicConfidentialStatusScope {
   readonly walletId: string
@@ -145,7 +146,14 @@ export class RheaSwapCatalogClient {
             input.scope
           )
         : await postSwapBuild(request, this.transport(input.signal))
-    return normalizeBuild(raw, crypto.randomUUID(), request)
+    const choice = input.scope
+      ? await loadConfidentialViewerChoice({
+          walletId: input.scope.walletId,
+          accountId: input.scope.accountId,
+          nearAccountId: null
+        }).catch(() => null)
+      : null
+    return normalizeBuild(raw, crypto.randomUUID(), request, choice)
   }
 
   getPublicConfidentialTransferStatus(

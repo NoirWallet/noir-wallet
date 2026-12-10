@@ -2,7 +2,11 @@ import type { DepositWithdrawSession } from './use-deposit-withdraw-session'
 import type { ConfidentialFundingReview } from '@/core/services/confidential-funding'
 import type { EvmFeeSelection } from '@/infrastructure/chains/evm'
 import type { IntentsManagedAsset, NearIntentsToken } from '@/services/clients/near-intents/types'
-import { canAuthorizeNearConfidentialShield } from '@/popup/services/shield-login'
+import {
+  canAuthorizeNearConfidentialShield,
+  nearShieldKeyUnsupported
+} from '@/popup/services/shield-login'
+import { useNearMessageKeyFacts } from '@/popup/hooks/useNearMessageKeyFacts'
 import { getPrivateTransferChainIds } from '@/popup/services/private-balance-transfer'
 import { getShieldTransferChainIds } from '@/popup/services/shield-transfer'
 import { initialBalanceTransferDraft } from '@/popup/services/balance-transfer-draft'
@@ -77,10 +81,14 @@ export function useDepositWithdrawCatalog(session: DepositWithdrawSession) {
     () => getPrivateTransferChainIds(activeAccount, currentNetwork === 'mainnet'),
     [activeAccount, currentNetwork]
   )
+  const nearMessageKey = useNearMessageKeyFacts(activeAccount)
+  const blockIntentWithdraw =
+    nearShieldKeyUnsupported(activeAccount, nearMessageKey) &&
+    (fixedDirection === 'unshield' || intent === 'withdraw')
   const canLoadShield =
     shieldChainIds.length > 0 ||
     privateChainIds.length > 0 ||
-    canAuthorizeNearConfidentialShield(activeAccount, currentNetwork === 'mainnet')
+    canAuthorizeNearConfidentialShield(activeAccount, currentNetwork === 'mainnet', nearMessageKey)
   const hardwareShield = canLoadShield && activeAccount?.walletSource.kind === 'hardware'
   const shieldPickerOpen =
     domainPicker !== null &&
@@ -286,6 +294,7 @@ export function useDepositWithdrawCatalog(session: DepositWithdrawSession) {
     shieldChainIds,
     privateChainIds,
     canLoadShield,
+    blockIntentWithdraw,
     hardwareShield,
     shieldPickerOpen,
     shieldBalanceKey,
