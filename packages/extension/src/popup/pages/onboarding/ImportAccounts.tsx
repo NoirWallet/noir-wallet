@@ -12,9 +12,10 @@ import { ImportZcashHistorySheet } from '@/popup/components/onboarding/ImportZca
 import { InlineError } from '@/popup/components/common/InlineError'
 import { zcashWalletRuntimeClient } from '@/popup/services/zcash-wallet-runtime-client'
 import {
-  NEAR_IMPORT_DISCOVERY_PATH,
+  nearImportContinueIntent,
   nearImportDisplayedAddress
 } from '@/core/chains/near/mnemonic-import'
+import { useWalletStore } from '@/store/wallet-store'
 import type { AccountNetworkFamily } from '@/core/wallet/account-network-selection'
 import type { SoftwareWalletAddressPreview } from '@/background/software-wallet-provisioning'
 import { Checkbox } from '../../components/ui/checkbox'
@@ -29,12 +30,15 @@ export function ImportAccounts() {
     accountName,
     selectedNetworkFamilies,
     setSelectedNetworkFamilies,
+    setNearAccountKind,
+    setNearImportIntent,
     nearImportPreview,
     setNearImportPreview,
     addImportedWallet,
     isLoading,
     error
   } = useOnboardingStore()
+  const network = useWalletStore(state => state.currentNetwork)
   const availableFamilies = useMemo(() => availableSoftwareAccountFamilies(), [])
   const [historyOpen, setHistoryOpen] = useState(false)
   const [addressPreviews, setAddressPreviews] = useState<
@@ -116,8 +120,13 @@ export function ImportAccounts() {
     if (selected.length === 0 || !nearPreviewReady || addressesLoading) return
     setSelectedNetworkFamilies(selected)
     if (nearChecked) {
-      navigate(NEAR_IMPORT_DISCOVERY_PATH)
-      return
+      const intent = nearImportContinueIntent({
+        network: network === 'mainnet' ? 'mainnet' : 'testnet',
+        namedCandidateCount: nearPreview?.nearCandidates?.length ?? 0,
+        mlDsaFullAccess: nearPreview?.nearImplicitMlDsaFullAccess === true
+      })
+      setNearAccountKind(intent.type === 'implicit' ? 'implicit' : 'named')
+      setNearImportIntent(intent)
     }
     if (selected.includes('zcash')) {
       setHistoryOpen(true)

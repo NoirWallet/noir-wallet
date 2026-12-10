@@ -232,3 +232,124 @@ function formatNearDiscoveryBalance(balanceYocto: string | null): string {
   })
   return `${display} NEAR`
 }
+
+export type NearImportPageSelection =
+  | { readonly type: 'create-named' }
+  | { readonly type: 'named'; readonly accountId: string }
+  | { readonly type: 'implicit' }
+
+export type NearImportPageAction = 'create-named' | 'start-implicit' | 'adopt'
+
+export interface NearImportPageAccount {
+  readonly accountId: string
+  readonly balanceYocto: string | null
+  readonly alreadyImported: boolean
+  readonly balanceState: NearDiscoveryBalanceState
+}
+
+export interface NearImportPageInput {
+  readonly network: 'mainnet' | 'testnet'
+  readonly implicitAddress: string
+  readonly implicitExists: boolean
+  readonly implicitBalanceYocto: string | null
+  readonly implicitBalanceState: NearDiscoveryBalanceState
+  readonly implicitAlreadyImported: boolean
+  readonly namedAccounts: readonly NearImportPageAccount[]
+  readonly truncated: boolean
+}
+
+export interface NearImportPageRowView {
+  readonly selection: NearImportPageSelection
+  readonly labelKey: 'nearAccountKindNamed' | 'nearAccountKindImplicit' | null
+  readonly accountId: string | null
+  readonly balance: NearDiscoveryBalanceView | null
+  readonly disabled: boolean
+}
+
+export interface NearImportPageView {
+  readonly showCreateNamed: boolean
+  readonly rows: readonly NearImportPageRowView[]
+  readonly defaultSelection: NearImportPageSelection | null
+  readonly truncated: boolean
+}
+
+export function nearImportPageView(input: NearImportPageInput): NearImportPageView {
+  const named = input.namedAccounts.filter(account => account.accountId !== input.implicitAddress)
+  const showCreateNamed = named.length === 0 && input.network === 'mainnet'
+  const rows: NearImportPageRowView[] = []
+  if (showCreateNamed) {
+    rows.push({
+      selection: { type: 'create-named' },
+      labelKey: 'nearAccountKindNamed',
+      accountId: null,
+      balance: null,
+      disabled: false
+    })
+  }
+  for (const account of named) {
+    rows.push({
+      selection: { type: 'named', accountId: account.accountId },
+      labelKey: null,
+      accountId: account.accountId,
+      balance: discoveryBalance({
+        accountId: account.accountId,
+        kind: 'named',
+        balanceYocto: account.balanceYocto,
+        keySchemes: [],
+        fullAccess: false,
+        alreadyImported: account.alreadyImported,
+        balanceState: account.balanceState
+      }),
+      disabled: account.alreadyImported
+    })
+  }
+  rows.push({
+    selection: { type: 'implicit' },
+    labelKey: 'nearAccountKindImplicit',
+    accountId: input.implicitAddress,
+    balance: discoveryBalance({
+      accountId: input.implicitAddress,
+      kind: 'implicit',
+      balanceYocto: input.implicitBalanceYocto,
+      keySchemes: [],
+      fullAccess: false,
+      alreadyImported: input.implicitAlreadyImported,
+      balanceState: input.implicitBalanceState
+    }),
+    disabled: input.implicitAlreadyImported
+  })
+  return {
+    showCreateNamed,
+    rows,
+    defaultSelection: defaultImportPageSelection(rows),
+    truncated: input.truncated
+  }
+}
+
+export function nearImportPageAction(input: {
+  readonly selection: NearImportPageSelection
+  readonly implicitExists: boolean
+  readonly implicitBalanceReady: boolean
+}): NearImportPageAction | null {
+  if (input.selection.type === 'create-named') return 'create-named'
+  if (input.selection.type === 'named') return 'adopt'
+  if (!input.implicitBalanceReady) return null
+  return input.implicitExists ? 'adopt' : 'start-implicit'
+}
+
+export function nearImportPageButtonKey(
+  action: NearImportPageAction
+): 'nearCreateAccount' | 'continue' {
+  return action === 'adopt' ? 'continue' : 'nearCreateAccount'
+}
+
+function defaultImportPageSelection(
+  rows: readonly NearImportPageRowView[]
+): NearImportPageSelection | null {
+  const createNamed = rows.find(row => row.selection.type === 'create-named' && !row.disabled)
+  if (createNamed) return createNamed.selection
+  const named = rows.find(row => row.selection.type === 'named' && !row.disabled)
+  if (named) return named.selection
+  const implicit = rows.find(row => row.selection.type === 'implicit' && !row.disabled)
+  return implicit?.selection ?? null
+}

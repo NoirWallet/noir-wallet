@@ -1,6 +1,10 @@
 import { useEffect, useReducer, useRef, useState } from 'react'
 import { suggestNearAccountName } from '@/core/chains/near/account-name'
 import {
+  clearNearImportAccountPage,
+  readNearImportAccountPage
+} from '@/core/chains/near/mnemonic-import'
+import {
   NEAR_NAME_AVAILABILITY_DEBOUNCE_MS,
   nearNamedAccountFinishPath,
   nearNamedAvailabilityAccountId,
@@ -18,6 +22,7 @@ import { Button } from '@/popup/components/ui/button'
 import { useOnboardingTranslation } from '@/popup/components/onboarding/useOnboardingTranslation'
 import { useLocation, useNavigate } from '@/popup/provider/Router'
 import { useWalletStore } from '@/store/wallet-store'
+import { NearImportAccountPage } from './NearImportAccountPage'
 import {
   namedAccountCreationView,
   nearAccountNamePrefix,
@@ -40,7 +45,7 @@ function randomNearAccountNameBytes(size: number): Uint8Array {
   return crypto.getRandomValues(new Uint8Array(size))
 }
 
-export function NearNamedAccountPage() {
+function NearWalletCreateAccountPage() {
   const { t } = useOnboardingTranslation()
   const { replace } = useNavigate()
   const location = useLocation()
@@ -55,6 +60,7 @@ export function NearNamedAccountPage() {
   const finish = () => {
     if (left.current) return
     left.current = true
+    void clearNearImportAccountPage().catch(() => undefined)
     const current = scope.current
     const account = current
       ? useWalletStore
@@ -289,6 +295,38 @@ export function NearNamedAccountPage() {
           </div>
         </>
       )}
+    </div>
+  )
+}
+
+export function NearNamedAccountPage() {
+  const { t } = useOnboardingTranslation()
+  const [mode, setMode] = useState<'pending' | 'create' | 'import'>('pending')
+
+  useEffect(() => {
+    let cancelled = false
+    void (async () => {
+      const recovery = await readRecoverableNamedAccount()
+      if (cancelled) return
+      if (recovery) {
+        setMode('create')
+        return
+      }
+      const marker = await readNearImportAccountPage()
+      if (!cancelled) setMode(marker ? 'import' : 'create')
+    })().catch(() => {
+      if (!cancelled) setMode('create')
+    })
+    return () => {
+      cancelled = true
+    }
+  }, [])
+
+  if (mode === 'import') return <NearImportAccountPage />
+  if (mode === 'create') return <NearWalletCreateAccountPage />
+  return (
+    <div className="page-container">
+      <PageHeader title={t('nearAccountKindLabel')} />
     </div>
   )
 }

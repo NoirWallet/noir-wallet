@@ -12,7 +12,9 @@ import { didCredentialSessionEnd } from '@/core/wallet/credential-session-state'
 import { getTransactionToastCopy } from '@/lib/transaction-status-copy'
 import { waitForDelayOrAbort, withTimeout } from '@/lib/async-utils'
 import { resolveWalletEntryRoute } from '@/popup/services/home-navigation'
+import { readNearImportAccountPage } from '@/core/chains/near/mnemonic-import'
 import {
+  NEAR_NAMED_ACCOUNT_PATH,
   namedAccountRecoveryPath,
   readRecoverableNamedAccount
 } from '@/popup/pages/near/near-named-account-client'
@@ -317,7 +319,11 @@ export function useAppRouting() {
         const recovered = isDApp.current
           ? null
           : namedAccountRecoveryPath(await readRecoverableNamedAccount(), entry)
-        replace(recovered ?? entry)
+        const importPage =
+          recovered === null && !isDApp.current && (await readNearImportAccountPage()) !== null
+            ? NEAR_NAMED_ACCOUNT_PATH
+            : null
+        replace(recovered ?? importPage ?? entry)
       }
     } catch (error) {
       console.error('[useAppRouting] Initialization error:', error)

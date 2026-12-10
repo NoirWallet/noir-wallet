@@ -22,12 +22,15 @@ import {
 } from '../../../../src/core/chains/near/mnemonic-create.ts'
 import {
   applyNearMnemonicImportPlan,
+  nearImportContinueIntent,
   nearImportDirectIntent,
   nearImportDisplayedAddress,
   nearImportInitialAccountKind,
   nearImportNeedsAccountChoice,
   nearImportPreviewCandidate,
+  parseNearImportAccountPage,
   parseNearYoctoBalance,
+  planNearImportAccountCommit,
   planNearMnemonicImport,
   resolveNearMnemonicImportChoice,
   shouldSyncImportedSoftwareWallet,
@@ -237,6 +240,164 @@ describe('NEAR mnemonic import', () => {
     assert.equal('addedAt' in (short.saves[0] ?? {}), false)
     assert.deepEqual(short.primaries, [{ scheme: 'ed25519', publicKey: PUBLIC_KEY }])
     assert.equal(short.starts, 0)
+  })
+
+  it('stores a pending import like a named account on both networks and leaves the choice until later', async () => {
+    assert.deepEqual(
+      resolveNearMnemonicImportChoice({
+        nearSelected: true,
+        kind: 'named',
+        intent: { type: 'pending' }
+      }),
+      { kind: 'pending' }
+    )
+    assert.deepEqual(
+      resolveNearMnemonicImportChoice({
+        nearSelected: false,
+        kind: 'named',
+        intent: { type: 'pending' }
+      }),
+      { kind: 'skip' }
+    )
+    assert.deepEqual(parseNearImportAccountPage({ wordCount: 24 }), { wordCount: 24 })
+    assert.deepEqual(parseNearImportAccountPage({ wordCount: 12 }), { wordCount: 12 })
+    assert.equal(parseNearImportAccountPage({ wordCount: 18 }), null)
+    assert.equal(parseNearImportAccountPage({ wordCount: 24, extra: true }), null)
+    assert.equal(parseNearImportAccountPage(null), null)
+    assert.deepEqual(
+      nearImportContinueIntent({
+        network: 'testnet',
+        namedCandidateCount: 0,
+        mlDsaFullAccess: true
+      }),
+      { type: 'implicit', mlDsaFullAccess: true }
+    )
+    assert.deepEqual(
+      nearImportContinueIntent({
+        network: 'mainnet',
+        namedCandidateCount: 0,
+        mlDsaFullAccess: false
+      }),
+      { type: 'pending' }
+    )
+    assert.deepEqual(
+      nearImportContinueIntent({
+        network: 'testnet',
+        namedCandidateCount: 2,
+        mlDsaFullAccess: false
+      }),
+      { type: 'pending' }
+    )
+
+    const pending = await run({ ...base, choice: { kind: 'pending' } })
+    assert.equal(pending.plan.route, 'near-named-account')
+    assert.deepEqual(
+      pending.saves.map(record => record.scheme),
+      ['ed25519', 'ml-dsa-65']
+    )
+    assert.equal(pending.saves[0]?.nearAccountId, IMPLICIT)
+    assert.equal('addedAt' in (pending.saves[0] ?? {}), false)
+    assert.deepEqual(pending.pins, [])
+    assert.equal(pending.starts, 0)
+
+    const short = await run({ ...base, wordCount: 12, choice: { kind: 'pending' } })
+    assert.deepEqual(
+      short.saves.map(record => record.scheme),
+      ['ed25519']
+    )
+    assert.equal(short.starts, 0)
+
+    const testnet = await run({ ...base, network: 'testnet', choice: { kind: 'pending' } })
+    assert.equal(testnet.plan.route, 'near-named-account')
+    assert.deepEqual(
+      testnet.saves.map(record => record.scheme),
+      ['ed25519', 'ml-dsa-65']
+    )
+    assert.deepEqual(testnet.pins, [])
+    assert.equal(testnet.starts, 0)
+
+    const created = planNearMnemonicCreate({
+      source: 'mnemonic',
+      mode: 'create',
+      network: 'mainnet',
+      nearSelected: true,
+      kind: 'named',
+      wordCount: 24,
+      duplicate: false,
+      accountIndex: 0
+    })
+    assert.equal(created.route, 'near-named-account')
+    assert.deepEqual(
+      created.keys.map(key => key.scheme),
+      ['ed25519', 'ml-dsa-65']
+    )
+    assert.equal(created.pinImplicit, false)
+    assert.equal(created.startImplicit, false)
+  })
+
+  it('rewrites a chosen existing account without starting implicit creation', () => {
+    const implicit = planNearImportAccountCommit({
+      network: 'mainnet',
+      wordCount: 24,
+      selection: { type: 'implicit', mlDsaFullAccess: true }
+    })
+    assert.equal(implicit.startImplicit, false)
+    assert.equal(implicit.pin, 'implicit')
+    assert.equal(implicit.primary, 'ml-dsa-65')
+    assert.deepEqual(
+      implicit.keys.map(key => key.scheme),
+      ['ed25519', 'ml-dsa-65']
+    )
+
+    const freshImplicit = planNearImportAccountCommit({
+      network: 'mainnet',
+      wordCount: 24,
+      selection: { type: 'implicit', mlDsaFullAccess: false }
+    })
+    assert.equal(freshImplicit.startImplicit, false)
+    assert.deepEqual(
+      freshImplicit.keys.map(key => key.scheme),
+      ['ed25519']
+    )
+
+    const named = planNearImportAccountCommit({
+      network: 'mainnet',
+      wordCount: 24,
+      selection: { type: 'named', accountId: 'alice.near', mlDsaFullAccess: false }
+    })
+    assert.equal(named.startImplicit, false)
+    assert.equal(named.pin, 'selected')
+    assert.deepEqual(
+      named.keys.map(key => key.scheme),
+      ['ed25519']
+    )
+
+    const namedMlDsa = planNearImportAccountCommit({
+      network: 'mainnet',
+      wordCount: 24,
+      selection: { type: 'named', accountId: 'alice.near', mlDsaFullAccess: true }
+    })
+    assert.deepEqual(
+      namedMlDsa.keys.map(key => key.scheme),
+      ['ed25519', 'ml-dsa-65']
+    )
+    assert.equal(namedMlDsa.primary, 'ml-dsa-65')
+
+    const testnet = planNearImportAccountCommit({
+      network: 'testnet',
+      wordCount: 12,
+      selection: { type: 'named', accountId: 'alice.testnet', mlDsaFullAccess: false }
+    })
+    assert.equal(testnet.pin, null)
+    assert.equal(testnet.startImplicit, false)
+
+    const implicitHex = planNearImportAccountCommit({
+      network: 'mainnet',
+      wordCount: 24,
+      selection: { type: 'named', accountId: IMPLICIT, mlDsaFullAccess: true }
+    })
+    assert.deepEqual(implicitHex.keys, [])
+    assert.equal(implicitHex.pin, null)
   })
 
   it('starts implicit creation once after a mainnet implicit save and does not wait for it', async () => {

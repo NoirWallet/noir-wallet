@@ -1,0 +1,117 @@
+export interface NearImportNamedAccountView {
+  readonly accountId: string
+  readonly balanceYocto: string | null
+  readonly alreadyImported: boolean
+  readonly mlDsaFullAccess: boolean
+}
+
+export interface NearImportAccountPageData {
+  readonly network: 'mainnet' | 'testnet'
+  readonly implicitAddress: string
+  readonly implicitExists: boolean
+  readonly implicitBalanceYocto: string | null
+  readonly implicitAlreadyImported: boolean
+  readonly implicitMlDsaFullAccess: boolean | null
+  readonly truncated: boolean
+  readonly namedAccounts: readonly NearImportNamedAccountView[]
+}
+
+export async function requestNearImportAccountDiscover(input: {
+  readonly walletId: string
+  readonly accountId: string
+  readonly wordCount: 12 | 24
+}): Promise<NearImportAccountPageData | null> {
+  const response = await chrome.runtime.sendMessage({
+    type: 'NEAR_IMPORT_ACCOUNT_DISCOVER',
+    walletId: input.walletId,
+    accountId: input.accountId,
+    wordCount: input.wordCount
+  })
+  return readDiscovery(response)
+}
+
+export async function requestNearImportAccountCommit(input: {
+  readonly walletId: string
+  readonly accountId: string
+  readonly wordCount: 12 | 24
+  readonly selection: 'implicit' | 'named'
+  readonly nearAccountId: string
+  readonly mlDsaFullAccess: boolean
+}): Promise<'committed' | 'unavailable'> {
+  const response = await chrome.runtime.sendMessage({
+    type: 'NEAR_IMPORT_ACCOUNT_COMMIT',
+    walletId: input.walletId,
+    accountId: input.accountId,
+    wordCount: input.wordCount,
+    selection: input.selection,
+    nearAccountId: input.nearAccountId,
+    mlDsaFullAccess: input.mlDsaFullAccess
+  })
+  return readCommit(response)
+}
+
+function readDiscovery(value: unknown): NearImportAccountPageData | null {
+  const result = readResult(value)
+  if (!result || result.status !== 'ready') return null
+  if (result.network !== 'mainnet' && result.network !== 'testnet') return null
+  if (typeof result.implicitAddress !== 'string' || result.implicitAddress.length === 0) return null
+  if (typeof result.implicitExists !== 'boolean') return null
+  if (result.implicitBalanceYocto !== null && !isYocto(result.implicitBalanceYocto)) return null
+  if (typeof result.implicitAlreadyImported !== 'boolean') return null
+  if (
+    result.implicitMlDsaFullAccess !== null &&
+    typeof result.implicitMlDsaFullAccess !== 'boolean'
+  ) {
+    return null
+  }
+  if (result.implicitExists && result.implicitMlDsaFullAccess === null) return null
+  if (typeof result.truncated !== 'boolean' || !Array.isArray(result.namedAccounts)) return null
+  const namedAccounts: NearImportNamedAccountView[] = []
+  for (const account of result.namedAccounts) {
+    const parsed = readNamedAccount(account)
+    if (!parsed) return null
+    namedAccounts.push(parsed)
+  }
+  return {
+    network: result.network,
+    implicitAddress: result.implicitAddress,
+    implicitExists: result.implicitExists,
+    implicitBalanceYocto: result.implicitBalanceYocto,
+    implicitAlreadyImported: result.implicitAlreadyImported,
+    implicitMlDsaFullAccess: result.implicitMlDsaFullAccess,
+    truncated: result.truncated,
+    namedAccounts
+  }
+}
+
+function readCommit(value: unknown): 'committed' | 'unavailable' {
+  const result = readResult(value)
+  return result?.status === 'committed' ? 'committed' : 'unavailable'
+}
+
+function readNamedAccount(value: unknown): NearImportNamedAccountView | null {
+  if (typeof value !== 'object' || value === null) return null
+  const record = value as Record<string, unknown>
+  if (typeof record.accountId !== 'string' || record.accountId.length === 0) return null
+  if (record.balanceYocto !== null && !isYocto(record.balanceYocto)) return null
+  if (typeof record.alreadyImported !== 'boolean' || typeof record.mlDsaFullAccess !== 'boolean') {
+    return null
+  }
+  return {
+    accountId: record.accountId,
+    balanceYocto: record.balanceYocto,
+    alreadyImported: record.alreadyImported,
+    mlDsaFullAccess: record.mlDsaFullAccess
+  }
+}
+
+function readResult(value: unknown): Record<string, unknown> | null {
+  if (typeof value !== 'object' || value === null || !('result' in value)) return null
+  const result = value.result
+  if (typeof result !== 'object' || result === null) return null
+  return result as Record<string, unknown>
+}
+
+function isYocto(value: unknown): value is string {
+  return typeof value === 'string' && /^(0|[1-9][0-9]*)$/.test(value)
+}

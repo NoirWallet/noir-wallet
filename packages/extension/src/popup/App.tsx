@@ -37,7 +37,6 @@ import { ImportWordCount } from './pages/onboarding/ImportWordCount'
 import { CreateWordCount } from './pages/onboarding/CreateWordCount'
 import { ImportWallet } from './pages/onboarding/ImportWallet'
 import { ImportAccounts } from './pages/onboarding/ImportAccounts'
-import { NearAccountDiscoveryPage } from './pages/onboarding/NearAccountDiscoveryPage'
 import { ImportPassword } from './pages/onboarding/ImportPassword'
 import { Unlock } from './pages/onboarding/Unlock'
 
@@ -210,7 +209,6 @@ function AppRoutes() {
         <Route path="congratulations" element={<Congratulations />} />
         <Route path="import-word-count" element={<ImportWordCount />} />
         <Route path="import" element={<ImportWallet />} />
-        <Route path="import-near-discovery" element={<NearAccountDiscoveryPage />} />
         <Route path="import-accounts" element={<ImportAccounts />} />
         <Route path="import-password" element={<ImportPassword />} />
       </Route>

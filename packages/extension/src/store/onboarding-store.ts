@@ -26,7 +26,9 @@ import {
   type NearMnemonicCreateRouteName
 } from '@/core/chains/near/mnemonic-create'
 import {
+  clearNearImportAccountPage,
   resolveNearMnemonicImportChoice,
+  stageNearImportAccountPage,
   stageNearMnemonicImportChoice,
   type NearImportIntent
 } from '@/core/chains/near/mnemonic-import'
@@ -339,6 +341,7 @@ export const useOnboardingStore = create<OnboardingState>((set, get) => ({
       }
       if (!selectedNetworkFamilies?.length) throw new Error('Select at least one network')
       // Named is saved first. The NEAR account page can still switch this wallet to implicit.
+      await clearNearImportAccountPage()
       await stageNearMnemonicCreateKind('named')
       const route = await zcashWalletRuntimeClient.provisionPrimarySoftwareWallet({
         mode: 'create',
@@ -379,6 +382,9 @@ export const useOnboardingStore = create<OnboardingState>((set, get) => ({
 
       if (!importAttempts.isCurrent(importAttemptId)) {
         return null
+      }
+      if (state.nearImportIntent?.type === 'pending' && route === 'named') {
+        await stageNearImportAccountPage(state.mnemonicWordCount)
       }
       sendAnalyticsEvent(ANALYTICS_EVENTS.WALLET_CREATED, {
         params: { method: 'import' },
@@ -461,6 +467,7 @@ export const useOnboardingStore = create<OnboardingState>((set, get) => ({
       }
       if (!selectedNetworkFamilies?.length) throw new Error('Select at least one network')
       // Named is saved first. The NEAR account page can still switch this wallet to implicit.
+      await clearNearImportAccountPage()
       await stageNearMnemonicCreateKind('named')
       const created = await provisionAdditionalSoftwareWallet({
         mode: 'create',
@@ -498,6 +505,9 @@ export const useOnboardingStore = create<OnboardingState>((set, get) => ({
 
       if (!importAttempts.isCurrent(importAttemptId)) {
         return null
+      }
+      if (state.nearImportIntent?.type === 'pending' && created.nearCreateRoute === 'named') {
+        await stageNearImportAccountPage(state.mnemonicWordCount)
       }
       sendAnalyticsEvent(ANALYTICS_EVENTS.WALLET_CREATED, {
         params: { method: 'import' },

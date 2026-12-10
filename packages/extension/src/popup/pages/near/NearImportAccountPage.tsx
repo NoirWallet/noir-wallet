@@ -1,0 +1,508 @@
+import { useEffect, useReducer, useRef, useState } from 'react'
+import { suggestNearAccountName } from '@/core/chains/near/account-name'
+import {
+  NEAR_NAME_AVAILABILITY_DEBOUNCE_MS,
+  nearNamedAccountFinishPath,
+  nearNamedAvailabilityAccountId
+} from '@/core/chains/near/mnemonic-create'
+import {
+  clearNearImportAccountPage,
+  readNearImportAccountPage
+} from '@/core/chains/near/mnemonic-import'
+import { formatSortAddress } from '@/lib/format'
+import { cn } from '@/lib/utils'
+import { InlineError } from '@/popup/components/common/InlineError'
+import { PageHeader } from '@/popup/components/common/PageHeader'
+import { NearNamedAccountForm } from '@/popup/components/near/NearNamedAccountForm'
+import {
+  nearAccountNamePrefixValidation,
+  nearImportPageAction,
+  nearImportPageButtonKey,
+  nearImportPageView,
+  nearNamedAccountErrorView,
+  type NearDiscoveryBalanceView,
+  type NearImportPageSelection
+} from '@/popup/components/near/near-account-ui-model'
+import { useOnboardingTranslation } from '@/popup/components/onboarding/useOnboardingTranslation'
+import { Button } from '@/popup/components/ui/button'
+import { Skeleton } from '@/popup/components/ui/skeleton'
+import { useNavigate } from '@/popup/provider/Router'
+import { useOnboardingStore } from '@/store/onboarding-store'
+import { useWalletStore } from '@/store/wallet-store'
+
+import {
+  requestNearImportAccountCommit,
+  requestNearImportAccountDiscover,
+  type NearImportAccountPageData
+} from './near-import-account-client'
+import {
+  namedAccountCreationView,
+  nearNamedAccountAbandonMessage,
+  nearNamedAccountCheckMessage,
+  nearNamedAccountCreateMessage,
+  nearNamedAccountStatusMessage,
+  requestNearNamedAccount,
+  type NearNamedAccountMessageScope
+} from './near-named-account-client'
+import {
+  INITIAL_NEAR_NAMED_ACCOUNT_FORM,
+  reduceNearNamedAccountForm
+} from './near-named-account-state'
+
+const STATUS_POLL_MS = 1_000
+
+function randomNearAccountNameBytes(size: number): Uint8Array {
+  return crypto.getRandomValues(new Uint8Array(size))
+}
+
+export function NearImportAccountPage() {
+  const { t } = useOnboardingTranslation()
+  const { replace } = useNavigate()
+  const [form, dispatch] = useReducer(reduceNearNamedAccountForm, INITIAL_NEAR_NAMED_ACCOUNT_FORM)
+  const [data, setData] = useState<NearImportAccountPageData | null>(null)
+  const [selection, setSelection] = useState<NearImportPageSelection | null>(null)
+  const [failed, setFailed] = useState(false)
+  const [ready, setReady] = useState(false)
+  const [submitting, setSubmitting] = useState(false)
+  const [attempt, setAttempt] = useState(0)
+  const scope = useRef<NearNamedAccountMessageScope | null>(null)
+  const wordCount = useRef<12 | 24 | null>(null)
+  const left = useRef(false)
+  const seededName = useRef(false)
+
+  const finish = async () => {
+    if (left.current) return
+    left.current = true
+    await clearNearImportAccountPage().catch(() => undefined)
+    const current = scope.current
+    const account = current
+      ? useWalletStore
+          .getState()
+          .getWallet(current.walletId)
+          ?.accounts.find(item => item.id === current.accountId)
+      : undefined
+    const accountIndex = account?.derivationIndex
+    const path =
+      useOnboardingStore.getState().flowMode === 'addWallet'
+        ? '/'
+        : nearNamedAccountFinishPath(typeof accountIndex === 'number' ? accountIndex : 0)
+    replace(path)
+  }
+
+  useEffect(() => {
+    let cancelled = false
+    void (async () => {
+      const marker = await readNearImportAccountPage()
+      const wallet = useWalletStore.getState()
+      const walletId = wallet.currentWalletId
+      const record = walletId ? wallet.getWallet(walletId) : undefined
+      const account =
+        record?.accounts.find(item => item.derivationIndex === 0) ?? record?.accounts[0]
+      if (!marker) {
+        if (!cancelled) void finish()
+        return
+      }
+      if (!walletId || !account) {
+        if (!cancelled) {
+          setData(null)
+          setFailed(true)
+          setReady(true)
+        }
+        return
+      }
+      scope.current = { walletId, accountId: account.id }
+      wordCount.current = marker.wordCount
+      const discovered = await requestNearImportAccountDiscover({
+        walletId,
+        accountId: account.id,
+        wordCount: marker.wordCount
+      })
+      if (cancelled || left.current) return
+      if (!discovered) {
+        setData(null)
+        setFailed(true)
+        setReady(true)
+        return
+      }
+      const view = pageView(discovered)
+      setData(discovered)
+      setFailed(false)
+      setSelection(current =>
+        current && view.rows.some(row => !row.disabled && sameSelection(row.selection, current))
+          ? current
+          : view.defaultSelection
+      )
+      setReady(true)
+    })().catch(() => {
+      if (!cancelled && !left.current) {
+        setData(null)
+        setFailed(true)
+        setReady(true)
+      }
+    })
+    return () => {
+      cancelled = true
+    }
+  }, [attempt, replace])
+
+  useEffect(() => {
+    if (!ready || (form.phase !== 'creating' && form.phase !== 'confirming')) return
+    let cancelled = false
+    const timer = window.setInterval(() => {
+      const current = scope.current
+      if (!current) return
+      void requestNearNamedAccount(nearNamedAccountStatusMessage(current))
+        .then(result => {
+          if (cancelled || left.current) return
+          const view = namedAccountCreationView(result)
+          if (view.type === 'success') void finish()
+          else if (view.type === 'confirming') dispatch({ type: 'confirming' })
+          else if (view.type === 'failure') dispatch({ type: 'failure', error: view.error })
+        })
+        .catch(() => {
+          if (!cancelled && !left.current) dispatch({ type: 'failure', error: 'unavailable' })
+        })
+    }, STATUS_POLL_MS)
+    return () => {
+      cancelled = true
+      window.clearInterval(timer)
+    }
+  }, [form.phase, ready, replace])
+
+  useEffect(() => {
+    if (!ready || !data || seededName.current || form.phase !== 'idle') return
+    if (!pageView(data).showCreateNamed) return
+    seededName.current = true
+    if (form.namePrefix.length === 0) {
+      dispatch({ type: 'prefix', namePrefix: suggestNearAccountName(randomNearAccountNameBytes) })
+    }
+  }, [ready, data, form.phase, form.namePrefix])
+
+  useEffect(() => {
+    if (!ready || form.phase !== 'idle' || selection?.type !== 'create-named') return
+    const accountId = nearNamedAvailabilityAccountId(form.namePrefix)
+    const current = scope.current
+    if (!accountId || !current) return
+    const controller = new AbortController()
+    const timer = window.setTimeout(() => {
+      dispatch({ type: 'checking' })
+      void requestNearNamedAccount(
+        nearNamedAccountCheckMessage({ ...current, nearAccountId: accountId })
+      )
+        .then(result => {
+          if (controller.signal.aborted || left.current) return
+          if (result.status === 'created') {
+            void finish()
+            return
+          }
+          if (result.status === 'available') dispatch({ type: 'available' })
+          else if (result.status === 'taken') dispatch({ type: 'taken' })
+          else dispatch({ type: 'check-unavailable' })
+        })
+        .catch(() => {
+          if (!controller.signal.aborted && !left.current) dispatch({ type: 'check-unavailable' })
+        })
+    }, NEAR_NAME_AVAILABILITY_DEBOUNCE_MS)
+    return () => {
+      window.clearTimeout(timer)
+      controller.abort()
+    }
+  }, [form.namePrefix, form.phase, ready, selection])
+
+  const view = data ? pageView(data) : null
+  const selectedRow =
+    view && selection
+      ? (view.rows.find(row => sameSelection(row.selection, selection)) ?? null)
+      : null
+  const action =
+    data && selection && selectedRow && !selectedRow.disabled
+      ? nearImportPageAction({
+          selection,
+          implicitExists: data.implicitExists,
+          implicitBalanceReady:
+            data.implicitBalanceYocto !== null && data.implicitMlDsaFullAccess !== null
+        })
+      : null
+  const busy = submitting || form.phase !== 'idle'
+  const errorView = nearNamedAccountErrorView(form.error, form.availability)
+
+  const suggestName = () => {
+    if (form.phase !== 'idle') return
+    dispatch({ type: 'prefix', namePrefix: suggestNearAccountName(randomNearAccountNameBytes) })
+  }
+
+  const createNamed = () => {
+    const current = scope.current
+    const nearAccountId = nearNamedAvailabilityAccountId(form.namePrefix)
+    if (!current || !nearAccountId || form.phase !== 'idle') return
+    dispatch({ type: 'creating' })
+    void requestNearNamedAccount(nearNamedAccountCreateMessage({ ...current, nearAccountId }))
+      .then(async result => {
+        if (left.current) return
+        const creation = namedAccountCreationView(result)
+        if (creation.type === 'success') {
+          await finish()
+          return
+        }
+        if (creation.type === 'confirming') dispatch({ type: 'confirming' })
+        else if (creation.type === 'failure') dispatch({ type: 'failure', error: creation.error })
+        else dispatch({ type: 'idle' })
+      })
+      .catch(() => {
+        if (!left.current) dispatch({ type: 'failure', error: 'unavailable' })
+      })
+  }
+
+  const continueSelection = () => {
+    const current = scope.current
+    const page = data
+    const chosen = selection
+    const count = wordCount.current
+    if (!current || !page || !chosen || !count || !action || action === 'create-named' || busy)
+      return
+    if (chosen.type === 'implicit' && page.implicitMlDsaFullAccess === null) return
+    setSubmitting(true)
+    dispatch({ type: 'idle' })
+    // Testnet cannot register a name, and its implicit import does not post a
+    // create transaction. A missing implicit address still rewrites the saved keys.
+    const task =
+      action === 'start-implicit' && page.network === 'mainnet'
+        ? requestNearNamedAccount(nearNamedAccountAbandonMessage(current)).then(result =>
+            result.status === 'abandoned' || result.status === 'unsupported'
+              ? 'committed'
+              : 'unavailable'
+          )
+        : requestNearImportAccountCommit({
+            walletId: current.walletId,
+            accountId: current.accountId,
+            wordCount: count,
+            selection: chosen.type === 'named' ? 'named' : 'implicit',
+            nearAccountId: chosen.type === 'named' ? chosen.accountId : page.implicitAddress,
+            mlDsaFullAccess:
+              chosen.type === 'named'
+                ? page.namedAccounts.find(account => account.accountId === chosen.accountId)
+                    ?.mlDsaFullAccess === true
+                : page.implicitMlDsaFullAccess === true
+          })
+    void task
+      .then(async result => {
+        if (left.current) return
+        if (result === 'committed') {
+          await finish()
+          return
+        }
+        dispatch({ type: 'failure', error: 'unavailable' })
+      })
+      .catch(() => {
+        if (!left.current) dispatch({ type: 'failure', error: 'unavailable' })
+      })
+      .finally(() => {
+        if (!left.current) setSubmitting(false)
+      })
+  }
+
+  const choices = view ? (
+    <div className="mb-5">
+      <div role="radiogroup" aria-label={t('nearAccountKindLabel')} className="grid gap-3">
+        {view.rows.map(row => {
+          const selected = selection !== null && sameSelection(row.selection, selection)
+          const title = row.labelKey !== null ? t(row.labelKey) : (row.accountId ?? '')
+          const address = row.selection.type === 'implicit' ? row.accountId : null
+          return (
+            <div key={selectionKey(row.selection)}>
+              <button
+                type="button"
+                role="radio"
+                aria-checked={selected}
+                disabled={busy || row.disabled}
+                onClick={() => {
+                  if (!row.disabled) setSelection(row.selection)
+                }}
+                className={cn(
+                  'flex min-h-12 w-full items-center gap-3 rounded-lg border px-4 py-3 text-left transition-colors',
+                  'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50',
+                  'disabled:cursor-not-allowed disabled:opacity-50',
+                  selected
+                    ? 'border-primary bg-primary/10 text-foreground'
+                    : 'border-white/10 bg-card text-muted hover:bg-accent'
+                )}
+              >
+                <span
+                  aria-hidden="true"
+                  className={cn(
+                    'flex size-4 shrink-0 items-center justify-center rounded-full border-2',
+                    selected ? 'border-primary' : 'border-muted'
+                  )}
+                >
+                  {selected && <span className="size-2 rounded-full bg-primary" />}
+                </span>
+                <span className="min-w-0 flex-1">
+                  <span className="flex items-center justify-between gap-3">
+                    <span
+                      className={cn(
+                        'block truncate text-sm',
+                        selected ? 'font-medium' : 'font-normal'
+                      )}
+                      title={row.accountId ?? title}
+                    >
+                      {title}
+                    </span>
+                    {row.balance && <RowBalance balance={row.balance} />}
+                  </span>
+                  {address && (
+                    <span className="mt-0.5 block truncate font-mono text-xs" title={address}>
+                      {formatSortAddress(address)}
+                    </span>
+                  )}
+                </span>
+              </button>
+              {row.balance?.status === 'error' && (
+                <InlineError
+                  className="mt-1"
+                  message={t('nearBalanceUnavailable')}
+                  retryLabel={t('retry')}
+                  onRetry={() => setAttempt(value => value + 1)}
+                />
+              )}
+            </div>
+          )
+        })}
+      </div>
+      {view.truncated && <p className="mt-3 text-xs text-muted">{t('nearDiscoveryTruncated')}</p>}
+    </div>
+  ) : null
+
+  return (
+    <div className="page-container">
+      <PageHeader title={t('nearAccountKindLabel')} />
+      {!ready && <NearImportAccountSkeleton />}
+      {ready && failed && (
+        <div className="page-content">
+          <InlineError
+            message={t('addressesFailed')}
+            retryLabel={t('retry')}
+            onRetry={() => {
+              setFailed(false)
+              setReady(false)
+              setAttempt(value => value + 1)
+            }}
+          />
+        </div>
+      )}
+      {ready && data && selection?.type === 'create-named' && (
+        <NearNamedAccountForm
+          namePrefix={form.namePrefix}
+          validation={nearAccountNamePrefixValidation(form.namePrefix)}
+          availability={form.availability}
+          phase={form.phase}
+          error={form.error}
+          canAbandon={false}
+          leading={choices}
+          onNamePrefixChange={namePrefix => dispatch({ type: 'prefix', namePrefix })}
+          onSuggestName={suggestName}
+          onSubmit={createNamed}
+          onRetry={createNamed}
+          onAbandon={() => undefined}
+        />
+      )}
+      {ready && data && selection?.type !== 'create-named' && (
+        <>
+          <div className="page-content">
+            {choices}
+            {errorView && (
+              <InlineError
+                message={t(errorView.messageKey)}
+                retryLabel={t('retry')}
+                onRetry={errorView.retry ? continueSelection : undefined}
+              />
+            )}
+          </div>
+          <div className="page-footer">
+            <Button
+              type="button"
+              className="h-[45px] w-full"
+              disabled={busy || action === null}
+              isLoading={busy}
+              onClick={continueSelection}
+            >
+              {t(action ? nearImportPageButtonKey(action) : 'continue')}
+            </Button>
+          </div>
+        </>
+      )}
+    </div>
+  )
+}
+
+function NearImportAccountSkeleton() {
+  return (
+    <>
+      <div className="page-content" role="status" aria-label="Loading NEAR accounts">
+        <div className="mb-5 grid gap-3">
+          <div className="flex min-h-12 items-center gap-3 rounded-lg border border-white/10 px-4 py-3">
+            <Skeleton className="size-4 shrink-0 rounded-full" />
+            <Skeleton className="h-3.5 w-48" />
+          </div>
+          <div className="flex min-h-12 items-center gap-3 rounded-lg border border-white/10 px-4 py-3">
+            <Skeleton className="size-4 shrink-0 rounded-full" />
+            <span className="min-w-0 flex-1">
+              <span className="flex items-center justify-between gap-3">
+                <Skeleton className="h-3.5 w-40" />
+                <Skeleton className="h-3 w-14" />
+              </span>
+              <Skeleton className="mt-0.5 h-3 w-28" />
+            </span>
+          </div>
+        </div>
+        <Skeleton className="mb-2 h-3.5 w-24" />
+        <Skeleton className="h-[45px] w-full rounded-md" />
+      </div>
+      <div className="page-footer">
+        <Skeleton className="h-[45px] w-full rounded-md" />
+      </div>
+    </>
+  )
+}
+
+function pageView(data: NearImportAccountPageData) {
+  return nearImportPageView({
+    network: data.network,
+    implicitAddress: data.implicitAddress,
+    implicitExists: data.implicitExists,
+    implicitBalanceYocto: data.implicitBalanceYocto,
+    implicitBalanceState: data.implicitBalanceYocto === null ? 'error' : 'ready',
+    implicitAlreadyImported: data.implicitAlreadyImported,
+    truncated: data.truncated,
+    namedAccounts: data.namedAccounts.map(account => ({
+      accountId: account.accountId,
+      balanceYocto: account.balanceYocto,
+      alreadyImported: account.alreadyImported,
+      balanceState: account.balanceYocto === null ? 'error' : 'ready'
+    }))
+  })
+}
+
+function RowBalance({ balance }: { readonly balance: NearDiscoveryBalanceView }) {
+  const { t } = useOnboardingTranslation()
+  if (balance.status === 'added') {
+    return <span className="shrink-0 text-xs text-muted">{t('nearAdded')}</span>
+  }
+  if (balance.status === 'loading' || balance.status === 'error') {
+    return (
+      <span className="shrink-0 text-xs text-muted" aria-hidden="true">
+        —
+      </span>
+    )
+  }
+  return <span className="shrink-0 text-xs text-muted">{balance.text}</span>
+}
+
+function sameSelection(left: NearImportPageSelection, right: NearImportPageSelection): boolean {
+  if (left.type !== right.type) return false
+  if (left.type === 'named' && right.type === 'named') return left.accountId === right.accountId
+  return true
+}
+
+function selectionKey(selection: NearImportPageSelection): string {
+  return selection.type === 'named' ? `named:${selection.accountId}` : selection.type
+}

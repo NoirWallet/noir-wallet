@@ -380,6 +380,7 @@ import {
   handleNearNamedAccountMessage,
   resumeNearAccountCreation
 } from './near/near-account-messages'
+import { handleNearImportAccountMessage } from './near/near-import-account-page'
 import {
   cancelNearAccessKeyWork,
   handleNearAccessKeyMessage,
@@ -4058,6 +4059,19 @@ const handleRuntimeMessage: Parameters<typeof chrome.runtime.onMessage.addListen
     message = parseTrustedExtensionRuntimeMessage(runtimeMessage)
   } catch {
     sendResponse({ error: 'Invalid or unsupported runtime message' })
+    return true
+  }
+
+  if (
+    message.type === 'NEAR_IMPORT_ACCOUNT_DISCOVER' ||
+    message.type === 'NEAR_IMPORT_ACCOUNT_COMMIT'
+  ) {
+    void handleNearImportAccountMessage(message)
+      .then(async result => {
+        if (result.status === 'committed') await synchronizeCurrentSoftwareWalletNetworkMetadata()
+        sendResponse({ result })
+      })
+      .catch(() => sendResponse({ error: 'unavailable' }))
     return true
   }
 

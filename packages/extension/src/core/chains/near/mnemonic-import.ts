@@ -9,7 +9,7 @@ import {
 } from './mnemonic-create'
 
 export const NEAR_MNEMONIC_IMPORT_CHOICE_SESSION_KEY = 'nearMnemonicImportChoice'
-export const NEAR_IMPORT_DISCOVERY_PATH = '/onboarding/import-near-discovery'
+export const NEAR_IMPORT_ACCOUNT_PAGE_SESSION_KEY = 'nearImportAccountPage'
 
 const IMPLICIT_ACCOUNT_ID = /^[0-9a-f]{64}$/
 
@@ -17,6 +17,7 @@ export type NearMnemonicImportChoice =
   | { readonly kind: 'skip' }
   | { readonly kind: 'implicit'; readonly mlDsaFullAccess?: boolean }
   | { readonly kind: 'create-named' }
+  | { readonly kind: 'pending' }
   | {
       readonly kind: 'discovered'
       readonly accountId: string
@@ -26,7 +27,12 @@ export type NearMnemonicImportChoice =
 export type NearImportIntent =
   | { readonly type: 'implicit'; readonly mlDsaFullAccess?: boolean }
   | { readonly type: 'create-named' }
+  | { readonly type: 'pending' }
   | { readonly type: 'discovered'; readonly accountId: string; readonly mlDsaFullAccess: boolean }
+
+export interface NearImportAccountPageMarker {
+  readonly wordCount: 12 | 24
+}
 
 export interface NearMnemonicImportInput {
   readonly source: NearMnemonicCreateSource
@@ -140,6 +146,7 @@ export function resolveNearMnemonicImportChoice(input: {
     }
   }
   if (input.intent?.type === 'create-named') return { kind: 'create-named' }
+  if (input.intent?.type === 'pending') return { kind: 'pending' }
   if (input.intent?.type === 'discovered') {
     return {
       kind: 'discovered',
@@ -163,8 +170,57 @@ export function nearImportNeedsAccountChoice(input: {
   readonly nearSelected: boolean
   readonly candidateCount: number
 }): boolean {
-  // Zero, one, and many named accounts all open the account page.
+  // Import no longer opens a page before the wallet exists. Callers that still
+  // ask this question treat every selected NEAR import as needing a later choice.
+  void input.candidateCount
   return input.nearSelected
+}
+
+/** Testnet with no named account stays implicit. Every other NEAR import chooses after creation. */
+export function nearImportContinueIntent(input: {
+  readonly network: 'mainnet' | 'testnet'
+  readonly namedCandidateCount: number
+  readonly mlDsaFullAccess: boolean
+}): NearImportIntent {
+  if (input.network !== 'mainnet' && input.namedCandidateCount <= 0) {
+    return { type: 'implicit', mlDsaFullAccess: input.mlDsaFullAccess === true }
+  }
+  return { type: 'pending' }
+}
+
+export function planNearImportAccountCommit(input: {
+  readonly network: 'mainnet' | 'testnet'
+  readonly wordCount: number
+  readonly selection:
+    | { readonly type: 'implicit'; readonly mlDsaFullAccess: boolean }
+    | { readonly type: 'named'; readonly accountId: string; readonly mlDsaFullAccess: boolean }
+}): NearMnemonicImportPlan {
+  const choice: NearMnemonicImportChoice =
+    input.selection.type === 'implicit'
+      ? { kind: 'implicit', mlDsaFullAccess: input.selection.mlDsaFullAccess }
+      : {
+          kind: 'discovered',
+          accountId: input.selection.accountId,
+          mlDsaFullAccess: input.selection.mlDsaFullAccess
+        }
+  const plan = planNearMnemonicImport({
+    source: 'mnemonic',
+    mode: 'import',
+    network: input.network,
+    nearSelected: true,
+    wordCount: input.wordCount,
+    duplicate: false,
+    accountIndex: 0,
+    choice
+  })
+  if (!plan.startImplicit) return plan
+  return Object.freeze({
+    route: plan.route,
+    keys: plan.keys,
+    primary: plan.primary,
+    pin: plan.pin,
+    startImplicit: false
+  })
 }
 
 export function nearImportInitialAccountKind(candidateCount: number): 'named' | 'implicit' {
@@ -186,23 +242,9 @@ export function nearImportDirectIntent(
 
 export function planNearMnemonicImport(input: NearMnemonicImportInput): NearMnemonicImportPlan {
   if (!canImportNearAccount(input) || input.choice.kind === 'skip') return SKIPPED
-  if (input.choice.kind === 'create-named') {
-    if (input.network !== 'mainnet') return SKIPPED
-    return input.wordCount === 24
-      ? Object.freeze({
-          route: 'near-named-account',
-          keys: Object.freeze([LOCAL_ED25519, LOCAL_ML_DSA]),
-          primary: 'ml-dsa-65',
-          pin: null,
-          startImplicit: false
-        })
-      : Object.freeze({
-          route: 'near-named-account',
-          keys: Object.freeze([LOCAL_ED25519]),
-          primary: 'ed25519',
-          pin: null,
-          startImplicit: false
-        })
+  if (input.choice.kind === 'pending' || input.choice.kind === 'create-named') {
+    if (input.choice.kind === 'create-named' && input.network !== 'mainnet') return SKIPPED
+    return localNamedAccountPlan(input.wordCount)
   }
   if (input.choice.kind === 'implicit') {
     const mlDsa = input.wordCount === 24 && input.choice.mlDsaFullAccess === true
@@ -347,6 +389,28 @@ export async function stageNearMnemonicImportChoice(
   })
 }
 
+export async function stageNearImportAccountPage(wordCount: 12 | 24): Promise<void> {
+  const marker: NearImportAccountPageMarker = { wordCount }
+  await chrome.storage.session.set({ [NEAR_IMPORT_ACCOUNT_PAGE_SESSION_KEY]: marker })
+}
+
+export async function readNearImportAccountPage(): Promise<NearImportAccountPageMarker | null> {
+  const stored = await chrome.storage.session.get(NEAR_IMPORT_ACCOUNT_PAGE_SESSION_KEY)
+  return parseNearImportAccountPage(stored[NEAR_IMPORT_ACCOUNT_PAGE_SESSION_KEY])
+}
+
+export async function clearNearImportAccountPage(): Promise<void> {
+  await chrome.storage.session.remove(NEAR_IMPORT_ACCOUNT_PAGE_SESSION_KEY)
+}
+
+export function parseNearImportAccountPage(value: unknown): NearImportAccountPageMarker | null {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) return null
+  const record = value as Record<string, unknown>
+  if (Object.keys(record).length !== 1) return null
+  if (record.wordCount !== 12 && record.wordCount !== 24) return null
+  return { wordCount: record.wordCount }
+}
+
 export async function takeNearMnemonicImportChoice(): Promise<NearMnemonicImportChoice | null> {
   const stored = await chrome.storage.session.get(NEAR_MNEMONIC_IMPORT_CHOICE_SESSION_KEY)
   await chrome.storage.session.remove(NEAR_MNEMONIC_IMPORT_CHOICE_SESSION_KEY)
@@ -358,7 +422,7 @@ export async function takeNearMnemonicImportChoice(): Promise<NearMnemonicImport
 
 export function parseNearMnemonicImportChoice(value: unknown): NearMnemonicImportChoice {
   const record = readRecord(value)
-  if (record.kind === 'skip' || record.kind === 'create-named') {
+  if (record.kind === 'skip' || record.kind === 'create-named' || record.kind === 'pending') {
     assertExactKeys(record, ['kind'])
     return { kind: record.kind }
   }
@@ -390,6 +454,24 @@ export function parseNearMnemonicImportChoice(value: unknown): NearMnemonicImpor
 
 function serializeChoice(choice: NearMnemonicImportChoice): NearMnemonicImportChoice {
   return parseNearMnemonicImportChoice(choice)
+}
+
+function localNamedAccountPlan(wordCount: number): NearMnemonicImportPlan {
+  return wordCount === 24
+    ? Object.freeze({
+        route: 'near-named-account',
+        keys: Object.freeze([LOCAL_ED25519, LOCAL_ML_DSA]),
+        primary: 'ml-dsa-65',
+        pin: null,
+        startImplicit: false
+      })
+    : Object.freeze({
+        route: 'near-named-account',
+        keys: Object.freeze([LOCAL_ED25519]),
+        primary: 'ed25519',
+        pin: null,
+        startImplicit: false
+      })
 }
 
 function canImportNearAccount(input: NearMnemonicImportInput): boolean {

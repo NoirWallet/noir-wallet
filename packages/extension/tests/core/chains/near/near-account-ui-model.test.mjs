@@ -9,6 +9,9 @@ import {
   nearDiscoveryAccountSubtitle,
   nearDiscoveryEmptyView,
   nearDiscoveryRowView,
+  nearImportPageAction,
+  nearImportPageButtonKey,
+  nearImportPageView,
   nearNamedAccountErrorView,
   nearNamedAccountSubmitState,
   nextNearDiscoverySelection,
@@ -354,6 +357,205 @@ test('imported discovery rows cannot be selected', () => {
     }),
     ['alice.near', 'bob.near']
   )
+})
+
+test('an imported mnemonic chooses a name, an existing account, or its implicit address on one page', () => {
+  const blank = nearImportPageView({
+    network: 'mainnet',
+    implicitAddress: IMPLICIT_ID,
+    implicitExists: false,
+    implicitBalanceYocto: '0',
+    implicitBalanceState: 'ready',
+    implicitAlreadyImported: false,
+    namedAccounts: [],
+    truncated: false
+  })
+  assert.equal(blank.showCreateNamed, true)
+  assert.deepEqual(blank.defaultSelection, { type: 'create-named' })
+  assert.equal(blank.rows[0]?.labelKey, 'nearAccountKindNamed')
+  assert.equal(blank.rows[1]?.selection.type, 'implicit')
+  assert.deepEqual(blank.rows[1]?.balance, { status: 'amount', text: '0 NEAR' })
+  assert.equal(
+    nearImportPageButtonKey(
+      nearImportPageAction({
+        selection: { type: 'create-named' },
+        implicitExists: false,
+        implicitBalanceReady: true
+      })
+    ),
+    'nearCreateAccount'
+  )
+  assert.equal(
+    nearImportPageButtonKey(
+      nearImportPageAction({
+        selection: { type: 'implicit' },
+        implicitExists: false,
+        implicitBalanceReady: true
+      })
+    ),
+    'nearCreateAccount'
+  )
+
+  const implicitOnly = nearImportPageView({
+    network: 'mainnet',
+    implicitAddress: IMPLICIT_ID,
+    implicitExists: true,
+    implicitBalanceYocto: ONE_NEAR,
+    implicitBalanceState: 'ready',
+    implicitAlreadyImported: false,
+    namedAccounts: [],
+    truncated: false
+  })
+  assert.equal(implicitOnly.showCreateNamed, true)
+  assert.deepEqual(implicitOnly.defaultSelection, { type: 'create-named' })
+  assert.equal(implicitOnly.rows[1]?.balance?.status, 'amount')
+  assert.match(implicitOnly.rows[1]?.balance?.text ?? '', /NEAR$/)
+  assert.equal(
+    nearImportPageButtonKey(
+      nearImportPageAction({
+        selection: { type: 'implicit' },
+        implicitExists: true,
+        implicitBalanceReady: true
+      })
+    ),
+    'continue'
+  )
+
+  const namedOnly = nearImportPageView({
+    network: 'mainnet',
+    implicitAddress: IMPLICIT_ID,
+    implicitExists: false,
+    implicitBalanceYocto: '0',
+    implicitBalanceState: 'ready',
+    implicitAlreadyImported: false,
+    namedAccounts: [
+      {
+        accountId: 'alice.near',
+        balanceYocto: ONE_NEAR,
+        alreadyImported: false,
+        balanceState: 'ready'
+      }
+    ],
+    truncated: false
+  })
+  assert.equal(namedOnly.showCreateNamed, false)
+  assert.deepEqual(namedOnly.defaultSelection, { type: 'named', accountId: 'alice.near' })
+  assert.deepEqual(
+    namedOnly.rows.map(row => row.accountId),
+    ['alice.near', IMPLICIT_ID]
+  )
+  assert.equal(
+    nearImportPageButtonKey(
+      nearImportPageAction({
+        selection: { type: 'named', accountId: 'alice.near' },
+        implicitExists: false,
+        implicitBalanceReady: true
+      })
+    ),
+    'continue'
+  )
+
+  const many = nearImportPageView({
+    network: 'mainnet',
+    implicitAddress: IMPLICIT_ID,
+    implicitExists: true,
+    implicitBalanceYocto: ONE_NEAR,
+    implicitBalanceState: 'ready',
+    implicitAlreadyImported: false,
+    namedAccounts: [
+      {
+        accountId: 'alice.near',
+        balanceYocto: ONE_NEAR,
+        alreadyImported: true,
+        balanceState: 'ready'
+      },
+      {
+        accountId: 'bob.near',
+        balanceYocto: ONE_AND_A_HALF_NEAR,
+        alreadyImported: false,
+        balanceState: 'ready'
+      },
+      {
+        accountId: 'carol.near',
+        balanceYocto: '0',
+        alreadyImported: false,
+        balanceState: 'ready'
+      }
+    ],
+    truncated: true
+  })
+  assert.equal(many.showCreateNamed, false)
+  assert.equal(many.truncated, true)
+  assert.deepEqual(many.defaultSelection, { type: 'named', accountId: 'bob.near' })
+  assert.equal(many.rows[0]?.disabled, true)
+  assert.deepEqual(many.rows[0]?.balance, { status: 'added' })
+  assert.deepEqual(
+    many.rows.map(row => row.accountId),
+    ['alice.near', 'bob.near', 'carol.near', IMPLICIT_ID]
+  )
+
+  const noneSelectable = nearImportPageView({
+    network: 'mainnet',
+    implicitAddress: IMPLICIT_ID,
+    implicitExists: true,
+    implicitBalanceYocto: ONE_NEAR,
+    implicitBalanceState: 'ready',
+    implicitAlreadyImported: true,
+    namedAccounts: [
+      {
+        accountId: 'alice.near',
+        balanceYocto: ONE_NEAR,
+        alreadyImported: true,
+        balanceState: 'ready'
+      }
+    ],
+    truncated: false
+  })
+  assert.equal(noneSelectable.showCreateNamed, false)
+  assert.equal(noneSelectable.defaultSelection, null)
+  assert.equal(noneSelectable.rows.every(row => row.disabled), true)
+
+  const failedBalance = nearImportPageView({
+    network: 'mainnet',
+    implicitAddress: IMPLICIT_ID,
+    implicitExists: false,
+    implicitBalanceYocto: null,
+    implicitBalanceState: 'error',
+    implicitAlreadyImported: false,
+    namedAccounts: [
+      {
+        accountId: 'alice.near',
+        balanceYocto: null,
+        alreadyImported: false,
+        balanceState: 'error'
+      }
+    ],
+    truncated: false
+  })
+  assert.equal(failedBalance.rows[0]?.balance?.status, 'error')
+  assert.equal(failedBalance.rows[1]?.balance?.status, 'error')
+  assert.equal(
+    nearImportPageAction({
+      selection: { type: 'implicit' },
+      implicitExists: false,
+      implicitBalanceReady: false
+    }),
+    null
+  )
+
+  const testnet = nearImportPageView({
+    network: 'testnet',
+    implicitAddress: IMPLICIT_ID,
+    implicitExists: false,
+    implicitBalanceYocto: '0',
+    implicitBalanceState: 'ready',
+    implicitAlreadyImported: false,
+    namedAccounts: [],
+    truncated: false
+  })
+  assert.equal(testnet.showCreateNamed, false)
+  assert.deepEqual(testnet.defaultSelection, { type: 'implicit' })
+  assert.equal(testnet.rows.length, 1)
 })
 
 test('onboarding catalogs contain the NEAR account copy in en, ko, and zh-TW', () => {

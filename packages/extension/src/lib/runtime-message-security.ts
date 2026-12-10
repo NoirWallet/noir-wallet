@@ -384,6 +384,8 @@ const isCanonicalHardwarePcztBase64: RuntimeFieldValidator = value =>
   value.length % 4 === 0 &&
   /^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/.test(value)
 const isMnemonicWordCount: RuntimeFieldValidator = value => value === 12 || value === 24
+const isNearImportAccountSelection: RuntimeFieldValidator = value =>
+  value === 'implicit' || value === 'named'
 const isSoftwareWalletProvisioningMode: RuntimeFieldValidator = value =>
   value === 'create' || value === 'import'
 const isMnemonicPhrase: RuntimeFieldValidator = value =>
@@ -1012,6 +1014,19 @@ const TRUSTED_RUNTIME_SCHEMAS: Readonly<Record<string, RuntimeMessageSchema>> = 
   },
   NEAR_NAMED_ACCOUNT_STATUS: { required: { walletId: isShortString, accountId: isShortString } },
   NEAR_NAMED_ACCOUNT_ABANDON: { required: { walletId: isShortString, accountId: isShortString } },
+  NEAR_IMPORT_ACCOUNT_DISCOVER: {
+    required: { walletId: isShortString, accountId: isShortString, wordCount: isMnemonicWordCount }
+  },
+  NEAR_IMPORT_ACCOUNT_COMMIT: {
+    required: {
+      walletId: isShortString,
+      accountId: isShortString,
+      wordCount: isMnemonicWordCount,
+      selection: isNearImportAccountSelection,
+      nearAccountId: isShortString,
+      mlDsaFullAccess: isBoolean
+    }
+  },
   NEAR_ACCESS_KEYS_LIST: { required: { walletId: isShortString, accountId: isShortString } },
   NEAR_ACCESS_KEY_DRAFT_CREATE: {
     required: { walletId: isShortString, accountId: isShortString, scheme: isNearAccessKeyScheme }
@@ -1435,6 +1450,8 @@ const TRUSTED_RUNTIME_CONTEXTS: Readonly<Record<string, readonly OwnExtensionSen
     NEAR_NAMED_ACCOUNT_CREATE: ['extension-page'],
     NEAR_NAMED_ACCOUNT_STATUS: ['extension-page'],
     NEAR_NAMED_ACCOUNT_ABANDON: ['extension-page'],
+    NEAR_IMPORT_ACCOUNT_DISCOVER: ['extension-page'],
+    NEAR_IMPORT_ACCOUNT_COMMIT: ['extension-page'],
     NEAR_ACCESS_KEYS_LIST: ['extension-page'],
     NEAR_ACCESS_KEY_DRAFT_CREATE: ['extension-page'],
     NEAR_ACCESS_KEY_DRAFT_DISCARD: ['extension-page'],
