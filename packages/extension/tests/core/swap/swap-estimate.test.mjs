@@ -6,7 +6,7 @@ import {
   estimateSwapOutputFromPrices,
   getSwapAmountValues,
   resolveSwapMarketPrice
-} from '../../../src/popup/services/swap-estimate.ts'
+} from '../../../src/services/swap/popup/estimate.ts'
 
 test.describe('Swap provisional price estimate', () => {
   test('estimates the output from market prices', () => {

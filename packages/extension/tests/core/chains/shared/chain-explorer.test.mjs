@@ -6,7 +6,7 @@ import {
 } from '../../../../src/core/chains/chain-endpoint-settings.ts'
 import { setActiveBlockExplorerPreferences } from '../../../../src/lib/block-explorer-preferences.ts'
 import { getBitcoinChainId, getZcashChainId } from '../../../../src/core/chains/registry/index.ts'
-import { getSwapTransactionReference } from '../../../../src/popup/services/swap-status-model.ts'
+import { getSwapTransactionReference } from '../../../../src/services/swap/popup/status-model.ts'
 import {
   formatChainAddressExplorerUrl,
   formatChainAssetExplorerUrl,

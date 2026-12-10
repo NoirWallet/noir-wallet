@@ -30,7 +30,7 @@ import type { StorageV2ReadRepository } from '@/ports/repositories'
 
 import { credentialSession } from './credential-session'
 import { nearLedgerSigningBridge } from './ledger-signing-bridge'
-import { NEAR_TRANSACTION_MONITOR_ALARM } from './native-transaction-monitor'
+import { NEAR_TRANSACTION_MONITOR_ALARM } from '@/core/transactions/monitor-alarms'
 import { reportBackgroundSendBroadcast } from './analytics/send-broadcast'
 import {
   isSelectedTransferScope,

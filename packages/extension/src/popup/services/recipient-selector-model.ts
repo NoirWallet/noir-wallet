@@ -1,11 +1,9 @@
+import type { AccountNetworksCatalogView } from '@/core/accounts/account-networks-view'
 import type { AddressBookContact } from '@/core/address-book/address-book'
 import { selectAddressBookContactsForChain } from '@/core/address-book/address-book'
 import type { Network } from '@/types'
 import type { SwitcherGroup } from '@/popup/services/account-list-model'
-import type {
-  AccountNetworkAddressView,
-  AccountNetworksCatalogView
-} from '@/popup/services/account-networks-client'
+import type { AccountNetworkAddressView } from '@/core/accounts/account-networks-view'
 
 export interface MyAccountRecipientAddress extends AccountNetworkAddressView {
   readonly executionMode?: 'main' | 'private'

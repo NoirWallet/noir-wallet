@@ -7,20 +7,20 @@ import { formatDisplayTokenAmount } from '../../../src/popup/services/portfolio-
 import {
   calculateSwapPriceImpact,
   getSwapAmountValues
-} from '../../../src/popup/services/swap-estimate.ts'
-import { resolveSelectedSwapMaximum } from '../../../src/popup/services/swap-maximum.ts'
+} from '../../../src/services/swap/popup/estimate.ts'
+import { resolveSelectedSwapMaximum } from '../../../src/services/swap/popup/maximum.ts'
 import {
   resolveSwapSelectorBalanceMode,
   resolveWalletSwapSourceAvailableRaw,
   resolveManagedSwapRecipient,
   resolveSwapRecipientChainId
-} from '../../../src/popup/services/swap-page-model.ts'
+} from '../../../src/services/swap/popup/page-model.ts'
 import {
   canReverseSwapPair,
   isSwapAssetOnEnabledChain,
   isSameSwapTokenRouteIdentity,
   loadReversedSwapPair
-} from '../../../src/popup/services/swap-catalog-loading.ts'
+} from '../../../src/services/swap/popup/catalog-loading.ts'
 
 const zec = {
   assetId: 'nep141:zec.omft.near',

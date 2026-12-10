@@ -10,7 +10,7 @@ import {
 } from '../../../src/background/ledger-signing-coordinator.ts'
 import { ed25519 } from '@noble/curves/ed25519'
 import { utils } from 'near-api-js'
-import { ledgerEvmPersonalSummary } from '../../../src/background/ledger-evm-dapp-review.ts'
+import { ledgerEvmPersonalSummary } from '../../../src/lib/ledger/evm-review.ts'
 import { ledgerBitcoinMessageSummary } from '../../../src/background/ledger-bitcoin-dapp-review.ts'
 import { getBitcoinChainId } from '../../../src/core/chains/registry/index.ts'
 import { parseLedgerPendingSigning } from '../../../src/core/keyring/protocol/ledger-signing.ts'

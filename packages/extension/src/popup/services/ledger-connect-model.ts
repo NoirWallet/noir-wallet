@@ -1,4 +1,4 @@
-import type { AccountNetworksCatalogView } from '@/popup/services/account-networks-client'
+import type { AccountNetworksCatalogView } from '@/core/accounts/account-networks-view'
 import type {
   LedgerHardwareCredential,
   LedgerPublicAccount

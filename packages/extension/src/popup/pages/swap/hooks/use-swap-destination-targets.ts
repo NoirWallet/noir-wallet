@@ -11,20 +11,20 @@ import {
   resolveWalletSwapSourceToken,
   quoteDepositTransferClient,
   type QuoteDepositExecutionMode
-} from '@/popup/services/quote-deposit-transfer-client'
+} from '@/services/swap/popup/quote-deposit-transfer-client'
 import {
   resolveConfidentialFundingDestinationToken,
   resolveScopedSwapZcashRecipient,
   resolveLockedWalletSwapSourceToken,
   isSamePublicPrivateSendDestination,
   isConfidentialSwapDestinationSupported
-} from '@/popup/services/swap-page-model'
+} from '@/services/swap/popup/page-model'
 import { getFundingSourceUnavailableReason } from '@/core/wallet/funding-source'
 import {
   canReverseSwapPair,
   isSwapAssetOnEnabledChain,
   isSameSwapTokenRouteIdentity
-} from '@/popup/services/swap-catalog-loading'
+} from '@/services/swap/popup/catalog-loading'
 import {
   getCrossChainSendWalletAssetId,
   isCrossChainSendDestination,
@@ -34,8 +34,8 @@ import {
   isCrossChainSendRecipientValid
 } from '@/popup/services/cross-chain-send-assets'
 import { toWalletEvmSwapToken } from '@/popup/services/token-address-discovery'
-import { getSwapDestinationTokens, findSavedSwapToken } from '@/popup/services/swap-token-selection'
-import { rheaSwapClient } from '@/popup/services/rhea-swap-client'
+import { getSwapDestinationTokens, findSavedSwapToken } from '@/services/swap/popup/token-selection'
+import { rheaSwapClient } from '@/services/swap/popup/rhea-swap-client'
 
 export function useSwapDestinationTargets(__input: SwapSessionBindings) {
   const {
@@ -101,7 +101,7 @@ export function useSwapDestinationTargets(__input: SwapSessionBindings) {
     swapPreferencesHydrated,
     swapPreferenceScope,
     nativeConfidentialDestinationTokens,
-    nativeIntentsCatalogSettled,
+    nativeNearIntentsCatalogSettled,
     savedTokenSelection
   } = __input
   const page = readSwapPageState()
@@ -638,7 +638,7 @@ export function useSwapDestinationTargets(__input: SwapSessionBindings) {
           requestedDestinationAssetId ?? savedTokenSelection?.tokenOutId
         )
       : undefined
-    if (restoring && !preferred && !nativeIntentsCatalogSettled) return
+    if (restoring && !preferred && !nativeNearIntentsCatalogSettled) return
     const selected =
       preferred ??
       findSavedSwapToken(nativeConfidentialDestinationTokens, swap.tokenOut?.assetId) ??
@@ -659,7 +659,7 @@ export function useSwapDestinationTargets(__input: SwapSessionBindings) {
     swap.tokenOut,
     swap.selectTokenOutForFlow,
     nativeConfidentialDestinationTokens,
-    nativeIntentsCatalogSettled,
+    nativeNearIntentsCatalogSettled,
     savedTokenSelection?.tokenOutId,
     requestedDestinationAssetId
   ])
@@ -668,7 +668,7 @@ export function useSwapDestinationTargets(__input: SwapSessionBindings) {
     (!swapPreferencesHydrated ||
       !swap.selectionReady ||
       (initializedNativeDestinationScope.current !== swapPreferenceScope &&
-        (!nativeIntentsCatalogSettled ||
+        (!nativeNearIntentsCatalogSettled ||
           (swap.tokenOut?.assetId !== savedTokenSelection?.tokenOutId &&
             nativeConfidentialDestinationTokens.some(
               token => token.assetId === savedTokenSelection?.tokenOutId

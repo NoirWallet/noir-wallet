@@ -16,7 +16,10 @@ import {
   SHIELD_DAPP_RUNTIME_METHODS,
   type ShieldDAppRuntimeMethod
 } from '@/core/dapp/shield-provider'
-import { RHEA_SWAP_CHAIN_CATALOG, parseRheaSwapQuoteRequest } from '@/services/swap/rhea-swap/model'
+import {
+  RHEA_SWAP_CHAIN_CATALOG,
+  parseRheaSwapQuoteRequest
+} from '@/services/swap/providers/rhea/model'
 import { isNymRouteGroup } from '@/core/nym/private-broadcast-protocol'
 import { isNymTunnelStatusTime } from '@/core/nym/tunnel-status'
 import { parseNearAccountId } from '@/core/chains/near/identifiers'
@@ -199,9 +202,9 @@ const isWalletBackupVerification: RuntimeFieldValidator = value => {
 }
 const isEvmAddress: RuntimeFieldValidator = value =>
   typeof value === 'string' && /^0x[0-9a-fA-F]{40}$/.test(value)
-const isNativeZecIntentsQuoteId: RuntimeFieldValidator = value =>
+const isNativeZecNearIntentsQuoteId: RuntimeFieldValidator = value =>
   typeof value === 'string' && /^[a-zA-Z0-9:_-]{1,160}$/.test(value)
-const isNativeZecIntentsSwapRequest: RuntimeFieldValidator = value => {
+const isNativeZecNearIntentsSwapRequest: RuntimeFieldValidator = value => {
   if (!isRuntimeRecord(value)) return false
   const fields = [
     'network',
@@ -220,8 +223,8 @@ const isNativeZecIntentsSwapRequest: RuntimeFieldValidator = value => {
   const destination = value.destination
   return (
     value.network === 'mainnet' &&
-    isNativeZecIntentsQuoteId(value.walletId) &&
-    isNativeZecIntentsQuoteId(value.accountId) &&
+    isNativeZecNearIntentsQuoteId(value.walletId) &&
+    isNativeZecNearIntentsQuoteId(value.accountId) &&
     typeof value.amountZats === 'string' &&
     /^[1-9][0-9]{0,77}$/.test(value.amountZats) &&
     (value.userAction === undefined ||
@@ -250,7 +253,7 @@ const isNativeZecIntentsSwapRequest: RuntimeFieldValidator = value => {
     Number.isSafeInteger(value.slippageBps) &&
     value.slippageBps >= 0 &&
     value.slippageBps <= 10_000 &&
-    (value.requestId === undefined || isNativeZecIntentsQuoteId(value.requestId))
+    (value.requestId === undefined || isNativeZecNearIntentsQuoteId(value.requestId))
   )
 }
 const isEvmWeiFeeCap: RuntimeFieldValidator = value =>
@@ -753,7 +756,7 @@ const TRUSTED_RUNTIME_SCHEMAS: Readonly<Record<string, RuntimeMessageSchema>> = 
     required: { request: isRheaSwapQuoteRequest },
     optional: {
       zcashFundingSource: (value: unknown) => value === 'transparent' || value === 'shielded',
-      oneClick: isNativeZecIntentsSwapRequest
+      nearIntents: isNativeZecNearIntentsSwapRequest
     }
   },
   SELECT_RHEA_SWAP_ROUTE: {
@@ -797,10 +800,10 @@ const TRUSTED_RUNTIME_SCHEMAS: Readonly<Record<string, RuntimeMessageSchema>> = 
   GET_RHEA_SWAP_ORDER_STATUS: { required: { quoteHandle: isRheaSwapQuoteHandle } },
   START_RHEA_SWAP_MONITOR: { required: { transaction: isRecord } },
   DISCARD_RHEA_SWAP: { required: { quoteHandle: isRheaSwapQuoteHandle } },
-  PREPARE_NATIVE_ZEC_INTENTS_SWAP: { required: { request: isNativeZecIntentsSwapRequest } },
-  GET_NATIVE_ZEC_INTENTS_SWAP: { required: { quoteId: isNativeZecIntentsQuoteId } },
-  GET_NATIVE_ZEC_INTENTS_SWAP_STATUS: { required: { quoteId: isNativeZecIntentsQuoteId } },
-  CANCEL_NATIVE_ZEC_INTENTS_SWAP: { required: { quoteId: isNativeZecIntentsQuoteId } },
+  PREPARE_NATIVE_ZEC_INTENTS_SWAP: { required: { request: isNativeZecNearIntentsSwapRequest } },
+  GET_NATIVE_ZEC_INTENTS_SWAP: { required: { quoteId: isNativeZecNearIntentsQuoteId } },
+  GET_NATIVE_ZEC_INTENTS_SWAP_STATUS: { required: { quoteId: isNativeZecNearIntentsQuoteId } },
+  CANCEL_NATIVE_ZEC_INTENTS_SWAP: { required: { quoteId: isNativeZecNearIntentsQuoteId } },
   SHIELD_GET_BALANCES: {
     required: { provider: isShieldProvider, scope: isRecord },
     optional: { force: isBoolean }

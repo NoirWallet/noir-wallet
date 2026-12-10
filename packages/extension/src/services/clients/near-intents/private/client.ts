@@ -26,7 +26,7 @@ export { ConfidentialFundingApiError } from './api'
 export { CONFIDENTIAL_QUOTED_FEE_UNREPRESENTABLE_ERROR } from './constants'
 import { ONE_CLICK_API_URL, RHEA_SWAP_API_BASE } from '../constants'
 export { readConfidentialQuoteAppFees, confidentialQuoteAppFeeUnrepresentable } from './quote'
-export { parseConfidentialOneClickStatus } from './status'
+export { parseConfidentialNearIntentsStatus } from './status'
 
 export class ConfidentialFundingApi {
   constructor(

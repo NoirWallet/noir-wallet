@@ -1,3 +1,4 @@
+import type { AccountNetworksView } from '@/core/accounts/account-networks-view'
 import { useMemo, useState, type ReactNode } from 'react'
 import { useLocation, useSearchParams } from 'react-router-dom'
 import { Icon } from '@iconify/react'
@@ -26,10 +27,7 @@ import { TransactionNotice } from '@/popup/components/transaction/TransactionNot
 import { Skeleton } from '@/popup/components/ui/skeleton'
 import { useActiveAccountNetworks } from '@/popup/hooks/useActiveAccountNetworks'
 import { useNearMessageKeyFacts } from '@/popup/hooks/useNearMessageKeyFacts'
-import type {
-  AccountNetworksCatalogView,
-  AccountNetworksView
-} from '@/popup/services/account-networks-client'
+import type { AccountNetworksCatalogView } from '@/core/accounts/account-networks-view'
 import type { ShieldProvider } from '@/popup/services/asset-domains'
 import {
   canReceiveNearShield,

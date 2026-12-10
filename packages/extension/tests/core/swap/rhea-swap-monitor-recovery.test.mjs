@@ -11,24 +11,24 @@ import {
   RHEA_SWAP_TRANSACTION_MONITOR_ALARM,
   RheaSwapTransactionMonitor,
   recoverSignedRheaSwapsAndPoll
-} from '../../../src/services/swap/rhea-swap/transaction-monitor.ts'
-import { ChromeRheaSwapQuoteStore } from '../../../src/services/swap/rhea-swap/factory.ts'
-import { ChromeSessionRheaSwapPendingStore } from '../../../src/services/swap/rhea-swap/pending-store.ts'
-import { prepareRheaSwapZcashDestinationCatchUp } from '../../../src/services/swap/rhea-swap/zcash-sync.ts'
+} from '../../../src/services/swap/providers/rhea/background/transaction-monitor.ts'
+import { ChromeRheaSwapQuoteStore } from '../../../src/services/swap/providers/rhea/background/factory.ts'
+import { ChromeSessionRheaSwapPendingStore } from '../../../src/services/swap/providers/rhea/background/pending-store.ts'
+import { prepareRheaSwapZcashDestinationCatchUp } from '../../../src/services/swap/providers/rhea/background/zcash-sync.ts'
 import { getZcashChainId } from '../../../src/core/chains/registry/index.ts'
-import { normalizeOrderStatus } from '../../../src/services/swap/rhea-swap/protocol.ts'
-import { parseConfidentialOneClickStatus } from '../../../src/services/clients/near-intents/private/client.ts'
-import { resolveRheaSwapCanonicalAssetId } from '../../../src/services/swap/rhea-swap/asset-identity.ts'
+import { normalizeOrderStatus } from '../../../src/services/clients/near-intents/private/viewer.ts'
+import { parseConfidentialNearIntentsStatus } from '../../../src/services/clients/near-intents/private/client.ts'
+import { resolveRheaSwapCanonicalAssetId } from '../../../src/services/swap/providers/rhea/asset-identity.ts'
 import {
   getRheaSwapQuoteDeadline,
   assertRheaSwapSubmissionDeadline,
   isRheaSwapQuoteFresh
-} from '../../../src/services/swap/rhea-swap/quote-validity.ts'
-import { resolveRheaSwapDestinationIdentity } from '../../../src/popup/services/quote-deposit-transfer-client.ts'
+} from '../../../src/services/swap/providers/rhea/quote-validity.ts'
+import { resolveRheaSwapDestinationIdentity } from '../../../src/services/swap/popup/quote-deposit-transfer-client.ts'
 import {
   MemoryRheaSwapQuoteSessionStore,
   RheaSwapService
-} from '../../../src/services/swap/rhea-swap/service.ts'
+} from '../../../src/services/swap/providers/rhea/background/service.ts'
 
 const protocolUsdc = 'nep141:arb-0xaf88d065e77c8cc2239327c5edb3a432268e5831.omft.near'
 const canonicalUsdc = 'eip155:42161/erc20:0xaf88d065e77c8cc2239327c5edb3a432268e5831'
@@ -411,7 +411,7 @@ it('settles an external Zcash private send when catch-up marker storage is unava
       async recordTransactionSubmission() {},
       async reportSubmission() {},
       async getOrderStatus() {
-        const order = parseConfidentialOneClickStatus(
+        const order = parseConfidentialNearIntentsStatus(
           {
             status: 'SUCCESS',
             quoteResponse: { quoteRequest: ownerRequest, quote: { depositAddress: 'deposit' } },

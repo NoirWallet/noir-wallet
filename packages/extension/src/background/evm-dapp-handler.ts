@@ -66,7 +66,7 @@ import {
   digestLedgerPayload,
   ledgerEvmPersonalSummary,
   ledgerEvmTypedDataSummary
-} from './ledger-evm-dapp-review'
+} from '@/lib/ledger/evm-review'
 import type { LedgerEvmSigningRequest } from '@/lib/ledger/evm'
 
 export interface EvmDAppApprovalPort {

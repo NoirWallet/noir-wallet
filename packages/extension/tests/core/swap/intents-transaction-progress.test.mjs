@@ -1,14 +1,14 @@
 import { test } from 'node:test'
 import { expect } from '@playwright/test'
 import {
-  getIntentsProgressPresentation,
-  getLegacyIntentsProgressPresentation
+  getNearIntentsProgressPresentation,
+  getLegacyNearIntentsProgressPresentation
 } from '../../../src/popup/services/transaction-progress.ts'
 import { getZcashIntentsOriginStatus } from '../../../src/lib/cross-chain-transaction.ts'
 import { getActivityProgressSteps } from '../../../src/popup/services/multichain-activity-presentation.ts'
 
 test('an origin hash alone does not claim on-chain success', () => {
-  const progress = getIntentsProgressPresentation({
+  const progress = getNearIntentsProgressPresentation({
     status: 'PENDING_DEPOSIT',
     originStatus: 'broadcast',
     originTxHash: '0xsource'
@@ -20,7 +20,7 @@ test('an origin hash alone does not claim on-chain success', () => {
 })
 
 test('a confirmed origin stays complete while Intents waits for deposit recognition', () => {
-  const progress = getIntentsProgressPresentation({
+  const progress = getNearIntentsProgressPresentation({
     status: 'PENDING_DEPOSIT',
     originStatus: 'final',
     originTxHash: '0xsource'
@@ -32,7 +32,7 @@ test('a confirmed origin stays complete while Intents waits for deposit recognit
 })
 
 test('a submitted signed order is not described as an unconfirmed deposit', () => {
-  const progress = getIntentsProgressPresentation({
+  const progress = getNearIntentsProgressPresentation({
     status: 'PENDING_DEPOSIT',
     signedOrder: true
   })
@@ -44,7 +44,7 @@ test('a submitted signed order is not described as an unconfirmed deposit', () =
 })
 
 test('destination confirmations remain an active step after Intents success', () => {
-  const progress = getIntentsProgressPresentation({
+  const progress = getNearIntentsProgressPresentation({
     status: 'SUCCESS',
     originTxHash: '0xsource',
     destinationTxHash: '0xdestination',
@@ -54,7 +54,7 @@ test('destination confirmations remain an active step after Intents success', ()
 })
 
 test('relay failure does not imply the source transfer failed', () => {
-  const progress = getIntentsProgressPresentation({
+  const progress = getNearIntentsProgressPresentation({
     status: 'FAILED',
     originStatus: 'final',
     originTxHash: '0xsource'
@@ -65,7 +65,7 @@ test('relay failure does not imply the source transfer failed', () => {
 })
 
 test('an insufficient deposit warns while a refund remains pending', () => {
-  const progress = getIntentsProgressPresentation({
+  const progress = getNearIntentsProgressPresentation({
     status: 'INCOMPLETE_DEPOSIT',
     originStatus: 'final',
     originTxHash: '0xsource'
@@ -78,7 +78,7 @@ test('an insufficient deposit warns while a refund remains pending', () => {
 })
 
 test('a submitted refund replaces the destination transfer step', () => {
-  const progress = getIntentsProgressPresentation({
+  const progress = getNearIntentsProgressPresentation({
     status: 'REFUNDED',
     originStatus: 'final',
     originTxHash: '0xsource'
@@ -265,7 +265,7 @@ test('a finished Shield receive no longer presents its relay step as processing'
 })
 
 test('legacy Withdraw keeps destination Zcash confirmations separate from source status', () => {
-  const presentation = getLegacyIntentsProgressPresentation(
+  const presentation = getLegacyNearIntentsProgressPresentation(
     {
       type: 'withdraw',
       status: 'relay_confirmed',

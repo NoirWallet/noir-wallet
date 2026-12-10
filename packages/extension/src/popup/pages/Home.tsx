@@ -77,17 +77,18 @@ import {
   resolveHomePortfolioTotalStatus
 } from '../services/home-asset-breakdown'
 import { buildShieldActionPath, selectHomeActions } from '@/services/shield/popup/action-selection'
-import { isNativePoolProvider, nativePoolProviderId } from '@/services/shield'
+import { nativePoolProviderId } from '@/services/shield'
+import { isNativePoolProvider } from '@/services/shield/popup/selection'
 import { canSwapNativeShieldZec } from '@/services/shield/popup/swap-zec-sources'
 import { resolveHomeActionAvailability } from '../services/home-action-availability'
 import { nearShieldKeyUnsupported } from '@/services/shield/popup/login'
 import { useNearMessageKeyFacts } from '@/popup/hooks/useNearMessageKeyFacts'
 import { NearKeyUnsupportedHint } from '@/popup/components/near/NearKeyUnsupportedHint'
-import { prewarmInitialSwapCatalog } from '../services/swap-catalog-loading'
+import { prewarmInitialSwapCatalog } from '../../services/swap/popup/catalog-loading'
 import {
   createSwapTokenPreferenceScope,
   resolveSharedSwapPair
-} from '../services/swap-token-selection'
+} from '../../services/swap/popup/token-selection'
 import { useSwapPreferences } from '@/store/swap-store'
 import { isRetainedV1ZcashOnlyAccount } from '@/core/wallet/account-network-selection'
 import { useTranslation } from '@/popup/i18n'

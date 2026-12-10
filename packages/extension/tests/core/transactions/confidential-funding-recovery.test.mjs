@@ -3,7 +3,7 @@ import { test } from 'node:test'
 import { expect } from '@playwright/test'
 
 import { ConfidentialFundingCoordinator } from '../../../src/services/shield/providers/near-confidential/background/coordinator.ts'
-import { OneClickStatusClient } from '../../../src/background/one-click-status-client.ts'
+import { NearIntentsStatusClient } from '../../../src/services/swap/providers/near-intents/background/status/client.ts'
 import { ConfidentialFundingApiError } from '../../../src/services/clients/near-intents/private/client.ts'
 import { serializeConfidentialFundingPlan } from '../../../src/services/shield/providers/near-confidential/background/store.ts'
 import {
@@ -419,7 +419,7 @@ async function harness(
     new ConfidentialFundingCoordinator({
       network: 'mainnet',
       api,
-      queryOneClickOrderStatus: async ({ order }) => {
+      queryNearIntentsOrderStatus: async ({ order }) => {
         state.statusOrders.push(order)
         return ownerStatus(await api.getStatus(order.depositAddress))
       },
@@ -459,8 +459,8 @@ function directPreparationHarness(protocolTokens, getNativeZecActiveAccount) {
     quoteCalls: [],
     quoteOverride: undefined,
     settlementStatus: undefined,
-    oneClickStatuses: [],
-    oneClickStatusRequests: 0,
+    nearIntentsStatuses: [],
+    nearIntentsStatusRequests: 0,
     submitError: null,
     submissions: 0,
     lastQuoteAmountRaw: undefined,
@@ -545,8 +545,8 @@ function directPreparationHarness(protocolTokens, getNativeZecActiveAccount) {
   }
   const api = {
     getStatus: async () => {
-      state.oneClickStatusRequests += 1
-      const status = state.oneClickStatuses.shift() ?? state.settlementStatus
+      state.nearIntentsStatusRequests += 1
+      const status = state.nearIntentsStatuses.shift() ?? state.settlementStatus
       if (status instanceof Error) throw status
       return status ?? { status: 'PROCESSING' }
     },
@@ -627,7 +627,7 @@ function directPreparationHarness(protocolTokens, getNativeZecActiveAccount) {
     network: 'mainnet',
     getNativeZecActiveAccount,
     api,
-    queryOneClickOrderStatus: async () => ownerStatus(await api.getStatus()),
+    queryNearIntentsOrderStatus: async () => ownerStatus(await api.getStatus()),
     store,
     signer,
     repository,
@@ -1605,13 +1605,13 @@ test.describe('confidential funding persisted recovery', () => {
       h.state.submitError = new ConfidentialFundingApiError('Quote has expired', 400, false)
       const unfunded = { status: 'PENDING_DEPOSIT' }
       h.state.settlementStatus = unfunded
-      h.state.oneClickStatuses.push(unfunded)
+      h.state.nearIntentsStatuses.push(unfunded)
       if (recovery === 'stored-quote-expired') {
-        h.state.oneClickStatuses[0] = new ConfidentialFundingApiError('unavailable', 503, true)
+        h.state.nearIntentsStatuses[0] = new ConfidentialFundingApiError('unavailable', 503, true)
       } else if (recovery === 'service-status-expired') {
-        h.state.oneClickStatuses[0] = { status: 'EXPIRED' }
+        h.state.nearIntentsStatuses[0] = { status: 'EXPIRED' }
       } else if (recovery === 'status-unavailable') {
-        h.state.oneClickStatuses.push(new ConfidentialFundingApiError('unavailable', 503, true))
+        h.state.nearIntentsStatuses.push(new ConfidentialFundingApiError('unavailable', 503, true))
       } else if (recovery === 'accepted') {
         h.state.settlementStatus = { status: 'PROCESSING', depositedAmountRaw: '60' }
       } else if (recovery === 'funded-pending') {
@@ -1625,7 +1625,7 @@ test.describe('confidential funding persisted recovery', () => {
       expect(resumed.phase, recovery).toBe(finalPhase)
       expect(h.state.submissions).toBe(submits)
       expect(h.state.signatures).toBe(1)
-      const requests = h.state.oneClickStatusRequests
+      const requests = h.state.nearIntentsStatusRequests
       if (finalPhase === 'cancelled') {
         expect(resumed.frozenRequest).toBeUndefined()
         expect(resumed.withdraws[0]).toMatchObject({ status: 'CANCELLED' })
@@ -1634,10 +1634,10 @@ test.describe('confidential funding persisted recovery', () => {
           { id: resumed.transactionId, status: 'failed', failureCode: 'cancelled' }
         ])
         await h.restart().resumeAll()
-        expect(h.state.oneClickStatusRequests).toBe(requests)
+        expect(h.state.nearIntentsStatusRequests).toBe(requests)
       } else {
         await h.restart().resumeAll()
-        expect(h.state.oneClickStatusRequests).toBeGreaterThan(requests)
+        expect(h.state.nearIntentsStatusRequests).toBeGreaterThan(requests)
       }
       expect(h.state.submissions).toBe(submits)
     }
@@ -1878,7 +1878,7 @@ test.describe('confidential funding persisted recovery', () => {
     const coordinator = new ConfidentialFundingCoordinator({
       network: 'mainnet',
       api,
-      queryOneClickOrderStatus: async () => ownerStatus(await api.getStatus()),
+      queryNearIntentsOrderStatus: async () => ownerStatus(await api.getStatus()),
       store,
       signer,
       repository,
@@ -2319,7 +2319,7 @@ test.describe('confidential funding persisted recovery', () => {
     })
     const coordinator = new ConfidentialFundingCoordinator({
       network: 'mainnet',
-      queryOneClickOrderStatus: async () => ({ status: 'REFUNDED' }),
+      queryNearIntentsOrderStatus: async () => ({ status: 'REFUNDED' }),
       api: {
         getBalances: async () => []
       },
@@ -2691,7 +2691,7 @@ test.describe('confidential funding persisted recovery', () => {
     const coordinatorFor = (originReady, providerStatus, balancesFail = false) =>
       new ConfidentialFundingCoordinator({
         network: 'mainnet',
-        queryOneClickOrderStatus: async () =>
+        queryNearIntentsOrderStatus: async () =>
           providerStatus === 'SUCCESS'
             ? { status: 'SUCCESS', swapDetails: { amountOut: '980' } }
             : { status: 'PROCESSING' },
@@ -3116,7 +3116,7 @@ test.describe('confidential funding persisted recovery', () => {
             return [{ tokenId: confidentialPrivateTokenId(protocolAssetId), available: '5000' }]
           }
         },
-        queryOneClickOrderStatus: async ({ order }) => {
+        queryNearIntentsOrderStatus: async ({ order }) => {
           queriedOrders.push(order)
           expect(order).toEqual(ownerOrder('0x3333333333333333333333333333333333333333'))
           return ownerStatus(
@@ -3243,7 +3243,7 @@ test.describe('confidential funding persisted recovery', () => {
       expect(init.headers.Authorization).toBe('Bearer status-token')
       return ownerStatus({ status: 'SUCCESS', settledAmountOutRaw })
     }
-    const statusClient = new OneClickStatusClient({
+    const statusClient = new NearIntentsStatusClient({
       tokens: {
         saved: new Map(),
         async read(scope) {
@@ -3366,12 +3366,9 @@ test.describe('confidential funding persisted recovery', () => {
           { tokenId: confidentialPrivateTokenId(protocolAssetId), available: '5000' }
         ]
       },
-      queryOneClickOrderStatus: async ({ network, walletId, accountId, order }) =>
-        statusClient.query(
-          { endpoint, network, walletId, accountId, viewer: order.viewer },
-          order
-        ),
-      authorizeOneClickOrderOwner: async (authScope, sign) => {
+      queryNearIntentsOrderStatus: async ({ network, walletId, accountId, order }) =>
+        statusClient.query({ endpoint, network, walletId, accountId, viewer: order.viewer }, order),
+      authorizeNearIntentsOrderOwner: async (authScope, sign) => {
         const authorized = await statusClient.authorizeOwner({ ...authScope, endpoint }, sign)
         if (!authorized) throw new Error('Could not authorize access to the Confidential order.')
       },
@@ -3420,8 +3417,9 @@ test.describe('confidential funding persisted recovery', () => {
     expect(signs).toBe(0)
     expect(http.some(call => call.path.includes('/auth/'))).toBe(false)
     expect(
-      (await repository.get(scope, transactionId)).segments.find(segment => segment.role === 'relay')
-        .status
+      (await repository.get(scope, transactionId)).segments.find(
+        segment => segment.role === 'relay'
+      ).status
     ).toBe('confirming')
 
     await expect(coordinator.ensureDepositOrderStatus(planId)).rejects.toThrow('User rejected')
@@ -3442,8 +3440,9 @@ test.describe('confidential funding persisted recovery', () => {
       }
     ])
     expect(
-      (await repository.get(scope, transactionId)).segments.find(segment => segment.role === 'relay')
-        .status
+      (await repository.get(scope, transactionId)).segments.find(
+        segment => segment.role === 'relay'
+      ).status
     ).toBe('confirming')
 
     settledAmountOutRaw = '980'
@@ -3582,7 +3581,7 @@ test.describe('confidential funding persisted recovery', () => {
           return { orderId: 'order-one' }
         }
       },
-      queryOneClickOrderStatus: async ({ order }) => {
+      queryNearIntentsOrderStatus: async ({ order }) => {
         queriedOrders.push(order.depositAddress)
         return ownerStatus({ status: 'PROCESSING' })
       },
@@ -3630,8 +3629,9 @@ test.describe('confidential funding persisted recovery', () => {
     expect(resumed.withdraws.every(row => row.status === 'PREPARED')).toBe(true)
     expect(resumed.withdraws.every(row => !row.signedPayload)).toBe(true)
     expect(
-      (await repository.get(scope, transactionId)).segments.find(segment => segment.role === 'relay')
-        .status
+      (await repository.get(scope, transactionId)).segments.find(
+        segment => segment.role === 'relay'
+      ).status
     ).toBe('created')
 
     const opened = await coordinator.ensureDepositOrderStatus(planId)
@@ -3690,7 +3690,7 @@ test.describe('confidential funding persisted recovery', () => {
       expect(path).toBe('/proxy/1click/v0/status/owner')
       return ownerStatus({ status: 'PROCESSING' })
     }
-    const statusClient = new OneClickStatusClient({
+    const statusClient = new NearIntentsStatusClient({
       tokens: {
         saved: new Map(),
         async read(scope) {
@@ -3834,12 +3834,12 @@ test.describe('confidential funding persisted recovery', () => {
             { tokenId: confidentialPrivateTokenId(protocolAssetId), available: '5000' }
           ]
         },
-        queryOneClickOrderStatus: async ({ network, walletId, accountId, order }) =>
+        queryNearIntentsOrderStatus: async ({ network, walletId, accountId, order }) =>
           statusClient.query(
             { endpoint, network, walletId, accountId, viewer: order.viewer },
             order
           ),
-        authorizeOneClickOrderOwner: async (authScope, sign) => {
+        authorizeNearIntentsOrderOwner: async (authScope, sign) => {
           const authorized = await statusClient.authorizeOwner({ ...authScope, endpoint }, sign)
           if (!authorized) throw new Error('Could not authorize access to the Confidential order.')
         },
@@ -4793,7 +4793,7 @@ test.describe('confidential funding persisted recovery', () => {
     expect(h.state.monitoring).toBeGreaterThan(0)
   })
 
-  test('does not replace a service-refunded Cluster child with stale 1Click success', async () => {
+  test('does not replace a service-refunded Cluster child with stale Near Intents success', async () => {
     const h = await harness('processing', false, true)
     h.state.acceptedOrder = {
       orderId: 'order-one',
@@ -5025,9 +5025,7 @@ test.describe('confidential funding persisted recovery', () => {
     await expect(implicitClient.get(planId)).resolves.toMatchObject({
       externalRecipient: implicitRecipient
     })
-    expect(implicitMessages.some(message => message.type === 'SHIELD_CANCEL')).toBe(
-      false
-    )
+    expect(implicitMessages.some(message => message.type === 'SHIELD_CANCEL')).toBe(false)
 
     for (const rejected of [
       reviewFor('bob.near', recipient),
@@ -5066,9 +5064,7 @@ test.describe('confidential funding persisted recovery', () => {
     await expect(authorizedClient.prepare(request)).rejects.toThrow(
       'Confidential funding review is invalid'
     )
-    expect(authorizedMessages.map(message => message.type)).toEqual([
-      'SHIELD_PREPARE'
-    ])
+    expect(authorizedMessages.map(message => message.type)).toEqual(['SHIELD_PREPARE'])
 
     const mismatchedPlan = createConfidentialFundingClient(async () => ({
       success: true,
@@ -5183,9 +5179,7 @@ test.describe('confidential funding persisted recovery', () => {
       test(`requires an owner-scoped ${near ? 'NEAR' : 'EVM'} viewer before freezing a NEAR unshield${frozen ? ' over an unbound review quote' : ''}`, async () => {
         const h = await harness('submitting', true, false, false, true)
         const protocolAssetId = 'nep141:usdt.tether-token.near'
-        const signerId = near
-          ? h.initial.signerId
-          : '0xa1bf5fd8413d771e62f325d22a49a930c92fdb9b'
+        const signerId = near ? h.initial.signerId : '0xa1bf5fd8413d771e62f325d22a49a930c92fdb9b'
         const requests = []
         let signatures = 0
         h.api.quote = async input => {
@@ -5403,7 +5397,9 @@ test.describe('confidential funding persisted recovery', () => {
     expect(h.state.submissions[0].payload).toContain(newDeposit)
     expect(h.state.submissions[0]).not.toEqual(oldPayload)
     expect(trace[0]).toBe(`status:${newDeposit}`)
-    expect(trace.filter(event => event.startsWith('submit:'))).toEqual(['submit:recovered-signature'])
+    expect(trace.filter(event => event.startsWith('submit:'))).toEqual([
+      'submit:recovered-signature'
+    ])
     expect(trace.some(event => event === 'status:deposit-0.near')).toBe(false)
     expect(result.withdraws[0].depositAddress).toBe(newDeposit)
     expect(result.withdraws[0].oneClickOrder).toMatchObject({

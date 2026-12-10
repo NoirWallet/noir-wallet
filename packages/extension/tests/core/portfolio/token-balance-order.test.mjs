@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import { expect } from '@playwright/test'
 
-import { swapTokenBalanceKey } from '../../../src/popup/services/swap-page-model.ts'
+import { swapTokenBalanceKey } from '../../../src/services/swap/popup/page-model.ts'
 import { sortTokensByBalanceValue } from '../../../src/popup/services/token-balance-order.ts'
 
 function token(assetId, symbol, price, blockchain = 'eth') {

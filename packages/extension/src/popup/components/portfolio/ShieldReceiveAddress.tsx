@@ -1,10 +1,11 @@
+import type { AccountNetworksView } from '@/core/accounts/account-networks-view'
 import { useAssetPrices } from '@/popup/hooks/useAssetPrices'
 import { findCatalogPrice } from '@/core/prices/catalog-price-identity'
 import { useCallback, useEffect, useEffectEvent, useRef, useState } from 'react'
 import { Icon } from '@iconify/react'
 import type { ChainDefinition } from '@/core/chains/registry'
-import type { NearIntentsToken } from '@/services/clients/near-intents/types'
 import { resolveTokenIconUrl } from '@/services/clients/near-intents/token'
+import type { NearIntentsToken } from '@/services/clients/near-intents/types'
 import {
   externalShieldDepositFailureMessage,
   hasExternalShieldDepositFunding,
@@ -14,7 +15,7 @@ import {
   getSwapQuoteFailureMessage,
   getSwapQuoteNotice,
   SWAP_QUOTE_DISPLAY_ERROR
-} from '@/popup/services/swap-quote-error-message'
+} from '@/services/swap/providers/rhea/quote-errors'
 import type { Network } from '@/types'
 import { formatSortAddress, formatShieldSymbol } from '@/lib/format'
 import { resolveChainIconAlias } from '@/lib/chain-icon'
@@ -35,10 +36,7 @@ import { ShieldProviderLogo } from './shield-providers'
 import { TokenIcon } from '@/popup/components/tokens/TokenIcon'
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/popup/components/ui/dialog'
 import type { ShieldProvider } from '@/popup/services/asset-domains'
-import type {
-  AccountNetworksCatalogView,
-  AccountNetworksView
-} from '@/popup/services/account-networks-client'
+import type { AccountNetworksCatalogView } from '@/core/accounts/account-networks-view'
 import {
   canPayShieldDeposit,
   defaultDepositRefundAddress,

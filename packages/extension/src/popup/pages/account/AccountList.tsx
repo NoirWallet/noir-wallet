@@ -1,3 +1,8 @@
+import type {
+  AccountNetworksCatalogView,
+  AccountNetworkView,
+  AccountNetworksView
+} from '@/core/accounts/account-networks-view'
 import { useZcashUsdPrice } from '@/popup/hooks/useAssetPrices'
 import { useState, useEffect, useRef, type ReactNode } from 'react'
 import { Icon } from '@iconify/react'
@@ -29,12 +34,7 @@ import { formatFiatAmount } from '@/lib/number-format'
 import type { AccountData, WalletItem } from '@/types'
 import type { AccountPortfolioValueSnapshot } from '@/core/wallet/account-portfolio-value'
 import { getOwnExtensionSenderContext } from '@/lib/runtime-message-security'
-import {
-  accountNetworksClient,
-  type AccountNetworksCatalogView,
-  type AccountNetworkView,
-  type AccountNetworksView
-} from '../../services/account-networks-client'
+import { accountNetworksClient } from '../../services/account-networks-client'
 import { ChainIcon } from '../../components/common/ChainIcon'
 import { accountNetworkIconChain } from '@/popup/services/account-network-presentation'
 import { HardwareWalletLogo } from '../../components/hardware/HardwareWalletLogo'

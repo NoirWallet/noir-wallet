@@ -5,7 +5,7 @@ import {
   nearEd25519MessageBlocked,
   nearMessageKeyFactsFromRecords
 } from '../../../../src/core/chains/near/key-capabilities.ts'
-import { chooseConfidentialOneClickViewer } from '../../../../src/services/swap/rhea-swap/protocol.ts'
+import { chooseConfidentialNearIntentsViewer } from '../../../../src/services/clients/near-intents/private/viewer.ts'
 
 const NAMED = 'alice.near'
 const IMPLICIT = 'ab'.repeat(32)
@@ -109,38 +109,38 @@ describe('NEAR message key gate', () => {
       nearAccountId: NAMED,
       evmViewer: { chainFamily: 'evm', walletAddress: EVM, signingMode: 'public' }
     }
-    assert.deepEqual(chooseConfidentialOneClickViewer(named, choice), {
+    assert.deepEqual(chooseConfidentialNearIntentsViewer(named, choice), {
       chainFamily: 'evm',
       walletAddress: EVM,
       signingMode: 'public'
     })
     assert.equal(
-      chooseConfidentialOneClickViewer(named, {
+      chooseConfidentialNearIntentsViewer(named, {
         ...choice,
         evmViewer: { chainFamily: 'evm', walletAddress: EVM, signingMode: 'private' }
       }),
       null
     )
     assert.equal(
-      chooseConfidentialOneClickViewer(named, { blocked: true, nearAccountId: NAMED }),
+      chooseConfidentialNearIntentsViewer(named, { blocked: true, nearAccountId: NAMED }),
       null
     )
     assert.equal(
-      chooseConfidentialOneClickViewer(
+      chooseConfidentialNearIntentsViewer(
         { chainFamily: 'near', walletAddress: IMPLICIT },
         { blocked: true, nearAccountId: IMPLICIT, evmViewer: choice.evmViewer }
       ),
       null
     )
     assert.equal(
-      chooseConfidentialOneClickViewer(
+      chooseConfidentialNearIntentsViewer(
         { chainFamily: 'near', walletAddress: PEA },
         { blocked: true, nearAccountId: NAMED, evmViewer: choice.evmViewer }
       ),
       null
     )
     assert.equal(
-      chooseConfidentialOneClickViewer(named, { blocked: false, nearAccountId: NAMED }),
+      chooseConfidentialNearIntentsViewer(named, { blocked: false, nearAccountId: NAMED }),
       named
     )
   })

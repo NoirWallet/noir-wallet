@@ -3,22 +3,22 @@ import { emitDAppEvent, type DAppAnalyticsSink } from './dapp-analytics'
 import type { EvmNetworkConfig } from '@/config/networks'
 import { Eip1193ProviderError } from '@/core/dapp/eip1193'
 import { parseNearIntentsTransactionBinding, parseTransactionId } from '@/core/transactions/domain'
-import type { OneClickOrder, OneClickViewer } from '@/services/clients/near-intents/types'
+import type { NearIntentsOrder, NearIntentsViewer } from '@/services/clients/near-intents/types'
 import {
-  parseOneClickDepositMemo,
-  parseOneClickViewer
+  parseNearIntentsDepositMemo,
+  parseNearIntentsViewer
 } from '@/services/clients/near-intents/order'
 import {
   ConfidentialFundingApi,
-  parseConfidentialOneClickStatus
+  parseConfidentialNearIntentsStatus
 } from '@/services/clients/near-intents/private/client'
-import type { queryOneClickOrderStatus } from './one-click-status'
+import type { queryNearIntentsOrderStatus } from '@/services/swap/background/near-intents'
 import {
   RHEA_SWAP_CHAIN_CATALOG,
   resolveRheaPrivateTransferToken,
   type RheaSwapSubmissionView
-} from '@/services/swap/rhea-swap'
-import type { RheaSwapService } from '@/services/swap/rhea-swap/service'
+} from '@/services/swap/providers/rhea'
+import type { RheaSwapService } from '@/services/swap/background/rhea'
 import { parseRheaSwapTransactionBinding } from '@/core/transactions/domain'
 import {
   ChromeSessionEvmPendingTransferStore,
@@ -27,7 +27,7 @@ import {
   type PeaEvmExecutionAccount
 } from '@/infrastructure/chains/evm'
 import type { BackgroundEvmTransferController } from './evm-transfer-controller'
-import type { RheaSwapEvmSignatureCoordinator } from '@/services/swap/rhea-swap/evm-signature'
+import type { RheaSwapEvmSignatureCoordinator } from '@/services/swap/background/rhea'
 
 const DEFAULT_SLIPPAGE_BPS = 100
 const DEFAULT_WAIT_MS = 15 * 60 * 1_000
@@ -65,7 +65,7 @@ export interface EvmDAppPrivateTransferPreparation {
   cancel(): Promise<void>
 }
 
-interface ExactOutputSubmission extends OneClickOrder {
+interface ExactOutputSubmission extends NearIntentsOrder {
   readonly schemaVersion: 2
   readonly fingerprint: string
   readonly destinationAmountRaw: string
@@ -87,7 +87,7 @@ export interface ExactOutputSubmissionStore {
 
 const EXACT_OUTPUT_PREFIX = 'evm_dapp_exact_output:'
 
-function privateRefundViewer(walletAddress: string): OneClickViewer {
+function privateRefundViewer(walletAddress: string): NearIntentsViewer {
   return { chainFamily: 'evm', walletAddress, signingMode: 'private' }
 }
 
@@ -142,7 +142,7 @@ function parseExactOutputSubmission(value: unknown): ExactOutputSubmission {
   ) {
     throw new Error('Stored exact-output transfer fields are invalid')
   }
-  const viewer = record.viewer === undefined ? undefined : parseOneClickViewer(record.viewer)
+  const viewer = record.viewer === undefined ? undefined : parseNearIntentsViewer(record.viewer)
   if (
     viewer &&
     (viewer.chainFamily !== 'evm' ||
@@ -151,7 +151,7 @@ function parseExactOutputSubmission(value: unknown): ExactOutputSubmission {
   ) {
     throw new Error('Stored exact-output transfer viewer is invalid')
   }
-  if (record.depositMemo !== undefined) parseOneClickDepositMemo(record.depositMemo)
+  if (record.depositMemo !== undefined) parseNearIntentsDepositMemo(record.depositMemo)
   return record as unknown as ExactOutputSubmission
 }
 
@@ -354,7 +354,7 @@ export interface EvmDAppPrivateTransferCoordinatorOptions {
   readonly exactOutputStore?: ExactOutputSubmissionStore
   readonly pendingSourceStore?: Pick<EvmPendingTransferStore, 'get' | 'getReviewGraph'>
   readonly exactOutputApi?: Pick<ConfidentialFundingApi, 'quoteExactOutput' | 'getStatus'>
-  readonly queryStatus?: typeof queryOneClickOrderStatus
+  readonly queryStatus?: typeof queryNearIntentsOrderStatus
   readonly readSlippageBps?: () => Promise<number>
   readonly onExactOutputSubmitted?: () => Promise<void>
   readonly now?: () => number
@@ -570,7 +570,7 @@ export class EvmDAppPrivateTransferCoordinator implements EvmDAppPrivateTransfer
       slippageBps,
       viewer
     })
-    const order: OneClickOrder = {
+    const order: NearIntentsOrder = {
       depositAddress: quote.quote.depositAddress,
       ...(quote.quote.depositMemo === undefined ? {} : { depositMemo: quote.quote.depositMemo }),
       viewer
@@ -754,13 +754,14 @@ export class EvmDAppPrivateTransferCoordinator implements EvmDAppPrivateTransfer
     refundAddress: string
   ): Promise<string> {
     const deadline = this.now() + this.waitMs
-    const order: OneClickOrder = {
+    const order: NearIntentsOrder = {
       depositAddress: stored.depositAddress,
       ...(stored.depositMemo === undefined ? {} : { depositMemo: stored.depositMemo }),
       viewer: stored.viewer ?? privateRefundViewer(refundAddress)
     }
     const queryStatus =
-      this.options.queryStatus ?? (await import('./one-click-status')).queryOneClickOrderStatus
+      this.options.queryStatus ??
+      (await import('@/services/swap/background/near-intents')).queryNearIntentsOrderStatus
     while (this.now() < deadline) {
       const status = await queryStatus({
         network: stored.networkMode,
@@ -771,7 +772,7 @@ export class EvmDAppPrivateTransferCoordinator implements EvmDAppPrivateTransfer
         .then(value =>
           value === null
             ? null
-            : parseConfidentialOneClickStatus(value, stored.depositAddress, stored.depositMemo)
+            : parseConfidentialNearIntentsStatus(value, stored.depositAddress, stored.depositMemo)
         )
         .catch(() => null)
       const normalized = status?.status.trim().toUpperCase()
@@ -943,7 +944,7 @@ export class EvmDAppPrivateTransferCoordinator implements EvmDAppPrivateTransfer
       sender: input.account.address,
       originAmountRaw: review.amountIn,
       expiresAt: quote.expiresAt ?? quote.receivedAt + 30_000,
-      // Confidential settlement crosses the Intents boundary even for same-chain assets.
+      // Confidential settlement crosses the Near Intents boundary even for same-chain assets.
       isCrossChain: true,
       origin: {
         chainId: input.chainId,

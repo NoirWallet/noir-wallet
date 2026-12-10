@@ -25,9 +25,9 @@ import {
   buildActivityTransactionView
 } from '../transaction/ActivityTransactionBody'
 import { buildActivityExecutionAddressModes } from '@/popup/services/multichain-activity-presentation'
-import type { AccountNetworksView } from '@/popup/services/account-networks-client'
+import type { AccountNetworksView } from '@/core/accounts/account-networks-view'
 import {
-  getIntentsProgressPresentation,
+  getNearIntentsProgressPresentation,
   getSwapApprovalProgressStep,
   type SwapApprovalProgress
 } from '@/popup/services/transaction-progress'
@@ -40,7 +40,7 @@ import {
   getSwapResultAction,
   getSwapActionLabels,
   type ConfidentialFundingStatusView
-} from '@/popup/services/swap-status-model'
+} from '@/services/swap/popup/status-model'
 
 interface SwapStatusDisplayProps {
   network: Network
@@ -145,7 +145,7 @@ export function SwapStatusDisplay({
         destinationConfirmations,
         requiredConfirmations
       })
-  const progress = getIntentsProgressPresentation({
+  const progress = getNearIntentsProgressPresentation({
     status: currentStatus,
     actionName: actionLabel,
     router,

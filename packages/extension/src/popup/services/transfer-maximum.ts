@@ -1,13 +1,13 @@
 import type { PortfolioAssetView, PortfolioChainView } from '@/core/portfolio'
-import type { RheaSwapQuoteRequest, RheaSwapToken } from '@/services/swap/rhea-swap'
+import type { RheaSwapQuoteRequest, RheaSwapToken } from '@/services/swap/providers/rhea'
 import type { EvmFeeSelection } from '@/infrastructure/chains/evm'
 import type { BitcoinSupportedAddressType } from '@/core/chains/bitcoin'
 import {
   quoteDepositTransferClient,
   type QuoteDepositMaximum,
   type WalletOwnedQuoteAsset
-} from './quote-deposit-transfer-client'
-import { rheaSwapClient } from './rhea-swap-client'
+} from '../../services/swap/popup/quote-deposit-transfer-client'
+import { rheaSwapClient } from '../../services/swap/popup/rhea-swap-client'
 import { EvmWalletClientError } from './evm-wallet-client'
 import { parseDisplayUnitAmount } from '@/lib/number-format'
 import { InsufficientBalanceError } from '@/lib/errors'

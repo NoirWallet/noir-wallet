@@ -65,7 +65,7 @@ import { parseZeroIndexerRuntimeOptions, type ZeroIndexerOptions } from '../zcas
 import { installWorkerLogForwarding, traceDebugStage } from '../../lib/logger'
 import { loadVotingState, saveVotingState } from '../../lib/indexed-db'
 import { validateVotingDecisions } from '../../lib/voting'
-import { assertRheaSwapSubmissionDeadline } from '../../services/swap/rhea-swap/quote-validity'
+import { assertRheaSwapSubmissionDeadline } from '../../services/swap/providers/rhea/quote-validity'
 import { WalletOperationQueue } from './wallet-operation-queue'
 
 /**
@@ -421,7 +421,10 @@ async function verifyTransparentSend(
   }
 }
 
-async function getOneClickExpiryDeltaBlocks(walletId: string, wallet: WebWallet): Promise<number> {
+async function getNearIntentsExpiryDeltaBlocks(
+  walletId: string,
+  wallet: WebWallet
+): Promise<number> {
   const summary = await getSummaryOrCached(walletId, wallet)
   const networkTip = Number(await wallet.get_latest_block())
   return resolveOneClickExpiryDeltaBlocks(
@@ -1628,7 +1631,7 @@ self.addEventListener('message', async (event: MessageEvent<RPCRequest<any>>) =>
           const memoBytes = memo ? new TextEncoder().encode(memo) : undefined
 
           return runWithFreshCommitmentTrees(walletId, w, async () => {
-            const expiryDeltaBlocks = await getOneClickExpiryDeltaBlocks(walletId, w)
+            const expiryDeltaBlocks = await getNearIntentsExpiryDeltaBlocks(walletId, w)
             const selectedFee = approvedFee(walletId, accountId, marginalFeeZats, feeQuoteId)
             const amountZats = BigInt(amount)
             const feeRate = BigInt(selectedFee.marginalFeeZats)
@@ -1685,7 +1688,7 @@ self.addEventListener('message', async (event: MessageEvent<RPCRequest<any>>) =>
           const resolvedSeedPhrase = resolveWalletMnemonic(walletId, seedPhrase)
 
           return runWithFreshCommitmentTrees(walletId, w, async () => {
-            const expiryDeltaBlocks = await getOneClickExpiryDeltaBlocks(walletId, w)
+            const expiryDeltaBlocks = await getNearIntentsExpiryDeltaBlocks(walletId, w)
             const usk = mnemonic_to_spending_key(
               walletNetwork,
               resolvedSeedPhrase,

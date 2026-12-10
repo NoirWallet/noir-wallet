@@ -6,19 +6,19 @@ import {
   nearDirectQuoteAsset
 } from '@/core/chains/near/near-incognito-move'
 import type { PortfolioReadModel } from '@/core/portfolio'
-import type { RheaSwapQuoteMode, RheaSwapToken } from '@/services/swap/rhea-swap'
+import type { RheaSwapQuoteMode, RheaSwapToken } from '@/services/swap/providers/rhea'
 import { getSendRouteCostFromAmounts } from './send-route-cost'
 import { preferWalletEvmQuoteToken } from './token-address-discovery'
 import {
   resolveWalletOwnedQuoteAsset,
   resolveWalletSwapSourceToken,
   selectWalletOwnedQuoteAssetExecution
-} from '@/popup/services/quote-deposit-transfer-client'
+} from '@/services/swap/popup/quote-deposit-transfer-client'
 import type { AdditionalReceiveTargetsView } from '@/popup/services/receive-targets-client'
 import {
   buildLiveSwapQuoteRequest,
   isConfidentialSwapDestinationSupported
-} from '@/popup/services/swap-page-model'
+} from '@/services/swap/popup/page-model'
 
 function canonicalNearAccountId(value: string): string | null {
   try {

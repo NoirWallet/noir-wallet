@@ -16,7 +16,7 @@ import {
 } from '@/core/chains/registry'
 import { getAssetProtocolSourceMappings } from '@/core/prices/asset-market-mappings'
 import type { NearIntentsToken } from '@/services/clients/near-intents/types'
-import { resolveManagedIntentsCatalogAsset } from '@/popup/services/intents-asset-manager-client'
+import { resolveManagedNearIntentsCatalogAsset } from '@/services/clients/near-intents/asset-manager-client'
 import { DEFAULT_NETWORK } from '@/lib/runtime-network'
 import { NEAR_CHAIN_FEATURE_FLAG } from '@/config/multichain-feature-flags'
 import { readEnabledChainFeatureFlags } from '@/config/enabled-chain-feature-flags'
@@ -24,7 +24,7 @@ import { parseZcashAddress } from '@/core/address-book/address-book'
 import { formatBaseUnitDecimalAmount, formatDecimalAmount } from '@/lib/number-format'
 import Big from '@/lib/big'
 import { isAddress, zeroAddress } from 'viem'
-import type { AccountNetworkView } from '@/popup/services/account-networks-client'
+import type { AccountNetworkView } from '@/core/accounts/account-networks-view'
 import type { ExternalShieldDeposit } from './confidential-funding-client'
 import {
   hasExternalShieldDepositFunding,
@@ -57,7 +57,7 @@ export function depositSourceAssetId(
       mapping.protocolAssetId === token.assetId && mapping.assetId.startsWith(`${network.id}/`)
   )
   if (bundled) return bundled.assetId
-  const managed = resolveManagedIntentsCatalogAsset([token], token.assetId)
+  const managed = resolveManagedNearIntentsCatalogAsset([token], token.assetId)
   return managed?.chainId === network.id ? managed.assetId : null
 }
 

@@ -1,4 +1,4 @@
-import type { ConfidentialAssetSupport } from '@/services/swap/rhea-swap/confidential-support'
+import type { ConfidentialAssetSupport } from '@/services/swap/providers/rhea/confidential-support'
 import type { EvmAddressRole } from '@/core/accounts/evm-address-role'
 
 export type EvmSendRoute = 'onchain' | 'confidential' | 'pending'

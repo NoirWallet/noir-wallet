@@ -9,7 +9,7 @@ import {
 import { resolveChainIconAlias } from '@/lib/chain-icon'
 import { formatInsufficientBalance } from '@/lib/format'
 import { formatPortfolioNetworkName } from '@/popup/services/portfolio-format'
-import { getSwapQuoteNotice } from '@/popup/services/swap-quote-error-message'
+import { getSwapQuoteNotice } from '@/services/swap/providers/rhea/quote-errors'
 import { NetworkFeeTierPicker } from '@/popup/components/transaction/NetworkFeeTierPicker'
 import { TransactionReviewParty } from '@/popup/components/transaction/TransactionReviewParty'
 import {

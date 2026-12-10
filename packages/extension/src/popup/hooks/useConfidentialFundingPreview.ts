@@ -4,7 +4,7 @@ import {
   confidentialFundingClient,
   type PrepareConfidentialFundingRequest
 } from '@/services/shield/popup/confidential-funding-client'
-import { getSwapQuoteFailureMessage } from '@/popup/services/swap-quote-error-message'
+import { getSwapQuoteFailureMessage } from '@/services/swap/providers/rhea/quote-errors'
 
 const PREVIEW_DEBOUNCE_MS = 350
 const PREVIEW_EXPIRY_BUFFER_MS = 5_000

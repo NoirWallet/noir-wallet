@@ -1,9 +1,9 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import {
-  isOneClickZecSwapSupported,
+  isNearIntentsZecSwapSupported,
   isRheaZecSwapSupported
-} from '../../../src/services/swap/quote/zec.ts'
+} from '../../../src/services/swap/providers/near-intents/config.ts'
 
 Object.defineProperty(globalThis, '__CONFIDENTIAL_ONE_CLICK_API_URL__', {
   value: '',
@@ -64,21 +64,21 @@ function provider(id, result, options = {}) {
 
 test('compareSwapQuotes prefers output, then minimum output, then expiry, then RHEA', () => {
   const expiresAt = Date.now() + 60_000
-  assert.ok(compareSwapQuotes(quote('rhea', '10'), quote('one-click', '11')) > 0)
+  assert.ok(compareSwapQuotes(quote('rhea', '10'), quote('near-intents', '11')) > 0)
   assert.ok(
     compareSwapQuotes(
-      quote('one-click', '10', { minAmountOut: '9' }),
+      quote('near-intents', '10', { minAmountOut: '9' }),
       quote('rhea', '10', { minAmountOut: '8' })
     ) < 0
   )
   assert.ok(
     compareSwapQuotes(
       quote('rhea', '10', { expiresAt }),
-      quote('one-click', '10', { expiresAt: expiresAt + 1 })
+      quote('near-intents', '10', { expiresAt: expiresAt + 1 })
     ) > 0
   )
   assert.ok(
-    compareSwapQuotes(quote('rhea', '10', { expiresAt }), quote('one-click', '10', { expiresAt })) <
+    compareSwapQuotes(quote('rhea', '10', { expiresAt }), quote('near-intents', '10', { expiresAt })) <
       0
   )
 })
@@ -92,27 +92,27 @@ test('resolveSwapQuoteProviders rejects requests no provider supports', () => {
 
 test('quoteBestSwap returns the best quote and releases the others', async () => {
   const rhea = provider('rhea', quote('rhea', '10'))
-  const oneClick = provider('one-click', quote('one-click', '12'))
-  const result = await quoteBestSwap(request(), [rhea, oneClick])
-  assert.equal(result.best.provider, 'one-click')
+  const nearIntents = provider('near-intents', quote('near-intents', '12'))
+  const result = await quoteBestSwap(request(), [rhea, nearIntents])
+  assert.equal(result.best.provider, 'near-intents')
   assert.equal(result.candidates.length, 2)
   assert.equal(rhea.released.length, 1)
   assert.equal(rhea.released[0].provider, 'rhea')
-  assert.equal(oneClick.released.length, 0)
+  assert.equal(nearIntents.released.length, 0)
 })
 
 test('quoteBestSwap skips unsupported providers and keeps a successful fallback', async () => {
-  const unsupported = provider('one-click', quote('one-click', '99'), { supports: false })
-  const failed = provider('one-click', new Error('one-click down'))
+  const unsupported = provider('near-intents', quote('near-intents', '99'), { supports: false })
+  const failed = provider('near-intents', new Error('near-intents down'))
   const rhea = provider('rhea', quote('rhea', '10'))
   assert.equal((await quoteBestSwap(request(), [rhea, unsupported])).best.provider, 'rhea')
   const result = await quoteBestSwap(request(), [rhea, failed])
   assert.equal(result.best.provider, 'rhea')
-  assert.equal(result.failures[0].provider, 'one-click')
+  assert.equal(result.failures[0].provider, 'near-intents')
 })
 
 test('quoteBestSwap releases expired or mismatched quotes', async () => {
-  const expired = provider('one-click', quote('one-click', '99', { expiresAt: Date.now() - 1 }))
+  const expired = provider('near-intents', quote('near-intents', '99', { expiresAt: Date.now() - 1 }))
   const wrongAmount = provider('rhea', quote('rhea', '10', { amountIn: '1' }))
   await assert.rejects(quoteBestSwap(request(), [expired, wrongAmount]), /quote changed/)
   assert.equal(expired.released.length, 1)
@@ -122,7 +122,7 @@ test('quoteBestSwap releases expired or mismatched quotes', async () => {
 test('quoteBestSwap reports the highest-priority provider error when all fail', async () => {
   await assert.rejects(
     quoteBestSwap(request(), [
-      provider('one-click', new Error('one-click down')),
+      provider('near-intents', new Error('near-intents down')),
       provider('rhea', new Error('rhea down'))
     ]),
     /rhea down/
@@ -130,7 +130,7 @@ test('quoteBestSwap reports the highest-priority provider error when all fail', 
 })
 
 test('quoteBestSwap releases a quote that arrives after its timeout', async () => {
-  const slow = provider('one-click', quote('one-click', '99'), { delayMs: 30 })
+  const slow = provider('near-intents', quote('near-intents', '99'), { delayMs: 30 })
   const rhea = provider('rhea', quote('rhea', '10'))
   const result = await quoteBestSwap(request(), [rhea, slow], { timeoutMs: 5 })
   assert.equal(result.best.provider, 'rhea')
@@ -147,17 +147,17 @@ test('quoteBestSwap releases candidates when the caller aborts', async () => {
   assert.equal(rhea.released.length, 1)
 })
 
-test('1Click ZEC quotes require a shielded Mainnet ZEC source and a non-ZEC destination', () => {
-  assert.equal(isOneClickZecSwapSupported(request()), true)
-  assert.equal(isOneClickZecSwapSupported(request({ network: 'testnet' })), false)
-  assert.equal(isOneClickZecSwapSupported(request({ tokenOut: ZEC })), false)
-  assert.equal(isOneClickZecSwapSupported(request({ tokenIn: USDC })), false)
+test('Near Intents ZEC quotes require a shielded Mainnet ZEC source and a non-ZEC destination', () => {
+  assert.equal(isNearIntentsZecSwapSupported(request()), true)
+  assert.equal(isNearIntentsZecSwapSupported(request({ network: 'testnet' })), false)
+  assert.equal(isNearIntentsZecSwapSupported(request({ tokenOut: ZEC })), false)
+  assert.equal(isNearIntentsZecSwapSupported(request({ tokenIn: USDC })), false)
   assert.equal(
-    isOneClickZecSwapSupported(request({ zcashFundingSource: 'transparent', sender: 't1sender' })),
+    isNearIntentsZecSwapSupported(request({ zcashFundingSource: 'transparent', sender: 't1sender' })),
     false
   )
-  assert.equal(isOneClickZecSwapSupported(request({ sender: 't1sender' })), false)
-  assert.equal(isOneClickZecSwapSupported(request({ recipient: '' })), false)
+  assert.equal(isNearIntentsZecSwapSupported(request({ sender: 't1sender' })), false)
+  assert.equal(isNearIntentsZecSwapSupported(request({ recipient: '' })), false)
 })
 
 test('RHEA ZEC quotes require the sender to match the funding source', () => {

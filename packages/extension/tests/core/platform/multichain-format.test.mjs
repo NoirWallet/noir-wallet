@@ -2,9 +2,9 @@ import { test } from 'node:test'
 import { expect } from '@playwright/test'
 
 import { formatChainName, formatExplorerUrl, getChainFromAssetId } from '../../../src/lib/format.ts'
-import { getSwapTransactionReference } from '../../../src/popup/services/swap-status-model.ts'
+import { getSwapTransactionReference } from '../../../src/services/swap/popup/status-model.ts'
 
-test('maps every released EVM 1Click protocol identity to the canonical chain UI', () => {
+test('maps every released EVM Near Intents protocol identity to the canonical chain UI', () => {
   const cases = [
     ['nep141:eth.omft.near', 'ethereum', 'Ethereum'],
     ['nep141:arb.omft.near', 'arbitrum', 'Arbitrum'],

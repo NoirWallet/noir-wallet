@@ -37,7 +37,7 @@ import { networks, Psbt, Transaction } from 'bitcoinjs-lib'
 import { Buffer } from 'buffer'
 import { requestLedgerSignature } from './ledger-signing-coordinator'
 import { ledgerBitcoinMessageSummary, ledgerBitcoinPsbtSummary } from './ledger-bitcoin-dapp-review'
-import { digestLedgerPayload } from './ledger-evm-dapp-review'
+import { digestLedgerPayload } from '@/lib/ledger/evm-review'
 import {
   verifyLedgerBitcoinBip322Signature,
   verifyLedgerBitcoinPsbtResponse

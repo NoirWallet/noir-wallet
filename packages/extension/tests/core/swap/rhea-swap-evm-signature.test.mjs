@@ -2,7 +2,7 @@ import { test } from 'node:test'
 import { expect } from '@playwright/test'
 import { privateKeyToAccount } from 'viem/accounts'
 
-import { RheaSwapEvmSignatureCoordinator } from '../../../src/services/swap/rhea-swap/evm-signature.ts'
+import { RheaSwapEvmSignatureCoordinator } from '../../../src/services/swap/providers/rhea/background/evm-signature.ts'
 import { InMemoryTransactionRepository } from '../../../src/infrastructure/persistence/repositories/in-memory-transaction-repository.ts'
 
 const sender = '0x1111111111111111111111111111111111111111'

@@ -1,7 +1,7 @@
 import { safeBig } from '@/lib/big'
 import { privateFundingMinimumShortfall } from './private-funding-minimum'
 import { formatInsufficientBalance, formatSymbol } from '@/lib/format'
-import { SWAP_QUOTE_DISPLAY_ERROR } from '@/popup/services/swap-quote-error-message'
+import { SWAP_QUOTE_DISPLAY_ERROR } from '@/services/swap/providers/rhea/quote-errors'
 import type {
   SwapExecutionMode,
   SwapInputHeaderVariant,
@@ -142,7 +142,7 @@ export function resolveSwapInputQuoteError(input: {
   readonly tokensLoading: boolean
   readonly walletSourcesLoading: boolean
   readonly shieldNativeZecSwap: boolean
-  readonly nativeIntentsCatalogSettled: boolean
+  readonly nativeNearIntentsCatalogSettled: boolean
   readonly destinationTokensLoading: boolean
   readonly hasTokenIn: boolean
   readonly hasTokenOut: boolean
@@ -187,7 +187,7 @@ export function resolveSwapInputQuoteError(input: {
     !input.tokensLoading &&
     !input.walletSourcesLoading &&
     (input.shieldNativeZecSwap
-      ? input.nativeIntentsCatalogSettled
+      ? input.nativeNearIntentsCatalogSettled
       : !input.destinationTokensLoading) &&
     (!input.hasTokenIn ||
       !input.hasTokenOut ||

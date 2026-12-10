@@ -9,7 +9,7 @@ import {
 import type { IntentsProgressEntry } from '@/lib/intents-progress'
 import type { Transaction } from '@/types/wallet'
 import { WALLET_CONFIG } from '@/config/wallet'
-import { isInternalSwapProvider } from '@/services/swap/rhea-swap/pop-client/presentation'
+import { isInternalSwapProvider } from '@/services/swap/providers/rhea/popup/presentation'
 
 export { getZcashIntentsOriginStatus } from '@/lib/cross-chain-transaction'
 
@@ -52,7 +52,7 @@ export function getSwapApprovalProgressStep(
   }
 }
 
-export interface IntentsProgressPresentation {
+export interface NearIntentsProgressPresentation {
   readonly title: string
   readonly description: string
   readonly steps: readonly TransactionProgressStep[]
@@ -89,7 +89,7 @@ interface IntentsProgressInput {
   readonly signedOrder?: boolean
 }
 
-export function getIntentsProgressPresentation({
+export function getNearIntentsProgressPresentation({
   status,
   actionName = 'Swap',
   router,
@@ -102,7 +102,7 @@ export function getIntentsProgressPresentation({
   destinationConfirmations,
   requiredConfirmations,
   signedOrder = false
-}: IntentsProgressInput): IntentsProgressPresentation {
+}: IntentsProgressInput): NearIntentsProgressPresentation {
   const copy = getIntentsStatusCopy(status, {
     actionName,
     hasDestinationTxHash: !!destinationTxHash,
@@ -242,15 +242,15 @@ export function getIntentsProgressPresentation({
   }
 }
 
-export function getLegacyIntentsProgressPresentation(
+export function getLegacyNearIntentsProgressPresentation(
   transaction: Transaction,
   progress: IntentsProgressEntry
-): IntentsProgressPresentation {
+): NearIntentsProgressPresentation {
   const outboundFromZcash = isIntentsSettledTransaction(transaction.type)
   const waitsForDestinationConfirmations =
     transaction.status === 'relay_confirmed' ||
     (transaction.status === 'confirming' && progress.status === 'SUCCESS')
-  return getIntentsProgressPresentation({
+  return getNearIntentsProgressPresentation({
     status: progress.status,
     actionName: progress.actionName,
     router: 'Intents',

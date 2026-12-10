@@ -1,7 +1,7 @@
 import {
-  findManagedIntentsAssetByReference,
-  resolveManagedIntentsAsset,
-  resolveManagedIntentsAssets,
+  findManagedNearIntentsAssetByReference,
+  resolveManagedNearIntentsAsset,
+  resolveManagedNearIntentsAssets,
   resolveSwapTokenAssetIds
 } from '../../../src/services/clients/near-intents/assets/index.ts'
 import { test } from 'node:test'
@@ -106,7 +106,7 @@ test('maps every supported Intents EVM Token into the Manage Tokens catalog', ()
     ).size
   ).toBe(0)
   expect(
-    resolveManagedIntentsAssets([GNOSIS_USDC, POLYGON_USDT], 'mainnet', networksWithGnosis)
+    resolveManagedNearIntentsAssets([GNOSIS_USDC, POLYGON_USDT], 'mainnet', networksWithGnosis)
   ).toMatchObject([
     {
       protocolAssetId: GNOSIS_USDC.assetId,
@@ -134,7 +134,7 @@ test('uses the wallet asset adapters to include SPL and NEP-141 Tokens automatic
     `solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp/token:${SOLANA_USDC.contractAddress}`,
     `near:mainnet/nep141:${NEAR_USDT.contractAddress}`
   ])
-  expect(resolveManagedIntentsAssets([SOLANA_USDC, NEAR_USDT], 'mainnet', networks)).toMatchObject([
+  expect(resolveManagedNearIntentsAssets([SOLANA_USDC, NEAR_USDT], 'mainnet', networks)).toMatchObject([
     {
       protocolAssetId: SOLANA_USDC.assetId,
       assetId:
@@ -155,7 +155,7 @@ test('resolves the exact Swap destination without symbol or chain ambiguity', ()
   const catalog = [GNOSIS_USDC, POLYGON_USDT, SOLANA_USDC]
 
   expect(
-    resolveManagedIntentsAsset(catalog, GNOSIS_USDC.assetId, 'mainnet', networksWithGnosis)
+    resolveManagedNearIntentsAsset(catalog, GNOSIS_USDC.assetId, 'mainnet', networksWithGnosis)
   ).toMatchObject({
     protocolAssetId: GNOSIS_USDC.assetId,
     chainId: 'eip155:100',
@@ -163,32 +163,32 @@ test('resolves the exact Swap destination without symbol or chain ambiguity', ()
     management: 'evm'
   })
   expect(
-    resolveManagedIntentsAsset(catalog, SOLANA_USDC.assetId, 'mainnet', networks)
+    resolveManagedNearIntentsAsset(catalog, SOLANA_USDC.assetId, 'mainnet', networks)
   ).toMatchObject({
     protocolAssetId: SOLANA_USDC.assetId,
     chainId: 'solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp',
     management: 'protocol'
   })
   expect(
-    resolveManagedIntentsAsset(catalog, 'nep141:unknown.omft.near', 'mainnet', networks)
+    resolveManagedNearIntentsAsset(catalog, 'nep141:unknown.omft.near', 'mainnet', networks)
   ).toBeNull()
 })
 
 test('finds NEP-141 and SPL Tokens by their exact chain-native address', () => {
-  const assets = resolveManagedIntentsAssets([SOLANA_USDC, NEAR_USDT], 'mainnet', networks)
+  const assets = resolveManagedNearIntentsAssets([SOLANA_USDC, NEAR_USDT], 'mainnet', networks)
 
   expect(
-    findManagedIntentsAssetByReference(
+    findManagedNearIntentsAssetByReference(
       assets,
       'solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp',
       SOLANA_USDC.contractAddress
     )
   ).toMatchObject({ protocolAssetId: SOLANA_USDC.assetId })
   expect(
-    findManagedIntentsAssetByReference(assets, 'near:mainnet', NEAR_USDT.contractAddress)
+    findManagedNearIntentsAssetByReference(assets, 'near:mainnet', NEAR_USDT.contractAddress)
   ).toMatchObject({ protocolAssetId: NEAR_USDT.assetId })
   expect(
-    findManagedIntentsAssetByReference(assets, 'near:mainnet', SOLANA_USDC.contractAddress)
+    findManagedNearIntentsAssetByReference(assets, 'near:mainnet', SOLANA_USDC.contractAddress)
   ).toBeNull()
 })
 
@@ -216,7 +216,7 @@ test('adapts a newly configured EVM chain through its icon-chain identifier', ()
     contractAddress: '0x1111111111111111111111111111111111111111'
   })
 
-  expect(resolveManagedIntentsAssets([token], 'mainnet', [customNetwork])).toMatchObject([
+  expect(resolveManagedNearIntentsAssets([token], 'mainnet', [customNetwork])).toMatchObject([
     {
       assetId: `eip155:999999/erc20:${token.contractAddress}`,
       chainId: 'eip155:999999',

@@ -1,20 +1,20 @@
 import assert from 'node:assert/strict'
 import { it } from 'node:test'
-import { CombinedEvmSwap } from '../../../src/background/combined-evm-swap.ts'
+import { CombinedEvmSwap } from '../../../src/services/swap/background/combined-evm-swap.ts'
 import { EvmTransactionError } from '../../../src/infrastructure/chains/evm/evm-transaction-builder.ts'
-import { selectWalletOwnedQuoteAssetExecution } from '../../../src/popup/services/quote-deposit-transfer-client.ts'
+import { selectWalletOwnedQuoteAssetExecution } from '../../../src/services/swap/popup/quote-deposit-transfer-client.ts'
 import {
   canContinueCombinedSwap,
   getCombinedSwapFeeLimit
-} from '../../../src/popup/services/rhea-evm-approval.ts'
-import { resolveSwapMaximumAdjustment } from '../../../src/popup/services/swap-maximum.ts'
+} from '../../../src/services/swap/popup/rhea-evm-approval.ts'
+import { resolveSwapMaximumAdjustment } from '../../../src/services/swap/popup/maximum.ts'
 import {
   buildLiveSwapQuoteRequest,
-  resolveNativeZecIntentsDestination,
+  resolveNativeZecNearIntentsDestination,
   resolveScopedSwapZcashRecipient,
   resolveShieldDomainZecFundingSource,
   shieldConfidentialSwapActive
-} from '../../../src/popup/services/swap-page-model.ts'
+} from '../../../src/services/swap/popup/page-model.ts'
 import {
   canReviewQuote,
   compareQuoteTerms,
@@ -22,7 +22,7 @@ import {
   quoteReviewActionLabel,
   shieldSwapPreviewTerms,
   stageQuoteReview
-} from '../../../src/popup/services/quote-review.ts'
+} from '../../../src/services/swap/popup/quote-review.ts'
 import {
   buildShieldSwapZecSourceOptions,
   isShieldSwapZecSelectionId,
@@ -44,12 +44,12 @@ import {
   getRheaSwapErrorMessage,
   getRheaSwapQuoteFailure,
   RheaSwapClientError
-} from '../../../src/services/swap/rhea-swap/client/errors.ts'
-import { getSwapQuoteFailureMessage } from '../../../src/popup/services/swap-quote-error-message.ts'
+} from '../../../src/services/swap/providers/rhea/popup/errors.ts'
+import { getSwapQuoteFailureMessage } from '../../../src/services/swap/providers/rhea/quote-errors.ts'
 import {
   getRheaSwapMinimumAmountMessage,
   getSafeRheaSwapRuntimeErrorMessage
-} from '../../../src/services/swap/rhea-swap/error.ts'
+} from '../../../src/services/clients/crosschain/error.ts'
 import {
   fetchCrossChainToTokens,
   fetchFromTokens,
@@ -63,7 +63,7 @@ import { NYM_BROADCAST_UNAVAILABLE_MESSAGE } from '../../../src/core/nym/failure
 import { NymPrivateFetchError } from '../../../src/core/nym/private-fetch-relay.ts'
 import { classifyError } from '../../../src/lib/errors.ts'
 import { selectSwapFeeEstimate } from '../../../src/lib/swap-fee.ts'
-import { reconcileLedgerSwapApproval } from '../../../src/popup/services/swap-approval-continuation-client.ts'
+import { reconcileLedgerSwapApproval } from '../../../src/services/swap/popup/approval-continuation-client.ts'
 import {
   buildPublicPrivateSendPreviewRequest,
   createPublicPrivateSendPreviewKey,
@@ -504,10 +504,10 @@ it('uses the Intents protocol ID when quoting native Shield ZEC to Base USDC', (
   ]
   const protocolTokens = [{ assetId: protocolAssetId, blockchain: 'base', decimals: 6 }]
   assert.deepEqual(
-    resolveNativeZecIntentsDestination(token, null, 'mainnet', managed, protocolTokens),
+    resolveNativeZecNearIntentsDestination(token, null, 'mainnet', managed, protocolTokens),
     { chainId: 'eip155:8453', assetId, protocolAssetId }
   )
-  assert.equal(resolveNativeZecIntentsDestination(token, null, 'mainnet', [], protocolTokens), null)
+  assert.equal(resolveNativeZecNearIntentsDestination(token, null, 'mainnet', [], protocolTokens), null)
 })
 
 function source(balance = '1000000') {

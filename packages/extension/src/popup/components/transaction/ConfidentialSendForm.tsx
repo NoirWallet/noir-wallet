@@ -50,14 +50,14 @@ import {
 import { ShieldHardwareTabNotice } from '@/popup/components/transaction/ShieldHardwareTabNotice'
 import { needsShieldHardwareTab } from '@/services/shield/popup/hardware-tab'
 import { buildShieldActionPath } from '@/services/shield/popup/action-selection'
-import { getSwapQuoteNotice } from '@/popup/services/swap-quote-error-message'
+import { getSwapQuoteNotice } from '@/services/swap/providers/rhea/quote-errors'
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/popup/components/ui/dialog'
 import {
   confidentialFundingClient,
   type PrepareConfidentialFundingRequest
 } from '@/services/shield/popup/confidential-funding-client'
-import { resolveManagedIntentsCatalog } from '@/popup/services/intents-asset-manager-client'
-import { swapTokenCatalogClient } from '@/popup/services/swap-token-catalog-client'
+import { resolveManagedNearIntentsCatalog } from '@/services/clients/near-intents/asset-manager-client'
+import { swapTokenCatalogClient } from '@/services/swap/popup/token-catalog-client'
 import {
   buildExternalShieldWithdrawRequest,
   canOpenShieldActivity,
@@ -79,7 +79,10 @@ import {
   resolvePrivateBalanceTransferAmount
 } from '@/popup/services/private-balance-transfer'
 import { estimateConfidentialSendTime } from '@/popup/services/send-time-estimate'
-import { confidentialQuoteTerms, quoteReviewPrimaryAction } from '@/popup/services/quote-review'
+import {
+  confidentialQuoteTerms,
+  quoteReviewPrimaryAction
+} from '@/services/swap/popup/quote-review'
 
 function withdrawChainIconAlias(chain: ShieldFundingAsset['chain']['chain']): string {
   return chain.family === 'evm'
@@ -168,7 +171,7 @@ export function ConfidentialSendForm({
   const mounted = useRef(false)
   const [catalogTokens, setCatalogTokens] = useState(swapTokenCatalogClient.getCachedTokens)
   const [managedAssets, setManagedAssets] = useState<readonly IntentsManagedAsset[]>(() =>
-    resolveManagedIntentsCatalog(swapTokenCatalogClient.getCachedTokens())
+    resolveManagedNearIntentsCatalog(swapTokenCatalogClient.getCachedTokens())
   )
   const [catalogSettled, setCatalogSettled] = useState(false)
   const [routeSelection, setRouteSelection] = useState({
@@ -301,7 +304,7 @@ export function ConfidentialSendForm({
         if (!current) return
         if (cached.length > 0 && catalogTokens.length === 0) {
           setCatalogTokens(cached)
-          setManagedAssets(resolveManagedIntentsCatalog(cached))
+          setManagedAssets(resolveManagedNearIntentsCatalog(cached))
         }
         if (
           !sourceSelectorActive &&
@@ -312,7 +315,7 @@ export function ConfidentialSendForm({
         const refreshed = await swapTokenCatalogClient.refresh()
         if (current && refreshed.length) {
           setCatalogTokens(refreshed)
-          setManagedAssets(resolveManagedIntentsCatalog(refreshed))
+          setManagedAssets(resolveManagedNearIntentsCatalog(refreshed))
         }
       } catch {
         // Cached portfolio remains visible while the token catalog is unavailable.

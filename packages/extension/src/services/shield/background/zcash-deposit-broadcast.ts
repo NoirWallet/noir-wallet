@@ -11,11 +11,8 @@ import { loadTransactions } from '@/lib/indexed-db'
 import { logger } from '@/lib/logger'
 import { buildAccountKey } from '@/store/account-data-store'
 import { rehydrateWalletStore, useWalletStore } from '@/store/wallet-store'
-import { backgroundZcashWalletRuntime } from '@/background/zcash-wallet-runtime'
-import { syncScheduler } from '@/background/sync-scheduler'
-import { transactionRecorder } from '@/background/transaction-recorder'
-import { catchUpAfterOnChainTx } from '@/background/tx-sync'
-import { computeExpiryHeight, zcashTxMonitor } from '@/background/zcash-tx-monitor'
+import { computeExpiryHeight } from '@/core/zcash/expiry-height'
+import type { WalletRuntimePorts } from '@/ports/runtime/wallet-runtime'
 import { TimeoutError, withTimeout } from '@/lib/async-utils'
 
 export async function broadcastShieldZcashDeposit(input: {
@@ -24,11 +21,12 @@ export async function broadcastShieldZcashDeposit(input: {
   readonly depositAddress: string
   readonly amountRaw: string
   readonly refundAddress: string
+  readonly wallet: WalletRuntimePorts
 }): Promise<{ txHash: string }> {
   await rehydrateWalletStore()
   const walletState = useWalletStore.getState()
   if (
-    walletState.currentNetwork !== backgroundZcashWalletRuntime.getNetwork() ||
+    walletState.currentNetwork !== input.wallet.zcash.getNetwork() ||
     walletState.currentWalletId !== input.walletId ||
     walletState.currentAccountId !== input.accountId
   ) {
@@ -76,17 +74,14 @@ export async function broadcastShieldZcashDeposit(input: {
   let transactionId: string | undefined
   let broadcastHash: string | undefined
   try {
-    syncScheduler.pauseForTx()
+    input.wallet.sync.pauseForTx()
     txPaused = true
-    const syncIdle = await syncScheduler.waitForWalletSyncIdle(
+    const syncIdle = await input.wallet.sync.waitForWalletSyncIdle(
       input.walletId,
       WALLET_CONFIG.SYNC.MAX_BLOCKING_WAIT_MS
     )
     if (!syncIdle) throw new Error('Wallet is syncing. Please try again after sync completes.')
-    const walletCore = await backgroundZcashWalletRuntime.getWalletCore(
-      input.walletId,
-      input.accountId
-    )
+    const walletCore = await input.wallet.zcash.getWalletCore(input.walletId, input.accountId)
     await prepareTransparentSpend(walletCore, amount, account.derivationIndex)
     const feeQuote = await walletCore.getFeeQuote()
     const marginalFeeZats = marginalFeeForTier('standard', feeQuote.standardMarginalFeeZats)
@@ -100,7 +95,7 @@ export async function broadcastShieldZcashDeposit(input: {
       feeQuote.id
     )
     const fee = formatBaseUnitDecimalAmount(feeEstimate.feeZats, ZEC_DECIMALS)
-    const tx = await transactionRecorder.addTransaction({
+    const tx = await input.wallet.transactions.addTransaction({
       accountKey,
       transaction: {
         txHash: '',
@@ -144,13 +139,13 @@ export async function broadcastShieldZcashDeposit(input: {
     const expiryHeight = await computeExpiryHeight(() =>
       withTimeout(walletCore.getLatestBlock(), 3_000, 'Transaction expiry height')
     ).catch(() => undefined)
-    await transactionRecorder
+    await input.wallet.transactions
       .updateTransaction(accountKey, tx.id, {
         txHash: broadcastHash,
         ...(expiryHeight !== undefined ? { expiryHeight } : {})
       })
       .catch(() => undefined)
-    await zcashTxMonitor
+    await input.wallet.zcashMonitor
       .addTransaction({
         txHash: broadcastHash,
         accountKey,
@@ -162,21 +157,21 @@ export async function broadcastShieldZcashDeposit(input: {
         ...(expiryHeight !== undefined ? { expiryHeight } : {})
       })
       .catch(() => undefined)
-    void catchUpAfterOnChainTx(input.walletId, input.accountId).catch(error => {
+    void input.wallet.catchUpAfterOnChainTx(input.walletId, input.accountId).catch(error => {
       logger.warn('Shield ZEC deposit catch-up failed', input.walletId, input.accountId)
       console.error('[ShieldZcashDeposit] catchUpAfterOnChainTx failed:', error)
-      backgroundZcashWalletRuntime.requestSync()
+      input.wallet.zcash.requestSync()
     })
     return { txHash: broadcastHash }
   } catch (error) {
     if (broadcastHash) return { txHash: broadcastHash }
     if (transactionId && !(error instanceof TimeoutError)) {
-      await transactionRecorder
+      await input.wallet.transactions
         .updateTransaction(accountKey, transactionId, { status: 'failed', notified: true })
         .catch(() => undefined)
     }
     throw error instanceof Error ? error : new Error('ZEC deposit payment failed')
   } finally {
-    if (txPaused) syncScheduler.resumeAfterTx()
+    if (txPaused) input.wallet.sync.resumeAfterTx()
   }
 }

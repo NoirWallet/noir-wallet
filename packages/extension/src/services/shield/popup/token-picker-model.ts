@@ -15,9 +15,9 @@ import { ZEC_ZCASH_ASSET } from '@/services/clients/near-intents/assets'
 import type { NearIntentsToken } from '@/services/clients/near-intents/types'
 import type { TokenPickerAsset } from '@/popup/components/tokens/token-picker/token-picker-list'
 import { canAuthorizeNearConfidentialShield } from './login'
-import type { AccountNetworksView } from '@/popup/services/account-networks-client'
+import type { AccountNetworksView } from '@/core/accounts/account-networks-view'
 import { listBalanceTransferAssetPickerRows } from '@/popup/services/balance-transfer-asset-picker'
-import { resolveManagedIntentsCatalog } from '@/popup/services/intents-asset-manager-client'
+import { resolveManagedNearIntentsCatalog } from '@/services/clients/near-intents/asset-manager-client'
 import {
   getNearMoveChainIds,
   getPrivateTransferChainIds,
@@ -267,7 +267,7 @@ function fundingLists(
   snapshot: ShieldPickerSnapshot,
   field: 'availableRaw' | 'spendableRaw' = 'availableRaw'
 ) {
-  const managed = resolveManagedIntentsCatalog(snapshot.catalog)
+  const managed = resolveManagedNearIntentsCatalog(snapshot.catalog)
   const balances = shieldPortfolioBalances(snapshot.portfolio, field)
   const options = listShieldFundingAssets(
     snapshot.portfolio,
@@ -563,7 +563,7 @@ function transferRows(
   const portfolio = snapshot.portfolio
   const account = snapshot.account
   const network = snapshot.network
-  const managed = resolveManagedIntentsCatalog(snapshot.catalog)
+  const managed = resolveManagedNearIntentsCatalog(snapshot.catalog)
   const shieldBalances = shieldPortfolioBalances(portfolio)
   const shieldChainIds = getShieldTransferChainIds(account, network === 'mainnet')
   const privateChainIds = getPrivateTransferChainIds(account, network === 'mainnet')

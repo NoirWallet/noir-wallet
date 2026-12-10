@@ -9,7 +9,7 @@ import { useAssetPrices } from '@/popup/hooks/useAssetPrices'
 import { useActiveAccountNetworks } from '@/popup/hooks/useActiveAccountNetworks'
 import { usePortfolioSnapshot } from '@/popup/hooks/usePortfolioSnapshot'
 import { useTokenSelectorReady } from '@/popup/hooks/useTokenSelectorWindow'
-import { swapTokenCatalogClient } from '@/popup/services/swap-token-catalog-client'
+import { swapTokenCatalogClient } from '@/services/swap/popup/token-catalog-client'
 import {
   canReceiveNearShield,
   listShieldReceiveTokens,

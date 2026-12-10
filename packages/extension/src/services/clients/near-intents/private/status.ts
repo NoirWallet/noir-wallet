@@ -1,13 +1,13 @@
 import { isAddress } from 'viem'
-import { readRheaDestinationHash } from '@/services/swap/rhea-swap/order-status'
-import { parseOneClickDepositMemo } from '../order'
+import { readRheaDestinationHash } from '@/services/clients/crosschain/order-status'
+import { parseNearIntentsDepositMemo } from '../order'
 import { isRecord, optionalRaw, optionalString, requestJson, requiredString } from './api'
 import type { ConfidentialFundingContext, ConfidentialStatus } from './types'
 
 export function optionalDepositMemo(record: Record<string, unknown>): string | undefined {
   const value = record.depositMemo ?? record.memo
   if (value === undefined || value === null) return undefined
-  const memo = parseOneClickDepositMemo(value, 'Confidential deposit memo')
+  const memo = parseNearIntentsDepositMemo(value, 'Confidential deposit memo')
   if (
     record.depositMemo !== undefined &&
     record.memo !== undefined &&
@@ -59,7 +59,7 @@ export async function getStatus(
   })
 }
 
-export function parseConfidentialOneClickStatus(
+export function parseConfidentialNearIntentsStatus(
   value: unknown,
   depositAddress: string,
   depositMemo?: string

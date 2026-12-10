@@ -1,4 +1,4 @@
-import type { OneClickOrder, OneClickViewer } from './types'
+import type { NearIntentsOrder, NearIntentsViewer } from './types'
 import {
   FetchHttpError,
   fetchArrayBufferWithTimeout,
@@ -67,7 +67,7 @@ export function postQuote<Result>(
 
 export function challengeStatus(
   endpoint: string,
-  viewer: OneClickViewer,
+  viewer: NearIntentsViewer,
   request: StatusRequester = fetchJsonWithTimeout
 ): Promise<unknown> {
   return requestStatus(
@@ -96,7 +96,7 @@ export function verifyStatus(
 export function queryOwnerStatus(
   endpoint: string,
   token: string,
-  order: OneClickOrder,
+  order: NearIntentsOrder,
   signal?: AbortSignal,
   request: StatusRequester = fetchJsonWithTimeout
 ): Promise<unknown> {

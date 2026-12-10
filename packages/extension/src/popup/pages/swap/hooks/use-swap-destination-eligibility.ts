@@ -8,21 +8,21 @@ import {
   isConfidentialSwapDestinationSupported,
   isIncognitoSwapDestinationChain,
   swapTokenBalanceKey
-} from '@/popup/services/swap-page-model'
+} from '@/services/swap/popup/page-model'
 import { isZecToken } from '../utils/helper'
 import { useRestoreSwapPair } from '@/popup/hooks/useRestoreSwapPair'
 import { safeBig } from '@/lib/big'
 import {
   isSameSwapTokenRouteIdentity,
   isSwapAssetOnEnabledChain
-} from '@/popup/services/swap-catalog-loading'
+} from '@/services/swap/popup/catalog-loading'
 import { parseDisplayUnitAmount } from '@/lib/number-format'
 import { isCrossChainSendDestination } from '@/popup/services/cross-chain-send-assets'
 import {
   resolveSwapTokenSelection,
   shouldWaitForSwapDestination
-} from '@/popup/services/swap-token-selection'
-import type { RheaSwapToken } from '@/services/swap/rhea-swap'
+} from '@/services/swap/popup/token-selection'
+import type { RheaSwapToken } from '@/services/swap/providers/rhea'
 
 export function useSwapDestinationEligibility(__input: SwapSessionBindings) {
   const {

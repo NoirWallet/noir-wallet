@@ -2,21 +2,21 @@ import { resolveIntentsWalletAsset } from '../../../src/services/clients/near-in
 import { test } from 'node:test'
 import { expect } from '@playwright/test'
 
-import { RheaSwapNearCoordinator } from '../../../src/services/swap/rhea-swap/near.ts'
+import { RheaSwapNearCoordinator } from '../../../src/services/swap/providers/rhea/background/near.ts'
 import { normalizeNearConfidentialQuote } from '../../../src/services/clients/near-intents/confidential-quote.ts'
 import {
   createInitialProductChainRegistry,
   getZcashChainId
 } from '../../../src/core/chains/registry/index.ts'
-import { assertPrivateQuoteRoute } from '../../../src/services/swap/rhea-swap/model.ts'
+import { assertPrivateQuoteRoute } from '../../../src/services/swap/providers/rhea/model.ts'
 import {
   assertNearPrivateQuoteRoute,
   NEAR_INCOGNITO_UNFUNDED_ERROR
-} from '../../../src/services/swap/rhea-swap/near-private-route.ts'
+} from '../../../src/services/swap/providers/rhea/near-private-route.ts'
 import {
   nearDirectNativeHoldYocto,
   prependRheaSwapNearWrap
-} from '../../../src/services/swap/rhea-swap/near-wrap.ts'
+} from '../../../src/services/swap/providers/rhea/near-wrap.ts'
 import { nearPeaRequestJson } from '../../../src/infrastructure/keyring/multichain/raw-wallet-engine.ts'
 import {
   nearPrivateSwapExecutionAvailable,
@@ -24,8 +24,8 @@ import {
   readNearSendSpendableRaw,
   readNearSwapBalanceRaw,
   selectNearQuoteAssetExecution
-} from '../../../src/popup/services/near-quote-asset-execution.ts'
-import { selectWalletOwnedQuoteAssetExecution } from '../../../src/popup/services/quote-deposit-transfer-client.ts'
+} from '../../../src/services/swap/popup/near-quote-asset-execution.ts'
+import { selectWalletOwnedQuoteAssetExecution } from '../../../src/services/swap/popup/quote-deposit-transfer-client.ts'
 import {
   isConfidentialSwapDestinationSupported,
   isSamePublicPrivateSendDestination,
@@ -33,7 +33,7 @@ import {
   isIncognitoSwapDestinationToken,
   isPrivateSwapDestinationSupported,
   isSelectableNearIncognitoSource
-} from '../../../src/popup/services/swap-page-model.ts'
+} from '../../../src/services/swap/popup/page-model.ts'
 import { listShieldFundingAssets } from '../../../src/services/shield/popup/transfer.ts'
 
 const MAIN = 'alice.near'

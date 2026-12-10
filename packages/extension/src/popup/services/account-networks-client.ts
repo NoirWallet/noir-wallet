@@ -1,4 +1,4 @@
-import { parseAccountId, type AccountId } from '@/core/accounts/domain'
+import { parseAccountId } from '@/core/accounts/domain'
 import { parseSupportedBitcoinAddress } from '@/core/chains/bitcoin'
 import { parseNearAccountId } from '@/core/chains/near'
 import { parseSolanaPublicKey } from '@/core/chains/solana'
@@ -8,58 +8,22 @@ import {
   type AddressGatedChainRegistry,
   type ChainDefinition
 } from '@/core/chains/registry'
-import { parseKeyDomainId, type KeyDomainId } from '@/core/keyring/domain'
-import {
-  parseHardwareCredentialMetadata,
-  type HardwareCredentialMetadata
-} from '@/core/keyring/domain'
+import { parseKeyDomainId } from '@/core/keyring/domain'
+import { parseHardwareCredentialMetadata } from '@/core/keyring/domain'
 import { DEFAULT_NETWORK } from '@/lib/runtime-network'
 import { getZcashAccountIndexFromPath } from '@/lib/zcash-derivation'
 import { resolveEvmNetworkCatalog } from '@/core/chains/evm-runtime-config'
 import { getActiveChainEndpointSettings } from '@/core/chains/chain-endpoint-settings'
 import { parseStorageV2GenerationId } from '@/infrastructure/persistence/schema'
-import type { StorageV2GenerationId } from '@/ports/repositories'
 import { getOwnExtensionSenderContext } from '@/lib/runtime-message-security'
+import type {
+  AccountNetworkAddressView,
+  AccountNetworkView,
+  AccountNetworksCatalogView,
+  AccountNetworksView
+} from '@/core/accounts/account-networks-view'
 
 const ADDRESS_PRIVACY = new Set(['transparent', 'shielded', 'mixed'])
-
-export interface AccountNetworkAddressView {
-  readonly value: string
-  readonly scheme: string
-  readonly privacy: 'transparent' | 'shielded' | 'mixed'
-  readonly preferredForReceive: boolean
-}
-
-export interface AccountNetworkView {
-  readonly chain: ChainDefinition
-  readonly addresses: readonly AccountNetworkAddressView[]
-  readonly accountDerivationPath?: string
-  readonly privateExecutionAddress?: string
-}
-
-export interface AccountNetworksView {
-  readonly walletId: KeyDomainId
-  readonly walletDisplayName: string
-  readonly walletCreatedAt?: number
-  readonly walletSource:
-    | Readonly<{ readonly kind: 'software' }>
-    | Readonly<{
-        readonly kind: 'private-key'
-        readonly chainFamily: 'eip155' | 'bip122' | 'solana' | 'near'
-        readonly bitcoinNetwork?: 'mainnet' | 'testnet'
-      }>
-    | Readonly<{ readonly kind: 'hardware'; readonly hardware: HardwareCredentialMetadata }>
-  readonly accountId: AccountId
-  readonly accountDisplayName: string
-  readonly accountIndex: number
-  readonly active: boolean
-  readonly networks: readonly AccountNetworkView[]
-}
-
-export interface AccountNetworksCatalogView {
-  readonly generationId: StorageV2GenerationId
-  readonly accounts: readonly AccountNetworksView[]
-}
 
 export type AccountNetworksRuntimeMessenger = (
   message: Readonly<Record<string, unknown>>

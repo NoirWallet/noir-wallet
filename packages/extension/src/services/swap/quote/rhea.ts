@@ -1,6 +1,6 @@
-import type { RheaSwapQuoteView } from '@/services/swap/rhea-swap/model'
+import type { RheaSwapQuoteView } from '@/services/swap/providers/rhea/model'
+import { SWAP_PROVIDERS } from '@/services/swap/registry'
 import type { RheaSwapQuote, SwapQuoteProvider, SwapQuoteRequest } from '@/services/swap/types'
-import { isRheaZecSwapSupported } from './zec'
 
 export function toRheaSwapQuote(view: RheaSwapQuoteView, amountIn: string): RheaSwapQuote {
   return Object.freeze({
@@ -28,7 +28,7 @@ export function createRheaSwapQuoteProvider(deps: {
 }): SwapQuoteProvider {
   return {
     id: 'rhea',
-    supports: request => isRheaZecSwapSupported(request) && deps.available(request),
+    supports: request => SWAP_PROVIDERS.rhea.supports(request) && deps.available(request),
     quote: async (request, signal) =>
       toRheaSwapQuote(await deps.quote(request, signal), request.amountIn),
     release: async quote => {

@@ -26,13 +26,13 @@ import {
 } from '@/infrastructure/persistence/repositories'
 import { credentialSession } from './credential-session'
 import { EVM_TRANSACTION_MONITOR_ALARM } from './evm-transaction-monitor'
-import { NEAR_INTENTS_TRANSACTION_MONITOR_ALARM } from './near-intents-transaction-monitor'
+import { NEAR_INTENTS_TRANSACTION_MONITOR_ALARM } from '@/services/swap/background/near-intents'
 import {
   BackgroundEvmTransferController,
   type BackgroundEvmTransferControllerOptions
 } from './evm-transfer-controller'
 import { BackgroundEvmTransferRouter } from './evm-transfer-router'
-import { recordRheaSwapGraphBroadcast } from '@/services/swap/rhea-swap/factory'
+import { recordRheaSwapGraphBroadcast } from '@/services/swap/background/rhea'
 import { reportBackgroundSendBroadcast } from './analytics/send-broadcast'
 import { readEvmTokenAllowance } from '@/infrastructure/chains/evm/evm-token-allowance'
 import { createBackgroundEvmTransferAssetRegistry } from './evm-transfer-assets'

@@ -1,7 +1,7 @@
 import './install-build-defines.ts'
 import { test } from 'node:test'
 import { expect } from '@playwright/test'
-import { createShieldService } from '../../../src/services/shield/service.ts'
+import { createShieldService } from '../../../src/services/shield/background/shield-service.ts'
 import { createZcashShieldAdapter } from '../../../src/services/shield/providers/zcash-shield/adapter.ts'
 import type { ShieldIntent } from '../../../src/services/shield/types/index.ts'
 

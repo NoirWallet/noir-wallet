@@ -1,9 +1,7 @@
+import type { AccountNetworkView } from '@/core/accounts/account-networks-view'
 import { resolveChainIconAlias } from '@/lib/chain-icon'
 import { resolveEvmChainIconAlias } from '@/config/icons'
-import type {
-  AccountNetworkAddressView,
-  AccountNetworkView
-} from '@/popup/services/account-networks-client'
+import type { AccountNetworkAddressView } from '@/core/accounts/account-networks-view'
 
 export function accountNetworkLabel(network: AccountNetworkView): string {
   if (network.chain.family === 'zcash') return 'Zcash'

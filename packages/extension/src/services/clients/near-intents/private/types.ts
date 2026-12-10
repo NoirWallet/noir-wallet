@@ -7,7 +7,7 @@ import type {
   ConfidentialFundingNetworkConfig,
   IntentsAppFee,
   NoirIntentsReferral,
-  OneClickViewer
+  NearIntentsViewer
 } from '../types'
 
 export type {
@@ -55,12 +55,12 @@ export type ConfidentialQuoteInput = {
   | {
       readonly dry: false
       readonly refundType: 'CONFIDENTIAL_INTENTS'
-      readonly viewer?: OneClickViewer | null
+      readonly viewer?: NearIntentsViewer | null
     }
   | {
       readonly dry: false
       readonly refundType: 'ORIGIN_CHAIN'
-      readonly viewer: OneClickViewer | null
+      readonly viewer: NearIntentsViewer | null
     }
 )
 

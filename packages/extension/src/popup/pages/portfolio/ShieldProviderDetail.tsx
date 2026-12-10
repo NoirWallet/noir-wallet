@@ -14,7 +14,7 @@ import { useNavigate } from '@/popup/provider/Router'
 import { WalletActionIcon } from '@/popup/components/portfolio/WalletActionIcon'
 import { WalletActionButton } from '@/popup/components/portfolio/WalletActionButton'
 import { useSwapTokenCatalog } from '@/popup/hooks/useSwapTokenCatalog'
-import { resolveManagedIntentsCatalog } from '@/popup/services/intents-asset-manager-client'
+import { resolveManagedNearIntentsCatalog } from '@/services/clients/near-intents/asset-manager-client'
 import {
   isIronwoodActiveAtHeight,
   nearConfidentialVaultSupport
@@ -115,7 +115,7 @@ function ShieldProviderContent() {
 
   const near = useMemo(() => summarizeNearConfidentialHoldings(model, prices), [model, prices])
   const managedAssets = useMemo(
-    () => resolveManagedIntentsCatalog(directoryTokens ?? []),
+    () => resolveManagedNearIntentsCatalog(directoryTokens ?? []),
     [directoryTokens]
   )
   const nearMessageKey = useNearMessageKeyFacts(activeAccount)

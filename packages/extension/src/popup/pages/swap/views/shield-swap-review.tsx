@@ -12,7 +12,7 @@ import { ZcashFundingBadge } from '@/popup/components/zcash/ZcashFundingBadge'
 import { classifyError } from '@/lib/errors'
 import { formatShieldSymbol, formatSymbol } from '@/lib/format'
 import { formatBaseUnitAmount, formatBaseUnitDecimalAmount } from '@/lib/number-format'
-import { quoteReviewPrimaryAction } from '@/popup/services/quote-review'
+import { quoteReviewPrimaryAction } from '@/services/swap/popup/quote-review'
 import { formatShieldQuoteTime } from '@/services/shield/popup/transfer'
 import {
   formatShieldSwapPreviewRate,

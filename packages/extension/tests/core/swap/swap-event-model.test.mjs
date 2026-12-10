@@ -4,7 +4,7 @@ import {
   projectSwapCollector,
   resolveSwapAnalyticsAction,
   resolveSwapAnalyticsContext
-} from '../../../src/popup/services/swap-event-model.ts'
+} from '../../../src/services/swap/popup/event-model.ts'
 
 const ordinary = {
   privateTransferRequested: false,

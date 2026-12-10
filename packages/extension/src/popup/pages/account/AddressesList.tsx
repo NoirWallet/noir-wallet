@@ -1,3 +1,7 @@
+import type {
+  AccountNetworkAddressView,
+  AccountNetworkView
+} from '@/core/accounts/account-networks-view'
 import { useEffect, useMemo, useState } from 'react'
 import { useLocation, useSearchParams } from 'react-router-dom'
 import { Icon } from '@iconify/react'
@@ -28,11 +32,7 @@ import { Dialog, DialogContent, DialogDescription, DialogTitle } from '../../com
 import { SearchInput } from '../../components/ui/input'
 import { Tooltip } from '../../components/ui/tooltip'
 import type { AddressType } from '@/types/wallet'
-import {
-  accountNetworksClient,
-  type AccountNetworkAddressView,
-  type AccountNetworkView
-} from '../../services/account-networks-client'
+import { accountNetworksClient } from '../../services/account-networks-client'
 import { cn } from '@/lib/utils'
 import { formatSortAddress, getAccountDisplayName } from '@/lib/format'
 import { DEFAULT_NETWORK } from '@/lib/runtime-network'

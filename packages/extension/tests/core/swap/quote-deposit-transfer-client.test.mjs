@@ -10,13 +10,13 @@ import {
   resolveWalletSwapSourceToken,
   resolveRheaSwapDestinationIdentity,
   selectWalletOwnedQuoteAssetExecution
-} from '../../../src/popup/services/quote-deposit-transfer-client.ts'
+} from '../../../src/services/swap/popup/quote-deposit-transfer-client.ts'
 import { parseAssetId } from '../../../src/core/chains/registry/asset-id.ts'
 import {
   nearDirectCatalogToken,
   nearDirectQuoteAsset
 } from '../../../src/core/chains/near/near-incognito-move.ts'
-import { mergeTokenCatalogs } from '../../../src/popup/services/swap-catalog-loading.ts'
+import { mergeTokenCatalogs } from '../../../src/services/swap/popup/catalog-loading.ts'
 import {
   buildPublicPrivateSendPreviewRequest,
   createPublicPrivateSendPreviewKey,
@@ -29,7 +29,7 @@ import {
   resolveConfidentialFundingDestinationToken,
   resolveLockedWalletSwapSourceToken,
   resolveSwapReviewAction
-} from '../../../src/popup/services/swap-page-model.ts'
+} from '../../../src/services/swap/popup/page-model.ts'
 
 const EVM_CHAIN_ID = 'eip155:1'
 const BITCOIN_CHAIN_ID = 'bip122:000000000019d6689c085ae165831e93'

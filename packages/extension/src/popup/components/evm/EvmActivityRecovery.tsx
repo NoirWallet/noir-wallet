@@ -3,7 +3,7 @@ import { Icon } from '@iconify/react'
 import type { ActivityItem, ActivityScope } from '@/core/activity'
 import { formatBaseUnitAmount } from '@/lib/number-format'
 import { useEvmActivityRecovery } from '@/popup/hooks/useEvmActivityRecovery'
-import type { AccountNetworkView } from '@/popup/services/account-networks-client'
+import type { AccountNetworkView } from '@/core/accounts/account-networks-view'
 import { isSelectableChainFamily } from '@/popup/services/chain-selection-availability'
 import {
   getEvmActivityRecoveryNetworks,

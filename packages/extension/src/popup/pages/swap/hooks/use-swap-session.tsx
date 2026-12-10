@@ -8,9 +8,11 @@ import {
 import type { SwapApprovalProgress } from '@/popup/services/transaction-progress'
 import { type TransactionGraph } from '@/core/transactions/domain'
 import { createDebugRequestId } from '@/lib/logger'
-import type { QuoteDepositExecutionMode } from '@/popup/services/quote-deposit-transfer-client'
-import type { CombinedEvmSwapProgress } from '@/background/combined-evm-swap'
-import type { SwapApprovalContinuation } from '@/background/swap-approval-continuation'
+import type { QuoteDepositExecutionMode } from '@/services/swap/popup/quote-deposit-transfer-client'
+import type {
+  CombinedEvmSwapProgress,
+  SwapApprovalContinuation
+} from '@/services/swap/types/continuation'
 import type { PrivateBalanceTransferReview } from '@/popup/services/private-balance-transfer-review'
 import type { SwapSessionBindings } from '../types'
 import { omitSwapPageData, publishSwapPageFields, readSwapPageState } from '../swap-page-store'

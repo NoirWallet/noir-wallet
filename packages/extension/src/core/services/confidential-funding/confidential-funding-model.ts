@@ -1,5 +1,5 @@
 import type { Network } from '@/types'
-import type { OneClickOrder } from '@/services/clients/near-intents/types'
+import type { NearIntentsOrder } from '@/services/clients/near-intents/types'
 import { confidentialPrivateTokenId } from './confidential-funding-portfolio'
 
 export const CONFIDENTIAL_WITHDRAW_MIN_COUNT = 2
@@ -51,7 +51,7 @@ export type ConfidentialSignedPayload =
 
 export interface ConfidentialQuote {
   readonly correlationId: string
-  readonly oneClickOrder?: OneClickOrder
+  readonly oneClickOrder?: NearIntentsOrder
   readonly quoteRequest: Readonly<Record<string, unknown>>
   readonly quote: Readonly<{
     amountIn: string
@@ -101,7 +101,7 @@ export interface ConfidentialWithdrawRow {
   readonly amountRaw: string
   readonly settledOutputRaw?: string
   readonly depositAddress: string
-  readonly oneClickOrder?: OneClickOrder
+  readonly oneClickOrder?: NearIntentsOrder
   readonly destinationAddress: string
   readonly destinationChain: string
   readonly token: string

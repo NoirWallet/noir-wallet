@@ -2,34 +2,34 @@ import { test } from 'node:test'
 import { expect } from '@playwright/test'
 import { decodeFunctionData, erc20Abi } from 'viem'
 import { ConfidentialFundingApi } from '../../../src/services/clients/near-intents/private/client.ts'
-import { parseNearDAppTransactionBatch } from '../../../src/background/near-dapp-codecs.ts'
-import { PublicConfidentialTransfer } from '../../../src/background/public-confidential-transfer.ts'
-import { RheaSwapCatalogClient } from '../../../src/services/swap/rhea-swap/catalog-client.ts'
+import { parseNearDAppTransactionBatch } from '../../../src/core/chains/near/dapp-codecs.ts'
+import { PublicConfidentialTransfer } from '../../../src/services/swap/providers/rhea/background/public-confidential-transfer.ts'
+import { RheaSwapCatalogClient } from '../../../src/services/swap/providers/rhea/background/catalog-client.ts'
 import {
   createSwapBuildRequest,
   normalizeBuild,
   normalizeQuote,
   serializeQuoteRequest
-} from '../../../src/services/swap/rhea-swap/protocol.ts'
+} from '../../../src/services/clients/near-intents/private/viewer.ts'
 import { getZcashChainId } from '../../../src/core/chains/registry/index.ts'
 import { parseTrustedExtensionRuntimeMessage } from '../../../src/lib/runtime-message-security.ts'
-import { readRheaDestinationHash } from '../../../src/services/swap/rhea-swap/order-status.ts'
+import { readRheaDestinationHash } from '../../../src/services/clients/crosschain/order-status.ts'
 import {
   parseRheaSwapCatalogResult,
   parseRheaSwapReviewView
-} from '../../../src/services/swap/rhea-swap/runtime.ts'
-import { withNearNativeCatalogToken } from '../../../src/services/swap/rhea-swap/near-wrap.ts'
+} from '../../../src/services/swap/providers/rhea/runtime.ts'
+import { withNearNativeCatalogToken } from '../../../src/services/swap/providers/rhea/near-wrap.ts'
 import {
   MemoryRheaSwapQuoteSessionStore,
   RheaSwapService
-} from '../../../src/services/swap/rhea-swap/service.ts'
+} from '../../../src/services/swap/providers/rhea/background/service.ts'
 import {
   RHEA_SWAP_CHAIN_CATALOG,
   assertPrivateQuoteRoute,
   parseRheaSwapQuoteRequest,
   toRheaSwapProtocolRequest,
   toRheaSwapToken
-} from '../../../src/services/swap/rhea-swap/index.ts'
+} from '../../../src/services/swap/providers/rhea/index.ts'
 
 const sourceAsset = Object.freeze({
   chain: 'zcash',
@@ -56,7 +56,7 @@ const quoteRequest = Object.freeze({
   recipient: 'alice.near'
 })
 
-test('uses the 1Click route and refund owner for all basic confidential quotes and builds', async () => {
+test('uses the Near Intents route and refund owner for all basic confidential quotes and builds', async () => {
   const usdcAddress = '0x833589fcd6edb6e08f4c7c32d4f71b54bda02913'
   const depositAddress = '0x4444444444444444444444444444444444444444'
   const usdc = { assetId: `nep141:base-${usdcAddress}.omft.near`, symbol: 'USDC', decimals: 6 }
@@ -304,7 +304,7 @@ test('uses the 1Click route and refund owner for all basic confidential quotes a
   }
 })
 
-test('quotes a NEAR public-private move through 1Click and pays the solver deposit address', async () => {
+test('quotes a NEAR public-private move through Near Intents and pays the solver deposit address', async () => {
   const depositAddress = 'cd'.repeat(32)
   const usdt = {
     assetId: 'nep141:usdt.tether-token.near',

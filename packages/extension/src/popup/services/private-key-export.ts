@@ -1,5 +1,5 @@
 import { detectPrivateKeyImport } from '@/core/keyring/application/private-key-import-detection'
-import type { AccountNetworkView } from './account-networks-client'
+import type { AccountNetworkView } from '@/core/accounts/account-networks-view'
 
 export type PrivateKeyExportFormat = 'hex' | 'wif' | 'base58' | 'near_ed25519' | 'near_ml_dsa_65'
 

@@ -11,7 +11,7 @@ import type { TransactionId } from '@/core/transactions/domain'
 import { launchHardwareSignSurface, type HardwareSignSurface } from './hardware/sign-launcher'
 import { waitForHardwareSignResult, type HardwareSignResult } from './hardware-sign-result'
 import { hardwareConnectRoute, type HardwareConnectVendor } from './hardware-connect-options'
-import { createOneClickOrder, parseOneClickViewer } from '@/services/clients/near-intents/order'
+import { createOneClickOrder, parseNearIntentsViewer } from '@/services/clients/near-intents/order'
 
 export type HardwareSignKind = 'send' | 'shield' | 'unshield' | 'swap'
 
@@ -233,7 +233,7 @@ function parseQuoteBinding(value: unknown): QuoteBinding | undefined {
               : parseString(oneClickOrder.depositMemo, 'hardware 1Click deposit memo', 512),
             oneClickOrder.viewer === undefined
               ? undefined
-              : parseOneClickViewer(oneClickOrder.viewer)
+              : parseNearIntentsViewer(oneClickOrder.viewer)
           )
         }),
     ...(value.originAsset === undefined

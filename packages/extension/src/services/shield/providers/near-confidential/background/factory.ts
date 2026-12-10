@@ -22,7 +22,7 @@ import {
 } from '@/core/chains/registry'
 import { nearConfidentialPortfolioAssetId } from '@/core/chains/near/near-portfolio-assets'
 import type { IntentsAppFee, NearIntentsToken } from '@/services/clients/near-intents/types'
-import { backgroundSwapTokenCatalog } from '@/background/swap-token-catalog'
+import { backgroundSwapTokenCatalog } from '@/services/swap/background/token-catalog'
 import { loadActiveEvmPortfolioContext } from '@/infrastructure/chains/evm'
 import {
   createConfiguredNearRpcClient,
@@ -41,8 +41,22 @@ import {
   IndexedDbStorageV2Repository,
   IndexedDbTransactionRepository
 } from '@/infrastructure/persistence/repositories'
-import { credentialSession } from '@/background/credential-session'
-import { accountContextTransition } from '@/background/account-context-transition'
+import type { AccountContextPorts } from '@/ports/runtime/account-context'
+import type { WalletCredentialSession } from '@/ports/runtime/credential-session'
+import type { LedgerSigningPorts } from '@/ports/runtime/ledger-signing'
+import type { SwapShieldRuntime } from '@/ports/runtime/swap-shield'
+import { bindNearIntentsSigningRuntime } from '@/services/swap/providers/near-intents/background/status/signing'
+
+const unconfiguredCredentials: WalletCredentialSession = {
+  getCredentialBinding: async () => {
+    throw new Error('Wallet credential session is not configured')
+  },
+  hasUnlockSession: async () => false,
+  getUnlockEpoch: async () => null,
+  getProvisioningPassword: async () => {
+    throw new Error('Wallet credential session is not configured')
+  }
+}
 import { ConfidentialFundingApi } from '@/services/clients/near-intents/private/client'
 import {
   CONFIDENTIAL_FUNDING_MONITOR_ALARM,
@@ -60,15 +74,8 @@ import {
   NEAR_NATIVE_WALLET_ASSET_ID,
   WNEAR_NEAR_ASSET
 } from '@/services/clients/near-intents/assets'
-import { loadActiveNearTransferContext } from '@/background/near-transfer'
-import { nearLedgerSigningBridge } from '@/background/ledger-signing-bridge'
 import { ChromeConfidentialFundingStore } from './store'
-import { requestLedgerSignature } from '@/background/ledger-signing-coordinator'
-import {
-  requestKeystoneEvmPersonalSignature,
-  requestKeystoneEvmTransactionSignature
-} from '@/background/keystone-evm-message-signing'
-import { queryOneClickOrderStatus } from '@/background/one-click-status'
+import { queryNearIntentsOrderStatus } from '@/services/swap/background/near-intents'
 
 export function createBackgroundConfidentialFundingApi(
   nearRpcUrl: string,
@@ -85,13 +92,16 @@ type NearShieldDepositSigner = Pick<
   'deriveNearPea' | 'prepare' | 'confirm' | 'cancel'
 >
 
+const runDirectly = <T>(operation: () => Promise<T>) => operation()
+
 export function createNearShieldDepositSigning(
   signer: NearShieldDepositSigner,
-  now: () => number = Date.now
+  now: () => number = Date.now,
+  runActiveOperation: AccountContextPorts['runActiveOperation'] = runDirectly
 ): NearConfidentialDepositSigning {
   return {
     async prepare(input) {
-      return accountContextTransition.runActiveOperation(async () => {
+      return runActiveOperation(async () => {
         if (
           input.kind === 'pea-near-transaction' &&
           input.identity.context.keyDomainSource.kind === 'hardware'
@@ -139,7 +149,7 @@ export function createNearShieldDepositSigning(
       readonly commandId: string
       readonly prepared: PreparedNearConfidentialDeposit
     }) {
-      return accountContextTransition.runActiveOperation(async () => {
+      return runActiveOperation(async () => {
         const signed = await signer.confirm(
           input.identity.context.chainAccount.scope.keyDomainId,
           parseSigningCommandId(input.commandId)
@@ -158,7 +168,7 @@ export function createNearShieldDepositSigning(
       })
     },
     cancel(input) {
-      return accountContextTransition.runActiveOperation(() =>
+      return runActiveOperation(() =>
         signer.cancel(
           input.identity.context.chainAccount.scope.keyDomainId,
           parseSigningCommandId(input.commandId)
@@ -169,16 +179,32 @@ export function createNearShieldDepositSigning(
 }
 
 export function createNearShieldDeposit(
-  storage: Parameters<typeof loadActiveNearTransferContext>[0],
+  storage: Parameters<AccountContextPorts['loadActiveNearTransferContext']>[0],
   rpcUrl: string,
-  signer?: NearShieldDepositSigner
+  signer?: NearShieldDepositSigner,
+  ports?: {
+    readonly loadContext: AccountContextPorts['loadActiveNearTransferContext']
+    readonly credentials?: WalletCredentialSession
+    readonly nearLedger?: LedgerSigningPorts['nearLedger']
+    readonly runActiveOperation?: AccountContextPorts['runActiveOperation']
+  }
 ): NonNullable<ConfidentialFundingCoordinatorOptions['nearDeposit']> {
+  const loadContext = ports?.loadContext
+  if (!signer && (!ports?.credentials || !ports.nearLedger || !loadContext)) {
+    throw new Error('NEAR Shield deposit runtime is not configured')
+  }
+  if (!loadContext && !signer) throw new Error('NEAR Shield deposit runtime is not configured')
+  const resolveNearContext =
+    loadContext ??
+    (async () => {
+      throw new Error('NEAR Shield deposit account loader is not configured')
+    })
   const rpc = createConfiguredNearRpcClient({ chainId: 'near:mainnet', rpcUrl })
   const nearSigner =
     signer ??
     new NearMultichainSigningClient({
-      credentials: credentialSession,
-      ledger: nearLedgerSigningBridge,
+      credentials: ports!.credentials!,
+      ledger: ports!.nearLedger,
       readAccessKey: readNearFullAccessKey((accountId, publicKey, signal) =>
         rpc.getAccessKey(accountId, publicKey, signal)
       )
@@ -186,7 +212,7 @@ export function createNearShieldDeposit(
   const resolveAccount = async (
     identity: ConfidentialSigningIdentity
   ): Promise<NearConfidentialAccount> => {
-    const context = await loadActiveNearTransferContext(storage, 'near:mainnet')
+    const context = await resolveNearContext(storage, 'near:mainnet')
     const source = context?.keyDomainSource
     const importedNearKey =
       source?.kind === 'private-key' && source.chainFamily === 'near' && context?.accountIndex === 0
@@ -236,7 +262,7 @@ export function createNearShieldDeposit(
               }
     }
   }
-  const signing = createNearShieldDepositSigning(nearSigner)
+  const signing = createNearShieldDepositSigning(nearSigner, Date.now, ports?.runActiveOperation)
   return {
     resolveAccount,
     adapter: new NearConfidentialDepositAdapter({ resolve: resolveAccount }, signing, rpc),
@@ -307,9 +333,12 @@ export function createBackgroundConfidentialFundingCoordinator(
       ConfidentialFundingCoordinatorOptions,
       'getNativeZecActiveAccount' | 'broadcastZcashShieldDeposit'
     >
-  >
+  >,
+  runtime?: SwapShieldRuntime
 ): ConfidentialFundingCoordinator | null {
   if (DEFAULT_NETWORK !== 'mainnet') return null
+  if (runtime) bindNearIntentsSigningRuntime(runtime)
+  const credentials = runtime?.credentials ?? unconfiguredCredentials
   const chains = createInitialProductChainRegistry(DEFAULT_NETWORK, customEvmNetworks)
   const existingDefinitions = [
     ...getBundledInitialProductAssetDefinitions(DEFAULT_NETWORK, customEvmNetworks),
@@ -361,11 +390,11 @@ export function createBackgroundConfidentialFundingCoordinator(
     ...nearTokenDefinitions
   ])
   const storage = new IndexedDbStorageV2Repository()
-  const signerClient = new EvmMultichainSigningClient({ credentials: credentialSession })
+  const signerClient = new EvmMultichainSigningClient({ credentials })
   const hardware = new HardwareEvmSigningContextResolver({
     storageRepository: storage,
     credentialRepository: new IndexedDbCredentialRepository(),
-    credentials: credentialSession,
+    credentials,
     network: DEFAULT_NETWORK
   })
   const near = resolveNearRuntimeNetworkConfig(DEFAULT_NETWORK, endpointSettings)
@@ -412,17 +441,17 @@ export function createBackgroundConfidentialFundingCoordinator(
   return new ConfidentialFundingCoordinator({
     network: DEFAULT_NETWORK,
     api: createBackgroundConfidentialFundingApi(near.rpcUrl, __RHEA_SWAP_ACCESS_TOKEN__),
-    queryOneClickOrderStatus,
+    queryNearIntentsOrderStatus,
     store,
     getActiveGenerationId: async () => (await storage.getActivePointer())?.generationId ?? null,
     signer: new ConfidentialFundingSigner(
       signerClient,
       chainId => loadActiveEvmPortfolioContext(storage, chainId),
-      operation => accountContextTransition.runActiveOperation(operation),
+      operation => (runtime?.accounts.runActiveOperation ?? runDirectly)(operation),
       {
         client: new NearMultichainSigningClient({
-          credentials: credentialSession,
-          ledger: nearLedgerSigningBridge,
+          credentials,
+          ledger: runtime?.ledger.nearLedger,
           readAccessKey: readNearFullAccessKey((accountId, publicKey, signal) =>
             nearRpc.getAccessKey(accountId, publicKey, signal)
           )
@@ -430,7 +459,8 @@ export function createBackgroundConfidentialFundingCoordinator(
         rpc: nearRpc,
         chainId: parseChainId(near.chainId).id,
         loadContext: async chainId => {
-          const context = await loadActiveNearTransferContext(storage, chainId)
+          if (!runtime) throw new Error('NEAR Shield account loader is not configured')
+          const context = await runtime.accounts.loadActiveNearTransferContext(storage, chainId)
           const pointer = await storage.getActivePointer()
           if (!context || !pointer) return null
           return Object.freeze({
@@ -446,15 +476,17 @@ export function createBackgroundConfidentialFundingCoordinator(
         ? {
             resolve: chainAccount => hardware.resolve(chainAccount),
             request: (vendor, request, binding, masterFingerprintHex) => {
-              if (vendor === 'ledger') return requestLedgerSignature(request, binding)
+              if (!runtime) throw new Error('Shield signing runtime is not configured')
+              if (vendor === 'ledger')
+                return runtime.ledger.requestLedgerSignature(request, binding)
               if (!masterFingerprintHex) throw new Error('Keystone account fingerprint unavailable')
               if (request.kind === 'personal-sign') {
-                return requestKeystoneEvmPersonalSignature(
+                return runtime.ledger.requestKeystoneEvmPersonalSignature(
                   { ...request, address: request.expectedAddress, masterFingerprintHex },
                   binding
                 )
               }
-              return requestKeystoneEvmTransactionSignature(
+              return runtime.ledger.requestKeystoneEvmTransactionSignature(
                 { ...request, address: request.expectedAddress, masterFingerprintHex },
                 binding
               )
@@ -471,8 +503,19 @@ export function createBackgroundConfidentialFundingCoordinator(
       return cached.length > 0 ? cached : protocolTokens
     },
     ...nativeZecFunding,
+    isUnlocked: () => credentials.hasUnlockSession(),
+    trackActivity: runtime ? (name, options) => runtime.analytics.track(name, options) : undefined,
     assetMappings: Object.freeze([...mappings.values()]),
-    ...(nearShieldEnabled ? { nearDeposit: createNearShieldDeposit(storage, near.rpcUrl) } : {}),
+    ...(nearShieldEnabled && runtime
+      ? {
+          nearDeposit: createNearShieldDeposit(storage, near.rpcUrl, undefined, {
+            loadContext: runtime.accounts.loadActiveNearTransferContext,
+            credentials: runtime.credentials,
+            nearLedger: runtime.ledger.nearLedger,
+            runActiveOperation: runtime.accounts.runActiveOperation
+          })
+        }
+      : {}),
     scheduleMonitoring: async (delayInMinutes = 0.1) => {
       const alarm = await chrome.alarms.get(CONFIDENTIAL_FUNDING_MONITOR_ALARM)
       if (

@@ -1,6 +1,4 @@
-import type { ChainId } from '@/core/chains/domain'
 import { supportsEvmPrivateExecution } from '@/core/chains/evm'
-import type { SigningSummary } from '@/core/keyring/domain'
 import {
   parseTransactionId,
   parseNearIntentsTransactionBinding,
@@ -18,7 +16,6 @@ import {
   type EvmFeeEstimate,
   type EvmNonceRecoveryState,
   type ActiveEvmPortfolioContext,
-  type EvmExternalSigningRequest,
   type PeaEvmExecutionAccount,
   type EvmTransferOrchestrator,
   type EvmTransferApprovalResult,
@@ -26,6 +23,11 @@ import {
   type PreparedEvmTransferApproval,
   parseEvmAccountBinding
 } from '@/infrastructure/chains/evm'
+import type {
+  EvmExternalSigningRequestView,
+  EvmTransferExecutionMode,
+  EvmTransferReview
+} from '@/ports/runtime/evm-transfer'
 import { accountContextTransition } from './account-context-transition'
 import { traceDebugStage } from '@/lib/logger'
 
@@ -51,25 +53,9 @@ export interface BackgroundEvmTransferControllerOptions {
   ) => Promise<RheaSwapTransactionBinding | undefined>
 }
 
-export type EvmTransferExecutionMode = 'main' | 'private'
-
-export interface BackgroundEvmTransferReview {
-  readonly graph: TransactionGraph
-  readonly review: {
-    readonly chainId: ChainId
-    readonly operation: 'transaction'
-    readonly summary: SigningSummary
-    readonly payloadFingerprint: {
-      readonly algorithm: 'sha256'
-      readonly digestHex: string
-    }
-    readonly expiresAt: number
-  }
-}
-
-export interface BackgroundEvmExternalSigningRequest extends EvmExternalSigningRequest {
-  readonly chainId: ChainId
-}
+export type { EvmTransferExecutionMode }
+export type BackgroundEvmTransferReview = EvmTransferReview
+export type BackgroundEvmExternalSigningRequest = EvmExternalSigningRequestView
 
 function toBackgroundReview(value: PreparedEvmTransferApproval): BackgroundEvmTransferReview {
   return Object.freeze({

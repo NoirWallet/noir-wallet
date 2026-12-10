@@ -1,9 +1,9 @@
+import type {
+  AccountNetworksCatalogView,
+  AccountNetworksView
+} from '@/core/accounts/account-networks-view'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import {
-  accountNetworksClient,
-  type AccountNetworksCatalogView,
-  type AccountNetworksView
-} from '../services/account-networks-client'
+import { accountNetworksClient } from '../services/account-networks-client'
 import { rehydrateWalletStore, useWalletStore } from '@/store/wallet-store'
 import { getOwnExtensionSenderContext } from '@/lib/runtime-message-security'
 import { resolveEffectiveAccountNetworks } from '@/popup/lib/effective-active-account'

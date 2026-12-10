@@ -8,7 +8,7 @@ import {
   getSwapQuoteFailureMessage,
   getSwapQuoteNotice,
   SWAP_QUOTE_DISPLAY_ERROR
-} from '@/popup/services/swap-quote-error-message'
+} from '@/services/swap/providers/rhea/quote-errors'
 
 export function shieldActionErrorMessage(
   error: unknown,

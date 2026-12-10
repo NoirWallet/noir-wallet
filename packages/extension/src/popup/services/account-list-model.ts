@@ -1,14 +1,11 @@
+import type { AccountNetworksView, AccountNetworkView } from '@/core/accounts/account-networks-view'
 import type { AccountPortfolioValueSnapshot } from '@/core/wallet/account-portfolio-value'
 import { matchesAccountSearch } from '@/lib/account-search'
 import { safeBig } from '@/lib/big'
 import { formatWalletName, getAccountDisplayName } from '@/lib/format'
 import { buildAccountKey } from '@/store/account-data-store'
 import type { AccountData, WalletItem, ZcashBalance } from '@/types'
-import type {
-  AccountNetworksCatalogView,
-  AccountNetworksView,
-  AccountNetworkView
-} from './account-networks-client'
+import type { AccountNetworksCatalogView } from '@/core/accounts/account-networks-view'
 import { isZcashHardwareKeySource } from '@/core/wallet/hardware-wallet-data'
 
 export interface AccountListItem {

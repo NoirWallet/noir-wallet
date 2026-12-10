@@ -16,7 +16,7 @@ import { TokenIcon } from '@/popup/components/tokens/TokenIcon'
 import {
   lookupSwapTokenForWalletAsset,
   resolvePortfolioAssetIconUrl
-} from '@/popup/services/portfolio-token-swap-icon'
+} from '@/services/swap/popup/portfolio-token-swap-icon'
 import { BalanceHelp } from '@/popup/components/transaction/BalanceHelp'
 import { getPortfolioAssetUsdValue } from '@/core/portfolio/portfolio-fiat'
 import { formatDisplayAmount } from '@/popup/services/portfolio-format'

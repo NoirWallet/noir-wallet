@@ -15,14 +15,14 @@ import {
   getSwapQuoteFailureMessage,
   isSwapQuoteTimeout,
   SWAP_QUOTE_DISPLAY_ERROR
-} from '@/popup/services/swap-quote-error-message'
+} from '@/services/swap/providers/rhea/quote-errors'
 import {
   canOpenShieldActivity,
   isUnsignedShieldTerminal,
   type ShieldFundingAsset
 } from '@/services/shield/popup/transfer'
 import { buildShieldSwapRequest, matchesShieldSwapReview } from '@/services/shield/popup/swap-form'
-import { confidentialQuoteTerms, shieldSwapPreviewTerms } from '@/popup/services/quote-review'
+import { confidentialQuoteTerms, shieldSwapPreviewTerms } from '@/services/swap/popup/quote-review'
 import type {
   ConfidentialActivityDisplay,
   ConfidentialActivityTarget

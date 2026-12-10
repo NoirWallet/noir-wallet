@@ -1,12 +1,10 @@
+import type { AccountNetworksView } from '@/core/accounts/account-networks-view'
 import { useEffect, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { getAccountDisplayName } from '@/lib/format'
 import { useWalletStore } from '@/store/wallet-store'
 import type { KeySource, Network } from '@/types'
-import {
-  accountNetworksClient,
-  type AccountNetworksView
-} from '@/popup/services/account-networks-client'
+import { accountNetworksClient } from '@/popup/services/account-networks-client'
 import { readNearAccessKeyScope, type NearAccessKeyScope } from './access-key-screen'
 
 export function useNearAccessKeyRoute(): {

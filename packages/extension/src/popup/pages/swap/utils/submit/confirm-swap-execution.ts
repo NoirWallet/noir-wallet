@@ -6,26 +6,26 @@ import { marginalFeeForTier } from '@/core/zcash/fee-policy'
 import { getChainFromAssetId } from '@/lib/format'
 import { formatSwapReceiveSymbol } from '@/lib/swap-receive-symbol'
 import { zcashWalletRuntimeClient } from '@/popup/services/zcash-wallet-runtime-client'
-import { getNativeZecIntentsSwap } from '@/popup/services/native-zec-intents-swap-client'
-import { nativeZecIntentsReviewChanged } from '@/core/services/native-zec-intents-swap'
+import { getNativeZecNearIntentsSwap } from '@/services/swap/popup/native-zec-swap-client'
+import { nativeZecNearIntentsReviewChanged } from '@/services/clients/near-intents/native-zec-swap'
 import { isSidePanelSurface } from '@/lib/extension-display-mode'
 import { PAGE_IDS } from '@/lib/analytics'
 import {
   hasSubmittedRheaOrigin,
   resolveSwapAnalyticsContext
-} from '@/popup/services/swap-event-model'
+} from '@/services/swap/popup/event-model'
 import { formatBaseUnitDecimalAmount } from '@/lib/number-format'
 import { classifyError } from '@/lib/errors'
 import { logger } from '@/lib/logger'
-import { resolveRheaSwapDestinationIdentity } from '@/popup/services/quote-deposit-transfer-client'
-import { rheaSwapClient } from '@/popup/services/rhea-swap-client'
-import { getRheaSwapErrorMessage } from '@/services/swap/rhea-swap/pop-client/errors'
-import { getRheaSwapQuoteDeadline, isRheaSwapQuoteFresh } from '@/popup/services/swap-page-model'
+import { resolveRheaSwapDestinationIdentity } from '@/services/swap/popup/quote-deposit-transfer-client'
+import { rheaSwapClient } from '@/services/swap/popup/rhea-swap-client'
+import { getRheaSwapErrorMessage } from '@/services/swap/providers/rhea/popup/errors'
+import { getRheaSwapQuoteDeadline, isRheaSwapQuoteFresh } from '@/services/swap/popup/page-model'
 import { handoffZcashHardwareSwapSign } from './zcash-hardware-sign'
 import { sendSwapDepositBroadcast, sendSwapOrTransferSubmitted } from './swap-submission-analytics'
 import { readSwapPageRefs, readSwapPageState, setSwapPageState } from '../../swap-page-store'
 
-export async function confirmNativeZecIntentsSwap(input: {
+export async function confirmNativeZecNearIntentsSwap(input: {
   isQuoteReviewAccepted: any
   currentAccount: any
   feeConfirmationInFlight: any
@@ -67,9 +67,9 @@ export async function confirmNativeZecIntentsSwap(input: {
   const page = readSwapPageState()
   const {
     viewStep,
-    nativeIntentsQuoteReady,
-    nativeIntentsQuote,
-    nativeIntentsRequestKey,
+    nativeNearIntentsQuoteReady,
+    nativeNearIntentsQuote,
+    nativeNearIntentsRequestKey,
     effectiveWalletId,
     effectiveAccountId,
     swap,
@@ -77,19 +77,19 @@ export async function confirmNativeZecIntentsSwap(input: {
     isSending,
     currentNetwork,
     feeTier,
-    handleNativeIntentsQuoteExpiry,
+    handleNativeNearIntentsQuoteExpiry,
     isHardwareWallet,
     fundingSource,
     ordinarySwapRequested
   } = page
-  const nativeReviewScope = page.nativeIntentsRequest?.scope ?? null
-  const { nativeIntentsSubmittingQuoteId, quoteRequestSequence } = readSwapPageRefs()
+  const nativeReviewScope = page.nativeNearIntentsRequest?.scope ?? null
+  const { nativeNearIntentsSubmittingQuoteId, quoteRequestSequence } = readSwapPageRefs()
   if (
     viewStep !== 'review' ||
-    !nativeIntentsQuoteReady ||
-    !nativeIntentsQuote ||
-    !nativeIntentsRequestKey ||
-    !isQuoteReviewAccepted(nativeReviewScope, nativeIntentsQuote.review.quoteId) ||
+    !nativeNearIntentsQuoteReady ||
+    !nativeNearIntentsQuote ||
+    !nativeNearIntentsRequestKey ||
+    !isQuoteReviewAccepted(nativeReviewScope, nativeNearIntentsQuote.review.quoteId) ||
     !effectiveWalletId ||
     !effectiveAccountId ||
     !currentAccount ||
@@ -99,7 +99,7 @@ export async function confirmNativeZecIntentsSwap(input: {
     feeConfirmationInFlight.current
   )
     return
-  const review = nativeIntentsQuote.review
+  const review = nativeNearIntentsQuote.review
   if (!selectedFee.ready || !selectedFee.feeQuote) {
     feeEstimate.retry()
     return
@@ -113,7 +113,7 @@ export async function confirmNativeZecIntentsSwap(input: {
     const active = useWalletStore.getState()
     return (
       sequence === quoteRequestSequence.current &&
-      readSwapPageState().nativeIntentsRequest?.key === nativeIntentsRequestKey &&
+      readSwapPageState().nativeNearIntentsRequest?.key === nativeNearIntentsRequestKey &&
       active.currentNetwork === currentNetwork &&
       active.currentWalletId === effectiveWalletId &&
       active.currentAccountId === effectiveAccountId
@@ -126,10 +126,10 @@ export async function confirmNativeZecIntentsSwap(input: {
   try {
     const feeKey = feeSelectionKey
     const feeQuote = selectedFee.feeQuote
-    const current = await getNativeZecIntentsSwap(review.quoteId)
+    const current = await getNativeZecNearIntentsSwap(review.quoteId)
     if (!isCurrentReview()) return
     if (
-      nativeZecIntentsReviewChanged({
+      nativeZecNearIntentsReviewChanged({
         current,
         reviewed: review,
         walletId: effectiveWalletId,
@@ -154,7 +154,7 @@ export async function confirmNativeZecIntentsSwap(input: {
     })
     if (!isCurrentReview() || latestFee.current.feeSelectionKey !== feeKey) return
     if (review.expiresAt <= Date.now() + 5_000) {
-      handleNativeIntentsQuoteExpiry()
+      handleNativeNearIntentsQuoteExpiry()
       return
     }
     if (estimate.feeQuote.id !== feeQuote.id || estimate.feeZats !== String(selectedFee.feeZats)) {
@@ -170,7 +170,7 @@ export async function confirmNativeZecIntentsSwap(input: {
       originChain: 'zcash',
       destinationChain: swap.tokenOut.blockchain
     }
-    nativeIntentsSubmittingQuoteId.current = review.quoteId
+    nativeNearIntentsSubmittingQuoteId.current = review.quoteId
     if (isHardwareWallet) {
       const request = {
         kind: 'swap' as const,
@@ -228,7 +228,7 @@ export async function confirmNativeZecIntentsSwap(input: {
     }
     if (result.failureCode === ZCASH_FEE_QUOTE_EXPIRED) {
       refreshFee()
-      handleNativeIntentsQuoteExpiry()
+      handleNativeNearIntentsQuoteExpiry()
       return
     }
     setResult(

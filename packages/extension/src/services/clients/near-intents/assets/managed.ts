@@ -1,14 +1,21 @@
 import type { EvmNetworkConfig } from '@/config/networks'
 import { isNonZeroEvmHex } from '../address'
-import type { RheaSwapToken } from '@/services/swap/rhea-swap/model'
 import type { Network } from '@/types'
 import type { IntentsManagedAsset, NearIntentsToken } from '../types'
 import { isDeprecatedIntentsToken } from './deprecated'
 import { resolveIntentsEvmAssets } from './evm'
 import { createIntentsWalletAssetCatalog, resolveIntentsWalletAsset } from './wallet'
 
+type ManagedSwapToken = NearIntentsToken & {
+  readonly isNative: boolean
+  readonly isDisplaySeed?: true
+  readonly sources: readonly string[]
+  readonly rheaChainId: string
+  readonly rheaAddress: string
+}
+
 export function resolveSwapTokenAssetIds(
-  tokens: readonly RheaSwapToken[],
+  tokens: readonly ManagedSwapToken[],
   network: Network,
   evmNetworks: readonly EvmNetworkConfig[]
 ): ReadonlySet<string> {
@@ -44,7 +51,7 @@ export function resolveSwapTokenAssetIds(
   return assetIds
 }
 
-export function resolveManagedIntentsAssets(
+export function resolveManagedNearIntentsAssets(
   tokens: readonly NearIntentsToken[],
   network: Network,
   evmNetworks: readonly EvmNetworkConfig[]
@@ -92,7 +99,7 @@ export function resolveManagedIntentsAssets(
   return Object.freeze([...assets.values()])
 }
 
-export function resolveManagedIntentsAsset(
+export function resolveManagedNearIntentsAsset(
   tokens: readonly NearIntentsToken[],
   protocolAssetId: string,
   network: Network,
@@ -101,7 +108,7 @@ export function resolveManagedIntentsAsset(
   const token = tokens.find(candidate => candidate.assetId === protocolAssetId)
   if (!token) return null
   return (
-    resolveManagedIntentsAssets([token], network, evmNetworks).find(
+    resolveManagedNearIntentsAssets([token], network, evmNetworks).find(
       asset => asset.protocolAssetId === protocolAssetId
     ) ?? null
   )
@@ -114,7 +121,7 @@ function normalizedManagedAssetReference(asset: IntentsManagedAsset, reference: 
   return trimmed.toLowerCase()
 }
 
-export function findManagedIntentsAssetByReference(
+export function findManagedNearIntentsAssetByReference(
   assets: readonly IntentsManagedAsset[],
   chainId: string,
   reference: string

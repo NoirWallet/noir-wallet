@@ -11,8 +11,8 @@ import { notifyBalanceChanged } from '@/store/balance/updates'
 import { createBackgroundConfidentialFundingCoordinator } from '../providers/near-confidential/background/factory'
 import type { ConfidentialFundingCoordinator } from '../providers/near-confidential/background/coordinator'
 import type { ChromeConfidentialFundingStore } from '../providers/near-confidential/background/store'
+import type { SwapShieldRuntime } from '@/ports/runtime/swap-shield'
 import { broadcastShieldZcashDeposit } from './zcash-deposit-broadcast'
-import type { transactionMonitor } from '@/background/transaction-monitor'
 
 export function createBackgroundShieldFundingRuntime(deps: {
   readonly evmNetworks: readonly EvmNetworkConfig[]
@@ -23,6 +23,7 @@ export function createBackgroundShieldFundingRuntime(deps: {
   readonly endpointSettings: ChainEndpointSettings
   readonly store: ChromeConfidentialFundingStore
   readonly balanceStore: Pick<BalanceStore, 'invalidate' | 'isActiveAccount'>
+  readonly runtime: SwapShieldRuntime
 }): ConfidentialFundingCoordinator | null {
   return createBackgroundConfidentialFundingCoordinator(
     deps.evmNetworks,
@@ -49,7 +50,8 @@ export function createBackgroundShieldFundingRuntime(deps: {
     },
     deps.store,
     {
-      broadcastZcashShieldDeposit: broadcastShieldZcashDeposit,
+      broadcastZcashShieldDeposit: input =>
+        broadcastShieldZcashDeposit({ ...input, wallet: deps.runtime.wallet }),
       getNativeZecActiveAccount: () => {
         const state = useWalletStore.getState()
         const walletId = state.currentWalletId
@@ -77,14 +79,21 @@ export function createBackgroundShieldFundingRuntime(deps: {
           ])
         }
       }
-    }
+    },
+    deps.runtime
   )
 }
 
 export function attachShieldFundingRuntime(
   coordinator: ConfidentialFundingCoordinator | null,
   options: {
-    readonly transactionMonitor: Pick<typeof transactionMonitor, 'setConfidentialBalanceRefresher'>
+    readonly transactionMonitor: {
+      setConfidentialBalanceRefresher(
+        refresher:
+          | ((scope: { readonly walletId: string; readonly accountId: string }) => Promise<unknown>)
+          | undefined
+      ): void
+    }
     readonly resumeRecovery: boolean
   }
 ): void {

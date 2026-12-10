@@ -1,3 +1,7 @@
+import type {
+  AccountNetworkAddressView,
+  AccountNetworkView
+} from '@/core/accounts/account-networks-view'
 import { useEffect, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { Icon } from '@iconify/react'
@@ -9,11 +13,7 @@ import { PageHeader } from '../../components/common/PageHeader'
 import { Button } from '../../components/ui/button'
 import { Skeleton } from '../../components/ui/skeleton'
 import { accountNetworkIconChain } from '@/popup/services/account-network-presentation'
-import {
-  accountNetworksClient,
-  type AccountNetworkAddressView,
-  type AccountNetworkView
-} from '../../services/account-networks-client'
+import { accountNetworksClient } from '../../services/account-networks-client'
 import { useResyncZcash } from '../../hooks/useResyncZcash'
 import { zcashWalletRuntimeClient } from '@/popup/services/zcash-wallet-runtime-client'
 import { classifyError } from '@/lib/errors'

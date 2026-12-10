@@ -2,17 +2,17 @@ import { test } from 'node:test'
 import { createHash } from 'node:crypto'
 import { expect } from '@playwright/test'
 
-import { RheaSwapNearCoordinator } from '../../../src/services/swap/rhea-swap/near.ts'
+import { RheaSwapNearCoordinator } from '../../../src/services/swap/providers/rhea/background/near.ts'
 import {
   NEAR_MOVE_DEPOSIT_ADDRESS,
   NEAR_MOVE_MEMO
 } from '../../../src/core/chains/near/near-incognito-move.ts'
-import { parseRheaSwapNearTransactionBatchReview } from '../../../src/services/swap/rhea-swap/runtime.ts'
+import { parseRheaSwapNearTransactionBatchReview } from '../../../src/services/swap/providers/rhea/runtime.ts'
 import {
   nearExpectedNetworkFeeFromConfig,
   nearFunctionCallArgBytes
 } from '../../../src/infrastructure/chains/near/near-network-fee.ts'
-import { getNearBatchNetworkFee } from '../../../src/popup/services/swap-page-model.ts'
+import { getNearBatchNetworkFee } from '../../../src/services/swap/popup/page-model.ts'
 import { NearRpcError } from '../../../src/infrastructure/chains/near/near-rpc-client.ts'
 import { InMemoryTransactionRepository } from '../../../src/infrastructure/persistence/repositories/in-memory-transaction-repository.ts'
 import { assertPersistableTransactionGraph } from '../../../src/infrastructure/persistence/repositories/transaction-repository-support.ts'
@@ -1375,17 +1375,17 @@ test('NEAR batch review rejects a missing or non-canonical network fee', () => {
   }
   expect(() => parseRheaSwapNearTransactionBatchReview(review)).toThrow(/invalid fields/)
   for (const networkFeeYocto of ['01', '-1', '1.0', '']) {
-    expect(() =>
-      parseRheaSwapNearTransactionBatchReview({ ...review, networkFeeYocto })
-    ).toThrow(/network fee/)
+    expect(() => parseRheaSwapNearTransactionBatchReview({ ...review, networkFeeYocto })).toThrow(
+      /network fee/
+    )
   }
 })
 
 test('formats a NEAR batch network fee for the confirmation page', () => {
-  expect(
-    getNearBatchNetworkFee('100000000000000000000', { decimals: 24, symbol: 'NEAR' })
-  ).toEqual({
-    amount: '0.0001',
-    symbol: 'NEAR'
-  })
+  expect(getNearBatchNetworkFee('100000000000000000000', { decimals: 24, symbol: 'NEAR' })).toEqual(
+    {
+      amount: '0.0001',
+      symbol: 'NEAR'
+    }
+  )
 })

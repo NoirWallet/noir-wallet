@@ -1,30 +1,30 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
+import { ZEC_ZCASH_ASSET } from '@/services/clients/near-intents/assets'
 import type { NearIntentsToken } from '@/services/clients/near-intents/types'
 import { CONFIDENTIAL_SESSION_REQUIRED_ERROR } from '@/core/services/confidential-funding'
 import type { PortfolioReadModel } from '@/core/portfolio'
-import type { RheaSwapToken } from '@/services/swap/rhea-swap'
+import type { RheaSwapToken } from '@/services/swap/providers/rhea'
 import { findCatalogPrice } from '@/core/prices/catalog-price-identity'
 import { formatBaseUnitDecimalAmount } from '@/lib/number-format'
 import { useAssetPrices } from '@/popup/hooks/useAssetPrices'
 import { useConfidentialFundingPreview } from '@/popup/hooks/useConfidentialFundingPreview'
 import { useShieldBalances } from '@/popup/hooks/useShieldBalances'
 import { useNavigate } from '@/popup/provider/Router'
-import { confidentialDestinationFormToken } from '@/popup/services/swap-page-model'
-import { estimateSwapOutputFromPrices, getSwapAmountValues } from '@/popup/services/swap-estimate'
-import { resolveManagedIntentsCatalog } from '@/popup/services/intents-asset-manager-client'
-import { isSameSwapAsset } from '@/popup/services/swap-token-selection'
+import { confidentialDestinationFormToken } from '@/services/swap/popup/page-model'
+import { estimateSwapOutputFromPrices, getSwapAmountValues } from '@/services/swap/popup/estimate'
+import { resolveManagedNearIntentsCatalog } from '@/services/clients/near-intents/asset-manager-client'
+import { isSameSwapAsset } from '@/services/swap/popup/token-selection'
 import {
   getSwapQuoteNotice,
   SWAP_QUOTE_DISPLAY_ERROR
-} from '@/popup/services/swap-quote-error-message'
+} from '@/services/swap/providers/rhea/quote-errors'
 import { getEvmNetworkConfigs } from '@/config/networks'
-import { ZEC_ZCASH_ASSET } from '@/services/clients/near-intents/assets'
 import { useSettingsStore } from '@/store/settings-store'
 import { useSwapPreferences, type SavedSwapTokenSelection } from '@/store/swap-store'
 import { useWalletStore } from '@/store/wallet-store'
 import type { KeySource, Network } from '@/types'
-import type { AccountNetworksView } from '@/popup/services/account-networks-client'
+import type { AccountNetworksView } from '@/core/accounts/account-networks-view'
 import { resolveTransferMaximum } from '@/popup/services/transfer-maximum'
 import {
   buildShieldSwapPreviewRequest,
@@ -188,7 +188,7 @@ export function useShieldSwap({
       active
         ? buildShieldSwapFundingCatalog({
             portfolio: model,
-            managedAssets: resolveManagedIntentsCatalog(tokens),
+            managedAssets: resolveManagedNearIntentsCatalog(tokens),
             tokens,
             network,
             balances: displayBalances,

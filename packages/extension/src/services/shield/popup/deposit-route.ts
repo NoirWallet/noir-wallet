@@ -1,6 +1,6 @@
 import type { NearIntentsToken } from '@/services/clients/near-intents/types'
 import type { Network } from '@/types/wallet'
-import type { AccountNetworkView } from '@/popup/services/account-networks-client'
+import type { AccountNetworkView } from '@/core/accounts/account-networks-view'
 import type { ShieldProvider } from '@/popup/services/asset-domains'
 import {
   availableDepositTokens,

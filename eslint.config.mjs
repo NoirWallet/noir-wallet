@@ -98,6 +98,28 @@ export default tseslint.config(
     }
   },
   {
+    files: ['packages/extension/src/services/clients/**/*.{ts,tsx}'],
+    rules: {
+      'no-restricted-imports': [
+        'error',
+        {
+          patterns: [
+            '@/services/swap',
+            '@/services/swap/**',
+            '@/services/shield',
+            '@/services/shield/**',
+            '**/services/swap/**',
+            '**/services/shield/**',
+            '**/swap/**',
+            '**/shield/**',
+            '@/popup/**',
+            '**/popup/**'
+          ]
+        }
+      ]
+    }
+  },
+  {
     files: ['packages/extension/src/popup/**/*.{ts,tsx}'],
     languageOptions: {
       parser: tseslint.parser,
@@ -121,12 +143,79 @@ export default tseslint.config(
             '**/services/market/**',
             '**/services/balance/**',
             '@/store/price/**',
-            '@/store/balance/**'
+            '@/store/balance/**',
+            '@/services/clients',
+            '@/services/clients/**',
+            '**/services/clients/**',
+            '@/services/swap/**/background/**',
+            '@/services/shield/**/background/**'
           ]
         }
       ],
       'no-console': ['error', { allow: ['warn', 'error'] }],
       'no-undef': 'off'
+    }
+  },
+  {
+    files: [
+      'packages/extension/src/services/swap/**/*.{ts,tsx}',
+      'packages/extension/src/services/shield/**/*.{ts,tsx}'
+    ],
+    ignores: ['**/background/**', '**/popup/**'],
+    rules: {
+      'no-restricted-imports': [
+        'error',
+        {
+          patterns: [
+            {
+              group: ['@/popup/**', '@/background/**', '**/background/**', '**/popup/**'],
+              message: 'Shared swap and shield modules cannot depend on a popup or background runtime.'
+            }
+          ]
+        }
+      ]
+    }
+  },
+  {
+    files: [
+      'packages/extension/src/services/swap/**/background/**/*.{ts,tsx}',
+      'packages/extension/src/services/shield/**/background/**/*.{ts,tsx}'
+    ],
+    rules: {
+      'no-restricted-imports': [
+        'error',
+        {
+          patterns: [
+            {
+              group: ['@/popup/**', '**/popup/**', '@/background/**'],
+              message: 'Feature background modules cannot depend on popup code or src/background.'
+            },
+            {
+              regex: '^(\\.\\./){3,}background/',
+              message: 'Feature background modules cannot depend on src/background.'
+            }
+          ]
+        }
+      ]
+    }
+  },
+  {
+    files: [
+      'packages/extension/src/services/swap/**/popup/**/*.{ts,tsx}',
+      'packages/extension/src/services/shield/**/popup/**/*.{ts,tsx}'
+    ],
+    rules: {
+      'no-restricted-imports': [
+        'error',
+        {
+          patterns: [
+            {
+              group: ['@/background/**', '**/background/**'],
+              message: 'Feature popup modules cannot depend on background runtimes.'
+            }
+          ]
+        }
+      ]
     }
   }
 )

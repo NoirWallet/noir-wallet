@@ -2,8 +2,8 @@ import { startTransition, useEffect, useMemo, useRef, useState } from 'react'
 import { Icon } from '@iconify/react'
 import { findAssetPrice } from '@/core/prices'
 import { findCatalogPrice } from '@/core/prices/catalog-price-identity'
-import { RHEA_SWAP_CHAIN_CATALOG, type RheaSwapToken } from '@/services/swap/rhea-swap'
-import { resolveRheaSwapCanonicalAssetId } from '@/services/swap/rhea-swap/asset-identity'
+import { RHEA_SWAP_CHAIN_CATALOG, type RheaSwapToken } from '@/services/swap/providers/rhea'
+import { resolveRheaSwapCanonicalAssetId } from '@/services/swap/providers/rhea/asset-identity'
 import { getOwnExtensionSenderContext } from '@/lib/runtime-message-security'
 import { useActiveAccountNetworks } from '@/popup/hooks/useActiveAccountNetworks'
 import { useAssetPrices } from '@/popup/hooks/useAssetPrices'
@@ -22,12 +22,12 @@ import {
   getSwapCatalogDisplaySeeds,
   mergeTokenCatalogs,
   readCachedTokenCatalogByChain
-} from '@/popup/services/swap-catalog-loading'
+} from '@/services/swap/popup/catalog-loading'
 import {
   buildWalletSwapSourceBalances,
   swapTokenBalanceKey
-} from '@/popup/services/swap-page-model'
-import type { TokenSearchFields } from '@/popup/services/swap-token-selection'
+} from '@/services/swap/popup/page-model'
+import type { TokenSearchFields } from '@/services/swap/popup/token-selection'
 import { filterManuallyHiddenSwapTokens } from './token-visibility'
 import {
   findVerifiedRheaSwapToken,

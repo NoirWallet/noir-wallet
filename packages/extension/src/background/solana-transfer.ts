@@ -22,7 +22,7 @@ import {
 import type { StorageV2ReadRepository } from '@/ports/repositories'
 import { credentialSession } from './credential-session'
 import { solanaLedgerSigningBridge } from './ledger-signing-bridge'
-import { SOLANA_TRANSACTION_MONITOR_ALARM } from './native-transaction-monitor'
+import { SOLANA_TRANSACTION_MONITOR_ALARM } from '@/core/transactions/monitor-alarms'
 import { reportBackgroundSendBroadcast } from './analytics/send-broadcast'
 import {
   isSelectedTransferScope,

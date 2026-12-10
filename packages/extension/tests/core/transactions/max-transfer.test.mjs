@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs'
 import {
   resolveZcashSwapMaximumAdjustment,
   resolveZcashSwapRequoteMaximum
-} from '../../../src/popup/services/swap-maximum.ts'
+} from '../../../src/services/swap/popup/maximum.ts'
 import { MaxTransferEstimateCache } from '../../../src/popup/services/max-transfer-estimate-cache.ts'
 import { getFundingAmountError } from '../../../src/core/wallet/funding-balance.ts'
 import { resolveZcashFundingAvailability } from '../../../src/popup/services/transfer-availability.ts'

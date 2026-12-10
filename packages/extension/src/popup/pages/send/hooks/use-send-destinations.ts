@@ -20,7 +20,7 @@ import {
 } from '@/popup/services/public-send-networks'
 import { offerSaveRecipient } from '@/popup/services/save-recipient-prompt'
 import type { SendAsset } from '@/popup/services/send-asset-order'
-import { getEnabledSwapChains } from '@/popup/services/swap-catalog-loading'
+import { getEnabledSwapChains } from '@/services/swap/popup/catalog-loading'
 import { ZEC_ZCASH_ASSET } from '@/services/clients/near-intents/assets'
 import type { FundingSource } from '@/types'
 import type { SendSubmission } from '../types'

@@ -22,7 +22,7 @@ import {
   useTokenPickerDiscovery,
   type TokenPickerDiscovery
 } from '@/popup/hooks/useTokenPickerDiscovery'
-import type { TokenSearchFields } from '@/popup/services/swap-token-selection'
+import type { TokenSearchFields } from '@/services/swap/popup/token-selection'
 import {
   comingSoonTokenPickerNetworks,
   composeTokenPickerNetworks,

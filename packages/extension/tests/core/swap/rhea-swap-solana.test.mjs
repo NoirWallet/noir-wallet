@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import { expect } from '@playwright/test'
 
-import { RheaSwapSolanaCoordinator } from '../../../src/services/swap/rhea-swap/solana.ts'
+import { RheaSwapSolanaCoordinator } from '../../../src/services/swap/providers/rhea/background/solana.ts'
 import { InMemoryTransactionRepository } from '../../../src/infrastructure/persistence/repositories/in-memory-transaction-repository.ts'
 
 const sender = '11111111111111111111111111111111'

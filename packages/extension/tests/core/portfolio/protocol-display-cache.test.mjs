@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import { expect } from '@playwright/test'
 
-import { swapTokenCatalogClient } from '../../../src/popup/services/swap-token-catalog-client.ts'
+import { swapTokenCatalogClient } from '../../../src/services/swap/popup/token-catalog-client.ts'
 import {
   ChromeSwapTokenCatalogCacheRepository,
   parseSwapTokenCatalogSnapshot
@@ -134,7 +134,7 @@ test('reclaims the retired production RHEA catalog cache and preserves active sn
   const attempt = { nextAttemptAt: now + 1_000, failures: 0 }
   const cacheKey = 'swap_token_catalog_cache_v1'
   const coinIcon = 'https://coin-images.coingecko.com/coins/images/1/large/token.png'
-  const oneClickIcon = 'https://example.test/sol.png'
+  const nearIntentsIcon = 'https://example.test/sol.png'
   const originalCaches = globalThis.caches
   const names = new Set(['noir-public-rhea-token-catalog-v1', 'unrelated-cache'])
   globalThis.caches = { delete: async name => names.delete(name) }
@@ -155,7 +155,7 @@ test('reclaims the retired production RHEA catalog cache and preserves active sn
           ...swapToken('nep141:sol.omft.near'),
           blockchain: 'sol',
           priceUpdatedAt: new Date(now).toISOString(),
-          icon: oneClickIcon
+          icon: nearIntentsIcon
         }
       ],
       iconRefreshState: { 'rhea:eth': attempt, 'coingecko:ethereum': attempt }
@@ -171,7 +171,7 @@ test('reclaims the retired production RHEA catalog cache and preserves active sn
       coingeckoIcon: coinIcon
     })
     expect(snapshot?.iconRefreshState).toEqual({ 'coingecko:ethereum': attempt })
-    expect(snapshot?.tokens[1].icon).toBe(oneClickIcon)
+    expect(snapshot?.tokens[1].icon).toBe(nearIntentsIcon)
     expect(storage.values.get(cacheKey)).toEqual(snapshot)
     expect(storage.values.get('asset-prices:mainnet:active')).toEqual({ quote: 1 })
     expect([...names]).toEqual(['unrelated-cache'])

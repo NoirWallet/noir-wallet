@@ -32,11 +32,13 @@ import { parseEvmAccountBinding } from '@/infrastructure/chains/evm/evm-account'
 import { PrivateExecutionUnavailableError } from '@/core/dapp/dapp-execution-mode'
 import { dappExecutionModeCoordinator } from './dapp-execution-mode'
 import { evmDAppOperationStore } from './evm-dapp-operation-store'
-import type { RheaSwapService } from '@/services/swap/rhea-swap/service'
-import type { RheaSwapEvmSignatureCoordinator } from '@/services/swap/rhea-swap/evm-signature'
+import type {
+  RheaSwapEvmSignatureCoordinator,
+  RheaSwapService
+} from '@/services/swap/background/rhea'
 import { EvmDAppPrivateTransferCoordinator } from './evm-dapp-private-transfer'
 import { EVM_TRANSACTION_MONITOR_ALARM } from './evm-transaction-monitor'
-import { NEAR_INTENTS_TRANSACTION_MONITOR_ALARM } from './near-intents-transaction-monitor'
+import { NEAR_INTENTS_TRANSACTION_MONITOR_ALARM } from '@/services/swap/background/near-intents'
 
 const SEND_QUEUE_NOTIFICATION_ID = 'evm-dapp-send-queue'
 

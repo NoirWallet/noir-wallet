@@ -14,7 +14,7 @@ import {
 } from '../ui/dropdown-menu'
 import { useSettingsStore } from '@/store/settings-store'
 import { useActivityEvmAssets } from '@/popup/hooks/useActivityEvmAssets'
-import type { AccountNetworkView } from '@/popup/services/account-networks-client'
+import type { AccountNetworkView } from '@/core/accounts/account-networks-view'
 import {
   formatChainAddressExplorerUrl,
   resolveChainExplorerTarget

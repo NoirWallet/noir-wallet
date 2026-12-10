@@ -4,16 +4,13 @@ import {
   createInitialProductChainRegistry
 } from '@/core/chains/registry'
 import { isZcashHardwareKeySource } from '@/core/wallet/hardware-wallet-data'
-import { credentialSession } from '@/background/credential-session'
-import { dappHandler } from '@/background/dapp-handler'
-import { transactionRecorder } from '@/background/transaction-recorder'
-import { backgroundZcashWalletRuntime } from '@/background/zcash-wallet-runtime'
-import type { AccountNetworksCatalog } from '@/background/account-networks'
+import type { AccountNetworksCatalog } from '@/ports/runtime/account-context'
+import type { WalletRuntimePorts } from '@/ports/runtime/wallet-runtime'
 import { useWalletStore } from '@/store/wallet-store'
 import type { ConfidentialFundingCoordinator } from '../providers/near-confidential/background/coordinator'
-import { createNearConfidentialShieldAdapter } from '../providers/near-confidential/adapter'
+import { createNearConfidentialShieldAdapter } from '../providers/near-confidential/background/adapter'
 import { createZcashShieldAdapter } from '../providers/zcash-shield/adapter'
-import { createShieldService, type ShieldService } from '../service'
+import { createShieldService, type ShieldService } from './shield-service'
 
 export interface BackgroundShieldServiceDeps {
   readonly confidentialFundingCoordinator: ConfidentialFundingCoordinator | null
@@ -21,6 +18,10 @@ export interface BackgroundShieldServiceDeps {
   readonly assertActiveAccountScope: (walletId: string, accountId: string) => Promise<void>
   readonly prepareWalletCore: (walletId: string, accountId: string) => Promise<void>
   readonly executeZcashTransaction: (params: Readonly<Record<string, unknown>>) => Promise<unknown>
+  readonly wallet: Pick<
+    WalletRuntimePorts,
+    'credentials' | 'zcash' | 'transactions' | 'addressesChanged'
+  >
 }
 
 export function createBackgroundShieldService(deps: BackgroundShieldServiceDeps): ShieldService {
@@ -31,7 +32,7 @@ export function createBackgroundShieldService(deps: BackgroundShieldServiceDeps)
         : null,
       'zcash-shield': createZcashShieldAdapter({
         recordPending: (accountKey, transaction) =>
-          transactionRecorder.addTransaction({
+          deps.wallet.transactions.addTransaction({
             accountKey,
             transaction: transaction as never
           }),
@@ -41,11 +42,11 @@ export function createBackgroundShieldService(deps: BackgroundShieldServiceDeps)
         rotateReceiveAddress: async scope => {
           await deps.assertActiveAccountScope(scope.walletId, scope.accountId)
           await deps.prepareWalletCore(scope.walletId, scope.accountId)
-          const addresses = await backgroundZcashWalletRuntime.rotateShieldedReceiveAddress(
+          const addresses = await deps.wallet.zcash.rotateShieldedReceiveAddress(
             scope.walletId,
             scope.accountId
           )
-          await dappHandler.notifyAccountAddressesChanged({
+          await deps.wallet.addressesChanged({
             walletId: scope.walletId,
             accountId: scope.accountId,
             accounts: { transparent: addresses.transparent, shielded: addresses.shielded }
@@ -54,15 +55,15 @@ export function createBackgroundShieldService(deps: BackgroundShieldServiceDeps)
         },
         selectReceiveAddress: async (scope, shielded) => {
           await deps.assertActiveAccountScope(scope.walletId, scope.accountId)
-          if (!(await credentialSession.hasUnlockSession())) {
+          if (!(await deps.wallet.credentials.hasUnlockSession())) {
             throw new Error('Wallet is locked. Please unlock and try again.')
           }
-          const addresses = await backgroundZcashWalletRuntime.setShieldedReceiveAddress(
+          const addresses = await deps.wallet.zcash.setShieldedReceiveAddress(
             scope.walletId,
             scope.accountId,
             shielded
           )
-          await dappHandler.notifyAccountAddressesChanged({
+          await deps.wallet.addressesChanged({
             walletId: scope.walletId,
             accountId: scope.accountId,
             accounts: { transparent: addresses.transparent, shielded: addresses.shielded }
@@ -70,7 +71,7 @@ export function createBackgroundShieldService(deps: BackgroundShieldServiceDeps)
           return addresses
         },
         estimateShieldFee: (marginalFeeZats, feeQuoteId) =>
-          backgroundZcashWalletRuntime.estimateShieldFee(marginalFeeZats, feeQuoteId),
+          deps.wallet.zcash.estimateShieldFee(marginalFeeZats, feeQuoteId),
         hardwareSigner: async scope => {
           const wallet = useWalletStore.getState().getWallet(scope.walletId)
           return isZcashHardwareKeySource(wallet?.keySource)

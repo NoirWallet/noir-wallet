@@ -64,7 +64,7 @@ import { ChromeConfidentialFundingStore } from '@/services/shield/providers/near
 import {
   clearAllSwapApprovalContinuations,
   clearSwapApprovalContinuationsForAccount
-} from './swap-approval-continuation'
+} from '../services/swap/background/approval-continuation'
 import { ChromeEvmDAppPrivateTransferStore } from './evm-dapp-private-transfer'
 import { clearActivityNotifications } from './activity-notifications'
 import { WalletMetadataCoordinator } from '@/infrastructure/keyring/wallet-metadata-coordinator'
@@ -85,7 +85,7 @@ import { dappExecutionModeCoordinator } from './dapp-execution-mode'
 import type { WalletBackupVerification } from '@/core/wallet/secret-phrase-backup'
 import { isNativeV2CredentialKeyDomain } from '@/core/wallet/native-hardware-identity'
 import type { StorageV2Snapshot } from '@/ports/repositories'
-import { removeOneClickStatusTokens } from './one-click-status-tokens'
+import { removeNearIntentsStatusTokens } from '@/services/swap/background/near-intents'
 
 type ActiveAccount = {
   walletId: string | null
@@ -755,7 +755,7 @@ export class WalletCleanupCoordinator {
         ])
         await Promise.all([
           deleteIndexedDbTransactionPersistence(),
-          ...wallets.map(wallet => removeOneClickStatusTokens(wallet.id)),
+          ...wallets.map(wallet => removeNearIntentsStatusTokens(wallet.id)),
           BalanceStore.clearCache(),
           deleteIndexedDbBitcoinDiscovery(),
           deleteIndexedDbBitcoinChangeReservations(),
@@ -805,7 +805,7 @@ export class WalletCleanupCoordinator {
     const confidentialFundingStore = new ChromeConfidentialFundingStore()
     await Promise.all([
       this.bitcoinDiscovery.deleteByAccountScope(scope),
-      removeOneClickStatusTokens(walletId, accountId),
+      removeNearIntentsStatusTokens(walletId, accountId),
       this.bitcoinChangeReservations.deleteByAccountScope(scope),
       this.bitcoinInputReservations.deleteByAccountScope(scope),
       deleteHistoryCacheByAccountScope(scope),

@@ -3,15 +3,15 @@ import { useLocation } from 'react-router-dom'
 import { useSwapPreferences } from '@/store/swap-store'
 import { ZEC_DECIMALS } from '@/config/wallet'
 import type { NetworkFeeTier } from '@/core/transactions/domain'
-import type { RheaSwapQuoteView, RheaSwapReviewView } from '@/services/swap/rhea-swap'
+import type { RheaSwapQuoteView, RheaSwapReviewView } from '@/services/swap/providers/rhea'
 import type { EvmFeeSelection } from '@/infrastructure/chains/evm'
-import { loadQuoteDepositEvmFeePreviews } from '@/popup/services/quote-deposit-transfer-client'
+import { loadQuoteDepositEvmFeePreviews } from '@/services/swap/popup/quote-deposit-transfer-client'
 import { useNativeZecSwapQuote } from './use-native-zec-swap-quote'
 import { useRheaSwapQuote } from './use-rhea-swap-quote'
 import { parseDisplayUnitAmount } from '@/lib/number-format'
 import { ZEC_ZCASH_ASSET } from '@/services/clients/near-intents/assets'
-import { resolveNativeZecIntentsDestination } from '@/popup/services/swap-page-model'
-import type { PrepareNativeZecIntentsSwapInput } from '@/popup/services/native-zec-intents-swap-client'
+import { resolveNativeZecNearIntentsDestination } from '@/services/swap/popup/page-model'
+import type { PrepareNativeZecNearIntentsSwapInput } from '@/services/swap/popup/native-zec-swap-client'
 
 import { prepareSwapReview } from '../utils/quote/prepare-swap-review'
 import { QUOTE_SHARED_KEYS } from '../utils/swap-page-keys'
@@ -42,8 +42,8 @@ export function useSwapQuote(exclusive: Record<string, any>) {
     liveQuoteRequest,
     maxSelected,
     nativeConfidentialDestinations,
-    nativeIntentsCatalog,
-    nativeIntentsManagedAssets,
+    nativeNearIntentsCatalog,
+    nativeNearIntentsManagedAssets,
     nativeZecConfidentialAvailable,
     nativeZecShieldAvailable,
     networkFeeTier,
@@ -83,7 +83,7 @@ export function useSwapQuote(exclusive: Record<string, any>) {
   const setTransferPreparationError = useCallback((transferPreparationError: string | null) => {
     setSwapPageState({ transferPreparationError })
   }, [])
-  const publicOneClickInput = useMemo((): PrepareNativeZecIntentsSwapInput | null => {
+  const publicNearIntentsInput = useMemo((): PrepareNativeZecNearIntentsSwapInput | null => {
     const request = liveQuoteRequest?.request
     if (
       shieldNativeZecSwap ||
@@ -99,12 +99,12 @@ export function useSwapQuote(exclusive: Record<string, any>) {
       !effectiveAccountId
     )
       return null
-    const destination = resolveNativeZecIntentsDestination(
+    const destination = resolveNativeZecNearIntentsDestination(
       swap.tokenOut,
       portfolio,
       currentNetwork,
-      nativeIntentsManagedAssets ?? [],
-      nativeIntentsCatalog
+      nativeNearIntentsManagedAssets ?? [],
+      nativeNearIntentsCatalog
     )
     if (!destination) return null
     return {
@@ -129,11 +129,11 @@ export function useSwapQuote(exclusive: Record<string, any>) {
     effectiveWalletId,
     effectiveAccountId,
     portfolio,
-    nativeIntentsManagedAssets,
-    nativeIntentsCatalog
+    nativeNearIntentsManagedAssets,
+    nativeNearIntentsCatalog
   ])
   useRheaSwapQuote({
-    oneClick: publicOneClickInput,
+    nearIntents: publicNearIntentsInput,
     purpose: quotePurpose,
     setQuote,
     setReview,
@@ -175,10 +175,10 @@ export function useSwapQuote(exclusive: Record<string, any>) {
     [preparedQuoteTransfer, executionSourceMode, reviewedFeeTier]
   )
 
-  const nativeIntentsRequest = useMemo(() => {
+  const nativeNearIntentsRequest = useMemo(() => {
     if (!shieldNativeZecSwap) {
-      return publicOneClickInput && liveQuoteRequest && rheaReviewScope
-        ? { scope: rheaReviewScope, key: liveQuoteRequest.key, input: publicOneClickInput }
+      return publicNearIntentsInput && liveQuoteRequest && rheaReviewScope
+        ? { scope: rheaReviewScope, key: liveQuoteRequest.key, input: publicNearIntentsInput }
         : null
     }
     if (
@@ -186,7 +186,7 @@ export function useSwapQuote(exclusive: Record<string, any>) {
       !sharedPairMatches ||
       !swap.selectionReady ||
       !swap.isZecSource ||
-      !nativeIntentsCatalog.some(
+      !nativeNearIntentsCatalog.some(
         (token: { readonly assetId: string; readonly decimals: number }) =>
           token.assetId === ZEC_ZCASH_ASSET && token.decimals === ZEC_DECIMALS
       ) ||
@@ -205,12 +205,12 @@ export function useSwapQuote(exclusive: Record<string, any>) {
     try {
       const amountZats = parseDisplayUnitAmount(swap.amountIn, ZEC_DECIMALS)
       if (BigInt(amountZats) <= 0n) return null
-      const destination = resolveNativeZecIntentsDestination(
+      const destination = resolveNativeZecNearIntentsDestination(
         swap.tokenOut,
         portfolio,
         currentNetwork,
-        nativeIntentsManagedAssets,
-        nativeIntentsCatalog,
+        nativeNearIntentsManagedAssets,
+        nativeNearIntentsCatalog,
         nativeConfidentialDestinations
       )
       if (!destination) return null
@@ -237,7 +237,7 @@ export function useSwapQuote(exclusive: Record<string, any>) {
     }
   }, [
     shieldNativeZecSwap,
-    publicOneClickInput,
+    publicNearIntentsInput,
     liveQuoteRequest,
     rheaReviewScope,
     sharedPairMatches,
@@ -254,14 +254,14 @@ export function useSwapQuote(exclusive: Record<string, any>) {
     nativeZecShieldAvailable,
     currentNetwork,
     portfolio,
-    nativeIntentsManagedAssets,
-    nativeIntentsCatalog,
+    nativeNearIntentsManagedAssets,
+    nativeNearIntentsCatalog,
     nativeConfidentialDestinations,
     awaitingNativeDestinationRestore,
     fundingSource,
     quoteRefreshTick
   ])
-  const handleNativeIntentsQuoteExpiry = useCallback(() => {
+  const handleNativeNearIntentsQuoteExpiry = useCallback(() => {
     // Public best-price quotes are refreshed by the input quote flow.
     setSwapPageState(state => ({
       transferPreparationError: null,
@@ -269,24 +269,25 @@ export function useSwapQuote(exclusive: Record<string, any>) {
       quoteRefreshTick: state.quoteRefreshTick + 1
     }))
   }, [])
-  const nativeIntentsRequestKey = nativeIntentsRequest?.key ?? null
+  const nativeNearIntentsRequestKey = nativeNearIntentsRequest?.key ?? null
   const { swapQuoteProvider } = readSwapPageState()
-  const nativeIntentsRoute = Boolean(
+  const nativeNearIntentsRoute = Boolean(
     swap.isZecSource &&
-    (shieldNativeZecSwap || (swapQuoteProvider === 'one-click' && nativeIntentsRequest !== null))
+    (shieldNativeZecSwap ||
+      (swapQuoteProvider === 'near-intents' && nativeNearIntentsRequest !== null))
   )
   publishSwapPageFields(
     {
-      handleNativeIntentsQuoteExpiry,
-      nativeIntentsRequest,
-      nativeIntentsRequestKey,
-      nativeIntentsRoute
+      handleNativeNearIntentsQuoteExpiry,
+      nativeNearIntentsRequest,
+      nativeNearIntentsRequestKey,
+      nativeNearIntentsRoute
     },
     [
-      'handleNativeIntentsQuoteExpiry',
-      'nativeIntentsRequest',
-      'nativeIntentsRequestKey',
-      'nativeIntentsRoute'
+      'handleNativeNearIntentsQuoteExpiry',
+      'nativeNearIntentsRequest',
+      'nativeNearIntentsRequestKey',
+      'nativeNearIntentsRoute'
     ]
   )
   useNativeZecSwapQuote({
@@ -295,7 +296,7 @@ export function useSwapQuote(exclusive: Record<string, any>) {
     setQuoteError: swap.setQuoteError,
     setIsQuoting: swap.setIsQuoting
   })
-  const { nativeIntentsQuote, nativeIntentsQuoteReady } = readSwapPageState()
+  const { nativeNearIntentsQuote, nativeNearIntentsQuoteReady } = readSwapPageState()
 
   const reviewLiveQuote = useCallback(
     async (
@@ -338,12 +339,12 @@ export function useSwapQuote(exclusive: Record<string, any>) {
   )
 
   const quote = {
-    handleNativeIntentsQuoteExpiry,
+    handleNativeNearIntentsQuoteExpiry,
     loadSourceFeeTierPreviews,
-    nativeIntentsQuote,
-    nativeIntentsQuoteReady,
-    nativeIntentsRequest,
-    nativeIntentsRequestKey,
+    nativeNearIntentsQuote,
+    nativeNearIntentsQuoteReady,
+    nativeNearIntentsRequest,
+    nativeNearIntentsRequestKey,
     reviewLiveQuote,
     reviewedEvmFeeSelection,
     reviewingApproval,

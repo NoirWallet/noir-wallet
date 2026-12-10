@@ -3,15 +3,15 @@ import { classifyError } from '@/lib/errors'
 import { logger } from '@/lib/logger'
 import { formatBaseUnitDecimalAmount } from '@/lib/number-format'
 import {
-  cancelNativeZecIntentsSwap,
-  prepareNativeZecIntentsSwap,
-  type NativeZecIntentsSwapReview
-} from '@/popup/services/native-zec-intents-swap-client'
+  cancelNativeZecNearIntentsSwap,
+  prepareNativeZecNearIntentsSwap,
+  type NativeZecNearIntentsSwapReview
+} from '@/services/swap/popup/native-zec-swap-client'
 import {
   getSwapQuoteFailureMessage,
   isSwapQuoteTimeout,
   SWAP_QUOTE_DISPLAY_ERROR
-} from '@/popup/services/swap-quote-error-message'
+} from '@/services/swap/providers/rhea/quote-errors'
 import {
   publishSwapPageFields,
   readSwapPageRefs,
@@ -35,33 +35,33 @@ export function useNativeZecSwapQuote({
   readonly setQuoteError: (message: string | null) => void
   readonly setIsQuoting: (quoting: boolean) => void
 }) {
-  const nativeIntentsQuote = useSwapPageStore(state => state.nativeIntentsQuote)
+  const nativeNearIntentsQuote = useSwapPageStore(state => state.nativeNearIntentsQuote)
   const page = readSwapPageState()
-  const request = page.nativeIntentsRequest
+  const request = page.nativeNearIntentsRequest
   const effectiveWalletId = page.effectiveWalletId
   const effectiveAccountId = page.effectiveAccountId
-  const onExpire = page.handleNativeIntentsQuoteExpiry
+  const onExpire = page.handleNativeNearIntentsQuoteExpiry
   const outputDecimals = page.swap?.tokenOut?.decimals
   const active = Boolean(page.shieldNativeZecSwap && page.swap?.isZecSource)
-  const expiryActive = active || page.nativeIntentsRoute
+  const expiryActive = active || page.nativeNearIntentsRoute
   const pauseExpiry = Boolean(page.isSending || page.viewStep === 'review')
-  const { nativeIntentsSubmittingQuoteId: submittingQuoteId, quoteRequestSequence } =
+  const { nativeNearIntentsSubmittingQuoteId: submittingQuoteId, quoteRequestSequence } =
     readSwapPageRefs()
-  const setNativeIntentsQuote = (
-    quote: { readonly key: string; readonly review: NativeZecIntentsSwapReview } | null
-  ) => setSwapPageState({ nativeIntentsQuote: quote })
+  const setNativeNearIntentsQuote = (
+    quote: { readonly key: string; readonly review: NativeZecNearIntentsSwapReview } | null
+  ) => setSwapPageState({ nativeNearIntentsQuote: quote })
   const setQuoteRetryable = (quoteRetryable: boolean) => setSwapPageState({ quoteRetryable })
   const requestKey = request?.key ?? null
   useEffect(() => {
     // The public best-price quote is owned by the RHEA quote hook.
     if (!active) {
-      if (readSwapPageState().swapQuoteProvider !== 'one-click') setNativeIntentsQuote(null)
+      if (readSwapPageState().swapQuoteProvider !== 'near-intents') setNativeNearIntentsQuote(null)
       return
     }
     cancelPublicNativeQuote()
     const sequence = ++quoteRequestSequence.current
-    const request = useSwapPageStore.getState().nativeIntentsRequest
-    setNativeIntentsQuote(null)
+    const request = useSwapPageStore.getState().nativeNearIntentsRequest
+    setNativeNearIntentsQuote(null)
     setAmountOut('')
     setDepositAddress('')
     setQuoteError(null)
@@ -74,11 +74,11 @@ export function useNativeZecSwapQuote({
     let disposed = false
     let preparedQuoteId: string | null = null
     const timer = window.setTimeout(() => {
-      void prepareNativeZecIntentsSwap(request.input)
+      void prepareNativeZecNearIntentsSwap(request.input)
         .then(review => {
           preparedQuoteId = review.quoteId
           if (disposed || sequence !== quoteRequestSequence.current) {
-            void cancelNativeZecIntentsSwap(review.quoteId).catch(() => {})
+            void cancelNativeZecNearIntentsSwap(review.quoteId).catch(() => {})
             return
           }
           if (
@@ -88,12 +88,12 @@ export function useNativeZecSwapQuote({
             review.quoteBinding.recipientType !== request.input.recipientType ||
             review.quoteBinding.fundingSource !== request.input.fundingSource
           ) {
-            void cancelNativeZecIntentsSwap(review.quoteId).catch(() => {})
+            void cancelNativeZecNearIntentsSwap(review.quoteId).catch(() => {})
             setQuoteError('Swap quote changed. Try again.')
             setQuoteRetryable(true)
             return
           }
-          setNativeIntentsQuote({ key: request.key, review })
+          setNativeNearIntentsQuote({ key: request.key, review })
           setAmountOut(formatBaseUnitDecimalAmount(review.expectedOutputRaw, outputDecimals))
           setDepositAddress(review.depositAddress)
         })
@@ -121,7 +121,7 @@ export function useNativeZecSwapQuote({
       disposed = true
       window.clearTimeout(timer)
       if (preparedQuoteId && submittingQuoteId.current !== preparedQuoteId)
-        void cancelNativeZecIntentsSwap(preparedQuoteId).catch(() => {})
+        void cancelNativeZecNearIntentsSwap(preparedQuoteId).catch(() => {})
     }
   }, [
     active,
@@ -136,25 +136,25 @@ export function useNativeZecSwapQuote({
     effectiveWalletId,
     effectiveAccountId
   ])
-  const nativeIntentsQuoteReady = Boolean(
+  const nativeNearIntentsQuoteReady = Boolean(
     requestKey &&
-    nativeIntentsQuote &&
-    nativeIntentsQuote.key === requestKey &&
-    nativeIntentsQuote.review.expiresAt > Date.now() + QUOTE_EXPIRY_BUFFER_MS
+    nativeNearIntentsQuote &&
+    nativeNearIntentsQuote.key === requestKey &&
+    nativeNearIntentsQuote.review.expiresAt > Date.now() + QUOTE_EXPIRY_BUFFER_MS
   )
   useEffect(() => {
     if (
       !expiryActive ||
-      !nativeIntentsQuote ||
-      nativeIntentsQuote.key !== requestKey ||
+      !nativeNearIntentsQuote ||
+      nativeNearIntentsQuote.key !== requestKey ||
       pauseExpiry ||
       !onExpire
     )
       return
-    const remaining = nativeIntentsQuote.review.expiresAt - Date.now() - QUOTE_EXPIRY_BUFFER_MS
+    const remaining = nativeNearIntentsQuote.review.expiresAt - Date.now() - QUOTE_EXPIRY_BUFFER_MS
     const timer = window.setTimeout(onExpire, Math.max(0, remaining))
     return () => window.clearTimeout(timer)
-  }, [expiryActive, nativeIntentsQuote, requestKey, pauseExpiry, onExpire])
+  }, [expiryActive, nativeNearIntentsQuote, requestKey, pauseExpiry, onExpire])
 
-  publishSwapPageFields({ nativeIntentsQuoteReady }, ['nativeIntentsQuoteReady'])
+  publishSwapPageFields({ nativeNearIntentsQuoteReady }, ['nativeNearIntentsQuoteReady'])
 }

@@ -9,7 +9,7 @@ import { getAccountDisplayName } from '@/lib/format'
 import { useSettingsStore } from '@/store/settings-store'
 import { getChainEndpointRuntimeKey } from '@/core/chains/chain-endpoint-settings'
 import { useWalletAssets } from '@/popup/hooks/useWalletAssets'
-import { nearPrivateSwapExecutionAvailable } from '@/popup/services/near-quote-asset-execution'
+import { nearPrivateSwapExecutionAvailable } from '@/services/swap/popup/near-quote-asset-execution'
 import { supportsEvmPrivateExecution } from '@/core/chains/evm'
 import { useNearMessageKeyFacts } from '@/popup/hooks/useNearMessageKeyFacts'
 import {
@@ -23,7 +23,7 @@ import {
 import { publishSwapPageFields, readSwapPageState } from '../swap-page-store'
 import { useWalletActionExecutionMode } from '../../../hooks/useWalletActionExecutionMode'
 import type { BalanceDomain } from '../../../components/account/BalanceDomainTabs'
-import type { QuoteDepositExecutionMode } from '@/popup/services/quote-deposit-transfer-client'
+import type { QuoteDepositExecutionMode } from '@/services/swap/popup/quote-deposit-transfer-client'
 
 type SwapAccountInput = {
   readonly searchParams: URLSearchParams

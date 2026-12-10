@@ -1,3 +1,4 @@
+import { SWAP_PROVIDERS } from '@/services/swap/registry'
 import type {
   BestSwapQuoteResult,
   SwapQuote,
@@ -7,13 +8,13 @@ import type {
   SwapQuoteRequest
 } from '@/services/swap/types'
 
-export { createOneClickSwapQuoteProvider } from './one-click'
+export { createNearIntentsSwapQuoteProvider } from '../providers/near-intents/adapter'
 export { createRheaSwapQuoteProvider } from './rhea'
 
 const RAW_AMOUNT_PATTERN = /^(0|[1-9][0-9]{0,77})$/
 const PROVIDER_PRIORITY: Readonly<Record<SwapQuoteProviderId, number>> = {
-  rhea: 0,
-  'one-click': 1
+  rhea: SWAP_PROVIDERS.rhea.order,
+  'near-intents': SWAP_PROVIDERS['near-intents'].order
 }
 export const SWAP_PROVIDER_QUOTE_TIMEOUT_MS = 25_000
 

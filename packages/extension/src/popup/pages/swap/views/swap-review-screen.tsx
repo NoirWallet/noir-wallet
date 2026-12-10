@@ -4,11 +4,11 @@ import {
   formatInsufficientBalance,
   formatSymbol
 } from '@/lib/format'
-import { quoteReviewPrimaryAction } from '@/popup/services/quote-review'
+import { quoteReviewPrimaryAction } from '@/services/swap/popup/quote-review'
 import { QuoteReviewChanges } from '@/popup/components/transaction/QuoteReviewChanges'
 import { SwapReviewView } from './swap-review-view'
 import { CrossChainSendReviewView } from '../../../components/transaction/CrossChainSendReviewView'
-import { calculateSwapPriceImpact, formatSwapReviewFiat } from '@/popup/services/swap-estimate'
+import { calculateSwapPriceImpact, formatSwapReviewFiat } from '@/services/swap/popup/estimate'
 import { getCrossChainSendRouteCost } from '@/popup/services/cross-chain-send-assets'
 import { TransactionNotice } from '../../../components/transaction/TransactionNotice'
 import { AmountDisplay } from '../../../components/common/AmountDisplay'
@@ -23,7 +23,7 @@ import {
   getPreparedSwapNetworkFee,
   isValidSwapZcashRecipient,
   resolveSwapSourceExecutionTarget
-} from '@/popup/services/swap-page-model'
+} from '@/services/swap/popup/page-model'
 import { useSettingsStore } from '@/store/settings-store'
 import { readSwapPageRefs, readSwapPageView } from '../swap-page-store'
 import type { SwapPageSources } from '../types'
@@ -37,7 +37,7 @@ export function renderSwapReview({ actions, quote, session }: SwapPageSources) {
     executionSourceMode,
     feeTier,
     fundingSource,
-    handleNativeIntentsQuoteExpiry,
+    handleNativeNearIntentsQuoteExpiry,
     hasInsufficientFunds,
     isPreparingReview,
     isPrivateFunding,
@@ -53,7 +53,7 @@ export function renderSwapReview({ actions, quote, session }: SwapPageSources) {
     reviewLiveQuote,
     rheaReview,
     rheaSigningReview,
-    nativeIntentsRoute,
+    nativeNearIntentsRoute,
     shieldNativeZecSwap,
     swap,
     transferPreparationError,
@@ -95,7 +95,7 @@ export function renderSwapReview({ actions, quote, session }: SwapPageSources) {
   } = actions
   const { loadSourceFeeTierPreviews, reviewedEvmFeeSelection, reviewingApproval } = quote
   const { reviewAfterQuoteRefresh } = readSwapPageRefs()
-  if (viewStep === 'review' && nativeIntentsRoute && swap.tokenIn && swap.tokenOut) {
+  if (viewStep === 'review' && nativeNearIntentsRoute && swap.tokenIn && swap.tokenOut) {
     const review = nativeReview
     const confidential = shieldNativeZecSwap
     return (
@@ -149,7 +149,7 @@ export function renderSwapReview({ actions, quote, session }: SwapPageSources) {
         preparationError={
           transferPreparationError ?? (!review && !swap.isQuoting ? swap.quoteError : null)
         }
-        onRetryPreparation={handleNativeIntentsQuoteExpiry}
+        onRetryPreparation={handleNativeNearIntentsQuoteExpiry}
         actionStatus={
           refreshedNativeFeeScope &&
           refreshedNativeFeeScope === nativeReviewScope &&
@@ -173,7 +173,7 @@ export function renderSwapReview({ actions, quote, session }: SwapPageSources) {
         onRetryFee={feeEstimate.retry}
         fundingSource={fundingSource}
         insufficient={hasInsufficientFunds}
-        onRefreshQuote={handleNativeIntentsQuoteExpiry}
+        onRefreshQuote={handleNativeNearIntentsQuoteExpiry}
         quoteExpired={!review && !swap.isQuoting}
         quoteRefreshing={swap.isQuoting}
         quoteAcceptanceLabel={nativeReviewStatus.acceptLabel}

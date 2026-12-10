@@ -1,5 +1,5 @@
 import { ShieldSwapTokenDialog } from '../components/shield-swap-token-dialog'
-import type { RheaSwapToken } from '@/services/swap/rhea-swap'
+import type { RheaSwapToken } from '@/services/swap/providers/rhea'
 import { isZecToken } from '../utils/helper'
 import {
   SHIELD_SWAP_ZEC_INTENTS_SELECTION_ID,
@@ -13,7 +13,7 @@ import type { SwapPageSources } from '../types'
 export function ShieldSwapPickers({ actions, session }: SwapPageSources) {
   const { navigate } = useNavigate()
   const { shieldNativeZecSwap, swap } = useSwapPageView()
-  const { activateShieldIntentsZecSwap, activateShieldNativeZecSwap, selectNativeZecSource } =
+  const { activateShieldNearIntentsZecSwap, activateShieldNativeZecSwap, selectNativeZecSource } =
     actions
   const {
     nativeConfidentialDestinationTokens,
@@ -83,7 +83,7 @@ export function ShieldSwapPickers({ actions, session }: SwapPageSources) {
           selectNativeZecSource('transparent')
         else if (selectionId === SHIELD_SWAP_ZEC_NATIVE_SELECTION_ID) activateShieldNativeZecSwap()
         else if (selectionId === SHIELD_SWAP_ZEC_INTENTS_SELECTION_ID)
-          activateShieldIntentsZecSwap()
+          activateShieldNearIntentsZecSwap()
         else {
           setShieldZecSource('intents')
           shieldSourceInitialized.current = true

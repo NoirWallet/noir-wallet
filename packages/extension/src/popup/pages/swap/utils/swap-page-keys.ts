@@ -22,8 +22,8 @@ export const SESSION_SHARED_KEYS = [
   'mainWalletOwnedSource',
   'maxSelected',
   'nativeConfidentialDestinations',
-  'nativeIntentsCatalog',
-  'nativeIntentsManagedAssets',
+  'nativeNearIntentsCatalog',
+  'nativeNearIntentsManagedAssets',
   'networkFeeTier',
   'ordinarySwapRequested',
   'pendingRheaEvmAfterApproval',
@@ -46,12 +46,12 @@ export const SESSION_SHARED_KEYS = [
 ] as const
 
 export const QUOTE_SHARED_KEYS = [
-  'handleNativeIntentsQuoteExpiry',
-  'nativeIntentsQuote',
-  'nativeIntentsQuoteReady',
-  'nativeIntentsRequest',
-  'nativeIntentsRequestKey',
-  'nativeIntentsRoute',
+  'handleNativeNearIntentsQuoteExpiry',
+  'nativeNearIntentsQuote',
+  'nativeNearIntentsQuoteReady',
+  'nativeNearIntentsRequest',
+  'nativeNearIntentsRequestKey',
+  'nativeNearIntentsRoute',
   'reviewLiveQuote',
   'rheaReviewScope'
 ] as const

@@ -4,27 +4,27 @@ import {
   normalizeCrossChainToTokenList,
   normalizeFromTokenList
 } from '../../../src/services/swap/catalog/rhea.ts'
-import { serializeQuoteRequest } from '../../../src/services/swap/rhea-swap/protocol.ts'
+import { serializeQuoteRequest } from '../../../src/services/clients/near-intents/private/viewer.ts'
 import {
   parseRheaSwapQuoteRequest,
   toRheaSwapToken,
   toRheaSwapProtocolRequest
-} from '../../../src/services/swap/rhea-swap/model.ts'
-import { parseRheaSwapToken } from '../../../src/services/swap/rhea-swap/runtime.ts'
+} from '../../../src/services/swap/providers/rhea/model.ts'
+import { parseRheaSwapToken } from '../../../src/services/swap/providers/rhea/runtime.ts'
 import {
   filterSelectableSwapDestinationTokens,
   filterSwapDestinationTokens
-} from '../../../src/popup/services/swap-page-model.ts'
+} from '../../../src/services/swap/popup/page-model.ts'
 import {
   getRheaSwapErrorMessage,
   RheaSwapClientError
-} from '../../../src/services/swap/rhea-swap/client/errors.ts'
-import { buildInitialSwapCatalogPlan } from '../../../src/popup/services/swap-catalog-loading.ts'
-import { resolveSwapTokenSelection } from '../../../src/popup/services/swap-token-selection.ts'
+} from '../../../src/services/swap/providers/rhea/popup/errors.ts'
+import { buildInitialSwapCatalogPlan } from '../../../src/services/swap/popup/catalog-loading.ts'
+import { resolveSwapTokenSelection } from '../../../src/services/swap/popup/token-selection.ts'
 import {
   MemoryRheaSwapQuoteSessionStore,
   RheaSwapService
-} from '../../../src/services/swap/rhea-swap/service.ts'
+} from '../../../src/services/swap/providers/rhea/background/service.ts'
 
 const zcashCatalogRow = Object.freeze({
   assetId: 'zec:mainnet:native',

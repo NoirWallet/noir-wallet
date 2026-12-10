@@ -2,7 +2,7 @@ import type { ActivityItem, ActivityScope } from '@/core/activity'
 import { resolveEvmNetworkCatalog } from '@/core/chains/evm-runtime-config'
 import { resolveChainIconAlias } from '@/lib/chain-icon'
 import type { Network } from '@/types'
-import type { AccountNetworkView } from './account-networks-client'
+import type { AccountNetworkView } from '@/core/accounts/account-networks-view'
 import type { EvmTransferReview } from './evm-wallet-client'
 import { getPendingEvmActivityOrigin } from './multichain-activity-presentation'
 

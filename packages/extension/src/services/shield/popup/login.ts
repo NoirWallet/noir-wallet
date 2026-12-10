@@ -1,7 +1,7 @@
 import { resolveShieldLoginKind, type ShieldLoginKind } from '@/core/accounts/confidential-identity'
 import type { NearMessageKeyFacts } from '@/core/chains/near/key-capabilities'
 import { NEAR_MAINNET_CHAIN_ID } from '@/core/chains/near/near-portfolio-assets'
-import type { AccountNetworksView } from '@/popup/services/account-networks-client'
+import type { AccountNetworksView } from '@/core/accounts/account-networks-view'
 import { getShieldTransferChainIds } from './transfer'
 
 export function accountShieldLoginKind(

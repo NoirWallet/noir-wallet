@@ -1,8 +1,10 @@
+import '../services/install-build-defines.ts'
 import { test } from 'node:test'
 import { expect } from '@playwright/test'
 import { ConfidentialFundingApi } from '../../../src/services/clients/near-intents/private/client.ts'
 import { ConfidentialFundingApiError } from '../../../src/services/clients/near-intents/private/client.ts'
 import { ConfidentialFundingCoordinator } from '../../../src/services/shield/providers/near-confidential/background/coordinator.ts'
+import { loadActiveNearTransferContext } from '../../../src/background/near-transfer.ts'
 import {
   createNearShieldDeposit,
   createNearShieldDepositSigning
@@ -1505,7 +1507,8 @@ test('Ledger NEAR deposits use the public account and reject private execution',
     const deposit = createNearShieldDeposit(
       activeNearStorage(importedSource),
       'https://near.example',
-      signer
+      signer,
+      { loadContext: loadActiveNearTransferContext }
     )
     const imported = await deposit.resolveAccount(nearDepositIdentity(importedSource))
     expect(imported.mainAccountId).toBe(nearAccount)
@@ -1521,7 +1524,8 @@ test('Ledger NEAR deposits use the public account and reject private execution',
     const ledgerDeposit = createNearShieldDeposit(
       activeNearStorage(ledgerSource),
       'https://near.example',
-      signer
+      signer,
+      { loadContext: loadActiveNearTransferContext }
     )
     const ledger = await ledgerDeposit.resolveAccount(nearDepositIdentity(ledgerSource))
     expect(ledger.mainAccountId).toBe(nearAccount)
@@ -1539,7 +1543,8 @@ test('Ledger NEAR deposits use the public account and reject private execution',
           capabilities: ['evm']
         }),
         'https://near.example',
-        signer
+        signer,
+        { loadContext: loadActiveNearTransferContext }
       ).resolveAccount(
         nearDepositIdentity({
           kind: 'hardware',
@@ -1557,14 +1562,16 @@ test('Ledger NEAR deposits use the public account and reject private execution',
           capabilities: ['evm', 'near']
         }),
         'https://near.example',
-        signer
+        signer,
+        { loadContext: loadActiveNearTransferContext }
       ).resolveAccount(nearDepositIdentity({ kind: 'hardware', vendor: 'keystone' }))
     ).rejects.toThrow('NEAR Shield deposit requires the active NEAR account')
     await expect(
       createNearShieldDeposit(
         activeNearStorage(importedSource, 1),
         'https://near.example',
-        signer
+        signer,
+        { loadContext: loadActiveNearTransferContext }
       ).resolveAccount(nearDepositIdentity(importedSource))
     ).rejects.toThrow('NEAR Shield deposit requires the active NEAR account')
     expect(calls.derive).toBe(0)
@@ -1694,11 +1701,11 @@ test('a rejected hardware NEAR status proof leaves the broadcast deposit confirm
         }
       }
     },
-    queryOneClickOrderStatus: async () => {
+    queryNearIntentsOrderStatus: async () => {
       events.push('status')
       return null
     },
-    authorizeOneClickOrderOwner: async (_scope, sign) => {
+    authorizeNearIntentsOrderOwner: async (_scope, sign) => {
       events.push('authorize')
       await sign({
         id: 'challenge-id',

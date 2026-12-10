@@ -2,7 +2,7 @@ import { parseNearAccountId } from '@/core/chains/near'
 import { nearDirectQuoteAsset } from '@/core/chains/near/near-incognito-move'
 import { resolveNearAddressRole } from '@/core/accounts/near-address-role'
 import { resolveEffectiveAccountNetworks } from '@/popup/lib/effective-active-account'
-import type { AccountNetworksView } from '@/popup/services/account-networks-client'
+import type { AccountNetworksView } from '@/core/accounts/account-networks-view'
 import {
   describeNearPrivateSendRoute,
   type NearPrivateSendAccount,

@@ -2,9 +2,8 @@ import { connectionAuthorizesAccountForWalletStatus, dappManager } from '@/core/
 import { isShieldUnlockRetryError } from '@/core/dapp/shield-provider'
 import { DEFAULT_NETWORK } from '@/lib/runtime-network'
 import { rehydrateWalletStore, useWalletStore } from '@/store/wallet-store'
-import { credentialSession } from '@/background/credential-session'
 import type { ConfidentialFundingCoordinator } from '../providers/near-confidential/background/coordinator'
-import type { ShieldService } from '../service'
+import type { ShieldService } from './shield-service'
 import { handleShieldDAppRequest, resolveShieldDappScope } from './dapp-handler'
 
 export async function handleShieldDappChainRequest(input: {
@@ -14,6 +13,7 @@ export async function handleShieldDappChainRequest(input: {
   readonly getCoordinator: () => ConfidentialFundingCoordinator | null
   readonly getService?: () => ShieldService | null
   readonly promptUnlock: () => Promise<void>
+  readonly hasUnlockSession: () => Promise<boolean>
   readonly readActiveAccount: () => Promise<Readonly<{
     reference: Readonly<{ walletId: string; accountId: string }>
   }> | null>
@@ -23,7 +23,7 @@ export async function handleShieldDappChainRequest(input: {
     summary: Readonly<Record<string, string>>
   ) => Promise<Readonly<{ approved: boolean }>>
 }): Promise<unknown> {
-  if (!(await credentialSession.hasUnlockSession())) await input.promptUnlock()
+  if (!(await input.hasUnlockSession())) await input.promptUnlock()
   await rehydrateWalletStore()
   const readShieldScope = async () => {
     const wallet = useWalletStore.getState()

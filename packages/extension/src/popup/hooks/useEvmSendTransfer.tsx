@@ -1,3 +1,7 @@
+import type {
+  AccountNetworksCatalogView,
+  AccountNetworksView
+} from '@/core/accounts/account-networks-view'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { PortfolioAssetView, PortfolioChainView, PortfolioReadModel } from '@/core/portfolio'
 import { getAccountDisplayName } from '@/lib/format'
@@ -47,7 +51,7 @@ import {
 } from '@/popup/services/send-transaction-analytics'
 import { useEvmSendSupport } from '@/popup/hooks/useEvmSendSupport'
 import { carryQuotePreview } from '@/popup/hooks/useQuoteReview'
-import { rheaQuoteTerms } from '@/popup/services/quote-review'
+import { rheaQuoteTerms } from '@/services/swap/popup/quote-review'
 import { getShieldTransferChainIds } from '@/services/shield/popup/transfer'
 import {
   isCurrentAccountPrivateEvmAddress,
@@ -65,24 +69,20 @@ import { useSettingsStore } from '@/store/settings-store'
 import { useSwapPreferences } from '@/store/swap-store'
 import { getChainEndpointRuntimeKey } from '@/core/chains/chain-endpoint-settings'
 import { LatestAttempt } from '@/lib/async-utils'
-import { rheaSwapClient } from '@/popup/services/rhea-swap-client'
-import { getRheaSwapErrorMessage } from '@/services/swap/rhea-swap/pop-client/errors'
+import { rheaSwapClient } from '@/services/swap/popup/rhea-swap-client'
+import { getRheaSwapErrorMessage } from '@/services/swap/providers/rhea/popup/errors'
 import { resolveEffectiveActiveAccountIdentity } from '@/popup/lib/effective-active-account'
-import {
-  accountNetworksClient,
-  type AccountNetworksCatalogView,
-  type AccountNetworksView
-} from '@/popup/services/account-networks-client'
+import { accountNetworksClient } from '@/popup/services/account-networks-client'
 import { receiveTargetsClient } from '@/popup/services/receive-targets-client'
-import { getEnabledSwapChains } from '@/popup/services/swap-catalog-loading'
-import { getRheaSwapQuoteDeadline, isRheaSwapQuoteFresh } from '@/popup/services/swap-page-model'
+import { getEnabledSwapChains } from '@/services/swap/popup/catalog-loading'
+import { getRheaSwapQuoteDeadline, isRheaSwapQuoteFresh } from '@/services/swap/popup/page-model'
 import {
   buildPublicPrivateSendPreviewRequest,
   createPublicPrivateSendPreviewKey,
   getPublicPrivateSendRouteCost,
   resolvePublicPrivateSendQuotePair
 } from '@/popup/services/public-private-send-preview'
-import type { RheaSwapQuoteView } from '@/services/swap/rhea-swap'
+import type { RheaSwapQuoteView } from '@/services/swap/providers/rhea'
 import { readEvmSendDestinationSupport } from '@/popup/services/evm-send-catalog'
 import { createCrossChainSendCapabilities } from '@/popup/services/cross-chain-send-assets'
 

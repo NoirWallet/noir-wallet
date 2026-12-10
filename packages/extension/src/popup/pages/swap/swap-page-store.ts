@@ -5,19 +5,19 @@ import type {
   RheaSwapEvmCallView,
   RheaSwapQuoteView,
   RheaSwapReviewView
-} from '@/services/swap/rhea-swap'
+} from '@/services/swap/providers/rhea'
 import { DEFAULT_NETWORK_FEE_TIER, type NetworkFeeTier } from '@/core/transactions/domain'
 import type { EvmFeeSelection } from '@/infrastructure/chains/evm'
-import type { QuoteReviewCandidate } from '@/popup/services/quote-review'
-import type { CombinedSwapFeeLimit } from '@/popup/services/rhea-evm-approval'
-import type { SwapQuoteRefreshTarget } from '@/popup/services/swap-page-model'
+import type { QuoteReviewCandidate } from '@/services/swap/popup/quote-review'
+import type { CombinedSwapFeeLimit } from '@/services/swap/popup/rhea-evm-approval'
+import type { SwapQuoteRefreshTarget } from '@/services/swap/popup/page-model'
 import type { AdditionalReceiveTargetView } from '@/popup/services/receive-targets-client'
 import type {
-  NativeZecIntentsSwapReview,
-  PrepareNativeZecIntentsSwapInput
-} from '@/popup/services/native-zec-intents-swap-client'
-import type { PreparedQuoteDepositTransfer } from '@/popup/services/quote-deposit-transfer-client'
-import type { buildLiveSwapQuoteRequest } from '@/popup/services/swap-page-model'
+  NativeZecNearIntentsSwapReview,
+  PrepareNativeZecNearIntentsSwapInput
+} from '@/services/swap/popup/native-zec-swap-client'
+import type { PreparedQuoteDepositTransfer } from '@/services/swap/popup/quote-deposit-transfer-client'
+import type { buildLiveSwapQuoteRequest } from '@/services/swap/popup/page-model'
 import type { SwapQuoteProviderId } from '@/services/swap/types'
 import type {
   PendingRheaEvmAfterApproval,
@@ -51,8 +51,8 @@ type SessionSharedSource = Pick<
   | 'lockedAssetFlowRequested'
   | 'mainWalletOwnedSource'
   | 'nativeConfidentialDestinations'
-  | 'nativeIntentsCatalog'
-  | 'nativeIntentsManagedAssets'
+  | 'nativeNearIntentsCatalog'
+  | 'nativeNearIntentsManagedAssets'
   | 'ordinarySwapRequested'
   | 'portfolio'
   | 'privateFundingRequestId'
@@ -69,10 +69,10 @@ type NullableUnlessBoolean<T> = {
   [K in keyof T]: T[K] extends boolean ? T[K] : T[K] | null
 }
 
-type NativeIntentsRequest = {
+type NativeNearIntentsRequest = {
   readonly scope: string
   readonly key: string
-  readonly input: PrepareNativeZecIntentsSwapInput
+  readonly input: PrepareNativeZecNearIntentsSwapInput
 }
 
 interface SwapPagePublishedData extends NullableUnlessBoolean<SessionSharedSource> {
@@ -103,14 +103,17 @@ interface SwapPagePublishedData extends NullableUnlessBoolean<SessionSharedSourc
   stageQuoteReview: ((scope: string, candidate: QuoteReviewCandidate) => boolean) | null
   swapEventBase: (() => TrackOptions) | null
   walletDestinationTarget: AdditionalReceiveTargetView | null
-  handleNativeIntentsQuoteExpiry: (() => void) | null
-  nativeIntentsQuote: { readonly key: string; readonly review: NativeZecIntentsSwapReview } | null
-  nativeIntentsQuoteReady: boolean
-  /** Review and execution use the native ZEC Intents quote instead of RHEA. */
-  nativeIntentsRoute: boolean
-  nativeIntentsRequest: NativeIntentsRequest | null
-  nativeIntentsRequestKey: string | null
-  nativeIntentsSubmittingQuoteId: RefObject<string | null>
+  handleNativeNearIntentsQuoteExpiry: (() => void) | null
+  nativeNearIntentsQuote: {
+    readonly key: string
+    readonly review: NativeZecNearIntentsSwapReview
+  } | null
+  nativeNearIntentsQuoteReady: boolean
+  /** Review and execution use the native ZEC Near Intents quote instead of RHEA. */
+  nativeNearIntentsRoute: boolean
+  nativeNearIntentsRequest: NativeNearIntentsRequest | null
+  nativeNearIntentsRequestKey: string | null
+  nativeNearIntentsSubmittingQuoteId: RefObject<string | null>
   reviewLiveQuote:
     | ((
         feeTierOverride?: NetworkFeeTier,
@@ -163,7 +166,7 @@ const swapPageRefs = {
     } | null
   },
   lastRequestedQuoteKey: { current: null as string | null },
-  nativeIntentsSubmittingQuoteId: { current: null as string | null },
+  nativeNearIntentsSubmittingQuoteId: { current: null as string | null },
   pendingQuoteTransfer: { current: null as PreparedQuoteDepositTransfer | null },
   pendingRheaSigningQuote: {
     current: null as Readonly<{
@@ -180,7 +183,7 @@ function resetSwapPageRefs() {
   swapPageRefs.autoReviewStartedScope.current = null
   swapPageRefs.combinedSwapConsent.current = null
   swapPageRefs.lastRequestedQuoteKey.current = null
-  swapPageRefs.nativeIntentsSubmittingQuoteId.current = null
+  swapPageRefs.nativeNearIntentsSubmittingQuoteId.current = null
   swapPageRefs.pendingQuoteTransfer.current = null
   swapPageRefs.pendingRheaSigningQuote.current = null
   swapPageRefs.preparingReview.current = false
@@ -230,8 +233,8 @@ const initialSwapPageData: SwapPageData = {
   lockedAssetFlowRequested: false,
   mainWalletOwnedSource: null,
   nativeConfidentialDestinations: null,
-  nativeIntentsCatalog: [],
-  nativeIntentsManagedAssets: null,
+  nativeNearIntentsCatalog: [],
+  nativeNearIntentsManagedAssets: null,
   ordinarySwapRequested: false,
   pendingQuoteTransfer: swapPageRefs.pendingQuoteTransfer,
   pendingRheaSigningQuote: swapPageRefs.pendingRheaSigningQuote,
@@ -251,13 +254,13 @@ const initialSwapPageData: SwapPageData = {
   swapEventBase: null,
   walletDestinationTarget: null,
   walletSourcesScope: null,
-  handleNativeIntentsQuoteExpiry: null,
-  nativeIntentsQuote: null,
-  nativeIntentsQuoteReady: false,
-  nativeIntentsRoute: false,
-  nativeIntentsRequest: null,
-  nativeIntentsRequestKey: null,
-  nativeIntentsSubmittingQuoteId: swapPageRefs.nativeIntentsSubmittingQuoteId,
+  handleNativeNearIntentsQuoteExpiry: null,
+  nativeNearIntentsQuote: null,
+  nativeNearIntentsQuoteReady: false,
+  nativeNearIntentsRoute: false,
+  nativeNearIntentsRequest: null,
+  nativeNearIntentsRequestKey: null,
+  nativeNearIntentsSubmittingQuoteId: swapPageRefs.nativeNearIntentsSubmittingQuoteId,
   reviewLiveQuote: null,
   rheaReviewScope: null
 }
@@ -293,7 +296,7 @@ export function readSwapPageRefs() {
     autoReviewStartedScope: state.autoReviewStartedScope,
     combinedSwapConsent: state.combinedSwapConsent,
     lastRequestedQuoteKey: state.lastRequestedQuoteKey,
-    nativeIntentsSubmittingQuoteId: state.nativeIntentsSubmittingQuoteId,
+    nativeNearIntentsSubmittingQuoteId: state.nativeNearIntentsSubmittingQuoteId,
     pendingQuoteTransfer: state.pendingQuoteTransfer,
     pendingRheaSigningQuote: state.pendingRheaSigningQuote,
     preparingReview: state.preparingReview,
@@ -346,7 +349,7 @@ const SWAP_PAGE_VIEW_KEYS = [
   'executionSourceMode',
   'feeTier',
   'fundingSource',
-  'handleNativeIntentsQuoteExpiry',
+  'handleNativeNearIntentsQuoteExpiry',
   'hasInsufficientFunds',
   'isPreparingReview',
   'isPrivateFunding',
@@ -356,12 +359,12 @@ const SWAP_PAGE_VIEW_KEYS = [
   'liveQuoteRequest',
   'lockedAssetFlowRequested',
   'nativeConfidentialDestinations',
-  'nativeIntentsCatalog',
-  'nativeIntentsManagedAssets',
-  'nativeIntentsQuote',
-  'nativeIntentsQuoteReady',
-  'nativeIntentsRequest',
-  'nativeIntentsRoute',
+  'nativeNearIntentsCatalog',
+  'nativeNearIntentsManagedAssets',
+  'nativeNearIntentsQuote',
+  'nativeNearIntentsQuoteReady',
+  'nativeNearIntentsRequest',
+  'nativeNearIntentsRoute',
   'networkFeeTier',
   'ordinarySwapRequested',
   'pendingRheaEvmAfterApproval',

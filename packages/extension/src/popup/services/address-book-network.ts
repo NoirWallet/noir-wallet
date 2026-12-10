@@ -5,7 +5,7 @@ import { DEFAULT_NETWORK } from '@/lib/runtime-network'
 import { resolveChainIconAlias } from '@/lib/chain-icon'
 import { parseSupportedBitcoinAddress } from '@/core/chains/bitcoin'
 import { parseZcashAddress } from '@/core/address-book/address-book'
-import type { AccountNetworksCatalogView } from '@/popup/services/account-networks-client'
+import type { AccountNetworksCatalogView } from '@/core/accounts/account-networks-view'
 import type { AddressBookContact } from '@/core/address-book/address-book'
 import { ALL_EVM_NETWORKS_CHAIN_ID, ALL_EVM_NETWORKS_NAME } from '@/core/address-book/address-book'
 

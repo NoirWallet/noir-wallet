@@ -4,16 +4,16 @@ import {
   buildInitialSwapCatalogPlan,
   isSwapAssetOnEnabledChain,
   pickProvisionalSwapSource
-} from '../../../src/popup/services/swap-catalog-loading.ts'
+} from '../../../src/services/swap/popup/catalog-loading.ts'
 import {
   getSavedSwapDestinationAssetId,
   resolveSwapTokenSelection,
   shouldWaitForSwapDestination
-} from '../../../src/popup/services/swap-token-selection.ts'
+} from '../../../src/services/swap/popup/token-selection.ts'
 import {
   buildWalletSwapSourceBalances,
   swapTokenBalanceKey
-} from '../../../src/popup/services/swap-page-model.ts'
+} from '../../../src/services/swap/popup/page-model.ts'
 
 const zcashChain = {
   id: 'bip122:00040fe8ec8471911baa1db1266ea15d',

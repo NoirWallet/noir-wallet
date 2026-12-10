@@ -1,4 +1,4 @@
-import { resolveManagedIntentsAssets } from '../../../src/services/clients/near-intents/assets/index.ts'
+import { resolveManagedNearIntentsAssets } from '../../../src/services/clients/near-intents/assets/index.ts'
 import { test } from 'node:test'
 import { expect } from '@playwright/test'
 
@@ -1530,7 +1530,7 @@ test('lists official cross-network USDC destinations from the managed catalog', 
       decimals: 6
     }
   ]
-  const managed = resolveManagedIntentsAssets(tokens, 'mainnet', getEvmNetworkConfigs('mainnet'))
+  const managed = resolveManagedNearIntentsAssets(tokens, 'mainnet', getEvmNetworkConfigs('mainnet'))
   const model = {
     chains: ['eip155:1', 'eip155:8453'].map(id => ({
       chain: chains.resolve(id),
@@ -1641,7 +1641,7 @@ test('lists official cross-network USDC destinations from the managed catalog', 
         { chain: chains.resolve('eip155:56'), status: 'ready', assets: [], errorCodes: [] }
       ]
     },
-    resolveManagedIntentsAssets(bnbTokens, 'mainnet', getEvmNetworkConfigs('mainnet')),
+    resolveManagedNearIntentsAssets(bnbTokens, 'mainnet', getEvmNetworkConfigs('mainnet')),
     bnbTokens,
     'mainnet'
   )
@@ -1780,7 +1780,7 @@ test('includes funded public NEAR in the Shield picker without changing EVM sele
         decimals: 6
       }
     ]
-    const managed = resolveManagedIntentsAssets(
+    const managed = resolveManagedNearIntentsAssets(
       evmTokens,
       'mainnet',
       getEvmNetworkConfigs('mainnet')

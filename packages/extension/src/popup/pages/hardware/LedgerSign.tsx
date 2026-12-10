@@ -15,7 +15,7 @@ import {
   type LedgerSigningView
 } from '../../services/ledger-signing-client'
 import type { LedgerTransport } from '@/lib/ledger/device'
-import { swapApprovalContinuationClient } from '../../services/swap-approval-continuation-client'
+import { swapApprovalContinuationClient } from '../../../services/swap/popup/approval-continuation-client'
 import { formatHardwareSigningError } from '@/lib/hardware-signing-error'
 import { closeHardwareSignSurface } from '@/lib/hardware/sign-launcher'
 import { logger } from '@/lib/logger'

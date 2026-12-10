@@ -3,7 +3,7 @@ import { test } from 'node:test'
 
 // Evaluated by the config module at import time, as the isolated Nym build defines it.
 globalThis.__NYM_PRIVATE_BROADCAST__ = true
-// Read when a quote is requested; empty selects the default 1Click proxy.
+// Read when a quote is requested; empty selects the default Near Intents proxy.
 globalThis.__CONFIDENTIAL_ONE_CLICK_API_URL__ = ''
 
 const { lookupTransaction, getAddressTxids, getVerboseTransaction, getBlockCount, zcashNodeRpc } =
@@ -16,7 +16,7 @@ const {
   parseNymRelayRequest,
   setNymPrivateFetchRelay
 } = await import('../../../../src/core/nym/private-fetch-relay.ts')
-const { fetchQuote } = await import('../../../../src/services/swap/quote/one-click.ts')
+const { fetchQuote } = await import('../../../../src/services/clients/near-intents/quote.ts')
 const { NYM_BROADCAST_UNAVAILABLE_MESSAGE } =
   await import('../../../../src/core/zcash/wallet-rpc-errors.ts')
 const { createNymRoutedFetch } = await import('../../../../src/core/nym/fetch-router.ts')

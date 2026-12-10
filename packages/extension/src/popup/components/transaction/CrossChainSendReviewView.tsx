@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react'
-import type { RheaSwapReviewView, RheaSwapToken } from '@/services/swap/rhea-swap'
+import type { RheaSwapReviewView, RheaSwapToken } from '@/services/swap/providers/rhea'
 import {
   formatChainName,
   formatInsufficientBalance,
@@ -10,7 +10,7 @@ import { formatSwapReceiveSymbol } from '@/lib/swap-receive-symbol'
 import { formatBaseUnitDecimalAmount } from '@/lib/number-format'
 import { AmountDisplay } from '@/popup/components/common/AmountDisplay'
 import { TransactionNotice } from '@/popup/components/transaction/TransactionNotice'
-import { quoteReviewPrimaryAction } from '@/popup/services/quote-review'
+import { quoteReviewPrimaryAction } from '@/services/swap/popup/quote-review'
 import { QuoteFeeAmount } from './QuoteFeeAmount'
 import { RouteProviderLabel } from './RouteProviderLabel'
 import { TransactionReviewView } from './TransactionReviewView'

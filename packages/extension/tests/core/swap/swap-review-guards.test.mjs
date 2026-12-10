@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 
-import { nativeZecIntentsReviewChanged } from '../../../src/core/services/native-zec-intents-swap.ts'
+import { nativeZecNearIntentsReviewChanged } from '../../../src/services/clients/near-intents/native-zec-swap.ts'
 import { privateFundingMinimumShortfall } from '../../../src/popup/pages/swap/utils/private-funding-minimum.ts'
 
 const now = 1_700_000_000_000
@@ -31,16 +31,16 @@ function review(overrides = {}) {
 test('a current native ZEC review matches until a checked field changes', () => {
   const reviewed = review()
   const input = { current: reviewed, reviewed, walletId: 'wallet-1', accountId: 'account-1', now }
-  assert.equal(nativeZecIntentsReviewChanged(input), false)
+  assert.equal(nativeZecNearIntentsReviewChanged(input), false)
   assert.equal(
-    nativeZecIntentsReviewChanged({
+    nativeZecNearIntentsReviewChanged({
       ...input,
       current: review({ refundAddress: 'u1other' })
     }),
     false
   )
   assert.equal(
-    nativeZecIntentsReviewChanged({
+    nativeZecNearIntentsReviewChanged({
       ...input,
       current: review({ refundAddress: 'u1other' }),
       checkRefundAddress: true
@@ -48,14 +48,14 @@ test('a current native ZEC review matches until a checked field changes', () => 
     true
   )
   assert.equal(
-    nativeZecIntentsReviewChanged({
+    nativeZecNearIntentsReviewChanged({
       ...input,
       current: review({ expiresAt: now + 5_000 })
     }),
     true
   )
   assert.equal(
-    nativeZecIntentsReviewChanged({
+    nativeZecNearIntentsReviewChanged({
       ...input,
       current: review({
         destination: { ...destination, recipient: 'other.near' }
@@ -64,7 +64,7 @@ test('a current native ZEC review matches until a checked field changes', () => 
     true
   )
   assert.equal(
-    nativeZecIntentsReviewChanged({
+    nativeZecNearIntentsReviewChanged({
       ...input,
       current: review({ amountZats: '2' })
     }),

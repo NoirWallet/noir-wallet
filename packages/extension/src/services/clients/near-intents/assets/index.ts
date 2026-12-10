@@ -2,9 +2,9 @@ export { NEAR_NATIVE_WALLET_ASSET_ID, ZEC_ZCASH_ASSET, WNEAR_NEAR_ASSET } from '
 export { isDeprecatedIntentsToken } from './deprecated'
 export { resolveIntentsEvmAssets, resolveIntentsEvmChainId } from './evm'
 export {
-  findManagedIntentsAssetByReference,
-  resolveManagedIntentsAsset,
-  resolveManagedIntentsAssets,
+  findManagedNearIntentsAssetByReference,
+  resolveManagedNearIntentsAsset,
+  resolveManagedNearIntentsAssets,
   resolveSwapTokenAssetIds
 } from './managed'
 export { createIntentsWalletAssetCatalog, resolveIntentsWalletAsset } from './wallet'

@@ -6,7 +6,7 @@ import nearLogo from '@/images/figma-near-confidential.svg'
 import { collectNearDirectoryIncognitoAccountIds } from '@/core/accounts/near-address-role'
 import { parseNearAccountId } from '@/core/chains/near'
 import type { PortfolioAssetView, PortfolioChainView } from '@/core/portfolio'
-import { postExactQuote } from '@/services/clients/near-intents/api'
+import { postExactQuote } from '@/services/shield/near-intents'
 import { AmountDisplay } from '@/popup/components/common/AmountDisplay'
 import type { ChainSelectorOption } from '@/popup/components/common/ChainSelector'
 import { RecipientSelector } from '@/popup/components/transaction/RecipientSelector'
@@ -25,7 +25,7 @@ import {
 import { carryQuotePreview } from '@/popup/hooks/useQuoteReview'
 import { useNavigate } from '@/popup/provider/Router'
 import { accountNetworksClient } from '@/popup/services/account-networks-client'
-import { readNearSendSpendableRaw } from '@/popup/services/near-quote-asset-execution'
+import { readNearSendSpendableRaw } from '@/services/swap/popup/near-quote-asset-execution'
 import {
   nearWalletClient,
   type NearTransferReview,
@@ -45,10 +45,10 @@ import {
 } from '@/popup/services/near-send-validation'
 import { buildPublicPrivateEvmSendPath } from '@/popup/services/evm-send-validation'
 import { formatPortfolioNetworkName } from '@/popup/services/portfolio-format'
-import { rheaQuoteTerms } from '@/popup/services/quote-review'
-import { getRheaSwapErrorMessage } from '@/services/swap/rhea-swap/pop-client/errors'
-import { getSwapQuoteNotice } from '@/popup/services/swap-quote-error-message'
-import { isRheaSwapQuoteFresh } from '@/popup/services/swap-page-model'
+import { rheaQuoteTerms } from '@/services/swap/popup/quote-review'
+import { getRheaSwapErrorMessage } from '@/services/swap/providers/rhea/popup/errors'
+import { getSwapQuoteNotice } from '@/services/swap/providers/rhea/quote-errors'
+import { isRheaSwapQuoteFresh } from '@/services/swap/popup/page-model'
 import { formatSendReviewAmounts, parseSendAmount } from '@/popup/services/send-transfer-model'
 import { openModal } from '@/popup/provider/ModalManager'
 import { useWalletStore } from '@/store/wallet-store'
@@ -627,7 +627,7 @@ function NearConfidentialSendRoute({
       provider={
         <span className="inline-flex items-center gap-2">
           <img src={nearLogo} alt="" className="size-5 rounded" />
-          NEAR Confidential Intents
+          NEAR Confidential NearIntents
           {loading && (
             <Icon
               icon="lucide:loader-circle"

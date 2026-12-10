@@ -2,7 +2,7 @@ import { address, networks, Psbt, Transaction } from 'bitcoinjs-lib'
 import { Buffer } from 'buffer'
 import type { ChainId } from '@/core/chains/domain'
 import { parseSigningSummary, type SigningSummary } from '@/core/keyring/domain'
-import { digestLedgerPayload } from './ledger-evm-dapp-review'
+import { digestLedgerPayload } from '@/lib/ledger/evm-review'
 
 export async function ledgerBitcoinMessageSummary(
   chainId: ChainId,

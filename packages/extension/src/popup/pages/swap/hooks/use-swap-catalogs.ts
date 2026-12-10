@@ -10,25 +10,25 @@ import {
   getCrossChainSendWalletAssetId,
   getCrossChainSendDestinationCandidates
 } from '@/popup/services/cross-chain-send-assets'
-import { rheaSwapClient } from '@/popup/services/rhea-swap-client'
-import { getRheaSwapErrorMessage } from '@/services/swap/rhea-swap/pop-client/errors'
+import { rheaSwapClient } from '@/services/swap/popup/rhea-swap-client'
+import { getRheaSwapErrorMessage } from '@/services/swap/providers/rhea/popup/errors'
 import { readEvmSendDestinationSupport } from '@/popup/services/evm-send-catalog'
-import { swapTokenCatalogClient } from '@/popup/services/swap-token-catalog-client'
+import { swapTokenCatalogClient } from '@/services/swap/popup/token-catalog-client'
 import { logger } from '@/lib/logger'
-import { resolveManagedIntentsCatalog } from '@/popup/services/intents-asset-manager-client'
+import { resolveManagedNearIntentsCatalog } from '@/services/clients/near-intents/asset-manager-client'
 import { listShieldFundingAssets, shieldPortfolioBalances } from '@/services/shield/popup/transfer'
-import { confidentialDestinationFormToken } from '@/popup/services/swap-page-model'
-import { mergeTokenCatalogs } from '@/popup/services/swap-catalog-loading'
+import { confidentialDestinationFormToken } from '@/services/swap/popup/page-model'
+import { mergeTokenCatalogs } from '@/services/swap/popup/catalog-loading'
 import { isZecToken } from '../utils/helper'
 import {
   buildShieldSwapFundingCatalog,
   EMPTY_SHIELD_SWAP_FUNDING_CATALOG
 } from '@/services/shield/popup/swap-zec-sources'
-import { resolveRheaSwapCanonicalAssetId } from '@/services/swap/rhea-swap/asset-identity'
-import { ZEC_ZCASH_ASSET } from '@/services/clients/near-intents/assets'
+import { resolveRheaSwapCanonicalAssetId } from '@/services/swap/providers/rhea/asset-identity'
 import { findAssetPrice } from '@/core/prices'
 import type { AdditionalReceiveTargetsView } from '@/popup/services/receive-targets-client'
-import type { RheaSwapToken } from '@/services/swap/rhea-swap'
+import type { RheaSwapToken } from '@/services/swap/providers/rhea'
+import { ZEC_ZCASH_ASSET } from '@/services/clients/near-intents/assets'
 import type { NearIntentsToken } from '@/services/clients/near-intents/types'
 
 export function useSwapCatalogs(__input: SwapSessionBindings) {
@@ -211,25 +211,25 @@ export function useSwapCatalogs(__input: SwapSessionBindings) {
     (walletActionMode.mode === 'private' ||
       searchParams.get('balanceDomain') === 'private' ||
       requestedCrossChainSourceMode === 'private')
-  const nativeIntentsCatalog = useSwapPageStore(state => state.nativeIntentsCatalog) ?? []
-  const setNativeIntentsCatalog = (tokens: readonly NearIntentsToken[]) =>
-    setSwapPageState({ nativeIntentsCatalog: tokens })
-  // Public native ZEC swaps also compare a direct Intents quote.
-  const nativeIntentsCatalogScope =
+  const nativeNearIntentsCatalog = useSwapPageStore(state => state.nativeNearIntentsCatalog) ?? []
+  const setNativeNearIntentsCatalog = (tokens: readonly NearIntentsToken[]) =>
+    setSwapPageState({ nativeNearIntentsCatalog: tokens })
+  // Public native ZEC swaps also compare a direct Near Intents quote.
+  const nativeNearIntentsCatalogScope =
     shieldSwapSelected ||
     (swap?.isZecSource && currentNetwork === 'mainnet' && !crossChainSendRequested)
       ? `${effectiveWalletId}:${effectiveAccountId}`
       : null
-  const [settledNativeIntentsCatalogScope, setSettledNativeIntentsCatalogScope] = useState<
+  const [settledNativeNearIntentsCatalogScope, setSettledNativeNearIntentsCatalogScope] = useState<
     string | null
   >(null)
-  const nativeIntentsCatalogSettled =
-    nativeIntentsCatalogScope !== null &&
-    nativeIntentsCatalogScope === settledNativeIntentsCatalogScope
+  const nativeNearIntentsCatalogSettled =
+    nativeNearIntentsCatalogScope !== null &&
+    nativeNearIntentsCatalogScope === settledNativeNearIntentsCatalogScope
   useEffect(() => {
-    if (nativeIntentsCatalogScope === null) {
-      setSettledNativeIntentsCatalogScope(null)
-      setNativeIntentsCatalog([])
+    if (nativeNearIntentsCatalogScope === null) {
+      setSettledNativeNearIntentsCatalogScope(null)
+      setNativeNearIntentsCatalog([])
       return
     }
     let active = true
@@ -237,14 +237,14 @@ export function useSwapCatalogs(__input: SwapSessionBindings) {
     void swapTokenCatalogClient
       .readCached()
       .then(tokens => {
-        if (active && !refreshed && tokens.length > 0) setNativeIntentsCatalog(tokens)
+        if (active && !refreshed && tokens.length > 0) setNativeNearIntentsCatalog(tokens)
       })
       .catch(() => {})
     void swapTokenCatalogClient
       .refresh()
       .then(tokens => {
         refreshed = true
-        if (active) setNativeIntentsCatalog(tokens)
+        if (active) setNativeNearIntentsCatalog(tokens)
       })
       .catch(error => {
         if (active) {
@@ -257,23 +257,23 @@ export function useSwapCatalogs(__input: SwapSessionBindings) {
         }
       })
       .finally(() => {
-        if (active) setSettledNativeIntentsCatalogScope(nativeIntentsCatalogScope)
+        if (active) setSettledNativeNearIntentsCatalogScope(nativeNearIntentsCatalogScope)
       })
     return () => {
       active = false
     }
-  }, [nativeIntentsCatalogScope, effectiveWalletId, effectiveAccountId])
-  const nativeIntentsManagedAssets = useMemo(
-    () => resolveManagedIntentsCatalog(nativeIntentsCatalog),
-    [nativeIntentsCatalog]
+  }, [nativeNearIntentsCatalogScope, effectiveWalletId, effectiveAccountId])
+  const nativeNearIntentsManagedAssets = useMemo(
+    () => resolveManagedNearIntentsCatalog(nativeNearIntentsCatalog),
+    [nativeNearIntentsCatalog]
   )
   const nativeConfidentialDestinations = useMemo(
     () =>
       shieldNativeZecSwap
         ? listShieldFundingAssets(
             portfolio,
-            nativeIntentsManagedAssets,
-            nativeIntentsCatalog,
+            nativeNearIntentsManagedAssets,
+            nativeNearIntentsCatalog,
             currentNetwork,
             { confidentialDestination: true }
           )
@@ -281,23 +281,23 @@ export function useSwapCatalogs(__input: SwapSessionBindings) {
     [
       shieldNativeZecSwap,
       portfolio,
-      nativeIntentsManagedAssets,
-      nativeIntentsCatalog,
+      nativeNearIntentsManagedAssets,
+      nativeNearIntentsCatalog,
       currentNetwork
     ]
   )
   const nativeConfidentialDestinationTokens = useMemo(() => {
-    const catalog = new Map(nativeIntentsCatalog.map(token => [token.assetId, token]))
+    const catalog = new Map(nativeNearIntentsCatalog.map(token => [token.assetId, token]))
     return nativeConfidentialDestinations.flatMap(asset => {
       const token = catalog.get(asset.managed.protocolAssetId)
       const formToken = token ? confidentialDestinationFormToken(asset, token) : null
       return formToken ? [formToken] : []
     })
-  }, [nativeConfidentialDestinations, nativeIntentsCatalog])
+  }, [nativeConfidentialDestinations, nativeNearIntentsCatalog])
   const shieldCatalogTokens = useMemo(
     () =>
       shieldSwapSelected
-        ? nativeIntentsCatalog
+        ? nativeNearIntentsCatalog
         : mergeTokenCatalogs(
             privateCatalogRequested ? swap.sourceTokens : swap.sourceTokens.filter(isZecToken),
             privateCatalogRequested
@@ -306,7 +306,7 @@ export function useSwapCatalogs(__input: SwapSessionBindings) {
           ),
     [
       shieldSwapSelected,
-      nativeIntentsCatalog,
+      nativeNearIntentsCatalog,
       privateCatalogRequested,
       swap.sourceTokens,
       swap.crossChainDestinationTokens
@@ -315,7 +315,7 @@ export function useSwapCatalogs(__input: SwapSessionBindings) {
   const shieldManagedAssets = useMemo(
     () =>
       privateCatalogRequested || shieldPickerReady
-        ? resolveManagedIntentsCatalog(shieldCatalogTokens)
+        ? resolveManagedNearIntentsCatalog(shieldCatalogTokens)
         : [],
     [privateCatalogRequested, shieldPickerReady, shieldCatalogTokens]
   )
@@ -363,10 +363,10 @@ export function useSwapCatalogs(__input: SwapSessionBindings) {
   publishSwapPageFields(
     {
       nativeConfidentialDestinations,
-      nativeIntentsManagedAssets,
+      nativeNearIntentsManagedAssets,
       portfolio
     },
-    ['nativeConfidentialDestinations', 'nativeIntentsManagedAssets', 'portfolio']
+    ['nativeConfidentialDestinations', 'nativeNearIntentsManagedAssets', 'portfolio']
   )
 
   return {
@@ -390,7 +390,7 @@ export function useSwapCatalogs(__input: SwapSessionBindings) {
     sendDestinationCatalogRevision,
     setSendDestinationCatalogRevision,
     sendDestinationCatalog,
-    nativeIntentsCatalogSettled,
+    nativeNearIntentsCatalogSettled,
     nativeConfidentialDestinationTokens,
     shieldCatalogTokens,
     managedAssetsByChainAndProtocolId,

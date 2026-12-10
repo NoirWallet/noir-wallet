@@ -4,7 +4,7 @@ import { useCallback, useEffect, useMemo } from 'react'
 import { useNavigate } from '../../../provider/Router'
 import { useWalletActionExecutionMode } from '../../../hooks/useWalletActionExecutionMode'
 import { useSwapPreferences } from '@/store/swap-store'
-import { swapApprovalContinuationClient } from '@/popup/services/swap-approval-continuation-client'
+import { swapApprovalContinuationClient } from '@/services/swap/popup/approval-continuation-client'
 import { IndexedDbTransactionRepository } from '@/infrastructure/persistence/repositories'
 import { parseKeyDomainId } from '@/core/keyring/domain'
 import { parseAccountId } from '@/core/accounts/domain'
@@ -18,7 +18,7 @@ import {
   selectWalletOwnedQuoteAssetExecution,
   listWalletSwapSourceTokens,
   type QuoteDepositExecutionMode
-} from '@/popup/services/quote-deposit-transfer-client'
+} from '@/services/swap/popup/quote-deposit-transfer-client'
 import {
   resolveSwapExecutionSourceMode,
   resolveShieldDomainZecFundingSource,
@@ -28,21 +28,21 @@ import {
   isConfidentialSwapDestinationSupported,
   isSelectableNearIncognitoSource,
   resolveSwapRefreshChainId
-} from '@/popup/services/swap-page-model'
+} from '@/services/swap/popup/page-model'
 import { resolvePrivateSwapRequested, resolveSwapQuotePurpose } from '../utils/swap-page-intent'
 import { getFundingSourceUnavailableReason } from '@/core/wallet/funding-source'
 import { getFundingBalance } from '@/core/wallet/funding-balance'
-import { NEAR_INCOGNITO_UNFUNDED_ERROR } from '@/services/swap/rhea-swap/near-private-route'
+import { NEAR_INCOGNITO_UNFUNDED_ERROR } from '@/services/swap/providers/rhea/near-private-route'
 import { isZecToken } from '../utils/helper'
 import { NEAR_MAINNET_CHAIN_ID } from '@/core/chains/near/near-portfolio-assets'
 import {
-  resolveManagedIntentsCatalogAsset,
+  resolveManagedNearIntentsCatalogAsset,
   intentsAssetManagerClient
-} from '@/popup/services/intents-asset-manager-client'
-import { getDefaultSwapSourceAssetId } from '@/popup/services/swap-token-selection'
+} from '@/services/clients/near-intents/asset-manager-client'
+import { getDefaultSwapSourceAssetId } from '@/services/swap/popup/token-selection'
 import { isBundledWalletAsset } from '@/core/prices/bundled-market-assets'
 import { useWalletStore } from '@/store/wallet-store'
-import type { RheaSwapToken } from '@/services/swap/rhea-swap'
+import type { RheaSwapToken } from '@/services/swap/providers/rhea'
 
 export function useSwapSourceSelection(__input: SwapSessionBindings) {
   const { navigate } = useNavigate()
@@ -514,7 +514,7 @@ export function useSwapSourceSelection(__input: SwapSessionBindings) {
       // Selection may register this token; execution still requires its refreshed private balance.
       const managed =
         managedAssetsByChainAndProtocolId.get(`${target.chain.id}:${token.assetId}`) ??
-        resolveManagedIntentsCatalogAsset([token], token.assetId)
+        resolveManagedNearIntentsCatalogAsset([token], token.assetId)
       return managed?.management === 'evm' && managed.chainId === target.chain.id
     },
     [
@@ -544,7 +544,9 @@ export function useSwapSourceSelection(__input: SwapSessionBindings) {
   )
   const selectedEvmAsset = useMemo(
     () =>
-      swap.tokenIn ? resolveManagedIntentsCatalogAsset([swap.tokenIn], swap.tokenIn.assetId) : null,
+      swap.tokenIn
+        ? resolveManagedNearIntentsCatalogAsset([swap.tokenIn], swap.tokenIn.assetId)
+        : null,
     [swap.tokenIn]
   )
   useEffect(() => {

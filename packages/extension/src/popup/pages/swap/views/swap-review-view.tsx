@@ -18,7 +18,7 @@ import {
 } from '@/lib/number-format'
 
 import type { FeeTier } from '@/config/fee'
-import { quoteReviewPrimaryAction } from '@/popup/services/quote-review'
+import { quoteReviewPrimaryAction } from '@/services/swap/popup/quote-review'
 import { NetworkFeeTierPicker } from '@/popup/components/transaction/NetworkFeeTierPicker'
 import { QuoteFeeAmount } from '@/popup/components/transaction/QuoteFeeAmount'
 import { RouteProviderLabel } from '@/popup/components/transaction/RouteProviderLabel'

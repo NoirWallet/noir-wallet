@@ -4,10 +4,10 @@ import {
   createRheaSwapClient,
   getRheaSwapErrorMessage,
   RheaSwapClientError
-} from '../../../src/services/swap/rhea-swap/client/index.ts'
-import { RHEA_SWAP_CHAIN_CATALOG } from '../../../src/services/swap/rhea-swap/index.ts'
+} from '../../../src/services/swap/providers/rhea/popup/index.ts'
+import { RHEA_SWAP_CHAIN_CATALOG } from '../../../src/services/swap/providers/rhea/index.ts'
 import { EvmWalletClientError } from '../../../src/popup/services/evm-wallet-client.ts'
-import { isSwapQuotePriceMoved } from '../../../src/popup/services/swap-quote-error-message.ts'
+import { isSwapQuotePriceMoved } from '../../../src/services/swap/providers/rhea/quote-errors.ts'
 
 function token() {
   return {

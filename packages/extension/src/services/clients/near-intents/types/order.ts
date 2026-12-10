@@ -1,13 +1,13 @@
 export type OneClickChainFamily = 'evm' | 'solana' | 'near' | 'btc' | 'zcash'
 
-export interface OneClickViewer {
+export interface NearIntentsViewer {
   readonly chainFamily: OneClickChainFamily
   readonly walletAddress: string
   readonly signingMode?: 'derived' | 'transparent' | 'public' | 'private'
 }
 
-export interface OneClickOrder {
+export interface NearIntentsOrder {
   readonly depositAddress: string
   readonly depositMemo?: string
-  readonly viewer?: OneClickViewer
+  readonly viewer?: NearIntentsViewer
 }

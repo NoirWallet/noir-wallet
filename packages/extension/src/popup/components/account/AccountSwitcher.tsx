@@ -1,3 +1,4 @@
+import type { AccountNetworksCatalogView } from '@/core/accounts/account-networks-view'
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { Icon } from '@iconify/react'
 import * as DialogPrimitive from '@radix-ui/react-dialog'
@@ -6,10 +7,7 @@ import { useIncognitoSetupStore } from '@/store/incognito-setup-store'
 import { useWalletStore } from '@/store/wallet-store'
 import { getAccountDisplayName, formatSortAddress } from '@/lib/format'
 import { isWalletLockedError } from '@/lib/errors'
-import type {
-  AccountNetworkView,
-  AccountNetworksCatalogView
-} from '@/popup/services/account-networks-client'
+import type { AccountNetworkView } from '@/core/accounts/account-networks-view'
 import {
   accountNetworkIconChain,
   accountNetworkLabel,

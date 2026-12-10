@@ -1,5 +1,5 @@
 import {
-  resolveManagedIntentsAssets,
+  resolveManagedNearIntentsAssets,
   resolveIntentsEvmAssets,
   resolveIntentsEvmChainId
 } from '../../../src/services/clients/near-intents/assets/index.ts'
@@ -13,7 +13,7 @@ const updatedAt = '2026-08-25T00:00:00.000Z'
 test('uses the registered BNB Chain USDC when the Intents catalog lists its contract', () => {
   const networks = getEvmNetworkConfigs('mainnet')
   const contractAddress = '0x8ac76a51cc950d9822d68b83fe1ad97b32cd580d'
-  const catalogAssets = resolveManagedIntentsAssets(
+  const catalogAssets = resolveManagedNearIntentsAssets(
     [
       {
         assetId: `nep141:bnb-${contractAddress}.omdep.near`,
@@ -140,7 +140,7 @@ test('prefers the current BSC representation when a deprecated row shares its co
     symbol: 'USDT'
   })
   expect(
-    resolveManagedIntentsAssets([legacy, current], 'mainnet', getEvmNetworkConfigs('mainnet')).find(
+    resolveManagedNearIntentsAssets([legacy, current], 'mainnet', getEvmNetworkConfigs('mainnet')).find(
       asset => asset.assetId === `eip155:56/erc20:${contractAddress}`
     )
   ).toMatchObject({ protocolAssetId: current.assetId, symbol: 'USDT' })

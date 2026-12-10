@@ -1,4 +1,4 @@
-import { NOIR_SEND_REFERRAL } from '@/services/clients/near-intents/constants'
+import { NOIR_SEND_REFERRAL } from '@/services/shield/near-intents'
 import { parseNearAccountId } from '@/core/chains/near'
 import {
   resolveNearAddressRole,
@@ -6,7 +6,7 @@ import {
   type NearAccountAddressIdentity
 } from '@/core/accounts/near-address-role'
 
-/** Protocol asset accepted by public 1Click quotes for NEAR. */
+/** Protocol asset accepted by public Near Intents quotes for NEAR. */
 export const NEAR_PRIVATE_SEND_QUOTE_ASSET_ID = 'nep141:wrap.near'
 /** Chain asset funded by the single intents-deposit transaction. */
 export const NEAR_PRIVATE_SEND_CHAIN_ASSET_ID = 'near:mainnet/nep141:wrap.near'
@@ -56,7 +56,7 @@ export interface NearPrivateSendQuoteRequest {
   readonly slippageTolerance: number
   readonly deadline: string
   readonly referral: typeof NOIR_SEND_REFERRAL
-  /** 1Click rejects 0. The accepted wait is 1000–6000 ms. */
+  /** Near Intents rejects 0. The accepted wait is 1000–6000 ms. */
   readonly quoteWaitingTimeMs: 6000
 }
 
@@ -77,7 +77,7 @@ export type NearPrivateSendSigning =
  * Fields for the existing single-transaction intents deposit.
  * SIMPLE quotes have no memo, so this descriptor does not add one.
  */
-export interface NearPrivateIntentsDeposit {
+export interface NearPrivateNearIntentsDeposit {
   readonly kind: 'intents-deposit'
   readonly chainId: typeof NEAR_MAINNET_CHAIN_ID
   readonly accountIndex: number
@@ -103,7 +103,7 @@ export interface NearPrivateSendQuoteRoute extends NearPrivateSendRouteBase {
 
 export interface NearPrivateSendDepositRoute extends NearPrivateSendRouteBase {
   readonly phase: 'intents-deposit'
-  readonly intentsDeposit: NearPrivateIntentsDeposit
+  readonly intentsDeposit: NearPrivateNearIntentsDeposit
 }
 
 export type NearPrivateSendRoute = NearPrivateSendQuoteRoute | NearPrivateSendDepositRoute
@@ -123,7 +123,7 @@ export interface NearPrivateSendFailure {
 
 export type NearPrivateSendRouteResult = NearPrivateSendRoute | NearPrivateSendFailure
 
-export interface NearPublicOneClickDeposit {
+export interface NearPublicNearIntentsDeposit {
   readonly ok: true
   readonly depositAddress: string
 }
@@ -338,13 +338,13 @@ function readQuoteEcho(
 }
 
 /**
- * Accepts a non-dry public 1Click quote whose deposit address is 64 lowercase
+ * Accepts a non-dry public Near Intents quote whose deposit address is 64 lowercase
  * hex and which has no memo. Confidential quote bodies are rejected.
  */
-export function parseNearPublicOneClickDeposit(
+export function parseNearPublicNearIntentsDeposit(
   value: unknown,
   expected: DepositExpectation
-): NearPublicOneClickDeposit | NearPrivateSendFailure {
+): NearPublicNearIntentsDeposit | NearPrivateSendFailure {
   if (!isPlainRecord(value)) {
     return failure('invalid-quote', 'The quote did not include a usable NEAR deposit address.')
   }
@@ -497,7 +497,7 @@ export function describeNearPrivateSendRoute(
   if (input.quote === undefined) {
     return Object.freeze({ ok: true, phase: 'quote', ...described })
   }
-  const deposit = parseNearPublicOneClickDeposit(input.quote, {
+  const deposit = parseNearPublicNearIntentsDeposit(input.quote, {
     amountRaw: amount.amountRaw,
     recipient,
     refundTo: signing.signerId

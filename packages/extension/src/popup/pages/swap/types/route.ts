@@ -1,4 +1,4 @@
-import type { PrivateQuotePurpose } from '@/services/swap/rhea-swap'
+import type { PrivateQuotePurpose } from '@/services/swap/providers/rhea'
 import type { ShieldSwapZecSourceKind } from '@/services/shield/popup/swap-zec-sources'
 import type { FundingSource } from '@/types/wallet'
 

@@ -3,23 +3,23 @@ import { getChainFromAssetId } from '@/lib/format'
 import { formatSwapReceiveSymbol } from '@/lib/swap-receive-symbol'
 import { useSwapApprovalContinuation } from './use-swap-approval-continuation'
 import { useQuoteReviewTimer } from '@/popup/hooks/useQuoteReview'
-import { nativeZecQuoteTerms } from '@/popup/services/quote-review'
+import { nativeZecQuoteTerms } from '@/services/swap/popup/quote-review'
 import type { SwapApprovalProgress } from '@/popup/services/transaction-progress'
 import { formatBaseUnitDecimalAmount } from '@/lib/number-format'
-import { canContinueCombinedSwap } from '@/popup/services/rhea-evm-approval'
-import { swapApprovalContinuationClient } from '@/popup/services/swap-approval-continuation-client'
+import { canContinueCombinedSwap } from '@/services/swap/popup/rhea-evm-approval'
+import { swapApprovalContinuationClient } from '@/services/swap/popup/approval-continuation-client'
 import {
   createSwapQuoteRefreshTarget,
   getRheaSwapQuoteDeadline,
   isRheaSwapQuoteFresh,
   resolveSwapReviewAction
-} from '@/popup/services/swap-page-model'
+} from '@/services/swap/popup/page-model'
 import { useNavigate } from '../../../provider/Router'
 import { useTransaction } from '../../../hooks/useTransaction'
 import { useTransactionResultStore } from '@/store/transaction-result-store'
 
 import {
-  confirmNativeZecIntentsSwap,
+  confirmNativeZecNearIntentsSwap,
   confirmWalletSigning,
   confirmZcashTransfer
 } from '../utils/submit/confirm-swap-execution'
@@ -53,7 +53,7 @@ export function useSwapSubmit(exclusive: Record<string, any>) {
     feeSelectionKey,
     feeTier,
     fundingSource,
-    handleNativeIntentsQuoteExpiry,
+    handleNativeNearIntentsQuoteExpiry,
     hasInsufficientFunds,
     isHardwareWallet,
     isLedgerWallet,
@@ -65,10 +65,10 @@ export function useSwapSubmit(exclusive: Record<string, any>) {
     liveQuoteKey,
     liveQuoteRequest,
     lockedAssetFlowRequested,
-    nativeIntentsQuote,
-    nativeIntentsQuoteReady,
-    nativeIntentsRequest,
-    nativeIntentsRequestKey,
+    nativeNearIntentsQuote,
+    nativeNearIntentsQuoteReady,
+    nativeNearIntentsRequest,
+    nativeNearIntentsRequestKey,
     networkFee,
     networkFeeTier,
     ordinarySwapRequested,
@@ -95,7 +95,7 @@ export function useSwapSubmit(exclusive: Record<string, any>) {
     setCombinedApprovalNetwork,
     setRefreshedNativeFeeScope,
     setSubmittedApproval,
-    nativeIntentsRoute,
+    nativeNearIntentsRoute,
     stageQuoteReview,
     submittedApproval,
     swap,
@@ -147,18 +147,18 @@ export function useSwapSubmit(exclusive: Record<string, any>) {
           signedOrder,
           sourceExecutionMode: executionSourceMode,
           rheaQuoteHandle: quoteResult?.quoteHandle,
-          ...(nativeIntentsQuote && swap.isZecSource
+          ...(nativeNearIntentsQuote && swap.isZecSource
             ? {
-                nativeIntentsQuoteHandle: nativeIntentsQuote.review.quoteId,
-                nativeIntentsInternalDestination:
-                  nativeIntentsQuote.review.recipientType === 'CONFIDENTIAL_INTENTS'
+                nativeNearIntentsQuoteHandle: nativeNearIntentsQuote.review.quoteId,
+                nativeNearIntentsInternalDestination:
+                  nativeNearIntentsQuote.review.recipientType === 'CONFIDENTIAL_INTENTS'
               }
             : {}),
           router:
             quoteResult?.router ??
-            (nativeIntentsQuote?.review.recipientType === 'CONFIDENTIAL_INTENTS'
+            (nativeNearIntentsQuote?.review.recipientType === 'CONFIDENTIAL_INTENTS'
               ? 'NEAR Confidential Intents'
-              : nativeIntentsQuote
+              : nativeNearIntentsQuote
                 ? 'Near Intents'
                 : undefined),
           ...(crossChainSendRequested
@@ -184,7 +184,7 @@ export function useSwapSubmit(exclusive: Record<string, any>) {
       activityDomain,
       swap,
       quoteResult?.quoteHandle,
-      nativeIntentsQuote,
+      nativeNearIntentsQuote,
       swap.isZecSource,
       navigate,
       setResult,
@@ -228,8 +228,8 @@ export function useSwapSubmit(exclusive: Record<string, any>) {
     viewStep
   ])
 
-  const nativeReviewScope = nativeIntentsRequest?.scope ?? null
-  const nativeReview = nativeIntentsQuoteReady ? nativeIntentsQuote?.review : undefined
+  const nativeReviewScope = nativeNearIntentsRequest?.scope ?? null
+  const nativeReview = nativeNearIntentsQuoteReady ? nativeNearIntentsQuote?.review : undefined
   useEffect(() => {
     if (viewStep !== 'review' || !nativeReviewScope || !nativeReview) return
     stageQuoteReview(nativeReviewScope, {
@@ -272,7 +272,7 @@ export function useSwapSubmit(exclusive: Record<string, any>) {
         : quoteResult
           ? 0
           : null,
-    active: viewStep === 'review' && !nativeIntentsRoute && !isPreparingReview && !isSending,
+    active: viewStep === 'review' && !nativeNearIntentsRoute && !isPreparingReview && !isSending,
     refresh:
       rheaQuoteAccepted &&
       !transferPreparationError &&
@@ -283,18 +283,18 @@ export function useSwapSubmit(exclusive: Record<string, any>) {
     autoRefreshMs: 60_000
   })
   useQuoteReviewTimer({
-    expiresAt: nativeIntentsQuote?.review.expiresAt ?? null,
-    active: viewStep === 'review' && nativeIntentsRoute && !isSending,
+    expiresAt: nativeNearIntentsQuote?.review.expiresAt ?? null,
+    active: viewStep === 'review' && nativeNearIntentsRoute && !isSending,
     refresh:
       nativeReview && isQuoteReviewAccepted(nativeReviewScope, nativeReview.quoteId)
-        ? handleNativeIntentsQuoteExpiry
+        ? handleNativeNearIntentsQuoteExpiry
         : undefined,
     autoRefreshMs: Number.POSITIVE_INFINITY
   })
 
   const handleConfirmSwap = useCallback(async () => {
-    if (nativeIntentsRoute) {
-      await confirmNativeZecIntentsSwap({
+    if (nativeNearIntentsRoute) {
+      await confirmNativeZecNearIntentsSwap({
         isQuoteReviewAccepted,
         currentAccount,
         feeConfirmationInFlight,
@@ -399,10 +399,10 @@ export function useSwapSubmit(exclusive: Record<string, any>) {
       return
     }
   }, [
-    nativeIntentsRoute,
-    nativeIntentsQuoteReady,
-    nativeIntentsQuote,
-    nativeIntentsRequestKey,
+    nativeNearIntentsRoute,
+    nativeNearIntentsQuoteReady,
+    nativeNearIntentsQuote,
+    nativeNearIntentsRequestKey,
     selectedFee,
     feeEstimate.retry,
     feeSelectionKey,
@@ -431,7 +431,7 @@ export function useSwapSubmit(exclusive: Record<string, any>) {
     rheaReviewScope,
     rheaReviewId,
     nativeReviewScope,
-    handleNativeIntentsQuoteExpiry,
+    handleNativeNearIntentsQuoteExpiry,
     isQuoteReviewAccepted,
     isPreparingReview,
     isSending,

@@ -13,7 +13,7 @@ import {
   resolveCrossChainSendRouteAssetDisplay,
   resolveCrossChainSendDraft
 } from '../../../src/popup/services/cross-chain-send-assets.ts'
-import { getSwapDestinationTokens } from '../../../src/popup/services/swap-token-selection.ts'
+import { getSwapDestinationTokens } from '../../../src/services/swap/popup/token-selection.ts'
 import { MARKET_ASSETS } from '../../../src/config/asset-market-assets.ts'
 
 const eth = {
@@ -447,9 +447,7 @@ test('cross-chain Send identifies official USDT0 contracts without trusting a ma
   expect(getCrossChainSendTokenGroup(polygon)).toBe('protocol:usdt')
   expect(getCrossChainSendTokenGroup(base)).toBe('protocol:usdt')
   expect(getCrossChainSendTokenGroup(bnb)).toBe('protocol:usdt')
-  expect(getCrossChainSendWalletAssetId(near)).toBe(
-    'near:mainnet/nep141:usdt.tether-token.near'
-  )
+  expect(getCrossChainSendWalletAssetId(near)).toBe('near:mainnet/nep141:usdt.tether-token.near')
   expect(getCrossChainSendTokenGroup(near)).toBe('protocol:usdt')
   expect(isCrossChainSendDestination(polygon, ethereum, enabledChains)).toBe(true)
   expect(isCrossChainSendDestination(polygon, arbitrum, enabledChains)).toBe(true)

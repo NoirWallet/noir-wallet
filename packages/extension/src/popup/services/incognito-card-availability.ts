@@ -1,5 +1,5 @@
 import { accountCanCompleteIncognitoSetup } from '@/core/dapp/dapp-execution-mode'
-import type { AccountNetworksView } from '@/popup/services/account-networks-client'
+import type { AccountNetworksView } from '@/core/accounts/account-networks-view'
 
 type IncognitoCardAccount = Pick<AccountNetworksView, 'accountIndex' | 'walletSource' | 'networks'>
 

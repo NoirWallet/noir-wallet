@@ -1,4 +1,4 @@
-import type { AccountNetworksView } from '@/popup/services/account-networks-client'
+import type { AccountNetworksView } from '@/core/accounts/account-networks-view'
 
 export interface ActiveAccountIdentity {
   readonly walletId: string

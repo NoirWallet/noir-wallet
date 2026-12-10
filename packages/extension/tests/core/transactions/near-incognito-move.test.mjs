@@ -2,7 +2,7 @@ import { test } from 'node:test'
 import { expect } from '@playwright/test'
 
 import { nearPeaRequestJson } from '../../../src/infrastructure/keyring/multichain/raw-wallet-engine.ts'
-import { assertNearPrivateQuoteRoute } from '../../../src/services/swap/rhea-swap/near-private-route.ts'
+import { assertNearPrivateQuoteRoute } from '../../../src/services/swap/providers/rhea/near-private-route.ts'
 import {
   isNearWrappedProtocolAsset,
   NEAR_MAINNET_NATIVE_ASSET_ID,

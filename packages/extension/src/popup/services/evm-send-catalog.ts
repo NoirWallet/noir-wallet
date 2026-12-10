@@ -1,11 +1,11 @@
 import { parseAssetId, type ChainDefinition } from '@/core/chains/registry'
-import { getConfidentialEvmChain } from '@/services/swap/rhea-swap/confidential-support'
+import { getConfidentialEvmChain } from '@/services/swap/providers/rhea/confidential-support'
 import {
   findRheaSwapDescriptorForWalletChain,
   resolveCrossChainSendDestinationSupport
 } from './cross-chain-send-assets'
-import { getEnabledSwapChains } from './swap-catalog-loading'
-import { rheaSwapClient } from './rhea-swap-client'
+import { getEnabledSwapChains } from '../../services/swap/popup/catalog-loading'
+import { rheaSwapClient } from '../../services/swap/popup/rhea-swap-client'
 
 export function evmSendCatalogRequest(chain: Pick<ChainDefinition, 'id' | 'family' | 'network'>) {
   const descriptor = getConfidentialEvmChain(chain)

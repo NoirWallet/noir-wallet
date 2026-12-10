@@ -1,5 +1,5 @@
 import type { ChainFeatureFlagValue } from '@/config/multichain-feature-flags'
-import { RHEA_SWAP_CHAIN_CATALOG } from '@/services/swap/rhea-swap'
+import { RHEA_SWAP_CHAIN_CATALOG } from '@/services/swap/providers/rhea'
 import { formatBaseUnitDecimalAmount } from '@/lib/number-format'
 import type { FundingSource } from '@/types'
 import {
@@ -10,7 +10,7 @@ import {
 import {
   filterTokenPickerRows,
   type TokenSearchFields
-} from '@/popup/services/swap-token-selection'
+} from '@/services/swap/popup/token-selection'
 import { parseTokenBalanceDecimal } from '@/popup/services/token-balance-format'
 
 export interface TokenPickerAsset {

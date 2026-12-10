@@ -1,3 +1,4 @@
+import type { AccountNetworksCatalogView } from '@/core/accounts/account-networks-view'
 import { InlineError } from '@/popup/components/common/InlineError'
 import { ANALYTICS_EVENTS, sendAnalyticsEvent } from '@/lib/analytics'
 import { useEffect, useRef, useState } from 'react'
@@ -12,10 +13,7 @@ import { PasswordInput } from '../../components/auth/PasswordInput'
 import { PasswordStrength } from '../../components/auth/PasswordStrength'
 import { SyncOptionsModal, type SyncStart } from '../../components/zcash/SyncOptionsModal'
 import { openModal } from '../../provider/ModalManager'
-import {
-  accountNetworksClient,
-  type AccountNetworksCatalogView
-} from '../../services/account-networks-client'
+import { accountNetworksClient } from '../../services/account-networks-client'
 import { ledgerHardwareProvisioningClient } from '../../services/hardware-provisioning-client'
 import { exportLedgerWalletAccounts } from '../../services/ledger-account-export'
 import {

@@ -11,8 +11,8 @@ import { getPrivateTransferChainIds } from '@/popup/services/private-balance-tra
 import { getShieldTransferChainIds } from '@/services/shield/popup/transfer'
 import { initialBalanceTransferDraft } from '@/popup/services/balance-transfer-draft'
 import { readShieldTransferPreference } from '@/services/shield/popup/transfer-preference'
-import { resolveManagedIntentsCatalog } from '@/popup/services/intents-asset-manager-client'
-import { swapTokenCatalogClient } from '@/popup/services/swap-token-catalog-client'
+import { resolveManagedNearIntentsCatalog } from '@/services/clients/near-intents/asset-manager-client'
+import { swapTokenCatalogClient } from '@/services/swap/popup/token-catalog-client'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useShieldBalances } from '@/popup/hooks/useShieldBalances'
 
@@ -155,12 +155,12 @@ export function useDepositWithdrawCatalog(session: DepositWithdrawSession) {
         const cached = await swapTokenCatalogClient.readCached()
         if (!cancelled && cached.length) {
           setCatalogTokens(cached)
-          setManagedAssets(resolveManagedIntentsCatalog(cached))
+          setManagedAssets(resolveManagedNearIntentsCatalog(cached))
         }
         const tokens = await swapTokenCatalogClient.refresh()
         if (!cancelled) {
           setCatalogTokens(tokens)
-          setManagedAssets(resolveManagedIntentsCatalog(tokens))
+          setManagedAssets(resolveManagedNearIntentsCatalog(tokens))
         }
       } catch {
         if (!cancelled) {

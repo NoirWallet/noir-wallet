@@ -2,14 +2,14 @@ import type { CreateExternalShieldDepositInput } from '@/core/services/confident
 import { ExternalShieldDepositError } from '@/core/services/confidential-funding/confidential-external-deposit'
 import { developmentErrorArgs } from '@/lib/logger'
 import { getOwnExtensionSenderContext } from '@/lib/runtime-message-security'
-import { accountContextTransition } from '@/background/account-context-transition'
+import type { AccountContextPorts } from '@/ports/runtime/account-context'
 import type {
   ConfidentialFundingCoordinator,
   PrepareConfidentialFundingInput
 } from '../providers/near-confidential/background/coordinator'
-import { getConfidentialFundingMessageHandler } from '../providers/near-confidential/background/messages'
+import { getConfidentialFundingMessageHandler } from '@/services/shield/providers/near-confidential/background/native-zec-swap-messages'
 import { isShieldMessageType } from '../messages'
-import type { ShieldService } from '../service'
+import type { ShieldService } from './shield-service'
 
 /**
  * Routes confidential funding runtime messages. Returns false when the message
@@ -21,7 +21,8 @@ export function routeConfidentialFundingMessage(
   sendResponse: (response: unknown) => void,
   deps: {
     readonly getCoordinator: () => ConfidentialFundingCoordinator | null
-    readonly refreshIntentsProtocolAssets: (force: boolean) => Promise<void>
+    readonly refreshNearIntentsProtocolAssets: (force: boolean) => Promise<void>
+    readonly accountContextTransition: Pick<AccountContextPorts, 'runActiveOperation'>
   }
 ): boolean {
   const handler = getConfidentialFundingMessageHandler(message.type)
@@ -47,7 +48,7 @@ export function routeConfidentialFundingMessage(
     return handler(
       {
         coordinator: currentCoordinator,
-        accountContextTransition
+        accountContextTransition: deps.accountContextTransition
       },
       message as never
     )
@@ -79,7 +80,7 @@ export function routeShieldServiceMessage(
   deps: {
     readonly getService: () => ShieldService | null
     readonly getCoordinator: () => ConfidentialFundingCoordinator | null
-    readonly refreshIntentsProtocolAssets: (force: boolean) => Promise<void>
+    readonly refreshNearIntentsProtocolAssets: (force: boolean) => Promise<void>
     readonly accountContextTransition: {
       runActiveOperation: <T>(operation: () => Promise<T>) => Promise<T>
     }
@@ -100,14 +101,14 @@ export function routeShieldServiceMessage(
         (message.params as { request?: CreateExternalShieldDepositInput }).request?.source as never
       )
     ) {
-      await deps.refreshIntentsProtocolAssets(true)
+      await deps.refreshNearIntentsProtocolAssets(true)
     }
     if (
       (message.type === 'SHIELD_ESTIMATE' || message.type === 'SHIELD_PREPARE') &&
       coordinator &&
       !coordinator.hasCurrentFundingAssets(message.request as PrepareConfidentialFundingInput)
     ) {
-      await deps.refreshIntentsProtocolAssets(true)
+      await deps.refreshNearIntentsProtocolAssets(true)
     }
     const service = deps.getService()
     if (!service) throw new Error('Shield is unavailable in this network')

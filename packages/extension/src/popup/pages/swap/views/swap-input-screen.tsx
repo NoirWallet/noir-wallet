@@ -7,12 +7,12 @@ import {
 import { QuoteFeeAmount } from '../../../components/transaction/QuoteFeeAmount'
 import { safeBig } from '@/lib/big'
 import { formatBaseUnitDecimalAmount } from '@/lib/number-format'
-import { findSavedSwapToken } from '@/popup/services/swap-token-selection'
-import { getEnabledSwapChains } from '@/popup/services/swap-catalog-loading'
+import { findSavedSwapToken } from '@/services/swap/popup/token-selection'
+import { getEnabledSwapChains } from '@/services/swap/popup/catalog-loading'
 import {
   isRheaSwapQuoteFresh,
-  resolveNativeZecIntentsDestination
-} from '@/popup/services/swap-page-model'
+  resolveNativeZecNearIntentsDestination
+} from '@/services/swap/popup/page-model'
 import {
   resolveCrossChainSendQuoteError,
   resolveSwapInputActionLabel,
@@ -47,11 +47,11 @@ export function renderSwapInput({
     liveQuoteKey,
     liveQuoteRequest,
     nativeConfidentialDestinations,
-    nativeIntentsCatalog,
-    nativeIntentsManagedAssets,
-    nativeIntentsQuote,
-    nativeIntentsQuoteReady,
-    nativeIntentsRequest,
+    nativeNearIntentsCatalog,
+    nativeNearIntentsManagedAssets,
+    nativeNearIntentsQuote,
+    nativeNearIntentsQuoteReady,
+    nativeNearIntentsRequest,
     networkFeeTier,
     ordinarySwapRequested,
     portfolio,
@@ -62,7 +62,7 @@ export function renderSwapInput({
     requiresRecipientAddress,
     resolvedRecipientAddress,
     reviewLiveQuote,
-    nativeIntentsRoute,
+    nativeNearIntentsRoute,
     shieldNativeZecSwap,
     swap,
     walletDestinationTarget
@@ -94,7 +94,7 @@ export function renderSwapInput({
     lockedSourceToken,
     maximumButtonAmount,
     nativeConfidentialDestinationTokens,
-    nativeIntentsCatalogSettled,
+    nativeNearIntentsCatalogSettled,
     nativeZecConfidentialAvailable,
     nativeZecShieldAvailable,
     nearIncognitoFundingError,
@@ -158,9 +158,9 @@ export function renderSwapInput({
   const hasWalletSource = swap.isZecSource
     ? Boolean(currentAccount?.addresses[fundingSource] && currentAccount.addresses.transparent)
     : Boolean(walletOwnedSource)
-  const publicNativeIntentsRoute = nativeIntentsRoute && !shieldNativeZecSwap
-  const canGetQuote = nativeIntentsRoute
-    ? hasWalletSource && nativeIntentsQuoteReady && !swap.isQuoting
+  const publicNativeNearIntentsRoute = nativeNearIntentsRoute && !shieldNativeZecSwap
+  const canGetQuote = nativeNearIntentsRoute
+    ? hasWalletSource && nativeNearIntentsQuoteReady && !swap.isQuoting
     : hasWalletSource &&
       !crossChainPrivateSourceUnavailable &&
       liveQuoteRequest !== null &&
@@ -176,8 +176,8 @@ export function renderSwapInput({
     swap.isZecSource &&
     !hasInsufficientFunds &&
     !swap.quoteError &&
-    (nativeIntentsRoute
-      ? nativeIntentsQuoteReady
+    (nativeNearIntentsRoute
+      ? nativeNearIntentsQuoteReady
       : liveQuoteRequest !== null &&
         liveQuoteKey === liveQuoteRequest.key &&
         quoteResult !== null) &&
@@ -384,7 +384,7 @@ export function renderSwapInput({
                 !walletSourcesLoading &&
                 !swap.areTokensLoading
               ? () => swap.retryTokenCatalog()
-              : swap.quoteError && quoteRetryable && (liveQuoteRequest || nativeIntentsRequest)
+              : swap.quoteError && quoteRetryable && (liveQuoteRequest || nativeNearIntentsRequest)
                 ? () => {
                     reviewAfterQuoteRefresh.current = null
                     expiredPrepareRetryKey.current = null
@@ -429,34 +429,34 @@ export function renderSwapInput({
       toFiat={unsupportedPrivateDestination ? '' : swap.toFiat}
       rate={unsupportedPrivateDestination ? '' : swap.rate}
       providerName={
-        nativeIntentsRoute
-          ? nativeIntentsQuoteReady
-            ? publicNativeIntentsRoute
+        nativeNearIntentsRoute
+          ? nativeNearIntentsQuoteReady
+            ? publicNativeNearIntentsRoute
               ? 'nearintents'
               : 'near-confidential'
             : undefined
           : providerQuote?.router
       }
       providerAlternatives={
-        ordinarySwapRequested && !nativeIntentsRoute ? providerQuote?.alternatives : undefined
+        ordinarySwapRequested && !nativeNearIntentsRoute ? providerQuote?.alternatives : undefined
       }
       routerName={
-        nativeIntentsRoute
-          ? publicNativeIntentsRoute
+        nativeNearIntentsRoute
+          ? publicNativeNearIntentsRoute
             ? 'NEAR Intents'
             : undefined
           : providerQuote?.routerName
       }
       providerSelectedAmountRaw={
-        nativeIntentsRoute
-          ? nativeIntentsQuote?.review.expectedOutputRaw
+        nativeNearIntentsRoute
+          ? nativeNearIntentsQuote?.review.expectedOutputRaw
           : quoteResult?.estimatedOut
       }
       showProviderCard={ordinarySwapRequested}
       providerIsBestPrice={Boolean(
         ordinarySwapRequested &&
-        (publicNativeIntentsRoute
-          ? nativeIntentsQuoteReady
+        (publicNativeNearIntentsRoute
+          ? nativeNearIntentsQuoteReady
           : quoteResult &&
             isRheaSwapQuoteFresh(quoteResult) &&
             (quoteResult.alternatives ?? []).every(
@@ -465,7 +465,7 @@ export function renderSwapInput({
       )}
       onSelectProviderRoute={handleSelectProviderRoute}
       onRefreshQuote={
-        nativeIntentsRoute
+        nativeNearIntentsRoute
           ? () => setSwapPageState(state => ({ quoteRefreshTick: state.quoteRefreshTick + 1 }))
           : handleRefreshProviderRoutes
       }
@@ -513,7 +513,7 @@ export function renderSwapInput({
         tokensLoading: swap.areTokensLoading,
         walletSourcesLoading,
         shieldNativeZecSwap,
-        nativeIntentsCatalogSettled,
+        nativeNearIntentsCatalogSettled,
         destinationTokensLoading: swap.destinationTokensLoading,
         hasTokenIn: Boolean(swap.tokenIn),
         hasTokenOut: Boolean(swap.tokenOut),
@@ -542,16 +542,16 @@ export function renderSwapInput({
           shieldNativeZecSwap &&
           swap.tokenOut &&
           !walletSourcesLoading &&
-          nativeIntentsCatalogSettled &&
+          nativeNearIntentsCatalogSettled &&
           !awaitingNativeDestinationRestore &&
           (nativeConfidentialDestinationTokens.length === 0 ||
             initializedNativeDestinationScope.current === swapPreferenceScope) &&
-          !resolveNativeZecIntentsDestination(
+          !resolveNativeZecNearIntentsDestination(
             swap.tokenOut,
             portfolio,
             currentNetwork,
-            nativeIntentsManagedAssets,
-            nativeIntentsCatalog,
+            nativeNearIntentsManagedAssets,
+            nativeNearIntentsCatalog,
             nativeConfidentialDestinations
           )
         ),
@@ -596,7 +596,7 @@ export function renderSwapInput({
       sourceAssetsLoading={swap.areTokensLoading && swap.sourceTokens.length === 0}
       destinationAssetsLoading={
         shieldNativeZecSwap && swap.isZecSource
-          ? awaitingNativeDestinationRestore || nativeIntentsCatalog.length === 0
+          ? awaitingNativeDestinationRestore || nativeNearIntentsCatalog.length === 0
           : crossChainSendRequested
             ? swap.destinationTokensLoading && swap.destinationTokens.length === 0
             : swap.destinationTokensLoading && swap.destinationTokens.length === 0
@@ -668,7 +668,7 @@ export function renderSwapInput({
                 setSwapPageState({ networkFeeTier: 'low' })
                 void reviewLiveQuote('low').catch(() => {})
               }
-            : swap.quoteError && quoteRetryable && (liveQuoteRequest || nativeIntentsRequest)
+            : swap.quoteError && quoteRetryable && (liveQuoteRequest || nativeNearIntentsRequest)
               ? () => {
                   reviewAfterQuoteRefresh.current = null
                   expiredPrepareRetryKey.current = null

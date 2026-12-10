@@ -1,10 +1,10 @@
 import { getActivityAssetEffects, type ActivityItem, type ActivityReadModel } from '@/core/activity'
 import { getZcashChainId, parseAssetId } from '@/core/chains/registry'
 import {
-  activityHasConfidentialIntents,
+  activityHasConfidentialNearIntents,
   classifyShieldActivity,
   isNativePoolProvider
-} from '@/services/shield'
+} from '@/services/shield/popup/selection'
 import { resolveActivityChainId } from '@/core/activity/activity-chain'
 import {
   getActivityBalanceDomains,
@@ -116,7 +116,7 @@ export function filterActivityItems(input: {
       requestedAssetChainId && originMatchesAsset
         ? requestedAssetChainId
         : resolveActivityChainId(item)
-    const hasConfidentialIntentsSegment = activityHasConfidentialIntents(item)
+    const hasConfidentialIntentsSegment = activityHasConfidentialNearIntents(item)
     const providerMatches =
       input.shieldProvider === undefined || classifyShieldActivity(item) === input.shieldProvider
     return (

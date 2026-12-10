@@ -23,7 +23,7 @@ import {
 } from '@/infrastructure/chains/evm'
 import { EvmTokenDiscoverySchedule } from '@/infrastructure/chains/evm/evm-token-discovery-schedule'
 import { ChromeTokenVisibilityRepository } from '@/infrastructure/portfolio/chrome-token-visibility'
-import { getCachedBackgroundRheaSwapTokens } from '@/services/swap/rhea-swap/factory'
+import { getCachedBackgroundRheaSwapTokens } from '@/services/swap/background/rhea'
 import type { AssetPriceStore } from '@/store/price/background'
 
 const tokenDiscoverySchedule = new EvmTokenDiscoverySchedule(DEFAULT_NETWORK)

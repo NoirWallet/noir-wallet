@@ -1,4 +1,4 @@
-import { resolveManagedIntentsAssets } from '@/services/clients/near-intents/assets'
+import { resolveManagedNearIntentsAssets } from '@/services/clients/near-intents/assets'
 import type { Network } from '@/types'
 import {
   NOIR_RECEIVE_REFERRAL,
@@ -157,7 +157,11 @@ export class ShieldDappCoordinator {
     const tokens = this.options.getProtocolTokens?.() ?? this.options.protocolTokens ?? []
     const managedAssets = (() => {
       try {
-        return resolveManagedIntentsAssets(tokens, this.options.network, this.options.evmNetworks)
+        return resolveManagedNearIntentsAssets(
+          tokens,
+          this.options.network,
+          this.options.evmNetworks
+        )
       } catch {
         return []
       }

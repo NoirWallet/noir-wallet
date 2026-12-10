@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import type { NearIntentsToken } from '@/services/clients/near-intents/types'
-import { swapTokenCatalogClient } from '@/popup/services/swap-token-catalog-client'
+import { swapTokenCatalogClient } from '@/services/swap/popup/token-catalog-client'
 
 export function useSwapTokenCatalog(enabled = true): readonly NearIntentsToken[] | null {
   const [tokens, setTokens] = useState<readonly NearIntentsToken[] | null>(null)

@@ -6,19 +6,19 @@ import {
 import { useCallback, useEffect, useRef, useTransition } from 'react'
 import { useNavigate } from '../../../provider/Router'
 import { isZecToken } from '../utils/helper'
-import type { RheaSwapToken } from '@/services/swap/rhea-swap'
+import type { RheaSwapToken } from '@/services/swap/providers/rhea'
 import { useSwapPreferences } from '@/store/swap-store'
 import type { BalanceDomain } from '../../../components/account/BalanceDomainTabs'
 import { ZEC_ZCASH_ASSET } from '@/services/clients/near-intents/assets'
 import {
   createSwapTokenPreferenceScope,
   isSameSwapAsset
-} from '@/popup/services/swap-token-selection'
-import { getRheaSwapErrorMessage } from '@/services/swap/rhea-swap/pop-client/errors'
+} from '@/services/swap/popup/token-selection'
+import { getRheaSwapErrorMessage } from '@/services/swap/providers/rhea/popup/errors'
 import {
-  resolveNativeZecIntentsDestination,
+  resolveNativeZecNearIntentsDestination,
   resolveSwapRecipientChainId
-} from '@/popup/services/swap-page-model'
+} from '@/services/swap/popup/page-model'
 
 import { readSwapInput, readSwapPageRefs, setSwapPageState } from '../swap-page-store'
 import { buildSwapTokenSelectorRequest } from '../utils/swap-token-selector-request'
@@ -57,8 +57,8 @@ export function useSwapTokenActions(exclusive: Record<string, any>, locals: Reco
     effectiveAccountId,
     currentNetwork,
     portfolio,
-    nativeIntentsManagedAssets,
-    nativeIntentsCatalog,
+    nativeNearIntentsManagedAssets,
+    nativeNearIntentsCatalog,
     nativeConfidentialDestinations,
     discardPreparedQuoteTransfer,
     useSharedSwapPair,
@@ -177,12 +177,12 @@ export function useSwapTokenActions(exclusive: Record<string, any>, locals: Reco
       const canKeepTarget = (token: (typeof swap.tokens)[number]) =>
         token.assetId !== zecAssetId &&
         (!shieldSwapSelected ||
-          resolveNativeZecIntentsDestination(
+          resolveNativeZecNearIntentsDestination(
             token,
             portfolio,
             currentNetwork,
-            nativeIntentsManagedAssets,
-            nativeIntentsCatalog,
+            nativeNearIntentsManagedAssets,
+            nativeNearIntentsCatalog,
             nativeConfidentialDestinations
           ) !== null)
       const targetToken =
@@ -253,8 +253,8 @@ export function useSwapTokenActions(exclusive: Record<string, any>, locals: Reco
       shieldSwapSelected,
       useSharedSwapPair,
       portfolio,
-      nativeIntentsManagedAssets,
-      nativeIntentsCatalog,
+      nativeNearIntentsManagedAssets,
+      nativeNearIntentsCatalog,
       nativeConfidentialDestinations,
       navigate
     ]
@@ -297,8 +297,8 @@ export function useSwapTokenActions(exclusive: Record<string, any>, locals: Reco
             isSelectablePrivateSource,
             loadSelectorTokens: swap.loadSelectorTokens,
             nativeConfidentialDestinations,
-            nativeIntentsCatalog,
-            nativeIntentsManagedAssets,
+            nativeNearIntentsCatalog,
+            nativeNearIntentsManagedAssets,
             ordinarySwapRequested,
             portfolio,
             privateDestinationSelectionRequested,
@@ -357,8 +357,8 @@ export function useSwapTokenActions(exclusive: Record<string, any>, locals: Reco
       isSelectablePrivateSource,
       selectionSwapChains,
       zecDestinationType,
-      nativeIntentsManagedAssets,
-      nativeIntentsCatalog,
+      nativeNearIntentsManagedAssets,
+      nativeNearIntentsCatalog,
       nativeConfidentialDestinations,
       shieldNativeZecSwap,
       shieldSwapSelected,
@@ -400,7 +400,7 @@ export function useSwapTokenActions(exclusive: Record<string, any>, locals: Reco
     selectNativeZecSource('shielded')
   }, [selectNativeZecSource])
 
-  const activateShieldIntentsZecSwap = useCallback(() => {
+  const activateShieldNearIntentsZecSwap = useCallback(() => {
     const sourceAssetId = shieldZecSourceOptions.find(
       (option: any) => option.kind === 'intents'
     )?.intentsWalletAssetId
@@ -490,7 +490,7 @@ export function useSwapTokenActions(exclusive: Record<string, any>, locals: Reco
     selectNativeZecSource,
     handleSelectToken,
     activateShieldNativeZecSwap,
-    activateShieldIntentsZecSwap,
+    activateShieldNearIntentsZecSwap,
     balanceDomainPending,
     handleBalanceDomainChange
   }

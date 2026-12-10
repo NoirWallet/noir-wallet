@@ -9,7 +9,7 @@ import { parseEvmFeeSelection, type EvmFeeSelection } from '@/infrastructure/cha
 import {
   getCombinedSwapFeeLimit,
   requiredRheaEvmApproval
-} from '@/popup/services/rhea-evm-approval'
+} from '@/services/swap/popup/rhea-evm-approval'
 import { EvmWalletClientError, evmWalletClient } from '@/popup/services/evm-wallet-client'
 import { zcashWalletRuntimeClient } from '@/popup/services/zcash-wallet-runtime-client'
 import {
@@ -21,26 +21,26 @@ import {
   quoteDepositTransferClient,
   resolveRheaSwapDestinationIdentity,
   type PreparedQuoteDepositTransfer
-} from '@/popup/services/quote-deposit-transfer-client'
-import { getNativeZecIntentsSwap } from '@/popup/services/native-zec-intents-swap-client'
+} from '@/services/swap/popup/quote-deposit-transfer-client'
+import { getNativeZecNearIntentsSwap } from '@/services/swap/popup/native-zec-swap-client'
 import { takeQuotePreview } from '@/popup/hooks/useQuoteReview'
-import { nativeZecQuoteTerms, rheaQuoteTerms } from '@/popup/services/quote-review'
-import { nativeZecIntentsReviewChanged } from '@/core/services/native-zec-intents-swap'
+import { nativeZecQuoteTerms, rheaQuoteTerms } from '@/services/swap/popup/quote-review'
+import { nativeZecNearIntentsReviewChanged } from '@/services/clients/near-intents/native-zec-swap'
 import { formatSwapReceiveSymbol } from '@/lib/swap-receive-symbol'
 import { formatBaseUnitDecimalAmount } from '@/lib/number-format'
-import { rheaSwapClient } from '@/popup/services/rhea-swap-client'
-import { getRheaSwapErrorMessage } from '@/services/swap/rhea-swap/pop-client/errors'
+import { rheaSwapClient } from '@/services/swap/popup/rhea-swap-client'
+import { getRheaSwapErrorMessage } from '@/services/swap/providers/rhea/popup/errors'
 import {
   createSwapQuoteRefreshTarget,
   getRheaSwapQuoteDeadline,
   isRheaSwapQuoteFresh
-} from '@/popup/services/swap-page-model'
+} from '@/services/swap/popup/page-model'
 import {
   getSwapQuoteFailureMessage,
   isSwapQuotePriceMoved,
   isSwapQuoteTimeout,
   SWAP_QUOTE_DISPLAY_ERROR
-} from '@/popup/services/swap-quote-error-message'
+} from '@/services/swap/providers/rhea/quote-errors'
 import { privateFundingMinimumShortfall } from '../private-funding-minimum'
 import type { PendingRheaEvmAfterApproval } from '../../types'
 import { readSwapPageRefs, readSwapPageState, setSwapPageState } from '../../swap-page-store'
@@ -78,13 +78,13 @@ export async function prepareSwapReview(
   } = input
   const page = readSwapPageState()
   const {
-    nativeIntentsRoute,
+    nativeNearIntentsRoute,
     swap,
     hasInsufficientFunds,
-    nativeIntentsQuoteReady,
-    nativeIntentsQuote,
-    nativeIntentsRequestKey,
-    nativeIntentsRequest,
+    nativeNearIntentsQuoteReady,
+    nativeNearIntentsQuote,
+    nativeNearIntentsRequestKey,
+    nativeNearIntentsRequest,
     effectiveWalletId,
     effectiveAccountId,
     quoteResult,
@@ -123,27 +123,27 @@ export async function prepareSwapReview(
     quoteRequestSequence,
     reviewAfterQuoteRefresh
   } = readSwapPageRefs()
-  if (nativeIntentsRoute) {
+  if (nativeNearIntentsRoute) {
     if (hasInsufficientFunds || preparingReview.current) return
     if (
-      !nativeIntentsQuoteReady ||
-      !nativeIntentsQuote ||
-      !nativeIntentsRequestKey ||
-      !nativeIntentsRequest
+      !nativeNearIntentsQuoteReady ||
+      !nativeNearIntentsQuote ||
+      !nativeNearIntentsRequestKey ||
+      !nativeNearIntentsRequest
     ) {
       setSwapPageState({ viewStep: 'input' })
       setSwapPageState(state => ({ quoteRefreshTick: state.quoteRefreshTick + 1 }))
       return
     }
-    const review = nativeIntentsQuote.review
-    const key = nativeIntentsRequestKey
+    const review = nativeNearIntentsQuote.review
+    const key = nativeNearIntentsRequestKey
     preparingReview.current = true
     setSwapPageState({ isPreparingReview: true })
     try {
-      const current = await getNativeZecIntentsSwap(review.quoteId)
-      if (readSwapPageState().nativeIntentsRequest?.key !== key) return
+      const current = await getNativeZecNearIntentsSwap(review.quoteId)
+      if (readSwapPageState().nativeNearIntentsRequest?.key !== key) return
       if (
-        nativeZecIntentsReviewChanged({
+        nativeZecNearIntentsReviewChanged({
           current,
           reviewed: review,
           walletId: effectiveWalletId,
@@ -151,10 +151,10 @@ export async function prepareSwapReview(
         })
       )
         throw new Error('Intents Swap quote changed. Review again.')
-      beginQuoteReview(nativeIntentsRequest.scope, nativeZecQuoteTerms(review))
+      beginQuoteReview(nativeNearIntentsRequest.scope, nativeZecQuoteTerms(review))
       setSwapPageState({ viewStep: 'review' })
     } catch (error) {
-      if (readSwapPageState().nativeIntentsRequest?.key !== key) return
+      if (readSwapPageState().nativeNearIntentsRequest?.key !== key) return
       swap.setQuoteError(
         isSwapQuoteTimeout(error)
           ? SWAP_QUOTE_DISPLAY_ERROR

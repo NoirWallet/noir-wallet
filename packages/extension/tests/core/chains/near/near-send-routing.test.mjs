@@ -11,7 +11,7 @@ import {
   createNearPrivateSendPeaRequest,
   describeNearPrivateSendRoute,
   parseNearPrivateSendPeaRequest,
-  parseNearPublicOneClickDeposit
+  parseNearPublicNearIntentsDeposit
 } from '../../../../src/popup/services/near-send-routing.ts'
 
 const deadline = '2026-11-24T06:00:00.000Z'
@@ -133,7 +133,7 @@ describe('NEAR private send routing', () => {
     assert.equal(serialized.includes('slip44:397'), false)
   })
 
-  it('funds with one intents deposit after a public 1Click quote', () => {
+  it('funds with one intents deposit after a public Near Intents quote', () => {
     const described = describeNearPrivateSendRoute(
       routeInput({
         source: 'incognito',
@@ -257,7 +257,7 @@ describe('NEAR private send routing', () => {
       assert.equal(result.message, 'Private NEAR sends use wNEAR.')
       assert.equal(JSON.stringify(result).includes(assetId), false)
     }
-    const echoed = parseNearPublicOneClickDeposit(
+    const echoed = parseNearPublicNearIntentsDeposit(
       publicQuote({ quote: { originAsset: 'nep141:near' } }),
       { amountRaw, recipient, refundTo: main }
     )
@@ -269,7 +269,7 @@ describe('NEAR private send routing', () => {
 
   it('validates the public deposit address and does not interpret a confidential quote', () => {
     const expected = { amountRaw, recipient, refundTo: main }
-    const accepted = parseNearPublicOneClickDeposit(publicQuote(), expected)
+    const accepted = parseNearPublicNearIntentsDeposit(publicQuote(), expected)
     assert.deepEqual(accepted, { ok: true, depositAddress })
 
     const cases = [
@@ -295,7 +295,7 @@ describe('NEAR private send routing', () => {
       [publicQuote({ quote: { amountIn: '999' } }), /amount does not match/]
     ]
     for (const [value, message] of cases) {
-      const result = parseNearPublicOneClickDeposit(value, expected)
+      const result = parseNearPublicNearIntentsDeposit(value, expected)
       assert.equal(result.ok, false)
       if (result.ok) continue
       assert.equal(result.code, 'invalid-quote')

@@ -1,8 +1,11 @@
 import type {
-  NativeZecIntentsSwapReview,
-  PrepareNativeZecIntentsSwapInput
-} from '@/core/services/native-zec-intents-swap'
-import { parseRheaSwapQuoteRequest, type RheaSwapQuoteView } from '@/services/swap/rhea-swap/model'
+  NativeZecNearIntentsSwapReview,
+  PrepareNativeZecNearIntentsSwapInput
+} from '@/services/clients/near-intents/native-zec-swap'
+import {
+  parseRheaSwapQuoteRequest,
+  type RheaSwapQuoteView
+} from '@/services/swap/providers/rhea/model'
 import type {
   BestSwapQuoteResponse,
   SwapQuoteRequest,
@@ -10,17 +13,17 @@ import type {
 } from '@/services/swap/types'
 import type { Network } from '@/types/wallet'
 import {
-  createOneClickSwapQuoteProvider,
+  createNearIntentsSwapQuoteProvider,
   createRheaSwapQuoteProvider,
   quoteBestSwap as selectBestSwapQuote
 } from './index'
-import { isOneClickZecSwapSupported } from './zec'
+import { isNearIntentsZecSwapSupported } from '../providers/near-intents/config'
 
-interface NativeZecIntentsQuoteService {
-  prepareNativeZecIntentsSwap(
-    input: PrepareNativeZecIntentsSwapInput
-  ): Promise<NativeZecIntentsSwapReview>
-  cancelNativeZecIntentsSwap(quoteId: string): Promise<boolean>
+interface NativeZecNearIntentsQuoteService {
+  prepareNativeZecNearIntentsSwap(
+    input: PrepareNativeZecNearIntentsSwapInput
+  ): Promise<NativeZecNearIntentsSwapReview>
+  cancelNativeZecNearIntentsSwap(quoteId: string): Promise<boolean>
 }
 
 function readFundingSource(
@@ -37,8 +40,8 @@ function readFundingSource(
   return value
 }
 
-function assertOneClickMatchesRequest(
-  input: PrepareNativeZecIntentsSwapInput,
+function assertNearIntentsMatchesRequest(
+  input: PrepareNativeZecNearIntentsSwapInput,
   request: SwapQuoteRequest
 ): void {
   if (
@@ -57,10 +60,10 @@ function assertOneClickMatchesRequest(
   }
 }
 
-function assertOneClickReview(
-  review: NativeZecIntentsSwapReview,
-  input: PrepareNativeZecIntentsSwapInput
-): NativeZecIntentsSwapReview {
+function assertNearIntentsReview(
+  review: NativeZecNearIntentsSwapReview,
+  input: PrepareNativeZecNearIntentsSwapInput
+): NativeZecNearIntentsSwapReview {
   if (
     review.walletId !== input.walletId ||
     review.accountId !== input.accountId ||
@@ -79,7 +82,7 @@ function assertOneClickReview(
 /**
  * Quotes a public wallet swap and keeps the best executable quote. Provider
  * eligibility follows the pair: a shielded native ZEC source can also use a
- * direct 1Click deposit, and every other public pair is quoted by RHEA.
+ * direct Near Intents deposit, and every other public pair is quoted by RHEA.
  * Background supplies the active account and the quote-session owners.
  */
 export async function quoteBestSwap(input: {
@@ -92,7 +95,7 @@ export async function quoteBestSwap(input: {
     zcashFundingSource: SwapZcashFundingSource | undefined
   ) => Promise<RheaSwapQuoteView>
   readonly discardRhea: (quoteHandle: string) => Promise<void>
-  readonly nativeIntents: NativeZecIntentsQuoteService | null
+  readonly nativeNearIntents: NativeZecNearIntentsQuoteService | null
 }): Promise<BestSwapQuoteResponse> {
   const rheaRequest = parseRheaSwapQuoteRequest(input.message.request)
   if (rheaRequest.confidentiality !== undefined) {
@@ -123,33 +126,33 @@ export async function quoteBestSwap(input: {
     recipient: rheaRequest.recipient,
     zcashFundingSource
   }
-  const oneClick = input.message.oneClick as PrepareNativeZecIntentsSwapInput | undefined
-  if (oneClick && !isOneClickZecSwapSupported(request)) {
+  const nearIntents = input.message.nearIntents as PrepareNativeZecNearIntentsSwapInput | undefined
+  if (nearIntents && !isNearIntentsZecSwapSupported(request)) {
     throw new Error('Swap quote request is inconsistent.')
   }
-  if (oneClick) assertOneClickMatchesRequest(oneClick, request)
-  const nativeIntents = input.nativeIntents
+  if (nearIntents) assertNearIntentsMatchesRequest(nearIntents, request)
+  const nativeNearIntents = input.nativeNearIntents
   const { best } = await selectBestSwapQuote(request, [
     createRheaSwapQuoteProvider({
       available: () => true,
       quote: () => input.quoteRhea(input.message.request, 'wallet-swap', zcashFundingSource),
       discard: input.discardRhea
     }),
-    createOneClickSwapQuoteProvider({
-      available: () => Boolean(oneClick && nativeIntents),
+    createNearIntentsSwapQuoteProvider({
+      available: () => Boolean(nearIntents && nativeNearIntents),
       prepare: async () => {
-        const review = await nativeIntents!.prepareNativeZecIntentsSwap(oneClick!)
+        const review = await nativeNearIntents!.prepareNativeZecNearIntentsSwap(nearIntents!)
         try {
-          return assertOneClickReview(review, oneClick!)
+          return assertNearIntentsReview(review, nearIntents!)
         } catch (error) {
-          await nativeIntents!.cancelNativeZecIntentsSwap(review.quoteId).catch(() => false)
+          await nativeNearIntents!.cancelNativeZecNearIntentsSwap(review.quoteId).catch(() => false)
           throw error
         }
       },
-      cancel: quoteId => nativeIntents!.cancelNativeZecIntentsSwap(quoteId)
+      cancel: quoteId => nativeNearIntents!.cancelNativeZecNearIntentsSwap(quoteId)
     })
   ])
   return best.provider === 'rhea'
     ? Object.freeze({ provider: 'rhea' as const, quote: best.view })
-    : Object.freeze({ provider: 'one-click' as const, review: best.view })
+    : Object.freeze({ provider: 'near-intents' as const, review: best.view })
 }

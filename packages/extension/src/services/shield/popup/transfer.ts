@@ -44,7 +44,7 @@ import type { TransferDomain } from '@/popup/services/private-balance-transfer'
 import type { TokenPickerBalance } from '@/popup/services/token-selector-visibility'
 import { getCrossChainSendAssetGroup } from '@/popup/services/cross-chain-send-assets'
 import { formatIntentsConfirmationTime } from '@/popup/services/confirmation-time-format'
-import type { AccountNetworksView } from '@/popup/services/account-networks-client'
+import type { AccountNetworksView } from '@/core/accounts/account-networks-view'
 
 type ShieldTransferAsset = Pick<
   IntentsManagedAsset,

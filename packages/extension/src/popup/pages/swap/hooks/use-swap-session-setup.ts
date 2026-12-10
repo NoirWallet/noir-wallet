@@ -3,7 +3,7 @@ import { useLocation, useSearchParams } from 'react-router-dom'
 import { resolveSwapRouteIntent } from '../utils/swap-page-intent'
 import { useState, useRef, useEffect, useCallback, useMemo } from 'react'
 import { useTokenSelectorReady } from '@/popup/hooks/useTokenSelectorWindow'
-import { shieldConfidentialSwapActive } from '@/popup/services/swap-page-model'
+import { shieldConfidentialSwapActive } from '@/services/swap/popup/page-model'
 import {
   resolveCrossChainSendDraft,
   resolveCrossChainSendRouteAssetDisplay
@@ -13,7 +13,7 @@ import { resolveCrossChainPrivateWithdrawRoute } from '@/popup/services/private-
 import { useSettingsStore } from '@/store/settings-store'
 import { parsePublicPrivateEvmSwapRoute } from '@/popup/services/evm-send-validation'
 import type { ShieldSwapZecSourceKind } from '@/services/shield/popup/swap-zec-sources'
-import { createSwapTokenPreferenceScope } from '@/popup/services/swap-token-selection'
+import { createSwapTokenPreferenceScope } from '@/services/swap/popup/token-selection'
 import { useSwapPreferences } from '@/store/swap-store'
 import type { FundingSource } from '@/types/wallet'
 import { publishSwapPageFields, readSwapPageState } from '../swap-page-store'

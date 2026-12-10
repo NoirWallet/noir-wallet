@@ -12,7 +12,7 @@ import { signLedgerSolanaRequest } from '@/lib/ledger/solana'
 import { signLedgerNearRequest } from '@/lib/ledger/near'
 import type { LedgerSessionOptions } from '@/lib/ledger/device'
 import type { LedgerSigningView } from './ledger-signing-view'
-import { swapApprovalContinuationClient } from './swap-approval-continuation-client'
+import { swapApprovalContinuationClient } from '../../services/swap/popup/approval-continuation-client'
 
 export { loadLedgerSigningView } from './ledger-signing-view'
 export type { LedgerSigningView } from './ledger-signing-view'

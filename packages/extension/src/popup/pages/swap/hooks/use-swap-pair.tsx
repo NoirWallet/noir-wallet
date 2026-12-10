@@ -1,7 +1,7 @@
 import type { SwapSessionBindings } from '../types'
 import { publishSwapPageFields, readSwapPageState } from '../swap-page-store'
 import { useMemo, useRef, useEffect } from 'react'
-import { resolveSharedSwapPair, isSameSwapAsset } from '@/popup/services/swap-token-selection'
+import { resolveSharedSwapPair, isSameSwapAsset } from '@/services/swap/popup/token-selection'
 import {
   hasNativeZecConfidentialSwapRoute,
   parseShieldSwapZecSourceParam,

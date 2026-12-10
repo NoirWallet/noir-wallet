@@ -1,4 +1,4 @@
-import { findManagedIntentsAssetByReference } from '@/services/clients/near-intents/assets'
+import { findManagedNearIntentsAssetByReference } from '@/services/clients/near-intents/assets'
 import type { IntentsManagedAsset } from '@/services/clients/near-intents/types'
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { Icon } from '@iconify/react'
@@ -27,11 +27,11 @@ import {
 } from '../../components/ui/dialog'
 import { Input, SearchInput } from '../../components/ui/input'
 import { userEvmAssetsClient } from '../../services/user-evm-assets-client'
-import { swapTokenCatalogClient } from '../../services/swap-token-catalog-client'
+import { swapTokenCatalogClient } from '@/services/swap/popup/token-catalog-client'
 import {
   intentsAssetManagerClient,
-  resolveManagedIntentsCatalog
-} from '../../services/intents-asset-manager-client'
+  resolveManagedNearIntentsCatalog
+} from '@/services/clients/near-intents/asset-manager-client'
 import {
   buildManagedNearTokens,
   buildManagedTokenRows,
@@ -168,7 +168,7 @@ export function ManageTokens() {
       setDetectedAssets(result.detectedAssets)
       setHiddenAssetIds(new Set(result.hiddenAssetIds))
       setProtocolAssetIds(new Set(result.protocolAssetIds))
-      setCatalogAssets(resolveManagedIntentsCatalog(cachedTokens))
+      setCatalogAssets(resolveManagedNearIntentsCatalog(cachedTokens))
       const nearEnabled = isSelectableChainFamily('near', __ENABLED_CHAIN_FEATURE_FLAGS__)
       const detectedNear = nearEnabled
         ? await new ChromeDetectedNearAssetCatalogRepository(DEFAULT_NETWORK).list().catch(() => [])
@@ -191,7 +191,7 @@ export function ManageTokens() {
       .refresh()
       .then(async tokens => {
         if (cancelled) return
-        setCatalogAssets(resolveManagedIntentsCatalog(tokens))
+        setCatalogAssets(resolveManagedNearIntentsCatalog(tokens))
         if (!cancelled) {
           const result = await userEvmAssetsClient.listManaged()
           setAssets(result.userAssets)
@@ -256,12 +256,12 @@ export function ManageTokens() {
         })
       } else {
         let currentCatalog = catalogAssets
-        let asset = findManagedIntentsAssetByReference(currentCatalog, chainId, contractAddress)
+        let asset = findManagedNearIntentsAssetByReference(currentCatalog, chainId, contractAddress)
         if (!asset) {
           const refreshed = await swapTokenCatalogClient.refresh()
-          currentCatalog = resolveManagedIntentsCatalog(refreshed)
+          currentCatalog = resolveManagedNearIntentsCatalog(refreshed)
           setCatalogAssets(currentCatalog)
-          asset = findManagedIntentsAssetByReference(currentCatalog, chainId, contractAddress)
+          asset = findManagedNearIntentsAssetByReference(currentCatalog, chainId, contractAddress)
         }
         if (!asset || asset.management !== 'protocol') {
           throw new Error('This Token is not supported by the current Intents catalog.')

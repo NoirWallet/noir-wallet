@@ -1,6 +1,6 @@
 import { parseZcashAddress } from '@/core/address-book/address-book'
 import { getZcashChainId } from '@/core/chains/registry'
-import type { AccountNetworksView } from './account-networks-client'
+import type { AccountNetworksView } from '@/core/accounts/account-networks-view'
 import type { AccountAddresses, FundingSource, Network } from '@/types/wallet'
 
 export function getConfidentialZcashTransferRecipients(

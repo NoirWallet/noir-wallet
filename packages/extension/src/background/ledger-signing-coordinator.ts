@@ -13,17 +13,9 @@ import type {
   LedgerDeviceSigningResponse,
   LedgerPendingSigning
 } from '@/core/keyring/protocol/ledger-signing'
+import type { LedgerSigningBinding } from '@/ports/runtime/ledger-signing'
 
-export interface LedgerSigningBinding {
-  readonly scope: LedgerPendingSigning['scope']
-  readonly payloadFingerprint: LedgerPendingSigning['payloadFingerprint']
-  readonly expiresAt: number
-  readonly origin?: string
-  readonly purpose?: LedgerPendingSigning['purpose']
-  readonly summary: LedgerPendingSigning['summary']
-  readonly validate: () => Promise<void>
-  readonly signal?: AbortSignal
-}
+export type { LedgerSigningBinding }
 interface WaitingRequest {
   record: LedgerPendingSigning
   submitting: boolean

@@ -54,8 +54,8 @@ interface SwapTransactionResult {
   signedOrder?: boolean
   sourceExecutionMode?: 'main' | 'private'
   rheaQuoteHandle?: string
-  nativeIntentsQuoteHandle?: string
-  nativeIntentsInternalDestination?: boolean
+  nativeNearIntentsQuoteHandle?: string
+  nativeNearIntentsInternalDestination?: boolean
   router?: string
   approvalRequestIdAfterFunding?: string
   confidentialFunding?: Readonly<{

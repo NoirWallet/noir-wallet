@@ -15,7 +15,7 @@ import {
   NEAR_MAINNET_NATIVE_ASSET_ID
 } from '@/core/chains/near/near-portfolio-assets'
 import type { PortfolioAssetView, PortfolioChainView } from '@/core/portfolio'
-import type { AccountNetworksView } from './account-networks-client'
+import type { AccountNetworksView } from '@/core/accounts/account-networks-view'
 import { getAssetDomainRaw, type AssetDomain } from './asset-domains'
 import { buildAddToPrivateEvmPath } from './evm-send-validation'
 

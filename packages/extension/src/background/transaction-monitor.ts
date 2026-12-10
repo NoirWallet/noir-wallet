@@ -1,7 +1,7 @@
 import type { SwapStatus } from '@/services/clients/near-intents/types'
-import { evaluateIntentsStatusQuoteBinding } from '@/services/clients/near-intents/status'
-import { parseSwapStatusResponse } from '@/services/swap/status/one-click'
-import { backgroundSwapTokenCatalog } from './swap-token-catalog'
+import { evaluateNearIntentsStatusQuoteBinding } from '@/services/clients/near-intents/status-binding'
+import { parseSwapStatusResponse } from '@/services/clients/near-intents/status'
+import { backgroundSwapTokenCatalog } from '../services/swap/background/token-catalog'
 import { transactionRecorder } from './transaction-recorder'
 import { zcashTxMonitor } from './zcash-tx-monitor'
 import { formatChainName } from '@/lib/format'
@@ -27,12 +27,12 @@ import {
   type IntentsProgressInput
 } from '@/lib/intents-progress'
 import {
-  markNativeZecIntentsSwapTerminal,
-  readNativeZecIntentsStatusViewer,
-  readNativeZecIntentsSwapMetadata,
-  readNativeZecIntentsSwapStatus
-} from './native-zec-intents-swap'
-import { queryOneClickOrderStatus } from './one-click-status'
+  markNativeZecNearIntentsSwapTerminal,
+  queryNearIntentsOrderStatus,
+  readNativeZecNearIntentsStatusViewer,
+  readNativeZecNearIntentsSwapMetadata,
+  readNativeZecNearIntentsSwapStatus
+} from '@/services/swap/background/near-intents'
 
 export type PendingTransaction = IntentsProgressEntry &
   Partial<Pick<AccountScope, 'walletId' | 'accountId'>>
@@ -160,7 +160,9 @@ export class TransactionMonitor {
             transaction.type === 'swap' && transaction.quoteBinding?.provider === 'near-intents'
           const nativeQuote =
             nativeSwap && transaction.quoteBinding
-              ? await readNativeZecIntentsSwapMetadata(transaction.quoteBinding).catch(() => null)
+              ? await readNativeZecNearIntentsSwapMetadata(transaction.quoteBinding).catch(
+                  () => null
+                )
               : null
           const boundNativeQuote =
             nativeQuote?.walletId === accountScope.walletId &&
@@ -251,7 +253,7 @@ export class TransactionMonitor {
       )
     }
     try {
-      const viewer = readNativeZecIntentsStatusViewer(binding, transaction.network)
+      const viewer = readNativeZecNearIntentsStatusViewer(binding, transaction.network)
       if (!viewer) return false
       const account = wallet.accounts.find(candidate => candidate.id === scope.accountId)
       const addresses = account?.networkAddresses?.[transaction.network] ?? account?.addresses
@@ -363,9 +365,9 @@ export class TransactionMonitor {
       if (scope && transaction && binding) {
         const identity = { ...scope, network: transaction.network }
         if (binding.provider === 'near-intents' && binding.refundTo) {
-          status = await readNativeZecIntentsSwapStatus(binding, identity)
+          status = await readNativeZecNearIntentsSwapStatus(binding, identity)
         } else if (binding.oneClickOrder?.depositAddress === tx.depositAddress) {
-          const response = await queryOneClickOrderStatus({
+          const response = await queryNearIntentsOrderStatus({
             ...identity,
             order: binding.oneClickOrder
           })
@@ -530,9 +532,11 @@ export class TransactionMonitor {
         tx.quoteBinding?.recipientType === 'CONFIDENTIAL_INTENTS' &&
         (status.status === 'SUCCESS' || status.status === 'REFUNDED' || status.status === 'FAILED')
       ) {
-        await markNativeZecIntentsSwapTerminal(tx.quoteBinding, transactionId, status.status).catch(
-          () => {}
-        )
+        await markNativeZecNearIntentsSwapTerminal(
+          tx.quoteBinding,
+          transactionId,
+          status.status
+        ).catch(() => {})
       }
       if (
         status.status === 'SUCCESS' &&
@@ -606,12 +610,12 @@ export class TransactionMonitor {
     binding: QuoteBinding,
     status: SwapStatus
   ): Promise<'valid' | 'mismatch' | 'unknown'> {
-    const preliminary = evaluateIntentsStatusQuoteBinding(binding, status)
+    const preliminary = evaluateNearIntentsStatusQuoteBinding(binding, status)
     if (preliminary === 'mismatch') return 'mismatch'
     const actualAmount = status.swapDetails?.amountOutFormatted
     if (binding.recipientType === 'CONFIDENTIAL_INTENTS' && !actualAmount) return 'unknown'
     if (binding.minAmountOut && actualAmount) {
-      const nativeQuote = await readNativeZecIntentsSwapMetadata(binding).catch(() => null)
+      const nativeQuote = await readNativeZecNearIntentsSwapMetadata(binding).catch(() => null)
       let destinationToken = backgroundSwapTokenCatalog
         .getCachedTokens()
         .find(token => token.assetId === binding.destinationAsset)
@@ -629,9 +633,9 @@ export class TransactionMonitor {
       if (decimals === undefined) {
         return binding.provider === 'near-intents' && binding.quoteHandle ? 'unknown' : 'valid'
       }
-      return evaluateIntentsStatusQuoteBinding(binding, status, decimals)
+      return evaluateNearIntentsStatusQuoteBinding(binding, status, decimals)
     }
-    return evaluateIntentsStatusQuoteBinding(binding, status)
+    return evaluateNearIntentsStatusQuoteBinding(binding, status)
   }
 
   private async registerZcashDestinationMonitor(

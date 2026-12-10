@@ -9,7 +9,7 @@ import {
   shouldRestoreZcashOriginMonitor,
   type MonitorAction
 } from './tx-monitor-policy'
-import { DEFAULT_EXPIRY_DELTA_BLOCKS } from '@/config/fee'
+import { computeExpiryHeight } from '@/core/zcash/expiry-height'
 import { finalizeTxCatchUp, parseAccountKey } from './tx-sync'
 import { backgroundZcashWalletRuntime } from './zcash-wallet-runtime'
 import { isWalletSettlementComplete } from '@/lib/wallet-settlement'
@@ -41,20 +41,7 @@ export interface PendingZcashTx extends AccountScope {
   destinationCatchUpConfirmations?: number
 }
 
-/**
- * Best-effort expiry height for a freshly-sent tx: chain tip + ZIP-317 expiry
- * delta. Returns undefined when the tip is unavailable, so the monitor falls
- * back to the wall-clock timeout instead of mis-declaring expiry.
- */
-export async function computeExpiryHeight(
-  getTip: () => Promise<number>
-): Promise<number | undefined> {
-  try {
-    return (await getTip()) + DEFAULT_EXPIRY_DELTA_BLOCKS
-  } catch {
-    return undefined
-  }
-}
+export { computeExpiryHeight }
 
 const STORAGE_KEY = 'pending_zcash_transactions'
 const ALARM_NAME = 'zcash-tx-monitor-alarm'

@@ -10,7 +10,7 @@ import {
   createStoredTransactionGraphRecord,
   parseStoredTransactionGraphRecord
 } from '../../../src/infrastructure/persistence/repositories/indexed-db-transaction-database.ts'
-import { createRheaSwapBinding } from '../../../src/popup/services/quote-deposit-transfer-client.ts'
+import { createRheaSwapBinding } from '../../../src/services/swap/popup/quote-deposit-transfer-client.ts'
 import { resolveActivityDisplayAmount } from '../../../src/popup/services/multichain-activity-presentation.ts'
 
 const sourceAssetId = 'eip155:42161/erc20:0xaf88d065e77c8cc2239327c5edb3a432268e5831'

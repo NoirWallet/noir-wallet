@@ -1,4 +1,4 @@
-import type { OneClickViewer } from './order'
+import type { NearIntentsViewer } from './order'
 
 export interface QuoteParams {
   originAsset: string
@@ -8,7 +8,7 @@ export interface QuoteParams {
   recipient: string
   slippageTolerance?: number
   validateQuoteRequest?: boolean
-  viewer: OneClickViewer | null
+  viewer: NearIntentsViewer | null
   signal?: AbortSignal
 }
 

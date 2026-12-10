@@ -1,3 +1,4 @@
+import '../services/install-build-defines.ts'
 import { test } from 'node:test'
 import { expect } from '@playwright/test'
 import { withTimeout } from '../../../src/lib/async-utils.ts'
@@ -707,7 +708,7 @@ test(
         {
           accountContextTransition: transition,
           coordinator: {
-            prepareNativeZecIntentsSwap: async input => {
+            prepareNativeZecNearIntentsSwap: async input => {
               expect(input).toBe(request)
               events.push('prepare')
               await transition.runActiveOperation(async () => {

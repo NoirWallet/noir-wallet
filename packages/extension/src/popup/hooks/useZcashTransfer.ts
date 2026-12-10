@@ -1,6 +1,9 @@
+import { getNativeZecNearIntentsSwap } from '@/services/swap/popup/native-zec-swap-client'
 import { ZEC_ZCASH_ASSET } from '@/services/clients/near-intents/assets'
-import { getNativeZecIntentsSwap } from '@/popup/services/native-zec-intents-swap-client'
-import { sameNativeZecQuoteBinding, zecToZats } from '@/core/services/native-zec-intents-swap'
+import {
+  sameNativeZecQuoteBinding,
+  zecToZats
+} from '@/services/clients/near-intents/native-zec-swap'
 import {
   buildPublicPrivateEvmSendPath,
   parsePublicPrivateEvmSendDraft
@@ -11,8 +14,8 @@ import { useZcashPrivateSendPreview } from '@/popup/hooks/useZcashPrivateSendPre
 import { isZcashHardwareKeySource } from '@/core/wallet/hardware-wallet-data'
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { carryQuotePreview } from '@/popup/hooks/useQuoteReview'
-import { rheaQuoteTerms } from '@/popup/services/quote-review'
-import { getSwapQuoteNotice } from '@/popup/services/swap-quote-error-message'
+import { rheaQuoteTerms } from '@/services/swap/popup/quote-review'
+import { getSwapQuoteNotice } from '@/services/swap/providers/rhea/quote-errors'
 import { openHardwareSignAndWait, openHardwareSignTab } from '@/lib/hardware-tab'
 import { isSidePanelSurface } from '@/lib/extension-display-mode'
 import { toast } from '@/store/toast-store'
@@ -917,7 +920,7 @@ export function useZcashTransfer({
           if (!review || !moveReviewReady || review.quoteId !== moveQuoteSubmitting.current) {
             throw new Error('Quote changed. Review again.')
           }
-          const current = await getNativeZecIntentsSwap(review.quoteId)
+          const current = await getNativeZecNearIntentsSwap(review.quoteId)
           assertActiveAccountScope(activeScope)
           const latest = latestFee.current
           const { addresses } = useWalletStore.getState().getCurrentAccount() ?? {}

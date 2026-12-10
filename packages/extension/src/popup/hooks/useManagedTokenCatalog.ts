@@ -14,8 +14,8 @@ import {
   type ManagedNearToken,
   type ManagedTokenRow
 } from '@/popup/services/managed-token-list'
-import { resolveManagedIntentsCatalog } from '@/popup/services/intents-asset-manager-client'
-import { swapTokenCatalogClient } from '@/popup/services/swap-token-catalog-client'
+import { resolveManagedNearIntentsCatalog } from '@/services/clients/near-intents/asset-manager-client'
+import { swapTokenCatalogClient } from '@/services/swap/popup/token-catalog-client'
 import { userEvmAssetsClient } from '@/popup/services/user-evm-assets-client'
 
 interface ManagedCatalogScope {
@@ -77,7 +77,7 @@ export function useManagedTokenCatalog(scope: ManagedCatalogScope): Readonly<{
           protocolAssetIds: new Set(
             assets.status === 'fulfilled' && assets.value ? assets.value.protocolAssetIds : []
           ),
-          catalogAssets: resolveManagedIntentsCatalog(cachedTokens),
+          catalogAssets: resolveManagedNearIntentsCatalog(cachedTokens),
           nearTokens: buildManagedNearTokens(
             scope.network,
             nearDetected.status === 'fulfilled' ? nearDetected.value : [],
@@ -91,7 +91,9 @@ export function useManagedTokenCatalog(scope: ManagedCatalogScope): Readonly<{
       )
       if (scope.network !== DEFAULT_NETWORK || cachedTokens.length > 0) return
       try {
-        const catalogAssets = resolveManagedIntentsCatalog(await swapTokenCatalogClient.refresh())
+        const catalogAssets = resolveManagedNearIntentsCatalog(
+          await swapTokenCatalogClient.refresh()
+        )
         if (!cancelled)
           startTransition(() =>
             setSnapshot(current => (current?.key === key ? { ...current, catalogAssets } : current))

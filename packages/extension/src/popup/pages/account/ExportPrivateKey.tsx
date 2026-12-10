@@ -1,3 +1,4 @@
+import type { AccountNetworkView } from '@/core/accounts/account-networks-view'
 import { useEffect, useMemo, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { getResponseErrorMessage } from '@/lib/errors'
@@ -14,10 +15,7 @@ import {
   groupAccountNetworksForDisplay,
   type AccountNetworkDisplayGroup
 } from '@/popup/services/account-network-presentation'
-import {
-  accountNetworksClient,
-  type AccountNetworkView
-} from '../../services/account-networks-client'
+import { accountNetworksClient } from '../../services/account-networks-client'
 import {
   getPrivateKeyExportErrorMessage,
   isValidPrivateKeyExport,

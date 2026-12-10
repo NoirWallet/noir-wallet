@@ -66,7 +66,7 @@ const nativeAssetIconUrls: Readonly<Record<string, string>> = Object.freeze({
     'https://coin-images.coingecko.com/coins/images/10365/large/near.jpg?1696510367'
 })
 
-/** Native NEAR and Intents wrap.near share one icon. On-chain wNEAR does not. */
+/** Native NEAR and Near Intents wrap.near share one icon. On-chain wNEAR does not. */
 function isCanonicalNearTokenAsset(assetId: string | undefined): boolean {
   return assetId === NEAR_MAINNET_NATIVE_ASSET_ID || assetId === NEAR_WRAPPED_PROTOCOL_ASSET_ID
 }

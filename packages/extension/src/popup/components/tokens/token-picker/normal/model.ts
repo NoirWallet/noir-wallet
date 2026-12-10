@@ -3,7 +3,7 @@ import type { ChainDefinition } from '@/core/chains/registry/chain-registry'
 import { getZcashChainId } from '@/core/chains/registry'
 import type { PortfolioReadModel } from '@/core/portfolio'
 import { findAssetPrice, type AssetPriceReadModel } from '@/core/prices'
-import type { RheaSwapToken } from '@/services/swap/rhea-swap'
+import type { RheaSwapToken } from '@/services/swap/providers/rhea'
 import { getFundingBalance } from '@/core/wallet/funding-balance'
 import { getFundingSourceOptions } from '@/core/wallet/funding-source'
 import { resolveChainIconAlias } from '@/lib/chain-icon'
@@ -17,11 +17,11 @@ import {
 import {
   getEnabledSwapChains,
   getUnavailableSwapNetworks
-} from '@/popup/services/swap-catalog-loading'
+} from '@/services/swap/popup/catalog-loading'
 import {
   getNativeEvmSwapDisplayId,
   type TokenSearchFields
-} from '@/popup/services/swap-token-selection'
+} from '@/services/swap/popup/token-selection'
 import type { FundingSource, KeySource, Network, ZcashBalance } from '@/types'
 import type { NearIntentsToken } from '@/services/clients/near-intents/types'
 import type { TokenSelectorNetwork } from '../index'

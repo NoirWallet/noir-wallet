@@ -39,7 +39,7 @@ import {
   createBackgroundAssetMarketHistoryService,
   createBackgroundAssetPriceService
 } from '@/store/price/sources'
-import { backgroundSwapTokenCatalog } from '@/background/swap-token-catalog'
+import { backgroundSwapTokenCatalog } from '@/services/swap/background/token-catalog'
 import type { PortfolioReadModel } from '@/core/portfolio'
 import { needsPortfolioPriceRecovery } from '@/core/portfolio/portfolio-fiat'
 import { VisibleRecovery } from '@/store/visible-recovery'
@@ -259,7 +259,7 @@ export class AssetPriceStore {
         userEvmAssets,
         protocolAssets,
         protocolPriceMappings,
-        options => backgroundSwapTokenCatalog.readOneClickCatalog(options)
+        options => backgroundSwapTokenCatalog.readNearIntentsCatalog(options)
       )
     this.history = createBackgroundAssetMarketHistoryService(
       this.network,

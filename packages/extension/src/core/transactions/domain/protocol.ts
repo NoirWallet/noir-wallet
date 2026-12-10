@@ -1,9 +1,9 @@
 import { parseAssetDisplayMetadata, parseAssetId, parseChainId } from '@/core/chains/registry'
 import type { AssetDisplayMetadata, AssetId, ChainId } from '@/core/chains/domain'
-import type { OneClickOrder } from '@/services/clients/near-intents/types'
+import type { NearIntentsOrder } from '@/services/clients/near-intents/types'
 import {
-  parseOneClickDepositMemo,
-  parseOneClickViewer
+  parseNearIntentsDepositMemo,
+  parseNearIntentsViewer
 } from '@/services/clients/near-intents/order'
 
 const RAW_AMOUNT_PATTERN = /^(0|[1-9][0-9]{0,77})$/
@@ -22,7 +22,7 @@ export interface NearIntentsDestinationBinding extends NearIntentsAssetBinding {
   readonly minimumAmountRaw: string
 }
 
-export interface NearIntentsTransactionBinding extends OneClickOrder {
+export interface NearIntentsTransactionBinding extends NearIntentsOrder {
   readonly schemaVersion: 1
   readonly provider: 'near-intents'
   readonly kind: 'swap' | 'supply'
@@ -195,8 +195,8 @@ export function parseNearIntentsTransactionBinding(value: unknown): NearIntentsT
     depositAddress: parseString(value.depositAddress, 'Near Intents deposit address'),
     ...(value.depositMemo === undefined
       ? {}
-      : { depositMemo: parseOneClickDepositMemo(value.depositMemo) }),
-    ...(value.viewer === undefined ? {} : { viewer: parseOneClickViewer(value.viewer) }),
+      : { depositMemo: parseNearIntentsDepositMemo(value.depositMemo) }),
+    ...(value.viewer === undefined ? {} : { viewer: parseNearIntentsViewer(value.viewer) }),
     refundAddress: parseString(value.refundAddress, 'Near Intents refund address'),
     expiresAt: value.expiresAt as number,
     origin: parseAssetBinding(value.origin, 'Near Intents origin'),

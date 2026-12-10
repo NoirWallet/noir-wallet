@@ -4,11 +4,11 @@ import {
   readSwapPageState,
   setSwapPageState
 } from '@/popup/pages/swap/swap-page-store'
-import type { SwapApprovalContinuation } from '@/background/swap-approval-continuation'
+import type { SwapApprovalContinuation } from '@/services/swap/types/continuation'
 import { parseAccountId } from '@/core/accounts/domain'
 import { parseKeyDomainId } from '@/core/keyring/domain'
-import type { RheaSwapQuoteView } from '@/services/swap/rhea-swap'
-import { isRheaSwapQuoteFresh } from '@/services/swap/rhea-swap/quote-validity'
+import type { RheaSwapQuoteView } from '@/services/swap/providers/rhea'
+import { isRheaSwapQuoteFresh } from '@/services/swap/providers/rhea/quote-validity'
 import type { TransactionGraph } from '@/core/transactions/domain'
 import { IndexedDbTransactionRepository } from '@/infrastructure/persistence/repositories'
 import {
@@ -16,12 +16,12 @@ import {
   type PendingHardwareSignSurface
 } from '@/lib/hardware/sign-launcher'
 import { evmWalletClient } from '@/popup/services/evm-wallet-client'
-import type { QuoteDepositExecutionMode } from '@/popup/services/quote-deposit-transfer-client'
-import { getRheaSwapErrorMessage } from '@/services/swap/rhea-swap/pop-client/errors'
+import type { QuoteDepositExecutionMode } from '@/services/swap/popup/quote-deposit-transfer-client'
+import { getRheaSwapErrorMessage } from '@/services/swap/providers/rhea/popup/errors'
 import {
   reconcileLedgerSwapApproval,
   swapApprovalContinuationClient
-} from '@/popup/services/swap-approval-continuation-client'
+} from '@/services/swap/popup/approval-continuation-client'
 
 export interface SubmittedSwapApproval {
   readonly graph: TransactionGraph

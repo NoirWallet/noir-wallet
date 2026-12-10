@@ -21,7 +21,7 @@ import type {
   ActivityAssetMetadata,
   ActivityChainMetadata
 } from '@/popup/services/activity-presentation-catalog'
-import type { AccountNetworkView } from '@/popup/services/account-networks-client'
+import type { AccountNetworkView } from '@/core/accounts/account-networks-view'
 import {
   activityAddressKey,
   getActivityAddressMode,
@@ -43,7 +43,7 @@ import {
   type ActivityPerspective
 } from '@/popup/services/activity-action-label'
 import type { TransactionProgressStep } from '@/popup/services/transaction-progress'
-import { isInternalSwapProvider } from '@/services/swap/rhea-swap/pop-client/presentation'
+import { isInternalSwapProvider } from '@/services/swap/providers/rhea/popup/presentation'
 import {
   getLifecycleStatusPresentation,
   type TransactionPresentationTone
@@ -712,7 +712,7 @@ function getActivitySegmentLabel(segment: ActivitySegment, item?: ActivityItem):
       if (segment.target.kind !== 'onchain' && isInternalSwapProvider(segment.target.provider)) {
         return 'Crosschain'
       }
-      return isIntentsRelaySegment(segment, item) ? 'Intents processing' : 'Cross-chain'
+      return isNearIntentsRelaySegment(segment, item) ? 'Intents processing' : 'Cross-chain'
     }
     case 'destination':
       return segment.target.kind === 'protocol' ? 'Protocol position' : 'Destination transaction'
@@ -721,7 +721,7 @@ function getActivitySegmentLabel(segment: ActivitySegment, item?: ActivityItem):
   }
 }
 
-function isIntentsRelaySegment(segment: ActivitySegment, item?: ActivityItem): boolean {
+function isNearIntentsRelaySegment(segment: ActivitySegment, item?: ActivityItem): boolean {
   if (segment.role !== 'relay' || segment.target.kind === 'onchain') return false
   if (segment.target.provider.toLowerCase().includes('intents')) return true
   const binding = item?.snapshot?.protocol
@@ -1072,7 +1072,7 @@ export function getActivityStatusPresentation(item: ActivityItem): ActivityStatu
     !item.reconfirming &&
     !singleTransactionOrigin
   ) {
-    const intentsRelay = isIntentsRelaySegment(relay, item)
+    const intentsRelay = isNearIntentsRelaySegment(relay, item)
     const waitingLabel = intentsRelay ? 'Waiting for Intents' : 'Waiting for relay'
     const origin = item.segments.find(segment => segment.role === 'origin')
     const destination = item.segments.find(segment => segment.role === 'destination')
@@ -1192,7 +1192,7 @@ export function getActivityProgressSteps(
         (segment.status === 'broadcast' ||
           segment.status === 'confirming' ||
           segment.status === 'final')
-      const intentsRelay = isIntentsRelaySegment(segment, item)
+      const intentsRelay = isNearIntentsRelaySegment(segment, item)
       const waitingForRelay =
         segment.role === 'relay' &&
         segment.status === 'created' &&

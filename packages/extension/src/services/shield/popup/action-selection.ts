@@ -6,7 +6,7 @@ import {
 import { getFundingSourceUnavailableReason } from '@/core/wallet/funding-source'
 import { isZcashHardwareKeySource } from '@/core/wallet/hardware-wallet-data'
 import type { KeySource, Network } from '@/types/wallet'
-import type { AccountNetworksView } from '@/popup/services/account-networks-client'
+import type { AccountNetworksView } from '@/core/accounts/account-networks-view'
 import type { NearMessageKeyFacts } from '@/core/chains/near/key-capabilities'
 import type { ShieldProvider } from '@/popup/services/asset-domains'
 import type { ShieldSwapZecSourceKind } from './swap-zec-sources'
@@ -14,7 +14,7 @@ import { readEnabledChainFeatureFlags } from '@/config/enabled-chain-feature-fla
 import {
   buildShieldActionPath as buildSharedShieldActionPath,
   navigationShieldProviders
-} from '@/services/shield'
+} from './selection'
 import { canManageNearConfidential } from '@/services/shield/providers/near-confidential/config'
 
 export const SHIELD_ACTIONS = [

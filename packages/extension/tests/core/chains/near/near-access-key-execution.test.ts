@@ -3,7 +3,7 @@ import { describe, it } from 'node:test'
 
 import { base58 } from '@scure/base'
 
-import { parseNearDAppTransaction } from '../../../../src/background/near-dapp-codecs.ts'
+import { parseNearDAppTransaction } from '../../../../src/core/chains/near/dapp-codecs.ts'
 import { NEAR_NETWORKS } from '../../../../src/config/networks.ts'
 import {
   mlDsa65PublicKeyHash,

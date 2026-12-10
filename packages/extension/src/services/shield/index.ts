@@ -26,23 +26,3 @@ export {
   nativePoolProviderId,
   remoteShieldProviderId
 } from './registry'
-export {
-  activityAssetProvider,
-  activityHasConfidentialIntents,
-  availableShieldProviders,
-  buildShieldActionPath,
-  buildShieldProviderGroups,
-  classifyShieldActivity,
-  getAssetShieldProvider,
-  getQuickShieldAssets,
-  isNativePoolProvider,
-  isRemoteShieldProvider,
-  navigationShieldProviders,
-  preferredShieldProvider,
-  providerForAccountMode,
-  providerForFundingSource,
-  resolveShieldReceiveProvider,
-  selectShieldFundsAsset,
-  type QuickShieldAsset,
-  type ShieldProviderGroup
-} from './selection'

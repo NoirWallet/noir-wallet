@@ -4,7 +4,7 @@ import { isEvmConfidentialDepositIdentity } from '../../../src/services/shield/p
 import { privateKeyToAccount } from 'viem/accounts'
 import {
   ConfidentialFundingApi,
-  parseConfidentialOneClickStatus
+  parseConfidentialNearIntentsStatus
 } from '../../../src/services/clients/near-intents/private/client.ts'
 import { ConfidentialFundingCoordinator } from '../../../src/services/shield/providers/near-confidential/background/coordinator.ts'
 import { ConfidentialFundingSigner } from '../../../src/services/shield/providers/near-confidential/background/signer.ts'
@@ -980,7 +980,7 @@ test.describe('confidential funding safety rules', () => {
     let monitoringCalls = 0
     const coordinatorOptions = {
       network: 'mainnet',
-      async queryOneClickOrderStatus({ network, walletId, accountId, order }) {
+      async queryNearIntentsOrderStatus({ network, walletId, accountId, order }) {
         statusCalls += 1
         expect({ network, walletId, accountId }).toEqual({
           network: 'mainnet',
@@ -1064,7 +1064,7 @@ test.describe('confidential funding safety rules', () => {
             }
           }
         },
-        async getOneClickStatus(_address, memo) {
+        async getNearIntentsStatus(_address, memo) {
           statusCalls += 1
           expect(memo).toBe('memo-1')
           return {
@@ -1966,7 +1966,7 @@ test.describe('confidential funding safety rules', () => {
         quote: { amountIn: '1020', amountOut: '1000', minAmountOut: '1000' }
       })
       expect(
-        parseConfidentialOneClickStatus(
+        parseConfidentialNearIntentsStatus(
           {
             status: 'SUCCESS',
             quoteResponse: { quote: { depositAddress } },
@@ -1995,17 +1995,17 @@ test.describe('confidential funding safety rules', () => {
       quoteResponse: { quote: { depositAddress, depositMemo } },
       swapDetails: { depositedAmount: '400' }
     })
-    expect(parseConfidentialOneClickStatus(value('deposit-one'), 'deposit-one')).toMatchObject({
+    expect(parseConfidentialNearIntentsStatus(value('deposit-one'), 'deposit-one')).toMatchObject({
       status: 'PENDING_DEPOSIT',
       depositedAmountRaw: '400'
     })
     expect(
-      parseConfidentialOneClickStatus(value('deposit-one', ' memo-1 '), 'deposit-one', ' memo-1 ')
+      parseConfidentialNearIntentsStatus(value('deposit-one', ' memo-1 '), 'deposit-one', ' memo-1 ')
     ).toMatchObject({ status: 'PENDING_DEPOSIT' })
     expect(() =>
-      parseConfidentialOneClickStatus(value('deposit-one', 'different'), 'deposit-one', ' memo-1 ')
+      parseConfidentialNearIntentsStatus(value('deposit-one', 'different'), 'deposit-one', ' memo-1 ')
     ).toThrow('memo does not match')
-    expect(() => parseConfidentialOneClickStatus(value('deposit-other'), 'deposit-one')).toThrow(
+    expect(() => parseConfidentialNearIntentsStatus(value('deposit-other'), 'deposit-one')).toThrow(
       'does not match'
     )
   })
@@ -2982,7 +2982,7 @@ test('confidential account transfer freezes the signed-intent quote for the othe
     now: () => 1_000,
     createId: () => 'plan-transfer',
     getActiveGenerationId: async () => activeGenerationId,
-    queryOneClickOrderStatus: async () => ({ status: 'PROCESSING' }),
+    queryNearIntentsOrderStatus: async () => ({ status: 'PROCESSING' }),
     scheduleMonitoring: async () => {},
     assets: {
       get: () => ({ metadata: { decimals: 18, symbol: 'ETH' } }),
@@ -3086,7 +3086,7 @@ test('confidential account transfer freezes the signed-intent quote for the othe
         }
       },
       submitIntent: async () => ({ intentHash: 'hash', correlationId: 'submitted' }),
-      getOneClickStatus: async () => ({ status: 'PROCESSING' })
+      getNearIntentsStatus: async () => ({ status: 'PROCESSING' })
     }
   })
   const request = {

@@ -11,10 +11,11 @@ import {
   IndexedDbTransactionRepository
 } from '@/infrastructure/persistence/repositories'
 import { DEFAULT_NETWORK } from '@/lib/runtime-network'
+import {
+  NEAR_TRANSACTION_MONITOR_ALARM,
+  SOLANA_TRANSACTION_MONITOR_ALARM
+} from '@/core/transactions/monitor-alarms'
 import type { NativeTransferRecoveryResult } from './native-transfer-controller'
-
-export const NEAR_TRANSACTION_MONITOR_ALARM = 'near-transaction-monitor-alarm'
-export const SOLANA_TRANSACTION_MONITOR_ALARM = 'solana-transaction-monitor-alarm'
 const POLL_DELAY_MINUTES = 0.5
 
 function createMonitorAdapter(family: 'near' | 'solana') {

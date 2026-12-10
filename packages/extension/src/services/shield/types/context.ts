@@ -1,7 +1,7 @@
 import type { ChainFeatureFlagValue } from '@/config/multichain-feature-flags'
 import type { NearMessageKeyFacts } from '@/core/chains/near/key-capabilities'
 import type { PortfolioReadModel } from '@/core/portfolio'
-import type { AccountNetworksView } from '@/popup/services/account-networks-client'
+import type { AccountNetworksView } from '@/core/accounts/account-networks-view'
 import type { NearIntentsToken } from '@/services/clients/near-intents/types'
 import type { KeySource, Network } from '@/types'
 

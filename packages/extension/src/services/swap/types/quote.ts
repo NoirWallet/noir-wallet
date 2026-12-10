@@ -1,9 +1,10 @@
-import type { RheaSwapQuoteView } from '@/services/swap/rhea-swap/model'
-import type { ChainRef } from '@/services/swap/rhea-swap/protocol'
-import type { NativeZecIntentsSwapReview } from '@/core/services/native-zec-intents-swap'
+import type { RheaSwapQuoteView } from '@/services/swap/providers/rhea/model'
+import type { ChainRef } from '@/services/clients/near-intents/private/viewer'
+import type { NativeZecNearIntentsSwapReview } from '@/services/clients/near-intents/native-zec-swap'
 import type { Network } from '@/types/wallet'
+import type { SwapProviderId } from './provider'
 
-export type SwapQuoteProviderId = 'rhea' | 'one-click'
+export type SwapQuoteProviderId = SwapProviderId
 
 export type SwapZcashFundingSource = 'transparent' | 'shielded'
 
@@ -46,14 +47,14 @@ export interface RheaSwapQuote extends SwapQuoteTerms {
   readonly view: RheaSwapQuoteView
 }
 
-export interface OneClickSwapQuote extends SwapQuoteTerms {
-  readonly provider: 'one-click'
+export interface NearIntentsSwapQuote extends SwapQuoteTerms {
+  readonly provider: 'near-intents'
   readonly binding: Readonly<{ quoteId: string; depositAddress: string }>
-  readonly view: NativeZecIntentsSwapReview
+  readonly view: NativeZecNearIntentsSwapReview
 }
 
 /** Common quote result shape returned by every provider. */
-export type SwapQuote = RheaSwapQuote | OneClickSwapQuote
+export type SwapQuote = RheaSwapQuote | NearIntentsSwapQuote
 
 export interface SwapQuoteProvider {
   readonly id: SwapQuoteProviderId
@@ -71,7 +72,7 @@ export interface SwapQuoteFailure {
 /** Best quote returned across the runtime message boundary for execution. */
 export type BestSwapQuoteResponse =
   | Readonly<{ provider: 'rhea'; quote: RheaSwapQuoteView }>
-  | Readonly<{ provider: 'one-click'; review: NativeZecIntentsSwapReview }>
+  | Readonly<{ provider: 'near-intents'; review: NativeZecNearIntentsSwapReview }>
 
 export interface BestSwapQuoteResult {
   readonly best: SwapQuote

@@ -1,4 +1,7 @@
-import { getRheaSwapMinimumAmountMessage, RheaSwapHttpError } from '@/services/swap/rhea-swap/error'
+import {
+  getRheaSwapMinimumAmountMessage,
+  RheaSwapHttpError
+} from '@/services/clients/crosschain/error'
 
 const MAXIMUM_QUOTE_ERROR_BYTES = 64 * 1024
 const PROVIDER_TIMEOUT = /\b(?:timed? out|timeout|deadline exceeded)\b/i

@@ -32,7 +32,7 @@ import { WALLET_CONFIG } from '@/config/wallet'
 import { getOwnExtensionSenderContext } from '@/lib/runtime-message-security'
 import { offerSaveRecipient } from '@/popup/services/save-recipient-prompt'
 import { evmWalletClient } from '@/popup/services/evm-wallet-client'
-import { resolveSwapStatusPollingProvider } from '@/popup/services/swap-page-model'
+import { resolveSwapStatusPollingProvider } from '@/services/swap/popup/page-model'
 import { homeActivityPath } from '@/popup/services/home-navigation'
 import { needsShieldHardwareTab, openShieldHardwareTab } from '@/services/shield/popup/hardware-tab'
 import {
@@ -61,7 +61,7 @@ import { parseAccountId } from '@/core/accounts/domain'
 import { useActiveAccountNetworks } from '@/popup/hooks/useActiveAccountNetworks'
 import { usePortfolioSnapshot } from '@/popup/hooks/usePortfolioSnapshot'
 import { resolveEffectiveActiveAccountIdentity } from '@/popup/lib/effective-active-account'
-import { getNativeZecIntentsSwapStatus } from '@/popup/services/native-zec-intents-swap-client'
+import { getNativeZecNearIntentsSwapStatus } from '@/services/swap/popup/native-zec-swap-client'
 
 const RHEA_STATUS_RECHECK_INTERVAL_MS = 15_000
 
@@ -216,16 +216,16 @@ export function TransactionOutcome() {
     swapZcashTransaction?.fromType === 'transparent' &&
     swapZcashTransaction.quoteBinding?.userAction === 'transfer'
   )
-  const nativeIntentsInternalDestination =
-    data?.type === 'swap' && data.nativeIntentsInternalDestination === true
-  const nativeIntentsQuoteHandle =
-    nativeIntentsInternalDestination && data.type === 'swap'
-      ? data.nativeIntentsQuoteHandle
+  const nativeNearIntentsInternalDestination =
+    data?.type === 'swap' && data.nativeNearIntentsInternalDestination === true
+  const nativeNearIntentsQuoteHandle =
+    nativeNearIntentsInternalDestination && data.type === 'swap'
+      ? data.nativeNearIntentsQuoteHandle
       : undefined
   const waitsForZcashDestination =
     data?.type === 'swap' &&
     !providerSettlesDestination &&
-    !nativeIntentsInternalDestination &&
+    !nativeNearIntentsInternalDestination &&
     swapStatus?.status === 'SUCCESS' &&
     isZcashDestination({
       destinationAsset: swapStatus.destinationAsset,
@@ -377,19 +377,19 @@ export function TransactionOutcome() {
   }, [confidentialFundingPlanId, updateConfidentialFunding])
 
   useEffect(() => {
-    if (!nativeIntentsInternalDestination || !nativeIntentsQuoteHandle) return
+    if (!nativeNearIntentsInternalDestination || !nativeNearIntentsQuoteHandle) return
     let active = true
     let timer: ReturnType<typeof setTimeout> | undefined
     const recheck = async () => {
       try {
-        const status = await getNativeZecIntentsSwapStatus(nativeIntentsQuoteHandle)
+        const status = await getNativeZecNearIntentsSwapStatus(nativeNearIntentsQuoteHandle)
         if (!active) return
         const current = useTransactionResultStore.getState().data
         const wallet = useWalletStore.getState()
         if (
           current?.type !== 'swap' ||
-          !current.nativeIntentsInternalDestination ||
-          current.nativeIntentsQuoteHandle !== nativeIntentsQuoteHandle ||
+          !current.nativeNearIntentsInternalDestination ||
+          current.nativeNearIntentsQuoteHandle !== nativeNearIntentsQuoteHandle ||
           wallet.currentNetwork !== currentNetwork ||
           wallet.currentWalletId !== effectiveWalletId ||
           wallet.currentAccountId !== effectiveAccountId
@@ -410,8 +410,8 @@ export function TransactionOutcome() {
       if (timer !== undefined) clearTimeout(timer)
     }
   }, [
-    nativeIntentsInternalDestination,
-    nativeIntentsQuoteHandle,
+    nativeNearIntentsInternalDestination,
+    nativeNearIntentsQuoteHandle,
     currentNetwork,
     effectiveWalletId,
     effectiveAccountId,
@@ -550,7 +550,7 @@ export function TransactionOutcome() {
       if (
         message.type === 'CROSS_CHAIN_STATUS_UPDATED' &&
         currentData?.type === 'swap' &&
-        !currentData.nativeIntentsInternalDestination
+        !currentData.nativeNearIntentsInternalDestination
       ) {
         if (
           (typeof message.quoteHandle === 'string' &&
@@ -851,7 +851,7 @@ export function TransactionOutcome() {
           actionName={data.actionName}
           router={data.router}
           destinationChain={data.destinationChain}
-          internalDestination={nativeIntentsInternalDestination}
+          internalDestination={nativeNearIntentsInternalDestination}
           providerSettlesDestination={providerSettlesDestination}
           destinationConfirmations={destinationConfirmations}
           originChain={data.originChain}

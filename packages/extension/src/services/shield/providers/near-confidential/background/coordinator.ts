@@ -2,7 +2,7 @@ import {
   isDeprecatedIntentsToken,
   resolveIntentsEvmAssets,
   resolveIntentsEvmChainId,
-  resolveManagedIntentsAssets,
+  resolveManagedNearIntentsAssets,
   ZEC_ZCASH_ASSET
 } from '@/services/clients/near-intents/assets'
 import { writeLocalActivity } from '@/infrastructure/persistence/repositories/local-activity'
@@ -12,7 +12,8 @@ import {
   NOIR_SEND_REFERRAL,
   NOIR_SWAP_REFERRAL
 } from '@/services/clients/near-intents/constants'
-import { trackEvent } from '@/background/analytics/reporter'
+import type { AnalyticsEventName } from '@/lib/analytics/constants'
+import type { TrackOptions } from '@/lib/analytics/types'
 import { DedupPromise, SerialTaskQueue } from '@/lib/async-utils'
 import { developmentErrorArgs, logDevelopmentError, logger } from '@/lib/logger'
 import { withMetadataLock } from '@/lib/wallet-metadata-storage'
@@ -42,8 +43,8 @@ import type { PortfolioReadModel } from '@/core/portfolio'
 import type {
   NearIntentsToken,
   NoirIntentsReferral,
-  OneClickOrder,
-  OneClickViewer
+  NearIntentsOrder,
+  NearIntentsViewer
 } from '@/services/clients/near-intents/types'
 import type { ChainId } from '@/core/chains/domain'
 import { parseAccountId } from '@/core/accounts/domain'
@@ -126,7 +127,7 @@ import {
   ConfidentialFundingApiError,
   CONFIDENTIAL_QUOTED_FEE_UNREPRESENTABLE_ERROR,
   confidentialQuoteAppFeeUnrepresentable,
-  parseConfidentialOneClickStatus,
+  parseConfidentialNearIntentsStatus,
   readConfidentialQuoteAppFees
 } from '@/services/clients/near-intents/private/client'
 import type {
@@ -170,20 +171,20 @@ import {
 } from './signer'
 import { ChromeConfidentialFundingStore } from './store'
 import {
-  NativeZecIntentsSwapCoordinator,
+  NativeZecNearIntentsSwapCoordinator,
   type NativeZecActiveAccountSnapshot
-} from '@/background/native-zec-intents-swap'
+} from '@/services/swap/background/near-intents'
 import { ShieldDappCoordinator } from './dapp-coordinator'
 import type { ShieldDappOperationReport } from '@/core/services/confidential-funding/shield-dapp-projection'
 import {
-  authorizeOneClickOrderOwner,
-  type queryOneClickOrderStatus
-} from '@/background/one-click-status'
+  authorizeNearIntentsOrderOwner,
+  type queryNearIntentsOrderStatus
+} from '@/services/swap/background/near-intents'
 import {
   sameNativeZecQuoteBinding,
   zecToZats,
-  type PrepareNativeZecIntentsSwapInput
-} from '@/core/services/native-zec-intents-swap'
+  type PrepareNativeZecNearIntentsSwapInput
+} from '@/services/clients/near-intents/native-zec-swap'
 import type { QuoteBinding } from '@/types/wallet'
 
 const assertStoredConfidentialQuoteBinding = assertConfidentialQuoteBinding
@@ -357,13 +358,16 @@ function keepsFrozenConfidentialQuote(plan: {
   )
 }
 
-function confidentialSpendViewer(signerId: string): OneClickViewer {
+function confidentialSpendViewer(signerId: string): NearIntentsViewer {
   return isConfidentialEvmSigner(signerId)
     ? { chainFamily: 'evm', walletAddress: signerId, signingMode: 'public' }
     : { chainFamily: 'near', walletAddress: signerId }
 }
 
-function confidentialOwnerOrderMatches(quote: ConfidentialQuote, viewer: OneClickViewer): boolean {
+function confidentialOwnerOrderMatches(
+  quote: ConfidentialQuote,
+  viewer: NearIntentsViewer
+): boolean {
   const order = quote.oneClickOrder
   return (
     order?.depositAddress === quote.quote.depositAddress &&
@@ -402,9 +406,11 @@ function clusterDepositBinding(
 
 export interface ConfidentialFundingCoordinatorOptions {
   readonly network: Network
+  readonly isUnlocked?: () => Promise<boolean>
+  readonly trackActivity?: (name: AnalyticsEventName, options?: TrackOptions) => void
   readonly api: ConfidentialFundingApi
-  readonly queryOneClickOrderStatus: typeof queryOneClickOrderStatus
-  readonly authorizeOneClickOrderOwner?: typeof authorizeOneClickOrderOwner
+  readonly queryNearIntentsOrderStatus: typeof queryNearIntentsOrderStatus
+  readonly authorizeNearIntentsOrderOwner?: typeof authorizeNearIntentsOrderOwner
   readonly store: ChromeConfidentialFundingStore
   readonly signer: ConfidentialFundingSigner
   readonly getActiveGenerationId?: () => Promise<string | null>
@@ -458,7 +464,10 @@ export interface ConfidentialFundingCoordinatorOptions {
   }>
 }
 
-function evmRefundViewer(refundTo: string, identity: ConfidentialSigningIdentity): OneClickViewer {
+function evmRefundViewer(
+  refundTo: string,
+  identity: ConfidentialSigningIdentity
+): NearIntentsViewer {
   const address = refundTo.toLowerCase()
   if (address === identity.address.toLowerCase())
     return { chainFamily: 'evm', walletAddress: refundTo, signingMode: 'public' }
@@ -471,7 +480,7 @@ function externalShieldDepositViewer(
   refundAddress: string,
   identity: ConfidentialSigningIdentity,
   nearSource: boolean
-): OneClickViewer {
+): NearIntentsViewer {
   // A NEAR login proves later deposit status as that NEAR account. An EVM
   // Shield login keeps its EVM refund address; that 0x address is not a NEAR viewer.
   if (nearSource && identity.kind === 'near') {
@@ -892,8 +901,8 @@ export class ConfidentialFundingCoordinator {
     string,
     Readonly<{ promise: Promise<ExternalShieldDeposit>; force: boolean }>
   >()
-  private readonly oneClickStatusQueries = new Map<string, Promise<ConfidentialStatus | null>>()
-  private readonly oneClickStatusState = new Map<
+  private readonly nearIntentsStatusQueries = new Map<string, Promise<ConfidentialStatus | null>>()
+  private readonly nearIntentsStatusState = new Map<
     string,
     | { kind: 'fresh'; until: number; status: ConfidentialStatus }
     | { kind: 'backoff'; until: number; backoffMs: number }
@@ -902,7 +911,7 @@ export class ConfidentialFundingCoordinator {
   private readonly reconciledTerminalExternalDeposits = new Set<string>()
   private readonly prepareQueue = new SerialTaskQueue()
   private readonly reservationQueue = new SerialTaskQueue()
-  private readonly nativeZecIntents: NativeZecIntentsSwapCoordinator
+  private readonly nativeZecNearIntents: NativeZecNearIntentsSwapCoordinator
   private readonly shieldDapp: ShieldDappCoordinator
   private readonly now: () => number
   private readonly createId: () => string
@@ -919,7 +928,7 @@ export class ConfidentialFundingCoordinator {
         throw new Error('Native ZEC Confidential account changed')
       return identity
     }
-    this.nativeZecIntents = new NativeZecIntentsSwapCoordinator({
+    this.nativeZecNearIntents = new NativeZecNearIntentsSwapCoordinator({
       ...options,
       getActiveAccount: options.getNativeZecActiveAccount,
       resolveConfidentialIdentity: async scope => (await nativeIdentity(scope)).address,
@@ -1102,16 +1111,16 @@ export class ConfidentialFundingCoordinator {
     )
   }
 
-  prepareNativeZecIntentsSwap(input: PrepareNativeZecIntentsSwapInput) {
-    return this.nativeZecIntents.prepare(input)
+  prepareNativeZecNearIntentsSwap(input: PrepareNativeZecNearIntentsSwapInput) {
+    return this.nativeZecNearIntents.prepare(input)
   }
 
-  getNativeZecIntentsSwap(quoteId: string) {
-    return this.nativeZecIntents.get(quoteId)
+  getNativeZecNearIntentsSwap(quoteId: string) {
+    return this.nativeZecNearIntents.get(quoteId)
   }
 
-  cancelNativeZecIntentsSwap(quoteId: string) {
-    return this.nativeZecIntents.cancel(quoteId)
+  cancelNativeZecNearIntentsSwap(quoteId: string) {
+    return this.nativeZecNearIntents.cancel(quoteId)
   }
 
   async authorizeNativeZecHardwareSpend(
@@ -1126,7 +1135,7 @@ export class ConfidentialFundingCoordinator {
     }>,
     validateReview: () => Promise<void>
   ): Promise<void> {
-    const review = await this.nativeZecIntents.get(input.binding.quoteHandle ?? '')
+    const review = await this.nativeZecNearIntents.get(input.binding.quoteHandle ?? '')
     const viewer = review.quoteBinding.oneClickOrder?.viewer
     const expiresAt = Math.min(review.expiresAt, input.expiresAt)
     if (
@@ -1193,12 +1202,12 @@ export class ConfidentialFundingCoordinator {
       }
     )
     await validateReview()
-    await this.nativeZecIntents.get(review.quoteId)
+    await this.nativeZecNearIntents.get(review.quoteId)
     if (expiresAt <= this.now())
       throw new Error('Native ZEC Confidential quote expired. Review again.')
   }
 
-  claimNativeZecIntentsSpend(
+  claimNativeZecNearIntentsSpend(
     input: Readonly<{
       walletId: string
       accountId: string
@@ -1209,7 +1218,7 @@ export class ConfidentialFundingCoordinator {
       fundingSource: string
     }>
   ) {
-    return this.nativeZecIntents.claimSpend(input)
+    return this.nativeZecNearIntents.claimSpend(input)
   }
 
   async createExternalDeposit(
@@ -1404,7 +1413,7 @@ export class ConfidentialFundingCoordinator {
       }
       return existing
     }
-    const viewer: OneClickViewer = isZcash
+    const viewer: NearIntentsViewer = isZcash
       ? { chainFamily: 'zcash', walletAddress: input.refundAddress, signingMode: 'transparent' }
       : externalShieldDepositViewer(refundAddress, identity, isNear)
     setStage('quote')
@@ -1559,10 +1568,10 @@ export class ConfidentialFundingCoordinator {
 
   private async readOwnerStatus(
     scope: ExternalShieldDepositScope,
-    order?: OneClickOrder
+    order?: NearIntentsOrder
   ): Promise<ConfidentialStatus | null> {
     if (!order?.viewer) return null
-    const value = await this.options.queryOneClickOrderStatus({
+    const value = await this.options.queryNearIntentsOrderStatus({
       network: scope.network,
       walletId: scope.keyDomainId,
       accountId: scope.accountId,
@@ -1570,10 +1579,10 @@ export class ConfidentialFundingCoordinator {
     })
     return value === null
       ? null
-      : parseConfidentialOneClickStatus(value, order.depositAddress, order.depositMemo)
+      : parseConfidentialNearIntentsStatus(value, order.depositAddress, order.depositMemo)
   }
 
-  private async fetchOneClickDepositStatus(
+  private async fetchNearIntentsDepositStatus(
     record: ExternalShieldDeposit,
     force = false
   ): Promise<ConfidentialStatus | null> {
@@ -1585,9 +1594,9 @@ export class ConfidentialFundingCoordinator {
     )
       return null
     const key = record.depositId
-    const pending = this.oneClickStatusQueries.get(key)
+    const pending = this.nearIntentsStatusQueries.get(key)
     if (pending) return pending
-    const state = this.oneClickStatusState.get(key)
+    const state = this.nearIntentsStatusState.get(key)
     if (state && this.now() < state.until) {
       if (state.kind === 'backoff')
         throw new ConfidentialFundingApiError('Deposit status polling is in backoff', 429, true)
@@ -1597,7 +1606,7 @@ export class ConfidentialFundingCoordinator {
     const operation = this.readOwnerStatus(record, order)
       .then(status => {
         if (status) {
-          this.oneClickStatusState.set(key, {
+          this.nearIntentsStatusState.set(key, {
             kind: 'fresh',
             until: this.now() + EXTERNAL_DEPOSIT_STATUS_FRESH_MS,
             status
@@ -1607,7 +1616,7 @@ export class ConfidentialFundingCoordinator {
       })
       .catch(error => {
         if (retryableFundingError(error)) {
-          const previous = this.oneClickStatusState.get(key)
+          const previous = this.nearIntentsStatusState.get(key)
           const backoffMs = Math.min(
             Math.max(
               (previous?.kind === 'backoff'
@@ -1617,7 +1626,7 @@ export class ConfidentialFundingCoordinator {
             ),
             EXTERNAL_DEPOSIT_STATUS_BACKOFF_MAX_MS
           )
-          this.oneClickStatusState.set(key, {
+          this.nearIntentsStatusState.set(key, {
             kind: 'backoff',
             until: this.now() + backoffMs,
             backoffMs
@@ -1626,11 +1635,11 @@ export class ConfidentialFundingCoordinator {
         throw error
       })
       .finally(() => {
-        if (this.oneClickStatusQueries.get(key) === operation) {
-          this.oneClickStatusQueries.delete(key)
+        if (this.nearIntentsStatusQueries.get(key) === operation) {
+          this.nearIntentsStatusQueries.delete(key)
         }
       })
-    this.oneClickStatusQueries.set(key, operation)
+    this.nearIntentsStatusQueries.set(key, operation)
     return operation
   }
 
@@ -1639,7 +1648,7 @@ export class ConfidentialFundingCoordinator {
     force = false
   ): Promise<ConfidentialStatus | null> {
     try {
-      return await this.fetchOneClickDepositStatus(record, force)
+      return await this.fetchNearIntentsDepositStatus(record, force)
     } catch (error) {
       if (
         error instanceof ConfidentialFundingApiError &&
@@ -1706,7 +1715,7 @@ export class ConfidentialFundingCoordinator {
             this.options.assets,
             quotedPrivacyFeeBps(record.quote)
           )
-          if (event) trackEvent(event.name, event.options)
+          if (event) this.options.trackActivity?.(event.name, event.options)
         } else {
           await this.scheduleMonitoring()
         }
@@ -1832,7 +1841,7 @@ export class ConfidentialFundingCoordinator {
         this.options.assets,
         quotedPrivacyFeeBps(record.quote)
       )
-      if (event) trackEvent(event.name, event.options)
+      if (event) this.options.trackActivity?.(event.name, event.options)
     }
     await this.updateExternalDepositGraph(record)
     if (record.phase === 'ready') record = await this.refreshExternalDepositBalance(record)
@@ -3845,7 +3854,11 @@ export class ConfidentialFundingCoordinator {
       const managedAssets = (() => {
         if (balances === null) return []
         try {
-          return resolveManagedIntentsAssets(tokens, this.options.network, this.options.evmNetworks)
+          return resolveManagedNearIntentsAssets(
+            tokens,
+            this.options.network,
+            this.options.evmNetworks
+          )
         } catch {
           // A catalog conflict must not hide authenticated balances.
           return []
@@ -5327,7 +5340,7 @@ export class ConfidentialFundingCoordinator {
     return frozen
   }
 
-  private directSpendQuoteInput(plan: ConfidentialFundingPlan, viewer: OneClickViewer) {
+  private directSpendQuoteInput(plan: ConfidentialFundingPlan, viewer: NearIntentsViewer) {
     return {
       referral: withdrawalReferral(plan),
       originAsset: plan.source.protocolAssetId,
@@ -6666,7 +6679,7 @@ export class ConfidentialFundingCoordinator {
   private nearHardwareDepositViewer(
     plan: ConfidentialFundingPlan,
     identity: ConfidentialSigningIdentity
-  ): OneClickViewer | null {
+  ): NearIntentsViewer | null {
     if (!this.isOpenNearShieldDeposit(plan)) return null
     if (identity.kind !== 'near' || identity.context.keyDomainSource?.kind !== 'hardware')
       return null
@@ -6696,9 +6709,9 @@ export class ConfidentialFundingCoordinator {
   }
 
   private authorizeOrderOwner(
-    ...args: Parameters<typeof authorizeOneClickOrderOwner>
-  ): ReturnType<typeof authorizeOneClickOrderOwner> {
-    const authorize = this.options.authorizeOneClickOrderOwner ?? authorizeOneClickOrderOwner
+    ...args: Parameters<typeof authorizeNearIntentsOrderOwner>
+  ): ReturnType<typeof authorizeNearIntentsOrderOwner> {
+    const authorize = this.options.authorizeNearIntentsOrderOwner ?? authorizeNearIntentsOrderOwner
     return authorize(...args)
   }
 
@@ -7364,7 +7377,7 @@ export class ConfidentialFundingCoordinator {
           ? quotedPrivacyFeeBps(next.swapQuote)
           : undefined
     )
-    if (event) trackEvent(event.name, event.options)
+    if (event) this.options.trackActivity?.(event.name, event.options)
     this.notifyActivityChanged(next)
     return next
   }

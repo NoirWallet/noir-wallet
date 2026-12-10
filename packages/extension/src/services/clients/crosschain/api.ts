@@ -12,7 +12,7 @@ import {
   getRheaSwapMinimumAmountMessage,
   RheaSwapHttpError,
   type RheaSwapErrorStage
-} from '@/services/swap/rhea-swap/error'
+} from '@/services/clients/crosschain/error'
 import { RHEA_SWAP_API_BASE } from '@/services/clients/near-intents/constants'
 import {
   CROSSCHAIN_SWAP_PATH_PREFIX,
@@ -124,7 +124,11 @@ async function request(
     isRecord(options.body) &&
     'confidentiality' in options.body
   ) {
-    throw new RheaSwapHttpError('INVALID_REQUEST', stage, 'Confidential requests require 1Click')
+    throw new RheaSwapHttpError(
+      'INVALID_REQUEST',
+      stage,
+      'Confidential requests require Near Intents'
+    )
   }
   const url = new URL(`${baseUrl}${path}`)
   for (const [key, value] of Object.entries(options.query ?? {})) {

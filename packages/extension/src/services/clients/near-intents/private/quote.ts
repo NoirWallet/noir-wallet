@@ -19,14 +19,14 @@ import {
   NEAR_CONFIDENTIAL_DEPOSIT_MODE,
   normalizeNearConfidentialQuote
 } from '../confidential-quote'
-import type { OneClickViewer } from '../types'
+import type { NearIntentsViewer } from '../types'
 import { createOneClickOrder } from '../order'
 import {
-  createOneClickQuoteRequest,
-  matchesOneClickQuoteViewer,
-  requestOneClickQuote
-} from '@/services/swap/quote/one-click'
-import type { OneClickQuoteOptions, OneClickQuoteRequest } from '@/services/swap/types'
+  createNearIntentsQuoteRequest,
+  matchesNearIntentsQuoteViewer,
+  requestNearIntentsQuote
+} from '../quote'
+import type { NearIntentsQuoteOptions, NearIntentsQuoteRequest } from '../types/near-intents'
 import { isAddress } from 'viem'
 import { MAX_CONFIDENTIAL_PROVIDER_FEE_BPS } from './constants'
 import {
@@ -93,7 +93,7 @@ export function readConfidentialQuoteAppFees(
 }
 
 /**
- * 1Click charges quoteRequest app fees in integer raw units (bps / 10_000).
+ * Near Intents charges quoteRequest app fees in integer raw units (bps / 10_000).
  * A positive fee that truncates to 0 is later rejected with business code 2002.
  * amountOut staying equal to amountIn is the same outcome from the provider.
  */
@@ -131,7 +131,7 @@ function assertQuoteAppFees(
 
 export function parseQuote(
   value: unknown,
-  viewer: OneClickViewer | null = null
+  viewer: NearIntentsViewer | null = null
 ): ConfidentialQuote {
   if (!isRecord(value) || !isRecord(value.quote) || !isRecord(value.quoteRequest)) {
     throw new Error('Confidential quote response is invalid')
@@ -146,7 +146,7 @@ export function parseQuote(
   }
   const depositMemo = optionalDepositMemo(quote)
   const depositAddress = typeof quote.depositAddress === 'string' ? quote.depositAddress : ''
-  if (!matchesOneClickQuoteViewer(value.quoteRequest, viewer)) {
+  if (!matchesNearIntentsQuoteViewer(value.quoteRequest, viewer)) {
     throw new Error('Confidential quote has an unexpected status viewer')
   }
   const withdrawFee = optionalRawAmount(quote.withdrawFee)
@@ -224,16 +224,16 @@ function requiredCorrelation(value: Record<string, unknown>): string {
 
 async function requestQuoteWithFees(
   context: ConfidentialFundingContext,
-  request: OneClickQuoteRequest,
+  request: NearIntentsQuoteRequest,
   appFees: readonly IntentsAppFee[],
   providerFees: readonly IntentsAppFee[],
-  options: OneClickQuoteOptions
+  options: NearIntentsQuoteOptions
 ): Promise<ConfidentialQuote> {
   if (appFees.some(appFee => providerFees.some(fee => fee.recipient === appFee.recipient))) {
     throw new Error('Confidential provider fee quote already includes the wallet fee recipient')
   }
   const quote = parseQuote(
-    await requestOneClickQuote(
+    await requestNearIntentsQuote(
       context.config.oneClickApiUrl,
       { ...request, ...(appFees.length > 0 ? { appFees } : {}) },
       requestJson,
@@ -247,12 +247,12 @@ async function requestQuoteWithFees(
 
 async function quoteProviderFees(
   context: ConfidentialFundingContext,
-  request: OneClickQuoteRequest,
+  request: NearIntentsQuoteRequest,
   signal?: AbortSignal
 ) {
   const baseline = { ...request, dry: true }
   const quote = parseQuote(
-    await requestOneClickQuote(context.config.oneClickApiUrl, baseline, requestJson, {
+    await requestNearIntentsQuote(context.config.oneClickApiUrl, baseline, requestJson, {
       viewer: null,
       signal
     })
@@ -322,7 +322,7 @@ export async function quote(
   }
   const normalized = normalizeNearConfidentialQuote(input)
   const nearSource = isNearChainConfidentialProtocolAsset(normalized.originAsset)
-  const request = createOneClickQuoteRequest({
+  const request = createNearIntentsQuoteRequest({
     dry: normalized.dry,
     swapType: 'EXACT_INPUT',
     slippageTolerance: normalized.slippageBps,
@@ -393,7 +393,7 @@ export async function quoteFlexibleDeposit(
     readonly signerId: string
     readonly refundTo: string
     readonly slippageBps: number
-    readonly viewer: OneClickViewer
+    readonly viewer: NearIntentsViewer
     readonly decimals: number
   }
 ): Promise<ConfidentialQuote> {
@@ -405,7 +405,7 @@ export async function quoteFlexibleDeposit(
     refundType: 'ORIGIN_CHAIN'
   })
   const nearSource = isNearChainConfidentialProtocolAsset(normalized.originAsset)
-  const request = createOneClickQuoteRequest({
+  const request = createNearIntentsQuoteRequest({
     dry: true,
     swapType: 'FLEX_INPUT',
     slippageTolerance: input.slippageBps,
@@ -437,7 +437,7 @@ export async function quoteFlexibleDeposit(
   let usedZeroFloorProbe = false
   try {
     const quoted = parseQuote(
-      await requestOneClickQuote(context.config.oneClickApiUrl, request, requestJson, {
+      await requestNearIntentsQuote(context.config.oneClickApiUrl, request, requestJson, {
         viewer: null
       })
     )
@@ -493,10 +493,10 @@ export async function quoteExactOutput(
     readonly sender: string
     readonly recipient: string
     readonly slippageBps: number
-    readonly viewer: OneClickViewer
+    readonly viewer: NearIntentsViewer
   }
 ): Promise<ConfidentialExactOutputQuote> {
-  const request = createOneClickQuoteRequest({
+  const request = createNearIntentsQuoteRequest({
     dry: false,
     swapType: 'EXACT_OUTPUT',
     slippageTolerance: input.slippageBps,
@@ -512,7 +512,7 @@ export async function quoteExactOutput(
     confidentiality: 'basic'
   })
   const { fees: providerFees } = await quoteProviderFees(context, request)
-  const value = await requestOneClickQuote(context.config.oneClickApiUrl, request, requestJson, {
+  const value = await requestNearIntentsQuote(context.config.oneClickApiUrl, request, requestJson, {
     viewer: input.viewer
   })
   const quoted = parseQuote(value, input.viewer)

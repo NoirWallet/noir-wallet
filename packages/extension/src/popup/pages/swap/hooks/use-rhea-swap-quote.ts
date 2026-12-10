@@ -1,28 +1,28 @@
 import { useEffect, useRef } from 'react'
-import type { RheaSwapQuoteView, RheaSwapReviewView } from '@/services/swap/rhea-swap'
-import { isRheaSwapQuoteFresh } from '@/services/swap/rhea-swap/quote-validity'
+import type { RheaSwapQuoteView, RheaSwapReviewView } from '@/services/swap/providers/rhea'
+import { isRheaSwapQuoteFresh } from '@/services/swap/providers/rhea/quote-validity'
 import { logger } from '@/lib/logger'
 import { formatBaseUnitDecimalAmount } from '@/lib/number-format'
-import { rheaSwapClient } from '@/popup/services/rhea-swap-client'
-import { getRheaSwapQuoteFailure } from '@/services/swap/rhea-swap/pop-client/errors'
-import { isSwapQuoteRefreshReady } from '@/popup/services/swap-page-model'
+import { rheaSwapClient } from '@/services/swap/popup/rhea-swap-client'
+import { getRheaSwapQuoteFailure } from '@/services/swap/providers/rhea/popup/errors'
+import { isSwapQuoteRefreshReady } from '@/services/swap/popup/page-model'
 import {
   readSwapPageRefs,
   readSwapPageState,
   setSwapPageState
 } from '@/popup/pages/swap/swap-page-store'
-import { quoteBestSwap } from '@/popup/services/best-swap-quote-client'
+import { quoteBestSwap } from '@/services/swap/popup/best-swap-quote-client'
 import {
-  cancelNativeZecIntentsSwap,
-  type PrepareNativeZecIntentsSwapInput
-} from '@/popup/services/native-zec-intents-swap-client'
+  cancelNativeZecNearIntentsSwap,
+  type PrepareNativeZecNearIntentsSwapInput
+} from '@/services/swap/popup/native-zec-swap-client'
 
 const QUOTE_DEBOUNCE_MS = 800
 const NATIVE_QUOTE_EXPIRY_BUFFER_MS = 5_000
 
 interface RheaSwapQuoteOptions {
-  /** Direct Intents request compared with RHEA for public native ZEC swaps. */
-  oneClick: PrepareNativeZecIntentsSwapInput | null
+  /** Direct Near Intents request compared with RHEA for public native ZEC swaps. */
+  nearIntents: PrepareNativeZecNearIntentsSwapInput | null
   purpose: Parameters<typeof rheaSwapClient.quote>[1]
   setQuote: (quote: RheaSwapQuoteView | null) => void
   setReview: (review: RheaSwapReviewView | null) => void
@@ -38,16 +38,16 @@ interface RheaSwapQuoteOptions {
 
 export function cancelPublicNativeQuote(): void {
   const page = readSwapPageState()
-  const quoteId = page.nativeIntentsQuote?.review.quoteId
-  if (page.swapQuoteProvider !== 'one-click' || !quoteId) return
-  setSwapPageState({ swapQuoteProvider: null, nativeIntentsQuote: null })
-  if (readSwapPageRefs().nativeIntentsSubmittingQuoteId.current !== quoteId) {
-    void cancelNativeZecIntentsSwap(quoteId).catch(() => {})
+  const quoteId = page.nativeNearIntentsQuote?.review.quoteId
+  if (page.swapQuoteProvider !== 'near-intents' || !quoteId) return
+  setSwapPageState({ swapQuoteProvider: null, nativeNearIntentsQuote: null })
+  if (readSwapPageRefs().nativeNearIntentsSubmittingQuoteId.current !== quoteId) {
+    void cancelNativeZecNearIntentsSwap(quoteId).catch(() => {})
   }
 }
 
 export function useRheaSwapQuote({
-  oneClick,
+  nearIntents,
   purpose,
   setQuote,
   setReview,
@@ -86,7 +86,7 @@ export function useRheaSwapQuote({
     scopeKey,
     purpose,
     request?.key ?? null,
-    oneClick ? JSON.stringify(oneClick.destination) : null
+    nearIntents ? JSON.stringify(nearIntents.destination) : null
   ])
   const lastRefreshTick = useRef(refreshTick)
   // Receiving a quote updates display state; only a new intent or refresh starts a request.
@@ -97,9 +97,17 @@ export function useRheaSwapQuote({
     immediate,
     walletId,
     accountId,
-    oneClick
+    nearIntents
   })
-  snapshot.current = { request, currentQuote, currentKey, immediate, walletId, accountId, oneClick }
+  snapshot.current = {
+    request,
+    currentQuote,
+    currentKey,
+    immediate,
+    walletId,
+    accountId,
+    nearIntents
+  }
 
   useEffect(() => cancelPublicNativeQuote, [])
 
@@ -110,7 +118,7 @@ export function useRheaSwapQuote({
       return
     }
 
-    const { request, currentQuote, currentKey, immediate, walletId, accountId, oneClick } =
+    const { request, currentQuote, currentKey, immediate, walletId, accountId, nearIntents } =
       snapshot.current
     const requestChanged = lastRequestedKey.current !== effectKey
     const refreshRequested = lastRefreshTick.current !== refreshTick
@@ -141,7 +149,8 @@ export function useRheaSwapQuote({
     setQuoteRetryable(false)
 
     const latest = readSwapPageState()
-    const nativeQuote = latest.swapQuoteProvider === 'one-click' ? latest.nativeIntentsQuote : null
+    const nativeQuote =
+      latest.swapQuoteProvider === 'near-intents' ? latest.nativeNearIntentsQuote : null
     const unchangedFreshQuote =
       !requestChanged &&
       !refreshRequested &&
@@ -170,7 +179,7 @@ export function useRheaSwapQuote({
             ? await quoteBestSwap({
                 request: request.request,
                 ...(fundingSource ? { zcashFundingSource: fundingSource } : {}),
-                ...(oneClick ? { oneClick } : {})
+                ...(nearIntents ? { nearIntents } : {})
               })
             : {
                 provider: 'rhea' as const,
@@ -180,7 +189,7 @@ export function useRheaSwapQuote({
           void (
             best.provider === 'rhea'
               ? rheaSwapClient.discard(best.quote.quoteHandle)
-              : cancelNativeZecIntentsSwap(best.review.quoteId)
+              : cancelNativeZecNearIntentsSwap(best.review.quoteId)
           ).catch(() => {})
           return
         }
@@ -195,8 +204,8 @@ export function useRheaSwapQuote({
         } else {
           setQuote(null)
           setSwapPageState({
-            swapQuoteProvider: 'one-click',
-            nativeIntentsQuote: { key: request.key, review: best.review }
+            swapQuoteProvider: 'near-intents',
+            nativeNearIntentsQuote: { key: request.key, review: best.review }
           })
           setQuoteReceivedAt(Date.now())
           setAmountOut(formatBaseUnitDecimalAmount(best.review.expectedOutputRaw, outputDecimals))

@@ -1,16 +1,16 @@
 import { useEffect, useRef, useState, type RefObject } from 'react'
 import { ZEC_ZCASH_ASSET } from '@/services/clients/near-intents/assets'
+import { zecToZats } from '@/services/clients/near-intents/native-zec-swap'
 import { getZcashChainId } from '@/core/chains/registry'
-import { zecToZats } from '@/core/services/native-zec-intents-swap'
 import { safeBig } from '@/lib/big'
 import {
-  cancelNativeZecIntentsSwap,
-  prepareNativeZecIntentsSwap,
-  type NativeZecIntentsSwapReview
-} from '@/popup/services/native-zec-intents-swap-client'
+  cancelNativeZecNearIntentsSwap,
+  prepareNativeZecNearIntentsSwap,
+  type NativeZecNearIntentsSwapReview
+} from '@/services/swap/popup/native-zec-swap-client'
 import type { FundingSource, Network } from '@/types'
 import { useQuoteReview, useQuoteReviewTimer } from './useQuoteReview'
-import { nativeZecQuoteTerms } from '@/popup/services/quote-review'
+import { nativeZecQuoteTerms } from '@/services/swap/popup/quote-review'
 
 type ZcashTransferQuoteScope = Readonly<{
   network: Network
@@ -35,9 +35,10 @@ export function useZcashBalanceTransferQuote({
   readonly reviewing: boolean
   readonly confirmationInFlight: RefObject<boolean>
 }) {
-  const [quote, setQuote] = useState<{ key: string; review: NativeZecIntentsSwapReview } | null>(
-    null
-  )
+  const [quote, setQuote] = useState<{
+    key: string
+    review: NativeZecNearIntentsSwapReview
+  } | null>(null)
   const { begin, stage, reset, accept, isAccepted, describe } = useQuoteReview()
   const [error, setError] = useState<string | null>(null)
   const [retryCount, setRetryCount] = useState(0)
@@ -96,7 +97,7 @@ export function useZcashBalanceTransferQuote({
       } catch {
         return
       }
-      void prepareNativeZecIntentsSwap({
+      void prepareNativeZecNearIntentsSwap({
         network,
         walletId,
         accountId,
@@ -114,7 +115,7 @@ export function useZcashBalanceTransferQuote({
         .then(review => {
           preparedQuoteId = review.quoteId
           if (cancelled) {
-            void cancelNativeZecIntentsSwap(review.quoteId).catch(() => {})
+            void cancelNativeZecNearIntentsSwap(review.quoteId).catch(() => {})
             return
           }
           if (
@@ -127,7 +128,7 @@ export function useZcashBalanceTransferQuote({
             review.fundingSource !== fundingSource ||
             review.expiresAt <= Date.now() + 5_000
           ) {
-            void cancelNativeZecIntentsSwap(review.quoteId).catch(() => {})
+            void cancelNativeZecNearIntentsSwap(review.quoteId).catch(() => {})
             setError('Quote changed. Try again.')
             return
           }
@@ -141,7 +142,7 @@ export function useZcashBalanceTransferQuote({
       cancelled = true
       window.clearTimeout(timer)
       if (preparedQuoteId && submittingQuoteId.current !== preparedQuoteId)
-        void cancelNativeZecIntentsSwap(preparedQuoteId).catch(() => {})
+        void cancelNativeZecNearIntentsSwap(preparedQuoteId).catch(() => {})
     }
   }, [key])
 

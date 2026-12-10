@@ -3,7 +3,7 @@ import { isAddress } from 'viem'
 import type { ConfidentialFundingCoordinator } from '../providers/near-confidential/background/coordinator'
 import { ShieldProviderError } from '@/core/dapp/shield-provider'
 import { SHIELD_PROVIDERS } from '@/services/shield/registry'
-import type { ShieldService } from '@/services/shield/service'
+import type { ShieldService } from '@/services/shield/background/shield-service'
 import type { ShieldDappOperationReport } from '@/core/services/confidential-funding/shield-dapp-projection'
 
 const NEAR_CONFIDENTIAL_LAYER = 'near-confidential'

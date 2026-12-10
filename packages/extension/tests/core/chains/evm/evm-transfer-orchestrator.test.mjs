@@ -20,7 +20,7 @@ import {
 } from '../../../../src/infrastructure/chains/evm/index.ts'
 import { InMemoryTransactionRepository } from '../../../../src/infrastructure/persistence/repositories/index.ts'
 import { reportBackgroundSendBroadcast } from '../../../../src/background/analytics/send-broadcast.ts'
-import { RheaSwapTransactionMonitor } from '../../../../src/services/swap/rhea-swap/transaction-monitor.ts'
+import { RheaSwapTransactionMonitor } from '../../../../src/services/swap/providers/rhea/background/transaction-monitor.ts'
 
 const chainId = parseChainId('eip155:1').id
 const chains = createEvmBitcoinChainRegistry('mainnet')

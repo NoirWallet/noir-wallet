@@ -34,7 +34,7 @@ import {
 } from '@/lib/hardware-tab'
 import { base64ToBytes, bytesToBase64 } from '@/lib/bytes'
 import { zcashWalletRuntimeClient } from '@/popup/services/zcash-wallet-runtime-client'
-import { rheaSwapClient } from '@/popup/services/rhea-swap-client'
+import { rheaSwapClient } from '@/services/swap/popup/rhea-swap-client'
 import { useWalletStore } from '@/store/wallet-store'
 import { useSettingsStore } from '@/store/settings-store'
 import { buildAccountKey, useAccountDataStore } from '@/store/account-data-store'

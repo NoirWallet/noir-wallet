@@ -14,7 +14,7 @@ export type {
   ConfidentialStatus
 } from './confidential'
 export type { NoirIntentsReferral, NoirPublicConfidentialTransferReferral } from './referral'
-export type { OneClickChainFamily, OneClickOrder, OneClickViewer } from './order'
+export type { OneClickChainFamily, NearIntentsOrder, NearIntentsViewer } from './order'
 export type { QuoteParams, QuoteResult } from './quote'
 export type { SwapStatus, SwapStatusType } from './status'
 export type { SwapIconRefreshState, NearIntentsToken } from './token'

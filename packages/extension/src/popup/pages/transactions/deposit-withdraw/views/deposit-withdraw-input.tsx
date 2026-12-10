@@ -6,7 +6,7 @@ import {
 import { Button } from '@/popup/components/ui/button'
 import type { DepositWithdrawModel } from '../deposit-withdraw-model'
 import { MethodCard } from '../components/method-card'
-import { NOIR_PUBLIC_CONFIDENTIAL_TRANSFER_APP_FEES } from '@/services/clients/near-intents/constants'
+import { NOIR_PUBLIC_CONFIDENTIAL_TRANSFER_APP_FEES } from '@/services/shield/near-intents'
 import { NetworkFeeTierPicker } from '@/popup/components/transaction/NetworkFeeTierPicker'
 import { QuoteFeeAmount } from '@/popup/components/transaction/QuoteFeeAmount'
 import type { ReactNode } from 'react'

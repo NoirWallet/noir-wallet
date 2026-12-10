@@ -5,7 +5,7 @@ import {
   createInitialProductChainRegistry
 } from '@/core/chains/registry'
 import type { Network } from '@/types'
-import type { AccountNetworksView } from '@/popup/services/account-networks-client'
+import type { AccountNetworksView } from '@/core/accounts/account-networks-view'
 import { availableSoftwareAccountFamilies } from '@/popup/services/account-network-selection-client'
 
 export interface ShieldZcashVaultEntry {

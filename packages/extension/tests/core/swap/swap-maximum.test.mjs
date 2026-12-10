@@ -5,13 +5,13 @@ import {
   isSwapMaximumQuotePending,
   resolveEvmSwapMaximumInsufficientFundsAdjustment,
   resolveSwapMaximumAdjustment
-} from '../../../src/popup/services/swap-maximum.ts'
+} from '../../../src/services/swap/popup/maximum.ts'
 import { EvmWalletClientError } from '../../../src/popup/services/evm-wallet-client.ts'
 import {
   buildLiveSwapQuoteRequest,
   createSwapQuoteRefreshTarget,
   isSwapQuoteRefreshReady
-} from '../../../src/popup/services/swap-page-model.ts'
+} from '../../../src/services/swap/popup/page-model.ts'
 
 function input(overrides = {}) {
   return {

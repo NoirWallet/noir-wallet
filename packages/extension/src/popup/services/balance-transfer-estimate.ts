@@ -4,16 +4,19 @@ import {
   nearDirectCatalogToken,
   nearDirectQuoteAsset
 } from '@/core/chains/near/near-incognito-move'
-import { resolveRheaPrivateTransferToken, type RheaSwapQuoteMode } from '@/services/swap/rhea-swap'
+import {
+  resolveRheaPrivateTransferToken,
+  type RheaSwapQuoteMode
+} from '@/services/swap/providers/rhea'
 import { preferWalletEvmQuoteToken, toWalletEvmQuoteToken } from './token-address-discovery'
 import type { ConfidentialFundingPreview } from '@/core/services/confidential-funding'
 import { formatBaseUnitDecimalAmount, formatFeeAmount } from '@/lib/number-format'
 import { evmWalletClient, type EvmFeeEstimate } from './evm-wallet-client'
-import { rheaSwapClient } from './rhea-swap-client'
-import { requiredRheaEvmApproval } from './rhea-evm-approval'
-import { CONFIDENTIAL_QUOTED_FEE_UNREPRESENTABLE_ERROR } from '@/services/clients/near-intents/private/client'
+import { rheaSwapClient } from '../../services/swap/popup/rhea-swap-client'
+import { requiredRheaEvmApproval } from '../../services/swap/popup/rhea-evm-approval'
+import { CONFIDENTIAL_QUOTED_FEE_UNREPRESENTABLE_ERROR } from '@/services/shield/near-intents'
 import { formatIntentsConfirmationTime } from './confirmation-time-format'
-import { readSwapErrorReason } from './swap-quote-error-message'
+import { readSwapErrorReason } from '../../services/swap/providers/rhea/quote-errors'
 
 const BRIDGE_MINIMUM_RAW = /amount is too low for bridge,?\s*try at least ([0-9]+)/i
 

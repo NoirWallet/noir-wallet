@@ -1,8 +1,8 @@
 import { useEffect, useState } from 'react'
 import type { ChainDefinition } from '@/core/chains/registry'
-import { resolveConfidentialEvmAssetSupport } from '@/services/swap/rhea-swap/confidential-support'
+import { resolveConfidentialEvmAssetSupport } from '@/services/swap/providers/rhea/confidential-support'
 import { evmSendCatalogRequest, loadEvmSendCatalog } from '@/popup/services/evm-send-catalog'
-import { rheaSwapClient } from '@/popup/services/rhea-swap-client'
+import { rheaSwapClient } from '@/services/swap/popup/rhea-swap-client'
 
 export function useEvmSendSupport(
   chain: ChainDefinition,

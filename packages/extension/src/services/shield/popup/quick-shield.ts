@@ -7,10 +7,10 @@ import type { NearIntentsToken } from '@/services/clients/near-intents/types'
 import { formatBaseUnitDecimalAmount } from '@/lib/number-format'
 import type { KeySource, Network } from '@/types'
 import { getAssetDomainRaw, type ShieldProvider } from '@/popup/services/asset-domains'
-import { getQuickShieldAssets as selectQuickShieldAssets } from '@/services/shield'
+import { getQuickShieldAssets as selectQuickShieldAssets } from './selection'
 import type { NearMessageKeyFacts } from '@/core/chains/near/key-capabilities'
 import { calculateTokenFiatValue } from '@/popup/services/token-balance-format'
-import type { AccountNetworksView } from '@/popup/services/account-networks-client'
+import type { AccountNetworksView } from '@/core/accounts/account-networks-view'
 
 export interface QuickShieldAsset {
   readonly asset: PortfolioAssetView

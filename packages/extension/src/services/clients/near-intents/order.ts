@@ -1,4 +1,4 @@
-import type { OneClickOrder, OneClickViewer } from './types'
+import type { NearIntentsOrder, NearIntentsViewer } from './types'
 
 const CONTROL_CHARACTERS = /[\u0000-\u001f\u007f-\u009f]/
 const STRING_LIMIT = 512
@@ -12,12 +12,12 @@ export function isOneClickDepositMemo(value: unknown): value is string {
   )
 }
 
-export function parseOneClickDepositMemo(value: unknown, label = '1Click deposit memo'): string {
+export function parseNearIntentsDepositMemo(value: unknown, label = '1Click deposit memo'): string {
   if (!isOneClickDepositMemo(value)) throw new Error(`${label} is invalid`)
   return value
 }
 
-export function parseOneClickViewer(value: unknown): OneClickViewer {
+export function parseNearIntentsViewer(value: unknown): NearIntentsViewer {
   if (typeof value !== 'object' || value === null || Array.isArray(value)) {
     throw new Error('1Click viewer must be an object')
   }
@@ -69,11 +69,11 @@ export function parseOneClickViewer(value: unknown): OneClickViewer {
 export function createOneClickOrder(
   depositAddress: string,
   depositMemo?: string,
-  viewer?: OneClickViewer
-): OneClickOrder {
+  viewer?: NearIntentsViewer
+): NearIntentsOrder {
   return Object.freeze({
     depositAddress,
-    ...(depositMemo === undefined ? {} : { depositMemo: parseOneClickDepositMemo(depositMemo) }),
+    ...(depositMemo === undefined ? {} : { depositMemo: parseNearIntentsDepositMemo(depositMemo) }),
     ...(viewer ? { viewer: Object.freeze({ ...viewer }) } : {})
   })
 }

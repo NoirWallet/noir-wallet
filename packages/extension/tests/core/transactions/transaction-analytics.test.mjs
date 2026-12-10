@@ -5,7 +5,7 @@ import {
   transactionBroadcasted,
   transactionFailedBeforeBroadcast
 } from '../../../src/core/transactions/transaction-analytics.ts'
-import { hasSubmittedRheaOrigin } from '../../../src/popup/services/swap-event-model.ts'
+import { hasSubmittedRheaOrigin } from '../../../src/services/swap/popup/event-model.ts'
 import { reportBackgroundSendBroadcast } from '../../../src/background/analytics/send-broadcast.ts'
 
 function transfer(rootStatus, originStatus, transactionHash, failure) {

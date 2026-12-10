@@ -1,3 +1,4 @@
+import type { AccountNetworksCatalogView } from '@/core/accounts/account-networks-view'
 import { useSendCopy } from '@/popup/i18n/send-scope'
 import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import { Icon } from '@iconify/react'
@@ -5,10 +6,7 @@ import { formatSortAddress } from '@/lib/format'
 import { resolveEvmAddressRole } from '@/core/accounts/evm-address-role'
 import { resolveNearDirectoryAddressRole } from '@/core/accounts/near-address-role'
 import { DEFAULT_NETWORK } from '@/lib/runtime-network'
-import {
-  accountNetworksClient,
-  type AccountNetworksCatalogView
-} from '@/popup/services/account-networks-client'
+import { accountNetworksClient } from '@/popup/services/account-networks-client'
 import { useAddressBookStore } from '@/store/address-book-store'
 import { useWalletStore } from '@/store/wallet-store'
 import { AddAddressDialog } from '../address-book/AddAddressDialog'

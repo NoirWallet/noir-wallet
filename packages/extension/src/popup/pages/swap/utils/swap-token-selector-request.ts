@@ -1,6 +1,6 @@
 import type { ChainDefinition } from '@/core/chains/registry/chain-registry'
 import type { PortfolioReadModel } from '@/core/portfolio'
-import type { RheaSwapToken } from '@/services/swap/rhea-swap'
+import type { RheaSwapToken } from '@/services/swap/providers/rhea'
 import {
   collapseNearWrapReceiveTokens,
   formatSwapReceiveSymbol,
@@ -11,22 +11,22 @@ import {
   type NormalSwapPickerQuery,
   type NormalTokenPickerPurpose
 } from '@/popup/components/tokens/token-picker/normal'
-import type { AccountNetworksView } from '@/popup/services/account-networks-client'
+import type { AccountNetworksView } from '@/core/accounts/account-networks-view'
 import {
   isCrossChainSendDestination,
   type CrossChainSendCapabilities
 } from '@/popup/services/cross-chain-send-assets'
-import type { QuoteDepositExecutionMode } from '@/popup/services/quote-deposit-transfer-client'
-import { findSwapTokenInCatalog, getEnabledSwapChains } from '@/popup/services/swap-catalog-loading'
+import type { QuoteDepositExecutionMode } from '@/services/swap/popup/quote-deposit-transfer-client'
+import { findSwapTokenInCatalog, getEnabledSwapChains } from '@/services/swap/popup/catalog-loading'
 import {
   filterSelectableSwapDestinationTokens,
   isConfidentialSwapDestinationSupported,
   isIncognitoSwapDestinationChain,
   isIncognitoSwapDestinationToken,
-  resolveNativeZecIntentsDestination,
+  resolveNativeZecNearIntentsDestination,
   resolveSwapRecipientChainId,
   resolveSwapSelectorBalanceMode
-} from '@/popup/services/swap-page-model'
+} from '@/services/swap/popup/page-model'
 import type { ShieldFundingAsset } from '@/services/shield/popup/transfer'
 import type { IntentsManagedAsset, NearIntentsToken } from '@/services/clients/near-intents/types'
 import type { FundingSource, Network } from '@/types'
@@ -64,8 +64,8 @@ export interface SwapTokenSelectorRequestInput {
     chainIds: readonly number[]
   ) => Promise<readonly RheaSwapToken[]>
   readonly nativeConfidentialDestinations: readonly ShieldFundingAsset[]
-  readonly nativeIntentsCatalog: readonly NearIntentsToken[]
-  readonly nativeIntentsManagedAssets: readonly IntentsManagedAsset[]
+  readonly nativeNearIntentsCatalog: readonly NearIntentsToken[]
+  readonly nativeNearIntentsManagedAssets: readonly IntentsManagedAsset[]
   readonly ordinarySwapRequested: boolean
   readonly portfolio: PortfolioReadModel | null
   readonly privateDestinationSelectionRequested: boolean
@@ -116,8 +116,8 @@ export function buildSwapTokenSelectorRequest(
     isSelectablePrivateSource,
     loadSelectorTokens,
     nativeConfidentialDestinations,
-    nativeIntentsCatalog,
-    nativeIntentsManagedAssets,
+    nativeNearIntentsCatalog,
+    nativeNearIntentsManagedAssets,
     ordinarySwapRequested,
     portfolio,
     privateDestinationSelectionRequested,
@@ -167,12 +167,12 @@ export function buildSwapTokenSelectorRequest(
             network => network.chain.id === resolveSwapRecipientChainId(token, currentNetwork)
           )) &&
         (!shieldNativeZecSwap ||
-          resolveNativeZecIntentsDestination(
+          resolveNativeZecNearIntentsDestination(
             token,
             portfolio,
             currentNetwork,
-            nativeIntentsManagedAssets,
-            nativeIntentsCatalog,
+            nativeNearIntentsManagedAssets,
+            nativeNearIntentsCatalog,
             nativeConfidentialDestinations
           ) !== null) &&
         (!privateDestinationSelectionRequested ||

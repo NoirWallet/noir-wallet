@@ -1,5 +1,5 @@
 import { resolveIntentsWalletAsset } from '@/services/clients/near-intents/assets'
-import type { RheaSwapToken } from '@/services/swap/rhea-swap'
+import type { RheaSwapToken } from '@/services/swap/providers/rhea'
 import { DEFAULT_NETWORK } from '@/lib/runtime-network'
 
 function managedAssetId(token: RheaSwapToken): string | null {

@@ -15,7 +15,7 @@ import {
 } from '@/popup/services/balance-transfer-estimate'
 import { confidentialFundingClient } from '@/services/shield/popup/confidential-funding-client'
 import { formatSymbol } from '@/lib/format'
-import { getSwapQuoteFailureMessage } from '@/popup/services/swap-quote-error-message'
+import { getSwapQuoteFailureMessage } from '@/services/swap/providers/rhea/quote-errors'
 import { parseDisplayUnitAmount } from '@/lib/number-format'
 import { useBalanceTransferEstimate } from '@/popup/hooks/useBalanceTransferEstimate'
 import { useEffect, useMemo } from 'react'

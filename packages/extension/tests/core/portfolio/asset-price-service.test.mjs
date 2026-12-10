@@ -18,7 +18,7 @@ import {
   BackgroundAssetPriceService,
   mergeAssetMarketChanges
 } from '../../../src/store/price/sources.ts'
-import { BackgroundSwapTokenCatalog } from '../../../src/background/swap-token-catalog.ts'
+import { BackgroundSwapTokenCatalog } from '../../../src/services/swap/background/token-catalog.ts'
 import {
   hasRetryablePortfolioPriceGap,
   summarizePortfolioFiat
@@ -122,7 +122,7 @@ test('refreshes only cached custom prices while viewing a bundled asset', async 
   expect(calls.at(-1)).toBe('refresh')
 })
 
-test('maps only canonical product assets to explicit 1Click sources on both builds', () => {
+test('maps only canonical product assets to explicit Near Intents sources on both builds', () => {
   for (const network of ['mainnet', 'testnet']) {
     const { assets, mappings } = createMappings(network)
     const expectedSymbols = [
@@ -321,10 +321,10 @@ test('shares one in-flight token response between Swap and portfolio prices', as
     mappings,
     now: () => now,
     cache: { get: async () => null, put: async () => {} },
-    readCatalog: options => swapCatalog.readOneClickCatalog(options)
+    readCatalog: options => swapCatalog.readNearIntentsCatalog(options)
   })
 
-  const [tokens, prices] = await Promise.all([swapCatalog.readOneClickCatalog(), service.refresh()])
+  const [tokens, prices] = await Promise.all([swapCatalog.readNearIntentsCatalog(), service.refresh()])
 
   expect(requests).toBe(1)
   expect(tokens).toEqual(catalog)
@@ -770,7 +770,7 @@ test('rejects a spoofed trusted-pair identity and removes changes below liquidit
   expect(result.quotes).toHaveLength(3)
 })
 
-test('prefers a fresh trusted DEX price, falls back to 1Click on divergence, and keeps exact sources', () => {
+test('prefers a fresh trusted DEX price, falls back to Near Intents on divergence, and keeps exact sources', () => {
   const { mappings } = createMappings()
   const prices = parseAssetPriceReadModel({
     source: 'wallet-market-data',
@@ -826,7 +826,7 @@ test('prefers a fresh trusted DEX price, falls back to 1Click on divergence, and
   expect(rejected.quotes[0].marketChange).toBeUndefined()
 })
 
-test('uses a fresh trusted DEX price when 1Click is missing and rejects stale DEX-only prices', () => {
+test('uses a fresh trusted DEX price when Near Intents is missing and rejects stale DEX-only prices', () => {
   const { mappings } = createMappings()
   const assetId = mappings[0].assetId
   const missingPrices = parseAssetPriceReadModel({

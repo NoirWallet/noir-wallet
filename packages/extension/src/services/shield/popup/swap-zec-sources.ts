@@ -20,7 +20,7 @@ import { getFundingSourceUnavailableReason } from '@/core/wallet/funding-source'
 import type { FundingSource, KeySource, Network } from '@/types'
 import type { IntentsManagedAsset } from '@/services/clients/near-intents/types/managed-asset'
 import type { NearIntentsToken } from '@/services/clients/near-intents/types'
-import type { AccountNetworksView } from '@/popup/services/account-networks-client'
+import type { AccountNetworksView } from '@/core/accounts/account-networks-view'
 import { getAssetDomainRaw } from '@/popup/services/asset-domains'
 import type { ShieldFundingAsset } from './transfer'
 import {
