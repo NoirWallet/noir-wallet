@@ -1471,6 +1471,31 @@ test('prioritizes the persisted Intents order and only falls back to order-level
     destinationHash
   })
   expect(recordReads).toBe(3)
+  orderStatus = {
+    status: 'REFUNDED',
+    quoteResponse: { quoteRequest: { refundType: 'ORIGIN_CHAIN' } },
+    swapDetails: {
+      originChainTxHashes: [{ hash: sourceHash, explorerUrl: '' }],
+      destinationChainTxHashes: [{ hash: destinationHash, explorerUrl: '' }]
+    }
+  }
+  await expect(service.getOrderStatus(quoteHandle)).resolves.toMatchObject({
+    status: 'refunded',
+    destinationHash: null,
+    refundHash: destinationHash
+  })
+  for (const [refundType, hash] of [
+    ['ORIGIN_CHAIN', sourceHash],
+    ['CONFIDENTIAL_INTENTS', destinationHash]
+  ]) {
+    orderStatus.quoteResponse.quoteRequest.refundType = refundType
+    orderStatus.swapDetails.destinationChainTxHashes[0].hash = hash
+    await expect(service.getOrderStatus(quoteHandle)).resolves.toMatchObject({
+      status: 'refunded',
+      destinationHash: null
+    })
+    expect((await service.getOrderStatus(quoteHandle)).refundHash).toBeUndefined()
+  }
   orderStatus = new Error('Order status unavailable')
   recordStatus = { status: 'SUCCESS', toHash: sourceHash }
   await expect(service.getOrderStatus(quoteHandle)).resolves.toMatchObject({

@@ -67,6 +67,7 @@ export interface SwapStatus {
     amountOutFormatted?: string
     originChainTxHashes?: Array<{ hash: string; explorerUrl?: string }>
     destinationChainTxHashes?: Array<{ hash: string; explorerUrl?: string }>
+    refundChainTxHashes?: Array<{ hash: string; explorerUrl?: string }>
   }
   originAsset?: string
   destinationAsset?: string

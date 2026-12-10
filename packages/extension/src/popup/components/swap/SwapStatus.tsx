@@ -274,6 +274,12 @@ export function SwapStatusDisplay({
       assetId: status.originAsset,
       chain: originChainHint
     })) ?? []),
+    ...(status?.swapDetails?.refundChainTxHashes?.map(tx => ({
+      role: 'refund' as const,
+      hash: tx.hash,
+      assetId: status.originAsset,
+      chain: originChainHint
+    })) ?? []),
     ...(status?.swapDetails?.destinationChainTxHashes?.map(tx => ({
       role: 'destination' as const,
       hash: tx.hash,
@@ -294,7 +300,10 @@ export function SwapStatusDisplay({
             : candidate.role === reference.role && candidate.hash === reference.hash
         ) === index
     )
-    .map(reference => ({ ...reference, label: `${reference.label} Tx` }))
+    .map(reference => ({
+      ...reference,
+      label: reference.role === 'refund' ? 'Refund transaction' : `${reference.label} Tx`
+    }))
 
   return (
     <TransactionResult

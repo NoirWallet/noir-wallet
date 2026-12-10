@@ -56,32 +56,47 @@ export function mergeSwapProgressStatus(
   current: SwapStatus | null,
   incoming: SwapStatus
 ): SwapStatus {
-  if (!current) return incoming
   const terminal =
-    current.status === 'SUCCESS' || current.status === 'FAILED' || current.status === 'REFUNDED'
-  const hasDetails = current.swapDetails !== undefined || incoming.swapDetails !== undefined
+    current?.status === 'SUCCESS' || current?.status === 'FAILED' || current?.status === 'REFUNDED'
+  const status = terminal ? current.status : incoming.status
+  const {
+    originChainTxHashes: currentOrigin,
+    destinationChainTxHashes: currentDestination,
+    refundChainTxHashes: currentRefund,
+    ...currentDetails
+  } = current?.swapDetails ?? {}
+  const {
+    originChainTxHashes: incomingOrigin,
+    destinationChainTxHashes: incomingDestination,
+    refundChainTxHashes: incomingRefund,
+    ...incomingDetails
+  } = incoming.swapDetails ?? {}
+  const originChainTxHashes = mergeHashes(currentOrigin, incomingOrigin)
+  const refundChainTxHashes =
+    status === 'REFUNDED'
+      ? mergeHashes(currentRefund, incoming.status === 'REFUNDED' ? incomingRefund : undefined)
+      : undefined
+  const destinationChainTxHashes =
+    status === 'REFUNDED'
+      ? undefined
+      : mergeHashes(
+          currentDestination,
+          incoming.status === 'REFUNDED' ? undefined : incomingDestination
+        )
+  const swapDetails = {
+    ...currentDetails,
+    ...incomingDetails,
+    ...(originChainTxHashes === undefined ? {} : { originChainTxHashes }),
+    ...(refundChainTxHashes === undefined ? {} : { refundChainTxHashes }),
+    ...(destinationChainTxHashes === undefined ? {} : { destinationChainTxHashes })
+  }
   const merged: SwapStatus = {
     ...current,
     ...incoming,
-    status: terminal ? current.status : incoming.status,
-    ...(hasDetails
-      ? {
-          swapDetails: {
-            ...current.swapDetails,
-            ...incoming.swapDetails,
-            originChainTxHashes: mergeHashes(
-              current.swapDetails?.originChainTxHashes,
-              incoming.swapDetails?.originChainTxHashes
-            ),
-            destinationChainTxHashes: mergeHashes(
-              current.swapDetails?.destinationChainTxHashes,
-              incoming.swapDetails?.destinationChainTxHashes
-            )
-          }
-        }
-      : {})
+    status,
+    ...(current?.swapDetails || incoming.swapDetails ? { swapDetails } : {})
   }
-  return JSON.stringify(merged) === JSON.stringify(current) ? current : merged
+  return current && JSON.stringify(merged) === JSON.stringify(current) ? current : merged
 }
 
 /** Recover progress and transaction links from persisted graph evidence. */
@@ -113,7 +128,8 @@ export function getRheaSwapProgressStatus(
       swapDetails: {
         ...base.swapDetails,
         originChainTxHashes: readHashes('origin'),
-        destinationChainTxHashes: readHashes('destination')
+        destinationChainTxHashes: status === 'REFUNDED' ? undefined : readHashes('destination'),
+        ...(refunded ? { refundChainTxHashes: readHashes('refund') } : {})
       }
     }
   )

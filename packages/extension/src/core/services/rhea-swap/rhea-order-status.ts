@@ -13,6 +13,33 @@ function firstChainHash(value: unknown): unknown {
   return undefined
 }
 
+export function isRheaTransactionHash(value: unknown): value is string {
+  return (
+    typeof value === 'string' &&
+    /^(?:0x[0-9a-fA-F]{64}|[0-9a-fA-F]{64}|[1-9A-HJ-NP-Za-km-z]{32,100})$/.test(value)
+  )
+}
+
+function normalizeRheaTransactionHash(hash: string): string {
+  return /^0x[0-9a-fA-F]{64}$/.test(hash) ? hash.toLowerCase() : hash
+}
+
+export function readRheaIntentsOriginRefundHash(
+  value: unknown,
+  sourceHash: string
+): string | undefined {
+  const response = record(value)
+  const data = record(response?.data)
+  const quote = record(response?.quoteResponse) ?? record(data?.quoteResponse)
+  if (record(quote?.quoteRequest)?.refundType !== 'ORIGIN_CHAIN') return undefined
+  const details = record(response?.swapDetails) ?? record(data?.swapDetails)
+  const hash = firstChainHash(details?.destinationChainTxHashes)
+  if (!isRheaTransactionHash(hash)) return undefined
+  const normalized = normalizeRheaTransactionHash(hash)
+  if (normalized === normalizeRheaTransactionHash(sourceHash)) return undefined
+  return normalized
+}
+
 export function readRheaDestinationHash(value: unknown): string | undefined {
   const response = record(value)
   if (!response) return undefined
@@ -30,11 +57,8 @@ export function readRheaDestinationHash(value: unknown): string | undefined {
     firstChainHash(details?.destinationChainTxHashes)
   ].find(entry => entry !== undefined && entry !== null && entry !== '')
   if (candidate === undefined) return undefined
-  if (
-    typeof candidate !== 'string' ||
-    !/^(?:0x[0-9a-fA-F]{64}|[0-9a-fA-F]{64}|[1-9A-HJ-NP-Za-km-z]{32,100})$/.test(candidate)
-  ) {
+  if (!isRheaTransactionHash(candidate)) {
     throw new Error('RHEA Swap destination transaction hash is invalid')
   }
-  return /^0x[0-9a-fA-F]{64}$/.test(candidate) ? candidate.toLowerCase() : candidate
+  return normalizeRheaTransactionHash(candidate)
 }

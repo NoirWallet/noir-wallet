@@ -39,7 +39,10 @@ import {
 } from '@/core/services/rhea-swap/rhea-swap-model'
 import { isDeprecatedIntentsToken } from '@/core/services/intents-evm-assets'
 import { isRheaIntentsRoute } from '@/core/transactions/domain/protocol'
-import { readRheaDestinationHash } from '@/core/services/rhea-swap/rhea-order-status'
+import {
+  readRheaDestinationHash,
+  readRheaIntentsOriginRefundHash
+} from '@/core/services/rhea-swap/rhea-order-status'
 import {
   getRheaSwapQuoteDeadline,
   isRheaSwapQuoteFresh
@@ -889,12 +892,19 @@ export class RheaSwapService {
     const status = this.isOneClickOrder(record)
       ? ((await this.readPublicConfidentialObservation(record, submission.orderId, signal)) ?? {})
       : await this.readOrderObservation(submission, signal)
+    const orderStatus = normalizeOrderStatus(status)
+    const refundHash =
+      orderStatus === 'refunded' && isRheaIntentsRoute(submission.router)
+        ? readRheaIntentsOriginRefundHash(status, submission.sourceHash)
+        : undefined
     return Object.freeze({
       quoteHandle: record.quoteHandle,
       orderId: record.submission.orderId,
       router: record.submission.router,
-      status: normalizeOrderStatus(status),
-      destinationHash: readRheaDestinationHash(status) ?? null
+      status: orderStatus,
+      destinationHash:
+        orderStatus === 'refunded' ? null : (readRheaDestinationHash(status) ?? null),
+      ...(refundHash === undefined ? {} : { refundHash })
     })
   }
 
@@ -940,6 +950,7 @@ export class RheaSwapService {
     const readSettlement = (observation: SwapOrderStatusDataRaw) => {
       if (!intents) return observation
       if (observation.provider === 'evm_receipt') return undefined
+      if (normalizeOrderStatus(observation) === 'refunded') return observation
       if (readRheaDestinationHash(observation)?.toLowerCase() === sourceHash.toLowerCase()) {
         return undefined
       }
@@ -981,6 +992,7 @@ export class RheaSwapService {
         if (
           observation &&
           (!incompleteOrder ||
+            normalizeOrderStatus(observation) === 'refunded' ||
             (normalizeOrderStatus(observation) === 'completed' &&
               readRheaDestinationHash(observation)))
         ) {

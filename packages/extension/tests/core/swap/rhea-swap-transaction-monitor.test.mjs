@@ -18,6 +18,8 @@ import { prepareRheaSwapZcashDestinationCatchUp } from '../../../src/background/
 import { EvmTransactionMonitor } from '../../../src/infrastructure/chains/evm/evm-transaction-monitor.ts'
 import { getRheaSwapProgressStatus } from '../../../src/lib/swap-progress.ts'
 import { getShieldFundsNotice } from '../../../src/popup/services/shield-transfer.ts'
+import { getActivityTransactionReferences } from '../../../src/popup/services/activity-transaction-references.ts'
+import { getActivityProgressSteps } from '../../../src/popup/services/multichain-activity-presentation.ts'
 
 const scope = { keyDomainId: 'wallet:near', accountId: 'account:near' }
 const sourceHashes = ['1'.repeat(32), `${'1'.repeat(31)}2`]
@@ -215,6 +217,70 @@ async function prepareConfirmedSameChainSource(binding, evidence) {
   assert.equal(result.status, 'applied')
   return { repository, graph: result.graph, origin }
 }
+
+test('a refunded BNB to Arbitrum swap links the refund on BNB Chain only', async () => {
+  const binding = sameChainBinding()
+  const { repository, graph, origin } = await prepareConfirmedSameChainSource({
+    ...binding,
+    router: 'preswap-nearintents',
+    isCrossChain: true,
+    origin: { ...binding.origin, chainId: 'eip155:56', assetId: 'eip155:56/slip44:714' },
+    destination: {
+      ...binding.destination,
+      chainId: 'eip155:42161',
+      assetId: `eip155:42161/erc20:${binding.destination.protocolAssetId}`
+    }
+  })
+  const notifications = []
+  const monitor = new RheaSwapTransactionMonitor(
+    {
+      async recordTransactionSubmission() {},
+      async reportSubmission() {},
+      async getOrderStatus() {
+        return { status: 'refunded', destinationHash: null, refundHash: destinationHash }
+      },
+      async retireReportedSubmission() {}
+    },
+    { notifyStatus: (_handle, value) => notifications.push(value) }
+  )
+  monitor.repository = repository
+  assert.equal(await monitor.checkGraph(graph), true)
+  const refunded = await repository.get(scope, graph.root.id)
+  assert.equal(refunded.root.failure.code, 'refunded')
+  assert.equal(refunded.segments.find(segment => segment.role === 'destination').status, 'created')
+  const activity = mapTransactionGraphToActivityItem(refunded)
+  assert.deepEqual(
+    getActivityTransactionReferences(activity).map(reference => [
+      reference.chainId,
+      reference.hash
+    ]),
+    [
+      ['eip155:56', origin.evidence.transactionHash],
+      ['eip155:56', destinationHash]
+    ]
+  )
+  assert.deepEqual(notifications[0].swapDetails.refundChainTxHashes, [{ hash: destinationHash }])
+  assert.equal(notifications[0].swapDetails.destinationChainTxHashes, undefined)
+
+  const legacy = mapTransactionGraphToActivityItem({
+    ...refunded,
+    segments: refunded.segments.map(segment => {
+      if (segment.role === 'destination') {
+        return { ...segment, status: 'broadcast', evidence: { transactionHash: destinationHash } }
+      }
+      if (segment.role === 'refund') return { ...segment, evidence: undefined }
+      return segment
+    })
+  })
+  assert.deepEqual(
+    getActivityProgressSteps(legacy, chainId => chainId).map(step => step.label),
+    ['Origin transaction', 'Crosschain', 'Refund transaction']
+  )
+  assert.deepEqual(
+    getActivityTransactionReferences(legacy).map(reference => reference.hash),
+    [origin.evidence.transactionHash]
+  )
+})
 
 test('keeps ordinary same-chain onchain completion independent of backend status', async () => {
   const { repository, graph, origin } = await prepareConfirmedSameChainSource()

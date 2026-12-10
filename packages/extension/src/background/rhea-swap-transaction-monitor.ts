@@ -741,7 +741,8 @@ export class RheaSwapTransactionMonitor {
       !sourceHashes.some(source => source.toLowerCase() === hash.toLowerCase())
     const reportedHash = orderStatus.destinationHash
     const destinationHash =
-      requiresIndependentDestination && !isIndependentDestinationHash(reportedHash)
+      status === 'refunded' ||
+      (requiresIndependentDestination && !isIndependentDestinationHash(reportedHash))
         ? null
         : reportedHash
     if (destinationHash && destination && !destination.evidence?.transactionHash) {
@@ -820,8 +821,13 @@ export class RheaSwapTransactionMonitor {
       return true
     }
     if (status === 'refunded') {
+      const refundHash = orderStatus.refundHash
       await this.applyGraphSegment(graph.root.scope, graph.root.id, 'refund', 'final', {
-        externalReference: binding.quoteHandle
+        externalReference: binding.quoteHandle,
+        ...(refundHash &&
+        !sourceHashes.some(source => source.toLowerCase() === refundHash.toLowerCase())
+          ? { transactionHash: refundHash }
+          : {})
       })
     }
     const failure: NonNullable<TransactionSegmentEvent['failure']> = {

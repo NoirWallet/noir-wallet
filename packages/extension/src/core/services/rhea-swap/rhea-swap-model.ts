@@ -708,6 +708,7 @@ export interface RheaSwapOrderStatusView {
   readonly router: string
   readonly status: OrderStatus
   readonly destinationHash: string | null
+  readonly refundHash?: string
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {

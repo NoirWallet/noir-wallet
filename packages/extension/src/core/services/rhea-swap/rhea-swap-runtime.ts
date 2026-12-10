@@ -1,4 +1,5 @@
 import type { AssetRef, ChainRef } from './rhea-swap-protocol'
+import { isRheaTransactionHash } from './rhea-order-status'
 import { parseSigningSummary } from '@/core/keyring/domain'
 import { parseTransactionGraph } from '@/core/transactions/domain'
 import { parseChainId } from '@/core/chains/registry'
@@ -670,7 +671,7 @@ export function parseRheaSwapOrderStatusView(value: unknown): RheaSwapOrderStatu
   assertKeys(
     value,
     ['quoteHandle', 'orderId', 'router', 'status', 'destinationHash'],
-    [],
+    ['refundHash'],
     'RHEA Swap order status'
   )
   const statuses = [
@@ -687,7 +688,11 @@ export function parseRheaSwapOrderStatusView(value: unknown): RheaSwapOrderStatu
     !statuses.includes(value.status as (typeof statuses)[number]) ||
     (value.destinationHash !== null &&
       (typeof value.destinationHash !== 'string' ||
-        !/^0x[0-9a-fA-F]{64}$/.test(value.destinationHash)))
+        !/^0x[0-9a-fA-F]{64}$/.test(value.destinationHash))) ||
+    (value.refundHash !== undefined &&
+      (value.status !== 'refunded' ||
+        value.destinationHash !== null ||
+        !isRheaTransactionHash(value.refundHash)))
   ) {
     throw new Error('RHEA Swap order status is invalid')
   }
@@ -699,6 +704,7 @@ export function parseRheaSwapOrderStatusView(value: unknown): RheaSwapOrderStatu
     destinationHash:
       value.destinationHash === null
         ? null
-        : readString(value.destinationHash, 'RHEA Swap destination transaction hash', 66)
+        : readString(value.destinationHash, 'RHEA Swap destination transaction hash', 66),
+    ...(value.refundHash === undefined ? {} : { refundHash: value.refundHash })
   })
 }
