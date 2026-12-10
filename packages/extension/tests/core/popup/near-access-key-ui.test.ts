@@ -4,6 +4,7 @@ import { createElement, type ReactElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { base58 } from '@scure/base'
 import { SecretTextBlock } from '@/popup/components/secret/SecretTextBlock'
+import { SecretReveal } from '@/popup/pages/near/access-keys/SecretReveal'
 import { NearAccessKeyCard } from '@/popup/components/near/access-keys/NearAccessKeyCard'
 import { NearKeyOpProgress } from '@/popup/components/near/access-keys/NearKeyOpProgress'
 import { NearKeySecurityStatus } from '@/popup/components/near/access-keys/NearKeySecurityStatus'
@@ -44,6 +45,62 @@ test('hidden secret is blurred and a revealed secret shows the value', () => {
   assert.equal(revealed.includes('select-none'), false)
   assert.match(revealed, /Hide/)
   assert.equal(revealed.includes(secret), true)
+})
+
+test('access key secret drawer masks the value and keeps copy at the drawer edge', () => {
+  const hiddenKey = markup(
+    createElement(SecretReveal, {
+      kind: 'private-key',
+      privateKey: secret,
+      words: null,
+      visible: false,
+      onVisible: () => undefined,
+      onCopy: () => undefined
+    })
+  )
+  assert.match(hiddenKey, /blur-\[5px\]/)
+  assert.match(hiddenKey, /aria-label="Reveal secret"/)
+  assert.equal(hiddenKey.includes('>Reveal<'), false)
+  assert.equal(hiddenKey.includes('>Hide<'), false)
+  assert.match(hiddenKey, />Copy</)
+  assert.match(hiddenKey, /h-\[35px\] w-\[82px\]/)
+  assert.match(hiddenKey, /min-h-\[106px\]/)
+  assert.match(hiddenKey, /overflow-y-auto/)
+  assert.equal(hiddenKey.includes('overflow-hidden'), false)
+  assert.equal(hiddenKey.includes('h-full items-center'), false)
+  assert.equal(hiddenKey.includes(secret), true)
+
+  const revealedKey = markup(
+    createElement(SecretReveal, {
+      kind: 'private-key',
+      privateKey: secret,
+      words: null,
+      visible: true,
+      onVisible: () => undefined,
+      onCopy: () => undefined
+    })
+  )
+  assert.equal(revealedKey.includes('blur-[5px]'), false)
+  assert.equal(revealedKey.includes('Reveal secret'), false)
+  assert.match(revealedKey, /aria-label="Hide secret"/)
+  assert.match(revealedKey, /cursor-pointer/)
+  assert.equal(revealedKey.includes(secret), true)
+
+  const phrase = markup(
+    createElement(SecretReveal, {
+      kind: 'phrase',
+      privateKey: null,
+      words: ['huge', 'ethics'],
+      visible: false,
+      onVisible: () => undefined,
+      onCopy: () => undefined
+    })
+  )
+  assert.match(phrase, /grid-cols-2/)
+  assert.equal(phrase.includes('grid-cols-3'), false)
+  assert.match(phrase, /blur-\[5px\]/)
+  assert.match(phrase, />huge</)
+  assert.equal(phrase.includes('------'), false)
 })
 
 test('an on-device card shows secrets and a key that cannot be revoked stays quiet', () => {
@@ -228,6 +285,9 @@ const requiredEnglish = {
   setAsPrimary: 'Set as primary',
   done: 'Done',
   revealPrivateKey: 'Reveal private key',
+  revealSecret: 'Reveal secret',
+  hideSecret: 'Hide secret',
+  privateKeyDrawerTitle: 'Private key',
   publicKey: 'Public Key',
   secretPhrase: 'Secret Phrase',
   generateNewKey: 'Generate New Key',

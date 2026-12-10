@@ -1,15 +1,11 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
-import { Icon } from '@iconify/react'
 import { NEAR_FULL_ACCESS_KEYS_STORAGE_KEY } from '@/core/chains/near/access-keys'
 import { CopyToast, useCopyToClipboard } from '@/popup/components/common/CopyToast'
 import { InlineError } from '@/popup/components/common/InlineError'
 import { PageHeader } from '@/popup/components/common/PageHeader'
 import { SensitivePasswordSheet } from '@/popup/components/auth/SensitivePasswordSheet'
-import { SeedPhraseDisplay } from '@/popup/components/seed-phrase/SeedPhraseDisplay'
-import { SecretTextBlock } from '@/popup/components/secret/SecretTextBlock'
 import { NearAccessKeyListSkeleton } from '@/popup/components/near/access-keys/NearAccessKeyCard'
 import { NearKeyOpProgress } from '@/popup/components/near/access-keys/NearKeyOpProgress'
-import { WarningBox } from '@/popup/components/ui/WarningBox'
 import { Button } from '@/popup/components/ui/button'
 import { Input } from '@/popup/components/ui/input'
 import {
@@ -56,6 +52,7 @@ import {
   type NearAccessKeyLabelScope
 } from './access-key-labels'
 import { NearAccessKeysScreen } from './NearAccessKeysScreen'
+import { SecretReveal } from './SecretReveal'
 import { useNearAccessKeyRoute } from './use-near-access-key-route'
 
 type LabelEdit = {
@@ -413,7 +410,7 @@ function NearAccessKeysLoaded({
 
   const title =
     sheet.status === 'secret'
-      ? t(sheet.kind === 'private-key' ? 'privateKey' : 'secretPhrase')
+      ? t(sheet.kind === 'private-key' ? 'privateKeyDrawerTitle' : 'secretPhrase')
       : sheet.status === 'revoke-confirm'
         ? t('revoke')
         : sheet.status === 'import'
@@ -538,6 +535,7 @@ function NearAccessKeysLoaded({
       ) : null}
       <SensitivePasswordSheet
         open={sheet.status !== 'closed'}
+        appearance={sheet.status === 'secret' ? 'secret' : 'default'}
         title={title}
         notices={notices}
         password={sheet.status === 'password' ? sheet.password : ''}
@@ -783,42 +781,6 @@ function RevokeConfirm({
           {t('removeKey')}
         </Button>
       </div>
-    </div>
-  )
-}
-
-function SecretReveal({
-  kind,
-  privateKey,
-  words,
-  visible,
-  onVisible,
-  onCopy
-}: {
-  readonly kind: 'private-key' | 'phrase'
-  readonly privateKey: string | null
-  readonly words: readonly string[] | null
-  readonly visible: boolean
-  readonly onVisible: (visible: boolean) => void
-  readonly onCopy: () => void
-}) {
-  const { t } = useTranslation(nearAccessKeyMessages)
-  return (
-    <div className="space-y-3">
-      <WarningBox>{t(kind === 'private-key' ? 'privateKeyWarning' : 'phraseWarning')}</WarningBox>
-      {privateKey ? (
-        <SecretTextBlock value={privateKey} visible={visible} onVisibleChange={onVisible} />
-      ) : (
-        <SeedPhraseDisplay
-          words={[...(words ?? [])]}
-          blurred={!visible}
-          onReveal={() => onVisible(true)}
-        />
-      )}
-      <Button type="button" variant="ghost" className="h-9 px-0" onClick={onCopy}>
-        <Icon icon="lucide:copy" className="mr-1.5 h-4 w-4" />
-        {t('copy')}
-      </Button>
     </div>
   )
 }

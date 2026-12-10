@@ -1,4 +1,5 @@
 import type { ReactNode } from 'react'
+import { Icon } from '@iconify/react'
 import { useTranslation } from '@/popup/i18n'
 import { nearAccessKeyMessages } from '@/popup/i18n/near-access-key-messages'
 import { InlineError } from '@/popup/components/common/InlineError'
@@ -25,7 +26,8 @@ export function SensitivePasswordSheet({
   onConfirm,
   onClose,
   onBack,
-  body
+  body,
+  appearance = 'default'
 }: {
   readonly open: boolean
   readonly title: string
@@ -40,8 +42,10 @@ export function SensitivePasswordSheet({
   readonly onClose: () => void
   readonly onBack?: () => void
   readonly body?: ReactNode
+  readonly appearance?: 'default' | 'secret'
 }) {
   const { t } = useTranslation(nearAccessKeyMessages)
+  const secret = appearance === 'secret'
   return (
     <Dialog
       open={open}
@@ -51,12 +55,33 @@ export function SensitivePasswordSheet({
     >
       <DialogContent
         position="bottom"
+        scroll={secret ? 'body' : 'content'}
+        showCloseButton={!secret}
+        overlayClassName={secret ? 'bg-black/50 backdrop-blur-none' : undefined}
+        className={
+          secret
+            ? 'gap-0 rounded-t-[20px] border-0 bg-[#1E1E27] !px-4 !pt-[14px] !pb-[55px] shadow-none'
+            : undefined
+        }
+        style={secret ? { maxHeight: 'calc(100% - 16px)' } : undefined}
         aria-describedby={undefined}
         onBack={onBack}
         backLabel={t('cancel')}
       >
-        <DialogHeader>
-          <DialogTitle>{title}</DialogTitle>
+        {secret ? (
+          <button
+            type="button"
+            className="absolute top-[18px] right-[19px] z-10 flex size-6 items-start justify-end focus-visible:outline-2 focus-visible:outline-ring"
+            onClick={onClose}
+          >
+            <Icon icon="lucide:x" width={12} height={12} className="text-white" />
+            <span className="sr-only">Close</span>
+          </button>
+        ) : null}
+        <DialogHeader className={secret ? 'shrink-0 text-left' : undefined}>
+          <DialogTitle className={secret ? 'text-base font-bold leading-[21px]' : undefined}>
+            {title}
+          </DialogTitle>
           <DialogDescription className="sr-only">{title}</DialogDescription>
         </DialogHeader>
         {body ?? (
