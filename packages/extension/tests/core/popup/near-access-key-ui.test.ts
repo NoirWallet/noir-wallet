@@ -9,6 +9,7 @@ import { NearAccessKeyCard } from '@/popup/components/near/access-keys/NearAcces
 import { NearKeyOpProgress } from '@/popup/components/near/access-keys/NearKeyOpProgress'
 import { NearKeySecurityStatus } from '@/popup/components/near/access-keys/NearKeySecurityStatus'
 import { NearKeyTypeSelector } from '@/popup/components/near/access-keys/NearKeyTypeSelector'
+import { AddKeyChoices, ImportKeyChoices } from '@/popup/pages/near/access-keys/NearAccessKeyFlows'
 import { nearAccessKeyMessages } from '@/popup/i18n/near-access-key-messages'
 import {
   mlDsa65PublicKeyHash,
@@ -159,7 +160,7 @@ test('security status renders one of the three labels', () => {
   }
 })
 
-test('type selector defaults to ML-DSA-65 and follows the value prop', () => {
+test('type selector defaults to ed25519 and keeps the radio after the label', () => {
   const options = [
     { scheme: 'ml-dsa-65' as const, source: 'wallet-seed' as const },
     { scheme: 'ed25519' as const, source: 'new-mnemonic' as const }
@@ -171,21 +172,30 @@ test('type selector defaults to ML-DSA-65 and follows the value prop', () => {
     })
   )
   assert.match(initial, /role="radiogroup"/)
-  assert.match(initial, /aria-checked="true"[\s\S]*ML-DSA-65 \(Recommended\)/)
-  assert.match(initial, /aria-checked="false"[\s\S]*Ed25519/)
+  const recommended = initial.indexOf('ed25519 (Recommended)')
+  const quantum = initial.indexOf('ML-DSA-65')
+  const selected = initial.indexOf('aria-checked="true"')
+  const unselected = initial.indexOf('aria-checked="false"')
+  assert.ok(selected !== -1 && selected < recommended)
+  assert.ok(recommended < unselected && unselected < quantum)
+  assert.ok(initial.indexOf('bg-primary', recommended) > recommended)
   assert.match(initial, /Post-quantum key with 24-word seed phrase recovery/)
   assert.match(initial, /Standard NEAR key with seed phrase recovery/)
   assert.equal(initial.includes('secp256k1'), false)
+  assert.equal(initial.includes('ML-DSA-65 (Recommended)'), false)
 
   const chosen = markup(
     createElement(NearKeyTypeSelector, {
-      value: 'ed25519',
+      value: 'ml-dsa-65',
       options,
       onChange: () => undefined
     })
   )
-  assert.match(chosen, /aria-checked="false"[\s\S]*ML-DSA-65/)
-  assert.match(chosen, /aria-checked="true"[\s\S]*Ed25519/)
+  const chosenRecommended = chosen.indexOf('ed25519 (Recommended)')
+  const chosenQuantum = chosen.indexOf('ML-DSA-65')
+  assert.ok(chosen.indexOf('aria-checked="false"') < chosenRecommended)
+  assert.ok(chosenRecommended < chosen.indexOf('aria-checked="true"'))
+  assert.ok(chosen.indexOf('aria-checked="true"') < chosenQuantum)
 })
 
 test('progress copy switches with the phase prop', () => {
@@ -291,8 +301,8 @@ const requiredEnglish = {
   publicKey: 'Public Key',
   secretPhrase: 'Secret Phrase',
   generateNewKey: 'Generate New Key',
-  hardwareKey: 'Hardware Key',
-  schemeMlDsaRecommended: 'ML-DSA-65 (Recommended)',
+  hardwareKey: 'Hardware key',
+  schemeEd25519Recommended: 'ed25519 (Recommended)',
   privateKeyWarning:
     'Be very careful where you store or share this key. Anyone who has access to it can take over this wallet account.',
   phraseWarning:
@@ -451,4 +461,83 @@ test('clearAfterMs clears that copy, skips a newer copy, and stops after unmount
     if (previousAct === undefined) delete actFlag.IS_REACT_ACT_ENVIRONMENT
     else actFlag.IS_REACT_ACT_ENVIRONMENT = previousAct
   }
+})
+
+const addOptions = [
+  { scheme: 'ml-dsa-65' as const, source: 'new-mnemonic' as const },
+  { scheme: 'ed25519' as const, source: 'wallet-seed' as const }
+]
+
+test('add key choices start expanded and collapse the generate section to the right', () => {
+  const open = markup(
+    createElement(AddKeyChoices, {
+      options: addOptions,
+      scheme: 'ed25519',
+      generateOpen: true,
+      onGenerateOpenChange: () => undefined,
+      onSchemeChange: () => undefined,
+      onHardware: () => undefined,
+      onContinue: () => undefined
+    })
+  )
+  assert.match(open, /aria-expanded="true"/)
+  assert.match(open, /data-chevron="up"/)
+  assert.match(open, /data-chevron="right"/)
+  assert.match(open, /role="radiogroup"/)
+  assert.match(open, /ed25519 \(Recommended\)/)
+  assert.match(open, /Create a new recovery phrase for this wallet/)
+  assert.match(open, /Hardware key/)
+  assert.match(open, /Continue/)
+  const recommended = open.indexOf('ed25519 (Recommended)')
+  const quantum = open.indexOf('ML-DSA-65')
+  assert.ok(recommended !== -1 && recommended < quantum)
+
+  const collapsed = markup(
+    createElement(AddKeyChoices, {
+      options: addOptions,
+      scheme: 'ed25519',
+      generateOpen: false,
+      onGenerateOpenChange: () => undefined,
+      onSchemeChange: () => undefined,
+      onHardware: () => undefined,
+      onContinue: () => undefined
+    })
+  )
+  assert.match(collapsed, /aria-expanded="false"/)
+  assert.match(collapsed, /data-chevron="right"/)
+  assert.equal(collapsed.includes('data-chevron="up"'), false)
+  assert.equal(collapsed.includes('radiogroup'), false)
+  assert.equal(collapsed.includes('ed25519 (Recommended)'), false)
+  assert.match(collapsed, /Continue/)
+})
+
+test('add key continue stays disabled when no scheme is available', () => {
+  const empty = markup(
+    createElement(AddKeyChoices, {
+      options: [],
+      scheme: null,
+      generateOpen: true,
+      onGenerateOpenChange: () => undefined,
+      onSchemeChange: () => undefined,
+      onHardware: () => undefined,
+      onContinue: () => undefined
+    })
+  )
+  const continueButton = empty.slice(empty.lastIndexOf('<button'))
+  assert.match(continueButton, /disabled/)
+  assert.match(continueButton, /Continue/)
+})
+
+test('import key choices are navigation cards without a radio group or continue', () => {
+  const html = markup(
+    createElement(ImportKeyChoices, {
+      onMaterial: () => undefined,
+      onHardware: () => undefined
+    })
+  )
+  assert.equal(html.includes('radiogroup'), false)
+  assert.equal(/\bContinue\b/.test(html), false)
+  assert.match(html, /Private Key \/ Seed Phrase/)
+  assert.match(html, /Hardware key/)
+  assert.equal(html.match(/data-chevron="right"/g)?.length, 2)
 })

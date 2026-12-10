@@ -155,6 +155,7 @@ function NearAccessKeysLoaded({
   const refreshId = useRef(0)
   const openedSheet = useRef(false)
   const sheetEpoch = useRef(0)
+  const passwordLock = useRef(false)
 
   const refresh = useCallback(async () => {
     const id = ++refreshId.current
@@ -176,6 +177,7 @@ function NearAccessKeysLoaded({
   }, [refresh])
 
   const closeSheet = useCallback(() => {
+    passwordLock.current = false
     sheetEpoch.current += 1
     pollAlive.current = false
     setFlowBack(null)
@@ -281,123 +283,137 @@ function NearAccessKeysLoaded({
   }, [screen, requestedSheet, needsFunding, replace, scope.walletId, scope.accountId, t])
 
   const confirmPassword = async () => {
-    if (sheet.status !== 'password' || sheet.busy || sheet.password.length === 0) return
+    if (
+      sheet.status !== 'password' ||
+      sheet.busy ||
+      passwordLock.current ||
+      sheet.password.length === 0
+    )
+      return
+    passwordLock.current = true
     const epoch = sheetEpoch.current
     const password = sheet.password
     const intent = sheet.intent
-    if (intent.kind === 'private-key' || intent.kind === 'phrase') {
-      setSheet({ ...sheet, busy: true, errorKey: null })
-      const result =
-        intent.kind === 'private-key'
-          ? await requestNearAccessKeyExport({ scope, publicKey: intent.publicKey, password })
-          : await requestNearAccessKeyExportPhrase({ scope, publicKey: intent.publicKey, password })
-      if (!mounted.current || sheetEpoch.current !== epoch) return
-      if (!result.ok) {
-        setSheet({ ...sheet, busy: false, errorKey: result.messageKey })
+    try {
+      if (intent.kind === 'private-key' || intent.kind === 'phrase') {
+        setSheet({ ...sheet, busy: true, errorKey: null })
+        const result =
+          intent.kind === 'private-key'
+            ? await requestNearAccessKeyExport({ scope, publicKey: intent.publicKey, password })
+            : await requestNearAccessKeyExportPhrase({
+                scope,
+                publicKey: intent.publicKey,
+                password
+              })
+        if (!mounted.current || sheetEpoch.current !== epoch) return
+        if (!result.ok) {
+          setSheet({ ...sheet, busy: false, errorKey: result.messageKey })
+          return
+        }
+        setSheet({
+          status: 'secret',
+          kind: intent.kind,
+          privateKey: 'privateKey' in result.value ? result.value.privateKey : null,
+          words: 'words' in result.value ? result.value.words : null,
+          visible: false
+        })
         return
       }
-      setSheet({
-        status: 'secret',
-        kind: intent.kind,
-        privateKey: 'privateKey' in result.value ? result.value.privateKey : null,
-        words: 'words' in result.value ? result.value.words : null,
-        visible: false
-      })
-      return
-    }
-    if (intent.kind === 'import' || intent.kind === 'add') {
-      setSheet({ ...sheet, busy: true, errorKey: null })
-      const verified = await requestNearAccessKeyVerifyPassword({ scope, password })
-      if (!mounted.current || sheetEpoch.current !== epoch) return
-      if (!verified.ok) {
-        setSheet({ ...sheet, busy: false, errorKey: verified.messageKey })
+      if (intent.kind === 'import' || intent.kind === 'add') {
+        setSheet({ ...sheet, busy: true, errorKey: null })
+        const verified = await requestNearAccessKeyVerifyPassword({ scope, password })
+        if (!mounted.current || sheetEpoch.current !== epoch) return
+        if (!verified.ok) {
+          setSheet({ ...sheet, busy: false, errorKey: verified.messageKey })
+          return
+        }
+        setSheet({ status: intent.kind, password })
         return
       }
-      setSheet({ status: intent.kind, password })
-      return
-    }
-    if (intent.kind === 'primary') {
-      setSheet({
-        ...sheet,
-        password: '',
-        busy: true,
-        errorKey: null,
-        phase: intent.card.presence === 'not-added' ? 'adding' : 'form'
-      })
+      if (intent.kind === 'primary') {
+        setSheet({
+          ...sheet,
+          busy: true,
+          errorKey: null,
+          phase: intent.card.presence === 'not-added' ? 'adding' : 'form'
+        })
+        busy.current = true
+        pollAlive.current = true
+        const result = await submitNearAccessKeySetPrimary({
+          scope,
+          publicKey: intent.card.publicKey,
+          password,
+          onPhase: phase => {
+            if (!pollAlive.current) return
+            setSheet(current =>
+              current.status === 'password' && current.intent.kind === 'primary'
+                ? { ...current, phase }
+                : current
+            )
+          },
+          shouldContinue: () => pollAlive.current && mounted.current
+        })
+        if (!mounted.current || sheetEpoch.current !== epoch) return
+        if (result.ok) {
+          toast.success(t('primaryKeyUpdated'))
+          closeSheet()
+        } else if (result.status !== 'stopped' && pollAlive.current) {
+          setSheet({
+            status: 'password',
+            intent,
+            password,
+            errorKey: result.messageKey,
+            busy: false,
+            phase: 'form'
+          })
+        }
+        await refreshAfterBusy()
+        return
+      }
+      if (intent.kind !== 'revoke') return
+      setSheet({ ...sheet, busy: true, errorKey: null })
       busy.current = true
       pollAlive.current = true
-      const result = await submitNearAccessKeySetPrimary({
+      const started = await requestNearAccessKeyRevoke({
         scope,
         publicKey: intent.card.publicKey,
-        password,
-        onPhase: phase => {
-          if (!pollAlive.current) return
-          setSheet(current =>
-            current.status === 'password' && current.intent.kind === 'primary'
-              ? { ...current, phase }
-              : current
-          )
-        },
-        shouldContinue: () => pollAlive.current && mounted.current
+        password
       })
       if (!mounted.current || sheetEpoch.current !== epoch) return
-      if (result.ok) {
-        toast.success(t('primaryKeyUpdated'))
-        closeSheet()
-      } else if (result.status !== 'stopped' && pollAlive.current) {
+      if (!started.ok) {
         setSheet({
           status: 'password',
           intent,
-          password: '',
-          errorKey: result.messageKey,
+          password,
+          errorKey: started.messageKey,
+          busy: false,
+          phase: 'form'
+        })
+        await refreshAfterBusy()
+        return
+      }
+      const polled = await pollNearAccessKeyOperation({
+        scope,
+        opId: started.value.opId,
+        onPhase: () => undefined,
+        shouldContinue: () => pollAlive.current && mounted.current
+      })
+      if (!mounted.current || sheetEpoch.current !== epoch) return
+      if (polled.ok) closeSheet()
+      else if (polled.status !== 'stopped' && pollAlive.current) {
+        setSheet({
+          status: 'password',
+          intent,
+          password,
+          errorKey: polled.messageKey,
           busy: false,
           phase: 'form'
         })
       }
       await refreshAfterBusy()
-      return
+    } finally {
+      passwordLock.current = false
     }
-    if (intent.kind !== 'revoke') return
-    setSheet({ ...sheet, password: '', busy: true, errorKey: null })
-    busy.current = true
-    pollAlive.current = true
-    const started = await requestNearAccessKeyRevoke({
-      scope,
-      publicKey: intent.card.publicKey,
-      password
-    })
-    if (!mounted.current || sheetEpoch.current !== epoch) return
-    if (!started.ok) {
-      setSheet({
-        status: 'password',
-        intent,
-        password: '',
-        errorKey: started.messageKey,
-        busy: false,
-        phase: 'form'
-      })
-      await refreshAfterBusy()
-      return
-    }
-    const polled = await pollNearAccessKeyOperation({
-      scope,
-      opId: started.value.opId,
-      onPhase: () => undefined,
-      shouldContinue: () => pollAlive.current && mounted.current
-    })
-    if (!mounted.current || sheetEpoch.current !== epoch) return
-    if (polled.ok) closeSheet()
-    else if (polled.status !== 'stopped' && pollAlive.current) {
-      setSheet({
-        status: 'password',
-        intent,
-        password: '',
-        errorKey: polled.messageKey,
-        busy: false,
-        phase: 'form'
-      })
-    }
-    await refreshAfterBusy()
   }
 
   const finishFlow = () => {
@@ -416,7 +432,7 @@ function NearAccessKeysLoaded({
         : sheet.status === 'import'
           ? t('importKey')
           : sheet.status === 'add'
-            ? t('addKey')
+            ? t('addNewAccessKey')
             : sheet.status === 'password'
               ? t(titleKey(sheet.intent))
               : ''
@@ -536,6 +552,7 @@ function NearAccessKeysLoaded({
       <SensitivePasswordSheet
         open={sheet.status !== 'closed'}
         appearance={sheet.status === 'secret' ? 'secret' : 'default'}
+        layout={sheet.status === 'add' || sheet.status === 'import' ? 'choices' : 'default'}
         title={title}
         notices={notices}
         password={sheet.status === 'password' ? sheet.password : ''}
@@ -544,13 +561,17 @@ function NearAccessKeysLoaded({
         confirmVariant={
           sheet.status === 'password' && sheet.intent.kind === 'revoke' ? 'destructive' : 'default'
         }
-        onPassword={password =>
+        onPassword={password => {
+          if (passwordLock.current) return
           setSheet(current =>
-            current.status === 'password' ? { ...current, password, errorKey: null } : current
+            current.status === 'password' && !current.busy
+              ? { ...current, password, errorKey: null }
+              : current
           )
-        }
+        }}
         onConfirm={() => void confirmPassword()}
         onClose={() => {
+          if (passwordLock.current) return
           if (sheet.status === 'password' && sheet.busy) return
           closeSheet()
         }}

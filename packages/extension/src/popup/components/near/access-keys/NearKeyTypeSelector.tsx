@@ -3,9 +3,11 @@ import { useTranslation } from '@/popup/i18n'
 import { nearAccessKeyMessages } from '@/popup/i18n/near-access-key-messages'
 import type { NearAccessKeyScheme, NearKeyTypeOption } from './types'
 
+const SCHEME_ORDER = ['ed25519', 'ml-dsa-65'] as const satisfies readonly NearAccessKeyScheme[]
+
 const SCHEME_LABEL = {
-  ed25519: 'schemeEd25519',
-  'ml-dsa-65': 'schemeMlDsaRecommended'
+  ed25519: 'schemeEd25519Recommended',
+  'ml-dsa-65': 'schemeMlDsa65'
 } as const satisfies Record<NearAccessKeyScheme, keyof typeof nearAccessKeyMessages>
 
 const SCHEME_BODY = {
@@ -14,7 +16,7 @@ const SCHEME_BODY = {
 } as const satisfies Record<NearAccessKeyScheme, keyof typeof nearAccessKeyMessages>
 
 export function NearKeyTypeSelector({
-  value = 'ml-dsa-65',
+  value = 'ed25519',
   onChange,
   options,
   disabled = false
@@ -25,9 +27,13 @@ export function NearKeyTypeSelector({
   readonly disabled?: boolean
 }) {
   const { t } = useTranslation(nearAccessKeyMessages)
+  const ordered = SCHEME_ORDER.flatMap(scheme => {
+    const option = options.find(item => item.scheme === scheme)
+    return option ? [option] : []
+  })
   return (
-    <div role="radiogroup" aria-label={t('keyType')} className="grid gap-3">
-      {options.map(option => {
+    <div role="radiogroup" aria-label={t('keyType')} className="grid gap-2.5">
+      {ordered.map(option => {
         const selected = value === option.scheme
         return (
           <button
@@ -38,31 +44,32 @@ export function NearKeyTypeSelector({
             disabled={disabled}
             onClick={() => onChange(option.scheme)}
             className={cn(
-              'flex min-h-12 items-center gap-3 rounded-lg border px-4 py-3 text-left transition-colors',
+              'flex w-full items-center gap-3 rounded-xl border bg-white/[0.06] px-3 py-3 text-left',
               'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50',
               'disabled:cursor-not-allowed disabled:opacity-50',
-              selected
-                ? 'border-primary bg-primary/10 text-foreground'
-                : 'border-white/10 bg-card text-muted hover:bg-accent'
+              selected ? 'border-primary' : 'border-transparent'
             )}
           >
-            <span
-              aria-hidden="true"
-              className={cn(
-                'flex size-4 shrink-0 items-center justify-center rounded-full border-2',
-                selected ? 'border-primary' : 'border-muted'
-              )}
-            >
-              {selected ? <span className="size-2 rounded-full bg-primary" /> : null}
-            </span>
-            <span className="min-w-0">
-              <span className={cn('block text-sm', selected ? 'font-medium' : 'font-normal')}>
+            <span className="min-w-0 flex-1">
+              <span
+                className={cn(
+                  'block text-base text-foreground',
+                  selected ? 'font-semibold' : 'font-medium'
+                )}
+              >
                 {t(SCHEME_LABEL[option.scheme])}
               </span>
-              <span className="mt-0.5 block text-xs text-muted">
+              <span className="mt-1 block text-sm text-foreground/85">
                 {t(SCHEME_BODY[option.scheme])}
               </span>
             </span>
+            <span
+              aria-hidden="true"
+              className={cn(
+                'size-4 shrink-0 rounded-full',
+                selected ? 'bg-primary' : 'border border-white/40'
+              )}
+            />
           </button>
         )
       })}

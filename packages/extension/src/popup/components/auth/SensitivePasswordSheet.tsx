@@ -1,5 +1,6 @@
 import type { ReactNode } from 'react'
 import { Icon } from '@iconify/react'
+import { cn } from '@/lib/utils'
 import { useTranslation } from '@/popup/i18n'
 import { nearAccessKeyMessages } from '@/popup/i18n/near-access-key-messages'
 import { InlineError } from '@/popup/components/common/InlineError'
@@ -27,7 +28,8 @@ export function SensitivePasswordSheet({
   onClose,
   onBack,
   body,
-  appearance = 'default'
+  appearance = 'default',
+  layout = 'default'
 }: {
   readonly open: boolean
   readonly title: string
@@ -43,9 +45,12 @@ export function SensitivePasswordSheet({
   readonly onBack?: () => void
   readonly body?: ReactNode
   readonly appearance?: 'default' | 'secret'
+  readonly layout?: 'default' | 'choices'
 }) {
   const { t } = useTranslation(nearAccessKeyMessages)
   const secret = appearance === 'secret'
+  const choices = layout === 'choices' && !secret
+  const showBack = choices && Boolean(onBack) && !busy
   return (
     <Dialog
       open={open}
@@ -57,15 +62,18 @@ export function SensitivePasswordSheet({
         position="bottom"
         scroll={secret ? 'body' : 'content'}
         showCloseButton={!secret}
+        closeDisabled={busy}
         overlayClassName={secret ? 'bg-black/50 backdrop-blur-none' : undefined}
         className={
           secret
             ? 'gap-0 rounded-t-[20px] border-0 bg-[#1E1E27] !px-4 !pt-[14px] !pb-[55px] shadow-none'
-            : undefined
+            : choices
+              ? 'px-3'
+              : undefined
         }
         style={secret ? { maxHeight: 'calc(100% - 16px)' } : undefined}
         aria-describedby={undefined}
-        onBack={onBack}
+        onBack={busy ? undefined : onBack}
         backLabel={t('cancel')}
       >
         {secret ? (
@@ -78,8 +86,17 @@ export function SensitivePasswordSheet({
             <span className="sr-only">Close</span>
           </button>
         ) : null}
-        <DialogHeader className={secret ? 'shrink-0 text-left' : undefined}>
-          <DialogTitle className={secret ? 'text-base font-bold leading-[21px]' : undefined}>
+        <DialogHeader className={secret || choices ? 'shrink-0 text-left' : undefined}>
+          <DialogTitle
+            className={cn(
+              secret
+                ? 'text-base font-bold leading-[21px]'
+                : choices
+                  ? 'text-base font-medium'
+                  : undefined,
+              showBack && 'pl-10'
+            )}
+          >
             {title}
           </DialogTitle>
           <DialogDescription className="sr-only">{title}</DialogDescription>
@@ -101,20 +118,27 @@ export function SensitivePasswordSheet({
               id="sensitive-wallet-password"
               label={t('walletPassword')}
               value={password}
+              disabled={busy}
               invalid={errorMessage === t('incorrectPassword')}
               onChange={onPassword}
               onEnter={onConfirm}
             />
             {errorMessage ? <InlineError message={errorMessage} /> : null}
             <div className="grid grid-cols-2 gap-2">
-              <Button type="button" variant="outline" className="h-[45px]" onClick={onClose}>
+              <Button
+                type="button"
+                variant="outline"
+                className="h-[45px]"
+                disabled={busy}
+                onClick={onClose}
+              >
                 {t('cancel')}
               </Button>
               <Button
                 type="submit"
                 variant={confirmVariant}
                 className="h-[45px]"
-                disabled={password.length === 0}
+                disabled={password.length === 0 || busy}
                 isLoading={busy}
               >
                 {confirmLabel ?? t('confirm')}

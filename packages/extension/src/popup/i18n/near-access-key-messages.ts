@@ -148,13 +148,13 @@ export const nearAccessKeyMessages = {
   secretPhrase: ['Secret Phrase', '복구 문구', '助記詞'],
   generateNewKey: ['Generate New Key', '새 키 생성', '產生新金鑰'],
   generateNewKeyBody: [
-    'Generate a new seed phrase recovery key for this wallet',
-    '이 지갑의 새 시드 문구 복구 키를 생성합니다',
-    '為此錢包產生新的助記詞恢復金鑰'
+    'Create a new recovery phrase for this wallet',
+    '이 지갑의 새 복구 문구를 만듭니다',
+    '為此錢包建立新的恢復助記詞'
   ],
-  hardwareKey: ['Hardware Key', '하드웨어 키', '硬體金鑰'],
+  hardwareKey: ['Hardware key', '하드웨어 키', '硬體金鑰'],
   hardwareKeyBody: ['Use a hardware device', '하드웨어 기기를 사용합니다', '使用硬體裝置'],
-  schemeMlDsaRecommended: ['ML-DSA-65 (Recommended)', 'ML-DSA-65 (권장)', 'ML-DSA-65（推薦）'],
+  schemeEd25519Recommended: ['ed25519 (Recommended)', 'ed25519 (권장)', 'ed25519（推薦）'],
   schemeEd25519Body: [
     'Standard NEAR key with seed phrase recovery',
     '시드 문구로 복구할 수 있는 표준 NEAR 키입니다',

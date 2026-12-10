@@ -47,6 +47,10 @@ function DialogContent({
   position = 'center',
   scroll = 'content',
   fixedHeight = false,
+  closeDisabled = false,
+  onEscapeKeyDown,
+  onPointerDownOutside,
+  onInteractOutside,
   ...props
 }: React.ComponentProps<typeof DialogPrimitive.Content> & {
   overlayClassName?: string
@@ -57,6 +61,7 @@ function DialogContent({
   position?: 'center' | 'bottom' | 'fullscreen'
   scroll?: 'content' | 'body'
   fixedHeight?: boolean
+  closeDisabled?: boolean
 }) {
   const positionClasses = {
     center:
@@ -68,7 +73,11 @@ function DialogContent({
   const closeButton = showCloseButton ? (
     <DialogPrimitive.Close
       data-slot="dialog-close"
-      className="ring-offset-background focus-visible:ring-ring absolute right-4 top-4 z-10 flex size-8 shrink-0 items-center justify-center rounded-full bg-inherit text-muted-foreground transition-colors hover:text-foreground focus-visible:ring-2 focus-visible:ring-offset-2 focus:outline-hidden disabled:pointer-events-none [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4"
+      className="ring-offset-background focus-visible:ring-ring absolute right-4 top-4 z-10 flex size-8 shrink-0 items-center justify-center rounded-full bg-inherit text-muted-foreground transition-colors hover:text-foreground focus-visible:ring-2 focus-visible:ring-offset-2 focus:outline-hidden disabled:pointer-events-none disabled:opacity-40 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4"
+      disabled={closeDisabled}
+      onClick={event => {
+        if (closeDisabled) event.preventDefault()
+      }}
     >
       <svg
         aria-hidden="true"
@@ -104,18 +113,30 @@ function DialogContent({
         data-slot="dialog-content"
         className={cn(
           'bg-background data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0 fixed z-50 w-full shadow-lg duration-200 outline-none [&>*]:min-w-0',
-          'flex flex-col gap-4 overflow-hidden p-6',
+          'flex flex-col gap-4 overflow-hidden px-5 py-6',
           positionClasses[position],
           className,
           position !== 'fullscreen' && dialogHeightClassName,
           position !== 'fullscreen' && fixedHeight && 'h-[80dvh]'
         )}
+        onEscapeKeyDown={event => {
+          if (closeDisabled) event.preventDefault()
+          onEscapeKeyDown?.(event)
+        }}
+        onPointerDownOutside={event => {
+          if (closeDisabled) event.preventDefault()
+          onPointerDownOutside?.(event)
+        }}
+        onInteractOutside={event => {
+          if (closeDisabled) event.preventDefault()
+          onInteractOutside?.(event)
+        }}
         {...props}
       >
         {scroll === 'content' ? (
           <div
             data-slot="dialog-scroll"
-            className="grid min-h-0 flex-1 content-start gap-[inherit] overflow-y-auto overscroll-contain [&>*]:min-w-0"
+            className="grid min-h-0 flex-1 content-start gap-[inherit] overflow-y-auto overscroll-contain px-1 [&>*]:min-w-0"
           >
             {children}
           </div>
