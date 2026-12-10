@@ -27,6 +27,7 @@ function workerEnv(rateLimitSuccess = true, keys = [`test-key-${++environmentId}
   return {
     ANKR_API_KEYS: keys.join(','),
     ALLOWED_ORIGIN: '*',
+    ANKR_BURST_RATE_LIMITER: { limit: async () => ({ success: true }) },
     HISTORY_RATE_LIMITER: {
       limit: async () => ({ success: rateLimitSuccess })
     }
@@ -282,6 +283,7 @@ test.describe('EVM history Worker', () => {
         compatibilityDate: '2026-08-01',
         bindings: { ANKR_API_KEYS: 'runtime-test-key', ALLOWED_ORIGIN: '*' },
         ratelimits: {
+          ANKR_BURST_RATE_LIMITER: { namespace_id: '2', simple: { limit: 10, period: 10 } },
           HISTORY_RATE_LIMITER: { namespace_id: '1', simple: { limit: 120, period: 60 } }
         },
         outboundService: async request => {
@@ -903,7 +905,7 @@ test.describe('EVM history Worker', () => {
     }
   })
 
-  test('rate limits history before consuming upstream quota', async () => {
+  test('rate limits history and balances before consuming upstream quota', async () => {
     const originalFetch = globalThis.fetch
     let upstreamCalls = 0
     globalThis.fetch = async () => {
@@ -911,14 +913,25 @@ test.describe('EVM history Worker', () => {
       throw new Error('Upstream must not be called')
     }
     try {
-      const response = await evmHistoryWorker.fetch(historyRequest(), workerEnv(false))
-      expect(response.status).toBe(429)
-      expect(response.headers.get('Retry-After')).toBe('60')
-      await expect(response.json()).resolves.toEqual({
-        jsonrpc: '2.0',
-        id: 7,
-        error: { code: -32001, message: 'Rate limit exceeded' }
-      })
+      const burstLimited = workerEnv()
+      burstLimited.ANKR_BURST_RATE_LIMITER = { limit: async () => ({ success: false }) }
+      for (const [env, retryAfter] of [
+        [workerEnv(false), '60'],
+        [burstLimited, '10']
+      ]) {
+        const history = await evmHistoryWorker.fetch(historyRequest(), env)
+        expect(history.status).toBe(429)
+        expect(history.headers.get('Retry-After')).toBe(retryAfter)
+        await expect(history.json()).resolves.toEqual({
+          jsonrpc: '2.0',
+          id: 7,
+          error: { code: -32001, message: 'Rate limit exceeded' }
+        })
+
+        const balances = await evmHistoryWorker.fetch(new Request(BALANCES_URL), env)
+        expect(balances.status).toBe(429)
+        expect(balances.headers.get('Retry-After')).toBe(retryAfter)
+      }
       expect(upstreamCalls).toBe(0)
     } finally {
       globalThis.fetch = originalFetch
