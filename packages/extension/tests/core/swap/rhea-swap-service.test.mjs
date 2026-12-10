@@ -353,6 +353,12 @@ test('quotes a NEAR public-private move through 1Click and pays the solver depos
     })
     expect(body.refundTo).toBe(request.sender)
     expect(body.recipient).toBe(request.recipient)
+    if (body.dry) {
+      expect(body.user).toBeUndefined()
+      expect(body.userChainFamily).toBeUndefined()
+    } else {
+      expect(body).toMatchObject({ user: request.sender, userChainFamily: 'near' })
+    }
     if (body.appFees) expect(body.appFees).toEqual(fees)
     else expect(body.dry).toBe(true)
     const appFees = body.appFees ?? []
@@ -417,6 +423,108 @@ test('quotes a NEAR public-private move through 1Click and pays the solver depos
       amount: request.amountIn
     })
     expect(parsedTransfer.args).not.toHaveProperty('memo')
+  } finally {
+    globalThis.fetch = originalFetch
+  }
+})
+
+test('names the Shield account on a live NEAR Directly withdraw quote', async () => {
+  const depositAddress = '33'.repeat(32)
+  const publicAccount = '22'.repeat(32)
+  const shieldAddress = '0x5555555555555555555555555555555555555555'
+  const usdt = {
+    assetId: 'nep141:usdt.tether-token.near',
+    symbol: 'USDT',
+    decimals: 6
+  }
+  const asset = {
+    chain: 'near',
+    address: 'usdt.tether-token.near',
+    symbol: 'USDT',
+    decimals: 6
+  }
+  const request = {
+    fromChain: 'near',
+    toChain: 'near',
+    tokenIn: asset,
+    tokenOut: asset,
+    amountIn: '1000000',
+    slippageBps: 50,
+    sender: '11'.repeat(32),
+    recipient: publicAccount,
+    confidentiality: 'basic'
+  }
+  const config = {
+    oneClickApiUrl: 'https://example.test/1click',
+    oneClickDirectApiUrl: 'https://example.test/1click',
+    rheaSwapApiUrl: 'https://example.test'
+  }
+  const bodies = []
+  const originalFetch = globalThis.fetch
+  globalThis.fetch = async (url, init) => {
+    expect(String(url)).toBe(`${config.oneClickApiUrl}/quote`)
+    const body = JSON.parse(init.body)
+    bodies.push(body)
+    expect(body).toMatchObject({
+      referral: 'noir_swap',
+      originAsset: usdt.assetId,
+      destinationAsset: usdt.assetId,
+      amount: request.amountIn,
+      refundTo: publicAccount,
+      refundType: 'CONFIDENTIAL_INTENTS',
+      recipient: publicAccount,
+      recipientType: 'DESTINATION_CHAIN',
+      confidentiality: 'basic',
+      depositMode: 'SIMPLE'
+    })
+    expect(body.appFees).toBeUndefined()
+    if (body.dry) {
+      expect(body.user).toBeUndefined()
+      expect(body.userChainFamily).toBeUndefined()
+    } else {
+      expect(body).toMatchObject({ user: shieldAddress, userChainFamily: 'evm' })
+    }
+    return Response.json({
+      correlationId: 'near-private-withdraw-quote',
+      quoteRequest: { ...body },
+      quote: {
+        amountIn: body.amount,
+        amountOut: body.amount,
+        minAmountOut: body.amount,
+        deadline: body.deadline,
+        depositAddress: body.dry ? undefined : depositAddress
+      }
+    })
+  }
+  try {
+    const adapter = new PublicConfidentialTransfer(
+      new ConfidentialFundingApi(config, '', ''),
+      async () => {
+        throw new Error('Order status is not read while quoting a NEAR confidential withdraw')
+      },
+      async () => [usdt],
+      undefined,
+      async () => shieldAddress
+    )
+    const client = new RheaSwapCatalogClient({
+      baseUrl: config.rheaSwapApiUrl,
+      publicConfidentialTransfer: adapter
+    })
+    const service = new RheaSwapService(client, new MemoryRheaSwapQuoteSessionStore())
+    const quote = await service.quote(request, undefined, {
+      walletId: 'wallet',
+      accountId: 'account',
+      purpose: 'private-transfer'
+    })
+    await service.prepare(quote.quoteHandle)
+    const prepared = await service.readPreparedBuild(quote.quoteHandle)
+    expect(bodies.filter(body => body.dry)).toHaveLength(2)
+    expect(bodies.filter(body => !body.dry)).toHaveLength(1)
+    expect(prepared.deposit?.viewer).toEqual({
+      chainFamily: 'evm',
+      walletAddress: shieldAddress,
+      signingMode: 'public'
+    })
   } finally {
     globalThis.fetch = originalFetch
   }

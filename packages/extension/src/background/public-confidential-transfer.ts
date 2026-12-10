@@ -353,13 +353,20 @@ export class PublicConfidentialTransfer {
         throw new Error('Shield refund account is unavailable')
       }
       signal?.throwIfAborted()
+      const signerId = refundAddress.toLowerCase()
+      const route = {
+        ...binding,
+        signerId,
+        refundType: 'CONFIDENTIAL_INTENTS' as const,
+        settlement: 'private-withdrawal' as const
+      }
+      // A NEAR-chain asset skips the implicit EVM owner, so the live quote must name the Shield account.
+      if (ownership.dry) return this.api.quote({ ...route, dry: true }, signal)
       return this.api.quote(
         {
-          ...binding,
-          signerId: refundAddress.toLowerCase(),
-          dry: ownership.dry,
-          refundType: 'CONFIDENTIAL_INTENTS',
-          settlement: 'private-withdrawal'
+          ...route,
+          dry: false,
+          viewer: { chainFamily: 'evm', walletAddress: signerId, signingMode: 'public' }
         },
         signal
       )
