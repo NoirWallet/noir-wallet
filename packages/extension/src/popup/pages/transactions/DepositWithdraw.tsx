@@ -572,7 +572,6 @@ function DepositWithdrawForm({
       mounted.current = false
     }
   }, [])
-  const [retry, setRetry] = useState(0)
   const [assetPickerOpen, setAssetPickerOpen] = useState(startsWithPicker)
   const [networkPickerOpen, setNetworkPickerOpen] = useState(false)
   const [destinationAssetId, setDestinationAssetId] = useState<string | null>(
@@ -1319,8 +1318,7 @@ function DepositWithdrawForm({
           privateAddress
         })
       : null
-  const supportedPair =
-    (from === 'public' && to === 'private') || (from === 'private' && to === 'public')
+  const supportedPair = isClusterTransferRoute(from, to)
   const shieldPair =
     !externalReceive &&
     isShieldTransferRoute(from, to) &&
@@ -1344,9 +1342,7 @@ function DepositWithdrawForm({
     : null
   const crossChainPrivateTransfer = supportedPair && destinationAssetId !== null
   const clusterPair =
-    isClusterTransferRoute(from, to) &&
-    selected?.chain.chain.family === 'evm' &&
-    !crossChainPrivateTransfer
+    supportedPair && selected?.chain.chain.family === 'evm' && !crossChainPrivateTransfer
   const clusterSelected = method === 'cluster' && clusterPair
   const fundingRoute = Boolean(shieldPair || clusterSelected)
   const fundingReady =
@@ -1503,7 +1499,7 @@ function DepositWithdrawForm({
           : null))
       : sourceRaw
   const routeKey = `${scopeKey}:${selected?.asset.asset.id ?? ''}:${from}:${to}:${destination?.asset.asset.id ?? destinationAssetId ?? ''}`
-  const routeState =
+  const methodAvailable = Boolean(
     selected?.chain.chain.family === 'evm' &&
     eligible &&
     supportedPair &&
@@ -1513,9 +1509,7 @@ function DepositWithdrawForm({
         mainAddress &&
         targetAddress)) &&
     toWalletEvmQuoteToken(selected.asset)
-      ? 'supported'
-      : 'unsupported'
-  const methodAvailable = supportedPair && routeState === 'supported'
+  )
 
   const maximumBalanceRaw = fundingRoute ? shieldSourceRaw : source?.availableRaw
   const currentPriceUsd = selected
@@ -1635,14 +1629,6 @@ function DepositWithdrawForm({
         })
       : null
   const amountError = fundingRoute ? shieldAmountState?.error : amountState?.error
-  const confidentialRouteError =
-    supportedPair &&
-    selected &&
-    currentAmount.trim() &&
-    routeState === 'unsupported' &&
-    !clusterAvailable
-      ? 'Confidential transfers are unavailable for this asset.'
-      : null
   const estimateAmountRaw = useMemo(() => {
     if (!selected || currentAmount.length === 0 || currentAmount === '.') return null
     try {
@@ -1653,11 +1639,10 @@ function DepositWithdrawForm({
     }
   }, [selected, currentAmount])
   const directRecipient = crossChainPrivateTransfer ? targetAddress : source?.recipient
-  const methodEstimateKey = `${routeKey}:${estimateAmountRaw ?? ''}:${source?.sender}:${directRecipient}:${source?.executionMode}:${slippageBps}:${retry}`
+  const methodEstimateKey = `${routeKey}:${estimateAmountRaw ?? ''}:${source?.sender}:${directRecipient}:${source?.executionMode}:${slippageBps}`
   const canEstimateMethods = Boolean(
     draftScope === scopeKey &&
     (clusterPair || crossChainPrivateTransfer) &&
-    selected &&
     eligible &&
     source &&
     estimateAmountRaw &&
@@ -1695,7 +1680,7 @@ function DepositWithdrawForm({
       return clusterTransferEstimate(estimateAmountRaw!, preview)
     }
   })
-  const clusterQuoted = Boolean(canEstimateMethods && managedAsset && clusterEstimate.value)
+  const clusterQuoted = clusterEstimate.value !== null
   const clusterNetworkFee = useBalanceTransferEstimate({
     enabled: clusterQuoted && Boolean(estimateAmountRaw) && !preparingShield,
     requestKey: `${clusterEstimateKey}:${JSON.stringify(evmMoveFee)}`,
@@ -1709,12 +1694,11 @@ function DepositWithdrawForm({
     clusterEstimate.value && clusterNetworkFee
       ? { ...clusterEstimate.value, sourceNetworkFee: clusterNetworkFee }
       : clusterEstimate.value
-  const directQuoted = Boolean(canEstimateMethods && methodAvailable && directEstimate.value)
+  const directQuoted = directEstimate.value !== null
   const selectedEstimate = clusterSelected ? clusterEstimate : directEstimate
   const maxLoading = maxSelected && selectedEstimate.loading
   const clusterUnavailable = !clusterAvailable || clusterEstimate.error
   const directUnavailable =
-    directEstimate.errorMessage === 'Move route unavailable' ||
     getSwapQuoteFailureMessage(directEstimate.errorMessage) === NO_SWAP_ROUTE_NOTICE
   const quoteMinimumError = useMemo(() => {
     if (!selected) return null
@@ -1735,30 +1719,26 @@ function DepositWithdrawForm({
           formatSymbol(selected.asset.metadata.symbol)
         )
       : null
-  const showGenericEstimateError =
-    (clusterPair || crossChainPrivateTransfer) &&
-    selectedEstimate.error &&
-    !quoteMinimumError &&
-    !clusterEstimate.loading &&
-    !directEstimate.loading
+  const transferUnavailable =
+    supportedPair &&
+    estimateAmountRaw !== null &&
+    ((!methodAvailable && !clusterAvailable) ||
+      (selectedEstimate.error && !clusterEstimate.loading && !directEstimate.loading))
   const transferError =
     amountError ??
     quoteMinimumError ??
-    confidentialRouteError ??
     ((fundingRoute ? shieldAmountState?.amountRaw : amountState?.amountRaw)
       ? tokenFeeBalanceError
+      : null) ??
+    (transferUnavailable
+      ? direction === 'main-to-private'
+        ? 'Deposit unavailable for this token. Try again later or select another token.'
+        : 'Withdrawal unavailable for this token. Try again later or swap to another token.'
       : null)
   useEffect(() => {
-    if (
-      !clusterPair ||
-      !clusterAvailable ||
-      clusterUnavailable ||
-      userPickedMethod.current ||
-      method === 'cluster'
-    )
-      return
+    if (clusterUnavailable || userPickedMethod.current || method === 'cluster') return
     setMethod('cluster')
-  }, [clusterPair, clusterAvailable, clusterUnavailable, method])
+  }, [clusterUnavailable, method])
   useEffect(() => {
     if (method === 'cluster' && clusterUnavailable && methodAvailable) {
       userPickedMethod.current = clusterEstimate.error
@@ -1830,12 +1810,9 @@ function DepositWithdrawForm({
   }, [shieldReviewKey, preparedShield])
   const canReview = Boolean(
     draftScope === scopeKey &&
-    selected &&
-    eligible &&
-    supportedPair &&
-    routeState === 'supported' &&
-    (!clusterPair || (method === 'directly' && directQuoted)) &&
-    (!crossChainPrivateTransfer || directQuoted) &&
+    methodAvailable &&
+    (!clusterPair || method === 'directly') &&
+    (!(clusterPair || crossChainPrivateTransfer) || directQuoted) &&
     !tokenFeeBalanceError &&
     (direction === 'main-to-private' ? publicRaw !== null : privateRaw !== null) &&
     amountState?.amountRaw
@@ -2009,10 +1986,8 @@ function DepositWithdrawForm({
       !fundingReady ||
       !shieldAvailable ||
       BigInt(shieldAvailable.amountRaw) === 0n
-    : !eligible ||
-      !supportedPair ||
+    : !methodAvailable ||
       (direction === 'main-to-private' ? publicRaw === null : privateRaw === null) ||
-      routeState !== 'supported' ||
       !available ||
       BigInt(available.amountRaw) === 0n
   const handleMax = () => {
@@ -3035,12 +3010,6 @@ function DepositWithdrawForm({
               <TransactionNotice className="mt-2" message={transferError} tone="warning" />
             ) : shieldError && !activeShieldReview && shieldConnection !== 'required' ? (
               <TransactionNotice className="mt-2" message={shieldError} />
-            ) : showGenericEstimateError ? (
-              <TransactionNotice
-                className="mt-2"
-                message="Transfer estimate unavailable."
-                onRetry={() => setRetry(value => value + 1)}
-              />
             ) : null}
           </div>
           <div className="page-footer">
