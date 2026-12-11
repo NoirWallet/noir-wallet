@@ -4,31 +4,53 @@
   "main": "src/index.ts",
   "compatibility_date": "2026-09-07",
   "compatibility_flags": ["nodejs_compat"],
-  "secrets": { "required": ["SMTP_USER", "SMTP_APP_PASSWORD", "SIGNUP_MAIL_CONFIG"] },
+  "secrets": {
+    "required": ["SMTP_USER", "SMTP_APP_PASSWORD", "SIGNUP_MAIL_CONFIG", "FEEDBACK_EXPORT_TOKEN"]
+  },
   "workers_dev": false,
   "cache": {
     "enabled": true
   },
   "routes": [
     { "pattern": "www.zknoir.com/api/frost-signups*", "zone_name": "zknoir.com" },
-    { "pattern": "zknoir.com/api/frost-signups*", "zone_name": "zknoir.com" }
+    { "pattern": "zknoir.com/api/frost-signups*", "zone_name": "zknoir.com" },
+    { "pattern": "www.zknoir.com/api/feedback*", "zone_name": "zknoir.com" },
+    { "pattern": "zknoir.com/api/feedback*", "zone_name": "zknoir.com" }
   ],
   "vars": {
-    "ALLOWED_ORIGINS": "https://www.zknoir.com,https://zknoir.com"
+    "ALLOWED_ORIGINS": "https://www.zknoir.com,https://zknoir.com",
+    "FEEDBACK_FIRST_ROUND_START": "2026-12-09T00:00:00Z",
+    "FEEDBACK_ROUND_DAYS": "14",
+    "FEEDBACK_ROUND_COUNT": "2",
+    "FEEDBACK_PREVIEW_SUFFIX": ".noir-wallet.pages.dev",
+    "TURNSTILE_SITE_KEY": ""
   },
   "durable_objects": {
-    "bindings": [{ "name": "FROST_VOTES", "class_name": "FrostVotes" }]
+    "bindings": [
+      { "name": "FROST_VOTES", "class_name": "FrostVotes" },
+      { "name": "FEEDBACK_LETTERS", "class_name": "FeedbackLetters" }
+    ]
   },
-  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["FrostVotes"] }],
+  "migrations": [
+    { "tag": "v1", "new_sqlite_classes": ["FrostVotes"] },
+    { "tag": "v2", "new_sqlite_classes": ["FeedbackLetters"] }
+  ],
   "env": {
     "local": {
       "vars": {
         "ALLOWED_ORIGINS": "http://localhost:5001,http://127.0.0.1:5001",
-        "MAIL_MODE": "disabled"
+        "MAIL_MODE": "disabled",
+        "FEEDBACK_FIRST_ROUND_START": "2026-12-09T00:00:00Z",
+        "FEEDBACK_ROUND_DAYS": "14",
+        "FEEDBACK_ROUND_COUNT": "2",
+        "TURNSTILE_SITE_KEY": ""
       },
       "secrets": { "required": [] },
       "durable_objects": {
-        "bindings": [{ "name": "FROST_VOTES", "class_name": "FrostVotes" }]
+        "bindings": [
+          { "name": "FROST_VOTES", "class_name": "FrostVotes" },
+          { "name": "FEEDBACK_LETTERS", "class_name": "FeedbackLetters" }
+        ]
       }
     }
   }
