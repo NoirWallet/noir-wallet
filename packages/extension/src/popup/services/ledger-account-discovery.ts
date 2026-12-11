@@ -4,6 +4,7 @@ import {
   type LedgerPublicAccount
 } from '@/core/wallet/hardware-wallet-data'
 import type { LedgerDerivationMode } from '@/core/wallet/ledger-derivation-path'
+import type { LedgerPathFixed } from '@/core/wallet/ledger-path-template'
 import { exportLedgerEvmAccounts } from '@/lib/ledger/evm'
 import { exportLedgerBitcoinAccounts } from '@/lib/ledger/bitcoin'
 import { exportLedgerSolanaAccounts } from '@/lib/ledger/solana'
@@ -12,7 +13,7 @@ import type { LedgerSessionOptions } from '@/lib/ledger/device'
 import type { Network } from '@/types'
 import {
   ledgerCandidatePaths,
-  ledgerCandidateIsRegistered,
+  ledgerPickerRowRegistered,
   type LedgerAccountCandidate,
   type LedgerSelectableFamily
 } from './ledger-account-discovery-model'
@@ -30,9 +31,16 @@ export async function loadLedgerAccountCandidates(
     readonly network: Network
     readonly logicalAccountIndex: number
     readonly existing?: LedgerHardwareCredential
+    readonly fixed?: LedgerPathFixed
   }
 ): Promise<readonly LedgerAccountCandidate[]> {
-  const paths = ledgerCandidatePaths(input.family, input.mode, input.start, input.network)
+  const paths = ledgerCandidatePaths(
+    input.family,
+    input.mode,
+    input.start,
+    input.network,
+    input.fixed
+  )
   const results =
     input.family === 'evm'
       ? await exportLedgerEvmAccounts(paths, input)
@@ -74,7 +82,7 @@ export async function loadLedgerAccountCandidates(
     return {
       account,
       deviceIndex: input.start + offset,
-      registered: ledgerCandidateIsRegistered(account, input.existing)
+      registered: ledgerPickerRowRegistered(account, input.existing)
     }
   })
 }

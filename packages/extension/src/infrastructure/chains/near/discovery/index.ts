@@ -337,7 +337,7 @@ function writeFastNearCache(key: string, value: FastNearLookup): void {
   fastNearCache.set(key, Object.freeze({ expiresAt: Date.now() + FASTNEAR_LOOKUP_TTL_MS, value }))
 }
 
-async function lookupFastNearAccounts(input: {
+export async function lookupFastNearAccounts(input: {
   readonly network: Network
   readonly publicKey: string
   readonly fetchImpl?: typeof fetch
