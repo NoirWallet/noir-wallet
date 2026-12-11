@@ -98,6 +98,10 @@ it('keeps selected device paths in public credentials across supported presets',
   const solanaKey = encodeSolanaBase58(edKey)
   const nearAddress = Buffer.from(edKey).toString('hex')
   const nearKey = nearPublicKeyFromImplicitAccountId(nearAddress)
+  const secondNearAddress = Buffer.from(ed25519.getPublicKey(new Uint8Array(32).fill(9))).toString(
+    'hex'
+  )
+  const secondNearKey = nearPublicKeyFromImplicitAccountId(secondNearAddress)
   const accounts = [
     { ...evm, accountIndex: 0, derivationPath: "m/44'/60'/0'/0/0" },
     { ...evm, accountIndex: 1, derivationPath: "m/44'/60'/1'/0/0" },
@@ -127,8 +131,8 @@ it('keeps selected device paths in public credentials across supported presets',
       family: 'near',
       accountIndex: 1,
       derivationPath: "m/44'/397'/1'/0'/1'",
-      publicKey: nearKey,
-      address: nearAddress
+      publicKey: secondNearKey,
+      address: secondNearAddress
     }
   ]
   const credential = createLedgerMultichainHardwareCredential({ ...device, accounts })
@@ -233,6 +237,90 @@ it('retains old disabled Ledger accounts while extending EVM and Zcash only', ()
         enabled
       ),
     /not enabled/
+  )
+})
+
+it('keeps implicit NEAR accounts and separates named accounts on one path', () => {
+  const edKey = ed25519.getPublicKey(new Uint8Array(32).fill(8))
+  const nearAddress = Buffer.from(edKey).toString('hex')
+  const nearKey = nearPublicKeyFromImplicitAccountId(nearAddress)
+  const implicit = {
+    family: 'near',
+    accountIndex: 0,
+    derivationPath: "m/44'/397'/1'/0'/1'",
+    publicKey: nearKey,
+    address: nearAddress
+  }
+  const parsed = createLedgerMultichainHardwareCredential({ ...device, accounts: [implicit] })
+  assert.equal(parsed.schemaVersion, 3)
+  assert.equal(parsed.accountExport.accounts[0].derivationPath, "m/44'/397'/1'/0'/1'")
+  assert.equal('nearAccountId' in parsed.accountExport.accounts[0], false)
+  assert.deepEqual(parseStoredHardwareCredential(parsed), parsed)
+
+  const dropped = createLedgerMultichainHardwareCredential({
+    ...device,
+    accounts: [{ ...implicit, nearAccountId: nearAddress }]
+  })
+  assert.equal('nearAccountId' in dropped.accountExport.accounts[0], false)
+
+  const named = createLedgerMultichainHardwareCredential({
+    ...device,
+    accounts: [
+      { ...implicit, nearAccountId: 'alice.near' },
+      {
+        ...implicit,
+        accountIndex: 1,
+        nearAccountId: 'bob.near'
+      }
+    ]
+  })
+  assert.deepEqual(
+    named.accountExport.accounts.map(account =>
+      account.family === 'near' ? account.nearAccountId : undefined
+    ),
+    ['alice.near', 'bob.near']
+  )
+
+  assert.throws(
+    () =>
+      createLedgerMultichainHardwareCredential({
+        ...device,
+        accounts: [
+          { ...implicit, nearAccountId: 'alice.near' },
+          {
+            ...implicit,
+            accountIndex: 1,
+            derivationPath: "m/44'/397'/0'/0'/2'",
+            nearAccountId: 'alice.near'
+          }
+        ]
+      }),
+    /already registered/
+  )
+  assert.throws(
+    () =>
+      createLedgerMultichainHardwareCredential({
+        ...device,
+        accounts: [evm, { ...evm, accountIndex: 1 }]
+      }),
+    /already registered/
+  )
+  assert.throws(
+    () =>
+      createLedgerMultichainHardwareCredential({
+        ...device,
+        accounts: [
+          {
+            family: 'solana',
+            accountIndex: 0,
+            derivationPath: "m/44'/501'",
+            publicKey: encodeSolanaBase58(edKey),
+            address: encodeSolanaBase58(edKey),
+            nearAccountId: 'alice.near'
+          }
+        ]
+      }),
+    /fields/
   )
 })
 

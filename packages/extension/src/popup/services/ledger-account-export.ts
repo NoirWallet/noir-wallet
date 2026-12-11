@@ -14,6 +14,10 @@ import { exportLedgerEvmAccount } from '@/lib/ledger/evm'
 import { exportLedgerBitcoinAccount } from '@/lib/ledger/bitcoin'
 import { exportLedgerSolanaAccount } from '@/lib/ledger/solana'
 import { exportLedgerNearAccount } from '@/lib/ledger/near'
+import {
+  ledgerNearAccountFanOut,
+  ledgerNearFanOutSelection
+} from '@/core/wallet/ledger-near-account-fanout'
 import type { Network } from '@/types'
 import { ledgerAppName } from './ledger-device-status'
 
@@ -59,6 +63,7 @@ export async function exportLedgerWalletAccounts(input: {
   readonly device?: LedgerSessionOptions['device']
   readonly derivationPaths?: Partial<Record<LedgerChainFamily, string>>
   readonly expectedAccounts?: readonly LedgerPublicAccount[]
+  readonly nearAccountIds?: readonly string[]
   readonly existing?: LedgerHardwareCredential
   readonly signal: AbortSignal
   readonly onStep: (app: string, interaction?: string) => void
@@ -196,7 +201,20 @@ export async function exportLedgerWalletAccounts(input: {
     if (expected && ledgerAccountIdentity(normalized) !== ledgerAccountIdentity(expected)) {
       throw new Error('Ledger account changed. Select the account again.')
     }
-    additions.push(normalized)
+    if (normalized.family === 'near' && input.nearAccountIds !== undefined) {
+      const selected = ledgerNearFanOutSelection(input.nearAccountIds)
+      if (!selected) throw new Error('Select a NEAR account')
+      additions.push(
+        ...ledgerNearAccountFanOut({
+          confirmed: normalized,
+          logicalAccountIndex: input.accountIndex,
+          occupiedIndexes: existing.map(account => account.accountIndex),
+          selectedAccountIds: selected
+        })
+      )
+    } else {
+      additions.push(normalized)
+    }
   }
   if (!metadata || (!additions.length && !existing.length))
     throw new Error('Select at least one Ledger chain account')

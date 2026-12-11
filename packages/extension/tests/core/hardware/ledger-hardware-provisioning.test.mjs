@@ -383,3 +383,79 @@ it('rotates an independently encrypted retained Ledger Zcash credential', async 
     expanded.accountExport.accounts
   )
 })
+
+function nearChain(snapshot, accountId) {
+  return snapshot.chainAccounts.find(item => item.identity.value === accountId)
+}
+
+it('names a new NEAR-only account with its chain identity and keeps other names', async () => {
+  const storageRepository = new MemoryStorage()
+  const coordinator = new LedgerHardwareProvisioningCoordinator({
+    credentialRepository: new InMemoryCredentialRepository(),
+    storageRepository,
+    now: () => 1_700_000_000_000
+  })
+  const named = { ...nearAccount, nearAccountId: 'alice.near' }
+  const created = await coordinator.provision(input(credential([named])))
+  const namedSnapshot = await storageRepository.getSnapshot(created.generationId)
+  assert.equal(namedSnapshot.accounts[0].displayName, 'alice.near')
+  assert.equal(nearChain(namedSnapshot, 'alice.near').identity.value, 'alice.near')
+  assert.equal(
+    namedSnapshot.addresses.find(item => item.value === 'alice.near').value,
+    'alice.near'
+  )
+  assert.equal(nearChain(namedSnapshot, 'alice.near').derivation.path, named.derivationPath)
+
+  const mixedStorage = new MemoryStorage()
+  const mixedCoordinator = new LedgerHardwareProvisioningCoordinator({
+    credentialRepository: new InMemoryCredentialRepository(),
+    storageRepository: mixedStorage,
+    now: () => 1_700_000_000_000
+  })
+  const mixed = await mixedCoordinator.provision(
+    input(credential([solanaAccount, { ...nearAccount, nearAccountId: 'alice.near' }]))
+  )
+  const mixedSnapshot = await mixedStorage.getSnapshot(mixed.generationId)
+  assert.equal(mixedSnapshot.accounts[0].displayName, 'Account 1')
+  assert.equal(nearChain(mixedSnapshot, 'alice.near').identity.value, 'alice.near')
+  assert.equal(
+    mixedSnapshot.chainAccounts.find(item => item.identity.value === solanaKey).identity.value,
+    solanaKey
+  )
+
+  const extendStorage = new MemoryStorage()
+  const extendCoordinator = new LedgerHardwareProvisioningCoordinator({
+    credentialRepository: new InMemoryCredentialRepository(),
+    storageRepository: extendStorage,
+    now: () => 1_700_000_000_000
+  })
+  const existing = await extendCoordinator.provision(input(credential([solanaAccount])))
+  assert.equal(
+    (await extendStorage.getSnapshot(existing.generationId)).accounts[0].displayName,
+    'Account 1'
+  )
+  const added = await extendCoordinator.provision({
+    ...input(credential([solanaAccount, { ...nearAccount, nearAccountId: 'bob.near' }])),
+    existingKeyDomainId: existing.keyDomainId,
+    anchorProof: solanaAccount
+  })
+  const addedSnapshot = await extendStorage.getSnapshot(added.generationId)
+  assert.equal(addedSnapshot.accounts[0].displayName, 'Account 1')
+  assert.equal(nearChain(addedSnapshot, 'bob.near').identity.value, 'bob.near')
+  assert.equal(nearChain(addedSnapshot, 'bob.near').derivation.path, nearAccount.derivationPath)
+
+  const implicitStorage = new MemoryStorage()
+  const implicit = await new LedgerHardwareProvisioningCoordinator({
+    credentialRepository: new InMemoryCredentialRepository(),
+    storageRepository: implicitStorage,
+    now: () => 1_700_000_000_000
+  }).provision(input(credential([nearAccount])))
+  const implicitSnapshot = await implicitStorage.getSnapshot(implicit.generationId)
+  assert.equal(nearChain(implicitSnapshot, nearAccount.address).identity.value, nearAccount.address)
+  assert.equal(
+    implicitSnapshot.addresses.find(
+      item => item.chainAccountId === nearChain(implicitSnapshot, nearAccount.address).id
+    ).value,
+    nearAccount.address
+  )
+})
