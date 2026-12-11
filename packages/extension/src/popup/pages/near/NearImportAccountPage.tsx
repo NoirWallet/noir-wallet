@@ -463,8 +463,12 @@ export function NearImportAccountPage({ deferred = false }: { readonly deferred?
           const selected = selection !== null && sameSelection(row.selection, selection)
           const title = row.labelKey !== null ? t(row.labelKey) : (row.accountId ?? '')
           const address = row.selection.type === 'implicit' ? row.accountId : null
+          const hintInside = row.hintKey !== null
           return (
-            <div key={selectionKey(row.selection)}>
+            <div
+              key={selectionKey(row.selection)}
+              className={cn(hintInside && 'rounded-lg border border-white/10 bg-card px-4 py-3')}
+            >
               <button
                 type="button"
                 role="radio"
@@ -474,12 +478,17 @@ export function NearImportAccountPage({ deferred = false }: { readonly deferred?
                   if (!row.disabled) setSelection(row.selection)
                 }}
                 className={cn(
-                  'flex min-h-12 w-full items-center gap-3 rounded-lg border px-4 py-3 text-left transition-colors',
+                  'flex min-h-12 w-full items-center gap-3 text-left transition-colors',
                   'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50',
                   'disabled:cursor-not-allowed disabled:opacity-50',
-                  selected
-                    ? 'border-primary bg-primary/10 text-foreground'
-                    : 'border-white/10 bg-card text-muted hover:bg-accent'
+                  hintInside
+                    ? 'bg-transparent p-0 text-muted'
+                    : cn(
+                        'rounded-lg border px-4 py-3',
+                        selected
+                          ? 'border-primary bg-primary/10 text-foreground'
+                          : 'border-white/10 bg-card text-muted hover:bg-accent'
+                      )
                 )}
               >
                 <span
@@ -511,7 +520,7 @@ export function NearImportAccountPage({ deferred = false }: { readonly deferred?
                   )}
                 </span>
               </button>
-              {row.hintKey && <p className="mt-1 text-xs text-danger">{t(row.hintKey)}</p>}
+              {row.hintKey && <p className="mt-2 text-xs text-danger">{t(row.hintKey)}</p>}
               {row.balance?.status === 'error' && (
                 <InlineError
                   className="mt-1"
