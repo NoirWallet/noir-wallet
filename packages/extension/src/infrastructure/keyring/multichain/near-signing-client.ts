@@ -29,6 +29,11 @@ import {
 import { assertNearMlDsaFullAccessKey } from '@/core/keyring/domain/signing-summary-validation-near'
 import { readActiveStorageV2Snapshot } from '@/core/keyring/application/active-storage-v2-snapshot'
 import { IndexedDbStorageV2Repository } from '@/infrastructure/persistence/repositories'
+import {
+  indexedDbNearAttachedKeySlotStore,
+  nearAttachedKeySlotId,
+  type NearAttachedKeySlotRecord
+} from '@/infrastructure/keyring/near-attached-keys'
 import { parseChainId } from '@/core/chains/registry'
 import type { LedgerConfidentialSigningPurpose } from '@/core/keyring/protocol/ledger-signing'
 import { ed25519 } from '@noble/curves/ed25519'
@@ -51,7 +56,6 @@ import type {
   NearAttachedKeySigningMaterial,
   NearSigningPreparePayload
 } from './signing-adapter-near'
-import type { NearAttachedKeySlotRecord } from '@/infrastructure/keyring/near-attached-keys'
 import {
   assertExactKeys,
   parseRawNearPeaAccount,
@@ -94,6 +98,7 @@ export interface NearSigningCredentialBindingProvider {
   readonly getCredentialBinding: (
     keyDomainId: string
   ) => Promise<Extract<KeyringCommandBinding, { readonly kind: 'credential' }>>
+  readonly getProvisioningPassword?: () => Promise<string>
 }
 
 export interface NearMlDsaAccessKeySnapshot {
@@ -432,7 +437,13 @@ export class NearMultichainSigningClient {
       }
     }
     const binding = await this.options.credentials.getCredentialBinding(keyDomainId)
-    const signingPayload = await this.dispatchNearSigner(keyDomainId, payload, located, signal)
+    const signingPayload = await this.dispatchNearSigner(
+      keyDomainId,
+      payload,
+      located,
+      binding.credentialGenerationId,
+      signal
+    )
     return this.commandClient.execute(
       {
         operation: 'signing.prepare',
@@ -469,6 +480,7 @@ export class NearMultichainSigningClient {
     keyDomainId: KeyDomainId,
     payload: NearSigningPreparePayload,
     located: NearStoredSigner | null,
+    credentialGenerationId: string,
     signal?: AbortSignal
   ): Promise<NearSigningPreparePayload> {
     if (payload.kind !== 'near-transaction' && payload.kind !== 'near-nep413-message') {
@@ -498,7 +510,7 @@ export class NearMultichainSigningClient {
       located.walletKind
     )
     const attachedKey = attached
-      ? await this.readAttachedSigningMaterial(keyDomainId, located)
+      ? await this.readAttachedSigningMaterial(keyDomainId, located, credentialGenerationId)
       : undefined
     if (payload.kind === 'near-transaction') {
       const transaction =
@@ -540,7 +552,8 @@ export class NearMultichainSigningClient {
 
   private async readAttachedSigningMaterial(
     keyDomainId: KeyDomainId,
-    located: NearStoredSigner
+    located: NearStoredSigner,
+    credentialGenerationId: string
   ): Promise<NearAttachedKeySigningMaterial> {
     const signer = located.resolved.signer
     if (signer.kind !== 'attached-key' || located.accountId === undefined) {
@@ -551,9 +564,7 @@ export class NearMultichainSigningClient {
       keyDomainId,
       accountId: located.accountId,
       attachmentId: signer.attachmentId,
-      ...(located.credentialGenerationId === undefined
-        ? {}
-        : { credentialGenerationId: located.credentialGenerationId }),
+      credentialGenerationId: located.credentialGenerationId ?? credentialGenerationId,
       ...(located.credentialRef === undefined ? {} : { credentialRef: located.credentialRef })
     })
     if (
@@ -565,7 +576,8 @@ export class NearMultichainSigningClient {
     ) {
       throw new Error('NEAR attached key is missing')
     }
-    const readUnlockPassword = this.options.readUnlockPassword ?? defaultNearAttachedKeyPassword
+    const readUnlockPassword =
+      this.options.readUnlockPassword ?? (() => this.provisioningPassword())
     return Object.freeze({
       password: await readUnlockPassword(),
       authenticatedVault: record.authenticatedVault,
@@ -573,6 +585,14 @@ export class NearMultichainSigningClient {
       accountId: record.accountId,
       attachmentId: record.attachmentId
     })
+  }
+
+  private provisioningPassword(): Promise<string> {
+    const credentials = this.options.credentials
+    if (credentials.getProvisioningPassword === undefined) {
+      throw new Error('NEAR attached key password is unavailable')
+    }
+    return credentials.getProvisioningPassword()
   }
 
   async confirm(
@@ -826,37 +846,15 @@ async function locateStoredNearSigner(input: {
 async function defaultLoadNearAttachedKey(
   input: NearAttachedKeySlotRequest
 ): Promise<NearAttachedKeySlotRecord | null> {
-  const generationId =
-    input.credentialGenerationId ?? (await activeCredentialGenerationId(input.credentialRef))
-  if (generationId === null) return null
-  const slots = await import('@/infrastructure/keyring/near-attached-keys')
-  return slots.indexedDbNearAttachedKeySlotStore.get(
-    slots.nearAttachedKeySlotId({
+  if (input.credentialGenerationId === undefined) return null
+  return indexedDbNearAttachedKeySlotStore.get(
+    nearAttachedKeySlotId({
       keyDomainId: input.keyDomainId,
       accountId: input.accountId,
       attachmentId: input.attachmentId,
-      credentialGenerationId: generationId
+      credentialGenerationId: input.credentialGenerationId
     })
   )
-}
-
-async function activeCredentialGenerationId(
-  credentialRef: string | undefined
-): Promise<string | null> {
-  if (credentialRef === undefined) return null
-  const [{ IndexedDbCredentialRepository }, { parseCredentialRef }] = await Promise.all([
-    import('@/infrastructure/persistence/repositories'),
-    import('@/core/keyring/domain')
-  ])
-  const credentialSet = await new IndexedDbCredentialRepository().getCredentialSet(
-    parseCredentialRef(credentialRef)
-  )
-  return credentialSet?.manifest.credentialGenerationId ?? null
-}
-
-async function defaultNearAttachedKeyPassword(): Promise<string> {
-  const { credentialSession } = await import('@/background/credential-session')
-  return credentialSession.getProvisioningPassword()
 }
 
 function nearPayloadAccountId(

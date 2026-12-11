@@ -1,4 +1,6 @@
+import { readFileSync } from 'node:fs'
 import { test } from 'node:test'
+import { fileURLToPath } from 'node:url'
 import { expect } from '@playwright/test'
 
 import {
@@ -459,4 +461,73 @@ test('sends an attached ed25519 key at index 0 and skips the ledger', async () =
   expect(Array.from(calls[0].attachedKey.authenticatedVault)).toEqual([9, 8, 7])
   expect(Object.hasOwn(calls[0], 'scheme')).toBe(false)
   await client.destroy()
+})
+
+test('signs an attached key from the unlocked session when the stored signer has no generation', async () => {
+  const vault = new Uint8Array([4, 5, 6])
+  const calls = []
+  let loadedGeneration
+  const client = new NearMultichainSigningClient({
+    credentials: {
+      getCredentialBinding: async () => binding,
+      getProvisioningPassword: async () => 'session-password'
+    },
+    now: () => 1_000,
+    createCommandId: () => 'keyring-command:test:attached-session',
+    ledger: {
+      resolveAccount: async () => null
+    },
+    resolveSigner: async () => ({
+      resolved: {
+        scheme: 'ed25519',
+        signer: { kind: 'attached-key', attachmentId: 'attachment-b', origin: 'generated' },
+        publicKey
+      },
+      walletKind: 'software',
+      accountId: 'account:attached',
+      credentialRef: 'credential:near-wallet'
+    }),
+    loadAttachedKey: async request => {
+      loadedGeneration = request.credentialGenerationId
+      return {
+        version: 1,
+        slotId: 'slot',
+        keyDomainId: request.keyDomainId,
+        accountId: request.accountId,
+        attachmentId: request.attachmentId,
+        credentialGenerationId: request.credentialGenerationId,
+        scheme: 'ed25519',
+        origin: 'generated',
+        publicKey,
+        authenticatedVault: vault
+      }
+    },
+    forward: async (_method, forwardedPayload) => {
+      const command = parseKeyringCommand(decodeChromeRuntimeCommand(forwardedPayload.command))
+      calls.push(command.payload)
+      return createKeyringCommandSuccess(
+        command.commandId,
+        preparedValue('signing-command:near:attached-session')
+      )
+    }
+  })
+  await client.prepare(keyDomainId, payload)
+  expect(loadedGeneration).toBe(binding.credentialGenerationId)
+  expect(calls[0].attachedKey.attachmentId).toBe('attachment-b')
+  expect(calls[0].attachedKey.password).toBe('session-password')
+  expect(Array.from(calls[0].attachedKey.authenticatedVault)).toEqual([4, 5, 6])
+  await client.destroy()
+})
+
+test('the near signing client does not dynamically import inside the service worker', () => {
+  const source = readFileSync(
+    fileURLToPath(
+      new URL(
+        '../../../../src/infrastructure/keyring/multichain/near-signing-client.ts',
+        import.meta.url
+      )
+    ),
+    'utf8'
+  )
+  expect(source).not.toMatch(/\bimport\s*\(/)
 })
