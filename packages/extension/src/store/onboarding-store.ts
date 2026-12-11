@@ -340,9 +340,8 @@ export const useOnboardingStore = create<OnboardingState>((set, get) => ({
         throw new Error('Confirm your recovery phrase before creating the wallet')
       }
       if (!selectedNetworkFamilies?.length) throw new Error('Select at least one network')
-      // Named is saved first. The NEAR account page can still switch this wallet to implicit.
       await clearNearImportAccountPage()
-      await stageNearMnemonicCreateKind('named')
+      await stageNearMnemonicCreateKind(get().nearAccountKind)
       const route = await zcashWalletRuntimeClient.provisionPrimarySoftwareWallet({
         mode: 'create',
         mnemonic: seedPhrase.join(' '),
@@ -466,9 +465,8 @@ export const useOnboardingStore = create<OnboardingState>((set, get) => ({
         throw new Error('Confirm your recovery phrase before creating the wallet')
       }
       if (!selectedNetworkFamilies?.length) throw new Error('Select at least one network')
-      // Named is saved first. The NEAR account page can still switch this wallet to implicit.
       await clearNearImportAccountPage()
-      await stageNearMnemonicCreateKind('named')
+      await stageNearMnemonicCreateKind(get().nearAccountKind)
       const created = await provisionAdditionalSoftwareWallet({
         mode: 'create',
         mnemonic: seedPhrase.join(' '),

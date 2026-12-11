@@ -63,7 +63,8 @@ export function NearAccountDiscoveryList({
                 mode={mode}
                 account={account}
                 selected={
-                  !account.alreadyImported && selectedAccountIds.includes(account.accountId)
+                  !nearDiscoveryRowView(account).disabled &&
+                  selectedAccountIds.includes(account.accountId)
                 }
                 selectedAccountIds={selectedAccountIds}
                 onSelectedAccountIdsChange={onSelectedAccountIdsChange}
@@ -137,7 +138,7 @@ function DiscoveryRow({
         role={mode === 'single' ? 'radio' : 'checkbox'}
         aria-checked={selected}
         disabled={row.disabled}
-        className="flex min-h-14 w-full items-center gap-3 text-left outline-none focus-visible:ring-2 focus-visible:ring-primary/50"
+        className="flex min-h-14 w-full items-center gap-3 text-left outline-none focus-visible:ring-2 focus-visible:ring-primary/50 disabled:cursor-not-allowed disabled:opacity-50"
         onClick={() => {
           const next = nextNearDiscoverySelection(mode, selectedAccountIds, account)
           if (next !== selectedAccountIds) onSelectedAccountIdsChange(next)
@@ -159,6 +160,7 @@ function DiscoveryRow({
           </span>
         </span>
       </button>
+      {row.hintKey && <p className="mt-1 text-xs text-danger">{t(row.hintKey)}</p>}
       {row.balance.status === 'error' && (
         <InlineError
           className="mt-1"
@@ -204,7 +206,7 @@ function SelectionMark({ selected }: { readonly selected: boolean }) {
 function discoveryCardClass(selected: boolean, disabled: boolean) {
   return cn(
     'w-full rounded-xl border px-3 text-left transition-colors',
-    disabled ? 'cursor-not-allowed opacity-50' : 'hover:border-muted',
+    !disabled && 'hover:border-muted',
     selected && !disabled ? 'border-primary bg-primary/5' : 'border-border bg-card'
   )
 }

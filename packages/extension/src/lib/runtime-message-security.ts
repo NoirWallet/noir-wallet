@@ -1014,8 +1014,12 @@ const TRUSTED_RUNTIME_SCHEMAS: Readonly<Record<string, RuntimeMessageSchema>> = 
   },
   NEAR_NAMED_ACCOUNT_STATUS: { required: { walletId: isShortString, accountId: isShortString } },
   NEAR_NAMED_ACCOUNT_ABANDON: { required: { walletId: isShortString, accountId: isShortString } },
+  NEAR_NAMED_ACCOUNT_NAME_AVAILABLE: { required: { nearAccountId: isShortString } },
   NEAR_IMPORT_ACCOUNT_DISCOVER: {
     required: { walletId: isShortString, accountId: isShortString, wordCount: isMnemonicWordCount }
+  },
+  NEAR_IMPORT_ACCOUNT_DISCOVER_PHRASE: {
+    required: { mnemonic: isMnemonicPhrase, wordCount: isMnemonicWordCount }
   },
   NEAR_IMPORT_ACCOUNT_COMMIT: {
     required: {
@@ -1450,7 +1454,9 @@ const TRUSTED_RUNTIME_CONTEXTS: Readonly<Record<string, readonly OwnExtensionSen
     NEAR_NAMED_ACCOUNT_CREATE: ['extension-page'],
     NEAR_NAMED_ACCOUNT_STATUS: ['extension-page'],
     NEAR_NAMED_ACCOUNT_ABANDON: ['extension-page'],
+    NEAR_NAMED_ACCOUNT_NAME_AVAILABLE: ['extension-page'],
     NEAR_IMPORT_ACCOUNT_DISCOVER: ['extension-page'],
+    NEAR_IMPORT_ACCOUNT_DISCOVER_PHRASE: ['extension-page'],
     NEAR_IMPORT_ACCOUNT_COMMIT: ['extension-page'],
     NEAR_ACCESS_KEYS_LIST: ['extension-page'],
     NEAR_ACCESS_KEY_DRAFT_CREATE: ['extension-page'],

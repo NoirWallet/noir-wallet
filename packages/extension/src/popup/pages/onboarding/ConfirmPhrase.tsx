@@ -4,15 +4,20 @@ import { PageHeader } from '../../components/common/PageHeader'
 import { WordTag } from '../../components/seed-phrase/WordTag'
 import { useNavigate } from '../../provider/Router'
 import { useOnboardingStore } from '@/store/onboarding-store'
+import {
+  NEAR_NAMED_ACCOUNT_PATH,
+  nearMnemonicCreateOpensAccountPage
+} from '@/core/chains/near/mnemonic-create'
 import { shuffleVerificationWordOptions } from '@/core/wallet/recovery-phrase-confirmation'
 import { useOnboardingTranslation } from '@/popup/components/onboarding/useOnboardingTranslation'
+import { useWalletStore } from '@/store/wallet-store'
 
 const englishOrdinal = new Intl.PluralRules('en', { type: 'ordinal' })
 const ordinalSuffix = { one: 'st', two: 'nd', few: 'rd', other: 'th', zero: 'th', many: 'th' }
 
 export function ConfirmPhrase() {
   const { t, locale, errorText } = useOnboardingTranslation()
-  const { replace } = useNavigate()
+  const { navigate, replace } = useNavigate()
   const {
     flowMode,
     seedPhrase,
@@ -36,6 +41,18 @@ export function ConfirmPhrase() {
 
   const handleNext = async () => {
     if (!verifySeedPhrase()) return
+    const state = useOnboardingStore.getState()
+    const network = useWalletStore.getState().currentNetwork
+    if (
+      nearMnemonicCreateOpensAccountPage({
+        network: network === 'mainnet' ? 'mainnet' : 'testnet',
+        nearSelected: state.selectedNetworkFamilies?.includes('near') ?? false,
+        wordCount: state.seedPhrase.length
+      })
+    ) {
+      navigate(NEAR_NAMED_ACCOUNT_PATH)
+      return
+    }
     const destination = flowMode === 'addWallet' ? await addWallet() : await createWallet()
     if (destination) replace(destination)
   }

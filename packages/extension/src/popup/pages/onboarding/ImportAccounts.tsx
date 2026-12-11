@@ -13,8 +13,10 @@ import { InlineError } from '@/popup/components/common/InlineError'
 import { zcashWalletRuntimeClient } from '@/popup/services/zcash-wallet-runtime-client'
 import {
   nearImportContinueIntent,
-  nearImportDisplayedAddress
+  nearImportDisplayedAddress,
+  nearMnemonicImportOpensAccountPage
 } from '@/core/chains/near/mnemonic-import'
+import { NEAR_NAMED_ACCOUNT_PATH } from '@/core/chains/near/mnemonic-create'
 import { useWalletStore } from '@/store/wallet-store'
 import type { AccountNetworkFamily } from '@/core/wallet/account-network-selection'
 import type { SoftwareWalletAddressPreview } from '@/background/software-wallet-provisioning'
@@ -119,20 +121,30 @@ export function ImportAccounts() {
   const handleContinue = async () => {
     if (selected.length === 0 || !nearPreviewReady || addressesLoading) return
     setSelectedNetworkFamilies(selected)
-    if (nearChecked) {
-      const intent = nearImportContinueIntent({
-        network: network === 'mainnet' ? 'mainnet' : 'testnet',
-        namedCandidateCount: nearPreview?.nearCandidates?.length ?? 0,
-        mlDsaFullAccess: nearPreview?.nearImplicitMlDsaFullAccess === true
-      })
+    const intent = nearChecked
+      ? nearImportContinueIntent({
+          network: network === 'mainnet' ? 'mainnet' : 'testnet',
+          namedCandidateCount: nearPreview?.nearCandidates?.length ?? 0,
+          mlDsaFullAccess: nearPreview?.nearImplicitMlDsaFullAccess === true
+        })
+      : null
+    if (intent) {
       setNearAccountKind(intent.type === 'implicit' ? 'implicit' : 'named')
-      setNearImportIntent(intent)
     }
+    setNearImportIntent(intent)
+    const opensNearPage = nearMnemonicImportOpensAccountPage({
+      nearSelected: nearChecked,
+      intent
+    })
     if (selected.includes('zcash')) {
       setHistoryOpen(true)
       return
     }
     if (flowMode === 'addWallet') {
+      if (opensNearPage) {
+        navigate(NEAR_NAMED_ACCOUNT_PATH)
+        return
+      }
       const path = await addImportedWallet()
       if (path) replace(path)
       return

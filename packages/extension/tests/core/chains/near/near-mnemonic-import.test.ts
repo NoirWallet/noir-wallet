@@ -23,6 +23,7 @@ import {
 import {
   applyNearMnemonicImportPlan,
   nearImportContinueIntent,
+  nearMnemonicImportOpensAccountPage,
   nearImportDirectIntent,
   nearImportDisplayedAddress,
   nearImportInitialAccountKind,
@@ -398,6 +399,79 @@ describe('NEAR mnemonic import', () => {
     })
     assert.deepEqual(implicitHex.keys, [])
     assert.equal(implicitHex.pin, null)
+
+    const removedKey = planNearImportAccountCommit({
+      network: 'mainnet',
+      wordCount: 24,
+      selection: { type: 'implicit', mlDsaFullAccess: true },
+      implicitAccount: { exists: true, ed25519FullAccess: false }
+    })
+    assert.equal(removedKey.pin, null)
+    assert.equal(removedKey.primary, null)
+    assert.deepEqual(removedKey.keys, [])
+
+    const liveKey = planNearImportAccountCommit({
+      network: 'mainnet',
+      wordCount: 12,
+      selection: { type: 'implicit', mlDsaFullAccess: false },
+      implicitAccount: { exists: true, ed25519FullAccess: true }
+    })
+    assert.equal(liveKey.pin, 'implicit')
+    assert.equal(liveKey.primary, 'ed25519')
+
+    const missingAccount = planNearImportAccountCommit({
+      network: 'mainnet',
+      wordCount: 12,
+      selection: { type: 'implicit', mlDsaFullAccess: false },
+      implicitAccount: { exists: false, ed25519FullAccess: false }
+    })
+    assert.equal(missingAccount.pin, 'implicit')
+    assert.equal(missingAccount.primary, 'ed25519')
+  })
+
+  it('opens the account page only when NEAR is selected and the import is still pending', () => {
+    assert.equal(
+      nearMnemonicImportOpensAccountPage({
+        nearSelected: true,
+        intent: { type: 'pending' }
+      }),
+      true
+    )
+    assert.equal(
+      nearMnemonicImportOpensAccountPage({
+        nearSelected: false,
+        intent: { type: 'pending' }
+      }),
+      false
+    )
+    assert.equal(
+      nearMnemonicImportOpensAccountPage({
+        nearSelected: true,
+        intent: { type: 'implicit', mlDsaFullAccess: false }
+      }),
+      false
+    )
+    assert.equal(
+      nearMnemonicImportOpensAccountPage({
+        nearSelected: true,
+        intent: null
+      }),
+      false
+    )
+    assert.equal(
+      nearMnemonicImportOpensAccountPage({
+        nearSelected: true,
+        intent: { type: 'create-named' }
+      }),
+      false
+    )
+    assert.equal(
+      nearMnemonicImportOpensAccountPage({
+        nearSelected: true,
+        intent: { type: 'discovered', accountId: 'alice.near', mlDsaFullAccess: true }
+      }),
+      false
+    )
   })
 
   it('starts implicit creation once after a mainnet implicit save and does not wait for it', async () => {

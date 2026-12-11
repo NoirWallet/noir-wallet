@@ -15,6 +15,8 @@ import {
   type ZcashRestoreMethod
 } from '../zcash/ZcashHistoryFields'
 import { useNavigate } from '../../provider/Router'
+import { nearMnemonicImportOpensAccountPage } from '@/core/chains/near/mnemonic-import'
+import { NEAR_NAMED_ACCOUNT_PATH } from '@/core/chains/near/mnemonic-create'
 import { useOnboardingStore } from '@/store/onboarding-store'
 import { zcashWalletRuntimeClient } from '@/popup/services/zcash-wallet-runtime-client'
 import { getFullZcashRecoveryBirthdayHeight } from '@/core/wallet/birthday-height'
@@ -50,7 +52,8 @@ export function ImportZcashHistorySheet({ onClose }: { readonly onClose: () => v
     importZcashHistorySelection,
     setBirthdayHeight,
     setImportZcashHistorySelection,
-    addImportedWallet
+    addImportedWallet,
+    setNearImportIntent
   } = useOnboardingStore()
   const fullRecoveryHeight = getFullZcashRecoveryBirthdayHeight(DEFAULT_NETWORK)
   const [initialSelection] = useState(() =>
@@ -137,7 +140,19 @@ export function ImportZcashHistorySheet({ onClose }: { readonly onClose: () => v
             : { mode: 'restore', method: 'height' }
       )
 
+      const state = useOnboardingStore.getState()
+      const nearSelected = state.selectedNetworkFamilies?.includes('near') ?? false
+      if (!nearSelected) setNearImportIntent(null)
+      const opensNearPage = nearMnemonicImportOpensAccountPage({
+        nearSelected,
+        intent: nearSelected ? state.nearImportIntent : null
+      })
       if (flowMode === 'addWallet') {
+        if (opensNearPage) {
+          if (!continueAttempts.current.isCurrent(attempt)) return
+          navigate(NEAR_NAMED_ACCOUNT_PATH)
+          return
+        }
         const path = await addImportedWallet()
         if (!continueAttempts.current.isCurrent(attempt)) return
         if (path) replace(path)

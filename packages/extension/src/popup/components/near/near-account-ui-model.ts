@@ -1,4 +1,5 @@
 import { isNearNamedAccountId } from '@/core/chains/near/account-name'
+import { implicitNearImportBlocked } from '@/core/chains/near/mnemonic-import'
 import { formatSortAddress } from '@/lib/format'
 import { formatBaseUnitDecimalAmount, formatDecimalAmount } from '@/lib/number-format'
 
@@ -98,8 +99,20 @@ export interface NearDiscoveryRowView {
   readonly primaryLabelKey: 'nearImplicitAccount' | null
   readonly secondaryText: string | null
   readonly disabled: boolean
+  readonly hintKey: 'nearPrivateKeyRemoved' | null
   readonly keyLabelKeys: readonly NearKeyLabelKey[]
   readonly balance: NearDiscoveryBalanceView
+}
+
+/** A private-key account that exists without full access cannot be imported. A missing account stays selectable. */
+export function privateKeyNearAccountBlocked(input: {
+  readonly fullAccess: boolean
+  readonly balanceYocto: string | null
+  readonly alreadyImported: boolean
+}): boolean {
+  return (
+    input.alreadyImported === false && input.balanceYocto !== null && input.fullAccess === false
+  )
 }
 
 export function isNearAccountNamePrefix(prefix: string): boolean {
@@ -169,20 +182,31 @@ export function defaultNearDiscoverySelection(
     readonly accountId: string
     readonly kind: NearAccountKind
     readonly alreadyImported: boolean
+    readonly fullAccess?: boolean
+    readonly balanceYocto?: string | null
   }[]
 ): readonly string[] {
-  const named = accounts.find(account => account.kind === 'named' && !account.alreadyImported)
+  const named = accounts.find(
+    account => account.kind === 'named' && discoverySelectionOpen(account)
+  )
   if (named) return [named.accountId]
-  const implicit = accounts.find(account => account.kind === 'implicit' && !account.alreadyImported)
+  const implicit = accounts.find(
+    account => account.kind === 'implicit' && discoverySelectionOpen(account)
+  )
   return implicit ? [implicit.accountId] : []
 }
 
 export function nextNearDiscoverySelection(
   mode: NearDiscoveryMode,
   selectedAccountIds: readonly string[],
-  account: { readonly accountId: string; readonly alreadyImported: boolean }
+  account: {
+    readonly accountId: string
+    readonly alreadyImported: boolean
+    readonly fullAccess?: boolean
+    readonly balanceYocto?: string | null
+  }
 ): readonly string[] {
-  if (account.alreadyImported) return selectedAccountIds
+  if (!discoverySelectionOpen(account)) return selectedAccountIds
   if (mode === 'single') {
     return selectedAccountIds.length === 1 && selectedAccountIds[0] === account.accountId
       ? selectedAccountIds
@@ -201,19 +225,39 @@ export function nearDiscoveryAccountSubtitle(accountId: string): string {
 }
 
 export function nearDiscoveryRowView(account: NearDiscoveryAccount): NearDiscoveryRowView {
-  // fullAccess stays on the record for the parent. This row does not display it.
   const named = account.kind === 'named'
+  const keyRemoved = privateKeyNearAccountBlocked({
+    fullAccess: account.fullAccess,
+    balanceYocto: account.balanceYocto,
+    alreadyImported: account.alreadyImported
+  })
   return {
     title: account.accountId,
     primaryText: named ? account.accountId : null,
     primaryLabelKey: named ? null : 'nearImplicitAccount',
     secondaryText: named ? null : formatSortAddress(account.accountId),
-    disabled: account.alreadyImported,
+    disabled: account.alreadyImported || keyRemoved,
+    hintKey: keyRemoved ? 'nearPrivateKeyRemoved' : null,
     keyLabelKeys: SCHEME_ORDER.filter(scheme => account.keySchemes.includes(scheme)).map(
       scheme => KEY_LABEL_KEY[scheme]
     ),
     balance: discoveryBalance(account)
   }
+}
+
+function discoverySelectionOpen(account: {
+  readonly alreadyImported: boolean
+  readonly fullAccess?: boolean
+  readonly balanceYocto?: string | null
+}): boolean {
+  return (
+    !account.alreadyImported &&
+    !privateKeyNearAccountBlocked({
+      fullAccess: account.fullAccess === true,
+      balanceYocto: account.balanceYocto ?? null,
+      alreadyImported: account.alreadyImported
+    })
+  )
 }
 
 function discoveryBalance(account: NearDiscoveryAccount): NearDiscoveryBalanceView {
@@ -254,6 +298,7 @@ export interface NearImportPageInput {
   readonly implicitBalanceYocto: string | null
   readonly implicitBalanceState: NearDiscoveryBalanceState
   readonly implicitAlreadyImported: boolean
+  readonly implicitEd25519FullAccess: boolean | null
   readonly namedAccounts: readonly NearImportPageAccount[]
   readonly truncated: boolean
 }
@@ -264,6 +309,7 @@ export interface NearImportPageRowView {
   readonly accountId: string | null
   readonly balance: NearDiscoveryBalanceView | null
   readonly disabled: boolean
+  readonly hintKey: 'nearPhraseKeyRemoved' | null
 }
 
 export interface NearImportPageView {
@@ -283,7 +329,8 @@ export function nearImportPageView(input: NearImportPageInput): NearImportPageVi
       labelKey: 'nearAccountKindNamed',
       accountId: null,
       balance: null,
-      disabled: false
+      disabled: false,
+      hintKey: null
     })
   }
   for (const account of named) {
@@ -300,9 +347,16 @@ export function nearImportPageView(input: NearImportPageInput): NearImportPageVi
         alreadyImported: account.alreadyImported,
         balanceState: account.balanceState
       }),
-      disabled: account.alreadyImported
+      disabled: account.alreadyImported,
+      hintKey: null
     })
   }
+  const phraseKeyRemoved =
+    !input.implicitAlreadyImported &&
+    implicitNearImportBlocked({
+      exists: input.implicitExists,
+      ed25519FullAccess: input.implicitEd25519FullAccess === true
+    })
   rows.push({
     selection: { type: 'implicit' },
     labelKey: 'nearAccountKindImplicit',
@@ -316,7 +370,8 @@ export function nearImportPageView(input: NearImportPageInput): NearImportPageVi
       alreadyImported: input.implicitAlreadyImported,
       balanceState: input.implicitBalanceState
     }),
-    disabled: input.implicitAlreadyImported
+    disabled: input.implicitAlreadyImported || phraseKeyRemoved,
+    hintKey: phraseKeyRemoved ? 'nearPhraseKeyRemoved' : null
   })
   return {
     showCreateNamed,

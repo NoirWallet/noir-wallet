@@ -170,13 +170,13 @@ export function nearImportNeedsAccountChoice(input: {
   readonly nearSelected: boolean
   readonly candidateCount: number
 }): boolean {
-  // Import no longer opens a page before the wallet exists. Callers that still
-  // ask this question treat every selected NEAR import as needing a later choice.
+  // A selected NEAR import still chooses an account. The discovery page opens
+  // before the wallet exists when that choice is pending.
   void input.candidateCount
   return input.nearSelected
 }
 
-/** Testnet with no named account stays implicit. Every other NEAR import chooses after creation. */
+/** Testnet with no named account stays implicit. Every other NEAR import chooses on the discovery page. */
 export function nearImportContinueIntent(input: {
   readonly network: 'mainnet' | 'testnet'
   readonly namedCandidateCount: number
@@ -188,13 +188,40 @@ export function nearImportContinueIntent(input: {
   return { type: 'pending' }
 }
 
+/** The discovery page opens only for a selected import that still has to choose an account. */
+export function nearMnemonicImportOpensAccountPage(input: {
+  readonly nearSelected: boolean
+  readonly intent: NearImportIntent | null
+}): boolean {
+  return input.nearSelected === true && input.intent?.type === 'pending'
+}
+
+/** An existing implicit account whose derived ed25519 key is no longer full access cannot be imported. */
+export function implicitNearImportBlocked(input: {
+  readonly exists: boolean
+  readonly ed25519FullAccess: boolean
+}): boolean {
+  return input.exists === true && input.ed25519FullAccess === false
+}
+
 export function planNearImportAccountCommit(input: {
   readonly network: 'mainnet' | 'testnet'
   readonly wordCount: number
   readonly selection:
     | { readonly type: 'implicit'; readonly mlDsaFullAccess: boolean }
     | { readonly type: 'named'; readonly accountId: string; readonly mlDsaFullAccess: boolean }
+  readonly implicitAccount?: {
+    readonly exists: boolean
+    readonly ed25519FullAccess: boolean
+  }
 }): NearMnemonicImportPlan {
+  if (
+    input.selection.type === 'implicit' &&
+    input.implicitAccount !== undefined &&
+    implicitNearImportBlocked(input.implicitAccount)
+  ) {
+    return SKIPPED
+  }
   const choice: NearMnemonicImportChoice =
     input.selection.type === 'implicit'
       ? { kind: 'implicit', mlDsaFullAccess: input.selection.mlDsaFullAccess }

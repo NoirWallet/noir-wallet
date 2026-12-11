@@ -7,6 +7,7 @@ import {
 } from '@/core/chains/near/mnemonic-create'
 import {
   clearNearImportAccountPage,
+  implicitNearImportBlocked,
   readNearImportAccountPage
 } from '@/core/chains/near/mnemonic-import'
 import { formatSortAddress } from '@/lib/format'
@@ -33,6 +34,7 @@ import { useWalletStore } from '@/store/wallet-store'
 import {
   requestNearImportAccountCommit,
   requestNearImportAccountDiscover,
+  requestNearImportAccountDiscoverPhrase,
   type NearImportAccountPageData
 } from './near-import-account-client'
 import {
@@ -42,6 +44,7 @@ import {
   nearNamedAccountCreateMessage,
   nearNamedAccountStatusMessage,
   requestNearNamedAccount,
+  requestNearNamedAccountNameAvailable,
   type NearNamedAccountMessageScope
 } from './near-named-account-client'
 import {
@@ -55,7 +58,7 @@ function randomNearAccountNameBytes(size: number): Uint8Array {
   return crypto.getRandomValues(new Uint8Array(size))
 }
 
-export function NearImportAccountPage() {
+export function NearImportAccountPage({ deferred = false }: { readonly deferred?: boolean }) {
   const { t } = useOnboardingTranslation()
   const { replace } = useNavigate()
   const [form, dispatch] = useReducer(reduceNearNamedAccountForm, INITIAL_NEAR_NAMED_ACCOUNT_FORM)
@@ -64,6 +67,7 @@ export function NearImportAccountPage() {
   const [failed, setFailed] = useState(false)
   const [ready, setReady] = useState(false)
   const [submitting, setSubmitting] = useState(false)
+  const [walletCommitted, setWalletCommitted] = useState(false)
   const [attempt, setAttempt] = useState(0)
   const scope = useRef<NearNamedAccountMessageScope | null>(null)
   const wordCount = useRef<12 | 24 | null>(null)
@@ -91,7 +95,44 @@ export function NearImportAccountPage() {
 
   useEffect(() => {
     let cancelled = false
+    const applyDiscovery = (discovered: NearImportAccountPageData) => {
+      const view = pageView(discovered)
+      setData(discovered)
+      setFailed(false)
+      setSelection(current =>
+        current && view.rows.some(row => !row.disabled && sameSelection(row.selection, current))
+          ? current
+          : view.defaultSelection
+      )
+      setReady(true)
+    }
     void (async () => {
+      if (deferred) {
+        const onboarding = useOnboardingStore.getState()
+        const count = onboarding.mnemonicWordCount
+        if ((count !== 12 && count !== 24) || onboarding.importedSeedPhrase.trim().length === 0) {
+          if (!cancelled) {
+            setData(null)
+            setFailed(true)
+            setReady(true)
+          }
+          return
+        }
+        wordCount.current = count
+        const discovered = await requestNearImportAccountDiscoverPhrase({
+          mnemonic: onboarding.importedSeedPhrase,
+          wordCount: count
+        })
+        if (cancelled || left.current) return
+        if (!discovered) {
+          setData(null)
+          setFailed(true)
+          setReady(true)
+          return
+        }
+        applyDiscovery(discovered)
+        return
+      }
       const marker = await readNearImportAccountPage()
       const wallet = useWalletStore.getState()
       const walletId = wallet.currentWalletId
@@ -124,15 +165,7 @@ export function NearImportAccountPage() {
         setReady(true)
         return
       }
-      const view = pageView(discovered)
-      setData(discovered)
-      setFailed(false)
-      setSelection(current =>
-        current && view.rows.some(row => !row.disabled && sameSelection(row.selection, current))
-          ? current
-          : view.defaultSelection
-      )
-      setReady(true)
+      applyDiscovery(discovered)
     })().catch(() => {
       if (!cancelled && !left.current) {
         setData(null)
@@ -143,7 +176,7 @@ export function NearImportAccountPage() {
     return () => {
       cancelled = true
     }
-  }, [attempt, replace])
+  }, [attempt, deferred, replace])
 
   useEffect(() => {
     if (!ready || (form.phase !== 'creating' && form.phase !== 'confirming')) return
@@ -182,17 +215,20 @@ export function NearImportAccountPage() {
     if (!ready || form.phase !== 'idle' || selection?.type !== 'create-named') return
     const accountId = nearNamedAvailabilityAccountId(form.namePrefix)
     const current = scope.current
-    if (!accountId || !current) return
+    if (!accountId || (!current && !deferred)) return
     const controller = new AbortController()
     const timer = window.setTimeout(() => {
       dispatch({ type: 'checking' })
-      void requestNearNamedAccount(
-        nearNamedAccountCheckMessage({ ...current, nearAccountId: accountId })
-      )
+      const request = current
+        ? requestNearNamedAccount(
+            nearNamedAccountCheckMessage({ ...current, nearAccountId: accountId })
+          )
+        : requestNearNamedAccountNameAvailable(accountId)
+      void request
         .then(result => {
           if (controller.signal.aborted || left.current) return
           if (result.status === 'created') {
-            void finish()
+            if (current) void finish()
             return
           }
           if (result.status === 'available') dispatch({ type: 'available' })
@@ -207,7 +243,7 @@ export function NearImportAccountPage() {
       window.clearTimeout(timer)
       controller.abort()
     }
-  }, [form.namePrefix, form.phase, ready, selection])
+  }, [deferred, form.namePrefix, form.phase, ready, selection])
 
   const view = data ? pageView(data) : null
   const selectedRow =
@@ -231,29 +267,148 @@ export function NearImportAccountPage() {
     dispatch({ type: 'prefix', namePrefix: suggestNearAccountName(randomNearAccountNameBytes) })
   }
 
-  const createNamed = () => {
-    const current = scope.current
-    const nearAccountId = nearNamedAvailabilityAccountId(form.namePrefix)
-    if (!current || !nearAccountId || form.phase !== 'idle') return
-    dispatch({ type: 'creating' })
+  const settleNamedImport = async (result: Awaited<ReturnType<typeof requestNearNamedAccount>>) => {
+    if (left.current) return
+    const creation = namedAccountCreationView(result)
+    if (creation.type === 'success') {
+      await finish()
+      return
+    }
+    if (creation.type === 'confirming') dispatch({ type: 'confirming' })
+    else if (creation.type === 'failure') dispatch({ type: 'failure', error: creation.error })
+    else dispatch({ type: 'idle' })
+  }
+
+  const sendNamedImportCreate = (current: NearNamedAccountMessageScope, nearAccountId: string) => {
     void requestNearNamedAccount(nearNamedAccountCreateMessage({ ...current, nearAccountId }))
-      .then(async result => {
-        if (left.current) return
-        const creation = namedAccountCreationView(result)
-        if (creation.type === 'success') {
-          await finish()
-          return
-        }
-        if (creation.type === 'confirming') dispatch({ type: 'confirming' })
-        else if (creation.type === 'failure') dispatch({ type: 'failure', error: creation.error })
-        else dispatch({ type: 'idle' })
-      })
+      .then(result => settleNamedImport(result))
       .catch(() => {
         if (!left.current) dispatch({ type: 'failure', error: 'unavailable' })
       })
   }
 
+  const provisionDeferredNamedImport = async (nearAccountId: string) => {
+    try {
+      const store = useOnboardingStore.getState()
+      store.setNearImportIntent({ type: 'create-named' })
+      const path =
+        store.flowMode === 'addWallet'
+          ? await store.addImportedWallet()
+          : await store.importWallet()
+      if (left.current) return
+      if (!path) {
+        dispatch({ type: 'failure', error: 'unavailable' })
+        return
+      }
+      setWalletCommitted(true)
+      const wallet = useWalletStore.getState()
+      const walletId = wallet.currentWalletId
+      const record = walletId ? wallet.getWallet(walletId) : undefined
+      const account =
+        record?.accounts.find(item => item.derivationIndex === 0) ?? record?.accounts[0]
+      if (!walletId || !account) {
+        dispatch({ type: 'failure', error: 'unavailable' })
+        return
+      }
+      const current = { walletId, accountId: account.id }
+      scope.current = current
+      sendNamedImportCreate(current, nearAccountId)
+    } catch {
+      if (!left.current) dispatch({ type: 'failure', error: 'unavailable' })
+    }
+  }
+
+  const createNamed = () => {
+    const nearAccountId = nearNamedAvailabilityAccountId(form.namePrefix)
+    if (!nearAccountId || form.phase !== 'idle' || busy) return
+    if (!scope.current) {
+      if (!deferred) return
+      dispatch({ type: 'creating' })
+      void provisionDeferredNamedImport(nearAccountId)
+      return
+    }
+    dispatch({ type: 'creating' })
+    sendNamedImportCreate(scope.current, nearAccountId)
+  }
+
+  const confirmDeferredImport = async () => {
+    const page = data
+    const chosen = selection
+    const count = wordCount.current
+    if (!page || !chosen || !count || !action || action === 'create-named' || busy) return
+    const phrase = useOnboardingStore.getState().importedSeedPhrase
+    if (phrase.trim().length === 0) {
+      dispatch({ type: 'failure', error: 'unavailable' })
+      return
+    }
+    setSubmitting(true)
+    try {
+      const fresh = await requestNearImportAccountDiscoverPhrase({
+        mnemonic: phrase,
+        wordCount: count
+      })
+      if (left.current) return
+      if (!fresh) {
+        dispatch({ type: 'failure', error: 'unavailable' })
+        return
+      }
+      if (
+        chosen.type === 'implicit' &&
+        implicitNearImportBlocked({
+          exists: fresh.implicitExists,
+          ed25519FullAccess: fresh.implicitEd25519FullAccess === true
+        })
+      ) {
+        const next = pageView(fresh)
+        setData(fresh)
+        setSelection(current =>
+          current && next.rows.some(row => !row.disabled && sameSelection(row.selection, current))
+            ? current
+            : next.defaultSelection
+        )
+        return
+      }
+      const store = useOnboardingStore.getState()
+      if (chosen.type === 'named') {
+        const named = fresh.namedAccounts.find(account => account.accountId === chosen.accountId)
+        if (!named || named.alreadyImported) {
+          dispatch({ type: 'failure', error: 'unavailable' })
+          return
+        }
+        store.setNearImportIntent({
+          type: 'discovered',
+          accountId: chosen.accountId,
+          mlDsaFullAccess: named.mlDsaFullAccess
+        })
+      } else {
+        store.setNearImportIntent({
+          type: 'implicit',
+          mlDsaFullAccess: fresh.implicitMlDsaFullAccess === true
+        })
+      }
+      const path =
+        store.flowMode === 'addWallet'
+          ? await store.addImportedWallet()
+          : await store.importWallet()
+      if (left.current) return
+      if (!path) {
+        dispatch({ type: 'failure', error: 'unavailable' })
+        return
+      }
+      setWalletCommitted(true)
+      replace(path)
+    } catch {
+      if (!left.current) dispatch({ type: 'failure', error: 'unavailable' })
+    } finally {
+      if (!left.current) setSubmitting(false)
+    }
+  }
+
   const continueSelection = () => {
+    if (deferred) {
+      void confirmDeferredImport()
+      return
+    }
     const current = scope.current
     const page = data
     const chosen = selection
@@ -356,6 +511,7 @@ export function NearImportAccountPage() {
                   )}
                 </span>
               </button>
+              {row.hintKey && <p className="mt-1 text-xs text-danger">{t(row.hintKey)}</p>}
               {row.balance?.status === 'error' && (
                 <InlineError
                   className="mt-1"
@@ -374,7 +530,11 @@ export function NearImportAccountPage() {
 
   return (
     <div className="page-container">
-      <PageHeader title={t('nearAccountKindLabel')} />
+      <PageHeader
+        title={t('nearAccountKindLabel')}
+        showBack={deferred && !walletCommitted}
+        backDisabled={busy}
+      />
       {!ready && <NearImportAccountSkeleton />}
       {ready && failed && (
         <div className="page-content">
@@ -472,6 +632,7 @@ function pageView(data: NearImportAccountPageData) {
     implicitBalanceYocto: data.implicitBalanceYocto,
     implicitBalanceState: data.implicitBalanceYocto === null ? 'error' : 'ready',
     implicitAlreadyImported: data.implicitAlreadyImported,
+    implicitEd25519FullAccess: data.implicitEd25519FullAccess,
     truncated: data.truncated,
     namedAccounts: data.namedAccounts.map(account => ({
       accountId: account.accountId,

@@ -483,6 +483,16 @@ export const onboardingMessages = {
     '正在檢查名稱是否可用'
   ],
   nearBalanceUnavailable: ['Balance unavailable', '잔액을 사용할 수 없습니다', '餘額無法載入'],
+  nearPhraseKeyRemoved: [
+    "This recovery phrase's key was removed from this account and cannot be imported.",
+    '이 복구 구문의 키가 이 계정에서 제거되어 가져올 수 없습니다.',
+    '此助記詞的金鑰已從該帳戶移除，無法匯入。'
+  ],
+  nearPrivateKeyRemoved: [
+    'This private key was removed from this account and cannot be imported.',
+    '이 개인 키가 이 계정에서 제거되어 가져올 수 없습니다.',
+    '此私鑰已從該帳戶移除，無法匯入。'
+  ],
   nearKeyUnsupported: [
     'Set an Ed25519 key as primary to use Shield',
     'Shield를 사용하려면 Ed25519 키를 기본 키로 설정하세요',

@@ -21,7 +21,10 @@ import {
 } from '@/popup/services/private-key-preview'
 import { useOnboardingTranslation } from '@/popup/components/onboarding/useOnboardingTranslation'
 import { NearAccountDiscoveryList } from '@/popup/components/near/NearAccountDiscoveryList'
-import { defaultNearDiscoverySelection } from '@/popup/components/near/near-account-ui-model'
+import {
+  defaultNearDiscoverySelection,
+  privateKeyNearAccountBlocked
+} from '@/popup/components/near/near-account-ui-model'
 import { useWalletStore } from '@/store/wallet-store'
 
 const FAMILY_PRESENTATION = Object.freeze({
@@ -124,7 +127,14 @@ export function ImportPrivateKey() {
   ): readonly string[] =>
     accountIds.filter(accountId =>
       nextPreview.nearDiscovery?.accounts.some(
-        account => account.accountId === accountId && !account.alreadyImported
+        account =>
+          account.accountId === accountId &&
+          !account.alreadyImported &&
+          !privateKeyNearAccountBlocked({
+            fullAccess: account.fullAccess,
+            balanceYocto: account.balanceYocto,
+            alreadyImported: account.alreadyImported
+          })
       )
     )
 

@@ -144,6 +144,16 @@ export async function readRecoverableNamedAccount(): Promise<NamedAccountRecover
   }
 }
 
+export async function requestNearNamedAccountNameAvailable(
+  nearAccountId: string
+): Promise<NearAccountCreationResult> {
+  const response = await chrome.runtime.sendMessage({
+    type: 'NEAR_NAMED_ACCOUNT_NAME_AVAILABLE',
+    nearAccountId
+  })
+  return readNearNamedAccountResult(response)
+}
+
 export async function requestNearNamedAccount(
   message:
     | NearNamedAccountCreateMessage

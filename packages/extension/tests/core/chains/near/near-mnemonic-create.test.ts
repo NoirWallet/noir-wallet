@@ -21,6 +21,7 @@ import {
   applyNearAddedAccountPlan,
   applyNearMnemonicCreatePlan,
   createNearMnemonicCreateFinish,
+  nearMnemonicCreateOpensAccountPage,
   nearMnemonicCreatePath,
   nearAddedAccountPath,
   nearMnemonicWordCount,
@@ -71,6 +72,49 @@ const base: NearMnemonicCreateInput = {
 }
 
 describe('NEAR mnemonic account creation', () => {
+  it('opens the account page only for a new mainnet mnemonic with NEAR selected', () => {
+    assert.equal(
+      nearMnemonicCreateOpensAccountPage({
+        network: 'mainnet',
+        nearSelected: true,
+        wordCount: 12
+      }),
+      true
+    )
+    assert.equal(
+      nearMnemonicCreateOpensAccountPage({
+        network: 'mainnet',
+        nearSelected: true,
+        wordCount: 24
+      }),
+      true
+    )
+    assert.equal(
+      nearMnemonicCreateOpensAccountPage({
+        network: 'testnet',
+        nearSelected: true,
+        wordCount: 12
+      }),
+      false
+    )
+    assert.equal(
+      nearMnemonicCreateOpensAccountPage({
+        network: 'mainnet',
+        nearSelected: false,
+        wordCount: 24
+      }),
+      false
+    )
+    assert.equal(
+      nearMnemonicCreateOpensAccountPage({
+        network: 'mainnet',
+        nearSelected: true,
+        wordCount: 15
+      }),
+      false
+    )
+  })
+
   it('writes one ML-DSA record for a new 24-word named mainnet account and does not start implicit creation', async () => {
     const outcome = await run(base)
     assert.equal(outcome.plan.route, 'near-named-account')

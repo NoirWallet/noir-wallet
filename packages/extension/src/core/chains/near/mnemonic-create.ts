@@ -119,6 +119,24 @@ export async function takeNearMnemonicCreateKind(): Promise<NearMnemonicAccountK
   return parseNearMnemonicCreateKind(stored[NEAR_MNEMONIC_CREATE_KIND_SESSION_KEY])
 }
 
+/** The named-account page opens only for a new mainnet mnemonic account at index 0. */
+export function nearMnemonicCreateOpensAccountPage(input: {
+  readonly network: 'mainnet' | 'testnet'
+  readonly nearSelected: boolean
+  readonly wordCount: number
+}): boolean {
+  return canCreateNearAccount({
+    source: 'mnemonic',
+    mode: 'create',
+    network: input.network,
+    nearSelected: input.nearSelected,
+    kind: 'named',
+    wordCount: input.wordCount,
+    duplicate: false,
+    accountIndex: NEAR_SHORT_ACCOUNT_INDEX
+  })
+}
+
 export function planNearMnemonicCreate(input: NearMnemonicCreateInput): NearMnemonicCreatePlan {
   if (!canCreateNearAccount(input)) return SKIPPED
   if (input.kind === 'implicit') {

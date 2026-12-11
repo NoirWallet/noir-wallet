@@ -791,6 +791,24 @@ describe('NEAR account creation messages and key selection', () => {
     assert.throws(() =>
       parseTrustedExtensionRuntimeMessage({ ...message, mnemonic: 'abandon abandon' })
     )
+
+    const name = {
+      type: 'NEAR_NAMED_ACCOUNT_NAME_AVAILABLE',
+      nearAccountId: 'alice.near'
+    }
+    assert.deepEqual(parseTrustedExtensionRuntimeMessage(name), name)
+    assert.throws(() => parseTrustedExtensionRuntimeMessage({ ...name, walletId: 'wallet-1' }))
+
+    const phrase = {
+      type: 'NEAR_IMPORT_ACCOUNT_DISCOVER_PHRASE',
+      mnemonic: 'alpha '.repeat(12).trim(),
+      wordCount: 12
+    }
+    assert.deepEqual(parseTrustedExtensionRuntimeMessage(phrase), phrase)
+    assert.throws(() => parseTrustedExtensionRuntimeMessage({ ...phrase, walletId: 'wallet-1' }))
+    assert.throws(() =>
+      parseTrustedExtensionRuntimeMessage({ type: phrase.type, mnemonic: phrase.mnemonic })
+    )
   })
 
   it('uses a stored ML-DSA key for named creation and ed25519 for implicit creation', () => {

@@ -4064,6 +4064,7 @@ const handleRuntimeMessage: Parameters<typeof chrome.runtime.onMessage.addListen
 
   if (
     message.type === 'NEAR_IMPORT_ACCOUNT_DISCOVER' ||
+    message.type === 'NEAR_IMPORT_ACCOUNT_DISCOVER_PHRASE' ||
     message.type === 'NEAR_IMPORT_ACCOUNT_COMMIT'
   ) {
     void handleNearImportAccountMessage(message)
@@ -4079,7 +4080,8 @@ const handleRuntimeMessage: Parameters<typeof chrome.runtime.onMessage.addListen
     message.type === 'NEAR_NAMED_ACCOUNT_CHECK' ||
     message.type === 'NEAR_NAMED_ACCOUNT_CREATE' ||
     message.type === 'NEAR_NAMED_ACCOUNT_STATUS' ||
-    message.type === 'NEAR_NAMED_ACCOUNT_ABANDON'
+    message.type === 'NEAR_NAMED_ACCOUNT_ABANDON' ||
+    message.type === 'NEAR_NAMED_ACCOUNT_NAME_AVAILABLE'
   ) {
     void handleNearNamedAccountMessage(message)
       .then(result =>

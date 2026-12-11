@@ -12,6 +12,7 @@ export interface NearImportAccountPageData {
   readonly implicitBalanceYocto: string | null
   readonly implicitAlreadyImported: boolean
   readonly implicitMlDsaFullAccess: boolean | null
+  readonly implicitEd25519FullAccess: boolean | null
   readonly truncated: boolean
   readonly namedAccounts: readonly NearImportNamedAccountView[]
 }
@@ -25,6 +26,18 @@ export async function requestNearImportAccountDiscover(input: {
     type: 'NEAR_IMPORT_ACCOUNT_DISCOVER',
     walletId: input.walletId,
     accountId: input.accountId,
+    wordCount: input.wordCount
+  })
+  return readDiscovery(response)
+}
+
+export async function requestNearImportAccountDiscoverPhrase(input: {
+  readonly mnemonic: string
+  readonly wordCount: 12 | 24
+}): Promise<NearImportAccountPageData | null> {
+  const response = await chrome.runtime.sendMessage({
+    type: 'NEAR_IMPORT_ACCOUNT_DISCOVER_PHRASE',
+    mnemonic: input.mnemonic,
     wordCount: input.wordCount
   })
   return readDiscovery(response)
@@ -65,6 +78,13 @@ function readDiscovery(value: unknown): NearImportAccountPageData | null {
     return null
   }
   if (result.implicitExists && result.implicitMlDsaFullAccess === null) return null
+  if (
+    result.implicitEd25519FullAccess !== null &&
+    typeof result.implicitEd25519FullAccess !== 'boolean'
+  ) {
+    return null
+  }
+  if (result.implicitExists && result.implicitEd25519FullAccess === null) return null
   if (typeof result.truncated !== 'boolean' || !Array.isArray(result.namedAccounts)) return null
   const namedAccounts: NearImportNamedAccountView[] = []
   for (const account of result.namedAccounts) {
@@ -79,6 +99,7 @@ function readDiscovery(value: unknown): NearImportAccountPageData | null {
     implicitBalanceYocto: result.implicitBalanceYocto,
     implicitAlreadyImported: result.implicitAlreadyImported,
     implicitMlDsaFullAccess: result.implicitMlDsaFullAccess,
+    implicitEd25519FullAccess: result.implicitEd25519FullAccess,
     truncated: result.truncated,
     namedAccounts
   }

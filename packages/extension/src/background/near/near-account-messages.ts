@@ -18,6 +18,7 @@ import {
 } from '@/lib/runtime-network'
 import { withMetadataLock } from '@/lib/wallet-metadata-storage'
 
+import { isNearNamedAccountId } from '@/core/chains/near/account-name'
 import { startImplicitAfterNamedAbandon } from '@/core/chains/near/mnemonic-create'
 import { credentialSession } from '../credential-session'
 import { createBackgroundNearDAppHandler } from '../near-dapp'
@@ -43,9 +44,30 @@ let controllerPromise: Promise<NearAccountCreationController> | null = null
 export function handleNearNamedAccountMessage(
   message: Readonly<Record<string, unknown>>
 ): Promise<NearAccountCreationResult> {
+  if (message.type === 'NEAR_NAMED_ACCOUNT_NAME_AVAILABLE') {
+    return readNearNamedAccountAvailability(message)
+  }
   return controller()
     .then(item => dispatch(item, message))
     .catch(() => ({ status: 'unavailable' as const }))
+}
+
+async function readNearNamedAccountAvailability(
+  message: Readonly<Record<string, unknown>>
+): Promise<NearAccountCreationResult> {
+  if (typeof message.nearAccountId !== 'string' || !isNearNamedAccountId(message.nearAccountId)) {
+    return { status: 'unavailable' }
+  }
+  try {
+    if (!isRuntimeNetworkInitialized()) await initializeRuntimeNetwork()
+    if (DEFAULT_NETWORK !== 'mainnet') return { status: 'unavailable' }
+    const network = getNearNetworkConfig('mainnet')
+    const rpc = createConfiguredNearRpcClient({ chainId: network.chainId, rpcUrl: network.rpcUrl })
+    const account = await rpc.getAccount(message.nearAccountId)
+    return account === null ? { status: 'available' } : { status: 'taken' }
+  } catch {
+    return { status: 'unavailable' }
+  }
 }
 
 export function resumeNearAccountCreation(): Promise<void> {
