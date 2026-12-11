@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { after, test } from 'node:test'
 import ts from 'typescript'
+import { retainedWalletSwitchRoute } from '../../../src/core/wallet/retained-wallet-switch-route'
 
 const storage = {
   async get() {
@@ -535,7 +536,7 @@ test('a switch cannot report success or schedule sync after reselecting its acco
     currentNetwork: 'mainnet',
     currentWalletId: 'wallet',
     currentAccountId: 'account',
-    getWallet: () => ({ id: 'wallet' })
+    getWallet: () => ({ id: 'wallet', accounts: [{ id: 'account' }] })
   }
   let markRestoring
   const restoring = new Promise(resolve => {
@@ -568,7 +569,12 @@ test('a switch cannot report success or schedule sync after reselecting its acco
     switchActiveAccountPersistently: async () => ({ status: 'selected' }),
     pendingRequestsManager: { cancelExceptContext() {} },
     buildAccountKey: (...parts) => parts.join(':'),
-    handleAccountSwitched: () => effects.push('notification')
+    handleAccountSwitched: () => effects.push('notification'),
+    walletStorageRepository: {
+      getActivePointer: async () => null,
+      getSnapshot: async () => null
+    },
+    retainedWalletSwitchRoute
   }
   const { switchAccount, select } = new Function(
     'active',
