@@ -11,8 +11,10 @@ function isNearProvider(value: unknown): value is NearProvider {
     typeof provider.signOut === 'function' &&
     typeof provider.isSignedIn === 'function' &&
     typeof provider.getAccountId === 'function' &&
+    typeof provider.getNetwork === 'function' &&
     typeof provider.signTransaction === 'function' &&
     typeof provider.requestSignTransactions === 'function' &&
+    typeof provider.signAndSendTransaction === 'function' &&
     typeof provider.signMessage === 'function' &&
     typeof provider.on === 'function' &&
     typeof provider.removeListener === 'function'

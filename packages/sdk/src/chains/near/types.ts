@@ -41,6 +41,14 @@ export interface NearSignedTransactionBatch {
   readonly txs: readonly { readonly signedTx: string }[]
 }
 
+export type NearChainId = 'near:mainnet' | 'near:testnet'
+
+export interface NearBroadcastResult {
+  readonly transaction: {
+    readonly hash: string
+  }
+}
+
 export interface NearSignMessageParams {
   readonly message: string
   readonly recipient: string
@@ -57,18 +65,23 @@ export interface NearSignedMessage {
 }
 
 /**
- * Noir Wallet's OKX-compatible NEAR injected provider. The provider signs
- * transactions; the dApp broadcasts signed bytes through its own NEAR RPC.
+ * Noir Wallet's OKX-compatible NEAR injected provider.
+ * `getNetwork` reports the wallet's active chain. `signTransaction` returns
+ * signed bytes for the dApp to broadcast. `signAndSendTransaction` signs and
+ * broadcasts through the wallet. Balance reads stay on the dApp's NEAR RPC.
  */
 export interface NearProvider {
   requestSignIn(): Promise<NearSignInResult>
   /** Account IDs explicitly authorized for this site. The current account is first. */
   getAccounts(): Promise<readonly string[]>
+  /** Active wallet chain. This read does not request authorization. */
+  getNetwork(): Promise<NearChainId>
   signOut(): Promise<void>
   isSignedIn(): boolean
   getAccountId(): string | null
   signTransaction(params: NearTransactionRequest): Promise<string>
   requestSignTransactions(params: NearTransactionBatchRequest): Promise<NearSignedTransactionBatch>
+  signAndSendTransaction(params: NearTransactionRequest): Promise<NearBroadcastResult>
   signMessage(params: NearSignMessageParams): Promise<NearSignedMessage>
   on(event: 'signIn' | 'signOut' | 'accountChanged', handler: NearProviderListener): NearProvider
   removeListener(

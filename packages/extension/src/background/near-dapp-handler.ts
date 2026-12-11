@@ -4,6 +4,7 @@ import { parseNearAnyPublicKey } from '@/core/chains/near'
 import type { KeyDomainId } from '@/core/keyring/domain'
 import {
   NativeTransferProviderError,
+  parseNativeTransferNoParams,
   type NativeTransferDAppRuntimeMethod,
   type NearDAppRuntimeMethod
 } from '@/core/dapp/native-transfer-provider'
@@ -113,6 +114,14 @@ export class BackgroundNearDAppHandler {
     origin: string,
     tabInfo: NativeTransferDAppTabInfo
   ): Promise<unknown> {
+    if (request.method === 'getNetwork') {
+      parseNativeTransferNoParams(request.params)
+      const chainId = this.options.network.chainId
+      if (chainId !== 'near:mainnet' && chainId !== 'near:testnet') {
+        throw new NativeTransferProviderError(4200, 'The active NEAR network is unavailable.')
+      }
+      return chainId
+    }
     if (request.method === 'signTransaction') {
       const {
         signed: [signedTx]
