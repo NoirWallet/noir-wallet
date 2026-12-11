@@ -27,10 +27,11 @@ export function ledgerAvailableFamilies(network: Network): readonly LedgerChainF
 
 export function ledgerFamilyChoices(availableFamilies: readonly LedgerChainFamily[]) {
   const available = new Set(availableFamilies)
-  return (['zcash', 'bitcoin', 'evm', 'solana', 'near'] as const).map(family => ({
+  const choices = (['zcash', 'bitcoin', 'evm', 'solana', 'near'] as const).map(family => ({
     family,
     enabled: available.has(family)
   }))
+  return [...choices.filter(choice => choice.enabled), ...choices.filter(choice => !choice.enabled)]
 }
 
 export function ledgerSelectedPaths(accounts: readonly LedgerPublicAccount[]) {
