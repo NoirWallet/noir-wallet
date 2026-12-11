@@ -4,7 +4,11 @@ import {
   OneClickStatusClient,
   oneClickTokenKey
 } from '../../../src/background/one-click-status-client.ts'
-import { parseOneClickChallenge } from '../../../src/services/swap/one-click-status-api.ts'
+import { nearOneClickSigningAccount } from '../../../src/background/one-click-status-signing.ts'
+import {
+  OneClickUnsupportedWalletError,
+  parseOneClickChallenge
+} from '../../../src/services/swap/one-click-status-api.ts'
 import { FetchHttpError, FetchTimeoutError } from '../../../src/lib/fetch-utils.ts'
 
 const now = Date.parse('2026-11-25T00:00:00Z')
@@ -180,4 +184,89 @@ test('1Click signs only the documented challenge and decodes a NEAR nonce withou
   assert.equal(near.message, statement)
   assert.equal(near.near.recipient, 'rhea.near')
   assert.deepEqual(near.near.nonce, nonce)
+})
+
+test('nearOneClickSigningAccount resolves NEAR main and incognito 1Click viewers', () => {
+  const mainNear = '90b10ce55cb9e2661d50ffcaf6345473401155f9fb5bda4394dd00f712084f9b'
+  const peaNear = '332366d9139684925fc844cf81a4af07bdf770c4d0f83b5b3ae7e407cdd65ff5'
+  assert.equal(
+    nearOneClickSigningAccount({
+      mainAccountId: mainNear,
+      peaAddress: peaNear,
+      walletAddress: peaNear
+    }),
+    'incognito'
+  )
+  assert.equal(
+    nearOneClickSigningAccount({
+      mainAccountId: mainNear,
+      peaAddress: peaNear,
+      walletAddress: mainNear
+    }),
+    'main'
+  )
+  assert.equal(
+    nearOneClickSigningAccount({
+      mainAccountId: mainNear,
+      peaAddress: peaNear,
+      walletAddress: 'aa'.repeat(32)
+    }),
+    null
+  )
+  assert.equal(
+    nearOneClickSigningAccount({
+      mainAccountId: mainNear,
+      peaAddress: mainNear,
+      walletAddress: 'bb'.repeat(32)
+    }),
+    null
+  )
+})
+
+test('1Click unsupported_wallet_type ends the order instead of leaving it pending', async () => {
+  const tokens = {
+    read: async () => 'token',
+    write: async () => {},
+    invalidate: async () => {}
+  }
+  const rejected = new OneClickStatusClient({
+    tokens,
+    now: () => now,
+    request: async url => {
+      if (String(url.pathname).endsWith('/status/owner')) {
+        throw new FetchHttpError(400, 'Bad Request', '{"code":"unsupported_wallet_type"}')
+      }
+      throw new Error(`unexpected ${url.pathname}`)
+    },
+    resolveSigner: async () => async () => ({ signature: 'sig' })
+  })
+  assert.deepEqual(await rejected.query(scope, order), {
+    status: 'FAILED',
+    code: 'unsupported_wallet_type'
+  })
+
+  const unsigned = new OneClickStatusClient({
+    tokens: { read: async () => null, write: async () => {}, invalidate: async () => {} },
+    now: () => now,
+    request: async () => {
+      throw new Error('should not request')
+    },
+    resolveSigner: async () => {
+      throw new OneClickUnsupportedWalletError()
+    }
+  })
+  assert.deepEqual(await unsigned.query(scope, order), {
+    status: 'FAILED',
+    code: 'unsupported_wallet_type'
+  })
+
+  const other = new OneClickStatusClient({
+    tokens,
+    now: () => now,
+    request: async () => {
+      throw new FetchHttpError(400, 'Bad Request', 'quote expired')
+    },
+    resolveSigner: async () => async () => ({ signature: 'sig' })
+  })
+  await assert.rejects(() => other.query(scope, order), FetchHttpError)
 })

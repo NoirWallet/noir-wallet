@@ -6,13 +6,19 @@ import { useOnboardingStore } from '@/store/onboarding-store'
 import { getDefaultImportNetworkFamilies } from '@/core/wallet/account-network-selection'
 import { availableSoftwareAccountFamilies } from '@/popup/services/account-network-selection-client'
 import { AccountNetworkFamilyChoices } from '@/popup/components/account/AccountNetworkFamilyChoices'
+import { useOnboardingTranslation } from '@/popup/components/onboarding/useOnboardingTranslation'
+import { DEFAULT_ACCOUNT_NAME } from '@/core/wallet/account-name'
 import { ImportZcashHistorySheet } from '@/popup/components/onboarding/ImportZcashHistorySheet'
 import { InlineError } from '@/popup/components/common/InlineError'
 import { zcashWalletRuntimeClient } from '@/popup/services/zcash-wallet-runtime-client'
+import { nearMnemonicImportOpensAccountPage } from '@/core/chains/near/mnemonic-import'
+import { NEAR_NAMED_ACCOUNT_PATH } from '@/core/chains/near/mnemonic-create'
 import type { AccountNetworkFamily } from '@/core/wallet/account-network-selection'
+import type { SoftwareWalletAddressPreview } from '@/background/software-wallet-provisioning'
 import { Checkbox } from '../../components/ui/checkbox'
 
 export function ImportAccounts() {
+  const { t, errorText } = useOnboardingTranslation()
   const { navigate, replace } = useNavigate()
   const {
     flowMode,
@@ -21,6 +27,10 @@ export function ImportAccounts() {
     accountName,
     selectedNetworkFamilies,
     setSelectedNetworkFamilies,
+    setNearAccountKind,
+    setNearImportIntent,
+    nearImportPreview,
+    setNearImportPreview,
     addImportedWallet,
     isLoading,
     error
@@ -33,16 +43,35 @@ export function ImportAccounts() {
   const [addressesLoading, setAddressesLoading] = useState(false)
   const [previewFailed, setPreviewFailed] = useState(false)
   const [previewAttempt, setPreviewAttempt] = useState(0)
+  const supplementedNear = useRef(false)
   const selected =
     selectedNetworkFamilies ?? getDefaultImportNetworkFamilies(mnemonicWordCount, availableFamilies)
   const previousSelection = useRef(selected)
+  const nearChecked = selected.includes('near')
+  const nearPreview = nearImportPreview?.addresses.find(preview => preview.family === 'near')
+  const nearPreviewReady = !nearChecked || (nearPreview !== undefined && !previewFailed)
 
   useEffect(() => {
     if (!importedSeedPhrase) replace('/onboarding/import')
   }, [importedSeedPhrase, replace])
 
   useEffect(() => {
+    supplementedNear.current = false
+  }, [previewAttempt])
+
+  useEffect(() => {
     if (!importedSeedPhrase) return
+    const hasNear = nearImportPreview?.addresses.some(preview => preview.family === 'near') === true
+    if (nearImportPreview && (hasNear || !nearChecked)) {
+      setAddressPreviews(firstAddressByFamily(nearImportPreview.addresses))
+      setAddressesLoading(false)
+      setPreviewFailed(false)
+      return
+    }
+    if (supplementedNear.current) {
+      setAddressesLoading(false)
+      return
+    }
     let cancelled = false
     setAddressPreviews({})
     setAddressesLoading(true)
@@ -52,14 +81,21 @@ export function ImportAccounts() {
         mnemonic: importedSeedPhrase,
         selectedNetworkFamilies: availableFamilies
       })
-      .then(previews => {
-        if (!cancelled)
-          setAddressPreviews(
-            Object.fromEntries(previews.map(preview => [preview.family, preview.address]))
-          )
+      .then(preview => {
+        if (cancelled) return
+        supplementedNear.current = true
+        if (preview.status === 'duplicate') {
+          setPreviewFailed(true)
+          return
+        }
+        setNearImportPreview(preview)
+        setAddressPreviews(firstAddressByFamily(preview.addresses))
       })
       .catch(() => {
-        if (!cancelled) setPreviewFailed(true)
+        if (!cancelled) {
+          supplementedNear.current = true
+          setPreviewFailed(true)
+        }
       })
       .finally(() => {
         if (!cancelled) setAddressesLoading(false)
@@ -67,18 +103,36 @@ export function ImportAccounts() {
     return () => {
       cancelled = true
     }
-  }, [importedSeedPhrase, availableFamilies, previewAttempt])
+  }, [
+    importedSeedPhrase,
+    availableFamilies,
+    nearChecked,
+    nearImportPreview,
+    previewAttempt,
+    setNearImportPreview
+  ])
 
   const handleContinue = async () => {
-    if (selected.length === 0) return
+    if (selected.length === 0 || !nearPreviewReady || addressesLoading) return
     setSelectedNetworkFamilies(selected)
+    if (nearChecked) setNearAccountKind('named')
+    const intent = nearChecked ? ({ type: 'pending' } as const) : null
+    setNearImportIntent(intent)
+    const opensNearPage = nearMnemonicImportOpensAccountPage({
+      nearSelected: nearChecked,
+      intent
+    })
     if (selected.includes('zcash')) {
       setHistoryOpen(true)
       return
     }
     if (flowMode === 'addWallet') {
-      const success = await addImportedWallet()
-      if (success) replace('/onboarding/congratulations')
+      if (opensNearPage) {
+        navigate(NEAR_NAMED_ACCOUNT_PATH)
+        return
+      }
+      const path = await addImportedWallet()
+      if (path) replace(path)
       return
     }
     navigate('/onboarding/import-password')
@@ -86,15 +140,15 @@ export function ImportAccounts() {
 
   return (
     <div className="page-container">
-      <PageHeader title="Import Accounts" showBack backDisabled={isLoading} />
+      <PageHeader title={t('importAccounts')} showBack backDisabled={isLoading} />
       <div className="page-content min-w-0 px-4 pb-5 !pt-3">
-        <p className="mb-1.5 px-1 text-sm leading-5 text-muted">We found 1 account</p>
+        <p className="mb-1.5 px-1 text-sm leading-5 text-muted">{t('foundAccount')}</p>
         <label className="mb-3.5 flex min-h-[46px] cursor-pointer items-center justify-between gap-3 rounded-lg bg-popover px-4">
           <span className="text-base font-medium">
-            {selected.length > 0 ? '1 account selected' : '0 accounts selected'}
+            {t(selected.length > 0 ? 'accountSelected' : 'noAccountsSelected')}
           </span>
           <Checkbox
-            aria-label="Select account"
+            aria-label={t('selectAccount')}
             checked={selected.length > 0}
             disabled={isLoading}
             onCheckedChange={checked => {
@@ -113,21 +167,23 @@ export function ImportAccounts() {
           />
         </label>
         <div className="rounded-lg bg-popover px-4 py-4">
-          <h1 className="truncate text-base font-medium">{accountName.trim() || 'Account 1'}</h1>
+          <h1 className="truncate text-base font-medium">
+            {accountName.trim() || DEFAULT_ACCOUNT_NAME}
+          </h1>
           <div className="mt-3">
             <AccountNetworkFamilyChoices
               availableFamilies={availableFamilies}
               selectedFamilies={selected}
               onChange={setSelectedNetworkFamilies}
               disabled={isLoading}
-              showZcashSyncWarning
               addressPreviews={addressPreviews}
               addressesLoading={addressesLoading}
-              variant="import"
+              hideMissingAddressPreviews
             />
             {previewFailed && (
               <InlineError
-                message="Could not load addresses."
+                message={t('addressesFailed')}
+                retryLabel={t('retry')}
                 onRetry={() => setPreviewAttempt(attempt => attempt + 1)}
                 className="mt-3"
               />
@@ -138,20 +194,30 @@ export function ImportAccounts() {
       <div className="page-footer">
         {error && (
           <p role="alert" className="mb-2 text-sm text-destructive">
-            {error}
+            {errorText(error, 'importFailed')}
           </p>
         )}
         <Button
           size="wallet"
           onClick={() => void handleContinue()}
-          disabled={isLoading || selected.length === 0}
+          disabled={isLoading || selected.length === 0 || addressesLoading || !nearPreviewReady}
           isLoading={isLoading}
           className="h-[45px] w-full"
         >
-          Continue
+          {t('continue')}
         </Button>
       </div>
       {historyOpen && <ImportZcashHistorySheet onClose={() => setHistoryOpen(false)} />}
     </div>
   )
+}
+
+function firstAddressByFamily(
+  addresses: readonly SoftwareWalletAddressPreview[]
+): Partial<Record<AccountNetworkFamily, string>> {
+  const previews: Partial<Record<AccountNetworkFamily, string>> = {}
+  for (const preview of addresses) {
+    if (previews[preview.family] === undefined) previews[preview.family] = preview.address
+  }
+  return previews
 }

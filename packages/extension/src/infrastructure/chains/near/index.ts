@@ -18,14 +18,26 @@ export {
 } from './near-fastnear-client'
 export { readNearPortfolioSource, type ReadNearPortfolioSourceInput } from './near-portfolio-source'
 export {
+  applyNearNamedAccountDiscovery,
+  applyPinnedNearIdentity,
   discoverNearAccounts,
+  nearImportPreviewAddress,
   type DiscoverNearAccountsInput,
   type NearAccountDiscoveryResult
 } from './near-account-discovery'
+export {
+  discoverNearAccountCandidates,
+  type DiscoverNearAccountCandidatesInput,
+  type DiscoverNearAccountCandidatesResult,
+  type NearAccountCandidate,
+  type NearDiscoveryFlow
+} from './discovery'
 export { attestNearRpcEndpoint } from './near-network-attestation'
 export type { AttestNearRpcEndpointInput } from './near-network-attestation'
-export { createNearRpcClient, NearRpcError } from './near-rpc-client'
+export { createNearRpcClient, formatNearBalanceShortage, NearRpcError } from './near-rpc-client'
 export type {
+  NearAccessKeyFeeConfig,
+  NearAccessKeyListSnapshot,
   NearAccessKeyPermission,
   NearAccessKeySnapshot,
   NearAccountSnapshot,
@@ -62,6 +74,19 @@ export {
   type PreparedNearLendingSupply
 } from './near-lending-supply-preparer'
 export {
+  parsePreparedNearConfidentialDeposit,
+  parsePreparedNearConfidentialFungibleDeposit,
+  parsePreparedNearIntentsDeposit,
+  estimateNearConfidentialDepositNetworkFee,
+  prepareNearConfidentialFungibleDeposit,
+  prepareNearIntentsDeposit,
+  type PreparedNearConfidentialDeposit,
+  type PreparedNearConfidentialFungibleDeposit,
+  type PreparedNearIntentsDeposit,
+  type PrepareNearConfidentialFungibleDepositInput,
+  type PrepareNearIntentsDepositInput
+} from './near-intents-deposit-preparer'
+export {
   createNearTransferGraph,
   type CreateNearTransferGraphInput
 } from './near-transaction-graph'
@@ -90,3 +115,24 @@ export {
   type NearTransactionMonitorResult
 } from './near-transaction-monitor'
 export { createConfiguredNearRpcClient } from './near-configured-rpc-client'
+export {
+  estimateNearAccessKeyFee,
+  nearChainAccessKeysFromList,
+  NearAccessKeyExecutor,
+  NEAR_ACCESS_KEY_EXECUTION_FAILURE_CODES,
+  NEAR_FULL_ACCESS_KEY_STORAGE_DEPOSIT_YOCTO,
+  quoteNearAccessKeyFee,
+  type NearAccessKeyExecutionFailureCode,
+  type NearAccessKeyExecutionInput,
+  type NearAccessKeyExecutionResult,
+  type NearAccessKeyExecutorOptions,
+  type NearAccessKeyFeeEstimate,
+  type NearAccessKeyFeeQuote,
+  type NearAccessKeyFeeRpc,
+  type NearAccessKeyMessageVerifier,
+  type NearAccessKeyRpc,
+  type NearAccessKeyScheme,
+  type NearAccessKeySelfCheckRequest,
+  type NearAccessKeySigner,
+  type NearAccessKeyTransaction
+} from './access-keys'

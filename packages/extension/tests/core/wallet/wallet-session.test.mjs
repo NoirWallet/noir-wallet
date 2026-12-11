@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { after, test } from 'node:test'
 import ts from 'typescript'
+import { retainedWalletSwitchRoute } from '../../../src/core/wallet/retained-wallet-switch-route'
 
 const storage = {
   async get() {
@@ -152,7 +153,7 @@ test('additional software wallet provision succeeds after selecting a native acc
       createdFamilies = families
       return { walletId: 'created-wallet' }
     },
-    addImportedWallet: async () => 'imported-wallet',
+    addImportedWallet: async () => ({ walletId: 'imported-wallet' }),
     lock: async () => {}
   }
   const dependencies = {
@@ -198,7 +199,20 @@ test('additional software wallet provision succeeds after selecting a native acc
         return value
       }
     },
-    '@/core/chains/feature-runtime-policy': { isNewWalletFamilyEnabled: () => true }
+    '@/core/chains/feature-runtime-policy': { isNewWalletFamilyEnabled: () => true },
+    '@/core/chains/near/mnemonic-create': {
+      takeNearMnemonicCreateKind: async () => null
+    },
+    '@/core/chains/near/mnemonic-import': {
+      takeNearMnemonicImportChoice: async () => null,
+      shouldSyncImportedSoftwareWallet: duplicate => duplicate === false
+    },
+    './near/near-mnemonic-create': {
+      prepareMnemonicNearAccount: async () => ({ finish: () => 'congratulations' })
+    },
+    './near/near-mnemonic-import': {
+      prepareImportedMnemonicNearAccount: async () => 'congratulations'
+    }
   }
   const module = { exports: {} }
   new Function('__ENABLED_CHAIN_FEATURE_FLAGS__', 'require', 'module', 'exports', source)(
@@ -522,7 +536,7 @@ test('a switch cannot report success or schedule sync after reselecting its acco
     currentNetwork: 'mainnet',
     currentWalletId: 'wallet',
     currentAccountId: 'account',
-    getWallet: () => ({ id: 'wallet' })
+    getWallet: () => ({ id: 'wallet', accounts: [{ id: 'account' }] })
   }
   let markRestoring
   const restoring = new Promise(resolve => {
@@ -555,7 +569,12 @@ test('a switch cannot report success or schedule sync after reselecting its acco
     switchActiveAccountPersistently: async () => ({ status: 'selected' }),
     pendingRequestsManager: { cancelExceptContext() {} },
     buildAccountKey: (...parts) => parts.join(':'),
-    handleAccountSwitched: () => effects.push('notification')
+    handleAccountSwitched: () => effects.push('notification'),
+    walletStorageRepository: {
+      getActivePointer: async () => null,
+      getSnapshot: async () => null
+    },
+    retainedWalletSwitchRoute
   }
   const { switchAccount, select } = new Function(
     'active',

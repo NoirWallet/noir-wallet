@@ -27,7 +27,7 @@ import {
   parseEvmAccountBinding
 } from '@/infrastructure/chains/evm'
 import { accountContextTransition } from './account-context-transition'
-import { traceDebugStage } from '@/lib/debug-performance'
+import { traceDebugStage } from '@/lib/logger'
 
 export interface BackgroundEvmTransferControllerOptions {
   readonly orchestrator: EvmTransferOrchestrator
@@ -680,6 +680,21 @@ export class BackgroundEvmTransferController {
 
   clearPendingTransfers(): Promise<number> {
     return this.orchestrator.clearPendingTransfers()
+  }
+
+  async clearActivity(
+    expected: TransactionAccountScope,
+    assertAvailable: () => Promise<void>
+  ): Promise<number> {
+    return accountContextTransition.runActiveOperation(async () => {
+      const { chainAccount } = await this.requireActiveContext()
+      const { keyDomainId, accountId, chainId } = chainAccount.scope
+      if (keyDomainId !== expected.keyDomainId || accountId !== expected.accountId) {
+        throw new Error('The active account changed')
+      }
+      await assertAvailable()
+      return this.orchestrator.clearActivity({ keyDomainId, accountId }, chainId)
+    })
   }
 
   cancelAllAwaitingApprovals(): Promise<number> {

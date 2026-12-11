@@ -484,6 +484,16 @@ test.describe('Runtime message security', () => {
     ]) {
       expect(isTrustedRuntimeMessageSender(submissionCheck.type, sender, extensionId)).toBe(allowed)
     }
+    const depositStatus = {
+      type: 'ENSURE_CONFIDENTIAL_DEPOSIT_ORDER_STATUS',
+      planId: 'funding-plan:1'
+    }
+    expect(parseTrustedExtensionRuntimeMessage(depositStatus)).toEqual(depositStatus)
+    expect(() => parseTrustedExtensionRuntimeMessage({ type: depositStatus.type })).toThrow()
+    expect(isTrustedRuntimeMessageSender(depositStatus.type, popupSender, extensionId)).toBe(true)
+    expect(
+      isTrustedRuntimeMessageSender(depositStatus.type, contentScriptSender, extensionId)
+    ).toBe(false)
     expect(isTrustedRuntimeMessageSender('GET_BITCOIN_ACTIVITY', popupSender, extensionId)).toBe(
       true
     )
@@ -1273,10 +1283,17 @@ test.describe('Runtime message security', () => {
         displayName: 'Imported NEAR Wallet'
       })
     ).toMatchObject({ type: 'IMPORT_PRIVATE_KEY_WALLET', chainFamily: 'near' })
+    expect(
+      parseTrustedExtensionRuntimeMessage({
+        type: 'PREVIEW_PRIVATE_KEY_WALLET',
+        privateKey: '1'.repeat(6000),
+        chainFamily: 'solana'
+      })
+    ).toMatchObject({ type: 'PREVIEW_PRIVATE_KEY_WALLET', chainFamily: 'solana' })
     expect(() =>
       parseTrustedExtensionRuntimeMessage({
         type: 'PREVIEW_PRIVATE_KEY_WALLET',
-        privateKey: '1'.repeat(513),
+        privateKey: '1'.repeat(6001),
         chainFamily: 'solana'
       })
     ).toThrow(/schema/i)

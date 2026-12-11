@@ -6,6 +6,7 @@ import { Icon } from '@iconify/react'
 import { RHEA_SWAP_CHAIN_CATALOG } from '@/core/services/rhea-swap'
 import type { InspectedTokenAddress } from '@/popup/services/token-address-discovery'
 import { formatChainName, formatSymbol } from '@/lib/format'
+import type { TokenSearchFields } from '@/popup/services/swap-token-selection'
 import { TokenIcon } from '../tokens/TokenIcon'
 import { TokenBalanceDisplay } from '../tokens/TokenBalanceDisplay'
 import {
@@ -14,12 +15,14 @@ import {
   type TokenSelectionItem
 } from '../tokens/TokenPicker'
 import { sortTokensByBalanceValue } from '@/popup/services/token-balance-order'
+import { swapTokenBalanceKey } from '@/popup/services/swap-page-model'
 import {
   deduplicateNativeEvmSwapDisplayRows,
   getNativeEvmSwapDisplayId,
-  rankTokenSearchFields
+  rankTokenSearchFields,
+  selectSwapCatalogCandidates
 } from '@/popup/services/swap-token-selection'
-import { createDebugRequestId, logDebugTiming } from '@/lib/debug-performance'
+import { createDebugRequestId, logDebugTiming } from '@/lib/logger'
 import {
   deferredChainChoices,
   isSelectableSwapBlockchain
@@ -57,6 +60,8 @@ export interface SwapCatalogTokenPickerProps {
   balanceLoadStates?: ReadonlyMap<string, 'loading' | 'error'>
   onRetryBalances?: () => void
   extraItems?: readonly TokenSelectorExtraItem[]
+  formatListSymbol?: (token: SwapToken) => string
+  tokenSearchFields?: (token: SwapToken) => TokenSearchFields
 }
 
 export function SwapCatalogTokenPicker({
@@ -80,7 +85,9 @@ export function SwapCatalogTokenPicker({
   onDiscoveredToken,
   balanceLoadStates,
   onRetryBalances,
-  extraItems = []
+  extraItems = [],
+  formatListSymbol,
+  tokenSearchFields
 }: SwapCatalogTokenPickerProps) {
   const currentNetwork = useWalletStore(state => state.currentNetwork)
   const currentWalletId = useWalletStore(state => state.currentWalletId)
@@ -150,19 +157,26 @@ export function SwapCatalogTokenPicker({
         : undefined
     const ranked = [
       ...sortTokensByBalanceValue(
-        (searching ? tokens : (defaultTokens ?? tokens)).filter(token => {
+        selectSwapCatalogCandidates({
+          tokens,
+          defaultTokens,
+          blockchain: effectiveBlockchain,
+          searching
+        }).filter(token => {
           if (!availableTokenKeys.has(tokenKey(token))) return false
           if (token.assetId === excludeAssetId) return false
           if (effectiveBlockchain !== 'all' && token.blockchain !== effectiveBlockchain)
             return false
           if (!searching) return true
-          const rank = rankTokenSearchFields(token, deferredSearch)
+          const rank = rankTokenSearchFields(tokenSearchFields?.(token) ?? token, deferredSearch)
           searchRanks.set(token, rank)
           return rank < 99
         }),
         {
           balances,
-          priceForToken: token => pricesByTokenKey?.get(tokenKey(token)),
+          priceForToken: token =>
+            pricesByTokenKey?.get(tokenKey(token)) ??
+            (Number.isFinite(token.price) && token.price > 0 ? String(token.price) : undefined),
           previousOrder: previous,
           defaultOrder:
             !searching && defaultTokens
@@ -196,12 +210,13 @@ export function SwapCatalogTokenPicker({
     stableCatalogOrder,
     filterKey,
     tokenKey,
-    selectedTokenKey
+    selectedTokenKey,
+    tokenSearchFields
   ])
   useEffect(() => {
     previousRows.current = {
       filter: filterKey,
-      keys: filteredTokens.map(token => `${token.blockchain}:${token.assetId}`)
+      keys: filteredTokens.map(token => tokenKey(token))
     }
   }, [filterKey, filteredTokens, tokenKey])
   const visibleExtraItems = extraItems.filter(item => {
@@ -221,8 +236,8 @@ export function SwapCatalogTokenPicker({
   const toItem = (row: SwapToken | TokenSelectorExtraItem): TokenSelectionItem => {
     if ('onSelect' in row) return row
     const token = row
-    const balance = balances?.get(token.assetId)
-    const symbol = formatSymbol(token.symbol)
+    const balance = balances?.get(swapTokenBalanceKey(token))
+    const symbol = formatListSymbol?.(token) ?? formatSymbol(token.symbol)
     const chainName = formatChainName(token.blockchain)
     return {
       key: tokenKey(token),

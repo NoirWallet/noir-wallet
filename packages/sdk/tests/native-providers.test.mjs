@@ -31,8 +31,10 @@ function nearProvider() {
     signOut: async () => {},
     isSignedIn: () => false,
     getAccountId: () => null,
+    getNetwork: async () => 'near:mainnet',
     signTransaction: async () => 'signed',
     requestSignTransactions: async () => ({ txs: [] }),
+    signAndSendTransaction: async () => ({ transaction: { hash: 'hash' } }),
     signMessage: async () => ({ accountId: 'account', publicKey: 'key', signature: 'signature' }),
     on() {
       return this

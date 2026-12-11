@@ -118,3 +118,74 @@ export async function discoverNearAccounts(
     accountIds: Object.freeze([...namedAccountIds, implicitAccountId])
   })
 }
+
+/**
+ * Selects the import preview account. A failed lookup returns the implicit
+ * account so the import can continue and a later unlock can retry.
+ */
+export function nearImportPreviewAddress(
+  implicitAccountId: string,
+  discovered: NearAccountDiscoveryResult | null
+): string {
+  if (discovered === null) return implicitAccountId
+  if (discovered.implicitAccountId !== implicitAccountId) {
+    throw new Error('NEAR named account discovery does not match the derived implicit account')
+  }
+  return discovered.primaryAccountId
+}
+
+export function applyPinnedNearIdentity<
+  T extends { readonly address: string; readonly implicitAddress?: string }
+>(
+  account: T,
+  pin: { readonly address: string; readonly implicitAddress: string | null }
+): T & {
+  readonly address: string
+  readonly implicitAddress: string
+  readonly accountIds: readonly string[]
+  readonly namedAccountDiscovery: 'resolved'
+} {
+  const implicitAddress = [account.address, account.implicitAddress, pin.implicitAddress].find(
+    (value): value is string => typeof value === 'string' && /^[0-9a-f]{64}$/.test(value)
+  )
+  if (implicitAddress === undefined) throw new Error('NEAR implicit account is invalid')
+  const address = parseNearAccountId(pin.address, 'NEAR identity')
+  return Object.freeze({
+    ...account,
+    address,
+    implicitAddress: parseNearAccountId(implicitAddress, 'NEAR implicit account'),
+    accountIds: Object.freeze(address === implicitAddress ? [address] : [address, implicitAddress]),
+    namedAccountDiscovery: 'resolved'
+  })
+}
+
+/**
+ * Applies a completed lookup to a derived implicit NEAR account.
+ * `namedAccountDiscovery: "unavailable"` means the lookup failed and an existing
+ * named identity must be left in place for a later retry.
+ */
+export function applyNearNamedAccountDiscovery<T extends { readonly address: string }>(
+  account: T,
+  discovered: NearAccountDiscoveryResult | null
+): T & {
+  readonly namedAccountDiscovery: 'resolved' | 'unavailable'
+  readonly implicitAddress?: string
+  readonly accountIds?: readonly string[]
+} {
+  if (discovered === null) {
+    return Object.freeze({
+      ...account,
+      namedAccountDiscovery: 'unavailable'
+    })
+  }
+  if (discovered.implicitAccountId !== account.address) {
+    throw new Error('NEAR named account discovery does not match the derived implicit account')
+  }
+  return Object.freeze({
+    ...account,
+    address: discovered.primaryAccountId,
+    implicitAddress: discovered.implicitAccountId,
+    accountIds: discovered.accountIds,
+    namedAccountDiscovery: 'resolved'
+  })
+}

@@ -22,7 +22,7 @@ export async function resolve(specifier, context, nextResolve) {
       ? new URL(specifier, context.parentURL)
       : null
   if (candidate) {
-    for (const suffix of ['', '.ts', '.tsx', '.js', '/index.ts', '/index.js']) {
+    for (const suffix of ['', '.ts', '.tsx', '.js', '/index.ts', '/index.tsx', '/index.js']) {
       const url = new URL(candidate.href + suffix)
       try {
         if ((await stat(url)).isFile()) return { url: url.href, shortCircuit: true }
@@ -35,6 +35,13 @@ export async function resolve(specifier, context, nextResolve) {
 }
 
 export async function load(url, context, nextLoad) {
+  if (url.startsWith('file:') && new URL(url).pathname.endsWith('.svg')) {
+    return {
+      format: 'module',
+      source: `export default ${JSON.stringify(url)};`,
+      shortCircuit: true
+    }
+  }
   if (url === sdkPackageJsonUrl) {
     const data = JSON.parse(await readFile(new URL(url), 'utf8'))
     const namedExports = Object.keys(data)

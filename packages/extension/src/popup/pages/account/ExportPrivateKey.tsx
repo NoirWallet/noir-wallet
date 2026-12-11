@@ -1,12 +1,13 @@
 import { useEffect, useMemo, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
-import { Icon } from '@iconify/react'
 import { getResponseErrorMessage } from '@/lib/errors'
+import { useNavigate } from '../../provider/Router'
 import { PageHeader } from '../../components/common/PageHeader'
 import { InlineError } from '../../components/common/InlineError'
 import { Button } from '../../components/ui/button'
-import { Input } from '../../components/ui/input'
 import { WarningBox } from '../../components/ui/WarningBox'
+import { WalletPasswordField } from '../../components/auth/WalletPasswordField'
+import { SecretTextBlock } from '../../components/secret/SecretTextBlock'
 import { CopyFeedbackIcon, CopyToast, useCopyToClipboard } from '../../components/common/CopyToast'
 import { ChainIcon } from '../../components/common/ChainIcon'
 import {
@@ -21,8 +22,12 @@ import {
 import {
   getPrivateKeyExportErrorMessage,
   isValidPrivateKeyExport,
+  privateKeyFooterAction,
+  privateKeyManageErrorMessage,
   type PrivateKeyExportFormat
 } from '@/popup/services/private-key-export'
+import { requestNearAccessKeyVerifyPassword } from '../near/access-keys/access-key-client'
+import { nearAccessKeysPath } from '../near/access-keys/access-key-screen'
 
 type BitcoinAddressType = 'p2pkh' | 'p2sh-p2wpkh' | 'p2wpkh' | 'p2tr'
 
@@ -32,6 +37,9 @@ const BITCOIN_TYPES = Object.freeze([
   ['p2sh-p2wpkh', 'Nested SegWit'],
   ['p2tr', 'Taproot']
 ] as const)
+
+const NEAR_KEY_MANAGEMENT_NOTE =
+  'NEAR now supports ML-DSA-65, a post-quantum signature to quantum attacks.'
 
 function ExportNetworkIcon({ group }: { readonly group: AccountNetworkDisplayGroup }) {
   if (group.family === 'evm') {
@@ -72,10 +80,12 @@ function ExportNetworkIcon({ group }: { readonly group: AccountNetworkDisplayGro
 }
 
 export function ExportPrivateKey() {
+  const { navigate } = useNavigate()
   const [searchParams] = useSearchParams()
   const walletId = searchParams.get('walletId') ?? ''
   const accountId = searchParams.get('accountId') ?? ''
   const [networks, setNetworks] = useState<readonly AccountNetworkView[]>([])
+  const [hardware, setHardware] = useState(false)
   const [chainId, setChainId] = useState('')
   const [bitcoinAddressType, setBitcoinAddressType] = useState<BitcoinAddressType>('p2wpkh')
   const [password, setPassword] = useState('')
@@ -95,6 +105,7 @@ export function ExportPrivateKey() {
     setCatalogLoadFailed(false)
     setError(null)
     setNetworks([])
+    setHardware(false)
     void accountNetworksClient
       .getCatalog()
       .then(catalog => {
@@ -102,6 +113,7 @@ export function ExportPrivateKey() {
         const account = catalog?.accounts.find(
           item => item.walletId === walletId && item.accountId === accountId
         )
+        const hardwareAccount = account?.walletSource.kind === 'hardware'
         const supported =
           account?.networks.filter(
             network =>
@@ -110,11 +122,15 @@ export function ExportPrivateKey() {
               network.chain.family === 'solana' ||
               network.chain.family === 'near'
           ) ?? []
-        setNetworks(supported)
+        const visible = hardwareAccount
+          ? supported.filter(network => network.chain.family === 'near')
+          : supported
+        setHardware(hardwareAccount)
+        setNetworks(visible)
         setChainId(current =>
-          supported.some(network => network.chain.id === current)
+          visible.some(network => network.chain.id === current)
             ? current
-            : (supported[0]?.chain.id ?? '')
+            : (visible[0]?.chain.id ?? '')
         )
       })
       .catch(reason => {
@@ -139,6 +155,11 @@ export function ExportPrivateKey() {
   const selected = selectedGroup?.networks[0]
   const selectedLabel =
     selectedGroup?.family === 'evm' ? 'EVM' : selectedGroup?.networks[0]?.chain.displayName
+  const hasNear = networks.some(network => network.chain.family === 'near')
+  const footerAction = privateKeyFooterAction({
+    hardware,
+    family: selected?.chain.family
+  })
 
   const exportKey = async () => {
     if (!selected) return
@@ -180,6 +201,35 @@ export function ExportPrivateKey() {
     }
   }
 
+  const manageNearKeys = async () => {
+    if (
+      selected?.chain.family !== 'near' ||
+      !password ||
+      walletId.length === 0 ||
+      accountId.length === 0
+    ) {
+      return
+    }
+    setExporting(true)
+    setError(null)
+    try {
+      const verified = await requestNearAccessKeyVerifyPassword({
+        scope: { walletId, accountId },
+        password
+      })
+      if (!verified.ok) {
+        setError(privateKeyManageErrorMessage(verified.messageKey))
+        return
+      }
+      setPassword('')
+      navigate(nearAccessKeysPath({ walletId, accountId }))
+    } finally {
+      setExporting(false)
+    }
+  }
+
+  const submitFooter = () => void (footerAction === 'manage' ? manageNearKeys() : exportKey())
+
   if (privateKey) {
     return (
       <div className="page-container">
@@ -190,32 +240,16 @@ export function ExportPrivateKey() {
             Never share this private key. Anyone with it can permanently move the assets for this
             account.
           </WarningBox>
-          <div className="rounded-2xl border border-border bg-card p-4">
-            <div className="mb-3 flex items-center justify-between">
-              <div className="flex min-w-0 items-center gap-2.5">
-                {selectedGroup && <ExportNetworkIcon group={selectedGroup} />}
-                <div className="min-w-0">
-                  {selected && <p className="truncate text-sm font-medium">{selectedLabel}</p>}
-                  <p className="text-xs uppercase tracking-wide text-muted">{format}</p>
-                </div>
-              </div>
-              <button
-                type="button"
-                onClick={() => setVisible(value => !value)}
-                className="flex items-center gap-1.5 text-xs text-muted"
-              >
-                <Icon icon={visible ? 'lucide:eye-off' : 'lucide:eye'} width={16} height={16} />
-                {visible ? 'Hide' : 'Reveal'}
-              </button>
-            </div>
-            <p
-              className={`break-all font-mono text-sm leading-6 ${
-                visible ? '' : 'select-none blur-[7px]'
-              }`}
-            >
-              {privateKey}
-            </p>
-          </div>
+          <SecretTextBlock
+            value={privateKey}
+            visible={visible}
+            onVisibleChange={setVisible}
+            formatLabel={format ?? undefined}
+            leading={selectedGroup ? <ExportNetworkIcon group={selectedGroup} /> : undefined}
+            title={
+              selected ? <p className="truncate text-sm font-medium">{selectedLabel}</p> : undefined
+            }
+          />
         </div>
         <div className="page-footer">
           <Button className="h-[45px] w-full" onClick={() => void copyToClipboard(privateKey)}>
@@ -229,7 +263,7 @@ export function ExportPrivateKey() {
 
   return (
     <div className="page-container">
-      <PageHeader title="Export private key" showBack />
+      <PageHeader title={hasNear ? 'Private Key Management' : 'Export private key'} showBack />
       <div className="page-content space-y-5">
         <div>
           <p className="mb-2 text-sm text-muted">Network</p>
@@ -247,15 +281,22 @@ export function ExportPrivateKey() {
                     type="button"
                     onClick={() => setChainId(network.chain.id)}
                     className={`flex w-full items-center justify-between rounded-xl border px-4 py-3 text-left ${
-                      isSelected ? 'border-primary/70 bg-primary/10' : 'border-border bg-card'
+                      isSelected ? 'border-primary bg-card' : 'border-border bg-card'
                     }`}
                   >
                     <span className="flex min-w-0 items-center gap-3">
                       <ExportNetworkIcon group={group} />
-                      <span className="truncate">{label}</span>
+                      <span className="min-w-0">
+                        <span className="block truncate">{label}</span>
+                        {isSelected && group.family === 'near' ? (
+                          <span className="mt-1 block text-xs leading-snug text-muted">
+                            {NEAR_KEY_MANAGEMENT_NOTE}
+                          </span>
+                        ) : null}
+                      </span>
                     </span>
                     <span
-                      className={`h-4 w-4 rounded-full border ${
+                      className={`h-4 w-4 shrink-0 rounded-full border ${
                         isSelected ? 'border-4 border-primary' : 'border-muted'
                       }`}
                     />
@@ -288,23 +329,17 @@ export function ExportPrivateKey() {
           </div>
         )}
 
-        <div>
-          <label htmlFor="private-key-export-password" className="mb-2 block text-sm text-muted">
-            Enter password
-          </label>
-          <Input
-            id="private-key-export-password"
-            type="password"
-            value={password}
-            onChange={event => {
-              setPassword(event.target.value)
-              setError(null)
-            }}
-            onKeyDown={event => event.key === 'Enter' && void exportKey()}
-            className="h-[46px] rounded-xl"
-            placeholder="Wallet password"
-          />
-        </div>
+        <WalletPasswordField
+          id="private-key-export-password"
+          label="Enter password"
+          value={password}
+          placeholder="Wallet password"
+          onChange={next => {
+            setPassword(next)
+            setError(null)
+          }}
+          onEnter={submitFooter}
+        />
         {networks.length === 0 && !loading && !error && (
           <p className="text-sm text-muted">No exportable account is available.</p>
         )}
@@ -320,11 +355,16 @@ export function ExportPrivateKey() {
       <div className="page-footer">
         <Button
           className="h-[45px] w-full"
-          disabled={!selected || !password || exporting}
+          disabled={
+            !selected ||
+            !password ||
+            exporting ||
+            (footerAction === 'manage' && selected.chain.family !== 'near')
+          }
           isLoading={exporting}
-          onClick={exportKey}
+          onClick={submitFooter}
         >
-          Reveal private key
+          {footerAction === 'manage' ? 'Manage Private Key' : 'Reveal private key'}
         </Button>
       </div>
     </div>

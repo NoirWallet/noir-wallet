@@ -11,11 +11,13 @@ import { commitCredentialBoundStorageV2Pointer } from '@/core/keyring/applicatio
 import { parseKeyDomainId, type KeyDomainId } from '@/core/keyring/domain'
 import { parseChainId } from '@/core/chains/registry'
 import type { DerivedBitcoinAddress } from '@/core/chains/bitcoin'
+import { getNearNetworkConfig } from '@/config/networks'
 import {
   nearImplicitAccountIdFromPublicKey,
   parseNearAccountId,
   parseNearPublicKey
 } from '@/core/chains/near'
+import { applyPinnedNearIdentity } from '@/infrastructure/chains/near'
 import { parseSolanaPublicKey } from '@/core/chains/solana'
 import type { AccountAddresses, Network } from '@/types'
 import {
@@ -49,6 +51,21 @@ export interface DerivedEd25519NetworkAccount {
   readonly derivationPath: string
   readonly implicitAddress?: string
   readonly accountIds?: readonly string[]
+  /**
+   * `unavailable` means named-account lookup failed. An existing named identity
+   * stays in place so the next unlock can retry. A resolved lookup may replace it.
+   */
+  readonly namedAccountDiscovery?: 'resolved' | 'unavailable'
+}
+
+export interface PinnedNearIdentitySource {
+  readonly address: string
+  readonly implicitAddress: string | null
+}
+
+export interface NearIdentityChange {
+  readonly keyDomainId: string
+  readonly accountId: string
 }
 
 export interface NetworkAccountMetadataCoordinatorOptions {
@@ -56,6 +73,11 @@ export interface NetworkAccountMetadataCoordinatorOptions {
   readonly storageRepository: StorageV2Repository
   readonly commitPointer?: typeof commitCredentialBoundStorageV2Pointer
   readonly now?: () => number
+  readonly readNearIdentityPin?: (scope: {
+    readonly walletId: string
+    readonly accountId: string
+  }) => Promise<PinnedNearIdentitySource | null>
+  readonly onNearIdentityChanged?: (change: NearIdentityChange) => Promise<void>
 }
 
 export interface SynchronizeNetworkAccountMetadataResult {
@@ -65,6 +87,7 @@ export interface SynchronizeNetworkAccountMetadataResult {
 }
 
 const MAX_COMMIT_ATTEMPTS = 3
+const NEAR_MAINNET_CHAIN_ID = getNearNetworkConfig('mainnet').chainId
 const TEXT_ENCODER = new TextEncoder()
 
 interface NetworkAddressDefinition {
@@ -86,6 +109,7 @@ interface NetworkChainAccountDefinition {
   readonly identity: string
   readonly addresses: readonly NetworkAddressDefinition[]
   readonly reconcileExisting?: boolean
+  readonly preserveExistingOnDiscoveryFailure?: boolean
 }
 
 async function sha256(value: string): Promise<string> {
@@ -175,6 +199,16 @@ function normalizeEd25519Account(
     ).map(accountId => parseNearAccountId(accountId))
   )
   if (
+    value.namedAccountDiscovery !== undefined &&
+    value.namedAccountDiscovery !== 'resolved' &&
+    value.namedAccountDiscovery !== 'unavailable'
+  ) {
+    throw new Error('Network Account metadata NEAR discovery status is invalid')
+  }
+  if (value.namedAccountDiscovery === 'unavailable' && address !== implicitAddress) {
+    throw new Error('Network Account metadata NEAR identity mismatch')
+  }
+  if (
     storedImplicitAddress !== implicitAddress ||
     !accountIds.includes(address) ||
     !accountIds.includes(implicitAddress) ||
@@ -188,7 +222,10 @@ function normalizeEd25519Account(
     publicKey,
     derivationPath: expectedPath,
     implicitAddress,
-    accountIds
+    accountIds,
+    ...(value.namedAccountDiscovery === undefined
+      ? {}
+      : { namedAccountDiscovery: value.namedAccountDiscovery })
   })
 }
 
@@ -267,6 +304,7 @@ export class NetworkAccountMetadataCoordinator {
         (typeof source.chainAccounts)[number]['id'],
         readonly (typeof source.addresses)[number][]
       >()
+      const identityChanges: NearIdentityChange[] = []
 
       for (const input of inputs) {
         const keyDomain = keyDomains.get(input.keyDomainId)
@@ -280,6 +318,7 @@ export class NetworkAccountMetadataCoordinator {
         const scope = `${input.keyDomainId}:${input.accountId}`
         const coinType = input.zcashNetwork === 'mainnet' ? 133 : 1
         const zcashIdentity = input.zcashAddresses.fullUnified ?? input.zcashAddresses.shielded
+        const near = await this.nearAccountForSync(input)
         const definitions: NetworkChainAccountDefinition[] = [
           {
             chainId: input.zcashChainId,
@@ -374,33 +413,34 @@ export class NetworkAccountMetadataCoordinator {
                   ]
                 }
               ]),
-          ...(input.near === undefined
+          ...(near === undefined
             ? []
             : [
                 {
-                  chainId: input.near.chainId,
-                  role: `near:${input.near.chainId}`,
-                  derivation: { scheme: 'slip10', path: input.near.derivationPath },
-                  identity: input.near.address,
-                  addresses: (input.near.accountIds ?? [input.near.address]).map(address => ({
+                  chainId: near.chainId,
+                  role: `near:${near.chainId}`,
+                  derivation: { scheme: 'slip10', path: near.derivationPath },
+                  identity: near.address,
+                  addresses: (near.accountIds ?? [near.address]).map(address => ({
                     role: `account:${address}`,
                     value: address,
                     scheme: 'near' as const,
                     purpose: 'receive' as const,
-                    ...(address === input.near?.implicitAddress
+                    ...(address === near.implicitAddress
                       ? {
                           derivation: {
                             scheme: 'slip10' as const,
-                            path: input.near.derivationPath
+                            path: near.derivationPath
                           }
                         }
                       : {}),
                     rotatable: false,
-                    preferredForReceive: address === input.near?.address,
+                    preferredForReceive: address === near.address,
                     privacy: 'transparent' as const,
                     walletCompatibility: 'broad' as const
                   })),
-                  reconcileExisting: true
+                  reconcileExisting: true,
+                  preserveExistingOnDiscoveryFailure: near.namedAccountDiscovery === 'unavailable'
                 }
               ])
         ]
@@ -408,6 +448,7 @@ export class NetworkAccountMetadataCoordinator {
         for (const definition of definitions) {
           const scopeKey = `${scope}:${definition.chainId}`
           const existing = existingScopes.get(scopeKey)
+          if (existing && definition.preserveExistingOnDiscoveryFailure) continue
           if (existing) {
             if (
               existing.identity.kind !== 'account-identifier' ||
@@ -420,6 +461,14 @@ export class NetworkAccountMetadataCoordinator {
               throw new Error('Existing network ChainAccount does not match derived metadata')
             }
             if (definition.reconcileExisting) {
+              if (existing.identity.value !== definition.identity) {
+                identityChanges.push(
+                  Object.freeze({
+                    keyDomainId: input.keyDomainId,
+                    accountId: input.accountId
+                  })
+                )
+              }
               const nextChainAccount = Object.freeze({
                 ...existing,
                 identity: Object.freeze({
@@ -575,6 +624,7 @@ export class NetworkAccountMetadataCoordinator {
         if (
           (await this.options.storageRepository.getActivePointer())?.generationId === generationId
         ) {
+          await this.emitNearIdentityChanges(identityChanges)
           return Object.freeze({
             status: 'synchronized' as const,
             generationId,
@@ -585,6 +635,7 @@ export class NetworkAccountMetadataCoordinator {
         throw error
       }
       if (status === 'committed') {
+        await this.emitNearIdentityChanges(identityChanges)
         return Object.freeze({
           status: 'synchronized' as const,
           generationId,
@@ -597,6 +648,7 @@ export class NetworkAccountMetadataCoordinator {
       }
       const active = await this.options.storageRepository.getActivePointer()
       if (active?.generationId === generationId) {
+        await this.emitNearIdentityChanges(identityChanges)
         return Object.freeze({
           status: 'synchronized' as const,
           generationId,
@@ -606,5 +658,35 @@ export class NetworkAccountMetadataCoordinator {
       await this.options.storageRepository.discardUncommittedGeneration(generationId)
     }
     throw new Error('Network Account metadata changed concurrently too many times')
+  }
+
+  private async nearAccountForSync(
+    input: NetworkAccountMetadataInput
+  ): Promise<DerivedEd25519NetworkAccount | undefined> {
+    if (input.near === undefined) return undefined
+    if (
+      input.near.chainId !== NEAR_MAINNET_CHAIN_ID ||
+      this.options.readNearIdentityPin === undefined
+    ) {
+      return input.near
+    }
+    const pin = await this.options.readNearIdentityPin({
+      walletId: input.keyDomainId,
+      accountId: input.accountId
+    })
+    if (pin === null) return input.near
+    return applyPinnedNearIdentity(input.near, pin)
+  }
+
+  private async emitNearIdentityChanges(changes: readonly NearIdentityChange[]): Promise<void> {
+    const notify = this.options.onNearIdentityChanged
+    if (!notify || changes.length === 0) return
+    const seen = new Set<string>()
+    for (const change of changes) {
+      const key = `${change.keyDomainId}:${change.accountId}`
+      if (seen.has(key)) continue
+      seen.add(key)
+      await notify(change)
+    }
   }
 }

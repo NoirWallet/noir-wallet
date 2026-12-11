@@ -1,7 +1,7 @@
 import { useDeferredValue, useMemo, useState, type ReactNode } from 'react'
 import { useLocation, useSearchParams } from 'react-router-dom'
 import { Icon } from '@iconify/react'
-import { formatSymbol } from '@/lib/format'
+import { formatShieldSymbol } from '@/lib/format'
 import providerPlaceholder from '@/images/figma-receive-provider.svg'
 import { resolveChainIconAlias } from '@/lib/chain-icon'
 import { ChainIcon } from '@/popup/components/common/ChainIcon'
@@ -22,6 +22,7 @@ import { SearchInput } from '@/popup/components/ui/input'
 import { ListSkeleton, Skeleton } from '@/popup/components/ui/skeleton'
 import { useActiveAccountNetworks } from '@/popup/hooks/useActiveAccountNetworks'
 import { useAssetPrices } from '@/popup/hooks/useAssetPrices'
+import { useNearMessageKeyFacts } from '@/popup/hooks/useNearMessageKeyFacts'
 import { usePortfolioSnapshot } from '@/popup/hooks/usePortfolioSnapshot'
 import { useShieldReceiveCatalog } from '@/popup/hooks/useShieldReceiveCatalog'
 import type {
@@ -45,7 +46,7 @@ function receiveTokenIcon(token: ShieldReceiveToken) {
   ) : (
     <TokenIcon
       assetId={token.routes[0]?.assetId}
-      symbol={formatSymbol(token.symbol)}
+      symbol={formatShieldSymbol(token.symbol)}
       icon={token.iconUrl}
       size={32}
     />
@@ -105,7 +106,7 @@ function ShieldReceiveTokenList({
             >
               {receiveTokenIcon(token)}
               <span className="min-w-0 flex-1 text-sm font-medium">
-                {formatSymbol(token.symbol)}
+                {formatShieldSymbol(token.symbol)}
                 {token.subtitle && (
                   <span
                     className="block truncate text-xs font-normal text-muted"
@@ -246,10 +247,11 @@ function ShieldReceiveForm({
   readonly onBack: () => void
 }) {
   const slippageBps = useSwapPreferences(state => Math.round(state.slippage * 100))
-  const catalog = useShieldReceiveCatalog(canReceiveNearShield(network, account))
+  const nearMessageKey = useNearMessageKeyFacts(account)
+  const catalog = useShieldReceiveCatalog(canReceiveNearShield(network, account, nearMessageKey))
   const tokens = useMemo(
-    () => listShieldReceiveTokens(network, account, catalog.tokens),
-    [network, account, catalog.tokens]
+    () => listShieldReceiveTokens(network, account, catalog.tokens, nearMessageKey),
+    [network, account, catalog.tokens, nearMessageKey]
   )
   const { model } = usePortfolioSnapshot(account.walletId, account.accountId, {
     autoRefresh: false
@@ -295,7 +297,7 @@ function ShieldReceiveForm({
             icon={token && receiveTokenIcon(token)}
             placeholderIcon={<Icon icon="lucide:coins" width={16} />}
             label={token ? 'Token' : 'Select token'}
-            value={token ? formatSymbol(token.symbol) : undefined}
+            value={token ? formatShieldSymbol(token.symbol) : undefined}
           />
         </button>
         <button

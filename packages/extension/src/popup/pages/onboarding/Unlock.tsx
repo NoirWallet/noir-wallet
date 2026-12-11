@@ -4,6 +4,12 @@ import { UnlockForm } from '../../components/auth/UnlockForm'
 import { useNavigate, useLocation } from '../../provider/Router'
 import { SecureStorage } from '@/core/wallet/secure-storage'
 import { ANALYTICS_EVENTS, PAGE_IDS, sendAnalyticsEvent } from '@/lib/analytics'
+import { readNearImportAccountPage } from '@/core/chains/near/mnemonic-import'
+import {
+  NEAR_NAMED_ACCOUNT_PATH,
+  namedAccountRecoveryPath,
+  readRecoverableNamedAccount
+} from '@/popup/pages/near/near-named-account-client'
 
 export function Unlock() {
   const { replace } = useNavigate()
@@ -22,7 +28,21 @@ export function Unlock() {
   const targetUrl = requestId
     ? `${redirect}${redirect.includes('?') ? '&' : '?'}requestId=${requestId}`
     : redirect
-  const resumeWallet = useCallback(() => replace(targetUrl), [replace, targetUrl])
+  const resumeWallet = useCallback(() => {
+    void (async () => {
+      const recovery = await readRecoverableNamedAccount()
+      const recovered = namedAccountRecoveryPath(recovery, redirect)
+      if (recovered) {
+        replace(recovered)
+        return
+      }
+      if ((await readNearImportAccountPage()) !== null) {
+        replace(NEAR_NAMED_ACCOUNT_PATH)
+        return
+      }
+      replace(targetUrl)
+    })()
+  }, [redirect, replace, targetUrl])
 
   const handleUnlockSuccess = async () => {
     await SecureStorage.saveLastActivityTime()

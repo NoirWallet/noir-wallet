@@ -26,7 +26,7 @@ test.describe('Portfolio asset-mode visibility', () => {
     ).toBe(true)
     expect(
       isAssetVisibleInAssetView(chain('near:mainnet', 'near', 'NEAR'), asset({ symbol: 'NEAR' }))
-    ).toBe(false)
+    ).toBe(true)
     expect(
       isAssetVisibleInAssetView(
         chain('eip155:1', 'evm', 'Ethereum'),
@@ -66,6 +66,15 @@ test.describe('Portfolio asset-mode visibility', () => {
         asset({ symbol: 'SOL' })
       )
     ).toBe(false)
+    expect(
+      isAssetVisibleInAssetView(chain('near:mainnet', 'near', 'NEAR'), asset({ symbol: 'NEAR' }))
+    ).toBe(true)
+    expect(
+      isAssetVisibleInAssetView(
+        chain('near:testnet', 'near', 'NEAR Testnet'),
+        asset({ symbol: 'NEAR' })
+      )
+    ).toBe(true)
   })
 
   test('shows a selected network native asset and registered empty tokens', () => {
@@ -133,4 +142,36 @@ test('admits automatically held Tokens only by exact identity while preserving e
     expect(applyTokenDisplayPolicy(model, policy, unavailableId)).toEqual(filtered)
   }
   expect(model.assets).toHaveLength(7)
+})
+
+test('keeps native NEAR and held NEAR USDT on the wallet token list', () => {
+  const native = 'near:mainnet/slip44:397'
+  const usdt = 'near:mainnet/nep141:usdt.tether-token.near'
+  const wrapped = 'near:mainnet/nep141:wrap.near'
+  const rows = [
+    {
+      asset: { id: native, kind: 'native', chainId: 'near:mainnet' },
+      metadata: { symbol: 'NEAR' },
+      balance: { totalRaw: '1' }
+    },
+    {
+      asset: { id: usdt, kind: 'token', chainId: 'near:mainnet' },
+      metadata: { symbol: 'USDT' },
+      balance: { totalRaw: '245200' }
+    },
+    {
+      asset: { id: wrapped, kind: 'token', chainId: 'near:mainnet' },
+      metadata: { symbol: 'wNEAR' },
+      balance: { totalRaw: '0' }
+    }
+  ]
+  const filtered = applyTokenDisplayPolicy(
+    { chains: [{ assets: rows }], assets: rows },
+    {
+      allowedAssetIds: new Set([usdt, wrapped]),
+      visibleAssetIds: new Set(),
+      hiddenAssetIds: new Set()
+    }
+  )
+  expect(filtered.assets.map(row => row.asset.id)).toEqual([native, usdt])
 })

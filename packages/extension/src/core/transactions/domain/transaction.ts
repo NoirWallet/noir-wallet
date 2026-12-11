@@ -123,6 +123,8 @@ export interface TransactionIntentSnapshot {
   readonly primaryAmount?: TransactionAssetAmount
   readonly counterAmount?: TransactionAssetAmount
   readonly feeLimit?: TransactionAssetAmount
+  /** Expected network fee. Older records only have the prepaid feeLimit. */
+  readonly networkFee?: TransactionAssetAmount
   readonly sender?: TransactionParty
   readonly recipient?: TransactionParty
   readonly protocol?: TransactionProtocolBinding
@@ -131,6 +133,7 @@ export interface TransactionIntentSnapshot {
     readonly operation: 'deposit' | 'withdraw' | 'cluster' | 'swap' | 'confidential-transfer'
     readonly sourceDomain: 'public' | 'private' | 'shield'
     readonly destinationDomain: 'public' | 'private' | 'shield'
+    readonly errorStatus?: 'APP_FEE_REJECTED_2002'
   }>
   readonly evm?: Readonly<{
     readonly schemaVersion: 1
@@ -246,4 +249,11 @@ export interface TransactionRootReconciliation {
   readonly id: TransactionEventId
   readonly observedAt: number
   readonly allowReorg?: boolean
+}
+
+/** Expected network fee when the intent recorded one; otherwise the prepaid fee limit. */
+export function displayedTransactionNetworkFee(
+  intent: TransactionIntentSnapshot | undefined
+): TransactionAssetAmount | undefined {
+  return intent?.networkFee ?? intent?.feeLimit
 }

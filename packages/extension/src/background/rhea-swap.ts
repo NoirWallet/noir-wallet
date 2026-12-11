@@ -19,6 +19,8 @@ import {
   getPrivateWithdrawAsset,
   parseRheaSwapQuoteRequest,
   rheaSwapReferral,
+  samePrivateWithdrawAsset,
+  sameQuotedAccount,
   toRheaSwapProtocolRequest,
   type RheaSwapToken
 } from '@/core/services/rhea-swap'
@@ -31,6 +33,7 @@ import { RHEA_SWAP_TRANSACTION_MONITOR_ALARM } from './rhea-swap-transaction-mon
 import type { FundingSource, QuoteBinding } from '@/types/wallet'
 import { safeBig } from '@/lib/big'
 import { ConfidentialFundingApi } from '@/services/confidential/confidential-funding-api'
+import { queryOneClickOrderStatus, resolveZcashOneClickViewer } from './one-click-status'
 import {
   PublicConfidentialTransfer,
   type ResolvePrivateWithdrawRefundAddress
@@ -483,13 +486,17 @@ export async function recoverRheaWithdrawActivity(
     request.toChain !== binding.destination.protocolChainId ||
     request.sender.toLowerCase() !== binding.sender.toLowerCase() ||
     request.sender.toLowerCase() !== intent?.sender?.address.toLowerCase() ||
-    request.recipient?.toLowerCase() !== binding.destination.recipient.toLowerCase() ||
+    !sameQuotedAccount(request.recipient ?? '', binding.destination.recipient, request.toChain) ||
     request.amountIn !== binding.originAmountRaw ||
     (isCrossChainWithdraw
-      ? getPrivateWithdrawAsset(request.fromChain, request.tokenIn)?.id !==
-          binding.origin.assetId ||
-        getPrivateWithdrawAsset(request.toChain, request.tokenOut)?.id !==
-          binding.destination.assetId
+      ? !samePrivateWithdrawAsset(
+          binding.origin.assetId,
+          getPrivateWithdrawAsset(request.fromChain, request.tokenIn)?.id
+        ) ||
+        !samePrivateWithdrawAsset(
+          binding.destination.assetId,
+          getPrivateWithdrawAsset(request.toChain, request.tokenOut)?.id
+        )
       : request.tokenIn.address.toLowerCase() !== request.tokenOut.address.toLowerCase() ||
         request.sender.toLowerCase() === binding.destination.recipient.toLowerCase())
   ) {
@@ -528,10 +535,9 @@ export function createBackgroundRheaSwapService(
       ? {
           publicConfidentialTransfer: new PublicConfidentialTransfer(
             new ConfidentialFundingApi(confidentialConfig, '', accessToken),
-            async input => (await import('./one-click-status')).queryOneClickOrderStatus(input),
+            queryOneClickOrderStatus,
             undefined,
-            async (...input) =>
-              (await import('./one-click-status')).resolveZcashOneClickViewer(...input),
+            resolveZcashOneClickViewer,
             resolvePrivateWithdrawRefundAddress
           )
         }

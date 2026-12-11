@@ -1,3 +1,4 @@
+import { useSendCopy } from '@/popup/i18n/send-scope'
 import { Icon } from '@iconify/react'
 import type { ComponentProps, ReactNode } from 'react'
 import { formatInsufficientBalance } from '@/lib/format'
@@ -26,6 +27,7 @@ export function SendTransferScreen({
   readonly review: ComponentProps<typeof SendReviewDialog>
   readonly destinationPicker?: DestinationPicker
 }) {
+  const { t } = useSendCopy()
   return (
     <>
       <SendFormSlot {...form} />
@@ -33,7 +35,7 @@ export function SendTransferScreen({
         <ChainSelector
           {...destinationPicker}
           enabledFirst
-          label={`Networks for ${form.adapter.asset.symbol}`}
+          label={t('networksFor', { symbol: form.adapter.asset.symbol })}
         />
       )}
       <SendReviewDialog {...review} />
@@ -47,6 +49,7 @@ interface SendTransferReviewState {
   readonly amount: string
   readonly fee: string
   readonly total: string | null
+  readonly registration?: string | null
   readonly asset?: TransactionReviewAsset
   readonly feeContent?: ReactNode
   readonly beforeFeeRows?: readonly TransactionReviewRow[]
@@ -58,7 +61,7 @@ export interface SendTransferViewState {
   readonly family: 'solana' | 'near' | 'bitcoin'
   readonly asset: Pick<
     SendFormAdapter['asset'],
-    'assetId' | 'symbol' | 'icon' | 'nativeChain' | 'blockchain'
+    'assetId' | 'symbol' | 'icon' | 'nativeChain' | 'blockchain' | 'onSelectAsset'
   >
   readonly networkName: string
   readonly recipientPlaceholder: string
@@ -77,9 +80,11 @@ export interface SendTransferViewState {
   readonly maxDisabled: boolean
   readonly feePreviewLoading: boolean
   readonly previewFee: string
+  readonly previewRegistration?: string | null
   readonly continueDisabled: boolean
   readonly continueLoading: boolean
   readonly approving: boolean
+  readonly privacy?: { readonly checked: boolean; readonly onChange: () => void }
   readonly error: string | null
   readonly review: SendTransferReviewState | null
   readonly setInputAmount: (value: string) => void
@@ -105,6 +110,7 @@ export function SendTransferView({
     readonly picker: DestinationPicker
   }
 }) {
+  const { t } = useSendCopy()
   const { asset, family, networkName, feeSymbol, review, selectedRecipient, approving } = state
   const titleId = `${family}-send-review-title`
   const balanceKnown = state.balanceKnown ?? true
@@ -117,7 +123,7 @@ export function SendTransferView({
         inline: !shareForm,
         adapter: {
           amount: {
-            ariaLabel: `${asset.symbol} amount`,
+            ariaLabel: t('assetAmount', { symbol: asset.symbol }),
             value: state.amount,
             invalid: insufficientBalance,
             onChange: state.setInputAmount,
@@ -149,6 +155,7 @@ export function SendTransferView({
             disabled={state.continueDisabled}
             loading={state.continueLoading}
             onContinue={() => void state.continueTransfer()}
+            privacy={state.privacy}
           />
         ),
         children: (
@@ -167,6 +174,11 @@ export function SendTransferView({
               </span>
             }
             {...routeInfo}
+            registration={
+              state.previewRegistration
+                ? `${state.previewRegistration} ${feeSymbol}`
+                : routeInfo?.registration
+            }
           />
         )
       }}
@@ -205,6 +217,16 @@ export function SendTransferView({
                 />
               )
             },
+            ...(review.registration
+              ? [
+                  {
+                    label: t('registration'),
+                    content: (
+                      <AmountDisplay value={review.registration} symbol={feeSymbol} profile="fee" />
+                    )
+                  }
+                ]
+              : []),
             ...(review.beforeFeeRows ?? []),
             {
               label: 'Network fee',

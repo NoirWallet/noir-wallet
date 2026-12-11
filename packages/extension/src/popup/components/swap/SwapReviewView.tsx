@@ -8,6 +8,7 @@ import {
   formatSortAddress,
   formatSymbol
 } from '@/lib/format'
+import { formatSwapReceiveSymbol } from '@/lib/swap-receive-symbol'
 import { cn } from '@/lib/utils'
 import {
   formatAmount,
@@ -100,8 +101,6 @@ interface SwapReviewViewProps {
     readonly symbol: string
     readonly signsOrder?: boolean
   }
-  hasSigningReview?: boolean
-  signingActionLabel?: string
   confirmLabel?: string
   /** Selected amount exceeds spendable balance once the fee delta is applied. */
   insufficient?: boolean
@@ -157,9 +156,7 @@ export function SwapReviewView({
   sourceTransferDetails,
   destinationDetails,
   approvalDetails,
-  hasSigningReview,
-  signingActionLabel = 'Sign Swap Order',
-  confirmLabel = 'Confirm Swap',
+  confirmLabel = 'Swap',
   insufficient,
   insufficientSymbol = tokenIn.symbol,
   actionStatus
@@ -179,11 +176,9 @@ export function SwapReviewView({
         : undefined)
   const actionLabel = combinedNetworkFee
     ? 'Approve & Swap'
-    : hasSigningReview
-      ? signingActionLabel
-      : approvalDetails
-        ? 'Approve token'
-        : confirmLabel
+    : approvalDetails
+      ? 'Approve token'
+      : confirmLabel
   const primaryAction = quoteReviewPrimaryAction({
     confirmLabel: actionLabel,
     onConfirm,
@@ -214,7 +209,7 @@ export function SwapReviewView({
               <AmountDisplay value={amountIn} symbol={formatSymbol(tokenIn.symbol)} prefix="−" />
             </DetailItem>
             <DetailItem label="Expected receive">
-              <AmountDisplay value={amountOut} symbol={formatSymbol(tokenOut.symbol)} />
+              <AmountDisplay value={amountOut} symbol={formatSwapReceiveSymbol(tokenOut)} />
             </DetailItem>
           </div>
         ) : (
@@ -281,7 +276,7 @@ export function SwapReviewView({
                 <span className="inline-flex max-w-full flex-col items-end gap-0.5 tabular-nums">
                   <span>
                     1 {formatSymbol(tokenIn.symbol)} = {formatTokenQuantity(rate)}{' '}
-                    {formatSymbol(tokenOut.symbol)}
+                    {formatSwapReceiveSymbol(tokenOut)}
                   </span>
                 </span>
               ) : (
@@ -295,7 +290,7 @@ export function SwapReviewView({
             ) : (
               <AmountDisplay
                 value={formatAmount(minAmountOut, tokenOut.decimals)}
-                symbol={formatSymbol(tokenOut.symbol)}
+                symbol={formatSwapReceiveSymbol(tokenOut)}
                 className="font-sans tabular-nums"
               />
             )}
@@ -535,7 +530,7 @@ export function SwapReviewView({
             }
             className={`min-w-0 flex-[2] text-sm text-black ${primaryAction.confirmTone === 'warning' ? 'bg-warning hover:bg-warning/90' : ''}`}
           >
-            {primaryAction.confirmLabel === 'Confirm Swap' ? 'Confirm' : primaryAction.confirmLabel}
+            {primaryAction.confirmLabel}
           </Button>
         </div>
       </div>
@@ -580,7 +575,11 @@ function QuoteAssetRow({
             >
               <AmountDisplay
                 value={amount}
-                symbol={formatSymbol(token.symbol)}
+                symbol={
+                  direction === 'receive'
+                    ? formatSwapReceiveSymbol(token)
+                    : formatSymbol(token.symbol)
+                }
                 prefix={direction === 'pay' ? '-' : '+'}
                 className="max-w-full justify-start gap-1 font-sans tabular-nums"
               />

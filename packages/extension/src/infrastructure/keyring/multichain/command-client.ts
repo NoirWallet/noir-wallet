@@ -22,6 +22,7 @@ export const MULTICHAIN_OPERATIONS = Object.freeze([
   'credential.lock-all',
   'credential.get-state',
   'account.derive-public',
+  'near.attached-key.create',
   'signing.prepare',
   'signing.confirm',
   'signing.verify',

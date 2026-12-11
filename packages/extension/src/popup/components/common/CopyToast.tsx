@@ -6,13 +6,22 @@ interface CopyToastProps {
   show: boolean
   message?: string
   error?: boolean
+  errorMessage?: string
+  lang?: string
 }
 
-export function CopyToast({ show, message = 'Copied', error = true }: CopyToastProps) {
+export function CopyToast({
+  show,
+  message = 'Copied',
+  error = true,
+  errorMessage = 'Could not copy',
+  lang
+}: CopyToastProps) {
   if (!show) return null
 
   return createPortal(
     <div
+      lang={lang}
       role={error ? 'alert' : 'status'}
       className="fixed top-4 left-1/2 -translate-x-1/2 z-[100] animate-in fade-in slide-in-from-top-2 duration-200"
     >
@@ -23,7 +32,7 @@ export function CopyToast({ show, message = 'Copied', error = true }: CopyToastP
           height={16}
           className={error ? 'text-destructive' : 'text-primary'}
         />
-        <span className="text-sm font-medium">{error ? 'Could not copy' : message}</span>
+        <span className="text-sm font-medium">{error ? errorMessage : message}</span>
       </div>
     </div>,
     document.body
@@ -58,8 +67,32 @@ export function useCopyToClipboard() {
   const [copiedKeys, setCopiedKeys] = useState<ReadonlySet<string>>(() => new Set())
   const timers = useRef(new Map<string, ReturnType<typeof setTimeout>>())
   const toastTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const clearTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const pendingClear = useRef<{ generation: number; dueAt: number } | null>(null)
+  const attempt = useRef(0)
+  const clearGeneration = useRef(0)
   const mounted = useRef(true)
   const requests = useRef(new Map<string, number>())
+
+  const clearPendingTimer = () => {
+    if (!clearTimer.current) return
+    clearTimeout(clearTimer.current)
+    clearTimer.current = null
+  }
+
+  const armClear = (plan: { generation: number; dueAt: number }) => {
+    clearPendingTimer()
+    pendingClear.current = plan
+    const wait = Math.max(0, plan.dueAt - Date.now())
+    clearTimer.current = setTimeout(() => {
+      clearTimer.current = null
+      if (!mounted.current || clearGeneration.current !== plan.generation) return
+      if (pendingClear.current !== plan) return
+      pendingClear.current = null
+      // 延迟清空失败时保持安静，避免把已经过期的复制改成失败提示。
+      void navigator.clipboard.writeText('').catch(() => {})
+    }, wait)
+  }
 
   useEffect(() => {
     mounted.current = true
@@ -67,14 +100,16 @@ export function useCopyToClipboard() {
       mounted.current = false
       for (const timer of timers.current.values()) clearTimeout(timer)
       if (toastTimer.current) clearTimeout(toastTimer.current)
+      clearPendingTimer()
     }
   }, [])
 
   const copyToClipboard = async (
     text: string,
     key = 'default',
-    options?: { toastOnSuccess?: boolean }
+    options?: { toastOnSuccess?: boolean; clearAfterMs?: number }
   ): Promise<boolean> => {
+    const currentAttempt = ++attempt.current
     const currentRequest = (requests.current.get(key) ?? 0) + 1
     requests.current.set(key, currentRequest)
     const oldTimer = timers.current.get(key)
@@ -82,10 +117,16 @@ export function useCopyToClipboard() {
     timers.current.delete(key)
     if (toastTimer.current) clearTimeout(toastTimer.current)
     toastTimer.current = null
+    // 新复制写完前先停掉旧的清空定时器，避免它清掉这次内容。写入失败再挂回原计划。
+    clearPendingTimer()
     setShowToast(false)
+    const stillCurrent = () =>
+      mounted.current &&
+      currentAttempt === attempt.current &&
+      currentRequest === requests.current.get(key)
     try {
       await navigator.clipboard.writeText(text)
-      if (!mounted.current || currentRequest !== requests.current.get(key)) return true
+      if (!stillCurrent()) return true
       setCopyFailed(false)
       if (options?.toastOnSuccess) {
         setShowToast(true)
@@ -108,9 +149,17 @@ export function useCopyToClipboard() {
           timers.current.delete(key)
         }, 2000)
       )
+      const clearAfterMs = options?.clearAfterMs
+      if (typeof clearAfterMs === 'number' && Number.isFinite(clearAfterMs) && clearAfterMs >= 0) {
+        armClear({ generation: ++clearGeneration.current, dueAt: Date.now() + clearAfterMs })
+      } else {
+        pendingClear.current = null
+      }
       return true
     } catch {
-      if (mounted.current && currentRequest === requests.current.get(key)) {
+      if (stillCurrent()) {
+        const displaced = pendingClear.current
+        if (displaced) armClear(displaced)
         setCopiedKeys(current => {
           const next = new Set(current)
           next.delete(key)

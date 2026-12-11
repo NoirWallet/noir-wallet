@@ -57,8 +57,8 @@ async function notifySendQueueBlocked(reason: EvmDAppSendQueueBlock): Promise<vo
     title: 'Transaction not sent',
     message:
       reason === 'nonce-recovery-required'
-        ? 'Open Activity to review the pending transaction before retrying.'
-        : 'Unable to verify the send queue. Try again.'
+        ? 'An earlier transaction needs attention. In Activity, choose Recover transaction.'
+        : 'Unable to verify the send queue. In Activity, choose Recover transaction to check it again.'
   })
 }
 
@@ -178,7 +178,8 @@ export function createBackgroundEvmDAppHandler(
     ...(privateTransfer === undefined ? {} : { privateTransfer }),
     operationStore: evmDAppOperationStore,
     signer,
-    rpc: createConfiguredEvmRpcClient(DEFAULT_NETWORK, network),
+    // The reads a dApp asks for are its own, not part of a transaction the wallet sends.
+    rpc: createConfiguredEvmRpcClient(DEFAULT_NETWORK, network, { direct: true }),
     resolveExecutionIdentity: async ({ context, reference, mainAddress, mainAddressIndex }) => {
       const state = await dappExecutionModeCoordinator.read({
         network: DEFAULT_NETWORK,

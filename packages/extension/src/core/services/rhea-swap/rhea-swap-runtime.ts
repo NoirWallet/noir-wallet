@@ -274,12 +274,14 @@ export function parseRheaSwapNearTransactionBatchReview(
       'sender',
       'summaries',
       'payloadFingerprint',
-      'expiresAt'
+      'expiresAt',
+      'networkFeeYocto'
     ],
     [],
     'RHEA Swap NEAR review'
   )
   const chainId = parseChainId(readString(value.chainId, 'RHEA Swap NEAR chain', 64)).id
+  const networkFeeYocto = readRawAmount(value.networkFeeYocto, 'RHEA Swap NEAR network fee')
   if (
     !chainId.startsWith('near:') ||
     !Array.isArray(value.summaries) ||
@@ -303,7 +305,8 @@ export function parseRheaSwapNearTransactionBatchReview(
       )
     ),
     payloadFingerprint: value.payloadFingerprint,
-    expiresAt: value.expiresAt as number
+    expiresAt: value.expiresAt as number,
+    networkFeeYocto
   })
 }
 

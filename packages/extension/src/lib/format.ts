@@ -15,6 +15,7 @@ export function formatTimestamp(timestamp: string | number | Date, template?: st
 export function formatSortAddress(address: string | undefined) {
   if (!address) return ''
   if (/[() ]/.test(address)) return address
+  if (/\.(?:near|testnet)\b/i.test(address)) return address
   const maxLength = 12
   const isLongAddress = address.length > maxLength
   return isLongAddress ? `${address.slice(0, 6)}...${address.slice(-6)}` : address
@@ -83,13 +84,13 @@ export function formatChainName(blockchain: string): string {
 }
 
 export function formatSymbol(symbol?: string) {
-  const displaySymbol = symbol?.replace(/\s*\(deprecated\)\s*$/i, '').trim() ?? ''
-  switch (displaySymbol) {
-    case 'wNEAR':
-      return 'NEAR'
-    default:
-      return displaySymbol
-  }
+  return symbol?.replace(/\s*\(deprecated\)\s*$/i, '').trim() ?? ''
+}
+
+/** Shield and Intents abstract balances present wrapped NEAR as NEAR. Chain rows do not. */
+export function formatShieldSymbol(symbol?: string) {
+  const displaySymbol = formatSymbol(symbol)
+  return displaySymbol === 'wNEAR' ? 'NEAR' : displaySymbol
 }
 
 export function formatInsufficientBalance(symbol?: string): string {

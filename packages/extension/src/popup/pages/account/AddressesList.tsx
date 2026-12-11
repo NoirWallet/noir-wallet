@@ -1,6 +1,8 @@
 import { useEffect, useMemo, useState } from 'react'
 import { useLocation, useSearchParams } from 'react-router-dom'
 import { Icon } from '@iconify/react'
+import { useTranslation } from '@/popup/i18n'
+import { portfolioMessages } from '@/popup/i18n/portfolio-messages'
 import { useNavigate } from '../../provider/Router'
 import { PageHeader } from '../../components/common/PageHeader'
 import { InlineError } from '../../components/common/InlineError'
@@ -42,6 +44,13 @@ import { useIncognitoSetup } from '@/popup/hooks/useIncognitoSetup'
 import { IncognitoSetupButton } from '@/popup/components/account/IncognitoSetupButton'
 import { supportsEvmPrivateExecution } from '@/core/chains/evm'
 import type { ActiveAccountIdentity } from '@/popup/lib/effective-active-account'
+import {
+  nearIncognitoReceiveUnavailableMessage,
+  revealNearIncognitoAddress,
+  selectNearReceiveAddress,
+  type NearReceiveSelection
+} from '@/popup/services/near-send-receive-page'
+import type { NearPrivateSendKeySource } from '@/popup/services/near-send-routing'
 
 interface AddressQrTarget {
   readonly network: AccountNetworkView
@@ -78,7 +87,14 @@ function AddressValue({
   )
 }
 
-function ZcashAddressLabel({ type }: { readonly type: AccountNetworkAddressView['privacy'] }) {
+function ZcashAddressLabel({
+  type,
+  translatePublicReceive
+}: {
+  readonly type: AccountNetworkAddressView['privacy']
+  readonly translatePublicReceive: boolean
+}) {
+  const { t } = useTranslation(portfolioMessages, translatePublicReceive ? undefined : 'en')
   return (
     <span
       className={cn(
@@ -86,7 +102,7 @@ function ZcashAddressLabel({ type }: { readonly type: AccountNetworkAddressView[
         type === 'shielded' ? 'bg-primary/15 text-primary' : 'border border-white/10 text-muted'
       )}
     >
-      {type === 'shielded' ? 'Shield' : 'Transparent'}
+      {type === 'shielded' ? 'Shield' : t('transparent')}
     </span>
   )
 }
@@ -117,6 +133,7 @@ function QrIcon() {
 function AddressActions({
   network,
   address,
+  translatePublicReceive = false,
   displayName,
   onCopy,
   isCopied,
@@ -124,20 +141,25 @@ function AddressActions({
 }: {
   readonly network: AccountNetworkView
   readonly address: AccountNetworkAddressView
+  readonly translatePublicReceive?: boolean
   readonly displayName?: string
   readonly onCopy: (address: string, key: string) => void
   readonly isCopied: (key: string) => boolean
   readonly onShowQr: (target: AddressQrTarget) => void
 }) {
-  const type = accountNetworkAddressLabel(network, address)
+  const { t } = useTranslation(portfolioMessages, translatePublicReceive ? undefined : 'en')
+  const type = translatePublicReceive
+    ? t('addressTypeTransparent')
+    : accountNetworkAddressLabel(network, address)
   const networkName = displayName ?? network.chain.displayName
+  const copyLabel = t('copyTypedAddress', { network: networkName, type })
   const copyKey = `${network.chain.id}-${address.scheme}`
   return (
     <div className="ml-auto flex shrink-0 items-center">
       <button
         type="button"
-        aria-label={`Copy ${networkName} ${type} address`}
-        title={`Copy ${networkName} ${type} address`}
+        aria-label={copyLabel}
+        title={copyLabel}
         className="wallet-interactive flex size-[26px] items-center justify-center rounded-lg text-foreground hover:bg-foreground/10 active:bg-foreground/15 focus-visible:outline-2 focus-visible:outline-primary focus-visible:outline-offset-2"
         onClick={() => onCopy(address.value, copyKey)}
       >
@@ -145,8 +167,8 @@ function AddressActions({
       </button>
       <button
         type="button"
-        aria-label={`Show ${networkName} ${type} address QR code`}
-        title="Show QR code"
+        aria-label={t('showTypedAddressQr', { network: networkName, type })}
+        title={t('showQr')}
         className="wallet-interactive flex size-[26px] items-center justify-center rounded-lg text-foreground hover:bg-foreground/10 active:bg-foreground/15 focus-visible:outline-2 focus-visible:outline-primary focus-visible:outline-offset-2"
         onClick={() => onShowQr({ network, address, displayName })}
       >
@@ -159,6 +181,7 @@ function AddressActions({
 function AddressRow({
   network,
   address,
+  translatePublicReceive,
   displayName,
   onCopy,
   isCopied,
@@ -166,6 +189,7 @@ function AddressRow({
 }: {
   readonly network: AccountNetworkView
   readonly address: AccountNetworkAddressView
+  readonly translatePublicReceive: boolean
   readonly displayName?: string
   readonly onCopy: (address: string, key: string) => void
   readonly isCopied: (key: string) => boolean
@@ -192,10 +216,13 @@ function AddressRow({
         value={address.value}
         className={cn('text-xs leading-4 text-muted', !zcashType && 'flex-1')}
       />
-      {zcashType && <ZcashAddressLabel type={zcashType} />}
+      {zcashType && (
+        <ZcashAddressLabel type={zcashType} translatePublicReceive={translatePublicReceive} />
+      )}
       <AddressActions
         network={network}
         address={address}
+        translatePublicReceive={translatePublicReceive && zcashType === 'transparent'}
         displayName={displayName}
         onCopy={onCopy}
         isCopied={isCopied}
@@ -205,9 +232,75 @@ function AddressRow({
   )
 }
 
+function nearAccountKeySource(
+  kind: 'software' | 'private-key' | 'hardware'
+): NearPrivateSendKeySource {
+  if (kind === 'hardware') return 'hardware'
+  if (kind === 'private-key') return 'imported'
+  return 'software'
+}
+
+function nearReceiveSelection(
+  network: AccountNetworkView,
+  mode: 'public' | 'private',
+  keySource: NearPrivateSendKeySource
+): NearReceiveSelection | null {
+  if (network.chain.family !== 'near') return null
+  return selectNearReceiveAddress({
+    mode: mode === 'private' ? 'incognito' : 'public',
+    keySource,
+    mainAccountId:
+      network.addresses.find(address => address.preferredForReceive)?.value ??
+      network.addresses[0]?.value,
+    persistedPeaAccountId: network.privateExecutionAddress
+  })
+}
+
+function NearIncognitoSetupRow({
+  network,
+  status,
+  complete,
+  onRetry
+}: {
+  readonly network: AccountNetworkView
+  readonly status: 'loading' | 'available' | 'complete' | 'error' | 'unsupported'
+  readonly complete: () => Promise<boolean>
+  readonly onRetry: () => void
+}) {
+  const displayName = accountNetworkLabel(network)
+  return (
+    <section
+      className="flex min-h-[72px] min-w-0 items-center gap-[13px] border-b border-border/40 py-2"
+      aria-label={`${displayName} Incognito setup`}
+    >
+      <ChainIcon
+        chain={accountNetworkIconChain(network)}
+        width={32}
+        height={32}
+        className="shrink-0 rounded-lg"
+      />
+      <span className="min-w-0 flex-1 truncate text-base font-medium">{displayName}</span>
+      {status === 'error' ? (
+        <Button type="button" variant="outline" onClick={onRetry}>
+          Retry
+        </Button>
+      ) : status === 'loading' || status === 'unsupported' ? (
+        <div role="status" aria-label="Loading Incognito setup">
+          <Skeleton className="h-8 w-14" />
+        </div>
+      ) : status === 'available' ? (
+        <IncognitoSetupButton complete={complete} />
+      ) : null}
+    </section>
+  )
+}
+
 function AddressNetworkGroup({
   network,
   mode,
+  keySource,
+  incognitoSetupCompleted,
+  translatePublicReceive,
   onCopy,
   isCopied,
   onCopyPrivateExecution,
@@ -216,19 +309,34 @@ function AddressNetworkGroup({
 }: {
   readonly network: AccountNetworkView
   readonly mode: 'public' | 'private'
+  readonly keySource: NearPrivateSendKeySource
+  readonly incognitoSetupCompleted: boolean
+  readonly translatePublicReceive: boolean
   readonly onCopy: (address: string, key: string) => void
   readonly isCopied: (key: string) => boolean
   readonly onCopyPrivateExecution: (address: string) => void
   readonly onShowQr: (target: AddressQrTarget) => void
   readonly onOpenSettings?: () => void
 }) {
+  const nearSelection = nearReceiveSelection(network, mode, keySource)
+  const publicNearAddress =
+    mode === 'public' && nearSelection?.status === 'address' ? nearSelection.address : null
   const addresses =
-    network.chain.family === 'zcash'
-      ? [...network.addresses].sort(
-          (left, right) =>
-            Number(left.privacy === 'shielded') - Number(right.privacy === 'shielded')
-        )
-      : network.addresses
+    publicNearAddress !== null
+      ? [
+          network.addresses.find(address => address.value === publicNearAddress) ?? {
+            value: publicNearAddress,
+            scheme: 'near',
+            privacy: 'transparent' as const,
+            preferredForReceive: true
+          }
+        ]
+      : network.chain.family === 'zcash'
+        ? [...network.addresses].sort(
+            (left, right) =>
+              Number(left.privacy === 'shielded') - Number(right.privacy === 'shielded')
+          )
+        : network.addresses
   const privateExecutionAddress =
     network.chain.family === 'evm' ? network.privateExecutionAddress : undefined
   const displayName = accountNetworkLabel(network)
@@ -246,6 +354,64 @@ function AddressNetworkGroup({
       className="shrink-0 rounded-lg"
     />
   )
+
+  const nearIncognito = revealNearIncognitoAddress({
+    selection: mode === 'private' ? nearSelection : null,
+    setupCompleted: incognitoSetupCompleted
+  })
+
+  if (mode === 'private' && network.chain.family === 'near') {
+    if (nearIncognito?.status !== 'address') return null
+    return (
+      <section
+        className="flex min-h-[72px] min-w-0 items-center gap-[13px] border-b border-border/40 py-2"
+        aria-label={`${displayName} Incognito address`}
+      >
+        {icon}
+        <div className="min-w-0 flex-1">
+          <h2 className="flex min-w-0 items-center gap-1.5 text-base font-medium leading-[21px] text-foreground">
+            <span className="truncate">{displayName}</span>
+          </h2>
+          <AddressValue
+            value={nearIncognito.address}
+            className="mt-0.5 block text-xs leading-4 text-muted"
+          />
+        </div>
+        <div className="flex shrink-0 items-center gap-1">
+          <button
+            type="button"
+            title="Copy Incognito address"
+            aria-label={`Copy ${displayName} Incognito address`}
+            className="wallet-interactive flex size-[26px] items-center justify-center rounded-md text-muted hover:bg-white/10 hover:text-foreground active:bg-white/15 focus-visible:outline-2 focus-visible:outline-primary focus-visible:outline-offset-2"
+            onClick={() => onCopyPrivateExecution(nearIncognito.address)}
+          >
+            <Icon icon="lucide:copy" width={17} height={17} />
+          </button>
+          <button
+            type="button"
+            title="Show QR code"
+            aria-label={`Show ${displayName} Incognito address QR code`}
+            className="wallet-interactive flex size-[26px] items-center justify-center rounded-md text-muted hover:bg-white/10 hover:text-foreground active:bg-white/15 focus-visible:outline-2 focus-visible:outline-primary focus-visible:outline-offset-2"
+            onClick={() =>
+              onShowQr({
+                network,
+                displayName,
+                confidential: true,
+                address: {
+                  value: nearIncognito.address,
+                  scheme: 'near',
+                  privacy: 'transparent',
+                  preferredForReceive: true
+                }
+              })
+            }
+          >
+            <Icon icon="lucide:qr-code" width={17} height={17} />
+          </button>
+        </div>
+      </section>
+    )
+  }
 
   if (mode === 'private' && privateExecutionAddress) {
     return (
@@ -361,6 +527,7 @@ function AddressNetworkGroup({
             key={`${address.scheme}:${address.value}`}
             network={network}
             address={address}
+            translatePublicReceive={translatePublicReceive}
             displayName={displayName}
             onCopy={onCopy}
             isCopied={isCopied}
@@ -379,6 +546,7 @@ export function AddressesList({
   readonly receive?: boolean
   readonly receiveAccount?: ActiveAccountIdentity
 }) {
+  const { t } = useTranslation(portfolioMessages, receive ? undefined : 'en')
   const location = useLocation()
   const [searchParams] = useSearchParams()
   const activeWalletId = useWalletStore(state => state.currentWalletId)
@@ -389,13 +557,15 @@ export function AddressesList({
   const accountId =
     searchParams.get('accountId') ??
     (receive ? (receiveAccount?.accountId ?? activeAccountId) : null)
+  const requestedIncognito =
+    searchParams.get('mode') === 'incognito' || searchParams.get('mode') === 'private'
 
   if (!walletId || !accountId) {
     return (
       <div className="page-container">
-        <PageHeader title="Address" showBack />
+        <PageHeader title={t('address')} showBack />
         <div className="flex flex-1 items-center justify-center px-5">
-          <p className="text-center text-muted">No account available</p>
+          <p className="text-center text-muted">{t('noAccount')}</p>
         </div>
       </div>
     )
@@ -403,12 +573,13 @@ export function AddressesList({
 
   return (
     <AccountAddressesList
-      key={JSON.stringify([network, walletId, accountId, location.key])}
+      key={JSON.stringify([network, walletId, accountId, location.key, requestedIncognito])}
       network={network}
       walletId={walletId}
       accountId={accountId}
       active={walletId === activeWalletId && accountId === activeAccountId}
       receive={receive}
+      requestedIncognito={requestedIncognito}
     />
   )
 }
@@ -418,13 +589,15 @@ function AccountAddressesList({
   accountId,
   network,
   active,
-  receive
+  receive,
+  requestedIncognito
 }: {
   readonly walletId: string
   readonly accountId: string
   readonly network: typeof DEFAULT_NETWORK
   readonly active: boolean
   readonly receive: boolean
+  readonly requestedIncognito: boolean
 }) {
   const { navigate } = useNavigate()
   const { copyToClipboard, showToast, isCopied, copyFailed } = useCopyToClipboard()
@@ -457,13 +630,22 @@ function AccountAddressesList({
               .includes(networkQuery.trim().toLowerCase()))
       )
     : []
-  const [selectedMode, setMode] = useState<'public' | 'private' | null>(null)
-  const mode = privateExecutionSupported ? (selectedMode ?? defaultMode) : 'public'
+  const [selectedMode, setMode] = useState<'public' | 'private' | null>(
+    requestedIncognito ? 'private' : null
+  )
+  const [accountKeySource, setAccountKeySource] = useState<NearPrivateSendKeySource>('software')
+  const mode =
+    !privateExecutionSupported && !requestedIncognito
+      ? 'public'
+      : (selectedMode ?? (requestedIncognito ? 'private' : defaultMode))
+  const { t } = useTranslation(portfolioMessages, receive && mode === 'public' ? undefined : 'en')
   const [evmExpanded, setEvmExpanded] = useState(false)
   const [networks, setNetworks] = useState<readonly AccountNetworkView[]>([])
   const [accountIdentity, setAccountIdentity] = useState<{ name: string } | null>(null)
   const [loading, setLoading] = useState(true)
-  const [error, setError] = useState<string | null>(null)
+  const [error, setError] = useState<
+    'noEnabledNetworkAddresses' | 'loadAccountAddressesFailed' | null
+  >(null)
   const [canRetry, setCanRetry] = useState(false)
   const [loadAttempt, setLoadAttempt] = useState(0)
   const [qrTarget, setQrTarget] = useState<AddressQrTarget | null>(null)
@@ -472,6 +654,11 @@ function AccountAddressesList({
     readonly qrTarget?: AddressQrTarget
     readonly copyKey?: string
   } | null>(null)
+
+  useEffect(
+    () => setMode(requestedIncognito ? 'private' : null),
+    [walletId, accountId, requestedIncognito]
+  )
 
   useEffect(() => {
     let cancelled = false
@@ -492,23 +679,25 @@ function AccountAddressesList({
           candidate => candidate.walletId === walletId && candidate.accountId === accountId
         )
         if (!entry || entry.networks.length === 0) {
-          setError('No enabled network addresses are available for this account.')
+          setError('noEnabledNetworkAddresses')
           return
         }
-        const canUsePrivate = supportsEvmPrivateExecution(entry.walletSource)
-        setPrivateExecutionSupported(canUsePrivate)
+        const canUseEvmPrivate = supportsEvmPrivateExecution(entry.walletSource)
+        const keySource = nearAccountKeySource(entry.walletSource.kind)
+        const hasNearAccount = entry.networks.some(network => network.chain.family === 'near')
+        setAccountKeySource(keySource)
+        setPrivateExecutionSupported(canUseEvmPrivate || hasNearAccount)
         setNetworks(
-          canUsePrivate
-            ? entry.networks
-            : entry.networks.map(network => ({
-                ...network,
-                privateExecutionAddress: undefined
-              }))
+          entry.networks.map(network =>
+            network.chain.family === 'evm' && !canUseEvmPrivate
+              ? { ...network, privateExecutionAddress: undefined }
+              : network
+          )
         )
         setAccountIdentity({ name: entry.accountDisplayName })
       } catch {
         if (!cancelled) {
-          setError('Unable to load addresses for this account.')
+          setError('loadAccountAddressesFailed')
           setCanRetry(true)
         }
       } finally {
@@ -524,8 +713,16 @@ function AccountAddressesList({
   const hasPrivateAddresses = networks.some(
     network => network.chain.family === 'evm' && Boolean(network.privateExecutionAddress)
   )
+  const hasNearIncognito = networks.some(
+    network => nearReceiveSelection(network, 'private', accountKeySource)?.status === 'address'
+  )
 
-  const incognitoSetup = useIncognitoSetup(network, walletId, accountId, hasPrivateAddresses)
+  const incognitoSetup = useIncognitoSetup(
+    network,
+    walletId,
+    accountId,
+    hasPrivateAddresses || hasNearIncognito
+  )
   const privateSetupCompleted = incognitoSetup.status === 'complete'
   useEffect(() => {
     if (privateSetupCompleted) return
@@ -539,13 +736,16 @@ function AccountAddressesList({
       network =>
         (mode === 'public' ||
           network.chain.family === 'zcash' ||
-          (network.chain.family === 'evm' && Boolean(network.privateExecutionAddress))) &&
+          (network.chain.family === 'evm' && Boolean(network.privateExecutionAddress)) ||
+          nearReceiveSelection(network, 'private', accountKeySource)?.status === 'address') &&
         (!query ||
           `${accountNetworkLabel(network)} ${network.chain.displayName}`
             .toLowerCase()
             .includes(query))
     )
-  }, [networkQuery, networks, mode])
+  }, [accountKeySource, networkQuery, networks, mode])
+  const hasNearAccount = networks.some(network => network.chain.family === 'near')
+  const canOpenIncognito = hasPrivateAddresses || hasNearIncognito || hasNearAccount
   const evmNetworks = filteredNetworks.filter(network => network.chain.family === 'evm')
   const otherNetworks = filteredNetworks.filter(network => network.chain.family !== 'evm')
   const otherChainNetworks = otherNetworks.filter(network => network.chain.family !== 'zcash')
@@ -565,6 +765,9 @@ function AccountAddressesList({
       key={network.chain.id}
       network={network}
       mode={mode}
+      keySource={accountKeySource}
+      incognitoSetupCompleted={privateSetupCompleted}
+      translatePublicReceive={receive && mode === 'public'}
       onCopy={(value, key) => void copyToClipboard(value, key)}
       isCopied={isCopied}
       onCopyPrivateExecution={address => setPrivateAddressAction({ address })}
@@ -615,44 +818,68 @@ function AccountAddressesList({
   )
 
   const AddressLoadError = receive ? TransactionNotice : InlineError
+  const qrIsTransparent =
+    qrTarget?.network.chain.family === 'zcash' && qrTarget.address.privacy === 'transparent'
+  const { t: qrCopy } = useTranslation(
+    portfolioMessages,
+    receive &&
+      mode === 'public' &&
+      (qrTarget?.network.chain.family === 'evm' || qrIsTransparent) &&
+      !qrTarget.confidential
+      ? undefined
+      : 'en'
+  )
+  const qrAddressType = qrTarget && accountNetworkAddressLabel(qrTarget.network, qrTarget.address)
+  const qrTypeLabel = qrTarget?.confidential
+    ? 'Incognito'
+    : qrAddressType === 'transparent'
+      ? qrCopy('addressTypeTransparent')
+      : qrAddressType === 'mixed'
+        ? qrCopy('addressTypeMixed')
+        : (qrAddressType ?? '')
 
   return (
     <div className="page-container">
-      <CopyToast show={showToast} error={copyFailed} message="Address copied" />
-      <PageHeader title="Address" showBack />
+      <CopyToast show={showToast} error={copyFailed} message={t('addressCopied')} />
+      <PageHeader title={t('address')} showBack />
 
       <div className="page-content min-h-0 !px-4 !pt-2">
         <SearchInput
           value={networkQuery}
           onChange={event => setNetworkQuery(event.target.value)}
-          placeholder="Search Network"
-          aria-label="Search Network"
+          placeholder={t('searchNetwork')}
+          aria-label={t('searchNetwork')}
           className="h-[46px] rounded-lg text-sm font-normal leading-[18px]"
           iconSize={18}
         />
 
         {loading ? (
-          <ListSkeleton rows={4} label="Loading addresses" className="mt-5" card />
+          <ListSkeleton rows={4} label={t('loadingAddresses')} className="mt-5" card />
         ) : error ? (
           <AddressLoadError
-            message={error}
+            message={t(error)}
+            retryLabel={t(receive ? 'tryAgain' : 'retry')}
             onRetry={canRetry ? () => setLoadAttempt(value => value + 1) : undefined}
             className="mt-5"
           />
         ) : filteredNetworks.length === 0 && missingFamilies.length === 0 ? (
-          <p className="py-10 text-center text-sm text-muted">No matching networks</p>
+          <p role="status" className="py-10 text-center text-sm leading-5 text-muted">
+            {mode === 'private' && hasNearAccount
+              ? nearIncognitoReceiveUnavailableMessage(accountKeySource)
+              : t('noMatchingNetworks')}
+          </p>
         ) : (
-          <div role="region" className="mt-3 pb-4" aria-label="Account network addresses">
+          <div role="region" className="mt-3 pb-4" aria-label={t('accountNetworkAddresses')}>
             {missingFamilies.includes('zcash') && renderMissingFamily('zcash')}
             {otherNetworks.filter(network => network.chain.family === 'zcash').map(renderNetwork)}
             {missingFamilies.includes('evm') && renderMissingFamily('evm')}
             {showOtherChains && (
               <div className="mt-3 flex min-h-10 min-w-0 items-center justify-between gap-2 border-t border-border/40 pt-2">
-                <h2 className="min-w-0 text-sm text-wallet-secondary">Other chains</h2>
+                <h2 className="min-w-0 text-sm text-wallet-secondary">{t('otherChains')}</h2>
                 <div className="flex shrink-0 items-center gap-1">
                   <div
                     role="group"
-                    aria-label="Other chains address mode"
+                    aria-label={t('otherChainsAddressMode')}
                     className="flex h-8 shrink-0 gap-0.5 rounded-md bg-card p-0.5"
                   >
                     <button
@@ -664,12 +891,12 @@ function AccountAddressesList({
                         mode === 'public' ? 'bg-foreground/15 text-foreground' : 'text-muted'
                       )}
                     >
-                      Public
+                      {t('public')}
                     </button>
                     <button
                       type="button"
                       aria-pressed={mode === 'private'}
-                      disabled={!hasPrivateAddresses}
+                      disabled={!canOpenIncognito}
                       onClick={() => setMode('private')}
                       className={cn(
                         'wallet-interactive min-w-[55px] rounded px-1.5 text-xs font-medium enabled:hover:bg-white/10 enabled:active:bg-white/15 focus-visible:outline-2 focus-visible:outline-primary focus-visible:outline-offset-2 disabled:opacity-40',
@@ -758,8 +985,11 @@ function AccountAddressesList({
                       <div className="flex shrink-0">
                         <button
                           type="button"
-                          title="Copy address"
-                          aria-label={`Copy EVM ${mode} address`}
+                          title={t('copyAddress')}
+                          aria-label={t('copyTypedAddress', {
+                            network: 'EVM',
+                            type: mode === 'public' ? t('addressModePublic') : mode
+                          })}
                           onClick={() =>
                             mode === 'private'
                               ? setPrivateAddressAction({ address: evmAddress })
@@ -775,8 +1005,11 @@ function AccountAddressesList({
                         </button>
                         <button
                           type="button"
-                          title="Show QR code"
-                          aria-label={`Show EVM ${mode} address QR code`}
+                          title={t('showQr')}
+                          aria-label={t('showTypedAddressQr', {
+                            network: 'EVM',
+                            type: mode === 'public' ? t('addressModePublic') : mode
+                          })}
                           onClick={() => {
                             const target = firstEvm.addresses[0]
                             if (!target) return
@@ -802,7 +1035,32 @@ function AccountAddressesList({
                 {!privateEvmClosed && evmExpanded && evmNetworks.map(renderNetwork)}
               </div>
             )}
-            {otherChainNetworks.map(renderNetwork)}
+            {mode === 'private' && hasNearAccount && !hasNearIncognito && (
+              <p role="status" className="py-3 text-xs leading-4 text-muted">
+                {nearIncognitoReceiveUnavailableMessage(accountKeySource)}
+              </p>
+            )}
+            {otherChainNetworks.map(network => {
+              if (mode === 'private' && network.chain.family === 'near') {
+                const reveal = revealNearIncognitoAddress({
+                  selection: nearReceiveSelection(network, 'private', accountKeySource),
+                  setupCompleted: privateSetupCompleted
+                })
+                if (reveal?.status === 'setup') {
+                  return (
+                    <NearIncognitoSetupRow
+                      key={network.chain.id}
+                      network={network}
+                      status={incognitoSetup.status}
+                      complete={incognitoSetup.complete}
+                      onRetry={incognitoSetup.retry}
+                    />
+                  )
+                }
+                if (reveal?.status !== 'address') return null
+              }
+              return renderNetwork(network)
+            })}
           </div>
         )}
       </div>
@@ -822,13 +1080,16 @@ function AccountAddressesList({
           {qrTarget && (
             <>
               <DialogTitle className="sr-only">
-                {qrTarget.confidential ? 'Incognito Address' : 'Receiving Address'}
+                {qrTarget.confidential ? 'Incognito Address' : qrCopy('receivingAddress')}
               </DialogTitle>
               <ReceivingAddressLayout
-                title={qrTarget.confidential ? 'Incognito Address' : 'Receiving Address'}
+                title={qrTarget.confidential ? 'Incognito Address' : qrCopy('receivingAddress')}
+                closeLabel={qrCopy('closeReceivingAddress')}
                 onClose={() => setQrTarget(null)}
                 qrValue={qrTarget.address.value}
-                qrLabel={`${qrTarget.displayName ?? qrTarget.network.chain.displayName} address QR code`}
+                qrLabel={qrCopy('namedAddressQr', {
+                  name: qrTarget.displayName ?? qrTarget.network.chain.displayName
+                })}
                 identity={
                   <div className="flex min-w-0 items-center gap-3">
                     <AccountAvatar
@@ -844,7 +1105,7 @@ function AccountAddressesList({
                               accountIdentity.name,
                               accountDisplayNames
                             )
-                          : 'Account'}
+                          : qrCopy('account')}
                       </p>
                       <p className="flex items-center gap-1.5 text-sm text-muted">
                         <ChainIcon
@@ -869,23 +1130,22 @@ function AccountAddressesList({
                         message={
                           qrTarget.confidential
                             ? PRIVATE_ADDRESS_WARNING
-                            : 'This address and its activity are publicly visible on-chain.'
+                            : qrCopy('publicAddressWarning')
                         }
                       />
                     </DialogDescription>
                   ) : (
                     <DialogDescription className="sr-only">
-                      Scan this code to receive funds.
+                      {qrCopy('scanToReceive')}
                     </DialogDescription>
                   )
                 }
               >
                 <h2 className="mt-5 text-center text-xl font-medium leading-7">
-                  {qrTarget.displayName ?? accountNetworkLabel(qrTarget.network)}{' '}
-                  {qrTarget.confidential
-                    ? 'Incognito'
-                    : accountNetworkAddressLabel(qrTarget.network, qrTarget.address)}{' '}
-                  address
+                  {qrCopy('typedAddress', {
+                    network: qrTarget.displayName ?? accountNetworkLabel(qrTarget.network),
+                    type: qrTypeLabel
+                  })}
                 </h2>
                 <div className="mt-4 flex w-full min-w-0 items-center gap-3 rounded-lg border border-white/10 bg-wallet-surface p-3">
                   <p
@@ -910,7 +1170,7 @@ function AccountAddressesList({
                     }
                   >
                     <CopyFeedbackIcon copied={isCopied('qr-address')} width={17} height={17} />
-                    {isCopied('qr-address') ? 'Copied' : 'Copy'}
+                    {qrCopy(isCopied('qr-address') ? 'copied' : 'copy')}
                   </Button>
                 </div>
               </ReceivingAddressLayout>

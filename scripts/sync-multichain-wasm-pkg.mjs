@@ -14,12 +14,12 @@ import {
 } from './lib/wasm-package-integrity.mjs'
 
 const SOURCE_REPOSITORY = 'https://github.com/NoirWallet/multichain-wallet-wasm.git'
-const SOURCE_COMMIT = 'cbd8ffbb192d67a3bd19eb5a4dcc38669f5e4f7a'
-const ABI_VERSION = 'wallet-engine-cbd8ffb-v5'
+const SOURCE_COMMIT = '3910be7ad0a80a135e278d312cacdfc5c5614d45'
+const ABI_VERSION = 'wallet-engine-3910be7-v1'
 const RUST_TOOLCHAIN = '1.96.1'
 const WASM_PACK_VERSION = '0.14.0'
 const WASM_BINDGEN_VERSION = '0.2.126'
-const LLVM_VERSION = '22.1.4'
+const LLVM_VERSION = '22.1.8'
 const CAPABILITIES = Object.freeze(
   [
     'account.bitcoin.batch-derive',
@@ -29,6 +29,9 @@ const CAPABILITIES = Object.freeze(
     'account.evm.imported',
     'account.near.derive',
     'account.near.imported',
+    'account.near.ml-dsa-65.derive',
+    'account.near.ml-dsa-65.imported',
+    'account.pea-v1.derive',
     'account.solana.derive',
     'account.solana.imported',
     'bitcoin.bip322.full.sign',
@@ -44,6 +47,7 @@ const CAPABILITIES = Object.freeze(
     'credential.import-private-key-bip122',
     'credential.import-private-key-eip155',
     'credential.import-private-key-near',
+    'credential.import-private-key-near-ml-dsa-65',
     'credential.import-private-key-solana',
     'credential.passphrase-empty-only',
     'evm.eip191.sign',
@@ -52,6 +56,9 @@ const CAPABILITIES = Object.freeze(
     'evm.pea-v1.eip712.sign',
     'evm.pea-v1.transaction.sign',
     'evm.transaction.sign',
+    'near.ml-dsa-65.message.sign',
+    'near.ml-dsa-65.pea.derive',
+    'near.ml-dsa-65.transaction.sign',
     'near.nep413.sign',
     'near.nep413.verify',
     'near.transaction.sign',

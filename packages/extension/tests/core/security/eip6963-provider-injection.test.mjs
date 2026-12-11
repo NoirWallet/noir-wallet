@@ -1,4 +1,5 @@
 import { test } from 'node:test'
+import assert from 'node:assert/strict'
 import { expect } from '@playwright/test'
 import { readFileSync } from 'node:fs'
 import vm from 'node:vm'
@@ -74,7 +75,8 @@ class TestCustomEvent extends TestEvent {
 function createHarness(
   enabledChainFeatureFlags = ['chain.evm'],
   authorizedEvmAccounts = [],
-  includeExistingEthereum = true
+  includeExistingEthereum = true,
+  nearOverride = {}
 ) {
   const listeners = new Map()
   const announcements = []
@@ -139,30 +141,42 @@ function createHarness(
                         ? { address: 'HAgk14JpMQLgt6rVgv7cBQFJWFto5Dqxi472uT3DKpqk' }
                         : {
                             address: 'named-account.near',
-                            publicKey: `ed25519:${'1'.repeat(32)}`
+                            publicKey: nearOverride.publicKey ?? `ed25519:${'1'.repeat(32)}`
                           }
                   }
-                : method === 'signAndSendTransaction'
+                : method === 'getNetwork' && message.chainId === 'near'
                   ? {
                       target: 'noir-provider',
                       requestId: message.requestId,
-                      result:
-                        message.chainId === 'near'
-                          ? { transaction: { hash: 'near-hash' }, status: { SuccessValue: '' } }
-                          : '1'.repeat(64)
+                      result: 'near:mainnet'
                     }
-                  : {
-                      target: 'noir-provider',
-                      requestId: message.requestId,
-                      result:
-                        method === 'eth_chainId'
-                          ? '0x1'
-                          : method === 'wallet_switchEthereumChain'
-                            ? null
-                            : method === 'eth_accounts' || method === 'eth_requestAccounts'
-                              ? authorizedEvmAccounts
-                              : []
-                    }
+                  : method === 'signMessage' && message.chainId === 'near'
+                    ? {
+                        target: 'noir-provider',
+                        requestId: message.requestId,
+                        result: nearOverride.signMessage
+                      }
+                    : method === 'signAndSendTransaction'
+                      ? {
+                          target: 'noir-provider',
+                          requestId: message.requestId,
+                          result:
+                            message.chainId === 'near'
+                              ? { transaction: { hash: 'near-hash' }, status: { SuccessValue: '' } }
+                              : '1'.repeat(64)
+                        }
+                      : {
+                          target: 'noir-provider',
+                          requestId: message.requestId,
+                          result:
+                            method === 'eth_chainId'
+                              ? '0x1'
+                              : method === 'wallet_switchEthereumChain'
+                                ? null
+                                : method === 'eth_accounts' || method === 'eth_requestAccounts'
+                                  ? authorizedEvmAccounts
+                                  : []
+                        }
       const sendResponse = () => {
         for (const listener of [...(listeners.get('message') ?? [])]) {
           listener({ source: windowMock, data: response })
@@ -459,10 +473,17 @@ test.describe('EIP-6963 provider injection', () => {
     expect(harness.windowMock.noirwallet.near).toMatchObject({
       requestSignIn: expect.any(Function),
       getAccounts: expect.any(Function),
+      getNetwork: expect.any(Function),
       signOut: expect.any(Function),
       signTransaction: expect.any(Function),
       requestSignTransactions: expect.any(Function),
+      signAndSendTransaction: expect.any(Function),
       signMessage: expect.any(Function)
+    })
+    expect(await harness.windowMock.noirwallet.near.getNetwork()).toBe('near:mainnet')
+    expect(harness.pageRequests.at(-1)).toMatchObject({
+      chainId: 'near',
+      payload: { method: 'getNetwork', params: [] }
     })
     expect(harness.windowMock.noirwallet.near.getBalance).toBeUndefined()
 
@@ -586,4 +607,60 @@ test.describe('EIP-6963 provider injection', () => {
       payload: { method: 'disconnect', params: [] }
     })
   })
+})
+
+test('NEAR sign-in and signMessage accept an ML-DSA-65 public key', async () => {
+  const alphabet = '123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz'
+  const bytes = new Uint8Array(1952).fill(2)
+  let number = 0n
+  for (const byte of bytes) number = (number << 8n) | BigInt(byte)
+  let encoded = ''
+  while (number > 0n) {
+    encoded = alphabet[Number(number % 58n)] + encoded
+    number /= 58n
+  }
+  const publicKey = `ml-dsa-65:${encoded}`
+  const signature = 'A'.repeat(Math.ceil(3309 / 3) * 4)
+  const harness = createHarness(['chain.near'], [], true, {
+    publicKey,
+    signMessage: {
+      accountId: 'named-account.near',
+      publicKey,
+      signature
+    }
+  })
+  const connection = await harness.windowMock.noirwallet.near.requestSignIn()
+  expect(connection.accessKey.publicKey).toBe(publicKey)
+  const signed = await harness.windowMock.noirwallet.near.signMessage({
+    message: 'hello',
+    recipient: 'app.near',
+    nonce: new Uint8Array(32)
+  })
+  expect(signed).toMatchObject({ accountId: 'named-account.near', publicKey, signature })
+
+  const shortKey = createHarness(['chain.near'], [], true, {
+    publicKey: `ml-dsa-65:${'1'.repeat(32)}`
+  })
+  await assert.rejects(
+    () => shortKey.windowMock.noirwallet.near.requestSignIn(),
+    /invalid NEAR access key/
+  )
+
+  const longSignature = createHarness(['chain.near'], [], true, {
+    publicKey,
+    signMessage: {
+      accountId: 'named-account.near',
+      publicKey,
+      signature: `${signature}A`
+    }
+  })
+  await assert.rejects(
+    () =>
+      longSignature.windowMock.noirwallet.near.signMessage({
+        message: 'hello',
+        recipient: 'app.near',
+        nonce: new Uint8Array(32)
+      }),
+    /invalid NEAR message signature/
+  )
 })

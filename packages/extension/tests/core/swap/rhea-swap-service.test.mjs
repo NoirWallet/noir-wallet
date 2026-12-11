@@ -2,6 +2,7 @@ import { test } from 'node:test'
 import { expect } from '@playwright/test'
 import { decodeFunctionData, erc20Abi } from 'viem'
 import { ConfidentialFundingApi } from '../../../src/services/confidential/confidential-funding-api.ts'
+import { parseNearDAppTransactionBatch } from '../../../src/background/near-dapp-codecs.ts'
 import { PublicConfidentialTransfer } from '../../../src/background/public-confidential-transfer.ts'
 import { RheaSwapCatalogClient } from '../../../src/background/rhea-swap-catalog-client.ts'
 import {
@@ -13,7 +14,11 @@ import {
 import { getZcashChainId } from '../../../src/core/chains/registry/index.ts'
 import { parseTrustedExtensionRuntimeMessage } from '../../../src/lib/runtime-message-security.ts'
 import { readRheaDestinationHash } from '../../../src/core/services/rhea-swap/rhea-order-status.ts'
-import { parseRheaSwapReviewView } from '../../../src/core/services/rhea-swap/rhea-swap-runtime.ts'
+import {
+  parseRheaSwapCatalogResult,
+  parseRheaSwapReviewView
+} from '../../../src/core/services/rhea-swap/rhea-swap-runtime.ts'
+import { withNearNativeCatalogToken } from '../../../src/core/services/rhea-swap/rhea-swap-near-wrap.ts'
 import {
   MemoryRheaSwapQuoteSessionStore,
   RheaSwapService
@@ -296,6 +301,230 @@ test('uses the 1Click route and refund owner for all basic confidential quotes a
     await expect(
       service.quote(request, undefined, { ...scope, purpose: 'public-private-move' })
     ).rejects.toThrow('already includes the wallet fee recipient')
+  } finally {
+    globalThis.fetch = originalFetch
+  }
+})
+
+test('quotes a NEAR public-private move through 1Click and pays the solver deposit address', async () => {
+  const depositAddress = 'cd'.repeat(32)
+  const usdt = {
+    assetId: 'nep141:usdt.tether-token.near',
+    symbol: 'USDT',
+    decimals: 6
+  }
+  const asset = {
+    chain: 'near',
+    address: 'usdt.tether-token.near',
+    symbol: 'USDT',
+    decimals: 6
+  }
+  const request = {
+    fromChain: 'near',
+    toChain: 'near',
+    tokenIn: asset,
+    tokenOut: asset,
+    amountIn: '1000000',
+    slippageBps: 50,
+    sender: 'alice.near',
+    recipient: 'ab'.repeat(32),
+    confidentiality: 'basic'
+  }
+  const config = {
+    oneClickApiUrl: 'https://example.test/1click',
+    oneClickDirectApiUrl: 'https://example.test/1click',
+    rheaSwapApiUrl: 'https://example.test'
+  }
+  const fees = [{ recipient: 'noir_swap.near', fee: 2 }]
+  const originalFetch = globalThis.fetch
+  globalThis.fetch = async (url, init) => {
+    expect(String(url)).toBe(`${config.oneClickApiUrl}/quote`)
+    const body = JSON.parse(init.body)
+    expect(body).toMatchObject({
+      referral: 'noir_move',
+      originAsset: usdt.assetId,
+      destinationAsset: usdt.assetId,
+      amount: request.amountIn,
+      refundTo: request.sender,
+      recipient: request.recipient,
+      recipientType: 'DESTINATION_CHAIN',
+      confidentiality: 'basic',
+      depositMode: 'SIMPLE'
+    })
+    expect(body.refundTo).toBe(request.sender)
+    expect(body.recipient).toBe(request.recipient)
+    if (body.dry) {
+      expect(body.user).toBeUndefined()
+      expect(body.userChainFamily).toBeUndefined()
+    } else {
+      expect(body).toMatchObject({ user: request.sender, userChainFamily: 'near' })
+    }
+    if (body.appFees) expect(body.appFees).toEqual(fees)
+    else expect(body.dry).toBe(true)
+    const appFees = body.appFees ?? []
+    return Response.json({
+      correlationId: 'near-public-confidential-quote',
+      quoteRequest: { ...body, appFees },
+      quote: {
+        amountIn: body.amount,
+        amountOut: body.appFees ? '999800' : '1000000',
+        minAmountOut: '994801',
+        deadline: body.deadline,
+        depositAddress: body.dry ? undefined : depositAddress
+      }
+    })
+  }
+  try {
+    const adapter = new PublicConfidentialTransfer(
+      new ConfidentialFundingApi(config, '', ''),
+      async () => {
+        throw new Error('Order status is not read while quoting a NEAR confidential deposit')
+      },
+      async () => [usdt]
+    )
+    const client = new RheaSwapCatalogClient({
+      baseUrl: config.rheaSwapApiUrl,
+      publicConfidentialTransfer: adapter
+    })
+    const service = new RheaSwapService(client, new MemoryRheaSwapQuoteSessionStore())
+    const quote = await service.quote(request, undefined, {
+      walletId: 'wallet',
+      accountId: 'account',
+      purpose: 'public-private-move'
+    })
+    expect(quote).toMatchObject({ estimatedOut: '999800', minAmountOut: '994801' })
+    await service.prepare(quote.quoteHandle)
+    const plan = await service.readNearTransactionBatchPlan(quote.quoteHandle)
+    expect(plan.transactions).toHaveLength(1)
+    expect(plan.transactions[0].receiverId).toBe('usdt.tether-token.near')
+    const transfer = plan.transactions[0].actions.find(
+      action => action.methodName === 'ft_transfer'
+    )
+    expect(transfer.args).toMatchObject({ receiver_id: depositAddress, amount: request.amountIn })
+    expect(transfer.args).not.toHaveProperty('memo')
+    expect(transfer.args.receiver_id).not.toBe(request.recipient)
+    expect(
+      plan.transactions[0].actions.some(
+        action =>
+          action.methodName === 'storage_deposit' && action.args.account_id === depositAddress
+      )
+    ).toBe(true)
+    const [parsed] = parseNearDAppTransactionBatch([
+      {
+        transactions: plan.transactions.map(transaction => ({
+          receiverId: transaction.receiverId,
+          actions: transaction.actions
+        }))
+      }
+    ])
+    const parsedTransfer = parsed.actions.find(action => action.methodName === 'ft_transfer')
+    expect(parsedTransfer.args).toMatchObject({
+      receiver_id: depositAddress,
+      amount: request.amountIn
+    })
+    expect(parsedTransfer.args).not.toHaveProperty('memo')
+  } finally {
+    globalThis.fetch = originalFetch
+  }
+})
+
+test('names the Shield account on a live NEAR Directly withdraw quote', async () => {
+  const depositAddress = '33'.repeat(32)
+  const publicAccount = '22'.repeat(32)
+  const shieldAddress = '0x5555555555555555555555555555555555555555'
+  const usdt = {
+    assetId: 'nep141:usdt.tether-token.near',
+    symbol: 'USDT',
+    decimals: 6
+  }
+  const asset = {
+    chain: 'near',
+    address: 'usdt.tether-token.near',
+    symbol: 'USDT',
+    decimals: 6
+  }
+  const request = {
+    fromChain: 'near',
+    toChain: 'near',
+    tokenIn: asset,
+    tokenOut: asset,
+    amountIn: '1000000',
+    slippageBps: 50,
+    sender: '11'.repeat(32),
+    recipient: publicAccount,
+    confidentiality: 'basic'
+  }
+  const config = {
+    oneClickApiUrl: 'https://example.test/1click',
+    oneClickDirectApiUrl: 'https://example.test/1click',
+    rheaSwapApiUrl: 'https://example.test'
+  }
+  const bodies = []
+  const originalFetch = globalThis.fetch
+  globalThis.fetch = async (url, init) => {
+    expect(String(url)).toBe(`${config.oneClickApiUrl}/quote`)
+    const body = JSON.parse(init.body)
+    bodies.push(body)
+    expect(body).toMatchObject({
+      referral: 'noir_swap',
+      originAsset: usdt.assetId,
+      destinationAsset: usdt.assetId,
+      amount: request.amountIn,
+      refundTo: publicAccount,
+      refundType: 'CONFIDENTIAL_INTENTS',
+      recipient: publicAccount,
+      recipientType: 'DESTINATION_CHAIN',
+      confidentiality: 'basic',
+      depositMode: 'SIMPLE'
+    })
+    expect(body.appFees).toBeUndefined()
+    if (body.dry) {
+      expect(body.user).toBeUndefined()
+      expect(body.userChainFamily).toBeUndefined()
+    } else {
+      expect(body).toMatchObject({ user: shieldAddress, userChainFamily: 'evm' })
+    }
+    return Response.json({
+      correlationId: 'near-private-withdraw-quote',
+      quoteRequest: { ...body },
+      quote: {
+        amountIn: body.amount,
+        amountOut: body.amount,
+        minAmountOut: body.amount,
+        deadline: body.deadline,
+        depositAddress: body.dry ? undefined : depositAddress
+      }
+    })
+  }
+  try {
+    const adapter = new PublicConfidentialTransfer(
+      new ConfidentialFundingApi(config, '', ''),
+      async () => {
+        throw new Error('Order status is not read while quoting a NEAR confidential withdraw')
+      },
+      async () => [usdt],
+      undefined,
+      async () => shieldAddress
+    )
+    const client = new RheaSwapCatalogClient({
+      baseUrl: config.rheaSwapApiUrl,
+      publicConfidentialTransfer: adapter
+    })
+    const service = new RheaSwapService(client, new MemoryRheaSwapQuoteSessionStore())
+    const quote = await service.quote(request, undefined, {
+      walletId: 'wallet',
+      accountId: 'account',
+      purpose: 'private-transfer'
+    })
+    await service.prepare(quote.quoteHandle)
+    const prepared = await service.readPreparedBuild(quote.quoteHandle)
+    expect(bodies.filter(body => body.dry)).toHaveLength(2)
+    expect(bodies.filter(body => !body.dry)).toHaveLength(1)
+    expect(prepared.deposit?.viewer).toEqual({
+      chainFamily: 'evm',
+      walletAddress: shieldAddress,
+      signingMode: 'public'
+    })
   } finally {
     globalThis.fetch = originalFetch
   }
@@ -643,6 +872,90 @@ test('Private Swap quote remains bound to the same Account and its managed desti
       )
     ).toThrow(/this Account/)
   }
+  const nearPea = 'ab'.repeat(32)
+  const nearMain = 'alice.near'
+  const baseSource = `0x${'8'.repeat(40)}`
+  const nearAccount = {
+    ...zcashAccount,
+    networks: [
+      ...zcashAccount.networks,
+      {
+        chainId: 'near:mainnet',
+        privateExecutionAddress: nearPea,
+        addresses: [{ value: nearMain }]
+      },
+      {
+        chainId: 'eip155:8453',
+        privateExecutionAddress: baseSource,
+        addresses: [{ value: `0x${'9'.repeat(40)}` }]
+      }
+    ]
+  }
+  expect(() =>
+    assertPrivateQuoteRoute(
+      { ...route, toChain: 'near', recipient: nearPea },
+      nearAccount,
+      'private-swap',
+      account
+    )
+  ).not.toThrow()
+  expect(() =>
+    assertPrivateQuoteRoute(
+      { ...route, fromChain: '8453', sender: baseSource, toChain: 'near', recipient: nearPea },
+      nearAccount,
+      'private-swap',
+      account
+    )
+  ).not.toThrow()
+  for (const recipient of [nearMain, 'cd'.repeat(32), nearPea.toUpperCase()]) {
+    expect(() =>
+      assertPrivateQuoteRoute(
+        { ...route, toChain: 'near', recipient },
+        nearAccount,
+        'private-swap',
+        account
+      )
+    ).toThrow(/this Account/)
+  }
+  expect(() =>
+    assertPrivateQuoteRoute(
+      { ...route, toChain: 'near', recipient: nearPea },
+      {
+        ...nearAccount,
+        networks: nearAccount.networks.map(network =>
+          network.chainId === 'near:mainnet'
+            ? { ...network, addresses: [{ value: nearPea }] }
+            : network
+        )
+      },
+      'private-swap',
+      account
+    )
+  ).toThrow(/this Account/)
+  expect(() =>
+    assertPrivateQuoteRoute(
+      { ...route, toChain: 'near', recipient: nearPea },
+      zcashAccount,
+      'private-swap',
+      account
+    )
+  ).toThrow(/this Account/)
+  expect(() =>
+    assertPrivateQuoteRoute(
+      { ...route, fromChain: 'zcash', sender: 'u1own', toChain: 'near', recipient: nearPea },
+      nearAccount,
+      'private-swap',
+      { ...account, zcashFundingSource: 'shielded' }
+    )
+  ).not.toThrow()
+  expect(() =>
+    assertPrivateQuoteRoute(
+      { ...route, fromChain: 'zcash', sender: 'u1own', toChain: 'near', recipient: nearMain },
+      nearAccount,
+      'private-swap',
+      { ...account, zcashFundingSource: 'shielded' }
+    )
+  ).toThrow(/this Account/)
   expect(() =>
     assertPrivateQuoteRoute(
       {
@@ -1213,6 +1526,103 @@ test('catalog loading deduplicates native EVM address aliases after canonicaliza
   })
 })
 
+test('persists one NEAR wrap row and derives native NEAR only as a from view', async () => {
+  const wrapRow = {
+    chain: 'near',
+    address: 'wrap.near',
+    symbol: 'wNEAR',
+    decimals: 24,
+    tokenListChainId: 900001,
+    blockchain: 'near',
+    assetId: 'nep141:wrap.near',
+    contractAddress: 'wrap.near',
+    coinType: null,
+    name: 'Wrapped NEAR',
+    logoURI: null,
+    price: '5',
+    priceUpdatedAt: null,
+    sources: ['nearintents'],
+    raw: { address: 'wrap.near', assetId: 'nep141:wrap.near' }
+  }
+  const serviceFor = rows =>
+    new RheaSwapService(
+      {
+        async getFromTokens() {
+          return rows
+        },
+        async getCrossChainToTokens() {
+          return rows
+        }
+      },
+      new MemoryRheaSwapQuoteSessionStore()
+    )
+  const persisted = await serviceFor([wrapRow]).listTokens({
+    direction: 'from',
+    tokenListChainIds: [900001]
+  })
+  expect(persisted.tokens).toHaveLength(1)
+  expect(persisted.tokens[0]).toMatchObject({
+    assetId: 'nep141:wrap.near',
+    rheaAddress: 'wrap.near',
+    isNative: false,
+    contractAddress: 'wrap.near',
+    symbol: 'wNEAR',
+    decimals: 24,
+    price: 5,
+    sources: ['nearintents'],
+    tokenListChainId: 900001,
+    rheaChainId: 'near'
+  })
+  expect(parseRheaSwapCatalogResult(persisted).tokens).toHaveLength(1)
+  const presented = withNearNativeCatalogToken(persisted.tokens)
+  expect(presented).toHaveLength(2)
+  expect(presented[0]).toMatchObject({
+    assetId: 'nep141:wrap.near',
+    rheaAddress: 'wrap.near',
+    isNative: true,
+    contractAddress: null,
+    symbol: 'NEAR',
+    decimals: 24,
+    price: 5,
+    sources: ['nearintents'],
+    tokenListChainId: 900001,
+    rheaChainId: 'near'
+  })
+  expect(presented[1]).toBe(persisted.tokens[0])
+  expect(() => parseRheaSwapCatalogResult({ tokens: presented, failedChainIds: [] })).toThrow(
+    'RHEA Swap catalog contains duplicates'
+  )
+
+  const destination = await serviceFor([wrapRow]).listTokens({
+    direction: 'cross-chain-to',
+    tokenListChainIds: [900001]
+  })
+  expect(destination.tokens).toHaveLength(1)
+  expect(destination.tokens[0]).toMatchObject({
+    isNative: false,
+    symbol: 'wNEAR',
+    contractAddress: 'wrap.near',
+    rheaAddress: 'wrap.near'
+  })
+
+  const existing = await serviceFor([
+    wrapRow,
+    { ...wrapRow, symbol: 'NEAR', isNative: true, contractAddress: null }
+  ]).listTokens({ direction: 'from', tokenListChainIds: [900001] })
+  expect(existing.tokens).toHaveLength(2)
+  expect(existing.tokens.map(token => [token.symbol, token.isNative])).toEqual([
+    ['wNEAR', false],
+    ['NEAR', true]
+  ])
+
+  const coarse = await serviceFor([{ ...wrapRow, decimals: 18 }]).listTokens({
+    direction: 'from',
+    tokenListChainIds: [900001]
+  })
+  expect(coarse.tokens).toHaveLength(1)
+  expect(coarse.tokens[0].isNative).toBe(false)
+})
+
 test('prepared BNB swaps accept native address aliases while binding the custom ERC-20 contract', async () => {
   const sessions = new MemoryRheaSwapQuoteSessionStore()
   const quoteHandle = 'rhea-quote:bnb-custom-token'
@@ -1403,6 +1813,75 @@ test('cross-chain Withdraw rejects a non-cross-chain build when reading the sign
   await expect(service.readEvmTransactionPlan(record.quoteHandle)).rejects.toThrow(
     /chain does not match/
   )
+})
+
+test('cross-chain Withdraw from NEAR keeps the NEAR batch execution', async () => {
+  const request = {
+    fromChain: 'near',
+    toChain: '56',
+    tokenIn: { chain: 'near', address: 'wrap.near', decimals: 24, isNative: true },
+    tokenOut: {
+      chain: '56',
+      address: '0x1fa4a73a3f0133f0025378af00236f3abdee5d63',
+      decimals: 18,
+      isNative: false
+    },
+    amountIn: '1000000000000000000000000',
+    slippageBps: 50,
+    sender: 'a'.repeat(64),
+    recipient: `0x${'2'.repeat(40)}`,
+    confidentiality: 'basic'
+  }
+  const quoteRaw = {
+    isCrossChain: true,
+    chainType: 'near',
+    bestQuote: {
+      router: 'nearintents',
+      amountOut: '990000000000000000',
+      minAmountOut: '980000000000000000'
+    }
+  }
+  const quote = normalizeQuote(request, quoteRaw, 1_000)
+  const rawBuild = {
+    isCrossChain: true,
+    chainType: 'near',
+    router: 'nearintents',
+    fromChain: request.fromChain,
+    toChain: request.toChain,
+    tokenIn: { address: 'wrap.near', symbol: 'NEAR', decimals: 24 },
+    tokenOut: { address: request.tokenOut.address, symbol: 'NEAR', decimals: 18 },
+    amountIn: quote.amountIn,
+    estimatedOut: quote.estimatedOut,
+    minAmountOut: quote.minAmountOut,
+    tx: {
+      receiverId: 'wrap.near',
+      actions: [{ type: 'FunctionCall', methodName: 'near_deposit', args: {}, gas: '1', deposit: '1' }]
+    }
+  }
+  const record = {
+    schemaVersion: 1,
+    quoteHandle: 'rhea-quote:near-withdraw-plan',
+    request,
+    privateSwapScope: {
+      walletId: 'wallet-1',
+      accountId: 'account-1',
+      purpose: 'private-cross-chain-withdraw'
+    },
+    quoteRaw,
+    receivedAt: 1_000,
+    expiresAt: 31_000,
+    build: {
+      executionId: 'near-withdraw-execution',
+      request: createSwapBuildRequest(quote),
+      raw: rawBuild
+    }
+  }
+  const sessions = new MemoryRheaSwapQuoteSessionStore()
+  const service = new RheaSwapService({}, sessions, { now: () => 2_000 })
+  await sessions.put(record)
+  await expect(service.readNearTransactionBatchPlan(record.quoteHandle)).resolves.toMatchObject({
+    transactions: [{ receiverId: 'wrap.near' }]
+  })
 })
 
 test('prioritizes the persisted Intents order and only falls back to order-level evidence', async () => {

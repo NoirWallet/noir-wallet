@@ -90,17 +90,19 @@ function signer(calls) {
 }
 
 function rpc(overrides = {}) {
+  const account = async accountId => ({
+    accountId,
+    amountRaw: '5000000000000000000000000',
+    lockedRaw: '0',
+    storageUsage: 100,
+    codeHash: blockHash,
+    blockHash,
+    blockHeight: 10
+  })
   return {
     assertExpectedChain: async () => {},
-    getAccount: async accountId => ({
-      accountId,
-      amountRaw: '5000000000000000000000000',
-      lockedRaw: '0',
-      storageUsage: 100,
-      codeHash: blockHash,
-      blockHash,
-      blockHeight: 10
-    }),
+    getAccount: account,
+    getTransferRecipientAccount: account,
     getAccessKey: async (accountId, requestedPublicKey) => ({
       accountId,
       publicKey: requestedPublicKey,
@@ -113,6 +115,7 @@ function rpc(overrides = {}) {
     getNativeTransferCostConfig: async () => ({
       chainId,
       minGasPurchasePriceRaw: '1000000000',
+      accountCreationChargeRaw: '0',
       storageAmountPerByteRaw: '10000000000000000000',
       actionReceiptCreation: {
         executionGas: '108059500000',
@@ -123,6 +126,26 @@ function rpc(overrides = {}) {
         executionGas: '115123062500',
         sendNotSirGas: '115123062500',
         sendSirGas: '115123062500'
+      },
+      createAccount: {
+        executionGas: '0',
+        sendNotSirGas: '0',
+        sendSirGas: '0'
+      },
+      addFullAccessKey: {
+        executionGas: '0',
+        sendNotSirGas: '0',
+        sendSirGas: '0'
+      },
+      functionCall: {
+        executionGas: '0',
+        sendNotSirGas: '0',
+        sendSirGas: '0'
+      },
+      functionCallPerByte: {
+        executionGas: '0',
+        sendNotSirGas: '0',
+        sendSirGas: '0'
       }
     }),
     getFinalBlock: async () => ({

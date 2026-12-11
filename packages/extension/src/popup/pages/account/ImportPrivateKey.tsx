@@ -9,13 +9,26 @@ import { cn } from '@/lib/utils'
 import { useNavigate } from '../../provider/Router'
 import {
   detectPrivateKeyImport,
+  PRIVATE_KEY_IMPORT_MAX_CHARACTERS,
+  selectPrivateKeyImportDetection,
   type PrivateKeyImportChainFamily
 } from '@/core/keyring/application/private-key-import-detection'
 import { privateKeyImportFamilyOptions } from '@/popup/services/private-key-import-options'
+import { ONBOARDING_CONGRATULATIONS_PATH } from '@/core/chains/near/mnemonic-create'
+import { privateKeyNearImportMessages } from '@/popup/services/private-key-near-import'
 import {
   parsePrivateKeyPreview,
   type PrivateKeyAddressPreview
 } from '@/popup/services/private-key-preview'
+import { useOnboardingTranslation } from '@/popup/components/onboarding/useOnboardingTranslation'
+import { NearAccountDiscoveryList } from '@/popup/components/near/NearAccountDiscoveryList'
+import {
+  defaultNearDiscoverySelection,
+  privateKeyNearAccountBlocked,
+  resolvePrivateKeyNearImport
+} from '@/popup/components/near/near-account-ui-model'
+import { zcashWalletRuntimeClient } from '@/popup/services/zcash-wallet-runtime-client'
+import { useWalletStore } from '@/store/wallet-store'
 
 const FAMILY_PRESENTATION = Object.freeze({
   eip155: {
@@ -38,7 +51,7 @@ const FAMILY_PRESENTATION = Object.freeze({
   },
   near: {
     label: 'NEAR',
-    description: 'NEAR Testnet in Testnet Mode',
+    description: 'NEAR Mainnet',
     icon: 'token-branded:near',
     defaultName: 'Imported NEAR Wallet'
   }
@@ -50,7 +63,11 @@ const AVAILABLE_FAMILIES = FAMILY_OPTIONS.filter(option => option.enabled).map(
 )
 const AVAILABLE_FAMILY_SET = new Set<PrivateKeyImportChainFamily>(AVAILABLE_FAMILIES)
 export function ImportPrivateKey() {
-  const { replace } = useNavigate()
+  const { t } = useOnboardingTranslation()
+  const { replace, goBack } = useNavigate()
+  const networkMode = useWalletStore(state =>
+    state.currentNetwork === 'testnet' ? 'testnet' : 'mainnet'
+  )
   const [privateKey, setPrivateKey] = useState('')
   const [displayName, setDisplayName] = useState('Imported EVM Wallet')
   const [nameEdited, setNameEdited] = useState(false)
@@ -58,14 +75,15 @@ export function ImportPrivateKey() {
   const [showFamilyPicker, setShowFamilyPicker] = useState(false)
   const [visible, setVisible] = useState(false)
   const [preview, setPreview] = useState<PrivateKeyAddressPreview | null>(null)
+  const [selectedAccountIds, setSelectedAccountIds] = useState<readonly string[]>([])
   const [previewing, setPreviewing] = useState(false)
   const [submitting, setSubmitting] = useState(false)
   const [error, setError] = useState<string | null>(null)
 
-  const detection = useMemo(() => {
-    const detected = detectPrivateKeyImport(privateKey)
-    return detected && AVAILABLE_FAMILY_SET.has(detected.chainFamily) ? detected : null
-  }, [privateKey])
+  const detection = useMemo(
+    () => selectPrivateKeyImportDetection(detectPrivateKeyImport(privateKey), AVAILABLE_FAMILIES),
+    [privateKey]
+  )
   const chainFamily = familyOverride ?? detection?.chainFamily ?? null
   const presentation = chainFamily ? FAMILY_PRESENTATION[chainFamily] : null
 
@@ -77,33 +95,61 @@ export function ImportPrivateKey() {
     if (!AVAILABLE_FAMILY_SET.has(family)) return
     setFamilyOverride(family)
     setPreview(null)
+    setSelectedAccountIds([])
     setShowFamilyPicker(false)
     setError(null)
   }
 
+  const loadPreview = async (): Promise<PrivateKeyAddressPreview> => {
+    if (!chainFamily || !AVAILABLE_FAMILY_SET.has(chainFamily)) {
+      throw new Error('Private-key preview failed')
+    }
+    const response: unknown = await chrome.runtime.sendMessage({
+      type: 'PREVIEW_PRIVATE_KEY_WALLET',
+      privateKey: privateKey.trim(),
+      chainFamily
+    })
+    if (
+      typeof response !== 'object' ||
+      response === null ||
+      Array.isArray(response) ||
+      (response as { success?: unknown }).success !== true
+    ) {
+      throw new Error(getResponseErrorMessage(response) ?? 'Private-key preview failed')
+    }
+    const nextPreview = parsePrivateKeyPreview((response as { result?: unknown }).result)
+    if (nextPreview.chainFamily !== chainFamily) {
+      throw new Error('Private-key preview does not match the selected network')
+    }
+    return nextPreview
+  }
+
+  const keepSelectableAccounts = (
+    nextPreview: PrivateKeyAddressPreview,
+    accountIds: readonly string[]
+  ): readonly string[] =>
+    accountIds.filter(accountId =>
+      nextPreview.nearDiscovery?.accounts.some(
+        account =>
+          account.accountId === accountId &&
+          !account.alreadyImported &&
+          !privateKeyNearAccountBlocked({
+            fullAccess: account.fullAccess,
+            balanceYocto: account.balanceYocto,
+            alreadyImported: account.alreadyImported
+          })
+      )
+    )
+
   const previewKey = async () => {
-    if (!chainFamily || !AVAILABLE_FAMILY_SET.has(chainFamily)) return
     setPreviewing(true)
     setError(null)
     try {
-      const response: unknown = await chrome.runtime.sendMessage({
-        type: 'PREVIEW_PRIVATE_KEY_WALLET',
-        privateKey: privateKey.trim(),
-        chainFamily
-      })
-      if (
-        typeof response !== 'object' ||
-        response === null ||
-        Array.isArray(response) ||
-        (response as { success?: unknown }).success !== true
-      ) {
-        throw new Error(getResponseErrorMessage(response) ?? 'Private-key preview failed')
-      }
-      const nextPreview = parsePrivateKeyPreview((response as { result?: unknown }).result)
-      if (nextPreview.chainFamily !== chainFamily) {
-        throw new Error('Private-key preview does not match the selected network')
-      }
+      const nextPreview = await loadPreview()
       setPreview(nextPreview)
+      setSelectedAccountIds(
+        defaultNearDiscoverySelection(nextPreview.nearDiscovery?.accounts ?? [])
+      )
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : 'Private-key preview failed')
     } finally {
@@ -111,8 +157,85 @@ export function ImportPrivateKey() {
     }
   }
 
+  const recordWalletCreated = () => {
+    if (!chainFamily) return
+    sendAnalyticsEvent(ANALYTICS_EVENTS.WALLET_CREATED, {
+      chain: chainFamily === 'eip155' ? 'evm' : chainFamily === 'bip122' ? 'bitcoin' : chainFamily,
+      params: { method: 'private_key' }
+    })
+  }
+
+  const importNearAccounts = async (accountIds: readonly string[]) => {
+    if (!chainFamily || accountIds.length === 0) return
+    setSubmitting(true)
+    setError(null)
+    const messages = privateKeyNearImportMessages({
+      privateKey: privateKey.trim(),
+      accountIds
+    })
+    let imported = 0
+    let failure: string | null = null
+    try {
+      for (const message of messages) {
+        const response: unknown = await chrome.runtime.sendMessage(message)
+        if (
+          typeof response !== 'object' ||
+          response === null ||
+          Array.isArray(response) ||
+          (response as { success?: unknown }).success !== true
+        ) {
+          failure = getResponseErrorMessage(response) ?? 'Private-key Wallet import failed'
+          break
+        }
+        imported += 1
+        recordWalletCreated()
+      }
+      if (failure === null) {
+        setPrivateKey('')
+        replace('/')
+        return
+      }
+      setError(failure)
+      if (imported > 0) {
+        const nextPreview = await loadPreview()
+        setPreview(nextPreview)
+        setSelectedAccountIds(current => keepSelectableAccounts(nextPreview, current))
+      }
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : 'Private-key Wallet import failed')
+    } finally {
+      setSubmitting(false)
+    }
+  }
+
   const submit = async () => {
     if (!chainFamily || !AVAILABLE_FAMILY_SET.has(chainFamily)) return
+    if (preview?.nearDiscovery) {
+      const selected = preview.nearDiscovery.accounts.filter(account =>
+        selectedAccountIds.includes(account.accountId)
+      )
+      const resolution = resolvePrivateKeyNearImport(selected)
+      if (resolution.type === 'adopt') {
+        setSubmitting(true)
+        setError(null)
+        try {
+          await zcashWalletRuntimeClient.switchAccount(resolution.walletId, resolution.accountId)
+          setPrivateKey('')
+          replace(ONBOARDING_CONGRATULATIONS_PATH)
+        } catch (reason) {
+          setError(reason instanceof Error ? reason.message : 'Account switch failed')
+        } finally {
+          setSubmitting(false)
+        }
+        return
+      }
+      if (resolution.type === 'empty') {
+        setError('This account is already imported')
+        return
+      }
+      await importNearAccounts(resolution.accountIds)
+      return
+    }
     setSubmitting(true)
     setError(null)
     try {
@@ -130,11 +253,7 @@ export function ImportPrivateKey() {
       ) {
         throw new Error(getResponseErrorMessage(response) ?? 'Private-key Wallet import failed')
       }
-      sendAnalyticsEvent(ANALYTICS_EVENTS.WALLET_CREATED, {
-        chain:
-          chainFamily === 'eip155' ? 'evm' : chainFamily === 'bip122' ? 'bitcoin' : chainFamily,
-        params: { method: 'private_key' }
-      })
+      recordWalletCreated()
       setPrivateKey('')
       replace('/')
     } catch (reason) {
@@ -144,10 +263,25 @@ export function ImportPrivateKey() {
     }
   }
 
+  const showingNearAccounts = preview?.nearDiscovery !== undefined
+  const returnToPrivateKey = () => {
+    setPreview(null)
+    setSelectedAccountIds([])
+    setError(null)
+  }
+
   return (
     <div className="page-container">
-      <PageHeader title="Import private key" showBack />
-      <div className="page-content space-y-5 !pt-8">
+      <PageHeader
+        title={showingNearAccounts ? t('nearAccountKindLabel') : 'Import private key'}
+        showBack
+        onBack={showingNearAccounts ? returnToPrivateKey : goBack}
+      />
+      <div
+        className={
+          showingNearAccounts ? 'page-content px-4 pb-5 pt-4' : 'page-content space-y-5 !pt-8'
+        }
+      >
         {!preview && (
           <div>
             <label htmlFor="private-key-value" className="mb-5 block text-sm leading-5 text-muted">
@@ -157,7 +291,7 @@ export function ImportPrivateKey() {
               <textarea
                 id="private-key-value"
                 value={privateKey}
-                maxLength={512}
+                maxLength={PRIVATE_KEY_IMPORT_MAX_CHARACTERS}
                 spellCheck={false}
                 autoComplete="off"
                 autoCorrect="off"
@@ -168,11 +302,12 @@ export function ImportPrivateKey() {
                   setFamilyOverride(null)
                   setShowFamilyPicker(false)
                   setPreview(null)
+                  setSelectedAccountIds([])
                   setError(null)
                 }}
                 placeholder="Paste or type in your private key"
                 className={cn(
-                  'block h-[142px] w-full resize-none rounded-lg border-0 bg-popover px-3 py-3 pr-10 text-sm leading-5 placeholder:text-muted/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/60',
+                  'block h-[142px] w-full resize-none overflow-y-auto rounded-lg border-0 bg-popover px-3 py-3 pr-10 text-sm leading-5 placeholder:text-muted/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/60',
                   !visible && privateKey && '[-webkit-text-security:disc]'
                 )}
               />
@@ -189,7 +324,7 @@ export function ImportPrivateKey() {
             </div>
           </div>
         )}
-        {preview && (
+        {preview && !preview.nearDiscovery && (
           <div>
             <label htmlFor="private-key-wallet-name" className="mb-2 block text-sm text-muted">
               Wallet name
@@ -232,7 +367,9 @@ export function ImportPrivateKey() {
             </div>
             {detection?.ambiguous && !familyOverride && (
               <p className="mt-3 text-xs leading-4 text-muted">
-                A 32-byte hex key can be used by multiple networks. Noir Wallet defaults it to EVM.
+                {detection.format === 'solana-base58'
+                  ? 'This Base58 private key can also belong to NEAR. Confirm the network before importing.'
+                  : 'A 32-byte hex key can be used by multiple networks. Noir Wallet defaults it to EVM.'}
               </p>
             )}
             {showFamilyPicker && (
@@ -258,7 +395,42 @@ export function ImportPrivateKey() {
           </div>
         )}
 
-        {preview && (
+        {preview?.nearDiscovery && (
+          <NearAccountDiscoveryList
+            mode="multi"
+            selectImported
+            accounts={preview.nearDiscovery.accounts.map(account => ({
+              ...account,
+              balanceState: 'ready' as const
+            }))}
+            selectedAccountIds={selectedAccountIds}
+            onSelectedAccountIdsChange={setSelectedAccountIds}
+            truncated={preview.nearDiscovery.truncated}
+            emptyState={{
+              flow: 'private-key',
+              keyScheme: preview.nearDiscovery.nearKeyType,
+              networkMode
+            }}
+            onRetryBalance={() => {
+              void loadPreview()
+                .then(nextPreview => {
+                  setPreview(nextPreview)
+                  setSelectedAccountIds(current => keepSelectableAccounts(nextPreview, current))
+                })
+                .catch(reason => {
+                  setError(reason instanceof Error ? reason.message : 'Private-key preview failed')
+                })
+            }}
+            onCreateNamedAccount={() => undefined}
+            onUseImplicitAccount={() => {
+              const implicitAccountId = preview.nearDiscovery?.implicitAccountId
+              if (!implicitAccountId) return
+              void importNearAccounts([implicitAccountId])
+            }}
+          />
+        )}
+
+        {preview && !preview.nearDiscovery && (
           <div className="rounded-2xl border border-primary/30 bg-primary/5 p-4">
             <div className="flex items-center justify-between gap-3">
               <p className="text-xs text-muted">{presentation?.label} address preview</p>
@@ -291,23 +463,30 @@ export function ImportPrivateKey() {
           </div>
         )}
 
-        {error && <p className="text-sm text-danger">{error}</p>}
+        {error && (
+          <p className={cn('text-sm text-danger', showingNearAccounts && 'mt-3')}>{error}</p>
+        )}
       </div>
       <div className="page-footer">
         <Button
-          size="wallet"
+          size={showingNearAccounts ? 'default' : 'wallet'}
           className="h-[45px] w-full"
           disabled={
             !privateKey.trim() ||
-            (preview !== null && !displayName.trim()) ||
             !chainFamily ||
             previewing ||
-            submitting
+            submitting ||
+            (preview !== null && !preview.nearDiscovery && !displayName.trim()) ||
+            (preview?.nearDiscovery !== undefined && selectedAccountIds.length === 0)
           }
           isLoading={previewing || submitting}
           onClick={preview ? submit : previewKey}
         >
-          {preview ? 'Import wallet' : 'Confirm'}
+          {preview && preview.nearDiscovery && selectedAccountIds.length > 1
+            ? `Import ${selectedAccountIds.length} wallets`
+            : preview
+              ? 'Import wallet'
+              : 'Confirm'}
         </Button>
       </div>
     </div>

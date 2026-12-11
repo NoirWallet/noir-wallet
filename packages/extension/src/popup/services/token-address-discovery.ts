@@ -1,5 +1,11 @@
 import { resolveEvmNetworkCatalog } from '@/core/chains/evm-runtime-config'
 import { getActiveChainEndpointSettings } from '@/core/chains/chain-endpoint-settings'
+import { parseNearAccountId } from '@/core/chains/near/identifiers'
+import {
+  decodeNearContractId,
+  isNearFungibleContractId,
+  NEAR_MAINNET_CHAIN_ID
+} from '@/core/chains/near/near-portfolio-assets'
 import type { UserEvmAssetCandidate, UserEvmAssetRecord } from '@/core/chains/user-assets'
 import type { AssetDisplayMetadata } from '@/core/chains/domain'
 import type { PortfolioAssetView } from '@/core/portfolio'
@@ -131,6 +137,49 @@ export function toManagedEvmSwapToken(asset: ManagedTokenRow): RheaSwapToken | n
     chainId: asset.chainId,
     contractAddress: asset.reference,
     metadata: asset.metadata
+  })
+}
+
+/** NEP-141 row for the NEAR swap catalog. Native NEAR stays on the display seed. */
+export function toWalletNearQuoteToken(input: {
+  readonly chainId: string
+  readonly reference: string
+  readonly metadata: AssetDisplayMetadata
+}): RheaSwapToken | null {
+  const chain = RHEA_SWAP_CHAIN_CATALOG.find(
+    candidate => candidate.walletFamily === 'near' && candidate.apiChainId === 'near'
+  )
+  if (
+    !chain ||
+    input.chainId !== NEAR_MAINNET_CHAIN_ID ||
+    !Number.isInteger(input.metadata.decimals) ||
+    input.metadata.decimals < 0 ||
+    input.metadata.decimals > 255 ||
+    !input.metadata.symbol
+  ) {
+    return null
+  }
+  let contractId: string
+  try {
+    contractId = parseNearAccountId(decodeNearContractId(input.reference))
+  } catch {
+    return null
+  }
+  if (!isNearFungibleContractId(contractId)) return null
+  return Object.freeze({
+    assetId: `nep141:${contractId}`,
+    blockchain: chain.blockchain,
+    contractAddress: contractId,
+    decimals: input.metadata.decimals,
+    icon: input.metadata.iconUrl ?? null,
+    price: 0,
+    priceUpdatedAt: new Date(0).toISOString(),
+    symbol: input.metadata.symbol,
+    rheaChainId: chain.apiChainId,
+    tokenListChainId: chain.tokenListChainId,
+    rheaAddress: contractId,
+    isNative: false,
+    sources: Object.freeze([])
   })
 }
 

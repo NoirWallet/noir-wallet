@@ -2,6 +2,7 @@ import { lazy, Suspense, useEffect, useRef, type ReactNode } from 'react'
 import { Navigate } from 'react-router-dom'
 import { ToastContainer } from './components/common/ToastContainer'
 import { TestnetModeBanner } from './components/shell/TestnetModeBanner'
+import { NymTunnelNotice } from './components/shell/NymTunnelNotice'
 import { RouterProvider, Routes, Route, useLocation, useNavigate } from './provider/Router'
 import { SecretPhraseBackupBanner } from './components/shell/SecretPhraseBackupBanner'
 import { ModalProvider } from './provider/ModalManager'
@@ -31,6 +32,7 @@ import { SecureWallet } from './pages/onboarding/SecureWallet'
 import { ViewPhrase } from './pages/onboarding/ViewPhrase'
 import { ConfirmPhrase } from './pages/onboarding/ConfirmPhrase'
 import { Congratulations } from './pages/onboarding/Congratulations'
+import { NearNamedAccountPage } from './pages/near/NearNamedAccountPage'
 import { ImportWordCount } from './pages/onboarding/ImportWordCount'
 import { CreateWordCount } from './pages/onboarding/CreateWordCount'
 import { ImportWallet } from './pages/onboarding/ImportWallet'
@@ -47,6 +49,10 @@ import { ZcashSettings } from './pages/account/ZcashSettings'
 import { ImportPrivateKey } from './pages/account/ImportPrivateKey'
 import { ExportPrivateKey } from './pages/account/ExportPrivateKey'
 import { ExportViewingKey } from './pages/account/ExportViewingKey'
+import { NearAccessKeysPage } from './pages/near/access-keys/NearAccessKeysPage'
+import { NearAccessKeyAddPage } from './pages/near/access-keys/NearAccessKeyAddPage'
+import { NearAccessKeyImportPage } from './pages/near/access-keys/NearAccessKeyImportPage'
+import { NearAccessKeyExportPage } from './pages/near/access-keys/NearAccessKeyExportPage'
 
 // Transaction Pages
 import { Send } from './pages/transactions/Send'
@@ -107,7 +113,15 @@ const LedgerConnect = lazy(() =>
 const LedgerSign = lazy(() =>
   import('./pages/hardware/LedgerSign').then(module => ({ default: module.LedgerSign }))
 )
+const NearLedgerAccessKey = lazy(() =>
+  import('./pages/hardware/NearLedgerAccessKey').then(module => ({
+    default: module.NearLedgerAccessKey
+  }))
+)
 import { useActiveAccountNetworks } from './hooks/useActiveAccountNetworks'
+import { useSoftwareWalletLocale } from './i18n/software-wallet-locale'
+import { useTranslation } from './i18n'
+import { onboardingMessages } from './i18n/onboarding-messages'
 
 const multichainSendEnabled =
   resolveEvmFeatureRuntimePolicy(__ENABLED_CHAIN_FEATURE_FLAGS__).newOperationsEnabled ||
@@ -191,6 +205,7 @@ function AppRoutes() {
         <Route path="create-word-count" element={<CreateWordCount />} />
         <Route path="view-phrase" element={<ViewPhrase />} />
         <Route path="confirm-phrase" element={<ConfirmPhrase />} />
+        <Route path="near-named-account" element={<NearNamedAccountPage />} />
         <Route path="congratulations" element={<Congratulations />} />
         <Route path="import-word-count" element={<ImportWordCount />} />
         <Route path="import" element={<ImportWallet />} />
@@ -207,6 +222,10 @@ function AppRoutes() {
       <Route path="/asset-detail" element={<AssetDetail />} />
       <Route path="/account-list" element={<AccountList />} />
       <Route path="/account-detail" element={<AccountDetail />} />
+      <Route path="/near-access-keys" element={<NearAccessKeysPage />} />
+      <Route path="/near-access-keys/add" element={<NearAccessKeyAddPage />} />
+      <Route path="/near-access-keys/import" element={<NearAccessKeyImportPage />} />
+      <Route path="/near-access-keys/export" element={<NearAccessKeyExportPage />} />
       <Route path="/account-networks" element={<ManageAccountNetworks />} />
       <Route path="/add-wallet" element={<AddWalletEntry />} />
       <Route path="/import-wallet" element={<ImportWalletEntry />} />
@@ -251,6 +270,14 @@ function AppRoutes() {
           </Suspense>
         }
       />
+      <Route
+        path="/hardware/near-ledger-key"
+        element={
+          <Suspense fallback={<RouteLoadingSkeleton title="Connect Ledger" variant="form" />}>
+            <NearLedgerAccessKey />
+          </Suspense>
+        }
+      />
       <Route path="/hardware/sign" element={<KeystoneSign />} />
       <Route path="/hardware/bitcoin-sign" element={<KeystoneTransferSign family="bitcoin" />} />
       <Route path="/hardware/evm-sign" element={<KeystoneTransferSign family="evm" />} />
@@ -289,6 +316,8 @@ function AppRoutes() {
 }
 
 function AppContent() {
+  const softwareWalletLocale = useSoftwareWalletLocale()
+  const { t: onboardingText } = useTranslation(onboardingMessages, softwareWalletLocale ?? 'en')
   const { isLoading, initializationFailure, retryInitialization } = useAppRouting()
   const location = useLocation()
   const { navigate } = useNavigate()
@@ -384,21 +413,14 @@ function AppContent() {
     const isUpgradeFailure = initializationFailure === 'upgrade'
 
     return (
-      <div className="page-container">
+      <div lang={softwareWalletLocale} className="page-container">
         <PageHeader />
         <BlockingWalletFailure
-          title={isUpgradeFailure ? 'Wallet upgrade failed' : 'Wallet startup failed'}
-          description={
-            isUpgradeFailure
-              ? 'Noir Wallet could not finish upgrading this wallet. It will stay locked until the upgrade completes.'
-              : 'Noir Wallet could not finish starting. The wallet will remain unavailable until startup succeeds.'
-          }
-          assurance={
-            isUpgradeFailure
-              ? 'Your existing wallet data is still stored on this device. Noir Wallet will not open a partially upgraded wallet.'
-              : 'Wallet data on this device has not been cleared. Retry to start Noir Wallet again.'
-          }
+          title={onboardingText(isUpgradeFailure ? 'upgradeFailed' : 'startupFailed')}
+          description={onboardingText(isUpgradeFailure ? 'upgradeLocked' : 'startupUnavailable')}
+          assurance={onboardingText(isUpgradeFailure ? 'upgradeAssurance' : 'startupDataRetained')}
           isRetrying={isLoading}
+          retryLabel={onboardingText('retry')}
           onRetry={() => void retryInitialization()}
         />
       </div>
@@ -412,6 +434,7 @@ function AppContent() {
   const content = (
     <div className="flex h-full min-h-full w-full flex-col bg-background">
       <TestnetModeBanner />
+      <NymTunnelNotice />
       {!location.pathname.startsWith('/onboarding') &&
         location.pathname !== '/unlock' &&
         location.pathname !== '/approval' &&
@@ -422,7 +445,7 @@ function AppContent() {
           location.pathname === '/view-seed-phrase' &&
           new URLSearchParams(location.search).get('backup') === '1'
         ) && <SecretPhraseBackupBanner />}
-      <div className="flex min-h-0 flex-1 items-center justify-center">
+      <div lang={softwareWalletLocale} className="flex min-h-0 flex-1 items-center justify-center">
         <AppRoutes />
       </div>
     </div>

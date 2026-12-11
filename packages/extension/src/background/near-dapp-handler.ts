@@ -1,8 +1,10 @@
 import { ANALYTICS_EVENTS } from '../lib/analytics/constants'
 import { emitDAppEvent, observeDAppRequest, type DAppAnalyticsSink } from './dapp-analytics'
+import { parseNearAnyPublicKey } from '@/core/chains/near'
 import type { KeyDomainId } from '@/core/keyring/domain'
 import {
   NativeTransferProviderError,
+  parseNativeTransferNoParams,
   type NativeTransferDAppRuntimeMethod,
   type NearDAppRuntimeMethod
 } from '@/core/dapp/native-transfer-provider'
@@ -112,6 +114,14 @@ export class BackgroundNearDAppHandler {
     origin: string,
     tabInfo: NativeTransferDAppTabInfo
   ): Promise<unknown> {
+    if (request.method === 'getNetwork') {
+      parseNativeTransferNoParams(request.params)
+      const chainId = this.options.network.chainId
+      if (chainId !== 'near:mainnet' && chainId !== 'near:testnet') {
+        throw new NativeTransferProviderError(4200, 'The active NEAR network is unavailable.')
+      }
+      return chainId
+    }
     if (request.method === 'signTransaction') {
       const {
         signed: [signedTx]
@@ -352,6 +362,19 @@ export class BackgroundNearDAppHandler {
         4200,
         'NEAR dApp signing is not available for Keystone Wallets.'
       )
+    }
+    if (parseNearAnyPublicKey(active.context.publicKey).scheme === 'ml-dsa-65') {
+      await this.options.rpc.assertExpectedChain()
+      const accessKey = await this.options.rpc.getAccessKey(
+        active.address,
+        active.context.publicKey
+      )
+      if (!accessKey) {
+        throw new NativeTransferProviderError(4100, 'The active NEAR access key is not registered.')
+      }
+      if (accessKey.permission.kind !== 'full-access') {
+        throw new NativeTransferProviderError(4200, 'NEAR dApp messages require a full-access key.')
+      }
     }
     const prepared = await this.options.signer.prepare(active.reference.walletId, {
       kind: 'near-nep413-message',

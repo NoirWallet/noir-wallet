@@ -35,6 +35,10 @@ import {
   supportsZcashViewingKeyExport
 } from '@/core/wallet/account-network-selection'
 import { DEFAULT_NETWORK } from '@/lib/runtime-network'
+import {
+  nearAccessKeysEntryVisible,
+  nearFeatureEnabled
+} from '../near/access-keys/access-key-screen'
 import { AccountAvatar } from '../../components/account/AccountAvatar'
 
 export function AccountDetail() {
@@ -72,6 +76,13 @@ export function AccountDetail() {
   const isHardwareWallet = isZcashHardwareKeySource(wallet?.keySource)
   const isCurrentAccount = wallet.id === currentWalletId && account.id === currentAccountId
   const zcashEnabled = isAccountNetworkEnabled(account, DEFAULT_NETWORK, 'zcash')
+  const showPrivateKey =
+    !isHardwareWallet ||
+    nearAccessKeysEntryVisible({
+      nearFeatureEnabled: nearFeatureEnabled(),
+      account,
+      network: DEFAULT_NETWORK
+    })
 
   const menuItems = [
     {
@@ -125,7 +136,7 @@ export function AccountDetail() {
           icon: 'lucide:panel-left',
           action: () => navigate(`/view-seed-phrase?accountId=${accountId}&walletId=${walletId}`)
         },
-    !isHardwareWallet
+    showPrivateKey
       ? {
           label: 'Private Key',
           icon: 'lucide:key-round',

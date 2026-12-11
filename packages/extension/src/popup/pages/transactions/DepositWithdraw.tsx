@@ -20,8 +20,16 @@ import {
 import { getChainEndpointRuntimeKey } from '@/core/chains/chain-endpoint-settings'
 import { resolveChainIconAlias } from '@/lib/chain-icon'
 import { cn } from '@/lib/utils'
-import { classifyError } from '@/lib/errors'
-import { getSwapQuoteFailureMessage } from '@/popup/services/swap-quote-error-message'
+import { classifyError, type ErrorBalanceSymbols } from '@/lib/errors'
+import {
+  INCOGNITO_VIEWER_UNAUTHORIZED,
+  NEAR_ML_DSA_VIEWER_UNAVAILABLE
+} from '@/core/services/rhea-swap/rhea-swap-protocol'
+import {
+  getSwapQuoteFailureMessage,
+  getSwapQuoteNotice,
+  SWAP_QUOTE_DISPLAY_ERROR
+} from '@/popup/services/swap-quote-error-message'
 import { useWalletStore } from '@/store/wallet-store'
 import { useSettingsStore } from '@/store/settings-store'
 import { useSwapPreferences } from '@/store/swap-store'
@@ -41,10 +49,10 @@ import {
 } from '@/popup/services/balance-transfer-estimate'
 import { PageHeader } from '@/popup/components/common/PageHeader'
 import { TransactionNotice } from '@/popup/components/transaction/TransactionNotice'
+import { QuoteFeeAmount } from '@/popup/components/transaction/QuoteFeeAmount'
 import { ShieldHardwareTabNotice } from '@/popup/components/transaction/ShieldHardwareTabNotice'
 import { needsShieldHardwareTab } from '@/popup/services/shield-hardware-tab'
 import { AmountDisplay } from '@/popup/components/common/AmountDisplay'
-import { QuoteFeeAmount } from '@/popup/components/transaction/QuoteFeeAmount'
 import { TokenIcon } from '@/popup/components/tokens/TokenIcon'
 import { TokenSelectorDialog } from '@/popup/components/tokens/TokenSelectorDialog'
 import { TokenPicker, type TokenPickerAdapter } from '@/popup/components/tokens/TokenPicker'
@@ -77,11 +85,7 @@ import {
 } from '@/popup/components/zcash/ZcashTransferDetails'
 import { useZcashTransfer } from '@/popup/hooks/useZcashTransfer'
 import type { FundingSource } from '@/types'
-import { isZcashHardwareKeySource } from '@/core/wallet/hardware-wallet-data'
-import {
-  hasNativeZecConfidentialSwapRoute,
-  resolveShieldNativeZecSwapAvailable
-} from '@/popup/services/shield-swap-zec-sources'
+import { canFundNativeZecConfidential } from '@/popup/services/shield-swap-zec-sources'
 import { ChainSelector, type ChainSelectorOption } from '@/popup/components/common/ChainSelector'
 import { ExecutionAccountIcon } from '@/popup/components/account/ExecutionAccountSelector'
 import { Button } from '@/popup/components/ui/button'
@@ -113,19 +117,24 @@ import type {
   ConfidentialFundingPlan,
   ConfidentialFundingReview
 } from '@/core/services/confidential-funding'
-import { getConfidentialAvailableForAsset } from '@/core/services/confidential-funding'
+import {
+  CONFIDENTIAL_SESSION_REQUIRED_ERROR,
+  getConfidentialAvailableForAsset
+} from '@/core/services/confidential-funding'
 import { swapTokenCatalogClient } from '@/popup/services/swap-token-catalog-client'
 import { resolveManagedIntentsCatalog } from '@/popup/services/intents-asset-manager-client'
 import type { IntentsManagedAsset } from '@/core/services/intents-managed-assets'
 import {
   buildShieldTransferRequest,
   formatShieldQuoteTime,
-  getShieldTransferChainIds,
   getZcashTokenPickerChain,
   canOpenShieldActivity,
+  getShieldTransferChainIds,
+  hasShieldTransferStarted,
   isClusterTransferRoute,
   isUnsignedShieldTerminal,
   isShieldTransferRoute,
+  listNearShieldPickerAssets,
   listShieldFundingAssets,
   listShieldMoveDestinations,
   listShieldTokenPickerNetworks,
@@ -135,6 +144,12 @@ import {
   shieldPortfolioBalances,
   shieldQuoteFeeRaw
 } from '@/popup/services/shield-transfer'
+import {
+  canAuthorizeNearConfidentialShield,
+  nearShieldKeyUnsupported
+} from '@/popup/services/shield-login'
+import { useNearMessageKeyFacts } from '@/popup/hooks/useNearMessageKeyFacts'
+import { NearKeyUnsupportedHint } from '@/popup/components/near/NearKeyUnsupportedHint'
 import { TransactionReviewView } from '@/popup/components/transaction/TransactionReviewView'
 import { TransactionReviewParty } from '@/popup/components/transaction/TransactionReviewParty'
 import {
@@ -147,10 +162,14 @@ import { resolveTransferMaximum } from '@/popup/services/transfer-maximum'
 import {
   balanceTransferDomainLabel as domainLabel,
   balanceTransferLabel,
+  incognitoAddressFamilyLabel,
   buildCrossChainPrivateWithdrawReviewPath,
+  buildNearPrivateDepositReviewPath,
+  buildNearPrivateWithdrawReviewPath,
   buildPrivateDepositReviewPath,
   fixedTransferSide,
   normalizePrivateBalanceTransferInput,
+  getNearMoveChainIds,
   getPrivateTransferChainIds,
   getTransferDomainBalanceRaw,
   resolvePrivateBalanceTransferAmount,
@@ -192,6 +211,13 @@ import {
   shieldTransferPreferenceKey,
   type ShieldTransferPreference
 } from '@/popup/services/shield-transfer-preference'
+import { NEAR_CONFIDENTIAL_CHAIN_ASSET_ID } from '@/background/confidential-near-quote'
+import {
+  nearDirectQuoteAsset,
+  nearIncognitoWalletSource,
+  nearWrappedClusterAsset,
+  resolveNearIncognitoMove
+} from '@/core/chains/near/near-incognito-move'
 
 type TransferAsset = { asset: PortfolioAssetView; chain: PortfolioChainView }
 
@@ -219,6 +245,7 @@ function TransferBalanceOption({
   ariaLabel,
   icon,
   address,
+  addressFamily,
   balance,
   selected = false,
   disabled,
@@ -228,6 +255,7 @@ function TransferBalanceOption({
   ariaLabel?: string
   icon: ReactNode
   address?: string
+  addressFamily?: 'near' | 'evm' | 'zcash'
   balance?: string | null
   selected?: boolean
   disabled: boolean
@@ -254,10 +282,11 @@ function TransferBalanceOption({
         </span>
         {address !== undefined && (
           <span
-            className="mt-1 block truncate font-mono text-xs font-medium leading-4 text-muted"
-            title={address}
+            className="mt-1 flex min-w-0 items-baseline gap-1 font-mono text-xs font-medium leading-4 text-muted"
+            title={address || undefined}
           >
-            {address ? formatSortAddress(address) : '—'}
+            {address && addressFamily ? <span className="shrink-0">{addressFamily}:</span> : null}
+            <span className="truncate">{address ? formatSortAddress(address) : '—'}</span>
           </span>
         )}
       </span>
@@ -303,6 +332,8 @@ function MethodCard({
   unavailableReason?: string | null
   onClick: () => void
 }) {
+  const networkFee =
+    'networkFee' in fee && typeof fee.networkFee === 'string' ? fee.networkFee : null
   return (
     <button
       type="button"
@@ -357,15 +388,23 @@ function MethodCard({
           )}
         </span>
       </span>
-      {fee.networkFee && !loading && (
+      {networkFee && !loading && (
         <span className="mt-2 flex justify-between gap-2">
           <span className="shrink-0 text-muted">Network fee</span>
-          <span className="min-w-0 break-words text-right">{fee.networkFee}</span>
+          <span className="min-w-0 break-words text-right">{networkFee}</span>
         </span>
       )}
     </button>
   )
 }
+
+function shieldActionErrorMessage(error: unknown, balanceSymbols?: ErrorBalanceSymbols): string {
+  const quoteMessage = getSwapQuoteFailureMessage(error)
+  if (quoteMessage) return getSwapQuoteNotice(quoteMessage) ?? quoteMessage
+  return classifyError(error, balanceSymbols).userMessage
+}
+
+const shieldNoRouteNotice = getSwapQuoteNotice(SWAP_QUOTE_DISPLAY_ERROR)
 
 export function DepositWithdraw({
   receiveEntry = false,
@@ -521,12 +560,7 @@ function DepositWithdrawForm({
   const endpointRuntimeKey = useSettingsStore(state =>
     getChainEndpointRuntimeKey(state.chainEndpointSettings)
   )
-  const {
-    activeAccount,
-    catalog,
-    loading: accountLoading,
-    refresh: refreshAccountNetworks
-  } = useActiveAccountNetworks()
+  const { activeAccount, catalog, loading: accountLoading } = useActiveAccountNetworks()
   const effective = resolveEffectiveActiveAccountIdentity({
     currentWalletId,
     currentAccountId,
@@ -603,7 +637,7 @@ function DepositWithdrawForm({
   const [from, setFrom] = useState<TransferDomain>(initialDraft.from)
   const [to, setTo] = useState<TransferDomain>(initialDraft.to)
   const usesConfidentialBalances =
-    from === 'shield' &&
+    (from === 'shield' || to === 'shield') &&
     (!receiveEntry || (!receiveExternal && preferredReceiveProvider !== 'zcash-shield'))
   const {
     model: portfolio,
@@ -653,7 +687,14 @@ function DepositWithdrawForm({
     () => getPrivateTransferChainIds(activeAccount, currentNetwork === 'mainnet'),
     [activeAccount, currentNetwork]
   )
-  const canLoadShield = shieldChainIds.length > 0
+  const nearMessageKey = useNearMessageKeyFacts(activeAccount)
+  const blockIntentWithdraw =
+    nearShieldKeyUnsupported(activeAccount, nearMessageKey) &&
+    (fixedDirection === 'unshield' || intent === 'withdraw')
+  const canLoadShield =
+    shieldChainIds.length > 0 ||
+    privateChainIds.length > 0 ||
+    canAuthorizeNearConfidentialShield(activeAccount, currentNetwork === 'mainnet', nearMessageKey)
   const hardwareShield = canLoadShield && activeAccount?.walletSource.kind === 'hardware'
   const shieldPickerOpen =
     domainPicker !== null &&
@@ -676,9 +717,17 @@ function DepositWithdrawForm({
       ? { network: currentNetwork, keyDomainId: effective.walletId, accountId: effective.accountId }
       : null
   })
-  const [shieldConnection, setShieldConnection] = useState<
-    'checking' | 'connected' | 'required' | 'busy'
-  >('checking')
+  const [hardwareReviewNeedsAuthorization, setHardwareReviewNeedsAuthorization] = useState(false)
+  const shieldNeedsAuthorization =
+    hardwareShield &&
+    (shieldBalanceErrorCode === 'authorization_required' || hardwareReviewNeedsAuthorization)
+  const shieldConnection = shieldNeedsAuthorization
+    ? 'required'
+    : shieldBalances
+      ? 'connected'
+      : accountLoading || loadingShieldBalances
+        ? 'checking'
+        : 'required'
   const [shieldError, setShieldError] = useState<string | null>(null)
   const [preparingShield, setPreparingShield] = useState(false)
   const [confirmingShield, setConfirmingShield] = useState(false)
@@ -754,33 +803,14 @@ function DepositWithdrawForm({
   }, [preferenceKey])
 
   useEffect(() => {
-    setShieldConnection('checking')
+    setHardwareReviewNeedsAuthorization(false)
     setShieldError(null)
   }, [shieldBalanceKey, usesConfidentialBalances])
 
   useEffect(() => {
-    if (!usesConfidentialBalances || canLoadShield || accountLoading || !effective) return
-    setShieldConnection('required')
-    setShieldError('Confidential account is unavailable. Try again.')
-  }, [
-    usesConfidentialBalances,
-    canLoadShield,
-    accountLoading,
-    effective?.walletId,
-    effective?.accountId
-  ])
-
-  useEffect(() => {
     if (!shieldBalances) return
-    setShieldConnection('connected')
-    setShieldError(null)
+    setHardwareReviewNeedsAuthorization(false)
   }, [shieldBalances])
-
-  useEffect(() => {
-    if (!shieldBalanceError) return
-    setShieldConnection('required')
-    setShieldError(shieldBalanceError)
-  }, [shieldBalanceError])
 
   useEffect(() => {
     userEditedMove.current = false
@@ -865,6 +895,19 @@ function DepositWithdrawForm({
     isShieldTransferRoute(from, to) && from !== 'private' && to !== 'private'
       ? shieldChainIds
       : privateChainIds
+  const nearMoveChainIds = useMemo(
+    () =>
+      getNearMoveChainIds({
+        account: activeAccount,
+        mainnet: currentNetwork === 'mainnet',
+        enabledFlags: __ENABLED_CHAIN_FEATURE_FLAGS__
+      }),
+    [activeAccount, currentNetwork]
+  )
+  const moveChainIds = useMemo(
+    () => [...new Set([...eligibleChainIds, ...privateChainIds, ...nearMoveChainIds])],
+    [eligibleChainIds, privateChainIds, nearMoveChainIds]
+  )
   const currentShieldBalances = useMemo(
     () => shieldBalances ?? shieldPortfolioBalances(portfolio),
     [shieldBalances, portfolio]
@@ -878,11 +921,15 @@ function DepositWithdrawForm({
     const chains = new Map(portfolio.chains.map(chain => [chain.chain.id, chain]))
     const publicAssets = portfolio.assets.flatMap(asset => {
       const chain = chains.get(asset.asset.chainId)
-      return chain?.chain.family === 'evm' &&
+      const evm =
+        chain?.chain.family === 'evm' &&
         eligibleChainIds.includes(chain.chain.id) &&
         chain.chain.capabilities.transaction.status === 'available'
-        ? [{ asset, chain }]
-        : []
+      const near =
+        chain?.chain.family === 'near' &&
+        nearMoveChainIds.includes(chain.chain.id) &&
+        chain.chain.capabilities.transaction.status === 'available'
+      return evm || near ? [{ asset, chain }] : []
     })
     const fallbackAssets =
       shieldEntry || intent
@@ -894,7 +941,7 @@ function DepositWithdrawForm({
       ...fallbackAssets
         .filter(
           item =>
-            (eligibleChainIds.includes(item.chain.chain.id) ||
+            (moveChainIds.includes(item.chain.chain.id) ||
               (fixedDirection === 'unshield' &&
                 item.chain.chain.id === getZcashChainId(currentNetwork) &&
                 eligibleChainIds.length > 0)) &&
@@ -907,6 +954,8 @@ function DepositWithdrawForm({
     currentShieldBalances,
     shieldAssets,
     eligibleChainIds,
+    nearMoveChainIds,
+    moveChainIds,
     shieldEntry,
     intent,
     fixedDirection,
@@ -924,12 +973,19 @@ function DepositWithdrawForm({
             network: currentNetwork,
             shieldBalances: currentShieldBalances
           })
-        : selectDefaultTransferAssetId({ assets, from, to, eligibleChainIds }),
+        : selectDefaultTransferAssetId({
+            assets,
+            from,
+            to,
+            eligibleChainIds,
+            nearChainIds: nearMoveChainIds
+          }),
     [
       assets,
       from,
       to,
       eligibleChainIds,
+      nearMoveChainIds,
       shieldEntry,
       managedAssets,
       catalogTokens,
@@ -1054,19 +1110,13 @@ function DepositWithdrawForm({
   const supportsConfidentialZec =
     (receiveEntry || fixedDirection === 'shield') &&
     canLoadShield &&
-    currentNetwork === 'mainnet' &&
-    !isZcashHardwareKeySource(currentWallet?.keySource) &&
     Boolean(zcashPublicAddress) &&
-    hasNativeZecConfidentialSwapRoute(
-      activeAccount,
-      currentNetwork,
-      __ENABLED_CHAIN_FEATURE_FLAGS__
-    ) &&
-    resolveShieldNativeZecSwapAvailable({
+    canFundNativeZecConfidential({
+      account: activeAccount,
       network: currentNetwork,
-      portfolio: null,
       enabledFlags: __ENABLED_CHAIN_FEATURE_FLAGS__,
-      zcashAccountEnabled: true
+      keySource: currentWallet?.keySource,
+      fundingSource: fixedDirection === 'shield' ? fixedZcashSource : receiveFundingSource
     })
   const canSpendShieldedZec = Boolean(
     zcashReceiveAddress &&
@@ -1144,7 +1194,7 @@ function DepositWithdrawForm({
     selectedAssetId &&
     (!requestedChain ||
       (requestedChain.status === 'ready' &&
-        (!eligibleChainIds.includes(requestedChain.chain.id) ||
+        (!moveChainIds.includes(requestedChain.chain.id) ||
           requestedChain.chain.capabilities.transaction.status !== 'available' ||
           !requestedAssetKnown)))
   )
@@ -1156,11 +1206,26 @@ function DepositWithdrawForm({
     () =>
       listBalanceTransferAssetPickerRows({
         assets: fixedDirection
-          ? assets.filter(
-              item =>
-                item.chain.chain.family === 'evm' &&
-                resolveShieldManagedAsset(item.asset, managedAssets, catalogTokens, currentNetwork)
-            )
+          ? [
+              ...assets.filter(
+                item =>
+                  item.chain.chain.family === 'evm' &&
+                  resolveShieldManagedAsset(
+                    item.asset,
+                    managedAssets,
+                    catalogTokens,
+                    currentNetwork
+                  )
+              ),
+              ...listNearShieldPickerAssets({
+                assets,
+                managedAssets,
+                catalogTokens,
+                network: currentNetwork,
+                from,
+                shieldBalances: currentShieldBalances
+              })
+            ]
           : assets,
         includeEmpty: receiveEntry || Boolean(fixedDirection || intent),
         from,
@@ -1325,7 +1390,7 @@ function DepositWithdrawForm({
   )
   const eligible = Boolean(
     selected &&
-    (eligibleChainIds.includes(selected.chain.chain.id) || (fixedNearZecWithdraw && canLoadShield))
+    (moveChainIds.includes(selected.chain.chain.id) || (fixedNearZecWithdraw && canLoadShield))
   )
   const direction: PrivateBalanceTransferDirection =
     from === 'private' ? 'private-to-main' : 'main-to-private'
@@ -1333,22 +1398,54 @@ function DepositWithdrawForm({
   const privateRaw = selected ? getTransferDomainBalanceRaw(selected.asset, 'private') : null
   const sourceRaw = selected ? getTransferDomainBalanceRaw(selected.asset, from) : null
   const nativeFeeAsset =
-    selected?.chain.chain.family === 'evm'
-      ? portfolio?.assets.find(
+    selected?.chain.chain.family === 'evm' || selected?.chain.chain.family === 'near'
+      ? (portfolio?.assets.find(
           asset =>
             asset.asset.chainId === selected.asset.asset.chainId && asset.asset.kind === 'native'
-        )
+        ) ?? null)
       : null
   const nativeFeeRaw =
     nativeFeeAsset && from !== 'shield' ? getTransferDomainBalanceRaw(nativeFeeAsset, from) : null
   const tokenFeeBalanceError =
-    selected?.asset.asset.kind === 'token' && nativeFeeAsset && nativeFeeRaw !== null
+    selected?.chain.chain.family === 'evm' &&
+    selected.asset.asset.kind === 'token' &&
+    nativeFeeAsset &&
+    nativeFeeRaw !== null
       ? getEvmTokenFeeBalanceError(
           'token',
           nativeFeeRaw,
           formatSymbol(nativeFeeAsset.metadata.symbol)
         )
       : null
+  const supportedPair =
+    (from === 'public' && to === 'private') || (from === 'private' && to === 'public')
+  const nearPublicPrivate = Boolean(
+    selected?.chain.chain.family === 'near' &&
+    nearMoveChainIds.includes(selected.chain.chain.id) &&
+    supportedPair
+  )
+  const nearMove = nearPublicPrivate
+    ? resolveNearIncognitoMove({
+        network: currentNetwork,
+        enabledFlags: __ENABLED_CHAIN_FEATURE_FLAGS__,
+        method,
+        from,
+        to,
+        mainAccountId: mainAddress,
+        peaAccountId: privateAddress || null,
+        accountIndex: activeAccount?.accountIndex ?? 0,
+        walletSource: activeAccount
+          ? nearIncognitoWalletSource({
+              kind: activeAccount.walletSource.kind,
+              chainFamily:
+                activeAccount.walletSource.kind === 'private-key'
+                  ? activeAccount.walletSource.chainFamily
+                  : undefined,
+              accountIndex: activeAccount.accountIndex
+            })
+          : null
+      })
+    : null
   const source =
     selected?.chain.chain.family === 'evm'
       ? resolvePrivateBalanceTransferSource({
@@ -1358,13 +1455,59 @@ function DepositWithdrawForm({
           mainAddress,
           privateAddress
         })
-      : null
-  const supportedPair =
-    (from === 'public' && to === 'private') || (from === 'private' && to === 'public')
+      : nearMove?.ok
+        ? {
+            availableRaw: (from === 'private' ? privateRaw : publicRaw) ?? '0',
+            sender: nearMove.sender,
+            recipient: nearMove.recipient,
+            executionMode: nearMove.executionMode
+          }
+        : nearPublicPrivate &&
+            direction === 'main-to-private' &&
+            destinationAssetId !== null &&
+            mainAddress
+          ? {
+              availableRaw: publicRaw ?? '0',
+              sender: mainAddress,
+              recipient: mainAddress,
+              executionMode: 'main' as const
+            }
+          : null
   const shieldPair =
     !externalReceive &&
     isShieldTransferRoute(from, to) &&
-    (selected?.chain.chain.family === 'evm' || fixedNearZecWithdraw)
+    (selected?.chain.chain.family === 'evm' ||
+      fixedNearZecWithdraw ||
+      (selected?.chain.chain.family === 'near' &&
+        nearMoveChainIds.includes(selected.chain.chain.id) &&
+        (selected.asset.asset.id === NEAR_CONFIDENTIAL_CHAIN_ASSET_ID ||
+          resolveShieldManagedAsset(
+            selected.asset,
+            managedAssets,
+            catalogTokens,
+            currentNetwork
+          ) !== null)))
+  const privateTransferChainIds = useMemo(() => {
+    const depositToPrivate = from === 'public' && to === 'private'
+    const nearDestinationIds = nearMoveChainIds.filter(chainId => {
+      if (!depositToPrivate) return true
+      return Boolean(
+        activeAccount?.networks.find(network => network.chain.id === chainId)
+          ?.privateExecutionAddress
+      )
+    })
+    return [...new Set([...privateChainIds, ...nearDestinationIds])]
+  }, [activeAccount, from, nearMoveChainIds, privateChainIds, to])
+  const privateTransferChains = useMemo(
+    () =>
+      activeAccount?.networks.map(network => ({
+        chain: network.chain,
+        status: 'ready' as const,
+        assets: [],
+        errorCodes: []
+      })) ?? [],
+    [activeAccount]
+  )
   const privateTransferOptions = useMemo(
     () =>
       supportedPair && selected
@@ -1372,10 +1515,11 @@ function DepositWithdrawForm({
             source: selected,
             assets,
             catalogAssets: shieldAssets,
-            eligibleChainIds: privateChainIds
+            eligibleChainIds: privateTransferChainIds,
+            chains: privateTransferChains
           })
         : [],
-    [supportedPair, selected, assets, shieldAssets, privateChainIds]
+    [supportedPair, selected, assets, shieldAssets, privateTransferChainIds, privateTransferChains]
   )
   const privateTransferDestination = supportedPair
     ? destinationAssetId
@@ -1384,9 +1528,9 @@ function DepositWithdrawForm({
     : null
   const crossChainPrivateTransfer = supportedPair && destinationAssetId !== null
   const clusterPair =
+    !crossChainPrivateTransfer &&
     isClusterTransferRoute(from, to) &&
-    selected?.chain.chain.family === 'evm' &&
-    !crossChainPrivateTransfer
+    (selected?.chain.chain.family === 'evm' || nearPublicPrivate)
   const clusterSelected = method === 'cluster' && clusterPair
   const fundingRoute = Boolean(shieldPair || clusterSelected)
   const fundingReady =
@@ -1396,7 +1540,22 @@ function DepositWithdrawForm({
       fixedNearZecWithdraw
         ? (fixedNearZecAsset?.managed ?? null)
         : selected
-          ? resolveShieldManagedAsset(selected.asset, managedAssets, catalogTokens, currentNetwork)
+          ? (resolveShieldManagedAsset(
+              selected.asset,
+              managedAssets,
+              catalogTokens,
+              currentNetwork
+            ) ??
+            (nearPublicPrivate && !receiveEntry
+              ? nearWrappedClusterAsset(
+                  {
+                    id: selected.asset.asset.id,
+                    chainId: selected.asset.asset.chainId,
+                    decimals: selected.asset.metadata.decimals
+                  },
+                  catalogTokens
+                )
+              : null))
           : null,
     [
       fixedNearZecWithdraw,
@@ -1404,7 +1563,9 @@ function DepositWithdrawForm({
       selected?.asset,
       managedAssets,
       catalogTokens,
-      currentNetwork
+      currentNetwork,
+      nearPublicPrivate,
+      receiveEntry
     ]
   )
   const { available: receiveProviders, selected: receiveProvider } = resolveShieldReceiveProvider({
@@ -1431,7 +1592,6 @@ function DepositWithdrawForm({
       activeAccount?.networks.some(
         network =>
           network.chain.id === item.chain.chain.id &&
-          eligibleChainIds.includes(network.chain.id) &&
           network.addresses.some(address => address.preferredForReceive) &&
           (to === 'public' || Boolean(network.privateExecutionAddress))
       )
@@ -1544,19 +1704,39 @@ function DepositWithdrawForm({
       : sourceRaw
   const routeKey = `${scopeKey}:${selected?.asset.asset.id ?? ''}:${from}:${to}:${destination?.asset.asset.id ?? destinationAssetId ?? ''}`
   const routeState =
-    selected?.chain.chain.family === 'evm' &&
-    eligible &&
-    supportedPair &&
-    (!crossChainPrivateTransfer ||
-      (privateTransferDestination &&
-        privateTransferDestination.chain.chain.id !== selected.chain.chain.id &&
-        mainAddress &&
-        targetAddress)) &&
-    toWalletEvmQuoteToken(selected.asset)
+    (selected?.chain.chain.family === 'evm' &&
+      eligible &&
+      supportedPair &&
+      (!crossChainPrivateTransfer ||
+        (privateTransferDestination &&
+          privateTransferDestination.chain.chain.id !== selected.chain.chain.id &&
+          mainAddress &&
+          targetAddress)) &&
+      toWalletEvmQuoteToken(selected.asset)) ||
+    (nearPublicPrivate &&
+      selected &&
+      nearDirectQuoteAsset(selected.asset.asset) &&
+      (!crossChainPrivateTransfer ||
+        (privateTransferDestination &&
+          privateTransferDestination.chain.chain.id !== selected.chain.chain.id &&
+          targetAddress)))
       ? 'supported'
       : 'unsupported'
   const methodAvailable = supportedPair && routeState === 'supported'
-
+  const showClusterMethod = clusterPair && (!nearPublicPrivate || clusterAvailable)
+  const showDirectMethod = clusterPair && (!nearPublicPrivate || methodAvailable)
+  const nearDirectNative =
+    nearPublicPrivate &&
+    !crossChainPrivateTransfer &&
+    selected?.asset.asset.kind === 'native' &&
+    method === 'directly'
+  const nearDirectHoldKey = `${selected?.asset.asset.id ?? ''}:${source?.sender ?? ''}:${method}`
+  const [nearDirectHold, setNearDirectHold] = useState<{
+    readonly key: string
+    readonly raw: string
+  } | null>(null)
+  const nearDirectHoldRaw =
+    nearDirectNative && nearDirectHold?.key === nearDirectHoldKey ? nearDirectHold.raw : null
   const maximumBalanceRaw = fundingRoute ? shieldSourceRaw : source?.availableRaw
   const maximumRaw =
     selected && maximumBalanceRaw != null
@@ -1687,22 +1867,39 @@ function DepositWithdrawForm({
   })
   const clusterQuoted = Boolean(canEstimateMethods && managedAsset && clusterEstimate.value)
   const clusterNetworkFee = useBalanceTransferEstimate({
-    enabled: clusterQuoted && Boolean(estimateAmountRaw) && !preparingShield,
-    requestKey: `${clusterEstimateKey}:${JSON.stringify(evmMoveFee)}`,
-    estimate: () =>
-      confidentialFundingClient.previewClusterNetworkFee({
-        ...buildClusterPreviewRequest(estimateAmountRaw!),
-        feeSelection: evmMoveFee
-      })
+    enabled:
+      clusterQuoted &&
+      Boolean(estimateAmountRaw) &&
+      !preparingShield &&
+      (selected?.chain.chain.family === 'evm' || selected?.chain.chain.family === 'near'),
+    requestKey: `${clusterEstimateKey}:${
+      selected?.chain.chain.family === 'evm' ? JSON.stringify(evmMoveFee) : 'near'
+    }`,
+    estimate: () => {
+      const request = buildClusterPreviewRequest(estimateAmountRaw!)
+      return confidentialFundingClient.previewClusterNetworkFee(
+        selected?.chain.chain.family === 'evm' ? { ...request, feeSelection: evmMoveFee } : request
+      )
+    }
   }).value
   const clusterEstimateWithFee =
     clusterEstimate.value && clusterNetworkFee
       ? { ...clusterEstimate.value, sourceNetworkFee: clusterNetworkFee }
       : clusterEstimate.value
   const directQuoted = Boolean(canEstimateMethods && methodAvailable && directEstimate.value)
+  useEffect(() => {
+    const raw = directEstimate.value?.nativeHoldRaw
+    if (!nearDirectNative || !raw || !/^(?:0|[1-9][0-9]*)$/.test(raw)) return
+    setNearDirectHold(current =>
+      current?.key === nearDirectHoldKey && current.raw === raw
+        ? current
+        : { key: nearDirectHoldKey, raw }
+    )
+  }, [directEstimate.value, nearDirectHoldKey, nearDirectNative])
   const selectedEstimate = clusterSelected ? clusterEstimate : directEstimate
   const maxLoading = maxSelected && selectedEstimate.loading
-  const clusterUnavailable = !clusterAvailable || clusterEstimate.error
+  const clusterUnavailable =
+    !clusterAvailable || Boolean(clusterEstimate.error) || blockIntentWithdraw
   const directUnavailable =
     directEstimate.errorMessage === 'Move route unavailable' ||
     getSwapQuoteFailureMessage(directEstimate.errorMessage) === 'no route'
@@ -1725,15 +1922,23 @@ function DepositWithdrawForm({
           formatSymbol(selected.asset.metadata.symbol)
         )
       : null
+  const viewerQuoteError =
+    selectedEstimate.errorMessage === INCOGNITO_VIEWER_UNAUTHORIZED ||
+    selectedEstimate.errorMessage === NEAR_ML_DSA_VIEWER_UNAVAILABLE
+      ? selectedEstimate.errorMessage
+      : null
   const showGenericEstimateError =
     (clusterPair || crossChainPrivateTransfer) &&
     selectedEstimate.error &&
     !quoteMinimumError &&
+    !viewerQuoteError &&
     !clusterEstimate.loading &&
     !directEstimate.loading
   const transferError =
+    (nearMove && !nearMove.ok && !source ? nearMove.error : null) ??
     amountError ??
     quoteMinimumError ??
+    viewerQuoteError ??
     confidentialRouteError ??
     ((fundingRoute ? shieldAmountState?.amountRaw : amountState?.amountRaw)
       ? tokenFeeBalanceError
@@ -1750,6 +1955,10 @@ function DepositWithdrawForm({
     setMethod('cluster')
   }, [clusterPair, clusterAvailable, clusterUnavailable, method])
   useEffect(() => {
+    if (blockIntentWithdraw && method === 'cluster') setMethod('directly')
+  }, [blockIntentWithdraw, method])
+  useEffect(() => {
+    if (selected?.chain.chain.family === 'near') return
     if (method === 'cluster' && clusterUnavailable && methodAvailable) {
       userPickedMethod.current = clusterEstimate.error
       setMethod('directly')
@@ -1758,6 +1967,7 @@ function DepositWithdrawForm({
       setMethod('cluster')
     }
   }, [
+    selected?.chain.chain.family,
     method,
     clusterUnavailable,
     directUnavailable,
@@ -1829,6 +2039,7 @@ function DepositWithdrawForm({
     !tokenFeeBalanceError &&
     (direction === 'main-to-private' ? publicRaw !== null : privateRaw !== null) &&
     (!maxSelected || amount === currentAmount) &&
+    !(nearDirectNative && maxSelected && nearDirectHoldRaw === null) &&
     amountState?.amountRaw
   )
   const canReviewShield = Boolean(
@@ -1876,17 +2087,47 @@ function DepositWithdrawForm({
     setPickerAccountId(effective?.accountId ?? null)
     setDomainPicker(side)
   }
+  const nearDepositDestination =
+    nearPublicPrivate &&
+    direction === 'main-to-private' &&
+    privateTransferDestination?.chain.chain.family === 'near'
+      ? privateTransferDestination
+      : null
   const review = () => {
-    if (!canReview || !selected || !effective || !mainAddress || !scopeStillCurrent()) return
+    if (!canReview || !selected || !effective || !scopeStillCurrent()) return
     const activityDomain = fixedSide === 'to' ? to : fixedSide === 'from' ? from : walletMode
-    navigate(
-      direction === 'main-to-private'
-        ? buildPrivateDepositReviewPath({
+    if (nearPublicPrivate && !crossChainPrivateTransfer && !nearDepositDestination) {
+      if (direction === 'private-to-main' && method === 'directly' && nearMove?.ok) {
+        navigate(
+          buildNearPrivateWithdrawReviewPath({
             sourceAssetId: selected.asset.asset.id,
-            destinationAssetId: privateTransferDestination!.asset.asset.id,
+            destinationAssetId: selected.asset.asset.id,
+            recipient: nearMove.recipient,
+            peaAccountId: nearMove.peaAccountId,
             amount: currentAmount,
             maximum: maxSelected
-          })
+          }),
+          { state: { activityDomain } }
+        )
+      }
+      return
+    }
+    if (!mainAddress) return
+    navigate(
+      direction === 'main-to-private'
+        ? nearDepositDestination
+          ? buildNearPrivateDepositReviewPath({
+              sourceAssetId: selected.asset.asset.id,
+              destinationAssetId: nearDepositDestination.asset.asset.id,
+              amount: currentAmount,
+              maximum: maxSelected
+            })
+          : buildPrivateDepositReviewPath({
+              sourceAssetId: selected.asset.asset.id,
+              destinationAssetId: privateTransferDestination!.asset.asset.id,
+              amount: currentAmount,
+              maximum: maxSelected
+            })
         : crossChainPrivateTransfer
           ? buildCrossChainPrivateWithdrawReviewPath({
               sourceAssetId: selected.asset.asset.id,
@@ -1964,6 +2205,12 @@ function DepositWithdrawForm({
       item.chain.id === (receiveZec ? getZcashChainId(currentNetwork) : pickerAsset?.chain.chain.id)
   )
   const pickerValue = receiveEntry ? receiveSource : domainPicker === 'from' ? from : to
+  const fromAddressFamily =
+    domainPicker === 'from'
+      ? receiveZec || pickerNetwork?.chain.family === 'zcash'
+        ? 'zcash'
+        : incognitoAddressFamilyLabel(pickerNetwork?.chain.family)
+      : undefined
   const oppositeDomain = domainPicker === 'from' ? to : from
   const pickerBalance = (raw: string | null) =>
     pickerAsset && pickerIsActive && raw !== null
@@ -2025,7 +2272,7 @@ function DepositWithdrawForm({
       wallet.currentNetwork === currentNetwork
     )
   }
-  const shieldNeedsAuthorization = shieldBalanceErrorCode === 'authorization_required'
+  const connectShieldRequired = from === 'shield' && shieldNeedsAuthorization
   useEffect(() => {
     if (!maximumShield || !activeShieldReview || confirmingShield || confirmUncertain) return
     const timer = window.setTimeout(
@@ -2043,21 +2290,12 @@ function DepositWithdrawForm({
     )
     return () => window.clearTimeout(timer)
   }, [maximumShield, activeShieldReview, confirmingShield, confirmUncertain])
-  const refreshShield = async (authorize = false) => {
-    if (!effective || !scopeStillCurrent()) return
-    setShieldConnection('busy')
-    setShieldError(null)
-    if (!canLoadShield) {
-      await refreshAccountNetworks()
-      if (scopeStillCurrent()) {
-        setShieldConnection('required')
-        setShieldError('Confidential account is unavailable. Try again.')
-      }
-      return
-    }
-    const updated = await loadShieldBalances(authorize)
+  const connectShield = async () => {
     if (!scopeStillCurrent()) return
-    setShieldConnection(updated ? 'connected' : 'required')
+    setHardwareReviewNeedsAuthorization(true)
+    if ((await loadShieldBalances(true)) && scopeStillCurrent()) {
+      setHardwareReviewNeedsAuthorization(false)
+    }
   }
   const prepareShield = async (
     feeSelection: EvmFeeSelection = evmMoveFee,
@@ -2158,14 +2396,17 @@ function DepositWithdrawForm({
     } catch (error) {
       if (scopeStillCurrent() && latestShieldReviewKey.current === expectedKey) {
         const message = error instanceof Error ? error.message : ''
-        const classifiedMessage = classifyError(error, {
-          source: selected.asset.metadata.symbol,
-          fee: nativeFeeAsset?.metadata.symbol
-        }).userMessage
+        if (hardwareShield && message === CONFIDENTIAL_SESSION_REQUIRED_ERROR) {
+          setHardwareReviewNeedsAuthorization(true)
+          return false
+        }
         const userMessage =
           message === 'Gas limit is below the estimated gas required'
             ? 'Gas limit is below the estimated gas required. Edit the network fee and try again.'
-            : classifiedMessage
+            : shieldActionErrorMessage(error, {
+                source: selected.asset.metadata.symbol,
+                fee: nativeFeeAsset?.metadata.symbol
+              })
         setShieldError(userMessage)
         if (replacingReview) throw new Error(userMessage)
       }
@@ -2243,7 +2484,7 @@ function DepositWithdrawForm({
       setConfirmUncertain(false)
       return 'prepared'
     } catch {
-      if (!stillCurrent()) return null
+      if (!scopeStillCurrent()) return null
       setConfirmUncertain(true)
       setShieldError('Transfer status unavailable. Check status before trying again.')
       return null
@@ -2300,12 +2541,12 @@ function DepositWithdrawForm({
         pending.planId,
         pending.payloadFingerprint
       )
-      if (canOpenShieldActivity(plan)) openShieldActivity(plan)
+      if (hasShieldTransferStarted(plan)) openShieldActivity(plan)
       else await checkShieldPlan(plan.planId)
     } catch (error) {
       const status = await checkShieldPlan(pending.planId)
       if (status === 'prepared' && scopeStillCurrent())
-        setShieldError(classifyError(error).userMessage)
+        setShieldError(shieldActionErrorMessage(error))
     } finally {
       confirmingShieldRef.current = false
       if (scopeStillCurrent()) setConfirmingShield(false)
@@ -2356,7 +2597,7 @@ function DepositWithdrawForm({
       if (!scopeStillCurrent() || latestShieldReviewKey.current !== shieldReviewKey) return
       if (await prepareShield(next, true)) updateFeeRefresh(null)
     } catch (error) {
-      if (scopeStillCurrent()) setShieldError(classifyError(error).userMessage)
+      if (scopeStillCurrent()) setShieldError(shieldActionErrorMessage(error))
       throw error
     } finally {
       if (scopeStillCurrent()) setCancellingShield(false)
@@ -2559,7 +2800,9 @@ function DepositWithdrawForm({
               <TransactionNotice
                 className="mt-3"
                 message={shieldError}
-                tone={feeRefresh ? 'warning' : 'error'}
+                tone={
+                  shieldError === shieldNoRouteNotice ? 'muted' : feeRefresh ? 'warning' : 'error'
+                }
                 retrying={cancellingShield || preparingShield}
                 onRetry={
                   feeRefresh
@@ -2952,44 +3195,59 @@ function DepositWithdrawForm({
                 </span>
               </div>
             )}
-            {selected?.chain.chain.family === 'evm' && clusterPair && (
+            {(showClusterMethod || showDirectMethod) && (
               <div
                 role="radiogroup"
                 aria-label="Transfer method"
-                className="mt-auto grid shrink-0 grid-cols-2 gap-2.5 pt-4"
+                className={cn(
+                  'mt-auto grid shrink-0 gap-2.5 pt-4',
+                  showClusterMethod && showDirectMethod ? 'grid-cols-2' : 'grid-cols-1'
+                )}
               >
-                <MethodCard
-                  title="Cluster"
-                  detail="Multiple transactions"
-                  recommended
-                  selected={clusterSelected}
-                  disabled={clusterUnavailable}
-                  unavailableReason={clusterMinimumError}
-                  estimate={clusterEstimate.value}
-                  loading={canEstimateMethods && clusterEstimate.loading}
-                  fee={formatBalanceTransferFee(clusterEstimateWithFee, selected.asset)}
-                  onClick={() => {
-                    userPickedMethod.current = true
-                    setMethod('cluster')
-                  }}
-                />
-                <MethodCard
-                  title="Directly"
-                  detail="One transaction"
-                  recommended={false}
-                  selected={!clusterSelected}
-                  disabled={!methodAvailable || directUnavailable}
-                  estimate={directEstimate.value}
-                  loading={canEstimateMethods && methodAvailable && directEstimate.loading}
-                  fee={formatBalanceTransferFee(directEstimate.value, selected.asset)}
-                  onClick={() => {
-                    userPickedMethod.current = true
-                    setMethod('directly')
-                  }}
-                />
+                {showClusterMethod && (
+                  <MethodCard
+                    title="Cluster"
+                    detail="Multiple transactions"
+                    recommended
+                    selected={clusterSelected}
+                    disabled={clusterUnavailable}
+                    unavailableReason={clusterMinimumError}
+                    estimate={clusterEstimate.value}
+                    loading={canEstimateMethods && clusterEstimate.loading}
+                    fee={formatBalanceTransferFee(clusterEstimateWithFee, selected?.asset ?? null)}
+                    onClick={() => {
+                      userPickedMethod.current = true
+                      setMethod('cluster')
+                    }}
+                  />
+                )}
+                {showDirectMethod && (
+                  <MethodCard
+                    title="Directly"
+                    detail="One transaction"
+                    recommended={false}
+                    selected={!clusterSelected}
+                    disabled={!methodAvailable || directUnavailable}
+                    estimate={directEstimate.value}
+                    loading={canEstimateMethods && methodAvailable && directEstimate.loading}
+                    fee={formatBalanceTransferFee(directEstimate.value, selected?.asset ?? null)}
+                    onClick={() => {
+                      userPickedMethod.current = true
+                      setMethod('directly')
+                    }}
+                  />
+                )}
               </div>
             )}
+            {blockIntentWithdraw ? (
+              <NearKeyUnsupportedHint
+                className="pt-3"
+                walletId={effective?.walletId}
+                accountId={effective?.accountId}
+              />
+            ) : null}
             {clusterSelected &&
+              selected?.chain.chain.family === 'evm' &&
               clusterNetworkFee &&
               clusterQuoted &&
               evmMoveFee.kind !== 'tier' && (
@@ -3026,20 +3284,14 @@ function DepositWithdrawForm({
                 message="Assets could not be loaded."
                 onRetry={() => void refreshPortfolio(true, { forceDiscovery: true })}
               />
-            ) : (shieldPair || (hardwareShield && canLoadShield && shieldNeedsAuthorization)) &&
-              from === 'shield' &&
-              shieldConnection === 'required' &&
-              !shieldConnecting ? (
-              <TransactionNotice
-                className="mt-2"
-                message={shieldError ?? 'Shield balance unavailable.'}
-                onRetry={() => void refreshShield(shieldNeedsAuthorization)}
-                retryLabel={shieldNeedsAuthorization ? 'Connect' : 'Refresh balances'}
-              />
             ) : transferError ? (
               <TransactionNotice className="mt-2" message={transferError} tone="warning" />
-            ) : shieldError && !activeShieldReview && shieldConnection !== 'required' ? (
-              <TransactionNotice className="mt-2" message={shieldError} />
+            ) : shieldError && !activeShieldReview ? (
+              <TransactionNotice
+                className="mt-2"
+                message={shieldError}
+                tone={shieldError === shieldNoRouteNotice ? 'muted' : 'error'}
+              />
             ) : showGenericEstimateError ? (
               <TransactionNotice
                 className="mt-2"
@@ -3052,23 +3304,33 @@ function DepositWithdrawForm({
             <Button
               size="wallet"
               className="w-full"
-              disabled={fundingRoute ? !canReviewShield || preparingShield : !canReview}
+              disabled={
+                connectShieldRequired
+                  ? shieldConnecting
+                  : fundingRoute
+                    ? !canReviewShield || preparingShield
+                    : !canReview
+              }
               isLoading={
                 preparingShield ||
-                (shieldPair &&
+                ((shieldPair || connectShieldRequired) &&
                   from === 'shield' &&
-                  (shieldConnecting ||
-                    shieldConnection === 'checking' ||
-                    shieldConnection === 'busy')) ||
+                  (shieldConnecting || shieldConnection === 'checking')) ||
                 (!transferError &&
                   clusterPair &&
                   (clusterSelected || method === 'directly') &&
                   selectedEstimate.loading) ||
                 (crossChainPrivateTransfer && directEstimate.loading)
               }
-              onClick={fundingRoute ? openShieldReview : review}
+              onClick={
+                connectShieldRequired ? connectShield : fundingRoute ? openShieldReview : review
+              }
             >
-              {clusterSelected ? `Review ${actionLabel}` : actionLabel}
+              {connectShieldRequired
+                ? 'Connect'
+                : clusterSelected
+                  ? `Review ${actionLabel}`
+                  : actionLabel}
             </Button>
           </div>
         </>
@@ -3082,13 +3344,13 @@ function DepositWithdrawForm({
         }}
         title="Select asset"
       >
-        {hardwareShield && from === 'shield' && shieldNeedsAuthorization && (
+        {connectShieldRequired && (
           <TransactionNotice
             className="mx-4 mb-2"
             message={shieldBalanceError}
             retryLabel="Connect"
             retrying={shieldConnecting}
-            onRetry={() => void refreshShield(true)}
+            onRetry={() => void connectShield()}
           />
         )}
         <TokenPicker<TransferPickerRow>
@@ -3149,7 +3411,9 @@ function DepositWithdrawForm({
               : undefined
           }
           toItem={item => {
-            if ('key' in item) return shieldTokenSelectionItem(item, balancesHidden)
+            if ('key' in item) {
+              return shieldTokenSelectionItem(item, balancesHidden)
+            }
             return {
               key: item.asset.asset.id,
               symbol: formatSymbol(item.asset.metadata.symbol),
@@ -3292,6 +3556,7 @@ function DepositWithdrawForm({
                     ariaLabel={`Select ${domainLabel(domain)} account`}
                     icon={<ExecutionAccountIcon mode={domain === 'private' ? 'private' : 'main'} />}
                     address={address ?? ''}
+                    addressFamily={address ? fromAddressFamily : undefined}
                     balance={
                       nativeRaw !== null
                         ? `${formatTokenQuantity(nativeRaw)} ZEC`
@@ -3316,6 +3581,7 @@ function DepositWithdrawForm({
                 label={SHIELD_PROVIDERS['zcash-shield'].detailName}
                 icon={<ShieldProviderLogo provider="zcash-shield" size={18} />}
                 address={zcashReceiveAddress ?? ''}
+                addressFamily={zcashReceiveAddress ? fromAddressFamily : undefined}
                 balance={`${formatTokenQuantity(getFundingBalance(zcashBalance, 'shielded').available)} ZEC`}
                 selected={pickerIsActive && shieldedZecReceive}
                 disabled={!pickerIsActive}

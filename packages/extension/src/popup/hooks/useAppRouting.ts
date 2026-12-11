@@ -1,6 +1,10 @@
 import { useState, useRef, useCallback, useEffect } from 'react'
 import { useNavigate, useLocation } from '../provider/Router'
-import { prepareWalletStoreForUse, useWalletStore } from '@/store/wallet-store'
+import {
+  prepareWalletStoreForUse,
+  rehydrateWalletStore,
+  useWalletStore
+} from '@/store/wallet-store'
 import { useSettingsStore } from '@/store/settings-store'
 import { useAccountDataStore } from '@/store/account-data-store'
 import { useOnboardingStore } from '@/store/onboarding-store'
@@ -8,10 +12,20 @@ import { zcashWalletRuntimeClient } from '@/popup/services/zcash-wallet-runtime-
 import { toast } from '@/store/toast-store'
 import { SecureStorage } from '@/core/wallet/secure-storage'
 import { accountNetworksClient } from '../services/account-networks-client'
-import { didCredentialSessionEnd } from '@/core/wallet/credential-session-state'
+import {
+  didCredentialSessionEnd,
+  didCredentialSessionStart
+} from '@/core/wallet/credential-session-state'
+import { getOwnExtensionSenderContext } from '@/lib/runtime-message-security'
 import { getTransactionToastCopy } from '@/lib/transaction-status-copy'
 import { waitForDelayOrAbort, withTimeout } from '@/lib/async-utils'
 import { resolveWalletEntryRoute } from '@/popup/services/home-navigation'
+import { readNearImportAccountPage } from '@/core/chains/near/mnemonic-import'
+import {
+  NEAR_NAMED_ACCOUNT_PATH,
+  namedAccountRecoveryPath,
+  readRecoverableNamedAccount
+} from '@/popup/pages/near/near-named-account-client'
 import { isShieldHardwareTab } from '@/popup/services/shield-hardware-tab'
 
 /**
@@ -309,7 +323,15 @@ export function useAppRouting() {
 
       // dApp windows and hardware tabs stay on their route; normal popup goes home
       if ((!isDApp.current || isActivationDApp.current) && !keepTabRoute) {
-        replace(walletEntryRoute.current)
+        const entry = walletEntryRoute.current
+        const recovered = isDApp.current
+          ? null
+          : namedAccountRecoveryPath(await readRecoverableNamedAccount(), entry)
+        const importPage =
+          recovered === null && !isDApp.current && (await readNearImportAccountPage()) !== null
+            ? NEAR_NAMED_ACCOUNT_PATH
+            : null
+        replace(recovered ?? importPage ?? entry)
       }
     } catch (error) {
       console.error('[useAppRouting] Initialization error:', error)
@@ -318,6 +340,89 @@ export function useAppRouting() {
       setIsLoading(false)
     }
   }
+
+  useEffect(() => {
+    if (
+      isLoading ||
+      keepTabRoute ||
+      location.pathname !== '/onboarding' ||
+      (isDApp.current && !isActivationDApp.current)
+    ) {
+      return
+    }
+
+    let cancelled = false
+    let running = false
+    let rerun = false
+
+    const externalWalletIsReady = async (): Promise<boolean> => {
+      await rehydrateWalletStore()
+      if (cancelled) return false
+      const projected = useWalletStore.getState().wallets.length > 0
+      const native = projected ? false : await accountNetworksClient.hasWallet()
+      if (cancelled || (!projected && !native)) return false
+      const session: unknown = await chrome.runtime.sendMessage({
+        type: 'CHECK_WALLET_AUTO_LOCK'
+      })
+      if (cancelled) return false
+      if (!session || typeof session !== 'object' || !('active' in session)) {
+        throw new Error('Unable to check wallet auto-lock')
+      }
+      return session.active === true
+    }
+
+    const resumeWelcome = () => {
+      if (running) {
+        rerun = true
+        return
+      }
+      running = true
+      void (async () => {
+        try {
+          do {
+            rerun = false
+            if (!(await externalWalletIsReady())) continue
+            if (!cancelled) await checkWalletStatus()
+            return
+          } while (rerun && !cancelled)
+        } catch (error) {
+          console.error('[useAppRouting] Welcome resume failed:', error)
+        } finally {
+          running = false
+        }
+      })()
+    }
+
+    const handleAccountContextChanged = (
+      message: unknown,
+      sender: chrome.runtime.MessageSender
+    ) => {
+      if (getOwnExtensionSenderContext(sender, chrome.runtime.id) !== 'service-worker') return
+      if (
+        typeof message !== 'object' ||
+        message === null ||
+        (message as { type?: unknown }).type !== 'ACCOUNT_CONTEXT_CHANGED'
+      ) {
+        return
+      }
+      resumeWelcome()
+    }
+
+    const handleSessionStart = (
+      changes: Record<string, chrome.storage.StorageChange>,
+      areaName: string
+    ) => {
+      if (didCredentialSessionStart(changes, areaName)) resumeWelcome()
+    }
+
+    chrome.runtime.onMessage.addListener(handleAccountContextChanged)
+    chrome.storage.onChanged.addListener(handleSessionStart)
+    return () => {
+      cancelled = true
+      chrome.runtime.onMessage.removeListener(handleAccountContextChanged)
+      chrome.storage.onChanged.removeListener(handleSessionStart)
+    }
+  }, [isLoading, keepTabRoute, location.pathname])
 
   return {
     isLoading,

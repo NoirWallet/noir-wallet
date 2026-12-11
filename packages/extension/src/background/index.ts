@@ -1,4 +1,6 @@
 import '@/lib/buffer-polyfill'
+// Before every module that sends requests, so their fetch calls follow the Nym router.
+import '@/core/nym/install-fetch-router'
 import {
   initializeAnalyticsReporting,
   handleAnalyticsAlarm,
@@ -32,6 +34,7 @@ import {
   clearAllSwapApprovalContinuations
 } from './swap-approval-continuation'
 import { resolveWalletUnlockPath } from '@/core/wallet/wallet-unlock-path'
+import { retainedWalletSwitchRoute } from '@/core/wallet/retained-wallet-switch-route'
 import { parseLedgerPcztSignatures } from '@/lib/ledger/signature'
 import { safeBig } from '@/lib/big'
 import { formatBaseUnitDecimalAmount, parseDisplayUnitAmount } from '@/lib/number-format'
@@ -75,14 +78,17 @@ import { SecureStorage } from '../core/wallet/secure-storage'
 import { needsUnlock } from '../lib/lock-utils'
 import { transactionMonitor } from './transaction-monitor'
 import { zcashTxMonitor, computeExpiryHeight } from './zcash-tx-monitor'
-import { formatLogError } from '@/lib/log-format'
-import { logger } from '@/lib/logger'
+import {
+  appendDiagnosticLog,
+  formatLogError,
+  handleDiagnosticLogMessage,
+  logDebugTiming,
+  logger,
+  traceDebugStage
+} from '@/lib/logger'
 import { syncJobStore } from '@/lib/sync-job-store'
 import { toHardwarePcztError } from '@/core/zcash/hardware-pczt'
 import { formatHardwareSigningError } from '@/lib/hardware-signing-error'
-import { appendDiagnosticLog, exportDiagnosticLogs } from '@/lib/diagnostic-log-store'
-import { parseDiagnosticLogDraft, sanitizeDiagnosticMessage } from '@/lib/diagnostic-log'
-import { logDebugTiming, traceDebugStage } from '@/lib/debug-performance'
 import { hasWalletDb, loadTransactions, observeLegacyTransactionCommits } from '@/lib/indexed-db'
 import { isExternalActivityReceipt } from '@/core/activity/activity-notification'
 import { readActiveStorageV2Snapshot } from '@/core/keyring/application/active-storage-v2-snapshot'
@@ -136,6 +142,7 @@ import type {
 import { initializeExtensionUpdates, refreshExtensionUpdateNotice } from './extension-update'
 import type { Network, QuoteBinding, SendTransactionParams, TransactionType } from '@/types'
 import { isIntentsSettledTransaction } from '@/lib/cross-chain-transaction'
+import { formatSwapReceiveSymbol } from '@/lib/swap-receive-symbol'
 import {
   buildAccountKey,
   isAccountScopeForNetwork,
@@ -144,9 +151,32 @@ import {
 } from '@/core/wallet/account-scope'
 import {
   applyZeroIndexerOptionsToActiveWorker,
+  closeNymTunnelInOffscreen,
   forwardKeyringRpcToOffscreen,
-  getWorkerClient
+  forwardNymPrivateFetchToOffscreen,
+  getWorkerClient,
+  prewarmNymTunnelInOffscreen
 } from '@/core/worker/client'
+import { createNymPrewarmTrigger } from '@/core/nym/prewarm'
+import { NYM_PRIVATE_BROADCAST } from '@/config/nym-private-broadcast'
+import {
+  isNymRouteGroup,
+  nymPrewarmOrigins,
+  nymRoutedCategories
+} from '@/core/nym/private-broadcast-protocol'
+import { readNymRouting } from '@/infrastructure/chains/nym-private-broadcast-preferences'
+import { createNymRoutingSettings } from './nym-routing-settings'
+import {
+  NYM_TUNNEL_STATUS_MESSAGE,
+  NYM_TUNNEL_STATUS_STORAGE_KEY,
+  parseNymTunnelStatus
+} from '@/core/nym/tunnel-status'
+import {
+  NYM_PRIVATE_FETCH_MESSAGE,
+  parseNymRelayRequest,
+  setNymPrivateFetchRelay,
+  type NymRelayReply
+} from '@/core/nym/private-fetch-relay'
 import {
   addCustomZeroIndexerNode,
   getZeroIndexerBroadcastOptions,
@@ -205,6 +235,7 @@ import {
 import { createBackgroundEvmPortfolioCoordinator } from './evm-portfolio'
 import { BalanceStore } from '@/store/balance/background'
 import { notifyBalanceChanged } from '@/store/balance/updates'
+import { ChromeDetectedNearAssetCatalogRepository } from '@/infrastructure/chains/near/near-detected-asset-catalog'
 import { createBackgroundActivityCoordinator } from './activity'
 import {
   discoverZcashTransparentReceipts,
@@ -226,12 +257,15 @@ import {
 } from './rhea-swap'
 import { getSafeRheaSwapRuntimeErrorMessage } from '@/core/services/rhea-swap/rhea-swap-error'
 import { resolveRheaSwapCanonicalAssetId } from '@/core/services/rhea-swap/rhea-swap-asset-identity'
+import { isNearIncognitoQuoteSender } from '@/core/chains/near/near-incognito-move'
 import {
   assertPrivateQuoteRoute,
   getPrivateWithdrawAsset,
   isPrivateWithdrawPurpose,
   RHEA_SWAP_CHAIN_CATALOG,
   parseRheaSwapQuoteRequest,
+  samePrivateWithdrawAsset,
+  sameQuotedAccount,
   toRheaSwapProtocolRequest,
   type PrivateQuotePurpose
 } from '@/core/services/rhea-swap/rhea-swap-model'
@@ -260,7 +294,7 @@ import {
   type RheaSwapNearCoordinator
 } from './rhea-swap-near'
 import { parseKeyDomainId } from '@/core/keyring/domain'
-import { parseAccountId } from '@/core/accounts/domain'
+import { parseAccountId, type ChainAccount } from '@/core/accounts/domain'
 import {
   createBuildFeatureGatedChainRegistry,
   createInitialProductChainRegistry,
@@ -295,7 +329,7 @@ import type { ConfidentialFundingCoordinator } from './confidential-funding-coor
 import type { NativeZecIntentsSwapReview } from '@/core/services/native-zec-intents-swap'
 import { markNativeZecIntentsSwapTerminal } from './native-zec-intents-swap'
 import { ChromeConfidentialFundingStore } from './confidential-funding-store'
-import { createEvmWalletRuntimeError, supportsEvmPrivateExecution } from '@/core/chains/evm'
+import { createEvmWalletRuntimeError } from '@/core/chains/evm'
 import {
   applyTokenDisplayPolicy,
   isPortfolioTokenVisible,
@@ -344,6 +378,20 @@ import {
 import { createBackgroundSolanaDAppHandler } from './solana-dapp'
 import { createBackgroundNearDAppHandler } from './near-dapp'
 import {
+  handleNearNamedAccountMessage,
+  resumeNearAccountCreation
+} from './near/near-account-messages'
+import { handleNearImportAccountMessage } from './near/near-import-account-page'
+import {
+  cancelNearAccessKeyWork,
+  handleNearAccessKeyMessage,
+  isNearAccessKeyRuntimeMessage,
+  resumeNearAccessKeyWork
+} from './near/near-access-key-messages'
+import { prepareAddedNearAccount } from './near/near-mnemonic-create'
+import { refreshPinnedNearIdentityAfterCreation } from './near/near-named-account'
+import { nearMnemonicWordCount } from '@/core/chains/near/mnemonic-create'
+import {
   BackgroundMultichainSessionDAppHandler,
   toCaip25ErrorShape
 } from './multichain-session-dapp-handler'
@@ -360,6 +408,7 @@ import {
   generatePrimaryWalletMnemonic,
   previewSoftwareWalletAddresses,
   provisionPrimarySoftwareWallet,
+  softwareWalletAddressPreviewMessage,
   type SoftwareWalletProvisioningMode
 } from './software-wallet-provisioning'
 import { provisionKeystoneHardware, provisionLedgerHardware } from './hardware-wallet-provisioning'
@@ -400,11 +449,17 @@ import {
   NEAR_CHAIN_FEATURE_FLAG,
   SOLANA_CHAIN_FEATURE_FLAG
 } from '@/config/multichain-feature-flags'
-import { deriveSoftwareEd25519NetworkMetadata } from './software-ed25519-metadata'
+import { getNearNetworkConfig } from '@/config/networks'
+import { createExtensionNearIdentityPinStore } from './near/near-identity-pin'
+import {
+  deriveSoftwareEd25519NetworkMetadata,
+  softwareNearAccountPresence
+} from './software-ed25519-metadata'
 import { connectionHasEvmAuthorization, dappManager } from '@/core/dapp/dapp-manager'
 import {
   DAppExecutionModeConfirmationRequiredError,
   DAppExecutionModeTransitionCoordinator,
+  accountCanCompleteIncognitoSetup,
   parseDAppExecutionModeScope,
   type DAppExecutionMode,
   type DAppExecutionModeScope,
@@ -480,6 +535,9 @@ import {
   RPC_REGISTRY_CACHE_KEY,
   syncActiveRpcEndpointPreferencesFromStorage
 } from '@/infrastructure/chains/rpc-endpoints'
+
+// Background txid lookups reach the offscreen tunnel directly instead of messaging themselves.
+if (NYM_PRIVATE_BROADCAST.available) setNymPrivateFetchRelay(forwardNymPrivateFetchToOffscreen)
 
 const MULTICHAIN_WORKER_RPC_METHODS = new Set(['multichain.execute', 'multichain.abort'])
 if (__MULTICHAIN_CONFORMANCE_RPC_ENABLED__) {
@@ -815,6 +873,22 @@ let additionalReceiveTargetsCoordinator!: ReturnType<
 >
 let accountNetworksCoordinator!: ReturnType<typeof createBackgroundAccountNetworksCoordinator>
 
+async function readDirectoryNearPrivateExecutionAddress(
+  keyDomainId: string,
+  accountId: string,
+  chainId: string
+): Promise<string | null> {
+  try {
+    const catalog = await accountNetworksCoordinator.readCatalog({ deriveMissingAddresses: true })
+    const address = catalog?.accounts
+      .find(item => item.walletId === keyDomainId && item.accountId === accountId)
+      ?.networks.find(network => network.chainId === chainId)?.privateExecutionAddress
+    return typeof address === 'string' && /^[0-9a-f]{64}$/.test(address) ? address : null
+  } catch {
+    return null
+  }
+}
+
 async function resolvePrivateWithdrawRefundAddress(scope: {
   readonly walletId: string
   readonly accountId: string
@@ -874,17 +948,25 @@ async function requireCurrentPrivateSwapQuote(
     const isWithdraw = isPrivateWithdrawPurpose(quote.scope.purpose)
     if (
       binding.quoteHandle !== quoteHandle ||
-      binding.sender.toLowerCase() !== quote.request.sender.toLowerCase() ||
-      binding.destination.recipient.toLowerCase() !== quote.request.recipient?.toLowerCase() ||
+      !sameQuotedAccount(binding.sender, quote.request.sender, quote.request.fromChain) ||
+      !sameQuotedAccount(
+        binding.destination.recipient,
+        quote.request.recipient,
+        quote.request.toChain
+      ) ||
       (binding.balanceTransfer !== undefined && !isWithdraw) ||
       (isCrossChainWithdraw &&
         (!binding.isCrossChain ||
           binding.origin.protocolChainId !== quote.request.fromChain ||
           binding.destination.protocolChainId !== quote.request.toChain ||
-          binding.origin.assetId !==
-            getPrivateWithdrawAsset(quote.request.fromChain, quote.request.tokenIn)?.id ||
-          binding.destination.assetId !==
-            getPrivateWithdrawAsset(quote.request.toChain, quote.request.tokenOut)?.id)) ||
+          !samePrivateWithdrawAsset(
+            binding.origin.assetId,
+            getPrivateWithdrawAsset(quote.request.fromChain, quote.request.tokenIn)?.id
+          ) ||
+          !samePrivateWithdrawAsset(
+            binding.destination.assetId,
+            getPrivateWithdrawAsset(quote.request.toChain, quote.request.tokenOut)?.id
+          ))) ||
       (isSameChainWithdraw &&
         (binding.origin.protocolChainId !== quote.request.fromChain ||
           binding.destination.protocolChainId !== quote.request.toChain ||
@@ -902,6 +984,9 @@ async function requireCurrentPrivateSwapQuote(
       throw new Error('Private quote execution does not match its reviewed route.')
     }
     if (!isWithdraw) return binding
+    if (quote.request.fromChain === 'near') {
+      return Object.freeze({ ...binding, balanceTransfer: 'withdraw', refundDomain: 'shield' })
+    }
     const build = await rheaSwapService.readPreparedBuild(quoteHandle)
     const viewer = build.deposit?.viewer
     const refundAddress = await resolvePrivateWithdrawRefundAddress(quote.scope)
@@ -1566,12 +1651,50 @@ async function reloadMultichainRuntime(
   evmPortfolioConformanceCoordinator = __MULTICHAIN_CONFORMANCE_RPC_ENABLED__
     ? createBackgroundEvmPortfolioCoordinator(activeEvm)
     : null
+  const knownAssetIds = new Set(
+    [
+      ...getBundledInitialProductAssetDefinitions(DEFAULT_NETWORK, customEvmNetworks),
+      ...userAssets.definitions,
+      ...intentsProtocolAssets
+    ].map(asset => `${asset.chainId}/${asset.namespace}:${asset.reference.replace(/_/g, '%5F')}`)
+  )
+  const detectedNearAssets = nearOperationsEnabled
+    ? await new ChromeDetectedNearAssetCatalogRepository(DEFAULT_NETWORK)
+        .list()
+        .then(records =>
+          records.flatMap(record =>
+            knownAssetIds.has(record.assetId)
+              ? []
+              : [
+                  Object.freeze({
+                    chainId: record.chainId,
+                    namespace: 'nep141' as const,
+                    reference: record.contractId,
+                    kind: 'token' as const,
+                    metadata: record.metadata,
+                    source: 'discovered' as const,
+                    verification: 'unverified' as const
+                  })
+                ]
+          )
+        )
+        .catch(() => [])
+    : []
   balanceStore.configure(
     catalog,
     customEvmNetworks,
     userAssets.definitions,
     intentsProtocolAssets,
-    settings
+    settings,
+    {
+      detectedAssets: detectedNearAssets,
+      resolvePrivateExecutionAddress: (chainAccount: ChainAccount) =>
+        readDirectoryNearPrivateExecutionAddress(
+          chainAccount.scope.keyDomainId,
+          chainAccount.scope.accountId,
+          chainAccount.scope.chainId
+        )
+    }
   )
   activityCoordinator = createBackgroundActivityCoordinator(
     bitcoinRpcUrl,
@@ -1595,7 +1718,9 @@ async function reloadMultichainRuntime(
       if (!networkRestartRequired) {
         void chrome.runtime.sendMessage({ type: 'TRANSACTION_STATUS_UPDATED' }).catch(() => {})
       }
-    }
+    },
+    (scope, chainId) =>
+      readDirectoryNearPrivateExecutionAddress(scope.keyDomainId, scope.accountId, chainId)
   )
   additionalReceiveTargetsCoordinator = createBackgroundAdditionalReceiveTargetsCoordinator(
     customEvmNetworks,
@@ -2027,6 +2152,12 @@ async function prepareSoftwareWalletNetworkMetadata(target: Network): Promise<vo
   const wallets = useWalletStore
     .getState()
     .wallets.filter(wallet => !isZcashHardwareKeySource(wallet.keySource))
+  const nearChainId = getNearNetworkConfig(target).chainId
+  const nearChainsByAccount = nearBetaEnabled
+    ? await credentialLifecycle.readNearChainIdsByAccount()
+    : new Map<string, readonly string[]>()
+  const nearIdentityPins =
+    nearBetaEnabled && target === 'mainnet' ? createExtensionNearIdentityPinStore() : null
   const metadata: NetworkAccountMetadataInput[] = []
 
   for (const wallet of wallets) {
@@ -2050,12 +2181,25 @@ async function prepareSoftwareWalletNetworkMetadata(target: Network): Promise<vo
           addressIndex: 0
         }
       )
+      const nearPresence = softwareNearAccountPresence(
+        nearChainsByAccount.get(`${wallet.id}:${account.id}`) ?? [],
+        nearChainId
+      )
+      const nearIdentityPin = nearIdentityPins
+        ? await nearIdentityPins.read({
+            network: 'mainnet',
+            walletId: wallet.id,
+            accountId: account.id
+          })
+        : null
       const ed25519 = await deriveSoftwareEd25519NetworkMetadata({
         keyDomainId: wallet.id,
         accountIndex: account.derivationIndex,
         network: target,
         solanaEnabled: solanaBetaEnabled,
-        nearEnabled: nearBetaEnabled
+        nearEnabled: nearBetaEnabled && (nearPresence !== 'current' || nearIdentityPin !== null),
+        nearAccountPresence: nearPresence,
+        nearIdentityPin
       })
       metadata.push({
         keyDomainId: parseKeyDomainId(wallet.id),
@@ -2087,6 +2231,9 @@ async function prepareSoftwareWalletNetworkMetadata(target: Network): Promise<vo
 }
 
 async function synchronizeCurrentSoftwareWalletNetworkMetadata(): Promise<void> {
+  if (nearBetaEnabled) {
+    await credentialLifecycle.reconcileImportedNearAccounts(DEFAULT_NETWORK)
+  }
   if (!solanaBetaEnabled && !nearBetaEnabled) return
   await prepareSoftwareWalletNetworkMetadata(DEFAULT_NETWORK)
   const currentWalletId = useWalletStore.getState().currentWalletId
@@ -2120,6 +2267,7 @@ async function switchGlobalNetworkMode(target: Network): Promise<{ restartRequir
   }
   cancelAllKeystoneEvmSigning('Network mode changed. Review this action again.')
   await cancelAllLedgerSigning('Network mode changed. Review this action again.')
+  cancelNearAccessKeyWork()
   const hardwareMissingTargetMetadata = hasKeystoneWalletMissingNetworkProjection(
     useWalletStore.getState().wallets,
     target
@@ -2315,8 +2463,6 @@ if (__EXTENSION_UPDATES_ENABLED__) {
   initializeExtensionUpdates()
 }
 
-const debugLogsEnabled = typeof __DEBUG_LOGS__ !== 'boolean' || __DEBUG_LOGS__
-let forwardedDiagnosticSequence = 0
 logger.configureDiagnostics(appendDiagnosticLog)
 configureLedgerSigningCoordinator(async scope => {
   if (networkRestartRequired || !(await credentialSession.hasUnlockSession()))
@@ -2605,6 +2751,8 @@ chrome.notifications.onClicked.addListener(id => {
   void activityNotifications.open(id).catch(() => {})
 })
 void multichainStartupReady.then(() => activityNotifications.initialize()).catch(() => {})
+void resumeNearAccountCreation()
+void resumeNearAccessKeyWork()
 
 chrome.runtime.onInstalled.addListener(details => {
   if (details.reason === 'install') {
@@ -3019,6 +3167,41 @@ function assertViewingKeyExportAvailable(signal?: AbortSignal): void {
   }
 }
 
+const nymRoutingSettings = createNymRoutingSettings({
+  applySendTimeout: () => enqueueZeroIndexerUpdate(applyLatestZeroIndexerRuntime),
+  openTunnel: async () => prewarmNymTunnelInOffscreen(await getNymPrewarmOrigins()),
+  closeTunnel: async () => {
+    await closeNymTunnelInOffscreen()
+    // With no offscreen document there is nobody left to withdraw the tunnel's last report.
+    await chrome.storage.session.remove(NYM_TUNNEL_STATUS_STORAGE_KEY)
+  }
+})
+
+/**
+ * Readies the tunnel while an extension page is in use, so the first estimate, quote or
+ * history read does not wait for it to be built. A no-op while nothing is routed.
+ */
+const prewarmNymTunnelForOpenWallet = createNymPrewarmTrigger({
+  now: () => performance.now(),
+  minIntervalMs: NYM_PRIVATE_BROADCAST.prewarmIntervalMs,
+  loadOrigins: getNymPrewarmOrigins,
+  prewarm: prewarmNymTunnelInOffscreen
+})
+
+/** The Zcash destinations to prove ahead of routed requests; empty while nothing is routed. */
+async function getNymPrewarmOrigins(): Promise<string[]> {
+  const routing = await readNymRouting()
+  if (!routing.enabled || !Object.values(routing.groups).some(Boolean)) return []
+  const routes = nymRoutedCategories(routing)
+  const zeroIndexer =
+    routes.broadcast || routes.transactionLookup
+      ? await readZeroIndexerEnabled()
+          .then(enabled => getZeroIndexerBroadcastOptions(DEFAULT_NETWORK, enabled))
+          .catch(() => null)
+      : null
+  return nymPrewarmOrigins([...(zeroIndexer?.urls ?? []), getNetworkConfig(DEFAULT_NETWORK).rpcUrl])
+}
+
 const handleRuntimeMessage: Parameters<typeof chrome.runtime.onMessage.addListener>[0] = (
   message,
   sender,
@@ -3032,6 +3215,13 @@ const handleRuntimeMessage: Parameters<typeof chrome.runtime.onMessage.addListen
   if (networkRestartRequired && runtimeMessage.type !== 'GET_NETWORK_MODE') {
     sendResponse({ error: 'Noir Wallet is restarting to apply the network change' })
     return true
+  }
+
+  if (
+    NYM_PRIVATE_BROADCAST.available &&
+    getOwnExtensionSenderContext(sender, chrome.runtime.id) === 'extension-page'
+  ) {
+    prewarmNymTunnelForOpenWallet()
   }
 
   if (runtimeMessage.type === 'DAPP_REQUEST') {
@@ -3618,6 +3808,30 @@ const handleRuntimeMessage: Parameters<typeof chrome.runtime.onMessage.addListen
       )
     return true
   }
+  if (NYM_PRIVATE_BROADCAST.available && message.type === NYM_PRIVATE_FETCH_MESSAGE) {
+    const reply = (value: NymRelayReply) => sendResponse(value)
+    if (getOwnExtensionSenderContext(sender, chrome.runtime.id) !== 'extension-page') {
+      reply({ ok: false, error: 'Unauthorized private request sender' })
+      return true
+    }
+    let request
+    try {
+      request = parseNymRelayRequest(runtimeMessage.request)
+    } catch {
+      reply({ ok: false, error: 'Invalid private request' })
+      return true
+    }
+    void forwardNymPrivateFetchToOffscreen(request).then(
+      response => reply({ ok: true, response }),
+      error =>
+        reply({
+          ok: false,
+          error: error instanceof Error ? error.message : 'Private network unavailable'
+        })
+    )
+    return true
+  }
+
   if (message.type === 'WORKER_RPC') {
     if (getOwnExtensionSenderContext(sender, chrome.runtime.id) !== 'extension-page') {
       sendResponse({ error: 'Unauthorized Worker RPC sender' })
@@ -3849,86 +4063,59 @@ const handleRuntimeMessage: Parameters<typeof chrome.runtime.onMessage.addListen
     return true
   }
 
+  if (
+    message.type === 'NEAR_IMPORT_ACCOUNT_DISCOVER' ||
+    message.type === 'NEAR_IMPORT_ACCOUNT_DISCOVER_PHRASE' ||
+    message.type === 'NEAR_IMPORT_ACCOUNT_COMMIT'
+  ) {
+    void handleNearImportAccountMessage(message)
+      .then(async result => {
+        if (result.status === 'committed') await synchronizeCurrentSoftwareWalletNetworkMetadata()
+        sendResponse({ result })
+      })
+      .catch(() => sendResponse({ error: 'unavailable' }))
+    return true
+  }
+
+  if (
+    message.type === 'NEAR_NAMED_ACCOUNT_CHECK' ||
+    message.type === 'NEAR_NAMED_ACCOUNT_CREATE' ||
+    message.type === 'NEAR_NAMED_ACCOUNT_STATUS' ||
+    message.type === 'NEAR_NAMED_ACCOUNT_ABANDON' ||
+    message.type === 'NEAR_NAMED_ACCOUNT_NAME_AVAILABLE'
+  ) {
+    void handleNearNamedAccountMessage(message)
+      .then(result =>
+        refreshPinnedNearIdentityAfterCreation(
+          result,
+          synchronizeCurrentSoftwareWalletNetworkMetadata
+        )
+      )
+      .then(result => sendResponse({ result }))
+      .catch(() => sendResponse({ error: 'unavailable' }))
+    return true
+  }
+
+  if (isNearAccessKeyRuntimeMessage(message)) {
+    void handleNearAccessKeyMessage(message, sender)
+      .then(result => sendResponse(result))
+      .catch(() => sendResponse({ error: 'internal' }))
+    return true
+  }
+
   if (message.type === 'SYNC_PROGRESS') {
     syncScheduler.applySyncProgressMessage(message)
     return false
   }
 
-  if (message.type === 'WORKER_LOG') {
-    void appendDiagnosticLog(
-      {
-        source: 'worker',
-        level:
-          message.level === 'error'
-            ? 'error'
-            : message.level === 'warn'
-              ? 'warn'
-              : message.level === 'info'
-                ? 'info'
-                : 'debug',
-        message: String(message.message),
-        timestamp: Date.now(),
-        sequence: forwardedDiagnosticSequence++
-      },
-      { walletId: message.walletId }
-    ).catch(() => {})
-    if (!debugLogsEnabled) return false
-    if (message.walletId || message.level === 'error' || message.level === 'warn') {
-      const rawLevel = message.level as string
-      const fallbackPrefix = `[Worker ${rawLevel.toUpperCase()}]`
-      const prefix = message.walletId ? logger.getPrefix(message.walletId) : fallbackPrefix
-      const workerMessage = sanitizeDiagnosticMessage(
-        String(message.message).replace(/^\[Worker\]\s*/, '')
-      )
-      const consoleMethod = console[message.level as 'log'] || console.log
-      consoleMethod(prefix, workerMessage)
-    }
-    return false
-  }
-
-  if (message.type === 'FORWARD_WALLET_LOG') {
-    const { level, walletId, message: logMessage } = message.payload
-    void appendDiagnosticLog(
-      {
-        source: 'offscreen',
-        level: level === 'error' ? 'error' : level === 'warn' ? 'warn' : 'debug',
-        message: logMessage,
-        timestamp: Date.now(),
-        sequence: forwardedDiagnosticSequence++
-      },
-      { walletId }
-    ).catch(() => {})
-    if (!debugLogsEnabled) return false
-    const prefix = logger.getPrefix(walletId)
-    const consoleMethod = console[level as 'log'] || console.log
-    consoleMethod(prefix, sanitizeDiagnosticMessage(logMessage))
-    return false
-  }
-
-  if (message.type === 'APPEND_DIAGNOSTIC_LOG') {
-    const entry = parseDiagnosticLogDraft(message.entry)
-    if (!entry) {
-      sendResponse({ success: false, error: 'Invalid diagnostic log entry' })
-      return true
-    }
-    const source =
-      getOwnExtensionSenderContext(sender, chrome.runtime.id) === 'offscreen-document'
-        ? 'offscreen'
-        : 'popup'
-    appendDiagnosticLog({ ...entry, source }).then(
-      () => sendResponse({ success: true }),
-      () => sendResponse({ success: false, error: 'Diagnostic logging is unavailable' })
+  if (
+    handleDiagnosticLogMessage(
+      message,
+      sendResponse,
+      () => getOwnExtensionSenderContext(sender, chrome.runtime.id) === 'offscreen-document'
     )
+  )
     return true
-  }
-
-  if (message.type === 'EXPORT_DIAGNOSTIC_LOGS') {
-    exportDiagnosticLogs().then(
-      exported => sendResponse({ success: true, ...exported }),
-      () => sendResponse({ success: false, error: 'Diagnostic export is unavailable' })
-    )
-    return true
-  }
 
   if (message.type === 'ANALYTICS_EVENT' || message.type === 'ANALYTICS_PAGE_VIEW') {
     handleAnalyticsMessage(message)
@@ -4096,6 +4283,65 @@ const handleRuntimeMessage: Parameters<typeof chrome.runtime.onMessage.addListen
     return true
   }
 
+  if (message.type === 'GET_NYM_PRIVATE_BROADCAST_ENABLED') {
+    void readNymRouting()
+      .then(routing => sendResponse({ success: true, ...routing }))
+      .catch(() => sendResponse({ success: false, error: 'Could not load privacy preference' }))
+    return true
+  }
+
+  if (message.type === 'SET_NYM_ROUTE_GROUP') {
+    const { group, enabled } = message
+    if (
+      !NYM_PRIVATE_BROADCAST.available ||
+      !isNymRouteGroup(group) ||
+      typeof enabled !== 'boolean'
+    ) {
+      sendResponse({ success: false, error: 'Invalid Nym route group' })
+      return true
+    }
+    void nymRoutingSettings.setGroup(group, enabled).then(
+      routing => sendResponse({ success: true, ...routing }),
+      error =>
+        sendResponse({
+          success: false,
+          error: error instanceof Error ? error.message : 'Could not save privacy preference'
+        })
+    )
+    return true
+  }
+
+  if (message.type === 'SET_NYM_PRIVATE_BROADCAST_ENABLED') {
+    if (!NYM_PRIVATE_BROADCAST.available || typeof message.enabled !== 'boolean') {
+      sendResponse({ success: false, error: 'Invalid privacy broadcast preference' })
+      return true
+    }
+    void nymRoutingSettings.setEnabled(message.enabled).then(
+      routing => sendResponse({ success: true, ...routing }),
+      error =>
+        sendResponse({
+          success: false,
+          error: error instanceof Error ? error.message : 'Could not save privacy preference'
+        })
+    )
+    return true
+  }
+
+  if (message.type === 'GET_NYM_PREWARM_ORIGINS') {
+    void getNymPrewarmOrigins()
+      .then(origins => sendResponse({ success: true, origins }))
+      .catch(() => sendResponse({ success: false }))
+    return true
+  }
+
+  if (message.type === NYM_TUNNEL_STATUS_MESSAGE) {
+    // The wallet's pages read the tunnel's latest report from session storage.
+    void chrome.storage.session
+      .set({ [NYM_TUNNEL_STATUS_STORAGE_KEY]: parseNymTunnelStatus(message) })
+      .catch(() => undefined)
+    return false
+  }
+
   if (message.type === 'GET_ZERO_INDEXER_NODE_STATUS') {
     if (message.refresh !== undefined && typeof message.refresh !== 'boolean') {
       sendResponse({ success: false, error: 'Invalid node refresh request' })
@@ -4145,6 +4391,42 @@ const handleRuntimeMessage: Parameters<typeof chrome.runtime.onMessage.addListen
               : 'Network mode could not be switched'
         })
       })
+    return true
+  }
+
+  if (message.type === 'CLEAR_EVM_ACTIVITY') {
+    void Promise.resolve()
+      .then(async () => {
+        if (!evmTransferRouter) throw new Error('EVM transfers are unavailable')
+        const count = await evmTransferRouter.clearActivity(
+          message.chainId as string,
+          {
+            keyDomainId: parseKeyDomainId(message.walletId),
+            accountId: parseAccountId(message.accountId)
+          },
+          async () => {
+            const settings = await chainEndpointSettingsCoordinator.read()
+            if (
+              networkRestartRequired ||
+              message.networkMode !== DEFAULT_NETWORK ||
+              walletLockCleanupPending ||
+              resolveActiveEvmNetworkConfig(DEFAULT_NETWORK, settings).chainId !==
+                message.chainId ||
+              !(await credentialSession.hasUnlockSession())
+            ) {
+              throw new Error('The wallet is locked or the active network changed')
+            }
+          }
+        )
+        if (count > 0)
+          void chrome.runtime.sendMessage({ type: 'TRANSACTION_UPDATED' }).catch(() => {})
+        sendResponse({ result: count })
+      })
+      .catch(() =>
+        sendResponse({
+          error: 'Could not clear activity. Check the account and network and try again.'
+        })
+      )
     return true
   }
 
@@ -4249,7 +4531,14 @@ const handleRuntimeMessage: Parameters<typeof chrome.runtime.onMessage.addListen
               policy.visibleAssetIds.has(record.assetId)
           ),
           hiddenAssetIds,
-          protocolAssetIds: intentsProtocolAssetIds
+          protocolAssetIds: intentsProtocolAssetIds,
+          enabledAssetIds: [
+            ...new Set(
+              [...policy.visibleAssetIds, ...held].filter(
+                id => id.startsWith('near:') && id.includes('/nep141:')
+              )
+            )
+          ]
         }
       })
     })().catch(() => sendResponse({ error: 'Managed Tokens could not be loaded' }))
@@ -4604,6 +4893,8 @@ const handleRuntimeMessage: Parameters<typeof chrome.runtime.onMessage.addListen
     message.type === 'CONFIRM_RHEA_SWAP_SOLANA' ||
     message.type === 'CANCEL_RHEA_SWAP_SOLANA' ||
     message.type === 'PREPARE_RHEA_SWAP_NEAR' ||
+    message.type === 'READ_RHEA_SWAP_NEAR_NATIVE_HOLD' ||
+    message.type === 'READ_RHEA_SWAP_NEAR_NETWORK_FEE' ||
     message.type === 'CONFIRM_RHEA_SWAP_NEAR' ||
     message.type === 'CANCEL_RHEA_SWAP_NEAR' ||
     message.type === 'RECORD_RHEA_SWAP_SUBMISSION' ||
@@ -4628,6 +4919,8 @@ const handleRuntimeMessage: Parameters<typeof chrome.runtime.onMessage.addListen
     }
     if (
       (message.type === 'PREPARE_RHEA_SWAP_NEAR' ||
+        message.type === 'READ_RHEA_SWAP_NEAR_NATIVE_HOLD' ||
+        message.type === 'READ_RHEA_SWAP_NEAR_NETWORK_FEE' ||
         message.type === 'CONFIRM_RHEA_SWAP_NEAR' ||
         message.type === 'CANCEL_RHEA_SWAP_NEAR') &&
       !nearCoordinator
@@ -4667,6 +4960,7 @@ const handleRuntimeMessage: Parameters<typeof chrome.runtime.onMessage.addListen
                   `eip155:${request.fromChain}`,
                   catalog.accounts
                 ) === 'confidential'
+              const nearPrivateSender = isNearIncognitoQuoteSender(request, account ?? null)
               const purpose = message.purpose as PrivateQuotePurpose | undefined
               const requestedZcashFundingSource = message.zcashFundingSource
               if (
@@ -4685,7 +4979,7 @@ const handleRuntimeMessage: Parameters<typeof chrome.runtime.onMessage.addListen
                 purpose === 'confidential-funding' ||
                 purpose === 'public-private-move'
               ) {
-                if (privateSender) throw new Error('Swap source mode changed.')
+                if (privateSender || nearPrivateSender) throw new Error('Swap source mode changed.')
                 const scope = {
                   walletId: account?.walletId ?? '',
                   accountId: account?.accountId ?? '',
@@ -4714,7 +5008,7 @@ const handleRuntimeMessage: Parameters<typeof chrome.runtime.onMessage.addListen
               }
               if (!purpose) throw new Error('Swap quote requires a reviewed route.')
               const privateZcashSource = purpose === 'private-swap' && request.fromChain === 'zcash'
-              if (!privateSender && !privateZcashSource) {
+              if (!privateSender && !privateZcashSource && !nearPrivateSender) {
                 throw new Error('Private quote needs a reviewed route.')
               }
               const scope = {
@@ -4736,7 +5030,7 @@ const handleRuntimeMessage: Parameters<typeof chrome.runtime.onMessage.addListen
                 )
               : message.type === 'GET_RHEA_SWAP_EVM_SIGNATURE_PLAN'
                 ? runScopedSwap(message.quoteHandle as string, () =>
-                    rheaSwapService.readEvmSignaturePlan(message.quoteHandle as string)
+                    rheaSwapEvmSignatureCoordinator.readPlan(message.quoteHandle as string)
                   )
                 : message.type === 'PREPARE_RHEA_SWAP_EVM_SIGNATURE'
                   ? runScopedSwap(
@@ -4795,59 +5089,88 @@ const handleRuntimeMessage: Parameters<typeof chrome.runtime.onMessage.addListen
                                       )
                                 )
                                 .then(() => Object.freeze({ success: true }))
-                            : message.type === 'PREPARE_RHEA_SWAP_NEAR'
-                              ? accountContextTransition.runActiveOperation(() =>
-                                  nearCoordinator
-                                    ? nearCoordinator.prepare(
-                                        message.quoteHandle as string,
-                                        message.binding
-                                      )
-                                    : Promise.reject(
-                                        new Error('RHEA Swap NEAR execution is unavailable')
-                                      )
-                                )
-                              : message.type === 'CONFIRM_RHEA_SWAP_NEAR'
-                                ? accountContextTransition.runActiveOperation(() =>
-                                    nearCoordinator
-                                      ? nearCoordinator.confirm(
-                                          message.quoteHandle as string,
-                                          message.payloadFingerprint as string
-                                        )
-                                      : Promise.reject(
-                                          new Error('RHEA Swap NEAR execution is unavailable')
-                                        )
+                            : message.type === 'READ_RHEA_SWAP_NEAR_NATIVE_HOLD'
+                              ? accountContextTransition.runActiveOperation(async () => {
+                                  if (!nearCoordinator) {
+                                    throw new Error('RHEA Swap NEAR execution is unavailable')
+                                  }
+                                  const holdRaw = await nearCoordinator.readNearDirectNativeHold(
+                                    message.quoteHandle as string,
+                                    message.sender as string
                                   )
-                                : message.type === 'CANCEL_RHEA_SWAP_NEAR'
-                                  ? accountContextTransition
-                                      .runActiveOperation(() =>
+                                  return Object.freeze({ holdRaw })
+                                })
+                              : message.type === 'READ_RHEA_SWAP_NEAR_NETWORK_FEE'
+                                ? accountContextTransition.runActiveOperation(async () => {
+                                    if (!nearCoordinator) {
+                                      throw new Error('RHEA Swap NEAR execution is unavailable')
+                                    }
+                                    const networkFeeRaw =
+                                      await nearCoordinator.readNearDirectNetworkFee(
+                                        message.quoteHandle as string,
+                                        message.sender as string
+                                      )
+                                    return Object.freeze({ networkFeeRaw })
+                                  })
+                                : message.type === 'PREPARE_RHEA_SWAP_NEAR'
+                                  ? accountContextTransition.runActiveOperation(() =>
+                                      nearCoordinator
+                                        ? nearCoordinator.prepare(
+                                            message.quoteHandle as string,
+                                            message.binding
+                                          )
+                                        : Promise.reject(
+                                            new Error('RHEA Swap NEAR execution is unavailable')
+                                          )
+                                    )
+                                  : message.type === 'CONFIRM_RHEA_SWAP_NEAR'
+                                    ? accountContextTransition.runActiveOperation(() =>
                                         nearCoordinator
-                                          ? nearCoordinator.cancel(message.quoteHandle as string)
+                                          ? nearCoordinator.confirm(
+                                              message.quoteHandle as string,
+                                              message.payloadFingerprint as string
+                                            )
                                           : Promise.reject(
                                               new Error('RHEA Swap NEAR execution is unavailable')
                                             )
                                       )
-                                      .then(() => Object.freeze({ success: true }))
-                                  : message.type === 'RECORD_RHEA_SWAP_SUBMISSION'
-                                    ? rheaSwapService.recordTransactionSubmission(
-                                        message.quoteHandle as string,
-                                        message.sourceHash as string
-                                      )
-                                    : message.type === 'REPORT_RHEA_SWAP_SUBMISSION'
-                                      ? rheaSwapService.reportSubmission(
-                                          message.quoteHandle as string
-                                        )
-                                      : message.type === 'GET_RHEA_SWAP_ORDER_STATUS'
-                                        ? rheaSwapService.getOrderStatus(
-                                            message.quoteHandle as string
+                                    : message.type === 'CANCEL_RHEA_SWAP_NEAR'
+                                      ? accountContextTransition
+                                          .runActiveOperation(() =>
+                                            nearCoordinator
+                                              ? nearCoordinator.cancel(
+                                                  message.quoteHandle as string
+                                                )
+                                              : Promise.reject(
+                                                  new Error(
+                                                    'RHEA Swap NEAR execution is unavailable'
+                                                  )
+                                                )
                                           )
-                                        : message.type === 'SELECT_RHEA_SWAP_ROUTE'
-                                          ? runScopedSwap(message.quoteHandle as string, () =>
-                                              rheaSwapService.selectRoute(
-                                                message.quoteHandle as string,
-                                                message.routeIndex as number
-                                              )
+                                          .then(() => Object.freeze({ success: true }))
+                                      : message.type === 'RECORD_RHEA_SWAP_SUBMISSION'
+                                        ? rheaSwapService.recordTransactionSubmission(
+                                            message.quoteHandle as string,
+                                            message.sourceHash as string
+                                          )
+                                        : message.type === 'REPORT_RHEA_SWAP_SUBMISSION'
+                                          ? rheaSwapService.reportSubmission(
+                                              message.quoteHandle as string
                                             )
-                                          : rheaSwapService.discard(message.quoteHandle as string)
+                                          : message.type === 'GET_RHEA_SWAP_ORDER_STATUS'
+                                            ? rheaSwapService.getOrderStatus(
+                                                message.quoteHandle as string
+                                              )
+                                            : message.type === 'SELECT_RHEA_SWAP_ROUTE'
+                                              ? runScopedSwap(message.quoteHandle as string, () =>
+                                                  rheaSwapService.selectRoute(
+                                                    message.quoteHandle as string,
+                                                    message.routeIndex as number
+                                                  )
+                                                )
+                                              : rheaSwapService.discard(
+                                                  message.quoteHandle as string
+                                                )
     void operation
       .then(result => {
         sendResponse(
@@ -5240,7 +5563,10 @@ const handleRuntimeMessage: Parameters<typeof chrome.runtime.onMessage.addListen
         }
         sendResponse({ result })
       })
-      .catch(error => sendResponse({ error: mapNearWalletRuntimeError(error) }))
+      .catch(error => {
+        console.log('handleRuntimeMessage Error: %o', error)
+        return sendResponse({ error: mapNearWalletRuntimeError(error) })
+      })
     return true
   }
 
@@ -5432,11 +5758,7 @@ const handleRuntimeMessage: Parameters<typeof chrome.runtime.onMessage.addListen
           candidate =>
             candidate.walletId === scope.keyDomainId && candidate.accountId === scope.accountId
         )
-        if (
-          !account ||
-          !supportsEvmPrivateExecution(account.walletSource) ||
-          !account.networks.some(network => parseChainId(network.chainId).namespace === 'eip155')
-        ) {
+        if (!accountCanCompleteIncognitoSetup(account)) {
           throw new Error('Incognito is unavailable for this account.')
         }
         if (walletLockCleanupPending || !(await credentialSession.hasUnlockSession())) {
@@ -5541,29 +5863,34 @@ const handleRuntimeMessage: Parameters<typeof chrome.runtime.onMessage.addListen
   }
 
   if (message.type === 'PROVISION_PRIMARY_SOFTWARE_WALLET') {
-    enqueueWalletSessionTransition(() =>
-      accountContextTransition.runActiveOperation(() =>
-        provisionPrimarySoftwareWallet(
-          {
-            mode: message.mode as SoftwareWalletProvisioningMode,
-            mnemonic: message.mnemonic as string,
-            password: message.password as string,
-            accountName: message.accountName as string,
-            ...(message.birthdayHeight === undefined
-              ? {}
-              : { birthdayHeight: message.birthdayHeight as number }),
-            ...(message.selectedNetworkFamilies === undefined
-              ? {}
-              : {
-                  selectedNetworkFamilies: parseSelectedNetworkFamilies(
-                    message.selectedNetworkFamilies
-                  )
-                })
-          },
-          synchronizeCurrentSoftwareWalletNetworkMetadata
-        )
+    enqueueWalletSessionTransition(async () => {
+      const { reimportedAccountId, ...result } = await accountContextTransition.runActiveOperation(
+        () =>
+          provisionPrimarySoftwareWallet(
+            {
+              mode: message.mode as SoftwareWalletProvisioningMode,
+              mnemonic: message.mnemonic as string,
+              password: message.password as string,
+              accountName: message.accountName as string,
+              ...(message.birthdayHeight === undefined
+                ? {}
+                : { birthdayHeight: message.birthdayHeight as number }),
+              ...(message.selectedNetworkFamilies === undefined
+                ? {}
+                : {
+                    selectedNetworkFamilies: parseSelectedNetworkFamilies(
+                      message.selectedNetworkFamilies
+                    )
+                  })
+            },
+            synchronizeCurrentSoftwareWalletNetworkMetadata
+          )
       )
-    )
+      if (reimportedAccountId) {
+        await finishReimportedAccountSwitch(result.walletId, reimportedAccountId)
+      }
+      return result
+    })
       .then(result => sendResponse({ success: true, ...result }))
       .catch(error => {
         console.warn(
@@ -5581,26 +5908,31 @@ const handleRuntimeMessage: Parameters<typeof chrome.runtime.onMessage.addListen
       // start sync readiness work that the account switch then waits to stop.
       syncScheduler.pauseForTx()
       try {
-        const result = await accountContextTransition.runActiveOperation(() =>
-          addSoftwareWallet(
-            {
-              mode: message.mode as SoftwareWalletProvisioningMode,
-              mnemonic: message.mnemonic as string,
-              accountName: message.accountName as string,
-              ...(message.birthdayHeight === undefined
-                ? {}
-                : { birthdayHeight: message.birthdayHeight as number }),
-              ...(message.selectedNetworkFamilies === undefined
-                ? {}
-                : {
-                    selectedNetworkFamilies: parseSelectedNetworkFamilies(
-                      message.selectedNetworkFamilies
-                    )
-                  })
-            },
-            synchronizeCurrentSoftwareWalletNetworkMetadata
+        const { reimportedAccountId, ...result } =
+          await accountContextTransition.runActiveOperation(() =>
+            addSoftwareWallet(
+              {
+                mode: message.mode as SoftwareWalletProvisioningMode,
+                mnemonic: message.mnemonic as string,
+                accountName: message.accountName as string,
+                ...(message.birthdayHeight === undefined
+                  ? {}
+                  : { birthdayHeight: message.birthdayHeight as number }),
+                ...(message.selectedNetworkFamilies === undefined
+                  ? {}
+                  : {
+                      selectedNetworkFamilies: parseSelectedNetworkFamilies(
+                        message.selectedNetworkFamilies
+                      )
+                    })
+              },
+              synchronizeCurrentSoftwareWalletNetworkMetadata
+            )
           )
-        )
+        if (reimportedAccountId) {
+          await finishReimportedAccountSwitch(result.walletId, reimportedAccountId)
+          return result
+        }
         const accountId = useWalletStore.getState().getWallet(result.walletId)?.accounts[0]?.id
         if (!accountId) throw new Error('Wallet setup produced no account')
         await handleSwitchWalletAccount(result.walletId, accountId)
@@ -5623,7 +5955,12 @@ const handleRuntimeMessage: Parameters<typeof chrome.runtime.onMessage.addListen
       mnemonic: message.mnemonic as string,
       selectedNetworkFamilies: parseSelectedNetworkFamilies(message.selectedNetworkFamilies)
     })
-      .then(addresses => sendResponse({ success: true, addresses }))
+      .then(result =>
+        sendResponse({
+          success: true,
+          addresses: softwareWalletAddressPreviewMessage(result)
+        })
+      )
       .catch(error =>
         sendResponse({
           error: error instanceof Error ? error.message : 'Address preview failed'
@@ -7497,6 +7834,7 @@ function handleWalletCreated(
 function beginWalletLockQuiesce(): Promise<
   { readonly success: true } | { readonly success: false; readonly error: unknown }
 > {
+  cancelNearAccessKeyWork()
   zcashRecoveryScopeVersion++
   walletLockCleanupPending = true
   cancelAllKeystoneEvmSigning('Wallet was locked. Review this action again.')
@@ -7754,7 +8092,7 @@ async function handleAddWalletAccount(
     readonly birthdayHeight?: number
     readonly expectedDerivationIndex?: number
   } = {}
-): Promise<{ accountId: string; credentialStatus: string }> {
+): Promise<{ accountId: string; credentialStatus: string; nearNamedAccount: boolean }> {
   syncScheduler.pauseForTx()
   try {
     const idle = await syncScheduler.quiesceWalletForMutation(walletId)
@@ -7772,9 +8110,22 @@ async function handleAddWalletAccount(
     const password = backgroundZcashWalletRuntime.getSessionPassword()
     if (!password) throw new Error('Wallet provisioning requires an unlocked session')
     const credentials = await credentialLifecycle.synchronizeRetainedV1(password)
+    let nearNamedAccount = false
+    try {
+      const seedPhrase = await SecureStorage.loadWalletSeedPhrase(walletId, password)
+      nearNamedAccount = await prepareAddedNearAccount({
+        walletId,
+        accountId,
+        nearEnabled: nearBetaEnabled,
+        wordCount: nearMnemonicWordCount(seedPhrase)
+      })
+    } catch {
+      logger.warn('NEAR added account setup failed')
+    }
+    // Metadata sync reads a NEAR identity pin written by account recovery.
     await synchronizeCurrentSoftwareWalletNetworkMetadata()
     syncScheduler.onRequestSync()
-    return { accountId, credentialStatus: credentials.status }
+    return { accountId, credentialStatus: credentials.status, nearNamedAccount }
   } finally {
     syncScheduler.resumeAfterTx()
   }
@@ -7829,6 +8180,16 @@ function captureAccountSwitchCompletion(walletId: string, accountId: string): ()
   return assertCurrent
 }
 
+async function finishReimportedAccountSwitch(walletId: string, accountId: string): Promise<void> {
+  const assertCurrent = captureAccountSwitchCompletion(walletId, accountId)
+  await accountContextTransition.invalidateExcept({ walletId, accountId })
+  assertCurrent()
+  pendingRequestsManager.cancelExceptContext(walletId, accountId)
+  syncScheduler.onAccountSwitched(walletId)
+  await handleAccountSwitched()
+  assertCurrent()
+}
+
 async function handleResyncZcashWallet(
   scope: ReturnType<typeof createZcashRecoveryScope>,
   birthdayHeight: number
@@ -7841,6 +8202,15 @@ async function handleResyncZcashWallet(
     scope.accountId,
     birthdayHeight
   )
+}
+
+async function selectNativeActiveAccount(walletId: string, accountId: string) {
+  return accountContextTransition.runActiveOperation(async () => {
+    const selection = await credentialLifecycle.selectActiveAccount(walletId, accountId)
+    if (selection.status === 'storage-v2-inactive') throw new Error('Wallet not found')
+    await synchronizeNativeActiveAccount(walletId, accountId)
+    return { selectionStatus: selection.status, generationId: selection.generationId }
+  })
 }
 
 async function handleSwitchWalletAccount(walletId: string, accountId: string) {
@@ -7861,14 +8231,18 @@ async function handleSwitchWalletAccount(walletId: string, accountId: string) {
     }
 
     const wallet = useWalletStore.getState().getWallet(walletId)
-    if (!wallet) {
-      return accountContextTransition.runActiveOperation(async () => {
-        const selection = await credentialLifecycle.selectActiveAccount(walletId, accountId)
-        if (selection.status === 'storage-v2-inactive') throw new Error('Wallet not found')
-        await synchronizeNativeActiveAccount(walletId, accountId)
-        return { selectionStatus: selection.status, generationId: selection.generationId }
-      })
-    }
+    if (!wallet) return selectNativeActiveAccount(walletId, accountId)
+    const activePointer = await walletStorageRepository.getActivePointer()
+    const snapshot = activePointer
+      ? await walletStorageRepository.getSnapshot(activePointer.generationId)
+      : null
+    const route = retainedWalletSwitchRoute({
+      walletAccountIds: wallet.accounts.map(account => account.id),
+      snapshotAccounts: snapshot?.accounts ?? [],
+      walletId,
+      accountId
+    })
+    if (route === 'storage-v2') return selectNativeActiveAccount(walletId, accountId)
     const restoreFromSession = backgroundZcashWalletRuntime.getSessionPassword() === null
     // Restore the selected credential without requiring a Zcash binding for
     // the previous account. Hardware credentials have no software capsule.
@@ -8452,7 +8826,13 @@ async function handleBackgroundZcashTx(params: {
           ? {
               depositAddress: nativeIntentsQuote.depositAddress,
               tokenInSymbol: 'ZEC',
-              tokenOutSymbol: nativeIntentsQuote.destinationSymbol,
+              tokenOutSymbol: formatSwapReceiveSymbol({
+                symbol: nativeIntentsQuote.destinationSymbol,
+                blockchain: nativeIntentsQuote.destinationBlockchain,
+                assetId:
+                  nativeIntentsQuote.destination.protocolAssetId ||
+                  nativeIntentsQuote.destination.assetId
+              }),
               amountIn: nativeIntentsQuote.amountZec,
               amountOut: safeBig(nativeIntentsQuote.expectedOutputRaw)
                 .div(safeBig(10).pow(nativeIntentsQuote.destinationDecimals))

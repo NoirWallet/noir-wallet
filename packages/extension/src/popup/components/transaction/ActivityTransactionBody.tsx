@@ -1,6 +1,7 @@
 import { Icon } from '@iconify/react'
 import { useState, type ReactNode } from 'react'
 import { getActivityAssetEffects, type ActivityItem } from '@/core/activity'
+import { displayedTransactionNetworkFee } from '@/core/transactions/domain'
 import { isExternalShieldDepositActivity } from '@/core/activity/activity-balance-domains'
 import type { Network } from '@/types'
 import type { ConfidentialFundingPlan } from '@/core/services/confidential-funding'
@@ -23,7 +24,8 @@ import type {
 import { AmountDisplay } from '../common/AmountDisplay'
 import { ChainIcon } from '../common/ChainIcon'
 import { CopyFeedbackIcon, CopyToast, useCopyToClipboard } from '../common/CopyToast'
-import { DetailRow } from '../common/DetailRow'
+import { DetailRow as BaseDetailRow, type DetailRowProps } from '../common/DetailRow'
+import { useSendCopy } from '@/popup/i18n/send-scope'
 import { AccountDomainBadge } from '../account/AccountDomainBadge'
 import { PrivateAddressWarningDialog } from '../account/PrivateAddressWarningDialog'
 import { ZcashFundingBadge } from '../zcash/ZcashFundingBadge'
@@ -109,7 +111,7 @@ export interface ActivityTransactionView {
     readonly chainId: string | null
   }[]
   readonly progressSteps: ReturnType<typeof getActivityProgressSteps>
-  readonly isCrossChain: boolean
+  readonly showProgress: boolean
   readonly isIncoming: boolean
   readonly isShieldMove: boolean
   readonly isShieldSend: boolean
@@ -287,13 +289,13 @@ export function buildActivityTransactionView(input: {
     })
   }
   let fee: ActivityTransactionView['fee'] = null
-  const feeLimit = item.snapshot?.feeLimit
-  const feeMetadata = feeLimit
-    ? (assetMetadata.get(feeLimit.assetId)?.metadata ?? feeLimit.metadata)
+  const displayedFee = displayedTransactionNetworkFee(item.snapshot)
+  const feeMetadata = displayedFee
+    ? (assetMetadata.get(displayedFee.assetId)?.metadata ?? displayedFee.metadata)
     : undefined
-  if (feeLimit && feeMetadata) {
+  if (displayedFee && feeMetadata) {
     fee = {
-      value: formatBaseUnitAmount(feeLimit.amountRaw, feeMetadata.decimals),
+      value: formatBaseUnitAmount(displayedFee.amountRaw, feeMetadata.decimals),
       symbol: feeMetadata.symbol,
       label: item.snapshot?.evm ? 'Max network fee' : 'Network fee'
     }
@@ -303,6 +305,11 @@ export function buildActivityTransactionView(input: {
   const sender = item.snapshot?.sender
   const recipient = swap?.recipientAddress ?? getActivityTransferRecipient(item)
   const approval = getActivityApprovalDetails(item, assetMetadata)
+  const progressSteps = getActivityProgressSteps(item, chainId =>
+    chainId === 'near:mainnet'
+      ? 'NEAR'
+      : (resolveActivityChainMetadata(chainId, chainMetadata)?.displayName ?? 'Unknown network')
+  )
   return {
     item,
     network,
@@ -341,12 +348,8 @@ export function buildActivityTransactionView(input: {
     references,
     confidentialReference,
     replacementReferences,
-    progressSteps: getActivityProgressSteps(item, chainId =>
-      chainId === 'near:mainnet'
-        ? 'NEAR'
-        : (resolveActivityChainMetadata(chainId, chainMetadata)?.displayName ?? 'Unknown network')
-    ),
-    isCrossChain: item.segments.length > 1,
+    progressSteps,
+    showProgress: item.segments.length > 1 && progressSteps.length > 0,
     isIncoming:
       action.side === 'destination' ||
       (action.side === 'none' && (item.kind === 'receive' || direction === 'incoming')),
@@ -524,9 +527,10 @@ export function ActivityTransactionRoute({ view }: { readonly view: ActivityTran
         <ActivityNetworkLabel alias={view.primaryChainIconAlias} name={view.primaryNetworkName} />
       </DetailRow>
     )
-  const sameNetworkAccountTransfer =
-    isOwnedAccountTransfer(swap) && swap.sourceNetwork === swap.destinationNetwork
-  return sameNetworkAccountTransfer ? (
+  const showSingleNetwork =
+    swap.sourceNetwork === swap.destinationNetwork &&
+    (!view.showProgress || isOwnedAccountTransfer(swap))
+  return showSingleNetwork ? (
     <DetailRow label="Network">
       <ActivityNetworkLabel alias={swap.sourceChainIconAlias} name={swap.sourceNetwork} />
     </DetailRow>
@@ -594,7 +598,13 @@ function ActivityTransactionAccountRoute({ view }: { readonly view: ActivityTran
   )
 }
 
+function DetailRow({ label, children }: DetailRowProps) {
+  const { copy } = useSendCopy()
+  return <BaseDetailRow label={copy(label)}>{children}</BaseDetailRow>
+}
+
 export function ActivityTransactionStatus({ view }: { readonly view: ActivityTransactionView }) {
+  const { copy } = useSendCopy()
   const cancellation = getActivityCancellationPresentation(view.item)
   return (
     <>
@@ -603,7 +613,7 @@ export function ActivityTransactionStatus({ view }: { readonly view: ActivityTra
           data-activity-status-value
           className={cn('text-sm', getTransactionStatusToneClassName(view.statusTone))}
         >
-          {view.statusLabel}
+          {copy(view.statusLabel)}
         </span>
       </DetailRow>
       {cancellation && (
@@ -769,10 +779,10 @@ export function ActivityTransactionReferences({
 }) {
   const { copyToClipboard, showToast, copyFailed, isCopied } = useCopyToClipboard()
   const confidentialReference = view.confidentialReference
-  if (view.isCrossChain && !confidentialReference) return null
+  if (view.showProgress && !confidentialReference) return null
   return (
     <>
-      {!view.isCrossChain &&
+      {!view.showProgress &&
         view.references.map(reference => (
           <DetailRow key={reference.id} label={reference.label}>
             <TransactionReferenceValue
@@ -789,7 +799,7 @@ export function ActivityTransactionReferences({
             />
           </DetailRow>
         ))}
-      {!view.isCrossChain &&
+      {!view.showProgress &&
         view.replacementReferences.map(reference => (
           <DetailRow key={`${reference.id}:replacement`} label="Replacement Hash">
             <TransactionReferenceValue
@@ -850,7 +860,7 @@ export function ActivityTransactionProgress({
   readonly precedingProgress?: PrecedingProgress
 }) {
   const { copyToClipboard, showToast, copyFailed, isCopied } = useCopyToClipboard()
-  if (!view.isCrossChain && !precedingProgress) return null
+  if (!view.showProgress && !precedingProgress) return null
   const referenceByStepId = new Map<string, ReactNode>()
   if (precedingProgress?.reference) {
     referenceByStepId.set(precedingProgress.step.id, precedingProgress.reference)

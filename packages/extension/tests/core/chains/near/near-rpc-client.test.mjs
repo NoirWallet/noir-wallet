@@ -2,6 +2,7 @@ import { test } from 'node:test'
 import { expect } from '@playwright/test'
 
 import { NEAR_NETWORKS } from '../../../../src/config/networks.ts'
+import { classifyNymRequest } from '../../../../src/core/nym/route-policy.ts'
 import {
   createNearRpcClient,
   NearRpcError
@@ -278,6 +279,72 @@ test.describe('NEAR JSON-RPC client', () => {
     })
   })
 
+  test("asks about a transfer's recipient in the shape the Nym policy routes", async () => {
+    const state = harness(body => {
+      if (body.params.request_type === 'view_account') {
+        return jsonResult(body, {
+          amount: '1',
+          block_hash: blockHash,
+          block_height: 42,
+          code_hash: blockHash,
+          locked: '0',
+          storage_usage: 100,
+          storage_paid_at: 0
+        })
+      }
+      return jsonResult(body, {
+        block_hash: blockHash,
+        block_height: 100,
+        logs: [],
+        result: [
+          ...Buffer.from(JSON.stringify({ total: '1250000000000000000000', available: '0' }))
+        ]
+      })
+    })
+
+    await expect(state.client.getTransferRecipientAccount('bob.testnet')).resolves.toMatchObject({
+      accountId: 'bob.testnet',
+      blockHeight: 42
+    })
+    await expect(
+      state.client.isTransferRecipientRegistered('wrap.testnet', 'bob.testnet')
+    ).resolves.toBe(true)
+    await state.client.getAccount('alice.testnet')
+    await state.client.isFungibleTokenAccountRegistered('wrap.testnet', 'alice.testnet')
+
+    const argsBase64 = accountId =>
+      Buffer.from(JSON.stringify({ account_id: accountId })).toString('base64')
+    expect(state.calls.map(call => call.body.params)).toEqual([
+      { request_type: 'view_account', finality: 'optimistic', account_id: 'bob.testnet' },
+      {
+        request_type: 'call_function',
+        finality: 'optimistic',
+        account_id: 'wrap.testnet',
+        method_name: 'storage_balance_of',
+        args_base64: argsBase64('bob.testnet')
+      },
+      { request_type: 'view_account', finality: 'final', account_id: 'alice.testnet' },
+      {
+        request_type: 'call_function',
+        finality: 'final',
+        account_id: 'wrap.testnet',
+        method_name: 'storage_balance_of',
+        args_base64: argsBase64('alice.testnet')
+      }
+    ])
+    // The policy reads the same bytes the node receives: only the recipient reads are routed.
+    expect(
+      state.calls.map(call => {
+        const decision = classifyNymRequest({
+          url: 'https://near.example',
+          method: 'POST',
+          bodyText: call.init.body
+        })
+        return decision.route === 'nym' ? decision.kind : decision.route
+      })
+    ).toEqual(['nearEstimate', 'nearEstimate', 'direct', 'direct'])
+  })
+
   test('reads the final protocol costs required for a native transfer fee quote', async () => {
     const state = harness(body =>
       jsonResult(body, {
@@ -285,6 +352,7 @@ test.describe('NEAR JSON-RPC client', () => {
         protocol_version: 85,
         runtime_config: {
           min_gas_purchase_price: '1000000000',
+          account_creation_charge: '7000000000000000000000',
           storage_amount_per_byte: '10000000000000000000',
           transaction_costs: {
             action_receipt_creation_config: {
@@ -293,10 +361,37 @@ test.describe('NEAR JSON-RPC client', () => {
               send_sir: 108059500000
             },
             action_creation_config: {
+              create_account_cost: {
+                execution: 385000000000,
+                send_not_sir: 99606000000,
+                send_sir: 99606000001
+              },
               transfer_cost: {
                 execution: 115123062500,
                 send_not_sir: 115123062500,
                 send_sir: 115123062500
+              },
+              add_key_cost: {
+                full_access_cost: {
+                  execution: 101765125000,
+                  send_not_sir: 101765125001,
+                  send_sir: 101765125002
+                },
+                function_call_cost: {
+                  execution: 102217625000,
+                  send_not_sir: 102217625000,
+                  send_sir: 102217625000
+                }
+              },
+              function_call_cost: {
+                execution: 780000000000,
+                send_not_sir: 200000000000,
+                send_sir: 200000000000
+              },
+              function_call_cost_per_byte: {
+                execution: 2235934,
+                send_not_sir: 47683715,
+                send_sir: 2235934
               }
             }
           }
@@ -307,6 +402,7 @@ test.describe('NEAR JSON-RPC client', () => {
     await expect(state.client.getNativeTransferCostConfig()).resolves.toEqual({
       chainId: 'testnet',
       minGasPurchasePriceRaw: '1000000000',
+      accountCreationChargeRaw: '7000000000000000000000',
       storageAmountPerByteRaw: '10000000000000000000',
       actionReceiptCreation: {
         executionGas: '108059500000',
@@ -317,6 +413,26 @@ test.describe('NEAR JSON-RPC client', () => {
         executionGas: '115123062500',
         sendNotSirGas: '115123062500',
         sendSirGas: '115123062500'
+      },
+      createAccount: {
+        executionGas: '385000000000',
+        sendNotSirGas: '99606000000',
+        sendSirGas: '99606000001'
+      },
+      addFullAccessKey: {
+        executionGas: '101765125000',
+        sendNotSirGas: '101765125001',
+        sendSirGas: '101765125002'
+      },
+      functionCall: {
+        executionGas: '780000000000',
+        sendNotSirGas: '200000000000',
+        sendSirGas: '200000000000'
+      },
+      functionCallPerByte: {
+        executionGas: '2235934',
+        sendNotSirGas: '47683715',
+        sendSirGas: '2235934'
       }
     })
     expect(state.calls[0].body).toEqual({
@@ -348,6 +464,45 @@ test.describe('NEAR JSON-RPC client', () => {
     await expect(mismatch.client.getNativeTransferCostConfig()).rejects.toMatchObject({
       code: 'chain-mismatch'
     })
+
+    const fee = () => ({ execution: 1, send_not_sir: 1, send_sir: 1 })
+    const implicitGasConfig = () => ({
+      chain_id: 'testnet',
+      runtime_config: {
+        min_gas_purchase_price: '1',
+        account_creation_charge: '0',
+        storage_amount_per_byte: '1',
+        transaction_costs: {
+          action_receipt_creation_config: fee(),
+          action_creation_config: {
+            create_account_cost: fee(),
+            transfer_cost: fee(),
+            function_call_cost: fee(),
+            function_call_cost_per_byte: fee(),
+            add_key_cost: { full_access_cost: fee(), function_call_cost: fee() }
+          }
+        }
+      }
+    })
+    const actionCreation = config => config.runtime_config.transaction_costs.action_creation_config
+    for (const mutate of [
+      config => {
+        delete actionCreation(config).create_account_cost
+      },
+      config => {
+        delete actionCreation(config).add_key_cost.full_access_cost
+      },
+      config => {
+        actionCreation(config).add_key_cost.full_access_cost = { execution: 1, send_not_sir: 1 }
+      }
+    ]) {
+      const config = implicitGasConfig()
+      mutate(config)
+      const invalid = harness(body => jsonResult(body, config))
+      await expect(invalid.client.getNativeTransferCostConfig()).rejects.toMatchObject({
+        code: 'invalid-response'
+      })
+    }
   })
 
   test('broadcasts only a bounded canonical signed transaction', async () => {
@@ -441,6 +596,37 @@ test.describe('NEAR JSON-RPC client', () => {
     )
     await expect(unknown.client.getTransactionStatus(blockHash, 'alice.testnet')).resolves.toEqual({
       status: 'unknown'
+    })
+
+    const rejected = harness(
+      () =>
+        new Response(
+          JSON.stringify({
+            jsonrpc: '2.0',
+            id: 1,
+            error: {
+              name: 'HANDLER_ERROR',
+              cause: { name: 'INVALID_TRANSACTION' },
+              code: -32000,
+              message: 'Server error',
+              data: {
+                TxExecutionError: {
+                  InvalidTxError: {
+                    NotEnoughBalance: {
+                      signer_id: 'alice.testnet',
+                      balance: '110041690122572998999988',
+                      cost: '1129706865694300000000001'
+                    }
+                  }
+                }
+              }
+            }
+          })
+        )
+    )
+    await expect(rejected.client.broadcastSignedTransactionAndWait('AQ==')).rejects.toMatchObject({
+      code: 'rpc-error',
+      message: 'Not enough NEAR. Available 0.110042 NEAR. Required 1.129707 NEAR.'
     })
 
     const malformed = harness(body =>

@@ -1,7 +1,9 @@
+import { useSendCopy } from '@/popup/i18n/send-scope'
 import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import { Icon } from '@iconify/react'
 import { formatSortAddress } from '@/lib/format'
 import { resolveEvmAddressRole } from '@/core/accounts/evm-address-role'
+import { resolveNearDirectoryAddressRole } from '@/core/accounts/near-address-role'
 import { DEFAULT_NETWORK } from '@/lib/runtime-network'
 import {
   accountNetworksClient,
@@ -96,6 +98,7 @@ export function RecipientSelector({
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState(false)
   const [addingAddress, setAddingAddress] = useState(false)
+  const { t } = useSendCopy()
   const [query, setQuery] = useState('')
   const availableAddressBookNetworks = useMemo(
     () => getAddressBookNetworkChoices(catalog),
@@ -192,6 +195,7 @@ export function RecipientSelector({
     return accounts.length > 0 ? [{ ...wallet, accounts }] : []
   })
   const isEvm = chainId.startsWith('eip155:')
+  const showsExecutionAccounts = isEvm || chainId.startsWith('near:')
   const visibleRecipients = savedRecipients.filter(contact =>
     `${contact.name} ${contact.address}`.toLowerCase().includes(normalizedQuery)
   )
@@ -202,8 +206,8 @@ export function RecipientSelector({
         <SearchInput
           value={query}
           onChange={event => setQuery(event.target.value)}
-          placeholder="Search accounts or addresses"
-          aria-label="Search accounts or addresses"
+          placeholder={t('searchRecipients')}
+          aria-label={t('searchRecipients')}
           className="h-[46px] rounded-lg text-sm"
           iconSize={18}
         />
@@ -218,7 +222,7 @@ export function RecipientSelector({
         className="min-h-0 min-w-0 flex-1 overflow-y-auto overscroll-contain px-1 py-4"
       >
         {loading ? (
-          <ListSkeleton rows={3} label="Loading wallet accounts" className="px-1 py-1" card />
+          <ListSkeleton rows={3} label={t('loadingAccounts')} className="px-1 py-1" card />
         ) : error ? (
           <TransactionNotice message="Unable to load accounts" onRetry={loadAccounts} />
         ) : visibleWalletGroups.length === 0 ? (
@@ -263,7 +267,7 @@ export function RecipientSelector({
                                 address,
                                 sendingAddress,
                                 disablePrivateExecutionAddresses,
-                                isEvm ? recipientExecutionMode : undefined
+                                showsExecutionAccounts ? recipientExecutionMode : undefined
                               )
                               const addressButton = (
                                 <button
@@ -286,7 +290,7 @@ export function RecipientSelector({
                                       {schemeLabel}
                                     </span>
                                   )}
-                                  {isEvm && address.executionMode && (
+                                  {showsExecutionAccounts && address.executionMode && (
                                     <span className="flex shrink-0 items-center gap-1.5 text-sm">
                                       {address.executionMode === 'private' ? (
                                         <ExecutionAccountBadge mode="private" iconOnly />
@@ -302,12 +306,12 @@ export function RecipientSelector({
                                     </span>
                                   )}
                                   <p
-                                    className={`min-w-0 flex-1 truncate font-mono text-xs text-foreground ${isEvm ? 'text-right' : ''}`}
+                                    className={`min-w-0 flex-1 truncate font-mono text-xs text-foreground ${showsExecutionAccounts ? 'text-right' : ''}`}
                                     title={address.value}
                                   >
                                     {formatSortAddress(address.value)}
                                   </p>
-                                  {!isEvm && (
+                                  {!showsExecutionAccounts && (
                                     <Icon
                                       icon="lucide:arrow-right"
                                       width={14}
@@ -380,20 +384,22 @@ export function RecipientSelector({
             {visibleRecipients.map(contact => {
               const recipientRole = isEvm
                 ? resolveEvmAddressRole(contact.address, chainId, catalog?.accounts)
-                : 'unknown'
+                : chainId.startsWith('near:')
+                  ? resolveNearDirectoryAddressRole(contact.address, chainId, catalog?.accounts)
+                  : 'unknown'
               const unavailableReason = getMyAccountRecipientUnavailableReason(
                 {
                   value: contact.address,
                   executionMode:
                     recipientRole === 'public'
                       ? 'main'
-                      : recipientRole === 'confidential'
+                      : recipientRole === 'confidential' || recipientRole === 'incognito'
                         ? 'private'
                         : undefined
                 },
                 sendingAddress,
                 disablePrivateExecutionAddresses,
-                isEvm ? recipientExecutionMode : undefined
+                showsExecutionAccounts ? recipientExecutionMode : undefined
               )
               const addressButton = (
                 <button

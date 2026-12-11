@@ -11,6 +11,10 @@ import { hasDestinationSettlementEvidence, isRheaIntentsRoute } from '@/core/tra
 import { formatSortAddress, formatSymbol } from '@/lib/format'
 import { detectZcashAddressType } from '@/lib/zcash-memo'
 import { parseAssetId } from '@/core/chains/registry'
+import {
+  NEAR_MAINNET_NATIVE_ASSET_ID,
+  NEAR_MAINNET_WRAPPED_ASSET_ID
+} from '@/core/chains/near/near-portfolio-assets'
 import { ZCASH_CHAIN_IDS } from '@/core/chains/registry/chain-ids'
 import { resolveEvmChainIconAlias } from '@/config/icons'
 import type {
@@ -32,6 +36,7 @@ import type {
 } from '@/core/services/confidential-funding'
 import { getActivityInteractionPresentation } from '@/popup/services/activity-interaction-adapters'
 import { getActivityAddressAlias } from '@/popup/services/activity-address-alias'
+import { getActivityTransactionReferences } from '@/popup/services/activity-transaction-references'
 import {
   getActivityAction,
   isPublicSendToShield,
@@ -269,12 +274,17 @@ export function buildActivityExecutionAddressModes(
       modes.set(activityAddressKey(network.chain.id, address.value), 'Public')
       if (network.chain.family === 'evm') modes.set(address.value.toLowerCase(), 'Public')
     }
-    if (network.chain.family === 'evm' && network.privateExecutionAddress) {
+    if (
+      (network.chain.family === 'evm' || network.chain.family === 'near') &&
+      network.privateExecutionAddress
+    ) {
       modes.set(
         activityAddressKey(network.chain.id, network.privateExecutionAddress),
         'Confidential'
       )
-      modes.set(network.privateExecutionAddress.toLowerCase(), 'Confidential')
+      if (network.chain.family === 'evm') {
+        modes.set(network.privateExecutionAddress.toLowerCase(), 'Confidential')
+      }
     }
   }
   return modes
@@ -362,10 +372,11 @@ export function getActivitySwapPresentation(
       change =>
         change.direction === 'incoming' && change.assetId === item.snapshot?.counterAmount?.assetId
     )
-  const destination = resolveActivityDisplayAmount(
-    settledAmount ?? item.snapshot?.counterAmount,
-    assetMetadata
-  )
+  const quotedDestination = settledAmount ?? item.snapshot?.counterAmount
+  const destination =
+    item.kind === 'swap'
+      ? resolveSwapDestinationDisplayAmount(quotedDestination, assetMetadata)
+      : resolveActivityDisplayAmount(quotedDestination, assetMetadata)
   const originSegment = item.segments.find(
     segment => segment.role === 'origin' && segment.target.kind === 'onchain'
   )
@@ -417,7 +428,11 @@ export function getActivitySwapPresentation(
         : shield
           ? shieldDomainLabel(shield.sourceDomain)
           : senderAddress
-            ? executionAddressModes.get(senderAddress.toLowerCase())
+            ? (getActivityAddressMode(
+                executionAddressModes,
+                item.snapshot?.sender?.chainId,
+                senderAddress
+              ) ?? executionAddressModes.get(senderAddress.toLowerCase()))
             : undefined
   const destinationAccountMode = privateWithdraw
     ? 'Public'
@@ -648,6 +663,21 @@ export function getConfirmedFailedActivityAmount(
   return amounts.length === 1 ? resolveActivityDisplayAmount(amounts[0], assetMetadata) : undefined
 }
 
+/** A wrap.near swap credit is native NEAR. Chain wNEAR transfers keep their own asset. */
+function resolveSwapDestinationDisplayAmount(
+  amount: TransactionAssetAmount | undefined,
+  assetMetadata: ReadonlyMap<string, ActivityAssetMetadata>
+): ActivityDisplayAmount | undefined {
+  if (amount?.assetId !== NEAR_MAINNET_WRAPPED_ASSET_ID) {
+    return resolveActivityDisplayAmount(amount, assetMetadata)
+  }
+  const native = resolveActivityDisplayAmount(
+    { assetId: parseAssetId(NEAR_MAINNET_NATIVE_ASSET_ID).id, amountRaw: amount.amountRaw },
+    assetMetadata
+  )
+  return native ?? resolveActivityDisplayAmount(amount, assetMetadata)
+}
+
 export function resolveActivityDisplayAmount(
   amount: TransactionAssetAmount | undefined,
   assetMetadata: ReadonlyMap<string, ActivityAssetMetadata>
@@ -708,6 +738,36 @@ function isSignedOrderOrigin(segment: ActivitySegment): boolean {
     segment.target.kind === 'relay' &&
     segment.target.provider === 'RHEA Signed Order'
   )
+}
+
+function getSingleTransactionSwapOrigin(item: ActivityItem): ActivitySegment | undefined {
+  const binding = item.snapshot?.protocol
+  if (
+    item.kind !== 'swap' ||
+    binding?.provider !== 'rhea-cross-chain-dex' ||
+    binding.isCrossChain !== false ||
+    !binding.origin?.chainId ||
+    binding.origin.chainId !== binding.destination?.chainId
+  )
+    return undefined
+
+  const origins = item.segments.filter(segment => segment.role === 'origin')
+  const [origin] = origins
+  if (origins.length !== 1 || origin?.target.kind !== 'onchain') return undefined
+  if (item.segments.some(segment => segment.role === 'refund' && segment.status !== 'created'))
+    return undefined
+
+  const references = getActivityTransactionReferences(item)
+  if (references.some(reference => reference.id !== origin.id)) return undefined
+  if (!isRheaIntentsRoute(binding.router)) return origin
+
+  const settledWithOrigin =
+    item.status === 'final' &&
+    references.length === 1 &&
+    item.segments.some(
+      segment => segment.role === 'destination' && segment.evidence?.transactionHash
+    )
+  return settledWithOrigin ? origin : undefined
 }
 
 export function getActivityDetailTitle(
@@ -821,9 +881,11 @@ function hasSameIntentSnapshot(
       left.shield?.operation === right.shield?.operation &&
       left.shield?.sourceDomain === right.shield?.sourceDomain &&
       left.shield?.destinationDomain === right.shield?.destinationDomain &&
+      left.shield?.errorStatus === right.shield?.errorStatus &&
       hasSameAssetAmount(left.primaryAmount, right.primaryAmount) &&
       hasSameAssetAmount(left.counterAmount, right.counterAmount) &&
       hasSameAssetAmount(left.feeLimit, right.feeLimit) &&
+      hasSameAssetAmount(left.networkFee, right.networkFee) &&
       hasSameParty(left.sender, right.sender) &&
       hasSameParty(left.recipient, right.recipient))
   )
@@ -985,7 +1047,8 @@ export function getActivityStatusPresentation(item: ActivityItem): ActivityStatu
   if (item.kind === 'approve' && (item.status === 'broadcast' || item.status === 'confirming')) {
     return { label: 'Confirming', tone: 'neutral' }
   }
-  const evidence = findLatestOnchainEvidence(item)
+  const singleTransactionOrigin = getSingleTransactionSwapOrigin(item)
+  const evidence = singleTransactionOrigin?.evidence ?? findLatestOnchainEvidence(item)
   if (
     item.source === 'zcash-v1' &&
     item.status === 'confirming' &&
@@ -1002,7 +1065,13 @@ export function getActivityStatusPresentation(item: ActivityItem): ActivityStatu
       segment.role === 'relay' &&
       (segment.target.kind === 'relay' || segment.target.kind === 'protocol')
   )
-  if (relay && item.status !== 'final' && item.status !== 'failed' && !item.reconfirming) {
+  if (
+    relay &&
+    item.status !== 'final' &&
+    item.status !== 'failed' &&
+    !item.reconfirming &&
+    !singleTransactionOrigin
+  ) {
     const intentsRelay = isIntentsRelaySegment(relay, item)
     const waitingLabel = intentsRelay ? 'Waiting for Intents' : 'Waiting for relay'
     const origin = item.segments.find(segment => segment.role === 'origin')
@@ -1078,6 +1147,7 @@ export function getActivityProgressSteps(
   item: ActivityItem,
   chainName: (chainId: string) => string
 ): readonly TransactionProgressStep[] {
+  if (getSingleTransactionSwapOrigin(item)) return []
   const origin = item.segments.find(segment => segment.role === 'origin')
   const shieldSendAuthorization = resolveShieldAuthorizationOrigin(item, origin)
   return item.segments
@@ -1276,8 +1346,12 @@ export function getActivityRowTextPresentation(
 export function getActivityFailureLabel(
   failureCode: TransactionFailureCode,
   evidence?: TransactionSegmentEvidence,
-  source?: ActivityItem['source']
+  source?: ActivityItem['source'],
+  snapshot?: TransactionIntentSnapshot
 ): string {
+  if (failureCode === 'relay-failed' && snapshot?.shield?.errorStatus === 'APP_FEE_REJECTED_2002') {
+    return 'Fee does not match'
+  }
   if (failureCode === 'expired' && source === 'zcash-v1') {
     return 'Expired before it was mined'
   }

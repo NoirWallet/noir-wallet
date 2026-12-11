@@ -83,6 +83,7 @@ import {
 } from '@/popup/services/public-private-send-preview'
 import type { RheaSwapQuoteView } from '@/core/services/rhea-swap'
 import { readEvmSendDestinationSupport } from '@/popup/services/evm-send-catalog'
+import { createCrossChainSendCapabilities } from '@/popup/services/cross-chain-send-assets'
 
 interface EvmSendAsset {
   readonly asset: PortfolioAssetView
@@ -264,7 +265,8 @@ export function useEvmSendTransfer({
             }
             const availability = readEvmSendDestinationSupport({
               sourceAssetId: asset.asset.id,
-              destinationChainId: option.chainId
+              destinationChainId: option.chainId,
+              capabilities: createCrossChainSendCapabilities(__ENABLED_CHAIN_FEATURE_FLAGS__)
             })
             return {
               id: option.chainId,

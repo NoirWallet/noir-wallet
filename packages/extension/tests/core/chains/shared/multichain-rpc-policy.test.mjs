@@ -5,7 +5,9 @@ import { authorizeMultichainExtensionCommand } from '../../../../src/background/
 
 function command(operation, payload = {}) {
   const binding =
-    operation === 'capabilities.get' || operation === 'signing.verify'
+    operation === 'capabilities.get' ||
+    operation === 'signing.verify' ||
+    operation === 'near.attached-key.create'
       ? { kind: 'unbound' }
       : operation === 'credential.lock-all'
         ? { kind: 'global', globalUnlockEpoch: 'global-unlock:rpc-policy' }
@@ -47,6 +49,7 @@ test.describe('Multichain extension-page RPC policy', () => {
       'credential.lock-all',
       'credential.get-state',
       'account.derive-public',
+      'near.attached-key.create',
       'signing.prepare',
       'signing.confirm',
       'signing.verify',

@@ -5,18 +5,32 @@ import { PageHeader } from '../../components/common/PageHeader'
 import { useNavigate } from '../../provider/Router'
 import { useOnboardingStore } from '@/store/onboarding-store'
 import { validateEnglishMnemonicWords } from '@/core/wallet/mnemonic-validation'
+import { getDefaultImportNetworkFamilies } from '@/core/wallet/account-network-selection'
+import { availableSoftwareAccountFamilies } from '@/popup/services/account-network-selection-client'
+import { zcashWalletRuntimeClient } from '@/popup/services/zcash-wallet-runtime-client'
+import { useOnboardingTranslation } from '@/popup/components/onboarding/useOnboardingTranslation'
+
+type ValidationError = 'exactWordCount' | 'invalidEnglishWords' | 'invalidChecksum'
 
 export function ImportWallet() {
-  const { navigate } = useNavigate()
+  const { t, errorText } = useOnboardingTranslation()
+  const { navigate, replace } = useNavigate()
   const {
+    flowMode,
     mnemonicWordCount,
     importedSeedPhrase,
     setImportedSeedPhrase,
     setBirthdayHeight,
     setImportZcashHistorySelection,
+    selectedNetworkFamilies,
     setSelectedNetworkFamilies,
+    setNearImportPreview,
+    addImportedWallet,
     error
   } = useOnboardingStore()
+  const [checking, setChecking] = useState(false)
+  const [duplicateBlocked, setDuplicateBlocked] = useState(false)
+  const [previewFailed, setPreviewFailed] = useState(false)
 
   const [words, setWords] = useState<string[]>(() => {
     const importedWords = importedSeedPhrase.trim().split(/\s+/).filter(Boolean)
@@ -25,7 +39,7 @@ export function ImportWallet() {
       : Array(mnemonicWordCount).fill('')
   })
   const inputRefs = useRef<(HTMLInputElement | null)[]>([])
-  const [validationError, setValidationError] = useState<string | null>(null)
+  const [validationError, setValidationError] = useState<ValidationError | null>(null)
   const mnemonicValidation = useMemo(
     () => validateEnglishMnemonicWords(words, mnemonicWordCount),
     [mnemonicWordCount, words]
@@ -36,12 +50,14 @@ export function ImportWallet() {
   )
   const handleWordChange = (index: number, value: string) => {
     setValidationError(null)
+    setDuplicateBlocked(false)
+    setPreviewFailed(false)
     setImportedSeedPhrase('')
 
     if (value.includes(' ')) {
       const pastedWords = value.trim() ? value.trim().split(/\s+/) : []
       if (index + pastedWords.length > mnemonicWordCount) {
-        setValidationError(`Recovery phrase must contain exactly ${mnemonicWordCount} words.`)
+        setValidationError('exactWordCount')
         return
       }
       const newWordsFromPaste = [...words]
@@ -72,34 +88,67 @@ export function ImportWallet() {
 
   const handleContinue = async () => {
     if (mnemonicValidation.invalidWordIndexes.length > 0) {
-      setValidationError('Highlighted words are not in the BIP-39 English word list.')
+      setValidationError('invalidEnglishWords')
       return
     }
 
     if (!mnemonicValidation.isValid) {
-      setValidationError('Recovery phrase checksum is invalid. Check the words and their order.')
+      setValidationError('invalidChecksum')
       return
     }
 
     const seedPhrase = mnemonicValidation.phrase
-    if (seedPhrase) {
-      setImportedSeedPhrase(seedPhrase)
-      setBirthdayHeight(undefined)
-      setImportZcashHistorySelection(null)
-      setSelectedNetworkFamilies(null)
+    if (!seedPhrase) return
+    const availableFamilies = availableSoftwareAccountFamilies()
+    const selected =
+      selectedNetworkFamilies ??
+      getDefaultImportNetworkFamilies(mnemonicWordCount, availableFamilies)
+    setSelectedNetworkFamilies(selected)
+    setImportedSeedPhrase(seedPhrase)
+    setBirthdayHeight(undefined)
+    setImportZcashHistorySelection(null)
+    setChecking(true)
+    setDuplicateBlocked(false)
+    setPreviewFailed(false)
+    try {
+      const preview = await zcashWalletRuntimeClient.previewSoftwareWalletAddresses({
+        mnemonic: seedPhrase,
+        selectedNetworkFamilies: selected
+      })
+      if (preview.status === 'duplicate') {
+        if (flowMode === 'addWallet') {
+          const path = await addImportedWallet()
+          if (path) replace(path)
+          return
+        }
+        setDuplicateBlocked(true)
+        return
+      }
+      setNearImportPreview(preview)
       navigate('/onboarding/import-accounts')
+    } catch {
+      setPreviewFailed(true)
+    } finally {
+      setChecking(false)
     }
   }
 
   const isAllFilled = words.every(word => word.trim() !== '')
+  const message = duplicateBlocked
+    ? t('walletAlreadyImported')
+    : previewFailed
+      ? t('addressesFailed')
+      : validationError
+        ? t(validationError, { count: mnemonicWordCount })
+        : error && errorText(error, 'importFailed')
 
   return (
     <div className="page-container">
-      <PageHeader title="Import Secret Recovery Phrase" showBack />
+      <PageHeader title={t('importPhrase')} showBack />
       <div className="page-content px-5 py-6">
         <div className="mb-6">
           <div className="flex items-center gap-1.5 text-sm text-muted">
-            <span>Enter your {mnemonicWordCount}-word Secret Recovery Phrase</span>
+            <span>{t('enterPhrase', { count: mnemonicWordCount })}</span>
           </div>
         </div>
 
@@ -114,6 +163,7 @@ export function ImportWallet() {
                 value={word}
                 onChange={e => handleWordChange(index, e.target.value)}
                 onKeyDown={e => handleKeyDown(index, e)}
+                aria-label={t('wordNumber', { number: index + 1 })}
                 aria-invalid={invalidWordIndexes.has(index)}
                 placeholder=""
                 className="w-full h-[52px] text-sm rounded-xl px-3 pl-8"
@@ -125,13 +175,20 @@ export function ImportWallet() {
             </div>
           ))}
         </div>
-        {(validationError || error) && (
-          <p className="text-sm text-destructive mb-4">{validationError || error}</p>
+        {message && (
+          <p role="alert" className="text-sm text-destructive mb-4">
+            {message}
+          </p>
         )}
       </div>
       <div className="page-footer">
-        <Button onClick={handleContinue} disabled={!isAllFilled} className="w-full h-[45px]">
-          Continue
+        <Button
+          onClick={() => void handleContinue()}
+          disabled={!isAllFilled || checking}
+          isLoading={checking}
+          className="w-full h-[45px]"
+        >
+          {t('continue')}
         </Button>
       </div>
     </div>

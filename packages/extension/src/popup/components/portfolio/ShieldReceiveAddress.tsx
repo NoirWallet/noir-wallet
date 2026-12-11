@@ -10,8 +10,13 @@ import {
   hasExternalShieldDepositFunding,
   shouldAutoRefreshExternalShieldDeposit
 } from '@/core/services/confidential-funding/confidential-external-deposit'
+import {
+  getSwapQuoteFailureMessage,
+  getSwapQuoteNotice,
+  SWAP_QUOTE_DISPLAY_ERROR
+} from '@/popup/services/swap-quote-error-message'
 import type { Network } from '@/types'
-import { formatSortAddress, formatSymbol } from '@/lib/format'
+import { formatSortAddress, formatShieldSymbol } from '@/lib/format'
 import { resolveChainIconAlias } from '@/lib/chain-icon'
 import { resolveEvmChainIconAlias } from '@/config/icons'
 import { cn } from '@/lib/utils'
@@ -41,7 +46,7 @@ import {
   depositSourceAssetId,
   depositStatusLabel,
   formatDepositAmount,
-  formatShieldReceiveNetworkMinimum,
+  formatShieldReceiveMinimumDeposit,
   hasDepositSettlementShortfall
 } from '@/popup/services/shield-deposit-options'
 import {
@@ -151,7 +156,12 @@ export function ShieldReceiveAddress({
       : null
   const payment = currentRecord ? depositPaymentProgress(currentRecord, now) : null
   const canPay = payment?.canPay ?? false
-  const appFeeBps = currentRecord?.quoteAppFeeBps ?? 0
+  const appFeeBps =
+    currentRecord &&
+    'quoteAppFeeBps' in currentRecord &&
+    typeof currentRecord.quoteAppFeeBps === 'number'
+      ? currentRecord.quoteAppFeeBps
+      : 0
   const refundAddress = defaultDepositRefundAddress(asset?.chain ?? null, account?.networks ?? [])
   const sourceAssetId = asset ? depositSourceAssetId(asset.token, asset.chain) : null
   const nearReady =
@@ -318,8 +328,13 @@ export function ShieldReceiveAddress({
       setOpen(true)
       pendingRequest.current = null
     } catch (cause) {
-      if (mounted.current && scopeRef.current === requestScope)
-        setError(externalShieldDepositFailureMessage(cause))
+      if (mounted.current && scopeRef.current === requestScope) {
+        const quoteMessage = getSwapQuoteFailureMessage(cause)
+        setError(
+          (quoteMessage ? (getSwapQuoteNotice(quoteMessage) ?? quoteMessage) : null) ??
+            externalShieldDepositFailureMessage(cause)
+        )
+      }
     } finally {
       busyRef.current = false
       if (mounted.current && scopeRef.current === requestScope) setBusy(false)
@@ -361,51 +376,50 @@ export function ShieldReceiveAddress({
     }
   }
 
+  const nearRefund = currentRecord?.source.chainId.startsWith('near:') === true
   const refundAccount = currentRecord
     ? accountCatalog?.accounts.find(candidate =>
         candidate.networks.some(
           item =>
-            item.chain.id === currentRecord.source.chainId &&
+            (item.chain.id === currentRecord.source.chainId ||
+              (nearRefund && item.chain.family === 'evm')) &&
             (item.privateExecutionAddress?.toLowerCase() ===
               currentRecord.refundAddress.toLowerCase() ||
               item.addresses.some(
                 address =>
                   address.value === currentRecord.refundAddress ||
-                  (item.chain.family === 'evm' &&
+                  ((item.chain.family === 'evm' || nearRefund) &&
                     address.value.toLowerCase() === currentRecord.refundAddress.toLowerCase())
               ))
         )
       )
     : undefined
-  const refundNetwork = refundAccount?.networks.find(
-    item => item.chain.id === currentRecord?.source.chainId
+  const refundNetwork = refundAccount?.networks.find(item =>
+    nearRefund
+      ? item.chain.family === 'evm' &&
+        item.addresses.some(
+          address => address.value.toLowerCase() === currentRecord?.refundAddress.toLowerCase()
+        )
+      : item.chain.id === currentRecord?.source.chainId
   )
   const refundIsPrivate =
     Boolean(currentRecord) &&
     refundNetwork?.privateExecutionAddress?.toLowerCase() ===
       currentRecord?.refundAddress.toLowerCase()
   const sourceChain = asset && asset.chain.id === currentRecord?.source.chainId ? asset.chain : null
-  const symbol = currentRecord?.sourceSymbol ?? 'ZEC'
+  const symbol = formatShieldSymbol(currentRecord?.sourceSymbol ?? 'ZEC')
   const displayNetwork =
     currentRecord?.source.chainName ??
     account?.networks.find(item => item.chain.family === 'zcash')?.chain.displayName ??
     'Zcash'
   const receiveWarning = `Only send ${symbol} on ${displayNetwork}. Using a different asset or network can result in loss of funds.`
-  const networkMinimum =
-    currentRecord?.amountMode === 'minimum'
-      ? formatShieldReceiveNetworkMinimum(
-          currentRecord,
-          asset
-            ? Number(findCatalogPrice(prices, asset.token, network, 'confidential')?.priceUsd)
-            : undefined
-        )
-      : null
+  const catalogPriceUsd = asset
+    ? findCatalogPrice(prices, asset.token, network, 'confidential')?.priceUsd
+    : undefined
   const paymentRequirement =
     currentRecord && canPay && !payment?.hasDeposit
       ? currentRecord.amountMode === 'minimum'
-        ? networkMinimum
-          ? `Minimum deposit $1 (at least ${networkMinimum} ${symbol} on this network)`
-          : 'Minimum deposit $1'
+        ? formatShieldReceiveMinimumDeposit(currentRecord, catalogPriceUsd, symbol)
         : `Send exactly ${formatDepositAmount(currentRecord.amountRaw, currentRecord.sourceDecimals)} ${symbol}`
       : null
   const inlineWarning = (
@@ -446,7 +460,7 @@ export function ShieldReceiveAddress({
               {currentRecord ? (
                 <TokenIcon
                   assetId={currentRecord.source.assetId}
-                  symbol={formatSymbol(symbol)}
+                  symbol={formatShieldSymbol(symbol)}
                   icon={asset ? resolveSwapTokenIconUrl(asset.token) : undefined}
                   blockchain={sourceChain ? chainIcon(sourceChain) : undefined}
                   size={40}
@@ -792,6 +806,7 @@ export function ShieldReceiveAddress({
             {error ? (
               <TransactionNotice
                 message={error}
+                tone={error === getSwapQuoteNotice(SWAP_QUOTE_DISPLAY_ERROR) ? 'muted' : 'warning'}
                 onRetry={() => void createAddress()}
                 retrying={busy}
               />
@@ -816,7 +831,13 @@ export function ShieldReceiveAddress({
       >
         {busy ? 'Generating...' : 'Generate QR Code'}
       </button>
-      {error && <TransactionNotice message={error} className="mt-2" />}
+      {error && (
+        <TransactionNotice
+          message={error}
+          className="mt-2"
+          tone={error === getSwapQuoteNotice(SWAP_QUOTE_DISPLAY_ERROR) ? 'muted' : 'error'}
+        />
+      )}
       <Dialog open={open} onOpenChange={setOpen}>
         <DialogContent
           position="bottom"

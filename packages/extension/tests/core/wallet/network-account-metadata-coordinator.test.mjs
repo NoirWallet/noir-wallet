@@ -186,6 +186,65 @@ test.describe('Network Account metadata coordinator', () => {
     ])
   })
 
+  test('keeps a verified named NEAR account when a later lookup fails', async () => {
+    const repository = repositories()
+    const coordinator = new NetworkAccountMetadataCoordinator({
+      storageRepository: repository.storage,
+      credentialRepository: {},
+      commitPointer: async (storage, _credentials, pointer, expected) =>
+        storage.commit(pointer, expected),
+      now: () => 2
+    })
+    await coordinator.synchronize([input])
+    const failedLookup = {
+      ...input,
+      near: {
+        ...input.near,
+        address: input.near.implicitAddress,
+        implicitAddress: input.near.implicitAddress,
+        accountIds: [input.near.implicitAddress],
+        namedAccountDiscovery: 'unavailable'
+      }
+    }
+    await expect(coordinator.synchronize([failedLookup])).resolves.toMatchObject({
+      status: 'already-synchronized',
+      addedChainAccounts: 0
+    })
+    const nearAccount = repository
+      .readActive()
+      .chainAccounts.find(account => account.scope.chainId === 'near:testnet')
+    expect(nearAccount.identity.value).toBe('alice.testnet')
+  })
+
+  test('creates the implicit NEAR account when the first named-account lookup fails', async () => {
+    const repository = repositories()
+    const coordinator = new NetworkAccountMetadataCoordinator({
+      storageRepository: repository.storage,
+      credentialRepository: {},
+      commitPointer: async (storage, _credentials, pointer, expected) =>
+        storage.commit(pointer, expected),
+      now: () => 2
+    })
+    const failedLookup = {
+      ...input,
+      near: {
+        ...input.near,
+        address: input.near.implicitAddress,
+        implicitAddress: input.near.implicitAddress,
+        accountIds: [input.near.implicitAddress],
+        namedAccountDiscovery: 'unavailable'
+      }
+    }
+    await expect(coordinator.synchronize([failedLookup])).resolves.toMatchObject({
+      status: 'synchronized',
+      addedChainAccounts: 4
+    })
+    const nearAccount = repository
+      .readActive()
+      .chainAccounts.find(account => account.scope.chainId === 'near:testnet')
+    expect(nearAccount.identity.value).toBe(input.near.implicitAddress)
+  })
+
   test('rejects derivation metadata crossing the Account index', async () => {
     const repository = repositories()
     const coordinator = new NetworkAccountMetadataCoordinator({
@@ -202,5 +261,65 @@ test.describe('Network Account metadata coordinator', () => {
         { ...input, solana: { ...input.solana, derivationPath: "m/44'/501'/1'/0'" } }
       ])
     ).rejects.toThrow('solana derivation index mismatch')
+  })
+
+  test('keeps a pinned NEAR identity instead of the highest-balance named account', async () => {
+    const repository = repositories()
+    const changes = []
+    let pin = null
+    const coordinator = new NetworkAccountMetadataCoordinator({
+      storageRepository: repository.storage,
+      credentialRepository: {},
+      commitPointer: async (storage, _credentials, pointer, expected) =>
+        storage.commit(pointer, expected),
+      now: () => 2,
+      readNearIdentityPin: async () => pin,
+      onNearIdentityChanged: async change => {
+        changes.push(change)
+      }
+    })
+    const implicit = {
+      ...input.near,
+      chainId: 'near:mainnet',
+      address: input.near.implicitAddress,
+      accountIds: [input.near.implicitAddress]
+    }
+    const discovered = address => ({
+      ...input,
+      near: {
+        ...implicit,
+        address,
+        accountIds: [address, input.near.implicitAddress],
+        namedAccountDiscovery: 'resolved'
+      }
+    })
+    await coordinator.synchronize([{ ...input, near: implicit }])
+    pin = { address: 'bob.near', implicitAddress: input.near.implicitAddress }
+    await coordinator.synchronize([discovered('alice.near')])
+    const nearAccount = repository
+      .readActive()
+      .chainAccounts.find(account => account.scope.chainId === 'near:mainnet')
+    expect(Object.keys(nearAccount.identity)).toEqual(['kind', 'value'])
+    expect(nearAccount.identity).toEqual({ kind: 'account-identifier', value: 'bob.near' })
+    expect(
+      repository
+        .readActive()
+        .addresses.filter(address => address.chainAccountId === nearAccount.id)
+        .map(address => ({ value: address.value, preferred: address.preferredForReceive }))
+    ).toEqual([
+      { value: 'bob.near', preferred: true },
+      { value: input.near.implicitAddress, preferred: false }
+    ])
+    expect(changes).toEqual([{ keyDomainId: 'wallet:test', accountId: 'account:test' }])
+
+    await expect(coordinator.synchronize([discovered('carol.near')])).resolves.toMatchObject({
+      status: 'already-synchronized'
+    })
+    expect(
+      repository
+        .readActive()
+        .chainAccounts.find(account => account.scope.chainId === 'near:mainnet').identity.value
+    ).toBe('bob.near')
+    expect(changes).toHaveLength(1)
   })
 })

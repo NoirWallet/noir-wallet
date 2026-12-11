@@ -1,7 +1,10 @@
 import { DEFAULT_REQUEST_TIMEOUT_MS } from '@/config/extension'
+import { nymRequestTimeoutMs } from '@/core/nym/routing-state'
 import { getNearNetworkConfigs } from '@/config/networks'
 import { FetchResponseTooLargeError, FetchTimeoutError } from '@/lib/fetch-utils'
 import { fetchJsonRpcResponse, type JsonRpcTransport } from '../json-rpc-failover-fetch'
+import { formatBaseUnitAmount } from '@/lib/number-format'
+import { parseNearAnyPublicKey } from '@/core/chains/near'
 import { parseChainId } from '@/core/chains/registry'
 
 import {
@@ -10,6 +13,8 @@ import {
   isNearAccessKeyMissingResult,
   isRecord,
   parseNearAccountSnapshot,
+  parseNearAccessKeyFeeConfig,
+  parseNearAccessKeyList,
   parseNearAccessKeySnapshot,
   parseNearFinalBlock,
   parseNearFungibleTokenBalance,
@@ -18,7 +23,6 @@ import {
   parseNearNativeTransferCostConfig,
   readNearAccountId,
   readNearHash,
-  readNearPublicKey,
   readSafeUnsignedInteger,
   readU128
 } from './near-rpc-codecs'
@@ -33,7 +37,9 @@ import {
 export {
   NEAR_RPC_ERROR_CODES,
   NearRpcError,
+  type NearAccessKeyFeeConfig,
   type NearAccessKeyPermission,
+  type NearAccessKeyListSnapshot,
   type NearAccessKeySnapshot,
   type NearAccountSnapshot,
   type NearFinalBlockSnapshot,
@@ -116,6 +122,48 @@ function containsRpcCause(value: unknown, expected: string, depth = 0): boolean 
   return Object.values(value).some(candidate => containsRpcCause(candidate, expected, depth + 1))
 }
 
+const NEAR_YOCTO_DECIMALS = 24
+const NEAR_BALANCE_FRACTION_DIGITS = 6
+
+export function formatNearBalanceShortage(balanceYocto: string, requiredYocto: string): string {
+  const available = formatBaseUnitAmount(
+    balanceYocto,
+    NEAR_YOCTO_DECIMALS,
+    NEAR_BALANCE_FRACTION_DIGITS
+  )
+  const required = formatBaseUnitAmount(
+    requiredYocto,
+    NEAR_YOCTO_DECIMALS,
+    NEAR_BALANCE_FRACTION_DIGITS
+  )
+  return `Not enough NEAR. Available ${available} NEAR. Required ${required} NEAR.`
+}
+
+function readNotEnoughBalance(
+  value: unknown,
+  depth = 0
+): Readonly<{ balance: string; cost: string }> | null {
+  if (depth > 6 || !isRecord(value)) return null
+  const direct = value.NotEnoughBalance
+  if (isRecord(direct)) {
+    const { balance, cost } = direct
+    if (
+      typeof balance === 'string' &&
+      typeof cost === 'string' &&
+      /^(?:0|[1-9][0-9]{0,38})$/.test(balance) &&
+      /^(?:0|[1-9][0-9]{0,38})$/.test(cost)
+    ) {
+      return Object.freeze({ balance, cost })
+    }
+    return null
+  }
+  for (const candidate of Object.values(value)) {
+    const found = readNotEnoughBalance(candidate, depth + 1)
+    if (found) return found
+  }
+  return null
+}
+
 function parseRpcError(value: unknown): NearRpcError {
   if (
     !isRecord(value) ||
@@ -142,6 +190,15 @@ function parseRpcError(value: unknown): NearRpcError {
   }
   if (containsRpcCause(value, 'UNKNOWN_TRANSACTION')) {
     return new NearRpcError('transaction-not-found', 'NEAR transaction was not found')
+  }
+  if (containsRpcCause(value, 'INVALID_TRANSACTION')) {
+    const shortage = readNotEnoughBalance(value)
+    return new NearRpcError(
+      'rpc-error',
+      shortage
+        ? formatNearBalanceShortage(shortage.balance, shortage.cost)
+        : 'NEAR transaction was rejected: INVALID_TRANSACTION'
+    )
   }
   return new NearRpcError(
     value.code === 429 || value.code === -32_005 ? 'rate-limited' : 'rpc-error',
@@ -197,11 +254,17 @@ export function createNearRpcClient(
     }
     requestId = requestId >= 2_147_483_647 ? 1 : requestId + 1
     const id = requestId
+    const payload = { jsonrpc: '2.0', id, method, params } as const
+    // A request the Nym router carries is waited for on the relay's bound, across failover too.
+    const waitMs = nymRequestTimeoutMs(
+      { url: rpcUrl, method: 'POST', bodyText: JSON.stringify(payload) },
+      timeoutMs
+    )
     try {
       const response = await (transport ?? fetchJsonRpcResponse)(
         rpcUrl,
-        { jsonrpc: '2.0', id, method, params },
-        { timeoutMs, maxBytes: maximumResponseBytes, signal: externalSignal },
+        payload,
+        { timeoutMs: waitMs, maxBytes: maximumResponseBytes, signal: externalSignal },
         fetchImplementation
       )
       if (!response.ok) throw mapHttpError(response.status)
@@ -272,6 +335,86 @@ export function createNearRpcClient(
     return parseNearFunctionCallResult(result, options?.maximumResultBytes).value
   }
 
+  const readAccount = async (
+    accountIdValue: string,
+    finality: 'final' | 'optimistic',
+    signal?: AbortSignal
+  ) => {
+    const accountId = readNearAccountId(accountIdValue, 'NEAR account ID')
+    try {
+      const result = await request(
+        'query',
+        Object.freeze({ request_type: 'view_account', finality, account_id: accountId }),
+        signal
+      )
+      return parseNearAccountSnapshot(result, accountId)
+    } catch (error) {
+      if (error instanceof NearRpcError && error.code === 'account-not-found') return null
+      throw error
+    }
+  }
+
+  const readFungibleTokenRegistration = async (
+    contractIdValue: string,
+    accountIdValue: string,
+    finality: 'final' | 'optimistic',
+    signal?: AbortSignal
+  ) => {
+    const contractId = readNearAccountId(contractIdValue, 'NEAR fungible token contract ID')
+    const accountId = readNearAccountId(accountIdValue, 'NEAR account ID')
+    const result = await queryFunction(
+      contractId,
+      'storage_balance_of',
+      { account_id: accountId },
+      finality,
+      signal
+    )
+    return parseNearFungibleTokenRegistration(result)
+  }
+
+  const listAccessKeys: NearReadRpc['listAccessKeys'] = async (accountIdValue, signal) => {
+    const accountId = readNearAccountId(accountIdValue, 'NEAR account ID')
+    return parseNearAccessKeyList(
+      await request(
+        'query',
+        Object.freeze({
+          request_type: 'view_access_key_list',
+          finality: 'final',
+          account_id: accountId
+        }),
+        signal
+      ),
+      accountId
+    )
+  }
+
+  const readListedAccessKey = async (
+    accountId: string,
+    publicKey: string,
+    publicKeyHash: string,
+    signal?: AbortSignal
+  ) => {
+    let listed: Awaited<ReturnType<typeof listAccessKeys>>
+    try {
+      listed = await listAccessKeys(accountId, signal)
+    } catch (error) {
+      if (error instanceof NearRpcError && error.code === 'account-not-found') return null
+      throw error
+    }
+    const match = listed.keys.find(key =>
+      listedMlDsaKeyMatches(key.publicKey, publicKey, publicKeyHash)
+    )
+    if (!match) return null
+    return Object.freeze({
+      accountId,
+      publicKey,
+      nonce: match.nonce,
+      permission: match.permission,
+      blockHash: listed.blockHash,
+      blockHeight: listed.blockHeight
+    })
+  }
+
   return Object.freeze({
     viewFunction,
     assertExpectedChain: async (signal?: AbortSignal) => {
@@ -303,23 +446,24 @@ export function createNearRpcClient(
         throw new NearRpcError('chain-mismatch', 'NEAR RPC endpoint returned the wrong chain')
       }
     },
-    getAccount: async (accountIdValue: string, signal?: AbortSignal) => {
-      const accountId = readNearAccountId(accountIdValue, 'NEAR account ID')
-      try {
-        const result = await request(
-          'query',
-          Object.freeze({ request_type: 'view_account', finality: 'final', account_id: accountId }),
-          signal
-        )
-        return parseNearAccountSnapshot(result, accountId)
-      } catch (error) {
-        if (error instanceof NearRpcError && error.code === 'account-not-found') return null
-        throw error
-      }
-    },
+    getAccount: (accountId: string, signal?: AbortSignal) =>
+      readAccount(accountId, 'final', signal),
+    getTransferRecipientAccount: (accountId: string, signal?: AbortSignal) =>
+      readAccount(accountId, 'optimistic', signal),
+    listAccessKeys,
     getAccessKey: async (accountIdValue: string, publicKeyValue: string, signal?: AbortSignal) => {
       const accountId = readNearAccountId(accountIdValue, 'NEAR account ID')
-      const publicKey = readNearPublicKey(publicKeyValue, 'NEAR public key')
+      let publicKey: ReturnType<typeof parseNearAnyPublicKey>
+      try {
+        publicKey = parseNearAnyPublicKey(publicKeyValue)
+      } catch {
+        throw new NearRpcError('invalid-response', 'Invalid NEAR public key')
+      }
+      // The chain stores an ML-DSA key as ml-dsa-65-hash. view_access_key rejects that
+      // prefix and does not find the full ml-dsa-65 key, so the key list is the lookup.
+      if (publicKey.scheme === 'ml-dsa-65') {
+        return readListedAccessKey(accountId, publicKey.publicKey, publicKey.publicKeyHash, signal)
+      }
       try {
         const result = await request(
           'query',
@@ -327,12 +471,12 @@ export function createNearRpcClient(
             request_type: 'view_access_key',
             finality: 'final',
             account_id: accountId,
-            public_key: publicKey
+            public_key: publicKey.publicKey
           }),
           signal
         )
-        if (isNearAccessKeyMissingResult(result, publicKey)) return null
-        return parseNearAccessKeySnapshot(result, accountId, publicKey)
+        if (isNearAccessKeyMissingResult(result, publicKey.publicKey)) return null
+        return parseNearAccessKeySnapshot(result, accountId, publicKey.publicKey)
       } catch (error) {
         if (error instanceof NearRpcError && error.code === 'access-key-not-found') return null
         throw error
@@ -349,6 +493,11 @@ export function createNearRpcClient(
     },
     getNativeTransferCostConfig: async (signal?: AbortSignal) =>
       parseNearNativeTransferCostConfig(
+        await request('EXPERIMENTAL_protocol_config', Object.freeze({ finality: 'final' }), signal),
+        expectedNetwork.network
+      ),
+    getAccessKeyFeeConfig: async (signal?: AbortSignal) =>
+      parseNearAccessKeyFeeConfig(
         await request('EXPERIMENTAL_protocol_config', Object.freeze({ finality: 'final' }), signal),
         expectedNetwork.network
       ),
@@ -434,22 +583,13 @@ export function createNearRpcClient(
       )
       return parseNearFungibleTokenBalance(result, contractId, accountId)
     },
-    isFungibleTokenAccountRegistered: async (
-      contractIdValue: string,
-      accountIdValue: string,
+    isFungibleTokenAccountRegistered: (
+      contractId: string,
+      accountId: string,
       signal?: AbortSignal
-    ) => {
-      const contractId = readNearAccountId(contractIdValue, 'NEAR fungible token contract ID')
-      const accountId = readNearAccountId(accountIdValue, 'NEAR account ID')
-      const result = await queryFunction(
-        contractId,
-        'storage_balance_of',
-        { account_id: accountId },
-        'final',
-        signal
-      )
-      return parseNearFungibleTokenRegistration(result)
-    },
+    ) => readFungibleTokenRegistration(contractId, accountId, 'final', signal),
+    isTransferRecipientRegistered: (contractId: string, accountId: string, signal?: AbortSignal) =>
+      readFungibleTokenRegistration(contractId, accountId, 'optimistic', signal),
     broadcastSignedTransaction: async (transactionBase64: string, signal?: AbortSignal) =>
       readNearHash(
         await request(
@@ -476,4 +616,17 @@ export function createNearRpcClient(
       return Object.freeze(result)
     }
   })
+}
+
+function listedMlDsaKeyMatches(listed: string, publicKey: string, publicKeyHash: string): boolean {
+  if (listed === publicKey || listed === publicKeyHash) return true
+  try {
+    const parsed = parseNearAnyPublicKey(listed)
+    return (
+      parsed.scheme === 'ml-dsa-65' &&
+      (parsed.publicKey === publicKey || parsed.publicKeyHash === publicKeyHash)
+    )
+  } catch {
+    return false
+  }
 }

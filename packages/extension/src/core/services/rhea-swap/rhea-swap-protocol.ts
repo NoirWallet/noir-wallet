@@ -2,7 +2,8 @@ import { isNoirPublicConfidentialTransferReferral } from '@/config/intents'
 import {
   parseOneClickDepositMemo,
   parseOneClickViewer,
-  type OneClickOrder
+  type OneClickOrder,
+  type OneClickViewer
 } from '@/core/services/near-intents/one-click-order'
 
 export type ChainRef = `${number}` | 'solana' | 'aptos' | 'near' | 'tron' | 'btc' | 'zcash' | 'sui'
@@ -77,6 +78,78 @@ export function isOneClickConfidentialRoute(
   if (confidentiality !== 'basic') return false
   if (isNoirPublicConfidentialTransferReferral(referral)) return true
   return isRecord(bridge) && bridge.provider === ONE_CLICK_CONFIDENTIAL_BRIDGE
+}
+
+const NEAR_IMPLICIT_ACCOUNT = /^[0-9a-f]{64}$/
+const PUBLIC_EVM_ADDRESS = /^0x[0-9a-fA-F]{40}$/
+
+export const INCOGNITO_VIEWER_UNAUTHORIZED = 'The Incognito address cannot authorize this transfer.'
+export const NEAR_ML_DSA_VIEWER_UNAVAILABLE =
+  'This NEAR account uses ML-DSA-65 and has no EVM address. Set an Ed25519 key as primary to use this feature.'
+
+export interface ConfidentialOneClickViewerChoice {
+  readonly blocked: boolean
+  readonly nearAccountId: string | null
+  readonly evmViewer?: OneClickViewer | null
+}
+
+function blockedNearChoice(
+  viewer: OneClickViewer | null,
+  choice?: ConfidentialOneClickViewerChoice | null
+): { readonly viewer: OneClickViewer; readonly choice: ConfidentialOneClickViewerChoice } | null {
+  if (!viewer || !choice?.blocked || viewer.chainFamily !== 'near') return null
+  return { viewer, choice }
+}
+
+function isPrivacyExecutionViewer(
+  viewer: OneClickViewer,
+  choice: ConfidentialOneClickViewerChoice
+): boolean {
+  return (
+    NEAR_IMPLICIT_ACCOUNT.test(viewer.walletAddress) &&
+    viewer.walletAddress !== choice.nearAccountId
+  )
+}
+
+function publicEvmViewer(choice: ConfidentialOneClickViewerChoice): OneClickViewer | null {
+  const evm = choice.evmViewer
+  if (
+    evm?.chainFamily !== 'evm' ||
+    evm.signingMode === 'private' ||
+    !PUBLIC_EVM_ADDRESS.test(evm.walletAddress)
+  ) {
+    return null
+  }
+  return Object.freeze({
+    chainFamily: 'evm',
+    walletAddress: evm.walletAddress.toLowerCase(),
+    signingMode: 'public'
+  })
+}
+
+/**
+ * A blocked public NEAR viewer, named or implicit, moves to the public EVM account.
+ * A privacy execution account is not a substitute.
+ */
+export function chooseConfidentialOneClickViewer(
+  viewer: OneClickViewer | null,
+  choice?: ConfidentialOneClickViewerChoice | null
+): OneClickViewer | null {
+  const blocked = blockedNearChoice(viewer, choice)
+  if (!blocked) return viewer
+  if (isPrivacyExecutionViewer(blocked.viewer, blocked.choice)) return null
+  return publicEvmViewer(blocked.choice)
+}
+
+export function confidentialOneClickViewerError(
+  viewer: OneClickViewer | null,
+  choice?: ConfidentialOneClickViewerChoice | null
+): string | null {
+  const blocked = blockedNearChoice(viewer, choice)
+  if (!blocked) return null
+  if (isPrivacyExecutionViewer(blocked.viewer, blocked.choice)) return INCOGNITO_VIEWER_UNAUTHORIZED
+  if (!publicEvmViewer(blocked.choice)) return NEAR_ML_DSA_VIEWER_UNAVAILABLE
+  return null
 }
 
 export function readRheaSwapReportRecordId(value: unknown): string | undefined {
@@ -658,7 +731,8 @@ function readNonEvmExecution(value: unknown, chain: ChainRef): SwapExecution {
 export function normalizeBuild(
   value: unknown,
   executionId: string,
-  request: SwapBuildRequestRaw
+  request: SwapBuildRequestRaw,
+  viewerChoice?: ConfidentialOneClickViewerChoice | null
 ): SwapBuild {
   const raw = record(value, 'build response')
   assertSingleStepSwap(raw)
@@ -704,6 +778,10 @@ export function normalizeBuild(
     request.referral,
     request.bridge
   )
+  const depositViewer =
+    !ownerStatus || depositData?.viewer === undefined
+      ? undefined
+      : chooseConfidentialOneClickViewer(parseOneClickViewer(depositData.viewer), viewerChoice)
   const deposit = depositAddress
     ? {
         depositAddress,
@@ -711,9 +789,7 @@ export function normalizeBuild(
         ...(!ownerStatus || depositData?.depositMemo == null
           ? {}
           : { depositMemo: parseOneClickDepositMemo(depositData.depositMemo) }),
-        ...(!ownerStatus || depositData?.viewer === undefined
-          ? {}
-          : { viewer: parseOneClickViewer(depositData.viewer) }),
+        ...(depositViewer ? { viewer: depositViewer } : {}),
         ...(typeof timeEstimate === 'string' || typeof timeEstimate === 'number'
           ? { timeEstimate }
           : {})

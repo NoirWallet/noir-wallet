@@ -38,8 +38,14 @@ import {
 } from '@/popup/services/shield-swap-zec-sources'
 import type { ShieldFundingAsset } from './shield-transfer'
 import { resolveAccountAvailableRaw } from '@/popup/services/transfer-availability'
+import { readNearSwapBalanceRaw } from '@/popup/services/near-quote-asset-execution'
+import {
+  nearDirectCatalogToken,
+  nearDirectQuoteAsset
+} from '@/core/chains/near/near-incognito-move'
 import {
   filterCrossChainSendDestinations,
+  getCrossChainSendWalletAssetId,
   type CrossChainSendCapabilities
 } from '@/popup/services/cross-chain-send-assets'
 
@@ -179,6 +185,7 @@ export function confidentialDestinationFormToken(
   if (!descriptor || asset.managed.protocolAssetId !== token.assetId) return null
   return Object.freeze({
     ...token,
+    symbol: asset.asset.metadata.symbol,
     assetId: asset.asset.asset.id,
     rheaChainId: descriptor.apiChainId,
     tokenListChainId: descriptor.tokenListChainId,
@@ -329,6 +336,16 @@ export function resolveSwapStatusPollingProvider(input: {
   return input.depositAddress ? 'near-intents' : null
 }
 
+export function getNearBatchNetworkFee(
+  networkFeeYocto: string,
+  feeAsset: { readonly decimals: number; readonly symbol: string }
+): { readonly amount: string; readonly symbol: string } {
+  return Object.freeze({
+    amount: formatBaseUnitAmount(networkFeeYocto, feeAsset.decimals),
+    symbol: feeAsset.symbol
+  })
+}
+
 export function getPreparedSwapNetworkFee(
   prepared: PreparedQuoteDepositTransfer | null
 ): { readonly amount: string; readonly symbol: string } | null {
@@ -353,7 +370,11 @@ export function getPreparedSwapNetworkFee(
     })
   }
   if (prepared.family === 'solana' || prepared.family === 'near') {
-    const amountRaw = prepared.review.graph.root.intent?.feeLimit?.amountRaw
+    const intent = prepared.review.graph.root.intent
+    const amountRaw =
+      prepared.family === 'near'
+        ? (intent?.networkFee?.amountRaw ?? intent?.feeLimit?.amountRaw)
+        : intent?.feeLimit?.amountRaw
     if (amountRaw === undefined) return null
     return Object.freeze({
       amount: formatBaseUnitAmount(amountRaw, prepared.source.networkFeeAsset.metadata.decimals),
@@ -408,6 +429,19 @@ const portfolioTokenBalances = new WeakMap<
   }
 >()
 
+/** Separates rows that share a protocol asset id, such as native NEAR and wNEAR. */
+export function swapTokenBalanceKey(token: {
+  readonly assetId: string
+  readonly rheaChainId?: string
+  readonly rheaAddress?: string
+  readonly isNative?: boolean
+  readonly decimals?: number
+}): string {
+  const native = token.isNative === true
+  const address = native ? 'native' : (token.rheaAddress ?? '')
+  return `${token.rheaChainId ?? ''}:${address}:${token.assetId}:${token.decimals ?? ''}:${native}`
+}
+
 export function buildWalletSwapSourceBalances(input: {
   readonly tokens: readonly RheaSwapToken[]
   readonly portfolio: PortfolioReadModel | null
@@ -430,7 +464,7 @@ export function buildWalletSwapSourceBalances(input: {
   const cached = snapshot?.[input.evmExecutionMode]
   for (const token of input.tokens) {
     if (isZecToken(token)) {
-      balances.set(token.assetId, input.zcashAvailable)
+      balances.set(swapTokenBalanceKey(token), input.zcashAvailable)
       continue
     }
     if (!input.portfolio) continue
@@ -443,7 +477,7 @@ export function buildWalletSwapSourceBalances(input: {
           input.evmExecutionMode
         )
     cached?.set(token, formatted)
-    if (formatted !== undefined) balances.set(token.assetId, formatted)
+    if (formatted !== undefined) balances.set(swapTokenBalanceKey(token), formatted)
   }
   return balances
 }
@@ -452,6 +486,12 @@ export function resolveWalletSwapSourceAvailableRaw(
   source: WalletOwnedQuoteAsset,
   evmExecutionMode: 'main' | 'private'
 ): string | undefined {
+  if (source.family === 'near') {
+    return readNearSwapBalanceRaw(
+      source.asset.balance,
+      evmExecutionMode === 'private' ? 'incognito' : 'main'
+    )
+  }
   if (source.family !== 'evm') return source.asset.balance.availableRaw
   if (
     evmExecutionMode === 'private' &&
@@ -496,7 +536,7 @@ export function resolveSwapExecutionSourceMode(input: {
 }): 'main' | 'private' {
   if (input.isPrivateFunding) return 'main'
   return input.requestedMode === 'private' &&
-    input.sourceFamily === 'evm' &&
+    (input.sourceFamily === 'evm' || input.sourceFamily === 'near') &&
     input.privateSourceAvailable
     ? 'private'
     : 'main'
@@ -505,17 +545,78 @@ export function resolveSwapExecutionSourceMode(input: {
 export function filterConfidentialFundingSourceTokens(
   tokens: readonly RheaSwapToken[],
   portfolio: PortfolioReadModel | null,
-  receiveTargets: AdditionalReceiveTargetsView | null
+  receiveTargets: AdditionalReceiveTargetsView | null,
+  destinationChain: string | null = null
 ): readonly RheaSwapToken[] {
   if (!portfolio || !receiveTargets) return []
+  const family = destinationChain === 'near' ? 'near' : 'evm'
   return tokens.filter(token => {
     if (isZecToken(token)) return false
-    return resolveWalletOwnedQuoteAsset(token, portfolio, receiveTargets)?.family === 'evm'
+    return resolveWalletOwnedQuoteAsset(token, portfolio, receiveTargets)?.family === family
   })
 }
 
-export function isConfidentialSwapDestinationSupported(token: RheaSwapToken): boolean {
+const NEAR_IMPLICIT_ACCOUNT = /^[0-9a-f]{64}$/
+
+export function isConfidentialSwapDestinationSupported(
+  token: Pick<RheaSwapToken, 'rheaChainId'>
+): boolean {
   return token.rheaChainId === 'zcash' || /^[1-9]\d*$/.test(token.rheaChainId)
+}
+
+/**
+ * Public Send privately stays on one asset. NEAR uses rhea chain "near", which
+ * isConfidentialSwapDestinationSupported does not list.
+ */
+export function isSamePublicPrivateSendDestination(
+  source: Pick<
+    RheaSwapToken,
+    'assetId' | 'blockchain' | 'rheaChainId' | 'rheaAddress' | 'isNative'
+  >,
+  token: Pick<RheaSwapToken, 'assetId' | 'blockchain' | 'rheaChainId' | 'rheaAddress' | 'isNative'>
+): boolean {
+  if (token.assetId !== source.assetId || token.blockchain !== source.blockchain) return false
+  if (source.rheaChainId === 'near') {
+    return (
+      token.rheaChainId === 'near' &&
+      token.rheaAddress === source.rheaAddress &&
+      token.isNative === source.isNative
+    )
+  }
+  return isConfidentialSwapDestinationSupported(token)
+}
+
+/** Incognito Swap may receive on NEAR's PEA as well as Zcash and EVM. */
+export function isIncognitoSwapDestinationToken(
+  token: Pick<RheaSwapToken, 'rheaChainId'>
+): boolean {
+  return token.rheaChainId === 'near' || isConfidentialSwapDestinationSupported(token)
+}
+
+/** Chain shape for an Incognito destination. A ZEC source cannot target ZEC. */
+export function isIncognitoSwapDestinationChain(
+  token: RheaSwapToken,
+  source: RheaSwapToken | null
+): boolean {
+  if (isZecToken(token)) return !isZecToken(source)
+  return token.rheaChainId === 'near' || /^[1-9]\d*$/.test(token.rheaChainId)
+}
+
+/**
+ * Incognito source listing. A NEAR catalog token can be selected before it has
+ * a PEA balance; quote and submit still require that balance.
+ */
+export function isSelectableNearIncognitoSource(input: {
+  readonly blockchain: string
+  readonly privateExecutionAddress?: string
+  readonly mainAddress?: string
+}): boolean {
+  const pea = input.privateExecutionAddress
+  const main = input.mainAddress
+  return (
+    input.blockchain === 'near' &&
+    Boolean(pea && main && NEAR_IMPLICIT_ACCOUNT.test(pea) && pea !== main)
+  )
 }
 
 export function filterSwapDestinationTokens(
@@ -535,7 +636,17 @@ export function isPrivateSwapDestinationSupported(
   mode: 'main' | 'private' = 'private',
   zcashAddresses?: Readonly<{ shielded: string; transparent: string }>
 ): boolean {
-  if (!portfolio || !isConfidentialSwapDestinationSupported(token)) return false
+  if (!portfolio) return false
+  if (token.rheaChainId === 'near') {
+    const target = resolveWalletQuoteReceiveTarget(token, portfolio, receiveTargets)
+    if (target?.kind !== 'near') return false
+    if (mode === 'main') return target.address.length > 0
+    const privateAddress = privateExecutionAddresses.get(target.chain.id)
+    return Boolean(
+      privateAddress && /^[0-9a-f]{64}$/.test(privateAddress) && privateAddress !== target.address
+    )
+  }
+  if (!isConfidentialSwapDestinationSupported(token)) return false
   if (isZecToken(token)) return Boolean(zcashAddresses?.shielded && zcashAddresses.transparent)
   const target = resolveWalletQuoteReceiveTarget(token, portfolio, receiveTargets)
   if (target?.kind !== 'evm') return false
@@ -593,16 +704,23 @@ export function resolveLockedWalletSwapSourceToken(input: {
   readonly walletSourceTokens: readonly RheaSwapToken[]
 }): RheaSwapToken | null {
   if (!input.requestedToken) return null
-  const walletSourceIds = new Set(input.walletSourceTokens.map(token => token.assetId))
+  const sourceIdentity = (token: RheaSwapToken) =>
+    `${token.assetId}:${token.rheaAddress}:${token.isNative}`
+  const walletSourceIds = new Set(input.walletSourceTokens.map(sourceIdentity))
   return (
     input.sourceTokens.find(
       token =>
-        walletSourceIds.has(token.assetId) &&
+        walletSourceIds.has(sourceIdentity(token)) &&
         token.assetId === input.requestedToken?.assetId &&
         token.rheaChainId === input.requestedToken.rheaChainId &&
-        token.rheaAddress === input.requestedToken.rheaAddress
+        token.rheaAddress === input.requestedToken.rheaAddress &&
+        token.isNative === input.requestedToken.isNative
     ) ?? null
   )
+}
+
+function matchesCatalogDestinationAsset(token: RheaSwapToken, destinationAsset: string): boolean {
+  return getCrossChainSendWalletAssetId(token) === destinationAsset
 }
 
 export function resolveConfidentialFundingDestinationToken(input: {
@@ -614,8 +732,11 @@ export function resolveConfidentialFundingDestinationToken(input: {
 }): RheaSwapToken | null {
   const { portfolio } = input
   if (!portfolio) return null
-  return (
+  const owned =
     input.tokens.find(token => {
+      if (input.destinationChain === 'near') {
+        return matchesNearConfidentialFundingDestination(token, input, portfolio)
+      }
       if (String(token.rheaChainId) !== input.destinationChain) return false
       if (!isConfidentialSwapDestinationSupported(token)) return false
       const destination = resolveWalletOwnedQuoteAsset(token, portfolio, input.receiveTargets)
@@ -625,6 +746,41 @@ export function resolveConfidentialFundingDestinationToken(input: {
             destination.asset.asset.id === input.destinationAsset
         : token.isNative
     }) ?? null
+  if (owned || !input.destinationAsset) return owned
+  return (
+    input.tokens.find(token => {
+      if (input.destinationChain === 'near') {
+        return (
+          token.rheaChainId === 'near' &&
+          matchesCatalogDestinationAsset(token, input.destinationAsset!)
+        )
+      }
+      return (
+        String(token.rheaChainId) === input.destinationChain &&
+        isConfidentialSwapDestinationSupported(token) &&
+        matchesCatalogDestinationAsset(token, input.destinationAsset!)
+      )
+    }) ?? null
+  )
+}
+
+function matchesNearConfidentialFundingDestination(
+  token: RheaSwapToken,
+  input: {
+    readonly destinationAsset: string | null
+    readonly receiveTargets: AdditionalReceiveTargetsView | null
+  },
+  portfolio: PortfolioReadModel
+): boolean {
+  if (token.rheaChainId !== 'near') return false
+  const destination = resolveWalletOwnedQuoteAsset(token, portfolio, input.receiveTargets)
+  if (destination?.family !== 'near') return false
+  const quoteAsset = nearDirectQuoteAsset(destination.asset.asset)
+  if (!quoteAsset || nearDirectCatalogToken([token], quoteAsset) !== token) return false
+  if (!input.destinationAsset) return token.isNative
+  return (
+    destination.asset.asset.id === input.destinationAsset ||
+    token.assetId === input.destinationAsset
   )
 }
 

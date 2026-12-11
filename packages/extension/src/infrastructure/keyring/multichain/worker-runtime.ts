@@ -20,12 +20,14 @@ import {
   type ParsedSigningPreparePayload,
   type PendingSigningKind
 } from './signing-adapter'
+import type { NearPeaSigningBinding } from './signing-adapter-near'
 import {
   assertExactKeys,
   assertRawBitcoinAccountMatches,
   assertRawEd25519AccountMatches,
   assertRawEvmAccountMatches,
   globalPeaRequestJson,
+  nearPeaRequestJson,
   MAX_BIP32_INDEX,
   MAX_UINT64,
   parseRawBitcoinAccount,
@@ -34,6 +36,8 @@ import {
   parseRawEd25519Account,
   parseRawEvmAccount,
   parseRawGlobalPeaAccount,
+  parseRawNearPeaAccount,
+  parseRawNearMlDsaAccessKey,
   parseRawExportedPrivateKey,
   parseRawSessionInfo,
   RAW_BITCOIN_ADDRESS_TYPES,
@@ -49,11 +53,21 @@ import {
   type RawDerivedBitcoinAccount,
   type RawDerivedEd25519Account,
   type RawDerivedPeaAccount,
+  type RawNearMlDsaAccessKey,
   type RawPeaExecutionAccount,
   type RawPrivateKeyChainFamily,
   type RawWalletEngine
 } from './raw-wallet-engine'
 import { bindMultichainVaultPassword } from './password-binding'
+import {
+  createNearAttachedKeyMaterial as createAttachedKeyMaterial,
+  importNearAttachedMnemonicMaterial as importAttachedMnemonicMaterial
+} from '@/infrastructure/keyring/near-attached-keys/material'
+import {
+  openNearAttachedKeyVault,
+  type NearAttachedKeyScheme
+} from '@/infrastructure/keyring/near-attached-keys/slot'
+import type { NearAttachedKeySigningMaterial } from './signing-adapter-near'
 
 const DEFAULT_MAX_PENDING_SIGNING = 64
 const DEFAULT_SIGNING_TTL_MS = 5 * 60_000
@@ -96,7 +110,9 @@ interface PendingSigning {
     | RawDerivedEd25519Account
     | RawDerivedPeaAccount
     | RawPeaExecutionAccount
+    | RawNearMlDsaAccessKey
   readonly expiresAt: number
+  readonly releaseSession: boolean
 }
 
 function readPositiveInteger(value: number | undefined, fallback: number, maximum: number): number {
@@ -225,6 +241,10 @@ function parseAccountDerivation(value: unknown):
       readonly addressIndex: number
     }
   | {
+      readonly family: 'near-pea'
+      readonly accountIndex: number
+    }
+  | {
       readonly family: 'evm'
       readonly chainId: string
       readonly addressIndex: number
@@ -257,11 +277,16 @@ function parseAccountDerivation(value: unknown):
       readonly family: 'near'
       readonly chainId: string
       readonly accountIndex: number
+    }
+  | {
+      readonly family: 'near-ml-dsa-65'
+      readonly chainId: string
+      readonly accountIndex: number
     } {
   const record = readRecord(value, 'account.derive-public payload')
   const family = readLiteral(
     record.family,
-    ['evm', 'pea', 'bitcoin', 'solana', 'near'],
+    ['evm', 'pea', 'near-pea', 'bitcoin', 'solana', 'near', 'near-ml-dsa-65'],
     'account family'
   )
   if (family === 'evm') {
@@ -303,11 +328,30 @@ function parseAccountDerivation(value: unknown):
       accountIndex: readSafeInteger(record.accountIndex, 'accountIndex', MAX_BIP32_INDEX)
     })
   }
+  if (family === 'near-ml-dsa-65') {
+    assertExactKeys(record, ['family', 'chainId', 'accountIndex'], [], 'derive payload')
+    const chainId = readString(record.chainId, 'chainId', 64)
+    if (chainId !== 'near:mainnet' && chainId !== 'near:testnet') {
+      throw new KeyringError('UNSUPPORTED_CHAIN')
+    }
+    return Object.freeze({
+      family,
+      chainId,
+      accountIndex: readSafeInteger(record.accountIndex, 'accountIndex', MAX_BIP32_INDEX)
+    })
+  }
   if (family === 'pea') {
     assertExactKeys(record, ['family', 'addressIndex'], [], 'derive payload')
     return Object.freeze({
       family,
       addressIndex: readSafeInteger(record.addressIndex, 'addressIndex', MAX_BIP32_INDEX)
+    })
+  }
+  if (family === 'near-pea') {
+    assertExactKeys(record, ['family', 'accountIndex'], [], 'derive payload')
+    return Object.freeze({
+      family,
+      accountIndex: readSafeInteger(record.accountIndex, 'accountIndex', MAX_BIP32_INDEX)
     })
   }
   const batch = !Object.prototype.hasOwnProperty.call(record, 'addressIndex')
@@ -440,6 +484,24 @@ export class MultichainWorkerRuntime {
     }
   }
 
+  createNearAttachedKeyMaterial(input: {
+    readonly password: string
+    readonly scheme: NearAttachedKeyScheme
+    readonly chainId: 'near:mainnet' | 'near:testnet'
+  }) {
+    if (this.disposed) throw new KeyringError('WORKER_UNAVAILABLE')
+    return createAttachedKeyMaterial(this.engine, input)
+  }
+
+  importNearAttachedMnemonicMaterial(input: {
+    readonly password: string
+    readonly mnemonic: string
+    readonly chainId: 'near:mainnet' | 'near:testnet'
+  }) {
+    if (this.disposed) throw new KeyringError('WORKER_UNAVAILABLE')
+    return importAttachedMnemonicMaterial(this.engine, input)
+  }
+
   dispose(): void {
     if (this.disposed) return
     this.disposed = true
@@ -478,6 +540,8 @@ export class MultichainWorkerRuntime {
         return this.getCredentialState(command)
       case 'account.derive-public':
         return this.derivePublicAccount(command)
+      case 'near.attached-key.create':
+        return this.createAttachedNearKey(command)
       case 'signing.prepare':
         return this.prepareSigning(command)
       case 'signing.confirm':
@@ -538,7 +602,7 @@ export class MultichainWorkerRuntime {
       assertExactKeys(
         value,
         ['privateKey', 'password', 'chainFamily'],
-        ['bitcoinNetwork'],
+        ['bitcoinNetwork', 'chainId', 'returnPublicKey'],
         'credential.import-private-key payload'
       )
       const chainFamily = readLiteral(
@@ -556,15 +620,27 @@ export class MultichainWorkerRuntime {
       ) {
         throw new KeyringError('INVALID_CREDENTIAL')
       }
+      const returnPublicKey = value.returnPublicKey === true
+      const chainId =
+        value.chainId === undefined
+          ? undefined
+          : readLiteral(value.chainId, ['near:mainnet', 'near:testnet'], 'chainId')
+      if (
+        returnPublicKey !== (chainId !== undefined) ||
+        (returnPublicKey && chainFamily !== 'near')
+      ) {
+        throw new KeyringError('INVALID_CREDENTIAL')
+      }
       return Object.freeze({
         privateKey: parseSecret(value.privateKey),
         password: parseSecret(value.password),
         chainFamily,
-        ...(bitcoinNetwork === undefined ? {} : { bitcoinNetwork })
+        ...(bitcoinNetwork === undefined ? {} : { bitcoinNetwork }),
+        ...(chainId === undefined ? {} : { chainId })
       })
     }, 'INVALID_CREDENTIAL')
     const vaultPassword = await bindMultichainVaultPassword(payload.password)
-    return callRaw(
+    const vault = callRaw(
       command,
       () =>
         this.engine.importPrivateKey(
@@ -579,6 +655,189 @@ export class MultichainWorkerRuntime {
         ),
       parseRawEncryptedVault
     )
+    if (payload.chainId === undefined) return vault
+    return this.publicKeyForImportedVault(
+      command,
+      vault,
+      vaultPassword,
+      payload.chainId,
+      payload.privateKey
+    )
+  }
+
+  private async createAttachedNearKey(command: KeyringCommand) {
+    if (command.binding.kind !== 'unbound') throw new KeyringError('INVALID_COMMAND')
+    const input = parseInput(() => {
+      const payload = readRecord(command.payload, 'near.attached-key.create payload')
+      assertExactKeys(
+        payload,
+        ['password', 'chainId'],
+        ['scheme', 'mnemonic'],
+        'near.attached-key.create payload'
+      )
+      const chainId = readLiteral(payload.chainId, ['near:mainnet', 'near:testnet'], 'chainId')
+      const password = parseSecret(payload.password)
+      if (payload.mnemonic !== undefined) {
+        return {
+          password,
+          chainId,
+          mnemonic: parseMnemonic(payload.mnemonic)
+        }
+      }
+      return {
+        password,
+        chainId,
+        scheme: readLiteral(payload.scheme, ['ed25519', 'ml-dsa-65'], 'scheme')
+      }
+    }, 'INVALID_CREDENTIAL')
+    try {
+      if (input.mnemonic !== undefined) {
+        const keys = await this.importNearAttachedMnemonicMaterial({
+          password: input.password,
+          chainId: input.chainId,
+          mnemonic: input.mnemonic
+        })
+        return Object.freeze({ keys })
+      }
+      const created = await this.createNearAttachedKeyMaterial(input)
+      return Object.freeze({
+        words: created.words,
+        publicKey: created.publicKey,
+        vault: created.vault
+      })
+    } catch (error) {
+      if (error instanceof KeyringError) throw error
+      throw new KeyringError('INTERNAL_ERROR')
+    }
+  }
+
+  private publicKeyForImportedVault(
+    command: KeyringCommand,
+    vault: ReturnType<typeof parseRawEncryptedVault>,
+    vaultPassword: string,
+    chainId: 'near:mainnet' | 'near:testnet',
+    privateKey: string
+  ) {
+    const rawSession = callRaw(
+      command,
+      () => this.engine.unlock(vault, vaultPassword),
+      parseRawSessionInfo
+    )
+    try {
+      if (rawSession.kind !== 'private_key' || rawSession.chainFamily !== 'near') {
+        throw new KeyringError('INVALID_CREDENTIAL')
+      }
+      if (privateKey.startsWith('ml-dsa-65:')) {
+        const accessKey = callRaw(
+          command,
+          () => this.engine.deriveNearMlDsa65Key(rawSession.sessionId, chainId, 0),
+          parseRawNearMlDsaAccessKey
+        )
+        return Object.freeze({
+          vault,
+          scheme: 'ml-dsa-65' as const,
+          publicKey: accessKey.publicKey,
+          publicKeyHash: accessKey.publicKeyHash
+        })
+      }
+      const account = callRaw(
+        command,
+        () => this.engine.deriveNearAccount(rawSession.sessionId, chainId, 0),
+        value => {
+          const derived = parseRawEd25519Account(value, 'near')
+          assertRawEd25519AccountMatches(derived, 'near', chainId, 0, true)
+          return derived
+        }
+      )
+      return Object.freeze({
+        vault,
+        scheme: 'ed25519' as const,
+        publicKey: account.publicKey
+      })
+    } finally {
+      this.releaseRawSession(rawSession.sessionId)
+    }
+  }
+
+  private exportUnlockedVault(
+    command: KeyringCommand,
+    vault: ReturnType<typeof parseRawEncryptedVault>,
+    vaultPassword: string,
+    request: unknown
+  ) {
+    const rawSession = callRaw(
+      command,
+      () => this.engine.unlock(vault, vaultPassword),
+      parseRawSessionInfo
+    )
+    try {
+      if (rawSession.kind !== 'private_key' || rawSession.chainFamily !== 'near') {
+        throw new KeyringError('INVALID_CREDENTIAL')
+      }
+      return callRaw(
+        command,
+        () => this.engine.exportPrivateKey(rawSession.sessionId, vault, vaultPassword, request),
+        parseRawExportedPrivateKey
+      )
+    } finally {
+      this.releaseRawSession(rawSession.sessionId)
+    }
+  }
+
+  private verifyNearMessage(payload: ReturnType<typeof readRecord>) {
+    const request = parseInput(() => {
+      assertExactKeys(
+        payload,
+        [
+          'kind',
+          'chainId',
+          'accountId',
+          'publicKey',
+          'message',
+          'recipient',
+          'nonce',
+          'callbackUrl',
+          'signature'
+        ],
+        [],
+        'signing.verify payload'
+      )
+      if (payload.callbackUrl !== null) throw new KeyringError('UNSUPPORTED_PAYLOAD')
+      const nonce = readArray(
+        payload.nonce,
+        'nonce',
+        byte => {
+          if (!Number.isInteger(byte) || (byte as number) < 0 || (byte as number) > 255) {
+            throw new Error('nonce')
+          }
+          return byte as number
+        },
+        32
+      )
+      if (nonce.length !== 32) throw new KeyringError('UNSUPPORTED_PAYLOAD')
+      return Object.freeze({
+        chainId: readLiteral(payload.chainId, ['near:mainnet', 'near:testnet'], 'chainId'),
+        accountId: readString(payload.accountId, 'accountId', 64),
+        publicKey: readString(payload.publicKey, 'publicKey', 4_096),
+        message: readString(payload.message, 'message', 256),
+        recipient: readString(payload.recipient, 'recipient', 128),
+        nonce,
+        callbackUrl: null,
+        signature: readString(payload.signature, 'signature', 8_192)
+      })
+    }, 'UNSUPPORTED_PAYLOAD')
+    let raw: unknown
+    try {
+      raw = this.engine.verifyNearMessage(request)
+    } catch (error) {
+      throw mapRawError(error, 'signing.verify')
+    }
+    const verified = parseInput(
+      () => readRecord(raw, 'NEAR message verification'),
+      'INVALID_RESPONSE'
+    )
+    if (typeof verified.signatureValid !== 'boolean') throw new KeyringError('INVALID_RESPONSE')
+    return Object.freeze({ signatureValid: verified.signatureValid })
   }
 
   private async exportPrivateKey(command: KeyringCommand) {
@@ -589,16 +848,23 @@ export class MultichainWorkerRuntime {
       assertExactKeys(
         value,
         ['vault', 'password', 'chainId', 'addressIndex'],
-        ['addressType', 'accountIndex', 'change'],
+        ['addressType', 'accountIndex', 'change', 'nearKeyType', 'nearAttached'],
         'credential.export-private-key payload'
       )
+      if (
+        value.nearAttached === true &&
+        !readString(value.chainId, 'chainId', 64).startsWith('near:')
+      ) {
+        throw new KeyringError('INVALID_COMMAND')
+      }
       const chainId = readString(value.chainId, 'chainId', 64)
       const addressIndex = readSafeInteger(value.addressIndex, 'addressIndex', MAX_BIP32_INDEX)
       if (chainId.startsWith('eip155:')) {
         if (
           value.addressType !== undefined ||
           value.accountIndex !== undefined ||
-          value.change !== undefined
+          value.change !== undefined ||
+          value.nearKeyType !== undefined
         ) {
           throw new KeyringError('INVALID_COMMAND')
         }
@@ -612,16 +878,26 @@ export class MultichainWorkerRuntime {
         if (value.addressType !== undefined || value.change !== undefined || addressIndex !== 0) {
           throw new KeyringError('INVALID_COMMAND')
         }
+        if (value.nearKeyType !== undefined && !chainId.startsWith('near:')) {
+          throw new KeyringError('INVALID_COMMAND')
+        }
+        const nearKeyType =
+          value.nearKeyType === undefined
+            ? undefined
+            : readLiteral(value.nearKeyType, ['ml-dsa-65'], 'nearKeyType')
         return Object.freeze({
           vault: parseRawEncryptedVault(value.vault),
           password: parseSecret(value.password),
+          nearAttached: value.nearAttached === true,
           request: Object.freeze({
             chainId,
-            accountIndex: readSafeInteger(value.accountIndex, 'accountIndex', MAX_BIP32_INDEX)
+            accountIndex: readSafeInteger(value.accountIndex, 'accountIndex', MAX_BIP32_INDEX),
+            ...(nearKeyType === undefined ? {} : { nearKeyType })
           })
         })
       }
       if (!chainId.startsWith('bip122:')) throw new KeyringError('UNSUPPORTED_CHAIN')
+      if (value.nearKeyType !== undefined) throw new KeyringError('INVALID_COMMAND')
       return Object.freeze({
         vault: parseRawEncryptedVault(value.vault),
         password: parseSecret(value.password),
@@ -635,6 +911,9 @@ export class MultichainWorkerRuntime {
       })
     }, 'INVALID_CREDENTIAL')
     const vaultPassword = await bindMultichainVaultPassword(payload.password)
+    if ('nearAttached' in payload && payload.nearAttached) {
+      return this.exportUnlockedVault(command, payload.vault, vaultPassword, payload.request)
+    }
     return callRaw(
       command,
       () =>
@@ -816,6 +1095,13 @@ export class MultichainWorkerRuntime {
     })
   }
 
+  private requireNearPeaParent(session: CredentialSession, accountIndex: number): void {
+    if (session.kind !== 'private_key') return
+    if (session.chainFamily !== 'near') throw new KeyringError('UNSUPPORTED_CHAIN')
+    // Imported NEAR keys have one parent. A nonzero wallet index must not be rewritten to 0.
+    if (accountIndex !== 0) throw new KeyringError('INVALID_COMMAND')
+  }
+
   private derivePublicAccount(command: KeyringCommand) {
     const binding = requireCredentialBinding(command)
     const session = this.requireSession(binding)
@@ -847,6 +1133,18 @@ export class MultichainWorkerRuntime {
         }
       )
       return publicAccount(derivation.chainId, account, 'identity')
+    }
+    if (derivation.family === 'near-ml-dsa-65') {
+      return callRaw(
+        command,
+        () =>
+          this.engine.deriveNearMlDsa65Key(
+            session.rawSessionId,
+            derivation.chainId,
+            derivation.accountIndex
+          ),
+        parseRawNearMlDsaAccessKey
+      )
     }
     if (derivation.family === 'solana' || derivation.family === 'near') {
       const account = callRaw(
@@ -886,6 +1184,18 @@ export class MultichainWorkerRuntime {
             globalPeaRequestJson(derivation.addressIndex)
           ),
         value => parseRawGlobalPeaAccount(value, derivation.addressIndex)
+      )
+    }
+    if (derivation.family === 'near-pea') {
+      this.requireNearPeaParent(session, derivation.accountIndex)
+      return callRaw(
+        command,
+        () =>
+          this.engine.derivePeaAccount(
+            session.rawSessionId,
+            nearPeaRequestJson(derivation.accountIndex)
+          ),
+        value => parseRawNearPeaAccount(value, derivation.accountIndex)
       )
     }
     if (derivation.batch) {
@@ -958,6 +1268,9 @@ export class MultichainWorkerRuntime {
 
   private async prepareSigning(command: KeyringCommand) {
     const binding = requireCredentialBinding(command)
+    if (commandHasAttachedKey(command.payload)) {
+      return this.prepareAttachedKeySigning(command, binding)
+    }
     const session = this.requireSession(binding)
     if (this.pending.size >= this.maxPendingSigning) throw new KeyringError('CAPACITY_EXCEEDED')
     let payload: ParsedSigningPreparePayload
@@ -970,6 +1283,48 @@ export class MultichainWorkerRuntime {
     if (this.pending.has(signingCommandId)) throw new KeyringError('SIGNING_COMMAND_CONFLICT')
     const expiresAt = this.now() + this.signingTtlMs
     if (!Number.isSafeInteger(expiresAt)) throw new KeyringError('INTERNAL_ERROR')
+
+    let nearPeaBinding: NearPeaSigningBinding | undefined
+    if (payload.kind === 'pea-near-transaction' || payload.kind === 'pea-near-message') {
+      this.requireNearPeaParent(session, payload.accountIndex)
+      const pea = callRaw(
+        command,
+        () =>
+          this.engine.derivePeaAccount(
+            session.rawSessionId,
+            nearPeaRequestJson(payload.accountIndex)
+          ),
+        value => parseRawNearPeaAccount(value, payload.accountIndex)
+      )
+      const main = callRaw(
+        command,
+        () =>
+          this.engine.deriveNearAccount(
+            session.rawSessionId,
+            payload.chainId,
+            payload.accountIndex
+          ),
+        value => {
+          const account = parseRawEd25519Account(value, 'near')
+          assertRawEd25519AccountMatches(
+            account,
+            'near',
+            payload.chainId,
+            payload.accountIndex,
+            session.kind === 'private_key'
+          )
+          return account
+        }
+      )
+      if (pea.address === main.address || pea.parent.accountIndex !== payload.accountIndex) {
+        throw new KeyringError('SIGNER_MISMATCH')
+      }
+      nearPeaBinding = Object.freeze({
+        expectedAddress: pea.address,
+        expectedPublicKey: pea.publicKey,
+        mainAddress: main.address
+      })
+    }
 
     let raw: unknown
     let bitcoinAccount: RawDerivedBitcoinAccount | undefined
@@ -1062,10 +1417,28 @@ export class MultichainWorkerRuntime {
           payload.accountIndex,
           payload.message
         )
+      } else if (payload.kind === 'pea-near-transaction') {
+        raw = this.engine.preparePeaNearTransaction(
+          session.rawSessionId,
+          nearPeaRequestJson(payload.accountIndex),
+          payload.transaction
+        )
+      } else if (payload.kind === 'pea-near-message') {
+        raw = this.engine.preparePeaNearMessage(
+          session.rawSessionId,
+          nearPeaRequestJson(payload.accountIndex),
+          payload.request
+        )
       } else if (payload.kind === 'near-transaction') {
-        raw = this.engine.prepareNearTransaction(session.rawSessionId, payload.transaction)
+        raw =
+          payload.scheme === 'ml-dsa-65'
+            ? this.engine.prepareNearMlDsa65Transaction(session.rawSessionId, payload.transaction)
+            : this.engine.prepareNearTransaction(session.rawSessionId, payload.transaction)
       } else if (payload.kind === 'near-nep413-message') {
-        raw = this.engine.prepareNearMessage(session.rawSessionId, payload.request)
+        raw =
+          payload.scheme === 'ml-dsa-65'
+            ? this.engine.prepareNearMlDsa65Message(session.rawSessionId, payload.request)
+            : this.engine.prepareNearMessage(session.rawSessionId, payload.request)
       } else {
         raw = this.engine.prepareBitcoinMessage(session.rawSessionId, {
           chainId: payload.chainId,
@@ -1088,7 +1461,8 @@ export class MultichainWorkerRuntime {
         signingCommandId,
         expiresAt,
         bitcoinAccount,
-        session.kind === 'private_key'
+        session.kind === 'private_key',
+        nearPeaBinding
       )
     } catch {
       this.rejectRawRequest(session.rawSessionId, raw)
@@ -1109,10 +1483,134 @@ export class MultichainWorkerRuntime {
         rawRequestId: adapted.rawRequestId,
         kind: adapted.kind,
         account: adapted.account,
-        expiresAt
+        expiresAt,
+        releaseSession: false
       })
     )
     return adapted.prepared
+  }
+
+  private async prepareAttachedKeySigning(
+    command: KeyringCommand,
+    binding: Extract<KeyringCommandBinding, { kind: 'credential' }>
+  ) {
+    if (this.pending.size >= this.maxPendingSigning) throw new KeyringError('CAPACITY_EXCEEDED')
+    let payload: ParsedSigningPreparePayload
+    try {
+      payload = parseSigningPreparePayload(command.payload)
+    } catch {
+      throw new KeyringError('UNSUPPORTED_PAYLOAD')
+    }
+    if (
+      (payload.kind !== 'near-transaction' && payload.kind !== 'near-nep413-message') ||
+      payload.attachedKey === undefined
+    ) {
+      throw new KeyringError('UNSUPPORTED_PAYLOAD')
+    }
+    if (payload.accountIndex !== 0) throw new KeyringError('INVALID_COMMAND')
+    const material = payload.attachedKey
+    if (material.keyDomainId !== binding.keyDomainId) {
+      throw new KeyringError('INVALID_CREDENTIAL')
+    }
+    const signingCommandId = readSigningCommandId(this.createSigningCommandId())
+    if (this.pending.has(signingCommandId)) throw new KeyringError('SIGNING_COMMAND_CONFLICT')
+    const expiresAt = this.now() + this.signingTtlMs
+    if (!Number.isSafeInteger(expiresAt)) throw new KeyringError('INTERNAL_ERROR')
+    let session: CredentialSession | null = null
+    try {
+      session = await this.openAttachedKeySession(command, binding, material)
+      let raw: unknown
+      try {
+        if (payload.kind === 'near-transaction') {
+          raw =
+            payload.scheme === 'ml-dsa-65'
+              ? this.engine.prepareNearMlDsa65Transaction(session.rawSessionId, payload.transaction)
+              : this.engine.prepareNearTransaction(session.rawSessionId, payload.transaction)
+        } else {
+          raw =
+            payload.scheme === 'ml-dsa-65'
+              ? this.engine.prepareNearMlDsa65Message(session.rawSessionId, payload.request)
+              : this.engine.prepareNearMessage(session.rawSessionId, payload.request)
+        }
+      } catch (error) {
+        throw mapRawError(error, command.operation)
+      }
+      let adapted: AdaptedPreparedSigning
+      try {
+        adapted = await adaptPreparedSigning(
+          raw,
+          payload,
+          signingCommandId,
+          expiresAt,
+          undefined,
+          true
+        )
+      } catch {
+        this.rejectRawRequest(session.rawSessionId, raw)
+        throw new KeyringError('INVALID_RESPONSE')
+      }
+      if (isKeyringCommandExpired(command, this.now())) {
+        this.engine.rejectSigningRequest(session.rawSessionId, adapted.rawRequestId)
+        throw new KeyringError('COMMAND_TIMEOUT')
+      }
+      this.pending.set(
+        signingCommandId,
+        Object.freeze({
+          commandId: signingCommandId,
+          keyDomainId: binding.keyDomainId,
+          credentialGenerationId: binding.credentialGenerationId,
+          globalUnlockEpoch: binding.globalUnlockEpoch,
+          rawSessionId: session.rawSessionId,
+          rawRequestId: adapted.rawRequestId,
+          kind: adapted.kind,
+          account: adapted.account,
+          expiresAt,
+          releaseSession: true
+        })
+      )
+      session = null
+      return adapted.prepared
+    } finally {
+      if (session) this.releaseRawSession(session.rawSessionId)
+    }
+  }
+
+  private async openAttachedKeySession(
+    command: KeyringCommand,
+    binding: Extract<KeyringCommandBinding, { kind: 'credential' }>,
+    material: NearAttachedKeySigningMaterial
+  ): Promise<CredentialSession> {
+    let vault: Awaited<ReturnType<typeof openNearAttachedKeyVault>>
+    try {
+      vault = await openNearAttachedKeyVault({
+        keyDomainId: material.keyDomainId,
+        accountId: material.accountId,
+        attachmentId: material.attachmentId,
+        credentialGenerationId: binding.credentialGenerationId,
+        authenticatedVault: material.authenticatedVault,
+        password: material.password
+      })
+    } catch {
+      throw new KeyringError('INVALID_CREDENTIAL')
+    }
+    const vaultPassword = await bindMultichainVaultPassword(material.password)
+    const rawSession = callRaw(
+      command,
+      () => this.engine.unlock(vault, vaultPassword),
+      parseRawSessionInfo
+    )
+    if (rawSession.kind !== 'private_key' || rawSession.chainFamily !== 'near') {
+      this.releaseRawSession(rawSession.sessionId)
+      throw new KeyringError('INVALID_CREDENTIAL')
+    }
+    return Object.freeze({
+      keyDomainId: binding.keyDomainId,
+      credentialGenerationId: binding.credentialGenerationId,
+      globalUnlockEpoch: binding.globalUnlockEpoch,
+      rawSessionId: rawSession.sessionId,
+      kind: rawSession.kind,
+      chainFamily: rawSession.chainFamily
+    })
   }
 
   private confirmSigning(command: KeyringCommand) {
@@ -1127,51 +1625,57 @@ export class MultichainWorkerRuntime {
       throw new KeyringError('SIGNING_COMMAND_NOT_FOUND')
     }
     this.pending.delete(signingCommandId)
-    if (this.now() >= pending.expiresAt) {
-      this.engine.rejectSigningRequest(pending.rawSessionId, pending.rawRequestId)
-      throw new KeyringError('SIGNING_COMMAND_EXPIRED')
-    }
-    let raw: unknown
     try {
-      switch (pending.kind) {
-        case 'evm-transaction':
-        case 'pea-evm-transaction':
-          raw = this.engine.confirmEvmTransaction(pending.rawSessionId, pending.rawRequestId)
-          break
-        case 'evm-personal-message':
-        case 'pea-evm-personal-message':
-          raw = this.engine.confirmEvmPersonalMessage(pending.rawSessionId, pending.rawRequestId)
-          break
-        case 'evm-typed-data':
-        case 'pea-evm-typed-data':
-          raw = this.engine.confirmEvmTypedData(pending.rawSessionId, pending.rawRequestId)
-          break
-        case 'bitcoin-psbt':
-          raw = this.engine.confirmBitcoinPsbt(pending.rawSessionId, pending.rawRequestId)
-          break
-        case 'bitcoin-bip322-message':
-          raw = this.engine.confirmBitcoinMessage(pending.rawSessionId, pending.rawRequestId)
-          break
-        case 'solana-transaction':
-          raw = this.engine.confirmSolanaTransaction(pending.rawSessionId, pending.rawRequestId)
-          break
-        case 'solana-message':
-          raw = this.engine.confirmSolanaMessage(pending.rawSessionId, pending.rawRequestId)
-          break
-        case 'near-transaction':
-          raw = this.engine.confirmNearTransaction(pending.rawSessionId, pending.rawRequestId)
-          break
-        case 'near-nep413-message':
-          raw = this.engine.confirmNearMessage(pending.rawSessionId, pending.rawRequestId)
-          break
+      if (this.now() >= pending.expiresAt) {
+        this.engine.rejectSigningRequest(pending.rawSessionId, pending.rawRequestId)
+        throw new KeyringError('SIGNING_COMMAND_EXPIRED')
       }
-    } catch (error) {
-      throw mapRawError(error, command.operation)
-    }
-    try {
-      return adaptSignedResult(pending.kind, raw, pending.account)
-    } catch {
-      throw new KeyringError('INVALID_RESPONSE')
+      let raw: unknown
+      try {
+        switch (pending.kind) {
+          case 'evm-transaction':
+          case 'pea-evm-transaction':
+            raw = this.engine.confirmEvmTransaction(pending.rawSessionId, pending.rawRequestId)
+            break
+          case 'evm-personal-message':
+          case 'pea-evm-personal-message':
+            raw = this.engine.confirmEvmPersonalMessage(pending.rawSessionId, pending.rawRequestId)
+            break
+          case 'evm-typed-data':
+          case 'pea-evm-typed-data':
+            raw = this.engine.confirmEvmTypedData(pending.rawSessionId, pending.rawRequestId)
+            break
+          case 'bitcoin-psbt':
+            raw = this.engine.confirmBitcoinPsbt(pending.rawSessionId, pending.rawRequestId)
+            break
+          case 'bitcoin-bip322-message':
+            raw = this.engine.confirmBitcoinMessage(pending.rawSessionId, pending.rawRequestId)
+            break
+          case 'solana-transaction':
+            raw = this.engine.confirmSolanaTransaction(pending.rawSessionId, pending.rawRequestId)
+            break
+          case 'solana-message':
+            raw = this.engine.confirmSolanaMessage(pending.rawSessionId, pending.rawRequestId)
+            break
+          case 'near-transaction':
+          case 'pea-near-transaction':
+            raw = this.engine.confirmNearTransaction(pending.rawSessionId, pending.rawRequestId)
+            break
+          case 'near-nep413-message':
+          case 'pea-near-message':
+            raw = this.engine.confirmNearMessage(pending.rawSessionId, pending.rawRequestId)
+            break
+        }
+      } catch (error) {
+        throw mapRawError(error, command.operation)
+      }
+      try {
+        return adaptSignedResult(pending.kind, raw, pending.account)
+      } catch {
+        throw new KeyringError('INVALID_RESPONSE')
+      }
+    } finally {
+      this.releaseAttachedSession(pending)
     }
   }
 
@@ -1186,24 +1690,26 @@ export class MultichainWorkerRuntime {
     if (!pending || !matchesBinding(pending, binding)) return Object.freeze({ cancelled: false })
     this.pending.delete(signingCommandId)
     const cancelled = this.engine.rejectSigningRequest(pending.rawSessionId, pending.rawRequestId)
+    this.releaseAttachedSession(pending)
     return Object.freeze({ cancelled })
   }
 
   private verifySigning(command: KeyringCommand) {
-    const payload = parseInput(() => {
-      const value = readRecord(command.payload, 'signing.verify payload')
+    const payload = readRecord(command.payload, 'signing.verify payload')
+    if (payload.kind === 'near-nep413-message') return this.verifyNearMessage(payload)
+    const bitcoin = parseInput(() => {
       assertExactKeys(
-        value,
+        payload,
         ['kind', 'chainId', 'address', 'message', 'signature'],
         [],
         'signing.verify payload'
       )
-      return value
+      return payload
     }, 'UNSUPPORTED_PAYLOAD')
-    if (payload.kind !== 'bitcoin-bip322-message') {
+    if (bitcoin.kind !== 'bitcoin-bip322-message') {
       throw new KeyringError('UNSUPPORTED_PAYLOAD')
     }
-    const chainId = readString(payload.chainId, 'chainId', 64)
+    const chainId = readString(bitcoin.chainId, 'chainId', 64)
     if (
       chainId !== 'bip122:000000000019d6689c085ae165831e93' &&
       chainId !== 'bip122:000000000933ea01ad0ee984209779ba'
@@ -1211,20 +1717,20 @@ export class MultichainWorkerRuntime {
       throw new KeyringError('UNSUPPORTED_CHAIN')
     }
     if (
-      !(payload.message instanceof Uint8Array) ||
-      payload.message.byteLength === 0 ||
-      payload.message.byteLength > 4 * 1024
+      !(bitcoin.message instanceof Uint8Array) ||
+      bitcoin.message.byteLength === 0 ||
+      bitcoin.message.byteLength > 4 * 1024
     ) {
       throw new KeyringError('UNSUPPORTED_PAYLOAD')
     }
-    const address = readString(payload.address, 'address', 128)
-    const signature = readString(payload.signature, 'signature', 16_384)
+    const address = readString(bitcoin.address, 'address', 128)
+    const signature = readString(bitcoin.signature, 'signature', 16_384)
     let verified: boolean
     try {
       verified = this.engine.verifyBitcoinMessage(
         chainId,
         address,
-        new Uint8Array(payload.message),
+        new Uint8Array(bitcoin.message),
         signature
       )
     } catch (error) {
@@ -1246,6 +1752,7 @@ export class MultichainWorkerRuntime {
       if (this.engine.rejectSigningRequest(pending.rawSessionId, pending.rawRequestId)) {
         cancelled += 1
       }
+      this.releaseAttachedSession(pending)
     }
     return Object.freeze({ cancelled })
   }
@@ -1283,6 +1790,7 @@ export class MultichainWorkerRuntime {
       if (now < pending.expiresAt) continue
       this.pending.delete(pending.commandId)
       this.engine.rejectSigningRequest(pending.rawSessionId, pending.rawRequestId)
+      this.releaseAttachedSession(pending)
     }
   }
 
@@ -1291,6 +1799,7 @@ export class MultichainWorkerRuntime {
       if (pending.keyDomainId !== session.keyDomainId) continue
       this.pending.delete(pending.commandId)
       this.engine.rejectSigningRequest(pending.rawSessionId, pending.rawRequestId)
+      this.releaseAttachedSession(pending)
     }
     this.engine.lock(session.rawSessionId)
     this.sessions.delete(session.keyDomainId)
@@ -1301,4 +1810,26 @@ export class MultichainWorkerRuntime {
     this.sessions.clear()
     this.engine.lockAll()
   }
+
+  private releaseAttachedSession(pending: PendingSigning): void {
+    if (!pending.releaseSession) return
+    this.releaseRawSession(pending.rawSessionId)
+  }
+
+  private releaseRawSession(rawSessionId: number): void {
+    try {
+      this.engine.lock(rawSessionId)
+    } catch {
+      // The temporary attached-key session may already have been released.
+    }
+  }
+}
+
+function commandHasAttachedKey(payload: unknown): boolean {
+  return (
+    typeof payload === 'object' &&
+    payload !== null &&
+    !Array.isArray(payload) &&
+    Object.prototype.hasOwnProperty.call(payload, 'attachedKey')
+  )
 }

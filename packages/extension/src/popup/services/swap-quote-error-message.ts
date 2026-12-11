@@ -94,6 +94,7 @@ export function getSwapQuoteFailureMessage(error: unknown): string | null {
   }
   if (hasSwapTimeoutReason(message)) return 'Request timed out.'
   if (
+    /quoting for this pair is not available/i.test(reason) ||
     /\b(?:confidential_route_unavailable|route_unavailable|route_not_found|no_route|no (?:confidential |supported |swap )?route|route not found|no liquidity|quote response does not contain a valid best route)\b/i.test(
       reason
     )

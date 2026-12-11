@@ -5,6 +5,18 @@ import {
   type RheaSwapToken
 } from '@/core/services/rhea-swap'
 import { parseSolanaPublicKey } from '@/core/chains/solana'
+import { parseNearAccountId } from '@/core/chains/near'
+import {
+  isNearFungibleContractId,
+  NEAR_MAINNET_CHAIN_ID,
+  NEAR_MAINNET_NATIVE_ASSET_ID,
+  nearFungibleAssetId
+} from '@/core/chains/near/near-portfolio-assets'
+import {
+  resolveEvmFeatureRuntimePolicy,
+  resolveNearFeatureRuntimePolicy,
+  resolveSolanaFeatureRuntimePolicy
+} from '@/core/chains/feature-runtime-policy'
 import {
   createAssetRegistry,
   createInitialProductChainRegistry,
@@ -29,7 +41,41 @@ import { sortTokenSelectorNetworks } from '@/popup/services/token-selector-chain
 
 export { getCrossChainSendAssetGroup, getCrossChainSendDestinationAssetId }
 export type { CrossChainSendAssetGroup }
-export type CrossChainSendCapabilities = Readonly<{ evm: boolean; solana: boolean }>
+export type CrossChainSendCapabilities = Readonly<{
+  evm: boolean
+  solana: boolean
+  near?: boolean
+}>
+
+export function createCrossChainSendCapabilities(
+  enabledFlags: readonly ChainFeatureFlagValue[]
+): CrossChainSendCapabilities {
+  return {
+    evm: resolveEvmFeatureRuntimePolicy(enabledFlags).newOperationsEnabled,
+    solana: resolveSolanaFeatureRuntimePolicy(enabledFlags).newOperationsEnabled,
+    near: resolveNearFeatureRuntimePolicy(enabledFlags).newOperationsEnabled
+  }
+}
+
+function crossChainFamilyEnabled(
+  family: string | undefined,
+  capabilities: CrossChainSendCapabilities
+): boolean {
+  if (family === 'evm') return capabilities.evm
+  if (family === 'solana') return capabilities.solana
+  if (family === 'near') return capabilities.near === true
+  return false
+}
+
+export function findRheaSwapDescriptorForWalletChain(chainId: string) {
+  return RHEA_SWAP_CHAIN_CATALOG.find(chain =>
+    chain.walletFamily === 'evm'
+      ? chainId === `eip155:${chain.apiChainId}`
+      : chain.walletFamily === 'solana'
+        ? chainId === getSolanaNetworkConfig('mainnet').chainId
+        : chain.walletFamily === 'near' && chainId === NEAR_MAINNET_CHAIN_ID
+  )
+}
 
 export type CrossChainSendDraft = Readonly<{
   sourceAssetId: string
@@ -102,9 +148,7 @@ export function getCrossChainSendDestinationCandidates<
     )
       return []
     const descriptor = getEnabledSwapChains([chain.chain])[0]
-    return descriptor &&
-      ((descriptor.walletFamily === 'evm' && input.capabilities.evm) ||
-        (descriptor.walletFamily === 'solana' && input.capabilities.solana))
+    return descriptor && crossChainFamilyEnabled(descriptor.walletFamily, input.capabilities)
       ? [{ chain, descriptor }]
       : []
   })
@@ -169,6 +213,13 @@ export function getCrossChainSendTokenGroup(token: RheaSwapToken): CrossChainSen
 }
 
 export function getCrossChainSendWalletAssetId(token: RheaSwapToken): string | null {
+  if (token.rheaChainId === 'near') {
+    if (token.isNative) return NEAR_MAINNET_NATIVE_ASSET_ID
+    const contractId = token.contractAddress ?? token.rheaAddress
+    return isNearFungibleContractId(contractId)
+      ? nearFungibleAssetId(NEAR_MAINNET_CHAIN_ID, contractId)
+      : null
+  }
   const chainId =
     token.rheaChainId === 'solana'
       ? getSolanaNetworkConfig('mainnet').chainId
@@ -249,18 +300,10 @@ export function resolveCrossChainSendDestinationSupport(
     disabledReason: 'Same asset unavailable'
   }
   const capabilities = input.capabilities ?? { evm: true, solana: true }
-  const descriptorFor = (chainId: string) =>
-    RHEA_SWAP_CHAIN_CATALOG.find(chain =>
-      chain.walletFamily === 'evm'
-        ? chainId === `eip155:${chain.apiChainId}`
-        : chain.walletFamily === 'solana' && chainId === getSolanaNetworkConfig('mainnet').chainId
-    )
-  const sourceDescriptor = descriptorFor(source.chainId)
-  const destinationDescriptor = descriptorFor(input.destinationChainId)
+  const sourceDescriptor = findRheaSwapDescriptorForWalletChain(source.chainId)
+  const destinationDescriptor = findRheaSwapDescriptorForWalletChain(input.destinationChainId)
   const enabled = (descriptor: typeof sourceDescriptor) =>
-    descriptor?.walletFamily === 'evm'
-      ? capabilities.evm
-      : descriptor?.walletFamily === 'solana' && capabilities.solana
+    descriptor ? crossChainFamilyEnabled(descriptor.walletFamily, capabilities) : false
   if (
     !sourceDescriptor ||
     !destinationDescriptor ||
@@ -269,7 +312,7 @@ export function resolveCrossChainSendDestinationSupport(
   )
     return unavailable
 
-  // Bundled canonical identities are authoritative for supported native, USDC, and USDT0 assets.
+  // Bundled canonical identities are authoritative for supported native, USDC, and USDT assets.
   const canonicalGroup = getCrossChainSendAssetGroup(source)
   if (canonicalGroup) {
     const destinationAssetId = getCrossChainSendDestinationAssetId(
@@ -375,7 +418,8 @@ export function resolveCrossChainSendDestinationByWalletAssetId(
     destinations.find(destination => {
       const chainMatches =
         asset.chainId === `eip155:${destination.rheaChainId}` ||
-        (asset.chainId.startsWith('solana:') && destination.rheaChainId === 'solana')
+        (asset.chainId.startsWith('solana:') && destination.rheaChainId === 'solana') ||
+        (destination.rheaChainId === 'near' && asset.chainId === NEAR_MAINNET_CHAIN_ID)
       return (
         chainMatches &&
         getCrossChainSendWalletAssetId(destination) === asset.id &&
@@ -392,11 +436,7 @@ export function isCrossChainSendChainEnabled(
   const chain = RHEA_SWAP_CHAIN_CATALOG.find(
     candidate => candidate.apiChainId === token.rheaChainId
   )
-  return chain?.walletFamily === 'evm'
-    ? capabilities.evm
-    : chain?.walletFamily === 'solana'
-      ? capabilities.solana
-      : false
+  return chain ? crossChainFamilyEnabled(chain.walletFamily, capabilities) : false
 }
 
 export function isCrossChainSendRecipientValid(
@@ -407,6 +447,13 @@ export function isCrossChainSendRecipientValid(
   if (destination.rheaChainId === 'solana') {
     try {
       return parseSolanaPublicKey(address) === address
+    } catch {
+      return false
+    }
+  }
+  if (destination.rheaChainId === 'near') {
+    try {
+      return parseNearAccountId(address) === address
     } catch {
       return false
     }

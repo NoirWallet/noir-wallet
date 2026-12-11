@@ -59,6 +59,19 @@ export interface NearAccessKeySnapshot {
   readonly blockHeight: number
 }
 
+export interface NearAccessKeyListEntry {
+  readonly publicKey: string
+  readonly nonce: string
+  readonly permission: NearAccessKeyPermission
+}
+
+export interface NearAccessKeyListSnapshot {
+  readonly accountId: string
+  readonly keys: readonly NearAccessKeyListEntry[]
+  readonly blockHash: string
+  readonly blockHeight: number
+}
+
 export interface NearFinalBlockSnapshot {
   readonly hash: string
   readonly height: number
@@ -75,9 +88,22 @@ export interface NearGasCostComponents {
 export interface NearNativeTransferCostConfig {
   readonly chainId: string
   readonly minGasPurchasePriceRaw: string
+  readonly accountCreationChargeRaw: string
   readonly storageAmountPerByteRaw: string
   readonly actionReceiptCreation: NearGasCostComponents
   readonly transfer: NearGasCostComponents
+  readonly createAccount: NearGasCostComponents
+  readonly addFullAccessKey: NearGasCostComponents
+  readonly functionCall: NearGasCostComponents
+  readonly functionCallPerByte: NearGasCostComponents
+}
+
+export interface NearAccessKeyFeeConfig {
+  readonly chainId: string
+  readonly minGasPurchasePriceRaw: string
+  readonly actionReceiptCreation: NearGasCostComponents
+  readonly addFullAccessKey: NearGasCostComponents
+  readonly deleteKey: NearGasCostComponents
 }
 
 export interface NearFungibleTokenBalanceSnapshot {
@@ -100,16 +126,30 @@ export interface NearReadRpc {
     accountId: string,
     signal?: AbortSignal
   ) => Promise<NearAccountSnapshot | null>
+  /**
+   * The account a transfer being prepared pays, or null when it does not exist. Read at
+   * optimistic finality, the state the transfer lands on; the Nym policy routes a recipient
+   * read by that shape, so only a transfer's preparation asks this way.
+   */
+  readonly getTransferRecipientAccount: (
+    accountId: string,
+    signal?: AbortSignal
+  ) => Promise<NearAccountSnapshot | null>
   readonly getAccessKey: (
     accountId: string,
     publicKey: string,
     signal?: AbortSignal
   ) => Promise<NearAccessKeySnapshot | null>
+  readonly listAccessKeys: (
+    accountId: string,
+    signal?: AbortSignal
+  ) => Promise<NearAccessKeyListSnapshot>
   readonly getFinalBlock: (signal?: AbortSignal) => Promise<NearFinalBlockSnapshot>
   readonly getGasPrice: (signal?: AbortSignal) => Promise<string>
   readonly getNativeTransferCostConfig: (
     signal?: AbortSignal
   ) => Promise<NearNativeTransferCostConfig>
+  readonly getAccessKeyFeeConfig: (signal?: AbortSignal) => Promise<NearAccessKeyFeeConfig>
   readonly getTransactionStatus: (
     transactionHash: string,
     signerId: string,
@@ -131,6 +171,16 @@ export interface NearReadRpc {
     signal?: AbortSignal
   ) => Promise<NearFungibleTokenBalanceSnapshot>
   readonly isFungibleTokenAccountRegistered: (
+    contractId: string,
+    accountId: string,
+    signal?: AbortSignal
+  ) => Promise<boolean>
+  /**
+   * Whether the recipient of a token transfer being prepared, a swap's deposit address
+   * included, is registered with the token contract. Asked like `getTransferRecipientAccount`,
+   * and routed for the same reason.
+   */
+  readonly isTransferRecipientRegistered: (
     contractId: string,
     accountId: string,
     signal?: AbortSignal

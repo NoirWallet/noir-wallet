@@ -2,9 +2,13 @@ import { isZcashHardwareKeySource } from '@/core/wallet/hardware-wallet-data'
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { useLocation, useSearchParams } from 'react-router-dom'
 import { Icon } from '@iconify/react'
+import { useTranslation } from '@/popup/i18n'
+import { portfolioMessages } from '@/popup/i18n/portfolio-messages'
 import Big from '@/lib/big'
 import { parseAssetId } from '@/core/chains/registry'
 import { supportsEvmPrivateExecution } from '@/core/chains/evm'
+import { resolveEvmFeatureRuntimePolicy } from '@/core/chains/feature-runtime-policy'
+import { resolveConfidentialIdentity } from '@/core/accounts/confidential-identity'
 import type { ActivityItem } from '@/core/activity'
 import { findAssetPrice } from '@/core/prices'
 import {
@@ -42,12 +46,23 @@ import zecLendingArtwork from '@/images/zec-lending.webp'
 import zcashChainIcon from '@/images/zcash-chain.svg'
 import { AssetDetailBalanceRow } from './AssetDetailBalanceRow'
 import { PrivateAddressWarningDialog } from '@/popup/components/account/PrivateAddressWarningDialog'
-import type { BalanceTransferIntent } from '@/popup/services/private-balance-transfer'
+import {
+  getPrivateTransferChainIds,
+  type BalanceTransferIntent
+} from '@/popup/services/private-balance-transfer'
 import { getShieldTransferChainIds } from '@/popup/services/shield-transfer'
+import {
+  canAuthorizeNearConfidentialShield,
+  nearShieldKeyUnsupported
+} from '@/popup/services/shield-login'
 import {
   resolveNearConfidentialZecDetail,
   resolveNearConfidentialZecHolding
 } from '@/core/portfolio/near-confidential-holdings'
+import {
+  nearIncognitoReceiveUnavailableMessage,
+  selectNearReceiveAddress
+} from '@/popup/services/near-send-receive-page'
 
 import { formatDisplayTokenAmount } from '@/popup/services/portfolio-format'
 import { useAssetMarketHistory } from '@/popup/hooks/useAssetPrices'
@@ -56,6 +71,10 @@ import {
   formatChainAssetExplorerUrl
 } from '@/popup/services/chain-explorer'
 import { useNavigate } from '@/popup/provider/Router'
+import { resolveHomeActionAvailability } from '@/popup/services/home-action-availability'
+import { useNearMessageKeyFacts } from '@/popup/hooks/useNearMessageKeyFacts'
+import { NearKeyUnsupportedHint } from '@/popup/components/near/NearKeyUnsupportedHint'
+import { canCompleteIncognitoSetup } from '@/popup/services/incognito-card-availability'
 import { useActiveAccountNetworks } from '@/popup/hooks/useActiveAccountNetworks'
 import { useIncognitoSetup } from '@/popup/hooks/useIncognitoSetup'
 import { useLendingMarketRate } from '@/popup/hooks/useLendingMarketRate'
@@ -75,7 +94,12 @@ import type { BitcoinSupportedAddressType } from '@/core/chains/bitcoin'
 import { BitcoinAccountTypeSelector } from '@/popup/components/bitcoin/BitcoinAccountTypeSelector'
 import { resolveEffectiveActiveAccountIdentity } from '@/popup/lib/effective-active-account'
 import { getFundingSourceUnavailableReason } from '@/core/wallet/funding-source'
-import { buildShieldActionPath, SHIELD_ACTIONS } from '@/popup/services/shield-action-selection'
+import {
+  buildShieldActionPath,
+  canSignChainAction,
+  selectNativeZcashActions,
+  SHIELD_ACTIONS
+} from '@/popup/services/shield-action-selection'
 import { shieldFundsPath, type ShieldFundsDirection } from '@/popup/services/shield-funds-route'
 import { canSwapNativeShieldZec } from '@/popup/services/shield-swap-zec-sources'
 import type { KeySource } from '@/types/wallet'
@@ -275,11 +299,40 @@ export function AssetDetail() {
     evmAccountNetwork?.privateExecutionAddress &&
     evmMainAddress
   )
+  const evmOperationsEnabled = resolveEvmFeatureRuntimePolicy(
+    __ENABLED_CHAIN_FEATURE_FLAGS__
+  ).newOperationsEnabled
+  const nearMessageKey = useNearMessageKeyFacts(storageV2Account)
+  const nearKeyUnsupported = nearShieldKeyUnsupported(storageV2Account, nearMessageKey)
+  const moveAndSwapActions = resolveHomeActionAvailability({
+    account: storageV2Account ?? null,
+    mainnet: currentNetwork === 'mainnet',
+    evmOperationsEnabled,
+    enabledFlags: __ENABLED_CHAIN_FEATURE_FLAGS__,
+    nearMessageKey
+  })
   const shieldChainIds = getShieldTransferChainIds(storageV2Account, currentNetwork === 'mainnet')
-  const hasConfidentialCapability = shieldChainIds.length > 0
+  // Chain membership only. NEAR shield login opens near-confidential actions below.
   const evmShieldEligible = Boolean(chain && shieldChainIds.includes(chain.chain.id))
+  const nearConfidentialAuthorized = canAuthorizeNearConfidentialShield(
+    storageV2Account,
+    currentNetwork === 'mainnet',
+    nearMessageKey
+  )
+  const hasConfidentialCapability =
+    currentNetwork === 'mainnet' &&
+    (shieldChainIds.length > 0 || getPrivateTransferChainIds(storageV2Account, true).length > 0)
+  const canUseNearConfidential = hasConfidentialCapability || nearConfidentialAuthorized
   const refreshConfidentialBalances =
-    evmShieldEligible || (chain?.chain.family === 'zcash' && hasConfidentialCapability)
+    evmShieldEligible ||
+    (chain?.chain.family === 'zcash' && shieldChainIds.length > 0) ||
+    privateTransferEligible ||
+    (nearConfidentialAuthorized &&
+      (Boolean(confidentialOnlyDetail) ||
+        chain?.chain.family === 'near' ||
+        chain?.chain.family === 'zcash')) ||
+    (chain?.chain.family === 'zcash' &&
+      getPrivateTransferChainIds(storageV2Account, currentNetwork === 'mainnet').length > 0)
   const { confidential } = usePortfolioSnapshot(effectiveWalletId, effectiveAccountId, {
     enabled: refreshConfidentialBalances,
     autoRefresh: false,
@@ -310,10 +363,7 @@ export function AssetDetail() {
       })
     : null
   const enabledIncognito = useSettingsStore(state => state.incognitoCardScopes[modeScopeKey])
-  const supportsIncognito =
-    !accountContextChanging &&
-    supportsEvmPrivateExecution(storageV2Account?.walletSource) &&
-    Boolean(storageV2Account?.networks.some(network => network.chain.family === 'evm'))
+  const supportsIncognito = !accountContextChanging && canCompleteIncognitoSetup(storageV2Account)
   const { status: incognitoStatus } = useIncognitoSetup(
     currentNetwork,
     effectiveWalletId,
@@ -342,6 +392,14 @@ export function AssetDetail() {
           ? 'all'
           : initialDomain
   const actionDomain = detailMode === 'private' ? 'private' : 'public'
+  const { t } = useTranslation(
+    portfolioMessages,
+    (initialDomain === 'public' || initialDomain === 'all') &&
+      (detailMode === 'public' || detailMode === 'all') &&
+      chain?.chain.family !== 'bitcoin'
+      ? undefined
+      : 'en'
+  )
   const activityFilterDomain = detailMode === 'all' ? undefined : detailMode
   const selectDetailMode = (domain: AssetDomain) => {
     const query = new URLSearchParams(searchParams)
@@ -370,6 +428,28 @@ export function AssetDetail() {
       { state: { moveAssetHint } }
     )
   }
+  // NEAR Incognito cannot call handlePrivateTransfer: that handler returns
+  // immediately unless the account can move an EVM balance privately.
+  const openNearPrivateTransfer = (intent: BalanceTransferIntent) => {
+    if (!asset || !moveAndSwapActions.canDepositWithdrawNear) return
+    const moveAssetHint = {
+      scope: `${currentNetwork}:${effectiveWalletId ?? ''}:${effectiveAccountId ?? ''}:${chainEndpointRuntimeKey}`,
+      assetId: asset.asset.id,
+      symbol: asset.metadata.symbol,
+      iconUrl: asset.metadata.iconUrl
+    }
+    navigate(
+      `/transfer?${new URLSearchParams({
+        assetId: asset.asset.id,
+        entry: 'asset-detail',
+        from: intent === 'deposit' ? 'public' : 'private',
+        to: intent === 'deposit' ? 'private' : 'public',
+        mode: 'private',
+        intent
+      })}`,
+      { state: { moveAssetHint } }
+    )
+  }
   const quote = asset ? findAssetPrice(displayPrices, asset.asset.id) : undefined
   const explorerUrl =
     asset && chain ? formatChainAssetExplorerUrl(chain.chain.id, asset.asset, currentNetwork) : ''
@@ -383,27 +463,26 @@ export function AssetDetail() {
   const zcashFundingSource = getFundingSourceUnavailableReason(zcashKeySource, 'transparent')
     ? 'shielded'
     : 'transparent'
-  const fundingUnavailableReason =
-    chain?.chain.family === 'zcash'
-      ? getFundingSourceUnavailableReason(zcashKeySource, zcashFundingSource)
-      : undefined
+  const nativeZcash = selectNativeZcashActions(
+    chain?.chain.family === 'zcash' ? chain.chain : undefined,
+    zcashKeySource
+  )
   const canSend = Boolean(
-    chain &&
-    !fundingUnavailableReason &&
-    chain.chain.capabilities.transaction.status === 'available' &&
-    ['zcash', 'evm', 'bitcoin'].includes(chain.chain.family)
+    chain?.chain.family === 'zcash'
+      ? nativeZcash.canSendPublic
+      : chain &&
+          ['evm', 'bitcoin', 'near'].includes(chain.chain.family) &&
+          canSignChainAction(
+            chain.chain,
+            asset?.asset.kind === 'token' ? 'token-transfer' : 'native-transfer'
+          )
   )
   const canReceive = Boolean(
     chain &&
     chain.chain.capabilities.address.status === 'available' &&
-    ['zcash', 'evm', 'bitcoin'].includes(chain.chain.family)
+    ['zcash', 'evm', 'bitcoin', 'near'].includes(chain.chain.family)
   )
-  const canSwap = Boolean(
-    asset &&
-    chain &&
-    !fundingUnavailableReason &&
-    ['zcash', 'evm', 'bitcoin'].includes(chain.chain.family)
-  )
+  const canSwap = Boolean(asset && canSend)
   const canSwapNativeZec =
     !confidentialOnlyDetail &&
     chain?.chain.family === 'zcash' &&
@@ -459,14 +538,14 @@ export function AssetDetail() {
     })
   }
 
-  const handleReceive = () => {
+  const handleReceive = (mode: 'public' | 'incognito' = 'public') => {
     if (!chain || !asset || !canReceive || !effectiveWalletId || !effectiveAccountId) return
     const query = new URLSearchParams({
       walletId: effectiveWalletId,
       accountId: effectiveAccountId,
       chainId: chain.chain.id,
       assetId: asset.asset.id,
-      mode: 'public'
+      mode: mode === 'incognito' ? 'incognito' : 'public'
     })
     navigate(`/receive?${query.toString()}`)
   }
@@ -512,7 +591,7 @@ export function AssetDetail() {
   }
 
   const confidentialActions = () => {
-    if (!asset || !hasConfidentialCapability) return []
+    if (!asset || !canUseNearConfidential) return []
     return SHIELD_ACTIONS.map(({ action, label }) => ({
       action,
       label,
@@ -537,7 +616,23 @@ export function AssetDetail() {
           }
         ]
       : []),
-    ...(privateTransferEligible && domain === 'private'
+    ...(domain === 'private' && chain?.chain.family === 'near'
+      ? [
+          {
+            action: 'deposit' as const,
+            label: 'Deposit',
+            disabled: !moveAndSwapActions.canDepositWithdrawNear,
+            onClick: () => openNearPrivateTransfer('deposit')
+          },
+          {
+            action: 'withdraw' as const,
+            label: 'Withdraw',
+            disabled: !moveAndSwapActions.canDepositWithdrawNear,
+            onClick: () => openNearPrivateTransfer('withdraw')
+          }
+        ]
+      : []),
+    ...(privateTransferEligible && domain === 'private' && chain?.chain.family !== 'near'
       ? [
           {
             action: 'deposit' as const,
@@ -554,19 +649,27 @@ export function AssetDetail() {
     {
       action: 'swap' as const,
       label: 'Swap',
-      disabled: !canSwap || (domain === 'private' && !privateTransferEligible),
+      disabled:
+        !canSwap ||
+        (domain === 'private' &&
+          chain?.chain.family === 'near' &&
+          !moveAndSwapActions.canSwapPrivate) ||
+        (domain === 'private' && chain?.chain.family !== 'near' && !privateTransferEligible),
       onClick: () => handleSwap(domain)
     }
   ]
 
   const zcashActions = (privacy: 'transparent' | 'shielded') => {
-    const unavailable = Boolean(getFundingSourceUnavailableReason(zcashKeySource, privacy))
     if (privacy === 'shielded') {
       return SHIELD_ACTIONS.map(({ action, label }) => ({
         action,
         label,
         disabled:
-          action === 'receive' ? !canReceive : action === 'swap' ? !canSwapNativeZec : unavailable,
+          action === 'receive'
+            ? !canReceive
+            : action === 'swap'
+              ? !canSwapNativeZec
+              : !nativeZcash.canSendShield,
         onClick: () => handleShieldAction(action, 'zcash-shield')
       }))
     }
@@ -574,7 +677,7 @@ export function AssetDetail() {
       {
         action: 'send' as const,
         label: 'Send',
-        disabled: unavailable,
+        disabled: !nativeZcash.canSendPublic,
         onClick: () =>
           navigate(
             `/send?provider=zcash-shield&from=${privacy}&originPath=${encodeURIComponent(sendOriginPath)}${zcashSendScopeQuery}`,
@@ -590,7 +693,7 @@ export function AssetDetail() {
       {
         action: 'deposit' as const,
         label: 'Shield',
-        disabled: unavailable,
+        disabled: !nativeZcash.canShield,
         onClick: () => asset && navigate(shieldFundsPath('shield', asset.asset.id, 'zcash-shield'))
       },
       {
@@ -599,21 +702,24 @@ export function AssetDetail() {
         disabled: !canSwap,
         onClick: () => handleSwap('public', privacy)
       }
-    ].filter(action => !unavailable || action.action === 'receive')
+    ].filter(action => zcashFundingSource === 'transparent' || action.action === 'receive')
   }
 
   const handleShieldAction = (action: 'send' | 'receive' | 'swap', provider?: ShieldProvider) => {
     if (!asset || !chain) return
-    if (confidentialOnlyDetail && !hasConfidentialCapability) return
+    if (confidentialOnlyDetail && !canUseNearConfidential) return
     const preferNativeSwap =
       action === 'swap' &&
       canSwapNativeZec &&
-      (!hasConfidentialCapability ||
+      (!canUseNearConfidential ||
         !nearConfidentialZec ||
         BigInt(nearConfidentialZec.availableRaw) === 0n)
+    const useNative =
+      preferNativeSwap ||
+      (action !== 'swap' && chain.chain.family === 'zcash' && !canUseNearConfidential)
     const defaultProvider = confidentialOnlyDetail
       ? 'near-confidential'
-      : preferNativeSwap
+      : useNative
         ? 'zcash-shield'
         : undefined
     navigate(
@@ -632,12 +738,20 @@ export function AssetDetail() {
     const useNative =
       chain.chain.family === 'zcash' &&
       !confidentialOnlyDetail &&
-      (direction === 'shield' ||
-        BigInt(categories?.raw.shield ?? '0') > 0n ||
-        !nearConfidentialZec ||
-        BigInt(nearConfidentialZec.availableRaw) === 0n)
+      (direction === 'shield'
+        ? nativeZcash.canShield
+        : nativeZcash.canSendShield &&
+          (BigInt(categories?.raw.shield ?? '0') > 0n ||
+            !nearConfidentialZec ||
+            BigInt(nearConfidentialZec.availableRaw) === 0n))
     const provider = useNative ? 'zcash-shield' : 'near-confidential'
-    if (useNative || hasConfidentialCapability)
+    const nearConfidentialFunds =
+      provider === 'near-confidential' &&
+      nearConfidentialAuthorized &&
+      (Boolean(confidentialOnlyDetail) ||
+        chain.chain.family === 'near' ||
+        (detailMode === 'shield' && direction === 'unshield'))
+    if (useNative || hasConfidentialCapability || nearConfidentialFunds)
       navigate(shieldFundsPath(direction, asset.asset.id, provider))
   }
 
@@ -682,8 +796,8 @@ export function AssetDetail() {
   ) {
     return (
       <div className="page-container">
-        <PageHeader title="Asset details" showBack />
-        <div role="status" aria-label="Loading asset" className="page-content space-y-4">
+        <PageHeader title={t('assetDetails')} showBack />
+        <div role="status" aria-label={t('loadingAsset')} className="page-content space-y-4">
           <div className="flex flex-col items-center pt-1">
             <Skeleton className="size-12 rounded-full" />
             <Skeleton className="mt-4 h-7 w-36" />
@@ -700,7 +814,7 @@ export function AssetDetail() {
           </div>
           <div className="border-t border-border pt-4">
             <Skeleton className="h-4 w-24" />
-            <ListSkeleton rows={2} label="Loading activity" className="mt-2 px-0 py-1" />
+            <ListSkeleton rows={2} label={t('loadingActivity')} className="mt-2 px-0 py-1" />
           </div>
         </div>
       </div>
@@ -719,15 +833,16 @@ export function AssetDetail() {
       (status === 'error' || assetRefreshFailed || accountNetworksError)
     return (
       <div className="page-container">
-        <PageHeader title="Asset details" showBack />
+        <PageHeader title={t('assetDetails')} showBack />
         <div className="flex flex-1 flex-col items-center justify-center px-8 text-center">
           <Icon icon="lucide:circle-alert" width={40} height={40} className="text-muted" />
           <p className={cn('mt-4 text-base font-medium', !refreshFailed && 'text-muted')}>
-            Asset unavailable
+            {t('assetUnavailable')}
           </p>
           {refreshFailed ? (
             <InlineError
-              message="This asset could not be refreshed. Check your connection."
+              message={t('refreshAssetFailed')}
+              retryLabel={t('retry')}
               onRetry={() => {
                 if (accountNetworksError) void refreshAccountNetworks()
                 if (assetRefreshFailed)
@@ -737,9 +852,7 @@ export function AssetDetail() {
               className="mt-4 w-full text-left"
             />
           ) : (
-            <p className="mt-1 text-sm leading-5 text-muted">
-              This asset is not available for the active Wallet and Account.
-            </p>
+            <p className="mt-1 text-sm leading-5 text-muted">{t('assetNotInAccount')}</p>
           )}
         </div>
       </div>
@@ -756,7 +869,7 @@ export function AssetDetail() {
   const nativeRaw = categories?.raw[detailMode] ?? null
   const displayRaw = confidentialOnlyDetail
     ? (nearConfidentialZec?.availableRaw ?? null)
-    : isZcashAsset && hasConfidentialCapability && (detailMode === 'all' || detailMode === 'shield')
+    : isZcashAsset && canUseNearConfidential && (detailMode === 'all' || detailMode === 'shield')
       ? (sumZcashDetailBalanceRaw(nativeRaw, nearConfidentialZec?.availableRaw ?? null) ??
         nativeRaw)
       : nativeRaw
@@ -785,6 +898,44 @@ export function AssetDetail() {
       ? accountNetwork?.addresses.find(address => address.privacy === 'transparent')?.value
       : (preferredBitcoinAddress?.value ??
         accountNetwork?.addresses.find(address => address.preferredForReceive)?.value)
+  const nearKeySource =
+    storageV2Account?.walletSource.kind === 'hardware'
+      ? 'hardware'
+      : storageV2Account?.walletSource.kind === 'private-key'
+        ? 'imported'
+        : 'software'
+  const nearIncognitoReceive =
+    chain.chain.family === 'near'
+      ? selectNearReceiveAddress({
+          mode: 'incognito',
+          keySource: nearKeySource,
+          mainAccountId: publicAddress,
+          persistedPeaAccountId: accountNetwork?.privateExecutionAddress
+        })
+      : null
+  const nearPublicReceive =
+    chain.chain.family === 'near'
+      ? selectNearReceiveAddress({
+          mode: 'public',
+          keySource: nearKeySource,
+          mainAccountId: publicAddress,
+          persistedPeaAccountId: accountNetwork?.privateExecutionAddress
+        })
+      : null
+  const confidentialIdentity = resolveConfidentialIdentity(
+    storageV2Account
+      ? {
+          walletSource: storageV2Account.walletSource,
+          accountIndex: storageV2Account.accountIndex
+        }
+      : null
+  )
+  const evmIntentsAddress =
+    confidentialIdentity.kind === 'evm'
+      ? storageV2Account?.networks
+          .find(network => network.chain.family === 'evm')
+          ?.addresses.find(address => address.preferredForReceive)?.value
+      : undefined
   const formatBalanceFiat = (value: string | null | undefined) =>
     value == null ? '—' : formatFiatAmount(value, { showSign: true })
   const renderBalanceAddress = (
@@ -812,10 +963,14 @@ export function AssetDetail() {
     ) : null
   const historyAddress =
     detailMode === 'public'
-      ? publicAddress
-      : detailMode === 'private' && privateTransferEligible
-        ? accountNetwork?.privateExecutionAddress
-        : undefined
+      ? nearPublicReceive?.status === 'address'
+        ? nearPublicReceive.address
+        : publicAddress
+      : detailMode === 'private' && nearIncognitoReceive?.status === 'address'
+        ? nearIncognitoReceive.address
+        : detailMode === 'private' && privateTransferEligible
+          ? accountNetwork?.privateExecutionAddress
+          : undefined
   const historyUrl = historyAddress
     ? formatChainAddressExplorerUrl(chain.chain.id, historyAddress, currentNetwork)
     : null
@@ -823,13 +978,13 @@ export function AssetDetail() {
     <div className="flex justify-center border-t border-border/60 px-5 py-4 text-xs">
       <a
         href={historyUrl}
-        aria-label="More activity on the block explorer"
+        aria-label={t('moreActivityOnExplorer')}
         target="_blank"
         rel="noopener noreferrer"
         referrerPolicy="no-referrer"
         className="inline-flex items-center gap-1 font-medium text-primary hover:underline"
       >
-        More
+        {t('more')}
         <Icon icon="lucide:external-link" width={12} height={12} aria-hidden="true" />
       </a>
     </div>
@@ -841,7 +996,7 @@ export function AssetDetail() {
     return (
       <div className="page-container">
         <CopyToast show={showToast} error={copyFailed} message="Address copied" />
-        <PageHeader title="Token details" showBack onBack={goBack} />
+        <PageHeader title={t('tokenDetails')} showBack onBack={goBack} />
         <div className="page-content">
           <div className="flex items-center gap-3 py-5">
             <TokenIcon
@@ -857,7 +1012,7 @@ export function AssetDetail() {
           </div>
           <dl className="divide-y divide-border/60">
             <div className="flex justify-between gap-4 py-4 text-sm">
-              <dt className="text-muted">Network</dt>
+              <dt className="text-muted">{t('network')}</dt>
               <dd>{chain.chain.displayName}</dd>
             </div>
             {preferredBitcoinAddress && (
@@ -892,12 +1047,12 @@ export function AssetDetail() {
             {contractAddress && (
               <div className="flex items-center gap-3 py-4">
                 <div className="min-w-0 flex-1">
-                  <dt className="text-xs text-muted">Contract address</dt>
+                  <dt className="text-xs text-muted">{t('contractAddress')}</dt>
                   <dd className="mt-2 break-all font-mono text-sm">{contractAddress}</dd>
                 </div>
                 <button
                   type="button"
-                  aria-label="Copy contract address"
+                  aria-label={t('copyContractAddress')}
                   onClick={() => void copyToClipboard(contractAddress, 'contract-address')}
                   className="wallet-interactive flex size-8 shrink-0 items-center justify-center rounded-full text-muted hover:bg-white/10 hover:text-foreground"
                 >
@@ -960,7 +1115,7 @@ export function AssetDetail() {
       />
 
       <PageTabsList
-        aria-label="Balance view"
+        aria-label={t('balanceView')}
         className="h-11 w-full shrink-0 border-b border-white/8 px-5"
       >
         {detailModes.map(({ value, label }) => (
@@ -972,7 +1127,7 @@ export function AssetDetail() {
               (Boolean(confidentialOnlyDetail) && value === 'public')
             }
           >
-            {label}
+            {value === 'public' ? t('public') : value === 'all' ? t('total') : label}
           </PageTabsTrigger>
         ))}
       </PageTabsList>
@@ -1023,96 +1178,127 @@ export function AssetDetail() {
         </section>
 
         {detailMode !== 'all' && (
-          <div
-            data-wallet-action-domain={detailMode}
-            className="wallet-action-row grid auto-cols-fr grid-flow-col items-start gap-2 pb-3"
-          >
-            {detailMode === 'private' ? (
-              <>
-                <WalletActionButton
-                  icon={<WalletActionIcon action="deposit" />}
-                  label="Deposit"
-                  disabled={!privateTransferEligible}
-                  onClick={() => handlePrivateTransfer('deposit')}
-                />
-                <WalletActionButton
-                  icon={<WalletActionIcon action="withdraw" />}
-                  label="Withdraw"
-                  disabled={!privateTransferEligible}
-                  onClick={() => handlePrivateTransfer('withdraw')}
-                />
-                <WalletActionButton
-                  icon={<WalletActionIcon action="swap" />}
-                  label="Swap"
-                  disabled={!privateTransferEligible || !canSwap}
-                  onClick={() => handleSwap('private')}
-                />
-              </>
-            ) : (
-              <>
-                <WalletActionButton
-                  icon={<WalletActionIcon action="send" shielded={detailMode === 'shield'} />}
-                  label="Send"
-                  disabled={
-                    detailMode === 'shield'
-                      ? !hasConfidentialCapability &&
-                        (Boolean(confidentialOnlyDetail) ||
-                          !isZcashAsset ||
-                          Boolean(getFundingSourceUnavailableReason(zcashKeySource, 'shielded')))
-                      : !canSend ||
-                        (isZcashAsset &&
-                          Boolean(getFundingSourceUnavailableReason(zcashKeySource, 'transparent')))
-                  }
-                  onClick={() => {
-                    if (detailMode === 'shield') handleShieldAction('send')
-                    else handleSend('public')
-                  }}
-                />
-                <WalletActionButton
-                  icon={<WalletActionIcon action="receive" shielded={detailMode === 'shield'} />}
-                  label="Receive"
-                  disabled={
-                    detailMode === 'public'
-                      ? !canReceive
-                      : Boolean(confidentialOnlyDetail) && !hasConfidentialCapability
-                  }
-                  onClick={() =>
-                    detailMode === 'shield' ? handleShieldAction('receive') : handleReceive()
-                  }
-                />
-                <WalletActionButton
-                  icon={<WalletActionIcon action="shield" />}
-                  label="Shield"
-                  disabled={!hasConfidentialCapability && !isZcashAsset}
-                  onClick={() => handleShieldFunds('shield')}
-                />
-                {detailMode === 'shield' && (
+          <>
+            <div
+              data-wallet-action-domain={detailMode}
+              className="wallet-action-row grid auto-cols-fr grid-flow-col items-start gap-2 pb-3"
+            >
+              {detailMode === 'private' ? (
+                chain.chain.family === 'near' ? (
+                  <>
+                    <WalletActionButton
+                      icon={<WalletActionIcon action="deposit" />}
+                      label="Deposit"
+                      disabled={!moveAndSwapActions.canDepositWithdrawNear}
+                      onClick={() => openNearPrivateTransfer('deposit')}
+                    />
+                    <WalletActionButton
+                      icon={<WalletActionIcon action="withdraw" />}
+                      label="Withdraw"
+                      disabled={!moveAndSwapActions.canDepositWithdrawNear}
+                      onClick={() => openNearPrivateTransfer('withdraw')}
+                    />
+                    <WalletActionButton
+                      icon={<WalletActionIcon action="swap" />}
+                      label="Swap"
+                      disabled={!canSwap || !moveAndSwapActions.canSwapPrivate}
+                      onClick={() => handleSwap('private')}
+                    />
+                  </>
+                ) : (
+                  <>
+                    <WalletActionButton
+                      icon={<WalletActionIcon action="deposit" />}
+                      label="Deposit"
+                      disabled={!privateTransferEligible}
+                      onClick={() => handlePrivateTransfer('deposit')}
+                    />
+                    <WalletActionButton
+                      icon={<WalletActionIcon action="withdraw" />}
+                      label="Withdraw"
+                      disabled={!privateTransferEligible}
+                      onClick={() => handlePrivateTransfer('withdraw')}
+                    />
+                    <WalletActionButton
+                      icon={<WalletActionIcon action="swap" />}
+                      label="Swap"
+                      disabled={!privateTransferEligible || !canSwap}
+                      onClick={() => handleSwap('private')}
+                    />
+                  </>
+                )
+              ) : (
+                <>
                   <WalletActionButton
-                    icon={<WalletActionIcon action="unshield" />}
-                    label="Unshield"
-                    disabled={!hasConfidentialCapability && !isZcashAsset}
-                    onClick={() => handleShieldFunds('unshield')}
+                    icon={<WalletActionIcon action="send" shielded={detailMode === 'shield'} />}
+                    label="Send"
+                    disabled={
+                      detailMode === 'shield'
+                        ? !canUseNearConfidential &&
+                          (Boolean(confidentialOnlyDetail) || !nativeZcash.canSendShield)
+                        : !canSend
+                    }
+                    onClick={() => {
+                      if (detailMode === 'shield') handleShieldAction('send')
+                      else handleSend('public')
+                    }}
                   />
-                )}
-                <WalletActionButton
-                  icon={<WalletActionIcon action="swap" />}
-                  label="Swap"
-                  disabled={
-                    detailMode === 'shield'
-                      ? !hasConfidentialCapability && !canSwapNativeZec
-                      : !canSwap ||
-                        (isZcashAsset &&
-                          Boolean(getFundingSourceUnavailableReason(zcashKeySource, 'transparent')))
-                  }
-                  onClick={() =>
-                    detailMode === 'shield'
-                      ? handleShieldAction('swap')
-                      : handleSwap('public', 'transparent')
-                  }
-                />
-              </>
-            )}
-          </div>
+                  <WalletActionButton
+                    icon={<WalletActionIcon action="receive" shielded={detailMode === 'shield'} />}
+                    label="Receive"
+                    disabled={
+                      detailMode === 'public'
+                        ? !canReceive
+                        : !canUseNearConfidential &&
+                          (Boolean(confidentialOnlyDetail) || !nativeZcash.canReceive)
+                    }
+                    onClick={() =>
+                      detailMode === 'shield' ? handleShieldAction('receive') : handleReceive()
+                    }
+                  />
+                  <WalletActionButton
+                    icon={<WalletActionIcon action="shield" />}
+                    label="Shield"
+                    disabled={
+                      !hasConfidentialCapability &&
+                      !nativeZcash.canShield &&
+                      !(nearConfidentialAuthorized && chain.chain.family === 'near')
+                    }
+                    onClick={() => handleShieldFunds('shield')}
+                  />
+                  {detailMode === 'shield' && (
+                    <WalletActionButton
+                      icon={<WalletActionIcon action="unshield" />}
+                      label="Unshield"
+                      disabled={!canUseNearConfidential && !nativeZcash.canSendShield}
+                      onClick={() => handleShieldFunds('unshield')}
+                    />
+                  )}
+                  <WalletActionButton
+                    icon={<WalletActionIcon action="swap" />}
+                    label="Swap"
+                    disabled={
+                      detailMode === 'shield'
+                        ? !canUseNearConfidential && !canSwapNativeZec
+                        : !canSwap
+                    }
+                    onClick={() =>
+                      detailMode === 'shield'
+                        ? handleShieldAction('swap')
+                        : handleSwap('public', 'transparent')
+                    }
+                  />
+                </>
+              )}
+            </div>
+            {nearKeyUnsupported ? (
+              <NearKeyUnsupportedHint
+                className="pb-3"
+                walletId={effectiveWalletId}
+                accountId={effectiveAccountId}
+              />
+            ) : null}
+          </>
         )}
 
         {lendingRate && (
@@ -1159,51 +1345,70 @@ export function AssetDetail() {
           </a>
         )}
 
-        {detailMode === 'all' && chain.chain.family === 'evm' && (
-          <section className="py-2" aria-label="Account balances">
-            {detailModes
-              .map(({ value }) => value)
-              .filter(
-                (domain): domain is 'public' | 'private' | 'shield' =>
-                  domain !== 'all' && Boolean(categories?.domains.includes(domain))
-              )
-              .map(domain => {
-                const raw = categories?.raw[domain] ?? null
-                return (
-                  <AssetDetailBalanceRow
-                    key={domain}
-                    shielded={domain === 'shield'}
-                    onSelect={() => selectDetailMode(domain)}
-                    label={
-                      domain === 'shield' ? 'Shield' : domain === 'private' ? 'Incognito' : 'Public'
-                    }
-                    subtitle={
-                      domain === 'shield'
-                        ? 'NEAR Confidential Intents'
-                        : domain === 'private'
-                          ? renderBalanceAddress(
-                              accountNetwork?.privateExecutionAddress,
-                              'Incognito',
-                              true
-                            )
-                          : renderBalanceAddress(publicAddress, 'Public')
-                    }
-                    balance={
-                      domain === 'shield' && raw === null && loadingConfidentialBalance ? (
-                        <BalanceSkeleton className="h-4 w-20" />
-                      ) : raw === null ? (
-                        '—'
-                      ) : (
-                        `${formatDisplayTokenAmount(raw, asset.metadata.decimals)} ${formatSymbol(asset.metadata.symbol)}`
-                      )
-                    }
-                    fiat={formatBalanceFiat(categories?.fiat[domain])}
-                    actions={domain === 'shield' ? confidentialActions() : accountActions(domain)}
-                  />
+        {detailMode === 'all' &&
+          (chain.chain.family === 'evm' || chain.chain.family === 'near') && (
+            <section className="py-2" aria-label={t('accountBalances')}>
+              {detailModes
+                .map(({ value }) => value)
+                .filter(
+                  (domain): domain is 'public' | 'private' | 'shield' =>
+                    domain !== 'all' && Boolean(categories?.domains.includes(domain))
                 )
-              })}
-          </section>
-        )}
+                .map(domain => {
+                  const raw = categories?.raw[domain] ?? null
+                  return (
+                    <AssetDetailBalanceRow
+                      key={domain}
+                      shielded={domain === 'shield'}
+                      onSelect={() => selectDetailMode(domain)}
+                      label={
+                        domain === 'shield'
+                          ? 'Shield'
+                          : domain === 'private'
+                            ? 'Incognito'
+                            : 'Public'
+                      }
+                      subtitle={
+                        domain === 'shield'
+                          ? (renderBalanceAddress(evmIntentsAddress, 'Shield') ??
+                            'NEAR Confidential Intents')
+                          : domain === 'private'
+                            ? chain.chain.family === 'near'
+                              ? nearIncognitoReceive?.status === 'address'
+                                ? renderBalanceAddress(
+                                    nearIncognitoReceive.address,
+                                    'Incognito',
+                                    true
+                                  )
+                                : nearIncognitoReceiveUnavailableMessage(nearKeySource)
+                              : renderBalanceAddress(
+                                  accountNetwork?.privateExecutionAddress,
+                                  'Incognito',
+                                  true
+                                )
+                            : renderBalanceAddress(
+                                nearPublicReceive?.status === 'address'
+                                  ? nearPublicReceive.address
+                                  : publicAddress,
+                                'Public'
+                              )
+                      }
+                      balance={
+                        domain === 'shield' && raw === null && loadingConfidentialBalance ? (
+                          <BalanceSkeleton className="h-4 w-20" />
+                        ) : raw === null ? (
+                          '—'
+                        ) : (
+                          `${formatDisplayTokenAmount(raw, asset.metadata.decimals)} ${formatSymbol(asset.metadata.symbol)}`
+                        )
+                      }
+                      fiat={formatBalanceFiat(categories?.fiat[domain])}
+                      actions={domain === 'shield' ? confidentialActions() : accountActions(domain)}
+                    />
+                  )
+                })}
+            </section>
+          )}
 
         {bitcoinCatalog && (
           <section className="border-t border-border py-4" aria-label="Bitcoin accounts">
@@ -1265,7 +1470,7 @@ export function AssetDetail() {
                 }
               />
             )}
-            {(hasConfidentialCapability || confidentialOnlyDetail) && (
+            {(canUseNearConfidential || confidentialOnlyDetail) && (
               <AssetDetailBalanceRow
                 label="NEAR Confidential"
                 shielded
@@ -1334,10 +1539,13 @@ export function AssetDetail() {
         )}
 
         {detailMode === 'all' && hasPendingBalance && !isZcashAsset && (
-          <section className="space-y-3 border-t border-border py-4" aria-label="Balance breakdown">
-            <h2 className="text-sm font-semibold">Balance</h2>
+          <section
+            className="space-y-3 border-t border-border py-4"
+            aria-label={t('balanceBreakdown')}
+          >
+            <h2 className="text-sm font-semibold">{t('balance')}</h2>
             <div className="flex items-center justify-between gap-4 text-sm">
-              <span className="text-muted">Pending</span>
+              <span className="text-muted">{t('pending')}</span>
               <span
                 className="min-w-0 break-all text-right text-sm"
                 title={`${formatBaseUnitAmount(asset.balance.pendingRaw, asset.metadata.decimals)} ${formatSymbol(asset.metadata.symbol)}`}
@@ -1350,7 +1558,7 @@ export function AssetDetail() {
 
         {detailMode !== 'all' && (
           <section className="border-t border-border pt-4">
-            <h2 className="text-sm font-semibold">Recent activity</h2>
+            <h2 className="text-sm font-semibold">{t('recentActivity')}</h2>
             <div className="-mx-5 mt-2">
               <MultichainActivityPanel
                 walletId={effectiveWalletId}
