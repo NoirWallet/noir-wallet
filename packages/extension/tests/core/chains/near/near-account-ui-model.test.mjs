@@ -452,6 +452,7 @@ test('an imported mnemonic chooses a name, an existing account, or its implicit 
     implicitAlreadyImported: false,
     implicitEd25519FullAccess: null,
     namedAccounts: [],
+    boundImplicitAccounts: [],
     truncated: false
   })
   assert.equal(blank.showCreateNamed, true)
@@ -489,6 +490,7 @@ test('an imported mnemonic chooses a name, an existing account, or its implicit 
     implicitAlreadyImported: false,
     implicitEd25519FullAccess: true,
     namedAccounts: [],
+    boundImplicitAccounts: [],
     truncated: false
   })
   assert.equal(implicitOnly.showCreateNamed, true)
@@ -522,6 +524,7 @@ test('an imported mnemonic chooses a name, an existing account, or its implicit 
         balanceState: 'ready'
       }
     ],
+    boundImplicitAccounts: [],
     truncated: false
   })
   assert.equal(namedOnly.showCreateNamed, false)
@@ -569,6 +572,7 @@ test('an imported mnemonic chooses a name, an existing account, or its implicit 
         balanceState: 'ready'
       }
     ],
+    boundImplicitAccounts: [],
     truncated: true
   })
   assert.equal(many.showCreateNamed, false)
@@ -597,6 +601,7 @@ test('an imported mnemonic chooses a name, an existing account, or its implicit 
         balanceState: 'ready'
       }
     ],
+    boundImplicitAccounts: [],
     truncated: false
   })
   assert.equal(noneSelectable.showCreateNamed, false)
@@ -622,6 +627,7 @@ test('an imported mnemonic chooses a name, an existing account, or its implicit 
         balanceState: 'error'
       }
     ],
+    boundImplicitAccounts: [],
     truncated: false
   })
   assert.equal(failedBalance.rows[0]?.balance?.status, 'error')
@@ -644,6 +650,7 @@ test('an imported mnemonic chooses a name, an existing account, or its implicit 
     implicitAlreadyImported: false,
     implicitEd25519FullAccess: null,
     namedAccounts: [],
+    boundImplicitAccounts: [],
     truncated: false
   })
   assert.equal(testnet.showCreateNamed, false)
@@ -663,6 +670,7 @@ test('a removed recovery-phrase key stays listed, disabled, and keeps its balanc
     implicitAlreadyImported: false,
     implicitEd25519FullAccess: false,
     namedAccounts: [],
+    boundImplicitAccounts: [],
     truncated: false
   })
   assert.equal(blocked.rows.length, 1)
@@ -680,6 +688,7 @@ test('a removed recovery-phrase key stays listed, disabled, and keeps its balanc
     implicitAlreadyImported: false,
     implicitEd25519FullAccess: true,
     namedAccounts: [],
+    boundImplicitAccounts: [],
     truncated: false
   })
   assert.equal(live.rows[0]?.disabled, false)
@@ -695,6 +704,7 @@ test('a removed recovery-phrase key stays listed, disabled, and keeps its balanc
     implicitAlreadyImported: false,
     implicitEd25519FullAccess: null,
     namedAccounts: [],
+    boundImplicitAccounts: [],
     truncated: false
   })
   assert.equal(missing.rows[0]?.disabled, false)
@@ -710,11 +720,102 @@ test('a removed recovery-phrase key stays listed, disabled, and keeps its balanc
     implicitAlreadyImported: true,
     implicitEd25519FullAccess: false,
     namedAccounts: [],
+    boundImplicitAccounts: [],
     truncated: false
   })
   assert.equal(imported.rows[0]?.disabled, true)
   assert.equal(imported.rows[0]?.hintKey, null)
   assert.deepEqual(imported.rows[0]?.balance, { status: 'added' })
+})
+
+test('mnemonic import lists named, bound implicit, and index 0 accounts on one page', () => {
+  const boundId = 'ab'.repeat(32)
+  const importedBoundId = 'cd'.repeat(32)
+  const account = (accountId, alreadyImported, balanceYocto = ONE_NEAR) => ({
+    accountId,
+    balanceYocto,
+    alreadyImported,
+    balanceState: 'ready'
+  })
+  const page = overrides =>
+    nearImportPageView({
+      network: 'mainnet',
+      implicitAddress: IMPLICIT_ID,
+      implicitExists: true,
+      implicitBalanceYocto: ONE_NEAR,
+      implicitBalanceState: 'ready',
+      implicitAlreadyImported: false,
+      implicitEd25519FullAccess: true,
+      namedAccounts: [],
+      boundImplicitAccounts: [],
+      truncated: false,
+      ...overrides
+    })
+
+  const listed = page({
+    namedAccounts: [account('alice.near', true), account('bob.near', false, ONE_AND_A_HALF_NEAR)],
+    boundImplicitAccounts: [account(boundId, false), account(importedBoundId, true, '0')]
+  })
+  assert.equal(listed.showCreateNamed, false)
+  assert.equal(listed.showPrivateKeyImportWarning, true)
+  assert.deepEqual(
+    listed.rows.map(row => row.selection),
+    [
+      { type: 'named', accountId: 'alice.near' },
+      { type: 'named', accountId: 'bob.near' },
+      { type: 'bound-implicit', accountId: boundId },
+      { type: 'bound-implicit', accountId: importedBoundId },
+      { type: 'implicit' }
+    ]
+  )
+  assert.equal(listed.rows[0]?.disabled, true)
+  assert.equal(listed.rows[1]?.disabled, false)
+  assert.equal(listed.rows[2]?.disabled, false)
+  assert.equal(listed.rows[2]?.labelKey, 'nearAccountKindImplicit')
+  assert.equal(listed.rows[2]?.accountId, boundId)
+  assert.equal(listed.rows[3]?.disabled, true)
+  assert.equal(listed.rows[4]?.labelKey, 'nearAccountKindImplicit')
+  assert.equal(listed.rows[4]?.accountId, IMPLICIT_ID)
+  assert.deepEqual(listed.defaultSelection, { type: 'named', accountId: 'bob.near' })
+
+  const boundOnly = page({
+    boundImplicitAccounts: [account(importedBoundId, true), account(boundId, false, '0')]
+  })
+  assert.equal(boundOnly.showCreateNamed, false)
+  assert.equal(boundOnly.showPrivateKeyImportWarning, true)
+  assert.deepEqual(boundOnly.defaultSelection, { type: 'bound-implicit', accountId: boundId })
+  assert.equal(boundOnly.rows[0]?.disabled, true)
+  assert.equal(boundOnly.rows[1]?.disabled, false)
+
+  const oneBound = page({
+    network: 'testnet',
+    boundImplicitAccounts: [account(boundId, false)]
+  })
+  assert.equal(oneBound.showCreateNamed, false)
+  assert.equal(oneBound.showPrivateKeyImportWarning, false)
+  assert.deepEqual(oneBound.defaultSelection, { type: 'bound-implicit', accountId: boundId })
+  assert.deepEqual(
+    oneBound.rows.map(row => row.selection.type),
+    ['bound-implicit', 'implicit']
+  )
+
+  const oneNamed = page({
+    namedAccounts: [account('alice.near', false)]
+  })
+  assert.equal(oneNamed.showPrivateKeyImportWarning, false)
+  assert.deepEqual(oneNamed.defaultSelection, { type: 'named', accountId: 'alice.near' })
+
+  const none = page({})
+  assert.equal(none.showCreateNamed, true)
+  assert.equal(none.showPrivateKeyImportWarning, false)
+  assert.deepEqual(none.defaultSelection, { type: 'create-named' })
+
+  const namedAndBound = page({
+    namedAccounts: [account('alice.near', false)],
+    boundImplicitAccounts: [account(boundId, false)]
+  })
+  assert.equal(namedAndBound.showPrivateKeyImportWarning, true)
+  assert.equal(namedAndBound.showCreateNamed, false)
 })
 
 test('onboarding catalogs contain the NEAR account copy in en, ko, and zh-TW', () => {
@@ -729,6 +830,8 @@ test('onboarding catalogs contain the NEAR account copy in en, ko, and zh-TW', (
     nearKeyEd25519: 'Ed25519',
     nearKeyMlDsa65: 'ML-DSA-65',
     nearDiscoveryTruncated: 'More than 32 accounts were found. Showing the first 32.',
+    nearMnemonicPrivateKeyImportWarning:
+      'This recovery phrase imports one NEAR account. To import more than one account, use private key import.',
     nearDiscoveryEmptyMlDsa: 'No NEAR account uses this key.',
     nearDiscoveryEmptyEd25519: 'No named NEAR account was found.',
     nearCreateNamedAccount: 'Create Named account',
@@ -761,6 +864,11 @@ test('onboarding catalogs contain the NEAR account copy in en, ko, and zh-TW', (
     'This private key was removed from this account and cannot be imported.',
     '이 개인 키가 이 계정에서 제거되어 가져올 수 없습니다.',
     '此私鑰已從該帳戶移除，無法匯入。'
+  ])
+  assert.deepEqual(onboardingMessages.nearMnemonicPrivateKeyImportWarning, [
+    'This recovery phrase imports one NEAR account. To import more than one account, use private key import.',
+    '이 복구 구문은 NEAR 계정을 하나만 가져옵니다. 둘 이상을 가져오려면 개인 키 가져오기를 사용하세요.',
+    '此助記詞只能匯入一個 NEAR 帳戶。若要一次匯入多個帳戶，請使用私鑰匯入。'
   ])
   const sameInEveryLocale = new Set(['nearKeyEd25519', 'nearKeyMlDsa65'])
   for (const [key, text] of Object.entries(english)) {

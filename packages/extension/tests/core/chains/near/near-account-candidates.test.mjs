@@ -188,6 +188,114 @@ describe('NEAR account candidate discovery', () => {
     assert.deepEqual(result, { candidates: [], truncated: false })
   })
 
+  test('mnemonic keeps another full-access implicit account and drops the derived and function-call rows', async () => {
+    const ed = ed25519(0x21)
+    const ml = mlDsa(9)
+    const fullAccessImplicit = 'a'.repeat(64)
+    const mlDsaImplicit = 'b'.repeat(64)
+    const functionCallImplicit = 'c'.repeat(64)
+    const near = fakeNear({
+      accountsByKey: new Map([
+        [
+          ed.publicKey,
+          [ed.implicitAccountId, fullAccessImplicit, functionCallImplicit, 'funded.testnet', 'nope.tg']
+        ],
+        [ml.publicKey, [mlDsaImplicit]]
+      ]),
+      chain: chainAccounts([
+        {
+          accountId: ed.implicitAccountId,
+          amountRaw: '100',
+          keys: [[ed.publicKey, FULL_ACCESS]]
+        },
+        {
+          accountId: fullAccessImplicit,
+          amountRaw: '4',
+          keys: [[ed.publicKey, FULL_ACCESS]]
+        },
+        {
+          accountId: mlDsaImplicit,
+          amountRaw: '8',
+          keys: [[ml.publicKey, FULL_ACCESS]]
+        },
+        {
+          accountId: functionCallImplicit,
+          amountRaw: '7',
+          keys: [[ed.publicKey, FUNCTION_CALL]]
+        },
+        {
+          accountId: 'funded.testnet',
+          amountRaw: '2',
+          keys: [[ed.publicKey, FULL_ACCESS]]
+        }
+      ])
+    })
+    const result = await discover({
+      flow: 'mnemonic',
+      publicKeys: [ed.publicKey, ml.publicKey],
+      fetchImpl: near.fetchImpl,
+      rpc: near.rpc
+    })
+    assert.equal(result.truncated, false)
+    assert.deepEqual(result.candidates, [
+      {
+        accountId: 'funded.testnet',
+        kind: 'named',
+        balanceYocto: '2',
+        keySchemes: ['ed25519'],
+        fullAccess: true,
+        alreadyImported: false
+      },
+      {
+        accountId: mlDsaImplicit,
+        kind: 'implicit',
+        balanceYocto: '8',
+        keySchemes: ['ml-dsa-65'],
+        fullAccess: true,
+        alreadyImported: false
+      },
+      {
+        accountId: fullAccessImplicit,
+        kind: 'implicit',
+        balanceYocto: '4',
+        keySchemes: ['ed25519'],
+        fullAccess: true,
+        alreadyImported: false
+      }
+    ])
+    assert.equal(
+      result.candidates.some(candidate => candidate.accountId === ed.implicitAccountId),
+      false
+    )
+    assert.equal(
+      result.candidates.some(candidate => candidate.accountId === functionCallImplicit),
+      false
+    )
+  })
+
+  test('private-key does not list a different implicit account', async () => {
+    const key = ed25519(0x22)
+    const other = 'd'.repeat(64)
+    const near = fakeNear({
+      accountsByKey: new Map([[key.publicKey, [other, 'alice.near']]]),
+      chain: chainAccounts([
+        { accountId: other, amountRaw: '50', keys: [[key.publicKey, FULL_ACCESS]] },
+        { accountId: 'alice.near', amountRaw: '3', keys: [[key.publicKey, FULL_ACCESS]] },
+        { accountId: key.implicitAccountId, amountRaw: '1', keys: [[key.publicKey, FULL_ACCESS]] }
+      ])
+    })
+    const result = await discover({
+      flow: 'private-key',
+      publicKeys: [key.publicKey],
+      fetchImpl: near.fetchImpl,
+      rpc: near.rpc
+    })
+    assert.deepEqual(
+      result.candidates.map(candidate => candidate.accountId),
+      ['alice.near', key.implicitAccountId]
+    )
+  })
+
   test('private-key lists an on-chain implicit account after named accounts', async () => {
     const key = ed25519(0x13)
     const near = fakeNear({

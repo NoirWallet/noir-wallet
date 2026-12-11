@@ -5,6 +5,8 @@ export interface NearImportNamedAccountView {
   readonly mlDsaFullAccess: boolean
 }
 
+export type NearImportBoundImplicitAccountView = NearImportNamedAccountView
+
 export interface NearImportExistingAccount {
   readonly walletId: string
   readonly accountId: string
@@ -20,6 +22,7 @@ export interface NearImportAccountPageData {
   readonly implicitEd25519FullAccess: boolean | null
   readonly truncated: boolean
   readonly namedAccounts: readonly NearImportNamedAccountView[]
+  readonly boundImplicitAccounts: readonly NearImportBoundImplicitAccountView[]
   readonly existingAccount: NearImportExistingAccount | null
 }
 
@@ -53,7 +56,7 @@ export async function requestNearImportAccountCommit(input: {
   readonly walletId: string
   readonly accountId: string
   readonly wordCount: 12 | 24
-  readonly selection: 'implicit' | 'named'
+  readonly selection: 'implicit' | 'named' | 'bound-implicit'
   readonly nearAccountId: string
   readonly mlDsaFullAccess: boolean
 }): Promise<'committed' | 'unavailable'> {
@@ -91,15 +94,18 @@ function readDiscovery(value: unknown): NearImportAccountPageData | null {
     return null
   }
   if (result.implicitExists && result.implicitEd25519FullAccess === null) return null
-  if (typeof result.truncated !== 'boolean' || !Array.isArray(result.namedAccounts)) return null
+  if (
+    typeof result.truncated !== 'boolean' ||
+    !Array.isArray(result.namedAccounts) ||
+    !Array.isArray(result.boundImplicitAccounts)
+  ) {
+    return null
+  }
   const existingAccount = readExistingAccount(result.existingAccount)
   if (existingAccount === undefined) return null
-  const namedAccounts: NearImportNamedAccountView[] = []
-  for (const account of result.namedAccounts) {
-    const parsed = readNamedAccount(account)
-    if (!parsed) return null
-    namedAccounts.push(parsed)
-  }
+  const namedAccounts = readImportAccounts(result.namedAccounts)
+  const boundImplicitAccounts = readImportAccounts(result.boundImplicitAccounts)
+  if (!namedAccounts || !boundImplicitAccounts) return null
   return {
     network: result.network,
     implicitAddress: result.implicitAddress,
@@ -110,8 +116,19 @@ function readDiscovery(value: unknown): NearImportAccountPageData | null {
     implicitEd25519FullAccess: result.implicitEd25519FullAccess,
     truncated: result.truncated,
     namedAccounts,
+    boundImplicitAccounts,
     existingAccount
   }
+}
+
+function readImportAccounts(value: readonly unknown[]): NearImportNamedAccountView[] | null {
+  const accounts: NearImportNamedAccountView[] = []
+  for (const account of value) {
+    const parsed = readNamedAccount(account)
+    if (!parsed) return null
+    accounts.push(parsed)
+  }
+  return accounts
 }
 
 function readExistingAccount(value: unknown): NearImportExistingAccount | null | undefined {

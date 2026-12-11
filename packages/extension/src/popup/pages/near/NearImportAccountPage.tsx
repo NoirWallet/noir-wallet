@@ -9,6 +9,7 @@ import {
 import {
   clearNearImportAccountPage,
   implicitNearImportBlocked,
+  nearImportContinueIntent,
   readNearImportAccountPage
 } from '@/core/chains/near/mnemonic-import'
 import { formatSortAddress } from '@/lib/format'
@@ -107,12 +108,72 @@ export function NearImportAccountPage({ deferred = false }: { readonly deferred?
 
   useEffect(() => {
     let cancelled = false
+    const importIndexZero = async (
+      discovered: NearImportAccountPageData,
+      mlDsaFullAccess: boolean
+    ) => {
+      if (cancelled || left.current) return
+      if (deferred) {
+        const store = useOnboardingStore.getState()
+        store.setNearImportIntent({ type: 'implicit', mlDsaFullAccess })
+        const path =
+          store.flowMode === 'addWallet'
+            ? await store.addImportedWallet()
+            : await store.importWallet()
+        if (cancelled || left.current) return
+        if (!path) {
+          setData(discovered)
+          setFailed(true)
+          setReady(true)
+          return
+        }
+        left.current = true
+        replace(path)
+        return
+      }
+      const current = scope.current
+      const count = wordCount.current
+      if (!current || !count) {
+        setData(null)
+        setFailed(true)
+        setReady(true)
+        return
+      }
+      const result = await requestNearImportAccountCommit({
+        walletId: current.walletId,
+        accountId: current.accountId,
+        wordCount: count,
+        selection: 'implicit',
+        nearAccountId: discovered.implicitAddress,
+        mlDsaFullAccess
+      })
+      if (cancelled || left.current) return
+      if (result === 'committed') {
+        await finish()
+        return
+      }
+      setData(discovered)
+      setFailed(true)
+      setReady(true)
+    }
     const applyDiscovery = async (discovered: NearImportAccountPageData) => {
-      if (discovered.existingAccount) {
+      if (cancelled || left.current) return
+      const view = pageView(discovered)
+      const intent = nearImportContinueIntent({
+        network: discovered.network,
+        namedCandidateCount: discovered.namedAccounts.length,
+        boundImplicitCandidateCount: discovered.boundImplicitAccounts.length,
+        mlDsaFullAccess: discovered.implicitMlDsaFullAccess === true
+      })
+      const implicitRow = view.rows.find(row => row.selection.type === 'implicit')
+      if (intent.type === 'implicit' && implicitRow && !implicitRow.disabled) {
+        await importIndexZero(discovered, intent.mlDsaFullAccess === true)
+        return
+      }
+      if (discovered.existingAccount && view.rows.every(row => row.disabled)) {
         await adoptExistingAccount(discovered.existingAccount)
         return
       }
-      const view = pageView(discovered)
       setData(discovered)
       setFailed(false)
       setSelection(current =>
@@ -385,10 +446,11 @@ export function NearImportAccountPage({ deferred = false }: { readonly deferred?
         return
       }
       const store = useOnboardingStore.getState()
-      if (chosen.type === 'named') {
-        const named = fresh.namedAccounts.find(account => account.accountId === chosen.accountId)
-        if (!named || named.alreadyImported) {
-          if (named?.alreadyImported && fresh.existingAccount) {
+      if (chosen.type === 'named' || chosen.type === 'bound-implicit') {
+        const accounts = chosen.type === 'named' ? fresh.namedAccounts : fresh.boundImplicitAccounts
+        const account = accounts.find(item => item.accountId === chosen.accountId)
+        if (!account || account.alreadyImported || account.accountId === fresh.implicitAddress) {
+          if (account?.alreadyImported && fresh.existingAccount) {
             await adoptExistingAccount(fresh.existingAccount)
             return
           }
@@ -398,7 +460,7 @@ export function NearImportAccountPage({ deferred = false }: { readonly deferred?
         store.setNearImportIntent({
           type: 'discovered',
           accountId: chosen.accountId,
-          mlDsaFullAccess: named.mlDsaFullAccess
+          mlDsaFullAccess: account.mlDsaFullAccess
         })
       } else {
         if (fresh.implicitAlreadyImported && fresh.existingAccount) {
@@ -437,8 +499,18 @@ export function NearImportAccountPage({ deferred = false }: { readonly deferred?
     const page = data
     const chosen = selection
     const count = wordCount.current
-    if (!current || !page || !chosen || !count || !action || action === 'create-named' || busy)
+    if (
+      !current ||
+      !page ||
+      !chosen ||
+      !count ||
+      !action ||
+      action === 'create-named' ||
+      chosen.type === 'create-named' ||
+      busy
+    ) {
       return
+    }
     if (chosen.type === 'implicit' && page.implicitMlDsaFullAccess === null) return
     setSubmitting(true)
     dispatch({ type: 'idle' })
@@ -455,13 +527,17 @@ export function NearImportAccountPage({ deferred = false }: { readonly deferred?
             walletId: current.walletId,
             accountId: current.accountId,
             wordCount: count,
-            selection: chosen.type === 'named' ? 'named' : 'implicit',
-            nearAccountId: chosen.type === 'named' ? chosen.accountId : page.implicitAddress,
+            selection: chosen.type,
+            nearAccountId: chosen.type === 'implicit' ? page.implicitAddress : chosen.accountId,
             mlDsaFullAccess:
-              chosen.type === 'named'
-                ? page.namedAccounts.find(account => account.accountId === chosen.accountId)
-                    ?.mlDsaFullAccess === true
-                : page.implicitMlDsaFullAccess === true
+              chosen.type === 'implicit'
+                ? page.implicitMlDsaFullAccess === true
+                : chosen.type === 'named'
+                  ? page.namedAccounts.find(account => account.accountId === chosen.accountId)
+                      ?.mlDsaFullAccess === true
+                  : page.boundImplicitAccounts.find(
+                      account => account.accountId === chosen.accountId
+                    )?.mlDsaFullAccess === true
           })
     void task
       .then(async result => {
@@ -486,7 +562,10 @@ export function NearImportAccountPage({ deferred = false }: { readonly deferred?
         {view.rows.map(row => {
           const selected = selection !== null && sameSelection(row.selection, selection)
           const title = row.labelKey !== null ? t(row.labelKey) : (row.accountId ?? '')
-          const address = row.selection.type === 'implicit' ? row.accountId : null
+          const address =
+            row.selection.type === 'implicit' || row.selection.type === 'bound-implicit'
+              ? row.accountId
+              : null
           const hintInside = row.hintKey !== null
           return (
             <div
@@ -558,6 +637,11 @@ export function NearImportAccountPage({ deferred = false }: { readonly deferred?
         })}
       </div>
       {view.truncated && <p className="mt-3 text-xs text-muted">{t('nearDiscoveryTruncated')}</p>}
+      {view.showPrivateKeyImportWarning && (
+        <p className="mt-3 rounded-lg border border-warning/25 bg-warning-surface px-3 py-2 text-xs leading-4 text-warning">
+          {t('nearMnemonicPrivateKeyImportWarning')}
+        </p>
+      )}
     </div>
   ) : null
 
@@ -672,6 +756,12 @@ function pageView(data: NearImportAccountPageData) {
       balanceYocto: account.balanceYocto,
       alreadyImported: account.alreadyImported,
       balanceState: account.balanceYocto === null ? 'error' : 'ready'
+    })),
+    boundImplicitAccounts: data.boundImplicitAccounts.map(account => ({
+      accountId: account.accountId,
+      balanceYocto: account.balanceYocto,
+      alreadyImported: account.alreadyImported,
+      balanceState: account.balanceYocto === null ? 'error' : 'ready'
     }))
   })
 }
@@ -694,9 +784,14 @@ function RowBalance({ balance }: { readonly balance: NearDiscoveryBalanceView })
 function sameSelection(left: NearImportPageSelection, right: NearImportPageSelection): boolean {
   if (left.type !== right.type) return false
   if (left.type === 'named' && right.type === 'named') return left.accountId === right.accountId
+  if (left.type === 'bound-implicit' && right.type === 'bound-implicit') {
+    return left.accountId === right.accountId
+  }
   return true
 }
 
 function selectionKey(selection: NearImportPageSelection): string {
-  return selection.type === 'named' ? `named:${selection.accountId}` : selection.type
+  if (selection.type === 'named') return `named:${selection.accountId}`
+  if (selection.type === 'bound-implicit') return `bound-implicit:${selection.accountId}`
+  return selection.type
 }

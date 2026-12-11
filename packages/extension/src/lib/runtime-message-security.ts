@@ -385,7 +385,7 @@ const isCanonicalHardwarePcztBase64: RuntimeFieldValidator = value =>
   /^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/.test(value)
 const isMnemonicWordCount: RuntimeFieldValidator = value => value === 12 || value === 24
 const isNearImportAccountSelection: RuntimeFieldValidator = value =>
-  value === 'implicit' || value === 'named'
+  value === 'implicit' || value === 'named' || value === 'bound-implicit'
 const isSoftwareWalletProvisioningMode: RuntimeFieldValidator = value =>
   value === 'create' || value === 'import'
 const isMnemonicPhrase: RuntimeFieldValidator = value =>

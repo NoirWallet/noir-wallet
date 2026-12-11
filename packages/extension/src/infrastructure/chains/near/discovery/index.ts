@@ -15,6 +15,7 @@ const MAXIMUM_DISCOVERED_ACCOUNT_COUNT = 32
 const DISCOVERY_TIMEOUT_MS = 5_000
 const FASTNEAR_LOOKUP_TTL_MS = 15_000
 const SCHEME_ORDER = ['ed25519', 'ml-dsa-65'] as const
+const IMPLICIT_ACCOUNT_ID = /^[0-9a-f]{64}$/
 
 export type NearDiscoveryFlow = 'mnemonic' | 'private-key' | 'ledger'
 export type NearCandidateKeyScheme = (typeof SCHEME_ORDER)[number]
@@ -161,7 +162,9 @@ function accountIdsToVerify(
   }
   for (const hit of hits) {
     if (isDiscoveredNamedAccountId(hit.accountId)) add(hit.accountId)
-    else if (flow !== 'mnemonic' && implicit.has(hit.accountId)) add(hit.accountId)
+    else if (flow === 'mnemonic' && isOtherImplicitAccountId(hit.accountId, implicit)) {
+      add(hit.accountId)
+    } else if (flow !== 'mnemonic' && implicit.has(hit.accountId)) add(hit.accountId)
   }
   if (flow !== 'mnemonic') {
     for (const accountId of implicitAccountIds) add(accountId)
@@ -171,6 +174,13 @@ function accountIdsToVerify(
 
 function isDiscoveredNamedAccountId(accountId: string): boolean {
   return accountId.endsWith('.near') || accountId.endsWith('.testnet')
+}
+
+function isOtherImplicitAccountId(
+  accountId: string,
+  derivedImplicitIds: ReadonlySet<string>
+): boolean {
+  return IMPLICIT_ACCOUNT_ID.test(accountId) && !derivedImplicitIds.has(accountId)
 }
 
 async function readAccountViews(input: {
@@ -259,10 +269,9 @@ async function confirmAccessKey(
   }
 }
 
-// Mnemonic import always opens the account page. This lookup still returns named
-// accounts only; the page supplies the implicit account from the derived address.
-// Private-key and Ledger include an ed25519 implicit account when it is on chain,
-// and when this lookup found no named account.
+// The derived implicit account stays off the mnemonic list. The page reads it
+// from the derived address. Other 64-hex accounts stay when they exist and a
+// queried key is full access. Private-key and Ledger keep their own implicit row.
 function selectCandidates(input: {
   readonly flow: NearDiscoveryFlow
   readonly views: readonly AccountView[]
@@ -279,26 +288,49 @@ function selectCandidates(input: {
         view.exists &&
         view.keys.some(key => key.fullAccess)
     )
-    .map(view => toCandidate(view, 'named', input.importedAccountIds))
+    .map(view => toCandidate(view, 'named', input.importedAccountIds, implicit))
     .sort(compareByBalanceThenAccountId)
-  if (input.flow === 'mnemonic') return named
+  if (input.flow === 'mnemonic') {
+    const boundImplicit = input.views
+      .filter(
+        view =>
+          isOtherImplicitAccountId(view.accountId, implicit) &&
+          view.exists &&
+          view.keys.some(key => key.fullAccess)
+      )
+      .map(view =>
+        toCandidate(fullAccessKeys(view), 'implicit', input.importedAccountIds, implicit)
+      )
+      .sort(compareByBalanceThenAccountId)
+    return [...named, ...boundImplicit]
+  }
 
   const implicitCandidates = input.implicitAccountIds.flatMap(accountId => {
     const view = viewById.get(accountId)
     if (!view || (!view.exists && named.length > 0)) return []
-    return [toCandidate(view, 'implicit', input.importedAccountIds)]
+    return [toCandidate(view, 'implicit', input.importedAccountIds, implicit)]
   })
   implicitCandidates.sort((left, right) => left.accountId.localeCompare(right.accountId))
   return [...named, ...implicitCandidates]
 }
 
+function fullAccessKeys(view: AccountView): AccountView {
+  return {
+    accountId: view.accountId,
+    exists: view.exists,
+    balanceYocto: view.balanceYocto,
+    keys: view.keys.filter(key => key.fullAccess)
+  }
+}
+
 function toCandidate(
   view: AccountView,
   kind: 'named' | 'implicit',
-  importedAccountIds: ReadonlySet<string>
+  importedAccountIds: ReadonlySet<string>,
+  derivedImplicitIds: ReadonlySet<string>
 ): NearAccountCandidate {
   const present = new Set(view.keys.map(key => key.scheme))
-  if (kind === 'implicit') present.add('ed25519')
+  if (kind === 'implicit' && derivedImplicitIds.has(view.accountId)) present.add('ed25519')
   return Object.freeze({
     accountId: view.accountId,
     kind,

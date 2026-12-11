@@ -20,6 +20,7 @@ import {
 } from '@/core/chains/near/mnemonic-create'
 import {
   applyNearMnemonicImportPlan,
+  nearImportPreviewCandidate,
   parseNearYoctoBalance,
   planNearImportAccountCommit,
   type NearMnemonicImportPlan
@@ -50,6 +51,8 @@ export interface NearImportNamedAccount {
   readonly mlDsaFullAccess: boolean
 }
 
+export type NearImportBoundImplicitAccount = NearImportNamedAccount
+
 export type NearImportAccountDiscovery =
   | {
       readonly status: 'ready'
@@ -62,6 +65,7 @@ export type NearImportAccountDiscovery =
       readonly implicitEd25519FullAccess: boolean | null
       readonly truncated: boolean
       readonly namedAccounts: readonly NearImportNamedAccount[]
+      readonly boundImplicitAccounts: readonly NearImportBoundImplicitAccount[]
       readonly existingAccount: ImportedNearAccountOwner | null
     }
   | { readonly status: 'unavailable' }
@@ -94,7 +98,7 @@ export async function commitImportedNearAccountPage(input: {
   readonly walletId: string
   readonly accountId: string
   readonly wordCount: 12 | 24
-  readonly selection: 'implicit' | 'named'
+  readonly selection: 'implicit' | 'named' | 'bound-implicit'
   readonly nearAccountId: string
   readonly mlDsaFullAccess: boolean
 }): Promise<{ readonly status: 'committed' | 'unavailable' }> {
@@ -102,6 +106,9 @@ export async function commitImportedNearAccountPage(input: {
     const network = DEFAULT_NETWORK === 'mainnet' ? 'mainnet' : 'testnet'
     if (input.selection === 'implicit') {
       return await commitImplicitNearImport(input, network)
+    }
+    if (input.selection === 'bound-implicit') {
+      return await commitBoundImplicitNearImport(input, network)
     }
     const plan = planNearImportAccountCommit({
       network,
@@ -147,7 +154,9 @@ export async function handleNearImportAccountMessage(
     if (
       !isScopeMessage(message) ||
       !isWordCount(message.wordCount) ||
-      (message.selection !== 'implicit' && message.selection !== 'named') ||
+      (message.selection !== 'implicit' &&
+        message.selection !== 'named' &&
+        message.selection !== 'bound-implicit') ||
       typeof message.nearAccountId !== 'string' ||
       typeof message.mlDsaFullAccess !== 'boolean'
     ) {
@@ -182,21 +191,24 @@ async function assembleNearImportAccountDiscovery(input: {
     importedAccountIds: new Set(input.imported.owners.keys()),
     rpc: recordMlDsaFullAccess(input.rpc, input.mlDsaPublicKey, mlDsaFullAccess)
   })
-  const namedAccounts = discovered.candidates.flatMap(candidate => {
-    if (candidate.kind !== 'named' || candidate.accountId === input.ed25519.implicitAddress) {
-      return []
-    }
-    return [
-      {
-        accountId: candidate.accountId,
-        balanceYocto: readYocto(candidate.balanceYocto),
-        alreadyImported: candidate.alreadyImported,
-        mlDsaFullAccess: mlDsaFullAccess.has(candidate.accountId)
-      }
-    ]
-  })
+  const namedAccounts = importAccountsFromCandidates(
+    discovered.candidates,
+    'named',
+    input.ed25519.implicitAddress,
+    mlDsaFullAccess
+  )
+  const boundImplicitAccounts = importAccountsFromCandidates(
+    discovered.candidates,
+    'implicit',
+    input.ed25519.implicitAddress,
+    mlDsaFullAccess
+  )
   const implicit = await readImplicitAccount(input.rpc, input.ed25519.implicitAddress)
-  if (implicit.status === 'unknown' && namedAccounts.length === 0) {
+  if (
+    implicit.status === 'unknown' &&
+    namedAccounts.length === 0 &&
+    boundImplicitAccounts.length === 0
+  ) {
     return { status: 'unavailable' }
   }
   const implicitMlDsaFullAccess =
@@ -222,12 +234,111 @@ async function assembleNearImportAccountDiscovery(input: {
     implicitEd25519FullAccess,
     truncated: discovered.truncated,
     namedAccounts,
+    boundImplicitAccounts,
     existingAccount: preferredImportedNearAccount({
-      namedAccountIds: namedAccounts.map(account => account.accountId),
+      namedAccountIds: [
+        ...namedAccounts.map(account => account.accountId),
+        ...boundImplicitAccounts.map(account => account.accountId)
+      ],
       implicitAddress: input.ed25519.implicitAddress,
       owners: input.imported.owners
     })
   }
+}
+
+function importAccountsFromCandidates(
+  candidates: readonly {
+    readonly accountId: string
+    readonly kind: 'named' | 'implicit'
+    readonly balanceYocto: string | null
+    readonly alreadyImported: boolean
+  }[],
+  kind: 'named' | 'implicit',
+  implicitAddress: string,
+  mlDsaFullAccess: ReadonlySet<string>
+): NearImportNamedAccount[] {
+  return candidates
+    .flatMap(candidate => {
+      if (
+        candidate.kind !== kind ||
+        candidate.accountId === implicitAddress ||
+        nearImportPreviewCandidate({ accountId: candidate.accountId, kind }) === null
+      ) {
+        return []
+      }
+      return [
+        {
+          accountId: candidate.accountId,
+          balanceYocto: readYocto(candidate.balanceYocto),
+          alreadyImported: candidate.alreadyImported,
+          mlDsaFullAccess: mlDsaFullAccess.has(candidate.accountId)
+        }
+      ]
+    })
+    .sort(compareNearImportAccounts)
+}
+
+function compareNearImportAccounts(
+  left: NearImportNamedAccount,
+  right: NearImportNamedAccount
+): number {
+  const leftBalance = left.balanceYocto === null ? -1n : BigInt(left.balanceYocto)
+  const rightBalance = right.balanceYocto === null ? -1n : BigInt(right.balanceYocto)
+  if (leftBalance === rightBalance) return left.accountId.localeCompare(right.accountId)
+  return leftBalance > rightBalance ? -1 : 1
+}
+
+async function commitBoundImplicitNearImport(
+  input: {
+    readonly walletId: string
+    readonly accountId: string
+    readonly wordCount: 12 | 24
+    readonly nearAccountId: string
+  },
+  network: 'mainnet' | 'testnet'
+): Promise<{ readonly status: 'committed' | 'unavailable' }> {
+  return withNearImportTools(input.walletId, input.accountId, async tools => {
+    const ed25519 = await tools.effect.derive('ed25519')
+    const mlDsa = input.wordCount === 24 ? await tools.effect.derive('ml-dsa-65') : null
+    const config = NEAR_NETWORKS[network]
+    const rpc = createConfiguredNearRpcClient({ chainId: config.chainId, rpcUrl: config.rpcUrl })
+    const discovered = await assembleNearImportAccountDiscovery({
+      network,
+      ed25519: { publicKey: ed25519.publicKey, implicitAddress: ed25519.implicitAddress },
+      mlDsaPublicKey: mlDsa?.publicKey ?? null,
+      imported: await loadImportedNearAccounts(network, {
+        walletId: input.walletId,
+        accountId: input.accountId
+      }),
+      rpc
+    })
+    if (discovered.status !== 'ready') return { status: 'unavailable' }
+    const bound = discovered.boundImplicitAccounts.find(
+      account => account.accountId === input.nearAccountId
+    )
+    if (
+      !bound ||
+      bound.alreadyImported ||
+      bound.accountId === ed25519.implicitAddress ||
+      input.nearAccountId === ed25519.implicitAddress
+    ) {
+      return { status: 'unavailable' }
+    }
+    const plan = planNearImportAccountCommit({
+      network,
+      wordCount: input.wordCount,
+      selection: {
+        type: 'bound-implicit',
+        accountId: bound.accountId,
+        mlDsaFullAccess: bound.mlDsaFullAccess
+      },
+      implicitAddress: ed25519.implicitAddress
+    })
+    if (plan.keys.length === 0 && plan.pin === null) return { status: 'unavailable' }
+    await applyNearMnemonicImportPlan(plan, tools.effect, bound.accountId)
+    await deleteUnplannedKeys(tools, input.walletId, input.accountId, plan)
+    return { status: 'committed' }
+  })
 }
 
 async function commitImplicitNearImport(

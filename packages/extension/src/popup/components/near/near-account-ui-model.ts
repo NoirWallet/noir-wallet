@@ -292,6 +292,7 @@ function formatNearDiscoveryBalance(balanceYocto: string | null): string {
 export type NearImportPageSelection =
   | { readonly type: 'create-named' }
   | { readonly type: 'named'; readonly accountId: string }
+  | { readonly type: 'bound-implicit'; readonly accountId: string }
   | { readonly type: 'implicit' }
 
 export type NearImportPageAction = 'create-named' | 'start-implicit' | 'adopt'
@@ -312,6 +313,7 @@ export interface NearImportPageInput {
   readonly implicitAlreadyImported: boolean
   readonly implicitEd25519FullAccess: boolean | null
   readonly namedAccounts: readonly NearImportPageAccount[]
+  readonly boundImplicitAccounts: readonly NearImportPageAccount[]
   readonly truncated: boolean
 }
 
@@ -326,6 +328,7 @@ export interface NearImportPageRowView {
 
 export interface NearImportPageView {
   readonly showCreateNamed: boolean
+  readonly showPrivateKeyImportWarning: boolean
   readonly rows: readonly NearImportPageRowView[]
   readonly defaultSelection: NearImportPageSelection | null
   readonly truncated: boolean
@@ -333,7 +336,11 @@ export interface NearImportPageView {
 
 export function nearImportPageView(input: NearImportPageInput): NearImportPageView {
   const named = input.namedAccounts.filter(account => account.accountId !== input.implicitAddress)
-  const showCreateNamed = named.length === 0 && input.network === 'mainnet'
+  const boundImplicit = input.boundImplicitAccounts.filter(
+    account => account.accountId !== input.implicitAddress
+  )
+  const showCreateNamed =
+    named.length === 0 && boundImplicit.length === 0 && input.network === 'mainnet'
   const rows: NearImportPageRowView[] = []
   if (showCreateNamed) {
     rows.push({
@@ -346,22 +353,16 @@ export function nearImportPageView(input: NearImportPageInput): NearImportPageVi
     })
   }
   for (const account of named) {
-    rows.push({
-      selection: { type: 'named', accountId: account.accountId },
-      labelKey: null,
-      accountId: account.accountId,
-      balance: discoveryBalance({
-        accountId: account.accountId,
-        kind: 'named',
-        balanceYocto: account.balanceYocto,
-        keySchemes: [],
-        fullAccess: false,
-        alreadyImported: account.alreadyImported,
-        balanceState: account.balanceState
-      }),
-      disabled: account.alreadyImported,
-      hintKey: null
-    })
+    rows.push(importAccountRow(account, { type: 'named', accountId: account.accountId }, null))
+  }
+  for (const account of boundImplicit) {
+    rows.push(
+      importAccountRow(
+        account,
+        { type: 'bound-implicit', accountId: account.accountId },
+        'nearAccountKindImplicit'
+      )
+    )
   }
   const phraseKeyRemoved =
     !input.implicitAlreadyImported &&
@@ -387,9 +388,33 @@ export function nearImportPageView(input: NearImportPageInput): NearImportPageVi
   })
   return {
     showCreateNamed,
+    showPrivateKeyImportWarning: named.length + boundImplicit.length > 1,
     rows,
     defaultSelection: defaultImportPageSelection(rows),
     truncated: input.truncated
+  }
+}
+
+function importAccountRow(
+  account: NearImportPageAccount,
+  selection: NearImportPageSelection,
+  labelKey: NearImportPageRowView['labelKey']
+): NearImportPageRowView {
+  return {
+    selection,
+    labelKey,
+    accountId: account.accountId,
+    balance: discoveryBalance({
+      accountId: account.accountId,
+      kind: selection.type === 'bound-implicit' ? 'implicit' : 'named',
+      balanceYocto: account.balanceYocto,
+      keySchemes: [],
+      fullAccess: false,
+      alreadyImported: account.alreadyImported,
+      balanceState: account.balanceState
+    }),
+    disabled: account.alreadyImported,
+    hintKey: null
   }
 }
 
@@ -399,7 +424,7 @@ export function nearImportPageAction(input: {
   readonly implicitBalanceReady: boolean
 }): NearImportPageAction | null {
   if (input.selection.type === 'create-named') return 'create-named'
-  if (input.selection.type === 'named') return 'adopt'
+  if (input.selection.type === 'named' || input.selection.type === 'bound-implicit') return 'adopt'
   if (!input.implicitBalanceReady) return null
   return input.implicitExists ? 'adopt' : 'start-implicit'
 }
@@ -459,6 +484,8 @@ function defaultImportPageSelection(
   if (createNamed) return createNamed.selection
   const named = rows.find(row => row.selection.type === 'named' && !row.disabled)
   if (named) return named.selection
+  const boundImplicit = rows.find(row => row.selection.type === 'bound-implicit' && !row.disabled)
+  if (boundImplicit) return boundImplicit.selection
   const implicit = rows.find(row => row.selection.type === 'implicit' && !row.disabled)
   return implicit?.selection ?? null
 }

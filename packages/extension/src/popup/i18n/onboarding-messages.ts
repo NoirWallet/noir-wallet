@@ -430,6 +430,11 @@ export const onboardingMessages = {
     '계정을 32개보다 많이 찾았습니다. 앞의 32개만 표시합니다.',
     '找到超過 32 個帳戶，只顯示前 32 個。'
   ],
+  nearMnemonicPrivateKeyImportWarning: [
+    'This recovery phrase imports one NEAR account. To import more than one account, use private key import.',
+    '이 복구 구문은 NEAR 계정을 하나만 가져옵니다. 둘 이상을 가져오려면 개인 키 가져오기를 사용하세요.',
+    '此助記詞只能匯入一個 NEAR 帳戶。若要一次匯入多個帳戶，請使用私鑰匯入。'
+  ],
   nearDiscoveryEmptyMlDsa: [
     'No NEAR account uses this key.',
     '이 키를 쓰는 NEAR 계정이 없습니다.',

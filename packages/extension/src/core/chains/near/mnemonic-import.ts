@@ -157,6 +157,37 @@ export function nearImportNeedsAccountChoice(input: {
   return input.nearSelected
 }
 
+/**
+ * Testnet with no named account and no other bound implicit account imports the
+ * index 0 implicit account. Every other selected import still opens the chooser.
+ */
+export function nearImportContinueIntent(input: {
+  readonly network: 'mainnet' | 'testnet'
+  readonly namedCandidateCount: number
+  readonly boundImplicitCandidateCount: number
+  readonly mlDsaFullAccess: boolean
+}): NearImportIntent {
+  const extraAccounts = input.namedCandidateCount + input.boundImplicitCandidateCount
+  if (input.network !== 'mainnet' && extraAccounts <= 0) {
+    return { type: 'implicit', mlDsaFullAccess: input.mlDsaFullAccess === true }
+  }
+  return { type: 'pending' }
+}
+
+/** A named account id, or any 64-lowercase-hex implicit account id. */
+export function nearImportPreviewCandidate(input: {
+  readonly accountId: string
+  readonly kind: 'named' | 'implicit'
+}): { readonly accountId: string; readonly kind: 'named' | 'implicit' } | null {
+  if (input.kind === 'implicit') {
+    return isBoundImplicitAccountId(input.accountId)
+      ? { accountId: input.accountId, kind: 'implicit' }
+      : null
+  }
+  if (!isSelectableNearAccountId(input.accountId)) return null
+  return { accountId: input.accountId, kind: 'named' }
+}
+
 /** The discovery page opens only for a selected import that still has to choose an account. */
 export function nearMnemonicImportOpensAccountPage(input: {
   readonly nearSelected: boolean
@@ -179,6 +210,12 @@ export function planNearImportAccountCommit(input: {
   readonly selection:
     | { readonly type: 'implicit'; readonly mlDsaFullAccess: boolean }
     | { readonly type: 'named'; readonly accountId: string; readonly mlDsaFullAccess: boolean }
+    | {
+        readonly type: 'bound-implicit'
+        readonly accountId: string
+        readonly mlDsaFullAccess: boolean
+      }
+  readonly implicitAddress?: string
   readonly implicitAccount?: {
     readonly exists: boolean
     readonly ed25519FullAccess: boolean
@@ -188,6 +225,17 @@ export function planNearImportAccountCommit(input: {
     input.selection.type === 'implicit' &&
     input.implicitAccount !== undefined &&
     implicitNearImportBlocked(input.implicitAccount)
+  ) {
+    return SKIPPED
+  }
+  if (input.selection.type === 'named' && !isSelectableNearAccountId(input.selection.accountId)) {
+    return SKIPPED
+  }
+  if (
+    input.selection.type === 'bound-implicit' &&
+    (input.implicitAddress === undefined ||
+      input.selection.accountId === input.implicitAddress ||
+      !isBoundImplicitAccountId(input.selection.accountId))
   ) {
     return SKIPPED
   }
@@ -252,7 +300,7 @@ export function planNearMnemonicImport(input: NearMnemonicImportInput): NearMnem
       startImplicit: input.network === 'mainnet'
     })
   }
-  if (!isSelectableNearAccountId(input.choice.accountId)) return SKIPPED
+  if (!isDiscoveredImportAccountId(input.choice.accountId)) return SKIPPED
   const mlDsa = input.wordCount === 24 && input.choice.mlDsaFullAccess
   return Object.freeze({
     route: 'congratulations',
@@ -291,6 +339,9 @@ export async function applyNearMnemonicImportPlan(
       : null
   const ed25519 = await effect.derive('ed25519')
   const implicitAddress = ed25519.implicitAddress
+  if (selected !== null && selected === implicitAddress) {
+    throw new Error('NEAR import account is missing')
+  }
   const mlDsa = plan.keys.some(key => key.scheme === 'ml-dsa-65')
     ? await effect.derive('ml-dsa-65')
     : null
@@ -387,7 +438,7 @@ export function parseNearMnemonicImportChoice(value: unknown): NearMnemonicImpor
   if (typeof record.accountId !== 'string' || typeof record.mlDsaFullAccess !== 'boolean') {
     throw new Error('NEAR import choice is invalid')
   }
-  if (!isSelectableNearAccountId(record.accountId)) {
+  if (!isDiscoveredImportAccountId(record.accountId)) {
     throw new Error('NEAR import choice is invalid')
   }
   return {
@@ -431,10 +482,18 @@ function canImportNearAccount(input: NearMnemonicImportInput): boolean {
 }
 
 function requireSelectedAccount(accountId: string | null): string {
-  if (accountId === null || !isSelectableNearAccountId(accountId)) {
+  if (accountId === null || !isDiscoveredImportAccountId(accountId)) {
     throw new Error('NEAR import account is missing')
   }
   return accountId
+}
+
+function isBoundImplicitAccountId(value: string): boolean {
+  return IMPLICIT_ACCOUNT_ID.test(value)
+}
+
+function isDiscoveredImportAccountId(value: string): boolean {
+  return isSelectableNearAccountId(value) || isBoundImplicitAccountId(value)
 }
 
 function isSelectableNearAccountId(value: string): boolean {
