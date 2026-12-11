@@ -6,6 +6,7 @@ import {
   createRheaSwapClient,
   getRheaSwapErrorMessage,
   getRheaSwapQuoteFailure,
+  getSwapPrepareRequoteMessage,
   retrySwapRead,
   RheaSwapClientError
 } from '../../../src/popup/services/rhea-swap-client.ts'
@@ -96,7 +97,7 @@ test('retries one invalid swap read and keeps a persistent runtime error out of 
     new Error('The message port closed before a response was received.')
   ]) {
     expect(getRheaSwapQuoteFailure(failure)).toEqual({
-      message: 'Swap is temporarily unavailable.',
+      message: 'No route found. Try a different amount or token.',
       retryable: true
     })
   }
@@ -139,9 +140,12 @@ test('shows the minimum-return failure when preparing a recovered EVM Swap', asy
   const failure = await retrySwapRead(prepare, () => true).catch(error => error)
   expect(failure).toMatchObject({ code: 'minimum-return-not-met' })
   expect(attempts).toBe(1)
-  expect(getRheaSwapErrorMessage(failure)).toBe(
-    'The Swap no longer meets the minimum amount to receive. Get a new quote.'
-  )
+  const notice = 'Refresh quote or adjust slippage.'
+  expect(getRheaSwapErrorMessage(failure)).toBe(notice)
+  const sequentialFailure = new RheaSwapClientError(failure.message)
+  expect(
+    getSwapPrepareRequoteMessage('evm-estimate-swap-gas-after-approval', sequentialFailure)
+  ).toBe(notice)
 })
 
 test('shares one catalog request and retains the last complete snapshot after a failed refresh', async () => {

@@ -53,10 +53,10 @@ export type CombinedEvmSwapProgress = {
   readonly approvalHash?: string
 } & (
   | { readonly status: 'approving' | 'submitting' }
-  | { readonly status: 'approval-failed'; readonly message: string }
+  | { readonly status: 'approval-failed'; readonly message?: string }
   | {
       readonly status: 'review-required'
-      readonly message: string
+      readonly message?: string
       readonly reason?: CombinedReviewReason
     }
   | { readonly status: 'broadcast'; readonly swapId: string; readonly swapHash: string }
@@ -354,20 +354,17 @@ export class CombinedEvmSwap {
     }
     const approvalHash = origin(approval)?.evidence?.transactionHash ?? record.progress.approvalHash
     const base = { approvalId: input.approvalId, ...(approvalHash ? { approvalHash } : {}) }
-    const review = (message: string, reason?: CombinedReviewReason) =>
+    const review = (message?: string, reason?: CombinedReviewReason) =>
       this.update(record, { ...base, status: 'review-required', message, reason })
     const reviewFee = () =>
       review('The network fee exceeds the limit you approved.', 'fee-cap-exceeded')
     const approvalFailed = (graph: TransactionGraph | null, message?: string) => {
       const hash = origin(graph)?.evidence?.transactionHash ?? approvalHash
-      const reverted = (origin(graph)?.failure ?? graph?.root.failure)?.code === 'reverted'
       return this.update(record, {
         approvalId: input.approvalId,
         ...(hash ? { approvalHash: hash } : {}),
         status: 'approval-failed',
-        message: reverted
-          ? 'Token approval reverted on-chain. Start a new Swap.'
-          : (message ?? 'Token approval failed. Start a new Swap.')
+        message
       })
     }
     const swapReview = record.swap && (await readReviewed(record.swap.id, record.swap.fingerprint))
@@ -551,9 +548,7 @@ export class CombinedEvmSwap {
           if (!record.simulationRetryAfter) {
             return this.write({ ...record, simulationRetryAfter: Date.now() + 3_000 })
           }
-          return review(
-            'Token approved. This Swap route could not be verified. Review a new quote.'
-          )
+          return review()
         }
       }
       throw error

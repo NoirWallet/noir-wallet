@@ -73,7 +73,6 @@ interface TokenPickerProps<Row> {
   readonly emptyMessage?: string
   readonly loading?: boolean
   readonly toolbar?: ReactNode
-  readonly status?: ReactNode
   readonly afterRows?: ReactNode
   readonly discovery?: TokenPickerDiscovery
   readonly spotPrices?: PickerSpotPrices<Row>
@@ -94,7 +93,6 @@ export function TokenPicker<Row>({
   emptyMessage = 'No tokens found',
   loading = false,
   toolbar,
-  status,
   afterRows,
   discovery,
   spotPrices
@@ -275,7 +273,6 @@ export function TokenPicker<Row>({
             )}
           </div>
         )}
-        {status}
         {tokenDiscovery.inspecting && (
           <p role="status" className="mt-2 text-xs text-muted">
             Verifying token...

@@ -24,12 +24,15 @@ import {
   type RheaSwapSubmissionView
 } from '@/core/services/rhea-swap'
 import type { RheaSwapTransactionBinding } from '@/core/transactions/domain'
+import { EVM_MINIMUM_RETURN_NOTICE } from '@/core/chains/evm/runtime-contract'
+import { getRheaSwapMinimumAmountMessage } from '@/core/services/rhea-swap/rhea-swap-error'
 import { classifyError, isRpcEndpointError } from '@/lib/errors'
 import { EvmWalletClientError } from './evm-wallet-client'
 import {
   getSwapQuoteFailureMessage,
   isSwapQuotePriceMoved,
   isSwapQuoteTimeout,
+  NO_SWAP_ROUTE_NOTICE,
   readSwapErrorReason
 } from './swap-quote-error-message'
 
@@ -87,20 +90,30 @@ export function isRetryableSwapRead(error: unknown): boolean {
 
 export async function retrySwapRead<T>(
   read: () => Promise<T>,
-  isCurrent: () => boolean
+  isCurrent: () => boolean,
+  shouldRetry = isRetryableSwapRead
 ): Promise<T> {
   try {
     return await read()
   } catch (error) {
-    if (!isCurrent() || !isRetryableSwapRead(error)) throw error
+    if (!isCurrent() || !shouldRetry(error)) throw error
+    console.error(error)
     await new Promise<void>(resolve => setTimeout(resolve, 300))
     if (!isCurrent()) throw error
-    console.error(error)
     return read()
   }
 }
 
+function isMinimumReturnFailure(error: unknown): boolean {
+  return (
+    error instanceof Error &&
+    ((error instanceof EvmWalletClientError && error.code === 'minimum-return-not-met') ||
+      error.message === EVM_MINIMUM_RETURN_NOTICE)
+  )
+}
+
 export function getRheaSwapErrorMessage(error: unknown): string {
+  if (isMinimumReturnFailure(error)) return EVM_MINIMUM_RETURN_NOTICE
   if (
     isInvalidSwapResponse(error) ||
     (error instanceof Error && TEMPORARY_SWAP_RUNTIME_ERRORS.has(error.message))
@@ -109,9 +122,6 @@ export function getRheaSwapErrorMessage(error: unknown): string {
   }
   if (error instanceof EvmWalletClientError && error.code === 'network-unavailable') {
     return 'Could not reach the source network. Please try again shortly.'
-  }
-  if (error instanceof EvmWalletClientError && error.code === 'minimum-return-not-met') {
-    return error.message
   }
   if (isSwapQuotePriceMoved(error))
     return getSwapQuoteFailureMessage(error) ?? classifyError(error).userMessage
@@ -123,7 +133,7 @@ export function getRheaSwapErrorMessage(error: unknown): string {
     return 'Swap transaction details differ from the quote. Get a new quote.'
   }
   if (error.message === 'The approval or Swap transaction reverted during simulation.') {
-    return 'This Swap route could not be verified. Refresh the quote or choose another provider.'
+    return NO_SWAP_ROUTE_NOTICE
   }
   return (
     getSwapQuoteFailureMessage(error) ??
@@ -133,11 +143,10 @@ export function getRheaSwapErrorMessage(error: unknown): string {
 
 export function getSwapPrepareRequoteMessage(stage: string, error: unknown): string | null {
   if (
-    stage === 'evm-prepare-contract-call' &&
-    error instanceof EvmWalletClientError &&
-    error.code === 'minimum-return-not-met'
+    (stage === 'evm-prepare-contract-call' || stage === 'evm-estimate-swap-gas-after-approval') &&
+    isMinimumReturnFailure(error)
   )
-    return error.message
+    return EVM_MINIMUM_RETURN_NOTICE
   if (stage !== 'rhea-prepare') return null
   if (isSwapQuotePriceMoved(error)) return getRheaSwapErrorMessage(error)
   return error instanceof Error && /quote.{0,32}expir|expir.{0,32}quote/i.test(error.message)
@@ -150,12 +159,13 @@ export function getRheaSwapQuoteFailure(error: unknown): {
   retryable: boolean
 } {
   const specific = getSwapQuoteFailureMessage(error)
-  if (isRetryableSwapRead(error)) {
-    return { message: SWAP_TEMPORARILY_UNAVAILABLE, retryable: true }
-  }
+  const minimum = error instanceof Error ? getRheaSwapMinimumAmountMessage(error.message) : null
   return {
-    message: getRheaSwapErrorMessage(error),
+    message: isMinimumReturnFailure(error)
+      ? EVM_MINIMUM_RETURN_NOTICE
+      : (minimum ?? NO_SWAP_ROUTE_NOTICE),
     retryable:
+      isRetryableSwapRead(error) ||
       specific === 'Quote unavailable. Please try again.' ||
       (!specific && classifyError(error).retryable)
   }

@@ -52,7 +52,7 @@ interface SwapReviewViewProps {
   quoteChanges?: ReactNode
   confirmDisabled?: boolean
   onAcceptNewPrice?: () => void
-  onRefreshQuote?: () => void
+  onRefreshQuote: () => void
   quoteExpired?: boolean
   quoteRefreshing?: boolean
   provider?: string
@@ -79,7 +79,7 @@ interface SwapReviewViewProps {
   feeLoading?: boolean
   feeUnavailable?: boolean
   feeError?: boolean
-  onRetryFee?: () => void
+  onRetryFee: () => void
   fundingSource?: FundingSource
   sourceNetworkFee?: { readonly amount: string; readonly symbol: string } | null
   combinedNetworkFee?: { readonly amount: string; readonly symbol: string }
@@ -166,7 +166,6 @@ export function SwapReviewView({
   const [showMore, setShowMore] = useState(false)
   const [showApprovalDetails, setShowApprovalDetails] = useState(false)
   const sourceAddress = sourceAccount?.address ?? sourceTransferDetails?.sender
-  const destinationAddress = destinationAccount?.address ?? recipient
   const sourceNetwork = sourceTransferDetails?.network ?? formatChainName(tokenIn.blockchain)
   const destinationNetwork = destinationDetails?.network ?? formatChainName(tokenOut.blockchain)
   const sourceBadge =
@@ -195,9 +194,11 @@ export function SwapReviewView({
     refresh:
       preparationError && onRetryPreparation
         ? { onClick: onRetryPreparation, retry: true }
-        : quoteExpired && onRefreshQuote
+        : quoteExpired
           ? { onClick: onRefreshQuote }
-          : undefined,
+          : feeError
+            ? { onClick: onRetryFee, retry: true }
+            : undefined,
     accept:
       quoteAcceptanceLabel && onAcceptNewPrice
         ? { label: quoteAcceptanceLabel, onClick: onAcceptNewPrice }
@@ -224,8 +225,6 @@ export function SwapReviewView({
               token={tokenIn}
               amount={amountIn}
               fiatValue={fromFiat}
-              account={{ ...sourceAccount, address: sourceAddress, badge: sourceBadge }}
-              showAccountDetails={!onRefreshQuote}
             />
             <div className="flex h-3 items-center pl-4 text-muted/60" aria-hidden="true">
               <ReviewDownTriangle />
@@ -235,9 +234,7 @@ export function SwapReviewView({
               token={tokenOut}
               amount={amountOut}
               fiatValue={toFiat}
-              account={{ ...destinationAccount, address: destinationAddress }}
               loading={quoteRefreshing}
-              showAccountDetails={!onRefreshQuote}
             />
           </div>
         )}
@@ -323,22 +320,20 @@ export function SwapReviewView({
               <RouteProviderLabel router={provider} routerName={routerName} />
             </DetailItem>
           )}
-          {onRefreshQuote && (
-            <div className="flex items-center justify-between gap-3 py-2">
-              <button
-                type="button"
-                className="inline-flex min-h-8 items-center gap-1 text-sm text-muted hover:text-foreground"
-                onClick={() => setShowMore(value => !value)}
-                aria-expanded={showMore}
-              >
-                {showMore ? 'Show less' : 'Show more'}
-                <Icon icon={showMore ? 'lucide:chevron-up' : 'lucide:chevron-down'} width={14} />
-              </button>
-            </div>
-          )}
-          {(!onRefreshQuote || showMore) && (
+          <div className="flex items-center justify-between gap-3 py-2">
+            <button
+              type="button"
+              className="inline-flex min-h-8 items-center gap-1 text-sm text-muted hover:text-foreground"
+              onClick={() => setShowMore(value => !value)}
+              aria-expanded={showMore}
+            >
+              {showMore ? 'Show less' : 'Show more'}
+              <Icon icon={showMore ? 'lucide:chevron-up' : 'lucide:chevron-down'} width={14} />
+            </button>
+          </div>
+          {showMore && (
             <>
-              {onRefreshQuote && sourceAddress && (
+              {sourceAddress && (
                 <DetailItem label="Used account">
                   <SwapReviewParty
                     account={{ ...sourceAccount, address: sourceAddress, badge: sourceBadge }}
@@ -475,18 +470,10 @@ export function SwapReviewView({
           )}
         </div>
 
-        {preparationError || (quoteExpired && !quoteRefreshing) ? (
-          <TransactionNotice
-            message={preparationError ?? 'Quote expired.'}
-            tone={preparationError ? 'error' : 'muted'}
-            className="mt-3"
-          />
-        ) : feeError && onRetryFee ? (
-          <TransactionNotice
-            message="Could not estimate network fee"
-            onRetry={onRetryFee}
-            className="mt-3"
-          />
+        {preparationError ? (
+          <TransactionNotice message={preparationError} className="mt-3" />
+        ) : quoteExpired ? null : feeError ? (
+          <TransactionNotice message="Network fee unavailable." className="mt-3" />
         ) : insufficient ? (
           <TransactionNotice
             className="mt-3"
@@ -538,17 +525,13 @@ function QuoteAssetRow({
   token,
   amount,
   fiatValue,
-  account,
-  loading,
-  showAccountDetails = true
+  loading
 }: {
   direction: 'pay' | 'receive'
   token: SwapToken
   amount: string
   fiatValue: string
-  account: SwapReviewAccount
   loading?: boolean
-  showAccountDetails?: boolean
 }) {
   return (
     <section className="flex min-w-0 items-start gap-4">
@@ -578,11 +561,6 @@ function QuoteAssetRow({
             <p className="mt-0.5 text-sm text-muted">
               {formatFiatAmount(fiatValue, { showSign: true })}
             </p>
-            {showAccountDetails && (account.name || account.badge || account.address) && (
-              <div className="mt-2 text-xs font-medium">
-                <SwapReviewParty account={account} align="start" />
-              </div>
-            )}
           </>
         )}
       </div>

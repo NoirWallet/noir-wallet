@@ -1,3 +1,5 @@
+export const EVM_MINIMUM_RETURN_NOTICE = 'Refresh quote or adjust slippage.'
+
 export const EVM_WALLET_RUNTIME_ERROR_CODES = Object.freeze([
   'unavailable',
   'account-unavailable',
@@ -40,8 +42,7 @@ const ERROR_MESSAGES: Readonly<Record<EvmWalletRuntimeErrorCode, string>> = Obje
   'asset-unavailable': 'The selected EVM asset is unavailable',
   'insufficient-funds': 'The EVM balance is insufficient',
   'simulation-failed': 'The EVM transaction failed simulation',
-  'minimum-return-not-met':
-    'The Swap no longer meets the minimum amount to receive. Get a new quote.',
+  'minimum-return-not-met': EVM_MINIMUM_RETURN_NOTICE,
   'network-unavailable': 'The EVM network is unavailable',
   'nonce-recovery-required': 'Resolve the current EVM nonce before sending another transaction',
   'nonce-queue-unavailable': 'Unable to verify the send queue. Try again.',

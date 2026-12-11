@@ -1,12 +1,12 @@
 import { getRheaSwapMinimumAmountMessage } from '@/core/services/rhea-swap/rhea-swap-error'
 
-export const SWAP_QUOTE_DISPLAY_ERROR = 'no route'
+export const NO_SWAP_ROUTE_NOTICE = 'No route found. Try a different amount or token.'
 const UNSUPPORTED_SWAP_DESTINATION =
   'This destination is unavailable for this swap. Choose another asset.'
 
 export function getSwapQuoteNotice(message: string | null | undefined): string | null {
   if (!message) return null
-  if (message === SWAP_QUOTE_DISPLAY_ERROR) return 'No route'
+  if (message === NO_SWAP_ROUTE_NOTICE) return message
   if (message === 'Quote expired. Try again.' || message === 'Shield quote expired. Try again.') {
     return 'Quote expired.'
   }
@@ -98,7 +98,7 @@ export function getSwapQuoteFailureMessage(error: unknown): string | null {
       reason
     )
   ) {
-    return SWAP_QUOTE_DISPLAY_ERROR
+    return NO_SWAP_ROUTE_NOTICE
   }
   return null
 }

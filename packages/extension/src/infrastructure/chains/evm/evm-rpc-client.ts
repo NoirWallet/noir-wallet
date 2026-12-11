@@ -1,5 +1,6 @@
 import { decodeFunctionResult, encodeFunctionData, parseAbi } from 'viem'
 import { DEFAULT_REQUEST_TIMEOUT_MS } from '@/config/extension'
+import { EVM_MINIMUM_RETURN_NOTICE } from '@/core/chains/evm/runtime-contract'
 import { parseChainId } from '@/core/chains/registry'
 import {
   FetchResponseTooLargeError,
@@ -45,12 +46,23 @@ export class EvmRpcError extends Error {
   }
 }
 
+const MINIMUM_RETURN_REVERT_MESSAGE =
+  /^(?:execution reverted:\s*)?min return not reached(?:[ \t]*:[ \t]*0x08c379a0(?:[0-9a-f]{2})*(?:[0-9a-f]?(?:\.{3}|…))?)?$/i
+
+export function isEvmMinimumReturnRevert(code: unknown, message: unknown): boolean {
+  return (
+    code === 3 && typeof message === 'string' && MINIMUM_RETURN_REVERT_MESSAGE.test(message.trim())
+  )
+}
+
 export class EvmSequentialSimulationRevertedError extends Error {
   readonly name = 'EvmSequentialSimulationRevertedError'
 
-  constructor(cause?: unknown) {
+  constructor(cause?: unknown, call: 'approval' | 'swap' | 'sequence' = 'sequence') {
     super(
-      'The approval or Swap transaction reverted during simulation.',
+      call !== 'approval' && isRecord(cause) && isEvmMinimumReturnRevert(cause.code, cause.message)
+        ? EVM_MINIMUM_RETURN_NOTICE
+        : 'The approval or Swap transaction reverted during simulation.',
       isRecord(cause) ? { cause } : undefined
     )
   }
@@ -321,7 +333,7 @@ function readSequentialSimulation(
     return {
       kind: 'approval-reverted',
       block: simulatedBlock,
-      error: new EvmSequentialSimulationRevertedError(preceding.error)
+      error: new EvmSequentialSimulationRevertedError(preceding.error, 'approval')
     }
   }
   if (preceding.status !== '0x1') return null
@@ -336,7 +348,7 @@ function readSequentialSimulation(
     return {
       kind: 'swap-reverted',
       block: simulatedBlock,
-      error: new EvmSequentialSimulationRevertedError(transaction.error)
+      error: new EvmSequentialSimulationRevertedError(transaction.error, 'swap')
     }
   }
   if (transaction.status !== '0x1') return null

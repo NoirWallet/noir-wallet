@@ -90,15 +90,19 @@ test.describe('EVM RPC client', () => {
 
     const swapError = { code: 3, message: 'execution reverted', data: '0xfb8f41b2' }
     const sequenceError = { code: 3, message: `execution reverted: ${ADDRESS}`, data: '0x08c379a0' }
-    for (const [failedSimulation, cause] of [
+    const minimumReturn = { code: 3, message: 'execution reverted: Min return not reached' }
+    for (const [failedSimulation, cause, minimumReturnNotMet] of [
       [simulationResponse({ approvalReturnData: `0x${'0'.repeat(64)}` }), undefined],
       [simulationResponse({ swap: { status: '0x0', error: swapError } }), swapError],
-      [{ error: sequenceError }, sequenceError]
+      [{ error: sequenceError }, sequenceError],
+      [simulationResponse({ swap: { status: '0x0', error: minimumReturn } }), minimumReturn, true],
+      [{ error: minimumReturn }, minimumReturn, true]
     ]) {
       const { estimate, requests } = sequentialSimulationClient([failedSimulation])
       const error = await captureError(estimate())
       expect(error).toBeInstanceOf(EvmSequentialSimulationRevertedError)
       expect(error.cause).toEqual(cause)
+      expect(error.message.includes('slippage')).toBe(minimumReturnNotMet ?? false)
       if (cause === sequenceError) expect(JSON.stringify(error)).not.toContain(ADDRESS)
       expect(requests).toHaveLength(2)
     }

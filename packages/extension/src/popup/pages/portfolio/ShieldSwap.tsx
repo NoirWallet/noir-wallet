@@ -72,7 +72,7 @@ import { findSavedSwapToken, isSameSwapAsset } from '@/popup/services/swap-token
 import {
   getSwapQuoteFailureMessage,
   isSwapQuoteTimeout,
-  SWAP_QUOTE_DISPLAY_ERROR
+  NO_SWAP_ROUTE_NOTICE
 } from '@/popup/services/swap-quote-error-message'
 import {
   canOpenShieldActivity,
@@ -117,9 +117,9 @@ import {
 
 function shieldSwapQuoteErrorMessage(cause: unknown): string {
   const quoteMessage = getSwapQuoteFailureMessage(cause)
-  if (isSwapQuoteTimeout(cause) || quoteMessage === SWAP_QUOTE_DISPLAY_ERROR)
-    return SWAP_QUOTE_DISPLAY_ERROR
-  return quoteMessage ?? (cause instanceof Error ? cause.message : 'Swap quote unavailable')
+  return isSwapQuoteTimeout(cause)
+    ? NO_SWAP_ROUTE_NOTICE
+    : (quoteMessage ?? (cause instanceof Error ? cause.message : 'Swap quote unavailable'))
 }
 
 interface ShieldSwapProps {
@@ -494,7 +494,7 @@ function ShieldSwapForm({
     tokens.length > 0 &&
     (!from || !to || (validAmount && !previewRequest && !reverseUnavailableReason))
   )
-  const previewNotice = getSwapQuoteNotice(noRoute ? SWAP_QUOTE_DISPLAY_ERROR : previewError)
+  const previewNotice = getSwapQuoteNotice(noRoute ? NO_SWAP_ROUTE_NOTICE : previewError)
   const previewOutput =
     preview && to
       ? formatBaseUnitDecimalAmount(preview.amountOutRaw, to.asset.metadata.decimals)

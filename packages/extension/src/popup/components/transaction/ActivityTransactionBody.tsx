@@ -571,10 +571,12 @@ type PrecedingProgress = { readonly step: TransactionProgressStep; readonly refe
 export function ActivityTransactionProgress({
   view,
   precedingProgress,
+  fallbackReferences,
   showProgress = view.isCrossChain || Boolean(precedingProgress)
 }: {
   readonly view: ActivityTransactionView
   readonly precedingProgress?: PrecedingProgress
+  readonly fallbackReferences?: readonly { role: string; hash: string; url: string }[]
   readonly showProgress?: boolean
 }) {
   const { copyToClipboard, showToast, copyFailed, isCopied } = useCopyToClipboard()
@@ -583,7 +585,10 @@ export function ActivityTransactionProgress({
   if (precedingProgress?.reference) {
     referenceByStepId.set(precedingProgress.step.id, precedingProgress.reference)
   }
-  for (const segment of view.item.segments) {
+  const displayedSegments = view.item.segments.filter(segment =>
+    view.progressSteps.some(step => step.id === segment.id)
+  )
+  for (const segment of displayedSegments) {
     const depositAddress =
       segment.role === 'origin' && isExternalShieldDepositActivity(view.item)
         ? segment.evidence?.externalReference
@@ -596,7 +601,15 @@ export function ActivityTransactionProgress({
         ? { hash, chainId: segment.target.chainId }
         : view.references.find(candidate => candidate.id === segment.id)
     const replacement = view.replacementReferences.find(candidate => candidate.id === segment.id)
-    if (!reference && !replacement && !depositAddress) continue
+    const fallback = fallbackReferences?.filter(
+      entry =>
+        entry.role === segment.role &&
+        reference?.hash !== entry.hash &&
+        replacement?.hash !== entry.hash &&
+        !displayedSegments.some(candidate => candidate.evidence?.transactionHash === entry.hash) &&
+        displayedSegments.find(candidate => candidate.role === entry.role)?.id === segment.id
+    )
+    if (!reference && !replacement && !depositAddress && !fallback?.length) continue
     referenceByStepId.set(
       segment.id,
       <div className="space-y-1">
@@ -631,6 +644,9 @@ export function ActivityTransactionProgress({
             compact
           />
         )}
+        {fallback?.map(({ hash, url }) => (
+          <TransactionReferenceValue key={hash} hash={hash} url={url} compact />
+        ))}
         {replacement && (
           <div className="flex flex-wrap items-baseline gap-x-2">
             <span className="text-muted">Replacement</span>
@@ -738,8 +754,7 @@ export function ActivitySwapResultDetails({
   status,
   settled,
   refunded,
-  progress,
-  references
+  progress
 }: {
   readonly view: ActivityTransactionView | null
   readonly fallback: ActivityTransactionFallback
@@ -749,7 +764,6 @@ export function ActivitySwapResultDetails({
   readonly settled: boolean
   readonly refunded: boolean
   readonly progress: ReactNode
-  readonly references?: ReactNode
 }) {
   const swap = view?.swap
   const amount = swap?.source
@@ -812,7 +826,6 @@ export function ActivitySwapResultDetails({
         </DetailRow>
       </div>
       {progress}
-      {references}
       {view && (
         <>
           <ActivityTransactionCancellation view={view} />

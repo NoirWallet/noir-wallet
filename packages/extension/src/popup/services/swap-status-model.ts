@@ -18,7 +18,7 @@ import {
   parseChainId
 } from '@/core/chains/registry'
 import { formatChainTransactionExplorerUrl } from '@/popup/services/chain-explorer'
-import { formatChainName, formatExplorerUrl, getChainFromAssetId } from '@/lib/format'
+import { formatExplorerUrl, getChainFromAssetId } from '@/lib/format'
 import type { Network } from '@/types'
 import { isInternalSwapProvider } from './rhea-swap-client'
 import type { TransactionProgressStep } from './transaction-progress'
@@ -75,6 +75,7 @@ export function getSwapResultProgressSteps({
   router,
   signedOrder,
   internalDestination,
+  hasSeparateSettlement,
   submittingOrigin
 }: {
   readonly steps: readonly TransactionProgressStep[]
@@ -83,6 +84,7 @@ export function getSwapResultProgressSteps({
   readonly router?: string
   readonly signedOrder?: boolean
   readonly internalDestination: boolean
+  readonly hasSeparateSettlement: boolean
   readonly submittingOrigin: boolean
 }): readonly TransactionProgressStep[] {
   const intents = !!router && isRheaIntentsRoute(router)
@@ -92,7 +94,8 @@ export function getSwapResultProgressSteps({
     !!router &&
     !intents &&
     !signedOrder &&
-    !internalDestination
+    !internalDestination &&
+    !hasSeparateSettlement
   return steps
     .filter(step => !direct || step.id === 'origin')
     .map(step => {
@@ -140,12 +143,12 @@ function getNativeExplorerChainId(alias: string, network: Network): string | und
   }
 }
 
-export function getSwapTransactionReference(
+function getSwapTransactionExplorerUrl(
   assetId: string | undefined,
   fallbackChain: string | undefined,
   hash: string,
   network: Network
-): { readonly label: string; readonly url: string } {
+): string {
   let chainId: string | undefined
   if (assetId) {
     try {
@@ -177,12 +180,7 @@ export function getSwapTransactionReference(
     : ''
   const legacyUrl =
     !resolvedChainId && network === 'mainnet' ? formatExplorerUrl(legacyChain, hash) : ''
-  return {
-    label:
-      configuredChain?.displayName ??
-      formatChainName(rheaHint && chainUrl ? rheaHint : legacyChain),
-    url: chainUrl || legacyUrl
-  }
+  return chainUrl || legacyUrl
 }
 
 export function getSwapTransactionReferences({
@@ -197,13 +195,12 @@ export function getSwapTransactionReferences({
   readonly originChain?: string
   readonly destinationChain?: string
   readonly network: Network
-}): readonly { hash: string; label: string; url: string }[] {
+}) {
   const details = status?.swapDetails
-  const origin = details?.originChainTxHashes?.length
-    ? details.originChainTxHashes
-    : originTxHash
-      ? [{ hash: originTxHash }]
-      : []
+  const origin = [
+    ...(originTxHash ? [{ hash: originTxHash }] : []),
+    ...(details?.originChainTxHashes ?? [])
+  ]
   const groups = [
     { role: 'origin', hashes: origin, asset: status?.originAsset, chain: originChain },
     {
@@ -218,15 +215,15 @@ export function getSwapTransactionReferences({
       asset: status?.destinationAsset,
       chain: destinationChain
     }
-  ]
+  ] as const
   const seen = new Set<string>()
   return groups.flatMap(({ role, hashes, asset, chain }) =>
     (hashes ?? []).flatMap(({ hash }) => {
-      const { label, url } = getSwapTransactionReference(asset, chain, hash, network)
+      const url = getSwapTransactionExplorerUrl(asset, chain, hash, network)
       const key = url || `${role}:${hash}`
       if (seen.has(key)) return []
       seen.add(key)
-      return [{ hash, url, label: role === 'refund' ? 'Refund transaction' : `${label} Tx` }]
+      return [{ role, hash, url }]
     })
   )
 }

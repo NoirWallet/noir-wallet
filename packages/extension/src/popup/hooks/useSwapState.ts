@@ -380,8 +380,7 @@ export function useSwapState(
     ) => {
       const requestScope = selectorContextKey
       const cancelled = () => isCancelled() || activeSelectorContextKey.current !== requestScope
-      let loaded = direction === 'from' ? sourceCatalog : crossChainDestinationCatalog
-      let requested: readonly RheaSwapToken[] = []
+      let loaded = sourceCatalog
       let pending: readonly RheaSwapToken[] = []
       let publishTimer: ReturnType<typeof setTimeout> | null = null
       const publish = () => {
@@ -389,9 +388,8 @@ export function useSwapState(
         if (cancelled() || pending.length === 0) return
         const next = pending
         pending = []
-        loaded = mergeTokenCatalogs(loaded, next)
-        requested = mergeTokenCatalogs(requested, next)
         if (direction === 'from') {
+          loaded = mergeTokenCatalogs(loaded, next)
           selectorSourceCatalog.current = loaded
           if (tokenOut && findSwapTokenInCatalog(next, tokenOut)) {
             setSourceCatalog(previous =>
@@ -401,7 +399,7 @@ export function useSwapState(
             )
           }
         }
-        onTokens(requested)
+        onTokens(next)
       }
       try {
         await loadTokenCatalogByChain(
@@ -414,16 +412,14 @@ export function useSwapState(
           },
           cancelled,
           rheaSwapClient,
-          { strict: true }
+          { requireComplete: true }
         )
       } finally {
         if (publishTimer !== null) clearTimeout(publishTimer)
         publish()
       }
-      if (cancelled()) return []
-      return requested
     },
-    [sourceCatalog, crossChainDestinationCatalog, tokenIn, tokenOut, selectorContextKey]
+    [sourceCatalog, tokenOut, selectorContextKey]
   )
 
   useEffect(() => {

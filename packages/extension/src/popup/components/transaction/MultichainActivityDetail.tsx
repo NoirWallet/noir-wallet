@@ -188,7 +188,7 @@ export function MultichainActivityDetail({
         .getCombined(visibleItem.id)
         .then(progress => {
           if (!cancelled && progress?.status === 'review-required') {
-            setSwapApprovalNotice(progress.message)
+            setSwapApprovalNotice(progress.message ?? null)
           }
         })
         .catch(() => {})

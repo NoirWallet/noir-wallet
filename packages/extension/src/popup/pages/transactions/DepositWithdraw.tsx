@@ -20,7 +20,10 @@ import { getChainEndpointRuntimeKey } from '@/core/chains/chain-endpoint-setting
 import { resolveChainIconAlias } from '@/lib/chain-icon'
 import { cn } from '@/lib/utils'
 import { classifyError } from '@/lib/errors'
-import { getSwapQuoteFailureMessage } from '@/popup/services/swap-quote-error-message'
+import {
+  getSwapQuoteFailureMessage,
+  NO_SWAP_ROUTE_NOTICE
+} from '@/popup/services/swap-quote-error-message'
 import { useWalletStore } from '@/store/wallet-store'
 import { useSettingsStore } from '@/store/settings-store'
 import { useSwapPreferences } from '@/store/swap-store'
@@ -1712,7 +1715,7 @@ function DepositWithdrawForm({
   const clusterUnavailable = !clusterAvailable || clusterEstimate.error
   const directUnavailable =
     directEstimate.errorMessage === 'Move route unavailable' ||
-    getSwapQuoteFailureMessage(directEstimate.errorMessage) === 'no route'
+    getSwapQuoteFailureMessage(directEstimate.errorMessage) === NO_SWAP_ROUTE_NOTICE
   const quoteMinimumError = useMemo(() => {
     if (!selected) return null
     const message = selectedEstimate.errorMessage

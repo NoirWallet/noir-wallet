@@ -250,7 +250,7 @@ import {
   retrySwapRead,
   rheaSwapClient
 } from '@/popup/services/rhea-swap-client'
-import { SWAP_QUOTE_DISPLAY_ERROR } from '@/popup/services/swap-quote-error-message'
+import { NO_SWAP_ROUTE_NOTICE } from '@/popup/services/swap-quote-error-message'
 import {
   intentsAssetManagerClient,
   resolveManagedIntentsCatalogAsset
@@ -506,7 +506,7 @@ function SwapWorkflow({ crossChainSend }: { crossChainSend?: CrossChainSendOptio
     loading: accountNetworksLoading,
     error: accountNetworksError,
     refresh: refreshAccountNetworks
-  } = useActiveAccountNetworks()
+  } = useActiveAccountNetworks({ retryOnError: ordinarySwapRequested })
   const enabledSwapChains = useMemo(
     () => storageV2Account?.networks.map(network => network.chain),
     [storageV2Account]
@@ -3995,8 +3995,13 @@ function SwapWorkflow({ crossChainSend }: { crossChainSend?: CrossChainSendOptio
           console.error(error)
           await discardPreparedQuoteTransfer()
           if (requestSequence !== quoteRequestSequence.current) return
+          const quoteFailure =
+            ordinarySwapRequested &&
+            (failedStage === 'refresh-review-quote' || failedStage === 'rhea-prepare')
+              ? getRheaSwapQuoteFailure(error)
+              : null
           if (recoveringApproval) {
-            const message = getRheaSwapErrorMessage(error)
+            const message = quoteFailure?.message ?? getRheaSwapErrorMessage(error)
             setApprovalRecovery(current => current && { ...current, error: message })
             return
           }
@@ -4026,7 +4031,7 @@ function SwapWorkflow({ crossChainSend }: { crossChainSend?: CrossChainSendOptio
           if (isPrivateFunding) {
             setIsPrivateFundingSubmitting(false)
           }
-          const message = getRheaSwapErrorMessage(error)
+          const message = quoteFailure?.message ?? getRheaSwapErrorMessage(error)
           if (
             ordinarySwapRequested &&
             executionSourceMode === 'main' &&
@@ -4048,7 +4053,7 @@ function SwapWorkflow({ crossChainSend }: { crossChainSend?: CrossChainSendOptio
             setLiveQuoteKey(null)
             swap.setAmountOut('')
             swap.setQuoteError(message)
-            setQuoteRetryable(classifyError(error).retryable)
+            setQuoteRetryable(quoteFailure?.retryable ?? classifyError(error).retryable)
           }
         }
         if (feeTierOverride || evmFeeEdit) throw new Error(getRheaSwapErrorMessage(error))
@@ -5811,21 +5816,17 @@ function SwapWorkflow({ crossChainSend }: { crossChainSend?: CrossChainSendOptio
               }
               catalogDirection={type === 'in' ? 'from' : 'cross-chain-to'}
               loadTokens={(filter, onTokens, isCancelled) =>
-                swap
-                  .loadSelectorTokens(
-                    type === 'in' ? 'from' : 'cross-chain-to',
-                    tokens =>
-                      onTokens(type === 'out' ? filterDestinations(tokens) : filterSources(tokens)),
-                    isCancelled,
-                    getEnabledSwapChains(selectionSwapChains)
-                      .filter(
-                        chain => filter.network === 'all' || chain.blockchain === filter.network
-                      )
-                      .map(chain => chain.tokenListChainId)
-                  )
-                  .then(tokens =>
-                    type === 'out' ? filterDestinations(tokens) : filterSources(tokens)
-                  )
+                swap.loadSelectorTokens(
+                  type === 'in' ? 'from' : 'cross-chain-to',
+                  tokens =>
+                    onTokens(type === 'out' ? filterDestinations(tokens) : filterSources(tokens)),
+                  isCancelled,
+                  getEnabledSwapChains(selectionSwapChains)
+                    .filter(
+                      chain => filter.network === 'all' || chain.blockchain === filter.network
+                    )
+                    .map(chain => chain.tokenListChainId)
+                )
               }
               balanceScope={
                 walletSourcesScope &&
@@ -7374,7 +7375,7 @@ function SwapWorkflow({ crossChainSend }: { crossChainSend?: CrossChainSendOptio
           !walletSourcesLoading &&
           (shieldNativeZecSwap ? nativeIntentsCatalogSettled : !swap.destinationTokensLoading) &&
           (!swap.tokenIn || !swap.tokenOut || unsupportedPrivateDestination || !sharedPairMatches)
-            ? SWAP_QUOTE_DISPLAY_ERROR
+            ? NO_SWAP_ROUTE_NOTICE
             : shieldSwapSelected &&
                 !accountNetworksLoading &&
                 !(shieldNativeZecSwap
@@ -7385,23 +7386,18 @@ function SwapWorkflow({ crossChainSend }: { crossChainSend?: CrossChainSendOptio
                 ? 'Zcash source is unavailable for this account.'
                 : crossChainPrivateSourceUnavailable
                   ? 'Confidential source is unavailable for this asset.'
-                  : ordinarySwapRequested &&
-                      !shieldNativeZecSwap &&
-                      swap.tokenOut &&
-                      !resolvedRecipientAddress &&
-                      !swap.destinationTokensLoading &&
-                      !walletSourcesLoading &&
-                      swap.selectionReady
-                    ? recipientNetworkSupported
-                      ? 'Receive account unavailable for this asset.'
-                      : 'This destination network is unavailable in this wallet.'
-                    : unsupportedPrivateDestination
-                      ? privateSwapRequested &&
-                        destinationMode === 'private' &&
+                  : unsupportedPrivateDestination
+                    ? NO_SWAP_ROUTE_NOTICE
+                    : ordinarySwapRequested &&
+                        !shieldNativeZecSwap &&
                         swap.tokenOut &&
-                        supportsPrivateDestination(swap.tokenOut, 'main')
-                        ? 'Incognito account unavailable for this destination.'
-                        : 'Select a supported destination asset.'
+                        !resolvedRecipientAddress &&
+                        !swap.destinationTokensLoading &&
+                        !walletSourcesLoading &&
+                        swap.selectionReady
+                      ? recipientNetworkSupported
+                        ? 'Receive account unavailable for this asset.'
+                        : 'This destination network is unavailable in this wallet.'
                       : crossChainSendRequested &&
                           swap.tokenOut &&
                           resolvedRecipientAddress &&
@@ -7427,7 +7423,7 @@ function SwapWorkflow({ crossChainSend }: { crossChainSend?: CrossChainSendOptio
                                 nativeIntentsCatalog,
                                 nativeConfidentialDestinations
                               )
-                            ? SWAP_QUOTE_DISPLAY_ERROR
+                            ? NO_SWAP_ROUTE_NOTICE
                             : isPrivateFunding &&
                                 quoteResult &&
                                 privateFundingMinimumRaw &&

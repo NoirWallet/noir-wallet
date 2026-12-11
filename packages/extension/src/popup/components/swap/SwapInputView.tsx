@@ -914,7 +914,7 @@ export function SwapInputView({
           )
         ) : catalogError ? (
           <TransactionNotice
-            message="Unable to load assets"
+            message="Could not load tokens."
             onRetry={onRetryTokenCatalog}
             className="mt-2"
           />

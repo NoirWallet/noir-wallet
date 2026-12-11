@@ -18,6 +18,7 @@ import {
 } from './evm-fee-tier'
 import {
   EvmRpcError,
+  isEvmMinimumReturnRevert,
   type EvmBroadcastRpc,
   type EvmDAppReadRpc,
   type EvmRpcCall,
@@ -26,8 +27,6 @@ import {
 
 const ETHEREUM_MAINNET_PRIORITY_FEE_FLOOR_WEI = 10_000_000n
 const EVM_SIMPLE_TRANSFER_GAS = 21_000n
-const MINIMUM_RETURN_REVERT_MESSAGE =
-  /^(?:execution reverted:\s*)?min return not reached(?:[ \t]*:[ \t]*0x08c379a0(?:[0-9a-f]{2})*(?:[0-9a-f]?(?:\.{3}|…))?)?$/i
 
 function minimumPriorityFeePerGas(
   chainId: ChainId,
@@ -927,8 +926,7 @@ async function estimatePreparedCallFee(
     if (
       transactionCall.kind === 'contract-call' &&
       error instanceof EvmRpcError &&
-      error.rpcCode === 3 &&
-      MINIMUM_RETURN_REVERT_MESSAGE.test(error.rpcMessage?.trim() ?? '')
+      isEvmMinimumReturnRevert(error.rpcCode, error.rpcMessage)
     ) {
       return new EvmTransactionError(
         'minimum-return-not-met',

@@ -1,4 +1,4 @@
-import { useMemo } from 'react'
+import { useMemo, type ReactNode } from 'react'
 import { Button } from '../ui/button'
 import type { SwapStatus } from '@/core/services/intents-api'
 import { TransactionResult } from '../transaction/TransactionResult'
@@ -80,24 +80,15 @@ interface SwapStatusDisplayProps {
         readonly onEdit: () => void
         readonly disabled: boolean
       }
-    | { readonly kind: 'approval-failed'; readonly error: string; readonly onEdit: () => void }
+    | { readonly kind: 'approval-failed'; readonly error?: string; readonly onEdit: () => void }
     | {
         readonly kind: 'review-required'
-        readonly error: string
+        readonly error?: string
         readonly onContinue: () => void
         readonly continueDisabled: boolean
       }
   activeAccount?: AccountNetworksView | null
   portfolio?: PortfolioReadModel | null
-}
-
-function TxHashLink({ hash, label, url }: { hash: string; label: string; url: string }) {
-  return (
-    <div className="flex justify-between items-center py-3 border-b border-white/10">
-      <span className="text-sm text-muted">{label}</span>
-      <TransactionReferenceValue hash={hash} url={url} />
-    </div>
-  )
 }
 
 export function SwapStatusDisplay({
@@ -184,6 +175,13 @@ export function SwapStatusDisplay({
   const approvalFailed = beforeSubmission?.kind === 'approval-failed'
   const sourceNetwork = originChainHint && formatChainName(originChainHint)
   const destinationNetwork = destinationChainHint && formatChainName(destinationChainHint)
+  const transactionReferences = getSwapTransactionReferences({
+    status,
+    originTxHash,
+    originChain: originChainHint,
+    destinationChain: destinationChainHint,
+    network
+  })
   const detailedResult = (actionLabel === 'Swap' && !confidentialFunding) || !!approvalProgress
   const fallbackSteps = detailedResult
     ? getSwapResultProgressSteps({
@@ -193,6 +191,7 @@ export function SwapStatusDisplay({
         router,
         signedOrder,
         internalDestination,
+        hasSeparateSettlement: transactionReferences.some(reference => reference.role !== 'origin'),
         submittingOrigin:
           submitting && (!approvalProgress || approvalProgress.status === 'confirmed')
       })
@@ -205,8 +204,6 @@ export function SwapStatusDisplay({
       }))
     : fallbackSteps
   const steps = approvalStep ? [approvalStep, ...downstreamSteps] : downstreamSteps
-  const referenceByStepId =
-    approvalStep && approvalReference ? new Map([[approvalStep.id, approvalReference]]) : undefined
   const fallbackStatus = getSwapResultStatus(beforeSubmission?.kind, statusCopy, originTxHash)
   const txStatus = fallbackStatus.result
   const resultAction = getSwapResultAction(
@@ -267,16 +264,29 @@ export function SwapStatusDisplay({
         fallback
       })
     : null
-  const transactionReferences = getSwapTransactionReferences({
-    status,
-    originTxHash,
-    originChain: originChainHint,
-    destinationChain: destinationChainHint,
-    network
-  })
   const precedingProgress = approvalStep
     ? { step: approvalStep, reference: approvalReference }
     : undefined
+  const referenceByStepId = new Map<string, ReactNode>()
+  if (approvalStep && approvalReference) {
+    referenceByStepId.set(approvalStep.id, approvalReference)
+  }
+  for (const step of downstreamSteps) {
+    const references = transactionReferences.filter(
+      reference =>
+        reference.role === step.id || (reference.role === 'refund' && step.id === 'destination')
+    )
+    if (references.length > 0) {
+      referenceByStepId.set(
+        step.id,
+        <div className="space-y-1">
+          {references.map(({ hash, url }) => (
+            <TransactionReferenceValue key={hash} hash={hash} url={url} compact />
+          ))}
+        </div>
+      )
+    }
+  }
 
   return (
     <TransactionResult
@@ -378,6 +388,7 @@ export function SwapStatusDisplay({
               <ActivityTransactionProgress
                 view={activityView}
                 precedingProgress={precedingProgress}
+                fallbackReferences={transactionReferences}
                 showProgress
               />
             ) : (
@@ -387,12 +398,6 @@ export function SwapStatusDisplay({
                 className="mt-5"
               />
             )
-          }
-          references={
-            !activityView &&
-            transactionReferences.map((reference, index) => (
-              <TxHashLink key={`${reference.url}:${reference.hash}:${index}`} {...reference} />
-            ))
           }
         />
       ) : activityView ? (
@@ -443,10 +448,6 @@ export function SwapStatusDisplay({
               />
             </div>
           )}
-
-          {transactionReferences.map((reference, index) => (
-            <TxHashLink key={`${reference.url}:${reference.hash}:${index}`} {...reference} />
-          ))}
         </div>
       )}
     </TransactionResult>

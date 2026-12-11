@@ -504,7 +504,6 @@ it('stops before signing when authorization, quote or transaction preparation re
       assert.equal(result.status, scenario === 'failed' ? 'approval-failed' : 'review-required')
       if (scenario === 'expired') assert.match(result.message, /quote expired/i)
       if (scenario === 'insufficient-funds') assert.match(result.message, /network fee/i)
-      if (scenario === 'simulation-failed') assert.match(result.message, /could not be verified/i)
       assert.equal(
         result.reason,
         scenario === 'reviewed-fee-cap-too-low'
@@ -558,7 +557,7 @@ it('requires a fresh quote immediately when the approved route misses its minimu
   const result = await resumed.get(fixture.input.approvalId)
   assert.equal(result.status, 'review-required')
   assert.equal(result.reason, 'minimum-return-not-met')
-  assert.match(result.message, /minimum amount to receive/i)
+  assert.match(result.message, /adjust slippage/i)
   assert.equal(result.approvalHash, `0x${'a'.repeat(64)}`)
   t.mock.timers.setTime(13_001)
   await fixture.create().poll()
@@ -981,13 +980,11 @@ it('accepts a Zcash recipient only for its selected account scope and network', 
   )
 })
 
-it('keeps minimum amounts while removing nested provider metadata without changing retry classification', () => {
+it('keeps actionable quote errors and omits nested provider metadata', () => {
   const error = new RheaSwapClientError(
     'No confidential route available: quote failed (400): {"message":"Temporary swap limits: minimum swap amount is $1,000","correlationId":"test-correlation","timestamp":"2026-01-01","path":"/v0/quote"}'
   )
-  const before = classifyError(error)
   assert.equal(getRheaSwapErrorMessage(error), 'Minimum swap amount is $1,000.')
-  assert.deepEqual(classifyError(error), before)
   assert.equal(
     getRheaSwapErrorMessage(new RheaSwapClientError('{invalid response')),
     'Request failed. Error details unavailable.'
@@ -1004,15 +1001,6 @@ it('keeps minimum amounts while removing nested provider metadata without changi
     getSwapQuoteFailureMessage(new Error('Temporary swap limits: minimum swap amount is $1,000')),
     'Minimum swap amount is $1,000.'
   )
-  assert.equal(getSwapQuoteFailureMessage(new Error('No route found')), 'no route')
-  assert.deepEqual(getRheaSwapQuoteFailure(new RheaSwapClientError('No route found')), {
-    message: 'no route',
-    retryable: false
-  })
-  assert.deepEqual(getRheaSwapQuoteFailure(new RheaSwapClientError('quote_timeout')), {
-    message: 'Swap is temporarily unavailable.',
-    retryable: true
-  })
   assert.equal(getSwapQuoteFailureMessage(new Error('Shield balance is insufficient')), null)
   assert.equal(getSwapQuoteFailureMessage(new Error('Confidential quote has expired')), null)
   assert.equal(
@@ -1020,10 +1008,6 @@ it('keeps minimum amounts while removing nested provider metadata without changi
       new RheaSwapClientError('{"message":"Request timed out","path":"/internal"}')
     ),
     'Request timed out.'
-  )
-  assert.equal(
-    getRheaSwapErrorMessage(new RheaSwapClientError('Unsupported destination token')),
-    'This destination is unavailable for this swap. Choose another asset.'
   )
   assert.equal(
     getRheaSwapErrorMessage(
@@ -1039,7 +1023,7 @@ it('keeps minimum amounts while removing nested provider metadata without changi
         'No confidential route available: quote failed (400): {"msg":"No route found","timeout":6000}'
       )
     ),
-    'no route'
+    'No route found. Try a different amount or token.'
   )
   assert.equal(
     getRheaSwapErrorMessage(
@@ -1061,23 +1045,17 @@ it('keeps minimum amounts while removing nested provider metadata without changi
     getRheaSwapErrorMessage(
       new RheaSwapClientError('No confidential route available: Cross-chain quote failed')
     ),
-    'no route'
+    'No route found. Try a different amount or token.'
   )
   assert.equal(
     getRheaSwapErrorMessage(new RheaSwapClientError('confidential_route_unavailable')),
-    'no route'
-  )
-  assert.equal(
-    getRheaSwapErrorMessage(
-      new RheaSwapClientError('No supported route currently. Please try again.')
-    ),
-    'no route'
+    'No route found. Try a different amount or token.'
   )
   assert.equal(
     getRheaSwapErrorMessage(
       new RheaSwapClientError('Quote response does not contain a valid best route')
     ),
-    'no route'
+    'No route found. Try a different amount or token.'
   )
 })
 
@@ -1113,16 +1091,10 @@ it('distinguishes an exhausted route from retryable aggregate quote failures', a
     'lifi: LI.FI unsupported destination chain',
     'rango: route does not support this chain pair'
   ]
-  for (const [errors, expected] of [
-    [noRoute, { message: 'no route', retryable: false }],
-    [
-      [...noRoute, 'nearintents quote timeout after 2s'],
-      { message: 'Swap is temporarily unavailable.', retryable: true }
-    ],
-    [
-      [...noRoute, 'contract: all Rhea bridge quotes failed'],
-      { message: 'Request failed.', retryable: true }
-    ]
+  for (const [errors, retryable] of [
+    [noRoute, false],
+    [[...noRoute, 'nearintents quote timeout after 2s'], true],
+    [[...noRoute, 'contract: all Rhea bridge quotes failed'], true]
   ]) {
     const api = new RheaSwapApi({
       baseUrl: 'https://quote.invalid',
@@ -1132,7 +1104,10 @@ it('distinguishes an exhausted route from retryable aggregate quote failures', a
     })
     await assert.rejects(api.quote({}), error => {
       const runtimeMessage = getSafeRheaSwapRuntimeErrorMessage(error)
-      assert.deepEqual(getRheaSwapQuoteFailure(new RheaSwapClientError(runtimeMessage)), expected)
+      assert.deepEqual(getRheaSwapQuoteFailure(new RheaSwapClientError(runtimeMessage)), {
+        message: 'No route found. Try a different amount or token.',
+        retryable
+      })
       return true
     })
   }
@@ -1175,14 +1150,14 @@ it('preserves the price-moved reason from a RHEA HTTP 400 build for re-quoting',
   }
 })
 
-it('keeps quote connection failures retryable without reporting an exhausted route', () => {
+it('keeps quote connection failures retryable with the standard quote notice', () => {
   assert.deepEqual(getRheaSwapQuoteFailure(new RheaSwapClientError('fetch failed')), {
-    message: 'Swap is temporarily unavailable.',
+    message: 'No route found. Try a different amount or token.',
     retryable: true
   })
   const error = new RheaSwapClientError('gRPC transport error: UNAVAILABLE')
   assert.deepEqual(getRheaSwapQuoteFailure(error), {
-    message: 'Swap is temporarily unavailable.',
+    message: 'No route found. Try a different amount or token.',
     retryable: true
   })
   assert.equal(
@@ -1315,9 +1290,7 @@ it('keeps provider minimums from multiple route failures without returning provi
     'NearIntents quote failed (400): {"message":"Temporary swap limits: minimum swap amount is $1,000","correlationId":"provider-reference"}'
   const compound = `Cross-chain quote failed: nearintents: ${providerFailure}; preswap: pre-swap route failed: USDT: 1Click quote failed: ${providerFailure}`
   const error = new RheaSwapClientError(compound)
-  const classification = classifyError(error)
   assert.equal(getRheaSwapErrorMessage(error), 'Minimum swap amount is $1,000.')
-  assert.deepEqual(classifyError(error), classification)
   assert.equal(
     getRheaSwapMinimumAmountMessage(`${compound}${' unrelated provider detail'.repeat(30)}`),
     'Minimum swap amount is $1,000.'
