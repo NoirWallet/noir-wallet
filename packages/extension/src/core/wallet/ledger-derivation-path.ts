@@ -1,3 +1,11 @@
+import { isLedgerDerivationIndex, type LedgerDerivationIndex } from './ledger-account-page'
+import {
+  ledgerDefaultDraft,
+  ledgerPathFixed,
+  ledgerTemplatePath,
+  type LedgerPathTemplateId
+} from './ledger-path-template'
+
 export type LedgerDerivationMode = 'ledger-live' | 'standard' | 'legacy' | 'root' | 'noir'
 export type LedgerEvmDerivationMode = Extract<
   LedgerDerivationMode,
@@ -34,19 +42,27 @@ function components(path: string, family: string): string[] {
   return parts
 }
 
+function pagedIndex(value: number): LedgerDerivationIndex {
+  const checked = index(value)
+  if (!isLedgerDerivationIndex(checked)) throw new Error('Invalid Ledger derivation index')
+  return checked
+}
+
+const EVM_PATH_TEMPLATE: Record<LedgerEvmDerivationMode, LedgerPathTemplateId> = {
+  'ledger-live': 'evm-ledger-live',
+  standard: 'evm-standard',
+  legacy: 'evm-legacy'
+}
+
 export function ledgerEvmDerivationPath(
   mode: LedgerEvmDerivationMode,
   accountIndex: number
 ): string {
-  const i = index(accountIndex)
-  switch (mode) {
-    case 'ledger-live':
-      return `m/44'/60'/${i}'/0/0`
-    case 'standard':
-      return `m/44'/60'/0'/0/${i}`
-    case 'legacy':
-      return `m/44'/60'/0'/${i}`
-  }
+  const paged = pagedIndex(accountIndex)
+  return ledgerTemplatePath(
+    ledgerPathFixed(ledgerDefaultDraft(EVM_PATH_TEMPLATE[mode], paged)),
+    paged
+  )
 }
 
 export function ledgerSolanaDerivationPath(
@@ -69,13 +85,13 @@ export function ledgerNearDerivationPath(
   mode: LedgerNearDerivationMode,
   accountIndex: number
 ): string {
-  const i = index(accountIndex)
-  switch (mode) {
-    case 'standard':
-      return `m/44'/397'/0'/0'/${i}'`
-    case 'noir':
-      return `m/44'/397'/${i}'/0'/1'`
+  // Noir keeps its historical path. The account picker only offers the standard template.
+  if (mode === 'noir') {
+    const i = index(accountIndex)
+    return `m/44'/397'/${i}'/0'/1'`
   }
+  const paged = pagedIndex(accountIndex)
+  return ledgerTemplatePath(ledgerPathFixed(ledgerDefaultDraft('near', paged)), paged)
 }
 
 export function validateLedgerEvmDerivationPath(path: string): string {

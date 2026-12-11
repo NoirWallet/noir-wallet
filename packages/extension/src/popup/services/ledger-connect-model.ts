@@ -5,6 +5,7 @@ import type {
 } from '@/core/wallet/hardware-wallet-data'
 import { createLedgerMultichainHardwareCredential } from '@/core/wallet/hardware-wallet-data'
 import type { LedgerChainFamily } from '@/core/wallet/hardware-wallet-data'
+import { parseLedgerDerivationIndex } from '@/core/wallet/ledger-account-page'
 import type { Network } from '@/types'
 import {
   createBuildAddressGatedChainRegistry,
@@ -39,9 +40,8 @@ export function ledgerSelectedPaths(accounts: readonly LedgerPublicAccount[]) {
 }
 
 export function parseLedgerAccountIndex(value: string): number | null {
-  if (!/^(0|[1-9][0-9]*)$/.test(value)) return null
-  const index = Number(value)
-  return Number.isSafeInteger(index) && index <= MAX_LEDGER_ACCOUNT_INDEX ? index : null
+  const parsed = parseLedgerDerivationIndex(value)
+  return parsed.ok ? parsed.index : null
 }
 
 export function ledgerCatalogWallets(catalog: AccountNetworksCatalogView | null) {
