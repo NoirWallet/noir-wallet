@@ -1,5 +1,5 @@
 import { wordlist } from '@scure/bip39/wordlists/english'
-import { SerialTaskQueue } from './async-utils'
+import { SerialTaskQueue, withTimeout } from './async-utils'
 import { withLegacyDiagnosticLogs } from './diagnostic-log-migration'
 
 const debugLogsEnabled = typeof __DEBUG_LOGS__ !== 'boolean' || __DEBUG_LOGS__
@@ -356,6 +356,7 @@ const MIGRATION_FILE = 'indexeddb-migration.jsonl'
 const SEGMENT_SIZE = 100
 const SEGMENT_COUNT = DIAGNOSTIC_LOG_MAX_ENTRIES / SEGMENT_SIZE
 const WRITE_BATCH_DELAY_MS = 20
+const DIAGNOSTIC_EXPORT_TIMEOUT_MS = 15_000
 
 interface DiagnosticLogEntry extends DiagnosticLogDraft {
   id: number
@@ -1017,7 +1018,11 @@ export function installWorkerLogForwarding(getWalletId: () => string | undefined
 }
 
 export async function downloadDiagnosticLogs(): Promise<number> {
-  const result = (await chrome.runtime.sendMessage({ type: 'EXPORT_DIAGNOSTIC_LOGS' })) as
+  const result = (await withTimeout(
+    chrome.runtime.sendMessage({ type: 'EXPORT_DIAGNOSTIC_LOGS' }),
+    DIAGNOSTIC_EXPORT_TIMEOUT_MS,
+    'Diagnostic log export'
+  )) as
     | {
         success?: boolean
         text?: string

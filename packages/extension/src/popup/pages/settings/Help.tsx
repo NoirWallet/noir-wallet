@@ -3,6 +3,7 @@ import { Icon } from '@iconify/react'
 import { PageHeader } from '../../components/common/PageHeader'
 import { Button } from '../../components/ui/button'
 import { toast } from '@/store/toast-store'
+import { TimeoutError } from '@/lib/async-utils'
 import { TELEGRAM_SUPPORT_URL } from '@/config/social-links'
 import { DIAGNOSTIC_LOG_MAX_ENTRIES, downloadDiagnosticLogs } from '@/lib/logger'
 
@@ -21,7 +22,11 @@ export function Help() {
     } catch (error) {
       toast.error(
         'Download failed',
-        error instanceof Error ? error.message : 'Could not export diagnostic logs'
+        error instanceof TimeoutError
+          ? 'Log export timed out. Try again.'
+          : error instanceof Error
+            ? error.message
+            : 'Could not export diagnostic logs'
       )
     } finally {
       setIsDownloading(false)
