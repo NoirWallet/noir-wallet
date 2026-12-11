@@ -31,17 +31,9 @@ import {
 } from '@/config/networks'
 import { nearImplicitAccountIdFromPublicKey, parseNearPublicKey } from '@/core/chains/near'
 import {
-  nearImportPreviewCandidate,
-  parseNearYoctoBalance,
   shouldSyncImportedSoftwareWallet,
-  takeNearMnemonicImportChoice,
-  type NearImportPreviewCandidate
+  takeNearMnemonicImportChoice
 } from '@/core/chains/near/mnemonic-import'
-import {
-  createConfiguredNearRpcClient,
-  discoverNearAccountCandidates
-} from '@/infrastructure/chains/near'
-import type { NearReadRpc } from '@/infrastructure/chains/near/near-rpc-types'
 import { prepareImportedMnemonicNearAccount } from './near/near-mnemonic-import'
 import { DEFAULT_NETWORK } from '@/lib/runtime-network'
 import {
@@ -56,7 +48,6 @@ import { prepareMnemonicNearAccount } from './near/near-mnemonic-create'
 import { takeNearMnemonicCreateKind } from '@/core/chains/near/mnemonic-create'
 import {
   parseRawEncryptedVault,
-  parseRawNearMlDsaAccessKey,
   readRecord
 } from '@/infrastructure/keyring/multichain/raw-wallet-engine'
 
@@ -90,12 +81,6 @@ export interface SoftwareWalletAddressPreview {
   readonly family: AccountNetworkFamily
   readonly chainId: string
   readonly address: string
-  readonly nearCandidates?: readonly NearImportPreviewCandidate[]
-  readonly nearCandidatesTruncated?: boolean
-  /** Liquid balance of the derived implicit account. Null means that read failed. */
-  readonly nearImplicitBalanceYocto?: string | null
-  /** Index-0 ML-DSA is Full Access on the derived implicit account. */
-  readonly nearImplicitMlDsaFullAccess?: boolean
 }
 
 export type SoftwareWalletAddressPreviewResult =
@@ -117,11 +102,7 @@ export interface SoftwareWalletPreviewDependencies {
   readonly deriveNearPreviewKeys?: (input: {
     readonly wordCount: 12 | 24
     readonly chainId: string
-  }) => Promise<{ readonly ed25519PublicKey: string; readonly mlDsaPublicKey?: string }>
-  readonly discoverNearAccountCandidates?: typeof discoverNearAccountCandidates
-  readonly rpc?: Pick<NearReadRpc, 'getAccount' | 'getAccessKey'>
-  readonly fetchImpl?: typeof fetch
-  readonly importedAccountIds?: ReadonlySet<string>
+  }) => Promise<{ readonly ed25519PublicKey: string }>
 }
 
 function parsePreviewAddress(
@@ -189,18 +170,9 @@ export async function previewSoftwareWalletAddresses(
   const multichainFamilies = families.filter(family => family !== 'zcash')
   const wordCount = mnemonicWordCount(mnemonic)
   if (dependencies.deriveNearPreviewKeys && multichainFamilies.includes('near')) {
-    result.push(
-      await nearPreviewRow({
-        network,
-        chainId: getNearNetworkConfig(network).chainId,
-        wordCount,
-        keys: await dependencies.deriveNearPreviewKeys({
-          wordCount,
-          chainId: getNearNetworkConfig(network).chainId
-        }),
-        dependencies
-      })
-    )
+    const chainId = getNearNetworkConfig(network).chainId
+    const keys = await dependencies.deriveNearPreviewKeys({ wordCount, chainId })
+    result.push(nearImplicitPreview(chainId, keys.ed25519PublicKey))
   }
   const sessionFamilies = dependencies.deriveNearPreviewKeys
     ? multichainFamilies.filter(family => family !== 'near')
@@ -262,32 +234,9 @@ export async function previewSoftwareWalletAddresses(
       )
       if (family === 'near') {
         if (derived.publicKey === null) throw new Error('Invalid preview account')
-        const publicKey = parseNearPublicKey(derived.publicKey)
-        if (nearImplicitAccountIdFromPublicKey(publicKey) !== derived.address) {
-          throw new Error('Invalid preview account')
-        }
-        let mlDsaPublicKey: string | undefined
-        if (wordCount === 24) {
-          const mlDsa = await client.execute(
-            {
-              operation: 'account.derive-public',
-              binding,
-              payload: { family: 'near-ml-dsa-65', chainId, accountIndex: 0 }
-            },
-            parseRawNearMlDsaAccessKey
-          )
-          if (mlDsa.chainId !== chainId) throw new Error('Invalid preview account')
-          mlDsaPublicKey = mlDsa.publicKey
-        }
-        result.push(
-          await nearPreviewRow({
-            network,
-            chainId,
-            wordCount,
-            keys: { ed25519PublicKey: publicKey, mlDsaPublicKey },
-            dependencies
-          })
-        )
+        const preview = nearImplicitPreview(chainId, derived.publicKey)
+        if (preview.address !== derived.address) throw new Error('Invalid preview account')
+        result.push(preview)
         continue
       }
       result.push({ family, chainId, address: derived.address })
@@ -322,103 +271,14 @@ function mnemonicWordCount(mnemonic: string): 12 | 24 {
   return mnemonic.split(' ').length === 24 ? 24 : 12
 }
 
-async function nearPreviewRow(input: {
-  readonly network: typeof DEFAULT_NETWORK
-  readonly chainId: string
-  readonly wordCount: 12 | 24
-  readonly keys: { readonly ed25519PublicKey: string; readonly mlDsaPublicKey?: string }
-  readonly dependencies: SoftwareWalletPreviewDependencies
-}): Promise<SoftwareWalletAddressPreview> {
-  const publicKey = parseNearPublicKey(input.keys.ed25519PublicKey)
-  const address = nearImplicitAccountIdFromPublicKey(publicKey)
-  const publicKeys = [publicKey]
-  const mlDsaPublicKey = input.wordCount === 24 ? input.keys.mlDsaPublicKey : undefined
-  if (input.wordCount === 24) {
-    if (!mlDsaPublicKey) throw new Error('Invalid preview account')
-    publicKeys.push(mlDsaPublicKey)
-  }
-  const rpc =
-    input.dependencies.rpc ??
-    createConfiguredNearRpcClient({
-      chainId: input.chainId,
-      rpcUrl: getNearNetworkConfig(input.network).rpcUrl
-    })
-  const mlDsaFullAccess = new Set<string>()
-  const recordingRpc = recordMlDsaFullAccess(rpc, mlDsaPublicKey ?? null, mlDsaFullAccess)
-  const discover = input.dependencies.discoverNearAccountCandidates ?? discoverNearAccountCandidates
-  const discovered = await discover({
-    network: input.network,
-    publicKeys,
-    flow: 'mnemonic',
-    importedAccountIds: input.dependencies.importedAccountIds ?? new Set<string>(),
-    rpc: recordingRpc,
-    ...(input.dependencies.fetchImpl ? { fetchImpl: input.dependencies.fetchImpl } : {})
-  })
-  const nearImplicitBalanceYocto = await readImplicitBalanceYocto(rpc, address)
-  if (mlDsaPublicKey) {
-    try {
-      await recordingRpc.getAccessKey(address, mlDsaPublicKey)
-    } catch {
-      // A failed lookup leaves the implicit ML-DSA flag unset.
-    }
-  }
+function nearImplicitPreview(
+  chainId: string,
+  ed25519PublicKey: string
+): SoftwareWalletAddressPreview {
   return {
     family: 'near',
-    chainId: input.chainId,
-    address,
-    nearImplicitBalanceYocto,
-    nearImplicitMlDsaFullAccess: mlDsaPublicKey !== undefined && mlDsaFullAccess.has(address),
-    nearCandidates: discovered.candidates.flatMap(candidate => {
-      const preview = nearImportPreviewCandidate({
-        accountId: candidate.accountId,
-        kind: candidate.kind,
-        balanceYocto: candidate.balanceYocto,
-        keySchemes: candidate.keySchemes,
-        fullAccess: candidate.fullAccess,
-        alreadyImported: candidate.alreadyImported,
-        mlDsaFullAccess: mlDsaFullAccess.has(candidate.accountId)
-      })
-      return preview ? [preview] : []
-    }),
-    nearCandidatesTruncated: discovered.truncated
-  }
-}
-
-async function readImplicitBalanceYocto(
-  rpc: Pick<NearReadRpc, 'getAccount'>,
-  address: string
-): Promise<string | null> {
-  try {
-    const account = await rpc.getAccount(address)
-    if (account === null) return '0'
-    if (account.accountId !== address) return null
-    return parseNearYoctoBalance(account.amountRaw)
-  } catch {
-    return null
-  }
-}
-
-function recordMlDsaFullAccess(
-  rpc: Pick<NearReadRpc, 'getAccount' | 'getAccessKey'>,
-  mlDsaPublicKey: string | null,
-  found: Set<string>
-): Pick<NearReadRpc, 'getAccount' | 'getAccessKey'> {
-  return {
-    getAccount: (accountId, signal) => rpc.getAccount(accountId, signal),
-    async getAccessKey(accountId, publicKey, signal) {
-      const snapshot = await rpc.getAccessKey(accountId, publicKey, signal)
-      if (
-        mlDsaPublicKey !== null &&
-        publicKey === mlDsaPublicKey &&
-        snapshot !== null &&
-        snapshot.accountId === accountId &&
-        snapshot.publicKey === mlDsaPublicKey &&
-        snapshot.permission.kind === 'full-access'
-      ) {
-        found.add(accountId)
-      }
-      return snapshot
-    }
+    chainId,
+    address: nearImplicitAccountIdFromPublicKey(parseNearPublicKey(ed25519PublicKey))
   }
 }
 

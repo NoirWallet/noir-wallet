@@ -59,16 +59,6 @@ export interface NearMnemonicImportPlan {
   readonly startImplicit: boolean
 }
 
-export interface NearImportPreviewCandidate {
-  readonly accountId: string
-  readonly kind: 'named' | 'implicit'
-  readonly balanceYocto: string | null
-  readonly keySchemes: readonly NearMnemonicKeyScheme[]
-  readonly fullAccess: boolean
-  readonly alreadyImported: boolean
-  readonly mlDsaFullAccess: boolean
-}
-
 export interface NearMnemonicImportSavedKey {
   readonly scheme: NearMnemonicKeyScheme
   readonly publicKey: string
@@ -157,15 +147,6 @@ export function resolveNearMnemonicImportChoice(input: {
   return { kind: 'skip' }
 }
 
-export function nearImportDisplayedAddress(input: {
-  readonly candidates: readonly { readonly accountId: string }[]
-  readonly implicitAddress: string
-}): string | null {
-  if (input.candidates.length > 1) return null
-  if (input.candidates.length === 1) return input.candidates[0]?.accountId ?? input.implicitAddress
-  return input.implicitAddress
-}
-
 export function nearImportNeedsAccountChoice(input: {
   readonly nearSelected: boolean
   readonly candidateCount: number
@@ -174,18 +155,6 @@ export function nearImportNeedsAccountChoice(input: {
   // before the wallet exists when that choice is pending.
   void input.candidateCount
   return input.nearSelected
-}
-
-/** Testnet with no named account stays implicit. Every other NEAR import chooses on the discovery page. */
-export function nearImportContinueIntent(input: {
-  readonly network: 'mainnet' | 'testnet'
-  readonly namedCandidateCount: number
-  readonly mlDsaFullAccess: boolean
-}): NearImportIntent {
-  if (input.network !== 'mainnet' && input.namedCandidateCount <= 0) {
-    return { type: 'implicit', mlDsaFullAccess: input.mlDsaFullAccess === true }
-  }
-  return { type: 'pending' }
 }
 
 /** The discovery page opens only for a selected import that still has to choose an account. */
@@ -357,57 +326,6 @@ export async function applyNearMnemonicImportPlan(
   return finish()
 }
 
-export function nearImportPreviewCandidate(input: {
-  readonly accountId: string
-  readonly kind: 'named' | 'implicit'
-  readonly balanceYocto: string | null
-  readonly keySchemes: readonly NearMnemonicKeyScheme[]
-  readonly fullAccess: boolean
-  readonly alreadyImported: boolean
-  readonly mlDsaFullAccess: boolean
-}): NearImportPreviewCandidate | null {
-  if (!isSelectableNearAccountId(input.accountId)) return null
-  return Object.freeze({
-    accountId: input.accountId,
-    kind: input.kind === 'implicit' ? 'implicit' : 'named',
-    balanceYocto: parseNearYoctoBalance(input.balanceYocto),
-    keySchemes: Object.freeze(uniqueSchemes(input.keySchemes)),
-    fullAccess: input.fullAccess === true,
-    alreadyImported: input.alreadyImported === true,
-    mlDsaFullAccess: input.mlDsaFullAccess === true
-  })
-}
-
-export function parseNearImportPreviewCandidate(value: unknown): NearImportPreviewCandidate {
-  const record = readRecord(value)
-  assertExactKeys(record, [
-    'accountId',
-    'kind',
-    'balanceYocto',
-    'keySchemes',
-    'fullAccess',
-    'alreadyImported',
-    'mlDsaFullAccess'
-  ])
-  if (record.kind !== 'named' && record.kind !== 'implicit') {
-    throw new Error('NEAR import candidate is invalid')
-  }
-  if (typeof record.accountId !== 'string' || !Array.isArray(record.keySchemes)) {
-    throw new Error('NEAR import candidate is invalid')
-  }
-  const candidate = nearImportPreviewCandidate({
-    accountId: record.accountId,
-    kind: record.kind,
-    balanceYocto: parseNearYoctoBalance(record.balanceYocto),
-    keySchemes: record.keySchemes.map(parseScheme),
-    fullAccess: record.fullAccess === true,
-    alreadyImported: record.alreadyImported === true,
-    mlDsaFullAccess: record.mlDsaFullAccess === true
-  })
-  if (!candidate) throw new Error('NEAR import candidate is invalid')
-  return candidate
-}
-
 export async function stageNearMnemonicImportChoice(
   choice: NearMnemonicImportChoice
 ): Promise<void> {
@@ -540,21 +458,6 @@ export function parseNearYoctoBalance(value: unknown): string | null {
     throw new Error('NEAR import candidate is invalid')
   }
   return value
-}
-
-function parseScheme(value: unknown): NearMnemonicKeyScheme {
-  if (value === 'ed25519' || value === 'ml-dsa-65') return value
-  throw new Error('NEAR import candidate is invalid')
-}
-
-function uniqueSchemes(
-  schemes: readonly NearMnemonicKeyScheme[]
-): readonly NearMnemonicKeyScheme[] {
-  const ordered: NearMnemonicKeyScheme[] = []
-  for (const scheme of ['ed25519', 'ml-dsa-65'] as const) {
-    if (schemes.includes(scheme)) ordered.push(scheme)
-  }
-  return ordered
 }
 
 function readRecord(value: unknown): Record<string, unknown> {

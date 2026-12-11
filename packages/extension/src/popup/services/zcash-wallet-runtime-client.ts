@@ -3,10 +3,6 @@ import type { MnemonicWordCount } from '@/config/wallet'
 import type { AccountNetworkFamily } from '@/core/wallet/account-network-selection'
 import type { NearMnemonicCreateRouteName } from '@/core/chains/near/mnemonic-create'
 import type { SoftwareWalletAddressPreview } from '@/background/software-wallet-provisioning'
-import {
-  parseNearImportPreviewCandidate,
-  parseNearYoctoBalance
-} from '@/core/chains/near/mnemonic-import'
 import { getResponseErrorMessage } from '@/lib/errors'
 import type { WalletBackupVerification } from '@/core/wallet/secret-phrase-backup'
 import type { AccountAddresses, FundingSource } from '@/types'
@@ -71,15 +67,6 @@ function parseDuplicateAddressPreview(value: unknown): SoftwareWalletAddressPrev
     throw new Error('Wallet Background returned invalid address previews')
   }
   return { status: 'duplicate', walletId: item.walletId }
-}
-
-function parseNearPreviewCandidates(value: unknown) {
-  if (!Array.isArray(value)) throw new Error('Wallet Background returned invalid address previews')
-  return value.map(item => {
-    const candidate = parseNearImportPreviewCandidate(item)
-    if (!candidate) throw new Error('Wallet Background returned invalid address previews')
-    return candidate
-  })
 }
 
 async function send(message: Readonly<Record<string, unknown>>): Promise<RuntimeResponse> {
@@ -192,45 +179,11 @@ export const zcashWalletRuntimeClient = Object.freeze({
       ) {
         throw new Error('Wallet Background returned invalid address previews')
       }
-      const nearCandidates =
-        item.nearCandidates === undefined
-          ? undefined
-          : parseNearPreviewCandidates(item.nearCandidates)
-      if (nearCandidates !== undefined && family !== 'near') {
-        throw new Error('Wallet Background returned invalid address previews')
-      }
-      if (
-        item.nearCandidatesTruncated !== undefined &&
-        (family !== 'near' || typeof item.nearCandidatesTruncated !== 'boolean')
-      ) {
-        throw new Error('Wallet Background returned invalid address previews')
-      }
-      if (item.nearImplicitBalanceYocto !== undefined && family !== 'near') {
-        throw new Error('Wallet Background returned invalid address previews')
-      }
-      if (
-        item.nearImplicitMlDsaFullAccess !== undefined &&
-        (family !== 'near' || typeof item.nearImplicitMlDsaFullAccess !== 'boolean')
-      ) {
-        throw new Error('Wallet Background returned invalid address previews')
-      }
-      const nearImplicitBalanceYocto =
-        item.nearImplicitBalanceYocto === undefined
-          ? undefined
-          : parseNearYoctoBalance(item.nearImplicitBalanceYocto)
       counts.set(family, (counts.get(family) ?? 0) + 1)
       addresses.push({
         family,
         chainId: item.chainId,
-        address: item.address,
-        ...(nearCandidates === undefined ? {} : { nearCandidates }),
-        ...(item.nearCandidatesTruncated === undefined
-          ? {}
-          : { nearCandidatesTruncated: item.nearCandidatesTruncated }),
-        ...(nearImplicitBalanceYocto === undefined ? {} : { nearImplicitBalanceYocto }),
-        ...(item.nearImplicitMlDsaFullAccess === undefined
-          ? {}
-          : { nearImplicitMlDsaFullAccess: item.nearImplicitMlDsaFullAccess })
+        address: item.address
       })
     }
     for (const family of input.selectedNetworkFamilies) {
