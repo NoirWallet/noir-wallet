@@ -34,6 +34,7 @@ import {
   clearAllSwapApprovalContinuations
 } from './swap-approval-continuation'
 import { resolveWalletUnlockPath } from '@/core/wallet/wallet-unlock-path'
+import { retainedWalletSwitchRoute } from '@/core/wallet/retained-wallet-switch-route'
 import { parseLedgerPcztSignatures } from '@/lib/ledger/signature'
 import { safeBig } from '@/lib/big'
 import { formatBaseUnitDecimalAmount, parseDisplayUnitAmount } from '@/lib/number-format'
@@ -8203,6 +8204,15 @@ async function handleResyncZcashWallet(
   )
 }
 
+async function selectNativeActiveAccount(walletId: string, accountId: string) {
+  return accountContextTransition.runActiveOperation(async () => {
+    const selection = await credentialLifecycle.selectActiveAccount(walletId, accountId)
+    if (selection.status === 'storage-v2-inactive') throw new Error('Wallet not found')
+    await synchronizeNativeActiveAccount(walletId, accountId)
+    return { selectionStatus: selection.status, generationId: selection.generationId }
+  })
+}
+
 async function handleSwitchWalletAccount(walletId: string, accountId: string) {
   return withSyncPriority(async () => {
     await rehydrateWalletStore()
@@ -8221,14 +8231,18 @@ async function handleSwitchWalletAccount(walletId: string, accountId: string) {
     }
 
     const wallet = useWalletStore.getState().getWallet(walletId)
-    if (!wallet) {
-      return accountContextTransition.runActiveOperation(async () => {
-        const selection = await credentialLifecycle.selectActiveAccount(walletId, accountId)
-        if (selection.status === 'storage-v2-inactive') throw new Error('Wallet not found')
-        await synchronizeNativeActiveAccount(walletId, accountId)
-        return { selectionStatus: selection.status, generationId: selection.generationId }
-      })
-    }
+    if (!wallet) return selectNativeActiveAccount(walletId, accountId)
+    const activePointer = await walletStorageRepository.getActivePointer()
+    const snapshot = activePointer
+      ? await walletStorageRepository.getSnapshot(activePointer.generationId)
+      : null
+    const route = retainedWalletSwitchRoute({
+      walletAccountIds: wallet.accounts.map(account => account.id),
+      snapshotAccounts: snapshot?.accounts ?? [],
+      walletId,
+      accountId
+    })
+    if (route === 'storage-v2') return selectNativeActiveAccount(walletId, accountId)
     const restoreFromSession = backgroundZcashWalletRuntime.getSessionPassword() === null
     // Restore the selected credential without requiring a Zcash binding for
     // the previous account. Hardware credentials have no software capsule.
