@@ -446,17 +446,22 @@ export class BackgroundMultichainSessionDAppHandler {
     }
     const revision = await this.options.manager.getAuthorizationRevision(origin)
     const stored = await this.options.manager.getCaip25Session(origin)
-    const chainIds =
-      stored?.scopes
-        .filter(
-          scope =>
-            session.scopes[scope.chainId]?.accounts.length > 0 &&
-            scope.accounts?.some(
-              account =>
-                account.walletId === active.walletId && account.accountId === active.accountId
-            )
+    const chainIds: string[] = []
+    for (const scope of stored?.scopes ?? []) {
+      if (!(session.scopes[scope.chainId]?.accounts.length > 0)) continue
+      // Non-EVM scopes omit the account snapshot. The grant is the chain authorization.
+      // An explicit empty account list stays empty and does not fall back.
+      const accounts =
+        scope.accounts ??
+        (await this.options.manager.getChainAuthorization(origin, scope.chainId))?.accounts
+      if (
+        accounts?.some(
+          account => account.walletId === active.walletId && account.accountId === active.accountId
         )
-        .map(scope => scope.chainId) ?? []
+      ) {
+        chainIds.push(scope.chainId)
+      }
+    }
     if (chainIds.length === 0) {
       throw new Caip25ProviderError(4100, 'The current wallet account is not authorized.')
     }

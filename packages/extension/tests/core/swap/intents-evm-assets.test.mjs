@@ -2,7 +2,10 @@ import { test } from 'node:test'
 import { expect } from '@playwright/test'
 import { getEvmNetworkConfigs, getKnownEvmNetworkIdentities } from '../../../src/config/networks.ts'
 import { resolveManagedIntentsAssets } from '../../../src/core/services/intents-managed-assets.ts'
-import { buildManagedTokenRows } from '../../../src/popup/services/managed-token-list.ts'
+import {
+  buildManagedTokenRows,
+  filterManagedTokenRows
+} from '../../../src/popup/services/managed-token-list.ts'
 import {
   resolveIntentsEvmAssets,
   resolveIntentsEvmChainId
@@ -144,4 +147,63 @@ test('prefers the current BSC representation when a deprecated row shares its co
       asset => asset.assetId === `eip155:56/erc20:${contractAddress}`
     )
   ).toMatchObject({ protocolAssetId: current.assetId, symbol: 'USDT' })
+})
+
+test('lists searchable NEAR catalog tokens and enables only bundled, held, or chosen rows', () => {
+  const usdtId = 'near:mainnet/nep141:usdt.tether-token.near'
+  const wrappedId = 'near:mainnet/nep141:wrap.near'
+  const nearCatalog = (assetId, reference, symbol) => ({
+    protocolAssetId: `nep141:${reference}`,
+    assetId,
+    chainId: 'near:mainnet',
+    namespace: assetId.includes('/slip44:') ? 'slip44' : 'nep141',
+    reference,
+    blockchain: 'near',
+    symbol,
+    decimals: symbol === 'USDT' ? 6 : 24,
+    management: 'protocol'
+  })
+  const rows = buildManagedTokenRows({
+    networks: [],
+    userAssets: [],
+    detectedAssets: [],
+    catalogAssets: [
+      nearCatalog(usdtId, 'usdt.tether-token.near', 'USDT'),
+      nearCatalog(wrappedId, 'wrap.near', 'wNEAR'),
+      nearCatalog('near:mainnet/slip44:397', '397', 'NEAR'),
+      nearCatalog('near:mainnet/nep141:usdt.omft.near', 'usdt.omft.near', 'USDT')
+    ],
+    protocolAssetIds: new Set([usdtId, wrappedId]),
+    enabledAssetIds: new Set([usdtId]),
+    nearTokens: [
+      {
+        assetId: wrappedId,
+        chainId: 'near:mainnet',
+        contractId: 'wrap.near',
+        metadata: { name: 'Wrapped NEAR', symbol: 'wNEAR', decimals: 24 },
+        source: 'bundled'
+      }
+    ]
+  })
+  const symbols = rows.map(row => row.metadata.symbol)
+  expect(symbols.filter(symbol => symbol === 'wNEAR')).toEqual(['wNEAR'])
+  expect(rows.find(row => row.assetId === usdtId)).toMatchObject({
+    reference: 'usdt.tether-token.near',
+    registered: true,
+    source: 'intents'
+  })
+  expect(rows.some(row => row.assetId.endsWith('/slip44:397'))).toBe(false)
+  expect(rows.some(row => row.reference.includes('.omft.'))).toBe(false)
+  expect(filterManagedTokenRows(rows, 'near:mainnet', 'usdt').map(row => row.assetId)).toEqual([
+    usdtId
+  ])
+  const idle = buildManagedTokenRows({
+    networks: [],
+    userAssets: [],
+    detectedAssets: [],
+    catalogAssets: [nearCatalog(usdtId, 'usdt.tether-token.near', 'USDT')],
+    protocolAssetIds: new Set([usdtId]),
+    nearTokens: []
+  })
+  expect(idle.find(row => row.assetId === usdtId)?.registered).toBe(false)
 })

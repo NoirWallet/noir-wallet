@@ -2,6 +2,10 @@ import type { EvmNetworkConfig } from '@/config/networks'
 import { getEvmAssetDefinitions } from '@/core/chains/registry/product-chain-definitions'
 import type { DetectedEvmAssetRecord, UserEvmAssetRecord } from '@/core/chains/user-assets'
 import { getBundledInitialProductAssetDefinitions } from '@/core/chains/registry'
+import {
+  decodeNearContractId,
+  isNearBridgeFungibleContract
+} from '@/core/chains/near/near-portfolio-assets'
 import type { DetectedNearAssetRecord } from '@/infrastructure/chains/near/near-detected-asset-catalog'
 import type { IntentsManagedAsset } from '@/core/services/intents-managed-assets'
 import type { Network } from '@/types'
@@ -81,12 +85,21 @@ export function buildManagedNearTokens(
 
 const TOKEN_ORDER = ['USDC', 'USDT'] as const
 
+/** NEAR Manage Tokens lists chain NEP-141 assets. Native gas and bridge wrappers stay out. */
+function includeManagedCatalogAsset(asset: IntentsManagedAsset): boolean {
+  if (!asset.chainId.startsWith('near:')) return true
+  if (asset.namespace !== 'nep141') return false
+  return !isNearBridgeFungibleContract(decodeNearContractId(asset.reference))
+}
+
 export function buildManagedTokenRows(input: {
   readonly networks: readonly EvmNetworkConfig[]
   readonly userAssets: readonly UserEvmAssetRecord[]
   readonly detectedAssets: readonly DetectedEvmAssetRecord[]
   readonly catalogAssets: readonly IntentsManagedAsset[]
   readonly protocolAssetIds: ReadonlySet<string>
+  /** NEAR rows the wallet already shows or the user explicitly enabled. */
+  readonly enabledAssetIds?: ReadonlySet<string>
   readonly nearTokens?: readonly ManagedNearToken[]
 }): readonly ManagedTokenRow[] {
   const networkByChainId = new Map<string, EvmNetworkConfig>(
@@ -141,10 +154,11 @@ export function buildManagedTokenRows(input: {
   ]
   const localById = new Map(local.map(asset => [asset.assetId, asset]))
   const rows: ManagedTokenRow[] = input.catalogAssets
-    .filter(catalogAsset => !catalogAsset.chainId.startsWith('near:'))
+    .filter(includeManagedCatalogAsset)
     .map(catalogAsset => {
       const existing = localById.get(catalogAsset.assetId)
       if (existing) localById.delete(catalogAsset.assetId)
+      const nearCatalog = catalogAsset.chainId.startsWith('near:')
       return {
         assetId: catalogAsset.assetId,
         chainId: catalogAsset.chainId,
@@ -159,9 +173,11 @@ export function buildManagedTokenRows(input: {
         source: existing?.source === 'bundled' ? 'bundled' : 'intents',
         catalogAsset,
         registered:
-          (catalogAsset.management === 'protocol' &&
-            input.protocolAssetIds.has(catalogAsset.assetId)) ||
-          existing !== undefined
+          existing !== undefined ||
+          (nearCatalog
+            ? input.enabledAssetIds?.has(catalogAsset.assetId) === true
+            : catalogAsset.management === 'protocol' &&
+              input.protocolAssetIds.has(catalogAsset.assetId))
       }
     })
   rows.push(...localById.values())

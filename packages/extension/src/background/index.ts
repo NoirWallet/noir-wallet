@@ -4530,7 +4530,14 @@ const handleRuntimeMessage: Parameters<typeof chrome.runtime.onMessage.addListen
               policy.visibleAssetIds.has(record.assetId)
           ),
           hiddenAssetIds,
-          protocolAssetIds: intentsProtocolAssetIds
+          protocolAssetIds: intentsProtocolAssetIds,
+          enabledAssetIds: [
+            ...new Set(
+              [...policy.visibleAssetIds, ...held].filter(
+                id => id.startsWith('near:') && id.includes('/nep141:')
+              )
+            )
+          ]
         }
       })
     })().catch(() => sendResponse({ error: 'Managed Tokens could not be loaded' }))

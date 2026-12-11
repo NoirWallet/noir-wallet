@@ -72,6 +72,7 @@ export function createUserEvmAssetsClient(sendMessage: RuntimeMessenger) {
         detectedAssets: readonly DetectedEvmAssetRecord[]
         hiddenAssetIds: readonly string[]
         protocolAssetIds: readonly string[]
+        enabledAssetIds: readonly string[]
       }>
     > => {
       const result = readRecord(
@@ -79,7 +80,7 @@ export function createUserEvmAssetsClient(sendMessage: RuntimeMessenger) {
         'managed Token result'
       )
       if (
-        Object.keys(result).length !== 4 ||
+        Object.keys(result).length !== 5 ||
         !Array.isArray(result.userAssets) ||
         result.userAssets.length > 64 ||
         !Array.isArray(result.detectedAssets) ||
@@ -87,7 +88,9 @@ export function createUserEvmAssetsClient(sendMessage: RuntimeMessenger) {
         !Array.isArray(result.hiddenAssetIds) ||
         result.hiddenAssetIds.length > 4_096 ||
         !Array.isArray(result.protocolAssetIds) ||
-        result.protocolAssetIds.length > 1_024
+        result.protocolAssetIds.length > 1_024 ||
+        !Array.isArray(result.enabledAssetIds) ||
+        result.enabledAssetIds.length > 4_096
       ) {
         throw new UserEvmAssetsClientError('Invalid managed Token result')
       }
@@ -108,11 +111,18 @@ export function createUserEvmAssetsClient(sendMessage: RuntimeMessenger) {
         }
         return parseAssetId(item).id
       })
+      const enabledAssetIds = result.enabledAssetIds.map(item => {
+        if (typeof item !== 'string' || item.length > 256) {
+          throw new UserEvmAssetsClientError('Invalid enabled Token')
+        }
+        return parseAssetId(item).id
+      })
       return Object.freeze({
         userAssets: Object.freeze(userAssets),
         detectedAssets: Object.freeze(detectedAssets),
         hiddenAssetIds: Object.freeze(hiddenAssetIds),
-        protocolAssetIds: Object.freeze(protocolAssetIds)
+        protocolAssetIds: Object.freeze(protocolAssetIds),
+        enabledAssetIds: Object.freeze(enabledAssetIds)
       })
     },
     inspect: async (input: {

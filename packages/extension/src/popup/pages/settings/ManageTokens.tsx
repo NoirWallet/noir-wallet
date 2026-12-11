@@ -78,6 +78,7 @@ export function ManageTokens() {
   const [catalogAssets, setCatalogAssets] = useState<readonly IntentsManagedAsset[]>([])
   const [hiddenAssetIds, setHiddenAssetIds] = useState<ReadonlySet<string>>(() => new Set())
   const [protocolAssetIds, setProtocolAssetIds] = useState<ReadonlySet<string>>(() => new Set())
+  const [enabledAssetIds, setEnabledAssetIds] = useState<ReadonlySet<string>>(() => new Set())
   const [nearTokens, setNearTokens] = useState<readonly ManagedNearToken[]>([])
   const [loading, setLoading] = useState(true)
   const [loadError, setLoadError] = useState(false)
@@ -117,9 +118,10 @@ export function ManageTokens() {
         detectedAssets,
         catalogAssets,
         protocolAssetIds,
+        enabledAssetIds,
         nearTokens
       }),
-    [assets, catalogAssets, detectedAssets, nearTokens, networks, protocolAssetIds]
+    [assets, catalogAssets, detectedAssets, enabledAssetIds, nearTokens, networks, protocolAssetIds]
   )
   const availableManagedAssets = useMemo(
     () =>
@@ -170,6 +172,7 @@ export function ManageTokens() {
       setDetectedAssets(result.detectedAssets)
       setHiddenAssetIds(new Set(result.hiddenAssetIds))
       setProtocolAssetIds(new Set(result.protocolAssetIds))
+      setEnabledAssetIds(new Set(result.enabledAssetIds))
       setCatalogAssets(resolveManagedIntentsCatalog(cachedTokens))
       const nearEnabled = isSelectableChainFamily('near', __ENABLED_CHAIN_FEATURE_FLAGS__)
       const detectedNear = nearEnabled
@@ -200,6 +203,7 @@ export function ManageTokens() {
           setDetectedAssets(result.detectedAssets)
           setHiddenAssetIds(new Set(result.hiddenAssetIds))
           setProtocolAssetIds(new Set(result.protocolAssetIds))
+          setEnabledAssetIds(new Set(result.enabledAssetIds))
           const nearEnabled = isSelectableChainFamily('near', __ENABLED_CHAIN_FEATURE_FLAGS__)
           const detectedNear = nearEnabled
             ? await new ChromeDetectedNearAssetCatalogRepository(DEFAULT_NETWORK)
@@ -290,6 +294,7 @@ export function ManageTokens() {
       } else {
         await intentsAssetManagerClient.setVisible(candidate.asset, true)
         setProtocolAssetIds(current => new Set(current).add(candidate.asset.assetId))
+        setEnabledAssetIds(current => new Set(current).add(candidate.asset.assetId))
         setHiddenAssetIds(current => {
           const next = new Set(current)
           next.delete(candidate.asset.assetId)
@@ -363,6 +368,12 @@ export function ManageTokens() {
         if (asset.catalogAsset.management === 'protocol') {
           setProtocolAssetIds(current => new Set(current).add(asset.assetId))
         }
+        setEnabledAssetIds(current => {
+          const next = new Set(current)
+          if (visible) next.add(asset.assetId)
+          else next.delete(asset.assetId)
+          return next
+        })
         setHiddenAssetIds(current => {
           const next = new Set(current)
           if (visible) next.delete(asset.assetId)
