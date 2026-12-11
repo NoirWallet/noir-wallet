@@ -42,6 +42,17 @@ The documentation site's source is `packages/docs/content/docs/`. The top-level 
 - **dApp Integration**: TypeScript SDK for seamless wallet connection and transaction signing
 - **Optimistic UI**: Instant interface response with background computation for better UX
 
+## Supported networks
+
+- Zcash (transparent + shielded: Sapling, Orchard, Ironwood)
+- BNB Chain: BNB Smart Chain (BSC) Mainnet, chain ID 56 / Testnet, chain ID 97
+- Ethereum, Base, Arbitrum and custom EVM networks
+
+## Security
+
+- Audits by BlockSec: Noir Wallet Token Wrap (Dec 2026), Zcash Wallet WASM (Jun 2026) — [blocksecteam/audit-reports](https://github.com/blocksecteam/audit-reports)
+- Bug bounty: [hackenproof.com/programs/noirwallet](https://hackenproof.com/programs/noirwallet)
+
 ## Quick Start
 
 Run commands from the repository root with Node.js 22 and the pnpm version in `package.json`.
