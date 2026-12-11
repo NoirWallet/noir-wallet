@@ -117,6 +117,7 @@ interface NearProvider {
     readonly methodNames?: readonly string[]
   }) => Promise<{ readonly accountId: string; readonly accessKey: { readonly publicKey: string } }>
   getAccounts: () => Promise<readonly string[]>
+  getNetwork: () => Promise<'near:mainnet' | 'near:testnet'>
   signOut: () => Promise<void>
   isSignedIn: () => boolean
   getAccountId: () => string | null
@@ -754,6 +755,7 @@ function createNearProvider(): NearProvider {
     async getAccounts() {
       return readNativeAccounts(await request('getAccounts'), 'NEAR')
     },
+    getNetwork: () => request('getNetwork') as Promise<'near:mainnet' | 'near:testnet'>,
     async signOut() {
       await request('disconnect')
       updateAccount([])

@@ -104,6 +104,19 @@ function harness({ approved = true } = {}) {
   return { handler, calls, analyticsEvents, signer, revoke: () => (authorized = false) }
 }
 
+test('returns the active NEAR chain without authorization', async () => {
+  const state = harness()
+  state.revoke()
+  await expect(
+    state.handler.request({ method: 'getNetwork', params: [] }, 'https://dapp.example', {})
+  ).resolves.toBe(chainId)
+  expect(state.calls).toEqual([])
+  expect(state.analyticsEvents).toEqual([])
+  await expect(
+    state.handler.request({ method: 'getNetwork', params: ['mainnet'] }, 'https://dapp.example', {})
+  ).rejects.toMatchObject({ code: -32602 })
+})
+
 test('signs an OKX-compatible NEAR function-call transaction without broadcasting it', async () => {
   const state = harness()
   await expect(

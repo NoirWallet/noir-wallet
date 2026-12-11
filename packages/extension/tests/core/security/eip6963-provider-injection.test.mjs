@@ -144,33 +144,39 @@ function createHarness(
                             publicKey: nearOverride.publicKey ?? `ed25519:${'1'.repeat(32)}`
                           }
                   }
-                : method === 'signMessage' && message.chainId === 'near'
+                : method === 'getNetwork' && message.chainId === 'near'
                   ? {
                       target: 'noir-provider',
                       requestId: message.requestId,
-                      result: nearOverride.signMessage
+                      result: 'near:mainnet'
                     }
-                : method === 'signAndSendTransaction'
-                  ? {
-                      target: 'noir-provider',
-                      requestId: message.requestId,
-                      result:
-                        message.chainId === 'near'
-                          ? { transaction: { hash: 'near-hash' }, status: { SuccessValue: '' } }
-                          : '1'.repeat(64)
-                    }
-                  : {
-                      target: 'noir-provider',
-                      requestId: message.requestId,
-                      result:
-                        method === 'eth_chainId'
-                          ? '0x1'
-                          : method === 'wallet_switchEthereumChain'
-                            ? null
-                            : method === 'eth_accounts' || method === 'eth_requestAccounts'
-                              ? authorizedEvmAccounts
-                              : []
-                    }
+                  : method === 'signMessage' && message.chainId === 'near'
+                    ? {
+                        target: 'noir-provider',
+                        requestId: message.requestId,
+                        result: nearOverride.signMessage
+                      }
+                    : method === 'signAndSendTransaction'
+                      ? {
+                          target: 'noir-provider',
+                          requestId: message.requestId,
+                          result:
+                            message.chainId === 'near'
+                              ? { transaction: { hash: 'near-hash' }, status: { SuccessValue: '' } }
+                              : '1'.repeat(64)
+                        }
+                      : {
+                          target: 'noir-provider',
+                          requestId: message.requestId,
+                          result:
+                            method === 'eth_chainId'
+                              ? '0x1'
+                              : method === 'wallet_switchEthereumChain'
+                                ? null
+                                : method === 'eth_accounts' || method === 'eth_requestAccounts'
+                                  ? authorizedEvmAccounts
+                                  : []
+                        }
       const sendResponse = () => {
         for (const listener of [...(listeners.get('message') ?? [])]) {
           listener({ source: windowMock, data: response })
@@ -467,10 +473,17 @@ test.describe('EIP-6963 provider injection', () => {
     expect(harness.windowMock.noirwallet.near).toMatchObject({
       requestSignIn: expect.any(Function),
       getAccounts: expect.any(Function),
+      getNetwork: expect.any(Function),
       signOut: expect.any(Function),
       signTransaction: expect.any(Function),
       requestSignTransactions: expect.any(Function),
+      signAndSendTransaction: expect.any(Function),
       signMessage: expect.any(Function)
+    })
+    expect(await harness.windowMock.noirwallet.near.getNetwork()).toBe('near:mainnet')
+    expect(harness.pageRequests.at(-1)).toMatchObject({
+      chainId: 'near',
+      payload: { method: 'getNetwork', params: [] }
     })
     expect(harness.windowMock.noirwallet.near.getBalance).toBeUndefined()
 
