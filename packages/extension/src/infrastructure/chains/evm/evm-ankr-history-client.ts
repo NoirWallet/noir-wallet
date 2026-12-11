@@ -10,13 +10,13 @@ import {
 } from '@/lib/fetch-utils'
 import {
   mapEvmIndexedActivity,
+  indexedTokenMetadata,
   indexedTransferLogIndex,
   EVM_ACTIVITY_ITEM_LIMIT,
   type EvmConfirmedReplacement,
   type FindEvmConfirmedReplacementInput,
   type IndexedTokenTransfer,
-  type IndexedTransaction,
-  type TrackedErc20Asset
+  type IndexedTransaction
 } from './evm-indexed-activity'
 import { EvmRpcError } from './evm-rpc-client'
 
@@ -27,7 +27,6 @@ const UINT256_LIMIT = 1n << 256n
 export interface EvmAnkrHistoryChain {
   readonly chainId: string
   readonly nativeAssetId: string
-  readonly trackedErc20Assets: readonly TrackedErc20Asset[]
 }
 
 export interface EvmAnkrHistoryTarget {
@@ -129,22 +128,19 @@ function parseTransaction(value: unknown): IndexedTransaction {
   })
 }
 
-function parseTransfer(
-  value: unknown,
-  assets: readonly TrackedErc20Asset[]
-): IndexedTokenTransfer | null {
+function parseTransfer(value: unknown, chainId: string): IndexedTokenTransfer | null {
   const transfer = record(value, 'token transfer')
+  if (typeof transfer.tokenType === 'string' && transfer.tokenType.toUpperCase() !== 'ERC20') {
+    return null
+  }
   const contract = address(transfer.contractAddress, 'token contract')
-  const asset = assets.find(candidate => candidate.contract.toLowerCase() === contract)
-  if (!asset) return null
   if (!Number.isSafeInteger(transfer.blockHeight) || (transfer.blockHeight as number) < 0) {
     invalid('token block height')
   }
   if (!Number.isSafeInteger(transfer.timestamp) || (transfer.timestamp as number) < 0) {
     invalid('token timestamp')
   }
-  if (transfer.tokenDecimals !== asset.decimals) invalid('token decimals')
-  const raw = transfer.valueRawInteger || transfer.value
+  const metadata = indexedTokenMetadata(transfer.tokenSymbol, transfer.tokenDecimals)
   const logIndex = indexedTransferLogIndex(transfer.logIndex)
   return Object.freeze({
     transactionHash: hash(transfer.transactionHash, 'token transaction hash'),
@@ -152,10 +148,11 @@ function parseTransfer(
     confirmations: 0,
     from: address(transfer.fromAddress, 'token sender'),
     to: address(transfer.toAddress, 'token recipient'),
-    amountRaw: tokenInteger(raw, 'token amount'),
+    amountRaw: tokenInteger(transfer.valueRawInteger, 'token amount'),
     ...(logIndex === undefined ? {} : { logIndex }),
     timestamp: timestamp(transfer.timestamp as number, 'token timestamp'),
-    assetId: parseAssetId(asset.assetId).id
+    assetId: parseAssetId(`${chainId}/erc20:${contract}`).id,
+    ...(metadata && { metadata })
   })
 }
 
@@ -438,7 +435,7 @@ export function createEvmAnkrHistoryClient(
           tokens.status === 'fulfilled'
             ? tokens.value.items
                 .filter(item => record(item, 'token transfer').blockchain === blockchain)
-                .map(item => parseTransfer(item, chain.trackedErc20Assets))
+                .map(item => parseTransfer(item, chain.chainId))
                 .filter((item): item is IndexedTokenTransfer => item !== null)
             : []
         const items = mapEvmIndexedActivity({

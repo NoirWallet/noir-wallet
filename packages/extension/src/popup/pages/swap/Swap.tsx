@@ -37,7 +37,15 @@ import {
   type ShieldSwapZecSourceKind
 } from '@/popup/services/shield-swap-zec-sources'
 import { isZcashHardwareKeySource } from '@/core/wallet/hardware-wallet-data'
-import { useState, useCallback, useEffect, useMemo, useRef, useTransition } from 'react'
+import {
+  useState,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useTransition,
+  type ComponentProps
+} from 'react'
 import { useLocation, useSearchParams } from 'react-router-dom'
 import { Icon } from '@iconify/react'
 import { useNavigate } from '../../provider/Router'
@@ -87,7 +95,8 @@ import {
 import { useNativeZecSwapQuote } from '@/popup/hooks/useNativeZecSwapQuote'
 import {
   useSwapApprovalContinuation,
-  type SubmittedSwapApproval
+  type SubmittedSwapApproval,
+  type SwapApprovalError
 } from '@/popup/hooks/useSwapApprovalContinuation'
 import { useResumeRheaSwapReview, useRheaSwapQuote } from '@/popup/hooks/useRheaSwapQuote'
 import { takeQuotePreview, useQuoteReview, useQuoteReviewTimer } from '@/popup/hooks/useQuoteReview'
@@ -1380,7 +1389,7 @@ function SwapWorkflow({ crossChainSend }: { crossChainSend?: CrossChainSendOptio
   } | null>(null)
   const combinedApprovalNetwork = combinedApprovalContext?.network
   const loggedApprovalFailures = useRef(new Set<string>())
-  const [approvalError, setApprovalError] = useState<string | null>(null)
+  const [approvalError, setApprovalError] = useState<SwapApprovalError | null>(null)
   const [backgroundCombinedProgress, setBackgroundCombinedProgress] =
     useState<CombinedEvmSwapProgress | null>(null)
   const [approvalToRestore, setApprovalToRestore] = useState<{
@@ -6391,32 +6400,90 @@ function SwapWorkflow({ crossChainSend }: { crossChainSend?: CrossChainSendOptio
   }
 
   const managedApproval = combinedApprovalNetwork && backgroundCombinedProgress
-  const showSwapSubmission =
+  const automaticApproval =
     ordinarySwapRequested &&
-    viewStep === 'review' &&
-    isSending &&
-    (!pendingRheaEvmAfterApproval || !!pendingRheaEvmAfterApproval.combined)
+    viewStep === 'approval-pending' &&
+    !submittedApproval?.awaitingHardwareSignature
+      ? submittedApproval
+      : null
+  const showSwapSubmission = ordinarySwapRequested && viewStep === 'review' && isSending
   const showSwapProgress = Boolean(
-    (managedApproval || showSwapSubmission || recoveringApproval) && swap.tokenIn && swap.tokenOut
+    (managedApproval || automaticApproval || showSwapSubmission || recoveringApproval) &&
+    swap.tokenIn &&
+    swap.tokenOut
   )
 
   // Render content based on view step
   const renderContent = () => {
     if (showSwapProgress && swap.tokenIn && swap.tokenOut) {
       const recoveryError = recoveringApproval && approvalRecovery.error
+      const approvalOrigin = automaticApproval?.graph.segments.find(
+        segment => segment.role === 'origin'
+      )
       const reviewedApprovalChain =
-        showSwapSubmission &&
-        pendingRheaEvmAfterApproval?.combined &&
-        preparedQuoteTransfer?.family === 'evm'
+        showSwapSubmission && pendingRheaEvmAfterApproval && preparedQuoteTransfer?.family === 'evm'
           ? preparedQuoteTransfer.source.chain.chain
           : null
+      const approvalChain = automaticApproval
+        ? walletOwnedSource?.chain.chain
+        : reviewedApprovalChain
       const approvalNetwork =
         combinedApprovalNetwork ??
-        (reviewedApprovalChain && {
-          chainId: reviewedApprovalChain.id,
-          networkName: reviewedApprovalChain.displayName
+        (approvalChain && {
+          chainId: approvalChain.id,
+          networkName: approvalChain.displayName
         })
       const broadcast = managedApproval?.status === 'broadcast' ? managedApproval : null
+      const automaticApprovalIssue = automaticApproval && approvalError
+      const approvalFailed =
+        automaticApprovalIssue?.approvalFailed || managedApproval?.status === 'approval-failed'
+      const approvalConfirmed =
+        automaticApprovalIssue || (managedApproval && managedApproval.status !== 'approving')
+      let beforeSubmission: ComponentProps<typeof SwapStatusDisplay>['beforeSubmission'] = broadcast
+        ? undefined
+        : { kind: 'submitting' }
+      if (automaticApprovalIssue) {
+        const { message: error, approvalFailed } = automaticApprovalIssue
+        beforeSubmission = approvalFailed
+          ? { kind: 'approval-failed', error, onEdit: handleReturnToInput }
+          : {
+              kind: 'retry',
+              error,
+              onEdit: handleReturnToInput,
+              disabled: isPreparingReview || !liveQuoteRequest || walletSourcesLoading,
+              onRetry: () => void handleContinueAfterApproval()
+            }
+      } else if (recoveryError) {
+        beforeSubmission = {
+          kind: 'retry',
+          error: recoveryError,
+          onEdit: handleReturnToInput,
+          disabled:
+            !liveQuoteRequest ||
+            liveQuoteRequest.key !== approvalRecovery?.requestKey ||
+            hasInsufficientFunds ||
+            isPreparingReview ||
+            swap.isQuoting,
+          onRetry: () => {
+            setApprovalRecovery(
+              current => current && { ...current, reuseQuote: false, error: null }
+            )
+          }
+        }
+      } else if (managedApproval?.status === 'approval-failed') {
+        beforeSubmission = {
+          kind: 'approval-failed',
+          error: managedApproval.message,
+          onEdit: handleEditAfterApprovalFailure
+        }
+      } else if (managedApproval?.status === 'review-required' && !combinedReviewReason) {
+        beforeSubmission = {
+          kind: 'review-required',
+          error: managedApproval.message,
+          continueDisabled: isPreparingReview || !liveQuoteRequest || walletSourcesLoading,
+          onContinue: resumeCombinedApproval
+        }
+      }
       return (
         <SwapStatusDisplay
           network={currentNetwork}
@@ -6438,52 +6505,17 @@ function SwapWorkflow({ crossChainSend }: { crossChainSend?: CrossChainSendOptio
               : approvalNetwork
                 ? {
                     ...approvalNetwork,
-                    transactionHash: managedApproval?.approvalHash,
-                    status:
-                      managedApproval?.status === 'approval-failed'
-                        ? 'failed'
-                        : !managedApproval || managedApproval.status === 'approving'
-                          ? 'confirming'
-                          : 'confirmed'
+                    transactionHash:
+                      managedApproval?.approvalHash ?? approvalOrigin?.evidence?.transactionHash,
+                    status: approvalFailed
+                      ? 'failed'
+                      : approvalConfirmed
+                        ? 'confirmed'
+                        : 'confirming'
                   }
                 : undefined
           }
-          beforeSubmission={
-            recoveryError
-              ? {
-                  kind: 'retry',
-                  error: recoveryError,
-                  onEdit: handleReturnToInput,
-                  disabled:
-                    !liveQuoteRequest ||
-                    liveQuoteRequest.key !== approvalRecovery?.requestKey ||
-                    hasInsufficientFunds ||
-                    isPreparingReview ||
-                    swap.isQuoting,
-                  onRetry: () => {
-                    setApprovalRecovery(
-                      current => current && { ...current, reuseQuote: false, error: null }
-                    )
-                  }
-                }
-              : managedApproval?.status === 'approval-failed'
-                ? {
-                    kind: 'approval-failed',
-                    error: managedApproval.message,
-                    onEdit: handleEditAfterApprovalFailure
-                  }
-                : managedApproval?.status === 'review-required' && !combinedReviewReason
-                  ? {
-                      kind: 'review-required',
-                      error: managedApproval.message,
-                      continueDisabled:
-                        isPreparingReview || !liveQuoteRequest || walletSourcesLoading,
-                      onContinue: resumeCombinedApproval
-                    }
-                  : broadcast
-                    ? undefined
-                    : { kind: 'submitting' }
-          }
+          beforeSubmission={beforeSubmission}
           onClose={backgroundApprovalPending ? goBack : handleReturnToInput}
           onViewActivity={() => navigate(homeActivityPath(activityDomain, broadcast?.swapId))}
         />
@@ -6497,7 +6529,7 @@ function SwapWorkflow({ crossChainSend }: { crossChainSend?: CrossChainSendOptio
           networkName={walletOwnedSource?.chain.chain.displayName}
           network={currentNetwork}
           isSend={crossChainSendRequested}
-          error={approvalError}
+          error={approvalError?.message ?? null}
           loading={isPreparingReview}
           disabled={isPreparingReview || !liveQuoteRequest || walletSourcesLoading}
           awaitingHardwareSignature={submittedApproval.awaitingHardwareSignature === true}

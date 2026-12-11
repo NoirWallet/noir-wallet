@@ -894,9 +894,9 @@ export class RheaSwapService {
     return this.isOneClickOrder(record)
       ? readRheaOrderSettlement(
           (await this.readPublicConfidentialObservation(record, submission.orderId, signal)) ?? {},
-          submission
+          { ...submission, originChain: record.request.fromChain }
         )
-      : this.readOrderObservation(submission, signal)
+      : this.readOrderObservation({ ...submission, originChain: record.request.fromChain }, signal)
   }
 
   private isOneClickOrder(record: RheaSwapQuoteSessionRecord): boolean {
@@ -933,7 +933,9 @@ export class RheaSwapService {
   }
 
   private async readOrderObservation(
-    submission: NonNullable<RheaSwapQuoteSessionRecord['submission']>,
+    submission: NonNullable<RheaSwapQuoteSessionRecord['submission']> & {
+      originChain: RheaSwapQuoteSessionRecord['request']['fromChain']
+    },
     signal?: AbortSignal
   ): Promise<RheaOrderSettlement> {
     const { orderId, recordId, router, statusChainId } = submission

@@ -28,7 +28,7 @@ import { safeBig } from '@/lib/big'
 import { shouldDeferSwapAmountFocus } from '@/popup/services/swap-page-model'
 import { getSwapCatalogChainForAsset } from '@/popup/services/swap-catalog-loading'
 import { TransactionNotice } from '../transaction/TransactionNotice'
-import { getSwapQuoteNotice } from '@/popup/services/swap-quote-error-message'
+import { getSwapQuoteNotice, NO_SWAP_ROUTE_NOTICE } from '@/popup/services/swap-quote-error-message'
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '../ui/dialog'
 
 export function SwapProviderCard({
@@ -922,7 +922,7 @@ export function SwapInputView({
           <TransactionNotice
             message={quoteNotice ?? quoteError}
             tone={quoteNotice ? 'muted' : onRetryQuote ? 'warning' : 'error'}
-            onRetry={onRetryQuote}
+            onRetry={quoteNotice === NO_SWAP_ROUTE_NOTICE ? undefined : onRetryQuote}
             retryLabel={retryQuoteLabel}
             className="mt-2"
           />

@@ -5,6 +5,7 @@ import {
 } from '@/core/transactions/domain/protocol'
 import {
   normalizeOrderStatus,
+  type ChainRef,
   type OrderStatus,
   type SwapOrderStatusDataRaw
 } from './rhea-swap-protocol'
@@ -65,13 +66,22 @@ function readRheaIntentsOriginRefundHash(value: unknown, sourceHash: string): st
 
 export function readRheaOrderSettlement(
   observation: SwapOrderStatusDataRaw,
-  { router, sourceHash }: { router: string; sourceHash: string }
+  { router, sourceHash, originChain }: { router: string; sourceHash: string; originChain: ChainRef }
 ): RheaOrderSettlement {
   const status = normalizeOrderStatus(observation)
   if (status === 'refunded') {
-    const refundHash = isRheaIntentsRoute(router)
-      ? readRheaIntentsOriginRefundHash(observation, sourceHash)
-      : undefined
+    const receiving = record(observation.receiving)
+    const chainId = receiving?.chainId
+    const hash = receiving?.txHash
+    const refundHash =
+      (typeof chainId === 'number' || typeof chainId === 'string') &&
+      String(chainId) === originChain &&
+      isRheaTransactionHash(hash) &&
+      isDistinctRheaSettlementHash(hash, [sourceHash])
+        ? normalizeRheaTransactionHash(hash)
+        : isRheaIntentsRoute(router)
+          ? readRheaIntentsOriginRefundHash(observation, sourceHash)
+          : undefined
     return { status, destinationHash: null, ...(refundHash === undefined ? {} : { refundHash }) }
   }
   return { status, destinationHash: readRheaDestinationHash(observation) ?? null }
@@ -79,7 +89,7 @@ export function readRheaOrderSettlement(
 
 export function readReportedRheaOrderSettlement(
   observation: SwapOrderStatusDataRaw,
-  order: { router: string; sourceHash: string }
+  order: Parameters<typeof readRheaOrderSettlement>[1]
 ): RheaOrderSettlement | undefined {
   const usesIntents = isRheaIntentsRoute(order.router)
   if (usesIntents && observation.provider === 'evm_receipt') return undefined

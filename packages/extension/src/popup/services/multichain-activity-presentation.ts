@@ -1101,6 +1101,19 @@ export function getActivitySegmentStatusPresentation(
   })
 }
 
+function isSettledRheaOrigin(segment: ActivitySegment, parent: ActivityItem): boolean {
+  return (
+    parent.snapshot?.protocol?.provider === 'rhea-cross-chain-dex' &&
+    (parent.status === 'final' || parent.failureCode === 'refunded') &&
+    !parent.reconfirming &&
+    !segment.reconfirming &&
+    segment.role === 'origin' &&
+    segment.target.kind === 'onchain' &&
+    (segment.status === 'broadcast' || segment.status === 'confirming') &&
+    !!segment.evidence?.transactionHash
+  )
+}
+
 function resolveShieldAuthorizationOrigin(
   item: ActivityItem,
   origin: ActivitySegment | undefined
@@ -1158,7 +1171,11 @@ export function getActivityProgressSteps(
                 : 'Authorizing'
         } as const
       }
-      const presentation = getActivitySegmentStatusPresentation(segment, item)
+      const settledOrigin = isSettledRheaOrigin(segment, item)
+      const presentation = getActivitySegmentStatusPresentation(
+        settledOrigin ? { ...segment, status: 'final' } : segment,
+        item
+      )
       const signedOrderSubmitted =
         isSignedOrderOrigin(segment) &&
         (segment.status === 'broadcast' ||
@@ -1177,7 +1194,7 @@ export function getActivityProgressSteps(
         item.source === 'zcash-v1' && intentsRelay && segment.status === 'confirming'
       const waitingLabel = intentsRelay ? 'Waiting for Intents' : 'Waiting for relay'
       const state =
-        segment.status === 'final' || signedOrderSubmitted
+        segment.status === 'final' || signedOrderSubmitted || settledOrigin
           ? 'complete'
           : segment.status === 'failed'
             ? 'failed'

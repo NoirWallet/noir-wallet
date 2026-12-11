@@ -269,13 +269,17 @@ test('a refunded BNB to Arbitrum swap links the refund on BNB Chain only', async
         return { ...segment, status: 'broadcast', evidence: { transactionHash: destinationHash } }
       }
       if (segment.role === 'refund') return { ...segment, evidence: undefined }
+      if (segment.role === 'origin') return { ...segment, status: 'broadcast' }
       return segment
     })
   })
+  const legacySteps = getActivityProgressSteps(legacy, chainId => chainId)
   assert.deepEqual(
-    getActivityProgressSteps(legacy, chainId => chainId).map(step => step.label),
+    legacySteps.map(step => step.label),
     ['Origin transaction', 'Crosschain', 'Refund transaction']
   )
+  assert.equal(legacySteps[0].state, 'complete')
+  assert.equal(legacySteps[0].statusLabel, 'Confirmed')
   assert.deepEqual(
     getActivityTransactionReferences(legacy).map(reference => reference.hash),
     [origin.evidence.transactionHash]

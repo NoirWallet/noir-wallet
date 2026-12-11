@@ -15,6 +15,8 @@ import {
 
 export type { SubmittedSwapApproval } from '@/popup/services/swap-approval-continuation-client'
 
+export type SwapApprovalError = { readonly message: string; readonly approvalFailed: boolean }
+
 export function useSwapApprovalContinuation({
   phase,
   approval,
@@ -43,7 +45,7 @@ export function useSwapApprovalContinuation({
   readonly preparing: RefObject<boolean>
   readonly sequence: RefObject<number>
   readonly onPreparing: (value: boolean) => void
-  readonly onError: (error: string | null) => void
+  readonly onError: (error: SwapApprovalError | null) => void
   readonly onReady: (result: SwapApprovalReview) => void
 }) {
   const completedApprovalId = useRef<string | null>(null)
@@ -73,7 +75,7 @@ export function useSwapApprovalContinuation({
       if (requestSequence !== sequence.current) return
       console.error(error)
       if (automatic && isRetryableSwapRead(error)) return 'pending'
-      onError(getRheaSwapErrorMessage(error))
+      onError({ message: getRheaSwapErrorMessage(error), approvalFailed: false })
     } finally {
       preparing.current = false
       onPreparing(false)
@@ -102,7 +104,7 @@ export function useSwapApprovalContinuation({
         if (!active) return
         if (status.status === 'failed') {
           console.error(status.failure ?? 'Token approval failed')
-          onError('Token approval failed. Start a new Swap.')
+          onError({ message: 'Token approval failed. Start a new Swap.', approvalFailed: true })
           return
         }
         if (status.status === 'pending') {

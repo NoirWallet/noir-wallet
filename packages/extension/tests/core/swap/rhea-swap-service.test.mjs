@@ -12,7 +12,10 @@ import {
 } from '../../../src/core/services/rhea-swap/rhea-swap-protocol.ts'
 import { getZcashChainId } from '../../../src/core/chains/registry/index.ts'
 import { parseTrustedExtensionRuntimeMessage } from '../../../src/lib/runtime-message-security.ts'
-import { readRheaDestinationHash } from '../../../src/core/services/rhea-swap/rhea-order-status.ts'
+import {
+  readRheaDestinationHash,
+  readRheaOrderSettlement
+} from '../../../src/core/services/rhea-swap/rhea-order-status.ts'
 import { parseRheaSwapReviewView } from '../../../src/core/services/rhea-swap/rhea-swap-runtime.ts'
 import {
   EvmRpcError,
@@ -320,6 +323,26 @@ test('reads destination hashes from RHEA status across EVM and non-EVM routes', 
     })
   ).toBe(nearHash)
   expect(() => readRheaDestinationHash({ toHash: 'not-a-transaction-hash' })).toThrow(/invalid/)
+})
+
+test('reads a refund from the provider receiving leg only on the original chain', () => {
+  const sourceHash = `0x${'ab'.repeat(32)}`
+  const refundHash = `0x${'cd'.repeat(32)}`
+  const order = { router: 'relaydepository', sourceHash, originChain: '8453' }
+  const observation = { status: 'REFUNDED', receiving: { chainId: 8453, txHash: refundHash } }
+  expect(readRheaOrderSettlement(observation, order)).toEqual({
+    status: 'refunded',
+    destinationHash: null,
+    refundHash
+  })
+  expect(readRheaOrderSettlement(observation, { ...order, originChain: '56' })).toEqual({
+    status: 'refunded',
+    destinationHash: null
+  })
+  expect(readRheaOrderSettlement(observation, { ...order, sourceHash: refundHash })).toEqual({
+    status: 'refunded',
+    destinationHash: null
+  })
 })
 
 test('RHEA Swap chain catalog pins all documented mainnets', () => {
