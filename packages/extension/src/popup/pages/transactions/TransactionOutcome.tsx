@@ -1,3 +1,5 @@
+import { request } from '@/lib/runtime-request'
+import { isRuntimeReply } from '@/background/runtime/response'
 import { SendCopyScope } from '@/popup/i18n/send-scope'
 import { useEffect, useRef, useState } from 'react'
 import { PageHeader } from '../../components/common/PageHeader'
@@ -32,13 +34,16 @@ import { WALLET_CONFIG } from '@/config/wallet'
 import { getOwnExtensionSenderContext } from '@/lib/runtime-message-security'
 import { offerSaveRecipient } from '@/popup/services/save-recipient-prompt'
 import { evmWalletClient } from '@/popup/services/evm-wallet-client'
-import { resolveSwapStatusPollingProvider } from '@/services/swap/popup/page-model'
+import { resolveSwapStatusPollingProvider } from '@/popup/pages/swap/model/page-model'
 import { homeActivityPath } from '@/popup/services/home-navigation'
-import { needsShieldHardwareTab, openShieldHardwareTab } from '@/services/shield/popup/hardware-tab'
+import {
+  needsShieldHardwareTab,
+  openShieldHardwareTab
+} from '@/popup/pages/shield/client/hardware-tab'
 import {
   confidentialFundingClient,
   getConfidentialFundingResult
-} from '@/services/shield/popup/confidential-funding-client'
+} from '@/popup/pages/shield/client/confidential-funding-client'
 import { getConfidentialFundingProgress } from '@/core/transactions/confidential-funding'
 import type { ConfidentialFundingPlan } from '@/core/transactions/confidential-funding'
 import { toast } from '@/store/toast-store'
@@ -61,7 +66,7 @@ import { parseAccountId } from '@/core/accounts/domain'
 import { useActiveAccountNetworks } from '@/popup/hooks/useActiveAccountNetworks'
 import { usePortfolioSnapshot } from '@/popup/hooks/usePortfolioSnapshot'
 import { resolveEffectiveActiveAccountIdentity } from '@/popup/lib/effective-active-account'
-import { getNativeZecNearIntentsSwapStatus } from '@/services/swap/popup/native-zec-swap-client'
+import { getNativeZecNearIntentsSwapStatus } from '@/popup/pages/swap/client/native-zec-swap-client'
 
 const RHEA_STATUS_RECHECK_INTERVAL_MS = 15_000
 
@@ -317,10 +322,10 @@ export function TransactionOutcome() {
       if (getOwnExtensionSenderContext(sender, chrome.runtime.id) !== 'service-worker') return
       if (!message || typeof message !== 'object' || !('type' in message)) return
       if (
-        message.type === 'TRANSACTION_ADDED' ||
-        message.type === 'TRANSACTION_UPDATED' ||
-        message.type === 'TRANSACTION_STATUS_UPDATED' ||
-        message.type === 'CROSS_CHAIN_STATUS_UPDATED'
+        message.type === 'activity/added' ||
+        message.type === 'activity/updated' ||
+        message.type === 'activity/status' ||
+        message.type === 'swap/cross-chain-status'
       ) {
         refresh()
       }
@@ -434,13 +439,17 @@ export function TransactionOutcome() {
     let timer: ReturnType<typeof setTimeout> | undefined
     const recheck = async () => {
       try {
-        const response: unknown = await chrome.runtime.sendMessage({
-          type: 'RECHECK_PENDING_TRANSACTIONS'
+        const response: unknown = await request({
+          type: 'activity/monitor',
+          action: 'recheck'
         })
         if (!active) return
         const rheaPending =
-          typeof response === 'object' && response !== null
-            ? Reflect.get(response, 'rheaPending')
+          isRuntimeReply(response) &&
+          response.ok &&
+          typeof response.result === 'object' &&
+          response.result !== null
+            ? Reflect.get(response.result, 'rheaPending')
             : undefined
         if (rheaPending === false) return
       } catch {
@@ -484,7 +493,7 @@ export function TransactionOutcome() {
       const currentData = dataRef.current
 
       if (
-        message.type === 'ZCASH_TX_COMPLETED' &&
+        message.type === 'activity/completed' &&
         currentData?.type === 'zcash' &&
         currentData.accountKey === message.accountKey &&
         currentData.transactionId === message.transactionId
@@ -557,7 +566,7 @@ export function TransactionOutcome() {
       }
 
       if (
-        message.type === 'CROSS_CHAIN_STATUS_UPDATED' &&
+        message.type === 'swap/cross-chain-status' &&
         currentData?.type === 'swap' &&
         !currentData.nativeNearIntentsInternalDestination
       ) {

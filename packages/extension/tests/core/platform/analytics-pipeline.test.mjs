@@ -6,10 +6,10 @@ import {
   buildAnalyticsPageMetadata,
   resolveAnalyticsChain,
   resolvePageId
-} from '../../../src/lib/analytics/constants.ts'
-import { sanitizeAnalyticsEvent } from '../../../src/lib/analytics/policy.ts'
-import { buildPayload, sanitizeAnalyticsMetadata } from '../../../src/lib/analytics/payload.ts'
-import { buildGaEventParams } from '../../../src/lib/analytics/ga.ts'
+} from '../../../src/lib/analytics/constants'
+import { sanitizeAnalyticsEvent } from '../../../src/lib/analytics/policy'
+import { buildPayload, sanitizeAnalyticsMetadata } from '../../../src/lib/analytics/payload'
+import { buildGaEventParams } from '../../../src/lib/analytics/ga'
 import {
   MAX_OUTBOX_ATTEMPTS,
   MAX_OUTBOX_EVENTS,
@@ -19,7 +19,7 @@ import {
   parseAnalyticsOutbox,
   pruneAnalyticsOutbox,
   settleAnalyticsOutboxBatch
-} from '../../../src/lib/analytics/outbox.ts'
+} from '../../../src/lib/analytics/outbox'
 
 test('V2 pages and chain families resolve to bounded analytics values', () => {
   const routes = [

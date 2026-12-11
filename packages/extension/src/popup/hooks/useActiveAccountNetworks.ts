@@ -74,7 +74,7 @@ export function useActiveAccountNetworks() {
       if (
         typeof message !== 'object' ||
         message === null ||
-        (message as { type?: unknown }).type !== 'ACCOUNT_CONTEXT_CHANGED'
+        (message as { type?: unknown }).type !== 'account/context-changed'
       ) {
         return
       }

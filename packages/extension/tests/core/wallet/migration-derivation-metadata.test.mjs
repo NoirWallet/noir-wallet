@@ -1,11 +1,11 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { parseCompatibilityWorkerRequest } from '../../../src/infrastructure/keyring/migration/compatibility-worker-protocol.ts'
+import { parseCompatibilityWorkerRequest } from '../../../src/infrastructure/keyring/migration/compatibility-worker-protocol'
 import {
   assertKeystoneZcashVerificationMatches,
   parseKeystoneZcashVerificationInput
-} from '../../../src/infrastructure/keyring/migration/keystone-hardware-verification.ts'
-import { discoverV1Metadata } from '../../../src/infrastructure/persistence/migrations/v1-metadata-discovery.ts'
+} from '../../../src/infrastructure/keyring/migration/keystone-hardware-verification'
+import { discoverV1Metadata } from '../../../src/infrastructure/persistence/migrations/v1-metadata-discovery'
 import { V1_MIGRATION_FIXTURES } from '../../fixtures/v1-migration-fixtures.mjs'
 
 const envelope = {

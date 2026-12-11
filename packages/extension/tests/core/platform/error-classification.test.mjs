@@ -1,8 +1,8 @@
 import { test } from 'node:test'
 import { expect } from '@playwright/test'
 
-import { classifyError, isRpcEndpointError, isUnmappedError, isWalletLockedError } from '../../../src/lib/errors.ts'
-import { fetchWithTimeout } from '../../../src/lib/fetch-utils.ts'
+import { classifyError, isRpcEndpointError, isUnmappedError, isWalletLockedError } from '../../../src/lib/errors'
+import { fetchWithTimeout } from '../../../src/lib/fetch-utils'
 
 test.describe('Error classification', () => {
   test('shows actionable backup failures and safe unmapped reasons', () => {

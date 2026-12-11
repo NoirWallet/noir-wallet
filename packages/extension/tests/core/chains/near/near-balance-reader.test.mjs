@@ -1,8 +1,8 @@
 import { test } from 'node:test'
 import { expect } from '@playwright/test'
 
-import { NEAR_NETWORKS } from '../../../../src/config/networks.ts'
-import { readNearBalances } from '../../../../src/infrastructure/chains/near/near-balance-reader.ts'
+import { NEAR_NETWORKS } from '../../../../src/config/networks'
+import { readNearBalances } from '../../../../src/infrastructure/chains/near/near-balance-reader'
 
 const blockHash = '11111111111111111111111111111111'
 

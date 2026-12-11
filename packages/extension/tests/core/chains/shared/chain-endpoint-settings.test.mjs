@@ -10,7 +10,7 @@ import {
   withSavedChainRpcEndpoint,
   withoutSavedChainRpcEndpoint,
   withoutCustomEvmNetwork
-} from '../../../../src/core/chains/chain-endpoint-settings.ts'
+} from '../../../../src/core/chains/chain-endpoint-settings'
 
 test.describe('chain endpoint settings', () => {
   test('keeps missing V1 settings compatible', () => {

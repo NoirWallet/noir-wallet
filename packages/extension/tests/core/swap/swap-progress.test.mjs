@@ -1,15 +1,15 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { useTransactionResultStore } from '../../../src/store/transaction-result-store.ts'
+import { useTransactionResultStore } from '../../../src/store/transaction-result-store'
 import {
   getRheaSwapProgressStatus,
   getBoundZcashSwapProgress,
   mergeSwapProgressStatus
-} from '../../../src/lib/swap-progress.ts'
+} from '../../../src/lib/swap-progress'
 import {
   getOnchainResultAction,
   getOnchainResultExitOutcome
-} from '../../../src/popup/services/onchain-transaction-result.ts'
+} from '../../../src/popup/services/onchain-transaction-result'
 
 const hash = (role, value, status = 'broadcast') => ({
   role,

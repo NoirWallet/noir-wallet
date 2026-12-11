@@ -2,31 +2,31 @@ import '../services/install-build-defines.ts'
 import { test } from 'node:test'
 import { expect } from '@playwright/test'
 
-import { ConfidentialFundingCoordinator } from '../../../src/services/shield/providers/near-confidential/background/coordinator.ts'
-import { NearIntentsStatusClient } from '../../../src/services/swap/providers/near-intents/background/status/client.ts'
-import { ConfidentialFundingApiError } from '../../../src/services/clients/near-intents/private/client.ts'
-import { serializeConfidentialFundingPlan } from '../../../src/services/shield/providers/near-confidential/background/store.ts'
+import { ConfidentialFundingCoordinator } from '../../../src/services/shield/providers/near-confidential/coordinator'
+import { NearIntentsStatusClient } from '../../../src/services/swap/providers/near-intents/status/client'
+import { ConfidentialFundingApiError } from '../../../src/services/clients/near-intents/private/client'
+import { serializeConfidentialFundingPlan } from '../../../src/services/shield/providers/near-confidential/store'
 import {
   createConfidentialFundingGraph,
   fingerprintConfidentialValue,
   fingerprintDirectConfidentialApproval,
   projectLegacyUnifiedZecSwapActivityGraph
-} from '../../../src/core/transactions/confidential-funding/index.ts'
-import { InMemoryTransactionRepository } from '../../../src/infrastructure/persistence/repositories/in-memory-transaction-repository.ts'
-import { createEvmTransferGraph } from '../../../src/infrastructure/chains/evm/evm-transaction-graph.ts'
-import { assertPersistableTransactionGraph } from '../../../src/infrastructure/persistence/repositories/transaction-repository-support.ts'
-import { buildActivityReadModel } from '../../../src/core/activity/index.ts'
-import { parseTransactionGraph } from '../../../src/core/transactions/domain/index.ts'
-import { confidentialPrivateTokenId } from '../../../src/services/clients/near-intents/confidential/token-id.ts'
-import { ZCASH_CHAIN_IDS } from '../../../src/core/chains/registry/chain-ids.ts'
-import { getEvmNetworkConfig } from '../../../src/config/networks.ts'
-import { createConfidentialFundingClient } from '../../../src/services/shield/popup/confidential-funding-client.ts'
-import { getActivityAction } from '../../../src/popup/services/activity-action-label.ts'
-import { getShieldFundsNotice } from '../../../src/services/shield/popup/transfer.ts'
+} from '../../../src/core/transactions/confidential-funding/index'
+import { InMemoryTransactionRepository } from '../../../src/infrastructure/persistence/repositories/in-memory-transaction-repository'
+import { createEvmTransferGraph } from '../../../src/infrastructure/chains/evm/evm-transaction-graph'
+import { assertPersistableTransactionGraph } from '../../../src/infrastructure/persistence/repositories/transaction-repository-support'
+import { buildActivityReadModel } from '../../../src/core/activity/index'
+import { parseTransactionGraph } from '../../../src/core/transactions/domain/index'
+import { confidentialPrivateTokenId } from '../../../src/services/clients/near-intents/confidential/token-id'
+import { ZCASH_CHAIN_IDS } from '../../../src/core/chains/registry/chain-ids'
+import { getEvmNetworkConfig } from '../../../src/config/networks'
+import { createConfidentialFundingClient } from '../../../src/popup/pages/shield/client/confidential-funding-client'
+import { getActivityAction } from '../../../src/popup/services/activity-action-label'
+import { getShieldFundsNotice } from '../../../src/popup/pages/shield/model/transfer'
 import {
   getActivityDetailTitle,
   getActivityRouteTitle
-} from '../../../src/popup/services/multichain-activity-presentation.ts'
+} from '../../../src/popup/services/multichain-activity-presentation'
 
 const scope = { keyDomainId: 'wallet:one', accountId: 'account:one' }
 const signerId = '0x1111111111111111111111111111111111111111'
@@ -1218,8 +1218,8 @@ test.describe('confidential funding persisted recovery', () => {
       expect(review).toMatchObject({ purpose, destinationAddress: recipient })
       const stored = await h.coordinator.getPlan(review.planId)
       const client = createConfidentialFundingClient(async message => ({
-        success: true,
-        result: message.type === 'SHIELD_PREPARE' ? review : stored
+        ok: true,
+        result: message.type === 'shield/funding' ? review : stored
       }))
       await expect(client.prepare(reviewedRequest)).resolves.toMatchObject({
         purpose,
@@ -5130,7 +5130,7 @@ test.describe('confidential funding persisted recovery', () => {
       }
     })
     const prepare = review =>
-      createConfidentialFundingClient(async () => ({ success: true, result: review })).prepare({
+      createConfidentialFundingClient(async () => ({ ok: true, result: review })).prepare({
         network: 'mainnet',
         keyDomainId: scope.keyDomainId,
         accountId: scope.accountId,
@@ -5238,10 +5238,10 @@ test.describe('confidential funding persisted recovery', () => {
     const messages = []
     const client = createConfidentialFundingClient(async message => {
       messages.push(message)
-      if (message.type === 'SHIELD_GET_OPERATION') {
-        return { success: true, result: planFor(recipient) }
+      if (message.type === 'shield/account') {
+        return { ok: true, result: planFor(recipient) }
       }
-      return { success: true, result: reviewFor(recipient) }
+      return { ok: true, result: reviewFor(recipient) }
     })
     await expect(client.prepare(request)).resolves.toMatchObject({
       operation: 'withdraw',
@@ -5253,17 +5253,17 @@ test.describe('confidential funding persisted recovery', () => {
       destination: { address: recipient }
     })
     expect(messages.map(message => message.type)).toEqual([
-      'SHIELD_PREPARE',
-      'SHIELD_GET_OPERATION'
+      'shield/funding',
+      'shield/account'
     ])
 
     const implicitMessages = []
     const implicitClient = createConfidentialFundingClient(async message => {
       implicitMessages.push(message)
       return {
-        success: true,
+        ok: true,
         result:
-          message.type === 'SHIELD_GET_OPERATION'
+          message.type === 'shield/account'
             ? planFor(implicitRecipient)
             : reviewFor(implicitRecipient)
       }
@@ -5272,10 +5272,10 @@ test.describe('confidential funding persisted recovery', () => {
       externalRecipient: implicitRecipient,
       destinationAddress: implicitRecipient
     })
+    expect(implicitMessages.some(message => message.type === 'shield/account')).toBe(false)
     await expect(implicitClient.get(planId)).resolves.toMatchObject({
       externalRecipient: implicitRecipient
     })
-    expect(implicitMessages.some(message => message.type === 'SHIELD_CANCEL')).toBe(false)
 
     for (const rejected of [
       reviewFor('bob.near', recipient),
@@ -5285,22 +5285,22 @@ test.describe('confidential funding persisted recovery', () => {
       const rejectedMessages = []
       const rejectedClient = createConfidentialFundingClient(async message => {
         rejectedMessages.push(message)
-        if (message.type === 'SHIELD_CANCEL') return { success: true, result: null }
-        return { success: true, result: rejected }
+        if (message.type === 'shield/account') return { ok: true, result: null }
+        return { ok: true, result: rejected }
       })
       await expect(rejectedClient.prepare(request)).rejects.toThrow(
         'Confidential funding review is invalid'
       )
       expect(rejectedMessages.map(message => message.type)).toEqual([
-        'SHIELD_PREPARE',
-        'SHIELD_CANCEL'
+        'shield/funding',
+        'shield/account'
       ])
       expect(rejectedMessages[1].planId).toBe(planId)
     }
 
     const failingCancel = createConfidentialFundingClient(async message => {
-      if (message.type === 'SHIELD_CANCEL') throw new Error('cancel failed')
-      return { success: true, result: reviewFor('NOT-AN-ADDRESS') }
+      if (message.type === 'shield/account') throw new Error('cancel failed')
+      return { ok: true, result: reviewFor('NOT-AN-ADDRESS') }
     })
     await expect(failingCancel.prepare(request)).rejects.toThrow(
       'Confidential funding review is invalid'
@@ -5309,15 +5309,15 @@ test.describe('confidential funding persisted recovery', () => {
     const authorizedMessages = []
     const authorizedClient = createConfidentialFundingClient(async message => {
       authorizedMessages.push(message)
-      return { success: true, result: { ...reviewFor('NOT-AN-ADDRESS'), phase: 'authorized' } }
+      return { ok: true, result: { ...reviewFor('NOT-AN-ADDRESS'), phase: 'authorized' } }
     })
     await expect(authorizedClient.prepare(request)).rejects.toThrow(
       'Confidential funding review is invalid'
     )
-    expect(authorizedMessages.map(message => message.type)).toEqual(['SHIELD_PREPARE'])
+    expect(authorizedMessages.map(message => message.type)).toEqual(['shield/funding'])
 
     const mismatchedPlan = createConfidentialFundingClient(async () => ({
-      success: true,
+      ok: true,
       result: { ...planFor(recipient), destination: { address: 'bob.near' } }
     }))
     await expect(mismatchedPlan.get(planId)).rejects.toThrow(

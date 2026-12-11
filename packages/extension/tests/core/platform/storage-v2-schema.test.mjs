@@ -2,14 +2,14 @@ import { test } from 'node:test'
 import { expect } from '@playwright/test'
 import { readFileSync } from 'node:fs'
 
-import { readActiveStorageV2Snapshot } from '../../../src/core/keyring/application/active-storage-v2-snapshot.ts'
+import { readActiveStorageV2Snapshot } from '../../../src/core/keyring/application/active-storage-v2-snapshot'
 import {
   STORAGE_V2_ACTIVE_POINTER_KEY,
   buildStorageV2EntityKey,
   buildStorageV2IndexKey,
   parseStorageV2ActivePointer,
   parseStorageV2Snapshot
-} from '../../../src/infrastructure/persistence/schema/index.ts'
+} from '../../../src/infrastructure/persistence/schema/index'
 
 const fingerprint = 'a'.repeat(64)
 

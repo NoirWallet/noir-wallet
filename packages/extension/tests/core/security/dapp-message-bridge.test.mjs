@@ -7,17 +7,16 @@ import {
   DAPP_RUNTIME_METHODS,
   getOwnExtensionSenderContext,
   parseDAppRuntimeRequestMessage
-} from '../../../src/lib/runtime-message-security.ts'
+} from '../../../src/lib/runtime-message-security'
 
 const describe = it.describe
 const contentScriptSource = readFileSync(
   new URL('../../../src/content-script/index.ts', import.meta.url),
   'utf-8'
 )
-const executableContentScriptSource = contentScriptSource.replace(
-  /import\s*\{[\s\S]*?\}\s*from '@\/lib\/runtime-message-security'\s*/,
-  ''
-)
+const executableContentScriptSource = contentScriptSource
+  .replace(/import\s*\{[\s\S]*?\}\s*from '@\/lib\/runtime-message-security'\s*/, '')
+  .replace(/import\s*\{\s*request\s*\}\s*from '@\/lib\/runtime-request'\s*/, '')
 const compiledContentScript = ts.transpileModule(executableContentScriptSource, {
   compilerOptions: {
     module: ts.ModuleKind.None,
@@ -70,6 +69,7 @@ function createBridgeHarness(
     URL,
     DAPP_RUNTIME_METHODS,
     getOwnExtensionSenderContext,
+    request: message => chromeMock.runtime.sendMessage(message),
     parseDAppRuntimeRequestMessage: value =>
       parseDAppRuntimeRequestMessage(JSON.parse(JSON.stringify(value))),
     __ENABLED_CHAIN_FEATURE_FLAGS__: enabledChainFeatureFlags,
@@ -121,7 +121,7 @@ describe('dApp message bridge', () => {
 
     assert.deepEqual(plain(harness.sentMessages), [
       {
-        type: 'DAPP_REQUEST',
+        type: 'dapp/request',
         requestId: 'request-1',
         chainId: 'zcash',
         siteMetadata: { faviconUrl: 'https://example.com/favicon.ico' },
@@ -438,7 +438,7 @@ describe('dApp message bridge', () => {
     await enabled.request('getAccounts', 'request-1', 'bitcoin')
     assert.deepEqual(plain(enabled.sentMessages), [
       {
-        type: 'DAPP_REQUEST',
+        type: 'dapp/request',
         requestId: 'request-1',
         chainId: 'bitcoin',
         request: { method: 'getAccounts' }
@@ -473,9 +473,9 @@ describe('dApp message bridge', () => {
 
       try {
         const { createDappRequestHandlers } =
-          await import('../../../src/background/dapp/provider-requests-messages.ts')
+          await import('../../../src/background/dapp/shared/provider-requests-messages')
         const dispatched = []
-        const { DAPP_REQUEST: handleRequest } = createDappRequestHandlers({
+        const { 'dapp/request||': handleRequest } = createDappRequestHandlers({
           trustedStorageAccessReady: Promise.resolve(true),
           multichainStartupReady: Promise.resolve(),
           multichainRuntime: { ready: Promise.resolve() },
@@ -492,7 +492,7 @@ describe('dApp message bridge', () => {
           const reply = Promise.withResolvers()
           assert.equal(
             handleRequest(
-              { type: 'DAPP_REQUEST', requestId, chainId, request },
+              { type: 'dapp/request', requestId, chainId, request },
               sender,
               reply.resolve
             ),

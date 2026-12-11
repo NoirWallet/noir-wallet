@@ -5,16 +5,16 @@ import { getChainEndpointRuntimeKey } from '@/core/chains/chain-endpoint-setting
 import { formatBaseUnitDecimalAmount } from '@/lib/number-format'
 import { usePortfolioSnapshot } from '@/popup/hooks/usePortfolioSnapshot'
 import { receiveTargetsClient } from '@/popup/services/receive-targets-client'
-import { rheaSwapClient } from '@/services/swap/popup/rhea-swap-client'
-import { getRheaSwapErrorMessage } from '@/services/swap/providers/rhea/popup/errors'
+import { rheaSwapClient } from '@/popup/pages/swap/client/rhea-swap-client'
+import { getRheaSwapErrorMessage } from '@/popup/pages/swap/client/rhea/errors'
 import {
   buildPublicPrivateSendPreviewRequest,
   createPublicPrivateSendPreviewKey,
   getPublicPrivateSendRouteCost,
   resolvePublicPrivateSendQuotePair
 } from '@/popup/services/public-private-send-preview'
-import { getEnabledSwapChains } from '@/services/swap/popup/catalog-loading'
-import { getRheaSwapQuoteDeadline, isRheaSwapQuoteFresh } from '@/services/swap/popup/page-model'
+import { getEnabledSwapChains } from '@/popup/pages/swap/model/catalog-loading'
+import { getRheaSwapQuoteDeadline, isRheaSwapQuoteFresh } from '@/popup/pages/swap/model/page-model'
 import { useSettingsStore } from '@/store/settings-store'
 import { useSwapPreferences } from '@/store/swap-store'
 import { useWalletStore } from '@/store/wallet-store'

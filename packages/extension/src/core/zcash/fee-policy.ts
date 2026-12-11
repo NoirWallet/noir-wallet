@@ -1,4 +1,4 @@
-import { MARGINAL_FEE_ZATS, isValidMarginalFeeZats, type FeeTier } from '../../config/fee.ts'
+import { MARGINAL_FEE_ZATS, isValidMarginalFeeZats, type FeeTier } from '../../config/fee'
 
 /** Typical logical action count for a 1-in/1-out shielded transfer. */
 const TYPICAL_ACTIONS = 3

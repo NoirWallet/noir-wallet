@@ -4,11 +4,11 @@ import { test } from 'node:test'
 import {
   orderShieldedReceiveAddresses,
   selectShieldedReceiveAddress
-} from '../../../src/core/wallet/shielded-address-history.ts'
+} from '../../../src/core/wallet/shielded-address-history'
 import {
   isTrustedRuntimeMessageSender,
   parseTrustedExtensionRuntimeMessage
-} from '../../../src/lib/runtime-message-security.ts'
+} from '../../../src/lib/runtime-message-security'
 
 const older = { shielded: 'u1-older', fullUnified: 'u1-older-full' }
 const latest = { shielded: 'u1-latest', fullUnified: 'u1-latest-full' }
@@ -66,7 +66,7 @@ test('history shows the current selection first and keeps the latest address sel
 test('shielded address selection accepts only a scoped request from an extension page', () => {
   const id = 'abcdefghijklmnopabcdefghijklmnop'
   const message = {
-    type: 'SHIELD_EXTENSION',
+    type: 'shield/funding', action: 'extension',
     provider: 'zcash-shield',
     method: 'selectReceiveAddress',
     params: {

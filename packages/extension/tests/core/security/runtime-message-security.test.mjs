@@ -16,14 +16,14 @@ import {
   parseNoirRuntimeEventMessage,
   parseTrustedExtensionRuntimeMessage,
   parseWorkerRpcRuntimeMessage
-} from '../../../src/lib/runtime-message-security.ts'
+} from '../../../src/lib/runtime-message-security'
 
 const extensionId = 'abcdefghijklmnopabcdefghijklmnop'
 
 test.describe('Runtime message security', () => {
   test('limits account network changes to extension pages and valid family selections', () => {
     const message = {
-      type: 'SET_ACCOUNT_NETWORK_SELECTION',
+      type: 'network/selection',
       walletId: 'wallet-1',
       accountId: 'account-1',
       families: ['evm', 'zcash'],
@@ -54,7 +54,7 @@ test.describe('Runtime message security', () => {
 
   test('site network selection accepts only an extension page with a complete binding', () => {
     const message = {
-      type: 'SET_CURRENT_DAPP_EVM_NETWORK',
+      type: 'dapp/connections', chain: 'evm', action: 'network',
       chainId: 'eip155:56',
       selectionContext: {
         origin: 'https://example.com',
@@ -99,7 +99,7 @@ test.describe('Runtime message security', () => {
 
   test('limits confidential funding preview requests to extension pages', () => {
     const message = {
-      type: 'SHIELD_ESTIMATE',
+      type: 'shield/funding', action: 'estimate',
       provider: 'near-confidential',
       request: { network: 'mainnet', keyDomainId: 'wallet:one', accountId: 'account:one' }
     }
@@ -123,7 +123,7 @@ test.describe('Runtime message security', () => {
 
   test('restricts native ZEC Intents quote lifecycle to bounded extension-page requests', () => {
     const prepare = {
-      type: 'PREPARE_NATIVE_ZEC_INTENTS_SWAP',
+      type: 'shield/native-zec', action: 'prepare',
       request: {
         network: 'mainnet',
         walletId: 'wallet-one',
@@ -155,9 +155,9 @@ test.describe('Runtime message security', () => {
       prepare,
       confidential,
       { ...confidential, request: { ...confidentialMove, fundingSource: 'transparent' } },
-      { type: 'GET_NATIVE_ZEC_INTENTS_SWAP', quoteId: 'quote-one' },
-      { type: 'GET_NATIVE_ZEC_INTENTS_SWAP_STATUS', quoteId: 'quote-one' },
-      { type: 'CANCEL_NATIVE_ZEC_INTENTS_SWAP', quoteId: 'quote-one' }
+      { type: 'shield/native-zec', action: 'get', quoteId: 'quote-one' },
+      { type: 'shield/native-zec', action: 'status', quoteId: 'quote-one' },
+      { type: 'shield/native-zec', action: 'cancel', quoteId: 'quote-one' }
     ]
     for (const message of messages) {
       expect(parseTrustedExtensionRuntimeMessage(message)).toEqual(message)
@@ -203,7 +203,7 @@ test.describe('Runtime message security', () => {
     }
     expect(() =>
       parseTrustedExtensionRuntimeMessage({
-        type: 'GET_NATIVE_ZEC_INTENTS_SWAP',
+        type: 'shield/native-zec', action: 'get',
         quoteId: 'x'.repeat(161)
       })
     ).toThrow()
@@ -211,7 +211,7 @@ test.describe('Runtime message security', () => {
 
   test('keeps backup verification inside extension pages and bounds its word payload', () => {
     const verification = { wordIndices: [0, 11], words: ['abandon', 'about'] }
-    const message = { type: 'CONFIRM_WALLET_BACKUP', walletId: 'wallet:1', verification }
+    const message = { type: 'credentials/backup', action: 'confirm', walletId: 'wallet:1', verification }
     expect(parseTrustedExtensionRuntimeMessage(message)).toEqual(message)
     expect(
       isTrustedRuntimeMessageSender(
@@ -245,7 +245,7 @@ test.describe('Runtime message security', () => {
 
   test('accepts a scoped activity recheck while rejecting extra identity fields', () => {
     const message = {
-      type: 'RECHECK_PENDING_TRANSACTIONS',
+      type: 'activity/monitor', action: 'recheck',
       accountKey: 'mainnet_wallet:1_account:1'
     }
     expect(parseTrustedExtensionRuntimeMessage(message)).toEqual(message)
@@ -256,7 +256,7 @@ test.describe('Runtime message security', () => {
 
   test('bounds preparation trace IDs on extension-only runtime messages', () => {
     const feeRequest = {
-      type: 'ESTIMATE_ZCASH_TRANSFER_FEE',
+      type: 'network/wallet', chain: 'zcash', action: 'estimate-fee',
       to: 'u1test',
       amount: '0.1',
       marginalFeeZats: 5_000,
@@ -272,19 +272,18 @@ test.describe('Runtime message security', () => {
     expect(() =>
       parseTrustedExtensionRuntimeMessage({ ...quotedRequest, feeQuoteId: 'x'.repeat(10_000) })
     ).toThrow()
-    expect(parseTrustedExtensionRuntimeMessage({ type: 'GET_ZCASH_FEE_QUOTE' })).toEqual({
-      type: 'GET_ZCASH_FEE_QUOTE'
+    expect(parseTrustedExtensionRuntimeMessage({ type: 'network/wallet', chain: 'zcash', action: 'fee-quote' })).toEqual({
+      type: 'network/wallet', chain: 'zcash', action: 'fee-quote'
     })
     expect(
-      isTrustedRuntimeMessageSender(
-        'GET_ZCASH_FEE_QUOTE',
+      isTrustedRuntimeMessageSender('network/wallet|fee-quote|zcash',
         { id: extensionId, url: 'https://dapp.example/' },
         extensionId
       )
     ).toBe(false)
     expect(
       parseTrustedExtensionRuntimeMessage({
-        type: 'PREPARE_EVM_TRANSFER',
+        type: 'network/transfer', chain: 'evm', action: 'prepare',
         intent: {},
         debugRequestId: 'swap-prepare-1'
       })
@@ -293,7 +292,7 @@ test.describe('Runtime message security', () => {
 
   test('accepts bounded CAIP-25 requests and multichain session events', () => {
     const request = parseDAppRuntimeRequestMessage({
-      type: 'DAPP_REQUEST',
+      type: 'dapp/request',
       requestId: 'caip25-1',
       chainId: 'multichain',
       request: {
@@ -310,7 +309,7 @@ test.describe('Runtime message security', () => {
 
     expect(
       parseNoirRuntimeEventMessage({
-        type: 'NOIR_EVENT',
+        type: 'dapp/event',
         chainId: 'multichain',
         eventName: 'wallet_sessionChanged',
         data: { scopes: {} }
@@ -322,7 +321,7 @@ test.describe('Runtime message security', () => {
     expect(
       parseDAppApprovalResultMessage(
         {
-          type: 'DAPP_APPROVAL_RESULT',
+          type: 'dapp/approval-result',
           requestId: 'caip25-approval',
           success: true,
           selectedScopes: {
@@ -339,7 +338,7 @@ test.describe('Runtime message security', () => {
     expect(() =>
       parseDAppApprovalResultMessage(
         {
-          type: 'DAPP_APPROVAL_RESULT',
+          type: 'dapp/approval-result',
           requestId: 'caip25-approval',
           success: false,
           selectedScopes: { 'eip155:1': ['wallet-1'] }
@@ -429,30 +428,30 @@ test.describe('Runtime message security', () => {
     expect(getOwnExtensionSenderContext(popupSender, extensionId)).toBe('extension-page')
     expect(getOwnExtensionSenderContext(serviceWorkerSender, extensionId)).toBe('service-worker')
     expect(
-      isTrustedRuntimeMessageSender('PORTFOLIO_UPDATED', serviceWorkerSender, extensionId)
+      isTrustedRuntimeMessageSender('account/assets/updated||', serviceWorkerSender, extensionId)
     ).toBe(true)
-    expect(isTrustedRuntimeMessageSender('PORTFOLIO_UPDATED', popupSender, extensionId)).toBe(false)
-    expect(isTrustedRuntimeMessageSender('WALLET_LOCKED', popupSender, extensionId)).toBe(true)
-    expect(isTrustedRuntimeMessageSender('CHECK_WALLET_AUTO_LOCK', popupSender, extensionId)).toBe(
+    expect(isTrustedRuntimeMessageSender('account/assets/updated||', popupSender, extensionId)).toBe(false)
+    expect(isTrustedRuntimeMessageSender('wallet/lock||', popupSender, extensionId)).toBe(true)
+    expect(isTrustedRuntimeMessageSender('wallet/auto-lock||', popupSender, extensionId)).toBe(
       true
     )
     expect(
-      isTrustedRuntimeMessageSender('CHECK_WALLET_AUTO_LOCK', contentScriptSender, extensionId)
+      isTrustedRuntimeMessageSender('wallet/auto-lock||', contentScriptSender, extensionId)
     ).toBe(false)
     expect(
-      isTrustedRuntimeMessageSender('GET_BACKGROUND_INITIALIZATION_STATE', popupSender, extensionId)
+      isTrustedRuntimeMessageSender('wallet/initialization||', popupSender, extensionId)
     ).toBe(true)
-    expect(isTrustedRuntimeMessageSender('GET_EVM_PORTFOLIO', popupSender, extensionId)).toBe(true)
-    expect(isTrustedRuntimeMessageSender('GET_EVM_TOKEN_ALLOWANCE', popupSender, extensionId)).toBe(
+    expect(isTrustedRuntimeMessageSender('account||', popupSender, extensionId)).toBe(true)
+    expect(isTrustedRuntimeMessageSender('network/transfer|allowance|evm', popupSender, extensionId)).toBe(
       true
     )
     expect(
-      isTrustedRuntimeMessageSender('GET_EVM_TOKEN_ALLOWANCE', contentScriptSender, extensionId)
+      isTrustedRuntimeMessageSender('network/transfer|allowance|evm', contentScriptSender, extensionId)
     ).toBe(false)
-    expect(isTrustedRuntimeMessageSender('GET_PORTFOLIO', popupSender, extensionId)).toBe(true)
-    expect(isTrustedRuntimeMessageSender('GET_ACTIVITY', popupSender, extensionId)).toBe(true)
+    expect(isTrustedRuntimeMessageSender('account/assets||', popupSender, extensionId)).toBe(true)
+    expect(isTrustedRuntimeMessageSender('activity/read||', popupSender, extensionId)).toBe(true)
     const shieldRefresh = {
-      type: 'GET_PORTFOLIO',
+      type: 'account/assets',
       action: 'refresh',
       channel: 'confidential',
       expectedWalletId: 'wallet:1',
@@ -474,7 +473,7 @@ test.describe('Runtime message security', () => {
       isTrustedRuntimeMessageSender(shieldRefresh.type, serviceWorkerSender, extensionId)
     ).toBe(false)
     const submissionCheck = {
-      type: 'SHIELD_EXTENSION',
+      type: 'shield/funding', action: 'extension',
       provider: 'near-confidential',
       method: 'checkSubmission',
       params: { planId: 'funding-plan:1' }
@@ -489,7 +488,7 @@ test.describe('Runtime message security', () => {
       expect(isTrustedRuntimeMessageSender(submissionCheck.type, sender, extensionId)).toBe(allowed)
     }
     const depositStatus = {
-      type: 'SHIELD_EXTENSION',
+      type: 'shield/funding', action: 'extension',
       provider: 'near-confidential',
       method: 'ensureDepositOrderStatus',
       params: { planId: 'funding-plan:1' }
@@ -500,149 +499,144 @@ test.describe('Runtime message security', () => {
     expect(
       isTrustedRuntimeMessageSender(depositStatus.type, contentScriptSender, extensionId)
     ).toBe(false)
-    expect(isTrustedRuntimeMessageSender('GET_BITCOIN_ACTIVITY', popupSender, extensionId)).toBe(
+    expect(isTrustedRuntimeMessageSender('activity/read/bitcoin||', popupSender, extensionId)).toBe(
       true
     )
     expect(
-      isTrustedRuntimeMessageSender('GET_BITCOIN_WALLET_IDENTITY', popupSender, extensionId)
+      isTrustedRuntimeMessageSender('bitcoin/identity||', popupSender, extensionId)
     ).toBe(true)
-    expect(isTrustedRuntimeMessageSender('ADD_SOFTWARE_WALLET', popupSender, extensionId)).toBe(
+    expect(isTrustedRuntimeMessageSender('credentials/software|add|', popupSender, extensionId)).toBe(
       true
     )
-    expect(isTrustedRuntimeMessageSender('RESYNC_ZCASH_WALLET', popupSender, extensionId)).toBe(
+    expect(isTrustedRuntimeMessageSender('network/wallet|resync|zcash', popupSender, extensionId)).toBe(
       true
     )
     expect(
-      isTrustedRuntimeMessageSender('GET_ADDITIONAL_RECEIVE_TARGETS', popupSender, extensionId)
+      isTrustedRuntimeMessageSender('receive/targets||', popupSender, extensionId)
     ).toBe(true)
-    expect(isTrustedRuntimeMessageSender('GET_ACCOUNT_NETWORKS', popupSender, extensionId)).toBe(
+    expect(isTrustedRuntimeMessageSender('network/list||', popupSender, extensionId)).toBe(
       true
     )
     expect(
-      isTrustedRuntimeMessageSender('GET_BITCOIN_ADDRESS_BALANCES', popupSender, extensionId)
+      isTrustedRuntimeMessageSender('account/bitcoin-balances||', popupSender, extensionId)
     ).toBe(true)
-    expect(isTrustedRuntimeMessageSender('GET_NETWORK_MODE', popupSender, extensionId)).toBe(true)
-    expect(isTrustedRuntimeMessageSender('SWITCH_NETWORK_MODE', popupSender, extensionId)).toBe(
+    expect(isTrustedRuntimeMessageSender('network/settings|mode|', popupSender, extensionId)).toBe(true)
+    expect(isTrustedRuntimeMessageSender('network/settings|switch-mode|', popupSender, extensionId)).toBe(
       true
     )
-    expect(isTrustedRuntimeMessageSender('PREPARE_EVM_TRANSFER', popupSender, extensionId)).toBe(
+    expect(isTrustedRuntimeMessageSender('network/transfer|prepare|evm', popupSender, extensionId)).toBe(
       true
     )
     expect(
-      isTrustedRuntimeMessageSender('ESTIMATE_EVM_TRANSFER_FEE', popupSender, extensionId)
+      isTrustedRuntimeMessageSender('network/transfer|estimate-fee|evm', popupSender, extensionId)
     ).toBe(true)
     expect(
-      isTrustedRuntimeMessageSender('ESTIMATE_EVM_TRANSFER_FEE', contentScriptSender, extensionId)
+      isTrustedRuntimeMessageSender('network/transfer|estimate-fee|evm', contentScriptSender, extensionId)
     ).toBe(false)
-    expect(isTrustedRuntimeMessageSender('PREPARE_SOLANA_TRANSFER', popupSender, extensionId)).toBe(
+    expect(isTrustedRuntimeMessageSender('network/transfer|prepare|solana', popupSender, extensionId)).toBe(
       true
     )
-    expect(isTrustedRuntimeMessageSender('PREPARE_NEAR_TRANSFER', popupSender, extensionId)).toBe(
-      true
-    )
-    expect(
-      isTrustedRuntimeMessageSender('PREPARE_BITCOIN_TRANSFER', popupSender, extensionId)
-    ).toBe(true)
-    expect(isTrustedRuntimeMessageSender('QUOTE_RHEA_SWAP', popupSender, extensionId)).toBe(true)
-    expect(
-      isTrustedRuntimeMessageSender('PREPARE_RHEA_SWAP_EVM_SIGNATURE', popupSender, extensionId)
-    ).toBe(true)
-    expect(
-      isTrustedRuntimeMessageSender('GET_RHEA_SWAP_EVM_SIGNATURE_PLAN', popupSender, extensionId)
-    ).toBe(true)
-    expect(
-      isTrustedRuntimeMessageSender('PREPARE_RHEA_SWAP_SOLANA', popupSender, extensionId)
-    ).toBe(true)
-    expect(
-      isTrustedRuntimeMessageSender('CONFIRM_RHEA_SWAP_SOLANA', popupSender, extensionId)
-    ).toBe(true)
-    expect(isTrustedRuntimeMessageSender('PREPARE_RHEA_SWAP_NEAR', popupSender, extensionId)).toBe(
-      true
-    )
-    expect(isTrustedRuntimeMessageSender('CONFIRM_RHEA_SWAP_NEAR', popupSender, extensionId)).toBe(
+    expect(isTrustedRuntimeMessageSender('network/transfer|prepare|near', popupSender, extensionId)).toBe(
       true
     )
     expect(
-      isTrustedRuntimeMessageSender(
-        'GET_BACKGROUND_INITIALIZATION_STATE',
+      isTrustedRuntimeMessageSender('network/transfer|prepare|bitcoin', popupSender, extensionId)
+    ).toBe(true)
+    expect(isTrustedRuntimeMessageSender('swap/quote|rhea|', popupSender, extensionId)).toBe(true)
+    expect(
+      isTrustedRuntimeMessageSender('swap/signature|prepare|evm', popupSender, extensionId)
+    ).toBe(true)
+    expect(
+      isTrustedRuntimeMessageSender('swap/signature|plan|evm', popupSender, extensionId)
+    ).toBe(true)
+    expect(
+      isTrustedRuntimeMessageSender('swap/solana|prepare|', popupSender, extensionId)
+    ).toBe(true)
+    expect(
+      isTrustedRuntimeMessageSender('swap/solana|confirm|', popupSender, extensionId)
+    ).toBe(true)
+    expect(isTrustedRuntimeMessageSender('swap/near|prepare|', popupSender, extensionId)).toBe(
+      true
+    )
+    expect(isTrustedRuntimeMessageSender('swap/near|confirm|', popupSender, extensionId)).toBe(
+      true
+    )
+    expect(
+      isTrustedRuntimeMessageSender('wallet/initialization||',
         contentScriptSender,
         extensionId
       )
     ).toBe(false)
     expect(
-      isTrustedRuntimeMessageSender('GET_EVM_PORTFOLIO', contentScriptSender, extensionId)
+      isTrustedRuntimeMessageSender('account||', contentScriptSender, extensionId)
     ).toBe(false)
-    expect(isTrustedRuntimeMessageSender('GET_PORTFOLIO', contentScriptSender, extensionId)).toBe(
+    expect(isTrustedRuntimeMessageSender('account/assets||', contentScriptSender, extensionId)).toBe(
       false
     )
     expect(
-      isTrustedRuntimeMessageSender('PREPARE_NEAR_TRANSFER', contentScriptSender, extensionId)
+      isTrustedRuntimeMessageSender('network/transfer|prepare|near', contentScriptSender, extensionId)
     ).toBe(false)
-    expect(isTrustedRuntimeMessageSender('GET_ACTIVITY', contentScriptSender, extensionId)).toBe(
+    expect(isTrustedRuntimeMessageSender('activity/read||', contentScriptSender, extensionId)).toBe(
       false
     )
     expect(
-      isTrustedRuntimeMessageSender('GET_BITCOIN_ACTIVITY', contentScriptSender, extensionId)
+      isTrustedRuntimeMessageSender('activity/read/bitcoin||', contentScriptSender, extensionId)
     ).toBe(false)
     expect(
-      isTrustedRuntimeMessageSender('GET_BITCOIN_WALLET_IDENTITY', contentScriptSender, extensionId)
+      isTrustedRuntimeMessageSender('bitcoin/identity||', contentScriptSender, extensionId)
     ).toBe(false)
     expect(
-      isTrustedRuntimeMessageSender('ADD_SOFTWARE_WALLET', contentScriptSender, extensionId)
+      isTrustedRuntimeMessageSender('credentials/software|add|', contentScriptSender, extensionId)
     ).toBe(false)
     expect(
-      isTrustedRuntimeMessageSender(
-        'PREVIEW_SOFTWARE_WALLET_ADDRESSES',
+      isTrustedRuntimeMessageSender('credentials/software|preview|',
         contentScriptSender,
         extensionId
       )
     ).toBe(false)
     expect(
-      isTrustedRuntimeMessageSender('RESYNC_ZCASH_WALLET', contentScriptSender, extensionId)
+      isTrustedRuntimeMessageSender('network/wallet|resync|zcash', contentScriptSender, extensionId)
     ).toBe(false)
     expect(
-      isTrustedRuntimeMessageSender(
-        'GET_ADDITIONAL_RECEIVE_TARGETS',
+      isTrustedRuntimeMessageSender('receive/targets||',
         contentScriptSender,
         extensionId
       )
     ).toBe(false)
     expect(
-      isTrustedRuntimeMessageSender('GET_ACCOUNT_NETWORKS', contentScriptSender, extensionId)
+      isTrustedRuntimeMessageSender('network/list||', contentScriptSender, extensionId)
     ).toBe(false)
     expect(
-      isTrustedRuntimeMessageSender(
-        'GET_BITCOIN_ADDRESS_BALANCES',
+      isTrustedRuntimeMessageSender('account/bitcoin-balances||',
         contentScriptSender,
         extensionId
       )
     ).toBe(false)
     expect(
-      isTrustedRuntimeMessageSender('SWITCH_NETWORK_MODE', contentScriptSender, extensionId)
+      isTrustedRuntimeMessageSender('network/settings|switch-mode|', contentScriptSender, extensionId)
     ).toBe(false)
     expect(
-      isTrustedRuntimeMessageSender('APPROVE_EVM_TRANSFER', contentScriptSender, extensionId)
+      isTrustedRuntimeMessageSender('network/transfer|approve|evm', contentScriptSender, extensionId)
     ).toBe(false)
     expect(
-      isTrustedRuntimeMessageSender('APPROVE_BITCOIN_TRANSFER', contentScriptSender, extensionId)
+      isTrustedRuntimeMessageSender('network/transfer|approve|bitcoin', contentScriptSender, extensionId)
     ).toBe(false)
-    expect(isTrustedRuntimeMessageSender('QUOTE_RHEA_SWAP', contentScriptSender, extensionId)).toBe(
+    expect(isTrustedRuntimeMessageSender('swap/quote|rhea|', contentScriptSender, extensionId)).toBe(
       false
     )
     expect(
-      isTrustedRuntimeMessageSender(
-        'CONFIRM_RHEA_SWAP_EVM_SIGNATURE',
+      isTrustedRuntimeMessageSender('swap/signature|confirm|evm',
         contentScriptSender,
         extensionId
       )
     ).toBe(false)
     expect(
-      isTrustedRuntimeMessageSender('CONFIRM_RHEA_SWAP_SOLANA', contentScriptSender, extensionId)
+      isTrustedRuntimeMessageSender('swap/solana|confirm|', contentScriptSender, extensionId)
     ).toBe(false)
     expect(
-      isTrustedRuntimeMessageSender('CONFIRM_RHEA_SWAP_NEAR', contentScriptSender, extensionId)
+      isTrustedRuntimeMessageSender('swap/near|confirm|', contentScriptSender, extensionId)
     ).toBe(false)
-    expect(isTrustedRuntimeMessageSender('FORWARD_WALLET_LOG', popupSender, extensionId)).toBe(
+    expect(isTrustedRuntimeMessageSender('platform/log|forward|', popupSender, extensionId)).toBe(
       false
     )
   })
@@ -670,7 +664,7 @@ test.describe('Runtime message security', () => {
 
   test('accepts only the exact dApp request envelope and bounded params', () => {
     const parsed = parseDAppRuntimeRequestMessage({
-      type: 'DAPP_REQUEST',
+      type: 'dapp/request',
       requestId: 'request-1',
       chainId: 'zcash',
       siteMetadata: { faviconUrl: 'https://wallet.example/favicon.ico' },
@@ -687,7 +681,7 @@ test.describe('Runtime message security', () => {
     })
     expect(
       parseDAppRuntimeRequestMessage({
-        type: 'DAPP_REQUEST',
+        type: 'dapp/request',
         requestId: 'request-2',
         chainId: 'evm',
         request: { method: 'eth_accounts' }
@@ -695,7 +689,7 @@ test.describe('Runtime message security', () => {
     ).toMatchObject({ chainId: 'evm', request: { method: 'eth_accounts' } })
     expect(
       parseDAppRuntimeRequestMessage({
-        type: 'DAPP_REQUEST',
+        type: 'dapp/request',
         requestId: 'request-2b',
         chainId: 'evm',
         request: {
@@ -706,7 +700,7 @@ test.describe('Runtime message security', () => {
     ).toMatchObject({ chainId: 'evm', request: { method: 'eth_call', params: { data: '0x' } } })
     expect(() =>
       parseDAppRuntimeRequestMessage({
-        type: 'DAPP_REQUEST',
+        type: 'dapp/request',
         requestId: 'request-2c',
         chainId: 'bitcoin',
         request: { method: 'getBalance', params: {} }
@@ -714,7 +708,7 @@ test.describe('Runtime message security', () => {
     ).toThrow(/params/i)
     expect(
       parseDAppRuntimeRequestMessage({
-        type: 'DAPP_REQUEST',
+        type: 'dapp/request',
         requestId: 'request-3',
         chainId: 'bitcoin',
         request: { method: 'signMessage', params: ['hello', 'bip322-simple'] }
@@ -722,7 +716,7 @@ test.describe('Runtime message security', () => {
     ).toMatchObject({ chainId: 'bitcoin', request: { method: 'signMessage' } })
     expect(
       parseDAppRuntimeRequestMessage({
-        type: 'DAPP_REQUEST',
+        type: 'dapp/request',
         requestId: 'request-4',
         chainId: 'solana',
         request: { method: 'signMessage', params: ['aGVsbG8='] }
@@ -730,7 +724,7 @@ test.describe('Runtime message security', () => {
     ).toMatchObject({ chainId: 'solana', request: { method: 'signMessage' } })
     expect(
       parseDAppRuntimeRequestMessage({
-        type: 'DAPP_REQUEST',
+        type: 'dapp/request',
         requestId: 'request-4b',
         chainId: 'solana',
         request: { method: 'signAndSendTransaction', params: ['AQ=='] }
@@ -738,7 +732,7 @@ test.describe('Runtime message security', () => {
     ).toMatchObject({ chainId: 'solana', request: { method: 'signAndSendTransaction' } })
     expect(
       parseDAppRuntimeRequestMessage({
-        type: 'DAPP_REQUEST',
+        type: 'dapp/request',
         requestId: 'request-5',
         chainId: 'near',
         request: { method: 'signTransaction', params: [{ receiverId: 'app.near', actions: [] }] }
@@ -752,7 +746,7 @@ test.describe('Runtime message security', () => {
     ]) {
       expect(() =>
         parseDAppRuntimeRequestMessage({
-          type: 'DAPP_REQUEST',
+          type: 'dapp/request',
           requestId: `removed-${chainId}-${method}`,
           chainId,
           request: { method }
@@ -773,7 +767,7 @@ test.describe('Runtime message security', () => {
     ).toThrow(/favicon/i)
     expect(() =>
       parseDAppRuntimeRequestMessage({
-        type: 'DAPP_REQUEST',
+        type: 'dapp/request',
         requestId: 'request-1',
         chainId: 'zcash',
         request: { method: 'zcash_exportPrivateKey' }
@@ -781,7 +775,7 @@ test.describe('Runtime message security', () => {
     ).toThrow(/method/i)
     expect(() =>
       parseDAppRuntimeRequestMessage({
-        type: 'DAPP_REQUEST',
+        type: 'dapp/request',
         requestId: 'request-1',
         chainId: 'zcash',
         request: { method: 'eth_accounts' }
@@ -789,7 +783,7 @@ test.describe('Runtime message security', () => {
     ).toThrow(/provider/i)
     expect(() =>
       parseDAppRuntimeRequestMessage({
-        type: 'DAPP_REQUEST',
+        type: 'dapp/request',
         requestId: 'request-1',
         chainId: 'bitcoin',
         request: { method: 'signAllTransactions', params: [['AQ==']] }
@@ -797,7 +791,7 @@ test.describe('Runtime message security', () => {
     ).toThrow(/provider/i)
     expect(() =>
       parseDAppRuntimeRequestMessage({
-        type: 'DAPP_REQUEST',
+        type: 'dapp/request',
         requestId: 'request-1',
         chainId: 'bitcoin',
         request: { method: 'eth_accounts' }
@@ -805,7 +799,7 @@ test.describe('Runtime message security', () => {
     ).toThrow(/provider/i)
     expect(() =>
       parseDAppRuntimeRequestMessage({
-        type: 'DAPP_REQUEST',
+        type: 'dapp/request',
         requestId: 'request-1',
         chainId: 'evm',
         request: { method: 'zcash_getAccounts' }
@@ -816,7 +810,7 @@ test.describe('Runtime message security', () => {
     for (let depth = 0; depth < 20; depth += 1) nested = { nested }
     expect(() =>
       parseDAppRuntimeRequestMessage({
-        type: 'DAPP_REQUEST',
+        type: 'dapp/request',
         requestId: 'request-1',
         chainId: 'zcash',
         request: { method: 'zcash_getBalance', params: [nested] }
@@ -826,17 +820,17 @@ test.describe('Runtime message security', () => {
 
   test('keeps the public and Background-to-Offscreen Worker routes distinct', () => {
     const publicMessage = {
-      type: 'WORKER_RPC',
+      type: 'platform/worker/rpc',
       method: 'wallet.getBalance',
       payload: { walletId: 'wallet-1' }
     }
     const internalMessage = {
       ...publicMessage,
-      type: 'KEYRING_WORKER_RPC'
+      type: 'platform/keyring/rpc'
     }
 
-    expect(parseWorkerRpcRuntimeMessage(publicMessage).type).toBe('WORKER_RPC')
-    expect(parseKeyringWorkerRpcRuntimeMessage(internalMessage).type).toBe('KEYRING_WORKER_RPC')
+    expect(parseWorkerRpcRuntimeMessage(publicMessage).type).toBe('platform/worker/rpc')
+    expect(parseKeyringWorkerRpcRuntimeMessage(internalMessage).type).toBe('platform/keyring/rpc')
     expect(() => parseWorkerRpcRuntimeMessage(internalMessage)).toThrow(/invalid/i)
     expect(() => parseKeyringWorkerRpcRuntimeMessage(publicMessage)).toThrow(/invalid/i)
     expect(() =>
@@ -850,24 +844,24 @@ test.describe('Runtime message security', () => {
   test('validates each trusted Background message against its declared outer schema', () => {
     expect(
       parseTrustedExtensionRuntimeMessage({
-        type: 'GET_KEYSTONE_EVM_SIGNING_REQUEST',
+        type: 'network/transfer', chain: 'evm', action: 'keystone-sign',
         transactionId: 'transaction:evm:1'
       })
     ).toEqual({
-      type: 'GET_KEYSTONE_EVM_SIGNING_REQUEST',
+      type: 'network/transfer', chain: 'evm', action: 'keystone-sign',
       transactionId: 'transaction:evm:1'
     })
     expect(
       parseTrustedExtensionRuntimeMessage({
-        type: 'SUBMIT_KEYSTONE_EVM_SIGNATURE',
+        type: 'network/transfer', chain: 'evm', action: 'keystone-submit',
         transactionId: 'transaction:evm:1',
         payloadFingerprint: 'a'.repeat(64),
         signatureCborBase64: 'oQEC'
       })
-    ).toMatchObject({ type: 'SUBMIT_KEYSTONE_EVM_SIGNATURE' })
+    ).toMatchObject({ type: 'network/transfer', chain: 'evm', action: 'keystone-submit' })
     expect(() =>
       parseTrustedExtensionRuntimeMessage({
-        type: 'SUBMIT_KEYSTONE_EVM_SIGNATURE',
+        type: 'network/transfer', chain: 'evm', action: 'keystone-submit',
         transactionId: 'transaction:evm:1',
         payloadFingerprint: 'a'.repeat(64),
         signatureCborBase64: 'not-base64'
@@ -875,15 +869,15 @@ test.describe('Runtime message security', () => {
     ).toThrow()
     expect(
       parseTrustedExtensionRuntimeMessage({
-        type: 'UPDATE_TRANSACTION',
+        type: 'activity/record', action: 'update',
         accountKey: 'mainnet_wallet-1_account-1',
         transactionId: 'transaction-1',
         updates: { status: 'pending' }
       })
-    ).toMatchObject({ type: 'UPDATE_TRANSACTION', transactionId: 'transaction-1' })
+    ).toMatchObject({ type: 'activity/record', action: 'update', transactionId: 'transaction-1' })
     expect(() =>
       parseTrustedExtensionRuntimeMessage({
-        type: 'UPDATE_TRANSACTION',
+        type: 'activity/record', action: 'update',
         accountKey: 'mainnet_wallet-1_account-1',
         transactionId: 'transaction-1',
         updates: { status: 'pending' },
@@ -897,20 +891,20 @@ test.describe('Runtime message security', () => {
     }
     expect(
       parseTrustedExtensionRuntimeMessage({
-        type: 'PREPARE_SOLANA_TRANSFER',
+        type: 'network/transfer', chain: 'solana', action: 'prepare',
         intent: solanaTransferIntent
       })
-    ).toEqual({ type: 'PREPARE_SOLANA_TRANSFER', intent: solanaTransferIntent })
+    ).toEqual({ type: 'network/transfer', chain: 'solana', action: 'prepare', intent: solanaTransferIntent })
     expect(
       parseTrustedExtensionRuntimeMessage({
-        type: 'APPROVE_SOLANA_TRANSFER',
+        type: 'network/transfer', chain: 'solana', action: 'approve',
         transactionId: 'transaction:solana:1',
         payloadFingerprint: 'a'.repeat(64)
       })
-    ).toMatchObject({ type: 'APPROVE_SOLANA_TRANSFER' })
+    ).toMatchObject({ type: 'network/transfer', chain: 'solana', action: 'approve' })
     expect(() =>
       parseTrustedExtensionRuntimeMessage({
-        type: 'PREPARE_SOLANA_TRANSFER',
+        type: 'network/transfer', chain: 'solana', action: 'prepare',
         intent: solanaTransferIntent,
         accountIndex: 99
       })
@@ -922,67 +916,67 @@ test.describe('Runtime message security', () => {
     }
     expect(
       parseTrustedExtensionRuntimeMessage({
-        type: 'PREPARE_NEAR_TRANSFER',
+        type: 'network/transfer', chain: 'near', action: 'prepare',
         intent: nearTransferIntent
       })
-    ).toEqual({ type: 'PREPARE_NEAR_TRANSFER', intent: nearTransferIntent })
+    ).toEqual({ type: 'network/transfer', chain: 'near', action: 'prepare', intent: nearTransferIntent })
     expect(
       parseTrustedExtensionRuntimeMessage({
-        type: 'APPROVE_NEAR_TRANSFER',
+        type: 'network/transfer', chain: 'near', action: 'approve',
         transactionId: 'transaction:near:1',
         payloadFingerprint: 'b'.repeat(64)
       })
-    ).toMatchObject({ type: 'APPROVE_NEAR_TRANSFER' })
+    ).toMatchObject({ type: 'network/transfer', chain: 'near', action: 'approve' })
     expect(() =>
       parseTrustedExtensionRuntimeMessage({
-        type: 'PREPARE_NEAR_TRANSFER',
+        type: 'network/transfer', chain: 'near', action: 'prepare',
         intent: nearTransferIntent,
         accountIndex: 99
       })
     ).toThrow(/schema/i)
     expect(
       parseTrustedExtensionRuntimeMessage({
-        type: 'SWITCH_NETWORK_MODE',
+        type: 'network/settings', action: 'switch-mode',
         networkMode: 'testnet'
       })
-    ).toEqual({ type: 'SWITCH_NETWORK_MODE', networkMode: 'testnet' })
+    ).toEqual({ type: 'network/settings', action: 'switch-mode', networkMode: 'testnet' })
     expect(
       parseTrustedExtensionRuntimeMessage({
-        type: 'SET_EXTENSION_DISPLAY_MODE',
+        type: 'platform/display-mode', action: 'set',
         sidePanelMode: true
       })
-    ).toEqual({ type: 'SET_EXTENSION_DISPLAY_MODE', sidePanelMode: true })
-    expect(parseTrustedExtensionRuntimeMessage({ type: 'GET_EXTENSION_DISPLAY_MODE' })).toEqual({
-      type: 'GET_EXTENSION_DISPLAY_MODE'
+    ).toEqual({ type: 'platform/display-mode', action: 'set', sidePanelMode: true })
+    expect(parseTrustedExtensionRuntimeMessage({ type: 'platform/display-mode', action: 'get' })).toEqual({
+      type: 'platform/display-mode', action: 'get'
     })
     expect(() =>
       parseTrustedExtensionRuntimeMessage({
-        type: 'SET_EXTENSION_DISPLAY_MODE',
+        type: 'platform/display-mode', action: 'set',
         sidePanelMode: 'side-panel'
       })
     ).toThrow(/schema/i)
     expect(() =>
       parseTrustedExtensionRuntimeMessage({
-        type: 'SWITCH_NETWORK_MODE',
+        type: 'network/settings', action: 'switch-mode',
         networkMode: 'preview'
       })
     ).toThrow(/schema/i)
     expect(
       parseTrustedExtensionRuntimeMessage({
-        type: 'GET_ASSET_MARKET_HISTORY',
+        type: 'assets/market/history',
         assetId: 'eip155:1/slip44:60',
         range: '1m',
         action: 'refresh'
       })
     ).toEqual({
-      type: 'GET_ASSET_MARKET_HISTORY',
+      type: 'assets/market/history',
       assetId: 'eip155:1/slip44:60',
       range: '1m',
       action: 'refresh'
     })
     expect(() =>
       parseTrustedExtensionRuntimeMessage({
-        type: 'GET_ASSET_MARKET_HISTORY',
+        type: 'assets/market/history',
         assetId: 'eip155:1/slip44:60',
         range: '5y',
         action: 'refresh'
@@ -994,49 +988,49 @@ test.describe('Runtime message security', () => {
     }
     expect(
       parseTrustedExtensionRuntimeMessage({
-        type: 'PREPARE_BITCOIN_TRANSFER',
+        type: 'network/transfer', chain: 'bitcoin', action: 'prepare',
         intent: bitcoinIntent
       })
-    ).toEqual({ type: 'PREPARE_BITCOIN_TRANSFER', intent: bitcoinIntent })
+    ).toEqual({ type: 'network/transfer', chain: 'bitcoin', action: 'prepare', intent: bitcoinIntent })
     expect(
       parseTrustedExtensionRuntimeMessage({
-        type: 'GET_PENDING_BITCOIN_TRANSFER',
+        type: 'network/transfer', chain: 'bitcoin', action: 'pending',
         transactionId: 'transaction:bitcoin:1'
       })
     ).toEqual({
-      type: 'GET_PENDING_BITCOIN_TRANSFER',
+      type: 'network/transfer', chain: 'bitcoin', action: 'pending',
       transactionId: 'transaction:bitcoin:1'
     })
     expect(
       parseTrustedExtensionRuntimeMessage({
-        type: 'APPROVE_BITCOIN_TRANSFER',
+        type: 'network/transfer', chain: 'bitcoin', action: 'approve',
         transactionId: 'transaction:bitcoin:1',
         payloadFingerprint: 'b'.repeat(64)
       })
     ).toMatchObject({
-      type: 'APPROVE_BITCOIN_TRANSFER',
+      type: 'network/transfer', chain: 'bitcoin', action: 'approve',
       transactionId: 'transaction:bitcoin:1'
     })
     expect(
       parseTrustedExtensionRuntimeMessage({
-        type: 'GET_KEYSTONE_BITCOIN_SIGNING_REQUEST',
+        type: 'network/transfer', chain: 'bitcoin', action: 'keystone-sign',
         transactionId: 'transaction:bitcoin:1'
       })
     ).toEqual({
-      type: 'GET_KEYSTONE_BITCOIN_SIGNING_REQUEST',
+      type: 'network/transfer', chain: 'bitcoin', action: 'keystone-sign',
       transactionId: 'transaction:bitcoin:1'
     })
     expect(
       parseTrustedExtensionRuntimeMessage({
-        type: 'SUBMIT_KEYSTONE_BITCOIN_SIGNATURE',
+        type: 'network/transfer', chain: 'bitcoin', action: 'keystone-submit',
         transactionId: 'transaction:bitcoin:1',
         payloadFingerprint: 'b'.repeat(64),
         signedPsbtBase64: 'cHNidP8BAAoAAAAA'
       })
-    ).toMatchObject({ type: 'SUBMIT_KEYSTONE_BITCOIN_SIGNATURE' })
+    ).toMatchObject({ type: 'network/transfer', chain: 'bitcoin', action: 'keystone-submit' })
     expect(() =>
       parseTrustedExtensionRuntimeMessage({
-        type: 'SUBMIT_KEYSTONE_BITCOIN_SIGNATURE',
+        type: 'network/transfer', chain: 'bitcoin', action: 'keystone-submit',
         transactionId: 'transaction:bitcoin:1',
         payloadFingerprint: 'b'.repeat(64),
         signedPsbtBase64: 'not-base64',
@@ -1045,25 +1039,25 @@ test.describe('Runtime message security', () => {
     ).toThrow(/schema/i)
     expect(
       parseTrustedExtensionRuntimeMessage({
-        type: 'REJECT_BITCOIN_TRANSFER',
+        type: 'network/transfer', chain: 'bitcoin', action: 'reject',
         transactionId: 'transaction:bitcoin:1'
       })
     ).toEqual({
-      type: 'REJECT_BITCOIN_TRANSFER',
+      type: 'network/transfer', chain: 'bitcoin', action: 'reject',
       transactionId: 'transaction:bitcoin:1'
     })
     expect(
       parseTrustedExtensionRuntimeMessage({
-        type: 'RESUME_BITCOIN_TRANSFER',
+        type: 'network/transfer', chain: 'bitcoin', action: 'resume',
         transactionId: 'transaction:bitcoin:1'
       })
     ).toEqual({
-      type: 'RESUME_BITCOIN_TRANSFER',
+      type: 'network/transfer', chain: 'bitcoin', action: 'resume',
       transactionId: 'transaction:bitcoin:1'
     })
     expect(() =>
       parseTrustedExtensionRuntimeMessage({
-        type: 'PREPARE_BITCOIN_TRANSFER',
+        type: 'network/transfer', chain: 'bitcoin', action: 'prepare',
         intent: bitcoinIntent,
         addressType: 'p2tr'
       })
@@ -1075,8 +1069,8 @@ test.describe('Runtime message security', () => {
     ).toThrow(/unsupported/i)
     expect(() =>
       parseTrustedExtensionRuntimeMessage({
-        type: 'BACKGROUND_ZCASH_TX',
-        action: 'send',
+        type: 'network/sync', action: 'tx',
+        operation: 'send',
         walletId: 'wallet-1',
         accountId: 'account-1',
         accountKey: 'mainnet_wallet-1_account-1',
@@ -1086,7 +1080,7 @@ test.describe('Runtime message security', () => {
     ).toThrow(/non-finite/i)
     expect(
       parseTrustedExtensionRuntimeMessage({
-        type: 'HW_PCZT_BUILD',
+        type: 'hardware/pczt', action: 'build',
         requestId: 'hardware-request-1',
         walletId: 'wallet-1',
         accountId: 'account-1',
@@ -1095,10 +1089,10 @@ test.describe('Runtime message security', () => {
         amount: '1',
         maxTransfer: true
       })
-    ).toMatchObject({ type: 'HW_PCZT_BUILD', requestId: 'hardware-request-1', maxTransfer: true })
+    ).toMatchObject({ type: 'hardware/pczt', action: 'build', requestId: 'hardware-request-1', maxTransfer: true })
     expect(() =>
       parseTrustedExtensionRuntimeMessage({
-        type: 'HW_PCZT_BUILD',
+        type: 'hardware/pczt', action: 'build',
         requestId: 'hardware-request-1',
         walletId: 'wallet-1',
         accountId: 'account-1',
@@ -1109,7 +1103,7 @@ test.describe('Runtime message security', () => {
     ).toThrow()
     expect(() =>
       parseTrustedExtensionRuntimeMessage({
-        type: 'HW_PCZT_BUILD',
+        type: 'hardware/pczt', action: 'build',
         walletId: 'wallet-1',
         accountId: 'account-1',
         kind: 'send'
@@ -1117,23 +1111,23 @@ test.describe('Runtime message security', () => {
     ).toThrow(/schema/i)
     expect(
       parseTrustedExtensionRuntimeMessage({
-        type: 'SUBMIT_HARDWARE_PCZT',
+        type: 'hardware/pczt', action: 'submit',
         requestId: 'hardware-request-1',
         transactionId: 'transaction-1',
         signedPcztBase64: 'ZWZnaA=='
       })
-    ).toMatchObject({ type: 'SUBMIT_HARDWARE_PCZT' })
+    ).toMatchObject({ type: 'hardware/pczt', action: 'submit' })
     expect(
       parseTrustedExtensionRuntimeMessage({
-        type: 'SUBMIT_LEDGER_SIGNATURES',
+        type: 'hardware/pczt', action: 'ledger-signatures',
         requestId: 'hardware-request-1',
         transactionId: 'transaction-1',
         signatures: { orchard: [], transparentInputSigs: [], ironwood: [] }
       })
-    ).toMatchObject({ type: 'SUBMIT_LEDGER_SIGNATURES' })
+    ).toMatchObject({ type: 'hardware/pczt', action: 'ledger-signatures' })
     expect(() =>
       parseTrustedExtensionRuntimeMessage({
-        type: 'SUBMIT_HARDWARE_PCZT',
+        type: 'hardware/pczt', action: 'submit',
         requestId: 'hardware-request-1',
         transactionId: 'transaction-1',
         signedPcztBase64: 'not base64'
@@ -1141,7 +1135,7 @@ test.describe('Runtime message security', () => {
     ).toThrow(/schema/i)
     expect(() =>
       parseTrustedExtensionRuntimeMessage({
-        type: 'SUBMIT_HARDWARE_PCZT',
+        type: 'hardware/pczt', action: 'submit',
         requestId: 'hardware-request-1',
         transactionId: 'transaction-1',
         origin: 'https://dapp.example',
@@ -1149,9 +1143,9 @@ test.describe('Runtime message security', () => {
       })
     ).toThrow(/schema/i)
     for (const payload of [
-      { type: 'SUBMIT_HARDWARE_PCZT', signedPcztBase64: 'ZWZnaA==' },
+      { type: 'hardware/pczt', action: 'submit', signedPcztBase64: 'ZWZnaA==' },
       {
-        type: 'SUBMIT_LEDGER_SIGNATURES',
+        type: 'hardware/pczt', action: 'ledger-signatures',
         signatures: { orchard: [], transparentInputSigs: [], ironwood: [] }
       }
     ]) {
@@ -1167,23 +1161,23 @@ test.describe('Runtime message security', () => {
     }
     expect(
       parseTrustedExtensionRuntimeMessage({
-        type: 'INSPECT_NEXT_ZCASH_ACCOUNT_HISTORY',
+        type: 'account/inspect-zcash-history',
         walletId: 'wallet-1'
       })
     ).toMatchObject({
-      type: 'INSPECT_NEXT_ZCASH_ACCOUNT_HISTORY',
+      type: 'account/inspect-zcash-history',
       walletId: 'wallet-1'
     })
     expect(
       parseTrustedExtensionRuntimeMessage({
-        type: 'ADD_ACCOUNT',
+        type: 'account/add',
         walletId: 'wallet-1',
         accountName: 'Savings',
         birthdayHeight: 2_000_000,
         expectedDerivationIndex: 1
       })
     ).toMatchObject({
-      type: 'ADD_ACCOUNT',
+      type: 'account/add',
       walletId: 'wallet-1',
       accountName: 'Savings',
       birthdayHeight: 2_000_000,
@@ -1191,84 +1185,84 @@ test.describe('Runtime message security', () => {
     })
     expect(() =>
       parseTrustedExtensionRuntimeMessage({
-        type: 'ADD_ACCOUNT',
+        type: 'account/add',
         walletId: 'wallet-1',
         birthdayHeight: 0
       })
     ).toThrow(/schema/i)
     expect(() =>
       parseTrustedExtensionRuntimeMessage({
-        type: 'ADD_ACCOUNT',
+        type: 'account/add',
         accountName: 'Savings'
       })
     ).toThrow(/schema/i)
     expect(
       parseTrustedExtensionRuntimeMessage({
-        type: 'SWITCH_ACCOUNT',
+        type: 'account/switch',
         walletId: 'wallet-1',
         accountId: 'account-2'
       })
     ).toMatchObject({
-      type: 'SWITCH_ACCOUNT',
+      type: 'account/switch',
       walletId: 'wallet-1',
       accountId: 'account-2'
     })
     expect(() =>
       parseTrustedExtensionRuntimeMessage({
-        type: 'SWITCH_ACCOUNT',
+        type: 'account/switch',
         walletId: 'wallet-1'
       })
     ).toThrow(/schema/i)
     expect(
       parseTrustedExtensionRuntimeMessage({
-        type: 'WALLET_CREATED',
+        type: 'wallet/created',
         password: 'legacy-compatible-password'
       })
-    ).toMatchObject({ type: 'WALLET_CREATED' })
-    expect(() => parseTrustedExtensionRuntimeMessage({ type: 'WALLET_CREATED' })).toThrow(/schema/i)
+    ).toMatchObject({ type: 'wallet/created' })
+    expect(() => parseTrustedExtensionRuntimeMessage({ type: 'wallet/created' })).toThrow(/schema/i)
     expect(
       parseTrustedExtensionRuntimeMessage({
-        type: 'GENERATE_ADD_WALLET_MNEMONIC',
+        type: 'credentials/software', action: 'add-mnemonic',
         wordCount: 24
       })
-    ).toEqual({ type: 'GENERATE_ADD_WALLET_MNEMONIC', wordCount: 24 })
+    ).toEqual({ type: 'credentials/software', action: 'add-mnemonic', wordCount: 24 })
     expect(() =>
       parseTrustedExtensionRuntimeMessage({
-        type: 'GENERATE_ADD_WALLET_MNEMONIC',
+        type: 'credentials/software', action: 'add-mnemonic',
         wordCount: 15
       })
     ).toThrow(/schema/i)
     expect(
       parseTrustedExtensionRuntimeMessage({
-        type: 'PROVISION_PRIMARY_SOFTWARE_WALLET',
+        type: 'credentials/software', action: 'provision-primary',
         mode: 'import',
         mnemonic: `${'abandon '.repeat(11)}about`,
         password: 'legacy-compatible-password',
         accountName: 'Primary Account'
       })
     ).toMatchObject({
-      type: 'PROVISION_PRIMARY_SOFTWARE_WALLET',
+      type: 'credentials/software', action: 'provision-primary',
       accountName: 'Primary Account'
     })
     expect(
       parseTrustedExtensionRuntimeMessage({
-        type: 'ADD_SOFTWARE_WALLET',
+        type: 'credentials/software', action: 'add',
         mode: 'import',
         mnemonic: `${'abandon '.repeat(11)}about`,
         accountName: 'Imported Account',
         birthdayHeight: 3_000_000
       })
-    ).toMatchObject({ type: 'ADD_SOFTWARE_WALLET', mode: 'import' })
+    ).toMatchObject({ type: 'credentials/software', action: 'add', mode: 'import' })
     expect(
       parseTrustedExtensionRuntimeMessage({
-        type: 'PREVIEW_SOFTWARE_WALLET_ADDRESSES',
+        type: 'credentials/software', action: 'preview',
         mnemonic: `${'abandon '.repeat(11)}about`,
         selectedNetworkFamilies: ['evm']
       })
-    ).toMatchObject({ type: 'PREVIEW_SOFTWARE_WALLET_ADDRESSES' })
+    ).toMatchObject({ type: 'credentials/software', action: 'preview' })
     expect(() =>
       parseTrustedExtensionRuntimeMessage({
-        type: 'PREVIEW_SOFTWARE_WALLET_ADDRESSES',
+        type: 'credentials/software', action: 'preview',
         mnemonic: `${'abandon '.repeat(11)}about`,
         selectedNetworkFamilies: ['evm'],
         password: 'must-not-cross-the-preview-boundary'
@@ -1276,49 +1270,49 @@ test.describe('Runtime message security', () => {
     ).toThrow(/schema/i)
     expect(
       parseTrustedExtensionRuntimeMessage({
-        type: 'PREVIEW_PRIVATE_KEY_WALLET',
+        type: 'credentials/private-key', action: 'preview',
         privateKey: `[${Array.from({ length: 64 }, (_, index) => index).join(',')}]`,
         chainFamily: 'solana'
       })
-    ).toMatchObject({ type: 'PREVIEW_PRIVATE_KEY_WALLET', chainFamily: 'solana' })
+    ).toMatchObject({ type: 'credentials/private-key', action: 'preview', chainFamily: 'solana' })
     expect(
       parseTrustedExtensionRuntimeMessage({
-        type: 'IMPORT_PRIVATE_KEY_WALLET',
+        type: 'credentials/private-key', action: 'import',
         privateKey: `ed25519:${'1'.repeat(44)}`,
         chainFamily: 'near',
         displayName: 'Imported NEAR Wallet'
       })
-    ).toMatchObject({ type: 'IMPORT_PRIVATE_KEY_WALLET', chainFamily: 'near' })
+    ).toMatchObject({ type: 'credentials/private-key', action: 'import', chainFamily: 'near' })
     expect(
       parseTrustedExtensionRuntimeMessage({
-        type: 'PREVIEW_PRIVATE_KEY_WALLET',
+        type: 'credentials/private-key', action: 'preview',
         privateKey: '1'.repeat(6000),
         chainFamily: 'solana'
       })
-    ).toMatchObject({ type: 'PREVIEW_PRIVATE_KEY_WALLET', chainFamily: 'solana' })
+    ).toMatchObject({ type: 'credentials/private-key', action: 'preview', chainFamily: 'solana' })
     expect(() =>
       parseTrustedExtensionRuntimeMessage({
-        type: 'PREVIEW_PRIVATE_KEY_WALLET',
+        type: 'credentials/private-key', action: 'preview',
         privateKey: '1'.repeat(6001),
         chainFamily: 'solana'
       })
     ).toThrow(/schema/i)
     expect(
       parseTrustedExtensionRuntimeMessage({
-        type: 'RESYNC_ZCASH_WALLET',
+        type: 'network/wallet', chain: 'zcash', action: 'resync',
         walletId: 'wallet-1',
         accountId: 'account-1',
         birthdayHeight: 3_000_000
       })
     ).toEqual({
-      type: 'RESYNC_ZCASH_WALLET',
+      type: 'network/wallet', chain: 'zcash', action: 'resync',
       walletId: 'wallet-1',
       accountId: 'account-1',
       birthdayHeight: 3_000_000
     })
     expect(() =>
       parseTrustedExtensionRuntimeMessage({
-        type: 'RESYNC_ZCASH_WALLET',
+        type: 'network/wallet', chain: 'zcash', action: 'resync',
         walletId: 'wallet-1',
         accountId: 'account-1',
         birthdayHeight: 0
@@ -1326,7 +1320,7 @@ test.describe('Runtime message security', () => {
     ).toThrow(/schema/i)
     expect(() =>
       parseTrustedExtensionRuntimeMessage({
-        type: 'ADD_SOFTWARE_WALLET',
+        type: 'credentials/software', action: 'add',
         mode: 'restore',
         mnemonic: `${'abandon '.repeat(11)}about`,
         accountName: 'Imported Account'
@@ -1334,7 +1328,7 @@ test.describe('Runtime message security', () => {
     ).toThrow(/schema/i)
     expect(() =>
       parseTrustedExtensionRuntimeMessage({
-        type: 'ADD_SOFTWARE_WALLET',
+        type: 'credentials/software', action: 'add',
         mode: 'create',
         mnemonic: `${'abandon '.repeat(11)}about`,
         accountName: 'Created Account',
@@ -1344,100 +1338,100 @@ test.describe('Runtime message security', () => {
     expect(() => parseTrustedExtensionRuntimeMessage({ type: 'RECOVER_WALLET_SESSION' })).toThrow(
       /unsupported/i
     )
-    expect(parseTrustedExtensionRuntimeMessage({ type: 'GET_WALLET_SESSION_STATE' })).toMatchObject(
-      { type: 'GET_WALLET_SESSION_STATE' }
+    expect(parseTrustedExtensionRuntimeMessage({ type: 'wallet/state' })).toMatchObject(
+      { type: 'wallet/state' }
     )
-    expect(parseTrustedExtensionRuntimeMessage({ type: 'CHECK_WALLET_AUTO_LOCK' })).toEqual({
-      type: 'CHECK_WALLET_AUTO_LOCK'
+    expect(parseTrustedExtensionRuntimeMessage({ type: 'wallet/auto-lock' })).toEqual({
+      type: 'wallet/auto-lock'
     })
     expect(() =>
-      parseTrustedExtensionRuntimeMessage({ type: 'CHECK_WALLET_AUTO_LOCK', active: true })
+      parseTrustedExtensionRuntimeMessage({ type: 'wallet/auto-lock', active: true })
     ).toThrow()
     expect(
-      parseTrustedExtensionRuntimeMessage({ type: 'GET_BACKGROUND_INITIALIZATION_STATE' })
-    ).toMatchObject({ type: 'GET_BACKGROUND_INITIALIZATION_STATE' })
-    expect(parseTrustedExtensionRuntimeMessage({ type: 'GET_ACTIVITY' })).toEqual({
-      type: 'GET_ACTIVITY'
+      parseTrustedExtensionRuntimeMessage({ type: 'wallet/initialization' })
+    ).toMatchObject({ type: 'wallet/initialization' })
+    expect(parseTrustedExtensionRuntimeMessage({ type: 'activity/read' })).toEqual({
+      type: 'activity/read'
     })
-    expect(parseTrustedExtensionRuntimeMessage({ type: 'GET_ACTIVITY', action: 'read' })).toEqual({
-      type: 'GET_ACTIVITY',
+    expect(parseTrustedExtensionRuntimeMessage({ type: 'activity/read', action: 'read' })).toEqual({
+      type: 'activity/read',
       action: 'read'
     })
     expect(
       parseTrustedExtensionRuntimeMessage({
-        type: 'GET_ACTIVITY',
+        type: 'activity/read',
         action: 'refresh',
         executionMode: 'private',
         chainIds: ['eip155:1']
       })
     ).toEqual({
-      type: 'GET_ACTIVITY',
+      type: 'activity/read',
       action: 'refresh',
       executionMode: 'private',
       chainIds: ['eip155:1']
     })
     expect(
       parseTrustedExtensionRuntimeMessage({
-        type: 'RECHECK_FAST_PENDING_TRANSACTIONS',
+        type: 'activity/monitor', action: 'recheck-fast',
         family: 'evm'
       })
-    ).toEqual({ type: 'RECHECK_FAST_PENDING_TRANSACTIONS', family: 'evm' })
-    expect(parseTrustedExtensionRuntimeMessage({ type: 'GET_BITCOIN_ACTIVITY' })).toEqual({
-      type: 'GET_BITCOIN_ACTIVITY'
+    ).toEqual({ type: 'activity/monitor', action: 'recheck-fast', family: 'evm' })
+    expect(parseTrustedExtensionRuntimeMessage({ type: 'activity/read/bitcoin' })).toEqual({
+      type: 'activity/read/bitcoin'
     })
     expect(
-      parseTrustedExtensionRuntimeMessage({ type: 'GET_BITCOIN_ACTIVITY', action: 'refresh' })
-    ).toEqual({ type: 'GET_BITCOIN_ACTIVITY', action: 'refresh' })
-    expect(parseTrustedExtensionRuntimeMessage({ type: 'GET_BITCOIN_WALLET_IDENTITY' })).toEqual({
-      type: 'GET_BITCOIN_WALLET_IDENTITY'
+      parseTrustedExtensionRuntimeMessage({ type: 'activity/read/bitcoin', action: 'refresh' })
+    ).toEqual({ type: 'activity/read/bitcoin', action: 'refresh' })
+    expect(parseTrustedExtensionRuntimeMessage({ type: 'bitcoin/identity' })).toEqual({
+      type: 'bitcoin/identity'
     })
     expect(() =>
-      parseTrustedExtensionRuntimeMessage({ type: 'GET_ACTIVITY', accountId: 'account-1' })
+      parseTrustedExtensionRuntimeMessage({ type: 'activity/read', accountId: 'account-1' })
     ).toThrow(/schema/i)
     expect(() =>
-      parseTrustedExtensionRuntimeMessage({ type: 'GET_ACTIVITY', action: 'cached' })
+      parseTrustedExtensionRuntimeMessage({ type: 'activity/read', action: 'cached' })
     ).toThrow(/schema/i)
     expect(() =>
       parseTrustedExtensionRuntimeMessage({
-        type: 'GET_BITCOIN_ACTIVITY',
+        type: 'activity/read/bitcoin',
         accountId: 'account-1'
       })
     ).toThrow(/schema/i)
     expect(
       parseTrustedExtensionRuntimeMessage({
-        type: 'GET_ADDITIONAL_RECEIVE_TARGETS',
+        type: 'receive/targets',
         walletId: 'wallet-1',
         accountId: 'account-1'
       })
     ).toEqual({
-      type: 'GET_ADDITIONAL_RECEIVE_TARGETS',
+      type: 'receive/targets',
       walletId: 'wallet-1',
       accountId: 'account-1'
     })
     expect(() =>
       parseTrustedExtensionRuntimeMessage({
-        type: 'GET_ADDITIONAL_RECEIVE_TARGETS',
+        type: 'receive/targets',
         walletId: 'wallet-1'
       })
     ).toThrow(/schema/i)
-    expect(parseTrustedExtensionRuntimeMessage({ type: 'GET_ACCOUNT_NETWORKS' })).toEqual({
-      type: 'GET_ACCOUNT_NETWORKS'
+    expect(parseTrustedExtensionRuntimeMessage({ type: 'network/list' })).toEqual({
+      type: 'network/list'
     })
-    expect(parseTrustedExtensionRuntimeMessage({ type: 'GET_BITCOIN_ADDRESS_BALANCES' })).toEqual({
-      type: 'GET_BITCOIN_ADDRESS_BALANCES'
+    expect(parseTrustedExtensionRuntimeMessage({ type: 'account/bitcoin-balances' })).toEqual({
+      type: 'account/bitcoin-balances'
     })
     expect(
       parseTrustedExtensionRuntimeMessage({
-        type: 'PROVISION_KEYSTONE_HARDWARE',
+        type: 'hardware/provisioning', action: 'keystone',
         credential: { schemaVersion: 2 },
         displayName: 'Keystone',
         password: 'global-password',
         birthdayHeight: 2_000_000
       })
-    ).toMatchObject({ type: 'PROVISION_KEYSTONE_HARDWARE', displayName: 'Keystone' })
+    ).toMatchObject({ type: 'hardware/provisioning', action: 'keystone', displayName: 'Keystone' })
     expect(() =>
       parseTrustedExtensionRuntimeMessage({
-        type: 'PROVISION_KEYSTONE_HARDWARE',
+        type: 'hardware/provisioning', action: 'keystone',
         credential: { schemaVersion: 2 },
         displayName: 'Keystone',
         password: 'global-password',
@@ -1446,21 +1440,21 @@ test.describe('Runtime message security', () => {
     ).toThrow(/schema/i)
     expect(() =>
       parseTrustedExtensionRuntimeMessage({
-        type: 'GET_ACCOUNT_NETWORKS',
+        type: 'network/list',
         walletId: 'wallet-1'
       })
     ).toThrow(/schema/i)
     expect(() =>
       parseTrustedExtensionRuntimeMessage({
-        type: 'GET_BITCOIN_ADDRESS_BALANCES',
+        type: 'account/bitcoin-balances',
         accountId: 'account-1'
       })
     ).toThrow(/schema/i)
     expect(
-      parseTrustedExtensionRuntimeMessage({ type: 'GET_EVM_PORTFOLIO', action: 'read' })
-    ).toEqual({ type: 'GET_EVM_PORTFOLIO', action: 'read' })
+      parseTrustedExtensionRuntimeMessage({ type: 'account', action: 'read' })
+    ).toEqual({ type: 'account', action: 'read' })
     const allowanceRequest = {
-      type: 'GET_EVM_TOKEN_ALLOWANCE',
+      type: 'network/transfer', chain: 'evm', action: 'allowance',
       chainId: 'eip155:1',
       token: '0x1111111111111111111111111111111111111111',
       spender: '0x2222222222222222222222222222222222222222',
@@ -1472,35 +1466,35 @@ test.describe('Runtime message security', () => {
       parseTrustedExtensionRuntimeMessage({ ...allowanceRequest, token: 'not-an-address' })
     ).toThrow(/schema/i)
     expect(
-      parseTrustedExtensionRuntimeMessage({ type: 'GET_PORTFOLIO', action: 'refresh' })
-    ).toEqual({ type: 'GET_PORTFOLIO', action: 'refresh' })
+      parseTrustedExtensionRuntimeMessage({ type: 'account/assets', action: 'refresh' })
+    ).toEqual({ type: 'account/assets', action: 'refresh' })
     expect(
       parseTrustedExtensionRuntimeMessage({
-        type: 'GET_PORTFOLIO',
+        type: 'account/assets',
         action: 'refresh',
         forceDiscovery: true
       })
-    ).toEqual({ type: 'GET_PORTFOLIO', action: 'refresh', forceDiscovery: true })
+    ).toEqual({ type: 'account/assets', action: 'refresh', forceDiscovery: true })
     expect(
       parseTrustedExtensionRuntimeMessage({
-        type: 'GET_PORTFOLIO',
+        type: 'account/assets',
         action: 'refresh',
         chainIds: ['eip155:1', 'near:mainnet']
       })
     ).toEqual({
-      type: 'GET_PORTFOLIO',
+      type: 'account/assets',
       action: 'refresh',
       chainIds: ['eip155:1', 'near:mainnet']
     })
     expect(() =>
       parseTrustedExtensionRuntimeMessage({
-        type: 'GET_PORTFOLIO',
+        type: 'account/assets',
         action: 'refresh',
         chainIds: ['eip155:1', 'eip155:1']
       })
     ).toThrow(/schema/i)
     const portfolioUpdate = {
-      type: 'PORTFOLIO_UPDATED',
+      type: 'account/assets/updated',
       walletId: 'wallet-1',
       accountId: 'account-1',
       network: 'mainnet',
@@ -1511,19 +1505,19 @@ test.describe('Runtime message security', () => {
     expect(parseTrustedExtensionRuntimeMessage(portfolioUpdate)).toEqual(portfolioUpdate)
     expect(() =>
       parseTrustedExtensionRuntimeMessage({
-        type: 'PORTFOLIO_UPDATED',
+        type: 'account/assets/updated',
         walletId: 'wallet-1'
       })
     ).toThrow(/schema/i)
     expect(() =>
-      parseTrustedExtensionRuntimeMessage({ type: 'GET_PORTFOLIO', action: 'write' })
+      parseTrustedExtensionRuntimeMessage({ type: 'account/assets', action: 'write' })
     ).toThrow(/schema/i)
     expect(() =>
-      parseTrustedExtensionRuntimeMessage({ type: 'GET_EVM_PORTFOLIO', action: 'write' })
+      parseTrustedExtensionRuntimeMessage({ type: 'account', action: 'write' })
     ).toThrow(/schema/i)
     expect(() =>
       parseTrustedExtensionRuntimeMessage({
-        type: 'GET_EVM_PORTFOLIO',
+        type: 'account',
         action: 'refresh',
         chainId: 'eip155:1'
       })
@@ -1535,20 +1529,20 @@ test.describe('Runtime message security', () => {
     }
     expect(
       parseTrustedExtensionRuntimeMessage({
-        type: 'ESTIMATE_EVM_TRANSFER_FEE',
+        type: 'network/transfer', chain: 'evm', action: 'estimate-fee',
         intent: transferIntent,
         feeSelection: { kind: 'tier', tier: 'fast' },
         executionMode: 'main'
       })
     ).toEqual({
-      type: 'ESTIMATE_EVM_TRANSFER_FEE',
+      type: 'network/transfer', chain: 'evm', action: 'estimate-fee',
       intent: transferIntent,
       feeSelection: { kind: 'tier', tier: 'fast' },
       executionMode: 'main'
     })
     expect(() =>
       parseTrustedExtensionRuntimeMessage({
-        type: 'ESTIMATE_EVM_TRANSFER_FEE',
+        type: 'network/transfer', chain: 'evm', action: 'estimate-fee',
         intent: transferIntent,
         nearIntentsBinding: {}
       })
@@ -1560,39 +1554,39 @@ test.describe('Runtime message security', () => {
     }
     expect(
       parseTrustedExtensionRuntimeMessage({
-        type: 'PREPARE_EVM_TRANSFER',
+        type: 'network/transfer', chain: 'evm', action: 'prepare',
         intent: transferIntent,
         feeTier: 'fast',
         executionMode: 'private'
       })
     ).toEqual({
-      type: 'PREPARE_EVM_TRANSFER',
+      type: 'network/transfer', chain: 'evm', action: 'prepare',
       intent: transferIntent,
       feeTier: 'fast',
       executionMode: 'private'
     })
     expect(() =>
       parseTrustedExtensionRuntimeMessage({
-        type: 'PREPARE_EVM_TRANSFER',
+        type: 'network/transfer', chain: 'evm', action: 'prepare',
         intent: transferIntent,
         executionMode: 'scoped'
       })
     ).toThrow(/schema/i)
     expect(() =>
       parseTrustedExtensionRuntimeMessage({
-        type: 'PREPARE_EVM_TRANSFER',
+        type: 'network/transfer', chain: 'evm', action: 'prepare',
         intent: transferIntent,
         feeTier: 'instant'
       })
     ).toThrow(/schema/i)
     expect(
       parseTrustedExtensionRuntimeMessage({
-        type: 'PREPARE_EVM_TRANSFER',
+        type: 'network/transfer', chain: 'evm', action: 'prepare',
         intent: transferIntent,
         feeSelection: { kind: 'custom', maxPriorityFeePerGasWei: '1500000000' }
       })
     ).toEqual({
-      type: 'PREPARE_EVM_TRANSFER',
+      type: 'network/transfer', chain: 'evm', action: 'prepare',
       intent: transferIntent,
       feeSelection: { kind: 'custom', maxPriorityFeePerGasWei: '1500000000' }
     })
@@ -1604,89 +1598,89 @@ test.describe('Runtime message security', () => {
     }
     expect(
       parseTrustedExtensionRuntimeMessage({
-        type: 'PREPARE_EVM_TRANSFER',
+        type: 'network/transfer', chain: 'evm', action: 'prepare',
         intent: transferIntent,
         feeSelection: customSelection
       })
     ).toEqual({
-      type: 'PREPARE_EVM_TRANSFER',
+      type: 'network/transfer', chain: 'evm', action: 'prepare',
       intent: transferIntent,
       feeSelection: customSelection
     })
     expect(
       parseTrustedExtensionRuntimeMessage({
-        type: 'PREPARE_EVM_TRANSFER',
+        type: 'network/transfer', chain: 'evm', action: 'prepare',
         intent: transferIntent,
         feeSelection: { kind: 'legacy', gasPriceWei: '1000000000', gasLimit: '25000' }
       })
     ).toEqual({
-      type: 'PREPARE_EVM_TRANSFER',
+      type: 'network/transfer', chain: 'evm', action: 'prepare',
       intent: transferIntent,
       feeSelection: { kind: 'legacy', gasPriceWei: '1000000000', gasLimit: '25000' }
     })
     expect(() =>
       parseTrustedExtensionRuntimeMessage({
-        type: 'PREPARE_EVM_TRANSFER',
+        type: 'network/transfer', chain: 'evm', action: 'prepare',
         intent: transferIntent,
         feeSelection: { kind: 'custom', maxPriorityFeePerGasWei: '0' }
       })
     ).toThrow(/schema/i)
     expect(() =>
       parseTrustedExtensionRuntimeMessage({
-        type: 'PREPARE_EVM_TRANSFER',
+        type: 'network/transfer', chain: 'evm', action: 'prepare',
         intent: transferIntent,
         feeSelection: { kind: 'tier', tier: 'fast', forged: true }
       })
     ).toThrow(/schema/i)
     expect(
       parseTrustedExtensionRuntimeMessage({
-        type: 'PREPARE_EVM_TRANSFER',
+        type: 'network/transfer', chain: 'evm', action: 'prepare',
         intent: transferIntent,
         nearIntentsBinding
       })
-    ).toEqual({ type: 'PREPARE_EVM_TRANSFER', intent: transferIntent, nearIntentsBinding })
+    ).toEqual({ type: 'network/transfer', chain: 'evm', action: 'prepare', intent: transferIntent, nearIntentsBinding })
     expect(() =>
       parseTrustedExtensionRuntimeMessage({
-        type: 'PREPARE_EVM_TRANSFER',
+        type: 'network/transfer', chain: 'evm', action: 'prepare',
         intent: transferIntent,
         nearIntentsBinding: 'forged'
       })
     ).toThrow(/schema/i)
     expect(
       parseTrustedExtensionRuntimeMessage({
-        type: 'GET_PENDING_EVM_TRANSFER',
+        type: 'network/transfer', chain: 'evm', action: 'pending',
         transactionId: 'transaction:evm:1'
       })
-    ).toEqual({ type: 'GET_PENDING_EVM_TRANSFER', transactionId: 'transaction:evm:1' })
+    ).toEqual({ type: 'network/transfer', chain: 'evm', action: 'pending', transactionId: 'transaction:evm:1' })
     expect(
       parseTrustedExtensionRuntimeMessage({
-        type: 'APPROVE_EVM_TRANSFER',
+        type: 'network/transfer', chain: 'evm', action: 'approve',
         transactionId: 'transaction:evm:1',
         payloadFingerprint: 'a'.repeat(64)
       })
-    ).toMatchObject({ type: 'APPROVE_EVM_TRANSFER', transactionId: 'transaction:evm:1' })
+    ).toMatchObject({ type: 'network/transfer', chain: 'evm', action: 'approve', transactionId: 'transaction:evm:1' })
     expect(
       parseTrustedExtensionRuntimeMessage({
-        type: 'REJECT_EVM_TRANSFER',
+        type: 'network/transfer', chain: 'evm', action: 'reject',
         transactionId: 'transaction:evm:1'
       })
-    ).toEqual({ type: 'REJECT_EVM_TRANSFER', transactionId: 'transaction:evm:1' })
+    ).toEqual({ type: 'network/transfer', chain: 'evm', action: 'reject', transactionId: 'transaction:evm:1' })
     expect(
       parseTrustedExtensionRuntimeMessage({
-        type: 'RESUME_EVM_TRANSFER',
+        type: 'network/transfer', chain: 'evm', action: 'resume',
         transactionId: 'transaction:evm:1'
       })
-    ).toEqual({ type: 'RESUME_EVM_TRANSFER', transactionId: 'transaction:evm:1' })
+    ).toEqual({ type: 'network/transfer', chain: 'evm', action: 'resume', transactionId: 'transaction:evm:1' })
     expect(() =>
       parseTrustedExtensionRuntimeMessage({
-        type: 'APPROVE_EVM_TRANSFER',
+        type: 'network/transfer', chain: 'evm', action: 'approve',
         transactionId: 'transaction:evm:1',
         payloadFingerprint: `0x${'a'.repeat(64)}`
       })
     ).toThrow(/schema/i)
     expect(() =>
       parseTrustedExtensionRuntimeMessage({
-        type: 'PREPARE_EVM_TRANSFER',
+        type: 'network/transfer', chain: 'evm', action: 'prepare',
         intent: transferIntent,
         chainAccountId: 'forged'
       })
@@ -1697,14 +1691,14 @@ test.describe('Runtime message security', () => {
     }
     expect(
       parseTrustedExtensionRuntimeMessage({
-        type: 'PREPARE_BITCOIN_TRANSFER',
+        type: 'network/transfer', chain: 'bitcoin', action: 'prepare',
         intent: bitcoinQuoteIntent,
         nearIntentsBinding,
         feeTier: 'low',
         bitcoinAddressType: 'p2tr'
       })
     ).toEqual({
-      type: 'PREPARE_BITCOIN_TRANSFER',
+      type: 'network/transfer', chain: 'bitcoin', action: 'prepare',
       intent: bitcoinQuoteIntent,
       nearIntentsBinding,
       feeTier: 'low',
@@ -1712,74 +1706,74 @@ test.describe('Runtime message security', () => {
     })
     expect(() =>
       parseTrustedExtensionRuntimeMessage({
-        type: 'PREPARE_BITCOIN_TRANSFER',
+        type: 'network/transfer', chain: 'bitcoin', action: 'prepare',
         intent: bitcoinQuoteIntent,
         feeTier: 'economy'
       })
     ).toThrow(/schema/i)
     expect(() =>
       parseTrustedExtensionRuntimeMessage({
-        type: 'PREPARE_BITCOIN_TRANSFER',
+        type: 'network/transfer', chain: 'bitcoin', action: 'prepare',
         intent: bitcoinQuoteIntent,
         bitcoinAddressType: 'p2wsh'
       })
     ).toThrow(/schema/i)
     expect(() =>
       parseTrustedExtensionRuntimeMessage({
-        type: 'PREPARE_BITCOIN_TRANSFER',
+        type: 'network/transfer', chain: 'bitcoin', action: 'prepare',
         intent: bitcoinQuoteIntent,
         nearIntentsBinding: null
       })
     ).toThrow(/schema/i)
     expect(
       parseTrustedExtensionRuntimeMessage({
-        type: 'REMOVE_ACCOUNT',
+        type: 'account/remove',
         walletId: 'wallet-1',
         accountId: 'account-1'
       })
     ).toMatchObject({
-      type: 'REMOVE_ACCOUNT',
+      type: 'account/remove',
       walletId: 'wallet-1',
       accountId: 'account-1'
     })
     expect(() =>
       parseTrustedExtensionRuntimeMessage({
-        type: 'REMOVE_ACCOUNT',
+        type: 'account/remove',
         walletId: 'wallet-1'
       })
     ).toThrow(/schema/i)
     expect(
       parseTrustedExtensionRuntimeMessage({
-        type: 'RENAME_ACCOUNT',
+        type: 'account/rename',
         walletId: 'wallet-1',
         accountId: 'account-1',
         displayName: 'Trading Account'
       })
     ).toEqual({
-      type: 'RENAME_ACCOUNT',
+      type: 'account/rename',
       walletId: 'wallet-1',
       accountId: 'account-1',
       displayName: 'Trading Account'
     })
     expect(
       parseTrustedExtensionRuntimeMessage({
-        type: 'SET_ACCOUNT_PINNED',
+        type: 'account/pin',
         walletId: 'wallet-1',
         accountId: 'account-1',
         pinned: true
       })
-    ).toMatchObject({ type: 'SET_ACCOUNT_PINNED', pinned: true })
+    ).toMatchObject({ type: 'account/pin', pinned: true })
     expect(
       parseTrustedExtensionRuntimeMessage({
-        type: 'SET_ACCOUNT_HIDDEN',
+        type: 'account/hide',
         walletId: 'wallet-1',
         accountId: 'account-1',
         hidden: false
       })
-    ).toMatchObject({ type: 'SET_ACCOUNT_HIDDEN', hidden: false })
+    ).toMatchObject({ type: 'account/hide', hidden: false })
     expect(() =>
       parseTrustedExtensionRuntimeMessage({
-        type: 'SET_ACCOUNT_PINNED',
+        type: 'account/pin',
         walletId: 'wallet-1',
         accountId: 'account-1',
         pinned: 'true'
@@ -1787,18 +1781,18 @@ test.describe('Runtime message security', () => {
     ).toThrow(/schema/i)
     expect(
       parseTrustedExtensionRuntimeMessage({
-        type: 'RENAME_WALLET',
+        type: 'wallet/rename',
         walletId: 'wallet-1',
         displayName: 'Daily Hardware'
       })
     ).toEqual({
-      type: 'RENAME_WALLET',
+      type: 'wallet/rename',
       walletId: 'wallet-1',
       displayName: 'Daily Hardware'
     })
     expect(() =>
       parseTrustedExtensionRuntimeMessage({
-        type: 'RENAME_WALLET',
+        type: 'wallet/rename',
         walletId: 'wallet-1',
         displayName: 'Daily Hardware',
         password: 'must-not-cross-runtime'
@@ -1806,20 +1800,20 @@ test.describe('Runtime message security', () => {
     ).toThrow(/schema/i)
     expect(() =>
       parseTrustedExtensionRuntimeMessage({
-        type: 'RESET_WALLET_DATA',
+        type: 'wallet/reset',
         walletId: 'wallet-1'
       })
     ).toThrow(/schema/i)
     expect(
       parseTrustedExtensionRuntimeMessage({
-        type: 'CHANGE_WALLET_PASSWORD',
+        type: 'credentials/password', action: 'change',
         currentPassword: 'old-password',
         newPassword: 'new-password'
       })
-    ).toMatchObject({ type: 'CHANGE_WALLET_PASSWORD' })
+    ).toMatchObject({ type: 'credentials/password', action: 'change' })
     expect(() =>
       parseTrustedExtensionRuntimeMessage({
-        type: 'CHANGE_WALLET_PASSWORD',
+        type: 'credentials/password', action: 'change',
         currentPassword: 'old-password',
         newPassword: 'new-password',
         walletId: 'forged-wallet'
@@ -1827,32 +1821,32 @@ test.describe('Runtime message security', () => {
     ).toThrow(/schema/i)
     expect(
       parseTrustedExtensionRuntimeMessage({
-        type: 'WALLET_UNLOCK',
+        type: 'wallet/unlock',
         password: 'x'.repeat(4_097)
       })
-    ).toMatchObject({ type: 'WALLET_UNLOCK' })
+    ).toMatchObject({ type: 'wallet/unlock' })
     expect(() =>
       parseTrustedExtensionRuntimeMessage({
-        type: 'WALLET_UNLOCK',
+        type: 'wallet/unlock',
         password: 'x'.repeat(1024 * 1024 + 1)
       })
     ).toThrow(/schema/i)
     expect(() =>
       parseTrustedExtensionRuntimeMessage({
-        type: 'WORKER_LOG',
+        type: 'platform/log', action: 'worker',
         level: 'trace',
         message: 'forged level'
       })
     ).toThrow(/schema/i)
     expect(
       parseTrustedExtensionRuntimeMessage({
-        type: 'FORWARD_WALLET_LOG',
+        type: 'platform/log', action: 'forward',
         payload: { level: 'warn', walletId: 'wallet-1', message: 'diagnostic' }
       })
-    ).toMatchObject({ type: 'FORWARD_WALLET_LOG' })
+    ).toMatchObject({ type: 'platform/log', action: 'forward' })
     expect(() =>
       parseTrustedExtensionRuntimeMessage({
-        type: 'FORWARD_WALLET_LOG',
+        type: 'platform/log', action: 'forward',
         payload: { level: 'warn', walletId: 'wallet-1', message: 'diagnostic', args: [] }
       })
     ).toThrow(/schema/i)
@@ -1867,7 +1861,7 @@ test.describe('Runtime message security', () => {
   test('accepts only bounded Noir events emitted by the service worker', () => {
     expect(
       parseNoirRuntimeEventMessage({
-        type: 'NOIR_EVENT',
+        type: 'dapp/event',
         chainId: 'zcash',
         eventName: 'accountsChanged',
         data: [{ accountId: 'account-1' }]
@@ -1875,7 +1869,7 @@ test.describe('Runtime message security', () => {
     ).toMatchObject({ chainId: 'zcash', eventName: 'accountsChanged' })
     expect(
       parseNoirRuntimeEventMessage({
-        type: 'NOIR_EVENT',
+        type: 'dapp/event',
         chainId: 'evm',
         eventName: 'connect',
         data: { chainId: '0x1' }
@@ -1883,7 +1877,7 @@ test.describe('Runtime message security', () => {
     ).toMatchObject({ chainId: 'evm', eventName: 'connect' })
     expect(() =>
       parseNoirRuntimeEventMessage({
-        type: 'NOIR_EVENT',
+        type: 'dapp/event',
         chainId: 'zcash',
         eventName: 'privateKeyChanged',
         data: null
@@ -1891,7 +1885,7 @@ test.describe('Runtime message security', () => {
     ).toThrow(/invalid/i)
     expect(() =>
       parseNoirRuntimeEventMessage({
-        type: 'NOIR_EVENT',
+        type: 'dapp/event',
         chainId: 'zcash',
         eventName: 'chainChanged',
         data: null,
@@ -1902,7 +1896,7 @@ test.describe('Runtime message security', () => {
     for (let depth = 0; depth < 20; depth += 1) nested = { nested }
     expect(() =>
       parseNoirRuntimeEventMessage({
-        type: 'NOIR_EVENT',
+        type: 'dapp/event',
         chainId: 'zcash',
         eventName: 'accountsChanged',
         data: nested
@@ -1914,7 +1908,7 @@ test.describe('Runtime message security', () => {
     expect(
       parseDAppApprovalResultMessage(
         {
-          type: 'DAPP_APPROVAL_RESULT',
+          type: 'dapp/approval-result',
           requestId: 'request-1',
           success: true,
           marginalFeeZats: 5000,
@@ -1935,7 +1929,7 @@ test.describe('Runtime message security', () => {
       expect(() =>
         parseDAppApprovalResultMessage(
           {
-            type: 'DAPP_APPROVAL_RESULT',
+            type: 'dapp/approval-result',
             requestId: 'request-1',
             success: true,
             transferPrivacyRevision
@@ -1947,7 +1941,7 @@ test.describe('Runtime message security', () => {
     expect(
       parseDAppApprovalResultMessage(
         {
-          type: 'DAPP_APPROVAL_RESULT',
+          type: 'dapp/approval-result',
           requestId: 'request-1',
           success: true,
           selectedIds: ['account-1']
@@ -1958,7 +1952,7 @@ test.describe('Runtime message security', () => {
     expect(() =>
       parseDAppApprovalResultMessage(
         {
-          type: 'DAPP_APPROVAL_RESULT',
+          type: 'dapp/approval-result',
           requestId: 'request-1',
           success: false,
           selectedIds: ['account-1']
@@ -1969,7 +1963,7 @@ test.describe('Runtime message security', () => {
     expect(() =>
       parseDAppApprovalResultMessage(
         {
-          type: 'DAPP_APPROVAL_RESULT',
+          type: 'dapp/approval-result',
           requestId: 'request-1',
           success: false,
           feeQuoteId: 'quote-1'
@@ -1980,7 +1974,7 @@ test.describe('Runtime message security', () => {
     expect(() =>
       parseDAppApprovalResultMessage(
         {
-          type: 'DAPP_APPROVAL_RESULT',
+          type: 'dapp/approval-result',
           requestId: 'request-2',
           success: true
         },
@@ -1991,7 +1985,7 @@ test.describe('Runtime message security', () => {
     expect(
       parseHardwareSignResultMessage(
         {
-          type: 'HW_SIGN_RESULT',
+          type: 'hardware/sign-result',
           requestId: 'request-1',
           success: true,
           txHash: 'tx-hash'
@@ -2002,7 +1996,7 @@ test.describe('Runtime message security', () => {
     expect(() =>
       parseHardwareSignResultMessage(
         {
-          type: 'HW_SIGN_RESULT',
+          type: 'hardware/sign-result',
           requestId: 'request-1',
           success: true,
           txHash: 'tx-hash',
@@ -2015,7 +2009,7 @@ test.describe('Runtime message security', () => {
 
   test('admits a cross-chain Withdraw quote through the extension-page runtime gate', () => {
     const message = {
-      type: 'QUOTE_RHEA_SWAP',
+      type: 'swap/quote', action: 'rhea',
       purpose: 'private-cross-chain-withdraw',
       request: {
         fromChain: '8453',
@@ -2064,12 +2058,12 @@ test.describe('Runtime message security', () => {
   test('accepts only bounded extension-page RHEA Swap requests', () => {
     expect(
       parseTrustedExtensionRuntimeMessage({
-        type: 'GET_RHEA_SWAP_TOKENS',
+        type: 'swap/rhea-tokens',
         direction: 'from',
         tokenListChainIds: [1, 900010]
       })
     ).toEqual({
-      type: 'GET_RHEA_SWAP_TOKENS',
+      type: 'swap/rhea-tokens',
       direction: 'from',
       tokenListChainIds: [1, 900010]
     })
@@ -2084,13 +2078,13 @@ test.describe('Runtime message security', () => {
       sender: 't1Sender',
       recipient: '0x1111111111111111111111111111111111111111'
     }
-    expect(parseTrustedExtensionRuntimeMessage({ type: 'QUOTE_RHEA_SWAP', request })).toEqual({
-      type: 'QUOTE_RHEA_SWAP',
+    expect(parseTrustedExtensionRuntimeMessage({ type: 'swap/quote', action: 'rhea', request })).toEqual({
+      type: 'swap/quote', action: 'rhea',
       request
     })
     expect(
       parseTrustedExtensionRuntimeMessage({
-        type: 'QUOTE_RHEA_SWAP',
+        type: 'swap/quote', action: 'rhea',
         request,
         purpose: 'wallet-swap',
         zcashFundingSource: 'shielded'
@@ -2098,7 +2092,7 @@ test.describe('Runtime message security', () => {
     ).toMatchObject({ zcashFundingSource: 'shielded' })
     expect(() =>
       parseTrustedExtensionRuntimeMessage({
-        type: 'QUOTE_RHEA_SWAP',
+        type: 'swap/quote', action: 'rhea',
         request,
         purpose: 'wallet-swap',
         zcashFundingSource: 'private'
@@ -2106,37 +2100,37 @@ test.describe('Runtime message security', () => {
     ).toThrow(/schema/i)
     expect(
       parseTrustedExtensionRuntimeMessage({
-        type: 'QUOTE_RHEA_SWAP',
+        type: 'swap/quote', action: 'rhea',
         request,
         purpose: 'private-swap'
       })
     ).toMatchObject({ purpose: 'private-swap' })
     for (const purpose of ['private-transfer', 'private-cross-chain-send', 'public-private-send']) {
       expect(
-        parseTrustedExtensionRuntimeMessage({ type: 'QUOTE_RHEA_SWAP', request, purpose })
+        parseTrustedExtensionRuntimeMessage({ type: 'swap/quote', action: 'rhea', request, purpose })
       ).toMatchObject({ purpose })
     }
     expect(() =>
-      parseTrustedExtensionRuntimeMessage({ type: 'QUOTE_RHEA_SWAP', request, purpose: 'transfer' })
+      parseTrustedExtensionRuntimeMessage({ type: 'swap/quote', action: 'rhea', request, purpose: 'transfer' })
     ).toThrow(/schema/i)
     expect(
       parseTrustedExtensionRuntimeMessage({
-        type: 'PREPARE_RHEA_SWAP',
+        type: 'swap/quote', action: 'prepare',
         quoteHandle: 'rhea-quote:session_1'
       })
-    ).toMatchObject({ type: 'PREPARE_RHEA_SWAP' })
+    ).toMatchObject({ type: 'swap/quote', action: 'prepare' })
     expect(
       parseTrustedExtensionRuntimeMessage({
-        type: 'GET_RHEA_SWAP_EVM_PLAN',
+        type: 'swap/evm', action: 'plan',
         quoteHandle: 'rhea-quote:session_1'
       })
-    ).toMatchObject({ type: 'GET_RHEA_SWAP_EVM_PLAN' })
+    ).toMatchObject({ type: 'swap/evm', action: 'plan' })
     expect(
       parseTrustedExtensionRuntimeMessage({
-        type: 'GET_RHEA_SWAP_EVM_SIGNATURE_PLAN',
+        type: 'swap/signature', action: 'plan', chain: 'evm',
         quoteHandle: 'rhea-quote:session_1'
       })
-    ).toMatchObject({ type: 'GET_RHEA_SWAP_EVM_SIGNATURE_PLAN' })
+    ).toMatchObject({ type: 'swap/signature', action: 'plan', chain: 'evm' })
     const rheaSwapBinding = {
       schemaVersion: 1,
       provider: 'rhea-cross-chain-dex',
@@ -2167,45 +2161,48 @@ test.describe('Runtime message security', () => {
     }
     expect(
       parseTrustedExtensionRuntimeMessage({
-        type: 'PREPARE_RHEA_SWAP_EVM_SIGNATURE',
+        type: 'swap/signature', action: 'prepare', chain: 'evm',
         quoteHandle: 'rhea-quote:session_1',
         binding: rheaSwapBinding
       })
-    ).toMatchObject({ type: 'PREPARE_RHEA_SWAP_EVM_SIGNATURE', binding: rheaSwapBinding })
+    ).toMatchObject({ type: 'swap/signature', action: 'prepare', chain: 'evm', binding: rheaSwapBinding })
     expect(
       parseTrustedExtensionRuntimeMessage({
-        type: 'CONFIRM_RHEA_SWAP_EVM_SIGNATURE',
+        type: 'swap/signature', action: 'confirm', chain: 'evm',
         quoteHandle: 'rhea-quote:session_1',
         payloadFingerprint: 'a'.repeat(64)
       })
-    ).toMatchObject({ type: 'CONFIRM_RHEA_SWAP_EVM_SIGNATURE' })
+    ).toMatchObject({ type: 'swap/signature', action: 'confirm', chain: 'evm' })
     expect(
       parseTrustedExtensionRuntimeMessage({
-        type: 'CANCEL_RHEA_SWAP_EVM_SIGNATURE',
+        type: 'swap/signature', action: 'cancel', chain: 'evm',
         quoteHandle: 'rhea-quote:session_1'
       })
-    ).toMatchObject({ type: 'CANCEL_RHEA_SWAP_EVM_SIGNATURE' })
-    for (const family of ['SOLANA', 'NEAR']) {
+    ).toMatchObject({ type: 'swap/signature', action: 'cancel', chain: 'evm' })
+    for (const family of ['solana', 'near']) {
       expect(
         parseTrustedExtensionRuntimeMessage({
-          type: `PREPARE_RHEA_SWAP_${family}`,
+          type: `swap/${family}`,
+          action: 'prepare',
           quoteHandle: 'rhea-quote:session_1',
           binding: rheaSwapBinding
         })
-      ).toMatchObject({ type: `PREPARE_RHEA_SWAP_${family}` })
+      ).toMatchObject({ type: `swap/${family}`, action: 'prepare' })
       expect(
         parseTrustedExtensionRuntimeMessage({
-          type: `CONFIRM_RHEA_SWAP_${family}`,
+          type: `swap/${family}`,
+          action: 'confirm',
           quoteHandle: 'rhea-quote:session_1',
           payloadFingerprint: 'b'.repeat(64)
         })
-      ).toMatchObject({ type: `CONFIRM_RHEA_SWAP_${family}` })
+      ).toMatchObject({ type: `swap/${family}`, action: 'confirm' })
       expect(
         parseTrustedExtensionRuntimeMessage({
-          type: `CANCEL_RHEA_SWAP_${family}`,
+          type: `swap/${family}`,
+          action: 'cancel',
           quoteHandle: 'rhea-quote:session_1'
         })
-      ).toMatchObject({ type: `CANCEL_RHEA_SWAP_${family}` })
+      ).toMatchObject({ type: `swap/${family}`, action: 'cancel' })
     }
     expect(() =>
       parseTrustedExtensionRuntimeMessage({
@@ -2216,7 +2213,7 @@ test.describe('Runtime message security', () => {
     ).toThrow(/unsupported/i)
     expect(() =>
       parseTrustedExtensionRuntimeMessage({
-        type: 'PREPARE_RHEA_SWAP_EVM_SIGNATURE',
+        type: 'swap/signature', action: 'prepare', chain: 'evm',
         quoteHandle: 'rhea-quote:session_1',
         binding: { ...rheaSwapBinding, sourceTarget: '0x2222222222222222222222222222222222222222' },
         signature: `0x${'ab'.repeat(65)}`
@@ -2224,22 +2221,22 @@ test.describe('Runtime message security', () => {
     ).toThrow(/schema/i)
     expect(
       parseTrustedExtensionRuntimeMessage({
-        type: 'PREPARE_EVM_CONTRACT_CALL',
+        type: 'network/transfer', chain: 'evm', action: 'prepare-contract',
         intent: {},
         rheaSwapBinding: {},
         feeTier: 'standard'
       })
-    ).toMatchObject({ type: 'PREPARE_EVM_CONTRACT_CALL' })
+    ).toMatchObject({ type: 'network/transfer', chain: 'evm', action: 'prepare-contract' })
     expect(() =>
       parseTrustedExtensionRuntimeMessage({
-        type: 'GET_RHEA_SWAP_TOKENS',
+        type: 'swap/rhea-tokens',
         direction: 'from',
         tokenListChainIds: [1, 1]
       })
     ).toThrow(/schema/i)
     expect(() =>
       parseTrustedExtensionRuntimeMessage({
-        type: 'QUOTE_RHEA_SWAP',
+        type: 'swap/quote', action: 'rhea',
         request: { ...request, appFees: [{ recipient: 'forged', fee: 20 }] }
       })
     ).toThrow(/schema/i)

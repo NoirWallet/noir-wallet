@@ -42,7 +42,7 @@ if (isCli) {
     const fragment = extractChangelogVersion(source, version)
     if (productNotesPath) {
       const { parseProductReleaseNotesManifest } =
-        await import('../packages/extension/src/lib/extension-update.ts')
+        await import('../packages/extension/src/lib/extension-update')
       parseProductReleaseNotesManifest(JSON.parse(readFileSync(productNotesPath, 'utf8')), version)
     }
     process.stdout.write(`${fragment}\n`)

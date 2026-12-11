@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict'
 import { DatabaseSync } from 'node:sqlite'
 import { test } from 'node:test'
-import { SignupStore } from '../src/signup-store.ts'
-import { handleSignupRequest } from '../src/api.ts'
+import { SignupStore } from '../src/signup-store'
+import { handleSignupRequest } from '../src/api'
 
 const origin = 'https://www.zknoir.com'
 const endpoint = origin + '/api/frost-signups'

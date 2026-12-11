@@ -1,3 +1,4 @@
+import { request as sendRuntimeRequest } from '@/lib/runtime-request'
 import { getBitcoinNetworkConfig } from '@/config/networks'
 import { parseAccountId } from '@/core/accounts/domain'
 import { DEFAULT_NETWORK } from '@/lib/runtime-network'
@@ -175,13 +176,30 @@ function parseRuntimeError(value: unknown): BitcoinWalletClientError {
   return new BitcoinWalletClientError(canonical.code, canonical.message)
 }
 
+function parseStructuredError(value: unknown): unknown {
+  if (typeof value !== 'string') {
+    throw new BitcoinWalletClientError('invalid-response', 'Invalid Bitcoin runtime error')
+  }
+  try {
+    return JSON.parse(value) as unknown
+  } catch {
+    throw new BitcoinWalletClientError('invalid-response', 'Invalid Bitcoin runtime error')
+  }
+}
+
 function parseRuntimeResult<T>(value: unknown, parseResult: (result: unknown) => T): T {
   const response = readRecord(value, 'Bitcoin runtime response')
-  if (Object.prototype.hasOwnProperty.call(response, 'error')) {
-    assertExactKeys(response, ['error'], 'Bitcoin runtime error response')
-    throw parseRuntimeError(response.error)
+  if (response.ok === false) {
+    assertExactKeys(response, ['ok', 'error'], 'Bitcoin runtime error response')
+    throw parseRuntimeError(parseStructuredError(response.error))
   }
-  assertExactKeys(response, ['result'], 'Bitcoin runtime result response')
+  if (response.ok !== true) {
+    throw new BitcoinWalletClientError(
+      'invalid-response',
+      'Bitcoin runtime response has invalid fields'
+    )
+  }
+  assertExactKeys(response, ['ok', 'result'], 'Bitcoin runtime result response')
   try {
     return parseResult(response.result)
   } catch (error) {
@@ -526,7 +544,7 @@ export function createBitcoinWalletClient(
   ): Promise<T> => parseRuntimeResult(await sendMessage(message), parseResult)
 
   return Object.freeze({
-    getActiveIdentity: () => send({ type: 'GET_BITCOIN_WALLET_IDENTITY' }, parseWalletIdentity),
+    getActiveIdentity: () => send({ type: 'bitcoin/identity' }, parseWalletIdentity),
     prepareTransfer: async (
       intent: BitcoinTransferIntent,
       options?: BitcoinTransferPrepareOptions
@@ -542,7 +560,9 @@ export function createBitcoinWalletClient(
           : parseClientInput(() => parseBitcoinAddressType(options.bitcoinAddressType))
       return send(
         {
-          type: 'PREPARE_BITCOIN_TRANSFER',
+          type: 'network/transfer',
+          action: 'prepare',
+          chain: 'bitcoin',
           intent: parsedIntent,
           ...(options?.nearIntentsBinding === undefined
             ? {}
@@ -558,15 +578,18 @@ export function createBitcoinWalletClient(
     },
     getPendingTransfer: async (transactionId: TransactionId) => {
       const parsedId = parseClientInput(() => parseTransactionId(transactionId))
-      return send({ type: 'GET_PENDING_BITCOIN_TRANSFER', transactionId: parsedId }, value =>
-        value === null ? null : parseTransferReview(value, parsedId)
+      return send(
+        { type: 'network/transfer', action: 'pending', chain: 'bitcoin', transactionId: parsedId },
+        value => (value === null ? null : parseTransferReview(value, parsedId))
       )
     },
     approveTransfer: async (transactionId: TransactionId, payloadFingerprint: string) => {
       const parsedId = parseClientInput(() => parseTransactionId(transactionId))
       return send(
         {
-          type: 'APPROVE_BITCOIN_TRANSFER',
+          type: 'network/transfer',
+          action: 'approve',
+          chain: 'bitcoin',
           transactionId: parsedId,
           payloadFingerprint: parseClientInput(() => parseFingerprint(payloadFingerprint))
         },
@@ -575,16 +598,24 @@ export function createBitcoinWalletClient(
     },
     rejectTransfer: async (transactionId: TransactionId) => {
       const parsedId = parseClientInput(() => parseTransactionId(transactionId))
-      return send({ type: 'REJECT_BITCOIN_TRANSFER', transactionId: parsedId }, value => {
-        const graph = parseTransactionGraph(value)
-        assertGraphTransactionId(graph, parsedId)
-        return graph
-      })
+      return send(
+        { type: 'network/transfer', action: 'reject', chain: 'bitcoin', transactionId: parsedId },
+        value => {
+          const graph = parseTransactionGraph(value)
+          assertGraphTransactionId(graph, parsedId)
+          return graph
+        }
+      )
     },
     getExternalSigningRequest: async (transactionId: TransactionId) => {
       const parsedId = parseClientInput(() => parseTransactionId(transactionId))
       return send(
-        { type: 'GET_KEYSTONE_BITCOIN_SIGNING_REQUEST', transactionId: parsedId },
+        {
+          type: 'network/transfer',
+          action: 'keystone-sign',
+          chain: 'bitcoin',
+          transactionId: parsedId
+        },
         value => parseExternalSigningRequest(value, parsedId)
       )
     },
@@ -596,7 +627,9 @@ export function createBitcoinWalletClient(
       const parsedId = parseClientInput(() => parseTransactionId(transactionId))
       return send(
         {
-          type: 'SUBMIT_KEYSTONE_BITCOIN_SIGNATURE',
+          type: 'network/transfer',
+          action: 'keystone-submit',
+          chain: 'bitcoin',
           transactionId: parsedId,
           payloadFingerprint: parseClientInput(() => parseFingerprint(payloadFingerprint)),
           signedPsbtBase64: parseClientInput(() =>
@@ -608,27 +641,19 @@ export function createBitcoinWalletClient(
     },
     resumeTransfer: async (transactionId: TransactionId) => {
       const parsedId = parseClientInput(() => parseTransactionId(transactionId))
-      return send({ type: 'RESUME_BITCOIN_TRANSFER', transactionId: parsedId }, value =>
-        parseSubmission(value, parsedId)
+      return send(
+        { type: 'network/transfer', action: 'resume', chain: 'bitcoin', transactionId: parsedId },
+        value => parseSubmission(value, parsedId)
       )
     },
     getTransferActivity: async (graph: TransactionGraph) => {
       const parsedGraph = parseClientInput(() => parseTransactionGraph(graph))
-      const response = await sendMessage({ type: 'GET_BITCOIN_ACTIVITY', action: 'read' })
-      const envelope = readRecord(response, 'Activity response')
-      if (Object.prototype.hasOwnProperty.call(envelope, 'error')) {
-        assertExactKeys(envelope, ['error'], 'Activity error response')
-        throw parseRuntimeError(envelope.error)
-      }
-      try {
-        return parseOnchainTransferActivityResponse(envelope, parsedGraph)
-      } catch {
-        throw new BitcoinWalletClientError('invalid-response', 'Invalid Bitcoin runtime result')
-      }
+      return parseRuntimeResult(
+        await sendMessage({ type: 'activity/read/bitcoin', action: 'read' }),
+        value => parseOnchainTransferActivityResponse(value, parsedGraph)
+      )
     }
   })
 }
 
-export const bitcoinWalletClient = createBitcoinWalletClient(message =>
-  chrome.runtime.sendMessage(message)
-)
+export const bitcoinWalletClient = createBitcoinWalletClient(message => sendRuntimeRequest(message))

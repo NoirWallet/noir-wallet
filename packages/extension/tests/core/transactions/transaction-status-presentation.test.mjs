@@ -1,16 +1,16 @@
 import { test } from 'node:test'
 import { expect } from '@playwright/test'
-import { getLifecycleStatusPresentation } from '../../../src/lib/transaction-status-presentation.ts'
+import { getLifecycleStatusPresentation } from '../../../src/lib/transaction-status-presentation'
 import {
   getActivityProgressSteps,
   getActivityStatusPresentation
-} from '../../../src/popup/services/multichain-activity-presentation.ts'
-import { getOnchainTransactionStatusPresentation } from '../../../src/popup/services/onchain-transaction-result.ts'
+} from '../../../src/popup/services/multichain-activity-presentation'
+import { getOnchainTransactionStatusPresentation } from '../../../src/popup/services/onchain-transaction-result'
 import {
   getIntentsStatusCopy,
   getSubmittedTransactionResultCopy,
   getTransactionStatusCopy
-} from '../../../src/lib/transaction-status-copy.ts'
+} from '../../../src/lib/transaction-status-copy'
 
 const chains = [
   'bip122:000000000019d6689c085ae165831e93',

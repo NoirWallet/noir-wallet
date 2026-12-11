@@ -560,21 +560,22 @@ test('routes the production password message through V2 and destroys the old ses
   await expect(
     popup.evaluate(() =>
       chrome.runtime.sendMessage({
-        type: 'WALLET_CREATED',
+        type: 'wallet/created',
         password: 'production-current-password'
       })
     )
   ).resolves.toMatchObject({ success: true })
   const unlockResponse = await popup.evaluate(() =>
     chrome.runtime.sendMessage({
-      type: 'WALLET_UNLOCK',
+      type: 'wallet/unlock',
       password: 'production-current-password'
     })
   )
   expect(unlockResponse).toMatchObject({ success: true })
   const changeResponse = await popup.evaluate(() =>
     chrome.runtime.sendMessage({
-      type: 'CHANGE_WALLET_PASSWORD',
+      type: 'credentials/password',
+      action: 'change',
       currentPassword: 'production-current-password',
       newPassword: 'production-new-password'
     })
@@ -938,7 +939,7 @@ test('recovers a missing V1 account selection during the first Storage V2 unlock
   await waitForBackgroundWalletInitialization(popup)
   await expect(
     popup.evaluate(() =>
-      chrome.runtime.sendMessage({ type: 'WALLET_UNLOCK', password: 'incorrect-test-password' })
+      chrome.runtime.sendMessage({ type: 'wallet/unlock', password: 'incorrect-test-password' })
     )
   ).resolves.toMatchObject({ success: false, failure: 'wrong_password', remainingAttempts: 4 })
   expect(
@@ -955,7 +956,7 @@ test('recovers a missing V1 account selection during the first Storage V2 unlock
 
   await expect(
     popup.evaluate(
-      password => chrome.runtime.sendMessage({ type: 'WALLET_UNLOCK', password }),
+      password => chrome.runtime.sendMessage({ type: 'wallet/unlock', password }),
       password
     )
   ).resolves.toMatchObject({ success: true, credentialStatus: 'migrated' })
@@ -984,7 +985,7 @@ test('silently migrates production V1 credentials into Storage V2 during unlock'
   await waitForBackgroundWalletInitialization(popup)
   await expect(
     popup.evaluate(
-      password => chrome.runtime.sendMessage({ type: 'WALLET_UNLOCK', password }),
+      password => chrome.runtime.sendMessage({ type: 'wallet/unlock', password }),
       password
     )
   ).resolves.toMatchObject({ success: true })
@@ -1078,9 +1079,7 @@ test('silently migrates production V1 credentials into Storage V2 during unlock'
     popup.evaluate(() => chrome.runtime.sendMessage({ type: 'RECOVER_WALLET_SESSION' }))
   ).resolves.toEqual({ error: 'Unauthorized runtime message sender' })
   await expect
-    .poll(() =>
-      popup.evaluate(() => chrome.runtime.sendMessage({ type: 'GET_WALLET_SESSION_STATE' }))
-    )
+    .poll(() => popup.evaluate(() => chrome.runtime.sendMessage({ type: 'wallet/state' })))
     .toEqual({ active: true })
   await popup.reload()
   await waitForBackgroundWalletInitialization(popup)
@@ -1092,9 +1091,7 @@ test('silently migrates production V1 credentials into Storage V2 during unlock'
   expect(offscreenTarget).toBeDefined()
   await cdp.send('Target.closeTarget', { targetId: offscreenTarget!.targetId })
   await expect
-    .poll(() =>
-      popup.evaluate(() => chrome.runtime.sendMessage({ type: 'GET_WALLET_SESSION_STATE' }))
-    )
+    .poll(() => popup.evaluate(() => chrome.runtime.sendMessage({ type: 'wallet/state' })))
     .toEqual({ active: false })
   await expect(
     popup.evaluate(
@@ -1121,7 +1118,7 @@ test('authenticates persisted credential bindings and upgrades legacy V2 atomica
   await popup.goto(`chrome-extension://${extensionId}/index.html`)
   await expect(
     popup.evaluate(
-      password => chrome.runtime.sendMessage({ type: 'WALLET_UNLOCK', password }),
+      password => chrome.runtime.sendMessage({ type: 'wallet/unlock', password }),
       password
     )
   ).resolves.toMatchObject({ success: true, credentialStatus: 'migrated' })
@@ -1161,11 +1158,11 @@ test('authenticates persisted credential bindings and upgrades legacy V2 atomica
 
   await popup.goto(`chrome-extension://${extensionId}/index.html`)
   await expect(
-    popup.evaluate(() => chrome.runtime.sendMessage({ type: 'WALLET_LOCKED' }))
+    popup.evaluate(() => chrome.runtime.sendMessage({ type: 'wallet/lock' }))
   ).resolves.toEqual({ success: true })
   const wrongPasswordResult = await popup.evaluate(() =>
     chrome.runtime.sendMessage({
-      type: 'WALLET_UNLOCK',
+      type: 'wallet/unlock',
       password: 'wrong-credential-authentication-password'
     })
   )
@@ -1192,7 +1189,7 @@ test('authenticates persisted credential bindings and upgrades legacy V2 atomica
   await popup.goto(`chrome-extension://${extensionId}/index.html`)
   await expect(
     popup.evaluate(
-      password => chrome.runtime.sendMessage({ type: 'WALLET_UNLOCK', password }),
+      password => chrome.runtime.sendMessage({ type: 'wallet/unlock', password }),
       password
     )
   ).resolves.toMatchObject({ success: true, credentialStatus: 'synchronized' })
@@ -1218,11 +1215,11 @@ test('authenticates persisted credential bindings and upgrades legacy V2 atomica
   )
   await popup.goto(`chrome-extension://${extensionId}/index.html`)
   await expect(
-    popup.evaluate(() => chrome.runtime.sendMessage({ type: 'WALLET_LOCKED' }))
+    popup.evaluate(() => chrome.runtime.sendMessage({ type: 'wallet/lock' }))
   ).resolves.toEqual({ success: true })
   await expect(
     popup.evaluate(
-      password => chrome.runtime.sendMessage({ type: 'WALLET_UNLOCK', password }),
+      password => chrome.runtime.sendMessage({ type: 'wallet/unlock', password }),
       password
     )
   ).resolves.toEqual({ error: 'Credential envelope authentication failed' })
@@ -1509,12 +1506,12 @@ for (const kind of ['account', 'wallet'] as const) {
       await waitForBackgroundWalletInitialization(popup)
       await expect(
         popup.evaluate(
-          password => chrome.runtime.sendMessage({ type: 'WALLET_UNLOCK', password }),
+          password => chrome.runtime.sendMessage({ type: 'wallet/unlock', password }),
           password
         )
       ).resolves.toMatchObject({ success: true })
       await expect(
-        popup.evaluate(() => chrome.runtime.sendMessage({ type: 'GET_WALLET_SESSION_STATE' }))
+        popup.evaluate(() => chrome.runtime.sendMessage({ type: 'wallet/state' }))
       ).resolves.toEqual({ active: true })
       await openIntegrationPage(popup, extensionId)
       const before = await popup.evaluate(
@@ -1532,13 +1529,14 @@ for (const kind of ['account', 'wallet'] as const) {
         async ({ target, password }) => {
           if (target.kind === 'account') {
             return chrome.runtime.sendMessage({
-              type: 'REMOVE_ACCOUNT',
+              type: 'account/remove',
               walletId: target.walletId,
               accountId: target.accountId
             })
           }
           const seed = await chrome.runtime.sendMessage({
-            type: 'GET_ZCASH_SEED_PHRASE',
+            type: 'credentials/reveal',
+            action: 'seed-phrase',
             password,
             walletId: target.walletId
           })
@@ -1548,7 +1546,8 @@ for (const kind of ['account', 'wallet'] as const) {
             )
           }
           const challenge = await chrome.runtime.sendMessage({
-            type: 'GET_WALLET_BACKUP_WORD_INDICES',
+            type: 'credentials/backup',
+            action: 'word-indices',
             walletId: target.walletId
           })
           if (challenge.success !== true || !Array.isArray(challenge.wordIndices)) {
@@ -1556,7 +1555,7 @@ for (const kind of ['account', 'wallet'] as const) {
           }
           const phraseWords = seed.seedPhrase.trim().split(/\s+/)
           return chrome.runtime.sendMessage({
-            type: 'REMOVE_WALLET',
+            type: 'wallet/remove',
             walletId: target.walletId,
             verification: {
               wordIndices: challenge.wordIndices,
@@ -1614,7 +1613,7 @@ for (const kind of ['account', 'wallet'] as const) {
     await waitForBackgroundWalletInitialization(popup)
     await expect(
       popup.evaluate(
-        password => chrome.runtime.sendMessage({ type: 'WALLET_UNLOCK', password }),
+        password => chrome.runtime.sendMessage({ type: 'wallet/unlock', password }),
         password
       )
     ).resolves.toMatchObject({ success: true })
@@ -1647,11 +1646,11 @@ test('Reset Wallet removes both production Storage V2 databases', async ({
 
   await popup.goto(`chrome-extension://${extensionId}/index.html`)
   await expect(
-    popup.evaluate(() => chrome.runtime.sendMessage({ type: 'RESET_WALLET_DATA' }))
+    popup.evaluate(() => chrome.runtime.sendMessage({ type: 'wallet/reset' }))
   ).resolves.toMatchObject({ success: true })
 
   await expect(
-    popup.evaluate(() => chrome.runtime.sendMessage({ type: 'GET_ACCOUNT_NETWORKS' }))
+    popup.evaluate(() => chrome.runtime.sendMessage({ type: 'network/list' }))
   ).resolves.toMatchObject({ result: null })
 
   await openIntegrationPage(popup, extensionId)

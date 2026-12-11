@@ -9,7 +9,7 @@ import {
   assertKeystoneSignedBitcoinPsbtMatchesRequest,
   createBitcoinPsbtUREncoder,
   parseSignedBitcoinPsbt
-} from '../../../src/lib/keystone/bitcoin-psbt-ur.ts'
+} from '../../../src/lib/keystone/bitcoin-psbt-ur'
 
 function psbtBytes(locktime = 100) {
   const psbt = new Psbt({ network: networks.testnet })

@@ -1,13 +1,13 @@
 import { test } from 'node:test'
 import { expect } from '@playwright/test'
 
-import { parseChainId } from '../../../../src/core/chains/registry/index.ts'
+import { parseChainId } from '../../../../src/core/chains/registry/index'
 import {
   BitcoinTransactionBuildError,
   collectBitcoinSpendableUtxos,
   selectBitcoinCoins,
   selectBitcoinFeeRate
-} from '../../../../src/infrastructure/chains/bitcoin/index.ts'
+} from '../../../../src/infrastructure/chains/bitcoin/index'
 
 const MAINNET = parseChainId('bip122:000000000019d6689c085ae165831e93').id
 const RECEIVE_ADDRESS = 'bc1qcr8te4kr609gcawutmrza0j4xv80jy8z306fyu'

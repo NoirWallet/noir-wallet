@@ -16,7 +16,7 @@ import {
   nearImportDisplayedAddress
 } from '@/core/chains/near/mnemonic-import'
 import type { AccountNetworkFamily } from '@/core/wallet/account-network-selection'
-import type { SoftwareWalletAddressPreview } from '@/background/wallet/credentials/software-wallet-provisioning'
+import type { SoftwareWalletAddressPreview } from '@/background/credentials/software-wallet-provisioning'
 import { Checkbox } from '../../components/ui/checkbox'
 
 export function ImportAccounts() {

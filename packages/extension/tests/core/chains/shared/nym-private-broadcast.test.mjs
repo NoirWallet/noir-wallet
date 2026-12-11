@@ -6,17 +6,17 @@ import {
   nymPrewarmOrigins,
   requiresNymRoute,
   zcashNodeRpcRouteCategory
-} from '../../../../src/core/nym/private-broadcast-protocol.ts'
-import { createNymRoutedFetch } from '../../../../src/core/nym/fetch-router.ts'
-import { createNymRouteLog } from '../../../../src/core/nym/route-log.ts'
-import { installNymPrivateBroadcastFetch } from '../../../../src/core/nym/worker-private-broadcast-fetch.ts'
-import { serveNymWorkerPort } from '../../../../src/core/nym/worker-port-host.ts'
+} from '../../../../src/core/nym/private-broadcast-protocol'
+import { createNymRoutedFetch } from '../../../../src/core/nym/fetch-router'
+import { createNymRouteLog } from '../../../../src/core/nym/route-log'
+import { installNymPrivateBroadcastFetch } from '../../../../src/core/nym/worker-private-broadcast-fetch'
+import { serveNymWorkerPort } from '../../../../src/core/nym/worker-port-host'
 import {
   getRetryableWalletRpcUserMessage,
   NYM_BROADCAST_INCOMPLETE_MESSAGE,
   NYM_BROADCAST_UNAVAILABLE_MESSAGE,
   RPC_ENDPOINT_UNAVAILABLE_MESSAGE
-} from '../../../../src/core/zcash/wallet-rpc-errors.ts'
+} from '../../../../src/core/zcash/wallet-rpc-errors'
 
 const SERVICE = 'cash.z.wallet.sdk.rpc.CompactTxStreamer'
 const LIGHTWALLETD = 'https://lightwalletd.example'

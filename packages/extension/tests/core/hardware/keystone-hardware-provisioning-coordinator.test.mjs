@@ -1,14 +1,14 @@
 import { test } from 'node:test'
 import { expect } from '@playwright/test'
 
-import { createMultiAccountsHardwareCredential } from '../../../src/core/wallet/hardware-wallet-data.ts'
-import { unwrapHardwareCredentialEnvelope } from '../../../src/infrastructure/keyring/credential-envelope-authentication.ts'
-import { KeystoneHardwareProvisioningCoordinator } from '../../../src/infrastructure/keyring/keystone-hardware-provisioning-coordinator.ts'
-import { verifyActiveHardwareCredentialInventory } from '../../../src/infrastructure/keyring/active-hardware-credential-inventory.ts'
-import { CredentialPasswordChangeCoordinator } from '../../../src/infrastructure/keyring/migration/credential-password-change-coordinator.ts'
-import { readHardwareCredentialEnvelope } from '../../../src/infrastructure/keyring/migration/hardware-credential-password-change.ts'
-import { decodeV1EncryptedCredentialEnvelope } from '../../../src/infrastructure/keyring/migration/v1-credential-envelope.ts'
-import { InMemoryCredentialRepository } from '../../../src/infrastructure/persistence/repositories/in-memory-credential-repository.ts'
+import { createMultiAccountsHardwareCredential } from '../../../src/core/wallet/hardware-wallet-data'
+import { unwrapHardwareCredentialEnvelope } from '../../../src/infrastructure/keyring/credential-envelope-authentication'
+import { KeystoneHardwareProvisioningCoordinator } from '../../../src/infrastructure/keyring/keystone-hardware-provisioning-coordinator'
+import { verifyActiveHardwareCredentialInventory } from '../../../src/infrastructure/keyring/active-hardware-credential-inventory'
+import { CredentialPasswordChangeCoordinator } from '../../../src/infrastructure/keyring/migration/credential-password-change-coordinator'
+import { readHardwareCredentialEnvelope } from '../../../src/infrastructure/keyring/migration/hardware-credential-password-change'
+import { decodeV1EncryptedCredentialEnvelope } from '../../../src/infrastructure/keyring/migration/v1-credential-envelope'
+import { InMemoryCredentialRepository } from '../../../src/infrastructure/persistence/repositories/in-memory-credential-repository'
 
 const PASSWORD = 'keystone-provisioning-password'
 const CREATED_AT = 1_700_000_000_000

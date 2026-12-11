@@ -5,8 +5,8 @@ import {
   createAssetRegistry,
   createEvmBitcoinChainRegistry,
   getBundledEvmAssetDefinitions
-} from '../../../../src/core/chains/registry/index.ts'
-import { EvmPortfolioCoordinator } from '../../../../src/infrastructure/chains/evm/index.ts'
+} from '../../../../src/core/chains/registry/index'
+import { EvmPortfolioCoordinator } from '../../../../src/infrastructure/chains/evm/index'
 
 const chains = createEvmBitcoinChainRegistry('mainnet')
 const assets = createAssetRegistry(

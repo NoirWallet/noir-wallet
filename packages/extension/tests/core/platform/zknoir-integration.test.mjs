@@ -1,12 +1,12 @@
 import { test as it } from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
-import { shouldAutoConnectDApp } from '../../../src/core/dapp/first-party-policy.ts'
+import { shouldAutoConnectDApp } from '../../../src/core/dapp/first-party-policy'
 
 const describe = it.describe
 
 const handlerSource = readFileSync(
-  new URL('../../../src/background/dapp/dapp-handler.ts', import.meta.url),
+  new URL('../../../src/background/dapp/shared/dapp-handler.ts', import.meta.url),
   'utf-8'
 )
 

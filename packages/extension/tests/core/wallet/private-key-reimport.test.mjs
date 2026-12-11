@@ -1,11 +1,11 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { validateCredentialBindings } from '../../../src/core/keyring/application/credential-bound-storage-v2.ts'
-import { authenticatePrivateKeyCredentialEnvelope } from '../../../src/infrastructure/keyring/credential-envelope-authentication.ts'
-import { PrivateKeyProvisioningCoordinator } from '../../../src/infrastructure/keyring/private-key-provisioning-coordinator.ts'
-import { CredentialRemovalCoordinator } from '../../../src/infrastructure/keyring/migration/credential-removal-coordinator.ts'
-import { InMemoryCredentialRepository } from '../../../src/infrastructure/persistence/repositories/in-memory-credential-repository.ts'
-import { parseStorageV2Snapshot } from '../../../src/infrastructure/persistence/schema/index.ts'
+import { validateCredentialBindings } from '../../../src/core/keyring/application/credential-bound-storage-v2'
+import { authenticatePrivateKeyCredentialEnvelope } from '../../../src/infrastructure/keyring/credential-envelope-authentication'
+import { PrivateKeyProvisioningCoordinator } from '../../../src/infrastructure/keyring/private-key-provisioning-coordinator'
+import { CredentialRemovalCoordinator } from '../../../src/infrastructure/keyring/migration/credential-removal-coordinator'
+import { InMemoryCredentialRepository } from '../../../src/infrastructure/persistence/repositories/in-memory-credential-repository'
+import { parseStorageV2Snapshot } from '../../../src/infrastructure/persistence/schema/index'
 
 const PASSWORD = 'synthetic-private-key-reimport-password'
 const VAULT = {

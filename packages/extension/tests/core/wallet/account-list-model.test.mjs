@@ -10,7 +10,7 @@ globalThis.chrome = {
   storage: { local: storage, session: storage, onChanged: { addListener: () => {} } }
 }
 const { buildAccountSwitcherGroups, buildVisibleAccountList, hasAccountMenuAddAction } =
-  await import('../../../src/popup/services/account-list-model.ts')
+  await import('../../../src/popup/services/account-list-model')
 
 const wallet = {
   id: 'wallet-1',

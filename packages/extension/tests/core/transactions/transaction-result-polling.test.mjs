@@ -7,7 +7,7 @@ import {
   resolveSwapExecutionSourceMode,
   resolveSwapStatusPollingProvider,
   resolveWalletSwapSourceAvailableRaw
-} from '../../../src/services/swap/popup/page-model.ts'
+} from '../../../src/popup/pages/swap/model/page-model'
 
 test('compares Swap input with the active source availability', () => {
   const input = {

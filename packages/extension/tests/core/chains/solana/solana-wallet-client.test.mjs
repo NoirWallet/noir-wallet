@@ -6,16 +6,16 @@ import {
   createAssetRegistry,
   createInitialProductChainRegistry,
   getBundledInitialProductAssetDefinitions
-} from '../../../../src/core/chains/registry/index.ts'
+} from '../../../../src/core/chains/registry/index'
 import {
   parseTransactionId,
   parseTransactionSegmentId
-} from '../../../../src/core/transactions/domain/index.ts'
-import { createSolanaTransferGraph } from '../../../../src/infrastructure/chains/solana/solana-transaction-graph.ts'
+} from '../../../../src/core/transactions/domain/index'
+import { createSolanaTransferGraph } from '../../../../src/infrastructure/chains/solana/solana-transaction-graph'
 import {
   createSolanaWalletClient,
   SolanaWalletClientError
-} from '../../../../src/popup/services/solana-wallet-client.ts'
+} from '../../../../src/popup/services/solana-wallet-client'
 
 const chainId = 'solana:EtWTRABZaYq6iMfeYKouRu166VU2xqa1'
 const sender = 'HAgk14JpMQLgt6rVgv7cBQFJWFto5Dqxi472uT3DKpqk'
@@ -112,7 +112,7 @@ test('sends an exact intent and accepts only a graph-bound Solana review', async
   const messages = []
   const client = createSolanaWalletClient(async message => {
     messages.push(message)
-    return { result: review() }
+    return { ok: true, result: review() }
   })
   await expect(
     client.prepareTransfer({ assetId: `${chainId}/slip44:501`, recipient, amountRaw: '5000' })
@@ -122,13 +122,13 @@ test('sends an exact intent and accepts only a graph-bound Solana review', async
   })
   expect(messages).toEqual([
     {
-      type: 'PREPARE_SOLANA_TRANSFER',
+      type: 'network/transfer', chain: 'solana', action: 'prepare',
       intent: { assetId: `${chainId}/slip44:501`, recipient, amountRaw: '5000' }
     }
   ])
 
   const forged = createSolanaWalletClient(async () => ({
-    result: review({ recipient: sender })
+    ok: true, result: review({ recipient: sender })
   }))
   await expect(
     forged.prepareTransfer({ assetId: `${chainId}/slip44:501`, recipient, amountRaw: '5000' })
@@ -139,7 +139,7 @@ test('rejects malformed client inputs and non-canonical runtime errors', async (
   let calls = 0
   const client = createSolanaWalletClient(async () => {
     calls += 1
-    return { result: review() }
+    return { ok: true, result: review() }
   })
   await expect(
     client.prepareTransfer({ assetId: `${chainId}/slip44:501`, recipient, amountRaw: '0' })
@@ -147,7 +147,7 @@ test('rejects malformed client inputs and non-canonical runtime errors', async (
   expect(calls).toBe(0)
 
   const forgedError = createSolanaWalletClient(async () => ({
-    error: { code: 'network-unavailable', message: 'retry this hidden endpoint' }
+    ok: false, error: JSON.stringify({ code: 'network-unavailable', message: 'retry this hidden endpoint' })
   }))
   await expect(
     forgedError.prepareTransfer({

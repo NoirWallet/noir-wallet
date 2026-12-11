@@ -5,7 +5,7 @@ import {
   applyNearNamedAccountDiscovery,
   discoverNearAccounts,
   nearImportPreviewAddress
-} from '../../../../src/infrastructure/chains/near/near-account-discovery.ts'
+} from '../../../../src/infrastructure/chains/near/near-account-discovery'
 
 const publicKey = 'ed25519:6j4b6zUaty6fD1awqcGCCU9JYGCWYUgdJhQrzfZhqE25'
 const implicitAccountId = '5510e2b44cae6eb807e3e0e45d579dda058c274abcba15e5cb84636f5d1ee412'

@@ -4,8 +4,8 @@ import { expect } from '@playwright/test'
 import {
   createAddressGatedChainRegistry,
   createInitialProductChainRegistry
-} from '../../../src/core/chains/registry/index.ts'
-import { createAccountNetworksClient } from '../../../src/popup/services/account-networks-client.ts'
+} from '../../../src/core/chains/registry/index'
+import { createAccountNetworksClient } from '../../../src/popup/services/account-networks-client'
 
 const walletId = 'wallet:account-networks-client'
 const accountId = 'account:account-networks-client:0'
@@ -31,6 +31,7 @@ function address(value, scheme, privacy = 'transparent', preferredForReceive = t
 
 function result(overrides = {}) {
   return {
+    ok: true,
     result: {
       generationId: 'storage-v2:generation:account-networks-client',
       accounts: [
@@ -88,7 +89,7 @@ test.describe('Account networks Popup client', () => {
 
     const catalog = await client.getCatalog()
 
-    expect(messages).toEqual([{ type: 'GET_ACCOUNT_NETWORKS' }])
+    expect(messages).toEqual([{ type: 'network/list' }])
     expect(catalog).toMatchObject({
       generationId: 'storage-v2:generation:account-networks-client',
       accounts: [
@@ -147,7 +148,7 @@ test.describe('Account networks Popup client', () => {
 
   test('maps only the canonical error and rejects malformed or disabled data', async () => {
     const unavailable = createAccountNetworksClient(
-      async () => ({ error: 'Account networks unavailable' }),
+      async () => ({ ok: false, error: 'Account networks unavailable' }),
       chains
     )
     await expect(unavailable.getCatalog()).rejects.toMatchObject({ code: 'unavailable' })

@@ -1,13 +1,13 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { NETWORKS } from '../../../../src/config/networks.ts'
+import { NETWORKS } from '../../../../src/config/networks'
 import {
   NYM_CATEGORY_GROUPS,
   NYM_ROUTE_GROUPS,
   nymRouteCategory,
   nymRouteSwitches
-} from '../../../../src/core/nym/private-broadcast-protocol.ts'
-import { NYM_KIND_GROUPS, classifyNymRequest } from '../../../../src/core/nym/route-policy.ts'
+} from '../../../../src/core/nym/private-broadcast-protocol'
+import { NYM_KIND_GROUPS, classifyNymRequest } from '../../../../src/core/nym/route-policy'
 
 const SERVICE = 'cash.z.wallet.sdk.rpc.CompactTxStreamer'
 const NODE = 'https://node.example'

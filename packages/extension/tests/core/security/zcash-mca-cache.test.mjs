@@ -1,13 +1,13 @@
 import { test } from 'node:test'
 import { expect } from '@playwright/test'
 
-import { checkZcashMcaAccount } from '../../../src/background/wallet/zcash-mca-account.ts'
-import { createNearRpcClient } from '../../../src/infrastructure/chains/near/near-rpc-client.ts'
+import { checkZcashMcaAccount } from '../../../src/background/network/zcash/zcash-mca-account'
+import { createNearRpcClient } from '../../../src/infrastructure/chains/near/near-rpc-client'
 import {
   clearZcashMcaCache,
   getMcaCacheKey,
   runMcaCheckDeduped
-} from '../../../src/background/wallet/zcash-mca-cache.ts'
+} from '../../../src/background/network/zcash/zcash-mca-cache'
 
 const noMca = Object.freeze({
   mcaId: null,

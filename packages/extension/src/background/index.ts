@@ -2,8 +2,6 @@ import '@/lib/buffer-polyfill'
 import '@/core/nym/install-fetch-router'
 import { createBackground } from './background-assembly'
 
-export { zcashTxMonitor } from '@/background/transactions/zcash-tx-monitor'
-
 const background = createBackground({
   onNotificationClicked: listener => chrome.notifications.onClicked.addListener(listener),
   onInstalled: listener => chrome.runtime.onInstalled.addListener(listener),

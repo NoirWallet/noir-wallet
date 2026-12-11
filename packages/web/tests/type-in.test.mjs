@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
-import { TypeIn } from '../src/home/TypeIn.tsx'
+import { TypeIn } from '../src/home/TypeIn'
 
 const count = (text, part) => text.split(part).length - 1
 

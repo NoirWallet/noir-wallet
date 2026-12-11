@@ -441,7 +441,7 @@ test('removes one account logically and rejects unverified wallet deletion', asy
       await seedEvmHistory(remainingAccountId, '2')
 
       const accountRemoval = await chrome.runtime.sendMessage({
-        type: 'REMOVE_ACCOUNT',
+        type: 'account/remove',
         walletId,
         accountId
       })
@@ -527,7 +527,7 @@ test('removes one account logically and rejects unverified wallet deletion', asy
       }
 
       const walletRemoval = await chrome.runtime.sendMessage({
-        type: 'REMOVE_WALLET',
+        type: 'wallet/remove',
         walletId
       })
       const afterWalletStorage = await chrome.storage.local.get(null)
@@ -825,7 +825,7 @@ test('full reset removes orphaned wallet storage and retained migration data', a
       })
 
       const response = await chrome.runtime.sendMessage({
-        type: 'RESET_WALLET_DATA'
+        type: 'wallet/reset'
       })
       const storage = await chrome.storage.local.get(null)
       const sessionStorage = await chrome.storage.session.get(null)

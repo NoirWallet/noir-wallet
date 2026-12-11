@@ -1,16 +1,17 @@
 import { test } from 'node:test'
 import { expect } from '@playwright/test'
-import { parsePendingApprovalResponse } from '../../../src/popup/services/dapp-approval-request.ts'
+import { parsePendingApprovalResponse } from '../../../src/popup/services/dapp-approval-request'
 import {
   parseEvmGasFundingDetails,
   resolveEvmGasFundingPreview
-} from '../../../src/popup/services/evm-gas-funding.ts'
+} from '../../../src/popup/services/evm-gas-funding'
 
 const requestId = 'approval-1'
 
 function response(overrides = {}) {
   return {
-    request: {
+    ok: true,
+    result: {
       id: requestId,
       origin: 'https://dapp.example',
       action: 'evmMessage',
@@ -116,9 +117,9 @@ test.describe('dApp approval request boundary', () => {
 
   test('preserves an explicit expired-request error', () => {
     expect(
-      parsePendingApprovalResponse({ error: 'Request not found or expired' }, requestId)
+      parsePendingApprovalResponse({ ok: false, error: 'Request not found or expired' }, requestId)
     ).toEqual({ status: 'error', error: 'Request not found or expired' })
-    expect(parsePendingApprovalResponse({ error: '' }, requestId)).toEqual({
+    expect(parsePendingApprovalResponse({ ok: false, error: '' }, requestId)).toEqual({
       status: 'error',
       error: 'Unable to load this approval request.'
     })

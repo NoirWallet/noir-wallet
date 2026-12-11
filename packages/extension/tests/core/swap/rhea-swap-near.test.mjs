@@ -2,20 +2,20 @@ import { test } from 'node:test'
 import { createHash } from 'node:crypto'
 import { expect } from '@playwright/test'
 
-import { RheaSwapNearCoordinator } from '../../../src/services/swap/providers/rhea/background/near.ts'
+import { RheaSwapNearCoordinator } from '../../../src/services/swap/providers/rhea/near'
 import {
   NEAR_MOVE_DEPOSIT_ADDRESS,
   NEAR_MOVE_MEMO
-} from '../../../src/core/chains/near/near-incognito-move.ts'
-import { parseRheaSwapNearTransactionBatchReview } from '../../../src/services/swap/providers/rhea/runtime.ts'
+} from '../../../src/core/chains/near/near-incognito-move'
+import { parseRheaSwapNearTransactionBatchReview } from '../../../src/services/swap/providers/rhea/runtime'
 import {
   nearExpectedNetworkFeeFromConfig,
   nearFunctionCallArgBytes
-} from '../../../src/infrastructure/chains/near/near-network-fee.ts'
-import { getNearBatchNetworkFee } from '../../../src/services/swap/popup/page-model.ts'
-import { NearRpcError } from '../../../src/infrastructure/chains/near/near-rpc-client.ts'
-import { InMemoryTransactionRepository } from '../../../src/infrastructure/persistence/repositories/in-memory-transaction-repository.ts'
-import { assertPersistableTransactionGraph } from '../../../src/infrastructure/persistence/repositories/transaction-repository-support.ts'
+} from '../../../src/infrastructure/chains/near/near-network-fee'
+import { getNearBatchNetworkFee } from '../../../src/popup/pages/swap/model/page-model'
+import { NearRpcError } from '../../../src/infrastructure/chains/near/near-rpc-client'
+import { InMemoryTransactionRepository } from '../../../src/infrastructure/persistence/repositories/in-memory-transaction-repository'
+import { assertPersistableTransactionGraph } from '../../../src/infrastructure/persistence/repositories/transaction-repository-support'
 
 const sender = 'alice.near'
 const sourceHashes = ['1'.repeat(32), `${'1'.repeat(31)}2`]

@@ -1,8 +1,9 @@
 /**
  * Extension-page client for NEAR access-key messages.
  * The background decides policy. This module only builds requests and parses
- * `{ result }` or `{ error: code }` into catalog keys.
+ * `{ ok, result }` or `{ ok: false, error }` into catalog keys.
  */
+import { request } from '@/lib/runtime-request'
 import type { nearAccessKeyMessages } from '@/popup/i18n/near-access-key-messages'
 
 export type NearAccessKeyCopyKey = keyof typeof nearAccessKeyMessages
@@ -89,72 +90,105 @@ export type NearAccessKeyResult<T> =
   | { readonly ok: false; readonly messageKey: NearAccessKeyCopyKey }
 
 export type NearAccessKeyRequest =
-  | (NearAccessKeyScope & { readonly type: 'NEAR_ACCESS_KEYS_LIST' })
+  | (NearAccessKeyScope & { readonly type: 'network/access-key'; action: 'list'; chain: 'near' })
   | (NearAccessKeyScope & {
-      readonly type: 'NEAR_ACCESS_KEY_DRAFT_CREATE'
+      readonly type: 'network/access-key'
+      action: 'draft-create'
+      chain: 'near'
       readonly scheme: NearAccessKeySchemeName
     })
   | (NearAccessKeyScope & {
-      readonly type: 'NEAR_ACCESS_KEY_DRAFT_DISCARD'
+      readonly type: 'network/access-key'
+      action: 'draft-discard'
+      chain: 'near'
       readonly draftId: string
     })
   | (NearAccessKeyScope & {
-      readonly type: 'NEAR_ACCESS_KEY_ADD'
+      readonly type: 'network/access-key'
+      action: 'add'
+      chain: 'near'
       readonly password: string
       readonly source: 'wallet-seed'
       readonly answers: readonly [string, string]
       readonly confirmIndexes: readonly [number, number]
     })
   | (NearAccessKeyScope & {
-      readonly type: 'NEAR_ACCESS_KEY_ADD'
+      readonly type: 'network/access-key'
+      action: 'add'
+      chain: 'near'
       readonly password: string
       readonly source: 'draft'
       readonly draftId: string
       readonly answers: readonly [string, string]
     })
   | (NearAccessKeyScope & {
-      readonly type: 'NEAR_ACCESS_KEY_IMPORT'
+      readonly type: 'network/access-key'
+      action: 'import'
+      chain: 'near'
       readonly privateKey: string
       readonly password: string
     })
   | (NearAccessKeyScope & {
-      readonly type: 'NEAR_ACCESS_KEY_VERIFY_PASSWORD'
+      readonly type: 'network/access-key'
+      action: 'verify-password'
+      chain: 'near'
       readonly password: string
     })
   | (NearAccessKeyScope & {
-      readonly type: 'NEAR_ACCESS_KEY_IMPORT_HARDWARE'
+      readonly type: 'network/access-key'
+      action: 'import-hardware'
+      chain: 'near'
       readonly publicKey: string
       readonly derivationPath: string
       readonly password: string
     })
   | (NearAccessKeyScope & {
-      readonly type: 'NEAR_ACCESS_KEY_ADD_HARDWARE'
+      readonly type: 'network/access-key'
+      action: 'add-hardware'
+      chain: 'near'
       readonly publicKey: string
       readonly derivationPath: string
       readonly password: string
     })
   | (NearAccessKeyScope & {
-      readonly type: 'NEAR_ACCESS_KEY_EXPORT'
+      readonly type: 'network/access-key'
+      action: 'export'
+      chain: 'near'
       readonly publicKey: string
       readonly password: string
     })
   | (NearAccessKeyScope & {
-      readonly type: 'NEAR_ACCESS_KEY_EXPORT_PHRASE'
-      readonly publicKey: string
-      readonly password: string
-    })
-  | (NearAccessKeyScope & { readonly type: 'NEAR_ACCESS_KEY_WALLET_PHRASE' })
-  | (NearAccessKeyScope & {
-      readonly type: 'NEAR_ACCESS_KEY_SET_PRIMARY'
+      readonly type: 'network/access-key'
+      action: 'export-phrase'
+      chain: 'near'
       readonly publicKey: string
       readonly password: string
     })
   | (NearAccessKeyScope & {
-      readonly type: 'NEAR_ACCESS_KEY_REVOKE'
+      readonly type: 'network/access-key'
+      action: 'wallet-phrase'
+      chain: 'near'
+    })
+  | (NearAccessKeyScope & {
+      readonly type: 'network/access-key'
+      action: 'set-primary'
+      chain: 'near'
       readonly publicKey: string
       readonly password: string
     })
-  | (NearAccessKeyScope & { readonly type: 'NEAR_ACCESS_KEY_OP_STATUS'; readonly opId: string })
+  | (NearAccessKeyScope & {
+      readonly type: 'network/access-key'
+      action: 'revoke'
+      chain: 'near'
+      readonly publicKey: string
+      readonly password: string
+    })
+  | (NearAccessKeyScope & {
+      readonly type: 'network/access-key'
+      action: 'op-status'
+      chain: 'near'
+      readonly opId: string
+    })
 
 export type NearAccessKeySender = (message: NearAccessKeyRequest) => Promise<unknown>
 
@@ -186,7 +220,13 @@ export function nearAccessKeyMessageKey(code: string): NearAccessKeyCopyKey {
 }
 
 export function nearAccessKeyListMessage(scope: NearAccessKeyScope): NearAccessKeyRequest {
-  return { type: 'NEAR_ACCESS_KEYS_LIST', walletId: scope.walletId, accountId: scope.accountId }
+  return {
+    type: 'network/access-key',
+    action: 'list',
+    chain: 'near',
+    walletId: scope.walletId,
+    accountId: scope.accountId
+  }
 }
 
 export function nearAccessKeyDraftCreateMessage(input: {
@@ -194,7 +234,9 @@ export function nearAccessKeyDraftCreateMessage(input: {
   readonly scheme: NearAccessKeySchemeName
 }): NearAccessKeyRequest {
   return {
-    type: 'NEAR_ACCESS_KEY_DRAFT_CREATE',
+    type: 'network/access-key',
+    action: 'draft-create',
+    chain: 'near',
     walletId: input.scope.walletId,
     accountId: input.scope.accountId,
     scheme: input.scheme
@@ -206,7 +248,9 @@ export function nearAccessKeyDraftDiscardMessage(input: {
   readonly draftId: string
 }): NearAccessKeyRequest {
   return {
-    type: 'NEAR_ACCESS_KEY_DRAFT_DISCARD',
+    type: 'network/access-key',
+    action: 'draft-discard',
+    chain: 'near',
     walletId: input.scope.walletId,
     accountId: input.scope.accountId,
     draftId: input.draftId
@@ -232,7 +276,9 @@ export function nearAccessKeyAddMessage(
 ): NearAccessKeyRequest {
   if (input.source === 'wallet-seed') {
     return {
-      type: 'NEAR_ACCESS_KEY_ADD',
+      type: 'network/access-key',
+      action: 'add',
+      chain: 'near',
       walletId: input.scope.walletId,
       accountId: input.scope.accountId,
       password: input.password,
@@ -242,7 +288,9 @@ export function nearAccessKeyAddMessage(
     }
   }
   return {
-    type: 'NEAR_ACCESS_KEY_ADD',
+    type: 'network/access-key',
+    action: 'add',
+    chain: 'near',
     walletId: input.scope.walletId,
     accountId: input.scope.accountId,
     password: input.password,
@@ -258,7 +306,9 @@ export function nearAccessKeyImportMessage(input: {
   readonly password: string
 }): NearAccessKeyRequest {
   return {
-    type: 'NEAR_ACCESS_KEY_IMPORT',
+    type: 'network/access-key',
+    action: 'import',
+    chain: 'near',
     walletId: input.scope.walletId,
     accountId: input.scope.accountId,
     privateKey: input.privateKey,
@@ -271,7 +321,9 @@ export function nearAccessKeyVerifyPasswordMessage(input: {
   readonly password: string
 }): NearAccessKeyRequest {
   return {
-    type: 'NEAR_ACCESS_KEY_VERIFY_PASSWORD',
+    type: 'network/access-key',
+    action: 'verify-password',
+    chain: 'near',
     walletId: input.scope.walletId,
     accountId: input.scope.accountId,
     password: input.password
@@ -285,7 +337,9 @@ export function nearAccessKeyImportHardwareMessage(input: {
   readonly password: string
 }): NearAccessKeyRequest {
   return {
-    type: 'NEAR_ACCESS_KEY_IMPORT_HARDWARE',
+    type: 'network/access-key',
+    action: 'import-hardware',
+    chain: 'near',
     walletId: input.scope.walletId,
     accountId: input.scope.accountId,
     publicKey: input.publicKey,
@@ -301,7 +355,9 @@ export function nearAccessKeyAddHardwareMessage(input: {
   readonly password: string
 }): NearAccessKeyRequest {
   return {
-    type: 'NEAR_ACCESS_KEY_ADD_HARDWARE',
+    type: 'network/access-key',
+    action: 'add-hardware',
+    chain: 'near',
     walletId: input.scope.walletId,
     accountId: input.scope.accountId,
     publicKey: input.publicKey,
@@ -312,7 +368,9 @@ export function nearAccessKeyAddHardwareMessage(input: {
 
 export function nearAccessKeyWalletPhraseMessage(scope: NearAccessKeyScope): NearAccessKeyRequest {
   return {
-    type: 'NEAR_ACCESS_KEY_WALLET_PHRASE',
+    type: 'network/access-key',
+    action: 'wallet-phrase',
+    chain: 'near',
     walletId: scope.walletId,
     accountId: scope.accountId
   }
@@ -324,7 +382,9 @@ export function nearAccessKeyExportPhraseMessage(input: {
   readonly password: string
 }): NearAccessKeyRequest {
   return {
-    type: 'NEAR_ACCESS_KEY_EXPORT_PHRASE',
+    type: 'network/access-key',
+    action: 'export-phrase',
+    chain: 'near',
     walletId: input.scope.walletId,
     accountId: input.scope.accountId,
     publicKey: input.publicKey,
@@ -338,7 +398,9 @@ export function nearAccessKeyExportMessage(input: {
   readonly password: string
 }): NearAccessKeyRequest {
   return {
-    type: 'NEAR_ACCESS_KEY_EXPORT',
+    type: 'network/access-key',
+    action: 'export',
+    chain: 'near',
     walletId: input.scope.walletId,
     accountId: input.scope.accountId,
     publicKey: input.publicKey,
@@ -352,7 +414,9 @@ export function nearAccessKeySetPrimaryMessage(input: {
   readonly password: string
 }): NearAccessKeyRequest {
   return {
-    type: 'NEAR_ACCESS_KEY_SET_PRIMARY',
+    type: 'network/access-key',
+    action: 'set-primary',
+    chain: 'near',
     walletId: input.scope.walletId,
     accountId: input.scope.accountId,
     publicKey: input.publicKey,
@@ -366,7 +430,9 @@ export function nearAccessKeyRevokeMessage(input: {
   readonly password: string
 }): NearAccessKeyRequest {
   return {
-    type: 'NEAR_ACCESS_KEY_REVOKE',
+    type: 'network/access-key',
+    action: 'revoke',
+    chain: 'near',
     walletId: input.scope.walletId,
     accountId: input.scope.accountId,
     publicKey: input.publicKey,
@@ -379,7 +445,9 @@ export function nearAccessKeyOpStatusMessage(input: {
   readonly opId: string
 }): NearAccessKeyRequest {
   return {
-    type: 'NEAR_ACCESS_KEY_OP_STATUS',
+    type: 'network/access-key',
+    action: 'op-status',
+    chain: 'near',
     walletId: input.scope.walletId,
     accountId: input.scope.accountId,
     opId: input.opId
@@ -387,7 +455,7 @@ export function nearAccessKeyOpStatusMessage(input: {
 }
 
 async function extensionSender(message: NearAccessKeyRequest): Promise<unknown> {
-  return chrome.runtime.sendMessage(message)
+  return request(message)
 }
 
 async function sendNearAccessKey<T>(
@@ -605,9 +673,10 @@ function readEnvelope(
   value: unknown
 ): { readonly result: unknown } | { readonly error: string } | null {
   if (!isRecord(value)) return null
-  const error = value.error
-  if (typeof error === 'string' && error.length > 0) return { error }
-  if ('result' in value) return { result: value.result }
+  if (value.ok === false && typeof value.error === 'string' && value.error.length > 0) {
+    return { error: value.error }
+  }
+  if (value.ok === true && 'result' in value) return { result: value.result }
   return null
 }
 

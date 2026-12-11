@@ -5,7 +5,7 @@ import {
   resolveEvmAccountAvailability,
   resolvePortfolioTransferAvailability,
   resolveZcashTransferAvailability
-} from '../../../src/popup/services/transfer-availability.ts'
+} from '../../../src/popup/services/transfer-availability'
 
 test('keeps the displayed account balance stable after a native Max estimate', () => {
   const balance = {

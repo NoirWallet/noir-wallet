@@ -1,8 +1,8 @@
 import { test } from 'node:test'
 import { expect } from '@playwright/test'
 
-import { BackgroundBitcoinDAppHandler } from '../../../src/background/dapp/bitcoin-dapp-handler.ts'
-import { BITCOIN_NETWORKS } from '../../../src/config/networks.ts'
+import { BackgroundBitcoinDAppHandler } from '../../../src/background/dapp/bitcoin/bitcoin-dapp-handler'
+import { BITCOIN_NETWORKS } from '../../../src/config/networks'
 import { networks, payments, Psbt, Transaction } from 'bitcoinjs-lib'
 
 const address = 'bc1qcr8te4kr609gcawutmrza0j4xv80jy8z306fyu'

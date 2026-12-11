@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { mergeTransactionsWithWasmHistory } from '../../../../src/core/wallet/transparent-history.ts'
+import { mergeTransactionsWithWasmHistory } from '../../../../src/core/wallet/transparent-history'
 
 function pendingWasmTransaction(timestamp = 0) {
   return {

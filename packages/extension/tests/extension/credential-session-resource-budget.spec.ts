@@ -217,7 +217,7 @@ async function prepareCredential(page: Page): Promise<PreparedCredential> {
 
       const commandId = `keyring-command:resource-budget:${crypto.randomUUID()}`
       const response = await chrome.runtime.sendMessage({
-        type: 'WORKER_RPC',
+        type: 'platform/worker/rpc',
         method: 'multichain.conformance-execute',
         payload: {
           command: {
@@ -273,7 +273,7 @@ async function unlockInventory(page: Page, credentials: readonly SessionCredenti
     async ({ password, inventory }) => {
       const startedAt = performance.now()
       const response = await chrome.runtime.sendMessage({
-        type: 'WORKER_RPC',
+        type: 'platform/worker/rpc',
         method: 'session.conformance-unlock',
         payload: {
           input: {
@@ -381,7 +381,7 @@ async function unlockMultichainOnly(page: Page, vault: Readonly<Record<string, u
       for (let index = 0; index < walletCount; index += 1) {
         const commandId = `keyring-command:resource-budget-multichain:${index}:${crypto.randomUUID()}`
         const response = await chrome.runtime.sendMessage({
-          type: 'WORKER_RPC',
+          type: 'platform/worker/rpc',
           method: 'multichain.conformance-execute',
           payload: {
             command: {
@@ -416,7 +416,7 @@ async function runMultichainStateControl(page: Page) {
     for (let index = 0; index < walletCount; index += 1) {
       const commandId = `keyring-command:resource-budget-state:${index}:${crypto.randomUUID()}`
       const response = await chrome.runtime.sendMessage({
-        type: 'WORKER_RPC',
+        type: 'platform/worker/rpc',
         method: 'multichain.conformance-execute',
         payload: {
           command: {
@@ -447,7 +447,7 @@ async function lockMultichainOnly(page: Page, globalUnlockEpoch: string): Promis
   const response = await page.evaluate(async epoch => {
     const commandId = `keyring-command:resource-budget-multichain-lock:${crypto.randomUUID()}`
     return chrome.runtime.sendMessage({
-      type: 'WORKER_RPC',
+      type: 'platform/worker/rpc',
       method: 'multichain.conformance-execute',
       payload: {
         command: {
@@ -470,7 +470,7 @@ async function attestAndLock(page: Page, descriptor: unknown): Promise<void> {
     page.evaluate(
       value =>
         chrome.runtime.sendMessage({
-          type: 'WORKER_RPC',
+          type: 'platform/worker/rpc',
           method: 'session.conformance-attest',
           payload: { descriptor: value }
         }),
@@ -480,7 +480,7 @@ async function attestAndLock(page: Page, descriptor: unknown): Promise<void> {
   await expect(
     page.evaluate(() =>
       chrome.runtime.sendMessage({
-        type: 'WORKER_RPC',
+        type: 'platform/worker/rpc',
         method: 'session.conformance-lock',
         payload: {}
       })
@@ -598,7 +598,7 @@ test('keeps the 100-Wallet global unlock within the release resource budget', as
     popup.evaluate(
       descriptor =>
         chrome.runtime.sendMessage({
-          type: 'WORKER_RPC',
+          type: 'platform/worker/rpc',
           method: 'session.conformance-attest',
           payload: { descriptor }
         }),

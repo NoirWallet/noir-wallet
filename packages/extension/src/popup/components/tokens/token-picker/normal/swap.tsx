@@ -22,12 +22,12 @@ import {
   getSwapCatalogDisplaySeeds,
   mergeTokenCatalogs,
   readCachedTokenCatalogByChain
-} from '@/services/swap/popup/catalog-loading'
+} from '@/popup/pages/swap/model/catalog-loading'
 import {
   buildWalletSwapSourceBalances,
   swapTokenBalanceKey
-} from '@/services/swap/popup/page-model'
-import type { TokenSearchFields } from '@/services/swap/popup/token-selection'
+} from '@/popup/pages/swap/model/page-model'
+import type { TokenSearchFields } from '@/popup/pages/swap/model/token-selection'
 import { filterManuallyHiddenSwapTokens } from './token-visibility'
 import {
   findVerifiedRheaSwapToken,
@@ -227,7 +227,7 @@ function useNormalSwapCatalog(
       if (
         typeof message === 'object' &&
         message !== null &&
-        (message as { type?: unknown }).type === 'ACCOUNT_CONTEXT_CHANGED'
+        (message as { type?: unknown }).type === 'account/context-changed'
       )
         invalidate()
     }

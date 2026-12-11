@@ -6,28 +6,28 @@ import {
   withActiveEvmChainId,
   withChainExplorer,
   withSavedChainRpcEndpoint
-} from '../../../../src/core/chains/chain-endpoint-settings.ts'
+} from '../../../../src/core/chains/chain-endpoint-settings'
 import {
   assertChainEndpointSettingsUnchanged,
   assertCustomEvmNetworksHaveNoPendingTransactions,
   removeCustomEvmNetworkSettings,
   saveCustomEvmNetworkSettings
-} from '../../../../src/core/chains/custom-evm-network-settings.ts'
+} from '../../../../src/core/chains/custom-evm-network-settings'
 import {
   resolveActiveEvmNetworkConfig,
   resolveEvmNetworkCatalog,
   resolvePersistedEvmNetworkChainIds,
   resolveReleasedChainEndpointSettings
-} from '../../../../src/core/chains/evm-runtime-config.ts'
+} from '../../../../src/core/chains/evm-runtime-config'
 import {
   isTrustedRuntimeMessageSender,
   parseTrustedExtensionRuntimeMessage
-} from '../../../../src/lib/runtime-message-security.ts'
+} from '../../../../src/lib/runtime-message-security'
 import {
   createAssetRegistry,
   createInitialProductChainRegistry
-} from '../../../../src/core/chains/registry/index.ts'
-import { getEvmAssetDefinitions } from '../../../../src/core/chains/registry/product-chain-definitions.ts'
+} from '../../../../src/core/chains/registry/index'
+import { getEvmAssetDefinitions } from '../../../../src/core/chains/registry/product-chain-definitions'
 
 const network = parseCustomEvmNetwork({
   chainId: 'eip155:31337',
@@ -190,9 +190,9 @@ describe('custom EVM network settings', () => {
     const pageSender = { id: extensionId, url: `chrome-extension://${extensionId}/index.html` }
     const dappSender = { id: extensionId, url: 'https://dapp.example', tab: { id: 1 } }
     for (const command of [
-      { type: 'SAVE_CUSTOM_EVM_NETWORK', network },
-      { type: 'REMOVE_CUSTOM_EVM_NETWORK', network },
-      { type: 'SELECT_ACTIVE_EVM_CHAIN', chainId: network.chainId }
+      { type: 'network/settings', action: 'save-custom', network },
+      { type: 'network/settings', action: 'remove-custom', network },
+      { type: 'network/settings', action: 'select-chain', chainId: network.chainId }
     ]) {
       assert.ok(parseTrustedExtensionRuntimeMessage(command))
       assert.equal(isTrustedRuntimeMessageSender(command.type, pageSender, extensionId), true)

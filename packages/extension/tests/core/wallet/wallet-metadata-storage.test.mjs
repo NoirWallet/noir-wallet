@@ -16,7 +16,7 @@ import {
   setAccountNetworkSelection,
   withUndeletedWalletAccountMetadata,
   writeWalletMetadata
-} from '../../../src/lib/wallet-metadata-storage.ts'
+} from '../../../src/lib/wallet-metadata-storage'
 import { V1_MIGRATION_FIXTURES } from '../../fixtures/v1-migration-fixtures.mjs'
 
 const wallet = {

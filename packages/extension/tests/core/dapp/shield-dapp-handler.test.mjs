@@ -3,8 +3,8 @@ import { test } from 'node:test'
 import {
   handleShieldDAppRequest,
   resolveShieldDappScope
-} from '../../../src/services/shield/background/dapp-handler.ts'
-import { ShieldProviderError } from '../../../src/core/dapp/shield-provider.ts'
+} from '../../../src/services/shield/dapp-handler'
+import { ShieldProviderError } from '../../../src/core/dapp/shield-provider'
 
 const scope = {
   network: 'mainnet',

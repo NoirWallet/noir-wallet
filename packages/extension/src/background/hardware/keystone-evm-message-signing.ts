@@ -17,7 +17,7 @@ import {
   createKeystoneEthereumSignRequest,
   parseKeystoneEthereumSignatureCborBase64
 } from '@/lib/keystone/ethereum-ur'
-import type { LedgerSigningBinding } from './ledger-signing-coordinator'
+import type { LedgerSigningBinding } from '@/background/hardware/ledger-signing-coordinator'
 
 type KeystoneEvmRequest<Kind extends 'personal-sign' | 'transaction'> = Omit<
   Extract<LedgerEvmSigningRequest, { kind: Kind }>,
@@ -69,7 +69,7 @@ function cancelSignature(requestId: string, reason: string, notifyTab = false): 
   item?.reject(new Error(reason))
   if (notifyTab && item?.tabId !== undefined) {
     void chrome.runtime
-      .sendMessage({ type: 'KEYSTONE_EVM_SIGNING_CANCELLED', requestId })
+      .sendMessage({ type: 'hardware/keystone/cancelled', chain: 'evm', requestId })
       .catch(() => {})
   }
 }

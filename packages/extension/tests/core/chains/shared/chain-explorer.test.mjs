@@ -3,16 +3,16 @@ import { expect } from '@playwright/test'
 import {
   DEFAULT_CHAIN_ENDPOINT_SETTINGS,
   setActiveChainEndpointSettings
-} from '../../../../src/core/chains/chain-endpoint-settings.ts'
-import { setActiveBlockExplorerPreferences } from '../../../../src/lib/block-explorer-preferences.ts'
-import { getBitcoinChainId, getZcashChainId } from '../../../../src/core/chains/registry/index.ts'
-import { getSwapTransactionReference } from '../../../../src/services/swap/popup/status-model.ts'
+} from '../../../../src/core/chains/chain-endpoint-settings'
+import { setActiveBlockExplorerPreferences } from '../../../../src/lib/block-explorer-preferences'
+import { getBitcoinChainId, getZcashChainId } from '../../../../src/core/chains/registry/index'
+import { getSwapTransactionReference } from '../../../../src/popup/pages/swap/model/status-model'
 import {
   formatChainAddressExplorerUrl,
   formatChainAssetExplorerUrl,
   formatChainTransactionExplorerUrl,
   resolveChainExplorerTarget
-} from '../../../../src/popup/services/chain-explorer.ts'
+} from '../../../../src/popup/services/chain-explorer'
 
 test.describe('chain explorer resolution', () => {
   test.afterEach(() => {

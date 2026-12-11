@@ -1,27 +1,27 @@
 import { test } from 'node:test'
 import { expect } from '@playwright/test'
 
-import { parseAccountId } from '../../../src/core/accounts/domain/index.ts'
+import { parseAccountId } from '../../../src/core/accounts/domain/index'
 import {
   buildActivityReadModel,
   mapTransactionGraphToActivityItem,
   parseActivityReadModel
-} from '../../../src/core/activity/index.ts'
+} from '../../../src/core/activity/index'
 import {
   collectActivityReceiptNotifications,
   formatActivityNotification,
   resolveActivityNotification
-} from '../../../src/core/activity/activity-notification.ts'
-import { parseChainId } from '../../../src/core/chains/registry/index.ts'
-import { parseKeyDomainId } from '../../../src/core/keyring/domain/index.ts'
+} from '../../../src/core/activity/activity-notification'
+import { parseChainId } from '../../../src/core/chains/registry/index'
+import { parseKeyDomainId } from '../../../src/core/keyring/domain/index'
 import {
   parseTransactionId,
   parseTransactionSegmentId
-} from '../../../src/core/transactions/domain/index.ts'
+} from '../../../src/core/transactions/domain/index'
 import {
   filterActivityItems,
   groupActivityItemsByDate
-} from '../../../src/popup/services/activity-list-model.ts'
+} from '../../../src/popup/services/activity-list-model'
 
 const scope = {
   keyDomainId: parseKeyDomainId('key-domain:activity'),

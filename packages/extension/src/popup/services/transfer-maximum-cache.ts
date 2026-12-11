@@ -1,5 +1,5 @@
 import { DedupPromise } from '@/lib/async-utils'
-import type { QuoteDepositMaximum } from '../../services/swap/popup/quote-deposit-transfer-client'
+import type { QuoteDepositMaximum } from '../../popup/pages/swap/model/quote-deposit-transfer-client'
 
 const MAXIMUM_ESTIMATE_TTL_MS = 30_000
 

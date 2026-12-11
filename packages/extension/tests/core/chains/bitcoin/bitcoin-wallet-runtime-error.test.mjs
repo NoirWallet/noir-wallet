@@ -1,11 +1,11 @@
 import { test } from 'node:test'
 import { expect } from '@playwright/test'
 
-import { mapBitcoinWalletRuntimeError } from '../../../../src/background/transactions/transfer/bitcoin-wallet-runtime-error.ts'
+import { mapBitcoinWalletRuntimeError } from '../../../../src/background/network/bitcoin/bitcoin-wallet-runtime-error'
 import {
   BitcoinRpcError,
   BitcoinTransactionBuildError
-} from '../../../../src/infrastructure/chains/bitcoin/index.ts'
+} from '../../../../src/infrastructure/chains/bitcoin/index'
 
 test('maps Bitcoin failures to stable errors without leaking details', () => {
   expect(

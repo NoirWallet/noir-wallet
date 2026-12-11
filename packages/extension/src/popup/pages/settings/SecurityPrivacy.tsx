@@ -1,3 +1,5 @@
+import { request } from '@/lib/runtime-request'
+import { runtimeReplyRecord } from '@/background/runtime/response'
 import { Icon } from '@iconify/react'
 import { getResponseErrorMessage } from '@/lib/errors'
 import { useCallback, useEffect, useRef, useState } from 'react'
@@ -45,7 +47,9 @@ export function SecurityPrivacy() {
     setZeroIndexerLoading(true)
     setZeroIndexerLoadError(false)
     try {
-      const response = await chrome.runtime.sendMessage({ type: 'GET_ZERO_INDEXER_ENABLED' })
+      const response = runtimeReplyRecord(
+        await request({ type: 'network/privacy', action: 'enabled' })
+      )
       if (requestRevision !== enabledLoadRevision.current) return
       if (!response?.success || typeof response.enabled !== 'boolean') {
         throw new Error('Could not load private broadcast preference')
@@ -79,7 +83,8 @@ export function SecurityPrivacy() {
       const revision = ++nodeRevision
       try {
         const { status } = await sendZeroIndexerNodeMessage({
-          type: 'GET_ZERO_INDEXER_NODE_STATUS'
+          type: 'network/privacy',
+          action: 'node-status'
         })
         if (active && revision === nodeRevision)
           setBroadcastNode(selectedZeroIndexerNodeLabel(status))
@@ -118,17 +123,20 @@ export function SecurityPrivacy() {
     const revision = enabledRevision.current
     setZeroIndexerSaving(true)
     try {
-      const response = await chrome.runtime.sendMessage({
-        type: 'SET_ZERO_INDEXER_ENABLED',
-        enabled: !zeroIndexerEnabled
-      })
+      const response = runtimeReplyRecord(
+        await request({
+          type: 'network/privacy',
+          action: 'set-enabled',
+          enabled: !zeroIndexerEnabled
+        })
+      )
       if (!response?.success || typeof response.enabled !== 'boolean') {
         throw new Error(
           getResponseErrorMessage(response) || 'Could not update private broadcast preference'
         )
       }
       if (enabledRevision.current === revision) setZeroIndexerEnabled(response.enabled)
-      if (response.warning) toast.error(response.warning)
+      if (typeof response.warning === 'string') toast.error(response.warning)
     } catch (error) {
       toast.error(
         error instanceof Error ? error.message : 'Could not update private broadcast preference'

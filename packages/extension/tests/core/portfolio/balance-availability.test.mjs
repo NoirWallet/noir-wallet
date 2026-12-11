@@ -3,11 +3,11 @@ import { test } from 'node:test'
 import {
   mapWasmAccountBalanceToZcashBalance,
   zeroZcashBalance
-} from '../../../src/core/wallet/balance-summary.ts'
+} from '../../../src/core/wallet/balance-summary'
 import {
   migrateAccountDataState,
   migrateStoredBalance
-} from '../../../src/core/wallet/account-balance-migration.ts'
+} from '../../../src/core/wallet/account-balance-migration'
 
 const ZAT = 100_000_000n
 

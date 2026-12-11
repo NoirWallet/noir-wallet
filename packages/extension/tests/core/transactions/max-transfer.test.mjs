@@ -5,12 +5,12 @@ import { readFileSync } from 'node:fs'
 import {
   resolveZcashSwapMaximumAdjustment,
   resolveZcashSwapRequoteMaximum
-} from '../../../src/services/swap/popup/maximum.ts'
-import { MaxTransferEstimateCache } from '../../../src/popup/services/max-transfer-estimate-cache.ts'
-import { getFundingAmountError } from '../../../src/core/wallet/funding-balance.ts'
-import { resolveZcashFundingAvailability } from '../../../src/popup/services/transfer-availability.ts'
-import { selectSwapFeeEstimate } from '../../../src/lib/swap-fee.ts'
-import { WalletOperationQueue } from '../../../src/core/worker/wallet-operation-queue.ts'
+} from '../../../src/popup/pages/swap/model/maximum'
+import { MaxTransferEstimateCache } from '../../../src/popup/services/max-transfer-estimate-cache'
+import { getFundingAmountError } from '../../../src/core/wallet/funding-balance'
+import { resolveZcashFundingAvailability } from '../../../src/popup/services/transfer-availability'
+import { selectSwapFeeEstimate } from '../../../src/lib/swap-fee'
+import { WalletOperationQueue } from '../../../src/core/worker/wallet-operation-queue'
 
 const describe = it.describe
 const readSource = relativePath =>
@@ -373,7 +373,7 @@ describe('dynamic maximum transfer regressions', () => {
     const account = readSource('src/popup/pages/swap/hooks/use-account.ts')
     const destinationTargets = readSource('src/popup/pages/swap/hooks/use-swap-destination-targets.ts')
     const prepareReview = readSource('src/popup/pages/swap/utils/quote/prepare-swap-review.ts')
-    const zcashAccountOperations = readSource('src/background/wallet/zcash-account-operations.ts')
+    const zcashAccountOperations = readSource('src/background/network/zcash/zcash-account-operations.ts')
     const popupContextSync = readSource('src/popup/hooks/usePersistedExtensionContextSync.ts')
     const resultPage = readSource('src/popup/pages/transactions/TransactionOutcome.tsx')
 
@@ -401,7 +401,7 @@ describe('dynamic maximum transfer regressions', () => {
 
   it('exposes the parameterized estimate to authorized dApps and the SDK', () => {
     const runtimeMessageSecurity = readSource('src/lib/runtime-message-security.ts')
-    const handler = readSource('src/background/dapp/dapp-handler.ts')
+    const handler = readSource('src/background/dapp/shared/dapp-handler.ts')
     const sdkApi = readSource('../sdk/src/chains/zcash/api.ts')
     const sdkTypes = readSource('../sdk/src/chains/zcash/types.ts')
     const sdkExample = readSource('../sdk/example/src/App.tsx')
@@ -417,8 +417,8 @@ describe('dynamic maximum transfer regressions', () => {
 
   it('routes optional dApp funding sources through the existing RPCs', () => {
     const contentScript = readSource('src/content-script/index.ts')
-    const handler = readSource('src/background/dapp/dapp-handler.ts')
-    const approvalWindow = readSource('src/background/approvals/approval-window.ts')
+    const handler = readSource('src/background/dapp/shared/dapp-handler.ts')
+    const approvalWindow = readSource('src/background/dapp/approvals/approval-window.ts')
     const worker = readSource('src/core/worker/zcash.worker.ts')
     const approval = readSource('src/popup/pages/dapp/Approval.tsx')
     const sdkApi = readSource('../sdk/src/chains/zcash/api.ts')
@@ -447,8 +447,8 @@ describe('dynamic maximum transfer regressions', () => {
   })
 
   it('repairs incomplete spendability metadata once instead of returning a false Max', () => {
-    const backgroundZcashWalletRuntime = readSource('src/background/wallet/zcash-wallet-runtime.ts')
-    const handler = readSource('src/background/dapp/dapp-handler.ts')
+    const backgroundZcashWalletRuntime = readSource('src/background/network/zcash/zcash-wallet-runtime.ts')
+    const handler = readSource('src/background/dapp/shared/dapp-handler.ts')
 
     assert.match(backgroundZcashWalletRuntime, /WALLET_SPENDABILITY_INCONSISTENT/)
     assert.match(backgroundZcashWalletRuntime, /spendabilityRecoveryAttemptedWalletIds/)

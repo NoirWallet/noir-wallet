@@ -1,8 +1,9 @@
-import type { TxFailureReason } from './wallet.ts'
+import type { TxFailureReason } from './wallet'
 import type { ZcashPreBroadcastError } from '../core/zcash/transfer-result'
 
 export interface ZcashTxCompletedMessage {
-  type: 'ZCASH_TX_COMPLETED'
+  type: 'activity/completed'
+  chain: 'zcash'
   accountKey: string
   transactionId: string
   txHash?: string
@@ -12,7 +13,7 @@ export interface ZcashTxCompletedMessage {
 }
 
 export interface TransactionStatusUpdatedMessage {
-  type: 'TRANSACTION_STATUS_UPDATED'
+  type: 'activity/status'
   accountKey: string
   transactionId: string
   status: 'pending' | 'success' | 'failed'
@@ -34,7 +35,7 @@ export function isTransactionStatusUpdatedMessage(
   const validStatusReasonPair = message.status === 'failed' || message.failureReason == null
 
   return (
-    message.type === 'TRANSACTION_STATUS_UPDATED' &&
+    message.type === 'activity/status' &&
     typeof message.accountKey === 'string' &&
     typeof message.transactionId === 'string' &&
     validStatus &&

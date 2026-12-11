@@ -6,7 +6,7 @@ import {
   cancelNativeZecNearIntentsSwap,
   prepareNativeZecNearIntentsSwap,
   type NativeZecNearIntentsSwapReview
-} from '@/services/swap/popup/native-zec-swap-client'
+} from '@/popup/pages/swap/client/native-zec-swap-client'
 import {
   getSwapQuoteFailureMessage,
   isSwapQuoteTimeout,

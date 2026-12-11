@@ -2,18 +2,18 @@ import assert from 'node:assert/strict'
 import { base58 } from '@scure/base'
 import { describe, it } from 'node:test'
 
-import { applyAddedNearAccount } from '../../../../src/background/near/near-added-account-discovery.ts'
+import { applyAddedNearAccount } from '../../../../src/background/network/near/near-added-account-discovery'
 import {
   createNearIdentityPin,
   createNearIdentityPinStore
-} from '../../../../src/background/near/near-identity-pin.ts'
+} from '../../../../src/background/network/near/near-identity-pin'
 import {
   mlDsa65PublicKeyHash,
   NEAR_ML_DSA_65_PUBLIC_KEY_BYTES,
   nearPublicKeyFromImplicitAccountId
-} from '../../../../src/core/chains/near/index.ts'
-import { nearImplicitAccountIdFromPublicKey } from '../../../../src/core/chains/near/identifiers.ts'
-import { selectNextZcashAccountIndex } from '../../../../src/core/wallet/account-index.ts'
+} from '../../../../src/core/chains/near/index'
+import { nearImplicitAccountIdFromPublicKey } from '../../../../src/core/chains/near/identifiers'
+import { selectNextZcashAccountIndex } from '../../../../src/core/wallet/account-index'
 import {
   NEAR_NAME_AVAILABILITY_DEBOUNCE_MS,
   NEAR_NAMED_ACCOUNT_PATH,
@@ -36,12 +36,12 @@ import {
   type NearMnemonicCreateEffect,
   type NearMnemonicCreateInput,
   type NearMnemonicSavedKey
-} from '../../../../src/core/chains/near/mnemonic-create.ts'
-import { NearAccountCreationVaultError } from '../../../../src/background/near/near-account-creation-key.ts'
+} from '../../../../src/core/chains/near/mnemonic-create'
+import { NearAccountCreationVaultError } from '../../../../src/background/network/near/near-account-creation-key'
 import {
   createNearAccountCreationController,
   type NearAccountCreationIntent
-} from '../../../../src/background/near/near-named-account.ts'
+} from '../../../../src/background/network/near/near-named-account'
 import {
   namedAccountCreationView,
   namedAccountRecoveryPath,
@@ -49,11 +49,11 @@ import {
   nearNamedAccountCheckMessage,
   nearNamedAccountCreateMessage,
   nearNamedAccountStatusMessage
-} from '../../../../src/popup/pages/near/near-named-account-client.ts'
+} from '../../../../src/popup/pages/near/near-named-account-client'
 import {
   INITIAL_NEAR_NAMED_ACCOUNT_FORM,
   reduceNearNamedAccountForm
-} from '../../../../src/popup/pages/near/near-named-account-state.ts'
+} from '../../../../src/popup/pages/near/near-named-account-state'
 
 const PUBLIC_KEY = 'ed25519:6j4b6zUaty6fD1awqcGCCU9JYGCWYUgdJhQrzfZhqE25'
 const IMPLICIT = nearImplicitAccountIdFromPublicKey(PUBLIC_KEY)
@@ -255,7 +255,7 @@ describe('NEAR mnemonic account creation', () => {
     const status = nearNamedAccountStatusMessage({ walletId: 'wallet', accountId: 'account' })
     const abandon = nearNamedAccountAbandonMessage({ walletId: 'wallet', accountId: 'account' })
     assert.deepEqual(Object.keys(check).sort(), ['accountId', 'nearAccountId', 'type', 'walletId'])
-    assert.equal(check.type, 'NEAR_NAMED_ACCOUNT_CHECK')
+    assert.equal(check.type, 'network/named-account')
     assert.deepEqual(Object.keys(status).sort(), ['accountId', 'type', 'walletId'])
     assert.deepEqual(Object.keys(abandon).sort(), ['accountId', 'type', 'walletId'])
     for (const message of [create, check, status, abandon]) {

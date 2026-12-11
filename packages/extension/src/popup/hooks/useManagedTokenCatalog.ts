@@ -15,7 +15,7 @@ import {
   type ManagedTokenRow
 } from '@/popup/services/managed-token-list'
 import { resolveManagedNearIntentsCatalog } from '@/services/clients/near-intents/asset-manager-client'
-import { swapTokenCatalogClient } from '@/services/swap/popup/token-catalog-client'
+import { swapTokenCatalogClient } from '@/popup/pages/swap/client/token-catalog-client'
 import { userEvmAssetsClient } from '@/popup/services/user-evm-assets-client'
 
 interface ManagedCatalogScope {

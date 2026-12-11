@@ -16,7 +16,7 @@ import {
 import { ChainIcon } from '../common/ChainIcon'
 import { Icon } from '@iconify/react'
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
-import { swapTokenCatalogClient } from '@/services/swap/popup/token-catalog-client'
+import { swapTokenCatalogClient } from '@/popup/pages/swap/client/token-catalog-client'
 import {
   lookupTokenContractIcon,
   resolveAssetIdContractIconIdentity,

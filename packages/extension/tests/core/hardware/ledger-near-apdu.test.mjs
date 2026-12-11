@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { it } from 'node:test'
-import { ledgerNearPublicKeyParameters } from '../../../src/lib/ledger/near-model.ts'
+import { ledgerNearPublicKeyParameters } from '../../../src/lib/ledger/near-model'
 
 it('uses the NEAR public-key display flag and five hardened big-endian indexes', () => {
   // Official near-ledger-rs get_public_key_with_display_flag protocol vector.

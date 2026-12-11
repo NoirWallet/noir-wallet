@@ -6,7 +6,7 @@ import {
   parseTrustedExtensionRuntimeMessage
 } from '@/lib/runtime-message-security'
 import { useAccountDataStore, type SyncState } from '@/store/account-data-store'
-import type { SyncStateSnapshot } from '@/background/wallet/sync-scheduler'
+import type { SyncStateSnapshot } from '@/background/network/zcash/sync-scheduler'
 import { useSettingsStore } from '@/store/settings-store'
 import { VisibleRecovery } from '@/store/visible-recovery'
 import { useWalletStore } from '@/store/wallet-store'
@@ -232,7 +232,7 @@ function requestZcashBalance(
     if (balanceReads.get(scope) === request) balanceReads.delete(scope)
   }
   const request = chrome.runtime
-    .sendMessage({ type: 'GET_SYNC_STATE', walletId, accountId })
+    .sendMessage({ type: 'network/sync', action: 'state', walletId, accountId })
     .then((snapshot: Partial<SyncStateSnapshot>) => {
       if (!isCurrent()) return
       if ((syncPushRevisions.get(scope) ?? 0) === syncRevision) {
@@ -317,7 +317,12 @@ export function watchZcashBalance(network: Network, walletId: string, accountId:
     sender: chrome.runtime.MessageSender
   ) => {
     if (getOwnExtensionSenderContext(sender, chrome.runtime.id) !== 'service-worker') return
-    if (message.type !== 'SYNC_PROGRESS' || message.walletId !== walletId) return
+    if (
+      message.type !== 'network/sync' ||
+      (message as { action?: string }).action !== 'progress' ||
+      message.walletId !== walletId
+    )
+      return
     if (message.network !== network) return
     const scope = `${network}:${walletId}:${accountId}`
     if (message.accountId !== undefined && message.accountId !== accountId) return
@@ -443,7 +448,7 @@ function onPortfolioUpdated(message: unknown, sender: chrome.runtime.MessageSend
   if (
     typeof message !== 'object' ||
     !message ||
-    (message as { type?: unknown }).type !== 'PORTFOLIO_UPDATED'
+    (message as { type?: unknown }).type !== 'account/assets/updated'
   )
     return
   let update: ReturnType<typeof parseTrustedExtensionRuntimeMessage>

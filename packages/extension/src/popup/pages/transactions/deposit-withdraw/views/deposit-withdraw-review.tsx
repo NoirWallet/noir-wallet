@@ -8,9 +8,9 @@ import { TransactionReviewParty } from '@/popup/components/transaction/Transacti
 import { TransactionReviewView } from '@/popup/components/transaction/TransactionReviewView'
 import { formatBaseUnitAmount, formatBaseUnitDecimalAmount } from '@/lib/number-format'
 import { formatMoveReviewFiatValue } from '../utils/deposit-withdraw-view-model'
-import { formatShieldQuoteTime, shieldQuoteFeeRaw } from '@/services/shield/popup/transfer'
+import { formatShieldQuoteTime, shieldQuoteFeeRaw } from '@/popup/pages/shield/model/transfer'
 import { formatSymbol } from '@/lib/format'
-import { previewReviewedConfidentialDepositFeeTiers } from '@/services/shield/popup/confidential-funding-client'
+import { previewReviewedConfidentialDepositFeeTiers } from '@/popup/pages/shield/client/confidential-funding-client'
 import { resolveChainIconAlias } from '@/lib/chain-icon'
 
 export function DepositWithdrawReview({ model }: { readonly model: DepositWithdrawModel }) {

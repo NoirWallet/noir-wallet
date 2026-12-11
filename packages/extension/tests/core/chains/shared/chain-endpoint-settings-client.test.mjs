@@ -3,8 +3,8 @@ import { test } from 'node:test'
 import {
   DEFAULT_CHAIN_ENDPOINT_SETTINGS,
   withActiveEvmChainId
-} from '../../../../src/core/chains/chain-endpoint-settings.ts'
-import { createChainEndpointSettingsClient } from '../../../../src/popup/services/chain-endpoint-settings-client.ts'
+} from '../../../../src/core/chains/chain-endpoint-settings'
+import { createChainEndpointSettingsClient } from '../../../../src/popup/services/chain-endpoint-settings-client'
 
 test('full endpoint updates send the expected settings snapshot for conflict detection', async () => {
   const expectedSettings = DEFAULT_CHAIN_ENDPOINT_SETTINGS
@@ -12,12 +12,12 @@ test('full endpoint updates send the expected settings snapshot for conflict det
   let sent
   const client = createChainEndpointSettingsClient(async message => {
     sent = message
-    return { result: settings }
+    return { ok: true, result: settings }
   })
 
   assert.deepEqual(await client.apply(settings, expectedSettings), settings)
   assert.deepEqual(sent, {
-    type: 'APPLY_CHAIN_ENDPOINT_SETTINGS',
+    type: 'network/settings', action: 'apply',
     settings,
     expectedSettings
   })
@@ -25,6 +25,7 @@ test('full endpoint updates send the expected settings snapshot for conflict det
 
 test('full endpoint update exposes a stale settings rejection', async () => {
   const client = createChainEndpointSettingsClient(async () => ({
+    ok: false,
     error: 'Network settings changed. Reopen and try again.'
   }))
   await assert.rejects(

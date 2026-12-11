@@ -1,16 +1,16 @@
 import { test } from 'node:test'
 import { expect } from '@playwright/test'
-import { mapWasmAccountBalanceToZcashBalance } from '../../../src/core/wallet/balance-summary.ts'
+import { mapWasmAccountBalanceToZcashBalance } from '../../../src/core/wallet/balance-summary'
 import {
   associateIncomingIntentsTransactions,
   mergeTransactionsWithTransparentReceives
-} from '../../../src/core/wallet/transparent-history.ts'
-import { resolveZcashResultView } from '../../../src/lib/transaction-result-model.ts'
-import { isValidAddTransactionResponse } from '../../../src/lib/transaction-record-response.ts'
-import { isSyncOccupyingWallet } from '../../../src/background/wallet/sync-status-policy.ts'
-import { getZcashDestinationCatchUpThreshold } from '../../../src/lib/intents-progress.ts'
-import { deliverTerminalNotificationAndRemoveTask } from '../../../src/background/transactions/tx-monitor-finalization.ts'
-import { shouldRestoreZcashOriginMonitor } from '../../../src/background/transactions/tx-monitor-policy.ts'
+} from '../../../src/core/wallet/transparent-history'
+import { resolveZcashResultView } from '../../../src/lib/transaction-result-model'
+import { isValidAddTransactionResponse } from '../../../src/lib/transaction-record-response'
+import { isSyncOccupyingWallet } from '../../../src/background/network/zcash/sync-status-policy'
+import { getZcashDestinationCatchUpThreshold } from '../../../src/lib/intents-progress'
+import { deliverTerminalNotificationAndRemoveTask } from '../../../src/background/network/zcash/tx-monitor-finalization'
+import { shouldRestoreZcashOriginMonitor } from '../../../src/background/network/zcash/tx-monitor-policy'
 
 function transaction(overrides = {}) {
   return {

@@ -6,17 +6,17 @@ import {
   createEvmBitcoinChainRegistry,
   getBundledEvmAssetDefinitions,
   parseChainId
-} from '../../../src/core/chains/registry/index.ts'
+} from '../../../src/core/chains/registry/index'
 import {
   parseTransactionEventId,
   parseTransactionId,
   parseTransactionSegmentId
-} from '../../../src/core/transactions/domain/index.ts'
-import { mergeTransactionsWithWasmHistory } from '../../../src/core/wallet/transparent-history.ts'
-import { ActivityCoordinator } from '../../../src/infrastructure/activity/index.ts'
-import { createEvmTransferGraph } from '../../../src/infrastructure/chains/evm/index.ts'
-import { InMemoryTransactionRepository } from '../../../src/infrastructure/persistence/repositories/index.ts'
-import { resolveScopedZcashActivityTransaction } from '../../../src/popup/services/zcash-activity-detail.ts'
+} from '../../../src/core/transactions/domain/index'
+import { mergeTransactionsWithWasmHistory } from '../../../src/core/wallet/transparent-history'
+import { ActivityCoordinator } from '../../../src/infrastructure/activity/index'
+import { createEvmTransferGraph } from '../../../src/infrastructure/chains/evm/index'
+import { InMemoryTransactionRepository } from '../../../src/infrastructure/persistence/repositories/index'
+import { resolveScopedZcashActivityTransaction } from '../../../src/popup/services/zcash-activity-detail'
 
 const chains = createEvmBitcoinChainRegistry('mainnet')
 const assets = createAssetRegistry(chains, getBundledEvmAssetDefinitions('mainnet'))

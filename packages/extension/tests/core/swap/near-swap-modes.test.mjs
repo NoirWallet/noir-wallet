@@ -1,31 +1,31 @@
-import { resolveIntentsWalletAsset } from '../../../src/services/clients/near-intents/assets/index.ts'
+import { resolveIntentsWalletAsset } from '../../../src/services/clients/near-intents/assets/index'
 import { test } from 'node:test'
 import { expect } from '@playwright/test'
 
-import { RheaSwapNearCoordinator } from '../../../src/services/swap/providers/rhea/background/near.ts'
-import { normalizeNearConfidentialQuote } from '../../../src/services/clients/near-intents/confidential-quote.ts'
+import { RheaSwapNearCoordinator } from '../../../src/services/swap/providers/rhea/near'
+import { normalizeNearConfidentialQuote } from '../../../src/services/clients/near-intents/confidential-quote'
 import {
   createInitialProductChainRegistry,
   getZcashChainId
-} from '../../../src/core/chains/registry/index.ts'
-import { assertPrivateQuoteRoute } from '../../../src/services/swap/providers/rhea/model.ts'
+} from '../../../src/core/chains/registry/index'
+import { assertPrivateQuoteRoute } from '../../../src/services/swap/providers/rhea/model'
 import {
   assertNearPrivateQuoteRoute,
   NEAR_INCOGNITO_UNFUNDED_ERROR
-} from '../../../src/services/swap/providers/rhea/near-private-route.ts'
+} from '../../../src/services/swap/providers/rhea/near-private-route'
 import {
   nearDirectNativeHoldYocto,
   prependRheaSwapNearWrap
-} from '../../../src/services/swap/providers/rhea/near-wrap.ts'
-import { nearPeaRequestJson } from '../../../src/infrastructure/keyring/multichain/raw-wallet-engine.ts'
+} from '../../../src/services/swap/providers/rhea/near-wrap'
+import { nearPeaRequestJson } from '../../../src/infrastructure/keyring/multichain/raw-wallet-engine'
 import {
   nearPrivateSwapExecutionAvailable,
   projectNearPublicSendAsset,
   readNearSendSpendableRaw,
   readNearSwapBalanceRaw,
   selectNearQuoteAssetExecution
-} from '../../../src/services/swap/popup/near-quote-asset-execution.ts'
-import { selectWalletOwnedQuoteAssetExecution } from '../../../src/services/swap/popup/quote-deposit-transfer-client.ts'
+} from '../../../src/popup/pages/swap/model/near-quote-asset-execution'
+import { selectWalletOwnedQuoteAssetExecution } from '../../../src/popup/pages/swap/model/quote-deposit-transfer-client'
 import {
   isConfidentialSwapDestinationSupported,
   isSamePublicPrivateSendDestination,
@@ -33,8 +33,8 @@ import {
   isIncognitoSwapDestinationToken,
   isPrivateSwapDestinationSupported,
   isSelectableNearIncognitoSource
-} from '../../../src/services/swap/popup/page-model.ts'
-import { listShieldFundingAssets } from '../../../src/services/shield/popup/transfer.ts'
+} from '../../../src/popup/pages/swap/model/page-model'
+import { listShieldFundingAssets } from '../../../src/popup/pages/shield/model/transfer'
 
 const MAIN = 'alice.near'
 const PEA = 'ab'.repeat(32)

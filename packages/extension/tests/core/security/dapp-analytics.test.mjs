@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { emitDAppEvent, observeDAppRequest } from '../../../src/background/analytics/dapp-analytics.ts'
-import { ANALYTICS_EVENTS } from '../../../src/lib/analytics/constants.ts'
+import { emitDAppEvent, observeDAppRequest } from '../../../src/background/dapp/shared/dapp-analytics'
+import { ANALYTICS_EVENTS } from '../../../src/lib/analytics/constants'
 
 test('dApp signing reports only verified success, without forwarding the request or result', async () => {
   const events = []

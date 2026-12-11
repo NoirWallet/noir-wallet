@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { submitSignup, parseSignupReceipt, parseSignupHealth } from '../src/lib/frost-signup.ts'
+import { submitSignup, parseSignupReceipt, parseSignupHealth } from '../src/lib/frost-signup'
 
 test('signups submit only the trimmed email and repeat submissions are accepted', async () => {
   const submitted = []

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { createQuoteDepositTransferClient } from '../../../../src/services/swap/popup/quote-deposit-transfer-client.ts'
-import { resolveSwapMaximumAdjustment } from '../../../../src/services/swap/popup/maximum.ts'
+import { createQuoteDepositTransferClient } from '../../../../src/popup/pages/swap/model/quote-deposit-transfer-client'
+import { resolveSwapMaximumAdjustment } from '../../../../src/popup/pages/swap/model/maximum'
 
 test('native Max checks the candidate amount when a contract changes gas use', async () => {
   const balanceRaw = 4_455_892_546_887_770n

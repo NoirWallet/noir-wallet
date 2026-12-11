@@ -1,12 +1,12 @@
 import assert from 'node:assert/strict'
 import { it } from 'node:test'
-import { parseRheaSwapQuoteRequest, toRheaSwapProtocolRequest } from '../../../src/services/swap/providers/rhea/model.ts'
+import { parseRheaSwapQuoteRequest, toRheaSwapProtocolRequest } from '../../../src/services/swap/providers/rhea/model'
 import {
   MemoryRheaSwapQuoteSessionStore,
   RheaSwapService
-} from '../../../src/services/swap/providers/rhea/background/service.ts'
-import { parseRheaSwapQuoteView } from '../../../src/services/swap/providers/rhea/runtime.ts'
-import { createRheaSwapBinding } from '../../../src/services/swap/popup/quote-deposit-transfer-client.ts'
+} from '../../../src/services/swap/providers/rhea/service'
+import { parseRheaSwapQuoteView } from '../../../src/services/swap/providers/rhea/runtime'
+import { createRheaSwapBinding } from '../../../src/popup/pages/swap/model/quote-deposit-transfer-client'
 
 it('returns the requested recipient with the quote and binds transfer activity to it', async () => {
   const request = parseRheaSwapQuoteRequest({

@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import { expect } from '@playwright/test'
 
-import { canCompleteIncognitoSetup } from '../../../src/popup/services/incognito-card-availability.ts'
+import { canCompleteIncognitoSetup } from '../../../src/popup/services/incognito-card-availability'
 
 function account({ walletSource, accountIndex = 0, chainIds }) {
   return {

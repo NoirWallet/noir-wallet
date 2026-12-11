@@ -7,13 +7,13 @@ import {
   createAssetRegistry,
   createEvmBitcoinChainRegistry,
   getBundledBitcoinAssetDefinitions
-} from '../../../../src/core/chains/registry/index.ts'
+} from '../../../../src/core/chains/registry/index'
 import {
   BitcoinDiscoveryError,
   BitcoinDiscoveryReadError,
   BitcoinPortfolioCoordinator,
   BitcoinPortfolioCoordinatorError
-} from '../../../../src/infrastructure/chains/bitcoin/index.ts'
+} from '../../../../src/infrastructure/chains/bitcoin/index'
 
 const chainId = 'bip122:000000000019d6689c085ae165831e93'
 initEccLib(secp256k1)

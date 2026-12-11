@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { canRetryPendingApprovalLoad } from '../../../src/popup/services/dapp-approval-request.ts'
+import { canRetryPendingApprovalLoad } from '../../../src/popup/services/dapp-approval-request'
 
 test('approval read retry accepts transient failures without reviving expired authorization', () => {
   for (const error of [

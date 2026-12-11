@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import { expect } from '@playwright/test'
-import { groupAccountNetworksForDisplay } from '../../../src/popup/services/account-network-presentation.ts'
+import { groupAccountNetworksForDisplay } from '../../../src/popup/services/account-network-presentation'
 
 function network(id, family, displayName, address) {
   return {

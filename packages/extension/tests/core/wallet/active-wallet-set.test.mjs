@@ -6,12 +6,12 @@ import {
   listKeySourceAllowedAccountScopes,
   loadActiveReceiveWalletSet,
   loadActiveWalletSet
-} from '../../../src/core/accounts/application/index.ts'
+} from '../../../src/core/accounts/application/index'
 import {
   createAddressGatedChainRegistry,
   createChainRegistry,
   createFeatureGatedChainRegistry
-} from '../../../src/core/chains/registry/index.ts'
+} from '../../../src/core/chains/registry/index'
 
 const createdAt = 1_700_000_000_000
 const generationId = 'storage-v2:generation:active'

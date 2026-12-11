@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import { expect } from '@playwright/test'
 
-import { formatSortAddress } from '../../../src/lib/format.ts'
+import { formatSortAddress } from '../../../src/lib/format'
 
 test('keeps missing and short addresses intact without overlapping segments', () => {
   for (const address of [undefined, '', 'a', 'alice.near', '12345678901', '123456789012']) {

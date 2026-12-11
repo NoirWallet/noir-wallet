@@ -4,7 +4,7 @@ import {
   assertNewPassword,
   getNewPasswordValidationError,
   isNewPasswordValid
-} from '../../../src/core/wallet/password-policy.ts'
+} from '../../../src/core/wallet/password-policy'
 
 test('new passwords reject whitespace-only values without changing other passwords', () => {
   for (const password of ['        ', '\t'.repeat(8), '\u00a0'.repeat(8)]) {

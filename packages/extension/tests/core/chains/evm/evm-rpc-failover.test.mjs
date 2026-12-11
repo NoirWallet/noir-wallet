@@ -1,14 +1,14 @@
 import { test } from 'node:test'
 import { expect } from '@playwright/test'
 
-import { getEvmNetworkConfigs } from '../../../../src/config/networks.ts'
-import { getDefaultEvmRpcEndpoint } from '../../../../src/config/rpc-endpoints.ts'
-import { getEvmRpcEndpointOptions } from '../../../../src/infrastructure/chains/managed-rpc-endpoints.ts'
-import { setActiveRpcRegistryDocument } from '../../../../src/infrastructure/chains/rpc-registry-client.ts'
-import { EvmRpcError } from '../../../../src/infrastructure/chains/evm/evm-rpc-client.ts'
-import { createEvmRpcFailoverClient } from '../../../../src/infrastructure/chains/evm/evm-rpc-failover-client.ts'
-import { NymPrivateFetchError } from '../../../../src/core/nym/private-fetch-relay.ts'
-import { noteNymRouting, setNymRoutingPolicy } from '../../../../src/core/nym/routing-state.ts'
+import { getEvmNetworkConfigs } from '../../../../src/config/networks'
+import { getDefaultEvmRpcEndpoint } from '../../../../src/config/rpc-endpoints'
+import { getEvmRpcEndpointOptions } from '../../../../src/infrastructure/chains/managed-rpc-endpoints'
+import { setActiveRpcRegistryDocument } from '../../../../src/infrastructure/chains/rpc-registry-client'
+import { EvmRpcError } from '../../../../src/infrastructure/chains/evm/evm-rpc-client'
+import { createEvmRpcFailoverClient } from '../../../../src/infrastructure/chains/evm/evm-rpc-failover-client'
+import { NymPrivateFetchError } from '../../../../src/core/nym/private-fetch-relay'
+import { noteNymRouting, setNymRoutingPolicy } from '../../../../src/core/nym/routing-state'
 
 const ADDRESS = '0x1111111111111111111111111111111111111111'
 

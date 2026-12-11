@@ -5,7 +5,7 @@ import {
   createAssetRegistry,
   createChainRegistry,
   parseAssetId
-} from '../../../src/core/chains/registry/index.ts'
+} from '../../../src/core/chains/registry/index'
 
 const capabilities = {
   address: {

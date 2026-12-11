@@ -7,12 +7,13 @@ import {
 import { QuoteFeeAmount } from '../../../components/transaction/QuoteFeeAmount'
 import { safeBig } from '@/lib/big'
 import { formatBaseUnitDecimalAmount } from '@/lib/number-format'
-import { findSavedSwapToken } from '@/services/swap/popup/token-selection'
-import { getEnabledSwapChains } from '@/services/swap/popup/catalog-loading'
+import { findSavedSwapToken } from '@/popup/pages/swap/model/token-selection'
+import { swapTokenBalanceKey } from '@/popup/pages/swap/model/page-model'
+import { getEnabledSwapChains } from '@/popup/pages/swap/model/catalog-loading'
 import {
   isRheaSwapQuoteFresh,
   resolveNativeZecNearIntentsDestination
-} from '@/services/swap/popup/page-model'
+} from '@/popup/pages/swap/model/page-model'
 import {
   resolveCrossChainSendQuoteError,
   resolveSwapInputActionLabel,
@@ -142,6 +143,12 @@ export function renderSwapInput({
     zcashSyncActionStatus,
     zecDestinationType
   } = session
+  const listedSourceBalance = swap.tokenIn
+    ? session.walletSwapSourceBalances?.get(swapTokenBalanceKey(swap.tokenIn))
+    : undefined
+  const displayedSpendableBalance =
+    spendableBalance === '—' && listedSourceBalance ? listedSourceBalance : spendableBalance
+  const destinationTokenBalance = session.destinationTokenBalance as string | undefined
   const {
     handleRecipientAddressChange,
     handleRefreshProviderRoutes,
@@ -319,7 +326,7 @@ export function renderSwapInput({
             ? (crossChainSendDraft?.recipient ?? resolvedRecipientAddress)
             : resolvedRecipientAddress
         }
-        spendableBalance={spendableBalance}
+        spendableBalance={displayedSpendableBalance}
         onSelectSourceAsset={() => returnFromCrossChainSend('asset')}
         isQuoting={swap.isQuoting}
         quoteError={resolveCrossChainSendQuoteError({
@@ -474,7 +481,9 @@ export function renderSwapInput({
       addressType={zecDestinationType}
       destinationIsConfidential={shieldNativeZecSwap && swap.isZecSource}
       destinationAddress={resolvedRecipientAddress}
-      spendableBalance={spendableBalance}
+      spendableBalance={displayedSpendableBalance}
+      destinationTokenBalance={destinationTokenBalance}
+      destinationBalanceLoading={walletSourcesLoading}
       availableBalance={zcashFundingBalance.available}
       pendingBalance={zcashFundingBalance.pending}
       recipientError={recipientError}

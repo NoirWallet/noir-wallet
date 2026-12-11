@@ -4,7 +4,7 @@ import { describe, it } from 'node:test'
 import {
   resolveConfidentialIdentity,
   resolveShieldLoginKind
-} from '../../../src/core/accounts/confidential-identity.ts'
+} from '../../../src/core/accounts/confidential-identity'
 
 function identity(walletSource, accountIndex = 0) {
   return resolveConfidentialIdentity({ walletSource, accountIndex }).kind

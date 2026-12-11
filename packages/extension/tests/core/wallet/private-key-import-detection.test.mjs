@@ -1,13 +1,13 @@
 import { test } from 'node:test'
 import { expect } from '@playwright/test'
 
-import { encodeNearBase58 } from '../../../src/core/chains/near/identifiers.ts'
+import { encodeNearBase58 } from '../../../src/core/chains/near/identifiers'
 import {
   detectPrivateKeyImport,
   normalizeImportedNearPrivateKey,
   PRIVATE_KEY_IMPORT_MAX_CHARACTERS,
   selectPrivateKeyImportDetection
-} from '../../../src/core/keyring/application/private-key-import-detection.ts'
+} from '../../../src/core/keyring/application/private-key-import-detection'
 
 const HEX_KEY = '00'.repeat(31) + '01'
 const BARE_BASE58 = '2'.repeat(44)

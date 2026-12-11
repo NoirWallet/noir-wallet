@@ -12,12 +12,12 @@ import { ZcashFundingBadge } from '@/popup/components/zcash/ZcashFundingBadge'
 import { classifyError } from '@/lib/errors'
 import { formatShieldSymbol, formatSymbol } from '@/lib/format'
 import { formatBaseUnitAmount, formatBaseUnitDecimalAmount } from '@/lib/number-format'
-import { quoteReviewPrimaryAction } from '@/services/swap/popup/quote-review'
-import { formatShieldQuoteTime } from '@/services/shield/popup/transfer'
+import { quoteReviewPrimaryAction } from '@/popup/pages/swap/model/quote-review'
+import { formatShieldQuoteTime } from '@/popup/pages/shield/model/transfer'
 import {
   formatShieldSwapPreviewRate,
   shieldSwapPickerChain
-} from '@/services/shield/popup/swap-form'
+} from '@/popup/pages/shield/model/swap-form'
 import { ReviewValueSkeleton } from '../components/review-value-skeleton'
 import { ShowMoreButton } from '../components/show-more-button'
 import { SwapRateLine } from '../components/swap-rate-line'

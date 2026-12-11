@@ -414,7 +414,8 @@ export const useAccountDataStore = create<AccountDataStore>()(
         }
         const response = await chrome.runtime
           .sendMessage({
-            type: 'MARK_ZCASH_TRANSACTION_NOTIFIED',
+            type: 'activity/record',
+            action: 'mark-notified',
             accountKey,
             transactionId: id,
             status

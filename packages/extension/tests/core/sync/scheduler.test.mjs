@@ -2,15 +2,15 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { test } from 'node:test'
-import { isAccountNetworkEnabled } from '../../../src/core/wallet/account-network-selection.ts'
-import { waitForSharedPromise } from '../../../src/lib/async-utils.ts'
-import { isRecoverableSyncJournal } from '../../../src/lib/indexed-db-quarantine.ts'
+import { isAccountNetworkEnabled } from '../../../src/core/wallet/account-network-selection'
+import { waitForSharedPromise } from '../../../src/lib/async-utils'
+import { isRecoverableSyncJournal } from '../../../src/lib/indexed-db-quarantine'
 
 const require = createRequire(import.meta.url)
 const typescript = require('typescript')
 
 const { outputText } = typescript.transpileModule(
-  readFileSync(new URL('../../../src/background/wallet/sync-scheduler.ts', import.meta.url), 'utf8'),
+  readFileSync(new URL('../../../src/background/network/zcash/sync-scheduler.ts', import.meta.url), 'utf8'),
   {
     compilerOptions: {
       module: typescript.ModuleKind.CommonJS,
@@ -79,7 +79,7 @@ function createSchedulerHarness({ storedSyncState } = {}) {
         })
       }
     },
-    './credentials/credential-session': { credentialSession: { hasUnlockSession: async () => hasSession } }
+    '../../wallet/session/credential-session': { credentialSession: { hasUnlockSession: async () => hasSession } }
   }
   globalThis.chrome = {
     alarms: { create: () => {}, clear: () => {} },
@@ -390,10 +390,10 @@ function createPauseScheduler(overrides = {}) {
       }
     },
     '@/core/wallet/account-network-selection': { isAccountNetworkEnabled },
-    './credentials/credential-session': {
+    '../../wallet/session/credential-session': {
       credentialSession: { hasUnlockSession: overrides.hasUnlockSession ?? (async () => true) }
     },
-    '../../core/wallet/pending-zcash-tx': {
+    '../../../core/wallet/pending-zcash-tx': {
       hasPendingZcashTxForWallet: overrides.hasPendingZcashTxForWallet ?? (async () => false)
     },
     '@/core/zcash/wallet-core': { isRetryableWalletRpcError: () => false },

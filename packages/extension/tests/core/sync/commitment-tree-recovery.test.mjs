@@ -5,12 +5,12 @@ import { readFileSync } from 'node:fs'
 import {
   isIncompleteCommitmentTreeError,
   runWithCommitmentTreeRecovery
-} from '../../../src/core/worker/commitment-tree-recovery.ts'
-import { decodeWorkerRpcError, encodeWorkerRpcError } from '../../../src/core/worker/rpc-errors.ts'
+} from '../../../src/core/worker/commitment-tree-recovery'
+import { decodeWorkerRpcError, encodeWorkerRpcError } from '../../../src/core/worker/rpc-errors'
 import {
   TRANSFER_SYNC_REQUIRED_MESSAGE,
   ZCASH_SYNC_REQUIRED
-} from '../../../src/core/zcash/transfer-result.ts'
+} from '../../../src/core/zcash/transfer-result'
 
 const describe = it.describe
 

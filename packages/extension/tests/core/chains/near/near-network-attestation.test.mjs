@@ -1,8 +1,8 @@
 import { test } from 'node:test'
 import { expect } from '@playwright/test'
 
-import { NEAR_NETWORKS } from '../../../../src/config/networks.ts'
-import { attestNearRpcEndpoint } from '../../../../src/infrastructure/chains/near/near-network-attestation.ts'
+import { NEAR_NETWORKS } from '../../../../src/config/networks'
+import { attestNearRpcEndpoint } from '../../../../src/infrastructure/chains/near/near-network-attestation'
 
 test('attests the requested NEAR network against full static identity', async () => {
   const originalFetch = globalThis.fetch

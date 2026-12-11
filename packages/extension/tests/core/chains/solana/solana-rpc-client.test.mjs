@@ -1,12 +1,12 @@
 import { test } from 'node:test'
 import { expect } from '@playwright/test'
 
-import { SOLANA_NETWORKS } from '../../../../src/config/networks.ts'
+import { SOLANA_NETWORKS } from '../../../../src/config/networks'
 import {
   createSolanaRpcClient,
   SOLANA_TOKEN_PROGRAMS,
   SolanaRpcError
-} from '../../../../src/infrastructure/chains/solana/solana-rpc-client.ts'
+} from '../../../../src/infrastructure/chains/solana/solana-rpc-client'
 
 const address = '11111111111111111111111111111111'
 const secondAddress = '11111111111111111111111111111112'

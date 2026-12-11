@@ -1,8 +1,8 @@
 import { test } from 'node:test'
 import { expect } from '@playwright/test'
 
-import { NEAR_NETWORKS } from '../../../../src/config/networks.ts'
-import { createFastNearAccountTokenClient } from '../../../../src/infrastructure/chains/near/near-fastnear-client.ts'
+import { NEAR_NETWORKS } from '../../../../src/config/networks'
+import { createFastNearAccountTokenClient } from '../../../../src/infrastructure/chains/near/near-fastnear-client'
 
 test.describe('FastNear account token client', () => {
   test('reads the complete indexed FT inventory from the network-specific endpoint', async () => {

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { MAX_PRIZE_BOXES, prizeBoard } from '../src/shield-and-win/prizes.ts'
+import { MAX_PRIZE_BOXES, prizeBoard } from '../src/shield-and-win/prizes'
 
 function campaign(overrides = {}) {
   return {

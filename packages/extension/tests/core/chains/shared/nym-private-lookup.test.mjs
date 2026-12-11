@@ -7,7 +7,7 @@ globalThis.__NYM_PRIVATE_BROADCAST__ = true
 globalThis.__CONFIDENTIAL_ONE_CLICK_API_URL__ = ''
 
 const { lookupTransaction, getAddressTxids, getVerboseTransaction, getBlockCount, zcashNodeRpc } =
-  await import('../../../../src/lib/zcash-node-rpc.ts')
+  await import('../../../../src/lib/zcash-node-rpc')
 const {
   decodeNymRelayBody,
   encodeNymRelayBody,
@@ -15,16 +15,16 @@ const {
   parseNymRelayReply,
   parseNymRelayRequest,
   setNymPrivateFetchRelay
-} = await import('../../../../src/core/nym/private-fetch-relay.ts')
-const { fetchQuote } = await import('../../../../src/services/clients/near-intents/quote.ts')
+} = await import('../../../../src/core/nym/private-fetch-relay')
+const { fetchQuote } = await import('../../../../src/services/clients/near-intents/quote')
 const { NYM_BROADCAST_UNAVAILABLE_MESSAGE } =
-  await import('../../../../src/core/zcash/wallet-rpc-errors.ts')
-const { createNymRoutedFetch } = await import('../../../../src/core/nym/fetch-router.ts')
-const { createNymRouteLog, setNymRouteLog } = await import('../../../../src/core/nym/route-log.ts')
-const { classifyNymRequest } = await import('../../../../src/core/nym/route-policy.ts')
-const { NYM_ROUTE_GROUPS } = await import('../../../../src/core/nym/private-broadcast-protocol.ts')
+  await import('../../../../src/core/zcash/wallet-rpc-errors')
+const { createNymRoutedFetch } = await import('../../../../src/core/nym/fetch-router')
+const { createNymRouteLog, setNymRouteLog } = await import('../../../../src/core/nym/route-log')
+const { classifyNymRequest } = await import('../../../../src/core/nym/route-policy')
+const { NYM_ROUTE_GROUPS } = await import('../../../../src/core/nym/private-broadcast-protocol')
 const { readNymRouting } =
-  await import('../../../../src/infrastructure/chains/nym-private-broadcast-preferences.ts')
+  await import('../../../../src/infrastructure/chains/nym-private-broadcast-preferences')
 
 const NODE = 'https://node.example'
 const TXID = 'ab'.repeat(32)

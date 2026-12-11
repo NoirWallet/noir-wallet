@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { replayJournalPages } from '../../../src/lib/sync-journal.ts'
+import { replayJournalPages } from '../../../src/lib/sync-journal'
 
 test('replays a fixed journal window in bounded pages', async () => {
   const applied = []

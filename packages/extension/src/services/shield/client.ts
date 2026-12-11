@@ -1,3 +1,5 @@
+import { request } from '@/lib/runtime-request'
+import { isRuntimeReply } from '@/background/runtime/response'
 import { getResponseErrorMessage } from '@/lib/errors'
 import type { Transaction } from '@/types/wallet'
 import type { ShieldProviderId, ShieldSubmitResult } from './types'
@@ -15,18 +17,16 @@ function failed(response: unknown, fallback: string): Error {
 export async function prepareZcashShield(
   params: Readonly<Record<string, unknown>>
 ): Promise<PreparedZcashShield> {
-  const response: unknown = await chrome.runtime.sendMessage({
-    type: 'SHIELD_EXTENSION',
+  const response: unknown = await request({
+    type: 'shield/funding',
+    action: 'extension',
     provider: 'zcash-shield',
     method: 'prepare',
     params
   })
   const result =
-    typeof response === 'object' &&
-    response !== null &&
-    'success' in response &&
-    response.success === true &&
-    'result' in response &&
+    isRuntimeReply(response) &&
+    response.ok &&
     typeof response.result === 'object' &&
     response.result !== null
       ? (response.result as Partial<PreparedZcashShield>)
@@ -46,8 +46,9 @@ export function confirmShield(input: {
   readonly reviewId: string
   readonly payloadFingerprint: string
 }): Promise<ShieldSubmitResult> {
-  return chrome.runtime.sendMessage({
-    type: 'SHIELD_CONFIRM',
+  return request({
+    type: 'shield/account',
+    action: 'confirm',
     provider: input.provider,
     reviewId: input.reviewId,
     payloadFingerprint: input.payloadFingerprint

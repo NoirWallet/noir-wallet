@@ -1,3 +1,4 @@
+import { request } from '@/lib/runtime-request'
 import { wordlist } from '@scure/bip39/wordlists/english'
 import { SerialTaskQueue } from './async-utils'
 
@@ -501,7 +502,7 @@ async function sendDiagnosticLog(
   entry: DiagnosticLogDraft,
   scope?: DiagnosticLogScope
 ): Promise<void> {
-  await chrome.runtime.sendMessage({ type: 'APPEND_DIAGNOSTIC_LOG', entry, ...scope })
+  await request({ type: 'platform/diagnostic-log', action: 'append', entry, ...scope })
 }
 
 async function writeBatch(batch: PendingEntry[]): Promise<void> {
@@ -793,10 +794,10 @@ export function handleDiagnosticLogMessage(
   sendResponse: SendResponse,
   isOffscreenSender: () => boolean
 ): boolean {
-  switch (message.type) {
-    case 'WORKER_LOG':
+  switch (message.action) {
+    case 'worker':
       return writeForwardedLog(message, 'worker', sendResponse)
-    case 'FORWARD_WALLET_LOG': {
+    case 'forward': {
       const { payload } = message
       if (typeof payload === 'object' && payload !== null && !Array.isArray(payload)) {
         return writeForwardedLog(
@@ -808,7 +809,7 @@ export function handleDiagnosticLogMessage(
       sendResponse({ success: false, error: 'Invalid diagnostic log entry' })
       return true
     }
-    case 'APPEND_DIAGNOSTIC_LOG': {
+    case 'append': {
       const entry = parseDiagnosticLogDraft(message.entry)
       if (!entry) {
         sendResponse({ success: false, error: 'Invalid diagnostic log entry' })
@@ -822,7 +823,7 @@ export function handleDiagnosticLogMessage(
         sendResponse
       )
     }
-    case 'EXPORT_DIAGNOSTIC_LOGS':
+    case 'export':
       void exportDiagnosticLogs().then(
         exported => sendResponse({ success: true, ...exported }),
         () => sendResponse({ success: false, error: 'Diagnostic export is unavailable' })
@@ -871,7 +872,8 @@ function forwardOffscreenLog(
 
   chrome.runtime
     .sendMessage({
-      type: 'FORWARD_WALLET_LOG',
+      type: 'platform/log',
+      action: 'forward',
       payload: { level, walletId, message: formattedMessage }
     })
     .catch(() => {
@@ -885,10 +887,10 @@ export function relayWorkerLogs(worker: Worker | null): void {
   if (!debugLogsEnabled || !worker || workersRelayingLogs.has(worker)) return
 
   worker.addEventListener('message', event => {
-    if (event.data?.type !== 'WORKER_LOG') return
+    if (event.data?.type !== 'platform/log') return
     const { level, message, walletId } = event.data
     void chrome.runtime
-      .sendMessage({ type: 'WORKER_LOG', level, message, walletId })
+      .sendMessage({ type: 'platform/log', action: 'worker', level, message, walletId })
       .catch(() => {})
   })
   workersRelayingLogs.add(worker)
@@ -913,7 +915,14 @@ export function installWorkerLogForwarding(getWalletId: () => string | undefined
 
       if (typeof self !== 'undefined' && typeof postMessage !== 'undefined') {
         try {
-          self.postMessage({ type: 'WORKER_LOG', level, message, walletId, timestamp: Date.now() })
+          self.postMessage({
+            type: 'platform/log',
+            action: 'worker',
+            level,
+            message,
+            walletId,
+            timestamp: Date.now()
+          })
         } catch {}
       }
     }
@@ -921,7 +930,7 @@ export function installWorkerLogForwarding(getWalletId: () => string | undefined
 }
 
 export async function downloadDiagnosticLogs(): Promise<number> {
-  const result = (await chrome.runtime.sendMessage({ type: 'EXPORT_DIAGNOSTIC_LOGS' })) as
+  const result = (await request({ type: 'platform/diagnostic-log', action: 'export' })) as
     | {
         success?: boolean
         text?: string

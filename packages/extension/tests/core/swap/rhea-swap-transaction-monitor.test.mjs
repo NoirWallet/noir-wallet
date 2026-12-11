@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { describe, it, test } from 'node:test'
 
-import { RheaSwapTransactionMonitor } from '../../../src/services/swap/providers/rhea/background/transaction-monitor.ts'
+import { RheaSwapTransactionMonitor } from '../../../src/services/swap/providers/rhea/transaction-monitor'
 import {
   createRheaSwapSignedBatchGraph,
   createRheaSwapSignedOrderGraph,
@@ -9,16 +9,16 @@ import {
   parseTransactionEventId,
   parseTransactionId,
   parseTransactionSegmentId
-} from '../../../src/core/transactions/domain/index.ts'
-import { InMemoryTransactionRepository } from '../../../src/infrastructure/persistence/repositories/in-memory-transaction-repository.ts'
-import { assertPersistableTransactionGraph } from '../../../src/infrastructure/persistence/repositories/transaction-repository-support.ts'
-import { getZcashChainId } from '../../../src/core/chains/registry/index.ts'
-import { getRequiredConfirmations } from '../../../src/lib/transaction-status.ts'
-import { mapTransactionGraphToActivityItem } from '../../../src/core/activity/activity-read-model.ts'
-import { prepareRheaSwapZcashDestinationCatchUp } from '../../../src/services/swap/providers/rhea/background/zcash-sync.ts'
-import { EvmTransactionMonitor } from '../../../src/infrastructure/chains/evm/evm-transaction-monitor.ts'
-import { getRheaSwapProgressStatus } from '../../../src/lib/swap-progress.ts'
-import { getShieldFundsNotice } from '../../../src/services/shield/popup/transfer.ts'
+} from '../../../src/core/transactions/domain/index'
+import { InMemoryTransactionRepository } from '../../../src/infrastructure/persistence/repositories/in-memory-transaction-repository'
+import { assertPersistableTransactionGraph } from '../../../src/infrastructure/persistence/repositories/transaction-repository-support'
+import { getZcashChainId } from '../../../src/core/chains/registry/index'
+import { getRequiredConfirmations } from '../../../src/lib/transaction-status'
+import { mapTransactionGraphToActivityItem } from '../../../src/core/activity/activity-read-model'
+import { prepareRheaSwapZcashDestinationCatchUp } from '../../../src/services/swap/providers/rhea/zcash-sync'
+import { EvmTransactionMonitor } from '../../../src/infrastructure/chains/evm/evm-transaction-monitor'
+import { getRheaSwapProgressStatus } from '../../../src/lib/swap-progress'
+import { getShieldFundsNotice } from '../../../src/popup/pages/shield/model/transfer'
 
 const scope = { keyDomainId: 'wallet:near', accountId: 'account:near' }
 const sourceHashes = ['1'.repeat(32), `${'1'.repeat(31)}2`]

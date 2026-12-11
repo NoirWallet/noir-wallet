@@ -1,3 +1,4 @@
+import { request } from '@/lib/runtime-request'
 import {
   KeyringError,
   type KeyringCommand,
@@ -14,16 +15,16 @@ export class ChromeRuntimeMultichainTransport implements KeyringTransport {
   async execute(command: KeyringCommand, context: KeyringTransportContext): Promise<unknown> {
     if (context.signal.aborted) throw new KeyringError('SIGNING_COMMAND_CANCELLED')
     const onAbort = () => {
-      void chrome.runtime.sendMessage({
-        type: 'WORKER_RPC',
+      void request({
+        type: 'platform/worker/rpc',
         method: 'multichain.abort',
         payload: { commandId: command.commandId }
       })
     }
     context.signal.addEventListener('abort', onAbort, { once: true })
     try {
-      const response: unknown = await chrome.runtime.sendMessage({
-        type: 'WORKER_RPC',
+      const response: unknown = await request({
+        type: 'platform/worker/rpc',
         method: 'multichain.execute',
         payload: { command: encodeChromeRuntimeCommand(command) }
       })

@@ -3,12 +3,12 @@ import { readFileSync } from 'node:fs'
 import { test } from 'node:test'
 import { expect } from '@playwright/test'
 
-import { mergeDefiLlamaMarketChanges } from '../../../src/services/market/asset-price-service.ts'
-import { DefiLlamaMarketChangeService } from '../../../src/services/market/defi-llama-market-change-service.ts'
+import { mergeDefiLlamaMarketChanges } from '../../../src/services/market/asset-price-service'
+import { DefiLlamaMarketChangeService } from '../../../src/services/market/defi-llama-market-change-service'
 import {
   DEFI_LLAMA_PERCENTAGE_URL,
   DEFI_LLAMA_CURRENT_PRICE_URL
-} from '../../../src/services/market/defi-llama.ts'
+} from '../../../src/services/market/defi-llama'
 
 const NOW = Date.parse('2026-09-01T00:00:00.000Z')
 const SOL_ASSET_ID = 'solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp/slip44:501'

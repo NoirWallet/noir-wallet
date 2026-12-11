@@ -1,3 +1,5 @@
+import { request } from '@/lib/runtime-request'
+import { runtimeReplyRecord } from '@/background/runtime/response'
 import {
   parseKeystoneHardwareCredential,
   parseLedgerHardwareCredential,
@@ -58,7 +60,8 @@ export function createKeystoneHardwareProvisioningClient(sendMessage: RuntimeMes
     }): Promise<HardwareProvisioningView> => {
       const credential = parseKeystoneHardwareCredential(input.credential)
       const response = await sendMessage({
-        type: 'PROVISION_KEYSTONE_HARDWARE',
+        type: 'hardware/provisioning',
+        action: 'keystone',
         credential,
         displayName: input.displayName,
         ...(input.password === undefined ? {} : { password: input.password }),
@@ -78,8 +81,8 @@ export const keystoneHardwareProvisioningClient = Object.freeze({
     readonly password?: string
     readonly birthdayHeight?: number
   }) => {
-    productionClient ??= createKeystoneHardwareProvisioningClient(message =>
-      chrome.runtime.sendMessage(message)
+    productionClient ??= createKeystoneHardwareProvisioningClient(async message =>
+      runtimeReplyRecord(await request(message))
     )
     return productionClient.provision(input)
   }
@@ -87,10 +90,13 @@ export const keystoneHardwareProvisioningClient = Object.freeze({
 
 export const ledgerHardwareProvisioningClient = Object.freeze({
   getCredential: async (walletId: string): Promise<LedgerHardwareCredential> => {
-    const response = await chrome.runtime.sendMessage({
-      type: 'GET_LEDGER_PROVISIONING_CREDENTIAL',
-      walletId
-    })
+    const response = runtimeReplyRecord(
+      await request({
+        type: 'hardware/ledger-connect',
+        action: 'credential',
+        walletId
+      })
+    )
     if (typeof response?.error === 'string') throw new Error(response.error)
     return parseLedgerHardwareCredential(response?.result)
   },
@@ -103,17 +109,20 @@ export const ledgerHardwareProvisioningClient = Object.freeze({
     readonly anchorProof?: LedgerPublicAccount
   }): Promise<HardwareProvisioningView> => {
     const credential = parseLedgerHardwareCredential(input.credential)
-    const response = await chrome.runtime.sendMessage({
-      type: 'PROVISION_LEDGER_HARDWARE',
-      credential,
-      displayName: input.displayName,
-      ...(input.existingKeyDomainId === undefined
-        ? {}
-        : { existingKeyDomainId: input.existingKeyDomainId }),
-      ...(input.anchorProof === undefined ? {} : { anchorProof: input.anchorProof }),
-      ...(input.password === undefined ? {} : { password: input.password }),
-      ...(input.birthdayHeight === undefined ? {} : { birthdayHeight: input.birthdayHeight })
-    })
+    const response = runtimeReplyRecord(
+      await request({
+        type: 'hardware/provisioning',
+        action: 'ledger',
+        credential,
+        displayName: input.displayName,
+        ...(input.existingKeyDomainId === undefined
+          ? {}
+          : { existingKeyDomainId: input.existingKeyDomainId }),
+        ...(input.anchorProof === undefined ? {} : { anchorProof: input.anchorProof }),
+        ...(input.password === undefined ? {} : { password: input.password }),
+        ...(input.birthdayHeight === undefined ? {} : { birthdayHeight: input.birthdayHeight })
+      })
+    )
     return parseResponse(response)
   }
 })

@@ -4,8 +4,8 @@ import { expect } from '@playwright/test'
 import {
   calculateTokenFiatValue,
   parseTokenBalanceDecimal
-} from '../../../src/popup/services/token-balance-format.ts'
-import { formatBaseUnitDecimalAmount } from '../../../src/lib/number-format.ts'
+} from '../../../src/popup/services/token-balance-format'
+import { formatBaseUnitDecimalAmount } from '../../../src/lib/number-format'
 
 test('keeps arithmetic amounts ungrouped and unabridged', () => {
   expect(formatBaseUnitDecimalAmount('1234567890000000000000', 18)).toBe('1234.56789')

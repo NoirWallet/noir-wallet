@@ -130,7 +130,8 @@ async function importTestWallet(popup: Page): Promise<void> {
 test('admits a PCZT build only from its bound Chrome signing tab', async ({ context, popup }) => {
   const requestId = 'pczt-tab-binding'
   const message = {
-    type: 'HW_PCZT_BUILD',
+    type: 'hardware/pczt',
+    action: 'build',
     requestId,
     kind: 'send',
     walletId: 'test-wallet',
@@ -184,7 +185,13 @@ test('rotates the active shielded address and rejects rotation after wallet lock
   const original = await readSelection()
   const rotate = () =>
     popup.evaluate(
-      scope => chrome.runtime.sendMessage({ type: 'ROTATE_ZCASH_SHIELDED_ADDRESS', ...scope }),
+      scope =>
+        chrome.runtime.sendMessage({
+          type: 'network/wallet',
+          chain: 'zcash',
+          action: 'rotate-address',
+          ...scope
+        }),
       { walletId: original.walletId, accountId: original.accountId }
     )
   const rotated = await rotate()
@@ -203,7 +210,7 @@ test('rotates the active shielded address and rejects rotation after wallet lock
     )
   )
   await expect(
-    popup.evaluate(() => chrome.runtime.sendMessage({ type: 'WALLET_LOCKED' }))
+    popup.evaluate(() => chrome.runtime.sendMessage({ type: 'wallet/lock' }))
   ).resolves.toEqual({ success: true })
   await expect(rotate()).resolves.toEqual({ error: expect.stringMatching(/lock/i) })
   expect(await readSelection()).toEqual(updated)
@@ -231,7 +238,8 @@ test('exports the account viewing key only after password verification or a fres
   expect(accountId).toEqual(expect.any(String))
   const exportFromWallet = (accountId: string, password: string) =>
     popup.evaluate(
-      data => chrome.runtime.sendMessage({ type: 'EXPORT_ZCASH_VIEWING_KEY', ...data }),
+      data =>
+        chrome.runtime.sendMessage({ type: 'credentials/reveal', action: 'viewing-key', ...data }),
       { walletId, accountId, password }
     )
   expect(await exportFromWallet(accountId, 'incorrect-test-password')).toEqual({
@@ -309,7 +317,7 @@ test('exports the account viewing key only after password verification or a fres
   const secondAccount = await popup.evaluate(
     id =>
       chrome.runtime.sendMessage({
-        type: 'ADD_ACCOUNT',
+        type: 'account/add',
         walletId: id,
         accountName: 'Second Zcash account',
         birthdayHeight: 3_000_000,
@@ -380,7 +388,7 @@ test('enforces trusted Storage, dApp origin, and Background-only Worker routing'
     .poll(() =>
       popup.evaluate(() =>
         chrome.runtime.sendMessage({
-          type: 'WORKER_RPC',
+          type: 'platform/worker/rpc',
           method: 'worker.recreate',
           payload: {}
         })
@@ -392,7 +400,7 @@ test('enforces trusted Storage, dApp origin, and Background-only Worker routing'
     .poll(() =>
       popup.evaluate(() =>
         chrome.runtime.sendMessage({
-          type: 'KEYRING_WORKER_RPC',
+          type: 'platform/keyring/rpc',
           method: 'worker.recreate',
           payload: {}
         })
@@ -404,7 +412,7 @@ test('enforces trusted Storage, dApp origin, and Background-only Worker routing'
     .poll(() =>
       popup.evaluate(() =>
         chrome.runtime.sendMessage({
-          type: 'WORKER_RPC',
+          type: 'platform/worker/rpc',
           method: 'multichain.unknown',
           payload: {}
         })
@@ -417,7 +425,7 @@ test('enforces trusted Storage, dApp origin, and Background-only Worker routing'
       popup.evaluate(
         currentOperation =>
           chrome.runtime.sendMessage({
-            type: 'WORKER_RPC',
+            type: 'platform/worker/rpc',
             method: 'multichain.execute',
             payload: {
               command: {
@@ -444,7 +452,7 @@ test('enforces trusted Storage, dApp origin, and Background-only Worker routing'
   await expect(
     popup.evaluate(() =>
       chrome.runtime.sendMessage({
-        type: 'WORKER_RPC',
+        type: 'platform/worker/rpc',
         method: 'multichain.restart',
         payload: {}
       })
@@ -458,7 +466,7 @@ test('enforces trusted Storage, dApp origin, and Background-only Worker routing'
     cdp,
     contentScriptContextId,
     `chrome.runtime.sendMessage({
-      type: 'DAPP_REQUEST',
+      type: 'dapp/request',
       requestId: 'security-valid-request',
       chainId: 'zcash',
       request: { method: 'zcash_getAccounts' }
@@ -471,7 +479,7 @@ test('enforces trusted Storage, dApp origin, and Background-only Worker routing'
     cdp,
     contentScriptContextId,
     `chrome.runtime.sendMessage({
-      type: 'DAPP_REQUEST',
+      type: 'dapp/request',
       requestId: 'security-forged-origin',
       chainId: 'zcash',
       origin: 'https://forged.example',
@@ -487,7 +495,7 @@ test('enforces trusted Storage, dApp origin, and Background-only Worker routing'
     cdp,
     contentScriptContextId,
     `chrome.runtime.sendMessage({
-      type: 'WORKER_RPC',
+      type: 'platform/worker/rpc',
       method: 'worker.recreate',
       payload: {}
     })`
@@ -497,7 +505,7 @@ test('enforces trusted Storage, dApp origin, and Background-only Worker routing'
   const forgedManagementResponse = await evaluateInContext<unknown>(
     cdp,
     contentScriptContextId,
-    `chrome.runtime.sendMessage({ type: 'WALLET_LOCKED' })`
+    `chrome.runtime.sendMessage({ type: 'wallet/lock' })`
   )
   expect(forgedManagementResponse).toBeUndefined()
 
@@ -505,7 +513,7 @@ test('enforces trusted Storage, dApp origin, and Background-only Worker routing'
     cdp,
     contentScriptContextId,
     `chrome.runtime.sendMessage({
-      type: 'DAPP_APPROVAL_RESULT',
+      type: 'dapp/approval-result',
       requestId: 'forged-request',
       success: true
     })`
@@ -581,7 +589,7 @@ test('fails closed for unbound persisted dApp permissions after Background recon
     cdp,
     contentScriptContextId,
     `chrome.runtime.sendMessage({
-      type: 'DAPP_REQUEST',
+      type: 'dapp/request',
       requestId: 'security-unbound-permission',
       chainId: 'zcash',
       request: { method: 'zcash_getAccounts' }
@@ -607,7 +615,7 @@ test('fails closed for unbound persisted dApp permissions after Background recon
     cdp,
     contentScriptContextId,
     `chrome.runtime.sendMessage({
-      type: 'DAPP_REQUEST',
+      type: 'dapp/request',
       requestId: 'security-legacy-permission',
       chainId: 'zcash',
       request: { method: 'zcash_getAccounts' }
@@ -648,7 +656,7 @@ test('fails closed for unbound persisted dApp permissions after Background recon
     cdp,
     contentScriptContextId,
     `chrome.runtime.sendMessage({
-      type: 'DAPP_REQUEST',
+      type: 'dapp/request',
       requestId: 'security-isolated-permission',
       chainId: 'zcash',
       request: { method: 'zcash_getAccounts' }
@@ -677,7 +685,7 @@ test('fails closed for unbound persisted dApp permissions after Background recon
     cdp,
     contentScriptContextId,
     `chrome.runtime.sendMessage({
-      type: 'DAPP_REQUEST',
+      type: 'dapp/request',
       requestId: 'security-duplicate-permission',
       chainId: 'zcash',
       request: { method: 'zcash_getAccounts' }

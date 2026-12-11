@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import { expect } from '@playwright/test'
 
-import { ActivityHistoryCache } from '../../../src/background/activity/activity-history-cache.ts'
+import { ActivityHistoryCache } from '../../../src/background/activity/activity-history-cache'
 
 const chainId = 'bip122:000000000019d6689c085ae165831e93'
 const testnetChainId = 'bip122:000000000933ea01ad0ee984209779ba'

@@ -1,9 +1,9 @@
 import { test } from 'node:test'
 import { expect } from '@playwright/test'
 
-import { encodeSolanaBase58 } from '../../../../src/infrastructure/chains/solana/solana-rpc-codecs.ts'
-import { parseSolanaTransactionEnvelope } from '../../../../src/infrastructure/chains/solana/solana-transaction-codec.ts'
-import { buildSolanaNativeTransfer } from '../../../../src/infrastructure/chains/solana/solana-transaction-builder.ts'
+import { encodeSolanaBase58 } from '../../../../src/infrastructure/chains/solana/solana-rpc-codecs'
+import { parseSolanaTransactionEnvelope } from '../../../../src/infrastructure/chains/solana/solana-transaction-codec'
+import { buildSolanaNativeTransfer } from '../../../../src/infrastructure/chains/solana/solana-transaction-builder'
 
 const chainId = 'solana:EtWTRABZaYq6iMfeYKouRu166VU2xqa1'
 const sender = 'HAgk14JpMQLgt6rVgv7cBQFJWFto5Dqxi472uT3DKpqk'

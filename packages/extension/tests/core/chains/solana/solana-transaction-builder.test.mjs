@@ -1,8 +1,8 @@
 import { test } from 'node:test'
 import { expect } from '@playwright/test'
 
-import { SOLANA_NETWORKS } from '../../../../src/config/networks.ts'
-import { buildSolanaNativeTransfer } from '../../../../src/infrastructure/chains/solana/solana-transaction-builder.ts'
+import { SOLANA_NETWORKS } from '../../../../src/config/networks'
+import { buildSolanaNativeTransfer } from '../../../../src/infrastructure/chains/solana/solana-transaction-builder'
 
 const sender = 'HAgk14JpMQLgt6rVgv7cBQFJWFto5Dqxi472uT3DKpqk'
 const recipient = 'SysvarRent111111111111111111111111111111111'

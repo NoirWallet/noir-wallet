@@ -748,7 +748,7 @@ function expireProductionActivityHistory() {
 
 async function openProductionActivityNotification(id: string) {
   const read = async () => {
-    const response = await chrome.runtime.sendMessage({ type: 'GET_ACTIVITY', action: 'read' })
+    const response = await chrome.runtime.sendMessage({ type: 'activity/read', action: 'read' })
     return (response?.result ?? null) as ActivityReadModel | null
   }
   await new ActivityNotifications({

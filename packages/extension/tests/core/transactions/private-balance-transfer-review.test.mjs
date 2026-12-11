@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { createPrivateBalanceTransferReview } from '../../../src/popup/services/private-balance-transfer-review.ts'
+import { createPrivateBalanceTransferReview } from '../../../src/popup/services/private-balance-transfer-review'
 
 const recipient = '0x8b3400000000000000000000000000000085cea1'
 const contract = '0xaf88d065e77c8cc2239327c5edb3a432268e5831'

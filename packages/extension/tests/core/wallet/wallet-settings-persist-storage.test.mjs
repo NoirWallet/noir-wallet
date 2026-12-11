@@ -2,8 +2,8 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { createStore } from 'zustand/vanilla'
 import { persist } from 'zustand/middleware'
-import { createWalletSettingsPersistStorage } from '../../../src/lib/wallet-settings-persist-storage.ts'
-import { patchStoredWalletSettings } from '../../../src/lib/wallet-settings-storage.ts'
+import { createWalletSettingsPersistStorage } from '../../../src/lib/wallet-settings-persist-storage'
+import { patchStoredWalletSettings } from '../../../src/lib/wallet-settings-storage'
 
 function withChromeStorage(initialValue, run) {
   const originalChrome = globalThis.chrome

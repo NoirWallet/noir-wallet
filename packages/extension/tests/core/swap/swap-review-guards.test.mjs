@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 
-import { nativeZecNearIntentsReviewChanged } from '../../../src/services/clients/near-intents/native-zec-swap.ts'
-import { privateFundingMinimumShortfall } from '../../../src/popup/pages/swap/utils/private-funding-minimum.ts'
+import { nativeZecNearIntentsReviewChanged } from '../../../src/services/clients/near-intents/native-zec-swap'
+import { privateFundingMinimumShortfall } from '../../../src/popup/pages/swap/utils/private-funding-minimum'
 
 const now = 1_700_000_000_000
 const destination = {

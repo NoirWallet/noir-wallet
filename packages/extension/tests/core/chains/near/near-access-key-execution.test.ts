@@ -3,15 +3,15 @@ import { describe, it } from 'node:test'
 
 import { base58 } from '@scure/base'
 
-import { parseNearDAppTransaction } from '../../../../src/core/chains/near/dapp-codecs.ts'
-import { NEAR_NETWORKS } from '../../../../src/config/networks.ts'
+import { parseNearDAppTransaction } from '../../../../src/core/chains/near/dapp-codecs'
+import { NEAR_NETWORKS } from '../../../../src/config/networks'
 import {
   mlDsa65PublicKeyHash,
   NEAR_ML_DSA_65_PUBLIC_KEY_BYTES,
   parseNearAnyPublicKey
-} from '../../../../src/core/chains/near/keys/public-key.ts'
-import { NativeTransferProviderError } from '../../../../src/core/dapp/native-transfer-provider.ts'
-import { parseSigningCommandId } from '../../../../src/core/keyring/ports/signing.ts'
+} from '../../../../src/core/chains/near/keys/public-key'
+import { NativeTransferProviderError } from '../../../../src/core/dapp/native-transfer-provider'
+import { parseSigningCommandId } from '../../../../src/core/keyring/ports/signing'
 import {
   estimateNearAccessKeyFee,
   NearAccessKeyExecutor,
@@ -24,12 +24,12 @@ import {
   type NearAccessKeySigner,
   type NearAccessKeyTransaction,
   type NearTransactionStatus
-} from '../../../../src/infrastructure/chains/near/index.ts'
+} from '../../../../src/infrastructure/chains/near/index'
 import {
   createNearRpcClient,
   NearRpcError
-} from '../../../../src/infrastructure/chains/near/near-rpc-client.ts'
-import { adaptNearPreparedSigning } from '../../../../src/infrastructure/keyring/multichain/signing-adapter-near.ts'
+} from '../../../../src/infrastructure/chains/near/near-rpc-client'
+import { adaptNearPreparedSigning } from '../../../../src/infrastructure/keyring/multichain/signing-adapter-near'
 
 const CHAIN_ID = 'near:testnet' as const
 const ACCOUNT = 'alice.near'

@@ -1,30 +1,30 @@
 import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
 
-import { nearAccountCreateUrl } from '../../../../src/config/near-account-creation.ts'
+import { nearAccountCreateUrl } from '../../../../src/config/near-account-creation'
 import {
   encodeNearBase58,
   nearImplicitAccountIdFromPublicKey
-} from '../../../../src/core/chains/near/identifiers.ts'
-import { NEAR_ML_DSA_65_PUBLIC_KEY_BYTES } from '../../../../src/core/chains/near/keys/public-key.ts'
+} from '../../../../src/core/chains/near/identifiers'
+import { NEAR_ML_DSA_65_PUBLIC_KEY_BYTES } from '../../../../src/core/chains/near/keys/public-key'
 import {
   NEAR_FULL_ACCESS_KEYS_STORAGE_KEY,
   createNearAccessKeyStore,
   type NearAccessKeyStoragePort
-} from '../../../../src/core/chains/near/access-keys/index.ts'
+} from '../../../../src/core/chains/near/access-keys/index'
 import {
   NEAR_ACCOUNT_CREATE_TIMEOUT_MS,
   NearAccountCreateResponseError,
   NearAccountCreationRequestError,
   submitNearAccountCreation,
   type NearAccountCreationRejectionReason
-} from '../../../../src/infrastructure/chains/near/account-creation/index.ts'
-import { observeNearAccountAccess } from '../../../../src/background/near/near-account-access-observation.ts'
-import { selectNearAccountCreationKey } from '../../../../src/background/near/near-account-creation-key.ts'
+} from '../../../../src/infrastructure/chains/near/account-creation/index'
+import { observeNearAccountAccess } from '../../../../src/background/network/near/near-account-access-observation'
+import { selectNearAccountCreationKey } from '../../../../src/background/network/near/near-account-creation-key'
 import {
   NEAR_IDENTITY_PIN_STORAGE_KEY,
   createNearIdentityPinStore
-} from '../../../../src/background/near/near-identity-pin.ts'
+} from '../../../../src/background/network/near/near-identity-pin'
 import {
   NEAR_ACCOUNT_CREATION_INTENT_STORAGE_KEY,
   NEAR_ACCOUNT_CREATION_POLL_INTERVAL_MS,
@@ -35,8 +35,8 @@ import {
   type NearAccountCreationChain,
   type NearAccountCreationDiagnosticStage,
   type NearAccountCreationKeyMaterial
-} from '../../../../src/background/near/near-named-account.ts'
-import { parseTrustedExtensionRuntimeMessage } from '../../../../src/lib/runtime-message-security.ts'
+} from '../../../../src/background/network/near/near-named-account'
+import { parseTrustedExtensionRuntimeMessage } from '../../../../src/lib/runtime-message-security'
 
 const PUBLIC_KEY = 'ed25519:6j4b6zUaty6fD1awqcGCCU9JYGCWYUgdJhQrzfZhqE25'
 const IMPLICIT = nearImplicitAccountIdFromPublicKey(PUBLIC_KEY)
@@ -548,7 +548,9 @@ describe('NEAR pinned identity refresh', () => {
 describe('NEAR account creation messages and key selection', () => {
   it('accepts the popup fields and rejects a public key or mnemonic', () => {
     const message = {
-      type: 'NEAR_NAMED_ACCOUNT_CREATE',
+      type: 'network/named-account',
+      chain: 'near',
+      action: 'create',
       walletId: 'wallet-1',
       accountId: 'account-1',
       nearAccountId: 'alice.near'

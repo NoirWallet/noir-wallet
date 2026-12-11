@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import { expect } from '@playwright/test'
-import { assertPasswordChangeCredentialInventorySupported } from '../../../src/infrastructure/keyring/migration/credential-password-change-support.ts'
+import { assertPasswordChangeCredentialInventorySupported } from '../../../src/infrastructure/keyring/migration/credential-password-change-support'
 
 function discovery(keySource) {
   return {

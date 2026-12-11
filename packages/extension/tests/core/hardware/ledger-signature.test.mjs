@@ -3,8 +3,8 @@ import { expect } from '@playwright/test'
 import {
   normalizeLedgerTransparentSignature,
   parseLedgerPcztSignatures
-} from '../../../src/lib/ledger/signature.ts'
-import { bytesToBase64 } from '../../../src/lib/bytes.ts'
+} from '../../../src/lib/ledger/signature'
+import { bytesToBase64 } from '../../../src/lib/bytes'
 
 test('normalizes Ledger transparent recovery bit and rejects malformed signatures', () => {
   const raw = Uint8Array.from([0x31, 0x06, 0x02, 0x01, 0x01, 0x02, 0x01, 0x01, 0x01])

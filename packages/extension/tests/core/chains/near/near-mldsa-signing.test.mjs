@@ -6,7 +6,7 @@ import { expect } from '@playwright/test'
 import * as utils from 'near-api-js/lib/utils/index.js'
 
 import init, { WalletEngine } from '../../../../src/infrastructure/generated/wasm/multichain/wallet_wasm.js'
-import { MultichainWorkerRuntime } from '../../../../src/infrastructure/keyring/multichain/worker-runtime.ts'
+import { MultichainWorkerRuntime } from '../../../../src/infrastructure/keyring/multichain/worker-runtime'
 
 const CHAIN_ID = 'near:testnet'
 const PASSWORD = 'near-mldsa-signing-test'

@@ -15,7 +15,7 @@ import {
   replaceDAppAuthorization,
   replaceDAppChainAuthorization,
   summarizeDAppPrivateExecutionSupport
-} from '../../../src/core/dapp/dapp-manager.ts'
+} from '../../../src/core/dapp/dapp-manager'
 
 const connectedAt = 1_700_000_000_000
 

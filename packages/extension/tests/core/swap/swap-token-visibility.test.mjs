@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import { expect } from '@playwright/test'
 import '../services/install-build-defines.ts'
-import { filterManuallyHiddenSwapTokens } from '../../../src/popup/components/tokens/token-picker/normal/token-visibility.ts'
+import { filterManuallyHiddenSwapTokens } from '../../../src/popup/components/tokens/token-picker/normal/token-visibility'
 
 function token(assetId, chainId, address, symbol, isNative = false) {
   return {

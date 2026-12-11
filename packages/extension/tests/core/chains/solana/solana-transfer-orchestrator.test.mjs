@@ -7,17 +7,17 @@ import {
   createInitialProductChainRegistry,
   getBundledInitialProductAssetDefinitions,
   parseChainId
-} from '../../../../src/core/chains/registry/index.ts'
+} from '../../../../src/core/chains/registry/index'
 import {
   ChromeSessionSolanaPendingTransferStore,
   computeSolanaTransactionFingerprint,
   parseSignedSolanaTransaction,
   SolanaTransferOrchestrator
-} from '../../../../src/infrastructure/chains/solana/index.ts'
-import { InMemoryTransactionRepository } from '../../../../src/infrastructure/persistence/repositories/index.ts'
-import { reportBackgroundSendBroadcast } from '../../../../src/background/analytics/send-broadcast.ts'
-import { isSelectedTransferScope } from '../../../../src/background/transactions/transfer/transfer-account-network-selection.ts'
-import { DEFAULT_NETWORK } from '../../../../src/lib/runtime-network.ts'
+} from '../../../../src/infrastructure/chains/solana/index'
+import { InMemoryTransactionRepository } from '../../../../src/infrastructure/persistence/repositories/index'
+import { reportBackgroundSendBroadcast } from '../../../../src/background/platform/analytics/send-broadcast'
+import { isSelectedTransferScope } from '../../../../src/background/account/transfer-account-network-selection'
+import { DEFAULT_NETWORK } from '../../../../src/lib/runtime-network'
 
 const chainId = parseChainId('solana:EtWTRABZaYq6iMfeYKouRu166VU2xqa1').id
 const sender = 'HAgk14JpMQLgt6rVgv7cBQFJWFto5Dqxi472uT3DKpqk'

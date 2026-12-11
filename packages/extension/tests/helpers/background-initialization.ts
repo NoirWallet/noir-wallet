@@ -6,7 +6,7 @@ export async function waitForBackgroundWalletInitialization(page: Page): Promise
       () =>
         page.evaluate(async () => {
           const response = await chrome.runtime.sendMessage({
-            type: 'GET_BACKGROUND_INITIALIZATION_STATE'
+            type: 'wallet/initialization'
           })
           return response?.ready === true
         }),

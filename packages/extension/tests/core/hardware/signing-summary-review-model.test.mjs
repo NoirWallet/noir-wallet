@@ -3,9 +3,9 @@ import { expect } from '@playwright/test'
 import { readFileSync } from 'node:fs'
 import { hashTypedData } from 'viem'
 
-import { SIGNING_SUMMARY_SCHEMAS } from '../../../src/core/keyring/domain/index.ts'
-import { decodeEvmPermitReview } from '../../../src/infrastructure/chains/evm/evm-permit-review.ts'
-import { buildSigningSummaryReviewModel } from '../../../src/popup/services/signing-review/index.ts'
+import { SIGNING_SUMMARY_SCHEMAS } from '../../../src/core/keyring/domain/index'
+import { decodeEvmPermitReview } from '../../../src/infrastructure/chains/evm/evm-permit-review'
+import { buildSigningSummaryReviewModel } from '../../../src/popup/services/signing-review/index'
 
 const digest = '00'.repeat(32)
 const content = (encoding = 'utf8', value = 'hello') => ({

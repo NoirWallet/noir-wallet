@@ -11,7 +11,7 @@ import {
   createKeystoneEthereumSignRequestUREncoder,
   parseKeystoneEthereumSignature,
   parseKeystoneEthereumSignatureCborBase64
-} from '../../../src/lib/keystone/index.ts'
+} from '../../../src/lib/keystone/index'
 import {
   cancelAllKeystoneEvmSigning,
   getKeystoneEvmSigningRequest,
@@ -19,7 +19,7 @@ import {
   requestKeystoneEvmPersonalSignature,
   requestKeystoneEvmTransactionSignature,
   submitKeystoneEvmSigningResponse
-} from '../../../src/background/hardware/keystone-evm-message-signing.ts'
+} from '../../../src/background/hardware/keystone-evm-message-signing'
 
 const requestId = '9b1deb4d-3b7d-4bad-9bdd-2b0d7b3dcb6d'
 const unsignedTransactionHex =

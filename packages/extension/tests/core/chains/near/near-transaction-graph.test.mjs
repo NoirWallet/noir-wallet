@@ -5,8 +5,8 @@ import {
   createAssetRegistry,
   createInitialProductChainRegistry,
   getBundledInitialProductAssetDefinitions
-} from '../../../../src/core/chains/registry/index.ts'
-import { createNearTransferGraph } from '../../../../src/infrastructure/chains/near/index.ts'
+} from '../../../../src/core/chains/registry/index'
+import { createNearTransferGraph } from '../../../../src/infrastructure/chains/near/index'
 
 const chains = createInitialProductChainRegistry('testnet')
 const assets = createAssetRegistry(chains, getBundledInitialProductAssetDefinitions('testnet'))

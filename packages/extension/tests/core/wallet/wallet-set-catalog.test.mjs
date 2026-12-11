@@ -10,7 +10,7 @@ import {
   renameWalletSet,
   setMainWalletSet,
   switchActiveAccount
-} from '../../../src/core/accounts/application/index.ts'
+} from '../../../src/core/accounts/application/index'
 
 function keyDomain(id, overrides = {}) {
   return {

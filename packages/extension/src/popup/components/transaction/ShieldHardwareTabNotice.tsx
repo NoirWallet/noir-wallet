@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { openShieldHardwareTab } from '@/services/shield/popup/hardware-tab'
+import { openShieldHardwareTab } from '@/popup/pages/shield/client/hardware-tab'
 import { TransactionNotice } from './TransactionNotice'
 
 export function ShieldHardwareTabNotice({ path }: Readonly<{ path: string }>) {

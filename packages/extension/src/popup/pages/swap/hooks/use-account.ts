@@ -9,21 +9,21 @@ import { getAccountDisplayName } from '@/lib/format'
 import { useSettingsStore } from '@/store/settings-store'
 import { getChainEndpointRuntimeKey } from '@/core/chains/chain-endpoint-settings'
 import { useWalletAssets } from '@/popup/hooks/useWalletAssets'
-import { nearPrivateSwapExecutionAvailable } from '@/services/swap/popup/near-quote-asset-execution'
+import { nearPrivateSwapExecutionAvailable } from '@/popup/pages/swap/model/near-quote-asset-execution'
 import { supportsEvmPrivateExecution } from '@/core/chains/evm'
 import { useNearMessageKeyFacts } from '@/popup/hooks/useNearMessageKeyFacts'
 import {
   canAuthorizeNearConfidentialShield,
   nearShieldKeyUnsupported
-} from '@/services/shield/popup/login'
+} from '@/popup/pages/shield/model/login'
 import {
   hasNativeZecConfidentialSwapRoute,
   resolveShieldNativeZecSwapAvailable
-} from '@/services/shield/popup/swap-zec-sources'
+} from '@/popup/pages/shield/model/swap-zec-sources'
 import { publishSwapPageFields, readSwapPageState } from '../swap-page-store'
 import { useWalletActionExecutionMode } from '../../../hooks/useWalletActionExecutionMode'
 import type { BalanceDomain } from '../../../components/account/BalanceDomainTabs'
-import type { QuoteDepositExecutionMode } from '@/services/swap/popup/quote-deposit-transfer-client'
+import type { QuoteDepositExecutionMode } from '@/popup/pages/swap/model/quote-deposit-transfer-client'
 
 type SwapAccountInput = {
   readonly searchParams: URLSearchParams

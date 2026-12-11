@@ -40,7 +40,7 @@ import {
   getSwapResultAction,
   getSwapActionLabels,
   type ConfidentialFundingStatusView
-} from '@/services/swap/popup/status-model'
+} from '@/popup/pages/swap/model/status-model'
 
 interface SwapStatusDisplayProps {
   network: Network

@@ -12,7 +12,7 @@ import {
   NEAR_ML_DSA_65_PUBLIC_KEY_BYTES,
   NEAR_ML_DSA_65_PUBLIC_KEY_HASH_DOMAIN,
   NEAR_ML_DSA_65_SIGNATURE_BYTES
-} from '../../../../src/core/chains/near/index.ts'
+} from '../../../../src/core/chains/near/index'
 
 const HASH_DOMAIN = 'near:ml-dsa-65-pubkey-hash:v1'
 const ED25519_KEY = 'ed25519:3StNUx6QwKCgDxygKPgFXhuaz5TVpy3t3WFg6Q9h7j2D'

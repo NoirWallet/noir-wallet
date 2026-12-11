@@ -7,10 +7,10 @@ import {
   cancelNativeZecNearIntentsSwap,
   prepareNativeZecNearIntentsSwap,
   type NativeZecNearIntentsSwapReview
-} from '@/services/swap/popup/native-zec-swap-client'
+} from '@/popup/pages/swap/client/native-zec-swap-client'
 import type { FundingSource, Network } from '@/types'
 import { useQuoteReview, useQuoteReviewTimer } from './useQuoteReview'
-import { nativeZecQuoteTerms } from '@/services/swap/popup/quote-review'
+import { nativeZecQuoteTerms } from '@/popup/pages/swap/model/quote-review'
 
 type ZcashTransferQuoteScope = Readonly<{
   network: Network

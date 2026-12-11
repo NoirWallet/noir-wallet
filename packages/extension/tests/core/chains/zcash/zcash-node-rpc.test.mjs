@@ -4,7 +4,7 @@ import assert from 'node:assert/strict'
 import {
   lookupTransaction,
   getTransactionConfirmations
-} from '../../../../src/lib/zcash-node-rpc.ts'
+} from '../../../../src/lib/zcash-node-rpc'
 
 const NODE = 'https://node.example'
 const originalFetch = globalThis.fetch

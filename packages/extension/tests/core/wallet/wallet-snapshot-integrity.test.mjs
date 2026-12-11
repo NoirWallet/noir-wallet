@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { closeConnection, inspectWalletDbEntry, saveWalletDb } from '../../../src/lib/indexed-db.ts'
+import { closeConnection, inspectWalletDbEntry, saveWalletDb } from '../../../src/lib/indexed-db'
 
 test('wallet snapshots require real, nonempty bytes and consistent positive chunks', async () => {
   const metadata = { version: 1 }

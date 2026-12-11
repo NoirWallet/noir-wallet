@@ -1,3 +1,5 @@
+import { request } from '@/lib/runtime-request'
+import { runtimeReplyRecord } from '@/background/runtime/response'
 import { ANALYTICS_EVENTS, sendAnalyticsEvent } from '@/lib/analytics'
 import { getResponseErrorMessage } from '@/lib/errors'
 import { useEffect, useMemo, useState } from 'react'
@@ -98,11 +100,14 @@ export function ImportPrivateKey() {
     if (!chainFamily || !AVAILABLE_FAMILY_SET.has(chainFamily)) {
       throw new Error('Private-key preview failed')
     }
-    const response: unknown = await chrome.runtime.sendMessage({
-      type: 'PREVIEW_PRIVATE_KEY_WALLET',
-      privateKey: privateKey.trim(),
-      chainFamily
-    })
+    const response: unknown = runtimeReplyRecord(
+      await request({
+        type: 'credentials/private-key',
+        action: 'preview',
+        privateKey: privateKey.trim(),
+        chainFamily
+      })
+    )
     if (
       typeof response !== 'object' ||
       response === null ||
@@ -164,7 +169,7 @@ export function ImportPrivateKey() {
     let failure: string | null = null
     try {
       for (const message of messages) {
-        const response: unknown = await chrome.runtime.sendMessage(message)
+        const response: unknown = runtimeReplyRecord(await request(message))
         if (
           typeof response !== 'object' ||
           response === null ||
@@ -204,12 +209,15 @@ export function ImportPrivateKey() {
     setSubmitting(true)
     setError(null)
     try {
-      const response: unknown = await chrome.runtime.sendMessage({
-        type: 'IMPORT_PRIVATE_KEY_WALLET',
-        privateKey: privateKey.trim(),
-        chainFamily,
-        displayName: displayName.trim()
-      })
+      const response: unknown = runtimeReplyRecord(
+        await request({
+          type: 'credentials/private-key',
+          action: 'import',
+          privateKey: privateKey.trim(),
+          chainFamily,
+          displayName: displayName.trim()
+        })
+      )
       if (
         typeof response !== 'object' ||
         response === null ||

@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import { expect } from '@playwright/test'
 
-import { NEAR_NETWORKS } from '../../../../src/config/networks.ts'
+import { NEAR_NETWORKS } from '../../../../src/config/networks'
 import {
   createAddressGatedChainRegistry,
   createAssetRegistry,
@@ -9,25 +9,25 @@ import {
   filterAssetDefinitionsForChains,
   getBundledInitialProductAssetDefinitions,
   getZcashChainId
-} from '../../../../src/core/chains/registry/index.ts'
+} from '../../../../src/core/chains/registry/index'
 import {
   nearFungibleAssetId,
   nearPortfolioPrivateAccountId,
   nearProtocolAssetIdFromWalletAsset,
   selectNearPortfolioTokens
-} from '../../../../src/core/chains/near/near-portfolio-assets.ts'
+} from '../../../../src/core/chains/near/near-portfolio-assets'
 import {
   embeddedConfidentialRaw,
   selectDomainBalanceRaw
-} from '../../../../src/core/portfolio/domain-balance-policy.ts'
-import { parsePortfolioBalanceSnapshot } from '../../../../src/core/portfolio/portfolio-parsing.ts'
+} from '../../../../src/core/portfolio/domain-balance-policy'
+import { parsePortfolioBalanceSnapshot } from '../../../../src/core/portfolio/portfolio-parsing'
 import {
   ChromeDetectedNearAssetCatalogRepository,
   getDetectedNearAssetCatalogStorageKey,
   parseDetectedNearAssetRecord
-} from '../../../../src/infrastructure/chains/near/near-detected-asset-catalog.ts'
-import { createNearSupplementalAssetRegistry } from '../../../../src/infrastructure/chains/near/near-supplemental-asset-registry.ts'
-import { readNearPortfolioSource } from '../../../../src/infrastructure/chains/near/near-portfolio-source.ts'
+} from '../../../../src/infrastructure/chains/near/near-detected-asset-catalog'
+import { createNearSupplementalAssetRegistry } from '../../../../src/infrastructure/chains/near/near-supplemental-asset-registry'
+import { readNearPortfolioSource } from '../../../../src/infrastructure/chains/near/near-portfolio-source'
 
 const nearChainId = NEAR_NETWORKS.testnet.chainId
 const mainAddress = '5510e2b44cae6eb807e3e0e45d579dda058c274abcba15e5cb84636f5d1ee412'

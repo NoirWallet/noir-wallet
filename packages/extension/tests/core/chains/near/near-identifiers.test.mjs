@@ -6,7 +6,7 @@ import {
   nearPublicKeyFromImplicitAccountId,
   parseNearAccountId,
   parseNearPublicKey
-} from '../../../../src/core/chains/near/index.ts'
+} from '../../../../src/core/chains/near/index'
 
 describe('NEAR identifiers', () => {
   it('accepts canonical named and implicit accounts', () => {

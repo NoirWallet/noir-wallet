@@ -3,7 +3,7 @@ import { resolveChainIconAlias } from '@/lib/chain-icon'
 import { cn } from '@/lib/utils'
 import { AccountDomainBadge } from '../account/AccountDomainBadge'
 import { ChainIcon } from '../common/ChainIcon'
-import { SHIELD_PROVIDERS } from '@/services/shield/popup/provider-presentation'
+import { SHIELD_PROVIDERS } from '@/popup/pages/shield/model/provider-presentation'
 import { ShieldProviderLogo } from '../portfolio/shield-providers'
 import { TransactionReferenceValue } from './TransactionReferenceValue'
 

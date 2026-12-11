@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { createNymPrewarmTrigger } from '../../../../src/core/nym/prewarm.ts'
+import { createNymPrewarmTrigger } from '../../../../src/core/nym/prewarm'
 
 const settle = () => new Promise(resolve => setImmediate(resolve))
 

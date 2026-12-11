@@ -1,7 +1,7 @@
 import { useEffect, type ComponentProps } from 'react'
 import type { PortfolioReadModel } from '@/core/portfolio'
 import { supportsEvmPrivateExecution } from '@/core/chains/evm'
-import { getShieldTransferChainIds } from '@/services/shield/popup/transfer'
+import { getShieldTransferChainIds } from '@/popup/pages/shield/model/transfer'
 import type { AccountNetworksView } from '@/core/accounts/account-networks-view'
 import { PortfolioShell } from './PortfolioShell'
 import { resolvePortfolioChainSelection } from '@/popup/services/portfolio-presentation'
@@ -76,7 +76,7 @@ export function MultichainPortfolioPanel({
     const recheck = async () => {
       if (!document.hidden) {
         await chrome.runtime
-          .sendMessage({ type: 'RECHECK_FAST_PENDING_TRANSACTIONS' })
+          .sendMessage({ type: 'activity/monitor', action: 'recheck-fast' })
           .catch(() => {})
       }
       if (active) timer = setTimeout(() => void recheck(), FAST_TRANSACTION_RECHECK_INTERVAL_MS)

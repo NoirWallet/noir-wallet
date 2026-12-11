@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { buildExampleMultichainSessionRequest } from '../../../../sdk/example/src/multichain-session-request.ts'
+import { buildExampleMultichainSessionRequest } from '../../../../sdk/example/src/multichain-session-request'
 
 const zcash = {}
 const evm = {}

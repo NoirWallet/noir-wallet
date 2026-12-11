@@ -1,15 +1,15 @@
 import { test } from 'node:test'
 import { expect } from '@playwright/test'
 
-import { parseAccountId } from '../../../../src/core/accounts/domain/index.ts'
+import { parseAccountId } from '../../../../src/core/accounts/domain/index'
 import {
   buildActivityReadModel,
   parseActivityReadModel
-} from '../../../../src/core/activity/index.ts'
-import { parseKeyDomainId } from '../../../../src/core/keyring/domain/index.ts'
-import { mapZcashV1TransactionToActivityItem } from '../../../../src/infrastructure/activity/index.ts'
-import { mapZcashSelfTransferReceipt } from '../../../../src/infrastructure/activity/zcash-v1-activity-source.ts'
-import { filterActivityItems } from '../../../../src/popup/services/activity-list-model.ts'
+} from '../../../../src/core/activity/index'
+import { parseKeyDomainId } from '../../../../src/core/keyring/domain/index'
+import { mapZcashV1TransactionToActivityItem } from '../../../../src/infrastructure/activity/index'
+import { mapZcashSelfTransferReceipt } from '../../../../src/infrastructure/activity/zcash-v1-activity-source'
+import { filterActivityItems } from '../../../../src/popup/services/activity-list-model'
 
 const scope = {
   keyDomainId: parseKeyDomainId('key-domain:zcash-v1'),

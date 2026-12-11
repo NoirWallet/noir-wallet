@@ -6,14 +6,14 @@ globalThis.__NYM_PRIVATE_BROADCAST__ = true
 globalThis.__DEBUG_LOGS__ = true
 
 const { createNymRouteLog, describeNymRouting } =
-  await import('../../../../src/core/nym/route-log.ts')
-const { createNymRoutedFetch } = await import('../../../../src/core/nym/fetch-router.ts')
-const { classifyNymRequest } = await import('../../../../src/core/nym/route-policy.ts')
-const { nymTunnelRequestLabel } = await import('../../../../src/offscreen/nym-tunnel-host.ts')
+  await import('../../../../src/core/nym/route-log')
+const { createNymRoutedFetch } = await import('../../../../src/core/nym/fetch-router')
+const { classifyNymRequest } = await import('../../../../src/core/nym/route-policy')
+const { nymTunnelRequestLabel } = await import('../../../../src/offscreen/nym-tunnel-host')
 const { NYM_ROUTE_GROUPS, nymRouteGroupSwitches } =
-  await import('../../../../src/core/nym/private-broadcast-protocol.ts')
+  await import('../../../../src/core/nym/private-broadcast-protocol')
 const { readNymRouting } =
-  await import('../../../../src/infrastructure/chains/nym-private-broadcast-preferences.ts')
+  await import('../../../../src/infrastructure/chains/nym-private-broadcast-preferences')
 
 const NODE = 'https://node.example'
 const SERVICE = 'cash.z.wallet.sdk.rpc.CompactTxStreamer'

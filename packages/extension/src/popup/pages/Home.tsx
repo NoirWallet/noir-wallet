@@ -1,3 +1,5 @@
+import { request } from '@/lib/runtime-request'
+import { runtimeReplyRecord } from '@/background/runtime/response'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Icon } from '@iconify/react'
 import { Tabs, TabsContent } from '../components/ui/tabs'
@@ -76,19 +78,22 @@ import {
   resolveHomeAssetDomainDisplay,
   resolveHomePortfolioTotalStatus
 } from '../services/home-asset-breakdown'
-import { buildShieldActionPath, selectHomeActions } from '@/services/shield/popup/action-selection'
+import {
+  buildShieldActionPath,
+  selectHomeActions
+} from '@/popup/pages/shield/model/action-selection'
 import { nativePoolProviderId } from '@/services/shield'
-import { isNativePoolProvider } from '@/services/shield/popup/selection'
-import { canSwapNativeShieldZec } from '@/services/shield/popup/swap-zec-sources'
+import { isNativePoolProvider } from '@/popup/pages/shield/model/selection'
+import { canSwapNativeShieldZec } from '@/popup/pages/shield/model/swap-zec-sources'
 import { resolveHomeActionAvailability } from '../services/home-action-availability'
-import { nearShieldKeyUnsupported } from '@/services/shield/popup/login'
+import { nearShieldKeyUnsupported } from '@/popup/pages/shield/model/login'
 import { useNearMessageKeyFacts } from '@/popup/hooks/useNearMessageKeyFacts'
 import { NearKeyUnsupportedHint } from '@/popup/components/near/NearKeyUnsupportedHint'
-import { prewarmInitialSwapCatalog } from '../../services/swap/popup/catalog-loading'
+import { prewarmInitialSwapCatalog } from '../../popup/pages/swap/model/catalog-loading'
 import {
   createSwapTokenPreferenceScope,
   resolveSharedSwapPair
-} from '../../services/swap/popup/token-selection'
+} from '../../popup/pages/swap/model/token-selection'
 import { useSwapPreferences } from '@/store/swap-store'
 import { isRetainedV1ZcashOnlyAccount } from '@/core/wallet/account-network-selection'
 import { useTranslation } from '@/popup/i18n'
@@ -725,7 +730,7 @@ export function Home() {
     if (syncActionPending || latestModeScopeKey.current !== modeScopeKey) return
     setSyncActionScope(modeScopeKey)
     try {
-      const response = await chrome.runtime.sendMessage({ type: 'BACKGROUND_SYNC' })
+      const response = runtimeReplyRecord(await request({ type: 'network/sync', action: 'start' }))
       if (response?.success !== true) throw new Error('Unable to retry Zcash sync')
     } catch {
       if (latestModeScopeKey.current === modeScopeKey) toast.error('Unable to retry Zcash sync')

@@ -3,8 +3,8 @@ import { test } from 'node:test'
 import { expect } from '@playwright/test'
 import { initEccLib, networks, payments } from 'bitcoinjs-lib'
 
-import { createBitcoinActivityHistorySource } from '../../../../src/infrastructure/chains/bitcoin/bitcoin-activity-history-source.ts'
-import { BitcoinRpcError } from '../../../../src/infrastructure/chains/bitcoin/bitcoin-esplora-client.ts'
+import { createBitcoinActivityHistorySource } from '../../../../src/infrastructure/chains/bitcoin/bitcoin-activity-history-source'
+import { BitcoinRpcError } from '../../../../src/infrastructure/chains/bitcoin/bitcoin-esplora-client'
 
 initEccLib(secp256k1)
 

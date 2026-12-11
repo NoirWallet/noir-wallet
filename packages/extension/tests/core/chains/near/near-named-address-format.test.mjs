@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
 
-import { formatSortAddress } from '../../../../src/lib/format.ts'
+import { formatSortAddress } from '../../../../src/lib/format'
 
 describe('formatSortAddress NEAR ids', () => {
   it('keeps a .near or .testnet suffix instead of the 12-character truncation', () => {

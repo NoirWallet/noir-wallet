@@ -1,10 +1,10 @@
 import { test } from 'node:test'
 import { expect } from '@playwright/test'
 
-import { parseSigningCommandId } from '../../../../src/core/keyring/ports/index.ts'
-import { buildSolanaNativeTransfer } from '../../../../src/infrastructure/chains/solana/solana-transaction-builder.ts'
-import { encodeSolanaBase58 } from '../../../../src/infrastructure/chains/solana/solana-rpc-codecs.ts'
-import { adaptSolanaPreparedSigning } from '../../../../src/infrastructure/keyring/multichain/signing-adapter-solana.ts'
+import { parseSigningCommandId } from '../../../../src/core/keyring/ports/index'
+import { buildSolanaNativeTransfer } from '../../../../src/infrastructure/chains/solana/solana-transaction-builder'
+import { encodeSolanaBase58 } from '../../../../src/infrastructure/chains/solana/solana-rpc-codecs'
+import { adaptSolanaPreparedSigning } from '../../../../src/infrastructure/keyring/multichain/signing-adapter-solana'
 
 const chainId = 'solana:EtWTRABZaYq6iMfeYKouRu166VU2xqa1'
 const sender = 'HAgk14JpMQLgt6rVgv7cBQFJWFto5Dqxi472uT3DKpqk'

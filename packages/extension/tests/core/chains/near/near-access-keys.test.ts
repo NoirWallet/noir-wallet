@@ -15,12 +15,12 @@ import {
   type NearAccessKeyStoragePort,
   type NearAccessKeyView,
   type NearAddKeyOptionsInput
-} from '../../../../src/core/chains/near/access-keys/index.ts'
+} from '../../../../src/core/chains/near/access-keys/index'
 import {
   encodeNearBase58,
   nearImplicitAccountIdFromPublicKey
-} from '../../../../src/core/chains/near/identifiers.ts'
-import { parseNearAnyPublicKey } from '../../../../src/core/chains/near/keys/public-key.ts'
+} from '../../../../src/core/chains/near/identifiers'
+import { parseNearAnyPublicKey } from '../../../../src/core/chains/near/keys/public-key'
 
 const ED25519_A = `ed25519:${'1'.repeat(32)}`
 const ED25519_B = 'ed25519:3StNUx6QwKCgDxygKPgFXhuaz5TVpy3t3WFg6Q9h7j2D'

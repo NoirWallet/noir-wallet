@@ -1,13 +1,13 @@
-import { DedupPromise } from '../../lib/async-utils.ts'
+import { DedupPromise } from '../../lib/async-utils'
 import {
   FEE_QUOTE_TTL_MS,
   MARGINAL_FEE_ZATS,
   MAX_MARGINAL_FEE_ZATS,
   isValidMarginalFeeZats,
   type FeeQuote
-} from '../../config/fee.ts'
-import { marginalFeeForTier } from './fee-policy.ts'
-import { ZcashFeeQuoteExpiredError } from './transfer-result.ts'
+} from '../../config/fee'
+import { marginalFeeForTier } from './fee-policy'
+import { ZcashFeeQuoteExpiredError } from './transfer-result'
 
 export interface FeeQuoteContext {
   walletId: string

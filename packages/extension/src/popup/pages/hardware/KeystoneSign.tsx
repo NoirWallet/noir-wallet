@@ -1,3 +1,4 @@
+import { request as sendRuntimeRequest } from '@/lib/runtime-request'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { Icon } from '@iconify/react'
 import { Button } from '../../components/ui/button'
@@ -34,7 +35,7 @@ import {
 } from '@/lib/hardware-tab'
 import { base64ToBytes, bytesToBase64 } from '@/lib/bytes'
 import { zcashWalletRuntimeClient } from '@/popup/services/zcash-wallet-runtime-client'
-import { rheaSwapClient } from '@/services/swap/popup/rhea-swap-client'
+import { rheaSwapClient } from '@/popup/pages/swap/client/rhea-swap-client'
 import { useWalletStore } from '@/store/wallet-store'
 import { useSettingsStore } from '@/store/settings-store'
 import { buildAccountKey, useAccountDataStore } from '@/store/account-data-store'
@@ -189,7 +190,7 @@ export function KeystoneSign() {
       if (!message || typeof message !== 'object') return
       const update = message as { type?: string; accountKey?: string; transactionId?: string }
       if (
-        (update.type === 'TRANSACTION_UPDATED' || update.type === 'TRANSACTION_STATUS_UPDATED') &&
+        (update.type === 'activity/updated' || update.type === 'activity/status') &&
         update.accountKey === resultAccountKey &&
         update.transactionId === recordedTransactionId
       ) {
@@ -214,8 +215,9 @@ export function KeystoneSign() {
       setBuiltAmount(null)
       setRecordedTransactionId(undefined)
       try {
-        const res = await chrome.runtime.sendMessage({
-          type: 'HW_PCZT_BUILD',
+        const res = await sendRuntimeRequest({
+          type: 'hardware/pczt',
+          action: 'build',
           requestId,
           walletId: req.walletId,
           accountId: req.accountId,
@@ -315,7 +317,7 @@ export function KeystoneSign() {
   ) => {
     if (!req.dappRequestId) return
     chrome.runtime
-      .sendMessage({ type: 'HW_SIGN_RESULT', requestId: req.dappRequestId, ...result })
+      .sendMessage({ type: 'hardware/sign-result', requestId: req.dappRequestId, ...result })
       .catch(console.error)
   }
 
@@ -344,8 +346,9 @@ export function KeystoneSign() {
       if (!feeZec) {
         throw new Error('Network fee estimate is unavailable. Review the transaction again.')
       }
-      const addResponse = await chrome.runtime.sendMessage({
-        type: 'ADD_TRANSACTION',
+      const addResponse = await sendRuntimeRequest({
+        type: 'activity/record',
+        action: 'add',
         accountKey,
         transaction: {
           txHash: '',
@@ -378,16 +381,18 @@ export function KeystoneSign() {
 
       setRetryable(false)
       failureStage = 'prepare'
-      const submission = await chrome.runtime.sendMessage(
+      const submission = await sendRuntimeRequest(
         'signatures' in signed
           ? {
-              type: 'SUBMIT_LEDGER_SIGNATURES',
+              type: 'hardware/pczt',
+              action: 'ledger-signatures',
               requestId,
               transactionId,
               signatures: signed.signatures
             }
           : {
-              type: 'SUBMIT_HARDWARE_PCZT',
+              type: 'hardware/pczt',
+              action: 'submit',
               requestId,
               transactionId,
               signedPcztBase64: signed.signedPcztBase64
@@ -431,8 +436,9 @@ export function KeystoneSign() {
       }
 
       try {
-        const updateResponse = await chrome.runtime.sendMessage({
-          type: 'UPDATE_TRANSACTION',
+        const updateResponse = await sendRuntimeRequest({
+          type: 'activity/record',
+          action: 'update',
           accountKey,
           transactionId,
           updates: {
@@ -456,8 +462,9 @@ export function KeystoneSign() {
       try {
         // Swaps are tracked by the cross-chain monitor; plain Zcash txs on-chain
         if (request.kind === 'swap' && request.monitorParams) {
-          await chrome.runtime.sendMessage({
-            type: 'START_TRANSACTION_MONITOR',
+          await sendRuntimeRequest({
+            type: 'activity/monitor',
+            action: 'start',
             swap: {
               ...request.monitorParams,
               amountIn: sentAmount,
@@ -468,8 +475,9 @@ export function KeystoneSign() {
             }
           })
         } else {
-          await chrome.runtime.sendMessage({
-            type: 'START_ZCASH_TX_MONITOR',
+          await sendRuntimeRequest({
+            type: 'activity/monitor',
+            action: 'zcash-start',
             tx: {
               txHash: hash,
               accountKey,
@@ -531,7 +539,8 @@ export function KeystoneSign() {
       if (transactionId && !broadcastHash) {
         chrome.runtime
           .sendMessage({
-            type: 'UPDATE_TRANSACTION',
+            type: 'activity/record',
+            action: 'update',
             accountKey,
             transactionId,
             updates: { status: 'failed', notified: true }

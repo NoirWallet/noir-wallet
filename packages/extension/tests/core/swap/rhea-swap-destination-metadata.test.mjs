@@ -5,13 +5,13 @@ import {
   parseRheaSwapTransactionBinding,
   parseTransactionId,
   parseTransactionSegmentId
-} from '../../../src/core/transactions/domain/index.ts'
+} from '../../../src/core/transactions/domain/index'
 import {
   createStoredTransactionGraphRecord,
   parseStoredTransactionGraphRecord
-} from '../../../src/infrastructure/persistence/repositories/indexed-db-transaction-database.ts'
-import { createRheaSwapBinding } from '../../../src/services/swap/popup/quote-deposit-transfer-client.ts'
-import { resolveActivityDisplayAmount } from '../../../src/popup/services/multichain-activity-presentation.ts'
+} from '../../../src/infrastructure/persistence/repositories/indexed-db-transaction-database'
+import { createRheaSwapBinding } from '../../../src/popup/pages/swap/model/quote-deposit-transfer-client'
+import { resolveActivityDisplayAmount } from '../../../src/popup/services/multichain-activity-presentation'
 
 const sourceAssetId = 'eip155:42161/erc20:0xaf88d065e77c8cc2239327c5edb3a432268e5831'
 const destinationAssetId = 'eip155:56/erc20:0x8ac76a51cc950d9822d68b83fe1ad97b32cd580d'

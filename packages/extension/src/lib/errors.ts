@@ -23,7 +23,18 @@ export function getResponseErrorMessage(response: unknown): string | undefined {
     !('error' in response)
   )
     return undefined
-  return typeof response.error === 'string' ? response.error : undefined
+  if (typeof response.error !== 'string') return undefined
+  if (response.error.startsWith('{')) {
+    try {
+      const parsed = JSON.parse(response.error) as { error?: unknown }
+      if (parsed && typeof parsed === 'object' && typeof parsed.error === 'string') {
+        return parsed.error
+      }
+    } catch {
+      // The runtime error is a plain message that happens to start with "{".
+    }
+  }
+  return response.error
 }
 
 export function isWalletSnapshotRecoveryError(error: unknown): boolean {
@@ -71,6 +82,11 @@ export function isRpcEndpointError(error: unknown): boolean {
 }
 
 const ERROR_MAPPINGS: ErrorMapping[] = [
+  {
+    pattern: /Extension context invalidated/i,
+    message: 'Close this wallet window and open it again.',
+    retryable: true
+  },
   {
     pattern: /^Swap review is unavailable\. Review the Swap again\.$/i,
     message: 'Get a new quote and review it again.',

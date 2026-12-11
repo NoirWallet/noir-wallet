@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import { expect } from '@playwright/test'
-import { NymPrivateFetchError } from '../../../src/core/nym/private-fetch-relay.ts'
-import { createJsonRpcFailoverFetch } from '../../../src/infrastructure/chains/json-rpc-failover-fetch.ts'
+import { NymPrivateFetchError } from '../../../src/core/nym/private-fetch-relay'
+import { createJsonRpcFailoverFetch } from '../../../src/infrastructure/chains/json-rpc-failover-fetch'
 
 const endpoints = [{ url: 'https://primary.example' }, { url: 'https://backup.example' }]
 const request = method => ({ jsonrpc: '2.0', id: 1, method, params: [] })

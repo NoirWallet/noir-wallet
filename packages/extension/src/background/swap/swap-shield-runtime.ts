@@ -1,26 +1,30 @@
 import type { SwapShieldRuntime } from '@/ports/runtime/swap-shield'
-import { ANALYTICS_EVENTS, trackEvent } from '../analytics/reporter'
-import { dappHandler } from '../dapp/dapp-handler'
+import { ANALYTICS_EVENTS, trackEvent } from '@/background/platform/analytics/reporter'
+import { dappHandler } from '@/background/dapp/shared/dapp-handler'
 import {
   requestKeystoneEvmPersonalSignature,
   requestKeystoneEvmTransactionSignature
-} from '../hardware/keystone-evm-message-signing'
+} from '@/background/hardware/keystone-evm-message-signing'
 import {
   nearLedgerSigningBridge,
   solanaLedgerSigningBridge
-} from '../hardware/ledger-signing-bridge'
-import { requestLedgerSignature } from '../hardware/ledger-signing-coordinator'
-import type { BackgroundMultichainRuntime } from '../network/multichain-runtime'
-import { transactionRecorder } from '../transactions/transaction-recorder'
-import { mapEvmWalletRuntimeError } from '../transactions/transfer/evm-wallet-runtime-error'
-import { loadActiveNearTransferContext } from '../transactions/transfer/near-transfer'
-import { loadActiveSolanaTransferContext } from '../transactions/transfer/solana-transfer'
-import { zcashTxMonitor } from '../transactions/zcash-tx-monitor'
-import { accountContextTransition } from '../wallet/account-context-transition'
-import { credentialSession } from '../wallet/credentials/credential-session'
-import { syncScheduler, WalletSyncNotIdleError, withTxSyncPause } from '../wallet/sync-scheduler'
-import { catchUpAfterOnChainTx, markWalletNeedsCatchUp } from '../wallet/tx-sync'
-import { backgroundZcashWalletRuntime } from '../wallet/zcash-wallet-runtime'
+} from '@/background/hardware/ledger-signing-bridge'
+import { requestLedgerSignature } from '@/background/hardware/ledger-signing-coordinator'
+import type { BackgroundMultichainRuntime } from '@/background/network/shared/multichain-runtime'
+import { transactionRecorder } from '@/background/activity/transaction-recorder'
+import { mapEvmWalletRuntimeError } from '@/background/network/evm/evm-wallet-runtime-error'
+import { loadActiveNearTransferContext } from '@/background/network/near/near-transfer'
+import { loadActiveSolanaTransferContext } from '@/background/network/solana/solana-transfer'
+import { zcashTxMonitor } from '@/background/network/zcash/zcash-tx-monitor'
+import { accountContextTransition } from '@/background/account/account-context-transition'
+import { credentialSession } from '@/background/wallet/session/credential-session'
+import {
+  syncScheduler,
+  WalletSyncNotIdleError,
+  withTxSyncPause
+} from '@/background/network/zcash/sync-scheduler'
+import { catchUpAfterOnChainTx, markWalletNeedsCatchUp } from '@/background/network/zcash/tx-sync'
+import { backgroundZcashWalletRuntime } from '@/background/network/zcash/zcash-wallet-runtime'
 
 export function createSwapShieldRuntime(
   getMultichainRuntime: () => BackgroundMultichainRuntime

@@ -4,12 +4,12 @@ import { expect } from '@playwright/test'
 import {
   createAddressGatedChainRegistry,
   createInitialProductChainRegistry
-} from '../../../src/core/chains/registry/index.ts'
-import { createReceiveTargetsClient } from '../../../src/popup/services/receive-targets-client.ts'
+} from '../../../src/core/chains/registry/index'
+import { createReceiveTargetsClient } from '../../../src/popup/services/receive-targets-client'
 import {
   getActiveChainEndpointSettings,
   setActiveChainEndpointSettings
-} from '../../../src/core/chains/chain-endpoint-settings.ts'
+} from '../../../src/core/chains/chain-endpoint-settings'
 
 const keyDomainId = 'wallet:receive-client'
 const accountId = 'account:receive-client:0'
@@ -26,6 +26,7 @@ const chains = createAddressGatedChainRegistry(createInitialProductChainRegistry
 
 function result(overrides = {}) {
   return {
+    ok: true,
     result: {
       generationId: 'storage-v2:generation:receive-client',
       keyDomainId,
@@ -69,7 +70,7 @@ test.describe('Receive targets Popup client', () => {
     const received = await client.getAdditionalTargets({ keyDomainId, accountId })
 
     expect(messages).toEqual([
-      { type: 'GET_ADDITIONAL_RECEIVE_TARGETS', walletId: keyDomainId, accountId }
+      { type: 'receive/targets', walletId: keyDomainId, accountId }
     ])
     expect(received).toMatchObject({
       generationId: 'storage-v2:generation:receive-client',
@@ -146,7 +147,7 @@ test.describe('Receive targets Popup client', () => {
 
   test('maps only the canonical Background error to unavailable', async () => {
     const client = createReceiveTargetsClient(
-      async () => ({ error: 'Receive targets unavailable' }),
+      async () => ({ ok: false, error: 'Receive targets unavailable' }),
       chains
     )
 

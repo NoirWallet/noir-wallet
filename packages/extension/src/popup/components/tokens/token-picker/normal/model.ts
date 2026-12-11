@@ -17,11 +17,11 @@ import {
 import {
   getEnabledSwapChains,
   getUnavailableSwapNetworks
-} from '@/services/swap/popup/catalog-loading'
+} from '@/popup/pages/swap/model/catalog-loading'
 import {
   getNativeEvmSwapDisplayId,
   type TokenSearchFields
-} from '@/services/swap/popup/token-selection'
+} from '@/popup/pages/swap/model/token-selection'
 import type { FundingSource, KeySource, Network, ZcashBalance } from '@/types'
 import type { NearIntentsToken } from '@/services/clients/near-intents/types'
 import type { TokenSelectorNetwork } from '../index'

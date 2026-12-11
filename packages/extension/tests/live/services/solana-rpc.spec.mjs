@@ -1,15 +1,15 @@
 import { expect, test } from '@playwright/test'
 
-import { getSolanaNetworkConfigs, SOLANA_NETWORKS } from '../../../src/config/networks.ts'
-import { readSolanaBalances } from '../../../src/infrastructure/chains/solana/solana-balance-reader.ts'
-import { createSolanaActivityHistorySource } from '../../../src/infrastructure/chains/solana/solana-activity-history-source.ts'
-import { attestSolanaRpcEndpoint } from '../../../src/infrastructure/chains/solana/solana-network-attestation.ts'
-import { createSolanaRpcClient } from '../../../src/infrastructure/chains/solana/solana-rpc-client.ts'
-import { resolveSolanaRpcEndpointOptions } from '../../../src/infrastructure/chains/managed-rpc-endpoints.ts'
+import { getSolanaNetworkConfigs, SOLANA_NETWORKS } from '../../../src/config/networks'
+import { readSolanaBalances } from '../../../src/infrastructure/chains/solana/solana-balance-reader'
+import { createSolanaActivityHistorySource } from '../../../src/infrastructure/chains/solana/solana-activity-history-source'
+import { attestSolanaRpcEndpoint } from '../../../src/infrastructure/chains/solana/solana-network-attestation'
+import { createSolanaRpcClient } from '../../../src/infrastructure/chains/solana/solana-rpc-client'
+import { resolveSolanaRpcEndpointOptions } from '../../../src/infrastructure/chains/managed-rpc-endpoints'
 import {
   fetchRpcRegistry,
   setActiveRpcRegistryDocument
-} from '../../../src/infrastructure/chains/rpc-registry-client.ts'
+} from '../../../src/infrastructure/chains/rpc-registry-client'
 
 test.describe('live trusted Solana RPC profiles', () => {
   test.skip(process.env.LIVE_SOLANA_RPC !== '1', 'Set LIVE_SOLANA_RPC=1 to enable')

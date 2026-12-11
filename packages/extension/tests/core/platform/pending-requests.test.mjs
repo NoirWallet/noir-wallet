@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import { expect } from '@playwright/test'
-import { PendingRequestsManager } from '../../../src/background/approvals/pending-requests.ts'
+import { PendingRequestsManager } from '../../../src/background/dapp/approvals/pending-requests'
 
 test.describe('Pending request context cancellation', () => {
   test('cancels requests outside the active Wallet and Account context', () => {

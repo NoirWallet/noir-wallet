@@ -15,8 +15,8 @@ import {
   KEYSTONE_ACCOUNT_UR_TYPE,
   parseBitcoinAccount,
   parseMultiAccounts
-} from '../../../src/lib/keystone/account-ur.ts'
-import { projectKeystoneBitcoinAccounts } from '../../../src/lib/keystone/public-account-projection.ts'
+} from '../../../src/lib/keystone/account-ur'
+import { projectKeystoneBitcoinAccounts } from '../../../src/lib/keystone/public-account-projection'
 
 const OFFICIAL_MULTI_ACCOUNT_CBOR =
   'a5011ae9181cf30281d9012fa203582102eae4b876a8696134b868f88cc2f51f715f2dbedb7446b8e6edf3d4541c4eb67b06d90130a10188182cf51901f5f500f500f503686b657973746f6e65047828323834373563386438306636633036626166626534366137643137353066336663663235363566370565312e302e32'

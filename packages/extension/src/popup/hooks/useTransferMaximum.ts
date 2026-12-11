@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
-import type { QuoteDepositMaximum } from '@/services/swap/popup/quote-deposit-transfer-client'
+import type { QuoteDepositMaximum } from '@/popup/pages/swap/model/quote-deposit-transfer-client'
 import { useWalletStore } from '@/store/wallet-store'
 import { useSettingsStore } from '@/store/settings-store'
 import { getChainEndpointRuntimeKey } from '@/core/chains/chain-endpoint-settings'

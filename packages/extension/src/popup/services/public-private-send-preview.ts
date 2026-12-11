@@ -13,12 +13,12 @@ import {
   resolveWalletOwnedQuoteAsset,
   resolveWalletSwapSourceToken,
   selectWalletOwnedQuoteAssetExecution
-} from '@/services/swap/popup/quote-deposit-transfer-client'
+} from '@/popup/pages/swap/model/quote-deposit-transfer-client'
 import type { AdditionalReceiveTargetsView } from '@/popup/services/receive-targets-client'
 import {
   buildLiveSwapQuoteRequest,
   isConfidentialSwapDestinationSupported
-} from '@/services/swap/popup/page-model'
+} from '@/popup/pages/swap/model/page-model'
 
 function canonicalNearAccountId(value: string): string | null {
   try {

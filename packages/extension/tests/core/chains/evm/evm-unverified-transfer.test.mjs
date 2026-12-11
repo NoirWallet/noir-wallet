@@ -6,19 +6,19 @@ import {
   createEvmBitcoinChainRegistry,
   getBundledEvmAssetDefinitions,
   parseChainId
-} from '../../../../src/core/chains/registry/index.ts'
+} from '../../../../src/core/chains/registry/index'
 import {
   parseTransactionId,
   parseTransactionSegmentId
-} from '../../../../src/core/transactions/domain/index.ts'
+} from '../../../../src/core/transactions/domain/index'
 import {
   buildEvmTransfer,
   createEvmTransferGraph,
   EvmTransactionError
-} from '../../../../src/infrastructure/chains/evm/index.ts'
-import { mapEvmWalletRuntimeError } from '../../../../src/background/transactions/transfer/evm-wallet-runtime-error.ts'
-import { getEvmSendPrepareError } from '../../../../src/popup/services/evm-send-validation.ts'
-import { EvmWalletClientError } from '../../../../src/popup/services/evm-wallet-client.ts'
+} from '../../../../src/infrastructure/chains/evm/index'
+import { mapEvmWalletRuntimeError } from '../../../../src/background/network/evm/evm-wallet-runtime-error'
+import { getEvmSendPrepareError } from '../../../../src/popup/services/evm-send-validation'
+import { EvmWalletClientError } from '../../../../src/popup/services/evm-wallet-client'
 
 const chainId = parseChainId('eip155:1').id
 const tokenId = `${chainId}/erc20:0x3333333333333333333333333333333333333333`

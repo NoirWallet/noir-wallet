@@ -10,7 +10,7 @@ import {
 import {
   filterTokenPickerRows,
   type TokenSearchFields
-} from '@/services/swap/popup/token-selection'
+} from '@/popup/pages/swap/model/token-selection'
 import { parseTokenBalanceDecimal } from '@/popup/services/token-balance-format'
 
 export interface TokenPickerAsset {

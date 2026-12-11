@@ -6,12 +6,12 @@ import {
   hasSendPickerBalance,
   resolveSendAssetSelection,
   sortSendAssetsByBalanceValue
-} from '../../../src/popup/services/send-asset-order.ts'
-import { estimateShieldSendRouteFee } from '../../../src/services/shield/popup/transfer.ts'
+} from '../../../src/popup/services/send-asset-order'
+import { estimateShieldSendRouteFee } from '../../../src/popup/pages/shield/model/transfer'
 import {
   isExtraTokenPickerAsset,
   sortTokenPickerRows
-} from '../../../src/popup/services/token-selector-visibility.ts'
+} from '../../../src/popup/services/token-selector-visibility'
 
 function candidate(key, amount, priceUsd) {
   return Object.freeze({ key, amount, priceUsd })

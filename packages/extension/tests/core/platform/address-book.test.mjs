@@ -8,8 +8,8 @@ import {
   migrateLegacyContacts,
   parseAddressBookContact,
   readLegacyContactsStorage
-} from '../../../src/core/address-book/address-book.ts'
-import { getBitcoinChainId, getZcashChainId } from '../../../src/core/chains/registry/index.ts'
+} from '../../../src/core/address-book/address-book'
+import { getBitcoinChainId, getZcashChainId } from '../../../src/core/chains/registry/index'
 
 test.describe('Address Book V2', () => {
   test('uses the exact chain and normalized address as the stable contact identity', () => {

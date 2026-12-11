@@ -4,10 +4,10 @@ import {
   createRheaSwapClient,
   getRheaSwapErrorMessage,
   RheaSwapClientError
-} from '../../../src/services/swap/providers/rhea/popup/index.ts'
-import { RHEA_SWAP_CHAIN_CATALOG } from '../../../src/services/swap/providers/rhea/index.ts'
-import { EvmWalletClientError } from '../../../src/popup/services/evm-wallet-client.ts'
-import { isSwapQuotePriceMoved } from '../../../src/services/swap/providers/rhea/quote-errors.ts'
+} from '../../../src/popup/pages/swap/client/rhea/index'
+import { RHEA_SWAP_CHAIN_CATALOG } from '../../../src/services/swap/providers/rhea/index'
+import { EvmWalletClientError } from '../../../src/popup/services/evm-wallet-client'
+import { isSwapQuotePriceMoved } from '../../../src/services/swap/providers/rhea/quote-errors'
 
 function token() {
   return {
@@ -54,7 +54,7 @@ test('shows native NEAR in the from catalog without storing a second wrap.near r
   }
   const client = createRheaSwapClient(async () => {
     sends += 1
-    return { result: { tokens: [usdt, wrap], failedChainIds: [] } }
+    return { ok: true, result: { tokens: [usdt, wrap], failedChainIds: [] } }
   })
   const request = { direction: 'from', tokenListChainIds: [900001] }
   const listed = await client.listTokens(request)
@@ -112,7 +112,7 @@ test('shares one catalog request and retains the last complete snapshot after a 
   const result = { tokens: [{ ...token(), sources: ['nearintents'] }], failedChainIds: [] }
   const client = createRheaSwapClient(async () => {
     sends++
-    return { result: unavailable ? { tokens: [], failedChainIds: [1] } : result }
+    return { ok: true, result: unavailable ? { tokens: [], failedChainIds: [1] } : result }
   })
   const [first, second] = await Promise.all([
     client.listTokens(request),
@@ -136,6 +136,7 @@ test('retains both directions for every supported chain without evicting source 
       chain => chain.tokenListChainId === message.tokenListChainIds[0]
     )
     return {
+      ok: true,
       result: {
         tokens: [
           {
@@ -191,6 +192,7 @@ test('reads large multi-chain catalogs while isolating and retrying a failed cha
     calls.set(chainId, (calls.get(chainId) ?? 0) + 1)
     if (chainId === 137 && failPolygon) throw new Error('Network unavailable')
     return {
+      ok: true,
       result: {
         tokens: rows.get(chainId) ?? [
           { ...token(), blockchain: 'pol', rheaChainId: '137', tokenListChainId: 137 }

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { NymTunnelSupervisor } from '../../../../src/core/nym/tunnel-supervisor.ts'
+import { NymTunnelSupervisor } from '../../../../src/core/nym/tunnel-supervisor'
 
 const NODE = 'https://node.example'
 const OTHER = 'https://other.example'

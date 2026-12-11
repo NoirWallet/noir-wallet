@@ -4,14 +4,14 @@ import { expect } from '@playwright/test'
 import {
   createNativeHardwareWalletClient,
   NativeHardwareWalletClientError
-} from '../../../src/popup/services/native-hardware-wallet-client.ts'
+} from '../../../src/popup/services/native-hardware-wallet-client'
 
 test.describe('Native hardware Wallet Popup client', () => {
   test('renames and removes through exact trusted runtime messages', async () => {
     const messages = []
     const client = createNativeHardwareWalletClient(async message => {
       messages.push(message)
-      return message.type === 'RENAME_WALLET'
+      return message.type === 'wallet/rename'
         ? {
             success: true,
             result: {
@@ -28,8 +28,8 @@ test.describe('Native hardware Wallet Popup client', () => {
     })
     await expect(client.removeWallet('wallet:one')).resolves.toBeUndefined()
     expect(messages).toEqual([
-      { type: 'RENAME_WALLET', walletId: 'wallet:one', displayName: 'Daily Hardware' },
-      { type: 'REMOVE_WALLET', walletId: 'wallet:one' }
+      { type: 'wallet/rename', walletId: 'wallet:one', displayName: 'Daily Hardware' },
+      { type: 'wallet/remove', walletId: 'wallet:one' }
     ])
   })
 

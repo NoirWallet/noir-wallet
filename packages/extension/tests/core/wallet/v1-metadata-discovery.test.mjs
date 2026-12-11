@@ -9,7 +9,7 @@ import {
   discoverV1Metadata,
   fingerprintV1Source,
   migrateLegacyWalletData
-} from '../../../src/infrastructure/persistence/migrations/index.ts'
+} from '../../../src/infrastructure/persistence/migrations/index'
 import { V1_MIGRATION_FIXTURES } from '../../fixtures/v1-migration-fixtures.mjs'
 
 function clone(value) {

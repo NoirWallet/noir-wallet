@@ -1,16 +1,4 @@
-import {
-  getOwnExtensionSenderContext,
-  hasExactRuntimeKeys,
-  isOwnExtensionRouteSender,
-  isRuntimeRecord
-} from '@/lib/runtime-message-security'
-import { handleEvmWalletChoiceMessage } from './dapp/evm-wallet-choice'
-import {
-  cancelKeystoneEvmSigning,
-  getKeystoneEvmSigningRequest,
-  submitKeystoneEvmSigningResponse
-} from './hardware/keystone-evm-message-signing'
-import { refreshExtensionUpdateNotice } from './platform/extension-update'
+import { isRuntimeRecord } from '@/lib/runtime-message-security'
 
 type ChromeMessageListener = Parameters<typeof chrome.runtime.onMessage.addListener>[0]
 type RuntimeMessageListener = (...args: Parameters<ChromeMessageListener>) => boolean | void
@@ -20,193 +8,135 @@ export interface MessageListenerDependencies {
   handleRuntimeMessage: RuntimeMessageListener
   isRuntimeReady: () => boolean
   waitUntilReady: () => Promise<unknown>
-  isSigningInterrupted: () => boolean
-  getExtensionId: () => string
-  areExtensionUpdatesEnabled: () => boolean
-  hasActiveWalletSet: () => Promise<boolean>
-  sendLedgerSwapApprovalSigned: (message: {
-    type: 'LEDGER_SWAP_APPROVAL_SIGNED'
-    transactionId: string
-    windowId: number
-  }) => Promise<unknown>
   reportInitializationFailure: (error: unknown) => void
 }
 
-const deferUntilReady = Symbol('deferUntilReady')
-type StartupMessageHandler = (
-  message: Record<string, unknown>,
-  sender: chrome.runtime.MessageSender,
-  sendResponse: SendResponse
-) => ReturnType<RuntimeMessageListener> | typeof deferUntilReady
+// These are answered by another extension document, or intentionally ignored.
+// Claiming them with `return true` before runtime startup leaves sendResponse
+// uncalled and Chrome reports that the message channel closed.
+const PASS_THROUGH_MESSAGE_TYPES = new Set([
+  'platform/keyring/rpc',
+  'platform/offscreen/ready',
+  'account/assets/updated',
+  'dapp/approval-result',
+  'dapp/fee',
+  'hardware/sign-result',
+  'wallet/unlock-success',
+  'wallet/clear-init',
+  'wallet/reconcile'
+])
+
+// These handlers answer before network startup. swap/approval-signed returns
+// false for the service worker so the side panel can reply on the same channel.
+const EARLY_ROUTE_TYPES = new Set([
+  'hardware/keystone',
+  'swap/approval',
+  'swap/approval-signed',
+  'platform/update',
+  'dapp/wallet-choice',
+  'wallet/presence',
+  'wallet/state'
+])
+
+function isPassThroughMessage(message: Record<string, unknown>): boolean {
+  if (typeof message.type !== 'string') return false
+  if (message.type === 'network/sync') {
+    return message.action === 'abort-wallet' || message.action === 'clear-abort'
+  }
+  return PASS_THROUGH_MESSAGE_TYPES.has(message.type)
+}
+
+function cloneRuntimeResponse(response: unknown): unknown {
+  if (response === undefined) return undefined
+  try {
+    return JSON.parse(JSON.stringify(response))
+  } catch {
+    return { error: 'Wallet background could not return this result' }
+  }
+}
+
+function createSingleReply(sendResponse: SendResponse): {
+  reply: SendResponse
+  didRespond: () => boolean
+} {
+  let responded = false
+  return {
+    didRespond: () => responded,
+    reply: response => {
+      if (responded) return
+      responded = true
+      try {
+        sendResponse(cloneRuntimeResponse(response))
+      } catch {
+        // The sender disconnected before the reply was delivered.
+      }
+    }
+  }
+}
+
+function retainServiceWorker(until: Promise<unknown>): void {
+  const beat = () => {
+    void chrome.runtime.getPlatformInfo().catch(() => {})
+  }
+  beat()
+  const timer = setInterval(beat, 4_000)
+  void until.finally(() => clearInterval(timer))
+}
 
 export function createMessageListener(
   dependencies: MessageListenerDependencies
 ): RuntimeMessageListener {
-  const handleKeystoneSigning: StartupMessageHandler = (message, sender, sendResponse) => {
-    const { type, requestId, signatureCborBase64 } = message
-    const tabId = sender.tab?.id
-    const submitting = type === 'SUBMIT_KEYSTONE_EVM_DEVICE_SIGNING_RESPONSE'
-    const expectedKeys = submitting
-      ? ['type', 'requestId', 'signatureCborBase64']
-      : ['type', 'requestId']
-    if (
-      sender.frameId !== 0 ||
-      typeof tabId !== 'number' ||
-      !isOwnExtensionRouteSender(sender, dependencies.getExtensionId(), '/hardware/evm-sign') ||
-      typeof requestId !== 'string' ||
-      !/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(requestId) ||
-      !hasExactRuntimeKeys(message, expectedKeys) ||
-      (submitting && typeof signatureCborBase64 !== 'string')
-    ) {
-      sendResponse({ error: 'Invalid Keystone signing request' })
-      return true
-    }
-    if (dependencies.isSigningInterrupted()) {
-      sendResponse({ error: 'Keystone signing was interrupted. Review this action again.' })
-      return true
-    }
-    const operation =
-      type === 'GET_KEYSTONE_EVM_DEVICE_SIGNING_REQUEST'
-        ? getKeystoneEvmSigningRequest(requestId, tabId)
-        : submitting && typeof signatureCborBase64 === 'string'
-          ? submitKeystoneEvmSigningResponse(requestId, tabId, signatureCborBase64)
-          : cancelKeystoneEvmSigning(requestId, tabId)
-    void operation
-      .then(result => sendResponse({ result: result ?? true }))
-      .catch(error =>
-        sendResponse({ error: error instanceof Error ? error.message : 'Keystone signing failed' })
-      )
-    return true
-  }
-
-  const handleWalletChoice: StartupMessageHandler = (message, sender, sendResponse) =>
-    handleEvmWalletChoiceMessage(message, sender, sendResponse) ? true : deferUntilReady
-
-  const startupMessageHandlers = new Map<string, StartupMessageHandler>([
-    ['GET_KEYSTONE_EVM_DEVICE_SIGNING_REQUEST', handleKeystoneSigning],
-    ['SUBMIT_KEYSTONE_EVM_DEVICE_SIGNING_RESPONSE', handleKeystoneSigning],
-    ['CANCEL_KEYSTONE_EVM_DEVICE_SIGNING_REQUEST', handleKeystoneSigning],
-    [
-      'LEDGER_SWAP_APPROVAL_SIGNED',
-      (_message, sender, sendResponse) => {
-        if (
-          getOwnExtensionSenderContext(sender, dependencies.getExtensionId()) === 'service-worker'
-        ) {
-          return false
-        }
-        sendResponse({ error: 'Unauthorized Ledger continuation sender' })
-        return true
-      }
-    ],
-    [
-      'CONTINUE_LEDGER_SWAP_IN_PANEL',
-      (message, sender, sendResponse) => {
-        const windowId = sender.tab?.windowId
-        if (
-          !hasExactRuntimeKeys(message, ['type', 'transactionId']) ||
-          !isOwnExtensionRouteSender(
-            sender,
-            dependencies.getExtensionId(),
-            '/hardware/ledger-sign'
-          ) ||
-          typeof windowId !== 'number' ||
-          !Number.isInteger(windowId) ||
-          typeof message.transactionId !== 'string' ||
-          message.transactionId.length === 0 ||
-          message.transactionId.length > 128 ||
-          message.transactionId.trim() !== message.transactionId
-        ) {
-          sendResponse({ error: 'Unauthorized Ledger continuation sender' })
-          return true
-        }
-        void dependencies
-          .sendLedgerSwapApprovalSigned({
-            type: 'LEDGER_SWAP_APPROVAL_SIGNED',
-            transactionId: message.transactionId,
-            windowId
-          })
-          .then(
-            handled => sendResponse({ result: handled === true }),
-            () => sendResponse({ result: false })
-          )
-        return true
-      }
-    ],
-    [
-      'REFRESH_EXTENSION_UPDATE',
-      (message, sender, sendResponse) => {
-        if (
-          !dependencies.areExtensionUpdatesEnabled() ||
-          !hasExactRuntimeKeys(message, ['type']) ||
-          getOwnExtensionSenderContext(sender, dependencies.getExtensionId()) !== 'extension-page'
-        ) {
-          sendResponse({ success: false })
-          return false
-        }
-        void refreshExtensionUpdateNotice().then(
-          () => sendResponse({ success: true }),
-          () => sendResponse({ success: false })
-        )
-        return true
-      }
-    ],
-    ['GET_EVM_WALLET_PREFERENCE', handleWalletChoice],
-    ['REQUEST_EVM_WALLET_CHOICE', handleWalletChoice],
-    ['GET_EVM_WALLET_CHOICE', handleWalletChoice],
-    ['RESOLVE_EVM_WALLET_CHOICE', handleWalletChoice],
-    [
-      'GET_WALLET_SESSION_STATE',
-      (message, sender, sendResponse) =>
-        dependencies.handleRuntimeMessage(message, sender, sendResponse)
-    ],
-    [
-      'GET_BACKGROUND_INITIALIZATION_STATE',
-      (message, sender, sendResponse) =>
-        message.includeZcashRecovery === true
-          ? dependencies.handleRuntimeMessage(message, sender, sendResponse)
-          : deferUntilReady
-    ],
-    [
-      'GET_ACTIVE_WALLET_PRESENCE',
-      (_message, sender, sendResponse) => {
-        if (
-          getOwnExtensionSenderContext(sender, dependencies.getExtensionId()) !== 'extension-page'
-        ) {
-          sendResponse({ error: 'Unauthorized runtime message sender' })
-          return true
-        }
-        void dependencies.hasActiveWalletSet().then(
-          hasWallet => sendResponse({ hasWallet }),
-          () => sendResponse({ error: 'Wallet status unavailable' })
-        )
-        return true
-      }
-    ]
-  ])
-
   return (message: unknown, sender, sendResponse) => {
     if (isRuntimeRecord(message) && typeof message.type === 'string') {
-      const handler = startupMessageHandlers.get(message.type)
-      if (handler) {
-        const result = handler(message, sender, sendResponse)
-        if (result !== deferUntilReady) return result
+      const forwardNow =
+        EARLY_ROUTE_TYPES.has(message.type) ||
+        (message.type === 'wallet/initialization' && message.includeZcashRecovery === true)
+      if (forwardNow) {
+        return dependencies.handleRuntimeMessage(message, sender, response => {
+          try {
+            sendResponse(cloneRuntimeResponse(response))
+          } catch {
+            // The sender disconnected before the reply was delivered.
+          }
+        })
+      }
+      if (!dependencies.isRuntimeReady() && isPassThroughMessage(message)) {
+        return false
       }
     }
     if (dependencies.isRuntimeReady()) {
-      return dependencies.handleRuntimeMessage(message, sender, sendResponse)
+      try {
+        return dependencies.handleRuntimeMessage(message, sender, response => {
+          try {
+            sendResponse(cloneRuntimeResponse(response))
+          } catch {
+            // The sender disconnected before the reply was delivered.
+          }
+        })
+      } catch (error) {
+        sendResponse({
+          error: error instanceof Error ? error.message : 'Unable to handle runtime message'
+        })
+        return true
+      }
     }
-    void dependencies
+    const { reply, didRespond } = createSingleReply(sendResponse)
+    const pending = dependencies
       .waitUntilReady()
       .then(() => {
-        dependencies.handleRuntimeMessage(message, sender, sendResponse)
+        const result = dependencies.handleRuntimeMessage(message, sender, reply)
+        if (result !== true && !didRespond()) {
+          reply({ error: 'Wallet background did not answer this request' })
+        }
       })
       .catch(error => {
         dependencies.reportInitializationFailure(error)
-        sendResponse({
+        reply({
           error: 'Wallet network initialization failed',
           failure: 'network_initialization_failed'
         })
       })
+    retainServiceWorker(pending)
     return true
   }
 }

@@ -2,12 +2,12 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { test } from 'node:test'
 
-import { createNearAccessKeyStore } from '../../../src/core/chains/near/access-keys/index.ts'
-import { resolveNearTransferSigner } from '../../../src/core/chains/near/transfer-signer.ts'
-import { parseNearAnyPublicKey } from '../../../src/core/chains/near/keys/public-key.ts'
-import { getNearNetworkConfig } from '../../../src/config/networks.ts'
-import { PrivateKeyProvisioningCoordinator } from '../../../src/infrastructure/keyring/private-key-provisioning-coordinator.ts'
-import { InMemoryCredentialRepository } from '../../../src/infrastructure/persistence/repositories/in-memory-credential-repository.ts'
+import { createNearAccessKeyStore } from '../../../src/core/chains/near/access-keys/index'
+import { resolveNearTransferSigner } from '../../../src/core/chains/near/transfer-signer'
+import { parseNearAnyPublicKey } from '../../../src/core/chains/near/keys/public-key'
+import { getNearNetworkConfig } from '../../../src/config/networks'
+import { PrivateKeyProvisioningCoordinator } from '../../../src/infrastructure/keyring/private-key-provisioning-coordinator'
+import { InMemoryCredentialRepository } from '../../../src/infrastructure/persistence/repositories/in-memory-credential-repository'
 
 const PASSWORD = 'synthetic-near-private-key-password'
 const PUBLIC_KEY = 'ed25519:6j4b6zUaty6fD1awqcGCCU9JYGCWYUgdJhQrzfZhqE25'
@@ -359,7 +359,7 @@ test('a named-only private key uses the access-key primary and software still re
   )
 
   const transfer = readFileSync(
-    new URL('../../../src/background/transactions/transfer/near-transfer.ts', import.meta.url),
+    new URL('../../../src/background/network/near/near-transfer.ts', import.meta.url),
     'utf8'
   )
   const signing = readFileSync(

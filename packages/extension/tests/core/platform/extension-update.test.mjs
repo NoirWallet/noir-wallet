@@ -6,7 +6,7 @@ import {
   isExtensionUpdateState,
   parseProductReleaseNotesManifest,
   shouldNotifyExtensionUpdate
-} from '../../../src/lib/extension-update.ts'
+} from '../../../src/lib/extension-update'
 
 const packageJson = JSON.parse(
   readFileSync(new URL('../../../package.json', import.meta.url), 'utf8')
@@ -193,7 +193,7 @@ it('retains detected versions across remote failures and clears installed versio
 
   try {
     const { initializeExtensionUpdates, refreshExtensionUpdateNotice } =
-      await import('../../../src/background/platform/extension-update.ts')
+      await import('../../../src/background/platform/extension-update')
     initializeExtensionUpdates()
 
     listeners.available({ version: '1.0.29' })

@@ -5,15 +5,15 @@ import {
   findChainEndpointOverride,
   setActiveChainEndpointSettings,
   withoutSavedChainRpcEndpoint
-} from '../../../../src/core/chains/chain-endpoint-settings.ts'
+} from '../../../../src/core/chains/chain-endpoint-settings'
 import {
   buildRpcSelectionSettings,
   getRpcAutoFirstEndpoint,
   getSavedRpcEndpoints
-} from '../../../../src/popup/services/rpc-endpoint-model.ts'
-import { NETWORKS } from '../../../../src/config/networks.ts'
-import { getNetworkConfig } from '../../../../src/lib/runtime-network.ts'
-import { getZcashChainId } from '../../../../src/core/chains/registry/index.ts'
+} from '../../../../src/popup/services/rpc-endpoint-model'
+import { NETWORKS } from '../../../../src/config/networks'
+import { getNetworkConfig } from '../../../../src/lib/runtime-network'
+import { getZcashChainId } from '../../../../src/core/chains/registry/index'
 
 const arbitrum = {
   chainId: 'eip155:42161',

@@ -8,16 +8,16 @@ import type {
 } from '@/services/swap/providers/rhea'
 import { DEFAULT_NETWORK_FEE_TIER, type NetworkFeeTier } from '@/core/transactions/domain'
 import type { EvmFeeSelection } from '@/infrastructure/chains/evm'
-import type { QuoteReviewCandidate } from '@/services/swap/popup/quote-review'
-import type { CombinedSwapFeeLimit } from '@/services/swap/popup/rhea-evm-approval'
-import type { SwapQuoteRefreshTarget } from '@/services/swap/popup/page-model'
+import type { QuoteReviewCandidate } from '@/popup/pages/swap/model/quote-review'
+import type { CombinedSwapFeeLimit } from '@/popup/pages/swap/model/rhea-evm-approval'
+import type { SwapQuoteRefreshTarget } from '@/popup/pages/swap/model/page-model'
 import type { AdditionalReceiveTargetView } from '@/popup/services/receive-targets-client'
 import type {
   NativeZecNearIntentsSwapReview,
   PrepareNativeZecNearIntentsSwapInput
-} from '@/services/swap/popup/native-zec-swap-client'
-import type { PreparedQuoteDepositTransfer } from '@/services/swap/popup/quote-deposit-transfer-client'
-import type { buildLiveSwapQuoteRequest } from '@/services/swap/popup/page-model'
+} from '@/popup/pages/swap/client/native-zec-swap-client'
+import type { PreparedQuoteDepositTransfer } from '@/popup/pages/swap/model/quote-deposit-transfer-client'
+import type { buildLiveSwapQuoteRequest } from '@/popup/pages/swap/model/page-model'
 import type { SwapQuoteProviderId } from '@/services/swap/types'
 import type {
   PendingRheaEvmAfterApproval,

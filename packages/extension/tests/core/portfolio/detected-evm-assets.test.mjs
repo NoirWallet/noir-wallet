@@ -1,23 +1,23 @@
 import { test } from 'node:test'
 import { expect } from '@playwright/test'
 
-import { createInitialProductChainRegistry } from '../../../src/core/chains/registry/index.ts'
+import { createInitialProductChainRegistry } from '../../../src/core/chains/registry/index'
 import {
   createDetectedEvmAssetRecord,
   detectedEvmAssetToDefinition,
   parseDetectedEvmAssetRecord
-} from '../../../src/core/chains/user-assets/index.ts'
+} from '../../../src/core/chains/user-assets/index'
 import {
   ChromeDetectedEvmAssetCatalogRepository,
   DetectedEvmAssetCoordinator,
   EvmTokenDiscoveryClient,
   getDetectedEvmAssetCatalogStorageKey
-} from '../../../src/infrastructure/chains/evm/index.ts'
-import { EvmTokenDiscoverySchedule } from '../../../src/infrastructure/chains/evm/evm-token-discovery-schedule.ts'
+} from '../../../src/infrastructure/chains/evm/index'
+import { EvmTokenDiscoverySchedule } from '../../../src/infrastructure/chains/evm/evm-token-discovery-schedule'
 import {
   ChromeTokenVisibilityRepository,
   getTokenVisibilityStorageKey
-} from '../../../src/infrastructure/portfolio/chrome-token-visibility.ts'
+} from '../../../src/infrastructure/portfolio/chrome-token-visibility'
 
 const NOW = 1_800_000_000_000
 const ADDRESS = `0x${'1'.repeat(40)}`

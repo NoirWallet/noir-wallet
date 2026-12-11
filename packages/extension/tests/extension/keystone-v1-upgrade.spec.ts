@@ -163,7 +163,8 @@ test('provisions a Ledger Zcash account into Storage V2 through the real backgro
     const result = await popup.evaluate(
       async ({ ufvk, password }) => {
         const response = await chrome.runtime.sendMessage({
-          type: 'PROVISION_LEDGER_HARDWARE',
+          type: 'hardware/provisioning',
+          action: 'ledger',
           credential: {
             schemaVersion: 3,
             vendor: 'ledger',
@@ -262,14 +263,16 @@ test('adds Zcash to an existing Ledger EVM account at the selected birthday heig
           deviceName: 'Ledger Nano X'
         }
         const initial = await chrome.runtime.sendMessage({
-          type: 'PROVISION_LEDGER_HARDWARE',
+          type: 'hardware/provisioning',
+          action: 'ledger',
           credential,
           displayName: 'Ledger Test',
           password
         })
         if (!initial.success) return { initial }
         const expanded = await chrome.runtime.sendMessage({
-          type: 'PROVISION_LEDGER_HARDWARE',
+          type: 'hardware/provisioning',
+          action: 'ledger',
           credential: {
             ...credential,
             capabilities: ['zcash', 'evm'],
@@ -349,7 +352,7 @@ for (const vendor of ['keystone', 'ledger'] as const) {
       await waitForBackgroundWalletInitialization(popup)
 
       const unlock = await popup.evaluate(
-        password => chrome.runtime.sendMessage({ type: 'WALLET_UNLOCK', password }),
+        password => chrome.runtime.sendMessage({ type: 'wallet/unlock', password }),
         PASSWORD
       )
       expect(unlock).toMatchObject({ success: true, credentialStatus: 'migrated' })
@@ -357,7 +360,8 @@ for (const vendor of ['keystone', 'ledger'] as const) {
       const retainedViewingKeyMatches = await popup.evaluate(
         async ({ walletId, accountId, password, ufvk }) => {
           const response = await chrome.runtime.sendMessage({
-            type: 'EXPORT_ZCASH_VIEWING_KEY',
+            type: 'credentials/reveal',
+            action: 'viewing-key',
             walletId,
             accountId,
             password
@@ -459,7 +463,8 @@ for (const vendor of ['keystone', 'ledger'] as const) {
       const passwordChange = await popup.evaluate(
         ({ currentPassword, newPassword }) =>
           chrome.runtime.sendMessage({
-            type: 'CHANGE_WALLET_PASSWORD',
+            type: 'credentials/password',
+            action: 'change',
             currentPassword,
             newPassword
           }),
@@ -468,7 +473,7 @@ for (const vendor of ['keystone', 'ledger'] as const) {
       expect(passwordChange).toEqual({ success: true })
 
       const oldPasswordUnlock = await popup.evaluate(
-        password => chrome.runtime.sendMessage({ type: 'WALLET_UNLOCK', password }),
+        password => chrome.runtime.sendMessage({ type: 'wallet/unlock', password }),
         PASSWORD
       )
       expect(oldPasswordUnlock).toMatchObject({
@@ -479,7 +484,7 @@ for (const vendor of ['keystone', 'ledger'] as const) {
       })
 
       const changedPasswordUnlock = await popup.evaluate(
-        password => chrome.runtime.sendMessage({ type: 'WALLET_UNLOCK', password }),
+        password => chrome.runtime.sendMessage({ type: 'wallet/unlock', password }),
         NEW_PASSWORD
       )
       expect(changedPasswordUnlock).toMatchObject({
@@ -529,7 +534,7 @@ for (const vendor of ['keystone', 'ledger'] as const) {
       )
 
       await expect(
-        popup.evaluate(() => chrome.runtime.sendMessage({ type: 'WALLET_LOCKED' }))
+        popup.evaluate(() => chrome.runtime.sendMessage({ type: 'wallet/lock' }))
       ).resolves.toEqual({ success: true })
       await popup.close()
       await context.close()
@@ -541,7 +546,7 @@ for (const vendor of ['keystone', 'ledger'] as const) {
       popup = await openExtensionPage(context, restartedExtensionId)
       await waitForBackgroundWalletInitialization(popup)
       const secondUnlock = await popup.evaluate(
-        password => chrome.runtime.sendMessage({ type: 'WALLET_UNLOCK', password }),
+        password => chrome.runtime.sendMessage({ type: 'wallet/unlock', password }),
         NEW_PASSWORD
       )
       expect(secondUnlock).toMatchObject({ success: true, credentialStatus: 'already-migrated' })

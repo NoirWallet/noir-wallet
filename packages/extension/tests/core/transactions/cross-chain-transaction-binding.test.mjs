@@ -9,8 +9,8 @@ import {
   parseTransactionGraph,
   parseTransactionId,
   parseTransactionSegmentId
-} from '../../../src/core/transactions/domain/index.ts'
-import { assertPersistableTransactionGraph } from '../../../src/infrastructure/persistence/repositories/transaction-repository-support.ts'
+} from '../../../src/core/transactions/domain/index'
+import { assertPersistableTransactionGraph } from '../../../src/infrastructure/persistence/repositories/transaction-repository-support'
 
 const EVM_CHAIN_ID = 'eip155:1'
 const ZCASH_CHAIN_ID = 'bip122:00040fe8ec8471911baa1db1266ea15d'

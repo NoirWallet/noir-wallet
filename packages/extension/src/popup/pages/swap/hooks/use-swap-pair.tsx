@@ -1,12 +1,12 @@
 import type { SwapSessionBindings } from '../types'
 import { publishSwapPageFields, readSwapPageState } from '../swap-page-store'
 import { useMemo, useRef, useEffect } from 'react'
-import { resolveSharedSwapPair, isSameSwapAsset } from '@/services/swap/popup/token-selection'
+import { resolveSharedSwapPair, isSameSwapAsset } from '@/popup/pages/swap/model/token-selection'
 import {
   hasNativeZecConfidentialSwapRoute,
   parseShieldSwapZecSourceParam,
   type ShieldSwapZecSourceKind
-} from '@/services/shield/popup/swap-zec-sources'
+} from '@/popup/pages/shield/model/swap-zec-sources'
 import { ZEC_ZCASH_ASSET } from '@/services/clients/near-intents/assets'
 import { useSwapPreferences } from '@/store/swap-store'
 import { useSettingsStore } from '@/store/settings-store'

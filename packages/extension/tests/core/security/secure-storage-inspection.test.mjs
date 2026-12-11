@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import { expect } from '@playwright/test'
-import { SecureStorage } from '../../../src/core/wallet/secure-storage.ts'
+import { SecureStorage } from '../../../src/core/wallet/secure-storage'
 
 test('classifies missing, malformed, and failed authentication without hiding key derivation errors', async () => {
   const originalChrome = Object.getOwnPropertyDescriptor(globalThis, 'chrome')

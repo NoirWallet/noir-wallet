@@ -1,65 +1,103 @@
+import { request } from '@/lib/runtime-request'
+import { publishRuntimeHandlers } from '@/background/runtime/all-routes'
 import { isZcashHardwareKeySource } from '@/core/wallet/hardware-wallet-data'
 import { isAccountNetworkEnabled } from '@/core/wallet/account-network-selection'
-import { dappHandler } from '@/background/dapp/dapp-handler'
-import { backgroundZcashWalletRuntime } from '@/background/wallet/zcash-wallet-runtime'
 import { DEFAULT_NETWORK } from '@/lib/runtime-network'
-import { pendingRequestsManager } from '@/background/approvals/pending-requests'
 import { SecureStorage } from '@/core/wallet/secure-storage'
 import { logger } from '@/lib/logger'
 import { readActiveStorageV2Snapshot } from '@/core/keyring/application/active-storage-v2-snapshot'
 import { IndexedDbStorageV2Repository } from '@/infrastructure/persistence/repositories'
 import { useWalletStore, rehydrateWalletStore } from '@/store/wallet-store'
-import { syncScheduler } from '@/background/wallet/sync-scheduler'
 import { WalletCleanupCoordinator } from '@/background/wallet/wallet-cleanup'
 import { forwardKeyringRpcToOffscreen, getWorkerClient } from '@/core/worker/client'
-import { AutoLockCoordinator, WALLET_AUTO_LOCK_ALARM } from '@/background/wallet/auto-lock'
-import { credentialLifecycle } from '@/background/wallet/credentials/credential-lifecycle'
-import { credentialSession } from '@/background/wallet/credentials/credential-session'
-import { WalletSessionLifecycle } from '@/background/wallet/session-lifecycle'
-import { createAccountSwitchHandlers } from '@/background/wallet/account-switch'
+import { AutoLockCoordinator, WALLET_AUTO_LOCK_ALARM } from '@/background/wallet/session/auto-lock'
+import { credentialLifecycle } from '@/background/credentials/credential-lifecycle'
+import { credentialSession } from '@/background/wallet/session/credential-session'
+import { WalletSessionLifecycle } from '@/background/wallet/session/session-lifecycle'
 import {
   createWalletUnlockHandlers,
   loadWalletSessionRestoreTarget,
   type WalletUnlockResult
-} from '@/background/wallet/wallet-unlock'
-import { createZcashAccountOperations } from '@/background/wallet/zcash-account-operations'
+} from '@/background/wallet/session/wallet-unlock'
+import { isNewWalletFamilyEnabled } from '@/core/chains/feature-runtime-policy'
+import { bitcoinFeatureRuntimePolicy } from '@/background/network/shared/chain-feature-runtime'
+import { accountContextTransition } from '@/background/account/account-context-transition'
+import { dappHandler } from '@/background/dapp/shared/dapp-handler'
+import { pendingRequestsManager } from '@/background/dapp/approvals/pending-requests'
+import { createAccountSwitchHandlers } from '@/background/account/account-switch'
+import { backgroundZcashWalletRuntime } from '@/background/network/zcash/zcash-wallet-runtime'
+import { syncScheduler } from '@/background/network/zcash/sync-scheduler'
 import {
-  isNewWalletFamilyEnabled,
-  resolveNearFeatureRuntimePolicy,
-  resolveSolanaFeatureRuntimePolicy
-} from '@/core/chains/feature-runtime-policy'
-import { accountContextTransition } from '@/background/wallet/account-context-transition'
-import { cancelAllLedgerSigning } from '@/background/hardware/ledger-signing-coordinator'
-import { cancelAllKeystoneEvmSigning } from '@/background/hardware/keystone-evm-message-signing'
+  cancelAllLedgerSigning,
+  configureLedgerSigningCoordinator,
+  registerLedgerSigningTabLifecycle
+} from '@/background/hardware/ledger-signing-coordinator'
+import {
+  cancelAllKeystoneEvmSigning,
+  registerKeystoneEvmSigningTabLifecycle
+} from '@/background/hardware/keystone-evm-message-signing'
+import { WALLET_CONFIG } from '@/config/wallet'
+import { SETTINGS_STORAGE_KEY, resolvePersistedAutoLockMs } from '@/lib/wallet-settings-storage'
+import { createSessionMessageHandlers } from '@/background/wallet/session/messages'
+import { createAccountMessageHandlers } from '@/background/account/messages'
+import { createCredentialMessageHandlers } from '@/background/credentials/messages'
+import { createKeystoneSigning } from '@/background/hardware/handlers/keystone'
+import { createPresence } from '@/background/wallet/handlers/presence'
+import {
+  createHardwareProvisioningMessageHandlers,
+  createLedgerSigningMessageHandlers
+} from '@/background/hardware/messages'
+import { parseChainId } from '@/core/chains/registry'
+import type { BackgroundMessageGroups } from '@/background/message-dispatch'
+import type { BackgroundRuntimeDependencies } from '@/background/background-context'
 
 type EnabledPrivateKeyChainFamily = 'eip155' | 'bip122' | 'solana' | 'near'
 
-interface Dependencies {
-  readonly activityNotifications: import('@/background/activity/activity-notifications').ActivityNotifications
-  readonly balanceStore: import('@/store/balance/background').BalanceStore
-  readonly captureAccountSwitchCompletion: (walletId: string, accountId: string) => () => void
-  readonly confidentialFundingStore: import('@/services/shield/providers/near-confidential/background/store').ChromeConfidentialFundingStore
-  readonly invalidateRecoveryScope: () => void
-  readonly multichainRuntime: import('@/background/network/multichain-runtime').BackgroundMultichainRuntime
-  readonly multichainStartupReady: Promise<void>
-  networkRestartRequired: boolean
-  readonly notifyEvmAccountsChanged: () => Promise<void>
-  readonly readAutoLockDuration: () => Promise<number>
-  readonly rheaSwapTransactionMonitor:
-    | import('@/services/swap/providers/rhea/background/transaction-monitor').RheaSwapTransactionMonitor
-    | null
-  readonly synchronizeCurrentSoftwareWalletNetworkMetadata: () => Promise<void>
-  readonly walletSessionLifecycle: import('@/background/wallet/session-lifecycle').WalletSessionLifecycle
-  readonly walletStorageRepository: import('@/infrastructure/persistence/repositories/indexed-db-storage-v2-repository').IndexedDbStorageV2Repository
-}
+export function createBackgroundWalletRuntime(deps: BackgroundRuntimeDependencies) {
+  const { context, peers } = deps
+  let walletStorageRepository!: IndexedDbStorageV2Repository
+  let accountSwitch!: ReturnType<typeof createAccountSwitchHandlers>
+  let backgroundAutoLock!: AutoLockCoordinator
+  let walletCleanupCoordinator!: WalletCleanupCoordinator
+  let promptUnlock!: (options?: { readonly restoreZcashRuntime?: boolean }) => Promise<void>
+  let performWalletUnlock!: (password: string) => Promise<WalletUnlockResult>
 
-export function createBackgroundWalletRuntime(deps: Dependencies) {
-  function areSolanaOperationsEnabled(): boolean {
-    return resolveSolanaFeatureRuntimePolicy(__ENABLED_CHAIN_FEATURE_FLAGS__).newOperationsEnabled
+  async function readAutoLockDuration() {
+    const settings = await chrome.storage.local.get(SETTINGS_STORAGE_KEY)
+    return resolvePersistedAutoLockMs(
+      settings[SETTINGS_STORAGE_KEY],
+      WALLET_CONFIG.SECURITY.AUTO_LOCK.DEFAULT_MS,
+      WALLET_CONFIG.SECURITY.AUTO_LOCK.OPTIONS.map(option => option.value)
+    )
   }
 
-  function areNearOperationsEnabled(): boolean {
-    return resolveNearFeatureRuntimePolicy(__ENABLED_CHAIN_FEATURE_FLAGS__).newOperationsEnabled
+  function registerHardwareSigningLifecycles() {
+    registerLedgerSigningTabLifecycle()
+    registerKeystoneEvmSigningTabLifecycle()
+  }
+
+  function configureLedgerSigning() {
+    configureLedgerSigningCoordinator(async scope => {
+      if (context.restart.isRequired() || !(await credentialSession.hasUnlockSession()))
+        throw new Error('Wallet is locked or restarting')
+      const namespace = parseChainId(scope.chainId).namespace
+      const family =
+        namespace === 'eip155'
+          ? 'evm'
+          : namespace === 'solana'
+            ? 'solana'
+            : namespace === 'near'
+              ? 'near'
+              : namespace === 'bip122'
+                ? 'bitcoin'
+                : null
+      if (!family) throw new Error('Unsupported Ledger chain')
+      await credentialLifecycle.assertActiveAccountSupportsChain(
+        scope.keyDomainId,
+        scope.accountId,
+        family
+      )
+    })
   }
 
   function resolveEnabledPrivateKeyChainFamily(value: unknown): EnabledPrivateKeyChainFamily {
@@ -79,57 +117,24 @@ export function createBackgroundWalletRuntime(deps: Dependencies) {
   }
 
   function createWalletStorageRepository() {
-    const walletStorageRepository = new IndexedDbStorageV2Repository()
+    walletStorageRepository = new IndexedDbStorageV2Repository()
     return walletStorageRepository
   }
 
   async function readActiveWalletScope() {
-    if (deps.networkRestartRequired) return null
-    const active = (await readActiveStorageV2Snapshot(deps.walletStorageRepository))?.manifest
+    if (context.restart.isRequired()) return null
+    const active = (await readActiveStorageV2Snapshot(walletStorageRepository))?.manifest
       .activeAccount
     return active ? { ...active, network: DEFAULT_NETWORK } : null
   }
 
-  function createAccountOperations() {
-    const {
-      captureAccountSwitchCompletion,
-      handleAddWalletAccount,
-      handleInspectNextZcashAccountHistory,
-      handleResyncZcashWallet,
-      invalidateRecoveryScope,
-      prepareWalletCoreForTx,
-      withSelectedZcashAccountOperation,
-      withZcashAccountOperation
-    } = createZcashAccountOperations({
-      restoreRuntimeFromSession: (): Promise<boolean> =>
-        deps.walletSessionLifecycle.restoreRuntimeFromSession(),
-      synchronizeCurrentSoftwareWalletNetworkMetadata:
-        deps.synchronizeCurrentSoftwareWalletNetworkMetadata,
-      isRecoveryUnavailable: (): boolean =>
-        deps.networkRestartRequired || deps.walletSessionLifecycle.isLockCleanupPending
-    })
-    return {
-      captureAccountSwitchCompletion,
-      handleAddWalletAccount,
-      handleInspectNextZcashAccountHistory,
-      handleResyncZcashWallet,
-      invalidateRecoveryScope,
-      prepareWalletCoreForTx,
-      withSelectedZcashAccountOperation,
-      withZcashAccountOperation
-    }
-  }
-
-  function createSessionLifecycle(
-    authenticate: (password: string) => Promise<WalletUnlockResult>,
-    resumePendingCleanup: () => Promise<void>
-  ) {
+  function createSessionLifecycle() {
     const walletSessionLifecycle = new WalletSessionLifecycle({
-      authenticate,
-      resumePendingCleanup,
+      authenticate: performWalletUnlock,
+      resumePendingCleanup: () => walletCleanupCoordinator.resumePendingCleanup(),
       refreshReceiptsWhenReady: async () => {
-        await deps.multichainStartupReady
-        await deps.activityNotifications.refreshReceipts()
+        await context.multichainStartupReady
+        await peers().activity.notifications.refreshReceipts()
       },
       runtime: backgroundZcashWalletRuntime,
       credentials: credentialSession,
@@ -140,46 +145,47 @@ export function createBackgroundWalletRuntime(deps: Dependencies) {
         const walletId = useWalletStore.getState().currentWalletId
         if (walletId) await getWorkerClient(walletId).reconcileWallet(true)
       },
-      invalidateRecoveryScope: deps.invalidateRecoveryScope,
+      invalidateRecoveryScope: peers().zcash.invalidateRecoveryScope,
       cancelKeystoneSigning: cancelAllKeystoneEvmSigning,
       cancelLedgerSigning: cancelAllLedgerSigning,
       cancelPendingRequests: () => pendingRequestsManager.cancelAll(),
-      clearConfidentialSessions: () => deps.confidentialFundingStore.clearAllSessions(),
+      clearConfidentialSessions: () => peers().swap.confidentialFundingStore.clearAllSessions(),
       recreateKeyringWorkers: walletId =>
         forwardKeyringRpcToOffscreen<boolean>('worker.recreate', { walletId }),
       hasOffscreenDocument: () => chrome.offscreen?.hasDocument?.(),
       notifyWalletLocked: async () => {
         dappHandler.clearPermissions()
         await dappHandler.notifyAccountsChanged([])
-        await deps.notifyEvmAccountsChanged()
-        await deps.multichainRuntime.bitcoinDAppHandler.notifyAccountsChanged()
-        await deps.multichainRuntime.solanaDAppHandler?.notifyAccountsChanged()
-        await deps.multichainRuntime.nearDAppHandler?.notifyAccountsChanged()
-        await deps.multichainRuntime.multichainSessionDAppHandler?.notifyAllSessionsChanged()
+        await peers().dapp.notifyEvmAccountsChanged()
+        await context.multichainRuntime.bitcoinDAppHandler.notifyAccountsChanged()
+        await context.multichainRuntime.solanaDAppHandler?.notifyAccountsChanged()
+        await context.multichainRuntime.nearDAppHandler?.notifyAccountsChanged()
+        await context.multichainRuntime.multichainSessionDAppHandler?.notifyAllSessionsChanged()
       },
       scheduleLockRetry: () =>
         chrome.alarms.create(WALLET_AUTO_LOCK_ALARM, { when: Date.now() + 60_000 }),
       readLastActivityTime: () => SecureStorage.getLastActivityTime(),
-      readAutoLockMs: deps.readAutoLockDuration
+      readAutoLockMs: readAutoLockDuration
     })
+    context.provideWalletSessionLifecycle(walletSessionLifecycle)
     return walletSessionLifecycle
   }
 
   const notifyAccountsChangedWithoutZcash = () => [
     dappHandler.notifyAccountsChanged([]),
-    deps.notifyEvmAccountsChanged(),
-    deps.multichainRuntime.bitcoinDAppHandler.notifyAccountsChanged(),
-    deps.multichainRuntime.solanaDAppHandler?.notifyAccountsChanged(),
-    deps.multichainRuntime.nearDAppHandler?.notifyAccountsChanged(),
-    deps.multichainRuntime.multichainSessionDAppHandler?.notifyAllSessionsChanged()
+    peers().dapp.notifyEvmAccountsChanged(),
+    context.multichainRuntime.bitcoinDAppHandler.notifyAccountsChanged(),
+    context.multichainRuntime.solanaDAppHandler?.notifyAccountsChanged(),
+    context.multichainRuntime.nearDAppHandler?.notifyAccountsChanged(),
+    context.multichainRuntime.multichainSessionDAppHandler?.notifyAllSessionsChanged()
   ]
 
   function createUnlockHandlers() {
-    const { promptUnlock, performWalletUnlock } = createWalletUnlockHandlers({
-      restoreRuntimeFromSession: () => deps.walletSessionLifecycle.restoreRuntimeFromSession(),
-      lockRuntimeState: () => deps.walletSessionLifecycle.lockRuntimeState(),
+    const unlock = createWalletUnlockHandlers({
+      restoreRuntimeFromSession: () => context.walletSessionLifecycle.restoreRuntimeFromSession(),
+      lockRuntimeState: () => context.walletSessionLifecycle.lockRuntimeState(),
       synchronizeCurrentSoftwareWalletNetworkMetadata:
-        deps.synchronizeCurrentSoftwareWalletNetworkMetadata,
+        peers().network.synchronizeCurrentSoftwareWalletNetworkMetadata,
       notifyNativeV2AccountsChanged: notifyAccountsChangedWithoutZcash,
       notifyRestoredZcashAccounts: async () => {
         await dappHandler.initialize()
@@ -192,14 +198,16 @@ export function createBackgroundWalletRuntime(deps: Dependencies) {
             shielded: account.addresses.shielded
           })
         }
-        await deps.notifyEvmAccountsChanged()
-        await deps.multichainRuntime.bitcoinDAppHandler.notifyAccountsChanged()
-        await deps.multichainRuntime.solanaDAppHandler?.notifyAccountsChanged()
-        await deps.multichainRuntime.nearDAppHandler?.notifyAccountsChanged()
-        await deps.multichainRuntime.multichainSessionDAppHandler?.notifyAllSessionsChanged()
+        await peers().dapp.notifyEvmAccountsChanged()
+        await context.multichainRuntime.bitcoinDAppHandler.notifyAccountsChanged()
+        await context.multichainRuntime.solanaDAppHandler?.notifyAccountsChanged()
+        await context.multichainRuntime.nearDAppHandler?.notifyAccountsChanged()
+        await context.multichainRuntime.multichainSessionDAppHandler?.notifyAllSessionsChanged()
       }
     })
-    return { promptUnlock, performWalletUnlock }
+    promptUnlock = unlock.promptUnlock
+    performWalletUnlock = unlock.performWalletUnlock
+    return unlock
   }
 
   function createAccountSwitch() {
@@ -209,30 +217,31 @@ export function createBackgroundWalletRuntime(deps: Dependencies) {
       handleImportPrivateKeyWallet,
       handleSwitchWalletAccount
     } = createAccountSwitchHandlers({
-      isLockCleanupPending: () => deps.walletSessionLifecycle.isLockCleanupPending,
-      captureAccountSwitchCompletion: deps.captureAccountSwitchCompletion,
+      isLockCleanupPending: () => context.walletSessionLifecycle.isLockCleanupPending,
+      captureAccountSwitchCompletion: peers().zcash.captureAccountSwitchCompletion,
       handleAccountSwitched,
       notifyNativeActiveAccount: () => [
         ...notifyAccountsChangedWithoutZcash(),
-        deps.balanceStore.refreshActive()
+        context.balanceStore.refreshActive()
       ]
     })
-    return {
+    accountSwitch = {
       finishReimportedAccountSwitch,
       handleAccountSwitchedMessage,
       handleImportPrivateKeyWallet,
       handleSwitchWalletAccount
     }
+    return accountSwitch
   }
 
   function createAutoLock() {
-    const backgroundAutoLock = new AutoLockCoordinator({
+    backgroundAutoLock = new AutoLockCoordinator({
       readLastActivityTime: () => SecureStorage.getLastActivityTime(),
-      readAutoLockMs: deps.readAutoLockDuration,
+      readAutoLockMs: readAutoLockDuration,
       hasUnlockSession: () => credentialSession.hasUnlockSession(),
-      hasUnlockedRuntime: () => deps.walletSessionLifecycle.hasUnlockedRuntime(),
-      lockOrphanedRuntime: () => deps.walletSessionLifecycle.lockIfOrphaned(),
-      lock: () => deps.walletSessionLifecycle.lockIfExpired(),
+      hasUnlockedRuntime: () => context.walletSessionLifecycle.hasUnlockedRuntime(),
+      lockOrphanedRuntime: () => context.walletSessionLifecycle.lockIfOrphaned(),
+      lock: () => context.walletSessionLifecycle.lockIfExpired(),
       scheduleAlarm: async when => {
         await chrome.alarms.create(WALLET_AUTO_LOCK_ALARM, { when })
       },
@@ -244,24 +253,89 @@ export function createBackgroundWalletRuntime(deps: Dependencies) {
   }
 
   function createWalletCleanup() {
-    const walletCleanupCoordinator = new WalletCleanupCoordinator(
+    walletCleanupCoordinator = new WalletCleanupCoordinator(
       handleAccountSwitched,
       async () => {
-        await deps.multichainRuntime.evmTransferRouter?.clearPendingTransfers()
-        await deps.multichainRuntime.bitcoinTransferController?.clearPendingTransfers()
-        await deps.multichainRuntime.solanaTransferController?.clearPendingTransfers()
-        await deps.multichainRuntime.nearTransferController?.clearPendingTransfers()
-        await deps.rheaSwapTransactionMonitor?.clear()
+        await context.multichainRuntime.evmTransferRouter?.clearPendingTransfers()
+        await context.multichainRuntime.bitcoinTransferController?.clearPendingTransfers()
+        await context.multichainRuntime.solanaTransferController?.clearPendingTransfers()
+        await context.multichainRuntime.nearTransferController?.clearPendingTransfers()
+        await peers().swap.rheaSwapTransactionMonitor?.clear()
       },
       (walletId, accountIds) =>
-        deps.rheaSwapTransactionMonitor?.removeAccounts(walletId, accountIds) ?? Promise.resolve()
+        peers().swap.rheaSwapTransactionMonitor?.removeAccounts(walletId, accountIds) ??
+        Promise.resolve()
     )
     return walletCleanupCoordinator
   }
 
+  function createMessageHandlers(): BackgroundMessageGroups {
+    return {
+      parsed: [
+        publishRuntimeHandlers(
+          createSessionMessageHandlers({
+            backgroundAutoLock,
+            silentInitializeWasm: peers().zcash.silentInitializeWasm,
+            walletSessionLifecycle: context.walletSessionLifecycle
+          })
+        ),
+        publishRuntimeHandlers(
+          createAccountMessageHandlers({
+            balanceStore: context.balanceStore,
+            bitcoinFeatureRuntimePolicy: bitcoinFeatureRuntimePolicy,
+            chainEndpointSettingsCoordinator: peers().network.chainEndpointSettingsCoordinator,
+            handleAccountSwitched,
+            handleAccountSwitchedMessage: accountSwitch.handleAccountSwitchedMessage,
+            handleAddWalletAccount: peers().zcash.handleAddWalletAccount,
+            handleInspectNextZcashAccountHistory:
+              peers().zcash.handleInspectNextZcashAccountHistory,
+            handleSwitchWalletAccount: accountSwitch.handleSwitchWalletAccount,
+            handleWalletCreated,
+            multichainRuntime: context.multichainRuntime,
+            walletCleanupCoordinator
+          })
+        ),
+        publishRuntimeHandlers(
+          createCredentialMessageHandlers({
+            assertViewingKeyExportAvailable,
+            finishReimportedAccountSwitch: accountSwitch.finishReimportedAccountSwitch,
+            handleImportPrivateKeyWallet: accountSwitch.handleImportPrivateKeyWallet,
+            handleSwitchWalletAccount: accountSwitch.handleSwitchWalletAccount,
+            resolveEnabledPrivateKeyChainFamily,
+            resolveEnabledPrivateKeyExportChainId,
+            synchronizeCurrentSoftwareWalletNetworkMetadata:
+              peers().network.synchronizeCurrentSoftwareWalletNetworkMetadata,
+            walletSessionLifecycle: context.walletSessionLifecycle
+          })
+        ),
+        publishRuntimeHandlers(
+          createHardwareProvisioningMessageHandlers({
+            walletSessionLifecycle: context.walletSessionLifecycle
+          })
+        ),
+        publishRuntimeHandlers(
+          createKeystoneSigning({
+            isSigningInterrupted: () =>
+              context.restart.isRequired() || context.walletSessionLifecycle.isLockCleanupPending
+          })
+        ),
+        publishRuntimeHandlers(
+          createPresence({ hasActiveWalletSet: () => credentialLifecycle.hasActiveWalletSet() })
+        )
+      ],
+      handlerValidated: []
+    }
+  }
+
+  function createLedgerSigningHandlers() {
+    return publishRuntimeHandlers(
+      createLedgerSigningMessageHandlers({ multichainRuntime: context.multichainRuntime })
+    )
+  }
+
   function assertViewingKeyExportAvailable(signal?: AbortSignal): void {
     signal?.throwIfAborted()
-    if (deps.networkRestartRequired || deps.walletSessionLifecycle.isLockCleanupPending) {
+    if (context.restart.isRequired() || context.walletSessionLifecycle.isLockCleanupPending) {
       throw new Error('Viewing key export was interrupted. Try again.')
     }
   }
@@ -269,7 +343,7 @@ export function createBackgroundWalletRuntime(deps: Dependencies) {
   function handleWalletCreated(
     password: string
   ): Promise<Awaited<ReturnType<typeof credentialLifecycle.synchronizeRetainedV1>>> {
-    return deps.walletSessionLifecycle.runTransition(() =>
+    return context.walletSessionLifecycle.runTransition(() =>
       accountContextTransition.runActiveOperation(async () => {
         syncScheduler.pauseForTx()
         syncScheduler.abortSync()
@@ -292,10 +366,10 @@ export function createBackgroundWalletRuntime(deps: Dependencies) {
             !isZcashHardwareKeySource(currentWallet?.keySource) &&
             !(await credentialSession.bindZcashCredential(currentWalletId))
           ) {
-            await deps.walletSessionLifecycle.lockRuntimeState()
+            await context.walletSessionLifecycle.lockRuntimeState()
             throw new Error('Unable to bind the Zcash credential session')
           }
-          await deps.synchronizeCurrentSoftwareWalletNetworkMetadata()
+          await peers().network.synchronizeCurrentSoftwareWalletNetworkMetadata()
           logger.log(
             'Zcash wallet runtime re-initialized after wallet creation',
             useWalletStore.getState().currentWalletId || undefined
@@ -303,7 +377,7 @@ export function createBackgroundWalletRuntime(deps: Dependencies) {
           syncScheduler.onRequestSync()
           return credentials
         } catch (error) {
-          await deps.walletSessionLifecycle.lockRuntimeState().catch(() => {})
+          await context.walletSessionLifecycle.lockRuntimeState().catch(() => {})
           throw error
         } finally {
           syncScheduler.resumeAfterTx()
@@ -326,31 +400,33 @@ export function createBackgroundWalletRuntime(deps: Dependencies) {
             ? { transparent: account.addresses.transparent, shielded: account.addresses.shielded }
             : []
         ),
-        deps.notifyEvmAccountsChanged(),
-        deps.multichainRuntime.bitcoinDAppHandler.notifyAccountsChanged(),
-        deps.multichainRuntime.solanaDAppHandler?.notifyAccountsChanged(),
-        deps.multichainRuntime.nearDAppHandler?.notifyAccountsChanged(),
-        deps.multichainRuntime.multichainSessionDAppHandler?.notifyAllSessionsChanged()
+        peers().dapp.notifyEvmAccountsChanged(),
+        context.multichainRuntime.bitcoinDAppHandler.notifyAccountsChanged(),
+        context.multichainRuntime.solanaDAppHandler?.notifyAccountsChanged(),
+        context.multichainRuntime.nearDAppHandler?.notifyAccountsChanged(),
+        context.multichainRuntime.multichainSessionDAppHandler?.notifyAllSessionsChanged()
       ])
       if (refreshPortfolio) {
-        deps.balanceStore.refreshActive(undefined, { automatic: true }).catch(error => {
+        context.balanceStore.refreshActive(undefined, { automatic: true }).catch(error => {
           console.warn('[Portfolio] Account refresh failed:', error)
         })
       }
     } catch (error) {
       console.warn('[Background] Account switch notification error:', error)
       await dappHandler.notifyAccountsChanged([]).catch(() => {})
-      await deps.notifyEvmAccountsChanged().catch(() => {})
-      await deps.multichainRuntime.bitcoinDAppHandler.notifyAccountsChanged().catch(() => {})
-      await deps.multichainRuntime.solanaDAppHandler?.notifyAccountsChanged().catch(() => {})
-      await deps.multichainRuntime.nearDAppHandler?.notifyAccountsChanged().catch(() => {})
-      await deps.multichainRuntime.multichainSessionDAppHandler
+      await peers()
+        .dapp.notifyEvmAccountsChanged()
+        .catch(() => {})
+      await context.multichainRuntime.bitcoinDAppHandler.notifyAccountsChanged().catch(() => {})
+      await context.multichainRuntime.solanaDAppHandler?.notifyAccountsChanged().catch(() => {})
+      await context.multichainRuntime.nearDAppHandler?.notifyAccountsChanged().catch(() => {})
+      await context.multichainRuntime.multichainSessionDAppHandler
         ?.notifyAllSessionsChanged()
         .catch(() => {})
     }
-    await chrome.runtime.sendMessage({ type: 'ACCOUNT_CONTEXT_CHANGED' }).catch(() => {})
-    void deps.multichainStartupReady
-      .then(() => deps.activityNotifications.refreshReceipts())
+    await request({ type: 'account/context-changed' }).catch(() => {})
+    void context.multichainStartupReady
+      .then(() => peers().activity.notifications.refreshReceipts())
       .catch(() => {})
   }
 
@@ -371,22 +447,89 @@ export function createBackgroundWalletRuntime(deps: Dependencies) {
     )
   }
 
+  function initialize() {
+    createWalletStorageRepository()
+    createUnlockHandlers()
+    createSessionLifecycle()
+    createAccountSwitch()
+    createAutoLock()
+    configureLedgerSigning()
+    registerHardwareSigningLifecycles()
+  }
+
+  // Cleanup closes over session state created above and is read by WASM startup after listeners exist.
+  function completeInitialization() {
+    createWalletCleanup()
+  }
+
+  function handleAlarm(name: string): boolean {
+    if (name !== WALLET_AUTO_LOCK_ALARM) return false
+    backgroundAutoLock.reconcile().catch(error => {
+      console.warn('[Background] Auto-lock reconciliation failed:', error)
+    })
+    return false
+  }
+
+  function handleStorageChange(
+    changes: { [key: string]: chrome.storage.StorageChange },
+    areaName: chrome.storage.AreaName
+  ) {
+    if (
+      areaName === 'session' &&
+      (changes.session_password?.newValue !== undefined ||
+        changes.session_key_material?.newValue !== undefined)
+    ) {
+      context.walletSessionLifecycle.lock().catch(error => {
+        console.warn('[Background] Failed to reject legacy session credentials:', error)
+      })
+      return
+    }
+    if (
+      areaName === 'local' &&
+      (Object.prototype.hasOwnProperty.call(changes, SecureStorage.LAST_ACTIVITY_KEY) ||
+        Object.prototype.hasOwnProperty.call(changes, SETTINGS_STORAGE_KEY))
+    ) {
+      const activity = changes[SecureStorage.LAST_ACTIVITY_KEY]?.newValue
+      if (typeof activity === 'number' && Number.isSafeInteger(activity) && activity >= 0) {
+        credentialSession.touch(activity).catch(error => {
+          console.warn('[Background] Credential session activity update failed:', error)
+        })
+      }
+      backgroundAutoLock.reconcile().catch(error => {
+        console.warn('[Background] Auto-lock scheduling failed:', error)
+      })
+      if (Object.prototype.hasOwnProperty.call(changes, SETTINGS_STORAGE_KEY)) {
+        if (context.restart.isRequired()) return
+        context.multichainRuntime.scheduleReload().catch(error => {
+          console.warn('[Multichain Runtime] Settings reload failed:', error)
+        })
+      }
+    }
+  }
+
   return {
+    get storageRepository() {
+      return walletStorageRepository
+    },
+    get autoLock() {
+      return backgroundAutoLock
+    },
+    get cleanupCoordinator() {
+      return walletCleanupCoordinator
+    },
     readActiveWalletScope,
-    areSolanaOperationsEnabled,
-    areNearOperationsEnabled,
+    promptUnlock: (options?: { readonly restoreZcashRuntime?: boolean }) => promptUnlock(options),
     assertCurrentZcashNetworkEnabled,
     assertViewingKeyExportAvailable,
     handleAccountSwitched,
     handleWalletCreated,
     resolveEnabledPrivateKeyChainFamily,
     resolveEnabledPrivateKeyExportChainId,
-    createWalletStorageRepository,
-    createAccountOperations,
-    createSessionLifecycle,
-    createUnlockHandlers,
-    createAccountSwitch,
-    createAutoLock,
-    createWalletCleanup
+    initialize,
+    completeInitialization,
+    handleAlarm,
+    handleStorageChange,
+    createMessageHandlers,
+    createLedgerSigningHandlers
   }
 }

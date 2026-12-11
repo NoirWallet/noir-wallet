@@ -1,12 +1,12 @@
 import { test } from 'node:test'
 import { expect } from '@playwright/test'
 
-import { mapEvmWalletRuntimeError } from '../../../../src/background/transactions/transfer/evm-wallet-runtime-error.ts'
-import { KeyringError } from '../../../../src/core/keyring/ports/index.ts'
+import { mapEvmWalletRuntimeError } from '../../../../src/background/network/evm/evm-wallet-runtime-error'
+import { KeyringError } from '../../../../src/core/keyring/ports/index'
 import {
   EvmRpcError,
   EvmTransactionError
-} from '../../../../src/infrastructure/chains/evm/index.ts'
+} from '../../../../src/infrastructure/chains/evm/index'
 
 test.describe('EVM wallet runtime error mapping', () => {
   test('maps typed and known lifecycle failures to stable non-sensitive errors', () => {
@@ -122,7 +122,7 @@ test.describe('EVM wallet runtime error mapping', () => {
 
   test('identifies stale replacement requests without changing ordinary transfer errors', () => {
     const stale = new EvmTransactionError('stale-nonce', 'internal nonce detail')
-    for (const operation of ['PREPARE_EVM_CANCEL', 'PREPARE_EVM_SPEED_UP']) {
+    for (const operation of ['network/transfer', 'network/transfer']) {
       expect(mapEvmWalletRuntimeError(stale, operation)).toEqual({
         code: 'replacement-unavailable',
         message: 'This transaction is no longer available for replacement'
@@ -133,11 +133,11 @@ test.describe('EVM wallet runtime error mapping', () => {
       'Pending EVM transaction does not contain replacement metadata',
       'A cancellation replacement already exists'
     ]) {
-      expect(mapEvmWalletRuntimeError(new Error(message), 'PREPARE_EVM_CANCEL')).toMatchObject({
+      expect(mapEvmWalletRuntimeError(new Error(message), 'network/transfer')).toMatchObject({
         code: 'replacement-unavailable'
       })
     }
-    expect(mapEvmWalletRuntimeError(stale, 'PREPARE_EVM_TRANSFER')).toEqual({
+    expect(mapEvmWalletRuntimeError(stale, 'network/transfer')).toEqual({
       code: 'request-failed',
       message: 'The EVM wallet request failed'
     })

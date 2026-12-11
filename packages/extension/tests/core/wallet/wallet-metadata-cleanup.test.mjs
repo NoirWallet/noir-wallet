@@ -4,7 +4,7 @@ import { expect } from '@playwright/test'
 import {
   removeAccountMetadata,
   removeWalletMetadata
-} from '../../../src/core/wallet/wallet-metadata-cleanup.ts'
+} from '../../../src/core/wallet/wallet-metadata-cleanup'
 
 function account(id, derivationIndex) {
   return {

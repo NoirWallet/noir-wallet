@@ -1,4 +1,4 @@
-import { formatBaseUnitDecimalAmount } from '../../lib/number-format.ts'
+import { formatBaseUnitDecimalAmount } from '../../lib/number-format'
 
 const RAW_AMOUNT_PATTERN = /^(0|[1-9][0-9]{0,77})$/
 const PRICE_PATTERN = /^(0|[1-9][0-9]*)(?:\.([0-9]+))?(?:e([+-]?[0-9]+))?$/i

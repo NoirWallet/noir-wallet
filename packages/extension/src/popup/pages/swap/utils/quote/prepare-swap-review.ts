@@ -9,7 +9,7 @@ import { parseEvmFeeSelection, type EvmFeeSelection } from '@/infrastructure/cha
 import {
   getCombinedSwapFeeLimit,
   requiredRheaEvmApproval
-} from '@/services/swap/popup/rhea-evm-approval'
+} from '@/popup/pages/swap/model/rhea-evm-approval'
 import { EvmWalletClientError, evmWalletClient } from '@/popup/services/evm-wallet-client'
 import { zcashWalletRuntimeClient } from '@/popup/services/zcash-wallet-runtime-client'
 import {
@@ -21,20 +21,20 @@ import {
   quoteDepositTransferClient,
   resolveRheaSwapDestinationIdentity,
   type PreparedQuoteDepositTransfer
-} from '@/services/swap/popup/quote-deposit-transfer-client'
-import { getNativeZecNearIntentsSwap } from '@/services/swap/popup/native-zec-swap-client'
+} from '@/popup/pages/swap/model/quote-deposit-transfer-client'
+import { getNativeZecNearIntentsSwap } from '@/popup/pages/swap/client/native-zec-swap-client'
 import { takeQuotePreview } from '@/popup/hooks/useQuoteReview'
-import { nativeZecQuoteTerms, rheaQuoteTerms } from '@/services/swap/popup/quote-review'
+import { nativeZecQuoteTerms, rheaQuoteTerms } from '@/popup/pages/swap/model/quote-review'
 import { nativeZecNearIntentsReviewChanged } from '@/services/clients/near-intents/native-zec-swap'
 import { formatSwapReceiveSymbol } from '@/lib/swap-receive-symbol'
 import { formatBaseUnitDecimalAmount } from '@/lib/number-format'
-import { rheaSwapClient } from '@/services/swap/popup/rhea-swap-client'
-import { getRheaSwapErrorMessage } from '@/services/swap/providers/rhea/popup/errors'
+import { rheaSwapClient } from '@/popup/pages/swap/client/rhea-swap-client'
+import { getRheaSwapErrorMessage } from '@/popup/pages/swap/client/rhea/errors'
 import {
   createSwapQuoteRefreshTarget,
   getRheaSwapQuoteDeadline,
   isRheaSwapQuoteFresh
-} from '@/services/swap/popup/page-model'
+} from '@/popup/pages/swap/model/page-model'
 import {
   getSwapQuoteFailureMessage,
   isSwapQuotePriceMoved,

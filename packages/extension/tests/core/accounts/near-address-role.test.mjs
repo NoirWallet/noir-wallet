@@ -6,7 +6,7 @@ import {
   isCurrentAccountNearIncognitoAddress,
   resolveNearAddressRole,
   resolveNearDirectoryAddressRole
-} from '../../../src/core/accounts/near-address-role.ts'
+} from '../../../src/core/accounts/near-address-role'
 
 const main = 'alice.near'
 const implicitMain = '11'.repeat(32)

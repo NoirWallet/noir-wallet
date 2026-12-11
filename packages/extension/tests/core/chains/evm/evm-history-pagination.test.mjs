@@ -1,11 +1,11 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 
-import { createEvmAnkrHistoryClient } from '../../../../src/infrastructure/chains/evm/evm-ankr-history-client.ts'
-import { createCachedEvmActivityHistorySource } from '../../../../src/infrastructure/chains/evm/evm-cached-history-source.ts'
-import { mergeEvmHistoryCacheRecords } from '../../../../src/infrastructure/chains/evm/evm-activity-history-cache.ts'
-import { mapEvmIndexedActivity } from '../../../../src/infrastructure/chains/evm/evm-indexed-activity.ts'
-import { parseTrustedExtensionRuntimeMessage } from '../../../../src/lib/runtime-message-security.ts'
+import { createEvmAnkrHistoryClient } from '../../../../src/infrastructure/chains/evm/evm-ankr-history-client'
+import { createCachedEvmActivityHistorySource } from '../../../../src/infrastructure/chains/evm/evm-cached-history-source'
+import { mergeEvmHistoryCacheRecords } from '../../../../src/infrastructure/chains/evm/evm-activity-history-cache'
+import { mapEvmIndexedActivity } from '../../../../src/infrastructure/chains/evm/evm-indexed-activity'
+import { parseTrustedExtensionRuntimeMessage } from '../../../../src/lib/runtime-message-security'
 
 const chainId = 'eip155:1'
 const address = `0x${'1'.repeat(40)}`
@@ -350,7 +350,7 @@ test('cache write keeps deeper cursor state through shallow refresh and stale fa
 
 test('Activity history depth is bounded at the extension message boundary', () => {
   const message = {
-    type: 'GET_ACTIVITY',
+    type: 'activity/read',
     action: 'refresh',
     executionMode: 'all',
     chainIds: [chainId],

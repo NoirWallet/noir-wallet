@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import { expect } from '@playwright/test'
 
-import { matchesAccountSearch } from '../../../src/lib/account-search.ts'
+import { matchesAccountSearch } from '../../../src/lib/account-search'
 
 const account = {
   name: 'Savings',

@@ -8,7 +8,7 @@ import {
   type QuoteReviewCandidate,
   type QuoteReviewSession,
   type QuoteTerms
-} from '@/services/swap/popup/quote-review'
+} from '@/popup/pages/swap/model/quote-review'
 
 // One-shot, popup-local handoff; execution is still prepared and bound by the destination page.
 let handoff: {

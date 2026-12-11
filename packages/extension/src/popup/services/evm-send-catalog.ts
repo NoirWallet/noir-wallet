@@ -4,8 +4,8 @@ import {
   findRheaSwapDescriptorForWalletChain,
   resolveCrossChainSendDestinationSupport
 } from './cross-chain-send-assets'
-import { getEnabledSwapChains } from '../../services/swap/popup/catalog-loading'
-import { rheaSwapClient } from '../../services/swap/popup/rhea-swap-client'
+import { getEnabledSwapChains } from '../../popup/pages/swap/model/catalog-loading'
+import { rheaSwapClient } from '../../popup/pages/swap/client/rhea-swap-client'
 
 export function evmSendCatalogRequest(chain: Pick<ChainDefinition, 'id' | 'family' | 'network'>) {
   const descriptor = getConfidentialEvmChain(chain)

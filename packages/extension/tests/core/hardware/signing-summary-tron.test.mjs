@@ -1,8 +1,8 @@
 import { test } from 'node:test'
 import { expect } from '@playwright/test'
 
-import { parseChainId } from '../../../src/core/chains/registry/index.ts'
-import { parseSigningSummary } from '../../../src/core/keyring/domain/index.ts'
+import { parseChainId } from '../../../src/core/chains/registry/index'
+import { parseSigningSummary } from '../../../src/core/keyring/domain/index'
 
 const digest = '00'.repeat(32)
 const tronChainId = parseChainId('tron:0x2b6653dc').id

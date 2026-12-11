@@ -39,7 +39,7 @@ import {
   createBackgroundAssetMarketHistoryService,
   createBackgroundAssetPriceService
 } from '@/store/price/sources'
-import { backgroundSwapTokenCatalog } from '@/services/swap/background/token-catalog'
+import { backgroundSwapTokenCatalog } from '@/services/swap/dispatch'
 import type { PortfolioReadModel } from '@/core/portfolio'
 import { needsPortfolioPriceRecovery } from '@/core/portfolio/portfolio-fiat'
 import { VisibleRecovery } from '@/store/visible-recovery'

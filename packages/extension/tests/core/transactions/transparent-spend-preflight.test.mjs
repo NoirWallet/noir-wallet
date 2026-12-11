@@ -1,11 +1,11 @@
 import { test } from 'node:test'
 import { expect } from '@playwright/test'
-import { mapWasmAccountBalanceToZcashBalance } from '../../../src/core/wallet/balance-summary.ts'
+import { mapWasmAccountBalanceToZcashBalance } from '../../../src/core/wallet/balance-summary'
 import {
   prepareTransparentSpend,
   TRANSPARENT_FUNDS_NOT_READY_MESSAGE,
   usesPendingTransparentFunds
-} from '../../../src/core/wallet/transparent-spend-preflight.ts'
+} from '../../../src/core/wallet/transparent-spend-preflight'
 
 const balance = mapWasmAccountBalanceToZcashBalance({
   unshielded_balance: 3_000_000,

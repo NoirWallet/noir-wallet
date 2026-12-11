@@ -17,7 +17,7 @@ export function notifyBalanceChanged(
 ): Promise<void> {
   return chrome.runtime
     .sendMessage({
-      type: 'PORTFOLIO_UPDATED',
+      type: 'account/assets/updated',
       walletId: scope.keyDomainId,
       accountId: scope.accountId,
       network: scope.network ?? DEFAULT_NETWORK,

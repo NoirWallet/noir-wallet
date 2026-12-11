@@ -13,16 +13,16 @@ const {
   readNymPrewarmOriginsFromBackground,
   writeNymPrivateBroadcastEnabled,
   writeNymRouteGroup
-} = await import('../../../../src/infrastructure/chains/nym-private-broadcast-preferences.ts')
-const { NYM_PRIVATE_BROADCAST } = await import('../../../../src/config/nym-private-broadcast.ts')
-const { DEFAULT_ZERO_INDEXER_REGISTRY } = await import('../../../../src/config/zero-indexer.ts')
-const { createChromeStorageAdapter } = await import('../../../../src/lib/chrome-storage-adapter.ts')
+} = await import('../../../../src/infrastructure/chains/nym-private-broadcast-preferences')
+const { NYM_PRIVATE_BROADCAST } = await import('../../../../src/config/nym-private-broadcast')
+const { DEFAULT_ZERO_INDEXER_REGISTRY } = await import('../../../../src/config/zero-indexer')
+const { createChromeStorageAdapter } = await import('../../../../src/lib/chrome-storage-adapter')
 const { isTrustedRuntimeMessageSender, parseTrustedExtensionRuntimeMessage } =
-  await import('../../../../src/lib/runtime-message-security.ts')
+  await import('../../../../src/lib/runtime-message-security')
 const { getZeroIndexerBroadcastOptions } =
-  await import('../../../../src/background/wallet/zero-indexer-node-settings.ts')
+  await import('../../../../src/background/network/zcash/privacy-broadcast/zero-indexer-node-settings')
 const { createNymRoutingSettings } =
-  await import('../../../../src/background/platform/nym-routing-settings.ts')
+  await import('../../../../src/background/network/zcash/privacy-broadcast/nym-routing-settings')
 
 const SETTINGS_KEY = 'wallet_settings'
 
@@ -347,8 +347,8 @@ test('Nym preference messages enforce their runtime contract and sender boundary
     id: extensionId,
     url: `chrome-extension://${extensionId}/src/offscreen/index.html`
   }
-  const read = { type: 'GET_NYM_PRIVATE_BROADCAST_ENABLED' }
-  const write = { type: 'SET_NYM_PRIVATE_BROADCAST_ENABLED', enabled: true }
+  const read = { type: 'network/privacy', action: 'nym-enabled' }
+  const write = { type: 'network/privacy', action: 'set-nym', enabled: true }
   assert.deepEqual(parseTrustedExtensionRuntimeMessage(read), read)
   assert.deepEqual(parseTrustedExtensionRuntimeMessage(write), write)
   // The offscreen tunnel host asks before each broadcast; only pages may change the setting.
@@ -360,7 +360,7 @@ test('Nym preference messages enforce their runtime contract and sender boundary
   assert.throws(() => parseTrustedExtensionRuntimeMessage({ type: write.type }))
   assert.throws(() => parseTrustedExtensionRuntimeMessage({ ...read, unexpected: true }))
 
-  const group = { type: 'SET_NYM_ROUTE_GROUP', group: 'broadcast', enabled: false }
+  const group = { type: 'network/privacy', action: 'nym-route', group: 'broadcast', enabled: false }
   assert.deepEqual(parseTrustedExtensionRuntimeMessage(group), group)
   assert.equal(isTrustedRuntimeMessageSender(group.type, page, extensionId), true)
   assert.equal(isTrustedRuntimeMessageSender(group.type, offscreen, extensionId), false)
@@ -378,7 +378,7 @@ test('the offscreen document accepts only a definite answer from the background'
     globalThis.chrome = {
       runtime: {
         async sendMessage(message) {
-          assert.deepEqual(message, { type: 'GET_NYM_PRIVATE_BROADCAST_ENABLED' })
+          assert.deepEqual(message, { type: 'network/privacy', action: 'nym-enabled' })
           return response
         }
       }
@@ -417,7 +417,7 @@ test('prewarm destinations from the background are validated before use', async 
     globalThis.chrome = {
       runtime: {
         async sendMessage(message) {
-          assert.deepEqual(message, { type: 'GET_NYM_PREWARM_ORIGINS' })
+          assert.deepEqual(message, { type: 'network/privacy', action: 'prewarm' })
           return response
         }
       }
@@ -438,7 +438,7 @@ test('prewarm destinations from the background are validated before use', async 
     id: extensionId,
     url: `chrome-extension://${extensionId}/src/offscreen/index.html`
   }
-  const message = { type: 'GET_NYM_PREWARM_ORIGINS' }
+  const message = { type: 'network/privacy', action: 'prewarm' }
   assert.deepEqual(parseTrustedExtensionRuntimeMessage(message), message)
   assert.equal(isTrustedRuntimeMessageSender(message.type, offscreen, extensionId), true)
   assert.equal(isTrustedRuntimeMessageSender(message.type, page, extensionId), false)

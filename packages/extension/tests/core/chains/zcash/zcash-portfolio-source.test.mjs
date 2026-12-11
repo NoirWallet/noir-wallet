@@ -6,10 +6,10 @@ import {
   createInitialProductChainRegistry,
   getBundledInitialProductAssetDefinitions,
   getZcashChainId
-} from '../../../../src/core/chains/registry/index.ts'
-import { readZcashPortfolioSource } from '../../../../src/infrastructure/chains/zcash/index.ts'
-import { resolveZcashBalanceRead } from '../../../../src/core/chains/zcash/balance.ts'
-import { zeroZcashBalance } from '../../../../src/core/wallet/balance-summary.ts'
+} from '../../../../src/core/chains/registry/index'
+import { readZcashPortfolioSource } from '../../../../src/infrastructure/chains/zcash/index'
+import { resolveZcashBalanceRead } from '../../../../src/core/chains/zcash/balance'
+import { zeroZcashBalance } from '../../../../src/core/wallet/balance-summary'
 
 const chainId = getZcashChainId('mainnet')
 const chains = createInitialProductChainRegistry('mainnet')

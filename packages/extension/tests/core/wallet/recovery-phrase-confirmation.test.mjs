@@ -5,11 +5,11 @@ import {
   selectDifferentVerificationIndices,
   selectVerificationIndices,
   shuffleVerificationWordOptions
-} from '../../../src/core/wallet/recovery-phrase-confirmation.ts'
+} from '../../../src/core/wallet/recovery-phrase-confirmation'
 import {
   getWalletsNeedingSecretPhraseBackup,
   matchesWalletBackupWords
-} from '../../../src/core/wallet/secret-phrase-backup.ts'
+} from '../../../src/core/wallet/secret-phrase-backup'
 
 test.describe('Recovery phrase confirmation', () => {
   test('selects exactly two distinct, ordered positions for 12 and 24 words', () => {

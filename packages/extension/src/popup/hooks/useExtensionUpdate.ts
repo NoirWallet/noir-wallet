@@ -1,3 +1,4 @@
+import { request } from '@/lib/runtime-request'
 import { useCallback, useEffect, useState } from 'react'
 import {
   EXTENSION_UPDATE_STORAGE_KEY,
@@ -39,7 +40,7 @@ export function useExtensionUpdate() {
       })
 
     if (__EXTENSION_UPDATES_ENABLED__) {
-      void chrome.runtime.sendMessage({ type: 'REFRESH_EXTENSION_UPDATE' }).catch(error => {
+      void request({ type: 'platform/update', action: 'refresh' }).catch(error => {
         console.warn('[Update] Failed to request update notice refresh:', error)
       })
     }

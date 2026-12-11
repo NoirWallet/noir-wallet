@@ -1,18 +1,18 @@
 import { test } from 'node:test'
 import { expect } from '@playwright/test'
 
-import { AccountNetworksCoordinator } from '../../../src/background/wallet/account-networks.ts'
+import { AccountNetworksCoordinator } from '../../../src/background/account/account-networks'
 import {
   getDefaultImportNetworkFamilies,
   isAccountChainEnabled,
   isAccountNetworkEnabled,
   parseSelectedChainIds,
   parseSelectedNetworkFamilies
-} from '../../../src/core/wallet/account-network-selection.ts'
+} from '../../../src/core/wallet/account-network-selection'
 import {
   createAddressGatedChainRegistry,
   createInitialProductChainRegistry
-} from '../../../src/core/chains/registry/index.ts'
+} from '../../../src/core/chains/registry/index'
 
 const generationId = 'storage-v2:generation:account-networks'
 const sourceFingerprint = 'b'.repeat(64)

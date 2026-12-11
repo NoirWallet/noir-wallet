@@ -10,20 +10,23 @@ import {
   getCrossChainSendWalletAssetId,
   getCrossChainSendDestinationCandidates
 } from '@/popup/services/cross-chain-send-assets'
-import { rheaSwapClient } from '@/services/swap/popup/rhea-swap-client'
-import { getRheaSwapErrorMessage } from '@/services/swap/providers/rhea/popup/errors'
+import { rheaSwapClient } from '@/popup/pages/swap/client/rhea-swap-client'
+import { getRheaSwapErrorMessage } from '@/popup/pages/swap/client/rhea/errors'
 import { readEvmSendDestinationSupport } from '@/popup/services/evm-send-catalog'
-import { swapTokenCatalogClient } from '@/services/swap/popup/token-catalog-client'
+import { swapTokenCatalogClient } from '@/popup/pages/swap/client/token-catalog-client'
 import { logger } from '@/lib/logger'
 import { resolveManagedNearIntentsCatalog } from '@/services/clients/near-intents/asset-manager-client'
-import { listShieldFundingAssets, shieldPortfolioBalances } from '@/services/shield/popup/transfer'
-import { confidentialDestinationFormToken } from '@/services/swap/popup/page-model'
-import { mergeTokenCatalogs } from '@/services/swap/popup/catalog-loading'
+import {
+  listShieldFundingAssets,
+  shieldPortfolioBalances
+} from '@/popup/pages/shield/model/transfer'
+import { confidentialDestinationFormToken } from '@/popup/pages/swap/model/page-model'
+import { mergeTokenCatalogs } from '@/popup/pages/swap/model/catalog-loading'
 import { isZecToken } from '../utils/helper'
 import {
   buildShieldSwapFundingCatalog,
   EMPTY_SHIELD_SWAP_FUNDING_CATALOG
-} from '@/services/shield/popup/swap-zec-sources'
+} from '@/popup/pages/shield/model/swap-zec-sources'
 import { resolveRheaSwapCanonicalAssetId } from '@/services/swap/providers/rhea/asset-identity'
 import { findAssetPrice } from '@/core/prices'
 import type { AdditionalReceiveTargetsView } from '@/popup/services/receive-targets-client'

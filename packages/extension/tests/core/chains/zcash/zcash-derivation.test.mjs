@@ -4,19 +4,19 @@ import {
   mapWasmAccountAddresses,
   mapWasmShieldedAddresses,
   mergeAccountAddresses
-} from '../../../../src/core/zcash/account-addresses.ts'
-import { getZcashDerivationPaths } from '../../../../src/lib/zcash-derivation.ts'
-import { selectShieldedReceiveAddress } from '../../../../src/core/wallet/shielded-address-history.ts'
+} from '../../../../src/core/zcash/account-addresses'
+import { getZcashDerivationPaths } from '../../../../src/lib/zcash-derivation'
+import { selectShieldedReceiveAddress } from '../../../../src/core/wallet/shielded-address-history'
 import {
   projectWalletNetwork,
   withNetworkAddresses
-} from '../../../../src/store/wallet-network-projection.ts'
-import { createAccountNetworksClient } from '../../../../src/popup/services/account-networks-client.ts'
+} from '../../../../src/store/wallet-network-projection'
+import { createAccountNetworksClient } from '../../../../src/popup/services/account-networks-client'
 import {
   createAddressGatedChainRegistry,
   createInitialProductChainRegistry,
   getZcashChainId
-} from '../../../../src/core/chains/registry/index.ts'
+} from '../../../../src/core/chains/registry/index'
 
 const raw = {
   transparent: 't1primary',
@@ -128,6 +128,7 @@ test('display uses the registered device path and never associates another recei
     ]
   }
   const response = () => ({
+    ok: true,
     result: {
       generationId: 'storage-v2:generation:derivation',
       accounts: [

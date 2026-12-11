@@ -1,3 +1,4 @@
+import { request } from '@/lib/runtime-request'
 import { DEFAULT_NETWORK } from '@/lib/runtime-network'
 import { resolveEvmNetworkCatalog } from '@/core/chains/evm-runtime-config'
 import { createInitialProductChainRegistry, parseAssetId } from '@/core/chains/registry'
@@ -41,16 +42,13 @@ function readRecord(value: unknown, label: string): Record<string, unknown> {
 
 function unwrap(value: unknown): unknown {
   const response = readRecord(value, 'user EVM Token response')
-  if (Object.prototype.hasOwnProperty.call(response, 'error')) {
-    if (Object.keys(response).length !== 1 || typeof response.error !== 'string') {
+  if (response.ok === false) {
+    if (Object.keys(response).length !== 2 || typeof response.error !== 'string') {
       throw new UserEvmAssetsClientError('Invalid user EVM Token error')
     }
     throw new UserEvmAssetsClientError(response.error)
   }
-  if (
-    Object.keys(response).length !== 1 ||
-    !Object.prototype.hasOwnProperty.call(response, 'result')
-  ) {
+  if (response.ok !== true || Object.keys(response).length !== 2) {
     throw new UserEvmAssetsClientError('Invalid user EVM Token response')
   }
   return response.result
@@ -59,7 +57,7 @@ function unwrap(value: unknown): unknown {
 export function createUserEvmAssetsClient(sendMessage: RuntimeMessenger) {
   return Object.freeze({
     list: async (): Promise<readonly UserEvmAssetRecord[]> => {
-      const result = unwrap(await sendMessage({ type: 'GET_USER_EVM_ASSETS' }))
+      const result = unwrap(await sendMessage({ type: 'account/user' }))
       if (!Array.isArray(result) || result.length > 64) {
         throw new UserEvmAssetsClientError('Invalid user EVM Token list')
       }
@@ -75,7 +73,7 @@ export function createUserEvmAssetsClient(sendMessage: RuntimeMessenger) {
       }>
     > => {
       const result = readRecord(
-        unwrap(await sendMessage({ type: 'GET_MANAGED_TOKEN_ASSETS' })),
+        unwrap(await sendMessage({ type: 'account/assets/managed' })),
         'managed Token result'
       )
       if (
@@ -123,7 +121,7 @@ export function createUserEvmAssetsClient(sendMessage: RuntimeMessenger) {
         resolveChains(),
         unwrap(
           await sendMessage({
-            type: 'INSPECT_USER_EVM_ASSET',
+            type: 'account/assets/inspect',
             chainId: input.chainId,
             contractAddress: input.contractAddress
           })
@@ -134,12 +132,12 @@ export function createUserEvmAssetsClient(sendMessage: RuntimeMessenger) {
       const parsed = parseUserEvmAssetCandidate(chains, candidate)
       return parseUserEvmAssetRecord(
         chains,
-        unwrap(await sendMessage({ type: 'ADD_USER_EVM_ASSET', candidate: parsed }))
+        unwrap(await sendMessage({ type: 'account/assets/add', candidate: parsed }))
       )
     },
     remove: async (assetId: string): Promise<void> => {
       const result = readRecord(
-        unwrap(await sendMessage({ type: 'REMOVE_USER_EVM_ASSET', assetId })),
+        unwrap(await sendMessage({ type: 'account/assets/remove', assetId })),
         'user EVM Token removal result'
       )
       if (Object.keys(result).length !== 1 || result.removed !== true) {
@@ -148,7 +146,7 @@ export function createUserEvmAssetsClient(sendMessage: RuntimeMessenger) {
     },
     setHidden: async (assetId: string, hidden: boolean): Promise<void> => {
       const result = readRecord(
-        unwrap(await sendMessage({ type: 'SET_TOKEN_HIDDEN', assetId, hidden })),
+        unwrap(await sendMessage({ type: 'account/assets/hidden', assetId, hidden })),
         'Token visibility result'
       )
       if (Object.keys(result).length !== 1 || result.hidden !== hidden) {
@@ -158,6 +156,4 @@ export function createUserEvmAssetsClient(sendMessage: RuntimeMessenger) {
   })
 }
 
-export const userEvmAssetsClient = createUserEvmAssetsClient(message =>
-  chrome.runtime.sendMessage(message)
-)
+export const userEvmAssetsClient = createUserEvmAssetsClient(request)

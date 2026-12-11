@@ -6,7 +6,7 @@ import {
   resolveHomeAssetDomain,
   resolveHomeDefaultTab,
   resolveWalletEntryRoute
-} from '../../../src/popup/services/home-navigation.ts'
+} from '../../../src/popup/services/home-navigation'
 
 test('one-time Activity focus removes only transactionId from the current history entry', () => {
   assert.equal(clearHomeTransactionFocus('?tab=activity&transactionId=tx-1'), '/?tab=activity')

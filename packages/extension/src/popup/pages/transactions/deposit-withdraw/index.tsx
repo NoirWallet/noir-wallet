@@ -1,6 +1,6 @@
 import { useSearchParams } from 'react-router-dom'
 import { useWalletStore } from '@/store/wallet-store'
-import type { ShieldFundsFormProps } from '@/services/shield/popup/funds-route'
+import type { ShieldFundsFormProps } from '@/popup/pages/shield/model/funds-route'
 import { DepositWithdrawForm } from './views/deposit-withdraw-form'
 
 export function DepositWithdraw({

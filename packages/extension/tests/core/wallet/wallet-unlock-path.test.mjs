@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { it } from 'node:test'
-import { resolveWalletUnlockPath } from '../../../src/core/wallet/wallet-unlock-path.ts'
+import { resolveWalletUnlockPath } from '../../../src/core/wallet/wallet-unlock-path'
 
 it('unlocks native Ledger V3 with Zcash without invoking retained V1 migration', () => {
   assert.deepEqual(resolveWalletUnlockPath('native-v2-hardware-only', false, false), {

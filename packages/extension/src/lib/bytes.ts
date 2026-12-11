@@ -1,7 +1,7 @@
 /**
  * Binary <-> string codecs shared across extension contexts.
  *
- * chrome.runtime.sendMessage JSON-serializes payloads (Uint8Array would be
+ * request JSON-serializes payloads (Uint8Array would be
  * corrupted), so binary data crossing context boundaries travels as base64.
  */
 

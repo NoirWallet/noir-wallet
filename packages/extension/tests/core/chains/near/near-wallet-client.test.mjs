@@ -5,12 +5,12 @@ import {
   createAssetRegistry,
   createInitialProductChainRegistry,
   getBundledInitialProductAssetDefinitions
-} from '../../../../src/core/chains/registry/index.ts'
-import { createNearTransferGraph } from '../../../../src/infrastructure/chains/near/index.ts'
+} from '../../../../src/core/chains/registry/index'
+import { createNearTransferGraph } from '../../../../src/infrastructure/chains/near/index'
 import {
   createNearWalletClient,
   NearWalletClientError
-} from '../../../../src/popup/services/near-wallet-client.ts'
+} from '../../../../src/popup/services/near-wallet-client'
 
 const chainId = 'near:testnet'
 const signerId = '00'.repeat(32)
@@ -86,7 +86,7 @@ test('sends an exact intent and accepts only a graph-bound NEAR review', async (
   const messages = []
   const client = createNearWalletClient(async message => {
     messages.push(message)
-    return { result: review() }
+    return { ok: true, result: review() }
   })
   await expect(
     client.prepareTransfer({ assetId: `${chainId}/slip44:397`, recipient, amountRaw })
@@ -100,18 +100,18 @@ test('sends an exact intent and accepts only a graph-bound NEAR review', async (
   })
   expect(messages).toEqual([
     {
-      type: 'PREPARE_NEAR_TRANSFER',
+      type: 'network/transfer', chain: 'near', action: 'prepare',
       intent: { assetId: `${chainId}/slip44:397`, recipient, amountRaw }
     }
   ])
 
-  const forged = createNearWalletClient(async () => ({ result: review('mallory.testnet') }))
+  const forged = createNearWalletClient(async () => ({ ok: true, result: review('mallory.testnet') }))
   await expect(
     forged.prepareTransfer({ assetId: `${chainId}/slip44:397`, recipient, amountRaw })
   ).rejects.toMatchObject({ code: 'invalid-response' })
 
   const forgedDebit = createNearWalletClient(async () => ({
-    result: { ...review(), debit: { maximumFeeRaw: '1', storageReserveRaw: '0' } }
+    ok: true, result: { ...review(), debit: { maximumFeeRaw: '1', storageReserveRaw: '0' } }
   }))
   await expect(
     forgedDebit.prepareTransfer({ assetId: `${chainId}/slip44:397`, recipient, amountRaw })
@@ -122,7 +122,7 @@ test('rejects malformed input and non-canonical runtime errors before UI use', a
   let calls = 0
   const client = createNearWalletClient(async () => {
     calls += 1
-    return { result: review() }
+    return { ok: true, result: review() }
   })
   await expect(
     client.prepareTransfer({ assetId: `${chainId}/slip44:397`, recipient, amountRaw: '0' })
@@ -130,7 +130,7 @@ test('rejects malformed input and non-canonical runtime errors before UI use', a
   expect(calls).toBe(0)
 
   const forgedError = createNearWalletClient(async () => ({
-    error: { code: 'network-unavailable', message: 'retry this hidden endpoint' }
+    ok: false, error: JSON.stringify({ code: 'network-unavailable', message: 'retry this hidden endpoint' })
   }))
   await expect(
     forgedError.prepareTransfer({ assetId: `${chainId}/slip44:397`, recipient, amountRaw })
@@ -140,9 +140,9 @@ test('rejects malformed input and non-canonical runtime errors before UI use', a
 test('accepts a finalized NEAR activity item with a canonical Base58 transaction hash', async () => {
   const transactionHash = '8y5sRDBzJd2UtsvgRgG3TsJgFx6rMoHzRyaDVhmqhF5g'
   const client = createNearWalletClient(async message => {
-    expect(message).toEqual({ type: 'GET_ACTIVITY', action: 'read' })
+    expect(message).toEqual({ type: 'activity/read', action: 'read' })
     return {
-      result: {
+      ok: true, result: {
         scope: graph.root.scope,
         items: [
           {

@@ -4,7 +4,7 @@ import {
   activityHasConfidentialNearIntents,
   classifyShieldActivity,
   isNativePoolProvider
-} from '@/services/shield/popup/selection'
+} from '@/popup/pages/shield/model/selection'
 import { resolveActivityChainId } from '@/core/activity/activity-chain'
 import {
   getActivityBalanceDomains,

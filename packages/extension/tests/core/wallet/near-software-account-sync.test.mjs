@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 
-import { resolveSoftwareNearAccount } from '../../../src/background/wallet/credentials/software-ed25519-metadata.ts'
+import { resolveSoftwareNearAccount } from '../../../src/background/credentials/software-ed25519-metadata'
 
 const publicKey = 'ed25519:6j4b6zUaty6fD1awqcGCCU9JYGCWYUgdJhQrzfZhqE25'
 const implicitAccountId = '5510e2b44cae6eb807e3e0e45d579dda058c274abcba15e5cb84636f5d1ee412'

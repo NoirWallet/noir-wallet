@@ -4,14 +4,9 @@
  */
 
 // Relative .ts imports (not `@/`) so Node-based tests can load this module directly
-import {
-  ANALYTICS_CHAIN,
-  ANALYTICS_PROJECT_ID,
-  PAGE_IDS,
-  resolveAnalyticsChain
-} from './constants.ts'
-import type { AnalyticsEventPayload, TrackOptions } from './types.ts'
-import { collectorMetadata, sanitizeCollectorMetrics } from './collector-metrics.ts'
+import { ANALYTICS_CHAIN, ANALYTICS_PROJECT_ID, PAGE_IDS, resolveAnalyticsChain } from './constants'
+import type { AnalyticsEventPayload, TrackOptions } from './types'
+import { collectorMetadata, sanitizeCollectorMetrics } from './collector-metrics'
 
 const ALLOWED_METADATA_KEYS = new Set([
   'browser',

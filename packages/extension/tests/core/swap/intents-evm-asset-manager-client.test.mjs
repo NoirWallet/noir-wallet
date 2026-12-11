@@ -3,11 +3,11 @@ import {
   resolveManagedNearIntentsAsset,
   resolveManagedNearIntentsAssets,
   resolveSwapTokenAssetIds
-} from '../../../src/services/clients/near-intents/assets/index.ts'
+} from '../../../src/services/clients/near-intents/assets/index'
 import { test } from 'node:test'
 import { expect } from '@playwright/test'
-import { resolveEvmNetworkCatalog } from '../../../src/core/chains/evm-runtime-config.ts'
-import { DEFAULT_CHAIN_ENDPOINT_SETTINGS } from '../../../src/core/chains/chain-endpoint-settings.ts'
+import { resolveEvmNetworkCatalog } from '../../../src/core/chains/evm-runtime-config'
+import { DEFAULT_CHAIN_ENDPOINT_SETTINGS } from '../../../src/core/chains/chain-endpoint-settings'
 
 const GNOSIS_USDC = Object.freeze({
   assetId: 'nep141:gnosis-0x2a22f9c3b484c3629090feed35f17ff8f88f76f0.omft.near',

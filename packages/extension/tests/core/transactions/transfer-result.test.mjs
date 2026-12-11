@@ -4,7 +4,7 @@ import {
   parseTransferEstimate,
   parseTransferResult,
   requireSuccessfulTransfer
-} from '../../../src/core/zcash/transfer-result.ts'
+} from '../../../src/core/zcash/transfer-result'
 
 describe('unified transfer results', () => {
   it('accepts a multi-step estimate and returns its total fee', () => {

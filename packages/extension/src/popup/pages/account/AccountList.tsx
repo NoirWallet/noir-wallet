@@ -153,8 +153,10 @@ export function AccountList() {
     const listener = (message: any, sender: chrome.runtime.MessageSender) => {
       if (getOwnExtensionSenderContext(sender, chrome.runtime.id) !== 'service-worker') return
       if (
-        message.type === 'ACCOUNT_CONTEXT_CHANGED' ||
-        (message.type === 'SYNC_PROGRESS' && message.isSyncing === false)
+        message.type === 'account/context-changed' ||
+        (message.type === 'network/sync' &&
+          message.action === 'progress' &&
+          message.isSyncing === false)
       ) {
         void loadWallets()
       }

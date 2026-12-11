@@ -16,12 +16,12 @@ import {
   type PendingHardwareSignSurface
 } from '@/lib/hardware/sign-launcher'
 import { evmWalletClient } from '@/popup/services/evm-wallet-client'
-import type { QuoteDepositExecutionMode } from '@/services/swap/popup/quote-deposit-transfer-client'
-import { getRheaSwapErrorMessage } from '@/services/swap/providers/rhea/popup/errors'
+import type { QuoteDepositExecutionMode } from '@/popup/pages/swap/model/quote-deposit-transfer-client'
+import { getRheaSwapErrorMessage } from '@/popup/pages/swap/client/rhea/errors'
 import {
   reconcileLedgerSwapApproval,
   swapApprovalContinuationClient
-} from '@/services/swap/popup/approval-continuation-client'
+} from '@/popup/pages/swap/client/approval-continuation-client'
 
 export interface SubmittedSwapApproval {
   readonly graph: TransactionGraph

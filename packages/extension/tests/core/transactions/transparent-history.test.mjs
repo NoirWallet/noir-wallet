@@ -7,7 +7,7 @@ import {
   mapVerboseTransactionToReceive,
   mergeTransactionsWithWasmHistory,
   mergeTransactionsWithTransparentReceives
-} from '../../../src/core/wallet/transparent-history.ts'
+} from '../../../src/core/wallet/transparent-history'
 
 const account = {
   id: 'account-1',

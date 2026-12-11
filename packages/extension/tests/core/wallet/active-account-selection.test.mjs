@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import { expect } from '@playwright/test'
 
-import { ActiveAccountSelectionCoordinator } from '../../../src/infrastructure/keyring/active-account-selection-coordinator.ts'
+import { ActiveAccountSelectionCoordinator } from '../../../src/infrastructure/keyring/active-account-selection-coordinator'
 
 const SOURCE_GENERATION_ID = 'storage-v2:generation:source'
 const SOURCE_FINGERPRINT = '1'.repeat(64)

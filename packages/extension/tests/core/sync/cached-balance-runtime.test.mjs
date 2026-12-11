@@ -2,15 +2,15 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { test } from 'node:test'
-import { mapWasmAccountBalanceToZcashBalance } from '../../../src/core/wallet/balance-summary.ts'
+import { mapWasmAccountBalanceToZcashBalance } from '../../../src/core/wallet/balance-summary'
 import {
   runSpendabilitySnapshotRefresh,
   runWithSpendabilityRecovery
-} from '../../../src/core/wallet/spendability-recovery.ts'
-import { safeBig } from '../../../src/lib/big.ts'
-import { isAccountNetworkEnabled } from '../../../src/core/wallet/account-network-selection.ts'
-import { fetchLatestBlockHeight } from '../../../src/infrastructure/chains/rpc-registry-client.ts'
-import { isRpcEndpointError } from '../../../src/lib/errors.ts'
+} from '../../../src/core/wallet/spendability-recovery'
+import { safeBig } from '../../../src/lib/big'
+import { isAccountNetworkEnabled } from '../../../src/core/wallet/account-network-selection'
+import { fetchLatestBlockHeight } from '../../../src/infrastructure/chains/rpc-registry-client'
+import { isRpcEndpointError } from '../../../src/lib/errors'
 
 const require = createRequire(import.meta.url)
 const typescript = require('typescript')
@@ -44,7 +44,7 @@ function createRuntime(overrides = {}) {
   }
   const events = []
   const source = readFileSync(
-    new URL('../../../src/background/wallet/zcash-wallet-runtime.ts', import.meta.url),
+    new URL('../../../src/background/network/zcash/zcash-wallet-runtime.ts', import.meta.url),
     'utf8'
   )
   const { outputText } = typescript.transpileModule(source, {
@@ -108,7 +108,7 @@ function createRuntime(overrides = {}) {
       isSyncOccupyingWallet: (operationActive, persistedSyncing, preflight) =>
         operationActive || persistedSyncing || preflight
     },
-    '../transactions/transaction-recipient-recovery': {
+    './transaction-recipient-recovery': {
       TransactionRecipientRecovery: class {}
     }
   }

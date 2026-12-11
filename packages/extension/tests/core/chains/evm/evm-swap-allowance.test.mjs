@@ -2,8 +2,8 @@ import { test } from 'node:test'
 import { expect } from '@playwright/test'
 import { encodeFunctionResult, parseAbi } from 'viem'
 
-import { readEvmTokenAllowance } from '../../../../src/infrastructure/chains/evm/evm-token-allowance.ts'
-import { requiredRheaEvmApproval } from '../../../../src/services/swap/popup/rhea-evm-approval.ts'
+import { readEvmTokenAllowance } from '../../../../src/infrastructure/chains/evm/evm-token-allowance'
+import { requiredRheaEvmApproval } from '../../../../src/popup/pages/swap/model/rhea-evm-approval'
 
 const token = '0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48'
 const owner = '0x1111111111111111111111111111111111111111'

@@ -2,7 +2,7 @@ import '../services/install-extension-test-globals.mjs'
 import { test } from 'node:test'
 import { expect } from '@playwright/test'
 
-import { AccountContextTransitionCoordinator } from '../../../src/background/wallet/account-context-transition.ts'
+import { AccountContextTransitionCoordinator } from '../../../src/background/account/account-context-transition'
 
 const account0 = Object.freeze({ walletId: 'wallet:0', accountId: 'account:0' })
 const account1 = Object.freeze({ walletId: 'wallet:0', accountId: 'account:1' })

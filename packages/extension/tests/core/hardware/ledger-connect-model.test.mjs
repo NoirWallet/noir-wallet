@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import { expect } from '@playwright/test'
-import { parseLedgerAccountIndex } from '../../../src/popup/services/ledger-connect-model.ts'
-import { nextHardwareWalletName } from '../../../src/lib/hardware-connect-options.ts'
+import { parseLedgerAccountIndex } from '../../../src/popup/services/ledger-connect-model'
+import { nextHardwareWalletName } from '../../../src/lib/hardware-connect-options'
 
 test('accepts only canonical nonnegative ZIP-32 account indexes', () => {
   expect(parseLedgerAccountIndex('0')).toBe(0)

@@ -2,11 +2,11 @@ import '../../services/install-extension-test-globals.mjs'
 import { test } from 'node:test'
 import { expect } from '@playwright/test'
 
-import { zcashWalletRuntimeClient } from '../../../../src/popup/services/zcash-wallet-runtime-client.ts'
+import { zcashWalletRuntimeClient } from '../../../../src/popup/services/zcash-wallet-runtime-client'
 import {
   TRANSFER_SYNC_REQUIRED_MESSAGE,
   ZCASH_SYNC_REQUIRED
-} from '../../../../src/core/zcash/transfer-result.ts'
+} from '../../../../src/core/zcash/transfer-result'
 
 test.describe('Zcash wallet Background client', () => {
   test('uses the authoritative Background unlock result without a page-local unlock', async () => {
@@ -26,7 +26,7 @@ test.describe('Zcash wallet Background client', () => {
         success: true,
         remainingAttempts: 5
       })
-      expect(messages).toEqual([{ type: 'WALLET_UNLOCK', password: 'test-password' }])
+      expect(messages).toEqual([{ type: 'wallet/unlock', password: 'test-password' }])
     } finally {
       globalThis.chrome = originalChrome
     }
@@ -72,7 +72,7 @@ test.describe('Zcash wallet Background client', () => {
       })
       expect(messages).toEqual([
         {
-          type: 'ESTIMATE_ZCASH_MAX_TRANSFER',
+          type: 'network/wallet', chain: 'zcash', action: 'estimate-max',
           to: 'u1destination',
           memo: 'Swap ZEC → ETH',
           marginalFeeZats: 5000,
@@ -133,7 +133,7 @@ test.describe('Zcash wallet Background client', () => {
       })
       expect(messages).toEqual([
         {
-          type: 'PROVISION_PRIMARY_SOFTWARE_WALLET',
+          type: 'credentials/software', action: 'provision-primary',
           mode: 'import',
           mnemonic: 'abandon '.repeat(11) + 'about',
           password: 'test-password',

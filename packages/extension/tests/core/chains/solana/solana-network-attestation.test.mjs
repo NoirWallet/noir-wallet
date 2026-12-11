@@ -1,8 +1,8 @@
 import { test } from 'node:test'
 import { expect } from '@playwright/test'
 
-import { SOLANA_NETWORKS } from '../../../../src/config/networks.ts'
-import { attestSolanaRpcEndpoint } from '../../../../src/infrastructure/chains/solana/solana-network-attestation.ts'
+import { SOLANA_NETWORKS } from '../../../../src/config/networks'
+import { attestSolanaRpcEndpoint } from '../../../../src/infrastructure/chains/solana/solana-network-attestation'
 
 test('attests only the full genesis hash for the requested Solana cluster', async () => {
   const originalFetch = globalThis.fetch

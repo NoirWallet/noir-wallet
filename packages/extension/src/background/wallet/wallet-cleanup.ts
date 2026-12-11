@@ -1,3 +1,4 @@
+import { request } from '@/lib/runtime-request'
 import { parseAccountId } from '@/core/accounts/domain'
 import { deleteNearAccessKeysForAccount } from '@/core/chains/near/access-keys'
 import {
@@ -5,7 +6,7 @@ import {
   indexedDbNearAttachedKeySlotStore
 } from '@/infrastructure/keyring/near-attached-keys'
 import { parseKeyDomainId } from '@/core/keyring/domain'
-import { backgroundZcashWalletRuntime } from './zcash-wallet-runtime'
+import { backgroundZcashWalletRuntime } from '../network/zcash/zcash-wallet-runtime'
 import {
   deleteIndexedDbBitcoinChangeReservations,
   IndexedDbBitcoinChangeReservationRepository
@@ -53,23 +54,24 @@ import {
   resetWalletMetadata
 } from '@/lib/wallet-metadata-storage'
 import { blockWalletRecords, getBlockedWalletIds, unblockWalletRecords } from '@/lib/indexed-db'
-import { dappHandler } from '../dapp/dapp-handler'
-import { syncScheduler } from './sync-scheduler'
-import { transactionMonitor } from '../transactions/transaction-monitor'
-import { zcashTxMonitor } from '../transactions/zcash-tx-monitor'
-import { credentialSession } from './credentials/credential-session'
+import { dappHandler } from '../dapp/shared/dapp-handler'
+import { syncScheduler } from '../network/zcash/sync-scheduler'
+import { transactionMonitor } from '../swap/transaction-monitor'
+import { zcashTxMonitor } from '../network/zcash/zcash-tx-monitor'
+import { credentialSession } from './session/credential-session'
 import { OffscreenCompatibilityWorkerPort } from '../platform/offscreen-compatibility-worker'
-import { accountContextTransition } from './account-context-transition'
-import { ChromeConfidentialFundingStore } from '@/services/shield/providers/near-confidential/background/store'
-import { ChromeRheaSwapQuoteStore } from '@/services/swap/providers/rhea/background/factory'
+import { accountContextTransition } from '../account/account-context-transition'
+import { ChromeConfidentialFundingStore } from '@/services/shield/dispatch'
 import {
+  ChromeRheaSwapQuoteStore,
   clearAllSwapApprovalContinuations,
-  clearSwapApprovalContinuationsForAccount
-} from '@/services/swap/background/approval-continuation'
-import { ChromeEvmDAppPrivateTransferStore } from '@/background/dapp/evm-dapp-private-transfer'
+  clearSwapApprovalContinuationsForAccount,
+  removeNearIntentsStatusTokens
+} from '@/services/swap/dispatch'
+import { ChromeEvmDAppPrivateTransferStore } from '@/background/dapp/evm/evm-dapp-private-transfer'
 import { clearActivityNotifications } from '@/background/activity/activity-notifications'
 import { WalletMetadataCoordinator } from '@/infrastructure/keyring/wallet-metadata-coordinator'
-import { pendingRequestsManager } from '../approvals/pending-requests'
+import { pendingRequestsManager } from '../dapp/approvals/pending-requests'
 import {
   getDetectedEvmAssetCatalogStorageKey,
   getUserEvmAssetCatalogStorageKey
@@ -82,12 +84,10 @@ import { AssetPriceStore } from '@/store/price/background'
 import { BalanceStore } from '@/store/balance/background'
 import { SWAP_TOKEN_CATALOG_CACHE_STORAGE_KEY } from '@/infrastructure/persistence/swap-token-catalog-storage'
 import { ActivityHistoryCache } from '../activity/activity-history-cache'
-import { dappExecutionModeCoordinator } from '../dapp/dapp-execution-mode'
+import { dappExecutionModeCoordinator } from '../account/dapp-execution-mode'
 import type { WalletBackupVerification } from '@/core/wallet/secret-phrase-backup'
 import { isNativeV2CredentialKeyDomain } from '@/core/wallet/native-hardware-identity'
 import type { StorageV2Snapshot } from '@/ports/repositories'
-import { removeNearIntentsStatusTokens } from '@/services/swap/background/near-intents'
-
 type ActiveAccount = {
   walletId: string | null
   accountId: string | null
@@ -654,7 +654,7 @@ export class WalletCleanupCoordinator {
           }
           await rehydrateWalletStore()
         }
-        void chrome.runtime.sendMessage({ type: 'ACCOUNT_CONTEXT_CHANGED' }).catch(() => {})
+        void request({ type: 'account/context-changed' }).catch(() => {})
       })
     )
   }
@@ -731,7 +731,7 @@ export class WalletCleanupCoordinator {
           }
           await rehydrateWalletStore()
         }
-        void chrome.runtime.sendMessage({ type: 'ACCOUNT_CONTEXT_CHANGED' }).catch(() => {})
+        void request({ type: 'account/context-changed' }).catch(() => {})
         return result
       })
     )

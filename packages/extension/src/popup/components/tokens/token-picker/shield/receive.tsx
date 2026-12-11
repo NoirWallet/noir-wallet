@@ -9,17 +9,17 @@ import { useAssetPrices } from '@/popup/hooks/useAssetPrices'
 import { useActiveAccountNetworks } from '@/popup/hooks/useActiveAccountNetworks'
 import { usePortfolioSnapshot } from '@/popup/hooks/usePortfolioSnapshot'
 import { useTokenSelectorReady } from '@/popup/hooks/useTokenSelectorWindow'
-import { swapTokenCatalogClient } from '@/services/swap/popup/token-catalog-client'
+import { swapTokenCatalogClient } from '@/popup/pages/swap/client/token-catalog-client'
 import {
   canReceiveNearShield,
   listShieldReceiveTokens,
   sortShieldReceiveTokens,
   type ShieldReceiveToken
-} from '@/services/shield/popup/receive'
+} from '@/popup/pages/shield/model/receive'
 import { useWalletStore } from '@/store/wallet-store'
 import { TokenPicker, type TokenSelectorNetwork } from '../index'
 import type { TokenPickerAsset } from '../token-picker-list'
-import type { ShieldTokenPickerSelection } from '@/services/shield/popup/token-picker-model'
+import type { ShieldTokenPickerSelection } from '@/popup/pages/shield/model/token-picker-model'
 
 const EMPTY_CATALOG: readonly NearIntentsToken[] = []
 

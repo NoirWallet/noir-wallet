@@ -85,7 +85,7 @@ export type DAppRuntimeMethod =
   | ShieldDAppRuntimeMethod
 
 export interface DAppRuntimeRequestMessage {
-  readonly type: 'DAPP_REQUEST'
+  readonly type: 'dapp/request'
   readonly requestId: string
   readonly chainId: 'zcash' | 'evm' | 'bitcoin' | 'solana' | 'near' | 'multichain' | 'shield'
   readonly siteMetadata?: {
@@ -98,20 +98,20 @@ export interface DAppRuntimeRequestMessage {
 }
 
 export interface WorkerRpcRuntimeMessage {
-  readonly type: 'WORKER_RPC'
+  readonly type: 'platform/worker/rpc'
   readonly method: string
   readonly payload: Readonly<Record<string, unknown>>
 }
 
 export interface KeyringWorkerRpcRuntimeMessage {
-  readonly type: 'KEYRING_WORKER_RPC'
+  readonly type: 'platform/keyring/rpc'
   readonly method: string
   readonly payload: Readonly<Record<string, unknown>>
   readonly transactionContext?: ZcashTransactionContext
 }
 
 export interface NoirRuntimeEventMessage {
-  readonly type: 'NOIR_EVENT'
+  readonly type: 'dapp/event'
   readonly chainId: 'zcash' | 'evm' | 'bitcoin' | 'solana' | 'near' | 'multichain'
   readonly eventName:
     | 'accountsChanged'
@@ -125,7 +125,7 @@ export interface NoirRuntimeEventMessage {
 }
 
 export interface DAppApprovalResultMessage {
-  readonly type: 'DAPP_APPROVAL_RESULT'
+  readonly type: 'dapp/approval-result'
   readonly requestId: string
   readonly success: boolean
   readonly marginalFeeZats?: number
@@ -139,13 +139,13 @@ export interface DAppApprovalResultMessage {
 
 export type HardwareSignResultMessage =
   | {
-      readonly type: 'HW_SIGN_RESULT'
+      readonly type: 'hardware/sign-result'
       readonly requestId: string
       readonly success: true
       readonly txHash: string
     }
   | {
-      readonly type: 'HW_SIGN_RESULT'
+      readonly type: 'hardware/sign-result'
       readonly requestId: string
       readonly success: false
       readonly error?: string
@@ -452,7 +452,7 @@ const isDiagnosticLogDraft: RuntimeFieldValidator = value =>
   (value.sequence as number) >= 0
 
 const TRUSTED_RUNTIME_SCHEMAS: Readonly<Record<string, RuntimeMessageSchema>> = Object.freeze({
-  PORTFOLIO_UPDATED: {
+  'account/assets/updated||': {
     required: {
       walletId: isShortString,
       accountId: isShortString,
@@ -462,7 +462,7 @@ const TRUSTED_RUNTIME_SCHEMAS: Readonly<Record<string, RuntimeMessageSchema>> = 
       revision: isPositiveSafeInteger
     }
   },
-  SYNC_PROGRESS: {
+  'network/sync|progress|': {
     optional: {
       network: isNetworkMode,
       walletId: isShortString,
@@ -476,17 +476,17 @@ const TRUSTED_RUNTIME_SCHEMAS: Readonly<Record<string, RuntimeMessageSchema>> = 
       syncReason: isNullableShortString
     }
   },
-  WORKER_LOG: {
+  'platform/log|worker|': {
     required: { level: isLogLevel, message: isShortString },
     optional: { walletId: isShortString }
   },
-  FORWARD_WALLET_LOG: { required: { payload: isForwardWalletLogPayload } },
-  APPEND_DIAGNOSTIC_LOG: {
+  'platform/log|forward|': { required: { payload: isForwardWalletLogPayload } },
+  'platform/diagnostic-log|append|': {
     required: { entry: isDiagnosticLogDraft },
     optional: { walletId: isShortString, accountId: isShortString }
   },
-  EXPORT_DIAGNOSTIC_LOGS: {},
-  ANALYTICS_EVENT: {
+  'platform/diagnostic-log|export|': {},
+  'platform/analytics|event|': {
     required: { name: isShortString },
     optional: {
       options: isRecord,
@@ -495,7 +495,7 @@ const TRUSTED_RUNTIME_SCHEMAS: Readonly<Record<string, RuntimeMessageSchema>> = 
         isFiniteNumber(value) && Number(value) >= 0 && Number(value) <= 3_600_000
     }
   },
-  ANALYTICS_PAGE_VIEW: {
+  'platform/analytics|page-view|': {
     required: { page: isShortString },
     optional: {
       timestamp: isFiniteNumber,
@@ -503,14 +503,14 @@ const TRUSTED_RUNTIME_SCHEMAS: Readonly<Record<string, RuntimeMessageSchema>> = 
         isFiniteNumber(value) && Number(value) >= 0 && Number(value) <= 3_600_000
     }
   },
-  WALLET_UNLOCK: { required: { password: isLegacyPasswordString } },
-  CHANGE_WALLET_PASSWORD: {
+  'wallet/unlock||': { required: { password: isLegacyPasswordString } },
+  'credentials/password|change|': {
     required: { currentPassword: isLegacyPasswordString, newPassword: isShortString }
   },
-  GET_CONNECTED_DAPPS: {},
-  GET_CURRENT_TAB_DAPP: {},
-  GET_CURRENT_DAPP_EVM_NETWORKS: {},
-  SET_CURRENT_DAPP_EVM_NETWORK: {
+  'dapp/connections|list|': {},
+  'dapp/connections|current-tab|': {},
+  'dapp/connections|networks|evm': {},
+  'dapp/connections|network|evm': {
     required: {
       chainId: value => typeof value === 'string' && /^eip155:[1-9][0-9]*$/.test(value),
       selectionContext: value =>
@@ -539,22 +539,22 @@ const TRUSTED_RUNTIME_SCHEMAS: Readonly<Record<string, RuntimeMessageSchema>> = 
         isShortString(value.runtimeKey)
     }
   },
-  GET_DAPP_EXECUTION_MODE: {},
-  GET_ACCOUNT_INCOGNITO_SETUP: { required: { scope: isDAppExecutionModeScope } },
-  COMPLETE_ACCOUNT_INCOGNITO_SETUP: {
+  'dapp/connections|execution-mode|': {},
+  'dapp/connections|incognito|': { required: { scope: isDAppExecutionModeScope } },
+  'dapp/connections|incognito-complete|': {
     required: { scope: isDAppExecutionModeScope, confirmPrivateSetup: value => value === true }
   },
-  SET_DAPP_EXECUTION_MODE: {
+  'dapp/connections|set-execution-mode|': {
     required: { mode: isDAppExecutionMode },
     optional: { confirmPrivateSetup: isBoolean, confirmAffectedOperations: isBoolean }
   },
-  CONNECT_CURRENT_ACCOUNT_TO_DAPP: { required: { origin: isShortString } },
-  DISCONNECT_DAPP: { required: { origin: isShortString } },
-  WALLET_CREATED: { required: { password: isLegacyPasswordString } },
-  GENERATE_PRIMARY_WALLET_MNEMONIC: {
+  'dapp/connections|connect|': { required: { origin: isShortString } },
+  'dapp/connections|disconnect|': { required: { origin: isShortString } },
+  'wallet/created||': { required: { password: isLegacyPasswordString } },
+  'credentials/software|primary-mnemonic|': {
     required: { wordCount: isMnemonicWordCount, password: isLegacyPasswordString }
   },
-  PROVISION_PRIMARY_SOFTWARE_WALLET: {
+  'credentials/software|provision-primary|': {
     required: {
       mode: isSoftwareWalletProvisioningMode,
       mnemonic: isMnemonicPhrase,
@@ -566,8 +566,8 @@ const TRUSTED_RUNTIME_SCHEMAS: Readonly<Record<string, RuntimeMessageSchema>> = 
       selectedNetworkFamilies: isSelectedNetworkFamilies
     }
   },
-  GENERATE_ADD_WALLET_MNEMONIC: { required: { wordCount: isMnemonicWordCount } },
-  ADD_SOFTWARE_WALLET: {
+  'credentials/software|add-mnemonic|': { required: { wordCount: isMnemonicWordCount } },
+  'credentials/software|add|': {
     required: {
       mode: isSoftwareWalletProvisioningMode,
       mnemonic: isMnemonicPhrase,
@@ -578,23 +578,23 @@ const TRUSTED_RUNTIME_SCHEMAS: Readonly<Record<string, RuntimeMessageSchema>> = 
       selectedNetworkFamilies: isSelectedNetworkFamilies
     }
   },
-  PREVIEW_SOFTWARE_WALLET_ADDRESSES: {
+  'credentials/software|preview|': {
     required: { mnemonic: isMnemonicPhrase, selectedNetworkFamilies: isSelectedNetworkFamilies }
   },
-  PREVIEW_PRIVATE_KEY_WALLET: {
+  'credentials/private-key|preview|': {
     required: {
       privateKey: isPrivateKey,
       chainFamily: isPrivateKeyChainFamily
     }
   },
-  IMPORT_PRIVATE_KEY_WALLET: {
+  'credentials/private-key|import|': {
     required: {
       privateKey: isPrivateKey,
       chainFamily: isPrivateKeyChainFamily,
       displayName: isShortString
     }
   },
-  EXPORT_PRIVATE_KEY: {
+  'credentials/private-key|export|': {
     required: {
       walletId: isShortString,
       accountId: isShortString,
@@ -603,31 +603,31 @@ const TRUSTED_RUNTIME_SCHEMAS: Readonly<Record<string, RuntimeMessageSchema>> = 
     },
     optional: { bitcoinAddressType: isBitcoinAddressType }
   },
-  EXPORT_ZCASH_VIEWING_KEY: {
+  'credentials/reveal|viewing-key|': {
     required: {
       walletId: isShortString,
       accountId: isShortString,
       password: isLegacyPasswordString
     }
   },
-  RESYNC_ZCASH_WALLET: {
+  'network/wallet|resync|zcash': {
     required: {
       walletId: isShortString,
       accountId: isShortString,
       birthdayHeight: isPositiveBirthdayHeight
     }
   },
-  GET_ZCASH_SEED_PHRASE: {
+  'credentials/reveal|seed-phrase|': {
     required: { password: isLegacyPasswordString },
     optional: { walletId: isShortString }
   },
-  GET_ZCASH_BLOCK_BY_TIME: { required: { timestamp: isFiniteNumber } },
-  GET_ZCASH_BLOCK_TIME: { required: { height: isBirthdayHeight } },
-  RESOLVE_ZCASH_BIRTHDAY_HEIGHT: {
+  'network/wallet|block-by-time|zcash': { required: { timestamp: isFiniteNumber } },
+  'network/wallet|block-time|zcash': { required: { height: isBirthdayHeight } },
+  'network/wallet|birthday|zcash': {
     required: { walletId: isShortString, accountId: isShortString }
   },
-  GET_ZCASH_FEE_QUOTE: {},
-  ESTIMATE_ZCASH_TRANSFER_FEE: {
+  'network/wallet|fee-quote|zcash': {},
+  'network/wallet|estimate-fee|zcash': {
     required: {
       to: isShortString,
       amount: isShortString,
@@ -636,7 +636,7 @@ const TRUSTED_RUNTIME_SCHEMAS: Readonly<Record<string, RuntimeMessageSchema>> = 
     },
     optional: { memo: isBoundedString, debugRequestId: isShortString, feeQuoteId: isShortString }
   },
-  ESTIMATE_ZCASH_MAX_TRANSFER: {
+  'network/wallet|estimate-max|zcash': {
     required: {
       to: isShortString,
       marginalFeeZats: isPositiveSafeInteger,
@@ -644,16 +644,16 @@ const TRUSTED_RUNTIME_SCHEMAS: Readonly<Record<string, RuntimeMessageSchema>> = 
     },
     optional: { memo: isBoundedString, debugRequestId: isShortString, feeQuoteId: isShortString }
   },
-  ESTIMATE_ZCASH_SHIELD_FEE: {
+  'network/wallet|estimate-shield-fee|zcash': {
     required: { marginalFeeZats: isPositiveSafeInteger },
     optional: { feeQuoteId: isShortString }
   },
-  WAIT_FOR_ZCASH_ACCOUNT_READY: { required: { timeoutMs: isAccountReadyTimeout } },
-  PROVISION_KEYSTONE_HARDWARE: {
+  'network/wallet|wait-ready|zcash': { required: { timeoutMs: isAccountReadyTimeout } },
+  'hardware/provisioning|keystone|': {
     required: { credential: isRecord, displayName: isShortString },
     optional: { password: isLegacyPasswordString, birthdayHeight: isBirthdayHeight }
   },
-  PROVISION_LEDGER_HARDWARE: {
+  'hardware/provisioning|ledger|': {
     required: { credential: isRecord, displayName: isShortString },
     optional: {
       password: isLegacyPasswordString,
@@ -662,40 +662,40 @@ const TRUSTED_RUNTIME_SCHEMAS: Readonly<Record<string, RuntimeMessageSchema>> = 
       anchorProof: isRecord
     }
   },
-  GET_LEDGER_PROVISIONING_CREDENTIAL: { required: { walletId: isShortString } },
-  GET_LEDGER_SIGNING_REQUEST: { required: { requestId: isShortString } },
-  SUBMIT_LEDGER_SIGNING_RESPONSE: { required: { requestId: isShortString, response: isRecord } },
-  CANCEL_LEDGER_SIGNING_REQUEST: { required: { requestId: isShortString } },
-  GET_HARDWARE_TRANSFER_VENDOR: {
+  'hardware/ledger-connect|credential|': { required: { walletId: isShortString } },
+  'hardware/ledger-sign|get|': { required: { requestId: isShortString } },
+  'hardware/ledger-sign|submit|': { required: { requestId: isShortString, response: isRecord } },
+  'hardware/ledger-sign|cancel|': { required: { requestId: isShortString } },
+  'hardware/vendor|transfer|': {
     required: {
       transactionId: isShortString,
       family: value => value === 'evm' || value === 'bitcoin'
     }
   },
-  GET_WALLET_SESSION_STATE: {},
-  CHECK_WALLET_AUTO_LOCK: {},
-  GET_BACKGROUND_INITIALIZATION_STATE: {},
-  GET_NETWORK_MODE: {},
-  GET_ZERO_INDEXER_OPTIONS: { required: { network: isNetworkMode } },
-  GET_ZERO_INDEXER_ENABLED: {},
-  SET_ZERO_INDEXER_ENABLED: { required: { enabled: isBoolean } },
-  GET_NYM_PRIVATE_BROADCAST_ENABLED: {},
-  SET_NYM_PRIVATE_BROADCAST_ENABLED: { required: { enabled: isBoolean } },
-  SET_NYM_ROUTE_GROUP: { required: { group: isNymRouteGroup, enabled: isBoolean } },
-  GET_NYM_PREWARM_ORIGINS: {},
-  NYM_TUNNEL_STATUS: {
+  'wallet/state||': {},
+  'wallet/auto-lock||': {},
+  'wallet/initialization||': {},
+  'network/settings|mode|': {},
+  'network/privacy|options|': { required: { network: isNetworkMode } },
+  'network/privacy|enabled|': {},
+  'network/privacy|set-enabled|': { required: { enabled: isBoolean } },
+  'network/privacy|nym-enabled|': {},
+  'network/privacy|set-nym|': { required: { enabled: isBoolean } },
+  'network/privacy|nym-route|': { required: { group: isNymRouteGroup, enabled: isBoolean } },
+  'network/privacy|prewarm|': {},
+  'network/privacy|tunnel-status|': {
     required: { connectingSince: isNymTunnelStatusTime, failedAt: isNymTunnelStatusTime }
   },
-  GET_ZERO_INDEXER_NODE_STATUS: { optional: { refresh: isBoolean } },
-  SELECT_ZERO_INDEXER_NODE: { required: { endpointId: isNullableShortString } },
-  ADD_CUSTOM_ZERO_INDEXER_NODE: {
+  'network/privacy|node-status|': { optional: { refresh: isBoolean } },
+  'network/privacy|select-node|': { required: { endpointId: isNullableShortString } },
+  'network/privacy|add-node|': {
     required: { label: isBoundedString, url: isShortString }
   },
-  REMOVE_CUSTOM_ZERO_INDEXER_NODE: { required: { endpointId: isShortString } },
-  GET_EXTENSION_DISPLAY_MODE: {},
-  SET_EXTENSION_DISPLAY_MODE: { required: { sidePanelMode: isBoolean } },
-  SWITCH_NETWORK_MODE: { required: { networkMode: isNetworkMode } },
-  CLEAR_EVM_ACTIVITY: {
+  'network/privacy|remove-node|': { required: { endpointId: isShortString } },
+  'platform/display-mode|get|': {},
+  'platform/display-mode|set|': { required: { sidePanelMode: isBoolean } },
+  'network/settings|switch-mode|': { required: { networkMode: isNetworkMode } },
+  'activity/clear||evm': {
     required: {
       networkMode: isNetworkMode,
       chainId: isEvmChainId,
@@ -703,7 +703,7 @@ const TRUSTED_RUNTIME_SCHEMAS: Readonly<Record<string, RuntimeMessageSchema>> = 
       accountId: isShortString
     }
   },
-  GET_ACTIVITY: {
+  'activity/read||': {
     optional: {
       action: isPortfolioAction,
       executionMode: value => value === 'all' || isDAppExecutionMode(value),
@@ -713,9 +713,9 @@ const TRUSTED_RUNTIME_SCHEMAS: Readonly<Record<string, RuntimeMessageSchema>> = 
         typeof value === 'number' && Number.isSafeInteger(value) && value >= 1 && value <= 10
     }
   },
-  GET_BITCOIN_ACTIVITY: { optional: { action: isPortfolioAction } },
-  GET_BITCOIN_WALLET_IDENTITY: {},
-  REFRESH_ASSET_PRICES: {
+  'activity/read/bitcoin||': { optional: { action: isPortfolioAction } },
+  'bitcoin/identity||': {},
+  'price/refresh||': {
     required: { network: value => value === 'mainnet' || value === 'testnet' },
     optional: {
       assetId: isShortString,
@@ -723,20 +723,20 @@ const TRUSTED_RUNTIME_SCHEMAS: Readonly<Record<string, RuntimeMessageSchema>> = 
         typeof value === 'number' && Number.isInteger(value) && value >= 0 && value <= 255
     }
   },
-  GET_TOKEN_CONTRACT_ICON: {
+  'token/icon||': {
     required: {
       identity: value =>
         typeof value === 'string' && /^eip155:[1-9][0-9]*\/erc20:0x[0-9a-f]{40}$/.test(value)
     }
   },
-  GET_RHEA_SWAP_TOKENS: {
+  'swap/rhea-tokens||': {
     required: {
       direction: isRheaSwapDirection,
       tokenListChainIds: isRheaSwapTokenListChainIdArray
     },
     optional: { refresh: isBoolean }
   },
-  QUOTE_RHEA_SWAP: {
+  'swap/quote|rhea|': {
     required: { request: isRheaSwapQuoteRequest },
     optional: {
       purpose: (value: unknown) =>
@@ -752,72 +752,72 @@ const TRUSTED_RUNTIME_SCHEMAS: Readonly<Record<string, RuntimeMessageSchema>> = 
       zcashFundingSource: (value: unknown) => value === 'transparent' || value === 'shielded'
     }
   },
-  QUOTE_BEST_SWAP: {
+  'swap/quote|best|': {
     required: { request: isRheaSwapQuoteRequest },
     optional: {
       zcashFundingSource: (value: unknown) => value === 'transparent' || value === 'shielded',
       nearIntents: isNativeZecNearIntentsSwapRequest
     }
   },
-  SELECT_RHEA_SWAP_ROUTE: {
+  'swap/quote|select|': {
     required: { quoteHandle: isRheaSwapQuoteHandle, routeIndex: isRheaSwapRouteIndex }
   },
-  PREPARE_RHEA_SWAP: { required: { quoteHandle: isRheaSwapQuoteHandle } },
-  GET_RHEA_SWAP_EVM_PLAN: { required: { quoteHandle: isRheaSwapQuoteHandle } },
-  GET_RHEA_SWAP_EVM_SIGNATURE_PLAN: { required: { quoteHandle: isRheaSwapQuoteHandle } },
-  PREPARE_RHEA_SWAP_EVM_SIGNATURE: {
+  'swap/quote|prepare|': { required: { quoteHandle: isRheaSwapQuoteHandle } },
+  'swap/evm|plan|': { required: { quoteHandle: isRheaSwapQuoteHandle } },
+  'swap/signature|plan|evm': { required: { quoteHandle: isRheaSwapQuoteHandle } },
+  'swap/signature|prepare|evm': {
     required: { quoteHandle: isRheaSwapQuoteHandle, binding: isRheaSwapBinding },
     optional: { executionMode: value => value === 'main' || value === 'private' }
   },
-  CONFIRM_RHEA_SWAP_EVM_SIGNATURE: {
+  'swap/signature|confirm|evm': {
     required: { quoteHandle: isRheaSwapQuoteHandle, payloadFingerprint: isEvmPayloadFingerprint }
   },
-  CANCEL_RHEA_SWAP_EVM_SIGNATURE: { required: { quoteHandle: isRheaSwapQuoteHandle } },
-  PREPARE_RHEA_SWAP_SOLANA: {
+  'swap/signature|cancel|evm': { required: { quoteHandle: isRheaSwapQuoteHandle } },
+  'swap/solana|prepare|': {
     required: { quoteHandle: isRheaSwapQuoteHandle, binding: isRheaSwapBinding }
   },
-  CONFIRM_RHEA_SWAP_SOLANA: {
+  'swap/solana|confirm|': {
     required: { quoteHandle: isRheaSwapQuoteHandle, payloadFingerprint: isEvmPayloadFingerprint }
   },
-  CANCEL_RHEA_SWAP_SOLANA: { required: { quoteHandle: isRheaSwapQuoteHandle } },
-  PREPARE_RHEA_SWAP_NEAR: {
+  'swap/solana|cancel|': { required: { quoteHandle: isRheaSwapQuoteHandle } },
+  'swap/near|prepare|': {
     required: { quoteHandle: isRheaSwapQuoteHandle, binding: isRheaSwapBinding }
   },
-  READ_RHEA_SWAP_NEAR_NATIVE_HOLD: {
+  'swap/near|native-hold|': {
     required: { quoteHandle: isRheaSwapQuoteHandle, sender: isNearRuntimeAccountId }
   },
-  READ_RHEA_SWAP_NEAR_NETWORK_FEE: {
+  'swap/near|network-fee|': {
     required: { quoteHandle: isRheaSwapQuoteHandle, sender: isNearRuntimeAccountId }
   },
-  CONFIRM_RHEA_SWAP_NEAR: {
+  'swap/near|confirm|': {
     required: { quoteHandle: isRheaSwapQuoteHandle, payloadFingerprint: isEvmPayloadFingerprint }
   },
-  CANCEL_RHEA_SWAP_NEAR: { required: { quoteHandle: isRheaSwapQuoteHandle } },
-  RECORD_RHEA_SWAP_SUBMISSION: {
+  'swap/near|cancel|': { required: { quoteHandle: isRheaSwapQuoteHandle } },
+  'swap/submission|record|': {
     required: { quoteHandle: isRheaSwapQuoteHandle, sourceHash: isRheaSwapSourceHash }
   },
-  REPORT_RHEA_SWAP_SUBMISSION: { required: { quoteHandle: isRheaSwapQuoteHandle } },
-  GET_RHEA_SWAP_ORDER_STATUS: { required: { quoteHandle: isRheaSwapQuoteHandle } },
-  START_RHEA_SWAP_MONITOR: { required: { transaction: isRecord } },
-  DISCARD_RHEA_SWAP: { required: { quoteHandle: isRheaSwapQuoteHandle } },
-  PREPARE_NATIVE_ZEC_INTENTS_SWAP: { required: { request: isNativeZecNearIntentsSwapRequest } },
-  GET_NATIVE_ZEC_INTENTS_SWAP: { required: { quoteId: isNativeZecNearIntentsQuoteId } },
-  GET_NATIVE_ZEC_INTENTS_SWAP_STATUS: { required: { quoteId: isNativeZecNearIntentsQuoteId } },
-  CANCEL_NATIVE_ZEC_INTENTS_SWAP: { required: { quoteId: isNativeZecNearIntentsQuoteId } },
-  SHIELD_GET_BALANCES: {
+  'swap/submission|report|': { required: { quoteHandle: isRheaSwapQuoteHandle } },
+  'swap/submission|status|': { required: { quoteHandle: isRheaSwapQuoteHandle } },
+  'swap/submission|monitor|': { required: { transaction: isRecord } },
+  'swap/submission|discard|': { required: { quoteHandle: isRheaSwapQuoteHandle } },
+  'shield/native-zec|prepare|': { required: { request: isNativeZecNearIntentsSwapRequest } },
+  'shield/native-zec|get|': { required: { quoteId: isNativeZecNearIntentsQuoteId } },
+  'shield/native-zec|status|': { required: { quoteId: isNativeZecNearIntentsQuoteId } },
+  'shield/native-zec|cancel|': { required: { quoteId: isNativeZecNearIntentsQuoteId } },
+  'shield/account|balances|': {
     required: { provider: isShieldProvider, scope: isRecord },
     optional: { force: isBoolean }
   },
-  SHIELD_GET_RECEIVE_TARGETS: { required: { provider: isShieldProvider, scope: isRecord } },
-  SHIELD_ESTIMATE: {
+  'shield/account|receive-targets|': { required: { provider: isShieldProvider, scope: isRecord } },
+  'shield/funding|estimate|': {
     required: { provider: isShieldProvider, request: isRecord },
     optional: { intent: isRecord, clusterFeeOnly: isBoolean }
   },
-  SHIELD_PREPARE: {
+  'shield/funding|prepare|': {
     required: { provider: isShieldProvider },
     optional: { intent: isRecord, request: isRecord, execution: isRecord }
   },
-  SHIELD_CONFIRM: {
+  'shield/account|confirm|': {
     required: {
       provider: isShieldProvider,
       reviewId: isShortString,
@@ -825,61 +825,61 @@ const TRUSTED_RUNTIME_SCHEMAS: Readonly<Record<string, RuntimeMessageSchema>> = 
     },
     optional: { planId: isShortString }
   },
-  SHIELD_GET_OPERATION: {
+  'shield/account|operation|': {
     required: { provider: isShieldProvider },
     optional: { operationId: isShortString, planId: isShortString }
   },
-  SHIELD_CANCEL: {
+  'shield/account|cancel|': {
     required: { provider: isShieldProvider, planId: isShortString },
     optional: { operationId: isShortString }
   },
-  SHIELD_EXTENSION: {
+  'shield/funding|extension|': {
     required: { provider: isShieldProvider, method: isShortString, params: isRecord }
   },
-  GET_ASSET_MARKET_HISTORY: {
+  'assets/market/history||': {
     required: {
       assetId: isShortString,
       range: isAssetMarketHistoryRange,
       action: isPortfolioAction
     }
   },
-  GET_ADDITIONAL_RECEIVE_TARGETS: {
+  'receive/targets||': {
     required: { walletId: isShortString, accountId: isShortString }
   },
-  GET_ACCOUNT_NETWORKS: { optional: { deriveMissingAddresses: isBoolean } },
-  GET_BITCOIN_ADDRESS_BALANCES: {},
-  SET_ACTIVE_BITCOIN_ADDRESS_TYPE: {
+  'network/list||': { optional: { deriveMissingAddresses: isBoolean } },
+  'account/bitcoin-balances||': {},
+  'bitcoin/address-type||': {
     required: {
       walletId: isShortString,
       accountId: isShortString,
       addressType: isBitcoinAddressType
     }
   },
-  GET_CHAIN_ENDPOINT_SETTINGS: {},
-  APPLY_CHAIN_ENDPOINT_SETTINGS: {
+  'network/settings|endpoints|': {},
+  'network/settings|apply|': {
     required: { settings: isRecord },
     optional: { expectedSettings: isRecord }
   },
-  SAVE_CUSTOM_EVM_NETWORK: {
+  'network/settings|save-custom|': {
     required: { network: isRecord },
     optional: { expectedNetwork: isRecord }
   },
-  REMOVE_CUSTOM_EVM_NETWORK: { required: { network: isRecord } },
-  SELECT_ACTIVE_EVM_CHAIN: { required: { chainId: isShortString } },
-  GET_USER_EVM_ASSETS: {},
-  GET_MANAGED_TOKEN_ASSETS: {},
-  INSPECT_USER_EVM_ASSET: {
+  'network/settings|remove-custom|': { required: { network: isRecord } },
+  'network/settings|select-chain|': { required: { chainId: isShortString } },
+  'account/user||': {},
+  'account/assets/managed||': {},
+  'account/assets/inspect||': {
     required: { chainId: isShortString, contractAddress: isShortString }
   },
-  ADD_USER_EVM_ASSET: { required: { candidate: isRecord } },
-  ENABLE_INTENTS_EVM_ASSETS: {
+  'account/assets/add||': { required: { candidate: isRecord } },
+  'account/assets/enable-intents||': {
     required: { assets: isArray, show: isBoolean }
   },
-  REMOVE_USER_EVM_ASSET: { required: { assetId: isShortString } },
-  SET_TOKEN_HIDDEN: { required: { assetId: isShortString, hidden: isBoolean } },
-  REFRESH_INTENTS_PROTOCOL_ASSETS: { optional: { force: isBoolean } },
-  GET_SWAP_TOKEN_CATALOG: {},
-  GET_PORTFOLIO: {
+  'account/assets/remove||': { required: { assetId: isShortString } },
+  'account/assets/hidden||': { required: { assetId: isShortString, hidden: isBoolean } },
+  'swap/refresh-assets||': { optional: { force: isBoolean } },
+  'swap/tokens||': {},
+  'account/assets||': {
     required: { action: isPortfolioAction },
     optional: {
       channel: value => value === 'confidential',
@@ -894,15 +894,15 @@ const TRUSTED_RUNTIME_SCHEMAS: Readonly<Record<string, RuntimeMessageSchema>> = 
       expectedAccountId: isShortString
     }
   },
-  GET_EVM_PORTFOLIO: { required: { action: isPortfolioAction } },
-  GET_EVM_CONFIRMATION_ESTIMATE: {
+  'account||': { required: { action: isPortfolioAction } },
+  'network/transfer|confirmation|evm': {
     required: {
       chainId: isShortString,
       maxFeePerGasWei: isEvmWeiFeeCap,
       maxPriorityFeePerGasWei: isEvmWeiFeeCap
     }
   },
-  GET_EVM_TOKEN_ALLOWANCE: {
+  'network/transfer|allowance|evm': {
     required: {
       chainId: isShortString,
       token: isEvmAddress,
@@ -911,7 +911,7 @@ const TRUSTED_RUNTIME_SCHEMAS: Readonly<Record<string, RuntimeMessageSchema>> = 
     },
     optional: { executionMode: value => value === 'main' || value === 'private' }
   },
-  PREPARE_EVM_TRANSFER: {
+  'network/transfer|prepare|evm': {
     required: { intent: isRecord },
     optional: {
       nearIntentsBinding: isRecord,
@@ -922,21 +922,21 @@ const TRUSTED_RUNTIME_SCHEMAS: Readonly<Record<string, RuntimeMessageSchema>> = 
       debugRequestId: isShortString
     }
   },
-  ESTIMATE_EVM_TRANSFER_FEE: {
+  'network/transfer|estimate-fee|evm': {
     required: { intent: isRecord },
     optional: {
       feeSelection: isEvmFeeSelection,
       executionMode: value => value === 'main' || value === 'private'
     }
   },
-  ESTIMATE_EVM_CONTRACT_CALL_FEE: {
+  'network/transfer|estimate-contract-fee|evm': {
     required: { intent: isRecord },
     optional: {
       feeSelection: isEvmFeeSelection,
       executionMode: value => value === 'main' || value === 'private'
     }
   },
-  PREPARE_EVM_CONTRACT_CALL: {
+  'network/transfer|prepare-contract|evm': {
     required: { intent: isRecord },
     optional: {
       rheaSwapBinding: isRecord,
@@ -946,50 +946,50 @@ const TRUSTED_RUNTIME_SCHEMAS: Readonly<Record<string, RuntimeMessageSchema>> = 
       debugRequestId: isShortString
     }
   },
-  PREPARE_EVM_CANCEL: {
+  'network/transfer|cancel|evm': {
     required: { chainId: isShortString, originalTransactionId: isShortString },
     optional: {
       executionMode: value => value === 'main' || value === 'private',
       feeSelection: isEvmFeeSelection
     }
   },
-  PREPARE_EVM_SPEED_UP: {
+  'network/transfer|speed-up|evm': {
     required: { chainId: isShortString, originalTransactionId: isShortString },
     optional: {
       executionMode: value => value === 'main' || value === 'private',
       feeSelection: isEvmFeeSelection
     }
   },
-  ESTIMATE_EVM_REPLACEMENT_FEE: {
+  'network/transfer|estimate-replacement-fee|evm': {
     required: {
       chainId: isShortString,
       originalTransactionId: isShortString,
-      action: value => value === 'cancel' || value === 'speed-up',
+      replacement: value => value === 'cancel' || value === 'speed-up',
       feeSelection: isEvmFeeSelection
     },
     optional: { executionMode: value => value === 'main' || value === 'private' }
   },
-  ESTIMATE_EVM_NONCE_RECOVERY_FEE: {
+  'network/transfer|estimate-nonce-fee|evm': {
     required: { chainId: isShortString, feeSelection: isEvmFeeSelection },
     optional: { executionMode: value => value === 'main' || value === 'private' }
   },
-  GET_EVM_NONCE_RECOVERY: {
+  'network/transfer|nonce|evm': {
     required: { chainId: isShortString },
     optional: { executionMode: value => value === 'main' || value === 'private' }
   },
-  PREPARE_EVM_NONCE_RECOVERY: {
+  'network/transfer|prepare-nonce|evm': {
     required: { chainId: isShortString },
     optional: {
       executionMode: value => value === 'main' || value === 'private',
       feeSelection: isEvmFeeSelection
     }
   },
-  GET_PENDING_EVM_TRANSFER: { required: { transactionId: isShortString } },
-  APPROVE_EVM_TRANSFER: {
+  'network/transfer|pending|evm': { required: { transactionId: isShortString } },
+  'network/transfer|approve|evm': {
     required: { transactionId: isShortString, payloadFingerprint: isEvmPayloadFingerprint }
   },
-  GET_KEYSTONE_EVM_SIGNING_REQUEST: { required: { transactionId: isShortString } },
-  SUBMIT_KEYSTONE_EVM_SIGNATURE: {
+  'network/transfer|keystone-sign|evm': { required: { transactionId: isShortString } },
+  'network/transfer|keystone-submit|evm': {
     required: {
       transactionId: isShortString,
       payloadFingerprint: isEvmPayloadFingerprint,
@@ -998,44 +998,50 @@ const TRUSTED_RUNTIME_SCHEMAS: Readonly<Record<string, RuntimeMessageSchema>> = 
         (typeof value === 'string' && /^0x[0-9a-fA-F]{130}$/.test(value))
     }
   },
-  REJECT_EVM_TRANSFER: { required: { transactionId: isShortString } },
-  RESUME_EVM_TRANSFER: { required: { transactionId: isShortString } },
-  PREPARE_SOLANA_TRANSFER: {
+  'network/transfer|reject|evm': { required: { transactionId: isShortString } },
+  'network/transfer|resume|evm': { required: { transactionId: isShortString } },
+  'network/transfer|prepare|solana': {
     required: { intent: isRecord },
     optional: { nearIntentsBinding: isRecord }
   },
-  GET_PENDING_SOLANA_TRANSFER: { required: { transactionId: isShortString } },
-  APPROVE_SOLANA_TRANSFER: {
+  'network/transfer|pending|solana': { required: { transactionId: isShortString } },
+  'network/transfer|approve|solana': {
     required: { transactionId: isShortString, payloadFingerprint: isEvmPayloadFingerprint }
   },
-  REJECT_SOLANA_TRANSFER: { required: { transactionId: isShortString } },
-  RESUME_SOLANA_TRANSFER: { required: { transactionId: isShortString } },
-  PREPARE_NEAR_TRANSFER: {
+  'network/transfer|reject|solana': { required: { transactionId: isShortString } },
+  'network/transfer|resume|solana': { required: { transactionId: isShortString } },
+  'network/transfer|prepare|near': {
     required: { intent: isRecord },
     optional: { nearIntentsBinding: isRecord }
   },
-  GET_PENDING_NEAR_TRANSFER: { required: { transactionId: isShortString } },
-  APPROVE_NEAR_TRANSFER: {
+  'network/transfer|pending|near': { required: { transactionId: isShortString } },
+  'network/transfer|approve|near': {
     required: { transactionId: isShortString, payloadFingerprint: isEvmPayloadFingerprint }
   },
-  REJECT_NEAR_TRANSFER: { required: { transactionId: isShortString } },
-  RESUME_NEAR_TRANSFER: { required: { transactionId: isShortString } },
-  NEAR_NAMED_ACCOUNT_CHECK: {
+  'network/transfer|reject|near': { required: { transactionId: isShortString } },
+  'network/transfer|resume|near': { required: { transactionId: isShortString } },
+  'network/named-account|check|near': {
     required: { walletId: isShortString, accountId: isShortString, nearAccountId: isShortString }
   },
-  NEAR_NAMED_ACCOUNT_CREATE: {
+  'network/named-account|create|near': {
     required: { walletId: isShortString, accountId: isShortString, nearAccountId: isShortString }
   },
-  NEAR_NAMED_ACCOUNT_STATUS: { required: { walletId: isShortString, accountId: isShortString } },
-  NEAR_NAMED_ACCOUNT_ABANDON: { required: { walletId: isShortString, accountId: isShortString } },
-  NEAR_ACCESS_KEYS_LIST: { required: { walletId: isShortString, accountId: isShortString } },
-  NEAR_ACCESS_KEY_DRAFT_CREATE: {
+  'network/named-account|status|near': {
+    required: { walletId: isShortString, accountId: isShortString }
+  },
+  'network/named-account|abandon|near': {
+    required: { walletId: isShortString, accountId: isShortString }
+  },
+  'network/access-key|list|near': {
+    required: { walletId: isShortString, accountId: isShortString }
+  },
+  'network/access-key|draft-create|near': {
     required: { walletId: isShortString, accountId: isShortString, scheme: isNearAccessKeyScheme }
   },
-  NEAR_ACCESS_KEY_DRAFT_DISCARD: {
+  'network/access-key|draft-discard|near': {
     required: { walletId: isShortString, accountId: isShortString, draftId: isShortString }
   },
-  NEAR_ACCESS_KEY_ADD: {
+  'network/access-key|add|near': {
     required: {
       walletId: isShortString,
       accountId: isShortString,
@@ -1048,7 +1054,7 @@ const TRUSTED_RUNTIME_SCHEMAS: Readonly<Record<string, RuntimeMessageSchema>> = 
       confirmIndexes: isNearAccessKeyIndexes
     }
   },
-  NEAR_ACCESS_KEY_IMPORT: {
+  'network/access-key|import|near': {
     required: {
       walletId: isShortString,
       accountId: isShortString,
@@ -1056,23 +1062,14 @@ const TRUSTED_RUNTIME_SCHEMAS: Readonly<Record<string, RuntimeMessageSchema>> = 
       password: isLegacyPasswordString
     }
   },
-  NEAR_ACCESS_KEY_VERIFY_PASSWORD: {
+  'network/access-key|verify-password|near': {
     required: {
       walletId: isShortString,
       accountId: isShortString,
       password: isLegacyPasswordString
     }
   },
-  NEAR_ACCESS_KEY_IMPORT_HARDWARE: {
-    required: {
-      walletId: isShortString,
-      accountId: isShortString,
-      publicKey: isShortString,
-      derivationPath: isShortString,
-      password: isLegacyPasswordString
-    }
-  },
-  NEAR_ACCESS_KEY_ADD_HARDWARE: {
+  'network/access-key|import-hardware|near': {
     required: {
       walletId: isShortString,
       accountId: isShortString,
@@ -1081,7 +1078,16 @@ const TRUSTED_RUNTIME_SCHEMAS: Readonly<Record<string, RuntimeMessageSchema>> = 
       password: isLegacyPasswordString
     }
   },
-  NEAR_ACCESS_KEY_EXPORT: {
+  'network/access-key|add-hardware|near': {
+    required: {
+      walletId: isShortString,
+      accountId: isShortString,
+      publicKey: isShortString,
+      derivationPath: isShortString,
+      password: isLegacyPasswordString
+    }
+  },
+  'network/access-key|export|near': {
     required: {
       walletId: isShortString,
       accountId: isShortString,
@@ -1089,7 +1095,7 @@ const TRUSTED_RUNTIME_SCHEMAS: Readonly<Record<string, RuntimeMessageSchema>> = 
       password: isLegacyPasswordString
     }
   },
-  NEAR_ACCESS_KEY_EXPORT_PHRASE: {
+  'network/access-key|export-phrase|near': {
     required: {
       walletId: isShortString,
       accountId: isShortString,
@@ -1097,10 +1103,10 @@ const TRUSTED_RUNTIME_SCHEMAS: Readonly<Record<string, RuntimeMessageSchema>> = 
       password: isLegacyPasswordString
     }
   },
-  NEAR_ACCESS_KEY_WALLET_PHRASE: {
+  'network/access-key|wallet-phrase|near': {
     required: { walletId: isShortString, accountId: isShortString }
   },
-  NEAR_ACCESS_KEY_SET_PRIMARY: {
+  'network/access-key|set-primary|near': {
     required: {
       walletId: isShortString,
       accountId: isShortString,
@@ -1108,7 +1114,7 @@ const TRUSTED_RUNTIME_SCHEMAS: Readonly<Record<string, RuntimeMessageSchema>> = 
       password: isLegacyPasswordString
     }
   },
-  NEAR_ACCESS_KEY_REVOKE: {
+  'network/access-key|revoke|near': {
     required: {
       walletId: isShortString,
       accountId: isShortString,
@@ -1116,10 +1122,10 @@ const TRUSTED_RUNTIME_SCHEMAS: Readonly<Record<string, RuntimeMessageSchema>> = 
       password: isLegacyPasswordString
     }
   },
-  NEAR_ACCESS_KEY_OP_STATUS: {
+  'network/access-key|op-status|near': {
     required: { walletId: isShortString, accountId: isShortString, opId: isShortString }
   },
-  PREPARE_BITCOIN_TRANSFER: {
+  'network/transfer|prepare|bitcoin': {
     required: { intent: isRecord },
     optional: {
       nearIntentsBinding: isRecord,
@@ -1128,24 +1134,24 @@ const TRUSTED_RUNTIME_SCHEMAS: Readonly<Record<string, RuntimeMessageSchema>> = 
       bitcoinAddressType: isBitcoinAddressType
     }
   },
-  GET_PENDING_BITCOIN_TRANSFER: { required: { transactionId: isShortString } },
-  APPROVE_BITCOIN_TRANSFER: {
+  'network/transfer|pending|bitcoin': { required: { transactionId: isShortString } },
+  'network/transfer|approve|bitcoin': {
     required: { transactionId: isShortString, payloadFingerprint: isEvmPayloadFingerprint }
   },
-  GET_KEYSTONE_BITCOIN_SIGNING_REQUEST: { required: { transactionId: isShortString } },
-  SUBMIT_KEYSTONE_BITCOIN_SIGNATURE: {
+  'network/transfer|keystone-sign|bitcoin': { required: { transactionId: isShortString } },
+  'network/transfer|keystone-submit|bitcoin': {
     required: {
       transactionId: isShortString,
       payloadFingerprint: isEvmPayloadFingerprint,
       signedPsbtBase64: isCanonicalBitcoinPsbtBase64
     }
   },
-  REJECT_BITCOIN_TRANSFER: { required: { transactionId: isShortString } },
-  RESUME_BITCOIN_TRANSFER: { required: { transactionId: isShortString } },
-  INSPECT_NEXT_ZCASH_ACCOUNT_HISTORY: {
+  'network/transfer|reject|bitcoin': { required: { transactionId: isShortString } },
+  'network/transfer|resume|bitcoin': { required: { transactionId: isShortString } },
+  'account/inspect-zcash-history||': {
     required: { walletId: isShortString }
   },
-  ADD_ACCOUNT: {
+  'account/add||': {
     required: { walletId: isShortString },
     optional: {
       accountName: isShortString,
@@ -1153,7 +1159,7 @@ const TRUSTED_RUNTIME_SCHEMAS: Readonly<Record<string, RuntimeMessageSchema>> = 
       expectedDerivationIndex: isBirthdayHeight
     }
   },
-  SET_ACCOUNT_NETWORK_SELECTION: {
+  'network/selection||': {
     required: {
       walletId: isShortString,
       accountId: isShortString,
@@ -1162,43 +1168,43 @@ const TRUSTED_RUNTIME_SCHEMAS: Readonly<Record<string, RuntimeMessageSchema>> = 
     },
     optional: { birthdayHeight: isPositiveBirthdayHeight }
   },
-  SWITCH_ACCOUNT: {
+  'account/switch||': {
     required: { walletId: isShortString, accountId: isShortString }
   },
-  REMOVE_ACCOUNT: {
+  'account/remove||': {
     required: { walletId: isShortString, accountId: isShortString },
     optional: { verification: isWalletBackupVerification }
   },
-  GET_WALLET_BACKUP_WORD_INDICES: {
+  'credentials/backup|word-indices|': {
     required: { walletId: isShortString }
   },
-  CONFIRM_WALLET_BACKUP: {
+  'credentials/backup|confirm|': {
     required: { walletId: isShortString, verification: isWalletBackupVerification }
   },
-  RENAME_ACCOUNT: {
+  'account/rename||': {
     required: { walletId: isShortString, accountId: isShortString, displayName: isShortString }
   },
-  SET_ACCOUNT_PINNED: {
+  'account/pin||': {
     required: { walletId: isShortString, accountId: isShortString, pinned: isBoolean }
   },
-  SET_ACCOUNT_HIDDEN: {
+  'account/hide||': {
     required: { walletId: isShortString, accountId: isShortString, hidden: isBoolean }
   },
-  RENAME_WALLET: {
+  'wallet/rename||': {
     required: { walletId: isShortString, displayName: isShortString }
   },
-  REMOVE_WALLET: {
+  'wallet/remove||': {
     required: { walletId: isShortString },
     optional: { verification: isWalletBackupVerification }
   },
-  RESET_WALLET_DATA: {},
-  WALLET_LOCKED: {},
-  ACCOUNT_SWITCHED: {
+  'wallet/reset||': {},
+  'wallet/lock||': {},
+  'account/switched||': {
     optional: { walletId: isShortString, accountId: isShortString }
   },
-  RPC_ENDPOINT_CHANGED: { required: { preferences: isRecord } },
-  GET_PENDING_REQUEST: { required: { requestId: isShortString } },
-  ESTIMATE_APPROVAL_FEE: {
+  'network/sync|rpc-changed|': { required: { preferences: isRecord } },
+  'dapp/approvals|pending|': { required: { requestId: isShortString } },
+  'dapp/approvals|estimate-fee|': {
     required: { requestId: isShortString },
     optional: {
       feeTier: value => value === 'standard' || value === 'fast',
@@ -1206,14 +1212,14 @@ const TRUSTED_RUNTIME_SCHEMAS: Readonly<Record<string, RuntimeMessageSchema>> = 
       feeQuoteId: isShortString
     }
   },
-  GET_SYNC_STATE: {
+  'network/sync|state|': {
     optional: { walletId: isShortString, accountId: isShortString }
   },
-  ABORT_SYNC: { optional: { walletId: isShortString } },
-  BACKGROUND_SYNC: {},
-  BACKGROUND_ZCASH_TX: {
+  'network/sync|abort|': { optional: { walletId: isShortString } },
+  'network/sync|start|': {},
+  'network/sync|tx|': {
     required: {
-      action: isShortString,
+      operation: isShortString,
       walletId: isShortString,
       accountId: isShortString,
       accountKey: isShortString,
@@ -1229,7 +1235,7 @@ const TRUSTED_RUNTIME_SCHEMAS: Readonly<Record<string, RuntimeMessageSchema>> = 
       analytics: isZcashOperationAnalyticsContext
     }
   },
-  HW_PCZT_BUILD: {
+  'hardware/pczt|build|': {
     required: {
       requestId: isShortString,
       walletId: isShortString,
@@ -1246,37 +1252,37 @@ const TRUSTED_RUNTIME_SCHEMAS: Readonly<Record<string, RuntimeMessageSchema>> = 
       feeQuoteId: isShortString
     }
   },
-  SUBMIT_HARDWARE_PCZT: {
+  'hardware/pczt|submit|': {
     required: {
       requestId: isShortString,
       transactionId: isShortString,
       signedPcztBase64: isCanonicalHardwarePcztBase64
     }
   },
-  SUBMIT_LEDGER_SIGNATURES: {
+  'hardware/pczt|ledger-signatures|': {
     required: { requestId: isShortString, transactionId: isShortString, signatures: isRecord }
   },
-  START_TRANSACTION_MONITOR: { required: { swap: isRecord } },
-  STOP_TRANSACTION_MONITOR: { required: { depositAddress: isShortString } },
-  START_ZCASH_TX_MONITOR: { required: { tx: isRecord } },
-  RECHECK_PENDING_TRANSACTIONS: { optional: { accountKey: isShortString } },
-  RECHECK_FAST_PENDING_TRANSACTIONS: {
+  'activity/monitor|start|': { required: { swap: isRecord } },
+  'activity/monitor|stop|': { required: { depositAddress: isShortString } },
+  'activity/monitor|zcash-start|': { required: { tx: isRecord } },
+  'activity/monitor|recheck|': { optional: { accountKey: isShortString } },
+  'activity/monitor|recheck-fast|': {
     optional: { family: value => value === 'evm' }
   },
-  GET_TRANSACTION_HISTORY: {
+  'activity/record|history|': {
     required: { walletId: isShortString, accountId: isShortString }
   },
-  ADD_TRANSACTION: {
+  'activity/record|add|': {
     required: { accountKey: isShortString, transaction: isRecord }
   },
-  UPDATE_TRANSACTION: {
+  'activity/record|update|': {
     required: {
       accountKey: isShortString,
       transactionId: isShortString,
       updates: isRecord
     }
   },
-  MARK_ZCASH_TRANSACTION_NOTIFIED: {
+  'activity/record|mark-notified|': {
     required: {
       accountKey: isShortString,
       transactionId: isShortString,
@@ -1287,221 +1293,221 @@ const TRUSTED_RUNTIME_SCHEMAS: Readonly<Record<string, RuntimeMessageSchema>> = 
 
 const TRUSTED_RUNTIME_CONTEXTS: Readonly<Record<string, readonly OwnExtensionSenderContext[]>> =
   Object.freeze({
-    PORTFOLIO_UPDATED: ['service-worker'],
-    SYNC_PROGRESS: ['extension-page'],
-    WORKER_LOG: ['offscreen-document'],
-    FORWARD_WALLET_LOG: ['offscreen-document'],
-    APPEND_DIAGNOSTIC_LOG: ['extension-page', 'offscreen-document'],
-    EXPORT_DIAGNOSTIC_LOGS: ['extension-page'],
-    ANALYTICS_EVENT: ['extension-page'],
-    ANALYTICS_PAGE_VIEW: ['extension-page'],
-    WALLET_UNLOCK: ['extension-page'],
-    CHANGE_WALLET_PASSWORD: ['extension-page'],
-    GET_CONNECTED_DAPPS: ['extension-page'],
-    GET_CURRENT_TAB_DAPP: ['extension-page'],
-    GET_CURRENT_DAPP_EVM_NETWORKS: ['extension-page'],
-    SET_CURRENT_DAPP_EVM_NETWORK: ['extension-page'],
-    CONNECT_CURRENT_ACCOUNT_TO_DAPP: ['extension-page'],
-    DISCONNECT_DAPP: ['extension-page'],
-    WALLET_CREATED: ['extension-page'],
-    GENERATE_PRIMARY_WALLET_MNEMONIC: ['extension-page'],
-    PROVISION_PRIMARY_SOFTWARE_WALLET: ['extension-page'],
-    GENERATE_ADD_WALLET_MNEMONIC: ['extension-page'],
-    ADD_SOFTWARE_WALLET: ['extension-page'],
-    PREVIEW_SOFTWARE_WALLET_ADDRESSES: ['extension-page'],
-    PREVIEW_PRIVATE_KEY_WALLET: ['extension-page'],
-    IMPORT_PRIVATE_KEY_WALLET: ['extension-page'],
-    EXPORT_PRIVATE_KEY: ['extension-page'],
-    EXPORT_ZCASH_VIEWING_KEY: ['extension-page'],
-    RESYNC_ZCASH_WALLET: ['extension-page'],
-    GET_ZCASH_SEED_PHRASE: ['extension-page'],
-    GET_ZCASH_BLOCK_BY_TIME: ['extension-page'],
-    GET_ZCASH_BLOCK_TIME: ['extension-page'],
-    RESOLVE_ZCASH_BIRTHDAY_HEIGHT: ['extension-page'],
-    GET_ZCASH_FEE_QUOTE: ['extension-page'],
-    ESTIMATE_ZCASH_TRANSFER_FEE: ['extension-page'],
-    ESTIMATE_ZCASH_MAX_TRANSFER: ['extension-page'],
-    ESTIMATE_ZCASH_SHIELD_FEE: ['extension-page'],
-    WAIT_FOR_ZCASH_ACCOUNT_READY: ['extension-page'],
-    PROVISION_KEYSTONE_HARDWARE: ['extension-page'],
-    PROVISION_LEDGER_HARDWARE: ['extension-page'],
-    GET_LEDGER_PROVISIONING_CREDENTIAL: ['extension-page'],
-    GET_LEDGER_SIGNING_REQUEST: ['extension-page'],
-    SUBMIT_LEDGER_SIGNING_RESPONSE: ['extension-page'],
-    CANCEL_LEDGER_SIGNING_REQUEST: ['extension-page'],
-    GET_HARDWARE_TRANSFER_VENDOR: ['extension-page'],
-    GET_WALLET_SESSION_STATE: ['extension-page'],
-    CHECK_WALLET_AUTO_LOCK: ['extension-page'],
-    GET_BACKGROUND_INITIALIZATION_STATE: ['extension-page'],
-    GET_NETWORK_MODE: ['extension-page'],
-    GET_ZERO_INDEXER_OPTIONS: ['offscreen-document'],
-    GET_ZERO_INDEXER_ENABLED: ['extension-page'],
-    SET_ZERO_INDEXER_ENABLED: ['extension-page'],
-    GET_NYM_PRIVATE_BROADCAST_ENABLED: ['extension-page', 'offscreen-document'],
-    SET_NYM_PRIVATE_BROADCAST_ENABLED: ['extension-page'],
-    SET_NYM_ROUTE_GROUP: ['extension-page'],
-    GET_NYM_PREWARM_ORIGINS: ['offscreen-document'],
-    NYM_TUNNEL_STATUS: ['offscreen-document'],
-    GET_ZERO_INDEXER_NODE_STATUS: ['extension-page'],
-    SELECT_ZERO_INDEXER_NODE: ['extension-page'],
-    ADD_CUSTOM_ZERO_INDEXER_NODE: ['extension-page'],
-    REMOVE_CUSTOM_ZERO_INDEXER_NODE: ['extension-page'],
-    GET_EXTENSION_DISPLAY_MODE: ['extension-page'],
-    SET_EXTENSION_DISPLAY_MODE: ['extension-page'],
-    GET_DAPP_EXECUTION_MODE: ['extension-page'],
-    GET_ACCOUNT_INCOGNITO_SETUP: ['extension-page'],
-    COMPLETE_ACCOUNT_INCOGNITO_SETUP: ['extension-page'],
-    SET_DAPP_EXECUTION_MODE: ['extension-page'],
-    SWITCH_NETWORK_MODE: ['extension-page'],
-    CLEAR_EVM_ACTIVITY: ['extension-page'],
-    GET_ACTIVITY: ['extension-page'],
-    GET_BITCOIN_ACTIVITY: ['extension-page'],
-    GET_BITCOIN_WALLET_IDENTITY: ['extension-page'],
-    REFRESH_ASSET_PRICES: ['extension-page'],
-    GET_TOKEN_CONTRACT_ICON: ['extension-page'],
-    GET_RHEA_SWAP_TOKENS: ['extension-page'],
-    QUOTE_RHEA_SWAP: ['extension-page'],
-    QUOTE_BEST_SWAP: ['extension-page'],
-    SELECT_RHEA_SWAP_ROUTE: ['extension-page'],
-    PREPARE_RHEA_SWAP: ['extension-page'],
-    GET_RHEA_SWAP_EVM_PLAN: ['extension-page'],
-    GET_RHEA_SWAP_EVM_SIGNATURE_PLAN: ['extension-page'],
-    PREPARE_RHEA_SWAP_EVM_SIGNATURE: ['extension-page'],
-    CONFIRM_RHEA_SWAP_EVM_SIGNATURE: ['extension-page'],
-    CANCEL_RHEA_SWAP_EVM_SIGNATURE: ['extension-page'],
-    PREPARE_RHEA_SWAP_SOLANA: ['extension-page'],
-    CONFIRM_RHEA_SWAP_SOLANA: ['extension-page'],
-    CANCEL_RHEA_SWAP_SOLANA: ['extension-page'],
-    PREPARE_RHEA_SWAP_NEAR: ['extension-page'],
-    READ_RHEA_SWAP_NEAR_NATIVE_HOLD: ['extension-page'],
-    READ_RHEA_SWAP_NEAR_NETWORK_FEE: ['extension-page'],
-    CONFIRM_RHEA_SWAP_NEAR: ['extension-page'],
-    CANCEL_RHEA_SWAP_NEAR: ['extension-page'],
-    RECORD_RHEA_SWAP_SUBMISSION: ['extension-page'],
-    REPORT_RHEA_SWAP_SUBMISSION: ['extension-page'],
-    GET_RHEA_SWAP_ORDER_STATUS: ['extension-page'],
-    START_RHEA_SWAP_MONITOR: ['extension-page'],
-    DISCARD_RHEA_SWAP: ['extension-page'],
-    PREPARE_NATIVE_ZEC_INTENTS_SWAP: ['extension-page'],
-    GET_NATIVE_ZEC_INTENTS_SWAP: ['extension-page'],
-    GET_NATIVE_ZEC_INTENTS_SWAP_STATUS: ['extension-page'],
-    CANCEL_NATIVE_ZEC_INTENTS_SWAP: ['extension-page'],
-    SHIELD_GET_BALANCES: ['extension-page'],
-    SHIELD_GET_RECEIVE_TARGETS: ['extension-page'],
-    SHIELD_ESTIMATE: ['extension-page'],
-    SHIELD_PREPARE: ['extension-page'],
-    SHIELD_CONFIRM: ['extension-page'],
-    SHIELD_GET_OPERATION: ['extension-page'],
-    SHIELD_CANCEL: ['extension-page'],
-    SHIELD_EXTENSION: ['extension-page'],
-    GET_ASSET_MARKET_HISTORY: ['extension-page'],
-    GET_ADDITIONAL_RECEIVE_TARGETS: ['extension-page'],
-    GET_ACCOUNT_NETWORKS: ['extension-page'],
-    GET_BITCOIN_ADDRESS_BALANCES: ['extension-page'],
-    SET_ACTIVE_BITCOIN_ADDRESS_TYPE: ['extension-page'],
-    GET_CHAIN_ENDPOINT_SETTINGS: ['extension-page'],
-    APPLY_CHAIN_ENDPOINT_SETTINGS: ['extension-page'],
-    SAVE_CUSTOM_EVM_NETWORK: ['extension-page'],
-    REMOVE_CUSTOM_EVM_NETWORK: ['extension-page'],
-    SELECT_ACTIVE_EVM_CHAIN: ['extension-page'],
-    GET_USER_EVM_ASSETS: ['extension-page'],
-    GET_MANAGED_TOKEN_ASSETS: ['extension-page'],
-    INSPECT_USER_EVM_ASSET: ['extension-page'],
-    ADD_USER_EVM_ASSET: ['extension-page'],
-    ENABLE_INTENTS_EVM_ASSETS: ['extension-page'],
-    REMOVE_USER_EVM_ASSET: ['extension-page'],
-    SET_TOKEN_HIDDEN: ['extension-page'],
-    REFRESH_INTENTS_PROTOCOL_ASSETS: ['extension-page'],
-    GET_SWAP_TOKEN_CATALOG: ['extension-page'],
-    GET_PORTFOLIO: ['extension-page'],
-    GET_EVM_PORTFOLIO: ['extension-page'],
-    GET_EVM_CONFIRMATION_ESTIMATE: ['extension-page'],
-    GET_EVM_TOKEN_ALLOWANCE: ['extension-page'],
-    PREPARE_EVM_TRANSFER: ['extension-page'],
-    ESTIMATE_EVM_TRANSFER_FEE: ['extension-page'],
-    ESTIMATE_EVM_CONTRACT_CALL_FEE: ['extension-page'],
-    PREPARE_EVM_CONTRACT_CALL: ['extension-page'],
-    PREPARE_EVM_CANCEL: ['extension-page'],
-    PREPARE_EVM_SPEED_UP: ['extension-page'],
-    ESTIMATE_EVM_REPLACEMENT_FEE: ['extension-page'],
-    ESTIMATE_EVM_NONCE_RECOVERY_FEE: ['extension-page'],
-    GET_EVM_NONCE_RECOVERY: ['extension-page'],
-    PREPARE_EVM_NONCE_RECOVERY: ['extension-page'],
-    GET_PENDING_EVM_TRANSFER: ['extension-page'],
-    APPROVE_EVM_TRANSFER: ['extension-page'],
-    GET_KEYSTONE_EVM_SIGNING_REQUEST: ['extension-page'],
-    SUBMIT_KEYSTONE_EVM_SIGNATURE: ['extension-page'],
-    REJECT_EVM_TRANSFER: ['extension-page'],
-    RESUME_EVM_TRANSFER: ['extension-page'],
-    PREPARE_SOLANA_TRANSFER: ['extension-page'],
-    GET_PENDING_SOLANA_TRANSFER: ['extension-page'],
-    APPROVE_SOLANA_TRANSFER: ['extension-page'],
-    REJECT_SOLANA_TRANSFER: ['extension-page'],
-    RESUME_SOLANA_TRANSFER: ['extension-page'],
-    PREPARE_NEAR_TRANSFER: ['extension-page'],
-    GET_PENDING_NEAR_TRANSFER: ['extension-page'],
-    APPROVE_NEAR_TRANSFER: ['extension-page'],
-    REJECT_NEAR_TRANSFER: ['extension-page'],
-    RESUME_NEAR_TRANSFER: ['extension-page'],
-    NEAR_NAMED_ACCOUNT_CHECK: ['extension-page'],
-    NEAR_NAMED_ACCOUNT_CREATE: ['extension-page'],
-    NEAR_NAMED_ACCOUNT_STATUS: ['extension-page'],
-    NEAR_NAMED_ACCOUNT_ABANDON: ['extension-page'],
-    NEAR_ACCESS_KEYS_LIST: ['extension-page'],
-    NEAR_ACCESS_KEY_DRAFT_CREATE: ['extension-page'],
-    NEAR_ACCESS_KEY_DRAFT_DISCARD: ['extension-page'],
-    NEAR_ACCESS_KEY_ADD: ['extension-page'],
-    NEAR_ACCESS_KEY_IMPORT: ['extension-page'],
-    NEAR_ACCESS_KEY_VERIFY_PASSWORD: ['extension-page'],
-    NEAR_ACCESS_KEY_IMPORT_HARDWARE: ['extension-page'],
-    NEAR_ACCESS_KEY_ADD_HARDWARE: ['extension-page'],
-    NEAR_ACCESS_KEY_EXPORT: ['extension-page'],
-    NEAR_ACCESS_KEY_EXPORT_PHRASE: ['extension-page'],
-    NEAR_ACCESS_KEY_WALLET_PHRASE: ['extension-page'],
-    NEAR_ACCESS_KEY_SET_PRIMARY: ['extension-page'],
-    NEAR_ACCESS_KEY_REVOKE: ['extension-page'],
-    NEAR_ACCESS_KEY_OP_STATUS: ['extension-page'],
-    PREPARE_BITCOIN_TRANSFER: ['extension-page'],
-    GET_PENDING_BITCOIN_TRANSFER: ['extension-page'],
-    APPROVE_BITCOIN_TRANSFER: ['extension-page'],
-    GET_KEYSTONE_BITCOIN_SIGNING_REQUEST: ['extension-page'],
-    SUBMIT_KEYSTONE_BITCOIN_SIGNATURE: ['extension-page'],
-    REJECT_BITCOIN_TRANSFER: ['extension-page'],
-    RESUME_BITCOIN_TRANSFER: ['extension-page'],
-    INSPECT_NEXT_ZCASH_ACCOUNT_HISTORY: ['extension-page'],
-    ADD_ACCOUNT: ['extension-page'],
-    SET_ACCOUNT_NETWORK_SELECTION: ['extension-page'],
-    SWITCH_ACCOUNT: ['extension-page'],
-    REMOVE_ACCOUNT: ['extension-page'],
-    GET_WALLET_BACKUP_WORD_INDICES: ['extension-page'],
-    CONFIRM_WALLET_BACKUP: ['extension-page'],
-    RENAME_ACCOUNT: ['extension-page'],
-    SET_ACCOUNT_PINNED: ['extension-page'],
-    SET_ACCOUNT_HIDDEN: ['extension-page'],
-    RENAME_WALLET: ['extension-page'],
-    REMOVE_WALLET: ['extension-page'],
-    RESET_WALLET_DATA: ['extension-page'],
-    WALLET_LOCKED: ['extension-page'],
-    ACCOUNT_SWITCHED: ['extension-page'],
-    RPC_ENDPOINT_CHANGED: ['extension-page'],
-    GET_PENDING_REQUEST: ['extension-page'],
-    ESTIMATE_APPROVAL_FEE: ['extension-page'],
-    GET_SYNC_STATE: ['extension-page'],
-    ABORT_SYNC: ['extension-page'],
-    BACKGROUND_SYNC: ['extension-page'],
-    BACKGROUND_ZCASH_TX: ['extension-page'],
-    HW_PCZT_BUILD: ['extension-page'],
-    SUBMIT_HARDWARE_PCZT: ['extension-page'],
-    SUBMIT_LEDGER_SIGNATURES: ['extension-page'],
-    START_TRANSACTION_MONITOR: ['extension-page'],
-    STOP_TRANSACTION_MONITOR: ['extension-page'],
-    START_ZCASH_TX_MONITOR: ['extension-page'],
-    RECHECK_PENDING_TRANSACTIONS: ['extension-page'],
-    RECHECK_FAST_PENDING_TRANSACTIONS: ['extension-page'],
-    GET_TRANSACTION_HISTORY: ['extension-page'],
-    ADD_TRANSACTION: ['extension-page'],
-    UPDATE_TRANSACTION: ['extension-page'],
-    MARK_ZCASH_TRANSACTION_NOTIFIED: ['extension-page']
+    'account/assets/updated||': ['service-worker'],
+    'network/sync|progress|': ['extension-page'],
+    'platform/log|worker|': ['offscreen-document'],
+    'platform/log|forward|': ['offscreen-document'],
+    'platform/diagnostic-log|append|': ['extension-page', 'offscreen-document'],
+    'platform/diagnostic-log|export|': ['extension-page'],
+    'platform/analytics|event|': ['extension-page'],
+    'platform/analytics|page-view|': ['extension-page'],
+    'wallet/unlock||': ['extension-page'],
+    'credentials/password|change|': ['extension-page'],
+    'dapp/connections|list|': ['extension-page'],
+    'dapp/connections|current-tab|': ['extension-page'],
+    'dapp/connections|networks|evm': ['extension-page'],
+    'dapp/connections|network|evm': ['extension-page'],
+    'dapp/connections|connect|': ['extension-page'],
+    'dapp/connections|disconnect|': ['extension-page'],
+    'wallet/created||': ['extension-page'],
+    'credentials/software|primary-mnemonic|': ['extension-page'],
+    'credentials/software|provision-primary|': ['extension-page'],
+    'credentials/software|add-mnemonic|': ['extension-page'],
+    'credentials/software|add|': ['extension-page'],
+    'credentials/software|preview|': ['extension-page'],
+    'credentials/private-key|preview|': ['extension-page'],
+    'credentials/private-key|import|': ['extension-page'],
+    'credentials/private-key|export|': ['extension-page'],
+    'credentials/reveal|viewing-key|': ['extension-page'],
+    'network/wallet|resync|zcash': ['extension-page'],
+    'credentials/reveal|seed-phrase|': ['extension-page'],
+    'network/wallet|block-by-time|zcash': ['extension-page'],
+    'network/wallet|block-time|zcash': ['extension-page'],
+    'network/wallet|birthday|zcash': ['extension-page'],
+    'network/wallet|fee-quote|zcash': ['extension-page'],
+    'network/wallet|estimate-fee|zcash': ['extension-page'],
+    'network/wallet|estimate-max|zcash': ['extension-page'],
+    'network/wallet|estimate-shield-fee|zcash': ['extension-page'],
+    'network/wallet|wait-ready|zcash': ['extension-page'],
+    'hardware/provisioning|keystone|': ['extension-page'],
+    'hardware/provisioning|ledger|': ['extension-page'],
+    'hardware/ledger-connect|credential|': ['extension-page'],
+    'hardware/ledger-sign|get|': ['extension-page'],
+    'hardware/ledger-sign|submit|': ['extension-page'],
+    'hardware/ledger-sign|cancel|': ['extension-page'],
+    'hardware/vendor|transfer|': ['extension-page'],
+    'wallet/state||': ['extension-page'],
+    'wallet/auto-lock||': ['extension-page'],
+    'wallet/initialization||': ['extension-page'],
+    'network/settings|mode|': ['extension-page'],
+    'network/privacy|options|': ['offscreen-document'],
+    'network/privacy|enabled|': ['extension-page'],
+    'network/privacy|set-enabled|': ['extension-page'],
+    'network/privacy|nym-enabled|': ['extension-page', 'offscreen-document'],
+    'network/privacy|set-nym|': ['extension-page'],
+    'network/privacy|nym-route|': ['extension-page'],
+    'network/privacy|prewarm|': ['offscreen-document'],
+    'network/privacy|tunnel-status|': ['offscreen-document'],
+    'network/privacy|node-status|': ['extension-page'],
+    'network/privacy|select-node|': ['extension-page'],
+    'network/privacy|add-node|': ['extension-page'],
+    'network/privacy|remove-node|': ['extension-page'],
+    'platform/display-mode|get|': ['extension-page'],
+    'platform/display-mode|set|': ['extension-page'],
+    'dapp/connections|execution-mode|': ['extension-page'],
+    'dapp/connections|incognito|': ['extension-page'],
+    'dapp/connections|incognito-complete|': ['extension-page'],
+    'dapp/connections|set-execution-mode|': ['extension-page'],
+    'network/settings|switch-mode|': ['extension-page'],
+    'activity/clear||evm': ['extension-page'],
+    'activity/read||': ['extension-page'],
+    'activity/read/bitcoin||': ['extension-page'],
+    'bitcoin/identity||': ['extension-page'],
+    'price/refresh||': ['extension-page'],
+    'token/icon||': ['extension-page'],
+    'swap/rhea-tokens||': ['extension-page'],
+    'swap/quote|rhea|': ['extension-page'],
+    'swap/quote|best|': ['extension-page'],
+    'swap/quote|select|': ['extension-page'],
+    'swap/quote|prepare|': ['extension-page'],
+    'swap/evm|plan|': ['extension-page'],
+    'swap/signature|plan|evm': ['extension-page'],
+    'swap/signature|prepare|evm': ['extension-page'],
+    'swap/signature|confirm|evm': ['extension-page'],
+    'swap/signature|cancel|evm': ['extension-page'],
+    'swap/solana|prepare|': ['extension-page'],
+    'swap/solana|confirm|': ['extension-page'],
+    'swap/solana|cancel|': ['extension-page'],
+    'swap/near|prepare|': ['extension-page'],
+    'swap/near|native-hold|': ['extension-page'],
+    'swap/near|network-fee|': ['extension-page'],
+    'swap/near|confirm|': ['extension-page'],
+    'swap/near|cancel|': ['extension-page'],
+    'swap/submission|record|': ['extension-page'],
+    'swap/submission|report|': ['extension-page'],
+    'swap/submission|status|': ['extension-page'],
+    'swap/submission|monitor|': ['extension-page'],
+    'swap/submission|discard|': ['extension-page'],
+    'shield/native-zec|prepare|': ['extension-page'],
+    'shield/native-zec|get|': ['extension-page'],
+    'shield/native-zec|status|': ['extension-page'],
+    'shield/native-zec|cancel|': ['extension-page'],
+    'shield/account|balances|': ['extension-page'],
+    'shield/account|receive-targets|': ['extension-page'],
+    'shield/funding|estimate|': ['extension-page'],
+    'shield/funding|prepare|': ['extension-page'],
+    'shield/account|confirm|': ['extension-page'],
+    'shield/account|operation|': ['extension-page'],
+    'shield/account|cancel|': ['extension-page'],
+    'shield/funding|extension|': ['extension-page'],
+    'assets/market/history||': ['extension-page'],
+    'receive/targets||': ['extension-page'],
+    'network/list||': ['extension-page'],
+    'account/bitcoin-balances||': ['extension-page'],
+    'bitcoin/address-type||': ['extension-page'],
+    'network/settings|endpoints|': ['extension-page'],
+    'network/settings|apply|': ['extension-page'],
+    'network/settings|save-custom|': ['extension-page'],
+    'network/settings|remove-custom|': ['extension-page'],
+    'network/settings|select-chain|': ['extension-page'],
+    'account/user||': ['extension-page'],
+    'account/assets/managed||': ['extension-page'],
+    'account/assets/inspect||': ['extension-page'],
+    'account/assets/add||': ['extension-page'],
+    'account/assets/enable-intents||': ['extension-page'],
+    'account/assets/remove||': ['extension-page'],
+    'account/assets/hidden||': ['extension-page'],
+    'swap/refresh-assets||': ['extension-page'],
+    'swap/tokens||': ['extension-page'],
+    'account/assets||': ['extension-page'],
+    'account||': ['extension-page'],
+    'network/transfer|confirmation|evm': ['extension-page'],
+    'network/transfer|allowance|evm': ['extension-page'],
+    'network/transfer|prepare|evm': ['extension-page'],
+    'network/transfer|estimate-fee|evm': ['extension-page'],
+    'network/transfer|estimate-contract-fee|evm': ['extension-page'],
+    'network/transfer|prepare-contract|evm': ['extension-page'],
+    'network/transfer|cancel|evm': ['extension-page'],
+    'network/transfer|speed-up|evm': ['extension-page'],
+    'network/transfer|estimate-replacement-fee|evm': ['extension-page'],
+    'network/transfer|estimate-nonce-fee|evm': ['extension-page'],
+    'network/transfer|nonce|evm': ['extension-page'],
+    'network/transfer|prepare-nonce|evm': ['extension-page'],
+    'network/transfer|pending|evm': ['extension-page'],
+    'network/transfer|approve|evm': ['extension-page'],
+    'network/transfer|keystone-sign|evm': ['extension-page'],
+    'network/transfer|keystone-submit|evm': ['extension-page'],
+    'network/transfer|reject|evm': ['extension-page'],
+    'network/transfer|resume|evm': ['extension-page'],
+    'network/transfer|prepare|solana': ['extension-page'],
+    'network/transfer|pending|solana': ['extension-page'],
+    'network/transfer|approve|solana': ['extension-page'],
+    'network/transfer|reject|solana': ['extension-page'],
+    'network/transfer|resume|solana': ['extension-page'],
+    'network/transfer|prepare|near': ['extension-page'],
+    'network/transfer|pending|near': ['extension-page'],
+    'network/transfer|approve|near': ['extension-page'],
+    'network/transfer|reject|near': ['extension-page'],
+    'network/transfer|resume|near': ['extension-page'],
+    'network/named-account|check|near': ['extension-page'],
+    'network/named-account|create|near': ['extension-page'],
+    'network/named-account|status|near': ['extension-page'],
+    'network/named-account|abandon|near': ['extension-page'],
+    'network/access-key|list|near': ['extension-page'],
+    'network/access-key|draft-create|near': ['extension-page'],
+    'network/access-key|draft-discard|near': ['extension-page'],
+    'network/access-key|add|near': ['extension-page'],
+    'network/access-key|import|near': ['extension-page'],
+    'network/access-key|verify-password|near': ['extension-page'],
+    'network/access-key|import-hardware|near': ['extension-page'],
+    'network/access-key|add-hardware|near': ['extension-page'],
+    'network/access-key|export|near': ['extension-page'],
+    'network/access-key|export-phrase|near': ['extension-page'],
+    'network/access-key|wallet-phrase|near': ['extension-page'],
+    'network/access-key|set-primary|near': ['extension-page'],
+    'network/access-key|revoke|near': ['extension-page'],
+    'network/access-key|op-status|near': ['extension-page'],
+    'network/transfer|prepare|bitcoin': ['extension-page'],
+    'network/transfer|pending|bitcoin': ['extension-page'],
+    'network/transfer|approve|bitcoin': ['extension-page'],
+    'network/transfer|keystone-sign|bitcoin': ['extension-page'],
+    'network/transfer|keystone-submit|bitcoin': ['extension-page'],
+    'network/transfer|reject|bitcoin': ['extension-page'],
+    'network/transfer|resume|bitcoin': ['extension-page'],
+    'account/inspect-zcash-history||': ['extension-page'],
+    'account/add||': ['extension-page'],
+    'network/selection||': ['extension-page'],
+    'account/switch||': ['extension-page'],
+    'account/remove||': ['extension-page'],
+    'credentials/backup|word-indices|': ['extension-page'],
+    'credentials/backup|confirm|': ['extension-page'],
+    'account/rename||': ['extension-page'],
+    'account/pin||': ['extension-page'],
+    'account/hide||': ['extension-page'],
+    'wallet/rename||': ['extension-page'],
+    'wallet/remove||': ['extension-page'],
+    'wallet/reset||': ['extension-page'],
+    'wallet/lock||': ['extension-page'],
+    'account/switched||': ['extension-page'],
+    'network/sync|rpc-changed|': ['extension-page'],
+    'dapp/approvals|pending|': ['extension-page'],
+    'dapp/approvals|estimate-fee|': ['extension-page'],
+    'network/sync|state|': ['extension-page'],
+    'network/sync|abort|': ['extension-page'],
+    'network/sync|start|': ['extension-page'],
+    'network/sync|tx|': ['extension-page'],
+    'hardware/pczt|build|': ['extension-page'],
+    'hardware/pczt|submit|': ['extension-page'],
+    'hardware/pczt|ledger-signatures|': ['extension-page'],
+    'activity/monitor|start|': ['extension-page'],
+    'activity/monitor|stop|': ['extension-page'],
+    'activity/monitor|zcash-start|': ['extension-page'],
+    'activity/monitor|recheck|': ['extension-page'],
+    'activity/monitor|recheck-fast|': ['extension-page'],
+    'activity/record|history|': ['extension-page'],
+    'activity/record|add|': ['extension-page'],
+    'activity/record|update|': ['extension-page'],
+    'activity/record|mark-notified|': ['extension-page']
   })
 
 const trustedRuntimeSchemaTypes = Object.keys(TRUSTED_RUNTIME_SCHEMAS).sort()
@@ -1663,13 +1669,29 @@ export function getOwnExtensionSenderContext(
   return null
 }
 
+function trustedRuntimeContexts(
+  messageType: string
+): readonly OwnExtensionSenderContext[] | undefined {
+  const exact = TRUSTED_RUNTIME_CONTEXTS[messageType]
+  if (exact) return exact
+  if (messageType.includes('|')) return undefined
+  const matches = Object.entries(TRUSTED_RUNTIME_CONTEXTS).filter(([key]) =>
+    key.startsWith(`${messageType}|`)
+  )
+  const first = matches[0]?.[1]
+  if (!first) return undefined
+  return matches.every(([, contexts]) => contexts.join('\0') === first.join('\0'))
+    ? first
+    : undefined
+}
+
 export function isTrustedRuntimeMessageSender(
   messageType: string,
   sender: RuntimeMessageSenderLike,
   extensionId: string
 ): boolean {
   const context = getOwnExtensionSenderContext(sender, extensionId)
-  return context !== null && (TRUSTED_RUNTIME_CONTEXTS[messageType]?.includes(context) ?? false)
+  return context !== null && (trustedRuntimeContexts(messageType)?.includes(context) ?? false)
 }
 
 export function getContentScriptSenderOrigin(
@@ -1746,7 +1768,7 @@ export function parseDAppRuntimeRequestMessage(value: unknown): DAppRuntimeReque
   if (
     !isRuntimeRecord(value) ||
     !hasExactRuntimeKeys(value, messageKeys) ||
-    value.type !== 'DAPP_REQUEST' ||
+    value.type !== 'dapp/request' ||
     typeof value.requestId !== 'string' ||
     value.requestId.length === 0 ||
     value.requestId.length > 128 ||
@@ -1848,7 +1870,7 @@ export function parseDAppRuntimeRequestMessage(value: unknown): DAppRuntimeReque
           0
         ) as readonly unknown[] | Readonly<Record<string, unknown>>)
   return {
-    type: 'DAPP_REQUEST',
+    type: 'dapp/request',
     requestId: value.requestId,
     chainId: value.chainId,
     ...(siteMetadata === undefined ? {} : { siteMetadata }),
@@ -1860,22 +1882,22 @@ export function parseDAppRuntimeRequestMessage(value: unknown): DAppRuntimeReque
 }
 
 export function parseWorkerRpcRuntimeMessage(value: unknown): WorkerRpcRuntimeMessage {
-  const parsed = parseWorkerRpcMessage(value, 'WORKER_RPC')
-  return { ...parsed, type: 'WORKER_RPC' }
+  const parsed = parseWorkerRpcMessage(value, 'platform/worker/rpc')
+  return { ...parsed, type: 'platform/worker/rpc' }
 }
 
 export function parseKeyringWorkerRpcRuntimeMessage(
   value: unknown
 ): KeyringWorkerRpcRuntimeMessage {
-  const parsed = parseWorkerRpcMessage(value, 'KEYRING_WORKER_RPC')
-  return { ...parsed, type: 'KEYRING_WORKER_RPC' }
+  const parsed = parseWorkerRpcMessage(value, 'platform/keyring/rpc')
+  return { ...parsed, type: 'platform/keyring/rpc' }
 }
 
 export function parseNoirRuntimeEventMessage(value: unknown): NoirRuntimeEventMessage {
   if (
     !isRuntimeRecord(value) ||
     !hasExactRuntimeKeys(value, ['type', 'chainId', 'eventName', 'data']) ||
-    value.type !== 'NOIR_EVENT' ||
+    value.type !== 'dapp/event' ||
     (value.chainId !== 'zcash' &&
       value.chainId !== 'evm' &&
       value.chainId !== 'bitcoin' &&
@@ -1896,11 +1918,39 @@ export function parseNoirRuntimeEventMessage(value: unknown): NoirRuntimeEventMe
     throw new Error('Invalid account capability event chain')
 
   return {
-    type: 'NOIR_EVENT',
+    type: 'dapp/event',
     chainId: value.chainId,
     eventName: value.eventName,
     data: copyBoundedRuntimeValue(value.data, DAPP_LIMITS, { nodes: 0, stringBytes: 0 }, 0)
   }
+}
+
+export function runtimeSchemaKey(type: string, action = '', chain = ''): string {
+  return `${type}|${action}|${chain}`
+}
+
+function lookupTrustedSchema(value: Record<string, unknown>): {
+  schema: RuntimeMessageSchema
+  routeAction: string
+  routeChain: string
+} {
+  if (typeof value.type !== 'string') throw new Error('Invalid trusted runtime message')
+  const action = typeof value.action === 'string' ? value.action : ''
+  const chain = typeof value.chain === 'string' ? value.chain : ''
+  const exact = TRUSTED_RUNTIME_SCHEMAS[runtimeSchemaKey(value.type, action, chain)]
+  if (exact) return { schema: exact, routeAction: action, routeChain: chain }
+  const payload = TRUSTED_RUNTIME_SCHEMAS[runtimeSchemaKey(value.type, '', '')]
+  if (
+    payload &&
+    chain === '' &&
+    action !== '' &&
+    (payload.required?.action !== undefined || payload.optional?.action !== undefined)
+  ) {
+    return { schema: payload, routeAction: '', routeChain: '' }
+  }
+  const legacy = !value.type.includes('/') ? TRUSTED_RUNTIME_SCHEMAS[value.type] : undefined
+  if (legacy) return { schema: legacy, routeAction: '', routeChain: '' }
+  throw new Error('Unsupported trusted runtime message')
 }
 
 export function parseTrustedExtensionRuntimeMessage(
@@ -1909,14 +1959,13 @@ export function parseTrustedExtensionRuntimeMessage(
   if (!isRuntimeRecord(value) || typeof value.type !== 'string') {
     throw new Error('Invalid trusted runtime message')
   }
-  const schema = TRUSTED_RUNTIME_SCHEMAS[value.type]
-  if (!schema) {
-    throw new Error('Unsupported trusted runtime message')
-  }
+  const { schema, routeAction, routeChain } = lookupTrustedSchema(value)
 
   const required = schema.required ?? {}
   const optional = schema.optional ?? {}
   const allowedKeys = new Set(['type', ...Object.keys(required), ...Object.keys(optional)])
+  if (routeAction) allowedKeys.add('action')
+  if (routeChain) allowedKeys.add('chain')
   if (
     Object.keys(value).some(key => !allowedKeys.has(key)) ||
     Object.entries(required).some(
@@ -1962,7 +2011,7 @@ function parseWorkerRpcMessage(
   if (hasTransactionContext) {
     const context = value.transactionContext
     if (
-      expectedType !== 'KEYRING_WORKER_RPC' ||
+      expectedType !== 'platform/keyring/rpc' ||
       (value.method !== 'transaction.send' && value.method !== 'transaction.oneclick_shield') ||
       !isRuntimeRecord(context) ||
       !hasExactRuntimeKeys(context, ['accountKey', 'transactionId']) ||
@@ -2008,7 +2057,7 @@ export function parseDAppApprovalResultMessage(
   ])
   if (
     Object.keys(value).some(key => !allowedKeys.has(key)) ||
-    value.type !== 'DAPP_APPROVAL_RESULT' ||
+    value.type !== 'dapp/approval-result' ||
     value.requestId !== expectedRequestId ||
     typeof value.success !== 'boolean'
   ) {
@@ -2086,7 +2135,7 @@ export function parseDAppApprovalResultMessage(
   }
 
   return {
-    type: 'DAPP_APPROVAL_RESULT',
+    type: 'dapp/approval-result',
     requestId: expectedRequestId,
     success: value.success,
     ...(value.marginalFeeZats === undefined
@@ -2114,7 +2163,7 @@ export function parseHardwareSignResultMessage(
   const allowedKeys = new Set(['type', 'requestId', 'success', 'txHash', 'error'])
   if (
     Object.keys(value).some(key => !allowedKeys.has(key)) ||
-    value.type !== 'HW_SIGN_RESULT' ||
+    value.type !== 'hardware/sign-result' ||
     value.requestId !== expectedRequestId ||
     typeof value.success !== 'boolean'
   ) {
@@ -2130,7 +2179,7 @@ export function parseHardwareSignResultMessage(
       throw new Error('Invalid successful hardware sign result')
     }
     return {
-      type: 'HW_SIGN_RESULT',
+      type: 'hardware/sign-result',
       requestId: expectedRequestId,
       success: true,
       txHash: value.txHash
@@ -2143,7 +2192,7 @@ export function parseHardwareSignResultMessage(
     throw new Error('Invalid failed hardware sign result')
   }
   return {
-    type: 'HW_SIGN_RESULT',
+    type: 'hardware/sign-result',
     requestId: expectedRequestId,
     success: false,
     ...(value.error === undefined ? {} : { error: value.error as string })

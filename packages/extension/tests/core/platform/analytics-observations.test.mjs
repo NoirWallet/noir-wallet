@@ -30,8 +30,8 @@ globalThis.fetch = async () => {
 }
 
 const { observeActivityReceipts, observeZcashReceipts, observePortfolioBalances } =
-  await import('../../../src/background/analytics/observations.ts')
-const { clearAnalyticsQueue } = await import('../../../src/lib/analytics/client.ts')
+  await import('../../../src/background/platform/analytics/observations')
+const { clearAnalyticsQueue } = await import('../../../src/lib/analytics/client')
 after(() => clearAnalyticsQueue())
 
 async function events(name, expected) {

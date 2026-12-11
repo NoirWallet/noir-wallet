@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { docsUrlFor } from '../src/home/walletStore.ts'
+import { docsUrlFor } from '../src/home/walletStore'
 
 test('the live site links to the live docs', () => {
   assert.equal(docsUrlFor('www.zknoir.com'), 'https://docs.zknoir.com/')

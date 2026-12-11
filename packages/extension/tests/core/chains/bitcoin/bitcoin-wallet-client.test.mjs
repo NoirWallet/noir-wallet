@@ -7,18 +7,18 @@ import {
   createAssetRegistry,
   createEvmBitcoinChainRegistry,
   getBundledBitcoinAssetDefinitions
-} from '../../../../src/core/chains/registry/index.ts'
+} from '../../../../src/core/chains/registry/index'
 import {
   parseTransactionId,
   parseTransactionSegmentId
-} from '../../../../src/core/transactions/domain/index.ts'
+} from '../../../../src/core/transactions/domain/index'
 import {
   buildBitcoinPsbt,
   createBitcoinTransferGraph,
   selectBitcoinCoins
-} from '../../../../src/infrastructure/chains/bitcoin/index.ts'
-import { createBitcoinWalletClient } from '../../../../src/popup/services/bitcoin-wallet-client.ts'
-import { loadLedgerSigningView } from '../../../../src/popup/services/ledger-signing-view.ts'
+} from '../../../../src/infrastructure/chains/bitcoin/index'
+import { createBitcoinWalletClient } from '../../../../src/popup/services/bitcoin-wallet-client'
+import { loadLedgerSigningView } from '../../../../src/popup/services/ledger-signing-view'
 
 initEccLib(secp256k1)
 
@@ -156,7 +156,7 @@ test('sends only a public Bitcoin intent and strictly binds the prepared review'
   const messages = []
   const client = createBitcoinWalletClient(async message => {
     messages.push(message)
-    return { result: review() }
+    return { ok: true, result: review() }
   })
 
   await expect(
@@ -173,7 +173,7 @@ test('sends only a public Bitcoin intent and strictly binds the prepared review'
   })
   expect(messages).toEqual([
     {
-      type: 'PREPARE_BITCOIN_TRANSFER',
+      type: 'network/transfer', chain: 'bitcoin', action: 'prepare',
       intent: {
         recipient: value.recipient.address,
         amount: { mode: 'exact', valueSats: '50000' }
@@ -191,7 +191,7 @@ test('reads the selected Bitcoin account identity from the trusted extension rou
   const client = createBitcoinWalletClient(async message => {
     messages.push(message)
     return {
-      result: {
+      ok: true, result: {
         chainId,
         address: sender.address,
         publicKey: `0x${sender.publicKey.toString('hex')}`,
@@ -206,10 +206,10 @@ test('reads the selected Bitcoin account identity from the trusted extension rou
     publicKey: `0x${sender.publicKey.toString('hex')}`,
     addressType: 'p2wpkh'
   })
-  expect(messages).toEqual([{ type: 'GET_BITCOIN_WALLET_IDENTITY' }])
+  expect(messages).toEqual([{ type: 'bitcoin/identity' }])
 
   const forged = createBitcoinWalletClient(async () => ({
-    result: {
+    ok: true, result: {
       chainId,
       address: sender.address,
       publicKey: `0x04${'11'.repeat(32)}`,
@@ -222,7 +222,7 @@ test('reads the selected Bitcoin account identity from the trusted extension rou
 test('accepts a prepared self-transfer only when sender and recipient are the requested address', async () => {
   const value = context(true)
   const selfReview = review(true)
-  const client = createBitcoinWalletClient(async () => ({ result: selfReview }))
+  const client = createBitcoinWalletClient(async () => ({ ok: true, result: selfReview }))
 
   await expect(
     client.prepareTransfer({
@@ -244,7 +244,7 @@ test('accepts a prepared self-transfer only when sender and recipient are the re
 
   const forged = structuredClone(selfReview)
   forged.graph.root.intent.sender.address = keyMaterial(3).address
-  const rejectingClient = createBitcoinWalletClient(async () => ({ result: forged }))
+  const rejectingClient = createBitcoinWalletClient(async () => ({ ok: true, result: forged }))
   await expect(
     rejectingClient.prepareTransfer({
       recipient: value.sender.address,
@@ -258,9 +258,9 @@ test('binds Bitcoin approval and activity to the exact local transaction', async
   const messages = []
   const client = createBitcoinWalletClient(async message => {
     messages.push(message)
-    if (message.type === 'GET_BITCOIN_ACTIVITY') {
+    if (message.type === 'activity/read/bitcoin') {
       return {
-        result: {
+        ok: true, result: {
           scope: graph.root.scope,
           items: [
             {
@@ -290,7 +290,7 @@ test('binds Bitcoin approval and activity to the exact local transaction', async
         }
       }
     }
-    return { result: { status: 'broadcast', graph } }
+    return { ok: true, result: { status: 'broadcast', graph } }
   })
 
   await expect(client.approveTransfer(transactionId, fingerprint)).resolves.toMatchObject({
@@ -304,11 +304,11 @@ test('binds Bitcoin approval and activity to the exact local transaction', async
     requiredConfirmations: 6
   })
   expect(messages[0]).toEqual({
-    type: 'APPROVE_BITCOIN_TRANSFER',
+    type: 'network/transfer', chain: 'bitcoin', action: 'approve',
     transactionId,
     payloadFingerprint: fingerprint
   })
-  expect(messages[1]).toEqual({ type: 'GET_BITCOIN_ACTIVITY', action: 'read' })
+  expect(messages[1]).toEqual({ type: 'activity/read/bitcoin', action: 'read' })
 })
 
 test('strictly binds Keystone handoff, PSBT retrieval and signed submission messages', async () => {
@@ -317,9 +317,9 @@ test('strictly binds Keystone handoff, PSBT retrieval and signed submission mess
   const messages = []
   const client = createBitcoinWalletClient(async message => {
     messages.push(message)
-    if (message.type === 'APPROVE_BITCOIN_TRANSFER') {
+    if (message.action === 'approve') {
       return {
-        result: {
+        ok: true, result: {
           status: 'external-signature-required',
           graph,
           transactionId,
@@ -328,9 +328,9 @@ test('strictly binds Keystone handoff, PSBT retrieval and signed submission mess
         }
       }
     }
-    if (message.type === 'GET_KEYSTONE_BITCOIN_SIGNING_REQUEST') {
+    if (message.action === 'keystone-sign') {
       return {
-        result: {
+        ok: true, result: {
           transactionId,
           scope: graph.root.scope,
           chainId,
@@ -341,7 +341,7 @@ test('strictly binds Keystone handoff, PSBT retrieval and signed submission mess
         }
       }
     }
-    return { result: { status: 'broadcast', graph: broadcastGraph() } }
+    return { ok: true, result: { status: 'broadcast', graph: broadcastGraph() } }
   })
 
   await expect(client.approveTransfer(transactionId, fingerprint)).resolves.toMatchObject({
@@ -359,10 +359,10 @@ test('strictly binds Keystone handoff, PSBT retrieval and signed submission mess
     client.submitExternalSignature(transactionId, fingerprint, signedPsbtBase64)
   ).resolves.toMatchObject({ status: 'broadcast' })
   expect(messages).toEqual([
-    { type: 'APPROVE_BITCOIN_TRANSFER', transactionId, payloadFingerprint: fingerprint },
-    { type: 'GET_KEYSTONE_BITCOIN_SIGNING_REQUEST', transactionId },
+    { type: 'network/transfer', chain: 'bitcoin', action: 'approve', transactionId, payloadFingerprint: fingerprint },
+    { type: 'network/transfer', chain: 'bitcoin', action: 'keystone-sign', transactionId },
     {
-      type: 'SUBMIT_KEYSTONE_BITCOIN_SIGNATURE',
+      type: 'network/transfer', chain: 'bitcoin', action: 'keystone-submit',
       transactionId,
       payloadFingerprint: fingerprint,
       signedPsbtBase64
@@ -379,7 +379,7 @@ test('loads a Ledger Bitcoin signing review from the approved external request',
       sendMessage: async message => {
         messages.push(message)
         return {
-          result: {
+          ok: true, result: {
             transactionId,
             scope: value.graph.root.scope,
             chainId,
@@ -403,7 +403,7 @@ test('loads a Ledger Bitcoin signing review from the approved external request',
   }
   try {
     const view = await loadLedgerSigningView({ family: 'bitcoin', transactionId })
-    expect(messages).toEqual([{ type: 'GET_KEYSTONE_BITCOIN_SIGNING_REQUEST', transactionId }])
+    expect(messages).toEqual([{ type: 'network/transfer', chain: 'bitcoin', action: 'keystone-sign', transactionId }])
     expect(view.scope).toEqual({ ...value.graph.root.scope, chainId })
     expect(view.summary).toEqual(value.summary)
     expect(view.request).toMatchObject({ kind: 'psbt', psbtBase64: value.prepared.psbtBase64 })
@@ -417,7 +417,7 @@ test('rejects Bitcoin response substitution, forged errors, and invalid public i
   const changed = review()
   changed.graph = structuredClone(changed.graph)
   changed.graph.root.intent.primaryAmount.amountRaw = '49999'
-  const substituted = createBitcoinWalletClient(async () => ({ result: changed }))
+  const substituted = createBitcoinWalletClient(async () => ({ ok: true, result: changed }))
   await expect(
     substituted.prepareTransfer({
       recipient: value.recipient.address,
@@ -426,7 +426,7 @@ test('rejects Bitcoin response substitution, forged errors, and invalid public i
   ).rejects.toMatchObject({ code: 'invalid-response' })
 
   const forgedError = createBitcoinWalletClient(async () => ({
-    error: { code: 'network-unavailable', message: 'private endpoint failed' }
+    ok: false, error: JSON.stringify({ code: 'network-unavailable', message: 'private endpoint failed' })
   }))
   await expect(
     forgedError.prepareTransfer({ recipient: value.recipient.address, amount: { mode: 'max' } })

@@ -5,11 +5,11 @@ import { readFileSync } from 'node:fs'
 const describe = it.describe
 
 const zcashExecutionSource = readFileSync(
-  new URL('../../../src/background/transactions/zcash-transaction-execution.ts', import.meta.url),
+  new URL('../../../src/background/network/zcash/zcash-transaction-execution.ts', import.meta.url),
   'utf-8'
 )
 const monitorSource = readFileSync(
-  new URL('../../../src/background/transactions/transaction-monitor.ts', import.meta.url),
+  new URL('../../../src/services/clients/near-intents/intents-progress-monitor.ts', import.meta.url),
   'utf-8'
 )
 const resultPageSource = readFileSync(
@@ -24,11 +24,11 @@ const transactionDetailSource = readFileSync(
   'utf-8'
 )
 const zcashMonitorSource = readFileSync(
-  new URL('../../../src/background/transactions/zcash-tx-monitor.ts', import.meta.url),
+  new URL('../../../src/background/network/zcash/zcash-tx-monitor.ts', import.meta.url),
   'utf-8'
 )
 const txSyncSource = readFileSync(
-  new URL('../../../src/background/wallet/tx-sync.ts', import.meta.url),
+  new URL('../../../src/background/network/zcash/tx-sync.ts', import.meta.url),
   'utf-8'
 )
 const resultStoreSource = readFileSync(
@@ -53,7 +53,7 @@ const swapSigningSource = [
   .map(path => readFileSync(new URL(path, import.meta.url), 'utf-8'))
   .join('\n')
 const dappHandlerSource = readFileSync(
-  new URL('../../../src/background/dapp/dapp-handler.ts', import.meta.url),
+  new URL('../../../src/background/dapp/shared/dapp-handler.ts', import.meta.url),
   'utf-8'
 )
 

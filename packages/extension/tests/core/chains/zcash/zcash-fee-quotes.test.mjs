@@ -1,11 +1,11 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { MAX_MARGINAL_FEE_ZATS } from '../../../../src/config/fee.ts'
-import { FeeQuoteRegistry } from '../../../../src/core/zcash/fee-quotes.ts'
+import { MAX_MARGINAL_FEE_ZATS } from '../../../../src/config/fee'
+import { FeeQuoteRegistry } from '../../../../src/core/zcash/fee-quotes'
 import {
   ZCASH_FEE_QUOTE_EXPIRED,
   ZcashFeeQuoteExpiredError
-} from '../../../../src/core/zcash/transfer-result.ts'
+} from '../../../../src/core/zcash/transfer-result'
 
 const context = {
   walletId: 'wallet',

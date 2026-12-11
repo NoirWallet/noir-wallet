@@ -1,12 +1,12 @@
 import { test } from 'node:test'
 import { expect } from '@playwright/test'
 
-import { NEAR_NETWORKS } from '../../../../src/config/networks.ts'
-import { classifyNymRequest } from '../../../../src/core/nym/route-policy.ts'
+import { NEAR_NETWORKS } from '../../../../src/config/networks'
+import { classifyNymRequest } from '../../../../src/core/nym/route-policy'
 import {
   createNearRpcClient,
   NearRpcError
-} from '../../../../src/infrastructure/chains/near/near-rpc-client.ts'
+} from '../../../../src/infrastructure/chains/near/near-rpc-client'
 
 const blockHash = '11111111111111111111111111111111'
 const publicKey = `ed25519:${'1'.repeat(32)}`

@@ -6,8 +6,8 @@ import {
   deleteNearAccessKeysForAccount,
   NEAR_FULL_ACCESS_KEYS_STORAGE_KEY,
   resolveNearSigner
-} from '../../../../src/core/chains/near/access-keys/index.ts'
-import { parseNearAnyPublicKey } from '../../../../src/core/chains/near/keys/public-key.ts'
+} from '../../../../src/core/chains/near/access-keys/index'
+import { parseNearAnyPublicKey } from '../../../../src/core/chains/near/keys/public-key'
 
 const chainId = 'near:mainnet'
 const ed25519PublicKey = `ed25519:${'1'.repeat(32)}`

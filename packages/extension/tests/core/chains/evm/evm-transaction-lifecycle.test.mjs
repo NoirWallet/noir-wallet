@@ -1,16 +1,16 @@
 import { test } from 'node:test'
 import { expect } from '@playwright/test'
 
-import { parseAccountId } from '../../../../src/core/accounts/domain/index.ts'
-import { parseChainId } from '../../../../src/core/chains/registry/index.ts'
-import { parseKeyDomainId } from '../../../../src/core/keyring/domain/index.ts'
+import { parseAccountId } from '../../../../src/core/accounts/domain/index'
+import { parseChainId } from '../../../../src/core/chains/registry/index'
+import { parseKeyDomainId } from '../../../../src/core/keyring/domain/index'
 import {
   applyTransactionSegmentEvent,
   parseTransactionEventId,
   parseTransactionId,
   parseTransactionSegmentId
-} from '../../../../src/core/transactions/domain/index.ts'
-import { createEvmTransactionSegmentEvent } from '../../../../src/infrastructure/chains/evm/index.ts'
+} from '../../../../src/core/transactions/domain/index'
+import { createEvmTransactionSegmentEvent } from '../../../../src/infrastructure/chains/evm/index'
 
 const transactionHash = `0x${'a'.repeat(64)}`
 const blockHash = `0x${'b'.repeat(64)}`

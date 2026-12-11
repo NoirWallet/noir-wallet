@@ -4,7 +4,7 @@ import { expect } from '@playwright/test'
 import {
   filterEnabledDAppContext,
   listDAppChainAccounts
-} from '../../../src/background/dapp/dapp-chain-account-catalog.ts'
+} from '../../../src/background/dapp/shared/dapp-chain-account-catalog'
 
 test('lists every supported stored account with a stable wallet and account label', async () => {
   const pointer = {

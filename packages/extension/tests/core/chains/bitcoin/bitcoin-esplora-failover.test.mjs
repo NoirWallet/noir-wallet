@@ -1,17 +1,17 @@
 import { test } from 'node:test'
 import { expect } from '@playwright/test'
 
-import { BITCOIN_NETWORKS } from '../../../../src/config/networks.ts'
-import { RPC_DEFAULT_ENDPOINTS } from '../../../../src/config/rpc-endpoints.ts'
-import { BitcoinRpcError } from '../../../../src/infrastructure/chains/bitcoin/bitcoin-esplora-client.ts'
-import { createBitcoinEsploraFailoverClient } from '../../../../src/infrastructure/chains/bitcoin/bitcoin-esplora-failover-client.ts'
+import { BITCOIN_NETWORKS } from '../../../../src/config/networks'
+import { RPC_DEFAULT_ENDPOINTS } from '../../../../src/config/rpc-endpoints'
+import { BitcoinRpcError } from '../../../../src/infrastructure/chains/bitcoin/bitcoin-esplora-client'
+import { createBitcoinEsploraFailoverClient } from '../../../../src/infrastructure/chains/bitcoin/bitcoin-esplora-failover-client'
 import {
   createConfiguredBitcoinEsploraClient,
   resolveConfiguredBitcoinEsploraEndpoints
-} from '../../../../src/infrastructure/chains/bitcoin/index.ts'
-import { NymPrivateFetchError } from '../../../../src/core/nym/private-fetch-relay.ts'
-import { noteNymRouting, setNymRoutingPolicy } from '../../../../src/core/nym/routing-state.ts'
-import { classifyNymRequest } from '../../../../src/core/nym/route-policy.ts'
+} from '../../../../src/infrastructure/chains/bitcoin/index'
+import { NymPrivateFetchError } from '../../../../src/core/nym/private-fetch-relay'
+import { noteNymRouting, setNymRoutingPolicy } from '../../../../src/core/nym/routing-state'
+import { classifyNymRequest } from '../../../../src/core/nym/route-policy'
 
 const MAINNET = 'bip122:000000000019d6689c085ae165831e93'
 const MAINNET_GENESIS = '000000000019d6689c085ae165831e934ff763ae46a2a6c172b3f1b60a8ce26f'

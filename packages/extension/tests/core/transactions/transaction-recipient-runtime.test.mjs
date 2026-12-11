@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { TransactionRecipientRecovery } from '../../../src/background/transactions/transaction-recipient-recovery.ts'
-import { applyLocalZcashActivityWrite } from '../../../src/core/wallet/local-zcash-activity.ts'
+import { TransactionRecipientRecovery } from '../../../src/background/network/zcash/transaction-recipient-recovery'
+import { applyLocalZcashActivityWrite } from '../../../src/core/wallet/local-zcash-activity'
 
 const hash = 'ab'.repeat(32)
 const send = { id: 'restored', type: 'send', txHash: hash, amount: '0.01', to: '' }

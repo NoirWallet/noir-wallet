@@ -1,23 +1,23 @@
 import { test } from 'node:test'
 import { expect } from '@playwright/test'
 
-import { NEAR_NETWORKS } from '../../../../src/config/networks.ts'
-import { SOLANA_NETWORKS } from '../../../../src/config/networks.ts'
+import { NEAR_NETWORKS } from '../../../../src/config/networks'
+import { SOLANA_NETWORKS } from '../../../../src/config/networks'
 import {
   createAddressGatedChainRegistry,
   createAssetRegistry,
   createInitialProductChainRegistry,
   filterAssetDefinitionsForChains,
   getBundledInitialProductAssetDefinitions
-} from '../../../../src/core/chains/registry/index.ts'
-import { NearRpcError } from '../../../../src/infrastructure/chains/near/near-rpc-types.ts'
-import { readNearPortfolioSource } from '../../../../src/infrastructure/chains/near/near-portfolio-source.ts'
-import { SolanaRpcError } from '../../../../src/infrastructure/chains/solana/solana-rpc-types.ts'
-import { readSolanaPortfolioSource } from '../../../../src/infrastructure/chains/solana/solana-portfolio-source.ts'
+} from '../../../../src/core/chains/registry/index'
+import { NearRpcError } from '../../../../src/infrastructure/chains/near/near-rpc-types'
+import { readNearPortfolioSource } from '../../../../src/infrastructure/chains/near/near-portfolio-source'
+import { SolanaRpcError } from '../../../../src/infrastructure/chains/solana/solana-rpc-types'
+import { readSolanaPortfolioSource } from '../../../../src/infrastructure/chains/solana/solana-portfolio-source'
 import {
   SingleChainPortfolioCoordinator,
   UnifiedPortfolioCoordinator
-} from '../../../../src/infrastructure/portfolio/index.ts'
+} from '../../../../src/infrastructure/portfolio/index'
 
 const generationId = 'storage-v2:generation:solana-near-portfolio'
 const keyDomainId = 'wallet:solana-near-portfolio'

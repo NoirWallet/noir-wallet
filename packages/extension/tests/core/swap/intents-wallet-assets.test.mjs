@@ -1,7 +1,7 @@
 import {
   createIntentsWalletAssetCatalog,
   resolveIntentsWalletAsset
-} from '../../../src/services/clients/near-intents/assets/index.ts'
+} from '../../../src/services/clients/near-intents/assets/index'
 import { test } from 'node:test'
 import { expect } from '@playwright/test'
 
@@ -9,7 +9,7 @@ import {
   createAssetRegistry,
   createInitialProductChainRegistry,
   getBundledInitialProductAssetDefinitions
-} from '../../../src/core/chains/registry/index.ts'
+} from '../../../src/core/chains/registry/index'
 
 function token(overrides) {
   return {

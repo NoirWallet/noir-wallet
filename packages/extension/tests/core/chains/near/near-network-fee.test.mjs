@@ -5,7 +5,7 @@ import {
   NEAR_ML_DSA_65_EXTRA_EXECUTION_GAS,
   NEAR_SIMPLE_FUNCTION_EXECUTION_GAS,
   nearExpectedNetworkFeeYocto
-} from '../../../../src/core/chains/near/index.ts'
+} from '../../../../src/core/chains/near/index'
 
 const gasPrice = 100_000_000n
 const minimumPurchase = 1_000_000_000n

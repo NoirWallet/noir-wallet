@@ -1,8 +1,8 @@
 import { test as it } from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
-import { logger } from '../../../src/lib/logger.ts'
-import { resolveHistoryApiOrigin } from '../../../scripts/lib/extension-build-config.ts'
+import { logger } from '../../../src/lib/logger'
+import { resolveHistoryApiOrigin } from '../../../scripts/lib/extension-build-config'
 
 const describe = it.describe
 
@@ -13,7 +13,7 @@ const workflowSource = readFileSync(
 )
 const loggerSource = readFileSync(new URL('../../../src/lib/logger.ts', import.meta.url), 'utf-8')
 const zcashWalletRuntimeSource = readFileSync(
-  new URL('../../../src/background/wallet/zcash-wallet-runtime.ts', import.meta.url),
+  new URL('../../../src/background/network/zcash/zcash-wallet-runtime.ts', import.meta.url),
   'utf-8'
 )
 const buildSurfaceVerifierSource = readFileSync(

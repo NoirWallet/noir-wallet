@@ -1,6 +1,6 @@
 import { useSearchParams } from 'react-router-dom'
 import { DepositWithdraw } from './deposit-withdraw'
-import type { ShieldFundsFormProps } from '@/services/shield/popup/funds-route'
+import type { ShieldFundsFormProps } from '@/popup/pages/shield/model/funds-route'
 
 export function ShieldFundsForm(props: ShieldFundsFormProps) {
   return <DepositWithdraw fixedShield={props} />

@@ -17,6 +17,11 @@ export type MessageHandler<Message = Parameters<RuntimeMessageListener>[0]> = (
 
 export type MessageHandlers = Readonly<Record<string, MessageHandler>>
 
+export interface BackgroundMessageGroups {
+  readonly parsed: readonly MessageHandlers[]
+  readonly handlerValidated: readonly MessageHandlers[]
+}
+
 export function createMessageDispatcher({
   parsedExtensionMessages,
   handlerValidatedExtensionMessages,
@@ -55,7 +60,7 @@ export function createMessageDispatcher({
   return (message, sender, sendResponse) => {
     if (!isRuntimeRecord(message) || typeof message.type !== 'string') return false
     const type = message.type
-    if (isRestarting() && type !== 'GET_NETWORK_MODE') {
+    if (isRestarting() && !(type === 'network/settings' && message.action === 'mode')) {
       sendResponse({ error: 'Noir Wallet is restarting to apply the network change' })
       return true
     }
@@ -69,10 +74,11 @@ export function createMessageDispatcher({
     const { policy, handler } = handlers.get(type) ?? {}
     if (policy === 'dappProvider' && handler) return handler(message, sender, sendResponse)
     if (!isTrustedExtensionSender(sender, extensionId)) {
-      if (type !== 'WORKER_RPC') return false
+      if (type !== 'platform/worker/rpc') return false
       sendResponse({ error: 'Unauthorized Worker RPC sender' })
       return true
     }
+    if (!handler) return false
     if (
       policy === 'handlerValidatedExtension' &&
       handler &&
@@ -100,8 +106,6 @@ export function createMessageDispatcher({
       })
       return true
     }
-    return handler && policy !== 'handlerValidatedExtension'
-      ? handler(parsed, sender, sendResponse)
-      : false
+    return policy === 'handlerValidatedExtension' ? false : handler(parsed, sender, sendResponse)
   }
 }

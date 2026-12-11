@@ -4,7 +4,7 @@ import type { NearIntentsToken } from '@/services/clients/near-intents/types'
 import { cn } from '@/lib/utils'
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/popup/components/ui/dialog'
 import type { ShieldProvider } from '@/popup/services/asset-domains'
-import { SHIELD_PROVIDERS } from '@/services/shield/popup/provider-presentation'
+import { SHIELD_PROVIDERS } from '@/popup/pages/shield/model/provider-presentation'
 import { ShieldProviderSupport, ShieldProviderLogo } from './shield-providers'
 
 const providers = ['zcash-shield', 'near-confidential'] as const

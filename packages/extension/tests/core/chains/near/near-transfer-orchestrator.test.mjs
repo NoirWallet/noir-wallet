@@ -6,14 +6,14 @@ import {
   createInitialProductChainRegistry,
   getBundledInitialProductAssetDefinitions,
   parseChainId
-} from '../../../../src/core/chains/registry/index.ts'
+} from '../../../../src/core/chains/registry/index'
 import {
   ChromeSessionNearPendingTransferStore,
   computeNearTransactionFingerprint,
   NearTransferOrchestrator
-} from '../../../../src/infrastructure/chains/near/index.ts'
-import { InMemoryTransactionRepository } from '../../../../src/infrastructure/persistence/repositories/index.ts'
-import { reportBackgroundSendBroadcast } from '../../../../src/background/analytics/send-broadcast.ts'
+} from '../../../../src/infrastructure/chains/near/index'
+import { InMemoryTransactionRepository } from '../../../../src/infrastructure/persistence/repositories/index'
+import { reportBackgroundSendBroadcast } from '../../../../src/background/platform/analytics/send-broadcast'
 
 const chainId = parseChainId('near:testnet').id
 const signerId = '00'.repeat(32)

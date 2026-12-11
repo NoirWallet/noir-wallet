@@ -1,16 +1,16 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { parseTrustedExtensionRuntimeMessage } from '../../../src/lib/runtime-message-security.ts'
+import { parseTrustedExtensionRuntimeMessage } from '../../../src/lib/runtime-message-security'
 
 test('wallet locking uses the canonical command without analytics context', () => {
-  const message = { type: 'WALLET_LOCKED' }
+  const message = { type: 'wallet/lock' }
   assert.deepEqual(parseTrustedExtensionRuntimeMessage(message), message)
   for (const message of [
-    { type: 'WALLET_LOCKED', reason: 'manual' },
-    { type: 'WALLET_LOCKED', reason: 'auto' },
-    { type: 'WALLET_LOCKED', reason: 'other' },
-    { type: 'WALLET_LOCKED', reason: null },
-    { type: 'WALLET_LOCKED', reason: 'manual', walletId: 'another-wallet' }
+    { type: 'wallet/lock', reason: 'manual' },
+    { type: 'wallet/lock', reason: 'auto' },
+    { type: 'wallet/lock', reason: 'other' },
+    { type: 'wallet/lock', reason: null },
+    { type: 'wallet/lock', reason: 'manual', walletId: 'another-wallet' }
   ]) {
     assert.throws(() => parseTrustedExtensionRuntimeMessage(message))
   }
@@ -41,11 +41,11 @@ test('UI analytics import and forwarding use runtime messaging without storage o
       sendAnalyticsEvent,
       sendAnalyticsPageView,
       registerAnalyticsEngagementProvider
-    } = await import('../../../src/lib/analytics/index.ts')
+    } = await import('../../../src/lib/analytics/index')
     assert.equal(sendAnalyticsEvent(ANALYTICS_EVENTS.SEND_SUBMITTED, { chain: 'evm' }), undefined)
     sendAnalyticsPageView('/send?recipient=private-address')
-    assert.equal(messages[0].type, 'ANALYTICS_EVENT')
-    assert.equal(messages[1].type, 'ANALYTICS_PAGE_VIEW')
+    assert.equal(messages[0].type, 'platform/analytics')
+    assert.equal(messages[1].type, 'platform/analytics')
     const dispose = registerAnalyticsEngagementProvider(() => {
       throw new Error('engagement unavailable')
     })
@@ -115,8 +115,8 @@ test('trackEvent returns immediately while the collector queues and deduplicates
   }
 
   try {
-    const { ANALYTICS_EVENTS } = await import('../../../src/lib/analytics/constants.ts')
-    const { buildPayload } = await import('../../../src/lib/analytics/payload.ts')
+    const { ANALYTICS_EVENTS } = await import('../../../src/lib/analytics/constants')
+    const { buildPayload } = await import('../../../src/lib/analytics/payload')
     storage.analytics_collector_outbox_v1 = {
       version: 1,
       entries: [
@@ -132,8 +132,8 @@ test('trackEvent returns immediately while the collector queues and deduplicates
       ]
     }
     const { initializeAnalyticsReporting, trackEvent } =
-      await import('../../../src/background/analytics/reporter.ts')
-    const { clearAnalyticsQueue } = await import('../../../src/lib/analytics/client.ts')
+      await import('../../../src/background/platform/analytics/reporter')
+    const { clearAnalyticsQueue } = await import('../../../src/lib/analytics/client')
     assert.equal(preferenceListeners, 0)
     await Promise.all([initializeAnalyticsReporting(), initializeAnalyticsReporting()])
     assert.equal(preferenceListeners, 1)
@@ -175,7 +175,7 @@ test('trackEvent returns immediately while the collector queues and deduplicates
     assert.equal(storage.analytics_collector_outbox_v1.entries.length, 1)
     await clearAnalyticsQueue()
 
-    const { setGoogleAnalyticsEnabled } = await import('../../../src/lib/analytics/preferences.ts')
+    const { setGoogleAnalyticsEnabled } = await import('../../../src/lib/analytics/preferences')
     await setGoogleAnalyticsEnabled(true)
     hangOutboxWrites = true
     const blockedOptions = { ...options, idempotencyKey: 'blocked-collector-write' }

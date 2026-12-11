@@ -4,7 +4,7 @@ import { expect } from '@playwright/test'
 import {
   DAppExecutionModeClientError,
   createDAppExecutionModeClient
-} from '../../../src/popup/services/dapp-execution-mode-client.ts'
+} from '../../../src/popup/services/dapp-execution-mode-client'
 
 const privateState = Object.freeze({
   mode: 'private',
@@ -28,9 +28,9 @@ test.describe('dApp execution mode Popup client', () => {
       })
     ).resolves.toEqual(privateState)
     expect(messages).toEqual([
-      { type: 'GET_DAPP_EXECUTION_MODE' },
+      { type: 'dapp/connections', action: 'execution-mode' },
       {
-        type: 'SET_DAPP_EXECUTION_MODE',
+        type: 'dapp/connections', action: 'set-execution-mode',
         mode: 'private',
         confirmPrivateSetup: true,
         confirmAffectedOperations: true

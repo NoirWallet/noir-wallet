@@ -6,13 +6,13 @@ import {
   parseTransactionEventId,
   parseTransactionId,
   parseTransactionSegmentId
-} from '../../../../src/core/transactions/domain/index.ts'
+} from '../../../../src/core/transactions/domain/index'
 import {
   BitcoinRpcError,
   broadcastSignedBitcoinTransaction,
   createBitcoinTransactionSegmentEvent,
   observeBitcoinTransaction
-} from '../../../../src/infrastructure/chains/bitcoin/index.ts'
+} from '../../../../src/infrastructure/chains/bitcoin/index'
 
 const chainId = 'bip122:000000000019d6689c085ae165831e93'
 const transactionId = 'a'.repeat(64)

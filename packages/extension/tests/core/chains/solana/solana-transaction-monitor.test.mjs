@@ -5,16 +5,16 @@ import {
   createAssetRegistry,
   createInitialProductChainRegistry,
   getBundledInitialProductAssetDefinitions
-} from '../../../../src/core/chains/registry/index.ts'
+} from '../../../../src/core/chains/registry/index'
 import {
   parseTransactionId,
   parseTransactionSegmentId
-} from '../../../../src/core/transactions/domain/index.ts'
+} from '../../../../src/core/transactions/domain/index'
 import {
   createSolanaTransferGraph,
   SolanaTransactionMonitor
-} from '../../../../src/infrastructure/chains/solana/index.ts'
-import { InMemoryTransactionRepository } from '../../../../src/infrastructure/persistence/repositories/index.ts'
+} from '../../../../src/infrastructure/chains/solana/index'
+import { InMemoryTransactionRepository } from '../../../../src/infrastructure/persistence/repositories/index'
 
 const chainId = 'solana:EtWTRABZaYq6iMfeYKouRu166VU2xqa1'
 const scope = { keyDomainId: 'key-domain:solana', accountId: 'account:solana:0' }

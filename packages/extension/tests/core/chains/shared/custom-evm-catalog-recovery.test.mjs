@@ -3,27 +3,27 @@ import { test } from 'node:test'
 import {
   DEFAULT_CHAIN_ENDPOINT_SETTINGS,
   parseCustomEvmNetwork
-} from '../../../../src/core/chains/chain-endpoint-settings.ts'
+} from '../../../../src/core/chains/chain-endpoint-settings'
 import {
   removeCustomEvmNetworkSettings,
   saveCustomEvmNetworkSettings
-} from '../../../../src/core/chains/custom-evm-network-settings.ts'
-import { resolveEvmNetworkCatalog } from '../../../../src/core/chains/evm-runtime-config.ts'
-import { createInitialProductChainRegistry } from '../../../../src/core/chains/registry/index.ts'
+} from '../../../../src/core/chains/custom-evm-network-settings'
+import { resolveEvmNetworkCatalog } from '../../../../src/core/chains/evm-runtime-config'
+import { createInitialProductChainRegistry } from '../../../../src/core/chains/registry/index'
 import {
   createDetectedEvmAssetRecord,
   createUserEvmAssetCandidate,
   createUserEvmAssetRecord
-} from '../../../../src/core/chains/user-assets/index.ts'
+} from '../../../../src/core/chains/user-assets/index'
 import {
   ChromeDetectedEvmAssetCatalogRepository,
   getDetectedEvmAssetCatalogStorageKey
-} from '../../../../src/infrastructure/chains/evm/chrome-detected-evm-asset-catalog.ts'
+} from '../../../../src/infrastructure/chains/evm/chrome-detected-evm-asset-catalog'
 import {
   ChromeUserEvmAssetCatalogRepository,
   getUserEvmAssetCatalogStorageKey
-} from '../../../../src/infrastructure/chains/evm/chrome-user-evm-asset-catalog.ts'
-import { createBackgroundUserEvmAssetRuntime } from '../../../../src/background/wallet/user-evm-assets.ts'
+} from '../../../../src/infrastructure/chains/evm/chrome-user-evm-asset-catalog'
+import { createBackgroundUserEvmAssetRuntime } from '../../../../src/background/account/user-evm-assets'
 
 const customNetwork = parseCustomEvmNetwork({
   chainId: 'eip155:31337',

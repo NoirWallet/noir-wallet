@@ -258,7 +258,7 @@ async function execute<T = unknown>(
       }
     }
     return chrome.runtime.sendMessage({
-      type: 'WORKER_RPC',
+      type: 'platform/worker/rpc',
       method: 'multichain.conformance-execute',
       payload: { command }
     })
@@ -276,12 +276,12 @@ async function executeAndAbort(popup: Page, operation: string, payload: Record<s
   const command = createRawCommand(operation, payload)
   const response = await popup.evaluate(async input => {
     const pending = chrome.runtime.sendMessage({
-      type: 'WORKER_RPC',
+      type: 'platform/worker/rpc',
       method: 'multichain.conformance-execute',
       payload: { command: input }
     })
     const abort = await chrome.runtime.sendMessage({
-      type: 'WORKER_RPC',
+      type: 'platform/worker/rpc',
       method: 'multichain.abort',
       payload: { commandId: input.commandId }
     })
@@ -301,7 +301,7 @@ async function executeZcashRpc<T>(
   return popup.evaluate(
     input =>
       chrome.runtime.sendMessage({
-        type: 'WORKER_RPC',
+        type: 'platform/worker/rpc',
         method: input.method,
         payload: input.payload
       }),
@@ -345,7 +345,7 @@ test.describe('pinned Multichain WASM in the real MV3 extension', () => {
       const zcashValidation = await popup.evaluate(
         phrase =>
           chrome.runtime.sendMessage({
-            type: 'WORKER_RPC',
+            type: 'platform/worker/rpc',
             method: 'mnemonic.validate',
             payload: { phrase }
           }),
@@ -356,7 +356,7 @@ test.describe('pinned Multichain WASM in the real MV3 extension', () => {
       const zcashAddresses = await popup.evaluate(
         phrase =>
           chrome.runtime.sendMessage({
-            type: 'WORKER_RPC',
+            type: 'platform/worker/rpc',
             method: 'mnemonic.toAddresses',
             payload: { phrase, accountIndex: 0, network: 'mainnet' }
           }),
@@ -792,7 +792,7 @@ test.describe('pinned Multichain WASM in the real MV3 extension', () => {
     await expect(
       popup.evaluate(() =>
         chrome.runtime.sendMessage({
-          type: 'WORKER_RPC',
+          type: 'platform/worker/rpc',
           method: 'multichain.conformance-restart',
           payload: {}
         })
@@ -845,7 +845,7 @@ test.describe('pinned Multichain WASM in the real MV3 extension', () => {
     ).toEqual({ result: true })
 
     await expect(
-      popup.evaluate(() => chrome.runtime.sendMessage({ type: 'WALLET_LOCKED' }))
+      popup.evaluate(() => chrome.runtime.sendMessage({ type: 'wallet/lock' }))
     ).resolves.toEqual({ success: true })
     expect(
       await execute(popup, 'signing.confirm', {
@@ -869,7 +869,7 @@ test.describe('pinned Multichain WASM in the real MV3 extension', () => {
       popup.evaluate(
         input =>
           chrome.runtime.sendMessage({
-            type: 'WORKER_RPC',
+            type: 'platform/worker/rpc',
             method: 'multichain.conformance-execute',
             payload: { command: input }
           }),
@@ -2090,7 +2090,7 @@ test.describe('pinned Multichain WASM in the real MV3 extension', () => {
 
     const restart = await popup.evaluate(() =>
       chrome.runtime.sendMessage({
-        type: 'WORKER_RPC',
+        type: 'platform/worker/rpc',
         method: 'multichain.conformance-restart',
         payload: {}
       })
@@ -2108,7 +2108,7 @@ test.describe('pinned Multichain WASM in the real MV3 extension', () => {
     expectSuccess(await execute(popup, 'credential.unlock', { vault, password: PASSWORD }))
 
     await expect(
-      popup.evaluate(() => chrome.runtime.sendMessage({ type: 'WALLET_LOCKED' }))
+      popup.evaluate(() => chrome.runtime.sendMessage({ type: 'wallet/lock' }))
     ).resolves.toEqual({ success: true })
     const deriveAfterGlobalLock = await execute(popup, 'account.derive-public', {
       family: 'evm',

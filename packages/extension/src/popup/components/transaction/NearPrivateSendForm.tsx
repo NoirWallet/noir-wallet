@@ -25,7 +25,7 @@ import {
 import { carryQuotePreview } from '@/popup/hooks/useQuoteReview'
 import { useNavigate } from '@/popup/provider/Router'
 import { accountNetworksClient } from '@/popup/services/account-networks-client'
-import { readNearSendSpendableRaw } from '@/services/swap/popup/near-quote-asset-execution'
+import { readNearSendSpendableRaw } from '@/popup/pages/swap/model/near-quote-asset-execution'
 import {
   nearWalletClient,
   type NearTransferReview,
@@ -45,10 +45,10 @@ import {
 } from '@/popup/services/near-send-validation'
 import { buildPublicPrivateEvmSendPath } from '@/popup/services/evm-send-validation'
 import { formatPortfolioNetworkName } from '@/popup/services/portfolio-format'
-import { rheaQuoteTerms } from '@/services/swap/popup/quote-review'
-import { getRheaSwapErrorMessage } from '@/services/swap/providers/rhea/popup/errors'
+import { rheaQuoteTerms } from '@/popup/pages/swap/model/quote-review'
+import { getRheaSwapErrorMessage } from '@/popup/pages/swap/client/rhea/errors'
 import { getSwapQuoteNotice } from '@/services/swap/providers/rhea/quote-errors'
-import { isRheaSwapQuoteFresh } from '@/services/swap/popup/page-model'
+import { isRheaSwapQuoteFresh } from '@/popup/pages/swap/model/page-model'
 import { formatSendReviewAmounts, parseSendAmount } from '@/popup/services/send-transfer-model'
 import { openModal } from '@/popup/provider/ModalManager'
 import { useWalletStore } from '@/store/wallet-store'

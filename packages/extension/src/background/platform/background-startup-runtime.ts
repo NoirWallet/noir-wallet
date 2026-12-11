@@ -1,114 +1,55 @@
-import { isAccountNetworkEnabled } from '@/core/wallet/account-network-selection'
-import { backgroundZcashWalletRuntime } from '@/background/wallet/zcash-wallet-runtime'
-import { DEFAULT_NETWORK, getNetworkConfig, getZcashRpcPoolKey } from '@/lib/runtime-network'
-import { createCrossChainMonitorRuntime } from '@/background/transactions/cross-chain-monitor-runtime'
-import { logger } from '@/lib/logger'
-import { useWalletStore, prepareWalletStoreForUse } from '@/store/wallet-store'
-import { syncScheduler } from '@/background/wallet/sync-scheduler'
-import { type AccountScope } from '@/core/wallet/account-scope'
-import {
-  findChainEndpointOverride,
-  getActiveChainEndpointSettings
-} from '@/core/chains/chain-endpoint-settings'
-import { credentialLifecycle } from '@/background/wallet/credentials/credential-lifecycle'
-import { credentialSession } from '@/background/wallet/credentials/credential-session'
-import { prewarmBackgroundRheaSwapCatalog } from '@/services/swap/background/rhea'
-import { getZcashChainId, parseChainId } from '@/core/chains/registry'
-import { accountContextTransition } from '@/background/wallet/account-context-transition'
-import { configureLedgerSigningCoordinator } from '@/background/hardware/ledger-signing-coordinator'
-import { backgroundSwapTokenCatalog } from '@/services/swap/background/token-catalog'
+import { publishRuntimeHandlers } from '@/background/runtime/all-routes'
+import { appendDiagnosticLog, logger } from '@/lib/logger'
+import { prepareWalletStoreForUse } from '@/store/wallet-store'
+import { credentialLifecycle } from '@/background/credentials/credential-lifecycle'
+import { credentialSession } from '@/background/wallet/session/credential-session'
+import { accountContextTransition } from '@/background/account/account-context-transition'
+import { initializeExtensionUpdates } from '@/background/platform/extension-update'
 import {
   enqueueExtensionDisplayModeUpdate,
   initializeExtensionDisplayMode
 } from '@/background/platform/extension-display-mode'
+import { createDisplayModeHandlers } from '@/background/platform/display-mode-messages'
+import { diagnosticLogHandlers } from '@/background/platform/diagnostic-log-messages'
+import { analyticsHandlers } from '@/background/platform/analytics/messages'
+import { createWorkerHandlers } from '@/background/platform/worker-messages'
+import { createExtensionUpdate } from '@/background/platform/handlers/update'
+import { EvmMultichainSigningClient } from '@/infrastructure/keyring/multichain/evm-signing-client'
+import { getZcashAccountScopes } from '@/background/network/zcash/zcash-account-scopes'
 import {
-  refreshRpcEndpointRegistry,
-  syncActiveRpcEndpointPreferencesFromStorage
-} from '@/infrastructure/chains/rpc-endpoints'
+  ANALYTICS_OUTBOX_ALARM,
+  handleAnalyticsAlarm,
+  initializeAnalyticsReporting
+} from '@/background/platform/analytics/reporter'
+import type { BackgroundMessageGroups } from '@/background/message-dispatch'
+import type { BackgroundRuntimeDependencies } from '@/background/background-context'
 
-interface Dependencies {
-  readonly backgroundAutoLock: import('@/background/wallet/auto-lock').AutoLockCoordinator
-  readonly backgroundNetworkServicesReady: Promise<void>
-  readonly crossChainMonitors: {
-    init: () => Promise<void>
-    restoreStuckWithdrawMonitors: (
-      accountScopes: import('@/core/wallet/account-scope').AccountScope[],
-      ready: Promise<void>
-    ) => Promise<void>
-    handleAlarm: (name: string) => boolean
-    recheckPending: (requestedKey: unknown) => Promise<{ success: boolean; rheaPending: boolean }>
-  }
-  readonly getStartupSwapChainIds: () => readonly number[]
-  readonly LEGACY_EXTENSION_PERMISSIONS: readonly [
-    'clipboardRead',
-    'windows',
-    'tabs',
-    'history',
-    'webNavigation'
-  ]
-  readonly multichainRuntime: import('@/background/network/multichain-runtime').BackgroundMultichainRuntime
-  readonly multichainStartupReady: Promise<void>
-  networkRestartRequired: boolean
-  readonly refreshIntentsProtocolAssets: (force?: boolean) => Promise<void>
-  readonly rheaSwapEvmSignatureCoordinator:
-    | import('@/services/swap/providers/rhea/background/evm-signature').RheaSwapEvmSignatureCoordinator
-    | null
-  readonly rheaSwapService:
-    | import('@/services/swap/providers/rhea/background/service').RheaSwapService
-    | null
-  readonly rheaSwapTransactionMonitor:
-    | import('@/services/swap/providers/rhea/background/transaction-monitor').RheaSwapTransactionMonitor
-    | null
-  readonly runtimeNetworkReady: Promise<import('@/types/wallet').Network>
-  readonly trustedStorageAccessReady: Promise<boolean>
-  readonly walletCleanupCoordinator: import('@/background/wallet/wallet-cleanup').WalletCleanupCoordinator
-  readonly walletSessionLifecycle: import('@/background/wallet/session-lifecycle').WalletSessionLifecycle
-}
+const LEGACY_EXTENSION_PERMISSIONS = [
+  'clipboardRead',
+  'windows',
+  'tabs',
+  'history',
+  'webNavigation'
+] as const
 
-export function createBackgroundStartupRuntime(deps: Dependencies) {
-  let backgroundInitializationPromise: Promise<void> | null
-  let appliedZcashRpcPoolKey: string | undefined
-
-  function configureLedgerSigning() {
-    configureLedgerSigningCoordinator(async scope => {
-      if (deps.networkRestartRequired || !(await credentialSession.hasUnlockSession()))
-        throw new Error('Wallet is locked or restarting')
-      const namespace = parseChainId(scope.chainId).namespace
-      const family =
-        namespace === 'eip155'
-          ? 'evm'
-          : namespace === 'solana'
-            ? 'solana'
-            : namespace === 'near'
-              ? 'near'
-              : namespace === 'bip122'
-                ? 'bitcoin'
-                : null
-      if (!family) throw new Error('Unsupported Ledger chain')
-      await credentialLifecycle.assertActiveAccountSupportsChain(
-        scope.keyDomainId,
-        scope.accountId,
-        family
-      )
-    })
-  }
+export function createBackgroundStartupRuntime(deps: BackgroundRuntimeDependencies) {
+  const { context, peers } = deps
 
   function restrictStorageAccess() {
-    const trustedStorageAccessReady = Promise.all([
+    void Promise.all([
       chrome.storage.local.setAccessLevel({ accessLevel: 'TRUSTED_CONTEXTS' }),
       chrome.storage.session.setAccessLevel({ accessLevel: 'TRUSTED_CONTEXTS' })
     ])
-      .then(() => true)
+      .then(() => context.resolveTrustedStorageAccessReady(true))
       .catch(error => {
         console.error('[Security] Failed to restrict extension storage access:', error)
-        return false
+        context.resolveTrustedStorageAccessReady(false)
       })
-    return trustedStorageAccessReady
   }
 
   async function removeLegacyExtensionPermissions(): Promise<void> {
     const granted = await chrome.permissions.getAll()
-    const obsolete = deps.LEGACY_EXTENSION_PERMISSIONS.filter(permission =>
+    const obsolete = LEGACY_EXTENSION_PERMISSIONS.filter(permission =>
       granted.permissions?.includes(permission)
     )
     if (obsolete.length === 0) return
@@ -137,150 +78,29 @@ export function createBackgroundStartupRuntime(deps: Dependencies) {
   }
 
   function startMultichain() {
-    const multichainStartupReady = deps.runtimeNetworkReady.then(async () => {
-      void backgroundSwapTokenCatalog.prepareCacheStorage().catch(() => {})
-      await prepareWalletStoreForUse()
-      await accountContextTransition
-        .runActiveOperation(() => credentialLifecycle.reconcileNativeWalletDeletions())
-        .catch(error => {
-          logger.error(
-            '[Wallet] Reimported wallet metadata recovery failed',
-            undefined,
-            undefined,
-            error
-          )
-        })
-      await deps.multichainRuntime.scheduleReload()
-      if (DEFAULT_NETWORK === 'mainnet' && deps.rheaSwapService) {
-        void prewarmBackgroundRheaSwapCatalog(deps.getStartupSwapChainIds()).catch(error => {
-          console.warn(
-            '[RHEA Swap] Token catalog prewarm failed:',
-            error instanceof Error ? error.name : 'UnknownError'
-          )
-        })
-      }
-      if (DEFAULT_NETWORK === 'mainnet') {
-        void backgroundSwapTokenCatalog.refresh().catch(error => {
-          console.warn(
-            '[Intents assets] Startup token catalog prewarm failed:',
-            error instanceof Error ? error.name : 'UnknownError'
-          )
-        })
-      }
-    })
-    return multichainStartupReady
-  }
-
-  function createCrossChainMonitors() {
-    const crossChainMonitors = createCrossChainMonitorRuntime({
-      rhea: deps.rheaSwapTransactionMonitor,
-      nearIntents: () => deps.multichainRuntime.nearIntentsTransactionMonitor,
-      initSolana: () => deps.multichainRuntime.solanaTransactionMonitor?.init(),
-      initNear: () => deps.multichainRuntime.nearTransactionMonitor?.init(),
-      refreshProtocolAssets: deps.refreshIntentsProtocolAssets,
-      signedRecoveries: [
-        {
-          name: 'EVM',
-          recover: () => deps.rheaSwapEvmSignatureCoordinator?.recoverSigned() ?? Promise.resolve(0)
-        },
-        {
-          name: 'Solana',
-          recover: () =>
-            deps.multichainRuntime.rheaSwapSolanaCoordinator?.recoverSigned() ?? Promise.resolve(0)
-        },
-        {
-          name: 'NEAR',
-          recover: () =>
-            deps.multichainRuntime.rheaSwapNearCoordinator?.recoverSigned() ?? Promise.resolve(0)
-        }
-      ]
-    })
-    return crossChainMonitors
-  }
-
-  function startNetworkServices() {
-    const backgroundNetworkServicesReady = deps.multichainStartupReady
-      .then(() => deps.crossChainMonitors.init())
-      .catch(error => {
-        console.warn('[Background] Network runtime initialization failed:', error)
-        throw error
+    void context.runtimeNetworkReady
+      .then(async () => {
+        peers().swap.prepareStartupCaches()
+        await prepareWalletStoreForUse()
+        await accountContextTransition
+          .runActiveOperation(() => credentialLifecycle.reconcileNativeWalletDeletions())
+          .catch(error => {
+            logger.error(
+              '[Wallet] Reimported wallet metadata recovery failed',
+              undefined,
+              undefined,
+              error
+            )
+          })
+        await context.multichainRuntime.scheduleReload()
+        peers().swap.prewarmStartupCatalogs()
       })
-    return backgroundNetworkServicesReady
-  }
-
-  function initializeWasmStartupState() {
-    backgroundInitializationPromise = null
-  }
-
-  function applyRefreshedZcashRpcPool(fromStorage = false): Promise<void> {
-    return accountContextTransition.runActiveOperation(async () => {
-      if (deps.networkRestartRequired || appliedZcashRpcPoolKey === undefined) return
-      if (fromStorage) await syncActiveRpcEndpointPreferencesFromStorage()
-      const override = findChainEndpointOverride(
-        getActiveChainEndpointSettings(),
-        getZcashChainId(DEFAULT_NETWORK)
-      )
-      if (override?.rpc) return
-      const poolKey = getZcashRpcPoolKey(getNetworkConfig(DEFAULT_NETWORK))
-      if (poolKey === appliedZcashRpcPoolKey) return
-      await backgroundZcashWalletRuntime.reloadZcashRpcConnections()
-      appliedZcashRpcPoolKey = poolKey
-      syncScheduler.onRequestSync()
-    })
-  }
-
-  function silentInitializeWasm(): Promise<void> {
-    if (!backgroundInitializationPromise) {
-      backgroundInitializationPromise = performSilentWasmInitialization()
-    }
-    return backgroundInitializationPromise
-  }
-
-  async function performSilentWasmInitialization(): Promise<void> {
-    try {
-      await deps.runtimeNetworkReady
-      await prepareWalletStoreForUse()
-
-      deps.crossChainMonitors
-        .restoreStuckWithdrawMonitors(getZcashAccountScopes(), deps.backgroundNetworkServicesReady)
-        .catch(err => {
-          console.warn('[Background] Failed to restore stuck withdraw monitors:', err)
-        })
-
-      await backgroundZcashWalletRuntime.initialize()
-      await deps.walletCleanupCoordinator.resumePendingCleanup()
-
-      appliedZcashRpcPoolKey = getZcashRpcPoolKey(getNetworkConfig(DEFAULT_NETWORK))
-      void refreshRpcEndpointRegistry()
-        .then(() => applyRefreshedZcashRpcPool())
-        .catch(error => {
-          console.warn('[Background] RPC registry refresh failed:', error)
-        })
-
-      syncScheduler.resumeInterrupted().catch(err => {
-        console.warn('[Background] Failed to resume interrupted sync:', err)
-      })
-    } catch (error) {
-      console.warn('[Background] Silent WASM initialization failed:', error)
-      throw error
-    }
-  }
-
-  function getZcashAccountScopes(): AccountScope[] {
-    const { wallets, currentNetwork } = useWalletStore.getState()
-    return wallets.flatMap(wallet =>
-      wallet.accounts
-        .filter(account => isAccountNetworkEnabled(account, currentNetwork, 'zcash'))
-        .map(account => ({
-          accountKey: `${currentNetwork}_${wallet.id}_${account.id}`,
-          walletId: wallet.id,
-          accountId: account.id
-        }))
-    )
+      .then(() => context.resolveMultichainStartupReady())
+      .catch(error => context.rejectMultichainStartupReady(error))
   }
 
   function reconcileCredentialSession() {
-    Promise.all([deps.trustedStorageAccessReady, deps.runtimeNetworkReady])
+    Promise.all([context.trustedStorageAccessReady, context.runtimeNetworkReady])
       .then(([storageRestricted]) => {
         if (!storageRestricted) return
         return chrome.storage.session
@@ -290,9 +110,11 @@ export function createBackgroundStartupRuntime(deps: Dependencies) {
               legacy.session_password !== undefined ||
               legacy.session_key_material !== undefined
             ) {
-              return deps.walletSessionLifecycle.lock()
+              return context.walletSessionLifecycle.lock()
             }
-            return deps.backgroundAutoLock.reconcile().then(() => undefined)
+            return peers()
+              .wallet.autoLock.reconcile()
+              .then(() => undefined)
           })
       })
       .catch(error => {
@@ -300,18 +122,64 @@ export function createBackgroundStartupRuntime(deps: Dependencies) {
       })
   }
 
+  function initialize() {
+    if (__EXTENSION_UPDATES_ENABLED__) {
+      initializeExtensionUpdates()
+    }
+    logger.configureDiagnostics(appendDiagnosticLog)
+    logger.info(
+      `Background service worker started version=${__APP_VERSION__} build=${__BUILD_TIME__}`
+    )
+    restrictStorageAccess()
+    removeObsoletePermissions()
+    restoreDisplayMode()
+    startMultichain()
+    void context.trustedStorageAccessReady
+      .then(() => initializeAnalyticsReporting())
+      .catch(() => {})
+  }
+
+  function handleEarlyAlarm(name: string): boolean {
+    if (name !== ANALYTICS_OUTBOX_ALARM) return false
+    void handleAnalyticsAlarm(name).catch(() => {})
+    return true
+  }
+
+  function createMessageHandlers(): BackgroundMessageGroups {
+    const multichainWorkerRpcMethods = new Set(['multichain.execute', 'multichain.abort'])
+    if (__MULTICHAIN_CONFORMANCE_RPC_ENABLED__) {
+      multichainWorkerRpcMethods.add('multichain.conformance-execute')
+      multichainWorkerRpcMethods.add('multichain.conformance-restart')
+    }
+    const evmSigningConformanceClient = __MULTICHAIN_CONFORMANCE_RPC_ENABLED__
+      ? new EvmMultichainSigningClient({ credentials: credentialSession })
+      : null
+    return {
+      parsed: [
+        publishRuntimeHandlers(createDisplayModeHandlers()),
+        publishRuntimeHandlers(diagnosticLogHandlers),
+        publishRuntimeHandlers(analyticsHandlers),
+        publishRuntimeHandlers(createExtensionUpdate())
+      ],
+      handlerValidated: [
+        publishRuntimeHandlers(
+          createWorkerHandlers({
+            MULTICHAIN_WORKER_RPC_METHODS: multichainWorkerRpcMethods,
+            evmSigningConformanceClient,
+            getZcashAccountScopes,
+            multichainRuntime: context.multichainRuntime,
+            multichainStartupReady: context.multichainStartupReady,
+            rheaSwapTransactionMonitor: peers().swap.rheaSwapTransactionMonitor
+          })
+        )
+      ]
+    }
+  }
+
   return {
-    getZcashAccountScopes,
-    silentInitializeWasm,
-    applyRefreshedZcashRpcPool,
-    configureLedgerSigning,
-    restrictStorageAccess,
-    removeObsoletePermissions,
-    restoreDisplayMode,
-    startMultichain,
-    createCrossChainMonitors,
-    startNetworkServices,
-    initializeWasmStartupState,
-    reconcileCredentialSession
+    initialize,
+    reconcileCredentialSession,
+    handleEarlyAlarm,
+    createMessageHandlers
   }
 }

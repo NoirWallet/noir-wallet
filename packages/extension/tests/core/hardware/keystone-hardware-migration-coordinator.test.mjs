@@ -1,11 +1,11 @@
 import { test } from 'node:test'
 import { expect } from '@playwright/test'
 
-import { unwrapHardwareCredentialEnvelope } from '../../../src/infrastructure/keyring/credential-envelope-authentication.ts'
-import { KeystoneHardwareMigrationCoordinator } from '../../../src/infrastructure/keyring/migration/keystone-hardware-migration-coordinator.ts'
-import { decodeV1EncryptedCredentialEnvelope } from '../../../src/infrastructure/keyring/migration/v1-credential-envelope.ts'
-import { discoverV1Metadata } from '../../../src/infrastructure/persistence/migrations/v1-metadata-discovery.ts'
-import { InMemoryCredentialRepository } from '../../../src/infrastructure/persistence/repositories/in-memory-credential-repository.ts'
+import { unwrapHardwareCredentialEnvelope } from '../../../src/infrastructure/keyring/credential-envelope-authentication'
+import { KeystoneHardwareMigrationCoordinator } from '../../../src/infrastructure/keyring/migration/keystone-hardware-migration-coordinator'
+import { decodeV1EncryptedCredentialEnvelope } from '../../../src/infrastructure/keyring/migration/v1-credential-envelope'
+import { discoverV1Metadata } from '../../../src/infrastructure/persistence/migrations/v1-metadata-discovery'
+import { InMemoryCredentialRepository } from '../../../src/infrastructure/persistence/repositories/in-memory-credential-repository'
 
 const PASSWORD = 'keystone-migration-password'
 const CREATED_AT = 1_700_000_000_000

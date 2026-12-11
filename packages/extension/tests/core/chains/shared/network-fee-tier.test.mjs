@@ -5,14 +5,14 @@ import {
   DEFAULT_NETWORK_FEE_TIER,
   getNetworkFeeTierLabel,
   parseNetworkFeeTier
-} from '../../../../src/core/transactions/domain/network-fee-tier.ts'
-import { bitcoinFeeTargetBlocks } from '../../../../src/infrastructure/chains/bitcoin/bitcoin-fee-tier.ts'
+} from '../../../../src/core/transactions/domain/network-fee-tier'
+import { bitcoinFeeTargetBlocks } from '../../../../src/infrastructure/chains/bitcoin/bitcoin-fee-tier'
 import {
   deriveEvmFeeTierQuote,
   formatEvmPriorityFeeGwei,
   parseEvmFeeSelection,
   parseEvmPriorityFeeGwei
-} from '../../../../src/infrastructure/chains/evm/evm-fee-tier.ts'
+} from '../../../../src/infrastructure/chains/evm/evm-fee-tier'
 
 test('maps the shared fee presets to Bitcoin confirmation targets', () => {
   expect(DEFAULT_NETWORK_FEE_TIER).toBe('standard')

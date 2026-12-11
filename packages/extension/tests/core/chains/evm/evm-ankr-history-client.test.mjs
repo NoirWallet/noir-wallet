@@ -1,15 +1,15 @@
 import { test } from 'node:test'
 import { expect } from '@playwright/test'
 
-import { createEvmAnkrHistoryClient } from '../../../../src/infrastructure/chains/evm/evm-ankr-history-client.ts'
-import { buildTrackedErc20Assets } from '../../../../src/infrastructure/chains/evm/index.ts'
-import { filterTrackedEvmTokenActivity } from '../../../../src/infrastructure/chains/evm/evm-indexed-activity.ts'
-import { createCachedEvmAnkrHistoryBatchSource } from '../../../../src/infrastructure/chains/evm/evm-cached-history-source.ts'
-import { getEvmNetworkConfigs } from '../../../../src/config/networks.ts'
+import { createEvmAnkrHistoryClient } from '../../../../src/infrastructure/chains/evm/evm-ankr-history-client'
+import { buildTrackedErc20Assets } from '../../../../src/infrastructure/chains/evm/index'
+import { filterTrackedEvmTokenActivity } from '../../../../src/infrastructure/chains/evm/evm-indexed-activity'
+import { createCachedEvmAnkrHistoryBatchSource } from '../../../../src/infrastructure/chains/evm/evm-cached-history-source'
+import { getEvmNetworkConfigs } from '../../../../src/config/networks'
 import {
   buildActivityReadModel,
   parseActivityReadModel
-} from '../../../../src/core/activity/index.ts'
+} from '../../../../src/core/activity/index'
 
 const ADDRESS = `0x${'1'.repeat(40)}`
 const OTHER = `0x${'2'.repeat(40)}`

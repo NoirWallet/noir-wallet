@@ -23,7 +23,11 @@ import {
   NYM_KIND_GROUPS,
   type NymRequestKind
 } from '@/core/nym/route-policy'
-import { createNymTunnelStatusReporter, NYM_TUNNEL_STATUS_MESSAGE } from '@/core/nym/tunnel-status'
+import {
+  createNymTunnelStatusReporter,
+  NYM_TUNNEL_STATUS_ACTION,
+  NYM_TUNNEL_STATUS_TYPE
+} from '@/core/nym/tunnel-status'
 import {
   NymTunnelSupervisor,
   type NymTunnelLink,
@@ -302,7 +306,7 @@ const tunnelStatus = createNymTunnelStatusReporter({
   publish: status => {
     // Nobody listens while the service worker restarts; the next change reports again.
     void chrome.runtime
-      .sendMessage({ type: NYM_TUNNEL_STATUS_MESSAGE, ...status })
+      .sendMessage({ type: NYM_TUNNEL_STATUS_TYPE, action: NYM_TUNNEL_STATUS_ACTION, ...status })
       .catch(() => undefined)
   }
 })

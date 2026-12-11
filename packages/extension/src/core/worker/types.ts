@@ -354,7 +354,7 @@ export interface RPCSchema {
   }
 
   // Hardware wallet (watch-only UFVK account + external PCZT signing).
-  // PCZT bytes travel as base64: chrome.runtime.sendMessage JSON-serializes
+  // PCZT bytes travel as base64: request JSON-serializes
   // payloads, which corrupts Uint8Array.
   'wallet.createAccountUfvk': {
     request: WalletRouted & {

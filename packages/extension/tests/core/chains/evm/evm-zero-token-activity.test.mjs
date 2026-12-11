@@ -5,12 +5,12 @@ import {
   isUntrackedEvmTokenActivity,
   isZeroValueEvmTokenActivity,
   mapEvmIndexedActivity
-} from '../../../../src/infrastructure/chains/evm/evm-indexed-activity.ts'
+} from '../../../../src/infrastructure/chains/evm/evm-indexed-activity'
 import {
   createCachedEvmActivityHistorySource,
   createCachedEvmAnkrHistoryBatchSource,
   createCachedOnlyEvmActivityHistorySource
-} from '../../../../src/infrastructure/chains/evm/evm-cached-history-source.ts'
+} from '../../../../src/infrastructure/chains/evm/evm-cached-history-source'
 
 const chainId = 'eip155:42161'
 const address = `0x${'1'.repeat(40)}`

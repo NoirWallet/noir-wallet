@@ -6,7 +6,7 @@ import {
   createZendeskSession,
   installZendeskSnippet,
   openZendeskChat
-} from '../src/lib/zendesk.ts'
+} from '../src/lib/zendesk'
 
 test('the website loads the same Zendesk snippet as the dashboard', () => {
   assert.equal(

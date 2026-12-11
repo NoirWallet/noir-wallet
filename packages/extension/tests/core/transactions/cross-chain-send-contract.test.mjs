@@ -3,8 +3,8 @@ import { describe, it } from 'node:test'
 import {
   getCrossChainSendTokenGroup,
   isCrossChainSendDestination
-} from '../../../src/popup/services/cross-chain-send-assets.ts'
-import { MARKET_ASSETS } from '../../../src/config/asset-market-assets.ts'
+} from '../../../src/popup/services/cross-chain-send-assets'
+import { MARKET_ASSETS } from '../../../src/config/asset-market-assets'
 
 const ethereumUsdc = {
   assetId: 'nep141:eth-0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48.omft.near',

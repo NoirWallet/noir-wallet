@@ -5,8 +5,8 @@ import {
   groupMultichainConnectionAccounts,
   presentDAppPermissions,
   toggleMultichainConnectionAccount
-} from '../../../src/popup/services/dapp-connection-presentation.ts'
-import { parseChainEndpointSettings } from '../../../src/core/chains/chain-endpoint-settings.ts'
+} from '../../../src/popup/services/dapp-connection-presentation'
+import { parseChainEndpointSettings } from '../../../src/core/chains/chain-endpoint-settings'
 
 const context = {
   network: 'mainnet',

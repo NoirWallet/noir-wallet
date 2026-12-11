@@ -1,3 +1,4 @@
+import { request as sendRuntimeRequest } from '@/lib/runtime-request'
 import { ASSET_PRICE_PORT, type AssetPriceSnapshot } from '@/core/prices/asset-price-channel'
 import {
   findAssetPrice,
@@ -92,7 +93,7 @@ export class AssetPriceClient {
     const current = this.historyRequests.get(key)
     if (current) return current
     const request = Promise.resolve()
-      .then(() => this.sendMessage({ type: 'GET_ASSET_MARKET_HISTORY', assetId, range, action }))
+      .then(() => this.sendMessage({ type: 'assets/market/history', assetId, range, action }))
       .then(response => parseAssetMarketHistoryResponse(response, assetId, range))
       .finally(() => this.historyRequests.delete(key))
     this.historyRequests.set(key, request)
@@ -138,7 +139,7 @@ export class AssetPriceClient {
 
   async refresh(network: Network, assetId?: string) {
     return this.readRefreshResponse({
-      type: 'REFRESH_ASSET_PRICES',
+      type: 'price/refresh',
       network,
       ...(assetId ? { assetId } : {})
     })
@@ -146,7 +147,7 @@ export class AssetPriceClient {
 
   async refreshSwapPrice(network: Network, assetId: string, swapTokenDecimals: number) {
     return this.readRefreshResponse({
-      type: 'REFRESH_ASSET_PRICES',
+      type: 'price/refresh',
       network,
       assetId,
       swapTokenDecimals
@@ -233,4 +234,4 @@ export class AssetPriceClient {
   }
 }
 
-export const assetPriceClient = new AssetPriceClient(message => chrome.runtime.sendMessage(message))
+export const assetPriceClient = new AssetPriceClient(message => sendRuntimeRequest(message))

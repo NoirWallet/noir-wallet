@@ -1,3 +1,5 @@
+import { request } from '@/lib/runtime-request'
+import { isRuntimeReply, runtimeReplyRecord } from '@/background/runtime/response'
 import { NYM_PRIVATE_BROADCAST } from '@/config/nym-private-broadcast'
 import {
   NYM_CATEGORY_GROUPS,
@@ -137,15 +139,23 @@ export async function writeNymPrivateBroadcastEnabled(enabled: boolean): Promise
   })
 }
 
+function backgroundRecord(value: unknown): Record<string, unknown> | null {
+  if (isRuntimeReply(value)) return runtimeReplyRecord(value)
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return null
+  return value as Record<string, unknown>
+}
+
 /** The offscreen document has no storage access and asks the background before each request. */
 export async function readNymRoutingFromBackground(): Promise<NymRouting> {
-  const response: unknown = await chrome.runtime.sendMessage({
-    type: 'GET_NYM_PRIVATE_BROADCAST_ENABLED'
-  })
-  if (!response || typeof response !== 'object' || Array.isArray(response)) {
+  const result = backgroundRecord(
+    await request({
+      type: 'network/privacy',
+      action: 'nym-enabled'
+    })
+  )
+  if (!result) {
     throw new Error('Private broadcast preference is unavailable')
   }
-  const result = response as Record<string, unknown>
   const routes = parseNymRouteSwitches(result.routes)
   const groups = parseNymRouteGroupSwitches(result.groups)
   if (result.success !== true || typeof result.enabled !== 'boolean' || !routes || !groups) {
@@ -156,11 +166,10 @@ export async function readNymRoutingFromBackground(): Promise<NymRouting> {
 
 /** Destinations to prove before a broadcast, as the background resolves them; empty while off. */
 export async function readNymPrewarmOriginsFromBackground(): Promise<string[]> {
-  const response: unknown = await chrome.runtime.sendMessage({ type: 'GET_NYM_PREWARM_ORIGINS' })
-  if (!response || typeof response !== 'object' || Array.isArray(response)) {
+  const result = backgroundRecord(await request({ type: 'network/privacy', action: 'prewarm' }))
+  if (!result) {
     throw new Error('Private broadcast destinations are unavailable')
   }
-  const result = response as Record<string, unknown>
   if (result.success !== true || !Array.isArray(result.origins)) {
     throw new Error('Private broadcast destinations are unavailable')
   }

@@ -11,8 +11,8 @@ import {
   parseKeystoneHardwareCredential,
   parseStoredKeystoneHardwareCredential,
   parseStoredHardwareCredential
-} from '../../../src/core/wallet/hardware-wallet-data.ts'
-import { SecureStorage } from '../../../src/core/wallet/secure-storage.ts'
+} from '../../../src/core/wallet/hardware-wallet-data'
+import { SecureStorage } from '../../../src/core/wallet/secure-storage'
 
 const validPayload = Object.freeze({
   ufvk: 'uview1testfixture',

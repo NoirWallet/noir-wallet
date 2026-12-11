@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import { expect } from '@playwright/test'
-import { NetworkAccountMetadataCoordinator } from '../../../src/infrastructure/keyring/network-account-metadata-coordinator.ts'
-import { parseStorageV2Snapshot } from '../../../src/infrastructure/persistence/schema/storage-v2-validation.ts'
+import { NetworkAccountMetadataCoordinator } from '../../../src/infrastructure/keyring/network-account-metadata-coordinator'
+import { parseStorageV2Snapshot } from '../../../src/infrastructure/persistence/schema/storage-v2-validation'
 
 const source = parseStorageV2Snapshot({
   manifest: {

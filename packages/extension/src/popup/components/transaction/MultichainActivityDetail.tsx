@@ -21,11 +21,14 @@ import { buildAccountKey } from '@/store/account-data-store'
 import { useActivityEvmAssets } from '@/popup/hooks/useActivityEvmAssets'
 import { buildActivityPresentationCatalog } from '@/popup/services/activity-presentation-catalog'
 import { homeActivityPath } from '@/popup/services/home-navigation'
-import { needsShieldHardwareTab, openShieldHardwareTab } from '@/services/shield/popup/hardware-tab'
+import {
+  needsShieldHardwareTab,
+  openShieldHardwareTab
+} from '@/popup/pages/shield/client/hardware-tab'
 import {
   confidentialFundingClient,
   getConfidentialFundingPlanId
-} from '@/services/shield/popup/confidential-funding-client'
+} from '@/popup/pages/shield/client/confidential-funding-client'
 import {
   canRetryConfidentialSubmission,
   needsConfidentialSubmissionCheck,
@@ -55,7 +58,7 @@ import {
 import { ActivityTransactionBody, buildActivityTransactionView } from './ActivityTransactionBody'
 import { resolveScopedZcashActivityTransaction } from '@/popup/services/zcash-activity-detail'
 import { InlineError } from '../common/InlineError'
-import { swapApprovalContinuationClient } from '@/services/swap/popup/approval-continuation-client'
+import { swapApprovalContinuationClient } from '@/popup/pages/swap/client/approval-continuation-client'
 import { useActiveAccountNetworks } from '@/popup/hooks/useActiveAccountNetworks'
 import { resolveEffectiveActiveAccountIdentity } from '@/popup/lib/effective-active-account'
 import { selectActivityObservation } from '@/popup/services/activity-observation'
@@ -214,10 +217,10 @@ export function MultichainActivityDetail({
       if (getOwnExtensionSenderContext(sender, chrome.runtime.id) !== 'service-worker') return
       if (!message || typeof message !== 'object' || !('type' in message)) return
       if (
-        message.type !== 'TRANSACTION_ADDED' &&
-        message.type !== 'TRANSACTION_UPDATED' &&
-        message.type !== 'TRANSACTION_STATUS_UPDATED' &&
-        message.type !== 'CROSS_CHAIN_STATUS_UPDATED'
+        message.type !== 'activity/added' &&
+        message.type !== 'activity/updated' &&
+        message.type !== 'activity/status' &&
+        message.type !== 'swap/cross-chain-status'
       ) {
         return
       }
@@ -331,7 +334,7 @@ export function MultichainActivityDetail({
       if (active && pendingEvmOrigin && !recheckInFlight) {
         recheckInFlight = true
         void chrome.runtime
-          .sendMessage({ type: 'RECHECK_FAST_PENDING_TRANSACTIONS', family: 'evm' })
+          .sendMessage({ type: 'activity/monitor', action: 'recheck-fast', family: 'evm' })
           .catch(() => {})
           .finally(() => {
             recheckInFlight = false
@@ -461,7 +464,7 @@ export function MultichainActivityDetail({
         message &&
         typeof message === 'object' &&
         'type' in message &&
-        message.type === 'TRANSACTION_UPDATED'
+        message.type === 'activity/updated'
       ) {
         refreshPlan()
       }

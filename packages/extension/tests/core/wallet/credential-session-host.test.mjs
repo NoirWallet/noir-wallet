@@ -1,8 +1,8 @@
 import { test } from 'node:test'
 import { expect } from '@playwright/test'
-import { KEYRING_MAX_UNLOCKED_CREDENTIALS } from '../../../src/core/keyring/ports/index.ts'
+import { KEYRING_MAX_UNLOCKED_CREDENTIALS } from '../../../src/core/keyring/ports/index'
 
-import { CredentialSessionHost } from '../../../src/infrastructure/keyring/session/credential-session-host.ts'
+import { CredentialSessionHost } from '../../../src/infrastructure/keyring/session/credential-session-host'
 
 const vault = Object.freeze({
   version: 1,

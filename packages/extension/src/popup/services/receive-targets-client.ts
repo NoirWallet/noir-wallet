@@ -1,3 +1,4 @@
+import { request } from '@/lib/runtime-request'
 import { parseAccountId, type AccountId } from '@/core/accounts/domain'
 import {
   parseSupportedBitcoinAddress,
@@ -121,14 +122,15 @@ function parseResponse(
 ): AdditionalReceiveTargetsView | null {
   try {
     const response = readRecord(value, 'Receive targets response')
-    if (Object.prototype.hasOwnProperty.call(response, 'error')) {
-      assertExactKeys(response, ['error'], 'Receive targets error response')
+    if (response.ok === false) {
+      assertExactKeys(response, ['ok', 'error'], 'Receive targets error response')
       if (response.error !== 'Receive targets unavailable') {
         throw new Error('Invalid receive targets error')
       }
       throw new ReceiveTargetsClientError('unavailable', 'Additional networks are unavailable')
     }
-    assertExactKeys(response, ['result'], 'Receive targets result response')
+    if (response.ok !== true) throw new Error('Invalid receive targets response')
+    assertExactKeys(response, ['ok', 'result'], 'Receive targets result response')
     if (response.result === null) return null
     const result = readRecord(response.result, 'Receive targets result')
     assertExactKeys(
@@ -173,7 +175,7 @@ export function createReceiveTargetsClient(
         accountId: parseAccountId(scope.accountId)
       })
       const response = await sendMessage({
-        type: 'GET_ADDITIONAL_RECEIVE_TARGETS',
+        type: 'receive/targets',
         walletId: expected.keyDomainId,
         accountId: expected.accountId
       })
@@ -192,6 +194,4 @@ function resolveProductionChains(): AddressGatedChainRegistry {
   )
 }
 
-export const receiveTargetsClient = createReceiveTargetsClient(message =>
-  chrome.runtime.sendMessage(message)
-)
+export const receiveTargetsClient = createReceiveTargetsClient(request)

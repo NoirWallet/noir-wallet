@@ -1,29 +1,29 @@
 import { test } from 'node:test'
 import { expect } from '@playwright/test'
-import { isEvmConfidentialDepositIdentity } from '../../../src/services/shield/providers/near-confidential/background/adapters.ts'
-import { ONE_CLICK_API_URL, RHEA_SWAP_API_BASE } from '../../../src/services/clients/near-intents/constants.ts'
+import { isEvmConfidentialDepositIdentity } from '../../../src/services/shield/providers/near-confidential/adapters'
+import { ONE_CLICK_API_URL, RHEA_SWAP_API_BASE } from '../../../src/services/clients/near-intents/constants'
 import { privateKeyToAccount } from 'viem/accounts'
 import {
   ConfidentialFundingApi,
   parseConfidentialNearIntentsStatus
-} from '../../../src/services/clients/near-intents/private/client.ts'
-import { ConfidentialFundingCoordinator } from '../../../src/services/shield/providers/near-confidential/background/coordinator.ts'
-import { ConfidentialFundingSigner } from '../../../src/services/shield/providers/near-confidential/background/signer.ts'
+} from '../../../src/services/clients/near-intents/private/client'
+import { ConfidentialFundingCoordinator } from '../../../src/services/shield/providers/near-confidential/coordinator'
+import { ConfidentialFundingSigner } from '../../../src/services/shield/providers/near-confidential/signer'
 import {
   createBackgroundConfidentialFundingApi,
   createBackgroundConfidentialFundingCoordinator
-} from '../../../src/services/shield/providers/near-confidential/background/factory.ts'
-import { userEvmAssetToDefinition } from '../../../src/core/chains/user-assets/user-evm-asset.ts'
-import { getActiveChainEndpointSettings } from '../../../src/core/chains/chain-endpoint-settings.ts'
-import { InMemoryTransactionRepository } from '../../../src/infrastructure/persistence/repositories/in-memory-transaction-repository.ts'
-import { assertPersistableTransactionGraph } from '../../../src/infrastructure/persistence/repositories/transaction-repository-support.ts'
+} from '../../../src/services/shield/providers/near-confidential/factory'
+import { userEvmAssetToDefinition } from '../../../src/core/chains/user-assets/user-evm-asset'
+import { getActiveChainEndpointSettings } from '../../../src/core/chains/chain-endpoint-settings'
+import { InMemoryTransactionRepository } from '../../../src/infrastructure/persistence/repositories/in-memory-transaction-repository'
+import { assertPersistableTransactionGraph } from '../../../src/infrastructure/persistence/repositories/transaction-repository-support'
 import {
   createExternalShieldDepositGraph,
   hasExternalShieldDepositFunding,
   isExternalShieldDepositPending,
   shouldAutoRefreshExternalShieldDeposit,
   projectExternalShieldDepositActivityGraph
-} from '../../../src/core/transactions/confidential-funding/confidential-external-deposit.ts'
+} from '../../../src/core/transactions/confidential-funding/confidential-external-deposit'
 
 import {
   aggregateConfidentialSettlement,
@@ -33,21 +33,21 @@ import {
   fingerprintConfidentialValue,
   mergeConfidentialWithdrawObservation,
   splitConfidentialFundingAmount
-} from '../../../src/core/transactions/confidential-funding/confidential-funding-model.ts'
-import { confidentialPrivateTokenId } from '../../../src/services/clients/near-intents/confidential/token-id.ts'
+} from '../../../src/core/transactions/confidential-funding/confidential-funding-model'
+import { confidentialPrivateTokenId } from '../../../src/services/clients/near-intents/confidential/token-id'
 import {
   getActivityDetailTitle,
   getActivityRouteTitle
-} from '../../../src/popup/services/multichain-activity-presentation.ts'
-import { getEvmNetworkConfigs } from '../../../src/config/networks.ts'
+} from '../../../src/popup/services/multichain-activity-presentation'
+import { getEvmNetworkConfigs } from '../../../src/config/networks'
 import {
   createInitialProductChainRegistry,
   getZcashChainId
-} from '../../../src/core/chains/registry/index.ts'
+} from '../../../src/core/chains/registry/index'
 import {
   listShieldReceiveTokens,
   resolveShieldReceiveSelection
-} from '../../../src/services/shield/popup/receive.ts'
+} from '../../../src/popup/pages/shield/model/receive'
 import {
   availableDepositTokens,
   defaultDepositRefundAddress,
@@ -59,7 +59,7 @@ import {
   formatMinimumDepositPaymentAmount,
   formatShieldReceiveMinimumDeposit,
   listDepositTokenChoices
-} from '../../../src/services/shield/popup/deposit-options.ts'
+} from '../../../src/popup/pages/shield/model/deposit-options'
 
 test('passive Confidential balance reads resolve the Shield account before the session', async () => {
   const scope = { network: 'mainnet', keyDomainId: 'wallet:one', accountId: 'account:one' }

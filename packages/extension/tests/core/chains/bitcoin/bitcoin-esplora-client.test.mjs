@@ -5,7 +5,7 @@ import { Transaction } from 'bitcoinjs-lib'
 import {
   BitcoinRpcError,
   createBitcoinEsploraClient
-} from '../../../../src/infrastructure/chains/bitcoin/bitcoin-esplora-client.ts'
+} from '../../../../src/infrastructure/chains/bitcoin/bitcoin-esplora-client'
 
 const MAINNET = 'bip122:000000000019d6689c085ae165831e93'
 const TESTNET = 'bip122:000000000933ea01ad0ee984209779ba'
@@ -103,7 +103,7 @@ function expectRpcError(error, code) {
 
 test.describe('Bitcoin Esplora client', () => {
   test('keeps arbitrary endpoint construction out of the product adapter surface', async () => {
-    const productAdapter = await import('../../../../src/infrastructure/chains/bitcoin/index.ts')
+    const productAdapter = await import('../../../../src/infrastructure/chains/bitcoin/index')
 
     expect(typeof productAdapter.createConfiguredBitcoinEsploraClient).toBe('function')
     expect(productAdapter).not.toHaveProperty('createBitcoinEsploraClient')

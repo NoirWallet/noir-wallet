@@ -1,12 +1,12 @@
 import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
 
-import { observeNearAccountAccess } from '../../../../src/background/near/near-account-access-observation.ts'
-import { NearRpcError } from '../../../../src/infrastructure/chains/near/near-rpc-client.ts'
+import { observeNearAccountAccess } from '../../../../src/background/network/near/near-account-access-observation'
+import { NearRpcError } from '../../../../src/infrastructure/chains/near/near-rpc-client'
 import type {
   NearAccessKeySnapshot,
   NearAccountSnapshot
-} from '../../../../src/infrastructure/chains/near/near-rpc-types.ts'
+} from '../../../../src/infrastructure/chains/near/near-rpc-types'
 
 const ACCOUNT_ID = 'alice.near'
 const PUBLIC_KEY = 'ed25519:6j4b6zUaty6fD1awqcGCCU9JYGCWYUgdJhQrzfZhqE25'

@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 
-import { mapWasmAccountBalanceToZcashBalance } from '../../../src/core/wallet/balance-summary.ts'
+import { mapWasmAccountBalanceToZcashBalance } from '../../../src/core/wallet/balance-summary'
 
 test('maps non-spendable matured gap into displayed balance without pending', () => {
   const balance = mapWasmAccountBalanceToZcashBalance({

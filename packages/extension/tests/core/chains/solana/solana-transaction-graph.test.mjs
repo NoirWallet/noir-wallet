@@ -5,12 +5,12 @@ import {
   createAssetRegistry,
   createInitialProductChainRegistry,
   getBundledInitialProductAssetDefinitions
-} from '../../../../src/core/chains/registry/index.ts'
+} from '../../../../src/core/chains/registry/index'
 import {
   parseTransactionId,
   parseTransactionSegmentId
-} from '../../../../src/core/transactions/domain/index.ts'
-import { createSolanaTransferGraph } from '../../../../src/infrastructure/chains/solana/solana-transaction-graph.ts'
+} from '../../../../src/core/transactions/domain/index'
+import { createSolanaTransferGraph } from '../../../../src/infrastructure/chains/solana/solana-transaction-graph'
 
 const chainId = 'solana:EtWTRABZaYq6iMfeYKouRu166VU2xqa1'
 const sender = 'HAgk14JpMQLgt6rVgv7cBQFJWFto5Dqxi472uT3DKpqk'

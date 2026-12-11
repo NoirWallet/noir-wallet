@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import { expect } from '@playwright/test'
 
-import { inspectZcashTransparentAccountHistory } from '../../../../src/core/wallet/zcash-account-history.ts'
+import { inspectZcashTransparentAccountHistory } from '../../../../src/core/wallet/zcash-account-history'
 
 const input = {
   nodeRpcUrl: 'https://zcash.example',

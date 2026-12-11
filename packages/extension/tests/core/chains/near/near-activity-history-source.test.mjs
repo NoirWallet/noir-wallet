@@ -1,9 +1,9 @@
 import { test } from 'node:test'
 import { expect } from '@playwright/test'
 
-import { NEAR_NETWORKS } from '../../../../src/config/networks.ts'
-import { createWalletNearHistoryReader } from '../../../../src/background/wallet/near-history.ts'
-import { createNearActivityHistorySource } from '../../../../src/infrastructure/chains/near/near-activity-history-source.ts'
+import { NEAR_NETWORKS } from '../../../../src/config/networks'
+import { createWalletNearHistoryReader } from '../../../../src/background/network/near/near-history'
+import { createNearActivityHistorySource } from '../../../../src/infrastructure/chains/near/near-activity-history-source'
 
 const scope = { keyDomainId: 'wallet-domain', accountId: 'account-1' }
 

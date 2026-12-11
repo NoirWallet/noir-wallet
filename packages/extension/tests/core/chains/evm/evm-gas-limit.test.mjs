@@ -4,7 +4,7 @@ import {
   createAssetRegistry,
   createEvmBitcoinChainRegistry,
   getBundledEvmAssetDefinitions
-} from '../../../../src/core/chains/registry/index.ts'
+} from '../../../../src/core/chains/registry/index'
 import {
   buildEvmContractCall,
   buildEvmTransfer,
@@ -12,7 +12,7 @@ import {
   estimateEvmTransferFee,
   createEvmSigningPreparePayload,
   createEvmSigningSummary
-} from '../../../../src/infrastructure/chains/evm/evm-transaction-builder.ts'
+} from '../../../../src/infrastructure/chains/evm/evm-transaction-builder'
 
 const chainId = 'eip155:1'
 const address = '0x1111111111111111111111111111111111111111'

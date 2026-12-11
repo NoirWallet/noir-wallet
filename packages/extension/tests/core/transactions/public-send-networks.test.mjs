@@ -6,11 +6,11 @@ import {
   NEAR_CHAIN_FEATURE_FLAG,
   SOLANA_CHAIN_FEATURE_FLAG,
   ZCASH_CHAIN_FEATURE_FLAG
-} from '../../../src/config/multichain-feature-flags.ts'
+} from '../../../src/config/multichain-feature-flags'
 import {
   buildPublicSendDestinationNetworks,
   resolvePublicSendNetworkAction
-} from '../../../src/popup/services/public-send-networks.ts'
+} from '../../../src/popup/services/public-send-networks'
 
 const flags = [
   ZCASH_CHAIN_FEATURE_FLAG,

@@ -1,3 +1,5 @@
+import { request } from '@/lib/runtime-request'
+import { isRuntimeReply } from '@/background/runtime/response'
 import type { TransactionId } from '@/core/transactions/domain'
 import { getActiveChainEndpointSettings } from '@/core/chains/chain-endpoint-settings'
 import { resolveEvmNetworkCatalog } from '@/core/chains/evm-runtime-config'
@@ -42,16 +44,21 @@ export interface KeystoneTransferAdapter<SigningId extends string = TransactionI
 }
 
 async function sendKeystoneDeviceMessage<Result>(message: {
-  readonly type: string
+  readonly type: 'hardware/keystone'
+  readonly action: 'get' | 'submit' | 'cancel'
+  readonly chain: 'evm'
   readonly requestId: string
   readonly signatureCborBase64?: string
 }): Promise<Result> {
-  const response: { result?: Result; error?: string } | undefined =
-    await chrome.runtime.sendMessage(message)
-  if (response?.result === undefined) {
-    throw new Error(response?.error ?? 'Keystone signing is unavailable. Review this action again.')
+  const response = await request(message)
+  if (!isRuntimeReply(response) || !response.ok || response.result === undefined) {
+    throw new Error(
+      isRuntimeReply(response) && !response.ok
+        ? response.error
+        : 'Keystone signing is unavailable. Review this action again.'
+    )
   }
-  return response.result
+  return response.result as Result
 }
 
 export type KeystoneTransferFamily = 'bitcoin' | 'evm'
@@ -109,14 +116,23 @@ export const keystoneEvmDeviceSigningAdapter: KeystoneTransferAdapter<string> = 
   client: {
     getExternalSigningRequest: requestId =>
       sendKeystoneDeviceMessage<KeystoneEvmSigningView>({
-        type: 'GET_KEYSTONE_EVM_DEVICE_SIGNING_REQUEST',
+        type: 'hardware/keystone',
+        action: 'get',
+        chain: 'evm',
         requestId
       }),
     rejectTransfer: requestId =>
-      sendKeystoneDeviceMessage({ type: 'CANCEL_KEYSTONE_EVM_DEVICE_SIGNING_REQUEST', requestId }),
+      sendKeystoneDeviceMessage({
+        type: 'hardware/keystone',
+        action: 'cancel',
+        chain: 'evm',
+        requestId
+      }),
     submitExternalSignature: async (requestId, _payloadFingerprint, signatureCborBase64) => {
       await sendKeystoneDeviceMessage({
-        type: 'SUBMIT_KEYSTONE_EVM_DEVICE_SIGNING_RESPONSE',
+        type: 'hardware/keystone',
+        action: 'submit',
+        chain: 'evm',
         requestId,
         signatureCborBase64
       })

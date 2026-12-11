@@ -3,8 +3,8 @@ import { expect } from '@playwright/test'
 import {
   resolveNearRuntimeNetworkConfig,
   resolveSolanaRuntimeNetworkConfig
-} from '../../../../src/core/chains/solana-near-runtime-config.ts'
-import { RPC_DEFAULT_ENDPOINTS } from '../../../../src/config/rpc-endpoints.ts'
+} from '../../../../src/core/chains/solana-near-runtime-config'
+import { RPC_DEFAULT_ENDPOINTS } from '../../../../src/config/rpc-endpoints'
 
 test('uses browser-compatible Mainnet RPC defaults', () => {
   expect(resolveSolanaRuntimeNetworkConfig('mainnet').rpcUrl).toBe(

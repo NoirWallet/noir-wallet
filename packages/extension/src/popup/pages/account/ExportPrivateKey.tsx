@@ -1,3 +1,5 @@
+import { request } from '@/lib/runtime-request'
+import { runtimeReplyRecord } from '@/background/runtime/response'
 import type { AccountNetworkView } from '@/core/accounts/account-networks-view'
 import { useEffect, useMemo, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
@@ -143,14 +145,17 @@ export function ExportPrivateKey() {
     setExporting(true)
     setError(null)
     try {
-      const response: unknown = await chrome.runtime.sendMessage({
-        type: 'EXPORT_PRIVATE_KEY',
-        walletId,
-        accountId,
-        chainId: selected.chain.id,
-        password,
-        ...(selected.chain.family === 'bitcoin' ? { bitcoinAddressType } : {})
-      })
+      const response: unknown = runtimeReplyRecord(
+        await request({
+          type: 'credentials/private-key',
+          action: 'export',
+          walletId,
+          accountId,
+          chainId: selected.chain.id,
+          password,
+          ...(selected.chain.family === 'bitcoin' ? { bitcoinAddressType } : {})
+        })
+      )
       if (
         typeof response !== 'object' ||
         response === null ||

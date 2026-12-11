@@ -4,7 +4,7 @@ import { useResumeRheaSwapReview } from './use-rhea-swap-quote'
 import {
   isRheaSwapQuoteFresh,
   resolveSwapResultReturnPaths
-} from '@/services/swap/popup/page-model'
+} from '@/popup/pages/swap/model/page-model'
 import { readSwapInput, readSwapPageRefs } from '../swap-page-store'
 import { useSwapSubmit } from './use-swap-submit'
 

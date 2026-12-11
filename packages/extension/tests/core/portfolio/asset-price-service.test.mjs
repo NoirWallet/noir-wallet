@@ -1,4 +1,4 @@
-import { createIntentsWalletAssetCatalog } from '../../../src/services/clients/near-intents/assets/index.ts'
+import { createIntentsWalletAssetCatalog } from '../../../src/services/clients/near-intents/assets/index'
 import {
   createPriceMappings as createMappings,
   createMarketMappings
@@ -9,20 +9,20 @@ import {
   createAssetRegistry,
   createInitialProductChainRegistry,
   getBundledInitialProductAssetDefinitions
-} from '../../../src/core/chains/registry/index.ts'
-import { parseAssetPriceReadModel } from '../../../src/core/prices/index.ts'
-import { getAssetPriceSourceMappings } from '../../../src/services/market/asset-price-mappings.ts'
-import { DexScreenerMarketChangeService } from '../../../src/services/market/dex-screener-market-change-service.ts'
-import { OneClickAssetPriceService } from '../../../src/services/market/one-click-asset-price-service.ts'
+} from '../../../src/core/chains/registry/index'
+import { parseAssetPriceReadModel } from '../../../src/core/prices/index'
+import { getAssetPriceSourceMappings } from '../../../src/services/market/asset-price-mappings'
+import { DexScreenerMarketChangeService } from '../../../src/services/market/dex-screener-market-change-service'
+import { OneClickAssetPriceService } from '../../../src/services/market/one-click-asset-price-service'
 import {
   BackgroundAssetPriceService,
   mergeAssetMarketChanges
-} from '../../../src/services/market/asset-price-service.ts'
-import { BackgroundSwapTokenCatalog } from '../../../src/services/swap/background/token-catalog.ts'
+} from '../../../src/services/market/asset-price-service'
+import { BackgroundSwapTokenCatalog } from '../../../src/services/swap/token-catalog'
 import {
   hasRetryablePortfolioPriceGap,
   summarizePortfolioFiat
-} from '../../../src/core/portfolio/portfolio-fiat.ts'
+} from '../../../src/core/portfolio/portfolio-fiat'
 
 function token(mapping, now, price, extra = {}) {
   return {

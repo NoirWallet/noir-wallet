@@ -4,11 +4,11 @@ import {
   collapseNearWrapReceiveTokens,
   formatSwapReceiveSymbol,
   swapReceiveTokenSearchFields
-} from '../../../src/lib/swap-receive-symbol.ts'
+} from '../../../src/lib/swap-receive-symbol'
 import {
   getSwapDestinationTokens,
   rankTokenSearchFields
-} from '../../../src/services/swap/popup/token-selection.ts'
+} from '../../../src/popup/pages/swap/model/token-selection'
 
 const wrappedNear = {
   blockchain: 'near',

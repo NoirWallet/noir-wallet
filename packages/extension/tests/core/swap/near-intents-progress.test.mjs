@@ -7,16 +7,16 @@ import {
   normalizeIntentsProgressEntry,
   registerIntentsProgress,
   updateIntentsProgressStatus
-} from '../../../src/lib/intents-progress.ts'
+} from '../../../src/lib/intents-progress'
 import {
   createIntentsDeadline,
   getIntentsQuoteValidityMs
-} from '../../../src/lib/intents-timeouts.ts'
+} from '../../../src/lib/intents-timeouts'
 import {
   getIntentsStatusCopy,
   getTransactionStatusCopy
-} from '../../../src/lib/transaction-status-copy.ts'
-import { getSwapResultAction } from '../../../src/services/swap/popup/status-model.ts'
+} from '../../../src/lib/transaction-status-copy'
+import { getSwapResultAction } from '../../../src/popup/pages/swap/model/status-model'
 
 const INPUT = {
   depositAddress: 't1deposit',

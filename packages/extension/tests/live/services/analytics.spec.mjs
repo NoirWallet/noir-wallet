@@ -1,9 +1,9 @@
 import { test as it } from '@playwright/test'
 import assert from 'node:assert/strict'
-import { encryptAnalyticsPayload } from '../../../src/lib/analytics/crypto.ts'
-import { buildPayload } from '../../../src/lib/analytics/payload.ts'
-import { ANALYTICS_EVENTS, PAGE_IDS } from '../../../src/lib/analytics/constants.ts'
-import { CUSTOM_ANALYTICS_CONFIG } from '../../../src/config/analytics.ts'
+import { encryptAnalyticsPayload } from '../../../src/lib/analytics/crypto'
+import { buildPayload } from '../../../src/lib/analytics/payload'
+import { ANALYTICS_EVENTS, PAGE_IDS } from '../../../src/lib/analytics/constants'
+import { CUSTOM_ANALYTICS_CONFIG } from '../../../src/config/analytics'
 const describe = it.describe
 
 describe('collector E2E (opt-in: ANALYTICS_E2E=1)', () => {

@@ -1,3 +1,4 @@
+import { request as sendRuntimeRequest } from '@/lib/runtime-request'
 import { parseSigningSummary } from '@/core/keyring/domain'
 import { SCHEMA_EXPECTATIONS } from '@/core/keyring/domain/signing-summary-validation'
 import { parseChainId } from '@/core/chains/registry'
@@ -73,14 +74,14 @@ export async function cancelLedgerSigning(
   await chrome.storage.session.remove(storageKey(id)).catch(() => {})
   if (item?.record.tabId !== undefined) {
     void chrome.runtime
-      .sendMessage({ type: 'LEDGER_SIGNING_CANCELLED', requestId: id })
+      .sendMessage({ type: 'hardware/ledger-sign', action: 'cancelled', requestId: id })
       .catch(() => {})
   }
 }
 export async function cancelAllLedgerSigning(reason: string): Promise<void> {
   await Promise.all([...waiting.keys()].map(id => cancelLedgerSigning(id, reason)))
   // Native EVM/Bitcoin tabs resume durable transfer records without an in-memory request.
-  await chrome.runtime.sendMessage({ type: 'LEDGER_SIGNING_CANCELLED' }).catch(() => {})
+  await sendRuntimeRequest({ type: 'hardware/ledger-sign', action: 'cancelled' }).catch(() => {})
 }
 export function requestLedgerSignature(
   request: LedgerEvmSigningRequest,

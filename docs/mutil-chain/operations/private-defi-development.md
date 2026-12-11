@@ -35,7 +35,7 @@ Global PEA
   -> Main address or an external destination
 ```
 
-The reverse Transfer from asset details fills the current Main address and uses this route. It spends only PEA on-chain assets, never balances that exist solely in the Confidential abstract account. The relevant code is `src/popup/services/evm-send-validation.ts`, `src/services/swap/providers/rhea/private-transfer.ts`, and `src/services/swap/providers/rhea/background/factory.ts`.
+The reverse Transfer from asset details fills the current Main address and uses this route. It spends only PEA on-chain assets, never balances that exist solely in the Confidential abstract account. The relevant code is `src/popup/services/evm-send-validation.ts`, `src/services/swap/providers/rhea/private-transfer.ts`, and `src/services/swap/providers/rhea/factory.ts`.
 
 ### Wallet EVM Same-chain Send
 
@@ -49,7 +49,7 @@ These rules apply only to wallet same-chain Send. Swap, cross-chain Send, accoun
 
 ### dApp Confidential Asset Transfer
 
-In Private/Confidential mode, native-asset sends, ERC-20 `transfer`, and supported PEA `transferFrom` calls use the RHEA/Intents Confidential route. An unknown token cannot fall back to a direct PEA transfer. An ordinary contract call may execute directly from the PEA, but its approval must identify it as a direct contract interaction. Routing lives in `src/background/dapp/evm-dapp-private-transfer.ts`, `evm-transfer-router.ts`, and `evm-dapp-handler.ts`; approval is rendered in `src/popup/pages/dapp/Approval.tsx`.
+In Private/Confidential mode, native-asset sends, ERC-20 `transfer`, and supported PEA `transferFrom` calls use the RHEA/Intents Confidential route. An unknown token cannot fall back to a direct PEA transfer. An ordinary contract call may execute directly from the PEA, but its approval must identify it as a direct contract interaction. Routing lives in `src/background/dapp/evm/evm-dapp-private-transfer.ts`, `evm-transfer-router.ts`, and `evm-dapp-handler.ts`; approval is rendered in `src/popup/pages/dapp/Approval.tsx`.
 
 ## 3. Services and Authoritative State
 

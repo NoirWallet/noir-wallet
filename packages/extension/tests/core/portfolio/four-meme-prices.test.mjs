@@ -1,10 +1,10 @@
 import { test } from 'node:test'
 import { expect } from '@playwright/test'
-import { INTENTS_ASSET_IDS } from '../../../src/config/intents-asset-ids.ts'
-import { ONE_CLICK_TOKEN_CATALOG_URL } from '../../../src/services/clients/near-intents/constants.ts'
-import { parseAssetPriceReadModel } from '../../../src/core/prices/index.ts'
-import { FourMemeMarketClient } from '../../../src/services/market/four-meme-market-client.ts'
-import { FourMemeAssetPriceService } from '../../../src/services/market/four-meme-asset-price-service.ts'
+import { INTENTS_ASSET_IDS } from '../../../src/config/intents-asset-ids'
+import { ONE_CLICK_TOKEN_CATALOG_URL } from '../../../src/services/clients/near-intents/constants'
+import { parseAssetPriceReadModel } from '../../../src/core/prices/index'
+import { FourMemeMarketClient } from '../../../src/services/market/four-meme-market-client'
+import { FourMemeAssetPriceService } from '../../../src/services/market/four-meme-asset-price-service'
 
 const NOW = Date.parse('2026-11-10T08:00:00Z')
 const CONTRACT = `0x${'a'.repeat(40)}`

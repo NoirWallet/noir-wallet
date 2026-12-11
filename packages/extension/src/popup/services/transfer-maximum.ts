@@ -6,8 +6,8 @@ import {
   quoteDepositTransferClient,
   type QuoteDepositMaximum,
   type WalletOwnedQuoteAsset
-} from '../../services/swap/popup/quote-deposit-transfer-client'
-import { rheaSwapClient } from '../../services/swap/popup/rhea-swap-client'
+} from '../../popup/pages/swap/model/quote-deposit-transfer-client'
+import { rheaSwapClient } from '../../popup/pages/swap/client/rhea-swap-client'
 import { EvmWalletClientError } from './evm-wallet-client'
 import { parseDisplayUnitAmount } from '@/lib/number-format'
 import { InsufficientBalanceError } from '@/lib/errors'

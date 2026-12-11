@@ -5,7 +5,7 @@ import {
   EvmRpcError,
   broadcastSignedEvmTransaction,
   observeEvmTransaction
-} from '../../../../src/infrastructure/chains/evm/index.ts'
+} from '../../../../src/infrastructure/chains/evm/index'
 
 const transactionHash = `0x${'a'.repeat(64)}`
 const otherTransactionHash = `0x${'c'.repeat(64)}`

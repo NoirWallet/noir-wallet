@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
 
-import { supportsNearPrivateExecution } from '../../../../src/core/chains/near/execution-capability.ts'
+import { supportsNearPrivateExecution } from '../../../../src/core/chains/near/execution-capability'
 
 describe('NEAR private execution capability', () => {
   it('allows mnemonic software accounts and imported NEAR keys at account index 0', () => {

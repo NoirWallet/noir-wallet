@@ -1,3 +1,5 @@
+import { request } from '@/lib/runtime-request'
+import { isRuntimeReply, runtimeReplyRecord } from '@/background/runtime/response'
 import { create } from 'zustand'
 import { persist } from 'zustand/middleware'
 import { WALLET_CONFIG, type AutoLockMs } from '@/config/wallet'
@@ -218,10 +220,13 @@ export const useSettingsStore = create<SettingsStore>()(
 
       setSidePanelMode: async enabled => {
         const revision = ++sidePanelModeRevision
-        const response = await chrome.runtime.sendMessage({
-          type: 'SET_EXTENSION_DISPLAY_MODE',
-          sidePanelMode: enabled
-        })
+        const response = runtimeReplyRecord(
+          await request({
+            type: 'platform/display-mode',
+            action: 'set',
+            sidePanelMode: enabled
+          })
+        )
         if (!response?.success) {
           throw new Error(
             getResponseErrorMessage(response) || 'Failed to change wallet display mode'
@@ -242,9 +247,12 @@ export const useSettingsStore = create<SettingsStore>()(
       loadSidePanelMode: async () => {
         const revision = sidePanelModeRevision
         const sequence = ++sidePanelModeLoadSequence
-        const response = await chrome.runtime.sendMessage({
-          type: 'GET_EXTENSION_DISPLAY_MODE'
-        })
+        const response = runtimeReplyRecord(
+          await request({
+            type: 'platform/display-mode',
+            action: 'get'
+          })
+        )
         if (!response?.success || typeof response.sidePanelMode !== 'boolean') {
           throw new Error(getResponseErrorMessage(response) || 'Failed to read wallet display mode')
         }
@@ -279,8 +287,8 @@ export const useSettingsStore = create<SettingsStore>()(
         setActiveBlockExplorerPreferences(blockExplorerPreferences)
         setActiveChainEndpointSettings(chainEndpointSettings)
         try {
-          const response = await chrome.runtime.sendMessage({ type: 'GET_CHAIN_ENDPOINT_SETTINGS' })
-          if (response?.result !== undefined) {
+          const response = await request({ type: 'network/settings', action: 'endpoints' })
+          if (isRuntimeReply(response) && response.ok && response.result !== undefined) {
             const authoritative = parseChainEndpointSettings(response.result)
             setActiveChainEndpointSettings(authoritative)
             if (JSON.stringify(authoritative) !== JSON.stringify(chainEndpointSettings)) {

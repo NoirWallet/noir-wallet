@@ -6,7 +6,8 @@
 
 import { NYM_UNAVAILABLE_ERROR } from './private-broadcast-protocol'
 
-export const NYM_TUNNEL_STATUS_MESSAGE = 'NYM_TUNNEL_STATUS'
+export const NYM_TUNNEL_STATUS_TYPE = 'network/privacy'
+export const NYM_TUNNEL_STATUS_ACTION = 'tunnel-status'
 export const NYM_TUNNEL_STATUS_STORAGE_KEY = 'nymTunnelStatus'
 
 /** Times are epoch milliseconds, so a page that opens later can still judge their age. */

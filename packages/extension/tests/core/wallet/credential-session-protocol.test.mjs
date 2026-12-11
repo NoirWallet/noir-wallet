@@ -6,15 +6,15 @@ import {
   CREDENTIAL_SET_SCHEMA_VERSION,
   parseCredentialEnvelopeAad,
   parseCredentialSetManifest
-} from '../../../src/core/keyring/domain/index.ts'
+} from '../../../src/core/keyring/domain/index'
 import {
   KEYRING_MAX_UNLOCKED_CREDENTIALS,
   KEYRING_SESSION_DESCRIPTOR_SCHEMA_VERSION,
   KeyringError,
   parseKeyringCommandBinding,
   parseKeyringSessionDescriptor
-} from '../../../src/core/keyring/ports/index.ts'
-import { STORAGE_V2_LIMITS } from '../../../src/infrastructure/persistence/schema/index.ts'
+} from '../../../src/core/keyring/ports/index'
+import { STORAGE_V2_LIMITS } from '../../../src/infrastructure/persistence/schema/index'
 
 function engineMetadata(engine) {
   return {

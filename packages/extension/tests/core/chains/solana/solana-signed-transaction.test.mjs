@@ -1,9 +1,9 @@
 import { test } from 'node:test'
 import { expect } from '@playwright/test'
 
-import { SOLANA_NETWORKS } from '../../../../src/config/networks.ts'
-import { parseSignedSolanaTransaction } from '../../../../src/infrastructure/chains/solana/solana-signed-transaction.ts'
-import { buildSolanaNativeTransfer } from '../../../../src/infrastructure/chains/solana/solana-transaction-builder.ts'
+import { SOLANA_NETWORKS } from '../../../../src/config/networks'
+import { parseSignedSolanaTransaction } from '../../../../src/infrastructure/chains/solana/solana-signed-transaction'
+import { buildSolanaNativeTransfer } from '../../../../src/infrastructure/chains/solana/solana-transaction-builder'
 
 const prepared = buildSolanaNativeTransfer({
   chainId: SOLANA_NETWORKS.devnet.chainId,

@@ -2,8 +2,8 @@ import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
 import { base58 } from '@scure/base'
 
-import { NEAR_ML_DSA_65_PUBLIC_KEY_BYTES } from '../../../../src/core/chains/near/index.ts'
-import { sanitizeDiagnosticMessage } from '../../../../src/lib/logger.ts'
+import { NEAR_ML_DSA_65_PUBLIC_KEY_BYTES } from '../../../../src/core/chains/near/index'
+import { sanitizeDiagnosticMessage } from '../../../../src/lib/logger'
 
 const publicKey = `ml-dsa-65:${base58.encode(new Uint8Array(NEAR_ML_DSA_65_PUBLIC_KEY_BYTES).fill(4))}`
 const publicKeyHash = 'ml-dsa-65-hash:DqsWVBCyq9kAUSTvPEsPtLSEwaRddtsGoYbdPLdS1guR'

@@ -2,7 +2,7 @@ import { test } from 'node:test'
 import { createHash } from 'node:crypto'
 import { expect } from '@playwright/test'
 
-import { adaptPreparedSigning } from '../../../../src/infrastructure/keyring/multichain/signing-adapter.ts'
+import { adaptPreparedSigning } from '../../../../src/infrastructure/keyring/multichain/signing-adapter'
 
 const account = {
   accountId: 'eip155:1:0x9858EfFD232B4033E47d90003D41EC34EcaEda94',

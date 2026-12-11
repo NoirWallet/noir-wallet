@@ -219,10 +219,20 @@
       requests.delete(event.data.requestId)
       clearTimeout(waiting.timer)
       const response = event.data.response
-      if (!response || typeof response !== 'object') {
+      if (
+        !response ||
+        typeof response !== 'object' ||
+        (response.ok !== true && response.ok !== false)
+      ) {
         waiting.reject(rpcError('Wallet selection is unavailable.', 4900))
-      } else if (typeof response.error === 'string') {
-        waiting.reject(rpcError(response.error))
+      } else if (response.ok === false) {
+        waiting.reject(
+          rpcError(
+            typeof response.error === 'string' && response.error.length > 0
+              ? response.error
+              : 'Wallet selection is unavailable.'
+          )
+        )
       } else {
         waiting.resolve(response.result)
       }

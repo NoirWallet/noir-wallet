@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { expect } from '@playwright/test'
-import { lookupBlockHeightByTime } from '../../../../src/core/zcash/date-block-lookup.ts'
-import { setActiveChainEndpointSettings } from '../../../../src/core/chains/chain-endpoint-settings.ts'
+import { lookupBlockHeightByTime } from '../../../../src/core/zcash/date-block-lookup'
+import { setActiveChainEndpointSettings } from '../../../../src/core/chains/chain-endpoint-settings'
 import { getZcashChainId } from '../../../../src/core/chains/registry'
 
 function encodeVarint(value) {

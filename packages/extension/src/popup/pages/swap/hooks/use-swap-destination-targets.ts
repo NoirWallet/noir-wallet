@@ -11,20 +11,24 @@ import {
   resolveWalletSwapSourceToken,
   quoteDepositTransferClient,
   type QuoteDepositExecutionMode
-} from '@/services/swap/popup/quote-deposit-transfer-client'
+} from '@/popup/pages/swap/model/quote-deposit-transfer-client'
 import {
   resolveConfidentialFundingDestinationToken,
   resolveScopedSwapZcashRecipient,
   resolveLockedWalletSwapSourceToken,
   isSamePublicPrivateSendDestination,
-  isConfidentialSwapDestinationSupported
-} from '@/services/swap/popup/page-model'
+  isConfidentialSwapDestinationSupported,
+  buildWalletSwapSourceBalances,
+  resolveSwapSelectorBalanceMode,
+  swapTokenBalanceKey
+} from '@/popup/pages/swap/model/page-model'
 import { getFundingSourceUnavailableReason } from '@/core/wallet/funding-source'
+import { getFundingBalance } from '@/core/wallet/funding-balance'
 import {
   canReverseSwapPair,
   isSwapAssetOnEnabledChain,
   isSameSwapTokenRouteIdentity
-} from '@/services/swap/popup/catalog-loading'
+} from '@/popup/pages/swap/model/catalog-loading'
 import {
   getCrossChainSendWalletAssetId,
   isCrossChainSendDestination,
@@ -34,8 +38,11 @@ import {
   isCrossChainSendRecipientValid
 } from '@/popup/services/cross-chain-send-assets'
 import { toWalletEvmSwapToken } from '@/popup/services/token-address-discovery'
-import { getSwapDestinationTokens, findSavedSwapToken } from '@/services/swap/popup/token-selection'
-import { rheaSwapClient } from '@/services/swap/popup/rhea-swap-client'
+import {
+  getSwapDestinationTokens,
+  findSavedSwapToken
+} from '@/popup/pages/swap/model/token-selection'
+import { rheaSwapClient } from '@/popup/pages/swap/client/rhea-swap-client'
 
 export function useSwapDestinationTargets(__input: SwapSessionBindings) {
   const {
@@ -102,7 +109,9 @@ export function useSwapDestinationTargets(__input: SwapSessionBindings) {
     swapPreferenceScope,
     nativeConfidentialDestinationTokens,
     nativeNearIntentsCatalogSettled,
-    savedTokenSelection
+    savedTokenSelection,
+    storeBalance,
+    shieldSwapSelected
   } = __input
   const page = readSwapPageState()
   // Published earlier in this render. The snapshot itself stays untyped.
@@ -674,6 +683,46 @@ export function useSwapDestinationTargets(__input: SwapSessionBindings) {
               token => token.assetId === savedTokenSelection?.tokenOutId
             )))))
 
+  const destinationTokenBalance = useMemo(() => {
+    if (!swap.tokenOut) return undefined
+    const mode = resolveSwapSelectorBalanceMode({
+      purpose: 'out',
+      sourceMode: executionSourceMode === 'private' ? 'private' : 'main',
+      destinationMode: isPrivateFunding ? 'private' : destinationMode,
+      isPrivateFunding,
+      externalRecipient: requiresRecipientAddress
+    })
+    if (!mode) return undefined
+    const zcashAvailable = getFundingBalance(
+      storeBalance,
+      privateSwapRequested
+        ? 'shielded'
+        : ordinarySwapRequested && !shieldSwapSelected
+          ? 'transparent'
+          : zecDestinationType
+    ).available
+    return buildWalletSwapSourceBalances({
+      tokens: [swap.tokenOut],
+      portfolio,
+      receiveTargets,
+      zcashAvailable,
+      evmExecutionMode: mode
+    }).get(swapTokenBalanceKey(swap.tokenOut))
+  }, [
+    destinationMode,
+    executionSourceMode,
+    isPrivateFunding,
+    ordinarySwapRequested,
+    portfolio,
+    privateSwapRequested,
+    receiveTargets,
+    requiresRecipientAddress,
+    shieldSwapSelected,
+    storeBalance,
+    swap.tokenOut,
+    zecDestinationType
+  ])
+
   publishSwapPageFields(
     {
       destinationMode,
@@ -696,6 +745,7 @@ export function useSwapDestinationTargets(__input: SwapSessionBindings) {
     privateFundingDestinationToken,
     unsupportedPrivateDestination,
     privateDestinationSelectionRequested,
+    destinationTokenBalance,
     recipientError,
     publicPrivacySendRecipientReady,
     resolvedRefundAddress,

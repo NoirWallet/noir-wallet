@@ -5,7 +5,7 @@ import {
   deriveKeystoneMultiCoinBitcoinAddress,
   projectKeystoneBitcoinAccounts,
   projectKeystoneMultiCoinAccounts
-} from '../../../src/lib/keystone/public-account-projection.ts'
+} from '../../../src/lib/keystone/public-account-projection'
 
 const SECP256K1_GENERATOR = '0279be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798'
 const ED25519_PUBLIC_KEY = 'eae4b876a8696134b868f88cc2f51f715f2dbedb7446b8e6edf3d4541c4eb67b'

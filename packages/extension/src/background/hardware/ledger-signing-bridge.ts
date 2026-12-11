@@ -8,8 +8,8 @@ import { readActiveLedgerHardwareCredential } from '@/infrastructure/keyring/act
 import type { LedgerSigningAccountBinding } from '@/infrastructure/keyring/multichain/ledger-signing-bridge'
 import type { ChainId } from '@/core/chains/domain'
 import { parseKeyDomainId, type KeyDomainId } from '@/core/keyring/domain'
-import { credentialSession } from '../wallet/credentials/credential-session'
-import { requestLedgerSignature } from './ledger-signing-coordinator'
+import { credentialSession } from '@/background/wallet/session/credential-session'
+import { requestLedgerSignature } from '@/background/hardware/ledger-signing-coordinator'
 
 export async function resolveLedgerSigningAccount(
   keyDomainId: KeyDomainId,

@@ -1,17 +1,17 @@
 import { test as it } from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
-import { mapWasmAccountBalanceToZcashBalance } from '../../../src/core/wallet/balance-summary.ts'
+import { mapWasmAccountBalanceToZcashBalance } from '../../../src/core/wallet/balance-summary'
 import {
   canShieldTransparentFunds,
   getShieldableTransparentBalance,
   getShieldInputAmountFromHistory,
   MIN_SHIELDING_BALANCE_MESSAGE
-} from '../../../src/core/zcash/shielding.ts'
+} from '../../../src/core/zcash/shielding'
 import {
   getZcashTransparentToShieldMoveAmountError,
   resolveZcashTransparentShieldFundingBalance
-} from '../../../src/popup/services/zcash-send-validation.ts'
+} from '../../../src/popup/services/zcash-send-validation'
 
 const describe = it.describe
 
@@ -22,9 +22,9 @@ const shieldingSource = readSource('../../../src/core/zcash/shielding.ts')
 const zcashTransferHookSource = readSource('../../../src/popup/hooks/useZcashTransfer.ts')
 const approvalSource = readSource('../../../src/popup/pages/dapp/Approval.tsx')
 const zcashExecutionSource = readSource(
-  '../../../src/background/transactions/zcash-transaction-execution.ts'
+  '../../../src/background/network/zcash/zcash-transaction-execution.ts'
 )
-const dappHandlerSource = readSource('../../../src/background/dapp/dapp-handler.ts')
+const dappHandlerSource = readSource('../../../src/background/dapp/shared/dapp-handler.ts')
 const walletRpcErrorsSource = readSource('../../../src/core/zcash/wallet-rpc-errors.ts')
 
 describe('Shielding minimum balance regressions', () => {

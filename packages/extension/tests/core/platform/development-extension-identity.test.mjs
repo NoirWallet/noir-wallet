@@ -4,7 +4,7 @@ import { createPublicKey } from 'node:crypto'
 import {
   DEVELOPMENT_EXTENSION_PUBLIC_KEY,
   resolveDevelopmentExtensionKey
-} from '../../../scripts/lib/extension-build-config.ts'
+} from '../../../scripts/lib/extension-build-config'
 
 test.describe('development extension identity', () => {
   test('uses one valid fixed public key for the local dev server', () => {

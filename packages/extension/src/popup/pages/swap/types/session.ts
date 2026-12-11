@@ -44,10 +44,10 @@ export type SwapSessionBindings = {
   currentAccount: import('@/types/wallet').AccountData | null
   currentNetwork: import('@/types/wallet').Network
   currentWallet: import('@/types/wallet').WalletItem | null
-  destinationMode: import('@/services/swap/popup/quote-deposit-transfer-client').QuoteDepositExecutionMode
+  destinationMode: import('@/popup/pages/swap/model/quote-deposit-transfer-client').QuoteDepositExecutionMode
   destinationModeSelection: {
     readonly scope: string
-    readonly mode: import('@/services/swap/popup/quote-deposit-transfer-client').QuoteDepositExecutionMode
+    readonly mode: import('@/popup/pages/swap/model/quote-deposit-transfer-client').QuoteDepositExecutionMode
   } | null
   destinationPrivateExecutionAddress: string | undefined
   destinationWalletActionMode: {
@@ -60,7 +60,7 @@ export type SwapSessionBindings = {
   effectiveWalletId: string | null
   emptySwapSearchParams: URLSearchParams
   enabledSwapChains: import('@/core/chains/registry/chain-registry').ChainDefinition[] | undefined
-  executionSourceMode: import('@/services/swap/popup/quote-deposit-transfer-client').QuoteDepositExecutionMode
+  executionSourceMode: import('@/popup/pages/swap/model/quote-deposit-transfer-client').QuoteDepositExecutionMode
   feeSyncScope: 'syncing' | 'idle'
   feeTier: import('@/config/fee').FeeTier
   fundingSource: import('@/types/wallet').AddressType
@@ -82,7 +82,7 @@ export type SwapSessionBindings = {
   lockedAssetFlowRequested: boolean
   lockedSourceToken: import('@/services/swap/providers/rhea/model').RheaSwapToken | null
   mainWalletOwnedSource:
-    | import('@/services/swap/popup/quote-deposit-transfer-client').WalletOwnedQuoteAsset
+    | import('@/popup/pages/swap/model/quote-deposit-transfer-client').WalletOwnedQuoteAsset
     | null
   managedAssetsByChainAndProtocolId: Map<
     string,
@@ -127,7 +127,7 @@ export type SwapSessionBindings = {
   }
   preferredSwapSourceAssetId: string | undefined
   preparedQuoteTransfer:
-    | import('@/services/swap/popup/quote-deposit-transfer-client').PreparedQuoteDepositTransfer
+    | import('@/popup/pages/swap/model/quote-deposit-transfer-client').PreparedQuoteDepositTransfer
     | null
   privateDestinationSelectionRequested: boolean
   privateExecutionAddresses: Map<import('@/core/chains/domain/chain').ChainId, string>
@@ -154,7 +154,7 @@ export type SwapSessionBindings = {
   privateTransferRecipient: string
   privateTransferRequested: boolean
   privateWalletOwnedSource:
-    | import('@/services/swap/popup/quote-deposit-transfer-client').WalletOwnedQuoteAsset
+    | import('@/popup/pages/swap/model/quote-deposit-transfer-client').WalletOwnedQuoteAsset
     | null
   privateWalletSwapSourceTokens: import('@/services/swap/providers/rhea/model').RheaSwapToken[]
   publicPrivacySendFundingReady: boolean
@@ -243,12 +243,12 @@ export type SwapSessionBindings = {
     > | null>
   >
   setDestinationMode: (
-    mode: import('@/services/swap/popup/quote-deposit-transfer-client').QuoteDepositExecutionMode
+    mode: import('@/popup/pages/swap/model/quote-deposit-transfer-client').QuoteDepositExecutionMode
   ) => void
   setDestinationModeSelection: import('react').Dispatch<
     import('react').SetStateAction<{
       readonly scope: string
-      readonly mode: import('@/services/swap/popup/quote-deposit-transfer-client').QuoteDepositExecutionMode
+      readonly mode: import('@/popup/pages/swap/model/quote-deposit-transfer-client').QuoteDepositExecutionMode
     } | null>
   >
   setFundingSource: import('react').Dispatch<
@@ -275,16 +275,16 @@ export type SwapSessionBindings = {
   setShieldDestinationPickerOpen: import('react').Dispatch<import('react').SetStateAction<boolean>>
   setShieldZecSource: import('react').Dispatch<
     import('react').SetStateAction<
-      import('@/services/shield/popup/swap-zec-sources').ShieldSwapZecSourceKind | null
+      import('@/popup/pages/shield/model/swap-zec-sources').ShieldSwapZecSourceKind | null
     >
   >
   setSourceMode: (
-    mode: import('@/services/swap/popup/quote-deposit-transfer-client').QuoteDepositExecutionMode
+    mode: import('@/popup/pages/swap/model/quote-deposit-transfer-client').QuoteDepositExecutionMode
   ) => void
   setSourceModeSelection: import('react').Dispatch<
     import('react').SetStateAction<{
       readonly scope: string
-      readonly mode: import('@/services/swap/popup/quote-deposit-transfer-client').QuoteDepositExecutionMode
+      readonly mode: import('@/popup/pages/swap/model/quote-deposit-transfer-client').QuoteDepositExecutionMode
     } | null>
   >
   setSourceSelectorOpen: import('react').Dispatch<import('react').SetStateAction<boolean>>
@@ -304,14 +304,16 @@ export type SwapSessionBindings = {
   shieldPickerReady: boolean
   shieldSourceInitialized: import('react').RefObject<boolean>
   shieldSwapSelected: boolean
-  shieldZecSource: import('@/services/shield/popup/swap-zec-sources').ShieldSwapZecSourceKind | null
-  sourceMode: import('@/services/swap/popup/quote-deposit-transfer-client').QuoteDepositExecutionMode
+  shieldZecSource:
+    | import('@/popup/pages/shield/model/swap-zec-sources').ShieldSwapZecSourceKind
+    | null
+  sourceMode: import('@/popup/pages/swap/model/quote-deposit-transfer-client').QuoteDepositExecutionMode
   sourcePrivateExecutionAddress: string | undefined
   storageV2Account: import('@/core/accounts/account-networks-view').AccountNetworksView | null
   storeBalance: import('@/types/wallet').ZcashBalance | null
   supportsPrivateDestination: (
     token: import('@/services/swap/providers/rhea/model').RheaSwapToken,
-    mode?: import('@/services/swap/popup/quote-deposit-transfer-client').QuoteDepositExecutionMode
+    mode?: import('@/popup/pages/swap/model/quote-deposit-transfer-client').QuoteDepositExecutionMode
   ) => boolean
   swap: {
     selectionReady: boolean
@@ -408,10 +410,10 @@ export type SwapSessionBindings = {
     setMode: (mode: 'private' | 'main') => void
   }
   walletOwnedSource:
-    | import('@/services/swap/popup/quote-deposit-transfer-client').WalletOwnedQuoteAsset
+    | import('@/popup/pages/swap/model/quote-deposit-transfer-client').WalletOwnedQuoteAsset
     | null
   walletOwnedSourceBase:
-    | import('@/services/swap/popup/quote-deposit-transfer-client').WalletOwnedQuoteAsset
+    | import('@/popup/pages/swap/model/quote-deposit-transfer-client').WalletOwnedQuoteAsset
     | null
   walletSourceQuoteTarget:
     | import('@/popup/services/receive-targets-client').AdditionalReceiveTargetView

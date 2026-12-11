@@ -3,6 +3,7 @@
  * Forwards messages from inject-provider to background service worker
  */
 
+import { request } from '@/lib/runtime-request'
 import {
   DAPP_RUNTIME_METHODS,
   getOwnExtensionSenderContext,
@@ -141,11 +142,11 @@ function resolveDocumentFaviconUrl(): string | undefined {
 }
 
 async function sendDAppRequestToBackground(
-  message: DAppRuntimeRequestMessage,
+  message: Omit<DAppRuntimeRequestMessage, 'type'> & { readonly type: 'dapp/request' },
   requestId: string,
   method: string
 ): Promise<DAppRuntimeResponse> {
-  const response = parseDAppRuntimeResponse(await chrome.runtime.sendMessage(message), requestId)
+  const response = parseDAppRuntimeResponse(await request(message), requestId)
   if (response) return response
 
   console.warn('[Content Script] Empty or invalid dApp response:', { method, requestId })
@@ -164,10 +165,10 @@ function setupMessageBridge() {
       if (typeof requestId !== 'string' || requestId.length === 0 || requestId.length > 128) return
       if (!consumeToken('evm', 'wallet_choice')) return
       try {
-        const response: unknown = await chrome.runtime.sendMessage(
+        const response = await request(
           type === 'NOIR_EVM_WALLET_CONFIG'
-            ? { type: 'GET_EVM_WALLET_PREFERENCE' }
-            : { type: 'REQUEST_EVM_WALLET_CHOICE', wallets }
+            ? { type: 'dapp/wallet-choice', action: 'preference', chain: 'evm' }
+            : { type: 'dapp/wallet-choice', action: 'request', chain: 'evm', wallets }
         )
         window.postMessage(
           { target: 'noir-evm-wallet-router', requestId, response },
@@ -179,6 +180,7 @@ function setupMessageBridge() {
             target: 'noir-evm-wallet-router',
             requestId,
             response: {
+              ok: false,
               error: 'Wallet selection is unavailable. Reload the website and try again.'
             }
           },
@@ -268,13 +270,13 @@ function setupMessageBridge() {
       return
     }
 
-    let requestMessage
+    let requestMessage: Omit<DAppRuntimeRequestMessage, 'type'> & { readonly type: 'dapp/request' }
     try {
       const faviconUrl = CONNECTION_METHODS.has(payload.method)
         ? resolveDocumentFaviconUrl()
         : undefined
       requestMessage = parseDAppRuntimeRequestMessage({
-        type: 'DAPP_REQUEST',
+        type: 'dapp/request',
         requestId,
         chainId,
         ...(faviconUrl === undefined ? {} : { siteMetadata: { faviconUrl } }),
@@ -332,7 +334,7 @@ function setupMessageBridge() {
 
 chrome.runtime.onMessage.addListener((message, sender) => {
   if (getOwnExtensionSenderContext(sender, chrome.runtime.id) !== 'service-worker') return
-  if (message?.type === 'NOIR_EVENT') {
+  if (message?.type === 'dapp/event') {
     let runtimeEvent: NoirRuntimeEventMessage
     try {
       runtimeEvent = parseNoirRuntimeEventMessage(message)

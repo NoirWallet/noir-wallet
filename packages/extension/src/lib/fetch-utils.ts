@@ -1,5 +1,5 @@
-import { DEFAULT_REQUEST_TIMEOUT_MS } from '../config/extension.ts'
-import { nymRequestTimeoutMs } from '../core/nym/routing-state.ts'
+import { DEFAULT_REQUEST_TIMEOUT_MS } from '../config/extension'
+import { nymRequestTimeoutMs } from '../core/nym/routing-state'
 
 const DEFAULT_MAX_BYTES = 8 * 1024 * 1024
 const MAX_ERROR_BYTES = 16 * 1024

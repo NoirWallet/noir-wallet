@@ -4,7 +4,7 @@ import { expect } from '@playwright/test'
 import {
   getAccountNameValidationError,
   normalizeAccountName
-} from '../../../src/core/wallet/account-name.ts'
+} from '../../../src/core/wallet/account-name'
 
 test.describe('Account name', () => {
   test('normalizes a user-entered account name at the provisioning boundary', () => {

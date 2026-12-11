@@ -21,7 +21,7 @@ import {
   type NearImportIntent,
   type NearImportPreviewCandidate
 } from '@/core/chains/near/mnemonic-import'
-import type { SoftwareWalletAddressPreviewResult } from '@/background/wallet/credentials/software-wallet-provisioning'
+import type { SoftwareWalletAddressPreviewResult } from '@/background/credentials/software-wallet-provisioning'
 
 type DiscoveryAccount = NearDiscoveryAccount & { readonly mlDsaFullAccess: boolean }
 

@@ -3,14 +3,14 @@ import { describe, it } from 'node:test'
 import {
   ALL_CHAIN_FEATURE_FLAGS,
   parseEnabledChainFeatureFlags
-} from '../../../../src/config/multichain-feature-flags.ts'
+} from '../../../../src/config/multichain-feature-flags'
 
 import {
   resolveBitcoinFeatureRuntimePolicy,
   resolveEvmFeatureRuntimePolicy,
   resolveNearFeatureRuntimePolicy,
   resolveSolanaFeatureRuntimePolicy
-} from '../../../../src/core/chains/feature-runtime-policy.ts'
+} from '../../../../src/core/chains/feature-runtime-policy'
 
 describe('Chain feature runtime policy', () => {
   it('defaults to Zcash, EVM, and NEAR while keeping deferred chain operations closed', () => {

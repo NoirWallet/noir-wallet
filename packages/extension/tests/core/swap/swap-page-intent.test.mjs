@@ -5,7 +5,7 @@ import {
   resolvePrivateSwapRequested,
   resolveSwapQuotePurpose,
   resolveSwapRouteIntent
-} from '../../../src/popup/pages/swap/utils/swap-page-intent.ts'
+} from '../../../src/popup/pages/swap/utils/swap-page-intent'
 
 const runtime = { shieldSwapSelected: false, sourceMode: 'main' }
 

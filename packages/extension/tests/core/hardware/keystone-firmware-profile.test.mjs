@@ -5,7 +5,7 @@ import {
   KEYSTONE_CHAIN_FIRMWARE_PROFILES,
   KEYSTONE_PRODUCT_CHAINS_BY_PROFILE,
   resolveKeystoneSetupPlan
-} from '../../../src/lib/keystone/firmware-profile.ts'
+} from '../../../src/lib/keystone/firmware-profile'
 
 test.describe('Keystone chain-first firmware planning', () => {
   test('maps Zcash selections to Cypherpunk firmware', () => {

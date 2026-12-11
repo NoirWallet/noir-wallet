@@ -1,8 +1,8 @@
 import { test } from 'node:test'
 import { expect } from '@playwright/test'
 
-import { isAssetVisibleInAssetView } from '../../../src/popup/services/portfolio-presentation.ts'
-import { applyTokenDisplayPolicy } from '../../../src/core/portfolio/portfolio-visibility.ts'
+import { isAssetVisibleInAssetView } from '../../../src/popup/services/portfolio-presentation'
+import { applyTokenDisplayPolicy } from '../../../src/core/portfolio/portfolio-visibility'
 
 function chain(id, family, displayName) {
   return { id, family, displayName }

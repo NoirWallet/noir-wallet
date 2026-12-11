@@ -1,4 +1,4 @@
-import { credentialSession } from '../wallet/credentials/credential-session'
+import { credentialSession } from '../wallet/session/credential-session'
 import { SecureStorage } from '../../core/wallet/secure-storage'
 import {
   getAppliedSidePanelMode,
@@ -10,7 +10,7 @@ import type { MessageHandlers } from '../message-dispatch'
 
 export function createDisplayModeHandlers() {
   return {
-    SET_EXTENSION_DISPLAY_MODE(message, _sender, sendResponse) {
+    'platform/display-mode|set|'(message, _sender, sendResponse) {
       if (typeof message.sidePanelMode !== 'boolean') {
         sendResponse({ success: false, error: 'Invalid extension display mode' })
         return true
@@ -62,7 +62,7 @@ export function createDisplayModeHandlers() {
         })
       return true
     },
-    GET_EXTENSION_DISPLAY_MODE(_message, _sender, sendResponse) {
+    'platform/display-mode|get|'(_message, _sender, sendResponse) {
       enqueueExtensionDisplayModeUpdate(async () => getAppliedSidePanelMode())
         .then(sidePanelMode => sendResponse({ success: true, sidePanelMode }))
         .catch(error => {

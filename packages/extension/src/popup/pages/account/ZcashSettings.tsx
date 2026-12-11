@@ -221,7 +221,8 @@ export function ZcashSettings() {
     ) => {
       if (
         getOwnExtensionSenderContext(sender, chrome.runtime.id) !== 'service-worker' ||
-        message.type !== 'SYNC_PROGRESS' ||
+        message.type !== 'network/sync' ||
+        (message as { action?: string }).action !== 'progress' ||
         message.walletId !== walletId ||
         typeof message.isSyncing !== 'boolean'
       ) {
@@ -233,7 +234,7 @@ export function ZcashSettings() {
 
     chrome.runtime.onMessage.addListener(onSyncProgress)
     void chrome.runtime
-      .sendMessage({ type: 'GET_SYNC_STATE', walletId, accountId })
+      .sendMessage({ type: 'network/sync', action: 'state', walletId, accountId })
       .then(snapshot => {
         if (!cancelled && progressEvents === 0 && typeof snapshot?.isSyncing === 'boolean') {
           setWaitingForSync(snapshot.isSyncing)

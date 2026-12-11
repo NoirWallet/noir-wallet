@@ -4,11 +4,11 @@ import { expect } from '@playwright/test'
 import {
   createKeyringCommandSuccess,
   parseKeyringCommand
-} from '../../../../src/core/keyring/ports/index.ts'
-import { parseKeyDomainId } from '../../../../src/core/keyring/domain/index.ts'
-import { parseSigningCommandId } from '../../../../src/core/keyring/ports/index.ts'
-import { decodeChromeRuntimeCommand } from '../../../../src/infrastructure/keyring/multichain/chrome-runtime-codec.ts'
-import { EvmMultichainSigningClient } from '../../../../src/infrastructure/keyring/multichain/evm-signing-client.ts'
+} from '../../../../src/core/keyring/ports/index'
+import { parseKeyDomainId } from '../../../../src/core/keyring/domain/index'
+import { parseSigningCommandId } from '../../../../src/core/keyring/ports/index'
+import { decodeChromeRuntimeCommand } from '../../../../src/infrastructure/keyring/multichain/chrome-runtime-codec'
+import { EvmMultichainSigningClient } from '../../../../src/infrastructure/keyring/multichain/evm-signing-client'
 
 const chainId = 'eip155:1'
 const keyDomainId = parseKeyDomainId('key-domain:evm-signing-test')

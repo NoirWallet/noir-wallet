@@ -3,9 +3,9 @@ import { describe, it } from 'node:test'
 import {
   areNewHardwareWalletFamiliesEnabled,
   isNewWalletFamilyEnabled
-} from '../../../../src/core/chains/feature-runtime-policy.ts'
-import { assertDisabledChainEndpointsUnchanged } from '../../../../src/core/chains/disabled-chain-endpoint-policy.ts'
-import { BackgroundMultichainSessionDAppHandler } from '../../../../src/background/dapp/multichain-session-dapp-handler.ts'
+} from '../../../../src/core/chains/feature-runtime-policy'
+import { assertDisabledChainEndpointsUnchanged } from '../../../../src/core/chains/disabled-chain-endpoint-policy'
+import { BackgroundMultichainSessionDAppHandler } from '../../../../src/background/dapp/connections/multichain-session-dapp-handler'
 
 const betaFlags = ['chain.zcash', 'chain.evm']
 const allFlags = ['chain.zcash', 'chain.evm', 'chain.bitcoin', 'chain.solana', 'chain.near']

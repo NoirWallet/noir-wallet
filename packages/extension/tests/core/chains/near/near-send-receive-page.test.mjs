@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs'
 import { describe, it } from 'node:test'
 import { fileURLToPath } from 'node:url'
 
-import { describeNearPrivateSendRoute } from '../../../../src/popup/services/near-send-routing.ts'
+import { describeNearPrivateSendRoute } from '../../../../src/popup/services/near-send-routing'
 import {
   NEAR_PRIVATE_SEND_TOGGLE_MESSAGE,
   buildNearPrivateSendRouteInput,
@@ -16,7 +16,7 @@ import {
   revealNearIncognitoAddress,
   selectNearReceiveAddress,
   selectNearSendCatalogAccount
-} from '../../../../src/popup/services/near-send-receive-page.ts'
+} from '../../../../src/popup/services/near-send-receive-page'
 
 const now = Date.parse('2026-11-23T06:00:00.000Z')
 const main = 'alice.near'

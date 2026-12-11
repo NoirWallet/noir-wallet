@@ -17,7 +17,7 @@ import { SendTransferView } from '@/popup/components/transaction/SendTransferVie
 import { useBitcoinSendTransfer } from '@/popup/hooks/useBitcoinSendTransfer'
 import { useSendTransfer, type SendTransferConfig } from '@/popup/hooks/useSendTransfer'
 import type { BitcoinTransferSubmission } from '@/popup/services/bitcoin-wallet-client'
-import { projectNearPublicSendAsset } from '@/services/swap/popup/near-quote-asset-execution'
+import { projectNearPublicSendAsset } from '@/popup/pages/swap/model/near-quote-asset-execution'
 import {
   nearWalletClient,
   type NearTransferReview,

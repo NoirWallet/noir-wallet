@@ -15,7 +15,7 @@ import {
   statusLine,
   submitNote,
   totalPoints
-} from '../src/home/feedbackProgram.ts'
+} from '../src/home/feedbackProgram'
 
 const START = '2026-12-01T16:00:00Z'
 

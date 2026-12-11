@@ -1,12 +1,12 @@
 import { test } from 'node:test'
 import { expect } from '@playwright/test'
 
-import { mapWasmAccountBalanceToZcashBalance } from '../../../src/core/wallet/balance-summary.ts'
+import { mapWasmAccountBalanceToZcashBalance } from '../../../src/core/wallet/balance-summary'
 import {
   LEGACY_POOL_PRIVACY_NOTICE_STORAGE_KEY,
   hasLegacyOrchardBalance,
   shouldShowLegacyPoolPrivacyNotice
-} from '../../../src/lib/legacy-pool-privacy-notice.ts'
+} from '../../../src/lib/legacy-pool-privacy-notice'
 
 test.describe('Legacy pool privacy notice', () => {
   test('preserves per-pool totals from the WASM balance summary', () => {

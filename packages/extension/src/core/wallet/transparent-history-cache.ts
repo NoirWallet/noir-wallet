@@ -1,4 +1,4 @@
-import type { VerboseTransaction } from '../../lib/zcash-node-rpc.ts'
+import type { VerboseTransaction } from '../../lib/zcash-node-rpc'
 
 export interface PartitionedVerboseTransactions {
   reusable: Map<string, VerboseTransaction>

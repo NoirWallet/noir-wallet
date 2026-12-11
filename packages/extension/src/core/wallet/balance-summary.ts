@@ -1,6 +1,6 @@
-import { WALLET_CONFIG, ZEC_DECIMALS } from '../../config/wallet.ts'
-import { formatBaseUnitDecimalAmount } from '../../lib/number-format.ts'
-import type { ZcashBalance } from '../../types/wallet.ts'
+import { WALLET_CONFIG, ZEC_DECIMALS } from '../../config/wallet'
+import { formatBaseUnitDecimalAmount } from '../../lib/number-format'
+import type { ZcashBalance } from '../../types/wallet'
 
 export type WasmAccountBalanceSummary = {
   sapling_balance?: bigint | number | string

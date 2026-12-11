@@ -1,5 +1,5 @@
 import type { NearIntentsToken } from '@/services/clients/near-intents/types'
-import { swapTokenBalanceKey } from '../../services/swap/popup/page-model'
+import { swapTokenBalanceKey } from '../../popup/pages/swap/model/page-model'
 import { parseTokenBalanceDecimal } from './token-balance-format'
 
 interface RankedToken {

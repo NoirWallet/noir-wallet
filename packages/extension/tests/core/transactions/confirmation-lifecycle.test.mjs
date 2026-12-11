@@ -7,26 +7,26 @@ import {
   normalizeTxHash,
   localTxHashSet,
   isDuplicateWasmRow
-} from '../../../src/lib/tx-history-dedup.ts'
+} from '../../../src/lib/tx-history-dedup'
 import {
   getCrossChainCompletionStatus,
   isZcashDestination,
   isIntentsSettledTransaction,
   needsRelayStatusRecovery
-} from '../../../src/core/transactions/domain/cross-chain-settlement.ts'
-import { WALLET_CONFIG } from '../../../src/config/wallet.ts'
+} from '../../../src/core/transactions/domain/cross-chain-settlement'
+import { WALLET_CONFIG } from '../../../src/config/wallet'
 import {
   getRequiredConfirmations,
   getZcashConfirmationHeight,
   mergeTransactionUpdate,
   resolveMinedTransactionStatus,
   synchronizeInternalTransferConfirmations
-} from '../../../src/lib/transaction-status.ts'
+} from '../../../src/lib/transaction-status'
 import {
   formatConfirmingStatus,
   getTransactionStatusCopy
-} from '../../../src/lib/transaction-status-copy.ts'
-import { isWalletSettlementComplete } from '../../../src/lib/wallet-settlement.ts'
+} from '../../../src/lib/transaction-status-copy'
+import { isWalletSettlementComplete } from '../../../src/lib/wallet-settlement'
 
 function tx(overrides) {
   return {
@@ -357,23 +357,26 @@ test.describe('Withdraw monitor continuation', () => {
 
 test.describe('Source invariants for confirmation lifecycle', () => {
   const monitorSource = readFileSync(
-    new URL('../../../src/background/transactions/zcash-tx-monitor.ts', import.meta.url),
+    new URL('../../../src/background/network/zcash/zcash-tx-monitor.ts', import.meta.url),
     'utf-8'
   )
   const transactionMonitorSource = readFileSync(
-    new URL('../../../src/background/transactions/transaction-monitor.ts', import.meta.url),
+    new URL('../../../src/services/clients/near-intents/intents-progress-monitor.ts', import.meta.url),
     'utf-8'
   )
   const backgroundStartupSource = readFileSync(
-    new URL('../../../src/background/platform/background-startup-runtime.ts', import.meta.url),
+    new URL(
+      '../../../src/background/network/zcash/background-zcash-transaction-runtime.ts',
+      import.meta.url
+    ),
     'utf-8'
   )
   const walletTypes = readFileSync(
     new URL('../../../src/types/wallet.ts', import.meta.url),
     'utf-8'
   )
-  const zcashWalletRuntimeSource = readFileSync(
-    new URL('../../../src/background/wallet/zcash-wallet-runtime.ts', import.meta.url),
+  const historyMappingSource = readFileSync(
+    new URL('../../../src/background/network/zcash/wallet-history-mapping.ts', import.meta.url),
     'utf-8'
   )
 
@@ -406,7 +409,7 @@ test.describe('Source invariants for confirmation lifecycle', () => {
   test('TransactionMonitor continues polling when Zcash destination SUCCESS has no dest hash', () => {
     assert.match(
       transactionMonitorSource,
-      /if \(completionStatus === 'relay_confirmed' && !destinationHash\) \{[\s\S]*?await transactionRecorder\.updateTransaction\(accountKey, transactionId, updates\)[\s\S]*?return\s*\}/
+      /if \(completionStatus === 'relay_confirmed' && !destinationHash\) \{[\s\S]*?await this\.deps\.recorder\.updateTransaction\(accountKey, transactionId, updates\)[\s\S]*?return\s*\}/
     )
   })
 
@@ -419,7 +422,7 @@ test.describe('Source invariants for confirmation lifecycle', () => {
   })
 
   test('WASM history resolves confirmation status by transaction type', () => {
-    assert.match(zcashWalletRuntimeSource, /resolveMinedTransactionStatus/)
-    assert.match(zcashWalletRuntimeSource, /chainTip,[\s\S]*?type/)
+    assert.match(historyMappingSource, /resolveMinedTransactionStatus/)
+    assert.match(historyMappingSource, /chainTip,[\s\S]*?type/)
   })
 })

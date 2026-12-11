@@ -1,3 +1,5 @@
+import { request as sendRuntimeRequest } from '@/lib/runtime-request'
+import { isRuntimeReply } from '@/background/runtime/response'
 import { useEffect, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import type { EvmWalletChoiceRequest, EvmWalletOption } from '@/lib/evm-wallet-preference'
@@ -5,7 +7,9 @@ import { PageHeader } from '../../components/common/PageHeader'
 import { Button } from '../../components/ui/button'
 
 function parseChoice(value: unknown, requestId: string): EvmWalletChoiceRequest | null {
-  if (!value || typeof value !== 'object' || !('result' in value)) return null
+  if (!isRuntimeReply(value) || !value.ok || !value.result || typeof value.result !== 'object') {
+    return null
+  }
   const request = value.result
   if (!request || typeof request !== 'object') return null
   if (!('requestId' in request) || request.requestId !== requestId) return null
@@ -82,8 +86,12 @@ export function EvmWalletChoice() {
     }
     setLoading(true)
     setError(null)
-    void chrome.runtime
-      .sendMessage({ type: 'GET_EVM_WALLET_CHOICE', requestId })
+    void sendRuntimeRequest({
+      type: 'dapp/wallet-choice',
+      action: 'get',
+      chain: 'evm',
+      requestId
+    })
       .then((response: unknown) => {
         if (!active) return
         const choice = parseChoice(response, requestId)
@@ -106,18 +114,16 @@ export function EvmWalletChoice() {
     setBusy(true)
     setError(null)
     try {
-      const response: unknown = await chrome.runtime.sendMessage({
-        type: 'RESOLVE_EVM_WALLET_CHOICE',
+      const response = await sendRuntimeRequest({
+        type: 'dapp/wallet-choice',
+        action: 'resolve',
+        chain: 'evm',
         requestId,
         walletId
       })
-      if (
-        !response ||
-        typeof response !== 'object' ||
-        !('result' in response) ||
-        response.result !== true
-      )
+      if (!isRuntimeReply(response) || !response.ok || response.result !== true) {
         throw new Error('Choice was not accepted')
+      }
       setCompleted(true)
       window.close()
     } catch {

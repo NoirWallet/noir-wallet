@@ -3,17 +3,17 @@ import { describe, test } from 'node:test'
 import {
   getFundingBalance,
   getFundingAmountError
-} from '../../../../src/core/wallet/funding-balance.ts'
+} from '../../../../src/core/wallet/funding-balance'
 import {
   getFundingSourceOptions,
   getFundingSourceUnavailableReason
-} from '../../../../src/core/wallet/funding-source.ts'
+} from '../../../../src/core/wallet/funding-source'
 import {
   resolveZcashFundingAvailability,
   resolveZcashTransferAvailability
-} from '../../../../src/popup/services/transfer-availability.ts'
-import { resolveZcashSelfTransfer } from '../../../../src/popup/services/zcash-self-transfer.ts'
-import { resolveZcashTransparentShieldMaximum } from '../../../../src/popup/services/zcash-send-validation.ts'
+} from '../../../../src/popup/services/transfer-availability'
+import { resolveZcashSelfTransfer } from '../../../../src/popup/services/zcash-self-transfer'
+import { resolveZcashTransparentShieldMaximum } from '../../../../src/popup/services/zcash-send-validation'
 
 const balance = {
   shielded: '2',

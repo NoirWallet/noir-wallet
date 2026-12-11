@@ -24,7 +24,7 @@ test('address book retries a failed storage read before importing legacy contact
 
   try {
     const { initializeAddressBook, useAddressBookStore } =
-      await import('../../../src/store/address-book-store.ts')
+      await import('../../../src/store/address-book-store')
     await useAddressBookStore.persist.rehydrate()
     failRead = true
 

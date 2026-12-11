@@ -1,3 +1,4 @@
+import { request } from '@/lib/runtime-request'
 import {
   NEAR_WALLET_RUNTIME_ERROR_CODES,
   createNearWalletRuntimeError,
@@ -133,13 +134,27 @@ function parseRuntimeError(value: unknown): NearWalletClientError {
   return new NearWalletClientError(canonical.code, canonical.message)
 }
 
+function parseStructuredError(value: unknown): unknown {
+  if (typeof value !== 'string') {
+    throw new NearWalletClientError('invalid-response', 'Invalid NEAR runtime error')
+  }
+  try {
+    return JSON.parse(value) as unknown
+  } catch {
+    throw new NearWalletClientError('invalid-response', 'Invalid NEAR runtime error')
+  }
+}
+
 function parseRuntimeResult<T>(value: unknown, parseResult: (result: unknown) => T): T {
   const response = readRecord(value, 'NEAR runtime response')
-  if (Object.prototype.hasOwnProperty.call(response, 'error')) {
-    assertExactKeys(response, ['error'], 'NEAR runtime error response')
-    throw parseRuntimeError(response.error)
+  if (response.ok === false) {
+    assertExactKeys(response, ['ok', 'error'], 'NEAR runtime error response')
+    throw parseRuntimeError(parseStructuredError(response.error))
   }
-  assertExactKeys(response, ['result'], 'NEAR runtime result response')
+  if (response.ok !== true) {
+    throw new NearWalletClientError('invalid-response', 'NEAR runtime response has invalid fields')
+  }
+  assertExactKeys(response, ['ok', 'result'], 'NEAR runtime result response')
   try {
     return parseResult(response.result)
   } catch (error) {
@@ -486,7 +501,9 @@ export function createNearWalletClient(sendMessage: NearRuntimeMessenger): NearW
       const intent = parseClientInput(() => parseIntent(intentValue))
       return send(
         {
-          type: 'PREPARE_NEAR_TRANSFER',
+          type: 'network/transfer',
+          action: 'prepare',
+          chain: 'near',
           intent,
           ...(options?.nearIntentsBinding === undefined
             ? {}
@@ -499,7 +516,9 @@ export function createNearWalletClient(sendMessage: NearRuntimeMessenger): NearW
       const intent = parseClientInput(() => parsePrivateSendIntent(intentValue))
       return send(
         {
-          type: 'PREPARE_NEAR_TRANSFER',
+          type: 'network/transfer',
+          action: 'prepare',
+          chain: 'near',
           intent: {
             kind: 'near-private-send',
             source: intent.source,
@@ -516,8 +535,9 @@ export function createNearWalletClient(sendMessage: NearRuntimeMessenger): NearW
     },
     getPendingTransfer: async (transactionIdValue: TransactionId) => {
       const transactionId = parseClientInput(() => parseTransactionId(transactionIdValue))
-      return send({ type: 'GET_PENDING_NEAR_TRANSFER', transactionId }, value =>
-        value === null ? null : parseReview(value, transactionId)
+      return send(
+        { type: 'network/transfer', action: 'pending', chain: 'near', transactionId },
+        value => (value === null ? null : parseReview(value, transactionId))
       )
     },
     approveTransfer: async (transactionIdValue: TransactionId, fingerprintValue: string) => {
@@ -526,38 +546,45 @@ export function createNearWalletClient(sendMessage: NearRuntimeMessenger): NearW
         if (!/^[0-9a-f]{64}$/.test(fingerprintValue)) throw new Error('Invalid fingerprint')
         return fingerprintValue
       })
-      return send({ type: 'APPROVE_NEAR_TRANSFER', transactionId, payloadFingerprint }, value =>
-        parseSubmission(value, transactionId)
+      return send(
+        {
+          type: 'network/transfer',
+          action: 'approve',
+          chain: 'near',
+          transactionId,
+          payloadFingerprint
+        },
+        value => parseSubmission(value, transactionId)
       )
     },
     rejectTransfer: async (transactionIdValue: TransactionId) => {
       const transactionId = parseClientInput(() => parseTransactionId(transactionIdValue))
-      return send({ type: 'REJECT_NEAR_TRANSFER', transactionId }, value => {
-        const graph = parseTransactionGraph(value)
-        if (graph.root.id !== transactionId) {
-          throw new Error('NEAR rejection does not match its transaction')
+      return send(
+        { type: 'network/transfer', action: 'reject', chain: 'near', transactionId },
+        value => {
+          const graph = parseTransactionGraph(value)
+          if (graph.root.id !== transactionId) {
+            throw new Error('NEAR rejection does not match its transaction')
+          }
+          return graph
         }
-        return graph
-      })
+      )
     },
     resumeTransfer: async (transactionIdValue: TransactionId) => {
       const transactionId = parseClientInput(() => parseTransactionId(transactionIdValue))
-      return send({ type: 'RESUME_NEAR_TRANSFER', transactionId }, value =>
-        parseSubmission(value, transactionId)
+      return send(
+        { type: 'network/transfer', action: 'resume', chain: 'near', transactionId },
+        value => parseSubmission(value, transactionId)
       )
     },
     getTransferActivity: async (graphValue: TransactionGraph) => {
       const graph = parseClientInput(() => parseTransactionGraph(graphValue))
-      const response = await sendMessage({ type: 'GET_ACTIVITY', action: 'read' })
-      try {
-        return parseOnchainTransferActivityResponse(response, graph)
-      } catch {
-        throw new NearWalletClientError('invalid-response', 'Invalid NEAR activity result')
-      }
+      return parseRuntimeResult(
+        await sendMessage({ type: 'activity/read', action: 'read' }),
+        value => parseOnchainTransferActivityResponse(value, graph)
+      )
     }
   })
 }
 
-export const nearWalletClient = createNearWalletClient(message =>
-  chrome.runtime.sendMessage(message)
-)
+export const nearWalletClient = createNearWalletClient(message => request(message))

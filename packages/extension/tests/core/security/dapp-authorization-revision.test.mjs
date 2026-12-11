@@ -9,11 +9,11 @@ import {
   getConnectionAccountRefs,
   getConnectionChainAuthorization,
   parseStoredDAppConnection
-} from '../../../src/core/dapp/dapp-manager.ts'
-import { initializeEvmSiteNetworks } from '../../../src/background/dapp/wallet-dapp-evm-networks.ts'
-import { handleShieldDAppRequest } from '../../../src/services/shield/background/dapp-handler.ts'
-import { AccountContextTransitionCoordinator } from '../../../src/background/wallet/account-context-transition.ts'
-import { shouldAutoConnectDApp } from '../../../src/core/dapp/first-party-policy.ts'
+} from '../../../src/core/dapp/dapp-manager'
+import { initializeEvmSiteNetworks } from '../../../src/background/dapp/connections/wallet-dapp-evm-networks'
+import { handleShieldDAppRequest } from '../../../src/services/shield/dapp-handler'
+import { AccountContextTransitionCoordinator } from '../../../src/background/account/account-context-transition'
+import { shouldAutoConnectDApp } from '../../../src/core/dapp/first-party-policy'
 
 const require = createRequire(import.meta.url)
 const typescript = require('typescript')
@@ -293,7 +293,7 @@ function balanceHandlerFixture(manager) {
     available: '2'
   }
   const source = readFileSync(
-    new URL('../../../src/background/dapp/dapp-handler.ts', import.meta.url),
+    new URL('../../../src/background/dapp/shared/dapp-handler.ts', import.meta.url),
     'utf8'
   )
   const { outputText } = typescript.transpileModule(source, {
@@ -314,7 +314,7 @@ function balanceHandlerFixture(manager) {
     '@/core/wallet/hardware-wallet-data': {
       isZcashHardwareKeySource: keySource => keySource === 'keystone' || keySource === 'ledger'
     },
-    '../../core/dapp/dapp-manager': {
+    '../../../core/dapp/dapp-manager': {
       dappManager: manager,
       connectionAuthorizesAccount,
       getConnectionAccountRefs,
@@ -324,21 +324,21 @@ function balanceHandlerFixture(manager) {
     '@/core/chains/registry': {
       getZcashChainId: () => 'bip122:00040fe8ec8471911baa1db1266ea15d'
     },
-    '../wallet/credentials/credential-session': {
+    '../../wallet/session/credential-session': {
       credentialSession: {
         hasUnlockSession: async () => session.unlocked,
         getCredentialBinding: async () => ({ kind: 'credential' })
       }
     },
-    '../wallet/zcash-wallet-runtime': { backgroundZcashWalletRuntime: runtime },
-    '../wallet/sync-scheduler': {
+    '../../network/zcash/zcash-wallet-runtime': { backgroundZcashWalletRuntime: runtime },
+    '../../network/zcash/sync-scheduler': {
       syncScheduler: {
         requestPassiveSync() {},
         onRequestSync() {}
       },
       withTxSyncPause: (_walletId, operation) => operation()
     },
-    '../wallet/account-context-transition': {
+    '../../accounts/account-context-transition': {
       accountContextTransition: new AccountContextTransitionCoordinator()
     },
     '@/store/wallet-store': {
@@ -373,7 +373,7 @@ function balanceHandlerFixture(manager) {
       formatWalletName: item => item.name
     },
     '@/core/zcash/wallet-rpc-errors': { isRetryableWalletRpcError: () => false },
-    '@/background/analytics/reporter': { trackEvent() {}, ANALYTICS_EVENTS: {}, PAGE_IDS: {} }
+    '@/background/platform/analytics/reporter': { trackEvent() {}, ANALYTICS_EVENTS: {}, PAGE_IDS: {} }
   }
   new Function('require', 'module', 'exports', outputText)(
     specifier => dependencies[specifier] ?? {},

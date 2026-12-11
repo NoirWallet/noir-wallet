@@ -1,8 +1,8 @@
 import { test } from 'node:test'
 import { expect } from '@playwright/test'
 
-import { DEFAULT_ENABLED_CHAIN_FEATURE_FLAGS } from '../../../src/config/multichain-feature-flags.ts'
-import { resolveHomeActionAvailability } from '../../../src/popup/services/home-action-availability.ts'
+import { DEFAULT_ENABLED_CHAIN_FEATURE_FLAGS } from '../../../src/config/multichain-feature-flags'
+import { resolveHomeActionAvailability } from '../../../src/popup/services/home-action-availability'
 
 const PEA = 'ab'.repeat(32)
 const FLAGS = DEFAULT_ENABLED_CHAIN_FEATURE_FLAGS

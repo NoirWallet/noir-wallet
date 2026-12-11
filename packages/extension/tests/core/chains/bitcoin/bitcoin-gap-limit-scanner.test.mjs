@@ -1,13 +1,13 @@
 import { test } from 'node:test'
 import { expect } from '@playwright/test'
 
-import { parseChainId } from '../../../../src/core/chains/registry/index.ts'
-import { BITCOIN_FIRST_SLICE_DISCOVERY_TARGETS } from '../../../../src/core/chains/bitcoin/index.ts'
-import { parseKeyDomainId } from '../../../../src/core/keyring/domain/index.ts'
+import { parseChainId } from '../../../../src/core/chains/registry/index'
+import { BITCOIN_FIRST_SLICE_DISCOVERY_TARGETS } from '../../../../src/core/chains/bitcoin/index'
+import { parseKeyDomainId } from '../../../../src/core/keyring/domain/index'
 import {
   BitcoinDiscoveryError,
   BitcoinGapLimitScanner
-} from '../../../../src/infrastructure/chains/bitcoin/bitcoin-gap-limit-scanner.ts'
+} from '../../../../src/infrastructure/chains/bitcoin/bitcoin-gap-limit-scanner'
 
 const chainId = parseChainId('bip122:000000000019d6689c085ae165831e93').id
 const keyDomainId = parseKeyDomainId('key-domain:bitcoin-scanner-test')

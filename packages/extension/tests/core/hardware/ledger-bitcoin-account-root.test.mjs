@@ -1,10 +1,10 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 
-import { selectBitcoinCoins } from '../../../src/infrastructure/chains/bitcoin/bitcoin-coin-selection.ts'
-import { collectBitcoinSpendableUtxos } from '../../../src/infrastructure/chains/bitcoin/bitcoin-spendable-utxos.ts'
-import { bitcoinAccountRootFromPath } from '../../../src/infrastructure/chains/bitcoin/bitcoin-transaction-model.ts'
-import { assertBitcoinDiscoveryTargetExtension } from '../../../src/infrastructure/chains/bitcoin/bitcoin-discovery-persistence-progress.ts'
+import { selectBitcoinCoins } from '../../../src/infrastructure/chains/bitcoin/bitcoin-coin-selection'
+import { collectBitcoinSpendableUtxos } from '../../../src/infrastructure/chains/bitcoin/bitcoin-spendable-utxos'
+import { bitcoinAccountRootFromPath } from '../../../src/infrastructure/chains/bitcoin/bitcoin-transaction-model'
+import { assertBitcoinDiscoveryTargetExtension } from '../../../src/infrastructure/chains/bitcoin/bitcoin-discovery-persistence-progress'
 
 const chainId = 'bip122:000000000019d6689c085ae165831e93'
 const address = 'bc1qcr8te4kr609gcawutmrza0j4xv80jy8z306fyu'

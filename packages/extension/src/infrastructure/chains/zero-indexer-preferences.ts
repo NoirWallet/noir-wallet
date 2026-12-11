@@ -1,3 +1,5 @@
+import { request } from '@/lib/runtime-request'
+import { isRuntimeReply, runtimeReplyRecord } from '@/background/runtime/response'
 import { parseZeroIndexerRuntimeOptions, type ZeroIndexerOptions } from '@/core/zcash/zero-indexer'
 import {
   decodePersistedWalletSettings,
@@ -16,17 +18,25 @@ export function parseZeroIndexerEnabled(raw: unknown): boolean {
   return state?.zeroIndexerEnabled !== false
 }
 
+function backgroundRecord(value: unknown): Record<string, unknown> | null {
+  if (isRuntimeReply(value)) return runtimeReplyRecord(value)
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return null
+  return value as Record<string, unknown>
+}
+
 export async function readZeroIndexerOptionsForWorker(
   network: Network
 ): Promise<ZeroIndexerOptions | null> {
-  const response: unknown = await chrome.runtime.sendMessage({
-    type: 'GET_ZERO_INDEXER_OPTIONS',
-    network
-  })
-  if (!response || typeof response !== 'object' || Array.isArray(response)) {
+  const result = backgroundRecord(
+    await request({
+      type: 'network/privacy',
+      action: 'options',
+      network
+    })
+  )
+  if (!result) {
     throw new Error('Invalid privacy broadcast configuration response')
   }
-  const result = response as Record<string, unknown>
   if (result.success !== true) {
     throw new Error('Privacy broadcast configuration is unavailable')
   }

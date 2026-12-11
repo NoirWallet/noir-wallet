@@ -1,12 +1,12 @@
 import { test } from 'node:test'
 import { expect } from '@playwright/test'
 
-import { hasObservedEvmReceipt } from '../../../../src/infrastructure/chains/evm/evm-indexed-activity.ts'
-import { EvmRpcError } from '../../../../src/infrastructure/chains/evm/evm-rpc-client.ts'
+import { hasObservedEvmReceipt } from '../../../../src/infrastructure/chains/evm/evm-indexed-activity'
+import { EvmRpcError } from '../../../../src/infrastructure/chains/evm/evm-rpc-client'
 import {
   createCachedEvmActivityHistorySource,
   createCachedOnlyEvmActivityHistorySource
-} from '../../../../src/infrastructure/chains/evm/evm-cached-history-source.ts'
+} from '../../../../src/infrastructure/chains/evm/evm-cached-history-source'
 
 const chainId = 'eip155:1'
 const address = `0x${'1'.repeat(40)}`

@@ -5,8 +5,8 @@ import {
   RetainedV1InventoryCoordinator,
   RetainedV1MigrationCoordinator,
   RetainedV1ReconciliationCoordinator
-} from '../../../src/infrastructure/keyring/migration/index.ts'
-import { discoverV1Metadata } from '../../../src/infrastructure/persistence/migrations/index.ts'
+} from '../../../src/infrastructure/keyring/migration/index'
+import { discoverV1Metadata } from '../../../src/infrastructure/persistence/migrations/index'
 import { V1_MIGRATION_FIXTURES } from '../../fixtures/v1-migration-fixtures.mjs'
 
 const chains = Object.freeze({

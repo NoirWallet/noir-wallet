@@ -1,14 +1,14 @@
 import assert from 'node:assert/strict'
 import { afterEach, describe, it } from 'node:test'
-import { getEvmNetworkConfig } from '../../../../src/config/networks.ts'
+import { getEvmNetworkConfig } from '../../../../src/config/networks'
 import {
   DEFAULT_CHAIN_ENDPOINT_SETTINGS,
   setActiveChainEndpointSettings,
   withChainRpcEndpoint
-} from '../../../../src/core/chains/chain-endpoint-settings.ts'
-import { createConfiguredEvmRpcClient } from '../../../../src/infrastructure/chains/evm/index.ts'
-import { createEvmRpcFailoverClient } from '../../../../src/infrastructure/chains/evm/evm-rpc-failover-client.ts'
-import { setActiveRpcRegistryDocument } from '../../../../src/infrastructure/chains/rpc-registry-client.ts'
+} from '../../../../src/core/chains/chain-endpoint-settings'
+import { createConfiguredEvmRpcClient } from '../../../../src/infrastructure/chains/evm/index'
+import { createEvmRpcFailoverClient } from '../../../../src/infrastructure/chains/evm/evm-rpc-failover-client'
+import { setActiveRpcRegistryDocument } from '../../../../src/infrastructure/chains/rpc-registry-client'
 
 const address = '0x1111111111111111111111111111111111111111'
 const primary = { id: 'primary', label: 'Primary', url: 'https://primary.example' }

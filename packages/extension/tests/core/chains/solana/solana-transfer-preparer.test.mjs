@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto'
 import { test } from 'node:test'
 import { expect } from '@playwright/test'
 
-import { SOLANA_NETWORKS } from '../../../../src/config/networks.ts'
+import { SOLANA_NETWORKS } from '../../../../src/config/networks'
 import {
   prepareSolanaNativeTransfer,
   prepareSolanaTokenTransfer,
@@ -10,7 +10,7 @@ import {
   parsePreparedSolanaNativeTransfer,
   parsePreparedSolanaTokenTransfer,
   SolanaTransferError
-} from '../../../../src/infrastructure/chains/solana/solana-transfer-preparer.ts'
+} from '../../../../src/infrastructure/chains/solana/solana-transfer-preparer'
 
 const sender = 'HAgk14JpMQLgt6rVgv7cBQFJWFto5Dqxi472uT3DKpqk'
 const recipient = 'SysvarRent111111111111111111111111111111111'

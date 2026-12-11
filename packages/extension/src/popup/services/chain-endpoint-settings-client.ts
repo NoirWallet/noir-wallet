@@ -1,3 +1,4 @@
+import { request } from '@/lib/runtime-request'
 import {
   parseChainEndpointSettings,
   type ChainEndpointSettings,
@@ -26,16 +27,13 @@ function readRecord(value: unknown, label: string): Record<string, unknown> {
 
 function parseResponse(value: unknown): ChainEndpointSettings {
   const response = readRecord(value, 'chain endpoint settings response')
-  if (Object.prototype.hasOwnProperty.call(response, 'error')) {
-    if (Object.keys(response).length !== 1 || typeof response.error !== 'string') {
+  if (response.ok === false) {
+    if (Object.keys(response).length !== 2 || typeof response.error !== 'string') {
       throw new ChainEndpointSettingsClientError('Invalid chain endpoint settings error')
     }
     throw new ChainEndpointSettingsClientError(response.error)
   }
-  if (
-    Object.keys(response).length !== 1 ||
-    !Object.prototype.hasOwnProperty.call(response, 'result')
-  ) {
+  if (response.ok !== true || Object.keys(response).length !== 2) {
     throw new ChainEndpointSettingsClientError('Invalid chain endpoint settings response')
   }
   try {
@@ -47,26 +45,35 @@ function parseResponse(value: unknown): ChainEndpointSettings {
 
 export function createChainEndpointSettingsClient(sendMessage: RuntimeMessenger) {
   return Object.freeze({
-    read: async () => parseResponse(await sendMessage({ type: 'GET_CHAIN_ENDPOINT_SETTINGS' })),
+    read: async () =>
+      parseResponse(await sendMessage({ type: 'network/settings', action: 'endpoints' })),
     apply: async (settings: ChainEndpointSettings, expectedSettings: ChainEndpointSettings) =>
       parseResponse(
         await sendMessage({
-          type: 'APPLY_CHAIN_ENDPOINT_SETTINGS',
+          type: 'network/settings',
+          action: 'apply',
           settings: parseChainEndpointSettings(settings),
           expectedSettings: parseChainEndpointSettings(expectedSettings)
         })
       ),
     saveCustomEvmNetwork: async (network: CustomEvmNetwork, expectedNetwork?: CustomEvmNetwork) =>
       parseResponse(
-        await sendMessage({ type: 'SAVE_CUSTOM_EVM_NETWORK', network, expectedNetwork })
+        await sendMessage({
+          type: 'network/settings',
+          action: 'save-custom',
+          network,
+          expectedNetwork
+        })
       ),
     removeCustomEvmNetwork: async (network: CustomEvmNetwork) =>
-      parseResponse(await sendMessage({ type: 'REMOVE_CUSTOM_EVM_NETWORK', network })),
+      parseResponse(
+        await sendMessage({ type: 'network/settings', action: 'remove-custom', network })
+      ),
     selectActiveEvmChain: async (chainId: string) =>
-      parseResponse(await sendMessage({ type: 'SELECT_ACTIVE_EVM_CHAIN', chainId }))
+      parseResponse(
+        await sendMessage({ type: 'network/settings', action: 'select-chain', chainId })
+      )
   })
 }
 
-export const chainEndpointSettingsClient = createChainEndpointSettingsClient(message =>
-  chrome.runtime.sendMessage(message)
-)
+export const chainEndpointSettingsClient = createChainEndpointSettingsClient(request)

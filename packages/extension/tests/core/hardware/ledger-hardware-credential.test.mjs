@@ -10,17 +10,17 @@ import {
   createLedgerHardwareCredential,
   legacyZcashHardwareWalletData,
   findLedgerPublicAccount
-} from '../../../src/core/wallet/hardware-wallet-data.ts'
-import { deriveLedgerBitcoinAddress } from '../../../src/lib/ledger/bitcoin-model.ts'
-import { parseHardwareCredentialMetadata } from '../../../src/core/keyring/domain/hardware-credential.ts'
-import { encodeSolanaBase58 } from '../../../src/infrastructure/chains/solana/solana-rpc-codecs.ts'
-import { nearPublicKeyFromImplicitAccountId } from '../../../src/core/chains/near/identifiers.ts'
+} from '../../../src/core/wallet/hardware-wallet-data'
+import { deriveLedgerBitcoinAddress } from '../../../src/lib/ledger/bitcoin-model'
+import { parseHardwareCredentialMetadata } from '../../../src/core/keyring/domain/hardware-credential'
+import { encodeSolanaBase58 } from '../../../src/infrastructure/chains/solana/solana-rpc-codecs'
+import { nearPublicKeyFromImplicitAccountId } from '../../../src/core/chains/near/identifiers'
 import {
   assertRetainedDisabledLedgerAccounts,
   assertRetainedDisabledLedgerProjections
-} from '../../../src/core/wallet/ledger-feature-policy.ts'
-import { getBitcoinChainId } from '../../../src/core/chains/registry/index.ts'
-import { getNearNetworkConfig, getSolanaNetworkConfig } from '../../../src/config/networks.ts'
+} from '../../../src/core/wallet/ledger-feature-policy'
+import { getBitcoinChainId } from '../../../src/core/chains/registry/index'
+import { getNearNetworkConfig, getSolanaNetworkConfig } from '../../../src/config/networks'
 
 const key = `0x${secp256k1.getPublicKey(new Uint8Array(32).fill(3), false).reduce((hex, byte) => hex + byte.toString(16).padStart(2, '0'), '')}`
 const evm = {

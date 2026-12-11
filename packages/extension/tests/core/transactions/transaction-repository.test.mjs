@@ -6,12 +6,12 @@ import {
   IndexedDbTransactionRepository,
   InMemoryTransactionRepository,
   TRANSACTION_REPOSITORY_LIMITS
-} from '../../../src/infrastructure/persistence/repositories/index.ts'
+} from '../../../src/infrastructure/persistence/repositories/index'
 import {
   parseTransactionEventId,
   parseTransactionId,
   parseTransactionSegmentId
-} from '../../../src/core/transactions/domain/index.ts'
+} from '../../../src/core/transactions/domain/index'
 
 const zcashChainId = 'bip122:00040fe8ec8471911baa1db1266ea15d'
 const ethereumChainId = 'eip155:1'

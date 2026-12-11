@@ -3,7 +3,7 @@ import { expect } from '@playwright/test'
 import {
   keySourceSupportsAddressFamily,
   keySourceSupportsChainFamily
-} from '../../../src/core/accounts/application/key-source-chain-policy.ts'
+} from '../../../src/core/accounts/application/key-source-chain-policy'
 
 test('Ledger Zcash credentials can use Zcash accounts without claiming other chains', () => {
   const source = {

@@ -109,7 +109,7 @@ function KeystoneTransferSigning<SigningId extends string>({
     ) => {
       if (
         !terminal.current &&
-        message?.type === 'KEYSTONE_EVM_SIGNING_CANCELLED' &&
+        message?.type === 'hardware/keystone/cancelled' &&
         message.requestId === signingId &&
         getOwnExtensionSenderContext(sender, chrome.runtime.id) === 'service-worker'
       ) {

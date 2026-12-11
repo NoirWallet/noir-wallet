@@ -1,3 +1,5 @@
+import { request } from '@/lib/runtime-request'
+import { isRuntimeReply } from '@/background/runtime/response'
 import { useState, useRef, useCallback, useEffect } from 'react'
 import { useNavigate, useLocation } from '../provider/Router'
 import { prepareWalletStoreForUse, useWalletStore } from '@/store/wallet-store'
@@ -16,7 +18,15 @@ import {
   namedAccountRecoveryPath,
   readRecoverableNamedAccount
 } from '@/popup/pages/near/near-named-account-client'
-import { isShieldHardwareTab } from '@/services/shield/popup/hardware-tab'
+import { isShieldHardwareTab } from '@/popup/pages/shield/client/hardware-tab'
+
+function autoLockSession(value: unknown): { active?: unknown } | null {
+  if (!isRuntimeReply(value) || !value.ok || !value.result || typeof value.result !== 'object') {
+    return null
+  }
+  if (Array.isArray(value.result)) return null
+  return value.result as { active?: unknown }
+}
 
 /**
  * Custom hook for application routing logic
@@ -78,12 +88,10 @@ export function useAppRouting() {
       // tab while the side panel is idle). Only Background can decide whether
       // the shared activity deadline has expired; page timers are wakeups only.
       try {
-        const response: unknown = await withTimeout(
-          chrome.runtime.sendMessage({ type: 'CHECK_WALLET_AUTO_LOCK' }),
-          10_000,
-          'Check wallet session'
+        const response = autoLockSession(
+          await withTimeout(request({ type: 'wallet/auto-lock' }), 10_000, 'Check wallet session')
         )
-        if (!response || typeof response !== 'object' || !('active' in response)) return false
+        if (!response || !('active' in response)) return false
         if (typeof response.active !== 'boolean') return false
         if (!response.active && !signal?.aborted) routeToUnlock()
         return true
@@ -263,8 +271,8 @@ export function useAppRouting() {
 
       // Startup can overlap another page's unlock. Let Background recheck the
       // shared session inside its lock transition instead of locking a stale read.
-      const session: unknown = await chrome.runtime.sendMessage({ type: 'CHECK_WALLET_AUTO_LOCK' })
-      if (!session || typeof session !== 'object' || !('active' in session)) {
+      const session = autoLockSession(await request({ type: 'wallet/auto-lock' }))
+      if (!session || !('active' in session)) {
         throw new Error('Unable to check wallet auto-lock')
       }
       const unlockNeeded = session.active !== true

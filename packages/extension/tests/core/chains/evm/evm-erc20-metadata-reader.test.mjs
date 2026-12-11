@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import { expect } from '@playwright/test'
-import { readErc20Metadata } from '../../../../src/infrastructure/chains/evm/evm-erc20-metadata-reader.ts'
+import { readErc20Metadata } from '../../../../src/infrastructure/chains/evm/evm-erc20-metadata-reader'
 
 const CONTRACT = '0x1111111111111111111111111111111111111111'
 

@@ -1,35 +1,35 @@
 import assert from 'node:assert/strict'
 import { it } from 'node:test'
-import { resolveConfidentialEvmAssetSupport } from '../../../../src/services/swap/providers/rhea/confidential-support.ts'
+import { resolveConfidentialEvmAssetSupport } from '../../../../src/services/swap/providers/rhea/confidential-support'
 import {
   isCurrentAccountPrivateEvmAddress,
   resolveEvmAddressRole
-} from '../../../../src/core/accounts/evm-address-role.ts'
+} from '../../../../src/core/accounts/evm-address-role'
 import {
   createEvmSendIntentKey,
   getEvmSendRecipientError,
   getEvmSendPrivacyWarning,
   resolveEvmSendAvailableRaw,
   resolveEvmSendRoute
-} from '../../../../src/popup/services/evm-send-routing.ts'
+} from '../../../../src/popup/services/evm-send-routing'
 import {
   evmSendCatalogRequest,
   loadEvmSendCatalog,
   readEvmSendDestinationSupport
-} from '../../../../src/popup/services/evm-send-catalog.ts'
-import { createRheaSwapClient } from '../../../../src/services/swap/providers/rhea/popup/index.ts'
+} from '../../../../src/popup/services/evm-send-catalog'
+import { createRheaSwapClient } from '../../../../src/popup/pages/swap/client/rhea/index'
 import {
   createNativeTransferSource,
   estimateNativeTransferMaximum,
   estimateRheaRouteMaximum
-} from '../../../../src/popup/services/transfer-maximum.ts'
-import { createQuoteDepositTransferClient } from '../../../../src/services/swap/popup/quote-deposit-transfer-client.ts'
+} from '../../../../src/popup/services/transfer-maximum'
+import { createQuoteDepositTransferClient } from '../../../../src/popup/pages/swap/model/quote-deposit-transfer-client'
 import {
   MemoryRheaSwapQuoteSessionStore,
   RheaSwapService
-} from '../../../../src/services/swap/providers/rhea/background/service.ts'
-import { RheaSwapCatalogClient } from '../../../../src/services/swap/providers/rhea/background/catalog-client.ts'
-import { createEvmWalletClient } from '../../../../src/popup/services/evm-wallet-client.ts'
+} from '../../../../src/services/swap/providers/rhea/service'
+import { RheaSwapCatalogClient } from '../../../../src/services/swap/providers/rhea/catalog-client'
+import { createEvmWalletClient } from '../../../../src/popup/services/evm-wallet-client'
 
 const chain = { id: 'eip155:1', family: 'evm', network: { kind: 'mainnet' } }
 const contract = `0x${'ab'.repeat(20)}`
@@ -293,7 +293,7 @@ it('accepts a same-address transfer review while rejecting a falsely marked self
       }
     }
   }
-  const client = createEvmWalletClient(async () => ({ result: structuredClone(value) }))
+  const client = createEvmWalletClient(async () => ({ ok: true, result: structuredClone(value) }))
   const prepared = await client.prepareTransfer({
     assetId: native.id,
     recipient: main,
@@ -313,7 +313,7 @@ it('normalizes and shares Send catalog snapshots while allowing an explicit refr
     requests++
     const chainId = message.tokenListChainIds[0]
     return {
-      result: catalog(
+      ok: true, result: catalog(
         token({
           rheaChainId: String(chainId),
           tokenListChainId: chainId,
@@ -340,7 +340,7 @@ it('normalizes and shares Send catalog snapshots while allowing an explicit refr
 
 it('does not cache partial/empty catalogs and lets a retry recover', async () => {
   const results = [{ ...catalog(token()), failedChainIds: [1] }, catalog(), catalog(token())]
-  const client = createRheaSwapClient(async () => ({ result: results.shift() }))
+  const client = createRheaSwapClient(async () => ({ ok: true, result: results.shift() }))
   const request = evmSendCatalogRequest(chain)
   for (let i = 0; i < 2; i++) {
     await client.listTokens(request)

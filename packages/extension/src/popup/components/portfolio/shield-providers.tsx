@@ -7,7 +7,7 @@ import type { ShieldProvider } from '@/popup/services/asset-domains'
 import {
   SHIELD_PROVIDERS,
   shieldSupportAdapters
-} from '@/services/shield/popup/provider-presentation'
+} from '@/popup/pages/shield/model/provider-presentation'
 
 export const IRONWOOD_SHIELD_DESCRIPTION =
   'Shielding moves your ZEC into Ironwood, Zcash’s shielded pool. Transfers within the pool keep both wallet addresses and the amount private.'

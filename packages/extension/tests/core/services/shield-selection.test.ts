@@ -1,16 +1,16 @@
 import './install-build-defines.ts'
 import { test } from 'node:test'
 import { expect } from '@playwright/test'
-import { ZCASH_CHAIN_FEATURE_FLAG } from '../../../src/config/multichain-feature-flags.ts'
-import { getZcashChainId } from '../../../src/core/chains/registry/index.ts'
-import { isShieldProviderId } from '../../../src/services/shield/index.ts'
+import { ZCASH_CHAIN_FEATURE_FLAG } from '../../../src/config/multichain-feature-flags'
+import { getZcashChainId } from '../../../src/core/chains/registry/index'
+import { isShieldProviderId } from '../../../src/services/shield/index'
 import {
   availableShieldProviders,
   getAssetShieldProvider,
   navigationShieldProviders
-} from '../../../src/services/shield/popup/selection.ts'
-import { zcashShield } from '../../../src/services/shield/providers/zcash-shield/config.ts'
-import type { ShieldContext } from '../../../src/services/shield/types/index.ts'
+} from '../../../src/popup/pages/shield/model/selection'
+import { zcashShield } from '../../../src/services/shield/providers/zcash-shield/config'
+import type { ShieldContext } from '../../../src/services/shield/types/index'
 
 function chain(id: string, family: string, actions: readonly string[]) {
   return {

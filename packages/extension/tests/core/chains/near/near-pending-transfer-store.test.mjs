@@ -5,7 +5,7 @@ import { expect } from '@playwright/test'
 import {
   ChromeSessionNearPendingTransferStore,
   parsePendingNearTransfer
-} from '../../../../src/infrastructure/chains/near/index.ts'
+} from '../../../../src/infrastructure/chains/near/index'
 
 const chainId = 'near:testnet'
 const signerId = '00'.repeat(32)

@@ -4,11 +4,11 @@ import { expect } from '@playwright/test'
 import {
   createKeyringCommandSuccess,
   parseKeyringCommand
-} from '../../../../src/core/keyring/ports/index.ts'
-import { parseChainId } from '../../../../src/core/chains/registry/index.ts'
-import { parseKeyDomainId } from '../../../../src/core/keyring/domain/index.ts'
-import { BitcoinMultichainDerivationClient } from '../../../../src/infrastructure/keyring/multichain/bitcoin-derivation-client.ts'
-import { decodeChromeRuntimeCommand } from '../../../../src/infrastructure/keyring/multichain/chrome-runtime-codec.ts'
+} from '../../../../src/core/keyring/ports/index'
+import { parseChainId } from '../../../../src/core/chains/registry/index'
+import { parseKeyDomainId } from '../../../../src/core/keyring/domain/index'
+import { BitcoinMultichainDerivationClient } from '../../../../src/infrastructure/keyring/multichain/bitcoin-derivation-client'
+import { decodeChromeRuntimeCommand } from '../../../../src/infrastructure/keyring/multichain/chrome-runtime-codec'
 
 const chainId = parseChainId('bip122:000000000019d6689c085ae165831e93').id
 const keyDomainId = parseKeyDomainId('key-domain:bitcoin-derivation-test')

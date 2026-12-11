@@ -1,3 +1,5 @@
+import { request } from '@/lib/runtime-request'
+import { readRuntimeResult } from '@/background/runtime/response'
 import {
   resolveManagedNearIntentsAsset,
   resolveManagedNearIntentsAssets
@@ -8,7 +10,6 @@ import { getActiveChainEndpointSettings } from '@/core/chains/chain-endpoint-set
 import { createInitialProductChainRegistry } from '@/core/chains/registry'
 import { parseUserEvmAssetRecord, type UserEvmAssetRecord } from '@/core/chains/user-assets'
 import type { NearIntentsToken, IntentsManagedAsset } from '@/services/clients/near-intents/types'
-import { swapTokenCatalogClient } from '@/services/swap/popup/token-catalog-client'
 
 function readRecord(value: unknown, label: string): Record<string, unknown> {
   if (typeof value !== 'object' || value === null || Array.isArray(value)) {
@@ -18,9 +19,7 @@ function readRecord(value: unknown, label: string): Record<string, unknown> {
 }
 
 function unwrap(value: unknown): unknown {
-  const response = readRecord(value, 'Intents Token response')
-  if (typeof response.error === 'string') throw new Error(response.error)
-  return response.result
+  return readRuntimeResult(value, 'Invalid Intents Token response')
 }
 
 function resolveNetworks() {
@@ -48,8 +47,8 @@ async function enableEvmAssets(
   if (evmAssets.length === 0) return Object.freeze([])
   const result = readRecord(
     unwrap(
-      await chrome.runtime.sendMessage({
-        type: 'ENABLE_INTENTS_EVM_ASSETS',
+      await request({
+        type: 'account/assets/enable-intents',
         assets: evmAssets.map(asset => ({
           chainId: asset.chainId,
           contractAddress: asset.reference,
@@ -74,7 +73,7 @@ async function enableEvmAssets(
 
 async function setHidden(assetId: string, hidden: boolean): Promise<void> {
   const result = readRecord(
-    unwrap(await chrome.runtime.sendMessage({ type: 'SET_TOKEN_HIDDEN', assetId, hidden })),
+    unwrap(await request({ type: 'account/assets/hidden', assetId, hidden })),
     'Token visibility result'
   )
   if (Object.keys(result).length !== 1 || result.hidden !== hidden) {
@@ -84,7 +83,7 @@ async function setHidden(assetId: string, hidden: boolean): Promise<void> {
 
 async function refreshProtocolAssets(force = false): Promise<void> {
   const result = readRecord(
-    unwrap(await chrome.runtime.sendMessage({ type: 'REFRESH_INTENTS_PROTOCOL_ASSETS', force })),
+    unwrap(await request({ type: 'swap/refresh-assets', force })),
     'Intents protocol asset refresh result'
   )
   if (Object.keys(result).length !== 1 || result.refreshed !== true) {
@@ -118,12 +117,18 @@ export const intentsAssetManagerClient = Object.freeze({
     await setHidden(asset.assetId, !visible)
     return null
   },
-  showProtocolAsset: async (protocolAssetId: string): Promise<boolean> => {
-    const cached = await swapTokenCatalogClient.readCached()
+  showProtocolAsset: async (
+    protocolAssetId: string,
+    catalog: {
+      readCached(): Promise<readonly NearIntentsToken[]>
+      refresh(): Promise<readonly NearIntentsToken[]>
+    }
+  ): Promise<boolean> => {
+    const cached = await catalog.readCached()
     let asset = resolveManagedNearIntentsCatalogAsset(cached, protocolAssetId)
     if (!asset) {
       if (cached.some(token => token.assetId === protocolAssetId)) return false
-      const refreshed = await swapTokenCatalogClient.refresh()
+      const refreshed = await catalog.refresh()
       asset = resolveManagedNearIntentsCatalogAsset(refreshed, protocolAssetId)
     }
     if (!asset) return false

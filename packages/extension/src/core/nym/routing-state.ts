@@ -1,6 +1,6 @@
-import { NYM_PRIVATE_BROADCAST } from '../../config/nym-private-broadcast.ts'
-import type { NymRouterDecision } from './fetch-router.ts'
-import type { NymRouting } from './private-broadcast-protocol.ts'
+import { NYM_PRIVATE_BROADCAST } from '../../config/nym-private-broadcast'
+import type { NymRouterDecision } from './fetch-router'
+import type { NymRouting } from './private-broadcast-protocol'
 
 /**
  * What this context's fetch router currently does with a request, for code that waits for the

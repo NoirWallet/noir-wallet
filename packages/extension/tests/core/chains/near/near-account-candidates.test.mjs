@@ -6,8 +6,8 @@ import {
   mlDsa65PublicKeyHash,
   nearPublicKeyFromImplicitAccountId,
   NEAR_ML_DSA_65_PUBLIC_KEY_BYTES
-} from '../../../../src/core/chains/near/index.ts'
-import { discoverNearAccountCandidates } from '../../../../src/infrastructure/chains/near/discovery/index.ts'
+} from '../../../../src/core/chains/near/index'
+import { discoverNearAccountCandidates } from '../../../../src/infrastructure/chains/near/discovery/index'
 
 const FULL_ACCESS = { kind: 'full-access' }
 const FUNCTION_CALL = {

@@ -7,8 +7,8 @@ import {
   parseAccountIndex,
   parseAddressId,
   parseChainAccountId
-} from '../../../src/core/accounts/domain/index.ts'
-import { parseCredentialRef, parseKeyDomainId } from '../../../src/core/keyring/domain/index.ts'
+} from '../../../src/core/accounts/domain/index'
+import { parseCredentialRef, parseKeyDomainId } from '../../../src/core/keyring/domain/index'
 
 const domainSources = [
   '../../../src/core/keyring/domain/key-domain.ts',

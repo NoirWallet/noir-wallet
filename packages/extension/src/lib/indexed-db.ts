@@ -7,7 +7,7 @@
  */
 
 import type { Transaction } from '@/types'
-import type { VerboseTransaction } from './zcash-node-rpc.ts'
+import type { VerboseTransaction } from './zcash-node-rpc'
 import { isWalletSnapshotIntegrityError } from './wallet-snapshot-errors'
 import type { JournalReplayEntry } from './sync-journal'
 import {

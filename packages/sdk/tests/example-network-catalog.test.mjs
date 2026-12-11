@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 
-import { EVM_NETWORK_EXAMPLES } from '../example/src/evm-network-catalog.ts'
+import { EVM_NETWORK_EXAMPLES } from '../example/src/evm-network-catalog'
 
 function getChainIds(mode) {
   return EVM_NETWORK_EXAMPLES.filter(network => network.mode === mode)

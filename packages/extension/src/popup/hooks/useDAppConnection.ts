@@ -1,3 +1,4 @@
+import { request as sendRuntimeRequest } from '@/lib/runtime-request'
 import { useState, useEffect, useCallback, useRef } from 'react'
 import { useWalletStore } from '@/store/wallet-store'
 import type { ConnectedDApp, SiteDisconnectedDApp } from '@/core/dapp/dapp-manager'
@@ -19,8 +20,9 @@ export function useDAppConnection() {
   const loadCurrentTabDApp = useCallback(async () => {
     const request = ++statusRequest.current
     try {
-      const response = await chrome.runtime.sendMessage({
-        type: 'GET_CURRENT_TAB_DAPP'
+      const response = await sendRuntimeRequest({
+        type: 'dapp/connections',
+        action: 'current-tab'
       })
 
       if (response?.error) throw new Error(response.error)
@@ -44,8 +46,9 @@ export function useDAppConnection() {
     setLoading(true)
     setConnectionError(false)
     try {
-      const response = await chrome.runtime.sendMessage({
-        type: 'GET_CONNECTED_DAPPS'
+      const response = await sendRuntimeRequest({
+        type: 'dapp/connections',
+        action: 'list'
       })
       if (!Array.isArray(response?.dapps)) throw new Error('Unable to load connected dApps')
       if (request === listRequest.current) setConnectedDApps(response.dapps)
@@ -59,8 +62,9 @@ export function useDAppConnection() {
 
   const disconnectDApp = async (origin: string) => {
     try {
-      const response = await chrome.runtime.sendMessage({
-        type: 'DISCONNECT_DAPP',
+      const response = await sendRuntimeRequest({
+        type: 'dapp/connections',
+        action: 'disconnect',
         origin
       })
       if (response?.error) throw new Error(response.error)
@@ -74,8 +78,9 @@ export function useDAppConnection() {
 
   /** Authorize the active account for the current tab's connected dApp. */
   const connectCurrentAccount = async (origin: string) => {
-    const response = await chrome.runtime.sendMessage({
-      type: 'CONNECT_CURRENT_ACCOUNT_TO_DAPP',
+    const response = await sendRuntimeRequest({
+      type: 'dapp/connections',
+      action: 'connect',
       origin
     })
     if (response?.error) {
@@ -124,7 +129,7 @@ export function useDAppConnection() {
         !message ||
         typeof message !== 'object' ||
         !('type' in message) ||
-        message.type !== 'ACCOUNT_CONTEXT_CHANGED' ||
+        message.type !== 'account/context-changed' ||
         getOwnExtensionSenderContext(sender, chrome.runtime.id) !== 'service-worker'
       ) {
         return

@@ -4,17 +4,17 @@ import { test } from 'node:test'
 import {
   buildActivityReadModel,
   inferPrivateExecutionAddressFromLocalGraphs
-} from '../../../src/core/activity/index.ts'
-import { ActivityCoordinator } from '../../../src/infrastructure/activity/activity-coordinator.ts'
-import { resolveOptionalEvmPrivateHistoryAddress } from '../../../src/background/activity/activity.ts'
-import { recoverRheaWithdrawActivity } from '../../../src/services/swap/providers/rhea/background/factory.ts'
-import { bindRheaSwapTransactionGraph } from '../../../src/core/transactions/domain/index.ts'
-import { filterActivityItems } from '../../../src/popup/services/activity-list-model.ts'
+} from '../../../src/core/activity/index'
+import { ActivityCoordinator } from '../../../src/infrastructure/activity/activity-coordinator'
+import { resolveOptionalEvmPrivateHistoryAddress } from '../../../src/background/activity/activity'
+import { recoverRheaWithdrawActivity } from '../../../src/services/swap/providers/rhea/factory'
+import { bindRheaSwapTransactionGraph } from '../../../src/core/transactions/domain/index'
+import { filterActivityItems } from '../../../src/popup/services/activity-list-model'
 import {
   getActivityDetailTitle,
   getActivityRouteTitle,
   getActivitySwapPresentation
-} from '../../../src/popup/services/multichain-activity-presentation.ts'
+} from '../../../src/popup/services/multichain-activity-presentation'
 
 const scope = { keyDomainId: 'wallet:private-activity', accountId: 'account:private-activity' }
 const otherScope = { keyDomainId: 'wallet:other', accountId: 'account:other' }

@@ -3,15 +3,15 @@ import { test } from 'node:test'
 import {
   buildPortfolioReadModel,
   parsePortfolioReadModel
-} from '../../../../src/core/portfolio/index.ts'
+} from '../../../../src/core/portfolio/index'
 import {
   createAssetRegistry,
   createInitialProductChainRegistry,
   getBundledInitialProductAssetDefinitions,
   getZcashChainId
-} from '../../../../src/core/chains/registry/index.ts'
-import { readZcashPortfolioSource } from '../../../../src/infrastructure/chains/zcash/zcash-balance-reader.ts'
-import { getZcashPrivacyBalanceDisplay } from '../../../../src/popup/services/asset-detail-balance.ts'
+} from '../../../../src/core/chains/registry/index'
+import { readZcashPortfolioSource } from '../../../../src/infrastructure/chains/zcash/zcash-balance-reader'
+import { getZcashPrivacyBalanceDisplay } from '../../../../src/popup/services/asset-detail-balance'
 
 const chainId = getZcashChainId('mainnet')
 const chains = createInitialProductChainRegistry('mainnet')

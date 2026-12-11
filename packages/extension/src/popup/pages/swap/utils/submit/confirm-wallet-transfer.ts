@@ -4,14 +4,14 @@ import { openMultichainHardwareSignTab } from '@/lib/hardware-tab'
 import { isSidePanelSurface } from '@/lib/extension-display-mode'
 import { ANALYTICS_EVENTS, sendAnalyticsEvent } from '@/lib/analytics'
 import { sendSwapDepositBroadcast, sendSwapOrTransferSubmitted } from './swap-submission-analytics'
-import { hasSubmittedRheaOrigin } from '@/services/swap/popup/event-model'
+import { hasSubmittedRheaOrigin } from '@/popup/pages/swap/model/event-model'
 import { IndexedDbTransactionRepository } from '@/infrastructure/persistence/repositories'
 import { transactionFailedBeforeBroadcast } from '@/core/transactions/transaction-analytics'
 import { logger } from '@/lib/logger'
 import { EvmWalletClientError } from '@/popup/services/evm-wallet-client'
-import { quoteDepositTransferClient } from '@/services/swap/popup/quote-deposit-transfer-client'
-import { getRheaSwapErrorMessage } from '@/services/swap/providers/rhea/popup/errors'
-import { swapApprovalContinuationClient } from '@/services/swap/popup/approval-continuation-client'
+import { quoteDepositTransferClient } from '@/popup/pages/swap/model/quote-deposit-transfer-client'
+import { getRheaSwapErrorMessage } from '@/popup/pages/swap/client/rhea/errors'
+import { swapApprovalContinuationClient } from '@/popup/pages/swap/client/approval-continuation-client'
 
 export async function confirmWalletTransfer(input: {
   feeConfirmationInFlight: any

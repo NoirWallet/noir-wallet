@@ -4,8 +4,8 @@ import { describe, it } from 'node:test'
 import {
   nearEd25519MessageBlocked,
   nearMessageKeyFactsFromRecords
-} from '../../../../src/core/chains/near/key-capabilities.ts'
-import { chooseConfidentialNearIntentsViewer } from '../../../../src/services/clients/near-intents/private/viewer.ts'
+} from '../../../../src/core/chains/near/key-capabilities'
+import { chooseConfidentialNearIntentsViewer } from '../../../../src/services/clients/near-intents/private/viewer'
 
 const NAMED = 'alice.near'
 const IMPLICIT = 'ab'.repeat(32)

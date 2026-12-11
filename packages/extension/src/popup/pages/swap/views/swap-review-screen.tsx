@@ -4,11 +4,11 @@ import {
   formatInsufficientBalance,
   formatSymbol
 } from '@/lib/format'
-import { quoteReviewPrimaryAction } from '@/services/swap/popup/quote-review'
+import { quoteReviewPrimaryAction } from '@/popup/pages/swap/model/quote-review'
 import { QuoteReviewChanges } from '@/popup/components/transaction/QuoteReviewChanges'
 import { SwapReviewView } from './swap-review-view'
 import { CrossChainSendReviewView } from '../../../components/transaction/CrossChainSendReviewView'
-import { calculateSwapPriceImpact, formatSwapReviewFiat } from '@/services/swap/popup/estimate'
+import { calculateSwapPriceImpact, formatSwapReviewFiat } from '@/popup/pages/swap/model/estimate'
 import { getCrossChainSendRouteCost } from '@/popup/services/cross-chain-send-assets'
 import { TransactionNotice } from '../../../components/transaction/TransactionNotice'
 import { AmountDisplay } from '../../../components/common/AmountDisplay'
@@ -23,7 +23,7 @@ import {
   getPreparedSwapNetworkFee,
   isValidSwapZcashRecipient,
   resolveSwapSourceExecutionTarget
-} from '@/services/swap/popup/page-model'
+} from '@/popup/pages/swap/model/page-model'
 import { useSettingsStore } from '@/store/settings-store'
 import { readSwapPageRefs, readSwapPageView } from '../swap-page-store'
 import type { SwapPageSources } from '../types'

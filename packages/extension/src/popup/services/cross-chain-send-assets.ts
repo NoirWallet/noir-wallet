@@ -35,7 +35,7 @@ import type { Network } from '@/types'
 import { getSendRouteCostFromAmounts } from './send-route-cost'
 import type { ChainFeatureFlagValue } from '@/config/multichain-feature-flags'
 import { isSelectableChainFamily } from './chain-selection-availability'
-import { getEnabledSwapChains } from '../../services/swap/popup/catalog-loading'
+import { getEnabledSwapChains } from '../../popup/pages/swap/model/catalog-loading'
 import { resolveChainIconAlias } from '@/lib/chain-icon'
 import { sortTokenSelectorNetworks } from '@/popup/services/token-selector-chain-order'
 

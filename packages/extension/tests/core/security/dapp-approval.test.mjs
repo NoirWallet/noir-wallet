@@ -66,8 +66,8 @@ globalThis.chrome = {
 }
 
 const [{ DAppHandler }, { pendingRequestsManager }] = await Promise.all([
-  import('../../../src/background/dapp/dapp-handler.ts'),
-  import('../../../src/background/approvals/pending-requests.ts')
+  import('../../../src/background/dapp/shared/dapp-handler'),
+  import('../../../src/background/dapp/approvals/pending-requests')
 ])
 
 after(() => {
@@ -138,7 +138,7 @@ test('repeated connection focuses one approval and cancellation allows a fresh r
   assert.equal(
     (
       await sendApprovalMessage(requestId, {
-        type: 'DAPP_APPROVAL_RESULT',
+        type: 'dapp/approval-result',
         success: false
       })
     ).success,
@@ -160,7 +160,7 @@ test('repeated connection focuses one approval and cancellation allows a fresh r
   const nextRequestId = new URLSearchParams(approvalUrl.split('?')[1]).get('requestId')
   assert.ok(nextRequestId)
   assert.notEqual(nextRequestId, requestId)
-  await sendApprovalMessage(nextRequestId, { type: 'DAPP_APPROVAL_RESULT', success: false })
+  await sendApprovalMessage(nextRequestId, { type: 'dapp/approval-result', success: false })
   assert.equal((await retry).approved, false)
   assert.equal(listeners.size, 0)
 })
@@ -220,7 +220,7 @@ test('approval popup retries invalid bounds and reports creation failure without
     assert.equal(typeof options[0].left, 'number')
     assert.equal(Object.hasOwn(options[1], 'left'), false)
     assert.equal(Object.hasOwn(options[1], 'top'), false)
-    await sendApprovalMessage(requestId, { type: 'DAPP_APPROVAL_RESULT', success: false })
+    await sendApprovalMessage(requestId, { type: 'dapp/approval-result', success: false })
     assert.equal((await approval).approved, false)
 
     chrome.windows.create = (createOptions, callback) => {
@@ -266,7 +266,7 @@ test('concurrent connection requests from different sites leave only the later a
   assert.equal(pendingRequestsManager.get(firstRequestId), null)
   assert.ok(pendingRequestsManager.get(secondRequestId))
   assert.equal(listeners.size, 1)
-  await sendApprovalMessage(secondRequestId, { type: 'DAPP_APPROVAL_RESULT', success: false })
+  await sendApprovalMessage(secondRequestId, { type: 'dapp/approval-result', success: false })
   assert.equal((await second).approved, false)
   assert.equal(listeners.size, 0)
 })
@@ -301,19 +301,19 @@ test('approval cannot complete while its transaction fee review is changing', as
   assert.ok(requestId)
 
   const pendingFeeResponse = sendApprovalMessage(requestId, {
-    type: 'DAPP_NETWORK_FEE_TIER_CHANGE',
+    type: 'dapp/fee', action: 'tier',
     feeTier: 'fast'
   })
   assert.deepEqual(
     await sendApprovalMessage(requestId, {
-      type: 'DAPP_APPROVAL_RESULT',
+      type: 'dapp/approval-result',
       success: true
     }),
     { error: 'Wait for the network fee update to complete' }
   )
   assert.deepEqual(
     await sendApprovalMessage(requestId, {
-      type: 'DAPP_EVM_FEE_SELECTION_CHANGE',
+      type: 'dapp/fee', chain: 'evm', action: 'selection',
       feeSelection: { kind: 'tier', tier: 'low' }
     }),
     { error: 'Wait for the network fee update to complete' }
@@ -323,27 +323,27 @@ test('approval cannot complete while its transaction fee review is changing', as
   completeFeeUpdate(updatedData)
   assert.deepEqual(await pendingFeeResponse, { data: updatedData })
   const pendingCustomFeeResponse = sendApprovalMessage(requestId, {
-    type: 'DAPP_EVM_FEE_SELECTION_CHANGE',
+    type: 'dapp/fee', chain: 'evm', action: 'selection',
     feeSelection: { kind: 'tier', tier: 'low' }
   })
   assert.deepEqual(
-    await sendApprovalMessage(requestId, { type: 'DAPP_APPROVAL_RESULT', success: true }),
+    await sendApprovalMessage(requestId, { type: 'dapp/approval-result', success: true }),
     { error: 'Wait for the network fee update to complete' }
   )
   const customData = { feeSelection: { kind: 'tier', tier: 'low' } }
   completeCustomFeeUpdate(customData)
   assert.deepEqual(await pendingCustomFeeResponse, { data: customData })
   const pendingPrivacyResponse = sendApprovalMessage(requestId, {
-    type: 'DAPP_EVM_TRANSFER_PRIVACY_CHANGE',
+    type: 'dapp/fee', chain: 'evm', action: 'privacy',
     enabled: true
   })
   assert.deepEqual(
-    await sendApprovalMessage(requestId, { type: 'DAPP_APPROVAL_RESULT', success: true }),
+    await sendApprovalMessage(requestId, { type: 'dapp/approval-result', success: true }),
     { error: 'Wait for the network fee update to complete' }
   )
   assert.deepEqual(
     await sendApprovalMessage(requestId, {
-      type: 'DAPP_EVM_FEE_SELECTION_CHANGE',
+      type: 'dapp/fee', chain: 'evm', action: 'selection',
       feeSelection: { kind: 'tier', tier: 'fast' }
     }),
     { error: 'Wait for the network fee update to complete' }
@@ -357,7 +357,7 @@ test('approval cannot complete while its transaction fee review is changing', as
   assert.deepEqual(await pendingPrivacyResponse, { data: privateData })
   assert.deepEqual(
     await sendApprovalMessage(requestId, {
-      type: 'DAPP_APPROVAL_RESULT',
+      type: 'dapp/approval-result',
       success: true,
       transferPrivacyRevision: privateData.transferPrivacyRevision
     }),
@@ -389,11 +389,11 @@ test('rejection cancels an approval during privacy preparation and discards its 
   assert.ok(requestId)
 
   const pendingPrivacyResponse = sendApprovalMessage(requestId, {
-    type: 'DAPP_EVM_TRANSFER_PRIVACY_CHANGE',
+    type: 'dapp/fee', chain: 'evm', action: 'privacy',
     enabled: true
   })
   assert.deepEqual(
-    await sendApprovalMessage(requestId, { type: 'DAPP_APPROVAL_RESULT', success: false }),
+    await sendApprovalMessage(requestId, { type: 'dapp/approval-result', success: false }),
     { success: true }
   )
   assert.equal((await approval).approved, false)

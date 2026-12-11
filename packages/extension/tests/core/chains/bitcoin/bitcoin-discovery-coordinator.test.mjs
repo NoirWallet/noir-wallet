@@ -1,11 +1,11 @@
 import { test } from 'node:test'
 import { expect } from '@playwright/test'
 
-import { parseChainId } from '../../../../src/core/chains/registry/index.ts'
+import { parseChainId } from '../../../../src/core/chains/registry/index'
 import {
   BitcoinDiscoveryCoordinator,
   BitcoinGapLimitScanner
-} from '../../../../src/infrastructure/chains/bitcoin/index.ts'
+} from '../../../../src/infrastructure/chains/bitcoin/index'
 
 const chainId = parseChainId('bip122:000000000019d6689c085ae165831e93').id
 const testnetChainId = parseChainId('bip122:000000000933ea01ad0ee984209779ba').id

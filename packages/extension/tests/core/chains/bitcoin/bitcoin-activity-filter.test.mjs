@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import { expect } from '@playwright/test'
 
-import { filterLocalGraphsForActiveBitcoinAddress } from '../../../../src/background/activity/activity.ts'
+import { filterLocalGraphsForActiveBitcoinAddress } from '../../../../src/background/activity/activity'
 
 const bitcoinChainId = 'bip122:000000000019d6689c085ae165831e93'
 const ethereumChainId = 'eip155:1'

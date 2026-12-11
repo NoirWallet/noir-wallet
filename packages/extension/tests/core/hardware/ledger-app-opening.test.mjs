@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { it } from 'node:test'
-import { openAndVerifyLedgerApp } from '../../../src/lib/ledger/app-session.ts'
-import { assertLedgerZcashAppVersion } from '../../../src/lib/zcash-hardware-compatibility.ts'
+import { openAndVerifyLedgerApp } from '../../../src/lib/ledger/app-session'
+import { assertLedgerZcashAppVersion } from '../../../src/lib/zcash-hardware-compatibility'
 
 it('requires NU7-compatible Zcash firmware before signing without blocking older branches', () => {
   const nu7 = 0x77190ad9

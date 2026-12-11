@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { resolveOneClickExpiryDeltaBlocks } from '../../../../src/core/zcash/transaction-expiry.ts'
+import { resolveOneClickExpiryDeltaBlocks } from '../../../../src/core/zcash/transaction-expiry'
 
 test('one-click expiry covers a stale wallet tip without lengthening current transactions', () => {
   assert.equal(resolveOneClickExpiryDeltaBlocks(3_521_041, 3_521_041, 5), 5)

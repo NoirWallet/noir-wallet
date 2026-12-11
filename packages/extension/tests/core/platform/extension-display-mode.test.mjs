@@ -7,12 +7,12 @@ import {
   persistSidePanelMode,
   readPersistedSidePanelMode,
   readSidePanelMode
-} from '../../../src/background/platform/extension-display-mode.ts'
+} from '../../../src/background/platform/extension-display-mode'
 import {
   isSidePanelSurface,
   readStoredExtensionDisplayMode
-} from '../../../src/lib/extension-display-mode.ts'
-import { launchHardwareSignSurface } from '../../../src/lib/hardware/sign-launcher.ts'
+} from '../../../src/lib/extension-display-mode'
+import { launchHardwareSignSurface } from '../../../src/lib/hardware/sign-launcher'
 
 test.describe('extension display mode', () => {
   let originalChrome

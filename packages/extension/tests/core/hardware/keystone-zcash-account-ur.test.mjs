@@ -8,7 +8,7 @@ import {
   parseKeystoneConnectionAccount,
   parseZcashAccounts,
   UR_TYPE
-} from '../../../src/lib/keystone/index.ts'
+} from '../../../src/lib/keystone/index'
 
 function zcashAccountUr({
   fingerprint = Buffer.alloc(32, 0xab),

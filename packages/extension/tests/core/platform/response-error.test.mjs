@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { classifyError, getResponseErrorMessage } from '../../../src/lib/errors.ts'
-import { fetchWithTimeout } from '../../../src/lib/fetch-utils.ts'
+import { classifyError, getResponseErrorMessage } from '../../../src/lib/errors'
+import { fetchWithTimeout } from '../../../src/lib/fetch-utils'
 
 test('response errors preserve strings and use caller fallbacks for malformed values', () => {
   assert.equal(getResponseErrorMessage({ error: 'Request failed' }), 'Request failed')

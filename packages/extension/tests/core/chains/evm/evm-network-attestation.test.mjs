@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import { expect } from '@playwright/test'
-import { attestEvmRpcEndpoint } from '../../../../src/infrastructure/chains/evm/evm-network-attestation.ts'
+import { attestEvmRpcEndpoint } from '../../../../src/infrastructure/chains/evm/evm-network-attestation'
 
 test.describe('EVM network attestation', () => {
   test('accepts only the expected eth_chainId', async () => {

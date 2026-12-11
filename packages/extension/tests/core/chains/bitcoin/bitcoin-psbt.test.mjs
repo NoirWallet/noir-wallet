@@ -3,13 +3,13 @@ import { test } from 'node:test'
 import { expect } from '@playwright/test'
 import { address, initEccLib, networks, payments, Psbt, Transaction } from 'bitcoinjs-lib'
 
-import { parseChainId } from '../../../../src/core/chains/registry/index.ts'
+import { parseChainId } from '../../../../src/core/chains/registry/index'
 import {
   assertBitcoinSigningSummaryMatchesPrepared,
   buildBitcoinPsbt,
   finalizeBitcoinPsbt,
   selectBitcoinCoins
-} from '../../../../src/infrastructure/chains/bitcoin/index.ts'
+} from '../../../../src/infrastructure/chains/bitcoin/index'
 
 initEccLib(secp256k1)
 

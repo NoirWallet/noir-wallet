@@ -1,35 +1,35 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { DEFAULT_ZERO_INDEXER_REGISTRY } from '../../../../src/config/zero-indexer.ts'
+import { DEFAULT_ZERO_INDEXER_REGISTRY } from '../../../../src/config/zero-indexer'
 import {
   createCustomZeroIndexerEndpoint,
   parseZeroIndexerNodePreferences,
   parseZeroIndexerNodeStatus,
   parseZeroIndexerRegistryDocument,
   parseZeroIndexerRuntimeOptions
-} from '../../../../src/core/zcash/zero-indexer.ts'
+} from '../../../../src/core/zcash/zero-indexer'
 import {
   isTransactionSubmissionUnknown,
   parseTransferResult,
   requireSuccessfulTransfer,
   TransactionSubmissionUnknownError
-} from '../../../../src/core/zcash/transfer-result.ts'
+} from '../../../../src/core/zcash/transfer-result'
 import {
   decodeWorkerRpcError,
   encodeWorkerRpcError
-} from '../../../../src/core/worker/rpc-errors.ts'
+} from '../../../../src/core/worker/rpc-errors'
 import {
   addCustomZeroIndexerNode,
   getZeroIndexerBroadcastOptions,
   removeCustomZeroIndexerNode,
   selectZeroIndexerNode
-} from '../../../../src/background/wallet/zero-indexer-node-settings.ts'
-import { SerialTaskQueue, TimeoutError } from '../../../../src/lib/async-utils.ts'
-import { createChromeStorageAdapter } from '../../../../src/lib/chrome-storage-adapter.ts'
+} from '../../../../src/background/network/zcash/privacy-broadcast/zero-indexer-node-settings'
+import { SerialTaskQueue, TimeoutError } from '../../../../src/lib/async-utils'
+import { createChromeStorageAdapter } from '../../../../src/lib/chrome-storage-adapter'
 import {
   isTrustedRuntimeMessageSender,
   parseTrustedExtensionRuntimeMessage
-} from '../../../../src/lib/runtime-message-security.ts'
+} from '../../../../src/lib/runtime-message-security'
 
 test('privacy broadcast messages enforce their runtime contract and sender boundary', () => {
   const extensionId = 'abcdefghijklmnopabcdefghijklmnop'
@@ -39,13 +39,13 @@ test('privacy broadcast messages enforce their runtime contract and sender bound
     url: `chrome-extension://${extensionId}/src/offscreen/index.html`
   }
   const pageMessages = [
-    { type: 'GET_ZERO_INDEXER_ENABLED' },
-    { type: 'SET_ZERO_INDEXER_ENABLED', enabled: false },
-    { type: 'GET_ZERO_INDEXER_NODE_STATUS', refresh: true },
-    { type: 'SELECT_ZERO_INDEXER_NODE', endpointId: null },
-    { type: 'SELECT_ZERO_INDEXER_NODE', endpointId: 'zero-indexer-mainnet' },
-    { type: 'ADD_CUSTOM_ZERO_INDEXER_NODE', label: 'Private node', url: 'https://zi.example' },
-    { type: 'REMOVE_CUSTOM_ZERO_INDEXER_NODE', endpointId: 'custom:node' }
+    { type: 'network/privacy', action: 'enabled' },
+    { type: 'network/privacy', action: 'set-enabled', enabled: false },
+    { type: 'network/privacy', action: 'node-status', refresh: true },
+    { type: 'network/privacy', action: 'select-node', endpointId: null },
+    { type: 'network/privacy', action: 'select-node', endpointId: 'zero-indexer-mainnet' },
+    { type: 'network/privacy', action: 'add-node', label: 'Private node', url: 'https://zi.example' },
+    { type: 'network/privacy', action: 'remove-node', endpointId: 'custom:node' }
   ]
   for (const message of pageMessages) {
     assert.deepEqual(parseTrustedExtensionRuntimeMessage(message), message)
@@ -54,18 +54,18 @@ test('privacy broadcast messages enforce their runtime contract and sender bound
     assert.throws(() => parseTrustedExtensionRuntimeMessage({ ...message, unexpected: true }))
   }
   for (const network of ['mainnet', 'testnet']) {
-    const message = { type: 'GET_ZERO_INDEXER_OPTIONS', network }
+    const message = { type: 'network/privacy', action: 'options', network }
     assert.deepEqual(parseTrustedExtensionRuntimeMessage(message), message)
     assert.equal(isTrustedRuntimeMessageSender(message.type, offscreen, extensionId), true)
     assert.equal(isTrustedRuntimeMessageSender(message.type, page, extensionId), false)
   }
   for (const message of [
-    { type: 'GET_ZERO_INDEXER_OPTIONS', network: 'regtest' },
-    { type: 'SET_ZERO_INDEXER_ENABLED', enabled: 'false' },
-    { type: 'GET_ZERO_INDEXER_NODE_STATUS', refresh: 'yes' },
-    { type: 'SELECT_ZERO_INDEXER_NODE', endpointId: '' },
-    { type: 'REMOVE_CUSTOM_ZERO_INDEXER_NODE', endpointId: null },
-    { type: 'ADD_CUSTOM_ZERO_INDEXER_NODE', label: '', url: 'x'.repeat(4_097) }
+    { type: 'network/privacy', action: 'options', network: 'regtest' },
+    { type: 'network/privacy', action: 'set-enabled', enabled: 'false' },
+    { type: 'network/privacy', action: 'node-status', refresh: 'yes' },
+    { type: 'network/privacy', action: 'select-node', endpointId: '' },
+    { type: 'network/privacy', action: 'remove-node', endpointId: null },
+    { type: 'network/privacy', action: 'add-node', label: '', url: 'x'.repeat(4_097) }
   ]) {
     assert.throws(() => parseTrustedExtensionRuntimeMessage(message))
   }

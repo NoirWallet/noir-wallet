@@ -1,3 +1,5 @@
+import { request } from '@/lib/runtime-request'
+import { isRuntimeReply } from '@/background/runtime/response'
 import type { Network } from '@/types'
 
 export async function clearEvmActivity(target: {
@@ -6,11 +8,11 @@ export async function clearEvmActivity(target: {
   readonly walletId: string
   readonly accountId: string
 }): Promise<number> {
-  const response = await chrome.runtime.sendMessage({ type: 'CLEAR_EVM_ACTIVITY', ...target })
-  const count = response?.result
+  const response = await request({ type: 'activity/clear', chain: 'evm', ...target })
+  const count = isRuntimeReply(response) && response.ok ? response.result : undefined
   if (typeof count !== 'number' || !Number.isSafeInteger(count) || count < 0) {
     throw new Error(
-      typeof response?.error === 'string'
+      isRuntimeReply(response) && !response.ok
         ? response.error
         : 'Check the account and network and try again.'
     )

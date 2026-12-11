@@ -1,6 +1,7 @@
+import { publishRuntimeHandlers } from '@/background/runtime/all-routes'
 import { isAccountChainEnabled } from '@/core/wallet/account-network-selection'
 import { DEFAULT_NETWORK } from '@/lib/runtime-network'
-import { transactionMonitor } from '@/background/transactions/transaction-monitor'
+import { transactionMonitor } from '@/background/swap/transaction-monitor'
 import { syncJobStore } from '@/lib/sync-job-store'
 import { observeLegacyTransactionCommits } from '@/lib/indexed-db'
 import { isExternalActivityReceipt } from '@/core/activity/activity-notification'
@@ -16,8 +17,12 @@ import {
 } from '@/core/wallet/account-scope'
 import { getActiveChainEndpointSettings } from '@/core/chains/chain-endpoint-settings'
 import { resolveEvmNetworkCatalog } from '@/core/chains/evm-runtime-config'
-import { credentialSession } from '@/background/wallet/credentials/credential-session'
-import { createActivityHandlers } from '@/background/activity/messages'
+import { credentialSession } from '@/background/wallet/session/credential-session'
+import { createActivityMessageHandlers } from '@/background/activity/messages'
+import { ACTIVITY_RECEIPTS_ALARM } from '@/background/activity/activity-notifications'
+import { getZcashAccountScopes } from '@/background/network/zcash/zcash-account-scopes'
+import type { BackgroundMessageGroups } from '@/background/message-dispatch'
+import type { BackgroundRuntimeDependencies } from '@/background/background-context'
 import { resolveRheaSwapCanonicalAssetId } from '@/services/clients/near-intents/assets/protocol-identity'
 import { isRheaIntentsRoute, type TransactionGraph } from '@/core/transactions/domain'
 import { parseKeyDomainId } from '@/core/keyring/domain'
@@ -29,44 +34,31 @@ import {
   parseAssetId
 } from '@/core/chains/registry'
 
-interface Dependencies {
-  readonly activityNotifications: import('@/background/activity/activity-notifications').ActivityNotifications
-  readonly balanceStore: import('@/store/balance/background').BalanceStore
-  readonly multichainRuntime: import('@/background/network/multichain-runtime').BackgroundMultichainRuntime
-  networkRestartRequired: boolean
-  readonly readActiveWalletScope: () => Promise<{
-    network: import('@/types/wallet').Network
-    keyDomainId: import('@/core/keyring/domain/key-domain').KeyDomainId
-    accountId: import('@/core/accounts/domain/account').AccountId
-  } | null>
-  readonly readAssetPrices: () => Promise<import('@/core/prices/asset-price').AssetPriceReadModel>
-  readonly walletSessionLifecycle: import('@/background/wallet/session-lifecycle').WalletSessionLifecycle
-  readonly walletStorageRepository: import('@/infrastructure/persistence/repositories/indexed-db-storage-v2-repository').IndexedDbStorageV2Repository
-}
-
-export function createBackgroundActivityRuntime(deps: Dependencies) {
+export function createBackgroundActivityRuntime(deps: BackgroundRuntimeDependencies) {
+  const { context, peers } = deps
+  let activityNotifications!: ActivityNotifications
   function createNotifications() {
-    const activityNotifications = new ActivityNotifications({
-      activeScope: deps.readActiveWalletScope,
+    activityNotifications = new ActivityNotifications({
+      activeScope: peers().wallet.readActiveWalletScope,
       hasUnlockSession: () =>
-        deps.walletSessionLifecycle.isLockCleanupPending
+        context.walletSessionLifecycle.isLockCleanupPending
           ? Promise.resolve(false)
           : credentialSession.hasUnlockSession(),
       assetMetadata: assetId =>
-        deps.multichainRuntime.userEvmAssetRecords.find(asset => asset.assetId === assetId)
+        context.multichainRuntime.userEvmAssetRecords.find(asset => asset.assetId === assetId)
           ?.metadata ??
-        deps.multichainRuntime.detectedEvmAssetRecords.find(asset => asset.assetId === assetId)
+        context.multichainRuntime.detectedEvmAssetRecords.find(asset => asset.assetId === assetId)
           ?.metadata,
       readActivity: async (refresh, scope) => {
         if (!refresh)
-          return deps.multichainRuntime.activityCoordinator.readActive({
+          return context.multichainRuntime.activityCoordinator.readActive({
             accountMode: 'all',
             includeSupplemental: false
           })
         await rehydrateWalletStore()
         const { network, keyDomainId, accountId } = scope
         const account = useWalletStore.getState().getAccount(keyDomainId, accountId)
-        const snapshot = await readActiveStorageV2Snapshot(deps.walletStorageRepository)
+        const snapshot = await readActiveStorageV2Snapshot(peers().wallet.storageRepository)
         const storedChains = (snapshot?.chainAccounts ?? [])
           .filter(
             chain => chain.scope.keyDomainId === keyDomainId && chain.scope.accountId === accountId
@@ -97,7 +89,7 @@ export function createBackgroundActivityRuntime(deps: Dependencies) {
             activityNotifications.historyRead(scope, zcashChainId, 'shield')
           }
         }
-        const activity = await deps.multichainRuntime.activityCoordinator.readActive({
+        const activity = await context.multichainRuntime.activityCoordinator.readActive({
           accountMode: 'all',
           chainIds
         })
@@ -124,7 +116,7 @@ export function createBackgroundActivityRuntime(deps: Dependencies) {
     hash: string
   ): Promise<void> {
     if (
-      deps.networkRestartRequired ||
+      context.restart.isRequired() ||
       !isAccountScopeForNetwork(scope, DEFAULT_NETWORK) ||
       !binding.recipient ||
       binding.recipientType === 'CONFIDENTIAL_INTENTS'
@@ -137,7 +129,7 @@ export function createBackgroundActivityRuntime(deps: Dependencies) {
       if (assetId) chainId = parseAssetId(assetId).chainId
     }
     if (!chainId) return
-    await deps.multichainRuntime.activityCoordinator?.refreshSwapReceipt(
+    await context.multichainRuntime.activityCoordinator?.refreshSwapReceipt(
       { keyDomainId: parseKeyDomainId(scope.walletId), accountId: parseAccountId(scope.accountId) },
       chainId,
       binding.recipient,
@@ -174,8 +166,8 @@ export function createBackgroundActivityRuntime(deps: Dependencies) {
 
   function observeTransactionGraphs() {
     observeTransactionGraphCommits((network, graph, previous) => {
-      void deps.activityNotifications.observeGraph(network, graph, previous).catch(() => {})
-      if (deps.networkRestartRequired || network !== DEFAULT_NETWORK) return
+      void activityNotifications.observeGraph(network, graph, previous).catch(() => {})
+      if (context.restart.isRequired() || network !== DEFAULT_NETWORK) return
       const receipt = readSwapDestinationReceipt(graph)
       if (!receipt) return
       const prior = previous && readSwapDestinationReceipt(previous)
@@ -186,7 +178,7 @@ export function createBackgroundActivityRuntime(deps: Dependencies) {
       ) {
         return
       }
-      void deps.multichainRuntime.activityCoordinator
+      void context.multichainRuntime.activityCoordinator
         ?.refreshSwapReceipt(graph.root.scope, receipt.chainId, receipt.recipient, receipt.hash)
         .catch(() => {})
     })
@@ -217,7 +209,7 @@ export function createBackgroundActivityRuntime(deps: Dependencies) {
       }
       void Promise.resolve()
         .then(() =>
-          deps.activityNotifications.observeZcash(
+          activityNotifications.observeZcash(
             {
               network: DEFAULT_NETWORK,
               keyDomainId: parseKeyDomainId(scope.walletId),
@@ -231,19 +223,57 @@ export function createBackgroundActivityRuntime(deps: Dependencies) {
     })
   }
 
-  function createMessageHandlers() {
-    return createActivityHandlers({
-      getCoordinator: () => deps.multichainRuntime.activityCoordinator,
-      readPrices: deps.readAssetPrices,
-      readPortfolio: () => deps.balanceStore.readCachedActive()
-    })
+  function createMessageHandlers(): BackgroundMessageGroups {
+    return {
+      parsed: [
+        publishRuntimeHandlers(
+          createActivityMessageHandlers({
+            getCoordinator: () => context.multichainRuntime.activityCoordinator,
+            readPrices: peers().portfolio.readAssetPrices,
+            readPortfolio: () => context.balanceStore.readCachedActive(),
+            chainEndpointSettingsCoordinator: peers().network.chainEndpointSettingsCoordinator,
+            crossChainMonitors: peers().swap.crossChainMonitors,
+            getZcashAccountScopes: getZcashAccountScopes,
+            multichainRuntime: context.multichainRuntime,
+            multichainStartupReady: context.multichainStartupReady,
+            getNetworkRestartRequired: () => context.restart.isRequired(),
+            walletSessionLifecycle: context.walletSessionLifecycle
+          })
+        )
+      ],
+      handlerValidated: []
+    }
+  }
+
+  function initialize() {
+    createNotifications()
+    configureSwapReceiptRefresh()
+    observeTransactionGraphs()
+    observeLegacyTransactions()
+    void context.multichainStartupReady
+      .then(() => activityNotifications.initialize())
+      .catch(() => {})
+  }
+
+  function handleAlarm(name: string): boolean {
+    if (name !== ACTIVITY_RECEIPTS_ALARM) return false
+    void context.multichainStartupReady
+      .then(() => activityNotifications.refreshReceipts())
+      .catch(error => {
+        console.warn(
+          '[Activity] Receipt check failed:',
+          error instanceof Error ? error.name : 'UnknownError'
+        )
+      })
+    return true
   }
 
   return {
-    createNotifications,
-    configureSwapReceiptRefresh,
-    observeTransactionGraphs,
-    observeLegacyTransactions,
+    get notifications() {
+      return activityNotifications
+    },
+    initialize,
+    handleAlarm,
     createMessageHandlers
   }
 }

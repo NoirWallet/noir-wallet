@@ -1,12 +1,12 @@
 import { test } from 'node:test'
 import { expect } from '@playwright/test'
 
-import { swapTokenCatalogClient } from '../../../src/services/swap/popup/token-catalog-client.ts'
+import { swapTokenCatalogClient } from '../../../src/popup/pages/swap/client/token-catalog-client'
 import {
   ChromeSwapTokenCatalogCacheRepository,
   parseSwapTokenCatalogSnapshot
-} from '../../../src/infrastructure/persistence/chrome-swap-token-catalog-cache.ts'
-import { cleanRetiredStoreCaches } from '../../../src/store/cache-storage.ts'
+} from '../../../src/infrastructure/persistence/chrome-swap-token-catalog-cache'
+import { cleanRetiredStoreCaches } from '../../../src/store/cache-storage'
 
 const NOW = Date.parse('2026-08-23T00:00:00.000Z')
 

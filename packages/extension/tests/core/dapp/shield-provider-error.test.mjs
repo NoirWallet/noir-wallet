@@ -4,7 +4,7 @@ import {
   isShieldUnlockRetryError,
   ShieldProviderError,
   toShieldProviderErrorShape
-} from '../../../src/core/dapp/shield-provider.ts'
+} from '../../../src/core/dapp/shield-provider'
 
 test('Shield provider errors keep their public code and message', () => {
   assert.deepEqual(

@@ -7,9 +7,9 @@ import {
   projectZcashOperationEvent,
   resolveZcashAnalyticsOperation,
   zcashOperationCollector
-} from '../../../src/lib/analytics/operations.ts'
-import { ANALYTICS_EVENTS } from '../../../src/lib/analytics/constants.ts'
-import { ZCASH_CHAIN_IDS } from '../../../src/core/chains/registry/chain-ids.ts'
+} from '../../../src/lib/analytics/operations'
+import { ANALYTICS_EVENTS } from '../../../src/lib/analytics/constants'
+import { ZCASH_CHAIN_IDS } from '../../../src/core/chains/registry/chain-ids'
 
 test('the execution outcome selects Send, Shield and Swap events independently of UI metadata', () => {
   const operations = [

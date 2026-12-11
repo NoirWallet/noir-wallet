@@ -1,14 +1,14 @@
 import { test } from 'node:test'
 import { expect } from '@playwright/test'
 
-import { getEvmNetworkConfig, getEvmNetworkConfigs } from '../../../../src/config/networks.ts'
+import { getEvmNetworkConfig, getEvmNetworkConfigs } from '../../../../src/config/networks'
 import {
   BITCOIN_CHAIN_FEATURE_FLAG,
   EVM_CHAIN_FEATURE_FLAG,
   NEAR_CHAIN_FEATURE_FLAG,
   SOLANA_CHAIN_FEATURE_FLAG,
   ZCASH_CHAIN_FEATURE_FLAG
-} from '../../../../src/config/multichain-feature-flags.ts'
+} from '../../../../src/config/multichain-feature-flags'
 import {
   createAssetRegistry,
   createEvmBitcoinChainRegistry,
@@ -18,7 +18,7 @@ import {
   getBundledBitcoinAssetDefinitions,
   getBundledInitialProductAssetDefinitions,
   getBundledEvmAssetDefinitions
-} from '../../../../src/core/chains/registry/index.ts'
+} from '../../../../src/core/chains/registry/index'
 
 test.describe('initial multichain product definitions', () => {
   test('registers the approved mainnet EVM networks and Bitcoin mainnet', () => {

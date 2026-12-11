@@ -17,7 +17,7 @@ import { selectActivityObservation } from '@/popup/services/activity-observation
 import {
   confidentialFundingClient,
   getConfidentialFundingPlanId
-} from '@/services/shield/popup/confidential-funding-client'
+} from '@/popup/pages/shield/client/confidential-funding-client'
 import { ActivityTransactionBody, buildActivityTransactionView } from './ActivityTransactionBody'
 import type { ActivityPerspective } from '@/popup/services/activity-action-label'
 import type { ActivityItem } from '@/core/activity'
@@ -25,7 +25,7 @@ import type { ConfidentialFundingPlan } from '@/core/transactions/confidential-f
 import type { Network } from '@/types'
 import { getActivityStatusPresentation } from '@/popup/services/multichain-activity-presentation'
 import { EvmPendingTransactionActions } from '../evm/EvmPendingTransactionActions'
-import { getShieldFundsNotice } from '@/services/shield/popup/transfer'
+import { getShieldFundsNotice } from '@/popup/pages/shield/model/transfer'
 import { TransactionNotice } from './TransactionNotice'
 
 export interface ConfidentialActivityTarget {
@@ -236,10 +236,10 @@ export function ConfidentialActivityView({
       if (getOwnExtensionSenderContext(sender, chrome.runtime.id) !== 'service-worker') return
       if (!message || typeof message !== 'object' || !('type' in message)) return
       if (
-        message.type === 'TRANSACTION_ADDED' ||
-        message.type === 'TRANSACTION_UPDATED' ||
-        message.type === 'TRANSACTION_STATUS_UPDATED' ||
-        message.type === 'CROSS_CHAIN_STATUS_UPDATED'
+        message.type === 'activity/added' ||
+        message.type === 'activity/updated' ||
+        message.type === 'activity/status' ||
+        message.type === 'swap/cross-chain-status'
       )
         load()
     }

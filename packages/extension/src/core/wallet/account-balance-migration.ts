@@ -1,6 +1,6 @@
 import Big from 'big.js'
-import { getMaxSpendableZec } from './balance-summary.ts'
-import type { ZcashBalance } from '../../types/wallet.ts'
+import { getMaxSpendableZec } from './balance-summary'
+import type { ZcashBalance } from '../../types/wallet'
 
 // V1 already uses version 2 with a different Available contract.
 export const ACCOUNT_DATA_VERSION = 3

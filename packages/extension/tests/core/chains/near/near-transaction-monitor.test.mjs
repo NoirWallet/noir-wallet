@@ -5,12 +5,12 @@ import {
   createAssetRegistry,
   createInitialProductChainRegistry,
   getBundledInitialProductAssetDefinitions
-} from '../../../../src/core/chains/registry/index.ts'
+} from '../../../../src/core/chains/registry/index'
 import {
   createNearTransferGraph,
   NearTransactionMonitor
-} from '../../../../src/infrastructure/chains/near/index.ts'
-import { InMemoryTransactionRepository } from '../../../../src/infrastructure/persistence/repositories/index.ts'
+} from '../../../../src/infrastructure/chains/near/index'
+import { InMemoryTransactionRepository } from '../../../../src/infrastructure/persistence/repositories/index'
 
 const chainId = 'near:testnet'
 const signerId = '00'.repeat(32)

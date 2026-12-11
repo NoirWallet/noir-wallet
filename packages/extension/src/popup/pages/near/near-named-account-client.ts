@@ -1,3 +1,5 @@
+import { request } from '@/lib/runtime-request'
+import { isRuntimeReply } from '@/background/runtime/response'
 import {
   NEAR_NAME_AVAILABILITY_DEBOUNCE_MS,
   NEAR_NAMED_ACCOUNT_PATH,
@@ -9,7 +11,7 @@ import { initializeRuntimeNetwork } from '@/lib/runtime-network'
 import {
   createNearAccountCreationIntentStore,
   type NearAccountCreationResult
-} from '@/background/near/near-named-account'
+} from '@/background/network/near/near-named-account'
 import type { NearNamedAccountError } from '@/popup/components/near/near-account-ui-model'
 
 export { NEAR_NAME_AVAILABILITY_DEBOUNCE_MS, NEAR_NAMED_ACCOUNT_PATH }
@@ -20,17 +22,23 @@ export interface NearNamedAccountMessageScope {
 }
 
 export interface NearNamedAccountCreateMessage extends NearNamedAccountMessageScope {
-  readonly type: 'NEAR_NAMED_ACCOUNT_CREATE'
+  readonly type: 'network/named-account'
+  action: 'create'
+  chain: 'near'
   readonly nearAccountId: string
 }
 
 export interface NearNamedAccountCheckMessage extends NearNamedAccountMessageScope {
-  readonly type: 'NEAR_NAMED_ACCOUNT_CHECK'
+  readonly type: 'network/named-account'
+  action: 'check'
+  chain: 'near'
   readonly nearAccountId: string
 }
 
-export interface NearNamedAccountScopeMessage extends NearNamedAccountMessageScope {
-  readonly type: 'NEAR_NAMED_ACCOUNT_STATUS' | 'NEAR_NAMED_ACCOUNT_ABANDON'
+export type NearNamedAccountScopeMessage = NearNamedAccountMessageScope & {
+  readonly type: 'network/named-account'
+  readonly action: 'status' | 'abandon'
+  readonly chain: 'near'
 }
 
 export type NamedAccountPageView =
@@ -46,7 +54,9 @@ export function nearNamedAccountCreateMessage(input: {
   readonly nearAccountId: string
 }): NearNamedAccountCreateMessage {
   return {
-    type: 'NEAR_NAMED_ACCOUNT_CREATE',
+    type: 'network/named-account',
+    action: 'create',
+    chain: 'near',
     walletId: input.walletId,
     accountId: input.accountId,
     nearAccountId: input.nearAccountId
@@ -59,7 +69,9 @@ export function nearNamedAccountCheckMessage(input: {
   readonly nearAccountId: string
 }): NearNamedAccountCheckMessage {
   return {
-    type: 'NEAR_NAMED_ACCOUNT_CHECK',
+    type: 'network/named-account',
+    action: 'check',
+    chain: 'near',
     walletId: input.walletId,
     accountId: input.accountId,
     nearAccountId: input.nearAccountId
@@ -69,14 +81,22 @@ export function nearNamedAccountCheckMessage(input: {
 export function nearNamedAccountStatusMessage(
   scope: NearNamedAccountMessageScope
 ): NearNamedAccountScopeMessage {
-  return { type: 'NEAR_NAMED_ACCOUNT_STATUS', walletId: scope.walletId, accountId: scope.accountId }
+  return {
+    type: 'network/named-account',
+    action: 'status',
+    chain: 'near',
+    walletId: scope.walletId,
+    accountId: scope.accountId
+  }
 }
 
 export function nearNamedAccountAbandonMessage(
   scope: NearNamedAccountMessageScope
 ): NearNamedAccountScopeMessage {
   return {
-    type: 'NEAR_NAMED_ACCOUNT_ABANDON',
+    type: 'network/named-account',
+    action: 'abandon',
+    chain: 'near',
     walletId: scope.walletId,
     accountId: scope.accountId
   }
@@ -150,12 +170,11 @@ export async function requestNearNamedAccount(
     | NearNamedAccountCheckMessage
     | NearNamedAccountScopeMessage
 ): Promise<NearAccountCreationResult> {
-  const response = await chrome.runtime.sendMessage(message)
-  return readNearNamedAccountResult(response)
+  return readNearNamedAccountResult(await request(message))
 }
 
 function readNearNamedAccountResult(value: unknown): NearAccountCreationResult {
-  if (typeof value !== 'object' || value === null || !('result' in value)) {
+  if (!isRuntimeReply(value) || !value.ok || !value.result || typeof value.result !== 'object') {
     return { status: 'unavailable' }
   }
   const result = value.result

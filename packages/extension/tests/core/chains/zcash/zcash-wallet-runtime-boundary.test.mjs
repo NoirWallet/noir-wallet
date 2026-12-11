@@ -30,11 +30,11 @@ test.describe('Background Zcash wallet runtime boundary', () => {
 
   test('keeps the owning runtime in Background and exposes only trusted Popup messages', () => {
     const backgroundRuntime = readFileSync(
-      join(sourceRoot, 'background/wallet/zcash-wallet-runtime.ts'),
+      join(sourceRoot, 'background/network/zcash/zcash-wallet-runtime.ts'),
       'utf8'
     )
-    const routes = readFileSync(join(sourceRoot, 'background/wallet/zcash-wallet-messages.ts'), 'utf8')
-    const shield = readFileSync(join(sourceRoot, 'services/shield/background/service.ts'), 'utf8')
+    const routes = readFileSync(join(sourceRoot, 'background/network/zcash/zcash-wallet-messages.ts'), 'utf8')
+    const shield = readFileSync(join(sourceRoot, 'services/shield/runtime.ts'), 'utf8')
     const client = readFileSync(
       join(sourceRoot, 'popup/services/zcash-wallet-runtime-client.ts'),
       'utf8'
@@ -43,18 +43,18 @@ test.describe('Background Zcash wallet runtime boundary', () => {
     expect(backgroundRuntime).toContain('export class BackgroundZcashWalletRuntime')
     expect(backgroundRuntime).toContain('export const backgroundZcashWalletRuntime')
     expect(backgroundRuntime).toContain('onSyncRequested: (() => void) | null')
-    expect(backgroundRuntime).not.toContain("type: 'ADD_ACCOUNT'")
-    expect(backgroundRuntime).not.toContain("type: 'SWITCH_ACCOUNT'")
-    expect(backgroundRuntime).not.toContain("type: 'CHANGE_WALLET_PASSWORD'")
+    expect(backgroundRuntime).not.toContain("type: 'account/add'")
+    expect(backgroundRuntime).not.toContain("type: 'account/switch'")
+    expect(backgroundRuntime).not.toContain("type: 'credentials/password'")
     expect(routes).toMatch(/\bESTIMATE_ZCASH_MAX_TRANSFER\s*:/)
     expect(shield).toContain('createZcashShieldAdapter')
     expect(client).toContain("method: 'rotateReceiveAddress'")
-    expect(client).toContain("type: 'PROVISION_PRIMARY_SOFTWARE_WALLET'")
-    expect(client).toContain("type: 'GET_ZCASH_SEED_PHRASE'")
+    expect(client).toContain("type: 'credentials/software'")
+    expect(client).toContain("type: 'credentials/reveal'")
 
     for (const relativeDirectory of ['popup', 'store']) {
       for (const path of sourceFiles(join(sourceRoot, relativeDirectory))) {
-        expect(readFileSync(path, 'utf8'), path).not.toContain('background/wallet/zcash-wallet-runtime')
+        expect(readFileSync(path, 'utf8'), path).not.toContain('background/network/zcash/zcash-wallet-runtime')
       }
     }
   })

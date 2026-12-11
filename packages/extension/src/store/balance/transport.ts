@@ -1,3 +1,5 @@
+import { isRuntimeReply } from '@/background/runtime/response'
+import { request } from '@/lib/runtime-request'
 import { getActiveChainEndpointSettings } from '@/core/chains/chain-endpoint-settings'
 import { resolveEvmNetworkCatalog } from '@/core/chains/evm-runtime-config'
 import {
@@ -164,6 +166,30 @@ function parseProtocolAssetDefinitions(
   )
 }
 
+function readConfidentialBalanceError(response: unknown): ConfidentialBalanceError | null {
+  if (!isRuntimeReply(response) || response.ok || !response.error.startsWith('{')) return null
+  let parsed: unknown
+  try {
+    parsed = JSON.parse(response.error)
+  } catch {
+    return null
+  }
+  const record = readRecord(parsed, 'Confidential balance error')
+  const code = record.balanceErrorCode
+  if (
+    code !== 'authorization_required' &&
+    code !== 'account_unavailable' &&
+    code !== 'balance_unavailable'
+  ) {
+    return null
+  }
+  assertExactKeys(record, ['error', 'balanceErrorCode'], 'Confidential balance error')
+  if (typeof record.error !== 'string' || record.error.length === 0 || record.error.length > 256) {
+    throw new EvmWalletClientError('invalid-response', 'Invalid Confidential balance error')
+  }
+  return new ConfidentialBalanceError(record.error, code)
+}
+
 export function createBalanceTransport(sendMessage: RuntimeMessenger) {
   return Object.freeze({
     getPortfolio: async (action: 'read' | 'refresh', options: PortfolioOptions = {}) => {
@@ -182,7 +208,7 @@ export function createBalanceTransport(sendMessage: RuntimeMessenger) {
               return Object.freeze(normalized)
             })
       const response = await sendMessage({
-        type: 'GET_PORTFOLIO',
+        type: 'account/assets',
         action,
         ...(options.channel === undefined ? {} : { channel: options.channel }),
         ...(options.authorize === undefined ? {} : { authorize: options.authorize }),
@@ -202,20 +228,8 @@ export function createBalanceTransport(sendMessage: RuntimeMessenger) {
           : { expectedAccountId: options.expectedAccountId })
       })
       if (options.channel === 'confidential') {
-        const envelope = readRecord(response, 'Portfolio response')
-        const code = envelope.balanceErrorCode
-        if (
-          code === 'authorization_required' ||
-          code === 'account_unavailable' ||
-          code === 'balance_unavailable'
-        ) {
-          assertExactKeys(envelope, ['error', 'balanceErrorCode'], 'Confidential balance error')
-          const message = envelope.error
-          if (typeof message === 'string' && message.length > 0 && message.length <= 256) {
-            throw new ConfidentialBalanceError(message, code)
-          }
-          throw new EvmWalletClientError('invalid-response', 'Invalid Confidential balance error')
-        }
+        const confidential = readConfidentialBalanceError(response)
+        if (confidential) throw confidential
       }
       return parseRuntimeResult<PortfolioReadModel | null>(response, value => {
         const result = readRecord(value, 'Portfolio result')
@@ -255,6 +269,4 @@ export function createBalanceTransport(sendMessage: RuntimeMessenger) {
   })
 }
 
-export const balanceTransport = createBalanceTransport(message =>
-  chrome.runtime.sendMessage(message)
-)
+export const balanceTransport = createBalanceTransport(message => request(message))

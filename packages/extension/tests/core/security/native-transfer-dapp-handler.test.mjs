@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import { expect } from '@playwright/test'
 
-import { BackgroundNativeTransferDAppHandler } from '../../../src/background/dapp/native-transfer-dapp-handler.ts'
+import { BackgroundNativeTransferDAppHandler } from '../../../src/background/dapp/shared/native-transfer-dapp-handler'
 
 const configs = [
   {

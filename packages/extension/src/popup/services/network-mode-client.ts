@@ -1,3 +1,4 @@
+import { request } from '@/lib/runtime-request'
 import type { Network } from '@/types'
 
 type RuntimeMessenger = (message: Readonly<Record<string, unknown>>) => Promise<unknown>
@@ -24,13 +25,13 @@ function parseResponse(
   value: unknown
 ): Readonly<{ networkMode: Network; restartRequired: boolean }> {
   const response = readRecord(value, 'network mode response')
-  if (Object.prototype.hasOwnProperty.call(response, 'error')) {
-    if (Object.keys(response).length !== 1 || typeof response.error !== 'string') {
+  if (response.ok === false) {
+    if (Object.keys(response).length !== 2 || typeof response.error !== 'string') {
       throw new NetworkModeClientError('Invalid network mode error')
     }
     throw new NetworkModeClientError(response.error)
   }
-  if (Object.keys(response).length !== 1) {
+  if (response.ok !== true || Object.keys(response).length !== 2) {
     throw new NetworkModeClientError('Invalid network mode response')
   }
   const result = readRecord(response.result, 'network mode result')
@@ -49,13 +50,13 @@ function parseResponse(
 
 function parseSwitchResponse(value: unknown): Readonly<{ restartRequired: true }> {
   const response = readRecord(value, 'network switch response')
-  if (Object.prototype.hasOwnProperty.call(response, 'error')) {
-    if (Object.keys(response).length !== 1 || typeof response.error !== 'string') {
+  if (response.ok === false) {
+    if (Object.keys(response).length !== 2 || typeof response.error !== 'string') {
       throw new NetworkModeClientError('Invalid network switch error')
     }
     throw new NetworkModeClientError(response.error)
   }
-  if (Object.keys(response).length !== 1) {
+  if (response.ok !== true || Object.keys(response).length !== 2) {
     throw new NetworkModeClientError('Invalid network switch response')
   }
   const result = readRecord(response.result, 'network switch result')
@@ -67,12 +68,13 @@ function parseSwitchResponse(value: unknown): Readonly<{ restartRequired: true }
 
 export function createNetworkModeClient(sendMessage: RuntimeMessenger) {
   return Object.freeze({
-    read: async () => parseResponse(await sendMessage({ type: 'GET_NETWORK_MODE' })),
+    read: async () =>
+      parseResponse(await sendMessage({ type: 'network/settings', action: 'mode' })),
     switch: async (networkMode: Network) =>
-      parseSwitchResponse(await sendMessage({ type: 'SWITCH_NETWORK_MODE', networkMode }))
+      parseSwitchResponse(
+        await sendMessage({ type: 'network/settings', action: 'switch-mode', networkMode })
+      )
   })
 }
 
-export const networkModeClient = createNetworkModeClient(message =>
-  chrome.runtime.sendMessage(message)
-)
+export const networkModeClient = createNetworkModeClient(request)

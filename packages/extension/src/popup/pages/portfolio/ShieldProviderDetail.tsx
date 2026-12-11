@@ -18,20 +18,20 @@ import { resolveManagedNearIntentsCatalog } from '@/services/clients/near-intent
 import {
   isIronwoodActiveAtHeight,
   nearConfidentialVaultSupport
-} from '@/services/shield/popup/vault-display-icons'
+} from '@/popup/pages/shield/model/vault-display-icons'
 import {
   getConfidentialWalletDetailAssetId,
   summarizeNearConfidentialHoldings
 } from '@/core/portfolio/near-confidential-holdings'
-import { getShieldTransferChainIds } from '@/services/shield/popup/transfer'
-import { canAuthorizeNearConfidentialShield } from '@/services/shield/popup/login'
+import { getShieldTransferChainIds } from '@/popup/pages/shield/model/transfer'
+import { canAuthorizeNearConfidentialShield } from '@/popup/pages/shield/model/login'
 import { useNearMessageKeyFacts } from '@/popup/hooks/useNearMessageKeyFacts'
 import { buildShieldProviderGroups, type ShieldProvider } from '@/popup/services/asset-domains'
 import { NearConfidentialHoldingRow } from '@/popup/components/portfolio/NearConfidentialHoldingRow'
 import { ChainIcon } from '@/popup/components/common/ChainIcon'
 import { resolveChainIconAlias } from '@/lib/chain-icon'
 import { PortfolioChainAssetRow } from '@/popup/components/portfolio/PortfolioAssetGroupCard'
-import { SHIELD_PROVIDERS } from '@/services/shield/popup/provider-presentation'
+import { SHIELD_PROVIDERS } from '@/popup/pages/shield/model/provider-presentation'
 import {
   IRONWOOD_SHIELD_DESCRIPTION,
   ShieldProviderSupport,
@@ -44,14 +44,14 @@ import { Tabs, TabsContent } from '@/popup/components/ui/tabs'
 import { PageTabsList, PageTabsTrigger } from '@/popup/components/common/PageTabs'
 import { Button } from '@/popup/components/ui/button'
 import { BalanceSkeleton } from '@/popup/components/ui/skeleton'
-import { buildShieldActionPath, SHIELD_ACTIONS } from '@/services/shield/popup/action-selection'
+import { buildShieldActionPath, SHIELD_ACTIONS } from '@/popup/pages/shield/model/action-selection'
 import {
   resolveShieldZcashVaultEntry,
   shieldZcashEnablePath
-} from '@/services/shield/popup/zcash-entry'
-import { canSwapNativeShieldZec } from '@/services/shield/popup/swap-zec-sources'
+} from '@/popup/pages/shield/model/zcash-entry'
+import { canSwapNativeShieldZec } from '@/popup/pages/shield/model/swap-zec-sources'
 import { getFundingSourceUnavailableReason } from '@/core/wallet/funding-source'
-import { formatShieldProviderFiat } from '@/services/shield/popup/provider-presentation'
+import { formatShieldProviderFiat } from '@/popup/pages/shield/model/provider-presentation'
 
 export function ShieldProviderDetail() {
   const currentWalletId = useWalletStore(state => state.currentWalletId)

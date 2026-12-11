@@ -5,8 +5,8 @@ import {
   BitcoinDiscoveryError,
   BitcoinDiscoveryRefresher,
   assertBitcoinDiscoveryRefreshTransition
-} from '../../../../src/infrastructure/chains/bitcoin/index.ts'
-import { parseCheckpoint } from '../../../../src/infrastructure/chains/bitcoin/bitcoin-discovery-persistence-model.ts'
+} from '../../../../src/infrastructure/chains/bitcoin/index'
+import { parseCheckpoint } from '../../../../src/infrastructure/chains/bitcoin/bitcoin-discovery-persistence-model'
 
 const chainId = 'bip122:000000000019d6689c085ae165831e93'
 const address = 'bc1qcr8te4kr609gcawutmrza0j4xv80jy8z306fyu'

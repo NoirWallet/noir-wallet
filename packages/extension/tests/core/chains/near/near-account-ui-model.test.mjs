@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { WALLET_LOCALES } from '../../../../src/popup/i18n/locale.ts'
-import { onboardingMessages } from '../../../../src/popup/i18n/onboarding-messages.ts'
+import { WALLET_LOCALES } from '../../../../src/popup/i18n/locale'
+import { onboardingMessages } from '../../../../src/popup/i18n/onboarding-messages'
 import {
   isNearAccountNamePrefix,
   nearAccountNamePrefixValidation,
@@ -13,7 +13,7 @@ import {
   nearNamedAccountSubmitState,
   nextNearDiscoverySelection,
   shouldOfferNearAccountKind
-} from '../../../../src/popup/components/near/near-account-ui-model.ts'
+} from '../../../../src/popup/components/near/near-account-ui-model'
 
 const ONE_NEAR = `1${'0'.repeat(24)}`
 const ONE_AND_A_HALF_NEAR = `15${'0'.repeat(23)}`

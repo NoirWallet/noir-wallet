@@ -1,10 +1,10 @@
 import { expect, test } from '@playwright/test'
 
-import { getEvmNetworkConfigs } from '../../../src/config/networks.ts'
+import { getEvmNetworkConfigs } from '../../../src/config/networks'
 import {
   createConfiguredEvmActivityHistorySource,
   createConfiguredEvmRpcClient
-} from '../../../src/infrastructure/chains/evm/index.ts'
+} from '../../../src/infrastructure/chains/evm/index'
 
 const READ_ONLY_PROBE_ADDRESS = '0x1111111111111111111111111111111111111112'
 const PROBE_SCOPE = Object.freeze({

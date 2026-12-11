@@ -13,7 +13,7 @@ import {
   estimateDirectTransfer,
   formatTransferQuoteMinimumError
 } from '@/popup/services/balance-transfer-estimate'
-import { confidentialFundingClient } from '@/services/shield/popup/confidential-funding-client'
+import { confidentialFundingClient } from '@/popup/pages/shield/client/confidential-funding-client'
 import { formatSymbol } from '@/lib/format'
 import { getSwapQuoteFailureMessage } from '@/services/swap/providers/rhea/quote-errors'
 import { parseDisplayUnitAmount } from '@/lib/number-format'

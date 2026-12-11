@@ -2,12 +2,12 @@ import { test } from 'node:test'
 import { expect } from '@playwright/test'
 import { readFileSync } from 'node:fs'
 
-import { parseChainId } from '../../../src/core/chains/registry/index.ts'
+import { parseChainId } from '../../../src/core/chains/registry/index'
 import {
   SIGNING_SUMMARY_LIMITS,
   SIGNING_SUMMARY_SCHEMAS,
   parseSigningSummary
-} from '../../../src/core/keyring/domain/index.ts'
+} from '../../../src/core/keyring/domain/index'
 
 const digest = '00'.repeat(32)
 const evmChainId = parseChainId('eip155:1').id

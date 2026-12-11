@@ -7,12 +7,12 @@ import {
   createAssetRegistry,
   createEvmBitcoinChainRegistry,
   getBundledBitcoinAssetDefinitions
-} from '../../../../src/core/chains/registry/index.ts'
-import { parseSigningCommandId } from '../../../../src/core/keyring/ports/index.ts'
+} from '../../../../src/core/chains/registry/index'
+import { parseSigningCommandId } from '../../../../src/core/keyring/ports/index'
 import {
   parseTransactionId,
   parseTransactionSegmentId
-} from '../../../../src/core/transactions/domain/index.ts'
+} from '../../../../src/core/transactions/domain/index'
 import {
   BitcoinRpcError,
   BitcoinTransferOrchestrator,
@@ -20,9 +20,9 @@ import {
   ChromeSessionBitcoinPendingTransferStore,
   computeBitcoinSigningPayloadFingerprint,
   selectBitcoinCoins
-} from '../../../../src/infrastructure/chains/bitcoin/index.ts'
-import { InMemoryTransactionRepository } from '../../../../src/infrastructure/persistence/repositories/index.ts'
-import { reportBackgroundSendBroadcast } from '../../../../src/background/analytics/send-broadcast.ts'
+} from '../../../../src/infrastructure/chains/bitcoin/index'
+import { InMemoryTransactionRepository } from '../../../../src/infrastructure/persistence/repositories/index'
+import { reportBackgroundSendBroadcast } from '../../../../src/background/platform/analytics/send-broadcast'
 
 initEccLib(secp256k1)
 

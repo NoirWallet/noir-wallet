@@ -1,20 +1,20 @@
-import type { AccountAddresses, Transaction } from '../../types/wallet.ts'
-import type { ZcashTransactionContext } from '../worker/types.ts'
-import { isDuplicateWasmRow, localTxHashSet, normalizeTxHash } from '../../lib/tx-history-dedup.ts'
+import type { AccountAddresses, Transaction } from '../../types/wallet'
+import type { ZcashTransactionContext } from '../worker/types'
+import { isDuplicateWasmRow, localTxHashSet, normalizeTxHash } from '../../lib/tx-history-dedup'
 import {
   applyTransactionBroadcast,
   applyZcashWorkerBroadcast
-} from '../../lib/transaction-replacement.ts'
+} from '../../lib/transaction-replacement'
 import {
   mergeTransactionUpdate,
   synchronizeInternalTransferConfirmations,
   type ZcashConfirmation
-} from '../../lib/transaction-status.ts'
+} from '../../lib/transaction-status'
 import {
   applyExternalReceiveConfirmations,
   associateIncomingIntentsTransactions,
   mergeTransactionsWithWasmHistory
-} from './transparent-history.ts'
+} from './transparent-history'
 
 type TerminalStatus = 'success' | 'failed'
 

@@ -1,14 +1,14 @@
 import '../services/install-build-defines.ts'
 import { test } from 'node:test'
 import { expect } from '@playwright/test'
-import { ONE_CLICK_TOKEN_CATALOG_URL } from '../../../src/services/clients/near-intents/constants.ts'
+import { ONE_CLICK_TOKEN_CATALOG_URL } from '../../../src/services/clients/near-intents/constants'
 
-import { BackgroundSwapTokenCatalog } from '../../../src/services/swap/background/token-catalog.ts'
+import { BackgroundSwapTokenCatalog } from '../../../src/services/swap/token-catalog'
 import { evaluateNearIntentsStatusQuoteBinding } from '@/services/clients/near-intents/status-binding'
 import { parseSwapTokenCatalogResponse } from '@/services/clients/near-intents/token'
-import { fetchQuote, parseQuoteSuccessResponse } from '../../../src/services/clients/near-intents/quote.ts'
-import { parseSwapStatusResponse } from '../../../src/services/clients/near-intents/status.ts'
-import { parseCoinGeckoIconCatalogResponse } from '../../../src/services/swap/catalog/icons.ts'
+import { fetchQuote, parseQuoteSuccessResponse } from '../../../src/services/clients/near-intents/quote'
+import { parseSwapStatusResponse } from '../../../src/services/clients/near-intents/status'
+import { parseCoinGeckoIconCatalogResponse } from '../../../src/services/swap/catalog/icons'
 
 function installCatalogStorage(testContext) {
   const original = globalThis.chrome

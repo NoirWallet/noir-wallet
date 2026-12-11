@@ -13,14 +13,14 @@ import {
   PrivateExecutionUnavailableError,
   accountCanCompleteIncognitoSetup,
   decodePersistedDAppExecutionModes
-} from '../../../src/core/dapp/dapp-execution-mode.ts'
-import { readAccountIncognitoSetup } from '../../../src/background/dapp/dapp-execution-mode.ts'
-import { WALLET_STATE_KEY, writeWalletMetadata } from '../../../src/lib/wallet-metadata-storage.ts'
-import { SETTINGS_STORAGE_KEY } from '../../../src/lib/wallet-settings-storage.ts'
+} from '../../../src/core/dapp/dapp-execution-mode'
+import { readAccountIncognitoSetup } from '../../../src/background/account/dapp-execution-mode'
+import { WALLET_STATE_KEY, writeWalletMetadata } from '../../../src/lib/wallet-metadata-storage'
+import { SETTINGS_STORAGE_KEY } from '../../../src/lib/wallet-settings-storage'
 import {
   IndexedDbPortfolioCacheRepository,
   IndexedDbStorageV2Repository
-} from '../../../src/infrastructure/persistence/repositories/index.ts'
+} from '../../../src/infrastructure/persistence/repositories/index'
 
 const mainnetAccount = Object.freeze({
   network: 'mainnet',

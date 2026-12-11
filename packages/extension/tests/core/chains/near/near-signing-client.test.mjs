@@ -4,16 +4,16 @@ import { expect } from '@playwright/test'
 import {
   createKeyringCommandSuccess,
   parseKeyringCommand
-} from '../../../../src/core/keyring/ports/index.ts'
-import { parseKeyDomainId } from '../../../../src/core/keyring/domain/index.ts'
-import { parseSigningCommandId } from '../../../../src/core/keyring/ports/index.ts'
-import { decodeChromeRuntimeCommand } from '../../../../src/infrastructure/keyring/multichain/chrome-runtime-codec.ts'
+} from '../../../../src/core/keyring/ports/index'
+import { parseKeyDomainId } from '../../../../src/core/keyring/domain/index'
+import { parseSigningCommandId } from '../../../../src/core/keyring/ports/index'
+import { decodeChromeRuntimeCommand } from '../../../../src/infrastructure/keyring/multichain/chrome-runtime-codec'
 import * as utils from 'near-api-js/lib/utils/index.js'
 
 import {
   NearMultichainSigningClient,
   nearSigningAccountIndex
-} from '../../../../src/infrastructure/keyring/multichain/near-signing-client.ts'
+} from '../../../../src/infrastructure/keyring/multichain/near-signing-client'
 
 const chainId = 'near:mainnet'
 const signer = '5510e2b44cae6eb807e3e0e45d579dda058c274abcba15e5cb84636f5d1ee412'

@@ -10,19 +10,19 @@ import { mock } from 'node:test'
 import assert from 'node:assert/strict'
 import { createDecipheriv } from 'node:crypto'
 
-import { encryptAnalyticsPayload } from '../../../src/lib/analytics/crypto.ts'
+import { encryptAnalyticsPayload } from '../../../src/lib/analytics/crypto'
 import {
   ANALYTICS_CHAIN,
   ANALYTICS_EVENTS,
   ANALYTICS_PROJECT_ID,
   PAGE_IDS,
   resolvePageId
-} from '../../../src/lib/analytics/constants.ts'
-import { buildPayload, sanitizeAnalyticsMetadata } from '../../../src/lib/analytics/payload.ts'
-import { sanitizeAnalyticsEvent } from '../../../src/lib/analytics/policy.ts'
-import { toGaClientId } from '../../../src/lib/analytics/ga.ts'
-import { CUSTOM_ANALYTICS_CONFIG } from '../../../src/config/analytics.ts'
-import { shouldEnableAnalyticsReporting } from '../../../scripts/lib/extension-build-config.ts'
+} from '../../../src/lib/analytics/constants'
+import { buildPayload, sanitizeAnalyticsMetadata } from '../../../src/lib/analytics/payload'
+import { sanitizeAnalyticsEvent } from '../../../src/lib/analytics/policy'
+import { toGaClientId } from '../../../src/lib/analytics/ga'
+import { CUSTOM_ANALYTICS_CONFIG } from '../../../src/config/analytics'
+import { shouldEnableAnalyticsReporting } from '../../../scripts/lib/extension-build-config'
 
 const PASSWORD = 'analytics-test-password'
 globalThis.__CUSTOM_ANALYTICS_PASSWORD__ = PASSWORD
@@ -292,7 +292,7 @@ describe('Google Analytics preference: default-on and persisted opt-out', () => 
 
     try {
       const { GOOGLE_ANALYTICS_STORAGE_KEY, isGoogleAnalyticsEnabled, setGoogleAnalyticsEnabled } =
-        await import('../../../src/lib/analytics/preferences.ts')
+        await import('../../../src/lib/analytics/preferences')
 
       assert.equal(await isGoogleAnalyticsEnabled(), true)
       await setGoogleAnalyticsEnabled(false)
@@ -421,9 +421,9 @@ it('bounds and caches country lookup, then cancels it on GA opt-out', async () =
   }
 
   try {
-    const { setGoogleAnalyticsEnabled } = await import('../../../src/lib/analytics/preferences.ts')
+    const { setGoogleAnalyticsEnabled } = await import('../../../src/lib/analytics/preferences')
     const { getAnalyticsCountry, stopAnalyticsCountryLookup } =
-      await import('../../../src/lib/analytics/geo.ts')
+      await import('../../../src/lib/analytics/geo')
     stopLookup = stopAnalyticsCountryLookup
     await setGoogleAnalyticsEnabled(true)
     globalThis.fetch = async (url, options) => {
@@ -507,9 +507,9 @@ it('sends coarse GA location and device data without replacing the collector ID'
   }
 
   try {
-    const { setGoogleAnalyticsEnabled } = await import('../../../src/lib/analytics/preferences.ts')
+    const { setGoogleAnalyticsEnabled } = await import('../../../src/lib/analytics/preferences')
     const { sendGaEvent, stopGoogleAnalyticsReporting } =
-      await import('../../../src/lib/analytics/ga.ts')
+      await import('../../../src/lib/analytics/ga')
     stopReporting = stopGoogleAnalyticsReporting
     await setGoogleAnalyticsEnabled(true)
     globalThis.fetch = async (url, options) => {
@@ -640,7 +640,7 @@ describe('client: durable delivery and bounded retry', () => {
 
     try {
       const { clearAnalyticsQueue, enqueueAnalyticsEvent, flushAnalyticsOutbox } =
-        await import('../../../src/lib/analytics/client.ts')
+        await import('../../../src/lib/analytics/client')
       const event = buildPayload('swap_completed', {}, 1700000000000)
       await enqueueAnalyticsEvent(event, 'transaction-local-id')
       await enqueueAnalyticsEvent(event, 'transaction-local-id')

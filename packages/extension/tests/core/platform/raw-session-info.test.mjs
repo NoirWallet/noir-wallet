@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import { expect } from '@playwright/test'
 
-import { parseRawSessionInfo } from '../../../src/infrastructure/keyring/multichain/raw-wallet-engine.ts'
+import { parseRawSessionInfo } from '../../../src/infrastructure/keyring/multichain/raw-wallet-engine'
 
 const sessionId = 7
 

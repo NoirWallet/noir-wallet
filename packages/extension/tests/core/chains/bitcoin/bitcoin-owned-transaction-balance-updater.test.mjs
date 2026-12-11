@@ -2,7 +2,7 @@ import { test } from 'node:test'
 import { expect } from '@playwright/test'
 import { address, networks, payments, Transaction } from 'bitcoinjs-lib'
 
-import { BitcoinOwnedTransactionBalanceUpdater } from '../../../../src/infrastructure/chains/bitcoin/index.ts'
+import { BitcoinOwnedTransactionBalanceUpdater } from '../../../../src/infrastructure/chains/bitcoin/index'
 
 const chainId = 'bip122:000000000019d6689c085ae165831e93'
 const fundingTransactionId = 'c'.repeat(64)

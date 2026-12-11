@@ -6,7 +6,7 @@ import type {
   PrivateBalanceTransferDirection,
   TransferDomain
 } from '@/popup/services/private-balance-transfer'
-import type { ShieldTransferPreference } from '@/services/shield/popup/transfer-preference'
+import type { ShieldTransferPreference } from '@/popup/pages/shield/model/transfer-preference'
 import type { TransferAsset, TransferPickerRow } from '../types'
 import {
   buildShieldTransferRequest,
@@ -18,8 +18,8 @@ import {
   resolveShieldManagedAsset,
   shieldFundingSources,
   shieldPortfolioBalances
-} from '@/services/shield/popup/transfer'
-import { canFundNativeZecConfidential } from '@/services/shield/popup/swap-zec-sources'
+} from '@/popup/pages/shield/model/transfer'
+import { canFundNativeZecConfidential } from '@/popup/pages/shield/model/swap-zec-sources'
 import { findAssetPrice } from '@/core/prices'
 import { formatBaseUnitAmount, formatBaseUnitDecimalAmount } from '@/lib/number-format'
 import { formatSymbol, formatWalletNameAtIndex, getAccountDisplayName } from '@/lib/format'
@@ -50,7 +50,7 @@ import {
 import {
   listExternalShieldReceiveAssets,
   resolveShieldReceiveProvider
-} from '@/services/shield/popup/deposit-route'
+} from '@/popup/pages/shield/model/deposit-route'
 import {
   nearDirectQuoteAsset,
   nearIncognitoWalletSource,
@@ -60,8 +60,8 @@ import {
 import { resolveChainIconAlias } from '@/lib/chain-icon'
 import { resolvePortfolioTransferAvailability } from '@/popup/services/transfer-availability'
 import { resolveTransferMaximum } from '@/popup/services/transfer-maximum'
-import { selectShieldFundsAsset } from '@/services/shield/popup/funds-route'
-import { selectShieldTransferAssetId } from '@/services/shield/popup/transfer-preference'
+import { selectShieldFundsAsset } from '@/popup/pages/shield/model/funds-route'
+import { selectShieldTransferAssetId } from '@/popup/pages/shield/model/transfer-preference'
 import { toWalletEvmQuoteToken } from '@/popup/services/token-address-discovery'
 import { useEffect, useMemo, useState } from 'react'
 
@@ -748,8 +748,10 @@ export function useDepositWithdrawSelection(
       (from === 'shield'
         ? !currentShieldBalances ||
           BigInt(
-            getNearConfidentialAvailableForAsset(currentShieldBalances, managedAsset.protocolAssetId) ??
-              '0'
+            getNearConfidentialAvailableForAsset(
+              currentShieldBalances,
+              managedAsset.protocolAssetId
+            ) ?? '0'
           ) === 0n
         : getTransferDomainBalanceRaw(selected.asset, from) === null)
     )

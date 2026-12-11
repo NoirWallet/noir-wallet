@@ -11,10 +11,13 @@ import { useAssetPrices } from '@/popup/hooks/useAssetPrices'
 import { useConfidentialFundingPreview } from '@/popup/hooks/useConfidentialFundingPreview'
 import { useShieldBalances } from '@/popup/hooks/useShieldBalances'
 import { useNavigate } from '@/popup/provider/Router'
-import { confidentialDestinationFormToken } from '@/services/swap/popup/page-model'
-import { estimateSwapOutputFromPrices, getSwapAmountValues } from '@/services/swap/popup/estimate'
+import { confidentialDestinationFormToken } from '@/popup/pages/swap/model/page-model'
+import {
+  estimateSwapOutputFromPrices,
+  getSwapAmountValues
+} from '@/popup/pages/swap/model/estimate'
 import { resolveManagedNearIntentsCatalog } from '@/services/clients/near-intents/asset-manager-client'
-import { isSameSwapAsset } from '@/services/swap/popup/token-selection'
+import { isSameSwapAsset } from '@/popup/pages/swap/model/token-selection'
 import {
   getSwapQuoteNotice,
   SWAP_QUOTE_DISPLAY_ERROR
@@ -35,14 +38,14 @@ import {
   shieldSwapFormAmountError,
   shieldSwapFormBalance,
   shieldSwapPickerChain
-} from '@/services/shield/popup/swap-form'
+} from '@/popup/pages/shield/model/swap-form'
 import {
   getZcashTokenPickerChain,
   selectDefaultShieldWithdrawSource,
   shieldFundingAvailableRaw,
   shieldPortfolioBalances,
   type ShieldFundingAsset
-} from '@/services/shield/popup/transfer'
+} from '@/popup/pages/shield/model/transfer'
 import {
   buildShieldSwapFundingCatalog,
   EMPTY_SHIELD_SWAP_FUNDING_CATALOG,
@@ -50,7 +53,7 @@ import {
   SHIELD_SWAP_ZEC_INTENTS_SELECTION_ID,
   SHIELD_SWAP_ZEC_NATIVE_SELECTION_ID,
   SHIELD_SWAP_ZEC_TRANSPARENT_SELECTION_ID
-} from '@/services/shield/popup/swap-zec-sources'
+} from '@/popup/pages/shield/model/swap-zec-sources'
 import { useShieldSwapReview } from './use-shield-swap-review'
 
 export interface ShieldSwapProps {

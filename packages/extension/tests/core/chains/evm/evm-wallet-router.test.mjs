@@ -6,7 +6,7 @@ import { webcrypto } from 'node:crypto'
 import {
   parseEvmWalletOptions,
   readEvmWalletPreference
-} from '../../../../src/lib/evm-wallet-preference.ts'
+} from '../../../../src/lib/evm-wallet-preference'
 
 const source = readFileSync(
   new URL('../../../../public/early-evm-provider.js', import.meta.url),
@@ -75,13 +75,15 @@ async function harness({
       void Promise.resolve().then(async () => {
         let response
         if (message.type === 'NOIR_EVM_WALLET_CONFIG') {
-          response = configError ? { error: configError } : { result: preference }
+          response = configError
+            ? { ok: false, error: configError }
+            : { ok: true, result: preference }
         } else {
           choices.push(message.wallets)
           try {
-            response = { result: await choose?.(message.wallets) }
+            response = { ok: true, result: await choose?.(message.wallets) }
           } catch (error) {
-            response = { error: error.message }
+            response = { ok: false, error: error.message }
           }
         }
         window.dispatchEvent({

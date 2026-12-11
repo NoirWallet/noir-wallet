@@ -1,3 +1,4 @@
+import { request as sendRuntimeRequest } from '@/lib/runtime-request'
 import { parseAccountId } from '@/core/accounts/domain'
 import type { LedgerEvmSigningRequest } from '@/lib/ledger/evm'
 import { bytesToBase64, hexToBytes } from '@/lib/bytes'
@@ -689,7 +690,13 @@ export function createEvmWalletClient(sendMessage: RuntimeMessenger): EvmWalletC
         )
       }
       return send(
-        { type: 'GET_EVM_CONFIRMATION_ESTIMATE', ...request, chainId: chainId.id },
+        {
+          type: 'network/transfer',
+          action: 'confirmation',
+          chain: 'evm',
+          ...request,
+          chainId: chainId.id
+        },
         value => {
           if (value === null) return null
           const result = readRecord(value, 'EVM confirmation estimate')
@@ -741,7 +748,7 @@ export function createEvmWalletClient(sendMessage: RuntimeMessenger): EvmWalletC
       }
       return send(
         {
-          type: 'GET_ACTIVITY',
+          type: 'activity/read',
           action,
           executionMode,
           ...(chainIds === undefined ? {} : { chainIds }),
@@ -773,7 +780,9 @@ export function createEvmWalletClient(sendMessage: RuntimeMessenger): EvmWalletC
       const chainId = parseAssetId(parsedIntent.assetId).chainId
       return send(
         {
-          type: 'ESTIMATE_EVM_TRANSFER_FEE',
+          type: 'network/transfer',
+          action: 'estimate-fee',
+          chain: 'evm',
           intent: parsedIntent,
           ...(parsedFeeSelection === undefined ? {} : { feeSelection: parsedFeeSelection }),
           executionMode
@@ -808,7 +817,9 @@ export function createEvmWalletClient(sendMessage: RuntimeMessenger): EvmWalletC
       }
       return send(
         {
-          type: 'ESTIMATE_EVM_CONTRACT_CALL_FEE',
+          type: 'network/transfer',
+          action: 'estimate-contract-fee',
+          chain: 'evm',
           intent: parsedIntent,
           ...(parsedFeeSelection === undefined ? {} : { feeSelection: parsedFeeSelection }),
           executionMode
@@ -833,7 +844,9 @@ export function createEvmWalletClient(sendMessage: RuntimeMessenger): EvmWalletC
       }
       return send(
         {
-          type: 'PREPARE_EVM_TRANSFER',
+          type: 'network/transfer',
+          action: 'prepare',
+          chain: 'evm',
           intent: parsedIntent,
           ...(options?.nearIntentsBinding === undefined
             ? {}
@@ -873,7 +886,9 @@ export function createEvmWalletClient(sendMessage: RuntimeMessenger): EvmWalletC
       }
       return send(
         {
-          type: 'PREPARE_EVM_CONTRACT_CALL',
+          type: 'network/transfer',
+          action: 'prepare-contract',
+          chain: 'evm',
           intent: parsedIntent,
           ...(options?.rheaSwapBinding === undefined
             ? {}
@@ -904,7 +919,9 @@ export function createEvmWalletClient(sendMessage: RuntimeMessenger): EvmWalletC
       }
       return send(
         {
-          type: 'GET_EVM_TOKEN_ALLOWANCE',
+          type: 'network/transfer',
+          action: 'allowance',
+          chain: 'evm',
           chainId: parsedChainId,
           token,
           spender,
@@ -936,7 +953,9 @@ export function createEvmWalletClient(sendMessage: RuntimeMessenger): EvmWalletC
       }
       return send(
         {
-          type: 'PREPARE_EVM_CANCEL',
+          type: 'network/transfer',
+          action: 'cancel',
+          chain: 'evm',
           chainId: parsedChainId,
           originalTransactionId: parsedTransactionId,
           executionMode,
@@ -972,7 +991,9 @@ export function createEvmWalletClient(sendMessage: RuntimeMessenger): EvmWalletC
       }
       return send(
         {
-          type: 'PREPARE_EVM_SPEED_UP',
+          type: 'network/transfer',
+          action: 'speed-up',
+          chain: 'evm',
           chainId: parsedChainId,
           originalTransactionId: parsedTransactionId,
           executionMode,
@@ -1009,8 +1030,10 @@ export function createEvmWalletClient(sendMessage: RuntimeMessenger): EvmWalletC
       }
       return send(
         {
-          type: 'ESTIMATE_EVM_REPLACEMENT_FEE',
-          action,
+          type: 'network/transfer',
+          action: 'estimate-replacement-fee',
+          chain: 'evm',
+          replacement: action,
           chainId: parsedChainId,
           originalTransactionId: parsedTransactionId,
           executionMode,
@@ -1034,7 +1057,9 @@ export function createEvmWalletClient(sendMessage: RuntimeMessenger): EvmWalletC
       }
       return send(
         {
-          type: 'ESTIMATE_EVM_NONCE_RECOVERY_FEE',
+          type: 'network/transfer',
+          action: 'estimate-nonce-fee',
+          chain: 'evm',
           chainId: parsedChainId,
           executionMode,
           feeSelection: parsedFeeSelection
@@ -1048,7 +1073,13 @@ export function createEvmWalletClient(sendMessage: RuntimeMessenger): EvmWalletC
         throw new EvmWalletClientError('invalid-response', 'EVM recovery requires an EVM chain')
       }
       return send(
-        { type: 'GET_EVM_NONCE_RECOVERY', chainId: parsedChainId, executionMode },
+        {
+          type: 'network/transfer',
+          action: 'nonce',
+          chain: 'evm',
+          chainId: parsedChainId,
+          executionMode
+        },
         value => {
           if (value === null) return null
           const record = readRecord(value, 'EVM nonce recovery')
@@ -1100,7 +1131,9 @@ export function createEvmWalletClient(sendMessage: RuntimeMessenger): EvmWalletC
           : parseClientInput(() => parseEvmFeeSelection(feeSelection))
       return send(
         {
-          type: 'PREPARE_EVM_NONCE_RECOVERY',
+          type: 'network/transfer',
+          action: 'prepare-nonce',
+          chain: 'evm',
           chainId: parsedChainId,
           executionMode,
           ...(parsedFeeSelection === undefined ? {} : { feeSelection: parsedFeeSelection })
@@ -1118,7 +1151,9 @@ export function createEvmWalletClient(sendMessage: RuntimeMessenger): EvmWalletC
       const parsedTransactionId = parseClientInput(() => parseTransactionId(transactionId))
       return send(
         {
-          type: 'GET_PENDING_EVM_TRANSFER',
+          type: 'network/transfer',
+          action: 'pending',
+          chain: 'evm',
           transactionId: parsedTransactionId
         },
         value =>
@@ -1129,7 +1164,9 @@ export function createEvmWalletClient(sendMessage: RuntimeMessenger): EvmWalletC
       const parsedTransactionId = parseClientInput(() => parseTransactionId(transactionId))
       return send(
         {
-          type: 'APPROVE_EVM_TRANSFER',
+          type: 'network/transfer',
+          action: 'approve',
+          chain: 'evm',
           transactionId: parsedTransactionId,
           payloadFingerprint: parseClientInput(() => parseFingerprint(payloadFingerprint))
         },
@@ -1138,16 +1175,29 @@ export function createEvmWalletClient(sendMessage: RuntimeMessenger): EvmWalletC
     },
     rejectTransfer: async (transactionId: TransactionId) => {
       const parsedTransactionId = parseClientInput(() => parseTransactionId(transactionId))
-      return send({ type: 'REJECT_EVM_TRANSFER', transactionId: parsedTransactionId }, value => {
-        const graph = parseTransactionGraph(value)
-        assertGraphTransactionId(graph, parsedTransactionId)
-        return graph
-      })
+      return send(
+        {
+          type: 'network/transfer',
+          action: 'reject',
+          chain: 'evm',
+          transactionId: parsedTransactionId
+        },
+        value => {
+          const graph = parseTransactionGraph(value)
+          assertGraphTransactionId(graph, parsedTransactionId)
+          return graph
+        }
+      )
     },
     getExternalSigningRequest: async (transactionId: TransactionId) => {
       const parsedTransactionId = parseClientInput(() => parseTransactionId(transactionId))
       return send(
-        { type: 'GET_KEYSTONE_EVM_SIGNING_REQUEST', transactionId: parsedTransactionId },
+        {
+          type: 'network/transfer',
+          action: 'keystone-sign',
+          chain: 'evm',
+          transactionId: parsedTransactionId
+        },
         value => parseExternalSigningRequest(value, parsedTransactionId)
       )
     },
@@ -1159,7 +1209,9 @@ export function createEvmWalletClient(sendMessage: RuntimeMessenger): EvmWalletC
       const parsedTransactionId = parseClientInput(() => parseTransactionId(transactionId))
       return send(
         {
-          type: 'SUBMIT_KEYSTONE_EVM_SIGNATURE',
+          type: 'network/transfer',
+          action: 'keystone-submit',
+          chain: 'evm',
           transactionId: parsedTransactionId,
           payloadFingerprint: parseClientInput(() => parseFingerprint(payloadFingerprint)),
           signatureCborBase64: parseClientInput(() =>
@@ -1173,25 +1225,24 @@ export function createEvmWalletClient(sendMessage: RuntimeMessenger): EvmWalletC
     },
     resumeTransfer: async (transactionId: TransactionId) => {
       const parsedTransactionId = parseClientInput(() => parseTransactionId(transactionId))
-      return send({ type: 'RESUME_EVM_TRANSFER', transactionId: parsedTransactionId }, value =>
-        parseSubmission(value, parsedTransactionId)
+      return send(
+        {
+          type: 'network/transfer',
+          action: 'resume',
+          chain: 'evm',
+          transactionId: parsedTransactionId
+        },
+        value => parseSubmission(value, parsedTransactionId)
       )
     },
     getTransferActivity: async (graph: TransactionGraph) => {
       const parsedGraph = parseClientInput(() => parseTransactionGraph(graph))
-      const response = await sendMessage({ type: 'GET_ACTIVITY', action: 'read' })
-      const envelope = readRecord(response, 'Activity response')
-      if (Object.prototype.hasOwnProperty.call(envelope, 'error')) {
-        assertExactKeys(envelope, ['error'], 'Activity error response')
-        throw parseRuntimeError(envelope.error)
-      }
-      try {
-        return parseOnchainTransferActivityResponse(envelope, parsedGraph)
-      } catch {
-        throw new EvmWalletClientError('invalid-response', 'Invalid EVM runtime result')
-      }
+      return parseRuntimeResult(
+        await sendMessage({ type: 'activity/read', action: 'read' }),
+        value => parseOnchainTransferActivityResponse(value, parsedGraph)
+      )
     }
   })
 }
 
-export const evmWalletClient = createEvmWalletClient(message => chrome.runtime.sendMessage(message))
+export const evmWalletClient = createEvmWalletClient(message => sendRuntimeRequest(message))

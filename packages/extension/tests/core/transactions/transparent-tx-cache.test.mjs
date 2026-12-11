@@ -5,7 +5,7 @@ import {
   loadTransparentTxCache,
   mutateTransactions,
   saveTransparentTxCache
-} from '../../../src/lib/indexed-db.ts'
+} from '../../../src/lib/indexed-db'
 
 function transactionDatabase() {
   const records = new Map()

@@ -3,9 +3,9 @@ import { test } from 'node:test'
 import { expect } from '@playwright/test'
 import { initEccLib, networks, payments } from 'bitcoinjs-lib'
 
-import { parseTransactionId } from '../../../../src/core/transactions/domain/index.ts'
-import { BitcoinTransferPreparationCoordinator } from '../../../../src/infrastructure/chains/bitcoin/index.ts'
-import { parsePreparedBitcoinPsbt } from '../../../../src/infrastructure/chains/bitcoin/bitcoin-prepared-psbt-validator.ts'
+import { parseTransactionId } from '../../../../src/core/transactions/domain/index'
+import { BitcoinTransferPreparationCoordinator } from '../../../../src/infrastructure/chains/bitcoin/index'
+import { parsePreparedBitcoinPsbt } from '../../../../src/infrastructure/chains/bitcoin/bitcoin-prepared-psbt-validator'
 
 initEccLib(secp256k1)
 

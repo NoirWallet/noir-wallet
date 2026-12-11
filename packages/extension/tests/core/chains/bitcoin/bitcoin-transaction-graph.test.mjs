@@ -7,16 +7,16 @@ import {
   createAssetRegistry,
   createEvmBitcoinChainRegistry,
   getBundledBitcoinAssetDefinitions
-} from '../../../../src/core/chains/registry/index.ts'
+} from '../../../../src/core/chains/registry/index'
 import {
   parseTransactionId,
   parseTransactionSegmentId
-} from '../../../../src/core/transactions/domain/index.ts'
+} from '../../../../src/core/transactions/domain/index'
 import {
   buildBitcoinPsbt,
   createBitcoinTransferGraph,
   selectBitcoinCoins
-} from '../../../../src/infrastructure/chains/bitcoin/index.ts'
+} from '../../../../src/infrastructure/chains/bitcoin/index'
 
 initEccLib(secp256k1)
 

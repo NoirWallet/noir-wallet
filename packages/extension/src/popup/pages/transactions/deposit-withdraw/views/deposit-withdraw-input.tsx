@@ -18,7 +18,7 @@ import { formatBalanceTransferFee } from '@/popup/services/balance-transfer-esti
 import { formatBaseUnitAmount } from '@/lib/number-format'
 import { formatSymbol } from '@/lib/format'
 import { normalizePrivateBalanceTransferInput } from '@/popup/services/private-balance-transfer'
-import { previewClusterNetworkFeeTiers } from '@/services/shield/popup/confidential-funding-client'
+import { previewClusterNetworkFeeTiers } from '@/popup/pages/shield/client/confidential-funding-client'
 import { resolveChainIconAlias } from '@/lib/chain-icon'
 
 export function DepositWithdrawInput({

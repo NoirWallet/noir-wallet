@@ -13,11 +13,11 @@ import {
   createEvmBitcoinChainRegistry,
   getBundledEvmAssetDefinitions,
   parseChainId
-} from '../../../../src/core/chains/registry/index.ts'
+} from '../../../../src/core/chains/registry/index'
 import {
   EvmRpcError,
   readEvmPortfolioSource
-} from '../../../../src/infrastructure/chains/evm/index.ts'
+} from '../../../../src/infrastructure/chains/evm/index'
 
 const chainId = parseChainId('eip155:1').id
 const chains = createEvmBitcoinChainRegistry('mainnet')

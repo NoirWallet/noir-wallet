@@ -4,14 +4,14 @@ import {
   getDiagnosticErrorDetails,
   sanitizeDiagnosticMessage,
   serializeDiagnosticArgs
-} from '../../../src/lib/logger.ts'
-import { parseTrustedExtensionRuntimeMessage } from '../../../src/lib/runtime-message-security.ts'
+} from '../../../src/lib/logger'
+import { parseTrustedExtensionRuntimeMessage } from '../../../src/lib/runtime-message-security'
 
 test('diagnostic runtime drafts accept legacy and anonymous context formats, rejecting identifying contexts', () => {
   const entry = { source: 'worker', level: 'error', message: 'failed', timestamp: 1, sequence: 0 }
   for (const draft of [entry, { ...entry, contextId: '12345678-1234-1234-1234-123456789012' }]) {
     assert.deepEqual(
-      parseTrustedExtensionRuntimeMessage({ type: 'APPEND_DIAGNOSTIC_LOG', entry: draft }).entry,
+      parseTrustedExtensionRuntimeMessage({ type: 'platform/diagnostic-log', action: 'append', entry: draft }).entry,
       draft
     )
   }
@@ -20,7 +20,7 @@ test('diagnostic runtime drafts accept legacy and anonymous context formats, rej
     { ...entry, password: 'secret' }
   ]) {
     assert.throws(() =>
-      parseTrustedExtensionRuntimeMessage({ type: 'APPEND_DIAGNOSTIC_LOG', entry: draft })
+      parseTrustedExtensionRuntimeMessage({ type: 'platform/diagnostic-log', action: 'append', entry: draft })
     )
   }
 })

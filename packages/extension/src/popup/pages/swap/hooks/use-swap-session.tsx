@@ -8,7 +8,7 @@ import {
 import type { SwapApprovalProgress } from '@/popup/services/transaction-progress'
 import { type TransactionGraph } from '@/core/transactions/domain'
 import { createDebugRequestId } from '@/lib/logger'
-import type { QuoteDepositExecutionMode } from '@/services/swap/popup/quote-deposit-transfer-client'
+import type { QuoteDepositExecutionMode } from '@/popup/pages/swap/model/quote-deposit-transfer-client'
 import type {
   CombinedEvmSwapProgress,
   SwapApprovalContinuation

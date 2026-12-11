@@ -6,7 +6,7 @@ import {
   resolveEvmNetworkCatalog,
   resolvePersistedEvmNetworkChainIds,
   resolveReleasedChainEndpointSettings
-} from '../../../../src/core/chains/evm-runtime-config.ts'
+} from '../../../../src/core/chains/evm-runtime-config'
 
 test.describe('EVM runtime configuration', () => {
   test('applies per-chain endpoints without mixing build networks', () => {

@@ -1,13 +1,13 @@
 import { test } from 'node:test'
 import { expect } from '@playwright/test'
 
-import Big from '../../../src/lib/big.ts'
+import Big from '../../../src/lib/big'
 import {
   formatActivityTokenAmount,
   formatDisplayAmount,
   formatDisplayTokenAmount,
   formatNetworkDisplayName
-} from '../../../src/popup/services/portfolio-format.ts'
+} from '../../../src/popup/services/portfolio-format'
 
 test('formats chain and network identity without repeating the network name', () => {
   expect(formatNetworkDisplayName('Ethereum Sepolia', 'sepolia')).toBe('Ethereum Sepolia')

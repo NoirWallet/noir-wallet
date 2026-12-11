@@ -4,33 +4,33 @@ import {
   createRheaSwapSignedOrderGraph,
   parseTransactionId,
   parseTransactionSegmentId
-} from '../../../src/core/transactions/domain/index.ts'
-import { IndexedDbTransactionRepository } from '../../../src/infrastructure/persistence/repositories/indexed-db-transaction-repository.ts'
-import { createStoredTransactionGraphRecord } from '../../../src/infrastructure/persistence/repositories/indexed-db-transaction-database.ts'
+} from '../../../src/core/transactions/domain/index'
+import { IndexedDbTransactionRepository } from '../../../src/infrastructure/persistence/repositories/indexed-db-transaction-repository'
+import { createStoredTransactionGraphRecord } from '../../../src/infrastructure/persistence/repositories/indexed-db-transaction-database'
 import {
   RHEA_SWAP_TRANSACTION_MONITOR_ALARM,
   RheaSwapTransactionMonitor,
   recoverSignedRheaSwapsAndPoll
-} from '../../../src/services/swap/providers/rhea/background/transaction-monitor.ts'
-import { ChromeRheaSwapQuoteStore } from '../../../src/services/swap/providers/rhea/background/factory.ts'
-import { commitAccountMetadataDeletion } from '../../../src/lib/wallet-metadata-storage.ts'
-import { ChromeSessionRheaSwapPendingStore } from '../../../src/services/swap/providers/rhea/background/pending-store.ts'
-import { prepareRheaSwapZcashDestinationCatchUp } from '../../../src/services/swap/providers/rhea/background/zcash-sync.ts'
-import { getZcashChainId } from '../../../src/core/chains/registry/index.ts'
-import { getRequiredConfirmations } from '../../../src/lib/transaction-status.ts'
-import { normalizeOrderStatus, normalizeQuote } from '../../../src/services/clients/near-intents/private/viewer.ts'
-import { parseConfidentialNearIntentsStatus } from '../../../src/services/clients/near-intents/private/client.ts'
-import { resolveRheaSwapCanonicalAssetId } from '../../../src/services/swap/providers/rhea/asset-identity.ts'
+} from '../../../src/services/swap/providers/rhea/transaction-monitor'
+import { ChromeRheaSwapQuoteStore } from '../../../src/services/swap/providers/rhea/factory'
+import { commitAccountMetadataDeletion } from '../../../src/lib/wallet-metadata-storage'
+import { ChromeSessionRheaSwapPendingStore } from '../../../src/services/swap/providers/rhea/pending-store'
+import { prepareRheaSwapZcashDestinationCatchUp } from '../../../src/services/swap/providers/rhea/zcash-sync'
+import { getZcashChainId } from '../../../src/core/chains/registry/index'
+import { getRequiredConfirmations } from '../../../src/lib/transaction-status'
+import { normalizeOrderStatus, normalizeQuote } from '../../../src/services/clients/near-intents/private/viewer'
+import { parseConfidentialNearIntentsStatus } from '../../../src/services/clients/near-intents/private/client'
+import { resolveRheaSwapCanonicalAssetId } from '../../../src/services/swap/providers/rhea/asset-identity'
 import {
   getRheaSwapQuoteDeadline,
   assertRheaSwapSubmissionDeadline,
   isRheaSwapQuoteFresh
-} from '../../../src/services/swap/providers/rhea/quote-validity.ts'
-import { resolveRheaSwapDestinationIdentity } from '../../../src/services/swap/popup/quote-deposit-transfer-client.ts'
+} from '../../../src/services/swap/providers/rhea/quote-validity'
+import { resolveRheaSwapDestinationIdentity } from '../../../src/popup/pages/swap/model/quote-deposit-transfer-client'
 import {
   MemoryRheaSwapQuoteSessionStore,
   RheaSwapService
-} from '../../../src/services/swap/providers/rhea/background/service.ts'
+} from '../../../src/services/swap/providers/rhea/service'
 
 const protocolUsdc = 'nep141:arb-0xaf88d065e77c8cc2239327c5edb3a432268e5831.omft.near'
 const canonicalUsdc = 'eip155:42161/erc20:0xaf88d065e77c8cc2239327c5edb3a432268e5831'
@@ -42,6 +42,10 @@ const scope = {
 
 function storage(area = 'local') {
   const values = new Map()
+  Object.defineProperty(globalThis.navigator, 'locks', {
+    configurable: true,
+    value: { request: async (_name, operation) => operation() }
+  })
   globalThis.chrome = {
     storage: {
       [area]: {

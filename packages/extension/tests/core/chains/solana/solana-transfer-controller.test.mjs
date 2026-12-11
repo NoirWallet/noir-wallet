@@ -2,8 +2,8 @@ import '../../services/install-extension-test-globals.mjs'
 import { test } from 'node:test'
 import { expect } from '@playwright/test'
 
-import { BackgroundSolanaTransferController } from '../../../../src/background/transactions/transfer/solana-transfer-controller.ts'
-import { accountContextTransition } from '../../../../src/background/wallet/account-context-transition.ts'
+import { BackgroundSolanaTransferController } from '../../../../src/background/network/solana/solana-transfer-controller'
+import { accountContextTransition } from '../../../../src/background/account/account-context-transition'
 
 const chainId = 'solana:EtWTRABZaYq6iMfeYKouRu166VU2xqa1'
 const sender = 'HAgk14JpMQLgt6rVgv7cBQFJWFto5Dqxi472uT3DKpqk'

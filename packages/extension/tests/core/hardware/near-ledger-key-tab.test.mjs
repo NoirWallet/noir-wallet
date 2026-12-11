@@ -10,7 +10,7 @@ import {
   readNearLedgerKeyRequest,
   readNearLedgerKeySessionId,
   subscribeNearLedgerKeyTab
-} from '../../../src/lib/near-ledger-key-tab.ts'
+} from '../../../src/lib/near-ledger-key-tab'
 
 const PASSWORD = 's3cret-password'
 const PUBLIC_KEY = 'ed25519:3StNUx6QwKCgDxygKPgFXhuaz5TVpy3t3WFg6Q9h7j2D'

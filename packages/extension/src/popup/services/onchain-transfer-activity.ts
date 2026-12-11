@@ -170,11 +170,8 @@ export function parseOnchainTransferActivityResponse(
   value: unknown,
   expectedGraph: TransactionGraph
 ): OnchainTransferActivity | null {
-  const response = readRecord(value, 'Activity response')
-  assertExactKeys(response, ['result'], 'Activity response')
-  if (response.result === null) return null
-
-  const model = readRecord(response.result, 'Activity read model')
+  if (value === null) return null
+  const model = readRecord(value, 'Activity read model')
   assertExactKeys(model, ['scope', 'items', 'partialItemCount'], 'Activity read model')
   if (
     !plainValueMatches(model.scope, expectedGraph.root.scope) ||

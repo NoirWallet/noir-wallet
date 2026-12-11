@@ -2,15 +2,15 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import test from 'node:test'
-import { safeBig } from '../../../src/lib/big.ts'
-import { isTransparentZcashAddress } from '../../../src/lib/zcash-memo.ts'
-import { getVerboseTransaction, mapWithConcurrency } from '../../../src/lib/zcash-node-rpc.ts'
-import { normalizeTxHash } from '../../../src/lib/tx-history-dedup.ts'
-import { partitionVerboseTransactions } from '../../../src/core/wallet/transparent-history-cache.ts'
+import { safeBig } from '../../../src/lib/big'
+import { isTransparentZcashAddress } from '../../../src/lib/zcash-memo'
+import { getVerboseTransaction, mapWithConcurrency } from '../../../src/lib/zcash-node-rpc'
+import { normalizeTxHash } from '../../../src/lib/tx-history-dedup'
+import { partitionVerboseTransactions } from '../../../src/core/wallet/transparent-history-cache'
 import {
   getTransparentSendRecipient,
   mergeTransactionsWithWasmHistory
-} from '../../../src/core/wallet/transparent-history.ts'
+} from '../../../src/core/wallet/transparent-history'
 
 const require = createRequire(import.meta.url)
 const typescript = require('typescript')
@@ -27,13 +27,17 @@ const { outputText } = typescript.transpileModule(source, {
 
 function recoveryWith(cache = {}) {
   const dependencies = {
-    '../../config/wallet.ts': { ZEC_DECIMALS: 8 },
-    '../../lib/big.ts': { safeBig },
-    '../../lib/zcash-memo.ts': { isTransparentZcashAddress },
-    '../../lib/zcash-node-rpc.ts': { getVerboseTransaction, mapWithConcurrency },
-    '../../lib/tx-history-dedup.ts': { normalizeTxHash },
-    './transparent-history-cache.ts': { partitionVerboseTransactions },
-    '../../lib/indexed-db.ts': {
+    '../../config/wallet': { ZEC_DECIMALS: 8 },
+    '../../lib/big': { safeBig },
+    '../../lib/number-format': {
+      formatBaseUnitDecimalAmount: (amount, decimals) =>
+        (Number(amount) / 10 ** decimals).toFixed(decimals)
+    },
+    '../../lib/zcash-memo': { isTransparentZcashAddress },
+    '../../lib/zcash-node-rpc': { getVerboseTransaction, mapWithConcurrency },
+    '../../lib/tx-history-dedup': { normalizeTxHash },
+    './transparent-history-cache': { partitionVerboseTransactions },
+    '../../lib/indexed-db': {
       loadTransparentTxCache: async () => cache,
       saveTransparentTxCache: async (_key, bodies, signal) => {
         signal?.throwIfAborted()

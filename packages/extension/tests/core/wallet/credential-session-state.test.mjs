@@ -4,7 +4,7 @@ import { expect } from '@playwright/test'
 import {
   CREDENTIAL_SESSION_DESCRIPTOR_KEY,
   didCredentialSessionEnd
-} from '../../../src/core/wallet/credential-session-state.ts'
+} from '../../../src/core/wallet/credential-session-state'
 
 test.describe('Credential session state', () => {
   test('detects removal of an active trusted session descriptor', () => {

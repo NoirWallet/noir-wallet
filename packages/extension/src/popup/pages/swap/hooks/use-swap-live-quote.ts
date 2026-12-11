@@ -11,7 +11,7 @@ import {
   resolveRheaSwapDestinationIdentity,
   quoteDepositTransferClient,
   resolveWalletQuoteReceiveTarget
-} from '@/services/swap/popup/quote-deposit-transfer-client'
+} from '@/popup/pages/swap/model/quote-deposit-transfer-client'
 import { findCatalogPrice } from '@/services/market/catalog-price-identity'
 import { parseDisplayUnitAmount, formatBaseUnitDecimalAmount } from '@/lib/number-format'
 import { useFeeEstimate } from '../../../hooks/useFeeEstimate'
@@ -24,7 +24,7 @@ import {
 import { resolveTransferMaximum } from '@/popup/services/transfer-maximum'
 import { findAssetPrice } from '@/core/prices'
 import { safeBig } from '@/lib/big'
-import { resolveSelectedSwapMaximum } from '@/services/swap/popup/maximum'
+import { resolveSelectedSwapMaximum } from '@/popup/pages/swap/model/maximum'
 import { selectSwapFeeEstimate } from '@/lib/swap-fee'
 import { useSettingsStore } from '@/store/settings-store'
 import { getChainEndpointRuntimeKey } from '@/core/chains/chain-endpoint-settings'
@@ -33,12 +33,12 @@ import {
   isSwapSourceAmountInsufficient,
   isPreparedSwapFeeUnaffordable,
   buildLiveSwapQuoteRequest
-} from '@/services/swap/popup/page-model'
+} from '@/popup/pages/swap/model/page-model'
 import { isZecToken } from '../utils/helper'
 import {
   resolveSwapAnalyticsContext,
   projectSwapCollector
-} from '@/services/swap/popup/event-model'
+} from '@/popup/pages/swap/model/event-model'
 import { PAGE_IDS, type TrackOptions } from '@/lib/analytics'
 
 export function useSwapLiveQuote(__input: SwapSessionBindings) {

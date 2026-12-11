@@ -9,7 +9,7 @@ test('quarantines a rejected snapshot without deleting snapshot or journal', asy
     async ({ walletId, network, dbKey }) => {
       const init = () =>
         chrome.runtime.sendMessage({
-          type: 'WORKER_RPC',
+          type: 'platform/worker/rpc',
           method: 'init',
           payload: {
             walletId,
@@ -26,7 +26,7 @@ test('quarantines a rejected snapshot without deleting snapshot or journal', asy
           rejectReady = reject
         })
         const listener = (message: { type?: string }) => {
-          if (message.type === 'OFFSCREEN_READY') resolveReady?.()
+          if (message.type === 'platform/offscreen/ready') resolveReady?.()
         }
         chrome.runtime.onMessage.addListener(listener)
         const timeoutId = setTimeout(() => {
@@ -119,7 +119,7 @@ test('quarantines a rejected snapshot without deleting snapshot or journal', asy
       db.close()
 
       await chrome.runtime.sendMessage({
-        type: 'WORKER_RPC',
+        type: 'platform/worker/rpc',
         method: 'wallet.reload',
         payload: {
           walletId,

@@ -9,8 +9,8 @@ import {
   prepareNearNativeTransfer,
   prepareNearTokenTransfer,
   parsePreparedNearTokenTransfer
-} from '../../../../src/infrastructure/chains/near/index.ts'
-import { createNearLendingSupplyMessage } from '../../../../src/core/chains/near/near-burrow-supply-binding.ts'
+} from '../../../../src/infrastructure/chains/near/index'
+import { createNearLendingSupplyMessage } from '../../../../src/core/chains/near/near-burrow-supply-binding'
 
 const signerId = '00'.repeat(32)
 const publicKey = `ed25519:${'1'.repeat(32)}`

@@ -1,20 +1,20 @@
 import assert from 'node:assert/strict'
 import { it } from 'node:test'
-import { CombinedEvmSwap } from '../../../src/services/swap/background/combined-evm-swap.ts'
-import { EvmTransactionError } from '../../../src/infrastructure/chains/evm/evm-transaction-builder.ts'
-import { selectWalletOwnedQuoteAssetExecution } from '../../../src/services/swap/popup/quote-deposit-transfer-client.ts'
+import { CombinedEvmSwap } from '../../../src/services/swap/combined-evm-swap'
+import { EvmTransactionError } from '../../../src/infrastructure/chains/evm/evm-transaction-builder'
+import { selectWalletOwnedQuoteAssetExecution } from '../../../src/popup/pages/swap/model/quote-deposit-transfer-client'
 import {
   canContinueCombinedSwap,
   getCombinedSwapFeeLimit
-} from '../../../src/services/swap/popup/rhea-evm-approval.ts'
-import { resolveSwapMaximumAdjustment } from '../../../src/services/swap/popup/maximum.ts'
+} from '../../../src/popup/pages/swap/model/rhea-evm-approval'
+import { resolveSwapMaximumAdjustment } from '../../../src/popup/pages/swap/model/maximum'
 import {
   buildLiveSwapQuoteRequest,
   resolveNativeZecNearIntentsDestination,
   resolveScopedSwapZcashRecipient,
   resolveShieldDomainZecFundingSource,
   shieldConfidentialSwapActive
-} from '../../../src/services/swap/popup/page-model.ts'
+} from '../../../src/popup/pages/swap/model/page-model'
 import {
   canReviewQuote,
   compareQuoteTerms,
@@ -22,7 +22,7 @@ import {
   quoteReviewActionLabel,
   shieldSwapPreviewTerms,
   stageQuoteReview
-} from '../../../src/services/swap/popup/quote-review.ts'
+} from '../../../src/popup/pages/swap/model/quote-review'
 import {
   buildShieldSwapZecSourceOptions,
   isShieldSwapZecSelectionId,
@@ -30,7 +30,7 @@ import {
   SHIELD_SWAP_ZEC_INTENTS_SELECTION_ID,
   SHIELD_SWAP_ZEC_NATIVE_SELECTION_ID,
   SHIELD_SWAP_ZEC_TRANSPARENT_SELECTION_ID
-} from '../../../src/services/shield/popup/swap-zec-sources.ts'
+} from '../../../src/popup/pages/shield/model/swap-zec-sources'
 import {
   buildShieldDestinationPickerRows,
   buildShieldSwapPreviewRequest,
@@ -39,17 +39,17 @@ import {
   resolveShieldFormCatalogToken,
   shieldFormDisplaySymbol,
   sortShieldSwapPickerRows
-} from '../../../src/services/shield/popup/swap-form.ts'
+} from '../../../src/popup/pages/shield/model/swap-form'
 import {
   getRheaSwapErrorMessage,
   getRheaSwapQuoteFailure,
   RheaSwapClientError
-} from '../../../src/services/swap/providers/rhea/popup/errors.ts'
-import { getSwapQuoteFailureMessage } from '../../../src/services/swap/providers/rhea/quote-errors.ts'
+} from '../../../src/popup/pages/swap/client/rhea/errors'
+import { getSwapQuoteFailureMessage } from '../../../src/services/swap/providers/rhea/quote-errors'
 import {
   getRheaSwapMinimumAmountMessage,
   getSafeRheaSwapRuntimeErrorMessage
-} from '../../../src/services/clients/crosschain/error.ts'
+} from '../../../src/services/clients/crosschain/error'
 import {
   fetchCrossChainToTokens,
   fetchFromTokens,
@@ -58,17 +58,17 @@ import {
   postSwapQuote,
   postSwapReport,
   querySwapOrderStatus
-} from '../../../src/services/clients/crosschain/api.ts'
-import { NYM_BROADCAST_UNAVAILABLE_MESSAGE } from '../../../src/core/nym/failure-message.ts'
-import { NymPrivateFetchError } from '../../../src/core/nym/private-fetch-relay.ts'
-import { classifyError } from '../../../src/lib/errors.ts'
-import { selectSwapFeeEstimate } from '../../../src/lib/swap-fee.ts'
-import { reconcileLedgerSwapApproval } from '../../../src/services/swap/popup/approval-continuation-client.ts'
+} from '../../../src/services/clients/crosschain/api'
+import { NYM_BROADCAST_UNAVAILABLE_MESSAGE } from '../../../src/core/nym/failure-message'
+import { NymPrivateFetchError } from '../../../src/core/nym/private-fetch-relay'
+import { classifyError } from '../../../src/lib/errors'
+import { selectSwapFeeEstimate } from '../../../src/lib/swap-fee'
+import { reconcileLedgerSwapApproval } from '../../../src/popup/pages/swap/client/approval-continuation-client'
 import {
   buildPublicPrivateSendPreviewRequest,
   createPublicPrivateSendPreviewKey,
   getPublicPrivateSendRouteCost
-} from '../../../src/popup/services/public-private-send-preview.ts'
+} from '../../../src/popup/services/public-private-send-preview'
 
 it('preserves a Ledger approval that is submitted before cancellation takes effect', async () => {
   for (const status of ['signed', 'broadcast', 'confirming', 'final']) {

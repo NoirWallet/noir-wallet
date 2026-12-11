@@ -10,18 +10,18 @@ import { useNavigate } from '@/popup/provider/Router'
 import type { AccountNetworksView } from '@/core/accounts/account-networks-view'
 import { buildShieldProviderGroups } from '@/popup/services/asset-domains'
 import type { PortfolioSnapshot } from '@/store/balance'
-import { formatShieldProviderFiat } from '@/services/shield/popup/provider-presentation'
+import { formatShieldProviderFiat } from '@/popup/pages/shield/model/provider-presentation'
 import {
   nearConfidentialVaultSupport,
   shieldVaultChainIcons
-} from '@/services/shield/popup/vault-display-icons'
+} from '@/popup/pages/shield/model/vault-display-icons'
 import {
   resolveShieldZcashVaultEntry,
   shieldZcashEnablePath
-} from '@/services/shield/popup/zcash-entry'
+} from '@/popup/pages/shield/model/zcash-entry'
 import { ChainIcon } from '@/popup/components/common/ChainIcon'
 import { BalanceSkeleton } from '@/popup/components/ui/skeleton'
-import { SHIELD_PROVIDERS } from '@/services/shield/popup/provider-presentation'
+import { SHIELD_PROVIDERS } from '@/popup/pages/shield/model/provider-presentation'
 import { ShieldProviderLogo } from './shield-providers'
 
 export function HomeShieldProviders({

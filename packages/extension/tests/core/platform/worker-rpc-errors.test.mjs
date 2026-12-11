@@ -1,13 +1,13 @@
 import { test } from 'node:test'
 import { expect } from '@playwright/test'
-import { TimeoutError } from '../../../src/lib/async-utils.ts'
-import { encodeWorkerRpcError, decodeWorkerRpcError } from '../../../src/core/worker/rpc-errors.ts'
-import { toHardwarePcztError } from '../../../src/core/zcash/hardware-pczt.ts'
+import { TimeoutError } from '../../../src/lib/async-utils'
+import { encodeWorkerRpcError, decodeWorkerRpcError } from '../../../src/core/worker/rpc-errors'
+import { toHardwarePcztError } from '../../../src/core/zcash/hardware-pczt'
 import {
   TransactionSubmissionUnknownError,
   ZCASH_FEE_QUOTE_EXPIRED,
   ZcashFeeQuoteExpiredError
-} from '../../../src/core/zcash/transfer-result.ts'
+} from '../../../src/core/zcash/transfer-result'
 
 test('preserves uncertain hardware submission outcomes across both JSON message hops', () => {
   for (const pending of [

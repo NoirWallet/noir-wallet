@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import { expect } from '@playwright/test'
-import { handleHardwarePcztBuild } from '../../../src/background/transactions/zcash-pczt-build.ts'
-import { proveHardwarePczt } from '../../../src/core/zcash/hardware-pczt.ts'
+import { handleHardwarePcztBuild } from '../../../src/background/network/zcash/zcash-pczt-build'
+import { proveHardwarePczt } from '../../../src/core/zcash/hardware-pczt'
 
 import {
   clearHardwareSignRequest,
@@ -13,7 +13,7 @@ import {
   parseHardwareSignRequest,
   readHardwareSignRequest,
   writePreparedHardwareSignRequest
-} from '../../../src/lib/hardware-tab.ts'
+} from '../../../src/lib/hardware-tab'
 
 test('PCZT failures retain their stage and never submit an unparsed or uncombined transaction', async () => {
   for (const [failedStage, code] of [

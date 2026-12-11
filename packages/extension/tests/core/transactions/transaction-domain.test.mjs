@@ -2,9 +2,9 @@ import { test } from 'node:test'
 import { expect } from '@playwright/test'
 import { readFileSync } from 'node:fs'
 
-import { parseAccountId } from '../../../src/core/accounts/domain/index.ts'
-import { parseChainId } from '../../../src/core/chains/registry/index.ts'
-import { parseKeyDomainId } from '../../../src/core/keyring/domain/index.ts'
+import { parseAccountId } from '../../../src/core/accounts/domain/index'
+import { parseChainId } from '../../../src/core/chains/registry/index'
+import { parseKeyDomainId } from '../../../src/core/keyring/domain/index'
 import {
   applyTransactionSegmentEvent,
   canTransitionTransactionStatus,
@@ -16,7 +16,7 @@ import {
   parseTransactionSegmentId,
   reconcileTransactionRoot,
   validateTransactionGraph
-} from '../../../src/core/transactions/domain/index.ts'
+} from '../../../src/core/transactions/domain/index'
 
 const transactionSource = readFileSync(
   new URL('../../../src/core/transactions/domain/transaction.ts', import.meta.url),

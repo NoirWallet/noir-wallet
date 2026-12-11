@@ -18,19 +18,19 @@ import {
   loadReversedSwapPair,
   isSameSwapTokenRouteIdentity,
   type SwapInitialCatalogOptions
-} from '@/services/swap/popup/catalog-loading'
+} from '@/popup/pages/swap/model/catalog-loading'
 import {
   estimateSwapOutputFromPrices,
   getSwapAmountValues,
   resolveSwapMarketPrice
-} from '@/services/swap/popup/estimate'
+} from '@/popup/pages/swap/model/estimate'
 import type { AssetPriceReadModel } from '@/core/prices'
 import type { Network } from '@/types'
 import {
   getSavedSwapDestinationAssetId,
   getSwapDestinationTokens
-} from '@/services/swap/popup/token-selection'
-import { rheaSwapClient } from '@/services/swap/popup/rhea-swap-client'
+} from '@/popup/pages/swap/model/token-selection'
+import { rheaSwapClient } from '@/popup/pages/swap/client/rhea-swap-client'
 
 function useSelectedSwapTokenPrice(
   token: RheaSwapToken | null,

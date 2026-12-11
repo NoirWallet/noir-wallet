@@ -4,17 +4,17 @@ import { expect } from '@playwright/test'
 import {
   CONFIDENTIAL_QUOTED_FEE_UNREPRESENTABLE_ERROR,
   confidentialQuoteAppFeeUnrepresentable
-} from '../../../src/services/clients/near-intents/private/client.ts'
-import { ConfidentialFundingCoordinator } from '../../../src/services/shield/providers/near-confidential/background/coordinator.ts'
-import { serializeConfidentialFundingPlan } from '../../../src/services/shield/providers/near-confidential/background/store.ts'
+} from '../../../src/services/clients/near-intents/private/client'
+import { ConfidentialFundingCoordinator } from '../../../src/services/shield/providers/near-confidential/coordinator'
+import { serializeConfidentialFundingPlan } from '../../../src/services/shield/providers/near-confidential/store'
 import {
   createConfidentialFundingGraph,
   projectConfidentialAppFeeRejection
-} from '../../../src/core/transactions/confidential-funding/index.ts'
-import { confidentialPrivateTokenId } from '../../../src/services/clients/near-intents/confidential/token-id.ts'
-import { parseTransactionGraph } from '../../../src/core/transactions/domain/index.ts'
-import { InMemoryTransactionRepository } from '../../../src/infrastructure/persistence/repositories/in-memory-transaction-repository.ts'
-import { getActivityFailureLabel } from '../../../src/popup/services/multichain-activity-presentation.ts'
+} from '../../../src/core/transactions/confidential-funding/index'
+import { confidentialPrivateTokenId } from '../../../src/services/clients/near-intents/confidential/token-id'
+import { parseTransactionGraph } from '../../../src/core/transactions/domain/index'
+import { InMemoryTransactionRepository } from '../../../src/infrastructure/persistence/repositories/in-memory-transaction-repository'
+import { getActivityFailureLabel } from '../../../src/popup/services/multichain-activity-presentation'
 
 const scope = { keyDomainId: 'wallet:one', accountId: 'account:one' }
 const signerId = '0x1111111111111111111111111111111111111111'

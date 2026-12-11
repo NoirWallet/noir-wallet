@@ -3,9 +3,9 @@ import { expect } from '@playwright/test'
 import {
   getNearIntentsProgressPresentation,
   getLegacyNearIntentsProgressPresentation
-} from '../../../src/popup/services/transaction-progress.ts'
-import { getZcashIntentsOriginStatus } from '../../../src/core/transactions/domain/cross-chain-settlement.ts'
-import { getActivityProgressSteps } from '../../../src/popup/services/multichain-activity-presentation.ts'
+} from '../../../src/popup/services/transaction-progress'
+import { getZcashIntentsOriginStatus } from '../../../src/core/transactions/domain/cross-chain-settlement'
+import { getActivityProgressSteps } from '../../../src/popup/services/multichain-activity-presentation'
 
 test('an origin hash alone does not claim on-chain success', () => {
   const progress = getNearIntentsProgressPresentation({

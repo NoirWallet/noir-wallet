@@ -8,19 +8,19 @@ import {
   createEvmBitcoinChainRegistry,
   getBundledEvmAssetDefinitions,
   parseChainId
-} from '../../../../src/core/chains/registry/index.ts'
-import { parseSigningCommandId } from '../../../../src/core/keyring/ports/index.ts'
-import { parseTransactionId } from '../../../../src/core/transactions/domain/index.ts'
+} from '../../../../src/core/chains/registry/index'
+import { parseSigningCommandId } from '../../../../src/core/keyring/ports/index'
+import { parseTransactionId } from '../../../../src/core/transactions/domain/index'
 import {
   ChromeSessionEvmPendingTransferStore,
   computeEvmSigningPayloadFingerprint,
   EvmTransferOrchestrator,
   assertEvmTransferFresh,
   parsePendingEvmTransfer
-} from '../../../../src/infrastructure/chains/evm/index.ts'
-import { InMemoryTransactionRepository } from '../../../../src/infrastructure/persistence/repositories/index.ts'
-import { reportBackgroundSendBroadcast } from '../../../../src/background/analytics/send-broadcast.ts'
-import { RheaSwapTransactionMonitor } from '../../../../src/services/swap/providers/rhea/background/transaction-monitor.ts'
+} from '../../../../src/infrastructure/chains/evm/index'
+import { InMemoryTransactionRepository } from '../../../../src/infrastructure/persistence/repositories/index'
+import { reportBackgroundSendBroadcast } from '../../../../src/background/platform/analytics/send-broadcast'
+import { RheaSwapTransactionMonitor } from '../../../../src/services/swap/providers/rhea/transaction-monitor'
 
 const chainId = parseChainId('eip155:1').id
 const chains = createEvmBitcoinChainRegistry('mainnet')

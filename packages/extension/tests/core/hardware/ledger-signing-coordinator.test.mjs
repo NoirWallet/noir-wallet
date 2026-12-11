@@ -7,14 +7,14 @@ import {
   registerLedgerSigningTabLifecycle,
   requestLedgerSignature,
   submitLedgerSigningResponse
-} from '../../../src/background/hardware/ledger-signing-coordinator.ts'
+} from '../../../src/background/hardware/ledger-signing-coordinator'
 import { ed25519 } from '@noble/curves/ed25519'
 import { utils } from 'near-api-js'
-import { ledgerEvmPersonalSummary } from '../../../src/lib/ledger/evm-review.ts'
-import { ledgerBitcoinMessageSummary } from '../../../src/background/hardware/ledger-bitcoin-dapp-review.ts'
-import { getBitcoinChainId } from '../../../src/core/chains/registry/index.ts'
-import { parseLedgerPendingSigning } from '../../../src/core/keyring/protocol/ledger-signing.ts'
-import { buildLedgerNearMessage } from '../../../src/infrastructure/keyring/multichain/ledger-near-summary.ts'
+import { ledgerEvmPersonalSummary } from '../../../src/lib/ledger/evm-review'
+import { ledgerBitcoinMessageSummary } from '../../../src/background/hardware/ledger-bitcoin-dapp-review'
+import { getBitcoinChainId } from '../../../src/core/chains/registry/index'
+import { parseLedgerPendingSigning } from '../../../src/core/keyring/protocol/ledger-signing'
+import { buildLedgerNearMessage } from '../../../src/infrastructure/keyring/multichain/ledger-near-summary'
 
 const records = new Map()
 const removedListeners = []

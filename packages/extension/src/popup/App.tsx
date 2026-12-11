@@ -357,7 +357,7 @@ function AppContent() {
       const messageType = 'type' in message ? message.type : undefined
       const senderContext = getOwnExtensionSenderContext(sender, chrome.runtime.id)
       if (
-        messageType === 'LEDGER_SWAP_APPROVAL_SIGNED' &&
+        messageType === 'swap/approval-signed' &&
         isSidePanelSurface(window.location.search) &&
         senderContext === 'service-worker' &&
         sidePanelWindowId.current !== null &&

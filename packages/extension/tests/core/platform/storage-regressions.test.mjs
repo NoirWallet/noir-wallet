@@ -5,22 +5,22 @@ import { readFileSync } from 'node:fs'
 import {
   isAccountScopeForNetwork,
   resolveAccountScope
-} from '../../../src/core/wallet/account-scope.ts'
+} from '../../../src/core/wallet/account-scope'
 import {
   decodePersistedWalletSettings,
   resolvePersistedAutoLockMs,
   resolvePersistedNetworkChainEndpointSettings,
   resolvePersistedNetworkMode,
   updatePersistedWalletSettings
-} from '../../../src/lib/wallet-settings-storage.ts'
-import { syncActiveRpcEndpointPreferencesFromStorage } from '../../../src/infrastructure/chains/rpc-endpoints.ts'
-import { RPC_DEFAULT_ENDPOINTS } from '../../../src/config/rpc-endpoints.ts'
-import { inspectWalletDbEntry } from '../../../src/lib/indexed-db.ts'
+} from '../../../src/lib/wallet-settings-storage'
+import { syncActiveRpcEndpointPreferencesFromStorage } from '../../../src/infrastructure/chains/rpc-endpoints'
+import { RPC_DEFAULT_ENDPOINTS } from '../../../src/config/rpc-endpoints'
+import { inspectWalletDbEntry } from '../../../src/lib/indexed-db'
 import {
   createWalletPersistenceQuarantineRecord,
   parseWalletPersistenceQuarantineRecord
-} from '../../../src/lib/indexed-db-quarantine.ts'
-import { isRetryableWalletRpcError } from '../../../src/core/zcash/wallet-rpc-errors.ts'
+} from '../../../src/lib/indexed-db-quarantine'
+import { isRetryableWalletRpcError } from '../../../src/core/zcash/wallet-rpc-errors'
 
 const pendingZcashSource = readFileSync(
   new URL('../../../src/core/wallet/pending-zcash-tx.ts', import.meta.url),
@@ -35,7 +35,7 @@ const offscreenSource = readFileSync(
   'utf-8'
 )
 const zcashWalletRuntimeSource = readFileSync(
-  new URL('../../../src/background/wallet/zcash-wallet-runtime.ts', import.meta.url),
+  new URL('../../../src/background/network/zcash/zcash-wallet-runtime.ts', import.meta.url),
   'utf-8'
 )
 

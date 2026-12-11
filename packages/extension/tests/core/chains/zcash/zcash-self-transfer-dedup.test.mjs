@@ -1,14 +1,14 @@
 import { test } from 'node:test'
 import { expect } from '@playwright/test'
 
-import { ZCASH_CHAIN_IDS } from '../../../../src/core/chains/registry/chain-ids.ts'
+import { ZCASH_CHAIN_IDS } from '../../../../src/core/chains/registry/chain-ids'
 import {
   mergeTransactionsWithTransparentReceives,
   mergeTransactionsWithWasmHistory
-} from '../../../../src/core/wallet/transparent-history.ts'
-import { buildActivityReadModel } from '../../../../src/core/activity/index.ts'
-import { mapZcashV1TransactionToActivityItem } from '../../../../src/infrastructure/activity/zcash-v1-activity-source.ts'
-import { filterActivityItems } from '../../../../src/popup/services/activity-list-model.ts'
+} from '../../../../src/core/wallet/transparent-history'
+import { buildActivityReadModel } from '../../../../src/core/activity/index'
+import { mapZcashV1TransactionToActivityItem } from '../../../../src/infrastructure/activity/zcash-v1-activity-source'
+import { filterActivityItems } from '../../../../src/popup/services/activity-list-model'
 
 function transaction(overrides) {
   return {

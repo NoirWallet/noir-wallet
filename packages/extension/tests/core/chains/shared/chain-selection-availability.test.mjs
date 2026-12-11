@@ -3,20 +3,20 @@ import { describe, it } from 'node:test'
 import {
   ALL_CHAIN_FEATURE_FLAGS,
   DEFAULT_ENABLED_CHAIN_FEATURE_FLAGS
-} from '../../../../src/config/multichain-feature-flags.ts'
+} from '../../../../src/config/multichain-feature-flags'
 import {
   deferredChainChoices,
   isSelectableSwapBlockchain,
   selectableChainOptions
-} from '../../../../src/popup/services/chain-selection-availability.ts'
-import { privateKeyImportFamilyOptions } from '../../../../src/popup/services/private-key-import-options.ts'
-import { supportsEvmPrivateExecution } from '../../../../src/core/chains/evm/execution-capability.ts'
-import { buildAddTokenNetworks } from '../../../../src/popup/services/add-token-model.ts'
-import { buildSendAssetSelectionModel } from '../../../../src/popup/services/send-asset-order.ts'
+} from '../../../../src/popup/services/chain-selection-availability'
+import { privateKeyImportFamilyOptions } from '../../../../src/popup/services/private-key-import-options'
+import { supportsEvmPrivateExecution } from '../../../../src/core/chains/evm/execution-capability'
+import { buildAddTokenNetworks } from '../../../../src/popup/services/add-token-model'
+import { buildSendAssetSelectionModel } from '../../../../src/popup/services/send-asset-order'
 import {
   buildKeystoneNetworkBundles,
   filterKeystoneMultiAccountsPayload
-} from '../../../../src/popup/services/keystone-chain-selection.ts'
+} from '../../../../src/popup/services/keystone-chain-selection'
 
 describe('Chain selection availability', () => {
   it('allows Confidential execution for mnemonic and EVM private-key accounts only', () => {

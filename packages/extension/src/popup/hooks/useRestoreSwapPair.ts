@@ -3,12 +3,12 @@ import type { ChainDefinition } from '@/core/chains/registry'
 import type { PortfolioReadModel } from '@/core/portfolio'
 import type { RheaSwapToken } from '@/services/swap/providers/rhea'
 import type { SavedSwapTokenSelection } from '@/store/swap-store'
-import { isSwapAssetOnEnabledChain } from '@/services/swap/popup/catalog-loading'
+import { isSwapAssetOnEnabledChain } from '@/popup/pages/swap/model/catalog-loading'
 import {
   resolveSavedWalletSwapToken,
   resolveSwapTokenSelection,
   isSameSwapAsset
-} from '@/services/swap/popup/token-selection'
+} from '@/popup/pages/swap/model/token-selection'
 import { useManagedTokenCatalog } from './useManagedTokenCatalog'
 import type { useSwapState } from './useSwapState'
 

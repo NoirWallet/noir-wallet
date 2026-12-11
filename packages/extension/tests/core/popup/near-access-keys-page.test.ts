@@ -104,9 +104,10 @@ test('setting a not-added key as primary polls the operation', async () => {
     password: 'wallet-password',
     send: async message => {
       messages.push(message)
-      if (message.type === 'NEAR_ACCESS_KEY_SET_PRIMARY') return { result: { opId: 'op:1' } }
+      if (message.action === 'set-primary') return { ok: true, result: { opId: 'op:1' } }
       polls += 1
       return {
+        ok: true,
         result: { opId: 'op:1', status: polls === 1 ? 'pending' : 'confirmed' }
       }
     },
@@ -117,7 +118,7 @@ test('setting a not-added key as primary polls the operation', async () => {
   assert.deepEqual(phases, ['adding', 'confirming'])
   assert.deepEqual(
     messages.map(message => (isRecord(message) ? message.type : null)),
-    ['NEAR_ACCESS_KEY_SET_PRIMARY', 'NEAR_ACCESS_KEY_OP_STATUS', 'NEAR_ACCESS_KEY_OP_STATUS']
+    ['network/access-key', 'network/access-key', 'network/access-key']
   )
   assert.equal(
     messages.some(message => hasKey(message, 'chainId')),

@@ -4,7 +4,7 @@ import type { NearPrivateExecutionWalletSource } from '@/core/chains/near/execut
 import type { NearMessageKeyFacts } from '@/core/chains/near/key-capabilities'
 import { getNearMoveChainIds } from '@/core/chains/near/near-incognito-move'
 import type { AccountNetworksView } from '@/core/accounts/account-networks-view'
-import { nearPrivateSwapExecutionAvailable } from '@/services/swap/popup/near-quote-asset-execution'
+import { nearPrivateSwapExecutionAvailable } from '@/popup/pages/swap/model/near-quote-asset-execution'
 import { getPrivateTransferChainIds } from '@/popup/services/private-balance-transfer'
 
 const PUBLIC_SWAP_FAMILIES = new Set(['zcash', 'evm', 'bitcoin'])

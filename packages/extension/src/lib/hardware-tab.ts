@@ -5,13 +5,17 @@
  * so the tab can rebuild state after an unlock redirect.
  */
 
+import { request as sendRuntimeRequest } from '@/lib/runtime-request'
 import type { QuoteBinding } from '@/types'
 import type { FeeTier } from '@/config/fee'
 import type { TransactionId } from '@/core/transactions/domain'
 import { launchHardwareSignSurface, type HardwareSignSurface } from './hardware/sign-launcher'
 import { waitForHardwareSignResult, type HardwareSignResult } from './hardware-sign-result'
 import { hardwareConnectRoute, type HardwareConnectVendor } from './hardware-connect-options'
-import { createOneClickOrder, parseOneClickViewer } from '@/core/transactions/domain/one-click-order'
+import {
+  createOneClickOrder,
+  parseOneClickViewer
+} from '@/core/transactions/domain/one-click-order'
 
 export type HardwareSignKind = 'send' | 'shield' | 'unshield' | 'swap'
 
@@ -684,8 +688,9 @@ export async function openMultichainHardwareSignTab(
 ): Promise<
   chrome.tabs.Tab & HardwareSignSurface & { readonly supportsSwapApprovalContinuation: boolean }
 > {
-  const response = await chrome.runtime.sendMessage({
-    type: 'GET_HARDWARE_TRANSFER_VENDOR',
+  const response = await sendRuntimeRequest({
+    type: 'hardware/vendor',
+    action: 'transfer',
     transactionId,
     family
   })

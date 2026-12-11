@@ -14,7 +14,7 @@ import {
   publishedAtOf,
   releaseLines,
   releasesFrom
-} from '../src/home/releases.ts'
+} from '../src/home/releases'
 
 const HOUR = 60 * 60 * 1000
 const MARKDOWN = `# Changelog

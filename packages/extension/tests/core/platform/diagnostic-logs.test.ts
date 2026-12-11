@@ -121,16 +121,26 @@ test('diagnostic runtime messages accept bounded drafts and reject extra payload
     sequence: 0
   }
 
-  const scoped = { type: 'APPEND_DIAGNOSTIC_LOG', entry, walletId: 'wallet', accountId: 'account' }
+  const scoped = {
+    type: 'platform/diagnostic-log',
+    action: 'append',
+    entry,
+    walletId: 'wallet',
+    accountId: 'account'
+  }
   expect(parseTrustedExtensionRuntimeMessage(scoped)).toEqual(scoped)
   expect(() => parseTrustedExtensionRuntimeMessage({ ...scoped, accountId: {} })).toThrow()
   expect(() =>
     parseTrustedExtensionRuntimeMessage({
-      type: 'APPEND_DIAGNOSTIC_LOG',
+      type: 'platform/diagnostic-log',
+      action: 'append',
       entry: { ...entry, password: 'not allowed' }
     })
   ).toThrow()
-  expect(parseTrustedExtensionRuntimeMessage({ type: 'EXPORT_DIAGNOSTIC_LOGS' })).toEqual({
-    type: 'EXPORT_DIAGNOSTIC_LOGS'
+  expect(
+    parseTrustedExtensionRuntimeMessage({ type: 'platform/diagnostic-log', action: 'export' })
+  ).toEqual({
+    type: 'platform/diagnostic-log',
+    action: 'export'
   })
 })

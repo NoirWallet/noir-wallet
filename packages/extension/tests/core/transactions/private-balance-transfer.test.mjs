@@ -29,16 +29,16 @@ import {
   shieldFundingAvailableRaw,
   shieldFundingSources,
   shieldPortfolioBalances
-} from '../../../src/services/shield/popup/transfer.ts'
+} from '../../../src/popup/pages/shield/model/transfer.ts'
 import {
   buildFixedShieldFundsRequest,
   matchesFixedShieldFundsRecipient
-} from '../../../src/services/shield/popup/funds-route.ts'
+} from '../../../src/popup/pages/shield/model/funds-route.ts'
 import {
   buildShieldSwapRequest,
   buildShieldSwapPreviewRequest,
   matchesShieldSwapReview
-} from '../../../src/services/shield/popup/swap-form.ts'
+} from '../../../src/popup/pages/shield/model/swap-form.ts'
 import { initialBalanceTransferDraft } from '../../../src/popup/services/balance-transfer-draft.ts'
 import { estimateDirectTransfer } from '../../../src/popup/services/balance-transfer-estimate.ts'
 import { listPrivateTransferDestinationAssets } from '../../../src/popup/services/balance-transfer-asset-picker.ts'
@@ -46,7 +46,7 @@ import {
   readShieldTransferPreference,
   selectShieldTransferAssetId,
   shieldTransferPreferenceKey
-} from '../../../src/services/shield/popup/transfer-preference.ts'
+} from '../../../src/popup/pages/shield/model/transfer-preference.ts'
 
 test('keeps Incognito address family labels in lowercase chain family form', () => {
   expect(incognitoAddressFamilyLabel('near')).toBe('near')
@@ -557,14 +557,16 @@ test('quotes both cross-chain transfer directions and rejects a same-chain build
     runtime: {
       sendMessage: async message => {
         switch (message.type) {
-          case 'GET_RHEA_SWAP_TOKENS':
-            return { result: { tokens: [], failedChainIds: [] } }
-          case 'QUOTE_RHEA_SWAP':
-            expect(message.purpose).toBe(purpose)
-            request = message.request
-            return { result: approval }
-          case 'PREPARE_RHEA_SWAP':
+          case 'swap/rhea-tokens':
+            return { ok: true, result: { tokens: [], failedChainIds: [] } }
+          case 'swap/quote':
+            if (message.action === 'rhea') {
+              expect(message.purpose).toBe(purpose)
+              request = message.request
+              return { ok: true, result: approval }
+            }
             return {
+              ok: true,
               result: {
                 ...approval,
                 executionId: 'cross-chain-deposit-execution',
@@ -583,11 +585,12 @@ test('quotes both cross-chain transfer directions and rejects a same-chain build
                 }
               }
             }
-          case 'DISCARD_RHEA_SWAP':
+          case 'swap/submission':
             discarded.push(message.quoteHandle)
-            return { success: true }
-          case 'GET_RHEA_SWAP_EVM_PLAN':
+            return { ok: true, result: null }
+          case 'swap/evm':
             return {
+              ok: true,
               result: {
                 quoteHandle,
                 executionId: 'cross-chain-deposit-execution',
@@ -680,11 +683,12 @@ test('estimates a same-chain native value transfer and keeps token calldata on t
   globalThis.chrome = {
     runtime: {
       sendMessage: async message => {
-        if (message.type === 'GET_RHEA_SWAP_TOKENS') {
-          return { result: { tokens: [], failedChainIds: [] } }
+        if (message.type === 'swap/rhea-tokens') {
+          return { ok: true, result: { tokens: [], failedChainIds: [] } }
         }
-        if (message.type === 'QUOTE_RHEA_SWAP') {
+        if (message.type === 'swap/quote' && message.action === 'rhea') {
           return {
+            ok: true,
             result: {
               quoteHandle,
               recipient,
@@ -696,8 +700,9 @@ test('estimates a same-chain native value transfer and keeps token calldata on t
             }
           }
         }
-        if (message.type === 'PREPARE_RHEA_SWAP') {
+        if (message.type === 'swap/quote' && message.action === 'prepare') {
           return {
+            ok: true,
             result: {
               quoteHandle,
               recipient,
@@ -729,8 +734,9 @@ test('estimates a same-chain native value transfer and keeps token calldata on t
             }
           }
         }
-        if (message.type === 'GET_RHEA_SWAP_EVM_PLAN') {
+        if (message.type === 'swap/evm') {
           return {
+            ok: true,
             result: {
               quoteHandle,
               executionId: 'same-chain-deposit-execution',
@@ -746,14 +752,14 @@ test('estimates a same-chain native value transfer and keeps token calldata on t
           }
         }
         if (
-          message.type === 'ESTIMATE_EVM_TRANSFER_FEE' ||
-          message.type === 'ESTIMATE_EVM_CONTRACT_CALL_FEE'
+          message.type === 'network/transfer' &&
+          (message.action === 'estimate-fee' || message.action === 'estimate-contract-fee')
         ) {
-          feeTypes.push(message.type)
-          if (failEstimate) return { error: 'fee unavailable' }
-          return { result: fee }
+          feeTypes.push(message.action)
+          if (failEstimate) return { ok: false, error: 'fee unavailable' }
+          return { ok: true, result: fee }
         }
-        if (message.type === 'DISCARD_RHEA_SWAP') return { success: true }
+        if (message.type === 'swap/submission') return { ok: true, result: null }
         throw new Error(`Unexpected runtime message ${message.type}`)
       }
     }
@@ -774,14 +780,14 @@ test('estimates a same-chain native value transfer and keeps token calldata on t
       routeFeeRaw: '100000000000000',
       sourceNetworkFee: { raw: '21000', symbol: 'ETH', decimals: 18 }
     })
-    expect(feeTypes).toEqual(['ESTIMATE_EVM_TRANSFER_FEE'])
+    expect(feeTypes).toEqual(['estimate-fee'])
 
     calldata = '0x1234'
     feeTypes.length = 0
     await expect(estimateDirectTransfer({ ...input, asset: token.asset })).resolves.toMatchObject({
       sourceNetworkFee: { raw: '21000', symbol: 'ETH', decimals: 18 }
     })
-    expect(feeTypes).toEqual(['ESTIMATE_EVM_CONTRACT_CALL_FEE'])
+    expect(feeTypes).toEqual(['estimate-contract-fee'])
 
     executionKind = 'evm-signature'
     calldata = '0x'
@@ -863,8 +869,9 @@ test('shows NEAR prepaid gas on direct transfers without using the native hold a
     runtime: {
       sendMessage: async message => {
         messages.push(message.type)
-        if (message.type === 'GET_RHEA_SWAP_TOKENS') {
+        if (message.type === 'swap/rhea-tokens') {
           return {
+            ok: true,
             result: {
               tokens: [
                 catalogToken('nep141:wrap.near', 'wrap.near', 'wNEAR', 24),
@@ -874,9 +881,10 @@ test('shows NEAR prepaid gas on direct transfers without using the native hold a
             }
           }
         }
-        if (message.type === 'QUOTE_RHEA_SWAP') {
+        if (message.type === 'swap/quote' && message.action === 'rhea') {
           quoted = message.request
           return {
+            ok: true,
             result: {
               quoteHandle,
               recipient,
@@ -888,8 +896,9 @@ test('shows NEAR prepaid gas on direct transfers without using the native hold a
             }
           }
         }
-        if (message.type === 'PREPARE_RHEA_SWAP') {
+        if (message.type === 'swap/quote' && message.action === 'prepare') {
           return {
+            ok: true,
             result: {
               quoteHandle,
               recipient,
@@ -915,13 +924,13 @@ test('shows NEAR prepaid gas on direct transfers without using the native hold a
             }
           }
         }
-        if (message.type === 'READ_RHEA_SWAP_NEAR_NATIVE_HOLD') {
-          return { result: { holdRaw: '2500' } }
+        if (message.type === 'swap/near' && message.action === 'native-hold') {
+          return { ok: true, result: { holdRaw: '2500' } }
         }
-        if (message.type === 'READ_RHEA_SWAP_NEAR_NETWORK_FEE') {
-          return { result: { networkFeeRaw: '3100' } }
+        if (message.type === 'swap/near' && message.action === 'network-fee') {
+          return { ok: true, result: { networkFeeRaw: '3100' } }
         }
-        if (message.type === 'DISCARD_RHEA_SWAP') return { success: true }
+        if (message.type === 'swap/submission') return { ok: true, result: null }
         throw new Error(`Unexpected runtime message ${message.type}`)
       }
     }
@@ -945,12 +954,12 @@ test('shows NEAR prepaid gas on direct transfers without using the native hold a
     })
     expect(native.nativeHoldRaw).not.toBe(native.sourceNetworkFee.raw)
     expect(messages).toEqual([
-      'GET_RHEA_SWAP_TOKENS',
-      'QUOTE_RHEA_SWAP',
-      'PREPARE_RHEA_SWAP',
-      'READ_RHEA_SWAP_NEAR_NATIVE_HOLD',
-      'READ_RHEA_SWAP_NEAR_NETWORK_FEE',
-      'DISCARD_RHEA_SWAP'
+      'swap/rhea-tokens',
+      'swap/quote',
+      'swap/quote',
+      'swap/near',
+      'swap/near',
+      'swap/submission'
     ])
 
     messages.length = 0
@@ -958,10 +967,10 @@ test('shows NEAR prepaid gas on direct transfers without using the native hold a
     expect(token.nativeHoldRaw).toBeUndefined()
     expect(token.sourceNetworkFee).toEqual({ raw: '3100', symbol: 'NEAR', decimals: 24 })
     expect(messages).toEqual([
-      'QUOTE_RHEA_SWAP',
-      'PREPARE_RHEA_SWAP',
-      'READ_RHEA_SWAP_NEAR_NETWORK_FEE',
-      'DISCARD_RHEA_SWAP'
+      'swap/quote',
+      'swap/quote',
+      'swap/near',
+      'swap/submission'
     ])
   } finally {
     globalThis.chrome = originalChrome

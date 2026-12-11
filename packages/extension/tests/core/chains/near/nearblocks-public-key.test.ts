@@ -6,11 +6,11 @@ import { base58 } from '@scure/base'
 import {
   NearBlocksMlDsaKeyError,
   resolveNearBlocksMlDsaPublicKey
-} from '../../../../src/core/chains/near/access-keys/nearblocks-public-key.ts'
+} from '../../../../src/core/chains/near/access-keys/nearblocks-public-key'
 import {
   mlDsa65PublicKeyHash,
   NEAR_ML_DSA_65_PUBLIC_KEY_BYTES
-} from '../../../../src/core/chains/near/keys/public-key.ts'
+} from '../../../../src/core/chains/near/keys/public-key'
 
 const ACCOUNT = 'alice.near'
 const TX = 'A'.repeat(44)

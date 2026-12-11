@@ -3,7 +3,7 @@ import { test } from 'node:test'
 import {
   buildPortfolioReadModel,
   parsePortfolioReadModel
-} from '../../../src/core/portfolio/index.ts'
+} from '../../../src/core/portfolio/index'
 import {
   createAssetRegistry,
   createEvmBitcoinChainRegistry,
@@ -11,10 +11,10 @@ import {
   getBundledEvmAssetDefinitions,
   getBundledInitialProductAssetDefinitions,
   getZcashChainId
-} from '../../../src/core/chains/registry/index.ts'
-import { readZcashPortfolioSource } from '../../../src/infrastructure/chains/zcash/zcash-balance-reader.ts'
-import { EvmPortfolioCoordinator } from '../../../src/infrastructure/chains/evm/evm-portfolio-coordinator.ts'
-import { getPortfolioChainBalanceStatus } from '../../../src/popup/services/portfolio-presentation.ts'
+} from '../../../src/core/chains/registry/index'
+import { readZcashPortfolioSource } from '../../../src/infrastructure/chains/zcash/zcash-balance-reader'
+import { EvmPortfolioCoordinator } from '../../../src/infrastructure/chains/evm/evm-portfolio-coordinator'
+import { getPortfolioChainBalanceStatus } from '../../../src/popup/services/portfolio-presentation'
 
 const chainId = getZcashChainId('mainnet')
 const chains = createInitialProductChainRegistry('mainnet')

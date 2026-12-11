@@ -1,12 +1,12 @@
 import '../services/install-build-defines.ts'
 import { test } from 'node:test'
 import { expect } from '@playwright/test'
-import { withTimeout } from '../../../src/lib/async-utils.ts'
+import { withTimeout } from '../../../src/lib/async-utils'
 
-import { ConfidentialFundingCoordinator } from '../../../src/services/shield/providers/near-confidential/background/coordinator.ts'
-import { ConfidentialFundingApiError } from '../../../src/services/clients/near-intents/private/client.ts'
-import { confidentialPrivateTokenId } from '../../../src/services/clients/near-intents/confidential/token-id.ts'
-import { toConfidentialPortfolioBalances } from '../../../src/services/shield/providers/near-confidential/balances.ts'
+import { ConfidentialFundingCoordinator } from '../../../src/services/shield/providers/near-confidential/coordinator'
+import { ConfidentialFundingApiError } from '../../../src/services/clients/near-intents/private/client'
+import { confidentialPrivateTokenId } from '../../../src/services/clients/near-intents/confidential/token-id'
+import { toConfidentialPortfolioBalances } from '../../../src/services/shield/providers/near-confidential/balances'
 import {
   buildConfidentialPortfolioView,
   excludeDeprecatedConfidentialAssets,
@@ -14,7 +14,7 @@ import {
   getConfidentialAvailableForAsset,
   mergeConfidentialBalancesIntoPortfolio,
   projectConfidentialOnlyEvmAssets
-} from '../../../src/core/portfolio/confidential-funding-portfolio.ts'
+} from '../../../src/core/portfolio/confidential-funding-portfolio'
 import {
   projectShieldDappBalances,
   projectShieldDappCatalog,
@@ -24,21 +24,21 @@ import {
   projectShieldDappQuote,
   selectShieldSameTokenAsset,
   shieldSameDecimalsQuoteDifferenceRaw
-} from '../../../src/core/dapp/shield-dapp-projection.ts'
+} from '../../../src/core/dapp/shield-dapp-projection'
 import {
   createAssetRegistry,
   createInitialProductChainRegistry,
   getBitcoinChainId,
   getBundledInitialProductAssetDefinitions
-} from '../../../src/core/chains/registry/index.ts'
-import { hidePortfolioAssets } from '../../../src/core/portfolio/portfolio-visibility.ts'
+} from '../../../src/core/chains/registry/index'
+import { hidePortfolioAssets } from '../../../src/core/portfolio/portfolio-visibility'
 import {
   buildPortfolioReadModel,
   parsePortfolioReadModel
-} from '../../../src/core/portfolio/index.ts'
-import { getIntentsProtocolAssetMappings } from '../../../src/config/intents-asset-ids.ts'
-import { listStandaloneNearConfidentialHoldings } from '../../../src/core/portfolio/near-confidential-holdings.ts'
-import { getAssetDetailCategories } from '../../../src/popup/services/asset-detail-balance.ts'
+} from '../../../src/core/portfolio/index'
+import { getIntentsProtocolAssetMappings } from '../../../src/config/intents-asset-ids'
+import { listStandaloneNearConfidentialHoldings } from '../../../src/core/portfolio/near-confidential-holdings'
+import { getAssetDetailCategories } from '../../../src/popup/services/asset-detail-balance'
 
 test('projects Shield-only holdings independently of Public assets and preserves unknown tokens', () => {
   const protocolAssetId = 'nep141:usdc.omft.near'
@@ -572,12 +572,12 @@ test(
       runtime: { sendMessage: async message => updates.push(message) }
     }
     const { refreshConfidentialBalanceSource: handler } =
-      await import('../../../src/store/balance/confidential-source.ts')
+      await import('../../../src/store/balance/confidential-source')
     const scope = { network: 'mainnet', keyDomainId: 'wallet:one', accountId: 'account:one' }
     const message = { scope, authorize: true }
     const { AccountContextTransitionCoordinator } =
-      await import('../../../src/background/wallet/account-context-transition.ts')
-    const { notifyBalanceChanged } = await import('../../../src/store/balance/updates.ts')
+      await import('../../../src/background/account/account-context-transition')
+    const { notifyBalanceChanged } = await import('../../../src/store/balance/updates')
     const accountContextTransition = new AccountContextTransitionCoordinator()
     let activeAccount = scope.accountId
     const context = (getBalances, kind = 'mnemonic') => ({
@@ -621,7 +621,7 @@ test(
       ).toBe(balances)
       expect(updates).toMatchObject([
         {
-          type: 'PORTFOLIO_UPDATED',
+          type: 'account/assets/updated',
           walletId: scope.keyDomainId,
           accountId: scope.accountId,
           network: scope.network,
@@ -710,10 +710,10 @@ test(
       storage: { local: storage, session: storage }
     }
     try {
-      const { routeConfidentialFundingMessage } =
-        await import('../../../src/services/shield/background/message-router.ts')
+      const { createShieldMessageHandlers } =
+        await import('../../../src/background/shield/messages')
       const { AccountContextTransitionCoordinator } =
-        await import('../../../src/background/wallet/account-context-transition.ts')
+        await import('../../../src/background/account/account-context-transition')
       const transition = new AccountContextTransitionCoordinator()
       const events = []
       let active = { walletId: 'wallet:one', accountId: 'account:one' }
@@ -732,16 +732,17 @@ test(
         }
       }
       const preparing = Promise.withResolvers()
+      const handlers = createShieldMessageHandlers({
+        getRuntime: () => null,
+        getCoordinator: () => coordinator,
+        refreshNearIntentsProtocolAssets: async () => {},
+        accountContextTransition: transition
+      })
       expect(
-        routeConfidentialFundingMessage(
-          { type: 'PREPARE_NATIVE_ZEC_INTENTS_SWAP', request },
+        handlers.PREPARE_NATIVE_ZEC_INTENTS_SWAP(
+          { type: 'shield/native-zec', action: 'prepare', request },
           { id: extensionId, url: `chrome-extension://${extensionId}/index.html` },
-          preparing.resolve,
-          {
-            getCoordinator: () => coordinator,
-            refreshNearIntentsProtocolAssets: async () => {},
-            accountContextTransition: transition
-          }
+          preparing.resolve
         )
       ).toBe(true)
       await withTimeout(quoteStarted.promise, 1000, 'Native ZEC quote start')

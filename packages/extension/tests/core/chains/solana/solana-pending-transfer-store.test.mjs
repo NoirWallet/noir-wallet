@@ -5,12 +5,12 @@ import { expect } from '@playwright/test'
 import {
   parseTransactionId,
   parseTransactionSegmentId
-} from '../../../../src/core/transactions/domain/index.ts'
+} from '../../../../src/core/transactions/domain/index'
 import {
   ChromeSessionSolanaPendingTransferStore,
   parsePendingSolanaTransfer
-} from '../../../../src/infrastructure/chains/solana/solana-pending-transfer-store.ts'
-import { buildSolanaNativeTransfer } from '../../../../src/infrastructure/chains/solana/solana-transaction-builder.ts'
+} from '../../../../src/infrastructure/chains/solana/solana-pending-transfer-store'
+import { buildSolanaNativeTransfer } from '../../../../src/infrastructure/chains/solana/solana-transaction-builder'
 
 const chainId = 'solana:EtWTRABZaYq6iMfeYKouRu166VU2xqa1'
 const sender = 'HAgk14JpMQLgt6rVgv7cBQFJWFto5Dqxi472uT3DKpqk'

@@ -1,20 +1,20 @@
 import { test } from 'node:test'
 import { expect } from '@playwright/test'
-import { createBalanceTransport } from '../../../src/store/balance/transport.ts'
+import { createBalanceTransport } from '../../../src/store/balance/transport'
 import {
   portfolioChainIdsForAutomaticRefresh,
   portfolioChainIdsNeedingRefresh,
   shouldRefreshPortfolioFromNetwork
-} from '../../../src/core/portfolio/index.ts'
-import { getChainEndpointRuntimeKey } from '../../../src/core/chains/chain-endpoint-settings.ts'
+} from '../../../src/core/portfolio/index'
+import { getChainEndpointRuntimeKey } from '../../../src/core/chains/chain-endpoint-settings'
 import {
   createAssetRegistry,
   createInitialProductChainRegistry,
   getBundledInitialProductAssetDefinitions
-} from '../../../src/core/chains/registry/index.ts'
-import { buildPortfolioReadModel } from '../../../src/core/portfolio/index.ts'
-import { userEvmAssetToDefinition } from '../../../src/core/chains/user-assets/index.ts'
-import { SOLANA_NETWORKS } from '../../../src/config/networks.ts'
+} from '../../../src/core/chains/registry/index'
+import { buildPortfolioReadModel } from '../../../src/core/portfolio/index'
+import { userEvmAssetToDefinition } from '../../../src/core/chains/user-assets/index'
+import { SOLANA_NETWORKS } from '../../../src/config/networks'
 
 const chainId = 'eip155:1'
 const from = '0x1111111111111111111111111111111111111111'
@@ -62,7 +62,7 @@ function customPortfolioEnvelope() {
     chains,
     assets
   )
-  return { result: { model, userAssets: [userAsset], detectedAssets: [], protocolAssets: [] } }
+  return { ok: true, result: { model, userAssets: [userAsset], detectedAssets: [], protocolAssets: [] } }
 }
 
 function solanaProtocolPortfolioEnvelope() {
@@ -114,7 +114,7 @@ function solanaProtocolPortfolioEnvelope() {
     chains,
     assets
   )
-  return { result: { model, userAssets: [], detectedAssets: [], protocolAssets: [protocolAsset] } }
+  return { ok: true, result: { model, userAssets: [], detectedAssets: [], protocolAssets: [protocolAsset] } }
 }
 
 function evmProtocolPortfolioEnvelope() {
@@ -162,7 +162,7 @@ function evmProtocolPortfolioEnvelope() {
     chains,
     assets
   )
-  return { result: { model, userAssets: [], detectedAssets: [], protocolAssets: [protocolAsset] } }
+  return { ok: true, result: { model, userAssets: [], detectedAssets: [], protocolAssets: [protocolAsset] } }
 }
 
 test('atomically validates a custom Token inventory with its Portfolio model', async () => {
@@ -189,9 +189,9 @@ test('atomically validates a custom Token inventory with its Portfolio model', a
     status: 'ready'
   })
   expect(messages).toEqual([
-    { type: 'GET_PORTFOLIO', action: 'refresh' },
-    { type: 'GET_PORTFOLIO', action: 'refresh', forceDiscovery: true },
-    { type: 'GET_PORTFOLIO', action: 'refresh', chainIds: ['eip155:1'] }
+    { type: 'account/assets', action: 'refresh' },
+    { type: 'account/assets', action: 'refresh', forceDiscovery: true },
+    { type: 'account/assets', action: 'refresh', chainIds: ['eip155:1'] }
   ])
 
   const substituted = customPortfolioEnvelope()
@@ -249,16 +249,16 @@ test('isolates Zcash snapshot reads across account switches and keeps newer push
         removeListener: listener => listeners.delete(listener)
       },
       sendMessage(message) {
-        expect(message.type).toBe('GET_SYNC_STATE')
+        expect(message.type).toBe('network/sync')
         const reply = Promise.withResolvers()
         replies.push(reply)
         return reply.promise
       }
     }
   }
-  const { useWalletStore } = await import('../../../src/store/wallet-store.ts')
-  const { useAccountDataStore } = await import('../../../src/store/account-data-store.ts')
-  const store = await import('../../../src/store/balance/index.ts')
+  const { useWalletStore } = await import('../../../src/store/wallet-store')
+  const { useAccountDataStore } = await import('../../../src/store/account-data-store')
+  const store = await import('../../../src/store/balance/index')
   const previousWallet = useWalletStore.getState()
   const previousAccountData = useAccountDataStore.getState()
   const walletStorage = useWalletStore.persist.getOptions().storage
@@ -309,7 +309,7 @@ test('isolates Zcash snapshot reads across account switches and keeps newer push
         ? { balance: { total: '3' } }
         : { isSyncing: false, currentHeight: 100, lastPersistedHeight: 80 }
       for (const listener of listeners)
-        listener({ type: 'SYNC_PROGRESS', ...scope, ...push }, sender)
+        listener({ type: 'network/sync', action: 'progress', ...scope, ...push }, sender)
       replies[firstReply + 1].resolve({
         ...scope,
         isSyncing: true,
@@ -360,9 +360,9 @@ test('isolates Zcash snapshot reads across account switches and keeps newer push
 
 async function registerScope(walletId, accountId) {
   const [store, { useSettingsStore }, { useWalletStore }] = await Promise.all([
-    import('../../../src/store/balance/index.ts'),
-    import('../../../src/store/settings-store.ts'),
-    import('../../../src/store/wallet-store.ts')
+    import('../../../src/store/balance/index'),
+    import('../../../src/store/settings-store'),
+    import('../../../src/store/wallet-store')
   ])
   const scope = {
     network: useWalletStore.getState().currentNetwork,
@@ -382,7 +382,7 @@ test('recovers a cold visible Portfolio and reuses only the active account cache
   const previousDocument = globalThis.document
   const cached = customPortfolioEnvelope()
   const { keyDomainId: walletId, accountId } = cached.result.model.scope
-  const empty = { result: { ...cached.result, model: null } }
+  const empty = { ok: true, result: { ...cached.result, model: null } }
   let activeReply = empty
   const sendMessage = t.mock.fn(async message =>
     message.expectedAccountId === accountId ? activeReply : cached
@@ -400,7 +400,7 @@ test('recovers a cold visible Portfolio and reuses only the active account cache
     }
   }
   const { store, key, scope } = await registerScope(walletId, accountId)
-  const { useWalletStore } = await import('../../../src/store/wallet-store.ts')
+  const { useWalletStore } = await import('../../../src/store/wallet-store')
   const walletState = useWalletStore.getState()
   const walletStorage = useWalletStore.persist.getOptions().storage
   useWalletStore.persist.setOptions({ storage: { setItem() {} } })
@@ -481,7 +481,7 @@ test('deduplicates a cold-cache automatic refresh without broadening its selecte
     ).resolves.toEqual([false, false])
     expect(messages).toEqual([
       {
-        type: 'GET_PORTFOLIO',
+        type: 'account/assets',
         action: 'refresh',
         chainIds: ['eip155:1'],
         automatic: true,
@@ -509,10 +509,13 @@ test('shares the automatic Confidential balance failure across subscribers witho
       sendMessage: async message => {
         messages.push(message)
         return message.action === 'read'
-          ? { result: { model: null, userAssets: [], detectedAssets: [], protocolAssets: [] } }
+          ? { ok: true, result: { model: null, userAssets: [], detectedAssets: [], protocolAssets: [] } }
           : {
-              error: 'Shield account requires authorization',
-              balanceErrorCode: 'authorization_required'
+              ok: false,
+              error: JSON.stringify({
+                error: 'Shield account requires authorization',
+                balanceErrorCode: 'authorization_required'
+              })
             }
       }
     }
@@ -534,7 +537,7 @@ test('shares the automatic Confidential balance failure across subscribers witho
       })
     expect(messages.filter(message => message.action === 'refresh')).toEqual([
       {
-        type: 'GET_PORTFOLIO',
+        type: 'account/assets',
         action: 'refresh',
         channel: 'confidential',
         authorize: false,
@@ -578,9 +581,9 @@ test('Bitcoin consumers share reads and reject stale or unrelated balance notifi
     }
   })
   const sendMessage = t.mock.fn(async message => {
-    if (message.type === 'SET_ACTIVE_BITCOIN_ADDRESS_TYPE') activeAddressType = message.addressType
+    if (message.type === 'bitcoin/address-type') activeAddressType = message.addressType
     const snapshot = catalog()
-    if (deferRead && message.type === 'GET_BITCOIN_ADDRESS_BALANCES') {
+    if (deferRead && message.type === 'account/bitcoin-balances') {
       deferRead = false
       await new Promise(resolve => {
         unblockRead = resolve
@@ -618,7 +621,7 @@ test('Bitcoin consumers share reads and reject stale or unrelated balance notifi
     url: `chrome-extension://${extensionId}/service-worker-loader.js`
   }
   const update = {
-    type: 'PORTFOLIO_UPDATED',
+    type: 'account/assets/updated',
     walletId: 'bitcoin-wallet',
     accountId: 'bitcoin-account',
     network: scope.network,

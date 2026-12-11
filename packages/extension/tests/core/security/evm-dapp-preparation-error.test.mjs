@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { mapEvmTransactionPreparationError } from '../../../src/background/dapp/evm-dapp-handler.ts'
-import { toEip1193ErrorShape } from '../../../src/core/dapp/eip1193.ts'
-import { EvmTransactionError } from '../../../src/infrastructure/chains/evm/evm-transaction-builder.ts'
+import { mapEvmTransactionPreparationError } from '../../../src/background/dapp/evm/evm-dapp-handler'
+import { toEip1193ErrorShape } from '../../../src/core/dapp/eip1193'
+import { EvmTransactionError } from '../../../src/infrastructure/chains/evm/evm-transaction-builder'
 
 test('known insufficient funds remains actionable at the EVM provider boundary', () => {
   const failure = new EvmTransactionError('insufficient-funds', 'internal balance detail')

@@ -1,14 +1,14 @@
 /** Durable, bounded collector outbox owned by the background service worker. */
 import { fetchJsonWithTimeout, jsonRequestInit } from '@/lib/fetch-utils'
-import { CUSTOM_ANALYTICS_CONFIG } from '../../config/analytics.ts'
-import { encryptAnalyticsPayload } from './crypto.ts'
+import { CUSTOM_ANALYTICS_CONFIG } from '../../config/analytics'
+import { encryptAnalyticsPayload } from './crypto'
 import {
   addAnalyticsOutboxEntry,
   parseAnalyticsOutbox,
   settleAnalyticsOutboxBatch,
   type AnalyticsOutboxState
-} from './outbox.ts'
-import type { AnalyticsEventPayload } from './types.ts'
+} from './outbox'
+import type { AnalyticsEventPayload } from './types'
 
 export const ANALYTICS_OUTBOX_ALARM = 'analytics-collector-outbox'
 const STORAGE_KEY = 'analytics_collector_outbox_v1'

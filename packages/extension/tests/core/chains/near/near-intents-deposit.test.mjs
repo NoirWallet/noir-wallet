@@ -2,11 +2,11 @@ import '../../services/install-extension-test-globals.mjs'
 import { test } from 'node:test'
 import { expect } from '@playwright/test'
 
-import { BackgroundNearTransferController } from '../../../../src/background/transactions/transfer/near-transfer-controller.ts'
+import { BackgroundNearTransferController } from '../../../../src/background/network/near/near-transfer-controller'
 import {
   NEAR_CHAIN_FEATURE_FLAG,
   ZCASH_CHAIN_FEATURE_FLAG
-} from '../../../../src/config/multichain-feature-flags.ts'
+} from '../../../../src/config/multichain-feature-flags'
 import {
   NEAR_FT_TRANSFER_DEPOSIT_YOCTO,
   NEAR_FT_TRANSFER_GAS,
@@ -19,15 +19,15 @@ import {
   nearAccountStorageReserveYocto,
   nearIntentsDepositMaximumYocto,
   nearSpendableNativeYocto
-} from '../../../../src/core/chains/near/index.ts'
+} from '../../../../src/core/chains/near/index'
 import {
   createAssetRegistry,
   createFeatureGatedChainRegistry,
   createInitialProductChainRegistry,
   filterAssetDefinitionsForChains,
   getBundledInitialProductAssetDefinitions
-} from '../../../../src/core/chains/registry/index.ts'
-import { formatShieldSymbol, formatSymbol } from '../../../../src/lib/format.ts'
+} from '../../../../src/core/chains/registry/index'
+import { formatShieldSymbol, formatSymbol } from '../../../../src/lib/format'
 import {
   ChromeSessionNearPendingTransferStore,
   NearTransferOrchestrator,
@@ -38,8 +38,8 @@ import {
   parsePreparedNearTransfer,
   prepareNearConfidentialFungibleDeposit,
   prepareNearIntentsDeposit
-} from '../../../../src/infrastructure/chains/near/index.ts'
-import { InMemoryTransactionRepository } from '../../../../src/infrastructure/persistence/repositories/index.ts'
+} from '../../../../src/infrastructure/chains/near/index'
+import { InMemoryTransactionRepository } from '../../../../src/infrastructure/persistence/repositories/index'
 
 const signerId = '00'.repeat(32)
 const publicKey = `ed25519:${'1'.repeat(32)}`

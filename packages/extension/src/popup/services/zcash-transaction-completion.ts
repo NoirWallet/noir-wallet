@@ -26,7 +26,7 @@ export function waitForZcashTxCompleted(
     ) => {
       if (
         getOwnExtensionSenderContext(sender, chrome.runtime.id) !== 'service-worker' ||
-        message.type !== 'ZCASH_TX_COMPLETED' ||
+        message.type !== 'activity/completed' ||
         message.accountKey !== accountKey ||
         message.transactionId !== transactionId
       )

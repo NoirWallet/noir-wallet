@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { ZcashWorkerClient } from '../../../src/core/worker/client.ts'
+import { ZcashWorkerClient } from '../../../src/core/worker/client'
 
 // Reset must reach an offscreen runtime even when this client never initialized it.
 test('forced strict reset propagates failure, preserves retry state, and clears it after success', async () => {

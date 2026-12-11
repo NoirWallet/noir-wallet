@@ -2,10 +2,10 @@ import {
   createAssetRegistry,
   createInitialProductChainRegistry,
   getBundledInitialProductAssetDefinitions
-} from '../../src/core/chains/registry/index.ts'
-import { getIntentsProtocolAssetMappings } from '../../src/config/intents-asset-ids.ts'
-import { getAssetPriceSourceMappings } from '../../src/services/market/asset-price-mappings.ts'
-import { getAssetMarketChangeSourceMappings } from '../../src/services/market/asset-market-source-mappings.ts'
+} from '../../src/core/chains/registry/index'
+import { getIntentsProtocolAssetMappings } from '../../src/config/intents-asset-ids'
+import { getAssetPriceSourceMappings } from '../../src/services/market/asset-price-mappings'
+import { getAssetMarketChangeSourceMappings } from '../../src/services/market/asset-market-source-mappings'
 
 function mappings(network, resolve) {
   const chains = createInitialProductChainRegistry(network)

@@ -1,11 +1,11 @@
 import { test } from 'node:test'
 import { expect } from '@playwright/test'
 
-import { AdditionalReceiveTargetsCoordinator } from '../../../src/background/wallet/receive-targets.ts'
+import { AdditionalReceiveTargetsCoordinator } from '../../../src/background/receive/receive-targets'
 import {
   createAddressGatedChainRegistry,
   createInitialProductChainRegistry
-} from '../../../src/core/chains/registry/index.ts'
+} from '../../../src/core/chains/registry/index'
 
 const generationId = 'storage-v2:generation:receive-test'
 const sourceFingerprint = 'a'.repeat(64)

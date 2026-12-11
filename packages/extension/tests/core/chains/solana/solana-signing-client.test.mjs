@@ -5,16 +5,16 @@ import { expect } from '@playwright/test'
 import {
   createKeyringCommandSuccess,
   parseKeyringCommand
-} from '../../../../src/core/keyring/ports/index.ts'
-import { parseKeyDomainId } from '../../../../src/core/keyring/domain/index.ts'
-import { parseSigningCommandId } from '../../../../src/core/keyring/ports/index.ts'
-import { decodeChromeRuntimeCommand } from '../../../../src/infrastructure/keyring/multichain/chrome-runtime-codec.ts'
-import { buildSolanaNativeTransfer } from '../../../../src/infrastructure/chains/solana/solana-transaction-builder.ts'
+} from '../../../../src/core/keyring/ports/index'
+import { parseKeyDomainId } from '../../../../src/core/keyring/domain/index'
+import { parseSigningCommandId } from '../../../../src/core/keyring/ports/index'
+import { decodeChromeRuntimeCommand } from '../../../../src/infrastructure/keyring/multichain/chrome-runtime-codec'
+import { buildSolanaNativeTransfer } from '../../../../src/infrastructure/chains/solana/solana-transaction-builder'
 import {
   SolanaRpcError,
   SolanaSimulationError
-} from '../../../../src/infrastructure/chains/solana/solana-rpc-types.ts'
-import { SolanaMultichainSigningClient } from '../../../../src/infrastructure/keyring/multichain/solana-signing-client.ts'
+} from '../../../../src/infrastructure/chains/solana/solana-rpc-types'
+import { SolanaMultichainSigningClient } from '../../../../src/infrastructure/keyring/multichain/solana-signing-client'
 
 const chainId = 'solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp'
 const sender = 'HAgk14JpMQLgt6rVgv7cBQFJWFto5Dqxi472uT3DKpqk'

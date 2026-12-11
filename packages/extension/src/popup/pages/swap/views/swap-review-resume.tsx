@@ -4,7 +4,7 @@ import { formatSwapReceiveSymbol } from '@/lib/swap-receive-symbol'
 import { SwapReviewView } from './swap-review-view'
 import { TransactionNotice } from '../../../components/transaction/TransactionNotice'
 import { Button } from '../../../components/ui/button'
-import { createSwapQuoteRefreshTarget } from '@/services/swap/popup/page-model'
+import { createSwapQuoteRefreshTarget } from '@/popup/pages/swap/model/page-model'
 import { readSwapPageRefs, readSwapPageView, setSwapPageState } from '../swap-page-store'
 import type { SwapPageSources } from '../types'
 

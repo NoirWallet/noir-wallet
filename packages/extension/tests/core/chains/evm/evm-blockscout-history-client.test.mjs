@@ -1,10 +1,10 @@
 import { test } from 'node:test'
 import { expect } from '@playwright/test'
 
-import { getEvmNetworkConfigs } from '../../../../src/config/networks.ts'
-import { createEvmBlockscoutHistoryClient } from '../../../../src/infrastructure/chains/evm/evm-blockscout-history-client.ts'
-import { createConfiguredEvmActivityHistorySource } from '../../../../src/infrastructure/chains/evm/index.ts'
-import { EvmRpcError } from '../../../../src/infrastructure/chains/evm/evm-rpc-client.ts'
+import { getEvmNetworkConfigs } from '../../../../src/config/networks'
+import { createEvmBlockscoutHistoryClient } from '../../../../src/infrastructure/chains/evm/evm-blockscout-history-client'
+import { createConfiguredEvmActivityHistorySource } from '../../../../src/infrastructure/chains/evm/index'
+import { EvmRpcError } from '../../../../src/infrastructure/chains/evm/evm-rpc-client'
 
 const ADDRESS = `0x${'1'.repeat(40)}`
 const OTHER = `0x${'2'.repeat(40)}`
@@ -101,7 +101,7 @@ test.describe('EVM Blockscout history client', () => {
   })
 
   test('keeps arbitrary endpoint construction out of the product adapter surface', async () => {
-    const productAdapter = await import('../../../../src/infrastructure/chains/evm/index.ts')
+    const productAdapter = await import('../../../../src/infrastructure/chains/evm/index')
 
     expect(typeof productAdapter.createConfiguredEvmActivityHistorySource).toBe('function')
     expect(productAdapter).not.toHaveProperty('createEvmBlockscoutHistoryClient')

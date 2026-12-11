@@ -5,8 +5,8 @@ import { TransactionNotice } from '@/popup/components/transaction/TransactionNot
 import { ShieldSwapTokenDialog } from '../components/shield-swap-token-dialog'
 import { Button } from '@/popup/components/ui/button'
 import { classifyError } from '@/lib/errors'
-import { findSavedSwapToken } from '@/services/swap/popup/token-selection'
-import { formatShieldQuoteTime } from '@/services/shield/popup/transfer'
+import { findSavedSwapToken } from '@/popup/pages/swap/model/token-selection'
+import { formatShieldQuoteTime } from '@/popup/pages/shield/model/transfer'
 import { SwapAssetPair } from './swap-asset-pair'
 import type { useShieldSwap } from '../hooks/use-shield-swap'
 

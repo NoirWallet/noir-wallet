@@ -6,12 +6,12 @@ import {
   createAssetRegistry,
   createChainRegistry,
   createFeatureGatedChainRegistry
-} from '../../../src/core/chains/registry/index.ts'
+} from '../../../src/core/chains/registry/index'
 import {
   PORTFOLIO_READ_LIMITS,
   buildPortfolioReadModel,
   parsePortfolioReadModel
-} from '../../../src/core/portfolio/index.ts'
+} from '../../../src/core/portfolio/index'
 
 const availableCapabilities = {
   address: {

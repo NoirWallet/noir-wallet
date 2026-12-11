@@ -2,37 +2,37 @@ import '../services/install-build-defines.ts'
 import { test } from 'node:test'
 import { expect } from '@playwright/test'
 import { decodeFunctionData, erc20Abi } from 'viem'
-import { ONE_CLICK_API_URL } from '../../../src/services/clients/near-intents/constants.ts'
-import { ConfidentialFundingApi } from '../../../src/services/clients/near-intents/private/client.ts'
-import { parseNearDAppTransactionBatch } from '../../../src/core/chains/near/dapp-codecs.ts'
-import { PublicConfidentialTransfer } from '../../../src/services/swap/providers/rhea/background/public-confidential-transfer.ts'
-import { quoteAccountSwap } from '../../../src/background/wallet/swap-quote.ts'
-import { RheaSwapCatalogClient } from '../../../src/services/swap/providers/rhea/background/catalog-client.ts'
+import { ONE_CLICK_API_URL } from '../../../src/services/clients/near-intents/constants'
+import { ConfidentialFundingApi } from '../../../src/services/clients/near-intents/private/client'
+import { parseNearDAppTransactionBatch } from '../../../src/core/chains/near/dapp-codecs'
+import { PublicConfidentialTransfer } from '../../../src/services/swap/providers/rhea/public-confidential-transfer'
+import { quoteAccountSwap } from '../../../src/services/swap/account-quote'
+import { RheaSwapCatalogClient } from '../../../src/services/swap/providers/rhea/catalog-client'
 import {
   createSwapBuildRequest,
   normalizeBuild,
   normalizeQuote,
   serializeQuoteRequest
-} from '../../../src/services/clients/near-intents/private/viewer.ts'
-import { getZcashChainId } from '../../../src/core/chains/registry/index.ts'
-import { parseTrustedExtensionRuntimeMessage } from '../../../src/lib/runtime-message-security.ts'
-import { readRheaDestinationHash } from '../../../src/services/clients/crosschain/order-status.ts'
+} from '../../../src/services/clients/near-intents/private/viewer'
+import { getZcashChainId } from '../../../src/core/chains/registry/index'
+import { parseTrustedExtensionRuntimeMessage } from '../../../src/lib/runtime-message-security'
+import { readRheaDestinationHash } from '../../../src/services/clients/crosschain/order-status'
 import {
   parseRheaSwapCatalogResult,
   parseRheaSwapReviewView
-} from '../../../src/services/swap/providers/rhea/runtime.ts'
-import { withNearNativeCatalogToken } from '../../../src/services/swap/providers/rhea/near-wrap.ts'
+} from '../../../src/services/swap/providers/rhea/runtime'
+import { withNearNativeCatalogToken } from '../../../src/services/swap/providers/rhea/near-wrap'
 import {
   MemoryRheaSwapQuoteSessionStore,
   RheaSwapService
-} from '../../../src/services/swap/providers/rhea/background/service.ts'
+} from '../../../src/services/swap/providers/rhea/service'
 import {
   RHEA_SWAP_CHAIN_CATALOG,
   assertPrivateQuoteRoute,
   parseRheaSwapQuoteRequest,
   toRheaSwapProtocolRequest,
   toRheaSwapToken
-} from '../../../src/services/swap/providers/rhea/index.ts'
+} from '../../../src/services/swap/providers/rhea/index'
 
 const sourceAsset = Object.freeze({
   chain: 'zcash',
@@ -463,7 +463,7 @@ test('trusted quote messages retain the reviewed wallet route purpose', () => {
     'confidential-funding',
     'private-cross-chain-withdraw'
   ]) {
-    const message = { type: 'QUOTE_RHEA_SWAP', request: quoteRequest, purpose }
+    const message = { type: 'swap/quote', action: 'rhea', request: quoteRequest, purpose }
     expect(parseTrustedExtensionRuntimeMessage(message)).toEqual(message)
   }
 })
@@ -481,7 +481,7 @@ test('a late wallet Swap quote stays with its account while the next account get
     else globalThis.location = previousLocation
   })
   const { AccountContextTransitionCoordinator } =
-    await import('../../../src/background/wallet/account-context-transition.ts')
+    await import('../../../src/background/account/account-context-transition')
   const makeAccount = (accountId, sender, recipient) => ({
     walletId: 'wallet',
     accountId,
@@ -518,7 +518,7 @@ test('a late wallet Swap quote stays with its account while the next account get
   const quote = request =>
     quoteAccountSwap({
       service,
-      transition,
+      runActiveOperation: operation => transition.runActiveOperation(operation),
       request,
       purpose: 'wallet-swap',
       readCatalog: async () => ({ accounts: [current] })
@@ -665,14 +665,14 @@ test('alternative routes bind a fresh quote to the same account and selected bui
   expect(best.alternatives).toMatchObject([{ index: 1, router: 'alternate' }])
   expect(() =>
     parseTrustedExtensionRuntimeMessage({
-      type: 'SELECT_RHEA_SWAP_ROUTE',
+      type: 'swap/quote', action: 'select',
       quoteHandle: best.quoteHandle,
       routeIndex: 0
     })
   ).toThrow()
   expect(
     parseTrustedExtensionRuntimeMessage({
-      type: 'SELECT_RHEA_SWAP_ROUTE',
+      type: 'swap/quote', action: 'select',
       quoteHandle: best.quoteHandle,
       routeIndex: 1
     })

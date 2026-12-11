@@ -3,9 +3,9 @@ import {
   PAGE_IDS,
   resolveAnalyticsChain,
   type AnalyticsEventName
-} from './constants.ts'
-import type { TrackOptions } from './types.ts'
-import { sanitizeCollectorMetrics } from './collector-metrics.ts'
+} from './constants'
+import type { TrackOptions } from './types'
+import { sanitizeCollectorMetrics } from './collector-metrics'
 
 type SafeAnalyticsValue = string | number | boolean
 

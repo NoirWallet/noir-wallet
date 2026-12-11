@@ -1,10 +1,10 @@
 import { test } from 'node:test'
 import { expect } from '@playwright/test'
 
-import { createMultiAccountsHardwareCredential } from '../../../../src/core/wallet/hardware-wallet-data.ts'
-import { BitcoinAddressDerivationRouter } from '../../../../src/infrastructure/keyring/bitcoin-address-derivation-router.ts'
-import { KeystoneHardwareProvisioningCoordinator } from '../../../../src/infrastructure/keyring/keystone-hardware-provisioning-coordinator.ts'
-import { InMemoryCredentialRepository } from '../../../../src/infrastructure/persistence/repositories/in-memory-credential-repository.ts'
+import { createMultiAccountsHardwareCredential } from '../../../../src/core/wallet/hardware-wallet-data'
+import { BitcoinAddressDerivationRouter } from '../../../../src/infrastructure/keyring/bitcoin-address-derivation-router'
+import { KeystoneHardwareProvisioningCoordinator } from '../../../../src/infrastructure/keyring/keystone-hardware-provisioning-coordinator'
+import { InMemoryCredentialRepository } from '../../../../src/infrastructure/persistence/repositories/in-memory-credential-repository'
 
 const PASSWORD = 'keystone-derivation-password'
 const CHAIN_ID = 'bip122:000000000019d6689c085ae165831e93'

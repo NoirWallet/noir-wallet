@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import { expect } from '@playwright/test'
-import { parseAccountPortfolioValueSnapshot } from '../../../src/core/wallet/account-portfolio-value.ts'
+import { parseAccountPortfolioValueSnapshot } from '../../../src/core/wallet/account-portfolio-value'
 
 test('validates persisted Account Portfolio values at the storage boundary', () => {
   expect(

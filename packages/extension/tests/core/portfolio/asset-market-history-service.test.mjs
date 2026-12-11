@@ -1,21 +1,21 @@
 import { test } from 'node:test'
 import { expect } from '@playwright/test'
-import { getAssetMarketMappings } from '../../../src/core/prices/asset-market-identity.ts'
-import { getAssetMarketHistorySourceMappings } from '../../../src/services/market/asset-market-source-mappings.ts'
+import { getAssetMarketMappings } from '../../../src/core/prices/asset-market-identity'
+import { getAssetMarketHistorySourceMappings } from '../../../src/services/market/asset-market-source-mappings'
 import {
   createAssetRegistry,
   createInitialProductChainRegistry,
   getBundledInitialProductAssetDefinitions
-} from '../../../src/core/chains/registry/index.ts'
-import { parseAssetMarketHistoryReadModel } from '../../../src/core/prices/index.ts'
+} from '../../../src/core/chains/registry/index'
+import { parseAssetMarketHistoryReadModel } from '../../../src/core/prices/index'
 import {
   COIN_GECKO_MARKET_CHART_URL,
   COINMARKETCAP_KEYLESS_KLINE_URL,
   GECKO_TERMINAL_POOL_OHLCV_URL,
   UnsupportedAssetMarketHistoryError
-} from '../../../src/services/market/history.ts'
-import { COIN_GECKO_ASSET_PLATFORMS_URL } from '../../../src/services/clients/coingecko/platform-catalog.ts'
-import { AssetMarketHistoryService } from '../../../src/services/market/asset-market-history-service.ts'
+} from '../../../src/services/market/history'
+import { COIN_GECKO_ASSET_PLATFORMS_URL } from '../../../src/services/clients/coingecko/platform-catalog'
+import { AssetMarketHistoryService } from '../../../src/services/market/asset-market-history-service'
 
 function createMappings(network = 'mainnet') {
   const chains = createInitialProductChainRegistry(network)

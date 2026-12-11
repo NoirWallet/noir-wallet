@@ -5,8 +5,8 @@ import {
   parseZcashRecipient,
   resolveZcashTransferFundingSource,
   zcashTransferOutputAddress
-} from '../../../src/core/zcash/address.ts'
-import { resolveZcashSendRecipientInput } from '../../../src/popup/services/zcash-send-validation.ts'
+} from '../../../src/core/zcash/address'
+import { resolveZcashSendRecipientInput } from '../../../src/popup/services/zcash-send-validation'
 
 const mainnet = 'tex1qypqxpq9qcrsszg2pvxq6rs0zqg3yyc5a8q78l'
 const testnet = 'textest1qypqxpq9qcrsszg2pvxq6rs0zqg3yyc5yflgzy'

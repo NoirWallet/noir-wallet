@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import { expect } from '@playwright/test'
-import { AutomaticRefreshSession } from '../../../src/popup/services/automatic-refresh-session.ts'
+import { AutomaticRefreshSession } from '../../../src/popup/services/automatic-refresh-session'
 
 function createStorage(initial = {}) {
   const values = { ...initial }

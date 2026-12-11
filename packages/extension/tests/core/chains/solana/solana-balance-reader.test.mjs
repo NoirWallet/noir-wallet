@@ -1,8 +1,8 @@
 import { test } from 'node:test'
 import { expect } from '@playwright/test'
 
-import { SOLANA_NETWORKS } from '../../../../src/config/networks.ts'
-import { readSolanaBalances } from '../../../../src/infrastructure/chains/solana/solana-balance-reader.ts'
+import { SOLANA_NETWORKS } from '../../../../src/config/networks'
+import { readSolanaBalances } from '../../../../src/infrastructure/chains/solana/solana-balance-reader'
 
 const address = '11111111111111111111111111111111'
 const secondAddress = '11111111111111111111111111111112'

@@ -7,7 +7,7 @@ import {
   NYM_FAILURE_NOTICE_MS,
   nymTunnelNotice,
   parseNymTunnelStatus
-} from '../../../../src/core/nym/tunnel-status.ts'
+} from '../../../../src/core/nym/tunnel-status'
 
 function createReporter() {
   const reports = []

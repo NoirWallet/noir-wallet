@@ -4,8 +4,8 @@ import { test } from 'node:test'
 import { expect } from '@playwright/test'
 import { initEccLib, networks, payments } from 'bitcoinjs-lib'
 
-import { BackgroundBitcoinTransferController } from '../../../../src/background/transactions/transfer/bitcoin-transfer-controller.ts'
-import { BitcoinTransactionBuildError } from '../../../../src/infrastructure/chains/bitcoin/index.ts'
+import { BackgroundBitcoinTransferController } from '../../../../src/background/network/bitcoin/bitcoin-transfer-controller'
+import { BitcoinTransactionBuildError } from '../../../../src/infrastructure/chains/bitcoin/index'
 
 initEccLib(secp256k1)
 

@@ -1,3 +1,4 @@
+import { request } from '@/lib/runtime-request'
 import { getBitcoinNetworkConfig } from '@/config/networks'
 import { DEFAULT_NETWORK } from '@/lib/runtime-network'
 import { parseAccountId, type AccountId } from '@/core/accounts/domain'
@@ -333,7 +334,7 @@ export function createBitcoinAddressBalancesClient(
 ) {
   return Object.freeze({
     getActiveCatalog: async (): Promise<BitcoinAddressBalanceCatalogView | null> =>
-      parseResponse(await sendMessage({ type: 'GET_BITCOIN_ADDRESS_BALANCES' })),
+      parseResponse(await sendMessage({ type: 'account/bitcoin-balances' })),
     setActiveAddressType: async (input: {
       readonly walletId: string
       readonly accountId: string
@@ -342,7 +343,7 @@ export function createBitcoinAddressBalancesClient(
       const addressType = parseBitcoinAddressType(input.addressType)
       const result = parseResponse(
         await sendMessage({
-          type: 'SET_ACTIVE_BITCOIN_ADDRESS_TYPE',
+          type: 'bitcoin/address-type',
           walletId: parseKeyDomainId(input.walletId),
           accountId: parseAccountId(input.accountId),
           addressType
@@ -360,5 +361,5 @@ export function createBitcoinAddressBalancesClient(
 }
 
 export const bitcoinAddressBalancesClient = createBitcoinAddressBalancesClient(message =>
-  chrome.runtime.sendMessage(message)
+  request(message)
 )

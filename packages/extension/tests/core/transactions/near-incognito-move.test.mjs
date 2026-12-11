@@ -1,14 +1,14 @@
 import { test } from 'node:test'
 import { expect } from '@playwright/test'
 
-import { nearPeaRequestJson } from '../../../src/infrastructure/keyring/multichain/raw-wallet-engine.ts'
-import { assertNearPrivateQuoteRoute } from '../../../src/services/swap/providers/rhea/near-private-route.ts'
+import { nearPeaRequestJson } from '../../../src/infrastructure/keyring/multichain/raw-wallet-engine'
+import { assertNearPrivateQuoteRoute } from '../../../src/services/swap/providers/rhea/near-private-route'
 import {
   isNearWrappedProtocolAsset,
   NEAR_MAINNET_NATIVE_ASSET_ID,
   NEAR_MAINNET_WRAPPED_ASSET_ID,
   NEAR_WRAPPED_PROTOCOL_ASSET_ID
-} from '../../../src/core/chains/near/near-portfolio-assets.ts'
+} from '../../../src/core/chains/near/near-portfolio-assets'
 import {
   acceptNearDirectDeposit,
   getNearMoveChainIds,
@@ -23,7 +23,7 @@ import {
   NEAR_MOVE_DEPOSIT_ADDRESS,
   NEAR_MOVE_MEMO,
   NEAR_MOVE_NO_PEA
-} from '../../../src/core/chains/near/near-incognito-move.ts'
+} from '../../../src/core/chains/near/near-incognito-move'
 
 const MAIN = 'alice.near'
 const PEA = 'ab'.repeat(32)

@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import { expect } from '@playwright/test'
 
-import { WalletMetadataCoordinator } from '../../../src/infrastructure/keyring/wallet-metadata-coordinator.ts'
+import { WalletMetadataCoordinator } from '../../../src/infrastructure/keyring/wallet-metadata-coordinator'
 
 const CREATED_AT = 1_700_000_000_000
 const SOURCE_GENERATION_ID = 'storage-v2:generation:source'

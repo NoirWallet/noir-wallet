@@ -16,8 +16,11 @@ import {
   isCrossChainSendDestination,
   type CrossChainSendCapabilities
 } from '@/popup/services/cross-chain-send-assets'
-import type { QuoteDepositExecutionMode } from '@/services/swap/popup/quote-deposit-transfer-client'
-import { findSwapTokenInCatalog, getEnabledSwapChains } from '@/services/swap/popup/catalog-loading'
+import type { QuoteDepositExecutionMode } from '@/popup/pages/swap/model/quote-deposit-transfer-client'
+import {
+  findSwapTokenInCatalog,
+  getEnabledSwapChains
+} from '@/popup/pages/swap/model/catalog-loading'
 import {
   filterSelectableSwapDestinationTokens,
   isConfidentialSwapDestinationSupported,
@@ -26,8 +29,8 @@ import {
   resolveNativeZecNearIntentsDestination,
   resolveSwapRecipientChainId,
   resolveSwapSelectorBalanceMode
-} from '@/services/swap/popup/page-model'
-import type { ShieldFundingAsset } from '@/services/shield/popup/transfer'
+} from '@/popup/pages/swap/model/page-model'
+import type { ShieldFundingAsset } from '@/popup/pages/shield/model/transfer'
 import type { IntentsManagedAsset, NearIntentsToken } from '@/services/clients/near-intents/types'
 import type { FundingSource, Network } from '@/types'
 

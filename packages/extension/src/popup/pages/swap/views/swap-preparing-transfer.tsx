@@ -4,7 +4,7 @@ import { TransactionNotice } from '../../../components/transaction/TransactionNo
 import { Skeleton } from '../../../components/ui/skeleton'
 import { TransactionReviewView } from '@/popup/components/transaction/TransactionReviewView'
 import { TransactionReviewParty } from '@/popup/components/transaction/TransactionReviewParty'
-import { isRheaSwapQuoteFresh } from '@/services/swap/popup/page-model'
+import { isRheaSwapQuoteFresh } from '@/popup/pages/swap/model/page-model'
 import { readSwapPageRefs, readSwapPageView, setSwapPageState } from '../swap-page-store'
 import type { SwapPageSources } from '../types'
 

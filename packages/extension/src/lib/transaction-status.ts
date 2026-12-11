@@ -1,6 +1,6 @@
-import { WALLET_CONFIG } from '../config/wallet.ts'
-import type { Transaction, TransactionStatus, TransactionType } from '../types/wallet.ts'
-import { isTransparentReceive, normalizeTxHash } from './tx-history-dedup.ts'
+import { WALLET_CONFIG } from '../config/wallet'
+import type { Transaction, TransactionStatus, TransactionType } from '../types/wallet'
+import { isTransparentReceive, normalizeTxHash } from './tx-history-dedup'
 
 export interface ConfirmationState {
   status: TransactionStatus

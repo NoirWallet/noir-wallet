@@ -6,10 +6,10 @@ import {
   resolveTransferMaximum,
   resolveTransferSpendableRaw,
   isTransferAmountSpendable
-} from '../../../src/popup/services/transfer-maximum.ts'
-import { EvmWalletClientError } from '../../../src/popup/services/evm-wallet-client.ts'
-import { TransferMaximumEstimateCache } from '../../../src/popup/services/transfer-maximum-cache.ts'
-import { quickShieldSpendableRaw } from '../../../src/services/shield/popup/quick-shield.ts'
+} from '../../../src/popup/services/transfer-maximum'
+import { EvmWalletClientError } from '../../../src/popup/services/evm-wallet-client'
+import { TransferMaximumEstimateCache } from '../../../src/popup/services/transfer-maximum-cache'
+import { quickShieldSpendableRaw } from '../../../src/popup/pages/shield/model/quick-shield'
 test('quick Shield uses spendable public funds and rejects incomplete domain balances', () => {
   const asset = {
     asset: { chainId: 'eip155:1' },

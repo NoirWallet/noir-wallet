@@ -1,16 +1,16 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 
-import { handleEvmDAppNetworkSwitch } from '../../../src/background/dapp/evm-dapp-network-switch.ts'
-import { parseEip1193ChainRequest } from '../../../src/core/dapp/eip1193.ts'
+import { handleEvmDAppNetworkSwitch } from '../../../src/background/dapp/evm/evm-dapp-network-switch'
+import { parseEip1193ChainRequest } from '../../../src/core/dapp/eip1193'
 import {
   DEFAULT_CHAIN_ENDPOINT_SETTINGS,
   withCustomEvmNetwork
-} from '../../../src/core/chains/chain-endpoint-settings.ts'
-import { parseEvmAddNetworkApproval } from '../../../src/popup/services/dapp-approval-summary.ts'
-import { resolveEvmNetworkCatalog } from '../../../src/core/chains/evm-runtime-config.ts'
-import { formatConfiguredChainIconUrl } from '../../../src/config/icons.ts'
-import { getEvmAssetDefinitions } from '../../../src/core/chains/registry/product-chain-definitions.ts'
+} from '../../../src/core/chains/chain-endpoint-settings'
+import { parseEvmAddNetworkApproval } from '../../../src/popup/services/dapp-approval-summary'
+import { resolveEvmNetworkCatalog } from '../../../src/core/chains/evm-runtime-config'
+import { formatConfiguredChainIconUrl } from '../../../src/config/icons'
+import { getEvmAssetDefinitions } from '../../../src/core/chains/registry/product-chain-definitions'
 
 const origin = 'https://dapp.example'
 const request = (chainId = '0x7a69') =>

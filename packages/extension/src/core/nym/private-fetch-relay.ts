@@ -4,6 +4,7 @@
  * caller; nothing falls back to a direct request.
  */
 
+import { request as sendRuntimeRequest } from '@/lib/runtime-request'
 import { base64ToBytes, bytesToBase64 } from '@/lib/bytes'
 import type { NymRequestLabel } from './fetch-router'
 import { NYM_UNAVAILABLE_ERROR } from './private-broadcast-protocol'
@@ -160,7 +161,7 @@ export function parseNymRelayReply(value: unknown): NymRelayResponse {
 type Relay = (request: NymRelayRequest) => Promise<NymRelayResponse>
 
 let relay: Relay = async request =>
-  parseNymRelayReply(await chrome.runtime.sendMessage({ type: NYM_PRIVATE_FETCH_MESSAGE, request }))
+  parseNymRelayReply(await sendRuntimeRequest({ type: NYM_PRIVATE_FETCH_MESSAGE, request }))
 
 /** The background replaces the page relay with a direct hand-off to the offscreen document. */
 export function setNymPrivateFetchRelay(next: Relay): void {

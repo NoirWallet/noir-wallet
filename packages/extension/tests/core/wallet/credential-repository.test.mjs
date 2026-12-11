@@ -7,15 +7,15 @@ import {
   commitCredentialBoundStorageV2Pointer,
   parseChainAccountVerificationAnchorRef,
   validateCredentialBindings
-} from '../../../src/core/keyring/application/index.ts'
-import { CREDENTIAL_SET_SCHEMA_VERSION } from '../../../src/core/keyring/domain/index.ts'
-import { InMemoryCredentialRepository } from '../../../src/infrastructure/persistence/repositories/index.ts'
-import { CredentialRepositoryState } from '../../../src/infrastructure/persistence/repositories/credential-repository-state.ts'
+} from '../../../src/core/keyring/application/index'
+import { CREDENTIAL_SET_SCHEMA_VERSION } from '../../../src/core/keyring/domain/index'
+import { InMemoryCredentialRepository } from '../../../src/infrastructure/persistence/repositories/index'
+import { CredentialRepositoryState } from '../../../src/infrastructure/persistence/repositories/credential-repository-state'
 import {
   parseCredentialTransactionJournal,
   parseEncryptedCredentialEnvelopeRecord,
   parseStorageV2Snapshot
-} from '../../../src/infrastructure/persistence/schema/index.ts'
+} from '../../../src/infrastructure/persistence/schema/index'
 
 const fingerprint = 'a'.repeat(64)
 

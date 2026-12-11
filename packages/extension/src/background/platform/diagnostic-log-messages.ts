@@ -10,8 +10,8 @@ const handleLog: MessageHandler = (message, sender, sendResponse) =>
   )
 
 export const diagnosticLogHandlers = {
-  WORKER_LOG: handleLog,
-  FORWARD_WALLET_LOG: handleLog,
-  APPEND_DIAGNOSTIC_LOG: handleLog,
-  EXPORT_DIAGNOSTIC_LOGS: handleLog
+  'platform/log|worker|': handleLog,
+  'platform/log|forward|': handleLog,
+  'platform/diagnostic-log|append|': handleLog,
+  'platform/diagnostic-log|export|': handleLog
 } satisfies MessageHandlers

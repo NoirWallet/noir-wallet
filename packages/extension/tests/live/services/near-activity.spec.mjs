@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test'
-import { NEAR_NETWORKS } from '../../../src/config/networks.ts'
-import { createNearActivityHistorySource } from '../../../src/infrastructure/chains/near/near-activity-history-source.ts'
+import { NEAR_NETWORKS } from '../../../src/config/networks'
+import { createNearActivityHistorySource } from '../../../src/infrastructure/chains/near/near-activity-history-source'
 const scope = { keyDomainId: 'wallet-domain', accountId: 'account-1' }
 
 test('reads live indexed Mainnet history when explicitly enabled', async () => {

@@ -3,11 +3,11 @@ import { test } from 'node:test'
 import {
   decideAnalyticsSession,
   ANALYTICS_SESSION_TIMEOUT_MS
-} from '../../../src/lib/analytics/session.ts'
-import { ForegroundEngagementTracker } from '../../../src/lib/analytics/engagement.ts'
-import { getAnalyticsDeviceMetadata } from '../../../src/lib/analytics/device.ts'
-import { sanitizeAnalyticsEvent } from '../../../src/lib/analytics/policy.ts'
-import { ANALYTICS_EVENTS } from '../../../src/lib/analytics/constants.ts'
+} from '../../../src/lib/analytics/session'
+import { ForegroundEngagementTracker } from '../../../src/lib/analytics/engagement'
+import { getAnalyticsDeviceMetadata } from '../../../src/lib/analytics/device'
+import { sanitizeAnalyticsEvent } from '../../../src/lib/analytics/policy'
+import { ANALYTICS_EVENTS } from '../../../src/lib/analytics/constants'
 
 test('background work cannot create or keep an analytics session alive', () => {
   const now = 1_000_000

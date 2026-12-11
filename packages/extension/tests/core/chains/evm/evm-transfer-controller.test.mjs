@@ -2,7 +2,7 @@ import '../../services/install-extension-test-globals.mjs'
 import { test } from 'node:test'
 import { expect } from '@playwright/test'
 
-import { BackgroundEvmTransferController } from '../../../../src/background/transactions/transfer/evm-transfer-controller.ts'
+import { BackgroundEvmTransferController } from '../../../../src/background/network/evm/evm-transfer-controller'
 
 const chainAccount = Object.freeze({
   id: 'chain-account:evm:active',

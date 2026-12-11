@@ -1,3 +1,5 @@
+import { request } from '@/lib/runtime-request'
+import { isRuntimeReply } from '@/background/runtime/response'
 import { parseAccountId } from '@/core/accounts/domain'
 import { parseSupportedBitcoinAddress } from '@/core/chains/bitcoin'
 import { parseNearAccountId } from '@/core/chains/near'
@@ -220,14 +222,15 @@ function parseCatalog(
 ): AccountNetworksCatalogView | null {
   try {
     const response = readRecord(value, 'Account networks response')
-    if (Object.prototype.hasOwnProperty.call(response, 'error')) {
-      assertExactKeys(response, ['error'], 'Account networks error response')
+    if (response.ok === false) {
+      assertExactKeys(response, ['ok', 'error'], 'Account networks error response')
       if (response.error !== 'Account networks unavailable') {
         throw new Error('Invalid Account networks error')
       }
       throw new AccountNetworksClientError('unavailable', 'Account networks are unavailable')
     }
-    assertExactKeys(response, ['result'], 'Account networks result response')
+    if (response.ok !== true) throw new Error('Invalid Account networks response')
+    assertExactKeys(response, ['ok', 'result'], 'Account networks result response')
     if (response.result === null) return null
 
     const catalog = readRecord(response.result, 'Account networks catalog')
@@ -367,7 +370,7 @@ export function createAccountNetworksClient(
       deriveMissingAddresses
     }: AccountNetworksCatalogOptions = {}): Promise<AccountNetworksCatalogView | null> => {
       const response = await sendMessage({
-        type: 'GET_ACCOUNT_NETWORKS',
+        type: 'network/list',
         ...(deriveMissingAddresses === undefined ? {} : { deriveMissingAddresses })
       })
       return parseCatalog(response, chains)
@@ -396,7 +399,7 @@ function observeCatalogInvalidation() {
     if (
       typeof message !== 'object' ||
       message === null ||
-      (message as { type?: unknown }).type !== 'ACCOUNT_CONTEXT_CHANGED'
+      (message as { type?: unknown }).type !== 'account/context-changed'
     )
       return
     cachedCatalog = null
@@ -416,18 +419,20 @@ function resolveProductionChains(): AddressGatedChainRegistry {
 
 export const accountNetworksClient = Object.freeze({
   hasWallet: async (): Promise<boolean> => {
-    const response: unknown = await chrome.runtime.sendMessage({
-      type: 'GET_ACTIVE_WALLET_PRESENCE'
+    const response: unknown = await request({
+      type: 'wallet/presence'
     })
     if (
-      typeof response !== 'object' ||
-      response === null ||
-      Array.isArray(response) ||
-      typeof (response as { hasWallet?: unknown }).hasWallet !== 'boolean'
+      !isRuntimeReply(response) ||
+      !response.ok ||
+      typeof response.result !== 'object' ||
+      response.result === null ||
+      Array.isArray(response.result) ||
+      typeof (response.result as { hasWallet?: unknown }).hasWallet !== 'boolean'
     ) {
       throw new AccountNetworksClientError('unavailable', 'Wallet status unavailable')
     }
-    return (response as { hasWallet: boolean }).hasWallet
+    return (response.result as { hasWallet: boolean }).hasWallet
   },
   readCachedCatalog: (scope: string): AccountNetworksCatalogView | null => {
     observeCatalogInvalidation()
@@ -448,10 +453,7 @@ export const accountNetworksClient = Object.freeze({
     const revision = catalogRevision
     const registryKey = JSON.stringify(getActiveChainEndpointSettings())
     if (!productionClient || productionRegistryKey !== registryKey) {
-      productionClient = createAccountNetworksClient(
-        message => chrome.runtime.sendMessage(message),
-        resolveProductionChains()
-      )
+      productionClient = createAccountNetworksClient(request, resolveProductionChains())
       productionRegistryKey = registryKey
     }
     const result = await productionClient.getCatalog(options)

@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import { expect } from '@playwright/test'
-import { createMultiAccountsHardwareCredential } from '../../../src/core/wallet/hardware-wallet-data.ts'
-import { createKeystoneHardwareProvisioningClient } from '../../../src/popup/services/hardware-provisioning-client.ts'
+import { createMultiAccountsHardwareCredential } from '../../../src/core/wallet/hardware-wallet-data'
+import { createKeystoneHardwareProvisioningClient } from '../../../src/popup/services/hardware-provisioning-client'
 
 const credential = createMultiAccountsHardwareCredential({
   type: 'multi-accounts',
@@ -44,7 +44,7 @@ test.describe('Keystone hardware provisioning client', () => {
     ).resolves.toMatchObject({ status: 'committed', keyDomainId: 'wallet-1' })
     expect(messages).toEqual([
       {
-        type: 'PROVISION_KEYSTONE_HARDWARE',
+        type: 'hardware/provisioning', action: 'keystone',
         credential,
         displayName: 'Keystone',
         password: 'password',

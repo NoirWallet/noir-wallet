@@ -314,18 +314,21 @@ test('upgrades the frozen v1.0.30 Golden Profile and remains idempotent after re
       const v1Popup = await openExtensionPage(context, v1ExtensionId, '?v1-live-sync=1')
 
       const unlockV1 = await v1Popup.evaluate(
-        password => chrome.runtime.sendMessage({ type: 'WALLET_UNLOCK', password }),
+        password => chrome.runtime.sendMessage({ type: 'wallet/unlock', password }),
         golden.password
       )
       expect(unlockV1).toMatchObject({ success: true })
-      await v1Popup.evaluate(() => chrome.runtime.sendMessage({ type: 'BACKGROUND_SYNC' }))
+      await v1Popup.evaluate(() =>
+        chrome.runtime.sendMessage({ type: 'network/sync', action: 'start' })
+      )
 
       await expect
         .poll(
           () =>
             v1Popup.evaluate(async expected => {
               const state = await chrome.runtime.sendMessage({
-                type: 'GET_SYNC_STATE',
+                type: 'network/sync',
+                action: 'state',
                 walletId: expected.walletId,
                 accountId: expected.accountId
               })
@@ -343,7 +346,8 @@ test('upgrades the frozen v1.0.30 Golden Profile and remains idempotent after re
 
       const completedSync = await v1Popup.evaluate(async expected => {
         const state = await chrome.runtime.sendMessage({
-          type: 'GET_SYNC_STATE',
+          type: 'network/sync',
+          action: 'state',
           walletId: expected.walletId,
           accountId: expected.accountId
         })
@@ -411,13 +415,13 @@ test('upgrades the frozen v1.0.30 Golden Profile and remains idempotent after re
     expect(retainedBeforeUnlock.quarantine).toBeUndefined()
 
     const wrongPassword = await popup.evaluate(() =>
-      chrome.runtime.sendMessage({ type: 'WALLET_UNLOCK', password: 'wrong-golden-password' })
+      chrome.runtime.sendMessage({ type: 'wallet/unlock', password: 'wrong-golden-password' })
     )
     expect(wrongPassword?.success).not.toBe(true)
     expect((await inspectRetainedV1Data(popup)).envelope).toEqual(retainedBeforeUnlock.envelope)
 
     const unlock = await popup.evaluate(
-      password => chrome.runtime.sendMessage({ type: 'WALLET_UNLOCK', password }),
+      password => chrome.runtime.sendMessage({ type: 'wallet/unlock', password }),
       golden.password
     )
     expect(unlock).toMatchObject({ success: true, credentialStatus: 'migrated' })
@@ -480,13 +484,11 @@ test('upgrades the frozen v1.0.30 Golden Profile and remains idempotent after re
     )
     await waitForBackgroundWalletInitialization(restartedPopup)
     await expect(
-      restartedPopup.evaluate(() =>
-        chrome.runtime.sendMessage({ type: 'GET_WALLET_SESSION_STATE' })
-      )
+      restartedPopup.evaluate(() => chrome.runtime.sendMessage({ type: 'wallet/state' }))
     ).resolves.toEqual({ active: false })
 
     const secondUnlock = await restartedPopup.evaluate(
-      password => chrome.runtime.sendMessage({ type: 'WALLET_UNLOCK', password }),
+      password => chrome.runtime.sendMessage({ type: 'wallet/unlock', password }),
       golden.password
     )
     expect(secondUnlock).toMatchObject({ success: true })

@@ -4,21 +4,21 @@ import { expect } from '@playwright/test'
 import {
   ConfidentialFundingApi,
   ConfidentialFundingApiError
-} from '../../../src/services/clients/near-intents/private/client.ts'
-import { ConfidentialFundingCoordinator } from '../../../src/services/shield/providers/near-confidential/background/coordinator.ts'
+} from '../../../src/services/clients/near-intents/private/client'
+import { ConfidentialFundingCoordinator } from '../../../src/services/shield/providers/near-confidential/coordinator'
 import {
   createNearShieldDeposit,
   createNearShieldDepositSigning
-} from '../../../src/services/shield/providers/near-confidential/background/factory.ts'
-import { NearConfidentialDepositAdapter } from '../../../src/services/shield/providers/near-confidential/background/adapters.ts'
+} from '../../../src/services/shield/providers/near-confidential/factory'
+import { NearConfidentialDepositAdapter } from '../../../src/services/shield/providers/near-confidential/adapters'
 import {
   createAssetRegistry,
   createInitialProductChainRegistry,
   getBundledInitialProductAssetDefinitions
-} from '../../../src/core/chains/registry/index.ts'
-import { getEvmNetworkConfig, getEvmNetworkConfigs } from '../../../src/config/networks.ts'
-import { confidentialPrivateTokenId } from '../../../src/services/clients/near-intents/confidential/token-id.ts'
-import { InMemoryTransactionRepository } from '../../../src/infrastructure/persistence/repositories/in-memory-transaction-repository.ts'
+} from '../../../src/core/chains/registry/index'
+import { getEvmNetworkConfig, getEvmNetworkConfigs } from '../../../src/config/networks'
+import { confidentialPrivateTokenId } from '../../../src/services/clients/near-intents/confidential/token-id'
+import { InMemoryTransactionRepository } from '../../../src/infrastructure/persistence/repositories/in-memory-transaction-repository'
 
 const checksummedRecipient = '0x52908400098527886E0F7030069857D2E4169EE7'
 const lowercaseRecipient = checksummedRecipient.toLowerCase()
@@ -1470,7 +1470,7 @@ test('Ledger NEAR deposits use the public account and reject private execution',
   }
   try {
     const { loadActiveNearTransferContext } =
-      await import('../../../src/background/transactions/transfer/near-transfer.ts')
+      await import('../../../src/background/network/near/near-transfer')
     const ledgerSource = {
       kind: 'hardware',
       vendor: 'ledger',

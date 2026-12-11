@@ -9,7 +9,7 @@ import {
   parseBitcoinPsbtRequest,
   parseBitcoinPushTransactionRequest,
   parseBitcoinSendRequest
-} from '../../../../src/core/dapp/bitcoin-provider.ts'
+} from '../../../../src/core/dapp/bitcoin-provider'
 
 test.describe('Bitcoin dApp provider policy', () => {
   test('accepts exact integer-satoshi sends and bounded fee rates', () => {

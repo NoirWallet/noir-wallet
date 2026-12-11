@@ -3,7 +3,7 @@ import { expect } from '@playwright/test'
 import {
   publishHardwareSignResult,
   waitForHardwareSignResult
-} from '../../../src/lib/hardware-sign-result.ts'
+} from '../../../src/lib/hardware-sign-result'
 
 function createChromeMock() {
   const values = new Map()

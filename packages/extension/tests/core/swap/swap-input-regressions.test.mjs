@@ -1,26 +1,26 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import Big from '../../../src/lib/big.ts'
-import { formatTokenQuantity, formatBaseUnitDecimalAmount } from '../../../src/lib/number-format.ts'
+import Big from '../../../src/lib/big'
+import { formatTokenQuantity, formatBaseUnitDecimalAmount } from '../../../src/lib/number-format'
 
-import { formatDisplayTokenAmount } from '../../../src/popup/services/portfolio-format.ts'
+import { formatDisplayTokenAmount } from '../../../src/popup/services/portfolio-format'
 import {
   calculateSwapPriceImpact,
   getSwapAmountValues
-} from '../../../src/services/swap/popup/estimate.ts'
-import { resolveSelectedSwapMaximum } from '../../../src/services/swap/popup/maximum.ts'
+} from '../../../src/popup/pages/swap/model/estimate'
+import { resolveSelectedSwapMaximum } from '../../../src/popup/pages/swap/model/maximum'
 import {
   resolveSwapSelectorBalanceMode,
   resolveWalletSwapSourceAvailableRaw,
   resolveManagedSwapRecipient,
   resolveSwapRecipientChainId
-} from '../../../src/services/swap/popup/page-model.ts'
+} from '../../../src/popup/pages/swap/model/page-model'
 import {
   canReverseSwapPair,
   isSwapAssetOnEnabledChain,
   isSameSwapTokenRouteIdentity,
   loadReversedSwapPair
-} from '../../../src/services/swap/popup/catalog-loading.ts'
+} from '../../../src/popup/pages/swap/model/catalog-loading'
 
 const zec = {
   assetId: 'nep141:zec.omft.near',

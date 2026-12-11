@@ -50,11 +50,11 @@ import {
   getPrivateTransferChainIds,
   type BalanceTransferIntent
 } from '@/popup/services/private-balance-transfer'
-import { getShieldTransferChainIds } from '@/services/shield/popup/transfer'
+import { getShieldTransferChainIds } from '@/popup/pages/shield/model/transfer'
 import {
   canAuthorizeNearConfidentialShield,
   nearShieldKeyUnsupported
-} from '@/services/shield/popup/login'
+} from '@/popup/pages/shield/model/login'
 import {
   resolveNearConfidentialZecDetail,
   resolveNearConfidentialZecHolding
@@ -99,9 +99,9 @@ import {
   canSignChainAction,
   selectNativeZcashActions,
   SHIELD_ACTIONS
-} from '@/services/shield/popup/action-selection'
-import { shieldFundsPath, type ShieldFundsDirection } from '@/services/shield/popup/funds-route'
-import { canSwapNativeShieldZec } from '@/services/shield/popup/swap-zec-sources'
+} from '@/popup/pages/shield/model/action-selection'
+import { shieldFundsPath, type ShieldFundsDirection } from '@/popup/pages/shield/model/funds-route'
+import { canSwapNativeShieldZec } from '@/popup/pages/shield/model/swap-zec-sources'
 import type { KeySource } from '@/types/wallet'
 import type { AssetDomain, ShieldProvider } from '@/popup/services/asset-domains'
 import { isPortfolioModelForScope } from '@/core/portfolio/recovery'

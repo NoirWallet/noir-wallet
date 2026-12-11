@@ -3,14 +3,14 @@ import assert from 'node:assert/strict'
 import {
   isNearIntentsZecSwapSupported,
   isRheaZecSwapSupported
-} from '../../../src/services/swap/providers/near-intents/config.ts'
+} from '../../../src/services/swap/providers/near-intents/config'
 
 Object.defineProperty(globalThis, '__CONFIDENTIAL_ONE_CLICK_API_URL__', {
   value: '',
   configurable: true
 })
 const { compareSwapQuotes, quoteBestSwap, resolveSwapQuoteProviders, SwapQuoteUnsupportedError } =
-  await import('../../../src/services/swap/quote/index.ts')
+  await import('../../../src/services/swap/quote/index')
 
 const ZEC = { chain: 'zcash', assetId: 'zec', decimals: 8 }
 const USDC = { chain: 'near', assetId: 'usdc', decimals: 6 }

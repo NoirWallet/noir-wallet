@@ -6,9 +6,9 @@ import {
   KeyringError,
   createKeyringCommandFailure,
   createKeyringCommandSuccess
-} from '../../../src/core/keyring/ports/index.ts'
-import { MultichainCommandClient } from '../../../src/infrastructure/keyring/multichain/command-client.ts'
-import { MockKeyringTransport } from '../../helpers/mock-keyring-transport.ts'
+} from '../../../src/core/keyring/ports/index'
+import { MultichainCommandClient } from '../../../src/infrastructure/keyring/multichain/command-client'
+import { MockKeyringTransport } from '../../helpers/mock-keyring-transport'
 
 const UNBOUND_BINDING = Object.freeze({ kind: 'unbound' })
 const CREDENTIAL_BINDING = Object.freeze({

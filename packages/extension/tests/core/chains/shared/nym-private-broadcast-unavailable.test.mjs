@@ -3,9 +3,9 @@ import { test } from 'node:test'
 
 // This file leaves __NYM_PRIVATE_BROADCAST__ undefined, as release builds do.
 const { readNymPrivateBroadcastEnabled } =
-  await import('../../../../src/infrastructure/chains/nym-private-broadcast-preferences.ts')
-const { lookupTransaction } = await import('../../../../src/lib/zcash-node-rpc.ts')
-const { setNymPrivateFetchRelay } = await import('../../../../src/core/nym/private-fetch-relay.ts')
+  await import('../../../../src/infrastructure/chains/nym-private-broadcast-preferences')
+const { lookupTransaction } = await import('../../../../src/lib/zcash-node-rpc')
+const { setNymPrivateFetchRelay } = await import('../../../../src/core/nym/private-fetch-relay')
 
 const NODE = 'https://node.example'
 const TXID = 'ab'.repeat(32)

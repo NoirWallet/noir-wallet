@@ -1,9 +1,9 @@
 import {
   applyLocalZcashActivityWrite,
   type LocalZcashActivityWrite
-} from '../../../core/wallet/local-zcash-activity.ts'
-import { mutateTransactions } from '../../../lib/indexed-db.ts'
-import type { Transaction } from '../../../types/wallet.ts'
+} from '../../../core/wallet/local-zcash-activity'
+import { mutateTransactions } from '../../../lib/indexed-db'
+import type { Transaction } from '../../../types/wallet'
 import type { TransactionRepository } from '../../../ports/repositories/transaction-repository'
 import type { IndexedDbTransactionRepository } from './indexed-db-transaction-repository'
 

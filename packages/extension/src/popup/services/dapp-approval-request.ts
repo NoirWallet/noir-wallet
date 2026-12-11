@@ -90,18 +90,19 @@ export function parsePendingApprovalResponse(
   value: unknown,
   expectedRequestId: string
 ): PendingApprovalResponse {
-  if (!isRecord(value)) {
+  if (!isRecord(value) || (value.ok !== true && value.ok !== false)) {
     return { status: 'error', error: 'Unable to load this approval request.' }
   }
 
-  if (typeof value.error === 'string') {
+  if (value.ok === false) {
+    const error = typeof value.error === 'string' ? value.error.trim() : ''
     return {
       status: 'error',
-      error: value.error.trim() || 'Unable to load this approval request.'
+      error: error || 'Unable to load this approval request.'
     }
   }
 
-  const request = value.request
+  const request = value.result
   if (
     !isRecord(request) ||
     request.id !== expectedRequestId ||

@@ -4,14 +4,14 @@ import assert from 'node:assert/strict'
 import {
   NearIntentsStatusClient,
   nearIntentsTokenKey
-} from '../../../src/services/swap/providers/near-intents/background/status/client.ts'
-import { queryNearIntentsOrderStatus } from '../../../src/services/swap/providers/near-intents/background/status/index.ts'
-import { nearIntentsSigningAccount } from '../../../src/services/swap/providers/near-intents/background/status/signing.ts'
+} from '../../../src/services/swap/providers/near-intents/status/client'
+import { queryNearIntentsOrderStatus } from '../../../src/services/swap/providers/near-intents/status/index'
+import { nearIntentsSigningAccount } from '../../../src/services/swap/providers/near-intents/status/signing'
 import {
   NearIntentsUnsupportedWalletError,
   parseNearIntentsChallenge
-} from '../../../src/services/clients/near-intents/status.ts'
-import { FetchHttpError, FetchTimeoutError } from '../../../src/lib/fetch-utils.ts'
+} from '../../../src/services/clients/near-intents/status'
+import { FetchHttpError, FetchTimeoutError } from '../../../src/lib/fetch-utils'
 
 const now = Date.parse('2026-11-25T00:00:00Z')
 const statement = 'Rhea 1Click Order Status Read Authorization v1'

@@ -1,14 +1,14 @@
-import { NYM_PRIVATE_BROADCAST } from '../config/nym-private-broadcast.ts'
-import { nymDirectFetch, type NymRouteTrace } from '../core/nym/fetch-router.ts'
+import { NYM_PRIVATE_BROADCAST } from '../config/nym-private-broadcast'
+import { nymDirectFetch, type NymRouteTrace } from '../core/nym/fetch-router'
 import {
   NYM_CATEGORY_GROUPS,
   zcashNodeRpcRouteCategory,
   type NymRouteCategory
-} from '../core/nym/private-broadcast-protocol.ts'
-import { nymRelayFetchUntil, type NymRelayResponse } from '../core/nym/private-fetch-relay.ts'
-import { traceNymRequest } from '../core/nym/route-log.ts'
-import { readNymRouting } from '../infrastructure/chains/nym-private-broadcast-preferences.ts'
-import { FetchHttpError, fetchJsonWithTimeout, jsonRequestInit } from './fetch-utils.ts'
+} from '../core/nym/private-broadcast-protocol'
+import { nymRelayFetchUntil, type NymRelayResponse } from '../core/nym/private-fetch-relay'
+import { traceNymRequest } from '../core/nym/route-log'
+import { readNymRouting } from '../infrastructure/chains/nym-private-broadcast-preferences'
+import { FetchHttpError, fetchJsonWithTimeout, jsonRequestInit } from './fetch-utils'
 
 const RPC_TIMEOUT_MS = 10_000
 const MAX_RESPONSE_CHARS = 32 * 1024 * 1024

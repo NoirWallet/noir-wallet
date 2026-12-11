@@ -63,6 +63,21 @@ export function UnlockForm({
   }, [])
 
   useEffect(() => {
+    // An open port keeps the MV3 service worker alive while unlock waits on
+    // the offscreen worker. Without it Chrome can close the message channel.
+    let port: chrome.runtime.Port | undefined
+    try {
+      port = chrome.runtime.connect({ name: 'wallet-keepalive' })
+      port.onDisconnect.addListener(() => {
+        void chrome.runtime.lastError
+      })
+    } catch {
+      // The extension page was left open across a reload.
+    }
+    return () => port?.disconnect()
+  }, [])
+
+  useEffect(() => {
     if (!onSessionRestored || isLoading) return
     let disposed = false
     let restored = false
@@ -169,6 +184,16 @@ export function UnlockForm({
         )
       }
     } catch (err) {
+      const restored = await Promise.race([
+        hasAttestedCredentialSession().catch(() => false),
+        new Promise<boolean>(resolve => setTimeout(() => resolve(false), 15_000))
+      ])
+      if (restored) {
+        await rehydrateWalletStore()
+        setPassword('')
+        if (onUnlockSuccess) await onUnlockSuccess()
+        return
+      }
       setError({ message: classifyError(err).userMessage })
     } finally {
       setIsLoading(false)

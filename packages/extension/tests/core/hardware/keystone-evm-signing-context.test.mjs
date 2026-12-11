@@ -1,10 +1,10 @@
 import { test } from 'node:test'
 import { expect } from '@playwright/test'
 
-import { createMultiAccountsHardwareCredential } from '../../../src/core/wallet/hardware-wallet-data.ts'
-import { KeystoneHardwareProvisioningCoordinator } from '../../../src/infrastructure/keyring/keystone-hardware-provisioning-coordinator.ts'
-import { KeystoneEvmSigningContextResolver } from '../../../src/infrastructure/keyring/keystone-evm-signing-context.ts'
-import { InMemoryCredentialRepository } from '../../../src/infrastructure/persistence/repositories/in-memory-credential-repository.ts'
+import { createMultiAccountsHardwareCredential } from '../../../src/core/wallet/hardware-wallet-data'
+import { KeystoneHardwareProvisioningCoordinator } from '../../../src/infrastructure/keyring/keystone-hardware-provisioning-coordinator'
+import { KeystoneEvmSigningContextResolver } from '../../../src/infrastructure/keyring/keystone-evm-signing-context'
+import { InMemoryCredentialRepository } from '../../../src/infrastructure/persistence/repositories/in-memory-credential-repository'
 
 const PASSWORD = 'keystone-evm-signing-password'
 

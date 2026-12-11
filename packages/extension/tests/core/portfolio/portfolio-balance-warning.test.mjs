@@ -1,8 +1,8 @@
 import { test } from 'node:test'
 import { expect } from '@playwright/test'
 
-import { getRecoveryDelayMs, VisibleRecovery } from '../../../src/store/visible-recovery.ts'
-import { hasPortfolioBalanceRefreshIssue } from '../../../src/core/portfolio/recovery.ts'
+import { getRecoveryDelayMs, VisibleRecovery } from '../../../src/store/visible-recovery'
+import { hasPortfolioBalanceRefreshIssue } from '../../../src/core/portfolio/recovery'
 
 function chain(displayName, status, errorCodes = [], assets = []) {
   return { chain: { displayName, family: 'evm' }, status, errorCodes, assets }

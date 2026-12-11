@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import { expect } from '@playwright/test'
 
-import { findExactBlockHeightByTime } from '../../../../src/core/zcash/block-time.ts'
+import { findExactBlockHeightByTime } from '../../../../src/core/zcash/block-time'
 
 function lookup({ targetTimestamp, approximateHeight, latestHeight, timeAt }) {
   return findExactBlockHeightByTime({

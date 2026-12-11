@@ -4,7 +4,7 @@ import { useCallback, useEffect, useMemo } from 'react'
 import { useNavigate } from '../../../provider/Router'
 import { useWalletActionExecutionMode } from '../../../hooks/useWalletActionExecutionMode'
 import { useSwapPreferences } from '@/store/swap-store'
-import { swapApprovalContinuationClient } from '@/services/swap/popup/approval-continuation-client'
+import { swapApprovalContinuationClient } from '@/popup/pages/swap/client/approval-continuation-client'
 import { IndexedDbTransactionRepository } from '@/infrastructure/persistence/repositories'
 import { parseKeyDomainId } from '@/core/keyring/domain'
 import { parseAccountId } from '@/core/accounts/domain'
@@ -18,7 +18,7 @@ import {
   selectWalletOwnedQuoteAssetExecution,
   listWalletSwapSourceTokens,
   type QuoteDepositExecutionMode
-} from '@/services/swap/popup/quote-deposit-transfer-client'
+} from '@/popup/pages/swap/model/quote-deposit-transfer-client'
 import {
   resolveSwapExecutionSourceMode,
   resolveShieldDomainZecFundingSource,
@@ -28,7 +28,7 @@ import {
   isConfidentialSwapDestinationSupported,
   isSelectableNearIncognitoSource,
   resolveSwapRefreshChainId
-} from '@/services/swap/popup/page-model'
+} from '@/popup/pages/swap/model/page-model'
 import { resolvePrivateSwapRequested, resolveSwapQuotePurpose } from '../utils/swap-page-intent'
 import { getFundingSourceUnavailableReason } from '@/core/wallet/funding-source'
 import { getFundingBalance } from '@/core/wallet/funding-balance'
@@ -39,7 +39,7 @@ import {
   resolveManagedNearIntentsCatalogAsset,
   intentsAssetManagerClient
 } from '@/services/clients/near-intents/asset-manager-client'
-import { getDefaultSwapSourceAssetId } from '@/services/swap/popup/token-selection'
+import { getDefaultSwapSourceAssetId } from '@/popup/pages/swap/model/token-selection'
 import { isBundledWalletAsset } from '@/core/prices/bundled-market-assets'
 import { useWalletStore } from '@/store/wallet-store'
 import type { RheaSwapToken } from '@/services/swap/providers/rhea'

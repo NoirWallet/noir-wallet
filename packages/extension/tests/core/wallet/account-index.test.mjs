@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import { expect } from '@playwright/test'
 
-import { selectNextZcashAccountIndex } from '../../../src/core/wallet/account-index.ts'
+import { selectNextZcashAccountIndex } from '../../../src/core/wallet/account-index'
 
 test.describe('Zcash account index selection', () => {
   test('starts at zero for a new wallet', () => {

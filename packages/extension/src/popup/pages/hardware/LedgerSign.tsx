@@ -1,3 +1,5 @@
+import { request } from '@/lib/runtime-request'
+import { isRuntimeReply } from '@/background/runtime/response'
 import { useEffect, useRef, useState } from 'react'
 import { Icon } from '@iconify/react'
 import { PageHeader } from '../../components/common/PageHeader'
@@ -15,7 +17,7 @@ import {
   type LedgerSigningView
 } from '../../services/ledger-signing-client'
 import type { LedgerTransport } from '@/lib/ledger/device'
-import { swapApprovalContinuationClient } from '../../../services/swap/popup/approval-continuation-client'
+import { swapApprovalContinuationClient } from '../../../popup/pages/swap/client/approval-continuation-client'
 import { formatHardwareSigningError } from '@/lib/hardware-signing-error'
 import { closeHardwareSignSurface } from '@/lib/hardware/sign-launcher'
 import { logger } from '@/lib/logger'
@@ -80,10 +82,11 @@ export function LedgerSign() {
       },
       Math.max(0, view.expiresAt - Date.now())
     )
-    const onMessage = (message: { type?: string; requestId?: string }) => {
+    const onMessage = (message: { type?: string; action?: string; requestId?: string }) => {
       if (
         !terminal.current &&
-        message.type === 'LEDGER_SIGNING_CANCELLED' &&
+        message.type === 'hardware/ledger-sign' &&
+        message.action === 'cancelled' &&
         (message.requestId === undefined || message.requestId === view.requestId)
       ) {
         cancel()
@@ -153,11 +156,13 @@ export function LedgerSign() {
   const continueSwap = async () => {
     if (!swapApprovalId) return
     try {
-      const response = await chrome.runtime.sendMessage({
-        type: 'CONTINUE_LEDGER_SWAP_IN_PANEL',
+      const response = await request({
+        type: 'swap/approval',
+        action: 'continue',
+        chain: 'ledger',
         transactionId: swapApprovalId
       })
-      if (response?.result === true) {
+      if (isRuntimeReply(response) && response.ok && response.result === true) {
         await closeHardwareSignSurface()
         return
       }

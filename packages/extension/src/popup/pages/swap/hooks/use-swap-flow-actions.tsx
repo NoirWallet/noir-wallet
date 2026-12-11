@@ -18,15 +18,15 @@ import {
 import type { FundingSource } from '@/types/wallet'
 import { AccountAddressSelectorButton } from '../../../components/account/ExecutionAccountSelector'
 import { formatBaseUnitDecimalAmount } from '@/lib/number-format'
-import { type QuoteDepositExecutionMode } from '@/services/swap/popup/quote-deposit-transfer-client'
-import { rheaSwapClient } from '@/services/swap/popup/rhea-swap-client'
-import { getRheaSwapQuoteFailure } from '@/services/swap/providers/rhea/popup/errors'
+import { type QuoteDepositExecutionMode } from '@/popup/pages/swap/model/quote-deposit-transfer-client'
+import { rheaSwapClient } from '@/popup/pages/swap/client/rhea-swap-client'
+import { getRheaSwapQuoteFailure } from '@/popup/pages/swap/client/rhea/errors'
 import {
   isRheaSwapQuoteFresh,
   isValidSwapZcashRecipient,
   resolveSwapRecipientChainId,
   resolveManagedSwapRecipient
-} from '@/services/swap/popup/page-model'
+} from '@/popup/pages/swap/model/page-model'
 
 import { readSwapInput, readSwapPageRefs, setSwapPageState } from '../swap-page-store'
 

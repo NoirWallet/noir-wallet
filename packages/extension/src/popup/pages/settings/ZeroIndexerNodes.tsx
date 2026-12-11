@@ -50,7 +50,8 @@ export function ZeroIndexerNodes() {
     if (refresh) setRefreshing(true)
     try {
       const next = await sendZeroIndexerNodeMessage({
-        type: 'GET_ZERO_INDEXER_NODE_STATUS',
+        type: 'network/privacy',
+        action: 'node-status',
         refresh
       })
       if (mounted.current && currentRevision === revision.current) {
@@ -90,9 +91,9 @@ export function ZeroIndexerNodes() {
   const mutate = async (
     key: string,
     message:
-      | { type: 'SELECT_ZERO_INDEXER_NODE'; endpointId: string | null }
-      | { type: 'ADD_CUSTOM_ZERO_INDEXER_NODE'; label: string; url: string }
-      | { type: 'REMOVE_CUSTOM_ZERO_INDEXER_NODE'; endpointId: string }
+      | { type: 'network/privacy'; action: 'select-node'; endpointId: string | null }
+      | { type: 'network/privacy'; action: 'add-node'; label: string; url: string }
+      | { type: 'network/privacy'; action: 'remove-node'; endpointId: string }
   ): Promise<{ saved: boolean; error?: string }> => {
     if (applyingKey) return { saved: false }
     ++revision.current
@@ -128,7 +129,8 @@ export function ZeroIndexerNodes() {
     setUrlError(null)
     setAddError(null)
     const result = await mutate('add', {
-      type: 'ADD_CUSTOM_ZERO_INDEXER_NODE',
+      type: 'network/privacy',
+      action: 'add-node',
       label: name.trim(),
       url: url.trim()
     })
@@ -147,7 +149,8 @@ export function ZeroIndexerNodes() {
   const removeNode = async () => {
     if (!deleteTarget) return
     const result = await mutate('remove', {
-      type: 'REMOVE_CUSTOM_ZERO_INDEXER_NODE',
+      type: 'network/privacy',
+      action: 'remove-node',
       endpointId: deleteTarget.id
     })
     if (result.saved) setDeleteTarget(null)
@@ -168,7 +171,11 @@ export function ZeroIndexerNodes() {
           aria-pressed={selected}
           disabled={applyingKey !== null}
           onClick={() =>
-            void mutate(endpoint.id, { type: 'SELECT_ZERO_INDEXER_NODE', endpointId: endpoint.id })
+            void mutate(endpoint.id, {
+              type: 'network/privacy',
+              action: 'select-node',
+              endpointId: endpoint.id
+            })
           }
           className="flex min-w-0 flex-1 items-center justify-between gap-3 px-4 py-3 text-left transition-colors hover:bg-white/5 disabled:opacity-50"
         >
@@ -248,7 +255,11 @@ export function ZeroIndexerNodes() {
                   aria-pressed={status.mode === 'auto'}
                   disabled={applyingKey !== null}
                   onClick={() =>
-                    void mutate('auto', { type: 'SELECT_ZERO_INDEXER_NODE', endpointId: null })
+                    void mutate('auto', {
+                      type: 'network/privacy',
+                      action: 'select-node',
+                      endpointId: null
+                    })
                   }
                   className="flex min-h-11 w-full items-center justify-between gap-3 px-4 py-3 text-left hover:bg-white/5 disabled:opacity-50"
                 >

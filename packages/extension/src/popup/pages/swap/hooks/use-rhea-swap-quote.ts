@@ -3,19 +3,19 @@ import type { RheaSwapQuoteView, RheaSwapReviewView } from '@/services/swap/prov
 import { isRheaSwapQuoteFresh } from '@/services/swap/providers/rhea/quote-validity'
 import { logger } from '@/lib/logger'
 import { formatBaseUnitDecimalAmount } from '@/lib/number-format'
-import { rheaSwapClient } from '@/services/swap/popup/rhea-swap-client'
-import { getRheaSwapQuoteFailure } from '@/services/swap/providers/rhea/popup/errors'
-import { isSwapQuoteRefreshReady } from '@/services/swap/popup/page-model'
+import { rheaSwapClient } from '@/popup/pages/swap/client/rhea-swap-client'
+import { getRheaSwapQuoteFailure } from '@/popup/pages/swap/client/rhea/errors'
+import { isSwapQuoteRefreshReady } from '@/popup/pages/swap/model/page-model'
 import {
   readSwapPageRefs,
   readSwapPageState,
   setSwapPageState
 } from '@/popup/pages/swap/swap-page-store'
-import { quoteBestSwap } from '@/services/swap/popup/best-swap-quote-client'
+import { quoteBestSwap } from '@/popup/pages/swap/client/best-swap-quote-client'
 import {
   cancelNativeZecNearIntentsSwap,
   type PrepareNativeZecNearIntentsSwapInput
-} from '@/services/swap/popup/native-zec-swap-client'
+} from '@/popup/pages/swap/client/native-zec-swap-client'
 
 const QUOTE_DEBOUNCE_MS = 800
 const NATIVE_QUOTE_EXPIRY_BUFFER_MS = 5_000

@@ -15,6 +15,8 @@
  * - No manual initialize() call required by the consumer
  */
 
+import { isRuntimeReply } from '@/background/runtime/response'
+import { request as sendRuntimeRequest } from '@/lib/runtime-request'
 import type {
   RPCSchema,
   RPCRequest,
@@ -111,7 +113,7 @@ function waitForOffscreenReady(): Promise<void> {
     }
     const listener = (message: any, sender: chrome.runtime.MessageSender) => {
       if (
-        message.type === 'OFFSCREEN_READY' &&
+        message.type === 'platform/offscreen/ready' &&
         getOwnExtensionSenderContext(sender, chrome.runtime.id) === 'offscreen-document'
       ) {
         finish(false)
@@ -264,6 +266,37 @@ type OffscreenRpcResponse = Partial<WorkerRpcErrorResponse> & {
   deferred?: boolean
 }
 
+function readStructuredRpcError(error: string): OffscreenRpcResponse {
+  if (error.startsWith('{') || error.startsWith('[')) {
+    try {
+      const parsed = JSON.parse(error) as unknown
+      if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+        return parsed as OffscreenRpcResponse
+      }
+    } catch {
+      // The worker error is a plain message.
+    }
+  }
+  return { error }
+}
+
+function readOffscreenRpcResponse(response: unknown): OffscreenRpcResponse {
+  // Popup requests pass through the runtime dispatcher, which wraps the RPC body.
+  // Background requests are answered by the offscreen document itself, so the body
+  // arrives without that envelope.
+  if (isRuntimeReply(response)) {
+    if (!response.ok) return readStructuredRpcError(response.error)
+    if (response.result && typeof response.result === 'object' && !Array.isArray(response.result)) {
+      return response.result as OffscreenRpcResponse
+    }
+    return { result: response.result }
+  }
+  if (response && typeof response === 'object' && !Array.isArray(response)) {
+    return response as OffscreenRpcResponse
+  }
+  return { error: 'Wallet Background returned an invalid response' }
+}
+
 function sendOffscreenRpcOnce(
   method: string,
   payload: any,
@@ -276,20 +309,21 @@ function sendOffscreenRpcOnce(
       reject(new TimeoutError(`Offscreen RPC timeout: ${method}`))
     }, timeout)
 
-    const type = typeof document === 'undefined' ? 'KEYRING_WORKER_RPC' : 'WORKER_RPC'
-    chrome.runtime.sendMessage(
-      { type, method, payload, ...(transactionContext ? { transactionContext } : {}) },
-      response => {
+    const type = typeof document === 'undefined' ? 'platform/keyring/rpc' : 'platform/worker/rpc'
+    void sendRuntimeRequest({
+      type,
+      method,
+      payload,
+      ...(transactionContext ? { transactionContext } : {})
+    })
+      .then(response => {
         clearTimeout(timeoutId)
-
-        if (chrome.runtime.lastError) {
-          reject(new Error(chrome.runtime.lastError.message))
-          return
-        }
-
-        resolve((response ?? {}) as OffscreenRpcResponse)
-      }
-    )
+        resolve(readOffscreenRpcResponse(response))
+      })
+      .catch(error => {
+        clearTimeout(timeoutId)
+        reject(error instanceof Error ? error : new Error(String(error)))
+      })
   })
 }
 
@@ -402,7 +436,7 @@ export async function forwardNymPrivateFetchToOffscreen(
 ): Promise<NymRelayResponse> {
   await ensureOffscreenDocument()
   const reply: unknown = await withTimeout(
-    chrome.runtime.sendMessage({ type: NYM_PRIVATE_FETCH_OFFSCREEN_MESSAGE, request }),
+    sendRuntimeRequest({ type: NYM_PRIVATE_FETCH_OFFSCREEN_MESSAGE, request }),
     NYM_PRIVATE_BROADCAST.relayTimeoutMs,
     'Nym private request'
   )
@@ -412,12 +446,12 @@ export async function forwardNymPrivateFetchToOffscreen(
 /** Asks the offscreen document to build its tunnel and prove it reaches `origins`. */
 export async function prewarmNymTunnelInOffscreen(origins: readonly string[]): Promise<void> {
   await ensureOffscreenDocument()
-  await chrome.runtime.sendMessage({ type: NYM_TUNNEL_PREWARM_OFFSCREEN_MESSAGE, origins })
+  await sendRuntimeRequest({ type: NYM_TUNNEL_PREWARM_OFFSCREEN_MESSAGE, origins })
 }
 
 export async function closeNymTunnelInOffscreen(): Promise<void> {
   if (!(await chrome.offscreen.hasDocument())) return
-  await chrome.runtime.sendMessage({ type: NYM_TUNNEL_CLOSE_OFFSCREEN_MESSAGE })
+  await sendRuntimeRequest({ type: NYM_TUNNEL_CLOSE_OFFSCREEN_MESSAGE })
 }
 
 async function ensureOffscreenDocument(): Promise<void> {
@@ -1111,7 +1145,7 @@ export class ZcashWorkerClient {
    * Journal-aware sync: execute one batch (download + scan) and persist journal entry.
    * Returns committed journal metadata, an interruption, or null if no range remains.
    * The journal entry is written to IndexedDB in the offscreen/worker context to
-   * avoid serializing large byte arrays through chrome.runtime.sendMessage.
+   * avoid serializing large byte arrays through request.
    */
   async prepareSyncBatchWithJournal(
     batchSize?: number,

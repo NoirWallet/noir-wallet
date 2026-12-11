@@ -1,3 +1,5 @@
+import { request } from '@/lib/runtime-request'
+import { isRuntimeReply } from '@/background/runtime/response'
 import { zcashWalletRuntimeClient } from './zcash-wallet-runtime-client'
 import type { DialogOptions } from '../hooks/useDialog'
 
@@ -12,11 +14,19 @@ interface SwitchAccountOptions {
 export async function switchWalletAccount(options: SwitchAccountOptions): Promise<boolean> {
   const { walletId, accountId, currentWalletId, currentAccountId, confirm } = options
   if (currentWalletId && currentWalletId !== walletId) {
-    const syncState = await chrome.runtime.sendMessage({
-      type: 'GET_SYNC_STATE',
+    const response = await request({
+      type: 'network/sync',
+      action: 'state',
       walletId: currentWalletId,
       accountId: currentAccountId
     })
+    const syncState =
+      isRuntimeReply(response) &&
+      response.ok &&
+      response.result &&
+      typeof response.result === 'object'
+        ? (response.result as { isSyncing?: boolean; syncProgress?: number })
+        : undefined
     if (syncState?.isSyncing) {
       const progress = syncState.syncProgress || 0
       // The background owns sync quiescence and account activation. Waiting for

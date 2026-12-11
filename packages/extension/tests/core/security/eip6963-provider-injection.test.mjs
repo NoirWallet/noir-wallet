@@ -424,7 +424,7 @@ test.describe('EIP-6963 provider injection', () => {
     globalThis.window = harness.windowMock
     try {
       const { detectBitcoinProvider, detectEvmProvider, getNoirWallet, ZcashAPI, ZcashClient } =
-        await import('../../../../sdk/src/index.ts')
+        await import('../../../../sdk/src/index')
       const wallet = getNoirWallet()
       expect(ZcashAPI).toBe(ZcashClient)
       expect(wallet?.zcash).toBeInstanceOf(ZcashClient)

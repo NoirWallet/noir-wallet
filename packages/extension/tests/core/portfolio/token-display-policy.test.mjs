@@ -4,7 +4,7 @@ import { expect } from '@playwright/test'
 import {
   findBundledWalletMarketAssetId,
   isBundledWalletAsset
-} from '../../../src/core/prices/bundled-market-assets.ts'
+} from '../../../src/core/prices/bundled-market-assets'
 
 test('groups only explicitly mapped bundled assets across networks', () => {
   const ethereum = 'eip155:1/slip44:60'

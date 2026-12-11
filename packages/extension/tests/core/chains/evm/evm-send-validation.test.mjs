@@ -12,13 +12,13 @@ import {
   parsePublicPrivateEvmSendDraft,
   parsePublicPrivateEvmSwapRoute,
   resolveEvmNativeMaximumAmount
-} from '../../../../src/popup/services/evm-send-validation.ts'
-import { EvmWalletClientError } from '../../../../src/popup/services/evm-wallet-client.ts'
-import { resolveAccountAvailableRaw } from '../../../../src/popup/services/transfer-availability.ts'
+} from '../../../../src/popup/services/evm-send-validation'
+import { EvmWalletClientError } from '../../../../src/popup/services/evm-wallet-client'
+import { resolveAccountAvailableRaw } from '../../../../src/popup/services/transfer-availability'
 import {
   calculatePrivateFundingSourceAmount,
   calculateSuggestedPrivateGasFundingRaw
-} from '../../../../src/core/transactions/private-funding.ts'
+} from '../../../../src/core/transactions/private-funding'
 
 test.describe('EVM send validation', () => {
   test('requires a fresh review and transaction check when pending approval disappears', () => {

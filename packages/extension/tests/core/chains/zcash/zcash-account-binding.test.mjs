@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import { expect } from '@playwright/test'
-import { ZcashWalletCore } from '../../../../src/core/zcash/wallet-core.ts'
+import { ZcashWalletCore } from '../../../../src/core/zcash/wallet-core'
 
 test('restores the selected WASM account before estimating a spend', async () => {
   const previousLocation = globalThis.location

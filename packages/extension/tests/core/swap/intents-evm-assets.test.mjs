@@ -2,11 +2,11 @@ import {
   resolveManagedNearIntentsAssets,
   resolveIntentsEvmAssets,
   resolveIntentsEvmChainId
-} from '../../../src/services/clients/near-intents/assets/index.ts'
+} from '../../../src/services/clients/near-intents/assets/index'
 import { test } from 'node:test'
 import { expect } from '@playwright/test'
-import { getEvmNetworkConfigs, getKnownEvmNetworkIdentities } from '../../../src/config/networks.ts'
-import { buildManagedTokenRows } from '../../../src/popup/services/managed-token-list.ts'
+import { getEvmNetworkConfigs, getKnownEvmNetworkIdentities } from '../../../src/config/networks'
+import { buildManagedTokenRows } from '../../../src/popup/services/managed-token-list'
 
 const updatedAt = '2026-08-25T00:00:00.000Z'
 

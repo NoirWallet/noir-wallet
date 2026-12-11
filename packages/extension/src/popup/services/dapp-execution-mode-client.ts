@@ -1,3 +1,5 @@
+import { request } from '@/lib/runtime-request'
+import { runtimeReplyRecord } from '@/background/runtime/response'
 import {
   DAPP_EXECUTION_MODES,
   parseDAppExecutionModeScope,
@@ -110,18 +112,20 @@ function parseSetupResponse(value: unknown): boolean {
 export function createDAppExecutionModeClient(sendMessage: DAppExecutionModeRuntimeMessenger) {
   return Object.freeze({
     read: async (): Promise<DAppExecutionModeState> =>
-      parseResponse(await sendMessage({ type: 'GET_DAPP_EXECUTION_MODE' })),
+      parseResponse(await sendMessage({ type: 'dapp/connections', action: 'execution-mode' })),
     readPrivateSetup: async (scope: DAppExecutionModeScope): Promise<boolean> =>
       parseSetupResponse(
         await sendMessage({
-          type: 'GET_ACCOUNT_INCOGNITO_SETUP',
+          type: 'dapp/connections',
+          action: 'incognito',
           scope: parseDAppExecutionModeScope(scope)
         })
       ),
     completePrivateSetup: async (scope: DAppExecutionModeScope): Promise<void> => {
       const completed = parseSetupResponse(
         await sendMessage({
-          type: 'COMPLETE_ACCOUNT_INCOGNITO_SETUP',
+          type: 'dapp/connections',
+          action: 'incognito-complete',
           scope: parseDAppExecutionModeScope(scope),
           confirmPrivateSetup: true
         })
@@ -145,7 +149,8 @@ export function createDAppExecutionModeClient(sendMessage: DAppExecutionModeRunt
       }
       return parseResponse(
         await sendMessage({
-          type: 'SET_DAPP_EXECUTION_MODE',
+          type: 'dapp/connections',
+          action: 'set-execution-mode',
           mode,
           ...(options.confirmPrivateSetup === true ? { confirmPrivateSetup: true } : {}),
           ...(options.confirmAffectedOperations === true ? { confirmAffectedOperations: true } : {})
@@ -155,6 +160,6 @@ export function createDAppExecutionModeClient(sendMessage: DAppExecutionModeRunt
   })
 }
 
-export const dappExecutionModeClient = createDAppExecutionModeClient(message =>
-  chrome.runtime.sendMessage(message)
+export const dappExecutionModeClient = createDAppExecutionModeClient(async message =>
+  runtimeReplyRecord(await request(message))
 )

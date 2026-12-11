@@ -323,7 +323,7 @@ test('refreshes the active EVM Portfolio through the real MV3 service worker', a
   const requestPortfolio = (action: 'read' | 'refresh') =>
     popup.evaluate(requestedAction => {
       return chrome.runtime.sendMessage({
-        type: 'GET_EVM_PORTFOLIO',
+        type: 'account',
         action: requestedAction
       })
     }, action)
@@ -406,7 +406,7 @@ test('reads unified Activity through the real MV3 service worker', async ({
 
   await popup.goto(`chrome-extension://${extensionId}/index.html`)
   await expect(
-    popup.evaluate(() => chrome.runtime.sendMessage({ type: 'GET_ACTIVITY' }))
+    popup.evaluate(() => chrome.runtime.sendMessage({ type: 'activity/read' }))
   ).resolves.toMatchObject({
     result: {
       scope: {
@@ -663,7 +663,7 @@ test('runs the persisted EVM receipt monitor inside the real MV3 service worker'
   await popup.goto(`chrome-extension://${extensionId}/index.html`)
   const receiptPoll = await popup.evaluate(() =>
     chrome.runtime.sendMessage({
-      type: 'WORKER_RPC',
+      type: 'platform/worker/rpc',
       method: 'evm.conformance-poll',
       payload: { scopes: [{ keyDomainId: 'key-domain:1', accountId: 'account:1' }] }
     })
@@ -737,9 +737,7 @@ test('resumes the persisted EVM receipt monitor after service worker reconstruct
   await terminateServiceWorker(context, popup)
   receiptAvailable = true
   await expect
-    .poll(() =>
-      popup.evaluate(() => chrome.runtime.sendMessage({ type: 'GET_WALLET_SESSION_STATE' }))
-    )
+    .poll(() => popup.evaluate(() => chrome.runtime.sendMessage({ type: 'wallet/state' })))
     .toEqual({ active: false })
   await popup.goto(
     `chrome-extension://${extensionId}/tests/extension/transaction-repository-integration.html`

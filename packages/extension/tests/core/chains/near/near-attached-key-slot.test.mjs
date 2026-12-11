@@ -5,9 +5,9 @@ import { fileURLToPath } from 'node:url'
 import { expect } from '@playwright/test'
 import * as utils from 'near-api-js/lib/utils/index.js'
 
-import { getZcashChainId } from '../../../../src/core/chains/registry/index.ts'
-import { CREDENTIAL_SET_SCHEMA_VERSION } from '../../../../src/core/keyring/domain/index.ts'
-import { CredentialPasswordChangeCoordinator } from '../../../../src/infrastructure/keyring/migration/credential-password-change-coordinator.ts'
+import { getZcashChainId } from '../../../../src/core/chains/registry/index'
+import { CREDENTIAL_SET_SCHEMA_VERSION } from '../../../../src/core/keyring/domain/index'
+import { CredentialPasswordChangeCoordinator } from '../../../../src/infrastructure/keyring/migration/credential-password-change-coordinator'
 import {
   deleteNearAttachedKeySlots,
   MemoryNearAttachedKeySlotStore,
@@ -17,16 +17,16 @@ import {
   readNearAttachedKeyPublicIndex,
   rewrapNearAttachedKeySlots,
   saveNearAttachedKeySlot
-} from '../../../../src/infrastructure/keyring/near-attached-keys/index.ts'
-import { bindMultichainVaultPassword } from '../../../../src/infrastructure/keyring/multichain/password-binding.ts'
+} from '../../../../src/infrastructure/keyring/near-attached-keys/index'
+import { bindMultichainVaultPassword } from '../../../../src/infrastructure/keyring/multichain/password-binding'
 import {
   parseRawEncryptedVault,
   parseRawExportedPrivateKey,
   parseRawSessionInfo
-} from '../../../../src/infrastructure/keyring/multichain/raw-wallet-engine.ts'
-import { MultichainWorkerRuntime } from '../../../../src/infrastructure/keyring/multichain/worker-runtime.ts'
-import { InMemoryCredentialRepository } from '../../../../src/infrastructure/persistence/repositories/in-memory-credential-repository.ts'
-import { parseStorageV2Snapshot } from '../../../../src/infrastructure/persistence/schema/index.ts'
+} from '../../../../src/infrastructure/keyring/multichain/raw-wallet-engine'
+import { MultichainWorkerRuntime } from '../../../../src/infrastructure/keyring/multichain/worker-runtime'
+import { InMemoryCredentialRepository } from '../../../../src/infrastructure/persistence/repositories/in-memory-credential-repository'
+import { parseStorageV2Snapshot } from '../../../../src/infrastructure/persistence/schema/index'
 import init, {
   WalletEngine
 } from '../../../../src/infrastructure/generated/wasm/multichain/wallet_wasm.js'

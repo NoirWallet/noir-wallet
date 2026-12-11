@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import type { DetectedEvmAssetRecord, UserEvmAssetRecord } from '@/core/chains/user-assets'
 import type { NearIntentsToken } from '@/services/clients/near-intents/types'
 import { userEvmAssetsClient } from '@/popup/services/user-evm-assets-client'
-import { swapTokenCatalogClient } from '@/services/swap/popup/token-catalog-client'
+import { swapTokenCatalogClient } from '@/popup/pages/swap/client/token-catalog-client'
 
 const EMPTY_ACTIVITY_EVM_ASSETS = Object.freeze({
   userAssets: Object.freeze([]) as readonly UserEvmAssetRecord[],

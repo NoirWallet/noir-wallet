@@ -12,14 +12,14 @@ import {
   computeEvmSigningPayloadFingerprint
 } from '@/infrastructure/chains/evm'
 import { encodeWorkerRpcError } from '@/core/worker/rpc-errors'
-import { accountContextTransition } from '../wallet/account-context-transition'
+import { accountContextTransition } from '../account/account-context-transition'
 import { loadTransactions } from '@/lib/indexed-db'
-import { zcashTxMonitor } from '../transactions/zcash-tx-monitor'
+import { zcashTxMonitor } from '../network/zcash/zcash-tx-monitor'
 import type { MessageHandlers, MessageHandler } from '../message-dispatch'
 import type { AccountScope } from '@/core/wallet/account-scope'
 import type { EvmMultichainSigningClient } from '@/infrastructure/keyring/multichain/evm-signing-client'
-import type { BackgroundMultichainRuntime } from '../network/multichain-runtime'
-import type { RheaSwapTransactionMonitor } from '@/services/swap/providers/rhea/background/transaction-monitor'
+import type { BackgroundMultichainRuntime } from '../network/shared/multichain-runtime'
+import type { RheaSwapTransactionMonitor } from '@/services/swap/dispatch'
 
 interface Dependencies {
   MULTICHAIN_WORKER_RPC_METHODS: ReadonlySet<string>
@@ -42,7 +42,7 @@ export function createWorkerHandlers({
     return false
   }
   return {
-    WORKER_RPC(message, sender, sendResponse) {
+    'platform/worker/rpc||'(message, sender, sendResponse) {
       if (getOwnExtensionSenderContext(sender, chrome.runtime.id) !== 'extension-page') {
         sendResponse({ error: 'Unauthorized Worker RPC sender' })
         return true
@@ -188,10 +188,10 @@ export function createWorkerHandlers({
         })
       return true
     },
-    KEYRING_WORKER_RPC(_message, _sender, _sendResponse) {
+    'platform/keyring/rpc||'(_message, _sender, _sendResponse) {
       return false
     },
-    ZCASH_TRANSACTION_OUTCOME(message, sender, sendResponse) {
+    'platform/worker/tx-outcome||zcash'(message, sender, sendResponse) {
       if (getOwnExtensionSenderContext(sender, chrome.runtime.id) !== 'offscreen-document') {
         sendResponse({ error: 'Unauthorized transaction outcome sender' })
         return true
@@ -209,14 +209,15 @@ export function createWorkerHandlers({
             if (!transaction?.txHash) return
             void chrome.runtime
               .sendMessage({
-                type: 'ZCASH_TX_COMPLETED',
+                type: 'activity/completed',
+                chain: 'zcash',
                 accountKey: scope.accountKey,
                 transactionId: transaction.id,
                 txHash: transaction.txHash
               })
               .catch(() => {})
             void chrome.runtime
-              .sendMessage({ type: 'TRANSACTION_UPDATED', accountKey: scope.accountKey })
+              .sendMessage({ type: 'activity/updated', accountKey: scope.accountKey })
               .catch(() => {})
             await zcashTxMonitor.restoreStuckWithdrawals([scope])
             if (transaction.type === 'swap') {
@@ -228,26 +229,26 @@ export function createWorkerHandlers({
         .catch(() => sendResponse({ error: 'Transaction monitoring deferred' }))
       return true
     },
-    OFFSCREEN_READY(_message, sender, sendResponse) {
+    'platform/offscreen/ready||'(_message, sender, sendResponse) {
       if (getOwnExtensionSenderContext(sender, chrome.runtime.id) !== 'offscreen-document') {
         sendResponse({ error: 'Unauthorized Offscreen ready sender' })
         return true
       }
       return false
     },
-    PORTFOLIO_UPDATED(_message, _sender, _sendResponse) {
+    'account/assets/updated||'(_message, _sender, _sendResponse) {
       return false
     },
-    DAPP_APPROVAL_RESULT: passToListener,
-    DAPP_NETWORK_FEE_TIER_CHANGE: passToListener,
-    DAPP_EVM_FEE_SELECTION_CHANGE: passToListener,
-    DAPP_EVM_FEE_TIER_PREVIEWS: passToListener,
-    DAPP_EVM_TRANSFER_PRIVACY_CHANGE: passToListener,
-    HW_SIGN_RESULT: passToListener,
-    UNLOCK_SUCCESS: passToListener,
-    CLEAR_WALLET_INIT_STATE: passToListener,
-    RECONCILE_WALLET_STATE: passToListener,
-    SYNC_ABORT_WALLET: passToListener,
-    SYNC_CLEAR_ABORT: passToListener
+    'dapp/approval-result||': passToListener,
+    'dapp/fee|tier|': passToListener,
+    'dapp/fee|selection|evm': passToListener,
+    'dapp/fee|previews|evm': passToListener,
+    'dapp/fee|privacy|evm': passToListener,
+    'hardware/sign-result||': passToListener,
+    'wallet/unlock-success||': passToListener,
+    'wallet/clear-init||': passToListener,
+    'wallet/reconcile||': passToListener,
+    'network/sync|abort-wallet|': passToListener,
+    'network/sync|clear-abort|': passToListener
   } satisfies MessageHandlers
 }

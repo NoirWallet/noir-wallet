@@ -9,9 +9,9 @@ import {
   getEntries,
   selectCampaign,
   shieldWinApiBase
-} from '../src/shield-and-win/api.ts'
-import { assetInfo, assetLabel, getAssetLabels } from '../src/shield-and-win/asset-label.ts'
-import { claimMessage, isTransparentZcashAddress, utf8ToHex } from '../src/shield-and-win/claim.ts'
+} from '../src/shield-and-win/api'
+import { assetInfo, assetLabel, getAssetLabels } from '../src/shield-and-win/asset-label'
+import { claimMessage, isTransparentZcashAddress, utf8ToHex } from '../src/shield-and-win/claim'
 import {
   ENTRIES_LIST_POLL_INTERVAL_MS,
   ENTRY_POLL_INTERVAL_MS,
@@ -29,7 +29,7 @@ import {
   rewardTransactionUrl,
   sortedEntries,
   unclaimedWins
-} from '../src/shield-and-win/view.ts'
+} from '../src/shield-and-win/view'
 import {
   connectTransparentAddress,
   detectNoirWallet,
@@ -43,12 +43,12 @@ import {
   signClaim,
   subscribeAccounts,
   walletErrorMessage
-} from '../src/shield-and-win/wallet.ts'
+} from '../src/shield-and-win/wallet'
 import {
   clearCachedCampaign,
   readCachedCampaign,
   writeCachedCampaign
-} from '../src/shield-and-win/campaign-cache.ts'
+} from '../src/shield-and-win/campaign-cache'
 
 const BANNED = ['$10', '1 ZEC', 'shielded']
 const ODDS_LITERAL = '1 / 444'

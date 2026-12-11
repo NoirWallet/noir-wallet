@@ -13,8 +13,8 @@ test('includes enabled Solana and NEAR networks in block explorer settings', asy
 
   try {
     const [{ DEFAULT_CHAIN_ENDPOINT_SETTINGS }, { buildExplorerChainOptions }] = await Promise.all([
-      import('../../../../src/core/chains/chain-endpoint-settings.ts'),
-      import('../../../../src/popup/services/chain-settings-options.ts')
+      import('../../../../src/core/chains/chain-endpoint-settings'),
+      import('../../../../src/popup/services/chain-settings-options')
     ])
 
     expect(buildExplorerChainOptions(DEFAULT_CHAIN_ENDPOINT_SETTINGS).slice(-2)).toMatchObject([

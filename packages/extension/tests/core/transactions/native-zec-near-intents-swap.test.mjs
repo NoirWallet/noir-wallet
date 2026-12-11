@@ -4,8 +4,8 @@ import { expect } from '@playwright/test'
 import {
   ONE_CLICK_API_URL,
   ONE_CLICK_TOKEN_CATALOG_URL
-} from '../../../src/services/clients/near-intents/constants.ts'
-import { zatsToZec, zecToZats } from '../../../src/services/clients/near-intents/native-zec-swap.ts'
+} from '../../../src/services/clients/near-intents/constants'
+import { zatsToZec, zecToZats } from '../../../src/services/clients/near-intents/native-zec-swap'
 
 globalThis.location = {
   href: 'chrome-extension://test/src/background/index.js',
@@ -21,9 +21,9 @@ const {
   NativeZecNearIntentsSwapCoordinator,
   readNativeZecNearIntentsStatusViewer,
   readNativeZecNearIntentsSwapStatus
-} = await import('../../../src/services/swap/providers/near-intents/background/native-zec-swap.ts')
+} = await import('../../../src/services/swap/providers/near-intents/native-zec-swap')
 const { ConfidentialFundingApi } =
-  await import('../../../src/services/clients/near-intents/private/client.ts')
+  await import('../../../src/services/clients/near-intents/private/client')
 after(() => {
   delete globalThis.chrome
   delete globalThis.location

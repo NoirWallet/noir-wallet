@@ -51,8 +51,8 @@ import {
 } from '@/popup/services/send-transaction-analytics'
 import { useEvmSendSupport } from '@/popup/hooks/useEvmSendSupport'
 import { carryQuotePreview } from '@/popup/hooks/useQuoteReview'
-import { rheaQuoteTerms } from '@/services/swap/popup/quote-review'
-import { getShieldTransferChainIds } from '@/services/shield/popup/transfer'
+import { rheaQuoteTerms } from '@/popup/pages/swap/model/quote-review'
+import { getShieldTransferChainIds } from '@/popup/pages/shield/model/transfer'
 import {
   isCurrentAccountPrivateEvmAddress,
   resolveEvmAddressRole
@@ -69,13 +69,13 @@ import { useSettingsStore } from '@/store/settings-store'
 import { useSwapPreferences } from '@/store/swap-store'
 import { getChainEndpointRuntimeKey } from '@/core/chains/chain-endpoint-settings'
 import { LatestAttempt } from '@/lib/async-utils'
-import { rheaSwapClient } from '@/services/swap/popup/rhea-swap-client'
-import { getRheaSwapErrorMessage } from '@/services/swap/providers/rhea/popup/errors'
+import { rheaSwapClient } from '@/popup/pages/swap/client/rhea-swap-client'
+import { getRheaSwapErrorMessage } from '@/popup/pages/swap/client/rhea/errors'
 import { resolveEffectiveActiveAccountIdentity } from '@/popup/lib/effective-active-account'
 import { accountNetworksClient } from '@/popup/services/account-networks-client'
 import { receiveTargetsClient } from '@/popup/services/receive-targets-client'
-import { getEnabledSwapChains } from '@/services/swap/popup/catalog-loading'
-import { getRheaSwapQuoteDeadline, isRheaSwapQuoteFresh } from '@/services/swap/popup/page-model'
+import { getEnabledSwapChains } from '@/popup/pages/swap/model/catalog-loading'
+import { getRheaSwapQuoteDeadline, isRheaSwapQuoteFresh } from '@/popup/pages/swap/model/page-model'
 import {
   buildPublicPrivateSendPreviewRequest,
   createPublicPrivateSendPreviewKey,

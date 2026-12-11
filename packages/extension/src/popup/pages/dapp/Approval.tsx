@@ -1,3 +1,4 @@
+import { request as sendRuntimeRequest } from '@/lib/runtime-request'
 import { InlineError } from '@/popup/components/common/InlineError'
 import { LabeledCheckbox } from '@/popup/components/common/LabeledCheckbox'
 import { useState, useEffect, useLayoutEffect, useRef, useCallback } from 'react'
@@ -358,8 +359,9 @@ export function Approval() {
   const estimateApprovalFee = useCallback(
     async (tier: FeeTier): Promise<QuotedFeeEstimate> => {
       if (!requestId) throw new Error('Approval request is unavailable')
-      const response = await chrome.runtime.sendMessage({
-        type: 'ESTIMATE_APPROVAL_FEE',
+      const response = await sendRuntimeRequest({
+        type: 'dapp/approvals',
+        action: 'estimate-fee',
         requestId,
         feeTier: tier
       })
@@ -407,8 +409,9 @@ export function Approval() {
     if (!requestId) throw new Error('Approval request is unavailable')
     setIsLoading(true)
     try {
-      const response = (await chrome.runtime.sendMessage({
-        type: 'DAPP_NETWORK_FEE_TIER_CHANGE',
+      const response = (await sendRuntimeRequest({
+        type: 'dapp/fee',
+        action: 'tier',
         requestId,
         feeTier: nextTier
       })) as unknown
@@ -431,8 +434,10 @@ export function Approval() {
     if (!requestId) throw new Error('Approval request is unavailable')
     setIsLoading(true)
     try {
-      const response = (await chrome.runtime.sendMessage({
-        type: 'DAPP_EVM_FEE_SELECTION_CHANGE',
+      const response = (await sendRuntimeRequest({
+        type: 'dapp/fee',
+        action: 'selection',
+        chain: 'evm',
         requestId,
         feeSelection
       })) as unknown
@@ -456,8 +461,10 @@ export function Approval() {
     setPrivacyUpdateError('')
     setIsLoading(true)
     try {
-      const response = (await chrome.runtime.sendMessage({
-        type: 'DAPP_EVM_TRANSFER_PRIVACY_CHANGE',
+      const response = (await sendRuntimeRequest({
+        type: 'dapp/fee',
+        action: 'privacy',
+        chain: 'evm',
         requestId,
         enabled
       })) as unknown
@@ -492,8 +499,10 @@ export function Approval() {
   })()
   const loadEvmFeeTierPreviews = useCallback(async (): Promise<NetworkFeePreviews> => {
     if (!requestId) throw new Error('Approval request is unavailable')
-    const response: unknown = await chrome.runtime.sendMessage({
-      type: 'DAPP_EVM_FEE_TIER_PREVIEWS',
+    const response: unknown = await sendRuntimeRequest({
+      type: 'dapp/fee',
+      action: 'previews',
+      chain: 'evm',
       requestId
     })
     if (!response || typeof response !== 'object' || Array.isArray(response)) {
@@ -542,65 +551,64 @@ export function Approval() {
     setCanRetryLoad(false)
     let cancelled = false
 
-    chrome.runtime.sendMessage({ type: 'GET_PENDING_REQUEST', requestId }, (response: unknown) => {
-      if (cancelled) return
-      const runtimeError = chrome.runtime.lastError
-      if (runtimeError) {
-        setCanRetryLoad(true)
-        setError('Unable to load this approval request.')
-        return
-      }
+    void sendRuntimeRequest({ type: 'dapp/approvals', action: 'pending', requestId })
+      .then(response => {
+        if (cancelled) return
+        const parsed = parsePendingApprovalResponse(response, requestId)
+        if (parsed.status === 'error') {
+          setCanRetryLoad(canRetryPendingApprovalLoad(parsed.error))
+          setError(parsed.error)
+          return
+        }
 
-      const parsed = parsePendingApprovalResponse(response, requestId)
-      if (parsed.status === 'error') {
-        setCanRetryLoad(canRetryPendingApprovalLoad(parsed.error))
-        setError(parsed.error)
-        return
-      }
-
-      const requestData: Record<string, unknown> = { ...parsed.request.data }
-      const preselectedIds = Array.isArray(requestData.preselectedIds)
-        ? requestData.preselectedIds.filter((id): id is string => typeof id === 'string')
-        : []
-      setData(requestData)
-      if (
-        [
-          'connect',
-          'sendTransaction',
-          'signMessage',
-          'shieldFunds',
-          'shieldReceive',
-          'shieldTransfer'
-        ].includes(parsed.request.action) &&
-        parsed.request.walletId &&
-        parsed.request.accountId
-      ) {
-        setApprovalBinding({
-          walletId: parsed.request.walletId,
-          accountId: parsed.request.accountId
-        })
-        setWalletReady(true)
-      }
-      setSelectedIds(preselectedIds)
-      const scopeSelections: Record<string, string[]> = Object.create(null)
-      if (Array.isArray(requestData.scopes)) {
-        for (const scope of requestData.scopes) {
-          if (
-            typeof scope === 'object' &&
-            scope !== null &&
-            typeof Reflect.get(scope, 'chainId') === 'string' &&
-            Array.isArray(Reflect.get(scope, 'preselectedIds'))
-          ) {
-            scopeSelections[Reflect.get(scope, 'chainId')] = Reflect.get(
-              scope,
-              'preselectedIds'
-            ).filter((id: unknown): id is string => typeof id === 'string')
+        const requestData: Record<string, unknown> = { ...parsed.request.data }
+        const preselectedIds = Array.isArray(requestData.preselectedIds)
+          ? requestData.preselectedIds.filter((id): id is string => typeof id === 'string')
+          : []
+        setData(requestData)
+        if (
+          [
+            'connect',
+            'sendTransaction',
+            'signMessage',
+            'shieldFunds',
+            'shieldReceive',
+            'shieldTransfer'
+          ].includes(parsed.request.action) &&
+          parsed.request.walletId &&
+          parsed.request.accountId
+        ) {
+          setApprovalBinding({
+            walletId: parsed.request.walletId,
+            accountId: parsed.request.accountId
+          })
+          setWalletReady(true)
+        }
+        setSelectedIds(preselectedIds)
+        const scopeSelections: Record<string, string[]> = Object.create(null)
+        if (Array.isArray(requestData.scopes)) {
+          for (const scope of requestData.scopes) {
+            if (
+              typeof scope === 'object' &&
+              scope !== null &&
+              typeof Reflect.get(scope, 'chainId') === 'string' &&
+              Array.isArray(Reflect.get(scope, 'preselectedIds'))
+            ) {
+              scopeSelections[Reflect.get(scope, 'chainId')] = Reflect.get(
+                scope,
+                'preselectedIds'
+              ).filter((id: unknown): id is string => typeof id === 'string')
+            }
           }
         }
-      }
-      setSelectedScopes(scopeSelections)
-      setLoadedRequest(parsed.request)
-    })
+        setSelectedScopes(scopeSelections)
+        setLoadedRequest(parsed.request)
+      })
+      .catch(() => {
+        if (cancelled) return
+        setCanRetryLoad(true)
+        setError('Unable to load this approval request.')
+      })
 
     return () => {
       cancelled = true
@@ -661,8 +669,8 @@ export function Approval() {
     if (!approved) {
       setIsLoading(true)
       try {
-        await chrome.runtime.sendMessage({
-          type: 'DAPP_APPROVAL_RESULT',
+        await sendRuntimeRequest({
+          type: 'dapp/approval-result',
           requestId,
           success: false
         })
@@ -676,12 +684,14 @@ export function Approval() {
     setIsLoading(true)
     try {
       if (requiresZcashAccountReady) {
-        const response = await chrome.runtime.sendMessage({
-          type: 'GET_PENDING_REQUEST',
+        const response = await sendRuntimeRequest({
+          type: 'dapp/approvals',
+          action: 'pending',
           requestId
         })
-        if (response?.error || !response?.request) {
-          throw new Error(getResponseErrorMessage(response) || 'Request not found or expired')
+        const pending = parsePendingApprovalResponse(response, requestId)
+        if (pending.status === 'error') {
+          throw new Error(pending.error || 'Request not found or expired')
         }
       }
 
@@ -693,8 +703,9 @@ export function Approval() {
           feeTier,
           feeEstimate.feeQuote.standardMarginalFeeZats
         )
-        const approvalFee = await chrome.runtime.sendMessage({
-          type: 'ESTIMATE_APPROVAL_FEE',
+        const approvalFee = await sendRuntimeRequest({
+          type: 'dapp/approvals',
+          action: 'estimate-fee',
           requestId,
           marginalFeeZats,
           feeQuoteId: feeEstimate.feeQuote.id
@@ -726,7 +737,7 @@ export function Approval() {
 
         const resultListener = (msg: any, sender: chrome.runtime.MessageSender) => {
           if (getOwnExtensionSenderContext(sender, chrome.runtime.id) !== 'service-worker') return
-          if (msg.type === 'DAPP_TX_RESULT' && msg.requestId === requestId) {
+          if (msg.type === 'dapp/tx-result' && msg.requestId === requestId) {
             chrome.runtime.onMessage.removeListener(resultListener)
             if (resultListenerRef.current === resultListener) resultListenerRef.current = null
             if (msg.success) {
@@ -740,8 +751,8 @@ export function Approval() {
         }
         resultListenerRef.current = resultListener
         chrome.runtime.onMessage.addListener(resultListener)
-        const response = await chrome.runtime.sendMessage({
-          type: 'DAPP_APPROVAL_RESULT',
+        const response = await sendRuntimeRequest({
+          type: 'dapp/approval-result',
           requestId,
           success: true,
           marginalFeeZats,
@@ -754,8 +765,8 @@ export function Approval() {
             getResponseErrorMessage(response) || 'The approval could not be completed'
           )
       } else {
-        const response = (await chrome.runtime.sendMessage({
-          type: 'DAPP_APPROVAL_RESULT',
+        const response = (await sendRuntimeRequest({
+          type: 'dapp/approval-result',
           requestId,
           success: true,
           ...(privacyTransferEligible

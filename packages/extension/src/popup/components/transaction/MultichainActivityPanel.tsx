@@ -1,3 +1,4 @@
+import { request as sendRuntimeRequest } from '@/lib/runtime-request'
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { Icon } from '@iconify/react'
 import type { ActivityItem, ActivityReadModel } from '@/core/activity'
@@ -51,9 +52,9 @@ import type { TransactionAssetAmount } from '@/core/transactions/domain'
 import {
   confidentialFundingClient,
   getConfidentialFundingPlanId
-} from '@/services/shield/popup/confidential-funding-client'
+} from '@/popup/pages/shield/client/confidential-funding-client'
 import { getClusterSettledDestination } from '@/popup/services/multichain-activity-presentation'
-import type { SyncStateSnapshot } from '@/background/wallet/sync-scheduler'
+import type { SyncStateSnapshot } from '@/background/network/zcash/sync-scheduler'
 import { useWalletStore } from '@/store/wallet-store'
 
 interface MultichainActivityPanelProps {
@@ -300,8 +301,9 @@ export function MultichainActivityPanel({
     const request = ++historyStatusRequestSequence.current
     if (!walletId || !accountId || !showsTransparentHistory) return
     try {
-      const snapshot = (await chrome.runtime.sendMessage({
-        type: 'GET_SYNC_STATE',
+      const snapshot = (await sendRuntimeRequest({
+        type: 'network/sync',
+        action: 'state',
         walletId,
         accountId
       })) as Partial<SyncStateSnapshot>
@@ -397,15 +399,15 @@ export function MultichainActivityPanel({
     const listener = (message: unknown, sender: chrome.runtime.MessageSender) => {
       if (getOwnExtensionSenderContext(sender, chrome.runtime.id) !== 'service-worker') return
       if (!message || typeof message !== 'object' || !('type' in message)) return
-      if (message.type === 'ACCOUNT_CONTEXT_CHANGED') {
+      if (message.type === 'account/context-changed') {
         void load()
         return
       }
       if (
-        message.type !== 'TRANSACTION_ADDED' &&
-        message.type !== 'TRANSACTION_UPDATED' &&
-        message.type !== 'TRANSACTION_STATUS_UPDATED' &&
-        message.type !== 'CROSS_CHAIN_STATUS_UPDATED'
+        message.type !== 'activity/added' &&
+        message.type !== 'activity/updated' &&
+        message.type !== 'activity/status' &&
+        message.type !== 'swap/cross-chain-status'
       ) {
         return
       }
@@ -521,7 +523,7 @@ export function MultichainActivityPanel({
     const refreshPending = async () => {
       try {
         await chrome.runtime
-          .sendMessage({ type: 'RECHECK_FAST_PENDING_TRANSACTIONS', family: 'evm' })
+          .sendMessage({ type: 'activity/monitor', action: 'recheck-fast', family: 'evm' })
           .catch(() => {})
         const currentTime = Date.now()
         const shouldRefreshSupplemental =
@@ -673,7 +675,7 @@ export function MultichainActivityPanel({
               active.currentAccountId !== accountId
             )
               return
-            void chrome.runtime.sendMessage({ type: 'BACKGROUND_SYNC' }).catch(() => {})
+            void sendRuntimeRequest({ type: 'network/sync', action: 'start' }).catch(() => {})
           }}
         />
       </div>

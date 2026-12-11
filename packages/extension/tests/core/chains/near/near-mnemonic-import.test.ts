@@ -5,21 +5,21 @@ import { wordlist } from '@scure/bip39/wordlists/english'
 import { describe, it } from 'node:test'
 import ts from 'typescript'
 
-import type { SoftwareWalletPreviewDependencies } from '../../../../src/background/wallet/credentials/software-wallet-provisioning.ts'
+import type { SoftwareWalletPreviewDependencies } from '../../../../src/background/credentials/software-wallet-provisioning'
 import {
   nearImplicitAccountIdFromPublicKey,
   parseNearPublicKey
-} from '../../../../src/core/chains/near/identifiers.ts'
+} from '../../../../src/core/chains/near/identifiers'
 import {
   NEAR_IDENTITY_PIN_STORAGE_KEY,
   createNearIdentityPin,
   createNearIdentityPinStore
-} from '../../../../src/background/near/near-identity-pin.ts'
+} from '../../../../src/background/network/near/near-identity-pin'
 import {
   NEAR_NAMED_ACCOUNT_PATH,
   nearMnemonicCreatePath,
   planNearMnemonicCreate
-} from '../../../../src/core/chains/near/mnemonic-create.ts'
+} from '../../../../src/core/chains/near/mnemonic-create'
 import {
   applyNearMnemonicImportPlan,
   nearImportDirectIntent,
@@ -33,7 +33,7 @@ import {
   shouldSyncImportedSoftwareWallet,
   type NearMnemonicImportInput,
   type NearMnemonicImportSavedKey
-} from '../../../../src/core/chains/near/mnemonic-import.ts'
+} from '../../../../src/core/chains/near/mnemonic-import'
 
 const PUBLIC_KEY = 'ed25519:6j4b6zUaty6fD1awqcGCCU9JYGCWYUgdJhQrzfZhqE25'
 const IMPLICIT = nearImplicitAccountIdFromPublicKey(PUBLIC_KEY)
@@ -619,7 +619,10 @@ function loadPreviewModule(): {
 } {
   const source = ts.transpileModule(
     readFileSync(
-      new URL('../../../../src/background/wallet/credentials/software-wallet-provisioning.ts', import.meta.url),
+      new URL(
+        '../../../../src/background/credentials/software-wallet-provisioning.ts',
+        import.meta.url
+      ),
       'utf8'
     ),
     { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }

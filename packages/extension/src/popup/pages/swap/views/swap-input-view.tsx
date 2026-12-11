@@ -50,6 +50,8 @@ interface SwapInputViewProps {
   destinationIsConfidential?: boolean
   destinationAddress?: string
   spendableBalance: string
+  destinationTokenBalance?: string
+  destinationBalanceLoading?: boolean
   availableBalance?: string
   pendingBalance?: string
   recipientError?: string | null
@@ -130,6 +132,8 @@ export function SwapInputView({
   destinationIsConfidential = false,
   destinationAddress,
   spendableBalance,
+  destinationTokenBalance,
+  destinationBalanceLoading = false,
   availableBalance,
   pendingBalance,
   recipientError,
@@ -265,6 +269,13 @@ export function SwapInputView({
               : requiresRecipientAddress
                 ? 'Custom address'
                 : 'Wallet',
+            balance:
+              destinationTokenBalance !== undefined
+                ? destinationTokenBalance
+                : destinationBalanceLoading
+                  ? '—'
+                  : undefined,
+            balanceLoading: destinationBalanceLoading && destinationTokenBalance === undefined,
             accountAction:
               !hideAccountDetails &&
               !hideReceiveAddress &&

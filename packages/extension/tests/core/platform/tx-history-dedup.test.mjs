@@ -7,7 +7,7 @@ import {
   isTransparentReceive,
   localTxHashSet,
   isDuplicateWasmRow
-} from '../../../src/lib/tx-history-dedup.ts'
+} from '../../../src/lib/tx-history-dedup'
 
 function tx(overrides) {
   return {

@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import { expect } from '@playwright/test'
-import { AssetPriceStore, resolveAssetPriceSnapshot } from '../../../src/store/price/background.ts'
+import { AssetPriceStore, resolveAssetPriceSnapshot } from '../../../src/store/price/background'
 import {
   ASSET_PRICE_EXPIRES_MS,
   ASSET_PRICE_SOURCE,
@@ -8,13 +8,13 @@ import {
   catalogPriceAssetId,
   findAssetPrice,
   isFreshWalletAssetPrice
-} from '../../../src/core/prices/asset-price.ts'
+} from '../../../src/core/prices/asset-price'
 import {
   ChromeAssetPriceCacheScope,
   getAssetPriceCacheStorageKey
-} from '../../../src/store/price/chrome-asset-price-cache-scope.ts'
-import { AssetPriceClient } from '../../../src/store/price/index.ts'
-import { readDefiLlamaSwapPrice } from '../../../src/services/market/defi-llama-swap-price.ts'
+} from '../../../src/store/price/chrome-asset-price-cache-scope'
+import { AssetPriceClient } from '../../../src/store/price/index'
+import { readDefiLlamaSwapPrice } from '../../../src/services/market/defi-llama-swap-price'
 
 globalThis.__ENABLED_CHAIN_FEATURE_FLAGS__ = ['chain.zcash', 'chain.evm']
 
@@ -325,7 +325,7 @@ test('sends targeted refresh intent with the active runtime network', async () =
     return { result: null }
   })
   await client.refresh('mainnet', ETH)
-  expect(messages).toEqual([{ type: 'REFRESH_ASSET_PRICES', network: 'mainnet', assetId: ETH }])
+  expect(messages).toEqual([{ type: 'price/refresh', network: 'mainnet', assetId: ETH }])
 })
 
 test('shares visible refresh across multiple extension windows and stops when all are hidden', async t => {

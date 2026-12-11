@@ -32,11 +32,11 @@ const [
   { useWalletStore },
   { credentialSession }
 ] = await Promise.all([
-  import('../../../src/background/wallet/session-lifecycle.ts'),
-  import('../../../src/background/wallet/zcash-wallet-runtime.ts'),
-  import('../../../src/core/wallet/secure-storage.ts'),
-  import('../../../src/store/wallet-store.ts'),
-  import('../../../src/background/wallet/credentials/credential-session.ts')
+  import('../../../src/background/wallet/session/session-lifecycle'),
+  import('../../../src/background/network/zcash/zcash-wallet-runtime'),
+  import('../../../src/core/wallet/secure-storage'),
+  import('../../../src/store/wallet-store'),
+  import('../../../src/background/wallet/session/credential-session')
 ])
 
 after(() => {
@@ -129,7 +129,7 @@ test('additional software wallet provision succeeds after selecting a native acc
   const source = ts.transpileModule(
     readFileSync(
       new URL(
-        '../../../src/background/wallet/credentials/software-wallet-provisioning.ts',
+        '../../../src/background/credentials/software-wallet-provisioning.ts',
         import.meta.url
       ),
       'utf8'
@@ -164,7 +164,7 @@ test('additional software wallet provision succeeds after selecting a native acc
     '@/core/wallet/hardware-wallet-data': { isZcashHardwareKeySource: () => false },
     '@scure/bip39': { validateMnemonic: () => true },
     '@scure/bip39/wordlists/english': { wordlist: [] },
-    '../zcash-wallet-runtime': { backgroundZcashWalletRuntime: runtime },
+    '../../network/zcash/zcash-wallet-runtime': { backgroundZcashWalletRuntime: runtime },
     '@/config/wallet': {},
     '@/store/wallet-store': {
       rehydrateWalletStore: async () => {},
@@ -175,7 +175,7 @@ test('additional software wallet provision succeeds after selecting a native acc
     './credential-lifecycle': {
       credentialLifecycle: { synchronizeRetainedV1: async () => ({ status: 'synchronized' }) }
     },
-    './credential-session': {
+    '../session/credential-session': {
       credentialSession: {
         hasUnlockSession: async () => true,
         getProvisioningPassword: async () => 'synthetic-password',
@@ -186,7 +186,7 @@ test('additional software wallet provision succeeds after selecting a native acc
         }
       }
     },
-    '../sync-scheduler': {
+    '../../network/zcash/sync-scheduler': {
       syncScheduler: {
         pauseForTx() {},
         abortSync() {},
@@ -211,10 +211,10 @@ test('additional software wallet provision succeeds after selecting a native acc
       takeNearMnemonicImportChoice: async () => null,
       shouldSyncImportedSoftwareWallet: duplicate => duplicate === false
     },
-    '@/background/near/near-mnemonic-create': {
+    '@/background/network/near/near-mnemonic-create': {
       prepareMnemonicNearAccount: async () => ({ finish: () => 'congratulations' })
     },
-    '@/background/near/near-mnemonic-import': {
+    '@/background/network/near/near-mnemonic-import': {
       prepareImportedMnemonicNearAccount: async () => 'congratulations'
     }
   }
@@ -256,11 +256,11 @@ test('Ledger Zcash provisioning recovers a cold runtime from an unlocked EVM acc
     { credentialLifecycle },
     { syncScheduler }
   ] = await Promise.all([
-    import('../../../src/background/wallet/credentials/hardware-wallet-provisioning.ts'),
-    import('../../../src/background/wallet/zcash-wallet-runtime.ts'),
-    import('../../../src/core/wallet/hardware-wallet-data.ts'),
-    import('../../../src/background/wallet/credentials/credential-lifecycle.ts'),
-    import('../../../src/background/wallet/sync-scheduler.ts')
+    import('../../../src/background/credentials/hardware-wallet-provisioning'),
+    import('../../../src/background/network/zcash/zcash-wallet-runtime'),
+    import('../../../src/core/wallet/hardware-wallet-data'),
+    import('../../../src/background/credentials/credential-lifecycle'),
+    import('../../../src/background/network/zcash/sync-scheduler')
   ])
   const originalState = useWalletStore.getState()
   const originalChainFlags = globalThis.__ENABLED_CHAIN_FEATURE_FLAGS__
@@ -513,7 +513,7 @@ for (const vendor of ['keystone', 'ledger']) {
 function readWalletFactory(filename, name) {
   const source = ts.createSourceFile(
     filename,
-    readFileSync(new URL(`../../../src/background/wallet/${filename}`, import.meta.url), 'utf8'),
+    readFileSync(new URL(`../../../src/background/${filename}`, import.meta.url), 'utf8'),
     ts.ScriptTarget.Latest,
     true
   )
@@ -526,8 +526,8 @@ function readWalletFactory(filename, name) {
 
 test('a switch cannot report success or schedule sync after reselecting its account', async () => {
   const factories = [
-    readWalletFactory('zcash-account-operations.ts', 'createZcashAccountOperations'),
-    readWalletFactory('account-switch.ts', 'createAccountSwitchHandlers')
+    readWalletFactory('network/zcash/zcash-account-operations.ts', 'createZcashAccountOperations'),
+    readWalletFactory('accounts/account-switch.ts', 'createAccountSwitchHandlers')
   ]
   const compiled = ts.transpileModule(factories.join('\n'), {
     compilerOptions: { module: ts.ModuleKind.None, target: ts.ScriptTarget.ES2022 }

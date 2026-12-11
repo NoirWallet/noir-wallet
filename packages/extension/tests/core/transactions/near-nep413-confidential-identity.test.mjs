@@ -1,14 +1,14 @@
 import { test } from 'node:test'
 import { expect } from '@playwright/test'
 
-import { ConfidentialFundingApi } from '../../../src/services/clients/near-intents/private/client.ts'
-import { confidentialSigningChainId } from '../../../src/services/shield/providers/near-confidential/background/coordinator.ts'
-import { ConfidentialFundingSigner } from '../../../src/services/shield/providers/near-confidential/background/signer.ts'
-import { ChromeConfidentialFundingStore } from '../../../src/services/shield/providers/near-confidential/background/store.ts'
+import { ConfidentialFundingApi } from '../../../src/services/clients/near-intents/private/client'
+import { confidentialSigningChainId } from '../../../src/services/shield/providers/near-confidential/coordinator'
+import { ConfidentialFundingSigner } from '../../../src/services/shield/providers/near-confidential/signer'
+import { ChromeConfidentialFundingStore } from '../../../src/services/shield/providers/near-confidential/store'
 import {
   NEAR_MOVE_EVM_PRINCIPAL,
   planNearIncognitoCluster
-} from '../../../src/core/chains/near/near-incognito-move.ts'
+} from '../../../src/core/chains/near/near-incognito-move'
 
 const NAMED = 'alice.near'
 const IMPLICIT = 'ab'.repeat(32)

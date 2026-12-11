@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import { expect } from '@playwright/test'
-import { replaceV1CredentialPassword } from '../../../src/core/wallet/v1-password-change.ts'
-import { replaceRetainedV1Envelopes } from '../../../src/infrastructure/keyring/migration/retained-v1-password-change.ts'
+import { replaceV1CredentialPassword } from '../../../src/core/wallet/v1-password-change'
+import { replaceRetainedV1Envelopes } from '../../../src/infrastructure/keyring/migration/retained-v1-password-change'
 
 function fakeStorage(initial, { corruptReplacement = false, failRollback = false } = {}) {
   let values = structuredClone(initial)

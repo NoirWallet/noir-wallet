@@ -2,18 +2,18 @@ import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
 import { base58 } from '@scure/base'
 
-import { NEAR_NETWORKS } from '../../../../src/config/networks.ts'
+import { NEAR_NETWORKS } from '../../../../src/config/networks'
 import {
   mlDsa65PublicKeyHash,
   NEAR_ML_DSA_65_PUBLIC_KEY_BYTES
-} from '../../../../src/core/chains/near/index.ts'
-import { observeNearAccountAccess } from '../../../../src/background/near/near-account-access-observation.ts'
-import { nearChainAccessKeysFromList } from '../../../../src/infrastructure/chains/near/access-keys/chain-snapshot.ts'
-import { parseNearAccessKeyList } from '../../../../src/infrastructure/chains/near/near-rpc-codecs.ts'
+} from '../../../../src/core/chains/near/index'
+import { observeNearAccountAccess } from '../../../../src/background/network/near/near-account-access-observation'
+import { nearChainAccessKeysFromList } from '../../../../src/infrastructure/chains/near/access-keys/chain-snapshot'
+import { parseNearAccessKeyList } from '../../../../src/infrastructure/chains/near/near-rpc-codecs'
 import {
   createNearRpcClient,
   NearRpcError
-} from '../../../../src/infrastructure/chains/near/near-rpc-client.ts'
+} from '../../../../src/infrastructure/chains/near/near-rpc-client'
 
 const blockHash = '11111111111111111111111111111111'
 const ed25519Key = 'ed25519:3StNUx6QwKCgDxygKPgFXhuaz5TVpy3t3WFg6Q9h7j2D'

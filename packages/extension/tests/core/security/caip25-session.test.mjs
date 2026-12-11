@@ -5,13 +5,13 @@ import {
   caip25SessionAllowsMethod,
   parseCaip25CreateSessionRequest,
   parseCaip27InvokeMethodRequest
-} from '../../../src/core/dapp/caip25.ts'
+} from '../../../src/core/dapp/caip25'
 import {
   DAppManager,
   parseStoredDAppConnection,
   pruneDAppAccountReferences,
   replaceDAppCaip25Session
-} from '../../../src/core/dapp/dapp-manager.ts'
+} from '../../../src/core/dapp/dapp-manager'
 
 const ethereum = 'eip155:1'
 const bitcoin = 'bip122:000000000019d6689c085ae165831e93'

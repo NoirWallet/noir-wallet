@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { handleEvmWalletChoiceMessage } from '../../../../src/background/dapp/evm-wallet-choice.ts'
+import { handleEvmWalletChoiceMessage } from '../../../../src/background/dapp/shared/evm-wallet-choice'
 
 function event() {
   const listeners = new Set()
@@ -59,15 +59,19 @@ test('wallet selection follows its source window and enforces request lifecycle'
       assert.equal(handleEvmWalletChoiceMessage(message, sender, resolve), true)
     })
   try {
-    const pending = send({ type: 'REQUEST_EVM_WALLET_CHOICE', wallets }, source)
+    const pending = send(
+      { type: 'dapp/wallet-choice', action: 'request', chain: 'evm', wallets },
+      source
+    )
     await new Promise(resolve => setImmediate(resolve))
     assert.equal(created[0].left, -595)
     assert.equal(created[0].top, -100)
     const requestId = new URLSearchParams(created[0].url.split('?')[1]).get('requestId')
     const ui = { id: 'noir-test', url: created[0].url, tab: { id: 9, windowId: 8 } }
-    const query = { type: 'GET_EVM_WALLET_CHOICE', requestId }
+    const query = { type: 'dapp/wallet-choice', action: 'get', chain: 'evm', requestId }
     assert.match(
-      (await send({ type: 'REQUEST_EVM_WALLET_CHOICE', wallets }, source)).error,
+      (await send({ type: 'dapp/wallet-choice', action: 'request', chain: 'evm', wallets }, source))
+        .error,
       /already open/
     )
     assert.match((await send(query, source)).error, /no longer available/)
@@ -79,17 +83,17 @@ test('wallet selection follows its source window and enforces request lifecycle'
     assert.equal(request.origin, 'https://chainlist.test')
     assert.equal(request.wallets[0].name, 'Noir Wallet')
     assert.match(
-      (await send({ type: 'RESOLVE_EVM_WALLET_CHOICE', requestId, walletId: 'not-listed' }, ui))
+      (await send({ type: 'dapp/wallet-choice', action: 'resolve', chain: 'evm', requestId, walletId: 'not-listed' }, ui))
         .error,
       /available wallet/
     )
     assert.deepEqual(
-      await send({ type: 'RESOLVE_EVM_WALLET_CHOICE', requestId, walletId: 'wallet-other' }, ui),
+      await send({ type: 'dapp/wallet-choice', action: 'resolve', chain: 'evm', requestId, walletId: 'wallet-other' }, ui),
       { result: true }
     )
     assert.deepEqual(await pending, { result: 'wallet-other' })
     const navigated = send(
-      { type: 'REQUEST_EVM_WALLET_CHOICE', wallets },
+      { type: 'dapp/wallet-choice', action: 'request', chain: 'evm', wallets },
       { ...source, tab: { ...source.tab, windowId: 79 } }
     )
     await new Promise(resolve => setImmediate(resolve))
@@ -98,7 +102,7 @@ test('wallet selection follows its source window and enforces request lifecycle'
     chrome.tabs.onUpdated.emit(4, { status: 'loading' })
     assert.match((await navigated).error, /website changed/)
     const closed = send(
-      { type: 'REQUEST_EVM_WALLET_CHOICE', wallets },
+      { type: 'dapp/wallet-choice', action: 'request', chain: 'evm', wallets },
       { ...source, tab: { ...source.tab, windowId: 78 } }
     )
     await new Promise(resolve => setImmediate(resolve))
@@ -111,7 +115,7 @@ test('wallet selection follows its source window and enforces request lifecycle'
     assert.equal(chrome.windows.onRemoved.size, 0)
     assert.equal(removed.length, 3)
     const unauthorized = await send(
-      { type: 'REQUEST_EVM_WALLET_CHOICE', wallets },
+      { type: 'dapp/wallet-choice', action: 'request', chain: 'evm', wallets },
       { ...source, id: 'other-extension' }
     )
     assert.match(unauthorized.error, /Unauthorized/)

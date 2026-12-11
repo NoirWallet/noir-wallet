@@ -7,7 +7,7 @@ import {
   poolOf,
   shortDate,
   suggestedOf
-} from '../src/home/campaignCopy.ts'
+} from '../src/home/campaignCopy'
 
 // The live campaign on 2026-11-28
 const LIVE = {

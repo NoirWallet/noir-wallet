@@ -1,13 +1,13 @@
 import assert from 'node:assert/strict'
 import { it } from 'node:test'
-import { getEvmNetworkConfig } from '../../../../src/config/networks.ts'
+import { getEvmNetworkConfig } from '../../../../src/config/networks'
 import {
   DEFAULT_CHAIN_ENDPOINT_SETTINGS,
   parseCustomEvmNetwork
-} from '../../../../src/core/chains/chain-endpoint-settings.ts'
-import { saveCustomEvmNetworkSettings } from '../../../../src/core/chains/custom-evm-network-settings.ts'
-import { resolveEvmNetworkCatalog } from '../../../../src/core/chains/evm-runtime-config.ts'
-import { createBackgroundEvmTransferAssetRegistry } from '../../../../src/background/transactions/transfer/evm-transfer-assets.ts'
+} from '../../../../src/core/chains/chain-endpoint-settings'
+import { saveCustomEvmNetworkSettings } from '../../../../src/core/chains/custom-evm-network-settings'
+import { resolveEvmNetworkCatalog } from '../../../../src/core/chains/evm-runtime-config'
+import { createBackgroundEvmTransferAssetRegistry } from '../../../../src/background/network/evm/evm-transfer-assets'
 
 function customNetwork(chainId, numericChainId) {
   return parseCustomEvmNetwork({

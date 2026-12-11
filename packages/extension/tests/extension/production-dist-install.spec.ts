@@ -68,13 +68,17 @@ test('installs the production dist without test-only extension surfaces', async 
     await waitForBackgroundWalletInitialization(popup)
 
     await expect(
-      popup.evaluate(() => chrome.runtime.sendMessage({ type: 'GET_NETWORK_MODE' }))
+      popup.evaluate(() => chrome.runtime.sendMessage({ type: 'network/settings', action: 'mode' }))
     ).resolves.toEqual({
       result: { networkMode: 'mainnet', restartRequired: false }
     })
     await expect(
       popup.evaluate(() =>
-        chrome.runtime.sendMessage({ type: 'SWITCH_NETWORK_MODE', networkMode: 'testnet' })
+        chrome.runtime.sendMessage({
+          type: 'network/settings',
+          action: 'switch-mode',
+          networkMode: 'testnet'
+        })
       )
     ).resolves.toEqual({ error: 'Unlock the wallet before switching networks' })
   } finally {

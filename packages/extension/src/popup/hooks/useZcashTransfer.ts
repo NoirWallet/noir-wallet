@@ -1,4 +1,4 @@
-import { getNativeZecNearIntentsSwap } from '@/services/swap/popup/native-zec-swap-client'
+import { getNativeZecNearIntentsSwap } from '@/popup/pages/swap/client/native-zec-swap-client'
 import { ZEC_ZCASH_ASSET } from '@/services/clients/near-intents/assets'
 import {
   sameNativeZecQuoteBinding,
@@ -14,7 +14,7 @@ import { useZcashPrivateSendPreview } from '@/popup/hooks/useZcashPrivateSendPre
 import { isZcashHardwareKeySource } from '@/core/wallet/hardware-wallet-data'
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { carryQuotePreview } from '@/popup/hooks/useQuoteReview'
-import { rheaQuoteTerms } from '@/services/swap/popup/quote-review'
+import { rheaQuoteTerms } from '@/popup/pages/swap/model/quote-review'
 import { getSwapQuoteNotice } from '@/services/swap/providers/rhea/quote-errors'
 import { openHardwareSignAndWait, openHardwareSignTab } from '@/lib/hardware-tab'
 import { isSidePanelSurface } from '@/lib/extension-display-mode'

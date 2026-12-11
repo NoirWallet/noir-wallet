@@ -9,7 +9,7 @@ import {
   parsePersonalSignRequest,
   parseTypedDataV4Request,
   toEip1193ChainId
-} from '../../../src/core/dapp/eip1193.ts'
+} from '../../../src/core/dapp/eip1193'
 
 const chain = {
   chainId: 'eip155:1',

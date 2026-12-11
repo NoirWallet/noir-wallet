@@ -1,25 +1,25 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { resolveScopedZcashActivityTransaction } from '../../../../src/popup/services/zcash-activity-detail.ts'
-import { isWalletSnapshotIntegrityError } from '../../../../src/lib/wallet-snapshot-errors.ts'
-import { isWalletSnapshotRecoveryError, classifyError } from '../../../../src/lib/errors.ts'
+import { resolveScopedZcashActivityTransaction } from '../../../../src/popup/services/zcash-activity-detail'
+import { isWalletSnapshotIntegrityError } from '../../../../src/lib/wallet-snapshot-errors'
+import { isWalletSnapshotRecoveryError, classifyError } from '../../../../src/lib/errors'
 import {
   getSpeedUpConfirmationError,
   resolveWalletSnapshotRecoveryTarget
-} from '../../../../src/lib/transaction-replacement.ts'
-import { getStoredTransparentAddressPath } from '../../../../src/lib/zcash-derivation.ts'
+} from '../../../../src/lib/transaction-replacement'
+import { getStoredTransparentAddressPath } from '../../../../src/lib/zcash-derivation'
 import {
   getActivityTransactionReferences,
   isActivityTransactionHash
-} from '../../../../src/popup/services/activity-transaction-references.ts'
+} from '../../../../src/popup/services/activity-transaction-references'
 import {
   buildMyAccountRecipientGroups,
   buildMyWalletRecipientGroups
-} from '../../../../src/popup/services/recipient-selector-model.ts'
-import { formatWalletNameAtIndex } from '../../../../src/lib/format.ts'
-import { mapZcashV1TransactionToActivityItem } from '../../../../src/infrastructure/activity/zcash-v1-activity-source.ts'
-import { getActivityFailureLabel } from '../../../../src/popup/services/multichain-activity-presentation.ts'
-import { isActivityModelForScope } from '../../../../src/popup/services/activity-list-model.ts'
+} from '../../../../src/popup/services/recipient-selector-model'
+import { formatWalletNameAtIndex } from '../../../../src/lib/format'
+import { mapZcashV1TransactionToActivityItem } from '../../../../src/infrastructure/activity/zcash-v1-activity-source'
+import { getActivityFailureLabel } from '../../../../src/popup/services/multichain-activity-presentation'
+import { isActivityModelForScope } from '../../../../src/popup/services/activity-list-model'
 
 const expiredSend = {
   id: 'tx-1',

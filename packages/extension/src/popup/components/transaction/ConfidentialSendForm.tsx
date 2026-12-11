@@ -20,7 +20,7 @@ import { useShieldBalances } from '@/popup/hooks/useShieldBalances'
 import { resolveEffectiveActiveAccountIdentity } from '@/popup/lib/effective-active-account'
 import { useAssetPrices } from '@/popup/hooks/useAssetPrices'
 import { findAssetPrice } from '@/core/prices'
-import { canAuthorizeNearConfidentialShield } from '@/services/shield/popup/login'
+import { canAuthorizeNearConfidentialShield } from '@/popup/pages/shield/model/login'
 import { useNearMessageKeyFacts } from '@/popup/hooks/useNearMessageKeyFacts'
 import { formatSendFiatValue } from '@/popup/services/send-transfer-model'
 import { useNavigate } from '@/popup/provider/Router'
@@ -48,16 +48,16 @@ import {
   type TransactionNoticeContent
 } from '@/popup/components/transaction/TransactionNotice'
 import { ShieldHardwareTabNotice } from '@/popup/components/transaction/ShieldHardwareTabNotice'
-import { needsShieldHardwareTab } from '@/services/shield/popup/hardware-tab'
-import { buildShieldActionPath } from '@/services/shield/popup/action-selection'
+import { needsShieldHardwareTab } from '@/popup/pages/shield/client/hardware-tab'
+import { buildShieldActionPath } from '@/popup/pages/shield/model/action-selection'
 import { getSwapQuoteNotice } from '@/services/swap/providers/rhea/quote-errors'
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/popup/components/ui/dialog'
 import {
   confidentialFundingClient,
   type PrepareConfidentialFundingRequest
-} from '@/services/shield/popup/confidential-funding-client'
+} from '@/popup/pages/shield/client/confidential-funding-client'
 import { resolveManagedNearIntentsCatalog } from '@/services/clients/near-intents/asset-manager-client'
-import { swapTokenCatalogClient } from '@/services/swap/popup/token-catalog-client'
+import { swapTokenCatalogClient } from '@/popup/pages/swap/client/token-catalog-client'
 import {
   buildExternalShieldWithdrawRequest,
   canOpenShieldActivity,
@@ -73,7 +73,7 @@ import {
   selectDefaultShieldWithdrawSource,
   resolveShieldManagedAsset,
   type ShieldFundingAsset
-} from '@/services/shield/popup/transfer'
+} from '@/popup/pages/shield/model/transfer'
 import {
   normalizePrivateBalanceTransferInput,
   resolvePrivateBalanceTransferAmount
@@ -82,7 +82,7 @@ import { estimateConfidentialSendTime } from '@/popup/services/send-time-estimat
 import {
   confidentialQuoteTerms,
   quoteReviewPrimaryAction
-} from '@/services/swap/popup/quote-review'
+} from '@/popup/pages/swap/model/quote-review'
 
 function withdrawChainIconAlias(chain: ShieldFundingAsset['chain']['chain']): string {
   return chain.family === 'evm'

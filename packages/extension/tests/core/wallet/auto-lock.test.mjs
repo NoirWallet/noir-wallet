@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import { expect } from '@playwright/test'
-import { AutoLockCoordinator } from '../../../src/background/wallet/auto-lock.ts'
+import { AutoLockCoordinator } from '../../../src/background/wallet/session/auto-lock'
 
 function setup({
   autoLockMs = 60_000,

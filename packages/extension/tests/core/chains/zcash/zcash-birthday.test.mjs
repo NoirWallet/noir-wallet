@@ -9,13 +9,13 @@ import {
   isValidZcashBirthdayHeight,
   parseZcashBirthdayHeightInput,
   selectCachedChainTipHeight
-} from '../../../../src/core/wallet/birthday-height.ts'
-import dayjs from '../../../../src/lib/dayjs.ts'
+} from '../../../../src/core/wallet/birthday-height'
+import dayjs from '../../../../src/lib/dayjs'
 import {
   formatBirthdayDisplay,
   getBirthdayDateFromBlockTimestamp,
   getUtcDayStartTimestamp
-} from '../../../../src/lib/zcash-birthday.ts'
+} from '../../../../src/lib/zcash-birthday'
 
 test.describe('Zcash birthday height', () => {
   test('selects the newest safe cached chain height', () => {

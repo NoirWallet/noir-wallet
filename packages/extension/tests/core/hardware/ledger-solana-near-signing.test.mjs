@@ -3,11 +3,11 @@ import { it } from 'node:test'
 import { ed25519 } from '@noble/curves/ed25519'
 import { VersionedTransaction } from '@solana/web3.js'
 import { utils } from 'near-api-js'
-import { parseChainId } from '../../../src/core/chains/registry/index.ts'
-import { buildSolanaNativeTransfer } from '../../../src/infrastructure/chains/solana/solana-transaction-builder.ts'
-import { encodeSolanaBase58 } from '../../../src/infrastructure/chains/solana/solana-rpc-codecs.ts'
-import { SolanaMultichainSigningClient } from '../../../src/infrastructure/keyring/multichain/solana-signing-client.ts'
-import { NearMultichainSigningClient } from '../../../src/infrastructure/keyring/multichain/near-signing-client.ts'
+import { parseChainId } from '../../../src/core/chains/registry/index'
+import { buildSolanaNativeTransfer } from '../../../src/infrastructure/chains/solana/solana-transaction-builder'
+import { encodeSolanaBase58 } from '../../../src/infrastructure/chains/solana/solana-rpc-codecs'
+import { SolanaMultichainSigningClient } from '../../../src/infrastructure/keyring/multichain/solana-signing-client'
+import { NearMultichainSigningClient } from '../../../src/infrastructure/keyring/multichain/near-signing-client'
 
 const credentials = {
   getCredentialBinding: async () => {

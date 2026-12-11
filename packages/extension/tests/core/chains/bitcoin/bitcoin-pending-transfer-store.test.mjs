@@ -6,13 +6,13 @@ import { initEccLib, networks, payments, Psbt, Transaction } from 'bitcoinjs-lib
 import {
   parseTransactionId,
   parseTransactionSegmentId
-} from '../../../../src/core/transactions/domain/index.ts'
-import { parseSigningCommandId } from '../../../../src/core/keyring/ports/index.ts'
+} from '../../../../src/core/transactions/domain/index'
+import { parseSigningCommandId } from '../../../../src/core/keyring/ports/index'
 import {
   buildBitcoinPsbt,
   ChromeSessionBitcoinPendingTransferStore,
   selectBitcoinCoins
-} from '../../../../src/infrastructure/chains/bitcoin/index.ts'
+} from '../../../../src/infrastructure/chains/bitcoin/index'
 
 initEccLib(secp256k1)
 

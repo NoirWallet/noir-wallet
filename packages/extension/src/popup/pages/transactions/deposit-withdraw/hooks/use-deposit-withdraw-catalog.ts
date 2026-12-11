@@ -5,14 +5,14 @@ import type { IntentsManagedAsset, NearIntentsToken } from '@/services/clients/n
 import {
   canAuthorizeNearConfidentialShield,
   nearShieldKeyUnsupported
-} from '@/services/shield/popup/login'
+} from '@/popup/pages/shield/model/login'
 import { useNearMessageKeyFacts } from '@/popup/hooks/useNearMessageKeyFacts'
 import { getPrivateTransferChainIds } from '@/popup/services/private-balance-transfer'
-import { getShieldTransferChainIds } from '@/services/shield/popup/transfer'
+import { getShieldTransferChainIds } from '@/popup/pages/shield/model/transfer'
 import { initialBalanceTransferDraft } from '@/popup/services/balance-transfer-draft'
-import { readShieldTransferPreference } from '@/services/shield/popup/transfer-preference'
+import { readShieldTransferPreference } from '@/popup/pages/shield/model/transfer-preference'
 import { resolveManagedNearIntentsCatalog } from '@/services/clients/near-intents/asset-manager-client'
-import { swapTokenCatalogClient } from '@/services/swap/popup/token-catalog-client'
+import { swapTokenCatalogClient } from '@/popup/pages/swap/client/token-catalog-client'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useShieldBalances } from '@/popup/hooks/useShieldBalances'
 

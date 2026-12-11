@@ -1,8 +1,8 @@
 import { test } from 'node:test'
 import { expect } from '@playwright/test'
 
-import { SOLANA_NETWORKS } from '../../../../src/config/networks.ts'
-import { createSolanaActivityHistorySource } from '../../../../src/infrastructure/chains/solana/solana-activity-history-source.ts'
+import { SOLANA_NETWORKS } from '../../../../src/config/networks'
+import { createSolanaActivityHistorySource } from '../../../../src/infrastructure/chains/solana/solana-activity-history-source'
 
 const owner = '11111111111111111111111111111111'
 const tokenAccount = '11111111111111111111111111111112'

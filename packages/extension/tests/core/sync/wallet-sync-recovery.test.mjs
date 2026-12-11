@@ -2,17 +2,17 @@ import { test as it } from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import ts from 'typescript'
-import { ZcashWorkerClient } from '../../../src/core/worker/client.ts'
-import { isValidZcashBirthdayHeight } from '../../../src/core/wallet/birthday-height.ts'
+import { ZcashWorkerClient } from '../../../src/core/worker/client'
+import { isValidZcashBirthdayHeight } from '../../../src/core/wallet/birthday-height'
 
 const describe = it.describe
 
 const zcashWalletRuntimeSource = readFileSync(
-  new URL('../../../src/background/wallet/zcash-wallet-runtime.ts', import.meta.url),
+  new URL('../../../src/background/network/zcash/zcash-wallet-runtime.ts', import.meta.url),
   'utf-8'
 )
 const syncSchedulerSource = readFileSync(
-  new URL('../../../src/background/wallet/sync-scheduler.ts', import.meta.url),
+  new URL('../../../src/background/network/zcash/sync-scheduler.ts', import.meta.url),
   'utf-8'
 )
 const walletCleanupSource = readFileSync(
@@ -20,11 +20,11 @@ const walletCleanupSource = readFileSync(
   'utf-8'
 )
 const zcashRoutesSource = readFileSync(
-  new URL('../../../src/background/wallet/zcash-wallet-messages.ts', import.meta.url),
+  new URL('../../../src/background/network/zcash/zcash-wallet-messages.ts', import.meta.url),
   'utf-8'
 )
 const zcashAccountOperationsSource = readFileSync(
-  new URL('../../../src/background/wallet/zcash-account-operations.ts', import.meta.url),
+  new URL('../../../src/background/network/zcash/zcash-account-operations.ts', import.meta.url),
   'utf-8'
 )
 const offscreenSource = readFileSync(
@@ -75,7 +75,7 @@ it('targets only a dispatched batch and preserves its committed response on a la
       const [start, interrupt] = requests
       const { walletId, batchId, ownerId, ownerStartedAt } = start.payload
       assert.equal(typeof batchId, 'string')
-      assert.equal(interrupt.type, 'KEYRING_WORKER_RPC')
+      assert.equal(interrupt.type, 'platform/keyring/rpc')
       assert.equal(interrupt.method, 'wallet.interruptSyncBatch')
       assert.deepEqual(interrupt.payload, { walletId, batchId, ownerId, ownerStartedAt })
     } finally {
@@ -440,9 +440,9 @@ describe('Wallet sync recovery', () => {
     globalThis.chrome = {
       storage: { local: storage, session: storage, onChanged: { addListener: () => {} } }
     }
-    const { SyncScheduler } = await import('../../../src/background/wallet/sync-scheduler.ts')
+    const { SyncScheduler } = await import('../../../src/background/network/zcash/sync-scheduler')
     const { backgroundZcashWalletRuntime } =
-      await import('../../../src/background/wallet/zcash-wallet-runtime.ts')
+      await import('../../../src/background/network/zcash/zcash-wallet-runtime')
     const originalSyncRequested = backgroundZcashWalletRuntime.onSyncRequested
     const originalAbortRequested = backgroundZcashWalletRuntime.onSyncAbortRequested
     const originalSyncProgress = backgroundZcashWalletRuntime.onSyncProgress

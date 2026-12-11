@@ -1,3 +1,5 @@
+import { request } from '@/lib/runtime-request'
+import { runtimeReplyRecord } from '@/background/runtime/response'
 import { parseStorageV2GenerationId } from '@/infrastructure/persistence/schema'
 import type { StorageV2GenerationId } from '@/ports/repositories'
 
@@ -38,7 +40,7 @@ function runtimeError(response: Record<string, unknown>, fallback: string): neve
 }
 
 export function createNativeHardwareWalletClient(
-  send: RuntimeMessenger = message => chrome.runtime.sendMessage(message)
+  send: RuntimeMessenger = async message => runtimeReplyRecord(await request(message))
 ) {
   return Object.freeze({
     async renameWallet(
@@ -46,7 +48,7 @@ export function createNativeHardwareWalletClient(
       displayName: string
     ): Promise<NativeHardwareWalletMutationResult> {
       const response = readRecord(
-        await send({ type: 'RENAME_WALLET', walletId, displayName }),
+        await send({ type: 'wallet/rename', walletId, displayName }),
         'Wallet rename response'
       )
       if (response.success !== true) runtimeError(response, 'Wallet rename failed')
@@ -72,7 +74,7 @@ export function createNativeHardwareWalletClient(
 
     async removeWallet(walletId: string): Promise<void> {
       const response = readRecord(
-        await send({ type: 'REMOVE_WALLET', walletId }),
+        await send({ type: 'wallet/remove', walletId }),
         'Wallet removal response'
       )
       if (response.success !== true) runtimeError(response, 'Wallet removal failed')

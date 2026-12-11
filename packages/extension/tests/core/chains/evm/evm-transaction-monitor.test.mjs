@@ -4,9 +4,9 @@ import { expect } from '@playwright/test'
 import {
   parseTransactionId,
   parseTransactionSegmentId
-} from '../../../../src/core/transactions/domain/index.ts'
-import { EvmTransactionMonitor } from '../../../../src/infrastructure/chains/evm/index.ts'
-import { InMemoryTransactionRepository } from '../../../../src/infrastructure/persistence/repositories/index.ts'
+} from '../../../../src/core/transactions/domain/index'
+import { EvmTransactionMonitor } from '../../../../src/infrastructure/chains/evm/index'
+import { InMemoryTransactionRepository } from '../../../../src/infrastructure/persistence/repositories/index'
 
 const chainId = 'eip155:1'
 const transactionHash = `0x${'a'.repeat(64)}`

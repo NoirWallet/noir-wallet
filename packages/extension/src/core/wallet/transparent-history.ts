@@ -1,7 +1,7 @@
-import { ZEC_DECIMALS } from '../../config/wallet.ts'
-import { safeBig } from '../../lib/big.ts'
-import { formatBaseUnitDecimalAmount } from '../../lib/number-format.ts'
-import { isTransparentZcashAddress } from '../../lib/zcash-memo.ts'
+import { ZEC_DECIMALS } from '../../config/wallet'
+import { safeBig } from '../../lib/big'
+import { formatBaseUnitDecimalAmount } from '../../lib/number-format'
+import { isTransparentZcashAddress } from '../../lib/zcash-memo'
 import {
   getAddressTxids,
   getVerboseTransaction,
@@ -9,11 +9,11 @@ import {
   mapWithConcurrency,
   type VerboseTransaction,
   type VerboseTxOutput
-} from '../../lib/zcash-node-rpc.ts'
-import { loadTransparentTxCache, saveTransparentTxCache } from '../../lib/indexed-db.ts'
-import type { AccountAddresses, AccountData, Network, Transaction } from '../../types/wallet.ts'
-import { partitionVerboseTransactions } from './transparent-history-cache.ts'
-import { MAX_ZCASH_ACTIVITY_DISCOVERIES } from '../activity/activity-types.ts'
+} from '../../lib/zcash-node-rpc'
+import { loadTransparentTxCache, saveTransparentTxCache } from '../../lib/indexed-db'
+import type { AccountAddresses, AccountData, Network, Transaction } from '../../types/wallet'
+import { partitionVerboseTransactions } from './transparent-history-cache'
+import { MAX_ZCASH_ACTIVITY_DISCOVERIES } from '../activity/activity-types'
 import {
   getRequiredConfirmations,
   mergeTransactionUpdate,
@@ -21,13 +21,13 @@ import {
   synchronizeInternalTransferConfirmations,
   type ConfirmationTrust,
   type ZcashConfirmation
-} from '../../lib/transaction-status.ts'
+} from '../../lib/transaction-status'
 import {
   isDuplicateWasmRow,
   isTransparentReceive,
   localTxHashSet,
   normalizeTxHash
-} from '../../lib/tx-history-dedup.ts'
+} from '../../lib/tx-history-dedup'
 
 const MAX_RECENT_TXS = 100
 const FETCH_CONCURRENCY = 5

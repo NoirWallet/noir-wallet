@@ -1,5 +1,6 @@
 /** UI analytics API. Reporting and delivery run in the background service worker. */
 
+import { request } from '@/lib/runtime-request'
 import {
   ANALYTICS_EVENTS,
   PAGE_IDS,
@@ -38,13 +39,14 @@ export function sendAnalyticsEvent(name: AnalyticsEventName, options: TrackOptio
     })
     if (!event) return
     const message: AnalyticsMessage = {
-      type: 'ANALYTICS_EVENT',
+      type: 'platform/analytics',
+      action: 'event',
       name: event.name,
       engagementTimeMsec: takeBoundedUiEngagement(),
       options: event.options,
       timestamp: Date.now()
     }
-    void chrome.runtime.sendMessage(message).catch(() => {})
+    void request(message).catch(() => {})
   } catch {
     // Analytics messaging must not affect the caller.
   }
@@ -55,12 +57,13 @@ export function sendAnalyticsPageView(page: string): void {
   try {
     currentPageId = resolvePageId(page)
     const message: AnalyticsMessage = {
-      type: 'ANALYTICS_PAGE_VIEW',
+      type: 'platform/analytics',
+      action: 'page-view',
       engagementTimeMsec: takeBoundedUiEngagement(),
       page,
       timestamp: Date.now()
     }
-    void chrome.runtime.sendMessage(message).catch(() => {})
+    void request(message).catch(() => {})
   } catch {
     // Analytics messaging must not affect the caller.
   }

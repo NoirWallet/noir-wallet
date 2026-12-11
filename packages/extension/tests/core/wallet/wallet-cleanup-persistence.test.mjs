@@ -10,8 +10,8 @@ import {
   getLegacyPendingCleanups,
   readWalletMetadata,
   writeWalletMetadata
-} from '../../../src/lib/wallet-metadata-storage.ts'
-import { createAccountDataPersistence } from '../../../src/lib/account-data-persistence.ts'
+} from '../../../src/lib/wallet-metadata-storage'
+import { createAccountDataPersistence } from '../../../src/lib/account-data-persistence'
 
 test('V1 interrupted cleanup remains classified until explicitly completed', async t => {
   const originalChrome = globalThis.chrome

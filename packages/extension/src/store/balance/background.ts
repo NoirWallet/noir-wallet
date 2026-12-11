@@ -22,15 +22,16 @@ import type { BackgroundPortfolioService } from '@/infrastructure/portfolio/back
 import { DedupPromise, withTimeout } from '@/lib/async-utils'
 import { logger } from '@/lib/logger'
 import { getOwnExtensionSenderContext } from '@/lib/runtime-message-security'
+import { runtimeFailure } from '@/background/runtime/response'
 import { DEFAULT_NETWORK } from '@/lib/runtime-network'
 import { useWalletStore } from '@/store/wallet-store'
-import { BitcoinAddressBalancesCoordinator } from '@/background/wallet/bitcoin-address-balances'
+import { BitcoinAddressBalancesCoordinator } from '@/background/network/bitcoin/bitcoin-address-balances'
 import { VisibleRecovery } from '@/store/visible-recovery'
 import { needsPortfolioBalanceRecovery } from '@/core/portfolio/recovery'
 import { refreshConfidentialBalanceSource } from '@/store/balance/confidential-source'
-import type { ConfidentialFundingCoordinator } from '@/services/shield/providers/near-confidential/background/coordinator'
-import { mapEvmWalletRuntimeError } from '@/background/transactions/transfer/evm-wallet-runtime-error'
-import { createBackgroundPortfolioCoordinator } from '@/background/wallet/portfolio'
+import type { ConfidentialFundingCoordinator } from '@/services/shield/dispatch'
+import { mapEvmWalletRuntimeError } from '@/background/network/evm/evm-wallet-runtime-error'
+import { createBackgroundPortfolioCoordinator } from '@/background/account/portfolio'
 
 const BALANCE_PORT = 'noir:balances'
 const BALANCE_ALARM = 'noir:balances:refresh'
@@ -237,7 +238,7 @@ export class BalanceStore {
     message: Readonly<Record<string, unknown>>,
     sendResponse: (response: unknown) => void
   ): boolean {
-    if (message.type === 'GET_BITCOIN_ADDRESS_BALANCES') {
+    if (message.type === 'account/bitcoin-balances') {
       if (!this.options.bitcoinAddressBalancesEnabled) {
         sendResponse({ error: createBitcoinWalletRuntimeError('unavailable') })
         return true
@@ -252,10 +253,10 @@ export class BalanceStore {
         })
       return true
     }
-    if (message.type !== 'GET_PORTFOLIO') return false
+    if (message.type !== 'account/assets') return false
     const coordinator = this.coordinator
     if (!coordinator) {
-      sendResponse({ error: createEvmWalletRuntimeError('unavailable') })
+      sendResponse(runtimeFailure(createEvmWalletRuntimeError('unavailable')))
       return true
     }
     void this.readRequest(coordinator, message)
@@ -477,16 +478,21 @@ export class BalanceStore {
     if (refreshAll && model && !waitForDiscovery)
       void this.options.discoverTokens(model.scope, message.forceDiscovery === true).catch(() => {})
     return {
-      result: {
-        model: model ? applyTokenDisplayPolicy(model, policy, detailAssetId) : null,
-        ...this.options.readAssetInventory(model)
-      }
+      model: model ? applyTokenDisplayPolicy(model, policy, detailAssetId) : null,
+      ...this.options.readAssetInventory(model)
     }
   }
 
   private mapRequestError(error: unknown) {
     if (error instanceof Error && 'balanceErrorCode' in error) {
-      return { error: error.message, balanceErrorCode: error.balanceErrorCode }
+      const balanceErrorCode = error.balanceErrorCode
+      if (
+        balanceErrorCode === 'authorization_required' ||
+        balanceErrorCode === 'account_unavailable' ||
+        balanceErrorCode === 'balance_unavailable'
+      ) {
+        return runtimeFailure({ error: error.message, balanceErrorCode })
+      }
     }
     const bitcoin =
       error instanceof PortfolioCoordinatorError &&
@@ -501,6 +507,6 @@ export class BalanceStore {
       'Discovery stage:',
       bitcoin?.cause instanceof BitcoinDiscoveryReadError ? bitcoin.cause.stage : 'unknown'
     )
-    return { error: mapEvmWalletRuntimeError(error) }
+    return runtimeFailure(mapEvmWalletRuntimeError(error))
   }
 }

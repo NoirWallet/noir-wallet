@@ -1,14 +1,14 @@
 import { test } from 'node:test'
 import { expect } from '@playwright/test'
 
-import { createZcashHardwareCredential } from '../../../src/core/wallet/hardware-wallet-data.ts'
-import { SecureStorage } from '../../../src/core/wallet/secure-storage.ts'
+import { createZcashHardwareCredential } from '../../../src/core/wallet/hardware-wallet-data'
+import { SecureStorage } from '../../../src/core/wallet/secure-storage'
 import {
   hardwareCredentialEnvelopeEquals,
   hardwareCredentialMatchesMetadata,
   readHardwareCredentialEnvelope,
   rewrapHardwareCredentialEnvelope
-} from '../../../src/infrastructure/keyring/migration/hardware-credential-password-change.ts'
+} from '../../../src/infrastructure/keyring/migration/hardware-credential-password-change'
 
 const CURRENT_PASSWORD = 'hardware-current-password'
 const NEW_PASSWORD = 'hardware-new-password'

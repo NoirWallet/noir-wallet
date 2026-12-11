@@ -2,7 +2,7 @@ import { test } from 'node:test'
 import { expect } from '@playwright/test'
 import { readFileSync } from 'node:fs'
 
-import { parseSigningCommandId } from '../../../src/core/keyring/ports/index.ts'
+import { parseSigningCommandId } from '../../../src/core/keyring/ports/index'
 
 const credentialSource = readFileSync(
   new URL('../../../src/core/keyring/ports/credential.ts', import.meta.url),

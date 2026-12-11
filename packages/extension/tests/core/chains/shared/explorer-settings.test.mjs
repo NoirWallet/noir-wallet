@@ -5,27 +5,27 @@ import {
   getEvmNetworkConfigs,
   getNearNetworkConfig,
   getSolanaNetworkConfig
-} from '../../../../src/config/networks.ts'
-import { BLOCK_EXPLORER_GROUPS } from '../../../../src/config/block-explorers.ts'
+} from '../../../../src/config/networks'
+import { BLOCK_EXPLORER_GROUPS } from '../../../../src/config/block-explorers'
 import {
   DEFAULT_CHAIN_ENDPOINT_SETTINGS,
   findChainEndpointOverride,
   parseChainEndpointSettings,
   setActiveChainEndpointSettings,
   withChainRpcEndpoint
-} from '../../../../src/core/chains/chain-endpoint-settings.ts'
-import { getZcashChainId } from '../../../../src/core/chains/registry/index.ts'
+} from '../../../../src/core/chains/chain-endpoint-settings'
+import { getZcashChainId } from '../../../../src/core/chains/registry/index'
 import {
   buildCustomExplorer,
   buildExplorerSelectionSettings,
   getExplorerPresets,
   getExplorerSelection
-} from '../../../../src/popup/services/explorer-settings-model.ts'
+} from '../../../../src/popup/services/explorer-settings-model'
 import {
   formatChainAddressExplorerUrl,
   formatChainAssetExplorerUrl,
   formatChainTransactionExplorerUrl
-} from '../../../../src/popup/services/chain-explorer.ts'
+} from '../../../../src/popup/services/chain-explorer'
 
 const option = network => ({
   chainId: network.chainId,

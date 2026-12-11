@@ -1,9 +1,9 @@
 import { test } from 'node:test'
 import { expect } from '@playwright/test'
-import { selectActivityObservation } from '../../../src/popup/services/activity-observation.ts'
-import { getActivityAction } from '../../../src/popup/services/activity-action-label.ts'
-import { filterActivityItems } from '../../../src/popup/services/activity-list-model.ts'
-import { projectLegacyShieldWithdrawActivityGraph } from '../../../src/core/transactions/confidential-funding/confidential-funding-graph.ts'
+import { selectActivityObservation } from '../../../src/popup/services/activity-observation'
+import { getActivityAction } from '../../../src/popup/services/activity-action-label'
+import { filterActivityItems } from '../../../src/popup/services/activity-list-model'
+import { projectLegacyShieldWithdrawActivityGraph } from '../../../src/core/transactions/confidential-funding/confidential-funding-graph'
 
 import {
   buildActivityExecutionAddressModes,
@@ -24,7 +24,7 @@ import {
   getActivitySwapSourceMethodLabel,
   hasMatchingActivityTokenIcons,
   isAccountModeTransfer
-} from '../../../src/popup/services/multichain-activity-presentation.ts'
+} from '../../../src/popup/services/multichain-activity-presentation'
 
 const transactionHash = `0x${'a'.repeat(64)}`
 const replacementTransactionHash = `0x${'b'.repeat(64)}`

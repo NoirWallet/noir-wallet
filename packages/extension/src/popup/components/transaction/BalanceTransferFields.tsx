@@ -9,7 +9,7 @@ import {
 } from '@/popup/services/private-balance-transfer'
 import type { ShieldProvider } from '@/popup/services/asset-domains'
 import { ChainIcon } from '../common/ChainIcon'
-import { SHIELD_PROVIDERS } from '@/services/shield/popup/provider-presentation'
+import { SHIELD_PROVIDERS } from '@/popup/pages/shield/model/provider-presentation'
 import { ShieldProviderLogo } from '../portfolio/shield-providers'
 import { BalanceSkeleton } from '../ui/skeleton'
 import { TransferMaximumButton, type TransferMaximumControl } from './SendInputCards'

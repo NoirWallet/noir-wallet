@@ -4,7 +4,7 @@
  * The JSON array of these payloads is AES-128-CBC encrypted before upload.
  */
 export interface AnalyticsEventPayload {
-  chain: import('./constants.ts').AnalyticsChain
+  chain: import('./constants').AnalyticsChain
   event_name: string
   extra: string
   has_transaction: 0 | 1
@@ -24,9 +24,9 @@ export interface AnalyticsEventPayload {
 /** Call-site options for tracking an event (all fields optional). */
 export interface TrackOptions {
   /** Validated financial metrics for the first-party collector only. */
-  collector?: import('./collector-metrics.ts').CollectorMetrics
+  collector?: import('./collector-metrics').CollectorMetrics
   /** Controlled chain family; defaults to Zcash for legacy call sites. */
-  chain?: import('./constants.ts').AnalyticsChain
+  chain?: import('./constants').AnalyticsChain
   /** Scoped to the event name; used locally for channel deduplication and never uploaded. */
   idempotencyKey?: string
   /** Filtered by the event-specific allowlist before leaving the extension */
@@ -43,14 +43,16 @@ export interface TrackOptions {
 
 export type AnalyticsMessage =
   | {
-      type: 'ANALYTICS_EVENT'
+      type: 'platform/analytics'
+      action: 'event'
       name: string
       options?: TrackOptions
       timestamp?: number
       engagementTimeMsec?: number
     }
   | {
-      type: 'ANALYTICS_PAGE_VIEW'
+      type: 'platform/analytics'
+      action: 'page-view'
       page: string
       timestamp?: number
       engagementTimeMsec?: number

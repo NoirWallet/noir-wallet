@@ -18,7 +18,7 @@ import {
   parseKeyringCommandId,
   parseKeyringCommandResult,
   parseKeyringErrorEnvelope
-} from '../../../src/core/keyring/ports/index.ts'
+} from '../../../src/core/keyring/ports/index'
 
 const commandSource = readFileSync(
   new URL('../../../src/core/keyring/ports/keyring-command.ts', import.meta.url),

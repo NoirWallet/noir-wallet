@@ -4,26 +4,26 @@ import { it } from 'node:test'
 import { secp256k1 } from '@noble/curves/secp256k1'
 import { encodeFunctionData, keccak256, parseAbi, parseTransaction } from 'viem'
 import { privateKeyToAccount } from 'viem/accounts'
-import { BackgroundEvmTransferController } from '../../../src/background/transactions/transfer/evm-transfer-controller.ts'
+import { BackgroundEvmTransferController } from '../../../src/background/network/evm/evm-transfer-controller'
 import {
   createAssetRegistry,
   createEvmBitcoinChainRegistry,
   getBundledEvmAssetDefinitions
-} from '../../../src/core/chains/registry/index.ts'
-import { createLedgerMultichainHardwareCredential } from '../../../src/core/wallet/ledger-hardware-credential.ts'
+} from '../../../src/core/chains/registry/index'
+import { createLedgerMultichainHardwareCredential } from '../../../src/core/wallet/ledger-hardware-credential'
 import {
   ChromeSessionEvmPendingTransferStore,
   EvmTransferOrchestrator
-} from '../../../src/infrastructure/chains/evm/index.ts'
-import { parseEvmAccountBinding } from '../../../src/infrastructure/chains/evm/evm-account.ts'
-import { loadLedgerSigningView } from '../../../src/popup/services/ledger-signing-view.ts'
-import { saveSwapApprovalContinuation } from '../../../src/services/swap/background/approval-continuation.ts'
-import { HardwareEvmSigningContextResolver } from '../../../src/infrastructure/keyring/hardware-evm-signing-context.ts'
-import { LedgerHardwareProvisioningCoordinator } from '../../../src/infrastructure/keyring/ledger-hardware-provisioning-coordinator.ts'
+} from '../../../src/infrastructure/chains/evm/index'
+import { parseEvmAccountBinding } from '../../../src/infrastructure/chains/evm/evm-account'
+import { loadLedgerSigningView } from '../../../src/popup/services/ledger-signing-view'
+import { saveSwapApprovalContinuation } from '../../../src/services/swap/continuation/approval-continuation'
+import { HardwareEvmSigningContextResolver } from '../../../src/infrastructure/keyring/hardware-evm-signing-context'
+import { LedgerHardwareProvisioningCoordinator } from '../../../src/infrastructure/keyring/ledger-hardware-provisioning-coordinator'
 import {
   InMemoryCredentialRepository,
   InMemoryTransactionRepository
-} from '../../../src/infrastructure/persistence/repositories/index.ts'
+} from '../../../src/infrastructure/persistence/repositories/index'
 
 const chainId = 'eip155:1'
 const path = "m/44'/60'/7'/0/2"
@@ -202,13 +202,13 @@ it('loads an approved Ledger EVM review from its external signing request', asyn
     runtime: {
       sendMessage: async message => {
         messages.push(message)
-        return { result: request }
+        return { ok: true, result: request }
       }
     }
   }
   try {
     const view = await loadLedgerSigningView({ family: 'evm', transactionId })
-    assert.deepEqual(messages, [{ type: 'GET_KEYSTONE_EVM_SIGNING_REQUEST', transactionId }])
+    assert.deepEqual(messages, [{ type: 'network/transfer', chain: 'evm', action: 'keystone-sign', transactionId }])
     assert.deepEqual(view.scope, { ...request.scope, chainId })
     assert.deepEqual(view.summary, request.summary)
     assert.equal(view.payloadFingerprint.digestHex, fingerprint)

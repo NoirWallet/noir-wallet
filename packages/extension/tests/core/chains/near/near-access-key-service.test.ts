@@ -3,8 +3,8 @@ import { describe, it } from 'node:test'
 
 import { base58 } from '@scure/base'
 
-import { createNearAccessKeyDraftStore } from '../../../../src/background/near/near-access-key-drafts.ts'
-import { createNearAccessKeyOpStore } from '../../../../src/background/near/near-access-key-ops.ts'
+import { createNearAccessKeyDraftStore } from '../../../../src/background/network/near/near-access-key-drafts'
+import { createNearAccessKeyOpStore } from '../../../../src/background/network/near/near-access-key-ops'
 import {
   createNearAccessKeyService,
   NearAccessKeyRequestError,
@@ -12,33 +12,33 @@ import {
   type NearAccessKeyChainPort,
   type NearAccessKeyCryptoPort,
   type NearAccessKeyService
-} from '../../../../src/background/near/near-access-key-service.ts'
+} from '../../../../src/background/network/near/near-access-key-service'
 import {
   createNearAccessKeyStore,
   type NearAccessKeyRecord,
   type NearAccessKeyStoragePort,
   type NearChainAccessKey
-} from '../../../../src/core/chains/near/access-keys/index.ts'
-import { resolveNearBlocksMlDsaPublicKey } from '../../../../src/core/chains/near/access-keys/nearblocks-public-key.ts'
-import { nearImplicitAccountIdFromPublicKey } from '../../../../src/core/chains/near/identifiers.ts'
+} from '../../../../src/core/chains/near/access-keys/index'
+import { resolveNearBlocksMlDsaPublicKey } from '../../../../src/core/chains/near/access-keys/nearblocks-public-key'
+import { nearImplicitAccountIdFromPublicKey } from '../../../../src/core/chains/near/identifiers'
 import {
   nearEd25519MessageBlocked,
   nearMessageKeyFactsFromRecords
-} from '../../../../src/core/chains/near/key-capabilities.ts'
+} from '../../../../src/core/chains/near/key-capabilities'
 import {
   NEAR_ML_DSA_65_PUBLIC_KEY_BYTES,
   mlDsa65PublicKeyHash
-} from '../../../../src/core/chains/near/keys/public-key.ts'
-import type { NearAccessKeyExecutionInput } from '../../../../src/infrastructure/chains/near/access-keys/executor.ts'
+} from '../../../../src/core/chains/near/keys/public-key'
+import type { NearAccessKeyExecutionInput } from '../../../../src/infrastructure/chains/near/access-keys/executor'
 import {
   MemoryNearAttachedKeySlotStore,
   NEAR_ATTACHED_KEY_SLOT_VERSION,
   nearAttachedKeySlotId
-} from '../../../../src/infrastructure/keyring/near-attached-keys/slot.ts'
+} from '../../../../src/infrastructure/keyring/near-attached-keys/slot'
 import {
   isTrustedRuntimeMessageSender,
   parseTrustedExtensionRuntimeMessage
-} from '../../../../src/lib/runtime-message-security.ts'
+} from '../../../../src/lib/runtime-message-security'
 
 const CHAIN = 'near:testnet' as const
 const ACCOUNT = 'alice.near'
@@ -1184,17 +1184,25 @@ describe('NEAR access-key background orchestration', () => {
   })
 
   it('rejects an access-key message from outside the extension page', () => {
-    const message = { type: 'NEAR_ACCESS_KEYS_LIST', walletId: 'wallet-1', accountId: 'account-1' }
+    const message = {
+      type: 'network/access-key',
+      chain: 'near',
+      action: 'list',
+      walletId: 'wallet-1',
+      accountId: 'account-1'
+    }
     assert.throws(() => parseTrustedExtensionRuntimeMessage({ ...message, chainId: CHAIN }))
     assert.equal(parseTrustedExtensionRuntimeMessage(message).type, message.type)
     assert.equal(
       parseTrustedExtensionRuntimeMessage({
-        type: 'NEAR_ACCESS_KEY_VERIFY_PASSWORD',
+        type: 'network/access-key',
+        chain: 'near',
+        action: 'verify-password',
         walletId: 'wallet-1',
         accountId: 'account-1',
         password: PASSWORD
       }).type,
-      'NEAR_ACCESS_KEY_VERIFY_PASSWORD'
+      'network/access-key'
     )
     assert.equal(
       isTrustedRuntimeMessageSender(

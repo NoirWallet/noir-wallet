@@ -1,15 +1,15 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { ZcashWorkerClient, getRpcTimeout } from '../../../src/core/worker/client.ts'
-import { TimeoutError } from '../../../src/lib/async-utils.ts'
+import { ZcashWorkerClient, getRpcTimeout } from '../../../src/core/worker/client'
+import { TimeoutError } from '../../../src/lib/async-utils'
 import {
   applyZcashWorkerBroadcast,
   zcashWorkerBroadcastResult
-} from '../../../src/lib/transaction-replacement.ts'
+} from '../../../src/lib/transaction-replacement'
 import {
   parseKeyringWorkerRpcRuntimeMessage,
   parseWorkerRpcRuntimeMessage
-} from '../../../src/lib/runtime-message-security.ts'
+} from '../../../src/lib/runtime-message-security'
 
 const FIRST_HASH = 'a'.repeat(64)
 const FINAL_HASH = 'b'.repeat(64)
@@ -134,13 +134,13 @@ test('broadcast projection updates only the original live scoped record', () => 
 
 test('transaction context is accepted only on internal mutation RPCs', () => {
   const message = {
-    type: 'KEYRING_WORKER_RPC',
+    type: 'platform/keyring/rpc',
     method: 'transaction.send',
     payload: { walletId: 'wallet-a' },
     transactionContext: CONTEXT
   }
   assert.deepEqual(parseKeyringWorkerRpcRuntimeMessage(message).transactionContext, CONTEXT)
-  assert.throws(() => parseWorkerRpcRuntimeMessage({ ...message, type: 'WORKER_RPC' }))
+  assert.throws(() => parseWorkerRpcRuntimeMessage({ ...message, type: 'platform/worker/rpc' }))
   assert.throws(() =>
     parseKeyringWorkerRpcRuntimeMessage({ ...message, method: 'wallet.getBalance' })
   )

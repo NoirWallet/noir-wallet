@@ -1,3 +1,5 @@
+import { request as sendRuntimeRequest } from '@/lib/runtime-request'
+import { runtimeReplyRecord } from '@/background/runtime/response'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { NYM_PRIVATE_BROADCAST } from '@/config/nym-private-broadcast'
 import {
@@ -32,9 +34,12 @@ export function useNymRoutingPreference() {
     setLoading(true)
     setLoadError(false)
     try {
-      const response = await chrome.runtime.sendMessage({
-        type: 'GET_NYM_PRIVATE_BROADCAST_ENABLED'
-      })
+      const response = runtimeReplyRecord(
+        await sendRuntimeRequest({
+          type: 'network/privacy',
+          action: 'nym-enabled'
+        })
+      )
       if (request !== revision.current) return
       const loadedGroups = parseNymRouteGroupSwitches(response?.groups)
       if (!response?.success || typeof response.enabled !== 'boolean' || !loadedGroups) {
@@ -80,10 +85,13 @@ export function useNymRoutingPreference() {
     const request = ++revision.current
     setSaving(true)
     try {
-      const response = await chrome.runtime.sendMessage({
-        type: 'SET_NYM_PRIVATE_BROADCAST_ENABLED',
-        enabled: !enabled
-      })
+      const response = runtimeReplyRecord(
+        await sendRuntimeRequest({
+          type: 'network/privacy',
+          action: 'set-nym',
+          enabled: !enabled
+        })
+      )
       // Turning Nym on turns every group on, so the answer carries the groups too.
       const savedGroups = parseNymRouteGroupSwitches(response?.groups)
       if (!response?.success || typeof response.enabled !== 'boolean' || !savedGroups) {
@@ -106,11 +114,14 @@ export function useNymRoutingPreference() {
       const request = ++revision.current
       setSaving(true)
       try {
-        const response = await chrome.runtime.sendMessage({
-          type: 'SET_NYM_ROUTE_GROUP',
-          group,
-          enabled: !groups[group]
-        })
+        const response = runtimeReplyRecord(
+          await sendRuntimeRequest({
+            type: 'network/privacy',
+            action: 'nym-route',
+            group,
+            enabled: !groups[group]
+          })
+        )
         const savedGroups = parseNymRouteGroupSwitches(response?.groups)
         if (!response?.success || !savedGroups) {
           throw new Error(getResponseErrorMessage(response) || SAVE_ERROR)

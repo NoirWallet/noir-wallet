@@ -1,8 +1,8 @@
-import { getZcashTokenPickerChain } from '@/services/shield/popup/transfer'
+import { getZcashTokenPickerChain } from '@/popup/pages/shield/model/transfer'
 import {
   shieldSwapZecSourceParam,
   type ShieldSwapZecSourceKind
-} from '@/services/shield/popup/swap-zec-sources'
+} from '@/popup/pages/shield/model/swap-zec-sources'
 import { useCallback, useEffect, useRef, useTransition } from 'react'
 import { useNavigate } from '../../../provider/Router'
 import { isZecToken } from '../utils/helper'
@@ -13,12 +13,12 @@ import { ZEC_ZCASH_ASSET } from '@/services/clients/near-intents/assets'
 import {
   createSwapTokenPreferenceScope,
   isSameSwapAsset
-} from '@/services/swap/popup/token-selection'
-import { getRheaSwapErrorMessage } from '@/services/swap/providers/rhea/popup/errors'
+} from '@/popup/pages/swap/model/token-selection'
+import { getRheaSwapErrorMessage } from '@/popup/pages/swap/client/rhea/errors'
 import {
   resolveNativeZecNearIntentsDestination,
   resolveSwapRecipientChainId
-} from '@/services/swap/popup/page-model'
+} from '@/popup/pages/swap/model/page-model'
 
 import { readSwapInput, readSwapPageRefs, setSwapPageState } from '../swap-page-store'
 import { buildSwapTokenSelectorRequest } from '../utils/swap-token-selector-request'

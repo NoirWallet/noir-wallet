@@ -1,3 +1,4 @@
+import { request } from '@/lib/runtime-request'
 import { useCallback } from 'react'
 import { PageHeader } from '../../components/common/PageHeader'
 import { UnlockForm } from '../../components/auth/UnlockForm'
@@ -42,7 +43,7 @@ export function Unlock() {
     // For dApp unlock windows, close after sending success message
     if (fromDapp) {
       try {
-        await chrome.runtime.sendMessage({ type: 'UNLOCK_SUCCESS' })
+        await request({ type: 'wallet/unlock-success' })
       } catch (error) {
         console.warn('[Unlock] Failed to send message:', error)
       }

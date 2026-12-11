@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 
-import { parseHardwareSignRequest } from '../../../src/lib/hardware-tab.ts'
+import { parseHardwareSignRequest } from '../../../src/lib/hardware-tab'
 
 const swapRequest = {
   kind: 'swap',

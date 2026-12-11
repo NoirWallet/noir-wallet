@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import { expect } from '@playwright/test'
 
-import { createEvmWalletClient } from '../../../../src/popup/services/evm-wallet-client.ts'
+import { createEvmWalletClient } from '../../../../src/popup/services/evm-wallet-client'
 
 const chainId = 'eip155:1'
 const from = '0x1111111111111111111111111111111111111111'
@@ -131,7 +131,7 @@ function speedUpReview(originalTransactionId = 'transaction:evm:original') {
 function activity(status = 'confirming') {
   const value = graph('broadcast')
   return {
-    result: {
+    ok: true, result: {
       scope: value.root.scope,
       items: [
         {
@@ -176,24 +176,24 @@ test.describe('Popup EVM wallet client', () => {
     }
     const client = createEvmWalletClient(async message => {
       calls.push(message)
-      return { result: estimate }
+      return { ok: true, result: estimate }
     })
     const intent = { assetId: `${chainId}/slip44:60`, recipient, amountRaw: '1' }
     await expect(client.estimateTransferFee(intent, { feeTier: 'fast' })).resolves.toEqual(estimate)
     const trusted = createEvmWalletClient(async () => ({
-      result: { ...estimate, amountIndependent: true }
+      ok: true, result: { ...estimate, amountIndependent: true }
     }))
     await expect(trusted.estimateTransferFee(intent)).resolves.toMatchObject({
       amountIndependent: true
     })
     const malformedFlag = createEvmWalletClient(async () => ({
-      result: { ...estimate, amountIndependent: 'true' }
+      ok: true, result: { ...estimate, amountIndependent: 'true' }
     }))
     await expect(malformedFlag.estimateTransferFee(intent)).rejects.toMatchObject({
       code: 'invalid-response'
     })
     const wrongGas = createEvmWalletClient(async () => ({
-      result: { ...estimate, gasLimit: '21001', maximumFeeWei: '63003', amountIndependent: true }
+      ok: true, result: { ...estimate, gasLimit: '21001', maximumFeeWei: '63003', amountIndependent: true }
     }))
     await expect(wrongGas.estimateTransferFee(intent)).rejects.toMatchObject({
       code: 'invalid-response'
@@ -208,20 +208,20 @@ test.describe('Popup EVM wallet client', () => {
     ).rejects.toMatchObject({ code: 'invalid-response' })
     expect(calls).toEqual([
       {
-        type: 'ESTIMATE_EVM_TRANSFER_FEE',
+        type: 'network/transfer', chain: 'evm', action: 'estimate-fee',
         intent,
         feeSelection: { kind: 'tier', tier: 'fast' },
         executionMode: 'main'
       }
     ])
     const wrongChain = createEvmWalletClient(async () => ({
-      result: { ...estimate, chainId: 'eip155:8453' }
+      ok: true, result: { ...estimate, chainId: 'eip155:8453' }
     }))
     await expect(wrongChain.estimateTransferFee(intent)).rejects.toMatchObject({
       code: 'invalid-response'
     })
     const wrongFee = createEvmWalletClient(async () => ({
-      result: { ...estimate, maximumFeeWei: '1' }
+      ok: true, result: { ...estimate, maximumFeeWei: '1' }
     }))
     await expect(wrongFee.estimateTransferFee(intent)).rejects.toMatchObject({
       code: 'invalid-response'
@@ -233,7 +233,7 @@ test.describe('Popup EVM wallet client', () => {
       maxPriorityFeePerGasWei: '0'
     }
     await expect(
-      createEvmWalletClient(async () => ({ result: legacy })).estimateTransferFee(intent)
+      createEvmWalletClient(async () => ({ ok: true, result: legacy })).estimateTransferFee(intent)
     ).resolves.toEqual(legacy)
     for (const invalid of [
       { ...estimate, transactionType: 'unknown' },
@@ -242,7 +242,7 @@ test.describe('Popup EVM wallet client', () => {
       { ...legacy, maxPriorityFeePerGasWei: '1' }
     ]) {
       await expect(
-        createEvmWalletClient(async () => ({ result: invalid })).estimateTransferFee(intent)
+        createEvmWalletClient(async () => ({ ok: true, result: invalid })).estimateTransferFee(intent)
       ).rejects.toMatchObject({ code: 'invalid-response' })
     }
   })
@@ -250,7 +250,7 @@ test.describe('Popup EVM wallet client', () => {
     const messages = []
     const client = createEvmWalletClient(async message => {
       messages.push(message)
-      return { result: '2000000' }
+      return { ok: true, result: '2000000' }
     })
 
     await expect(
@@ -258,7 +258,7 @@ test.describe('Popup EVM wallet client', () => {
     ).resolves.toBe('2000000')
     expect(messages).toEqual([
       {
-        type: 'GET_EVM_TOKEN_ALLOWANCE',
+        type: 'network/transfer', chain: 'evm', action: 'allowance',
         chainId,
         token: customContract,
         spender: recipient,
@@ -271,7 +271,7 @@ test.describe('Popup EVM wallet client', () => {
     ).rejects.toMatchObject({ code: 'invalid-request' })
     expect(messages).toHaveLength(1)
 
-    const malformed = createEvmWalletClient(async () => ({ result: '0x1e8480' }))
+    const malformed = createEvmWalletClient(async () => ({ ok: true, result: '0x1e8480' }))
     await expect(
       malformed.getTokenAllowance(chainId, customContract, recipient, from)
     ).rejects.toMatchObject({ code: 'invalid-response' })
@@ -281,7 +281,7 @@ test.describe('Popup EVM wallet client', () => {
     const messages = []
     const client = createEvmWalletClient(async message => {
       messages.push(message)
-      return { result: review() }
+      return { ok: true, result: review() }
     })
 
     await expect(
@@ -299,7 +299,7 @@ test.describe('Popup EVM wallet client', () => {
     })
     expect(messages).toEqual([
       {
-        type: 'PREPARE_EVM_TRANSFER',
+        type: 'network/transfer', chain: 'evm', action: 'prepare',
         intent: { assetId: `${chainId}/slip44:60`, recipient, amountRaw: '1' },
         feeSelection: { kind: 'tier', tier: 'fast' },
         executionMode: 'private'
@@ -314,7 +314,7 @@ test.describe('Popup EVM wallet client', () => {
       const value = review()
       value.graph.root.kind = kind
       value.graph.root.intent.direction = 'contract'
-      const client = createEvmWalletClient(async () => ({ result: value }))
+      const client = createEvmWalletClient(async () => ({ ok: true, result: value }))
       await expect(
         client.prepareContractCall({
           chainId,
@@ -335,7 +335,7 @@ test.describe('Popup EVM wallet client', () => {
       if (field === 'recipient') value.graph.root.intent.recipient.address = from
       if (field === 'amount') value.graph.root.intent.primaryAmount.amountRaw = '2'
       if (field === 'fee') value.graph.root.intent.feeLimit.amountRaw = '63001'
-      const client = createEvmWalletClient(async () => ({ result: value }))
+      const client = createEvmWalletClient(async () => ({ ok: true, result: value }))
       await expect(
         client.prepareContractCall({
           chainId,
@@ -351,7 +351,7 @@ test.describe('Popup EVM wallet client', () => {
     const messages = []
     const client = createEvmWalletClient(async message => {
       messages.push(message)
-      return { result: review() }
+      return { ok: true, result: review() }
     })
     const intent = {
       chainId,
@@ -396,7 +396,7 @@ test.describe('Popup EVM wallet client', () => {
 
     expect(messages).toEqual([
       {
-        type: 'PREPARE_EVM_CONTRACT_CALL',
+        type: 'network/transfer', chain: 'evm', action: 'prepare-contract',
         intent,
         rheaSwapBinding,
         feeSelection: { kind: 'tier', tier: 'fast' },
@@ -407,8 +407,8 @@ test.describe('Popup EVM wallet client', () => {
   })
 
   for (const [method, messageType] of [
-    ['prepareCancel', 'PREPARE_EVM_CANCEL'],
-    ['prepareSpeedUp', 'PREPARE_EVM_SPEED_UP']
+    ['prepareCancel', 'network/transfer'],
+    ['prepareSpeedUp', 'network/transfer']
   ])
     test(`binds ${method} review to the requested chain and original transaction`, async () => {
       const originalTransactionId = 'transaction:evm:original'
@@ -420,7 +420,7 @@ test.describe('Popup EVM wallet client', () => {
             ? cancellationReview(originalTransactionId)
             : speedUpReview(originalTransactionId)
         value.graph.root.relation = { kind: 'replacement-of', transactionId: originalTransactionId }
-        return { result: value }
+        return { ok: true, result: value }
       })
 
       await expect(
@@ -436,6 +436,8 @@ test.describe('Popup EVM wallet client', () => {
       expect(messages).toEqual([
         {
           type: messageType,
+          action: method === 'prepareCancel' ? 'cancel' : 'speed-up',
+          chain: 'evm',
           chainId,
           originalTransactionId,
           executionMode: 'private',
@@ -444,7 +446,7 @@ test.describe('Popup EVM wallet client', () => {
       ])
 
       const substituted = createEvmWalletClient(async () => ({
-        result: cancellationReview('transaction:evm:other')
+        ok: true, result: cancellationReview('transaction:evm:other')
       }))
       await expect(substituted[method](chainId, originalTransactionId)).rejects.toMatchObject({
         code: 'invalid-response'
@@ -461,7 +463,7 @@ test.describe('Popup EVM wallet client', () => {
       sourceDomain: 'private',
       destinationDomain: 'shield'
     }
-    const client = createEvmWalletClient(async () => ({ result: value }))
+    const client = createEvmWalletClient(async () => ({ ok: true, result: value }))
     await expect(
       client.prepareSpeedUp(chainId, 'transaction:evm:original', 'private')
     ).resolves.toMatchObject({ graph: { root: { kind: 'shield' } } })
@@ -478,7 +480,7 @@ test.describe('Popup EVM wallet client', () => {
     const messages = []
     const client = createEvmWalletClient(async message => {
       messages.push(message)
-      return { result: { status: 'broadcast', graph: graph('broadcast') } }
+      return { ok: true, result: { status: 'broadcast', graph: graph('broadcast') } }
     })
 
     await expect(client.approveTransfer(transactionId, fingerprint)).resolves.toMatchObject({
@@ -487,7 +489,7 @@ test.describe('Popup EVM wallet client', () => {
     })
     expect(messages).toEqual([
       {
-        type: 'APPROVE_EVM_TRANSFER',
+        type: 'network/transfer', chain: 'evm', action: 'approve',
         transactionId,
         payloadFingerprint: fingerprint
       }
@@ -497,10 +499,10 @@ test.describe('Popup EVM wallet client', () => {
     ).rejects.toMatchObject({ code: 'invalid-request' })
 
     const unavailableReview = createEvmWalletClient(async () => ({
-      error: {
+      ok: false, error: JSON.stringify({
         code: 'review-unavailable',
         message: 'The EVM transfer review is no longer available'
-      }
+      })
     }))
     await expect(
       unavailableReview.approveTransfer(transactionId, fingerprint)
@@ -514,7 +516,7 @@ test.describe('Popup EVM wallet client', () => {
     const messages = []
     const responses = [
       {
-        result: {
+        ok: true, result: {
           status: 'external-signature-required',
           graph: graph('approved'),
           transactionId,
@@ -523,7 +525,7 @@ test.describe('Popup EVM wallet client', () => {
         }
       },
       {
-        result: {
+        ok: true, result: {
           transactionId,
           chainId,
           scope: graph().root.scope,
@@ -533,7 +535,7 @@ test.describe('Popup EVM wallet client', () => {
           expiresAt: 5_000
         }
       },
-      { result: { status: 'signed-pending-broadcast', graph: graph('signed') } }
+      { ok: true, result: { status: 'signed-pending-broadcast', graph: graph('signed') } }
     ]
     const client = createEvmWalletClient(async message => {
       messages.push(message)
@@ -559,10 +561,10 @@ test.describe('Popup EVM wallet client', () => {
       client.submitExternalSignature(transactionId, fingerprint, 'BQYHCA==')
     ).resolves.toMatchObject({ status: 'signed-pending-broadcast' })
     expect(messages).toEqual([
-      { type: 'APPROVE_EVM_TRANSFER', transactionId, payloadFingerprint: fingerprint },
-      { type: 'GET_KEYSTONE_EVM_SIGNING_REQUEST', transactionId },
+      { type: 'network/transfer', chain: 'evm', action: 'approve', transactionId, payloadFingerprint: fingerprint },
+      { type: 'network/transfer', chain: 'evm', action: 'keystone-sign', transactionId },
       {
-        type: 'SUBMIT_KEYSTONE_EVM_SIGNATURE',
+        type: 'network/transfer', chain: 'evm', action: 'keystone-submit',
         transactionId,
         payloadFingerprint: fingerprint,
         signatureCborBase64: 'BQYHCA=='
@@ -572,7 +574,7 @@ test.describe('Popup EVM wallet client', () => {
 
   test('rejects substituted or non-canonical Keystone EVM envelopes', async () => {
     const substituted = createEvmWalletClient(async () => ({
-      result: {
+      ok: true, result: {
         transactionId: 'transaction:evm:other',
         chainId,
         scope: graph().root.scope,
@@ -586,7 +588,7 @@ test.describe('Popup EVM wallet client', () => {
       code: 'invalid-response'
     })
     const wrongSummary = createEvmWalletClient(async () => ({
-      result: {
+      ok: true, result: {
         transactionId,
         chainId,
         scope: graph().root.scope,
@@ -614,7 +616,7 @@ test.describe('Popup EVM wallet client', () => {
       segmentId: 'segment:evm:other'
     }
     const swapped = createEvmWalletClient(async () => ({
-      result: { status: 'broadcast', graph: graph('broadcast', otherIds) }
+      ok: true, result: { status: 'broadcast', graph: graph('broadcast', otherIds) }
     }))
     await expect(swapped.approveTransfer(transactionId, fingerprint)).rejects.toMatchObject({
       code: 'invalid-response'
@@ -622,7 +624,7 @@ test.describe('Popup EVM wallet client', () => {
 
     const substituted = review()
     substituted.graph.root.intent.primaryAmount.amountRaw = '2'
-    const changedIntent = createEvmWalletClient(async () => ({ result: substituted }))
+    const changedIntent = createEvmWalletClient(async () => ({ ok: true, result: substituted }))
     await expect(
       changedIntent.prepareTransfer({
         assetId: `${chainId}/slip44:60`,
@@ -645,7 +647,7 @@ test.describe('Popup EVM wallet client', () => {
 
   test('fails closed on malformed success envelopes and maps unavailable responses', async () => {
     const malformed = createEvmWalletClient(async () => ({
-      result: { ...review(), commandId: 'must-not-cross-the-boundary' }
+      ok: true, result: { ...review(), commandId: 'must-not-cross-the-boundary' }
     }))
     await expect(
       malformed.prepareTransfer({
@@ -656,7 +658,7 @@ test.describe('Popup EVM wallet client', () => {
     ).rejects.toMatchObject({ code: 'invalid-response' })
 
     const unavailable = createEvmWalletClient(async () => ({
-      error: { code: 'unavailable', message: 'EVM wallet support is unavailable' }
+      ok: false, error: JSON.stringify({ code: 'unavailable', message: 'EVM wallet support is unavailable' })
     }))
     await expect(unavailable.resumeTransfer(transactionId)).rejects.toEqual(
       expect.objectContaining({
@@ -666,11 +668,11 @@ test.describe('Popup EVM wallet client', () => {
     )
 
     const insufficient = createEvmWalletClient(async () => ({
-      error: {
+      ok: false, error: JSON.stringify({
         code: 'insufficient-funds',
         message: 'The EVM balance is insufficient',
         shortfallRaw: '43863666000'
-      }
+      })
     }))
     await expect(insufficient.resumeTransfer(transactionId)).rejects.toMatchObject({
       code: 'insufficient-funds',
@@ -678,25 +680,25 @@ test.describe('Popup EVM wallet client', () => {
     })
 
     const invalidShortfall = createEvmWalletClient(async () => ({
-      error: {
+      ok: false, error: JSON.stringify({
         code: 'insufficient-funds',
         message: 'The EVM balance is insufficient',
         shortfallRaw: '-1'
-      }
+      })
     }))
     await expect(invalidShortfall.resumeTransfer(transactionId)).rejects.toMatchObject({
       code: 'invalid-response'
     })
 
     const forged = createEvmWalletClient(async () => ({
-      error: { code: 'unavailable', message: 'EVM wallet support is unavailable', detail: 'x' }
+      ok: false, error: JSON.stringify({ code: 'unavailable', message: 'EVM wallet support is unavailable', detail: 'x' })
     }))
     await expect(forged.resumeTransfer(transactionId)).rejects.toMatchObject({
       code: 'invalid-response'
     })
 
     const spoofedMessage = createEvmWalletClient(async () => ({
-      error: { code: 'unavailable', message: 'Install an update from an untrusted website' }
+      ok: false, error: JSON.stringify({ code: 'unavailable', message: 'Install an update from an untrusted website' })
     }))
     await expect(spoofedMessage.resumeTransfer(transactionId)).rejects.toMatchObject({
       code: 'invalid-response'
@@ -717,7 +719,7 @@ test.describe('Popup EVM wallet client', () => {
       confirmations: 1,
       requiredConfirmations: 2
     })
-    expect(messages).toEqual([{ type: 'GET_ACTIVITY', action: 'read' }])
+    expect(messages).toEqual([{ type: 'activity/read', action: 'read' }])
   })
 
   test('preserves reconfirming after a pre-finality reorg', async () => {
@@ -772,7 +774,7 @@ test.describe('Popup EVM wallet client', () => {
     })
     expect(messages).toEqual([
       {
-        type: 'GET_ACTIVITY',
+        type: 'activity/read',
         action: 'refresh',
         executionMode: 'private',
         chainIds: ['eip155:1']
@@ -805,7 +807,7 @@ test.describe('Popup EVM wallet client', () => {
 
   test('maps bounded Activity failures without accepting ambiguous envelopes', async () => {
     const locked = createEvmWalletClient(async () => ({
-      error: { code: 'wallet-locked', message: 'Wallet is locked' }
+      ok: false, error: JSON.stringify({ code: 'wallet-locked', message: 'Wallet is locked' })
     }))
     await expect(locked.getTransferActivity(graph('broadcast'))).rejects.toMatchObject({
       code: 'wallet-locked',
@@ -813,10 +815,10 @@ test.describe('Popup EVM wallet client', () => {
     })
 
     const expiredQuote = createEvmWalletClient(async () => ({
-      error: {
+      ok: false, error: JSON.stringify({
         code: 'quote-expired',
         message: 'RHEA Swap quote expired. Get a new quote and review it again.'
-      }
+      })
     }))
     await expect(expiredQuote.getTransferActivity(graph('broadcast'))).rejects.toMatchObject({
       code: 'quote-expired',
@@ -824,7 +826,7 @@ test.describe('Popup EVM wallet client', () => {
     })
 
     const unavailable = createEvmWalletClient(async () => ({
-      error: { code: 'request-failed', message: 'The EVM wallet request failed' }
+      ok: false, error: JSON.stringify({ code: 'request-failed', message: 'The EVM wallet request failed' })
     }))
     await expect(unavailable.getTransferActivity(graph('broadcast'))).rejects.toMatchObject({
       code: 'request-failed',
@@ -832,14 +834,14 @@ test.describe('Popup EVM wallet client', () => {
     })
 
     const ambiguous = createEvmWalletClient(async () => ({
-      error: { code: 'request-failed', message: 'The EVM wallet request failed' },
+      ok: false, error: JSON.stringify({ code: 'request-failed', message: 'The EVM wallet request failed' }),
       result: activity().result
     }))
     await expect(ambiguous.getTransferActivity(graph('broadcast'))).rejects.toMatchObject({
       code: 'invalid-response'
     })
 
-    const malformed = createEvmWalletClient(async () => ({ error: { message: 'secret' } }))
+    const malformed = createEvmWalletClient(async () => ({ ok: false, error: JSON.stringify({ message: 'secret' }) }))
     await expect(malformed.getTransferActivity(graph('broadcast'))).rejects.toMatchObject({
       code: 'invalid-response'
     })

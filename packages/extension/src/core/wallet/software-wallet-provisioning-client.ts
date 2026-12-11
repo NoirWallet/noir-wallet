@@ -1,3 +1,5 @@
+import { request } from '@/lib/runtime-request'
+import { runtimeReplyRecord } from '@/background/runtime/response'
 import type { MnemonicWordCount } from '@/config/wallet'
 import { getResponseErrorMessage } from '@/lib/errors'
 import type { AccountNetworkFamily } from './account-network-selection'
@@ -13,7 +15,9 @@ function responseRecord(value: unknown): Record<string, unknown> | null {
 
 export async function generateAddWalletMnemonic(wordCount: MnemonicWordCount): Promise<string[]> {
   const record = responseRecord(
-    await chrome.runtime.sendMessage({ type: 'GENERATE_ADD_WALLET_MNEMONIC', wordCount })
+    runtimeReplyRecord(
+      await request({ type: 'credentials/software', action: 'add-mnemonic', wordCount })
+    )
   )
   if (record?.success !== true || typeof record.mnemonic !== 'string') {
     throw new Error(getResponseErrorMessage(record) ?? 'Recovery phrase generation failed')
@@ -36,16 +40,19 @@ export async function provisionAdditionalSoftwareWallet(input: {
   readonly nearCreateRoute: NearMnemonicCreateRouteName
 }> {
   const record = responseRecord(
-    await chrome.runtime.sendMessage({
-      type: 'ADD_SOFTWARE_WALLET',
-      mode: input.mode,
-      mnemonic: input.mnemonic,
-      accountName: input.accountName,
-      ...(input.birthdayHeight === undefined ? {} : { birthdayHeight: input.birthdayHeight }),
-      ...(input.selectedNetworkFamilies === undefined
-        ? {}
-        : { selectedNetworkFamilies: input.selectedNetworkFamilies })
-    })
+    runtimeReplyRecord(
+      await request({
+        type: 'credentials/software',
+        action: 'add',
+        mode: input.mode,
+        mnemonic: input.mnemonic,
+        accountName: input.accountName,
+        ...(input.birthdayHeight === undefined ? {} : { birthdayHeight: input.birthdayHeight }),
+        ...(input.selectedNetworkFamilies === undefined
+          ? {}
+          : { selectedNetworkFamilies: input.selectedNetworkFamilies })
+      })
+    )
   )
   if (record?.success !== true || typeof record.walletId !== 'string') {
     throw new Error(getResponseErrorMessage(record) ?? 'Wallet setup failed')

@@ -1,3 +1,5 @@
+import { request } from '@/lib/runtime-request'
+import { readRuntimeResult } from '@/background/runtime/response'
 import {
   parseLedgerPendingSigning,
   type LedgerPendingSigning
@@ -21,14 +23,15 @@ export async function loadLedgerSigningView(query: {
   readonly family?: string
 }): Promise<LedgerSigningView> {
   if (query.requestId) {
-    const response = await chrome.runtime.sendMessage({
-      type: 'GET_LEDGER_SIGNING_REQUEST',
-      requestId: query.requestId
-    })
-    if (!response || typeof response !== 'object')
-      throw new Error('Ledger signing response unavailable')
-    if (typeof response.error === 'string') throw new Error(response.error)
-    return parseLedgerPendingSigning(response.result)
+    const response = readRuntimeResult(
+      await request({
+        type: 'hardware/ledger-sign',
+        action: 'get',
+        requestId: query.requestId
+      }),
+      'Ledger signing response unavailable'
+    )
+    return parseLedgerPendingSigning(response)
   }
   if (!query.transactionId || (query.family !== 'evm' && query.family !== 'bitcoin'))
     throw new Error('Ledger request not found')

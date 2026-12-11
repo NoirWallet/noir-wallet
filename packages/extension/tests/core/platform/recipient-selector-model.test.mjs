@@ -5,12 +5,12 @@ import {
   buildMyAccountRecipientGroups,
   buildSavedRecipientList,
   getMyAccountRecipientUnavailableReason
-} from '../../../src/popup/services/recipient-selector-model.ts'
+} from '../../../src/popup/services/recipient-selector-model'
 import {
   ALL_EVM_NETWORKS_CHAIN_ID,
   ALL_EVM_NETWORKS_NAME,
   createAddressBookContact
-} from '../../../src/core/address-book/address-book.ts'
+} from '../../../src/core/address-book/address-book'
 
 const ZCASH = 'bip122:0000000000000000000000000000000000000000000000000000000000000000'
 const EVM = 'eip155:1'

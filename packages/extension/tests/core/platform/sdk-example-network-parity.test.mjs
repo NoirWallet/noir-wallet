@@ -1,8 +1,8 @@
 import { test } from 'node:test'
 import { expect } from '@playwright/test'
 
-import { BUILTIN_EVM_NETWORKS } from '../../../src/config/networks.ts'
-import { EVM_NETWORK_EXAMPLES } from '../../../../sdk/example/src/evm-network-catalog.ts'
+import { BUILTIN_EVM_NETWORKS } from '../../../src/config/networks'
+import { EVM_NETWORK_EXAMPLES } from '../../../../sdk/example/src/evm-network-catalog'
 
 function toHexChainIds(networks) {
   return networks.map(

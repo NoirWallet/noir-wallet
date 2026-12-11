@@ -3,17 +3,17 @@ import { getChainFromAssetId } from '@/lib/format'
 import { formatSwapReceiveSymbol } from '@/lib/swap-receive-symbol'
 import { useSwapApprovalContinuation } from './use-swap-approval-continuation'
 import { useQuoteReviewTimer } from '@/popup/hooks/useQuoteReview'
-import { nativeZecQuoteTerms } from '@/services/swap/popup/quote-review'
+import { nativeZecQuoteTerms } from '@/popup/pages/swap/model/quote-review'
 import type { SwapApprovalProgress } from '@/popup/services/transaction-progress'
 import { formatBaseUnitDecimalAmount } from '@/lib/number-format'
-import { canContinueCombinedSwap } from '@/services/swap/popup/rhea-evm-approval'
-import { swapApprovalContinuationClient } from '@/services/swap/popup/approval-continuation-client'
+import { canContinueCombinedSwap } from '@/popup/pages/swap/model/rhea-evm-approval'
+import { swapApprovalContinuationClient } from '@/popup/pages/swap/client/approval-continuation-client'
 import {
   createSwapQuoteRefreshTarget,
   getRheaSwapQuoteDeadline,
   isRheaSwapQuoteFresh,
   resolveSwapReviewAction
-} from '@/services/swap/popup/page-model'
+} from '@/popup/pages/swap/model/page-model'
 import { useNavigate } from '../../../provider/Router'
 import { useTransaction } from '../../../hooks/useTransaction'
 import { useTransactionResultStore } from '@/store/transaction-result-store'

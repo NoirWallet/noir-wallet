@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs'
 import { describe, it } from 'node:test'
 import { fileURLToPath } from 'node:url'
 
-import { nearPeaRequestJson } from '../../../../src/infrastructure/keyring/multichain/raw-wallet-engine.ts'
+import { nearPeaRequestJson } from '../../../../src/infrastructure/keyring/multichain/raw-wallet-engine'
 import {
   NEAR_PRIVATE_SEND_CHAIN_ASSET_ID,
   NEAR_PRIVATE_SEND_DEPOSIT_MODE,
@@ -12,7 +12,7 @@ import {
   describeNearPrivateSendRoute,
   parseNearPrivateSendPeaRequest,
   parseNearPublicNearIntentsDeposit
-} from '../../../../src/popup/services/near-send-routing.ts'
+} from '../../../../src/popup/services/near-send-routing'
 
 const deadline = '2026-11-24T06:00:00.000Z'
 const main = 'alice.near'

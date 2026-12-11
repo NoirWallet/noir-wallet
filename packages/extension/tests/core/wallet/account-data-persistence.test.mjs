@@ -1,10 +1,10 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { createAccountDataPersistence } from '../../../src/lib/account-data-persistence.ts'
+import { createAccountDataPersistence } from '../../../src/lib/account-data-persistence'
 import {
   ACCOUNT_DATA_VERSION,
   migrateAccountDataState
-} from '../../../src/core/wallet/account-balance-migration.ts'
+} from '../../../src/core/wallet/account-balance-migration'
 
 const empty = () => ({ balances: {}, syncStates: {}, portfolioValues: {} })
 const value = (totalUsd, updatedAt) => ({ totalUsd: String(totalUsd), updatedAt, complete: true })

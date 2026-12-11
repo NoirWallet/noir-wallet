@@ -308,7 +308,7 @@ export function EvmPendingTransactionActions({
     const markUnavailable = () => {
       if (originKey !== null) setUnavailableFor(originKey)
       void chrome.runtime
-        .sendMessage({ type: 'RECHECK_FAST_PENDING_TRANSACTIONS', family: 'evm' })
+        .sendMessage({ type: 'activity/monitor', action: 'recheck-fast', family: 'evm' })
         .catch(() => {})
       void evmWalletClient
         .getActivity('refresh', executionMode, { chainIds: [chainId] })

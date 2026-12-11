@@ -1,12 +1,12 @@
 import { test } from 'node:test'
 import { expect } from '@playwright/test'
-import { validateVotingCheckpoint } from '../../../../src/lib/indexed-db.ts'
+import { validateVotingCheckpoint } from '../../../../src/lib/indexed-db'
 import {
   advanceVotingBallot,
   createVotingBallot,
   parseVotingDiscovery,
   validateVotingDecisions
-} from '../../../../src/lib/voting.ts'
+} from '../../../../src/lib/voting'
 
 test('voting checkpoints only advance monotonically and equal revisions are idempotent', () => {
   const current = { revision: '8', bytes: new Uint8Array([1, 2]), updatedAt: 1 }
@@ -130,7 +130,7 @@ test('public voting reads reuse only the unlocked active network and account cor
   }
   try {
     const { BackgroundZcashWalletRuntime } =
-      await import('../../../../src/background/wallet/zcash-wallet-runtime.ts')
+      await import('../../../../src/background/network/zcash/zcash-wallet-runtime')
     const account = { derivationIndex: 2 }
     const core = {
       accountId: 7,

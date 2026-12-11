@@ -1,3 +1,5 @@
+import { request } from '@/lib/runtime-request'
+import { runtimeReplyRecord } from '@/background/runtime/response'
 import {
   createBuildAddressGatedChainRegistry,
   createInitialProductChainRegistry
@@ -24,14 +26,16 @@ export async function setAccountNetworkSelection(input: {
   readonly chainIds: readonly string[]
   readonly birthdayHeight?: number
 }): Promise<void> {
-  const response: unknown = await chrome.runtime.sendMessage({
-    type: 'SET_ACCOUNT_NETWORK_SELECTION',
-    walletId: input.walletId,
-    accountId: input.accountId,
-    families: input.families,
-    chainIds: input.chainIds,
-    ...(input.birthdayHeight === undefined ? {} : { birthdayHeight: input.birthdayHeight })
-  })
+  const response: unknown = runtimeReplyRecord(
+    await request({
+      type: 'network/selection',
+      walletId: input.walletId,
+      accountId: input.accountId,
+      families: input.families,
+      chainIds: input.chainIds,
+      ...(input.birthdayHeight === undefined ? {} : { birthdayHeight: input.birthdayHeight })
+    })
+  )
   if (
     typeof response !== 'object' ||
     response === null ||

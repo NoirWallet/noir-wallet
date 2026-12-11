@@ -16,7 +16,7 @@ import {
   robotsTxt,
   seoPageFor,
   sitemapXml
-} from '../src/seo.ts'
+} from '../src/seo'
 
 const template = readFileSync(new URL('../index.html', import.meta.url), 'utf8')
 const LIVE = { origin: SITE_URL, repositoryUrl: 'https://github.com/NoirWallet/noir-wallet' }

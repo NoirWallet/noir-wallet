@@ -3,12 +3,12 @@ import { expect } from '@playwright/test'
 import { createRequire } from 'node:module'
 import { fileURLToPath } from 'node:url'
 
-import { evmHistoryWorker } from '../../../../../evm-history-worker/src/index.ts'
-import { scanBaseAcrossReceipts as scanWorkerBaseAcrossReceipts } from '../../../../../evm-history-worker/src/base-across-receipts.ts'
+import { evmHistoryWorker } from '../../../../../evm-history-worker/src/index'
+import { scanBaseAcrossReceipts as scanWorkerBaseAcrossReceipts } from '../../../../../evm-history-worker/src/base-across-receipts'
 import {
   createBaseAcrossReceiptHistory,
   scanBaseAcrossReceipts
-} from '../../../../src/infrastructure/chains/evm/evm-base-across-receipts.ts'
+} from '../../../../src/infrastructure/chains/evm/evm-base-across-receipts'
 
 const ADDRESS = `0x${'1'.repeat(40)}`
 const CONTRACT = `0x${'2'.repeat(40)}`

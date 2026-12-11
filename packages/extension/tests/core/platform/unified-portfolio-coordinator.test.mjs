@@ -8,15 +8,15 @@ import {
   filterAssetDefinitionsForChains,
   getBundledInitialProductAssetDefinitions,
   getZcashChainId
-} from '../../../src/core/chains/registry/index.ts'
+} from '../../../src/core/chains/registry/index'
 import {
   BackgroundPortfolioService,
   PortfolioCoordinatorError,
   UnifiedPortfolioCoordinator
-} from '../../../src/infrastructure/portfolio/index.ts'
-import { isPortfolioModelForScope } from '../../../src/core/portfolio/recovery.ts'
-import { parsePortfolioReadModel } from '../../../src/core/portfolio/index.ts'
-import { getChainEndpointRuntimeKey } from '../../../src/core/chains/chain-endpoint-settings.ts'
+} from '../../../src/infrastructure/portfolio/index'
+import { isPortfolioModelForScope } from '../../../src/core/portfolio/recovery'
+import { parsePortfolioReadModel } from '../../../src/core/portfolio/index'
+import { getChainEndpointRuntimeKey } from '../../../src/core/chains/chain-endpoint-settings'
 
 const generationId = 'metadata:generation:unified-portfolio'
 const keyDomainId = 'wallet:portfolio'
@@ -311,19 +311,20 @@ test.describe('Unified active Portfolio coordinator', () => {
             await releaseRefresh.promise
           }
           return {
+            ok: true,
             result: { model: cached, userAssets: [], detectedAssets: [], protocolAssets: [] }
           }
         }
       }
     }
     try {
-      const { useSettingsStore } = await import('../../../src/store/settings-store.ts')
+      const { useSettingsStore } = await import('../../../src/store/settings-store')
       const {
         getPortfolioSnapshot,
         portfolioSnapshotKey,
         readPortfolioSnapshot,
         refreshPortfolioSnapshot
-      } = await import('../../../src/store/balance/index.ts')
+      } = await import('../../../src/store/balance/index')
       const scope = {
         network: 'mainnet',
         walletId: keyDomainId,

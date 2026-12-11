@@ -1,8 +1,8 @@
 import { expect, test } from '@playwright/test'
 
-import { getEvmAnkrHistoryBlockchain, getEvmNetworkConfigs } from '../../../src/config/networks.ts'
-import { resolveHistoryApiOrigin } from '../../../scripts/lib/extension-build-config.ts'
-import { CHAIN_ID_TO_ANKR } from '../../../../evm-history-worker/src/index.ts'
+import { getEvmAnkrHistoryBlockchain, getEvmNetworkConfigs } from '../../../src/config/networks'
+import { resolveHistoryApiOrigin } from '../../../scripts/lib/extension-build-config'
+import { CHAIN_ID_TO_ANKR } from '../../../../evm-history-worker/src/index'
 
 const PROBE_ADDRESS = '0x000000000000000000000000000000000000dEaD'
 const HISTORY_METHODS = [

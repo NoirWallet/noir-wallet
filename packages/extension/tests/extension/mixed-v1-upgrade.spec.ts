@@ -229,7 +229,7 @@ for (const scenario of [
       await waitForBackgroundWalletInitialization(popup)
       const unlock = (password: string) =>
         popup.evaluate(
-          value => chrome.runtime.sendMessage({ type: 'WALLET_UNLOCK', password: value }),
+          value => chrome.runtime.sendMessage({ type: 'wallet/unlock', password: value }),
           password
         )
       await expect(unlock('incorrect-fixture-password')).resolves.toMatchObject({
@@ -359,7 +359,7 @@ test('migrates mixed retained Wallets with an unknown Keystone birthday through 
     let popup = await openExtensionPage(context, upgradedExtensionId)
     await waitForBackgroundWalletInitialization(popup)
     const unlock = await popup.evaluate(
-      password => chrome.runtime.sendMessage({ type: 'WALLET_UNLOCK', password }),
+      password => chrome.runtime.sendMessage({ type: 'wallet/unlock', password }),
       PASSWORD
     )
     expect(unlock).toMatchObject({ success: true, credentialStatus: 'migrated' })
@@ -405,7 +405,8 @@ test('migrates mixed retained Wallets with an unknown Keystone birthday through 
     const passwordChange = await popup.evaluate(
       ({ currentPassword, newPassword }) =>
         chrome.runtime.sendMessage({
-          type: 'CHANGE_WALLET_PASSWORD',
+          type: 'credentials/password',
+          action: 'change',
           currentPassword,
           newPassword
         }),
@@ -413,12 +414,12 @@ test('migrates mixed retained Wallets with an unknown Keystone birthday through 
     )
     expect(passwordChange).toEqual({ success: true })
     const oldPasswordUnlock = await popup.evaluate(
-      password => chrome.runtime.sendMessage({ type: 'WALLET_UNLOCK', password }),
+      password => chrome.runtime.sendMessage({ type: 'wallet/unlock', password }),
       PASSWORD
     )
     expect(oldPasswordUnlock).not.toHaveProperty('success', true)
     const changedPasswordUnlock = await popup.evaluate(
-      password => chrome.runtime.sendMessage({ type: 'WALLET_UNLOCK', password }),
+      password => chrome.runtime.sendMessage({ type: 'wallet/unlock', password }),
       NEW_PASSWORD
     )
     expect(changedPasswordUnlock).toMatchObject({
@@ -438,7 +439,7 @@ test('migrates mixed retained Wallets with an unknown Keystone birthday through 
     )
 
     await expect(
-      popup.evaluate(() => chrome.runtime.sendMessage({ type: 'WALLET_LOCKED' }))
+      popup.evaluate(() => chrome.runtime.sendMessage({ type: 'wallet/lock' }))
     ).resolves.toEqual({ success: true })
     await popup.close()
     await context.close()
@@ -450,7 +451,7 @@ test('migrates mixed retained Wallets with an unknown Keystone birthday through 
     popup = await openExtensionPage(context, restartedExtensionId)
     await waitForBackgroundWalletInitialization(popup)
     const restartedUnlock = await popup.evaluate(
-      password => chrome.runtime.sendMessage({ type: 'WALLET_UNLOCK', password }),
+      password => chrome.runtime.sendMessage({ type: 'wallet/unlock', password }),
       NEW_PASSWORD
     )
     expect(restartedUnlock).toMatchObject({

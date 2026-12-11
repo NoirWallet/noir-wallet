@@ -1,12 +1,12 @@
 import { expect, test } from '@playwright/test'
 
-import { getNearNetworkConfigs, NEAR_NETWORKS } from '../../../src/config/networks.ts'
-import { createNearRpcClient } from '../../../src/infrastructure/chains/near/near-rpc-client.ts'
-import { resolveNearRpcEndpointOptions } from '../../../src/infrastructure/chains/managed-rpc-endpoints.ts'
+import { getNearNetworkConfigs, NEAR_NETWORKS } from '../../../src/config/networks'
+import { createNearRpcClient } from '../../../src/infrastructure/chains/near/near-rpc-client'
+import { resolveNearRpcEndpointOptions } from '../../../src/infrastructure/chains/managed-rpc-endpoints'
 import {
   fetchRpcRegistry,
   setActiveRpcRegistryDocument
-} from '../../../src/infrastructure/chains/rpc-registry-client.ts'
+} from '../../../src/infrastructure/chains/rpc-registry-client'
 
 test.describe('live trusted NEAR RPC profiles', () => {
   test.skip(process.env.LIVE_NEAR_RPC !== '1', 'Set LIVE_NEAR_RPC=1 to enable')

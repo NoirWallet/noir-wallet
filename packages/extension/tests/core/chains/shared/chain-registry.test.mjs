@@ -8,13 +8,13 @@ import {
   createChainRegistry,
   defineChain,
   parseChainId
-} from '../../../../src/core/chains/registry/index.ts'
-import { SOLANA_NETWORKS } from '../../../../src/config/networks.ts'
-import { NEAR_NETWORKS } from '../../../../src/config/networks.ts'
+} from '../../../../src/core/chains/registry/index'
+import { SOLANA_NETWORKS } from '../../../../src/config/networks'
+import { NEAR_NETWORKS } from '../../../../src/config/networks'
 import {
   getNearWaitingChainDefinitions,
   getSolanaWaitingChainDefinitions
-} from '../../../../src/core/chains/registry/product-chain-definitions.ts'
+} from '../../../../src/core/chains/registry/product-chain-definitions'
 import {
   BITCOIN_CHAIN_FEATURE_FLAG,
   EVM_CHAIN_FEATURE_FLAG,
@@ -22,7 +22,7 @@ import {
   parseEnabledChainFeatureFlags,
   SOLANA_CHAIN_FEATURE_FLAG,
   ZCASH_CHAIN_FEATURE_FLAG
-} from '../../../../src/config/multichain-feature-flags.ts'
+} from '../../../../src/config/multichain-feature-flags'
 
 const evmCapabilities = {
   address: {

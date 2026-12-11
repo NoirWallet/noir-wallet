@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { it } from 'node:test'
-import { collectLedgerEvmAccounts } from '../../../src/lib/ledger/evm-account-export.ts'
+import { collectLedgerEvmAccounts } from '../../../src/lib/ledger/evm-account-export'
 
 const account = {
   address: '0x7E5F4552091A69125d5DfCb7b8C2659029395Bdf',

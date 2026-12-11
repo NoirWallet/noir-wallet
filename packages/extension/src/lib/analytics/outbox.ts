@@ -1,6 +1,6 @@
-import { ANALYTICS_EVENTS, resolveAnalyticsChain } from './constants.ts'
-import type { AnalyticsEventPayload } from './types.ts'
-import { sanitizeAnalyticsAmount } from './collector-metrics.ts'
+import { ANALYTICS_EVENTS, resolveAnalyticsChain } from './constants'
+import type { AnalyticsEventPayload } from './types'
+import { sanitizeAnalyticsAmount } from './collector-metrics'
 
 export const MAX_OUTBOX_EVENTS = 200
 export const MAX_OUTBOX_ATTEMPTS = 3

@@ -1,8 +1,10 @@
+import { isRuntimeReply, runtimeReplyRecord } from '@/background/runtime/response'
+import { request } from '@/lib/runtime-request'
 import { withTimeout } from '@/lib/async-utils'
 import type { MnemonicWordCount } from '@/config/wallet'
 import type { AccountNetworkFamily } from '@/core/wallet/account-network-selection'
 import type { NearMnemonicCreateRouteName } from '@/core/chains/near/mnemonic-create'
-import type { SoftwareWalletAddressPreview } from '@/background/wallet/credentials/software-wallet-provisioning'
+import type { SoftwareWalletAddressPreview } from '@/background/credentials/software-wallet-provisioning'
 import {
   parseNearImportPreviewCandidate,
   parseNearYoctoBalance
@@ -84,13 +86,80 @@ function parseNearPreviewCandidates(value: unknown) {
   })
 }
 
+function isRetryableDisconnect(error: unknown): boolean {
+  const message = error instanceof Error ? error.message : ''
+  return /message channel closed before a response was received|message port closed before a response was received|Receiving end does not exist/i.test(
+    message
+  )
+}
+
+async function deliver(message: Readonly<Record<string, unknown>>): Promise<unknown> {
+  try {
+    return runtimeReplyRecord(await request(message))
+  } catch (error) {
+    // Unlock can outlive one service-worker lifetime. One retry reaches the restarted worker.
+    if (message.type !== 'wallet/unlock' || !isRetryableDisconnect(error)) throw error
+    await new Promise(resolve => setTimeout(resolve, 300))
+    return runtimeReplyRecord(await request(message))
+  }
+}
+
+function requestWalletUnlock(password: string): Promise<RuntimeResponse> {
+  const port = chrome.runtime.connect({ name: 'wallet-unlock' })
+  return new Promise((resolve, reject) => {
+    let settled = false
+    const finish = (settle: () => void) => {
+      if (settled) return
+      settled = true
+      window.clearTimeout(timer)
+      settle()
+      try {
+        port.disconnect()
+      } catch {
+        // The background already disconnected.
+      }
+    }
+    const timer = window.setTimeout(() => {
+      finish(() => reject(new Error('Unlock timed out. Try again.')))
+    }, 90_000)
+    const sendPassword = () => {
+      if (settled) return
+      try {
+        port.postMessage({ type: 'wallet/unlock', password })
+      } catch {
+        // onDisconnect reports the closed port.
+      }
+    }
+    port.onMessage.addListener(message => {
+      const response = responseRecord(message)
+      if (!response) {
+        finish(() => reject(new Error('Wallet Background returned an invalid response')))
+        return
+      }
+      // READY means the background listener is installed. Resend in case the
+      // first post raced ahead of that listener and was dropped.
+      if (response.type === 'wallet/unlock-ready') {
+        sendPassword()
+        return
+      }
+      finish(() => resolve(response))
+    })
+    port.onDisconnect.addListener(() => {
+      const reason = chrome.runtime.lastError?.message || 'The wallet background disconnected.'
+      finish(() => reject(new Error(reason)))
+    })
+    sendPassword()
+  })
+}
+
 async function send(message: Readonly<Record<string, unknown>>): Promise<RuntimeResponse> {
-  const pending = chrome.runtime.sendMessage(message)
+  const pending = deliver(message)
   const isFeeRequest =
-    message.type === 'GET_ZCASH_FEE_QUOTE' ||
-    message.type === 'ESTIMATE_ZCASH_TRANSFER_FEE' ||
-    message.type === 'ESTIMATE_ZCASH_MAX_TRANSFER' ||
-    message.type === 'ESTIMATE_ZCASH_SHIELD_FEE'
+    message.type === 'network/wallet' &&
+    (message.action === 'fee-quote' ||
+      message.action === 'estimate-fee' ||
+      message.action === 'estimate-max' ||
+      message.action === 'estimate-shield-fee')
   const response = responseRecord(
     await (isFeeRequest ? withTimeout(pending, 60_000, 'Zcash fee estimate') : pending)
   )
@@ -168,7 +237,8 @@ export const zcashWalletRuntimeClient = Object.freeze({
   }): Promise<SoftwareWalletAddressPreviewResult> {
     const response = await expectSuccess(
       {
-        type: 'PREVIEW_SOFTWARE_WALLET_ADDRESSES',
+        type: 'credentials/software',
+        action: 'preview',
         mnemonic: input.mnemonic,
         selectedNetworkFamilies: input.selectedNetworkFamilies
       },
@@ -244,14 +314,14 @@ export const zcashWalletRuntimeClient = Object.freeze({
     return { status: 'ready', addresses }
   },
   async initialize(): Promise<void> {
-    const response = await send({ type: 'GET_BACKGROUND_INITIALIZATION_STATE' })
+    const response = await send({ type: 'wallet/initialization' })
     if (response.ready !== true) {
       throw new Error(getResponseErrorMessage(response) ?? 'Wallet Background is not ready')
     }
   },
 
   async unlock(password: string): Promise<UnlockResult> {
-    const response = await send({ type: 'WALLET_UNLOCK', password })
+    const response = await requestWalletUnlock(password)
     if (response.failure === 'network_initialization_failed') {
       return { success: false, failure: 'operation_failed' }
     }
@@ -282,23 +352,23 @@ export const zcashWalletRuntimeClient = Object.freeze({
   },
 
   async lock(): Promise<void> {
-    await expectSuccess({ type: 'WALLET_LOCKED' }, 'Wallet lock failed')
+    await expectSuccess({ type: 'wallet/lock' }, 'Wallet lock failed')
   },
 
   async reset(): Promise<void> {
-    await expectSuccess({ type: 'RESET_WALLET_DATA' }, 'Wallet reset failed')
+    await expectSuccess({ type: 'wallet/reset' }, 'Wallet reset failed')
   },
 
   async changePassword(currentPassword: string, newPassword: string): Promise<void> {
     await expectSuccess(
-      { type: 'CHANGE_WALLET_PASSWORD', currentPassword, newPassword },
+      { type: 'credentials/password', action: 'change', currentPassword, newPassword },
       'Password change failed'
     )
   },
 
   async generatePrimaryMnemonic(wordCount: MnemonicWordCount, password: string): Promise<string[]> {
     const response = await expectSuccess(
-      { type: 'GENERATE_PRIMARY_WALLET_MNEMONIC', wordCount, password },
+      { type: 'credentials/software', action: 'primary-mnemonic', wordCount, password },
       'Recovery phrase generation failed'
     )
     const mnemonic = requireString(
@@ -323,7 +393,8 @@ export const zcashWalletRuntimeClient = Object.freeze({
   }): Promise<NearMnemonicCreateRouteName> {
     const response = await expectSuccess(
       {
-        type: 'PROVISION_PRIMARY_SOFTWARE_WALLET',
+        type: 'credentials/software',
+        action: 'provision-primary',
         mode: input.mode,
         mnemonic: input.mnemonic,
         password: input.password,
@@ -340,7 +411,12 @@ export const zcashWalletRuntimeClient = Object.freeze({
 
   async getSeedPhrase(password: string, walletId?: string): Promise<string | null> {
     const response = await expectSuccess(
-      { type: 'GET_ZCASH_SEED_PHRASE', password, ...(walletId ? { walletId } : {}) },
+      {
+        type: 'credentials/reveal',
+        action: 'seed-phrase',
+        password,
+        ...(walletId ? { walletId } : {})
+      },
       'Failed to retrieve seed phrase'
     )
     if (response.seedPhrase === null) return null
@@ -349,7 +425,7 @@ export const zcashWalletRuntimeClient = Object.freeze({
 
   async getWalletBackupWordIndices(walletId: string): Promise<[number, number]> {
     const response = await expectSuccess(
-      { type: 'GET_WALLET_BACKUP_WORD_INDICES', walletId },
+      { type: 'credentials/backup', action: 'word-indices', walletId },
       'Unable to prepare backup verification'
     )
     const indices = response.wordIndices
@@ -365,7 +441,13 @@ export const zcashWalletRuntimeClient = Object.freeze({
   },
 
   async exportViewingKey(walletId: string, accountId: string, password: string): Promise<string> {
-    const response = await send({ type: 'EXPORT_ZCASH_VIEWING_KEY', walletId, accountId, password })
+    const response = await send({
+      type: 'credentials/reveal',
+      action: 'viewing-key',
+      walletId,
+      accountId,
+      password
+    })
     const error = getResponseErrorMessage(response)
     if (error !== undefined) {
       if (/^(incorrect|invalid) password\.?$/i.test(error)) {
@@ -385,14 +467,14 @@ export const zcashWalletRuntimeClient = Object.freeze({
     verification: WalletBackupVerification
   ): Promise<void> {
     await expectSuccess(
-      { type: 'CONFIRM_WALLET_BACKUP', walletId, verification },
+      { type: 'credentials/backup', action: 'confirm', walletId, verification },
       'Backup confirmation failed'
     )
   },
 
   async getBlockByTime(timestamp: number): Promise<number> {
     const response = await expectSuccess(
-      { type: 'GET_ZCASH_BLOCK_BY_TIME', timestamp },
+      { type: 'network/wallet', action: 'block-by-time', chain: 'zcash', timestamp },
       'Unable to resolve Zcash block height'
     )
     return requireFiniteNumber(response, 'height', 'Wallet Background returned an invalid height')
@@ -400,7 +482,7 @@ export const zcashWalletRuntimeClient = Object.freeze({
 
   async getBlockTime(height: number): Promise<number> {
     const response = await expectSuccess(
-      { type: 'GET_ZCASH_BLOCK_TIME', height },
+      { type: 'network/wallet', action: 'block-time', chain: 'zcash', height },
       'Unable to resolve Zcash block time'
     )
     return requireFiniteNumber(
@@ -415,7 +497,7 @@ export const zcashWalletRuntimeClient = Object.freeze({
     accountId: string
   ): Promise<ResolvedBirthdayHeight> {
     const response = await expectSuccess(
-      { type: 'RESOLVE_ZCASH_BIRTHDAY_HEIGHT', walletId, accountId },
+      { type: 'network/wallet', action: 'birthday', chain: 'zcash', walletId, accountId },
       'Unable to resolve wallet birthday height'
     )
     const height = requireFiniteNumber(
@@ -432,7 +514,7 @@ export const zcashWalletRuntimeClient = Object.freeze({
 
   async getFeeQuote(): Promise<FeeQuote> {
     const response = await expectSuccess(
-      { type: 'GET_ZCASH_FEE_QUOTE' },
+      { type: 'network/wallet', action: 'fee-quote', chain: 'zcash' },
       'Unable to get the Zcash network fee'
     )
     return requireFeeQuote(response)
@@ -449,7 +531,9 @@ export const zcashWalletRuntimeClient = Object.freeze({
   }): Promise<QuotedFeeEstimate> {
     const response = await expectSuccess(
       {
-        type: 'ESTIMATE_ZCASH_TRANSFER_FEE',
+        type: 'network/wallet',
+        action: 'estimate-fee',
+        chain: 'zcash',
         to: input.to,
         amount: input.amount,
         marginalFeeZats: input.marginalFeeZats,
@@ -473,7 +557,9 @@ export const zcashWalletRuntimeClient = Object.freeze({
   }): Promise<MaxTransferEstimate> {
     const response = await expectSuccess(
       {
-        type: 'ESTIMATE_ZCASH_MAX_TRANSFER',
+        type: 'network/wallet',
+        action: 'estimate-max',
+        chain: 'zcash',
         to: input.to,
         marginalFeeZats: input.marginalFeeZats,
         ...(input.feeQuoteId === undefined ? {} : { feeQuoteId: input.feeQuoteId }),
@@ -499,7 +585,9 @@ export const zcashWalletRuntimeClient = Object.freeze({
   ): Promise<QuotedFeeEstimate> {
     const response = await expectSuccess(
       {
-        type: 'ESTIMATE_ZCASH_SHIELD_FEE',
+        type: 'network/wallet',
+        action: 'estimate-shield-fee',
+        chain: 'zcash',
         marginalFeeZats,
         ...(feeQuoteId === undefined ? {} : { feeQuoteId })
       },
@@ -510,7 +598,7 @@ export const zcashWalletRuntimeClient = Object.freeze({
 
   async waitForAccountReady(timeoutMs = 30_000): Promise<void> {
     await expectSuccess(
-      { type: 'WAIT_FOR_ZCASH_ACCOUNT_READY', timeoutMs },
+      { type: 'network/wallet', action: 'wait-ready', chain: 'zcash', timeoutMs },
       'Zcash account initialization failed'
     )
   },
@@ -519,13 +607,14 @@ export const zcashWalletRuntimeClient = Object.freeze({
     walletId: string,
     accountId: string
   ): Promise<AccountAddresses> {
-    const response = await send({
-      type: 'SHIELD_EXTENSION',
+    const response = await request({
+      type: 'shield/funding',
+      action: 'extension',
       provider: 'zcash-shield',
       method: 'rotateReceiveAddress',
       params: { network: useWalletStore.getState().currentNetwork, walletId, accountId }
     })
-    if (response.success === false || typeof response.error === 'string') {
+    if (!isRuntimeReply(response) || !response.ok) {
       throw new Error(
         getResponseErrorMessage(response) ?? 'Unable to rotate shielded receive address'
       )
@@ -542,8 +631,9 @@ export const zcashWalletRuntimeClient = Object.freeze({
     accountId: string,
     shielded: string
   ): Promise<AccountAddresses> {
-    const response = await send({
-      type: 'SHIELD_EXTENSION',
+    const response = await request({
+      type: 'shield/funding',
+      action: 'extension',
       provider: 'zcash-shield',
       method: 'selectReceiveAddress',
       params: {
@@ -553,7 +643,7 @@ export const zcashWalletRuntimeClient = Object.freeze({
         address: shielded
       }
     })
-    if (response.success === false || typeof response.error === 'string') {
+    if (!isRuntimeReply(response) || !response.ok) {
       throw new Error(
         getResponseErrorMessage(response) ?? 'Unable to select shielded receive address'
       )
@@ -566,12 +656,12 @@ export const zcashWalletRuntimeClient = Object.freeze({
   },
 
   requestSync(): void {
-    void chrome.runtime.sendMessage({ type: 'BACKGROUND_SYNC' }).catch(() => {})
+    void request({ type: 'network/sync', action: 'start' }).catch(() => {})
   },
 
   async inspectNextAccountHistory(walletId: string): Promise<NextZcashAccountHistoryInspection> {
     const response = await expectSuccess(
-      { type: 'INSPECT_NEXT_ZCASH_ACCOUNT_HISTORY', walletId },
+      { type: 'account/inspect-zcash-history', walletId },
       'Unable to inspect Zcash account history'
     )
     const derivationIndex = requireFiniteNumber(
@@ -611,7 +701,7 @@ export const zcashWalletRuntimeClient = Object.freeze({
   ): Promise<{ readonly accountId: string; readonly nearNamedAccount: boolean }> {
     const response = await expectSuccess(
       {
-        type: 'ADD_ACCOUNT',
+        type: 'account/add',
         walletId,
         ...(options.accountName ? { accountName: options.accountName } : {}),
         ...(options.birthdayHeight === undefined ? {} : { birthdayHeight: options.birthdayHeight }),
@@ -632,7 +722,7 @@ export const zcashWalletRuntimeClient = Object.freeze({
   },
 
   async switchAccount(walletId: string, accountId: string): Promise<void> {
-    await expectSuccess({ type: 'SWITCH_ACCOUNT', walletId, accountId }, 'Account switch failed')
+    await expectSuccess({ type: 'account/switch', walletId, accountId }, 'Account switch failed')
   },
 
   async removeAccount(
@@ -641,28 +731,28 @@ export const zcashWalletRuntimeClient = Object.freeze({
     verification?: WalletBackupVerification
   ): Promise<void> {
     await expectSuccess(
-      { type: 'REMOVE_ACCOUNT', walletId, accountId, ...(verification ? { verification } : {}) },
+      { type: 'account/remove', walletId, accountId, ...(verification ? { verification } : {}) },
       'Account cleanup failed'
     )
   },
 
   async renameAccount(walletId: string, accountId: string, displayName: string): Promise<void> {
     await expectSuccess(
-      { type: 'RENAME_ACCOUNT', walletId, accountId, displayName },
+      { type: 'account/rename', walletId, accountId, displayName },
       'Account rename failed'
     )
   },
 
   async setAccountPinned(walletId: string, accountId: string, pinned: boolean): Promise<void> {
     await expectSuccess(
-      { type: 'SET_ACCOUNT_PINNED', walletId, accountId, pinned },
+      { type: 'account/pin', walletId, accountId, pinned },
       'Account preference update failed'
     )
   },
 
   async setAccountHidden(walletId: string, accountId: string, hidden: boolean): Promise<void> {
     await expectSuccess(
-      { type: 'SET_ACCOUNT_HIDDEN', walletId, accountId, hidden },
+      { type: 'account/hide', walletId, accountId, hidden },
       'Account preference update failed'
     )
   },
@@ -690,8 +780,15 @@ export const zcashWalletRuntimeClient = Object.freeze({
           readonly decisions?: readonly BallotDecision[]
         }
   ): Promise<T> {
+    const { action: votingAction, ...votingInput } = input
     const response = await expectSuccess(
-      { type: 'RUN_ZCASH_VOTING', ...input },
+      {
+        type: 'network/voting',
+        action: 'run',
+        chain: 'zcash',
+        operation: votingAction,
+        ...votingInput
+      },
       'Zcash voting request failed'
     )
     return response.result as T

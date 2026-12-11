@@ -2,9 +2,9 @@ import * as secp256k1 from '@bitcoinerlab/secp256k1'
 import { expect, test } from '@playwright/test'
 import { initEccLib, networks, payments } from 'bitcoinjs-lib'
 
-import { BITCOIN_NETWORKS } from '../../../src/config/networks.ts'
-import { RPC_DEFAULT_ENDPOINTS } from '../../../src/config/rpc-endpoints.ts'
-import { createBitcoinEsploraClient } from '../../../src/infrastructure/chains/bitcoin/bitcoin-esplora-client.ts'
+import { BITCOIN_NETWORKS } from '../../../src/config/networks'
+import { RPC_DEFAULT_ENDPOINTS } from '../../../src/config/rpc-endpoints'
+import { createBitcoinEsploraClient } from '../../../src/infrastructure/chains/bitcoin/bitcoin-esplora-client'
 
 initEccLib(secp256k1)
 

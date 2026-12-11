@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import { expect } from '@playwright/test'
 
-import { shouldApplyOnchainTransactionStatus } from '../../../src/popup/services/onchain-transaction-result-status.ts'
+import { shouldApplyOnchainTransactionStatus } from '../../../src/popup/services/onchain-transaction-result-status'
 
 function status(status, updatedAt = 1_100) {
   return { status, updatedAt }

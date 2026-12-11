@@ -322,7 +322,7 @@ export async function packageReleaseArtifact(
     const notesFile = path.join(sourceDir, 'packages', 'web', 'public', 'changelog.json')
     regularFile(notesFile, 'changelog.json')
     const { parseProductReleaseNotesManifest } =
-      await import('../packages/extension/src/lib/extension-update.ts')
+      await import('../packages/extension/src/lib/extension-update')
     parseProductReleaseNotesManifest(JSON.parse(readFileSync(notesFile, 'utf8')), input.version)
   }
   const assets = networks

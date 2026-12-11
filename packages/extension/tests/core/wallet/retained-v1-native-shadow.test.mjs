@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict'
 import { it } from 'node:test'
-import { excludeNativeV2HardwareShadows } from '../../../src/infrastructure/persistence/migrations/retained-v1-discovery.ts'
-import { inventoryAlreadyMatches } from '../../../src/infrastructure/keyring/migration/retained-v1-inventory-support.ts'
-import { reconcileActiveHardwareCredentials } from '../../../src/infrastructure/keyring/migration/hardware-credential-reconciliation.ts'
+import { excludeNativeV2HardwareShadows } from '../../../src/infrastructure/persistence/migrations/retained-v1-discovery'
+import { inventoryAlreadyMatches } from '../../../src/infrastructure/keyring/migration/retained-v1-inventory-support'
+import { reconcileActiveHardwareCredentials } from '../../../src/infrastructure/keyring/migration/hardware-credential-reconciliation'
 
 const software = {
   id: 'software-wallet',

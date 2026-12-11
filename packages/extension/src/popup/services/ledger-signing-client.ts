@@ -1,3 +1,5 @@
+import { request as sendRuntimeRequest } from '@/lib/runtime-request'
+import { readRuntimeResult } from '@/background/runtime/response'
 import {
   type LedgerDeviceSigningRequest,
   type LedgerDeviceSigningResponse
@@ -12,17 +14,13 @@ import { signLedgerSolanaRequest } from '@/lib/ledger/solana'
 import { signLedgerNearRequest } from '@/lib/ledger/near'
 import type { LedgerSessionOptions } from '@/lib/ledger/device'
 import type { LedgerSigningView } from './ledger-signing-view'
-import { swapApprovalContinuationClient } from '../../services/swap/popup/approval-continuation-client'
+import { swapApprovalContinuationClient } from '../../popup/pages/swap/client/approval-continuation-client'
 
 export { loadLedgerSigningView } from './ledger-signing-view'
 export type { LedgerSigningView } from './ledger-signing-view'
 
 async function send(message: Record<string, unknown>): Promise<unknown> {
-  const response = await chrome.runtime.sendMessage(message)
-  if (!response || typeof response !== 'object')
-    throw new Error('Ledger signing response unavailable')
-  if (typeof response.error === 'string') throw new Error(response.error)
-  return response.result
+  return readRuntimeResult(await sendRuntimeRequest(message), 'Ledger signing response unavailable')
 }
 export function signLedgerDeviceRequest(
   request: LedgerDeviceSigningRequest,
@@ -41,7 +39,12 @@ export async function submitLedgerSigningView(
   response: LedgerDeviceSigningResponse
 ): Promise<void> {
   if (view.requestId) {
-    await send({ type: 'SUBMIT_LEDGER_SIGNING_RESPONSE', requestId: view.requestId, response })
+    await send({
+      type: 'hardware/ledger-sign',
+      action: 'submit',
+      requestId: view.requestId,
+      response
+    })
     return
   }
   if (!view.transactionId) throw new Error('Ledger request unavailable')
@@ -66,7 +69,7 @@ export async function submitLedgerSigningView(
 }
 export async function cancelLedgerSigningView(view: LedgerSigningView): Promise<void> {
   if (view.requestId) {
-    await send({ type: 'CANCEL_LEDGER_SIGNING_REQUEST', requestId: view.requestId })
+    await send({ type: 'hardware/ledger-sign', action: 'cancel', requestId: view.requestId })
     return
   }
   if (!view.transactionId) return

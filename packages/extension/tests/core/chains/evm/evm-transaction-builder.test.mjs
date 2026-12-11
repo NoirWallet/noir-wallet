@@ -6,11 +6,11 @@ import {
   createEvmBitcoinChainRegistry,
   getBundledEvmAssetDefinitions,
   parseChainId
-} from '../../../../src/core/chains/registry/index.ts'
+} from '../../../../src/core/chains/registry/index'
 import {
   parseTransactionId,
   parseTransactionSegmentId
-} from '../../../../src/core/transactions/domain/index.ts'
+} from '../../../../src/core/transactions/domain/index'
 import {
   EvmRpcError,
   EvmTransactionError,
@@ -27,7 +27,7 @@ import {
   parseEvmContractCallIntent,
   parsePreparedEvmTransfer,
   parseEvmTransferIntent
-} from '../../../../src/infrastructure/chains/evm/index.ts'
+} from '../../../../src/infrastructure/chains/evm/index'
 
 const chainId = parseChainId('eip155:1').id
 const chains = createEvmBitcoinChainRegistry('mainnet')

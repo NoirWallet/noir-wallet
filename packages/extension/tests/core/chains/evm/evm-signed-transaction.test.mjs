@@ -8,7 +8,7 @@ import {
   assertSignedEvmTransactionMatchesPrepared,
   createKeystoneSignedEvmTransaction,
   serializePreparedEvmUnsignedTransaction
-} from '../../../../src/infrastructure/chains/evm/index.ts'
+} from '../../../../src/infrastructure/chains/evm/index'
 
 const rawTransaction =
   '0x02f86b0107843b9aca0085012a05f2008252089422222222222222222222222222222222222222227b80c080a0b3864790b628687b4183843c86fe33325a02749ef708c28741fda66071423046a05d8f511cd36527e24f1f5e2ebfd42cfed9b0d3c4fdfd772e3bac5d9b40bf441b'

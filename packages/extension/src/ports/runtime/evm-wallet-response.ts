@@ -82,13 +82,27 @@ export function parseRuntimeError(value: unknown): EvmWalletClientError {
   )
 }
 
+function parseStructuredError(value: unknown): unknown {
+  if (typeof value !== 'string') {
+    throw new EvmWalletClientError('invalid-response', 'Invalid EVM runtime error')
+  }
+  try {
+    return JSON.parse(value) as unknown
+  } catch {
+    throw new EvmWalletClientError('invalid-response', 'Invalid EVM runtime error')
+  }
+}
+
 export function parseRuntimeResult<T>(value: unknown, parseResult: (result: unknown) => T): T {
   const response = readRecord(value, 'EVM runtime response')
-  if (Object.prototype.hasOwnProperty.call(response, 'error')) {
-    assertExactKeys(response, ['error'], 'EVM runtime error response')
-    throw parseRuntimeError(response.error)
+  if (response.ok === false) {
+    assertExactKeys(response, ['ok', 'error'], 'EVM runtime error response')
+    throw parseRuntimeError(parseStructuredError(response.error))
   }
-  assertExactKeys(response, ['result'], 'EVM runtime result response')
+  if (response.ok !== true) {
+    throw new EvmWalletClientError('invalid-response', 'EVM runtime response has invalid fields')
+  }
+  assertExactKeys(response, ['ok', 'result'], 'EVM runtime result response')
   try {
     return parseResult(response.result)
   } catch (error) {

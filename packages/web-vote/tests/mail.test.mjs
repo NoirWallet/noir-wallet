@@ -3,7 +3,7 @@ import { EventEmitter } from 'node:events'
 import { DatabaseSync } from 'node:sqlite'
 import { test } from 'node:test'
 import nodemailer from 'nodemailer'
-import { openGmailSocket } from '../src/gmail-smtp.ts'
+import { openGmailSocket } from '../src/gmail-smtp'
 import {
   deliverNextSignup,
   deliveryOutcome,
@@ -11,9 +11,9 @@ import {
   mailDiagnostic,
   runSignupMailAlarm,
   scheduleNextMail
-} from '../src/mail-delivery.ts'
-import { readMailSettings, renderSignupMail } from '../src/signup-mail.ts'
-import { SignupStore } from '../src/signup-store.ts'
+} from '../src/mail-delivery'
+import { readMailSettings, renderSignupMail } from '../src/signup-mail'
+import { SignupStore } from '../src/signup-store'
 
 const secrets = {
   SMTP_USER: 'support@zknoir.com',

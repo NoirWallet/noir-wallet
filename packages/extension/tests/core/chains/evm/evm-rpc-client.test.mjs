@@ -4,7 +4,7 @@ import { expect } from '@playwright/test'
 import {
   EvmRpcError,
   createEvmRpcClient
-} from '../../../../src/infrastructure/chains/evm/evm-rpc-client.ts'
+} from '../../../../src/infrastructure/chains/evm/evm-rpc-client'
 
 const ADDRESS = '0x1111111111111111111111111111111111111111'
 const USDC = '0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48'
@@ -48,7 +48,7 @@ async function captureError(promise) {
 
 test.describe('EVM RPC client', () => {
   test('keeps arbitrary endpoint construction out of the product adapter surface', async () => {
-    const productAdapter = await import('../../../../src/infrastructure/chains/evm/index.ts')
+    const productAdapter = await import('../../../../src/infrastructure/chains/evm/index')
 
     expect(typeof productAdapter.createConfiguredEvmRpcClient).toBe('function')
     expect(productAdapter).not.toHaveProperty('createEvmRpcClient')

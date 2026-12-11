@@ -1,12 +1,12 @@
 import { test } from 'node:test'
 import { expect } from '@playwright/test'
 import { HDKey } from '@scure/bip32'
-import { deriveLedgerBitcoinAddress } from '../../../../src/lib/ledger/bitcoin-model.ts'
+import { deriveLedgerBitcoinAddress } from '../../../../src/lib/ledger/bitcoin-model'
 
 import {
   BitcoinAddressBalancesClientError,
   createBitcoinAddressBalancesClient
-} from '../../../../src/store/balance/bitcoin-addresses.ts'
+} from '../../../../src/store/balance/bitcoin-addresses'
 
 const chainId = 'bip122:000000000019d6689c085ae165831e93'
 const walletId = 'key-domain:wallet'
@@ -54,7 +54,7 @@ test('parses an account-scoped active Bitcoin address balance catalog', async ()
 
   const catalog = await client.getActiveCatalog()
 
-  expect(messages).toEqual([{ type: 'GET_BITCOIN_ADDRESS_BALANCES' }])
+  expect(messages).toEqual([{ type: 'account/bitcoin-balances' }])
   expect(catalog).toMatchObject({
     walletId,
     accountId,
@@ -86,7 +86,7 @@ test('persists a scoped active Bitcoin address type through Background', async (
   ).resolves.toMatchObject({ activeAddressType: 'p2tr' })
   expect(messages).toEqual([
     {
-      type: 'SET_ACTIVE_BITCOIN_ADDRESS_TYPE',
+      type: 'bitcoin/address-type',
       walletId,
       accountId,
       addressType: 'p2tr'

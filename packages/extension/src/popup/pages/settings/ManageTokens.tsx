@@ -27,7 +27,7 @@ import {
 } from '../../components/ui/dialog'
 import { Input, SearchInput } from '../../components/ui/input'
 import { userEvmAssetsClient } from '../../services/user-evm-assets-client'
-import { swapTokenCatalogClient } from '@/services/swap/popup/token-catalog-client'
+import { swapTokenCatalogClient } from '@/popup/pages/swap/client/token-catalog-client'
 import {
   intentsAssetManagerClient,
   resolveManagedNearIntentsCatalog

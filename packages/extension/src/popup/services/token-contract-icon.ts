@@ -1,3 +1,5 @@
+import { request } from '@/lib/runtime-request'
+import { isRuntimeReply } from '@/background/runtime/response'
 import type { NearIntentsToken } from '@/services/clients/near-intents/types'
 import { getEvmNetworkConfigs } from '@/config/networks'
 
@@ -29,8 +31,13 @@ export async function lookupTokenContractIcon(
 ): Promise<string | null> {
   if (!isActive()) return null
   try {
-    const response = await chrome.runtime.sendMessage({ type: 'GET_TOKEN_CONTRACT_ICON', identity })
-    return isActive() && typeof response?.result === 'string' ? response.result : null
+    const response = await request({ type: 'token/icon', identity })
+    return isActive() &&
+      isRuntimeReply(response) &&
+      response.ok &&
+      typeof response.result === 'string'
+      ? response.result
+      : null
   } catch {
     return null
   }

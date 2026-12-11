@@ -1,6 +1,7 @@
 self.addEventListener('error', e => e.preventDefault())
 self.addEventListener('unhandledrejection', e => e.preventDefault())
 
+import { request as sendRuntimeRequest } from '@/lib/runtime-request'
 import { getOffscreenClient, onZcashWorkerCreated } from '@/core/worker/client'
 import { isZcashAccountIndex } from '@/core/wallet/account-index'
 import {
@@ -798,7 +799,7 @@ function clearAllWalletRuntimeState(): void {
 
 chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   if (!isRuntimeRecord(message)) return false
-  if (message.type !== 'CLEAR_WALLET_INIT_STATE' && message.type !== 'RECONCILE_WALLET_STATE') {
+  if (message.type !== 'wallet/clear-init' && message.type !== 'wallet/reconcile') {
     return false
   }
   if (!isTrustedExtensionSender(sender, chrome.runtime.id)) {
@@ -807,7 +808,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   }
 
   if (
-    message.type === 'CLEAR_WALLET_INIT_STATE' &&
+    message.type === 'wallet/clear-init' &&
     hasExactRuntimeKeys(message, ['type', 'walletId']) &&
     typeof message.walletId === 'string' &&
     message.walletId.length > 0
@@ -817,7 +818,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     return true
   }
   if (
-    message.type === 'RECONCILE_WALLET_STATE' &&
+    message.type === 'wallet/reconcile' &&
     Object.keys(message).every(key => key === 'type' || key === 'walletId' || key === 'all') &&
     (message.walletId === undefined || typeof message.walletId === 'string') &&
     (message.all === undefined || typeof message.all === 'boolean')
@@ -1104,7 +1105,8 @@ async function persistBroadcastHash(
   if (changed) {
     void chrome.runtime
       .sendMessage({
-        type: 'ZCASH_TRANSACTION_OUTCOME',
+        type: 'platform/worker/tx-outcome',
+        chain: 'zcash',
         accountKey: context.accountKey,
         transactionId: context.transactionId
       })
@@ -1206,7 +1208,7 @@ if (__NYM_PRIVATE_BROADCAST__) {
 }
 
 chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
-  if (!isRuntimeRecord(message) || message.type !== 'KEYRING_WORKER_RPC') {
+  if (!isRuntimeRecord(message) || message.type !== 'platform/keyring/rpc') {
     return false
   }
   if (!isOwnExtensionServiceWorkerSender(sender, chrome.runtime.id, SERVICE_WORKER_PATH)) {
@@ -2152,7 +2154,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
 setTimeout(() => {
   relayWorkerLogs(zcashWorkerClient.getWorker())
 
-  chrome.runtime.sendMessage({ type: 'OFFSCREEN_READY' }).catch(err => {
+  sendRuntimeRequest({ type: 'platform/offscreen/ready' }).catch(err => {
     console.warn('[Offscreen] Failed to send ready signal:', err)
   })
 }, 100)

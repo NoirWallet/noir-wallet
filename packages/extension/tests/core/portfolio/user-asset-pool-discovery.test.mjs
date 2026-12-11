@@ -3,13 +3,13 @@ import { expect } from '@playwright/test'
 import {
   getUserAssetDexPoolDiscoveryPolicy,
   listUserAssetDexPoolDiscoveryPolicies
-} from '../../../src/services/market/user-asset-market-policy.ts'
-import { DEX_SCREENER_TOKEN_PAIRS_URL } from '../../../src/services/market/dex-screener.ts'
+} from '../../../src/services/market/user-asset-market-policy'
+import { DEX_SCREENER_TOKEN_PAIRS_URL } from '../../../src/services/market/dex-screener'
 import {
   DexScreenerPoolDiscoveryService,
   parseDiscoveredDexPoolMapping
-} from '../../../src/services/market/dex-screener-pool-discovery-service.ts'
-import { parseUserAssetDexPoolCacheSnapshot } from '../../../src/store/price/chrome-user-asset-pool-cache.ts'
+} from '../../../src/services/market/dex-screener-pool-discovery-service'
+import { parseUserAssetDexPoolCacheSnapshot } from '../../../src/store/price/chrome-user-asset-pool-cache'
 
 const NOW = Date.parse('2026-08-15T02:00:00.000Z')
 const DAY_MS = 24 * 60 * 60 * 1000

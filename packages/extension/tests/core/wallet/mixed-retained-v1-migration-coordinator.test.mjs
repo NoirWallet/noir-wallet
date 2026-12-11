@@ -4,17 +4,17 @@ import { expect } from '@playwright/test'
 import {
   unwrapHardwareCredentialEnvelope,
   unwrapSoftwareCredentialEnvelopePair
-} from '../../../src/infrastructure/keyring/credential-envelope-authentication.ts'
-import { MixedRetainedV1MigrationCoordinator } from '../../../src/infrastructure/keyring/migration/mixed-retained-v1-migration-coordinator.ts'
+} from '../../../src/infrastructure/keyring/credential-envelope-authentication'
+import { MixedRetainedV1MigrationCoordinator } from '../../../src/infrastructure/keyring/migration/mixed-retained-v1-migration-coordinator'
 import {
   isNativeV2CredentialKeyDomain,
   RetainedV1ReconciliationCoordinator
-} from '../../../src/infrastructure/keyring/migration/retained-v1-reconciliation-coordinator.ts'
-import { decodeV1EncryptedCredentialEnvelope } from '../../../src/infrastructure/keyring/migration/v1-credential-envelope.ts'
-import { discoverV1Metadata } from '../../../src/infrastructure/persistence/migrations/v1-metadata-discovery.ts'
-import { InMemoryCredentialRepository } from '../../../src/infrastructure/persistence/repositories/in-memory-credential-repository.ts'
+} from '../../../src/infrastructure/keyring/migration/retained-v1-reconciliation-coordinator'
+import { decodeV1EncryptedCredentialEnvelope } from '../../../src/infrastructure/keyring/migration/v1-credential-envelope'
+import { discoverV1Metadata } from '../../../src/infrastructure/persistence/migrations/v1-metadata-discovery'
+import { InMemoryCredentialRepository } from '../../../src/infrastructure/persistence/repositories/in-memory-credential-repository'
 import { V1_MIGRATION_FIXTURES } from '../../fixtures/v1-migration-fixtures.mjs'
-import { SecureStorage } from '../../../src/core/wallet/secure-storage.ts'
+import { SecureStorage } from '../../../src/core/wallet/secure-storage'
 
 const PASSWORD = 'mixed-migration-password'
 const CREATED_AT = 1_700_000_000_001

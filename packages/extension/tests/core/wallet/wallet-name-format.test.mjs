@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import { expect } from '@playwright/test'
 
-import { formatWalletName, formatWalletNameAtIndex } from '../../../src/lib/format.ts'
+import { formatWalletName, formatWalletNameAtIndex } from '../../../src/lib/format'
 
 test('formats timestamp-backed default wallet keys as stable ordinal names', () => {
   const wallets = [

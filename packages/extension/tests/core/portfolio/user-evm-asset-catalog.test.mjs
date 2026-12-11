@@ -4,25 +4,25 @@ import {
   createAssetRegistry,
   createInitialProductChainRegistry,
   getBundledInitialProductAssetDefinitions
-} from '../../../src/core/chains/registry/index.ts'
+} from '../../../src/core/chains/registry/index'
 import {
   createUserEvmAssetCandidate,
   createUserEvmAssetRecord,
   parseUserEvmAssetRecord,
   userEvmAssetToDefinition
-} from '../../../src/core/chains/user-assets/index.ts'
+} from '../../../src/core/chains/user-assets/index'
 import {
   ChromeUserEvmAssetCatalogRepository,
   UserEvmAssetCoordinator,
   getUserEvmAssetCatalogStorageKey,
   parseUserEvmAssetCatalogSnapshot
-} from '../../../src/infrastructure/chains/evm/index.ts'
+} from '../../../src/infrastructure/chains/evm/index'
 import {
   addInspectedToken,
   findVerifiedRheaSwapToken,
   inspectTokenAddress,
   toWalletEvmSwapToken
-} from '../../../src/popup/services/token-address-discovery.ts'
+} from '../../../src/popup/services/token-address-discovery'
 
 const NOW = Date.parse('2026-08-15T03:00:00.000Z')
 const CONTRACT = '0x1111111111111111111111111111111111111111'
@@ -241,8 +241,9 @@ test('address discovery keeps inspection separate from addition and rejects a cr
       sendMessage: async message => {
         requests.push(message.type)
         return {
+          ok: true,
           result:
-            message.type === 'INSPECT_USER_EVM_ASSET'
+            message.type === 'account/assets/inspect'
               ? inspectResult
               : createUserEvmAssetRecord(chains, candidate, NOW + 1)
         }
@@ -253,7 +254,7 @@ test('address discovery keeps inspection separate from addition and rejects a cr
     await expect(
       inspectTokenAddress({ chainId: 'eip155:1', contractAddress: CONTRACT })
     ).rejects.toThrow(/different network or address/)
-    expect(requests).toEqual(['INSPECT_USER_EVM_ASSET'])
+    expect(requests).toEqual(['account/assets/inspect'])
 
     inspectResult = candidate
     const inspected = await inspectTokenAddress({
@@ -265,10 +266,10 @@ test('address discovery keeps inspection separate from addition and rejects a cr
       blockchain: 'eth',
       contractAddress: CONTRACT
     })
-    expect(requests).toEqual(['INSPECT_USER_EVM_ASSET', 'INSPECT_USER_EVM_ASSET'])
+    expect(requests).toEqual(['account/assets/inspect', 'account/assets/inspect'])
     const added = await addInspectedToken(inspected.candidate)
     expect(added.assetId).toBe(ASSET_ID)
-    expect(requests.at(-1)).toBe('ADD_USER_EVM_ASSET')
+    expect(requests.at(-1)).toBe('account/assets/add')
 
     const catalogToken = {
       ...added,

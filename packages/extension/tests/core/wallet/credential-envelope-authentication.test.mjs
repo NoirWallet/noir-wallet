@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import { expect } from '@playwright/test'
 
-import { CREDENTIAL_ENVELOPE_AAD_SCHEMA_VERSION } from '../../../src/core/keyring/domain/credential-set.ts'
+import { CREDENTIAL_ENVELOPE_AAD_SCHEMA_VERSION } from '../../../src/core/keyring/domain/credential-set'
 import {
   CredentialAuthenticationError,
   authenticateHardwareCredentialEnvelope,
@@ -9,7 +9,7 @@ import {
   credentialEnvelopePairFormat,
   unwrapHardwareCredentialEnvelope,
   unwrapSoftwareCredentialEnvelopePair
-} from '../../../src/infrastructure/keyring/credential-envelope-authentication.ts'
+} from '../../../src/infrastructure/keyring/credential-envelope-authentication'
 
 const PASSWORD = 'credential-envelope-test-password'
 const TEXT_ENCODER = new TextEncoder()

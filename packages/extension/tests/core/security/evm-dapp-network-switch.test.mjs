@@ -5,11 +5,11 @@ import {
   DEFAULT_CHAIN_ENDPOINT_SETTINGS,
   withChainExplorer,
   withChainRpcEndpoint
-} from '../../../src/core/chains/chain-endpoint-settings.ts'
+} from '../../../src/core/chains/chain-endpoint-settings'
 import {
   EvmDAppNetworkSwitchCoordinator,
   handleEvmDAppNetworkSwitch
-} from '../../../src/background/dapp/evm-dapp-network-switch.ts'
+} from '../../../src/background/dapp/evm/evm-dapp-network-switch'
 
 const bscRequest = { chainId: '0x38', numericChainId: 56 }
 

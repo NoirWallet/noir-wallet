@@ -27,7 +27,7 @@ test('late display mode read does not replace a newer storage update', async () 
     },
     runtime: {
       sendMessage: async message => {
-        if (message.type !== 'GET_EXTENSION_DISPLAY_MODE') throw new Error('Unexpected request')
+        if (message.type !== 'platform/display-mode') throw new Error('Unexpected request')
         return new Promise(resolve => {
           resolveRead = resolve
         })
@@ -36,7 +36,7 @@ test('late display mode read does not replace a newer storage update', async () 
   }
 
   try {
-    const { useSettingsStore } = await import('../../../src/store/settings-store.ts')
+    const { useSettingsStore } = await import('../../../src/store/settings-store')
     const loading = useSettingsStore.getState().loadSidePanelMode()
     useSettingsStore.getState().syncSidePanelMode(true)
     resolveRead({ success: true, sidePanelMode: false })
@@ -65,14 +65,14 @@ test('older display mode read does not replace a newer read', async () => {
     },
     runtime: {
       sendMessage: async message => {
-        if (message.type !== 'GET_EXTENSION_DISPLAY_MODE') throw new Error('Unexpected request')
+        if (message.type !== 'platform/display-mode') throw new Error('Unexpected request')
         return new Promise(resolve => reads.push(resolve))
       }
     }
   }
 
   try {
-    const { useSettingsStore } = await import('../../../src/store/settings-store.ts')
+    const { useSettingsStore } = await import('../../../src/store/settings-store')
     const first = useSettingsStore.getState().loadSidePanelMode()
     const second = useSettingsStore.getState().loadSidePanelMode()
     assert.equal(reads.length, 2)

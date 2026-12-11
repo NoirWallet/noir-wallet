@@ -5,9 +5,9 @@ import {
   canSpeedUp,
   getTransactionRecoveryAction,
   resolveSpeedUpAmount
-} from '../../../src/lib/transaction-replacement.ts'
-import { isTransactionStatusUpdatedMessage } from '../../../src/types/transaction-messages.ts'
-import { applyLocalZcashActivityWrite } from '../../../src/core/wallet/local-zcash-activity.ts'
+} from '../../../src/lib/transaction-replacement'
+import { isTransactionStatusUpdatedMessage } from '../../../src/types/transaction-messages'
+import { applyLocalZcashActivityWrite } from '../../../src/core/wallet/local-zcash-activity'
 
 function transaction(overrides = {}) {
   return {

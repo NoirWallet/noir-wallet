@@ -2,22 +2,22 @@ import assert from 'node:assert/strict'
 import { createHash } from 'node:crypto'
 import { test } from 'node:test'
 
-import { createNearAccessKeyStore } from '../../../src/core/chains/near/access-keys/index.ts'
-import { encodeNearBase58 } from '../../../src/core/chains/near/identifiers.ts'
-import { parseNearAnyPublicKey } from '../../../src/core/chains/near/keys/public-key.ts'
+import { createNearAccessKeyStore } from '../../../src/core/chains/near/access-keys/index'
+import { encodeNearBase58 } from '../../../src/core/chains/near/identifiers'
+import { parseNearAnyPublicKey } from '../../../src/core/chains/near/keys/public-key'
 import {
   mlDsaPrivateKeyDerivationRequests,
   mlDsaPrivateKeyExportField,
   nearPrivateKeyExportField,
   privateKeyWalletIdentityPreimage
-} from '../../../src/core/keyring/application/private-key-near-import.ts'
-import { getNearNetworkConfig } from '../../../src/config/networks.ts'
-import { PrivateKeyProvisioningCoordinator } from '../../../src/infrastructure/keyring/private-key-provisioning-coordinator.ts'
-import { InMemoryCredentialRepository } from '../../../src/infrastructure/persistence/repositories/in-memory-credential-repository.ts'
-import { parseTrustedExtensionRuntimeMessage } from '../../../src/lib/runtime-message-security.ts'
-import { isValidPrivateKeyExport } from '../../../src/popup/services/private-key-export.ts'
-import { privateKeyNearImportMessages } from '../../../src/popup/services/private-key-near-import.ts'
-import { createNearIdentityPin } from '../../../src/background/near/near-identity-pin.ts'
+} from '../../../src/core/keyring/application/private-key-near-import'
+import { getNearNetworkConfig } from '../../../src/config/networks'
+import { PrivateKeyProvisioningCoordinator } from '../../../src/infrastructure/keyring/private-key-provisioning-coordinator'
+import { InMemoryCredentialRepository } from '../../../src/infrastructure/persistence/repositories/in-memory-credential-repository'
+import { parseTrustedExtensionRuntimeMessage } from '../../../src/lib/runtime-message-security'
+import { isValidPrivateKeyExport } from '../../../src/popup/services/private-key-export'
+import { privateKeyNearImportMessages } from '../../../src/popup/services/private-key-near-import'
+import { createNearIdentityPin } from '../../../src/background/network/near/near-identity-pin'
 
 const PASSWORD = 'synthetic-near-private-key-password'
 const PUBLIC_KEY = 'ed25519:6j4b6zUaty6fD1awqcGCCU9JYGCWYUgdJhQrzfZhqE25'
@@ -133,7 +133,7 @@ function selectedInput(accountId, network = 'mainnet') {
 
 test('a private-key payload may be 6000 characters and 6001 is rejected', () => {
   const accepted = parseTrustedExtensionRuntimeMessage({
-    type: 'IMPORT_PRIVATE_KEY_WALLET',
+    type: 'credentials/private-key', action: 'import',
     privateKey: '1'.repeat(6000),
     chainFamily: 'near',
     displayName: ALICE
@@ -142,7 +142,7 @@ test('a private-key payload may be 6000 characters and 6001 is rejected', () => 
   assert.throws(
     () =>
       parseTrustedExtensionRuntimeMessage({
-        type: 'PREVIEW_PRIVATE_KEY_WALLET',
+        type: 'credentials/private-key', action: 'preview',
         privateKey: '1'.repeat(6001),
         chainFamily: 'near'
       }),
@@ -266,13 +266,13 @@ test('each selected NEAR account becomes its own pinned wallet', async () => {
     privateKeyNearImportMessages({ privateKey: 'ed25519:key', accountIds: [ALICE, BOB] }),
     [
       {
-        type: 'IMPORT_PRIVATE_KEY_WALLET',
+        type: 'credentials/private-key', action: 'import',
         privateKey: 'ed25519:key',
         chainFamily: 'near',
         displayName: ALICE
       },
       {
-        type: 'IMPORT_PRIVATE_KEY_WALLET',
+        type: 'credentials/private-key', action: 'import',
         privateKey: 'ed25519:key',
         chainFamily: 'near',
         displayName: BOB

@@ -12,9 +12,9 @@ import {
   resolveCrossChainSendDestinationSupport,
   resolveCrossChainSendRouteAssetDisplay,
   resolveCrossChainSendDraft
-} from '../../../src/popup/services/cross-chain-send-assets.ts'
-import { getSwapDestinationTokens } from '../../../src/services/swap/popup/token-selection.ts'
-import { MARKET_ASSETS } from '../../../src/config/asset-market-assets.ts'
+} from '../../../src/popup/services/cross-chain-send-assets'
+import { getSwapDestinationTokens } from '../../../src/popup/pages/swap/model/token-selection'
+import { MARKET_ASSETS } from '../../../src/config/asset-market-assets'
 
 const eth = {
   assetId: 'nep141:eth.omft.near',

@@ -8,7 +8,7 @@ import {
   validateLedgerEvmDerivationPath,
   validateLedgerNearDerivationPath,
   validateLedgerSolanaDerivationPath
-} from '../../../src/core/wallet/ledger-derivation-path.ts'
+} from '../../../src/core/wallet/ledger-derivation-path'
 
 it('generates and accepts Ledger account paths used by common wallets', () => {
   for (const [mode, expected] of [

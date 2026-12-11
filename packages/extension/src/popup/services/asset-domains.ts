@@ -19,7 +19,7 @@ import {
 import {
   getAssetShieldProvider as resolveAssetShieldProvider,
   buildShieldProviderGroups as buildGroups
-} from '@/services/shield/popup/selection'
+} from '@/popup/pages/shield/model/selection'
 
 export type { ShieldProviderId as ShieldProvider } from '@/services/shield'
 
@@ -116,7 +116,7 @@ export function projectPortfolioForDomain(
   })
 }
 
-export type { ShieldProviderGroup } from '@/services/shield/popup/selection'
+export type { ShieldProviderGroup } from '@/popup/pages/shield/model/selection'
 
 export function buildShieldProviderGroups(
   model: PortfolioReadModel,

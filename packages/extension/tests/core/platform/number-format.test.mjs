@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { expect } from '@playwright/test'
-import Big from '../../../src/lib/big.ts'
-import { formatSendFiatValue } from '../../../src/popup/services/send-transfer-model.ts'
+import Big from '../../../src/lib/big'
+import { formatSendFiatValue } from '../../../src/popup/services/send-transfer-model'
 import {
   formatAmount,
   formatBaseUnitAmount,
@@ -16,7 +16,7 @@ import {
   formatReviewAmount,
   formatTokenPrice,
   formatTokenQuantity
-} from '../../../src/lib/number-format.ts'
+} from '../../../src/lib/number-format'
 
 test('quantity summaries preserve every integer and never exceed the held magnitude', () => {
   const cases = [

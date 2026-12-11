@@ -4,7 +4,7 @@ import {
   buildCustomEvmNetwork,
   customEvmNetworkToForm,
   emptyCustomEvmNetworkForm
-} from '../../../../src/popup/services/custom-evm-network-model.ts'
+} from '../../../../src/popup/services/custom-evm-network-model'
 
 const validForm = () => ({
   ...emptyCustomEvmNetworkForm(),

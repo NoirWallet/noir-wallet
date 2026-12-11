@@ -1,10 +1,10 @@
 import { test } from 'node:test'
 import { expect } from '@playwright/test'
 
-import { BackgroundEvmDAppHandler } from '../../../src/background/dapp/evm-dapp-handler.ts'
-import { BUILTIN_EVM_NETWORKS, EVM_NETWORKS } from '../../../src/config/networks.ts'
-import { EvmRpcError } from '../../../src/infrastructure/chains/evm/evm-rpc-client.ts'
-import { EvmTransactionError } from '../../../src/infrastructure/chains/evm/evm-transaction-builder.ts'
+import { BackgroundEvmDAppHandler } from '../../../src/background/dapp/evm/evm-dapp-handler'
+import { BUILTIN_EVM_NETWORKS, EVM_NETWORKS } from '../../../src/config/networks'
+import { EvmRpcError } from '../../../src/infrastructure/chains/evm/evm-rpc-client'
+import { EvmTransactionError } from '../../../src/infrastructure/chains/evm/evm-transaction-builder'
 
 const account = {
   generationId: 'generation-1',

@@ -5,7 +5,7 @@ import {
   isNearNamedAccountId,
   parseNearNamedAccountId,
   suggestNearAccountName
-} from '../../../../src/core/chains/near/account-name.ts'
+} from '../../../../src/core/chains/near/account-name'
 
 describe('NEAR named account ids', () => {
   it('accepts a 2 to 32 character mainnet prefix', () => {

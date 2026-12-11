@@ -6,11 +6,11 @@ import {
   inferLegacyAddressNetwork,
   projectWalletNetwork,
   withNetworkAddresses
-} from '../../../src/store/wallet-network-projection.ts'
+} from '../../../src/store/wallet-network-projection'
 import {
   mergeShieldedReceiveAddressHistory,
   shieldedReceiveAddress
-} from '../../../src/core/wallet/shielded-address-history.ts'
+} from '../../../src/core/wallet/shielded-address-history'
 
 function account(addresses, birthdayHeight = 2_000_000) {
   return {
