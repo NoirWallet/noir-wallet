@@ -30,6 +30,21 @@ import {
 } from '@/lib/ledger/device'
 import type { LedgerDerivationMode } from '@/core/wallet/ledger-derivation-path'
 import {
+  isLedgerDerivationIndex,
+  isLedgerPageNumber,
+  ledgerPageForIndex,
+  ledgerPageStart,
+  type LedgerDerivationIndex,
+  type LedgerPageNumber
+} from '@/core/wallet/ledger-account-page'
+import type { LedgerPathFixed } from '@/core/wallet/ledger-path-template'
+import { setActiveChainEndpointSettings } from '@/core/chains/chain-endpoint-settings'
+import { resolveNearRuntimeNetworkConfig } from '@/core/chains/solana-near-runtime-config'
+import { createConfiguredNearRpcClient } from '@/infrastructure/chains/near'
+import type { NearReadRpc } from '@/infrastructure/chains/near/near-rpc-types'
+import { ledgerNearImportedAccountIds } from '@/core/wallet/ledger-hardware-credential'
+import type { Network } from '@/types'
+import {
   loadLedgerAccountCandidates,
   LEDGER_PATH_MODES,
   type LedgerAccountCandidate,
@@ -39,6 +54,17 @@ import {
   readLedgerAccountPreview,
   type LedgerAccountPreview
 } from '../../services/ledger-account-preview'
+import { chainEndpointSettingsClient } from '../../services/chain-endpoint-settings-client'
+import {
+  applyLedgerNearBoundResult,
+  LEDGER_NEAR_BOUND_DEBOUNCE_MS,
+  loadLedgerNearBoundAccounts,
+  openLedgerNearBound,
+  selectedLedgerNearBoundAccountIds,
+  toggleLedgerNearBoundAccount,
+  type LedgerNearBoundSelection,
+  type LedgerNearBoundState
+} from '../../services/ledger-near-bound-accounts'
 import { LedgerAccountPicker } from './LedgerAccountPicker'
 import {
   ledgerAppName,
@@ -66,6 +92,28 @@ import {
   ledgerFamilyChoices,
   ledgerSelectedPaths
 } from '@/popup/services/ledger-connect-model'
+
+function ledgerIndex(value: number): LedgerDerivationIndex {
+  if (!isLedgerDerivationIndex(value)) throw new Error('Invalid Ledger derivation index')
+  return value
+}
+
+function ledgerPage(value: number): LedgerPageNumber {
+  if (!isLedgerPageNumber(value)) throw new Error('Invalid Ledger page')
+  return value
+}
+
+async function openNearBoundRpc(
+  network: Network,
+  signal: AbortSignal
+): Promise<Pick<NearReadRpc, 'getAccount' | 'getAccessKey'>> {
+  const settings = setActiveChainEndpointSettings(await chainEndpointSettingsClient.read())
+  signal.throwIfAborted()
+  const config = resolveNearRuntimeNetworkConfig(network, settings)
+  const rpc = createConfiguredNearRpcClient(config)
+  await rpc.assertExpectedChain(signal)
+  return rpc
+}
 
 const CHAIN_NAMES: Record<LedgerChainFamily, string> = {
   zcash: 'Zcash',
@@ -120,14 +168,21 @@ export function LedgerConnect() {
   const [error, setError] = useState('')
   const [pickerFamily, setPickerFamily] = useState<LedgerSelectableFamily>('evm')
   const [pathMode, setPathMode] = useState<LedgerDerivationMode>('ledger-live')
-  const [pageStart, setPageStart] = useState(0)
+  const [pageNumber, setPageNumber] = useState<LedgerPageNumber>(() => ledgerPage(1))
+  const [pagedIndex, setPagedIndex] = useState<LedgerDerivationIndex>(() => ledgerIndex(0))
+  const [pathFixed, setPathFixed] = useState<LedgerPathFixed | undefined>(undefined)
   const [candidates, setCandidates] = useState<readonly LedgerAccountCandidate[]>([])
   const [picked, setPicked] = useState<LedgerAccountCandidate | null>(null)
+  const [nearBound, setNearBound] = useState<LedgerNearBoundState>({ status: 'idle' })
+  const [nearBoundRetry, setNearBoundRetry] = useState(0)
   const [previews, setPreviews] = useState<Readonly<Record<string, LedgerAccountPreview>>>({})
   const [readingAccounts, setReadingAccounts] = useState(false)
   const abort = useRef<AbortController | null>(null)
   const previewAbort = useRef<AbortController | null>(null)
   const selectedAccounts = useRef<readonly LedgerPublicAccount[]>([])
+  const nearAccountIds = useRef<readonly string[] | undefined>(undefined)
+  const nearBoundRef = useRef<LedgerNearBoundState>({ status: 'idle' })
+  const nearBoundAbort = useRef<AbortController | null>(null)
   const connection = useRef<{
     device: NonNullable<LedgerSessionOptions['device']>
     transport: LedgerTransport
@@ -222,6 +277,10 @@ export function LedgerConnect() {
       disposed = true
     }
   }, [targetWalletId, credentialLoadAttempt])
+  const commitNearBound = (next: LedgerNearBoundState) => {
+    nearBoundRef.current = next
+    setNearBound(next)
+  }
   const cancelConnection = () => {
     if (provisioning.current) return
     abort.current?.abort()
@@ -235,16 +294,78 @@ export function LedgerConnect() {
     setExported(null)
     connection.current = null
     selectedAccounts.current = []
+    nearAccountIds.current = undefined
+    commitNearBound({ status: 'idle' })
     setStep('connect')
   }
   useEffect(() => {
     return () => {
       abort.current?.abort()
       previewAbort.current?.abort()
+      nearBoundAbort.current?.abort()
       connection.current = null
       selectedAccounts.current = []
     }
   }, [network])
+  useEffect(() => {
+    const account = picked?.account
+    if (pickerFamily !== 'near' || account?.family !== 'near' || step !== 'accounts') {
+      nearBoundAbort.current?.abort()
+      nearBoundAbort.current = null
+      commitNearBound({ status: 'idle' })
+      return
+    }
+    const selection: LedgerNearBoundSelection = {
+      derivationPath: account.derivationPath,
+      network,
+      publicKey: account.publicKey,
+      implicitAccountId: account.address
+    }
+    nearBoundAbort.current?.abort()
+    const controller = new AbortController()
+    nearBoundAbort.current = controller
+    const opened = openLedgerNearBound(nearBoundRef.current, selection)
+    commitNearBound(opened)
+    const generation = opened.generation
+    const importedAccountIds = ledgerNearImportedAccountIds(existingCredential)
+    let disposed = false
+    const timer = window.setTimeout(() => {
+      if (disposed) return
+      void (async () => {
+        const apply = (result: Parameters<typeof applyLedgerNearBoundResult>[1]) => {
+          if (disposed) return
+          commitNearBound(applyLedgerNearBoundResult(nearBoundRef.current, result))
+        }
+        let rpc: Pick<NearReadRpc, 'getAccount' | 'getAccessKey'>
+        try {
+          rpc = await openNearBoundRpc(network, controller.signal)
+        } catch {
+          if (controller.signal.aborted) {
+            apply({ status: 'aborted', generation })
+            return
+          }
+          rpc = {
+            getAccount: () => Promise.reject(new Error('NEAR RPC unavailable')),
+            getAccessKey: () => Promise.reject(new Error('NEAR RPC unavailable'))
+          }
+        }
+        apply(
+          await loadLedgerNearBoundAccounts({
+            selection,
+            generation,
+            signal: controller.signal,
+            rpc,
+            importedAccountIds
+          })
+        )
+      })()
+    }, LEDGER_NEAR_BOUND_DEBOUNCE_MS)
+    return () => {
+      disposed = true
+      window.clearTimeout(timer)
+      controller.abort()
+    }
+  }, [picked, pickerFamily, network, existingCredential, nearBoundRetry, step])
 
   const refreshPreviews = (page: readonly LedgerAccountCandidate[]) => {
     previewAbort.current?.abort()
@@ -277,7 +398,9 @@ export function LedgerConnect() {
   const readPage = async (
     family: LedgerSelectableFamily,
     mode: LedgerDerivationMode,
-    start: number,
+    page: LedgerPageNumber,
+    fixed?: LedgerPathFixed,
+    selectIndex?: LedgerDerivationIndex,
     showWaiting = false
   ) => {
     const current = connection.current
@@ -292,30 +415,38 @@ export function LedgerConnect() {
     setPreviews({})
     setPickerFamily(family)
     setPathMode(mode)
-    setPageStart(start)
+    setPageNumber(page)
+    setPathFixed(fixed)
+    setPagedIndex(selectIndex ?? ledgerPageStart(page))
     const app = ledgerAppName(family, network)
     setDeviceStatus(ledgerDeviceStatus(app))
     if (showWaiting) setStep('waiting')
     try {
       controller.signal.throwIfAborted()
-      const page = await loadLedgerAccountCandidates({
+      const pageRows = await loadLedgerAccountCandidates({
         transport: current.transport,
         device: current.device,
         signal: controller.signal,
         family,
         mode,
-        start,
+        start: ledgerPageStart(page),
         network,
         logicalAccountIndex: accountIndex,
         existing: existingCredential,
+        fixed,
         onInteraction: interaction => {
           if (!controller.signal.aborted) setDeviceStatus(ledgerDeviceStatus(app, interaction))
         }
       })
       controller.signal.throwIfAborted()
-      setCandidates(page)
+      setCandidates(pageRows)
+      setPicked(
+        selectIndex === undefined
+          ? null
+          : (pageRows.find(candidate => candidate.deviceIndex === selectIndex) ?? null)
+      )
       setStep('accounts')
-      refreshPreviews(page)
+      refreshPreviews(pageRows)
     } catch (cause) {
       if (!controller.signal.aborted) {
         const message = formatHardwareSigningError(cause)
@@ -357,6 +488,7 @@ export function LedgerConnect() {
         accountIndex,
         derivationPaths: ledgerSelectedPaths(selectedAccounts.current),
         expectedAccounts: selectedAccounts.current,
+        nearAccountIds: nearAccountIds.current,
         existing: existingCredential,
         signal: controller.signal,
         onStep: (app, interaction) => {
@@ -383,13 +515,27 @@ export function LedgerConnect() {
 
   const continueAccounts = async () => {
     const current = connection.current
-    if (!picked || !current || connecting.current) return
+    if (!picked || !current || connecting.current || parsedDeviceIndex === null) return
+    if (pickerFamily === 'near') {
+      const selected = selectedLedgerNearBoundAccountIds(nearBoundRef.current)
+      if (selected.length === 0) return
+      nearAccountIds.current = selected
+    }
     selectedAccounts.current = [
       ...selectedAccounts.current.filter(account => account.family !== pickerFamily),
       picked.account
     ]
     const next = current.pickers[current.pickers.indexOf(pickerFamily) + 1]
-    if (next) await readPage(next, LEDGER_PATH_MODES[next][0].value, parsedDeviceIndex ?? 0, true)
+    const deviceIndex = ledgerIndex(parsedDeviceIndex)
+    if (next)
+      await readPage(
+        next,
+        LEDGER_PATH_MODES[next][0].value,
+        ledgerPageForIndex(deviceIndex),
+        undefined,
+        deviceIndex,
+        true
+      )
     else await confirmAccounts()
   }
   const detect = async (transport: LedgerTransport) => {
@@ -408,6 +554,7 @@ export function LedgerConnect() {
     const controller = new AbortController()
     abort.current = controller
     selectedAccounts.current = []
+    nearAccountIds.current = undefined
     setExported(null)
     setError('')
     setDeviceStatus({
@@ -426,9 +573,17 @@ export function LedgerConnect() {
       )
       connection.current = { device, transport, families: selectedFamilies, pickers }
       if (abort.current === controller) connecting.current = false
-      if (pickers[0])
-        await readPage(pickers[0], LEDGER_PATH_MODES[pickers[0]][0].value, parsedDeviceIndex, true)
-      else await confirmAccounts()
+      if (pickers[0]) {
+        const deviceIndex = ledgerIndex(parsedDeviceIndex)
+        await readPage(
+          pickers[0],
+          LEDGER_PATH_MODES[pickers[0]][0].value,
+          ledgerPageForIndex(deviceIndex),
+          undefined,
+          deviceIndex,
+          true
+        )
+      } else await confirmAccounts()
     } catch (cause) {
       if (!controller.signal.aborted) {
         const message = formatHardwareSigningError(cause)
@@ -710,22 +865,49 @@ export function LedgerConnect() {
           <LedgerAccountPicker
             family={pickerFamily}
             mode={pathMode}
-            start={pageStart}
+            page={pageNumber}
+            pagedIndex={pagedIndex}
+            fixed={pathFixed}
             candidates={candidates}
             selectedPath={picked?.account.derivationPath}
             previews={previews}
             busy={readingAccounts}
             busyMessage={deviceStatus.message}
             error={error}
-            onSelect={setPicked}
-            onMode={mode => void readPage(pickerFamily, mode, 0)}
-            onPage={start => void readPage(pickerFamily, pathMode, start)}
+            nearBound={nearBound}
+            onSelect={candidate => {
+              setPicked(candidate)
+              if (isLedgerDerivationIndex(candidate.deviceIndex))
+                setPagedIndex(candidate.deviceIndex)
+            }}
+            onMode={mode => void readPage(pickerFamily, mode, ledgerPage(1))}
+            onPage={page => void readPage(pickerFamily, pathMode, page, pathFixed)}
+            onPathCommit={commit => {
+              if (commit.reread) {
+                void readPage(pickerFamily, pathMode, commit.page, commit.fixed, commit.paged)
+                return
+              }
+              setPathFixed(commit.fixed)
+              setPagedIndex(commit.paged)
+              setPicked(
+                candidates.find(candidate => candidate.deviceIndex === commit.paged) ?? null
+              )
+            }}
             onRetryPreview={() => refreshPreviews(candidates)}
+            onToggleNearAccount={accountId =>
+              commitNearBound(toggleLedgerNearBoundAccount(nearBoundRef.current, accountId))
+            }
+            onRetryNearBound={() => setNearBoundRetry(attempt => attempt + 1)}
           />
           <div className="page-footer space-y-2">
             <Button
               className="w-full"
-              disabled={!picked || readingAccounts}
+              disabled={
+                readingAccounts ||
+                !picked ||
+                (pickerFamily === 'near' &&
+                  selectedLedgerNearBoundAccountIds(nearBound).length === 0)
+              }
               onClick={() => void continueAccounts()}
             >
               Continue

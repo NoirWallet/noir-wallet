@@ -1,13 +1,34 @@
 import { InlineError } from '@/popup/components/common/InlineError'
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
+import { Icon } from '@iconify/react'
 import { ChainIcon } from '../../components/common/ChainIcon'
 import { Button } from '../../components/ui/button'
 import { Input } from '../../components/ui/input'
 import { cn } from '@/lib/utils'
+import { formatBaseUnitDecimalAmount, formatDecimalAmount } from '@/lib/number-format'
 import type { LedgerDerivationMode } from '@/core/wallet/ledger-derivation-path'
 import {
+  isLedgerDerivationIndex,
+  isLedgerPageNumber,
+  LEDGER_PAGE_COUNT,
+  LEDGER_PAGED_INDEX_LIMIT,
+  parseLedgerDerivationIndex,
+  parseLedgerPageNumber,
+  type LedgerDerivationIndex,
+  type LedgerPageNumber
+} from '@/core/wallet/ledger-account-page'
+import {
+  confirmLedgerPathText,
+  ledgerDefaultDraft,
+  ledgerPathFixed,
+  ledgerPathEditorModel,
+  stepLedgerPagedIndex,
+  type LedgerPathDraft,
+  type LedgerPathFixed,
+  type LedgerPathTemplateId
+} from '@/core/wallet/ledger-path-template'
+import {
   LEDGER_PATH_MODES,
-  LEDGER_ACCOUNT_PAGE_SIZE,
   type LedgerAccountCandidate,
   type LedgerSelectableFamily
 } from '../../services/ledger-account-discovery-model'
@@ -16,29 +37,153 @@ import {
   ledgerAccountPreviewNetworkName,
   type LedgerAccountPreview
 } from '../../services/ledger-account-preview'
-import { parseLedgerAccountIndex } from '@/popup/services/ledger-connect-model'
+import {
+  type LedgerNearBoundRow,
+  type LedgerNearBoundState
+} from '../../services/ledger-near-bound-accounts'
+
+export interface LedgerPathCommit {
+  readonly fixed: LedgerPathFixed
+  readonly page: LedgerPageNumber
+  readonly paged: LedgerDerivationIndex
+  readonly reread: boolean
+}
+
+function templateIdFor(
+  family: LedgerSelectableFamily,
+  mode: LedgerDerivationMode
+): LedgerPathTemplateId | null {
+  if (family === 'near' && mode === 'standard') return 'near'
+  if (family === 'evm' && mode === 'ledger-live') return 'evm-ledger-live'
+  if (family === 'evm' && mode === 'standard') return 'evm-standard'
+  if (family === 'evm' && mode === 'legacy') return 'evm-legacy'
+  return null
+}
+
+function draftFor(
+  family: LedgerSelectableFamily,
+  mode: LedgerDerivationMode,
+  fixed: LedgerPathFixed | undefined,
+  pagedIndex: number
+): LedgerPathDraft | null {
+  const templateId = templateIdFor(family, mode)
+  if (!templateId || !isLedgerDerivationIndex(pagedIndex)) return null
+  if (fixed?.templateId === templateId) {
+    if (fixed.templateId === 'near' || fixed.templateId === 'evm-standard') {
+      return { templateId: fixed.templateId, account: fixed.account, paged: pagedIndex }
+    }
+    return { templateId: fixed.templateId, paged: pagedIndex }
+  }
+  return ledgerDefaultDraft(templateId, pagedIndex)
+}
+
+function pathLabel(path: string): string {
+  return path.startsWith('m/') ? path.slice(2) : path
+}
+
+function shortenAddress(address: string): string {
+  if (address.length <= 24) return address
+  return `${address.slice(0, 12)}…${address.slice(-10)}`
+}
+
+function nearBoundBalance(balanceYocto: string): string {
+  if (!/^(0|[1-9][0-9]*)$/.test(balanceYocto)) return '—'
+  const exact = formatBaseUnitDecimalAmount(balanceYocto, 24)
+  return `${formatDecimalAmount(exact, { maximumFractionDigits: 6 })} NEAR`
+}
+
+function boundRows(state: LedgerNearBoundState): readonly LedgerNearBoundRow[] {
+  if (state.status !== 'open') return []
+  if (state.load.status === 'ready') return state.load.rows
+  if (state.load.status === 'failed') return [state.load.implicit]
+  return []
+}
 
 export function LedgerAccountPicker(props: {
   readonly family: LedgerSelectableFamily
   readonly mode: LedgerDerivationMode
-  readonly start: number
+  readonly page: LedgerPageNumber
+  readonly pagedIndex: LedgerDerivationIndex
+  readonly fixed?: LedgerPathFixed
   readonly candidates: readonly LedgerAccountCandidate[]
   readonly selectedPath?: string
   readonly previews: Readonly<Record<string, LedgerAccountPreview>>
   readonly busy: boolean
   readonly busyMessage: string
   readonly error: string
+  readonly nearBound: LedgerNearBoundState
   readonly onMode: (mode: LedgerDerivationMode) => void
-  readonly onPage: (start: number) => void
+  readonly onPage: (page: LedgerPageNumber) => void
+  readonly onPathCommit: (commit: LedgerPathCommit) => void
   readonly onSelect: (candidate: LedgerAccountCandidate) => void
   readonly onRetryPreview: () => void
+  readonly onToggleNearAccount: (accountId: string) => void
+  readonly onRetryNearBound: () => void
 }) {
-  const [customIndex, setCustomIndex] = useState(String(props.start))
-  const parsedIndex = parseLedgerAccountIndex(customIndex)
+  const [pageText, setPageText] = useState(String(props.page))
+  const [editingPath, setEditingPath] = useState(false)
+  const [pathText, setPathText] = useState('')
+  const [pathError, setPathError] = useState('')
+  const parsedPage = parseLedgerPageNumber(pageText)
   const modes = LEDGER_PATH_MODES[props.family]
-  const nextStart = props.start + LEDGER_ACCOUNT_PAGE_SIZE
+  const draft = draftFor(props.family, props.mode, props.fixed, props.pagedIndex)
+  const editor = draft ? ledgerPathEditorModel(draft) : null
+  const previousPage = props.page - 1
+  const nextPage = props.page + 1
+  const rows = boundRows(props.nearBound)
+  const showBound = props.family === 'near' && props.selectedPath !== undefined
+
+  useEffect(() => {
+    setPageText(String(props.page))
+  }, [props.page])
+
+  useEffect(() => {
+    setEditingPath(false)
+    setPathError('')
+    setPathText(editor?.text ?? '')
+  }, [editor?.text])
+
+  const commit = (result: {
+    readonly ok: true
+    readonly draft: LedgerPathDraft
+    readonly page: LedgerPageNumber
+    readonly reread: boolean
+  }) => {
+    props.onPathCommit({
+      fixed: ledgerPathFixed(result.draft),
+      page: result.page,
+      paged: result.draft.paged,
+      reread: result.reread
+    })
+  }
+
+  const confirmPath = () => {
+    if (!draft) return
+    const result = confirmLedgerPathText(draft, props.page, pathText)
+    if (!result.ok) {
+      setPathError(result.message)
+      return
+    }
+    setPathError('')
+    setEditingPath(false)
+    commit(result)
+  }
+
+  const stepIndex = (direction: -1 | 1) => {
+    if (!draft) return
+    const next = props.pagedIndex + direction
+    if (!isLedgerDerivationIndex(next)) return
+    const result = stepLedgerPagedIndex(draft, props.page, parseLedgerDerivationIndex(String(next)))
+    if (!result.ok) {
+      setPathError(result.message)
+      return
+    }
+    setPathError('')
+    commit(result)
+  }
+
   return (
-    <div className="page-content min-h-0 space-y-2">
+    <div className="page-content min-h-0 w-full max-w-[440px] space-y-2">
       <div className="flex items-center gap-2">
         <ChainIcon chain={props.family} showTooltip={false} className="size-6 rounded-full" />
         <h2 className="text-sm font-medium">Select an account</h2>
@@ -74,12 +219,13 @@ export function LedgerAccountPicker(props: {
           const account = candidate.account
           if (!('address' in account)) return null
           const preview = props.previews[account.derivationPath]
+          const added = account.family !== 'near' && candidate.registered
           const address = account.address
           return (
             <button
               key={account.derivationPath}
               type="button"
-              disabled={props.busy || candidate.registered}
+              disabled={props.busy || added}
               aria-pressed={props.selectedPath === account.derivationPath}
               className={cn(
                 'w-full rounded-xl border px-3 py-1 text-left outline-none transition-colors focus-visible:ring-2 focus-visible:ring-primary/50 disabled:opacity-50',
@@ -90,70 +236,189 @@ export function LedgerAccountPicker(props: {
               onClick={() => props.onSelect(candidate)}
             >
               <span className="flex items-center justify-between gap-2 text-xs">
-                <span className="min-w-0 truncate font-medium">
-                  {preview?.status === 'available' && preview.accountName
-                    ? preview.accountName
-                    : `Account ${candidate.deviceIndex + 1}`}
+                <span className="min-w-0 truncate font-mono" title={account.derivationPath}>
+                  {pathLabel(account.derivationPath)}
                 </span>
                 <span className="shrink-0 text-muted">
-                  {candidate.registered ? 'Added' : ledgerAccountPreviewLabel(preview)}
+                  {added ? 'Added' : ledgerAccountPreviewLabel(preview)}
                 </span>
               </span>
               <span className="mt-0.5 block font-mono text-xs text-muted" title={address}>
-                {address.slice(0, 12)}…{address.slice(-10)}
+                {shortenAddress(address)}
               </span>
             </button>
           )
         })}
       </div>
       {props.mode !== 'root' && (
-        <>
-          <div className="flex items-center justify-between gap-3">
+        <div className="space-y-1">
+          <div className="flex items-center gap-1">
             <Button
               size="sm"
               variant="outline"
-              disabled={props.busy || props.start === 0}
-              onClick={() => props.onPage(Math.max(0, props.start - LEDGER_ACCOUNT_PAGE_SIZE))}
+              className="h-8 px-2 text-xs"
+              disabled={props.busy || !isLedgerPageNumber(previousPage)}
+              onClick={() => {
+                if (isLedgerPageNumber(previousPage)) props.onPage(previousPage)
+              }}
             >
               Previous
             </Button>
+            <Input
+              aria-label="Page"
+              inputMode="numeric"
+              autoComplete="off"
+              className="h-8 w-20 px-2 text-xs"
+              value={pageText}
+              disabled={props.busy}
+              aria-invalid={!parsedPage.ok}
+              onChange={event => setPageText(event.target.value)}
+              onKeyDown={event => {
+                if (event.key === 'Enter' && parsedPage.ok) props.onPage(parsedPage.page)
+              }}
+            />
             <Button
               size="sm"
               variant="outline"
-              disabled={props.busy || nextStart > 0x7fffffff}
-              onClick={() => props.onPage(nextStart)}
+              className="h-8 px-2 text-xs"
+              disabled={props.busy || !parsedPage.ok}
+              onClick={() => {
+                if (parsedPage.ok) props.onPage(parsedPage.page)
+              }}
+            >
+              Go
+            </Button>
+            <span className="shrink-0 text-xs text-muted">/ {LEDGER_PAGE_COUNT}</span>
+            <Button
+              size="sm"
+              variant="outline"
+              className="h-8 px-2 text-xs"
+              disabled={props.busy || !isLedgerPageNumber(nextPage)}
+              onClick={() => {
+                if (isLedgerPageNumber(nextPage)) props.onPage(nextPage)
+              }}
             >
               Next
             </Button>
           </div>
-          <details className="text-xs text-muted">
-            <summary className="cursor-pointer py-1">Advanced</summary>
-            <div className="mt-2 flex items-center gap-2">
-              <Input
-                aria-label="Start account index"
-                type="number"
-                min={0}
-                max={0x7fffffff}
-                className="h-9"
-                value={customIndex}
-                disabled={props.busy}
-                onChange={event => setCustomIndex(event.target.value)}
-                aria-invalid={parsedIndex === null}
-              />
-              <Button
-                size="sm"
-                variant="outline"
-                disabled={props.busy || parsedIndex === null}
-                onClick={() => {
-                  if (parsedIndex !== null) props.onPage(parsedIndex)
-                }}
-              >
-                Go
-              </Button>
+          {!parsedPage.ok && <p className="text-xs text-danger">{parsedPage.message}</p>}
+        </div>
+      )}
+      {editor && draft && (
+        <div className="space-y-1">
+          <div className="flex items-center gap-1">
+            <Input
+              aria-label="Derivation path"
+              autoComplete="off"
+              className="h-8 min-w-0 flex-1 px-2 font-mono text-xs"
+              value={editingPath ? pathText : editor.text}
+              readOnly={!editingPath}
+              disabled={props.busy}
+              aria-invalid={pathError !== ''}
+              onChange={event => setPathText(event.target.value)}
+              onKeyDown={event => {
+                if (event.key === 'Enter' && editingPath) confirmPath()
+              }}
+            />
+            <Button
+              size="sm"
+              variant="outline"
+              className="h-8 w-8 shrink-0 px-0"
+              disabled={props.busy}
+              aria-label={editingPath ? 'Confirm derivation path' : 'Edit derivation path'}
+              onClick={() => {
+                if (!editingPath) {
+                  setPathText(editor.text)
+                  setPathError('')
+                  setEditingPath(true)
+                  return
+                }
+                confirmPath()
+              }}
+            >
+              <Icon icon={editingPath ? 'lucide:check' : 'lucide:pencil'} width={16} />
+            </Button>
+            <span className="shrink-0 text-xs text-muted">/</span>
+            <div className="flex h-8 shrink-0 items-stretch overflow-hidden rounded-md border border-input bg-card">
+              <span className="flex items-center px-2 font-mono text-xs" aria-label="Index">
+                {props.pagedIndex}
+              </span>
+              <span className="flex w-6 flex-col border-l border-input">
+                <button
+                  type="button"
+                  className="flex min-h-0 flex-1 items-center justify-center text-muted hover:text-foreground disabled:opacity-40"
+                  aria-label="Increase index"
+                  disabled={props.busy || props.pagedIndex === LEDGER_PAGED_INDEX_LIMIT}
+                  onClick={() => stepIndex(1)}
+                >
+                  <Icon icon="lucide:chevron-up" width={12} />
+                </button>
+                <button
+                  type="button"
+                  className="flex min-h-0 flex-1 items-center justify-center border-t border-input text-muted hover:text-foreground disabled:opacity-40"
+                  aria-label="Decrease index"
+                  disabled={props.busy || props.pagedIndex === 0}
+                  onClick={() => stepIndex(-1)}
+                >
+                  <Icon icon="lucide:chevron-down" width={12} />
+                </button>
+              </span>
             </div>
-            {props.selectedPath && <p className="mt-2 break-all font-mono">{props.selectedPath}</p>}
-          </details>
-        </>
+            {editor.suffix !== '' && (
+              <span className="shrink-0 font-mono text-xs text-muted">{editor.suffix}</span>
+            )}
+          </div>
+          {pathError !== '' && <p className="text-xs text-danger">{pathError}</p>}
+        </div>
+      )}
+      {showBound && props.nearBound.status === 'open' && (
+        <div className="space-y-1.5">
+          {props.nearBound.load.status === 'pending' && (
+            <p role="status" className="text-xs text-muted">
+              Loading NEAR accounts
+            </p>
+          )}
+          {rows.map(row => {
+            const checked =
+              !row.imported && props.nearBound.status === 'open'
+                ? props.nearBound.checkedAccountIds.has(row.accountId)
+                : false
+            return (
+              <label
+                key={row.accountId}
+                className={cn(
+                  'flex items-center gap-2 rounded-xl border border-border bg-card px-3 py-1',
+                  row.imported && 'opacity-50'
+                )}
+              >
+                <input
+                  type="checkbox"
+                  className="size-4 shrink-0"
+                  checked={checked}
+                  disabled={props.busy || row.imported}
+                  onChange={() => props.onToggleNearAccount(row.accountId)}
+                />
+                <span className="min-w-0 flex-1">
+                  <span className="flex items-center justify-between gap-2 text-xs">
+                    <span className="min-w-0 truncate font-mono" title={row.accountId}>
+                      {shortenAddress(row.accountId)}
+                    </span>
+                    <span className="shrink-0 text-muted">
+                      {row.imported ? 'Added' : nearBoundBalance(row.balanceYocto)}
+                    </span>
+                  </span>
+                </span>
+              </label>
+            )
+          })}
+          {props.nearBound.load.status === 'failed' && (
+            <InlineError
+              message={props.nearBound.load.message}
+              retrying={props.busy}
+              onRetry={props.onRetryNearBound}
+            />
+          )}
+        </div>
       )}
       {Object.values(props.previews).some(preview => preview.status === 'unavailable') && (
         <InlineError
@@ -166,7 +431,7 @@ export function LedgerAccountPicker(props: {
         <InlineError
           message={props.error}
           retrying={props.busy}
-          onRetry={() => props.onPage(props.start)}
+          onRetry={() => props.onPage(props.page)}
         />
       )}
     </div>
