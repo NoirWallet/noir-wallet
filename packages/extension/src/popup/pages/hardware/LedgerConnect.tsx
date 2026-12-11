@@ -53,6 +53,7 @@ import {
   formatHardwareSigningError,
   isHardwareDeviceSelectionCancelled
 } from '@/lib/hardware-signing-error'
+import { ledgerUserErrorMessage } from '@/lib/ledger/user-error'
 import { logger } from '@/lib/logger'
 import {
   MAX_LEDGER_ACCOUNT_INDEX,
@@ -278,7 +279,8 @@ export function LedgerConnect() {
     family: LedgerSelectableFamily,
     mode: LedgerDerivationMode,
     start: number,
-    showWaiting = false
+    showWaiting = false,
+    failureStep: 'accounts' | 'connect' = 'accounts'
   ) => {
     const current = connection.current
     const controller = abort.current
@@ -318,10 +320,10 @@ export function LedgerConnect() {
       refreshPreviews(page)
     } catch (cause) {
       if (!controller.signal.aborted) {
-        const message = formatHardwareSigningError(cause)
-        logger.error(`[Hardware connection] Ledger account discovery failed: ${message}`)
-        setError(message)
-        setStep('accounts')
+        const diagnostic = formatHardwareSigningError(cause)
+        logger.error(`[Hardware connection] Ledger account discovery failed: ${diagnostic}`)
+        setError(ledgerUserErrorMessage(cause) ?? diagnostic)
+        setStep(failureStep)
       }
     } finally {
       if (abort.current === controller) {
@@ -368,9 +370,9 @@ export function LedgerConnect() {
       setStep('configure')
     } catch (cause) {
       if (!controller.signal.aborted) {
-        const message = formatHardwareSigningError(cause)
-        logger.error(`[Hardware connection] Ledger account confirmation failed: ${message}`)
-        setError(message)
+        const diagnostic = formatHardwareSigningError(cause)
+        logger.error(`[Hardware connection] Ledger account confirmation failed: ${diagnostic}`)
+        setError(ledgerUserErrorMessage(cause) ?? diagnostic)
         setStep(current.pickers.length ? 'accounts' : 'connect')
       }
     } finally {
@@ -427,19 +429,25 @@ export function LedgerConnect() {
       connection.current = { device, transport, families: selectedFamilies, pickers }
       if (abort.current === controller) connecting.current = false
       if (pickers[0])
-        await readPage(pickers[0], LEDGER_PATH_MODES[pickers[0]][0].value, parsedDeviceIndex, true)
+        await readPage(
+          pickers[0],
+          LEDGER_PATH_MODES[pickers[0]][0].value,
+          parsedDeviceIndex,
+          true,
+          'connect'
+        )
       else await confirmAccounts()
     } catch (cause) {
       if (!controller.signal.aborted) {
-        const message = formatHardwareSigningError(cause)
+        const diagnostic = formatHardwareSigningError(cause)
         if (!deviceSelected && isHardwareDeviceSelectionCancelled(cause)) {
-          logger.info(`[Hardware connection] Ledger device selection cancelled: ${message}`)
+          logger.info(`[Hardware connection] Ledger device selection cancelled: ${diagnostic}`)
           setError('')
           setStep('connect')
           return
         }
-        logger.error(`[Hardware connection] Ledger connection failed: ${message}`)
-        setError(message)
+        logger.error(`[Hardware connection] Ledger connection failed: ${diagnostic}`)
+        setError(ledgerUserErrorMessage(cause) ?? diagnostic)
         setStep('connect')
       }
     } finally {

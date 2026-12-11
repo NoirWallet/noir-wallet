@@ -17,6 +17,7 @@ import {
 import type { LedgerTransport } from '@/lib/ledger/device'
 import { swapApprovalContinuationClient } from '../../services/swap-approval-continuation-client'
 import { formatHardwareSigningError } from '@/lib/hardware-signing-error'
+import { ledgerUserErrorMessage } from '@/lib/ledger/user-error'
 import { logger } from '@/lib/logger'
 
 export function LedgerSign() {
@@ -53,9 +54,9 @@ export function LedgerSign() {
       })
       .catch(cause => {
         if (!disposed) {
-          const message = formatHardwareSigningError(cause)
-          logger.error(`[Hardware signing] Ledger request loading failed: ${message}`)
-          setError(message)
+          const diagnostic = formatHardwareSigningError(cause)
+          logger.error(`[Hardware signing] Ledger request loading failed: ${diagnostic}`)
+          setError(ledgerUserErrorMessage(cause) ?? diagnostic)
           setStep('error')
         }
       })
@@ -141,15 +142,15 @@ export function LedgerSign() {
       }
       setStep('success')
     } catch (cause) {
-      const message = formatHardwareSigningError(cause)
-      logger.error(`[Hardware signing] Ledger ${stage} failed: ${message}`)
+      const diagnostic = formatHardwareSigningError(cause)
+      logger.error(`[Hardware signing] Ledger ${stage} failed: ${diagnostic}`)
       if (terminal.current || controller.signal.aborted) return
       if (view.purpose && stage === 'device signing' && Date.now() < view.expiresAt) {
         setError('Could not sign. Check your Ledger and try again.')
         setStep('device')
         return
       }
-      setError(message)
+      setError(ledgerUserErrorMessage(cause) ?? diagnostic)
       setStep('error')
     } finally {
       signing.current = false

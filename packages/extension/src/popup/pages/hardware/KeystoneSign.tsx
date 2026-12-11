@@ -60,6 +60,7 @@ import {
   formatHardwareSigningError,
   isHardwareDeviceSelectionCancelled
 } from '@/lib/hardware-signing-error'
+import { ledgerUserErrorMessage } from '@/lib/ledger/user-error'
 import { logger } from '@/lib/logger'
 
 type Step =
@@ -630,7 +631,7 @@ export function KeystoneSign() {
         )
         return
       }
-      setError(message)
+      setError(ledgerUserErrorMessage(cause) ?? message)
       setRetryable(true)
       recordHardwareSignFailure(request.kind, 'sign')
       recordHardwareOperationOutcome(request, requestId, 'failed')

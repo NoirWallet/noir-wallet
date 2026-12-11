@@ -26,6 +26,7 @@ import type { LedgerPcztSignatures, LedgerSigningPayload } from '@/core/worker/t
 import { logger } from '@/lib/logger'
 import { getLedgerAccountPath } from '@/lib/zcash-derivation'
 import { openAndVerifyLedgerApp } from './app-session'
+import { attachLedgerOperationApp } from './user-error'
 import {
   assertLedgerZcashAppVersion,
   ledgerZcashTransactionBranchId
@@ -322,6 +323,7 @@ export async function runLedgerAction<Output, ActionError, Intermediate>(
             )
             const wrappedError = new Error(formatLedgerError(details, lastLedgerCommand))
             Object.defineProperty(wrappedError, 'cause', { value: state.error })
+            attachLedgerOperationApp(wrappedError, operation)
             finish(() => reject(wrappedError))
           } else if (state.status === DeviceActionStatus.Stopped) {
             finish(() => reject(new Error('Ledger operation was cancelled')))
@@ -355,7 +357,7 @@ export async function openLedgerApp(
           deviceAction: new OpenAppDeviceAction({ input: { appName: name } })
         }),
         onInteraction,
-        'open_app',
+        `open_app:${name}`,
         signal
       ),
     async () => {

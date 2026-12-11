@@ -1,0 +1,97 @@
+import assert from 'node:assert/strict'
+import { it } from 'node:test'
+import { formatHardwareSigningError } from '../../../src/lib/hardware-signing-error.ts'
+import {
+  attachLedgerOperationApp,
+  ledgerUserErrorMessage
+} from '../../../src/lib/ledger/user-error.ts'
+
+function deviceError(tag, message, errorCode, operation) {
+  const error = new Error(`${message} (${tag}/${errorCode})`)
+  Object.defineProperty(error, 'cause', { value: { _tag: tag, message, errorCode } })
+  attachLedgerOperationApp(error, operation)
+  return error
+}
+
+it('explains a missing Ledger app without repeating the vendor error code', () => {
+  const cases = [
+    ['zcash_get_app_config', 'Zcash Shielded'],
+    ['evm_get_address', 'Ethereum'],
+    ['Export Solana account', 'Solana'],
+    ['open_app:Bitcoin Test', 'Bitcoin Test'],
+    ['open_app:NEAR', 'NEAR']
+  ]
+  for (const [operation, appName] of cases) {
+    const error = deviceError('OpenAppCommandError', 'Unknown application name', '6807', operation)
+    const message = ledgerUserErrorMessage(error)
+    assert.equal(
+      message,
+      `The ${appName} app is not installed on this Ledger. Install it in Ledger Wallet, then try again.`
+    )
+    assert.equal(message.includes('errorCode='), false)
+    const diagnostic = formatHardwareSigningError(error)
+    assert.match(diagnostic, /OpenAppCommandError/)
+    assert.match(diagnostic, /errorCode=6807/)
+    assert.doesNotMatch(diagnostic, /Install it in Ledger Wallet/)
+  }
+})
+
+it('explains a device cancellation without repeating the vendor error code', () => {
+  const error = deviceError(
+    'ActionRefusedError',
+    'Action refused on device.',
+    '5501',
+    'zcash_sign_pczt_transaction'
+  )
+  const message = ledgerUserErrorMessage(error)
+  assert.equal(
+    message,
+    'The action was cancelled on your Ledger. Try again and approve it on the device.'
+  )
+  assert.equal(message.includes('errorCode='), false)
+  const diagnostic = formatHardwareSigningError(error)
+  assert.match(diagnostic, /ActionRefusedError/)
+  assert.match(diagnostic, /errorCode=5501/)
+  assert.doesNotMatch(diagnostic, /cancelled on your Ledger/)
+})
+
+it('explains an Ethereum or Zcash rejection without repeating the vendor error code', () => {
+  const cases = [
+    ['EthAppCommandError', 'Condition not satisfied', 'evm_get_address'],
+    ['ZcashAppCommandError', 'UserRejectedError', 'zcash_get_full_viewing_key']
+  ]
+  for (const [tag, rawMessage, operation] of cases) {
+    const error = deviceError(tag, rawMessage, '6985', operation)
+    const message = ledgerUserErrorMessage(error)
+    assert.equal(
+      message,
+      'The action was cancelled on your Ledger. Try again and approve it on the device.'
+    )
+    assert.equal(message.includes('errorCode='), false)
+    const diagnostic = formatHardwareSigningError(error)
+    assert.match(diagnostic, new RegExp(tag))
+    assert.match(diagnostic, /errorCode=6985/)
+    assert.doesNotMatch(diagnostic, /cancelled on your Ledger/)
+  }
+  const otherApp = deviceError('BtcAppCommandError', 'User rejected', '6985', 'bitcoin_address')
+  assert.equal(ledgerUserErrorMessage(otherApp), null)
+})
+
+it('uses a generic missing-app message when the operation does not name an app', () => {
+  const error = deviceError(
+    'OpenAppCommandError',
+    'Unknown application name',
+    '6807',
+    'device_action'
+  )
+  assert.equal(
+    ledgerUserErrorMessage(error),
+    'The app for this chain is not installed on this Ledger. Install it in Ledger Wallet, then try again.'
+  )
+})
+
+it('leaves unrelated Ledger failures to the diagnostic formatter', () => {
+  const error = new Error('HID connection failed')
+  assert.equal(ledgerUserErrorMessage(error), null)
+  assert.match(formatHardwareSigningError(error), /HID connection failed/)
+})
