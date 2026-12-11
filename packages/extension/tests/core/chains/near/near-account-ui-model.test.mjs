@@ -15,6 +15,7 @@ import {
   nearNamedAccountErrorView,
   nearNamedAccountSubmitState,
   nextNearDiscoverySelection,
+  resolvePrivateKeyNearImport,
   shouldOfferNearAccountKind
 } from '../../../../src/popup/components/near/near-account-ui-model.ts'
 
@@ -387,6 +388,42 @@ test('a removed private key stays listed and cannot be selected', () => {
   assert.deepEqual(nextNearDiscoverySelection('multi', ['bob.near'], removedAccount), ['bob.near'])
 })
 
+test('an already imported private-key account can be chosen so the import adopts it', () => {
+  const imported = { accountId: 'alice.near', alreadyImported: true }
+  assert.deepEqual(nextNearDiscoverySelection('multi', [], imported, { selectImported: true }), [
+    'alice.near'
+  ])
+  assert.deepEqual(
+    resolvePrivateKeyNearImport([
+      {
+        accountId: 'alice.near',
+        kind: 'named',
+        alreadyImported: true,
+        existingWalletId: 'wallet:mnemonic:1',
+        existingAccountId: 'account-1'
+      },
+      {
+        accountId: 'b'.repeat(64),
+        kind: 'implicit',
+        alreadyImported: false
+      }
+    ]),
+    { type: 'import', accountIds: ['b'.repeat(64)] }
+  )
+  assert.deepEqual(
+    resolvePrivateKeyNearImport([
+      {
+        accountId: 'alice.near',
+        kind: 'named',
+        alreadyImported: true,
+        existingWalletId: 'wallet:mnemonic:1',
+        existingAccountId: 'account-1'
+      }
+    ]),
+    { type: 'adopt', walletId: 'wallet:mnemonic:1', accountId: 'account-1' }
+  )
+})
+
 test('imported discovery rows cannot be selected', () => {
   const imported = { accountId: 'alice.near', alreadyImported: true }
   const open = { accountId: 'bob.near', alreadyImported: false }
@@ -564,7 +601,10 @@ test('an imported mnemonic chooses a name, an existing account, or its implicit 
   })
   assert.equal(noneSelectable.showCreateNamed, false)
   assert.equal(noneSelectable.defaultSelection, null)
-  assert.equal(noneSelectable.rows.every(row => row.disabled), true)
+  assert.equal(
+    noneSelectable.rows.every(row => row.disabled),
+    true
+  )
 
   const failedBalance = nearImportPageView({
     network: 'mainnet',

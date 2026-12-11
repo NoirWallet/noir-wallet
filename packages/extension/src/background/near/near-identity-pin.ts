@@ -23,7 +23,9 @@ export interface NearIdentityPinStorage {
 
 export interface NearIdentityPinStore {
   read(scope: NearIdentityPinScope): Promise<NearIdentityPinRecord | null>
+  list(): Promise<readonly NearIdentityPinRecord[]>
   write(record: NearIdentityPinRecord): Promise<void>
+  delete(scope: NearIdentityPinScope): Promise<void>
 }
 
 export interface NearIdentityPinScope {
@@ -78,6 +80,25 @@ export function createNearIdentityPinStore(
     async read(scope) {
       const catalog = await readCatalog(storage)
       return catalog.find(record => sameScope(record, scope)) ?? null
+    },
+    async list() {
+      return readCatalog(storage)
+    },
+    async delete(scope) {
+      const parsed = {
+        network: scope.network,
+        walletId: parseOwnerId(scope.walletId, 'walletId'),
+        accountId: parseOwnerId(scope.accountId, 'accountId')
+      }
+      await lock(async () => {
+        const catalog = await readCatalog(storage)
+        const next = catalog.filter(item => !sameScope(item, parsed))
+        if (next.length === catalog.length) return
+        await storage.set(NEAR_IDENTITY_PIN_STORAGE_KEY, {
+          version: 1,
+          pins: next
+        })
+      })
     },
     async write(record) {
       const parsed = parseNearIdentityPinRecord(record)

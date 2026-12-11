@@ -334,6 +334,14 @@ export class CredentialLifecycleCoordinator {
     credentialRepository: this.credentialRepository,
     storageRepository: this.storageRepository,
     readNearIdentityPin: scope => this.nearIdentityPins.read({ network: 'mainnet', ...scope }),
+    listNearIdentityPins: async () => {
+      const pins = await this.nearIdentityPins.list()
+      return pins.map(pin => ({
+        walletId: pin.walletId,
+        accountId: pin.accountId,
+        address: pin.address
+      }))
+    },
     onNearIdentityChanged: change => this.publishNearIdentityChange(change),
     discoverNearAccountCandidates: input => {
       const config = getNearNetworkConfig(input.network)

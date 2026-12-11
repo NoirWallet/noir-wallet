@@ -1,5 +1,6 @@
 import { parseAccountId } from '@/core/accounts/domain'
 import { deleteNearAccessKeysForAccount } from '@/core/chains/near/access-keys'
+import { createExtensionNearIdentityPinStore } from '@/background/near/near-identity-pin'
 import {
   deleteNearAttachedKeySlots,
   indexedDbNearAttachedKeySlotStore
@@ -822,6 +823,11 @@ export class WalletCleanupCoordinator {
       clearSwapApprovalContinuationsForAccount(walletId, accountId),
       new ChromeEvmDAppPrivateTransferStore().clearForAccount(walletId, accountId),
       deleteNearAccessKeysForAccount(walletId, accountId),
+      createExtensionNearIdentityPinStore().delete({
+        network: 'mainnet',
+        walletId,
+        accountId
+      }),
       deleteNearAttachedKeySlots(indexedDbNearAttachedKeySlotStore, { walletId, accountId })
     ])
   }

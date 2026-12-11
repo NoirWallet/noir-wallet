@@ -204,9 +204,21 @@ export function nextNearDiscoverySelection(
     readonly alreadyImported: boolean
     readonly fullAccess?: boolean
     readonly balanceYocto?: string | null
-  }
+  },
+  options?: { readonly selectImported?: boolean }
 ): readonly string[] {
-  if (!discoverySelectionOpen(account)) return selectedAccountIds
+  const importedChoice = options?.selectImported === true && account.alreadyImported
+  if (!importedChoice && !discoverySelectionOpen(account)) return selectedAccountIds
+  if (
+    importedChoice &&
+    privateKeyNearAccountBlocked({
+      fullAccess: account.fullAccess === true,
+      balanceYocto: account.balanceYocto ?? null,
+      alreadyImported: false
+    })
+  ) {
+    return selectedAccountIds
+  }
   if (mode === 'single') {
     return selectedAccountIds.length === 1 && selectedAccountIds[0] === account.accountId
       ? selectedAccountIds
@@ -390,6 +402,48 @@ export function nearImportPageAction(input: {
   if (input.selection.type === 'named') return 'adopt'
   if (!input.implicitBalanceReady) return null
   return input.implicitExists ? 'adopt' : 'start-implicit'
+}
+
+export interface PrivateKeyNearImportChoice {
+  readonly accountId: string
+  readonly kind: 'named' | 'implicit'
+  readonly alreadyImported: boolean
+  readonly existingWalletId?: string
+  readonly existingAccountId?: string
+}
+
+export type PrivateKeyNearImportResolution =
+  | { readonly type: 'import'; readonly accountIds: readonly string[] }
+  | { readonly type: 'adopt'; readonly walletId: string; readonly accountId: string }
+  | { readonly type: 'empty' }
+
+export function resolvePrivateKeyNearImport(
+  accounts: readonly PrivateKeyNearImportChoice[]
+): PrivateKeyNearImportResolution {
+  const fresh = accounts.filter(account => account.alreadyImported === false)
+  if (fresh.length > 0) {
+    return { type: 'import', accountIds: fresh.map(account => account.accountId) }
+  }
+  const adoptable = accounts.filter(
+    (
+      account
+    ): account is PrivateKeyNearImportChoice & {
+      readonly existingWalletId: string
+      readonly existingAccountId: string
+    } =>
+      account.alreadyImported &&
+      typeof account.existingWalletId === 'string' &&
+      account.existingWalletId.length > 0 &&
+      typeof account.existingAccountId === 'string' &&
+      account.existingAccountId.length > 0
+  )
+  const chosen = adoptable.find(account => account.kind === 'named') ?? adoptable[0]
+  if (!chosen) return { type: 'empty' }
+  return {
+    type: 'adopt',
+    walletId: chosen.existingWalletId,
+    accountId: chosen.existingAccountId
+  }
 }
 
 export function nearImportPageButtonKey(

@@ -5,6 +5,11 @@ export interface NearImportNamedAccountView {
   readonly mlDsaFullAccess: boolean
 }
 
+export interface NearImportExistingAccount {
+  readonly walletId: string
+  readonly accountId: string
+}
+
 export interface NearImportAccountPageData {
   readonly network: 'mainnet' | 'testnet'
   readonly implicitAddress: string
@@ -15,6 +20,7 @@ export interface NearImportAccountPageData {
   readonly implicitEd25519FullAccess: boolean | null
   readonly truncated: boolean
   readonly namedAccounts: readonly NearImportNamedAccountView[]
+  readonly existingAccount: NearImportExistingAccount | null
 }
 
 export async function requestNearImportAccountDiscover(input: {
@@ -86,6 +92,8 @@ function readDiscovery(value: unknown): NearImportAccountPageData | null {
   }
   if (result.implicitExists && result.implicitEd25519FullAccess === null) return null
   if (typeof result.truncated !== 'boolean' || !Array.isArray(result.namedAccounts)) return null
+  const existingAccount = readExistingAccount(result.existingAccount)
+  if (existingAccount === undefined) return null
   const namedAccounts: NearImportNamedAccountView[] = []
   for (const account of result.namedAccounts) {
     const parsed = readNamedAccount(account)
@@ -101,8 +109,26 @@ function readDiscovery(value: unknown): NearImportAccountPageData | null {
     implicitMlDsaFullAccess: result.implicitMlDsaFullAccess,
     implicitEd25519FullAccess: result.implicitEd25519FullAccess,
     truncated: result.truncated,
-    namedAccounts
+    namedAccounts,
+    existingAccount
   }
+}
+
+function readExistingAccount(value: unknown): NearImportExistingAccount | null | undefined {
+  if (value === undefined || value === null) return null
+  if (typeof value !== 'object' || Array.isArray(value)) return undefined
+  const record = value as Record<string, unknown>
+  if (
+    typeof record.walletId !== 'string' ||
+    typeof record.accountId !== 'string' ||
+    record.walletId.length === 0 ||
+    record.accountId.length === 0 ||
+    record.walletId.trim() !== record.walletId ||
+    record.accountId.trim() !== record.accountId
+  ) {
+    return undefined
+  }
+  return { walletId: record.walletId, accountId: record.accountId }
 }
 
 function readCommit(value: unknown): 'committed' | 'unavailable' {

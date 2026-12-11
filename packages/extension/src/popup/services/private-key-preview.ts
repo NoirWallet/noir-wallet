@@ -7,6 +7,8 @@ export interface PrivateKeyNearDiscoveryAccount {
   readonly keySchemes: readonly ('ed25519' | 'ml-dsa-65')[]
   readonly fullAccess: boolean
   readonly alreadyImported: boolean
+  readonly existingWalletId?: string
+  readonly existingAccountId?: string
 }
 
 export interface PrivateKeyNearDiscoveryPreview {
@@ -72,6 +74,24 @@ export function parsePrivateKeyPreview(value: unknown): PrivateKeyAddressPreview
   })
 }
 
+function readExistingAccount(
+  walletId: unknown,
+  accountId: unknown
+): { readonly walletId: string; readonly accountId: string } | null {
+  if (walletId === undefined && accountId === undefined) return null
+  if (
+    typeof walletId !== 'string' ||
+    typeof accountId !== 'string' ||
+    walletId.length === 0 ||
+    accountId.length === 0 ||
+    walletId.trim() !== walletId ||
+    accountId.trim() !== accountId
+  ) {
+    throw new Error('Private-key preview response is invalid')
+  }
+  return { walletId, accountId }
+}
+
 function parseNearDiscovery(value: unknown): PrivateKeyNearDiscoveryPreview {
   if (typeof value !== 'object' || value === null || Array.isArray(value)) {
     throw new Error('Private-key preview response is invalid')
@@ -102,13 +122,17 @@ function parseNearDiscovery(value: unknown): PrivateKeyNearDiscoveryPreview {
     ) {
       throw new Error('Private-key preview response is invalid')
     }
+    const existing = readExistingAccount(account.existingWalletId, account.existingAccountId)
     return Object.freeze({
       accountId: account.accountId,
       kind: account.kind,
       balanceYocto: account.balanceYocto,
       keySchemes: Object.freeze(account.keySchemes),
       fullAccess: account.fullAccess,
-      alreadyImported: account.alreadyImported
+      alreadyImported: account.alreadyImported,
+      ...(existing === null
+        ? {}
+        : { existingWalletId: existing.walletId, existingAccountId: existing.accountId })
     })
   })
   return Object.freeze({

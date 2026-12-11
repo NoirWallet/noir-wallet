@@ -1,7 +1,19 @@
 import { validateMnemonic } from '@scure/bip39'
 import { wordlist } from '@scure/bip39/wordlists/english'
-import { NEAR_IDENTITY_PIN_STORAGE_KEY } from '@/background/near/near-identity-pin'
+import {
+  createExtensionNearIdentityPinStore,
+  type NearIdentityPinRecord
+} from '@/background/near/near-identity-pin'
 import { NEAR_NETWORKS } from '@/config/networks'
+import { readActiveStorageV2Snapshot } from '@/core/keyring/application/active-storage-v2-snapshot'
+import {
+  indexImportedNearAccounts,
+  liveNearAccountsFromSnapshot,
+  preferredImportedNearAccount,
+  type ImportedNearAccountIndex,
+  type ImportedNearAccountOwner
+} from '@/core/chains/near/imported-near-account'
+import { IndexedDbStorageV2Repository } from '@/infrastructure/persistence/repositories'
 import {
   NEAR_SHORT_ACCOUNT_INDEX,
   readNearDerivedPublicAccount
@@ -50,6 +62,7 @@ export type NearImportAccountDiscovery =
       readonly implicitEd25519FullAccess: boolean | null
       readonly truncated: boolean
       readonly namedAccounts: readonly NearImportNamedAccount[]
+      readonly existingAccount: ImportedNearAccountOwner | null
     }
   | { readonly status: 'unavailable' }
 
@@ -68,7 +81,7 @@ export async function discoverImportedNearAccountPage(input: {
         network: tools.network,
         ed25519,
         mlDsaPublicKey: mlDsa?.publicKey ?? null,
-        imported: await otherPinnedNearAccountIds(input),
+        imported: await loadImportedNearAccounts(tools.network, input),
         rpc
       })
     })
@@ -156,7 +169,7 @@ async function assembleNearImportAccountDiscovery(input: {
   readonly network: 'mainnet' | 'testnet'
   readonly ed25519: { readonly publicKey: string; readonly implicitAddress: string }
   readonly mlDsaPublicKey: string | null
-  readonly imported: ReadonlySet<string>
+  readonly imported: ImportedNearAccountIndex
   readonly rpc: NearReadRpc
 }): Promise<NearImportAccountDiscovery> {
   const mlDsaFullAccess = new Set<string>()
@@ -166,7 +179,7 @@ async function assembleNearImportAccountDiscovery(input: {
       ? [input.ed25519.publicKey, input.mlDsaPublicKey]
       : [input.ed25519.publicKey],
     flow: 'mnemonic',
-    importedAccountIds: input.imported,
+    importedAccountIds: new Set(input.imported.owners.keys()),
     rpc: recordMlDsaFullAccess(input.rpc, input.mlDsaPublicKey, mlDsaFullAccess)
   })
   const namedAccounts = discovered.candidates.flatMap(candidate => {
@@ -204,11 +217,16 @@ async function assembleNearImportAccountDiscovery(input: {
     implicitAddress: input.ed25519.implicitAddress,
     implicitExists: implicit.status === 'ready',
     implicitBalanceYocto: implicit.status === 'unknown' ? null : implicit.balanceYocto,
-    implicitAlreadyImported: input.imported.has(input.ed25519.implicitAddress),
+    implicitAlreadyImported: input.imported.owners.has(input.ed25519.implicitAddress),
     implicitMlDsaFullAccess,
     implicitEd25519FullAccess,
     truncated: discovered.truncated,
-    namedAccounts
+    namedAccounts,
+    existingAccount: preferredImportedNearAccount({
+      namedAccountIds: namedAccounts.map(account => account.accountId),
+      implicitAddress: input.ed25519.implicitAddress,
+      owners: input.imported.owners
+    })
   }
 }
 
@@ -261,7 +279,7 @@ async function discoverNearImportAccountFromPhrase(
       network,
       ed25519,
       mlDsaPublicKey: ed25519.mlDsaPublicKey,
-      imported: await otherPinnedNearAccountIds(null),
+      imported: await loadImportedNearAccounts(network, null),
       rpc
     })
   } catch {
@@ -435,38 +453,42 @@ function readYocto(value: string | null): string | null {
   }
 }
 
-async function otherPinnedNearAccountIds(
-  current: {
-    readonly walletId: string
-    readonly accountId: string
-  } | null
-): Promise<Set<string>> {
-  try {
-    const stored = await chrome.storage.local.get(NEAR_IDENTITY_PIN_STORAGE_KEY)
-    const value = stored[NEAR_IDENTITY_PIN_STORAGE_KEY]
-    if (typeof value !== 'object' || value === null || !('pins' in value)) return new Set()
-    const pins = value.pins
-    if (!Array.isArray(pins)) return new Set()
-    const ids = new Set<string>()
-    for (const pin of pins) {
-      if (typeof pin !== 'object' || pin === null) continue
-      const record = pin as { walletId?: unknown; accountId?: unknown; accountIds?: unknown }
-      if (
-        current !== null &&
-        record.walletId === current.walletId &&
-        record.accountId === current.accountId
-      ) {
-        continue
-      }
-      if (!Array.isArray(record.accountIds)) continue
-      for (const id of record.accountIds) {
-        if (typeof id === 'string') ids.add(id)
-      }
+async function loadImportedNearAccounts(
+  network: 'mainnet' | 'testnet',
+  exclude: { readonly walletId: string; readonly accountId: string } | null
+): Promise<ImportedNearAccountIndex> {
+  const empty = indexImportedNearAccounts({ liveAccounts: [], pins: [], exclude })
+  const store = createExtensionNearIdentityPinStore()
+  let pins: readonly NearIdentityPinRecord[] = []
+  if (network === 'mainnet') {
+    try {
+      pins = await store.list()
+    } catch {
+      pins = []
     }
-    return ids
-  } catch {
-    return new Set()
   }
+  let snapshot: Awaited<ReturnType<typeof readActiveStorageV2Snapshot>>
+  try {
+    snapshot = await readActiveStorageV2Snapshot(new IndexedDbStorageV2Repository())
+  } catch {
+    return empty
+  }
+  if (!snapshot) return empty
+  const index = indexImportedNearAccounts({
+    liveAccounts: liveNearAccountsFromSnapshot(snapshot, NEAR_NETWORKS[network].chainId),
+    pins,
+    exclude
+  })
+  if (network === 'mainnet') {
+    await Promise.all(
+      index.orphanPins.map(pin =>
+        store
+          .delete({ network: 'mainnet', walletId: pin.walletId, accountId: pin.accountId })
+          .catch(() => undefined)
+      )
+    )
+  }
+  return index
 }
 
 function isWordCount(value: unknown): value is 12 | 24 {

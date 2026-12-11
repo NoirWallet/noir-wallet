@@ -21,6 +21,11 @@ import {
   parseNearPublicKey
 } from '@/core/chains/near'
 import { parseNearAccessKeyChainId, type NearAccessKeyStore } from '@/core/chains/near/access-keys'
+import {
+  indexImportedNearAccounts,
+  liveNearAccountsFromSnapshot,
+  type ImportedNearAccountOwner
+} from '@/core/chains/near/imported-near-account'
 import { PRIVATE_KEY_IMPORT_MAX_CHARACTERS } from '@/core/keyring/application/private-key-import-detection'
 import {
   isMlDsaPrivateKeyImport,
@@ -109,6 +114,8 @@ export interface PrivateKeyNearDiscoveryAccount {
   readonly keySchemes: readonly NearPrivateKeyType[]
   readonly fullAccess: boolean
   readonly alreadyImported: boolean
+  readonly existingWalletId?: string
+  readonly existingAccountId?: string
 }
 
 export interface PrivateKeyNearDiscovery {
@@ -163,6 +170,13 @@ export interface PrivateKeyProvisioningCoordinatorOptions {
     readonly publicKeys: readonly string[]
     readonly importedAccountIds: ReadonlySet<string>
   }) => Promise<DiscoverNearAccountCandidatesResult>
+  readonly listNearIdentityPins?: () => Promise<
+    readonly {
+      readonly walletId: string
+      readonly accountId: string
+      readonly address: string
+    }[]
+  >
   readonly writeNearIdentityPin?: (input: {
     readonly walletId: string
     readonly accountId: string
@@ -1192,55 +1206,48 @@ export class PrivateKeyProvisioningCoordinator {
       publicKeys: [parsed.publicKey],
       importedAccountIds: new Set<string>()
     })
-    const imported = await this.importedSelectedAccountIds(input.network, scope, derived)
+    const imported = await this.importedNearOwners(input.network)
     return Object.freeze({
       nearKeyType,
       implicitAccountId,
       truncated: discovered.truncated,
       accounts: Object.freeze(
-        discovered.candidates.map(candidate =>
-          Object.freeze({
+        discovered.candidates.map(candidate => {
+          const owner = imported.get(candidate.accountId)
+          return Object.freeze({
             accountId: candidate.accountId,
             kind: candidate.kind,
             balanceYocto: candidate.balanceYocto,
             keySchemes: candidate.keySchemes,
             fullAccess: candidate.fullAccess,
-            alreadyImported: imported.has(candidate.accountId) || candidate.alreadyImported
+            alreadyImported: owner !== undefined,
+            ...(owner === undefined
+              ? {}
+              : { existingWalletId: owner.walletId, existingAccountId: owner.accountId })
           })
-        )
+        })
       )
     })
   }
 
-  private async importedSelectedAccountIds(
-    network: Network,
-    scope: PrivateKeyCredentialScope,
-    derived: readonly DerivedPublicAccount[]
-  ): Promise<ReadonlySet<string>> {
+  private async importedNearOwners(
+    network: Network
+  ): Promise<ReadonlyMap<string, ImportedNearAccountOwner>> {
     const pointer = await this.options.storageRepository.getActivePointer()
-    if (!pointer) return new Set()
+    if (!pointer) return new Map()
     const source = await this.options.storageRepository.getSnapshot(pointer.generationId)
-    if (!source) return new Set()
-    const imported = new Set<string>()
-    const publicAccounts = publicAccountTuples(derived)
-    for (const keyDomain of source.keyDomains) {
-      const account = source.chainAccounts.find(
-        item =>
-          item.scope.keyDomainId === keyDomain.id && item.identity.kind === 'account-identifier'
-      )
-      if (!account || account.identity.kind !== 'account-identifier') continue
-      const hash = await sha256(
-        JSON.stringify(
-          privateKeyWalletIdentityPreimage({
-            scope,
-            publicAccounts,
-            selection: { network, nearAccountId: account.identity.value }
-          })
-        )
-      )
-      if (keyDomain.id === `wallet:private-key-v2:${hash}`) imported.add(account.identity.value)
-    }
-    return imported
+    if (!source) return new Map()
+    const pins =
+      network === 'mainnet' && this.options.listNearIdentityPins
+        ? await this.options.listNearIdentityPins()
+        : []
+    return indexImportedNearAccounts({
+      liveAccounts: liveNearAccountsFromSnapshot(
+        source,
+        parseChainId(getNearNetworkConfig(network).chainId).id
+      ),
+      pins
+    }).owners
   }
 
   private async rememberSelectedNearAccount(input: {

@@ -14,6 +14,7 @@ import {
   type PrivateKeyImportChainFamily
 } from '@/core/keyring/application/private-key-import-detection'
 import { privateKeyImportFamilyOptions } from '@/popup/services/private-key-import-options'
+import { ONBOARDING_CONGRATULATIONS_PATH } from '@/core/chains/near/mnemonic-create'
 import { privateKeyNearImportMessages } from '@/popup/services/private-key-near-import'
 import {
   parsePrivateKeyPreview,
@@ -23,8 +24,10 @@ import { useOnboardingTranslation } from '@/popup/components/onboarding/useOnboa
 import { NearAccountDiscoveryList } from '@/popup/components/near/NearAccountDiscoveryList'
 import {
   defaultNearDiscoverySelection,
-  privateKeyNearAccountBlocked
+  privateKeyNearAccountBlocked,
+  resolvePrivateKeyNearImport
 } from '@/popup/components/near/near-account-ui-model'
+import { zcashWalletRuntimeClient } from '@/popup/services/zcash-wallet-runtime-client'
 import { useWalletStore } from '@/store/wallet-store'
 
 const FAMILY_PRESENTATION = Object.freeze({
@@ -208,7 +211,29 @@ export function ImportPrivateKey() {
   const submit = async () => {
     if (!chainFamily || !AVAILABLE_FAMILY_SET.has(chainFamily)) return
     if (preview?.nearDiscovery) {
-      await importNearAccounts(selectedAccountIds)
+      const selected = preview.nearDiscovery.accounts.filter(account =>
+        selectedAccountIds.includes(account.accountId)
+      )
+      const resolution = resolvePrivateKeyNearImport(selected)
+      if (resolution.type === 'adopt') {
+        setSubmitting(true)
+        setError(null)
+        try {
+          await zcashWalletRuntimeClient.switchAccount(resolution.walletId, resolution.accountId)
+          setPrivateKey('')
+          replace(ONBOARDING_CONGRATULATIONS_PATH)
+        } catch (reason) {
+          setError(reason instanceof Error ? reason.message : 'Account switch failed')
+        } finally {
+          setSubmitting(false)
+        }
+        return
+      }
+      if (resolution.type === 'empty') {
+        setError('This account is already imported')
+        return
+      }
+      await importNearAccounts(resolution.accountIds)
       return
     }
     setSubmitting(true)
@@ -373,6 +398,7 @@ export function ImportPrivateKey() {
         {preview?.nearDiscovery && (
           <NearAccountDiscoveryList
             mode="multi"
+            selectImported
             accounts={preview.nearDiscovery.accounts.map(account => ({
               ...account,
               balanceState: 'ready' as const

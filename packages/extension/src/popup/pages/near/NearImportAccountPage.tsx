@@ -2,6 +2,7 @@ import { useEffect, useReducer, useRef, useState } from 'react'
 import { suggestNearAccountName } from '@/core/chains/near/account-name'
 import {
   NEAR_NAME_AVAILABILITY_DEBOUNCE_MS,
+  ONBOARDING_CONGRATULATIONS_PATH,
   nearNamedAccountFinishPath,
   nearNamedAvailabilityAccountId
 } from '@/core/chains/near/mnemonic-create'
@@ -28,6 +29,7 @@ import { useOnboardingTranslation } from '@/popup/components/onboarding/useOnboa
 import { Button } from '@/popup/components/ui/button'
 import { Skeleton } from '@/popup/components/ui/skeleton'
 import { useNavigate } from '@/popup/provider/Router'
+import { zcashWalletRuntimeClient } from '@/popup/services/zcash-wallet-runtime-client'
 import { useOnboardingStore } from '@/store/onboarding-store'
 import { useWalletStore } from '@/store/wallet-store'
 
@@ -35,7 +37,8 @@ import {
   requestNearImportAccountCommit,
   requestNearImportAccountDiscover,
   requestNearImportAccountDiscoverPhrase,
-  type NearImportAccountPageData
+  type NearImportAccountPageData,
+  type NearImportExistingAccount
 } from './near-import-account-client'
 import {
   namedAccountCreationView,
@@ -74,6 +77,15 @@ export function NearImportAccountPage({ deferred = false }: { readonly deferred?
   const left = useRef(false)
   const seededName = useRef(false)
 
+  const adoptExistingAccount = async (owner: NearImportExistingAccount) => {
+    await zcashWalletRuntimeClient.switchAccount(owner.walletId, owner.accountId)
+    useOnboardingStore.getState().reset()
+    await clearNearImportAccountPage().catch(() => undefined)
+    if (left.current) return
+    left.current = true
+    replace(ONBOARDING_CONGRATULATIONS_PATH)
+  }
+
   const finish = async () => {
     if (left.current) return
     left.current = true
@@ -95,7 +107,11 @@ export function NearImportAccountPage({ deferred = false }: { readonly deferred?
 
   useEffect(() => {
     let cancelled = false
-    const applyDiscovery = (discovered: NearImportAccountPageData) => {
+    const applyDiscovery = async (discovered: NearImportAccountPageData) => {
+      if (discovered.existingAccount) {
+        await adoptExistingAccount(discovered.existingAccount)
+        return
+      }
       const view = pageView(discovered)
       setData(discovered)
       setFailed(false)
@@ -130,7 +146,7 @@ export function NearImportAccountPage({ deferred = false }: { readonly deferred?
           setReady(true)
           return
         }
-        applyDiscovery(discovered)
+        await applyDiscovery(discovered)
         return
       }
       const marker = await readNearImportAccountPage()
@@ -165,7 +181,7 @@ export function NearImportAccountPage({ deferred = false }: { readonly deferred?
         setReady(true)
         return
       }
-      applyDiscovery(discovered)
+      await applyDiscovery(discovered)
     })().catch(() => {
       if (!cancelled && !left.current) {
         setData(null)
@@ -372,6 +388,10 @@ export function NearImportAccountPage({ deferred = false }: { readonly deferred?
       if (chosen.type === 'named') {
         const named = fresh.namedAccounts.find(account => account.accountId === chosen.accountId)
         if (!named || named.alreadyImported) {
+          if (named?.alreadyImported && fresh.existingAccount) {
+            await adoptExistingAccount(fresh.existingAccount)
+            return
+          }
           dispatch({ type: 'failure', error: 'unavailable' })
           return
         }
@@ -381,6 +401,10 @@ export function NearImportAccountPage({ deferred = false }: { readonly deferred?
           mlDsaFullAccess: named.mlDsaFullAccess
         })
       } else {
+        if (fresh.implicitAlreadyImported && fresh.existingAccount) {
+          await adoptExistingAccount(fresh.existingAccount)
+          return
+        }
         store.setNearImportIntent({
           type: 'implicit',
           mlDsaFullAccess: fresh.implicitMlDsaFullAccess === true

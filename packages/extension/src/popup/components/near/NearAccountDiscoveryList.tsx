@@ -21,6 +21,7 @@ export function NearAccountDiscoveryList({
   selectedAccountIds,
   onSelectedAccountIdsChange,
   truncated = false,
+  selectImported = false,
   emptyState,
   onRetryBalance,
   onCreateNamedAccount,
@@ -31,6 +32,7 @@ export function NearAccountDiscoveryList({
   readonly selectedAccountIds: readonly string[]
   readonly onSelectedAccountIdsChange: (accountIds: readonly string[]) => void
   readonly truncated?: boolean
+  readonly selectImported?: boolean
   readonly emptyState?: Omit<NearDiscoveryEmptyState, 'truncated'>
   readonly onRetryBalance: (accountId: string) => void
   readonly onCreateNamedAccount: () => void
@@ -62,11 +64,9 @@ export function NearAccountDiscoveryList({
                 key={account.accountId}
                 mode={mode}
                 account={account}
-                selected={
-                  !nearDiscoveryRowView(account).disabled &&
-                  selectedAccountIds.includes(account.accountId)
-                }
+                selected={discoveryRowSelected(account, selectedAccountIds, selectImported)}
                 selectedAccountIds={selectedAccountIds}
+                selectImported={selectImported}
                 onSelectedAccountIdsChange={onSelectedAccountIdsChange}
                 onRetryBalance={onRetryBalance}
               />
@@ -112,11 +112,23 @@ function DiscoveryEmpty({
   )
 }
 
+function discoveryRowSelected(
+  account: NearDiscoveryAccount,
+  selectedAccountIds: readonly string[],
+  selectImported: boolean
+): boolean {
+  if (!selectedAccountIds.includes(account.accountId)) return false
+  const row = nearDiscoveryRowView(account)
+  if (selectImported && account.alreadyImported && row.hintKey === null) return true
+  return !row.disabled
+}
+
 function DiscoveryRow({
   mode,
   account,
   selected,
   selectedAccountIds,
+  selectImported,
   onSelectedAccountIdsChange,
   onRetryBalance
 }: {
@@ -124,23 +136,28 @@ function DiscoveryRow({
   readonly account: NearDiscoveryAccount
   readonly selected: boolean
   readonly selectedAccountIds: readonly string[]
+  readonly selectImported: boolean
   readonly onSelectedAccountIdsChange: (accountIds: readonly string[]) => void
   readonly onRetryBalance: (accountId: string) => void
 }) {
   const { t } = useOnboardingTranslation()
   const row = nearDiscoveryRowView(account)
   const title = row.primaryLabelKey ? t(row.primaryLabelKey) : row.primaryText
+  const disabled =
+    selectImported && account.alreadyImported && row.hintKey === null ? false : row.disabled
 
   return (
-    <div className={discoveryCardClass(selected, row.disabled)}>
+    <div className={discoveryCardClass(selected, disabled)}>
       <button
         type="button"
         role={mode === 'single' ? 'radio' : 'checkbox'}
         aria-checked={selected}
-        disabled={row.disabled}
+        disabled={disabled}
         className="flex min-h-14 w-full items-center gap-3 text-left outline-none focus-visible:ring-2 focus-visible:ring-primary/50 disabled:cursor-not-allowed disabled:opacity-50"
         onClick={() => {
-          const next = nextNearDiscoverySelection(mode, selectedAccountIds, account)
+          const next = nextNearDiscoverySelection(mode, selectedAccountIds, account, {
+            selectImported
+          })
           if (next !== selectedAccountIds) onSelectedAccountIdsChange(next)
         }}
       >

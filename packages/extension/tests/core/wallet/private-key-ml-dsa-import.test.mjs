@@ -412,3 +412,60 @@ test('an ML-DSA private key skips NEAR discovery and derives PEA at account inde
     false
   )
 })
+
+test('a mnemonic wallet that already selected the named account blocks only that account', async () => {
+  const harness = ed25519Harness({
+    listNearIdentityPins: async () => [
+      { walletId: 'wallet:mnemonic:1', accountId: 'account-1', address: ALICE }
+    ],
+    discoverNearAccountCandidates: async () => ({
+      truncated: false,
+      candidates: [
+        {
+          accountId: ALICE,
+          kind: 'named',
+          balanceYocto: '1',
+          keySchemes: ['ed25519'],
+          fullAccess: true,
+          alreadyImported: false
+        },
+        {
+          accountId: IMPLICIT,
+          kind: 'implicit',
+          balanceYocto: '0',
+          keySchemes: ['ed25519'],
+          fullAccess: true,
+          alreadyImported: false
+        }
+      ]
+    })
+  })
+  harness.storageRepository.pointer = { generationId: 'gen-1' }
+  harness.storageRepository.snapshots.set('gen-1', {
+    accounts: [{ id: 'account-1', keyDomainId: 'wallet:mnemonic:1' }],
+    chainAccounts: [
+      {
+        scope: {
+          keyDomainId: 'wallet:mnemonic:1',
+          accountId: 'account-1',
+          chainId: CHAIN_ID
+        },
+        identity: { kind: 'account-identifier', value: IMPLICIT }
+      }
+    ],
+    keyDomains: []
+  })
+  const preview = await harness.coordinator.preview({
+    privateKey: 'ed25519:synthetic-near-key',
+    chainFamily: 'near',
+    password: PASSWORD,
+    network: 'mainnet'
+  })
+  const named = preview.nearDiscovery.accounts.find(account => account.accountId === ALICE)
+  const implicit = preview.nearDiscovery.accounts.find(account => account.accountId === IMPLICIT)
+  assert.equal(named.alreadyImported, true)
+  assert.equal(named.existingWalletId, 'wallet:mnemonic:1')
+  assert.equal(named.existingAccountId, 'account-1')
+  assert.equal(implicit.alreadyImported, false)
+  assert.equal(implicit.existingWalletId, undefined)
+})
