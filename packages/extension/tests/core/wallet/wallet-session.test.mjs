@@ -468,15 +468,18 @@ for (const vendor of ['keystone', 'ledger']) {
       )
       assert.equal(runtime.isLocked(), true)
 
-      completeInspection = async () => {
-        runtime.beginLock()
+      for (const interrupt of [
+        () => runtime.beginLock(),
+        () => useWalletStore.setState({ currentWalletId: null, currentAccountId: null })
+      ]) {
+        completeInspection = interrupt
+        assert.equal(
+          await runtime.restoreFromCredentialSession('hardware-wallet', 'hardware-account'),
+          false
+        )
+        assert.equal(runtime.getSessionPassword(), null)
+        assert.equal(restored, 1)
       }
-      assert.equal(
-        await runtime.restoreFromCredentialSession('hardware-wallet', 'hardware-account'),
-        false
-      )
-      assert.equal(runtime.getSessionPassword(), null)
-      assert.equal(restored, 1)
 
       runtime.inspectWalletCredential = async () => ({ status: 'missing' })
       await assert.rejects(
@@ -540,13 +543,12 @@ test('a switch cannot report success or schedule sync after reselecting its acco
     waitForAccountDataHydration: async () => {},
     useWalletStore: { getState: () => active },
     syncScheduler: {
-      abortSync() {},
-      waitForWalletSyncIdle: async () => true,
       onAccountSwitched: walletId => effects.push(walletId)
     },
     credentialSession: { hasUnlockSession: async () => true },
     backgroundZcashWalletRuntime: {
       initialize: async () => {},
+      canSwitchDuringSync: () => false,
       getNetwork: () => 'mainnet',
       isLocked: () => false
     },

@@ -1850,9 +1850,9 @@ self.addEventListener('message', async (event: MessageEvent<RPCRequest<RPCMethod
       case 'wallet.getPublicKey': {
         const { walletId, accountIndex, seedPhrase, addressIndex } =
           payload as RPCSchema['wallet.getPublicKey']['request']
-        result = await runForWallet(walletId, async () => {
+        result = await walletOperationQueue.runWithWalletIdentity(walletId, () => {
           const walletNetwork = getWalletNet(walletId)
-          const signResult = await signMessageWithTransparent(
+          const signResult = signMessageWithTransparent(
             walletNetwork,
             resolveWalletMnemonic(walletId, seedPhrase),
             accountIndex,

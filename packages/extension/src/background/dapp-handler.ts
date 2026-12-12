@@ -10,7 +10,7 @@ import {
   type ConnectedDApp
 } from '../core/dapp/dapp-manager'
 import { shouldAutoConnectDApp } from '@/core/dapp/first-party-policy'
-import { syncScheduler, withSyncPriority, withTxSyncPause } from './sync-scheduler'
+import { syncScheduler, withTxSyncPause } from './sync-scheduler'
 import type { ZcashWalletCore } from '@/core/zcash/wallet-core'
 import type {
   AccountData,
@@ -39,7 +39,7 @@ import { ANALYTICS_EVENTS, PAGE_IDS, trackEvent } from '@/background/analytics/r
 import { transactionRecorder } from './transaction-recorder'
 import { zcashTxMonitor, computeExpiryHeight } from './zcash-tx-monitor'
 import { catchUpAfterOnChainTx } from './tx-sync'
-import { checkZcashMcaAccount, type McaSigningMode } from '@/core/services/zcash-mca-account'
+import { checkZcashMcaAccount } from '@/core/services/zcash-mca-account'
 import { TimeoutError, withTimeout } from '@/lib/async-utils'
 import { TRANSACTION_PENDING_MESSAGE } from '@/lib/transaction-status-copy'
 import { HARDWARE_SIGN_REQUEST_TTL_MS, openHardwareSignTab } from '@/lib/hardware-tab'
@@ -205,16 +205,6 @@ export class DAppHandler {
     { promise: Promise<DAppApprovalDecision>; windowId?: number }
   >()
   private isReady = false
-  private signMessageInFlight = new Map<
-    string,
-    Promise<{
-      signature: string
-      pubkey: string
-      address: string
-      signingMode: 'derived' | 'current' | 'legacy_index0'
-      originAddress?: string
-    }>
-  >()
   private initPromise: Promise<void> | null = null
 
   async initialize(): Promise<void> {
@@ -498,6 +488,16 @@ export class DAppHandler {
       .getState()
       .getBalance(network, bound.walletId, bound.accountId)
     if (
+      cachedBalance &&
+      (syncScheduler.isRunning() || backgroundZcashWalletRuntime.isWalletSyncing(bound.walletId))
+    ) {
+      await this.ensureApprovedAccountContext(
+        origin,
+        bound.walletId,
+        bound.accountId,
+        bound.revision
+      )
+    } else if (
       !cachedBalance ||
       Date.now() - (this.boundBalanceRefreshTimes.get(refreshKey) ?? 0) >=
         WALLET_CONFIG.SYNC.DAPP_BALANCE_SYNC_STALE_MS
@@ -1124,39 +1124,18 @@ export class DAppHandler {
     await this.persistAuthorized(origin, chosen, target, tabInfo, { expectedRevision })
   }
 
-  private async getPublicKey(
-    origin: string,
-    options?: { signingMode?: 'derived' | 'current' | 'legacy_index0' }
-  ): Promise<{
-    pubkey: string
-    address: string
-    signingMode: 'derived' | 'current' | 'legacy_index0'
-    originAddress?: string
-  } | null> {
+  private async getPublicKey(origin: string, options?: { signingMode?: IdentitySigningMode }) {
     const bound = await this.ensurePermission(origin)
-    const { walletId, accountId, account } = bound
-
-    return this.runBoundZcashOperation(walletId, accountId, async () => {
-      await this.ensureApprovedAccountContext(origin, walletId, accountId, bound.revision)
-      const walletCore = await backgroundZcashWalletRuntime.getWalletCore(walletId, accountId)
-      const network = useWalletStore.getState().currentNetwork
-      const mode: IdentitySigningMode = options?.signingMode ?? 'current'
-      const identity = await fetchCachedIdentity(
-        network,
-        walletId,
-        accountId,
-        account.derivationIndex,
-        mode,
+    return this.runBoundZcashIdentityOperation(origin, bound, walletCore =>
+      fetchCachedIdentity(
+        useWalletStore.getState().currentNetwork,
+        bound.walletId,
+        bound.accountId,
+        bound.account.derivationIndex,
+        options?.signingMode ?? 'current',
         walletCore
       )
-      await this.ensureApprovedAccountContext(origin, walletId, accountId, bound.revision)
-      return {
-        pubkey: identity.pubkey,
-        address: identity.address,
-        signingMode: identity.signingMode,
-        originAddress: identity.originAddress
-      }
-    })
+    )
   }
 
   private validateSendTransactionParams(
@@ -1658,15 +1637,9 @@ export class DAppHandler {
   private async signMessage(
     origin: string,
     message: string,
-    options: { signingMode?: 'derived' | 'current' | 'legacy_index0' } | undefined,
+    options: { signingMode?: IdentitySigningMode } | undefined,
     tabInfo: DAppTabInfo
-  ): Promise<{
-    signature: string
-    pubkey: string
-    address: string
-    signingMode: 'derived' | 'current' | 'legacy_index0'
-    originAddress?: string
-  }> {
+  ) {
     this.validateSignMessageParam(message)
     await this.ensurePermission(origin)
 
@@ -1684,53 +1657,26 @@ export class DAppHandler {
       throw new Error('User rejected the signature request')
     }
 
-    const sign = async (walletCore: ZcashWalletCore) => {
-      await this.ensureApprovedAccountContext(origin, walletId, accountId, authorizationRevision)
-      const mode: IdentitySigningMode = options?.signingMode ?? 'current'
-      const dedupKey = `${walletId}:${accountId}:${message}:${mode}`
-      const pending = this.signMessageInFlight.get(dedupKey)
-      if (pending) {
-        logger.log('dedup hit', walletId)
-        return pending
+    const result = await this.runBoundZcashIdentityOperation(
+      origin,
+      { walletId, accountId, revision: authorizationRevision },
+      walletCore => {
+        const account = useWalletStore.getState().getAccount(walletId, accountId)
+        if (!account) throw new Error('Wallet account no longer available')
+        return signApprovedDAppMessage(
+          walletCore,
+          message,
+          account.derivationIndex,
+          options?.signingMode,
+          SIGNING_ACCOUNT_INDEX
+        )
       }
-
-      const approvedAccount = useWalletStore.getState().getAccount(walletId, accountId)
-      if (!approvedAccount) throw new Error('Wallet account no longer available')
-      const approvedAccountIndex = approvedAccount.derivationIndex
-      const promise = signApprovedDAppMessage(
-        walletCore,
-        message,
-        approvedAccountIndex,
-        options?.signingMode,
-        SIGNING_ACCOUNT_INDEX
-      ).finally(() => {
-        if (this.signMessageInFlight.get(dedupKey) === promise) {
-          this.signMessageInFlight.delete(dedupKey)
-        }
-      })
-
-      this.signMessageInFlight.set(dedupKey, promise)
-      const result = await promise
-      await this.ensureApprovedAccountContext(origin, walletId, accountId, authorizationRevision)
-      trackEvent(ANALYTICS_EVENTS.DAPP_MESSAGE_SIGNED, {
-        pageId: PAGE_IDS.DAPP,
-        extra: { signing_mode: mode }
-      })
-      return result
-    }
-
-    return withSyncPriority(async () => {
-      const result = await accountContextTransition.runActiveOperation(async () => {
-        const core = backgroundZcashWalletRuntime.getReadyAccountCore(walletId, accountId)
-        return core ? sign(core) : null
-      })
-      if (result) return result
-
-      return this.runBoundZcashOperation(walletId, accountId, async () => {
-        await this.ensureApprovedAccountContext(origin, walletId, accountId, authorizationRevision)
-        return sign(await backgroundZcashWalletRuntime.getWalletCore(walletId, accountId))
-      })
+    )
+    trackEvent(ANALYTICS_EVENTS.DAPP_MESSAGE_SIGNED, {
+      pageId: PAGE_IDS.DAPP,
+      extra: { signing_mode: result.signingMode }
     })
+    return result
   }
 
   private async getAddresses(origin: string): Promise<{ transparent: string; shielded: string }> {
@@ -1944,48 +1890,30 @@ export class DAppHandler {
   private async checkLendingMcaAccount(origin: string) {
     const bound = await this.ensurePermission(origin)
     if (DEFAULT_NETWORK !== 'mainnet') return null
-    return this.runBoundZcashOperation(bound.walletId, bound.accountId, async () => {
-      await this.ensureApprovedAccountContext(
-        origin,
-        bound.walletId,
-        bound.accountId,
-        bound.revision
-      )
+    const { walletId, accountId, revision } = bound
+    return this.runBoundZcashIdentityOperation(origin, bound, core => {
       const network = resolveNearRuntimeNetworkConfig(
         DEFAULT_NETWORK,
         getActiveChainEndpointSettings()
       )
       return checkZcashMcaAccount(
-        bound.walletId,
-        bound.accountId,
-        mode => this.resolveLendingPublicKey(bound.walletId, bound.accountId, mode),
+        walletId,
+        accountId,
+        async mode => {
+          await this.ensureApprovedAccountContext(origin, walletId, accountId, revision)
+          const identity = await fetchCachedIdentity(
+            DEFAULT_NETWORK,
+            walletId,
+            accountId,
+            bound.account.derivationIndex,
+            mode === 'legacy' ? 'legacy_index0' : mode,
+            core
+          )
+          return identity.pubkey
+        },
         createConfiguredNearRpcClient(network)
       )
     })
-  }
-
-  private async resolveLendingPublicKey(
-    walletId: string,
-    accountId: string,
-    mode: McaSigningMode
-  ): Promise<string> {
-    const wallet = useWalletStore.getState().getWallet(walletId)
-    const account = wallet?.accounts.find(candidate => candidate.id === accountId)
-    if (!account) throw new Error('Zcash lending account is unavailable')
-    const walletCore = await backgroundZcashWalletRuntime.getWalletCore(walletId, accountId)
-    const identityMode: IdentitySigningMode =
-      mode === 'legacy' ? 'legacy_index0' : mode === 'derived' ? 'derived' : 'current'
-    return (
-      await fetchCachedIdentity(
-        backgroundZcashWalletRuntime.getNetwork(),
-        walletId,
-        accountId,
-        account.derivationIndex,
-        identityMode,
-        walletCore,
-        { usePing: true }
-      )
-    ).pubkey
   }
 
   /**
@@ -2062,6 +1990,31 @@ export class DAppHandler {
         return await operation()
       }
     )
+  }
+
+  private async runBoundZcashIdentityOperation<T extends object>(
+    origin: string,
+    {
+      walletId,
+      accountId,
+      revision
+    }: Pick<BoundZcashAccount, 'walletId' | 'accountId' | 'revision'>,
+    operation: (core: ZcashWalletCore) => Promise<T>
+  ): Promise<T> {
+    const run = async (core?: ZcashWalletCore) => {
+      await this.ensureApprovedAccountContext(origin, walletId, accountId, revision)
+      const result = await operation(
+        core ?? (await backgroundZcashWalletRuntime.getWalletCore(walletId, accountId))
+      )
+      await this.ensureApprovedAccountContext(origin, walletId, accountId, revision)
+      return result
+    }
+
+    const ready = await accountContextTransition.runActiveOperation(async () => {
+      const core = backgroundZcashWalletRuntime.getReadyAccountCore(walletId, accountId)
+      return core ? run(core) : null
+    })
+    return ready ?? this.runBoundZcashOperation(walletId, accountId, run)
   }
 
   private async ensureApprovedAccountContext(

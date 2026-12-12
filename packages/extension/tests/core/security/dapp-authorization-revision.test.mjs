@@ -11,7 +11,9 @@ import {
 } from '../../../src/core/dapp/dapp-manager.ts'
 import { initializeEvmSiteNetworks } from '../../../src/background/wallet-dapp-evm-networks.ts'
 import { AccountContextTransitionCoordinator } from '../../../src/background/account-context-transition.ts'
+import { signApprovedDAppMessage } from '../../../src/background/dapp-message-signing.ts'
 import { shouldAutoConnectDApp } from '../../../src/core/dapp/first-party-policy.ts'
+import { clearIdentityCache, fetchCachedIdentity } from '../../../src/core/wallet/identity-cache.ts'
 
 const require = createRequire(import.meta.url)
 const typescript = require('typescript')
@@ -209,11 +211,13 @@ function balanceHandlerFixture(manager) {
   const first = {
     id: account.accountId,
     name: 'First',
+    derivationIndex: 0,
     addresses: { transparent: 't-first', shielded: 'zs-first' }
   }
   const second = {
     id: 'account-2',
     name: 'Second',
+    derivationIndex: 1,
     addresses: { transparent: 't-second', shielded: 'zs-second' }
   }
   const wallet = { id: account.walletId, name: 'Wallet', accounts: [first, second] }
@@ -231,6 +235,9 @@ function balanceHandlerFixture(manager) {
     },
     getWallet(walletId) {
       return this.wallets.find(item => item.id === walletId)
+    },
+    getCurrentWallet() {
+      return this.getWallet(this.currentWalletId)
     }
   }
   const runtime = {
@@ -238,6 +245,7 @@ function balanceHandlerFixture(manager) {
     isLocked() {
       return this.locked
     },
+    isWalletSyncing: () => false,
     getCurrentAccount() {
       return state.getAccount(state.currentWalletId, state.currentAccountId)
     },
@@ -249,6 +257,15 @@ function balanceHandlerFixture(manager) {
     }
   }
   const session = { unlocked: true }
+  const sync = {
+    running: false,
+    pauses: 0,
+    isRunning() {
+      return this.running
+    },
+    requestPassiveSync() {},
+    onRequestSync() {}
+  }
   const balance = {
     transparent: '1',
     shielded: '2',
@@ -289,12 +306,14 @@ function balanceHandlerFixture(manager) {
     },
     './zcash-wallet-runtime': { backgroundZcashWalletRuntime: runtime },
     './sync-scheduler': {
-      syncScheduler: {
-        requestPassiveSync() {},
-        onRequestSync() {}
-      },
-      withTxSyncPause: (_walletId, operation) => operation()
+      syncScheduler: sync,
+      withTxSyncPause: (_walletId, operation) => {
+        sync.pauses += 1
+        return operation()
+      }
     },
+    './dapp-message-signing': { signApprovedDAppMessage },
+    '@/core/wallet/identity-cache': { fetchCachedIdentity },
     './account-context-transition': {
       accountContextTransition: new AccountContextTransitionCoordinator()
     },
@@ -342,6 +361,7 @@ function balanceHandlerFixture(manager) {
     state,
     runtime,
     session,
+    sync,
     balance,
     enabled,
     setBalancesAvailable: value => {
@@ -632,28 +652,30 @@ test('Zcash account changes follow the active account only within each approved 
   }
 })
 
-test('an uncached site balance refreshes its bound account before returning', async () => {
+test('during sync a site reads its bound balance and only pauses for a cache miss', async () => {
   const { manager } = managerFixture()
   const second = { walletId: account.walletId, accountId: 'account-2' }
   await manager.setAuthorizedAccounts(origin, {}, [second], second)
-  const { handler, state, runtime, setBalancesAvailable } = balanceHandlerFixture(manager)
+  const { handler, state, runtime, sync, setBalancesAvailable } = balanceHandlerFixture(manager)
   await handler.initialize()
+  sync.running = true
+  const request = { method: 'zcash_getBalance', origin }
+  assert.equal((await handler.handleRequest(request)).total, '4')
+  assert.equal(sync.pauses, 0)
   setBalancesAvailable(false)
   const refreshedWallets = []
   runtime.refreshBalances = async walletId => {
     refreshedWallets.push(walletId)
     setBalancesAvailable(true)
   }
-  assert.equal((await handler.handleRequest({ method: 'zcash_getBalance', origin })).total, '4')
+  assert.equal((await handler.handleRequest(request)).total, '4')
   assert.deepEqual(refreshedWallets, [second.walletId])
+  assert.equal(sync.pauses, 1)
   assert.equal(state.currentWalletId, account.walletId)
   assert.equal(state.currentAccountId, account.accountId)
   setBalancesAvailable(false)
   runtime.refreshBalances = async () => {}
-  await assert.rejects(
-    handler.handleRequest({ method: 'zcash_getBalance', origin }),
-    /Zcash balance is unavailable/
-  )
+  await assert.rejects(handler.handleRequest(request), /Zcash balance is unavailable/)
 })
 
 test('Zcash balance reads retain the site binding and recheck it after account resolution', async t => {
@@ -711,6 +733,45 @@ test('Zcash balance reads retain the site binding and recheck it after account r
       }
     })
   }
+})
+
+test('ready Zcash dApp identity operations leave sync running and discard revoked signatures', async () => {
+  const { manager } = managerFixture()
+  await manager.setAuthorizedAccounts(origin, {}, [account], account)
+  const { handler, runtime, sync } = balanceHandlerFixture(manager)
+  await handler.initialize()
+  const identity = { pubkey: 'synthetic-key', address: 'synthetic-address' }
+  let revokeDuringSign = false
+  runtime.getReadyAccountCore = (walletId, accountId) => {
+    assert.deepEqual({ walletId, accountId }, account)
+    return {
+      async getPublicKey(derivationIndex) {
+        assert.equal(derivationIndex, 0)
+        return identity
+      },
+      async signMessage(message, derivationIndex) {
+        assert.equal(message, 'approved message')
+        assert.equal(derivationIndex, 0)
+        if (revokeDuringSign) await manager.removeConnection(origin)
+        return { ...identity, signature: 'synthetic-signature' }
+      }
+    }
+  }
+  clearIdentityCache(account.walletId, account.accountId)
+  assert.equal(
+    (await handler.handleRequest({ method: 'zcash_getPublicKey', origin })).pubkey,
+    identity.pubkey
+  )
+  handler.requestUserApproval = async () => ({
+    ...account,
+    approved: true,
+    authorizationRevision: await manager.getAuthorizationRevision(origin)
+  })
+  const request = { method: 'zcash_signMessage', origin, params: ['approved message'] }
+  assert.equal((await handler.handleRequest(request)).signature, 'synthetic-signature')
+  revokeDuringSign = true
+  await assert.rejects(handler.handleRequest(request), /Not authorized/)
+  assert.equal(sync.pauses, 0)
 })
 
 test('explicit revocation survives reload and a stale connect approval cannot restore access', async () => {

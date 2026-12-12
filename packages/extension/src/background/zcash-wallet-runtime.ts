@@ -2389,6 +2389,36 @@ export class BackgroundZcashWalletRuntime {
     return newAccountId
   }
 
+  private registeredSwitchTarget(walletId: string, accountId: string) {
+    const current = this.store.currentAccountId
+    if (!current || this.store.currentWalletId !== walletId || this.currentWalletId !== walletId)
+      return null
+    const core = this.getReadyAccountCore(walletId, current)
+    const source = this.getAccountMapping(walletId, current)
+    const target = this.store.getAccount(walletId, accountId)
+    const mapping = this.getAccountMapping(walletId, accountId)
+    if (
+      !core ||
+      !target ||
+      !mapping ||
+      !source ||
+      source.wasmAccountId !== core.accountId ||
+      source.hdIndex !== core.accountIndex ||
+      mapping.hdIndex !== target.derivationIndex ||
+      !isAccountNetworkEnabled(target, this.network, 'zcash') ||
+      this.reloadMutexByWallet.has(walletId) ||
+      this.purgingWalletIds.has(walletId)
+    )
+      return null
+    return { core, mapping }
+  }
+
+  canSwitchDuringSync(walletId: string, accountId: string): boolean {
+    return (
+      this.isWalletSyncing(walletId) && this.registeredSwitchTarget(walletId, accountId) !== null
+    )
+  }
+
   async switchAccountAuthoritatively(walletId: string, accountId: string): Promise<void> {
     const wallet = this.store.getWallet(walletId)
     if (!wallet) {
@@ -2400,8 +2430,12 @@ export class BackgroundZcashWalletRuntime {
       throw new Error('Account not found')
     }
 
-    if (this.store.currentWalletId !== walletId) {
-      await this.ensureSingleWalletSyncTarget(walletId)
+    if (this.isWalletSyncing(walletId)) {
+      const target = this.registeredSwitchTarget(walletId, accountId)
+      if (target) {
+        target.core.accountId = target.mapping.wasmAccountId
+        target.core.accountIndex = target.mapping.hdIndex
+      }
     }
 
     this.store.setCurrentAccount(walletId, accountId)
@@ -2649,6 +2683,7 @@ export class BackgroundZcashWalletRuntime {
   ): Promise<boolean> {
     const generation = this.passwordGeneration
     const network = this.network
+    const { currentWalletId, currentAccountId } = this.store
     const epoch = await credentialSession.getUnlockEpoch()
     if (epoch === null) return false
     const password = await credentialSession.getProvisioningPassword()
@@ -2662,6 +2697,8 @@ export class BackgroundZcashWalletRuntime {
       currentEpoch !== epoch ||
       this.passwordGeneration !== generation ||
       this.network !== network ||
+      this.store.currentWalletId !== currentWalletId ||
+      this.store.currentAccountId !== currentAccountId ||
       currentWallet?.keySource !== wallet.keySource ||
       currentWallet?.createdAt !== wallet.createdAt ||
       !currentWallet.accounts.some(candidate => candidate.id === account.id)
@@ -3429,12 +3466,14 @@ export class BackgroundZcashWalletRuntime {
     if (!credential && !this.hasSessionCredentialFor(walletId)) return
 
     const missingAccounts: AccountData[] = []
-
+    this.clearAccountMappingCache(walletId)
     for (const account of enabledAccounts) {
       try {
         const restored = await core.restoreFromDB(account.derivationIndex)
         if (!restored) {
           missingAccounts.push(account)
+        } else if (core.accountId !== null) {
+          this.setAccountMapping(walletId, account.id, core.accountId, account.derivationIndex)
         }
       } catch (e) {
         const msg = e instanceof Error ? e.message : String(e)
@@ -3459,6 +3498,9 @@ export class BackgroundZcashWalletRuntime {
           if (!account.birthdayHeight) {
             await this.persistBirthdayFromWasm(walletId, account.id, core)
           }
+        }
+        if (core.accountId !== null) {
+          this.setAccountMapping(walletId, account.id, core.accountId, account.derivationIndex)
         }
         logger.log(
           `Registered account (derivation ${account.derivationIndex})`,
@@ -4631,6 +4673,20 @@ export class BackgroundZcashWalletRuntime {
       return { status: 'skipped' }
     }
 
+    const reinitializeSyncCore = async () => {
+      this.clearAccountMappingCache(syncWalletId)
+      await core.reinitialize(persistenceKey)
+      if (!this.password) return
+      const seedPhrase = await SecureStorage.loadWalletSeedPhrase(syncWalletId, this.password)
+      if (!seedPhrase) return
+      const selectedId =
+        this.store.currentWalletId === syncWalletId ? this.store.currentAccountId : null
+      const account = this.store.getAccount(syncWalletId, selectedId ?? syncAccountId)
+      if (account && isAccountNetworkEnabled(account, syncNetwork, 'zcash')) {
+        await core.restoreFromDB(account.derivationIndex)
+      }
+    }
+
     const currentSyncState = this.accountDataStore.getWalletSyncState(syncNetwork, syncWalletId)
     const publishSyncFailure = (reason: SyncReason) => {
       const { syncProgress } = this.accountDataStore.getWalletSyncState(syncNetwork, syncWalletId)
@@ -5505,22 +5561,7 @@ export class BackgroundZcashWalletRuntime {
               batchErr
             )
             try {
-              const dbKey = `${syncNetwork}_${syncWalletId}`
-              await core.reinitialize(dbKey)
-              if (this.password) {
-                const seedPhrase = await SecureStorage.loadWalletSeedPhrase(
-                  syncWalletId,
-                  this.password
-                )
-                if (seedPhrase) {
-                  const wallet = this.store.getWallet(syncWalletId)
-                  const account = wallet?.accounts.find(
-                    (a: { id: string }) => a.id === syncAccountId
-                  )
-                  const derivationIndex = account?.derivationIndex || 0
-                  await core.restoreFromDB(derivationIndex)
-                }
-              }
+              await reinitializeSyncCore()
               logger.log('Reinitialized after RPC timeout', syncWalletId, syncAccountId)
               await core.beginSyncSession()
               sessionSetupDone = false
@@ -5606,22 +5647,7 @@ export class BackgroundZcashWalletRuntime {
           if (isWorkerLost && consecutiveErrors <= 2) {
             logger.log('Worker/Offscreen lost, reinitializing...', syncWalletId, syncAccountId)
             try {
-              const dbKey = `${syncNetwork}_${syncWalletId}`
-              await core.reinitialize(dbKey)
-              if (this.password) {
-                const seedPhrase = await SecureStorage.loadWalletSeedPhrase(
-                  syncWalletId,
-                  this.password
-                )
-                if (seedPhrase) {
-                  const wallet = this.store.getWallet(syncWalletId)
-                  const account = wallet?.accounts.find(
-                    (a: { id: string }) => a.id === syncAccountId
-                  )
-                  const derivationIndex = account?.derivationIndex || 0
-                  await core.restoreFromDB(derivationIndex)
-                }
-              }
+              await reinitializeSyncCore()
               logger.log('Reinitialized after worker loss', syncWalletId, syncAccountId)
             } catch (reinitErr: any) {
               logger.error(
