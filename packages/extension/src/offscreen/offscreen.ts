@@ -592,10 +592,6 @@ function recoverDirtyWallet(payload: WalletInitPayload): Promise<void> {
 
 // Reads that depend on the wallet's synced state. These are blocked while a
 // sync session/batch mutates that state, since results could be inconsistent.
-// `wallet.getPublicKey` is intentionally excluded: it derives keys purely from
-// the seed phrase (mnemonic_to_spending_key) and never touches sync state, so
-// it runs through the normal worker queue (serialized by runForWallet) and just
-// waits for any in-flight batch instead of failing with SYNC_BUSY.
 const SOFT_READ_RPC_METHODS = new Set([
   'wallet.getBalance',
   'wallet.getTransactionHistory',

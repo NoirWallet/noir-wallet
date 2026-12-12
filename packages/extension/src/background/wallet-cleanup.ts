@@ -666,9 +666,9 @@ export class WalletCleanupCoordinator {
     preference: 'isPinned' | 'isHidden',
     value: boolean
   ): Promise<void> {
-    return this.enqueue(async () => {
+    return this.enqueueMetadataMutation(async () => {
       if (!(await credentialSession.hasUnlockSession())) throw new Error('Wallet is locked')
-      await this.hydrateStores()
+      await rehydrateWalletStore()
       const account = useWalletStore.getState().getAccount(walletId, accountId)
       if (!account) throw new Error('Account not found')
       const previousValue = account[preference]

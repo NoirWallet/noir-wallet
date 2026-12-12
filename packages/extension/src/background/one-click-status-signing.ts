@@ -12,6 +12,7 @@ import type { KeyDomainId } from '@/core/keyring/domain'
 import type { PreparedSigningCommand, SigningCommandId, SigningResult } from '@/core/keyring/ports'
 import type { OneClickViewer } from '@/core/services/near-intents/one-click-order'
 import { isRetryableWalletRpcError } from '@/core/zcash/wallet-rpc-errors'
+import type { ZcashWalletCore } from '@/core/zcash/wallet-core'
 import { detectBitcoinAddressType } from '@/infrastructure/chains/bitcoin/bitcoin-transaction-model'
 import { parseEvmAccountBinding } from '@/infrastructure/chains/evm/evm-account'
 import { BitcoinMultichainSigningClient } from '@/infrastructure/keyring/multichain/bitcoin-signing-client'
@@ -69,6 +70,28 @@ function zcashP2pkh(address: string, scope: OneClickAccount): boolean {
   }
 }
 
+async function runZcashOneClickIdentity<T>(
+  scope: OneClickAccount,
+  operation: (core: ZcashWalletCore) => Promise<T>,
+  timeoutMs?: number
+): Promise<T> {
+  const { backgroundZcashWalletRuntime } = await import('./zcash-wallet-runtime')
+  const { walletId, accountId } = scope
+  await credentialSession.getCredentialBinding(walletId)
+  const core = backgroundZcashWalletRuntime.getReadyAccountCore(walletId, accountId)
+  if (core) return operation(core)
+
+  const { withTxSyncPause } = await import('./sync-scheduler')
+  return withTxSyncPause(
+    walletId,
+    async () => {
+      await credentialSession.getCredentialBinding(walletId)
+      return operation(await backgroundZcashWalletRuntime.getWalletCore(walletId, accountId))
+    },
+    timeoutMs
+  )
+}
+
 export async function resolveZcashOneClickViewer(
   scope: OneClickAccount,
   refundTo: string,
@@ -84,19 +107,15 @@ export async function resolveZcashOneClickViewer(
       ? { chainFamily: 'zcash', walletAddress: refundTo, signingMode: 'transparent' }
       : undefined
   }
-  const { withTxSyncPause } = await import('./sync-scheduler')
-  const { backgroundZcashWalletRuntime } = await import('./zcash-wallet-runtime')
-  const identity = await withTxSyncPause(scope.walletId, async () => {
-    await credentialSession.getCredentialBinding(scope.walletId)
-    const core = await backgroundZcashWalletRuntime.getWalletCore(scope.walletId, scope.accountId)
-    return core.getPublicKey(SIGNING_ACCOUNT_INDEX)
-  })
+  const identity = await runZcashOneClickIdentity(scope, core =>
+    core.getPublicKey(SIGNING_ACCOUNT_INDEX)
+  )
   if (!zcashP2pkh(identity.address, scope))
     throw new Error('Zcash 1Click signing address is invalid')
   return { chainFamily: 'zcash', walletAddress: identity.address, signingMode: 'derived' }
 }
 
-async function resolveZcashSigner(scope: OneClickTokenScope) {
+async function resolveZcashSigningTarget(scope: OneClickTokenScope) {
   const owner = await loadOneClickWallet(scope)
   if (!owner || owner.wallet.keySource === 'ledger' || owner.wallet.keySource === 'keystone')
     return null
@@ -108,21 +127,22 @@ async function resolveZcashSigner(scope: OneClickTokenScope) {
   ) {
     return null
   }
-  const accountIndex = derived ? SIGNING_ACCOUNT_INDEX : owner.account.derivationIndex
-  const addressIndex = derived ? undefined : addresses.transparentAddressIndex
+  return {
+    accountIndex: derived ? SIGNING_ACCOUNT_INDEX : owner.account.derivationIndex,
+    addressIndex: derived ? undefined : addresses.transparentAddressIndex
+  }
+}
+
+async function resolveZcashSigner(scope: OneClickTokenScope) {
+  if (!(await resolveZcashSigningTarget(scope))) return null
   return async (challenge: OneClickChallenge) => {
-    const { WalletSyncNotIdleError, withTxSyncPause } = await import('./sync-scheduler')
-    const { backgroundZcashWalletRuntime } = await import('./zcash-wallet-runtime')
-    return withTxSyncPause(
-      scope.walletId,
-      async () => {
-        if (!(await loadOneClickWallet(scope)))
-          throw new Error('1Click order wallet is unavailable')
-        await credentialSession.getCredentialBinding(scope.walletId)
-        const core = await backgroundZcashWalletRuntime.getWalletCore(
-          scope.walletId,
-          scope.accountId
-        )
+    const { WalletSyncNotIdleError } = await import('./sync-scheduler')
+    return runZcashOneClickIdentity(
+      scope,
+      async core => {
+        const target = await resolveZcashSigningTarget(scope)
+        if (!target) throw new Error('1Click order wallet is unavailable')
+        const { accountIndex, addressIndex } = target
         const identity = await core.getPublicKey(accountIndex, addressIndex)
         if (identity.address !== scope.viewer.walletAddress)
           throw new Error('Wrong 1Click Zcash signer')

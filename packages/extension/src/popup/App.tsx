@@ -9,6 +9,7 @@ import { DialogProvider } from './hooks/useDialog'
 import { RouteLoadingSkeleton } from './components/common/RouteLoadingSkeleton'
 import { WalletInitializing, WalletStartupRetry } from './components/ui/wallet-initializing'
 import { useAppRouting } from './hooks/useAppRouting'
+import { useAccountSwitch } from './hooks/useAccountSwitch'
 import { usePersistedExtensionContextSync } from './hooks/usePersistedExtensionContextSync'
 import { useAccountDataStore, buildAccountKey } from '@/store/account-data-store'
 import { rehydrateWalletStore, useWalletStore } from '@/store/wallet-store'
@@ -177,9 +178,11 @@ function VotingCapabilityEntry({ children }: { children: ReactNode }) {
 }
 
 function AppRoutes() {
+  const accountSwitch = useAccountSwitch()
+
   return (
     <Routes>
-      <Route path="/" element={<Home />} />
+      <Route path="/" element={<Home {...accountSwitch} />} />
 
       {/* Onboarding Routes */}
       <Route path="/onboarding">
@@ -203,7 +206,10 @@ function AppRoutes() {
       <Route path="/unshield" element={<UnshieldFundsPage />} />
       <Route path="/transaction-result" element={<TransactionOutcome />} />
       <Route path="/asset-detail" element={<AssetDetail />} />
-      <Route path="/account-list" element={<AccountList />} />
+      <Route
+        path="/account-list"
+        element={<AccountList onSwitchAccount={accountSwitch.onSwitchAccount} />}
+      />
       <Route path="/account-detail" element={<AccountDetail />} />
       <Route path="/account-networks" element={<ManageAccountNetworks />} />
       <Route path="/add-wallet" element={<AddWalletEntry />} />

@@ -428,7 +428,7 @@ export function PortfolioShell({
                 aria-label={`View ZEC details on ${pendingStarterZcash.chain.displayName}`}
                 className={cn(
                   portfolioAssetRowClassName,
-                  'wallet-interactive hover:bg-foreground/[0.03] active:bg-foreground/[0.06] focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-primary'
+                  'home-list-row wallet-interactive focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-primary'
                 )}
                 onClick={() => selectAsset(`${pendingStarterZcash.chain.id}/slip44:133`)}
               >
@@ -467,28 +467,26 @@ export function PortfolioShell({
             ))}
             {lowValueAssetGroups.length > 0 && (
               <section>
-                <div className="mx-4">
-                  <button
-                    type="button"
-                    aria-expanded={lowValueExpanded}
-                    aria-label={`${lowValueExpanded ? 'Collapse' : 'Expand'} low value assets`}
-                    onClick={() => setLowValueExpanded(current => !current)}
-                    className="wallet-interactive flex min-h-11 w-full items-center gap-2 rounded-xl border border-border/60 bg-card/40 px-3 py-2 text-left hover:bg-white/[0.05] active:bg-white/10 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-primary"
-                  >
-                    <Icon icon="lucide:archive" width={16} height={16} className="text-muted" />
-                    <span className="min-w-0 flex-1 text-sm font-medium">Low value</span>
-                    <span className="text-xs text-muted">{lowValueAssetGroups.length} Assets</span>
-                    <Icon
-                      icon="lucide:chevron-down"
-                      width={13}
-                      height={13}
-                      className={cn(
-                        'text-muted transition-transform',
-                        lowValueExpanded && 'rotate-180'
-                      )}
-                    />
-                  </button>
-                </div>
+                <button
+                  type="button"
+                  aria-expanded={lowValueExpanded}
+                  aria-label={`${lowValueExpanded ? 'Collapse' : 'Expand'} low value assets`}
+                  onClick={() => setLowValueExpanded(current => !current)}
+                  className="home-list-row wallet-interactive flex min-h-11 w-full items-center gap-2 px-4 py-2 text-left focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-primary"
+                >
+                  <Icon icon="lucide:archive" width={16} height={16} className="text-muted" />
+                  <span className="min-w-0 flex-1 text-sm font-medium">Low value</span>
+                  <span className="text-xs text-muted">{lowValueAssetGroups.length} Assets</span>
+                  <Icon
+                    icon="lucide:chevron-down"
+                    width={13}
+                    height={13}
+                    className={cn(
+                      'text-muted transition-transform',
+                      lowValueExpanded && 'rotate-180'
+                    )}
+                  />
+                </button>
                 {lowValueExpanded && (
                   <div className="space-y-2">
                     {lowValueAssetGroups.map(group => renderAssetGroup(group, 'assets:low-value'))}
@@ -521,7 +519,7 @@ export function PortfolioShell({
                         return next
                       })
                     }
-                    className="wallet-interactive flex min-h-[66px] w-full items-center gap-3 px-4 py-2 text-left hover:bg-foreground/5 active:bg-foreground/10 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-primary"
+                    className="home-list-row wallet-interactive flex min-h-[66px] w-full items-center gap-3 px-4 py-2 text-left focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-primary"
                   >
                     <ChainIcon
                       chain={resolveChainIconAlias(
@@ -634,7 +632,7 @@ export function PortfolioShell({
                 type="button"
                 aria-expanded={chainListExpanded}
                 onClick={() => onChainListExpandedChange(!chainListExpanded)}
-                className="wallet-interactive flex min-h-11 w-full items-center justify-center gap-1.5 px-4 py-2 text-sm font-medium text-primary hover:bg-white/[0.05] active:bg-white/10 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-primary"
+                className="home-list-row wallet-interactive flex min-h-11 w-full items-center justify-center gap-1.5 px-4 py-2 text-sm font-medium text-primary focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-primary"
               >
                 {chainListExpanded ? 'Collapse' : 'View more'}
                 <Icon

@@ -3,7 +3,11 @@ import { rehydrateWalletStore, useWalletStore } from '@/store/wallet-store'
 import { credentialLifecycle } from './credential-lifecycle'
 import { accountContextTransition, type WalletAccountContext } from './account-context-transition'
 
-export async function switchActiveAccountPersistently(walletId: string, accountId: string) {
+export async function switchActiveAccountPersistently(
+  walletId: string,
+  accountId: string,
+  reuseScan = false
+) {
   await rehydrateWalletStore()
   await backgroundZcashWalletRuntime.initialize()
 
@@ -26,6 +30,14 @@ export async function switchActiveAccountPersistently(walletId: string, accountI
       }
     },
     commit: async () => {
+      if (
+        reuseScan &&
+        (useWalletStore.getState().currentWalletId !== walletId ||
+          (backgroundZcashWalletRuntime.isWalletSyncing(walletId) &&
+            !backgroundZcashWalletRuntime.canSwitchDuringSync(walletId, accountId)))
+      ) {
+        throw new Error('Account switch was superseded. Please try again.')
+      }
       await backgroundZcashWalletRuntime.switchAccountAuthoritatively(walletId, accountId)
       try {
         return await credentialLifecycle.selectActiveAccount(walletId, accountId)

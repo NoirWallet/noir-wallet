@@ -526,8 +526,16 @@ html[data-surface='side-panel'] #root {
   }
 }
 
-.portfolio-shield-row:has(.portfolio-shield-action:is(:hover, :focus-visible)) {
-  background-color: var(--color-wallet-selected);
+.home-mode-content:not([data-wallet-palette='public']) .home-list-row:is(:enabled, :any-link) {
+  @apply hover:bg-wallet-surface hover:brightness-110 active:brightness-95;
+}
+
+.home-mode-content[data-wallet-palette='public'] .home-list-row:is(:enabled, :any-link) {
+  @apply hover:bg-foreground/[0.03] active:bg-foreground/[0.06];
+}
+
+.portfolio-shield-row:has(.portfolio-shield-action:is(:hover, :focus-visible)) > .home-list-row {
+  @apply bg-foreground/[0.03];
 }
 
 .portfolio-shield-action:is(:hover, :focus-visible) > span {

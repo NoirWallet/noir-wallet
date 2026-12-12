@@ -80,7 +80,6 @@ export class SyncScheduler {
   private readinessWait: { walletId: string; controller: AbortController } | null = null
   private pendingRetrigger = false
   private foregroundWalletId: string | null = null
-  private runningWalletId: string | null = null
   private removedWalletIds = new Set<string>()
   private txPauseDepth = 0
   private pendingPassiveRun: {
@@ -201,14 +200,6 @@ export class SyncScheduler {
         this.cancelledPreflightWalletIds.add(k)
         backgroundZcashWalletRuntime.finishSyncPreflight(k)
         signalSyncAbort(k).catch(() => {})
-      }
-      if (this.runningWalletId) {
-        const runningKey = getWalletSyncKey(this.runningWalletId)
-        this.syncAbortFlags.set(runningKey, true)
-        this.syncAbortControllers.get(runningKey)?.abort()
-        this.cancelledPreflightWalletIds.add(this.runningWalletId)
-        backgroundZcashWalletRuntime.finishSyncPreflight(this.runningWalletId)
-        signalSyncAbort(this.runningWalletId).catch(() => {})
       }
       logger.log('Sync abort requested for all')
     }
@@ -473,12 +464,6 @@ export class SyncScheduler {
         logger.log('Account switched, preempting other wallet sync', currentWalletId)
       }
     }
-    if (this.runningWalletId && this.runningWalletId !== currentWalletId) {
-      const runningKey = getWalletSyncKey(this.runningWalletId)
-      this.syncAbortFlags.set(runningKey, true)
-      this.syncAbortControllers.get(runningKey)?.abort()
-      signalSyncAbort(this.runningWalletId).catch(() => {})
-    }
   }
 
   private scheduleRun(): void {
@@ -649,25 +634,22 @@ export class SyncScheduler {
         this.pendingPassiveRun = null
         const routine = passiveRun !== null
         this.runningRoutine = routine
+        await prepareWalletStoreForUse()
+        if (this.yieldToTxPause(routine)) return
+        const scheduled = useWalletStore.getState()
+        const scheduledWalletId = passiveRun?.walletId ?? scheduled.currentWalletId
+        const scheduledAccountId = passiveRun?.accountId ?? scheduled.currentAccountId
         const hasCurrentScope = () => {
-          if (!passiveRun) return true
           const { currentNetwork, currentWalletId, currentAccountId } = useWalletStore.getState()
           return (
-            currentNetwork === passiveRun.network &&
-            currentWalletId === passiveRun.walletId &&
-            currentAccountId === passiveRun.accountId
+            currentNetwork === (passiveRun?.network ?? scheduled.currentNetwork) &&
+            currentWalletId === scheduledWalletId &&
+            currentAccountId === scheduledAccountId
           )
         }
 
-        await prepareWalletStoreForUse()
-        if (this.yieldToTxPause(routine)) return
         if (!hasCurrentScope()) continue
-        const { currentWalletId: scheduledWalletId } = useWalletStore.getState()
-        if (
-          scheduledWalletId &&
-          !isZcashSyncEnabled(scheduledWalletId, useWalletStore.getState().currentAccountId)
-        )
-          return
+        if (scheduledWalletId && !isZcashSyncEnabled(scheduledWalletId, scheduledAccountId)) return
         if (
           scheduledWalletId &&
           !this.removedWalletIds.has(scheduledWalletId) &&
@@ -687,23 +669,25 @@ export class SyncScheduler {
           if (!backgroundZcashWalletRuntime.isLocked()) await backgroundZcashWalletRuntime.lock()
           if (!routine) return
         }
-        const active = useWalletStore.getState()
-        const credentialWalletId = active.currentWalletId
         if (
           hasUnlockSession &&
-          credentialWalletId &&
-          backgroundZcashWalletRuntime.needsSyncCredential(credentialWalletId)
+          scheduledWalletId &&
+          backgroundZcashWalletRuntime.needsSyncCredential(scheduledWalletId)
         ) {
-          if (await this.blockQuarantinedSync(credentialWalletId)) continue
+          if (await this.blockQuarantinedSync(scheduledWalletId)) continue
           if (!hasCurrentScope()) continue
-          const wallet = active.getWallet(credentialWalletId)
+          const wallet = useWalletStore.getState().getWallet(scheduledWalletId)
+          if (!wallet) continue
+          const bound =
+            isZcashHardwareKeySource(wallet.keySource) ||
+            (await credentialSession.bindZcashCredential(scheduledWalletId))
+          if (this.yieldToTxPause(routine)) return
+          if (!hasCurrentScope()) continue
           if (
-            !wallet ||
-            (!isZcashHardwareKeySource(wallet.keySource) &&
-              !(await credentialSession.bindZcashCredential(credentialWalletId))) ||
+            !bound ||
             !(await backgroundZcashWalletRuntime.restoreFromCredentialSession(
-              credentialWalletId,
-              active.currentAccountId || undefined
+              scheduledWalletId,
+              scheduledAccountId || undefined
             ))
           ) {
             logger.error('Sync: failed to restore the credential session')
@@ -711,6 +695,7 @@ export class SyncScheduler {
           }
         }
         if (this.yieldToTxPause(routine)) return
+        if (!hasCurrentScope()) continue
 
         const { currentWalletId, currentAccountId, wallets } = useWalletStore.getState()
         const fgWalletId = this.foregroundWalletId || currentWalletId
@@ -931,7 +916,6 @@ export class SyncScheduler {
     settlementHeight?: number | null
   ): Promise<SyncOutcome['status']> {
     if (!isZcashSyncEnabled(walletId, accountId)) return 'skipped'
-    this.runningWalletId = walletId
     try {
       await backgroundZcashWalletRuntime.ensureWalletReadyForSync(
         walletId,
@@ -1023,10 +1007,6 @@ export class SyncScheduler {
       }
       logger.error('Sync failed:', walletId, accountId, error)
       return 'failed'
-    } finally {
-      if (this.runningWalletId === walletId) {
-        this.runningWalletId = null
-      }
     }
   }
 }

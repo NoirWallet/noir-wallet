@@ -115,7 +115,7 @@ export function HomeShieldProviders({
               onClick={() =>
                 navigate(enablePath ?? `/shield-provider?provider=${provider}&mode=public`)
               }
-              className="wallet-interactive flex h-[154px] min-w-0 flex-col overflow-hidden rounded-lg bg-wallet-surface text-left hover:brightness-110 active:brightness-95 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-primary"
+              className="home-list-row wallet-interactive flex h-[154px] min-w-0 flex-col overflow-hidden rounded-lg bg-wallet-surface text-left focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-primary"
             >
               <span
                 className="flex min-h-0 flex-1 flex-col items-center justify-center gap-3 px-2 text-center"

@@ -38,6 +38,9 @@ import { Tooltip } from '../ui/tooltip'
 import type { TransactionAssetAmount } from '@/core/transactions/domain'
 import { getActivityAction, type ActivityPerspective } from '@/popup/services/activity-action-label'
 
+const activityRowClassName =
+  'home-list-row wallet-interactive grid min-h-[72px] w-full min-w-0 grid-cols-[36px_minmax(0,1fr)_minmax(0,45%)] items-center gap-3 px-4 py-3 text-left enabled:hover:bg-foreground/6 enabled:active:bg-foreground/10 focus-visible:bg-foreground/6 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-primary disabled:pointer-events-none'
+
 interface MultichainActivityRowProps {
   readonly item: ActivityItem
   readonly perspective?: ActivityPerspective
@@ -223,10 +226,7 @@ function RouteActivityRow({
           .filter(Boolean)
           .join(', ')}
         onClick={() => onClick?.(item)}
-        className={cn(
-          'wallet-interactive grid min-h-[72px] w-full min-w-0 grid-cols-[36px_minmax(0,1fr)_minmax(0,45%)] items-center gap-3 px-4 py-3 text-left enabled:hover:bg-foreground/6 enabled:active:bg-foreground/10 focus-visible:bg-foreground/6 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-primary disabled:pointer-events-none',
-          smallTransferWarning && 'pr-9'
-        )}
+        className={cn(activityRowClassName, smallTransferWarning && 'pr-9')}
         disabled={!onClick}
       >
         {isSwap ? (
@@ -393,7 +393,7 @@ export function MultichainActivityRow({
         aria-label={`View ${accessibleTitle} details on ${resolvedNetworkName}`}
         onClick={() => onClick?.(item)}
         className={cn(
-          'wallet-interactive grid min-h-[72px] w-full min-w-0 grid-cols-[36px_minmax(0,1fr)_minmax(0,45%)] items-center gap-3 px-4 py-3 text-left enabled:hover:bg-foreground/6 enabled:active:bg-foreground/10 focus-visible:bg-foreground/6 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-primary disabled:pointer-events-none',
+          activityRowClassName,
           isCancelled && 'opacity-60',
           smallTransferWarning && 'pr-9'
         )}
