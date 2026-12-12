@@ -26,6 +26,8 @@ import {
 } from '@/core/wallet/hardware-wallet-data'
 import {
   ledgerAlignedExtension,
+  ledgerChooserFamily,
+  ledgerCreateAlignment,
   type LedgerAlignedExtension
 } from '@/core/wallet/ledger-aligned-account'
 import { exportLedgerNearAccounts } from '@/lib/ledger/near'
@@ -228,6 +230,21 @@ export function LedgerConnect() {
       : ledgerAlignedExtension({
           credential: existingCredential,
           logicalAccountIndex: accountIndex,
+          network,
+          families: selectedFamilies
+        })
+  const pickedPath =
+    picked === null
+      ? undefined
+      : picked.kind === 'zcash'
+        ? picked.preview.derivationPath
+        : picked.account.derivationPath
+  const createAlignment =
+    extensionPlan.status !== 'picker' || pickerLocked || pickedPath === undefined
+      ? null
+      : ledgerCreateAlignment({
+          sourceFamily: pickerFamily,
+          sourcePath: pickedPath,
           network,
           families: selectedFamilies
         })
@@ -566,6 +583,7 @@ export function LedgerConnect() {
       if (selected.length === 0) return
       nearAccountIds.current = selected
     }
+    if (createAlignment?.status === 'unreadable') return
     if (picked.kind === 'zcash') {
       selectedZcashPath.current = picked.preview.derivationPath
     } else {
@@ -575,6 +593,22 @@ export function LedgerConnect() {
       ]
     }
     if (pickerLocked) {
+      await confirmAccounts()
+      return
+    }
+    if (createAlignment?.status === 'aligned') {
+      const paths: Partial<Record<LedgerChainFamily, string>> = {}
+      for (const addition of createAlignment.additions) {
+        paths[addition.family] = addition.derivationPath
+      }
+      alignedPaths.current = paths
+      alignedAccountIndex.current = createAlignment.sharedAccountIndex
+      if (paths.zcash !== undefined) selectedZcashPath.current = paths.zcash
+      const nearPath = paths.near
+      if (nearPath !== undefined) {
+        await readAlignedNear(nearPath, createAlignment.sharedAccountIndex)
+        return
+      }
       await confirmAccounts()
       return
     }
@@ -720,7 +754,10 @@ export function LedgerConnect() {
         } else await confirmAccounts()
         return
       }
-      const pickers = ledgerPickerFamilies(selectedFamilies, registeredFamilies)
+      const chooser =
+        extensionPlan.status === 'picker' ? ledgerChooserFamily(selectedFamilies) : null
+      const pickers =
+        chooser === null ? ledgerPickerFamilies(selectedFamilies, registeredFamilies) : [chooser]
       connection.current = { device, transport, families: selectedFamilies, pickers }
       if (abort.current === controller) connecting.current = false
       if (pickers[0]) {
@@ -1083,11 +1120,26 @@ export function LedgerConnect() {
             onRetryNearBound={() => setNearBoundRetry(attempt => attempt + 1)}
           />
           <div className="page-footer space-y-2">
+            {createAlignment?.status === 'aligned' && createAlignment.additions.length > 0 && (
+              <div className="space-y-2 text-sm">
+                <p>New networks use the same account index.</p>
+                {createAlignment.additions.map(addition => (
+                  <div key={addition.family}>
+                    <p className="text-muted">{CHAIN_NAMES[addition.family]}</p>
+                    <p className="break-all font-mono">{addition.derivationPath}</p>
+                  </div>
+                ))}
+              </div>
+            )}
+            {createAlignment?.status === 'unreadable' && (
+              <p className="text-sm">This account&apos;s derivation path cannot be reused.</p>
+            )}
             <Button
               className="w-full"
               disabled={
                 readingAccounts ||
                 !picked ||
+                createAlignment?.status === 'unreadable' ||
                 (pickerFamily === 'near' &&
                   selectedLedgerNearBoundAccountIds(nearBound).length === 0)
               }
