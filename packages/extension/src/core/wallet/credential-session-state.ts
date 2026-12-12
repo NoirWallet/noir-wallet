@@ -13,3 +13,12 @@ export function didCredentialSessionEnd(
   const descriptor = changes[CREDENTIAL_SESSION_DESCRIPTOR_KEY]
   return descriptor?.oldValue !== undefined && descriptor.newValue === undefined
 }
+
+export function didCredentialSessionStart(
+  changes: Readonly<Record<string, StorageChangeLike>>,
+  areaName: string
+): boolean {
+  if (areaName !== 'session') return false
+  const descriptor = changes[CREDENTIAL_SESSION_DESCRIPTOR_KEY]
+  return descriptor?.oldValue === undefined && descriptor.newValue !== undefined
+}

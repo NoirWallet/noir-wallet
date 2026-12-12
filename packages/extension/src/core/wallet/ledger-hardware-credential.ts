@@ -7,6 +7,7 @@ import { publicKeyToAddress } from 'viem/accounts'
 import { parseSolanaPublicKey } from '@/core/chains/solana/identifiers'
 import {
   nearImplicitAccountIdFromPublicKey,
+  parseNearAccountId,
   parseNearPublicKey
 } from '@/core/chains/near/identifiers'
 import {
@@ -40,7 +41,12 @@ export type LedgerPublicAccount = LedgerAccountBase &
         readonly address: string
       }
     | { readonly family: 'solana'; readonly publicKey: string; readonly address: string }
-    | { readonly family: 'near'; readonly publicKey: string; readonly address: string }
+    | {
+        readonly family: 'near'
+        readonly publicKey: string
+        readonly address: string
+        readonly nearAccountId?: string
+      }
     | {
         readonly family: 'zcash'
         readonly network: 'mainnet' | 'testnet'
@@ -49,6 +55,41 @@ export type LedgerPublicAccount = LedgerAccountBase &
         readonly birthdayHeight?: number
       }
   )
+
+export function ledgerNearChainIdentity(account: {
+  readonly address: string
+  readonly nearAccountId?: string
+}): string {
+  return account.nearAccountId ?? account.address
+}
+
+export function ledgerNearImportedAccountIds(
+  credential:
+    | { readonly schemaVersion: 2 }
+    | {
+        readonly schemaVersion: 3
+        readonly accountExport: { readonly accounts: readonly LedgerPublicAccount[] }
+      }
+    | undefined
+): ReadonlySet<string> {
+  if (!credential || credential.schemaVersion !== 3) return new Set()
+  return new Set(
+    credential.accountExport.accounts.flatMap(account =>
+      account.family === 'near' ? [ledgerNearChainIdentity(account)] : []
+    )
+  )
+}
+
+export function ledgerNewAccountDisplayName(
+  index: number,
+  accounts: readonly LedgerPublicAccount[]
+): string {
+  const first = accounts[0]
+  if (first?.family === 'near' && accounts.every(account => account.family === 'near')) {
+    return ledgerNearChainIdentity(first)
+  }
+  return `Account ${index + 1}`
+}
 
 export function ledgerPublicAccountIdentity(account: LedgerPublicAccount): string {
   return `${account.family}:${account.accountIndex}:${'network' in account ? account.network : ''}`
@@ -199,21 +240,42 @@ function parseAccount(value: unknown): LedgerPublicAccount {
       address
     })
   }
-  if (value.family === 'solana' || value.family === 'near') {
+  if (value.family === 'solana') {
     keys(value, [...common, 'publicKey', 'address'])
-    const family = value.family
-    const derivationPath =
-      family === 'solana'
-        ? validateLedgerSolanaDerivationPath(path(value.derivationPath, /^m\/44'\/501'(?:\/.+)?$/))
-        : validateLedgerNearDerivationPath(path(value.derivationPath, /^m\/44'\/397'\/.+$/))
-    const publicKey =
-      family === 'solana'
-        ? parseSolanaPublicKey(value.publicKey)
-        : parseNearPublicKey(value.publicKey)
-    const address = family === 'solana' ? publicKey : nearImplicitAccountIdFromPublicKey(publicKey)
-    if (value.address !== address)
-      throw new Error(`Ledger ${family} address does not match public key`)
-    return Object.freeze({ family, accountIndex, derivationPath, publicKey, address })
+    const derivationPath = validateLedgerSolanaDerivationPath(
+      path(value.derivationPath, /^m\/44'\/501'(?:\/.+)?$/)
+    )
+    const publicKey = parseSolanaPublicKey(value.publicKey)
+    if (value.address !== publicKey)
+      throw new Error('Ledger solana address does not match public key')
+    return Object.freeze({
+      family: 'solana',
+      accountIndex,
+      derivationPath,
+      publicKey,
+      address: publicKey
+    })
+  }
+  if (value.family === 'near') {
+    keys(value, [...common, 'publicKey', 'address'], ['nearAccountId'])
+    const derivationPath = validateLedgerNearDerivationPath(
+      path(value.derivationPath, /^m\/44'\/397'\/.+$/)
+    )
+    const publicKey = parseNearPublicKey(value.publicKey)
+    const address = nearImplicitAccountIdFromPublicKey(publicKey)
+    if (value.address !== address) throw new Error('Ledger near address does not match public key')
+    const nearAccountId =
+      value.nearAccountId === undefined
+        ? undefined
+        : parseNearAccountId(value.nearAccountId, 'NEAR account')
+    return Object.freeze({
+      family: 'near',
+      accountIndex,
+      derivationPath,
+      publicKey,
+      address,
+      ...(nearAccountId === undefined || nearAccountId === address ? {} : { nearAccountId })
+    })
   }
   if (value.family === 'zcash') {
     keys(value, [...common, 'network', 'ufvk', 'accountHdIndex'], ['birthdayHeight'])
@@ -283,12 +345,17 @@ export function parseLedgerMultichainHardwareCredential(
   )
   if (new Set(identities).size !== identities.length)
     throw new Error('Duplicate Ledger public account')
-  const paths = accounts.map(
-    account =>
-      `${account.family}:${'network' in account ? account.network : ''}:${account.derivationPath}`
-  )
+  const paths = accounts.map(account => {
+    const scope = `${account.family}:${'network' in account ? account.network : ''}:${account.derivationPath}`
+    return account.family === 'near' ? `${scope}:${ledgerNearChainIdentity(account)}` : scope
+  })
   if (new Set(paths).size !== paths.length)
     throw new Error('Ledger derivation path is already registered')
+  const nearIdentities = accounts.flatMap(account =>
+    account.family === 'near' ? [ledgerNearChainIdentity(account)] : []
+  )
+  if (new Set(nearIdentities).size !== nearIdentities.length)
+    throw new Error('Ledger NEAR account is already registered')
   const capabilities = LEDGER_CHAIN_FAMILIES.filter(family =>
     accounts.some(account => account.family === family)
   )
@@ -334,6 +401,49 @@ export function createLedgerMultichainHardwareCredential(input: {
       ? {}
       : { ledgerSigningTransport: input.ledgerSigningTransport })
   })
+}
+
+export function alignLedgerAccountsToRetainedZcashIndex(
+  credential: LedgerMultichainHardwareCredential,
+  zcash: Extract<LedgerPublicAccount, { family: 'zcash' }>
+): Readonly<{
+  credential: LedgerMultichainHardwareCredential
+  anchor: Extract<LedgerPublicAccount, { family: 'zcash' }>
+}> {
+  const anchorOf = (
+    source: LedgerMultichainHardwareCredential
+  ): Extract<LedgerPublicAccount, { family: 'zcash' }> => {
+    const anchor = source.accountExport.accounts.find(
+      (account): account is Extract<LedgerPublicAccount, { family: 'zcash' }> =>
+        account.family === 'zcash' &&
+        account.network === zcash.network &&
+        account.ufvk === zcash.ufvk &&
+        account.accountHdIndex === zcash.accountHdIndex
+    )
+    if (!anchor) throw new Error('Ledger Zcash account is not in this export')
+    return anchor
+  }
+  if (zcash.accountIndex === zcash.accountHdIndex) {
+    return { credential, anchor: anchorOf(credential) }
+  }
+  if (
+    credential.accountExport.accounts.some(account => account.accountIndex === zcash.accountHdIndex)
+  ) {
+    throw new Error('Ledger account index is already used')
+  }
+  const next = createLedgerMultichainHardwareCredential({
+    deviceModel: credential.deviceModel,
+    deviceName: credential.deviceName,
+    ...(credential.ledgerSigningTransport === undefined
+      ? {}
+      : { ledgerSigningTransport: credential.ledgerSigningTransport }),
+    accounts: credential.accountExport.accounts.map(account =>
+      account.accountIndex === zcash.accountIndex
+        ? { ...account, accountIndex: zcash.accountHdIndex }
+        : account
+    )
+  })
+  return { credential: next, anchor: anchorOf(next) }
 }
 
 export function findLedgerPublicAccount<F extends LedgerChainFamily>(
