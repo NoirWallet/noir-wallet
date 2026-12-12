@@ -130,14 +130,38 @@ export async function recoverLedgerTypedDataSignature(input: {
   throw new Error('Ledger EVM signature does not match the approved request')
 }
 
+function ledgerClearSigningNeedsHash(error: unknown): boolean {
+  const seen = new Set<object>()
+  const visit = (value: unknown): boolean => {
+    if (typeof value === 'string') return /\b6985\b/.test(value)
+    if (!value || typeof value !== 'object' || seen.has(value)) return false
+    seen.add(value)
+    const record = value as Record<string, unknown>
+    if (record.errorCode === '6985' || record.errorCode === 6985) return true
+    if (typeof record.message === 'string' && visit(record.message)) return true
+    return visit(record.cause) || visit(record.originalError) || visit(record.err)
+  }
+  return visit(error)
+}
+
 export async function resolveLedgerTypedDataSignature(input: {
   readonly typedData: Readonly<Record<string, unknown>>
   readonly address: string
   readonly signClear: () => Promise<LedgerSignatureParts>
   readonly signHashes: () => Promise<LedgerSignatureParts>
 }): Promise<string> {
+  let signature: LedgerSignatureParts
+  try {
+    signature = await input.signClear()
+  } catch (error) {
+    // The Ethereum kit treats 6985 as a refusal and skips its hash command.
+    if (!ledgerClearSigningNeedsHash(error)) throw error
+    const hashed = formatLedgerEvmSignature(await input.signHashes(), 'typed-data')
+    if (await ledgerTypedDataRecovers(input.typedData, input.address, hashed)) return hashed
+    throw new Error('Ledger EVM signature does not match the approved request')
+  }
   return recoverLedgerTypedDataSignature({
-    signature: await input.signClear(),
+    signature,
     typedData: input.typedData,
     address: input.address,
     signHashes: input.signHashes

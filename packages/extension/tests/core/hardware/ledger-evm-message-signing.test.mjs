@@ -301,6 +301,30 @@ test('a hash signature refused with 6985 is not requested again', async () => {
   assert.equal(calls, 1)
 })
 
+test('a hash signature that does not recover after 6985 fails once', async () => {
+  let calls = 0
+  await assert.rejects(
+    () =>
+      resolveLedgerTypedDataSignature({
+        typedData: cowOrder,
+        address: account.address,
+        signClear: async () => {
+          throw ethAppStatus('6985')
+        },
+        signHashes: async () => {
+          calls += 1
+          return {
+            r: `0x${'22'.repeat(32)}`,
+            s: `0x${'01'.padStart(64, '0')}`,
+            v: 1
+          }
+        }
+      }),
+    { message: 'Ledger EVM signature does not match the approved request' }
+  )
+  assert.equal(calls, 1)
+})
+
 test('a returned clear signature still asks for one hash when that hash returns 6985', async () => {
   const blocked = ethAppStatus('6985')
   let calls = 0

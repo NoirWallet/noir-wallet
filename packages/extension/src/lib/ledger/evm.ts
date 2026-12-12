@@ -32,7 +32,7 @@ import {
   formatLedgerEvmSignature,
   ledgerEip712HashApdu,
   ledgerEip712SigningHashes,
-  recoverLedgerTypedDataSignature
+  resolveLedgerTypedDataSignature
 } from './evm-signature'
 
 export type { LedgerEvmAccountExport } from './evm-account-export'
@@ -229,28 +229,26 @@ export async function signLedgerEvmRequest(
         options.signal
       )
     } else {
-      signature = await runLedgerAction(
-        signer.signTypedData(
-          path,
-          request.typedData as unknown as Parameters<typeof signer.signTypedData>[1]
-        ),
-        options.onInteraction,
-        'evm_sign_typed_data',
-        options.signal
-      )
+      const signatureHex = await resolveLedgerTypedDataSignature({
+        typedData: request.typedData,
+        address: request.expectedAddress,
+        signClear: () =>
+          runLedgerAction(
+            signer.signTypedData(
+              path,
+              request.typedData as unknown as Parameters<typeof signer.signTypedData>[1]
+            ),
+            options.onInteraction,
+            'evm_sign_typed_data',
+            options.signal
+          ),
+        signHashes: () =>
+          requestLedgerEip712HashSignature(dmk, sessionId, path, request.typedData, options)
+      })
+      return Object.freeze({ signatureHex })
     }
-    // Clear signing can return a signature for a different hash. Ask once for the
-    // EIP-712 hashes. If signTypedData throws, the Ethereum kit already tried that command.
-    const signatureHex =
-      request.kind === 'typed-data'
-        ? await recoverLedgerTypedDataSignature({
-            signature,
-            typedData: request.typedData,
-            address: request.expectedAddress,
-            signHashes: () =>
-              requestLedgerEip712HashSignature(dmk, sessionId, path, request.typedData, options)
-          })
-        : formatLedgerEvmSignature(signature, request.kind)
-    return Object.freeze({ signatureHex })
+    return Object.freeze({
+      signatureHex: formatLedgerEvmSignature(signature, request.kind)
+    })
   })
 }
