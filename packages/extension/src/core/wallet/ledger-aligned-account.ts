@@ -1,7 +1,8 @@
-import type {
-  LedgerChainFamily,
-  LedgerHardwareCredential,
-  LedgerPublicAccount
+import {
+  LEDGER_CHAIN_FAMILIES,
+  type LedgerChainFamily,
+  type LedgerHardwareCredential,
+  type LedgerPublicAccount
 } from '@/core/wallet/hardware-wallet-data'
 import {
   isLedgerDerivationIndex,
@@ -31,6 +32,15 @@ export type LedgerAlignedExtension =
       readonly additions: readonly LedgerAlignedChain[]
       readonly divergent: readonly LedgerAlignedChain[]
       readonly unindexed: readonly LedgerAlignedChain[]
+    }
+  | { readonly status: 'unreadable' }
+
+export type LedgerCreateAlignment =
+  | { readonly status: 'single' }
+  | {
+      readonly status: 'aligned'
+      readonly sharedAccountIndex: LedgerDerivationIndex
+      readonly additions: readonly LedgerAlignedChain[]
     }
   | { readonly status: 'unreadable' }
 
@@ -179,6 +189,73 @@ function additionPath(
     case 'solana':
       return ledgerSolanaDerivationPath('standard', account)
   }
+}
+
+function selectedFamilies(families: readonly LedgerChainFamily[]): readonly LedgerChainFamily[] {
+  return LEDGER_CHAIN_FAMILIES.filter(family => families.includes(family))
+}
+
+// readPath only switches on family and the path. The remaining fields exist so the
+// value is a LedgerPublicAccount. Zcash carries the network with that path.
+function accountForRead(
+  family: LedgerChainFamily,
+  derivationPath: string,
+  network: Network
+): LedgerPublicAccount {
+  const accountIndex = 0
+  switch (family) {
+    case 'zcash':
+      return { family, accountIndex, derivationPath, network, ufvk: '', accountHdIndex: 0 }
+    case 'bitcoin':
+      return {
+        family,
+        accountIndex,
+        derivationPath,
+        network,
+        xpub: '',
+        masterFingerprintHex: '',
+        publicKey: '',
+        address: ''
+      }
+    case 'evm':
+      return { family, accountIndex, derivationPath, publicKey: '', address: '' }
+    case 'solana':
+      return { family, accountIndex, derivationPath, publicKey: '', address: '' }
+    case 'near':
+      return { family, accountIndex, derivationPath, publicKey: '', address: '' }
+  }
+}
+
+export function ledgerChooserFamily(
+  families: readonly LedgerChainFamily[]
+): LedgerChainFamily | null {
+  const selected = selectedFamilies(families)
+  return selected.length < 2 ? null : (selected[0] ?? null)
+}
+
+export function ledgerCreateAlignment(input: {
+  readonly sourceFamily: LedgerChainFamily
+  readonly sourcePath: string
+  readonly network: Network
+  readonly families: readonly LedgerChainFamily[]
+}): LedgerCreateAlignment {
+  const selected = selectedFamilies(input.families)
+  if (selected.length < 2 || !selected.includes(input.sourceFamily)) return { status: 'single' }
+  const read = readPath(
+    accountForRead(input.sourceFamily, input.sourcePath, input.network),
+    input.network
+  )
+  if (read.kind !== 'index') return { status: 'unreadable' }
+  const additions: LedgerAlignedChain[] = []
+  for (const family of selected) {
+    if (family === input.sourceFamily) continue
+    additions.push({
+      family,
+      derivationPath: additionPath(family, input.network, read.index),
+      sharedAccountIndex: read.index
+    })
+  }
+  return { status: 'aligned', sharedAccountIndex: read.index, additions }
 }
 
 function additionChains(

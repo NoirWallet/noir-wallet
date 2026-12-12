@@ -4,7 +4,11 @@ import { secp256k1 } from '@noble/curves/secp256k1'
 import { ed25519 } from '@noble/curves/ed25519'
 import { publicKeyToAddress } from 'viem/accounts'
 import { nearPublicKeyFromImplicitAccountId } from '../../../src/core/chains/near/identifiers.ts'
-import { ledgerAlignedExtension } from '../../../src/core/wallet/ledger-aligned-account.ts'
+import {
+  ledgerAlignedExtension,
+  ledgerChooserFamily,
+  ledgerCreateAlignment
+} from '../../../src/core/wallet/ledger-aligned-account.ts'
 import { createLedgerMultichainHardwareCredential } from '../../../src/core/wallet/hardware-wallet-data.ts'
 import { encodeSolanaBase58 } from '../../../src/infrastructure/chains/solana/solana-rpc-codecs.ts'
 
@@ -220,4 +224,67 @@ it('refuses a populated account whose path has no reusable index', () => {
   assert.deepEqual(plan(credential([solana("m/44'/501'/2'/1'")]), 'mainnet', ['evm']), {
     status: 'unreadable'
   })
+})
+
+it('picks the chooser family in chain order', () => {
+  assert.equal(ledgerChooserFamily(['evm', 'zcash']), 'zcash')
+  assert.equal(ledgerChooserFamily(['evm']), null)
+  assert.equal(ledgerChooserFamily(['solana', 'near']), 'solana')
+})
+
+it('reuses the picked Zcash account index for every other selected chain', () => {
+  assert.deepEqual(
+    ledgerCreateAlignment({
+      sourceFamily: 'zcash',
+      sourcePath: "m/32'/133'/2'",
+      network: 'mainnet',
+      families: ['evm', 'zcash']
+    }),
+    {
+      status: 'aligned',
+      sharedAccountIndex: 2,
+      additions: [{ family: 'evm', derivationPath: "m/44'/60'/2'/0/0", sharedAccountIndex: 2 }]
+    }
+  )
+  assert.deepEqual(
+    ledgerCreateAlignment({
+      sourceFamily: 'zcash',
+      sourcePath: "m/32'/133'/2'",
+      network: 'mainnet',
+      families: ['near', 'solana', 'bitcoin', 'zcash']
+    }),
+    {
+      status: 'aligned',
+      sharedAccountIndex: 2,
+      additions: [
+        { family: 'bitcoin', derivationPath: "m/84'/0'/2'", sharedAccountIndex: 2 },
+        { family: 'solana', derivationPath: "m/44'/501'/2'/0'", sharedAccountIndex: 2 },
+        { family: 'near', derivationPath: "m/44'/397'/2'/0'/0'", sharedAccountIndex: 2 }
+      ]
+    }
+  )
+})
+
+it('leaves a single selected chain on its own plan', () => {
+  assert.deepEqual(
+    ledgerCreateAlignment({
+      sourceFamily: 'zcash',
+      sourcePath: "m/32'/133'/2'",
+      network: 'mainnet',
+      families: ['zcash']
+    }),
+    { status: 'single' }
+  )
+})
+
+it('refuses a Solana root path when another chain is selected', () => {
+  assert.deepEqual(
+    ledgerCreateAlignment({
+      sourceFamily: 'solana',
+      sourcePath: "m/44'/501'",
+      network: 'mainnet',
+      families: ['evm', 'solana']
+    }),
+    { status: 'unreadable' }
+  )
 })
