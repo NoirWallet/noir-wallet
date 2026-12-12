@@ -1,5 +1,16 @@
 import { SignerEthBuilder } from '@ledgerhq/device-signer-kit-ethereum'
-import { GetAppAndVersionCommand, isSuccessCommandResult } from '@ledgerhq/device-management-kit'
+import {
+  Apdu,
+  ApduParser,
+  CommandResultFactory,
+  GetAppAndVersionCommand,
+  InvalidStatusWordError,
+  isSuccessCommandResult,
+  type ApduResponse,
+  type Command,
+  type DeviceManagementKit,
+  type DeviceModelId
+} from '@ledgerhq/device-management-kit'
 import { hexToBytes, isAddress, type Hex } from 'viem'
 import type {
   LedgerEvmSigningRequest,
@@ -17,6 +28,12 @@ import {
   validateLedgerEvmAccount,
   type LedgerEvmAccountExport
 } from './evm-account-export'
+import {
+  formatLedgerEvmSignature,
+  ledgerEip712HashApdu,
+  ledgerEip712SigningHashes,
+  recoverLedgerTypedDataSignature
+} from './evm-signature'
 
 export type { LedgerEvmAccountExport } from './evm-account-export'
 
@@ -59,22 +76,78 @@ export async function exportLedgerEvmAccounts(
   })
 }
 
-function formatSignature(
-  signature: { readonly r: string; readonly s: string; readonly v: number },
-  kind: LedgerEvmSigningRequest['kind']
-): string {
-  const r = signature.r.toLowerCase()
-  const s = signature.s.toLowerCase()
-  const parity = signature.v >= 27 ? signature.v - 27 : signature.v
-  if (
-    !/^0x[0-9a-f]{64}$/.test(r) ||
-    !/^0x[0-9a-f]{64}$/.test(s) ||
-    (parity !== 0 && parity !== 1)
-  ) {
-    throw new Error('Ledger returned an invalid EVM signature')
+function responseStatus(response: ApduResponse): number {
+  const bytes = response.statusCode
+  if (bytes.length < 2) return -1
+  return ((bytes[bytes.length - 2] ?? 0) << 8) | (bytes[bytes.length - 1] ?? 0)
+}
+
+type LedgerEip712Signature = { readonly r: string; readonly s: string; readonly v: number }
+
+class SignLedgerEip712HashCommand implements Command<LedgerEip712Signature> {
+  readonly name = 'signEIP712'
+
+  constructor(
+    private readonly path: string,
+    private readonly domainHash: Hex,
+    private readonly structHash: Hex
+  ) {}
+
+  getApdu(): Apdu {
+    const raw = ledgerEip712HashApdu(this.path, this.domainHash, this.structHash)
+    return new Apdu(raw[0] ?? 0, raw[1] ?? 0, raw[2] ?? 0, raw[3] ?? 0, raw.subarray(5))
   }
-  const recovery = kind === 'transaction' ? parity : parity + 27
-  return `${r}${s.slice(2)}${recovery.toString(16).padStart(2, '0')}`
+
+  parseResponse(response: ApduResponse, _deviceModelId: DeviceModelId | void) {
+    const status = responseStatus(response)
+    if (status !== 0x9000) {
+      return CommandResultFactory<LedgerEip712Signature>({
+        error: new InvalidStatusWordError(status.toString(16).padStart(4, '0'))
+      })
+    }
+    const parser = new ApduParser(response)
+    const v = parser.extract8BitUInt()
+    const r = parser.encodeToHexaString(parser.extractFieldByLength(32), true)
+    const s = parser.encodeToHexaString(parser.extractFieldByLength(32), true)
+    if (v === undefined || !r || !s) {
+      return CommandResultFactory<LedgerEip712Signature>({
+        error: new InvalidStatusWordError('incomplete signature')
+      })
+    }
+    return CommandResultFactory<LedgerEip712Signature>({ data: { r, s, v } })
+  }
+}
+
+function commandFailure(error: unknown): Error {
+  const seen = new Set<object>()
+  const messageOf = (value: unknown): string | undefined => {
+    if (!value || typeof value !== 'object' || seen.has(value)) return undefined
+    seen.add(value)
+    const record = value as Record<string, unknown>
+    if (typeof record.message === 'string' && record.message) return record.message
+    return messageOf(record.originalError) ?? messageOf(record.cause)
+  }
+  const wrapped = new Error(messageOf(error) ?? 'Ledger EIP-712 hash signing failed')
+  Object.defineProperty(wrapped, 'cause', { value: error })
+  return wrapped
+}
+
+async function requestLedgerEip712HashSignature(
+  dmk: DeviceManagementKit,
+  sessionId: string,
+  path: string,
+  typedData: Readonly<Record<string, unknown>>,
+  options: LedgerEvmDeviceOptions
+): Promise<{ readonly r: string; readonly s: string; readonly v: number }> {
+  options.signal?.throwIfAborted()
+  options.onInteraction?.('sign-eip712')
+  const { domainHash, structHash } = ledgerEip712SigningHashes(typedData)
+  const result = await dmk.sendCommand({
+    sessionId,
+    command: new SignLedgerEip712HashCommand(path, domainHash, structHash)
+  })
+  if (!isSuccessCommandResult(result)) throw commandFailure(result.error)
+  return result.data
 }
 
 export async function exportLedgerEvmAccount(
@@ -166,6 +239,18 @@ export async function signLedgerEvmRequest(
         options.signal
       )
     }
-    return Object.freeze({ signatureHex: formatSignature(signature, request.kind) })
+    // Clear signing can return a signature for a different hash. Ask once for the
+    // EIP-712 hashes. If signTypedData throws, the Ethereum kit already tried that command.
+    const signatureHex =
+      request.kind === 'typed-data'
+        ? await recoverLedgerTypedDataSignature({
+            signature,
+            typedData: request.typedData,
+            address: request.expectedAddress,
+            signHashes: () =>
+              requestLedgerEip712HashSignature(dmk, sessionId, path, request.typedData, options)
+          })
+        : formatLedgerEvmSignature(signature, request.kind)
+    return Object.freeze({ signatureHex })
   })
 }

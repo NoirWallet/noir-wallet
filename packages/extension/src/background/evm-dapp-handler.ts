@@ -169,8 +169,68 @@ export function mapEvmTransactionPreparationError(error: unknown): unknown {
     : error
 }
 
+const LEDGER_BLIND_SIGNING_MESSAGE =
+  'The Ethereum app did not sign this message. If the device asks for blind signing, enable Blind signing in the Ethereum app settings and try again.'
+
 export function mapLedgerMessageSigningError(error: unknown): unknown {
-  return error
+  if (error instanceof Eip1193ProviderError) return error
+  // CoW repeats eth_sign when the provider returns -32603, including after the request is already eth_sign.
+  return explicitLedgerSignatureRejection(error)
+    ? new Eip1193ProviderError(4001, 'User rejected the signature request.')
+    : new Eip1193ProviderError(-32000, LEDGER_BLIND_SIGNING_MESSAGE)
+}
+
+function explicitLedgerSignatureRejection(error: unknown): boolean {
+  let rejected = false
+  let blindSigningStatus = false
+  visitLedgerFailure(error, (record, message) => {
+    const codes = `${record.errorCode ?? ''} ${message}`
+    if (/\b6985\b/i.test(codes)) blindSigningStatus = true
+    if (/\b(?:6982|5501)\b/i.test(codes)) rejected = true
+    if (
+      record._tag === 'ActionRefusedError' ||
+      record._tag === 'ConditionOfUseNotSatisfiedError' ||
+      record.name === 'AbortError'
+    ) {
+      rejected = true
+    }
+    if (isLedgerCancelText(message)) rejected = true
+  })
+  return rejected && !blindSigningStatus
+}
+
+function isLedgerCancelText(message: string): boolean {
+  return (
+    message.includes('User rejected the signature request.') ||
+    message.includes('Ledger request was cancelled') ||
+    message.includes('Ledger signing tab was closed') ||
+    message.includes('Ledger operation was cancelled') ||
+    message.includes('Canceled by user') ||
+    message.includes('Action refused on device') ||
+    message.includes('Request was rejected on the Ledger device.') ||
+    message.includes('The action was cancelled on your Ledger.')
+  )
+}
+
+function visitLedgerFailure(
+  error: unknown,
+  visit: (record: Record<string, unknown>, message: string) => void
+): void {
+  const seen = new Set<object>()
+  const step = (value: unknown): void => {
+    if (typeof value === 'string') {
+      visit({}, value)
+      return
+    }
+    if (!value || typeof value !== 'object' || seen.has(value)) return
+    seen.add(value)
+    const record = value as Record<string, unknown>
+    visit(record, typeof record.message === 'string' ? record.message : '')
+    step(record.cause)
+    step(record.originalError)
+    step(record.err)
+  }
+  step(error)
 }
 
 function describePrivateTransferPreparationError(error: unknown): string {
@@ -1513,6 +1573,28 @@ export class BackgroundEvmDAppHandler {
   }
 
   private async signLedgerMessage(
+    origin: string,
+    active: ActiveEvmDAppAccount,
+    request: Extract<LedgerEvmSigningRequest, { kind: 'personal-sign' | 'typed-data' }>,
+    summary: Awaited<ReturnType<typeof ledgerEvmPersonalSummary>>,
+    payload: Uint8Array,
+    tabInfo: EvmDAppTabInfo
+  ): Promise<string> {
+    try {
+      return await this.signApprovedLedgerMessage(
+        origin,
+        active,
+        request,
+        summary,
+        payload,
+        tabInfo
+      )
+    } catch (error) {
+      throw mapLedgerMessageSigningError(error)
+    }
+  }
+
+  private async signApprovedLedgerMessage(
     origin: string,
     active: ActiveEvmDAppAccount,
     request: Extract<LedgerEvmSigningRequest, { kind: 'personal-sign' | 'typed-data' }>,

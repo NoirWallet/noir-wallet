@@ -1,9 +1,48 @@
+import {
+  concat,
+  getTypesForEIP712Domain,
+  hashDomain,
+  hashStruct,
+  hashTypedData,
+  keccak256,
+  verifyTypedData,
+  type Hex
+} from 'viem'
 import type { LedgerEvmSigningRequest } from '@/core/keyring/protocol/ledger-signing'
+
+const SECP256K1_N = 0xfffffffffffffffffffffffffffffffebaaedce6af48a03bbfd25e8cd0364141n
+const SECP256K1_HALF_N = SECP256K1_N >> 1n
+const HARDENED_OFFSET = 0x80000000
 
 type LedgerSignatureParts = {
   readonly r: string
   readonly s: string
   readonly v: number
+}
+
+type Eip712TypedData = {
+  readonly domain: Record<string, unknown>
+  readonly message: Record<string, unknown>
+  readonly primaryType: string
+  readonly types: Record<string, unknown>
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value)
+}
+
+function readEip712TypedData(typedData: Readonly<Record<string, unknown>>): Eip712TypedData {
+  const { domain, message, primaryType, types } = typedData
+  if (
+    typeof primaryType !== 'string' ||
+    primaryType.length === 0 ||
+    !isRecord(domain) ||
+    !isRecord(message) ||
+    !isRecord(types)
+  ) {
+    throw new Error('Invalid Ledger EIP-712 typed data')
+  }
+  return { domain, message, primaryType, types }
 }
 
 export function formatLedgerEvmSignature(
@@ -20,17 +59,61 @@ export function formatLedgerEvmSignature(
   ) {
     throw new Error('Ledger returned an invalid EVM signature')
   }
-  const recovery = kind === 'transaction' ? parity : parity + 27
-  return `${r}${s.slice(2)}${recovery.toString(16).padStart(2, '0')}`
+  let sValue = BigInt(s)
+  if (sValue === 0n || sValue >= SECP256K1_N) {
+    throw new Error('Ledger returned an invalid EVM signature')
+  }
+  let recovery = kind === 'transaction' ? parity : parity + 27
+  if (sValue > SECP256K1_HALF_N) {
+    sValue = SECP256K1_N - sValue
+    recovery = kind === 'transaction' ? recovery ^ 1 : recovery === 27 ? 28 : 27
+  }
+  return `${r}${sValue.toString(16).padStart(64, '0')}${recovery.toString(16).padStart(2, '0')}`
 }
 
-export function ledgerEip712SigningHashes(_typedData: Readonly<Record<string, unknown>>): {
-  readonly domainHash: `0x${string}`
-  readonly structHash: `0x${string}`
+export function ledgerEip712SigningHashes(typedData: Readonly<Record<string, unknown>>): {
+  readonly domainHash: Hex
+  readonly structHash: Hex
 } {
-  return {
-    domainHash: `0x${'00'.repeat(32)}`,
-    structHash: `0x${'00'.repeat(32)}`
+  const parsed = readEip712TypedData(typedData)
+  const types = {
+    EIP712Domain: getTypesForEIP712Domain({ domain: parsed.domain }),
+    ...parsed.types
+  }
+  const domainHash = hashDomain({ domain: parsed.domain, types } as Parameters<
+    typeof hashDomain
+  >[0])
+  const structHash = hashStruct({
+    data: parsed.message,
+    primaryType: parsed.primaryType,
+    types
+  } as Parameters<typeof hashStruct>[0])
+  const digest = keccak256(concat(['0x1901', domainHash, structHash]))
+  const approved = hashTypedData({
+    domain: parsed.domain,
+    message: parsed.message,
+    primaryType: parsed.primaryType,
+    types: parsed.types
+  } as Parameters<typeof hashTypedData>[0])
+  if (digest !== approved) {
+    throw new Error('Ledger EIP-712 hash does not match the approved typed data')
+  }
+  return { domainHash, structHash }
+}
+
+async function ledgerTypedDataRecovers(
+  typedData: Readonly<Record<string, unknown>>,
+  address: string,
+  signature: string
+): Promise<boolean> {
+  try {
+    return await verifyTypedData({
+      ...typedData,
+      address,
+      signature
+    } as Parameters<typeof verifyTypedData>[0])
+  } catch {
+    return false
   }
 }
 
@@ -40,28 +123,55 @@ export async function recoverLedgerTypedDataSignature(input: {
   readonly address: string
   readonly signHashes: () => Promise<LedgerSignatureParts>
 }): Promise<string> {
-  return formatLedgerEvmSignature(input.signature, 'typed-data')
+  const first = formatLedgerEvmSignature(input.signature, 'typed-data')
+  if (await ledgerTypedDataRecovers(input.typedData, input.address, first)) return first
+  const second = formatLedgerEvmSignature(await input.signHashes(), 'typed-data')
+  if (await ledgerTypedDataRecovers(input.typedData, input.address, second)) return second
+  throw new Error('Ledger EVM signature does not match the approved request')
 }
 
-export class SignLedgerEip712HashCommand {
-  constructor(
-    private readonly path: string,
-    private readonly domainHash: string,
-    private readonly structHash: string
-  ) {}
-
-  getApdu(): { getRawApdu: () => Uint8Array } {
-    return {
-      getRawApdu: () =>
-        new Uint8Array([
-          0xe0,
-          0x0c,
-          0x00,
-          0x01,
-          this.path.length,
-          this.domainHash.length,
-          this.structHash.length
-        ])
+function ledgerDerivationComponents(path: string): number[] {
+  return path.split('/').map(element => {
+    const value = Number.parseInt(element, 10)
+    if (!Number.isInteger(value) || value < 0) throw new Error('Invalid Ledger derivation path')
+    const component = element.length > 1 && element.endsWith("'") ? value + HARDENED_OFFSET : value
+    if (!Number.isSafeInteger(component) || component > 0xffffffff) {
+      throw new Error('Invalid Ledger derivation path')
     }
+    return component
+  })
+}
+
+function hashBytes(hash: Hex): Uint8Array {
+  if (!/^0x[0-9a-fA-F]{64}$/.test(hash))
+    throw new Error('Ledger EIP-712 signing payload is invalid')
+  const bytes = new Uint8Array(32)
+  for (let index = 0; index < 32; index += 1) {
+    bytes[index] = Number.parseInt(hash.slice(2 + index * 2, 4 + index * 2), 16)
   }
+  return bytes
+}
+
+export function ledgerEip712HashApdu(path: string, domainHash: Hex, structHash: Hex): Uint8Array {
+  const components = ledgerDerivationComponents(path)
+  if (components.length > 255) throw new Error('Invalid Ledger derivation path')
+  const domain = hashBytes(domainHash)
+  const struct = hashBytes(structHash)
+  const data = new Uint8Array(1 + components.length * 4 + domain.length + struct.length)
+  data[0] = components.length
+  components.forEach((component, index) => {
+    const offset = 1 + index * 4
+    data[offset] = (component >>> 24) & 0xff
+    data[offset + 1] = (component >>> 16) & 0xff
+    data[offset + 2] = (component >>> 8) & 0xff
+    data[offset + 3] = component & 0xff
+  })
+  const hashesAt = 1 + components.length * 4
+  data.set(domain, hashesAt)
+  data.set(struct, hashesAt + domain.length)
+  if (data.length > 255) throw new Error('Ledger EIP-712 signing payload is invalid')
+  const apdu = new Uint8Array(5 + data.length)
+  apdu.set([0xe0, 0x0c, 0x00, 0x00, data.length], 0)
+  apdu.set(data, 5)
+  return apdu
 }

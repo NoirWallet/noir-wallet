@@ -6,9 +6,9 @@ import { mapLedgerMessageSigningError } from '../../../src/background/evm-dapp-h
 import { Eip1193ProviderError, toEip1193ErrorShape } from '../../../src/core/dapp/eip1193.ts'
 import {
   formatLedgerEvmSignature,
+  ledgerEip712HashApdu,
   ledgerEip712SigningHashes,
-  recoverLedgerTypedDataSignature,
-  SignLedgerEip712HashCommand
+  recoverLedgerTypedDataSignature
 } from '../../../src/lib/ledger/evm-signature.ts'
 
 const SECP256K1_N = 0xfffffffffffffffffffffffffffffffebaaedce6af48a03bbfd25e8cd0364141n
@@ -159,10 +159,7 @@ test('a recovering typed-data signature does not ask the device to sign again', 
     }
   })
   assert.equal(calls, 0)
-  assert.equal(
-    await verifyTypedData({ ...cowOrder, address: account.address, signature }),
-    true
-  )
+  assert.equal(await verifyTypedData({ ...cowOrder, address: account.address, signature }), true)
 })
 
 test('a typed-data signature that does not recover is replaced by one hash signature', async () => {
@@ -184,14 +181,13 @@ test('a typed-data signature that does not recover is replaced by one hash signa
     }
   })
   assert.equal(calls, 1)
-  assert.equal(
-    await verifyTypedData({ ...cowOrder, address: account.address, signature }),
-    true
-  )
+  assert.equal(await verifyTypedData({ ...cowOrder, address: account.address, signature }), true)
 })
 
 test('a refused hash signature is returned once', async () => {
-  const refused = new Error('Security status not satisfied (Canceled by user) (EthAppCommandError/6982)')
+  const refused = new Error(
+    'Security status not satisfied (Canceled by user) (EthAppCommandError/6982)'
+  )
   let calls = 0
   await assert.rejects(
     () =>
@@ -281,13 +277,7 @@ test('Ledger EIP-712 hash signing uses the legacy hash APDU', () => {
     domainHash: COW_DOMAIN_HASH,
     structHash: COW_STRUCT_HASH
   }
-  const apdu = new SignLedgerEip712HashCommand(
-    "44'/60'/0'/0/0",
-    hashes.domainHash,
-    hashes.structHash
-  )
-    .getApdu()
-    .getRawApdu()
+  const apdu = ledgerEip712HashApdu("44'/60'/0'/0/0", hashes.domainHash, hashes.structHash)
   assert.equal(apdu[0], 0xe0)
   assert.equal(apdu[1], 0x0c)
   assert.equal(apdu[2], 0x00)
