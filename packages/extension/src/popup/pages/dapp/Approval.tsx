@@ -684,6 +684,7 @@ export function Approval() {
     setIsLoading(true)
     try {
       if (requiresZcashAccountReady) {
+        if (!requestId) throw new Error('Request not found or expired')
         const response = await sendRuntimeRequest({
           type: 'dapp/approvals',
           action: 'pending',

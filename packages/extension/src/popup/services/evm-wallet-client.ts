@@ -34,7 +34,6 @@ import {
   assertExactKeys,
   EvmWalletClientError,
   parseClientInput,
-  parseRuntimeError,
   parseRuntimeResult,
   readRecord,
   type RuntimeMessenger
