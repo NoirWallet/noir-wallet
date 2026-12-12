@@ -13,6 +13,16 @@ function deviceError(tag, message, errorCode, operation) {
   return error
 }
 
+function unknownDaError(message) {
+  const cause = {
+    _tag: 'UnknownDAError',
+    originalError: new Error(message)
+  }
+  const error = new Error(`${message} (UnknownDAError)`)
+  Object.defineProperty(error, 'cause', { value: cause })
+  return error
+}
+
 it('explains a missing Ledger app without repeating the vendor error code', () => {
   const cases = [
     ['zcash_get_app_config', 'Zcash Shielded'],
@@ -155,4 +165,53 @@ it('explains a Ledger that is still showing another screen', () => {
     }
   })
   assert.equal(ledgerUserErrorMessage(otherStatus), null)
+})
+
+const LOST_STATUS_MESSAGE =
+  'Your Ledger did not finish this request. Unlock the device, keep the correct app open, and try again.'
+
+it('explains a signing result that lost its device status', () => {
+  const reported =
+    'Error: No error in final state (UnknownDAError) → UnknownDAError → Error: No error in final state'
+  assert.equal(ledgerUserErrorMessage(new Error(reported)), LOST_STATUS_MESSAGE)
+
+  const error = unknownDaError('No error in final state')
+  assert.equal(ledgerUserErrorMessage(error), LOST_STATUS_MESSAGE)
+  const diagnostic = formatHardwareSigningError(error)
+  assert.equal(diagnostic, reported)
+  assert.doesNotMatch(diagnostic, /did not finish this request/)
+})
+
+it('names the Ethereum app when a signing request did not finish', () => {
+  const error = unknownDaError('No error in final state')
+  attachLedgerOperationApp(error, 'evm_sign_transaction')
+  assert.equal(
+    ledgerUserErrorMessage(error),
+    'The Ethereum app did not finish this request. Unlock your Ledger, keep Ethereum open, and try again.'
+  )
+  assert.doesNotMatch(formatHardwareSigningError(error), /did not finish this request/)
+})
+
+it('explains a Solana result that has no error or signature', () => {
+  assert.equal(
+    ledgerUserErrorMessage(new Error('No error or signature available')),
+    LOST_STATUS_MESSAGE
+  )
+
+  const error = unknownDaError('No error or signature available')
+  assert.equal(ledgerUserErrorMessage(error), LOST_STATUS_MESSAGE)
+  assert.doesNotMatch(formatHardwareSigningError(error), /did not finish this request/)
+})
+
+it('leaves a specific UnknownDAError to the diagnostic formatter', () => {
+  const cause = {
+    _tag: 'UnknownDAError',
+    originalError: new Error('HID connection failed')
+  }
+  assert.equal(ledgerUserErrorMessage(cause), null)
+
+  const error = unknownDaError('HID connection failed')
+  assert.equal(ledgerUserErrorMessage(error), null)
+  assert.match(formatHardwareSigningError(error), /HID connection failed/)
+  assert.doesNotMatch(formatHardwareSigningError(error), /did not finish this request/)
 })
