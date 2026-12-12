@@ -144,7 +144,10 @@ function decodeFields(message: Uint8Array): ProtobufFields {
 const SHIELDED_PROTOCOL: Record<SubtreePool, number> = { sapling: 0, orchard: 1, ironwood: 2 }
 
 export function encodeSubtreeRootsRequest(pool: SubtreePool, maxEntries: number): Uint8Array {
-  return Uint8Array.from([0x10, SHIELDED_PROTOCOL[pool], 0x18, ...encodeVarint(maxEntries)])
+  const protocol = SHIELDED_PROTOCOL[pool]
+  const fields = protocol === 0 ? [] : [0x10, protocol]
+  if (maxEntries !== 0) fields.push(0x18, ...encodeVarint(maxEntries))
+  return Uint8Array.from(fields)
 }
 
 export function validateSubtreeRoot(message: Uint8Array): void {
