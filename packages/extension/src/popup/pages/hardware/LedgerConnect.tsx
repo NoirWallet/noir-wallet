@@ -95,6 +95,7 @@ import { logger } from '@/lib/logger'
 import {
   ledgerCatalogWallets,
   ledgerProvisioningCredential,
+  ledgerAccountChoiceLabel,
   ledgerLogicalAccountIndex,
   ledgerRegisteredFamilies,
   ledgerCanAddZcashAccount,
@@ -992,7 +993,7 @@ export function LedgerConnect() {
                     >
                       {target.accounts.map(account => (
                         <option key={account.index} value={account.index}>
-                          {account.name}
+                          {ledgerAccountChoiceLabel(target.name, account)}
                         </option>
                       ))}
                       <option value="new">Add account</option>
@@ -1230,11 +1231,13 @@ export function LedgerConnect() {
               <Icon icon="lucide:check-circle-2" width={22} className="text-primary" />
               <span>{exported.credential.deviceName}</span>
             </div>
-            {!targetWalletId && (
-              <div>
-                <label htmlFor="ledger-wallet-name" className="mb-2 block text-sm">
-                  Wallet name
-                </label>
+            <div>
+              <label htmlFor="ledger-wallet-name" className="mb-2 block text-sm">
+                Wallet name
+              </label>
+              {targetWalletId ? (
+                <Input id="ledger-wallet-name" value={target?.name ?? ''} readOnly />
+              ) : (
                 <Input
                   id="ledger-wallet-name"
                   value={walletName}
@@ -1244,8 +1247,8 @@ export function LedgerConnect() {
                     setWalletName(event.target.value)
                   }}
                 />
-              </div>
-            )}
+              )}
+            </div>
             {selectedFamilies.includes('zcash') && (
               <Button variant="outline" onClick={() => void chooseBirthday()}>
                 {birthdayHeight === undefined
