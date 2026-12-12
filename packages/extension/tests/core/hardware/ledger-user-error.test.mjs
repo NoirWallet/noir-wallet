@@ -106,3 +106,53 @@ it('leaves unrelated Ledger failures to the diagnostic formatter', () => {
   assert.equal(ledgerUserErrorMessage(error), null)
   assert.match(formatHardwareSigningError(error), /HID connection failed/)
 })
+
+const DEVICE_BUSY_MESSAGE =
+  'Your Ledger is busy with another screen. Close it on the device, then try again.'
+
+it('explains a Ledger that is still showing another screen', () => {
+  const reported =
+    'Error: Unexpected device exchange error happened. (UnknownDeviceExchangeError) → UnknownDeviceExchangeError: Unexpected device exchange error happened. → UnknownError: errorCode=6901'
+  const fromReport = ledgerUserErrorMessage(new Error(reported))
+  assert.equal(fromReport, DEVICE_BUSY_MESSAGE)
+  assert.equal(fromReport.includes('errorCode='), false)
+
+  const error = new Error(
+    'Unexpected device exchange error happened. (UnknownDeviceExchangeError)'
+  )
+  Object.defineProperty(error, 'cause', {
+    value: {
+      _tag: 'UnknownDeviceExchangeError',
+      message: 'Unexpected device exchange error happened.',
+      originalError: { message: 'UnknownError', errorCode: '6901' }
+    }
+  })
+  assert.equal(ledgerUserErrorMessage(error), DEVICE_BUSY_MESSAGE)
+  const diagnostic = formatHardwareSigningError(error)
+  assert.match(diagnostic, /errorCode=6901/)
+  assert.doesNotMatch(diagnostic, /another screen/)
+
+  const numericCode = new Error('device exchange failed')
+  Object.defineProperty(numericCode, 'cause', {
+    value: { message: 'UnknownError', errorCode: 6901 }
+  })
+  assert.equal(ledgerUserErrorMessage(numericCode), DEVICE_BUSY_MESSAGE)
+
+  const busyTag = new Error('Device is busy')
+  Object.defineProperty(busyTag, 'cause', {
+    value: { _tag: 'DeviceBusyError', message: 'Device is busy, please try again later' }
+  })
+  assert.equal(ledgerUserErrorMessage(busyTag), DEVICE_BUSY_MESSAGE)
+
+  const otherStatus = new Error(
+    'Unexpected device exchange error happened. (UnknownDeviceExchangeError)'
+  )
+  Object.defineProperty(otherStatus, 'cause', {
+    value: {
+      _tag: 'UnknownDeviceExchangeError',
+      message: 'Unexpected device exchange error happened.',
+      originalError: { message: 'UnknownError', errorCode: '6b0c' }
+    }
+  })
+  assert.equal(ledgerUserErrorMessage(otherStatus), null)
+})

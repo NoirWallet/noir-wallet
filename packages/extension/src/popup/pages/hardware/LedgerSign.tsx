@@ -17,7 +17,7 @@ import {
 import type { LedgerTransport } from '@/lib/ledger/device'
 import { swapApprovalContinuationClient } from '../../services/swap-approval-continuation-client'
 import { formatHardwareSigningError } from '@/lib/hardware-signing-error'
-import { ledgerUserErrorMessage } from '@/lib/ledger/user-error'
+import { LEDGER_DEVICE_BUSY_MESSAGE, ledgerUserErrorMessage } from '@/lib/ledger/user-error'
 import { logger } from '@/lib/logger'
 
 export function LedgerSign() {
@@ -32,6 +32,7 @@ export function LedgerSign() {
   const abort = useRef<AbortController | null>(null)
   const terminal = useRef(false)
   const signing = useRef(false)
+  const lastTransport = useRef<LedgerTransport>('usb')
   const purposeTitle =
     view?.purpose === 'confidential-session'
       ? 'Authorize NEAR Confidential'
@@ -113,6 +114,7 @@ export function LedgerSign() {
   }
   const sign = async (transport: LedgerTransport) => {
     if (!view || signing.current || terminal.current || Date.now() >= view.expiresAt) return
+    lastTransport.current = transport
     signing.current = true
     const controller = new AbortController()
     abort.current = controller
@@ -146,7 +148,9 @@ export function LedgerSign() {
       logger.error(`[Hardware signing] Ledger ${stage} failed: ${diagnostic}`)
       if (terminal.current || controller.signal.aborted) return
       if (view.purpose && stage === 'device signing' && Date.now() < view.expiresAt) {
-        setError('Could not sign. Check your Ledger and try again.')
+        setError(
+          ledgerUserErrorMessage(cause) ?? 'Could not sign. Check your Ledger and try again.'
+        )
         setStep('device')
         return
       }
@@ -257,6 +261,11 @@ export function LedgerSign() {
         {step === 'success' && swapApprovalId && (
           <Button className="w-full" onClick={() => void continueSwap()}>
             Continue Swap
+          </Button>
+        )}
+        {step === 'error' && error === LEDGER_DEVICE_BUSY_MESSAGE && (
+          <Button className="w-full" onClick={() => void sign(lastTransport.current)}>
+            Retry
           </Button>
         )}
         {step === 'device' && (

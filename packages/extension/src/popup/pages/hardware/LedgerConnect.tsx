@@ -79,7 +79,7 @@ import {
   formatHardwareSigningError,
   isHardwareDeviceSelectionCancelled
 } from '@/lib/hardware-signing-error'
-import { ledgerUserErrorMessage } from '@/lib/ledger/user-error'
+import { LEDGER_DEVICE_BUSY_MESSAGE, ledgerUserErrorMessage } from '@/lib/ledger/user-error'
 import { logger } from '@/lib/logger'
 import {
   MAX_LEDGER_ACCOUNT_INDEX,
@@ -191,6 +191,7 @@ export function LedgerConnect() {
     pickers: readonly LedgerSelectableFamily[]
   } | null>(null)
   const connecting = useRef(false)
+  const lastTransport = useRef<LedgerTransport>('usb')
   const provisioning = useRef(false)
   const wallets = ledgerCatalogWallets(catalog)
   const requestedAccount = scoped
@@ -555,6 +556,7 @@ export function LedgerConnect() {
       (!!targetWalletId && !existingCredential)
     )
       return
+    lastTransport.current = transport
     connecting.current = true
     setSyncStart(undefined)
     const controller = new AbortController()
@@ -837,7 +839,11 @@ export function LedgerConnect() {
             {scoped && catalogAvailable && !requestedAccount && (
               <p className="text-sm text-danger">Ledger account unavailable</p>
             )}
-            {error && <p className="text-sm text-danger">{error}</p>}
+            {error === LEDGER_DEVICE_BUSY_MESSAGE ? (
+              <InlineError message={error} onRetry={() => void detect(lastTransport.current)} />
+            ) : (
+              error && <p className="text-sm text-danger">{error}</p>
+            )}
           </div>
           <div className="page-footer space-y-2">
             <Button

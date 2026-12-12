@@ -3,6 +3,8 @@ const MISSING_APP_MESSAGE =
   'The app for this chain is not installed on this Ledger. Install it in Ledger Wallet, then try again.'
 const ACTION_REFUSED_MESSAGE =
   'The action was cancelled on your Ledger. Try again and approve it on the device.'
+export const LEDGER_DEVICE_BUSY_MESSAGE =
+  'Your Ledger is busy with another screen. Close it on the device, then try again.'
 
 function isLedgerAppLabel(value: string): boolean {
   return value.length > 0 && value.length <= 40 && /^[\w][\w .+-]*$/.test(value)
@@ -46,6 +48,10 @@ function isAppRejectedText(message: string): boolean {
   return /(?:Eth|Zcash)AppCommandError\/6985/.test(message)
 }
 
+function isDeviceBusyText(message: string): boolean {
+  return /\berrorCode=6901\b/.test(message) || /\bDeviceBusyError\b/.test(message)
+}
+
 function isAppRejected(fields: Record<string, unknown>): boolean {
   return (
     (fields._tag === 'EthAppCommandError' || fields._tag === 'ZcashAppCommandError') &&
@@ -64,19 +70,22 @@ function missingAppMessage(appName: string | undefined): string {
 }
 
 /**
- * Short copy for a missing Ledger app (6807) or a refusal on the device
- * (5501, or Ethereum/Zcash 6985). Returns null for any other failure.
+ * Short copy for a missing Ledger app (6807), a refusal on the device
+ * (5501, or Ethereum/Zcash 6985), or a device still showing another screen
+ * (6901, or DeviceBusyError). Returns null for any other failure.
  */
 export function ledgerUserErrorMessage(error: unknown): string | null {
   const seen = new Set<object>()
   let appName: string | undefined
   let missingApp = false
   let actionRefused = false
+  let deviceBusy = false
 
   const visit = (value: unknown): void => {
     if (typeof value === 'string') {
       if (isMissingAppText(value)) missingApp = true
       if (isActionRefusedText(value) || isAppRejectedText(value)) actionRefused = true
+      if (isDeviceBusyText(value)) deviceBusy = true
       return
     }
     if (!value || typeof value !== 'object' || seen.has(value)) return
@@ -91,10 +100,13 @@ export function ledgerUserErrorMessage(error: unknown): string | null {
       isAppRejected(fields)
     )
       actionRefused = true
+    if (fields._tag === 'DeviceBusyError' || isStatusCode(fields.errorCode, '6901'))
+      deviceBusy = true
     if (typeof fields.message === 'string') {
       if (isMissingAppText(fields.message)) missingApp = true
       if (isActionRefusedText(fields.message) || isAppRejectedText(fields.message))
         actionRefused = true
+      if (isDeviceBusyText(fields.message)) deviceBusy = true
     }
     for (const key of ['cause', 'originalError', 'err']) visit(fields[key])
   }
@@ -102,5 +114,6 @@ export function ledgerUserErrorMessage(error: unknown): string | null {
   visit(error)
   if (missingApp) return missingAppMessage(appName)
   if (actionRefused) return ACTION_REFUSED_MESSAGE
+  if (deviceBusy) return LEDGER_DEVICE_BUSY_MESSAGE
   return null
 }
