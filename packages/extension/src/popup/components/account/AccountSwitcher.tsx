@@ -424,6 +424,7 @@ function AccountAddressPopover({
 
 export function AccountSwitcher({
   onSwitchAccount,
+  switching,
   className,
   accountName,
   renderAccountTotal,
@@ -433,6 +434,7 @@ export function AccountSwitcher({
   accountCatalogError,
   defaultEvmMode = 'public'
 }: AccountSwitchProps & {
+  readonly switching: boolean
   readonly className?: string
   readonly accountName?: string
   readonly renderAccountTotal: (account: SwitcherAccount) => ReactNode
@@ -748,7 +750,10 @@ export function AccountSwitcher({
                 </div>
               ))}
             </div>
-            <div className="flex shrink-0 flex-col items-center gap-2 border-t border-white/10 py-3">
+            <div
+              inert={switching}
+              className="flex shrink-0 flex-col items-center gap-2 border-t border-white/10 py-3"
+            >
               <button
                 type="button"
                 aria-label="Accounts"
@@ -826,7 +831,7 @@ export function AccountSwitcher({
             type="button"
             aria-label={`Choose account, current: ${activeName}`}
             onPointerEnter={event => {
-              if (event.pointerType === 'mouse') {
+              if (!switching && event.pointerType === 'mouse') {
                 cancelAddressesClose()
                 if (!addressesOpen) {
                   addressesOpenedByHover.current = true

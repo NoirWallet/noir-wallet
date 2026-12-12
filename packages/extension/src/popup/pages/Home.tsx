@@ -69,7 +69,10 @@ import { DAppExecutionModeClientError } from '../services/dapp-execution-mode-cl
 import { useDialog } from '../hooks/useDialog'
 import { toast } from '@/store/toast-store'
 import type { DAppExecutionMode } from '@/core/dapp/dapp-execution-mode'
-import { resolveEffectiveActiveAccountIdentity } from '../lib/effective-active-account'
+import {
+  resolveEffectiveAccountNetworks,
+  resolveEffectiveActiveAccountIdentity
+} from '../lib/effective-active-account'
 import {
   getHomeAssetBreakdown,
   resolveHomeCachedTotal,
@@ -164,7 +167,13 @@ export function Home({
     })
   const effectiveWalletId = effectiveAccount?.walletId ?? null
   const effectiveAccountId = effectiveAccount?.accountId ?? null
-  const storageV2Account = switchingTo ? switchingTo.preview : activeAccount
+  const storageV2Account = switchingTo
+    ? resolveEffectiveAccountNetworks(
+        switchingTo.catalog?.accounts ?? [],
+        switchingTo.walletId,
+        switchingTo.accountId
+      )
+    : activeAccount
   const currentAccount = effectiveAccount
     ? getAccount(effectiveAccount.walletId, effectiveAccount.accountId)
     : null
@@ -729,11 +738,7 @@ export function Home({
   const darkDAppBar = assetDomain !== 'public'
 
   return (
-    <div
-      className="page-container min-h-0 overflow-hidden"
-      data-home-domain={assetDomain}
-      inert={Boolean(switchingTo)}
-    >
+    <div className="page-container min-h-0 overflow-hidden" data-home-domain={assetDomain}>
       <LegacyPoolPrivacyNotice
         open={legacyPoolPrivacyNotice.isOpen}
         onDismiss={legacyPoolPrivacyNotice.dismiss}
@@ -741,6 +746,7 @@ export function Home({
       <header className="home-wallet-header flex h-14 shrink-0 items-center justify-between gap-3 px-4">
         <AccountSwitcher
           key={modeScopeKey}
+          switching={Boolean(switchingTo)}
           onSwitchAccount={onSwitchAccount}
           accountName={accountDisplayName}
           renderAccountTotal={account => (
@@ -762,13 +768,17 @@ export function Home({
             />
           )}
           accountIdentity={effectiveAccount}
-          accountCatalog={accountCatalog}
-          publicAccountCatalog={publicAccountCatalog}
+          accountCatalog={switchingTo ? null : accountCatalog}
+          publicAccountCatalog={switchingTo?.catalog ?? publicAccountCatalog}
           accountCatalogError={accountNetworksError}
           defaultEvmMode={walletMode}
           className="min-w-0"
         />
-        <div data-testid="home-header-actions" className="flex items-center justify-end">
+        <div
+          data-testid="home-header-actions"
+          inert={Boolean(switchingTo)}
+          className="flex items-center justify-end"
+        >
           <Popover>
             <PopoverTrigger asChild>
               <button
@@ -811,6 +821,7 @@ export function Home({
 
       <div
         ref={homeScrollRegion}
+        inert={Boolean(switchingTo)}
         data-testid="home-scroll-container"
         className="flex min-h-0 flex-1 flex-col overflow-y-auto overscroll-contain scroll-pt-10 [container-type:size]"
       >

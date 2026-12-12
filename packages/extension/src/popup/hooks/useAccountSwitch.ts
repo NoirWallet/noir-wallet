@@ -1,16 +1,14 @@
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { isWalletLockedError } from '@/lib/errors'
-import { resolveEffectiveAccountNetworks } from '../lib/effective-active-account'
 import type { SwitcherAccount } from '../services/account-list-model'
-import type {
-  AccountNetworksCatalogView,
-  AccountNetworksView
-} from '../services/account-networks-client'
+import type { AccountNetworksCatalogView } from '../services/account-networks-client'
 import { useNavigate } from '../provider/Router'
 import { zcashWalletRuntimeClient } from '../services/zcash-wallet-runtime-client'
 import { useDialog } from './useDialog'
 
 export type AccountSwitchTarget = Pick<SwitcherAccount, 'walletId' | 'accountId' | 'name'>
+
+type SwitchSelection = AccountSwitchTarget & { catalog: AccountNetworksCatalogView | null }
 
 export interface AccountSwitchProps {
   readonly onSwitchAccount: (
@@ -22,38 +20,58 @@ export interface AccountSwitchProps {
 export function useAccountSwitch() {
   const { replace } = useNavigate()
   const { alert } = useDialog()
-  const [switchingTo, setSwitchingTo] = useState<
-    (AccountSwitchTarget & { confirmed: boolean; preview: AccountNetworksView | null }) | null
-  >(null)
+  const latest = useRef<SwitchSelection | null>(null)
+  const [switchingTo, setSwitchingTo] = useState<(SwitchSelection & { confirmed: boolean }) | null>(
+    null
+  )
+  useEffect(
+    () => () => {
+      latest.current = null
+    },
+    []
+  )
 
   const switchAccount: AccountSwitchProps['onSwitchAccount'] = async (
     { walletId, accountId, name },
     catalog
   ) => {
-    if (switchingTo) return
-    const preview = resolveEffectiveAccountNetworks(catalog?.accounts ?? [], walletId, accountId)
-    const target = { walletId, accountId, name, preview }
-    setSwitchingTo({ ...target, confirmed: false })
+    const running = latest.current !== null
+    latest.current = { walletId, accountId, name, catalog }
+    setSwitchingTo({ ...latest.current, confirmed: false })
     replace('/')
-    try {
-      await zcashWalletRuntimeClient.switchAccount(walletId, accountId)
-      setSwitchingTo({ ...target, confirmed: true })
-    } catch (error) {
-      setSwitchingTo(null)
-      if (isWalletLockedError(error)) {
-        replace('/unlock?redirect=%2F')
-        return
+    if (running) return
+
+    while (latest.current) {
+      const target: SwitchSelection = latest.current
+      try {
+        await zcashWalletRuntimeClient.switchAccount(target.walletId, target.accountId)
+        if (
+          latest.current?.walletId !== target.walletId ||
+          latest.current.accountId !== target.accountId
+        )
+          continue
+        setSwitchingTo({ ...latest.current, confirmed: true })
+      } catch (error) {
+        const locked = isWalletLockedError(error)
+        if (!latest.current || (latest.current !== target && !locked)) continue
+        setSwitchingTo(null)
+        if (locked) {
+          replace('/unlock?redirect=%2F')
+        } else {
+          void alert({
+            title: 'Unable to switch account',
+            message:
+              error instanceof Error ? error.message : 'Account switch failed. Please try again.'
+          })
+        }
       }
-      void alert({
-        title: 'Unable to switch account',
-        message: error instanceof Error ? error.message : 'Account switch failed. Please try again.'
-      })
+      latest.current = null
     }
   }
 
   return {
     switchingTo,
     onSwitchAccount: switchAccount,
-    onSwitchSettled: () => setSwitchingTo(null)
+    onSwitchSettled: () => setSwitchingTo(current => (current === switchingTo ? null : current))
   }
 }
