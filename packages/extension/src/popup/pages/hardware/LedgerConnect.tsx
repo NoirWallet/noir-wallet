@@ -270,7 +270,6 @@ export function LedgerConnect() {
   })
   const [creating, setCreating] = useState(false)
   const [error, setError] = useState('')
-  const [pathReuseBlocked, setPathReuseBlocked] = useState(false)
   const [pickerConstraint, setPickerConstraint] = useState<LedgerPickerConstraint>({ kind: 'free' })
   const [pickerFamily, setPickerFamily] = useState<LedgerSelectableFamily>('evm')
   const [pathMode, setPathMode] = useState<LedgerDerivationMode>('ledger-live')
@@ -321,6 +320,15 @@ export function LedgerConnect() {
   const targetAccount = scoped ? String(requestedAccount?.accountIndex ?? '') : selectedAccount
   const target = wallets.find(wallet => wallet.id === targetWalletId)
   const accountIndex = ledgerLogicalAccountIndex(targetAccount, target?.accounts ?? [])
+  const sharedIndexRead =
+    existingCredential && accountIndex !== null
+      ? readSharedLedgerIndex({
+          credential: existingCredential,
+          logicalAccountIndex: accountIndex,
+          network
+        })
+      : null
+  const pathReuseBlocked = sharedIndexRead?.status === 'unreadable'
   const registeredFamilies = ledgerRegisteredFamilies(existingCredential, accountIndex, network)
   const canAddZcash =
     (!targetWalletId || targetAccount !== 'new') &&
@@ -421,7 +429,6 @@ export function LedgerConnect() {
     setStep('connect')
   }
   useEffect(() => {
-    setPathReuseBlocked(false)
     return () => {
       abort.current?.abort()
       previewAbort.current?.abort()
@@ -710,7 +717,7 @@ export function LedgerConnect() {
       if (sharedLedger.current) await openFollower(next, 'accounts')
       return
     }
-    if (!existingCredential && current.families.length >= 2) {
+    if (current.families.length >= 2) {
       if (!isLedgerDerivationIndex(picked.deviceIndex)) return
       const sourcePath =
         picked.kind === 'zcash' ? picked.preview.derivationPath : picked.account.derivationPath
@@ -747,29 +754,15 @@ export function LedgerConnect() {
       return
     sharedLedger.current = null
     assignConstraint({ kind: 'free' })
-    if (existingCredential) {
-      const shared = readSharedLedgerIndex({
-        credential: existingCredential,
-        logicalAccountIndex: accountIndex,
-        network
-      })
-      if (shared.status === 'unreadable') {
-        setPathReuseBlocked(true)
-        setError(LEDGER_PATH_REUSE_ERROR)
-        setStep('connect')
-        return
-      }
-      if (shared.status === 'aligned') {
-        sharedLedger.current = {
-          sharedIndex: shared.sharedIndex,
-          sourceFamily: shared.sourceFamily,
-          sourcePath: shared.sourcePath,
-          otherPaths: shared.otherPaths,
-          sourceOrigin: 'existing'
-        }
+    if (sharedIndexRead?.status === 'aligned') {
+      sharedLedger.current = {
+        sharedIndex: sharedIndexRead.sharedIndex,
+        sourceFamily: sharedIndexRead.sourceFamily,
+        sourcePath: sharedIndexRead.sourcePath,
+        otherPaths: sharedIndexRead.otherPaths,
+        sourceOrigin: 'existing'
       }
     }
-    setPathReuseBlocked(false)
     lastTransport.current = transport
     connecting.current = true
     setSyncStart(undefined)
@@ -800,37 +793,36 @@ export function LedgerConnect() {
         // arguments together with this branch's error text and failureStep if both still apply,
         // so the first-read failure step is not lost when the signature is merged.
         const family = pickers[0]
-        const chooser = existingCredential
-          ? ({ kind: 'free' } as const)
-          : ledgerChooserConstraint({
-              family,
-              network,
-              multiChain: selectedFamilies.length >= 2
-            })
         if (sharedLedger.current) {
           await openFollower(family, 'connect')
-        } else if (chooser.kind === 'mode-locked') {
-          assignConstraint(chooser)
-          await readPage(
-            family,
-            chooser.mode,
-            ledgerPage(1),
-            chooser.fixed,
-            ledgerIndex(0),
-            true,
-            'connect'
-          )
         } else {
-          assignConstraint({ kind: 'free' })
-          await readPage(
+          const chooser = ledgerChooserConstraint({
             family,
-            LEDGER_PATH_MODES[family][0].value,
-            ledgerPage(1),
-            undefined,
-            ledgerIndex(0),
-            true,
-            'connect'
-          )
+            multiChain: selectedFamilies.length >= 2
+          })
+          if (chooser.kind === 'mode-locked') {
+            assignConstraint(chooser)
+            await readPage(
+              family,
+              chooser.mode,
+              ledgerPage(1),
+              chooser.fixed,
+              ledgerIndex(0),
+              true,
+              'connect'
+            )
+          } else {
+            assignConstraint({ kind: 'free' })
+            await readPage(
+              family,
+              LEDGER_PATH_MODES[family][0].value,
+              ledgerPage(1),
+              undefined,
+              ledgerIndex(0),
+              true,
+              'connect'
+            )
+          }
         }
       } else await confirmAccounts()
     } catch (cause) {
@@ -931,6 +923,9 @@ export function LedgerConnect() {
     targetWalletId
   )
   const duplicateMessage = duplicateWallet ? ledgerDuplicateImportMessage(duplicateWallet) : ''
+  const connectError = pathReuseBlocked ? LEDGER_PATH_REUSE_ERROR : error
+  const selectedRowAdded =
+    picked?.kind === 'public' && picked.account.family !== 'near' && picked.registered
   return (
     <div className="page-container page-container--tab">
       <PageHeader
@@ -964,7 +959,6 @@ export function LedgerConnect() {
                       setTargetWalletId(event.target.value)
                       setTargetAccount(String(wallet?.accounts[0]?.index ?? 0))
                       setFamilies([])
-                      setPathReuseBlocked(false)
                       setError('')
                       if (wallet) setWalletName(wallet.name)
                       else setWalletName(newWalletName.current)
@@ -993,7 +987,6 @@ export function LedgerConnect() {
                       value={targetAccount}
                       onChange={event => {
                         setTargetAccount(event.target.value)
-                        setPathReuseBlocked(false)
                         setError('')
                       }}
                     >
@@ -1082,10 +1075,13 @@ export function LedgerConnect() {
             {scoped && catalogAvailable && !requestedAccount && (
               <p className="text-sm text-danger">Ledger account unavailable</p>
             )}
-            {error === LEDGER_DEVICE_BUSY_MESSAGE ? (
-              <InlineError message={error} onRetry={() => void detect(lastTransport.current)} />
+            {connectError === LEDGER_DEVICE_BUSY_MESSAGE ? (
+              <InlineError
+                message={connectError}
+                onRetry={() => void detect(lastTransport.current)}
+              />
             ) : (
-              error && <p className="text-sm text-danger">{error}</p>
+              connectError && <p className="text-sm text-danger">{connectError}</p>
             )}
           </div>
           <div className="page-footer space-y-2">
@@ -1191,6 +1187,7 @@ export function LedgerConnect() {
               disabled={
                 readingAccounts ||
                 !picked ||
+                selectedRowAdded ||
                 duplicateMessage !== '' ||
                 (pickerFamily === 'near' &&
                   selectedLedgerNearBoundAccountIds(nearBound).length === 0)

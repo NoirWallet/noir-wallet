@@ -247,24 +247,24 @@ it('reads a Bitcoin native SegWit account index for the active network', () => {
 
 it('leaves a single-chain picker free and mode-locks the first multi-chain EVM or Solana page', () => {
   assert.deepEqual(
-    ledgerChooserConstraint({ family: 'evm', network: 'mainnet', multiChain: false }),
+    ledgerChooserConstraint({ family: 'evm', multiChain: false }),
     {
       kind: 'free'
     }
   )
   assert.deepEqual(
-    ledgerChooserConstraint({ family: 'evm', network: 'mainnet', multiChain: true }),
+    ledgerChooserConstraint({ family: 'evm', multiChain: true }),
     {
       kind: 'mode-locked',
       mode: 'ledger-live'
     }
   )
   assert.deepEqual(
-    ledgerChooserConstraint({ family: 'solana', network: 'testnet', multiChain: true }),
+    ledgerChooserConstraint({ family: 'solana', multiChain: true }),
     { kind: 'mode-locked', mode: 'standard' }
   )
   assert.deepEqual(
-    ledgerChooserConstraint({ family: 'zcash', network: 'mainnet', multiChain: true }),
+    ledgerChooserConstraint({ family: 'zcash', multiChain: true }),
     { kind: 'free' }
   )
 })

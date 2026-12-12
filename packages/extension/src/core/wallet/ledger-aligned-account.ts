@@ -157,7 +157,6 @@ function onNetwork(
 
 export function ledgerChooserConstraint(input: {
   readonly family: LedgerChainFamily
-  readonly network: Network
   readonly multiChain: boolean
 }): Exclude<LedgerPickerConstraint, { readonly kind: 'index-locked' }> {
   if (
