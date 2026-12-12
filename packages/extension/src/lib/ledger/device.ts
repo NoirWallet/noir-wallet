@@ -17,27 +17,55 @@ import {
   type SignPcztTransactionResult
 } from '@ledgerhq/device-signer-kit-zcash'
 import { webHidIdentifier, webHidTransportFactory } from '@ledgerhq/device-transport-kit-web-hid'
-import { webBleIdentifier, webBleTransportFactory } from '@ledgerhq/device-transport-kit-web-ble'
-import { firstValueFrom, Observable, takeUntil, timeout, type Subscription } from 'rxjs'
+import {
+  WebBleTransport,
+  webBleIdentifier,
+  webBleTransportFactory
+} from '@ledgerhq/device-transport-kit-web-ble'
+import {
+  EMPTY,
+  firstValueFrom,
+  from,
+  Observable,
+  switchMap,
+  takeUntil,
+  timeout,
+  type Subscription
+} from 'rxjs'
 import { bytesToBase64, base64ToBytes } from '@/lib/bytes'
 import { normalizeLedgerTransparentSignature } from '@/lib/ledger/signature'
 import type { Network } from '@/types'
 import type { LedgerPcztSignatures, LedgerSigningPayload } from '@/core/worker/types'
+import { formatHardwareSigningError } from '@/lib/hardware-signing-error'
 import { logger } from '@/lib/logger'
-import { getLedgerAccountPath } from '@/lib/zcash-derivation'
+import { parseZcashRecipient } from '@/core/zcash/address'
+import {
+  getLedgerAccountPath,
+  getLedgerShieldedAddressPath,
+  getZip32AccountPath
+} from '@/lib/zcash-derivation'
 import { openAndVerifyLedgerApp } from './app-session'
+import { attachLedgerOperationApp } from './user-error'
 import {
   assertLedgerZcashAppVersion,
   ledgerZcashTransactionBranchId
 } from '@/lib/zcash-hardware-compatibility'
 
 export type LedgerTransport = 'usb' | 'bluetooth'
+export type { DiscoveredDevice }
 
 export interface LedgerAccountExport {
   ufvk: string
   deviceModel: string
   deviceName: string
   appVersion: string
+}
+
+export interface LedgerZcashShieldedAddress {
+  readonly derivationPath: string
+  readonly displayAddress: string
+  readonly accountHdIndex: number
+  readonly network: Network
 }
 
 export function parseLedgerSigningPayload(value: unknown): LedgerSigningPayload {
@@ -97,6 +125,11 @@ export function ledgerSupportsBluetooth(deviceModel?: string): boolean {
 
 const DISCOVERY_TIMEOUT_MS = 60_000
 const ACTION_TIMEOUT_MS = 5 * 60_000
+const USB_PERMITTED_DEVICE_WAIT_MS = 1_500
+const BLE_PERMITTED_DEVICE_WAIT_MS = 15_000
+const BLE_IDENTIFY_TIMEOUT_MS = 8_000
+const LEDGER_PROBE_TIMEOUT_MS = 8_000
+const BLE_PERMITTED_SEED = Symbol('noirBlePermittedDeviceSeed')
 const LEDGER_TRANSPARENT_INPUT_DATA_ERROR = 'LedgerPcztTransparentInputDataError'
 
 let dmkInstance: DeviceManagementKit | null = null
@@ -149,7 +182,211 @@ const ledgerCommandTracker: LoggerSubscriberService = {
   }
 }
 
+let bleListenPatched = false
+let permittedListSignal: AbortSignal | undefined
+
+function readProperty(target: object, key: string): unknown {
+  if (!(key in target)) return undefined
+  return Reflect.get(target, key)
+}
+
+function abortReason(signal?: AbortSignal): unknown {
+  return signal?.reason ?? new DOMException('The operation was aborted.', 'AbortError')
+}
+
+function withDeadline<T>(work: Promise<T>, timeoutMs: number, signal?: AbortSignal): Promise<T> {
+  return new Promise((resolve, reject) => {
+    if (signal?.aborted) {
+      reject(abortReason(signal))
+      return
+    }
+    const timer = setTimeout(() => reject(new Error('Ledger device lookup timed out')), timeoutMs)
+    const onAbort = () => {
+      clearTimeout(timer)
+      reject(abortReason(signal))
+    }
+    signal?.addEventListener('abort', onAbort, { once: true })
+    work.then(
+      value => {
+        clearTimeout(timer)
+        signal?.removeEventListener('abort', onAbort)
+        resolve(value)
+      },
+      error => {
+        clearTimeout(timer)
+        signal?.removeEventListener('abort', onAbort)
+        reject(error)
+      }
+    )
+  })
+}
+
+function asObservable(value: unknown): Observable<unknown> {
+  if (
+    typeof value === 'object' &&
+    value !== null &&
+    'subscribe' in value &&
+    typeof value.subscribe === 'function'
+  ) {
+    return value as Observable<unknown>
+  }
+  return EMPTY
+}
+
+interface PermittedBluetoothDevice {
+  readonly id: string
+  readonly name?: string
+  readonly device: object
+}
+
+function permittedBluetoothDevice(value: unknown): PermittedBluetoothDevice | undefined {
+  if (!value || typeof value !== 'object') return undefined
+  const id = readProperty(value, 'id')
+  if (typeof id !== 'string' || id.length === 0) return undefined
+  const name = readProperty(value, 'name')
+  return {
+    id,
+    ...(typeof name === 'string' && name.length > 0 ? { name } : {}),
+    device: value
+  }
+}
+
+interface IdentifiedBleService {
+  readonly serviceUuid: string
+  readonly ledgerServiceInfo: object
+  readonly deviceModel: object
+}
+
+function identifiedBleService(value: unknown): IdentifiedBleService | undefined {
+  if (!value || typeof value !== 'object') return undefined
+  const serviceUuid = readProperty(value, 'serviceUuid')
+  const ledgerServiceInfo = readProperty(value, 'ledgerServiceInfo')
+  if (
+    typeof serviceUuid !== 'string' ||
+    !ledgerServiceInfo ||
+    typeof ledgerServiceInfo !== 'object'
+  ) {
+    return undefined
+  }
+  const deviceModel = readProperty(ledgerServiceInfo, 'deviceModel')
+  if (!deviceModel || typeof deviceModel !== 'object') return undefined
+  const modelId = readProperty(deviceModel, 'id')
+  const productName = readProperty(deviceModel, 'productName')
+  if (typeof modelId !== 'string' || typeof productName !== 'string') return undefined
+  return { serviceUuid, ledgerServiceInfo, deviceModel }
+}
+
+async function readPermittedBluetoothDevices(): Promise<readonly unknown[]> {
+  const bluetooth = readProperty(navigator, 'bluetooth')
+  if (!bluetooth || typeof bluetooth !== 'object') return []
+  const getDevices = readProperty(bluetooth, 'getDevices')
+  if (typeof getDevices !== 'function') return []
+  const listed: unknown = await Promise.resolve(Reflect.apply(getDevices, bluetooth, []))
+  return Array.isArray(listed) ? listed : []
+}
+
+function inFlightBleSeed(host: object): Promise<void> | undefined {
+  const value: unknown = Reflect.get(host, BLE_PERMITTED_SEED)
+  if (
+    typeof value === 'object' &&
+    value !== null &&
+    'then' in value &&
+    typeof value.then === 'function'
+  ) {
+    return Promise.resolve(value).then(() => undefined)
+  }
+  return undefined
+}
+
+async function fillPermittedBleRegistry(host: object): Promise<void> {
+  const registry = readProperty(host, '_deviceRegistryById')
+  const identify = readProperty(host, '_identifyLedgerGattService')
+  const publish = readProperty(host, '_publishDiscoveredDevices')
+  if (
+    !(registry instanceof Map) ||
+    typeof identify !== 'function' ||
+    typeof publish !== 'function'
+  ) {
+    return
+  }
+  const signal = permittedListSignal
+  let devices: readonly unknown[]
+  try {
+    devices = await readPermittedBluetoothDevices()
+  } catch {
+    return
+  }
+  for (const candidate of devices) {
+    if (signal?.aborted) return
+    const device = permittedBluetoothDevice(candidate)
+    if (!device || registry.has(device.id)) continue
+    try {
+      const identified: unknown = await withDeadline(
+        Promise.resolve(Reflect.apply(identify, host, [device.device])),
+        BLE_IDENTIFY_TIMEOUT_MS,
+        signal
+      )
+      const service = identifiedBleService(identified)
+      if (!service) continue
+      registry.set(device.id, {
+        device: device.device,
+        serviceUuid: service.serviceUuid,
+        ledgerServiceInfo: service.ledgerServiceInfo,
+        discoveredDevice: {
+          id: device.id,
+          deviceModel: service.deviceModel,
+          transport: webBleIdentifier,
+          name: device.name
+        }
+      })
+    } catch {
+      if (signal?.aborted) return
+    }
+  }
+  Reflect.apply(publish, host, [])
+}
+
+function seedPermittedBleDevices(host: object): Promise<void> {
+  const registry = readProperty(host, '_deviceRegistryById')
+  if (registry instanceof Map && registry.size > 0) return Promise.resolve()
+  const identify = readProperty(host, '_identifyLedgerGattService')
+  const publish = readProperty(host, '_publishDiscoveredDevices')
+  if (
+    !(registry instanceof Map) ||
+    typeof identify !== 'function' ||
+    typeof publish !== 'function'
+  ) {
+    return Promise.resolve()
+  }
+  const existing = inFlightBleSeed(host)
+  if (existing) return existing
+  const pending = fillPermittedBleRegistry(host).finally(() => {
+    if (Reflect.get(host, BLE_PERMITTED_SEED) === pending) {
+      Reflect.deleteProperty(host, BLE_PERMITTED_SEED)
+    }
+  })
+  Reflect.set(host, BLE_PERMITTED_SEED, pending)
+  return pending
+}
+
+// device-transport-kit-web-ble 1.3.2 listenToAvailableDevices only replays
+// _deviceRegistryById. getDevices() is the private _rediscoverPermittedDevice,
+// so a new tab would see no permitted device. Seed the registry before that listen.
+function patchWebBlePermittedDevices(): void {
+  if (bleListenPatched) return
+  bleListenPatched = true
+  const prototype: object = WebBleTransport.prototype
+  const listen = readProperty(prototype, 'listenToAvailableDevices')
+  if (typeof listen !== 'function') return
+  Reflect.set(prototype, 'listenToAvailableDevices', function (this: object) {
+    return from(seedPermittedBleDevices(this)).pipe(
+      switchMap(() => asObservable(Reflect.apply(listen, this, [])))
+    )
+  })
+}
+
 export function getLedgerDmk(): DeviceManagementKit {
+  patchWebBlePermittedDevices()
   if (!dmkInstance) {
     dmkInstance = new DeviceManagementKitBuilder()
       .addTransport(webHidTransportFactory)
@@ -322,6 +559,7 @@ export async function runLedgerAction<Output, ActionError, Intermediate>(
             )
             const wrappedError = new Error(formatLedgerError(details, lastLedgerCommand))
             Object.defineProperty(wrappedError, 'cause', { value: state.error })
+            attachLedgerOperationApp(wrappedError, operation)
             finish(() => reject(wrappedError))
           } else if (state.status === DeviceActionStatus.Stopped) {
             finish(() => reject(new Error('Ledger operation was cancelled')))
@@ -355,7 +593,7 @@ export async function openLedgerApp(
           deviceAction: new OpenAppDeviceAction({ input: { appName: name } })
         }),
         onInteraction,
-        'open_app',
+        `open_app:${name}`,
         signal
       ),
     async () => {
@@ -437,6 +675,108 @@ export async function withLedgerSession<T>(
     { mode: 'exclusive', ...(options.signal ? { signal: options.signal } : {}) },
     connect
   )
+}
+
+function waitForDiscoveredDevices(
+  source: Observable<DiscoveredDevice[]>,
+  options: {
+    readonly waitMs: number
+    readonly settleOnFirst: boolean
+    readonly signal?: AbortSignal
+  }
+): Promise<DiscoveredDevice[]> {
+  return new Promise((resolve, reject) => {
+    if (options.signal?.aborted) {
+      reject(abortReason(options.signal))
+      return
+    }
+    let latest: DiscoveredDevice[] = []
+    let settled = false
+    const held: { subscription?: Subscription } = {}
+    const stop = () => {
+      clearTimeout(timer)
+      held.subscription?.unsubscribe()
+      options.signal?.removeEventListener('abort', onAbort)
+    }
+    const finish = (devices: DiscoveredDevice[]) => {
+      if (settled) return
+      settled = true
+      stop()
+      resolve(devices)
+    }
+    const fail = (error: unknown) => {
+      if (settled) return
+      settled = true
+      stop()
+      reject(error)
+    }
+    const onAbort = () => fail(abortReason(options.signal))
+    const timer = setTimeout(() => finish(latest), options.waitMs)
+    options.signal?.addEventListener('abort', onAbort, { once: true })
+    held.subscription = source.subscribe({
+      next: devices => {
+        latest = devices
+        if (devices.length > 0 || options.settleOnFirst) finish(devices)
+      },
+      error: fail,
+      complete: () => finish(latest)
+    })
+    if (settled) held.subscription.unsubscribe()
+  })
+}
+
+export async function listPermittedLedgerDevices(
+  transport: LedgerTransport,
+  signal?: AbortSignal
+): Promise<DiscoveredDevice[]> {
+  signal?.throwIfAborted()
+  const seedAbort = new AbortController()
+  const stopSeed = () => seedAbort.abort()
+  const onAbort = () => stopSeed()
+  signal?.addEventListener('abort', onAbort)
+  const previousSignal = permittedListSignal
+  permittedListSignal = seedAbort.signal
+  try {
+    return await waitForDiscoveredDevices(
+      getLedgerDmk().listenToAvailableDevices({
+        transport: transportIdentifier(transport)
+      }),
+      {
+        waitMs:
+          transport === 'bluetooth' ? BLE_PERMITTED_DEVICE_WAIT_MS : USB_PERMITTED_DEVICE_WAIT_MS,
+        settleOnFirst: transport === 'bluetooth',
+        signal
+      }
+    )
+  } catch (error) {
+    if (signal?.aborted) throw error
+    logger.error(
+      `[Hardware signing] Ledger device list failed: ${formatHardwareSigningError(error)}`
+    )
+    return []
+  } finally {
+    stopSeed()
+    signal?.removeEventListener('abort', onAbort)
+    if (permittedListSignal === seedAbort.signal) permittedListSignal = previousSignal
+  }
+}
+
+export async function probeLedgerDevice(
+  transport: LedgerTransport,
+  device: DiscoveredDevice,
+  signal?: AbortSignal
+): Promise<void> {
+  signal?.throwIfAborted()
+  const controller = new AbortController()
+  const abortProbe = () => controller.abort()
+  const timer = setTimeout(abortProbe, LEDGER_PROBE_TIMEOUT_MS)
+  signal?.addEventListener('abort', abortProbe, { once: true })
+  try {
+    await withLedgerSession({ transport, device, signal: controller.signal }, async () => undefined)
+  } finally {
+    clearTimeout(timer)
+    signal?.removeEventListener('abort', abortProbe)
+  }
 }
 
 async function withLedgerSigner<T>(
@@ -592,6 +932,46 @@ export async function exportLedgerAccount(params: {
         deviceName: device.deviceModel.name,
         appVersion
       }
+    },
+    params.onInteraction,
+    params.device,
+    params.signal
+  )
+}
+
+export async function exportLedgerZcashShieldedAddresses(params: {
+  transport: LedgerTransport
+  network: Network
+  accountIndexes: readonly number[]
+  onInteraction?: (interaction: string) => void
+  device?: DiscoveredDevice
+  signal?: AbortSignal
+}): Promise<readonly LedgerZcashShieldedAddress[]> {
+  return withLedgerSigner(
+    params.transport,
+    async ({ signer }) => {
+      const previews: LedgerZcashShieldedAddress[] = []
+      for (const accountIndex of params.accountIndexes) {
+        const shielded = await runAction(
+          signer.getShieldedAddress(getLedgerShieldedAddressPath(params.network, accountIndex), {
+            checkOnDevice: false
+          }),
+          params.onInteraction,
+          'zcash_get_shielded_address',
+          params.signal
+        )
+        const recipient = parseZcashRecipient(shielded.address, params.network)
+        if (recipient.scheme !== 'zcash-full-unified') {
+          throw new Error('Ledger returned an unexpected Zcash address')
+        }
+        previews.push({
+          derivationPath: getZip32AccountPath(params.network, accountIndex),
+          displayAddress: recipient.address,
+          accountHdIndex: accountIndex,
+          network: params.network
+        })
+      }
+      return previews
     },
     params.onInteraction,
     params.device,

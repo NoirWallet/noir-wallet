@@ -1,4 +1,5 @@
-import type { DAppManager } from '@/core/dapp/dapp-manager'
+import type { AccountRef, DAppManager } from '@/core/dapp/dapp-manager'
+import type { Caip25StoredScope } from '@/core/dapp/caip25'
 
 type EvmNetworkMigrationManager = Pick<
   DAppManager,
@@ -29,6 +30,91 @@ export async function initializeEvmSiteNetworks(
       )
         continue
       throw error
+    }
+  }
+}
+
+export interface EvmDAppNetworkActor {
+  readonly walletId: string
+  readonly accountId: string
+  readonly chainIds: readonly string[]
+}
+
+export interface CurrentDAppEvmNetworkCatalogEntry {
+  readonly chainId: string
+  readonly displayName: string
+  readonly iconChain: string
+}
+
+export interface CurrentDAppEvmNetworkReadInput {
+  readonly origin: string
+  readonly sourceChainId: string
+  readonly actor: EvmDAppNetworkActor | null
+  readonly networkMode: string
+  readonly networkModeMatches: boolean
+  readonly authorizedAccounts: readonly AccountRef[] | null
+  readonly authorizationRevision: number
+  readonly authorizationSnapshot: string
+  readonly unlockEpoch: string | null
+  readonly runtimeKey: string
+  readonly catalog: readonly CurrentDAppEvmNetworkCatalogEntry[]
+  readonly caip25Scopes: readonly Caip25StoredScope[] | null
+}
+
+export function evmDAppNetworkActorAuthorized(
+  actor: EvmDAppNetworkActor | null,
+  accounts: readonly AccountRef[] | null | undefined
+): actor is EvmDAppNetworkActor {
+  return (
+    !!actor &&
+    !!accounts?.some(
+      account => account.walletId === actor.walletId && account.accountId === actor.accountId
+    )
+  )
+}
+
+export function resolveCurrentDAppEvmNetworkState(
+  input: CurrentDAppEvmNetworkReadInput
+): CurrentDAppEvmNetworkState | null {
+  if (
+    !evmDAppNetworkActorAuthorized(input.actor, input.authorizedAccounts) ||
+    !input.networkModeMatches ||
+    !input.unlockEpoch ||
+    !input.actor.chainIds.includes(input.sourceChainId)
+  ) {
+    return null
+  }
+  const actor = input.actor
+  const options = input.catalog
+    .filter(network => actor.chainIds.includes(network.chainId))
+    .filter(
+      network =>
+        !input.caip25Scopes ||
+        input.caip25Scopes.some(
+          scope =>
+            scope.chainId === network.chainId &&
+            (scope.accounts === undefined ||
+              scope.accounts.some(
+                account =>
+                  account.walletId === actor.walletId && account.accountId === actor.accountId
+              ))
+        )
+    )
+    .map(({ chainId, displayName, iconChain }) => ({ chainId, displayName, iconChain }))
+  return {
+    origin: input.origin,
+    activeChainId: input.sourceChainId,
+    options,
+    selectionContext: {
+      origin: input.origin,
+      walletId: actor.walletId,
+      accountId: actor.accountId,
+      networkMode: input.networkMode,
+      activeChainId: input.sourceChainId,
+      authorizationRevision: input.authorizationRevision,
+      authorizationSnapshot: input.authorizationSnapshot,
+      unlockEpoch: input.unlockEpoch,
+      runtimeKey: input.runtimeKey
     }
   }
 }

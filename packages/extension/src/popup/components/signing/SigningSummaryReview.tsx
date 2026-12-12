@@ -8,6 +8,7 @@ import {
   useCopyToClipboard
 } from '@/popup/components/common/CopyToast'
 import { AmountDisplay } from '@/popup/components/common/AmountDisplay'
+import { ChainIcon } from '@/popup/components/common/ChainIcon'
 import { TokenIcon } from '@/popup/components/tokens/TokenIcon'
 import { ApprovalWindowLayout } from '@/popup/components/dapp/ApprovalWindowLayout'
 import {
@@ -49,6 +50,8 @@ export interface SigningSummaryReviewProps {
   readonly notice?: ReactNode
   readonly walletTitle?: string
   readonly evmPresentation?: EvmReviewPresentationOptions
+  readonly confirmLabel?: string
+  readonly confirmLoading?: boolean
   readonly onReject: () => void
   readonly onConfirm: () => void
 }
@@ -88,6 +91,22 @@ function ReviewValue({
         </span>
       )}
     </p>
+  )
+}
+
+function walletNetworkValue(chainName: string, networkName: string, iconChain?: string): ReactNode {
+  if (!iconChain) return `${chainName} · ${networkName}`
+  return (
+    <span className="inline-flex max-w-full items-center justify-end gap-1.5">
+      <ChainIcon
+        chain={iconChain}
+        width={16}
+        height={16}
+        className="rounded-full"
+        showTooltip={false}
+      />
+      <span className="min-w-0 truncate">{networkName}</span>
+    </span>
   )
 }
 
@@ -431,6 +450,8 @@ export function SigningSummaryReview({
   notice,
   walletTitle,
   evmPresentation,
+  confirmLabel: confirmLabelOverride,
+  confirmLoading = false,
   onReject,
   onConfirm
 }: SigningSummaryReviewProps) {
@@ -445,7 +466,7 @@ export function SigningSummaryReview({
     ? model.issues.filter(issue => issue.code !== 'unrecognized-call')
     : model.issues
   const isCaution = model.level === 'caution' && visibleIssues.length > 0
-  const confirmLabel = isBlocked
+  const reviewConfirmLabel = isBlocked
     ? 'Signing blocked'
     : isCaution
       ? 'Confirm anyway'
@@ -454,6 +475,8 @@ export function SigningSummaryReview({
         : model.operation === 'message'
           ? 'Sign message'
           : 'Confirm'
+  const renderedConfirmLabel =
+    !isBlocked && confirmLabelOverride !== undefined ? confirmLabelOverride : reviewConfirmLabel
   const requestTone = isBlocked ? 'blocked' : isCaution ? 'caution' : 'standard'
 
   return (
@@ -474,10 +497,10 @@ export function SigningSummaryReview({
             size="lg"
             className="flex-1"
             disabled={isBlocked || confirmDisabled}
-            isLoading={isSubmitting}
+            isLoading={isSubmitting || confirmLoading}
             onClick={onConfirm}
           >
-            {confirmLabel}
+            {renderedConfirmLabel}
           </Button>
         </div>
       }
@@ -511,7 +534,10 @@ export function SigningSummaryReview({
           <ApprovalContextCard
             ariaLabel="Signing context"
             rows={[
-              { label: 'Network', value: `${chainName} · ${networkName}` },
+              {
+                label: 'Network',
+                value: walletNetworkValue(chainName, networkName, iconChain)
+              },
               { label: 'Account', value: accountName },
               { label: 'Address', value: accountAddress, code: true, title: accountAddress }
             ]}
