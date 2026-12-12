@@ -314,6 +314,7 @@ export function buildVisibleAccountList(input: {
         uniqueSearchAddresses([
           account.addresses.shielded,
           account.addresses.transparent,
+          account.addresses.bonsai ?? '',
           ...catalogAddresses(catalogByAccount.get(accountListKey(wallet.id, account.id)))
         ])
       ),

@@ -1,0 +1,570 @@
+import { Icon } from '@iconify/react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { useLocation, useSearchParams } from 'react-router-dom'
+import { ZEC_DECIMALS } from '@/config/wallet'
+import { getZcashChainId } from '@/core/chains/registry'
+import {
+  getFundingAmountError,
+  getFundingAmountErrorCopy,
+  getFundingBalance
+} from '@/core/wallet/funding-balance'
+import { classifyError } from '@/lib/errors'
+import { formatSortAddress } from '@/lib/format'
+import { formatBaseUnitDecimalAmount, formatFiatAmount } from '@/lib/number-format'
+import { cn } from '@/lib/utils'
+import {
+  CopyFeedbackIcon,
+  CopyToast,
+  useCopyToClipboard
+} from '@/popup/components/common/CopyToast'
+import { TokenIcon } from '@/popup/components/tokens/TokenIcon'
+import { SendAmountRow } from '@/popup/components/transaction/SendInputCards'
+import { TransactionReferenceValue } from '@/popup/components/transaction/TransactionReferenceValue'
+import { TransactionResultDetailRow } from '@/popup/components/transaction/TransactionResult'
+import { TransactionNotice } from '@/popup/components/transaction/TransactionNotice'
+import { Dialog, DialogContent, DialogTitle } from '@/popup/components/ui/dialog'
+import { Button } from '@/popup/components/ui/button'
+import { Checkbox } from '@/popup/components/ui/checkbox'
+import { ZcashFundingBadge } from '@/popup/components/zcash/ZcashFundingBadge'
+import { useZcashUsdPrice } from '@/popup/hooks/useAssetPrices'
+import { useZcashBalance } from '@/popup/hooks/usePortfolioSnapshot'
+import { useTransaction, type TransactionResult } from '@/popup/hooks/useTransaction'
+import { useNavigate } from '@/popup/provider/Router'
+import { formatChainTransactionExplorerUrl } from '@/popup/services/chain-explorer'
+import {
+  migrationAddresses,
+  migrationSubmissionParams,
+  parseMigrationAmount,
+  quoteMigration,
+  readMigrationSource,
+  type MigrationContext,
+  type MigrationDraft,
+  type MigrationQuote
+} from '@/popup/services/quantum-safe-migration'
+import { useWalletStore } from '@/store/wallet-store'
+import { useSettingsStore } from '@/store/settings-store'
+import { useAccountDataStore } from '@/store/account-data-store'
+
+const formatZec = (zats: string) => formatBaseUnitDecimalAmount(zats, ZEC_DECIMALS)
+const zec = { symbol: 'ZEC', nativeChain: 'zcash', networkName: 'Zcash' } as const
+const maxAttempts = 3
+
+export function QuantumSafeMigrationPage() {
+  const [params] = useSearchParams()
+  const location = useLocation()
+  const source = readMigrationSource(params)
+  const network = useWalletStore(state => state.currentNetwork)
+  const wallet = useWalletStore(state => state.getCurrentWallet())
+  const account = useWalletStore(state => state.getCurrentAccount())
+  const { goBackIfPrevious, replace } = useNavigate()
+  const home = source === 'shielded' ? '/?domain=shield' : '/'
+  const origin = location.state?.backgroundLocation
+  const leave = () => {
+    if (!origin || !goBackIfPrevious(origin.pathname + origin.search)) replace(home)
+  }
+  const context = source && migrationAddresses(network, wallet, account, source)
+  if (!context) {
+    return (
+      <Dialog open onOpenChange={leave}>
+        <DialogContent position="bottom" aria-describedby={undefined}>
+          <DialogTitle>Quantum-Safe</DialogTitle>
+          <TransactionNotice message="Quantum-Safe is unavailable for this account." />
+        </DialogContent>
+      </Dialog>
+    )
+  }
+  const entryAmount: unknown = location.state?.amount
+  return (
+    <MigrationForm
+      key={JSON.stringify(context)}
+      context={context}
+      initialDraft={{
+        kind: typeof entryAmount === 'string' && location.state?.kind === 'max' ? 'max' : 'exact',
+        amount: typeof entryAmount === 'string' ? entryAmount : ''
+      }}
+      onBack={leave}
+    />
+  )
+}
+
+function useMigrationForm(scope: MigrationContext, initialDraft: MigrationDraft) {
+  const [error, setError] = useState<string | null>(null)
+  const [{ kind, amount }, setDraft] = useState(initialDraft)
+  const [attempt, setAttempt] = useState(0)
+  const [review, setReview] = useState<MigrationQuote | null>(null)
+  const [acknowledged, setAcknowledged] = useState(false)
+  const [busy, setBusy] = useState<'max' | 'review' | 'submit' | null>(null)
+  const [result, setResult] = useState<TransactionResult | null>(null)
+  const { sendTransaction } = useTransaction()
+  const inFlight = useRef(false)
+  const mounted = useRef(false)
+  const cached = useZcashBalance(scope.network, scope.walletId, scope.accountId)
+  const balance = getFundingBalance(cached, scope.source)
+
+  useEffect(() => {
+    mounted.current = true
+    return () => {
+      mounted.current = false
+    }
+  }, [])
+
+  const cancelReview = () => {
+    if (inFlight.current) return
+    setReview(null)
+    setAcknowledged(false)
+  }
+
+  useEffect(() => {
+    if (!review || busy === 'submit' || result) return
+    const timer = window.setTimeout(
+      () => {
+        setReview(null)
+        setAcknowledged(false)
+        setError('The quote expired. Review a new quote.')
+      },
+      Math.max(0, review.expiresAt - Date.now())
+    )
+    return () => window.clearTimeout(timer)
+  }, [review, busy, result])
+
+  const run = async (stage: NonNullable<typeof busy>, action: () => Promise<void>) => {
+    if (inFlight.current) return
+    inFlight.current = true
+    setBusy(stage)
+    setError(null)
+    try {
+      await action()
+    } catch (cause) {
+      if (mounted.current) setError(classifyError(cause).userMessage)
+    } finally {
+      inFlight.current = false
+      if (mounted.current) setBusy(null)
+    }
+  }
+
+  const amountZats = parseMigrationAmount(amount)
+  const amountError =
+    amount && !amountZats
+      ? 'Enter a positive ZEC amount with up to 8 decimal places.'
+      : amountZats && cached && kind === 'exact'
+        ? getFundingAmountErrorCopy(getFundingAmountError(amount, balance))
+        : undefined
+  const canReview = Boolean(
+    amountZats && !amountError && (scope.source !== 'shielded' || acknowledged)
+  )
+  return {
+    amount,
+    maximum: kind === 'max',
+    busy,
+    error,
+    amountError,
+    balance: cached ? balance.available : null,
+    review,
+    acknowledged,
+    result,
+    attempt,
+    canReview,
+    setAcknowledged,
+    cancelReview,
+    retry: () => {
+      setResult(null)
+      cancelReview()
+    },
+    edit: (value: string) => {
+      setDraft({ kind: 'exact', amount: value })
+      setAcknowledged(false)
+      setError(null)
+    },
+    selectMax: () =>
+      void run('max', async () => {
+        const quote = await quoteMigration(scope, { kind: 'max' })
+        if (!mounted.current) return
+        setDraft({ kind: 'max', amount: formatZec(quote.amountZats) })
+        setAcknowledged(false)
+      }),
+    openReview: () =>
+      void run('review', async () => {
+        if (!canReview) return
+        const quote = await quoteMigration(scope, { kind, amount })
+        if (!mounted.current) return
+        setDraft({ kind, amount: formatZec(quote.amountZats) })
+        if (scope.source === 'shielded' && amountZats !== quote.amountZats) {
+          setAcknowledged(false)
+          setError('The amount changed. Confirm the updated amount before continuing.')
+          return
+        }
+        setReview(quote)
+      }),
+    confirm: () =>
+      void run('submit', async () => {
+        if (!review || (scope.source === 'shielded' && !acknowledged)) return
+        const params = migrationSubmissionParams(scope, review, acknowledged)
+        setAttempt(current => current + 1)
+        const outcome = await sendTransaction({
+          ...params,
+          onCreated: (transaction, accountKey) => {
+            if (mounted.current)
+              setResult({ step: 'pending', transactionId: transaction.id, accountKey })
+          }
+        })
+        if (mounted.current) setResult(current => ({ ...current, ...outcome }))
+      })
+  }
+}
+
+function MigrationForm({
+  context,
+  initialDraft,
+  onBack
+}: {
+  context: MigrationContext
+  initialDraft: MigrationDraft
+  onBack: () => void
+}) {
+  const form = useMigrationForm(context, initialDraft)
+  const [editingAmount, setEditingAmount] = useState(false)
+  const amountError = editingAmount ? undefined : form.amountError
+  const { busy, review, result, amount, balance, attempt } = form
+  const price = useZcashUsdPrice(context.network)
+  const hidden = useSettingsStore(state => state.balancesHidden)
+  const transaction = useAccountDataStore(state =>
+    result?.accountKey && result.transactionId
+      ? state.getTransactions(result.accountKey).find(record => record.id === result.transactionId)
+      : undefined
+  )
+  const shield = context.source === 'shielded'
+  const showingResult = busy === 'submit' || Boolean(result)
+  const txHash = transaction?.txHash || result?.txHash
+  const confirmed = transaction?.status === 'success' && Boolean(txHash)
+  const broadcast = Boolean(txHash) && !transaction?.submissionUnknown
+  const uncertain =
+    !broadcast &&
+    transaction?.status !== 'failed' &&
+    (transaction?.submissionUnknown || (result?.step === 'pending' && busy !== 'submit'))
+  const failed =
+    !confirmed && !uncertain && (result?.step === 'failed' || transaction?.status === 'failed')
+  const hasSubmission = Boolean(txHash || transaction?.submissionUnknown)
+  const retry = failed && !hasSubmission && attempt < maxAttempts
+  const heading = shield ? 'Quantum-Safe' : 'Upgrade to Quantum-Safe'
+  const close = review && !showingResult ? form.cancelReview : onBack
+  const parties = [
+    { label: 'From', address: context.from, source: context.source },
+    { label: 'To', address: context.to, source: 'bonsai' }
+  ] as const
+  const fee = review && formatZec(review.nu8.feeZats)
+  const fiat = (value: string) => formatFiatAmount(Number(value) * price, { showSign: true })
+  const details = fee && (
+    <>
+      {parties.map(({ label, address, source }) => (
+        <TransactionResultDetailRow key={label} label={label}>
+          <span className="inline-flex flex-wrap items-center justify-end gap-x-2" title={address}>
+            <ZcashFundingBadge source={source} />
+            {formatSortAddress(address)}
+          </span>
+        </TransactionResultDetailRow>
+      ))}
+      <TransactionResultDetailRow label="Network fee">
+        {price > 0 && <>~ {fiat(fee)} </>}
+        <span className="text-xs text-muted">{fee} ZEC</span>
+      </TransactionResultDetailRow>
+    </>
+  )
+
+  return (
+    <Dialog open onOpenChange={open => !open && close()}>
+      <DialogContent
+        position="bottom"
+        scroll="body"
+        aria-describedby={undefined}
+        onOpenAutoFocus={event => event.preventDefault()}
+        onPointerDownOutside={event => event.preventDefault()}
+        overlayClassName="bg-black/50 backdrop-blur-none"
+        className={cn(
+          'max-h-[calc(100dvh-12px)]! gap-0 bg-popover px-4 pb-7 pt-5',
+          review ? 'h-[526px]' : shield ? 'h-[598px] pb-5' : 'h-[434px]'
+        )}
+      >
+        <div
+          key={showingResult ? 'status' : review ? 'review' : 'edit'}
+          className="-mx-4 min-h-0 flex-1 overflow-y-auto overscroll-contain px-4"
+        >
+          {showingResult ? (
+            <>
+              <div role="status" className="flex flex-col items-center pt-16 text-center">
+                <span className="mb-4 grid size-16 place-items-center rounded-full bg-foreground/10 text-primary">
+                  <Icon
+                    icon={
+                      confirmed
+                        ? 'lucide:check'
+                        : failed
+                          ? 'lucide:triangle-alert'
+                          : 'lucide:loader-circle'
+                    }
+                    className={cn(
+                      'size-8',
+                      failed && 'text-warning',
+                      !failed && !confirmed && 'animate-spin'
+                    )}
+                  />
+                </span>
+                <DialogTitle className="text-xl font-medium leading-[38px]">
+                  {confirmed
+                    ? 'Funds Migrated'
+                    : failed
+                      ? 'Migration didn’t complete'
+                      : uncertain
+                        ? 'Checking migration status'
+                        : shield
+                          ? 'Migrating Shielded ZEC'
+                          : 'Migrating Legacy ZEC'}
+                </DialogTitle>
+              </div>
+              {confirmed ? (
+                <div className="mt-12">{details}</div>
+              ) : failed ? (
+                <>
+                  <p className="mb-6 mt-2 text-center text-sm text-muted">
+                    {hasSubmission
+                      ? 'Check the transaction in Activity before trying again.'
+                      : `Your funds are still on the ${shield ? 'shielded' : 'legacy'} address. Nothing was moved.`}
+                  </p>
+                  <TransactionResultDetailRow label="Reason">
+                    <span className="break-normal [overflow-wrap:anywhere]">
+                      {result?.error ?? transaction?.failureReason ?? 'Transaction failed'}
+                    </span>
+                  </TransactionResultDetailRow>
+                  <TransactionResultDetailRow label="Attempt">
+                    {attempt} of {maxAttempts}
+                  </TransactionResultDetailRow>
+                </>
+              ) : (
+                <MigrationProgress shield={shield} submitted={broadcast} uncertain={uncertain}>
+                  {txHash && (
+                    <div className="flex items-center gap-1.5 text-xs font-normal text-muted">
+                      Tx ID:
+                      <MigrationTransactionHash
+                        key={txHash}
+                        hash={txHash}
+                        network={context.network}
+                        compact
+                      />
+                    </div>
+                  )}
+                </MigrationProgress>
+              )}
+              {(confirmed || failed) && (
+                <TransactionResultDetailRow label="Tx ID">
+                  {txHash ? (
+                    <MigrationTransactionHash
+                      key={txHash}
+                      hash={txHash}
+                      network={context.network}
+                    />
+                  ) : (
+                    <span className="text-muted">Not available</span>
+                  )}
+                </TransactionResultDetailRow>
+              )}
+            </>
+          ) : (
+            <>
+              <DialogTitle className="pr-9 font-medium leading-6">{heading}</DialogTitle>
+              {review ? (
+                <>
+                  <div className="mb-3 mt-14 flex flex-col items-center gap-1.5">
+                    <TokenIcon {...zec} size={46} />
+                    <div
+                      className={cn(
+                        'mt-1 font-medium tabular-nums',
+                        amount.length > 14 ? 'text-xl' : 'text-[32px] leading-10'
+                      )}
+                    >
+                      {amount} <span className="text-lg">ZEC</span>
+                    </div>
+                    {price > 0 && <span className="text-xs text-muted">{fiat(amount)}</span>}
+                  </div>
+                  {details}
+                </>
+              ) : (
+                <>
+                  <p className="mt-3 text-sm leading-[18px] text-muted">
+                    {shield
+                      ? 'Unshield ZEC from your shielded balance to your quantum-safe public address. This adds signature protection and gives up privacy.'
+                      : 'Your legacy transparent ZEC is not protected by post-quantum signatures. Migrate your funds to a quantum-safe address for enhanced security.'}
+                  </p>
+                  <div className={cn('mb-4 flex items-center gap-2', shield ? 'mt-4' : 'mt-7')}>
+                    {parties.map(({ label, address, source }) => (
+                      <div
+                        key={label}
+                        className="min-w-0 flex-1 rounded-xl border border-white/10 p-2.5 text-sm last:relative last:ml-4"
+                      >
+                        {label === 'To' && (
+                          <Icon
+                            icon="lucide:chevron-right"
+                            className="absolute -left-5 top-1/2 size-4 -translate-y-1/2 text-muted"
+                          />
+                        )}
+                        <div className="mb-1.5 flex items-center gap-1.5 text-muted">
+                          {label}
+                          <ZcashFundingBadge source={source} />
+                        </div>
+                        <span title={address}>{formatSortAddress(address)}</span>
+                      </div>
+                    ))}
+                  </div>
+                  <SendAmountRow
+                    asset={zec}
+                    balance={{ value: balance, hidden }}
+                    amount={{
+                      ariaLabel: 'ZEC amount',
+                      value: amount,
+                      onChange: form.edit,
+                      onFocus: () => setEditingAmount(true),
+                      onBlur: () => setEditingAmount(false),
+                      disabled: Boolean(busy),
+                      invalid: Boolean(amountError)
+                    }}
+                    maximum={{
+                      selected: form.maximum,
+                      loading: busy === 'max',
+                      onClick: form.selectMax,
+                      disabled: balance === '0' || Boolean(busy)
+                    }}
+                  />
+                  {shield && (
+                    <>
+                      <div className="wallet-warning-panel mt-3 p-2.5 text-[13px] leading-[17px] text-muted">
+                        <h3 className="mb-1.5 flex items-center gap-1.5 text-sm font-medium text-warning">
+                          <Icon icon="lucide:info" />
+                          Privacy Warning
+                        </h3>
+                        Your migrated amount, transparent balance, and subsequent transparent
+                        transactions will be publicly visible on the blockchain.
+                        <strong className="block font-medium text-warning">
+                          Your migrated funds will no longer be shielded.
+                        </strong>
+                      </div>
+                      <label className="mt-3 flex cursor-pointer items-start gap-2 text-[13px] leading-[17px] text-muted">
+                        <Checkbox
+                          checked={form.acknowledged}
+                          disabled={Boolean(busy)}
+                          onCheckedChange={checked => form.setAcknowledged(checked === true)}
+                        />
+                        I understand this amount becomes visible on-chain, and this transfer cannot
+                        be undone.
+                      </label>
+                    </>
+                  )}
+                </>
+              )}
+              {(amountError || form.error) && (
+                <TransactionNotice message={amountError || form.error} />
+              )}
+            </>
+          )}
+        </div>
+        {showingResult ? (
+          (confirmed || failed) && (
+            <Button
+              size="wallet"
+              variant="secondary"
+              className="mt-3 border border-white/10 font-medium"
+              disabled={retry && busy === 'submit'}
+              onClick={retry ? form.retry : onBack}
+            >
+              {retry && <Icon icon="lucide:refresh-cw" />}
+              {retry ? 'Retry Migration' : 'Done'}
+            </Button>
+          )
+        ) : (
+          <Button
+            size="wallet"
+            className="mt-3"
+            disabled={Boolean(busy) || (!review && !form.canReview)}
+            isLoading={busy === 'review'}
+            onClick={review ? form.confirm : form.openReview}
+          >
+            {review ? 'Confirm' : shield ? 'Migrate Funds' : 'Upgrade to Quantum-safe'}
+          </Button>
+        )}
+      </DialogContent>
+    </Dialog>
+  )
+}
+
+function MigrationTransactionHash({
+  hash,
+  network,
+  compact
+}: {
+  hash: string
+  network: MigrationContext['network']
+  compact?: boolean
+}) {
+  const { copyToClipboard, showToast, copyFailed, isCopied } = useCopyToClipboard()
+  return (
+    <span className="inline-flex items-center gap-1.5">
+      <TransactionReferenceValue
+        compact={compact}
+        hash={hash}
+        url={formatChainTransactionExplorerUrl(getZcashChainId(network), hash, network)}
+      />
+      <button
+        type="button"
+        aria-label={isCopied() ? 'Copied transaction hash' : 'Copy transaction hash'}
+        className="flex size-6 shrink-0 items-center justify-center rounded-sm text-muted hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring"
+        onClick={() => void copyToClipboard(hash)}
+      >
+        <CopyFeedbackIcon copied={isCopied()} width={14} />
+      </button>
+      <CopyToast show={showToast} error={copyFailed} />
+    </span>
+  )
+}
+
+function MigrationProgress({
+  shield,
+  submitted,
+  uncertain,
+  children
+}: {
+  shield: boolean
+  submitted: boolean
+  uncertain: boolean
+  children: ReactNode
+}) {
+  const steps = [
+    'Building the migration transaction',
+    shield ? 'Signing with your shielded key' : 'Signing with your legacy key',
+    'Broadcasting to Zcash',
+    'Waiting for confirmation'
+  ]
+  return (
+    <ol className="mx-auto mt-8 max-w-[264px] space-y-7 text-sm font-medium">
+      {steps.map((label, index) => {
+        const complete = submitted && index < 3
+        const current = index === (submitted ? 3 : uncertain ? 2 : 0)
+        return (
+          <li key={label} className="grid grid-cols-[24px_1fr] items-center gap-x-3">
+            <span
+              className={cn(
+                'grid size-6 place-items-center rounded-full bg-foreground/10',
+                (complete || current) && 'bg-primary/15 text-primary'
+              )}
+            >
+              {complete ? (
+                <Icon icon="lucide:check" />
+              ) : (
+                current && <Icon icon="lucide:loader-circle" className="animate-spin" />
+              )}
+            </span>
+            {label}
+            {index === steps.length - 1 && children && (
+              <div className="col-start-2">{children}</div>
+            )}
+          </li>
+        )
+      })}
+    </ol>
+  )
+}

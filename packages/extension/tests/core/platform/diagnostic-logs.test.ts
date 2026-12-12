@@ -73,6 +73,12 @@ test('diagnostic serialization removes wallet secrets, identifiers, URLs, and am
   const address = `u1${'a'.repeat(70)}`
   const solanaAddress = '1'.repeat(32)
   const bitcoinAddress = `bc1q${'a'.repeat(35)}`
+  const extendedZcashAddresses = ['tu1', 'tutest1', 'zu1', 'zutest1', 'tex1', 'textest1'].flatMap(
+    prefix => {
+      const value = `${prefix}${'0qpzry'.repeat(7)}`
+      return [value, value.toUpperCase()]
+    }
+  )
   const rawBinary = new Uint8Array([11, 22, 33, 44])
   const serialized = serializeDiagnosticArgs([
     {
@@ -85,7 +91,8 @@ test('diagnostic serialization removes wallet secrets, identifiers, URLs, and am
       jsonDetails: `{"privateKey":"json-private-key","address":"${address}","amount":9.75}`,
       chainAddresses: `${solanaAddress} ${bitcoinAddress}`,
       message: `balance=1.25 sent to ${address} at https://private.example/path`
-    }
+    },
+    ...extendedZcashAddresses.map(value => `Invalid recipient ${value}`)
   ])
 
   for (const value of [
@@ -96,6 +103,7 @@ test('diagnostic serialization removes wallet secrets, identifiers, URLs, and am
     address,
     solanaAddress,
     bitcoinAddress,
+    ...extendedZcashAddresses,
     '12.34',
     '1.25',
     '9.75',

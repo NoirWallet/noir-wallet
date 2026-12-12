@@ -19,14 +19,21 @@ export function getFundingSourceUnavailableReason(
 export function getFundingSourceOptions(
   balance: ZcashBalance | null | undefined,
   addresses: Readonly<Partial<Record<FundingSource, string>>>,
-  keySource: KeySource | undefined
+  keySource: KeySource | undefined,
+  includeBonsai = false
 ): FundingSourceOption[] {
-  return (['shielded', 'transparent'] as const).map(type => ({
-    type,
-    address: addresses[type] ?? '',
-    ...getFundingBalance(balance, type),
-    disabledReason:
-      getFundingSourceUnavailableReason(keySource, type) ??
-      (addresses[type] ? undefined : 'Address is not available yet.')
-  }))
+  const sources: FundingSource[] = ['shielded', 'transparent']
+  const account = balance?.bonsaiAccount
+  if (includeBonsai && (keySource ?? 'software') === 'software' && account) sources.push('bonsai')
+  return sources.map(type => {
+    const address = (type === 'bonsai' ? account?.defaultAddress : addresses[type]) ?? ''
+    return {
+      type,
+      address,
+      ...getFundingBalance(balance, type),
+      disabledReason:
+        getFundingSourceUnavailableReason(keySource, type) ??
+        (address ? undefined : 'Address is not available yet.')
+    }
+  })
 }

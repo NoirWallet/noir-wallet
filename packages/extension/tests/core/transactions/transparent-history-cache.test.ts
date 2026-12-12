@@ -321,7 +321,10 @@ test.describe('Transparent history transaction cache', () => {
           }
         })
       }
-      const observed = await readExternalReceiveConfirmations(transactions, 'https://node.example')
+      const observed = await readExternalReceiveConfirmations(transactions, {
+        nodeRpcUrl: 'https://node.example',
+        rpcUrl: ''
+      })
       expect(queried.sort()).toEqual([matureHash, immatureHash, mismatchedHash, transparentHash])
       const updated = applyExternalReceiveConfirmations(transactions, observed)
       expect(updated).toEqual([

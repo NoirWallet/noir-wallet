@@ -1,12 +1,13 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { zcashWalletRuntimeClient } from '@/popup/services/zcash-wallet-runtime-client'
-import { marginalFeeForTier } from '@/core/zcash/fee-policy'
+import { getNu8SendQuoteFailure } from '@/popup/services/zcash-send-validation'
+import { marginalFeeForTier, type DepositEstimate } from '@/core/zcash/fee-policy'
 import { ZCASH_SYNC_REQUIRED } from '@/core/zcash/transfer-result'
-import type { FeeQuote, FeeTier, QuotedFeeEstimate } from '@/config/fee'
+import type { FeeQuote, FeeTier } from '@/config/fee'
 import { useSettingsStore } from '@/store/settings-store'
 import { getChainEndpointRuntimeKey } from '@/core/chains/chain-endpoint-settings'
 import { useWalletStore } from '@/store/wallet-store'
-import type { FundingSource } from '@/types'
+import type { FundingSource, Nu8PaymentReview } from '@/types'
 import { classifyError } from '@/lib/errors'
 import {
   isZcashSendSyncRequired,
@@ -19,6 +20,9 @@ interface TierEstimate {
   insufficientBalance: boolean
   feeZats: number | null
   feeQuote: FeeQuote | null
+  nu8?: Nu8PaymentReview
+  amountZats?: string
+  retryable?: boolean
   loading: boolean
   error: boolean
   errorMessage: string | null
@@ -26,6 +30,8 @@ interface TierEstimate {
 }
 
 export interface FeeEstimateState extends TierEstimate {
+  feeTier: FeeTier
+  fastAvailable: boolean
   feeByTier: Record<FeeTier, number | null>
   loadingByTier: Record<FeeTier, boolean>
   waitingForSync: boolean
@@ -38,10 +44,11 @@ interface UseFeeEstimateArgs {
   amount?: string
   memo?: string
   fundingSource?: FundingSource
+  sourceAddress?: string
   feeTier?: FeeTier
   enabled?: boolean
   debounceMs?: number
-  estimate?: (tier: FeeTier) => Promise<QuotedFeeEstimate>
+  estimate?: (tier: FeeTier) => Promise<DepositEstimate>
   scopeKey?: string
   syncRecovery?: ZcashSendSyncRecoveryOptions
 }
@@ -67,6 +74,7 @@ function useEstimateForTier(
     amount,
     memo,
     fundingSource = 'shielded',
+    sourceAddress,
     feeTier = 'standard',
     enabled = true,
     debounceMs = 500,
@@ -84,7 +92,11 @@ function useEstimateForTier(
   const retry = useCallback(() => {
     if (canEstimateNormally()) setGeneration(value => value + 1)
   }, [canEstimateNormally])
-  const active = enabled && (type === 'shield' || (!!to && !!amount && Number(amount) > 0))
+  const active =
+    enabled &&
+    (type === 'shield' ||
+      (!!to && (Number(amount) > 0 || (!!sourceAddress && amount === undefined)))) &&
+    (!sourceAddress || selected)
   const key = JSON.stringify([draftKey, feeTier, active, scopeKey, generation])
 
   const request = useCallback(
@@ -95,38 +107,51 @@ function useEstimateForTier(
       setState({ ...emptyEstimate, loading: true, key })
       try {
         let expectedQuoteId: string | undefined
-        const result = estimate
-          ? await estimate(feeTier)
-          : await (async () => {
-              const quote = await zcashWalletRuntimeClient.getFeeQuote()
-              expectedQuoteId = quote.id
-              const marginalFeeZats = marginalFeeForTier(feeTier, quote.standardMarginalFeeZats)
-              return type === 'shield'
-                ? zcashWalletRuntimeClient.estimateShieldFee(marginalFeeZats, quote.id)
-                : zcashWalletRuntimeClient.estimateTransferFee({
-                    to: to!,
-                    amount: amount!,
-                    memo,
-                    fundingSource,
-                    marginalFeeZats,
-                    feeQuoteId: quote.id
-                  })
-            })()
+        let result: DepositEstimate & { amountZats?: string }
+        if (estimate) result = await estimate(feeTier)
+        else if (sourceAddress && to) {
+          result = await zcashWalletRuntimeClient.quoteReceiverTransfer({
+            intent: 'payment',
+            sourceAddress,
+            fundingSource,
+            to,
+            amount,
+            feeTier
+          })
+        } else {
+          const quote = await zcashWalletRuntimeClient.getFeeQuote()
+          expectedQuoteId = quote.id
+          const marginalFeeZats = marginalFeeForTier(feeTier, quote.standardMarginalFeeZats)
+          result =
+            type === 'shield'
+              ? await zcashWalletRuntimeClient.estimateShieldFee(marginalFeeZats, quote.id)
+              : await zcashWalletRuntimeClient.estimateTransferFee({
+                  to: to!,
+                  amount: amount!,
+                  memo,
+                  fundingSource,
+                  marginalFeeZats,
+                  feeQuoteId: quote.id
+                })
+        }
         if (current !== sequence.current) return 'discarded'
         const feeZats = Number(result.feeZats)
         if (
           !Number.isSafeInteger(feeZats) ||
           feeZats <= 0 ||
-          (expectedQuoteId !== undefined && result.feeQuote.id !== expectedQuoteId) ||
-          result.feeQuote.expiresAt <= Date.now() ||
-          Number(result.marginalFeeZats) !==
-            marginalFeeForTier(feeTier, result.feeQuote.standardMarginalFeeZats)
+          ('feeQuote' in result &&
+            ((expectedQuoteId !== undefined && result.feeQuote.id !== expectedQuoteId) ||
+              result.feeQuote.expiresAt <= Date.now() ||
+              Number(result.marginalFeeZats) !==
+                marginalFeeForTier(feeTier, result.feeQuote.standardMarginalFeeZats)))
         )
           throw new Error('Invalid network fee estimate')
         setState({
           insufficientBalance: false,
           feeZats,
-          feeQuote: result.feeQuote,
+          feeQuote: 'feeQuote' in result ? result.feeQuote : null,
+          nu8: result.nu8,
+          amountZats: result.amountZats,
           loading: false,
           error: false,
           errorMessage: null,
@@ -135,13 +160,15 @@ function useEstimateForTier(
         return 'success'
       } catch (error) {
         if (current !== sequence.current) return 'discarded'
-        const failure = classifyError(error)
+        const failure = sourceAddress ? getNu8SendQuoteFailure(error, false) : classifyError(error)
         const syncRequired = isZcashSendSyncRequired(error)
         setState({
           ...emptyEstimate,
           error: true,
-          errorMessage: failure.userMessage,
-          insufficientBalance: Boolean(failure.balanceAsset),
+          retryable: failure.retryable,
+          errorMessage: 'userMessage' in failure ? failure.userMessage : failure.message,
+          insufficientBalance:
+            'amountError' in failure ? failure.amountError : !!failure.balanceAsset,
           ...(!recovering && syncRequired ? { syncRequiredAtHeight: startedAtHeight } : {}),
           key
         })
@@ -158,6 +185,7 @@ function useEstimateForTier(
       getPersistedHeight,
       key,
       memo,
+      sourceAddress,
       to,
       type
     ]
@@ -187,18 +215,12 @@ function useEstimateForTier(
     return () => clearTimeout(timer)
   }, [quote, retry])
 
-  return currentState
-    ? {
-        feeZats: currentState.feeZats,
-        feeQuote: currentState.feeQuote,
-        loading: currentState.loading,
-        error: currentState.error,
-        insufficientBalance: currentState.insufficientBalance,
-        errorMessage: currentState.errorMessage,
-        retry,
-        request
-      }
-    : { ...emptyEstimate, loading: active, retry, request }
+  const {
+    key: _key,
+    syncRequiredAtHeight: _height,
+    ...estimateState
+  }: EstimateState = currentState ?? { ...emptyEstimate, key, loading: active }
+  return { ...estimateState, retry, request }
 }
 
 /** Each tier keeps the fee produced by its own WASM proposal. */
@@ -219,11 +241,13 @@ export function useFeeEstimate(args: UseFeeEstimateArgs): FeeEstimateState {
     args.amount,
     args.memo,
     args.fundingSource,
+    args.sourceAddress,
     rpcPreference,
     rpcScope,
     args.syncRecovery?.draftKey
   ])
-  const fastSelected = args.feeTier === 'fast'
+  const fastAvailable = args.fundingSource !== 'bonsai'
+  const fastSelected = fastAvailable && args.feeTier === 'fast'
   const recovery = useZcashSendSyncRecovery({
     options: args.type === 'send' ? args.syncRecovery : undefined,
     draftKey,
@@ -237,7 +261,12 @@ export function useFeeEstimate(args: UseFeeEstimateArgs): FeeEstimateState {
     !fastSelected,
     recovery
   )
-  const fast = useEstimateForTier({ ...args, feeTier: 'fast' }, draftKey, fastSelected, recovery)
+  const fast = useEstimateForTier(
+    { ...args, enabled: fastAvailable && args.enabled !== false, feeTier: 'fast' },
+    draftKey,
+    fastSelected,
+    recovery
+  )
   const { request: requestSelected, ...selected } = fastSelected ? fast : standard
   const retry = useCallback(() => {
     standard.retry()
@@ -245,6 +274,8 @@ export function useFeeEstimate(args: UseFeeEstimateArgs): FeeEstimateState {
   }, [standard.retry, fast.retry])
   return {
     ...selected,
+    feeTier: fastSelected ? 'fast' : 'standard',
+    fastAvailable,
     retry,
     waitingForSync: recovery.waitingForSync,
     markSyncRequired: recovery.markSyncRequired,

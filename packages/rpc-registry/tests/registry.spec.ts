@@ -16,7 +16,8 @@ const loadEmptyStatus = async () => ({ snapshot: createEmptySnapshot(), quaranti
 test('serves broadcast nodes separately from sync RPC monitoring', async () => {
   const response = await handleRegistryRequest(
     new Request('https://rpc.zknoir.com/v1/zero-indexer-endpoints'),
-    loadEmptyStatus
+    loadEmptyStatus,
+    { ZCASH_BONSAI_NON_STORE_ENABLED: 'true' }
   )
   expect(response.status).toBe(200)
   await expect(response.json()).resolves.toEqual(ZERO_INDEXER_REGISTRY)
@@ -34,25 +35,40 @@ test('serves broadcast nodes separately from sync RPC monitoring', async () => {
   }
 })
 
-test('preserves the V1 response and publishes the multi-chain registry on request', async () => {
-  const legacy = await handleRegistryRequest(
-    new Request('https://rpc.zknoir.com/v1/rpc-endpoints'),
-    loadEmptyStatus
-  )
-  const response = await handleRegistryRequest(
-    new Request('https://rpc.zknoir.com/v1/rpc-endpoints?scope=multichain'),
-    loadEmptyStatus
-  )
+test('publishes independent Bonsai switches only on Zcash mainnet in both registry scopes', async () => {
+  for (const [query, registry] of [
+    ['', ZCASH_RPC_REGISTRY],
+    ['?scope=multichain', RPC_REGISTRY]
+  ] as const) {
+    for (const [store, other, chromeStore, nonStore] of [
+      [undefined, undefined, false, false],
+      ['true', 'false', true, false],
+      ['false', 'true', false, true],
+      ['true', 'true', true, true],
+      ['TRUE', true, false, false]
+    ] as const) {
+      const response = await handleRegistryRequest(
+        new Request(`https://rpc.zknoir.com/v1/rpc-endpoints${query}`),
+        loadEmptyStatus,
+        { ZCASH_BONSAI_CHROME_STORE_ENABLED: store, ZCASH_BONSAI_NON_STORE_ENABLED: other }
+      )
 
-  expect(legacy.status).toBe(200)
-  await expect(legacy.json()).resolves.toEqual(ZCASH_RPC_REGISTRY)
-  expect(response.status).toBe(200)
-  expect(response.headers.get('access-control-allow-origin')).toBe('*')
-  expect(response.headers.get('cache-control')).toBe('no-store')
-  expect(response.headers.get('cloudflare-cdn-cache-control')).toBe('no-store')
-  await expect(response.json()).resolves.toEqual(RPC_REGISTRY)
+      expect(response.status).toBe(200)
+      expect(response.headers.get('access-control-allow-origin')).toBe('*')
+      expect(response.headers.get('cache-control')).toBe('no-store')
+      expect(response.headers.get('cloudflare-cdn-cache-control')).toBe('no-store')
+      await expect(response.json()).resolves.toEqual({
+        ...registry,
+        chains: [
+          { ...registry.chains[0], bonsaiEnabled: { chromeStore, nonStore } },
+          ...registry.chains.slice(1)
+        ]
+      })
+    }
+  }
 
   const zcash = RPC_REGISTRY.chains.find(chain => chain.id === 'zcash-mainnet')
+  expect(zcash).not.toHaveProperty('bonsaiEnabled')
   expect(zcash?.endpoints.map(endpoint => endpoint.id)).toEqual([
     'deltarpc-web-2',
     'zec-rocks',
@@ -105,12 +121,13 @@ test('delists repeated full-stream failures and relists after that same check re
   const publishedIds = async (query = '') => {
     const response = await handleRegistryRequest(
       new Request(`https://rpc.zknoir.com/v1/rpc-endpoints${query}`),
-      async () => ({ snapshot, quarantine })
+      async () => ({ snapshot, quarantine }),
+      { ZCASH_BONSAI_CHROME_STORE_ENABLED: 'true' }
     )
     const registry = (await response.json()) as typeof RPC_REGISTRY
-    return registry.chains
-      .find(chain => chain.id === healthy.chainId)
-      ?.endpoints.map(endpoint => endpoint.id)
+    const chain = registry.chains.find(chain => chain.id === healthy.chainId)
+    expect(chain).toHaveProperty('bonsaiEnabled', { chromeStore: true, nonStore: false })
+    return chain?.endpoints.map(endpoint => endpoint.id)
   }
 
   expect(record({ ...history, attempts: 2 })).toEqual([])
@@ -285,7 +302,7 @@ test('clears saved height-only failures and preserves independent RPC outages', 
   expect(managedIds).not.toContain('deltarpc-web-1')
 })
 
-test('serves the configured lists without caching when quarantine state is unavailable', async () => {
+test('serves the configured lists and Bonsai flag without caching when quarantine state is unavailable', async () => {
   for (const [query, registry] of [
     ['', ZCASH_RPC_REGISTRY],
     ['?scope=multichain', RPC_REGISTRY]
@@ -294,13 +311,21 @@ test('serves the configured lists without caching when quarantine state is unava
       new Request(`https://rpc.zknoir.com/v1/rpc-endpoints${query}`),
       async () => {
         throw new Error('Storage unavailable')
-      }
+      },
+      { ZCASH_BONSAI_NON_STORE_ENABLED: 'true' }
     )
     expect(response.status).toBe(200)
     expect(response.headers.get('access-control-allow-origin')).toBe('*')
     expect(response.headers.get('cache-control')).toBe('no-store')
     expect(response.headers.get('cloudflare-cdn-cache-control')).toBe('no-store')
-    await expect(response.json()).resolves.toEqual(registry)
+    await expect(response.json()).resolves.toEqual({
+      ...registry,
+      chains: [
+        { ...registry.chains[0], bonsaiEnabled: { chromeStore: false, nonStore: true } },
+        ...registry.chains.slice(1)
+      ]
+    })
+    expect(registry.chains[0]).not.toHaveProperty('bonsaiEnabled')
   }
 })
 

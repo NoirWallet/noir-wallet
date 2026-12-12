@@ -3,14 +3,22 @@
  */
 
 import type { FundingSource, Network, ZcashBalance } from '@/types'
-import type { TransferEstimate, TransferResult } from '@/core/zcash/transfer-result'
+import type {
+  TransferEstimate,
+  TransferResult,
+  WasmTransferQuoteId
+} from '@/core/zcash/transfer-result'
 import type { FeeQuote, QuotedFeeEstimate } from '@/config/fee'
 import type { ZeroIndexerOptions } from '@/core/zcash/zero-indexer'
 import type { WorkerRpcErrorResponse } from './rpc-errors'
 import type {
   BallotDecision,
+  BonsaiDiscovery,
+  BonsaiStatus,
+  BonsaiTransferQuote,
   PreparedVotingRound,
   TransparentHistorySliceResult,
+  UnifiedAddressComponents,
   VotingActionResult,
   VotingDiscovery,
   VotingEligibility,
@@ -22,6 +30,8 @@ import type {
 
 export type {
   BallotDecision,
+  BonsaiDiscovery,
+  BonsaiTransferQuote,
   VotingDiscovery,
   VotingEligibility,
   VotingErrorCode,
@@ -29,6 +39,9 @@ export type {
   VotingRoundPhase,
   VotingRoundStatus
 }
+
+export type BonsaiDiscoveryCheckpoint = Pick<BonsaiDiscovery, 'height' | 'blockHash'>
+export const BONSAI_DISCOVERY_REORG = 'BonsaiDiscoveryReorg'
 /**
  * All wallet.* RPCs require walletId to route to the correct WebWallet instance.
  */
@@ -98,6 +111,7 @@ export interface MaxTransferEstimate {
   feeZats: string
   marginalFeeZats: string
   feeQuote: FeeQuote
+  quoteId?: WasmTransferQuoteId
 }
 
 export interface ZcashCredentialCapsule {
@@ -108,12 +122,12 @@ export interface ZcashCredentialCapsule {
   readonly ciphertext: Uint8Array
 }
 
-export type WasmUnifiedAddresses = {
-  sapling_zs?: string
-  orchard?: string
-  transparent?: string | null
+export type WasmUnifiedAddresses = Omit<
+  UnifiedAddressComponents,
+  'transparent' | 'address_index'
+> & {
   unified: string
-  full_unified?: string
+  transparent?: string | null
   address_index?: number | null
 }
 
@@ -137,6 +151,24 @@ export interface RPCSchema {
       globalUnlockEpoch: string
     }
     response: 'locked' | 'unlocked'
+  }
+  'credential.getBonsaiAccountPage': {
+    request: WalletRouted & {
+      accountId: number
+      startIndex: number
+      checkpoint?: BonsaiDiscoveryCheckpoint
+    }
+    response: BonsaiDiscovery
+  }
+  'credential.quoteBonsaiTransfer': {
+    request: WalletRouted & {
+      accountId: number
+      accountIndex: number
+      receiverIndex: number
+      to: string
+      amountZats?: string
+    }
+    response: BonsaiTransferQuote
   }
   'credential.lockAll': {
     request: { globalUnlockEpoch: string }
@@ -217,6 +249,10 @@ export interface RPCSchema {
   'wallet.getAccountIds': {
     request: WalletRouted
     response: number[]
+  }
+  'wallet.getBonsaiStatus': {
+    request: WalletRouted
+    response: BonsaiStatus
   }
   'wallet.getAccountHdIndex': {
     request: WalletRouted & { accountId: number }
@@ -378,7 +414,7 @@ export interface RPCSchema {
       marginalFeeZats?: number
       feeQuoteId?: string
       signer?: 'keystone' | 'ledger'
-      fundingSource?: 'shielded' | 'transparent'
+      fundingSource?: FundingSource
     }
     response: HardwarePcztPair
   }
@@ -416,8 +452,18 @@ export interface RPCSchema {
       amount: string
       memo?: string
       fundingSource?: FundingSource
+      approvedFeeZats: string
       submissionDeadline?: number
-      transparentSpend?: { approvedFeeZats?: string }
+      checkTransparentSpendability?: boolean
+      nu8?:
+        | {
+            kind: 'bonsai'
+            receiverIndex: number
+            sourceAddress: string
+            quoteId: string
+            max: boolean
+          }
+        | { kind: 'native'; max: boolean; approvedQuoteId: WasmTransferQuoteId }
       /** ZIP-317 marginal fee per action (zatoshis); defaults to standard. */
       marginalFeeZats?: number
       feeQuoteId?: string
@@ -452,6 +498,7 @@ export interface RPCSchema {
       marginalFeeZats?: number
       feeQuoteId?: string
       debugRequestId?: string
+      nu8?: true
     }
     response: TransferEstimate & { feeQuote: FeeQuote }
   }
@@ -465,6 +512,7 @@ export interface RPCSchema {
       marginalFeeZats?: number
       feeQuoteId?: string
       debugRequestId?: string
+      nu8?: true
     }
     response: MaxTransferEstimate
   }

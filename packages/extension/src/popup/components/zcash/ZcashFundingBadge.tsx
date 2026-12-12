@@ -1,17 +1,65 @@
+import { Icon } from '@iconify/react'
 import type { FundingSource } from '@/types'
 import { cn } from '@/lib/utils'
+import { zcashFundingLabels } from '@/popup/services/account-network-presentation'
 
-export function ZcashFundingBadge({ source }: { readonly source: FundingSource }) {
+const tones = {
+  transparent: 'border-transparent bg-muted/15 text-muted',
+  shielded: 'border-transparent bg-success/10 text-success',
+  bonsai: 'border-transparent bg-indigo-400/15 text-indigo-400'
+} satisfies Record<FundingSource, string>
+
+export function LegacyAddressToggle({
+  expanded,
+  onToggle
+}: {
+  expanded: boolean
+  onToggle: () => void
+}) {
+  return (
+    <button
+      type="button"
+      aria-label="Legacy Zcash addresses"
+      title={expanded ? 'Hide Legacy address' : 'Show Legacy address'}
+      aria-expanded={expanded}
+      onClick={onToggle}
+      className="wallet-interactive -ml-1 flex size-6 shrink-0 items-center justify-center rounded-md text-muted hover:text-foreground focus-visible:outline-2 focus-visible:outline-primary aria-expanded:[&>svg]:rotate-180"
+    >
+      <Icon icon="lucide:chevron-down" width={14} aria-hidden="true" />
+    </button>
+  )
+}
+
+export function ZcashFundingLabel({ source }: { source: FundingSource }) {
+  return (
+    <span className={source === 'bonsai' ? 'text-indigo-400' : undefined}>
+      {zcashFundingLabels[source]}
+    </span>
+  )
+}
+
+export function ZcashFundingBadge({
+  source,
+  showIcon = false,
+  className
+}: {
+  source: FundingSource
+  showIcon?: boolean
+  className?: string
+}) {
+  const withIcon = showIcon && source === 'bonsai'
   return (
     <span
       className={cn(
         'inline-flex shrink-0 items-center rounded-full border px-1.5 py-0.5 text-[10px] font-medium leading-3',
-        source === 'transparent'
-          ? 'border-dashed border-white/20 text-muted'
-          : 'border-transparent bg-success/10 text-success'
+        withIcon
+          ? 'h-7 w-28 justify-center gap-1 border-quantum bg-quantum/20 text-xs font-normal text-quantum-foreground'
+          : tones[source],
+        className
       )}
     >
-      {source === 'transparent' ? 'Transparent' : 'Shield'}
+      {withIcon && <Icon icon="noir:quantum-safe" height={14} aria-hidden="true" />}
+      {withIcon ? 'Quantum-safe' : zcashFundingLabels[source]}
     </span>
   )
 }

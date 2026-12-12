@@ -1,11 +1,16 @@
 import type {
-  TransferEstimate,
+  TransferEstimate as WasmTransferEstimate,
   TransferResult,
   TransferSubmissionStatus
 } from '@/lib/wasm-pkg/zcash_wallet_wasm'
 import { MAX_MARGINAL_FEE_ZATS } from '../../config/fee'
 
-export type { TransferEstimate, TransferResult }
+export type { TransferResult }
+
+export type WasmTransferQuoteId = string & { readonly __brand: 'WasmTransferQuoteId' }
+export type TransferEstimate = Omit<WasmTransferEstimate, 'quoteId'> & {
+  quoteId?: WasmTransferQuoteId
+}
 
 const SUBMISSION_STATUSES = new Set<TransferSubmissionStatus>([
   'submitted',
@@ -81,6 +86,10 @@ function isZatsString(value: unknown): value is string {
   return typeof value === 'string' && /^\d+$/.test(value)
 }
 
+export function isWasmTransferQuoteId(value: unknown): value is WasmTransferQuoteId {
+  return typeof value === 'string' && /^[a-f0-9]{64}$/.test(value)
+}
+
 export function parseTransferEstimate(
   value: unknown,
   expectedMarginalFeeZats?: number
@@ -93,11 +102,13 @@ export function parseTransferEstimate(
     !Number.isSafeInteger(Number(value.marginalFeeZats)) ||
     Number(value.marginalFeeZats) <= 0 ||
     Number(value.marginalFeeZats) > MAX_MARGINAL_FEE_ZATS * 4 ||
+    typeof value.transactionCount !== 'number' ||
     !Number.isSafeInteger(value.transactionCount) ||
-    (value.transactionCount as number) < 1 ||
+    value.transactionCount < 1 ||
     !Array.isArray(value.stepFeesZats) ||
     value.stepFeesZats.length !== value.transactionCount ||
-    !value.stepFeesZats.every(isZatsString)
+    !value.stepFeesZats.every(isZatsString) ||
+    (value.quoteId !== undefined && !isWasmTransferQuoteId(value.quoteId))
   ) {
     throw new Error('Invalid transfer estimate returned by WASM')
   }
@@ -113,7 +124,14 @@ export function parseTransferEstimate(
     throw new Error('Transfer estimate does not use the confirmed network fee')
   }
 
-  return value as unknown as TransferEstimate
+  return {
+    amountZats: value.amountZats,
+    feeZats: value.feeZats,
+    marginalFeeZats: value.marginalFeeZats,
+    transactionCount: value.transactionCount,
+    stepFeesZats: value.stepFeesZats,
+    ...(value.quoteId === undefined ? {} : { quoteId: value.quoteId })
+  }
 }
 
 export function parseTransferResult(value: unknown): TransferResult {

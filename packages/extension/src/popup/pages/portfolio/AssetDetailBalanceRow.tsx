@@ -4,6 +4,7 @@ import { Tooltip } from '@/popup/components/ui/tooltip'
 
 interface AssetDetailBalanceRowProps {
   readonly label: string
+  readonly labelContent?: ReactNode
   readonly shielded?: boolean
   readonly subtitle?: ReactNode
   readonly balance: ReactNode
@@ -20,6 +21,7 @@ interface AssetDetailBalanceRowProps {
 
 export function AssetDetailBalanceRow({
   label,
+  labelContent,
   shielded = false,
   subtitle,
   balance,
@@ -39,7 +41,7 @@ export function AssetDetailBalanceRow({
         />
       )}
       <div className="pointer-events-none relative min-w-0 flex-1">
-        <p className="text-sm font-medium">{label}</p>
+        <p className="text-sm font-medium">{labelContent ?? label}</p>
         {subtitle && (
           <div className="mt-1 flex min-w-0 items-center gap-1.5 text-xs text-muted">
             {subtitle}

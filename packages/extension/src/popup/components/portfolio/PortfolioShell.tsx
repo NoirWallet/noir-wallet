@@ -1,4 +1,4 @@
-import { useMemo, useState, type ReactNode } from 'react'
+import { useMemo, useState, type ComponentProps, type ReactNode } from 'react'
 import { useSwapTokenCatalog } from '@/popup/hooks/useSwapTokenCatalog'
 import { Icon } from '@iconify/react'
 import { formatFiatAmount } from '@/lib/number-format'
@@ -54,10 +54,11 @@ interface PortfolioShellProps {
   readonly refreshDisabled: boolean
   readonly selectedChainIds: readonly string[]
   readonly onSelectedChainIdsChange: (chainIds: readonly string[]) => void
-  readonly onSelectAsset?: (assetId: string) => void
+  readonly onSelectAsset?: ComponentProps<typeof PortfolioAssetGroupCard>['onSelectAsset']
   readonly onSelectConfidentialAsset?: (tokenId: string) => void
   readonly onRefresh?: () => void
   readonly onManageTokens?: () => void
+  readonly onMoveZecToQuantumSafe?: () => void
   readonly onShieldForAsset?: (
     assetId: string
   ) => ((trigger: HTMLButtonElement) => void) | undefined
@@ -240,7 +241,8 @@ export function PortfolioShell({
   onSelectConfidentialAsset,
   onRefresh,
   onManageTokens,
-  onShieldForAsset
+  onShieldForAsset,
+  onMoveZecToQuantumSafe
 }: PortfolioShellProps) {
   const {
     prices,
@@ -268,12 +270,15 @@ export function PortfolioShell({
       }),
     [domain, model, network, requestedChainIds, sourceModel, sourcePrices]
   )
-  const selectAsset = (assetId: string) => {
+  const selectAsset: NonNullable<PortfolioShellProps['onSelectAsset']> = (
+    assetId,
+    fundingSource
+  ) => {
     if (confidentialZec?.displayAsset && assetId === confidentialZec.assetId) {
       const tokenId = confidentialZec.mergedHolding?.entry.asset.tokenId
       if (tokenId) onSelectConfidentialAsset?.(tokenId)
     } else {
-      onSelectAsset?.(assetId)
+      onSelectAsset?.(assetId, fundingSource)
     }
   }
   const [expandedChainIds, setExpandedChainIds] = useState<ReadonlySet<string>>(() => new Set())
@@ -304,6 +309,12 @@ export function PortfolioShell({
           pricesLoading={pricesLoading}
           onSelectAsset={selectAsset}
           onShield={onShieldForAsset?.(group.entries[0].asset.asset.id)}
+          onMoveToQuantumSafe={
+            group.entries[0].chain.chain.family === 'zcash' &&
+            group.entries[0].asset.asset.kind === 'native'
+              ? onMoveZecToQuantumSafe
+              : undefined
+          }
           directAsset
           swapCatalog={swapCatalog}
         />
@@ -596,6 +607,11 @@ export function PortfolioShell({
                           pricesLoading={pricesLoading}
                           onSelectAsset={selectAsset}
                           onShield={onShieldForAsset?.(asset.asset.id)}
+                          onMoveToQuantumSafe={
+                            chain.chain.family === 'zcash' && asset.asset.kind === 'native'
+                              ? onMoveZecToQuantumSafe
+                              : undefined
+                          }
                           swapCatalog={swapCatalog}
                         />
                       ))}

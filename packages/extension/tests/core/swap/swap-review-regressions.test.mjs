@@ -13,6 +13,7 @@ import {
   resolveNativeZecIntentsDestination,
   resolveScopedSwapZcashRecipient,
   resolveShieldDomainZecFundingSource,
+  resolveShieldSwapZecRouteSource,
   shieldConfidentialSwapActive
 } from '../../../src/popup/services/swap-page-model.ts'
 import {
@@ -25,7 +26,6 @@ import {
 import {
   buildShieldSwapZecSourceOptions,
   isShieldSwapZecSelectionId,
-  parseShieldSwapZecSourceParam,
   SHIELD_SWAP_ZEC_INTENTS_SELECTION_ID,
   SHIELD_SWAP_ZEC_NATIVE_SELECTION_ID,
   SHIELD_SWAP_ZEC_TRANSPARENT_SELECTION_ID
@@ -51,7 +51,7 @@ import {
 } from '../../../src/core/services/rhea-swap/rhea-swap-error.ts'
 import { RheaSwapApi } from '../../../src/services/swap/rhea-swap-api.ts'
 import { classifyError } from '../../../src/lib/errors.ts'
-import { selectSwapFeeEstimate } from '../../../src/lib/swap-fee.ts'
+import { matchesDepositFee, selectDepositFee } from '../../../src/core/zcash/fee-policy.ts'
 import {
   buildPublicPrivateSendPreviewRequest,
   createPublicPrivateSendPreviewKey,
@@ -621,18 +621,29 @@ it('continues a combined approval only for the reviewed swap call within its fee
   }
 })
 
-it('rejects a stale Zcash Max fee when a refreshed Max amount differs', () => {
+it('requires a live Zcash fee quote or a reviewed NU8 deposit before swap confirmation', () => {
   const feeQuote = { id: 'quote-1', standardMarginalFeeZats: 5000, expiresAt: 2000 }
-  const max = { feeZats: 15000, feeQuote, loading: false, error: false }
-  const amount = { feeZats: 10000, feeQuote, loading: false, error: false }
-  assert.deepEqual(selectSwapFeeEstimate('0.9', true, '0.8', max, amount, 1000), {
-    feeZats: null,
-    feeQuote: null,
-    ready: false,
-    staleMax: true
-  })
-  assert.equal(selectSwapFeeEstimate('0.8', true, '0.8', max, amount, 1000).ready, true)
-  assert.equal(selectSwapFeeEstimate('0.8', true, '0.8', max, amount, 2000).ready, false)
+  const estimate = { feeZats: 15000, feeQuote: null, loading: false, error: false }
+  assert.equal(selectDepositFee(estimate, 'standard').ready, false)
+  assert.equal(selectDepositFee({ ...estimate, feeQuote }, 'standard', 1000).ready, true)
+  assert.equal(selectDepositFee({ ...estimate, feeQuote }, 'standard', 2000).ready, false)
+  const nu8 = {
+    intent: 'payment',
+    sourceAddress: 'receiver-2',
+    quoteId: 'a'.repeat(64),
+    feeZats: '15000',
+    max: false
+  }
+  const selected = selectDepositFee({ ...estimate, nu8 }, 'standard')
+  assert.equal(selected.ready, true)
+  assert.deepEqual(selected.payment, { nu8 })
+  assert.equal(selectDepositFee({ ...estimate, nu8, loading: true }, 'standard').ready, false)
+  const refreshed = { feeZats: '15000', nu8: { ...nu8, quoteId: 'b'.repeat(64) } }
+  assert.equal(matchesDepositFee(selected, selected, refreshed), false)
+  const native = selectDepositFee({ ...estimate, nu8, feeQuote }, 'standard', 1000)
+  assert.deepEqual(native.payment, { nu8, feeQuoteId: feeQuote.id, feeTier: 'standard', marginalFeeZats: 5000 })
+  assert.equal(matchesDepositFee(native, native, { ...refreshed, feeQuote }, 1000), true)
+  assert.equal(matchesDepositFee(native, native, { ...refreshed, feeQuote }, 2000), false)
 })
 
 it('uses the Intents protocol ID when quoting native Shield ZEC to Base USDC', () => {
@@ -769,6 +780,8 @@ it('retains the reviewed sender, recipient, amount and privacy mode when a quote
   assert.notEqual(shieldedZec.key, transparentZec.key)
   assert.notEqual(shieldedZec.scopeKey, transparentZec.scopeKey)
   assert.deepEqual(shieldedZec.request, transparentZec.request)
+  assert.equal(buildLiveSwapQuoteRequest({ ...zcashSource, refundAddress: '' }), null)
+  assert.equal(buildLiveSwapQuoteRequest({ ...zcashSource, recipientAddress: '' }), null)
   assert.equal(buildLiveSwapQuoteRequest({ ...input, amountIn: '0.0000001' }), null)
   assert.equal(buildLiveSwapQuoteRequest({ ...input, amountIn: '0.5000001' }), null)
   assert.equal(buildLiveSwapQuoteRequest({ ...input, amountIn: '0.000001' }).request.amountIn, '1')
@@ -1348,43 +1361,48 @@ it('identifies native gas insufficiency in Swap and Transfer without hiding unre
   assert.equal(getRheaSwapErrorMessage(new Error('Request timed out')), 'Request timed out.')
 })
 
-it('keeps Shield native ZEC swap on shielded funding without merging confidential balances', () => {
+it('keeps public Send privately on its selected receiver type and private Swap on Shield', () => {
+  const source = {
+    ordinarySwapRequested: false,
+    shieldZecSource: null,
+    isZecSource: true,
+    selectedFundingSource: 'bonsai'
+  }
   assert.equal(
-    resolveShieldDomainZecFundingSource({
-      ordinarySwapRequested: true,
-      shieldZecSource: 'native-shielded',
-      isZecSource: true,
-      selectedFundingSource: 'transparent'
-    }),
+    resolveShieldDomainZecFundingSource({ ...source, publicPrivacySendRequested: true }),
+    'bonsai'
+  )
+  assert.equal(
+    resolveShieldDomainZecFundingSource({ ...source, privateSwapRequested: true }),
     'shielded'
   )
-  assert.equal(
-    resolveShieldDomainZecFundingSource({
-      ordinarySwapRequested: true,
-      shieldZecSource: 'native-transparent',
-      isZecSource: true,
-      selectedFundingSource: 'shielded'
-    }),
-    'transparent'
+})
+
+it('keeps Shield native ZEC routes on their selected funding source', () => {
+  const legacyShieldRoute = resolveShieldSwapZecRouteSource(
+    new URLSearchParams('balanceDomain=shield&fundingSource=shielded')
   )
-  assert.equal(
-    resolveShieldDomainZecFundingSource({
-      ordinarySwapRequested: true,
-      shieldZecSource: null,
-      isZecSource: true,
-      selectedFundingSource: 'shielded'
-    }),
-    'shielded'
+  const bonsaiRoute = resolveShieldSwapZecRouteSource(
+    new URLSearchParams('balanceDomain=shield&fundingSource=bonsai')
   )
-  assert.equal(
-    resolveShieldDomainZecFundingSource({
-      ordinarySwapRequested: true,
-      shieldZecSource: 'intents',
-      isZecSource: true,
-      selectedFundingSource: 'transparent'
-    }),
-    'transparent'
-  )
+  assert.equal(legacyShieldRoute, 'native-shielded')
+  assert.equal(bonsaiRoute, null)
+  for (const [shieldZecSource, selectedFundingSource, expected] of [
+    [legacyShieldRoute, 'transparent', 'shielded'],
+    ['native-transparent', 'shielded', 'transparent'],
+    [null, 'shielded', 'shielded'],
+    ['intents', 'transparent', 'transparent']
+  ]) {
+    assert.equal(
+      resolveShieldDomainZecFundingSource({
+        ordinarySwapRequested: true,
+        shieldZecSource,
+        isZecSource: true,
+        selectedFundingSource
+      }),
+      expected
+    )
+  }
   assert.equal(
     shieldConfidentialSwapActive({ shieldSwapSelected: true, shieldZecSource: 'native-shielded' }),
     false
@@ -1393,7 +1411,14 @@ it('keeps Shield native ZEC swap on shielded funding without merging confidentia
     shieldConfidentialSwapActive({ shieldSwapSelected: true, shieldZecSource: 'intents' }),
     true
   )
-  assert.equal(parseShieldSwapZecSourceParam('native-transparent'), 'native-transparent')
+  assert.equal(
+    resolveShieldSwapZecRouteSource(
+      new URLSearchParams(
+        'balanceDomain=shield&fundingSource=shielded&shieldZecSource=native-transparent'
+      )
+    ),
+    'native-transparent'
+  )
   assert.equal(isShieldSwapZecSelectionId(SHIELD_SWAP_ZEC_TRANSPARENT_SELECTION_ID), true)
 })
 

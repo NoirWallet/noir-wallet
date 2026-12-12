@@ -27,13 +27,15 @@ import {
   type PortfolioAssetGroup,
   type PortfolioAssetGroupEntry
 } from '@/popup/services/portfolio-presentation'
-import type { AssetDomain } from '@/popup/services/asset-domains'
+import { publicZecRows, type AssetDomain } from '@/popup/services/asset-domains'
+import type { FundingSource } from '@/types'
 import {
   addNearConfidentialZecFiat,
   type NearConfidentialZecRow
 } from '@/core/portfolio/near-confidential-holdings'
 import { ZcashFundingBadge } from '@/popup/components/zcash/ZcashFundingBadge'
 import { Tooltip } from '@/popup/components/ui/tooltip'
+import { zcashFundingLabels } from '@/popup/services/account-network-presentation'
 
 export const portfolioAssetRowClassName =
   'flex min-h-[72px] w-full min-w-0 items-center gap-[9px] px-4 py-2.5 text-left'
@@ -41,28 +43,49 @@ export const portfolioAssetRowClassName =
 function PortfolioAssetActions({
   symbol,
   onShield,
+  onMoveToQuantumSafe,
   children
 }: {
   readonly symbol: string
   readonly onShield?: (trigger: HTMLButtonElement) => void
+  readonly onMoveToQuantumSafe?: () => void
   readonly children: ReactNode
 }) {
-  if (!onShield) return children
+  if (!onShield && !onMoveToQuantumSafe) return children
   return (
-    <div className="portfolio-shield-row relative min-w-0">
+    <div
+      className="portfolio-shield-row relative min-w-0"
+      data-dual-actions={Boolean(onShield && onMoveToQuantumSafe) || undefined}
+    >
       {children}
-      <button
-        type="button"
-        aria-label={`Shield ${formatSymbol(symbol)}`}
-        aria-haspopup="dialog"
-        onClick={event => onShield(event.currentTarget)}
-        className="portfolio-shield-action wallet-interactive absolute top-1/2 right-4 z-10 inline-flex h-10 -translate-y-1/2 items-center rounded-lg text-xs font-medium focus-visible:outline-2 focus-visible:outline-primary"
-      >
-        <span className="flex items-center gap-1 rounded-lg border border-border/70 bg-popover px-2 py-1.5 text-primary shadow-xs">
-          <Icon icon="lucide:shield" width={14} aria-hidden="true" />
-          Shield
-        </span>
-      </button>
+      <div className="portfolio-shield-action absolute top-1/2 right-4 z-10 flex -translate-y-1/2 gap-1.5">
+        {onMoveToQuantumSafe && (
+          <button
+            type="button"
+            aria-label="Move to Quantum-Safe"
+            onClick={onMoveToQuantumSafe}
+            className="wallet-interactive flex rounded-lg focus-visible:outline-2 focus-visible:outline-primary"
+          >
+            <ZcashFundingBadge
+              source="bonsai"
+              showIcon
+              className="portfolio-quantum-action rounded-lg"
+            />
+          </button>
+        )}
+        {onShield && (
+          <button
+            type="button"
+            aria-label={`Shield ${formatSymbol(symbol)}`}
+            aria-haspopup="dialog"
+            onClick={event => onShield(event.currentTarget)}
+            className="wallet-interactive flex h-7 items-center gap-1 rounded-lg border border-foreground/15 bg-background px-1.5 text-xs text-foreground focus-visible:outline-2 focus-visible:outline-primary"
+          >
+            <Icon icon="lucide:shield" width={14} className="text-primary" aria-hidden="true" />
+            Shield
+          </button>
+        )}
+      </div>
     </div>
   )
 }
@@ -102,8 +125,9 @@ interface PortfolioAssetGroupCardProps {
   readonly pricesLoading?: boolean
   readonly directAsset?: boolean
   readonly onToggle?: () => void
-  readonly onSelectAsset?: (assetId: string) => void
+  readonly onSelectAsset?: (assetId: string, fundingSource?: FundingSource) => void
   readonly onShield?: (trigger: HTMLButtonElement) => void
+  readonly onMoveToQuantumSafe?: () => void
   readonly swapCatalog?: readonly SwapToken[]
 }
 
@@ -114,10 +138,12 @@ interface PortfolioAssetBalanceRowProps {
   readonly balancesHidden: boolean
   readonly confidentialZec?: NearConfidentialZecRow | null
   readonly leading: 'chain' | 'token'
+  readonly fundingSource?: FundingSource
   readonly pricesLoading?: boolean
   readonly showUnitPrice?: boolean
-  readonly onSelectAsset?: (assetId: string) => void
+  readonly onSelectAsset?: PortfolioAssetGroupCardProps['onSelectAsset']
   readonly onShield?: (trigger: HTMLButtonElement) => void
+  readonly onMoveToQuantumSafe?: () => void
   readonly swapCatalog?: readonly SwapToken[]
 }
 
@@ -207,10 +233,12 @@ function PortfolioAssetBalanceRow({
   balancesHidden,
   confidentialZec,
   leading,
+  fundingSource,
   pricesLoading = false,
   showUnitPrice = true,
   onSelectAsset,
   onShield,
+  onMoveToQuantumSafe,
   swapCatalog
 }: PortfolioAssetBalanceRowProps) {
   const amount = assetAmount(entry.asset)
@@ -226,11 +254,15 @@ function PortfolioAssetBalanceRow({
 
   return (
     <div>
-      <PortfolioAssetActions symbol={entry.asset.metadata.symbol} onShield={onShield}>
+      <PortfolioAssetActions
+        symbol={entry.asset.metadata.symbol}
+        onShield={onShield}
+        onMoveToQuantumSafe={onMoveToQuantumSafe}
+      >
         <button
           type="button"
-          aria-label={`View ${formatSymbol(entry.asset.metadata.symbol)} details on ${entry.chain.chain.displayName}`}
-          onClick={() => onSelectAsset?.(entry.asset.asset.id)}
+          aria-label={`View ${fundingSource ? `${zcashFundingLabels[fundingSource]} ` : ''}${formatSymbol(entry.asset.metadata.symbol)} details on ${entry.chain.chain.displayName}`}
+          onClick={() => onSelectAsset?.(entry.asset.asset.id, fundingSource)}
           className={cn(
             'home-list-row wallet-interactive flex min-h-[72px] w-full min-w-0 items-center gap-3 px-4 py-2.5 text-left hover:bg-white/[0.05] active:bg-white/10 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-primary',
             !balancesHidden && pendingAmount.gt(0) && 'pb-0'
@@ -259,7 +291,7 @@ function PortfolioAssetBalanceRow({
                   : formatSymbol(entry.asset.metadata.symbol)}
               </p>
               {domain === 'public' && entry.chain.chain.family === 'zcash' && (
-                <ZcashFundingBadge source="transparent" />
+                <ZcashFundingBadge source={fundingSource ?? 'transparent'} />
               )}
             </div>
             {showUnitPrice && (
@@ -302,7 +334,23 @@ function PortfolioAssetBalanceRow({
   )
 }
 
-export function PortfolioChainAssetRow(props: Omit<PortfolioAssetBalanceRowProps, 'leading'>) {
+export function PortfolioChainAssetRow({
+  rows,
+  ...props
+}: Omit<PortfolioAssetBalanceRowProps, 'leading'> & { rows?: ReturnType<typeof publicZecRows> }) {
+  rows ??= props.domain === 'public' ? publicZecRows(props.entry.asset) : undefined
+  if (rows)
+    return rows.map(({ source, asset }) => (
+      <PortfolioAssetBalanceRow
+        {...props}
+        key={source}
+        leading="token"
+        entry={{ ...props.entry, asset }}
+        fundingSource={source}
+        onShield={source === 'transparent' ? props.onShield : undefined}
+        onMoveToQuantumSafe={source === 'transparent' ? props.onMoveToQuantumSafe : undefined}
+      />
+    ))
   return <PortfolioAssetBalanceRow {...props} leading="token" />
 }
 
@@ -318,8 +366,27 @@ export function PortfolioAssetGroupCard({
   onToggle,
   onSelectAsset,
   onShield,
+  onMoveToQuantumSafe,
   swapCatalog
 }: PortfolioAssetGroupCardProps) {
+  const rows =
+    directAsset && domain === 'public' && group.entries[0] && publicZecRows(group.entries[0].asset)
+  if (rows) {
+    return (
+      <PortfolioChainAssetRow
+        rows={rows}
+        entry={group.entries[0]}
+        domain={domain}
+        prices={prices}
+        balancesHidden={balancesHidden}
+        pricesLoading={pricesLoading}
+        onSelectAsset={onSelectAsset}
+        onShield={onShield}
+        onMoveToQuantumSafe={onMoveToQuantumSafe}
+        swapCatalog={swapCatalog}
+      />
+    )
+  }
   const totalAmount = group.entries.reduce(
     (sum, entry) => sum.plus(assetAmount(entry.asset)),
     new Big(0)
@@ -346,7 +413,11 @@ export function PortfolioAssetGroupCard({
 
   return (
     <article className="overflow-hidden">
-      <PortfolioAssetActions symbol={group.symbol} onShield={onShield}>
+      <PortfolioAssetActions
+        symbol={group.symbol}
+        onShield={onShield}
+        onMoveToQuantumSafe={onMoveToQuantumSafe}
+      >
         <button
           type="button"
           aria-label={

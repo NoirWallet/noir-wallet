@@ -17,9 +17,12 @@ import {
 } from './rhea-swap-service'
 import {
   getPrivateWithdrawAsset,
+  isPrivateQuotePurpose,
+  isRheaQuoteFundingScopeValid,
   parseRheaSwapQuoteRequest,
   rheaSwapReferral,
   toRheaSwapProtocolRequest,
+  type RheaSwapQuoteScope,
   type RheaSwapToken
 } from '@/core/services/rhea-swap'
 import type { TransactionGraph } from '@/core/transactions/domain'
@@ -44,7 +47,8 @@ export async function readRheaZcashTransferDeadline(
   binding: QuoteBinding | undefined,
   to: string | undefined,
   amount: string | undefined,
-  fundingSource: FundingSource | undefined
+  fundingSource: FundingSource | undefined,
+  from?: string
 ): Promise<number | undefined> {
   if (binding?.provider !== 'rhea-cross-chain-dex') return undefined
   const service = createBackgroundRheaSwapService()
@@ -57,6 +61,7 @@ export async function readRheaZcashTransferDeadline(
   }
   return service.readZcashTransferDeadline(binding.quoteHandle, {
     executionId: binding.executionId,
+    from,
     to,
     amountZats: amountZats.toFixed(0),
     fundingSource
@@ -163,6 +168,32 @@ function parseStoredRequest(value: unknown): QuoteRequest {
   return normalized
 }
 
+function parseStoredQuoteScope(
+  value: unknown,
+  fromChain: QuoteRequest['fromChain']
+): RheaSwapQuoteScope | undefined {
+  if (value === undefined) return undefined
+  if (
+    !isRecord(value) ||
+    Object.keys(value).some(
+      key => !['walletId', 'accountId', 'purpose', 'zcashFundingSource'].includes(key)
+    ) ||
+    typeof value.walletId !== 'string' ||
+    typeof value.accountId !== 'string' ||
+    (value.purpose !== undefined && !isPrivateQuotePurpose(value.purpose)) ||
+    !isRheaQuoteFundingScopeValid(fromChain, value.purpose, value.zcashFundingSource)
+  ) {
+    throw new Error('Stored Private Swap scope is invalid')
+  }
+  const { purpose, zcashFundingSource } = value
+  return Object.freeze({
+    walletId: readStoredString(value.walletId, 'Private Swap wallet ID', 160),
+    accountId: readStoredString(value.accountId, 'Private Swap Account ID', 160),
+    ...(purpose === undefined ? {} : { purpose }),
+    ...(zcashFundingSource === undefined ? {} : { zcashFundingSource })
+  })
+}
+
 function parseStoredRecord(value: unknown): RheaSwapQuoteSessionRecord {
   if (!isRecord(value)) throw new Error('Stored RHEA Swap quote session is invalid')
   const allowed = new Set([
@@ -191,46 +222,9 @@ function parseStoredRecord(value: unknown): RheaSwapQuoteSessionRecord {
     throw new Error('Stored RHEA Swap quote session metadata is invalid')
   }
   const request = parseStoredRequest(value.request)
-  const privateSwapScope = value.privateSwapScope
-  if (
-    privateSwapScope !== undefined &&
-    (!isRecord(privateSwapScope) ||
-      Object.keys(privateSwapScope).some(
-        key => !['walletId', 'accountId', 'purpose', 'zcashFundingSource'].includes(key)
-      ) ||
-      typeof privateSwapScope.walletId !== 'string' ||
-      typeof privateSwapScope.accountId !== 'string' ||
-      (privateSwapScope.zcashFundingSource !== undefined &&
-        ((privateSwapScope.purpose !== 'wallet-swap' &&
-          privateSwapScope.purpose !== 'private-swap') ||
-          request.fromChain !== 'zcash' ||
-          (privateSwapScope.zcashFundingSource !== 'transparent' &&
-            privateSwapScope.zcashFundingSource !== 'shielded'))) ||
-      (privateSwapScope.purpose === 'private-swap' &&
-        request.fromChain === 'zcash' &&
-        privateSwapScope.zcashFundingSource !== 'shielded') ||
-      (privateSwapScope.purpose === 'wallet-swap' &&
-        request.fromChain === 'zcash' &&
-        request.sender.startsWith('u1') &&
-        privateSwapScope.zcashFundingSource !== 'shielded') ||
-      (privateSwapScope.purpose !== undefined &&
-        privateSwapScope.purpose !== 'wallet-swap' &&
-        privateSwapScope.purpose !== 'public-cross-chain-send' &&
-        privateSwapScope.purpose !== 'confidential-funding' &&
-        privateSwapScope.purpose !== 'private-swap' &&
-        privateSwapScope.purpose !== 'private-transfer' &&
-        privateSwapScope.purpose !== 'private-cross-chain-send' &&
-        privateSwapScope.purpose !== 'private-cross-chain-withdraw' &&
-        privateSwapScope.purpose !== 'private-dapp-transfer' &&
-        privateSwapScope.purpose !== 'public-private-move' &&
-        privateSwapScope.purpose !== 'public-private-send'))
-  ) {
-    throw new Error('Stored Private Swap scope is invalid')
-  }
+  const privateSwapScope = parseStoredQuoteScope(value.privateSwapScope, request.fromChain)
   const referral = request.extensions?.referral
-  const expectedReferral = rheaSwapReferral(
-    privateSwapScope?.purpose as Parameters<typeof rheaSwapReferral>[0]
-  )
+  const expectedReferral = rheaSwapReferral(privateSwapScope?.purpose)
   if (referral !== expectedReferral && referral !== NOIR_SWAP_REFERRAL) {
     throw new Error('Stored RHEA Swap referral does not match its route')
   }
@@ -328,36 +322,7 @@ function parseStoredRecord(value: unknown): RheaSwapQuoteSessionRecord {
     schemaVersion: 1,
     quoteHandle: value.quoteHandle,
     request,
-    ...(privateSwapScope === undefined
-      ? {}
-      : {
-          privateSwapScope: Object.freeze({
-            walletId: readStoredString(privateSwapScope.walletId, 'Private Swap wallet ID', 160),
-            accountId: readStoredString(privateSwapScope.accountId, 'Private Swap Account ID', 160),
-            ...(privateSwapScope.zcashFundingSource === undefined
-              ? {}
-              : {
-                  zcashFundingSource: privateSwapScope.zcashFundingSource as
-                    | 'transparent'
-                    | 'shielded'
-                }),
-            ...(privateSwapScope.purpose === undefined
-              ? {}
-              : {
-                  purpose: privateSwapScope.purpose as
-                    | 'wallet-swap'
-                    | 'public-cross-chain-send'
-                    | 'confidential-funding'
-                    | 'private-swap'
-                    | 'private-transfer'
-                    | 'private-cross-chain-send'
-                    | 'private-cross-chain-withdraw'
-                    | 'private-dapp-transfer'
-                    | 'public-private-move'
-                    | 'public-private-send'
-                })
-          })
-        }),
+    ...(privateSwapScope === undefined ? {} : { privateSwapScope }),
     quoteRaw,
     receivedAt: value.receivedAt as number,
     expiresAt: value.expiresAt as number | null,

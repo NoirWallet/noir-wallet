@@ -52,7 +52,7 @@ export function createBackgroundConfidentialFundingCoordinator(
   nativeZecFunding?: Required<
     Pick<
       ConfidentialFundingCoordinatorOptions,
-      'getNativeZecActiveAccount' | 'broadcastZcashShieldDeposit'
+      'getNativeZecActiveAccount' | 'quoteZcashShieldDeposit' | 'broadcastZcashShieldDeposit'
     >
   >
 ): ConfidentialFundingCoordinator | null {

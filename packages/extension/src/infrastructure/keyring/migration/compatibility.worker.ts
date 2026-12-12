@@ -198,10 +198,7 @@ function assertZcashAccountMatches(
 
   const assertReceiveAddress = (value: string): void => {
     try {
-      const parsed = readRecord(
-        parse_unified_address(network === 'mainnet' ? 'main' : 'test', value),
-        'V1 Zcash receive address'
-      )
+      const parsed = parse_unified_address(network === 'mainnet' ? 'main' : 'test', value)
       if (
         parsed.transparent !== undefined &&
         parsed.transparent !== null &&

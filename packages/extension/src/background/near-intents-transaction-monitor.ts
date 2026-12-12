@@ -134,9 +134,7 @@ export class BackgroundNearIntentsTransactionMonitor {
     transactionHash: string
   ): Promise<NearIntentsDestinationObservation | null> {
     if (chainId !== getZcashChainId(DEFAULT_NETWORK)) return null
-    const rpcUrl = getNetworkConfig(DEFAULT_NETWORK).nodeRpcUrl
-    if (!rpcUrl) throw new Error('Zcash destination monitor RPC is unavailable')
-    const lookup = await lookupTransaction(rpcUrl, transactionHash)
+    const lookup = await lookupTransaction(getNetworkConfig(DEFAULT_NETWORK), transactionHash)
     const requiredConfirmations = getRequiredConfirmations('receive')
     if (lookup.status === 'error') throw new Error('Zcash destination observation failed')
     if (lookup.status !== 'confirmed') {

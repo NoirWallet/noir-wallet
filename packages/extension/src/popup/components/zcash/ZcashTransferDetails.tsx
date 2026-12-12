@@ -18,8 +18,23 @@ import zcashShieldLogo from '@/images/figma-zcash-shield.svg'
 import { NetworkFeeTierPicker } from '@/popup/components/transaction/NetworkFeeTierPicker'
 import { QuoteFeeAmount } from '@/popup/components/transaction/QuoteFeeAmount'
 import { ZEC_DECIMALS } from '@/config/wallet'
+import { Skeleton } from '@/popup/components/ui/skeleton'
 
 import type { ZcashTransferState } from '@/popup/hooks/useZcashTransfer'
+
+function FixedNetworkFee({
+  amount,
+  loading
+}: Readonly<{ amount: string | null; loading: boolean }>) {
+  if (loading) {
+    return (
+      <span role="status" aria-label="Estimating network fee">
+        <Skeleton className="h-4 w-24" />
+      </span>
+    )
+  }
+  return amount === null ? '—' : <AmountDisplay value={amount} symbol="ZEC" profile="fee" />
+}
 
 export function ZcashTransferRoute({
   route,
@@ -41,7 +56,9 @@ export function ZcashTransferRoute({
         </span>
       }
       networkFee={
-        route.feeControl ? (
+        route.fixedFee ? (
+          <FixedNetworkFee {...route.fixedFee} />
+        ) : route.feeControl ? (
           <NetworkFeeTierPicker
             chainFamily="zcash"
             {...route.feeControl}
@@ -116,6 +133,11 @@ export function ZcashTransferReview({ transfer }: { readonly transfer: ZcashTran
               <TransactionReviewParty
                 accountName={review.confidential ? undefined : review.to.name}
                 domain={review.confidential ? 'shield' : undefined}
+                badge={
+                  review.confidential ? undefined : (
+                    <ZcashFundingBadge source={review.to.fundingSource} />
+                  )
+                }
                 confidential={review.confidential}
                 address={review.confidential ? undefined : review.to.address}
                 chain={chain}
@@ -166,7 +188,9 @@ export function ZcashTransferReview({ transfer }: { readonly transfer: ZcashTran
             : []),
           {
             label: 'Network fee',
-            content: (
+            content: review.fixedFee ? (
+              <FixedNetworkFee {...review.fixedFee} />
+            ) : (
               <NetworkFeeTierPicker
                 chainFamily="zcash"
                 {...review.feeControl}

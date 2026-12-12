@@ -69,9 +69,17 @@ test('recovers an out-of-order send result from its durable transaction record',
   ).toBe('failed')
 })
 
-test('rejects malformed transaction creation responses before dispatching a send', () => {
+test('accepts supported funding sources and rejects malformed send records before dispatch', () => {
   expect(isValidAddTransactionResponse({ success: true, transaction: { id: 'tx_1' } })).toBe(false)
-  expect(isValidAddTransactionResponse({ success: true, transaction: transaction() })).toBe(true)
+  for (const fromType of ['transparent', 'shielded', 'bonsai']) {
+    const pendingSend = transaction({ type: 'send', txHash: '', fromType })
+    expect(
+      isValidAddTransactionResponse({ success: true, transaction: pendingSend }),
+      fromType
+    ).toBe(true)
+  }
+  const unsupportedSend = transaction({ type: 'send', txHash: '', fromType: 'unknown' })
+  expect(isValidAddTransactionResponse({ success: true, transaction: unsupportedSend })).toBe(false)
 })
 
 test('a visible sync preflight does not block a transaction, but an active scan does', () => {

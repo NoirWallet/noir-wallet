@@ -1,6 +1,7 @@
 export type {
   AddressType,
   FundingSource,
+  Nu8PaymentReview,
   AccountAddresses,
   AccountData,
   KeySource,

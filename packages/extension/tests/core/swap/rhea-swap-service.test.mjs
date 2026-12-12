@@ -29,6 +29,7 @@ import {
   RHEA_SWAP_CHAIN_CATALOG,
   assertPrivateQuoteRoute,
   parseRheaSwapQuoteRequest,
+  resolveNewRheaQuoteFundingSource,
   toRheaSwapProtocolRequest,
   toRheaSwapToken
 } from '../../../src/core/services/rhea-swap/index.ts'
@@ -47,6 +48,9 @@ const destinationAsset = Object.freeze({
   decimals: 24,
   isNative: true
 })
+const zcashDeposit = 't1Hsc1LR8yKnbbe3twRp88p6vFfC5t7DLbs'
+const quantumSafe = 'tu1ej886rq24fpfl53k0ku55z7a7fzeddvp3yksmxzupx4n867j60gzwax6kw8s5g8ukmlhc2g6h4vcq68r95p8a6zy'
+const shielded = 'u1nvgt6yr35mhc9wdf4wckvl38476vqy96dx3cwkfdwy4jet9300l5v8l2yg27ql7w9qwm0lf8kncnj9nus4mgete06j3cu3mhrqvstg6swvdya6xgzwhh6a9xxdhxkavvvmztqeuaurjtqfk3dzetuzgnu0zjvmdpe8ehvj53sy6yhzxj'
 const quoteRequest = Object.freeze({
   fromChain: 'zcash',
   toChain: 'near',
@@ -312,6 +316,101 @@ test('uses the 1Click route and refund owner for all basic confidential quotes a
   }
 })
 
+test('Quantum-Safe RHEA funding uses the selected receiver for refunds and the exact payment', async () => {
+  const sender = 'tu1kjkuag4ft2928khupdxpmscdsvvq8jdjghrk7kt0du23sqs07qczda959annknsjuts075wrxhj60wvt7y2mr7sx'
+  const shield = `u1${'z'.repeat(80)}`
+  const zec = { assetId: sourceAsset.address, blockchain: 'zec', symbol: 'ZEC', decimals: 8 }
+  const scope = { walletId: 'wallet', accountId: 'account', zcashFundingSource: 'bonsai' }
+  const account = {
+    ...scope,
+    networks: [
+      {
+        chainId: getZcashChainId('mainnet'),
+        addresses: [{ value: shield, scheme: 'zcash-shielded-unified' }]
+      }
+    ]
+  }
+  const zcashChecks = {
+    ownsBonsaiReceiver: ({ walletId, accountId, address }) =>
+      walletId === scope.walletId && accountId === scope.accountId && [sender, quantumSafe].includes(address)
+  }
+  const pricingRequests = []
+  const viewer = { chainFamily: 'zcash', walletAddress: zcashDeposit, signingMode: 'derived' }
+  const client = new RheaSwapCatalogClient({
+    baseUrl: 'https://example.test',
+    accessTokens: { send: 'send-jwt', swap: 'swap-jwt' },
+    publicConfidentialTransfer: new PublicConfidentialTransfer(
+      {
+        async quote(input) {
+          pricingRequests.push(input)
+          return {
+            quote: {
+              amountIn: input.amountRaw,
+              amountOut: '99000000',
+              minAmountOut: '98000000',
+              deadline: new Date(Date.now() + 30_000).toISOString(),
+              ...(input.dry ? {} : { depositAddress: zcashDeposit })
+            }
+          }
+        }
+      },
+      async () => null,
+      async () => [zec],
+      async (_, refund, source) => {
+        expect([refund, source]).toEqual([sender, 'bonsai'])
+        return viewer
+      }
+    )
+  })
+  const service = new RheaSwapService(client, new MemoryRheaSwapQuoteSessionStore())
+  const zecToken = { ...sourceAsset, address: 'zec' }
+  const request = {
+    ...quoteRequest,
+    toChain: 'zcash',
+    tokenIn: zecToken,
+    tokenOut: zecToken,
+    sender,
+    recipient: quantumSafe,
+    confidentiality: 'basic'
+  }
+  const refundRoute = { signerId: sender, refundType: 'ORIGIN_CHAIN', recipient: quantumSafe }
+  for (const purpose of ['wallet-swap', 'public-private-send']) {
+    const quoteScope = { ...scope, purpose }
+    const checkRoute = (route = request, scopedQuote = quoteScope) =>
+      assertPrivateQuoteRoute(route, account, purpose, scopedQuote, zcashChecks)
+    expect(resolveNewRheaQuoteFundingSource('zcash', purpose, 'bonsai')).toBe('bonsai')
+    expect(() => checkRoute()).not.toThrow()
+    expect(() => assertPrivateQuoteRoute(request, account, purpose, quoteScope)).toThrow(/funding source/)
+    expect(() => checkRoute({ ...request, sender: shield })).toThrow(/funding source/)
+    expect(() => checkRoute(request, { ...quoteScope, walletId: 'other' })).toThrow(/account changed/)
+
+    const { quoteHandle } = await service.quote(request, undefined, quoteScope)
+    const { executionId } = await service.prepare(quoteHandle)
+    expect(pricingRequests.splice(0)).toMatchObject([
+      { ...refundRoute, dry: true },
+      { ...refundRoute, dry: false, viewer }
+    ])
+    const transfer = {
+      executionId,
+      to: zcashDeposit,
+      amountZats: request.amountIn,
+      from: sender,
+      fundingSource: 'bonsai'
+    }
+    const readDeadline = overrides => service.readZcashTransferDeadline(quoteHandle, { ...transfer, ...overrides })
+    await expect(readDeadline()).resolves.toBeGreaterThan(Date.now())
+    for (const from of [undefined, quantumSafe]) {
+      await expect(readDeadline({ from })).rejects.toThrow(/source address/)
+    }
+    await expect(readDeadline({ fundingSource: 'transparent' })).rejects.toThrow(/funding source/)
+  }
+  expect(() => resolveNewRheaQuoteFundingSource('zcash', 'private-swap', 'bonsai')).toThrow(/funding source/)
+  expect(() => resolveNewRheaQuoteFundingSource('zcash', 'public-private-send', 'shielded')).toThrow(/funding source/)
+  expect(() =>
+    assertPrivateQuoteRoute({ ...request, recipient: shield }, account, 'public-private-send', scope, zcashChecks)
+  ).toThrow(/route is invalid/)
+})
+
 test('reads destination hashes from RHEA status across EVM and non-EVM routes', () => {
   const evmHash = `0x${'AB'.repeat(32)}`
   const nearHash = '7eWgQaB7C5qS3kfLWmBp4fPJg8gVd5m6kPmMRYn3ntHP'
@@ -430,7 +529,7 @@ test('cross-chain Withdraw authorizes the same-account Public destination and ca
   )
 })
 
-test('alternative routes bind a fresh quote to the same account and selected build', async () => {
+test('Zcash Swap quotes bind the funding scope, account, and selected build', async testContext => {
   const raw = {
     isCrossChain: true,
     chainType: 'zcash',
@@ -464,6 +563,7 @@ test('alternative routes bind a fresh quote to the same account and selected bui
   let now = 2_000
   let nextHandle = 0
   let buildRequest = null
+  let depositAddress = `${quantumSafe.slice(0, -1)}q`
   const sessions = new MemoryRheaSwapQuoteSessionStore()
   const service = new RheaSwapService(
     {
@@ -487,7 +587,7 @@ test('alternative routes bind a fresh quote to the same account and selected bui
             kind: 'zcash-transfer',
             chain: 'zcash',
             amount: quote.amountIn,
-            depositAddress: 't1deposit',
+            depositAddress,
             decimals: 8
           },
           request: buildRequest,
@@ -527,6 +627,9 @@ test('alternative routes bind a fresh quote to the same account and selected bui
   const selectedContext = await service.readQuoteSecurityContext(selected.quoteHandle)
   expect(selectedContext.scope).toEqual(scope)
   expect(await service.readQuoteView(selected.quoteHandle)).toEqual(selected)
+  await expect(service.prepare(selected.quoteHandle)).rejects.toThrow(/no route/i)
+  expect((await sessions.get(selected.quoteHandle)).build).toBeUndefined()
+  depositAddress = quantumSafe
   expect(() =>
     assertPrivateQuoteRoute(
       selectedContext.request,
@@ -548,6 +651,19 @@ test('alternative routes bind a fresh quote to the same account and selected bui
     router: 'alternate',
     bridgeProvider: 'alternate-bridge',
     enableDestinationSwap: false
+  })
+  await testContext.test('Zcash Private Swap quotes require an explicit shielded funding scope', async () => {
+    const privateScope = { ...scope, purpose: 'private-swap', zcashFundingSource: 'shielded' }
+    const quote = await service.quote(quoteRequest, undefined, privateScope)
+    await expect(service.readQuoteSecurityContext(quote.quoteHandle)).resolves.toMatchObject({
+      scope: privateScope,
+      request: { sender: quoteRequest.sender }
+    })
+    for (const zcashFundingSource of ['transparent', 'bonsai', undefined]) {
+      await expect(service.quote(quoteRequest, undefined, { ...privateScope, zcashFundingSource })).rejects.toThrow(
+        /funding source/
+      )
+    }
   })
   now = 20_001
   await expect(service.readQuoteView(selected.quoteHandle)).rejects.toThrow(/expired/)
@@ -644,7 +760,11 @@ test('Private Swap quote remains bound to the same Account and its managed desti
       ...account.networks,
       {
         chainId: getZcashChainId('mainnet'),
-        addresses: [{ value: 't1own' }, { value: 'u1own' }]
+        addresses: [
+          { value: 't1own', scheme: 'zcash-transparent-p2pkh' },
+          { value: 'u1own', scheme: 'zcash-shielded-unified' },
+          { value: 'u1identity', scheme: 'zcash-full-unified' }
+        ]
       }
     ]
   }
@@ -690,7 +810,7 @@ test('Private Swap quote remains bound to the same Account and its managed desti
   ).toThrow(/Swap/)
   expect(() =>
     assertPrivateQuoteRoute(
-      { ...publicSwap, fromChain: 'zcash', sender: 'u1own', recipient: publicDestination },
+      { ...publicSwap, fromChain: 'zcash', sender: 't1own', recipient: publicDestination },
       zcashAccount,
       'wallet-swap',
       { ...account, zcashFundingSource: 'shielded' }
@@ -704,6 +824,23 @@ test('Private Swap quote remains bound to the same Account and its managed desti
       account
     )
   ).not.toThrow()
+  for (const [sender, zcashFundingSource] of [
+    ['t1external', 'shielded'],
+    ['u1own', 'shielded'],
+    ['u1own', 'transparent'],
+    ['u1own', undefined],
+    ['u1identity', 'shielded'],
+    ['u1own', 'bonsai']
+  ]) {
+    expect(() =>
+      assertPrivateQuoteRoute(
+        { ...publicSwap, fromChain: 'zcash', sender, recipient: publicDestination },
+        zcashAccount,
+        'wallet-swap',
+        { ...account, zcashFundingSource }
+      )
+    ).toThrow(/funding source/)
+  }
   expect(() =>
     assertPrivateQuoteRoute(
       { ...publicSwap, toChain: 'zcash', recipient: 'u1own' },
@@ -714,7 +851,7 @@ test('Private Swap quote remains bound to the same Account and its managed desti
   ).not.toThrow()
   expect(() =>
     assertPrivateQuoteRoute(
-      { ...route, fromChain: 'zcash', sender: 'u1own' },
+      { ...route, fromChain: 'zcash', sender: 't1own' },
       zcashAccount,
       'private-swap',
       { ...account, zcashFundingSource: 'shielded' }
@@ -722,7 +859,7 @@ test('Private Swap quote remains bound to the same Account and its managed desti
   ).not.toThrow()
   expect(() =>
     assertPrivateQuoteRoute(
-      { ...route, fromChain: 'zcash', sender: 'u1own', recipient: publicDestination },
+      { ...route, fromChain: 'zcash', sender: 't1own', recipient: publicDestination },
       zcashAccount,
       'private-swap',
       { ...account, zcashFundingSource: 'shielded' }
@@ -730,13 +867,13 @@ test('Private Swap quote remains bound to the same Account and its managed desti
   ).toThrow(/this Account/)
   expect(() =>
     assertPrivateQuoteRoute(
-      { ...route, fromChain: 'zcash', sender: 'u1own' },
+      { ...route, fromChain: 'zcash', sender: 't1own' },
       zcashAccount,
       'private-swap',
       { ...account, accountId: 'another-account', zcashFundingSource: 'shielded' }
     )
   ).toThrow(/account changed/)
-  for (const sender of ['t1own', 'u1external']) {
+  for (const sender of ['t1external', 'u1own', 'u1external']) {
     expect(() =>
       assertPrivateQuoteRoute(
         { ...route, fromChain: 'zcash', sender },
@@ -882,7 +1019,12 @@ test('Private Swap quote remains bound to the same Account and its managed desti
   }
   const publicZcashAccount = {
     ...account,
-    networks: [{ chainId: getZcashChainId('mainnet'), addresses: [{ value: publicZcash.sender }] }]
+    networks: [
+      {
+        chainId: getZcashChainId('mainnet'),
+        addresses: [{ value: publicZcash.sender, scheme: 'zcash-transparent-p2pkh' }]
+      }
+    ]
   }
   expect(() =>
     assertPrivateQuoteRoute(publicZcash, publicZcashAccount, 'public-private-send')
@@ -955,60 +1097,39 @@ test('RHEA Swap quote sends the Noir Swap referral', () => {
   expect(serializeQuoteRequest(request)).toMatchObject({ referral: 'noir_swap' })
 })
 
-test('Zcash unified source quotes bind the shielded funding source', async () => {
-  const sessions = new MemoryRheaSwapQuoteSessionStore()
-  const request = { ...quoteRequest, sender: 'u1own' }
+test('ZEC payouts preserve provider routes for valid addresses on the active network', async () => {
+  const request = {
+    ...quoteRequest,
+    fromChain: 'near',
+    toChain: 'zcash',
+    tokenIn: destinationAsset,
+    tokenOut: sourceAsset,
+    sender: 'alice.near',
+    recipient: quantumSafe
+  }
+  const bestQuote = { router: 'new-router', bridgeProvider: 'other', amountOut: '2500', minAmountOut: '2400' }
+  const allQuotes = [{ ...bestQuote, router: 'alternate' }]
+  const scope = { walletId: 'wallet-1', accountId: 'account-1', purpose: 'wallet-swap' }
   const service = new RheaSwapService(
     {
       async quote(normalizedRequest) {
-        return normalizeQuote(
-          normalizedRequest,
-          {
-            isCrossChain: true,
-            chainType: 'zcash',
-            bestQuote: {
-              router: 'nearintents',
-              amountOut: '2500',
-              minAmountOut: '2400',
-              expiresAt: 31_000,
-              preSwap: null,
-              bridge: null
-            }
-          },
-          1_000
-        )
+        return normalizeQuote(normalizedRequest, { bestQuote, allQuotes }, 1_000)
       }
     },
-    sessions,
-    { createHandle: () => 'unified-source' }
+    new MemoryRheaSwapQuoteSessionStore(),
+    { now: () => 2_000 }
   )
-  const scope = {
-    walletId: 'wallet-1',
-    accountId: 'account-1',
-    purpose: 'private-swap',
-    zcashFundingSource: 'shielded'
+  for (const recipient of [quantumSafe, shielded, zcashDeposit]) {
+    const quote = await service.quote({ ...request, recipient }, undefined, scope)
+    expect(quote.router).toBe('new-router')
+    expect((await service.selectRoute(quote.quoteHandle, 1)).router).toBe('alternate')
   }
-  const quote = await service.quote(request, undefined, scope)
-  await expect(service.readQuoteSecurityContext(quote.quoteHandle)).resolves.toMatchObject({
-    scope,
-    request: { sender: 'u1own' }
-  })
-  for (const purpose of ['wallet-swap', 'private-swap']) {
-    await expect(
-      service.quote(request, undefined, {
-        ...scope,
-        purpose,
-        zcashFundingSource: 'transparent'
-      })
-    ).rejects.toThrow(/funding source/)
+  for (const recipient of [
+    `${quantumSafe.slice(0, -1)}q`,
+    'tutest1fqaahaf63yv5vu3w6kg3jp0u49cq3uhnc0qz98tqr3zal8adanpzgeqqum6907rcn90rnhpwe6gr9tsvnuh2utst'
+  ]) {
+    await expect(service.quote({ ...request, recipient }, undefined, scope)).rejects.toThrow(/no route/i)
   }
-  await expect(
-    service.quote(request, undefined, {
-      ...scope,
-      purpose: 'wallet-swap',
-      zcashFundingSource: undefined
-    })
-  ).rejects.toThrow(/funding source/)
 })
 
 test('token adapter preserves the RHEA protocol identity', () => {
@@ -1626,8 +1747,8 @@ test('quote and build remain bound across a session-store reload', async () => {
     amountIn: quote.amountIn,
     estimatedOut: quote.estimatedOut,
     minAmountOut: quote.minAmountOut,
-    tx: { kind: 'zcash_transfer', amount: quote.amountIn, depositAddress: 't1deposit' },
-    deposit: { depositAddress: 't1deposit', timeEstimate: '35' },
+    tx: { kind: 'zcash_transfer', amount: quote.amountIn, depositAddress: zcashDeposit },
+    deposit: { depositAddress: zcashDeposit, timeEstimate: '35' },
     approve: null,
     orderId: 'order-1',
     statusRouter: 'nearintents'
@@ -1655,7 +1776,7 @@ test('quote and build remain bound across a session-store reload', async () => {
           kind: 'zcash-transfer',
           chain: 'zcash',
           amount: quote.amountIn,
-          depositAddress: 't1deposit',
+          depositAddress: zcashDeposit,
           decimals: 8
         },
         deposit: rawBuild.deposit,
@@ -1832,14 +1953,20 @@ test('quote and build remain bound across a session-store reload', async () => {
     request: { confidentiality: 'basic' }
   })
   const review = await service.prepare(quoteView.quoteHandle)
-  expect(review.execution).toMatchObject({ kind: 'zcash-transfer', target: 't1deposit' })
+  expect(review.execution).toMatchObject({ kind: 'zcash-transfer', target: zcashDeposit })
   expect(parseRheaSwapReviewView(review).timeEstimateSeconds).toBe(35)
   await expect(service.hasRecordedOrder(quoteView.quoteHandle)).resolves.toBe(false)
   expect((await service.readPreparedBuild(quoteView.quoteHandle)).executionId).toBe('execution-1')
-  const depositTransfer = { executionId: 'execution-1', to: 't1deposit', amountZats: '100000000' }
+  const depositTransfer = { executionId: 'execution-1', to: zcashDeposit, amountZats: '100000000' }
   await expect(
     service.readZcashTransferDeadline(quoteView.quoteHandle, depositTransfer)
   ).resolves.toBe(31_000)
+  await expect(
+    service.readZcashTransferDeadline(quoteView.quoteHandle, {
+      ...depositTransfer,
+      fundingSource: 'bonsai'
+    })
+  ).rejects.toThrow(/funding source/i)
   const walletSwapService = new RheaSwapService(client, new MemoryRheaSwapQuoteSessionStore(), {
     now: () => 2_000,
     createHandle: () => 'wallet-swap-source'
@@ -1864,13 +1991,6 @@ test('quote and build remain bound across a session-store reload', async () => {
       fundingSource: 'transparent'
     })
   ).resolves.toBe(31_000)
-  await expect(
-    walletSwapService.quote(confidentialQuoteRequest, undefined, {
-      ...privateSwapScope,
-      purpose: 'wallet-swap',
-      zcashFundingSource: 'shielded'
-    })
-  ).rejects.toThrow(/funding source/)
   for (const altered of [
     { executionId: 'another-execution' },
     { to: 't1anotherdeposit' },

@@ -55,6 +55,15 @@ export function readZcashPortfolioSource(input: ReadZcashPortfolioInput): Portfo
     throw new Error('Ready Zcash Portfolio source requires a balance')
   }
 
+  const bonsaiAccount = input.balance?.bonsaiAccount
+  const bonsaiBalances = bonsaiAccount
+    ? {
+        bonsaiRaw: (
+          BigInt(bonsaiAccount.confirmedZats) + BigInt(bonsaiAccount.pendingZats)
+        ).toString(),
+        bonsaiPendingRaw: bonsaiAccount.pendingZats
+      }
+    : {}
   const balances =
     input.balance === null
       ? []
@@ -83,6 +92,7 @@ export function readZcashPortfolioSource(input: ReadZcashPortfolioInput): Portfo
               input.balance?.transparent ?? '0',
               'Zcash transparent balance'
             ),
+            ...bonsaiBalances,
             shieldedPendingRaw: toZatoshis(
               input.balance?.pending?.shielded ?? '0',
               'Zcash shielded pending balance'

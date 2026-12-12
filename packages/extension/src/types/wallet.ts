@@ -6,9 +6,18 @@ export type Network = 'mainnet' | 'testnet'
 
 import type { AccountNetworkFamily } from '@/core/wallet/account-network-selection'
 import type { OneClickOrder } from '@/core/services/near-intents/one-click-order'
+import type { BonsaiAccountProjection } from '@/core/zcash/bonsai'
 
-export type AddressType = 'transparent' | 'shielded'
+export type AddressType = 'transparent' | 'shielded' | 'bonsai'
 export type FundingSource = AddressType
+
+export type Nu8PaymentReview = Readonly<{
+  intent: 'payment' | 'migration'
+  sourceAddress: string
+  feeZats: string
+  quoteId: string
+  max: boolean
+}>
 
 export interface ZcashAddress {
   address: string
@@ -33,7 +42,10 @@ export interface ZcashWalletConfig {
   birthdayHeight?: number
 }
 
-export type AccountAddresses = Record<AddressType, string> & {
+export type AccountAddresses = {
+  transparent: string
+  shielded: string
+  bonsai?: string
   fullUnified?: string
   /** External transparent child index returned with the primary transparent receiver. */
   transparentAddressIndex?: number
@@ -112,6 +124,7 @@ export interface WalletItem {
  * Zcash balance - confirmed amounts per address type plus optional pending breakdown
  */
 export type ZcashBalance = Record<AddressType, string> & {
+  bonsaiAccount?: BonsaiAccountProjection
   total: string
   spendable?: string
   available?: string
@@ -123,15 +136,8 @@ export type ZcashBalance = Record<AddressType, string> & {
     ironwood: string
   }
   /** Per-source amounts selectable under the current WASM confirmation policy. */
-  confirmed?: {
-    shielded: string
-    transparent: string
-  }
-  pending?: {
-    shielded: string
-    transparent: string
-    total: string
-  }
+  confirmed?: Record<FundingSource, string>
+  pending?: Record<FundingSource, string> & { total: string }
 }
 
 /**
@@ -167,7 +173,7 @@ export interface QuoteBinding {
   minAmountOut?: string
   recipient?: string
   recipientType?: 'DESTINATION_CHAIN' | 'CONFIDENTIAL_INTENTS'
-  fundingSource?: 'transparent' | 'shielded'
+  fundingSource?: FundingSource
   refundTo?: string
   deadline?: number
 }
@@ -190,6 +196,8 @@ export interface Transaction {
   network: Network
   notified?: boolean
   backgroundSendStarted?: true
+  submissionUnknown?: true
+  nu8?: Nu8PaymentReview
   chainHashes?: { hash: string; chain: string }[]
   depositAddress?: string
   quoteBinding?: QuoteBinding

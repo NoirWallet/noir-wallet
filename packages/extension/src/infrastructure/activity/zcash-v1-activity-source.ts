@@ -94,7 +94,8 @@ function direction(type: TransactionType): 'incoming' | 'outgoing' | 'self' {
 function assetDomains(transaction: Transaction): readonly ('public' | 'shield')[] | undefined {
   if (transaction.type === 'shield') return Object.freeze(['public'] as const)
   if (transaction.type === 'unshield') return Object.freeze(['shield'] as const)
-  if (transaction.fromType === 'transparent') return Object.freeze(['public'] as const)
+  if (transaction.fromType === 'transparent' || transaction.fromType === 'bonsai')
+    return Object.freeze(['public'] as const)
   if (transaction.fromType === 'shielded') return Object.freeze(['shield'] as const)
   return undefined
 }

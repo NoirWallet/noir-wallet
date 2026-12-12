@@ -7,8 +7,9 @@ import type { TrackOptions } from './types'
 import type { AssetRegistry } from '@/core/chains/registry'
 import { formatUnits } from 'viem'
 import { parseZcashAddress } from '@/core/address-book/address-book'
+import { isFundingSource } from '@/core/zcash/address'
 import { sanitizeAnalyticsAmount } from './collector-metrics'
-import type { QuoteBinding } from '@/types'
+import type { FundingSource, QuoteBinding } from '@/types'
 
 export type ZcashAnalyticsOperation = 'send' | 'unshield' | 'shield' | 'swap' | 'transfer'
 export type AnalyticsSwapDirection = 'zec_to_other' | 'other_to_zec' | 'same_chain' | 'cross_chain'
@@ -16,7 +17,7 @@ export type AnalyticsSwapDirection = 'zec_to_other' | 'other_to_zec' | 'same_cha
 /** Operation context only; the execution owner determines the event and outcome. */
 export interface ZcashOperationAnalyticsContext {
   readonly pageId?: string
-  readonly fundingSource?: 'shielded' | 'transparent'
+  readonly fundingSource?: FundingSource
   readonly outputSymbol?: string
   readonly direction?: AnalyticsSwapDirection
   readonly hardware?: boolean
@@ -58,7 +59,7 @@ export function zcashOperationCollector(
       ? 'public'
       : fundingSource === 'shielded'
         ? 'shield'
-        : fundingSource === 'transparent'
+        : fundingSource !== undefined
           ? 'public'
           : undefined
   const inputAmount = sanitizeAnalyticsAmount(amount) || undefined
@@ -87,7 +88,7 @@ export function isZcashOperationAnalyticsContext(
       return field === undefined || (typeof field === 'string' && field.length <= 96)
     }
     if (key === 'fundingSource') {
-      return field === undefined || field === 'shielded' || field === 'transparent'
+      return field === undefined || isFundingSource(field)
     }
     if (key === 'hardware') return field === undefined || typeof field === 'boolean'
     if (key === 'direction') {

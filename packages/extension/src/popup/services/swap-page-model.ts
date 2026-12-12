@@ -1,12 +1,16 @@
 import type { PortfolioReadModel } from '@/core/portfolio'
 import { decodeFunctionData, parseAbi } from 'viem'
-import { parseZcashAddress } from '@/core/address-book/address-book'
-import { normalizeZcashTransparentRecipient } from '@/core/zcash/address'
+import {
+  isFundingSource,
+  isZcashPaymentAddress,
+  normalizeZcashTransparentRecipient
+} from '@/core/zcash/address'
 import { isZecToken, type SwapToken } from '@/core/services/intents-api'
 import type { IntentsManagedAsset } from '@/core/services/intents-managed-assets'
 import { getEvmNetworkConfigs } from '@/config/networks'
 import { resolveIntentsEvmAssets } from '@/core/services/intents-evm-assets'
 import { DEFAULT_NETWORK } from '@/lib/runtime-network'
+import { getSwapChainCatalog } from './swap-catalog-loading'
 import {
   RHEA_SWAP_CHAIN_CATALOG,
   type RheaSwapQuoteRequest,
@@ -30,8 +34,9 @@ import {
   type WalletOwnedQuoteAsset
 } from '@/popup/services/quote-deposit-transfer-client'
 import type { AdditionalReceiveTargetsView } from '@/popup/services/receive-targets-client'
-import type { FundingSource, Network } from '@/types'
+import type { AccountAddresses, FundingSource, Network } from '@/types'
 import {
+  parseShieldSwapZecSourceParam,
   shieldSwapZecSourceParam,
   type ShieldSwapZecSourceKind
 } from '@/popup/services/shield-swap-zec-sources'
@@ -115,7 +120,9 @@ export function resolveSwapRecipientChainId(
   network: Network
 ): string | null {
   if (!token) return null
-  const descriptor = RHEA_SWAP_CHAIN_CATALOG.find(chain => chain.apiChainId === token.rheaChainId)
+  const descriptor = getSwapChainCatalog(network).find(
+    chain => chain.apiChainId === token.rheaChainId
+  )
   if (!descriptor) return null
   if (/^\d+$/.test(descriptor.apiChainId)) return `eip155:${descriptor.apiChainId}`
   return (
@@ -192,16 +199,17 @@ export function confidentialDestinationFormToken(
 
 export function resolveManagedSwapRecipient(input: {
   readonly address: string
-  readonly zcashAddresses?: Readonly<{ shielded: string; transparent: string }>
+  readonly zcashAddresses?: AccountAddresses
   readonly walletAddress?: string
   readonly privateAddress?: string
   readonly isEvm: boolean
-}): 'shielded' | 'transparent' | 'main' | 'private' | null {
+}): FundingSource | 'main' | 'private' | null {
   if (!input.address) return null
   if (input.zcashAddresses) {
-    if (input.address === input.zcashAddresses.shielded) return 'shielded'
-    if (input.address === input.zcashAddresses.transparent) return 'transparent'
-    return null
+    const type = Object.entries(input.zcashAddresses).find(
+      ([, address]) => address === input.address
+    )?.[0]
+    return isFundingSource(type) ? type : null
   }
   const matches = (candidate: string | undefined) =>
     candidate &&
@@ -231,29 +239,31 @@ export {
   isRheaSwapQuoteFresh
 } from '@/core/services/rhea-swap/rhea-swap-quote-validity'
 
+export function resolveShieldSwapZecRouteSource(
+  params: URLSearchParams
+): ShieldSwapZecSourceKind | null {
+  const source = parseShieldSwapZecSourceParam(params.get('shieldZecSource'))
+  if (source || params.get('balanceDomain') !== 'shield') return source
+  const fundingSource = params.get('fundingSource')
+  if (fundingSource === 'transparent') return 'native-transparent'
+  if (fundingSource === 'shielded') return 'native-shielded'
+  return null
+}
+
 export function resolveShieldDomainZecFundingSource(input: {
   readonly ordinarySwapRequested: boolean
   readonly shieldZecSource: ShieldSwapZecSourceKind | null
   readonly isZecSource: boolean
   readonly selectedFundingSource: FundingSource
   readonly publicPrivacySendRequested?: boolean
+  readonly privateSwapRequested?: boolean
 }): FundingSource {
-  if (input.publicPrivacySendRequested && input.isZecSource) return 'transparent'
-  if (
-    input.ordinarySwapRequested &&
-    input.shieldZecSource === 'native-shielded' &&
-    input.isZecSource
-  ) {
-    return 'shielded'
+  if (!input.isZecSource || input.publicPrivacySendRequested) return input.selectedFundingSource
+  if (input.privateSwapRequested) return 'shielded'
+  if (input.ordinarySwapRequested) {
+    if (input.shieldZecSource === 'native-shielded') return 'shielded'
+    if (input.shieldZecSource === 'native-transparent') return 'transparent'
   }
-  if (
-    input.ordinarySwapRequested &&
-    input.shieldZecSource === 'native-transparent' &&
-    input.isZecSource
-  ) {
-    return 'transparent'
-  }
-  if (input.ordinarySwapRequested && input.isZecSource) return input.selectedFundingSource
   return input.selectedFundingSource
 }
 
@@ -560,15 +570,6 @@ export function filterSelectableSwapDestinationTokens(input: {
     : available
 }
 
-export function isValidSwapZcashRecipient(address: string, network: Network): boolean {
-  try {
-    parseZcashAddress(address, network)
-    return true
-  } catch {
-    return false
-  }
-}
-
 export function resolveScopedSwapZcashRecipient(
   selection: Readonly<{ scope: string | null; address: string }>,
   activeScope: string | null,
@@ -579,7 +580,7 @@ export function resolveScopedSwapZcashRecipient(
   const valid =
     fundingSource === 'transparent'
       ? normalizeZcashTransparentRecipient(address, network) === address
-      : isValidSwapZcashRecipient(address, network)
+      : isZcashPaymentAddress(address, network)
   return Object.freeze({
     address,
     error: address && !valid ? 'Enter a valid Zcash address.' : null
@@ -637,7 +638,7 @@ export function buildLiveSwapQuoteRequest(input: {
   readonly recipientAddress: string
   readonly privateRecipientAddress?: string
   readonly confidentiality?: 'basic'
-  readonly zcashFundingSource?: 'transparent' | 'shielded'
+  readonly zcashFundingSource?: FundingSource
   readonly blocked: boolean
 }): Readonly<{
   key: string

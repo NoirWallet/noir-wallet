@@ -39,6 +39,17 @@ export function isRetryableWalletRpcError(message: string): boolean {
   )
 }
 
+export function isNu8QuoteCatchUpError(error: unknown): boolean {
+  const raw = error instanceof Error ? error.message : error
+  if (typeof raw !== 'string') return false
+  const message = raw.replace(/^An generic error occurred: /, '')
+  return (
+    message === 'Unable to confirm NU8 activation on the synced chain.' ||
+    message === 'Unable to confirm NU8 activation with the configured RPC providers.' ||
+    message === 'Sync the wallet to confirm the NU8 consensus branch at the transaction height.'
+  )
+}
+
 export function getRetryableWalletRpcUserMessage(message: string): string {
   if (/shield(?:ing)?[\s\S]*InsufficientFunds/i.test(message)) {
     return MIN_SHIELDING_BALANCE_MESSAGE

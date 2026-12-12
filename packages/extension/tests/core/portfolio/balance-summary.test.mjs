@@ -1,7 +1,16 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 
-import { mapWasmAccountBalanceToZcashBalance } from '../../../src/core/wallet/balance-summary.ts'
+import {
+  mapWasmAccountBalanceToZcashBalance,
+  toZcashProviderBalance
+} from '../../../src/core/wallet/balance-summary.ts'
+import {
+  discoverBonsaiAccount,
+  getBonsaiReceiverIndex,
+  projectBonsaiHistory
+} from '../../../src/core/zcash/bonsai.ts'
+import { applyLocalZcashActivityWrite } from '../../../src/core/wallet/local-zcash-activity.ts'
 
 test('maps non-spendable matured gap into displayed balance without pending', () => {
   const balance = mapWasmAccountBalanceToZcashBalance({
@@ -27,35 +36,46 @@ test('maps non-spendable matured gap into displayed balance without pending', ()
   assert.deepEqual(balance.pending, {
     shielded: '0',
     transparent: '0',
+    bonsai: '0',
     total: '0'
   })
 })
 
-test('maps confirming balance only from pending fields', () => {
-  const balance = mapWasmAccountBalanceToZcashBalance({
-    sapling_balance: 0,
-    orchard_balance: 0,
-    unshielded_balance: 0,
-    sapling_pending_balance: 3_000_000,
-    orchard_pending_balance: 2_000_000,
-    unshielded_pending_balance: 1_000_000,
-    sapling_total_balance: 3_000_000,
-    orchard_total_balance: 2_000_000,
-    unshielded_total_balance: 1_000_000,
-    spendable_balance: 0,
-    pending_balance: 6_000_000,
-    total_balance: 6_000_000
-  })
+test('counts confirmed and pending Bonsai funds once alongside Legacy and Shield', () => {
+  const balance = mapWasmAccountBalanceToZcashBalance(
+    {
+      sapling_balance: 0,
+      orchard_balance: 0,
+      unshielded_balance: 0,
+      sapling_pending_balance: 3_000_000,
+      orchard_pending_balance: 2_000_000,
+      unshielded_pending_balance: 1_000_000,
+      sapling_total_balance: 3_000_000,
+      orchard_total_balance: 2_000_000,
+      unshielded_total_balance: 1_000_000,
+      spendable_balance: 0,
+      pending_balance: 6_000_000,
+      total_balance: 6_000_000
+    },
+    {
+      confirmedZats: 25_000_000n,
+      pendingZats: 1n
+    }
+  )
 
   assert.equal(balance.shielded, '0.05')
   assert.equal(balance.transparent, '0.01')
-  assert.equal(balance.total, '0.06')
+  assert.equal(balance.bonsai, '0.25000001')
+  assert.equal(balance.total, '0.31000001')
+  assert.equal(toZcashProviderBalance(balance).total, '0.06')
+  assert.deepEqual(balance.confirmed, { shielded: '0', transparent: '0', bonsai: '0.25' })
   assert.equal(balance.spendable, '0')
   assert.equal(balance.available, '0.00000000')
   assert.deepEqual(balance.pending, {
     shielded: '0.05',
     transparent: '0.01',
-    total: '0.06'
+    bonsai: '0.00000001',
+    total: '0.06000001'
   })
 })
 
@@ -85,6 +105,147 @@ test('includes Ironwood funds in shielded balances when provided by newer WASM',
   assert.deepEqual(balance.pending, {
     shielded: '0.006',
     transparent: '0.004',
+    bonsai: '0',
     total: '0.01'
   })
+})
+
+test('Bonsai discovery deduplicates balances and reconciles cross-receiver change in Activity', async () => {
+  const checkpoint = { height: 100, blockHash: 'block-100' }
+  const confirmed = { txid: 'payment', outputIndex: 0, valueZats: '12', minedHeight: 98 }
+  const pending = { txid: 'payment', outputIndex: 1, valueZats: '5', minedHeight: 99 }
+  const change = { txid: 'spend', outputIndex: 0, valueZats: '30000', minedHeight: 100 }
+  const spent = { txid: 'deposit', outputIndex: 0, valueZats: '150000', minedHeight: 90 }
+  const firstPage = [
+    { index: 0, address: 'default', utxos: [confirmed, pending, confirmed], history: [] },
+    {
+      index: 1,
+      address: 'spent',
+      utxos: [],
+      history: [
+        { txid: spent.txid, minedHeight: spent.minedHeight, received: [spent], spent: [] },
+        { txid: change.txid, minedHeight: change.minedHeight, received: [], spent: [spent] }
+      ]
+    }
+  ]
+  const secondPage = [
+    {
+      index: 2,
+      address: 'later',
+      utxos: [confirmed, change],
+      history: [{ txid: change.txid, minedHeight: change.minedHeight, received: [change], spent: [] }]
+    },
+    { index: 3, address: 'unused', utxos: [], history: [] }
+  ]
+
+  const projection = await discoverBonsaiAccount(
+    async (startIndex, previousCheckpoint) => {
+      if (startIndex === 0) {
+        assert.equal(previousCheckpoint, undefined)
+        return { ...checkpoint, nextReceiverIndex: 2, receivers: firstPage }
+      }
+      assert.equal(startIndex, 2)
+      assert.deepEqual(previousCheckpoint, checkpoint)
+      return { ...checkpoint, receivers: secondPage }
+    },
+    () => true,
+    3
+  )
+
+  assert.deepEqual(projection, {
+    defaultAddress: 'default',
+    receivers: [
+      { index: 0, address: 'default', confirmedZats: '12', pendingZats: '5' },
+      { index: 1, address: 'spent', confirmedZats: '0', pendingZats: '0' },
+      { index: 2, address: 'later', confirmedZats: '0', pendingZats: '30000' }
+    ],
+    confirmedZats: '12',
+    pendingZats: '30005'
+  })
+  assert.equal(getBonsaiReceiverIndex(projection, 'later'), 2)
+  assert.equal(getBonsaiReceiverIndex(projection, 'default'), 0)
+  assert.throws(() => getBonsaiReceiverIndex(projection, 'other'))
+
+  const rows = projectBonsaiHistory(
+    [...firstPage, ...secondPage],
+    checkpoint.height,
+    'testnet',
+    height => height * 1000
+  )
+  assert.deepEqual(
+    rows.map(row => [row.type, row.amount, row.fee]),
+    [
+      ['receive', '0.0015', ''],
+      ['send', '0.0012', '']
+    ]
+  )
+  const [deposit, spend] = rows
+  const local = { ...spend, id: 'reviewed-payment', amount: '0.001', fee: '0.0002' }
+  const merge = (current, transactions) =>
+    applyLocalZcashActivityWrite(current, { kind: 'discovered-history', transactions }).transactions
+  assert.deepEqual(merge([local], rows), [local, deposit])
+  assert.deepEqual(merge([local, deposit], []), [local])
+})
+
+test('discards interrupted Bonsai pagination and starts the next refresh at receiver zero', async () => {
+  const checkpoint = { height: 100, blockHash: 'old-block' }
+  const firstPage = {
+    ...checkpoint,
+    nextReceiverIndex: 1,
+    receivers: [
+      {
+        index: 0,
+        address: 'default',
+        utxos: [{ txid: 'old-payment', outputIndex: 0, valueZats: '12', minedHeight: 98 }],
+        history: []
+      }
+    ]
+  }
+  const replacement = {
+    height: 100,
+    blockHash: 'new-block',
+    receivers: [{ index: 0, address: 'default', utxos: [], history: [] }]
+  }
+
+  for (const interruption of ['cancelled', 'failed', 'reorg', 'changed checkpoint']) {
+    let active = true
+    const failure = new Error('Discovery interrupted')
+    if (interruption === 'reorg') failure.name = 'BonsaiDiscoveryReorg'
+    const scan = discoverBonsaiAccount(
+      async (startIndex, previousCheckpoint) => {
+        if (startIndex === 0) return firstPage
+        assert.equal(startIndex, 1)
+        assert.deepEqual(previousCheckpoint, checkpoint)
+        if (interruption === 'cancelled') active = false
+        if (interruption === 'failed' || interruption === 'reorg') throw failure
+        return replacement
+      },
+      () => active,
+      3
+    )
+
+    if (interruption === 'cancelled') {
+      assert.equal(await scan, undefined)
+    } else if (interruption === 'changed checkpoint') {
+      await assert.rejects(scan, { name: 'BonsaiDiscoveryReorg' })
+    } else {
+      await assert.rejects(scan, error => error === failure)
+    }
+
+    const restarted = await discoverBonsaiAccount(
+      async (startIndex, previousCheckpoint) => {
+        assert.equal(startIndex, 0)
+        assert.equal(previousCheckpoint, undefined)
+        return replacement
+      },
+      () => true,
+      3
+    )
+    assert.deepEqual(restarted, {
+      defaultAddress: 'default',
+      receivers: [],
+      confirmedZats: '0',
+      pendingZats: '0'
+    })
+  }
 })

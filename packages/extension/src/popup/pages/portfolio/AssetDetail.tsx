@@ -21,6 +21,7 @@ import {
   getAssetDetailBalanceFiat,
   getAssetDetailCategories,
   getNativeZcashDetailFallback,
+  getPublicZcashDetailBalances,
   getZcashPrivacyBalanceDisplay,
   sumZcashDetailBalanceRaw
 } from '@/popup/services/asset-detail-balance'
@@ -41,6 +42,13 @@ import { TokenIcon } from '@/popup/components/tokens/TokenIcon'
 import zecLendingArtwork from '@/images/zec-lending.webp'
 import zcashChainIcon from '@/images/zcash-chain.svg'
 import { AssetDetailBalanceRow } from './AssetDetailBalanceRow'
+import { getFundingBalance } from '@/core/wallet/funding-balance'
+import {
+  migrationAddresses,
+  migrationEntryState,
+  migrationPath,
+  type MigrationSource
+} from '@/popup/services/quantum-safe-migration'
 import { PrivateAddressWarningDialog } from '@/popup/components/account/PrivateAddressWarningDialog'
 import type { BalanceTransferIntent } from '@/popup/services/private-balance-transfer'
 import { getShieldTransferChainIds } from '@/popup/services/shield-transfer'
@@ -63,6 +71,7 @@ import { BalanceSkeleton, ListSkeleton, Skeleton } from '@/popup/components/ui/s
 import { useWalletAssets } from '@/popup/hooks/useWalletAssets'
 import {
   useBitcoinBalanceCatalog,
+  useBonsaiAddress,
   usePortfolioSnapshot,
   useZcashBalance
 } from '@/popup/hooks/usePortfolioSnapshot'
@@ -71,14 +80,19 @@ import { MultichainActivityDetail } from '@/popup/components/transaction/Multich
 import { openModal } from '@/popup/provider/ModalManager'
 import { MarketPriceChart } from '@/popup/components/portfolio/MarketPriceChart'
 import { WalletActionButton } from '@/popup/components/portfolio/WalletActionButton'
+import { ZcashFundingBadge } from '@/popup/components/zcash/ZcashFundingBadge'
 import type { BitcoinSupportedAddressType } from '@/core/chains/bitcoin'
 import { BitcoinAccountTypeSelector } from '@/popup/components/bitcoin/BitcoinAccountTypeSelector'
 import { resolveEffectiveActiveAccountIdentity } from '@/popup/lib/effective-active-account'
+import {
+  publicZcashSource,
+  zcashFundingLabels
+} from '@/popup/services/account-network-presentation'
 import { getFundingSourceUnavailableReason } from '@/core/wallet/funding-source'
 import { buildShieldActionPath, SHIELD_ACTIONS } from '@/popup/services/shield-action-selection'
 import { shieldFundsPath, type ShieldFundsDirection } from '@/popup/services/shield-funds-route'
 import { canSwapNativeShieldZec } from '@/popup/services/shield-swap-zec-sources'
-import type { KeySource } from '@/types/wallet'
+import type { FundingSource, KeySource } from '@/types/wallet'
 import type { AssetDomain, ShieldProvider } from '@/popup/services/asset-domains'
 import { isPortfolioModelForScope } from '@/core/portfolio/recovery'
 
@@ -88,6 +102,8 @@ const DETAIL_MODES: readonly { value: AssetDomain; label: string }[] = [
   { value: 'public', label: 'Public' },
   { value: 'private', label: 'Incognito' }
 ]
+
+type PublicZcashSource = Exclude<FundingSource, 'shielded'>
 
 export function AssetDetail() {
   const location = useLocation()
@@ -121,6 +137,7 @@ export function AssetDetail() {
   })
   const effectiveWalletId = effectiveAccount?.walletId ?? null
   const effectiveAccountId = effectiveAccount?.accountId ?? null
+  const bonsaiAddress = useBonsaiAddress(effectiveWalletId, effectiveAccountId)
   const modeScopeKey = JSON.stringify([currentNetwork, effectiveWalletId, effectiveAccountId])
   const detailScopeKey = JSON.stringify([modeScopeKey, requestedAssetId])
   const sendOriginHistory = effectiveAccount
@@ -425,7 +442,10 @@ export function AssetDetail() {
     return getZcashPrivacyBalanceDisplay(asset.balance, asset.metadata.decimals)
   }, [asset, chain?.chain.family])
 
-  const handleSend = (domain: 'public' | 'private' = actionDomain) => {
+  const handleSend = (
+    domain: 'public' | 'private' = actionDomain,
+    source: PublicZcashSource = 'transparent'
+  ) => {
     if (!asset || !chain || !canSend) return
     if (chain.chain.family === 'evm' && domain === 'private') {
       handlePrivateTransfer('withdraw')
@@ -433,7 +453,7 @@ export function AssetDetail() {
     }
     if (chain.chain.family === 'zcash') {
       navigate(
-        `/send?provider=zcash-shield&from=transparent&originPath=${encodeURIComponent(sendOriginPath)}${zcashSendScopeQuery}`,
+        `/send?provider=zcash-shield&from=${source}&originPath=${encodeURIComponent(sendOriginPath)}${zcashSendScopeQuery}`,
         { state: { sendOriginHistory } }
       )
       return
@@ -459,7 +479,7 @@ export function AssetDetail() {
     })
   }
 
-  const handleReceive = () => {
+  const handleReceive = (source?: PublicZcashSource) => {
     if (!chain || !asset || !canReceive || !effectiveWalletId || !effectiveAccountId) return
     const query = new URLSearchParams({
       walletId: effectiveWalletId,
@@ -468,6 +488,7 @@ export function AssetDetail() {
       assetId: asset.asset.id,
       mode: 'public'
     })
+    if (source) query.set('fundingSource', source)
     navigate(`/receive?${query.toString()}`)
   }
 
@@ -493,7 +514,7 @@ export function AssetDetail() {
 
   const handleSwap = (
     domain: 'public' | 'private' = actionDomain,
-    fundingSource: 'transparent' | 'shielded' = zcashFundingSource
+    fundingSource: FundingSource = zcashFundingSource
   ) => {
     if (!asset || !canSwap) return
     const query = new URLSearchParams({ source: asset.asset.id })
@@ -559,47 +580,49 @@ export function AssetDetail() {
     }
   ]
 
-  const zcashActions = (privacy: 'transparent' | 'shielded') => {
-    const unavailable = Boolean(getFundingSourceUnavailableReason(zcashKeySource, privacy))
-    if (privacy === 'shielded') {
-      return SHIELD_ACTIONS.map(({ action, label }) => ({
-        action,
-        label,
-        disabled:
-          action === 'receive' ? !canReceive : action === 'swap' ? !canSwapNativeZec : unavailable,
-        onClick: () => handleShieldAction(action, 'zcash-shield')
-      }))
+  const nativeShieldActions = () =>
+    SHIELD_ACTIONS.map(({ action, label }) => ({
+      action,
+      label,
+      disabled:
+        action === 'receive' ? !canReceive : action === 'swap' ? !canSwapNativeZec : !canSend,
+      onClick: () => handleShieldAction(action, 'zcash-shield')
+    }))
+
+  const publicZcashActions = (source: PublicZcashSource, address: string | undefined) => {
+    const receive = {
+      action: 'receive' as const,
+      label: `Receive ${zcashFundingLabels[source]}`,
+      disabled: !canReceive || !address,
+      onClick: () => handleReceive(source)
     }
+    if (!address || getFundingSourceUnavailableReason(zcashKeySource, source)) return [receive]
     return [
       {
         action: 'send' as const,
-        label: 'Send',
-        disabled: unavailable,
-        onClick: () =>
-          navigate(
-            `/send?provider=zcash-shield&from=${privacy}&originPath=${encodeURIComponent(sendOriginPath)}${zcashSendScopeQuery}`,
-            { state: { sendOriginHistory } }
-          )
+        label: `Send ${zcashFundingLabels[source]}`,
+        disabled: !canSend,
+        onClick: () => handleSend('public', source)
       },
-      {
-        action: 'receive' as const,
-        label: 'Receive',
-        disabled: !canReceive,
-        onClick: () => handleReceive()
-      },
-      {
-        action: 'deposit' as const,
-        label: 'Shield',
-        disabled: unavailable,
-        onClick: () => asset && navigate(shieldFundsPath('shield', asset.asset.id, 'zcash-shield'))
-      },
+      receive,
+      ...(source === 'transparent'
+        ? [
+            {
+              action: 'shield' as const,
+              label: 'Shield Legacy',
+              disabled: !canSend,
+              onClick: () => handleShieldFunds('shield')
+            },
+            ...migrationActions(source)
+          ]
+        : []),
       {
         action: 'swap' as const,
-        label: 'Swap',
+        label: `Swap ${zcashFundingLabels[source]}`,
         disabled: !canSwap,
-        onClick: () => handleSwap('public', privacy)
+        onClick: () => handleSwap('public', source)
       }
-    ].filter(action => !unavailable || action.action === 'receive')
+    ]
   }
 
   const handleShieldAction = (action: 'send' | 'receive' | 'swap', provider?: ShieldProvider) => {
@@ -780,11 +803,46 @@ export function AssetDetail() {
   const accountNetwork = storageV2Account?.networks.find(
     network => network.chain.id === chain.chain.id
   )
-  const publicAddress =
-    chain.chain.family === 'zcash'
-      ? accountNetwork?.addresses.find(address => address.privacy === 'transparent')?.value
-      : (preferredBitcoinAddress?.value ??
-        accountNetwork?.addresses.find(address => address.preferredForReceive)?.value)
+  const publicAddress = isZcashAsset
+    ? (requestedAccountNetwork || undefined)?.addresses.find(
+        address => address.scheme === 'zcash-transparent-p2pkh'
+      )?.value
+    : (preferredBitcoinAddress?.value ??
+      accountNetwork?.addresses.find(address => address.preferredForReceive)?.value)
+  const publicZcashBalances = getPublicZcashDetailBalances(
+    isZcashAsset && !waitingForNativeZcash ? asset.balance : undefined,
+    asset.metadata.decimals,
+    quote?.priceUsd,
+    publicAddress,
+    requestedAccountNetwork ? bonsaiAddress : undefined
+  )
+  const showSplitPublicZcashBalances =
+    isZcashAsset && requestedChainEnabled && publicZcashBalances.length > 1
+  const splitPublicZcashDetail = detailMode === 'public' && showSplitPublicZcashBalances
+  const publicSource = publicZcashSource(searchParams.get('fundingSource')) ?? 'transparent'
+  const publicSourceUnavailable =
+    isZcashAsset &&
+    (!publicZcashBalances.some(row => row.source === publicSource && row.address) ||
+      Boolean(getFundingSourceUnavailableReason(zcashKeySource, publicSource)))
+  const migrationAccount = currentWallet?.accounts.find(account => account.id === currentAccountId)
+  const migrationActions = (source: MigrationSource) => {
+    if (
+      !requestedChainEnabled ||
+      accountContextChanging ||
+      effectiveWalletId !== currentWalletId ||
+      effectiveAccountId !== currentAccountId ||
+      !migrationAddresses(currentNetwork, currentWallet, migrationAccount, source) ||
+      Number(getFundingBalance(cachedZcashBalance, source).available) <= 0
+    )
+      return []
+    return [
+      {
+        action: 'quantum-safe' as const,
+        label: 'Move to Quantum-Safe',
+        onClick: () => navigate(migrationPath(source), { state: migrationEntryState(location) })
+      }
+    ]
+  }
   const formatBalanceFiat = (value: string | null | undefined) =>
     value == null ? '—' : formatFiatAmount(value, { showSign: true })
   const renderBalanceAddress = (
@@ -810,6 +868,23 @@ export function AssetDetail() {
         </button>
       </>
     ) : null
+  const renderPublicZcashBalanceRows = () =>
+    publicZcashBalances.map(({ source, address, amount, fiat, pending }) => {
+      const label = zcashFundingLabels[source]
+      return (
+        <AssetDetailBalanceRow
+          key={source}
+          label={label}
+          labelContent={<ZcashFundingBadge source={source} className="align-middle" />}
+          subtitle={renderBalanceAddress(address, label)}
+          balance={amount === null ? '—' : `${amount} ZEC`}
+          fiat={formatBalanceFiat(fiat)}
+          pending={pending ? `${pending} ZEC pending` : undefined}
+          actions={address ? publicZcashActions(source, address) : undefined}
+          onSelect={isTotalDetail ? () => selectDetailMode('public') : undefined}
+        />
+      )
+    })
   const historyAddress =
     detailMode === 'public'
       ? publicAddress
@@ -823,13 +898,17 @@ export function AssetDetail() {
     <div className="flex justify-center border-t border-border/60 px-5 py-4 text-xs">
       <a
         href={historyUrl}
-        aria-label="More activity on the block explorer"
+        aria-label={
+          splitPublicZcashDetail
+            ? 'More Legacy activity on the block explorer'
+            : 'More activity on the block explorer'
+        }
         target="_blank"
         rel="noopener noreferrer"
         referrerPolicy="no-referrer"
         className="inline-flex items-center gap-1 font-medium text-primary hover:underline"
       >
-        More
+        {splitPublicZcashDetail ? 'More Legacy activity' : 'More'}
         <Icon icon="lucide:external-link" width={12} height={12} aria-hidden="true" />
       </a>
     </div>
@@ -1059,13 +1138,11 @@ export function AssetDetail() {
                         (Boolean(confidentialOnlyDetail) ||
                           !isZcashAsset ||
                           Boolean(getFundingSourceUnavailableReason(zcashKeySource, 'shielded')))
-                      : !canSend ||
-                        (isZcashAsset &&
-                          Boolean(getFundingSourceUnavailableReason(zcashKeySource, 'transparent')))
+                      : !canSend || publicSourceUnavailable
                   }
                   onClick={() => {
                     if (detailMode === 'shield') handleShieldAction('send')
-                    else handleSend('public')
+                    else handleSend('public', publicSource)
                   }}
                 />
                 <WalletActionButton
@@ -1077,7 +1154,13 @@ export function AssetDetail() {
                       : Boolean(confidentialOnlyDetail) && !hasConfidentialCapability
                   }
                   onClick={() =>
-                    detailMode === 'shield' ? handleShieldAction('receive') : handleReceive()
+                    detailMode === 'shield'
+                      ? handleShieldAction('receive')
+                      : handleReceive(
+                          isZcashAsset && searchParams.has('fundingSource')
+                            ? publicSource
+                            : undefined
+                        )
                   }
                 />
                 <WalletActionButton
@@ -1100,19 +1183,23 @@ export function AssetDetail() {
                   disabled={
                     detailMode === 'shield'
                       ? !hasConfidentialCapability && !canSwapNativeZec
-                      : !canSwap ||
-                        (isZcashAsset &&
-                          Boolean(getFundingSourceUnavailableReason(zcashKeySource, 'transparent')))
+                      : !canSwap || publicSourceUnavailable
                   }
                   onClick={() =>
                     detailMode === 'shield'
                       ? handleShieldAction('swap')
-                      : handleSwap('public', 'transparent')
+                      : handleSwap('public', publicSource)
                   }
                 />
               </>
             )}
           </div>
+        )}
+
+        {splitPublicZcashDetail && (
+          <section className="py-2" aria-label="Zcash balance breakdown">
+            {renderPublicZcashBalanceRows()}
+          </section>
         )}
 
         {lendingRate && (
@@ -1245,9 +1332,17 @@ export function AssetDetail() {
             {!confidentialOnlyDetail && (
               <AssetDetailBalanceRow
                 label="Zcash Shield"
+                labelContent={
+                  isTotalDetail && showSplitPublicZcashBalances ? (
+                    <ZcashFundingBadge source="shielded" className="align-middle" />
+                  ) : undefined
+                }
                 shielded
                 onSelect={isTotalDetail ? () => selectDetailMode('shield') : undefined}
-                actions={isTotalDetail ? zcashActions('shielded') : undefined}
+                actions={[
+                  ...(isTotalDetail ? nativeShieldActions() : []),
+                  ...migrationActions('shielded')
+                ]}
                 subtitle={renderBalanceAddress(
                   accountNetwork?.addresses.find(address => address.privacy === 'shielded')?.value,
                   'Zcash Shield'
@@ -1289,23 +1384,29 @@ export function AssetDetail() {
                 )}
               />
             )}
-            {isTotalDetail && !confidentialOnlyDetail && (
-              <AssetDetailBalanceRow
-                label="Public"
-                onSelect={() => selectDetailMode('public')}
-                actions={zcashActions('transparent')}
-                subtitle={renderBalanceAddress(publicAddress, 'Transparent')}
-                balance={
-                  zcashDisplay && !waitingForNativeZcash ? `${zcashDisplay.transparent} ZEC` : '—'
-                }
-                fiat={formatBalanceFiat(categories?.fiat.public)}
-                pending={
-                  zcashDisplay?.transparentPending
-                    ? `${zcashDisplay.transparentPending} ZEC pending`
-                    : undefined
-                }
-              />
-            )}
+            {isTotalDetail &&
+              !confidentialOnlyDetail &&
+              (showSplitPublicZcashBalances ? (
+                renderPublicZcashBalanceRows()
+              ) : (
+                <AssetDetailBalanceRow
+                  label="Public"
+                  onSelect={() => selectDetailMode('public')}
+                  actions={publicZcashActions('transparent', publicAddress)}
+                  subtitle={renderBalanceAddress(publicAddress, 'Legacy')}
+                  balance={
+                    categories?.raw.public == null
+                      ? '—'
+                      : `${formatDisplayTokenAmount(categories.raw.public, asset.metadata.decimals)} ZEC`
+                  }
+                  fiat={formatBalanceFiat(categories?.fiat.public)}
+                  pending={
+                    zcashDisplay?.transparentPending
+                      ? `${zcashDisplay.transparentPending} ZEC pending`
+                      : undefined
+                  }
+                />
+              ))}
           </section>
         )}
 

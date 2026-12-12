@@ -20,6 +20,45 @@ import {
 const extensionId = 'abcdefghijklmnopabcdefghijklmnop'
 
 test.describe('Runtime message security', () => {
+  test('admits fixed reviewed NU8 deposits with the matching source fee contract', () => {
+    const message = {
+      type: 'BACKGROUND_ZCASH_TX',
+      action: 'send',
+      txType: 'swap',
+      walletId: 'wallet-1',
+      accountId: 'account-1',
+      accountKey: 'testnet_wallet-1_account-1',
+      transactionId: 'transaction-1',
+      sendParams: { to: 'deposit', amount: '1', fundingSource: 'bonsai' },
+      nu8: {
+        intent: 'payment',
+        sourceAddress: 'receiver',
+        feeZats: '10000',
+        quoteId: 'abc',
+        max: false
+      }
+    }
+    expect(parseTrustedExtensionRuntimeMessage(message)).toEqual(message)
+    const native = {
+      ...message,
+      sendParams: { ...message.sendParams, fundingSource: 'shielded' },
+      feeQuoteId: 'quote-1',
+      marginalFeeZats: 5000
+    }
+    expect(parseTrustedExtensionRuntimeMessage(native)).toEqual(native)
+    expect(() => parseTrustedExtensionRuntimeMessage({ ...native, feeQuoteId: undefined })).toThrow()
+    for (const changes of [
+      { nu8: undefined },
+      { action: 'shield' },
+      { feeQuoteId: 'legacy' },
+      { nu8: { ...message.nu8, max: true } },
+      { nu8: { ...message.nu8, intent: 'migration' } },
+      { sendParams: { ...message.sendParams, fundingSource: 'shielded' } }
+    ]) {
+      expect(() => parseTrustedExtensionRuntimeMessage({ ...message, ...changes })).toThrow()
+    }
+  })
+
   test('limits account network changes to extension pages and valid family selections', () => {
     const message = {
       type: 'SET_ACCOUNT_NETWORK_SELECTION',
@@ -862,9 +901,17 @@ test.describe('Runtime message security', () => {
         type: 'UPDATE_TRANSACTION',
         accountKey: 'mainnet_wallet-1_account-1',
         transactionId: 'transaction-1',
-        updates: { status: 'pending' }
+        updates: { status: 'pending', txHash: 'tx-hash', notified: false }
       })
     ).toMatchObject({ type: 'UPDATE_TRANSACTION', transactionId: 'transaction-1' })
+    expect(() =>
+      parseTrustedExtensionRuntimeMessage({
+        type: 'UPDATE_TRANSACTION',
+        accountKey: 'mainnet_wallet-1_account-1',
+        transactionId: 'transaction-1',
+        updates: { status: 'pending', fee: '0.0002' }
+      })
+    ).toThrow(/schema/i)
     expect(() =>
       parseTrustedExtensionRuntimeMessage({
         type: 'UPDATE_TRANSACTION',

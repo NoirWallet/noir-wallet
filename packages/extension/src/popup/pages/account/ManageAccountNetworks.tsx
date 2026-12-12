@@ -7,6 +7,7 @@ import { DatePicker } from '../../components/ui/date-picker'
 import { AccountNetworkFamilyChoices } from '../../components/account/AccountNetworkFamilyChoices'
 import { useNavigate } from '../../provider/Router'
 import { useWalletStore, rehydrateWalletStore } from '@/store/wallet-store'
+import { useBonsaiAddress } from '@/popup/hooks/usePortfolioSnapshot'
 import {
   availableSoftwareAccountFamilies,
   setAccountNetworkSelection
@@ -19,6 +20,7 @@ import { useSettingsStore } from '@/store/settings-store'
 import { LatestAttempt } from '@/lib/async-utils'
 import { toast } from '@/store/toast-store'
 import { accountNetworksClient } from '../../services/account-networks-client'
+import { receivingAddresses } from '../../services/account-network-presentation'
 import {
   parseZcashHistoryRecoveryHeight,
   resolveZcashHistoryRecoveryDate
@@ -47,6 +49,7 @@ export function ManageAccountNetworks() {
   const chainEndpointSettings = useSettingsStore(state => state.chainEndpointSettings)
   const loadSettings = useSettingsStore(state => state.loadSettings)
   const account = wallet?.accounts.find(item => item.id === accountId)
+  const bonsai = useBonsaiAddress(walletId, accountId)
   const addEvm = params.get('add') === 'evm'
   const guideMode =
     params.get('guide') === 'v1' && isRetainedV1UpgradeAccount(wallet, account, currentNetwork)
@@ -116,9 +119,7 @@ export function ManageAccountNetworks() {
         )?.networks
         const zcash = networks?.find(network => network.chain.family === 'zcash')
         const evm = networks?.find(network => network.chain.family === 'evm')
-        const zcashAddress =
-          zcash?.addresses.find(address => address.privacy === 'transparent')?.value ??
-          zcash?.addresses.find(address => address.preferredForReceive)?.value
+        const zcashAddress = receivingAddresses(zcash, bonsai).addresses[0]?.value
         const evmAddress = evm?.addresses.find(address => address.preferredForReceive)?.value
         setAddressPreviews({
           ...(zcashAddress ? { zcash: zcashAddress } : {}),
@@ -138,7 +139,7 @@ export function ManageAccountNetworks() {
     return () => {
       cancelled = true
     }
-  }, [walletId, accountId, currentNetwork, addressRefresh, previewScope])
+  }, [walletId, accountId, currentNetwork, addressRefresh, previewScope, bonsai])
 
   useEffect(() => {
     const pending = attempts.current

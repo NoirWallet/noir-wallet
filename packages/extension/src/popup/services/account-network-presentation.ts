@@ -1,5 +1,7 @@
 import { resolveChainIconAlias } from '@/lib/chain-icon'
 import { resolveEvmChainIconAlias } from '@/config/icons'
+import type { FundingSource } from '@/types'
+import { isFundingSource } from '@/core/zcash/address'
 import type {
   AccountNetworkAddressView,
   AccountNetworkView
@@ -41,10 +43,33 @@ export function evmExecutionAddresses(networks: readonly AccountNetworkView[]): 
   }
 }
 
+export const zcashFundingLabels = {
+  transparent: 'Legacy',
+  shielded: 'Shield',
+  bonsai: 'Quantum-Safe'
+} as const satisfies Record<FundingSource, string>
+
+export function publicZcashSource(value: string | null) {
+  return isFundingSource(value) && value !== 'shielded' ? value : undefined
+}
+
+export const publicZcashSchemes = {
+  transparent: 'zcash-transparent-p2pkh',
+  bonsai: 'zcash-bonsai'
+} as const satisfies Record<Exclude<FundingSource, 'shielded'>, string>
+
+export function zcashAddressSource(address: AccountNetworkAddressView) {
+  if (!address.scheme.startsWith('zcash-')) return undefined
+  if (address.scheme === publicZcashSchemes.bonsai) return 'bonsai'
+  return address.privacy === 'mixed' ? undefined : address.privacy
+}
+
 export function accountNetworkAddressLabel(
   network: AccountNetworkView,
   address: AccountNetworkAddressView
 ): string {
+  const source = zcashAddressSource(address)
+  if (source) return zcashFundingLabels[source]
   if (network.chain.family === 'bitcoin') {
     switch (address.scheme) {
       case 'bitcoin-p2pkh':
@@ -60,6 +85,43 @@ export function accountNetworkAddressLabel(
   if (address.privacy === 'shielded') return 'shielded'
   if (address.privacy === 'transparent') return 'transparent'
   return 'mixed'
+}
+
+export function receivingAddresses(
+  network: AccountNetworkView | null | undefined,
+  bonsai: string | undefined,
+  legacyExpanded = true,
+  preferredScheme?: AccountNetworkAddressView['scheme']
+) {
+  const addresses = [...(network?.addresses ?? [])]
+  const quantumSafe = network?.chain.family === 'zcash' && bonsai
+  if (network?.chain.family === 'zcash')
+    addresses.sort(
+      (left, right) => Number(right.privacy === 'shielded') - Number(left.privacy === 'shielded')
+    )
+  if (quantumSafe)
+    addresses.unshift({
+      value: quantumSafe,
+      scheme: publicZcashSchemes.bonsai,
+      privacy: 'transparent',
+      preferredForReceive: true
+    })
+  const preferredAddress = addresses.find(address => address.scheme === preferredScheme)
+  const canToggleLegacy =
+    Boolean(quantumSafe) &&
+    preferredScheme !== publicZcashSchemes.transparent &&
+    addresses.some(address => address.scheme === publicZcashSchemes.transparent)
+  const visible =
+    canToggleLegacy && !legacyExpanded
+      ? addresses.filter(address => address.scheme !== publicZcashSchemes.transparent)
+      : addresses
+  return {
+    addresses: preferredAddress
+      ? [preferredAddress, ...visible.filter(address => address !== preferredAddress)]
+      : visible,
+    preferredAddress,
+    legacyToggleAddress: canToggleLegacy ? quantumSafe : undefined
+  }
 }
 
 export interface AccountNetworkDisplayGroup {

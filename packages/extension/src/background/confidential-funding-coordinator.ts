@@ -1,5 +1,6 @@
 import { writeLocalActivity } from '@/infrastructure/persistence/repositories/local-activity'
 import type { Network } from '@/types'
+import { isTransactionSubmissionUnknown } from '@/core/zcash/transfer-result'
 import {
   NOIR_RECEIVE_REFERRAL,
   NOIR_SEND_REFERRAL,
@@ -15,11 +16,18 @@ import {
   projectExternalDepositResult
 } from '@/lib/analytics/operations'
 import {
+  assertExternalShieldDepositQuoteFresh,
+  assertReviewedShieldZcashDeposit,
+  assertShieldZcashDepositDeadline,
+  bindExternalShieldDepositQuote,
+  externalShieldDepositQuoteRoute,
   hasExternalShieldDepositFunding,
-  isExternalShieldDepositExpired,
+  isExternalShieldDepositAwaitingSubmission,
+  matchesExternalShieldDepositRequest,
   shouldAutoRefreshExternalShieldDeposit,
   ExternalShieldDepositError,
-  type ExternalShieldDepositFailureStage
+  type ExternalShieldDepositFailureStage,
+  type ReviewedShieldZcashDeposit
 } from '@/core/services/confidential-funding/confidential-external-deposit'
 import { isAddress, toHex } from 'viem'
 import { supportsLedgerNativeZecConfidentialSwap } from '@/core/chains/evm/execution-capability'
@@ -55,7 +63,6 @@ import {
   assertDirectConfidentialWithdrawIntentBinding,
   assertConfidentialIntentBinding,
   assertConfidentialQuoteBinding,
-  assertFlexibleExternalDepositQuoteBinding,
   createConfidentialFundingGraph,
   createExternalShieldDepositGraph,
   fingerprintConfidentialValue,
@@ -341,13 +348,13 @@ export interface ConfidentialFundingCoordinatorOptions {
   readonly protocolTokens?: readonly SwapToken[]
   readonly getProtocolTokens?: () => readonly SwapToken[]
   readonly getNativeZecActiveAccount?: () => NativeZecActiveAccountSnapshot
-  readonly broadcastZcashShieldDeposit?: (input: {
-    readonly walletId: string
-    readonly accountId: string
-    readonly depositAddress: string
-    readonly amountRaw: string
-    readonly refundAddress: string
-  }) => Promise<{ txHash: string }>
+  readonly quoteZcashShieldDeposit?: (
+    deposit: ExternalShieldDeposit
+  ) => Promise<ReviewedShieldZcashDeposit>
+  readonly broadcastZcashShieldDeposit?: (
+    payment: ReviewedShieldZcashDeposit,
+    verifySite: () => Promise<void>
+  ) => Promise<{ txHash: string }>
   readonly scheduleMonitoring?: (delayInMinutes?: number) => Promise<void>
   readonly refreshPortfolio?: (
     target: Readonly<{
@@ -964,7 +971,8 @@ export class ConfidentialFundingCoordinator {
     const chain = parseChainId(input.source.chainId)
     const isZcash = chain.id === getZcashChainId(this.options.network)
     const asset = this.options.assets.get(input.source.assetId)
-    const minimumMode = input.source.amountRaw === undefined
+    const requestedAmountRaw = input.source.amountRaw
+    const minimumMode = requestedAmountRaw === undefined
     const slippageBps = input.slippageBps === undefined ? (minimumMode ? 0 : 50) : input.slippageBps
     if (
       input.network !== this.options.network ||
@@ -972,7 +980,7 @@ export class ConfidentialFundingCoordinator {
       parseAssetId(input.source.assetId).chainId !== chain.id ||
       !asset ||
       !this.hasExternalDepositAsset(input.source) ||
-      (input.source.amountRaw !== undefined && !isPositiveRaw(input.source.amountRaw)) ||
+      (requestedAmountRaw !== undefined && !isPositiveRaw(requestedAmountRaw)) ||
       !Number.isSafeInteger(slippageBps) ||
       slippageBps < 0 ||
       slippageBps > 10_000 ||
@@ -1022,32 +1030,27 @@ export class ConfidentialFundingCoordinator {
     }
     // Reuse only the open deposit for this exact request id. That covers a retry
     // of the same call. A new Receive click uses a new id and creates a new record.
-    const existing = input.requestId
+    const requestId = input.requestId
+    const existing = requestId
       ? (await this.options.store.listExternalDeposits()).find(
           record =>
-            record.network === input.network &&
-            record.keyDomainId === input.keyDomainId &&
-            record.accountId === input.accountId &&
-            record.requestId === input.requestId &&
+            matchesExternalShieldDepositRequest(record, input, requestId) &&
             (record.phase === 'awaiting-payment' || record.phase === 'processing')
         )
       : undefined
     if (existing) {
-      if (
-        existing.phase === 'awaiting-payment' &&
-        isExternalShieldDepositExpired(existing, this.now())
-      ) {
-        throw new Error('External Shield deposit quote has expired; create a new request')
+      if (existing.phase === 'awaiting-payment') {
+        assertExternalShieldDepositQuoteFresh(existing, this.now())
       }
       if (
         existing.source.chainId !== input.source.chainId ||
         existing.source.chainName !== input.source.chainName ||
         existing.source.assetId !== input.source.assetId ||
         existing.source.protocolAssetId !== input.source.protocolAssetId ||
-        (input.source.amountRaw === undefined
+        (minimumMode
           ? existing.amountMode !== 'minimum'
           : existing.amountMode === 'minimum' ||
-            existing.source.amountRaw !== input.source.amountRaw) ||
+            existing.source.amountRaw !== requestedAmountRaw) ||
         existing.refundAddress !== input.refundAddress ||
         existing.slippageBps !== slippageBps ||
         existing.signerId !== identity.address
@@ -1059,48 +1062,35 @@ export class ConfidentialFundingCoordinator {
     const viewer: OneClickViewer = isZcash
       ? { chainFamily: 'zcash', walletAddress: input.refundAddress, signingMode: 'transparent' }
       : evmRefundViewer(input.refundAddress, identity)
+    const route = externalShieldDepositQuoteRoute({
+      protocolAssetId: input.source.protocolAssetId,
+      signerId: identity.address,
+      refundAddress: input.refundAddress,
+      slippageBps
+    })
     setStage('quote')
     const quote = minimumMode
       ? await this.options.api.quoteFlexibleDeposit({
-          originAsset: input.source.protocolAssetId,
-          signerId: identity.address,
-          refundTo: input.refundAddress,
+          originAsset: route.originAsset,
+          signerId: route.signerId,
+          refundTo: route.refundTo,
           viewer,
-          slippageBps
+          slippageBps: route.slippageBps
         })
       : await this.options.api.quote({
+          ...route,
           referral: NOIR_RECEIVE_REFERRAL,
-          originAsset: input.source.protocolAssetId,
-          destinationAsset: input.source.protocolAssetId,
-          amountRaw: input.source.amountRaw!,
-          signerId: identity.address,
-          refundTo: input.refundAddress,
+          amountRaw: requestedAmountRaw,
           viewer,
-          recipient: identity.address,
-          depositType: 'ORIGIN_CHAIN',
-          refundType: 'ORIGIN_CHAIN',
-          recipientType: 'CONFIDENTIAL_INTENTS',
-          slippageBps,
           dry: false
         })
-    const amountRaw = minimumMode ? quote.quote.amountIn : input.source.amountRaw!
-    const binding = {
-      originAsset: input.source.protocolAssetId,
-      destinationAsset: input.source.protocolAssetId,
-      amountRaw,
-      signerId: identity.address,
-      refundTo: input.refundAddress,
-      recipient: identity.address,
-      depositType: 'ORIGIN_CHAIN' as const,
-      refundType: 'ORIGIN_CHAIN' as const,
-      recipientType: 'CONFIDENTIAL_INTENTS' as const,
-      slippageBps
-    }
-    if (minimumMode) assertFlexibleExternalDepositQuoteBinding(quote, binding, this.now())
-    else assertConfidentialQuoteBinding(quote, binding, this.now())
-    if (isZcash && quote.quoteRequest.refundTo !== input.refundAddress) {
-      throw new Error('External Shield quote changed its Zcash refund address')
-    }
+    const { amountRaw, expiresAt } = bindExternalShieldDepositQuote({
+      quote,
+      route,
+      requestedAmountRaw,
+      isZcash,
+      now: this.now()
+    })
     if (isZcash) {
       parseZcashAddress(quote.quote.depositAddress, input.network)
     } else if (
@@ -1134,7 +1124,7 @@ export class ConfidentialFundingCoordinator {
       throw new Error('External Shield deposit Account changed after quoting')
     }
     setStage('authorization')
-    await this.ensureSession(currentIdentity, true, quoteDeadline(quote))
+    await this.ensureSession(currentIdentity, true, expiresAt)
     setStage('account')
     const activeIdentity = await this.options.signer.resolveIdentity(parseChainId(identityChain).id)
     if (
@@ -1147,7 +1137,7 @@ export class ConfidentialFundingCoordinator {
     }
     const depositId = this.createId()
     const createdAt = this.now()
-    if (quoteDeadline(quote) <= createdAt) throw new Error('External Shield quote expired')
+    if (expiresAt <= createdAt) throw new Error('External Shield quote expired')
     const record: ExternalShieldDeposit = Object.freeze({
       schemaVersion: 1,
       depositId,
@@ -1167,8 +1157,8 @@ export class ConfidentialFundingCoordinator {
       ...(minimumMode ? { amountMode: 'minimum' as const } : {}),
       expectedOutputRaw: quote.quote.amountOut,
       minimumOutputRaw: quote.quote.minAmountOut,
-      slippageBps: binding.slippageBps,
-      expiresAt: quoteDeadline(quote),
+      slippageBps,
+      expiresAt,
       phase: 'awaiting-payment',
       ...(input.requestId ? { requestId: input.requestId } : {}),
       quote,
@@ -3245,58 +3235,83 @@ export class ConfidentialFundingCoordinator {
     return this.shieldDapp.readShieldDappStatus(...args)
   }
 
+  async quoteShieldDappZcashReceive(
+    input: {
+      readonly scope: ExternalShieldDepositScope
+      readonly operationId: string
+      readonly payloadFingerprint: string
+    },
+    reviewed?: ReviewedShieldZcashDeposit
+  ): Promise<ReviewedShieldZcashDeposit> {
+    const record = await this.getExternalDeposit(input.operationId)
+    if (reviewed) assertReviewedShieldZcashDeposit(record, reviewed)
+    if (
+      !matchesExternalShieldDepositRequest(record, input.scope, input.payloadFingerprint) ||
+      record.source.chainId !== getZcashChainId(record.network) ||
+      !isExternalShieldDepositAwaitingSubmission(record)
+    ) {
+      throw new Error('External Shield deposit is unavailable')
+    }
+    assertExternalShieldDepositQuoteFresh(record, this.now())
+    if (!this.options.quoteZcashShieldDeposit) {
+      throw new Error('Zcash Shield deposit fee is unavailable')
+    }
+    const payment = await this.options.quoteZcashShieldDeposit(record)
+    if (reviewed && reviewed.accountIndex !== payment.accountIndex) {
+      throw new Error('Active Wallet Account changed')
+    }
+    return payment
+  }
+
   /**
    * Broadcast the confirmed transparent ZEC payment, then keep the deposit in processing
    * while the provider still reports PENDING_DEPOSIT.
    */
   submitShieldDappZcashReceive(input: {
-    readonly scope: Readonly<{ network: Network; keyDomainId: string; accountId: string }>
-    readonly operationId: string
+    readonly payment: ReviewedShieldZcashDeposit
+    readonly verifySite: () => Promise<void>
   }): Promise<ShieldDappOperationReport> {
-    const pending = this.zcashDepositSubmissions.get(input.operationId)
+    const operationId = input.payment.depositId
+    const pending = this.zcashDepositSubmissions.get(operationId)
     if (pending) return pending
     const operation = this.submitShieldDappZcashReceiveExclusive(input).finally(() => {
-      if (this.zcashDepositSubmissions.get(input.operationId) === operation) {
-        this.zcashDepositSubmissions.delete(input.operationId)
+      if (this.zcashDepositSubmissions.get(operationId) === operation) {
+        this.zcashDepositSubmissions.delete(operationId)
       }
     })
-    this.zcashDepositSubmissions.set(input.operationId, operation)
+    this.zcashDepositSubmissions.set(operationId, operation)
     return operation
   }
 
   private async submitShieldDappZcashReceiveExclusive(input: {
-    readonly scope: Readonly<{ network: Network; keyDomainId: string; accountId: string }>
-    readonly operationId: string
+    readonly payment: ReviewedShieldZcashDeposit
+    readonly verifySite: () => Promise<void>
   }): Promise<ShieldDappOperationReport> {
-    let record = await this.getExternalDeposit(input.operationId)
-    if (
-      record.network !== input.scope.network ||
-      record.keyDomainId !== input.scope.keyDomainId ||
-      record.accountId !== input.scope.accountId
-    ) {
-      throw new Error('External Shield deposit is unavailable')
+    const { payment, verifySite } = input
+    let record = await this.getExternalDeposit(payment.depositId)
+    assertReviewedShieldZcashDeposit(record, payment)
+    const statusInput = { scope: payment, operationId: payment.depositId }
+    if (!isExternalShieldDepositAwaitingSubmission(record)) {
+      return this.readShieldDappStatus(statusInput)
     }
-    if (record.phase !== 'awaiting-payment' || record.originTxHash) {
-      return this.readShieldDappStatus(input)
-    }
-    if (isExternalShieldDepositExpired(record, this.now())) {
-      throw new Error('External Shield deposit quote has expired; create a new request')
-    }
+    assertExternalShieldDepositQuoteFresh(record, this.now())
+    assertShieldZcashDepositDeadline(payment.submissionDeadline, this.now())
     if (!this.options.broadcastZcashShieldDeposit) {
       throw new Error('Zcash Shield deposit broadcast is unavailable')
     }
-    const { txHash } = await this.options.broadcastZcashShieldDeposit({
-      walletId: record.keyDomainId,
-      accountId: record.accountId,
-      depositAddress: record.depositAddress,
-      amountRaw: record.amountRaw,
-      refundAddress: record.refundAddress
-    })
+    let unknownSubmission: Error | undefined
+    const { txHash } = await this.options
+      .broadcastZcashShieldDeposit(payment, verifySite)
+      .catch(error => {
+        if (!isTransactionSubmissionUnknown(error)) throw error
+        unknownSubmission = error
+        return { txHash: error.txId }
+      })
     if (!/^[0-9a-fA-F]{64}$/.test(txHash)) {
       throw new Error('ZEC deposit payment did not return a transaction id')
     }
     const current = await this.getExternalDeposit(record.depositId)
-    if (current.phase === 'awaiting-payment' && !current.originTxHash) {
+    if (isExternalShieldDepositAwaitingSubmission(current)) {
       record = Object.freeze({
         ...current,
         phase: 'processing',
@@ -3309,7 +3324,8 @@ export class ConfidentialFundingCoordinator {
       void this.options.onActivityChanged?.(record).catch(() => undefined)
     }
     await this.scheduleMonitoring()
-    return this.readShieldDappStatus(input)
+    if (unknownSubmission) throw unknownSubmission
+    return this.readShieldDappStatus(statusInput)
   }
 
   private async shieldDepositSourceIsFinal(plan: ConfidentialFundingPlan): Promise<boolean> {

@@ -140,6 +140,8 @@
 
   /* Additional Project Colors */
   --color-warning: #ffa100;
+  --color-quantum: #6264f5;
+  --color-quantum-foreground: #9597ff;
   --color-warning-surface: color-mix(in srgb, var(--color-warning) 10%, #12121c);
   --color-warning-foreground: oklch(0 0 0);
   --color-success: #00d18a;
@@ -504,6 +506,12 @@ html[data-surface='side-panel'] #root {
   --color-background: #1e1e27;
 }
 
+.wallet-warning-panel {
+  border-radius: 10px;
+  background-color: rgb(254 188 80 / 5%);
+  box-shadow: 0 0 0 1px rgb(254 188 80 / 30%);
+}
+
 @media (hover: hover) and (pointer: fine) {
   .portfolio-shield-row .portfolio-shield-action {
     opacity: 0;
@@ -522,7 +530,11 @@ html[data-surface='side-panel'] #root {
 
 @media (hover: none), (pointer: coarse) {
   .portfolio-shield-row > button:not(.portfolio-shield-action) {
-    padding-inline-end: 5.5rem;
+    padding-inline-end: 8rem;
+  }
+
+  .portfolio-shield-row[data-dual-actions] > button:not(.portfolio-shield-action) {
+    padding-inline-end: 11.5rem;
   }
 }
 
@@ -534,12 +546,26 @@ html[data-surface='side-panel'] #root {
   @apply hover:bg-foreground/[0.03] active:bg-foreground/[0.06];
 }
 
-.portfolio-shield-row:has(.portfolio-shield-action:is(:hover, :focus-visible)) > .home-list-row {
+.portfolio-shield-row:has(.portfolio-shield-action:is(:hover, :focus-within)) > .home-list-row {
   @apply bg-foreground/[0.03];
 }
 
-.portfolio-shield-action:is(:hover, :focus-visible) > span {
+.portfolio-shield-action > button[aria-haspopup]:is(:hover, :focus-visible) {
   background-color: color-mix(in srgb, var(--color-primary) 8%, var(--color-popover));
+}
+
+[data-wallet-palette='public'] .portfolio-quantum-action,
+[data-wallet-palette='public']
+  [data-dual-actions]
+  .portfolio-shield-action
+  > button[aria-haspopup] {
+  border-color: #d9d9d9;
+  background-color: white;
+  color: black;
+}
+
+[data-wallet-palette='public'] .portfolio-quantum-action svg {
+  color: var(--color-quantum);
 }
 
 .home-mode-content[data-wallet-palette='public'] {

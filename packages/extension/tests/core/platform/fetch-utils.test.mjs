@@ -58,6 +58,49 @@ test('Zcash WASM transports return a live response and abort with the caller', a
   await response.body.cancel()
 })
 
+describe('Zcash WASM transparent history transport', () => {
+  const historyUrl = 'https://example.test/cash.z.wallet.sdk.rpc.CompactTxStreamer/GetTaddressTxids'
+  const data = Uint8Array.of(0, 0, 0, 0, 1, 42)
+  const trailer = status => {
+    const contents = new TextEncoder().encode(`grpc-status: ${status}\r\n`)
+    return Uint8Array.of(128, 0, 0, 0, contents.length, ...contents)
+  }
+
+  async function readHistory(chunks, headers = {}) {
+    const runtime = {
+      fetch: async () =>
+        new Response(
+          new ReadableStream({
+            start(controller) {
+              for (const chunk of chunks) controller.enqueue(chunk)
+              controller.close()
+            }
+          }),
+          { headers: { 'content-type': 'application/grpc-web+proto', ...headers } }
+        ),
+      setTimeout,
+      clearTimeout,
+      performance
+    }
+    installWasmWorkerWindowCompatibility(runtime)
+    return new Uint8Array(await (await runtime.window.fetch(new Request(historyUrl))).arrayBuffer())
+  }
+
+  test('preserves successful binary frames split across chunks', async () => {
+    const ok = trailer(0)
+    assert.deepEqual(
+      await readHistory([data.subarray(0, 3), data.subarray(3), ok.subarray(0, 7), ok.subarray(7)]),
+      Uint8Array.of(...data, ...ok)
+    )
+  })
+
+  test('rejects nonzero or missing terminal status even after valid data', async () => {
+    await assert.rejects(readHistory([data, trailer(13)]), /history stream failed/)
+    await assert.rejects(readHistory([data, trailer(13)], { 'grpc-status': '0' }), /history stream failed/)
+    await assert.rejects(readHistory([data, trailer(0).subarray(0, -1)]), /Incomplete transparent/)
+  })
+})
+
 describe('bounded fetch response consumption', () => {
   test('times out after headers when the successful body stalls, and cancels its reader', async () => {
     const stalled = hangingResponse()

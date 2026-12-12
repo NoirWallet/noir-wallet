@@ -1,11 +1,10 @@
-import bs58check from 'bs58check'
 import { encodeFunctionData, erc20Abi, isAddress, type Address } from 'viem'
 import {
   isNoirPublicConfidentialTransferReferral,
   NOIR_SWAP_REFERRAL,
   ZEC_ZCASH_ASSET
 } from '@/config/intents'
-import { parseZcashAddress } from '@/core/address-book/address-book'
+import { isZcashPaymentAddress, parseZcashAddress } from '@/core/zcash/address'
 import { getEvmRouteAssetIdentity } from '@/core/chains/cross-chain-asset-group'
 import type { SwapToken } from '@/core/services/intents-api'
 import { backgroundSwapTokenCatalog } from './swap-token-catalog'
@@ -136,18 +135,23 @@ export class PublicConfidentialTransfer {
     ) {
       throw new Error('Confidential transfer assets changed. Get a new quote.')
     }
-    const directViewer = isPrivateWithdrawPurpose(scope?.purpose)
-      ? undefined
-      : publicConfidentialRefundViewer(quote.fromChain, request.sender, scope?.purpose)
+    const bonsaiRefund = quote.fromChain === 'zcash' && scope?.zcashFundingSource === 'bonsai'
+    const directViewer =
+      bonsaiRefund || isPrivateWithdrawPurpose(scope?.purpose)
+        ? undefined
+        : publicConfidentialRefundViewer(quote.fromChain, request.sender, scope?.purpose)
     const refundScheme =
-      quote.fromChain === 'zcash' ? parseZcashAddress(request.sender, 'mainnet').scheme : undefined
+      quote.fromChain === 'zcash' && !bonsaiRefund
+        ? parseZcashAddress(request.sender, 'mainnet').scheme
+        : undefined
     const viewer =
       directViewer ??
-      (scope && (refundScheme === 'zcash-full-unified' || refundScheme === 'zcash-sapling')
+      (scope &&
+      (bonsaiRefund || refundScheme === 'zcash-full-unified' || refundScheme === 'zcash-sapling')
         ? await this.resolveZcashViewer?.(
             { network: 'mainnet', walletId: scope.walletId, accountId: scope.accountId },
             request.sender,
-            'shielded'
+            bonsaiRefund ? 'bonsai' : 'shielded'
           )
         : undefined)
     const result = await this.requestQuote(
@@ -284,10 +288,7 @@ export class PublicConfidentialTransfer {
   }
 
   private zcashTransfer(depositAddress: string, amount: string) {
-    if (
-      !parseZcashAddress(depositAddress, 'mainnet').scheme.startsWith('zcash-transparent-') ||
-      bs58check.decodeUnsafe(depositAddress)?.length !== 22
-    ) {
+    if (!isZcashPaymentAddress(depositAddress, 'mainnet')) {
       throw new Error('Invalid confidential Zcash deposit address')
     }
     return { kind: 'zcash_transfer', depositAddress, amount, decimals: 8 }

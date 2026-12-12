@@ -11,6 +11,7 @@ type ShieldDappApprovalAction = 'shieldReceive' | 'shieldTransfer'
 interface ShieldDappApprovalProps {
   readonly action: ShieldDappApprovalAction
   readonly data: unknown
+  readonly showExactNetworkFee: boolean
   readonly domain: string
   readonly pageUrl: string
   readonly accountDisplayName: string
@@ -162,7 +163,13 @@ export function ShieldDappApproval(props: ShieldDappApprovalProps) {
               {networkFee.length > 0 && networkFeeSymbol.length > 0 ? (
                 <div className="flex justify-between gap-3">
                   <span className="text-muted">Network fee</span>
-                  <AmountDisplay value={networkFee} symbol={networkFeeSymbol} profile="fee" />
+                  {props.showExactNetworkFee ? (
+                    <span className="font-sans tabular-nums">
+                      {networkFee} {networkFeeSymbol}
+                    </span>
+                  ) : (
+                    <AmountDisplay value={networkFee} symbol={networkFeeSymbol} profile="fee" />
+                  )}
                 </div>
               ) : null}
             </div>

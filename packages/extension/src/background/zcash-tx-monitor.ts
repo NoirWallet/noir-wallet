@@ -2,7 +2,12 @@ import { logger } from '@/lib/logger'
 import { transactionRecorder } from './transaction-recorder'
 import { WALLET_CONFIG } from '@/config/wallet'
 import { DEFAULT_NETWORK, getNetworkConfig } from '@/lib/runtime-network'
-import { lookupTransaction, getBlockCount, type TxLookup } from '@/lib/zcash-node-rpc'
+import {
+  lookupTransaction,
+  getBlockCount,
+  type TxLookup,
+  type ZcashConfirmationRpc
+} from '@/lib/zcash-node-rpc'
 import {
   decideMonitorSignal,
   isExpiredAtTip,
@@ -290,6 +295,7 @@ export class ZcashTxMonitor {
       const records = await loadTransactions(tx.accountKey)
       const record = records.find(candidate => candidate.id === tx.transactionId)
       if (!record) return
+      const rpc = getNetworkConfig(DEFAULT_NETWORK)
       if (record.status === 'failed') {
         const recordHash = record.txHash?.trim().toLowerCase()
         const recoverable =
@@ -297,10 +303,7 @@ export class ZcashTxMonitor {
           (tx.type == null || record.type === tx.type) &&
           (!recordHash || recordHash === tx.txHash.trim().toLowerCase())
         if (recoverable) {
-          const rpcUrl = this.rpcUrlForCurrentNetwork()
-          const lookup = rpcUrl
-            ? await lookupTransaction(rpcUrl, tx.txHash)
-            : ({ status: 'error' } as const)
+          const lookup = await lookupTransaction(rpc, tx.txHash)
           if (lookup.status === 'confirmed') {
             if (lookup.confirmations >= getRequiredConfirmations(record.type)) {
               await this.finalizeTx(
@@ -337,14 +340,11 @@ export class ZcashTxMonitor {
         await this.finalizeTx(tx, record.status, 'confirmed', record.confirmations, undefined, true)
         return
       }
-      const rpcUrl = this.rpcUrlForCurrentNetwork()
-      const lookup: TxLookup = rpcUrl
-        ? await lookupTransaction(rpcUrl, tx.txHash)
-        : { status: 'error' }
+      const lookup = await lookupTransaction(rpc, tx.txHash)
 
       let expired = false
-      if (rpcUrl && lookup.status === 'notfound' && tx.expiryHeight != null) {
-        const tip = await getBlockCount(rpcUrl)
+      if (lookup.status === 'notfound' && tx.expiryHeight != null) {
+        const tip = await getBlockCount(rpc)
         expired = isExpiredAtTip(tip, tx.expiryHeight, EXPIRY_BUFFER_BLOCKS)
       }
 
@@ -359,7 +359,7 @@ export class ZcashTxMonitor {
         confirmedInDb
       })
 
-      await this.applyMonitorAction(tx, action, lookup, rpcUrl)
+      await this.applyMonitorAction(tx, action, lookup, rpc)
     } catch (error) {
       logger.error(`${TAG} Transaction status check failed`, undefined, undefined, error)
     }
@@ -369,14 +369,16 @@ export class ZcashTxMonitor {
     tx: PendingZcashTx,
     action: MonitorAction,
     lookup: TxLookup,
-    rpcUrl?: string
+    rpc: ZcashConfirmationRpc
   ) {
     switch (action) {
       case 'confirm':
         console.info(TAG, 'Tx confirmed on-chain:', tx.txHash)
         const requiredScanHeight =
           tx.requiredScanHeight ??
-          (rpcUrl ? ((await getBlockCount(rpcUrl)) ?? undefined) : undefined)
+          (lookup.status === 'confirmed' ? lookup.tip : undefined) ??
+          (await getBlockCount(rpc)) ??
+          undefined
         if (isIntentsSettledTransaction(tx.type)) {
           await this.finalizeIntentsOriginTx(
             tx,
@@ -412,10 +414,6 @@ export class ZcashTxMonitor {
         }
         return
     }
-  }
-
-  private rpcUrlForCurrentNetwork(): string | undefined {
-    return getNetworkConfig(DEFAULT_NETWORK).nodeRpcUrl || undefined
   }
 
   private async isAlreadyConfirmedInDB(tx: PendingZcashTx): Promise<boolean> {

@@ -1,6 +1,9 @@
 import type { AddressBookContact } from '@/core/address-book/address-book'
 import { selectAddressBookContactsForChain } from '@/core/address-book/address-book'
-import type { Network } from '@/types'
+import type { Network, WalletItem } from '@/types'
+import { DEFAULT_NETWORK } from '@/lib/runtime-network'
+import { getBonsaiReceiveAddress } from '@/core/zcash/account-addresses'
+import { receivingAddresses } from './account-network-presentation'
 import type { SwitcherGroup } from '@/popup/services/account-list-model'
 import type {
   AccountNetworkAddressView,
@@ -26,6 +29,7 @@ export interface MyWalletRecipientGroup {
 }
 
 export interface MyAccountRecipientGroupOptions {
+  readonly wallets?: readonly WalletItem[]
   readonly includeUnavailableAccounts?: boolean
   readonly includeCurrentAccount?: boolean
 }
@@ -83,12 +87,16 @@ export function buildMyAccountRecipientGroups(
     }
 
     let receiveAddresses: readonly AccountNetworkAddressView[] = []
-    if (network) {
-      receiveAddresses = isZcash
-        ? network.addresses
-        : [
-            network.addresses.find(address => address.preferredForReceive) ?? network.addresses[0]
-          ].filter((address): address is AccountNetworkAddressView => address !== undefined)
+    if (isZcash) {
+      const retained = options.wallets?.find(wallet => wallet.id === account.walletId)
+      receiveAddresses = receivingAddresses(
+        network,
+        getBonsaiReceiveAddress(retained, account.accountId, DEFAULT_NETWORK)
+      ).addresses
+    } else if (network) {
+      const preferred =
+        network.addresses.find(address => address.preferredForReceive) ?? network.addresses[0]
+      if (preferred) receiveAddresses = [preferred]
     }
     const candidates: readonly MyAccountRecipientAddress[] =
       isEvm && network

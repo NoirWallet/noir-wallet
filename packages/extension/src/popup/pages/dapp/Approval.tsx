@@ -13,6 +13,7 @@ import {
 import { Switch } from '../../components/ui/switch'
 import { WarningBox } from '../../components/ui/WarningBox'
 import { useWalletStore } from '@/store/wallet-store'
+import { toast } from '@/store/toast-store'
 import { useTransactionResultStore } from '@/store/transaction-result-store'
 import { zcashWalletRuntimeClient } from '@/popup/services/zcash-wallet-runtime-client'
 import { Icon } from '@iconify/react'
@@ -57,6 +58,8 @@ import { Skeleton } from '@/popup/components/ui/skeleton'
 import {
   canRetryPendingApprovalLoad,
   parsePendingApprovalResponse,
+  readShieldDepositFee,
+  renewShieldDepositFee,
   type DAppApprovalRequest
 } from '@/popup/services/dapp-approval-request'
 import { useActiveAccountNetworks } from '@/popup/hooks/useActiveAccountNetworks'
@@ -233,6 +236,29 @@ export function Approval() {
   const [privacyRetryEnabled, setPrivacyRetryEnabled] = useState<boolean | null>(null)
   const [privacyNow, setPrivacyNow] = useState(Date.now())
   const decisionInFlight = useRef(false)
+  const shieldFeeSubscription = useRef<AbortController | null>(null)
+  const hasShieldDepositFee =
+    request?.action === 'shieldReceive' && 'networkFeeExpiresAt' in request.data
+  const shieldFeeDeadline = hasShieldDepositFee ? Number(data.networkFeeExpiresAt) || 0 : null
+  const applyShieldFee = useCallback((fee: ReturnType<typeof readShieldDepositFee>) => {
+    setData((previous: Record<string, unknown>) => ({
+      ...previous,
+      networkFee: fee.networkFee,
+      networkFeeExpiresAt: String(fee.expiresAt)
+    }))
+  }, [])
+  useLayoutEffect(() => {
+    if (!requestId || shieldFeeDeadline === null || isLoading || error) return
+    const controller = new AbortController()
+    shieldFeeSubscription.current = controller
+    void renewShieldDepositFee(requestId, shieldFeeDeadline, controller.signal).then(fee => {
+      if (fee && !controller.signal.aborted) applyShieldFee(fee)
+    })
+    return () => {
+      controller.abort()
+      shieldFeeSubscription.current = null
+    }
+  }, [requestId, shieldFeeDeadline, isLoading, error, applyShieldFee])
   const [showResult, setShowResult] = useState(false)
   const [walletReady, setWalletReady] = useState(false)
   const resultListenerRef = useRef<
@@ -663,6 +689,7 @@ export function Approval() {
       return
     if (decisionInFlight.current) return
     decisionInFlight.current = true
+    shieldFeeSubscription.current?.abort()
 
     if (!approved) {
       setIsLoading(true)
@@ -759,11 +786,13 @@ export function Approval() {
           throw new Error(
             getResponseErrorMessage(response) || 'The approval could not be completed'
           )
+        return
       } else {
         const response = (await chrome.runtime.sendMessage({
           type: 'DAPP_APPROVAL_RESULT',
           requestId,
           success: true,
+          ...(hasShieldDepositFee ? { feeZats: readShieldDepositFee(data).feeZats } : {}),
           ...(privacyTransferEligible
             ? { transferPrivacyRevision: data.transferPrivacyRevision }
             : {}),
@@ -771,28 +800,36 @@ export function Approval() {
             ? { selectedIds }
             : {}),
           ...(isMultichainConnect ? { selectedScopes } : {})
-        })) as { success?: boolean; error?: string } | undefined
-        if (response?.success !== true) {
+        })) as { success?: boolean; error?: string; review?: unknown } | undefined
+        if (hasShieldDepositFee && fetchedRequestId.current !== requestId) return
+        if (hasShieldDepositFee && response?.review !== undefined) {
+          applyShieldFee(readShieldDepositFee(response.review))
+        } else if (response?.success !== true) {
           throw new Error(
             getResponseErrorMessage(response) || 'The approval could not be completed'
           )
+        } else {
+          window.close()
+          return
         }
-        window.close()
       }
     } catch (err) {
+      if (hasShieldDepositFee && fetchedRequestId.current !== requestId) return
       if (resultListenerRef.current) {
         chrome.runtime.onMessage.removeListener(resultListenerRef.current)
         resultListenerRef.current = null
       }
       if (action === 'exportViewingKey') {
         setError('Could not share the Zcash viewing key. Ask the site to try again.')
+      } else if (hasShieldDepositFee) {
+        toast.error(classifyError(err).userMessage)
       } else {
         console.error('Failed to send decision:', err)
         setError(classifyError(err).userMessage)
       }
-      setIsLoading(false)
-      decisionInFlight.current = false
     }
+    setIsLoading(false)
+    decisionInFlight.current = false
   }
 
   if (error) {
@@ -1140,7 +1177,7 @@ export function Approval() {
         const canEdit = accounts.length > 1
         const renderAddresses = (addrs: { transparent: string; shielded: string }) => (
           <div className="mt-1.5 space-y-1">
-            {(['shielded', 'transparent'] as AddressType[]).map(type => (
+            {(['shielded', 'transparent'] as const).map(type => (
               <div key={type} className="flex items-center gap-2">
                 <AddressTypeLabel type={type} size="sm" />
                 <span className="text-[11px] text-muted-foreground font-mono truncate flex-1">
@@ -1865,6 +1902,7 @@ export function Approval() {
       <ShieldDappApproval
         action={action}
         data={data}
+        showExactNetworkFee={hasShieldDepositFee}
         domain={dappDomain}
         pageUrl={dappPageUrl}
         accountDisplayName={accountDisplayName}

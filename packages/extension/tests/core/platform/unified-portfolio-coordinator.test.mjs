@@ -16,7 +16,12 @@ import {
 } from '../../../src/infrastructure/portfolio/index.ts'
 import { isPortfolioModelForScope } from '../../../src/core/portfolio/recovery.ts'
 import { parsePortfolioReadModel } from '../../../src/core/portfolio/index.ts'
+import {
+  getPortfolioAssetUsdValue,
+  summarizePortfolioFiat
+} from '../../../src/core/portfolio/portfolio-fiat.ts'
 import { getChainEndpointRuntimeKey } from '../../../src/core/chains/chain-endpoint-settings.ts'
+import { mapWasmAccountBalanceToZcashBalance } from '../../../src/core/wallet/balance-summary.ts'
 
 const generationId = 'metadata:generation:unified-portfolio'
 const keyDomainId = 'wallet:portfolio'
@@ -255,6 +260,91 @@ test.describe('Unified active Portfolio coordinator', () => {
         { metadata: { symbol: 'USDC' }, balance: { totalRaw: '2000000' } }
       ]
     })
+  })
+
+  test('projects Bonsai account balances as part of the one priced native ZEC asset', async () => {
+    const bonsaiAccount = {
+      defaultAddress: 'bonsai-test-receiver',
+      receivers: [],
+      confirmedZats: '40000000',
+      pendingZats: '10000000'
+    }
+    const wasmBalance = {
+      unshielded_balance: 25000000n,
+      orchard_balance: 125000000n,
+      pending_balance: 2000000n
+    }
+    const discovered = {
+      ...mapWasmAccountBalanceToZcashBalance(wasmBalance, bonsaiAccount),
+      bonsaiAccount
+    }
+    const discoveredEmpty = {
+      ...mapWasmAccountBalanceToZcashBalance(wasmBalance),
+      bonsaiAccount: { ...bonsaiAccount, confirmedZats: '0', pendingZats: '0' }
+    }
+    const legacy = { transparent: '0.25', shielded: '1.25', total: '1.5' }
+    const hardware = {
+      kind: 'hardware',
+      vendor: 'keystone',
+      firmwareProfile: 'cypherpunk',
+      capabilities: ['zcash']
+    }
+    for (const [network, source, balance, expectedBonsai] of [
+      ['testnet', snapshot.keyDomains[0].source, discovered, '50000000'],
+      ['testnet', snapshot.keyDomains[0].source, discoveredEmpty, '0'],
+      ['testnet', snapshot.keyDomains[0].source, legacy, undefined],
+      ['testnet', snapshot.keyDomains[0].source, { ...legacy, bonsai: '0' }, undefined],
+      ['testnet', hardware, discovered, '50000000'],
+      ['mainnet', snapshot.keyDomains[0].source, legacy, undefined]
+    ]) {
+      const chainId = getZcashChainId(network)
+      const registry = createFeatureGatedChainRegistry(createInitialProductChainRegistry(network), [
+        'chain.zcash'
+      ])
+      const assetRegistry = createAssetRegistry(
+        registry,
+        filterAssetDefinitionsForChains(getBundledInitialProductAssetDefinitions(network), registry)
+      )
+      const portfolio = coordinator({
+        chains: registry,
+        assets: assetRegistry,
+        storageRepository: {
+          getActivePointer: async () => pointer,
+          getSnapshot: async () => ({
+            ...snapshot,
+            keyDomains: [{ ...snapshot.keyDomains[0], source }],
+            chainAccounts: [
+              { ...zcashChainAccount, scope: { ...zcashChainAccount.scope, chainId } }
+            ],
+            addresses: [snapshot.addresses[0]]
+          })
+        },
+        readZcashState: () => ({ balance, status: 'ready', updatedAt: 2_000 })
+      })
+      const model = parsePortfolioReadModel(
+        structuredClone(await portfolio.readCachedActive()),
+        registry,
+        assetRegistry
+      )
+      expect(model.assets).toHaveLength(1)
+      const [zec] = model.assets
+      const assetId = `${chainId}/slip44:133`
+      expect(zec.asset.id).toBe(assetId)
+      expect(zec.balance.bonsaiRaw).toBe(expectedBonsai)
+      expect(zec.balance.bonsaiPendingRaw).toBe(
+        expectedBonsai === '50000000' ? '10000000' : expectedBonsai
+      )
+      expect(zec.balance).toMatchObject({ transparentRaw: '25000000', shieldedRaw: '125000000' })
+      if (expectedBonsai !== '50000000') continue
+      expect(zec.balance).toMatchObject({ totalRaw: '200000000', pendingRaw: '12000000' })
+      const prices = { quotes: [{ assetId, priceUsd: '40', freshness: 'fresh' }] }
+      expect(getPortfolioAssetUsdValue(zec, prices, zec.balance.transparentRaw)).toBe('10')
+      expect(getPortfolioAssetUsdValue(zec, prices, zec.balance.bonsaiRaw)).toBe('20')
+      expect(summarizePortfolioFiat(model, prices)).toMatchObject({
+        totalUsd: '80',
+        pricedAssetCount: 1
+      })
+    }
   })
 
   test('keeps local ZEC visible while an enabled public-chain cache is absent', async () => {

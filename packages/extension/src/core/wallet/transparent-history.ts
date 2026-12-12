@@ -7,6 +7,7 @@ import {
   getVerboseTransaction,
   lookupTransaction,
   mapWithConcurrency,
+  type ZcashConfirmationRpc,
   type VerboseTransaction,
   type VerboseTxOutput
 } from '../../lib/zcash-node-rpc.ts'
@@ -54,7 +55,7 @@ function externalReceivesAwaitingConfirmation(transactions: Transaction[]): Tran
 
 export async function readExternalReceiveConfirmations(
   transactions: Transaction[],
-  baseUrl: string,
+  rpc: ZcashConfirmationRpc,
   signal?: AbortSignal
 ): Promise<ReadonlyMap<string, number>> {
   const hashes = Array.from(
@@ -65,7 +66,7 @@ export async function readExternalReceiveConfirmations(
   const observed = new Map<string, number>()
   await mapWithConcurrency(hashes, FETCH_CONCURRENCY, async hash => {
     if (signal?.aborted) return
-    const lookup = await lookupTransaction(baseUrl, hash, signal)
+    const lookup = await lookupTransaction(rpc, hash, signal)
     if (lookup.status === 'confirmed') observed.set(hash, lookup.confirmations)
   })
   return observed
