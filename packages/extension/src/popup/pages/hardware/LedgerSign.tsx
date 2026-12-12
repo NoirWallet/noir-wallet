@@ -14,14 +14,19 @@ import {
   ledgerRequestAddress,
   type LedgerSigningView
 } from '../../services/ledger-signing-client'
-import type { LedgerTransport } from '@/lib/ledger/device'
+import { resolveLedgerSigningNetworkPresentation } from '../../services/ledger-signing-network'
 import { swapApprovalContinuationClient } from '../../services/swap-approval-continuation-client'
+import type { LedgerTransport } from '@/lib/ledger/device'
 import { formatHardwareSigningError } from '@/lib/hardware-signing-error'
 import { LEDGER_DEVICE_BUSY_MESSAGE, ledgerUserErrorMessage } from '@/lib/ledger/user-error'
 import { logger } from '@/lib/logger'
+import { useSettingsStore } from '@/store/settings-store'
+import { useWalletStore } from '@/store/wallet-store'
 
 export function LedgerSign() {
   const { navigate } = useNavigate()
+  const networkMode = useWalletStore(state => state.currentNetwork)
+  const chainEndpointSettings = useSettingsStore(state => state.chainEndpointSettings)
   const [view, setView] = useState<LedgerSigningView | null>(null)
   const [step, setStep] = useState<
     'loading' | 'review' | 'device' | 'signing' | 'success' | 'error'
@@ -176,12 +181,17 @@ export function LedgerSign() {
     }
     navigate(`/swap?resumeApproval=${encodeURIComponent(swapApprovalId)}`)
   }
-  if (step === 'review' && view)
+  if (step === 'review' && view) {
+    const network = resolveLedgerSigningNetworkPresentation(view.scope.chainId, {
+      networkMode,
+      chainEndpointSettings
+    })
     return (
       <SigningSummaryReview
         summary={view.summary}
         chainName={ledgerRequestDeviceApp(view.request)}
-        networkName={view.scope.chainId}
+        iconChain={network.iconChain}
+        networkName={network.networkName}
         accountName="Ledger"
         accountAddress={ledgerRequestAddress(view.request)}
         source={
@@ -197,6 +207,7 @@ export function LedgerSign() {
         }}
       />
     )
+  }
   return (
     <div className="page-container page-container--tab">
       <PageHeader title={purposeTitle ?? 'Sign with Ledger'} />

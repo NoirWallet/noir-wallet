@@ -8,6 +8,7 @@ import {
   useCopyToClipboard
 } from '@/popup/components/common/CopyToast'
 import { AmountDisplay } from '@/popup/components/common/AmountDisplay'
+import { ChainIcon } from '@/popup/components/common/ChainIcon'
 import { TokenIcon } from '@/popup/components/tokens/TokenIcon'
 import { ApprovalWindowLayout } from '@/popup/components/dapp/ApprovalWindowLayout'
 import {
@@ -88,6 +89,22 @@ function ReviewValue({
         </span>
       )}
     </p>
+  )
+}
+
+function walletNetworkValue(chainName: string, networkName: string, iconChain?: string): ReactNode {
+  if (!iconChain) return `${chainName} · ${networkName}`
+  return (
+    <span className="inline-flex max-w-full items-center justify-end gap-1.5">
+      <ChainIcon
+        chain={iconChain}
+        width={16}
+        height={16}
+        className="rounded-full"
+        showTooltip={false}
+      />
+      <span className="min-w-0 truncate">{networkName}</span>
+    </span>
   )
 }
 
@@ -511,7 +528,10 @@ export function SigningSummaryReview({
           <ApprovalContextCard
             ariaLabel="Signing context"
             rows={[
-              { label: 'Network', value: `${chainName} · ${networkName}` },
+              {
+                label: 'Network',
+                value: walletNetworkValue(chainName, networkName, iconChain)
+              },
               { label: 'Account', value: accountName },
               { label: 'Address', value: accountAddress, code: true, title: accountAddress }
             ]}
