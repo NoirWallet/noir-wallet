@@ -822,6 +822,18 @@ export function subscribePortfolioSnapshot(
   }
 }
 
+export function getPortfolioSwitchPreview(walletId: string, accountId: string): PortfolioSnapshot {
+  const key = portfolioSnapshotKey({
+    network: useWalletStore.getState().currentNetwork,
+    walletId,
+    accountId,
+    endpointRuntimeKey: getChainEndpointRuntimeKey(
+      useSettingsStore.getState().chainEndpointSettings
+    )
+  })
+  return entries.get(key)?.snapshot ?? loadingSnapshot
+}
+
 export function getPortfolioSnapshot(
   key: string,
   scope?: PortfolioSnapshotScope

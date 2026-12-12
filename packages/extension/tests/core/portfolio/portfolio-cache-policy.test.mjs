@@ -446,6 +446,8 @@ test('recovers a cold visible Portfolio and reuses only the active account cache
     const otherKey = store.portfolioSnapshotKey(otherScope)
     setCurrentAccount(walletId, otherScope.accountId)
     expect(store.getPortfolioSnapshot(key).model).toBeNull()
+    expect(store.getPortfolioSwitchPreview(walletId, accountId)).toBe(warm)
+    expect(store.getPortfolioSwitchPreview(walletId, otherScope.accountId).model).toBeNull()
     expect(store.getPortfolioSnapshot(otherKey, otherScope).model).toBeNull()
     await expect(store.readPortfolioSnapshot(otherKey)).resolves.toBeNull()
     expect(store.getPortfolioSnapshot(otherKey).model).toBeNull()

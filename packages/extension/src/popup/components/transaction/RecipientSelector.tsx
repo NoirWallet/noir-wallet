@@ -9,6 +9,7 @@ import {
 } from '@/popup/services/account-networks-client'
 import { useAddressBookStore } from '@/store/address-book-store'
 import { useWalletStore } from '@/store/wallet-store'
+import { useSettingsStore } from '@/store/settings-store'
 import { AddAddressDialog } from '../address-book/AddAddressDialog'
 import {
   getAddressBookContactIconChain,
@@ -91,6 +92,7 @@ export function RecipientSelector({
 }) {
   const contacts = useAddressBookStore(state => state.contacts)
   const wallets = useWalletStore(state => state.wallets)
+  const importedAccountPreferences = useSettingsStore(state => state.importedAccountPreferences)
   const accountDisplayNames = useWalletStore(state => state.accountDisplayNames)
   const [catalog, setCatalog] = useState<AccountNetworksCatalogView | null>(null)
   const [loading, setLoading] = useState(true)
@@ -171,6 +173,7 @@ export function RecipientSelector({
       buildMyWalletRecipientGroups(
         accountGroups,
         buildAccountSwitcherGroups({
+          importedAccountPreferences,
           wallets,
           catalogAccounts: catalog?.accounts ?? [],
           accountDisplayNames,
@@ -178,7 +181,7 @@ export function RecipientSelector({
           currentAccountId: null
         })
       ),
-    [accountGroups, accountDisplayNames, catalog, wallets]
+    [accountGroups, accountDisplayNames, catalog, wallets, importedAccountPreferences]
   )
   const visibleWalletGroups = walletGroups.flatMap(wallet => {
     const walletMatches = wallet.name.toLowerCase().includes(normalizedQuery)

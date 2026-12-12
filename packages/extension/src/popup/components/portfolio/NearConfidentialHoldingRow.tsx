@@ -95,7 +95,7 @@ export function NearConfidentialHoldingRow({
     <button
       type="button"
       onClick={onClick}
-      className={`${className} wallet-interactive hover:bg-white/[0.05] active:bg-white/10 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-primary`}
+      className={`${className} home-list-row wallet-interactive hover:bg-white/[0.05] active:bg-white/10 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-primary`}
     >
       {content}
     </button>

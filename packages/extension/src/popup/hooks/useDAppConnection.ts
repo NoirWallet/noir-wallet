@@ -1,5 +1,4 @@
 import { useState, useEffect, useCallback, useRef } from 'react'
-import { useWalletStore } from '@/store/wallet-store'
 import type { ConnectedDApp, SiteDisconnectedDApp } from '@/core/dapp/dapp-manager'
 import { getOwnExtensionSenderContext } from '@/lib/runtime-message-security'
 
@@ -12,7 +11,6 @@ export function useDAppConnection() {
   const [connectedDApps, setConnectedDApps] = useState<ConnectedDApp[]>([])
   const [loading, setLoading] = useState(true)
   const [connectionError, setConnectionError] = useState(false)
-  const { currentWalletId, currentAccountId } = useWalletStore()
   const statusRequest = useRef(0)
   const listRequest = useRef(0)
 
@@ -84,12 +82,6 @@ export function useDAppConnection() {
     await loadCurrentTabDApp()
   }
 
-  // Re-resolve on account switches so the connect prompt tracks the active account
-  useEffect(() => {
-    void loadCurrentTabDApp()
-    void loadConnectedDApps()
-  }, [currentWalletId, currentAccountId, loadCurrentTabDApp, loadConnectedDApps])
-
   useEffect(() => {
     const refreshConnections = () => {
       void loadCurrentTabDApp()
@@ -136,6 +128,7 @@ export function useDAppConnection() {
     chrome.tabs.onUpdated.addListener(tabUpdateListener)
     chrome.windows.onFocusChanged.addListener(windowListener)
     chrome.runtime.onMessage.addListener(listener)
+    refreshConnections()
     return () => {
       ++statusRequest.current
       ++listRequest.current
