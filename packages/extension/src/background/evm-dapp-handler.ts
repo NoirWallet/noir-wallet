@@ -169,6 +169,10 @@ export function mapEvmTransactionPreparationError(error: unknown): unknown {
     : error
 }
 
+export function mapLedgerMessageSigningError(error: unknown): unknown {
+  return error
+}
+
 function describePrivateTransferPreparationError(error: unknown): string {
   if (error instanceof Eip1193ProviderError && error.code === 4200) return error.message
   if (
