@@ -1,11 +1,14 @@
+import { secp256k1 } from '@noble/curves/secp256k1'
 import {
   concat,
+  getAddress,
   getTypesForEIP712Domain,
   hashDomain,
+  hashMessage,
   hashStruct,
   hashTypedData,
+  isAddressEqual,
   keccak256,
-  verifyTypedData,
   type Hex
 } from 'viem'
 import type { LedgerEvmSigningRequest } from '@/core/keyring/protocol/ledger-signing'
@@ -101,20 +104,75 @@ export function ledgerEip712SigningHashes(typedData: Readonly<Record<string, unk
   return { domainHash, structHash }
 }
 
-async function ledgerTypedDataRecovers(
-  typedData: Readonly<Record<string, unknown>>,
-  address: string,
-  signature: string
-): Promise<boolean> {
+function recoveryBit(v: number): number | undefined {
+  if (v === 0 || v === 1) return v
+  if (v === 27) return 0
+  if (v === 28) return 1
+  return undefined
+}
+
+// viem recovers a public key through a dynamic import, which Service Workers reject.
+export function recoverEvmSigner(hash: Hex, signature: Hex): Hex | undefined {
+  if (!/^0x[0-9a-fA-F]{64}$/.test(hash) || !/^0x[0-9a-fA-F]{130}$/.test(signature)) return undefined
+  const bit = recoveryBit(Number.parseInt(signature.slice(130), 16))
+  if (bit === undefined) return undefined
   try {
-    return await verifyTypedData({
-      ...typedData,
-      address,
-      signature
-    } as Parameters<typeof verifyTypedData>[0])
+    const publicKey = secp256k1.Signature.fromCompact(signature.slice(2, 130))
+      .addRecoveryBit(bit)
+      .recoverPublicKey(hash.slice(2))
+      .toHex(false)
+    return getAddress(`0x${keccak256(`0x${publicKey.slice(2)}`).slice(-40)}`)
+  } catch {
+    return undefined
+  }
+}
+
+function signerMatches(address: string, signer: Hex | undefined): boolean {
+  if (!signer) return false
+  try {
+    return isAddressEqual(getAddress(address), signer)
   } catch {
     return false
   }
+}
+
+export function evmPersonalSignatureRecovers(
+  address: string,
+  messageHex: Hex,
+  signature: Hex
+): boolean {
+  try {
+    return signerMatches(address, recoverEvmSigner(hashMessage({ raw: messageHex }), signature))
+  } catch {
+    return false
+  }
+}
+
+export function evmTypedDataSignatureRecovers(
+  typedData: Readonly<Record<string, unknown>>,
+  address: string,
+  signature: string
+): boolean {
+  try {
+    const parsed = readEip712TypedData(typedData)
+    const hash = hashTypedData({
+      domain: parsed.domain,
+      message: parsed.message,
+      primaryType: parsed.primaryType,
+      types: parsed.types
+    } as Parameters<typeof hashTypedData>[0])
+    return signerMatches(address, recoverEvmSigner(hash, signature as Hex))
+  } catch {
+    return false
+  }
+}
+
+function ledgerTypedDataRecovers(
+  typedData: Readonly<Record<string, unknown>>,
+  address: string,
+  signature: string
+): boolean {
+  return evmTypedDataSignatureRecovers(typedData, address, signature)
 }
 
 export async function recoverLedgerTypedDataSignature(input: {
@@ -124,9 +182,9 @@ export async function recoverLedgerTypedDataSignature(input: {
   readonly signHashes: () => Promise<LedgerSignatureParts>
 }): Promise<string> {
   const first = formatLedgerEvmSignature(input.signature, 'typed-data')
-  if (await ledgerTypedDataRecovers(input.typedData, input.address, first)) return first
+  if (ledgerTypedDataRecovers(input.typedData, input.address, first)) return first
   const second = formatLedgerEvmSignature(await input.signHashes(), 'typed-data')
-  if (await ledgerTypedDataRecovers(input.typedData, input.address, second)) return second
+  if (ledgerTypedDataRecovers(input.typedData, input.address, second)) return second
   throw new Error('Ledger EVM signature does not match the approved request')
 }
 
@@ -157,7 +215,7 @@ export async function resolveLedgerTypedDataSignature(input: {
     // The Ethereum kit treats 6985 as a refusal and skips its hash command.
     if (!ledgerClearSigningNeedsHash(error)) throw error
     const hashed = formatLedgerEvmSignature(await input.signHashes(), 'typed-data')
-    if (await ledgerTypedDataRecovers(input.typedData, input.address, hashed)) return hashed
+    if (ledgerTypedDataRecovers(input.typedData, input.address, hashed)) return hashed
     throw new Error('Ledger EVM signature does not match the approved request')
   }
   return recoverLedgerTypedDataSignature({

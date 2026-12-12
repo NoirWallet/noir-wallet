@@ -60,7 +60,7 @@ import {
   type DAppSessionAccountProposal,
   type DAppSessionAccountSelection
 } from './dapp-session-accounts'
-import { toHex, verifyMessage, verifyTypedData, type Hex } from 'viem'
+import { toHex, type Hex } from 'viem'
 import { requestLedgerSignature } from './ledger-signing-coordinator'
 import {
   digestLedgerPayload,
@@ -68,6 +68,10 @@ import {
   ledgerEvmTypedDataSummary
 } from './ledger-evm-dapp-review'
 import type { LedgerEvmSigningRequest } from '@/lib/ledger/evm'
+import {
+  evmPersonalSignatureRecovers,
+  evmTypedDataSignatureRecovers
+} from '@/lib/ledger/evm-signature'
 
 export interface EvmDAppApprovalPort {
   readonly requestExternalApproval: (
@@ -1648,16 +1652,12 @@ export class BackgroundEvmDAppHandler {
     })
     const valid =
       request.kind === 'personal-sign'
-        ? await verifyMessage({
-            address: active.address as Hex,
-            message: { raw: request.messageHex as Hex },
-            signature: signed.signatureHex as Hex
-          })
-        : await verifyTypedData({
-            ...request.typedData,
-            address: active.address as Hex,
-            signature: signed.signatureHex as Hex
-          } as Parameters<typeof verifyTypedData>[0])
+        ? evmPersonalSignatureRecovers(
+            active.address,
+            request.messageHex as Hex,
+            signed.signatureHex as Hex
+          )
+        : evmTypedDataSignatureRecovers(request.typedData, active.address, signed.signatureHex)
     if (!valid) throw new Error('Ledger EVM signature does not match the approved request')
     await this.requireUnchangedExecutionIdentity(origin, active)
     return signed.signatureHex

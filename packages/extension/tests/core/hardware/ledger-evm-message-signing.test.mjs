@@ -5,6 +5,8 @@ import { privateKeyToAccount } from 'viem/accounts'
 import { mapLedgerMessageSigningError } from '../../../src/background/evm-dapp-handler.ts'
 import { Eip1193ProviderError, toEip1193ErrorShape } from '../../../src/core/dapp/eip1193.ts'
 import {
+  evmPersonalSignatureRecovers,
+  evmTypedDataSignatureRecovers,
   formatLedgerEvmSignature,
   ledgerEip712HashApdu,
   ledgerEip712SigningHashes,
@@ -132,6 +134,7 @@ test('Ledger message signatures canonicalize v and fold s', async () => {
     await verifyTypedData({ ...cowOrder, address: account.address, signature: typedSignature }),
     true
   )
+  assert.equal(evmTypedDataSignatureRecovers(cowOrder, account.address, typedSignature), true)
   assert.equal(
     await verifyMessage({
       address: account.address,
@@ -140,6 +143,7 @@ test('Ledger message signatures canonicalize v and fold s', async () => {
     }),
     true
   )
+  assert.equal(evmPersonalSignatureRecovers(account.address, COW_DIGEST, personalSignature), true)
   const transaction = formatLedgerEvmSignature(highS(typed), 'transaction')
   assertLowRecoverableSignature(transaction)
   assert.match(transaction, /0[01]$/)
