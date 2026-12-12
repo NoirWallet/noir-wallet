@@ -19,10 +19,15 @@ import {
 import { ledgerHardwareProvisioningClient } from '../../services/hardware-provisioning-client'
 import { exportLedgerWalletAccounts } from '../../services/ledger-account-export'
 import {
+  LEDGER_CHAIN_FAMILIES,
   type LedgerChainFamily,
   type LedgerHardwareCredential,
   type LedgerPublicAccount
 } from '@/core/wallet/hardware-wallet-data'
+import {
+  importedLedgerWalletName,
+  type LedgerImportedAccountLookup
+} from '@/core/wallet/ledger-imported-account'
 import {
   discoverLedger,
   type LedgerSessionOptions,
@@ -122,6 +127,98 @@ async function openNearBoundRpc(
 }
 
 const LEDGER_PATH_REUSE_ERROR = "This account's derivation path cannot be reused."
+const EXISTING_LEDGER_WALLET_ERROR = 'Ledger Wallet already exists; select it to add accounts'
+
+function isLedgerChainFamily(family: string): family is LedgerChainFamily {
+  return (LEDGER_CHAIN_FAMILIES as readonly string[]).includes(family)
+}
+
+function ledgerDuplicateImportMessage(walletName?: string | null): string {
+  if (walletName) {
+    return `This account is already imported in "${walletName}". Choose another account, or add a network from that wallet.`
+  }
+  return 'This account is already imported. Choose another account, or add a network from that wallet.'
+}
+
+function ledgerImportedLookups(
+  catalog: AccountNetworksCatalogView | null
+): readonly LedgerImportedAccountLookup[] {
+  const wallets = new Map<string, LedgerImportedAccountLookup>()
+  for (const account of catalog?.accounts ?? []) {
+    if (
+      account.walletSource.kind !== 'hardware' ||
+      account.walletSource.hardware.vendor !== 'ledger'
+    ) {
+      continue
+    }
+    const chains = account.networks.flatMap(network =>
+      isLedgerChainFamily(network.chain.family)
+        ? [
+            {
+              family: network.chain.family,
+              addresses: network.addresses.map(item => item.value)
+            }
+          ]
+        : []
+    )
+    const existing = wallets.get(account.walletId)
+    wallets.set(account.walletId, {
+      walletId: account.walletId,
+      walletDisplayName: existing?.walletDisplayName ?? account.walletDisplayName,
+      chains: [...(existing?.chains ?? []), ...chains]
+    })
+  }
+  return [...wallets.values()]
+}
+
+function selectedDuplicateWallet(
+  lookups: readonly LedgerImportedAccountLookup[],
+  picked: LedgerAccountCandidate | null,
+  nearBound: LedgerNearBoundState,
+  ignoreWalletId: string
+): string | null {
+  if (!picked) return null
+  const ignore = ignoreWalletId === '' ? undefined : ignoreWalletId
+  const candidates: { readonly family: LedgerChainFamily; readonly address: string }[] = []
+  if (picked.kind === 'zcash') {
+    candidates.push({ family: 'zcash', address: picked.preview.displayAddress })
+  } else if ('address' in picked.account) {
+    candidates.push({ family: picked.account.family, address: picked.account.address })
+  }
+  if (picked.kind === 'public' && picked.account.family === 'near') {
+    for (const address of selectedLedgerNearBoundAccountIds(nearBound)) {
+      candidates.push({ family: 'near', address })
+    }
+  }
+  for (const candidate of candidates) {
+    const name = importedLedgerWalletName(lookups, candidate, ignore)
+    if (name) return name
+  }
+  return null
+}
+
+function credentialDuplicateWallet(
+  credential: LedgerHardwareCredential,
+  lookups: readonly LedgerImportedAccountLookup[]
+): string | null {
+  if (credential.schemaVersion !== 3) return null
+  for (const account of credential.accountExport.accounts) {
+    if (!('address' in account)) continue
+    const name = importedLedgerWalletName(lookups, {
+      family: account.family,
+      address: account.address
+    })
+    if (name) return name
+    if (account.family === 'near' && account.nearAccountId) {
+      const named = importedLedgerWalletName(lookups, {
+        family: 'near',
+        address: account.nearAccountId
+      })
+      if (named) return named
+    }
+  }
+  return null
+}
 
 const CHAIN_NAMES: Record<LedgerChainFamily, string> = {
   zcash: 'Zcash',
@@ -581,6 +678,16 @@ export function LedgerConnect() {
   const continueAccounts = async () => {
     const current = connection.current
     if (!picked || !current || connecting.current) return
+    if (
+      selectedDuplicateWallet(
+        ledgerImportedLookups(catalog),
+        picked,
+        nearBoundRef.current,
+        targetWalletId
+      )
+    ) {
+      return
+    }
     if (picked.kind === 'public' && pickerFamily === 'near') {
       const selected = selectedLedgerNearBoundAccountIds(nearBoundRef.current)
       if (selected.length === 0) return
@@ -764,7 +871,7 @@ export function LedgerConnect() {
     setCreating(true)
     setError('')
     try {
-      await ledgerHardwareProvisioningClient.provision({
+      const provisioned = await ledgerHardwareProvisioningClient.provision({
         credential: ledgerProvisioningCredential(
           exported.credential,
           birthdayHeight,
@@ -777,6 +884,14 @@ export function LedgerConnect() {
           : {}),
         ...(firstWallet ? { password } : {})
       })
+      if (!targetWalletId && provisioned.status === 'already-committed') {
+        setError(
+          ledgerDuplicateImportMessage(
+            credentialDuplicateWallet(exported.credential, ledgerImportedLookups(catalog))
+          )
+        )
+        return
+      }
       sendAnalyticsEvent(ANALYTICS_EVENTS.HW_CONNECTED, {
         chain: selectedFamilies[0] ?? 'zcash',
         extra: { is_existing_wallet: Boolean(targetWalletId), hardware: 'ledger' }
@@ -794,12 +909,28 @@ export function LedgerConnect() {
     } catch (cause) {
       const diagnostic = formatHardwareSigningError(cause)
       logger.error(`[Hardware connection] Ledger provisioning failed: ${diagnostic}`)
-      setError(ledgerUserErrorMessage(cause) ?? diagnostic)
+      const existingWallet =
+        diagnostic.includes(EXISTING_LEDGER_WALLET_ERROR) ||
+        (cause instanceof Error && cause.message.includes(EXISTING_LEDGER_WALLET_ERROR))
+      setError(
+        existingWallet
+          ? ledgerDuplicateImportMessage(
+              credentialDuplicateWallet(exported.credential, ledgerImportedLookups(catalog))
+            )
+          : (ledgerUserErrorMessage(cause) ?? diagnostic)
+      )
     } finally {
       provisioning.current = false
       setCreating(false)
     }
   }
+  const duplicateWallet = selectedDuplicateWallet(
+    ledgerImportedLookups(catalog),
+    picked,
+    nearBound,
+    targetWalletId
+  )
+  const duplicateMessage = duplicateWallet ? ledgerDuplicateImportMessage(duplicateWallet) : ''
   return (
     <div className="page-container page-container--tab">
       <PageHeader
@@ -1010,6 +1141,7 @@ export function LedgerConnect() {
             busy={readingAccounts}
             busyMessage={deviceStatus.message}
             error={error}
+            duplicateMessage={duplicateMessage}
             nearBound={nearBound}
             onSelect={candidate => {
               if (pickerConstraintRef.current.kind === 'index-locked') return
@@ -1059,6 +1191,7 @@ export function LedgerConnect() {
               disabled={
                 readingAccounts ||
                 !picked ||
+                duplicateMessage !== '' ||
                 (pickerFamily === 'near' &&
                   selectedLedgerNearBoundAccountIds(nearBound).length === 0)
               }

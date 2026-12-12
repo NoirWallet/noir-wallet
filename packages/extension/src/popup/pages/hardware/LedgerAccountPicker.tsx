@@ -138,6 +138,7 @@ export function LedgerAccountPicker(props: {
   readonly busy: boolean
   readonly busyMessage: string
   readonly error: string
+  readonly duplicateMessage: string
   readonly nearBound: LedgerNearBoundState
   readonly onMode: (mode: LedgerDerivationMode) => void
   readonly onPage: (page: LedgerPageNumber) => void
@@ -333,6 +334,9 @@ export function LedgerAccountPicker(props: {
       </div>
       {props.constraint.kind === 'index-locked' && (
         <LedgerConstraintNotice notice={props.constraint.notice} />
+      )}
+      {props.duplicateMessage !== '' && (
+        <p className="text-xs text-danger">{props.duplicateMessage}</p>
       )}
       {props.mode !== 'root' && !indexLocked && (
         <div className="space-y-1">
