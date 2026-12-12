@@ -95,41 +95,47 @@ export async function reconcileActiveHardwareCredentials(
     }
 
     const retainedAccount = wallet.accounts[0]
-    const storedAccount = snapshot.accounts.find(
-      account =>
-        account.keyDomainId === keyDomain.id &&
-        account.id === retainedAccount?.id &&
-        account.accountIndex === retainedAccount?.accountIndex
-    )
+    const snapshotAccount = retainedAccount
+      ? snapshot.accounts.find(
+          account => account.keyDomainId === keyDomain.id && account.id === retainedAccount.id
+        )
+      : undefined
     const zcashMetadata = activation.record.manifest.engines.zcash
     if (
       !retainedAccount ||
       wallet.accounts.length !== 1 ||
-      !storedAccount ||
+      !snapshotAccount ||
       (!zcashMetadata && !isMultiAppLedger)
     ) {
       throw new Error('Retained V1 hardware Account metadata mismatch')
     }
-    const anchoredChainAccount = isMultiAppLedger
-      ? snapshot.chainAccounts.find(
-          account =>
-            account.scope.keyDomainId === keyDomain.id &&
-            account.scope.accountId === storedAccount.id &&
-            (account.scope.chainId === getZcashChainId('mainnet') ||
-              account.scope.chainId === getZcashChainId('testnet')) &&
-            snapshot.addresses.some(
-              address =>
-                address.chainAccountId === account.id &&
-                address.scheme === 'zcash-shielded-unified' &&
-                address.value === retainedAccount.addresses.shielded
-            ) &&
-            snapshot.addresses.some(
-              address =>
-                address.chainAccountId === account.id &&
-                address.scheme === 'zcash-transparent-p2pkh' &&
-                address.value === retainedAccount.addresses.transparent
-            )
+    const indexAligned = snapshotAccount.accountIndex === retainedAccount.accountIndex
+    const zcashChainAccounts = snapshot.chainAccounts.filter(
+      account =>
+        account.scope.keyDomainId === keyDomain.id &&
+        account.scope.accountId === snapshotAccount.id &&
+        (account.scope.chainId === getZcashChainId('mainnet') ||
+          account.scope.chainId === getZcashChainId('testnet'))
+    )
+    const addressAnchoredChainAccount = zcashChainAccounts.find(
+      account =>
+        snapshot.addresses.some(
+          address =>
+            address.chainAccountId === account.id &&
+            address.scheme === 'zcash-shielded-unified' &&
+            address.value === retainedAccount.addresses.shielded
+        ) &&
+        snapshot.addresses.some(
+          address =>
+            address.chainAccountId === account.id &&
+            address.scheme === 'zcash-transparent-p2pkh' &&
+            address.value === retainedAccount.addresses.transparent
         )
+    )
+    const anchoredChainAccount = isMultiAppLedger
+      ? indexAligned
+        ? addressAnchoredChainAccount
+        : (addressAnchoredChainAccount ?? zcashChainAccounts[0])
       : snapshot.chainAccounts.find(
           account =>
             account.id ===
@@ -138,7 +144,7 @@ export async function reconcileActiveHardwareCredentials(
     if (
       !anchoredChainAccount ||
       anchoredChainAccount.scope.keyDomainId !== keyDomain.id ||
-      anchoredChainAccount.scope.accountId !== storedAccount.id
+      anchoredChainAccount.scope.accountId !== snapshotAccount.id
     ) {
       throw new Error('Retained V1 hardware ChainAccount metadata mismatch')
     }
@@ -156,6 +162,7 @@ export async function reconcileActiveHardwareCredentials(
       throw new Error('Retained V1 hardware Address metadata mismatch')
     }
 
+    let acceptedDivergentIndex = indexAligned
     for (const metadata of Object.values(activation.record.manifest.engines)) {
       if (!metadata) continue
       const envelope = await repository.getEnvelope(metadata.credentialRef)
@@ -168,7 +175,7 @@ export async function reconcileActiveHardwareCredentials(
         if (activeCredential.vendor !== 'ledger' || activeCredential.schemaVersion !== 3) {
           throw new Error('Active Ledger multichain credential is invalid')
         }
-        const zcashAccount = findLedgerPublicAccount(activeCredential, {
+        let zcashAccount = findLedgerPublicAccount(activeCredential, {
           family: 'zcash',
           accountIndex: retainedAccount.accountIndex,
           network:
@@ -176,6 +183,24 @@ export async function reconcileActiveHardwareCredentials(
               ? 'mainnet'
               : 'testnet'
         })
+        if (!indexAligned) {
+          if (zcashAccount) throw new Error('Retained V1 hardware Account metadata mismatch')
+          const hdMatches = activeCredential.accountExport.accounts.filter(
+            account =>
+              account.family === 'zcash' && account.accountHdIndex === retainedAccount.accountIndex
+          )
+          const hdAccount = hdMatches.length === 1 ? hdMatches[0] : undefined
+          if (
+            !hdAccount ||
+            hdAccount.family !== 'zcash' ||
+            hdAccount.accountIndex !== snapshotAccount.accountIndex ||
+            snapshotAccount.id !== retainedAccount.id
+          ) {
+            throw new Error('Retained V1 hardware Account metadata mismatch')
+          }
+          zcashAccount = hdAccount
+          acceptedDivergentIndex = true
+        }
         if (
           !zcashAccount ||
           (liveCredential.accountExport.protocol === 'zcash-accounts-v1'
@@ -191,6 +216,9 @@ export async function reconcileActiveHardwareCredentials(
       } else if (!hardwareCredentialEnvelopeEquals(retainedEnvelope, liveEnvelope)) {
         throw new Error('Active hardware credential differs from retained V1')
       }
+    }
+    if (!acceptedDivergentIndex) {
+      throw new Error('Retained V1 hardware Account metadata mismatch')
     }
   }
 }
