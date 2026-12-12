@@ -178,6 +178,44 @@ function bitcoinIdentity(account: Extract<LedgerPublicAccount, { family: 'bitcoi
   return address
 }
 
+function alignRetainedZcashAccount(
+  snapshot: StorageV2Snapshot,
+  prior: Awaited<ReturnType<typeof readActiveLedgerHardwareCredential>>,
+  proof: LedgerPublicAccount | undefined,
+  keyDomainId: string
+): StorageV2Snapshot {
+  if (prior.accountExport.protocol === 'ledger-accounts-v1' || !proof || proof.family !== 'zcash') {
+    return snapshot
+  }
+  const logicalIndex = proof.accountIndex
+  const hdIndex = prior.accountExport.accountHdIndex
+  if (
+    logicalIndex === hdIndex ||
+    proof.ufvk !== prior.accountExport.ufvk ||
+    proof.accountHdIndex !== hdIndex
+  ) {
+    return snapshot
+  }
+  const retained = snapshot.accounts.find(
+    account => account.keyDomainId === keyDomainId && account.accountIndex === hdIndex
+  )
+  if (!retained) return snapshot
+  const occupied = snapshot.accounts.find(
+    account => account.keyDomainId === keyDomainId && account.accountIndex === logicalIndex
+  )
+  if (occupied && occupied.id !== retained.id) {
+    throw new Error('Retained Ledger account index is already in use')
+  }
+  return {
+    ...snapshot,
+    accounts: snapshot.accounts.map(account =>
+      account.id === retained.id
+        ? { ...account, accountIndex: parseAccountIndex(logicalIndex) }
+        : account
+    )
+  }
+}
+
 function verifyPriorAccounts(
   prior: Awaited<ReturnType<typeof readActiveLedgerHardwareCredential>>,
   incoming: LedgerMultichainHardwareCredential,
@@ -521,6 +559,7 @@ export class LedgerHardwareProvisioningCoordinator {
       if (!set) throw new Error('Active Ledger CredentialSet is missing')
       return this.result('already-committed', source, keyDomainId, set.transactionId)
     }
+    let upgradeSource = source
     if (existing && source) {
       const old = await readActiveLedgerHardwareCredential(
         this.options.credentialRepository,
@@ -528,7 +567,8 @@ export class LedgerHardwareProvisioningCoordinator {
         keyDomainId,
         input.password
       )
-      verifyPriorAccounts(old, credential, input.anchorProof, source, keyDomainId)
+      upgradeSource = alignRetainedZcashAccount(source, old, input.anchorProof, keyDomainId)
+      verifyPriorAccounts(old, credential, input.anchorProof, upgradeSource, keyDomainId)
       if (old.schemaVersion === 3 && publicInventory(old) === publicInventory(credential)) {
         const set = await this.options.credentialRepository.getCredentialSet(existing.credentialRef)
         if (!set) throw new Error('Active Ledger CredentialSet is missing')
@@ -571,7 +611,7 @@ export class LedgerHardwareProvisioningCoordinator {
     let target = await this.options.storageRepository.getSnapshot(generationId)
     if (!target) {
       target = buildSnapshot(
-        source,
+        upgradeSource,
         identity,
         credential,
         input.displayName,
