@@ -1,7 +1,10 @@
 import assert from 'node:assert/strict'
 import { it } from 'node:test'
+import { secp256k1 } from '@noble/curves/secp256k1'
 import { ed25519 } from '@noble/curves/ed25519'
 import { utils } from 'near-api-js'
+import { publicKeyToAddress } from 'viem/accounts'
+import { createLedgerHardwareCredential } from '../../../src/core/wallet/hardware-wallet-data.ts'
 import { createLedgerMultichainHardwareCredential } from '../../../src/core/wallet/ledger-hardware-credential.ts'
 import { getZcashChainId } from '../../../src/core/chains/registry/index.ts'
 import { encodeSolanaBase58 } from '../../../src/infrastructure/chains/solana/solana-rpc-codecs.ts'
@@ -13,6 +16,9 @@ import {
   ledgerMultichainCredentialEquals,
   readHardwareCredentialEnvelope
 } from '../../../src/infrastructure/keyring/migration/hardware-credential-password-change.ts'
+import { RetainedV1HardwareInventoryCoordinator } from '../../../src/infrastructure/keyring/migration/retained-v1-hardware-inventory-coordinator.ts'
+import { discoverV1Metadata } from '../../../src/infrastructure/persistence/migrations/v1-metadata-discovery.ts'
+import { parseStorageV2Snapshot } from '../../../src/infrastructure/persistence/schema/storage-v2-validation.ts'
 import { InMemoryCredentialRepository } from '../../../src/infrastructure/persistence/repositories/in-memory-credential-repository.ts'
 import { SecureStorage } from '../../../src/core/wallet/secure-storage.ts'
 
@@ -46,6 +52,10 @@ class MemoryStorage {
   }
 }
 
+const evmKey = `0x${secp256k1
+  .getPublicKey(new Uint8Array(32).fill(3), false)
+  .reduce((hex, byte) => hex + byte.toString(16).padStart(2, '0'), '')}`
+const evmAddress = publicKeyToAddress(evmKey).toLowerCase()
 const solanaBytes = ed25519.getPublicKey(new Uint8Array(32).fill(7))
 const solanaKey = encodeSolanaBase58(solanaBytes)
 const nearBytes = ed25519.getPublicKey(new Uint8Array(32).fill(8))
@@ -459,3 +469,180 @@ it('names a new NEAR-only account with its chain identity and keeps other names'
     nearAccount.address
   )
 })
+
+it('keeps a retained Ledger Zcash account when its ZIP-32 index is not zero', async () => {
+  const storageRepository = new MemoryStorage()
+  const credentialRepository = new InMemoryCredentialRepository()
+  const now = 1_700_000_000_000
+  const walletId = 'wallet-ledger-retained-zcash'
+  const accountId = 'account-ledger-retained-zcash'
+  const ufvk = 'uview1public-unfunded-vector'
+  const password = 'test-ledger-password'
+  const addresses = {
+    transparent: 't1retained',
+    shielded: 'u1retained-shielded',
+    fullUnified: 'u1retained-full'
+  }
+  const retainedCredential = createLedgerHardwareCredential({
+    ufvk,
+    accountHdIndex: 22,
+    deviceModel: 'nanoX',
+    deviceName: 'Ledger Nano X'
+  })
+  const local = {
+    wallet_state: JSON.stringify({
+      state: {
+        currentWalletId: walletId,
+        currentAccountId: accountId,
+        currentNetwork: 'mainnet',
+        wallets: [
+          {
+            id: walletId,
+            name: 'Ledger',
+            seedPhraseKey: '',
+            accounts: [
+              {
+                id: accountId,
+                name: 'Account 1',
+                addresses,
+                derivationIndex: 22,
+                birthdayHeight: 0,
+                isPinned: false,
+                isHidden: false
+              }
+            ],
+            createdAt: now,
+            isPinned: false,
+            keySource: 'ledger'
+          }
+        ],
+        accountDisplayNames: {}
+      },
+      version: 0
+    }),
+    [`hw_${walletId}`]: await SecureStorage.encrypt(JSON.stringify(retainedCredential), password)
+  }
+  const empty = parseStorageV2Snapshot({
+    manifest: {
+      schemaVersion: 2,
+      generationId: 'storage-v2:empty-ledger-retained',
+      status: 'verified',
+      sourceFingerprint: 'a'.repeat(64),
+      counts: { keyDomains: 0, accounts: 0, chainAccounts: 0, addresses: 0 },
+      createdAt: now,
+      verifiedAt: now
+    },
+    keyDomains: [],
+    accounts: [],
+    chainAccounts: [],
+    addresses: []
+  })
+  await storageRepository.stage(empty)
+  assert.equal(
+    await storageRepository.commit(
+      {
+        schemaVersion: 2,
+        generationId: empty.manifest.generationId,
+        sourceFingerprint: empty.manifest.sourceFingerprint,
+        committedAt: now
+      },
+      null
+    ),
+    'committed'
+  )
+  const zcashChainId = getZcashChainId('mainnet')
+  const retained = await new RetainedV1HardwareInventoryCoordinator({
+    credentialRepository,
+    storageRepository,
+    now: () => now,
+    verifier: {
+      async verifyZcash(verification) {
+        return {
+          accountIndex: verification.account.accountIndex,
+          chainId: zcashChainId,
+          derivationPath: `m/32'/133'/${verification.account.accountIndex}'`,
+          identity: addresses.fullUnified,
+          ...addresses
+        }
+      }
+    }
+  }).synchronize({
+    discovery: discoverV1Metadata(local),
+    credentialEnvelopes: local,
+    password,
+    chains: {
+      zcashNetwork: 'mainnet',
+      zcashChainId,
+      evmChainId: 'eip155:1',
+      bitcoinChainId: 'bip122:000000000019d6689c085ae165831e93'
+    }
+  })
+  const retainedSnapshot = await storageRepository.getSnapshot(retained.generationId)
+  const retainedAccount = retainedSnapshot.accounts.find(account => account.id === accountId)
+  assert.equal(retainedAccount.accountIndex, 22)
+  assert.equal(retainedSnapshot.keyDomains.length, 1)
+  assert.equal(retainedSnapshot.keyDomains[0].id, walletId)
+  assert.equal(
+    retainedSnapshot.chainAccounts.some(
+      item => item.scope.accountId === accountId && item.scope.chainId === zcashChainId
+    ),
+    true
+  )
+
+  const zcash = {
+    family: 'zcash',
+    accountIndex: 0,
+    derivationPath: "m/32'/133'/22'",
+    network: 'mainnet',
+    ufvk,
+    accountHdIndex: 22
+  }
+  const coordinator = new LedgerHardwareProvisioningCoordinator({
+    credentialRepository,
+    storageRepository,
+    now: () => now
+  })
+  const request = {
+    ...input(credential([zcash, evmAccount()])),
+    existingKeyDomainId: walletId,
+    anchorProof: zcash
+  }
+  const result = await coordinator.provision(request)
+  assert.equal(result.status, 'committed')
+  assert.equal(result.keyDomainId, walletId)
+  assert.deepEqual(result.accountIds, [accountId])
+  const committed = await storageRepository.getSnapshot(result.generationId)
+  assert.equal(committed.keyDomains.length, 1)
+  assert.equal(committed.keyDomains[0].id, walletId)
+  const accounts = committed.accounts.filter(account => account.keyDomainId === walletId)
+  assert.equal(accounts.length, 1)
+  assert.equal(accounts[0].id, accountId)
+  assert.equal(accounts[0].accountIndex, 0)
+  const chains = committed.chainAccounts.filter(item => item.scope.accountId === accountId)
+  assert.equal(chains.length, 2)
+  assert.equal(
+    chains.some(item => item.scope.chainId === zcashChainId),
+    true
+  )
+  assert.equal(
+    chains.some(item => item.scope.chainId === 'eip155:1'),
+    true
+  )
+  assert.equal(
+    (await storageRepository.getSnapshot(retained.generationId)).accounts.find(
+      account => account.id === accountId
+    ).accountIndex,
+    22
+  )
+  assert.equal((await coordinator.provision(request)).status, 'already-committed')
+})
+
+function evmAccount() {
+  return {
+    family: 'evm',
+    accountIndex: 0,
+    derivationPath: "m/44'/60'/22'/0/0",
+    publicKey: evmKey,
+    address: evmAddress
+  }
+}
