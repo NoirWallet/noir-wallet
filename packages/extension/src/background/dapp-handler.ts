@@ -2087,6 +2087,7 @@ export class DAppHandler {
     options?: {
       readonly onNetworkFeeTierChange?: (tier: 'low' | 'standard' | 'fast') => Promise<unknown>
       readonly onEvmFeeSelectionChange?: (selection: EvmFeeSelection) => Promise<unknown>
+      readonly onEvmApprovalAmountChange?: (amountRaw: string) => Promise<unknown>
       readonly onEvmFeeTierPreviews?: () => Promise<unknown>
       readonly onEvmTransferPrivacyChange?: (enabled: boolean) => Promise<unknown>
       readonly cancelOnNetworkFeeTierChangeError?: boolean
@@ -2160,6 +2161,7 @@ export class DAppHandler {
     options?: {
       readonly onNetworkFeeTierChange?: (tier: 'low' | 'standard' | 'fast') => Promise<unknown>
       readonly onEvmFeeSelectionChange?: (selection: EvmFeeSelection) => Promise<unknown>
+      readonly onEvmApprovalAmountChange?: (amountRaw: string) => Promise<unknown>
       readonly onEvmFeeTierPreviews?: () => Promise<unknown>
       readonly onEvmTransferPrivacyChange?: (enabled: boolean) => Promise<unknown>
       readonly cancelOnNetworkFeeTierChangeError?: boolean
@@ -2207,6 +2209,7 @@ export class DAppHandler {
     options?: {
       readonly onNetworkFeeTierChange?: (tier: 'low' | 'standard' | 'fast') => Promise<unknown>
       readonly onEvmFeeSelectionChange?: (selection: EvmFeeSelection) => Promise<unknown>
+      readonly onEvmApprovalAmountChange?: (amountRaw: string) => Promise<unknown>
       readonly onEvmFeeTierPreviews?: () => Promise<unknown>
       readonly onEvmTransferPrivacyChange?: (enabled: boolean) => Promise<unknown>
       readonly cancelOnNetworkFeeTierChangeError?: boolean
@@ -2536,6 +2539,43 @@ export class DAppHandler {
                   feeUpdateInFlight = false
                   sendResponse({
                     error: error instanceof Error ? error.message : 'Network fee update failed'
+                  })
+                })
+              return true
+            }
+
+            if (
+              typeof msg === 'object' &&
+              msg !== null &&
+              !Array.isArray(msg) &&
+              Reflect.get(msg, 'type') === 'DAPP_EVM_APPROVAL_AMOUNT_CHANGE' &&
+              Reflect.get(msg, 'requestId') === requestId &&
+              options?.onEvmApprovalAmountChange
+            ) {
+              const amountRaw = Reflect.get(msg, 'amountRaw')
+              if (typeof amountRaw !== 'string' || !/^(?:0|[1-9][0-9]{0,77})$/.test(amountRaw)) {
+                sendResponse({ error: 'Invalid spending cap' })
+                return false
+              }
+              if (feeUpdateInFlight) {
+                sendResponse({ error: 'Wait for the network fee update to complete' })
+                return false
+              }
+              feeUpdateInFlight = true
+              void Promise.resolve()
+                .then(() => options.onEvmApprovalAmountChange?.(amountRaw))
+                .then(updatedData => {
+                  feeUpdateInFlight = false
+                  if (finished || !pendingRequestsManager.updateData(requestId, updatedData)) {
+                    sendResponse({ error: 'Approval request is no longer active' })
+                    return
+                  }
+                  sendResponse({ data: updatedData })
+                })
+                .catch(error => {
+                  feeUpdateInFlight = false
+                  sendResponse({
+                    error: error instanceof Error ? error.message : 'Spending cap update failed'
                   })
                 })
               return true

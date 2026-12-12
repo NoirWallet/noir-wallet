@@ -70,7 +70,7 @@ import {
 import { parseNetworkFeeTier, type NetworkFeeTier } from '@/core/transactions/domain'
 import { parseEvmFeeSelection, type EvmFeeSelection } from '@/infrastructure/chains/evm'
 import { NETWORKS } from '@/config/networks'
-import { getBundledEvmAssetDefinitions } from '@/core/chains/registry/product-chain-definitions'
+import { bundledTrustedErc20Metadata } from '@/popup/services/signing-review/evm-review-metadata'
 import {
   CopyFeedbackIcon,
   CopyToast,
@@ -426,6 +426,30 @@ export function Approval() {
       const updatedData = Reflect.get(response, 'data')
       if (typeof updatedData !== 'object' || updatedData === null || Array.isArray(updatedData)) {
         throw new Error('The wallet returned an invalid fee review')
+      }
+      setData(updatedData)
+    } finally {
+      setIsLoading(false)
+    }
+  }
+
+  const handleEvmApprovalAmountChange = async (amountRaw: string) => {
+    if (!requestId) throw new Error('Approval request is unavailable')
+    setIsLoading(true)
+    try {
+      const response = (await chrome.runtime.sendMessage({
+        type: 'DAPP_EVM_APPROVAL_AMOUNT_CHANGE',
+        requestId,
+        amountRaw
+      })) as unknown
+      if (typeof response !== 'object' || response === null || Array.isArray(response)) {
+        throw new Error('The spending cap could not be updated')
+      }
+      const responseError = Reflect.get(response, 'error')
+      if (typeof responseError === 'string') throw new Error(responseError)
+      const updatedData = Reflect.get(response, 'data')
+      if (typeof updatedData !== 'object' || updatedData === null || Array.isArray(updatedData)) {
+        throw new Error('The wallet returned an invalid spending cap review')
       }
       setData(updatedData)
     } finally {
@@ -1482,18 +1506,10 @@ export function Approval() {
     }
   }
 
-  const evmTokenMetadata = getBundledEvmAssetDefinitions(currentNetwork)
-    .filter(
-      asset =>
-        asset.chainId === (evmMessageSummary?.chainId ?? evmTransactionSummary?.chainId) &&
-        asset.namespace === 'erc20' &&
-        asset.verification === 'trusted'
-    )
-    .map(asset => ({
-      contractAddress: asset.reference,
-      symbol: asset.metadata.symbol,
-      decimals: asset.metadata.decimals
-    }))
+  const evmTokenMetadata = bundledTrustedErc20Metadata(
+    currentNetwork,
+    evmMessageSummary?.chainId ?? evmTransactionSummary?.chainId
+  )
 
   if (isEvmMessage && evmMessageSummary) {
     return (
@@ -1507,6 +1523,7 @@ export function Approval() {
         source={{ kind: 'dapp', domain: dappDomain, pageUrl: dappPageUrl }}
         accountMode={evmExecutionMode}
         evmPresentation={{ tokenMetadata: evmTokenMetadata }}
+        typedDataJson={typeof data.typedDataJson === 'string' ? data.typedDataJson : undefined}
         isSubmitting={isLoading}
         onReject={() => void handleDecision(false)}
         onConfirm={() => void handleDecision(true)}
@@ -1686,6 +1703,8 @@ export function Approval() {
           directContract: data.privacyRoute === 'direct-contract',
           tokenMetadata: evmTokenMetadata
         }}
+        siteAmountRaw={typeof data.siteAmountRaw === 'string' ? data.siteAmountRaw : undefined}
+        onEditSpendingCap={handleEvmApprovalAmountChange}
         feeControl={
           data.feeEditingAvailable ? (
             <NetworkFeeTierPicker
