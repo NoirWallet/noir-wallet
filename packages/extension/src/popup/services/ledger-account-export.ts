@@ -19,25 +19,11 @@ import {
   ledgerNearFanOutSelection
 } from '@/core/wallet/ledger-near-account-fanout'
 import type { Network } from '@/types'
+import { ledgerCredentialAccounts } from '@/core/wallet/ledger-aligned-account'
 import { getZcashAccountIndexFromPath, getZip32AccountPath } from '@/lib/zcash-derivation'
 import { ledgerAppName } from './ledger-device-status'
 
-export function ledgerCredentialAccounts(
-  credential: LedgerHardwareCredential
-): readonly LedgerPublicAccount[] {
-  if (credential.schemaVersion === 3) return credential.accountExport.accounts
-  const network = credential.accountExport.ufvk.startsWith('uviewtest1') ? 'testnet' : 'mainnet'
-  return [
-    {
-      family: 'zcash',
-      accountIndex: 0,
-      derivationPath: `m/32'/${network === 'mainnet' ? 133 : 1}'/${credential.accountExport.accountHdIndex}'`,
-      network,
-      ufvk: credential.accountExport.ufvk,
-      accountHdIndex: credential.accountExport.accountHdIndex
-    }
-  ]
-}
+export { ledgerCredentialAccounts }
 export function ledgerAccountIdentity(account: LedgerPublicAccount): string {
   return JSON.stringify(
     account.family === 'zcash'
