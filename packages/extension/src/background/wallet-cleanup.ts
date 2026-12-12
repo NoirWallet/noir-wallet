@@ -63,6 +63,7 @@ import {
 import { ChromeEvmDAppPrivateTransferStore } from './evm-dapp-private-transfer'
 import { clearActivityNotifications } from './activity-notifications'
 import { WalletMetadataCoordinator } from '@/infrastructure/keyring/wallet-metadata-coordinator'
+import { isAccountProjected } from '@/core/wallet/account-network-selection'
 import { pendingRequestsManager } from './pending-requests'
 import {
   getDetectedEvmAssetCatalogStorageKey,
@@ -184,7 +185,15 @@ export class WalletCleanupCoordinator {
     if (!snapshot.accounts.some(account => account.keyDomainId === walletId)) {
       throw new Error('Wallet has no Accounts')
     }
-    if (!snapshot.accounts.some(account => account.keyDomainId !== walletId)) {
+    const state = useWalletStore.getState()
+    if (
+      !snapshot.accounts.some(account => {
+        if (account.keyDomainId === walletId) return false
+        const wallet = state.getWallet(account.keyDomainId)
+        const retained = wallet?.accounts.find(item => item.id === account.id)
+        return !wallet || !retained || isAccountProjected(wallet, retained)
+      })
+    ) {
       throw new Error('Cannot remove the last wallet. Use Reset Wallet instead.')
     }
   }

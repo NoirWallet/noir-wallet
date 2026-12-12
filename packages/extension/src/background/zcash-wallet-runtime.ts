@@ -154,6 +154,7 @@ import type { BirthdayHeightSource } from '@/lib/zcash-birthday'
 import { hasPendingZcashTxForWallet } from '@/core/wallet/pending-zcash-tx'
 import {
   isAccountNetworkEnabled,
+  isAccountProjected,
   supportsZcashViewingKeyExport,
   type AccountNetworkFamily
 } from '@/core/wallet/account-network-selection'
@@ -2130,6 +2131,8 @@ export class BackgroundZcashWalletRuntime {
         let sawInvalid = false
         for (const candidate of this.store.wallets) {
           if (candidate.id === storeWalletId) continue
+          if (!candidate.accounts[0] || !isAccountProjected(candidate, candidate.accounts[0]))
+            continue
           const result = await this.inspectWalletCredential(candidate, password)
           if (result.status === 'valid') {
             wallet = candidate
@@ -2889,7 +2892,7 @@ export class BackgroundZcashWalletRuntime {
       ? wallet.accounts.find(candidate => candidate.id === accountId)
       : wallet.accounts.find(candidate => candidate.id === this.store.currentAccountId) ||
         wallet.accounts[0]
-    if (!account) return false
+    if (!account || !isAccountProjected(wallet, account)) return false
     if (isZcashHardwareKeySource(wallet.keySource)) {
       return this.restoreHardwareFromCredentialSession(wallet, account)
     }
@@ -4677,6 +4680,9 @@ export class BackgroundZcashWalletRuntime {
       throw new Error('Wallet not found')
     }
 
+    if (!wallet.accounts[0] || !isAccountProjected(wallet, wallet.accounts[0])) {
+      throw new Error('Connect this hardware wallet on the current network first.')
+    }
     this.store.setCurrentAccount(walletId, wallet.accounts[0].id)
     this.currentWalletId = walletId
 

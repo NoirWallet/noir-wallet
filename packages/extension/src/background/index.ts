@@ -181,7 +181,10 @@ import {
 import { AutoLockCoordinator, WALLET_AUTO_LOCK_ALARM } from './auto-lock'
 import { credentialLifecycle } from './credential-lifecycle'
 import { credentialSession } from './credential-session'
-import { switchActiveAccountPersistently } from './account-switch'
+import {
+  selectProjectedAccountForNetworkSwitch,
+  switchActiveAccountPersistently
+} from './account-switch'
 import type { ZcashWalletCore } from '@/core/zcash/wallet-core'
 import {
   getContentScriptSenderOrigin,
@@ -426,7 +429,6 @@ import {
 import { createNearWalletRuntimeError } from '@/core/chains/near'
 import { mapNearWalletRuntimeError } from './near-wallet-runtime-error'
 import { createBackgroundNearTransferController } from './near-transfer'
-import { hasKeystoneWalletMissingNetworkProjection } from '@/store/wallet-network-projection'
 import {
   configureLedgerSigningCoordinator,
   registerLedgerSigningTabLifecycle,
@@ -2111,15 +2113,6 @@ async function switchGlobalNetworkMode(target: Network): Promise<{ restartRequir
   }
   cancelAllKeystoneEvmSigning('Network mode changed. Review this action again.')
   await cancelAllLedgerSigning('Network mode changed. Review this action again.')
-  const hardwareMissingTargetMetadata = hasKeystoneWalletMissingNetworkProjection(
-    useWalletStore.getState().wallets,
-    target
-  )
-  if (hardwareMissingTargetMetadata) {
-    throw new Error(
-      'Reconnect the hardware wallet for the target network before switching networks'
-    )
-  }
   const [evmPending, bitcoinPending, solanaPending, nearPending] = await Promise.all([
     networkSwitchEvmPending.list(),
     networkSwitchBitcoinPending.list(),
@@ -2144,11 +2137,13 @@ async function switchGlobalNetworkMode(target: Network): Promise<{ restartRequir
     syncScheduler.abortSync()
     let targetProjectionPrepared = false
     let targetModePersisted = false
+    let restoreSelection: (() => Promise<unknown>) | undefined
     try {
       const idle = await syncScheduler.waitForActiveSyncIdle(30_000)
       if (!idle) throw new Error('Wallet sync did not stop before network switch')
       await prepareSoftwareWalletNetworkMetadata(target)
       targetProjectionPrepared = true
+      restoreSelection = await selectProjectedAccountForNetworkSwitch()
       pendingRequestsManager.cancelAll()
       await Promise.all([
         evmTransferRouter?.cancelAllAwaitingApprovals(),
@@ -2181,6 +2176,7 @@ async function switchGlobalNetworkMode(target: Network): Promise<{ restartRequir
         useWalletStore.getState().currentNetwork !== DEFAULT_NETWORK
       ) {
         useWalletStore.getState().setCurrentNetwork(DEFAULT_NETWORK)
+        await restoreSelection?.()
         await flushWalletStore()
       }
       throw error

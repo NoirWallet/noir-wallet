@@ -21,7 +21,10 @@ import { marginalFeeForTier } from '@/core/zcash/fee-policy'
 import { formatBaseUnitDecimalAmount } from '@/lib/number-format'
 import type { ShieldDepositApproval } from './shield-dapp-handler'
 import { prepareTransparentSpend } from '@/core/wallet/transparent-spend-preflight'
-import { supportsZcashViewingKeyExport } from '@/core/wallet/account-network-selection'
+import {
+  isAccountProjected,
+  supportsZcashViewingKeyExport
+} from '@/core/wallet/account-network-selection'
 import { closeAllPopupWindows } from './window-manager'
 import { useWalletStore, rehydrateWalletStore } from '@/store/wallet-store'
 import { useAccountDataStore, buildAccountKey } from '@/store/account-data-store'
@@ -673,7 +676,7 @@ export class DAppHandler {
       return Promise.resolve(false)
     }
     return isZcashHardwareKeySource(wallet.keySource) || wallet.keySource === 'private-key'
-      ? Promise.resolve(true)
+      ? Promise.resolve(isAccountProjected(wallet, account))
       : isStoredAccountNetworkEnabled(wallet.id, account.id, DEFAULT_NETWORK, 'zcash')
   }
 

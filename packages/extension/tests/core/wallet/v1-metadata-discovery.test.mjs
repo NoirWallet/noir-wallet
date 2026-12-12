@@ -58,6 +58,23 @@ test.describe('V1 metadata discovery', () => {
     })
   }
 
+  test('verifies retained hardware against its original addresses while the other network is active', () => {
+    const fixture = V1_MIGRATION_FIXTURES.find(item => item.id === 'software-and-keystone')
+    const local = clone(fixture.local)
+    const expected = discoverV1Metadata(local).wallets[1]
+    const { state } = JSON.parse(local.wallet_state)
+    state.currentNetwork = 'testnet'
+    const hardware = state.wallets[1].accounts[0]
+    hardware.networkAddresses = { mainnet: hardware.addresses }
+    hardware.networkBirthdayHeights = { mainnet: hardware.birthdayHeight }
+    hardware.addresses = { transparent: '', shielded: '' }
+    hardware.birthdayHeight = 0
+    local.wallet_state = { state }
+    expect(discoverV1Metadata(local).wallets[1]).toEqual(expected)
+    hardware.networkAddresses.testnet = hardware.addresses
+    expect(discoverV1Metadata(local).status).toBe('quarantined')
+  })
+
   test('preserves display-name overrides and stages metadata only', () => {
     const fixture = V1_MIGRATION_FIXTURES.find(item => item.id === 'software-multi-account')
     const discovery = discoverV1Metadata(fixture.local)
