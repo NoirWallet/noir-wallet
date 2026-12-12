@@ -32,7 +32,6 @@ import type { LedgerDerivationMode } from '@/core/wallet/ledger-derivation-path'
 import {
   isLedgerDerivationIndex,
   isLedgerPageNumber,
-  ledgerPageForIndex,
   ledgerPageStart,
   type LedgerDerivationIndex,
   type LedgerPageNumber
@@ -82,8 +81,6 @@ import {
 import { LEDGER_DEVICE_BUSY_MESSAGE, ledgerUserErrorMessage } from '@/lib/ledger/user-error'
 import { logger } from '@/lib/logger'
 import {
-  MAX_LEDGER_ACCOUNT_INDEX,
-  parseLedgerAccountIndex,
   ledgerCatalogWallets,
   ledgerProvisioningCredential,
   ledgerLogicalAccountIndex,
@@ -91,6 +88,7 @@ import {
   ledgerCanAddZcashAccount,
   ledgerAvailableFamilies,
   ledgerFamilyChoices,
+  ledgerPickerFamilies,
   ledgerSelectedPaths
 } from '@/popup/services/ledger-connect-model'
 
@@ -149,7 +147,6 @@ export function LedgerConnect() {
     LedgerHardwareCredential | undefined
   >()
   const [families, setFamilies] = useState<readonly LedgerChainFamily[]>(scoped ? [] : ['zcash'])
-  const [deviceIndex, setDeviceIndex] = useState('0')
   const [exported, setExported] = useState<{
     credential: LedgerHardwareCredential
     anchorProof?: LedgerPublicAccount
@@ -181,6 +178,7 @@ export function LedgerConnect() {
   const abort = useRef<AbortController | null>(null)
   const previewAbort = useRef<AbortController | null>(null)
   const selectedAccounts = useRef<readonly LedgerPublicAccount[]>([])
+  const selectedZcashPath = useRef<string | undefined>(undefined)
   const nearAccountIds = useRef<readonly string[] | undefined>(undefined)
   const nearBoundRef = useRef<LedgerNearBoundState>({ status: 'idle' })
   const nearBoundAbort = useRef<AbortController | null>(null)
@@ -215,7 +213,6 @@ export function LedgerConnect() {
   const selectedFamilies = families.filter(
     family => availableFamilies.includes(family) && (family !== 'zcash' || canAddZcash)
   )
-  const parsedDeviceIndex = parseLedgerAccountIndex(deviceIndex)
   const firstWallet = !loading && !catalog?.accounts.length && retainedWalletCount === 0
   const familyChoices = ledgerFamilyChoices(availableFamilies)
   useEffect(() => {
@@ -296,6 +293,7 @@ export function LedgerConnect() {
     setExported(null)
     connection.current = null
     selectedAccounts.current = []
+    selectedZcashPath.current = undefined
     nearAccountIds.current = undefined
     commitNearBound({ status: 'idle' })
     setStep('connect')
@@ -307,10 +305,11 @@ export function LedgerConnect() {
       nearBoundAbort.current?.abort()
       connection.current = null
       selectedAccounts.current = []
+      selectedZcashPath.current = undefined
     }
   }, [network])
   useEffect(() => {
-    const account = picked?.account
+    const account = picked?.kind === 'public' ? picked.account : undefined
     if (pickerFamily !== 'near' || account?.family !== 'near' || step !== 'accounts') {
       nearBoundAbort.current?.abort()
       nearBoundAbort.current = null
@@ -374,11 +373,12 @@ export function LedgerConnect() {
     const controller = new AbortController()
     previewAbort.current = controller
     setPreviews({})
+    const publicRows = page.flatMap(candidate => (candidate.kind === 'public' ? [candidate] : []))
     const inspect = async () => {
       // Read two addresses at a time; device enumeration stays responsive.
-      for (let index = 0; index < page.length; index += 2) {
+      for (let index = 0; index < publicRows.length; index += 2) {
         await Promise.all(
-          page.slice(index, index + 2).map(async candidate => {
+          publicRows.slice(index, index + 2).map(async candidate => {
             const preview = await readLedgerAccountPreview(
               candidate.account,
               network,
@@ -476,8 +476,10 @@ export function LedgerConnect() {
       !current ||
       !controller ||
       accountIndex === null ||
-      parsedDeviceIndex === null ||
-      connecting.current
+      connecting.current ||
+      (current.families.includes('zcash') &&
+        !registeredFamilies.includes('zcash') &&
+        selectedZcashPath.current === undefined)
     )
       return
     connecting.current = true
@@ -491,9 +493,12 @@ export function LedgerConnect() {
         device: current.device,
         network,
         families: current.families,
-        deviceAccountIndex: parsedDeviceIndex,
+        deviceAccountIndex: 0,
         accountIndex,
-        derivationPaths: ledgerSelectedPaths(selectedAccounts.current),
+        derivationPaths: {
+          ...ledgerSelectedPaths(selectedAccounts.current),
+          ...(selectedZcashPath.current === undefined ? {} : { zcash: selectedZcashPath.current })
+        },
         expectedAccounts: selectedAccounts.current,
         nearAccountIds: nearAccountIds.current,
         existing: existingCredential,
@@ -522,32 +527,34 @@ export function LedgerConnect() {
 
   const continueAccounts = async () => {
     const current = connection.current
-    if (!picked || !current || connecting.current || parsedDeviceIndex === null) return
-    if (pickerFamily === 'near') {
+    if (!picked || !current || connecting.current) return
+    if (picked.kind === 'public' && pickerFamily === 'near') {
       const selected = selectedLedgerNearBoundAccountIds(nearBoundRef.current)
       if (selected.length === 0) return
       nearAccountIds.current = selected
     }
-    selectedAccounts.current = [
-      ...selectedAccounts.current.filter(account => account.family !== pickerFamily),
-      picked.account
-    ]
+    if (picked.kind === 'zcash') {
+      selectedZcashPath.current = picked.preview.derivationPath
+    } else {
+      selectedAccounts.current = [
+        ...selectedAccounts.current.filter(account => account.family !== pickerFamily),
+        picked.account
+      ]
+    }
     const next = current.pickers[current.pickers.indexOf(pickerFamily) + 1]
-    const deviceIndex = ledgerIndex(parsedDeviceIndex)
     if (next)
       await readPage(
         next,
         LEDGER_PATH_MODES[next][0].value,
-        ledgerPageForIndex(deviceIndex),
+        ledgerPage(1),
         undefined,
-        deviceIndex,
+        ledgerIndex(0),
         true
       )
     else await confirmAccounts()
   }
   const detect = async (transport: LedgerTransport) => {
     if (
-      parsedDeviceIndex === null ||
       accountIndex === null ||
       !catalogAvailable ||
       loading ||
@@ -562,6 +569,7 @@ export function LedgerConnect() {
     const controller = new AbortController()
     abort.current = controller
     selectedAccounts.current = []
+    selectedZcashPath.current = undefined
     nearAccountIds.current = undefined
     setExported(null)
     setError('')
@@ -575,14 +583,10 @@ export function LedgerConnect() {
       const device = await discoverLedger(transport, controller.signal)
       deviceSelected = true
       controller.signal.throwIfAborted()
-      const pickers = selectedFamilies.filter(
-        (family): family is LedgerSelectableFamily =>
-          family !== 'zcash' && !registeredFamilies.includes(family)
-      )
+      const pickers = ledgerPickerFamilies(selectedFamilies, registeredFamilies)
       connection.current = { device, transport, families: selectedFamilies, pickers }
       if (abort.current === controller) connecting.current = false
       if (pickers[0]) {
-        const deviceIndex = ledgerIndex(parsedDeviceIndex)
         // Merge note (reference only, not a required resolution): this branch keeps failureStep
         // and ledgerUserErrorMessage. prelease-2.1.5 changed the arguments to page, fixed, and
         // selectIndex and on failure sets step to accounts. A later merge can keep the page
@@ -591,9 +595,9 @@ export function LedgerConnect() {
         await readPage(
           pickers[0],
           LEDGER_PATH_MODES[pickers[0]][0].value,
-          ledgerPageForIndex(deviceIndex),
+          ledgerPage(1),
           undefined,
-          deviceIndex,
+          ledgerIndex(0),
           true,
           'connect'
         )
@@ -801,27 +805,6 @@ export function LedgerConnect() {
                 })}
               </div>
             </fieldset>
-            <details className="text-sm text-muted">
-              <summary className="cursor-pointer py-1">Advanced</summary>
-              <label htmlFor="ledger-account-index" className="mb-2 block text-sm text-muted">
-                Start account index
-              </label>
-              <Input
-                id="ledger-account-index"
-                type="number"
-                className="h-[45px]"
-                min={0}
-                max={MAX_LEDGER_ACCOUNT_INDEX}
-                step={1}
-                inputMode="numeric"
-                value={deviceIndex}
-                onChange={event => setDeviceIndex(event.target.value)}
-                aria-invalid={parsedDeviceIndex === null}
-              />
-              {parsedDeviceIndex === null && (
-                <p className="mt-2 text-xs text-danger">Enter a valid account index.</p>
-              )}
-            </details>
             {catalogReadError && (
               <InlineError
                 message={`Wallet check: ${catalogReadError}`}
@@ -852,7 +835,6 @@ export function LedgerConnect() {
                 !catalogAvailable ||
                 loading ||
                 accountIndex === null ||
-                parsedDeviceIndex === null ||
                 !selectedFamilies.length ||
                 (!!targetWalletId && !existingCredential)
               }
@@ -867,7 +849,6 @@ export function LedgerConnect() {
                 !catalogAvailable ||
                 loading ||
                 accountIndex === null ||
-                parsedDeviceIndex === null ||
                 !selectedFamilies.length ||
                 (!!targetWalletId && !existingCredential)
               }
@@ -882,12 +863,17 @@ export function LedgerConnect() {
         <>
           <LedgerAccountPicker
             family={pickerFamily}
+            network={network}
             mode={pathMode}
             page={pageNumber}
             pagedIndex={pagedIndex}
             fixed={pathFixed}
             candidates={candidates}
-            selectedPath={picked?.account.derivationPath}
+            selectedPath={
+              picked?.kind === 'zcash'
+                ? picked.preview.derivationPath
+                : picked?.account.derivationPath
+            }
             previews={previews}
             busy={readingAccounts}
             busyMessage={deviceStatus.message}

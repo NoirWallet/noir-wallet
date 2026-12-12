@@ -9,20 +9,27 @@ import {
   type LedgerPageNumber
 } from './ledger-account-page'
 
-export type LedgerPathTemplateId = 'near' | 'evm-standard' | 'evm-legacy' | 'evm-ledger-live'
+type LedgerAccountSlotTemplateId = 'near' | 'evm-standard'
+type LedgerIndexOnlyTemplateId =
+  | 'evm-legacy'
+  | 'evm-ledger-live'
+  | 'zcash-mainnet'
+  | 'zcash-testnet'
+
+export type LedgerPathTemplateId = LedgerAccountSlotTemplateId | LedgerIndexOnlyTemplateId
 
 export type LedgerPathFixed =
-  | { readonly templateId: 'near' | 'evm-standard'; readonly account: LedgerDerivationIndex }
-  | { readonly templateId: 'evm-legacy' | 'evm-ledger-live' }
+  | { readonly templateId: LedgerAccountSlotTemplateId; readonly account: LedgerDerivationIndex }
+  | { readonly templateId: LedgerIndexOnlyTemplateId }
 
 export type LedgerPathDraft =
   | {
-      readonly templateId: 'near' | 'evm-standard'
+      readonly templateId: LedgerAccountSlotTemplateId
       readonly account: LedgerDerivationIndex
       readonly paged: LedgerDerivationIndex
     }
   | {
-      readonly templateId: 'evm-legacy' | 'evm-ledger-live'
+      readonly templateId: LedgerIndexOnlyTemplateId
       readonly paged: LedgerDerivationIndex
     }
 
@@ -109,6 +116,24 @@ export const LEDGER_PATH_TEMPLATES: Record<LedgerPathTemplateId, LedgerPathTempl
       { kind: 'literal', text: '0' }
     ],
     disallowedMessage: 'Only the account index can be changed.'
+  },
+  'zcash-mainnet': {
+    text: 'full',
+    segments: [
+      { kind: 'literal', text: "32'" },
+      { kind: 'literal', text: "133'" },
+      { kind: 'slot', slot: 'paged', hardened: true }
+    ],
+    disallowedMessage: 'Only the index can be changed.'
+  },
+  'zcash-testnet': {
+    text: 'full',
+    segments: [
+      { kind: 'literal', text: "32'" },
+      { kind: 'literal', text: "1'" },
+      { kind: 'slot', slot: 'paged', hardened: true }
+    ],
+    disallowedMessage: 'Only the index can be changed.'
   }
 }
 
@@ -118,7 +143,9 @@ function zeroIndex(): LedgerDerivationIndex {
   return index
 }
 
-function hasAccountSlot(templateId: LedgerPathTemplateId): templateId is 'near' | 'evm-standard' {
+function hasAccountSlot(
+  templateId: LedgerPathTemplateId
+): templateId is LedgerAccountSlotTemplateId {
   return templateId === 'near' || templateId === 'evm-standard'
 }
 

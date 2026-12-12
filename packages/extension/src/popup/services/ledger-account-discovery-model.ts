@@ -23,7 +23,7 @@ import {
 } from '@/core/wallet/ledger-path-template'
 import type { Network } from '@/types'
 
-export type LedgerSelectableFamily = Exclude<LedgerChainFamily, 'zcash'>
+export type LedgerSelectableFamily = LedgerChainFamily
 export { LEDGER_ACCOUNT_PAGE_SIZE }
 export const LEDGER_PATH_MODES: Record<
   LedgerSelectableFamily,
@@ -40,14 +40,31 @@ export const LEDGER_PATH_MODES: Record<
     { value: 'legacy', label: 'Legacy' },
     { value: 'root', label: 'Ledger root' }
   ],
-  near: [{ value: 'standard', label: 'Standard' }]
+  near: [{ value: 'standard', label: 'Standard' }],
+  zcash: [{ value: 'standard', label: 'ZIP-32' }]
 }
 
-export interface LedgerAccountCandidate {
-  readonly account: LedgerPublicAccount
-  readonly deviceIndex: number
-  readonly registered: boolean
+export interface LedgerZcashAccountPreview {
+  readonly family: 'zcash'
+  readonly derivationPath: string
+  readonly displayAddress: string
+  readonly accountHdIndex: number
+  readonly network: Network
 }
+
+export type LedgerAccountCandidate =
+  | {
+      readonly kind: 'public'
+      readonly account: LedgerPublicAccount
+      readonly deviceIndex: number
+      readonly registered: boolean
+    }
+  | {
+      readonly kind: 'zcash'
+      readonly preview: LedgerZcashAccountPreview
+      readonly deviceIndex: number
+      readonly registered: boolean
+    }
 
 function derivationIndex(value: number): LedgerDerivationIndex {
   if (!isLedgerDerivationIndex(value)) throw new Error('Invalid Ledger account index')
@@ -56,12 +73,16 @@ function derivationIndex(value: number): LedgerDerivationIndex {
 
 function templateFor(
   family: LedgerSelectableFamily,
-  mode: LedgerDerivationMode
+  mode: LedgerDerivationMode,
+  network: Network
 ): LedgerPathTemplateId | null {
   if (family === 'near' && mode === 'standard') return 'near'
   if (family === 'evm' && mode === 'ledger-live') return 'evm-ledger-live'
   if (family === 'evm' && mode === 'standard') return 'evm-standard'
   if (family === 'evm' && mode === 'legacy') return 'evm-legacy'
+  if (family === 'zcash' && mode === 'standard') {
+    return network === 'mainnet' ? 'zcash-mainnet' : 'zcash-testnet'
+  }
   return null
 }
 
@@ -89,17 +110,18 @@ export function ledgerCandidatePaths(
   const count =
     mode === 'root' ? 1 : Math.min(LEDGER_ACCOUNT_PAGE_SIZE, LEDGER_PAGED_INDEX_COUNT - start)
   const indexes = Array.from({ length: count }, (_, offset) => derivationIndex(start + offset))
-  const templateId = templateFor(family, mode)
+  const templateId = templateFor(family, mode, network)
   if (templateId) {
     const path = fixedFor(templateId, fixed)
     return indexes.map(paged => ledgerTemplatePath(path, paged))
   }
-  return indexes.map(index => {
-    if (family === 'solana' && (mode === 'standard' || mode === 'legacy' || mode === 'root')) {
-      return ledgerSolanaDerivationPath(mode, index)
-    }
-    return `m/84'/${network === 'mainnet' ? 0 : 1}'/${index}'`
-  })
+  if (family === 'solana' && (mode === 'standard' || mode === 'legacy' || mode === 'root')) {
+    return indexes.map(index => ledgerSolanaDerivationPath(mode, index))
+  }
+  if (family === 'bitcoin') {
+    return indexes.map(index => `m/84'/${network === 'mainnet' ? 0 : 1}'/${index}'`)
+  }
+  throw new Error('Unsupported Ledger derivation mode')
 }
 
 export function ledgerCandidateIsRegistered(

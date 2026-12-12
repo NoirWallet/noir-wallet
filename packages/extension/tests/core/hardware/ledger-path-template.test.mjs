@@ -249,3 +249,38 @@ it('steps the paged index inside a page or onto the page that contains it', () =
     message: 'Enter an index from 0 to 2147483647.'
   })
 })
+
+it('edits only the ZIP-32 account index on Zcash mainnet and testnet', () => {
+  const mainnet = ledgerDefaultDraft('zcash-mainnet', index(0))
+  assert.equal('account' in mainnet, false)
+  assert.deepEqual(ledgerPathEditorModel(mainnet), {
+    text: "32'/133'",
+    suffix: '',
+    fullPath: "m/32'/133'/0'"
+  })
+
+  const testnet = ledgerDefaultDraft('zcash-testnet', index(2))
+  assert.deepEqual(ledgerPathEditorModel(testnet), {
+    text: "32'/1'",
+    suffix: '',
+    fullPath: "m/32'/1'/2'"
+  })
+
+  for (const text of ["44'/133'", "32'", "32'/1'", "32'/132'"]) {
+    const result = confirmLedgerPathText(mainnet, page(1), text)
+    assert.equal(result.ok, false, text)
+    if (result.ok) continue
+    assert.equal(result.code, 'disallowed-field', text)
+    assert.equal(result.message, 'Only the index can be changed.', text)
+  }
+
+  const moved = stepLedgerPagedIndex(mainnet, page(1), parseLedgerDerivationIndex('5'))
+  assert.equal(moved.ok, true)
+  if (!moved.ok) return
+  assert.equal(moved.reread, true)
+  assert.equal(moved.page, 2)
+  assert.equal(moved.draft.paged, 5)
+  assert.equal('account' in moved.draft, false)
+  assert.equal(ledgerPathEditorModel(moved.draft).text, "32'/133'")
+  assert.equal(ledgerPathEditorModel(moved.draft).fullPath, "m/32'/133'/5'")
+})

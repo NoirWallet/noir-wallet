@@ -41,6 +41,14 @@ it('pages independent device paths and preserves Ledger Live versus legacy addre
   assert.throws(() => ledgerCandidatePaths('bitcoin', 'ledger-live', 0, 'mainnet'))
   assert.throws(() => ledgerCandidatePaths('evm', 'standard', 0x80000000, 'mainnet'))
   assert.equal(ledgerCandidatePaths('evm', 'standard', 0x7fffffff, 'mainnet').length, 1)
+  assert.deepEqual(ledgerCandidatePaths('zcash', 'standard', 0, 'mainnet'), [
+    "m/32'/133'/0'",
+    "m/32'/133'/1'",
+    "m/32'/133'/2'",
+    "m/32'/133'/3'",
+    "m/32'/133'/4'"
+  ])
+  assert.equal(ledgerCandidatePaths('zcash', 'standard', 2, 'testnet')[0], "m/32'/1'/2'")
 })
 
 it('marks an existing device root as registered across logical account indexes and separates networks', () => {

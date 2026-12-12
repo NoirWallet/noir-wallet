@@ -19,6 +19,7 @@ import {
   ledgerNearFanOutSelection
 } from '@/core/wallet/ledger-near-account-fanout'
 import type { Network } from '@/types'
+import { getZcashAccountIndexFromPath, getZip32AccountPath } from '@/lib/zcash-derivation'
 import { ledgerAppName } from './ledger-device-status'
 
 export function ledgerCredentialAccounts(
@@ -147,15 +148,15 @@ export async function exportLedgerWalletAccounts(input: {
         address: result.address
       }
     }
-    const hdIndex = path
-      ? Number(path.split('/').at(-1)?.replace("'", ''))
-      : input.deviceAccountIndex
+    // New exports pass derivationPaths.zcash as `path`. An existing wallet re-reads its Zcash anchor through the same argument.
+    const hdIndex = getZcashAccountIndexFromPath(network, path)
+    if (hdIndex === null) throw new Error('Select a Zcash account')
     const result = await exportLedgerAccount({ ...options, network, accountIndex: hdIndex })
     metadata = result
     return {
       family,
       accountIndex: input.accountIndex,
-      derivationPath: `m/32'/${network === 'mainnet' ? 133 : 1}'/${hdIndex}'`,
+      derivationPath: getZip32AccountPath(network, hdIndex),
       network,
       ufvk: result.ufvk,
       accountHdIndex: hdIndex

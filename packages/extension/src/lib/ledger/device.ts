@@ -24,7 +24,12 @@ import { normalizeLedgerTransparentSignature } from '@/lib/ledger/signature'
 import type { Network } from '@/types'
 import type { LedgerPcztSignatures, LedgerSigningPayload } from '@/core/worker/types'
 import { logger } from '@/lib/logger'
-import { getLedgerAccountPath } from '@/lib/zcash-derivation'
+import { parseZcashRecipient } from '@/core/zcash/address'
+import {
+  getLedgerAccountPath,
+  getLedgerShieldedAddressPath,
+  getZip32AccountPath
+} from '@/lib/zcash-derivation'
 import { openAndVerifyLedgerApp } from './app-session'
 import { attachLedgerOperationApp } from './user-error'
 import {
@@ -39,6 +44,13 @@ export interface LedgerAccountExport {
   deviceModel: string
   deviceName: string
   appVersion: string
+}
+
+export interface LedgerZcashShieldedAddress {
+  readonly derivationPath: string
+  readonly displayAddress: string
+  readonly accountHdIndex: number
+  readonly network: Network
 }
 
 export function parseLedgerSigningPayload(value: unknown): LedgerSigningPayload {
@@ -594,6 +606,46 @@ export async function exportLedgerAccount(params: {
         deviceName: device.deviceModel.name,
         appVersion
       }
+    },
+    params.onInteraction,
+    params.device,
+    params.signal
+  )
+}
+
+export async function exportLedgerZcashShieldedAddresses(params: {
+  transport: LedgerTransport
+  network: Network
+  accountIndexes: readonly number[]
+  onInteraction?: (interaction: string) => void
+  device?: DiscoveredDevice
+  signal?: AbortSignal
+}): Promise<readonly LedgerZcashShieldedAddress[]> {
+  return withLedgerSigner(
+    params.transport,
+    async ({ signer }) => {
+      const previews: LedgerZcashShieldedAddress[] = []
+      for (const accountIndex of params.accountIndexes) {
+        const shielded = await runAction(
+          signer.getShieldedAddress(getLedgerShieldedAddressPath(params.network, accountIndex), {
+            checkOnDevice: false
+          }),
+          params.onInteraction,
+          'zcash_get_shielded_address',
+          params.signal
+        )
+        const recipient = parseZcashRecipient(shielded.address, params.network)
+        if (recipient.scheme !== 'zcash-full-unified') {
+          throw new Error('Ledger returned an unexpected Zcash address')
+        }
+        previews.push({
+          derivationPath: getZip32AccountPath(params.network, accountIndex),
+          displayAddress: recipient.address,
+          accountHdIndex: accountIndex,
+          network: params.network
+        })
+      }
+      return previews
     },
     params.onInteraction,
     params.device,

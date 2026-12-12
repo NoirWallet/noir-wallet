@@ -6,6 +6,7 @@ import { Button } from '../../components/ui/button'
 import { Input } from '../../components/ui/input'
 import { Skeleton } from '../../components/ui/skeleton'
 import { cn } from '@/lib/utils'
+import type { Network } from '@/types'
 import { formatBaseUnitDecimalAmount, formatDecimalAmount } from '@/lib/number-format'
 import type { LedgerDerivationMode } from '@/core/wallet/ledger-derivation-path'
 import {
@@ -52,22 +53,27 @@ export interface LedgerPathCommit {
 
 function templateIdFor(
   family: LedgerSelectableFamily,
-  mode: LedgerDerivationMode
+  mode: LedgerDerivationMode,
+  network: Network
 ): LedgerPathTemplateId | null {
   if (family === 'near' && mode === 'standard') return 'near'
   if (family === 'evm' && mode === 'ledger-live') return 'evm-ledger-live'
   if (family === 'evm' && mode === 'standard') return 'evm-standard'
   if (family === 'evm' && mode === 'legacy') return 'evm-legacy'
+  if (family === 'zcash' && mode === 'standard') {
+    return network === 'mainnet' ? 'zcash-mainnet' : 'zcash-testnet'
+  }
   return null
 }
 
 function draftFor(
   family: LedgerSelectableFamily,
   mode: LedgerDerivationMode,
+  network: Network,
   fixed: LedgerPathFixed | undefined,
   pagedIndex: number
 ): LedgerPathDraft | null {
-  const templateId = templateIdFor(family, mode)
+  const templateId = templateIdFor(family, mode, network)
   if (!templateId || !isLedgerDerivationIndex(pagedIndex)) return null
   if (fixed?.templateId === templateId) {
     if (fixed.templateId === 'near' || fixed.templateId === 'evm-standard') {
@@ -102,6 +108,7 @@ function boundRows(state: LedgerNearBoundState): readonly LedgerNearBoundRow[] {
 
 export function LedgerAccountPicker(props: {
   readonly family: LedgerSelectableFamily
+  readonly network: Network
   readonly mode: LedgerDerivationMode
   readonly page: LedgerPageNumber
   readonly pagedIndex: LedgerDerivationIndex
@@ -130,7 +137,7 @@ export function LedgerAccountPicker(props: {
   const parsedPage = parseLedgerPageNumber(pageText)
   const parsedIndex = parseLedgerDerivationIndex(indexText)
   const modes = LEDGER_PATH_MODES[props.family]
-  const draft = draftFor(props.family, props.mode, props.fixed, props.pagedIndex)
+  const draft = draftFor(props.family, props.mode, props.network, props.fixed, props.pagedIndex)
   const editor = draft ? ledgerPathEditorModel(draft) : null
   const previousPage = props.page - 1
   const nextPage = props.page + 1
@@ -212,7 +219,11 @@ export function LedgerAccountPicker(props: {
         <ChainIcon chain={props.family} showTooltip={false} className="size-6 rounded-full" />
         <h2 className="text-sm font-medium">Select an account</h2>
         <span className="ml-auto max-w-32 truncate text-xs text-muted">
-          {ledgerAccountPreviewNetworkName(props.previews)}
+          {props.family === 'zcash'
+            ? props.network === 'mainnet'
+              ? 'Zcash'
+              : 'Zcash Testnet'
+            : ledgerAccountPreviewNetworkName(props.previews)}
         </span>
       </div>
       {modes.length > 1 && (
@@ -250,32 +261,45 @@ export function LedgerAccountPicker(props: {
               </div>
             ))
           : props.candidates.map(candidate => {
-              const account = candidate.account
-              if (!('address' in account)) return null
-              const preview = props.previews[account.derivationPath]
-              const added = account.family !== 'near' && candidate.registered
-              const address = account.address
+              const path =
+                candidate.kind === 'zcash'
+                  ? candidate.preview.derivationPath
+                  : candidate.account.derivationPath
+              const address =
+                candidate.kind === 'zcash'
+                  ? candidate.preview.displayAddress
+                  : 'address' in candidate.account
+                    ? candidate.account.address
+                    : null
+              if (address === null) return null
+              const added =
+                candidate.kind === 'public' &&
+                candidate.account.family !== 'near' &&
+                candidate.registered
+              const selected = props.selectedPath === path
               return (
                 <button
-                  key={account.derivationPath}
+                  key={path}
                   type="button"
                   disabled={props.busy || added}
-                  aria-pressed={props.selectedPath === account.derivationPath}
+                  aria-pressed={selected}
                   className={cn(
                     'w-full rounded-xl border px-3 py-1 text-left outline-none transition-colors focus-visible:ring-2 focus-visible:ring-primary/50 disabled:opacity-50',
-                    props.selectedPath === account.derivationPath
+                    selected
                       ? 'border-primary bg-primary/5'
                       : 'border-border bg-card hover:border-muted'
                   )}
                   onClick={() => props.onSelect(candidate)}
                 >
                   <span className="flex items-center justify-between gap-2 text-xs">
-                    <span className="min-w-0 truncate font-mono" title={account.derivationPath}>
-                      {pathLabel(account.derivationPath)}
+                    <span className="min-w-0 truncate font-mono" title={path}>
+                      {pathLabel(path)}
                     </span>
-                    <span className="shrink-0 text-muted">
-                      {added ? 'Added' : ledgerAccountPreviewLabel(preview)}
-                    </span>
+                    {candidate.kind === 'public' && (
+                      <span className="shrink-0 text-muted">
+                        {added ? 'Added' : ledgerAccountPreviewLabel(props.previews[path])}
+                      </span>
+                    )}
                   </span>
                   <span className="mt-0.5 block font-mono text-xs text-muted" title={address}>
                     {shortenAddress(address)}

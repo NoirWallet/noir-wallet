@@ -2,6 +2,7 @@ import { test } from 'node:test'
 import { expect } from '@playwright/test'
 import {
   ledgerFamilyChoices,
+  ledgerPickerFamilies,
   parseLedgerAccountIndex
 } from '../../../src/popup/services/ledger-connect-model.ts'
 import { nextHardwareWalletName } from '../../../src/lib/hardware-connect-options.ts'
@@ -30,6 +31,11 @@ test('new hardware wallet names advance per vendor and avoid existing names', ()
   expect(nextHardwareWalletName('ledger', accounts)).toBe('Ledger Wallet 4')
   expect(nextHardwareWalletName('keystone', accounts)).toBe('Keystone Wallet 4')
   expect(nextHardwareWalletName('ledger', [])).toBe('Ledger Wallet 1')
+})
+
+test('keeps unregistered Ledger families, including Zcash, in selection order', () => {
+  expect(ledgerPickerFamilies(['zcash', 'evm'], [])).toEqual(['zcash', 'evm'])
+  expect(ledgerPickerFamilies(['zcash', 'evm'], ['zcash'])).toEqual(['evm'])
 })
 
 test('places enabled Ledger families before disabled families', () => {

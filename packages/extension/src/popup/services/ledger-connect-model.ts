@@ -40,6 +40,13 @@ export function ledgerSelectedPaths(accounts: readonly LedgerPublicAccount[]) {
   return paths
 }
 
+export function ledgerPickerFamilies(
+  selected: readonly LedgerChainFamily[],
+  registered: readonly LedgerChainFamily[]
+): readonly LedgerChainFamily[] {
+  return selected.filter(family => !registered.includes(family))
+}
+
 export function parseLedgerAccountIndex(value: string): number | null {
   const parsed = parseLedgerDerivationIndex(value)
   return parsed.ok ? parsed.index : null
