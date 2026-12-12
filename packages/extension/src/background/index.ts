@@ -315,9 +315,12 @@ import { createBackgroundAccountNetworksCoordinator } from './account-networks'
 import { WalletDAppConnectionCoordinator } from './wallet-dapp-connection'
 import {
   CurrentDAppEvmNetworkCoordinator,
+  evmDAppNetworkActorAuthorized,
   initializeEvmSiteNetworks,
+  resolveCurrentDAppEvmNetworkState,
   type CurrentDAppEvmNetworkSelectionContext,
-  type CurrentDAppEvmNetworkState
+  type CurrentDAppEvmNetworkState,
+  type EvmDAppNetworkActor
 } from './wallet-dapp-evm-networks'
 import { createBackgroundEvmDAppHandler, registerEvmDAppSendQueueNotification } from './evm-dapp'
 import { EvmDAppNetworkSwitchCoordinator } from './evm-dapp-network-switch'
@@ -998,72 +1001,52 @@ const walletDAppConnection = new WalletDAppConnectionCoordinator({
   }
 })
 
+async function readEvmDAppNetworkActor(): Promise<EvmDAppNetworkActor | null> {
+  const active = await accountNetworksCoordinator.readActiveAccount()
+  if (!active) return null
+  return {
+    walletId: active.reference.walletId,
+    accountId: active.reference.accountId,
+    chainIds: active.chainIds
+  }
+}
+
+async function readEvmDAppNetworkUnlockEpoch(walletId: string | null): Promise<string | undefined> {
+  if (!walletId) return undefined
+  const binding = await credentialSession.getCredentialBinding(walletId).catch(() => null)
+  if (binding) return binding.globalUnlockEpoch
+  // Hardware key domains are absent from the software credential list.
+  return (await credentialSession.getUnlockEpoch()) ?? undefined
+}
+
 const currentDAppEvmNetworks = new CurrentDAppEvmNetworkCoordinator({
   read: async (): Promise<CurrentDAppEvmNetworkState | null> => {
     await rehydrateWalletStore()
     const dapp = await dappManager.getCurrentTabDApp()
     if (!dapp) return null
-    const wallet = useWalletStore.getState()
-    const active = await accountNetworksCoordinator.readActiveAccount()
     const networkState = await dappManager.getEvmNetworkState(dapp.origin)
-    if (
-      !active ||
-      !networkState ||
-      !wallet.currentWalletId ||
-      !wallet.currentAccountId ||
-      wallet.currentNetwork !== DEFAULT_NETWORK ||
-      active.reference.walletId !== wallet.currentWalletId ||
-      active.reference.accountId !== wallet.currentAccountId
-    )
-      return null
+    if (!networkState) return null
+    const actor = await readEvmDAppNetworkActor()
     const sourceChainId = (await evmDAppOrigins.get(dapp.origin)).getCaip2ChainId()
-    if (!active.chainIds.includes(sourceChainId)) return null
     const authorization = await dappManager.getChainAuthorization(dapp.origin, sourceChainId)
-    if (
-      !authorization?.accounts.some(
-        ref => ref.walletId === wallet.currentWalletId && ref.accountId === wallet.currentAccountId
-      )
-    )
-      return null
-    const unlockEpoch = await credentialSession.getUnlockEpoch()
-    if (!unlockEpoch) return null
     const catalog = resolveEvmNetworkCatalog(
       DEFAULT_NETWORK,
       await chainEndpointSettingsCoordinator.read()
     )
-    const options = catalog
-      .filter(network => active.chainIds.includes(network.chainId))
-      .filter(
-        network =>
-          !dapp.caip25Session ||
-          dapp.caip25Session.scopes.some(
-            scope =>
-              scope.chainId === network.chainId &&
-              (scope.accounts === undefined ||
-                scope.accounts.some(
-                  ref =>
-                    ref.walletId === wallet.currentWalletId &&
-                    ref.accountId === wallet.currentAccountId
-                ))
-          )
-      )
-      .map(({ chainId, displayName, iconChain }) => ({ chainId, displayName, iconChain }))
-    return {
+    return resolveCurrentDAppEvmNetworkState({
       origin: dapp.origin,
-      activeChainId: sourceChainId,
-      options,
-      selectionContext: {
-        origin: dapp.origin,
-        walletId: wallet.currentWalletId,
-        accountId: wallet.currentAccountId,
-        networkMode: DEFAULT_NETWORK,
-        activeChainId: sourceChainId,
-        authorizationRevision: await dappManager.getAuthorizationRevision(dapp.origin),
-        authorizationSnapshot: JSON.stringify(authorization),
-        unlockEpoch,
-        runtimeKey: currentDAppEvmRuntimeGeneration
-      }
-    }
+      sourceChainId,
+      actor,
+      networkMode: DEFAULT_NETWORK,
+      networkModeMatches: useWalletStore.getState().currentNetwork === DEFAULT_NETWORK,
+      authorizedAccounts: authorization?.accounts ?? null,
+      authorizationRevision: await dappManager.getAuthorizationRevision(dapp.origin),
+      authorizationSnapshot: JSON.stringify(authorization),
+      unlockEpoch: await credentialSession.getUnlockEpoch(),
+      runtimeKey: currentDAppEvmRuntimeGeneration,
+      catalog,
+      caip25Scopes: dapp.caip25Session?.scopes ?? null
+    })
   },
   commit: (chainId, context, validate) =>
     commitEvmDAppActiveChain(
@@ -1293,41 +1276,27 @@ async function handleEvmDAppNetworkRequest(
 ): Promise<void> {
   const runtime = await evmDAppOrigins.get(origin)
   const networkState = await dappManager.getEvmNetworkState(origin)
-  const account = useWalletStore.getState()
+  const actor = await readEvmDAppNetworkActor()
   const accountIdentity = [
-    account.currentWalletId,
-    account.currentAccountId,
-    account.currentNetwork
-  ]
+    actor?.walletId ?? null,
+    actor?.accountId ?? null,
+    useWalletStore.getState().currentNetwork
+  ] as const
   const sourceChainId = runtime.getCaip2ChainId()
   const sourceRuntimeKey = multichainRuntimeKey
   const sourceRuntimeGeneration = currentDAppEvmRuntimeGeneration
   const authorizationRevision = await dappManager.getAuthorizationRevision(origin)
-  const authorization = JSON.stringify(
-    await dappManager.getChainAuthorization(origin, sourceChainId)
-  )
-  if (action === 'switch') {
-    const grant = await dappManager.getChainAuthorization(origin, sourceChainId)
-    if (
-      !grant?.accounts.some(
-        ref =>
-          ref.walletId === account.currentWalletId && ref.accountId === account.currentAccountId
-      )
-    ) {
-      throw new Eip1193ProviderError(
-        4100,
-        'Connect the current EVM account before switching networks.'
-      )
-    }
+  const grant = await dappManager.getChainAuthorization(origin, sourceChainId)
+  const authorization = JSON.stringify(grant)
+  if (action === 'switch' && !evmDAppNetworkActorAuthorized(actor, grant?.accounts)) {
+    throw new Eip1193ProviderError(
+      4100,
+      'Connect the current EVM account before switching networks.'
+    )
   }
-  const readUnlockEpoch = async () =>
-    account.currentWalletId
-      ? (await credentialSession.getCredentialBinding(account.currentWalletId).catch(() => null))
-          ?.globalUnlockEpoch
-      : undefined
-  const unlockEpoch = await readUnlockEpoch()
+  const unlockEpoch = await readEvmDAppNetworkUnlockEpoch(actor?.walletId ?? null)
   const validateRequest = async (): Promise<void> => {
-    const current = useWalletStore.getState()
+    const currentActor = await readEvmDAppNetworkActor()
     if (
       sourceRuntimeKey !== multichainRuntimeKey ||
       sourceRuntimeGeneration !== currentDAppEvmRuntimeGeneration ||
@@ -1336,13 +1305,13 @@ async function handleEvmDAppNetworkRequest(
         JSON.stringify(await dappManager.getEvmNetworkState(origin)) ||
       JSON.stringify(accountIdentity) !==
         JSON.stringify([
-          current.currentWalletId,
-          current.currentAccountId,
-          current.currentNetwork
+          currentActor?.walletId ?? null,
+          currentActor?.accountId ?? null,
+          useWalletStore.getState().currentNetwork
         ]) ||
       authorization !==
         JSON.stringify(await dappManager.getChainAuthorization(origin, sourceChainId)) ||
-      unlockEpoch !== (await readUnlockEpoch()) ||
+      unlockEpoch !== (await readEvmDAppNetworkUnlockEpoch(currentActor?.walletId ?? null)) ||
       authorizationRevision !== (await dappManager.getAuthorizationRevision(origin))
     ) {
       throw new Eip1193ProviderError(
@@ -1384,16 +1353,15 @@ async function handleEvmDAppNetworkRequest(
           validateRequest
         ),
       requestApproval: async (approvalOrigin, approvalAction, data) => {
-        const executionMode =
-          account.currentWalletId && account.currentAccountId
-            ? (
-                await dappExecutionModeCoordinator.read({
-                  network: DEFAULT_NETWORK,
-                  keyDomainId: account.currentWalletId,
-                  accountId: account.currentAccountId
-                })
-              ).mode
-            : 'main'
+        const executionMode = actor
+          ? (
+              await dappExecutionModeCoordinator.read({
+                network: DEFAULT_NETWORK,
+                keyDomainId: actor.walletId,
+                accountId: actor.accountId
+              })
+            ).mode
+          : 'main'
         await validateRequest()
         return dappHandler.requestExternalApproval(approvalOrigin, approvalAction, {
           ...data,
@@ -3676,6 +3644,7 @@ const handleRuntimeMessage: Parameters<typeof chrome.runtime.onMessage.addListen
     message.type === 'DAPP_APPROVAL_RESULT' ||
     message.type === 'DAPP_NETWORK_FEE_TIER_CHANGE' ||
     message.type === 'DAPP_EVM_FEE_SELECTION_CHANGE' ||
+    message.type === 'DAPP_EVM_APPROVAL_AMOUNT_CHANGE' ||
     message.type === 'DAPP_EVM_FEE_TIER_PREVIEWS' ||
     message.type === 'DAPP_EVM_TRANSFER_PRIVACY_CHANGE' ||
     message.type === 'HW_SIGN_RESULT' ||

@@ -60,3 +60,8 @@ export function resolveEvmChainIconAlias(chainId: string): string {
   }
   return isDynamicEvmChainIcon(chainId) ? chainId : 'custom-evm'
 }
+
+export function evmApprovalIconChain(chainId: string, iconChain?: string): string {
+  if (iconChain && iconChain !== 'evm') return iconChain
+  return resolveEvmChainIconAlias(chainId)
+}

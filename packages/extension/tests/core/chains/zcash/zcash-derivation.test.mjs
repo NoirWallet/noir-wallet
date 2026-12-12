@@ -5,7 +5,10 @@ import {
   mapWasmShieldedAddresses,
   mergeAccountAddresses
 } from '../../../../src/core/zcash/account-addresses.ts'
-import { getZcashDerivationPaths } from '../../../../src/lib/zcash-derivation.ts'
+import {
+  getLedgerShieldedAddressPath,
+  getZcashDerivationPaths
+} from '../../../../src/lib/zcash-derivation.ts'
 import { selectShieldedReceiveAddress } from '../../../../src/core/wallet/shielded-address-history.ts'
 import {
   projectWalletNetwork,
@@ -25,6 +28,14 @@ const raw = {
   address_index: 0
 }
 const primary = mapWasmAccountAddresses(raw)
+
+test('Ledger shielded address requests keep change and address at zero', () => {
+  assert.equal(getLedgerShieldedAddressPath('mainnet', 0), "44'/133'/0'/0/0")
+  assert.equal(getLedgerShieldedAddressPath('testnet', 2), "44'/1'/2'/0/0")
+  for (const index of [-1, 1.5, 2147483648]) {
+    assert.throws(() => getLedgerShieldedAddressPath('mainnet', index), Error)
+  }
+})
 
 test('primary transparent paths use the returned child index, including zero and nonzero', () => {
   for (const index of [0, 1, 42, 0x7fffffff]) {

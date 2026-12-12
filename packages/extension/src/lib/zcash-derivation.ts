@@ -14,6 +14,18 @@ export function getLedgerAccountPath(network: Network, accountIndex: number): st
   return getZip32AccountPath(network, accountIndex).slice(2)
 }
 
+/** ZIP-44 path the Ledger Zcash app accepts for a shielded address read. Change and address stay at 0. */
+export function getLedgerShieldedAddressPath(network: Network, accountIndex: number): string {
+  if (
+    !Number.isSafeInteger(accountIndex) ||
+    accountIndex < 0 ||
+    accountIndex > MAX_ZCASH_ACCOUNT_INDEX
+  ) {
+    throw new Error('Invalid Zcash account derivation index')
+  }
+  return `44'/${coinType(network)}'/${accountIndex}'/0/0`
+}
+
 export function getZcashAccountIndexFromPath(network: Network, path: unknown): number | null {
   if (typeof path !== 'string') return null
   const match = /^m\/32'\/(133|1)'\/(0|[1-9]\d*)'$/.exec(path)

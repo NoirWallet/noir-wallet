@@ -1,4 +1,8 @@
 import { parseChainId, getBitcoinChainId } from '@/core/chains/registry'
+import {
+  parseDisplayedErc20MetadataList,
+  type DisplayedErc20Metadata
+} from '@/core/chains/evm/displayed-erc20-metadata'
 import { parseAccountId } from '@/core/accounts/domain'
 import { parseKeyDomainId, parseSigningSummary, type SigningSummary } from '@/core/keyring/domain'
 import { validateLedgerEvmDerivationPath } from '@/core/wallet/ledger-derivation-path'
@@ -100,6 +104,7 @@ export interface LedgerPendingSigning {
   readonly purpose?: LedgerConfidentialSigningPurpose
   readonly summary: SigningSummary
   readonly requestDigest: string
+  readonly displayTokenMetadata?: readonly DisplayedErc20Metadata[]
   readonly tabId?: number
 }
 
@@ -242,7 +247,7 @@ export function parseLedgerPendingSigning(value: unknown, now = Date.now()): Led
       'summary',
       'requestDigest'
     ],
-    ['origin', 'purpose', 'tabId'],
+    ['origin', 'purpose', 'tabId', 'displayTokenMetadata'],
     'Ledger pending signing'
   )
   const requestId = bounded(item.requestId, 'Ledger request ID', 128)
@@ -306,6 +311,17 @@ export function parseLedgerPendingSigning(value: unknown, now = Date.now()): Led
   }
   const tabId =
     item.tabId === undefined ? undefined : readSafeInteger(item.tabId, 'Ledger signing tab ID')
+  const evmRequest =
+    parsedRequest.kind === 'transaction' ||
+    parsedRequest.kind === 'personal-sign' ||
+    parsedRequest.kind === 'typed-data'
+  if (item.displayTokenMetadata !== undefined && !evmRequest) {
+    throw new Error('Invalid Ledger display token metadata')
+  }
+  const displayTokenMetadata =
+    item.displayTokenMetadata === undefined
+      ? undefined
+      : parseDisplayedErc20MetadataList(item.displayTokenMetadata)
   return Object.freeze({
     requestId,
     request: parsedRequest,
@@ -320,6 +336,7 @@ export function parseLedgerPendingSigning(value: unknown, now = Date.now()): Led
     ...(purpose === undefined ? {} : { purpose }),
     summary: parsedSummary,
     requestDigest,
+    ...(displayTokenMetadata === undefined ? {} : { displayTokenMetadata }),
     ...(tabId === undefined ? {} : { tabId })
   })
 }

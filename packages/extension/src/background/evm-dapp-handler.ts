@@ -13,6 +13,11 @@ import {
 } from './dapp-analytics'
 import { ConfidentialFundingApiError } from '@/services/confidential/confidential-funding-api'
 import type { EvmNetworkConfig } from '@/config/networks'
+import type { SigningSummary } from '@/core/keyring/domain'
+import { bundledTrustedErc20Metadata } from '@/core/chains/evm/trusted-erc20-metadata'
+import type { DisplayedErc20Metadata } from '@/core/chains/evm/displayed-erc20-metadata'
+import { evmDisplayTokenContracts } from '@/infrastructure/chains/evm/evm-display-token-contracts'
+import { readErc20DisplayMetadataBatch } from '@/infrastructure/chains/evm/evm-erc20-metadata-reader'
 import {
   EvmRpcError,
   EvmTransactionError,
@@ -54,6 +59,9 @@ import type {
   EvmDAppPrivateTransferPreparation
 } from './evm-dapp-private-transfer'
 import type { EvmFeeSelection } from '@/infrastructure/chains/evm'
+import { decodeErc20CalldataRequest } from '@/infrastructure/chains/evm/evm-contract-call-classification'
+import { replaceErc20ApproveAmount } from '@/infrastructure/chains/evm/erc20-approve-amount'
+import { evmTypedDataJsonForDigest } from '@/infrastructure/chains/evm/evm-typed-data-copy'
 import {
   activeDAppSessionAccountMatches,
   selectDAppSessionAccounts,
@@ -77,6 +85,7 @@ export interface EvmDAppApprovalPort {
     options?: {
       readonly onNetworkFeeTierChange?: (tier: 'low' | 'standard' | 'fast') => Promise<unknown>
       readonly onEvmFeeSelectionChange?: (selection: EvmFeeSelection) => Promise<unknown>
+      readonly onEvmApprovalAmountChange?: (amountRaw: string) => Promise<unknown>
       readonly onEvmFeeTierPreviews?: () => Promise<unknown>
       readonly onEvmTransferPrivacyChange?: (enabled: boolean) => Promise<unknown>
     }
@@ -206,6 +215,33 @@ function dappApprovalMetadata(tabInfo: EvmDAppTabInfo): Readonly<Record<string, 
     ...(tabInfo.favIconUrl === undefined ? {} : { favicon: tabInfo.favIconUrl }),
     ...(tabInfo.pageUrl === undefined ? {} : { faviconPageUrl: tabInfo.pageUrl })
   })
+}
+
+function evmDappContractRpc(rpc: EvmDAppReadRpc) {
+  return {
+    getCode: (address: string, signal?: AbortSignal) => rpc.getCode(address, signal),
+    callContract: (address: string, data: string, signal?: AbortSignal) =>
+      rpc.call({ to: address, data, valueRaw: '0' }, 'latest', signal)
+  }
+}
+
+async function readEvmDappDisplayTokenMetadata(
+  rpc: EvmDAppReadRpc,
+  network: EvmNetworkConfig,
+  summary: SigningSummary
+): Promise<readonly DisplayedErc20Metadata[]> {
+  try {
+    const trusted = bundledTrustedErc20Metadata(network.networkMode, summary.chainId)
+    const addresses = evmDisplayTokenContracts(
+      summary,
+      trusted.map(token => token.contractAddress)
+    )
+    if (addresses.length === 0) return []
+    return await readErc20DisplayMetadataBatch(evmDappContractRpc(rpc), addresses)
+  } catch {
+    // A metadata lookup must not block the approval. The page keeps the raw amount.
+    return []
+  }
 }
 
 interface ActiveEvmDAppAccount {
@@ -1063,11 +1099,23 @@ export class BackgroundEvmDAppHandler {
     let privacyError: string | undefined
     let directPrepared = true
     let selectedFee: EvmFeeSelection = { kind: 'tier', tier: 'standard' }
+    let selectedCalldata = 'calldata' in parsed.intent ? parsed.intent.calldata : null
+    const siteAmountRaw = (() => {
+      if (!('calldata' in parsed.intent)) return undefined
+      const decoded = decodeErc20CalldataRequest(parsed.intent.calldata)
+      return decoded?.kind === 'approve' ? decoded.amountRaw : undefined
+    })()
     try {
       await this.requireUnchangedExecutionIdentity(origin, active)
+      const displayTokenMetadata = await readEvmDappDisplayTokenMetadata(
+        this.options.rpc,
+        this.options.network,
+        prepared.review.summary
+      )
       const approvalData = (review: typeof prepared.review, feeSelection: EvmFeeSelection) => ({
         chainName: this.options.network.displayName,
         iconChain: this.options.network.iconChain,
+        displayTokenMetadata,
         executionMode: active.executionMode,
         ...(privateTransferInput
           ? {
@@ -1088,31 +1136,42 @@ export class BackgroundEvmDAppHandler {
             ? { symbol: 'USDC', decimals: 6 }
             : null,
         review,
-        intent: parsed.intent,
+        intent:
+          'calldata' in parsed.intent && selectedCalldata !== null
+            ? { ...parsed.intent, calldata: selectedCalldata }
+            : parsed.intent,
+        ...(siteAmountRaw === undefined ? {} : { siteAmountRaw }),
         feeSelection,
         ...(feeSelection.kind === 'tier' ? { feeTier: feeSelection.tier } : {}),
         feeEditingAvailable: !sendPrivately,
         ...dappApprovalMetadata(tabInfo)
       })
-      const reprepareForFeeSelection = async (feeSelection: EvmFeeSelection) => {
-        if (sendPrivately) throw new Error('Switch to direct transfer before changing its fee.')
-        await this.requireUnchangedExecutionIdentity(origin, active)
-        const replacement = isContractCall
-          ? await transferController.prepareContractCall(
-              parsed.intent,
-              feeSelection,
-              undefined,
-              executionAccount
-            )
-          : await transferController.prepare(
-              parsed.intent,
-              undefined,
-              feeSelection,
-              'main',
-              executionAccount
-            )
+      const contractIntent = (calldata: string) => {
+        if (!('calldata' in parsed.intent)) {
+          throw new Error('This transaction cannot change its spending cap.')
+        }
+        return {
+          chainId: parsed.intent.chainId,
+          contractAddress: parsed.intent.contractAddress,
+          valueRaw: parsed.intent.valueRaw,
+          calldata
+        }
+      }
+      const requireSelectedCalldata = () => {
+        if (selectedCalldata === null) {
+          throw new Error('This transaction cannot change its spending cap.')
+        }
+        return selectedCalldata
+      }
+      const adoptReplacement = async (
+        replacement: Awaited<ReturnType<typeof transferController.prepareContractCall>>,
+        feeSelection: EvmFeeSelection,
+        calldata: string | null
+      ) => {
         let adopted = false
         try {
+          if (!approvalActive) throw new Error('Approval request is no longer active')
+          await this.requireUnchangedExecutionIdentity(origin, active)
           if (!approvalActive) throw new Error('Approval request is no longer active')
           try {
             await persistOperation(replacement.graph.root.id)
@@ -1126,6 +1185,7 @@ export class BackgroundEvmDAppHandler {
           prepared = replacement
           directPrepared = true
           selectedFee = feeSelection
+          if (calldata !== null) selectedCalldata = calldata
           if (privateTransferInput) transferPrivacyRevision += 1
           adopted = true
           return approvalData(replacement.review, feeSelection)
@@ -1136,6 +1196,75 @@ export class BackgroundEvmDAppHandler {
           }
         }
       }
+      const reprepareForFeeSelection = async (feeSelection: EvmFeeSelection) => {
+        if (sendPrivately) throw new Error('Switch to direct transfer before changing its fee.')
+        const replacedTransactionId = prepared.graph.root.id
+        await this.requireUnchangedExecutionIdentity(origin, active)
+        if (isContractCall) {
+          const calldata = requireSelectedCalldata()
+          const replacement = await transferController.prepareContractCall(
+            contractIntent(calldata),
+            feeSelection,
+            undefined,
+            executionAccount,
+            'main',
+            undefined,
+            undefined,
+            replacedTransactionId
+          )
+          return adoptReplacement(replacement, feeSelection, calldata)
+        }
+        const replacement = await transferController.prepare(
+          parsed.intent,
+          undefined,
+          feeSelection,
+          'main',
+          executionAccount,
+          undefined,
+          undefined,
+          replacedTransactionId
+        )
+        return adoptReplacement(replacement, feeSelection, null)
+      }
+      const changeApprovalAmount = async (amountRaw: string) => {
+        if (!isContractCall || sendPrivately) {
+          throw new Error('This transaction cannot change its spending cap.')
+        }
+        const calldata = requireSelectedCalldata()
+        const current = decodeErc20CalldataRequest(calldata)
+        if (!current || current.kind !== 'approve') {
+          throw new Error('This transaction cannot change its spending cap.')
+        }
+        const nextCalldata = replaceErc20ApproveAmount(calldata, amountRaw)
+        const replacedTransactionId = prepared.graph.root.id
+        await this.requireUnchangedExecutionIdentity(origin, active)
+        const replacement = await transferController.prepareContractCall(
+          contractIntent(nextCalldata),
+          selectedFee,
+          undefined,
+          executionAccount,
+          'main',
+          undefined,
+          undefined,
+          replacedTransactionId
+        )
+        const summary = replacement.review.summary
+        const preparedApprove =
+          summary.schema === 'evm.transaction.v1'
+            ? decodeErc20CalldataRequest(summary.fields.calldata.value)
+            : null
+        if (
+          !preparedApprove ||
+          preparedApprove.kind !== 'approve' ||
+          preparedApprove.spender.toLowerCase() !== current.spender.toLowerCase() ||
+          preparedApprove.amountRaw !== amountRaw
+        ) {
+          await transferController.reject(replacement.graph.root.id).catch(() => {})
+          await this.options.operationStore.delete(replacement.graph.root.id).catch(() => {})
+          throw new Error('The prepared spending cap does not match the requested amount.')
+        }
+        return adoptReplacement(replacement, selectedFee, nextCalldata)
+      }
       const estimateFeeTierPreviews = async () => {
         if (!approvalActive || sendPrivately) throw new Error('Fee preview is unavailable')
         await this.requireUnchangedExecutionIdentity(origin, active)
@@ -1144,7 +1273,7 @@ export class BackgroundEvmDAppHandler {
           tiers.map(tier =>
             isContractCall
               ? transferController.estimateContractCallFee(
-                  parsed.intent,
+                  contractIntent(requireSelectedCalldata()),
                   { kind: 'tier', tier },
                   'main',
                   executionAccount
@@ -1222,6 +1351,7 @@ export class BackgroundEvmDAppHandler {
           {
             onNetworkFeeTierChange: tier => reprepareForFeeSelection({ kind: 'tier', tier }),
             onEvmFeeSelectionChange: reprepareForFeeSelection,
+            onEvmApprovalAmountChange: changeApprovalAmount,
             onEvmFeeTierPreviews: estimateFeeTierPreviews,
             ...(privateTransferInput && this.options.privateTransfer
               ? { onEvmTransferPrivacyChange: changeTransferPrivacy }
@@ -1303,6 +1433,7 @@ export class BackgroundEvmDAppHandler {
           expiresAt: external.expiresAt,
           origin,
           summary: prepared.review.summary,
+          ...(displayTokenMetadata.length > 0 ? { displayTokenMetadata } : {}),
           validate: async () => {
             await this.requireUnchangedExecutionIdentity(origin, active)
             const current = await transferController.getExternalSigningRequest(
@@ -1442,7 +1573,8 @@ export class BackgroundEvmDAppHandler {
         },
         ledgerEvmTypedDataSummary(this.chainId, active.address, typedData),
         new TextEncoder().encode(parsed.typedDataJson),
-        tabInfo
+        tabInfo,
+        parsed.typedDataJson
       )
     }
     this.assertSoftwareSigningAccount(active)
@@ -1472,10 +1604,22 @@ export class BackgroundEvmDAppHandler {
     let confirmed = false
     try {
       await this.requireUnchangedExecutionIdentity(origin, active)
+      const typedDataJson =
+        'typedDataJson' in payload
+          ? evmTypedDataJsonForDigest(prepared.summary, payload.typedDataJson)
+          : null
+      const displayTokenMetadata = await readEvmDappDisplayTokenMetadata(
+        this.options.rpc,
+        this.options.network,
+        prepared.summary
+      )
       const decision = await this.options.approval.requestExternalApproval(origin, 'evmMessage', {
         chainName: this.options.network.displayName,
+        iconChain: this.options.network.iconChain,
         executionMode: active.executionMode,
         review: prepared,
+        displayTokenMetadata,
+        ...(typedDataJson ? { typedDataJson } : {}),
         ...dappApprovalMetadata(tabInfo)
       })
       if (!decision.approved) {
@@ -1514,7 +1658,8 @@ export class BackgroundEvmDAppHandler {
     request: Extract<LedgerEvmSigningRequest, { kind: 'personal-sign' | 'typed-data' }>,
     summary: Awaited<ReturnType<typeof ledgerEvmPersonalSummary>>,
     payload: Uint8Array,
-    tabInfo: EvmDAppTabInfo
+    tabInfo: EvmDAppTabInfo,
+    typedDataJson?: string
   ): Promise<string> {
     if (!this.options.transferController)
       throw new Eip1193ProviderError(4200, 'Ledger EVM signing is unavailable')
@@ -1529,14 +1674,24 @@ export class BackgroundEvmDAppHandler {
     }
     const payloadFingerprint = await digestLedgerPayload(payload)
     const expiresAt = Date.now() + 10 * 60_000
+    const typedDataCopy =
+      request.kind === 'typed-data' ? evmTypedDataJsonForDigest(summary, typedDataJson) : null
+    const displayTokenMetadata = await readEvmDappDisplayTokenMetadata(
+      this.options.rpc,
+      this.options.network,
+      summary
+    )
     const decision = await this.options.approval.requestExternalApproval(origin, 'evmMessage', {
       chainName: this.options.network.displayName,
+      iconChain: this.options.network.iconChain,
       executionMode: active.executionMode,
       review: {
         summary,
         payloadFingerprint: { algorithm: 'sha256', digestHex: payloadFingerprint },
         expiresAt
       },
+      displayTokenMetadata,
+      ...(typedDataCopy ? { typedDataJson: typedDataCopy } : {}),
       ...dappApprovalMetadata(tabInfo)
     })
     if (!decision.approved)
@@ -1547,6 +1702,7 @@ export class BackgroundEvmDAppHandler {
       expiresAt,
       origin,
       summary,
+      ...(displayTokenMetadata.length > 0 ? { displayTokenMetadata } : {}),
       validate: async () => {
         await this.requireUnchangedExecutionIdentity(origin, active)
         const current = await this.options.transferController!.getLedgerSignerBinding(
