@@ -267,14 +267,14 @@ export function KeystoneSign() {
         setStep(res.vendor === 'ledger' ? 'ledger-review' : 'show-qr')
       } catch (e) {
         if (invalidated.current) return
-        const message = formatHardwareSigningError(e)
-        logger.error(`[Hardware signing] Build failed: ${message}`)
+        const diagnostic = formatHardwareSigningError(e)
+        logger.error(`[Hardware signing] Build failed: ${diagnostic}`)
         if (!isHardwareSignRequestFresh(req)) {
           expire()
           return
         }
-        if (message.includes('SAPLING_UNSUPPORTED')) setRetryable(false)
-        setError(message)
+        if (diagnostic.includes('SAPLING_UNSUPPORTED')) setRetryable(false)
+        setError(ledgerUserErrorMessage(e) ?? diagnostic)
         recordHardwareSignFailure(req.kind, 'build')
         recordHardwareOperationOutcome(req, requestId, 'failed')
         setStep('failed')
@@ -301,9 +301,9 @@ export function KeystoneSign() {
     }
     void start().catch(cause => {
       if (invalidated.current) return
-      const message = formatHardwareSigningError(cause)
-      logger.error(`[Hardware signing] Request loading failed: ${message}`)
-      setError(message)
+      const diagnostic = formatHardwareSigningError(cause)
+      logger.error(`[Hardware signing] Request loading failed: ${diagnostic}`)
+      setError(ledgerUserErrorMessage(cause) ?? diagnostic)
       setRetryable(false)
       setStep('failed')
     })
@@ -546,9 +546,8 @@ export function KeystoneSign() {
       }
       const classified = classifyError(e)
       const failure = toHardwarePcztError(failureStage, e)
-      logger.error(
-        `[Hardware signing] ${vendor} submission failed: ${formatHardwareSigningError(failure)}`
-      )
+      const diagnostic = formatHardwareSigningError(failure)
+      logger.error(`[Hardware signing] ${vendor} submission failed: ${diagnostic}`)
       recordHardwareSignFailure(request.kind, 'broadcast')
       recordHardwareOperationOutcome(request, requestId, 'failed')
       reportDappResult(request, { success: false, error: classified.technicalMessage })
@@ -557,7 +556,7 @@ export function KeystoneSign() {
         expire()
         return
       }
-      setError(formatHardwareSigningError(failure))
+      setError(ledgerUserErrorMessage(failure) ?? diagnostic)
       setStep('failed')
     }
   }

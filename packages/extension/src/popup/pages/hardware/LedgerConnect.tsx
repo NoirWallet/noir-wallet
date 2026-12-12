@@ -211,9 +211,9 @@ export function LedgerConnect() {
       })
       .catch(cause => {
         if (!disposed) {
-          const message = formatHardwareSigningError(cause)
-          logger.error(`[Hardware connection] Ledger credential loading failed: ${message}`)
-          setCredentialReadError(message)
+          const diagnostic = formatHardwareSigningError(cause)
+          logger.error(`[Hardware connection] Ledger credential loading failed: ${diagnostic}`)
+          setCredentialReadError(ledgerUserErrorMessage(cause) ?? diagnostic)
         }
       })
       .finally(() => {
@@ -503,9 +503,9 @@ export function LedgerConnect() {
       setConfirmPassword('')
       setStep('success')
     } catch (cause) {
-      const message = formatHardwareSigningError(cause)
-      logger.error(`[Hardware connection] Ledger provisioning failed: ${message}`)
-      setError(message)
+      const diagnostic = formatHardwareSigningError(cause)
+      logger.error(`[Hardware connection] Ledger provisioning failed: ${diagnostic}`)
+      setError(ledgerUserErrorMessage(cause) ?? diagnostic)
     } finally {
       provisioning.current = false
       setCreating(false)

@@ -77,6 +77,17 @@ it('explains an Ethereum or Zcash rejection without repeating the vendor error c
   assert.equal(ledgerUserErrorMessage(otherApp), null)
 })
 
+it('explains the reported Zcash rejection diagnostic string', () => {
+  const reported =
+    'Error: UserRejectedError (ZcashAppCommandError/6985) → ZcashAppCommandError: UserRejectedError: errorCode=6985'
+  const message = ledgerUserErrorMessage(new Error(reported))
+  assert.equal(
+    message,
+    'The action was cancelled on your Ledger. Try again and approve it on the device.'
+  )
+  assert.equal(message.includes('errorCode='), false)
+})
+
 it('uses a generic missing-app message when the operation does not name an app', () => {
   const error = deviceError(
     'OpenAppCommandError',
