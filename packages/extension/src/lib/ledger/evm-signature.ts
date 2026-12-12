@@ -130,6 +130,20 @@ export async function recoverLedgerTypedDataSignature(input: {
   throw new Error('Ledger EVM signature does not match the approved request')
 }
 
+export async function resolveLedgerTypedDataSignature(input: {
+  readonly typedData: Readonly<Record<string, unknown>>
+  readonly address: string
+  readonly signClear: () => Promise<LedgerSignatureParts>
+  readonly signHashes: () => Promise<LedgerSignatureParts>
+}): Promise<string> {
+  return recoverLedgerTypedDataSignature({
+    signature: await input.signClear(),
+    typedData: input.typedData,
+    address: input.address,
+    signHashes: input.signHashes
+  })
+}
+
 function ledgerDerivationComponents(path: string): number[] {
   return path.split('/').map(element => {
     const value = Number.parseInt(element, 10)

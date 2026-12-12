@@ -8,7 +8,8 @@ import {
   formatLedgerEvmSignature,
   ledgerEip712HashApdu,
   ledgerEip712SigningHashes,
-  recoverLedgerTypedDataSignature
+  recoverLedgerTypedDataSignature,
+  resolveLedgerTypedDataSignature
 } from '../../../src/lib/ledger/evm-signature.ts'
 
 const SECP256K1_N = 0xfffffffffffffffffffffffffffffffebaaedce6af48a03bbfd25e8cd0364141n
@@ -206,6 +207,120 @@ test('a refused hash signature is returned once', async () => {
       }),
     error => {
       assert.equal(error, refused)
+      return true
+    }
+  )
+  assert.equal(calls, 1)
+})
+
+function ethAppStatus(code) {
+  const error = new Error(`Condition not satisfied (EthAppCommandError/${code})`)
+  Object.defineProperty(error, 'cause', {
+    value: { _tag: 'EthAppCommandError', errorCode: code }
+  })
+  return error
+}
+
+test('an Ethereum app 6985 is replaced by one hash signature', async () => {
+  const signed = await account.signTypedData(cowOrder)
+  const parts = signatureParts(signed)
+  const parity = parts.v >= 27 ? parts.v - 27 : parts.v
+  const failures = [
+    ethAppStatus('6985'),
+    new Error('The action was cancelled on your Ledger. Try again and approve it on the device.', {
+      cause: { _tag: 'EthAppCommandError', errorCode: '6985' }
+    })
+  ]
+  for (const failure of failures) {
+    let calls = 0
+    const signature = await resolveLedgerTypedDataSignature({
+      typedData: cowOrder,
+      address: account.address,
+      signClear: async () => {
+        throw failure
+      },
+      signHashes: async () => {
+        calls += 1
+        return { ...parts, v: parity }
+      }
+    })
+    assert.equal(calls, 1)
+    assert.equal(await verifyTypedData({ ...cowOrder, address: account.address, signature }), true)
+  }
+})
+
+test('a clear-sign cancel does not ask for the hash signature', async () => {
+  for (const failure of [
+    ethAppStatus('6982'),
+    new DOMException('Ledger operation was cancelled', 'AbortError')
+  ]) {
+    let calls = 0
+    await assert.rejects(
+      () =>
+        resolveLedgerTypedDataSignature({
+          typedData: cowOrder,
+          address: account.address,
+          signClear: async () => {
+            throw failure
+          },
+          signHashes: async () => {
+            calls += 1
+            throw new Error('should not sign hashes')
+          }
+        }),
+      error => {
+        assert.equal(error, failure)
+        return true
+      }
+    )
+    assert.equal(calls, 0)
+  }
+})
+
+test('a hash signature refused with 6985 is not requested again', async () => {
+  const blocked = ethAppStatus('6985')
+  let calls = 0
+  await assert.rejects(
+    () =>
+      resolveLedgerTypedDataSignature({
+        typedData: cowOrder,
+        address: account.address,
+        signClear: async () => {
+          throw blocked
+        },
+        signHashes: async () => {
+          calls += 1
+          throw blocked
+        }
+      }),
+    error => {
+      assert.equal(error, blocked)
+      return true
+    }
+  )
+  assert.equal(calls, 1)
+})
+
+test('a returned clear signature still asks for one hash when that hash returns 6985', async () => {
+  const blocked = ethAppStatus('6985')
+  let calls = 0
+  await assert.rejects(
+    () =>
+      resolveLedgerTypedDataSignature({
+        typedData: cowOrder,
+        address: account.address,
+        signClear: async () => ({
+          r: `0x${'11'.repeat(32)}`,
+          s: `0x${'01'.padStart(64, '0')}`,
+          v: 0
+        }),
+        signHashes: async () => {
+          calls += 1
+          throw blocked
+        }
+      }),
+    error => {
+      assert.equal(error, blocked)
       return true
     }
   )
