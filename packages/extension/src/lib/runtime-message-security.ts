@@ -27,6 +27,7 @@ import type { ZcashTransactionContext } from '@/core/worker/types'
 import { parseSelectedNetworkFamilies } from '@/core/wallet/account-network-selection'
 import { parseEvmFeeSelection } from '@/infrastructure/chains/evm/evm-fee-tier'
 import { isBalanceChannel } from '@/store/balance/updates'
+import { isFundingSource, isSupportedTransferFundingSource } from '@/core/zcash/address'
 
 export interface RuntimeMessageSenderLike {
   readonly id?: string
@@ -383,8 +384,6 @@ const isBirthdayHeight: RuntimeFieldValidator = value =>
   typeof value === 'number' && Number.isSafeInteger(value) && value >= 0
 const isPositiveBirthdayHeight: RuntimeFieldValidator = value =>
   typeof value === 'number' && Number.isSafeInteger(value) && value > 0
-const isFundingSource: RuntimeFieldValidator = value =>
-  value === 'shielded' || value === 'transparent'
 const isPositiveSafeInteger: RuntimeFieldValidator = value =>
   typeof value === 'number' && Number.isSafeInteger(value) && value > 0
 const isAccountReadyTimeout: RuntimeFieldValidator = value =>
@@ -421,7 +420,99 @@ const isDiagnosticLogDraft: RuntimeFieldValidator = value =>
   Number.isSafeInteger(value.sequence) &&
   (value.sequence as number) >= 0
 
-const TRUSTED_RUNTIME_SCHEMAS: Readonly<Record<string, RuntimeMessageSchema>> = Object.freeze({
+function zcashTransferQuoteSchema(message: Record<string, unknown>): RuntimeMessageSchema {
+  const required: Record<string, RuntimeFieldValidator> = {
+    to: isShortString,
+    fundingSource: isFundingSource
+  }
+  if (message.type === 'ESTIMATE_ZCASH_TRANSFER_FEE') required.amount = isShortString
+  if (message.fundingSource === 'bonsai') {
+    return {
+      required: { ...required, sourceAddress: isShortString },
+      optional: { debugRequestId: isShortString }
+    }
+  }
+  return {
+    required: { ...required, marginalFeeZats: isPositiveSafeInteger },
+    optional: {
+      memo: isBoundedString,
+      debugRequestId: isShortString,
+      feeQuoteId: isShortString,
+      sourceAddress: isShortString,
+      intent: value => value === 'payment' || value === 'migration'
+    }
+  }
+}
+
+const isNu8PaymentReview: RuntimeFieldValidator = value =>
+  isRuntimeRecord(value) &&
+  hasExactRuntimeKeys(value, ['intent', 'sourceAddress', 'feeZats', 'quoteId', 'max']) &&
+  (value.intent === 'payment' || value.intent === 'migration') &&
+  isShortString(value.sourceAddress) &&
+  typeof value.feeZats === 'string' &&
+  /^[1-9]\d{0,19}$/.test(value.feeZats) &&
+  typeof value.quoteId === 'string' &&
+  /^[a-z0-9-]{1,128}$/i.test(value.quoteId) &&
+  isBoolean(value.max)
+
+function backgroundZcashTxSchema(message: Record<string, unknown>): RuntimeMessageSchema {
+  const required = {
+    action: isShortString,
+    walletId: isShortString,
+    accountId: isShortString,
+    accountKey: isShortString,
+    transactionId: isShortString
+  }
+  const optional = {
+    marginalFeeZats: isFiniteNumber,
+    feeQuoteId: isShortString,
+    feeTier: (value: unknown) => value === 'standard' || value === 'fast',
+    analytics: isZcashOperationAnalyticsContext
+  }
+  if (message.nu8 !== undefined) {
+    return {
+      required: {
+        ...required,
+        action: value => value === 'send',
+        txType: value =>
+          value === 'send' ||
+          (value === 'swap' &&
+            isRuntimeRecord(message.sendParams) &&
+            isRuntimeRecord(message.nu8) &&
+            message.nu8.intent === 'payment' &&
+            message.nu8.max === false &&
+            (message.sendParams.fundingSource === 'bonsai'
+              ? message.marginalFeeZats === undefined && message.feeQuoteId === undefined
+              : isPositiveSafeInteger(message.marginalFeeZats) &&
+                isShortString(message.feeQuoteId))),
+        nu8: isNu8PaymentReview,
+        sendParams: value =>
+          isRuntimeRecord(value) &&
+          hasExactRuntimeKeys(value, ['to', 'amount', 'fundingSource']) &&
+          isShortString(value.to) &&
+          isShortString(value.amount) &&
+          isFundingSource(value.fundingSource)
+      },
+      optional
+    }
+  }
+  return {
+    required,
+    optional: {
+      ...optional,
+      txType: isShortString,
+      sendParams: value => isRuntimeRecord(value) && value.fundingSource !== 'bonsai',
+      monitorParams: isRecord
+    }
+  }
+}
+
+const TRUSTED_RUNTIME_SCHEMAS: Readonly<
+  Record<
+    string,
+    RuntimeMessageSchema | ((message: Record<string, unknown>) => RuntimeMessageSchema)
+  >
+> = Object.freeze({
   PORTFOLIO_UPDATED: {
     required: {
       walletId: isShortString,
@@ -583,23 +674,8 @@ const TRUSTED_RUNTIME_SCHEMAS: Readonly<Record<string, RuntimeMessageSchema>> = 
     required: { walletId: isShortString, accountId: isShortString }
   },
   GET_ZCASH_FEE_QUOTE: {},
-  ESTIMATE_ZCASH_TRANSFER_FEE: {
-    required: {
-      to: isShortString,
-      amount: isShortString,
-      marginalFeeZats: isPositiveSafeInteger,
-      fundingSource: isFundingSource
-    },
-    optional: { memo: isBoundedString, debugRequestId: isShortString, feeQuoteId: isShortString }
-  },
-  ESTIMATE_ZCASH_MAX_TRANSFER: {
-    required: {
-      to: isShortString,
-      marginalFeeZats: isPositiveSafeInteger,
-      fundingSource: isFundingSource
-    },
-    optional: { memo: isBoundedString, debugRequestId: isShortString, feeQuoteId: isShortString }
-  },
+  ESTIMATE_ZCASH_TRANSFER_FEE: zcashTransferQuoteSchema,
+  ESTIMATE_ZCASH_MAX_TRANSFER: zcashTransferQuoteSchema,
   ESTIMATE_ZCASH_SHIELD_FEE: {
     required: { marginalFeeZats: isPositiveSafeInteger },
     optional: { feeQuoteId: isShortString }
@@ -696,7 +772,7 @@ const TRUSTED_RUNTIME_SCHEMAS: Readonly<Record<string, RuntimeMessageSchema>> = 
         value === 'private-cross-chain-withdraw' ||
         value === 'public-private-move' ||
         value === 'public-private-send',
-      zcashFundingSource: (value: unknown) => value === 'transparent' || value === 'shielded'
+      zcashFundingSource: isFundingSource
     }
   },
   SELECT_RHEA_SWAP_ROUTE: {
@@ -1037,24 +1113,7 @@ const TRUSTED_RUNTIME_SCHEMAS: Readonly<Record<string, RuntimeMessageSchema>> = 
   },
   ABORT_SYNC: { optional: { walletId: isShortString } },
   BACKGROUND_SYNC: {},
-  BACKGROUND_ZCASH_TX: {
-    required: {
-      action: isShortString,
-      walletId: isShortString,
-      accountId: isShortString,
-      accountKey: isShortString,
-      transactionId: isShortString
-    },
-    optional: {
-      txType: isShortString,
-      sendParams: isRecord,
-      marginalFeeZats: isFiniteNumber,
-      feeQuoteId: isShortString,
-      feeTier: value => value === 'standard' || value === 'fast',
-      monitorParams: isRecord,
-      analytics: isZcashOperationAnalyticsContext
-    }
-  },
+  BACKGROUND_ZCASH_TX: backgroundZcashTxSchema,
   HW_PCZT_BUILD: {
     required: {
       requestId: isShortString,
@@ -1066,7 +1125,7 @@ const TRUSTED_RUNTIME_SCHEMAS: Readonly<Record<string, RuntimeMessageSchema>> = 
       to: isShortString,
       amount: isShortString,
       memo: value => typeof value === 'string' && value.length <= 4_096,
-      fundingSource: isFundingSource,
+      fundingSource: isSupportedTransferFundingSource,
       maxTransfer: value => typeof value === 'boolean',
       marginalFeeZats: isFiniteNumber,
       feeQuoteId: isShortString
@@ -1093,13 +1152,37 @@ const TRUSTED_RUNTIME_SCHEMAS: Readonly<Record<string, RuntimeMessageSchema>> = 
     required: { walletId: isShortString, accountId: isShortString }
   },
   ADD_TRANSACTION: {
-    required: { accountKey: isShortString, transaction: isRecord }
+    required: {
+      accountKey: isShortString,
+      transaction: value =>
+        isRuntimeRecord(value) &&
+        (value.nu8 === undefined ||
+          (isNu8PaymentReview(value.nu8) &&
+            isRuntimeRecord(value.nu8) &&
+            (value.type === 'send'
+              ? value.quoteBinding === undefined
+              : value.type === 'swap' &&
+                isFundingSource(value.fromType) &&
+                value.nu8.intent === 'payment' &&
+                value.nu8.max === false &&
+                isRuntimeRecord(value.quoteBinding) &&
+                value.quoteBinding.provider === 'rhea-cross-chain-dex') &&
+            value.status === 'pending' &&
+            value.txHash === '' &&
+            !('backgroundSendStarted' in value) &&
+            !('submissionUnknown' in value)))
+    }
   },
   UPDATE_TRANSACTION: {
     required: {
       accountKey: isShortString,
       transactionId: isShortString,
-      updates: isRecord
+      updates: value =>
+        isRuntimeRecord(value) &&
+        !('fee' in value) &&
+        !('nu8' in value) &&
+        !('backgroundSendStarted' in value) &&
+        !('submissionUnknown' in value)
     }
   },
   MARK_ZCASH_TRANSACTION_NOTIFIED: {
@@ -1662,6 +1745,7 @@ export function parseDAppRuntimeRequestMessage(value: unknown): DAppRuntimeReque
 
 export function parseWorkerRpcRuntimeMessage(value: unknown): WorkerRpcRuntimeMessage {
   const parsed = parseWorkerRpcMessage(value, 'WORKER_RPC')
+  if ('nu8' in parsed.payload) throw new Error('NU8 payment RPC is Background-only')
   return { ...parsed, type: 'WORKER_RPC' }
 }
 
@@ -1710,11 +1794,11 @@ export function parseTrustedExtensionRuntimeMessage(
   if (!isRuntimeRecord(value) || typeof value.type !== 'string') {
     throw new Error('Invalid trusted runtime message')
   }
-  const schema = TRUSTED_RUNTIME_SCHEMAS[value.type]
-  if (!schema) {
+  if (!Object.prototype.hasOwnProperty.call(TRUSTED_RUNTIME_SCHEMAS, value.type)) {
     throw new Error('Unsupported trusted runtime message')
   }
-
+  const definition = TRUSTED_RUNTIME_SCHEMAS[value.type]
+  const schema = typeof definition === 'function' ? definition(value) : definition
   const required = schema.required ?? {}
   const optional = schema.optional ?? {}
   const allowedKeys = new Set(['type', ...Object.keys(required), ...Object.keys(optional)])

@@ -61,12 +61,30 @@ const catalog = {
   ]
 }
 
-test('keeps the alternate current Zcash address and every address for other Zcash accounts', () => {
-  const groups = buildMyAccountRecipientGroups(catalog, ZCASH, ['u1shielded1'])
+test('keeps alternate Zcash addresses and prefers available Quantum-Safe receivers on the active network', () => {
+  const wallets = [
+    {
+      id: '1',
+      accounts: [{ id: '0', networkAddresses: { testnet: { bonsai: 'other-network' } } }]
+    },
+    { id: '2', accounts: [{ id: '0', networkAddresses: { mainnet: { bonsai: 'quantum3' } } }] }
+  ]
+  const recipients = wallets =>
+    buildMyAccountRecipientGroups(catalog, ZCASH, ['u1shielded1'], { wallets })
+  expect(recipients()[2].addresses.map(item => item.value)).toEqual([
+    'u1shielded3',
+    't1transparent3'
+  ])
+  const groups = recipients(wallets)
 
   expect(groups.map(group => group.key)).toEqual(['1:0', '1:1', '2:0'])
   expect(groups[0]).toMatchObject({ active: true, addresses: [{ value: 't1transparent1' }] })
   expect(groups[1].addresses.map(item => item.value)).toEqual(['u1shielded2', 't1transparent2'])
+  expect(groups[2].addresses.map(item => item.value)).toEqual([
+    'quantum3',
+    'u1shielded3',
+    't1transparent3'
+  ])
 })
 
 test('shows only the preferred receive address of other EVM and Bitcoin accounts', () => {

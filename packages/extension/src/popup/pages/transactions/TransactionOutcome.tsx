@@ -16,7 +16,7 @@ import {
   getTransactionRecoveryAction,
   resolveWalletSnapshotRecoveryTarget
 } from '@/lib/transaction-replacement'
-import { isWalletSnapshotRecoveryError } from '@/lib/errors'
+import { classifyError, isWalletSnapshotRecoveryError } from '@/lib/errors'
 import { isWalletSnapshotIntegrityError } from '@/lib/wallet-snapshot-errors'
 import { inspectWalletDb, loadTransactions, loadWalletDb } from '@/lib/indexed-db'
 import { openModal } from '@/popup/provider/ModalManager'
@@ -444,12 +444,9 @@ export function TransactionOutcome() {
     setDestinationConfirmations(null)
     if (!waitsForZcashDestination || !destinationZcashTxHash) return
 
-    const rpcUrl = getNetworkConfig(currentNetwork).nodeRpcUrl
-    if (!rpcUrl) return
-
     const controller = new AbortController()
     void pollingTransactionConfirmations(
-      rpcUrl,
+      getNetworkConfig(currentNetwork),
       destinationZcashTxHash,
       WALLET_CONFIG.SPENDABILITY_CONFIRMATIONS,
       setDestinationConfirmations,
@@ -477,7 +474,8 @@ export function TransactionOutcome() {
           const outcomeStep = message.completionPending === true ? 'pending' : 'failed'
           const copy = getStandardTransactionResultCopy(outcomeStep, {
             shield: currentData.customTitle?.includes('Shield'),
-            error: message.error
+            error:
+              outcomeStep === 'failed' ? classifyError(message.error).userMessage : message.error
           })
           updateStep(
             outcomeStep,

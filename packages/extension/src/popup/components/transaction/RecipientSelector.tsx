@@ -9,6 +9,7 @@ import {
 } from '@/popup/services/account-networks-client'
 import { useAddressBookStore } from '@/store/address-book-store'
 import { useWalletStore } from '@/store/wallet-store'
+import { useZcashReceivingWallets } from '@/popup/hooks/usePortfolioSnapshot'
 import { useSettingsStore } from '@/store/settings-store'
 import { AddAddressDialog } from '../address-book/AddAddressDialog'
 import {
@@ -25,6 +26,11 @@ import { Tabs, TabsContent } from '../ui/tabs'
 import { PageTabsList, PageTabsTrigger } from '../common/PageTabs'
 import { Tooltip } from '../ui/tooltip'
 import { ExecutionAccountBadge } from '../account/ExecutionAccountSelector'
+import { ZcashFundingBadge } from '../zcash/ZcashFundingBadge'
+import {
+  zcashAddressSource,
+  zcashFundingLabels
+} from '@/popup/services/account-network-presentation'
 import { buildAccountSwitcherGroups } from '@/popup/services/account-list-model'
 import {
   buildMyAccountRecipientGroups,
@@ -36,8 +42,6 @@ import {
 const EMPTY_ADDRESSES: readonly string[] = Object.freeze([])
 function addressSchemeLabel(scheme: string): string | null {
   const labels: Readonly<Record<string, string>> = Object.freeze({
-    'zcash-shielded-unified': 'Shield',
-    'zcash-transparent-p2pkh': 'Transparent',
     'bitcoin-p2pkh': 'Legacy',
     'bitcoin-p2sh-p2wpkh': 'Nested SegWit',
     'bitcoin-p2wpkh': 'Native SegWit',
@@ -155,13 +159,22 @@ export function RecipientSelector({
     }
   }, [chainId])
 
+  const receivingWallets = useZcashReceivingWallets(DEFAULT_NETWORK)
   const accountGroups = useMemo(
     () =>
       buildMyAccountRecipientGroups(catalog, chainId, excludeAddresses, {
+        wallets: receivingWallets,
         includeUnavailableAccounts,
         includeCurrentAccount
       }),
-    [catalog, chainId, excludeAddresses, includeUnavailableAccounts, includeCurrentAccount]
+    [
+      catalog,
+      chainId,
+      receivingWallets,
+      excludeAddresses,
+      includeUnavailableAccounts,
+      includeCurrentAccount
+    ]
   )
   const savedRecipients = useMemo(
     () => buildSavedRecipientList(contacts, chainId, DEFAULT_NETWORK, excludeAddresses),
@@ -261,7 +274,10 @@ export function RecipientSelector({
                             </div>
                           ) : (
                             group.addresses.map(address => {
-                              const schemeLabel = addressSchemeLabel(address.scheme)
+                              const source = zcashAddressSource(address)
+                              const schemeLabel = source
+                                ? zcashFundingLabels[source]
+                                : addressSchemeLabel(address.scheme)
                               const unavailableReason = getMyAccountRecipientUnavailableReason(
                                 address,
                                 sendingAddress,
@@ -278,16 +294,14 @@ export function RecipientSelector({
                                   }}
                                   className={`flex min-w-0 w-full flex-1 items-center gap-3 rounded-lg border border-transparent bg-card px-3 py-2.5 text-left transition-colors focus-visible:outline-2 focus-visible:outline-primary ${unavailableReason ? 'cursor-not-allowed opacity-65' : 'hover:border-primary/20 hover:bg-white/5'}`}
                                 >
-                                  {schemeLabel && (
-                                    <span
-                                      className={
-                                        schemeLabel === 'Shield'
-                                          ? 'shrink-0 rounded-md bg-success/10 px-2 py-1 text-[10px] text-success'
-                                          : 'shrink-0 rounded-md bg-white/5 px-2 py-1 text-[10px] text-muted'
-                                      }
-                                    >
-                                      {schemeLabel}
-                                    </span>
+                                  {source ? (
+                                    <ZcashFundingBadge source={source} className="px-2 py-1" />
+                                  ) : (
+                                    schemeLabel && (
+                                      <span className="shrink-0 rounded-md bg-white/5 px-2 py-1 text-[10px] text-muted">
+                                        {schemeLabel}
+                                      </span>
+                                    )
                                   )}
                                   {isEvm && address.executionMode && (
                                     <span className="flex shrink-0 items-center gap-1.5 text-sm">

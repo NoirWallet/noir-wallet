@@ -13,7 +13,7 @@ test('restores the selected WASM account before estimating a spend', async () =>
     })
     const estimatedAccountIds = []
     const quotedAccountIds = []
-    const submittedAccountIndices = []
+    const submissions = []
     core.client = {
       getAccountIds: async () => [0, 1],
       getAccountHdIndex: async id => id,
@@ -31,7 +31,7 @@ test('restores the selected WASM account before estimating a spend', async () =>
         return { feeZats: '1', marginalFeeZats: '5000', feeQuote: {} }
       },
       sendTransaction: async input => {
-        submittedAccountIndices.push(input.accountIndex)
+        submissions.push(input)
         return { txId: 'synthetic-transaction' }
       }
     }
@@ -46,12 +46,19 @@ test('restores the selected WASM account before estimating a spend', async () =>
         undefined,
         'transparent'
       )
-      await core.sendTransaction({
-        to: 'synthetic-recipient',
-        amount: '0.0001',
-        fundingSource: 'transparent',
-        marginalFeeZats: 5000
-      })
+      await core.sendTransaction(
+        {
+          to: 'synthetic-recipient',
+          amount: '0.0001',
+          fundingSource: 'transparent',
+          marginalFeeZats: 5000
+        },
+        '10000',
+        undefined,
+        undefined,
+        undefined,
+        true
+      )
     }
 
     core.accountId = 1
@@ -68,7 +75,11 @@ test('restores the selected WASM account before estimating a spend', async () =>
     await assertSelectedSpend()
     expect(quotedAccountIds).toEqual([0, 1])
     expect(estimatedAccountIds).toEqual([0, 0, 1, 1])
-    expect(submittedAccountIndices).toEqual([0, 1])
+    expect(submissions.map(({ accountIndex }) => accountIndex)).toEqual([0, 1])
+    for (const { approvedFeeZats, checkTransparentSpendability } of submissions) {
+      expect(approvedFeeZats).toBe('10000')
+      expect(checkTransparentSpendability).toBe(true)
+    }
   } finally {
     globalThis.location = previousLocation
   }

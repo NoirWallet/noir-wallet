@@ -4,8 +4,10 @@ import type { AssetRegistry, AssetRegistryEntry, ChainRegistry } from '@/core/ch
 import { parseChainId } from '@/core/chains/registry'
 import { parseKeyDomainId } from '@/core/keyring/domain'
 import {
+  PORTFOLIO_AGGREGATED_BALANCE_FACETS,
   PORTFOLIO_READ_LIMITS,
   type PortfolioAssetView,
+  type PortfolioBalanceFacet,
   type PortfolioBalanceSnapshot,
   type PortfolioChainView,
   type PortfolioReadErrorCode,
@@ -61,13 +63,12 @@ function aggregateAssetBalances(balances: readonly NormalizedBalance[]): Portfol
   let spendableRaw = first.balance.spendableRaw
   let availableRaw = first.balance.availableRaw
   let pendingRaw = first.balance.pendingRaw
-  let shieldableRaw = first.balance.shieldableRaw
-  let shieldedRaw = first.balance.shieldedRaw
-  let transparentRaw = first.balance.transparentRaw
-  let shieldedPendingRaw = first.balance.shieldedPendingRaw
-  let transparentPendingRaw = first.balance.transparentPendingRaw
-  let mainRaw = first.balance.mainRaw
-  let privateRaw = first.balance.privateRaw
+  const facets: Partial<Record<PortfolioBalanceFacet, string>> = {}
+  for (const [field] of PORTFOLIO_AGGREGATED_BALANCE_FACETS) {
+    const amount = first.balance[field]
+    if (amount !== undefined) facets[field] = amount
+  }
+  const hasAccountBreakdown = first.balance.mainRaw !== undefined
   let updatedAt = first.balance.updatedAt
   let stale = first.sourceStatus !== 'ready'
   const chainAccountIds = new Set<ChainAccountId>([first.chainAccountId])
@@ -77,38 +78,14 @@ function aggregateAssetBalances(balances: readonly NormalizedBalance[]): Portfol
     spendableRaw = addRaw(spendableRaw, item.balance.spendableRaw)
     availableRaw = addRaw(availableRaw, item.balance.availableRaw)
     pendingRaw = addRaw(pendingRaw, item.balance.pendingRaw)
-    if (shieldableRaw !== undefined || item.balance.shieldableRaw !== undefined) {
-      shieldableRaw = addRaw(shieldableRaw ?? '0', item.balance.shieldableRaw ?? '0')
-    }
-    if (shieldedRaw !== undefined || item.balance.shieldedRaw !== undefined) {
-      shieldedRaw = addRaw(shieldedRaw ?? '0', item.balance.shieldedRaw ?? '0')
-    }
-    if (transparentRaw !== undefined || item.balance.transparentRaw !== undefined) {
-      transparentRaw = addRaw(transparentRaw ?? '0', item.balance.transparentRaw ?? '0')
-    }
-    if (shieldedPendingRaw !== undefined || item.balance.shieldedPendingRaw !== undefined) {
-      shieldedPendingRaw = addRaw(shieldedPendingRaw ?? '0', item.balance.shieldedPendingRaw ?? '0')
-    }
-    if (transparentPendingRaw !== undefined || item.balance.transparentPendingRaw !== undefined) {
-      transparentPendingRaw = addRaw(
-        transparentPendingRaw ?? '0',
-        item.balance.transparentPendingRaw ?? '0'
-      )
-    }
-    const hasAccountBreakdown = mainRaw !== undefined && privateRaw !== undefined
-    const itemHasAccountBreakdown =
-      item.balance.mainRaw !== undefined && item.balance.privateRaw !== undefined
-    if (hasAccountBreakdown !== itemHasAccountBreakdown) {
+    if (hasAccountBreakdown !== (item.balance.mainRaw !== undefined)) {
       throw new Error('Portfolio asset account balance breakdown is inconsistent')
     }
-    if (
-      mainRaw !== undefined &&
-      privateRaw !== undefined &&
-      item.balance.mainRaw !== undefined &&
-      item.balance.privateRaw !== undefined
-    ) {
-      mainRaw = addRaw(mainRaw, item.balance.mainRaw)
-      privateRaw = addRaw(privateRaw, item.balance.privateRaw)
+    for (const [field] of PORTFOLIO_AGGREGATED_BALANCE_FACETS) {
+      const amount = item.balance[field]
+      if (amount !== undefined) {
+        facets[field] = addRaw(facets[field] ?? '0', amount)
+      }
     }
     updatedAt = Math.max(updatedAt, item.balance.updatedAt)
     stale ||= item.sourceStatus !== 'ready'
@@ -124,13 +101,7 @@ function aggregateAssetBalances(balances: readonly NormalizedBalance[]): Portfol
       spendableRaw,
       availableRaw,
       pendingRaw,
-      ...(shieldableRaw === undefined ? {} : { shieldableRaw }),
-      ...(shieldedRaw === undefined ? {} : { shieldedRaw }),
-      ...(transparentRaw === undefined ? {} : { transparentRaw }),
-      ...(shieldedPendingRaw === undefined ? {} : { shieldedPendingRaw }),
-      ...(transparentPendingRaw === undefined ? {} : { transparentPendingRaw }),
-      ...(mainRaw === undefined ? {} : { mainRaw }),
-      ...(privateRaw === undefined ? {} : { privateRaw })
+      ...facets
     }),
     chainAccountIds: Object.freeze([...chainAccountIds]),
     freshness: stale ? 'stale' : 'fresh',

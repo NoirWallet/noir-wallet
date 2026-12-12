@@ -1,4 +1,11 @@
 import { ZEC_ZCASH_ASSET } from '@/config/intents'
+import type { FundingSource, Network } from '@/types/wallet'
+import { normalizeZcashTransparentRecipient } from '@/core/zcash/address'
+import {
+  resolveZcashPrivateSendFunding,
+  type ZcashPrivateSendFunding
+} from './zcash-send-validation'
+import { assertRoutableAssetId } from './send-transfer-model'
 import type { PortfolioReadModel } from '@/core/portfolio'
 import type { RheaSwapQuoteMode, RheaSwapToken } from '@/core/services/rhea-swap'
 import { getSendRouteCostFromAmounts } from './send-route-cost'
@@ -61,7 +68,7 @@ export function resolvePublicPrivateSendQuotePair(input: {
         token.decimals === sourceToken.decimals &&
         isConfidentialSwapDestinationSupported(token)
     ) ?? sourceToken
-  return destinationToken ? Object.freeze({ sourceToken, destinationToken }) : null
+  return Object.freeze({ sourceToken, destinationToken })
 }
 
 export function buildZcashPublicPrivateSendPreviewRequest(input: {
@@ -69,23 +76,25 @@ export function buildZcashPublicPrivateSendPreviewRequest(input: {
   readonly destinationTokens: readonly RheaSwapToken[]
   readonly amount: string
   readonly sender: string
+  readonly fundingSource: FundingSource
   readonly recipient: string
   readonly slippage: number
   readonly quoteMode: RheaSwapQuoteMode
 }): ReturnType<typeof buildLiveSwapQuoteRequest> {
+  if (input.fundingSource === 'shielded') return null
   const tokenIn = input.sourceTokens.find(
     token => token.assetId === ZEC_ZCASH_ASSET && token.blockchain === 'zec'
   )
   const tokenOut = input.destinationTokens.find(
     token => token.assetId === ZEC_ZCASH_ASSET && token.blockchain === 'zec'
   )
-  if (!tokenIn || !tokenOut) return null
   return buildLiveSwapQuoteRequest({
-    tokenIn,
-    tokenOut,
+    tokenIn: tokenIn ?? null,
+    tokenOut: tokenOut ?? null,
     amountIn: input.amount,
     slippage: input.slippage,
     quoteMode: input.quoteMode,
+    zcashFundingSource: input.fundingSource,
     refundAddress: input.sender,
     recipientAddress: input.recipient,
     confidentiality: 'basic',
@@ -158,10 +167,9 @@ export function buildPublicPrivateSendPreviewRequest(
     readonly destinationToken: RheaSwapToken
   }
 ) {
+  const key = createPublicPrivateSendPreviewKey(input)
   if (
-    input.network !== 'mainnet' ||
-    !input.walletId ||
-    !input.accountId ||
+    !key ||
     input.sourceToken.assetId !== input.destinationToken.assetId ||
     input.sourceToken.rheaChainId !== input.destinationToken.rheaChainId ||
     input.sourceToken.rheaAddress !== input.destinationToken.rheaAddress ||
@@ -181,8 +189,7 @@ export function buildPublicPrivateSendPreviewRequest(
     confidentiality: 'basic',
     blocked: false
   })
-  const key = createPublicPrivateSendPreviewKey(input)
-  if (!quote || !key || quote.amount !== input.amountRaw) return null
+  if (!quote || quote.amount !== input.amountRaw) return null
   return Object.freeze({
     key,
     amountRaw: quote.amount,
@@ -197,4 +204,165 @@ export function getPublicPrivateSendRouteCost(input: {
   readonly outputDecimals?: number
 }): string | null {
   return getSendRouteCostFromAmounts(input)
+}
+
+function isPositiveRouteAmount(amount: string): boolean {
+  return /^\d+(?:\.\d+)?$/.test(amount) && /[1-9]/.test(amount)
+}
+
+function normalizePublicPrivateSendRecipient(assetId: string, recipient: string): string | null {
+  if (assetId === ZEC_ZCASH_ASSET) {
+    return normalizeZcashTransparentRecipient(recipient, 'mainnet')
+  }
+  return /^eip155:[1-9][0-9]*\//.test(assetId) &&
+    /^0x[0-9a-fA-F]{40}$/.test(recipient) &&
+    !/^0x0{40}$/i.test(recipient)
+    ? recipient
+    : null
+}
+
+type PublicPrivateFunding =
+  | ZcashPrivateSendFunding
+  | { fundingSource?: never; sourceAddress?: never }
+type PublicPrivateSendScope = Readonly<{
+  walletId: string
+  accountId: string
+  network: Network
+  assetId: string
+}>
+type PublicPrivateSendDraft = Readonly<{
+  recipient: string
+  amount: string
+  maximum: boolean
+  sendPrivately: true
+}> &
+  Readonly<PublicPrivateFunding>
+
+function publicPrivateFunding(
+  scope: PublicPrivateSendScope,
+  fundingSource: string | undefined,
+  sourceAddress: string | undefined
+): PublicPrivateFunding | null {
+  if (scope.assetId === ZEC_ZCASH_ASSET) {
+    return resolveZcashPrivateSendFunding(scope.network, fundingSource, sourceAddress)
+  }
+  return fundingSource === undefined && sourceAddress === undefined ? {} : null
+}
+
+export function buildPublicPrivateSendPath(
+  input: {
+    readonly recipient: string
+    readonly amount: string
+    readonly maximum?: boolean
+  } & PublicPrivateSendScope &
+    PublicPrivateFunding
+): string {
+  assertRoutableAssetId(input.assetId)
+  const recipient = normalizePublicPrivateSendRecipient(input.assetId, input.recipient)
+  const funding = publicPrivateFunding(input, input.fundingSource, input.sourceAddress)
+  if (
+    !recipient ||
+    !isPositiveRouteAmount(input.amount) ||
+    !input.walletId ||
+    !input.accountId ||
+    [input.walletId, input.accountId].some(
+      value => value.length > 160 || /[\u0000-\u001f\u007f]/.test(value)
+    ) ||
+    (input.network !== 'mainnet' && input.network !== 'testnet') ||
+    !funding
+  ) {
+    throw new Error('Invalid Public Confidential Send route')
+  }
+  const query = new URLSearchParams({
+    privateTransfer: '1',
+    publicPrivacySend: '1',
+    sourceMode: 'main',
+    sourceWalletId: input.walletId,
+    sourceAccountId: input.accountId,
+    sourceNetwork: input.network,
+    source: input.assetId,
+    recipient,
+    amount: input.amount,
+    review: '1'
+  })
+  if (funding.fundingSource) query.set('fundingSource', funding.fundingSource)
+  if (funding.sourceAddress) query.set('sourceAddress', funding.sourceAddress)
+  // ZEC Send has already quoted its Max amount; Review must keep that exact input.
+  if (input.maximum && input.assetId !== ZEC_ZCASH_ASSET) query.set('maximum', '1')
+  return `/swap?${query.toString()}`
+}
+
+function parseScopedPublicPrivacyDraft(
+  searchParams: URLSearchParams,
+  scope: PublicPrivateSendScope,
+  assetKey: 'assetId' | 'source',
+  privacyKey: 'sendPrivately' | 'publicPrivacySend'
+): PublicPrivateSendDraft | null {
+  const required = [
+    'sourceWalletId',
+    'sourceAccountId',
+    'sourceNetwork',
+    assetKey,
+    'sourceMode',
+    privacyKey,
+    'recipient',
+    'amount'
+  ]
+  if (required.some(key => searchParams.getAll(key).length !== 1)) return null
+  const recipient = normalizePublicPrivateSendRecipient(
+    scope.assetId,
+    searchParams.get('recipient') ?? ''
+  )
+  const amount = searchParams.get('amount') ?? ''
+  const funding = publicPrivateFunding(
+    scope,
+    searchParams.get('fundingSource') ?? undefined,
+    searchParams.get('sourceAddress') ?? undefined
+  )
+  const isZec = scope.assetId === ZEC_ZCASH_ASSET
+  const from = isZec && privacyKey === 'sendPrivately' ? searchParams.getAll('from') : []
+  if (
+    !funding ||
+    searchParams.getAll('fundingSource').length > 1 ||
+    searchParams.getAll('sourceAddress').length > 1 ||
+    (isZec && privacyKey === 'publicPrivacySend' && !searchParams.has('fundingSource')) ||
+    (from.length && (from.length > 1 || from[0] !== funding.fundingSource)) ||
+    searchParams.get('sourceWalletId') !== scope.walletId ||
+    searchParams.get('sourceAccountId') !== scope.accountId ||
+    searchParams.get('sourceNetwork') !== scope.network ||
+    searchParams.get(assetKey) !== scope.assetId ||
+    searchParams.get('sourceMode') !== 'main' ||
+    searchParams.get(privacyKey) !== '1' ||
+    !recipient ||
+    !isPositiveRouteAmount(amount) ||
+    (searchParams.has('maximum') && searchParams.get('maximum') !== '1')
+  ) {
+    return null
+  }
+  return Object.freeze({
+    ...funding,
+    recipient,
+    amount,
+    maximum: searchParams.get('maximum') === '1',
+    sendPrivately: true as const
+  })
+}
+
+export function parsePublicPrivateSendDraft(
+  searchParams: URLSearchParams,
+  scope: PublicPrivateSendScope
+): PublicPrivateSendDraft | null {
+  return parseScopedPublicPrivacyDraft(searchParams, scope, 'assetId', 'sendPrivately')
+}
+
+export function parsePublicPrivateSwapRoute(
+  searchParams: URLSearchParams,
+  scope: PublicPrivateSendScope
+): PublicPrivateSendDraft | null {
+  if (
+    searchParams.getAll('privateTransfer').length !== 1 ||
+    searchParams.get('privateTransfer') !== '1'
+  )
+    return null
+  return parseScopedPublicPrivacyDraft(searchParams, scope, 'source', 'publicPrivacySend')
 }

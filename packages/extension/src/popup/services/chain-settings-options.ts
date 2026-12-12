@@ -19,7 +19,7 @@ import {
 } from '@/core/chains/feature-runtime-policy'
 import type { ChainEndpointSettings, ChainRpcProtocol } from '@/core/chains/chain-endpoint-settings'
 import { resolveEvmNetworkCatalog } from '@/core/chains/evm-runtime-config'
-import { DEFAULT_NETWORK } from '@/lib/runtime-network'
+import { DEFAULT_NETWORK, getNetworkConfig } from '@/lib/runtime-network'
 import {
   getEvmRpcEndpointOptions,
   resolveBitcoinRpcEndpointOptions,
@@ -200,7 +200,7 @@ export function buildRpcChainOptions(settings: ChainEndpointSettings): readonly 
 export function buildExplorerChainOptions(
   settings: ChainEndpointSettings
 ): readonly ExplorerChainOption[] {
-  const zcash = NETWORKS[DEFAULT_NETWORK]
+  const zcash = getNetworkConfig(DEFAULT_NETWORK, settings)
   const bitcoin = getBitcoinNetworkConfig(DEFAULT_NETWORK)
   const solana = getSolanaNetworkConfig(DEFAULT_NETWORK === 'mainnet' ? 'mainnet' : 'devnet')
   const near = getNearNetworkConfig(DEFAULT_NETWORK)

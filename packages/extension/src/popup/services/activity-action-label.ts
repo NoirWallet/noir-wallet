@@ -2,6 +2,7 @@ import type { ActivityItem } from '@/core/activity'
 import { parseAssetId } from '@/core/chains/registry'
 import { ZCASH_CHAIN_IDS } from '@/core/chains/registry/chain-ids'
 import { detectZcashAddressType } from '@/lib/zcash-memo'
+import type { FundingSource } from '@/types/wallet'
 import { isExternalShieldDepositActivity } from './activity-balance-route'
 
 export type ActivityPerspective = {
@@ -39,8 +40,8 @@ type Route = {
   readonly sourceAccountMode?: 'Public' | 'Confidential' | 'Shield' | 'External'
   readonly destinationAccountMode?: 'Public' | 'Confidential' | 'Shield'
   readonly settledDestinationDomain?: 'public' | 'private'
-  readonly sourceFundingSource?: 'transparent' | 'shielded'
-  readonly destinationFundingSource?: 'transparent' | 'shielded'
+  readonly sourceFundingSource?: FundingSource
+  readonly destinationFundingSource?: FundingSource
 }
 
 function routeDomain(mode: Route['sourceAccountMode']): Domain | undefined {

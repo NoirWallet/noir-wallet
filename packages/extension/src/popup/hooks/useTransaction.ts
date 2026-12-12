@@ -2,7 +2,13 @@ import { useState, useCallback, useRef } from 'react'
 import { buildAccountKey } from '@/store/account-data-store'
 import { rehydrateWalletStore, useWalletStore } from '@/store/wallet-store'
 import { zcashWalletRuntimeClient } from '@/popup/services/zcash-wallet-runtime-client'
-import type { AddressType, TransactionType, Transaction, QuoteBinding } from '@/types/wallet'
+import type {
+  FundingSource,
+  TransactionType,
+  Transaction,
+  QuoteBinding,
+  Nu8PaymentReview
+} from '@/types/wallet'
 import type { ZcashOperationAnalyticsContext } from '@/lib/analytics/operations'
 import { WALLET_CONFIG } from '@/config/wallet'
 import type { FeeTier } from '@/config/fee'
@@ -23,14 +29,15 @@ export interface SendTransactionParams {
   to: string
   amount: string
   from: string
-  fromType: AddressType
+  fromType: FundingSource
   txType?: TransactionType
   memo?: string
-  fee?: string
+  fee: string
   /** ZIP-317 marginal fee per action (zatoshis); omitted = standard tier. */
   marginalFeeZats?: number
   feeQuoteId?: string
   feeTier?: FeeTier
+  nu8?: Nu8PaymentReview
   /** Expired transaction being retried by this send. */
   replacesTransactionId?: string
   /** Require this exact account to remain active until the send is dispatched. */
@@ -96,13 +103,14 @@ export function useTransaction(): UseTransactionReturn {
         to,
         amount,
         from,
-        fromType: _fromType,
+        fromType,
         txType = 'send',
         memo: _memo,
-        fee: explicitFee,
+        fee,
         marginalFeeZats,
         feeQuoteId,
         feeTier,
+        nu8,
         replacesTransactionId,
         expectedAccountKey,
         displayTo,
@@ -114,11 +122,8 @@ export function useTransaction(): UseTransactionReturn {
       const accountChangedMessage = replacesTransactionId
         ? 'Account changed. Reopen Speed Up.'
         : 'Account changed. Review again.'
-      const fromType: AddressType = _fromType
       const memo = _memo ?? ''
       const onChainMemo = sanitizeMemoForRecipient(to, _memo)
-
-      const fee = explicitFee ?? WALLET_CONFIG.NETWORK_FEE
 
       setStep('pending')
       setError(null)
@@ -176,9 +181,12 @@ export function useTransaction(): UseTransactionReturn {
             notified: false,
             ...(replacesTransactionId ? { replacesTransactionId } : {}),
             ...(quoteBinding ? { quoteBinding } : {}),
-            ...(monitorParams?.depositAddress
-              ? { depositAddress: monitorParams.depositAddress }
-              : {})
+            ...(nu8 ? { nu8 } : {}),
+            ...(nu8 && quoteBinding?.provider === 'rhea-cross-chain-dex'
+              ? { depositAddress: to }
+              : monitorParams?.depositAddress
+                ? { depositAddress: monitorParams.depositAddress }
+                : {})
           }
         })
 
@@ -213,22 +221,26 @@ export function useTransaction(): UseTransactionReturn {
               accountKey,
               transactionId: recordedTx.id,
               txType,
-              sendParams: { to, amount, memo: onChainMemo, fundingSource: fromType },
+              sendParams: nu8
+                ? { to, amount, fundingSource: fromType }
+                : { to, amount, memo: onChainMemo, fundingSource: fromType },
+              ...(nu8 ? { nu8 } : {}),
               marginalFeeZats,
               feeQuoteId,
               feeTier,
-              monitorParams: monitorParams
-                ? {
-                    depositAddress: monitorParams.depositAddress,
-                    tokenInSymbol: monitorParams.tokenInSymbol,
-                    tokenOutSymbol: monitorParams.tokenOutSymbol,
-                    amountIn: amount,
-                    amountOut: monitorParams.amountOut,
-                    actionName: monitorParams.actionName,
-                    originChain: monitorParams.originChain,
-                    destinationChain: monitorParams.destinationChain
-                  }
-                : undefined,
+              monitorParams:
+                !nu8 && monitorParams
+                  ? {
+                      depositAddress: monitorParams.depositAddress,
+                      tokenInSymbol: monitorParams.tokenInSymbol,
+                      tokenOutSymbol: monitorParams.tokenOutSymbol,
+                      amountIn: amount,
+                      amountOut: monitorParams.amountOut,
+                      actionName: monitorParams.actionName,
+                      originChain: monitorParams.originChain,
+                      destinationChain: monitorParams.destinationChain
+                    }
+                  : undefined,
               analytics
             })
         )
@@ -273,7 +285,13 @@ export function useTransaction(): UseTransactionReturn {
               )
               .catch(() => undefined)
           : undefined
-        if (persisted?.txHash && tx) {
+        if (
+          tx &&
+          persisted?.txHash &&
+          (!persisted.submissionUnknown ||
+            persisted.status === 'success' ||
+            persisted.status === 'relay_confirmed')
+        ) {
           setTxHash(persisted.txHash)
           setStep('submitted')
           return {
@@ -284,7 +302,13 @@ export function useTransaction(): UseTransactionReturn {
             timestamp: tx.timestamp
           }
         }
-        if (err instanceof TimeoutError && tx) {
+        if (
+          tx &&
+          persisted?.status !== 'failed' &&
+          (err instanceof TimeoutError ||
+            (persisted?.submissionUnknown &&
+              (persisted.status === 'pending' || persisted.status === 'confirming')))
+        ) {
           setError(TRANSACTION_PENDING_MESSAGE)
           setStep('pending')
           return {

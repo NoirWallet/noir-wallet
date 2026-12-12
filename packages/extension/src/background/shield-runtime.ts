@@ -23,8 +23,15 @@ import type {
 import { getConfidentialFundingMessageHandler } from './confidential-funding-messages'
 import type { ChromeConfidentialFundingStore } from './confidential-funding-store'
 import { credentialSession } from './credential-session'
-import { handleShieldDAppRequest, resolveShieldDappScope } from './shield-dapp-handler'
-import { broadcastShieldZcashDeposit } from './shield-zcash-deposit-broadcast'
+import {
+  handleShieldDAppRequest,
+  resolveShieldDappScope,
+  type ShieldDepositApproval
+} from './shield-dapp-handler'
+import {
+  broadcastShieldZcashDeposit,
+  quoteShieldZcashDeposit
+} from './shield-zcash-deposit-broadcast'
 import type { transactionMonitor } from './transaction-monitor'
 
 export function createBackgroundShieldFundingRuntime(deps: {
@@ -62,6 +69,7 @@ export function createBackgroundShieldFundingRuntime(deps: {
     },
     deps.store,
     {
+      quoteZcashShieldDeposit: quoteShieldZcashDeposit,
       broadcastZcashShieldDeposit: broadcastShieldZcashDeposit,
       getNativeZecActiveAccount: () => {
         const state = useWalletStore.getState()
@@ -136,7 +144,8 @@ export async function handleShieldDappChainRequest(input: {
   readonly requestExternalApproval: (
     origin: string,
     action: string,
-    summary: Readonly<Record<string, string>>
+    summary: Readonly<Record<string, string>>,
+    options?: { readonly shieldDeposit?: ShieldDepositApproval }
   ) => Promise<Readonly<{ approved: boolean }>>
 }): Promise<unknown> {
   if (!(await credentialSession.hasUnlockSession())) await input.promptUnlock()
@@ -159,8 +168,9 @@ export async function handleShieldDappChainRequest(input: {
   }
   // Signing acquires this same account-context lock. Holding it around
   // the handler deadlocks the first Shield session and drops the dApp response.
-  const requestShield = async () =>
-    handleShieldDAppRequest({
+  const requestShield = async () => {
+    let authorizationRevision: number | undefined
+    return handleShieldDAppRequest({
       method: input.method,
       params: input.params,
       coordinator: input.getCoordinator(),
@@ -168,18 +178,26 @@ export async function handleShieldDappChainRequest(input: {
       scope: await readShieldScope(),
       readScope: readShieldScope,
       walletConnected: async (origin, scope) => {
+        const revision =
+          input.method === 'shield_receive'
+            ? await dappManager.getAuthorizationRevision(origin)
+            : undefined
+        if (authorizationRevision !== undefined && authorizationRevision !== revision) return false
         const connection = await dappManager.getConnection(origin)
         if (!connection) return false
-        return connectionAuthorizesAccountForWalletStatus(connection, {
+        const authorized = connectionAuthorizesAccountForWalletStatus(connection, {
           walletId: scope.keyDomainId,
           accountId: scope.accountId
         })
+        if (authorized) authorizationRevision = revision
+        return authorized
       },
-      requestApproval: async (action, summary) => {
-        const decision = await input.requestExternalApproval(input.origin, action, summary)
+      requestApproval: async (action, summary, options) => {
+        const decision = await input.requestExternalApproval(input.origin, action, summary, options)
         return decision.approved
       }
     })
+  }
   try {
     return await requestShield()
   } catch (error) {

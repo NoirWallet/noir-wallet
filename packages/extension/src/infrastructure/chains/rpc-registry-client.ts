@@ -7,10 +7,12 @@ import {
 } from '@/config/rpc-endpoints'
 import type { Network } from '@/types'
 import { isValidMarginalFeeZats } from '@/config/fee'
+import { hexToBytes } from '@/lib/bytes'
 import { FetchResponseTooLargeError, fetchWithTimeout, jsonRequestInit } from '@/lib/fetch-utils'
 
 export interface RpcRegistryChain {
   id: string
+  bonsaiEnabled?: { chromeStore: boolean; nonStore: boolean }
   chain: string
   network: string
   label: string
@@ -99,6 +101,17 @@ export function parseRpcRegistryDocument(value: unknown): RpcRegistryDocument | 
     chainIds.add(chain.id)
     chains.push({
       id: chain.id,
+      ...(chain.id === 'zcash-mainnet' &&
+        chain.chain === 'zcash' &&
+        chain.network === 'mainnet' &&
+        chain.probe === 'zcash-lightwalletd-grpc-web' &&
+        chain.bonsaiEnabled &&
+        typeof chain.bonsaiEnabled === 'object' && {
+          bonsaiEnabled: {
+            chromeStore: chain.bonsaiEnabled.chromeStore === true,
+            nonStore: chain.bonsaiEnabled.nonStore === true
+          }
+        }),
       chain: chain.chain,
       network: chain.network,
       label: chain.label,
@@ -140,6 +153,35 @@ export async function probeRpcEndpoint(
     'probe'
   )
   return Math.round(performance.now() - startedAt)
+}
+
+export async function fetchTransactionHeight(
+  rpcUrl: string,
+  txid: string,
+  signal?: AbortSignal
+): Promise<number | null> {
+  if (!/^[0-9a-f]{64}$/i.test(txid)) throw new Error('Invalid Zcash transaction ID')
+  const request = Uint8Array.from([0, 0, 0, 0, 34, 0x1a, 32, ...hexToBytes(txid).reverse()])
+  const frames = await fetchGrpcWebData(
+    rpcUrl,
+    'GetTransaction',
+    request,
+    undefined,
+    RPC_PROBE_TIMEOUT_MS,
+    signal
+  )
+  if (!frames.length) return null
+  const message = frames[0]
+  if (frames.length !== 1 || message[0] !== 0x0a) throw new Error('Invalid Zcash transaction')
+  const size = readVarint(message, 1)
+  const end = size.next + size.value
+  if (!size.value || end > message.length) throw new Error('Invalid Zcash transaction data')
+  if (end === message.length) return 0
+  if (message[end] !== 0x10) throw new Error('Missing Zcash transaction height')
+  const height = readVarint(message, end + 1)
+  if (height.next !== message.length || height.value > 0xffffffff)
+    throw new Error('Invalid Zcash transaction height')
+  return height.value
 }
 
 export async function fetchLatestBlockHeight(
@@ -284,14 +326,17 @@ async function fetchGrpcWebData(
       throw new Error(`RPC ${requestLabel} returned ${contentType || 'no content type'}`)
     }
 
-    return parseSuccessfulGrpcWebResponse(new Uint8Array(await response.arrayBuffer()))
+    return parseSuccessfulGrpcWebResponse(
+      new Uint8Array(await response.arrayBuffer()),
+      method === 'GetTransaction'
+    )
   } catch (error) {
     if (error instanceof FetchResponseTooLargeError) throw new Error('RPC response is too large')
     throw error
   }
 }
 
-function parseSuccessfulGrpcWebResponse(body: Uint8Array): Uint8Array[] {
+function parseSuccessfulGrpcWebResponse(body: Uint8Array, allowNotFound: boolean): Uint8Array[] {
   let offset = 0
   const dataFrames: Uint8Array[] = []
   let grpcStatus: string | undefined
@@ -313,6 +358,7 @@ function parseSuccessfulGrpcWebResponse(body: Uint8Array): Uint8Array[] {
     grpcStatus = trailers.match(/(?:^|\r?\n)grpc-status:\s*([^\r\n]+)/i)?.[1]?.trim()
   }
 
+  if (allowNotFound && grpcStatus === '5' && dataFrames.length === 0) return []
   if (dataFrames.length === 0) throw new Error('RPC probe returned no data frame')
   if (grpcStatus !== '0')
     throw new Error(`RPC probe returned gRPC status ${grpcStatus ?? 'missing'}`)

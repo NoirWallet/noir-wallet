@@ -3,14 +3,15 @@ import shieldReceiveIcon from '@/images/shield-receive.svg'
 import shieldSendIcon from '@/images/shield-send.svg'
 import { cn } from '@/lib/utils'
 
-const LUCIDE_ACTION_ICONS = {
+const ACTION_ICONS = {
   deposit: 'lucide:arrow-down-to-line',
   withdraw: 'lucide:arrow-up-from-line',
   shield: 'lucide:shield',
-  unshield: 'lucide:shield-off'
+  unshield: 'lucide:shield-off',
+  'quantum-safe': 'noir:quantum-safe'
 } as const
 
-export type WalletAction = 'send' | 'receive' | 'swap' | keyof typeof LUCIDE_ACTION_ICONS
+export type WalletAction = 'send' | 'receive' | 'swap' | keyof typeof ACTION_ICONS
 
 export function WalletActionIcon({
   action,
@@ -40,7 +41,7 @@ export function WalletActionIcon({
   if (action !== 'send' && action !== 'receive' && action !== 'swap') {
     return (
       <Icon
-        icon={LUCIDE_ACTION_ICONS[action]}
+        icon={ACTION_ICONS[action]}
         width={size}
         height={size}
         className={className}

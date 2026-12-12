@@ -1,6 +1,6 @@
 import type { OneClickOrder } from '@/core/services/near-intents/one-click-order'
 import type { RheaAccessTokens } from '@/config/intents'
-import { rheaFeePurpose, type PrivateQuotePurpose } from '@/core/services/rhea-swap/rhea-swap-model'
+import { rheaFeePurpose, type RheaSwapQuoteScope } from '@/core/services/rhea-swap/rhea-swap-model'
 import { RheaSwapApi } from '@/services/swap/rhea-swap-api'
 import {
   normalizeCrossChainToTokenList,
@@ -29,9 +29,7 @@ interface PublicConfidentialStatusScope {
   readonly accountId: string
 }
 
-export interface PublicConfidentialBuildScope extends PublicConfidentialStatusScope {
-  readonly purpose?: PrivateQuotePurpose
-}
+export type PublicConfidentialBuildScope = RheaSwapQuoteScope
 
 interface RheaSwapClientConfig {
   baseUrl: string

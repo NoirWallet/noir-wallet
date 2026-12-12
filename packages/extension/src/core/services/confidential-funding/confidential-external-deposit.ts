@@ -1,5 +1,11 @@
+import type { FeeQuote, QuotedFeeEstimate } from '@/config/fee'
 import type { Network } from '@/types'
-import type { ConfidentialQuote } from './confidential-funding-model'
+import {
+  assertConfidentialQuoteBinding,
+  assertFlexibleExternalDepositQuoteBinding,
+  type ConfidentialQuote,
+  type ConfidentialQuoteBinding
+} from './confidential-funding-model'
 import { parseAccountId } from '@/core/accounts/domain'
 import { parseAssetId, parseChainId } from '@/core/chains/registry'
 import { parseKeyDomainId } from '@/core/keyring/domain'
@@ -9,6 +15,7 @@ import {
   parseTransactionSegmentId,
   type TransactionGraph
 } from '@/core/transactions/domain'
+import { ZcashFeeQuoteExpiredError } from '@/core/zcash/transfer-result'
 
 export interface ExternalShieldDeposit {
   readonly schemaVersion: 1
@@ -68,6 +75,130 @@ export type ExternalShieldDepositScope = Pick<
   ExternalShieldDeposit,
   'network' | 'keyDomainId' | 'accountId'
 >
+
+export function matchesExternalShieldDepositRequest(
+  record: ExternalShieldDeposit,
+  scope: ExternalShieldDepositScope,
+  requestId: string
+): boolean {
+  return (
+    record.network === scope.network &&
+    record.keyDomainId === scope.keyDomainId &&
+    record.accountId === scope.accountId &&
+    record.requestId === requestId
+  )
+}
+
+export function externalShieldDepositQuoteRoute(input: {
+  readonly protocolAssetId: string
+  readonly signerId: string
+  readonly refundAddress: string
+  readonly slippageBps: number
+}) {
+  return {
+    originAsset: input.protocolAssetId,
+    destinationAsset: input.protocolAssetId,
+    signerId: input.signerId,
+    refundTo: input.refundAddress,
+    recipient: input.signerId,
+    depositType: 'ORIGIN_CHAIN',
+    refundType: 'ORIGIN_CHAIN',
+    recipientType: 'CONFIDENTIAL_INTENTS',
+    slippageBps: input.slippageBps
+  } satisfies Omit<ConfidentialQuoteBinding, 'amountRaw'>
+}
+
+export function bindExternalShieldDepositQuote(input: {
+  readonly quote: ConfidentialQuote
+  readonly route: ReturnType<typeof externalShieldDepositQuoteRoute>
+  readonly requestedAmountRaw?: string
+  readonly isZcash: boolean
+  readonly now: number
+}): { amountRaw: string; expiresAt: number } {
+  const { quote, route, requestedAmountRaw, isZcash, now } = input
+  const amountRaw = requestedAmountRaw ?? quote.quote.amountIn
+  const binding = { ...route, amountRaw }
+  if (requestedAmountRaw === undefined) {
+    assertFlexibleExternalDepositQuoteBinding(quote, binding, now)
+  } else {
+    assertConfidentialQuoteBinding(quote, binding, now)
+  }
+  if (isZcash && quote.quoteRequest.refundTo !== route.refundTo) {
+    throw new Error('External Shield quote changed its Zcash refund address')
+  }
+  return { amountRaw, expiresAt: Date.parse(quote.quote.deadline) }
+}
+
+export function shieldZcashDepositPaymentBinding(record: ExternalShieldDeposit) {
+  return {
+    depositId: record.depositId,
+    network: record.network,
+    keyDomainId: record.keyDomainId,
+    accountId: record.accountId,
+    requestId: record.requestId,
+    depositAddress: record.depositAddress,
+    refundAddress: record.refundAddress,
+    amountRaw: record.amountRaw,
+    expectedOutputRaw: record.expectedOutputRaw,
+    minimumOutputRaw: record.minimumOutputRaw,
+    expiresAt: record.expiresAt
+  }
+}
+
+export type ReviewedShieldZcashDeposit = Readonly<
+  ReturnType<typeof shieldZcashDepositPaymentBinding> &
+    ReturnType<typeof bindShieldZcashDepositFee> & { accountIndex: number }
+>
+
+export function assertReviewedShieldZcashDeposit(
+  record: ExternalShieldDeposit,
+  payment: ReviewedShieldZcashDeposit
+): void {
+  const reviewed: Readonly<Record<string, string | number | undefined>> = payment
+  const binding = shieldZcashDepositPaymentBinding(record)
+  if (Object.entries(binding).some(([key, value]) => reviewed[key] !== value)) {
+    throw new Error('External Shield deposit is unavailable')
+  }
+}
+
+export function isExternalShieldDepositAwaitingSubmission(record: ExternalShieldDeposit): boolean {
+  return record.phase === 'awaiting-payment' && !record.originTxHash
+}
+
+export function assertExternalShieldDepositQuoteFresh(
+  record: ExternalShieldDeposit,
+  now: number
+): void {
+  if (isExternalShieldDepositExpired(record, now)) {
+    throw new Error('External Shield deposit quote has expired; create a new request')
+  }
+}
+
+export function bindShieldZcashDepositFee(input: {
+  readonly expiresAt: number
+  readonly feeQuote: FeeQuote
+  readonly estimate: QuotedFeeEstimate
+  readonly marginalFeeZats: number
+}) {
+  const { expiresAt, feeQuote, estimate, marginalFeeZats } = input
+  if (
+    estimate.feeQuote.id !== feeQuote.id ||
+    estimate.marginalFeeZats !== String(marginalFeeZats) ||
+    !/^[1-9]\d{0,19}$/.test(estimate.feeZats)
+  ) {
+    throw new ZcashFeeQuoteExpiredError()
+  }
+  return {
+    feeZats: estimate.feeZats,
+    marginalFeeZats,
+    feeQuoteId: feeQuote.id,
+    submissionDeadline: Math.min(expiresAt, feeQuote.expiresAt, estimate.feeQuote.expiresAt)
+  }
+}
+
+export function assertShieldZcashDepositDeadline(deadline: number, now = Date.now()): void {
+  if (!Number.isSafeInteger(deadline) || deadline <= now) throw new ZcashFeeQuoteExpiredError()
+}
 
 export type ExternalShieldDepositFailureStage =
   | 'request'

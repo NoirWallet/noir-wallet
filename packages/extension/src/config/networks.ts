@@ -14,6 +14,17 @@ export interface NetworkConfig {
   description: string
 }
 
+export function getZcashTestnetExplorerUrl(rpcUrl: string): string {
+  const origin = new URL(rpcUrl).origin
+  if (
+    origin === RPC_DEFAULT_ENDPOINTS.zcash.testnet.url ||
+    origin === 'https://nu8.valargroup.dev'
+  ) {
+    return 'https://bonsai-testnet.zecblock.com'
+  }
+  return 'https://testnet.zecblock.com'
+}
+
 export const NETWORKS: Record<Network, NetworkConfig> = {
   mainnet: {
     id: 'mainnet',
@@ -30,10 +41,9 @@ export const NETWORKS: Record<Network, NetworkConfig> = {
     name: 'Zcash Testnet',
     chainId: 2,
     rpcUrl: RPC_DEFAULT_ENDPOINTS.zcash.testnet.url,
-    nodeRpcUrl:
-      'https://lingering-lively-dinghy.zec-testnet.quiknode.pro/17d5a5100419bb2d3571523748bc75347495d47d/',
+    nodeRpcUrl: '',
     compactBlockCdn: null,
-    explorerUrl: 'https://testnet.cipherscan.app',
+    explorerUrl: getZcashTestnetExplorerUrl(RPC_DEFAULT_ENDPOINTS.zcash.testnet.url),
     description: 'Test network for development'
   }
 }

@@ -402,3 +402,32 @@ test('rejection cancels an approval during privacy preparation and discards its 
   assert.deepEqual(await pendingPrivacyResponse, { error: 'Approval request is no longer active' })
   assert.equal(pendingRequestsManager.get(requestId), null)
 })
+
+test('a changed Shield deposit fee keeps the same approval pending until the displayed fee is confirmed', async () => {
+  const review = { networkFee: '0.0002', networkFeeExpiresAt: String(Date.now() + 60_000) }
+  const opened = waitForApprovalOpened()
+  const approval = new DAppHandler().requestExternalApproval(
+    'https://dapp.example',
+    'shieldReceive',
+    {},
+    {
+      shieldDeposit: {
+        refresh: async () => review,
+        confirm: async displayedFee => (displayedFee === review.networkFee ? undefined : review)
+      }
+    }
+  )
+  await opened
+  const requestId = new URLSearchParams(approvalUrl.split('?')[1]).get('requestId')
+  const confirm = feeZats =>
+    sendApprovalMessage(requestId, { type: 'DAPP_APPROVAL_RESULT', success: true, feeZats })
+  assert.deepEqual(
+    await sendApprovalMessage(requestId, { type: 'REFRESH_SHIELD_DEPOSIT_FEE' }),
+    review
+  )
+  assert.deepEqual(await confirm(10_000), { review })
+  assert.ok(pendingRequestsManager.get(requestId))
+  assert.deepEqual(await confirm(20_000), { success: true })
+  assert.equal((await approval).approved, true)
+  assert.equal(pendingRequestsManager.get(requestId), null)
+})

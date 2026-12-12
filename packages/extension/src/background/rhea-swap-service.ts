@@ -18,9 +18,11 @@ import {
 import {
   RHEA_SWAP_CHAIN_CATALOG,
   isEvmNativeQuoteAddress,
+  isRheaQuoteFundingScopeValid,
   parseRheaSwapQuoteRequest,
   publicConfidentialRefundViewer,
   readRheaSwapRouterName,
+  resolveNewRheaQuoteFundingSource,
   toRheaSwapExecutionView,
   toRheaSwapToken,
   toRheaSwapProtocolRequest,
@@ -33,9 +35,11 @@ import {
   type RheaSwapSubmissionView,
   type RheaSwapToken,
   type RheaSwapCatalogResult,
+  type RheaSwapQuoteScope,
   type PrivateQuotePurpose
 } from '@/core/services/rhea-swap/rhea-swap-model'
 import { isDeprecatedIntentsToken } from '@/core/services/intents-evm-assets'
+import { RheaSwapHttpError } from '@/core/services/rhea-swap/rhea-swap-error'
 import { isRheaIntentsRoute } from '@/core/transactions/domain/protocol'
 import {
   readReportedRheaOrderSettlement,
@@ -48,6 +52,9 @@ import {
 } from '@/core/services/rhea-swap/rhea-swap-quote-validity'
 import { DedupPromise, SerialTaskQueue } from '@/lib/async-utils'
 import { EvmRpcError } from '@/infrastructure/chains/evm/evm-rpc-client'
+import type { FundingSource } from '@/types/wallet'
+import { isZcashPaymentAddress } from '@/core/zcash/address'
+import { assertZcashDepositSource } from '@/core/zcash/account-addresses'
 
 const MAXIMUM_SESSION_RECORDS = 16
 const BNB_SWAP_REVIEW_GAS_LIMIT = '1000000'
@@ -59,6 +66,14 @@ const RECOVERABLE_SWAP_GAS_ERRORS = new Set([
   'cancelled',
   'invalid-response'
 ])
+
+function isWalletSwap(purpose?: PrivateQuotePurpose): boolean {
+  return purpose === 'wallet-swap' || purpose === 'private-swap'
+}
+
+function noSwapRoute(stage: 'quote' | 'build'): RheaSwapHttpError {
+  return new RheaSwapHttpError('ROUTE_NOT_FOUND', stage, 'No route found')
+}
 
 function mergeCatalogTokens(tokens: readonly RheaSwapToken[]): readonly RheaSwapToken[] {
   const unique = new Map<string, RheaSwapToken>()
@@ -151,12 +166,7 @@ export interface RheaSwapQuoteSessionRecord {
   readonly schemaVersion: 1
   readonly quoteHandle: string
   readonly request: QuoteRequest
-  readonly privateSwapScope?: Readonly<{
-    walletId: string
-    accountId: string
-    zcashFundingSource?: 'transparent' | 'shielded'
-    purpose?: PrivateQuotePurpose
-  }>
+  readonly privateSwapScope?: RheaSwapQuoteScope
   readonly quoteRaw: SwapQuoteDataRaw
   readonly receivedAt: number
   readonly expiresAt: number | null
@@ -264,19 +274,21 @@ export class RheaSwapService {
       parseRheaSwapQuoteRequest(value),
       privateSwapScope?.purpose
     )
-    if (request.fromChain === 'zcash' && privateSwapScope) {
-      const expectedFundingSource = request.sender.startsWith('u1') ? 'shielded' : 'transparent'
-      if (
-        (privateSwapScope.purpose === 'wallet-swap' &&
-          (privateSwapScope.zcashFundingSource !== undefined ||
-            expectedFundingSource === 'shielded') &&
-          privateSwapScope.zcashFundingSource !== expectedFundingSource) ||
-        (privateSwapScope.purpose === 'private-swap' &&
-          (expectedFundingSource !== 'shielded' ||
-            privateSwapScope.zcashFundingSource !== 'shielded'))
-      ) {
-        throw new Error('Swap funding source does not match the quoted Zcash account.')
-      }
+    if (
+      !isRheaQuoteFundingScopeValid(
+        request.fromChain,
+        privateSwapScope?.purpose,
+        privateSwapScope?.zcashFundingSource
+      )
+    ) {
+      throw new Error('Swap funding source does not match the quoted Zcash account.')
+    }
+    if (
+      isWalletSwap(privateSwapScope?.purpose) &&
+      request.toChain === 'zcash' &&
+      !isZcashPaymentAddress(request.recipient, 'mainnet')
+    ) {
+      throw noSwapRoute('quote')
     }
     const quote = await this.client.quote(request, { signal, scope: privateSwapScope })
     this.assertQuoteMatchesRequest(quote, request)
@@ -439,18 +451,19 @@ export class RheaSwapService {
       readonly executionId: string
       readonly to: string
       readonly amountZats: string
-      readonly fundingSource?: 'transparent' | 'shielded'
+      readonly fundingSource?: FundingSource
+      readonly from?: string
     }
   ): Promise<number> {
     const record = await this.requireSession(quoteHandle)
-    if (
-      (record.privateSwapScope?.purpose === 'wallet-swap' ||
-        (record.privateSwapScope?.purpose === 'private-swap' &&
-          record.request.fromChain === 'zcash')) &&
-      transfer.fundingSource !== (record.privateSwapScope.zcashFundingSource ?? 'transparent')
-    ) {
-      throw new Error('Swap funding source has changed. Get a new quote.')
-    }
+    const scope = record.privateSwapScope
+    const purpose = scope?.purpose
+    const scopedFundingSource = resolveNewRheaQuoteFundingSource(
+      record.request.fromChain,
+      purpose,
+      scope?.zcashFundingSource
+    )
+    assertZcashDepositSource(transfer, scopedFundingSource, record.request.sender)
     const build = this.readBuild(record)
     if (
       build.execution.kind !== 'zcash-transfer' ||
@@ -1303,6 +1316,14 @@ export class RheaSwapService {
     quote: Quote,
     purpose?: PrivateQuotePurpose
   ): void {
+    if (
+      isWalletSwap(purpose) &&
+      build.fromChain === 'zcash' &&
+      (build.execution.kind !== 'zcash-transfer' ||
+        !isZcashPaymentAddress(build.execution.depositAddress, 'mainnet'))
+    ) {
+      throw noSwapRoute('build')
+    }
     const mismatches = [
       ['isCrossChain', purpose === 'private-cross-chain-withdraw' && !build.isCrossChain],
       [

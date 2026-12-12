@@ -3,7 +3,7 @@ import { cn } from '@/lib/utils'
 
 const styles = {
   error: { text: 'text-danger', background: 'bg-danger/10' },
-  warning: { text: 'text-warning', background: 'bg-warning-surface' },
+  warning: { text: 'text-warning', background: 'wallet-warning-panel' },
   muted: { text: 'text-wallet-secondary', background: 'bg-wallet-surface' }
 } as const
 

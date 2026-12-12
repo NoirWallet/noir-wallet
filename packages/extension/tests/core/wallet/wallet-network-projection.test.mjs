@@ -2,7 +2,7 @@ import { test } from 'node:test'
 import { expect } from '@playwright/test'
 import {
   EMPTY_ACCOUNT_ADDRESSES,
-  hasKeystoneWalletMissingNetworkProjection,
+  networkSwitchFallback,
   inferLegacyAddressNetwork,
   projectWalletNetwork,
   withNetworkAddresses
@@ -98,14 +98,14 @@ test.describe('Wallet network projection', () => {
     ])
   })
 
-  test('blocks a Keystone network switch until every Account has target metadata', () => {
+  test('keeps the selected software account or replaces only an unavailable hardware account', () => {
     const mainnet = { transparent: 't1-main', shielded: 'u1-main' }
     const testnet = { transparent: 'tm-test', shielded: 'utest1-test' }
     const software = {
       id: 'wallet-software',
       name: 'Software',
       keySource: 'software',
-      accounts: [account(mainnet)]
+      accounts: [account(testnet)]
     }
     const keystone = {
       id: 'wallet-keystone',
@@ -114,8 +114,16 @@ test.describe('Wallet network projection', () => {
       accounts: [{ ...account(mainnet), networkAddresses: { mainnet } }]
     }
 
-    expect(hasKeystoneWalletMissingNetworkProjection([software, keystone], 'testnet')).toBe(true)
-    keystone.accounts[0].networkAddresses.testnet = testnet
-    expect(hasKeystoneWalletMissingNetworkProjection([software, keystone], 'testnet')).toBe(false)
+    const unavailable = projectWalletNetwork(keystone, 'testnet')
+    const wallets = [unavailable, software]
+    expect(networkSwitchFallback(wallets, software.id, 'account-0')).toBeNull()
+    expect(networkSwitchFallback(wallets, keystone.id, 'account-0')).toEqual({
+      walletId: software.id,
+      accountId: 'account-0'
+    })
+    expect(() => networkSwitchFallback([unavailable], keystone.id, 'account-0')).toThrow()
+    const restored = projectWalletNetwork(unavailable, 'mainnet')
+    expect(restored.accounts[0].addresses).toEqual(mainnet)
+    expect(networkSwitchFallback([restored], keystone.id, 'account-0')).toBeNull()
   })
 })

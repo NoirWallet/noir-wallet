@@ -1,5 +1,23 @@
 import type { ChainDefinition } from '@/core/chains/registry'
 import type { AccountData, Network, WalletItem } from '@/types'
+import { isZcashHardwareKeySource } from './hardware-wallet-data'
+
+export function isAccountProjected(wallet: WalletItem, account: AccountData): boolean {
+  return (
+    !isZcashHardwareKeySource(wallet.keySource) ||
+    Boolean(account.addresses.transparent && account.addresses.shielded)
+  )
+}
+
+export function firstProjectedAccount(wallets: readonly WalletItem[], visibleOnly = false) {
+  for (const wallet of wallets) {
+    const account = wallet.accounts.find(
+      item => (!visibleOnly || !item.isHidden) && isAccountProjected(wallet, item)
+    )
+    if (account) return { walletId: wallet.id, accountId: account.id }
+  }
+  return null
+}
 
 export type AccountNetworkFamily = ChainDefinition['family']
 

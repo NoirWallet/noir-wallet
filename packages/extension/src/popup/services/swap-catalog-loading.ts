@@ -1,6 +1,7 @@
 import {
   RHEA_SWAP_CHAIN_CATALOG,
   getRheaSwapTokenRouteAddress,
+  type RheaSwapChainDescriptor,
   type RheaSwapToken
 } from '@/core/services/rhea-swap'
 import type { ChainDefinition } from '@/core/chains/registry'
@@ -16,6 +17,24 @@ import {
   getEvmNativeProtocolAssetId
 } from '@/config/asset-market-assets'
 import { getEvmNetworkConfigs } from '@/config/networks'
+import { DEFAULT_NETWORK } from '@/lib/runtime-network'
+
+const testnetDisplayChains: readonly RheaSwapChainDescriptor[] = [
+  ...RHEA_SWAP_CHAIN_CATALOG.filter(chain => chain.walletFamily !== 'evm'),
+  ...getEvmNetworkConfigs('testnet').map(
+    (network): RheaSwapChainDescriptor => ({
+      apiChainId: `${network.numericChainId}`,
+      tokenListChainId: network.numericChainId,
+      blockchain: network.iconChain,
+      displayName: network.displayName,
+      walletFamily: 'evm'
+    })
+  )
+]
+
+export function getSwapChainCatalog(network = DEFAULT_NETWORK) {
+  return network === 'testnet' ? testnetDisplayChains : RHEA_SWAP_CHAIN_CATALOG
+}
 
 export function getSwapCatalogDisplaySeeds(chainIds: readonly number[]): readonly RheaSwapToken[] {
   const supported = new Set(chainIds)
@@ -41,13 +60,16 @@ export function getSwapCatalogDisplaySeeds(chainIds: readonly number[]): readonl
       sources: Object.freeze([]),
       isDisplaySeed: true
     })
-  const builtIn = getEvmNetworkConfigs('mainnet').flatMap(network => {
+  const builtIn = getEvmNetworkConfigs(DEFAULT_NETWORK).flatMap(network => {
     if (!supported.has(network.numericChainId)) return []
-    const descriptor = RHEA_SWAP_CHAIN_CATALOG.find(
+    const descriptor = getSwapChainCatalog().find(
       chain => chain.apiChainId === String(network.numericChainId) && chain.walletFamily === 'evm'
     )
     if (!descriptor) return []
-    const nativeAssetId = getEvmNativeProtocolAssetId(network.chainId)
+    const nativeAssetId =
+      network.networkMode === 'testnet'
+        ? `${network.chainId}/slip44:${network.nativeCurrency.slip44Reference}`
+        : getEvmNativeProtocolAssetId(network.chainId)
     const usdcAssetId = EVM_USDC_PROTOCOL_ASSET_BY_CHAIN_ID[network.chainId]
     return [
       ...(nativeAssetId
@@ -148,10 +170,14 @@ export interface SwapInitialCatalogOptions {
 }
 
 export function getEnabledSwapChains(enabledChains: readonly ChainDefinition[] = []) {
+  return DEFAULT_NETWORK === 'mainnet' ? getSwapDisplayChains(enabledChains) : []
+}
+
+export function getSwapDisplayChains(enabledChains: readonly ChainDefinition[] = []) {
   const seen = new Set<number>()
   return enabledChains.flatMap(chain => {
-    if (chain.network.kind !== 'mainnet') return []
-    const match = RHEA_SWAP_CHAIN_CATALOG.find(candidate =>
+    if (chain.network.kind !== DEFAULT_NETWORK) return []
+    const match = getSwapChainCatalog().find(candidate =>
       chain.family === 'evm'
         ? chain.id === `eip155:${candidate.apiChainId}` && candidate.walletFamily === 'evm'
         : candidate.walletFamily === chain.family
@@ -164,7 +190,7 @@ export function getEnabledSwapChains(enabledChains: readonly ChainDefinition[] =
 
 export function getUnavailableSwapNetworks(enabledChains: readonly ChainDefinition[] = []) {
   const supportedIds = new Set(
-    getEnabledSwapChains(enabledChains).map(chain => `eip155:${chain.apiChainId}`)
+    getSwapDisplayChains(enabledChains).map(chain => `eip155:${chain.apiChainId}`)
   )
   return enabledChains.flatMap(chain => {
     if (chain.family !== 'evm' || supportedIds.has(chain.id)) return []
@@ -189,7 +215,7 @@ export function isSwapAssetOnEnabledChain(
   return Boolean(
     chain &&
     enabledChains &&
-    getEnabledSwapChains(enabledChains).some(enabled => enabled.apiChainId === chain.apiChainId)
+    getSwapDisplayChains(enabledChains).some(enabled => enabled.apiChainId === chain.apiChainId)
   )
 }
 
@@ -201,7 +227,7 @@ export function canReverseSwapPair(
   return Boolean(
     tokenIn &&
     tokenOut &&
-    getEnabledSwapChains(enabledChains).some(chain => chain.apiChainId === tokenOut.rheaChainId)
+    getSwapDisplayChains(enabledChains).some(chain => chain.apiChainId === tokenOut.rheaChainId)
   )
 }
 
@@ -279,13 +305,13 @@ export function getSwapCatalogChainForAsset(assetId?: string | null) {
   }
   const numericChain =
     /^nep245:[^:]+:([0-9]+)_/.exec(assetId)?.[1] ?? /^eip155:([0-9]+)(?:\/|$)/.exec(assetId)?.[1]
-  if (numericChain) return RHEA_SWAP_CHAIN_CATALOG.find(chain => chain.apiChainId === numericChain)
+  if (numericChain) return getSwapChainCatalog().find(chain => chain.apiChainId === numericChain)
   if (assetId.startsWith('bip122:')) {
     const chainId = assetId.split('/')[0]
     const blockchain =
-      chainId === ZCASH_CHAIN_IDS.mainnet
+      chainId === ZCASH_CHAIN_IDS[DEFAULT_NETWORK]
         ? 'zec'
-        : chainId === BITCOIN_CHAIN_IDS.mainnet
+        : chainId === BITCOIN_CHAIN_IDS[DEFAULT_NETWORK]
           ? 'btc'
           : undefined
     return RHEA_SWAP_CHAIN_CATALOG.find(chain => chain.blockchain === blockchain)
@@ -308,15 +334,15 @@ export function getSwapCatalogChainForAsset(assetId?: string | null) {
 }
 
 export function buildInitialSwapCatalogPlan(options: SwapInitialCatalogOptions) {
-  const enabled = getEnabledSwapChains(options.enabledChains)
+  const enabled = getSwapDisplayChains(options.enabledChains)
   const explicitDestination =
     getSwapCatalogChainForAsset(options.destinationAssetId) ??
-    RHEA_SWAP_CHAIN_CATALOG.find(chain => chain.apiChainId === options.destinationApiChainId)
+    getSwapChainCatalog().find(chain => chain.apiChainId === options.destinationApiChainId)
   const preferredAccountChain = options.enabledChains?.find(
     chain => chain.id === options.defaultSourceChainId
   )
   const preferredSource = preferredAccountChain
-    ? getEnabledSwapChains([preferredAccountChain])[0]
+    ? getSwapDisplayChains([preferredAccountChain])[0]
     : undefined
   const source =
     (isSwapAssetOnEnabledChain(options.sourceAssetId, options.enabledChains)
@@ -418,6 +444,7 @@ export function readCachedTokenCatalogByChain(
   direction: 'from' | 'cross-chain-to',
   chainIds: readonly number[]
 ): readonly RheaSwapToken[] {
+  if (DEFAULT_NETWORK === 'testnet') return getSwapCatalogDisplaySeeds(chainIds)
   return mergeTokenCatalogs(
     ...chainIds.map(
       chainId =>
@@ -427,6 +454,7 @@ export function readCachedTokenCatalogByChain(
 }
 
 export async function prewarmInitialSwapCatalog(options: SwapInitialCatalogOptions): Promise<void> {
+  if (DEFAULT_NETWORK === 'testnet') return
   const plan = buildInitialSwapCatalogPlan(options)
   const requests = [
     ...plan.sourceChainIds.map(chainId => ({ direction: 'from' as const, chainId })),
@@ -454,6 +482,11 @@ export async function loadTokenCatalogByChain(
     Partial<Pick<typeof rheaSwapClient, 'readCachedTokens'>> = rheaSwapClient,
   options: { readonly requireComplete?: boolean } = {}
 ): Promise<readonly RheaSwapToken[]> {
+  if (DEFAULT_NETWORK === 'testnet') {
+    const tokens = getSwapCatalogDisplaySeeds(chainIds)
+    if (!isCancelled()) onTokens(tokens)
+    return tokens
+  }
   const requestId = createDebugRequestId(`swap-catalog-${direction}`)
   const startedAt = performance.now()
   const uniqueChainIds = [...new Set(chainIds)]

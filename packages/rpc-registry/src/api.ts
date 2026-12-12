@@ -7,9 +7,15 @@ const REGISTRY_PATH = '/v1/rpc-endpoints'
 const ZERO_INDEXER_PATH = '/v1/zero-indexer-endpoints'
 const DAPP_PATH = '/v1/dapps'
 
+export interface BonsaiBindings {
+  ZCASH_BONSAI_CHROME_STORE_ENABLED?: unknown
+  ZCASH_BONSAI_NON_STORE_ENABLED?: unknown
+}
+
 export async function handleRegistryRequest(
   request: Request,
-  loadStatus: () => Promise<MonitorStatus>
+  loadStatus: () => Promise<MonitorStatus>,
+  bindings: BonsaiBindings = {}
 ): Promise<Response> {
   const url = new URL(request.url)
   if (
@@ -37,13 +43,26 @@ export async function handleRegistryRequest(
 
   const registry =
     url.searchParams.get('scope') === 'multichain' ? RPC_REGISTRY : ZCASH_RPC_REGISTRY
-  const headers = registryHeaders(true)
+  let published = registry
   try {
-    return Response.json(publishRpcRegistry(registry, await loadStatus()), { headers })
+    published = publishRpcRegistry(registry, await loadStatus())
   } catch {
     console.error(JSON.stringify({ event: 'rpc_registry_quarantine_read_failed' }))
-    return Response.json(registry, { headers })
   }
+
+  const bonsaiEnabled = {
+    chromeStore: bindings.ZCASH_BONSAI_CHROME_STORE_ENABLED === 'true',
+    nonStore: bindings.ZCASH_BONSAI_NON_STORE_ENABLED === 'true'
+  }
+  return Response.json(
+    {
+      ...published,
+      chains: published.chains.map(chain =>
+        chain.id === 'zcash-mainnet' ? { ...chain, bonsaiEnabled } : chain
+      )
+    },
+    { headers: registryHeaders(true) }
+  )
 }
 
 function registryHeaders(dynamic = false): HeadersInit {

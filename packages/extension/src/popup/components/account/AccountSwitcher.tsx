@@ -12,6 +12,7 @@ import * as DialogPrimitive from '@radix-ui/react-dialog'
 import type { DAppExecutionModeScope } from '@/core/dapp/dapp-execution-mode'
 import { useIncognitoSetupStore } from '@/store/incognito-setup-store'
 import { useWalletStore } from '@/store/wallet-store'
+import { useBonsaiAddress } from '@/popup/hooks/usePortfolioSnapshot'
 import { useSettingsStore } from '@/store/settings-store'
 import { getAccountDisplayName, formatSortAddress } from '@/lib/format'
 import type { AccountNetworksCatalogView } from '@/popup/services/account-networks-client'
@@ -19,6 +20,9 @@ import {
   accountNetworkIconChain,
   accountNetworkLabel,
   evmExecutionAddresses,
+  receivingAddresses,
+  zcashAddressSource,
+  zcashFundingLabels,
   zcashSettingsPath
 } from '@/popup/services/account-network-presentation'
 import {
@@ -29,6 +33,8 @@ import type { AccountSwitchProps } from '@/popup/hooks/useAccountSwitch'
 import { useNavigate } from '@/popup/provider/Router'
 import { CopyFeedbackIcon, CopyToast, useCopyToClipboard } from '../common/CopyToast'
 import { ChainIcon } from '../common/ChainIcon'
+import { TokenIcon } from '../tokens/TokenIcon'
+import { LegacyAddressToggle, ZcashFundingBadge } from '../zcash/ZcashFundingBadge'
 import evmGroupIcon from '@/images/figma-evm-group.svg'
 import { Popover, PopoverContent, PopoverTrigger } from '../ui/popover'
 import { Skeleton } from '../ui/skeleton'
@@ -168,8 +174,12 @@ function AccountAddressPopover({
       network.addresses.find(candidate => candidate.preferredForReceive) ?? network.addresses[0]
     return address ? [{ network, address }] : []
   })
-  const zcashAddresses = [...(zcash?.addresses ?? [])].sort(
-    (left, right) => Number(left.privacy === 'shielded') - Number(right.privacy === 'shielded')
+  const bonsai = useBonsaiAddress(account.walletId, account.accountId)
+  const [legacyExpanded, setLegacyExpanded] = useState(false)
+  const { addresses: zcashAddresses, legacyToggleAddress } = receivingAddresses(
+    zcash,
+    bonsai,
+    legacyExpanded
   )
   const evmAddress =
     evmMode === 'public'
@@ -200,48 +210,41 @@ function AccountAddressPopover({
         {total}
       </button>
       {zcash && zcashAddresses.length > 0 && (
-        <div className="flex items-start gap-2.5 pb-2">
-          <ChainIcon
-            chain={accountNetworkIconChain(zcash)}
-            width={26}
-            height={26}
-            className="mt-1 size-[26px] shrink-0 rounded-[5px]"
-          />
-          <div className="min-w-0 flex-1">
-            <div className="flex min-w-0 items-center justify-between gap-1">
-              <p className="truncate text-sm leading-[18px]">Zcash</p>
-              <button
-                type="button"
-                aria-label="Open Zcash settings"
-                title="Zcash settings"
-                onClick={onOpenZcashSettings}
-                className="wallet-interactive flex size-6 shrink-0 items-center justify-center rounded-md text-muted hover:bg-white/8 hover:text-foreground active:bg-white/12 focus-visible:outline-2 focus-visible:outline-primary"
-              >
-                <Icon icon="lucide:settings" width={15} height={15} />
-              </button>
-            </div>
-            {zcashAddresses.map(address => (
+        <div className="pb-2">
+          <div className="mb-1 flex min-w-0 items-center gap-2.5">
+            <TokenIcon symbol="ZEC" nativeChain="zcash" size={26} />
+            <p className="flex-1 truncate text-sm leading-[18px]">Zcash</p>
+            <button
+              type="button"
+              aria-label="Open Zcash settings"
+              title="Zcash settings"
+              onClick={onOpenZcashSettings}
+              className="wallet-interactive flex size-6 shrink-0 items-center justify-center rounded-md text-muted hover:bg-white/8 hover:text-foreground active:bg-white/12 focus-visible:outline-2 focus-visible:outline-primary"
+            >
+              <Icon icon="lucide:settings-2" width={16} height={16} />
+            </button>
+          </div>
+          {zcashAddresses.map(address => {
+            const source = zcashAddressSource(address)
+            return (
               <div
                 key={`${address.scheme}:${address.value}`}
-                className="flex min-h-8 min-w-0 flex-wrap items-center gap-x-1 gap-y-1 py-1"
+                className="flex min-h-8 min-w-0 items-center py-1"
               >
-                <span
-                  className={cn(
-                    'shrink-0 rounded px-1.5 py-0.5 text-[10px]',
-                    address.privacy === 'shielded'
-                      ? 'bg-primary/15 text-primary'
-                      : 'border border-white/10 text-wallet-secondary'
-                  )}
-                >
-                  {address.privacy === 'shielded' ? 'Shield' : 'Transparent'}
-                </span>
-                <span className="ml-auto flex shrink-0 items-center gap-1">
-                  <span className="shrink-0 whitespace-nowrap font-mono text-xs leading-[18px] text-muted">
+                {source && <ZcashFundingBadge source={source} />}
+                {address.value === legacyToggleAddress && (
+                  <LegacyAddressToggle
+                    expanded={legacyExpanded}
+                    onToggle={() => setLegacyExpanded(expanded => !expanded)}
+                  />
+                )}
+                <span className="ml-auto flex min-w-0 items-center gap-1">
+                  <span className="truncate font-mono text-[11px] leading-[18px] text-muted">
                     {formatSortAddress(address.value)}
                   </span>
                   <button
                     type="button"
-                    aria-label={`Copy Zcash ${address.privacy} address`}
+                    aria-label={`Copy Zcash ${source ? zcashFundingLabels[source] : address.privacy} address`}
                     title="Copy address"
                     onClick={() => onCopy(address.value, `${keyPrefix}-zcash-${address.scheme}`)}
                     className="wallet-interactive flex size-6 shrink-0 items-center justify-center rounded-md text-muted hover:bg-white/8 hover:text-foreground active:bg-white/12 focus-visible:outline-2 focus-visible:outline-primary"
@@ -254,8 +257,8 @@ function AccountAddressPopover({
                   </button>
                 </span>
               </div>
-            ))}
-          </div>
+            )
+          })}
         </div>
       )}
       {evm.length > 0 && (

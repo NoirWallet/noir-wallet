@@ -2,6 +2,41 @@ import { backgroundZcashWalletRuntime } from './zcash-wallet-runtime'
 import { rehydrateWalletStore, useWalletStore } from '@/store/wallet-store'
 import { credentialLifecycle } from './credential-lifecycle'
 import { accountContextTransition, type WalletAccountContext } from './account-context-transition'
+import { networkSwitchFallback } from '@/store/wallet-network-projection'
+import { isAccountProjected } from '@/core/wallet/account-network-selection'
+
+async function commitSelection(
+  target: WalletAccountContext,
+  previous: WalletAccountContext | null
+) {
+  const { walletId, accountId } = target
+  await backgroundZcashWalletRuntime.switchAccountAuthoritatively(walletId, accountId)
+  try {
+    return await credentialLifecycle.selectActiveAccount(walletId, accountId)
+  } catch (error) {
+    if (previous && (previous.walletId !== walletId || previous.accountId !== accountId)) {
+      try {
+        await backgroundZcashWalletRuntime.switchAccountAuthoritatively(
+          previous.walletId,
+          previous.accountId
+        )
+      } catch {
+        throw new Error('Active Account selection failed and the V1 pointer rollback failed')
+      }
+    }
+    throw error
+  }
+}
+
+export async function selectProjectedAccountForNetworkSwitch() {
+  const { wallets, currentWalletId, currentAccountId } = useWalletStore.getState()
+  if (!currentWalletId || !currentAccountId) return
+  const target = networkSwitchFallback(wallets, currentWalletId, currentAccountId)
+  if (!target) return
+  const previous = { walletId: currentWalletId, accountId: currentAccountId }
+  await commitSelection(target, previous)
+  return () => commitSelection(previous, target)
+}
 
 export async function switchActiveAccountPersistently(
   walletId: string,
@@ -25,8 +60,10 @@ export async function switchActiveAccountPersistently(
     validateTarget: () => {
       const wallet = useWalletStore.getState().getWallet(walletId)
       if (!wallet) throw new Error('Wallet not found')
-      if (!wallet.accounts.some(account => account.id === accountId)) {
-        throw new Error('Account not found')
+      const account = wallet.accounts.find(item => item.id === accountId)
+      if (!account) throw new Error('Account not found')
+      if (!isAccountProjected(wallet, account)) {
+        throw new Error('Connect this hardware wallet on the current network first.')
       }
     },
     commit: async () => {
@@ -38,22 +75,7 @@ export async function switchActiveAccountPersistently(
       ) {
         throw new Error('Account switch was superseded. Please try again.')
       }
-      await backgroundZcashWalletRuntime.switchAccountAuthoritatively(walletId, accountId)
-      try {
-        return await credentialLifecycle.selectActiveAccount(walletId, accountId)
-      } catch (error) {
-        if (previous && (previous.walletId !== walletId || previous.accountId !== accountId)) {
-          try {
-            await backgroundZcashWalletRuntime.switchAccountAuthoritatively(
-              previous.walletId,
-              previous.accountId
-            )
-          } catch {
-            throw new Error('Active Account selection failed and the V1 pointer rollback failed')
-          }
-        }
-        throw error
-      }
+      return commitSelection(target, previous)
     }
   })
 }

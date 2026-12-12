@@ -8,7 +8,7 @@ import {
 import { getRpcTargets, probeAllTargets } from './probes'
 import { sendSlackNotification } from './slack'
 import { resultKey, type ProbeResult } from './types'
-import { handleRegistryRequest } from './api'
+import { handleRegistryRequest, type BonsaiBindings } from './api'
 import { serveStatusPage } from './status-page'
 import { RPC_REGISTRY } from './registry'
 import {
@@ -26,7 +26,7 @@ const SCHEDULE_INTERVAL_MS = 5 * 60_000
 const ROTATION_SIZE = 3
 const SLOTS_PER_HOUR = 12
 
-interface Env {
+interface Env extends BonsaiBindings {
   SLACK_WEBHOOK_URL: string
   MONITOR_COORDINATOR: DurableObjectNamespace<MonitorCoordinator>
 }
@@ -126,8 +126,10 @@ export default {
     if (request.method === 'GET' && new URL(request.url).pathname === '/') {
       return serveStatusPage(() => env.MONITOR_COORDINATOR.getByName(COORDINATOR_NAME).getStatus())
     }
-    return handleRegistryRequest(request, () =>
-      env.MONITOR_COORDINATOR.getByName(COORDINATOR_NAME).getStatus()
+    return handleRegistryRequest(
+      request,
+      () => env.MONITOR_COORDINATOR.getByName(COORDINATOR_NAME).getStatus(),
+      env
     )
   },
   scheduled(controller, env, ctx): void {

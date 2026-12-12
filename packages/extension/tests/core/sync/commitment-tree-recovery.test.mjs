@@ -93,30 +93,56 @@ describe('commitment tree recovery', () => {
     assert.equal(operations, 1)
   })
 
-  it('preserves the transparent history spend guard after one recovery attempt', async () => {
+  it('reads transparent history before retrying a blocked build, never after submission', async () => {
     const incomplete = new Error('Transparent inputs need more history')
     incomplete.name = 'TransparentHistoryIncomplete'
-    let recoveries = 0
-    let attempts = 0
+    const unknown = new Error('Broadcast response lost')
+    unknown.name = 'TransactionSubmissionUnknown'
+    let reads = 0
+    let submissions = 0
 
     await assert.rejects(
       runWithCommitmentTreeRecovery({
         refresh: async () => {},
-        recover: async () => {
-          recoveries += 1
+        recover: async () => assert.fail('Block scans cannot complete transparent history'),
+        recoverTransparentHistory: async () => {
+          reads += 1
         },
         pendingScanBlocks: async () => assert.fail('History recovery must not require a lag check'),
         operation: async () => {
-          attempts += 1
-          throw incomplete
+          if (!reads) throw incomplete
+          submissions += 1
+          throw unknown
         }
       }),
-      error => error === incomplete
+      error => error === unknown
     )
 
-    assert.equal(recoveries, 1)
-    assert.equal(attempts, 2)
+    assert.equal(reads, 1)
+    assert.equal(submissions, 1)
   })
+
+  for (const prepared of [false, true])
+    it(`returns sync required if history stays incomplete (prepared: ${prepared})`, async () => {
+      const incomplete = new Error('Transparent inputs need more history')
+      incomplete.name = 'TransparentHistoryIncomplete'
+      let attempts = 0
+
+      await assert.rejects(
+        runWithCommitmentTreeRecovery({
+          refresh: async () => {},
+          recover: async () => assert.fail('Block scans cannot complete the history window'),
+          pendingScanBlocks: async () => assert.fail('History rejection is not a scan lag error'),
+          operation: async () => {
+            attempts += 1
+            throw incomplete
+          },
+          recoverTransparentHistory: prepared ? undefined : async () => {}
+        }),
+        { code: ZCASH_SYNC_REQUIRED }
+      )
+      assert.equal(attempts, prepared ? 1 : 2)
+    })
 
   for (const [pending, remaining, success] of [
     [292, 0, true],
@@ -166,6 +192,30 @@ describe('commitment tree recovery', () => {
     })
   }
 
+  it('rescans an unscanned Bonsai tip once and preserves a failed activation check after catch-up', async () => {
+    const activation = new Error('Unable to confirm NU8 activation on the synced chain.')
+    activation.name = 'BonsaiActivationUnknown'
+    let pending = 1
+    let attempts = 0
+    const check = () =>
+      runWithCommitmentTreeRecovery({
+        refresh: async () => {},
+        pendingScanBlocks: async () => pending,
+        recover: async blocks => {
+          assert.equal(blocks, 1)
+          pending = 0
+        },
+        operation: async () => {
+          attempts += 1
+          throw activation
+        }
+      })
+    await assert.rejects(check(), error => error === activation)
+    assert.equal(attempts, 2)
+    await assert.rejects(check(), error => error === activation)
+    assert.equal(attempts, 3)
+  })
+
   it('matches the WASM error and wraps all PCZT build paths', () => {
     assert.equal(
       isIncompleteCommitmentTreeError(
@@ -187,7 +237,7 @@ describe('commitment tree recovery', () => {
       const methodIndex = worker.indexOf(method)
       assert.notEqual(methodIndex, -1)
       const wrapperIndex = worker.lastIndexOf('runWithFreshCommitmentTrees(', methodIndex)
-      assert.ok(wrapperIndex !== -1 && methodIndex - wrapperIndex < 1_500)
+      assert.ok(wrapperIndex !== -1 && methodIndex - wrapperIndex < 2_100)
     }
   })
 })

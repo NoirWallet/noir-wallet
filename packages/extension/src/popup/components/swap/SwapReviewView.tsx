@@ -30,11 +30,12 @@ import { ChainIcon } from '../common/ChainIcon'
 import { AmountDisplay } from '../common/AmountDisplay'
 import { TransactionNotice } from '../transaction/TransactionNotice'
 import type { FundingSource } from '@/types/wallet'
+import { isFundingSource } from '@/core/zcash/address'
 
 export interface SwapReviewAccount {
   readonly name?: string
   readonly address?: string
-  readonly badge?: 'Public' | 'Incognito' | 'Shield' | 'Transparent' | 'Confidential'
+  readonly badge?: 'Public' | 'Incognito' | 'Confidential' | FundingSource
 }
 
 interface SwapReviewViewProps {
@@ -168,13 +169,7 @@ export function SwapReviewView({
   const sourceAddress = sourceAccount?.address ?? sourceTransferDetails?.sender
   const sourceNetwork = sourceTransferDetails?.network ?? formatChainName(tokenIn.blockchain)
   const destinationNetwork = destinationDetails?.network ?? formatChainName(tokenOut.blockchain)
-  const sourceBadge =
-    sourceAccount?.badge ??
-    (fundingSource === 'shielded'
-      ? 'Shield'
-      : fundingSource === 'transparent'
-        ? 'Transparent'
-        : undefined)
+  const sourceBadge = sourceAccount?.badge ?? fundingSource
   const actionLabel = combinedNetworkFee
     ? 'Approve & Swap'
     : hasSigningReview
@@ -575,20 +570,13 @@ function SwapReviewParty({
   readonly account: SwapReviewAccount
 }) {
   const { name, badge, address } = account
-  const domain =
-    badge === 'Public'
-      ? 'public'
-      : badge === 'Incognito'
-        ? 'private'
-        : badge === 'Shield'
-          ? 'shield'
-          : undefined
+  const domain = badge === 'Public' ? 'public' : badge === 'Incognito' ? 'private' : undefined
   return (
     <TransactionReviewParty
       {...layout}
       accountName={name}
       domain={domain}
-      badge={badge === 'Transparent' ? <ZcashFundingBadge source="transparent" /> : undefined}
+      badge={isFundingSource(badge) ? <ZcashFundingBadge source={badge} /> : undefined}
       confidential={badge === 'Confidential'}
       address={address}
     />

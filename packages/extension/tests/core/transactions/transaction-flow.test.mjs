@@ -46,7 +46,7 @@ const dappHandlerSource = readFileSync(
 
 describe('Cross-chain transaction lifecycle regressions', () => {
   it('notifies the popup before a lightweight post-broadcast refresh', () => {
-    const completionMessage = backgroundSource.indexOf("type: 'ZCASH_TX_COMPLETED'")
+    const completionMessage = backgroundSource.indexOf('transactionRecorder.publishCompletion(')
     const backgroundRefresh = backgroundSource.indexOf(
       'void refreshAfterOnChainBroadcast',
       completionMessage

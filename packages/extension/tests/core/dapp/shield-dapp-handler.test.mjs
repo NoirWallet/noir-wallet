@@ -5,6 +5,8 @@ import {
   resolveShieldDappScope
 } from '../../../src/background/shield-dapp-handler.ts'
 import { ShieldProviderError } from '../../../src/core/dapp/shield-provider.ts'
+import { ConfidentialFundingCoordinator } from '../../../src/background/confidential-funding-coordinator.ts'
+import { TransactionSubmissionUnknownError, ZcashFeeQuoteExpiredError } from '../../../src/core/zcash/transfer-result.ts'
 
 const scope = {
   network: 'mainnet',
@@ -13,6 +15,7 @@ const scope = {
 }
 const operationId = 'd065c72d-9db6-411d-ab1b-f5e977b5c55a'
 const site = 'https://shop.example'
+const depositAddress = 't1Ku2KLyndDPsR32jwnrTMd3yvi9tfFP8ML'
 
 function authorizedShieldInput(method, coordinator, extras = {}) {
   return {
@@ -238,69 +241,459 @@ test('Shield receive approval shows the source account, quote, and network fee',
   })
 })
 
-test('ZEC receive confirms by broadcasting the transparent deposit', async () => {
-  const depositAddress = 't1Ku2KLyndDPsR32jwnrTMd3yvi9tfFP8ML'
+test('Shield Deposit renews its fee within the original approval', async testContext => {
+  const payloadFingerprint = 'd'.repeat(64)
+  const chainId = 'bip122:00040fe8ec8471911baa1db1266ea15d'
+  const assetId = `${chainId}/slip44:133`
+  const payment = Object.freeze({
+    ...scope,
+    depositId: operationId,
+    requestId: payloadFingerprint,
+    depositAddress,
+    amountRaw: '10000000',
+    feeZats: '15000',
+    marginalFeeZats: 5000,
+    feeQuoteId: 'approved-rate',
+    submissionDeadline: Date.now() + 60_000
+  })
   const calls = []
-  let summary = null
-  const result = await handleShieldDAppRequest(
-    grantedSite({
-      method: 'shield_receive',
-      params: {
-        layer: 'near-confidential',
-        source: {
-          chainId: 'bip122:00040fe8ec8471911baa1db1266ea15d',
-          assetId: 'bip122:00040fe8ec8471911baa1db1266ea15d/slip44:133'
-        },
-        amount: '0.10'
-      },
-      coordinator: {
-        prepareShieldDappReceive: async () => ({
-          planId: operationId,
-          phase: 'awaiting-payment',
-          payloadFingerprint: 'd'.repeat(64),
-          amount: '0.10',
-          symbol: 'ZEC',
-          chainName: 'Zcash',
-          assetId: 'bip122:00040fe8ec8471911baa1db1266ea15d/slip44:133',
-          sourceAddress: depositAddress,
-          expectedReceive: '0.099',
-          expectedSymbol: 'ZEC'
-        }),
-        submitShieldDappZcashReceive: async input => {
-          calls.push(input.operationId)
-          return {
-            id: input.operationId,
-            layer: 'near-confidential',
-            action: 'receive',
-            status: 'processing',
-            depositAddress
-          }
-        },
-        confirm: async () => {
-          throw new Error('not called')
-        },
-        cancel: async () => {
-          throw new Error('not called')
-        }
-      },
-      scope,
-      requestApproval: async (action, approval) => {
-        summary = { action, approval }
-        return true
-      }
-    })
-  )
-
-  assert.equal(summary.action, 'shieldReceive')
-  assert.equal(summary.approval.symbol, 'ZEC')
-  assert.equal(summary.approval.chainName, 'Zcash')
-  assert.deepEqual(calls, [operationId])
-  assert.deepEqual(result, {
+  let latest = payment
+  let failSubmission
+  const report = {
     id: operationId,
     layer: 'near-confidential',
     action: 'receive',
     status: 'processing',
     depositAddress
+  }
+  const unexpectedPlanAction = () => assert.fail('External payment must not confirm or cancel an internal plan')
+  const input = grantedSite({
+    method: 'shield_receive',
+    params: {
+      layer: 'near-confidential',
+      source: { chainId, assetId },
+      amount: '0.10'
+    },
+    coordinator: {
+      prepareShieldDappReceive: async () => ({
+        planId: operationId,
+        phase: 'awaiting-payment',
+        payloadFingerprint,
+        amount: '0.10',
+        symbol: 'ZEC',
+        chainName: 'Zcash',
+        assetId,
+        sourceAddress: depositAddress,
+        expectedReceive: '0.099',
+        expectedSymbol: 'ZEC'
+      }),
+      quoteShieldDappZcashReceive: async (input, reviewed) => {
+        calls.push('quote')
+        assert.deepEqual(input, { scope, operationId, payloadFingerprint })
+        if (reviewed) assert.equal(reviewed, payment)
+        return latest
+      },
+      submitShieldDappZcashReceive: async ({ payment: approvedPayment, verifySite }) => {
+        calls.push('submit')
+        assert.equal(approvedPayment, latest)
+        await verifySite()
+        if (failSubmission) throw failSubmission()
+        return { ...report, id: approvedPayment.depositId }
+      },
+      confirm: unexpectedPlanAction,
+      cancel: unexpectedPlanAction
+    },
+    scope
+  })
+  const assertActive = () => {}
+  const confirmReceive = (requestApproval, overrides) =>
+    handleShieldDAppRequest({ ...input, requestApproval, ...overrides })
+
+  for (const { name, feeZats, refreshedFee, quoteCount } of [
+    {
+      name: 'a renewed same-price quote submits in one confirmation',
+      feeZats: '15000',
+      quoteCount: 1
+    },
+    {
+      name: 'a changed total requires another confirmation in the same approval',
+      feeZats: '17000',
+      refreshedFee: '0.00017',
+      quoteCount: 3
+    }
+  ]) {
+    calls.length = 0
+    latest = payment
+    await testContext.test(name, async () => {
+      const result = await confirmReceive(async (action, approval, { shieldDeposit }) => {
+        calls.push('approve')
+        assert.equal(action, 'shieldReceive')
+        assert.equal(approval.symbol, 'ZEC')
+        assert.equal(approval.chainName, 'Zcash')
+        assert.equal(approval.networkFee, '0.00015')
+        assert.equal(approval.networkFeeSymbol, 'ZEC')
+        assert.equal(approval.networkFeeExpiresAt, String(payment.submissionDeadline))
+        assert.equal('feeQuoteId' in approval, false)
+        latest = {
+          ...payment,
+          feeZats,
+          feeQuoteId: 'renewed-rate',
+          submissionDeadline: payment.submissionDeadline + 1000
+        }
+        if (refreshedFee) {
+          const fee = {
+            networkFee: refreshedFee,
+            networkFeeExpiresAt: String(latest.submissionDeadline)
+          }
+          assert.deepEqual(await shieldDeposit.refresh(), fee)
+          assert.deepEqual(await shieldDeposit.confirm(approval.networkFee, assertActive), fee)
+          assert.equal(calls.includes('submit'), false)
+        }
+        assert.equal(await shieldDeposit.confirm(refreshedFee ?? approval.networkFee, assertActive), undefined)
+        return true
+      })
+      assert.deepEqual(calls, ['quote', 'approve', ...Array(quoteCount).fill('quote'), 'submit'])
+      assert.deepEqual(result, report)
+    })
+  }
+
+  calls.length = 0
+  latest = payment
+  await testContext.test('the final typed fee rejection returns a new review and allows retry', async () => {
+    failSubmission = () => {
+      latest = {
+        ...payment,
+        feeZats: '19000',
+        feeQuoteId: 'replacement-rate',
+        submissionDeadline: payment.submissionDeadline + 1000
+      }
+      return new ZcashFeeQuoteExpiredError()
+    }
+    const result = await confirmReceive(async (_action, approval, { shieldDeposit }) => {
+      calls.push('approve')
+      const fee = await shieldDeposit.confirm(approval.networkFee, assertActive)
+      assert.deepEqual(fee, {
+        networkFee: '0.00019',
+        networkFeeExpiresAt: String(latest.submissionDeadline)
+      })
+      assert.deepEqual(calls, ['quote', 'approve', 'quote', 'submit', 'quote'])
+      failSubmission = undefined
+      assert.equal(await shieldDeposit.confirm(fee.networkFee, assertActive), undefined)
+      return true
+    })
+    assert.equal(result.status, 'processing')
+    assert.deepEqual(calls, ['quote', 'approve', 'quote', 'submit', 'quote', 'quote', 'submit'])
+  })
+
+  calls.length = 0
+  latest = payment
+  await testContext.test('cancelling after re-review prevents both refresh and payment', async () => {
+    let closedHooks
+    await assert.rejects(confirmReceive(async (_action, approval, { shieldDeposit }) => {
+      closedHooks = shieldDeposit
+      latest = { ...payment, feeZats: '17000' }
+      const fee = await shieldDeposit.confirm(approval.networkFee, assertActive)
+      assert.equal(fee.networkFee, '0.00017')
+      return false
+    }), { code: 4001 })
+    await assert.rejects(closedHooks.refresh(), { code: 4001 })
+    await assert.rejects(closedHooks.confirm('0.00017', assertActive), { code: 4001 })
+    assert.deepEqual(calls, ['quote', 'quote'])
+  })
+
+  latest = payment
+  calls.length = 0
+  let connected = true
+  await assert.rejects(
+    confirmReceive(
+      async (_action, approval, { shieldDeposit }) => {
+        connected = false
+        await shieldDeposit.confirm(approval.networkFee, assertActive)
+        return true
+      },
+      { walletConnected: async () => connected }
+    ),
+    { code: 4100 }
+  )
+  assert.deepEqual(calls, ['quote'])
+
+  const unknown = new TransactionSubmissionUnknownError('ab'.repeat(32))
+  failSubmission = () => unknown
+  calls.length = 0
+  await assert.rejects(
+    confirmReceive(async (_action, approval, { shieldDeposit }) => {
+      await shieldDeposit.confirm(approval.networkFee, assertActive)
+      return true
+    }),
+    error => error === unknown
+  )
+  assert.deepEqual(calls, ['quote', 'quote', 'submit'])
+
+  let active = true
+  calls.length = 0
+  const coordinator = {
+    ...input.coordinator,
+    quoteShieldDappZcashReceive: async (order, reviewed) => {
+      if (reviewed) active = false
+      return input.coordinator.quoteShieldDappZcashReceive(order, reviewed)
+    }
+  }
+  await assert.rejects(
+    confirmReceive(
+      async (_action, approval, { shieldDeposit }) => {
+        await shieldDeposit.confirm(approval.networkFee, () => {
+          if (!active) throw new Error('Approval closed')
+        })
+        return true
+      },
+      { coordinator }
+    ),
+    /Approval closed/
+  )
+  assert.deepEqual(calls, ['quote', 'quote'])
+})
+
+test('the native Shield deposit enforces expiry and coalesces duplicate confirmations', async testContext => {
+  const source = { chainId: 'bip122:00040fe8ec8471911baa1db1266ea15d' }
+  const now = 1_000
+  const deposit = {
+    ...scope,
+    depositId: operationId,
+    requestId: 'request-one',
+    source,
+    depositAddress: 'deposit-address',
+    refundAddress: 'refund-address',
+    amountRaw: '10000000',
+    expectedOutputRaw: '9800000',
+    minimumOutputRaw: '9700000',
+    expiresAt: now + 60_000,
+    phase: 'awaiting-payment'
+  }
+  let record = deposit
+  let clock = now
+  let feeHasChanged = false
+  let broadcastCount = 0
+  const payment = Object.freeze({
+    ...deposit,
+    accountIndex: 0,
+    feeZats: '15000',
+    marginalFeeZats: 5000,
+    feeQuoteId: 'approved-fee-quote',
+    submissionDeadline: now + 30_000
+  })
+  const coordinator = new ConfidentialFundingCoordinator({
+    network: scope.network,
+    now: () => clock,
+    evmNetworks: [],
+    store: { getExternalDeposit: async () => record },
+    scheduleMonitoring: async () => {},
+    quoteZcashShieldDeposit: async () => payment,
+    broadcastZcashShieldDeposit: async (approvedPayment, verifySite) => {
+      assert.equal(approvedPayment, payment)
+      await verifySite()
+      if (feeHasChanged) throw new ZcashFeeQuoteExpiredError()
+      broadcastCount += 1
+      const txHash = 'ab'.repeat(32)
+      record = { ...deposit, phase: 'processing', originTxHash: txHash }
+      return { txHash }
+    }
+  })
+  testContext.mock.method(coordinator, 'readShieldDappStatus', async () => ({
+    status: record.phase
+  }))
+  const quoteInput = { scope, operationId, payloadFingerprint: deposit.requestId }
+  assert.equal(await coordinator.quoteShieldDappZcashReceive(quoteInput), payment)
+  const input = { payment, verifySite: async () => {} }
+
+  clock = deposit.expiresAt
+  await assert.rejects(coordinator.quoteShieldDappZcashReceive(quoteInput), /quote has expired/i)
+  await assert.rejects(coordinator.submitShieldDappZcashReceive(input), /quote has expired/i)
+  clock = payment.submissionDeadline
+  await assert.rejects(coordinator.submitShieldDappZcashReceive(input), ZcashFeeQuoteExpiredError)
+  clock = now
+  for (const change of [
+    { depositAddress: 'new-deposit-address' },
+    { refundAddress: deposit.refundAddress.toUpperCase() },
+    { amountRaw: '20000000' },
+    { expectedOutputRaw: '9900000' },
+    { minimumOutputRaw: '9800000' },
+    { expiresAt: deposit.expiresAt + 1 }
+  ]) {
+    record = { ...deposit, ...change }
+    await assert.rejects(
+      coordinator.quoteShieldDappZcashReceive(quoteInput, payment),
+      /deposit is unavailable/i
+    )
+    await assert.rejects(coordinator.submitShieldDappZcashReceive(input), /deposit is unavailable/i)
+  }
+  record = deposit
+  feeHasChanged = true
+  await assert.rejects(coordinator.submitShieldDappZcashReceive(input), ZcashFeeQuoteExpiredError)
+  assert.equal(broadcastCount, 0)
+  assert.equal(record.phase, 'awaiting-payment')
+
+  feeHasChanged = false
+  const first = coordinator.submitShieldDappZcashReceive(input)
+  const duplicate = coordinator.submitShieldDappZcashReceive(input)
+  assert.deepEqual(await Promise.all([first, duplicate]), [
+    { status: 'processing' },
+    { status: 'processing' }
+  ])
+  assert.deepEqual(await coordinator.submitShieldDappZcashReceive(input), { status: 'processing' })
+  assert.equal(broadcastCount, 1)
+})
+
+test('a typed payer fee rejection leaves the Shield deposit retryable with a newly reviewed fee', async testContext => {
+  const replaceProperty = (target, key, value) => {
+    const original = Object.getOwnPropertyDescriptor(target, key)
+    Object.defineProperty(target, key, { configurable: true, value })
+    testContext.after(() => {
+      if (original) Object.defineProperty(target, key, original)
+      else delete target[key]
+    })
+  }
+  const storage = {
+    async get() {
+      return {}
+    },
+    async set() {},
+    async remove() {}
+  }
+  replaceProperty(navigator, 'locks', { request: async (_name, operation) => operation() })
+  replaceProperty(globalThis, 'location', {
+    href: 'chrome-extension://test/index.html',
+    pathname: '/index.html'
+  })
+  replaceProperty(globalThis, 'chrome', {
+    storage: { local: storage, session: storage, onChanged: { addListener() {} } },
+    runtime: {
+      id: 'test',
+      getURL: path => `chrome-extension://test${path}`,
+      async sendMessage() {}
+    }
+  })
+  const [
+    { broadcastShieldZcashDeposit, quoteShieldZcashDeposit },
+    { syncScheduler },
+    { transactionRecorder },
+    { backgroundZcashWalletRuntime },
+    { zcashTxMonitor },
+    { useWalletStore }
+  ] = await Promise.all([
+    import('../../../src/background/shield-zcash-deposit-broadcast.ts'),
+    import('../../../src/background/sync-scheduler.ts'),
+    import('../../../src/background/transaction-recorder.ts'),
+    import('../../../src/background/zcash-wallet-runtime.ts'),
+    import('../../../src/background/zcash-tx-monitor.ts'),
+    import('../../../src/store/wallet-store.ts')
+  ])
+  const refundAddress = 't1Hxw6JqWMnhDK5jRCieg5bFHM2qt7UtQvu'
+  const accountIndex = 2
+  const accountKey = `${scope.network}_${scope.keyDomainId}_${scope.accountId}`
+  const feeQuote = { id: 'reviewed-fee-rate', standardMarginalFeeZats: 5000, expiresAt: Date.now() + 60_000 }
+  const deposit = {
+    ...scope,
+    depositId: operationId,
+    requestId: 'request-one',
+    depositAddress,
+    refundAddress,
+    amountRaw: '10000000',
+    expectedOutputRaw: '9900000',
+    minimumOutputRaw: '9800000',
+    expiresAt: feeQuote.expiresAt + 60_000
+  }
+  const transactions = []
+  replaceProperty(globalThis, 'indexedDB', {
+    open() {
+      const request = {
+        result: {
+          transaction: () => ({
+            objectStore: () => ({
+              get: () => {
+                const response = { result: transactions }
+                queueMicrotask(() => response.onsuccess())
+                return response
+              }
+            })
+          })
+        }
+      }
+      queueMicrotask(() => request.onsuccess())
+      return request
+    }
+  })
+  testContext.mock.method(useWalletStore, 'getState', () => ({
+    currentNetwork: scope.network,
+    currentWalletId: scope.keyDomainId,
+    currentAccountId: scope.accountId,
+    getWallet: () => ({ keySource: 'software' }),
+    getAccount: () => ({ derivationIndex: accountIndex, addresses: { transparent: refundAddress } })
+  }))
+  testContext.mock.method(syncScheduler, 'pauseForTx', () => {})
+  testContext.mock.method(syncScheduler, 'resumeAfterTx', () => {})
+  testContext.mock.method(syncScheduler, 'waitForWalletSyncIdle', async () => true)
+  testContext.mock.method(syncScheduler, 'runTransactionCatchUp', async () => 'completed')
+  const monitor = testContext.mock.method(zcashTxMonitor, 'addTransaction', async () => {})
+  testContext.mock.method(backgroundZcashWalletRuntime, 'getNetwork', () => scope.network)
+  const record = testContext.mock.method(transactionRecorder, 'addTransaction', async ({ transaction }) => {
+    const row = { ...transaction, id: `deposit-transaction-${transactions.length + 1}` }
+    transactions.push(row)
+    return row
+  })
+  const update = testContext.mock.method(transactionRecorder, 'updateTransaction', async (_key, id, changes) => {
+    Object.assign(transactions.find(transaction => transaction.id === id), changes)
+  })
+  const txHash = 'ab'.repeat(32)
+  const workerSend = testContext.mock.fn(async () => ({ status: 'success', finalTxId: txHash, txIds: [txHash] }))
+  workerSend.mock.mockImplementationOnce(async () => { throw new ZcashFeeQuoteExpiredError() })
+  const getFeeQuote = testContext.mock.fn(async () => feeQuote)
+  const estimateTransferFee = testContext.mock.fn(async () => ({ feeZats: '20000', marginalFeeZats: '5000', feeQuote }))
+  estimateTransferFee.mock.mockImplementationOnce(async () => ({ feeZats: '15000', marginalFeeZats: '5000', feeQuote }))
+  testContext.mock.method(backgroundZcashWalletRuntime, 'getWalletCore', async () => ({
+    syncSessionSetup: async () => {},
+    getBalance: async () => ({ transparent: '1', confirmed: { transparent: '1' } }),
+    getFeeQuote,
+    estimateTransferFee,
+    getLatestBlock: async () => 100,
+    sendTransaction: workerSend
+  }))
+
+  const payment = await quoteShieldZcashDeposit(deposit)
+  await assert.rejects(broadcastShieldZcashDeposit(payment, async () => {}), ZcashFeeQuoteExpiredError)
+  assert.equal(getFeeQuote.mock.callCount(), 1)
+  assert.deepEqual(estimateTransferFee.mock.calls[0].arguments, [depositAddress, '0.1', undefined, 5000, 'transparent', undefined, feeQuote.id])
+  assert.equal(estimateTransferFee.mock.callCount(), 1)
+  assert.equal(record.mock.calls[0].arguments[0].transaction.fee, '0.00015')
+  assert.equal(workerSend.mock.callCount(), 1)
+  assert.deepEqual(workerSend.mock.calls[0].arguments, [
+    { to: depositAddress, amount: '0.1', fundingSource: 'transparent', marginalFeeZats: 5000, feeQuoteId: feeQuote.id },
+    '15000', feeQuote.expiresAt, accountIndex, { accountKey, transactionId: 'deposit-transaction-1' }, true
+  ])
+  assert.deepEqual(update.mock.calls[0].arguments.slice(2), [{ status: 'failed', notified: true }, { onlyIfUnsubmitted: true }])
+  assert.equal(monitor.mock.callCount(), 0)
+  assert.equal(transactions[0].txHash, '')
+
+  const retry = await quoteShieldZcashDeposit(deposit)
+  assert.deepEqual(await broadcastShieldZcashDeposit(retry, async () => {}), { txHash })
+  assert.equal(workerSend.mock.callCount(), 2)
+  assert.equal(workerSend.mock.calls[1].arguments[1], '20000')
+  assert.equal(transactions[1].fee, '0.0002')
+  assert.equal(transactions[1].txHash, txHash)
+  assert.equal(monitor.mock.callCount(), 1)
+
+  await testContext.test('a worker quote expiring during estimation is renewed before review', async () => {
+    const renewedQuote = { ...feeQuote, id: 'renewed-fee-rate', expiresAt: feeQuote.expiresAt + 1000 }
+    getFeeQuote.mock.mockImplementationOnce(async () => renewedQuote, getFeeQuote.mock.callCount() + 1)
+    estimateTransferFee.mock.mockImplementationOnce(async () => { throw new ZcashFeeQuoteExpiredError() })
+    estimateTransferFee.mock.mockImplementationOnce(
+      async () => ({ feeZats: '20000', marginalFeeZats: '5000', feeQuote: renewedQuote }),
+      estimateTransferFee.mock.callCount() + 1
+    )
+
+    const reviewed = await quoteShieldZcashDeposit(deposit)
+    assert.equal(reviewed.feeQuoteId, renewedQuote.id)
+    assert.equal(reviewed.submissionDeadline, renewedQuote.expiresAt)
+    assert.equal(workerSend.mock.callCount(), 2)
   })
 })
 

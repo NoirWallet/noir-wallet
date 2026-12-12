@@ -113,14 +113,12 @@ export async function refreshZcashReceiveConfirmations(
 
   try {
     return await refresh.run(async () => {
-      const baseUrl = getNetworkConfig(network).nodeRpcUrl
       const transactions = await loadTransactions(accountKey)
-      if (!baseUrl) return transactions
 
       // Bound the whole batch, including the time spent waiting for an RPC slot.
       const observed = await readExternalReceiveConfirmations(
         transactions,
-        baseUrl,
+        getNetworkConfig(network),
         AbortSignal.timeout(8_000)
       )
       if (observed.size === 0) return loadTransactions(accountKey)

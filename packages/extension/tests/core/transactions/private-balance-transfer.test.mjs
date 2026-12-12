@@ -1,5 +1,11 @@
 import { test } from 'node:test'
 import { expect } from '@playwright/test'
+import {
+  buildPublicPrivateSendPath,
+  buildZcashPublicPrivateSendPreviewRequest,
+  parsePublicPrivateSendDraft,
+  parsePublicPrivateSwapRoute
+} from '../../../src/popup/services/public-private-send-preview.ts'
 
 import {
   buildCrossChainPrivateWithdrawReviewPath,
@@ -1146,4 +1152,162 @@ test('lists official cross-network USDC destinations from the managed catalog', 
     source: { protocolAssetId: sourceProtocolId, amountRaw: '10000' },
     destination: { chainId: 'eip155:8453', protocolAssetId: destinationProtocolId }
   })
+})
+
+test('binds Zcash Confidential Send to transparent funding and the original account', () => {
+  const scope = {
+    walletId: 'wallet-1',
+    accountId: 'account-1',
+    network: 'mainnet',
+    assetId: 'nep141:zec.omft.near'
+  }
+  const recipient = `t1${'B'.repeat(33)}`
+  const route = new URL(
+    buildPublicPrivateSendPath({ ...scope, recipient, amount: '0.00199', maximum: true }),
+    'https://wallet.invalid'
+  )
+  expect(route.searchParams.get('fundingSource')).toBe('transparent')
+  expect(route.searchParams.get('amount')).toBe('0.00199')
+  expect(route.searchParams.has('maximum')).toBe(false)
+  expect(parsePublicPrivateSwapRoute(route.searchParams, scope)).toMatchObject({
+    amount: '0.00199',
+    maximum: false,
+    fundingSource: 'transparent'
+  })
+  expect(parsePublicPrivateSwapRoute(route.searchParams, scope)?.recipient).toBe(recipient)
+  expect(
+    parsePublicPrivateSwapRoute(route.searchParams, { ...scope, accountId: 'other' })
+  ).toBeNull()
+  route.searchParams.set('fundingSource', 'shielded')
+  expect(parsePublicPrivateSwapRoute(route.searchParams, scope)).toBeNull()
+  route.searchParams.set('fundingSource', 'transparent')
+  route.searchParams.set('recipient', `tm${'B'.repeat(33)}`)
+  expect(parsePublicPrivateSwapRoute(route.searchParams, scope)).toBeNull()
+  const tex = 'tex16dn6q2he97g552dq5e8ll8p6cnecatcnh8jxqp'
+  const texRoute = new URL(
+    buildPublicPrivateSendPath({ ...scope, recipient: tex.toUpperCase(), amount: '0.1' }),
+    'https://wallet.invalid'
+  )
+  expect(texRoute.searchParams.get('recipient')).toBe(tex)
+  expect(parsePublicPrivateSwapRoute(texRoute.searchParams, scope)?.recipient).toBe(tex)
+  expect(() =>
+    buildPublicPrivateSendPath({ ...scope, recipient: `u1${'q'.repeat(80)}`, amount: '0.1' })
+  ).toThrow()
+})
+
+test('binds Public Confidential Send and its return draft to the selected account', () => {
+  const scope = {
+    walletId: 'wallet-1',
+    accountId: 'account-1',
+    network: 'mainnet',
+    assetId: 'eip155:1/slip44:60'
+  }
+  const recipient = '0x2222222222222222222222222222222222222222'
+  const route = new URL(
+    buildPublicPrivateSendPath({ ...scope, recipient, amount: '1.25', maximum: true }),
+    'https://wallet.invalid'
+  )
+  expect(route.pathname).toBe('/swap')
+  expect(parsePublicPrivateSwapRoute(route.searchParams, scope)).toEqual({
+    recipient,
+    amount: '1.25',
+    maximum: true,
+    sendPrivately: true
+  })
+  const draft = new URLSearchParams(route.searchParams)
+  draft.delete('source')
+  draft.set('assetId', scope.assetId)
+  draft.delete('publicPrivacySend')
+  draft.set('sendPrivately', '1')
+  expect(parsePublicPrivateSendDraft(draft, scope)?.recipient).toBe(recipient)
+  expect(
+    parsePublicPrivateSwapRoute(route.searchParams, { ...scope, accountId: 'other' })
+  ).toBeNull()
+  draft.set('sourceMode', 'private')
+  expect(parsePublicPrivateSendDraft(draft, scope)).toBeNull()
+  expect(() => buildPublicPrivateSendPath({ ...scope, recipient, amount: '0' })).toThrow(
+    /Invalid/
+  )
+})
+
+test('keeps the selected Quantum-Safe receiver across Confidential Send and return', () => {
+  const scope = {
+    walletId: 'wallet-1',
+    accountId: 'account-1',
+    network: 'mainnet',
+    assetId: 'nep141:zec.omft.near'
+  }
+  const receiver = 'selected-quantum-safe-receiver'
+  const intent = {
+    recipient: `t1${'B'.repeat(33)}`,
+    amount: '0.00199',
+    fundingSource: 'bonsai',
+    sourceAddress: receiver
+  }
+  const route = new URL(
+    buildPublicPrivateSendPath({ ...scope, ...intent, maximum: true }),
+    'https://wallet.invalid'
+  ).searchParams
+  expect(route.get('fundingSource')).toBe('bonsai')
+  expect(route.get('sourceAddress')).toBe(receiver)
+  expect(parsePublicPrivateSwapRoute(route, scope)).toEqual({
+    ...intent,
+    maximum: false,
+    sendPrivately: true
+  })
+
+  const draft = new URLSearchParams(route)
+  draft.delete('source')
+  draft.set('assetId', scope.assetId)
+  draft.delete('publicPrivacySend')
+  draft.set('sendPrivately', '1')
+  draft.set('from', 'bonsai')
+  expect(parsePublicPrivateSendDraft(draft, scope)).toMatchObject(intent)
+  expect(parsePublicPrivateSendDraft(draft, { ...scope, accountId: 'other' })).toBeNull()
+  draft.set('from', 'transparent')
+  expect(parsePublicPrivateSendDraft(draft, scope)).toBeNull()
+  draft.set('from', 'bonsai')
+  draft.delete('fundingSource')
+  expect(parsePublicPrivateSendDraft(draft, scope)).toBeNull()
+  draft.set('fundingSource', 'bonsai')
+  draft.delete('sourceAddress')
+  expect(parsePublicPrivateSendDraft(draft, scope)).toBeNull()
+  route.append('sourceAddress', 'other-quantum-safe-receiver')
+  expect(parsePublicPrivateSwapRoute(route, scope)).toBeNull()
+  expect(() =>
+    buildPublicPrivateSendPath({ ...scope, ...intent, network: 'testnet' })
+  ).toThrow('Invalid')
+})
+
+test('binds a Quantum-Safe preview to the selected receiver as its refund source', () => {
+  const token = {
+    assetId: 'nep141:zec.omft.near',
+    blockchain: 'zec',
+    rheaChainId: 'zcash',
+    rheaAddress: 'nep141:zec.omft.near',
+    decimals: 8,
+    symbol: 'ZEC',
+    isNative: true
+  }
+  const input = {
+    sourceTokens: [token],
+    destinationTokens: [token],
+    fundingSource: 'bonsai',
+    sender: 'selected-quantum-safe-receiver',
+    recipient: `t1${'B'.repeat(33)}`,
+    amount: '0.00199',
+    slippage: 1,
+    quoteMode: 'best-price'
+  }
+  const preview = buildZcashPublicPrivateSendPreviewRequest(input)
+  const otherReceiver = buildZcashPublicPrivateSendPreviewRequest({
+    ...input,
+    sender: 'other-quantum-safe-receiver'
+  })
+  expect(preview.request).toMatchObject({
+    sender: input.sender,
+    recipient: input.recipient,
+    confidentiality: 'basic'
+  })
+  expect(otherReceiver.scopeKey).not.toBe(preview.scopeKey)
 })

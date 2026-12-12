@@ -15,11 +15,14 @@
  * - No manual initialize() call required by the consumer
  */
 
+import { BONSAI_DISCOVERY_REORG } from './types'
 import type {
   RPCSchema,
   RPCRequest,
   RPCResponse,
   RPCMethod,
+  BonsaiDiscovery,
+  BonsaiDiscoveryCheckpoint,
   JournalReplayOptions,
   JournalSyncBatchResult,
   SyncOwner,
@@ -136,6 +139,7 @@ const RPC_TIMEOUTS: Record<string, number> = {
   'wallet.getAccountIds': LIGHT,
   'wallet.getLatestBlock': LIGHT,
   'wallet.getAccountHdIndex': LIGHT,
+  'credential.quoteBonsaiTransfer': LIGHT,
   'wallet.beginSyncSession': LIGHT,
   'wallet.endSyncSession': LIGHT,
   'wallet.markDirty': LIGHT,
@@ -165,6 +169,8 @@ const RPC_TIMEOUTS: Record<string, number> = {
 const LIGHTWALLETD_NETWORK_METHODS = new Set([
   'wallet.getLatestHeight',
   'wallet.getLatestBlock',
+  'wallet.getBonsaiStatus',
+  'credential.quoteBonsaiTransfer',
   'transaction.estimateFee',
   'transaction.getFeeQuote',
   'transaction.estimateMaxTransfer',
@@ -385,10 +391,10 @@ async function forwardToOffscreen<T = any>(
 
   // Send RPC to Offscreen with method-specific timeout
   const timeout = getRpcTimeout(method, fallbackCount)
-  const maxAttempts = OFFSCREEN_RPC_RETRY_METHODS.has(method)
-    ? WALLET_CONFIG.SYNC.OFFSCREEN_RPC_RETRY_MAX
-    : 1
-  const retryDelays = WALLET_CONFIG.SYNC.OFFSCREEN_RPC_RETRY_DELAYS_MS
+  const retryDelays = OFFSCREEN_RPC_RETRY_METHODS.has(method)
+    ? WALLET_CONFIG.SYNC.OFFSCREEN_RPC_RETRY_DELAYS_MS
+    : []
+  const maxAttempts = retryDelays.length + 1
 
   for (let attempt = 0; attempt < maxAttempts; attempt++) {
     const response = await (dispatch
@@ -405,7 +411,7 @@ async function forwardToOffscreen<T = any>(
         if (isWalletDirtyError(response.error) && attempt === maxAttempts - 2) {
           await maybeReloadWalletBeforeRetry(payload)
         }
-        await sleep(retryDelays[attempt] ?? retryDelays[retryDelays.length - 1] ?? 1_000)
+        await sleep(retryDelays[attempt])
         continue
       }
 
@@ -891,6 +897,40 @@ export class ZcashWorkerClient {
   async getAccountHdIndex(accountId: number): Promise<number | null> {
     await this.ensureInitialized()
     return this.request('wallet.getAccountHdIndex', { walletId: this.wid(), accountId })
+  }
+
+  async getBonsaiStatus() {
+    await this.ensureInitialized()
+    return this.request('wallet.getBonsaiStatus', { walletId: this.wid() })
+  }
+
+  async getBonsaiAccountPage(
+    accountId: number,
+    startIndex: number,
+    checkpoint?: BonsaiDiscoveryCheckpoint
+  ): Promise<BonsaiDiscovery> {
+    await this.ensureInitialized()
+    try {
+      return await this.request('credential.getBonsaiAccountPage', {
+        walletId: this.wid(),
+        accountId,
+        startIndex,
+        ...(checkpoint === undefined ? {} : { checkpoint })
+      })
+    } catch (error) {
+      if (error instanceof Error && error.message.startsWith(`${BONSAI_DISCOVERY_REORG}: `)) {
+        error.name = BONSAI_DISCOVERY_REORG
+      }
+      throw error
+    }
+  }
+
+  async quoteBonsaiTransfer(
+    params: Omit<RPCSchema['credential.quoteBonsaiTransfer']['request'], 'walletId'>
+  ): Promise<RPCSchema['credential.quoteBonsaiTransfer']['response']> {
+    await this.ensureInitialized()
+    await this.ensureAccountReady()
+    return this.request('credential.quoteBonsaiTransfer', { ...params, walletId: this.wid() })
   }
 
   async getBalance(accountId: number): Promise<RPCSchema['wallet.getBalance']['response']> {

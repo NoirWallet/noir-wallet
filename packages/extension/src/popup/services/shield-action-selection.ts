@@ -1,6 +1,8 @@
 import type { PortfolioReadModel } from '@/core/portfolio'
 import type { AssetPriceReadModel } from '@/core/prices'
 import type { Network } from '@/types/wallet'
+import { DEFAULT_NETWORK } from '@/lib/runtime-network'
+import { ZEC_ZCASH_ASSET } from '@/config/intents'
 import type { AccountNetworksView } from './account-networks-client'
 import { summarizeNearConfidentialHoldings } from '@/core/portfolio/near-confidential-holdings'
 import { getShieldTransferChainIds } from './shield-transfer'
@@ -41,6 +43,12 @@ export function buildShieldActionPath(
     query.set('sourceMode', 'shield')
     if (originPath) query.set('originPath', originPath)
     return `/send?${query}`
+  }
+  if (DEFAULT_NETWORK === 'testnet' && provider === 'zcash-shield') {
+    query.set('source', ZEC_ZCASH_ASSET)
+    query.set('balanceDomain', 'public')
+    query.set('fundingSource', 'shielded')
+    return `/swap?${query}`
   }
   query.set('balanceDomain', 'shield')
   const zecSource = shieldZecSource ?? (provider === 'zcash-shield' ? 'native-shielded' : null)

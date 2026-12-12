@@ -72,6 +72,16 @@ export function isRpcEndpointError(error: unknown): boolean {
 
 const ERROR_MAPPINGS: ErrorMapping[] = [
   {
+    pattern: /Unable to confirm NU8 activation/i,
+    message: 'Zcash RPC providers could not verify NU8 activation. Try again later.',
+    retryable: true
+  },
+  {
+    pattern: /IncompatibleTxVersion\(/i,
+    message: 'The transaction version is incompatible with the current Zcash network upgrade.',
+    retryable: false
+  },
+  {
     pattern: /^Swap review is unavailable\. Review the Swap again\.$/i,
     message: 'Get a new quote and review it again.',
     retryable: true

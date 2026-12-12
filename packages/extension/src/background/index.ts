@@ -128,10 +128,7 @@ import {
   hasEnoughTransparentBalanceToShield,
   MIN_SHIELDING_BALANCE_MESSAGE
 } from '@/core/zcash/shielding'
-import type {
-  TransactionStatusUpdatedMessage,
-  ZcashTxCompletedMessage
-} from '@/types/transaction-messages'
+import type { TransactionStatusUpdatedMessage } from '@/types/transaction-messages'
 import { initializeExtensionUpdates, refreshExtensionUpdateNotice } from './extension-update'
 import type { Network, QuoteBinding, SendTransactionParams, TransactionType } from '@/types'
 import { isIntentsSettledTransaction } from '@/lib/cross-chain-transaction'
@@ -162,6 +159,7 @@ import {
   isZcashPreBroadcastError,
   requireSuccessfulTransfer
 } from '@/core/zcash/transfer-result'
+import type { Nu8PaymentReview } from '@/types/wallet'
 import { encodeWorkerRpcError } from '@/core/worker/rpc-errors'
 import { CredentialAuthenticationError } from '@/infrastructure/keyring/credential-envelope-authentication'
 import {
@@ -183,7 +181,10 @@ import {
 import { AutoLockCoordinator, WALLET_AUTO_LOCK_ALARM } from './auto-lock'
 import { credentialLifecycle } from './credential-lifecycle'
 import { credentialSession } from './credential-session'
-import { switchActiveAccountPersistently } from './account-switch'
+import {
+  selectProjectedAccountForNetworkSwitch,
+  switchActiveAccountPersistently
+} from './account-switch'
 import type { ZcashWalletCore } from '@/core/zcash/wallet-core'
 import {
   getContentScriptSenderOrigin,
@@ -225,15 +226,18 @@ import {
   recoverRheaWithdrawActivity
 } from './rhea-swap'
 import { getSafeRheaSwapRuntimeErrorMessage } from '@/core/services/rhea-swap/rhea-swap-error'
+import { assertRheaSwapSubmissionDeadline } from '@/core/services/rhea-swap/rhea-swap-quote-validity'
 import { resolveRheaSwapCanonicalAssetId } from '@/core/services/rhea-swap/rhea-swap-asset-identity'
 import {
   assertPrivateQuoteRoute,
   getPrivateWithdrawAsset,
+  isPrivateQuotePurpose,
   isPrivateWithdrawPurpose,
   RHEA_SWAP_CHAIN_CATALOG,
   parseRheaSwapQuoteRequest,
+  resolveNewRheaQuoteFundingSource,
   toRheaSwapProtocolRequest,
-  type PrivateQuotePurpose
+  type RheaSwapQuoteScope
 } from '@/core/services/rhea-swap/rhea-swap-model'
 import {
   isRheaIntentsRoute,
@@ -425,7 +429,6 @@ import {
 import { createNearWalletRuntimeError } from '@/core/chains/near'
 import { mapNearWalletRuntimeError } from './near-wallet-runtime-error'
 import { createBackgroundNearTransferController } from './near-transfer'
-import { hasKeystoneWalletMissingNetworkProjection } from '@/store/wallet-network-projection'
 import {
   configureLedgerSigningCoordinator,
   registerLedgerSigningTabLifecycle,
@@ -839,7 +842,8 @@ async function requireCurrentPrivateSwapQuote(
     quote.request,
     account ?? null,
     quote.scope.purpose ?? 'private-swap',
-    quote.scope
+    quote.scope,
+    backgroundZcashWalletRuntime
   )
   const dappPrivateAccount =
     quote.scope.purpose === 'private-dapp-transfer' &&
@@ -2109,15 +2113,6 @@ async function switchGlobalNetworkMode(target: Network): Promise<{ restartRequir
   }
   cancelAllKeystoneEvmSigning('Network mode changed. Review this action again.')
   await cancelAllLedgerSigning('Network mode changed. Review this action again.')
-  const hardwareMissingTargetMetadata = hasKeystoneWalletMissingNetworkProjection(
-    useWalletStore.getState().wallets,
-    target
-  )
-  if (hardwareMissingTargetMetadata) {
-    throw new Error(
-      'Reconnect the hardware wallet for the target network before switching networks'
-    )
-  }
   const [evmPending, bitcoinPending, solanaPending, nearPending] = await Promise.all([
     networkSwitchEvmPending.list(),
     networkSwitchBitcoinPending.list(),
@@ -2142,11 +2137,13 @@ async function switchGlobalNetworkMode(target: Network): Promise<{ restartRequir
     syncScheduler.abortSync()
     let targetProjectionPrepared = false
     let targetModePersisted = false
+    let restoreSelection: (() => Promise<unknown>) | undefined
     try {
       const idle = await syncScheduler.waitForActiveSyncIdle(30_000)
       if (!idle) throw new Error('Wallet sync did not stop before network switch')
       await prepareSoftwareWalletNetworkMetadata(target)
       targetProjectionPrepared = true
+      restoreSelection = await selectProjectedAccountForNetworkSwitch()
       pendingRequestsManager.cancelAll()
       await Promise.all([
         evmTransferRouter?.cancelAllAwaitingApprovals(),
@@ -2179,6 +2176,7 @@ async function switchGlobalNetworkMode(target: Network): Promise<{ restartRequir
         useWalletStore.getState().currentNetwork !== DEFAULT_NETWORK
       ) {
         useWalletStore.getState().setCurrentNetwork(DEFAULT_NETWORK)
+        await restoreSelection?.()
         await flushWalletStore()
       }
       throw error
@@ -3175,8 +3173,8 @@ const handleRuntimeMessage: Parameters<typeof chrome.runtime.onMessage.addListen
             getCoordinator: () => confidentialFundingCoordinator,
             promptUnlock: () => promptUnlock(),
             readActiveAccount: () => accountNetworksCoordinator.readActiveAccount(),
-            requestExternalApproval: (approvalOrigin, action, summary) =>
-              dappHandler.requestExternalApproval(approvalOrigin, action, summary)
+            requestExternalApproval: (approvalOrigin, action, summary, options) =>
+              dappHandler.requestExternalApproval(approvalOrigin, action, summary, options)
           })
         } else if (chainId === 'multichain') {
           if (!multichainSessionDAppHandler) {
@@ -3635,14 +3633,7 @@ const handleRuntimeMessage: Parameters<typeof chrome.runtime.onMessage.addListen
             item => item.id === message.transactionId
           )
           if (!transaction?.txHash) return
-          void chrome.runtime
-            .sendMessage({
-              type: 'ZCASH_TX_COMPLETED',
-              accountKey: scope.accountKey,
-              transactionId: transaction.id,
-              txHash: transaction.txHash
-            })
-            .catch(() => {})
+          transactionRecorder.publishBackgroundCompletion(scope.accountKey, transaction)
           void chrome.runtime
             .sendMessage({ type: 'TRANSACTION_UPDATED', accountKey: scope.accountKey })
             .catch(() => {})
@@ -3674,6 +3665,7 @@ const handleRuntimeMessage: Parameters<typeof chrome.runtime.onMessage.addListen
 
   if (
     message.type === 'DAPP_APPROVAL_RESULT' ||
+    message.type === 'REFRESH_SHIELD_DEPOSIT_FEE' ||
     message.type === 'DAPP_NETWORK_FEE_TIER_CHANGE' ||
     message.type === 'DAPP_EVM_FEE_SELECTION_CHANGE' ||
     message.type === 'DAPP_EVM_FEE_TIER_PREVIEWS' ||
@@ -4451,18 +4443,14 @@ const handleRuntimeMessage: Parameters<typeof chrome.runtime.onMessage.addListen
                   `eip155:${request.fromChain}`,
                   catalog.accounts
                 ) === 'confidential'
-              const purpose = message.purpose as PrivateQuotePurpose | undefined
-              const requestedZcashFundingSource = message.zcashFundingSource
-              if (
-                requestedZcashFundingSource !== undefined &&
-                ((purpose !== 'wallet-swap' && purpose !== 'private-swap') ||
-                  request.fromChain !== 'zcash' ||
-                  (requestedZcashFundingSource !== 'transparent' &&
-                    requestedZcashFundingSource !== 'shielded') ||
-                  (purpose === 'private-swap' && requestedZcashFundingSource !== 'shielded'))
-              ) {
-                throw new Error('Swap funding source is invalid.')
-              }
+              const requestedPurpose: unknown = message.purpose
+              const purpose = isPrivateQuotePurpose(requestedPurpose) ? requestedPurpose : undefined
+              const zcashFundingSource = resolveNewRheaQuoteFundingSource(
+                request.fromChain,
+                purpose,
+                message.zcashFundingSource
+              )
+              if (!purpose) throw new Error('Swap quote requires a reviewed route.')
               if (
                 purpose === 'wallet-swap' ||
                 purpose === 'public-cross-chain-send' ||
@@ -4470,44 +4458,28 @@ const handleRuntimeMessage: Parameters<typeof chrome.runtime.onMessage.addListen
                 purpose === 'public-private-move'
               ) {
                 if (privateSender) throw new Error('Swap source mode changed.')
-                const scope = {
-                  walletId: account?.walletId ?? '',
-                  accountId: account?.accountId ?? '',
-                  purpose,
-                  ...(purpose === 'wallet-swap' && request.fromChain === 'zcash'
-                    ? {
-                        zcashFundingSource:
-                          requestedZcashFundingSource === 'shielded'
-                            ? ('shielded' as const)
-                            : ('transparent' as const)
-                      }
-                    : {})
-                }
-                assertPrivateQuoteRoute(request, account ?? null, purpose, scope)
-                return rheaSwapService.quote(request, undefined, scope)
-              }
-              if (purpose === 'public-private-send') {
+              } else if (purpose === 'public-private-send') {
                 if (privateSender)
                   throw new Error('Public Confidential Send requires Public funds.')
-                assertPrivateQuoteRoute(request, account ?? null, purpose)
-                return rheaSwapService.quote(request, undefined, {
-                  walletId: account!.walletId,
-                  accountId: account!.accountId,
-                  purpose
-                })
-              }
-              if (!purpose) throw new Error('Swap quote requires a reviewed route.')
-              const privateZcashSource = purpose === 'private-swap' && request.fromChain === 'zcash'
-              if (!privateSender && !privateZcashSource) {
+              } else if (
+                !privateSender &&
+                !(purpose === 'private-swap' && request.fromChain === 'zcash')
+              ) {
                 throw new Error('Private quote needs a reviewed route.')
               }
-              const scope = {
+              const scope: RheaSwapQuoteScope = {
                 walletId: account?.walletId ?? '',
                 accountId: account?.accountId ?? '',
                 purpose,
-                ...(privateZcashSource ? { zcashFundingSource: 'shielded' as const } : {})
+                ...(zcashFundingSource === undefined ? {} : { zcashFundingSource })
               }
-              assertPrivateQuoteRoute(request, account ?? null, purpose, scope)
+              assertPrivateQuoteRoute(
+                request,
+                account ?? null,
+                purpose,
+                scope,
+                backgroundZcashWalletRuntime
+              )
               return rheaSwapService.quote(request, undefined, scope)
             })
           : message.type === 'PREPARE_RHEA_SWAP'
@@ -5643,9 +5615,9 @@ const handleRuntimeMessage: Parameters<typeof chrome.runtime.onMessage.addListen
       typeof message.debugRequestId === 'string' ? message.debugRequestId : undefined
     const measure = <T>(stage: string, operation: () => Promise<T>): Promise<T> =>
       debugRequestId ? traceDebugStage(debugRequestId, stage, operation) : operation()
-    measure('background-account-transition', () =>
-      withSelectedZcashAccountOperation(activeWalletId, async (walletId, accountId) => {
-        await measure('background-prepare-wallet-core', () =>
+    const estimate = (assertRetryScope?: () => void) =>
+      withSelectedZcashAccountOperation(activeWalletId, async (walletId, accountId, accountKey) => {
+        const core = await measure('background-prepare-wallet-core', () =>
           prepareWalletCoreForTx(walletId, accountId)
         )
         if (message.type === 'ESTIMATE_ZCASH_SHIELD_FEE') {
@@ -5656,30 +5628,22 @@ const handleRuntimeMessage: Parameters<typeof chrome.runtime.onMessage.addListen
             )
           )
         }
-        if (message.type === 'ESTIMATE_ZCASH_MAX_TRANSFER') {
-          return measure('background-estimate-maximum', () =>
-            backgroundZcashWalletRuntime.estimateMaxTransfer(
-              message.to,
-              message.memo,
-              message.marginalFeeZats,
-              message.fundingSource,
-              debugRequestId,
-              message.feeQuoteId
-            )
-          )
-        }
-        return measure('background-estimate-fee', () =>
-          backgroundZcashWalletRuntime.estimateTransferFee(
-            message.to,
-            message.amount,
-            message.memo,
-            message.marginalFeeZats,
-            message.fundingSource,
-            debugRequestId,
-            message.feeQuoteId
-          )
+        assertRetryScope?.()
+        const quote = await backgroundZcashWalletRuntime.estimatePayment(
+          walletId,
+          accountId,
+          core,
+          message
         )
+        await assertActiveBackgroundAccountScope(walletId, accountId, accountKey)
+        return quote
       })
+    measure('background-account-transition', () =>
+      message.type === 'ESTIMATE_ZCASH_SHIELD_FEE'
+        ? estimate()
+        : backgroundZcashWalletRuntime.runPaymentQuoteWithCatchUp(estimate, (...scope) =>
+            syncScheduler.runTransactionSettlement(...scope)
+          )
     )
       .then(result => sendResponse({ success: true, ...result }))
       .catch(error =>
@@ -7497,7 +7461,7 @@ function withZcashAccountOperation<T>(walletId: string, operation: () => Promise
 
 async function withSelectedZcashAccountOperation<T>(
   expectedWalletId: string | undefined,
-  operation: (walletId: string, accountId: string) => Promise<T>,
+  operation: (walletId: string, accountId: string, accountKey: string) => Promise<T>,
   whenReady?: (core: ZcashWalletCore) => Promise<T>
 ): Promise<T> {
   await rehydrateWalletStore()
@@ -7526,7 +7490,7 @@ async function withSelectedZcashAccountOperation<T>(
   }
   return withZcashAccountOperation(currentWalletId, async () => {
     await assertActiveBackgroundAccountScope(currentWalletId, currentAccountId, accountKey)
-    return operation(currentWalletId, currentAccountId)
+    return operation(currentWalletId, currentAccountId, accountKey)
   })
 }
 
@@ -8072,6 +8036,7 @@ async function handleBackgroundZcashTx(params: {
   transactionId: string
   txType?: TransactionType
   sendParams?: SendTransactionParams
+  nu8?: Nu8PaymentReview
   marginalFeeZats?: number
   feeQuoteId?: string
   monitorParams?: {
@@ -8094,6 +8059,7 @@ async function handleBackgroundZcashTx(params: {
     transactionId,
     txType,
     sendParams,
+    nu8,
     marginalFeeZats,
     feeQuoteId,
     monitorParams,
@@ -8105,6 +8071,7 @@ async function handleBackgroundZcashTx(params: {
   if (sendKey) activeBackgroundZcashSends.add(sendKey)
   let onChainAmount = sendParams?.amount
   let broadcastTxHash: string | undefined
+  let monitorRheaSwap = false
   let backgroundSendStarted = false
   let claimedNativeQuoteBinding: NativeZecIntentsSwapReview['quoteBinding'] | undefined
   let analyticsOperation: ZcashAnalyticsOperation | null = null
@@ -8117,18 +8084,32 @@ async function handleBackgroundZcashTx(params: {
       const approvedAccount = useWalletStore.getState().getAccount(walletId, accountId)
       if (!approvedAccount) throw new Error('Approved Zcash account is unavailable')
       const approvedAccountIndex = approvedAccount.derivationIndex
-      const pendingRecord = (await loadTransactions(accountKey)).find(tx => tx.id === transactionId)
-      if (!pendingRecord || pendingRecord.status !== 'pending' || pendingRecord.txHash) {
-        throw new Error('Transaction record is unavailable or already submitted')
-      }
-      if (action === 'send') {
-        const claim = await writeLocalActivity('legacy-zcash', accountKey, {
-          kind: 'begin-background-send',
-          id: transactionId
-        })
-        if (!claim.changed) return
-        backgroundSendStarted = true
-      }
+      const claim =
+        action === 'send'
+          ? await transactionRecorder.claimBackgroundSend({
+              accountKey,
+              transactionId,
+              review: nu8,
+              authorize: record =>
+                backgroundZcashWalletRuntime.authorizeNu8Payment({
+                  walletId,
+                  accountId,
+                  record,
+                  txType,
+                  send: sendParams,
+                  review: nu8,
+                  feeQuoteId,
+                  marginalFeeZats
+                })
+            })
+          : undefined
+      if (action === 'send' && !claim) return
+      backgroundSendStarted = Boolean(claim)
+      const pendingRecord =
+        claim?.record ??
+        (await transactionRecorder.requirePendingTransaction(accountKey, transactionId))
+      monitorRheaSwap =
+        txType === 'swap' && pendingRecord.quoteBinding?.provider === 'rhea-cross-chain-dex'
       analyticsOperation = resolveZcashAnalyticsOperation(
         action === 'shield' ? 'shield' : pendingRecord.type === 'swap' ? 'swap' : 'send',
         pendingRecord.quoteBinding?.userAction
@@ -8175,6 +8156,11 @@ async function handleBackgroundZcashTx(params: {
           onChainAmount = shieldResult.amount
         }
       } else {
+        const approvedFeeZats =
+          pendingRecord.fee && parseDisplayUnitAmount(pendingRecord.fee, ZEC_DECIMALS)
+        if (!sendParams || !approvedFeeZats || approvedFeeZats === '0') {
+          throw new Error('Approved network fee is unavailable. Review the transaction again.')
+        }
         nativeIntentsQuote =
           pendingRecord.quoteBinding?.provider === 'near-intents'
             ? await confidentialFundingCoordinator?.getNativeZecIntentsSwap(
@@ -8193,28 +8179,34 @@ async function handleBackgroundZcashTx(params: {
               accountId,
               transactionId,
               binding: pendingRecord.quoteBinding!,
-              to: sendParams!.to,
-              amount: sendParams!.amount,
-              fundingSource: sendParams!.fundingSource ?? 'shielded'
+              to: sendParams.to,
+              amount: sendParams.amount,
+              fundingSource: sendParams.fundingSource ?? 'shielded'
             })
-          : await readRheaZcashTransferDeadline(
+          : (claim?.submissionDeadline ??
+            (await readRheaZcashTransferDeadline(
               pendingRecord.quoteBinding,
-              sendParams!.to,
-              sendParams!.amount,
-              sendParams!.fundingSource
-            )
+              sendParams.to,
+              sendParams.amount,
+              sendParams.fundingSource
+            )))
         if (nativeIntentsQuote) {
           claimedNativeQuoteBinding = nativeIntentsQuote.quoteBinding
           await transactionRecorder.updateTransaction(accountKey, transactionId, {
             depositAddress: nativeIntentsQuote.depositAddress
           })
         }
+        if (claim?.submissionDeadline !== undefined) {
+          assertRheaSwapSubmissionDeadline(claim.submissionDeadline)
+        }
         const transferResult = await walletCore.sendTransaction(
-          { ...sendParams!, marginalFeeZats, feeQuoteId },
+          { ...sendParams, marginalFeeZats, feeQuoteId },
+          approvedFeeZats,
           submissionDeadline,
           approvedAccountIndex,
           transactionContext,
-          ordinaryTransparentSend ? {} : undefined
+          ordinaryTransparentSend,
+          claim?.execution
         )
         const successfulTransfer = requireSuccessfulTransfer(transferResult)
         txid = successfulTransfer.txHash
@@ -8223,9 +8215,12 @@ async function handleBackgroundZcashTx(params: {
       }
       logger.info(`${actionLabel} broadcast completed`, walletId, accountId)
 
-      const expiryHeight = await computeExpiryHeight(() =>
-        withTimeout(walletCore.getLatestBlock(), 3_000, 'Transaction expiry height')
-      )
+      const expiryHeight =
+        claim?.execution?.kind === 'bonsai'
+          ? undefined
+          : await computeExpiryHeight(() =>
+              withTimeout(walletCore.getLatestBlock(), 3_000, 'Transaction expiry height')
+            )
       const isCrossChain = isIntentsSettledTransaction(txType)
       const isOnChainTx = action === 'send' || action === 'shield' || txType === 'supply'
 
@@ -8301,16 +8296,6 @@ async function handleBackgroundZcashTx(params: {
         logger.warn(`${actionLabel} post-broadcast relay monitoring deferred`, walletId, accountId)
       }
 
-      if (
-        txType === 'swap' &&
-        rheaSwapTransactionMonitor &&
-        pendingRecord.quoteBinding?.provider === 'rhea-cross-chain-dex'
-      ) {
-        void chrome.alarms
-          .create(RHEA_SWAP_TRANSACTION_MONITOR_ALARM, { delayInMinutes: 0.1 })
-          .catch(() => {})
-      }
-
       if (analytics && analyticsOperation) {
         const event = projectZcashOperationEvent(
           analyticsOperation,
@@ -8327,9 +8312,7 @@ async function handleBackgroundZcashTx(params: {
         trackEvent(event.name, event.options)
       }
 
-      chrome.runtime
-        .sendMessage({ type: 'ZCASH_TX_COMPLETED', accountKey, transactionId, txHash: txid })
-        .catch(() => {})
+      transactionRecorder.publishCompletion(accountKey, transactionId, { txHash: txid })
 
       const statusMessage: TransactionStatusUpdatedMessage = {
         type: 'TRANSACTION_STATUS_UPDATED',
@@ -8348,41 +8331,42 @@ async function handleBackgroundZcashTx(params: {
     }
   } catch (error: any) {
     if (isTransactionSubmissionUnknown(error)) {
-      await recordUncertainBroadcast(accountKey, transactionId, error.txId, error.txIds).catch(() =>
-        logger.error(
-          `${actionLabel} uncertain broadcast could not be recorded`,
-          walletId,
-          accountId
+      broadcastTxHash = error.txId
+      await transactionRecorder
+        .recordUncertainSend({ accountKey, walletId, accountId }, transactionId, error, nu8)
+        .catch(() =>
+          logger.error(
+            `${actionLabel} uncertain broadcast could not be recorded`,
+            walletId,
+            accountId
+          )
         )
-      )
-      chrome.runtime
-        .sendMessage({
-          type: 'ZCASH_TX_COMPLETED',
-          accountKey,
-          transactionId,
-          error: TRANSACTION_PENDING_MESSAGE,
-          completionPending: true
-        })
-        .catch(() => {})
+      void zcashTxMonitor
+        .restoreStuckWithdrawals([{ accountKey, walletId, accountId }])
+        .catch(() => logger.warn('Transaction monitoring deferred', walletId, accountId))
+      transactionRecorder.publishPendingCompletion(accountKey, transactionId)
       return
-    }
-    if (!broadcastTxHash) {
-      const recorded = await loadTransactions(accountKey)
-        .then(records => records.find(record => record.id === transactionId))
-        .catch(() => undefined)
-      broadcastTxHash = recorded?.txHash || undefined
     }
     if (broadcastTxHash) {
-      chrome.runtime
-        .sendMessage({
-          type: 'ZCASH_TX_COMPLETED',
-          accountKey,
-          transactionId,
-          txHash: broadcastTxHash
-        })
-        .catch(() => {})
+      transactionRecorder.publishCompletion(accountKey, transactionId, { txHash: broadcastTxHash })
       return
     }
+    if (
+      await transactionRecorder
+        .replayBackgroundCompletion(accountKey, transactionId)
+        .catch(() => false)
+    )
+      return
+    if (
+      transactionRecorder.reportUnclaimedReviewFailure({
+        accountKey,
+        transactionId,
+        review: nu8,
+        backgroundSendStarted,
+        error
+      })
+    )
+      return
     const rejectedBeforeBroadcast = backgroundSendStarted && isZcashPreBroadcastError(error)
     if (rejectedBeforeBroadcast) {
       const discarded = await transactionRecorder
@@ -8402,27 +8386,15 @@ async function handleBackgroundZcashTx(params: {
             )
           })
         }
-        const completion: ZcashTxCompletedMessage = {
-          type: 'ZCASH_TX_COMPLETED',
-          accountKey,
-          transactionId,
+        transactionRecorder.publishCompletion(accountKey, transactionId, {
           error: error.message,
           errorCode: error.code
-        }
-        void chrome.runtime.sendMessage(completion).catch(() => {})
+        })
         return
       }
     }
     if (error instanceof TimeoutError || rejectedBeforeBroadcast) {
-      chrome.runtime
-        .sendMessage({
-          type: 'ZCASH_TX_COMPLETED',
-          accountKey,
-          transactionId,
-          error: TRANSACTION_PENDING_MESSAGE,
-          completionPending: true
-        })
-        .catch(() => {})
+      transactionRecorder.publishPendingCompletion(accountKey, transactionId)
       return
     }
     logger.error(`${actionLabel} failed:`, walletId, accountId)
@@ -8441,29 +8413,23 @@ async function handleBackgroundZcashTx(params: {
     }
 
     try {
-      const txs = await loadTransactions(accountKey)
-      const tx = txs.find(t => t.id === transactionId)
-      if (tx) {
-        await transactionRecorder.updateTransaction(
-          accountKey,
-          transactionId,
-          { status: 'failed', notified: true },
-          { onlyIfUnsubmitted: action === 'send' && !backgroundSendStarted }
-        )
-      }
+      await transactionRecorder.updateTransaction(
+        accountKey,
+        transactionId,
+        { status: 'failed', notified: true },
+        { onlyIfUnsubmitted: action === 'send' && !backgroundSendStarted }
+      )
     } catch (e) {
       logger.error(`Failed to update ${actionLabel} transaction status:`, walletId, accountId)
     }
 
-    chrome.runtime
-      .sendMessage({
-        type: 'ZCASH_TX_COMPLETED',
-        accountKey,
-        transactionId,
-        error: userMessage
-      })
-      .catch(() => {})
+    transactionRecorder.publishCompletion(accountKey, transactionId, { error: userMessage })
   } finally {
+    if (monitorRheaSwap && broadcastTxHash && rheaSwapTransactionMonitor) {
+      void chrome.alarms
+        .create(RHEA_SWAP_TRANSACTION_MONITOR_ALARM, { delayInMinutes: 0.1 })
+        .catch(() => {})
+    }
     if (sendKey) activeBackgroundZcashSends.delete(sendKey)
   }
 }

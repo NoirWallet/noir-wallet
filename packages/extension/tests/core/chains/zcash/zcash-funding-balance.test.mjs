@@ -61,21 +61,26 @@ describe('Zcash funding amount validation', () => {
     assert.equal(resolveZcashTransparentShieldMaximum(cappedBalance, '1.99985', null), null)
   })
 
-  test('offers confirmed balances for both sources while keeping Keystone transparent funding disabled', () => {
+  test('offers confirmed balances by source while keeping Keystone transparent funding disabled', () => {
     const addresses = { shielded: 'u1test', transparent: 't1test' }
-    const options = getFundingSourceOptions(balance, addresses, 'software')
+    const funds = {
+      ...balance,
+      bonsaiAccount: { defaultAddress: 'receiver' },
+      confirmed: { ...balance.confirmed, bonsai: '0.25' },
+      pending: { ...balance.pending, bonsai: '0.1' }
+    }
+    const options = getFundingSourceOptions(funds, addresses, 'software', true)
     assert.deepEqual(
-      options.map(({ type, available, pending, disabledReason }) => ({
-        type,
-        available,
-        pending,
-        disabledReason
-      })),
+      options.map(({ type, address, available, pending }) => [type, address, available, pending]),
       [
-        { type: 'shielded', available: '1', pending: '0.5', disabledReason: undefined },
-        { type: 'transparent', available: '2.5', pending: '0.5', disabledReason: undefined }
+        ['shielded', addresses.shielded, '1', '0.5'],
+        ['transparent', addresses.transparent, '2.5', '0.5'],
+        ['bonsai', 'receiver', '0.25', '0.1']
       ]
     )
+    assert.ok(options.every(option => !option.disabledReason))
+    assert.equal(getFundingSourceOptions(funds, addresses, 'software', false).length, 2)
+    assert.equal(getFundingSourceOptions(funds, addresses, 'keystone', true).length, 2)
     assert.equal(getFundingSourceUnavailableReason('ledger', 'transparent'), undefined)
     assert.equal(getFundingSourceUnavailableReason('keystone', 'shielded'), undefined)
     assert.ok(getFundingSourceOptions(balance, addresses, 'keystone')[1].disabledReason)

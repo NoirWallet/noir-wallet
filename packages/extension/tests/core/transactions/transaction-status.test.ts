@@ -57,7 +57,9 @@ test.describe('Zcash transaction recovery', () => {
             status: 200,
             headers: { 'Content-Type': 'application/json' }
           })
-        await expect(lookupTransaction('https://node.example', txHash)).resolves.toEqual({
+        await expect(
+          lookupTransaction({ nodeRpcUrl: 'https://node.example', rpcUrl: '' }, txHash)
+        ).resolves.toEqual({
           status: 'error'
         })
       }

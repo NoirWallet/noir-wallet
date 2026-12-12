@@ -83,6 +83,17 @@ test('address refresh keeps a rotated receive address and binds the index to the
   assert.equal(selected.transparent, primary.transparent)
 })
 
+test('refresh keeps the stored Bonsai receiver until derivation supplies its replacement', () => {
+  const stored = { ...primary, bonsai: 'stored-receiver' }
+  const derived = mapWasmAccountAddresses({ ...raw, bonsai: 'derived-receiver' })
+  assert.equal(derived.bonsai, 'derived-receiver')
+  assert.equal(derived.shielded, primary.shielded)
+  assert.equal(mergeAccountAddresses(stored, primary).bonsai, stored.bonsai)
+  assert.equal(mergeAccountAddresses(stored, derived).bonsai, derived.bonsai)
+  assert.equal(mergeAccountAddresses(primary, derived).bonsai, derived.bonsai)
+  assert.deepEqual(mergeAccountAddresses(primary, primary), primary)
+})
+
 test('network hydration and switching preserve distinct transparent child indexes', () => {
   const mainnet = withNetworkAddresses({ addresses: primary, birthdayHeight: 1 }, 'mainnet')
   const testnet = mapWasmAccountAddresses({

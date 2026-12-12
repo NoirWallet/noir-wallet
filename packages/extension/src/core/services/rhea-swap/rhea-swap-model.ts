@@ -1,5 +1,5 @@
-import { parseZcashAddress } from '@/core/address-book/address-book'
-import { normalizeZcashTransparentRecipient } from '@/core/zcash/address'
+import { isFundingSource, parseZcashAddress } from '@/core/zcash/address'
+import { zcashAccountOwnership, type ZcashReceiverLookup } from '@/core/zcash/account-addresses'
 import type {
   AssetRef,
   ChainRef,
@@ -12,6 +12,7 @@ import type { SwapToken } from '@/core/services/intents-api'
 import type { OneClickViewer } from '@/core/services/near-intents/one-click-order'
 import type { SigningSummary } from '@/core/keyring/domain'
 import type { TransactionGraph } from '@/core/transactions/domain'
+import type { FundingSource } from '@/types/wallet'
 import {
   ASSET_PRICE_SOURCE_ASSETS,
   getEvmNativeProtocolAssetId
@@ -38,21 +39,69 @@ export interface PrivateSwapAccountRoute {
   readonly networks: readonly {
     readonly chainId: string
     readonly privateExecutionAddress?: string
-    readonly addresses?: readonly { readonly value: string }[]
+    readonly addresses?: readonly { readonly value: string; readonly scheme?: string }[]
   }[]
 }
 
-export type PrivateQuotePurpose =
-  | 'wallet-swap'
-  | 'public-cross-chain-send'
-  | 'confidential-funding'
-  | 'private-swap'
-  | 'private-transfer'
-  | 'private-cross-chain-send'
-  | 'private-cross-chain-withdraw'
-  | 'private-dapp-transfer'
-  | 'public-private-send'
-  | 'public-private-move'
+const PRIVATE_QUOTE_PURPOSES = [
+  'wallet-swap',
+  'public-cross-chain-send',
+  'confidential-funding',
+  'private-swap',
+  'private-transfer',
+  'private-cross-chain-send',
+  'private-cross-chain-withdraw',
+  'private-dapp-transfer',
+  'public-private-send',
+  'public-private-move'
+] as const
+
+export type PrivateQuotePurpose = (typeof PRIVATE_QUOTE_PURPOSES)[number]
+
+export interface RheaSwapQuoteScope {
+  readonly walletId: string
+  readonly accountId: string
+  readonly zcashFundingSource?: FundingSource
+  readonly purpose?: PrivateQuotePurpose
+}
+
+export function isPrivateQuotePurpose(value: unknown): value is PrivateQuotePurpose {
+  return PRIVATE_QUOTE_PURPOSES.some(purpose => purpose === value)
+}
+
+function hasRheaZcashFundingScope(fromChain: string, purpose?: PrivateQuotePurpose): boolean {
+  return (
+    fromChain === 'zcash' &&
+    (purpose === 'wallet-swap' || purpose === 'private-swap' || purpose === 'public-private-send')
+  )
+}
+
+export function isRheaQuoteFundingScopeValid(
+  fromChain: string,
+  purpose: PrivateQuotePurpose | undefined,
+  fundingSource: unknown
+): fundingSource is FundingSource | undefined {
+  if (fundingSource === undefined) return fromChain !== 'zcash' || purpose !== 'private-swap'
+  if (fromChain !== 'zcash' || !isFundingSource(fundingSource)) return false
+  if (purpose === 'wallet-swap') return true
+  if (purpose === 'public-private-send') return fundingSource !== 'shielded'
+  return purpose === 'private-swap' && fundingSource === 'shielded'
+}
+
+export function resolveNewRheaQuoteFundingSource(
+  fromChain: ChainRef,
+  purpose: PrivateQuotePurpose | undefined,
+  requested: unknown
+): FundingSource | undefined {
+  let fundingSource = requested
+  if (fundingSource === undefined && hasRheaZcashFundingScope(fromChain, purpose)) {
+    fundingSource = purpose === 'private-swap' ? 'shielded' : 'transparent'
+  }
+  if (!isRheaQuoteFundingScopeValid(fromChain, purpose, fundingSource)) {
+    throw new Error('Swap funding source is invalid.')
+  }
+  return fundingSource
+}
 
 export function rheaSwapReferral(purpose?: PrivateQuotePurpose): string {
   if (purpose === 'public-private-send') return NOIR_PRIVATELY_REFERRAL
@@ -99,9 +148,8 @@ export function assertPrivateQuoteRoute(
   >,
   account: PrivateSwapAccountRoute | null,
   purpose: PrivateQuotePurpose,
-  scope?: Pick<PrivateSwapAccountRoute, 'walletId' | 'accountId'> & {
-    readonly zcashFundingSource?: 'transparent' | 'shielded'
-  }
+  scope?: RheaSwapQuoteScope,
+  zcashChecks?: ZcashReceiverLookup
 ): void {
   if (
     !account ||
@@ -117,29 +165,25 @@ export function assertPrivateQuoteRoute(
   ) {
     throw new Error('Private quote account changed. Get a new quote.')
   }
+  const fundingSource = scope?.zcashFundingSource
+  const zcashAddresses = account.networks.find(
+    network => network.chainId === getZcashChainId('mainnet')
+  )?.addresses
+  const zcash = zcashAccountOwnership(account, zcashAddresses, zcashChecks)
+  const hasZcashFundingScope = hasRheaZcashFundingScope(request.fromChain, purpose)
   if (
-    request.fromChain === 'zcash' &&
-    (purpose === 'wallet-swap' || purpose === 'private-swap') &&
-    (scope?.zcashFundingSource !== undefined || request.sender.startsWith('u1')) &&
-    scope?.zcashFundingSource !== (request.sender.startsWith('u1') ? 'shielded' : 'transparent')
+    !isRheaQuoteFundingScopeValid(request.fromChain, purpose, fundingSource) ||
+    (hasZcashFundingScope && !zcash.ownsRefundAddress(fundingSource, request.sender))
   ) {
     throw new Error('Swap funding source does not match the quoted Zcash account.')
   }
   const source = account.networks.find(network => network.chainId === `eip155:${request.fromChain}`)
   if (purpose === 'public-private-send') {
-    const zcashSource =
-      request.fromChain === 'zcash'
-        ? account.networks.find(network => network.chainId === getZcashChainId('mainnet'))
-        : null
     if (
       request.fromChain !== request.toChain ||
       request.tokenIn.address.toLowerCase() !== request.tokenOut.address.toLowerCase() ||
       (request.fromChain === 'zcash'
-        ? !request.recipient ||
-          normalizeZcashTransparentRecipient(request.recipient, 'mainnet') !== request.recipient ||
-          !zcashSource?.addresses?.some(
-            address => address.value === request.sender && /^t[13]/.test(address.value)
-          )
+        ? !request.recipient || !zcash.acceptsPublicRecipient(request.recipient, 'mainnet')
         : !source?.addresses?.some(
             address => address.value.toLowerCase() === request.sender.toLowerCase()
           ) ||
@@ -199,16 +243,17 @@ export function assertPrivateQuoteRoute(
       return
     }
     const recipient = request.recipient ?? ''
-    const publicDestination = destinationNetwork?.addresses?.some(address =>
-      matches(recipient, address.value, request.toChain)
-    )
+    const ownsDestination =
+      request.toChain === 'zcash'
+        ? zcash.ownsAddress(recipient)
+        : destinationNetwork?.addresses?.some(address =>
+            matches(recipient, address.value, request.toChain)
+          )
     if (
-      !sourceIsPublic ||
-      (request.fromChain === 'zcash' && !/^(?:t[13]|u1)/.test(request.sender)) ||
+      (!hasZcashFundingScope && !sourceIsPublic) ||
       !destinationNetwork ||
       !recipient ||
-      !publicDestination ||
-      (request.toChain === 'zcash' && !/^(?:t[13]|u1)/.test(recipient)) ||
+      !ownsDestination ||
       (/^[1-9]\d*$/.test(request.fromChain) &&
         /^[1-9]\d*$/.test(request.toChain) &&
         request.confidentiality !== undefined)
@@ -217,16 +262,8 @@ export function assertPrivateQuoteRoute(
     }
     return
   }
-  const privateZcashSource =
-    purpose === 'private-swap' &&
-    request.fromChain === 'zcash' &&
-    account.networks
-      .find(network => network.chainId === getZcashChainId('mainnet'))
-      ?.addresses?.some(
-        address => address.value === request.sender && address.value.startsWith('u1')
-      )
   if (
-    !privateZcashSource &&
+    !hasZcashFundingScope &&
     (!source?.privateExecutionAddress ||
       source.privateExecutionAddress.toLowerCase() !== request.sender.toLowerCase())
   ) {
@@ -286,14 +323,7 @@ export function assertPrivateQuoteRoute(
     return
   }
   if (purpose === 'private-swap' && request.toChain === 'zcash') {
-    const destination = account.networks.find(
-      network => network.chainId === getZcashChainId('mainnet')
-    )
-    if (
-      !destination?.addresses?.some(
-        address => address.value === request.recipient && address.value.startsWith('u1')
-      )
-    ) {
+    if (!zcash.ownsShielded(request.recipient)) {
       throw new Error('Private Swap must stay in this Account.')
     }
     return

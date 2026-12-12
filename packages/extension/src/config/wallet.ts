@@ -121,10 +121,8 @@ export const WALLET_CONFIG = {
     SETTLEMENT_MAX_ATTEMPTS: 8,
     /** Delay between tip settlement syncNextBatch attempts (ms) */
     SETTLEMENT_INTERVAL_MS: 1_500,
-    /** Max offscreen RPC retries for retryable pre-flight errors (STALE/SYNC_BUSY/WALLET_DIRTY) */
-    OFFSCREEN_RPC_RETRY_MAX: 4,
     /** Backoff delays between offscreen RPC retries (ms) */
-    OFFSCREEN_RPC_RETRY_DELAYS_MS: [200, 400, 800, 1_000] as const,
+    OFFSCREEN_RPC_RETRY_DELAYS_MS: [200, 400, 800] as const,
     /** Wallet reload / reconcile timeout (ms) */
     RELOAD_TIMEOUT_MS: 120_000,
     /** Orphan offscreen sync session / pending init TTL (ms) */

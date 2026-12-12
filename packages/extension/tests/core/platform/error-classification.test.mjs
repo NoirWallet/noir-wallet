@@ -66,6 +66,11 @@ test.describe('Error classification', () => {
   })
 
   test('maps the Zcash InsufficientFunds payload to an actionable balance error', () => {
+    const incompatible = classifyError(
+      'Failed to propose transfer. Possibly insufficient permitted funds: Proposal(IncompatibleTxVersion(Nu7))'
+    )
+    expect(incompatible.balanceAsset).toBeUndefined()
+    expect(incompatible.userMessage).toMatch(/transaction version/i)
     expect(
       classifyError(
         new Error(

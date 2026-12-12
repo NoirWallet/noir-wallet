@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import { useLocation, useSearchParams } from 'react-router-dom'
 import { Icon } from '@iconify/react'
 import { useNavigate } from '../../provider/Router'
@@ -16,16 +16,20 @@ import {
   accountNetworkIconChain,
   accountNetworkLabel,
   addIncognitoNetworkPath,
+  publicZcashSchemes,
+  publicZcashSource,
+  receivingAddresses,
+  zcashAddressSource,
   zcashSettingsPath
 } from '@/popup/services/account-network-presentation'
 import { ChainIcon } from '../../components/common/ChainIcon'
+import { LegacyAddressToggle, ZcashFundingBadge } from '../../components/zcash/ZcashFundingBadge'
 import evmGroupIcon from '@/images/figma-evm-group.svg'
 import { Button } from '../../components/ui/button'
 import { ListSkeleton, Skeleton } from '../../components/ui/skeleton'
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '../../components/ui/dialog'
 import { SearchInput } from '../../components/ui/input'
 import { Tooltip } from '../../components/ui/tooltip'
-import type { AddressType } from '@/types/wallet'
 import {
   accountNetworksClient,
   type AccountNetworkAddressView,
@@ -35,12 +39,14 @@ import { cn } from '@/lib/utils'
 import { formatSortAddress, getAccountDisplayName } from '@/lib/format'
 import { DEFAULT_NETWORK } from '@/lib/runtime-network'
 import { useWalletStore } from '@/store/wallet-store'
+import { useBonsaiAddress } from '@/popup/hooks/usePortfolioSnapshot'
 import { AccountAvatar } from '../../components/account/AccountAvatar'
 import { availableSoftwareAccountFamilies } from '@/popup/services/account-network-selection-client'
 import { useDAppExecutionMode } from '@/popup/hooks/useDAppExecutionMode'
 import { useIncognitoSetup } from '@/popup/hooks/useIncognitoSetup'
 import { IncognitoSetupButton } from '@/popup/components/account/IncognitoSetupButton'
 import { supportsEvmPrivateExecution } from '@/core/chains/evm'
+import { getZcashChainId } from '@/core/chains/registry'
 import type { ActiveAccountIdentity } from '@/popup/lib/effective-active-account'
 
 interface AddressQrTarget {
@@ -76,25 +82,6 @@ function AddressValue({
       {formatSortAddress(value)}
     </span>
   )
-}
-
-function ZcashAddressLabel({ type }: { readonly type: AccountNetworkAddressView['privacy'] }) {
-  return (
-    <span
-      className={cn(
-        'shrink-0 rounded px-1.5 py-0.5 text-xs font-normal',
-        type === 'shielded' ? 'bg-primary/15 text-primary' : 'border border-white/10 text-muted'
-      )}
-    >
-      {type === 'shielded' ? 'Shield' : 'Transparent'}
-    </span>
-  )
-}
-
-function addressPrivacyLabel(address: AccountNetworkAddressView): string {
-  if (address.privacy === 'shielded') return 'shielded'
-  if (address.privacy === 'transparent') return 'transparent'
-  return 'mixed'
 }
 
 function AddressActionButtons({
@@ -168,6 +155,7 @@ function AddressRow({
   network,
   address,
   displayName,
+  legacyDisclosure,
   onCopy,
   isCopied,
   onShowQr
@@ -175,17 +163,17 @@ function AddressRow({
   readonly network: AccountNetworkView
   readonly address: AccountNetworkAddressView
   readonly displayName?: string
+  readonly legacyDisclosure?: ReactNode
   readonly onCopy: (address: string, key: string) => void
   readonly isCopied: (key: string) => boolean
   readonly onShowQr: (target: AddressQrTarget) => void
 }) {
-  const zcashType: AddressType | null =
-    network.chain.family === 'zcash' && address.privacy !== 'mixed' ? address.privacy : null
+  const zcashType = zcashAddressSource(address)
   const bitcoinType =
     network.chain.family === 'bitcoin' ? accountNetworkAddressLabel(network, address) : null
 
   return (
-    <div className="flex min-h-10 min-w-0 items-center gap-2">
+    <div className={cn('flex min-w-0 items-center gap-2', zcashType ? 'min-h-9' : 'min-h-10')}>
       {network.chain.family === 'evm' && (
         <span className="shrink-0 rounded bg-white/7 px-1.5 py-0.5 text-[10px] font-medium text-muted">
           Public
@@ -200,7 +188,8 @@ function AddressRow({
         value={address.value}
         className={cn('text-xs leading-4 text-muted', !zcashType && 'flex-1')}
       />
-      {zcashType && <ZcashAddressLabel type={zcashType} />}
+      {zcashType && <ZcashFundingBadge source={zcashType} />}
+      {legacyDisclosure}
       <AddressActions
         network={network}
         address={address}
@@ -215,6 +204,8 @@ function AddressRow({
 
 function AddressNetworkGroup({
   network,
+  bonsai,
+  preferredReceiveScheme,
   mode,
   onCopy,
   isCopied,
@@ -224,19 +215,21 @@ function AddressNetworkGroup({
 }: {
   readonly network: AccountNetworkView
   readonly mode: 'public' | 'private'
+  readonly bonsai?: string
+  readonly preferredReceiveScheme?: AccountNetworkAddressView['scheme']
   readonly onCopy: (address: string, key: string) => void
   readonly isCopied: (key: string) => boolean
   readonly onCopyPrivateExecution: (address: string) => void
   readonly onShowQr: (target: AddressQrTarget) => void
   readonly onOpenSettings?: () => void
 }) {
-  const addresses =
-    network.chain.family === 'zcash'
-      ? [...network.addresses].sort(
-          (left, right) =>
-            Number(left.privacy === 'shielded') - Number(right.privacy === 'shielded')
-        )
-      : network.addresses
+  const [legacyExpanded, setLegacyExpanded] = useState(false)
+  const { addresses, preferredAddress, legacyToggleAddress } = receivingAddresses(
+    network,
+    bonsai,
+    legacyExpanded,
+    preferredReceiveScheme
+  )
   const privateExecutionAddress =
     network.chain.family === 'evm' ? network.privateExecutionAddress : undefined
   const displayName = accountNetworkLabel(network)
@@ -330,9 +323,13 @@ function AddressNetworkGroup({
 
   return (
     <section className="min-w-0 py-3" aria-label={displayName}>
-      <div className="flex min-w-0 items-center gap-[13px]">
-        {icon}
-        <div className="min-w-0 flex-1">
+      <div className="relative flex min-w-0 items-center gap-[13px]">
+        {network.chain.family === 'zcash' ? (
+          <div className="absolute top-0 left-0">{icon}</div>
+        ) : (
+          icon
+        )}
+        <div className={cn('min-w-0 flex-1', network.chain.family === 'zcash' && 'pl-[45px]')}>
           <h2 className="truncate text-base font-medium leading-[21px] text-foreground">
             {displayName}
           </h2>
@@ -345,17 +342,30 @@ function AddressNetworkGroup({
             className="wallet-interactive ml-auto flex size-8 shrink-0 items-center justify-center rounded-md text-muted hover:bg-white/5 hover:text-foreground active:bg-white/10 focus-visible:outline-2 focus-visible:outline-primary focus-visible:outline-offset-2"
             onClick={onOpenSettings}
           >
-            <Icon icon="lucide:settings" width={18} height={18} />
+            <Icon icon="lucide:settings-2" width={16} height={16} />
           </button>
         )}
       </div>
-      <div className={cn('mt-2 space-y-0.5', network.chain.family === 'zcash' && 'pl-[45px]')}>
+      <div className={network.chain.family === 'zcash' ? 'pl-[45px]' : 'mt-2 space-y-0.5'}>
+        {preferredReceiveScheme && !preferredAddress && (
+          <p role="status" className="py-2 text-xs text-muted">
+            The selected receiving address is unavailable.
+          </p>
+        )}
         {addresses.map(address => (
           <AddressRow
             key={`${address.scheme}:${address.value}`}
             network={network}
             address={address}
             displayName={displayName}
+            legacyDisclosure={
+              address.value === legacyToggleAddress && (
+                <LegacyAddressToggle
+                  expanded={legacyExpanded}
+                  onToggle={() => setLegacyExpanded(expanded => !expanded)}
+                />
+              )
+            }
             onCopy={onCopy}
             isCopied={isCopied}
             onShowQr={onShowQr}
@@ -378,6 +388,11 @@ export function AddressesList({
   const activeWalletId = useWalletStore(state => state.currentWalletId)
   const activeAccountId = useWalletStore(state => state.currentAccountId)
   const network = useWalletStore(state => state.currentNetwork)
+  const fundingSource =
+    receive && searchParams.get('chainId') === getZcashChainId(network)
+      ? publicZcashSource(searchParams.get('fundingSource'))
+      : null
+  const preferredReceiveScheme = fundingSource ? publicZcashSchemes[fundingSource] : undefined
   const walletId =
     searchParams.get('walletId') ?? (receive ? (receiveAccount?.walletId ?? activeWalletId) : null)
   const accountId =
@@ -403,6 +418,7 @@ export function AddressesList({
       accountId={accountId}
       active={walletId === activeWalletId && accountId === activeAccountId}
       receive={receive}
+      preferredReceiveScheme={preferredReceiveScheme}
     />
   )
 }
@@ -412,13 +428,15 @@ function AccountAddressesList({
   accountId,
   network,
   active,
-  receive
+  receive,
+  preferredReceiveScheme
 }: {
   readonly walletId: string
   readonly accountId: string
   readonly network: typeof DEFAULT_NETWORK
   readonly active: boolean
   readonly receive: boolean
+  readonly preferredReceiveScheme?: AccountNetworkAddressView['scheme']
 }) {
   const { navigate } = useNavigate()
   const { copyToClipboard, showToast, isCopied, copyFailed } = useCopyToClipboard()
@@ -460,7 +478,9 @@ function AccountAddressesList({
   const [error, setError] = useState<string | null>(null)
   const [canRetry, setCanRetry] = useState(false)
   const [loadAttempt, setLoadAttempt] = useState(0)
+  const bonsai = useBonsaiAddress(walletId, accountId)
   const [qrTarget, setQrTarget] = useState<AddressQrTarget | null>(null)
+  const quantumSafeQr = qrTarget?.address.scheme === 'zcash-bonsai'
   const [privateAddressAction, setPrivateAddressAction] = useState<{
     readonly address: string
     readonly qrTarget?: AddressQrTarget
@@ -558,6 +578,8 @@ function AccountAddressesList({
     <AddressNetworkGroup
       key={network.chain.id}
       network={network}
+      bonsai={network.chain.family === 'zcash' ? bonsai : undefined}
+      preferredReceiveScheme={network.chain.family === 'zcash' ? preferredReceiveScheme : undefined}
       mode={mode}
       onCopy={(value, key) => void copyToClipboard(value, key)}
       isCopied={isCopied}
@@ -641,12 +663,12 @@ function AccountAddressesList({
             {otherNetworks.filter(network => network.chain.family === 'zcash').map(renderNetwork)}
             {missingFamilies.includes('evm') && renderMissingFamily('evm')}
             {showOtherChains && (
-              <div className="mt-3 flex min-h-10 min-w-0 items-center justify-between gap-2 border-t border-border/40 pt-2">
-                <h2 className="min-w-0 text-sm text-wallet-secondary">Other chains</h2>
+              <div className="mt-3 flex min-h-10 min-w-0 items-center justify-between gap-2">
+                <h2 className="min-w-0 text-sm text-wallet-secondary">Other networks</h2>
                 <div className="flex shrink-0 items-center gap-1">
                   <div
                     role="group"
-                    aria-label="Other chains address mode"
+                    aria-label="Other networks address mode"
                     className="flex h-8 shrink-0 gap-0.5 rounded-md bg-card p-0.5"
                   >
                     <button
@@ -670,7 +692,7 @@ function AccountAddressesList({
                         mode === 'private' ? 'bg-wallet-mode text-white' : 'text-muted'
                       )}
                     >
-                      Incognito
+                      Private
                     </button>
                   </div>
                   {mode === 'private' && !privateEvmClosed && <PrivateAddressRisk />}
@@ -784,16 +806,16 @@ function AccountAddressesList({
       </div>
 
       <Dialog
-        open={qrTarget !== null}
+        open={qrTarget !== null && (!quantumSafeQr || qrTarget.address.value === bonsai)}
         onOpenChange={open => {
           if (!open) setQrTarget(null)
         }}
       >
         <DialogContent
           position="bottom"
-          showCloseButton={false}
+          showCloseButton={quantumSafeQr}
           scroll="body"
-          className="gap-0 p-0"
+          className={cn('gap-0 p-0', quantumSafeQr && 'home-wallet-sheet bg-background')}
         >
           {qrTarget && (
             <>
@@ -802,17 +824,29 @@ function AccountAddressesList({
               </DialogTitle>
               <ReceivingAddressLayout
                 title={qrTarget.confidential ? 'Incognito Address' : 'Receiving Address'}
-                onClose={() => setQrTarget(null)}
+                sheet={quantumSafeQr}
+                onClose={quantumSafeQr ? undefined : () => setQrTarget(null)}
                 qrValue={qrTarget.address.value}
+                qrSize={quantumSafeQr ? 164 : undefined}
                 qrLabel={`${qrTarget.displayName ?? qrTarget.network.chain.displayName} address QR code`}
                 identity={
-                  <div className="flex min-w-0 items-center gap-3">
+                  <div
+                    className={cn('flex min-w-0 items-center', quantumSafeQr ? 'gap-2' : 'gap-3')}
+                  >
                     <AccountAvatar
                       walletId={walletId}
-                      className="size-10 shrink-0 rounded-full object-cover"
+                      className={cn(
+                        'shrink-0 rounded-full object-cover',
+                        quantumSafeQr ? 'size-9' : 'size-10'
+                      )}
                     />
                     <div className="min-w-0">
-                      <p className="truncate text-base font-medium">
+                      <p
+                        className={cn(
+                          'truncate font-medium',
+                          quantumSafeQr ? 'text-sm' : 'text-base'
+                        )}
+                      >
                         {walletId && accountId && accountIdentity
                           ? getAccountDisplayName(
                               walletId,
@@ -822,7 +856,12 @@ function AccountAddressesList({
                             )
                           : 'Account'}
                       </p>
-                      <p className="flex items-center gap-1.5 text-sm text-muted">
+                      <p
+                        className={cn(
+                          'flex items-center gap-1.5 text-muted',
+                          quantumSafeQr ? 'text-xs' : 'text-sm'
+                        )}
+                      >
                         <ChainIcon
                           chain={accountNetworkIconChain(qrTarget.network)}
                           width={16}
@@ -836,9 +875,16 @@ function AccountAddressesList({
                     </div>
                   </div>
                 }
+                beforeQr={
+                  quantumSafeQr && (
+                    <div className="flex justify-center">
+                      <ZcashFundingBadge source="bonsai" showIcon />
+                    </div>
+                  )
+                }
                 warning={
-                  qrTarget.confidential ||
-                  addressPrivacyLabel(qrTarget.address) === 'transparent' ? (
+                  quantumSafeQr ? undefined : qrTarget.confidential ||
+                    qrTarget.address.privacy === 'transparent' ? (
                     <DialogDescription asChild>
                       <TransactionNotice
                         tone="warning"
@@ -856,16 +902,33 @@ function AccountAddressesList({
                   )
                 }
               >
-                <h2 className="mt-5 text-center text-xl font-medium leading-7">
-                  {qrTarget.displayName ?? accountNetworkLabel(qrTarget.network)}{' '}
-                  {qrTarget.confidential
-                    ? 'Incognito'
-                    : accountNetworkAddressLabel(qrTarget.network, qrTarget.address)}{' '}
-                  address
-                </h2>
-                <div className="mt-4 flex w-full min-w-0 items-center gap-3 rounded-lg border border-white/10 bg-wallet-surface p-3">
+                {quantumSafeQr ? (
+                  <DialogDescription className="mt-4 text-center text-sm leading-[18px] text-muted">
+                    {preferredReceiveScheme !== 'zcash-transparent-p2pkh' &&
+                      'Default receiving address. '}
+                    Spending from this address uses post-quantum signatures. The address and its
+                    activity are public on-chain.
+                  </DialogDescription>
+                ) : (
+                  <h2 className="mt-5 text-center text-xl font-medium leading-7">
+                    {qrTarget.displayName ?? accountNetworkLabel(qrTarget.network)}{' '}
+                    {qrTarget.confidential
+                      ? 'Incognito'
+                      : accountNetworkAddressLabel(qrTarget.network, qrTarget.address)}{' '}
+                    address
+                  </h2>
+                )}
+                <div
+                  className={cn(
+                    'flex w-full min-w-0 items-center gap-3 rounded-lg border border-white/10 px-3',
+                    quantumSafeQr ? 'mt-3 bg-foreground/5 py-2.5' : 'mt-4 bg-wallet-surface py-3'
+                  )}
+                >
                   <p
-                    className="max-h-24 min-w-0 flex-1 overflow-y-auto break-all font-mono text-xs leading-5 text-foreground"
+                    className={cn(
+                      'min-w-0 flex-1 break-all font-mono text-xs text-foreground',
+                      quantumSafeQr ? 'leading-[18px]' : 'max-h-24 overflow-y-auto leading-5'
+                    )}
                     title={qrTarget.address.value}
                   >
                     {qrTarget.address.value}
@@ -873,7 +936,10 @@ function AccountAddressesList({
                   <Button
                     type="button"
                     variant="secondary"
-                    className="h-10 shrink-0 px-3"
+                    className={cn(
+                      'shrink-0 px-3',
+                      quantumSafeQr ? 'h-9 bg-wallet-selected hover:bg-wallet-selected/80' : 'h-10'
+                    )}
                     onClick={() =>
                       qrTarget.confidential
                         ? setPrivateAddressAction({
@@ -889,6 +955,26 @@ function AccountAddressesList({
                     {isCopied('qr-address') ? 'Copied' : 'Copy'}
                   </Button>
                 </div>
+                {quantumSafeQr && (
+                  <TransactionNotice
+                    tone="warning"
+                    className="mt-3 w-full px-2.5 py-3 text-sm leading-[18px]"
+                    message={
+                      <div className="flex gap-2">
+                        <Icon
+                          icon="lucide:info"
+                          width={14}
+                          className="mt-1 shrink-0"
+                          aria-hidden="true"
+                        />
+                        <span>
+                          Receiving here never changes the sender’s address type. Funds land on the
+                          quantum-safe receiver even if the sender is legacy.
+                        </span>
+                      </div>
+                    }
+                  />
+                )}
               </ReceivingAddressLayout>
             </>
           )}

@@ -1,4 +1,4 @@
-import type { Network, QuoteBinding } from '@/types/wallet'
+import type { FundingSource, Network, QuoteBinding } from '@/types/wallet'
 import type { OneClickOrder } from './near-intents/one-click-order'
 
 export interface PrepareNativeZecIntentsSwapInput {
@@ -15,7 +15,7 @@ export interface PrepareNativeZecIntentsSwapInput {
   readonly refundAddress: string
   readonly recipientType?: 'DESTINATION_CHAIN' | 'CONFIDENTIAL_INTENTS'
   readonly userAction?: 'swap'
-  readonly fundingSource?: 'transparent' | 'shielded'
+  readonly fundingSource?: FundingSource
   readonly slippageBps: number
   readonly requestId?: string
 }
@@ -34,7 +34,7 @@ export interface NativeZecIntentsSwapReview {
   readonly destinationDecimals: number
   readonly refundAddress: string
   readonly recipientType?: 'CONFIDENTIAL_INTENTS'
-  readonly fundingSource?: 'transparent' | 'shielded'
+  readonly fundingSource?: FundingSource
   readonly expectedOutputRaw: string
   readonly minimumOutputRaw: string
   readonly appFeeBps?: number

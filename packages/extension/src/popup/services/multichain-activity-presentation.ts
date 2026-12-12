@@ -10,6 +10,7 @@ import type {
 import { hasDestinationSettlementEvidence, isRheaIntentsRoute } from '@/core/transactions/domain'
 import { formatSortAddress, formatSymbol } from '@/lib/format'
 import { detectZcashAddressType } from '@/lib/zcash-memo'
+import type { FundingSource } from '@/types/wallet'
 import { parseAssetId } from '@/core/chains/registry'
 import { ZCASH_CHAIN_IDS } from '@/core/chains/registry/chain-ids'
 import { resolveEvmChainIconAlias } from '@/config/icons'
@@ -102,8 +103,8 @@ export interface ActivitySwapPresentation {
   readonly sourceChainIconAlias?: string
   readonly destinationChainIconAlias?: string
   readonly sourceAccountMode?: 'Public' | 'Confidential' | 'Shield' | 'External'
-  readonly sourceFundingSource?: 'transparent' | 'shielded'
-  readonly destinationFundingSource?: 'transparent' | 'shielded'
+  readonly sourceFundingSource?: FundingSource
+  readonly destinationFundingSource?: FundingSource
   readonly destinationAccountMode?: 'Public' | 'Confidential' | 'Shield'
   readonly settledDestinationDomain?: 'public' | 'private'
 }
@@ -159,18 +160,21 @@ export function isDirectAccountMove(item: ActivityItem, route: ActivitySwapPrese
   )
 }
 
+const activityFundingSourceLabels: Record<FundingSource, string> = {
+  transparent: 'Transparent',
+  shielded: 'Zcash Shield',
+  bonsai: 'Bonsai'
+}
+
 export function getActivityAccountRouteLabel(route: ActivitySwapPresentation): string {
   if (route.destinationFundingSource) {
-    return `NEAR Confidential → ${route.destinationFundingSource === 'shielded' ? 'Zcash Shield' : 'Transparent'}`
+    return `NEAR Confidential → ${activityFundingSourceLabels[route.destinationFundingSource]}`
   }
   const label = (mode: ActivitySwapPresentation['sourceAccountMode']) =>
     mode === 'Confidential' ? 'Incognito' : (mode ?? '')
-  const source =
-    route.sourceFundingSource === 'transparent'
-      ? 'Transparent'
-      : route.sourceFundingSource === 'shielded'
-        ? 'Zcash Shield'
-        : label(route.sourceAccountMode)
+  const source = route.sourceFundingSource
+    ? activityFundingSourceLabels[route.sourceFundingSource]
+    : label(route.sourceAccountMode)
   return `${source} → ${route.sourceFundingSource ? 'NEAR Confidential' : label(route.destinationAccountMode)}`
 }
 

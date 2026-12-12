@@ -2,10 +2,12 @@ import { test } from 'node:test'
 import { expect } from '@playwright/test'
 import { isRpcEndpointError } from '../../../../src/lib/errors'
 import {
+  ensureBonsaiEnabled,
   ensureRpcEndpointPreferencesLoaded,
   getPreferredRpcEndpointOption,
   getRpcEndpointOptions,
   getZcashRpcUrlsForNetwork,
+  isBonsaiEnabled,
   refreshRpcEndpointRegistry,
   syncActiveRpcEndpointPreferencesFromStorage
 } from '../../../../src/infrastructure/chains/rpc-endpoints'
@@ -240,6 +242,83 @@ test('counts endpoint connectivity errors but ignores local worker timeouts', ()
   )
   expect(isRpcEndpointError('Offscreen RPC timeout: wallet.getWalletSummary')).toBe(false)
   expect(isRpcEndpointError('WALLET_DIRTY')).toBe(false)
+})
+
+test('mainnet Bonsai release follows the installation channel and rejects stale or legacy flags', async context => {
+  const originalChrome = globalThis.chrome
+  const store = {
+    id: 'mfoghjbpfanobmnoemoepenjjcmfpmdn',
+    installType: 'normal'
+  }
+  let installation: { id: string; installType: string; updateUrl?: string } | undefined = store
+  let now = Date.now()
+  context.mock.method(Date, 'now', () => now)
+  const endpoints = getRpcEndpointOptions('zcash')
+  const load = async (bonsaiEnabled: unknown, successAt = now, network = 'mainnet') => {
+    const cache = {
+      rpc_registry_refresh_v1: { successAt },
+      rpc_registry_cache_v1: {
+        version: 1,
+        updatedAt: '2026-12-12',
+        chains: [
+          {
+            id: `zcash-${network}`,
+            chain: 'zcash',
+            network,
+            label: 'Zcash',
+            iconChain: 'zec',
+            probe: 'zcash-lightwalletd-grpc-web',
+            bonsaiEnabled,
+            endpoints
+          }
+        ]
+      }
+    }
+    globalThis.chrome = {
+      management: { getSelf: async () => installation },
+      storage: { local: { get: async () => cache } }
+    } as typeof chrome
+    await syncActiveRpcEndpointPreferencesFromStorage()
+  }
+  context.after(() => {
+    if (originalChrome === undefined) Reflect.deleteProperty(globalThis, 'chrome')
+    else globalThis.chrome = originalChrome
+    setActiveRpcRegistryDocument(null)
+  })
+  const storeOnly = { chromeStore: true, nonStore: false }
+  const previewOnly = { chromeStore: false, nonStore: true }
+  for (const flag of [undefined, true, { chromeStore: 'true' }, previewOnly]) {
+    await load(flag)
+    expect(isBonsaiEnabled('mainnet')).toBe(false)
+  }
+  await load(storeOnly, now, 'testnet')
+  expect(isBonsaiEnabled('mainnet')).toBe(false)
+  for (const official of [store, { ...store, updateUrl: 'https://updates.example.com/crx' }]) {
+    installation = official
+    await load(storeOnly)
+    expect(await ensureBonsaiEnabled('mainnet')).toBe(true)
+  }
+  now += 300_000
+  expect(isBonsaiEnabled('mainnet')).toBe(false)
+  for (const ambiguous of [
+    { ...store, id: 'dhcnpphejngcaacmaeaakadfdihicohd' },
+    { ...store, installType: 'admin' }
+  ]) {
+    installation = ambiguous
+    await load({ chromeStore: true, nonStore: true })
+    expect(isBonsaiEnabled('mainnet')).toBe(false)
+  }
+  installation = { ...store, installType: 'development' }
+  await load(storeOnly)
+  expect(isBonsaiEnabled('mainnet')).toBe(false)
+  await load(previewOnly)
+  expect(isBonsaiEnabled('mainnet')).toBe(true)
+  await load({ nonStore: false })
+  expect(isBonsaiEnabled('mainnet')).toBe(false)
+  installation = undefined
+  await load({ chromeStore: true, nonStore: true })
+  expect(isBonsaiEnabled('mainnet')).toBe(false)
+  expect(isBonsaiEnabled('testnet')).toBe(true)
 })
 
 test('uses the full ordered registry pool for Zcash Auto', async () => {

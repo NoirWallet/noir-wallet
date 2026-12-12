@@ -21,6 +21,12 @@ import { useLocation, useNavigate } from '../provider/Router'
 import { useWalletStore } from '@/store/wallet-store'
 import { buildAccountKey, useAccountDataStore } from '@/store/account-data-store'
 import { useZcashBalances } from '@/popup/hooks/usePortfolioSnapshot'
+import { getFundingBalance } from '@/core/wallet/funding-balance'
+import {
+  migrationAddresses,
+  migrationEntryState,
+  migrationPath
+} from '@/popup/services/quantum-safe-migration'
 import { getPortfolioSwitchPreview } from '@/store/balance'
 import { getAccountDisplayName } from '@/lib/format'
 import { isZcashHardwareKeySource } from '@/core/wallet/hardware-wallet-data'
@@ -75,6 +81,7 @@ import {
 } from '../lib/effective-active-account'
 import {
   getHomeAssetBreakdown,
+  getHomePublicZecValues,
   resolveHomeCachedTotal,
   resolveHomeAssetDomainDisplay,
   resolveHomePortfolioTotalStatus
@@ -371,6 +378,19 @@ export function Home({
     requestedAssetDomain === 'private' && !incognitoEnabled ? 'public' : requestedAssetDomain
   const walletMode = assetDomain === 'private' ? 'private' : 'public'
   const isShieldView = assetDomain === 'shield'
+  const migrationSource = isShieldView ? 'shielded' : 'transparent'
+  const currentZcashBalance =
+    currentWalletId && currentAccountId
+      ? balances.get(buildAccountKey(currentNetwork, currentWalletId, currentAccountId))
+      : null
+  const canMigrateZcash =
+    assetDomain !== 'private' &&
+    !accountContextChanging &&
+    effectiveWalletId === currentWalletId &&
+    effectiveAccountId === currentAccountId &&
+    supportsZcash &&
+    Boolean(migrationAddresses(currentNetwork, currentWallet, currentAccount, migrationSource)) &&
+    Number(getFundingBalance(currentZcashBalance, migrationSource).available) > 0
   useEffect(() => {
     if (existingIncognito && effectiveWalletId && effectiveAccountId && !accountContextChanging) {
       enableIncognitoCard(modeScopeKey)
@@ -480,7 +500,6 @@ export function Home({
     navigate
   ])
   const network = currentNetwork
-  const isTestnet = network === 'testnet'
   const hasLegacyPoolBalance = hasLegacyOrchardBalance(
     currentWallet?.accounts.map(account =>
       effectiveWalletId
@@ -830,6 +849,7 @@ export function Home({
             key={modeScopeKey}
             domain={assetDomain}
             display={balanceDisplay}
+            publicZecValues={getHomePublicZecValues(multichainPortfolio, assetPrices)}
             showIncognito={
               incognitoEnabled ||
               (supportsIncognito && Boolean(hasIncognitoNetwork || needsIncognitoNetwork))
@@ -947,7 +967,6 @@ export function Home({
               icon={<WalletActionIcon action="swap" />}
               label="Swap"
               disabled={
-                isTestnet ||
                 !supportsSwap ||
                 (assetDomain === 'private' && !canMoveEvm) ||
                 (isShieldView && !canSwapShield && !canSwapNativeZec)
@@ -1075,11 +1094,23 @@ export function Home({
                     priceStatus={assetPriceStatus}
                     balancesHidden={balancesHidden}
                     onShieldForAsset={quickShield.onShieldForAsset}
+                    onMoveZecToQuantumSafe={
+                      canMigrateZcash
+                        ? () =>
+                            navigate.navigate(migrationPath(migrationSource), {
+                              state: migrationEntryState(location)
+                            })
+                        : undefined
+                    }
                     onRefresh={refreshPortfolio}
-                    onSelectAsset={assetId => {
-                      navigate.navigate(
-                        `/asset-detail?assetId=${encodeURIComponent(assetId)}&domain=${assetDomain}&mode=${walletMode}`
-                      )
+                    onSelectAsset={(assetId, fundingSource) => {
+                      const query = new URLSearchParams({
+                        assetId,
+                        domain: assetDomain,
+                        mode: walletMode
+                      })
+                      if (fundingSource) query.set('fundingSource', fundingSource)
+                      navigate.navigate(`/asset-detail?${query}`)
                     }}
                     onSelectConfidentialAsset={tokenId => {
                       const assetId = resolveConfidentialDetailAssetId(multichainPortfolio, tokenId)

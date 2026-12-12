@@ -2,12 +2,12 @@ import { parseAccountId, parseChainAccountId } from '@/core/accounts/domain'
 import type { AssetRegistry, ChainRegistry } from '@/core/chains/registry'
 import { parseAssetId } from '@/core/chains/registry'
 import { parseKeyDomainId } from '@/core/keyring/domain'
+import { isPortfolioRawAmount, parsePortfolioBalanceView } from './portfolio-parsing'
 import {
   PORTFOLIO_READ_ERROR_CODES,
   PORTFOLIO_READ_LIMITS,
   type ConfidentialPortfolioView,
   type PortfolioAssetView,
-  type PortfolioBalanceView,
   type PortfolioChainView,
   type PortfolioReadErrorCode,
   type PortfolioReadModel,
@@ -83,11 +83,7 @@ function canonicalValuesEqual(left: unknown, right: unknown): boolean {
 }
 
 function readRawAmount(value: unknown, label: string): string {
-  if (
-    typeof value !== 'string' ||
-    !/^(0|[1-9][0-9]*)$/.test(value) ||
-    value.length > PORTFOLIO_READ_LIMITS.rawAmountDigits
-  ) {
+  if (!isPortfolioRawAmount(value)) {
     throw new Error(`Invalid ${label}`)
   }
   return value
@@ -241,91 +237,6 @@ function parseConfidentialView(value: unknown): ConfidentialPortfolioView {
   })
 }
 
-function parseBalanceView(value: unknown): PortfolioBalanceView {
-  const record = readRecord(value, 'Portfolio balance view')
-  assertExactKeys(
-    record,
-    ['totalRaw', 'spendableRaw', 'availableRaw', 'pendingRaw'],
-    [
-      'shieldableRaw',
-      'shieldedRaw',
-      'transparentRaw',
-      'shieldedPendingRaw',
-      'transparentPendingRaw',
-      'mainRaw',
-      'privateRaw',
-      'privateOnchainRaw',
-      'confidentialRaw'
-    ],
-    'Portfolio balance view'
-  )
-  const totalRaw = readRawAmount(record.totalRaw, 'Portfolio total balance')
-  const mainRaw =
-    record.mainRaw === undefined
-      ? undefined
-      : readRawAmount(record.mainRaw, 'Portfolio Main balance')
-  const privateRaw =
-    record.privateRaw === undefined
-      ? undefined
-      : readRawAmount(record.privateRaw, 'Portfolio Private balance')
-  const privateOnchainRaw =
-    record.privateOnchainRaw === undefined
-      ? undefined
-      : readRawAmount(record.privateOnchainRaw, 'Portfolio Private on-chain balance')
-  const confidentialRaw =
-    record.confidentialRaw === undefined
-      ? undefined
-      : readRawAmount(record.confidentialRaw, 'Portfolio Confidential balance')
-  if (
-    (mainRaw === undefined) !== (privateRaw === undefined) ||
-    (mainRaw !== undefined &&
-      privateRaw !== undefined &&
-      BigInt(mainRaw) + BigInt(privateRaw) !== BigInt(totalRaw)) ||
-    (privateOnchainRaw === undefined) !== (confidentialRaw === undefined) ||
-    (privateOnchainRaw !== undefined &&
-      confidentialRaw !== undefined &&
-      privateRaw !== undefined &&
-      BigInt(privateOnchainRaw) + BigInt(confidentialRaw) !== BigInt(privateRaw))
-  ) {
-    throw new Error('Portfolio account balance breakdown is inconsistent')
-  }
-  return Object.freeze({
-    totalRaw,
-    spendableRaw: readRawAmount(record.spendableRaw, 'Portfolio spendable balance'),
-    availableRaw: readRawAmount(record.availableRaw, 'Portfolio available balance'),
-    pendingRaw: readRawAmount(record.pendingRaw, 'Portfolio pending balance'),
-    ...(record.shieldableRaw === undefined
-      ? {}
-      : { shieldableRaw: readRawAmount(record.shieldableRaw, 'Portfolio shieldable balance') }),
-    ...(record.shieldedRaw === undefined
-      ? {}
-      : { shieldedRaw: readRawAmount(record.shieldedRaw, 'Portfolio shielded balance') }),
-    ...(record.transparentRaw === undefined
-      ? {}
-      : { transparentRaw: readRawAmount(record.transparentRaw, 'Portfolio transparent balance') }),
-    ...(record.shieldedPendingRaw === undefined
-      ? {}
-      : {
-          shieldedPendingRaw: readRawAmount(
-            record.shieldedPendingRaw,
-            'Portfolio shielded pending balance'
-          )
-        }),
-    ...(record.transparentPendingRaw === undefined
-      ? {}
-      : {
-          transparentPendingRaw: readRawAmount(
-            record.transparentPendingRaw,
-            'Portfolio transparent pending balance'
-          )
-        }),
-    ...(mainRaw === undefined ? {} : { mainRaw }),
-    ...(privateRaw === undefined ? {} : { privateRaw }),
-    ...(privateOnchainRaw === undefined ? {} : { privateOnchainRaw }),
-    ...(confidentialRaw === undefined ? {} : { confidentialRaw })
-  })
-}
-
 function parseAssetView(
   value: unknown,
   assets: AssetRegistry,
@@ -370,7 +281,7 @@ function parseAssetView(
     asset: canonical.asset,
     metadata: canonical.metadata,
     source: canonical.source,
-    balance: parseBalanceView(record.balance),
+    balance: parsePortfolioBalanceView(readRecord(record.balance, 'Portfolio balance view')),
     chainAccountIds: Object.freeze(chainAccountIds),
     freshness: record.freshness,
     updatedAt: readTimestamp(record.updatedAt, 'Portfolio asset timestamp')

@@ -1,4 +1,5 @@
 import { WALLET_CONFIG, ZEC_DECIMALS } from '../../config/wallet.ts'
+import Big from '../../lib/big.ts'
 import { formatBaseUnitDecimalAmount } from '../../lib/number-format.ts'
 import type { ZcashBalance } from '../../types/wallet.ts'
 
@@ -30,10 +31,6 @@ function formatZatoshis(value: bigint): string {
   return formatBaseUnitDecimalAmount(value, ZEC_DECIMALS)
 }
 
-function formatZatoshisFixed(value: bigint): string {
-  return Number(formatZatoshis(value)).toFixed(ZEC_DECIMALS)
-}
-
 /** Tier-agnostic available balance reserves the Standard fee and wallet dust threshold. */
 export function getMaxSpendableZec(shieldedBalance: string | number): string {
   const rawBalance =
@@ -43,8 +40,15 @@ export function getMaxSpendableZec(shieldedBalance: string | number): string {
 }
 
 export function mapWasmAccountBalanceToZcashBalance(
-  wasmBalance: WasmAccountBalanceSummary
+  wasmBalance: WasmAccountBalanceSummary,
+  bonsai: { confirmedZats: string | bigint; pendingZats: string | bigint } = {
+    confirmedZats: 0n,
+    pendingZats: 0n
+  }
 ): ZcashBalance {
+  const bonsaiConfirmed = BigInt(bonsai.confirmedZats)
+  const bonsaiPending = BigInt(bonsai.pendingZats)
+  const bonsaiTotal = bonsaiConfirmed + bonsaiPending
   const saplingConfirmed = zatoshiValue(wasmBalance.sapling_balance)
   const orchardConfirmed = zatoshiValue(wasmBalance.orchard_balance)
   const ironwoodConfirmed = zatoshiValue(wasmBalance.ironwood_balance)
@@ -93,7 +97,8 @@ export function mapWasmAccountBalanceToZcashBalance(
   return {
     transparent: formatZatoshis(transparentTotal),
     shielded: formatZatoshis(shieldedTotal),
-    total: formatZatoshis(total),
+    bonsai: formatZatoshis(bonsaiTotal),
+    total: formatZatoshis(total + bonsaiTotal),
     spendable: spendableZec,
     available: getMaxSpendableZec(spendableZec),
     shieldable: formatZatoshis(
@@ -108,26 +113,29 @@ export function mapWasmAccountBalanceToZcashBalance(
     },
     confirmed: {
       shielded: formatZatoshis(shieldedConfirmed),
-      transparent: formatZatoshis(transparentConfirmed)
+      transparent: formatZatoshis(transparentConfirmed),
+      bonsai: formatZatoshis(bonsaiConfirmed)
     },
     pending: {
       shielded: formatZatoshis(shieldedPending),
       transparent: formatZatoshis(transparentPending),
-      total: formatZatoshis(pending)
+      bonsai: formatZatoshis(bonsaiPending),
+      total: formatZatoshis(pending + bonsaiPending)
     }
   }
 }
 
 export function zeroZcashBalance(): ZcashBalance {
-  return {
-    transparent: '0',
-    shielded: '0',
-    total: '0',
-    spendable: '0',
-    available: formatZatoshisFixed(0n),
-    shieldable: '0',
-    shieldedPools: { sapling: '0', orchard: '0', ironwood: '0' },
-    confirmed: { shielded: '0', transparent: '0' },
-    pending: { shielded: '0', transparent: '0', total: '0' }
-  }
+  return mapWasmAccountBalanceToZcashBalance({})
+}
+
+export function toZcashProviderBalance(balance?: ZcashBalance | null) {
+  if (!balance)
+    return { transparent: '0', shielded: '0', total: '0', spendable: '0', available: '0' }
+  const { transparent, shielded, total, spendable, available } = balance
+  const providerTotal =
+    balance.bonsai && balance.bonsai !== '0'
+      ? new Big(total).minus(balance.bonsai).toFixed()
+      : total
+  return { transparent, shielded, total: providerTotal, spendable, available }
 }

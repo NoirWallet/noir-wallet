@@ -1,6 +1,15 @@
 import { writeLocalActivity } from '@/infrastructure/persistence/repositories/local-activity'
-import type { Transaction } from '@/types'
+import type { Nu8PaymentReview, Transaction } from '@/types'
+import type { ZcashTxCompletedMessage } from '@/types/transaction-messages'
+import type { BackgroundZcashWalletRuntime } from './zcash-wallet-runtime'
+import { loadTransactions } from '@/lib/indexed-db'
 import type { ZcashConfirmation } from '@/lib/transaction-status'
+import { TRANSACTION_PENDING_MESSAGE } from '@/lib/transaction-status-copy'
+import type { AccountScope } from '@/core/wallet/account-scope'
+import { isZcashPreBroadcastError } from '@/core/zcash/transfer-result'
+import { getRetryableWalletRpcUserMessage } from '@/core/zcash/wallet-rpc-errors'
+
+type PaymentAuthorization = Awaited<ReturnType<BackgroundZcashWalletRuntime['authorizeNu8Payment']>>
 
 export interface AddTransactionRequest {
   accountKey: string
@@ -8,6 +17,144 @@ export interface AddTransactionRequest {
 }
 
 export class TransactionRecorder {
+  async requirePendingTransaction(
+    accountKey: string,
+    transactionId: string,
+    review?: Nu8PaymentReview
+  ) {
+    const record = (await loadTransactions(accountKey)).find(tx => tx.id === transactionId)
+    if (!record || record.status !== 'pending' || record.txHash) {
+      throw new Error('Transaction record is unavailable or already submitted')
+    }
+    if (Boolean(record.nu8) !== Boolean(review)) {
+      throw new Error('NU8 payment review does not match the transaction record.')
+    }
+    return record
+  }
+
+  async claimBackgroundSend({
+    accountKey,
+    transactionId,
+    review,
+    authorize
+  }: {
+    accountKey: string
+    transactionId: string
+    review?: Nu8PaymentReview
+    authorize: (record: Transaction) => Promise<PaymentAuthorization>
+  }): Promise<
+    ({ record: Transaction } & Partial<Omit<PaymentAuthorization, 'binding'>>) | undefined
+  > {
+    const record = await this.requirePendingTransaction(accountKey, transactionId, review)
+    if (review && record.backgroundSendStarted) {
+      this.publishPendingCompletion(accountKey, transactionId)
+      return
+    }
+    const payment = review && (await authorize(record))
+    const claim = await writeLocalActivity('legacy-zcash', accountKey, {
+      kind: 'begin-background-send',
+      id: transactionId,
+      ...(payment && review ? { nu8: { binding: payment.binding, review } } : {})
+    })
+    if (!claim.changed) {
+      if (review) this.publishPendingCompletion(accountKey, transactionId)
+      return
+    }
+    return {
+      record,
+      execution: payment?.execution,
+      submissionDeadline: payment?.submissionDeadline
+    }
+  }
+
+  publishCompletion(
+    accountKey: string,
+    transactionId: string,
+    result: Omit<ZcashTxCompletedMessage, 'type' | 'accountKey' | 'transactionId'>
+  ): void {
+    void chrome.runtime
+      .sendMessage({ type: 'ZCASH_TX_COMPLETED', accountKey, transactionId, ...result })
+      .catch(() => {})
+  }
+
+  publishPendingCompletion(accountKey: string, transactionId: string): void {
+    this.publishCompletion(accountKey, transactionId, {
+      error: TRANSACTION_PENDING_MESSAGE,
+      completionPending: true
+    })
+  }
+
+  async replayBackgroundCompletion(accountKey: string, transactionId: string): Promise<boolean> {
+    const record = (await loadTransactions(accountKey)).find(tx => tx.id === transactionId)
+    if (!record?.txHash) return false
+    this.publishBackgroundCompletion(accountKey, record)
+    return true
+  }
+
+  async recordUncertainSend(
+    scope: AccountScope,
+    transactionId: string,
+    result: { txId: string; txIds?: string[] },
+    review?: Nu8PaymentReview
+  ): Promise<void> {
+    const { accountKey, walletId } = scope
+    const { txId, txIds = [txId] } = result
+    if (review) {
+      const uncertainIndex = txIds.indexOf(txId)
+      await writeLocalActivity('legacy-zcash', accountKey, {
+        kind: 'worker-broadcast',
+        context: { accountKey, transactionId },
+        walletId,
+        result: {
+          txHash: txId,
+          txHashes: uncertainIndex < 0 ? [txId] : txIds.slice(0, uncertainIndex + 1),
+          submissionUnknown: true
+        }
+      })
+      return
+    }
+    await writeLocalActivity('legacy-zcash', accountKey, {
+      kind: 'broadcast',
+      id: transactionId,
+      hash: txId,
+      hashes: txIds
+    })
+  }
+
+  publishBackgroundCompletion(accountKey: string, record: Transaction): void {
+    if (
+      record.submissionUnknown &&
+      (record.status === 'pending' || record.status === 'confirming')
+    ) {
+      this.publishPendingCompletion(accountKey, record.id)
+      return
+    }
+    this.publishCompletion(
+      accountKey,
+      record.id,
+      record.submissionUnknown && record.status === 'failed'
+        ? { error: 'Transaction submission could not be confirmed.' }
+        : { txHash: record.txHash }
+    )
+  }
+
+  reportUnclaimedReviewFailure(input: {
+    accountKey: string
+    transactionId: string
+    review?: Nu8PaymentReview
+    backgroundSendStarted: boolean
+    error: unknown
+  }): boolean {
+    const { accountKey, transactionId, review, backgroundSendStarted, error } = input
+    if (!review || backgroundSendStarted) return false
+    const message = error instanceof Error ? error.message : 'NU8 payment is unavailable.'
+    this.publishCompletion(accountKey, transactionId, {
+      error: getRetryableWalletRpcUserMessage(message),
+      ...(isZcashPreBroadcastError(error) ? { errorCode: error.code } : {})
+    })
+    return true
+  }
+
   async addTransaction(req: AddTransactionRequest): Promise<Transaction> {
     const { accountKey, transaction } = req
 

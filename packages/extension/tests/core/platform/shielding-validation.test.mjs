@@ -124,7 +124,10 @@ describe('Shielding minimum balance regressions', () => {
     )
 
     assert.match(failureHandler, /transactionRecorder\.updateTransaction/)
-    assert.match(failureHandler, /type:\s*'ZCASH_TX_COMPLETED'/)
+    assert.match(
+      failureHandler,
+      /transactionRecorder\.publishCompletion\(accountKey, transactionId, \{ error: userMessage \}\)/
+    )
     assert.doesNotMatch(failureHandler, /type:\s*'TRANSACTION_STATUS_UPDATED'/)
     assert.match(
       walletRpcErrorsSource,

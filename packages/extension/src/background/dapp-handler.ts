@@ -12,21 +12,19 @@ import {
 import { shouldAutoConnectDApp } from '@/core/dapp/first-party-policy'
 import { syncScheduler, withTxSyncPause } from './sync-scheduler'
 import type { ZcashWalletCore } from '@/core/zcash/wallet-core'
-import type {
-  AccountData,
-  FundingSource,
-  Network,
-  SendTransactionParams,
-  WalletItem,
-  ZcashBalance
-} from '@/types'
+import type { AccountData, Network, SendTransactionParams, WalletItem } from '@/types'
+import { toZcashProviderBalance } from '@/core/wallet/balance-summary'
 import { UI_CONFIG } from '@/config/extension'
 import { SIGNING_ACCOUNT_INDEX, WALLET_CONFIG, ZEC_DECIMALS } from '@/config/wallet'
 import { isValidMarginalFeeZats, type FeeTier } from '@/config/fee'
 import { marginalFeeForTier } from '@/core/zcash/fee-policy'
 import { formatBaseUnitDecimalAmount } from '@/lib/number-format'
+import type { ShieldDepositApproval } from './shield-dapp-handler'
 import { prepareTransparentSpend } from '@/core/wallet/transparent-spend-preflight'
-import { supportsZcashViewingKeyExport } from '@/core/wallet/account-network-selection'
+import {
+  isAccountProjected,
+  supportsZcashViewingKeyExport
+} from '@/core/wallet/account-network-selection'
 import { closeAllPopupWindows } from './window-manager'
 import { useWalletStore, rehydrateWalletStore } from '@/store/wallet-store'
 import { useAccountDataStore, buildAccountKey } from '@/store/account-data-store'
@@ -184,7 +182,7 @@ interface BatchAccountBalance {
   id: string
   walletId: string
   accountId: string
-  balance: ZcashBalance
+  balance: ReturnType<typeof toZcashProviderBalance>
   synced: boolean
 }
 
@@ -194,6 +192,15 @@ interface BoundZcashAccount {
   readonly wallet: WalletItem
   readonly account: AccountData
   readonly revision: number
+}
+
+interface ExternalApprovalOptions {
+  readonly onNetworkFeeTierChange?: (tier: 'low' | 'standard' | 'fast') => Promise<unknown>
+  readonly onEvmFeeSelectionChange?: (selection: EvmFeeSelection) => Promise<unknown>
+  readonly onEvmFeeTierPreviews?: () => Promise<unknown>
+  readonly onEvmTransferPrivacyChange?: (enabled: boolean) => Promise<unknown>
+  readonly cancelOnNetworkFeeTierChangeError?: boolean
+  readonly shieldDeposit?: ShieldDepositApproval
 }
 
 export class DAppHandler {
@@ -542,7 +549,6 @@ export class DAppHandler {
       throw new Error('Zcash balance is unavailable. Try again after the wallet refreshes.')
     }
 
-    const zero = { transparent: '0', shielded: '0', total: '0', spendable: '0', available: '0' }
     const accounts = await this.resolveAccountBalances(origin, bound)
     const latestAuthorization = await dappManager.getAuthorization(origin)
     const currentState = useWalletStore.getState()
@@ -574,13 +580,13 @@ export class DAppHandler {
     // `accountId` is the `${walletId}:${accountId}` key from `accounts`. When the
     // dApp targets a specific authorized account, surface that as the primary;
     // otherwise use the account connected when this request started.
-    const primary: ZcashBalance = accountId
-      ? (authorizedAccounts.find(account => account.id === accountId)?.balance ?? zero)
-      : (authorizedAccounts.find(
-          account => account.walletId === bound.walletId && account.accountId === bound.accountId
-        )?.balance ?? zero)
+    const primary = authorizedAccounts.find(account =>
+      accountId
+        ? account.id === accountId
+        : account.walletId === bound.walletId && account.accountId === bound.accountId
+    )
 
-    return { ...primary, accounts: authorizedAccounts }
+    return { ...(primary?.balance ?? toZcashProviderBalance()), accounts: authorizedAccounts }
   }
 
   private async getMaxTransfer(
@@ -670,7 +676,7 @@ export class DAppHandler {
       return Promise.resolve(false)
     }
     return isZcashHardwareKeySource(wallet.keySource) || wallet.keySource === 'private-key'
-      ? Promise.resolve(true)
+      ? Promise.resolve(isAccountProjected(wallet, account))
       : isStoredAccountNetworkEnabled(wallet.id, account.id, DEFAULT_NETWORK, 'zcash')
   }
 
@@ -914,15 +920,18 @@ export class DAppHandler {
 
     const { currentNetwork: network } = useWalletStore.getState()
     const locked = !(await credentialSession.hasUnlockSession())
-    const zero = { transparent: '0', shielded: '0', total: '0', spendable: '0', available: '0' }
 
     return accounts.map(({ id, walletId, accountId }) => {
       const cached = locked
         ? null
         : useAccountDataStore.getState().getBalance(network, walletId, accountId)
-      return cached
-        ? { id, walletId, accountId, balance: cached, synced: true }
-        : { id, walletId, accountId, balance: { ...zero }, synced: false }
+      return {
+        id,
+        walletId,
+        accountId,
+        balance: toZcashProviderBalance(cached),
+        synced: Boolean(cached)
+      }
     })
   }
 
@@ -1138,9 +1147,7 @@ export class DAppHandler {
     )
   }
 
-  private validateSendTransactionParams(
-    params: unknown
-  ): SendTransactionParams & { fundingSource: FundingSource } {
+  private validateSendTransactionParams(params: unknown) {
     if (!params || typeof params !== 'object') {
       throw new Error('Invalid params: expected an object')
     }
@@ -1179,15 +1186,12 @@ export class DAppHandler {
     return {
       to: p.to,
       amount: p.amount,
-      memo: p.memo as string | undefined,
+      memo: p.memo,
       fundingSource
-    }
+    } satisfies SendTransactionParams
   }
 
-  private validateTransferRecipient(
-    address: string,
-    params: Record<string, unknown>
-  ): FundingSource {
+  private validateTransferRecipient(address: string, params: Record<string, unknown>) {
     const recipient = parseZcashRecipient(address, useWalletStore.getState().currentNetwork)
     if (params.memo && !recipient.supportsMemo) {
       throw new Error('Invalid params: memo is only supported for shielded recipients (zs/u1)')
@@ -1257,7 +1261,6 @@ export class DAppHandler {
         walletId,
         accountId,
         authorizationRevision,
-        fundingSource,
         approvedFee.marginalFeeZats,
         approvedFee.feeQuoteId,
         approvedFee.feeTier
@@ -1298,24 +1301,6 @@ export class DAppHandler {
 
         const walletCore = await backgroundZcashWalletRuntime.getWalletCore(walletId, accountId)
         const approvedFeeZats = String(approvedFee.feeZats)
-        const transparentSpend = fundingSource === 'transparent' ? { approvedFeeZats } : undefined
-        if (!transparentSpend) {
-          const feeEstimate = await walletCore.estimateTransferFee(
-            params.to,
-            params.amount,
-            params.memo,
-            approvedFee.marginalFeeZats,
-            fundingSource,
-            undefined,
-            approvedFee.feeQuoteId
-          )
-          if (
-            feeEstimate.feeQuote.id !== approvedFee.feeQuoteId ||
-            feeEstimate.feeZats !== approvedFeeZats
-          ) {
-            throw new Error('Network fee changed. Review the transaction again.')
-          }
-        }
         const feeZec = formatBaseUnitDecimalAmount(approvedFeeZats, ZEC_DECIMALS)
 
         const tx = await transactionRecorder.addTransaction({
@@ -1339,10 +1324,11 @@ export class DAppHandler {
         await this.ensureApprovedAccountContext(origin, walletId, accountId, authorizationRevision)
         const transferResult = await walletCore.sendTransaction(
           txParams,
+          approvedFeeZats,
           undefined,
           approvedAccountIndex,
           undefined,
-          transparentSpend
+          fundingSource === 'transparent'
         )
         const { txHash: hash, txHashes } = requireSuccessfulTransfer(transferResult)
         broadcastHash = hash
@@ -1460,12 +1446,11 @@ export class DAppHandler {
    */
   private async sendTransactionViaHardware(
     origin: string,
-    params: SendTransactionParams,
+    params: ReturnType<DAppHandler['validateSendTransactionParams']>,
     dappRequestId: string,
     walletId: string,
     accountId: string,
     authorizationRevision: number,
-    fundingSource: FundingSource,
     marginalFeeZats: number,
     feeQuoteId: string,
     feeTier: FeeTier
@@ -1480,7 +1465,7 @@ export class DAppHandler {
       dappRequestId,
       authorizationRevision,
       origin,
-      fundingSource,
+      fundingSource: params.fundingSource,
       marginalFeeZats,
       feeQuoteId,
       feeTier
@@ -2084,13 +2069,7 @@ export class DAppHandler {
     origin: string,
     action: string,
     data?: unknown,
-    options?: {
-      readonly onNetworkFeeTierChange?: (tier: 'low' | 'standard' | 'fast') => Promise<unknown>
-      readonly onEvmFeeSelectionChange?: (selection: EvmFeeSelection) => Promise<unknown>
-      readonly onEvmFeeTierPreviews?: () => Promise<unknown>
-      readonly onEvmTransferPrivacyChange?: (enabled: boolean) => Promise<unknown>
-      readonly cancelOnNetworkFeeTierChangeError?: boolean
-    }
+    options?: ExternalApprovalOptions
   ): Promise<{
     readonly approved: boolean
     readonly requestId: string
@@ -2157,13 +2136,7 @@ export class DAppHandler {
     origin: string,
     action: string,
     data?: any,
-    options?: {
-      readonly onNetworkFeeTierChange?: (tier: 'low' | 'standard' | 'fast') => Promise<unknown>
-      readonly onEvmFeeSelectionChange?: (selection: EvmFeeSelection) => Promise<unknown>
-      readonly onEvmFeeTierPreviews?: () => Promise<unknown>
-      readonly onEvmTransferPrivacyChange?: (enabled: boolean) => Promise<unknown>
-      readonly cancelOnNetworkFeeTierChangeError?: boolean
-    }
+    options?: ExternalApprovalOptions
   ): Promise<DAppApprovalDecision> {
     if (!CONNECT_APPROVAL_ACTIONS.has(action)) {
       return this.createUserApprovalWithId(origin, action, data, options)
@@ -2204,12 +2177,7 @@ export class DAppHandler {
     origin: string,
     action: string,
     data?: any,
-    options?: {
-      readonly onNetworkFeeTierChange?: (tier: 'low' | 'standard' | 'fast') => Promise<unknown>
-      readonly onEvmFeeSelectionChange?: (selection: EvmFeeSelection) => Promise<unknown>
-      readonly onEvmFeeTierPreviews?: () => Promise<unknown>
-      readonly onEvmTransferPrivacyChange?: (enabled: boolean) => Promise<unknown>
-      readonly cancelOnNetworkFeeTierChangeError?: boolean
+    options?: ExternalApprovalOptions & {
       readonly viewingKeyContext?: {
         readonly bound: BoundZcashAccount
         readonly network: Network
@@ -2348,6 +2316,12 @@ export class DAppHandler {
           let removeCancellationListener = () => {}
 
           const onSourceLeft = () => finish(false)
+          const shieldDeposit = options?.shieldDeposit
+          const assertActive = () => {
+            if (finished || !pendingRequestsManager.get(requestId)) {
+              throw new Error('Approval request is no longer active')
+            }
+          }
 
           const finish = (
             approved: boolean,
@@ -2359,7 +2333,8 @@ export class DAppHandler {
               selectedIds?: string[]
               selectedScopes?: Readonly<Record<string, readonly string[]>>
               transferPrivacyRevision?: number
-            }
+            },
+            failure?: Error
           ) => {
             if (finished) return
             finished = true
@@ -2371,6 +2346,10 @@ export class DAppHandler {
             pendingRequestsManager.complete(requestId)
             if (!approved) {
               chrome.windows.remove(windowId).catch(() => {})
+            }
+            if (failure) {
+              reject(failure)
+              return
             }
             resolve({
               approved,
@@ -2395,6 +2374,27 @@ export class DAppHandler {
           ): boolean | undefined => {
             if (!isOwnExtensionRouteSender(sender, chrome.runtime.id, '/approval', { windowId })) {
               return
+            }
+
+            if (
+              shieldDeposit &&
+              msg &&
+              typeof msg === 'object' &&
+              Reflect.get(msg, 'type') === 'REFRESH_SHIELD_DEPOSIT_FEE' &&
+              Reflect.get(msg, 'requestId') === requestId
+            ) {
+              void shieldDeposit
+                .refresh()
+                .then(review => {
+                  assertActive()
+                  sendResponse(review)
+                })
+                .catch(error =>
+                  sendResponse({
+                    error: error instanceof Error ? error.message : 'Fee unavailable'
+                  })
+                )
+              return true
             }
 
             if (
@@ -2556,12 +2556,26 @@ export class DAppHandler {
               sendResponse({ success: true })
               return false
             }
+            if (shieldDeposit && result.feeZats === undefined) {
+              sendResponse({ error: 'Missing reviewed network fee' })
+              return false
+            }
+            if (shieldDeposit) feeUpdateInFlight = true
             void getApprovalContext(requestId)
               .then(() => viewingKeyContext?.assertAuthorized())
-              .then(() => {
-                if (finished) {
-                  sendResponse({ error: 'Approval request is no longer active' })
-                  return
+              .then(async () => {
+                assertActive()
+                if (shieldDeposit && result.feeZats !== undefined) {
+                  const review = await shieldDeposit.confirm(
+                    formatBaseUnitDecimalAmount(String(result.feeZats), ZEC_DECIMALS),
+                    assertActive
+                  )
+                  if (review) {
+                    assertActive()
+                    feeUpdateInFlight = false
+                    sendResponse({ review })
+                    return
+                  }
                 }
                 finish(true, {
                   marginalFeeZats: result.marginalFeeZats,
@@ -2575,7 +2589,11 @@ export class DAppHandler {
                 sendResponse({ success: true })
               })
               .catch(error => {
-                finish(false)
+                finish(
+                  false,
+                  undefined,
+                  shieldDeposit && error instanceof Error ? error : undefined
+                )
                 sendResponse({
                   error: error instanceof Error ? error.message : 'Approval expired'
                 })

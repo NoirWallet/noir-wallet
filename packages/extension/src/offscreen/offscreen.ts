@@ -597,6 +597,7 @@ const SOFT_READ_RPC_METHODS = new Set([
   'wallet.getTransactionHistory',
   'wallet.getAccountIds',
   'wallet.getAccountHdIndex',
+  'wallet.getBonsaiStatus',
   'wallet.getWalletSummary'
 ])
 
@@ -1083,7 +1084,7 @@ async function persistBroadcastHash(
   result: unknown
 ): Promise<void> {
   if (!context) return
-  const broadcast = zcashWorkerBroadcastResult(method, result)
+  const broadcast = zcashWorkerBroadcastResult(method, result, true)
   if (!broadcast) return
   const { changed } = await writeLocalActivity('legacy-zcash', context.accountKey, {
     kind: 'worker-broadcast',

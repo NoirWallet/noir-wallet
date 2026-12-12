@@ -1,6 +1,7 @@
 import { useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { Icon } from '@iconify/react'
 import type { AddressType, FundingSource } from '@/types'
+import { isFundingSource } from '@/core/zcash/address'
 import type { SwapToken } from '@/core/services/intents-api'
 import type { RheaSwapRouteView } from '@/core/services/rhea-swap'
 import {
@@ -333,26 +334,14 @@ export function SwapAssetCard({
               ) : accountFallbackLabel ? (
                 <span className="truncate text-muted">{accountFallbackLabel}</span>
               ) : null}
-              {!accountAction &&
-                accountBadge &&
-                (accountBadge === 'Confidential' ||
-                accountBadge === 'Incognito' ||
-                accountBadge === 'Public' ? (
+              {accountBadge &&
+                (isFundingSource(accountBadge) ? (
+                  <ZcashFundingBadge source={accountBadge} />
+                ) : (
                   <ExecutionAccountBadge
                     mode={accountBadge === 'Public' ? 'main' : 'private'}
                     className="h-[17px] px-1.5"
                   />
-                ) : (
-                  <span
-                    className={cn(
-                      'shrink-0 rounded px-1.5 text-[10px] font-medium leading-[17px]',
-                      accountBadge === 'Shield'
-                        ? 'bg-success/10 text-success'
-                        : 'bg-white/7 text-muted'
-                    )}
-                  >
-                    {accountBadge}
-                  </span>
                 ))}
             </>
           )}
@@ -637,11 +626,7 @@ export function SwapInputView({
   const [routesOpen, setRoutesOpen] = useState(false)
   const destinationBadge =
     destinationBadgeOverride ??
-    (isZecDestination && !requiresRecipientAddress
-      ? addressType === 'shielded'
-        ? 'Shield'
-        : 'Transparent'
-      : undefined)
+    (isZecDestination && !requiresRecipientAddress ? addressType : undefined)
   const balanceValidationMessage =
     hasInsufficientFunds && !recipientError
       ? (insufficientMessage ?? formatInsufficientBalance(tokenIn?.symbol ?? tokenInSymbol))
@@ -683,7 +668,9 @@ export function SwapInputView({
             fiatValue={fromFiat}
             accountAddress={hideAccountDetails ? undefined : sourceAddress}
             accountBadge={
-              hideAccountDetails ? undefined : (sourceBadge ?? (isZecSource ? 'Shield' : undefined))
+              hideAccountDetails
+                ? undefined
+                : (sourceBadge ?? (isZecSource ? sourceZcashFundingSource : undefined))
             }
             accountAction={hideAccountDetails && !isZecSource ? undefined : sourceAccountAction}
             balance={isZecSource ? (availableBalance ?? spendableBalance) : spendableBalance}
@@ -746,20 +733,15 @@ export function SwapInputView({
                         : 'Wallet'}
                   </span>
                   {destinationBadge &&
-                    (destinationBadge === 'Public' || destinationBadge === 'Incognito' ? (
+                    (isFundingSource(destinationBadge) ? (
+                      <ZcashFundingBadge source={destinationBadge} />
+                    ) : destinationBadge === 'Public' || destinationBadge === 'Incognito' ? (
                       <ExecutionAccountBadge
                         mode={destinationBadge === 'Public' ? 'main' : 'private'}
                         className="h-[17px] px-1.5"
                       />
                     ) : (
-                      <span
-                        className={cn(
-                          'shrink-0 rounded px-1.5 text-[10px] font-medium leading-[17px]',
-                          destinationBadge === 'Shield'
-                            ? 'bg-success/10 text-success'
-                            : 'bg-white/7 text-muted'
-                        )}
-                      >
+                      <span className="shrink-0 rounded bg-white/7 px-1.5 text-[10px] font-medium leading-[17px] text-muted">
                         {destinationBadge}
                       </span>
                     ))}
