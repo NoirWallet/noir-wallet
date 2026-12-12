@@ -10,6 +10,7 @@ import type { WorkerRpcErrorResponse } from './rpc-errors'
 import type {
   BallotDecision,
   PreparedVotingRound,
+  TransparentHistorySliceResult,
   VotingActionResult,
   VotingDiscovery,
   VotingEligibility,
@@ -21,8 +22,6 @@ import type {
 
 export type {
   BallotDecision,
-  PreparedVotingRound,
-  VotingActionResult,
   VotingDiscovery,
   VotingEligibility,
   VotingErrorCode,
@@ -45,6 +44,13 @@ interface WalletRouted {
 export interface JournalReplayOptions {
   /** Finish applying completed batches before persisting an interrupted sync. */
   allowAfterAbort?: boolean
+  debugRequestId?: string
+}
+
+export interface WalletSnapshotOptions {
+  allowDuringSyncSession?: boolean
+  requireWrite?: boolean
+  debugRequestId?: string
 }
 
 export interface SyncOwner {
@@ -232,20 +238,12 @@ export interface RPCSchema {
     request: WalletRouted & { accountId: number }
     response: WasmUnifiedAddresses
   }
-  'wallet.getBlockByTime': {
-    request: WalletRouted & { timestamp: number }
-    response: number
-  }
-  'wallet.getBlockTime': {
-    request: WalletRouted & { height: number }
-    response: number
-  }
   'wallet.getTransactionHistory': {
     request: WalletRouted & { accountId: number }
     response: WasmTransactionEntry[]
   }
   'wallet.getWalletSummary': {
-    request: WalletRouted & { allowDuringSync?: boolean }
+    request: WalletRouted & { allowDuringSync?: boolean; requireFresh?: boolean }
     response: {
       account_balances: Record<string, any>
       chain_tip_height: number
@@ -254,15 +252,7 @@ export interface RPCSchema {
       next_sapling_subtree_index: number
     } | null
   }
-  'wallet.sync': {
-    request: WalletRouted
-    response: void
-  }
   'wallet.syncNextBatch': {
-    request: WalletRouted & { batchSize?: number }
-    response: boolean
-  }
-  'wallet.syncNextBatchOptimized': {
     request: WalletRouted & { batchSize?: number }
     response: boolean
   }
@@ -284,8 +274,12 @@ export interface RPCSchema {
     response: Uint8Array[]
   }
   'wallet.persistDb': {
-    request: WalletRouted & { key: string; allowDuringSyncSession?: boolean }
+    request: WalletRouted & WalletSnapshotOptions & { key: string }
     response: boolean
+  }
+  'wallet.commitSyncCheckpoint': {
+    request: WalletRouted & SyncOwner & { network: Network }
+    response: number
   }
   'wallet.prepareSyncBatch': {
     request: WalletRouted & { batchId: string; batchSize?: number; refresh?: boolean }
@@ -314,9 +308,17 @@ export interface RPCSchema {
     request: WalletRouted &
       (
         | (JournalReplayOptions & { network: string; journalWalletId: string })
-        | { entries: Uint8Array[] }
+        | { entries: Uint8Array[]; debugRequestId?: string }
       )
     response: number
+  }
+  'wallet.processTransparentHistory': {
+    request: WalletRouted & { sliceId: string }
+    response: TransparentHistorySliceResult
+  }
+  'wallet.cancelTransparentHistory': {
+    request: WalletRouted & { sliceId: string }
+    response: boolean
   }
   'wallet.beginSyncSession': {
     request: WalletRouted & SyncOwner
@@ -504,6 +506,7 @@ export interface RPCSchema {
       roundId: string
       credentialGenerationId: string
       globalUnlockEpoch: string
+      progressId?: string
     }
     response: VotingActionResult
   }
@@ -512,16 +515,13 @@ export interface RPCSchema {
       accountId: number
       roundId: string
       decisions: BallotDecision[]
+      progressId?: string
     }
     response: VotingActionResult
   }
   'voting.resumeRound': {
-    request: WalletRouted & { accountId: number; roundId: string }
+    request: WalletRouted & { accountId: number; roundId: string; progressId?: string }
     response: VotingActionResult
-  }
-  'voting.clearRound': {
-    request: WalletRouted & { accountId: number; roundId: string }
-    response: void
   }
 
   // Message Signing
@@ -567,6 +567,7 @@ export interface WasmTransactionEntry {
 }
 
 export type RPCMethod = keyof RPCSchema
+export type VotingMethod = Extract<RPCMethod, `voting.${string}`>
 
 export interface RPCRequest<M extends RPCMethod> {
   id: string

@@ -281,6 +281,34 @@ export class BackgroundEvmTransferRouter {
     return routed?.controller.getPendingApproval(routed.transactionId) ?? null
   }
 
+  async readPendingGraph(
+    scope: TransactionAccountScope,
+    id: string,
+    fingerprint: string
+  ): Promise<{ readonly graph: TransactionGraph; readonly expiresAt?: number } | null> {
+    const transactionId = parseTransactionId(id)
+    const pending = await this.options.pendingStore.get(transactionId)
+    if (
+      !pending ||
+      pending.scope.keyDomainId !== scope.keyDomainId ||
+      pending.scope.accountId !== scope.accountId ||
+      (pending.phase !== 'signed' && pending.payloadFingerprint !== fingerprint)
+    ) {
+      return null
+    }
+    const graph = await this.options.pendingStore.getReviewGraph(transactionId)
+    if (
+      !graph ||
+      graph.root.scope.keyDomainId !== scope.keyDomainId ||
+      graph.root.scope.accountId !== scope.accountId
+    ) {
+      return null
+    }
+    return pending.phase === 'awaiting-approval'
+      ? { graph, expiresAt: pending.expiresAt }
+      : { graph }
+  }
+
   async prepareCancel(
     chainIdValue: string,
     originalTransactionIdValue: string,
@@ -473,7 +501,9 @@ export class BackgroundEvmTransferRouter {
     if (!pending) return null
     let chainId = preparedChainId(pending)
     if (chainId === null) {
-      const graph = await this.options.transactions.get(pending.scope, transactionId)
+      const graph =
+        (await this.options.transactions.get(pending.scope, transactionId)) ??
+        (await this.options.pendingStore.getReviewGraph(transactionId))
       if (!graph) throw new Error('Signed EVM transfer graph was not found')
       chainId = resolveSignedGraphChainId(graph)
     }

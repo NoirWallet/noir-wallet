@@ -15,6 +15,7 @@ import {
 import { TokenIcon } from './TokenIcon'
 import { sortTokenSelectorNetworks } from '@/popup/services/token-selector-chain-order'
 import { useTokenSelectorWindow } from '@/popup/hooks/useTokenSelectorWindow'
+import { usePickerSpotPrices, type PickerSpotPrices } from '@/popup/hooks/useAssetPrices'
 import {
   useTokenPickerDiscovery,
   type TokenPickerDiscovery
@@ -72,9 +73,9 @@ interface TokenPickerProps<Row> {
   readonly emptyMessage?: string
   readonly loading?: boolean
   readonly toolbar?: ReactNode
-  readonly status?: ReactNode
   readonly afterRows?: ReactNode
   readonly discovery?: TokenPickerDiscovery
+  readonly spotPrices?: PickerSpotPrices<Row>
 }
 
 export function TokenPicker<Row>({
@@ -92,9 +93,9 @@ export function TokenPicker<Row>({
   emptyMessage = 'No tokens found',
   loading = false,
   toolbar,
-  status,
   afterRows,
-  discovery
+  discovery,
+  spotPrices
 }: TokenPickerProps<Row>) {
   const [localSearch, setSearch] = useState('')
   const [localNetwork, setNetwork] = useState(initialNetwork)
@@ -138,6 +139,7 @@ export function TokenPicker<Row>({
     () => (extras?.size && !showExtraAssets ? matching.filter(row => !extras.has(row)) : matching),
     [extras, matching, showExtraAssets]
   )
+  usePickerSpotPrices(filtered, spotPrices)
   const virtualWindow = useTokenSelectorWindow(
     `${filter?.queryKey ?? `${deferredNetwork}:${deferredSearch}`}:${showExtraAssets}`,
     filtered.length,
@@ -271,7 +273,6 @@ export function TokenPicker<Row>({
             )}
           </div>
         )}
-        {status}
         {tokenDiscovery.inspecting && (
           <p role="status" className="mt-2 text-xs text-muted">
             Verifying token...

@@ -72,22 +72,14 @@ From the repository root:
 
 ```bash
 pnpm install
-RHEA_SWAP_ACCESS_TOKEN=replace-with-development-token pnpm dev:extension
+RHEA_SWAP_ACCESS_TOKEN=replace-with-development-swap-token RHEA_SEND_ACCESS_TOKEN=replace-with-development-send-token pnpm dev:extension
 ```
 
 Load `packages/extension/dist-dev/` as the unpacked extension in Chrome. The production `dist/` directory does not receive the development server's HMR updates.
 
-An optional 1Click override:
+Do not commit the access token. For local files, use a Git-ignored `*.local` environment file and check `git status` before committing.
 
-```bash
-CONFIDENTIAL_ONE_CLICK_API_URL=https://api.rhea.finance/proxy/1click/v0 \
-RHEA_SWAP_ACCESS_TOKEN=replace-with-development-token \
-pnpm dev:extension
-```
-
-`CONFIDENTIAL_ONE_CLICK_API_URL` must be an HTTPS URL without credentials, query, or fragment. Without an override, authentication and quotes use the RHEA 1Click proxy; abstract balances use the official 1Click direct API. The direct official endpoint requires partner authentication for Confidential quotes. Do not commit the access token. For local files, use a Git-ignored `*.local` environment file and check `git status` before committing.
-
-Confidential Funding creates a coordinator only on Mainnet; Testnet returns unavailable. Release builds require `RHEA_SWAP_ACCESS_TOKEN`. EVM History uses the bundled proxy by default; `EVM_HISTORY_API_ORIGIN` only overrides it. Its [release configuration](../../release-workflow.md#verification-and-build) is separate from Confidential order status.
+Confidential Funding creates a coordinator only on Mainnet; Testnet returns unavailable. Release builds require `RHEA_SWAP_ACCESS_TOKEN` and `RHEA_SEND_ACCESS_TOKEN`. EVM History uses the bundled proxy by default; `EVM_HISTORY_API_ORIGIN` only overrides it. Its [release configuration](../../release-workflow.md#verification-and-build) is separate from Confidential order status.
 
 ## 5. State, Storage, and Recovery
 

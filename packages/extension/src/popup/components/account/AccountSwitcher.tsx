@@ -1,11 +1,19 @@
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ReactNode
+} from 'react'
 import { Icon } from '@iconify/react'
 import * as DialogPrimitive from '@radix-ui/react-dialog'
 import type { DAppExecutionModeScope } from '@/core/dapp/dapp-execution-mode'
 import { useIncognitoSetupStore } from '@/store/incognito-setup-store'
 import { useWalletStore } from '@/store/wallet-store'
+import { useSettingsStore } from '@/store/settings-store'
 import { getAccountDisplayName, formatSortAddress } from '@/lib/format'
-import { isWalletLockedError } from '@/lib/errors'
 import type { AccountNetworksCatalogView } from '@/popup/services/account-networks-client'
 import {
   accountNetworkIconChain,
@@ -17,9 +25,8 @@ import {
   buildAccountSwitcherGroups,
   type SwitcherAccount
 } from '@/popup/services/account-list-model'
-import { switchWalletAccount } from '@/popup/services/account-switch'
+import type { AccountSwitchProps } from '@/popup/hooks/useAccountSwitch'
 import { useNavigate } from '@/popup/provider/Router'
-import { useDialog } from '@/popup/hooks/useDialog'
 import { CopyFeedbackIcon, CopyToast, useCopyToClipboard } from '../common/CopyToast'
 import { ChainIcon } from '../common/ChainIcon'
 import evmGroupIcon from '@/images/figma-evm-group.svg'
@@ -115,6 +122,8 @@ function AccountAvatar({
 
 function AccountAddressPopover({
   account,
+  total,
+  onViewDetails,
   defaultEvmMode,
   onCopy,
   onCopyPrivate,
@@ -127,6 +136,8 @@ function AccountAddressPopover({
   addressesStatus
 }: {
   readonly account: SwitcherAccount
+  readonly total: ReactNode
+  readonly onViewDetails: () => void
   readonly defaultEvmMode: 'public' | 'private'
   readonly onCopy: (value: string, key: string) => void
   readonly onCopyPrivate: (value: string, key: string) => void
@@ -170,10 +181,24 @@ function AccountAddressPopover({
   return (
     <div
       className={cn(
-        '@container z-[70] w-[281px] rounded-md border border-white/10 bg-wallet-surface p-3 shadow-2xl',
+        '@container z-[70] max-h-[calc(100dvh-24px)] w-[281px] overflow-y-auto overscroll-contain rounded-md border border-white/10 bg-wallet-surface px-3 pb-3 shadow-2xl',
         className
       )}
     >
+      <button
+        type="button"
+        onClick={onViewDetails}
+        className="group wallet-interactive -mx-3 mb-3 flex min-h-11 w-[calc(100%+1.5rem)] items-center justify-between gap-2 border-b border-white/10 px-3 py-2 text-left hover:bg-white/6 active:bg-white/10 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-primary"
+      >
+        <span className="flex min-w-0 items-center gap-1 text-sm font-medium group-hover:text-primary group-focus-visible:text-primary">
+          <span className="truncate" title={account.name}>
+            {account.name}
+          </span>
+          <Icon icon="lucide:chevron-right" width={14} className="shrink-0" />
+          <span className="sr-only">Account details</span>
+        </span>
+        {total}
+      </button>
       {zcash && zcashAddresses.length > 0 && (
         <div className="flex items-start gap-2.5 pb-2">
           <ChainIcon
@@ -398,28 +423,33 @@ function AccountAddressPopover({
 }
 
 export function AccountSwitcher({
+  onSwitchAccount,
+  switching,
   className,
   accountName,
+  renderAccountTotal,
   accountIdentity,
   accountCatalog,
   publicAccountCatalog,
   accountCatalogError,
   defaultEvmMode = 'public'
-}: {
+}: AccountSwitchProps & {
+  readonly switching: boolean
   readonly className?: string
   readonly accountName?: string
+  readonly renderAccountTotal: (account: SwitcherAccount) => ReactNode
   readonly accountIdentity: ActiveAccountIdentity | null
   readonly accountCatalog: AccountNetworksCatalogView | null
   readonly publicAccountCatalog: AccountNetworksCatalogView | null
   readonly accountCatalogError: boolean
   readonly defaultEvmMode?: 'public' | 'private'
 }) {
-  const { navigate, replace } = useNavigate()
-  const { confirm, alert } = useDialog()
+  const { navigate } = useNavigate()
   const { copyToClipboard, showToast, isCopied, copyFailed } = useCopyToClipboard()
   const [privateCopy, setPrivateCopy] = useState<{ address: string; key: string } | null>(null)
   const { wallets, accountDisplayNames, currentWalletId, currentAccountId, currentNetwork } =
     useWalletStore()
+  const importedAccountPreferences = useSettingsStore(state => state.importedAccountPreferences)
   useLayoutEffect(() => setPrivateCopy(null), [currentWalletId, currentAccountId, currentNetwork])
   const [drawerOpen, setDrawerOpen] = useState(false)
   const [addressesOpen, setAddressesOpen] = useState(false)
@@ -444,7 +474,6 @@ export function AccountSwitcher({
       ? setupScope
       : null
   useLayoutEffect(() => setSetupScope(null), [currentNetwork, selectedWalletId, selectedAccountId])
-  const [switching, setSwitching] = useState<string | null>(null)
   const [preview, setPreview] = useState<SwitcherAccount | null>(null)
   const [previewTop, setPreviewTop] = useState(72)
   const previewElement = useRef<HTMLDivElement>(null)
@@ -522,6 +551,7 @@ export function AccountSwitcher({
   const groups = useMemo(
     () =>
       buildAccountSwitcherGroups({
+        importedAccountPreferences,
         wallets,
         catalogAccounts,
         accountDisplayNames,
@@ -534,7 +564,14 @@ export function AccountSwitcher({
           active: account.walletId === selectedWalletId && account.accountId === selectedAccountId
         }))
       })),
-    [wallets, catalogAccounts, accountDisplayNames, selectedWalletId, selectedAccountId]
+    [
+      wallets,
+      catalogAccounts,
+      accountDisplayNames,
+      selectedWalletId,
+      selectedAccountId,
+      importedAccountPreferences
+    ]
   )
   const accounts = groups.flatMap(group => group.accounts)
   const previewAccount = preview
@@ -588,11 +625,11 @@ export function AccountSwitcher({
         }
       : null)
 
-  const viewAddresses = (account: SwitcherAccount) => {
+  const openAccountPage = (page: 'addresses-list' | 'account-detail', account: SwitcherAccount) => {
     setAddressesOpen(false)
     setDrawerOpen(false)
     navigate(
-      `/addresses-list?walletId=${encodeURIComponent(account.walletId)}&accountId=${encodeURIComponent(account.accountId)}`
+      `/${page}?${new URLSearchParams({ walletId: account.walletId, accountId: account.accountId })}`
     )
   }
 
@@ -600,40 +637,6 @@ export function AccountSwitcher({
     setAddressesOpen(false)
     setDrawerOpen(false)
     navigate(zcashSettingsPath(account.walletId, account.accountId))
-  }
-
-  const select = async (account: SwitcherAccount) => {
-    if (switching) return
-    if (account.active) {
-      setDrawerOpen(false)
-      return
-    }
-    cancelPreviewTimer()
-    setPreview(null)
-    setSwitching(`${account.walletId}:${account.accountId}`)
-    try {
-      const switched = await switchWalletAccount({
-        walletId: account.walletId,
-        accountId: account.accountId,
-        currentWalletId,
-        currentAccountId,
-        confirm
-      })
-      if (!switched) return
-      setDrawerOpen(false)
-      replace('/')
-    } catch (error) {
-      if (isWalletLockedError(error)) {
-        replace('/unlock?redirect=%2F')
-        return
-      }
-      await alert({
-        title: 'Unable to switch account',
-        message: error instanceof Error ? error.message : 'Account switch failed. Please try again.'
-      })
-    } finally {
-      setSwitching(null)
-    }
   }
 
   return (
@@ -661,7 +664,6 @@ export function AccountSwitcher({
       <DialogPrimitive.Root
         open={drawerOpen}
         onOpenChange={open => {
-          if (switching) return
           setDrawerOpen(open)
           if (open) setAddressesOpen(false)
           if (!open) setPreview(null)
@@ -682,33 +684,16 @@ export function AccountSwitcher({
           </button>
         </DialogPrimitive.Trigger>
         <DialogPrimitive.Portal>
-          {/* Keep shared sync confirmations and failure dialogs above a pending switch. */}
-          <DialogPrimitive.Overlay
-            className={cn(
-              'fixed inset-0 bg-black/60 data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0 duration-180 motion-reduce:animate-none',
-              switching ? 'z-40' : 'z-[60]'
-            )}
-          />
+          <DialogPrimitive.Overlay className="fixed inset-0 z-[60] bg-black/60 data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0 duration-180 motion-reduce:animate-none" />
           <DialogPrimitive.Content
             aria-describedby={undefined}
-            aria-busy={Boolean(switching)}
-            onEscapeKeyDown={event => {
-              if (switching) event.preventDefault()
-            }}
-            onInteractOutside={event => {
-              if (switching) event.preventDefault()
-            }}
-            className={cn(
-              'fixed inset-y-0 left-0 flex w-24 flex-col bg-wallet-surface outline-none data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0 duration-180 motion-reduce:animate-none',
-              switching ? 'z-[41]' : 'z-[61]'
-            )}
+            className="fixed inset-y-0 left-0 z-[61] flex w-24 flex-col bg-wallet-surface outline-none data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0 duration-180 motion-reduce:animate-none"
           >
             <DialogPrimitive.Title className="sr-only">Accounts</DialogPrimitive.Title>
             <DialogPrimitive.Close asChild>
               <button
                 type="button"
                 aria-label="Close account drawer"
-                disabled={Boolean(switching)}
                 className="wallet-interactive flex h-14 shrink-0 items-center justify-center text-foreground hover:bg-white/6 active:bg-white/10 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-primary"
               >
                 <SidebarIcon kind="back" />
@@ -736,45 +721,27 @@ export function AccountSwitcher({
                       type="button"
                       aria-label={`Switch to ${account.name}`}
                       aria-current={account.active ? 'true' : undefined}
-                      disabled={Boolean(switching)}
                       onPointerEnter={event => {
-                        if (!switching && event.pointerType !== 'touch')
-                          showPreview(account, event.currentTarget)
+                        if (event.pointerType !== 'touch') showPreview(account, event.currentTarget)
                       }}
                       onPointerLeave={cancelPreviewTimer}
-                      onFocus={event => {
-                        if (!switching) showPreview(account, event.currentTarget, true)
-                      }}
-                      onClick={() => void select(account)}
+                      onFocus={event => showPreview(account, event.currentTarget, true)}
+                      onClick={() =>
+                        account.active
+                          ? setDrawerOpen(false)
+                          : onSwitchAccount(account, accountCatalog ?? publicAccountCatalog)
+                      }
                       className={cn(
-                        'group wallet-interactive flex w-full flex-col items-center gap-1 rounded-lg px-1 py-2 text-center hover:bg-white/6 active:bg-white/10 focus-visible:bg-white/6 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-primary disabled:pointer-events-none disabled:opacity-50',
-                        account.active && 'text-primary',
-                        switching === `${account.walletId}:${account.accountId}` &&
-                          'disabled:opacity-100'
+                        'group wallet-interactive flex w-full flex-col items-center gap-1 rounded-lg px-1 py-2 text-center hover:bg-white/6 active:bg-white/10 focus-visible:bg-white/6 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-primary',
+                        account.active && 'text-primary'
                       )}
                     >
-                      <span className="relative flex size-[42px] items-center justify-center">
-                        <AccountAvatar
-                          name={account.name}
-                          walletId={account.walletId}
-                          size={42}
-                          active={account.active}
-                        />
-                        {switching === `${account.walletId}:${account.accountId}` && (
-                          <span
-                            role="status"
-                            aria-label={`Switching to ${account.name}`}
-                            className="absolute inset-0 flex items-center justify-center rounded-full bg-wallet-surface/60 text-primary"
-                          >
-                            <Icon
-                              icon="lucide:loader-2"
-                              className="animate-spin"
-                              width={24}
-                              height={24}
-                            />
-                          </span>
-                        )}
-                      </span>
+                      <AccountAvatar
+                        name={account.name}
+                        walletId={account.walletId}
+                        size={42}
+                        active={account.active}
+                      />
                       <span className="w-full truncate text-[11px] font-medium leading-[14px]">
                         {account.name}
                       </span>
@@ -783,12 +750,14 @@ export function AccountSwitcher({
                 </div>
               ))}
             </div>
-            <div className="flex shrink-0 flex-col items-center gap-2 border-t border-white/10 py-3">
+            <div
+              inert={switching}
+              className="flex shrink-0 flex-col items-center gap-2 border-t border-white/10 py-3"
+            >
               <button
                 type="button"
                 aria-label="Accounts"
                 title="Accounts"
-                disabled={Boolean(switching)}
                 onClick={() => {
                   setDrawerOpen(false)
                   navigate('/account-list')
@@ -801,7 +770,6 @@ export function AccountSwitcher({
                 type="button"
                 aria-label="Settings"
                 title="Settings"
-                disabled={Boolean(switching)}
                 onClick={() => {
                   setDrawerOpen(false)
                   navigate('/settings')
@@ -811,7 +779,7 @@ export function AccountSwitcher({
                 <SidebarIcon kind="settings" />
               </button>
             </div>
-            {!switching && previewAccount && previewAccount.networks.length > 0 && (
+            {previewAccount && previewAccount.networks.length > 0 && (
               <div
                 ref={previewElement}
                 role="group"
@@ -827,6 +795,8 @@ export function AccountSwitcher({
                       previewAccount.accountId
                     ])}
                     account={previewAccount}
+                    total={renderAccountTotal(previewAccount)}
+                    onViewDetails={() => openAccountPage('account-detail', previewAccount)}
                     defaultEvmMode={defaultEvmMode}
                     addressesStatus={addressesStatus}
                     className="max-w-[calc(100vw-114px)]"
@@ -837,7 +807,7 @@ export function AccountSwitcher({
                     }}
                     isCopied={isCopied}
                     copyScope="preview"
-                    onViewAll={() => viewAddresses(previewAccount)}
+                    onViewAll={() => openAccountPage('addresses-list', previewAccount)}
                     onOpenZcashSettings={() => openZcashSettings(previewAccount)}
                   />
                 </div>
@@ -861,7 +831,7 @@ export function AccountSwitcher({
             type="button"
             aria-label={`Choose account, current: ${activeName}`}
             onPointerEnter={event => {
-              if (event.pointerType === 'mouse') {
+              if (!switching && event.pointerType === 'mouse') {
                 cancelAddressesClose()
                 if (!addressesOpen) {
                   addressesOpenedByHover.current = true
@@ -907,6 +877,8 @@ export function AccountSwitcher({
                 activeAccount.accountId
               ])}
               account={activeAccount}
+              total={renderAccountTotal(activeAccount)}
+              onViewDetails={() => openAccountPage('account-detail', activeAccount)}
               defaultEvmMode={defaultEvmMode}
               addressesStatus={addressesStatus}
               onCopy={(value, key) => void copyToClipboard(value, key)}
@@ -916,7 +888,7 @@ export function AccountSwitcher({
               }}
               isCopied={isCopied}
               copyScope="active"
-              onViewAll={() => viewAddresses(activeAccount)}
+              onViewAll={() => openAccountPage('addresses-list', activeAccount)}
               onOpenZcashSettings={() => openZcashSettings(activeAccount)}
               onRequestSetup={() => {
                 addressesOpenedByHover.current = false

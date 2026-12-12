@@ -49,6 +49,87 @@ test('every chain uses the same Activity and result labels for normal finality',
   }
 })
 
+test('keeps BNB Chain swaps on one transaction after Activity loads and confirms', () => {
+  const chainId = 'eip155:56'
+  const hash = `0x${'a'.repeat(64)}`
+  const onchain = { kind: 'onchain', chainId }
+  const binding = {
+    provider: 'rhea-cross-chain-dex',
+    router: 'pancakeswap',
+    isCrossChain: false,
+    origin: { chainId },
+    destination: { chainId }
+  }
+  const origin = {
+    id: 'origin',
+    role: 'origin',
+    target: onchain,
+    evidence: { transactionHash: hash }
+  }
+  const relay = {
+    id: 'relay',
+    role: 'relay',
+    target: { kind: 'relay', provider: 'RHEA CrossChainDex' }
+  }
+  const destination = { id: 'destination', role: 'destination', target: onchain }
+  for (const [status, stage, label, state] of [
+    ['broadcast', 'created', 'Submitted', 'active'],
+    ['confirming', 'created', 'Confirming', 'active'],
+    ['final', 'final', 'Confirmed', 'complete']
+  ]) {
+    const item = {
+      source: 'wallet-v2',
+      kind: 'swap',
+      status,
+      snapshot: { protocol: binding },
+      segments: [
+        { ...origin, status },
+        { ...relay, status: stage },
+        {
+          ...destination,
+          status: stage,
+          ...(stage === 'final' ? { evidence: origin.evidence } : {})
+        }
+      ]
+    }
+    expect(getActivityStatusPresentation(item)).toMatchObject({ label })
+    expect(getActivityProgressSteps(item, () => 'BNB Chain')).toEqual([
+      { id: 'origin', detail: 'BNB Chain', label: 'Origin transaction', state, statusLabel: label }
+    ])
+  }
+
+  const independentlySettled = {
+    source: 'wallet-v2',
+    kind: 'swap',
+    status: 'confirming',
+    snapshot: { protocol: { ...binding, router: 'preswap-nearintents' } },
+    segments: [
+      { ...origin, status: 'final' },
+      { ...relay, status: 'confirming' },
+      { ...destination, status: 'created' }
+    ]
+  }
+  expect(getActivityStatusPresentation(independentlySettled)).toMatchObject({
+    label: 'Intents processing'
+  })
+  expect(
+    getActivityProgressSteps(independentlySettled, () => 'BNB Chain').map(step => step.id)
+  ).toEqual(['origin', 'relay', 'destination'])
+
+  const settledOnSource = {
+    ...independentlySettled,
+    status: 'final',
+    segments: [
+      { ...origin, status: 'final' },
+      { ...relay, status: 'final' },
+      { ...destination, status: 'final', evidence: origin.evidence }
+    ]
+  }
+  expect(getActivityProgressSteps(settledOnSource, () => 'BNB Chain').map(step => step.id)).toEqual(
+    ['origin']
+  )
+})
+
 test('Intents Activity identifies the observed cross-chain stage', () => {
   const origin = {
     id: 'origin',

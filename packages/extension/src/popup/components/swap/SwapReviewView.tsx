@@ -52,7 +52,7 @@ interface SwapReviewViewProps {
   quoteChanges?: ReactNode
   confirmDisabled?: boolean
   onAcceptNewPrice?: () => void
-  onRefreshQuote?: () => void
+  onRefreshQuote: () => void
   quoteExpired?: boolean
   quoteRefreshing?: boolean
   provider?: string
@@ -79,7 +79,7 @@ interface SwapReviewViewProps {
   feeLoading?: boolean
   feeUnavailable?: boolean
   feeError?: boolean
-  onRetryFee?: () => void
+  onRetryFee: () => void
   fundingSource?: FundingSource
   sourceNetworkFee?: { readonly amount: string; readonly symbol: string } | null
   combinedNetworkFee?: { readonly amount: string; readonly symbol: string }
@@ -98,7 +98,6 @@ interface SwapReviewViewProps {
     readonly spender: string
     readonly amount: string
     readonly symbol: string
-    readonly signsOrder?: boolean
   }
   hasSigningReview?: boolean
   signingActionLabel?: string
@@ -159,7 +158,7 @@ export function SwapReviewView({
   approvalDetails,
   hasSigningReview,
   signingActionLabel = 'Sign Swap Order',
-  confirmLabel = 'Confirm Swap',
+  confirmLabel = 'Swap',
   insufficient,
   insufficientSymbol = tokenIn.symbol,
   actionStatus
@@ -167,7 +166,6 @@ export function SwapReviewView({
   const [showMore, setShowMore] = useState(false)
   const [showApprovalDetails, setShowApprovalDetails] = useState(false)
   const sourceAddress = sourceAccount?.address ?? sourceTransferDetails?.sender
-  const destinationAddress = destinationAccount?.address ?? recipient
   const sourceNetwork = sourceTransferDetails?.network ?? formatChainName(tokenIn.blockchain)
   const destinationNetwork = destinationDetails?.network ?? formatChainName(tokenOut.blockchain)
   const sourceBadge =
@@ -196,9 +194,11 @@ export function SwapReviewView({
     refresh:
       preparationError && onRetryPreparation
         ? { onClick: onRetryPreparation, retry: true }
-        : quoteExpired && onRefreshQuote
+        : quoteExpired
           ? { onClick: onRefreshQuote }
-          : undefined,
+          : feeError
+            ? { onClick: onRetryFee, retry: true }
+            : undefined,
     accept:
       quoteAcceptanceLabel && onAcceptNewPrice
         ? { label: quoteAcceptanceLabel, onClick: onAcceptNewPrice }
@@ -225,8 +225,6 @@ export function SwapReviewView({
               token={tokenIn}
               amount={amountIn}
               fiatValue={fromFiat}
-              account={{ ...sourceAccount, address: sourceAddress, badge: sourceBadge }}
-              showAccountDetails={!onRefreshQuote}
             />
             <div className="flex h-3 items-center pl-4 text-muted/60" aria-hidden="true">
               <ReviewDownTriangle />
@@ -236,9 +234,7 @@ export function SwapReviewView({
               token={tokenOut}
               amount={amountOut}
               fiatValue={toFiat}
-              account={{ ...destinationAccount, address: destinationAddress }}
               loading={quoteRefreshing}
-              showAccountDetails={!onRefreshQuote}
             />
           </div>
         )}
@@ -324,22 +320,20 @@ export function SwapReviewView({
               <RouteProviderLabel router={provider} routerName={routerName} />
             </DetailItem>
           )}
-          {onRefreshQuote && (
-            <div className="flex items-center justify-between gap-3 py-2">
-              <button
-                type="button"
-                className="inline-flex min-h-8 items-center gap-1 text-sm text-muted hover:text-foreground"
-                onClick={() => setShowMore(value => !value)}
-                aria-expanded={showMore}
-              >
-                {showMore ? 'Show less' : 'Show more'}
-                <Icon icon={showMore ? 'lucide:chevron-up' : 'lucide:chevron-down'} width={14} />
-              </button>
-            </div>
-          )}
-          {(!onRefreshQuote || showMore) && (
+          <div className="flex items-center justify-between gap-3 py-2">
+            <button
+              type="button"
+              className="inline-flex min-h-8 items-center gap-1 text-sm text-muted hover:text-foreground"
+              onClick={() => setShowMore(value => !value)}
+              aria-expanded={showMore}
+            >
+              {showMore ? 'Show less' : 'Show more'}
+              <Icon icon={showMore ? 'lucide:chevron-up' : 'lucide:chevron-down'} width={14} />
+            </button>
+          </div>
+          {showMore && (
             <>
-              {onRefreshQuote && sourceAddress && (
+              {sourceAddress && (
                 <DetailItem label="Used account">
                   <SwapReviewParty
                     account={{ ...sourceAccount, address: sourceAddress, badge: sourceBadge }}
@@ -350,7 +344,7 @@ export function SwapReviewView({
                   />
                 </DetailItem>
               )}
-              <DetailItem label={combinedNetworkFee ? 'Approval network fee' : 'Network fee'}>
+              <DetailItem label={approvalDetails ? 'Approval network fee' : 'Network fee'}>
                 {quoteRefreshing ? (
                   <span className="inline-block h-4 w-24 animate-pulse rounded bg-card" />
                 ) : sourceFeeControl ? (
@@ -435,68 +429,51 @@ export function SwapReviewView({
           )}
 
           {approvalDetails && (
-            <>
-              <div className="border-b border-border/60">
-                <button
-                  type="button"
-                  onClick={() => setShowApprovalDetails(value => !value)}
-                  aria-expanded={showApprovalDetails}
-                  className="flex w-full items-center justify-between gap-3 py-3 text-sm"
-                >
-                  <span className="shrink-0 text-muted">
-                    {combinedNetworkFee ? 'Token approval' : 'Step 1 of 2'}
-                  </span>
-                  <span className="inline-flex min-w-0 items-center gap-1.5 text-right font-medium">
-                    <span className="truncate">Approve {formatSymbol(approvalDetails.symbol)}</span>
-                    <Icon
-                      icon="lucide:chevron-down"
-                      width={14}
-                      className={cn(
-                        'shrink-0 text-muted transition-transform',
-                        showApprovalDetails && 'rotate-180'
-                      )}
+            <div className="border-b border-border/60">
+              <button
+                type="button"
+                onClick={() => setShowApprovalDetails(value => !value)}
+                aria-expanded={showApprovalDetails}
+                className="flex w-full items-center justify-between gap-3 py-3 text-sm"
+              >
+                <span className="shrink-0 text-muted">Token approval</span>
+                <span className="inline-flex min-w-0 items-center gap-1.5 text-right font-medium">
+                  <span className="truncate">Approve {formatSymbol(approvalDetails.symbol)}</span>
+                  <Icon
+                    icon="lucide:chevron-down"
+                    width={14}
+                    className={cn(
+                      'shrink-0 text-muted transition-transform',
+                      showApprovalDetails && 'rotate-180'
+                    )}
+                  />
+                </span>
+              </button>
+              {showApprovalDetails && (
+                <div className="space-y-2 pb-3 pl-3 text-xs">
+                  <div className="flex justify-between gap-3">
+                    <span className="text-muted">Approval amount</span>
+                    <AmountDisplay
+                      value={approvalDetails.amount}
+                      symbol={formatSymbol(approvalDetails.symbol)}
                     />
-                  </span>
-                </button>
-                {showApprovalDetails && (
-                  <div className="space-y-2 pb-3 pl-3 text-xs">
-                    <div className="flex justify-between gap-3">
-                      <span className="text-muted">Approval amount</span>
-                      <AmountDisplay
-                        value={approvalDetails.amount}
-                        symbol={formatSymbol(approvalDetails.symbol)}
-                      />
-                    </div>
-                    <div className="flex justify-between gap-3">
-                      <span className="shrink-0 text-muted">Approval spender</span>
-                      <span title={approvalDetails.spender} className="text-xs">
-                        {formatSortAddress(approvalDetails.spender)}
-                      </span>
-                    </div>
                   </div>
-                )}
-              </div>
-              {!combinedNetworkFee && (
-                <DetailItem label="Step 2 of 2">
-                  {approvalDetails.signsOrder ? 'Sign Swap Order' : 'Swap'}
-                </DetailItem>
+                  <div className="flex justify-between gap-3">
+                    <span className="shrink-0 text-muted">Approval spender</span>
+                    <span title={approvalDetails.spender} className="text-xs">
+                      {formatSortAddress(approvalDetails.spender)}
+                    </span>
+                  </div>
+                </div>
               )}
-            </>
+            </div>
           )}
         </div>
 
-        {preparationError || (quoteExpired && !quoteRefreshing) ? (
-          <TransactionNotice
-            message={preparationError ?? 'Quote expired.'}
-            tone={preparationError ? 'error' : 'muted'}
-            className="mt-3"
-          />
-        ) : feeError && onRetryFee ? (
-          <TransactionNotice
-            message="Could not estimate network fee"
-            onRetry={onRetryFee}
-            className="mt-3"
-          />
+        {preparationError ? (
+          <TransactionNotice message={preparationError} className="mt-3" />
+        ) : quoteExpired ? null : feeError ? (
+          <TransactionNotice message="Network fee unavailable." className="mt-3" />
         ) : insufficient ? (
           <TransactionNotice
             className="mt-3"
@@ -535,7 +512,7 @@ export function SwapReviewView({
             }
             className={`min-w-0 flex-[2] text-sm text-black ${primaryAction.confirmTone === 'warning' ? 'bg-warning hover:bg-warning/90' : ''}`}
           >
-            {primaryAction.confirmLabel === 'Confirm Swap' ? 'Confirm' : primaryAction.confirmLabel}
+            {primaryAction.confirmLabel}
           </Button>
         </div>
       </div>
@@ -548,17 +525,13 @@ function QuoteAssetRow({
   token,
   amount,
   fiatValue,
-  account,
-  loading,
-  showAccountDetails = true
+  loading
 }: {
   direction: 'pay' | 'receive'
   token: SwapToken
   amount: string
   fiatValue: string
-  account: SwapReviewAccount
   loading?: boolean
-  showAccountDetails?: boolean
 }) {
   return (
     <section className="flex min-w-0 items-start gap-4">
@@ -588,11 +561,6 @@ function QuoteAssetRow({
             <p className="mt-0.5 text-sm text-muted">
               {formatFiatAmount(fiatValue, { showSign: true })}
             </p>
-            {showAccountDetails && (account.name || account.badge || account.address) && (
-              <div className="mt-2 text-xs font-medium">
-                <SwapReviewParty account={account} align="start" />
-              </div>
-            )}
           </>
         )}
       </div>

@@ -1,13 +1,16 @@
-import type { ChainRegistry } from '@/core/chains/registry'
+import type { AssetRegistry, ChainRegistry } from '@/core/chains/registry'
 import {
   createDetectedEvmAssetRecord,
   type DetectedEvmAssetRecord
 } from '@/core/chains/user-assets'
-import { readErc20Metadata } from './evm-erc20-metadata-reader'
-import type { EvmContractRpc } from './evm-rpc-client'
-import type { ChromeDetectedEvmAssetCatalogRepository } from './chrome-detected-evm-asset-catalog'
-import type { EvmTokenDiscoverySource } from './evm-token-discovery-client'
-import type { EvmTokenDiscoverySchedule } from './evm-token-discovery-schedule'
+import { readErc20Metadata } from '@/infrastructure/chains/evm/evm-erc20-metadata-reader'
+import type { EvmContractRpc } from '@/infrastructure/chains/evm/evm-rpc-client'
+import type { ChromeDetectedEvmAssetCatalogRepository } from '@/infrastructure/chains/evm/chrome-detected-evm-asset-catalog'
+import type {
+  DetectedEvmTokenCandidate,
+  EvmTokenDiscoverySource
+} from '@/infrastructure/chains/evm/evm-token-discovery-client'
+import type { EvmTokenDiscoverySchedule } from '@/infrastructure/chains/evm/evm-token-discovery-schedule'
 
 const METADATA_CONCURRENCY = 3
 
@@ -22,12 +25,16 @@ export class DetectedEvmAssetCoordinator {
   constructor(
     private readonly options: {
       readonly chains: ChainRegistry
-      readonly repository: ChromeDetectedEvmAssetCatalogRepository
+      readonly repository: Pick<ChromeDetectedEvmAssetCatalogRepository, 'list' | 'upsert'>
       readonly discovery: EvmTokenDiscoverySource
       readonly schedule: EvmTokenDiscoverySchedule
       readonly resolveRpc: (chainId: string) => EvmContractRpc
       readonly resolveIconUrl?: (assetId: string) => Promise<string | undefined>
-      readonly isExcluded?: (assetId: string) => boolean
+      readonly bundledAssets?: Pick<AssetRegistry, 'inspect'>
+      readonly filterCandidates?: (candidates: readonly DetectedEvmTokenCandidate[]) => Promise<{
+        readonly candidates: readonly DetectedEvmTokenCandidate[]
+        readonly visibilityChanged: boolean
+      }>
       readonly now?: () => number
     }
   ) {
@@ -60,16 +67,21 @@ export class DetectedEvmAssetCoordinator {
     ).flat()
     const uniqueCandidates = [
       ...new Map(candidates.map(item => [item.assetId, item])).values()
-    ].filter(candidate => !this.options.isExcluded?.(candidate.assetId))
+    ].filter(candidate => !this.options.bundledAssets?.inspect(candidate.assetId))
     if (uniqueCandidates.length === 0) return false
+    const filtered = this.options.filterCandidates
+      ? await this.options.filterCandidates(uniqueCandidates)
+      : { candidates: uniqueCandidates, visibilityChanged: false }
+    const eligible = filtered.candidates
+    if (eligible.length === 0) return filtered.visibilityChanged
     const existing = new Map(
       (await this.options.repository.list()).map(asset => [asset.assetId, asset])
     )
     const records: DetectedEvmAssetRecord[] = []
     let nextIndex = 0
     const worker = async () => {
-      while (nextIndex < uniqueCandidates.length) {
-        const candidate = uniqueCandidates[nextIndex++]
+      while (nextIndex < eligible.length) {
+        const candidate = eligible[nextIndex++]
         const previous = existing.get(candidate.assetId)
         if (previous) {
           const iconUrl =
@@ -113,10 +125,9 @@ export class DetectedEvmAssetCoordinator {
       }
     }
     await Promise.all(
-      Array.from({ length: Math.min(METADATA_CONCURRENCY, uniqueCandidates.length) }, () =>
-        worker()
-      )
+      Array.from({ length: Math.min(METADATA_CONCURRENCY, eligible.length) }, () => worker())
     )
-    return records.length > 0 ? this.options.repository.upsert(records) : false
+    const catalogChanged = records.length > 0 && (await this.options.repository.upsert(records))
+    return catalogChanged || filtered.visibilityChanged
   }
 }

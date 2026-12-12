@@ -97,20 +97,42 @@ function addressPrivacyLabel(address: AccountNetworkAddressView): string {
   return 'mixed'
 }
 
-function QrIcon() {
+function AddressActionButtons({
+  label,
+  copyTitle = `Copy ${label}`,
+  copied = false,
+  onCopy,
+  onShowQr
+}: {
+  readonly label: string
+  readonly copyTitle?: string
+  readonly copied?: boolean
+  readonly onCopy: () => void
+  readonly onShowQr: () => void
+}) {
+  const buttonClass =
+    'wallet-interactive flex size-[26px] items-center justify-center rounded-md text-muted hover:bg-white/10 hover:text-foreground active:bg-white/15 focus-visible:outline-2 focus-visible:outline-primary focus-visible:outline-offset-2'
   return (
-    <svg aria-hidden="true" viewBox="0 0 18 18" className="size-[18px]" fill="none">
-      <rect x="2" y="2" width="5" height="5" rx="1" stroke="currentColor" strokeWidth="1.5" />
-      <rect x="11" y="2" width="5" height="5" rx="1" stroke="currentColor" strokeWidth="1.5" />
-      <rect x="2" y="11" width="5" height="5" rx="1" stroke="currentColor" strokeWidth="1.5" />
-      <path
-        d="M11 11h2v2h3v3h-2m-3 0v-2"
-        stroke="currentColor"
-        strokeWidth="1.5"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-      />
-    </svg>
+    <div className="ml-auto flex shrink-0 items-center">
+      <button
+        type="button"
+        aria-label={`Copy ${label}`}
+        title={copyTitle}
+        className={buttonClass}
+        onClick={onCopy}
+      >
+        <CopyFeedbackIcon copied={copied} width={17} />
+      </button>
+      <button
+        type="button"
+        aria-label={`Show ${label} QR code`}
+        title="Show QR code"
+        className={buttonClass}
+        onClick={onShowQr}
+      >
+        <Icon icon="lucide:qr-code" width={17} height={17} />
+      </button>
+    </div>
   )
 }
 
@@ -133,26 +155,12 @@ function AddressActions({
   const networkName = displayName ?? network.chain.displayName
   const copyKey = `${network.chain.id}-${address.scheme}`
   return (
-    <div className="ml-auto flex shrink-0 items-center">
-      <button
-        type="button"
-        aria-label={`Copy ${networkName} ${type} address`}
-        title={`Copy ${networkName} ${type} address`}
-        className="wallet-interactive flex size-[26px] items-center justify-center rounded-lg text-foreground hover:bg-foreground/10 active:bg-foreground/15 focus-visible:outline-2 focus-visible:outline-primary focus-visible:outline-offset-2"
-        onClick={() => onCopy(address.value, copyKey)}
-      >
-        <CopyFeedbackIcon copied={isCopied(copyKey)} width={18} height={18} />
-      </button>
-      <button
-        type="button"
-        aria-label={`Show ${networkName} ${type} address QR code`}
-        title="Show QR code"
-        className="wallet-interactive flex size-[26px] items-center justify-center rounded-lg text-foreground hover:bg-foreground/10 active:bg-foreground/15 focus-visible:outline-2 focus-visible:outline-primary focus-visible:outline-offset-2"
-        onClick={() => onShowQr({ network, address, displayName })}
-      >
-        <QrIcon />
-      </button>
-    </div>
+    <AddressActionButtons
+      label={`${networkName} ${type} address`}
+      copied={isCopied(copyKey)}
+      onCopy={() => onCopy(address.value, copyKey)}
+      onShowQr={() => onShowQr({ network, address, displayName })}
+    />
   )
 }
 
@@ -267,38 +275,24 @@ function AddressNetworkGroup({
             className="mt-0.5 block text-xs leading-4 text-muted"
           />
         </div>
-        <div className="flex shrink-0 items-center gap-1">
-          <button
-            type="button"
-            title="Copy Incognito address"
-            aria-label={`Copy ${displayName} Incognito address`}
-            className="wallet-interactive flex size-[26px] items-center justify-center rounded-md text-muted hover:bg-white/10 hover:text-foreground active:bg-white/15 focus-visible:outline-2 focus-visible:outline-primary focus-visible:outline-offset-2"
-            onClick={() => onCopyPrivateExecution(privateExecutionAddress)}
-          >
-            <Icon icon="lucide:copy" width={17} height={17} />
-          </button>
-          <button
-            type="button"
-            title="Show QR code"
-            aria-label={`Show ${displayName} Incognito address QR code`}
-            className="wallet-interactive flex size-[26px] items-center justify-center rounded-md text-muted hover:bg-white/10 hover:text-foreground active:bg-white/15 focus-visible:outline-2 focus-visible:outline-primary focus-visible:outline-offset-2"
-            onClick={() =>
-              onShowQr({
-                network,
-                displayName,
-                confidential: true,
-                address: {
-                  value: privateExecutionAddress,
-                  scheme: 'eip55',
-                  privacy: 'transparent',
-                  preferredForReceive: false
-                }
-              })
-            }
-          >
-            <Icon icon="lucide:qr-code" width={17} height={17} />
-          </button>
-        </div>
+        <AddressActionButtons
+          label={`${displayName} Incognito address`}
+          copyTitle="Copy Incognito address"
+          onCopy={() => onCopyPrivateExecution(privateExecutionAddress)}
+          onShowQr={() =>
+            onShowQr({
+              network,
+              displayName,
+              confidential: true,
+              address: {
+                value: privateExecutionAddress,
+                scheme: 'eip55',
+                privacy: 'transparent',
+                preferredForReceive: false
+              }
+            })
+          }
+        />
       </section>
     )
   }
@@ -755,47 +749,29 @@ function AccountAddressesList({
                       )}
                     </button>
                     {evmAddress && (
-                      <div className="flex shrink-0">
-                        <button
-                          type="button"
-                          title="Copy address"
-                          aria-label={`Copy EVM ${mode} address`}
-                          onClick={() =>
-                            mode === 'private'
-                              ? setPrivateAddressAction({ address: evmAddress })
-                              : void copyToClipboard(evmAddress, 'evm-header')
+                      <AddressActionButtons
+                        label={`EVM ${mode} address`}
+                        copyTitle="Copy address"
+                        copied={isCopied('evm-header')}
+                        onCopy={() =>
+                          mode === 'private'
+                            ? setPrivateAddressAction({ address: evmAddress })
+                            : void copyToClipboard(evmAddress, 'evm-header')
+                        }
+                        onShowQr={() => {
+                          const target = firstEvm.addresses[0]
+                          if (!target) return
+                          const qr = {
+                            network: firstEvm,
+                            address: mode === 'private' ? { ...target, value: evmAddress } : target,
+                            displayName: 'Ethereum & EVM',
+                            confidential: mode === 'private'
                           }
-                          className="wallet-interactive flex size-[26px] items-center justify-center rounded-md text-muted hover:bg-white/10 hover:text-foreground active:bg-white/15 focus-visible:outline-2 focus-visible:outline-primary focus-visible:outline-offset-2"
-                        >
-                          <CopyFeedbackIcon
-                            copied={isCopied('evm-header')}
-                            width={17}
-                            height={17}
-                          />
-                        </button>
-                        <button
-                          type="button"
-                          title="Show QR code"
-                          aria-label={`Show EVM ${mode} address QR code`}
-                          onClick={() => {
-                            const target = firstEvm.addresses[0]
-                            if (!target) return
-                            const qr = {
-                              network: firstEvm,
-                              address:
-                                mode === 'private' ? { ...target, value: evmAddress } : target,
-                              displayName: 'Ethereum & EVM',
-                              confidential: mode === 'private'
-                            }
-                            if (mode === 'private')
-                              setPrivateAddressAction({ address: evmAddress, qrTarget: qr })
-                            else setQrTarget(qr)
-                          }}
-                          className="wallet-interactive flex size-[26px] items-center justify-center rounded-md text-muted hover:bg-white/10 hover:text-foreground active:bg-white/15 focus-visible:outline-2 focus-visible:outline-primary focus-visible:outline-offset-2"
-                        >
-                          <Icon icon="lucide:qr-code" width={17} height={17} />
-                        </button>
-                      </div>
+                          if (mode === 'private')
+                            setPrivateAddressAction({ address: evmAddress, qrTarget: qr })
+                          else setQrTarget(qr)
+                        }}
+                      />
                     )}
                   </div>
                 )}

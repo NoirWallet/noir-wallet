@@ -170,7 +170,8 @@ it('schedules a retry when the initial persisted monitor load fails', async () =
 it('polls after one signed recovery fails and still attempts the other chains', async () => {
   storage()
   const calls = []
-  const warnings = []
+  const errors = []
+  const failure = new Error('EVM storage unavailable')
   const scheduled = []
   const cleared = []
   let resolveClearStarted
@@ -186,29 +187,20 @@ it('polls after one signed recovery fails and still attempts the other chains', 
       resolveClear = resolve
     })
   }
-  const originalWarn = console.warn
-  console.warn = (...args) => warnings.push(args)
+  const originalError = console.error
+  console.error = (...args) => errors.push(args)
   try {
     const recovery = recoverSignedRheaSwapsAndPoll(
       [
-        {
-          name: 'EVM',
-          async recover() {
-            calls.push('evm')
-            throw new Error('EVM storage unavailable')
-          }
+        async () => {
+          calls.push('evm')
+          throw failure
         },
-        {
-          name: 'Solana',
-          async recover() {
-            calls.push('solana')
-          }
+        async () => {
+          calls.push('solana')
         },
-        {
-          name: 'NEAR',
-          async recover() {
-            calls.push('near')
-          }
+        async () => {
+          calls.push('near')
         }
       ],
       {
@@ -224,11 +216,11 @@ it('polls after one signed recovery fails and still attempts the other chains', 
     await recovery
   } finally {
     resolveClear?.()
-    console.warn = originalWarn
+    console.error = originalError
   }
-  assert.deepEqual(calls, ['evm', 'solana', 'near', 'monitor'])
-  assert.equal(warnings.length, 1)
-  assert.match(warnings[0][0], /EVM signed recovery failed/)
+  assert.equal(calls.at(-1), 'monitor')
+  assert.deepEqual(calls.slice(0, -1).sort(), ['evm', 'near', 'solana'])
+  assert.deepEqual(errors, [[failure]])
   assert.deepEqual(cleared, [RHEA_SWAP_TRANSACTION_MONITOR_ALARM])
   assert.deepEqual(
     scheduled.map(item => item.name),

@@ -5,10 +5,8 @@ import type { TransactionId } from '@/core/transactions/domain'
 import { mapTransactionGraphToActivityItem } from '@/core/activity'
 import { formatChainTransactionExplorerUrl } from '@/popup/services/chain-explorer'
 import { useWalletStore } from '@/store/wallet-store'
-import {
-  ActivityTransactionBody,
-  buildActivityTransactionView
-} from '@/popup/components/transaction/ActivityTransactionBody'
+import { ActivityTransactionBody } from '@/popup/components/transaction/ActivityTransactionBody'
+import { buildActivityTransactionView } from '@/popup/services/activity-transaction-model'
 import { AmountDisplay } from '@/popup/components/common/AmountDisplay'
 import { Button } from '@/popup/components/ui/button'
 import { PageHeader } from '@/popup/components/common/PageHeader'

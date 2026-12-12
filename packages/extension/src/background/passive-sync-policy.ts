@@ -33,7 +33,7 @@ export function shouldRequestPeriodicSync(state: PeriodicSyncActivityState): boo
 
 export function computePassiveSyncDelayMinutes(options: PassiveSyncDelayOptions): number {
   const multiplier = 2 ** Math.max(0, Math.floor(options.failureCount))
-  return Math.max(1, Math.min(options.maxMinutes, options.baseMinutes * multiplier))
+  return Math.min(options.maxMinutes, options.baseMinutes * multiplier)
 }
 
 export function shouldResumeInterruptedSync(state: InterruptedSyncResumeState): boolean {

@@ -44,6 +44,8 @@ interface SwapPreferences {
   setSavedSwapToken: (scope: string, side: 'in' | 'out', token: SwapTokenChoice) => void
 }
 
+let tokenSelectionsAtHydrationStart: SwapPreferences['tokenSelections'] | undefined
+
 function addToRecent(
   record: Record<string, string[]>,
   chain: string,
@@ -111,6 +113,21 @@ export const useSwapPreferences = create<SwapPreferences>()(
       name: SWAP_PREFERENCES_STORAGE_KEY,
       storage: createChromeStorageAdapter('local') as any,
       version: 1,
+      onRehydrateStorage: state => {
+        tokenSelectionsAtHydrationStart = state.tokenSelections
+      },
+      merge: (persisted, current) => {
+        if (!persisted || typeof persisted !== 'object' || Array.isArray(persisted)) return current
+        const restored = { ...current, ...persisted }
+        const beforeRead = tokenSelectionsAtHydrationStart
+        if (!beforeRead || beforeRead === current.tokenSelections) return restored
+
+        const tokenSelections = { ...restored.tokenSelections }
+        for (const [scope, selection] of Object.entries(current.tokenSelections)) {
+          if (beforeRead[scope] !== selection) tokenSelections[scope] = selection
+        }
+        return { ...restored, tokenSelections }
+      },
       migrate: persisted => {
         const previous = persisted as PersistedSwapPreferences
         const selections = previous.tokenSelections ?? {}

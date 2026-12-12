@@ -6,8 +6,6 @@ import { Input } from '../../components/ui/input'
 import { DatePicker } from '../../components/ui/date-picker'
 import { AccountNetworkFamilyChoices } from '../../components/account/AccountNetworkFamilyChoices'
 import { useNavigate } from '../../provider/Router'
-import { useDialog } from '../../hooks/useDialog'
-import { switchWalletAccount } from '../../services/account-switch'
 import { useWalletStore, rehydrateWalletStore } from '@/store/wallet-store'
 import {
   availableSoftwareAccountFamilies,
@@ -39,7 +37,6 @@ type ZcashHistory = 'new' | 'date' | 'height'
 
 export function ManageAccountNetworks() {
   const { goBack, navigate } = useNavigate()
-  const { confirm } = useDialog()
   const [params] = useSearchParams()
   const walletId = params.get('walletId')
   const accountId = params.get('accountId')
@@ -224,14 +221,8 @@ export function ManageAccountNetworks() {
         throw new Error('Active account changed. Review networks and try again.')
       }
       if (current.currentWalletId !== walletId || current.currentAccountId !== accountId) {
-        const switched = await switchWalletAccount({
-          walletId,
-          accountId,
-          currentWalletId: current.currentWalletId,
-          currentAccountId: current.currentAccountId,
-          confirm
-        })
-        if (!switched || !attempts.current.isCurrent(attempt)) return
+        await zcashWalletRuntimeClient.switchAccount(walletId, accountId)
+        if (!attempts.current.isCurrent(attempt)) return
       }
       await setAccountNetworkSelection({
         walletId,

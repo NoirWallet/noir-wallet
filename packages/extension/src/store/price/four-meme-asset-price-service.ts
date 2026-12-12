@@ -144,13 +144,19 @@ export class FourMemeAssetPriceService {
       gate = new DedupPromise<AssetPriceReadModel>()
       this.gates.set(key, gate)
     }
-    return gate.run(() => this.queue.run(() => this.refreshOnce(target)))
+    return gate.run(() => this.queue.run(() => this.refreshOnce(target ? [target] : this.assetIds)))
   }
 
-  private async refreshOnce(target?: string): Promise<AssetPriceReadModel> {
+  refreshExcluding(assetIds: ReadonlySet<string>): Promise<AssetPriceReadModel> {
+    if (assetIds.size === 0) return this.refresh()
+    const selected = this.assetIds.filter(assetId => !assetIds.has(assetId))
+    return this.queue.run(() => this.refreshOnce(selected))
+  }
+
+  private async refreshOnce(assetIds: readonly string[]): Promise<AssetPriceReadModel> {
     const now = this.readNow()
     const cached = await this.snapshot()
-    const selected = (target ? [target] : this.assetIds)
+    const selected = assetIds
       .filter(assetId => {
         const attempted = this.attempts.get(assetId)
         return attempted === undefined || now < attempted || now - attempted >= REFRESH_INTERVAL_MS

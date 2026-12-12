@@ -8,8 +8,7 @@ import {
 } from '@/config/intents'
 import { trackEvent } from '@/background/analytics/reporter'
 import { DedupPromise, SerialTaskQueue } from '@/lib/async-utils'
-import { developmentErrorArgs, logDevelopmentError } from '@/lib/development-console'
-import { logger } from '@/lib/logger'
+import { developmentErrorArgs, logger } from '@/lib/logger'
 import { withMetadataLock } from '@/lib/wallet-metadata-storage'
 import {
   projectConfidentialPlanResult,
@@ -409,8 +408,7 @@ function shieldDepositHasArrived(input: {
 function quotedPrivacyFeeBps(quote: ConfidentialQuote | undefined): number | undefined {
   if (!quote) return undefined
   try {
-    const bps = readConfidentialQuoteAppFees(quote).reduce((sum, fee) => sum + fee.fee, 0)
-    return bps <= 10_000 ? bps : undefined
+    return readConfidentialQuoteAppFees(quote).reduce((sum, fee) => sum + fee.fee, 0)
   } catch {
     return undefined
   }
@@ -773,7 +771,6 @@ export class ConfidentialFundingCoordinator {
       prepare: value => this.prepare(value),
       createExternalDeposit: value => this.createExternalDeposit(value),
       refreshBalances: (scope, authorize) => this.refreshBalances(scope, authorize),
-      requireConfidentialSession: scope => this.requireConfidentialSession(scope, true, false),
       refreshExternalDeposit: depositId => this.refreshExternalDeposit(depositId),
       continuePlan: planId => this.continuePlan(planId),
       updatePlan: (plan, changes) => this.updatePlan(plan, changes),
@@ -2884,7 +2881,7 @@ export class ConfidentialFundingCoordinator {
       }
     } catch (error) {
       diagnostic.failureDetails = confirmationFailureDetails(error)
-      logDevelopmentError('[Confidential Funding] Deposit signing failed', error)
+      console.error('[Confidential Funding] Deposit signing failed', error)
       await this.updatePlan(plan, { phase: 'failed', errorStatus: 'DEPOSIT_SIGNING_INTERRUPTED' })
       throw error
     }
@@ -2913,7 +2910,7 @@ export class ConfidentialFundingCoordinator {
       })
     } catch (error) {
       diagnostic.failureDetails = confirmationFailureDetails(error)
-      logDevelopmentError(`[Confidential Funding] ${diagnostic.stage} failed`, error)
+      console.error(`[Confidential Funding] ${diagnostic.stage} failed`, error)
       await this.scheduleMonitoring()
       throw new Error('Confidential funding deposit is signed and will retry broadcasting')
     }
@@ -3206,27 +3203,6 @@ export class ConfidentialFundingCoordinator {
       }
       throw error
     }
-  }
-
-  shieldDappAuthorized(
-    origin: string,
-    scope: Readonly<{ network: Network; keyDomainId: string; accountId: string }>
-  ): Promise<boolean> {
-    return this.shieldDapp.shieldDappAuthorized(origin, scope)
-  }
-
-  grantShieldDapp(
-    origin: string,
-    scope: Readonly<{ network: Network; keyDomainId: string; accountId: string }>
-  ): Promise<void> {
-    return this.shieldDapp.grantShieldDapp(origin, scope)
-  }
-
-  revokeShieldDapp(
-    origin: string,
-    scope: Readonly<{ network: Network; keyDomainId: string; accountId: string }>
-  ): Promise<void> {
-    return this.shieldDapp.revokeShieldDapp(origin, scope)
   }
 
   listShieldDappCatalog(): ReturnType<ShieldDappCoordinator['listShieldDappCatalog']> {
@@ -3672,7 +3648,7 @@ export class ConfidentialFundingCoordinator {
         })
       } catch (error) {
         if (!(error instanceof Error && /already known|known transaction/i.test(error.message))) {
-          logDevelopmentError('[Confidential Funding] Deposit broadcast retry failed', error)
+          console.error('[Confidential Funding] Deposit broadcast retry failed', error)
           await this.scheduleMonitoring()
           return plan
         }
@@ -5280,7 +5256,7 @@ export class ConfidentialFundingCoordinator {
       await this.options.store.putSession(this.options.network, keyDomainId, accountId, refreshed)
       return refreshed
     } catch (error) {
-      logDevelopmentError('[Confidential Funding] Session refresh failed', error)
+      console.error('[Confidential Funding] Session refresh failed', error)
       return null
     }
   }

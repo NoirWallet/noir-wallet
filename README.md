@@ -68,8 +68,8 @@ The SDK and its example are included in the clone. `packages/zcash-wallet-wasm/`
 ### Development
 
 For Swap and Confidential Funding development, copy `.env.example` to
-`packages/extension/.env.local` and replace `RHEA_SWAP_ACCESS_TOKEN` with a development
-token. Keep this local file out of Git. Release builds use process environment variables
+`packages/extension/.env.local` and set `RHEA_SWAP_ACCESS_TOKEN` and `RHEA_SEND_ACCESS_TOKEN`
+to their respective development tokens. Keep this local file out of Git. Release builds use process environment variables
 instead; see the [release runbook](docs/release-workflow.md).
 
 Start the development servers with hot reload:

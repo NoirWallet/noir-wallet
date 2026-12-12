@@ -1,8 +1,4 @@
-import {
-  NOIR_SWAP_APP_FEES,
-  NOIR_SWAP_REFERRAL,
-  getConfidentialFundingNetworkConfig
-} from '@/config/intents'
+import { NOIR_SWAP_REFERRAL } from '@/config/intents'
 import {
   FetchHttpError,
   FetchTimeoutError,
@@ -43,8 +39,6 @@ function getSwapQuoteErrorMessage(error: unknown): string {
 export async function fetchQuote(params: QuoteParams): Promise<QuoteResult> {
   assertMainnetProtocolFeature('Swap')
   try {
-    const oneClickApiUrl = getConfidentialFundingNetworkConfig('mainnet')?.oneClickApiUrl
-    if (!oneClickApiUrl) throw new Error('Near Intents quote is unavailable')
     const requestBody = createOneClickQuoteRequest({
       originAsset: params.originAsset,
       destinationAsset: params.destinationAsset,
@@ -57,15 +51,14 @@ export async function fetchQuote(params: QuoteParams): Promise<QuoteResult> {
       recipientType: 'DESTINATION_CHAIN',
       depositType: 'ORIGIN_CHAIN',
       referral: NOIR_SWAP_REFERRAL,
-      slippageTolerance: params.slippageTolerance ?? 50,
-      appFees: NOIR_SWAP_APP_FEES
+      slippageTolerance: params.slippageTolerance ?? 50
     })
 
     const response = await requestOneClickQuote(
-      oneClickApiUrl,
       requestBody,
       (url, init) => fetchWithTimeout(url, { ...init, timeoutMs: 20000, maxBytes: 1024 * 1024 }),
-      { viewer: params.viewer, signal: params.signal }
+      { viewer: params.viewer, signal: params.signal },
+      __RHEA_SWAP_ACCESS_TOKEN__
     )
 
     const data = await response.json()

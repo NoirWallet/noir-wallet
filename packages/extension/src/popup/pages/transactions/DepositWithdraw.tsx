@@ -1,7 +1,6 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { useLocation, useNavigate as useRouterNavigate, useSearchParams } from 'react-router-dom'
 import { Icon } from '@iconify/react'
-import { NOIR_PUBLIC_CONFIDENTIAL_TRANSFER_APP_FEES } from '@/config/intents'
 import type { PortfolioAssetView, PortfolioChainView } from '@/core/portfolio'
 import { findAssetPrice } from '@/core/prices'
 import {
@@ -21,7 +20,10 @@ import { getChainEndpointRuntimeKey } from '@/core/chains/chain-endpoint-setting
 import { resolveChainIconAlias } from '@/lib/chain-icon'
 import { cn } from '@/lib/utils'
 import { classifyError } from '@/lib/errors'
-import { getSwapQuoteFailureMessage } from '@/popup/services/swap-quote-error-message'
+import {
+  getSwapQuoteFailureMessage,
+  NO_SWAP_ROUTE_NOTICE
+} from '@/popup/services/swap-quote-error-message'
 import { useWalletStore } from '@/store/wallet-store'
 import { useSettingsStore } from '@/store/settings-store'
 import { useSwapPreferences } from '@/store/swap-store'
@@ -31,6 +33,7 @@ import { useActiveAccountNetworks } from '@/popup/hooks/useActiveAccountNetworks
 import { useWalletAssets } from '@/popup/hooks/useWalletAssets'
 import { useZcashBalance } from '@/popup/hooks/usePortfolioSnapshot'
 import { useBalanceTransferEstimate } from '@/popup/hooks/useBalanceTransferEstimate'
+import { useMaximumSelection } from '@/popup/hooks/useMaximumSelection'
 import { useShieldBalances } from '@/popup/hooks/useShieldBalances'
 import {
   clusterTransferEstimate,
@@ -143,7 +146,6 @@ import {
   type ConfidentialActivityDisplay
 } from '@/popup/components/transaction/ConfidentialActivitySheet'
 import { homeActivityPath, homeAssetDomainPath } from '@/popup/services/home-navigation'
-import { resolveTransferMaximum } from '@/popup/services/transfer-maximum'
 import {
   balanceTransferDomainLabel as domainLabel,
   balanceTransferLabel,
@@ -430,8 +432,7 @@ function NativeZcashMoveForm({
     transfer.balanceError ??
     route.maximumError ??
     route.error ??
-    route.feeError ??
-    (!sync.progress ? sync.error : null)
+    route.feeError
   if (!transfer.available) {
     return (
       <div className="flex flex-1 items-center justify-center px-5">
@@ -571,7 +572,6 @@ function DepositWithdrawForm({
       mounted.current = false
     }
   }, [])
-  const [retry, setRetry] = useState(0)
   const [assetPickerOpen, setAssetPickerOpen] = useState(startsWithPicker)
   const [networkPickerOpen, setNetworkPickerOpen] = useState(false)
   const [destinationAssetId, setDestinationAssetId] = useState<string | null>(
@@ -624,14 +624,12 @@ function DepositWithdrawForm({
     fixedDirection === 'shield' ? 'Shield' : fixedDirection ? 'Unshield' : undefined
   const actionLabel =
     fixedActionLabel ?? balanceTransferLabel(intent ?? (to === 'public' ? 'withdraw' : 'deposit'))
-  const [amount, setAmount] = useState(initialDraft.amount)
+  const [manualAmount, setAmount] = useState(initialDraft.amount)
   const [method, setMethod] = useState<'cluster' | 'directly'>(initialDraft.method)
   const [evmMoveFee, setEvmMoveFee] = useState<EvmFeeSelection>({
     kind: 'tier',
     tier: 'standard'
   })
-  const [maxSelected, setMaxSelected] = useState(initialDraft.maxSelected)
-  const maximumShield = fixedDirection === 'shield' && maxSelected
   const [loadedPreference, setLoadedPreference] = useState<{
     key: string
     value: ShieldTransferPreference | null
@@ -804,7 +802,8 @@ function DepositWithdrawForm({
     setShieldSlippageBps(1)
     setMethod(draft.method)
     setEvmMoveFee({ kind: 'tier', tier: 'standard' })
-    setMaxSelected(draft.maxSelected)
+    if (draft.maxSelected) restoreMaximum(draft.amount, null)
+    else clearMaximum()
     setPreparingShield(false)
     setConfirmingShield(false)
     setCancellingShield(false)
@@ -820,46 +819,6 @@ function DepositWithdrawForm({
     setPickerAccountId(null)
     setPreferenceAppliedScope(null)
   }, [scopeKey, location.pathname, location.search])
-
-  useEffect(() => {
-    if (fixedDirection || !effective || draftScope !== scopeKey) return
-    const previousState =
-      location.state && typeof location.state === 'object' && !Array.isArray(location.state)
-        ? location.state
-        : {}
-    routerNavigate(`${location.pathname}${location.search}`, {
-      replace: true,
-      state: {
-        ...previousState,
-        moveDraft: {
-          scope: scopeKey,
-          assetId: selectedAssetId,
-          destinationAssetId,
-          from,
-          to,
-          amount,
-          method,
-          maxSelected
-        }
-      }
-    })
-  }, [
-    effective?.walletId,
-    effective?.accountId,
-    draftScope,
-    scopeKey,
-    selectedAssetId,
-    destinationAssetId,
-    from,
-    to,
-    amount,
-    method,
-    maxSelected,
-    fixedDirection,
-    location.pathname,
-    location.search,
-    routerNavigate
-  ])
 
   const eligibleChainIds =
     isShieldTransferRoute(from, to) && from !== 'private' && to !== 'private'
@@ -1359,8 +1318,7 @@ function DepositWithdrawForm({
           privateAddress
         })
       : null
-  const supportedPair =
-    (from === 'public' && to === 'private') || (from === 'private' && to === 'public')
+  const supportedPair = isClusterTransferRoute(from, to)
   const shieldPair =
     !externalReceive &&
     isShieldTransferRoute(from, to) &&
@@ -1384,9 +1342,7 @@ function DepositWithdrawForm({
     : null
   const crossChainPrivateTransfer = supportedPair && destinationAssetId !== null
   const clusterPair =
-    isClusterTransferRoute(from, to) &&
-    selected?.chain.chain.family === 'evm' &&
-    !crossChainPrivateTransfer
+    supportedPair && selected?.chain.chain.family === 'evm' && !crossChainPrivateTransfer
   const clusterSelected = method === 'cluster' && clusterPair
   const fundingRoute = Boolean(shieldPair || clusterSelected)
   const fundingReady =
@@ -1543,7 +1499,7 @@ function DepositWithdrawForm({
           : null))
       : sourceRaw
   const routeKey = `${scopeKey}:${selected?.asset.asset.id ?? ''}:${from}:${to}:${destination?.asset.asset.id ?? destinationAssetId ?? ''}`
-  const routeState =
+  const methodAvailable = Boolean(
     selected?.chain.chain.family === 'evm' &&
     eligible &&
     supportedPair &&
@@ -1553,23 +1509,34 @@ function DepositWithdrawForm({
         mainAddress &&
         targetAddress)) &&
     toWalletEvmQuoteToken(selected.asset)
-      ? 'supported'
-      : 'unsupported'
-  const methodAvailable = supportedPair && routeState === 'supported'
+  )
 
   const maximumBalanceRaw = fundingRoute ? shieldSourceRaw : source?.availableRaw
-  const maximumRaw =
-    selected && maximumBalanceRaw != null
-      ? resolveTransferMaximum({
-          mode: 'reserve',
-          family: selected.chain.chain.family,
-          chainId: selected.chain.chain.id,
-          availableRaw: maximumBalanceRaw,
-          decimals: selected.asset.metadata.decimals,
-          priceUsd: findAssetPrice(assetPrices, selected.asset.asset.id)?.priceUsd,
-          payFeeFromAsset: from !== 'shield' && selected.asset.asset.kind === 'native'
-        })
-      : null
+  const currentPriceUsd = selected
+    ? findAssetPrice(assetPrices, selected.asset.asset.id)?.priceUsd
+    : undefined
+  const {
+    maxSelected,
+    selectedAmount,
+    selectableAmount,
+    selectMaximum,
+    clearMaximum,
+    restoreMaximum
+  } = useMaximumSelection({
+    scope: `${scopeKey}:${selected?.asset.asset.id ?? selectedAssetId ?? ''}:${from}:${to}:${destinationAssetId ?? ''}`,
+    priceUsd: currentPriceUsd,
+    initialSelected: initialDraft.maxSelected,
+    draft: { availableRaw: maximumBalanceRaw ?? null, initialAmount: initialDraft.amount },
+    reserve:
+      (selected && {
+        family: selected.chain.chain.family,
+        availableRaw: maximumBalanceRaw ?? null,
+        decimals: selected.asset.metadata.decimals,
+        payFeeFromAsset: from !== 'shield' && selected.asset.asset.kind === 'native'
+      }) ||
+      undefined
+  })
+  const maximumShield = fixedDirection === 'shield' && maxSelected
   const available =
     selected && source
       ? resolvePortfolioTransferAvailability({
@@ -1602,14 +1569,47 @@ function DepositWithdrawForm({
       managed: managedAsset!,
       slippageBps
     })
-  const maxAmount =
-    selected && maximumRaw !== null
-      ? formatBaseUnitDecimalAmount(maximumRaw, selected.asset.metadata.decimals)
-      : ''
-  const currentAmount = maxSelected ? maxAmount : amount
+  const currentAmount = maxSelected ? (selectedAmount ?? '') : manualAmount
   useEffect(() => {
-    if (maxSelected) setAmount(maxAmount)
-  }, [maxSelected, maxAmount])
+    if (fixedDirection || !effective || draftScope !== scopeKey) return
+    const previousState =
+      location.state && typeof location.state === 'object' && !Array.isArray(location.state)
+        ? location.state
+        : {}
+    routerNavigate(`${location.pathname}${location.search}`, {
+      replace: true,
+      state: {
+        ...previousState,
+        moveDraft: {
+          scope: scopeKey,
+          assetId: selectedAssetId,
+          destinationAssetId,
+          from,
+          to,
+          amount: currentAmount,
+          method,
+          maxSelected
+        }
+      }
+    })
+  }, [
+    effective?.walletId,
+    effective?.accountId,
+    draftScope,
+    scopeKey,
+    selectedAssetId,
+    destinationAssetId,
+    from,
+    to,
+    currentAmount,
+    method,
+    maxSelected,
+    fixedDirection,
+    location.pathname,
+    location.search,
+    routerNavigate
+  ])
+
   const amountState =
     selected && available && source && supportedPair
       ? resolvePrivateBalanceTransferAmount({
@@ -1629,10 +1629,6 @@ function DepositWithdrawForm({
         })
       : null
   const amountError = fundingRoute ? shieldAmountState?.error : amountState?.error
-  const confidentialRouteError =
-    supportedPair && selected && amount.trim() && routeState === 'unsupported' && !clusterAvailable
-      ? 'Confidential transfers are unavailable for this asset.'
-      : null
   const estimateAmountRaw = useMemo(() => {
     if (!selected || currentAmount.length === 0 || currentAmount === '.') return null
     try {
@@ -1643,11 +1639,10 @@ function DepositWithdrawForm({
     }
   }, [selected, currentAmount])
   const directRecipient = crossChainPrivateTransfer ? targetAddress : source?.recipient
-  const methodEstimateKey = `${routeKey}:${estimateAmountRaw ?? ''}:${source?.sender}:${directRecipient}:${source?.executionMode}:${slippageBps}:${retry}`
+  const methodEstimateKey = `${routeKey}:${estimateAmountRaw ?? ''}:${source?.sender}:${directRecipient}:${source?.executionMode}:${slippageBps}`
   const canEstimateMethods = Boolean(
     draftScope === scopeKey &&
     (clusterPair || crossChainPrivateTransfer) &&
-    selected &&
     eligible &&
     source &&
     estimateAmountRaw &&
@@ -1685,7 +1680,7 @@ function DepositWithdrawForm({
       return clusterTransferEstimate(estimateAmountRaw!, preview)
     }
   })
-  const clusterQuoted = Boolean(canEstimateMethods && managedAsset && clusterEstimate.value)
+  const clusterQuoted = clusterEstimate.value !== null
   const clusterNetworkFee = useBalanceTransferEstimate({
     enabled: clusterQuoted && Boolean(estimateAmountRaw) && !preparingShield,
     requestKey: `${clusterEstimateKey}:${JSON.stringify(evmMoveFee)}`,
@@ -1699,13 +1694,12 @@ function DepositWithdrawForm({
     clusterEstimate.value && clusterNetworkFee
       ? { ...clusterEstimate.value, sourceNetworkFee: clusterNetworkFee }
       : clusterEstimate.value
-  const directQuoted = Boolean(canEstimateMethods && methodAvailable && directEstimate.value)
+  const directQuoted = directEstimate.value !== null
   const selectedEstimate = clusterSelected ? clusterEstimate : directEstimate
   const maxLoading = maxSelected && selectedEstimate.loading
   const clusterUnavailable = !clusterAvailable || clusterEstimate.error
   const directUnavailable =
-    directEstimate.errorMessage === 'Move route unavailable' ||
-    getSwapQuoteFailureMessage(directEstimate.errorMessage) === 'no route'
+    getSwapQuoteFailureMessage(directEstimate.errorMessage) === NO_SWAP_ROUTE_NOTICE
   const quoteMinimumError = useMemo(() => {
     if (!selected) return null
     const message = selectedEstimate.errorMessage
@@ -1725,30 +1719,26 @@ function DepositWithdrawForm({
           formatSymbol(selected.asset.metadata.symbol)
         )
       : null
-  const showGenericEstimateError =
-    (clusterPair || crossChainPrivateTransfer) &&
-    selectedEstimate.error &&
-    !quoteMinimumError &&
-    !clusterEstimate.loading &&
-    !directEstimate.loading
+  const transferUnavailable =
+    supportedPair &&
+    estimateAmountRaw !== null &&
+    ((!methodAvailable && !clusterAvailable) ||
+      (selectedEstimate.error && !clusterEstimate.loading && !directEstimate.loading))
   const transferError =
     amountError ??
     quoteMinimumError ??
-    confidentialRouteError ??
     ((fundingRoute ? shieldAmountState?.amountRaw : amountState?.amountRaw)
       ? tokenFeeBalanceError
+      : null) ??
+    (transferUnavailable
+      ? direction === 'main-to-private'
+        ? 'Deposit unavailable for this token. Try again later or select another token.'
+        : 'Withdrawal unavailable for this token. Try again later or swap to another token.'
       : null)
   useEffect(() => {
-    if (
-      !clusterPair ||
-      !clusterAvailable ||
-      clusterUnavailable ||
-      userPickedMethod.current ||
-      method === 'cluster'
-    )
-      return
+    if (clusterUnavailable || userPickedMethod.current || method === 'cluster') return
     setMethod('cluster')
-  }, [clusterPair, clusterAvailable, clusterUnavailable, method])
+  }, [clusterUnavailable, method])
   useEffect(() => {
     if (method === 'cluster' && clusterUnavailable && methodAvailable) {
       userPickedMethod.current = clusterEstimate.error
@@ -1820,15 +1810,11 @@ function DepositWithdrawForm({
   }, [shieldReviewKey, preparedShield])
   const canReview = Boolean(
     draftScope === scopeKey &&
-    selected &&
-    eligible &&
-    supportedPair &&
-    routeState === 'supported' &&
-    (!clusterPair || (method === 'directly' && directQuoted)) &&
-    (!crossChainPrivateTransfer || directQuoted) &&
+    methodAvailable &&
+    (!clusterPair || method === 'directly') &&
+    (!(clusterPair || crossChainPrivateTransfer) || directQuoted) &&
     !tokenFeeBalanceError &&
     (direction === 'main-to-private' ? publicRaw !== null : privateRaw !== null) &&
-    (!maxSelected || amount === currentAmount) &&
     amountState?.amountRaw
   )
   const canReviewShield = Boolean(
@@ -1843,7 +1829,6 @@ function DepositWithdrawForm({
     fundingReady &&
     shieldSourceRaw !== null &&
     !tokenFeeBalanceError &&
-    (!maxSelected || amount === currentAmount) &&
     shieldAmountState?.amountRaw
   )
   const canPickAccountSide = (side: 'from' | 'to') =>
@@ -1868,7 +1853,7 @@ function DepositWithdrawForm({
     setAmount('')
     setDestinationAssetId(null)
     if (domain === 'shield' || from === 'shield' || to === 'shield') setMethod('directly')
-    setMaxSelected(false)
+    clearMaximum()
     setDomainPicker(null)
   }
   const openDomainPicker = (side: 'from' | 'to') => {
@@ -2001,17 +1986,15 @@ function DepositWithdrawForm({
       !fundingReady ||
       !shieldAvailable ||
       BigInt(shieldAvailable.amountRaw) === 0n
-    : !eligible ||
-      !supportedPair ||
+    : !methodAvailable ||
       (direction === 'main-to-private' ? publicRaw === null : privateRaw === null) ||
-      routeState !== 'supported' ||
       !available ||
       BigInt(available.amountRaw) === 0n
   const handleMax = () => {
-    if (!selected || maxDisabled || maximumRaw === '0' || maxLoading) return
+    if (!selected || maxDisabled || !selectableAmount || maxLoading) return
+    selectMaximum()
     setSelectedAssetId(selected.asset.asset.id)
-    setMaxSelected(true)
-    setAmount(maxAmount)
+    setAmount('')
   }
 
   const scopeStillCurrent = () => {
@@ -2184,7 +2167,7 @@ function DepositWithdrawForm({
     ) {
       setPreparedShield(null)
       setAmount('')
-      setMaxSelected(false)
+      clearMaximum()
       setShieldError(null)
       setConfirmUncertain(false)
       reviewAttempt.current = null
@@ -2839,7 +2822,7 @@ function DepositWithdrawForm({
                     userEditedMove.current = true
                     if (selected) setSelectedAssetId(selected.asset.asset.id)
                     setAmount(next)
-                    setMaxSelected(false)
+                    clearMaximum()
                   }
                 }
               }}
@@ -2847,7 +2830,7 @@ function DepositWithdrawForm({
                 onClick: handleMax,
                 selected: maxSelected,
                 loading: maxLoading,
-                disabled: !selected || maxDisabled || maximumRaw === '0' || maxLoading
+                disabled: !selected || maxDisabled || !selectableAmount || maxLoading
               }}
             />
             {receiveEntry ? (
@@ -2871,7 +2854,7 @@ function DepositWithdrawForm({
                         setFrom(to)
                         setTo(from)
                         setAmount('')
-                        setMaxSelected(false)
+                        clearMaximum()
                       }
                 }
                 source={
@@ -2938,19 +2921,6 @@ function DepositWithdrawForm({
               <p role="status" className="mt-3 text-center text-sm text-muted">
                 No transferable assets
               </p>
-            )}
-            {shieldPair && !clusterSelected && selected && shieldAmountState?.amountRaw && (
-              <div className="mt-3 flex justify-between gap-3 border-t border-border/60 pt-3 text-xs">
-                <span className="text-muted">Fee</span>
-                <span className="text-right">
-                  <QuoteFeeAmount
-                    sourceAmountRaw={shieldAmountState.amountRaw}
-                    decimals={selected.asset.metadata.decimals}
-                    symbol={symbol}
-                    bps={NOIR_PUBLIC_CONFIDENTIAL_TRANSFER_APP_FEES[0]?.fee}
-                  />
-                </span>
-              </div>
             )}
             {selected?.chain.chain.family === 'evm' && clusterPair && (
               <div
@@ -3040,12 +3010,6 @@ function DepositWithdrawForm({
               <TransactionNotice className="mt-2" message={transferError} tone="warning" />
             ) : shieldError && !activeShieldReview && shieldConnection !== 'required' ? (
               <TransactionNotice className="mt-2" message={shieldError} />
-            ) : showGenericEstimateError ? (
-              <TransactionNotice
-                className="mt-2"
-                message="Transfer estimate unavailable."
-                onRetry={() => setRetry(value => value + 1)}
-              />
             ) : null}
           </div>
           <div className="page-footer">
@@ -3208,7 +3172,7 @@ function DepositWithdrawForm({
               )
               setDestinationAssetId(null)
               setAmount('')
-              setMaxSelected(false)
+              clearMaximum()
               setShieldError(null)
               setAssetPickerOpen(false)
               return
@@ -3225,7 +3189,7 @@ function DepositWithdrawForm({
             if (receiveEntry && key !== zcashAssetId) setReceiveFundingSource('transparent')
             setDestinationAssetId(null)
             setAmount('')
-            setMaxSelected(false)
+            clearMaximum()
             setAssetPickerOpen(false)
           }}
           emptyMessage={
@@ -3386,7 +3350,7 @@ function DepositWithdrawForm({
               setSelectedAssetId(zcashAssetId)
               setPreferredReceiveProvider(provider)
               setAmount('')
-              setMaxSelected(false)
+              clearMaximum()
               setShieldError(null)
               setProviderPickerOpen(false)
               return

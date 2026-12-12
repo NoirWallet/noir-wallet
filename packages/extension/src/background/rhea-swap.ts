@@ -26,7 +26,11 @@ import type { TransactionGraph } from '@/core/transactions/domain'
 import { readRheaSwapStoredString as readStoredString } from './rhea-swap-pending-store'
 import { IndexedDbTransactionRepository } from '@/infrastructure/persistence/repositories'
 import { DEFAULT_REQUEST_TIMEOUT_MS } from '@/config/extension'
-import { getConfidentialFundingNetworkConfig, NOIR_SWAP_REFERRAL } from '@/config/intents'
+import {
+  getConfidentialFundingNetworkConfig,
+  getRheaAccessTokens,
+  NOIR_SWAP_REFERRAL
+} from '@/config/intents'
 import { RHEA_SWAP_TRANSACTION_MONITOR_ALARM } from './rhea-swap-transaction-monitor'
 import type { FundingSource, QuoteBinding } from '@/types/wallet'
 import { safeBig } from '@/lib/big'
@@ -236,16 +240,18 @@ function parseStoredRecord(value: unknown): RheaSwapQuoteSessionRecord {
   if (value.build !== undefined) {
     if (!isRecord(value.build)) throw new Error('Stored RHEA Swap build is invalid')
     const keys = Object.keys(value.build)
+    const walletGasLimit = value.build.walletGasLimit
     if (
-      keys.length !== 3 ||
-      !keys.includes('executionId') ||
-      !keys.includes('request') ||
-      !keys.includes('raw') ||
+      keys.some(key => !['executionId', 'request', 'raw', 'walletGasLimit'].includes(key)) ||
       typeof value.build.executionId !== 'string' ||
       value.build.executionId.length === 0 ||
       value.build.executionId.length > 160 ||
       !isRecord(value.build.request) ||
-      !isRecord(value.build.raw)
+      !isRecord(value.build.raw) ||
+      (walletGasLimit !== undefined &&
+        (typeof walletGasLimit !== 'string' ||
+          !/^[1-9]\d{0,19}$/.test(walletGasLimit) ||
+          BigInt(walletGasLimit) >= 2n ** 64n))
     ) {
       throw new Error('Stored RHEA Swap build metadata is invalid')
     }
@@ -255,7 +261,8 @@ function parseStoredRecord(value: unknown): RheaSwapQuoteSessionRecord {
     build = Object.freeze({
       executionId: value.build.executionId,
       request: buildRequest,
-      raw: buildRaw
+      raw: buildRaw,
+      ...(walletGasLimit === undefined ? {} : { walletGasLimit })
     })
   }
   let submission: RheaSwapQuoteSessionRecord['submission']
@@ -376,8 +383,8 @@ export class ChromeRheaSwapQuoteStore implements RheaSwapQuoteSessionStore {
         if (record.submission && record.submission.reportStatus !== 'reported') {
           handles.push(record.quoteHandle)
         }
-      } catch {
-        console.warn('[RHEA Swap Monitor] Invalid persisted quote session', { key })
+      } catch (error) {
+        console.error(error)
       }
     }
     return handles
@@ -398,7 +405,8 @@ export class ChromeRheaSwapQuoteStore implements RheaSwapQuoteSessionStore {
       if (!key.startsWith(RECORD_PREFIX) || key === this.key(parsed.quoteHandle)) continue
       try {
         existing.push({ key, record: parseStoredRecord(value) })
-      } catch {
+      } catch (error) {
+        console.error(error)
         corruptKeys.push(key)
       }
     }
@@ -514,20 +522,20 @@ export function createBackgroundRheaSwapService(
   resolvePrivateWithdrawRefundAddress?: ResolvePrivateWithdrawRefundAddress
 ): RheaSwapService | null {
   if (service !== undefined) return service
-  const accessToken = __RHEA_SWAP_ACCESS_TOKEN__.trim()
-  if (!accessToken) {
+  const accessTokens = getRheaAccessTokens()
+  if (!accessTokens.swap) {
     service = null
     return service
   }
   const confidentialConfig = getConfidentialFundingNetworkConfig('mainnet')
   const client = new RheaSwapCatalogClient({
     baseUrl: 'https://api.rhea.finance',
-    apiKey: accessToken,
+    accessTokens,
     timeoutMs: DEFAULT_REQUEST_TIMEOUT_MS,
     ...(confidentialConfig
       ? {
           publicConfidentialTransfer: new PublicConfidentialTransfer(
-            new ConfidentialFundingApi(confidentialConfig, '', accessToken),
+            new ConfidentialFundingApi(confidentialConfig, '', accessTokens),
             async input => (await import('./one-click-status')).queryOneClickOrderStatus(input),
             undefined,
             async (...input) =>

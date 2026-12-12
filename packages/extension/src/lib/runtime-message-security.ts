@@ -22,7 +22,7 @@ import {
 } from '@/core/services/rhea-swap/rhea-swap-model'
 import { parseRheaSwapTransactionBinding } from '@/core/transactions/domain'
 import { isZcashOperationAnalyticsContext } from './analytics/operations'
-import { isDiagnosticContextId } from './diagnostic-log'
+import { isDiagnosticContextId } from './logger'
 import type { ZcashTransactionContext } from '@/core/worker/types'
 import { parseSelectedNetworkFamilies } from '@/core/wallet/account-network-selection'
 import { parseEvmFeeSelection } from '@/infrastructure/chains/evm/evm-fee-tier'
@@ -180,7 +180,6 @@ const WORKER_LIMITS: CopyLimits = {
 const isBoolean: RuntimeFieldValidator = value => typeof value === 'boolean'
 const isFiniteNumber: RuntimeFieldValidator = value =>
   typeof value === 'number' && Number.isFinite(value)
-const isNullableNumber: RuntimeFieldValidator = value => value === null || isFiniteNumber(value)
 const isShortString: RuntimeFieldValidator = value =>
   typeof value === 'string' && value.length > 0 && value.length <= 4_096
 const isWalletBackupVerification: RuntimeFieldValidator = value => {
@@ -433,26 +432,15 @@ const TRUSTED_RUNTIME_SCHEMAS: Readonly<Record<string, RuntimeMessageSchema>> = 
       revision: isPositiveSafeInteger
     }
   },
-  SYNC_PROGRESS: {
-    optional: {
-      network: isNetworkMode,
-      walletId: isShortString,
-      accountId: isShortString,
-      isSyncing: isBoolean,
-      syncProgress: isFiniteNumber,
-      currentHeight: isFiniteNumber,
-      latestHeight: isFiniteNumber,
-      balance: isRecord,
-      etaMs: isNullableNumber,
-      syncReason: isNullableShortString
-    }
-  },
   WORKER_LOG: {
     required: { level: isLogLevel, message: isShortString },
-    optional: { walletId: isShortString }
+    optional: { walletId: isShortString, rpcUrl: isShortString }
   },
   FORWARD_WALLET_LOG: { required: { payload: isForwardWalletLogPayload } },
-  APPEND_DIAGNOSTIC_LOG: { required: { entry: isDiagnosticLogDraft } },
+  APPEND_DIAGNOSTIC_LOG: {
+    required: { entry: isDiagnosticLogDraft },
+    optional: { walletId: isShortString, accountId: isShortString }
+  },
   EXPORT_DIAGNOSTIC_LOGS: {},
   ANALYTICS_EVENT: {
     required: { name: isShortString },
@@ -715,7 +703,13 @@ const TRUSTED_RUNTIME_SCHEMAS: Readonly<Record<string, RuntimeMessageSchema>> = 
     required: { quoteHandle: isRheaSwapQuoteHandle, routeIndex: isRheaSwapRouteIndex }
   },
   PREPARE_RHEA_SWAP: { required: { quoteHandle: isRheaSwapQuoteHandle } },
-  GET_RHEA_SWAP_EVM_PLAN: { required: { quoteHandle: isRheaSwapQuoteHandle } },
+  GET_RHEA_SWAP_EVM_PLAN: {
+    required: { quoteHandle: isRheaSwapQuoteHandle },
+    optional: {
+      binding: isRheaSwapBinding,
+      executionMode: value => value === 'main' || value === 'private'
+    }
+  },
   GET_RHEA_SWAP_EVM_SIGNATURE_PLAN: { required: { quoteHandle: isRheaSwapQuoteHandle } },
   PREPARE_RHEA_SWAP_EVM_SIGNATURE: {
     required: { quoteHandle: isRheaSwapQuoteHandle, binding: isRheaSwapBinding },
@@ -743,7 +737,6 @@ const TRUSTED_RUNTIME_SCHEMAS: Readonly<Record<string, RuntimeMessageSchema>> = 
     required: { quoteHandle: isRheaSwapQuoteHandle, sourceHash: isRheaSwapSourceHash }
   },
   REPORT_RHEA_SWAP_SUBMISSION: { required: { quoteHandle: isRheaSwapQuoteHandle } },
-  GET_RHEA_SWAP_ORDER_STATUS: { required: { quoteHandle: isRheaSwapQuoteHandle } },
   START_RHEA_SWAP_MONITOR: { required: { transaction: isRecord } },
   DISCARD_RHEA_SWAP: { required: { quoteHandle: isRheaSwapQuoteHandle } },
   PREPARE_NATIVE_ZEC_INTENTS_SWAP: { required: { request: isNativeZecIntentsSwapRequest } },
@@ -1121,7 +1114,6 @@ const TRUSTED_RUNTIME_SCHEMAS: Readonly<Record<string, RuntimeMessageSchema>> = 
 const TRUSTED_RUNTIME_CONTEXTS: Readonly<Record<string, readonly OwnExtensionSenderContext[]>> =
   Object.freeze({
     PORTFOLIO_UPDATED: ['service-worker'],
-    SYNC_PROGRESS: ['extension-page'],
     WORKER_LOG: ['offscreen-document'],
     FORWARD_WALLET_LOG: ['offscreen-document'],
     APPEND_DIAGNOSTIC_LOG: ['extension-page', 'offscreen-document'],
@@ -1205,7 +1197,6 @@ const TRUSTED_RUNTIME_CONTEXTS: Readonly<Record<string, readonly OwnExtensionSen
     CANCEL_RHEA_SWAP_NEAR: ['extension-page'],
     RECORD_RHEA_SWAP_SUBMISSION: ['extension-page'],
     REPORT_RHEA_SWAP_SUBMISSION: ['extension-page'],
-    GET_RHEA_SWAP_ORDER_STATUS: ['extension-page'],
     START_RHEA_SWAP_MONITOR: ['extension-page'],
     DISCARD_RHEA_SWAP: ['extension-page'],
     PREPARE_NATIVE_ZEC_INTENTS_SWAP: ['extension-page'],

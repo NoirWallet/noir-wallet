@@ -48,7 +48,8 @@ function createSchedulerHarness({ storedSyncState } = {}) {
     initialize: async () => {
       initializationCount++
     },
-    isLocked: () => true
+    isLocked: () => true,
+    needsSyncCredential: () => true
   }
   const wallet = { id: 'wallet-a', accounts: [{ id: 'account-a' }] }
   const dependencies = {
@@ -75,7 +76,10 @@ function createSchedulerHarness({ storedSyncState } = {}) {
         getState: () => ({
           getWalletSyncState: () => storedSyncState ?? { syncReason: null },
           getBalance: () => null,
-          setWalletSyncStateFor: (_network, _walletId, state) => syncStates.push(state)
+          setWalletSyncStateFor: (_network, _walletId, state) => {
+            syncStates.push(state)
+            storedSyncState = { ...storedSyncState, ...state }
+          }
         })
       }
     },
@@ -120,13 +124,10 @@ test('returns the persisted checkpoint before the first sync event in a new back
     transactionHistoryRefreshFailed: false
   })
 
-  scheduler.applySyncProgressMessage({
-    network: 'mainnet',
-    walletId: 'wallet-a',
+  Object.assign(storedSyncState, {
     isSyncing: false,
     syncProgress: 100,
     currentHeight: 1000,
-    lastPersistedHeight: 999,
     latestHeight: 1000
   })
   assert.equal(scheduler.getSyncState().currentHeight, 1000)
@@ -224,7 +225,7 @@ test('quarantined wallet stays idle until explicit recovery removes its marker',
   assert.equal(harness.getInitializationCount(), 1)
 })
 
-test('a replay-only quarantine reaches normal sync initialization without requesting Restore', async () => {
+test('a recoverable journal quarantine reaches normal sync initialization without a wallet state error', async () => {
   const harness = createSchedulerHarness()
   harness.setSessionActive(false)
   harness.setQuarantine({
@@ -319,12 +320,6 @@ test('sync snapshot reads the current background balance for the requested accou
       }
     }
   })
-  scheduler.applySyncProgressMessage({
-    walletId: 'wallet-a',
-    isSyncing: true,
-    balance: { total: '9' }
-  })
-
   assert.equal(scheduler.getSyncState('wallet-a', 'account-a').balance.total, '0')
   assert.equal(scheduler.getSyncState('wallet-a', 'account-b').balance.total, '9')
   assert.equal(scheduler.getSyncState('wallet-b', 'account-a').balance.total, '6')
@@ -334,6 +329,7 @@ test('sync snapshot reads the current background balance for the requested accou
   wallets[0].accounts[0].networkSelections = { mainnet: ['evm'] }
   assert.equal('balance' in scheduler.getSyncState('wallet-a', 'account-a'), false)
   assert.equal(scheduler.getSyncState('wallet-a', 'account-a').isSyncing, false)
+  assert.equal(scheduler.getSyncState('wallet-a', 'account-a').syncEnabled, false)
 
   selected.currentAccountId = null
   assert.equal('balance' in scheduler.getSyncState(), false)
@@ -355,8 +351,10 @@ function createPauseScheduler(overrides = {}) {
     syncBlocks: async () => ({ status: 'completed' }),
     refreshBalances: async () => {},
     refreshWalletTransactionHistoriesFromWasm: async () => {},
+    backfillTransparentHistory: async () => {},
     initialize: async () => {},
     isLocked: () => false,
+    needsSyncCredential: () => false,
     getNetwork: () => 'testnet',
     isWalletSyncing: () => false,
     ...overrides.runtime
@@ -371,7 +369,10 @@ function createPauseScheduler(overrides = {}) {
     '@/lib/logger': {
       logger: { log: noop, warn: noop, error: noop, getWalletLabel: id => id }
     },
-    '@/lib/indexed-db': { getWalletPersistenceQuarantine: async () => null },
+    '@/lib/indexed-db': {
+      getWalletPersistenceQuarantine: async () => null,
+      hasWalletDb: overrides.hasWalletDb ?? (async () => false)
+    },
     '@/lib/sync-abort': {
       clearSyncAbort: overrides.clearSyncAbort ?? (async () => {}),
       signalSyncAbort: overrides.signalSyncAbort ?? (async () => {})
@@ -400,6 +401,53 @@ function createPauseScheduler(overrides = {}) {
     '@/lib/errors': { isRpcEndpointError: overrides.isRpcEndpointError ?? (() => false) }
   })
 }
+
+test('the next periodic scan can use the wallet snapshot after locking cancels an active scan', async () => {
+  const foregroundStarted = deferred()
+  const foregroundStopped = deferred()
+  const scans = []
+  let sessionActive = true
+  const scheduler = createPauseScheduler({
+    hasUnlockSession: async () => sessionActive,
+    hasWalletDb: async () => true,
+    runtime: {
+      isLocked: () => !sessionActive,
+      syncBlocks: async (isAborted, walletId, accountId, { signal, priority }) => {
+        scans.push({ walletId, accountId, priority, sessionActive })
+        if (priority === 'background') {
+          return { status: isAborted() ? 'aborted' : 'completed' }
+        }
+        foregroundStarted.resolve(signal)
+        await foregroundStopped.promise
+        return { status: isAborted() ? 'aborted' : 'completed' }
+      }
+    }
+  })
+
+  scheduler.onRequestSync()
+  const foregroundSignal = await foregroundStarted.promise
+  sessionActive = false
+  scheduler.pauseForTx()
+  try {
+    scheduler.abortSync()
+    assert.equal(foregroundSignal.aborted, true)
+    assert.equal(scheduler.requestPassiveSync(), false)
+  } finally {
+    foregroundStopped.resolve()
+    assert.equal(await scheduler.waitForActiveSyncIdle(1000), true)
+    scheduler.resumeAfterTx()
+  }
+
+  const outcomes = []
+  scheduler.onPassiveSyncOutcome = status => outcomes.push(status)
+  assert.equal(scheduler.requestPassiveSync(), true)
+  assert.equal(await scheduler.waitForActiveSyncIdle(1000), true)
+  assert.deepEqual(scans, [
+    { walletId: 'wallet', accountId: 'account', priority: 'foreground', sessionActive: true },
+    { walletId: 'wallet', accountId: 'account', priority: 'background', sessionActive: false }
+  ])
+  assert.deepEqual(outcomes, ['completed'])
+})
 
 test('a recovery checkpoint blocks transactions only for its own wallet', async () => {
   const { scheduler } = createSchedulerHarness()
@@ -576,22 +624,29 @@ test('transactions that start during async preflight prevent the scan', async ()
     const run = scheduler.run()
     await started.promise
     scheduler.pauseForTx()
-    release.resolve()
-    await run
+    try {
+      if (stage === 'waitForWalletReady') {
+        assert.equal(await scheduler.waitForActiveSyncIdle(500), true)
+      }
+    } finally {
+      release.resolve()
+      await run
+      scheduler.resumeAfterTx()
+    }
     assert.equal(scans, 0, stage)
   }
 })
 
-test('a routine scan yields cooperatively and is reconsidered after the transaction', async () => {
+test('a routine scan yields cooperatively and leaves the next attempt to the periodic probe', async () => {
   const started = deferred()
   const checkpoint = deferred()
-  let reconsidered = 0
   let hardAborts = 0
-  let scheduled = 0
+  let scans = 0
   const scheduler = createPauseScheduler({
     signalSyncAbort: async () => hardAborts++,
     runtime: {
       syncBlocks: async (isAborted, _walletId, _accountId, options) => {
+        scans++
         assert.equal(options.routine, true)
         started.resolve(isAborted)
         await checkpoint.promise
@@ -599,20 +654,17 @@ test('a routine scan yields cooperatively and is reconsidered after the transact
       }
     }
   })
-  scheduler.onRoutineYielded = () => reconsidered++
-  scheduler.scheduleRun = () => scheduled++
-  const task = scheduler.runSyncForWallet('wallet', 'account', true, false, true)
+  assert.equal(scheduler.requestPassiveSync(), true)
   const isAborted = await started.promise
   assert.equal(isAborted(), false)
   scheduler.pauseForTx()
   assert.equal(isAborted(), true)
   assert.equal(hardAborts, 0)
-  assert.equal(reconsidered, 0)
   checkpoint.resolve()
-  assert.equal(await task, 'partial')
+  assert.equal(await scheduler.waitForActiveSyncIdle(500), true)
   scheduler.resumeAfterTx()
-  assert.equal(reconsidered, 1)
-  assert.equal(scheduled, 0)
+  await new Promise(resolve => setImmediate(resolve))
+  assert.equal(scans, 1)
 })
 
 test('a pause during balance refresh prevents later history I/O', async () => {
@@ -621,6 +673,10 @@ test('a pause during balance refresh prevents later history I/O', async () => {
   let historyRefreshes = 0
   const scheduler = createPauseScheduler({
     runtime: {
+      syncBlocks: async (_isAborted, _walletId, _accountId, options) => {
+        await options.refreshBalancesBeforeCompletion()
+        return { status: 'completed' }
+      },
       refreshBalances: async () => {
         started.resolve()
         await done.promise

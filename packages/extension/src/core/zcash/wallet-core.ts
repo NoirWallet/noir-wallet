@@ -12,16 +12,12 @@ import { getShieldableTransparentBalance, getShieldInputAmountFromHistory } from
 import { isRetryableWalletRpcError } from './wallet-rpc-errors'
 import { mapWasmAccountAddresses, mapWasmShieldedAddresses } from './account-addresses'
 import type {
-  BallotDecision,
   HardwarePcztPair,
   JournalReplayOptions,
+  WalletSnapshotOptions,
   LedgerPcztSignatures,
   RPCSchema,
-  VotingActionResult,
-  VotingDiscovery,
-  VotingEligibility,
-  VotingProposal,
-  VotingRoundStatus,
+  VotingMethod,
   ZcashTransactionContext
 } from '../worker/types'
 import type { TransferResult } from './transfer-result'
@@ -483,57 +479,20 @@ export class ZcashWalletCore {
     return this.client.getBalance(accountId)
   }
 
-  private requireVotingAccountId(): number {
+  voting<Method extends VotingMethod>(
+    method: Method,
+    input: Omit<RPCSchema[NoInfer<Method>]['request'], 'walletId' | 'accountId'>
+  ): Promise<RPCSchema[Method]['response']> {
     if (this.watchOnly) throw new Error('Voting is not supported by hardware wallets')
     if (this.accountId === null) throw new Error('Account not initialized')
-    return this.accountId
-  }
-
-  discoverVotingRounds(): Promise<VotingDiscovery> {
-    return this.client.discoverVotingRounds(this.requireVotingAccountId())
-  }
-
-  checkVotingEligibility(roundId: string): Promise<VotingEligibility> {
-    return this.client.checkVotingEligibility(this.requireVotingAccountId(), roundId)
-  }
-
-  getVotingRoundStatus(roundId: string): Promise<VotingRoundStatus> {
-    return this.client.getVotingRoundStatus(this.requireVotingAccountId(), roundId)
-  }
-
-  prepareVotingRound(roundId: string) {
-    return this.client.prepareVotingRound(this.requireVotingAccountId(), roundId)
-  }
-
-  getVotingRoundProposals(roundId: string): Promise<VotingProposal[]> {
-    return this.client.getVotingRoundProposals(this.requireVotingAccountId(), roundId)
-  }
-
-  submitVotingDelegation(
-    roundId: string,
-    credentialBinding: {
-      readonly credentialGenerationId: string
-      readonly globalUnlockEpoch: string
+    if (method === 'voting.submitDelegation' && !this.isReady()) {
+      throw new Error('Voting requires an unlocked wallet')
     }
-  ): Promise<VotingActionResult> {
-    if (!this.isSessionCredentialReady()) throw new Error('Voting requires an unlocked wallet')
-    return this.client.submitVotingDelegation({
-      accountId: this.requireVotingAccountId(),
-      roundId,
-      ...credentialBinding
+    return this.client.requestVoting(method, {
+      ...input,
+      walletId: this.walletId,
+      accountId: this.accountId
     })
-  }
-
-  submitVotingBallot(roundId: string, decisions: BallotDecision[]): Promise<VotingActionResult> {
-    return this.client.submitVotingBallot(this.requireVotingAccountId(), roundId, decisions)
-  }
-
-  resumeVotingRound(roundId: string): Promise<VotingActionResult> {
-    return this.client.resumeVotingRound(this.requireVotingAccountId(), roundId)
-  }
-
-  clearVotingRound(roundId: string): Promise<void> {
-    return this.client.clearVotingRound(this.requireVotingAccountId(), roundId)
   }
 
   async getTransactions(): Promise<ZcashTransaction[]> {
@@ -696,16 +655,8 @@ export class ZcashWalletCore {
     return { txid, amount: actualAmount }
   }
 
-  async sync(): Promise<void> {
-    await this.client.sync()
-  }
-
   async syncNextBatch(batchSize?: number): Promise<boolean> {
     return this.client.syncNextBatch(batchSize)
-  }
-
-  async syncNextBatchOptimized(batchSize?: number): Promise<boolean> {
-    return this.client.syncNextBatchOptimized(batchSize)
   }
 
   async prepareSyncBatchWithJournal(
@@ -736,23 +687,16 @@ export class ZcashWalletCore {
     return this.client.getLatestHeight()
   }
 
+  processTransparentHistory(signal: AbortSignal) {
+    return this.client.processTransparentHistory(signal)
+  }
+
   async getLatestBlock(): Promise<number> {
     return this.client.getLatestBlock()
   }
 
-  async persistDb(
-    key: string,
-    options?: { allowDuringSyncSession?: boolean; requireWrite?: boolean }
-  ): Promise<void> {
+  async persistDb(key: string, options?: WalletSnapshotOptions): Promise<void> {
     return this.client.persistDb(key, options)
-  }
-
-  async getBlockByTime(timestamp: number): Promise<number> {
-    return this.client.getBlockByTime(timestamp)
-  }
-
-  async getBlockTime(height: number): Promise<number> {
-    return this.client.getBlockTime(height)
   }
 
   async getTransactionHistory(accountId: number) {

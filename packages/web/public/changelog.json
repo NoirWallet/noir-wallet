@@ -1,6 +1,13 @@
 {
   "schemaVersion": 1,
   "releases": {
+    "2.1.5": {
+      "notifyUpdate": false,
+      "changes": [
+        "Submit Zcash votes directly from the poll and resume saved ballots after an interruption.",
+        "Zcash sync uses an updated compact-block CDN for historical blocks."
+      ]
+    },
     "2.1.4": {
       "notifyUpdate": false,
       "changes": [

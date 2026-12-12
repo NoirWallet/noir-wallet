@@ -5,22 +5,25 @@ import { useSettingsStore } from '@/store/settings-store'
 import { getChainEndpointRuntimeKey } from '@/core/chains/chain-endpoint-settings'
 import { TransferMaximumEstimateCache } from '@/popup/services/transfer-maximum-cache'
 
-export function useTransferMaximum(options: {
+export interface MaximumEstimateOptions {
   readonly enabled: boolean
   readonly requestKey: string
   readonly estimate: () => Promise<QuoteDepositMaximum>
   readonly fallback?: () => QuoteDepositMaximum
+  readonly autoRequest?: boolean
   readonly prefetch?: boolean
   readonly refreshOnExpiry?: boolean
-}) {
+}
+
+export function useTransferMaximumEstimate(options?: MaximumEstimateOptions) {
   const walletId = useWalletStore(state => state.currentWalletId)
   const accountId = useWalletStore(state => state.currentAccountId)
   const network = useWalletStore(state => state.currentNetwork)
   const endpoints = useSettingsStore(state =>
     getChainEndpointRuntimeKey(state.chainEndpointSettings)
   )
-  const requestKey = JSON.stringify([walletId, accountId, network, endpoints, options.requestKey])
-  const activeRequestKey = options.enabled ? requestKey : null
+  const requestKey = JSON.stringify([walletId, accountId, network, endpoints, options?.requestKey])
+  const activeRequestKey = options?.enabled ? requestKey : null
   const latest = useRef({ ...options, key: requestKey })
   latest.current = { ...options, key: requestKey }
   const sequence = useRef(0)
@@ -35,6 +38,7 @@ export function useTransferMaximum(options: {
   }>({ key: '', value: null, loading: false, fallbackUsed: false, error: null })
   useLayoutEffect(() => {
     sequence.current += 1
+    if (activeRequestKey === null) return
     cache.current!.setScope(activeRequestKey)
     setState({
       key: activeRequestKey ?? '',
@@ -50,7 +54,8 @@ export function useTransferMaximum(options: {
   }, [activeRequestKey])
 
   const request = useCallback(async () => {
-    if (!latest.current.enabled || latest.current.key !== requestKey) return
+    if (!latest.current.enabled || !latest.current.estimate || latest.current.key !== requestKey)
+      return
     const { estimate, fallback } = latest.current
     const current = ++sequence.current
     const cached = cache.current!.read(requestKey)
@@ -87,18 +92,23 @@ export function useTransferMaximum(options: {
   }, [requestKey])
 
   useEffect(() => {
-    if (!options.enabled || options.prefetch !== true) return
+    if (options?.autoRequest && activeRequestKey !== null) void request()
+  }, [activeRequestKey, options?.autoRequest, request])
+
+  useEffect(() => {
+    if (!options?.enabled || options?.prefetch !== true) return
     // Recipient and route edits can be frequent; a click bypasses this debounce.
     const timer = setTimeout(() => {
-      if (latest.current.key !== requestKey || !latest.current.enabled) return
+      if (latest.current.key !== requestKey || !latest.current.enabled || !latest.current.estimate)
+        return
       void cache.current!.request(requestKey, latest.current.estimate).catch(() => {})
     }, 300)
     return () => clearTimeout(timer)
-  }, [options.enabled, options.prefetch, requestKey])
+  }, [options?.enabled, options?.prefetch, requestKey])
   useEffect(() => {
     if (
-      !options.enabled ||
-      options.refreshOnExpiry !== true ||
+      !options?.enabled ||
+      options?.refreshOnExpiry !== true ||
       state.key !== requestKey ||
       !state.value?.expiresAt
     )
@@ -110,8 +120,8 @@ export function useTransferMaximum(options: {
       Math.max(0, state.value.expiresAt - Date.now())
     )
     return () => clearTimeout(timer)
-  }, [options.enabled, options.refreshOnExpiry, requestKey, request, state.key, state.value])
-  const current = options.enabled && state.key === requestKey
+  }, [options?.enabled, options?.refreshOnExpiry, requestKey, request, state.key, state.value])
+  const current = options?.enabled === true && state.key === requestKey
   return {
     value: current ? state.value : null,
     loading: current && state.loading,

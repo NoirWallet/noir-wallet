@@ -394,18 +394,19 @@ test('native ZEC Confidential destination binds the internal ZEC asset and activ
     configurable: true,
     value: { request: async (_name, operation) => operation() }
   })
-  const oneClickApiUrl = 'https://example.test/proxy/1click/v0'
-  const api = new ConfidentialFundingApi({ oneClickApiUrl }, '', '')
+  const api = new ConfidentialFundingApi({}, '', { send: 'send-token', swap: 'swap-token' })
   Date.now = () => originalNow() + clockOffsetMs
   globalThis.fetch = async (url, init) => {
-    if (url === `${oneClickApiUrl}/quote`) {
+    if (url === 'https://api.rhea.finance/proxy/1click/quote') {
       const quoteRequest = JSON.parse(init.body)
+      expect(quoteRequest).not.toHaveProperty('appFees')
+      const fee = new Headers(init.headers).get('Authentication') === 'Bearer swap-token' ? 20 : 2
       quoteRequests.push(quoteRequest)
       return Response.json({
         code: 0,
         data: {
           correlationId: 'quote-one',
-          quoteRequest,
+          quoteRequest: { ...quoteRequest, appFees: [{ recipient: 'noir_swap.near', fee }] },
           quote: {
             amountIn: quoteRequest.amount,
             amountOut: quoteRequest.amount,
@@ -522,8 +523,19 @@ test('native ZEC Confidential destination binds the internal ZEC asset and activ
     expect(values.get(`native_zec_intents_swap:${review.quoteId}`).schemaVersion).toBe(2)
     expect(await coordinator.get(review.quoteId)).toMatchObject({
       quoteBinding: review.quoteBinding,
-      appFeeBps: 2
+      appFeeBps: 20
     })
+    expect(await coordinator.prepare(request)).toMatchObject({
+      quoteId: review.quoteId,
+      depositAddress: review.depositAddress
+    })
+    switchDuringIdentityResolution = true
+    identityResolutionCount = 1
+    await expect(coordinator.prepare(request)).rejects.toThrow(
+      'Native ZEC Intents Swap account changed'
+    )
+    activeAccountId = 'account-one'
+    switchDuringIdentityResolution = false
     await expect(coordinator.prepare({ ...request, userAction: undefined })).rejects.toThrow(
       'request ID was reused with different details'
     )
@@ -547,7 +559,6 @@ test('native ZEC Confidential destination binds the internal ZEC asset and activ
     )
     expect(transparentQuote).toMatchObject({
       referral: 'noir_swap',
-      appFees: [{ recipient: 'noir_swap.near', fee: 2 }],
       user: refundAddress,
       userChainFamily: 'zcash'
     })
@@ -555,7 +566,6 @@ test('native ZEC Confidential destination binds the internal ZEC asset and activ
       quoteRequests.find(quote => !quote.dry && quote.refundTo === shieldedRefundAddress)
     ).toMatchObject({
       referral: 'noir_swap',
-      appFees: [{ recipient: 'noir_swap.near', fee: 2 }],
       refundType: 'ORIGIN_CHAIN',
       refundTo: shieldedRefundAddress,
       user: shieldedViewer.walletAddress,
@@ -576,8 +586,7 @@ test('native ZEC Confidential destination binds the internal ZEC asset and activ
     await coordinator.prepare({ ...request, userAction: undefined })
     expect(quoteRequests.at(-1)).toMatchObject({
       dry: false,
-      referral: 'noir_receive',
-      appFees: [{ recipient: 'noir_swap.near', fee: 2 }]
+      referral: 'noir_receive'
     })
     const priorReview = await coordinator.prepare({ ...request, userAction: undefined })
     expect(await coordinator.cancel(priorReview.quoteId)).toBe(true)

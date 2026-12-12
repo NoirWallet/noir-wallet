@@ -4,8 +4,12 @@ import { validateVotingCheckpoint } from '../../../../src/lib/indexed-db.ts'
 import {
   advanceVotingBallot,
   createVotingBallot,
+  getVotingRoundControls,
+  parseBallotDecisions,
   parseVotingDiscovery,
-  validateVotingDecisions
+  parseVotingEligibility,
+  validateVotingDecisions,
+  votingErrorMessage
 } from '../../../../src/lib/voting.ts'
 
 test('voting checkpoints only advance monotonically and equal revisions are idempotent', () => {
@@ -18,7 +22,8 @@ test('voting checkpoints only advance monotonically and equal revisions are idem
   expect(() => validateVotingCheckpoint(undefined, new Uint8Array(), -1n)).toThrow(/negative/i)
 })
 
-test('a reviewed ballot survives preparation and stops at pending confirmation', async () => {
+test('one reviewed ballot runs through preparation and share confirmation without resubmitting', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] })
   const decisions = [
     { kind: 'choice', proposalId: 4, option: 2 },
     { kind: 'skip', proposalId: 9 }
@@ -34,40 +39,171 @@ test('a reviewed ballot survives preparation and stops at pending confirmation',
     confirmedHelpers: 0,
     requiredHelpers: 0
   }
-  let submitted = null
+  const submissions = []
   const request = async input => {
     if (input.action === 'roundStatus') return { ...status }
     if (input.action === 'prepareRound') {
       status.phase = 'round_prepared'
-      return {
-        roundId: 'round',
-        bundleCount: 1,
-        selectedNoteCount: 1,
-        votingPower: '12500000',
-        state: 'round_prepared'
-      }
+      return
     }
     if (input.action === 'submitDelegation') {
-      status.phase = 'delegation_confirmed'
-      status.completedBundles = 1
+      status.phase = 'delegation_pending'
+      status.nextAction = 'poll_delegation'
     } else if (input.action === 'submitBallot') {
-      submitted = input.decisions
+      submissions.push(input.decisions)
       status.phase = 'vote_pending'
+      status.nextAction = 'poll_vote'
       status.totalVotes = 1
     } else {
-      throw new Error('Pending submission must await confirmation')
+      expect(input.action).toBe('resumeRound')
+      expect(input.decisions).toBeUndefined()
+      if (status.phase === 'delegation_pending') {
+        status.phase = 'delegation_confirmed'
+        status.completedBundles = 1
+        status.nextAction = 'submit_ballot'
+      } else if (status.phase === 'vote_pending') {
+        status.phase = 'vote_confirmed'
+        status.confirmedVotes = 1
+        status.confirmedHelpers = 1
+        status.requiredHelpers = 16
+        status.nextAction = 'confirm_share'
+      } else if (status.phase === 'vote_confirmed' && status.confirmedHelpers === 1) {
+        status.confirmedHelpers = 2
+      } else {
+        status.phase = 'shares_confirmed'
+        status.confirmedHelpers = 16
+        status.nextAction = 'done'
+      }
     }
     return { ...status }
   }
-  const result = await advanceVotingBallot('round', decisions, request, () => {})
-  expect(result.phase).toBe('vote_pending')
-  expect(result.confirmedVotes).toBe(0)
-  expect(submitted).toEqual(decisions)
+  const observed = []
+  const round = { endsAt: '2099-01-01T00:00:00.000Z' }
+  const result = advanceVotingBallot({
+    roundId: 'round',
+    decisions,
+    request,
+    onProgress: () => {},
+    onStatus: status => observed.push(status)
+  })
+  await new Promise(resolve => setImmediate(resolve))
+  expect(observed.at(-1)).toMatchObject({ phase: 'vote_confirmed', confirmedHelpers: 2 })
+  const finishing = {
+    round,
+    status: observed.at(-1),
+    eligibility: { eligible: true },
+    proposals: [{ proposalId: 4, options: ['Yes', 'No'] }],
+    choices: { 4: 0 }
+  }
+  expect(getVotingRoundControls({ ...finishing, submissionFailed: false })).toMatchObject({
+    autoResume: true,
+    footerAction: null,
+    canChoose: false
+  })
+  expect(getVotingRoundControls({ ...finishing, submissionFailed: true })).toMatchObject({
+    autoResume: false,
+    footerAction: { kind: 'resume' },
+    canChoose: false
+  })
+  t.mock.timers.runAll()
+  const confirmed = await result
+  expect(confirmed).toMatchObject({ phase: 'shares_confirmed', confirmedHelpers: 16 })
+  expect(
+    getVotingRoundControls({
+      ...finishing,
+      status: confirmed,
+      submissionFailed: false
+    })
+  ).toMatchObject({ complete: true, autoResume: false, footerAction: null })
+  expect(submissions).toEqual([decisions])
 
-  status.phase = 'delegation_confirmed'
-  submitted = null
-  await advanceVotingBallot('round', null, request, () => {})
-  expect(submitted).toBeNull()
+  const withoutBallot = {
+    ...status,
+    phase: 'delegation_confirmed',
+    nextAction: 'submit_ballot',
+    confirmedVotes: 0,
+    totalVotes: 0,
+    confirmedHelpers: 0,
+    requiredHelpers: 0
+  }
+  const idle = await advanceVotingBallot({
+    roundId: 'round',
+    decisions: null,
+    request: async ({ action }) => {
+      expect(action).toBe('roundStatus')
+      return withoutBallot
+    },
+    onProgress: () => {},
+    onStatus: () => {}
+  })
+  expect(idle).toEqual(withoutBallot)
+})
+
+test('a saved ballot resumes after an interruption before the first vote was recorded', async () => {
+  const status = {
+    roundId: 'round',
+    phase: 'delegation_confirmed',
+    completedBundles: 1,
+    totalBundles: 1,
+    nextAction: 'cast_vote',
+    confirmedVotes: 0,
+    totalVotes: 1,
+    confirmedHelpers: 0,
+    requiredHelpers: 0
+  }
+  const result = await advanceVotingBallot({
+    roundId: 'round',
+    decisions: null,
+    request: async ({ action, decisions }) => {
+      if (action === 'roundStatus') return { ...status }
+      expect(action).toBe('resumeRound')
+      expect(decisions).toBeUndefined()
+      status.phase = 'shares_confirmed'
+      status.nextAction = 'done'
+      return { ...status }
+    },
+    onProgress: () => {},
+    onStatus: () => {}
+  })
+  expect(result.phase).toBe('shares_confirmed')
+})
+
+test('leaving the round during share confirmation cancels further voting requests', async () => {
+  const controller = new AbortController()
+  const status = {
+    roundId: 'round',
+    phase: 'vote_confirmed',
+    completedBundles: 1,
+    totalBundles: 1,
+    nextAction: 'confirm_share',
+    confirmedVotes: 1,
+    totalVotes: 1,
+    confirmedHelpers: 1,
+    requiredHelpers: 16
+  }
+  const requests = []
+  const result = advanceVotingBallot({
+    roundId: 'round',
+    decisions: null,
+    signal: controller.signal,
+    request: async ({ action }) => {
+      requests.push(action)
+      return status
+    },
+    onProgress: () => {},
+    onStatus: () => {}
+  })
+  await new Promise(resolve => setImmediate(resolve))
+  controller.abort()
+  await expect(result).rejects.toMatchObject({ name: 'AbortError' })
+  expect(requests).toEqual(['roundStatus', 'resumeRound', 'roundStatus'])
+})
+
+test('a voting error with unknown submission status directs the user to resume', () => {
+  const error = new Error('The submission outcome is not yet known')
+  error.name = 'SUBMISSION_UNKNOWN'
+  expect(votingErrorMessage(error)).toMatch(/resume the round/i)
+  expect(votingErrorMessage(new Error(error.name))).toBe(votingErrorMessage(error))
 })
 
 test('ballot validation requires one allowed choice or skip for every proposal', () => {
@@ -75,15 +211,13 @@ test('ballot validation requires one allowed choice or skip for every proposal',
     { proposalId: 4, title: 'First', options: ['Yes', 'No'] },
     { proposalId: 9, title: 'Second', options: ['A', 'B'] }
   ]
-  expect(
-    validateVotingDecisions(proposals, [
-      { kind: 'choice', proposalId: 4, option: 1 },
-      { kind: 'skip', proposalId: 9 }
-    ])
-  ).toEqual([
+  const decisions = [
     { kind: 'choice', proposalId: 4, option: 1 },
     { kind: 'skip', proposalId: 9 }
-  ])
+  ]
+  expect(parseBallotDecisions(decisions)).toEqual(decisions)
+  expect(parseBallotDecisions([{ kind: 'skip', proposalId: 4, option: 0 }])).toBeNull()
+  expect(parseBallotDecisions([{ kind: 'choice', proposalId: 4, option: '1' }])).toBeNull()
   expect(() => validateVotingDecisions(proposals, [{ kind: 'skip', proposalId: 4 }])).toThrow(
     /each proposal/i
   )
@@ -111,6 +245,28 @@ test('discovery rejects unknown rejection codes from the worker boundary', () =>
       configFingerprint: 'fingerprint'
     })
   ).toThrow(/rejection code/i)
+})
+
+test('an eligible account can vote when the runtime omits the eligibility reason', () => {
+  const result = {
+    roundId: 'round',
+    eligible: true,
+    snapshotVotingValueZats: '12500000',
+    minimumRequiredZats: '10000000',
+    selectedValueZats: '12500000',
+    votingPower: '12500000',
+    selectedNoteCount: 1,
+    bundleCount: 1,
+    trimmedValueZats: '0'
+  }
+
+  expect(parseVotingEligibility(result)).toEqual({ ...result, reasonCode: null })
+  expect(() => parseVotingEligibility({ ...result, reasonCode: 'UNKNOWN' })).toThrow(
+    /eligibility reason/i
+  )
+  expect(() => parseVotingEligibility({ ...result, eligible: false })).toThrow(
+    /eligibility reason/i
+  )
 })
 
 test('public voting reads reuse only the unlocked active network and account core', async () => {

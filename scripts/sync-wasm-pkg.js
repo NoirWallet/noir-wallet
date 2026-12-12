@@ -15,8 +15,8 @@ import {
 } from './lib/wasm-package-integrity.mjs'
 
 const SOURCE_REPOSITORY = 'https://github.com/NoirWallet/zcash-wallet-wasm.git'
-const SOURCE_COMMIT = '0d2afe527ff7bff0c9426fcfdf3b151f5872215d'
-const ABI_VERSION = 'zcash-wallet-0d2afe5-v1'
+const SOURCE_COMMIT = '210e4b34cc36a69d8d3b340188e4c66f724f73a3'
+const ABI_VERSION = 'zcash-wallet-210e4b3-v1'
 const RUST_TOOLCHAIN = 'nightly-2026-10-20'
 const RUST_VERSION = '1.101.0-nightly'
 const WASM_PACK_VERSION = '0.14.0'
@@ -215,12 +215,12 @@ function assertFreshBuildMatchesPinnedSource(buildDir) {
     throw new Error('Fresh Zcash build does not match the pinned artifact list')
   }
   for (const relativePath of generatedFiles) {
-    const generated = fs.readFileSync(path.join(buildDir, relativePath))
-    const expected = sourceLock.generatedArtifacts[relativePath]
-    const hash = createHash('sha256').update(generated).digest('hex')
     // Rust embeds checkout paths in the binary, so independently pin the
     // generated ABI files while the V2 manifest records each built binary.
     if (relativePath === 'zcash_wallet_wasm_bg.wasm') continue
+    const generated = fs.readFileSync(path.join(buildDir, relativePath))
+    const expected = sourceLock.generatedArtifacts[relativePath]
+    const hash = createHash('sha256').update(generated).digest('hex')
     if (generated.length !== expected.bytes || hash !== expected.sha256) {
       throw new Error(
         `Fresh Zcash build does not match the pinned source artifact: ${relativePath}`

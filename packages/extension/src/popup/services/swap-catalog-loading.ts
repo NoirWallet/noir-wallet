@@ -4,9 +4,9 @@ import {
   type RheaSwapToken
 } from '@/core/services/rhea-swap'
 import type { ChainDefinition } from '@/core/chains/registry'
-import { rheaSwapClient } from './rhea-swap-client'
+import { retrySwapRead, rheaSwapClient } from './rhea-swap-client'
 import { getChainFromAssetId } from '@/lib/format'
-import { createDebugRequestId, logDebugTiming, traceDebugStage } from '@/lib/debug-performance'
+import { createDebugRequestId, logDebugTiming, traceDebugStage } from '@/lib/logger'
 import { resolveEvmChainIconAlias } from '@/config/icons'
 import { BITCOIN_CHAIN_IDS, ZCASH_CHAIN_IDS } from '@/core/chains/registry/chain-ids'
 import { isDeprecatedIntentsToken } from '@/core/services/intents-evm-assets'
@@ -402,18 +402,6 @@ export function findSwapTokenForDisplaySeed(
   )
 }
 
-export function pickProvisionalSwapSource(
-  tokens: readonly RheaSwapToken[],
-  savedAssetId?: string | null
-): RheaSwapToken | null {
-  return (
-    tokens.find(token => token.assetId === savedAssetId) ??
-    tokens.find(token => token.isNative) ??
-    tokens[0] ??
-    null
-  )
-}
-
 export function mergeSelectedSwapSourceCatalog(
   current: readonly RheaSwapToken[],
   selectorCatalog: readonly RheaSwapToken[],
@@ -464,7 +452,7 @@ export async function loadTokenCatalogByChain(
   isCancelled: () => boolean,
   client: Pick<typeof rheaSwapClient, 'listTokens'> &
     Partial<Pick<typeof rheaSwapClient, 'readCachedTokens'>> = rheaSwapClient,
-  options: { readonly strict?: boolean } = {}
+  options: { readonly requireComplete?: boolean } = {}
 ): Promise<readonly RheaSwapToken[]> {
   const requestId = createDebugRequestId(`swap-catalog-${direction}`)
   const startedAt = performance.now()
@@ -481,31 +469,33 @@ export async function loadTokenCatalogByChain(
     if (!isCancelled() && available.length > 0) onTokens(available)
     return refresh
   })
-  let firstFailure: unknown = null
   let cursor = 0
   const worker = async () => {
     while (!isCancelled() && cursor < pendingChainIds.length) {
       const chainId = pendingChainIds[cursor++]
       try {
-        const result = await traceDebugStage(requestId, `list-chain-${chainId}`, () =>
-          client.listTokens({ direction, tokenListChainIds: [chainId] }, { refresh })
+        const available = await retrySwapRead(
+          async () => {
+            const result = await traceDebugStage(requestId, `list-chain-${chainId}`, () =>
+              client.listTokens({ direction, tokenListChainIds: [chainId] }, { refresh })
+            )
+            const onChain = result.tokens.filter(token => token.tokenListChainId === chainId)
+            if (
+              (result.failedChainIds.includes(chainId) &&
+                (options.requireComplete || onChain.length === 0)) ||
+              (result.tokens.length > 0 && !onChain.length)
+            ) {
+              throw new Error(`RHEA Swap token catalog is unavailable for chain ${chainId}`)
+            }
+            return mergeTokenCatalogs(onChain)
+          },
+          () => !isCancelled(),
+          () => true
         )
-        if (options.strict && result.failedChainIds.includes(chainId)) {
-          throw new Error(`RHEA Swap token catalog is unavailable for chain ${chainId}`)
-        }
-        const onChain = result.tokens.filter(token => token.tokenListChainId === chainId)
-        if (result.tokens.length > 0 && onChain.length === 0) {
-          throw new Error(`RHEA Swap token catalog is unavailable for chain ${chainId}`)
-        }
-        if (result.failedChainIds.includes(chainId) && onChain.length === 0) {
-          throw new Error(`RHEA Swap token catalog is unavailable for chain ${chainId}`)
-        }
-        const available = mergeTokenCatalogs(onChain)
         completed.set(chainId, available)
         if (!isCancelled() && available.length > 0) onTokens(available)
       } catch (error) {
-        if (firstFailure === null) firstFailure = error
-        // A failed chain must not discard catalogs that are already usable.
+        if (!isCancelled()) console.error(error)
       }
     }
   }
@@ -513,6 +503,5 @@ export async function loadTokenCatalogByChain(
   await Promise.all(Array.from({ length: Math.min(2, pendingChainIds.length) }, worker))
   const tokens = mergeTokenCatalogs(...uniqueChainIds.map(chainId => completed.get(chainId) ?? []))
   logDebugTiming(requestId, `complete chains=${chainIds.length} tokens=${tokens.length}`, startedAt)
-  if (options.strict && !isCancelled() && firstFailure !== null) throw firstFailure
   return tokens
 }

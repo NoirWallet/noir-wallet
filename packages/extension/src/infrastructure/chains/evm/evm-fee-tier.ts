@@ -5,6 +5,10 @@ import {
 } from '@/core/transactions/domain'
 import { formatBaseUnitDecimalAmount, parseDisplayUnitAmount } from '@/lib/number-format'
 
+export function padEvmGasEstimate(gasEstimate: bigint): bigint {
+  return (gasEstimate * 12n + 9n) / 10n
+}
+
 interface FeeTierMultiplier {
   readonly baseFeeNumerator: bigint
   readonly priorityFeeNumerator: bigint

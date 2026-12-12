@@ -32,6 +32,19 @@ export interface ResolvedSwapTokenSelection<T extends SwapToken = SwapToken> {
   readonly tokenOut: T | null
 }
 
+export function resolveSwapApprovalTokenPair<Token extends SwapToken>(input: {
+  readonly sourceAssetId: string
+  readonly destinationAssetId: string
+  readonly sourceTokens: readonly Token[]
+  readonly destinationTokens: readonly Token[]
+}): { tokenIn: Token; tokenOut: Token } | null {
+  const { sourceAssetId, destinationAssetId, sourceTokens, destinationTokens } = input
+  if (!sourceAssetId || sourceAssetId === destinationAssetId) return null
+  const tokenIn = sourceTokens.find(token => token.assetId === sourceAssetId)
+  const tokenOut = destinationTokens.find(token => token.assetId === destinationAssetId)
+  return tokenIn && tokenOut ? { tokenIn, tokenOut } : null
+}
+
 export function matchesSwapTokenSearch(token: SwapToken, search: string): boolean {
   return rankTokenSearchFields(token, search) < 99
 }

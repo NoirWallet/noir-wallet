@@ -617,7 +617,8 @@ describe('client: durable delivery and bounded retry', () => {
   it('persists before upload, deduplicates recent deliveries and retries malformed responses', async () => {
     const realFetch = globalThis.fetch
     const realChrome = globalThis.chrome
-    const storage = {}
+    const consent = 'test-consent'
+    const storage = { rhea_analytics_consent: consent }
     const requests = []
     const responses = [
       Response.json({ code: 1 }),
@@ -628,7 +629,8 @@ describe('client: durable delivery and bounded retry', () => {
       storage: {
         local: {
           get: async key => ({ [key]: storage[key] }),
-          set: async values => Object.assign(storage, values)
+          set: async values => Object.assign(storage, values),
+          remove: async key => delete storage[key]
         }
       },
       alarms: { create: async () => {}, clear: async () => {} }
@@ -642,8 +644,8 @@ describe('client: durable delivery and bounded retry', () => {
       const { clearAnalyticsQueue, enqueueAnalyticsEvent, flushAnalyticsOutbox } =
         await import('../../../src/lib/analytics/client.ts')
       const event = buildPayload('swap_completed', {}, 1700000000000)
-      await enqueueAnalyticsEvent(event, 'transaction-local-id')
-      await enqueueAnalyticsEvent(event, 'transaction-local-id')
+      await enqueueAnalyticsEvent(consent, event, 'transaction-local-id')
+      await enqueueAnalyticsEvent(consent, event, 'transaction-local-id')
       const persisted = storage.analytics_collector_outbox_v1
       assert.equal(persisted.entries.length, 1)
       assert.ok(!JSON.stringify(persisted).includes('transaction-local-id'))
@@ -654,7 +656,7 @@ describe('client: durable delivery and bounded retry', () => {
       assert.equal(storage.analytics_collector_outbox_v1.entries[0].attempts, 2)
       await flushAnalyticsOutbox()
       assert.equal(storage.analytics_collector_outbox_v1.entries.length, 0)
-      await enqueueAnalyticsEvent(event, 'transaction-local-id')
+      await enqueueAnalyticsEvent(consent, event, 'transaction-local-id')
       assert.equal(storage.analytics_collector_outbox_v1.entries.length, 0)
       assert.equal(requests.length, 3)
       assert.equal(requests[0].url, CUSTOM_ANALYTICS_CONFIG.endpoint)

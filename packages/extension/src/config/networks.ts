@@ -21,7 +21,7 @@ export const NETWORKS: Record<Network, NetworkConfig> = {
     chainId: 1,
     rpcUrl: RPC_DEFAULT_ENDPOINTS.zcash.mainnet.url,
     nodeRpcUrl: 'https://zcash-wallet-history.deltarpc.com',
-    compactBlockCdn: { baseUrl: 'https://zcashblocks.deltarpc.com/compact-blocks/v1' },
+    compactBlockCdn: { baseUrl: 'https://zcashblocks.deltarpc.com/compact-blocks/v3' },
     explorerUrl: 'https://blockchair.com/zcash',
     description: 'Production network for real transactions'
   },

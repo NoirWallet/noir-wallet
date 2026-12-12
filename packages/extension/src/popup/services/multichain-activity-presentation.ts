@@ -980,12 +980,50 @@ export function getActivityCancellationPresentation(
   return { label: 'Pending', tone: 'neutral' }
 }
 
+export function getDirectSwapOrigin(item: ActivityItem): ActivitySegment | undefined {
+  const binding = item.snapshot?.protocol
+  if (
+    item.kind !== 'swap' ||
+    binding?.provider !== 'rhea-cross-chain-dex' ||
+    !binding.origin?.chainId ||
+    binding.origin.chainId !== binding.destination?.chainId
+  ) {
+    return undefined
+  }
+  const origins = item.segments.filter(segment => segment.role === 'origin')
+  const origin = origins.length === 1 ? origins[0] : undefined
+  if (origin?.target.kind !== 'onchain') return undefined
+
+  const sourceHash = origin.evidence?.transactionHash?.toLowerCase()
+  const expectsSeparateSettlement = binding.isCrossChain || isRheaIntentsRoute(binding.router)
+  const hasSourceSettlement =
+    sourceHash !== undefined &&
+    item.segments.some(
+      segment =>
+        segment.role === 'destination' &&
+        segment.status === 'final' &&
+        segment.evidence?.transactionHash?.toLowerCase() === sourceHash
+    )
+  if (expectsSeparateSettlement && !hasSourceSettlement) return undefined
+
+  const hasIndependentSettlement = item.segments.some(segment => {
+    if (segment.role === 'refund') {
+      return segment.status !== 'created' || segment.evidence?.transactionHash !== undefined
+    }
+    if (segment.role !== 'destination') return false
+    const hash = segment.evidence?.transactionHash?.toLowerCase()
+    return hash !== undefined && hash !== sourceHash
+  })
+  return hasIndependentSettlement ? undefined : origin
+}
+
 export function getActivityStatusPresentation(item: ActivityItem): ActivityStatusPresentation {
   if (isPartiallyCompleted(item)) return { label: 'Partially completed', tone: 'warning' }
   if (item.kind === 'approve' && (item.status === 'broadcast' || item.status === 'confirming')) {
     return { label: 'Confirming', tone: 'neutral' }
   }
-  const evidence = findLatestOnchainEvidence(item)
+  const directSwapOrigin = getDirectSwapOrigin(item)
+  const evidence = directSwapOrigin ? directSwapOrigin.evidence : findLatestOnchainEvidence(item)
   if (
     item.source === 'zcash-v1' &&
     item.status === 'confirming' &&
@@ -997,11 +1035,13 @@ export function getActivityStatusPresentation(item: ActivityItem): ActivityStatu
   ) {
     return { label: `Finalizing · ${evidence.confirmations} confirmations`, tone: 'neutral' }
   }
-  const relay = item.segments.find(
-    segment =>
-      segment.role === 'relay' &&
-      (segment.target.kind === 'relay' || segment.target.kind === 'protocol')
-  )
+  const relay = directSwapOrigin
+    ? undefined
+    : item.segments.find(
+        segment =>
+          segment.role === 'relay' &&
+          (segment.target.kind === 'relay' || segment.target.kind === 'protocol')
+      )
   if (relay && item.status !== 'final' && item.status !== 'failed' && !item.reconfirming) {
     const intentsRelay = isIntentsRelaySegment(relay, item)
     const waitingLabel = intentsRelay ? 'Waiting for Intents' : 'Waiting for relay'
@@ -1061,6 +1101,19 @@ export function getActivitySegmentStatusPresentation(
   })
 }
 
+function isSettledRheaOrigin(segment: ActivitySegment, parent: ActivityItem): boolean {
+  return (
+    parent.snapshot?.protocol?.provider === 'rhea-cross-chain-dex' &&
+    (parent.status === 'final' || parent.failureCode === 'refunded') &&
+    !parent.reconfirming &&
+    !segment.reconfirming &&
+    segment.role === 'origin' &&
+    segment.target.kind === 'onchain' &&
+    (segment.status === 'broadcast' || segment.status === 'confirming') &&
+    !!segment.evidence?.transactionHash
+  )
+}
+
 function resolveShieldAuthorizationOrigin(
   item: ActivityItem,
   origin: ActivitySegment | undefined
@@ -1079,8 +1132,10 @@ export function getActivityProgressSteps(
   chainName: (chainId: string) => string
 ): readonly TransactionProgressStep[] {
   const origin = item.segments.find(segment => segment.role === 'origin')
+  const directSwapOrigin = getDirectSwapOrigin(item)
+  const segments = directSwapOrigin ? [directSwapOrigin] : item.segments
   const shieldSendAuthorization = resolveShieldAuthorizationOrigin(item, origin)
-  return item.segments
+  return segments
     .filter(
       segment =>
         segment !== shieldSendAuthorization &&
@@ -1116,7 +1171,11 @@ export function getActivityProgressSteps(
                 : 'Authorizing'
         } as const
       }
-      const presentation = getActivitySegmentStatusPresentation(segment, item)
+      const settledOrigin = isSettledRheaOrigin(segment, item)
+      const presentation = getActivitySegmentStatusPresentation(
+        settledOrigin ? { ...segment, status: 'final' } : segment,
+        item
+      )
       const signedOrderSubmitted =
         isSignedOrderOrigin(segment) &&
         (segment.status === 'broadcast' ||
@@ -1135,7 +1194,7 @@ export function getActivityProgressSteps(
         item.source === 'zcash-v1' && intentsRelay && segment.status === 'confirming'
       const waitingLabel = intentsRelay ? 'Waiting for Intents' : 'Waiting for relay'
       const state =
-        segment.status === 'final' || signedOrderSubmitted
+        segment.status === 'final' || signedOrderSubmitted || settledOrigin
           ? 'complete'
           : segment.status === 'failed'
             ? 'failed'

@@ -1,37 +1,37 @@
 {
-  "sourceCommit": "0d2afe527ff7bff0c9426fcfdf3b151f5872215d",
+  "sourceCommit": "210e4b34cc36a69d8d3b340188e4c66f724f73a3",
   "generatedArtifacts": {
     "LICENSE.md": {
       "bytes": 11358,
       "sha256": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30"
     },
-    "README.md": {
-      "bytes": 2665,
-      "sha256": "5864ca3f92b0451ab77e1e306c836e99975bf16596b44aa70cde073420e143dc"
-    },
     "package.json": {
       "bytes": 324,
       "sha256": "2b7edbf07bd66e0f88fa3b16cde009463c15e055babd3ddead091ad4a5c714c9"
+    },
+    "README.md": {
+      "bytes": 3268,
+      "sha256": "55217ec48733a2e9ac92b9f2170f80bcce67e54641c4dd71d548d846d8d0c869"
     },
     "snippets/wasm-bindgen-rayon-38edf6e439f6d70d/src/workerHelpers.js": {
       "bytes": 4546,
       "sha256": "6982a7a006a69849d666aaf4ac7ea07a42931f850c31006782b1937fd5704f96"
     },
-    "zcash_wallet_wasm.d.ts": {
-      "bytes": 54483,
-      "sha256": "bacd3fee9736ba29978df8f73ac7b8369d6aa43f13f4810dee14d615026f0c46"
-    },
-    "zcash_wallet_wasm.js": {
-      "bytes": 158617,
-      "sha256": "387e21218b073844208b5b76e51cc65f2049747d67a0ca52e7862220fb1a4b5e"
-    },
     "zcash_wallet_wasm_bg.wasm": {
-      "bytes": 66711358,
-      "sha256": "efe57eb034e3c0772745aa98a2f7200eb803e5b80fcfb2c0f92a06b890ec4f96"
+      "bytes": 67316414,
+      "sha256": "2c60ef06e5b1908737e2d1fb49a30fda4690247316f967b009a1dcdfe76c3ab3"
     },
     "zcash_wallet_wasm_bg.wasm.d.ts": {
-      "bytes": 16112,
-      "sha256": "0cd2367bd7340e2fc7aa881ae2e3178f765005dd8e169ef39bdd9c6830de3c79"
+      "bytes": 16347,
+      "sha256": "1fbe5d58619c63562452862ae38324b6b4b865cf298a4f34d4f58990d793e563"
+    },
+    "zcash_wallet_wasm.d.ts": {
+      "bytes": 56628,
+      "sha256": "0101aa455c18aa7570c1bc82cef4512f8eea7b20c5682deedaf03da70f06ef69"
+    },
+    "zcash_wallet_wasm.js": {
+      "bytes": 160845,
+      "sha256": "e807951aaa9a9de77e974d2bc5ee09cce2cb00d2196367d7497ed9d71345e19b"
     }
   }
 }

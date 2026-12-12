@@ -22,13 +22,12 @@ import init, {
   mnemonic_to_seed_fingerprint,
   UnifiedFullViewingKey,
   parse_unified_address,
-  sign_message_with_transparent,
-  WebVotingSession
+  sign_message_with_transparent
 } from '../../lib/wasm-pkg/zcash_wallet_wasm'
 import { loadPinnedZcashWasmBinary } from '../zcash/pinned-wasm'
-import { findExactBlockHeightByTime } from '../zcash/block-time'
 
 import type {
+  RPCMethod,
   RPCRequest,
   RPCResponse,
   RPCSchema,
@@ -36,6 +35,7 @@ import type {
   LedgerPcztSignatures,
   ZcashCredentialCapsule
 } from './types'
+import type { TransparentHistorySliceResult } from '../../lib/wasm-pkg/zcash_wallet_wasm'
 import type { Network } from '../../types'
 import { bytesToBase64, base64ToBytes, hexToBytes } from '../../lib/bytes'
 import { mapWasmAccountBalanceToZcashBalance, zeroZcashBalance } from '../wallet/balance-summary'
@@ -60,13 +60,15 @@ import { encodeWorkerRpcError } from './rpc-errors'
 import { TimeoutError } from '../../lib/async-utils'
 import { proveHardwarePczt, toHardwarePcztError } from '../zcash/hardware-pczt'
 import { parseZeroIndexerRuntimeOptions, type ZeroIndexerOptions } from '../zcash/zero-indexer'
-import { serializeDiagnosticArgs } from '../../lib/diagnostic-log'
-import { developmentConsoleErrors } from '../../lib/development-console'
-import { traceDebugStage } from '../../lib/debug-performance'
-import { loadVotingState, saveVotingState } from '../../lib/indexed-db'
-import { validateVotingDecisions } from '../../lib/voting'
+import { installWorkerLogForwarding, logDebugTiming, traceDebugStage } from '../../lib/logger'
+import { getVotingErrorCode } from '../../lib/voting'
 import { assertRheaSwapSubmissionDeadline } from '../services/rhea-swap/rhea-swap-quote-validity'
 import { WalletOperationQueue } from './wallet-operation-queue'
+import {
+  createZcashVotingRuntime,
+  isVotingWorkerRequest,
+  type VotingWorkerStage
+} from './zcash-voting-runtime'
 
 /**
  * Prepare a freshly-created PCZT for hardware signing.
@@ -235,42 +237,15 @@ async function estimateFeeSelection(
 const latestZeroIndexerOptions = new Map<string, ZeroIndexerOptions | null>()
 const walletOperationQueue = new WalletOperationQueue()
 const activeSyncBatches = new Map<string, { batchId: string; controller: AbortController }>()
-const votingSessions = new Map<string, WebVotingSession>()
+const transparentHistorySlices = new Map<
+  string,
+  { sliceId: string; controller: AbortController; work?: Promise<TransparentHistorySliceResult> }
+>()
 
-function votingSessionKey(walletId: string, accountId: number): string {
-  return `${walletId}:${accountId}`
-}
-
-async function getVotingSession(walletId: string, accountId: number): Promise<WebVotingSession> {
-  const key = votingSessionKey(walletId, accountId)
-  const existing = votingSessions.get(key)
-  if (existing) return existing
-
-  const walletEntry = wallets.get(walletId)
-  if (!walletEntry) throw new Error(`Wallet not initialized: ${walletId}`)
-
-  const storageKey = `${walletEntry.network}_${walletId}_${accountId}`
-  const persisted = await loadVotingState(storageKey)
-  const session = new WebVotingSession(
-    walletEntry.instance,
-    accountId,
-    persisted?.bytes ?? null,
-    (bytes, revision) => saveVotingState(storageKey, bytes, revision)
-  )
-  votingSessions.set(key, session)
-  return session
-}
-
-function disposeVotingSessions(walletId?: string): void {
-  for (const [key, session] of votingSessions) {
-    if (walletId && !key.startsWith(`${walletId}:`)) continue
-    try {
-      session.free()
-    } catch {
-      // A failed or already-freed WASM handle cannot be reused.
-    }
-    votingSessions.delete(key)
-  }
+async function stopTransparentHistory(walletId: string): Promise<void> {
+  const slice = transparentHistorySlices.get(walletId)
+  slice?.controller.abort()
+  await slice?.work?.catch(() => {})
 }
 
 interface ZcashSessionCredential {
@@ -619,52 +594,24 @@ async function createWalletAccount(
   })
 }
 
-// Forward logs to parent (Offscreen) for debugging
-const originalConsole = {
-  log: console.log,
-  warn: console.warn,
-  error: console.error,
-  info: console.info
-}
 const debugLogsEnabled = typeof __DEBUG_LOGS__ !== 'boolean' || __DEBUG_LOGS__
+const originalConsoleWarn = debugLogsEnabled ? console.warn : undefined
+const originalConsoleError = console.error
 
 let activeWalletId: string | undefined
-function forwardLog(level: 'log' | 'warn' | 'error' | 'info', ...args: any[]) {
-  if (!debugLogsEnabled) return
-  const walletId = activeWalletId
-
-  const message = serializeDiagnosticArgs(args)
-  if (developmentConsoleErrors && (level === 'error' || level === 'warn')) {
-    originalConsole[level].apply(console, args)
-  } else if (!walletId) {
-    originalConsole[level].call(console, message)
-  }
-
-  if (typeof self !== 'undefined' && typeof postMessage !== 'undefined') {
-    try {
-      self.postMessage({
-        type: 'WORKER_LOG',
-        level,
-        message,
-        walletId,
-        timestamp: Date.now()
-      })
-    } catch (e) {
-      // Ignore forwarding errors
-    }
-  }
-}
-
-if (__DEBUG_LOGS__) {
-  console.log = (...args) => forwardLog('log', ...args)
-  console.warn = (...args) => forwardLog('warn', ...args)
-  console.error = (...args) => forwardLog('error', ...args)
-  console.info = (...args) => forwardLog('info', ...args)
-}
+installWorkerLogForwarding(() => activeWalletId)
 
 //
 // Initialize WASM
 let initPromise: Promise<void> | null = null
+let rayonReady = false
+const votingRuntime = createZcashVotingRuntime({
+  wallets,
+  sessionCredentials,
+  runForWallet,
+  parallelProofsReady: () => rayonReady,
+  warn: originalConsoleWarn
+})
 
 async function initializeWasm() {
   if (isWasmInitialized) return
@@ -698,6 +645,7 @@ async function initializeWasm() {
             `[Worker] Initializing thread pool with ${threads} threads (cores=${cores}, cap=${import.meta.env.VITE_WASM_THREADS ?? 'unset'})...`
           )
           await initThreadPool(threads)
+          rayonReady = true
           console.log('[Worker] Thread pool initialized')
         } catch (e) {
           console.warn('[Worker] Failed to init thread pool, falling back to single thread', e)
@@ -722,14 +670,25 @@ async function initializeWasm() {
 }
 
 // Message Handler
-self.addEventListener('message', async (event: MessageEvent<RPCRequest<any>>) => {
+self.addEventListener('message', async (event: MessageEvent<RPCRequest<RPCMethod>>) => {
   const { id, method, payload } = event.data
+  const replayReceivedAt = method === 'wallet.replayJournalEntries' ? performance.now() : 0
   activeWalletId = (payload as any)?.walletId
+  const votingRequest = isVotingWorkerRequest(event.data) ? event.data : null
+  let votingStage: VotingWorkerStage = 'wasm-init'
 
   try {
     // Ensure WASM is initialized for all methods
     if (!isWasmInitialized) {
       await initializeWasm()
+    }
+    if (votingRequest) {
+      votingStage = 'wallet-queue'
+      const result = await votingRuntime.run(votingRequest, stage => {
+        votingStage = stage
+      })
+      self.postMessage({ id, method, result } satisfies RPCResponse<RPCMethod>)
+      return
     }
 
     let result: any
@@ -847,6 +806,7 @@ self.addEventListener('message', async (event: MessageEvent<RPCRequest<any>>) =>
           if (credential.globalUnlockEpoch === globalUnlockEpoch)
             sessionCredentials.delete(walletId)
         }
+        await Promise.all([...transparentHistorySlices.keys()].map(stopTransparentHistory))
         result = true
         break
       }
@@ -879,11 +839,16 @@ self.addEventListener('message', async (event: MessageEvent<RPCRequest<any>>) =>
             JSON.stringify(entry.lightwalletdFallbackUrls) ===
               JSON.stringify(lightwalletdFallbackUrls) &&
             entry.compactBlockCdnUrl === (compactBlockCdn?.baseUrl ?? null)
+          const lightwalletdOptions = {
+            fallbackUrls: [...lightwalletdFallbackUrls],
+            transparentHistoryMode: 'background' as const
+          }
 
           // A blank shell (zero accounts) is never newer than a persisted
           // snapshot; rebuild from dbBytes instead of reusing it.
           if (configUnchanged && !(dbBytes && blankInstances.has(walletId))) {
             if (JSON.stringify(entry.zeroIndexerOptions) !== JSON.stringify(broadcastOptions)) {
+              await stopTransparentHistory(walletId)
               entry.instance.set_zero_indexer_options(broadcastOptions)
               entry.zeroIndexerOptions = broadcastOptions
             }
@@ -902,6 +867,7 @@ self.addEventListener('message', async (event: MessageEvent<RPCRequest<any>>) =>
             )
           }
 
+          if (entry) await stopTransparentHistory(walletId)
           let dbData = dbBytes ? new Uint8Array(dbBytes) : null
           let wallet: WebWallet
           let restoredFromDb = false
@@ -915,7 +881,7 @@ self.addEventListener('message', async (event: MessageEvent<RPCRequest<any>>) =>
               WALLET_CONFIG.WASM_CONFIRMATIONS_POLICY,
               compactBlockCdn ?? null,
               broadcastOptions,
-              { fallbackUrls: [...lightwalletdFallbackUrls] }
+              lightwalletdOptions
             )
             if (dbData) {
               try {
@@ -992,7 +958,7 @@ self.addEventListener('message', async (event: MessageEvent<RPCRequest<any>>) =>
                 WALLET_CONFIG.WASM_CONFIRMATIONS_POLICY,
                 compactBlockCdn ?? null,
                 broadcastOptions,
-                { fallbackUrls: [...lightwalletdFallbackUrls] }
+                lightwalletdOptions
               )
             } else {
               throw e
@@ -1000,7 +966,7 @@ self.addEventListener('message', async (event: MessageEvent<RPCRequest<any>>) =>
           }
 
           if (entry) {
-            disposeVotingSessions(walletId)
+            votingRuntime.dispose(walletId)
             try {
               entry.instance.free()
             } catch (e) {
@@ -1048,6 +1014,7 @@ self.addEventListener('message', async (event: MessageEvent<RPCRequest<any>>) =>
           await runForWallet(walletId, async () => {
             const current = wallets.get(walletId)
             if (!current || current.network !== network) return
+            await stopTransparentHistory(walletId)
             current.instance.set_zero_indexer_options(options)
             current.zeroIndexerOptions = options
           })
@@ -1090,6 +1057,7 @@ self.addEventListener('message', async (event: MessageEvent<RPCRequest<any>>) =>
         const { walletId: resetId, syncRecovery } = payload as RPCSchema['wallet.reset']['request']
         if (resetId) {
           result = await walletOperationQueue.runLifecycle(resetId, async () => {
+            await stopTransparentHistory(resetId)
             const entry = wallets.get(resetId)
             if (
               !entry ||
@@ -1100,7 +1068,7 @@ self.addEventListener('message', async (event: MessageEvent<RPCRequest<any>>) =>
               feeQuotes.invalidateWallet(resetId)
             }
             if (entry) {
-              disposeVotingSessions(resetId)
+              votingRuntime.dispose(resetId)
               try {
                 entry.instance.free()
               } catch (e) {
@@ -1118,7 +1086,8 @@ self.addEventListener('message', async (event: MessageEvent<RPCRequest<any>>) =>
           })
         } else {
           console.warn('[Worker] Global reset: clearing ALL wallets')
-          disposeVotingSessions()
+          await Promise.all([...transparentHistorySlices.keys()].map(stopTransparentHistory))
+          votingRuntime.dispose()
           for (const [id, entry] of wallets) {
             feeQuotes.invalidateWallet(id)
             try {
@@ -1205,34 +1174,11 @@ self.addEventListener('message', async (event: MessageEvent<RPCRequest<any>>) =>
         })
         break
       }
-      case 'wallet.sync': {
-        const { walletId } = payload as RPCSchema['wallet.sync']['request']
-        result = await runForWallet(walletId, async () => {
-          const w = getWallet(walletId)
-          await w.sync()
-          subtreeRootsFresh.add(walletId)
-          summaryGateClosed.delete(walletId)
-          return undefined
-        })
-        break
-      }
       case 'wallet.syncNextBatch': {
         const { walletId, batchSize } = payload as RPCSchema['wallet.syncNextBatch']['request']
         result = await runForWallet(walletId, async () => {
           const w = getWallet(walletId)
           const processed = await w.sync_next_batch(batchSize ?? undefined)
-          subtreeRootsFresh.add(walletId)
-          summaryGateClosed.delete(walletId)
-          return processed
-        })
-        break
-      }
-      case 'wallet.syncNextBatchOptimized': {
-        const { walletId, batchSize } =
-          payload as RPCSchema['wallet.syncNextBatchOptimized']['request']
-        result = await runForWallet(walletId, async () => {
-          const w = getWallet(walletId)
-          const processed = await w.sync_next_batch_optimized(batchSize ?? undefined)
           subtreeRootsFresh.add(walletId)
           summaryGateClosed.delete(walletId)
           return processed
@@ -1318,8 +1264,12 @@ self.addEventListener('message', async (event: MessageEvent<RPCRequest<any>>) =>
         break
       }
       case 'wallet.replayJournalEntries': {
-        const { walletId, entries } = payload as { walletId: string; entries: Uint8Array[] }
+        const { walletId, entries, debugRequestId } = payload as Extract<
+          RPCSchema['wallet.replayJournalEntries']['request'],
+          { entries: Uint8Array[] }
+        >
         result = await runForWallet(walletId, async () => {
+          logDebugTiming(debugRequestId, 'worker-replay-queue', replayReceivedAt)
           const w = getWallet(walletId)
           if (blankInstances.has(walletId)) {
             throw new Error(
@@ -1329,9 +1279,44 @@ self.addEventListener('message', async (event: MessageEvent<RPCRequest<any>>) =>
           if (!subtreeRootsFresh.has(walletId)) {
             summaryGateClosed.add(walletId)
           }
-          await w.replay_journal_entries(entries)
+          await traceDebugStage(debugRequestId, 'worker-wasm-replay', () =>
+            w.replay_journal_entries(entries)
+          )
           return entries.length
         })
+        break
+      }
+      case 'wallet.processTransparentHistory': {
+        const { walletId, sliceId } =
+          payload as RPCSchema['wallet.processTransparentHistory']['request']
+        if (transparentHistorySlices.has(walletId)) {
+          result = { state: 'busy', pending: true, walletChanged: false }
+          break
+        }
+        const slice: NonNullable<ReturnType<typeof transparentHistorySlices.get>> = {
+          sliceId,
+          controller: new AbortController()
+        }
+        transparentHistorySlices.set(walletId, slice)
+        try {
+          await runForWallet(walletId, async () => {
+            if (slice.controller.signal.aborted || blankInstances.has(walletId)) return
+            const wallet = getWallet(walletId)
+            slice.work = wallet.process_transparent_history_slice(5_000, slice.controller.signal)
+            void slice.work.catch(() => {})
+          })
+          result = (await slice.work) ?? { state: 'cancelled', pending: true, walletChanged: false }
+        } finally {
+          transparentHistorySlices.delete(walletId)
+        }
+        break
+      }
+      case 'wallet.cancelTransparentHistory': {
+        const { walletId, sliceId } =
+          payload as RPCSchema['wallet.cancelTransparentHistory']['request']
+        const slice = transparentHistorySlices.get(walletId)
+        if (slice?.sliceId === sliceId) slice.controller.abort()
+        result = slice?.sliceId === sliceId
         break
       }
       case 'wallet.getLatestHeight': {
@@ -1378,31 +1363,6 @@ self.addEventListener('message', async (event: MessageEvent<RPCRequest<any>>) =>
         })
         break
       }
-      case 'wallet.getBlockByTime': {
-        const { walletId, timestamp } = payload as RPCSchema['wallet.getBlockByTime']['request']
-        result = await runForWallet(walletId, async () => {
-          const w = getWallet(walletId)
-          const [approximateHeight, latestBlock] = await Promise.all([
-            w.get_block_by_time(timestamp),
-            w.get_latest_block()
-          ])
-          return findExactBlockHeightByTime({
-            targetTimestamp: timestamp,
-            approximateHeight,
-            latestHeight: Number(latestBlock),
-            getBlockTime: async height => w.get_block_time(height)
-          })
-        })
-        break
-      }
-      case 'wallet.getBlockTime': {
-        const { walletId, height } = payload as RPCSchema['wallet.getBlockTime']['request']
-        result = await runForWallet(walletId, async () => {
-          const w = getWallet(walletId)
-          return await w.get_block_time(height)
-        })
-        break
-      }
       case 'wallet.getTransactionHistory': {
         const { walletId, accountId } =
           payload as RPCSchema['wallet.getTransactionHistory']['request']
@@ -1413,8 +1373,10 @@ self.addEventListener('message', async (event: MessageEvent<RPCRequest<any>>) =>
         break
       }
       case 'wallet.getWalletSummary': {
-        const { walletId } = payload as RPCSchema['wallet.getWalletSummary']['request']
+        const { walletId, requireFresh } =
+          payload as RPCSchema['wallet.getWalletSummary']['request']
         result = await runForWallet(walletId, async () => {
+          if (requireFresh === true && summaryGateClosed.has(walletId)) return null
           const w = getWallet(walletId)
           const summary = await getSummaryOrCached(walletId, w)
 
@@ -1867,114 +1829,6 @@ self.addEventListener('message', async (event: MessageEvent<RPCRequest<any>>) =>
         break
       }
 
-      case 'voting.discoverRounds': {
-        const { walletId, accountId } = payload as RPCSchema['voting.discoverRounds']['request']
-        result = await runForWallet(walletId, async () =>
-          (await getVotingSession(walletId, accountId)).discoverRounds()
-        )
-        break
-      }
-      case 'voting.checkEligibility': {
-        const { walletId, accountId, roundId } =
-          payload as RPCSchema['voting.checkEligibility']['request']
-        result = await runForWallet(walletId, async () =>
-          (await getVotingSession(walletId, accountId)).checkEligibility(roundId)
-        )
-        break
-      }
-      case 'voting.roundStatus': {
-        const { walletId, accountId, roundId } =
-          payload as RPCSchema['voting.roundStatus']['request']
-        result = await runForWallet(walletId, async () =>
-          (await getVotingSession(walletId, accountId)).roundStatus(roundId)
-        )
-        break
-      }
-      case 'voting.prepareRound': {
-        const { walletId, accountId, roundId } =
-          payload as RPCSchema['voting.prepareRound']['request']
-        result = await runForWallet(walletId, async () =>
-          (await getVotingSession(walletId, accountId)).prepareRound(roundId)
-        )
-        break
-      }
-      case 'voting.roundProposals': {
-        const { walletId, accountId, roundId } =
-          payload as RPCSchema['voting.roundProposals']['request']
-        result = await runForWallet(walletId, async () =>
-          (await getVotingSession(walletId, accountId)).roundProposals(roundId)
-        )
-        break
-      }
-      case 'voting.submitDelegation': {
-        const { walletId, accountId, roundId, credentialGenerationId, globalUnlockEpoch } =
-          payload as RPCSchema['voting.submitDelegation']['request']
-        result = await runForWallet(walletId, async () => {
-          const credential = sessionCredentials.get(walletId)
-          if (
-            !credential ||
-            credential.keyDomainId !== walletId ||
-            credential.credentialGenerationId !== credentialGenerationId ||
-            credential.globalUnlockEpoch !== globalUnlockEpoch
-          ) {
-            throw new Error('Voting requires the active unlocked wallet credential')
-          }
-          const entry = wallets.get(walletId)
-          if (!entry) throw new Error(`Wallet not initialized: ${walletId}`)
-          const accountIndex = await entry.instance.get_account_hd_index(accountId)
-          if (
-            typeof accountIndex !== 'number' ||
-            !Number.isSafeInteger(accountIndex) ||
-            accountIndex < 0
-          ) {
-            throw new Error('Voting Account does not have a valid derivation index')
-          }
-          const network = entry.network === 'mainnet' ? 'main' : 'test'
-          const usk = mnemonic_to_spending_key(network, credential.mnemonic, '', accountIndex)
-          const seedFingerprint = mnemonic_to_seed_fingerprint(credential.mnemonic, '')
-          try {
-            return await (
-              await getVotingSession(walletId, accountId)
-            ).submitDelegation(roundId, usk, seedFingerprint)
-          } finally {
-            try {
-              usk.free()
-              seedFingerprint.free()
-            } catch {
-              // WASM may have consumed these handles while submitting.
-            }
-          }
-        })
-        break
-      }
-      case 'voting.submitBallot': {
-        const { walletId, accountId, roundId, decisions } =
-          payload as RPCSchema['voting.submitBallot']['request']
-        result = await runForWallet(walletId, async () => {
-          const session = await getVotingSession(walletId, accountId)
-          const proposals = await session.roundProposals(roundId)
-          const validatedDecisions = validateVotingDecisions(proposals, decisions)
-          return session.submitBallot(roundId, validatedDecisions)
-        })
-        break
-      }
-      case 'voting.resumeRound': {
-        const { walletId, accountId, roundId } =
-          payload as RPCSchema['voting.resumeRound']['request']
-        result = await runForWallet(walletId, async () =>
-          (await getVotingSession(walletId, accountId)).resumeRound(roundId)
-        )
-        break
-      }
-      case 'voting.clearRound': {
-        const { walletId, accountId, roundId } =
-          payload as RPCSchema['voting.clearRound']['request']
-        result = await runForWallet(walletId, async () =>
-          (await getVotingSession(walletId, accountId)).clearRound(roundId)
-        )
-        break
-      }
-
       // --- Message Signing ---
       case 'message.sign': {
         const { walletId, accountIndex, seedPhrase, message, addressIndex } =
@@ -1996,9 +1850,9 @@ self.addEventListener('message', async (event: MessageEvent<RPCRequest<any>>) =>
       case 'wallet.getPublicKey': {
         const { walletId, accountIndex, seedPhrase, addressIndex } =
           payload as RPCSchema['wallet.getPublicKey']['request']
-        result = await runForWallet(walletId, async () => {
+        result = await walletOperationQueue.runWithWalletIdentity(walletId, () => {
           const walletNetwork = getWalletNet(walletId)
-          const signResult = await signMessageWithTransparent(
+          const signResult = signMessageWithTransparent(
             walletNetwork,
             resolveWalletMnemonic(walletId, seedPhrase),
             accountIndex,
@@ -2028,7 +1882,20 @@ self.addEventListener('message', async (event: MessageEvent<RPCRequest<any>>) =>
       self.postMessage(response)
     }
   } catch (error) {
-    console.error(`[Worker] Error handling ${method}:`, error)
+    if (votingRequest) {
+      const votingCode = getVotingErrorCode(error)
+      const code = votingCode ?? (error instanceof TimeoutError ? 'TIMEOUT' : 'UNKNOWN')
+      originalConsoleError(
+        `[Zcash Voting] Worker failed method=${method} stage=${votingStage} code=${code}`,
+        error
+      )
+      if (votingCode) {
+        self.postMessage({ id, method, error: votingCode })
+        return
+      }
+    } else {
+      console.error(`[Worker] Error handling ${method}:`, error)
+    }
     let errorMessage = 'Unknown worker error'
     if (error) {
       if (typeof error === 'string') {
@@ -2047,7 +1914,6 @@ self.addEventListener('message', async (event: MessageEvent<RPCRequest<any>>) =>
         }
       }
     }
-    console.error(`[Worker] Error message extracted: ${errorMessage}`)
     // Send error response
     const response: RPCResponse<any> = {
       id,

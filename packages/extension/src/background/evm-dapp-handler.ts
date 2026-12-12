@@ -774,6 +774,10 @@ export class BackgroundEvmDAppHandler {
     const decision = await this.options.approval.requestExternalApproval(origin, 'evmConnect', {
       chainId: this.chainId,
       chainName: 'EVM',
+      connectionNetwork: {
+        label: this.options.network.displayName,
+        icon: this.options.network.iconChain
+      },
       address: active.address,
       executionMode: active.executionMode,
       ...(enableNetwork
@@ -827,7 +831,8 @@ export class BackgroundEvmDAppHandler {
         tabInfo,
         chosen.map(item => item.reference),
         current.reference,
-        authorizationRevision
+        authorizationRevision,
+        this.chainId
       )
       emitDAppEvent(this.options.analytics, 'evm', ANALYTICS_EVENTS.DAPP_CONNECTED, {
         extra: { account_count: chosen.length, source: 'approval' }

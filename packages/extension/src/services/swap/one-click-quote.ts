@@ -1,5 +1,5 @@
 import { jsonRequestInit } from '@/lib/fetch-utils'
-import type { IntentsAppFee, NoirIntentsReferral } from '@/config/intents'
+import { RHEA_ONE_CLICK_PROXY_URL, type NoirIntentsReferral } from '@/config/intents'
 import type { OneClickViewer } from '@/core/services/near-intents/one-click-order'
 
 export interface OneClickQuoteRequest {
@@ -16,7 +16,6 @@ export interface OneClickQuoteRequest {
   readonly recipientType: 'DESTINATION_CHAIN' | 'CONFIDENTIAL_INTENTS'
   readonly referral: NoirIntentsReferral
   readonly confidentiality?: 'basic'
-  readonly appFees?: readonly IntentsAppFee[]
   readonly deadline: string
   readonly quoteWaitingTimeMs: number
 }
@@ -37,17 +36,24 @@ export function createOneClickQuoteRequest(
 }
 
 export function requestOneClickQuote<Result>(
-  endpoint: string,
   quote: OneClickQuoteRequest,
   request: (url: string, init: RequestInit) => Promise<Result>,
-  options: OneClickQuoteOptions
+  options: OneClickQuoteOptions,
+  rheaAccessToken: string
 ): Promise<Result> {
   const viewer = quote.dry ? null : options.viewer
   if (viewer === undefined) throw new Error('1Click quote owner must be specified')
+  const token = rheaAccessToken.trim()
+  if (!token) throw new Error('RHEA Swap is unavailable')
   return request(
-    `${endpoint}/quote`,
+    `${RHEA_ONE_CLICK_PROXY_URL}/quote`,
     jsonRequestInit(
-      { method: 'POST', signal: options.signal },
+      {
+        method: 'POST',
+        signal: options.signal,
+        headers: { Authentication: `Bearer ${token}` },
+        redirect: 'error'
+      },
       { ...quote, user: viewer?.walletAddress, userChainFamily: viewer?.chainFamily }
     )
   )

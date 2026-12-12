@@ -92,7 +92,7 @@ function VotingRoundsContent({ walletId, accountId }: { walletId: string; accoun
             variant="ghost"
             size="icon"
             aria-label="Refresh voting rounds"
-            onClick={refresh}
+            onClick={() => void refresh()}
             disabled={loading}
           >
             <Icon

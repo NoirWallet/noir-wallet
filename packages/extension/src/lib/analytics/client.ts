@@ -8,6 +8,7 @@ import {
   settleAnalyticsOutboxBatch,
   type AnalyticsOutboxState
 } from './outbox.ts'
+import { getRheaAnalyticsConsent, RHEA_ANALYTICS_CONSENT_KEY } from './preferences.ts'
 import type { AnalyticsEventPayload } from './types.ts'
 
 export const ANALYTICS_OUTBOX_ALARM = 'analytics-collector-outbox'
@@ -18,12 +19,12 @@ const FETCH_TIMEOUT_MS = 10_000
 const MAX_BATCH_SIZE = 20
 const MAX_RECENT_DELIVERIES = 500
 
-let state: AnalyticsOutboxState | null = null
-let loadPromise: Promise<AnalyticsOutboxState> | null = null
+let state: { consent: string; outbox: AnalyticsOutboxState } | null = null
 let operationQueue: Promise<unknown> = Promise.resolve()
 let flushTimer: ReturnType<typeof setTimeout> | null = null
 let flushAt: number | null = null
 let isFlushing = false
+let observesConsent = false
 let activeAbortController: AbortController | null = null
 const recentDeliveredKeys = new Set<string>()
 
@@ -47,29 +48,18 @@ function runOutboxOperation<T>(operation: () => Promise<T>): Promise<T> {
   return result
 }
 
-async function loadOutbox(): Promise<AnalyticsOutboxState> {
-  if (state) return state
-  if (loadPromise) return loadPromise
-  loadPromise = chrome.storage.local.get(STORAGE_KEY).then(result => {
-    state = parseAnalyticsOutbox(result[STORAGE_KEY], Date.now())
-    return state
-  })
-  try {
-    return await loadPromise
-  } finally {
-    loadPromise = null
-  }
+async function loadOutbox(consent: string): Promise<AnalyticsOutboxState> {
+  if (state?.consent === consent) return state.outbox
+  const result = await chrome.storage.local.get(STORAGE_KEY)
+  const stored = result[STORAGE_KEY]
+  const outbox = parseAnalyticsOutbox(stored?.consent === consent ? stored : undefined, Date.now())
+  state = { consent, outbox }
+  return outbox
 }
 
-async function updateOutbox(
-  update: (current: AnalyticsOutboxState) => AnalyticsOutboxState
-): Promise<AnalyticsOutboxState> {
-  return runOutboxOperation(async () => {
-    const next = update(await loadOutbox())
-    await chrome.storage.local.set({ [STORAGE_KEY]: next })
-    state = next
-    return next
-  })
+async function saveOutbox(consent: string, outbox: AnalyticsOutboxState): Promise<void> {
+  await chrome.storage.local.set({ [STORAGE_KEY]: { ...outbox, consent } })
+  state = { consent, outbox }
 }
 
 function scheduleFlush(delayMs: number): void {
@@ -101,6 +91,7 @@ async function hashIdempotencyKey(name: string, key: string): Promise<string> {
 
 /** Queues an event for collector delivery without exposing delivery state to callers. */
 export async function enqueueAnalyticsEvent(
+  consent: string,
   payload: AnalyticsEventPayload,
   idempotencyKey?: string
 ): Promise<void> {
@@ -109,29 +100,44 @@ export async function enqueueAnalyticsEvent(
     ? await hashIdempotencyKey(payload.event_name, idempotencyKey)
     : undefined
   const now = Date.now()
-  const { next, result } = await runOutboxOperation(async () => {
-    const current = await loadOutbox()
-    if (key && recentDeliveredKeys.has(key)) {
-      return { next: current, result: 'duplicate' as const }
-    }
+  await runOutboxOperation(async () => {
+    const current = await loadOutbox(consent)
+    if ((await getRheaAnalyticsConsent()) !== consent) return
+    if (key && recentDeliveredKeys.has(key)) return
     const result = addAnalyticsOutboxEntry(
       current,
       { id: crypto.randomUUID(), payload, idempotencyKey: key, attempts: 0, createdAt: now },
       now
     )
-    if (result.result !== 'added') return { next: current, result: result.result }
-    await chrome.storage.local.set({ [STORAGE_KEY]: result.state })
-    state = result.state
-    return { next: result.state, result: result.result }
+    if (result.result === 'full') scheduleFlush(0)
+    if (result.result !== 'added') return
+    await saveOutbox(consent, result.state)
+    if ((await getRheaAnalyticsConsent()) === consent) {
+      scheduleFlush(result.state.entries.length >= MAX_BATCH_SIZE ? 0 : FLUSH_DELAY_MS)
+    }
   })
-  if (result === 'full') scheduleFlush(0)
-  if (result === 'added') scheduleFlush(next.entries.length >= MAX_BATCH_SIZE ? 0 : FLUSH_DELAY_MS)
 }
 
 /** Rehydrate pending events after worker startup. The background should call this once. */
 export async function initializeAnalyticsOutbox(): Promise<void> {
+  if (!observesConsent) {
+    chrome.storage.onChanged?.addListener((changes, areaName) => {
+      const change = changes[RHEA_ANALYTICS_CONSENT_KEY]
+      if (areaName === 'local' && change && !change.newValue) {
+        void clearAnalyticsQueue().catch(() => {})
+      }
+    })
+    observesConsent = true
+  }
+  const consent = await getRheaAnalyticsConsent()
+  if (!consent) {
+    await runOutboxOperation(async () => {
+      if (!(await getRheaAnalyticsConsent())) await removeOutbox()
+    })
+    return
+  }
   if (!CUSTOM_ANALYTICS_CONFIG.cryptoPassword) return
-  const loaded = await runOutboxOperation(loadOutbox)
+  const loaded = await runOutboxOperation(() => loadOutbox(consent))
   if (loaded.entries.length > 0) scheduleFlush(0)
 }
 
@@ -146,25 +152,28 @@ export async function handleAnalyticsOutboxAlarm(alarmName: string): Promise<boo
 export async function flushAnalyticsOutbox(): Promise<void> {
   if (isFlushing || !CUSTOM_ANALYTICS_CONFIG.cryptoPassword) return
   isFlushing = true
-  let failed = false
+  let consent: string | null = null
+  const abortController = new AbortController()
+  activeAbortController = abortController
   try {
+    consent = await getRheaAnalyticsConsent()
+    if (!consent) return
+    const batchConsent = consent
     const batch = await runOutboxOperation(async () =>
-      (await loadOutbox()).entries.slice(0, MAX_BATCH_SIZE)
+      (await loadOutbox(batchConsent)).entries.slice(0, MAX_BATCH_SIZE)
     )
     if (batch.length === 0) {
-      cancelScheduledFlush()
+      if (!abortController.signal.aborted) cancelScheduledFlush()
       return
     }
 
-    const abortController = new AbortController()
-    activeAbortController = abortController
     let acknowledged = false
     try {
       const encryptedData = await encryptAnalyticsPayload(
         JSON.stringify(batch.map(entry => entry.payload)),
         CUSTOM_ANALYTICS_CONFIG.cryptoPassword
       )
-      if (abortController.signal.aborted) return
+      if ((await getRheaAnalyticsConsent()) !== consent || abortController.signal.aborted) return
       const body = await fetchJsonWithTimeout(CUSTOM_ANALYTICS_CONFIG.endpoint, {
         ...jsonRequestInit({ method: 'POST' }, { data: encryptedData }),
         signal: abortController.signal,
@@ -173,34 +182,41 @@ export async function flushAnalyticsOutbox(): Promise<void> {
       acknowledged = Boolean(
         body && typeof body === 'object' && (body as { code?: unknown }).code === 0
       )
-      failed = !acknowledged
     } catch {
       if (abortController.signal.aborted) return
-      failed = true
-    } finally {
-      if (activeAbortController === abortController) activeAbortController = null
     }
 
-    const next = await updateOutbox(current =>
-      settleAnalyticsOutboxBatch(
+    await runOutboxOperation(async () => {
+      const current = await loadOutbox(batchConsent)
+      if ((await getRheaAnalyticsConsent()) !== batchConsent || abortController.signal.aborted)
+        return
+      const next = settleAnalyticsOutboxBatch(
         current,
         batch.map(entry => entry.id),
         acknowledged,
         Date.now()
       )
-    )
-    if (acknowledged) {
-      rememberDeliveredKeys(
-        batch.flatMap(entry => (entry.idempotencyKey ? [entry.idempotencyKey] : []))
-      )
-    }
-    if (next.entries.length > 0) scheduleFlush(failed ? RETRY_DELAY_MS : FLUSH_DELAY_MS)
-    else cancelScheduledFlush()
+      await saveOutbox(batchConsent, next)
+      if (abortController.signal.aborted) return
+      if (acknowledged) {
+        rememberDeliveredKeys(
+          batch.flatMap(entry => (entry.idempotencyKey ? [entry.idempotencyKey] : []))
+        )
+      }
+      if (next.entries.length > 0) scheduleFlush(acknowledged ? FLUSH_DELAY_MS : RETRY_DELAY_MS)
+      else cancelScheduledFlush()
+    })
   } catch {
-    scheduleFlush(RETRY_DELAY_MS)
+    if (consent && !abortController.signal.aborted) scheduleFlush(RETRY_DELAY_MS)
   } finally {
+    if (activeAbortController === abortController) activeAbortController = null
     isFlushing = false
   }
+}
+
+async function removeOutbox(): Promise<void> {
+  state = null
+  await chrome.storage.local.remove(STORAGE_KEY)
 }
 
 /** Drops pending events and aborts an active upload. */
@@ -209,5 +225,5 @@ export async function clearAnalyticsQueue(): Promise<void> {
   activeAbortController?.abort()
   activeAbortController = null
   recentDeliveredKeys.clear()
-  await updateOutbox(current => ({ ...current, entries: [] }))
+  await runOutboxOperation(removeOutbox)
 }

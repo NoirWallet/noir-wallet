@@ -1,3 +1,4 @@
+import { createEvmWalletRuntimeError } from '@/core/chains/evm/runtime-contract'
 import { parseTransactionId, parseRheaSwapTransactionBinding } from '@/core/transactions/domain'
 import type {
   RheaSwapTransactionBinding,
@@ -6,28 +7,28 @@ import type {
 } from '@/core/transactions/domain'
 import type { RheaSwapService } from './rhea-swap-service'
 import type { SigningSummary } from '@/core/keyring/domain'
-import { getRheaSwapQuoteDeadline } from '@/core/services/rhea-swap/rhea-swap-quote-validity'
+import { KeyringError } from '@/core/keyring/ports'
 import {
-  canContinueCombinedSwap,
-  getCombinedSwapFeeLimit
+  getCombinedApprovalReviewIssue,
+  getCombinedSwapReviewIssue,
+  getReviewedCombinedSwapFeeLimit
 } from '@/core/services/rhea-swap/combined-swap-review'
 import {
   EvmTransactionError,
   parseEvmFeeSelection,
-  type EvmFeeSelection
+  type EvmFeeSelection,
+  type EvmTransferApprovalResult
 } from '@/infrastructure/chains/evm'
 import type { BackgroundEvmTransferRouter } from './evm-transfer-router'
 import type { EvmTransferExecutionMode } from './evm-transfer-controller'
 import { DedupPromise, SerialTaskQueue } from '@/lib/async-utils'
+import { getErrorCause } from '@/lib/errors'
 
 export const COMBINED_EVM_SWAP_ALARM = 'combined-evm-swap'
 const PREFIX = 'combined_evm_swap:'
 const RETAIN_MS = 24 * 60 * 60_000
 const ALLOWANCE_WAIT_MS = 60_000
-const SWAP_FEE_REVIEW_MESSAGE =
-  'Token approved. The Swap fee changed. Review the Swap again to continue.'
-
-export class CombinedEvmSwapReviewError extends Error {
+class CombinedEvmSwapReviewError extends Error {
   constructor(
     readonly reason:
       | 'invalid-input'
@@ -45,12 +46,19 @@ export class CombinedEvmSwapReviewError extends Error {
   }
 }
 
+type CombinedReviewReason = 'fee-cap-exceeded' | 'quote-expired' | 'minimum-return-not-met'
+
 export type CombinedEvmSwapProgress = {
   readonly approvalId: string
   readonly approvalHash?: string
 } & (
-  | { readonly status: 'approving' | 'submitting'; readonly message?: string }
-  | { readonly status: 'approval-failed' | 'review-required'; readonly message: string }
+  | { readonly status: 'approving' | 'submitting' }
+  | { readonly status: 'approval-failed'; readonly message?: string }
+  | {
+      readonly status: 'review-required'
+      readonly message?: string
+      readonly reason?: CombinedReviewReason
+    }
   | { readonly status: 'broadcast'; readonly swapId: string; readonly swapHash: string }
 )
 
@@ -78,6 +86,8 @@ interface RecordEntry {
   readonly feeLimit: { readonly maxFeePerGasWei: string; readonly swapFeeWei: string }
   readonly createdAt: number
   readonly confirmedAt?: number
+  readonly simulationRetryAfter?: number
+  readonly approvalBroadcast?: true
   readonly swap?: { readonly id: string; readonly fingerprint: string }
   readonly progress: CombinedEvmSwapProgress
 }
@@ -123,6 +133,53 @@ function parseInput(value: unknown): CombinedEvmSwapInput {
 
 function origin(graph: TransactionGraph | null) {
   return graph?.segments.find(segment => segment.role === 'origin')
+}
+
+function failed(graph: TransactionGraph | null): boolean {
+  return graph?.root.status === 'failed' || origin(graph)?.status === 'failed'
+}
+
+function signingFailureMessage(
+  error: unknown,
+  step: 'Token approval' | 'Swap',
+  preparedUntil?: number
+): string | undefined {
+  const retry = 'Review the Swap again.'
+  if (error instanceof KeyringError) {
+    if (error.code === 'SIGNING_COMMAND_EXPIRED') return `${step} signing expired. ${retry}`
+    if (error.code === 'SIGNING_COMMAND_CANCELLED' || error.code === 'SIGNING_COMMAND_NOT_FOUND') {
+      return `${step} signing is no longer available. ${retry}`
+    }
+  }
+  if (error instanceof EvmTransactionError) {
+    if (error.code === 'stale-nonce') return `${step} nonce changed. ${retry}`
+    if (error.code === 'nonce-recovery-required') {
+      return 'Resolve the pending EVM transactions before reviewing the Swap again.'
+    }
+  }
+  if (error instanceof CombinedEvmSwapReviewError) return error.message
+  if (error instanceof Error) {
+    if (
+      error.message === 'EVM signing request expired' ||
+      (error.message === 'Pending EVM transfer was not found' &&
+        preparedUntil !== undefined &&
+        preparedUntil <= Date.now())
+    ) {
+      return `${step} signing expired. ${retry}`
+    }
+    if (error.message === 'RHEA Swap quote expired') return `The Swap quote expired. ${retry}`
+    if (
+      [
+        'Pending EVM transfer integrity check failed',
+        'Approved EVM signing request could not be persisted',
+        'Signed EVM transaction failed integrity validation',
+        'Signed EVM transaction failed integrity validation (result-envelope)',
+        'Signed EVM transaction could not be persisted'
+      ].includes(error.message)
+    ) {
+      return `${step} could not be submitted. ${retry}`
+    }
+  }
 }
 
 function matchesAccount(
@@ -204,7 +261,10 @@ export class CombinedEvmSwap {
           if (Date.now() - record.createdAt > RETAIN_MS) {
             await chrome.storage.session.remove(key)
           } else if (isPending(record.progress)) {
-            const next = await this.advance(record).catch(() => record)
+            const next = await this.advance(record).catch(error => {
+              console.error(error)
+              return record
+            })
             if (isPending(next.progress)) {
               pending = true
               recent ||= Date.now() - next.createdAt < 30_000
@@ -221,7 +281,7 @@ export class CombinedEvmSwap {
     if (this.retryTimer !== undefined) return
     this.retryTimer = setTimeout(() => {
       this.retryTimer = undefined
-      void this.poll().catch(() => {})
+      void this.poll().catch(console.error)
     }, 3_000)
   }
 
@@ -245,42 +305,15 @@ export class CombinedEvmSwap {
     if (summary.schema !== 'evm.transaction.v1') {
       throw new CombinedEvmSwapReviewError('approval-plan-changed')
     }
-    const view = await quote.readQuoteView(input.binding.quoteHandle)
-    const build = await quote.readPreparedBuild(input.binding.quoteHandle)
-    const plan = await quote.readEvmTransactionPlan(input.binding.quoteHandle)
-    const expected = plan.approval?.transaction
-    if (
-      plan.executionId !== input.binding.executionId ||
-      getRheaSwapQuoteDeadline(view) !== input.binding.expiresAt
-    ) {
-      throw new CombinedEvmSwapReviewError('quote-expired-or-changed')
-    }
-    if (
-      input.binding.originAmountRaw !== build.amountIn ||
-      build.minAmountOut !== input.binding.destination.minimumAmountRaw ||
-      build.estimatedOut !== input.binding.destination.expectedAmountRaw ||
-      plan.transaction.to.toLowerCase() !== input.binding.sourceTarget.toLowerCase()
-    ) {
-      throw new CombinedEvmSwapReviewError('swap-plan-changed')
-    }
-    if (
-      !expected ||
-      input.binding.origin.chainId !== summary.chainId ||
-      summary.fields.maximumFeeWei === '0' ||
-      summary.fields.from.toLowerCase() !== input.binding.sender.toLowerCase() ||
-      summary.chainId !== `eip155:${expected.chainId}` ||
-      summary.fields.to?.toLowerCase() !== expected.to.toLowerCase() ||
-      summary.fields.calldata.encoding !== 'hex' ||
-      summary.fields.calldata.value.toLowerCase() !== expected.data.toLowerCase() ||
-      summary.fields.valueWei !== expected.value
-    ) {
-      throw new CombinedEvmSwapReviewError('approval-plan-changed')
-    }
-    await this.options.validateQuote(input.binding, input.executionMode ?? 'main')
-    const limit = getCombinedSwapFeeLimit(plan.transaction, summary.fields, input.feeBudgetWei)
-    if (!limit || limit.approvalFeeWei + limit.swapFeeWei !== BigInt(input.feeBudgetWei)) {
-      throw new CombinedEvmSwapReviewError('fee-budget-changed')
-    }
+    const { binding } = input
+    const view = await quote.readQuoteView(binding.quoteHandle)
+    const build = await quote.readPreparedBuild(binding.quoteHandle)
+    const plan = await quote.readEvmTransactionPlan(binding.quoteHandle)
+    const issue = getCombinedApprovalReviewIssue({ binding, quote: view, build, plan, summary })
+    if (issue) throw new CombinedEvmSwapReviewError(issue)
+    await this.options.validateQuote(binding, input.executionMode ?? 'main')
+    const limit = getReviewedCombinedSwapFeeLimit(plan, summary.fields, input.feeBudgetWei)
+    if (!limit) throw new CombinedEvmSwapReviewError('fee-budget-changed')
     return {
       maxFeePerGasWei: limit.maxFeePerGasWei.toString(),
       swapFeeWei: limit.swapFeeWei.toString()
@@ -292,38 +325,59 @@ export class CombinedEvmSwap {
     const quote = this.options.quote
     if (!router || !quote) return record
     const { input, scope } = record
-    const readReviewedGraph = async (id: string, fingerprint: string) => {
+    const readReviewed = async (id: string, fingerprint: string) => {
       const persisted = await this.options.readGraph(scope, id)
-      if (persisted) return persisted
-      const pending = await router.getPendingApproval(id)
-      return pending?.graph.root.id === id &&
-        pending.graph.root.scope.keyDomainId === scope.keyDomainId &&
-        pending.graph.root.scope.accountId === scope.accountId &&
-        pending.review.payloadFingerprint.digestHex === fingerprint
-        ? pending.graph
-        : null
+      const pending =
+        !persisted || persisted.root.status === 'prepared' || persisted.root.status === 'approved'
+          ? await router.readPendingGraph(scope, id, fingerprint)
+          : null
+      const graph = pending?.graph ?? persisted
+      return {
+        graph,
+        signingExpiresAt: pending?.expiresAt,
+        preparedUntil:
+          persisted?.root.status !== 'approved' &&
+          graph?.root.status === 'prepared' &&
+          origin(graph)?.status === 'prepared'
+            ? pending?.expiresAt
+            : undefined
+      }
     }
-    let approval = await readReviewedGraph(input.approvalId, input.approvalFingerprint)
+    const approvalReview = await readReviewed(input.approvalId, input.approvalFingerprint)
+    let approval = approvalReview.graph
     if (
       approval &&
       ['signed', 'broadcast', 'confirming'].includes(origin(approval)?.status ?? '')
     ) {
-      await this.options.checkApproval(scope, input.binding.origin.chainId).catch(() => {})
-      approval = await this.options.readGraph(scope, input.approvalId)
+      await this.options.checkApproval(scope, input.binding.origin.chainId).catch(console.error)
+      approval = (await this.options.readGraph(scope, input.approvalId)) ?? approval
     }
-    const approvalHash = origin(approval)?.evidence?.transactionHash
+    const approvalHash = origin(approval)?.evidence?.transactionHash ?? record.progress.approvalHash
     const base = { approvalId: input.approvalId, ...(approvalHash ? { approvalHash } : {}) }
-    const review = (message: string) =>
-      this.update(record, { ...base, status: 'review-required', message })
-    const approvalFailed = () =>
-      this.update(record, {
-        ...base,
+    const review = (message?: string, reason?: CombinedReviewReason) =>
+      this.update(record, { ...base, status: 'review-required', message, reason })
+    const reviewFee = () =>
+      review('The network fee exceeds the limit you approved.', 'fee-cap-exceeded')
+    const approvalFailed = (graph: TransactionGraph | null, message?: string) => {
+      const hash = origin(graph)?.evidence?.transactionHash ?? approvalHash
+      return this.update(record, {
+        approvalId: input.approvalId,
+        ...(hash ? { approvalHash: hash } : {}),
         status: 'approval-failed',
-        message: 'Token approval failed. Start a new Swap.'
+        message
       })
-    const swap = record.swap && (await readReviewedGraph(record.swap.id, record.swap.fingerprint))
-    const swapOrigin = origin(swap || null)
+    }
+    const swapReview = record.swap && (await readReviewed(record.swap.id, record.swap.fingerprint))
+    const swap = swapReview?.graph ?? null
+    const swapOrigin = origin(swap)
     const swapHash = swapOrigin?.evidence?.transactionHash
+    if (record.swap && failed(swap)) {
+      return review(
+        (swapOrigin?.failure ?? swap?.root.failure)?.code === 'reverted'
+          ? 'Token approved. The Swap reverted on-chain. Review the Swap again.'
+          : 'Token approved. The Swap failed. Review the Swap again.'
+      )
+    }
     if (
       record.swap &&
       swapHash &&
@@ -334,54 +388,90 @@ export class CombinedEvmSwap {
     ) {
       return this.update(record, { ...base, status: 'broadcast', swapId: record.swap.id, swapHash })
     }
-    if (!approval || approval.root.status === 'failed') return approvalFailed()
+    if (failed(approval)) return approvalFailed(approval)
     const account = await this.options.readAccount()
     const canSign = matchesAccount(record, account) && record.unlockEpoch === account.unlockEpoch
     const authorize = async () => {
       const latest = await this.options.readAccount()
-      if (
-        !matchesAccount(record, latest) ||
-        record.unlockEpoch !== latest.unlockEpoch ||
-        input.binding.expiresAt <= Date.now()
-      )
-        throw new Error('Review the Swap again to continue')
+      if (!matchesAccount(record, latest) || record.unlockEpoch !== latest.unlockEpoch) {
+        throw new CombinedEvmSwapReviewError('account-changed')
+      }
+      if (input.binding.expiresAt <= Date.now()) {
+        throw new CombinedEvmSwapReviewError('quote-expired-or-changed')
+      }
     }
     const expired = input.binding.expiresAt <= Date.now()
-    if (approval.root.status !== 'final') {
-      if (!approvalHash && (expired || !canSign))
+    if (approval?.root.status !== 'final') {
+      const { preparedUntil, signingExpiresAt } = approvalReview
+      if (!approvalHash && signingExpiresAt !== undefined && signingExpiresAt <= Date.now()) {
+        return approvalFailed(null, 'Token approval signing expired. Review the Swap again.')
+      }
+      if (!approvalHash && preparedUntil !== undefined && (expired || !canSign)) {
         return review('Review the Swap again to continue.')
+      }
+      let submission: EvmTransferApprovalResult | undefined
       if (canSign) {
         try {
-          if (origin(approval)?.status === 'signed') await router.resumeBroadcast(input.approvalId)
-          else if (!approvalHash)
-            await router.approve(input.approvalId, input.approvalFingerprint, authorize)
-        } catch {
-          const latest = await this.options.readGraph(scope, input.approvalId)
-          if (!origin(latest)?.evidence?.transactionHash) return approvalFailed()
+          if (origin(approval)?.status === 'signed' && !record.approvalBroadcast) {
+            submission = await router.resumeBroadcast(input.approvalId)
+          } else if (preparedUntil !== undefined && !approvalHash) {
+            submission = await router.approve(
+              input.approvalId,
+              input.approvalFingerprint,
+              authorize
+            )
+          }
+        } catch (error) {
+          console.error(getErrorCause(error))
+          const message = !approvalHash
+            ? signingFailureMessage(error, 'Token approval', preparedUntil)
+            : undefined
+          if (message) return approvalFailed(null, message)
         }
       }
-      const latest = origin(await this.options.readGraph(scope, input.approvalId))
-      return latest?.evidence?.transactionHash && latest.evidence.transactionHash !== approvalHash
-        ? this.update(record, {
-            ...base,
+      if (submission && 'cause' in submission) console.error(getErrorCause(submission.cause))
+      const latest = submission?.graph ?? approval
+      if (failed(latest)) return approvalFailed(latest)
+      const hash = origin(latest)?.evidence?.transactionHash ?? approvalHash
+      const broadcast =
+        submission?.status === 'broadcast' ||
+        ['broadcast', 'confirming'].includes(origin(latest)?.status ?? '') ||
+        record.approvalBroadcast
+      if (hash !== record.progress.approvalHash || broadcast !== record.approvalBroadcast) {
+        return this.write({
+          ...record,
+          ...(broadcast ? { approvalBroadcast: true } : {}),
+          progress: {
+            approvalId: input.approvalId,
             status: 'approving',
-            approvalHash: latest.evidence.transactionHash
-          })
-        : record
-    }
-    if (record.swap && swapHash && swapOrigin.status === 'signed') {
-      if (canSign && !expired) await router.resumeBroadcast(record.swap.id).catch(() => {})
-      if (expired && !('message' in record.progress)) {
-        return this.update(record, {
-          ...base,
-          status: 'submitting',
-          message: 'Checking whether the Swap was submitted.'
+            ...(hash ? { approvalHash: hash } : {})
+          }
         })
       }
       return record
     }
-    if (expired) return review('Token approved. The quote expired. Review a new quote to continue.')
+    const swapPreparedUntil = swapReview?.preparedUntil
+    const swapSigningExpiresAt = swapReview?.signingExpiresAt
+    if (!swapHash && swapSigningExpiresAt !== undefined && swapSigningExpiresAt <= Date.now()) {
+      return review('Token approved. Swap signing expired. Review the Swap again.')
+    }
+    if (record.swap && swapPreparedUntil === undefined) {
+      const { id } = record.swap
+      if (swapHash && swapOrigin?.status === 'signed' && canSign && !expired) {
+        return this.submitSwap(record, base, id, () => router.resumeBroadcast(id))
+      }
+      if (expired && approvalHash !== record.progress.approvalHash) {
+        return this.update(record, { ...base, status: 'submitting' })
+      }
+      return record
+    }
+    if (expired)
+      return review(
+        'Token approved. The quote expired. Review a new quote to continue.',
+        canSign && !record.swap ? 'quote-expired' : undefined
+      )
     if (!canSign) return review('Token approved. Review the Swap again to continue.')
+    if (record.simulationRetryAfter && Date.now() < record.simulationRetryAfter) return record
     if (!record.confirmedAt) {
       record = await this.write({
         ...record,
@@ -389,7 +479,10 @@ export class CombinedEvmSwap {
         progress: { ...base, status: 'submitting' }
       })
     }
-    const plan = await quote.readEvmTransactionPlan(input.binding.quoteHandle).catch(() => null)
+    const plan = await quote.readEvmTransactionPlan(input.binding.quoteHandle).catch(error => {
+      console.error(error)
+      return null
+    })
     if (!plan?.approval || plan.executionId !== input.binding.executionId)
       return review('Token approved. Review the Swap again to continue.')
     const allowance = await router.getTokenAllowance(
@@ -407,30 +500,14 @@ export class CombinedEvmSwap {
         : record
     }
     if (record.swap) {
-      if (!swap || swap.root.status === 'failed')
-        return review('Token approved. Review the Swap again to continue.')
-      try {
-        const submitted = await router.approve(record.swap.id, record.swap.fingerprint, authorize)
-        const submittedHash = origin(submitted.graph)?.evidence?.transactionHash
-        if (submitted.status === 'broadcast' && submittedHash) {
-          return this.update(record, {
-            ...base,
-            status: 'broadcast',
-            swapId: record.swap.id,
-            swapHash: submittedHash
-          })
-        }
-      } catch {
-        const latest = await this.options.readGraph(scope, record.swap.id)
-        if (!origin(latest)?.evidence?.transactionHash) {
-          return review(
-            input.binding.expiresAt <= Date.now()
-              ? 'Token approved. The quote expired. Review a new quote to continue.'
-              : 'Token approved. The Swap was not submitted. Review the Swap again.'
-          )
-        }
-      }
-      return record
+      const { id, fingerprint } = record.swap
+      return this.submitSwap(
+        record,
+        base,
+        id,
+        () => router.approve(id, fingerprint, authorize),
+        swapPreparedUntil
+      )
     }
     const { feeLimit } = record
     let prepared: Awaited<ReturnType<BackgroundEvmTransferRouter['prepareContractCall']>>
@@ -454,35 +531,48 @@ export class CombinedEvmSwap {
     } catch (error) {
       if (error instanceof EvmTransactionError) {
         if (error.code === 'reviewed-fee-cap-too-low') {
-          return review(SWAP_FEE_REVIEW_MESSAGE)
+          console.error(error.cause ?? error)
+          return reviewFee()
         }
         if (error.code === 'insufficient-funds') {
+          console.error(error.cause ?? error)
           return review('Token approved. Add funds for the network fee, then review again.')
         }
+        if (error.code === 'minimum-return-not-met') {
+          console.error(error.cause ?? error)
+          const { message } = createEvmWalletRuntimeError(error.code)
+          return review(`Token approved. ${message}`, error.code)
+        }
         if (error.code === 'simulation-failed') {
-          return review('Token approved. The transaction failed simulation. Review a new quote.')
+          console.error(error.cause ?? error)
+          if (!record.simulationRetryAfter) {
+            return this.write({ ...record, simulationRetryAfter: Date.now() + 3_000 })
+          }
+          return review()
         }
       }
       throw error
     }
     const summary = prepared.review.summary
-    if (
+    const issue =
       summary.schema !== 'evm.transaction.v1' ||
       prepared.graph.root.scope.keyDomainId !== scope.keyDomainId ||
-      prepared.graph.root.scope.accountId !== scope.accountId ||
-      !canContinueCombinedSwap(
-        summary,
-        {
-          approvalFeeWei: 0n,
-          swapFeeWei: BigInt(feeLimit.swapFeeWei),
-          maxFeePerGasWei: BigInt(feeLimit.maxFeePerGasWei)
-        },
-        plan.transaction,
-        input.binding.sender
-      )
-    ) {
-      await router.reject(prepared.graph.root.id).catch(() => {})
-      return review(SWAP_FEE_REVIEW_MESSAGE)
+      prepared.graph.root.scope.accountId !== scope.accountId
+        ? 'transaction-changed'
+        : getCombinedSwapReviewIssue(
+            summary,
+            {
+              swapFeeWei: BigInt(feeLimit.swapFeeWei),
+              maxFeePerGasWei: BigInt(feeLimit.maxFeePerGasWei)
+            },
+            plan.transaction,
+            input.binding.sender
+          )
+    if (issue) {
+      await router.reject(prepared.graph.root.id).catch(console.error)
+      return issue === 'fee-cap-exceeded'
+        ? reviewFee()
+        : review('The Swap transaction changed after token approval.')
     }
     const reserved = await this.write({
       ...record,
@@ -492,5 +582,37 @@ export class CombinedEvmSwap {
       }
     })
     return this.advance(reserved)
+  }
+
+  private async submitSwap(
+    record: RecordEntry,
+    base: Pick<CombinedEvmSwapProgress, 'approvalId' | 'approvalHash'>,
+    swapId: string,
+    submit: () => Promise<EvmTransferApprovalResult>,
+    preparedUntil?: number
+  ): Promise<RecordEntry> {
+    const fail = (message: string) =>
+      this.update(record, {
+        ...base,
+        status: 'review-required',
+        message: `Token approved. ${message}`
+      })
+    try {
+      const submitted = await submit()
+      if ('cause' in submitted) console.error(getErrorCause(submitted.cause))
+      if (failed(submitted.graph)) return fail('The Swap failed. Review the Swap again.')
+      const swapHash = origin(submitted.graph)?.evidence?.transactionHash
+      if (submitted.status === 'broadcast' && swapHash) {
+        return this.update(record, { ...base, status: 'broadcast', swapId, swapHash })
+      }
+    } catch (error) {
+      console.error(getErrorCause(error))
+      const message =
+        preparedUntil !== undefined
+          ? signingFailureMessage(error, 'Swap', preparedUntil)
+          : undefined
+      if (message) return fail(message)
+    }
+    return record
   }
 }

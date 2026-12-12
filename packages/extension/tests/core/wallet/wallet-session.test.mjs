@@ -468,15 +468,18 @@ for (const vendor of ['keystone', 'ledger']) {
       )
       assert.equal(runtime.isLocked(), true)
 
-      completeInspection = async () => {
-        runtime.beginLock()
+      for (const interrupt of [
+        () => runtime.beginLock(),
+        () => useWalletStore.setState({ currentWalletId: null, currentAccountId: null })
+      ]) {
+        completeInspection = interrupt
+        assert.equal(
+          await runtime.restoreFromCredentialSession('hardware-wallet', 'hardware-account'),
+          false
+        )
+        assert.equal(runtime.getSessionPassword(), null)
+        assert.equal(restored, 1)
       }
-      assert.equal(
-        await runtime.restoreFromCredentialSession('hardware-wallet', 'hardware-account'),
-        false
-      )
-      assert.equal(runtime.getSessionPassword(), null)
-      assert.equal(restored, 1)
 
       runtime.inspectWalletCredential = async () => ({ status: 'missing' })
       await assert.rejects(
@@ -522,7 +525,8 @@ test('a switch cannot report success or schedule sync after reselecting its acco
     currentNetwork: 'mainnet',
     currentWalletId: 'wallet',
     currentAccountId: 'account',
-    getWallet: () => ({ id: 'wallet' })
+    getWallet: () => ({ id: 'wallet' }),
+    getAccount: () => undefined
   }
   let markRestoring
   const restoring = new Promise(resolve => {
@@ -536,26 +540,25 @@ test('a switch cannot report success or schedule sync after reselecting its acco
   const dependencies = {
     withSyncPriority: operation => operation(),
     rehydrateWalletStore: async () => {},
+    waitForAccountDataHydration: async () => {},
     useWalletStore: { getState: () => active },
     syncScheduler: {
-      abortSync() {},
-      waitForWalletSyncIdle: async () => true,
       onAccountSwitched: walletId => effects.push(walletId)
     },
     credentialSession: { hasUnlockSession: async () => true },
     backgroundZcashWalletRuntime: {
       initialize: async () => {},
+      canSwitchDuringSync: () => false,
       getNetwork: () => 'mainnet',
-      getSessionPassword: () => true,
-      ensureWalletCoreAccount: async () => {
-        markRestoring()
-        await restored
-      }
+      isLocked: () => false
     },
     switchActiveAccountPersistently: async () => ({ status: 'selected' }),
     pendingRequestsManager: { cancelExceptContext() {} },
     buildAccountKey: (...parts) => parts.join(':'),
-    handleAccountSwitched: () => effects.push('notification')
+    handleAccountSwitched: async () => {
+      markRestoring()
+      await restored
+    }
   }
   const { switchAccount, select } = new Function(
     'active',

@@ -4,14 +4,14 @@ import { parseAssetId, parseChainId } from '@/core/chains/registry'
 import { EvmRpcError } from './evm-rpc-client'
 import {
   EVM_HISTORY_LIMIT,
+  indexedTokenMetadata,
   mapEvmIndexedActivity,
   indexedTransferLogIndex,
   type EvmActivityHistorySource,
   type FindEvmConfirmedReplacementInput,
   type IndexedTransaction,
   type IndexedTokenTransfer,
-  type ReadEvmAddressActivityInput,
-  type TrackedErc20Asset
+  type ReadEvmAddressActivityInput
 } from './evm-indexed-activity'
 
 const DEFAULT_MAXIMUM_RESPONSE_BYTES = 4 * 1024 * 1024
@@ -23,7 +23,6 @@ interface EvmBlockscoutHistoryClientConfig {
   readonly chainId: string
   readonly apiUrl: string
   readonly nativeAssetId: string
-  readonly trackedErc20Assets: readonly TrackedErc20Asset[]
   readonly readFinalizedBlockNumber: (signal?: AbortSignal) => Promise<string>
   readonly timeoutMs?: number
   readonly maximumResponseBytes?: number
@@ -136,17 +135,16 @@ function parseNormalTransaction(value: unknown): IndexedTransaction {
   })
 }
 
-function parseTokenTransfer(value: unknown, trackedAsset: TrackedErc20Asset): IndexedTokenTransfer {
+function parseTokenTransfer(value: unknown, chainId: string): IndexedTokenTransfer {
   if (!isRecord(value)) {
     throw new EvmRpcError('invalid-response', 'Invalid EVM token history transaction')
   }
   const contract = parseAddress(value.contractAddress, 'EVM token history contract')
-  if (contract !== trackedAsset.contract) {
-    throw new EvmRpcError('invalid-response', 'EVM token history returned another contract')
-  }
-  if (String(value.tokenDecimal) !== String(trackedAsset.decimals)) {
-    throw new EvmRpcError('invalid-response', 'EVM token history decimals do not match')
-  }
+  const decimals = value.tokenDecimal
+  const metadata = indexedTokenMetadata(
+    value.tokenSymbol,
+    typeof decimals === 'string' && /^\d{1,3}$/.test(decimals) ? Number(decimals) : decimals
+  )
   const logIndex = indexedTransferLogIndex(value.logIndex)
   return Object.freeze({
     transactionHash: parseHash(value.hash, 'EVM token history transaction hash'),
@@ -163,7 +161,8 @@ function parseTokenTransfer(value: unknown, trackedAsset: TrackedErc20Asset): In
       ? {}
       : { nonce: parseUnsignedDecimal(value.nonce, 'EVM token history nonce') }),
     timestamp: parseTimestamp(value.timeStamp),
-    assetId: parseAssetId(trackedAsset.assetId).id
+    assetId: parseAssetId(`${chainId}/erc20:${contract}`).id,
+    ...(metadata && { metadata })
   })
 }
 
@@ -216,32 +215,9 @@ export function createEvmBlockscoutHistoryClient(
   if (nativeAssetId.chainId !== chain.id || nativeAssetId.namespace !== 'slip44') {
     throw new Error('EVM history native asset does not match its chain')
   }
-  if (!Array.isArray(config.trackedErc20Assets) || config.trackedErc20Assets.length > 16) {
-    throw new Error('Invalid EVM history token inventory')
-  }
   if (typeof config.readFinalizedBlockNumber !== 'function') {
     throw new Error('Invalid EVM finalized block source')
   }
-  const contracts = new Set<string>()
-  const trackedAssets = Object.freeze(
-    config.trackedErc20Assets.map(asset => {
-      const assetId = parseAssetId(asset.assetId)
-      const contract = parseAddress(asset.contract, 'EVM history token contract')
-      if (
-        assetId.chainId !== chain.id ||
-        assetId.namespace !== 'erc20' ||
-        assetId.reference !== contract ||
-        !Number.isSafeInteger(asset.decimals) ||
-        asset.decimals < 0 ||
-        asset.decimals > 255 ||
-        contracts.has(contract)
-      ) {
-        throw new Error('Invalid EVM history tracked token')
-      }
-      contracts.add(contract)
-      return Object.freeze({ assetId: assetId.id, contract, decimals: asset.decimals })
-    })
-  )
   const timeoutMs = config.timeoutMs ?? DEFAULT_REQUEST_TIMEOUT_MS
   const maximumResponseBytes = config.maximumResponseBytes ?? DEFAULT_MAXIMUM_RESPONSE_BYTES
   if (!Number.isSafeInteger(timeoutMs) || timeoutMs <= 0 || timeoutMs > MAXIMUM_TIMEOUT_MS) {
@@ -259,7 +235,6 @@ export function createEvmBlockscoutHistoryClient(
     action: 'txlist' | 'tokentx',
     addressValue: string,
     signal?: AbortSignal,
-    contract?: string,
     fromBlock?: number
   ): Promise<ParsedEnvelope> => {
     if (signal?.aborted) throw new EvmRpcError('cancelled', 'EVM history request was cancelled')
@@ -268,7 +243,6 @@ export function createEvmBlockscoutHistoryClient(
     url.searchParams.set('module', 'account')
     url.searchParams.set('action', action)
     url.searchParams.set('address', address)
-    if (contract !== undefined) url.searchParams.set('contractaddress', contract)
     if (fromBlock !== undefined) {
       if (!Number.isSafeInteger(fromBlock) || fromBlock < 0) {
         throw new Error('Invalid EVM history start block')
@@ -320,7 +294,7 @@ export function createEvmBlockscoutHistoryClient(
     signal?: AbortSignal,
     fromBlock?: number
   ) => {
-    const response = await request('txlist', address, signal, undefined, fromBlock)
+    const response = await request('txlist', address, signal, fromBlock)
     return Object.freeze({
       items: Object.freeze(response.items.map(parseNormalTransaction)),
       partial: response.partial
@@ -330,43 +304,27 @@ export function createEvmBlockscoutHistoryClient(
   return Object.freeze({
     readAddressActivity: async (input: ReadEvmAddressActivityInput) => {
       const address = parseAddress(input.address, 'EVM history address')
-      const [normalResult, tokenResults] = await Promise.all([
-        readNormalTransactions(address, input.signal, input.fromBlock).then(
-          value => ({ status: 'fulfilled' as const, value }),
-          reason => ({ status: 'rejected' as const, reason: reason as unknown })
-        ),
-        Promise.all(
-          trackedAssets.map(async asset =>
-            request('tokentx', address, input.signal, asset.contract, input.fromBlock).then(
-              response =>
-                ({
-                  status: 'fulfilled' as const,
-                  value: Object.freeze({
-                    items: Object.freeze(
-                      response.items.map(item => parseTokenTransfer(item, asset))
-                    ),
-                    partial: response.partial
-                  })
-                }) as const,
-              reason => ({ status: 'rejected' as const, reason: reason as unknown })
-            )
-          )
-        )
+      const [normalResult, tokenResult] = await Promise.allSettled([
+        readNormalTransactions(address, input.signal, input.fromBlock),
+        request('tokentx', address, input.signal, input.fromBlock)
       ])
       const firstFailure =
         normalResult.status === 'rejected'
           ? normalResult.reason
-          : tokenResults.find(result => result.status === 'rejected')?.reason
+          : tokenResult.status === 'rejected'
+            ? tokenResult.reason
+            : undefined
       const sourcePartial =
-        firstFailure !== undefined ||
-        (normalResult.status === 'fulfilled' && normalResult.value.partial) ||
-        tokenResults.some(result => result.status === 'fulfilled' && result.value.partial)
+        normalResult.status === 'rejected' ||
+        normalResult.value.partial ||
+        tokenResult.status === 'rejected' ||
+        tokenResult.value.partial
       const normalTransactions =
         normalResult.status === 'fulfilled' ? normalResult.value.items : Object.freeze([])
-      const tokenGroups = tokenResults.map(result =>
-        result.status === 'fulfilled' ? result.value.items : Object.freeze([])
-      )
-      const tokenTransfers = tokenGroups.flat()
+      const tokenTransfers =
+        tokenResult.status === 'fulfilled'
+          ? tokenResult.value.items.map(item => parseTokenTransfer(item, chain.id))
+          : []
       const items = mapEvmIndexedActivity({
         request: input,
         chainId: chain.id,

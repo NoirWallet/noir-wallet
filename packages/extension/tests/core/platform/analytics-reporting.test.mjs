@@ -65,8 +65,8 @@ test('trackEvent returns immediately while the collector queues and deduplicates
   const previousChrome = globalThis.chrome
   const previousFetch = globalThis.fetch
   const previousNavigator = Object.getOwnPropertyDescriptor(globalThis, 'navigator')
-  const storage = {}
-  let preferenceListeners = 0
+  const consent = 'test-consent'
+  const storage = { rhea_analytics_consent: consent }
   let alarmCreates = 0
   let networkRequests = 0
   let countryRequests = 0
@@ -88,10 +88,11 @@ test('trackEvent returns immediately while the collector queues and deduplicates
             return new Promise(() => {})
           }
           Object.assign(storage, values)
-        }
+        },
+        remove: async key => delete storage[key]
       },
       session: { get: async () => ({}), set: async () => {}, remove: async () => {} },
-      onChanged: { addListener: () => preferenceListeners++ }
+      onChanged: { addListener: () => {} }
     },
     alarms: {
       create: async () => {
@@ -119,6 +120,7 @@ test('trackEvent returns immediately while the collector queues and deduplicates
     const { buildPayload } = await import('../../../src/lib/analytics/payload.ts')
     storage.analytics_collector_outbox_v1 = {
       version: 1,
+      consent,
       entries: [
         {
           id: 'recovered-event',
@@ -134,9 +136,7 @@ test('trackEvent returns immediately while the collector queues and deduplicates
     const { initializeAnalyticsReporting, trackEvent } =
       await import('../../../src/background/analytics/reporter.ts')
     const { clearAnalyticsQueue } = await import('../../../src/lib/analytics/client.ts')
-    assert.equal(preferenceListeners, 0)
     await Promise.all([initializeAnalyticsReporting(), initializeAnalyticsReporting()])
-    assert.equal(preferenceListeners, 1)
     assert.equal(alarmCreates, 1)
     await clearAnalyticsQueue()
     const options = {
@@ -152,7 +152,7 @@ test('trackEvent returns immediately while the collector queues and deduplicates
     }
     assert.equal(trackEvent(ANALYTICS_EVENTS.SEND_SUBMITTED, options), undefined)
     assert.equal(trackEvent(ANALYTICS_EVENTS.SEND_SUBMITTED, options), undefined)
-    await t.waitFor(() => assert.equal(storage.analytics_collector_outbox_v1.entries.length, 1), {
+    await t.waitFor(() => assert.equal(storage.analytics_collector_outbox_v1?.entries.length, 1), {
       timeout: 5_000
     })
     assert.equal(networkRequests, 0)

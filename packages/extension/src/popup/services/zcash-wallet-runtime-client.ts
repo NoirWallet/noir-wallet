@@ -3,6 +3,8 @@ import type { MnemonicWordCount } from '@/config/wallet'
 import type { AccountNetworkFamily } from '@/core/wallet/account-network-selection'
 import type { SoftwareWalletAddressPreview } from '@/background/software-wallet-provisioning'
 import { getResponseErrorMessage } from '@/lib/errors'
+import { parseVotingProgress, votingProgressMessage } from '@/lib/voting'
+import { getOwnExtensionSenderContext } from '@/lib/runtime-message-security'
 import type { WalletBackupVerification } from '@/core/wallet/secret-phrase-backup'
 import type { AccountAddresses, FundingSource } from '@/types'
 import type { BirthdayHeightSource } from '@/lib/zcash-birthday'
@@ -14,7 +16,6 @@ type RuntimeResponse = Record<string, unknown>
 
 export interface UnlockResult {
   readonly success: boolean
-  readonly upgradeFailed?: boolean
   readonly needsWalletImport?: boolean
   readonly isLocked?: boolean
   readonly remainingAttempts?: number
@@ -167,11 +168,11 @@ export const zcashWalletRuntimeClient = Object.freeze({
 
   async unlock(password: string): Promise<UnlockResult> {
     const response = await send({ type: 'WALLET_UNLOCK', password })
-    if (response.failure === 'network_initialization_failed') {
+    if (
+      response.failure === 'network_initialization_failed' ||
+      (typeof response.error === 'string' && response.success !== false)
+    ) {
       return { success: false, failure: 'operation_failed' }
-    }
-    if (typeof response.error === 'string' && response.success !== false) {
-      return { success: false, upgradeFailed: true }
     }
     return {
       success: response.success === true,
@@ -567,17 +568,34 @@ export const zcashWalletRuntimeClient = Object.freeze({
             | 'submitDelegation'
             | 'submitBallot'
             | 'resumeRound'
-            | 'clearRound'
           readonly walletId: string
           readonly accountId: string
           readonly roundId: string
           readonly decisions?: readonly BallotDecision[]
-        }
+        },
+    onProgress?: (message: string) => void
   ): Promise<T> {
-    const response = await expectSuccess(
-      { type: 'RUN_ZCASH_VOTING', ...input },
-      'Zcash voting request failed'
-    )
-    return response.result as T
+    const reportsProgress =
+      input.action === 'submitDelegation' ||
+      input.action === 'submitBallot' ||
+      input.action === 'resumeRound'
+    const progressId = onProgress && reportsProgress ? crypto.randomUUID() : undefined
+    const listener = (message: unknown, sender: chrome.runtime.MessageSender) => {
+      if (getOwnExtensionSenderContext(sender, chrome.runtime.id) !== 'offscreen-document') return
+      const progress = parseVotingProgress(message)
+      if (!progress || progress.progressId !== progressId) return
+      const label = votingProgressMessage(progress)
+      if (label) onProgress?.(label)
+    }
+    if (progressId) chrome.runtime.onMessage.addListener(listener)
+    try {
+      const response = await expectSuccess(
+        { type: 'RUN_ZCASH_VOTING', ...input, ...(progressId ? { progressId } : {}) },
+        'Zcash voting request failed'
+      )
+      return response.result as T
+    } finally {
+      if (progressId) chrome.runtime.onMessage.removeListener(listener)
+    }
   }
 })

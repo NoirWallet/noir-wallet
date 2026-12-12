@@ -20,7 +20,10 @@ test('serves broadcast nodes separately from sync RPC monitoring', async () => {
   )
   expect(response.status).toBe(200)
   await expect(response.json()).resolves.toEqual(ZERO_INDEXER_REGISTRY)
-  expect(ZERO_INDEXER_REGISTRY.networks.mainnet).toHaveLength(1)
+  expect(ZERO_INDEXER_REGISTRY.networks.mainnet.map(endpoint => endpoint.url)).toEqual([
+    'https://tee.zknoir.com',
+    'https://tee.unsafe.zec.rocks'
+  ])
   expect(ZERO_INDEXER_REGISTRY.networks.testnet).toHaveLength(1)
   const monitoredUrls = new Set(getMonitorTargets(RPC_REGISTRY).map(endpoint => endpoint.url))
   for (const endpoint of [

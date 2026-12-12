@@ -265,6 +265,12 @@ export function Approval() {
     typeof data.enableNetwork?.icon === 'string'
       ? { label: data.enableNetwork.label, icon: data.enableNetwork.icon }
       : null
+  const evmConnectionNetwork =
+    isEvmConnect &&
+    typeof data.connectionNetwork?.label === 'string' &&
+    typeof data.connectionNetwork?.icon === 'string'
+      ? { label: data.connectionNetwork.label, icon: data.connectionNetwork.icon }
+      : evmNetworkToEnable
   const connectLabel = evmNetworkToEnable ? 'Enable EVM & Connect' : 'Connect'
   const isEvmNetwork = action === 'evmNetwork'
   const evmAddNetwork =
@@ -569,7 +575,6 @@ export function Approval() {
           'sendTransaction',
           'signMessage',
           'shieldFunds',
-          'shieldConnect',
           'shieldReceive',
           'shieldTransfer'
         ].includes(parsed.request.action) &&
@@ -964,8 +969,11 @@ export function Approval() {
         return (
           <div className="space-y-4">
             <DAppConnectionHeader domain={dappDomain} pageUrl={dappPageUrl} />
-            {evmNetworkToEnable && (
-              <DAppNetworkCard chain={evmNetworkToEnable.icon} network={evmNetworkToEnable.label} />
+            {evmConnectionNetwork && (
+              <DAppNetworkCard
+                chain={evmConnectionNetwork.icon}
+                network={evmConnectionNetwork.label}
+              />
             )}
             {accounts.length === 0 && (
               <div className="rounded-xl border border-border bg-card/35 p-3">
@@ -1852,7 +1860,7 @@ export function Approval() {
     )
   }
 
-  if (action === 'shieldConnect' || action === 'shieldReceive' || action === 'shieldTransfer') {
+  if (action === 'shieldReceive' || action === 'shieldTransfer') {
     return (
       <ShieldDappApproval
         action={action}

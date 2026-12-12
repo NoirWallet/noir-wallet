@@ -1,6 +1,7 @@
 import { formatUnits } from 'viem'
 import type { QuoteResult, SwapStatus, SwapStatusType } from '@/core/services/intents-api'
 import { parseOneClickDepositMemo } from '@/core/services/near-intents/one-click-order'
+import { confidentialQuoteAppFeeBps } from '@/core/services/confidential-funding/confidential-funding-model'
 
 const SWAP_STATUS_TYPES = Object.freeze([
   'KNOWN_DEPOSIT_TX',
@@ -73,9 +74,16 @@ export function parseQuoteSuccessResponse(value: unknown): QuoteResult {
   if (BigInt(parsed.minAmountOut) > BigInt(parsed.amountOut)) {
     throw new Error('Near Intents minimum output exceeds its expected output')
   }
+  const appFeeBps =
+    isRecord(value.quoteRequest) && Array.isArray(value.quoteRequest.appFees)
+      ? confidentialQuoteAppFeeBps({ quoteRequest: value.quoteRequest })
+      : undefined
   return Object.freeze({
     quoteStatus: 'success' as const,
-    quoteSuccessResult: Object.freeze({ quote: parsed })
+    quoteSuccessResult: Object.freeze({
+      quote: parsed,
+      ...(appFeeBps === undefined ? {} : { appFeeBps })
+    })
   })
 }
 

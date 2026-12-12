@@ -1,7 +1,7 @@
 import { useAssetPrices } from '@/popup/hooks/useAssetPrices'
-import { findAssetPrice } from '@/core/prices'
+import { findAssetPrice, type AssetPriceReadModel } from '@/core/prices'
 import { getZcashChainId } from '@/core/chains/registry'
-import { findCatalogPrice } from '@/core/prices/catalog-price-identity'
+import { findCatalogPrice, resolveCatalogPriceAssetId } from '@/core/prices/catalog-price-identity'
 import {
   memo,
   useCallback,
@@ -38,7 +38,7 @@ import {
   SwapDestinationPanel,
   SwapProviderCard
 } from '@/popup/components/swap/SwapInputView'
-import { estimateSwapOutputFromPrices, getSwapAmountValues } from '@/popup/services/swap-estimate'
+import { getSwapAmountValues } from '@/popup/services/swap-estimate'
 import { AmountDisplay } from '@/popup/components/common/AmountDisplay'
 import { QuoteFeeAmount } from '@/popup/components/transaction/QuoteFeeAmount'
 import { TransactionNotice } from '@/popup/components/transaction/TransactionNotice'
@@ -72,7 +72,7 @@ import { findSavedSwapToken, isSameSwapAsset } from '@/popup/services/swap-token
 import {
   getSwapQuoteFailureMessage,
   isSwapQuoteTimeout,
-  SWAP_QUOTE_DISPLAY_ERROR
+  NO_SWAP_ROUTE_NOTICE
 } from '@/popup/services/swap-quote-error-message'
 import {
   canOpenShieldActivity,
@@ -99,7 +99,7 @@ import {
   shieldSwapFormBalance,
   shieldSwapPickerChain
 } from '@/popup/services/shield-swap-form'
-import { resolveTransferMaximum } from '@/popup/services/transfer-maximum'
+import { useMaximumSelection } from '@/popup/hooks/useMaximumSelection'
 import {
   buildShieldSwapZecSourceOptions,
   resolveShieldConfidentialFromAssetId,
@@ -117,15 +117,16 @@ import {
 
 function shieldSwapQuoteErrorMessage(cause: unknown): string {
   const quoteMessage = getSwapQuoteFailureMessage(cause)
-  if (isSwapQuoteTimeout(cause) || quoteMessage === SWAP_QUOTE_DISPLAY_ERROR)
-    return SWAP_QUOTE_DISPLAY_ERROR
-  return quoteMessage ?? (cause instanceof Error ? cause.message : 'Swap quote unavailable')
+  return isSwapQuoteTimeout(cause)
+    ? NO_SWAP_ROUTE_NOTICE
+    : (quoteMessage ?? (cause instanceof Error ? cause.message : 'Swap quote unavailable'))
 }
 
 interface ShieldSwapProps {
   readonly active: boolean
   readonly portfolio: PortfolioReadModel | null
   readonly portfolioLoading: boolean
+  readonly rankingPrices: AssetPriceReadModel | null
   readonly tokens: readonly SwapToken[]
   readonly sharedPair?: SavedSwapTokenSelection
   readonly preferenceScope: string | null
@@ -157,6 +158,7 @@ function ShieldSwapForm({
   active,
   portfolio: model,
   portfolioLoading,
+  rankingPrices,
   tokens,
   sharedPair,
   preferenceScope,
@@ -329,8 +331,12 @@ function ShieldSwapForm({
     : null
   const matchesAsset = (asset: ShieldFundingAsset, id: string) =>
     isSameSwapAsset(asset.asset.asset.id, id) || isSameSwapAsset(asset.managed.protocolAssetId, id)
-  const prices = useAssetPrices(network)
-  const defaultSource = selectDefaultShieldWithdrawSource(options, displayBalances, prices, network)
+  const defaultSource = selectDefaultShieldWithdrawSource(
+    options,
+    displayBalances,
+    rankingPrices,
+    network
+  )
   const from = confidentialFromAssetId
     ? (sourceChoices.find(asset => matchesAsset(asset, confidentialFromAssetId)) ?? null)
     : balanceLoading || (!displayBalances && portfolioLoading)
@@ -363,6 +369,21 @@ function ShieldSwapForm({
         ) ??
         options.find(asset => asset.asset.asset.id !== from?.asset.asset.id) ??
         null)
+  const fromToken = tokens.find(token => token.assetId === from?.managed.protocolAssetId) ?? null
+  const toToken = tokens.find(token => token.assetId === to?.managed.protocolAssetId) ?? null
+  const fromPriceId = fromToken
+    ? resolveCatalogPriceAssetId(fromToken, network, 'confidential')
+    : from?.asset.asset.id
+  const toPriceId = nativeZecDestination
+    ? `${getZcashChainId(network)}/slip44:133`
+    : toToken
+      ? resolveCatalogPriceAssetId(toToken, network, 'confidential')
+      : to?.asset.asset.id
+  const prices = useAssetPrices(
+    network,
+    true,
+    active ? { kind: 'swap', assetIds: [fromPriceId, toPriceId] } : undefined
+  )
   const nativeZecRecipient =
     nativeZecDestination && zcashAccountEnabled
       ? nativeZecAddresses?.[nativeZecDestination]
@@ -373,7 +394,22 @@ function ShieldSwapForm({
     to !== null &&
     from.managed.protocolAssetId === to.managed.protocolAssetId
   const balance = shieldSwapFormBalance(from, displayBalances)
-  const currentBalance = shieldSwapFormBalance(from, trustedBalances)
+  const maximum = useMaximumSelection({
+    scope: JSON.stringify([scopeKey, from?.asset.asset.id]),
+    reserve: from
+      ? {
+          availableRaw: trustedBalances ? shieldFundingAvailableRaw(from, trustedBalances) : null,
+          decimals: from.asset.metadata.decimals,
+          payFeeFromAsset: false
+        }
+      : undefined,
+    amount,
+    onAmountChange: amount => {
+      if (!fromId && from) setFromId(from.asset.asset.id)
+      setAmount(amount)
+      setError(null)
+    }
+  })
   const amountError = shieldSwapFormAmountError(amount, from, trustedBalances ?? displayBalances)
   const visibleAmountError = balanceLoading ? null : amountError
   const validAmount = Boolean(amount && from && trustedBalances && !amountError)
@@ -458,13 +494,11 @@ function ShieldSwapForm({
     tokens.length > 0 &&
     (!from || !to || (validAmount && !previewRequest && !reverseUnavailableReason))
   )
-  const previewNotice = getSwapQuoteNotice(noRoute ? SWAP_QUOTE_DISPLAY_ERROR : previewError)
+  const previewNotice = getSwapQuoteNotice(noRoute ? NO_SWAP_ROUTE_NOTICE : previewError)
   const previewOutput =
     preview && to
       ? formatBaseUnitDecimalAmount(preview.amountOutRaw, to.asset.metadata.decimals)
       : null
-  const fromToken = tokens.find(token => token.assetId === from?.managed.protocolAssetId) ?? null
-  const toToken = tokens.find(token => token.assetId === to?.managed.protocolAssetId) ?? null
   const rememberToken = (side: 'in' | 'out', asset: ShieldFundingAsset | undefined) => {
     if (!preferenceScope || !asset) return
     const token = tokens.find(token => token.assetId === asset.managed.protocolAssetId)
@@ -498,18 +532,9 @@ function ShieldSwapForm({
   const toPrice = toToken
     ? findCatalogPrice(prices, toToken, network, 'confidential')?.priceUsd
     : undefined
-  const displayOutput =
-    previewOutput ??
-    (previewLoading
-      ? estimateSwapOutputFromPrices({
-          amountIn: amount,
-          tokenInPrice: fromPrice ? Number(fromPrice) : undefined,
-          tokenOutPrice: toPrice ? Number(toPrice) : undefined
-        })
-      : '')
   const { fromFiat, toFiat } = getSwapAmountValues({
     amountIn: amount,
-    amountOut: displayOutput,
+    amountOut: previewOutput ?? '',
     tokenInPrice: fromPrice ? Number(fromPrice) : undefined,
     tokenOutPrice: toPrice ? Number(toPrice) : undefined
   })
@@ -1018,8 +1043,9 @@ function ShieldSwapForm({
   if (prepared) {
     const acceptLabel = reviewDescription.acceptLabel
     const needsNewQuote = !uncertain && reviewExpired
+    const confirmLabel = prepared.request.purpose === 'same-asset-zec-swap' ? 'Confirm' : 'Swap'
     const primaryAction = quoteReviewPrimaryAction({
-      confirmLabel: uncertain ? 'Check status' : 'Confirm',
+      confirmLabel: uncertain ? 'Check status' : confirmLabel,
       onConfirm: () => void confirm(),
       confirmDisabled:
         !uncertain &&
@@ -1280,18 +1306,8 @@ function ShieldSwapForm({
             setError(null)
           }}
           amountErrorId={visibleAmountError ? amountErrorId : undefined}
-          onMaxClick={() => {
-            if (!from || !trustedBalances) return
-            if (!fromId) setFromId(from.asset.asset.id)
-            const maximumRaw = resolveTransferMaximum({
-              mode: 'reserve',
-              availableRaw: shieldFundingAvailableRaw(from, trustedBalances),
-              payFeeFromAsset: false
-            })
-            setAmount(formatBaseUnitDecimalAmount(maximumRaw, from.asset.metadata.decimals))
-            setError(null)
-          }}
-          maxDisabled={busy || connecting || currentBalance === null || currentBalance === '0'}
+          onMaxClick={maximum.selectMaximum}
+          maxDisabled={busy || connecting || maximum.selectableAmount === null}
           maxDisabledReason={!trustedBalances ? 'Refresh Shield balance' : 'No available balance'}
         />
         <SwapDestinationPanel
@@ -1312,13 +1328,12 @@ function ShieldSwapForm({
           tokenNetworkLabel={nativeDestinationChain?.chainName ?? 'NEAR Confidential'}
           zcashFundingSource={nativeZecDestination ?? undefined}
           accountAddress={nativeZecRecipient}
-          amount={displayOutput}
+          amount={previewOutput ?? ''}
           fiatValue={toPrice ? toFiat : ''}
           onTokenSelect={() => setPicker('to')}
           tokenSelectDisabled={tokens.length === 0}
           tokenSelectLocked={busy}
           isAmountLoading={previewLoading}
-          isEstimatedAmount={previewLoading && Boolean(displayOutput)}
         />
         {preview && previewRequest && from && to && previewOutput && (
           <SwapProviderCard
@@ -1429,6 +1444,7 @@ function ShieldSwapForm({
         <TokenSelectorDialog open onOpenChange={open => !open && setPicker(null)}>
           <ShieldTokenPicker
             rows={toPickerRows}
+            spotPriceNetwork={network}
             policy="grouped"
             balancesHidden={hidden}
             loading={!toPickerReady}
@@ -1465,6 +1481,7 @@ function ShieldSwapForm({
         {active && picker === 'from' && (
           <ShieldTokenPicker
             rows={fromPickerItems}
+            spotPriceNetwork={network}
             policy="grouped"
             balancesHidden={hidden}
             loading={!fromPickerReady || status === 'loading'}

@@ -1,5 +1,6 @@
 import { DEFAULT_NETWORK } from '@/lib/runtime-network'
 import { attestZcashLightwalletdEndpoint } from '@/infrastructure/chains/zcash/zcash-network-attestation'
+import { probeZeroIndexerEndpoint } from '@/infrastructure/chains/zcash/zero-indexer-probe'
 import {
   readZeroIndexerEnabled,
   ZERO_INDEXER_NODES_STORAGE_KEY,
@@ -49,10 +50,21 @@ async function readPreferences(): Promise<ZeroIndexerNodePreferences> {
 
 async function readRegistry(): Promise<ZeroIndexerRegistryDocument> {
   const stored = await chrome.storage.local.get(ZERO_INDEXER_REGISTRY_CACHE_KEY)
-  return (
-    parseZeroIndexerRegistryDocument(stored[ZERO_INDEXER_REGISTRY_CACHE_KEY]) ??
-    DEFAULT_ZERO_INDEXER_REGISTRY
+  return preferCurrentRegistry(
+    parseZeroIndexerRegistryDocument(stored[ZERO_INDEXER_REGISTRY_CACHE_KEY])
   )
+}
+
+function preferCurrentRegistry(
+  registry: ZeroIndexerRegistryDocument | null
+): ZeroIndexerRegistryDocument {
+  if (
+    registry &&
+    Date.parse(registry.updatedAt) >= Date.parse(DEFAULT_ZERO_INDEXER_REGISTRY.updatedAt)
+  ) {
+    return registry
+  }
+  return DEFAULT_ZERO_INDEXER_REGISTRY
 }
 
 async function fetchRegistry(): Promise<ZeroIndexerRegistryDocument> {
@@ -182,7 +194,8 @@ async function refreshZeroIndexerNodeStatus(): Promise<ZeroIndexerNodeStatus> {
   if (now - registrySuccessAt >= 5 * 60_000 && now - registryAttemptAt >= 60_000) {
     registryAttemptAt = now
     try {
-      registry = await fetchRegistry()
+      const fetched = await fetchRegistry()
+      if (Date.parse(fetched.updatedAt) >= Date.parse(registry.updatedAt)) registry = fetched
       await chrome.storage.local.set({ [ZERO_INDEXER_REGISTRY_CACHE_KEY]: registry })
       registrySuccessAt = Date.now()
     } catch {
@@ -199,7 +212,9 @@ async function refreshZeroIndexerNodeStatus(): Promise<ZeroIndexerNodeStatus> {
   const outcomes = await Promise.all(
     endpoints.map(async (endpoint, index) => {
       try {
-        const latencyMs = await verifyZcashRpcEndpoint(endpoint, network)
+        const latencyMs = endpoint.id.startsWith('custom:')
+          ? await verifyZcashRpcEndpoint(endpoint, network)
+          : await probeZeroIndexerEndpoint(endpoint.url)
         return { endpoint, index, probe: { status: 'ok' as const, latencyMs } }
       } catch {
         return { endpoint, index, probe: { status: 'unreachable' as const } }

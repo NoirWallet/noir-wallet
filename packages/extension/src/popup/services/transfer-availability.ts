@@ -2,7 +2,7 @@ import Big, { safeBig } from '@/lib/big'
 
 import { ZEC_DECIMALS } from '@/config/wallet'
 import { formatBaseUnitAmount, formatBaseUnitDecimalAmount } from '@/lib/number-format'
-import { resolveTransferSpendableRaw } from './transfer-maximum'
+import { resolveTransferSpendableRaw } from '@/core/transactions/transfer-maximum'
 import { getFundingBalance } from '@/core/wallet/funding-balance'
 import { getShieldableTransparentBalance } from '@/core/zcash/shielding'
 import type { FundingSource, ZcashBalance } from '@/types/wallet'

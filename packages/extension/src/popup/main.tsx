@@ -7,6 +7,7 @@ import walletPrivateIcon from './lib/wallet-private-icon.json'
 import walletDesignIcons from './lib/wallet-design-icons.json'
 import './index.css'
 import { initializeRuntimeNetwork } from '@/lib/runtime-network'
+import { WalletStartupRetry } from './components/ui/wallet-initializing'
 
 // Navigation and action icons must remain available without the Iconify API.
 addCollection(walletUiIcons)
@@ -28,15 +29,6 @@ async function bootstrap(): Promise<void> {
 }
 
 void bootstrap().catch(error => {
-  console.error('[Popup] Network initialization failed:', error)
-  ReactDOM.createRoot(document.getElementById('root')!).render(
-    <main className="flex min-h-screen items-center justify-center bg-background p-6 text-center text-foreground">
-      <div>
-        <h1 className="text-lg font-semibold">Wallet unavailable</h1>
-        <p className="mt-2 text-sm text-muted-foreground">
-          Noir Wallet could not load its network settings. Close and reopen the wallet to try again.
-        </p>
-      </div>
-    </main>
-  )
+  console.error('[Popup] Initialization failed:', error)
+  ReactDOM.createRoot(document.getElementById('root')!).render(<WalletStartupRetry />)
 })

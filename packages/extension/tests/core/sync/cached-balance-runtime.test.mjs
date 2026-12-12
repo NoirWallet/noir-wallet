@@ -214,6 +214,8 @@ test('registering all Zcash accounts preserves the selected account for transfer
     const core = createAccountCore({
       getAccountIds: async () => [7, 12],
       getAccountHdIndex: async id => (id === 7 ? 0 : 1),
+      getInitStatus: () => ({ isInitialized: true }),
+      getFeeQuote: async accountId => ({ accountId }),
       markAccountReady() {},
       async estimateMaxTransfer(request) {
         requests.push(request)
@@ -225,6 +227,11 @@ test('registering all Zcash accounts preserves the selected account for transfer
       }
     })
     core.ensureInitialized = async () => {}
+    fixture.runtime.walletCores.set('wallet', core)
+    fixture.walletState.setCurrentAccount = (walletId, accountId) => {
+      assert.equal(walletId, 'wallet')
+      fixture.walletState.currentAccountId = accountId
+    }
     fixture.runtime.getOrCreateWalletCore = () => core
     fixture.runtime.isLocked = () => false
     fixture.runtime.password = credentialKind === 'session' ? null : 'test password'
@@ -252,6 +259,24 @@ test('registering all Zcash accounts preserves the selected account for transfer
       [7, 7],
       credentialKind
     )
+    fixture.runtime.activeSyncWalletIds.add('wallet')
+    core.client.getAccountIds = core.client.getAccountHdIndex = async () => {
+      throw new Error('SYNC_BUSY')
+    }
+    assert.equal(fixture.runtime.canSwitchDuringSync('wallet', 'second'), true)
+    await fixture.runtime.switchAccountAuthoritatively('wallet', 'second')
+    assert.equal(fixture.runtime.getReadyAccountCore('wallet', 'account'), null)
+    const switched = fixture.runtime.getReadyAccountCore('wallet', 'second')
+    assert.equal(switched.accountIndex, 1)
+    assert.equal((await switched.getFeeQuote()).accountId, 12)
+    await fixture.runtime.switchAccountAuthoritatively('wallet', 'account')
+    assert.equal((await selectedCore.getFeeQuote()).accountId, 7)
+    const second = fixture.walletState.wallets[0].accounts[1]
+    second.networkSelections = { mainnet: ['evm'] }
+    assert.equal(fixture.runtime.canSwitchDuringSync('wallet', 'second'), false)
+    delete second.networkSelections
+    second.derivationIndex = 2
+    assert.equal(fixture.runtime.canSwitchDuringSync('wallet', 'second'), false)
   }
 })
 

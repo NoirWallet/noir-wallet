@@ -3,7 +3,6 @@ import { normalizeZcashTransparentRecipient } from '@/core/zcash/address'
 import type {
   AssetRef,
   ChainRef,
-  OrderStatus,
   QuoteRequest,
   SwapBuild,
   SwapExecution,
@@ -17,7 +16,12 @@ import {
   ASSET_PRICE_SOURCE_ASSETS,
   getEvmNativeProtocolAssetId
 } from '@/config/asset-market-assets'
-import { NOIR_MOVE_REFERRAL, NOIR_PRIVATELY_REFERRAL, NOIR_SWAP_REFERRAL } from '@/config/intents'
+import {
+  NOIR_MOVE_REFERRAL,
+  NOIR_PRIVATELY_REFERRAL,
+  NOIR_SWAP_REFERRAL,
+  type RheaFeePurpose
+} from '@/config/intents'
 import { createInitialProductChainRegistry, getZcashChainId } from '@/core/chains/registry'
 import {
   getEvmRouteAssetIdentity,
@@ -54,6 +58,10 @@ export function rheaSwapReferral(purpose?: PrivateQuotePurpose): string {
   if (purpose === 'public-private-send') return NOIR_PRIVATELY_REFERRAL
   if (purpose === 'public-private-move') return NOIR_MOVE_REFERRAL
   return NOIR_SWAP_REFERRAL
+}
+
+export function rheaFeePurpose(purpose?: PrivateQuotePurpose): RheaFeePurpose {
+  return !purpose || purpose === 'wallet-swap' || purpose === 'private-swap' ? 'swap' : 'send'
 }
 
 export function isPrivateWithdrawPurpose(purpose?: PrivateQuotePurpose): boolean {
@@ -597,13 +605,13 @@ export interface RheaSwapEvmCallView {
   readonly data: string
   readonly value: string
   readonly from: string | null
-  readonly gasLimit?: string
 }
 
 export interface RheaSwapEvmTransactionPlan {
   readonly quoteHandle: string
   readonly executionId: string
   readonly transaction: RheaSwapEvmCallView
+  readonly walletGasLimit?: string
   readonly approval: Readonly<{
     readonly transaction: RheaSwapEvmCallView
     readonly spender: string
@@ -691,14 +699,6 @@ export interface RheaSwapSubmissionView {
   readonly orderId: string | null
   readonly statusChainId: string | null
   readonly reportStatus: 'pending' | 'reported' | 'failed'
-}
-
-export interface RheaSwapOrderStatusView {
-  readonly quoteHandle: string
-  readonly orderId: string | null
-  readonly router: string
-  readonly status: OrderStatus
-  readonly destinationHash: string | null
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {

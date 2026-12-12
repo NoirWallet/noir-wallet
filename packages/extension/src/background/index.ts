@@ -19,11 +19,7 @@ import {
   parseSelectedNetworkFamilies
 } from '@/core/wallet/account-network-selection'
 import { setAccountNetworkSelection } from '@/lib/wallet-metadata-storage'
-import {
-  COMBINED_EVM_SWAP_ALARM,
-  CombinedEvmSwap,
-  CombinedEvmSwapReviewError
-} from './combined-evm-swap'
+import { COMBINED_EVM_SWAP_ALARM, CombinedEvmSwap } from './combined-evm-swap'
 import {
   saveSwapApprovalContinuation,
   readSwapApprovalContinuation,
@@ -75,14 +71,17 @@ import { SecureStorage } from '../core/wallet/secure-storage'
 import { needsUnlock } from '../lib/lock-utils'
 import { transactionMonitor } from './transaction-monitor'
 import { zcashTxMonitor, computeExpiryHeight } from './zcash-tx-monitor'
-import { formatLogError } from '@/lib/log-format'
-import { logger } from '@/lib/logger'
+import {
+  appendDiagnosticLog,
+  formatLogError,
+  handleDiagnosticLogMessage,
+  logDebugTiming,
+  logger,
+  traceDebugStage
+} from '@/lib/logger'
 import { syncJobStore } from '@/lib/sync-job-store'
 import { toHardwarePcztError } from '@/core/zcash/hardware-pczt'
 import { formatHardwareSigningError } from '@/lib/hardware-signing-error'
-import { appendDiagnosticLog, exportDiagnosticLogs } from '@/lib/diagnostic-log-store'
-import { parseDiagnosticLogDraft, sanitizeDiagnosticMessage } from '@/lib/diagnostic-log'
-import { logDebugTiming, traceDebugStage } from '@/lib/debug-performance'
 import { hasWalletDb, loadTransactions, observeLegacyTransactionCommits } from '@/lib/indexed-db'
 import { isExternalActivityReceipt } from '@/core/activity/activity-notification'
 import { readActiveStorageV2Snapshot } from '@/core/keyring/application/active-storage-v2-snapshot'
@@ -100,7 +99,7 @@ import {
   flushWalletStore
 } from '@/store/wallet-store'
 import { transactionRecorder } from './transaction-recorder'
-import { useAccountDataStore } from '@/store/account-data-store'
+import { useAccountDataStore, waitForAccountDataHydration } from '@/store/account-data-store'
 import {
   syncScheduler,
   SYNC_KEEPALIVE_ALARM,
@@ -185,6 +184,7 @@ import { AutoLockCoordinator, WALLET_AUTO_LOCK_ALARM } from './auto-lock'
 import { credentialLifecycle } from './credential-lifecycle'
 import { credentialSession } from './credential-session'
 import { switchActiveAccountPersistently } from './account-switch'
+import type { ZcashWalletCore } from '@/core/zcash/wallet-core'
 import {
   getContentScriptSenderOrigin,
   getOwnExtensionSenderContext,
@@ -275,11 +275,9 @@ import {
   computeEvmSigningPayloadFingerprint,
   createConfiguredEvmRpcClient,
   EvmRpcError,
-  EvmTransactionError,
   type EvmSigningPreparePayload,
   ChromeSessionEvmPendingTransferStore,
   type PeaEvmExecutionAccount,
-  type DetectedEvmAssetCoordinator,
   type UserEvmAssetCoordinator
 } from '@/infrastructure/chains/evm'
 import { estimateEvmFirstConfirmation } from './evm-confirmation-estimate'
@@ -303,6 +301,7 @@ import {
   type PortfolioScope
 } from '@/core/portfolio'
 import { mapEvmWalletRuntimeError } from './evm-wallet-runtime-error'
+import { getErrorCause } from '@/lib/errors'
 import {
   isNewWalletFamilyEnabled,
   resolveBitcoinFeatureRuntimePolicy,
@@ -392,7 +391,7 @@ import {
 import { ChromeSessionSolanaPendingTransferStore } from '@/infrastructure/chains/solana'
 import { ChromeSessionNearPendingTransferStore } from '@/infrastructure/chains/near'
 
-import { validateVotingDecisions } from '@/lib/voting'
+import { handleZcashVotingMessage } from './zcash-voting-messages'
 
 import { BitcoinMultichainDerivationClient } from '@/infrastructure/keyring/multichain/bitcoin-derivation-client'
 import type { NetworkAccountMetadataInput } from '@/infrastructure/keyring/network-account-metadata-coordinator'
@@ -446,15 +445,13 @@ import { readLedgerProvisioningCredential } from './ledger-signing-bridge'
 
 import type { ChromeTokenVisibilityRepository } from '@/infrastructure/portfolio/chrome-token-visibility'
 import type { DetectedEvmAssetRecord, UserEvmAssetRecord } from '@/core/chains/user-assets'
-import { createBackgroundUserEvmAssetRuntime } from './user-evm-assets'
+import type { DetectedEvmAssetCoordinator } from '@/services/tokens/detected-evm-asset-coordinator'
+import { backgroundTokenTradability, createBackgroundUserEvmAssetRuntime } from './user-evm-assets'
 import type { SwapToken } from '@/core/services/intents-api'
 import { ASSET_PRICE_ALARM, ASSET_PRICE_PORT } from '@/core/prices/asset-price-channel'
 import { createBackgroundAssetPriceStore } from '@/store/price/background'
 import { backgroundSwapTokenCatalog, SWAP_CATALOG_REFRESH_ALARM } from './swap-token-catalog'
-import {
-  resolveManagedIntentsAssets,
-  resolveSwapTokenAssetIds
-} from '@/core/services/intents-managed-assets'
+import { resolveManagedIntentsAssets } from '@/core/services/intents-managed-assets'
 import { getBundledInitialProductAssetDefinitions } from '@/core/chains/registry'
 import { MAINNET_STARTER_PORTFOLIO_ASSET_IDS } from '@/core/chains/registry/product-chain-definitions'
 import {
@@ -711,7 +708,7 @@ observeLegacyTransactionCommits((accountKey, previous, current) => {
     }
     const prior = before.get(transaction.id)
     if (prior?.destinationTxHash === hash && prior.status !== 'failed') continue
-    void refreshLegacySwapReceipt(scope, binding, hash).catch(() => {})
+    void refreshLegacySwapReceipt(scope, binding, hash).catch(console.error)
   }
   void Promise.resolve()
     .then(() =>
@@ -788,11 +785,7 @@ const rheaSwapTransactionMonitor = rheaSwapService
           },
           markNeedsCatchUp: markWalletNeedsCatchUp,
           catchUp: catchUpAfterOnChainTx,
-          onCatchUpError: error => {
-            console.warn('[RHEA Swap Monitor] Zcash destination catch-up failed', {
-              errorName: error instanceof Error ? error.name : 'UnknownError'
-            })
-          }
+          onCatchUpError: console.error
         }),
       refreshPortfolio: async ({ scope, chainIds }) => {
         await balanceStore.invalidate({ network: DEFAULT_NETWORK, ...scope }, chainIds)
@@ -1182,6 +1175,9 @@ async function dispatchDAppChainRequest(
   expectedChainId?: string
 ): Promise<unknown> {
   if (chainId === 'evm') {
+    const isConnect =
+      request.method === 'eth_requestAccounts' || request.method === 'wallet_requestPermissions'
+    const previousChainId = isConnect ? (await evmDAppOrigins.get(origin)).getCaip2ChainId() : null
     const result = await evmDAppOrigins.request(
       {
         method: request.method as EvmDAppRuntimeMethod,
@@ -1199,23 +1195,8 @@ async function dispatchDAppChainRequest(
         await assertCaip25MethodPermission(chainId, request.method, origin, activeChainId)
       }
     )
-    if (
-      request.method === 'eth_requestAccounts' ||
-      request.method === 'wallet_requestPermissions'
-    ) {
-      const evm = await evmDAppOrigins.get(origin)
-      if (!(await dappManager.getEvmNetworkState(origin))) {
-        await dappManager.setEvmActiveChain(origin, evm.getCaip2ChainId(), {
-          approve: true,
-          expectedActiveChainId: null
-        })
-      }
-    }
-    if (
-      request.method === 'eth_requestAccounts' ||
-      request.method === 'wallet_requestPermissions' ||
-      request.method === 'wallet_revokePermissions'
-    ) {
+    if (previousChainId !== null) await notifyEvmSiteChainChanged(origin, previousChainId)
+    if (isConnect || request.method === 'wallet_revokePermissions') {
       await multichainSessionDAppHandler?.notifySessionChanged(origin)
     }
     if (request.method === 'wallet_revokePermissions') evmDAppOrigins.invalidate(origin)
@@ -1536,7 +1517,8 @@ async function reloadMultichainRuntime(
   const userAssets = await createBackgroundUserEvmAssetRuntime(
     catalog,
     customEvmNetworks,
-    priceStore
+    priceStore,
+    refreshIntentsProtocolAssets
   )
   userEvmAssetCoordinator = userAssets.coordinator
   detectedEvmAssetCoordinator = userAssets.detectedCoordinator
@@ -1685,6 +1667,12 @@ async function reloadMultichainRuntime(
   evmDAppOrigins = new EvmDAppOriginRuntime({
     readChainId: async origin =>
       (await dappManager.getEvmNetworkState(origin))?.activeChainId ?? activeEvm.chainId,
+    readReconnectChainId: async origin => {
+      const preferred = await dappManager.getEvmReconnectChainId(origin)
+      if (!preferred || !catalog.some(network => network.chainId === preferred)) return undefined
+      const active = await accountNetworksCoordinator.readActiveAccount()
+      return active?.chainIds.includes(preferred) ? preferred : undefined
+    },
     createHandler: chainId => {
       const network = catalog.find(item => item.chainId === chainId)
       if (!network)
@@ -1952,14 +1940,15 @@ async function refreshMultichainRuntimeForUserAssets(
 }
 
 async function readTokenDisplayPolicy(): Promise<TokenDisplayPolicy> {
-  const overrides = await tokenVisibility?.readUserOverrides().catch(() => undefined)
-  const networks = resolveEvmNetworkCatalog(DEFAULT_NETWORK, getActiveChainEndpointSettings())
+  const [overrides, allowedAssetIds] = await Promise.all([
+    tokenVisibility?.readUserOverrides().catch(() => undefined),
+    backgroundTokenTradability[DEFAULT_NETWORK].readAllowedAssetIds({
+      evmNetworks: resolveEvmNetworkCatalog(DEFAULT_NETWORK, getActiveChainEndpointSettings()),
+      detectedAssets: detectedEvmAssetRecords
+    })
+  ])
   return {
-    allowedAssetIds: resolveSwapTokenAssetIds(
-      getCachedBackgroundRheaSwapTokens(),
-      DEFAULT_NETWORK,
-      networks
-    ),
+    allowedAssetIds,
     visibleAssetIds: new Set([
       ...(overrides?.visibleAssetIds ?? []),
       ...(DEFAULT_NETWORK === 'mainnet' ? MAINNET_STARTER_PORTFOLIO_ASSET_IDS : []),
@@ -2315,8 +2304,6 @@ if (__EXTENSION_UPDATES_ENABLED__) {
   initializeExtensionUpdates()
 }
 
-const debugLogsEnabled = typeof __DEBUG_LOGS__ !== 'boolean' || __DEBUG_LOGS__
-let forwardedDiagnosticSequence = 0
 logger.configureDiagnostics(appendDiagnosticLog)
 configureLedgerSigningCoordinator(async scope => {
   if (networkRestartRequired || !(await credentialSession.hasUnlockSession()))
@@ -2387,7 +2374,7 @@ enqueueExtensionDisplayModeUpdate(initializeExtensionDisplayMode).catch(error =>
 
 // Network-bound services start only after the persisted global mode is resolved.
 const multichainStartupReady = runtimeNetworkReady.then(async () => {
-  void backgroundSwapTokenCatalog.prepareCacheStorage().catch(() => {})
+  void backgroundSwapTokenCatalog.prepareCacheStorage().catch(console.error)
   await prepareWalletStoreForUse()
   await accountContextTransition
     .runActiveOperation(() => credentialLifecycle.reconcileNativeWalletDeletions())
@@ -2401,37 +2388,18 @@ const multichainStartupReady = runtimeNetworkReady.then(async () => {
     })
   await scheduleMultichainRuntimeReload()
   if (DEFAULT_NETWORK === 'mainnet' && rheaSwapService) {
-    void prewarmBackgroundRheaSwapCatalog(getStartupSwapChainIds()).catch(error => {
-      console.warn(
-        '[RHEA Swap] Token catalog prewarm failed:',
-        error instanceof Error ? error.name : 'UnknownError'
-      )
-    })
+    void prewarmBackgroundRheaSwapCatalog(getStartupSwapChainIds()).catch(console.error)
   }
   if (DEFAULT_NETWORK === 'mainnet') {
-    void backgroundSwapTokenCatalog.refresh().catch(error => {
-      console.warn(
-        '[Intents assets] Startup token catalog prewarm failed:',
-        error instanceof Error ? error.name : 'UnknownError'
-      )
-    })
+    void backgroundSwapTokenCatalog.refresh().catch(console.error)
   }
 })
 
 function rheaSignedRecoveryJobs() {
   return [
-    {
-      name: 'EVM',
-      recover: () => rheaSwapEvmSignatureCoordinator?.recoverSigned() ?? Promise.resolve(0)
-    },
-    {
-      name: 'Solana',
-      recover: () => rheaSwapSolanaCoordinator?.recoverSigned() ?? Promise.resolve(0)
-    },
-    {
-      name: 'NEAR',
-      recover: () => rheaSwapNearCoordinator?.recoverSigned() ?? Promise.resolve(0)
-    }
+    () => rheaSwapEvmSignatureCoordinator?.recoverSigned() ?? Promise.resolve(0),
+    () => rheaSwapSolanaCoordinator?.recoverSigned() ?? Promise.resolve(0),
+    () => rheaSwapNearCoordinator?.recoverSigned() ?? Promise.resolve(0)
   ]
 }
 
@@ -2445,14 +2413,10 @@ const backgroundNetworkServicesReady = multichainStartupReady
       zcashTxMonitor.init(),
       solanaTransactionMonitor?.init(),
       nearTransactionMonitor?.init(),
-      rheaSwapTransactionMonitor?.init().catch(error => {
-        console.warn('[RHEA Swap Monitor] Startup poll failed:', error)
-      }) ?? Promise.resolve()
+      rheaSwapTransactionMonitor?.init().catch(console.error) ?? Promise.resolve()
     ])
     if (await recoverSignedRheaSwaps(rheaSignedRecoveryJobs())) {
-      await scheduleRheaSwapTransactionMonitorRetry().catch(error => {
-        console.warn('[RHEA Swap Monitor] Could not schedule signed recovery retry:', error)
-      })
+      await scheduleRheaSwapTransactionMonitorRetry().catch(console.error)
     }
     void refreshIntentsProtocolAssets().catch(error => {
       console.warn('[Intents assets] Protocol token catalog is unavailable', error)
@@ -2648,9 +2612,14 @@ let routineTip: { key: string; height: number; observedAt: number } | undefined
 async function requestPeriodicBalanceSync(
   homeSignal?: AbortSignal
 ): Promise<'scheduled' | 'idle' | 'skipped' | 'probe-failed'> {
-  if (homeSignal?.aborted || syncScheduler.isRunning() || syncScheduler.isTxPaused())
+  if (
+    walletLockCleanupPending ||
+    homeSignal?.aborted ||
+    syncScheduler.isRunning() ||
+    syncScheduler.isTxPaused()
+  )
     return 'skipped'
-  await Promise.all([rehydrateWalletStore(), useAccountDataStore.persist.rehydrate()])
+  await Promise.all([rehydrateWalletStore(), waitForAccountDataHydration()])
   const { currentWalletId, currentNetwork, currentAccountId } = useWalletStore.getState()
   if (!currentWalletId || homeSignal?.aborted) return 'skipped'
   const currentAccount = currentAccountId
@@ -2666,6 +2635,7 @@ async function requestPeriodicBalanceSync(
     const state = useWalletStore.getState()
     const account = state.getAccount(currentWalletId, currentAccount.id)
     return (
+      !walletLockCleanupPending &&
       !homeSignal?.aborted &&
       !syncScheduler.isRunning() &&
       !syncScheduler.isTxPaused() &&
@@ -2761,10 +2731,6 @@ chrome.runtime.onConnect.addListener(port => {
     .finally(() => port.disconnect())
 })
 
-syncScheduler.onRoutineYielded = () => {
-  void requestPeriodicBalanceSync().catch(() => {})
-}
-
 chrome.runtime.onConnect.addListener(port => {
   if (balanceStore.attach(port)) return
   if (port.name !== ASSET_PRICE_PORT) return
@@ -2819,7 +2785,7 @@ chrome.alarms.onAlarm.addListener(alarm => {
     return
   }
   if (alarm.name === COMBINED_EVM_SWAP_ALARM) {
-    void multichainStartupReady.then(() => combinedEvmSwap.poll()).catch(() => {})
+    void multichainStartupReady.then(() => combinedEvmSwap.poll()).catch(console.error)
     return
   }
   if (alarm.name === ANALYTICS_OUTBOX_ALARM) {
@@ -2834,7 +2800,7 @@ chrome.alarms.onAlarm.addListener(alarm => {
     .then(() => {
       if (alarm.name === SWAP_CATALOG_REFRESH_ALARM) {
         if (DEFAULT_NETWORK === 'mainnet') {
-          void backgroundSwapTokenCatalog.refresh().catch(() => {})
+          void backgroundSwapTokenCatalog.refresh().catch(console.error)
           void refreshIntentsProtocolAssets().catch(() => {})
         } else {
           void chrome.alarms.clear(SWAP_CATALOG_REFRESH_ALARM)
@@ -2889,9 +2855,7 @@ chrome.alarms.onAlarm.addListener(alarm => {
         void recoverSignedRheaSwapsAndPoll(
           rheaSignedRecoveryJobs(),
           rheaSwapTransactionMonitor
-        ).catch(error => {
-          console.warn('[RHEA Swap Monitor] Poll failed:', error)
-        })
+        ).catch(console.error)
       }
       if (alarm.name === CONFIDENTIAL_FUNDING_MONITOR_ALARM) {
         confidentialFundingCoordinator?.resumeAll().catch(error => {
@@ -3276,130 +3240,11 @@ const handleRuntimeMessage: Parameters<typeof chrome.runtime.onMessage.addListen
   }
 
   if (runtimeMessage.type === 'RUN_ZCASH_VOTING') {
-    const action = runtimeMessage.action
-    const actions = new Set([
-      'discoverRounds',
-      'checkEligibility',
-      'roundStatus',
-      'prepareRound',
-      'roundProposals',
-      'submitDelegation',
-      'submitBallot',
-      'resumeRound',
-      'clearRound'
-    ])
-    const readActions = new Set(['discoverRounds', 'roundStatus', 'roundProposals'])
-    const roundActions = new Set([...actions].filter(value => value !== 'discoverRounds'))
-    const expectedKeys =
-      action === 'discoverRounds'
-        ? ['type', 'action', 'walletId', 'accountId']
-        : action === 'submitBallot'
-          ? ['type', 'action', 'walletId', 'accountId', 'roundId', 'decisions']
-          : ['type', 'action', 'walletId', 'accountId', 'roundId']
-    if (
-      typeof action !== 'string' ||
-      !actions.has(action) ||
-      !hasExactRuntimeKeys(runtimeMessage, expectedKeys) ||
-      typeof runtimeMessage.walletId !== 'string' ||
-      runtimeMessage.walletId.length === 0 ||
-      typeof runtimeMessage.accountId !== 'string' ||
-      runtimeMessage.accountId.length === 0 ||
-      (roundActions.has(action) &&
-        (typeof runtimeMessage.roundId !== 'string' ||
-          runtimeMessage.roundId.length === 0 ||
-          runtimeMessage.roundId.length > 256 ||
-          /[\u0000-\u001f\u007f-\u009f]/.test(runtimeMessage.roundId)))
-    ) {
-      sendResponse({ success: false, error: 'Invalid Zcash voting request' })
-      return true
-    }
-
-    void accountContextTransition
-      .runActiveOperation(async () => {
-        await rehydrateWalletStore()
-        const state = useWalletStore.getState()
-        const walletId = state.currentWalletId
-        const accountId = state.currentAccountId
-        if (!walletId || !accountId) throw new Error('Select an active Zcash account')
-        if (runtimeMessage.walletId !== walletId || runtimeMessage.accountId !== accountId) {
-          throw new Error('Active account changed. Review this action again.')
-        }
-        const wallet = state.getWallet(walletId)
-        if (!wallet || isZcashHardwareKeySource(wallet.keySource)) {
-          throw new Error('Voting requires a software wallet')
-        }
-        await assertActiveBackgroundAccountScope(walletId, accountId)
-        const account = wallet.accounts.find(candidate => candidate.id === accountId)
-        if (!account) throw new Error('Active Zcash account is unavailable')
-        const catalog = await accountNetworksCoordinator.readCatalog()
-        const activeAccount = catalog?.accounts.find(
-          candidate => candidate.active && candidate.accountId === accountId
-        )
-        if (
-          !activeAccount ||
-          activeAccount.walletId !== walletId ||
-          activeAccount.walletSource.kind !== 'software' ||
-          !activeAccount.networks.some(
-            network => network.chainId === getZcashChainId(DEFAULT_NETWORK)
-          )
-        ) {
-          throw new Error('The active account does not support Zcash voting')
-        }
-
-        const readyReadCore = readActions.has(action)
-          ? backgroundZcashWalletRuntime.getReadyAccountCore(walletId, accountId)
-          : null
-        const execute = async () => {
-          const core = readyReadCore ?? (await prepareWalletCoreForTx(walletId, accountId))
-          switch (action) {
-            case 'discoverRounds':
-              return core.discoverVotingRounds()
-            case 'checkEligibility':
-              return core.checkVotingEligibility(runtimeMessage.roundId as string)
-            case 'roundStatus':
-              return core.getVotingRoundStatus(runtimeMessage.roundId as string)
-            case 'prepareRound':
-              return core.prepareVotingRound(runtimeMessage.roundId as string)
-            case 'roundProposals':
-              return core.getVotingRoundProposals(runtimeMessage.roundId as string)
-            case 'submitDelegation': {
-              const binding = await credentialSession.getCredentialBinding(walletId)
-              return core.submitVotingDelegation(runtimeMessage.roundId as string, {
-                credentialGenerationId: binding.credentialGenerationId,
-                globalUnlockEpoch: binding.globalUnlockEpoch
-              })
-            }
-            case 'submitBallot':
-              return core
-                .getVotingRoundProposals(runtimeMessage.roundId as string)
-                .then(proposals =>
-                  core.submitVotingBallot(
-                    runtimeMessage.roundId as string,
-                    validateVotingDecisions(proposals, runtimeMessage.decisions)
-                  )
-                )
-            case 'resumeRound':
-              return core.resumeVotingRound(runtimeMessage.roundId as string)
-            case 'clearRound':
-              return core.clearVotingRound(runtimeMessage.roundId as string)
-          }
-        }
-        if (readyReadCore) {
-          if (!(await credentialSession.hasUnlockSession())) {
-            throw new Error('Wallet locked and no attested credential session is available')
-          }
-          return execute()
-        }
-        return withTxSyncPause(walletId, execute)
-      })
-      .then(result => sendResponse({ success: true, result }))
-      .catch(error =>
-        sendResponse({
-          success: false,
-          error: error instanceof Error ? error.message : 'Zcash voting request failed'
-        })
-      )
-    return true
+    return handleZcashVotingMessage(runtimeMessage, sendResponse, {
+      accountNetworksCoordinator,
+      assertActiveBackgroundAccountScope,
+      prepareWalletCoreForTx
+    })
   }
 
   if (
@@ -3420,13 +3265,7 @@ const handleRuntimeMessage: Parameters<typeof chrome.runtime.onMessage.addListen
       .then(
         result => sendResponse({ result }),
         error => {
-          if (runtimeMessage.type === 'START_COMBINED_EVM_SWAP') {
-            const reason =
-              error instanceof CombinedEvmSwapReviewError
-                ? error.reason
-                : mapEvmWalletRuntimeError(error).code
-            logger.warn(`[Swap] ${runtimeMessage.type} failed (${reason})`)
-          }
+          console.error(error)
           sendResponse({ error: 'Swap review is unavailable. Review the Swap again.' })
         }
       )
@@ -3535,9 +3374,12 @@ const handleRuntimeMessage: Parameters<typeof chrome.runtime.onMessage.addListen
       return true
     })()
       .then(result => sendResponse({ result }))
-      .catch(error =>
-        sendResponse({ error: error instanceof Error ? error.message : 'Swap continuation failed' })
-      )
+      .catch(error => {
+        console.error(error)
+        sendResponse({
+          error: error instanceof Error ? error.message : 'Swap continuation failed'
+        })
+      })
     return true
   }
   if (
@@ -3636,8 +3478,12 @@ const handleRuntimeMessage: Parameters<typeof chrome.runtime.onMessage.addListen
       return true
     }
 
-    if (rpcMessage.method === 'wallet.exportViewingKey') {
-      sendResponse({ error: 'Viewing key Worker RPC is Background-only' })
+    if (
+      rpcMessage.method === 'wallet.exportViewingKey' ||
+      rpcMessage.method === 'wallet.processTransparentHistory' ||
+      rpcMessage.method === 'wallet.cancelTransparentHistory'
+    ) {
+      sendResponse({ error: 'Wallet Worker RPC is Background-only' })
       return true
     }
 
@@ -3757,6 +3603,11 @@ const handleRuntimeMessage: Parameters<typeof chrome.runtime.onMessage.addListen
       return true
     }
 
+    if (rpcMessage.method === 'wallet.commitSyncCheckpoint') {
+      sendResponse({ error: 'Worker RPC is Background-only' })
+      return true
+    }
+
     void forwardKeyringRpcToOffscreen(rpcMessage.method, rpcMessage.payload)
       .then(result => sendResponse({ result }))
       .catch(error => {
@@ -3849,86 +3700,14 @@ const handleRuntimeMessage: Parameters<typeof chrome.runtime.onMessage.addListen
     return true
   }
 
-  if (message.type === 'SYNC_PROGRESS') {
-    syncScheduler.applySyncProgressMessage(message)
-    return false
-  }
-
-  if (message.type === 'WORKER_LOG') {
-    void appendDiagnosticLog(
-      {
-        source: 'worker',
-        level:
-          message.level === 'error'
-            ? 'error'
-            : message.level === 'warn'
-              ? 'warn'
-              : message.level === 'info'
-                ? 'info'
-                : 'debug',
-        message: String(message.message),
-        timestamp: Date.now(),
-        sequence: forwardedDiagnosticSequence++
-      },
-      { walletId: message.walletId }
-    ).catch(() => {})
-    if (!debugLogsEnabled) return false
-    if (message.walletId || message.level === 'error' || message.level === 'warn') {
-      const rawLevel = message.level as string
-      const fallbackPrefix = `[Worker ${rawLevel.toUpperCase()}]`
-      const prefix = message.walletId ? logger.getPrefix(message.walletId) : fallbackPrefix
-      const workerMessage = sanitizeDiagnosticMessage(
-        String(message.message).replace(/^\[Worker\]\s*/, '')
-      )
-      const consoleMethod = console[message.level as 'log'] || console.log
-      consoleMethod(prefix, workerMessage)
-    }
-    return false
-  }
-
-  if (message.type === 'FORWARD_WALLET_LOG') {
-    const { level, walletId, message: logMessage } = message.payload
-    void appendDiagnosticLog(
-      {
-        source: 'offscreen',
-        level: level === 'error' ? 'error' : level === 'warn' ? 'warn' : 'debug',
-        message: logMessage,
-        timestamp: Date.now(),
-        sequence: forwardedDiagnosticSequence++
-      },
-      { walletId }
-    ).catch(() => {})
-    if (!debugLogsEnabled) return false
-    const prefix = logger.getPrefix(walletId)
-    const consoleMethod = console[level as 'log'] || console.log
-    consoleMethod(prefix, sanitizeDiagnosticMessage(logMessage))
-    return false
-  }
-
-  if (message.type === 'APPEND_DIAGNOSTIC_LOG') {
-    const entry = parseDiagnosticLogDraft(message.entry)
-    if (!entry) {
-      sendResponse({ success: false, error: 'Invalid diagnostic log entry' })
-      return true
-    }
-    const source =
-      getOwnExtensionSenderContext(sender, chrome.runtime.id) === 'offscreen-document'
-        ? 'offscreen'
-        : 'popup'
-    appendDiagnosticLog({ ...entry, source }).then(
-      () => sendResponse({ success: true }),
-      () => sendResponse({ success: false, error: 'Diagnostic logging is unavailable' })
+  if (
+    handleDiagnosticLogMessage(
+      message,
+      sendResponse,
+      () => getOwnExtensionSenderContext(sender, chrome.runtime.id) === 'offscreen-document'
     )
+  )
     return true
-  }
-
-  if (message.type === 'EXPORT_DIAGNOSTIC_LOGS') {
-    exportDiagnosticLogs().then(
-      exported => sendResponse({ success: true, ...exported }),
-      () => sendResponse({ success: false, error: 'Diagnostic export is unavailable' })
-    )
-    return true
-  }
 
   if (message.type === 'ANALYTICS_EVENT' || message.type === 'ANALYTICS_PAGE_VIEW') {
     handleAnalyticsMessage(message)
@@ -4608,11 +4387,12 @@ const handleRuntimeMessage: Parameters<typeof chrome.runtime.onMessage.addListen
     message.type === 'CANCEL_RHEA_SWAP_NEAR' ||
     message.type === 'RECORD_RHEA_SWAP_SUBMISSION' ||
     message.type === 'REPORT_RHEA_SWAP_SUBMISSION' ||
-    message.type === 'GET_RHEA_SWAP_ORDER_STATUS' ||
     message.type === 'DISCARD_RHEA_SWAP'
   ) {
     if (!rheaSwapService || !rheaSwapEvmSignatureCoordinator) {
-      sendResponse({ error: 'RHEA Swap is unavailable in this build or network' })
+      const error = 'RHEA Swap is unavailable in this build or network'
+      console.error(error)
+      sendResponse({ error })
       return true
     }
     const solanaCoordinator = rheaSwapSolanaCoordinator
@@ -4623,7 +4403,9 @@ const handleRuntimeMessage: Parameters<typeof chrome.runtime.onMessage.addListen
         message.type === 'CANCEL_RHEA_SWAP_SOLANA') &&
       !solanaCoordinator
     ) {
-      sendResponse({ error: 'RHEA Swap Solana execution is unavailable in this build' })
+      const error = 'RHEA Swap Solana execution is unavailable in this build'
+      console.error(error)
+      sendResponse({ error })
       return true
     }
     if (
@@ -4632,7 +4414,9 @@ const handleRuntimeMessage: Parameters<typeof chrome.runtime.onMessage.addListen
         message.type === 'CANCEL_RHEA_SWAP_NEAR') &&
       !nearCoordinator
     ) {
-      sendResponse({ error: 'RHEA Swap NEAR execution is unavailable in this build' })
+      const error = 'RHEA Swap NEAR execution is unavailable in this build'
+      console.error(error)
+      sendResponse({ error })
       return true
     }
     const runScopedSwap = <T>(
@@ -4731,9 +4515,51 @@ const handleRuntimeMessage: Parameters<typeof chrome.runtime.onMessage.addListen
                 rheaSwapService.prepare(message.quoteHandle as string)
               )
             : message.type === 'GET_RHEA_SWAP_EVM_PLAN'
-              ? runScopedSwap(message.quoteHandle as string, () =>
-                  rheaSwapService.readEvmTransactionPlan(message.quoteHandle as string)
-                )
+              ? (async () => {
+                  const quoteHandle = message.quoteHandle as string
+                  const binding = message.binding
+                    ? parseRheaSwapTransactionBinding(message.binding)
+                    : undefined
+                  return runScopedSwap(
+                    quoteHandle,
+                    () =>
+                      binding
+                        ? rheaSwapService.estimateEvmTransactionPlan(
+                            quoteHandle,
+                            binding.executionId,
+                            async ({ transaction, approval }, sender) => {
+                              if (
+                                !approval ||
+                                !evmFeatureRuntimePolicy.newOperationsEnabled ||
+                                binding.origin.chainId !== `eip155:${transaction.chainId}` ||
+                                binding.sourceTarget.toLowerCase() !== transaction.to.toLowerCase()
+                              )
+                                return undefined
+                              const network = resolveEvmNetworkCatalog(
+                                DEFAULT_NETWORK,
+                                getActiveChainEndpointSettings()
+                              ).find(candidate => candidate.chainId === binding.origin.chainId)
+                              if (!network || !hasBackgroundEvmTransferCapability(network))
+                                return undefined
+                              const rpc = createConfiguredEvmRpcClient(DEFAULT_NETWORK, network)
+                              const toCall = ({ to, data, value }: typeof transaction) => ({
+                                from: sender,
+                                to,
+                                data,
+                                valueRaw: value
+                              })
+                              return rpc.estimateGasAfterCall(
+                                toCall(approval.transaction),
+                                toCall(transaction),
+                                AbortSignal.timeout(5_000)
+                              )
+                            }
+                          )
+                        : rheaSwapService.readEvmTransactionPlan(quoteHandle),
+                    message.executionMode as 'main' | 'private' | undefined,
+                    binding
+                  )
+                })()
               : message.type === 'GET_RHEA_SWAP_EVM_SIGNATURE_PLAN'
                 ? runScopedSwap(message.quoteHandle as string, () =>
                     rheaSwapService.readEvmSignaturePlan(message.quoteHandle as string)
@@ -4836,18 +4662,14 @@ const handleRuntimeMessage: Parameters<typeof chrome.runtime.onMessage.addListen
                                       ? rheaSwapService.reportSubmission(
                                           message.quoteHandle as string
                                         )
-                                      : message.type === 'GET_RHEA_SWAP_ORDER_STATUS'
-                                        ? rheaSwapService.getOrderStatus(
-                                            message.quoteHandle as string
-                                          )
-                                        : message.type === 'SELECT_RHEA_SWAP_ROUTE'
-                                          ? runScopedSwap(message.quoteHandle as string, () =>
-                                              rheaSwapService.selectRoute(
-                                                message.quoteHandle as string,
-                                                message.routeIndex as number
-                                              )
+                                      : message.type === 'SELECT_RHEA_SWAP_ROUTE'
+                                        ? runScopedSwap(message.quoteHandle as string, () =>
+                                            rheaSwapService.selectRoute(
+                                              message.quoteHandle as string,
+                                              message.routeIndex as number
                                             )
-                                          : rheaSwapService.discard(message.quoteHandle as string)
+                                          )
+                                        : rheaSwapService.discard(message.quoteHandle as string)
     void operation
       .then(result => {
         sendResponse(
@@ -4861,11 +4683,7 @@ const handleRuntimeMessage: Parameters<typeof chrome.runtime.onMessage.addListen
       })
       .catch(error => {
         const safeMessage = getSafeRheaSwapRuntimeErrorMessage(error)
-        console.error('[RHEA Swap] Request failed', {
-          operation: message.type,
-          errorName: error instanceof Error ? error.name : 'UnknownError',
-          errorMessage: safeMessage
-        })
+        console.error(getErrorCause(error))
         sendResponse({ error: safeMessage })
       })
     return true
@@ -5117,23 +4935,21 @@ const handleRuntimeMessage: Parameters<typeof chrome.runtime.onMessage.addListen
         sendResponse({ result })
       })
       .catch(error => {
-        logger.warn(
-          `[EVM Transfer] ${message.type} failed (${error instanceof Error ? error.name : 'UnknownError'})`
-        )
-        console.error('[EVM Transfer] Request failed', {
-          operation: message.type,
-          errorName: error instanceof Error ? error.name : 'UnknownError',
-          errorMessage: error instanceof Error ? error.message : 'EVM transfer request failed',
-          ...(error instanceof EvmRpcError
-            ? { rpcErrorCode: error.code, rpcCode: error.rpcCode, rpcMethod: error.rpcMethod }
-            : error instanceof EvmTransactionError && error.rpcFailure
-              ? {
-                  rpcErrorCode: error.code,
-                  rpcCode: error.rpcFailure.code,
-                  rpcMethod: error.rpcFailure.method
-                }
+        if (message.rheaSwapBinding || message.nearIntentsBinding) {
+          console.error(getErrorCause(error))
+        } else {
+          logger.warn(
+            `[EVM Transfer] ${message.type} failed (${error instanceof Error ? error.name : 'UnknownError'})`
+          )
+          console.error('[EVM Transfer] Request failed', {
+            operation: message.type,
+            errorName: error instanceof Error ? error.name : 'UnknownError',
+            errorMessage: error instanceof Error ? error.message : 'EVM transfer request failed',
+            ...(error instanceof EvmRpcError
+              ? { rpcErrorCode: error.code, rpcCode: error.rpcCode, rpcMethod: error.rpcMethod }
               : {})
-        })
+          })
+        }
         sendResponse({ error: mapEvmWalletRuntimeError(error, message.type) })
       })
     return true
@@ -5577,8 +5393,6 @@ const handleRuntimeMessage: Parameters<typeof chrome.runtime.onMessage.addListen
 
   if (message.type === 'ADD_SOFTWARE_WALLET') {
     enqueueWalletSessionTransition(async () => {
-      // Provisioning and activation share one pause: resuming between them can
-      // start sync readiness work that the account switch then waits to stop.
       syncScheduler.pauseForTx()
       try {
         const result = await accountContextTransition.runActiveOperation(() =>
@@ -5878,10 +5692,14 @@ const handleRuntimeMessage: Parameters<typeof chrome.runtime.onMessage.addListen
   }
 
   if (message.type === 'GET_ZCASH_FEE_QUOTE') {
-    withSelectedZcashAccountOperation(undefined, async (walletId, accountId) => {
-      const core = await prepareWalletCoreForTx(walletId, accountId)
-      return core.getFeeQuote()
-    })
+    withSelectedZcashAccountOperation(
+      undefined,
+      async (walletId, accountId) => {
+        const core = await prepareWalletCoreForTx(walletId, accountId)
+        return core.getFeeQuote()
+      },
+      core => core.getFeeQuote()
+    )
       .then(feeQuote => sendResponse({ success: true, feeQuote }))
       .catch(error =>
         sendResponse({ error: error instanceof Error ? error.message : String(error) })
@@ -5890,18 +5708,22 @@ const handleRuntimeMessage: Parameters<typeof chrome.runtime.onMessage.addListen
   }
 
   if (message.type === 'WAIT_FOR_ZCASH_ACCOUNT_READY') {
-    withSelectedZcashAccountOperation(undefined, async () => {
-      await assertCurrentZcashNetworkEnabled()
-      await rehydrateWalletStore()
-      await backgroundZcashWalletRuntime.initialize()
-      if (
-        backgroundZcashWalletRuntime.isLocked() &&
-        !(await restoreBackgroundZcashRuntimeFromSession())
-      ) {
-        throw new Error('Wallet is locked. Please unlock and try again.')
-      }
-      await backgroundZcashWalletRuntime.waitForAccountReady(message.timeoutMs)
-    })
+    withSelectedZcashAccountOperation(
+      undefined,
+      async () => {
+        await assertCurrentZcashNetworkEnabled()
+        await rehydrateWalletStore()
+        await backgroundZcashWalletRuntime.initialize()
+        if (
+          backgroundZcashWalletRuntime.isLocked() &&
+          !(await restoreBackgroundZcashRuntimeFromSession())
+        ) {
+          throw new Error('Wallet is locked. Please unlock and try again.')
+        }
+        await backgroundZcashWalletRuntime.waitForAccountReady(message.timeoutMs)
+      },
+      async () => {}
+    )
       .then(() => sendResponse({ success: true }))
       .catch(error =>
         sendResponse({
@@ -6119,9 +5941,10 @@ const handleRuntimeMessage: Parameters<typeof chrome.runtime.onMessage.addListen
         pendingRequestsManager.cancelContext(walletId, accountId)
         cancelAllKeystoneEvmSigning('Account network changed. Review this action again.')
         await cancelAllLedgerSigning('Account network changed. Review this action again.')
-        syncScheduler.pauseForTx()
+        const zcashChanged = disableZcash || enableZcash
+        if (zcashChanged) syncScheduler.pauseForTx()
         try {
-          if (disableZcash || enableZcash) {
+          if (zcashChanged) {
             if (!(await syncScheduler.quiesceWalletForMutation(walletId))) {
               throw new Error('Wallet sync did not stop before changing networks')
             }
@@ -6157,7 +5980,7 @@ const handleRuntimeMessage: Parameters<typeof chrome.runtime.onMessage.addListen
           })
           return { families }
         } finally {
-          syncScheduler.resumeAfterTx()
+          if (zcashChanged) syncScheduler.resumeAfterTx()
         }
       })
       .then(result => sendResponse({ success: true, ...result }))
@@ -6309,18 +6132,13 @@ const handleRuntimeMessage: Parameters<typeof chrome.runtime.onMessage.addListen
           walletId: message.walletId,
           accountId: message.accountId
         })
+        await waitForAccountDataHydration()
         await switchActiveAccountPersistently(message.walletId, message.accountId)
         const assertCurrent = captureAccountSwitchCompletion(message.walletId, message.accountId)
-        if (!backgroundZcashWalletRuntime.isLocked()) {
-          await backgroundZcashWalletRuntime.ensureWalletCoreAccount(
-            message.walletId,
-            message.accountId
-          )
-        }
         assertCurrent()
-        syncScheduler.onAccountSwitched(message.walletId)
         await handleAccountSwitched()
         assertCurrent()
+        syncScheduler.onAccountSwitched(message.walletId)
       })
       .then(() => sendResponse({ success: true }))
       .catch(error => sendResponse({ error: error.message }))
@@ -6365,10 +6183,11 @@ const handleRuntimeMessage: Parameters<typeof chrome.runtime.onMessage.addListen
   }
 
   if (message.type === 'GET_SYNC_STATE') {
-    const { currentWalletId, currentAccountId } = useWalletStore.getState()
-    const wid = message.walletId || currentWalletId
-    const aid = message.accountId || currentAccountId
-    sendResponse(syncScheduler.getSyncState(wid, aid))
+    void Promise.all([runtimeNetworkReady, waitForHydration(), waitForAccountDataHydration()])
+      .then(([network]) => {
+        sendResponse(syncScheduler.getSyncState(message.walletId, message.accountId, network))
+      })
+      .catch(() => sendResponse({ error: 'Unable to read Zcash sync state' }))
     return true
   }
 
@@ -6700,18 +6519,21 @@ const handleRuntimeMessage: Parameters<typeof chrome.runtime.onMessage.addListen
 
   if (message.type === 'START_RHEA_SWAP_MONITOR') {
     if (!rheaSwapTransactionMonitor) {
-      sendResponse({ success: false, error: 'RHEA Swap monitor is unavailable' })
+      const error = 'RHEA Swap monitor is unavailable'
+      console.error(error)
+      sendResponse({ success: false, error })
       return true
     }
     rheaSwapTransactionMonitor
       .add(message.transaction)
       .then(() => sendResponse({ success: true }))
-      .catch(error =>
+      .catch(error => {
+        console.error(error)
         sendResponse({
           success: false,
           error: error instanceof Error ? error.message : 'Failed to start RHEA Swap monitor'
         })
-      )
+      })
     return true
   }
 
@@ -6969,7 +6791,10 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   if (isRuntimeRecord(message) && handleEvmWalletChoiceMessage(message, sender, sendResponse)) {
     return true
   }
-  if (isRuntimeRecord(message) && message.type === 'GET_WALLET_SESSION_STATE') {
+  if (
+    isRuntimeRecord(message) &&
+    (message.type === 'GET_WALLET_SESSION_STATE' || message.type === 'GET_SYNC_STATE')
+  ) {
     return handleRuntimeMessage(message, sender, sendResponse)
   }
   if (
@@ -7494,7 +7319,7 @@ function handleWalletCreated(
  * Handle wallet lock event
  * Preserves dApp connections (EIP-1193 standard: lock ≠ disconnect)
  */
-function beginWalletLockQuiesce(): Promise<
+async function beginWalletLockQuiesce(): Promise<
   { readonly success: true } | { readonly success: false; readonly error: unknown }
 > {
   zcashRecoveryScopeVersion++
@@ -7505,10 +7330,14 @@ function beginWalletLockQuiesce(): Promise<
   syncScheduler.pauseForTx()
   syncScheduler.abortSync()
   const walletId = useWalletStore.getState().currentWalletId
-  return (walletId ? getWorkerClient(walletId).reconcileWallet(true) : Promise.resolve(true)).then(
-    () => ({ success: true as const }),
-    (error: unknown) => ({ success: false as const, error })
-  )
+  try {
+    if (walletId && !(await syncScheduler.waitForWalletSyncIdle(walletId, 30_000))) {
+      await getWorkerClient(walletId).reconcileWallet(true)
+    }
+    return { success: true }
+  } catch (error) {
+    return { success: false, error }
+  }
 }
 
 async function completeWalletLock(
@@ -7668,7 +7497,8 @@ function withZcashAccountOperation<T>(walletId: string, operation: () => Promise
 
 async function withSelectedZcashAccountOperation<T>(
   expectedWalletId: string | undefined,
-  operation: (walletId: string, accountId: string) => Promise<T>
+  operation: (walletId: string, accountId: string) => Promise<T>,
+  whenReady?: (core: ZcashWalletCore) => Promise<T>
 ): Promise<T> {
   await rehydrateWalletStore()
   const { currentWalletId, currentAccountId, currentNetwork } = useWalletStore.getState()
@@ -7680,6 +7510,20 @@ async function withSelectedZcashAccountOperation<T>(
     throw new Error('Active account changed. Review this action again.')
   }
   const accountKey = buildAccountKey(currentNetwork, currentWalletId, currentAccountId)
+  if (whenReady) {
+    const ready = await accountContextTransition.runActiveOperation(async () => {
+      await assertActiveBackgroundAccountScope(currentWalletId, currentAccountId, accountKey)
+      if (!(await credentialSession.hasUnlockSession()) || walletLockCleanupPending) {
+        throw new Error('Wallet is locked. Please unlock and try again.')
+      }
+      const core = backgroundZcashWalletRuntime.getReadyAccountCore(
+        currentWalletId,
+        currentAccountId
+      )
+      return core ? { result: await whenReady(core) } : null
+    })
+    if (ready) return ready.result
+  }
   return withZcashAccountOperation(currentWalletId, async () => {
     await assertActiveBackgroundAccountScope(currentWalletId, currentAccountId, accountKey)
     return operation(currentWalletId, currentAccountId)
@@ -7844,23 +7688,17 @@ async function handleResyncZcashWallet(
 }
 
 async function handleSwitchWalletAccount(walletId: string, accountId: string) {
-  return withSyncPriority(async () => {
-    await rehydrateWalletStore()
-    const sameWallet = useWalletStore.getState().currentWalletId === walletId
-    syncScheduler.abortSync(sameWallet ? walletId : undefined)
-    const syncIdle = sameWallet
-      ? await syncScheduler.waitForWalletSyncIdle(walletId, 30_000)
-      : await syncScheduler.waitForActiveSyncIdle(30_000)
-    if (!syncIdle) throw new Error('Wallet sync did not stop before account switch')
+  await Promise.all([rehydrateWalletStore(), waitForAccountDataHydration()])
+  await backgroundZcashWalletRuntime.initialize()
+  if (!(await credentialSession.hasUnlockSession()) || walletLockCleanupPending) {
+    if (!backgroundZcashWalletRuntime.isLocked()) await backgroundZcashWalletRuntime.lock()
+    throw new Error('Wallet is locked. Please unlock and try again.')
+  }
 
-    await rehydrateWalletStore()
-    await backgroundZcashWalletRuntime.initialize()
-    if (!(await credentialSession.hasUnlockSession()) || walletLockCleanupPending) {
-      if (!backgroundZcashWalletRuntime.isLocked()) await backgroundZcashWalletRuntime.lock()
-      throw new Error('Wallet is locked. Please unlock and try again.')
-    }
-
-    const wallet = useWalletStore.getState().getWallet(walletId)
+  const reuseScan = backgroundZcashWalletRuntime.canSwitchDuringSync(walletId, accountId)
+  const select = async () => {
+    const walletState = useWalletStore.getState()
+    const wallet = walletState.getWallet(walletId)
     if (!wallet) {
       return accountContextTransition.runActiveOperation(async () => {
         const selection = await credentialLifecycle.selectActiveAccount(walletId, accountId)
@@ -7869,33 +7707,27 @@ async function handleSwitchWalletAccount(walletId: string, accountId: string) {
         return { selectionStatus: selection.status, generationId: selection.generationId }
       })
     }
-    const restoreFromSession = backgroundZcashWalletRuntime.getSessionPassword() === null
-    // Restore the selected credential without requiring a Zcash binding for
-    // the previous account. Hardware credentials have no software capsule.
+    const account = walletState.getAccount(walletId, accountId)
     if (
-      restoreFromSession &&
+      account &&
+      isAccountNetworkEnabled(account, walletState.currentNetwork, 'zcash') &&
       !isZcashHardwareKeySource(wallet.keySource) &&
-      !(await credentialSession.bindZcashCredential(walletId))
+      backgroundZcashWalletRuntime.needsSyncCredential(walletId)
     ) {
-      await backgroundZcashWalletRuntime.lock().catch(() => {})
-      throw new Error('Wallet credential is not available in the active session')
+      await credentialSession.getCredentialBinding(walletId)
     }
-    const selection = await switchActiveAccountPersistently(walletId, accountId)
+    const selection = await switchActiveAccountPersistently(walletId, accountId, reuseScan)
     const assertCurrent = captureAccountSwitchCompletion(walletId, accountId)
     pendingRequestsManager.cancelExceptContext(walletId, accountId)
-    if (restoreFromSession) {
-      if (!(await backgroundZcashWalletRuntime.restoreFromCredentialSession(walletId, accountId))) {
-        throw new Error('Wallet credential session could not restore the selected account')
-      }
-    } else {
-      await backgroundZcashWalletRuntime.ensureWalletCoreAccount(walletId, accountId)
-    }
     assertCurrent()
-    syncScheduler.onAccountSwitched(walletId)
     await handleAccountSwitched()
     assertCurrent()
+    if (!reuseScan || !backgroundZcashWalletRuntime.canSwitchDuringSync(walletId, accountId)) {
+      syncScheduler.onAccountSwitched(walletId)
+    }
     return { selectionStatus: selection.status, generationId: selection.generationId }
-  })
+  }
+  return reuseScan ? select() : withSyncPriority(select)
 }
 
 async function synchronizeNativeActiveAccount(walletId: string, accountId: string): Promise<void> {
@@ -7904,16 +7736,7 @@ async function synchronizeNativeActiveAccount(walletId: string, accountId: strin
   await flushWalletStore()
   syncScheduler.onZcashAccountUnavailable()
   pendingRequestsManager.cancelExceptContext(walletId, accountId)
-  await Promise.allSettled([
-    dappHandler.notifyAccountsChanged([]),
-    notifyEvmAccountsChanged(),
-    bitcoinDAppHandler.notifyAccountsChanged(),
-    solanaDAppHandler?.notifyAccountsChanged(),
-    nearDAppHandler?.notifyAccountsChanged(),
-    multichainSessionDAppHandler?.notifyAllSessionsChanged(),
-    balanceStore.refreshActive()
-  ])
-  await chrome.runtime.sendMessage({ type: 'ACCOUNT_CONTEXT_CHANGED' }).catch(() => {})
+  await handleAccountSwitched()
 }
 
 async function handleImportPrivateKeyWallet(input: {
@@ -7921,15 +7744,11 @@ async function handleImportPrivateKeyWallet(input: {
   readonly chainFamily: 'eip155' | 'bip122' | 'solana' | 'near'
   readonly displayName: string
 }) {
-  syncScheduler.pauseForTx()
-  try {
-    syncScheduler.abortSync()
+  return withSyncPriority(async () => {
     const result = await importPrivateKeyWallet(input)
     await synchronizeNativeActiveAccount(result.keyDomainId, result.accountId)
     return result
-  } finally {
-    syncScheduler.resumeAfterTx()
-  }
+  })
 }
 
 /**

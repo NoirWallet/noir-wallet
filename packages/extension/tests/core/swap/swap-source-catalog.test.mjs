@@ -236,6 +236,7 @@ it('shares a repaired destination snapshot and retains it after a failed explici
   let calls = 0
   const client = new RheaSwapCatalogClient({
     baseUrl: 'https://catalog.example',
+    accessTokens: { send: '', swap: '' },
     retry: { maxRetries: 0 },
     fetch: async (url, init) => {
       assert.equal(new Request(url, init).cache, 'default')

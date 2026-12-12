@@ -53,7 +53,8 @@ import {
   buildActivityExecutionAddressModes,
   isActivityRecoveryTransition
 } from '@/popup/services/multichain-activity-presentation'
-import { ActivityTransactionBody, buildActivityTransactionView } from './ActivityTransactionBody'
+import { ActivityTransactionBody } from './ActivityTransactionBody'
+import { buildActivityTransactionView } from '@/popup/services/activity-transaction-model'
 import { resolveScopedZcashActivityTransaction } from '@/popup/services/zcash-activity-detail'
 import { InlineError } from '../common/InlineError'
 import { swapApprovalContinuationClient } from '@/popup/services/swap-approval-continuation-client'
@@ -187,7 +188,7 @@ export function MultichainActivityDetail({
         .getCombined(visibleItem.id)
         .then(progress => {
           if (!cancelled && progress?.status === 'review-required') {
-            setSwapApprovalNotice(progress.message)
+            setSwapApprovalNotice(progress.message ?? null)
           }
         })
         .catch(() => {})

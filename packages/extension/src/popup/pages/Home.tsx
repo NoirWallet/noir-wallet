@@ -6,6 +6,10 @@ import { DAppConnectPrompt } from '../components/dapp/DAppConnectPrompt'
 import { ConnectedDAppBar } from '../components/dapp/ConnectedDAppBar'
 import { HomeDAppList } from '../components/dapp/HomeDAppList'
 import { AccountSwitcher } from '../components/account/AccountSwitcher'
+import type { useAccountSwitch } from '../hooks/useAccountSwitch'
+import { AccountTotalValue } from '../components/account/AccountTotalValue'
+import { resolveAccountPortfolioValue } from '../services/account-list-model'
+import { selectZcashUsdPrice } from '../hooks/useAssetPrices'
 import { useIncognitoSetup } from '@/popup/hooks/useIncognitoSetup'
 import { addIncognitoNetworkPath } from '@/popup/services/account-network-presentation'
 import { availableSoftwareAccountFamilies } from '@/popup/services/account-network-selection-client'
@@ -16,11 +20,11 @@ import { useDAppConnection } from '../hooks/useDAppConnection'
 import { useLocation, useNavigate } from '../provider/Router'
 import { useWalletStore } from '@/store/wallet-store'
 import { buildAccountKey, useAccountDataStore } from '@/store/account-data-store'
-import { useZcashBalances, useZcashSyncReadStatus } from '@/popup/hooks/usePortfolioSnapshot'
+import { useZcashBalances } from '@/popup/hooks/usePortfolioSnapshot'
+import { getPortfolioSwitchPreview } from '@/store/balance'
 import { getAccountDisplayName } from '@/lib/format'
 import { isZcashHardwareKeySource } from '@/core/wallet/hardware-wallet-data'
 import { useSpeedUp } from '../hooks/useSpeedUp'
-import { useResyncZcash } from '../hooks/useResyncZcash'
 import { useHomeZcashTipProbe } from '../hooks/useHomeZcashTipProbe'
 import { Popover, PopoverContent, PopoverTrigger } from '../components/ui/popover'
 import { ExtensionUpdateBanner } from '../components/shell/ExtensionUpdateBanner'
@@ -37,7 +41,6 @@ import { MultichainPortfolioPanel } from '../components/portfolio/MultichainPort
 import { Button } from '../components/ui/button'
 import { HomeShieldProviders } from '../components/portfolio/ShieldProviderGrid'
 import { resolveConfidentialDetailAssetId } from '@/core/portfolio/near-confidential-holdings'
-import { useHomeZcashSyncIssue } from '../hooks/useHomeZcashSyncIssue'
 import { MultichainActivityPanel } from '../components/transaction/MultichainActivityPanel'
 import { MultichainActivityDetail } from '../components/transaction/MultichainActivityDetail'
 import type { ActivityItem } from '@/core/activity'
@@ -66,7 +69,10 @@ import { DAppExecutionModeClientError } from '../services/dapp-execution-mode-cl
 import { useDialog } from '../hooks/useDialog'
 import { toast } from '@/store/toast-store'
 import type { DAppExecutionMode } from '@/core/dapp/dapp-execution-mode'
-import { resolveEffectiveActiveAccountIdentity } from '../lib/effective-active-account'
+import {
+  resolveEffectiveAccountNetworks,
+  resolveEffectiveActiveAccountIdentity
+} from '../lib/effective-active-account'
 import {
   getHomeAssetBreakdown,
   resolveHomeCachedTotal,
@@ -82,15 +88,22 @@ import {
   resolveSharedSwapPair
 } from '../services/swap-token-selection'
 import { useSwapPreferences } from '@/store/swap-store'
-import { isRetainedV1ZcashOnlyAccount } from '@/core/wallet/account-network-selection'
+import {
+  isAccountNetworkEnabled,
+  isRetainedV1ZcashOnlyAccount
+} from '@/core/wallet/account-network-selection'
+import { WALLET_CONFIG } from '@/config/wallet'
 
 const evmOperationsEnabled = resolveEvmFeatureRuntimePolicy(
   __ENABLED_CHAIN_FEATURE_FLAGS__
 ).newOperationsEnabled
 const canUseSharedPortfolioTotalCache = __ENABLED_CHAIN_FEATURE_FLAGS__.length > 1
 
-export function Home() {
-  const openResyncZcash = useResyncZcash()
+export function Home({
+  switchingTo,
+  onSwitchAccount,
+  onSwitchSettled
+}: ReturnType<typeof useAccountSwitch>) {
   const { confirm } = useDialog()
   const navigate = useNavigate()
   const location = useLocation()
@@ -104,8 +117,8 @@ export function Home() {
   } = useDAppConnection()
   const { requestSpeedUp, speedUpSheet } = useSpeedUp()
   const {
-    getCurrentAccount,
-    getCurrentWallet,
+    getAccount,
+    getWallet,
     currentNetwork,
     currentWalletId,
     currentAccountId,
@@ -114,7 +127,6 @@ export function Home() {
   const portfolioValues = useAccountDataStore(state => state.portfolioValues)
   const setPortfolioValueFor = useAccountDataStore(state => state.setPortfolioValueFor)
   const balances = useZcashBalances()
-  const [syncActionScope, setSyncActionScope] = useState<string | null>(null)
   const [focusTransactionId, setFocusTransactionId] = useState<string | null>(() =>
     new URLSearchParams(location.search).get('transactionId')
   )
@@ -132,38 +144,51 @@ export function Home() {
   const balancesHidden = useSettingsStore(state => state.balancesHidden)
   const setBalancesHidden = useSettingsStore(state => state.setBalancesHidden)
   const {
-    activeAccount: storageV2Account,
+    activeAccount,
     catalog: accountCatalog,
     publicCatalog: publicAccountCatalog,
     loading: accountNetworksLoading,
     error: accountNetworksError,
-    contextChanging: accountContextChanging,
+    contextChanging,
     refresh: refreshAccountNetworks
   } = useActiveAccountNetworks()
 
-  const currentAccount = getCurrentAccount()
-  const currentWallet = getCurrentWallet()
+  useEffect(() => {
+    if (switchingTo?.confirmed && !accountNetworksLoading && !contextChanging) onSwitchSettled()
+  }, [switchingTo, accountNetworksLoading, contextChanging, onSwitchSettled])
+
+  const accountContextChanging = contextChanging || Boolean(switchingTo)
+  const effectiveAccount =
+    switchingTo ??
+    resolveEffectiveActiveAccountIdentity({
+      currentWalletId,
+      currentAccountId,
+      nativeAccount: activeAccount
+    })
+  const effectiveWalletId = effectiveAccount?.walletId ?? null
+  const effectiveAccountId = effectiveAccount?.accountId ?? null
+  const storageV2Account = switchingTo
+    ? resolveEffectiveAccountNetworks(
+        switchingTo.catalog?.accounts ?? [],
+        switchingTo.walletId,
+        switchingTo.accountId
+      )
+    : activeAccount
+  const currentAccount = effectiveAccount
+    ? getAccount(effectiveAccount.walletId, effectiveAccount.accountId)
+    : null
+  const currentWallet = effectiveWalletId ? getWallet(effectiveWalletId) : null
   const showV1NetworkGuide = isRetainedV1ZcashOnlyAccount(
     currentWallet,
     currentAccount,
     currentNetwork
   )
-  const effectiveAccount = resolveEffectiveActiveAccountIdentity({
-    currentWalletId,
-    currentAccountId,
-    nativeAccount: storageV2Account
-  })
-  const effectiveWalletId = effectiveAccount?.walletId ?? null
-  const effectiveAccountId = effectiveAccount?.accountId ?? null
   const { isSyncing, syncProgress, currentHeight, latestHeight, etaMs, syncReason } =
     useAccountDataStore(state => state.getWalletSyncState(currentNetwork, effectiveWalletId ?? ''))
-  const syncReadStatus = useZcashSyncReadStatus(
-    currentNetwork,
-    effectiveWalletId,
-    effectiveAccountId
-  )
   const swapSelections = useSwapPreferences(state => state.tokenSelections)
-  const swapEnabledChains = storageV2Account?.networks.map(network => network.chain)
+  const swapEnabledChains = switchingTo
+    ? undefined
+    : storageV2Account?.networks.map(network => network.chain)
   const swapEnabledChainKey = swapEnabledChains?.map(chain => chain.id).join('|')
   useEffect(() => {
     if (
@@ -199,14 +224,20 @@ export function Home() {
       if (timeoutId !== undefined) window.clearTimeout(timeoutId)
     }
   }, [effectiveWalletId, effectiveAccountId, currentNetwork, swapEnabledChainKey, swapSelections])
+  const activeTab = resolveHomeDefaultTab(location.search)
+  const walletAssets = useWalletAssets(effectiveWalletId, effectiveAccountId, {
+    enabled: !switchingTo,
+    priceDemand: activeTab === 'assets' ? { kind: 'assets' } : undefined
+  })
+  const { refresh: refreshWalletAssets, prices: assetPrices } = walletAssets
   const {
     model: portfolioSnapshot,
     status: portfolioSnapshotStatus,
     settled: portfolioSettled,
-    initialChainBalancesPending,
-    refresh: refreshWalletAssets,
-    prices: assetPrices
-  } = useWalletAssets(effectiveWalletId, effectiveAccountId)
+    initialChainBalancesPending
+  } = switchingTo
+    ? getPortfolioSwitchPreview(switchingTo.walletId, switchingTo.accountId)
+    : walletAssets
   const refreshPortfolio = useCallback(
     async (forceDiscovery = false) => {
       await refreshWalletAssets(forceDiscovery, { forceDiscovery })
@@ -237,7 +268,9 @@ export function Home() {
     storageV2Account?.networks.some(network => network.chain.family === 'evm') ??
     Boolean(evmOperationsEnabled && currentAccount)
   const dappExecutionMode = useDAppExecutionMode(
-    Boolean(supportsEvmDAppExecutionMode && effectiveWalletId && effectiveAccountId),
+    Boolean(
+      !switchingTo && supportsEvmDAppExecutionMode && effectiveWalletId && effectiveAccountId
+    ),
     effectiveWalletId,
     effectiveAccountId,
     currentNetwork
@@ -269,6 +302,7 @@ export function Home() {
     }
   }, [modeScopeKey])
   const accountDisplayName =
+    switchingTo?.name ??
     storageV2Account?.accountDisplayName ??
     (currentAccount && currentWalletId
       ? getAccountDisplayName(
@@ -280,7 +314,7 @@ export function Home() {
       : 'Account 1')
   const supportsZcash =
     storageV2Account?.networks.some(network => network.chain.family === 'zcash') ??
-    Boolean(currentAccount)
+    (currentAccount ? isAccountNetworkEnabled(currentAccount, currentNetwork, 'zcash') : false)
   useHomeZcashTipProbe(
     storageV2Account?.active &&
       supportsZcash &&
@@ -295,7 +329,6 @@ export function Home() {
       ['zcash', 'evm', 'bitcoin'].includes(network.chain.family)
     ) ??
     (Boolean(currentAccount) || accountNetworksLoading)
-  const activeTab = resolveHomeDefaultTab(location.search)
   const hardwareWallet =
     storageV2Account?.walletSource.kind === 'hardware' ||
     isZcashHardwareKeySource(currentWallet?.keySource)
@@ -304,10 +337,6 @@ export function Home() {
     (hardwareWallet || !supportsEvmDAppExecutionMode || dappExecutionMode.ready)
   const modeSelectionDisabled = accountContextChanging || (!modeActionsReady && !modeSwitchPending)
   const privateDAppMode = !hardwareWallet && dappExecutionMode.state?.mode === 'private'
-  const { region: homeScrollRegion, nextPosition: nextHomeScrollPosition } = useHomeScrollPosition(
-    location.key,
-    modeScopeKey
-  )
   const homeTabs = useRef<HTMLDivElement>(null)
   const enabledIncognito = useSettingsStore(state => state.incognitoCardScopes[modeScopeKey])
   const enableIncognitoCard = useSettingsStore(state => state.enableIncognitoCard)
@@ -328,10 +357,15 @@ export function Home() {
     supportsIncognito && Boolean(hasIncognitoNetwork) && !accountContextChanging
   )
   const existingIncognito = incognitoSetup.status === 'complete'
-  const incognitoEnabled =
-    !accountContextChanging &&
-    supportsIncognito &&
-    Boolean(hasIncognitoNetwork && (enabledIncognito || existingIncognito))
+  const { region: homeScrollRegion, nextPosition: nextHomeScrollPosition } = useHomeScrollPosition(
+    location.key,
+    modeScopeKey
+  )
+  const incognitoEnabled = switchingTo
+    ? Boolean(enabledIncognito)
+    : !accountContextChanging &&
+      supportsIncognito &&
+      Boolean(hasIncognitoNetwork && (enabledIncognito || existingIncognito))
   const requestedAssetDomain = resolveHomeAssetDomain(location.search)
   const assetDomain =
     requestedAssetDomain === 'private' && !incognitoEnabled ? 'public' : requestedAssetDomain
@@ -449,8 +483,8 @@ export function Home() {
   const isTestnet = network === 'testnet'
   const hasLegacyPoolBalance = hasLegacyOrchardBalance(
     currentWallet?.accounts.map(account =>
-      currentWalletId
-        ? balances.get(buildAccountKey(currentNetwork, currentWalletId, account.id))
+      effectiveWalletId
+        ? balances.get(buildAccountKey(currentNetwork, effectiveWalletId, account.id))
         : null
     ) ?? []
   )
@@ -478,6 +512,7 @@ export function Home() {
   useEffect(() => {
     if (
       !canUseSharedPortfolioTotalCache ||
+      switchingTo ||
       !effectiveWalletId ||
       !effectiveAccountId ||
       !multichainPortfolio ||
@@ -511,6 +546,7 @@ export function Home() {
     multichainPortfolio,
     multichainTotalUsd,
     network,
+    switchingTo,
     setPortfolioValueFor
   ])
 
@@ -659,17 +695,14 @@ export function Home() {
       })
   }
 
-  const showZcashSyncStatus =
+  const syncIncomplete =
+    syncProgress < 100 &&
+    (syncProgress > 0 ||
+      latestHeight - currentHeight > WALLET_CONFIG.SYNC.SILENT_SYNC_THRESHOLD_BLOCKS)
+  const showInlineSyncProgress =
     supportsZcash &&
     walletMode === 'public' &&
-    !accountContextChanging &&
-    syncReadStatus === 'available'
-  const showInlineSyncProgress = showZcashSyncStatus && isSyncing
-  const syncIssue = useHomeZcashSyncIssue(
-    showZcashSyncStatus && !isSyncing ? modeScopeKey : null,
-    syncReason
-  )
-  const syncActionPending = syncActionScope === modeScopeKey
+    (isSyncing || (syncReason !== 'wallet_state_error' && syncIncomplete))
   const quickShield = useHomeQuickShield({
     active: !accountContextChanging,
     activeAccount: storageV2Account,
@@ -704,43 +737,6 @@ export function Home() {
       : undefined
   const darkDAppBar = assetDomain !== 'public'
 
-  const retryZcashSync = async () => {
-    if (syncActionPending || latestModeScopeKey.current !== modeScopeKey) return
-    setSyncActionScope(modeScopeKey)
-    try {
-      const response = await chrome.runtime.sendMessage({ type: 'BACKGROUND_SYNC' })
-      if (response?.success !== true) throw new Error('Unable to retry Zcash sync')
-    } catch {
-      if (latestModeScopeKey.current === modeScopeKey) toast.error('Unable to retry Zcash sync')
-    } finally {
-      setSyncActionScope(scope => (scope === modeScopeKey ? null : scope))
-    }
-  }
-
-  const handleSyncIssueAction = async () => {
-    if (syncActionPending || latestModeScopeKey.current !== modeScopeKey) return
-    if (syncIssue?.action === 'retry') {
-      void retryZcashSync()
-    } else if (syncIssue?.action === 'restore' && currentWalletId && currentAccountId) {
-      setSyncActionScope(modeScopeKey)
-      try {
-        await openResyncZcash(
-          currentWalletId,
-          currentAccountId,
-          currentAccount?.birthdayHeight || 0,
-          {
-            recovery: true
-          }
-        )
-      } catch {
-        if (latestModeScopeKey.current === modeScopeKey)
-          toast.error('Unable to open Zcash recovery')
-      } finally {
-        setSyncActionScope(scope => (scope === modeScopeKey ? null : scope))
-      }
-    }
-  }
-
   return (
     <div className="page-container min-h-0 overflow-hidden" data-home-domain={assetDomain}>
       <LegacyPoolPrivacyNotice
@@ -749,15 +745,40 @@ export function Home() {
       />
       <header className="home-wallet-header flex h-14 shrink-0 items-center justify-between gap-3 px-4">
         <AccountSwitcher
+          key={modeScopeKey}
+          switching={Boolean(switchingTo)}
+          onSwitchAccount={onSwitchAccount}
           accountName={accountDisplayName}
+          renderAccountTotal={account => (
+            <AccountTotalValue
+              snapshot={
+                account.active && balanceDisplay.totals.all !== null
+                  ? { totalUsd: balanceDisplay.totals.all, complete: !balanceDisplay.partial.all }
+                  : resolveAccountPortfolioValue(
+                      account.walletId,
+                      account.accountId,
+                      network,
+                      portfolioValues,
+                      balances,
+                      selectZcashUsdPrice(assetPrices, network)
+                    )
+              }
+              hidden={balancesHidden}
+              className="max-w-[65%] shrink-0 truncate text-right text-sm font-semibold"
+            />
+          )}
           accountIdentity={effectiveAccount}
-          accountCatalog={accountCatalog}
-          publicAccountCatalog={publicAccountCatalog}
+          accountCatalog={switchingTo ? null : accountCatalog}
+          publicAccountCatalog={switchingTo?.catalog ?? publicAccountCatalog}
           accountCatalogError={accountNetworksError}
           defaultEvmMode={walletMode}
           className="min-w-0"
         />
-        <div data-testid="home-header-actions" className="flex items-center justify-end">
+        <div
+          data-testid="home-header-actions"
+          inert={Boolean(switchingTo)}
+          className="flex items-center justify-end"
+        >
           <Popover>
             <PopoverTrigger asChild>
               <button
@@ -800,6 +821,7 @@ export function Home() {
 
       <div
         ref={homeScrollRegion}
+        inert={Boolean(switchingTo)}
         data-testid="home-scroll-container"
         className="flex min-h-0 flex-1 flex-col overflow-y-auto overscroll-contain scroll-pt-10 [container-type:size]"
       >
@@ -809,7 +831,8 @@ export function Home() {
             domain={assetDomain}
             display={balanceDisplay}
             showIncognito={
-              supportsIncognito && Boolean(hasIncognitoNetwork || needsIncognitoNetwork)
+              incognitoEnabled ||
+              (supportsIncognito && Boolean(hasIncognitoNetwork || needsIncognitoNetwork))
             }
             hidden={balancesHidden}
             incognitoEnabled={incognitoEnabled}
@@ -981,43 +1004,6 @@ export function Home() {
               )}
             </div>
             <div className="flex flex-1 flex-col">
-              {syncIssue && activeTab !== 'dapp' && (
-                <div
-                  className={
-                    syncIssue.description
-                      ? 'mx-5 mt-2 mb-3 rounded-xl border border-danger/20 bg-danger/5 px-3 py-2'
-                      : 'px-5 py-1'
-                  }
-                >
-                  <div className="flex min-h-7 flex-wrap items-center justify-end gap-2">
-                    <span
-                      role="status"
-                      className={`flex min-w-0 items-center gap-1 text-xs ${syncIssue.description ? 'mr-auto' : ''} ${syncIssue.tone === 'warning' ? 'text-warning' : 'text-danger'}`}
-                    >
-                      <Icon icon={syncIssue.icon} width={13} height={13} className="shrink-0" />
-                      {syncIssue.label}
-                    </span>
-                    {(syncIssue.action === 'retry' ||
-                      Boolean(currentWalletId && currentAccountId)) && (
-                      <button
-                        type="button"
-                        onClick={handleSyncIssueAction}
-                        disabled={syncActionPending}
-                        className="wallet-interactive shrink-0 rounded-sm px-2 py-1 text-xs font-medium text-primary enabled:hover:bg-primary/10 enabled:active:bg-primary/15 focus-visible:outline-2 focus-visible:outline-primary focus-visible:outline-offset-2 disabled:opacity-50"
-                      >
-                        {syncIssue.action === 'restore'
-                          ? 'Restore'
-                          : syncActionPending
-                            ? 'Retrying...'
-                            : 'Retry'}
-                      </button>
-                    )}
-                  </div>
-                  {syncIssue.description && (
-                    <p className="mt-1 text-xs leading-4 text-muted">{syncIssue.description}</p>
-                  )}
-                </div>
-              )}
               {showProviders ? (
                 <TabsContent value="providers" className="mt-0">
                   {activeTab === 'providers' && (
@@ -1156,6 +1142,7 @@ export function Home() {
                   network={network}
                   portfolio={multichainPortfolio}
                   accountNetworks={storageV2Account?.networks}
+                  accountCatalog={accountCatalog}
                   accountMode={assetDomain === 'private' ? 'private' : 'main'}
                   allExecutionModes={assetDomain === 'shield'}
                   filterAssetId={activityFilterAssetId ?? undefined}
@@ -1171,7 +1158,7 @@ export function Home() {
         </div>
       </div>
 
-      {connectedDApp && currentAccountAuthorized && (
+      {!switchingTo && connectedDApp && currentAccountAuthorized && (
         <ConnectedDAppBar
           dapp={connectedDApp}
           account={effectiveAccount}
@@ -1182,7 +1169,7 @@ export function Home() {
           onDisconnect={disconnectDApp}
         />
       )}
-      {connectedDApp && !currentAccountAuthorized && canConnectCurrentAccount && (
+      {!switchingTo && connectedDApp && !currentAccountAuthorized && canConnectCurrentAccount && (
         <DAppConnectPrompt
           host={connectedDApp.host}
           favicon={connectedDApp.favicon}

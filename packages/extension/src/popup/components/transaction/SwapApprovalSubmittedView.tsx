@@ -18,7 +18,6 @@ export function SwapApprovalSubmittedView({
   disabled,
   loading,
   error,
-  continuingAutomatically,
   awaitingHardwareSignature,
   onContinue,
   onOpenActivity
@@ -31,7 +30,6 @@ export function SwapApprovalSubmittedView({
   disabled: boolean
   loading: boolean
   error: string | null
-  continuingAutomatically: boolean
   awaitingHardwareSignature: boolean
   onContinue: () => void
   onOpenActivity: () => void
@@ -58,7 +56,7 @@ export function SwapApprovalSubmittedView({
               Waiting for token approval
             </p>
           )}
-          {!continuingAutomatically && !awaitingHardwareSignature && (
+          {!awaitingHardwareSignature && (
             <Button
               className="h-[45px] w-full"
               onClick={onContinue}

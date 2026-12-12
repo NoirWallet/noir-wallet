@@ -176,7 +176,6 @@ class ProviderRpcError extends Error {
 }
 
 const eventListeners = new Map<string, Set<ProviderListener>>()
-let lastEvmChainChangedEvent: string | null = null
 const appVersion = import.meta.env.NOIR_APP_VERSION
 const networkMode = import.meta.env.NOIR_NETWORK_MODE
 const enabledChainFeatureFlags = import.meta.env.NOIR_ENABLED_CHAIN_FEATURE_FLAGS
@@ -212,10 +211,6 @@ function parseProviderError(value: unknown): ProviderErrorValue {
 }
 
 function emitProviderEvent(chainId: string, eventName: string, data: unknown): void {
-  if (chainId === 'evm' && eventName === 'chainChanged' && typeof data === 'string') {
-    if (lastEvmChainChangedEvent === data) return
-    lastEvmChainChangedEvent = data
-  }
   const handlers = eventListeners.get(`${chainId}:${eventName}`)
   if (!handlers) return
   for (const handler of [...handlers]) {
@@ -348,20 +343,35 @@ function createZcashProvider(): ChainProvider {
   return Object.freeze(provider)
 }
 
-function createEthereumProvider(): EthereumProvider {
-  let selectedAddress: string | null = null
+function createEthereumProvider() {
+  let accounts: readonly string[] = []
+  let accountsRevision = 0
   let chainId: string | null = null
   let chainRevision = 0
   let connected = false
 
+  const updateAccounts = (nextAccounts: readonly string[], authoritative = false) => {
+    const changed =
+      nextAccounts.length !== accounts.length ||
+      nextAccounts.some((address, index) => address !== accounts[index])
+    if (authoritative || changed) accountsRevision += 1
+    if (!changed) return
+    accounts = [...nextAccounts]
+    emitProviderEvent('evm', 'accountsChanged', [...accounts])
+  }
+
+  const updateChain = (nextChainId: string, notify: boolean) => {
+    if (chainId === nextChainId) return
+    chainId = nextChainId
+    chainRevision += 1
+    if (notify) emitProviderEvent('evm', 'chainChanged', chainId)
+  }
+
   const markConnected = (nextChainId: string) => {
-    const shouldEmit = !connected
-    if (chainId !== nextChainId) {
-      chainId = nextChainId
-      chainRevision += 1
-    }
+    const wasConnected = connected
     connected = true
-    if (shouldEmit) {
+    updateChain(nextChainId, wasConnected && chainId !== null)
+    if (!wasConnected) {
       emitProviderEvent('evm', 'connect', Object.freeze({ chainId: nextChainId }))
     }
   }
@@ -369,46 +379,39 @@ function createEthereumProvider(): EthereumProvider {
   const provider: EthereumProvider = {
     isNoirWallet: true,
     get selectedAddress() {
-      return selectedAddress
+      return accounts[0] ?? null
     },
     get chainId() {
       return chainId
     },
     async request(args) {
       const requestChainRevision = chainRevision
+      const requestAccountsRevision = accountsRevision
       const result = await requestProvider('evm', args)
+      if (args.method === 'eth_chainId' && typeof result === 'string') {
+        if (requestChainRevision !== chainRevision) return chainId ?? result
+        markConnected(result.toLowerCase())
+        return chainId
+      }
       if (
-        args.method === 'eth_chainId' &&
-        typeof result === 'string' &&
+        (args.method === 'wallet_switchEthereumChain' ||
+          args.method === 'wallet_addEthereumChain') &&
         requestChainRevision === chainRevision
       ) {
-        markConnected(result)
+        await provider.request({ method: 'eth_chainId' }).catch(() => {})
       }
-      if (args.method === 'wallet_switchEthereumChain' && Array.isArray(args.params)) {
-        const requested = args.params[0]
-        if (
-          requested &&
-          typeof requested === 'object' &&
-          'chainId' in requested &&
-          typeof requested.chainId === 'string' &&
-          chainId !== requested.chainId.toLowerCase()
-        ) {
-          chainId = requested.chainId.toLowerCase()
-          chainRevision += 1
-          emitProviderEvent('evm', 'chainChanged', chainId)
+      if (args.method === 'eth_accounts' || args.method === 'eth_requestAccounts') {
+        if (requestAccountsRevision !== accountsRevision) return [...accounts]
+        if (Array.isArray(result) && result.every(address => typeof address === 'string')) {
+          updateAccounts(result)
         }
       }
       if (
-        (args.method === 'eth_accounts' || args.method === 'eth_requestAccounts') &&
-        Array.isArray(result)
+        args.method === 'wallet_revokePermissions' &&
+        requestAccountsRevision === accountsRevision
       ) {
-        const previousAddress = selectedAddress
-        selectedAddress = typeof result[0] === 'string' ? result[0] : null
-        if (selectedAddress !== previousAddress) {
-          emitProviderEvent('evm', 'accountsChanged', result)
-        }
+        updateAccounts([], true)
       }
-      if (args.method === 'wallet_revokePermissions') selectedAddress = null
       return result
     },
     on(event, handler) {
@@ -422,37 +425,41 @@ function createEthereumProvider(): EthereumProvider {
     isConnected: () => connected
   }
 
-  addProviderListener('evm', 'accountsChanged', value => {
-    selectedAddress = Array.isArray(value) && typeof value[0] === 'string' ? value[0] : null
-  })
-  addProviderListener('evm', 'chainChanged', value => {
-    if (typeof value === 'string' && value !== chainId) {
-      chainId = value
-      chainRevision += 1
+  const handleEvent = (eventName: string, value: unknown) => {
+    if (eventName === 'accountsChanged') {
+      if (Array.isArray(value) && value.every(address => typeof address === 'string')) {
+        updateAccounts(value, true)
+      }
+      return
     }
-  })
-  addProviderListener('evm', 'connect', value => {
-    connected = true
+    if (eventName === 'chainChanged') {
+      if (typeof value === 'string') updateChain(value.toLowerCase(), true)
+      return
+    }
+    if (eventName === 'disconnect') {
+      connected = false
+      chainRevision += 1
+      updateAccounts([], true)
+    }
     if (
+      eventName === 'connect' &&
       value &&
       typeof value === 'object' &&
       'chainId' in value &&
       typeof value.chainId === 'string'
     ) {
-      chainId = value.chainId
+      markConnected(value.chainId.toLowerCase())
+      return
     }
-  })
-  addProviderListener('evm', 'disconnect', () => {
-    connected = false
-    selectedAddress = null
-  })
+    emitProviderEvent('evm', eventName, value)
+  }
 
   queueMicrotask(() => {
     void provider.request({ method: 'eth_chainId' }).catch(() => {})
     void provider.request({ method: 'eth_accounts' }).catch(() => {})
   })
 
-  return Object.freeze(provider)
+  return { provider: Object.freeze(provider), handleEvent }
 }
 
 function createBitcoinProvider(): BitcoinProvider {
@@ -786,10 +793,10 @@ const earlyEthereumProvider = evmProviderEnabled
   ? (window as Window & { __noirEarlyEvmProvider?: EarlyEthereumProviderRegistration })
       .__noirEarlyEvmProvider
   : undefined
-const underlyingEthereumProvider = evmProviderEnabled ? createEthereumProvider() : null
-if (underlyingEthereumProvider) earlyEthereumProvider?.attach(underlyingEthereumProvider)
-const ethereumProvider = underlyingEthereumProvider
-  ? (earlyEthereumProvider?.provider ?? underlyingEthereumProvider)
+const evmProvider = evmProviderEnabled ? createEthereumProvider() : null
+if (evmProvider) earlyEthereumProvider?.attach(evmProvider.provider)
+const ethereumProvider = evmProvider
+  ? (earlyEthereumProvider?.provider ?? evmProvider.provider)
   : null
 const bitcoinProvider = bitcoinProviderEnabled ? createBitcoinProvider() : null
 const solanaProvider = solanaProviderEnabled ? createSolanaProvider() : null
@@ -825,6 +832,10 @@ window.addEventListener('message', event => {
     return
   }
   if (typeof event.data.eventName !== 'string') return
+  if (event.data.chainId === 'evm') {
+    evmProvider?.handleEvent(event.data.eventName, event.data.data)
+    return
+  }
   emitProviderEvent(event.data.chainId, event.data.eventName, event.data.data)
 })
 

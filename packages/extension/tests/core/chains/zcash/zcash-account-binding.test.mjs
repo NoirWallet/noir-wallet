@@ -73,3 +73,52 @@ test('restores the selected WASM account before estimating a spend', async () =>
     globalThis.location = previousLocation
   }
 })
+
+test('delegation uses the attested Worker credential for a password-unlocked account', async () => {
+  const previousLocation = globalThis.location
+  globalThis.location = { href: 'chrome-extension://test/index.html' }
+  try {
+    const core = new ZcashWalletCore({
+      walletId: 'synthetic-voting-binding',
+      network: 'mainnet',
+      lightwalletdUrl: 'https://example.invalid'
+    })
+    const submitted = []
+    const binding = {
+      credentialGenerationId: 'credential-generation:synthetic',
+      globalUnlockEpoch: 'global-unlock:synthetic'
+    }
+    core.client = {
+      markAccountReady: () => {},
+      requestVoting: async (method, input) => {
+        submitted.push({ method, input })
+        return { phase: 'delegation_pending' }
+      }
+    }
+
+    core.accountId = 7
+    const delegate = () =>
+      core.voting('voting.submitDelegation', { roundId: 'synthetic-round', ...binding })
+    expect(delegate).toThrow()
+    core.setWatchOnly()
+    expect(delegate).toThrow()
+
+    core.setSeedPhrase('synthetic test credential')
+    await expect(delegate()).resolves.toEqual({
+      phase: 'delegation_pending'
+    })
+    expect(submitted).toEqual([
+      {
+        method: 'voting.submitDelegation',
+        input: {
+          walletId: 'synthetic-voting-binding',
+          accountId: 7,
+          roundId: 'synthetic-round',
+          ...binding
+        }
+      }
+    ])
+  } finally {
+    globalThis.location = previousLocation
+  }
+})

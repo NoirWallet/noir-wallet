@@ -328,7 +328,10 @@ export class UserAssetDexPriceService {
     })
   }
 
-  async refresh(assetId?: string): Promise<AssetPriceReadModel> {
+  async refresh(
+    assetId?: string,
+    coveredAssetIds?: ReadonlySet<string>
+  ): Promise<AssetPriceReadModel> {
     const target = assetId === undefined ? null : canonicalUserAssetId(assetId)
     if (target && !this.assetIdSet.has(target)) {
       throw new Error('User asset is not in the price inventory')
@@ -340,15 +343,21 @@ export class UserAssetDexPriceService {
         this.discoverMappings(now, targetIds).then(mappings =>
           this.materialize(mappings, 'refresh', now, targetIds, true)
         ),
-        this.options.fallback?.refresh(target),
-        this.options.fourMeme?.hasAsset(target) ? this.options.fourMeme.refresh(target) : undefined
+        coveredAssetIds?.has(target) ? undefined : this.options.fallback?.refresh(target),
+        !coveredAssetIds?.has(target) && this.options.fourMeme?.hasAsset(target)
+          ? this.options.fourMeme.refresh(target)
+          : undefined
       ])
       return this.readCached()
     }
     const [dex, fallback, fourMeme] = await Promise.all([
       this.discoverMappings(now).then(mappings => this.materialize(mappings, 'refresh', now)),
-      this.options.fallback?.refresh(),
-      this.options.fourMeme?.refresh()
+      coveredAssetIds?.size
+        ? this.options.fallback?.refreshExcluding(coveredAssetIds)
+        : this.options.fallback?.refresh(),
+      coveredAssetIds?.size
+        ? this.options.fourMeme?.refreshExcluding(coveredAssetIds)
+        : this.options.fourMeme?.refresh()
     ])
     return this.withFourMemePrices(
       fallback ? preferUserAssetDexPrices(this.assetIds, dex, fallback) : dex,
