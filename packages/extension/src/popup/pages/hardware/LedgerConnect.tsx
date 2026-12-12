@@ -19,10 +19,16 @@ import {
 import { ledgerHardwareProvisioningClient } from '../../services/hardware-provisioning-client'
 import { exportLedgerWalletAccounts } from '../../services/ledger-account-export'
 import {
+  createLedgerMultichainHardwareCredential,
   type LedgerChainFamily,
   type LedgerHardwareCredential,
   type LedgerPublicAccount
 } from '@/core/wallet/hardware-wallet-data'
+import {
+  ledgerAlignedExtension,
+  type LedgerAlignedExtension
+} from '@/core/wallet/ledger-aligned-account'
+import { exportLedgerNearAccounts } from '@/lib/ledger/near'
 import {
   discoverLedger,
   type LedgerSessionOptions,
@@ -175,10 +181,13 @@ export function LedgerConnect() {
   const [nearBoundRetry, setNearBoundRetry] = useState(0)
   const [previews, setPreviews] = useState<Readonly<Record<string, LedgerAccountPreview>>>({})
   const [readingAccounts, setReadingAccounts] = useState(false)
+  const [pickerLocked, setPickerLocked] = useState(false)
   const abort = useRef<AbortController | null>(null)
   const previewAbort = useRef<AbortController | null>(null)
   const selectedAccounts = useRef<readonly LedgerPublicAccount[]>([])
   const selectedZcashPath = useRef<string | undefined>(undefined)
+  const alignedPaths = useRef<Partial<Record<LedgerChainFamily, string>>>({})
+  const alignedAccountIndex = useRef<LedgerDerivationIndex | null>(null)
   const nearAccountIds = useRef<readonly string[] | undefined>(undefined)
   const nearBoundRef = useRef<LedgerNearBoundState>({ status: 'idle' })
   const nearBoundAbort = useRef<AbortController | null>(null)
@@ -213,6 +222,23 @@ export function LedgerConnect() {
   const selectedFamilies = families.filter(
     family => availableFamilies.includes(family) && (family !== 'zcash' || canAddZcash)
   )
+  const extensionPlan: LedgerAlignedExtension =
+    accountIndex === null
+      ? { status: 'picker' }
+      : ledgerAlignedExtension({
+          credential: existingCredential,
+          logicalAccountIndex: accountIndex,
+          network,
+          families: selectedFamilies
+        })
+  const connectDisabled =
+    !catalogAvailable ||
+    loading ||
+    accountIndex === null ||
+    !selectedFamilies.length ||
+    (!!targetWalletId && !existingCredential) ||
+    extensionPlan.status === 'unreadable' ||
+    (extensionPlan.status === 'aligned' && extensionPlan.additions.length === 0)
   const firstWallet = !loading && !catalog?.accounts.length && retainedWalletCount === 0
   const familyChoices = ledgerFamilyChoices(availableFamilies)
   useEffect(() => {
@@ -294,6 +320,9 @@ export function LedgerConnect() {
     connection.current = null
     selectedAccounts.current = []
     selectedZcashPath.current = undefined
+    alignedPaths.current = {}
+    alignedAccountIndex.current = null
+    setPickerLocked(false)
     nearAccountIds.current = undefined
     commitNearBound({ status: 'idle' })
     setStep('connect')
@@ -306,6 +335,8 @@ export function LedgerConnect() {
       connection.current = null
       selectedAccounts.current = []
       selectedZcashPath.current = undefined
+      alignedPaths.current = {}
+      alignedAccountIndex.current = null
     }
   }, [network])
   useEffect(() => {
@@ -414,6 +445,7 @@ export function LedgerConnect() {
     const controller = abort.current
     if (!current || !controller || accountIndex === null || connecting.current) return
     connecting.current = true
+    setPickerLocked(false)
     setReadingAccounts(true)
     setError('')
     setCandidates([])
@@ -496,6 +528,7 @@ export function LedgerConnect() {
         deviceAccountIndex: 0,
         accountIndex,
         derivationPaths: {
+          ...alignedPaths.current,
           ...ledgerSelectedPaths(selectedAccounts.current),
           ...(selectedZcashPath.current === undefined ? {} : { zcash: selectedZcashPath.current })
         },
@@ -541,6 +574,10 @@ export function LedgerConnect() {
         picked.account
       ]
     }
+    if (pickerLocked) {
+      await confirmAccounts()
+      return
+    }
     const next = current.pickers[current.pickers.indexOf(pickerFamily) + 1]
     if (next)
       await readPage(
@@ -553,6 +590,80 @@ export function LedgerConnect() {
       )
     else await confirmAccounts()
   }
+  const readAlignedNear = async (path: string, account: LedgerDerivationIndex) => {
+    const current = connection.current
+    const controller = abort.current
+    if (!current || !controller || accountIndex === null || connecting.current) return
+    connecting.current = true
+    setPickerLocked(true)
+    setReadingAccounts(true)
+    setError('')
+    setCandidates([])
+    setPicked(null)
+    previewAbort.current?.abort()
+    setPreviews({})
+    setPickerFamily('near')
+    setPathMode('standard')
+    setPathFixed({ templateId: 'near', account })
+    setPagedIndex(ledgerIndex(0))
+    const app = ledgerAppName('near', network)
+    setDeviceStatus(ledgerDeviceStatus(app))
+    setStep('waiting')
+    try {
+      controller.signal.throwIfAborted()
+      const results = await exportLedgerNearAccounts([path], {
+        transport: current.transport,
+        device: current.device,
+        signal: controller.signal,
+        onInteraction: interaction => {
+          if (!controller.signal.aborted) setDeviceStatus(ledgerDeviceStatus(app, interaction))
+        }
+      })
+      controller.signal.throwIfAborted()
+      const exported = results[0]
+      if (!exported) throw new Error('Ledger account export is incomplete')
+      const accountRecord = createLedgerMultichainHardwareCredential({
+        deviceModel: exported.deviceModel,
+        deviceName: exported.deviceName,
+        accounts: [
+          {
+            family: 'near',
+            accountIndex,
+            derivationPath: path,
+            publicKey: exported.publicKey,
+            address: exported.address
+          }
+        ]
+      }).accountExport.accounts[0]
+      if (!accountRecord || accountRecord.family !== 'near') {
+        throw new Error('Ledger account export is incomplete')
+      }
+      const candidate: LedgerAccountCandidate = {
+        kind: 'public',
+        account: accountRecord,
+        deviceIndex: ledgerIndex(0),
+        registered: false
+      }
+      setCandidates([candidate])
+      setPicked(candidate)
+      setPickerLocked(true)
+      setStep('accounts')
+      refreshPreviews([candidate])
+    } catch (cause) {
+      if (!controller.signal.aborted) {
+        const diagnostic = formatHardwareSigningError(cause)
+        logger.error(`[Hardware connection] Ledger account discovery failed: ${diagnostic}`)
+        setError(ledgerUserErrorMessage(cause) ?? diagnostic)
+        setPickerLocked(false)
+        setStep('connect')
+      }
+    } finally {
+      if (abort.current === controller) {
+        connecting.current = false
+        if (!controller.signal.aborted) setReadingAccounts(false)
+      }
+    }
+  }
   const detect = async (transport: LedgerTransport) => {
     if (
       accountIndex === null ||
@@ -560,7 +671,9 @@ export function LedgerConnect() {
       loading ||
       connecting.current ||
       selectedFamilies.length === 0 ||
-      (!!targetWalletId && !existingCredential)
+      (!!targetWalletId && !existingCredential) ||
+      extensionPlan.status === 'unreadable' ||
+      (extensionPlan.status === 'aligned' && extensionPlan.additions.length === 0)
     )
       return
     lastTransport.current = transport
@@ -570,6 +683,9 @@ export function LedgerConnect() {
     abort.current = controller
     selectedAccounts.current = []
     selectedZcashPath.current = undefined
+    alignedPaths.current = {}
+    alignedAccountIndex.current = null
+    setPickerLocked(false)
     nearAccountIds.current = undefined
     setExported(null)
     setError('')
@@ -583,6 +699,27 @@ export function LedgerConnect() {
       const device = await discoverLedger(transport, controller.signal)
       deviceSelected = true
       controller.signal.throwIfAborted()
+      if (extensionPlan.status === 'aligned') {
+        const paths: Partial<Record<LedgerChainFamily, string>> = {}
+        for (const addition of extensionPlan.additions) {
+          paths[addition.family] = addition.derivationPath
+        }
+        alignedPaths.current = paths
+        alignedAccountIndex.current = extensionPlan.sharedAccountIndex
+        if (paths.zcash !== undefined) selectedZcashPath.current = paths.zcash
+        const nearPath = paths.near
+        connection.current = {
+          device,
+          transport,
+          families: selectedFamilies,
+          pickers: nearPath === undefined ? [] : ['near']
+        }
+        if (abort.current === controller) connecting.current = false
+        if (nearPath !== undefined) {
+          await readAlignedNear(nearPath, extensionPlan.sharedAccountIndex)
+        } else await confirmAccounts()
+        return
+      }
       const pickers = ledgerPickerFamilies(selectedFamilies, registeredFamilies)
       connection.current = { device, transport, families: selectedFamilies, pickers }
       if (abort.current === controller) connecting.current = false
@@ -805,6 +942,46 @@ export function LedgerConnect() {
                 })}
               </div>
             </fieldset>
+            {extensionPlan.status === 'aligned' && (
+              <div className="space-y-3 text-sm">
+                <p>
+                  Use the same Ledger that already holds this account. New networks use the same
+                  account index.
+                </p>
+                <div className="space-y-2">
+                  <div>
+                    <p className="text-muted">Current path</p>
+                    <p className="break-all font-mono">{extensionPlan.source.derivationPath}</p>
+                  </div>
+                  {extensionPlan.additions.map(addition => (
+                    <div key={addition.family}>
+                      <p className="text-muted">{CHAIN_NAMES[addition.family]}</p>
+                      <p className="break-all font-mono">{addition.derivationPath}</p>
+                    </div>
+                  ))}
+                </div>
+                {extensionPlan.divergent.length > 0 && (
+                  <div className="space-y-2">
+                    <p>
+                      This account already uses more than one account index. New networks follow the
+                      first chain.
+                    </p>
+                    {extensionPlan.divergent.map(item => (
+                      <div key={item.family}>
+                        <p className="text-muted">{CHAIN_NAMES[item.family]}</p>
+                        <p className="break-all font-mono">{item.derivationPath}</p>
+                      </div>
+                    ))}
+                  </div>
+                )}
+                {extensionPlan.source.sharedAccountIndex === null && (
+                  <p>This Solana account has no account index. New networks use account 0.</p>
+                )}
+              </div>
+            )}
+            {extensionPlan.status === 'unreadable' && (
+              <p className="text-sm">This account&apos;s derivation path cannot be reused.</p>
+            )}
             {catalogReadError && (
               <InlineError
                 message={`Wallet check: ${catalogReadError}`}
@@ -831,27 +1008,15 @@ export function LedgerConnect() {
           <div className="page-footer space-y-2">
             <Button
               className="w-full h-[45px]"
-              disabled={
-                !catalogAvailable ||
-                loading ||
-                accountIndex === null ||
-                !selectedFamilies.length ||
-                (!!targetWalletId && !existingCredential)
-              }
+              disabled={connectDisabled}
               onClick={() => void detect('usb')}
             >
-              Connect Ledger
+              {extensionPlan.status === 'aligned' ? 'Add networks' : 'Connect Ledger'}
             </Button>
             <button
               type="button"
               className="w-full py-2 text-sm font-medium text-primary hover:text-primary/80 disabled:opacity-50"
-              disabled={
-                !catalogAvailable ||
-                loading ||
-                accountIndex === null ||
-                !selectedFamilies.length ||
-                (!!targetWalletId && !existingCredential)
-              }
+              disabled={connectDisabled}
               onClick={() => void detect('bluetooth')}
             >
               Use Bluetooth instead
@@ -879,14 +1044,28 @@ export function LedgerConnect() {
             busyMessage={deviceStatus.message}
             error={error}
             nearBound={nearBound}
+            locked={pickerLocked}
             onSelect={candidate => {
+              if (pickerLocked) return
               setPicked(candidate)
               if (isLedgerDerivationIndex(candidate.deviceIndex))
                 setPagedIndex(candidate.deviceIndex)
             }}
-            onMode={mode => void readPage(pickerFamily, mode, ledgerPage(1))}
-            onPage={page => void readPage(pickerFamily, pathMode, page, pathFixed)}
+            onMode={mode => {
+              if (pickerLocked) return
+              void readPage(pickerFamily, mode, ledgerPage(1))
+            }}
+            onPage={page => {
+              if (pickerLocked) {
+                const path = alignedPaths.current.near
+                const account = alignedAccountIndex.current
+                if (path !== undefined && account !== null) void readAlignedNear(path, account)
+                return
+              }
+              void readPage(pickerFamily, pathMode, page, pathFixed)
+            }}
             onPathCommit={commit => {
+              if (pickerLocked) return
               if (commit.reread) {
                 void readPage(pickerFamily, pathMode, commit.page, commit.fixed, commit.paged)
                 return

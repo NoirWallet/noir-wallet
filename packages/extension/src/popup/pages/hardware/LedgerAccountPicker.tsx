@@ -120,6 +120,7 @@ export function LedgerAccountPicker(props: {
   readonly busyMessage: string
   readonly error: string
   readonly nearBound: LedgerNearBoundState
+  readonly locked?: boolean
   readonly onMode: (mode: LedgerDerivationMode) => void
   readonly onPage: (page: LedgerPageNumber) => void
   readonly onPathCommit: (commit: LedgerPathCommit) => void
@@ -226,7 +227,7 @@ export function LedgerAccountPicker(props: {
             : ledgerAccountPreviewNetworkName(props.previews)}
         </span>
       </div>
-      {modes.length > 1 && (
+      {!props.locked && modes.length > 1 && (
         <select
           aria-label="Derivation mode"
           value={props.mode}
@@ -281,15 +282,19 @@ export function LedgerAccountPicker(props: {
                 <button
                   key={path}
                   type="button"
-                  disabled={props.busy || added}
+                  disabled={props.busy || added || !!props.locked}
                   aria-pressed={selected}
                   className={cn(
                     'w-full rounded-xl border px-3 py-1 text-left outline-none transition-colors focus-visible:ring-2 focus-visible:ring-primary/50 disabled:opacity-50',
                     selected
                       ? 'border-primary bg-primary/5'
-                      : 'border-border bg-card hover:border-muted'
+                      : 'border-border bg-card hover:border-muted',
+                    props.locked && selected && 'disabled:cursor-default disabled:opacity-100'
                   )}
-                  onClick={() => props.onSelect(candidate)}
+                  onClick={() => {
+                    if (props.locked) return
+                    props.onSelect(candidate)
+                  }}
                 >
                   <span className="flex items-center justify-between gap-2 text-xs">
                     <span className="min-w-0 truncate font-mono" title={path}>
@@ -308,7 +313,7 @@ export function LedgerAccountPicker(props: {
               )
             })}
       </div>
-      {props.mode !== 'root' && (
+      {!props.locked && props.mode !== 'root' && (
         <div className="space-y-1">
           <div className="flex items-center gap-1 justify-between">
             <Button
@@ -367,7 +372,7 @@ export function LedgerAccountPicker(props: {
           {!parsedPage.ok && <p className="text-xs text-danger">{parsedPage.message}</p>}
         </div>
       )}
-      {editor && draft && (
+      {!props.locked && editor && draft && (
         <div className="space-y-1">
           <div className="flex items-center gap-1">
             <Input
