@@ -408,7 +408,7 @@ export function EvmDappConfirmationReview({
       {confirmation.kind === 'spending-cap-transaction' && (
         <>
           <DetailCard>
-            {onEditSpendingCap ? (
+            {confirmation.editable && onEditSpendingCap ? (
               <SpendingCapEditor
                 confirmation={confirmation}
                 siteAmountRaw={siteAmountRaw}
@@ -433,7 +433,13 @@ export function EvmDappConfirmationReview({
           {network}
           <DetailCard>
             {requestFrom}
-            <Field label="Interacting with">{confirmation.token.symbol}</Field>
+            <Field label="Interacting with" mono={!confirmation.editable}>
+              {confirmation.editable ? (
+                confirmation.token.symbol
+              ) : (
+                <AddressValue value={confirmation.token.contractAddress} />
+              )}
+            </Field>
             <Field label="Method">Approve</Field>
           </DetailCard>
           <CollapsedSection title="Data" copyText={confirmation.calldata} copyLabel="Copy calldata">
@@ -471,8 +477,13 @@ export function EvmDappConfirmationReview({
           {network}
           {confirmation.asset.kind === 'erc20' && (
             <DetailCard>
-              <Field label="Interacting with" mono={confirmation.asset.symbol === null}>
-                {confirmation.asset.symbol ?? (
+              <Field
+                label="Interacting with"
+                mono={confirmation.asset.symbol === null || confirmation.asset.chainRead}
+              >
+                {confirmation.asset.symbol !== null && !confirmation.asset.chainRead ? (
+                  confirmation.asset.symbol
+                ) : (
                   <AddressValue value={confirmation.asset.contractAddress} />
                 )}
               </Field>
@@ -546,10 +557,22 @@ export function EvmDappConfirmationReview({
           {network}
           <DetailCard>
             {requestFrom}
-            <Field label="Interacting with">
-              {confirmation.authorization.tokens
-                .map(token => token.symbol ?? token.contractAddress)
-                .join(', ')}
+            <Field
+              label="Interacting with"
+              mono={confirmation.authorization.tokens.some(
+                token => token.chainRead || token.symbol === null
+              )}
+            >
+              {confirmation.authorization.tokens.map((token, index) => (
+                <span key={`${token.contractAddress}-${index}`}>
+                  {index > 0 ? ', ' : null}
+                  {token.chainRead || token.symbol === null ? (
+                    <AddressValue value={token.contractAddress} />
+                  ) : (
+                    token.symbol
+                  )}
+                </span>
+              ))}
             </Field>
           </DetailCard>
           <CollapsedSection

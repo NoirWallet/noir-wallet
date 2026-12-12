@@ -1,6 +1,10 @@
 import { test } from 'node:test'
 import { expect } from '@playwright/test'
-import { readErc20Metadata } from '../../../../src/infrastructure/chains/evm/evm-erc20-metadata-reader.ts'
+import {
+  readErc20DisplayMetadata,
+  readErc20DisplayMetadataBatch,
+  readErc20Metadata
+} from '../../../../src/infrastructure/chains/evm/evm-erc20-metadata-reader.ts'
 
 const CONTRACT = '0x1111111111111111111111111111111111111111'
 
@@ -96,5 +100,38 @@ test('rejects EOAs, malformed ABI strings, invalid UTF-8, and unsupported decima
   ]) {
     const { rpc } = createRpc(results)
     await expect(readErc20Metadata(rpc, CONTRACT)).rejects.toThrow(/Invalid ERC-20/)
+  }
+})
+
+test('drops a failed display-metadata contract and keeps a successful one', async () => {
+  const good = '0x1111111111111111111111111111111111111111'
+  const failed = '0x2222222222222222222222222222222222222222'
+  const rpc = {
+    getCode: async address =>
+      address.toLowerCase() === failed.toLowerCase() ? '0x' : '0x6001600055',
+    callContract: async (address, selector) => {
+      if (address.toLowerCase() !== good.toLowerCase()) throw new Error('contract call failed')
+      if (selector === '0x95d89b41') return dynamicString('AUSDT')
+      if (selector === '0x313ce567') return `0x${word(18)}`
+      throw new Error('unexpected selector')
+    }
+  }
+
+  await expect(readErc20DisplayMetadataBatch(rpc, [failed, good])).resolves.toEqual([
+    { contractAddress: good, symbol: 'AUSDT', decimals: 18 }
+  ])
+})
+
+test('rejects a display symbol with a control character or more than 32 characters', async () => {
+  for (const symbol of ['AUSDT\n', 'A'.repeat(33)]) {
+    const rpc = {
+      getCode: async () => '0x6001600055',
+      callContract: async (_address, selector) => {
+        if (selector === '0x95d89b41') return dynamicString(symbol)
+        if (selector === '0x313ce567') return `0x${word(18)}`
+        throw new Error('unexpected selector')
+      }
+    }
+    await expect(readErc20DisplayMetadata(rpc, CONTRACT)).rejects.toThrow(/Invalid ERC-20/)
   }
 })

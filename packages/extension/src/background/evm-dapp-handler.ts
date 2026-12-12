@@ -13,6 +13,11 @@ import {
 } from './dapp-analytics'
 import { ConfidentialFundingApiError } from '@/services/confidential/confidential-funding-api'
 import type { EvmNetworkConfig } from '@/config/networks'
+import type { SigningSummary } from '@/core/keyring/domain'
+import { bundledTrustedErc20Metadata } from '@/core/chains/evm/trusted-erc20-metadata'
+import type { DisplayedErc20Metadata } from '@/core/chains/evm/displayed-erc20-metadata'
+import { evmDisplayTokenContracts } from '@/infrastructure/chains/evm/evm-display-token-contracts'
+import { readErc20DisplayMetadataBatch } from '@/infrastructure/chains/evm/evm-erc20-metadata-reader'
 import {
   EvmRpcError,
   EvmTransactionError,
@@ -210,6 +215,33 @@ function dappApprovalMetadata(tabInfo: EvmDAppTabInfo): Readonly<Record<string, 
     ...(tabInfo.favIconUrl === undefined ? {} : { favicon: tabInfo.favIconUrl }),
     ...(tabInfo.pageUrl === undefined ? {} : { faviconPageUrl: tabInfo.pageUrl })
   })
+}
+
+function evmDappContractRpc(rpc: EvmDAppReadRpc) {
+  return {
+    getCode: (address: string, signal?: AbortSignal) => rpc.getCode(address, signal),
+    callContract: (address: string, data: string, signal?: AbortSignal) =>
+      rpc.call({ to: address, data, valueRaw: '0' }, 'latest', signal)
+  }
+}
+
+async function readEvmDappDisplayTokenMetadata(
+  rpc: EvmDAppReadRpc,
+  network: EvmNetworkConfig,
+  summary: SigningSummary
+): Promise<readonly DisplayedErc20Metadata[]> {
+  try {
+    const trusted = bundledTrustedErc20Metadata(network.networkMode, summary.chainId)
+    const addresses = evmDisplayTokenContracts(
+      summary,
+      trusted.map(token => token.contractAddress)
+    )
+    if (addresses.length === 0) return []
+    return await readErc20DisplayMetadataBatch(evmDappContractRpc(rpc), addresses)
+  } catch {
+    // A metadata lookup must not block the approval. The page keeps the raw amount.
+    return []
+  }
 }
 
 interface ActiveEvmDAppAccount {
@@ -1075,9 +1107,15 @@ export class BackgroundEvmDAppHandler {
     })()
     try {
       await this.requireUnchangedExecutionIdentity(origin, active)
+      const displayTokenMetadata = await readEvmDappDisplayTokenMetadata(
+        this.options.rpc,
+        this.options.network,
+        prepared.review.summary
+      )
       const approvalData = (review: typeof prepared.review, feeSelection: EvmFeeSelection) => ({
         chainName: this.options.network.displayName,
         iconChain: this.options.network.iconChain,
+        displayTokenMetadata,
         executionMode: active.executionMode,
         ...(privateTransferInput
           ? {
@@ -1160,6 +1198,7 @@ export class BackgroundEvmDAppHandler {
       }
       const reprepareForFeeSelection = async (feeSelection: EvmFeeSelection) => {
         if (sendPrivately) throw new Error('Switch to direct transfer before changing its fee.')
+        const replacedTransactionId = prepared.graph.root.id
         await this.requireUnchangedExecutionIdentity(origin, active)
         if (isContractCall) {
           const calldata = requireSelectedCalldata()
@@ -1167,7 +1206,11 @@ export class BackgroundEvmDAppHandler {
             contractIntent(calldata),
             feeSelection,
             undefined,
-            executionAccount
+            executionAccount,
+            'main',
+            undefined,
+            undefined,
+            replacedTransactionId
           )
           return adoptReplacement(replacement, feeSelection, calldata)
         }
@@ -1176,7 +1219,10 @@ export class BackgroundEvmDAppHandler {
           undefined,
           feeSelection,
           'main',
-          executionAccount
+          executionAccount,
+          undefined,
+          undefined,
+          replacedTransactionId
         )
         return adoptReplacement(replacement, feeSelection, null)
       }
@@ -1190,12 +1236,17 @@ export class BackgroundEvmDAppHandler {
           throw new Error('This transaction cannot change its spending cap.')
         }
         const nextCalldata = replaceErc20ApproveAmount(calldata, amountRaw)
+        const replacedTransactionId = prepared.graph.root.id
         await this.requireUnchangedExecutionIdentity(origin, active)
         const replacement = await transferController.prepareContractCall(
           contractIntent(nextCalldata),
           selectedFee,
           undefined,
-          executionAccount
+          executionAccount,
+          'main',
+          undefined,
+          undefined,
+          replacedTransactionId
         )
         const summary = replacement.review.summary
         const preparedApprove =
@@ -1382,6 +1433,7 @@ export class BackgroundEvmDAppHandler {
           expiresAt: external.expiresAt,
           origin,
           summary: prepared.review.summary,
+          ...(displayTokenMetadata.length > 0 ? { displayTokenMetadata } : {}),
           validate: async () => {
             await this.requireUnchangedExecutionIdentity(origin, active)
             const current = await transferController.getExternalSigningRequest(
@@ -1556,10 +1608,17 @@ export class BackgroundEvmDAppHandler {
         'typedDataJson' in payload
           ? evmTypedDataJsonForDigest(prepared.summary, payload.typedDataJson)
           : null
+      const displayTokenMetadata = await readEvmDappDisplayTokenMetadata(
+        this.options.rpc,
+        this.options.network,
+        prepared.summary
+      )
       const decision = await this.options.approval.requestExternalApproval(origin, 'evmMessage', {
         chainName: this.options.network.displayName,
+        iconChain: this.options.network.iconChain,
         executionMode: active.executionMode,
         review: prepared,
+        displayTokenMetadata,
         ...(typedDataJson ? { typedDataJson } : {}),
         ...dappApprovalMetadata(tabInfo)
       })
@@ -1617,14 +1676,21 @@ export class BackgroundEvmDAppHandler {
     const expiresAt = Date.now() + 10 * 60_000
     const typedDataCopy =
       request.kind === 'typed-data' ? evmTypedDataJsonForDigest(summary, typedDataJson) : null
+    const displayTokenMetadata = await readEvmDappDisplayTokenMetadata(
+      this.options.rpc,
+      this.options.network,
+      summary
+    )
     const decision = await this.options.approval.requestExternalApproval(origin, 'evmMessage', {
       chainName: this.options.network.displayName,
+      iconChain: this.options.network.iconChain,
       executionMode: active.executionMode,
       review: {
         summary,
         payloadFingerprint: { algorithm: 'sha256', digestHex: payloadFingerprint },
         expiresAt
       },
+      displayTokenMetadata,
       ...(typedDataCopy ? { typedDataJson: typedDataCopy } : {}),
       ...dappApprovalMetadata(tabInfo)
     })
@@ -1636,6 +1702,7 @@ export class BackgroundEvmDAppHandler {
       expiresAt,
       origin,
       summary,
+      ...(displayTokenMetadata.length > 0 ? { displayTokenMetadata } : {}),
       validate: async () => {
         await this.requireUnchangedExecutionIdentity(origin, active)
         const current = await this.options.transferController!.getLedgerSignerBinding(

@@ -8,6 +8,7 @@ import type {
 } from '@/lib/ledger/bitcoin'
 import type { LedgerSolanaSigningRequest, LedgerSolanaSigningResponse } from '@/lib/ledger/solana'
 import type { LedgerNearSigningRequest, LedgerNearSigningResponse } from '@/lib/ledger/near'
+import type { DisplayedErc20Metadata } from '@/core/chains/evm/displayed-erc20-metadata'
 import type {
   LedgerDeviceSigningRequest,
   LedgerDeviceSigningResponse,
@@ -21,6 +22,7 @@ export interface LedgerSigningBinding {
   readonly origin?: string
   readonly purpose?: LedgerPendingSigning['purpose']
   readonly summary: LedgerPendingSigning['summary']
+  readonly displayTokenMetadata?: readonly DisplayedErc20Metadata[]
   readonly validate: () => Promise<void>
   readonly signal?: AbortSignal
 }
@@ -120,6 +122,15 @@ export async function requestLedgerSignature(
   await binding.validate()
   binding.signal?.throwIfAborted()
   const requestId = crypto.randomUUID()
+  const evmRequest =
+    request.kind === 'transaction' ||
+    request.kind === 'personal-sign' ||
+    request.kind === 'typed-data'
+  // Display metadata is not part of the signed request, so it stays out of requestDigest.
+  const displayTokenMetadata =
+    evmRequest && binding.displayTokenMetadata && binding.displayTokenMetadata.length > 0
+      ? binding.displayTokenMetadata
+      : undefined
   const record: LedgerPendingSigning = Object.freeze({
     requestId,
     request,
@@ -132,6 +143,7 @@ export async function requestLedgerSignature(
       ...SCHEMA_EXPECTATIONS[binding.summary.schema],
       chainId: parseChainId(binding.scope.chainId).id
     }),
+    ...(displayTokenMetadata ? { displayTokenMetadata } : {}),
     requestDigest: await digest(request)
   })
   binding.signal?.throwIfAborted()

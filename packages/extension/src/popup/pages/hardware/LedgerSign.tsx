@@ -210,6 +210,9 @@ export function LedgerSign() {
                   evmNetwork?.networkMode ?? networkMode,
                   view.summary.chainId
                 ),
+                ...(view.displayTokenMetadata
+                  ? { displayTokenMetadata: view.displayTokenMetadata }
+                  : {}),
                 ...(evmNetwork
                   ? {
                       nativeCurrency: {

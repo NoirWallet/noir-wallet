@@ -23,6 +23,10 @@ import {
   type TokenAuthorizationReview
 } from './review-model'
 import { decodeEvmPermitReview } from '@/infrastructure/chains/evm/evm-permit-review'
+import {
+  isDisplayedErc20Symbol,
+  type DisplayedErc20Metadata
+} from '@/core/chains/evm/displayed-erc20-metadata'
 import { formatEvmWeiAsGwei } from '@/infrastructure/chains/evm'
 import { decodeErc20CalldataRequest } from '@/infrastructure/chains/evm/evm-contract-call-classification'
 import { formatSortAddress } from '@/lib/format'
@@ -41,6 +45,7 @@ export interface EvmReviewPresentationOptions {
     readonly symbol: string
     readonly decimals: number
   }[]
+  readonly displayTokenMetadata?: readonly DisplayedErc20Metadata[]
 }
 
 const MAX_UINT256 = ((1n << 256n) - 1n).toString()
@@ -363,6 +368,32 @@ function permitTime(raw: string, expiration = false): string {
   }).format(new Date(Number(seconds) * 1_000))} UTC`
 }
 
+function usableErc20Decimals(decimals: number): boolean {
+  return Number.isInteger(decimals) && decimals >= 0 && decimals <= 255
+}
+
+function erc20PresentationMetadata(
+  options: EvmReviewPresentationOptions,
+  contractAddress: string
+):
+  | { readonly symbol: string; readonly decimals: number; readonly source: 'trusted' | 'display' }
+  | undefined {
+  const key = contractAddress.toLowerCase()
+  const trusted = options.tokenMetadata?.find(
+    candidate =>
+      candidate.contractAddress.toLowerCase() === key && usableErc20Decimals(candidate.decimals)
+  )
+  if (trusted) return { symbol: trusted.symbol, decimals: trusted.decimals, source: 'trusted' }
+  const displayed = options.displayTokenMetadata?.find(
+    candidate =>
+      candidate.contractAddress.toLowerCase() === key &&
+      usableErc20Decimals(candidate.decimals) &&
+      isDisplayedErc20Symbol(candidate.symbol)
+  )
+  if (!displayed) return undefined
+  return { symbol: displayed.symbol, decimals: displayed.decimals, source: 'display' }
+}
+
 function evmTokenAuthorization(
   summary: EvmTypedDataSummary,
   options: EvmReviewPresentationOptions
@@ -376,13 +407,7 @@ function evmTokenAuthorization(
     spender: permit.spender,
     signatureDeadline: permitTime(permit.signatureDeadlineRaw),
     tokens: permit.tokens.map(token => {
-      const metadata = options.tokenMetadata?.find(
-        candidate =>
-          candidate.contractAddress.toLowerCase() === token.contractAddress.toLowerCase() &&
-          Number.isInteger(candidate.decimals) &&
-          candidate.decimals >= 0 &&
-          candidate.decimals <= 255
-      )
+      const metadata = erc20PresentationMetadata(options, token.contractAddress)
       return {
         contractAddress: token.contractAddress,
         assetId: `${summary.chainId}/erc20:${token.contractAddress.toLowerCase()}`,
@@ -393,6 +418,7 @@ function evmTokenAuthorization(
         unlimited:
           permit.kind === 'allowance' &&
           BigInt(token.amountRaw) === (1n << BigInt(token.amountBits)) - 1n,
+        chainRead: metadata?.source === 'display',
         ...(token.expirationRaw !== undefined
           ? { expiration: permitTime(token.expirationRaw, true) }
           : {})

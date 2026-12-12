@@ -7,6 +7,7 @@ import type {
 import { decodeErc20CalldataRequest } from '@/infrastructure/chains/evm/evm-contract-call-classification'
 import { unlimitedSpendingCapRaw } from '@/infrastructure/chains/evm/erc20-approve-amount'
 import { decodeEvmPermitReview } from '@/infrastructure/chains/evm/evm-permit-review'
+import { isDisplayedErc20Symbol } from '@/core/chains/evm/displayed-erc20-metadata'
 import { evmTypedDataJsonForDigest } from '@/infrastructure/chains/evm/evm-typed-data-copy'
 import {
   evmPersonalMessageReview,
@@ -18,6 +19,7 @@ import type { SigningSummaryReviewPresentation, TokenAuthorizationReview } from 
 export type EvmDappConfirmation =
   | {
       readonly kind: 'spending-cap-transaction'
+      readonly editable: boolean
       readonly token: {
         readonly contractAddress: string
         readonly symbol: string
@@ -38,6 +40,7 @@ export type EvmDappConfirmation =
             readonly contractAddress: string
             readonly symbol: string | null
             readonly decimals: number | null
+            readonly chainRead: boolean
           }
       readonly from: string
       readonly to: string
@@ -89,15 +92,37 @@ function validDecimals(decimals: number): boolean {
   return Number.isInteger(decimals) && decimals >= 0 && decimals <= 255
 }
 
+function listedToken(
+  tokens:
+    | readonly {
+        readonly contractAddress: string
+        readonly symbol: string
+        readonly decimals: number
+      }[]
+    | undefined,
+  contractAddress: string,
+  chainRead: boolean
+): { readonly symbol: string; readonly decimals: number } | null {
+  const token = tokens?.find(
+    item => item.contractAddress.toLowerCase() === contractAddress.toLowerCase()
+  )
+  if (!token || !validDecimals(token.decimals)) return null
+  if (chainRead ? !isDisplayedErc20Symbol(token.symbol) : token.symbol.length === 0) return null
+  return { symbol: token.symbol, decimals: token.decimals }
+}
+
 function knownToken(
   presentation: EvmReviewPresentationOptions,
   contractAddress: string
 ): { readonly symbol: string; readonly decimals: number } | null {
-  const token = presentation.tokenMetadata?.find(
-    item => item.contractAddress.toLowerCase() === contractAddress.toLowerCase()
-  )
-  if (!token || !validDecimals(token.decimals) || token.symbol.length === 0) return null
-  return { symbol: token.symbol, decimals: token.decimals }
+  return listedToken(presentation.tokenMetadata, contractAddress, false)
+}
+
+function chainReadToken(
+  presentation: EvmReviewPresentationOptions,
+  contractAddress: string
+): { readonly symbol: string; readonly decimals: number } | null {
+  return listedToken(presentation.displayTokenMetadata, contractAddress, true)
 }
 
 function nativeAsset(presentation: EvmReviewPresentationOptions): {
@@ -139,10 +164,12 @@ function presentTransaction(
       ? decodeErc20CalldataRequest(calldataValue)
       : null
   if (summary.fields.to !== null && decoded?.kind === 'approve') {
-    const token = knownToken(presentation, summary.fields.to)
+    const trusted = knownToken(presentation, summary.fields.to)
+    const token = trusted ?? chainReadToken(presentation, summary.fields.to)
     if (token) {
       return {
         kind: 'spending-cap-transaction',
+        editable: trusted !== null,
         token: {
           contractAddress: summary.fields.to,
           symbol: token.symbol,
@@ -175,7 +202,8 @@ function presentTransaction(
     summary.fields.to !== null &&
     (decoded?.kind === 'transfer' || decoded?.kind === 'transferFrom')
   ) {
-    const token = knownToken(presentation, summary.fields.to)
+    const trusted = knownToken(presentation, summary.fields.to)
+    const token = trusted ?? chainReadToken(presentation, summary.fields.to)
     return {
       kind: 'sending',
       asset: token
@@ -183,13 +211,15 @@ function presentTransaction(
             kind: 'erc20',
             contractAddress: summary.fields.to,
             symbol: token.symbol,
-            decimals: token.decimals
+            decimals: token.decimals,
+            chainRead: trusted === null
           }
         : {
             kind: 'erc20',
             contractAddress: summary.fields.to,
             symbol: null,
-            decimals: null
+            decimals: null,
+            chainRead: false
           },
       from: summary.fields.from,
       to: decoded.recipient,
