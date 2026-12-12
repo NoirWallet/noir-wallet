@@ -72,6 +72,7 @@ import {
 } from '../../services/ledger-device-status'
 import { cn } from '@/lib/utils'
 import { getNewPasswordValidationError, isNewPasswordValid } from '@/core/wallet/password-policy'
+import { useSettingsStore } from '@/store/settings-store'
 import { useWalletStore } from '@/store/wallet-store'
 import { nextHardwareWalletName } from '@/lib/hardware-connect-options'
 import {
@@ -583,6 +584,9 @@ export function LedgerConnect() {
       const device = await discoverLedger(transport, controller.signal)
       deviceSelected = true
       controller.signal.throwIfAborted()
+      if (targetWalletId) {
+        useSettingsStore.getState().setLedgerSigningTransport(targetWalletId, transport)
+      }
       const pickers = ledgerPickerFamilies(selectedFamilies, registeredFamilies)
       connection.current = { device, transport, families: selectedFamilies, pickers }
       if (abort.current === controller) connecting.current = false
@@ -640,7 +644,7 @@ export function LedgerConnect() {
     setCreating(true)
     setError('')
     try {
-      await ledgerHardwareProvisioningClient.provision({
+      const result = await ledgerHardwareProvisioningClient.provision({
         credential: ledgerProvisioningCredential(
           exported.credential,
           birthdayHeight,
@@ -653,6 +657,9 @@ export function LedgerConnect() {
           : {}),
         ...(firstWallet ? { password } : {})
       })
+      useSettingsStore
+        .getState()
+        .setLedgerSigningTransport(result.keyDomainId, lastTransport.current)
       sendAnalyticsEvent(ANALYTICS_EVENTS.HW_CONNECTED, {
         chain: selectedFamilies[0] ?? 'zcash',
         extra: { is_existing_wallet: Boolean(targetWalletId), hardware: 'ledger' }

@@ -15,19 +15,46 @@ import {
   type LedgerSigningView
 } from '../../services/ledger-signing-client'
 import { resolveLedgerSigningNetworkPresentation } from '../../services/ledger-signing-network'
+import { buildSigningSummaryReviewModel } from '../../services/signing-review'
+import {
+  isLedgerTransportUnavailable,
+  ledgerSignConfirmPresentation,
+  selectSilentLedgerDevice
+} from '../../services/ledger-sign-link'
 import { swapApprovalContinuationClient } from '../../services/swap-approval-continuation-client'
-import type { LedgerTransport } from '@/lib/ledger/device'
-import { formatHardwareSigningError } from '@/lib/hardware-signing-error'
+import {
+  discoverLedger,
+  listPermittedLedgerDevices,
+  probeLedgerDevice,
+  type DiscoveredDevice,
+  type LedgerTransport
+} from '@/lib/ledger/device'
+import {
+  formatHardwareSigningError,
+  isHardwareDeviceSelectionCancelled
+} from '@/lib/hardware-signing-error'
 import { LEDGER_DEVICE_BUSY_MESSAGE, ledgerUserErrorMessage } from '@/lib/ledger/user-error'
 import { logger } from '@/lib/logger'
 import { useSettingsStore } from '@/store/settings-store'
 import { useWalletStore } from '@/store/wallet-store'
+
+type LedgerSignLink =
+  | { readonly status: 'checking' }
+  | {
+      readonly status: 'ready'
+      readonly transport: LedgerTransport
+      readonly device: DiscoveredDevice
+    }
+  | { readonly status: 'manual' }
+
+const LEDGER_LINK_CLOSED = 'Could not open the Ledger connection. Connect it again.'
 
 export function LedgerSign() {
   const { navigate } = useNavigate()
   const networkMode = useWalletStore(state => state.currentNetwork)
   const chainEndpointSettings = useSettingsStore(state => state.chainEndpointSettings)
   const [view, setView] = useState<LedgerSigningView | null>(null)
+  const [link, setLink] = useState<LedgerSignLink>({ status: 'checking' })
   const [step, setStep] = useState<
     'loading' | 'review' | 'device' | 'signing' | 'success' | 'error'
   >('loading')
@@ -109,6 +136,45 @@ export function LedgerSign() {
       chrome.runtime.onMessage.removeListener(onMessage)
     }
   }, [view])
+  useEffect(() => {
+    if (!view) return
+    if (buildSigningSummaryReviewModel(view.summary).level === 'blocked') return
+    const controller = new AbortController()
+    abort.current = controller
+    let disposed = false
+    const walletId = view.scope.keyDomainId
+    void (async () => {
+      try {
+        if (!useSettingsStore.persist.hasHydrated()) await useSettingsStore.persist.rehydrate()
+        if (disposed || controller.signal.aborted) return
+        const saved = useSettingsStore.getState().ledgerSigningTransportByWallet[walletId]
+        if (saved !== 'usb' && saved !== 'bluetooth') {
+          setLink({ status: 'manual' })
+          return
+        }
+        const devices = await listPermittedLedgerDevices(saved, controller.signal)
+        if (disposed || controller.signal.aborted) return
+        const device = selectSilentLedgerDevice(devices)
+        if (!device) {
+          setLink({ status: 'manual' })
+          return
+        }
+        await probeLedgerDevice(saved, device, controller.signal)
+        if (disposed || controller.signal.aborted) return
+        setLink({ status: 'ready', transport: saved, device })
+      } catch (cause) {
+        if (disposed || controller.signal.aborted) return
+        logger.error(
+          `[Hardware signing] Ledger link probe failed: ${formatHardwareSigningError(cause)}`
+        )
+        setLink({ status: 'manual' })
+      }
+    })()
+    return () => {
+      disposed = true
+      controller.abort()
+    }
+  }, [view])
   const close = async () => {
     abort.current?.abort()
     if (view && !terminal.current) await cancelLedgerSigningView(view).catch(() => {})
@@ -117,7 +183,7 @@ export function LedgerSign() {
     terminal.current = true
     window.close()
   }
-  const sign = async (transport: LedgerTransport) => {
+  const sign = async (transport: LedgerTransport, knownDevice?: DiscoveredDevice) => {
     if (!view || signing.current || terminal.current || Date.now() >= view.expiresAt) return
     lastTransport.current = transport
     signing.current = true
@@ -127,9 +193,15 @@ export function LedgerSign() {
     setInteraction(`Open the ${ledgerRequestDeviceApp(view.request)} app on your Ledger`)
     setStep('signing')
     let stage = 'device signing'
+    let deviceSelected = knownDevice !== undefined
     try {
+      const device = knownDevice ?? (await discoverLedger(transport, controller.signal))
+      deviceSelected = true
+      controller.signal.throwIfAborted()
+      useSettingsStore.getState().setLedgerSigningTransport(view.scope.keyDomainId, transport)
       const response = await signLedgerDeviceRequest(view.request, {
         transport,
+        device,
         signal: controller.signal,
         onInteraction: () => setInteraction('Review and confirm on your Ledger')
       })
@@ -149,9 +221,21 @@ export function LedgerSign() {
       }
       setStep('success')
     } catch (cause) {
-      const diagnostic = formatHardwareSigningError(cause)
-      logger.error(`[Hardware signing] Ledger ${stage} failed: ${diagnostic}`)
       if (terminal.current || controller.signal.aborted) return
+      const diagnostic = formatHardwareSigningError(cause)
+      if (!deviceSelected && isHardwareDeviceSelectionCancelled(cause)) {
+        logger.info(`[Hardware signing] Ledger device selection cancelled: ${diagnostic}`)
+        setError('')
+        setStep('device')
+        return
+      }
+      logger.error(`[Hardware signing] Ledger ${stage} failed: ${diagnostic}`)
+      if (stage === 'device signing' && isLedgerTransportUnavailable(cause)) {
+        setLink({ status: 'manual' })
+        setError(LEDGER_LINK_CLOSED)
+        setStep('device')
+        return
+      }
       if (view.purpose && stage === 'device signing' && Date.now() < view.expiresAt) {
         setError(
           ledgerUserErrorMessage(cause) ?? 'Could not sign. Check your Ledger and try again.'
@@ -186,6 +270,8 @@ export function LedgerSign() {
       networkMode,
       chainEndpointSettings
     })
+    const blocked = buildSigningSummaryReviewModel(view.summary).level === 'blocked'
+    const presentation = ledgerSignConfirmPresentation(link.status, blocked)
     return (
       <SigningSummaryReview
         summary={view.summary}
@@ -200,10 +286,18 @@ export function LedgerSign() {
             : { kind: 'wallet' }
         }
         walletTitle={purposeTitle}
+        confirmLabel={presentation.label}
+        confirmLoading={presentation.loading}
         onReject={() => void close()}
         onConfirm={() => {
-          setError('')
-          setStep('device')
+          if (presentation.action === 'sign' && link.status === 'ready') {
+            void sign(link.transport, link.device)
+            return
+          }
+          if (presentation.action === 'manual') {
+            setError('')
+            setStep('device')
+          }
         }}
       />
     )
