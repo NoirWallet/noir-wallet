@@ -30,6 +30,7 @@ export type SyncStateSnapshot = {
   accountId?: string
   etaMs?: number | null
   syncReason?: SyncReason | null
+  manualResyncRequired?: boolean
   transactionHistoryRefreshFailed?: boolean
   balance?: ZcashBalance | null
 }
@@ -604,6 +605,9 @@ export class SyncScheduler {
     if (!quarantine?.snapshotQuarantined && !quarantine?.journalQuarantined) return false
     if (backgroundZcashWalletRuntime.canRecoverSyncJournal(quarantine)) return false
 
+    const manualResyncRequired = await backgroundZcashWalletRuntime
+      .isManualResyncRequired(network, walletId, quarantine)
+      .catch(() => false)
     backgroundZcashWalletRuntime.finishSyncPreflight(walletId)
     this.preflightWalletIds.delete(walletId)
     useAccountDataStore.getState().setWalletSyncStateFor(network, walletId, {
@@ -622,6 +626,7 @@ export class SyncScheduler {
         syncProgress: 0,
         lastPersistedHeight: null,
         etaMs: null,
+        manualResyncRequired,
         syncReason: 'wallet_state_error'
       })
       .catch(() => {})

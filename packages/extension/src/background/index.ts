@@ -5561,13 +5561,27 @@ const handleRuntimeMessage: Parameters<typeof chrome.runtime.onMessage.addListen
 
   if (message.type === 'RESYNC_ZCASH_WALLET') {
     const scope = createZcashRecoveryScope(message.walletId, message.accountId)
+    const shouldRebuild =
+      message.requiredOnNetwork !== undefined
+        ? async () => {
+            if (message.requiredOnNetwork !== scope.network) return false
+            const required = await backgroundZcashWalletRuntime.isManualResyncRequired(
+              scope.network,
+              scope.walletId
+            )
+            await scope.assertCurrent()
+            const account = useWalletStore.getState().getAccount(scope.walletId, scope.accountId)
+            return required && !!account && isAccountNetworkEnabled(account, scope.network, 'zcash')
+          }
+        : undefined
     scope
       .assertCurrent()
-      .then(() =>
-        syncScheduler.runRecoveryStep(scope.walletId, () =>
-          handleResyncZcashWallet(scope, message.birthdayHeight)
+      .then(async () => {
+        if (shouldRebuild && !(await shouldRebuild())) return
+        await syncScheduler.runRecoveryStep(scope.walletId, () =>
+          handleResyncZcashWallet(scope, message.birthdayHeight, shouldRebuild)
         )
-      )
+      })
       .then(() => sendResponse({ success: true }))
       .catch(error =>
         sendResponse({
@@ -6176,8 +6190,16 @@ const handleRuntimeMessage: Parameters<typeof chrome.runtime.onMessage.addListen
 
   if (message.type === 'GET_SYNC_STATE') {
     void Promise.all([runtimeNetworkReady, waitForHydration(), waitForAccountDataHydration()])
-      .then(([network]) => {
-        sendResponse(syncScheduler.getSyncState(message.walletId, message.accountId, network))
+      .then(async ([network]) => {
+        const snapshot = syncScheduler.getSyncState(message.walletId, message.accountId, network)
+        const manualResyncRequired =
+          !!snapshot.walletId &&
+          snapshot.syncEnabled !== false &&
+          !snapshot.isSyncing &&
+          (await backgroundZcashWalletRuntime
+            .isManualResyncRequired(network, snapshot.walletId)
+            .catch(() => false))
+        sendResponse({ ...snapshot, manualResyncRequired })
       })
       .catch(() => sendResponse({ error: 'Unable to read Zcash sync state' }))
     return true
@@ -7652,7 +7674,8 @@ function captureAccountSwitchCompletion(walletId: string, accountId: string): ()
 
 async function handleResyncZcashWallet(
   scope: ReturnType<typeof createZcashRecoveryScope>,
-  birthdayHeight: number
+  birthdayHeight: number,
+  shouldRebuild?: () => Promise<boolean>
 ): Promise<void> {
   await scope.assertCurrent()
   await ensureZcashAccountProvisioningSession()
@@ -7660,7 +7683,8 @@ async function handleResyncZcashWallet(
   await backgroundZcashWalletRuntime.resyncZcashWallet(
     scope.walletId,
     scope.accountId,
-    birthdayHeight
+    birthdayHeight,
+    { shouldRebuild }
   )
 }
 

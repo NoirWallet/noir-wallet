@@ -215,7 +215,7 @@ export interface RPCSchema {
     response: WasmUnifiedAddresses & { transparent: string }
   }
   'wallet.getAccountIds': {
-    request: WalletRouted
+    request: WalletRouted & { requireReadable?: boolean }
     response: number[]
   }
   'wallet.getAccountHdIndex': {

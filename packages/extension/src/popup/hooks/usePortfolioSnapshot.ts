@@ -69,6 +69,17 @@ export function useZcashSyncReadStatus(
     : 'loading'
 }
 
+export function useZcashManualResyncRequired(
+  network: Network,
+  walletId: string | null,
+  accountId: string | null
+) {
+  const state = useSyncExternalStore(subscribeZcashSyncStatus, getZcashSyncStatus)
+  return (
+    state.scope === `${network}:${walletId ?? ''}:${accountId ?? ''}` && state.manualResyncRequired
+  )
+}
+
 export function useBitcoinBalanceCatalog(walletId: string | null, accountId: string | null) {
   const network = useWalletStore(state => state.currentNetwork)
   const endpointRuntimeKey = useSettingsStore(state =>

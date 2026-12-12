@@ -571,7 +571,8 @@ const TRUSTED_RUNTIME_SCHEMAS: Readonly<Record<string, RuntimeMessageSchema>> = 
       walletId: isShortString,
       accountId: isShortString,
       birthdayHeight: isPositiveBirthdayHeight
-    }
+    },
+    optional: { requiredOnNetwork: isNetworkMode }
   },
   GET_ZCASH_SEED_PHRASE: {
     required: { password: isLegacyPasswordString },

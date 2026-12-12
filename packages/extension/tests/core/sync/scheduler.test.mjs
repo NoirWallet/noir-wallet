@@ -42,6 +42,7 @@ function createSchedulerHarness({ storedSyncState } = {}) {
     getNetwork: () => 'mainnet',
     getWalletScannedHeight: () => 20,
     canRecoverSyncJournal: isRecoverableSyncJournal,
+    isManualResyncRequired: async () => true,
     hasTransactionHistoryRefreshFailure: () => false,
     isWalletSyncing: () => false,
     finishSyncPreflight: () => {},
@@ -218,6 +219,7 @@ test('quarantined wallet stays idle until explicit recovery removes its marker',
   assert.equal(harness.syncStates.at(-1).syncReason, 'wallet_state_error')
   assert.equal(harness.syncStates.at(-1).isSyncing, false)
   assert.equal(harness.messages.at(-1).syncReason, 'wallet_state_error')
+  assert.equal(harness.messages.at(-1).manualResyncRequired, true)
 
   harness.setQuarantine(null)
   harness.setSessionActive(false)

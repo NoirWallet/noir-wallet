@@ -883,9 +883,9 @@ export class ZcashWorkerClient {
     })
   }
 
-  async getAccountIds(): Promise<number[]> {
+  async getAccountIds(options?: { requireReadable?: boolean }): Promise<number[]> {
     await this.ensureInitialized()
-    return this.request('wallet.getAccountIds', { walletId: this.wid() })
+    return this.request('wallet.getAccountIds', { walletId: this.wid(), ...options })
   }
 
   async getAccountHdIndex(accountId: number): Promise<number | null> {
