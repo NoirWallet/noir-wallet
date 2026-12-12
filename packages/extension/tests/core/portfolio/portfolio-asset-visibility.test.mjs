@@ -85,6 +85,39 @@ test.describe('Portfolio asset-mode visibility', () => {
   })
 })
 
+test('shows a held allowed non-starter token and hides an empty or hidden one', () => {
+  const assetId = 'eip155:8453/erc20:0x' + 'a'.repeat(40)
+  const modelFor = totalRaw => {
+    const rows = [
+      {
+        asset: { id: assetId, kind: 'token' },
+        metadata: { symbol: 'USDC' },
+        balance: { totalRaw }
+      }
+    ]
+    return {
+      chains: [{ assets: rows }],
+      assets: rows,
+      confidential: { status: 'ready', assets: [] }
+    }
+  }
+  const allowed = {
+    allowedAssetIds: new Set([assetId]),
+    visibleAssetIds: new Set(),
+    hiddenAssetIds: new Set()
+  }
+  const shown = applyTokenDisplayPolicy(modelFor('1'), allowed)
+  expect(shown.assets.map(row => row.asset.id)).toEqual([assetId])
+  expect(shown.chains[0].assets).toEqual(shown.assets)
+  expect(applyTokenDisplayPolicy(modelFor('0'), allowed).assets).toEqual([])
+  expect(
+    applyTokenDisplayPolicy(modelFor('1'), {
+      ...allowed,
+      hiddenAssetIds: new Set([assetId])
+    }).assets
+  ).toEqual([])
+})
+
 test('admits automatically held Tokens only by exact identity while preserving explicit choices', () => {
   const native = 'eip155:1/slip44:60'
   const id = number => `eip155:1/erc20:0x${String(number).repeat(40)}`

@@ -260,8 +260,9 @@ export class BitcoinTransferPreparationCoordinator {
       utxos
     })
     const previousTransactions =
-      addressType === 'p2pkh'
-        ? await Promise.all(
+      addressType === 'p2tr'
+        ? undefined
+        : await Promise.all(
             [...new Set(selection.selectedUtxos.map(utxo => utxo.transactionId))].map(
               async transactionId =>
                 Object.freeze({
@@ -273,7 +274,6 @@ export class BitcoinTransferPreparationCoordinator {
                 })
             )
           )
-        : undefined
     assertNotCancelled(input.signal)
 
     let inputReservation: BitcoinInputReservation | null = null

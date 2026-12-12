@@ -20,6 +20,8 @@ import {
 import type { OnchainTransferActivity } from '@/popup/services/onchain-transfer-activity'
 import { shouldApplyOnchainTransactionStatus } from '@/popup/services/onchain-transaction-result-status'
 import { formatBaseUnitAmount } from '@/lib/number-format'
+import { evmGasPaymentClient } from '@/popup/services/evm-gas-payment-client'
+import { isEvmSponsoredTransfer } from '@/popup/services/evm-gas-payment'
 import {
   getOnchainResultAdapter,
   type OnchainResultFamily,
@@ -189,7 +191,10 @@ export function OnchainTransactionResult({
     setResuming(true)
     setResumeError(false)
     try {
-      const next = await client.resumeTransfer(graph.root.id)
+      const next =
+        family === 'evm' && isEvmSponsoredTransfer(graph.root.intent, graph.root.id)
+          ? await evmGasPaymentClient.resumeSponsoredTransfer(graph.root.id)
+          : await client.resumeTransfer(graph.root.id)
       setGraph(next.graph)
       if (next.status === 'broadcast') {
         setActivity({ status: 'broadcast', updatedAt: Date.now() })

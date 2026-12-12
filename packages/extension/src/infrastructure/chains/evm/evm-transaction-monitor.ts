@@ -14,6 +14,12 @@ import { DedupPromise } from '@/lib/async-utils'
 import type { TransactionRepository } from '@/ports/repositories'
 import { createEvmTransactionSegmentEvent } from './evm-transaction-lifecycle'
 import { observeEvmTransaction, type EvmTransactionObservation } from './evm-transaction-observer'
+import { configuredEvmGasApiOrigin, EvmGasWorkerClient } from './gas-payment/gas-worker-client'
+import {
+  interpretSponsoredUserOperation,
+  pollSponsoredUserOperation
+} from './gas-payment/user-operation-status'
+import { createSponsoredGasWorker } from './gas-payment/worker-api'
 import type { EvmBroadcastRpc } from './evm-rpc-client'
 import type { EvmActivityHistorySource, EvmConfirmedReplacement } from './evm-indexed-activity'
 import { isEvmSpeedUpReplacement } from './evm-speed-up'
@@ -182,6 +188,14 @@ async function mapWithConcurrency<T>(
       (result): result is PromiseSettledResult<'applied' | 'unchanged'> => result !== undefined
     )
   )
+}
+
+function readValidUntil(value: string): bigint {
+  try {
+    return BigInt(value)
+  } catch {
+    return 0n
+  }
 }
 
 function monitoredSegments(
@@ -357,6 +371,10 @@ export class EvmTransactionMonitor {
     graph: TransactionGraph,
     segment: TransactionSegment
   ): Promise<'applied' | 'unchanged'> {
+    const submission = graph.root.intent?.submission
+    if (submission?.kind === 'user-operation') {
+      return this.observeSponsoredUserOperation(graph, segment, submission)
+    }
     const transactionHash = segment.evidence?.transactionHash
     if (!transactionHash) throw new Error('Monitored EVM transaction has no transaction hash')
     if (segment.status === 'signed' && !(await this.rpc.hasTransaction(transactionHash))) {
@@ -693,5 +711,143 @@ export class EvmTransactionMonitor {
       if (result.status !== 'revision-conflict') return result.status === 'applied'
     }
     throw new Error('EVM transaction monitor could not persist cancellation replacement')
+  }
+
+  private async observeSponsoredUserOperation(
+    graph: TransactionGraph,
+    segment: TransactionSegment,
+    submission: NonNullable<TransactionGraph['root']['intent']>['submission'] & object
+  ): Promise<'applied' | 'unchanged'> {
+    if (
+      segment.status !== 'signed' &&
+      segment.status !== 'broadcast' &&
+      segment.status !== 'confirming'
+    ) {
+      return 'unchanged'
+    }
+    const origin = configuredEvmGasApiOrigin()
+    const numeric = Number(parseChainId(this.chainId).reference)
+    const poll =
+      !origin || !Number.isSafeInteger(numeric) || numeric <= 0
+        ? ({ kind: 'query-failed' } as const)
+        : await pollSponsoredUserOperation(
+            createSponsoredGasWorker(new EvmGasWorkerClient({ origin, now: this.now })),
+            {
+              userOperationHash: submission.userOperationHash,
+              call: {
+                chainId: this.chainId,
+                numericChainId: numeric,
+                deadlineAt: this.now() + 8_000,
+                recordCircuit: false
+              }
+            }
+          )
+    const decision = interpretSponsoredUserOperation({
+      poll,
+      segmentStatus: segment.status,
+      validUntil: readValidUntil(submission.validUntil),
+      now: this.now()
+    })
+    if (decision.action === 'unchanged') return 'unchanged'
+    if (decision.action === 'failed') {
+      return this.persistSponsored(graph, segment, { status: 'failed', failureCode: decision.code })
+    }
+    if (decision.action === 'accepted') {
+      return segment.status === 'signed'
+        ? this.persistSponsored(graph, segment, { status: 'broadcast' })
+        : 'unchanged'
+    }
+    const hash = decision.transactionHash
+    let observation: EvmTransactionObservation | null = null
+    try {
+      observation = await observeEvmTransaction(hash, this.rpc)
+    } catch {
+      observation = null
+    }
+    if (observation && observation.status !== 'failed') {
+      return this.persistObservation(graph, segment, observation, false)
+    }
+    if (
+      segment.evidence?.transactionHash === hash &&
+      (segment.status === 'broadcast' || segment.status === 'confirming')
+    ) {
+      return 'unchanged'
+    }
+    if (observation?.status === 'failed') {
+      const height = Number(observation.blockNumber)
+      if (Number.isSafeInteger(height) && height >= 0) {
+        return this.persistSponsored(graph, segment, {
+          status: 'confirming',
+          transactionHash: hash,
+          blockHash: observation.blockHash,
+          blockHeight: height
+        })
+      }
+    }
+    return this.persistSponsored(graph, segment, {
+      status: segment.status === 'signed' ? 'broadcast' : 'confirming',
+      transactionHash: hash
+    })
+  }
+
+  private async persistSponsored(
+    graph: TransactionGraph,
+    segment: TransactionSegment,
+    update: {
+      readonly status: 'broadcast' | 'confirming' | 'failed'
+      readonly transactionHash?: string
+      readonly blockHash?: string
+      readonly blockHeight?: number
+      readonly failureCode?: 'dropped' | 'reverted'
+    },
+    retried = false
+  ): Promise<'applied' | 'unchanged'> {
+    if (segment.status === 'final' || segment.status === 'failed') return 'unchanged'
+    const observedAt = Math.max(this.now(), segment.updatedAt)
+    const result = await writeLocalActivity('applySegmentEvent', this.repository, {
+      scope: graph.root.scope,
+      transactionId: graph.root.id,
+      segmentId: segment.id,
+      expectedRootRevision: graph.root.revision,
+      expectedSegmentRevision: segment.revision,
+      event: Object.freeze({
+        id: parseTransactionEventId(`event:evm:${this.createEventId()}`),
+        status: update.status,
+        cause: update.status === 'failed' ? ('failure' as const) : ('progress' as const),
+        observedAt,
+        evidence: Object.freeze({
+          ...(update.transactionHash ? { transactionHash: update.transactionHash } : {}),
+          ...(update.blockHash ? { blockHash: update.blockHash } : {}),
+          ...(update.blockHeight === undefined ? {} : { blockHeight: update.blockHeight }),
+          ...(segment.evidence?.externalReference
+            ? { externalReference: segment.evidence.externalReference }
+            : {})
+        }),
+        ...(update.status === 'failed'
+          ? {
+              failure: Object.freeze({
+                code: update.failureCode ?? ('unknown' as const),
+                occurredAt: observedAt
+              })
+            }
+          : {})
+      })
+    })
+    if (result.status === 'applied') return 'applied'
+    if (
+      result.status === 'ignored-stale' ||
+      result.status === 'duplicate-event' ||
+      result.status === 'not-found'
+    ) {
+      return 'unchanged'
+    }
+    if (result.status === 'revision-conflict' && !retried) {
+      const latest = await this.repository.get(graph.root.scope, graph.root.id)
+      const latestSegment = latest?.segments.find(candidate => candidate.id === segment.id)
+      if (!latest || !latestSegment) return 'unchanged'
+      return this.persistSponsored(latest, latestSegment, update, true)
+    }
+    if (result.status === 'revision-conflict') return 'unchanged'
+    throw new Error('EVM transaction monitor could not persist a sponsored observation')
   }
 }

@@ -2,38 +2,38 @@
   "schemaVersion": 2,
   "engine": "multichain",
   "packageVersion": "0.1.0",
-  "abiVersion": "wallet-engine-cbd8ffb-v5",
-  "sourceCommit": "cbd8ffbb192d67a3bd19eb5a4dcc38669f5e4f7a",
+  "abiVersion": "wallet-engine-9870ec6-v8",
+  "sourceCommit": "9870ec6ff8dcd9f11855ac626773ede021fae8ba",
   "artifacts": [
     {
       "path": "package.json",
       "role": "metadata",
-      "bytes": 384,
-      "sha256": "59f0f89d6c40a42af5650dc0129d634777916c0e77731fbac604e8162cbc8ad5"
+      "bytes": 366,
+      "sha256": "20b64f70a26decc6dc04ff39b45e7ef4b97929ee5e6de483caa69d6c1dd7de91"
     },
     {
       "path": "wallet_wasm.d.ts",
       "role": "types",
-      "bytes": 11292,
-      "sha256": "397dfbeb64db823602783c8ad85c65db98c7026f0473978f719abb04f48a151b"
+      "bytes": 15436,
+      "sha256": "84991076e148921ac790123e9b856d7276679f68899c1f05fac2d6aa068ab08c"
     },
     {
       "path": "wallet_wasm.js",
       "role": "loader",
-      "bytes": 62215,
-      "sha256": "de6045b3d1e098655d71c3d90826783dd70f0e5899a08e4e8b2ee7d97f54748d"
+      "bytes": 80677,
+      "sha256": "aba66efd5a575084d579e370e86b589176cbacc36353d144702c6740b04a5d7f"
     },
     {
       "path": "wallet_wasm_bg.wasm",
       "role": "binary",
-      "bytes": 1703890,
-      "sha256": "c79a1fb1107a79984798972aa1e89d253221f2a8202258103190b3f777f0e783"
+      "bytes": 2441996,
+      "sha256": "3717f54a0b8736d0c09816839790d42e7d405597c5b7680d1b661e842183925b"
     },
     {
       "path": "wallet_wasm_bg.wasm.d.ts",
       "role": "binary-types",
-      "bytes": 6299,
-      "sha256": "e500f00d62eb88ca930803351f44f81da397af8efb1182224f86463e61b728cc"
+      "bytes": 8605,
+      "sha256": "31c35a56c5ffbf6566f1939d1244ba1470aad8bdfc00fc9e5f6051e1d7ef6333"
     }
   ],
   "sourceRepository": "https://github.com/NoirWallet/multichain-wallet-wasm.git",
@@ -41,7 +41,7 @@
     "rustToolchain": "1.96.1",
     "wasmPack": "0.14.0",
     "wasmBindgen": "0.2.126",
-    "llvm": "22.1.4",
+    "llvm": "22.1.8",
     "target": "web"
   },
   "capabilities": [
@@ -70,6 +70,7 @@
     "credential.import-private-key-near",
     "credential.import-private-key-solana",
     "credential.passphrase-empty-only",
+    "evm.7702.authorization.sign",
     "evm.eip191.sign",
     "evm.eip712.sign",
     "evm.pea-v1.eip191.sign",

@@ -46,6 +46,7 @@ export {
   type TransactionFailureCode,
   type TransactionGraph,
   type TransactionIntentSnapshot,
+  type EvmUserOperationSubmission,
   type TransactionKind,
   type TransactionLifecycleStatus,
   type TransactionRoot,

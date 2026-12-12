@@ -6,6 +6,7 @@ export const SIGNING_SUMMARY_SCHEMAS = Object.freeze([
   'evm.transaction.v1',
   'evm.personal-message.v1',
   'evm.typed-data.v1',
+  'evm.7702-authorization.v1',
   'bitcoin.psbt.v1',
   'bitcoin.bip322-message.v1',
   'solana.transaction.v1',
@@ -165,6 +166,18 @@ export type EvmTypedDataSummary = SigningSummaryEnvelope<
     readonly domain: EvmTypedDataValue
     readonly message: EvmTypedDataValue
     readonly digestHex: string
+  }
+>
+
+export type Evm7702AuthorizationSummary = SigningSummaryEnvelope<
+  'evm.7702-authorization.v1',
+  'message',
+  {
+    readonly from: string
+    readonly delegate: string
+    readonly nonce: string
+    readonly numericChainId: string
+    readonly signingHash: string
   }
 >
 
@@ -516,6 +529,7 @@ export type SigningSummary =
   | EvmTransactionSummary
   | EvmPersonalMessageSummary
   | EvmTypedDataSummary
+  | Evm7702AuthorizationSummary
   | BitcoinPsbtSummary
   | BitcoinBip322MessageSummary
   | SolanaTransactionSummary
