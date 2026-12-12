@@ -14,6 +14,7 @@ function isTransparentHistoryIncomplete(error: unknown): boolean {
 function isScanSensitiveProposalError(error: unknown): boolean {
   if (!(error instanceof Error)) return false
   return (
+    error.name === 'BonsaiActivationUnknown' ||
     /^Failed to propose transfer\.[\s\S]*\bInsufficientFunds\s*\{/.test(error.message) ||
     error.message === 'Wallet must be synced to an ordinary anchor for custom expiry'
   )

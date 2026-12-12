@@ -192,6 +192,30 @@ describe('commitment tree recovery', () => {
     })
   }
 
+  it('rescans an unscanned Bonsai tip once and preserves a failed activation check after catch-up', async () => {
+    const activation = new Error('Unable to confirm NU8 activation on the synced chain.')
+    activation.name = 'BonsaiActivationUnknown'
+    let pending = 1
+    let attempts = 0
+    const check = () =>
+      runWithCommitmentTreeRecovery({
+        refresh: async () => {},
+        pendingScanBlocks: async () => pending,
+        recover: async blocks => {
+          assert.equal(blocks, 1)
+          pending = 0
+        },
+        operation: async () => {
+          attempts += 1
+          throw activation
+        }
+      })
+    await assert.rejects(check(), error => error === activation)
+    assert.equal(attempts, 2)
+    await assert.rejects(check(), error => error === activation)
+    assert.equal(attempts, 3)
+  })
+
   it('matches the WASM error and wraps all PCZT build paths', () => {
     assert.equal(
       isIncompleteCommitmentTreeError(
