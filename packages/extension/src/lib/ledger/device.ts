@@ -692,11 +692,10 @@ function waitForDiscoveredDevices(
     }
     let latest: DiscoveredDevice[] = []
     let settled = false
-    let subscription: Subscription | undefined
-    let timer: ReturnType<typeof setTimeout> | undefined
+    const held: { subscription?: Subscription } = {}
     const stop = () => {
-      if (timer !== undefined) clearTimeout(timer)
-      subscription?.unsubscribe()
+      clearTimeout(timer)
+      held.subscription?.unsubscribe()
       options.signal?.removeEventListener('abort', onAbort)
     }
     const finish = (devices: DiscoveredDevice[]) => {
@@ -712,9 +711,9 @@ function waitForDiscoveredDevices(
       reject(error)
     }
     const onAbort = () => fail(abortReason(options.signal))
-    timer = setTimeout(() => finish(latest), options.waitMs)
+    const timer = setTimeout(() => finish(latest), options.waitMs)
     options.signal?.addEventListener('abort', onAbort, { once: true })
-    subscription = source.subscribe({
+    held.subscription = source.subscribe({
       next: devices => {
         latest = devices
         if (devices.length > 0 || options.settleOnFirst) finish(devices)
@@ -722,6 +721,7 @@ function waitForDiscoveredDevices(
       error: fail,
       complete: () => finish(latest)
     })
+    if (settled) held.subscription.unsubscribe()
   })
 }
 
