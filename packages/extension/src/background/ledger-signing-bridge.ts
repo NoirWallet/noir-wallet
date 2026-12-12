@@ -1,5 +1,8 @@
 import { parseChainId } from '@/core/chains/registry'
-import { findLedgerPublicAccount } from '@/core/wallet/hardware-wallet-data'
+import {
+  findLedgerPublicAccount,
+  ledgerNearChainIdentity
+} from '@/core/wallet/hardware-wallet-data'
 import {
   IndexedDbCredentialRepository,
   IndexedDbStorageV2Repository
@@ -64,17 +67,19 @@ export async function resolveLedgerSigningAccount(
     accountIndex,
     derivationPath: chainAccounts[0].derivation.path
   })
+  const chainIdentity =
+    exported?.family === 'near' ? ledgerNearChainIdentity(exported) : exported?.address
   if (
     !exported ||
     chainAccounts[0].identity.kind !== 'account-identifier' ||
-    chainAccounts[0].identity.value !== exported.address
+    chainAccounts[0].identity.value !== chainIdentity
   )
     throw new Error('Ledger public account does not match authenticated credential')
   return Object.freeze({
     accountId: accounts[0].id,
     path: exported.derivationPath,
     publicKey: exported.publicKey,
-    address: exported.address
+    address: exported.family === 'near' ? ledgerNearChainIdentity(exported) : exported.address
   })
 }
 export async function readLedgerProvisioningCredential(walletId: unknown) {

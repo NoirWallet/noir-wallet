@@ -22,6 +22,8 @@ import {
   type HardwareCredentialMetadata
 } from '@/core/keyring/domain'
 import {
+  ledgerNearChainIdentity,
+  ledgerNewAccountDisplayName,
   ledgerPublicAccountEquals,
   ledgerPublicAccountIdentity,
   parseLedgerMultichainHardwareCredential,
@@ -250,7 +252,10 @@ function buildSnapshot(
         id: parseAccountId(`account:ledger-v3:${suffix}:${index}`),
         keyDomainId: identity.keyDomainId,
         accountIndex: parseAccountIndex(index),
-        displayName: `Account ${index + 1}`,
+        displayName: ledgerNewAccountDisplayName(
+          index,
+          selected.filter(account => account.accountIndex === index)
+        ),
         createdAt: timestamp
       })
     }
@@ -331,7 +336,12 @@ function buildSnapshot(
       }
       continue
     }
-    const address = account.family === 'bitcoin' ? bitcoinIdentity(account) : account.address
+    const address =
+      account.family === 'bitcoin'
+        ? bitcoinIdentity(account)
+        : account.family === 'near'
+          ? ledgerNearChainIdentity(account)
+          : account.address
     const projectedPath =
       account.family === 'bitcoin' ? `${account.derivationPath}/0/0` : account.derivationPath
     for (const rawChainId of chainIdsFor(account, network, evmChainIds)) {

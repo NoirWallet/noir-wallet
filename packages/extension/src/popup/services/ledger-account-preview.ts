@@ -13,7 +13,6 @@ import { getBitcoinChainId } from '@/core/chains/registry'
 import { createConfiguredEvmRpcClient } from '@/infrastructure/chains/evm'
 import { createConfiguredSolanaRpcClient } from '@/infrastructure/chains/solana'
 import { createConfiguredNearRpcClient } from '@/infrastructure/chains/near'
-import { discoverNearAccounts } from '@/infrastructure/chains/near/near-account-discovery'
 import { createConfiguredBitcoinEsploraClient } from '@/infrastructure/chains/bitcoin'
 import type { Network } from '@/types'
 import { chainEndpointSettingsClient } from './chain-endpoint-settings-client'
@@ -39,6 +38,42 @@ export function ledgerAccountPreviewLabel(preview?: LedgerAccountPreview): strin
     return `${display} ${preview.symbol ?? ''}`.trim()
   }
   return preview.used ? 'Activity found' : '—'
+}
+
+export async function previewLedgerNearImplicitAccount(input: {
+  readonly address: string
+  readonly networkName: string
+  readonly network: Network
+  readonly publicKey: string
+  readonly rpc: {
+    getAccount(
+      accountId: string,
+      signal?: AbortSignal
+    ): Promise<{ readonly accountId: string; readonly amountRaw: string } | null>
+    getAccessKey?(accountId: string, publicKey: string, signal?: AbortSignal): Promise<unknown>
+  }
+  readonly signal?: AbortSignal
+  readonly fetchImpl?: typeof fetch
+}): Promise<Extract<LedgerAccountPreview, { readonly status: 'available' }>> {
+  const snapshot = await input.rpc.getAccount(input.address, input.signal)
+  if (snapshot === null || snapshot.accountId !== input.address) {
+    return {
+      status: 'available',
+      balanceRaw: '0',
+      decimals: 24,
+      symbol: 'NEAR',
+      networkName: input.networkName,
+      used: false
+    }
+  }
+  return {
+    status: 'available',
+    balanceRaw: snapshot.amountRaw,
+    decimals: 24,
+    symbol: 'NEAR',
+    networkName: input.networkName,
+    used: true
+  }
 }
 
 export function ledgerAccountPreviewNetworkName(
@@ -93,23 +128,14 @@ export async function readLedgerAccountPreview(
       const config = resolveNearRuntimeNetworkConfig(network, settings)
       const rpc = createConfiguredNearRpcClient(config)
       await rpc.assertExpectedChain(signal)
-      const discovered = await discoverNearAccounts({
+      return previewLedgerNearImplicitAccount({
+        address: account.address,
+        networkName: config.displayName,
         network,
         publicKey: account.publicKey,
         rpc,
         signal
       })
-      const snapshot = await rpc.getAccount(discovered.primaryAccountId, signal)
-      return {
-        status: 'available',
-        balanceRaw: snapshot?.amountRaw ?? '0',
-        decimals: 24,
-        symbol: 'NEAR',
-        networkName: config.displayName,
-        used: snapshot !== null,
-        accountName:
-          discovered.primaryAccountId !== account.address ? discovered.primaryAccountId : undefined
-      }
     }
     if (account.family === 'bitcoin') {
       const override = findChainEndpointOverride(settings, getBitcoinChainId(network))?.rpc

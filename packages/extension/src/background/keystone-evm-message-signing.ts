@@ -1,11 +1,4 @@
-import {
-  hashMessage,
-  keccak256,
-  parseTransaction,
-  recoverAddress,
-  serializeTransaction,
-  type Hex
-} from 'viem'
+import { hashMessage, keccak256, parseTransaction, serializeTransaction, type Hex } from 'viem'
 import { parseChainId } from '@/core/chains/registry/caip2'
 import type {
   LedgerEvmSigningRequest,
@@ -17,6 +10,7 @@ import {
   createKeystoneEthereumSignRequest,
   parseKeystoneEthereumSignatureCborBase64
 } from '@/lib/keystone/ethereum-ur'
+import { recoverEvmSigner } from '@/lib/ledger/evm-signature'
 import type { LedgerSigningBinding } from './ledger-signing-coordinator'
 
 type KeystoneEvmRequest<Kind extends 'personal-sign' | 'transaction'> = Omit<
@@ -262,8 +256,9 @@ export async function submitKeystoneEvmSigningResponse(
     if (parity !== 0n && parity !== 1n)
       throw new Error('Keystone signature recovery ID does not match')
     const personalSignature = `${signatureBody}${parity === 0n ? '1b' : '1c'}` as Hex
-    const signer = await recoverAddress({ hash: item.hash, signature: personalSignature })
-    if (signer.toLowerCase() !== item.address) {
+    const signer = recoverEvmSigner(item.hash, personalSignature)
+    if (!signer) throw new Error('Unable to verify the Keystone signature')
+    if (signer.toLowerCase() !== item.address.toLowerCase()) {
       throw new Error('Keystone signature does not match the approved payload and account')
     }
     await item.binding.validate()

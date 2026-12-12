@@ -60,7 +60,7 @@ import {
   type DAppSessionAccountProposal,
   type DAppSessionAccountSelection
 } from './dapp-session-accounts'
-import { toHex, verifyMessage, verifyTypedData, type Hex } from 'viem'
+import { toHex, type Hex } from 'viem'
 import { requestLedgerSignature } from './ledger-signing-coordinator'
 import {
   digestLedgerPayload,
@@ -68,6 +68,10 @@ import {
   ledgerEvmTypedDataSummary
 } from './ledger-evm-dapp-review'
 import type { LedgerEvmSigningRequest } from '@/lib/ledger/evm'
+import {
+  evmPersonalSignatureRecovers,
+  evmTypedDataSignatureRecovers
+} from '@/lib/ledger/evm-signature'
 
 export interface EvmDAppApprovalPort {
   readonly requestExternalApproval: (
@@ -167,6 +171,70 @@ export function mapEvmTransactionPreparationError(error: unknown): unknown {
   return error instanceof EvmTransactionError && error.code === 'insufficient-funds'
     ? new Eip1193ProviderError(-32000, 'Insufficient funds for the transaction and network fee.')
     : error
+}
+
+const LEDGER_BLIND_SIGNING_MESSAGE =
+  'The Ethereum app did not sign this message. If the device asks for blind signing, enable Blind signing in the Ethereum app settings and try again.'
+
+export function mapLedgerMessageSigningError(error: unknown): unknown {
+  if (error instanceof Eip1193ProviderError) return error
+  // CoW repeats eth_sign when the provider returns -32603, including after the request is already eth_sign.
+  return explicitLedgerSignatureRejection(error)
+    ? new Eip1193ProviderError(4001, 'User rejected the signature request.')
+    : new Eip1193ProviderError(-32000, LEDGER_BLIND_SIGNING_MESSAGE)
+}
+
+function explicitLedgerSignatureRejection(error: unknown): boolean {
+  let rejected = false
+  let blindSigningStatus = false
+  visitLedgerFailure(error, (record, message) => {
+    const codes = `${record.errorCode ?? ''} ${message}`
+    if (/\b6985\b/i.test(codes)) blindSigningStatus = true
+    if (/\b(?:6982|5501)\b/i.test(codes)) rejected = true
+    if (
+      record._tag === 'ActionRefusedError' ||
+      record._tag === 'ConditionOfUseNotSatisfiedError' ||
+      record.name === 'AbortError'
+    ) {
+      rejected = true
+    }
+    if (isLedgerCancelText(message)) rejected = true
+  })
+  return rejected && !blindSigningStatus
+}
+
+function isLedgerCancelText(message: string): boolean {
+  return (
+    message.includes('User rejected the signature request.') ||
+    message.includes('Ledger request was cancelled') ||
+    message.includes('Ledger signing tab was closed') ||
+    message.includes('Ledger operation was cancelled') ||
+    message.includes('Canceled by user') ||
+    message.includes('Action refused on device') ||
+    message.includes('Request was rejected on the Ledger device.') ||
+    message.includes('The action was cancelled on your Ledger.')
+  )
+}
+
+function visitLedgerFailure(
+  error: unknown,
+  visit: (record: Record<string, unknown>, message: string) => void
+): void {
+  const seen = new Set<object>()
+  const step = (value: unknown): void => {
+    if (typeof value === 'string') {
+      visit({}, value)
+      return
+    }
+    if (!value || typeof value !== 'object' || seen.has(value)) return
+    seen.add(value)
+    const record = value as Record<string, unknown>
+    visit(record, typeof record.message === 'string' ? record.message : '')
+    step(record.cause)
+    step(record.originalError)
+    step(record.err)
+  }
+  step(error)
 }
 
 function describePrivateTransferPreparationError(error: unknown): string {
@@ -1516,6 +1584,28 @@ export class BackgroundEvmDAppHandler {
     payload: Uint8Array,
     tabInfo: EvmDAppTabInfo
   ): Promise<string> {
+    try {
+      return await this.signApprovedLedgerMessage(
+        origin,
+        active,
+        request,
+        summary,
+        payload,
+        tabInfo
+      )
+    } catch (error) {
+      throw mapLedgerMessageSigningError(error)
+    }
+  }
+
+  private async signApprovedLedgerMessage(
+    origin: string,
+    active: ActiveEvmDAppAccount,
+    request: Extract<LedgerEvmSigningRequest, { kind: 'personal-sign' | 'typed-data' }>,
+    summary: Awaited<ReturnType<typeof ledgerEvmPersonalSummary>>,
+    payload: Uint8Array,
+    tabInfo: EvmDAppTabInfo
+  ): Promise<string> {
     if (!this.options.transferController)
       throw new Eip1193ProviderError(4200, 'Ledger EVM signing is unavailable')
     const binding = await this.options.transferController.getLedgerSignerBinding(
@@ -1562,16 +1652,12 @@ export class BackgroundEvmDAppHandler {
     })
     const valid =
       request.kind === 'personal-sign'
-        ? await verifyMessage({
-            address: active.address as Hex,
-            message: { raw: request.messageHex as Hex },
-            signature: signed.signatureHex as Hex
-          })
-        : await verifyTypedData({
-            ...request.typedData,
-            address: active.address as Hex,
-            signature: signed.signatureHex as Hex
-          } as Parameters<typeof verifyTypedData>[0])
+        ? evmPersonalSignatureRecovers(
+            active.address,
+            request.messageHex as Hex,
+            signed.signatureHex as Hex
+          )
+        : evmTypedDataSignatureRecovers(request.typedData, active.address, signed.signatureHex)
     if (!valid) throw new Error('Ledger EVM signature does not match the approved request')
     await this.requireUnchangedExecutionIdentity(origin, active)
     return signed.signatureHex
