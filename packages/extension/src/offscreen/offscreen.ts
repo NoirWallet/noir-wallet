@@ -3,7 +3,7 @@ self.addEventListener('unhandledrejection', e => e.preventDefault())
 
 import { getOffscreenClient } from '@/core/worker/client'
 import { isZcashAccountIndex } from '@/core/wallet/account-index'
-import type { RPCSchema, ZcashTransactionContext } from '@/core/worker/types'
+import type { RPCSchema, ZcashRecoveryRange, ZcashTransactionContext } from '@/core/worker/types'
 import { decodeWorkerRpcError, encodeWorkerRpcError } from '@/core/worker/rpc-errors'
 import {
   isTransactionSubmissionUnknown,
@@ -14,6 +14,7 @@ import { replayJournalPages } from '@/lib/sync-journal'
 import { zcashWorkerBroadcastResult } from '@/lib/transaction-replacement'
 import {
   getJournalManifest,
+  getWalletPersistenceQuarantine,
   loadJournalPage,
   loadWalletDb,
   quarantineWalletPersistence,
@@ -47,7 +48,10 @@ import {
 } from '@/infrastructure/keyring/migration'
 import { incompatibleHardwareCredentialError } from '@/infrastructure/keyring/migration/keystone-hardware-verification'
 import { SecureStorage } from '@/core/wallet/secure-storage'
-import { getRetainedZcashHardwareBirthdayHeight } from '@/core/wallet/birthday-height'
+import {
+  getRetainedZcashHardwareBirthdayHeight,
+  isValidZcashBirthdayHeight
+} from '@/core/wallet/birthday-height'
 import {
   legacyZcashHardwareWalletData,
   parseStoredHardwareCredential
@@ -204,7 +208,11 @@ const pendingInitByWallet = new Map<string, Promise<any>>()
 const pendingInitStartedAt = new Map<string, number>()
 const activeSyncBatchByWallet = new Map<string, Promise<unknown>>()
 type SyncOwner = { ownerId: string; ownerStartedAt: number }
-type SyncSessionEntry = SyncOwner & { promise: Promise<void>; resolve: () => void }
+type SyncSessionEntry = SyncOwner & {
+  promise: Promise<void>
+  resolve: () => void
+  recoveryGeneration?: number
+}
 const activeSyncSessionByWallet = new Map<string, SyncSessionEntry>()
 const syncOwnerByWallet = new Map<string, SyncOwner>()
 const walletGenerationByWallet = new Map<string, number>()
@@ -299,12 +307,26 @@ function assertCurrentSyncOwner(walletId: string, owner: SyncOwner): void {
   }
 }
 
-function assertActiveSyncOwner(walletId: string, owner: SyncOwner): void {
+function assertActiveSyncOwner(walletId: string, owner: SyncOwner): SyncSessionEntry {
   assertCurrentSyncOwner(walletId, owner)
   const active = activeSyncSessionByWallet.get(walletId)
   if (active?.ownerId !== owner.ownerId || active.ownerStartedAt !== owner.ownerStartedAt) {
     throw new Error('STALE_WALLET_RPC: active sync session required')
   }
+  return active
+}
+
+function parseRecoveryRange(value: unknown): ZcashRecoveryRange {
+  if (
+    isRuntimeRecord(value) &&
+    isValidZcashBirthdayHeight(value.startHeight) &&
+    isValidZcashBirthdayHeight(value.endExclusive) &&
+    value.endExclusive > value.startHeight &&
+    value.endExclusive - value.startHeight <= WALLET_CONFIG.SYNC.RECOVERY_RANGE_BATCH_SIZE
+  ) {
+    return { startHeight: value.startHeight, endExclusive: value.endExclusive }
+  }
+  throw new Error('Invalid Zcash recovery request')
 }
 
 function parseSyncBatchTarget(payload: Readonly<Record<string, unknown>>): {
@@ -686,6 +708,7 @@ function endSyncSession(walletId: string, owner?: SyncOwner): void {
     (syncOwnerByWallet.get(walletId)?.ownerId !== owner.ownerId || entry.ownerId !== owner.ownerId)
   )
     return
+  if (entry.recoveryGeneration !== undefined && !isWalletDirty(walletId)) markWalletDirty(walletId)
   entry.resolve()
   activeSyncSessionByWallet.delete(walletId)
   syncSessionStartedAt.delete(walletId)
@@ -1649,6 +1672,99 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
       sendResponse({ result: true })
     } catch (error) {
       sendResponse({ error: error instanceof Error ? error.message : String(error) })
+    }
+    return true
+  }
+
+  if (rpcMessage.method === 'wallet.recoveryCheckpoint' || rpcMessage.method === 'wallet.recover') {
+    const { walletId, stage, range } = rpcMessage.payload
+    if (typeof walletId !== 'string' || !walletId) {
+      sendResponse({ error: 'Missing Zcash recovery wallet' })
+      return true
+    }
+    if (rpcMessage.method === 'wallet.recoveryCheckpoint' && stage === 'prepare') {
+      void (async () => {
+        const owner = parseSyncOwner(rpcMessage.payload)
+        await reconcileWalletState(walletId, owner)
+        const payload = initPayloadsByWallet.get(walletId)
+        if (!payload?.dbKey || (await getWalletPersistenceQuarantine(payload.dbKey))) {
+          throw new Error('Wallet checkpoint is unavailable')
+        }
+        await ensureWalletReadyForTransfer(walletId)
+        sendResponse({ result: true })
+      })().catch(() => sendResponse({ error: 'Zcash recovery checkpoint is unavailable' }))
+      return true
+    }
+
+    try {
+      const owner = parseSyncOwner(rpcMessage.payload)
+      const session = assertActiveSyncOwner(walletId, owner)
+      const generation = getWalletGeneration(walletId)
+      const payload = initPayloadsByWallet.get(walletId)
+      if (
+        !payload?.dbKey ||
+        isWalletDirty(walletId) ||
+        isSyncAbortRequested(walletId) ||
+        isSyncBatchActive(walletId) ||
+        getWalletLane(walletId)
+      ) {
+        throw new Error('Zcash recovery checkpoint is unavailable')
+      }
+      const assertCheckpointCurrent = () => {
+        assertWalletGeneration(walletId, generation)
+        if (
+          assertActiveSyncOwner(walletId, owner) !== session ||
+          isSyncAbortRequested(walletId) ||
+          getWalletLane(walletId)
+        ) {
+          throw new Error('Zcash recovery was interrupted')
+        }
+      }
+      let request: Promise<RPCSchema['wallet.recover']['response'] | true>
+      if (rpcMessage.method === 'wallet.recover' && session.recoveryGeneration === undefined) {
+        const recoveryRange = parseRecoveryRange(range)
+        session.recoveryGeneration = generation
+        request = zcashWorkerClient
+          .requestToWorker('wallet.recover', {
+            ...owner,
+            walletId,
+            range: recoveryRange
+          })
+          .then(result => {
+            assertCheckpointCurrent()
+            return result
+          })
+      } else if (
+        rpcMessage.method === 'wallet.recoveryCheckpoint' &&
+        stage === 'commit' &&
+        session.recoveryGeneration === generation
+      ) {
+        const key = payload.dbKey
+        request = (async (): Promise<true> => {
+          const chunks = toDbChunks(
+            await zcashWorkerClient.requestToWorker('wallet.dbToBytes', { walletId })
+          )
+          assertCheckpointCurrent()
+          await saveWalletDb(key, chunks, { replaceSyncJournal: true })
+          delete session.recoveryGeneration
+          return true
+        })()
+      } else {
+        throw new Error('Invalid Zcash recovery checkpoint')
+      }
+      const pending = request
+        .then(result => sendResponse({ result }))
+        .catch(() => {
+          if (getWalletGeneration(walletId) === generation) markWalletDirty(walletId)
+          sendResponse({ error: 'Zcash recovery could not complete' })
+        })
+        .finally(() => {
+          if (activeSyncBatchByWallet.get(walletId) === pending)
+            activeSyncBatchByWallet.delete(walletId)
+        })
+      activeSyncBatchByWallet.set(walletId, pending)
+    } catch {
+      sendResponse({ error: 'Zcash recovery could not complete' })
     }
     return true
   }

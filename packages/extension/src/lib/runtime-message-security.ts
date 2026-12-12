@@ -585,6 +585,14 @@ const TRUSTED_RUNTIME_SCHEMAS: Readonly<Record<string, RuntimeMessageSchema>> = 
       birthdayHeight: isPositiveBirthdayHeight
     }
   },
+  RESCAN_ZCASH_RANGE: {
+    required: {
+      walletId: isShortString,
+      accountId: isShortString,
+      startHeight: isPositiveBirthdayHeight,
+      endHeight: isPositiveBirthdayHeight
+    }
+  },
   GET_ZCASH_SEED_PHRASE: {
     required: { password: isLegacyPasswordString },
     optional: { walletId: isShortString }
@@ -1147,6 +1155,7 @@ const TRUSTED_RUNTIME_CONTEXTS: Readonly<Record<string, readonly OwnExtensionSen
     EXPORT_PRIVATE_KEY: ['extension-page'],
     EXPORT_ZCASH_VIEWING_KEY: ['extension-page'],
     RESYNC_ZCASH_WALLET: ['extension-page'],
+    RESCAN_ZCASH_RANGE: ['extension-page'],
     GET_ZCASH_SEED_PHRASE: ['extension-page'],
     GET_ZCASH_BLOCK_BY_TIME: ['extension-page'],
     GET_ZCASH_BLOCK_TIME: ['extension-page'],

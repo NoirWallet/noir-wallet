@@ -221,6 +221,14 @@ export class ZcashWalletCore {
     await this.client.endSyncSession()
   }
 
+  async recoveryCheckpoint(stage: RPCSchema['wallet.recoveryCheckpoint']['request']['stage']) {
+    return this.client.recoveryCheckpoint(stage)
+  }
+
+  async recover(range: RPCSchema['wallet.recover']['request']['range']) {
+    return this.client.recover(range)
+  }
+
   async markDirty(): Promise<void> {
     await this.client.markDirty()
   }

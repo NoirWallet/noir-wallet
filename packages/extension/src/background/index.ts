@@ -473,6 +473,7 @@ import {
 } from './extension-display-mode'
 import { computePassiveSyncDelayMinutes, shouldRequestPeriodicSync } from './passive-sync-policy'
 import { fetchZcashChainTip } from '@/infrastructure/chains/zcash/zcash-chain-tip'
+import { requestZcashRangeRecovery } from './zcash-recovery'
 import { DedupPromise, SerialTaskQueue, TimeoutError, withTimeout } from '@/lib/async-utils'
 
 import {
@@ -5758,6 +5759,16 @@ const handleRuntimeMessage: Parameters<typeof chrome.runtime.onMessage.addListen
         sendResponse({
           error: error instanceof Error ? error.message : 'Zcash resync failed'
         })
+      )
+    return true
+  }
+
+  if (message.type === 'RESCAN_ZCASH_RANGE') {
+    const scope = createZcashRecoveryScope(message.walletId, message.accountId)
+    void requestZcashRangeRecovery(scope, message.startHeight, message.endHeight)
+      .then(data => sendResponse({ success: true, data }))
+      .catch(error =>
+        sendResponse({ error: error instanceof Error ? error.message : 'Zcash recovery failed.' })
       )
     return true
   }
