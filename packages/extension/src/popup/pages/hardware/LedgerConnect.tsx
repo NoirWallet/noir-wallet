@@ -30,6 +30,13 @@ import {
 } from '@/lib/ledger/device'
 import type { LedgerDerivationMode } from '@/core/wallet/ledger-derivation-path'
 import {
+  ledgerChooserConstraint,
+  ledgerFollowerConstraint,
+  readSharedLedgerIndex,
+  type LedgerPickerConstraint,
+  type LedgerSharedPath
+} from '@/core/wallet/ledger-aligned-account'
+import {
   isLedgerDerivationIndex,
   isLedgerPageNumber,
   ledgerPageStart,
@@ -114,6 +121,8 @@ async function openNearBoundRpc(
   return rpc
 }
 
+const LEDGER_PATH_REUSE_ERROR = "This account's derivation path cannot be reused."
+
 const CHAIN_NAMES: Record<LedgerChainFamily, string> = {
   zcash: 'Zcash',
   evm: 'EVM',
@@ -164,6 +173,8 @@ export function LedgerConnect() {
   })
   const [creating, setCreating] = useState(false)
   const [error, setError] = useState('')
+  const [pathReuseBlocked, setPathReuseBlocked] = useState(false)
+  const [pickerConstraint, setPickerConstraint] = useState<LedgerPickerConstraint>({ kind: 'free' })
   const [pickerFamily, setPickerFamily] = useState<LedgerSelectableFamily>('evm')
   const [pathMode, setPathMode] = useState<LedgerDerivationMode>('ledger-live')
   const [pageNumber, setPageNumber] = useState<LedgerPageNumber>(() => ledgerPage(1))
@@ -189,6 +200,14 @@ export function LedgerConnect() {
     pickers: readonly LedgerSelectableFamily[]
   } | null>(null)
   const connecting = useRef(false)
+  const pickerConstraintRef = useRef<LedgerPickerConstraint>({ kind: 'free' })
+  const sharedLedger = useRef<{
+    readonly sharedIndex: LedgerDerivationIndex
+    readonly sourceFamily: LedgerChainFamily
+    readonly sourcePath: string
+    readonly otherPaths: readonly LedgerSharedPath[]
+    readonly sourceOrigin: 'picked' | 'existing'
+  } | null>(null)
   const lastTransport = useRef<LedgerTransport>('usb')
   const provisioning = useRef(false)
   const wallets = ledgerCatalogWallets(catalog)
@@ -280,6 +299,10 @@ export function LedgerConnect() {
     nearBoundRef.current = next
     setNearBound(next)
   }
+  const assignConstraint = (constraint: LedgerPickerConstraint) => {
+    pickerConstraintRef.current = constraint
+    setPickerConstraint(constraint)
+  }
   const cancelConnection = () => {
     if (provisioning.current) return
     abort.current?.abort()
@@ -295,10 +318,13 @@ export function LedgerConnect() {
     selectedAccounts.current = []
     selectedZcashPath.current = undefined
     nearAccountIds.current = undefined
+    sharedLedger.current = null
+    assignConstraint({ kind: 'free' })
     commitNearBound({ status: 'idle' })
     setStep('connect')
   }
   useEffect(() => {
+    setPathReuseBlocked(false)
     return () => {
       abort.current?.abort()
       previewAbort.current?.abort()
@@ -525,6 +551,33 @@ export function LedgerConnect() {
     }
   }
 
+  const openFollower = async (
+    family: LedgerSelectableFamily,
+    failureStep: 'accounts' | 'connect'
+  ) => {
+    const shared = sharedLedger.current
+    if (!shared) return
+    const constraint = ledgerFollowerConstraint({
+      family,
+      network,
+      sharedIndex: shared.sharedIndex,
+      sourceFamily: shared.sourceFamily,
+      sourcePath: shared.sourcePath,
+      sourceOrigin: shared.sourceOrigin,
+      otherPaths: shared.otherPaths
+    })
+    assignConstraint(constraint)
+    await readPage(
+      family,
+      constraint.mode,
+      constraint.page,
+      constraint.fixed,
+      constraint.pagedIndex,
+      true,
+      failureStep
+    )
+  }
+
   const continueAccounts = async () => {
     const current = connection.current
     if (!picked || !current || connecting.current) return
@@ -542,16 +595,37 @@ export function LedgerConnect() {
       ]
     }
     const next = current.pickers[current.pickers.indexOf(pickerFamily) + 1]
-    if (next)
-      await readPage(
-        next,
-        LEDGER_PATH_MODES[next][0].value,
-        ledgerPage(1),
-        undefined,
-        ledgerIndex(0),
-        true
-      )
-    else await confirmAccounts()
+    if (!next) {
+      await confirmAccounts()
+      return
+    }
+    if (pickerConstraintRef.current.kind === 'index-locked') {
+      if (sharedLedger.current) await openFollower(next, 'accounts')
+      return
+    }
+    if (!existingCredential && current.families.length >= 2) {
+      if (!isLedgerDerivationIndex(picked.deviceIndex)) return
+      const sourcePath =
+        picked.kind === 'zcash' ? picked.preview.derivationPath : picked.account.derivationPath
+      sharedLedger.current = {
+        sharedIndex: picked.deviceIndex,
+        sourceFamily: pickerFamily,
+        sourcePath,
+        otherPaths: [],
+        sourceOrigin: 'picked'
+      }
+      await openFollower(next, 'accounts')
+      return
+    }
+    assignConstraint({ kind: 'free' })
+    await readPage(
+      next,
+      LEDGER_PATH_MODES[next][0].value,
+      ledgerPage(1),
+      undefined,
+      ledgerIndex(0),
+      true
+    )
   }
   const detect = async (transport: LedgerTransport) => {
     if (
@@ -560,9 +634,35 @@ export function LedgerConnect() {
       loading ||
       connecting.current ||
       selectedFamilies.length === 0 ||
-      (!!targetWalletId && !existingCredential)
+      (!!targetWalletId && !existingCredential) ||
+      pathReuseBlocked
     )
       return
+    sharedLedger.current = null
+    assignConstraint({ kind: 'free' })
+    if (existingCredential) {
+      const shared = readSharedLedgerIndex({
+        credential: existingCredential,
+        logicalAccountIndex: accountIndex,
+        network
+      })
+      if (shared.status === 'unreadable') {
+        setPathReuseBlocked(true)
+        setError(LEDGER_PATH_REUSE_ERROR)
+        setStep('connect')
+        return
+      }
+      if (shared.status === 'aligned') {
+        sharedLedger.current = {
+          sharedIndex: shared.sharedIndex,
+          sourceFamily: shared.sourceFamily,
+          sourcePath: shared.sourcePath,
+          otherPaths: shared.otherPaths,
+          sourceOrigin: 'existing'
+        }
+      }
+    }
+    setPathReuseBlocked(false)
     lastTransport.current = transport
     connecting.current = true
     setSyncStart(undefined)
@@ -592,15 +692,39 @@ export function LedgerConnect() {
         // selectIndex and on failure sets step to accounts. A later merge can keep the page
         // arguments together with this branch's error text and failureStep if both still apply,
         // so the first-read failure step is not lost when the signature is merged.
-        await readPage(
-          pickers[0],
-          LEDGER_PATH_MODES[pickers[0]][0].value,
-          ledgerPage(1),
-          undefined,
-          ledgerIndex(0),
-          true,
-          'connect'
-        )
+        const family = pickers[0]
+        const chooser = existingCredential
+          ? ({ kind: 'free' } as const)
+          : ledgerChooserConstraint({
+              family,
+              network,
+              multiChain: selectedFamilies.length >= 2
+            })
+        if (sharedLedger.current) {
+          await openFollower(family, 'connect')
+        } else if (chooser.kind === 'mode-locked') {
+          assignConstraint(chooser)
+          await readPage(
+            family,
+            chooser.mode,
+            ledgerPage(1),
+            chooser.fixed,
+            ledgerIndex(0),
+            true,
+            'connect'
+          )
+        } else {
+          assignConstraint({ kind: 'free' })
+          await readPage(
+            family,
+            LEDGER_PATH_MODES[family][0].value,
+            ledgerPage(1),
+            undefined,
+            ledgerIndex(0),
+            true,
+            'connect'
+          )
+        }
       } else await confirmAccounts()
     } catch (cause) {
       if (!controller.signal.aborted) {
@@ -709,6 +833,7 @@ export function LedgerConnect() {
                       setTargetWalletId(event.target.value)
                       setTargetAccount(String(wallet?.accounts[0]?.index ?? 0))
                       setFamilies([])
+                      setPathReuseBlocked(false)
                       setError('')
                       if (wallet) setWalletName(wallet.name)
                       else setWalletName(newWalletName.current)
@@ -735,7 +860,11 @@ export function LedgerConnect() {
                       disabled={scoped}
                       className="h-[45px] w-full min-w-0 rounded-md border border-input bg-transparent px-3 text-sm outline-none focus-visible:border-ring focus-visible:ring-ring/50 focus-visible:ring-[3px]"
                       value={targetAccount}
-                      onChange={event => setTargetAccount(event.target.value)}
+                      onChange={event => {
+                        setTargetAccount(event.target.value)
+                        setPathReuseBlocked(false)
+                        setError('')
+                      }}
                     >
                       {target.accounts.map(account => (
                         <option key={account.index} value={account.index}>
@@ -836,7 +965,8 @@ export function LedgerConnect() {
                 loading ||
                 accountIndex === null ||
                 !selectedFamilies.length ||
-                (!!targetWalletId && !existingCredential)
+                (!!targetWalletId && !existingCredential) ||
+                pathReuseBlocked
               }
               onClick={() => void detect('usb')}
             >
@@ -850,7 +980,8 @@ export function LedgerConnect() {
                 loading ||
                 accountIndex === null ||
                 !selectedFamilies.length ||
-                (!!targetWalletId && !existingCredential)
+                (!!targetWalletId && !existingCredential) ||
+                pathReuseBlocked
               }
               onClick={() => void detect('bluetooth')}
             >
@@ -868,6 +999,7 @@ export function LedgerConnect() {
             page={pageNumber}
             pagedIndex={pagedIndex}
             fixed={pathFixed}
+            constraint={pickerConstraint}
             candidates={candidates}
             selectedPath={
               picked?.kind === 'zcash'
@@ -880,13 +1012,31 @@ export function LedgerConnect() {
             error={error}
             nearBound={nearBound}
             onSelect={candidate => {
+              if (pickerConstraintRef.current.kind === 'index-locked') return
               setPicked(candidate)
               if (isLedgerDerivationIndex(candidate.deviceIndex))
                 setPagedIndex(candidate.deviceIndex)
             }}
-            onMode={mode => void readPage(pickerFamily, mode, ledgerPage(1))}
-            onPage={page => void readPage(pickerFamily, pathMode, page, pathFixed)}
+            onMode={mode => {
+              if (pickerConstraintRef.current.kind !== 'free') return
+              void readPage(pickerFamily, mode, ledgerPage(1))
+            }}
+            onPage={page => {
+              const constraint = pickerConstraintRef.current
+              if (constraint.kind === 'index-locked') {
+                void readPage(
+                  pickerFamily,
+                  constraint.mode,
+                  constraint.page,
+                  constraint.fixed,
+                  constraint.pagedIndex
+                )
+                return
+              }
+              void readPage(pickerFamily, pathMode, page, pathFixed)
+            }}
             onPathCommit={commit => {
+              if (pickerConstraintRef.current.kind === 'index-locked') return
               if (commit.reread) {
                 void readPage(pickerFamily, pathMode, commit.page, commit.fixed, commit.paged)
                 return

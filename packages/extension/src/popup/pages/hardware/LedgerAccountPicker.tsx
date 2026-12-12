@@ -9,6 +9,7 @@ import { cn } from '@/lib/utils'
 import type { Network } from '@/types'
 import { formatBaseUnitDecimalAmount, formatDecimalAmount } from '@/lib/number-format'
 import type { LedgerDerivationMode } from '@/core/wallet/ledger-derivation-path'
+import type { LedgerPickerConstraint } from '@/core/wallet/ledger-aligned-account'
 import {
   isLedgerDerivationIndex,
   isLedgerPageNumber,
@@ -99,6 +100,23 @@ function nearBoundBalance(balanceYocto: string): string {
   return `${formatDecimalAmount(exact, { maximumFractionDigits: 6 })} NEAR`
 }
 
+function LedgerConstraintNotice(props: { readonly notice: string }) {
+  const parts = props.notice.split(/(m\/[0-9']+(?:\/[0-9']+)*)/g)
+  return (
+    <p className="text-xs leading-5 text-foreground">
+      {parts.map((part, index) =>
+        part.startsWith('m/') ? (
+          <span key={index} className="break-all font-mono">
+            {part}
+          </span>
+        ) : (
+          part
+        )
+      )}
+    </p>
+  )
+}
+
 function boundRows(state: LedgerNearBoundState): readonly LedgerNearBoundRow[] {
   if (state.status !== 'open') return []
   if (state.load.status === 'ready') return state.load.rows
@@ -113,6 +131,7 @@ export function LedgerAccountPicker(props: {
   readonly page: LedgerPageNumber
   readonly pagedIndex: LedgerDerivationIndex
   readonly fixed?: LedgerPathFixed
+  readonly constraint: LedgerPickerConstraint
   readonly candidates: readonly LedgerAccountCandidate[]
   readonly selectedPath?: string
   readonly previews: Readonly<Record<string, LedgerAccountPreview>>
@@ -137,6 +156,8 @@ export function LedgerAccountPicker(props: {
   const parsedPage = parseLedgerPageNumber(pageText)
   const parsedIndex = parseLedgerDerivationIndex(indexText)
   const modes = LEDGER_PATH_MODES[props.family]
+  const indexLocked = props.constraint.kind === 'index-locked'
+  const showMode = props.constraint.kind === 'free' && modes.length > 1
   const draft = draftFor(props.family, props.mode, props.network, props.fixed, props.pagedIndex)
   const editor = draft ? ledgerPathEditorModel(draft) : null
   const previousPage = props.page - 1
@@ -226,7 +247,7 @@ export function LedgerAccountPicker(props: {
             : ledgerAccountPreviewNetworkName(props.previews)}
         </span>
       </div>
-      {modes.length > 1 && (
+      {showMode && (
         <select
           aria-label="Derivation mode"
           value={props.mode}
@@ -277,17 +298,19 @@ export function LedgerAccountPicker(props: {
                 candidate.account.family !== 'near' &&
                 candidate.registered
               const selected = props.selectedPath === path
+              const lockedOut = indexLocked && !selected
               return (
                 <button
                   key={path}
                   type="button"
-                  disabled={props.busy || added}
+                  disabled={props.busy || added || lockedOut}
                   aria-pressed={selected}
                   className={cn(
                     'w-full rounded-xl border px-3 py-1 text-left outline-none transition-colors focus-visible:ring-2 focus-visible:ring-primary/50 disabled:opacity-50',
+                    selected && indexLocked && 'disabled:opacity-100',
                     selected
                       ? 'border-primary bg-primary/5'
-                      : 'border-border bg-card hover:border-muted'
+                      : cn('border-border bg-card', !lockedOut && 'hover:border-muted')
                   )}
                   onClick={() => props.onSelect(candidate)}
                 >
@@ -308,7 +331,10 @@ export function LedgerAccountPicker(props: {
               )
             })}
       </div>
-      {props.mode !== 'root' && (
+      {props.constraint.kind === 'index-locked' && (
+        <LedgerConstraintNotice notice={props.constraint.notice} />
+      )}
+      {props.mode !== 'root' && !indexLocked && (
         <div className="space-y-1">
           <div className="flex items-center gap-1 justify-between">
             <Button
@@ -367,7 +393,7 @@ export function LedgerAccountPicker(props: {
           {!parsedPage.ok && <p className="text-xs text-danger">{parsedPage.message}</p>}
         </div>
       )}
-      {editor && draft && (
+      {editor && draft && !indexLocked && (
         <div className="space-y-1">
           <div className="flex items-center gap-1">
             <Input
