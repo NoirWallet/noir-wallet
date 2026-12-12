@@ -617,16 +617,16 @@ it('keeps a retained Ledger Zcash account when its ZIP-32 index is not zero', as
   const accounts = committed.accounts.filter(account => account.keyDomainId === walletId)
   assert.equal(accounts.length, 1)
   assert.equal(accounts[0].id, accountId)
-  assert.equal(accounts[0].accountIndex, 0)
+  assert.equal(accounts[0].accountIndex, 22)
   const chains = committed.chainAccounts.filter(item => item.scope.accountId === accountId)
   assert.equal(chains.length, 2)
   assert.equal(
-    chains.some(item => item.scope.chainId === zcashChainId),
-    true
+    chains.find(item => item.scope.chainId === zcashChainId).derivation.path,
+    "m/32'/133'/22'"
   )
   assert.equal(
-    chains.some(item => item.scope.chainId === 'eip155:1'),
-    true
+    chains.find(item => item.scope.chainId === 'eip155:1').derivation.path,
+    "m/44'/60'/22'/0/0"
   )
   assert.equal(
     (await storageRepository.getSnapshot(retained.generationId)).accounts.find(
