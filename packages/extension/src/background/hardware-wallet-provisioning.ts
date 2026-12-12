@@ -7,6 +7,7 @@ import {
   type KeystoneHardwareCredential
 } from '@/core/wallet/hardware-wallet-data'
 import {
+  alignLedgerAccountsToRetainedZcashIndex,
   parseLedgerMultichainHardwareCredential,
   type LedgerMultichainHardwareCredential,
   type LedgerPublicAccount
@@ -169,6 +170,7 @@ async function provisionLedgerMultichain(
   const birthdayHeight = validateBirthdayHeight(zcash?.birthdayHeight ?? input.birthdayHeight)
   let existingKeyDomainId = input.existingKeyDomainId
   let anchorProof = input.anchorProof
+  let provisionCredential = credential
   let zcashProjection:
     | {
         accountId: string
@@ -191,7 +193,9 @@ async function provisionLedgerMultichain(
       isFirstWallet
     )
     existingKeyDomainId = retained.keyDomainId
-    anchorProof = zcash
+    const aligned = alignLedgerAccountsToRetainedZcashIndex(provisionCredential, zcash)
+    provisionCredential = aligned.credential
+    anchorProof = aligned.anchor
   } else if (zcash && existingKeyDomainId) {
     const retained = useWalletStore.getState().getWallet(existingKeyDomainId)
     if (retained) {
@@ -254,7 +258,7 @@ async function provisionLedgerMultichain(
     }
   }
   const result = await credentialLifecycle.provisionLedgerHardware({
-    credential,
+    credential: provisionCredential,
     displayName: input.displayName,
     password,
     network: DEFAULT_NETWORK,
@@ -263,7 +267,11 @@ async function provisionLedgerMultichain(
     ...(zcashProjection === undefined ? {} : { zcashProjection })
   })
   if (useWalletStore.getState().getWallet(result.keyDomainId)) {
-    await SecureStorage.saveLedgerHardwareCredential(result.keyDomainId, credential, password)
+    await SecureStorage.saveLedgerHardwareCredential(
+      result.keyDomainId,
+      provisionCredential,
+      password
+    )
   }
   const descriptor = await credentialSession.unlock(password)
   if (!descriptor) throw new Error('Ledger provisioning produced an empty session')

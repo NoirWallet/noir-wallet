@@ -403,6 +403,49 @@ export function createLedgerMultichainHardwareCredential(input: {
   })
 }
 
+export function alignLedgerAccountsToRetainedZcashIndex(
+  credential: LedgerMultichainHardwareCredential,
+  zcash: Extract<LedgerPublicAccount, { family: 'zcash' }>
+): Readonly<{
+  credential: LedgerMultichainHardwareCredential
+  anchor: Extract<LedgerPublicAccount, { family: 'zcash' }>
+}> {
+  const anchorOf = (
+    source: LedgerMultichainHardwareCredential
+  ): Extract<LedgerPublicAccount, { family: 'zcash' }> => {
+    const anchor = source.accountExport.accounts.find(
+      (account): account is Extract<LedgerPublicAccount, { family: 'zcash' }> =>
+        account.family === 'zcash' &&
+        account.network === zcash.network &&
+        account.ufvk === zcash.ufvk &&
+        account.accountHdIndex === zcash.accountHdIndex
+    )
+    if (!anchor) throw new Error('Ledger Zcash account is not in this export')
+    return anchor
+  }
+  if (zcash.accountIndex === zcash.accountHdIndex) {
+    return { credential, anchor: anchorOf(credential) }
+  }
+  if (
+    credential.accountExport.accounts.some(account => account.accountIndex === zcash.accountHdIndex)
+  ) {
+    throw new Error('Ledger account index is already used')
+  }
+  const next = createLedgerMultichainHardwareCredential({
+    deviceModel: credential.deviceModel,
+    deviceName: credential.deviceName,
+    ...(credential.ledgerSigningTransport === undefined
+      ? {}
+      : { ledgerSigningTransport: credential.ledgerSigningTransport }),
+    accounts: credential.accountExport.accounts.map(account =>
+      account.accountIndex === zcash.accountIndex
+        ? { ...account, accountIndex: zcash.accountHdIndex }
+        : account
+    )
+  })
+  return { credential: next, anchor: anchorOf(next) }
+}
+
 export function findLedgerPublicAccount<F extends LedgerChainFamily>(
   credential: {
     readonly accountExport: {
