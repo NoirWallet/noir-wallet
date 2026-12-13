@@ -47,7 +47,11 @@ test('preserves the V1 response and publishes the multi-chain registry on reques
   expect(response.headers.get('access-control-allow-origin')).toBe('*')
   expect(response.headers.get('cache-control')).toBe('no-store')
   expect(response.headers.get('cloudflare-cdn-cache-control')).toBe('no-store')
-  await expect(response.json()).resolves.toEqual(RPC_REGISTRY)
+  const published = (await response.json()) as typeof RPC_REGISTRY
+  expect(published).toEqual(RPC_REGISTRY)
+  expect(published.chains.filter(chain => chain.bonsaiEnabled).map(chain => chain.id)).toEqual([
+    'zcash-mainnet'
+  ])
 
   const zcash = RPC_REGISTRY.chains.find(chain => chain.id === 'zcash-mainnet')
   expect(zcash?.endpoints.map(endpoint => endpoint.id)).toEqual([
