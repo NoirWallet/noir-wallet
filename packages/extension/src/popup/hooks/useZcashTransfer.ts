@@ -42,7 +42,7 @@ import { useFeeEstimate } from '@/popup/hooks/useFeeEstimate'
 import { useMaxTransferEstimate } from '@/popup/hooks/useMaxTransferEstimate'
 import { useMaximumSelection } from '@/popup/hooks/useMaximumSelection'
 import { parseSendAmount } from '@/popup/services/send-transfer-model'
-import { ZCASH_FEE_QUOTE_EXPIRED, ZCASH_SYNC_REQUIRED } from '@/core/zcash/transfer-result'
+import { ZCASH_FEE_QUOTE_EXPIRED } from '@/core/zcash/transfer-result'
 import { isBonsaiEnabled } from '@/infrastructure/chains/rpc-endpoints'
 import { useAssetPrices } from '@/popup/hooks/useAssetPrices'
 import { findAssetPrice } from '@/core/prices'
@@ -237,7 +237,7 @@ export function useZcashTransfer({
     `${getZcashChainId(currentNetwork)}/slip44:133`
   )?.priceUsd
   const zecPrice = Number(referencePriceUsd ?? 0)
-  const { setResult, updateStep } = useTransactionResultStore()
+  const { setResult } = useTransactionResultStore()
 
   const currentWallet = useWalletStore(state => state.getCurrentWallet())
   const accountDisplayName = getAccountDisplayName(
@@ -1147,11 +1147,6 @@ export function useZcashTransfer({
           state: resultNavigationState
         })
       }
-      if (isSelfMove) {
-        setResult(pendingResult, resultReturnPath, retrySend)
-        openResult()
-      }
-
       const result = await sendTransaction({
         to: paymentRecipient,
         amount,
@@ -1183,66 +1178,32 @@ export function useZcashTransfer({
         feeQuoteId: selectedFeeQuote?.id,
         feeTier,
         nu8,
-        onCreated: (transaction, accountKey) => {
-          if (!isSelfMove || useTransactionResultStore.getState().data !== pendingResult) return
-          updateStep('pending', {
-            accountKey,
-            transactionId: transaction.id,
-            timestamp: transaction.timestamp
-          })
-        },
         analytics: {
           pageId: PAGE_IDS.SEND,
           fundingSource
         }
       })
 
-      if (!isSelfMove) {
-        if (!activeRef.current || getActiveAccountScopeKey() !== activeScope) return
-        if (isNu8 && result.failureCode === ZCASH_FEE_QUOTE_EXPIRED) {
-          refreshReviewFee()
-          return
-        }
-        if (
-          result.failureCode === ZCASH_SYNC_REQUIRED &&
-          selectedEstimate.markSyncRequired(result.failureCode, syncRecovery.persistedHeight)
-        ) {
-          setReviewFeeRefreshed(true)
-          return
-        }
-        setResult(
-          {
-            ...pendingResult,
-            step: result.step === 'success' ? 'submitted' : result.step,
-            accountKey: result.accountKey,
-            transactionId: result.transactionId,
-            timestamp: result.timestamp,
-            txHash: result.txHash,
-            error: result.error
-          },
-          resultReturnPath,
-          retrySend
-        )
-        openResult()
+      if (!activeRef.current || getActiveAccountScopeKey() !== activeScope) return
+      if (result.step === 'sync-required' || result.failureCode === ZCASH_FEE_QUOTE_EXPIRED) {
+        if (isConfidentialMove) retryMoveQuote()
+        else refreshReviewFee()
         return
       }
-
-      if (result.step === 'success') {
-        updateStep(
-          'submitted',
-          { txHash: result.txHash, timestamp: result.timestamp },
-          result.accountKey,
-          result.transactionId
-        )
-      } else if (result.step === 'pending') {
-        updateStep('pending', { error: result.error }, result.accountKey, result.transactionId)
-      } else {
-        if (result.transactionId) {
-          updateStep('failed', { error: result.error }, result.accountKey, result.transactionId)
-        } else if (useTransactionResultStore.getState().data === pendingResult) {
-          updateStep('failed', { error: result.error })
-        }
-      }
+      setResult(
+        {
+          ...pendingResult,
+          step: result.step === 'success' ? 'submitted' : result.step,
+          accountKey: result.accountKey,
+          transactionId: result.transactionId,
+          timestamp: result.timestamp,
+          txHash: result.txHash,
+          error: result.error
+        },
+        resultReturnPath,
+        retrySend
+      )
+      openResult()
     } catch (cause) {
       if (
         getActiveAccountScopeKey() !== activeScope ||

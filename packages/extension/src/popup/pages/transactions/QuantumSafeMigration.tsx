@@ -199,7 +199,6 @@ function useMigrationForm(scope: MigrationContext, initialDraft: MigrationDraft)
       void run('submit', async () => {
         if (!review || (scope.source === 'shielded' && !acknowledged)) return
         const params = migrationSubmissionParams(scope, review, acknowledged)
-        setAttempt(current => current + 1)
         const outcome = await sendTransaction({
           ...params,
           onCreated: (transaction, accountKey) => {
@@ -207,7 +206,14 @@ function useMigrationForm(scope: MigrationContext, initialDraft: MigrationDraft)
               setResult({ step: 'pending', transactionId: transaction.id, accountKey })
           }
         })
-        if (mounted.current) setResult(current => ({ ...current, ...outcome }))
+        if (!mounted.current) return
+        if (outcome.step === 'sync-required') {
+          setResult(null)
+          setReview(null)
+          return
+        }
+        setAttempt(current => current + 1)
+        setResult(current => ({ ...current, ...outcome }))
       })
   }
 }

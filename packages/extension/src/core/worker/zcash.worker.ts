@@ -2192,6 +2192,8 @@ self.addEventListener('message', async (event: MessageEvent<RPCRequest<RPCMethod
         self.postMessage({ id, method, error: votingCode })
         return
       }
+    } else if (error instanceof ZcashSyncRequiredError) {
+      console.info(`[Worker] ${method} waiting for Zcash sync`)
     } else {
       console.error(`[Worker] Error handling ${method}:`, error)
     }

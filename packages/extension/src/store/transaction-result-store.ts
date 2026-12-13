@@ -101,12 +101,6 @@ interface TransactionResultStore {
     transactionId?: string
   ) => void
   updateSwapStatus: (status: SwapStatus) => void
-  updateSwapOriginTransaction: (
-    chain: string,
-    txHash: string | undefined,
-    transaction?: { accountKey: string; transactionId: string },
-    quoteHandle?: string
-  ) => void
   updateConfidentialFunding: (input: {
     phase: ConfidentialFundingPhase
     completed: number
@@ -146,25 +140,6 @@ export const useTransactionResultStore = create<TransactionResultStore>()((set, 
     if (!current || current.type !== 'swap') return
     const merged = mergeSwapProgressStatus(current.status, status)
     if (merged !== current.status) set({ data: { ...current, status: merged } })
-  },
-
-  updateSwapOriginTransaction: (chain, txHash, transaction, quoteHandle) => {
-    const current = get().data
-    if (!current || current.type !== 'swap') return
-    if (quoteHandle && current.rheaQuoteHandle !== quoteHandle) return
-    set({
-      data: {
-        ...current,
-        originChain: chain,
-        ...(txHash ? { originTxHash: txHash } : {}),
-        ...(transaction
-          ? {
-              zcashAccountKey: transaction.accountKey,
-              zcashTransactionId: transaction.transactionId
-            }
-          : {})
-      }
-    })
   },
 
   updateConfidentialFunding: input => {

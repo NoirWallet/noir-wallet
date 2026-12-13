@@ -35,7 +35,6 @@ export interface FeeEstimateState extends TierEstimate {
   feeByTier: Record<FeeTier, number | null>
   loadingByTier: Record<FeeTier, boolean>
   waitingForSync: boolean
-  markSyncRequired: (error: unknown, startedAtHeight?: number | null) => boolean
 }
 
 interface UseFeeEstimateArgs {
@@ -278,7 +277,6 @@ export function useFeeEstimate(args: UseFeeEstimateArgs): FeeEstimateState {
     fastAvailable,
     retry,
     waitingForSync: recovery.waitingForSync,
-    markSyncRequired: recovery.markSyncRequired,
     feeByTier: { standard: standard.feeZats, fast: fast.feeZats },
     loadingByTier: { standard: standard.loading, fast: fast.loading }
   }

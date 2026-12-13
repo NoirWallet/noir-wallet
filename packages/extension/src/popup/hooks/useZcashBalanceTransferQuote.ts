@@ -61,13 +61,11 @@ export function useZcashBalanceTransferQuote({
   const reviewStatus = describe(reviewScope, reviewedQuote?.quoteId ?? null)
   const reviewReady = Boolean(reviewedQuote && isAccepted(reviewScope, reviewedQuote.quoteId))
   const loading = Boolean(key && !ready && !error)
-  const retry = () => {
-    if (!confirmationInFlight.current) setRetryCount(value => value + 1)
-  }
+  const retry = () => setRetryCount(value => value + 1)
   useQuoteReviewTimer({
     active: Boolean(quote?.key === key && !confirmationInFlight.current),
     expiresAt: quote?.review.expiresAt ?? null,
-    refresh: !reviewing || reviewReady ? retry : undefined,
+    refresh: !reviewing || reviewReady ? () => !confirmationInFlight.current && retry() : undefined,
     autoRefreshMs: Number.POSITIVE_INFINITY
   })
   useEffect(() => {

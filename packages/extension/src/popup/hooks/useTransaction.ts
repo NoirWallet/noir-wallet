@@ -22,7 +22,12 @@ import { TimeoutError } from '@/lib/async-utils'
 import { TRANSACTION_PENDING_MESSAGE } from '@/lib/transaction-status-copy'
 import { isValidAddTransactionResponse } from '@/lib/transaction-record-response'
 import { useAccountDataStore } from '@/store/account-data-store'
-import { isZcashPreBroadcastError, type ZcashPreBroadcastError } from '@/core/zcash/transfer-result'
+import { toast } from '@/store/toast-store'
+import {
+  isZcashPreBroadcastError,
+  ZCASH_FEE_QUOTE_EXPIRED,
+  ZCASH_SYNC_REQUIRED
+} from '@/core/zcash/transfer-result'
 
 export type TransactionStep = 'idle' | 'pending' | 'submitted' | 'confirming' | 'success' | 'failed'
 
@@ -67,16 +72,18 @@ export interface TransactionResult {
   transactionId?: string
   accountKey?: string
   error?: string
-  failureCode?: ZcashPreBroadcastError['code']
+  failureCode?: typeof ZCASH_FEE_QUOTE_EXPIRED
   timestamp?: number
 }
+
+type SendOutcome = TransactionResult | { step: 'sync-required' }
 
 export interface UseTransactionReturn {
   step: TransactionStep
   txHash: string
   error: string | null
   currentTx: Transaction | null
-  sendTransaction: (params: SendTransactionParams) => Promise<TransactionResult>
+  sendTransaction: (params: SendTransactionParams) => Promise<SendOutcome>
   reset: () => void
 }
 
@@ -101,7 +108,7 @@ export function useTransaction(): UseTransactionReturn {
   const currentAccountId = useWalletStore(state => state.currentAccountId)
 
   const sendTransaction = useCallback(
-    async (params: SendTransactionParams): Promise<TransactionResult> => {
+    async (params: SendTransactionParams): Promise<SendOutcome> => {
       const {
         to,
         amount,
@@ -324,6 +331,13 @@ export function useTransaction(): UseTransactionReturn {
         }
         if (isZcashPreBroadcastError(err)) {
           currentTxRef.current = null
+          if (err.code === ZCASH_SYNC_REQUIRED) {
+            setStep('idle')
+            if (getActiveAccountKey() === accountKey) {
+              toast.info('No funds sent. Confirm again after Zcash syncs.')
+            }
+            return { step: 'sync-required' }
+          }
           setError(err.message)
           setStep('failed')
           return { step: 'failed', error: err.message, failureCode: err.code, accountKey }

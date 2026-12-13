@@ -35,33 +35,29 @@ export async function runWithCommitmentTreeRecovery<T>({
 }): Promise<T> {
   await refresh()
 
-  try {
-    return await operation()
-  } catch (error) {
-    if (isTransparentHistoryIncomplete(error)) {
-      if (!recoverTransparentHistory) throw new ZcashSyncRequiredError()
-      await recoverTransparentHistory()
-    } else if (isScanSensitiveProposalError(error)) {
-      const pending = await pendingScanBlocks()
-      if (pending === 0) throw error
-      if (pending > MAX_TRANSFER_CATCH_UP_BLOCKS) throw new ZcashSyncRequiredError()
-      await recover(pending)
-    } else if (isIncompleteCommitmentTreeError(error)) {
-      await recover()
-    } else {
-      throw error
+  let scanned = false
+  let historyRead = false
+  for (;;) {
+    try {
+      return await operation()
+    } catch (error) {
+      if (isTransparentHistoryIncomplete(error)) {
+        if (historyRead || !recoverTransparentHistory) throw new ZcashSyncRequiredError()
+        await recoverTransparentHistory()
+        historyRead = true
+        continue
+      }
+      if (isScanSensitiveProposalError(error)) {
+        const pending = await pendingScanBlocks()
+        if (pending === 0) throw error
+        if (scanned || pending > MAX_TRANSFER_CATCH_UP_BLOCKS) throw new ZcashSyncRequiredError()
+        await recover(pending)
+      } else if (!scanned && isIncompleteCommitmentTreeError(error)) {
+        await recover()
+      } else {
+        throw error
+      }
+      scanned = true
     }
-  }
-
-  try {
-    return await operation()
-  } catch (error) {
-    if (
-      isTransparentHistoryIncomplete(error) ||
-      (isScanSensitiveProposalError(error) && (await pendingScanBlocks()) > 0)
-    ) {
-      throw new ZcashSyncRequiredError()
-    }
-    throw error
   }
 }

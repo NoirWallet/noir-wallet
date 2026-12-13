@@ -1,6 +1,10 @@
 import { createDebugRequestId, logDebugTiming, traceDebugStage } from '@/lib/logger'
 import { findCatalogPrice } from '@/core/prices/catalog-price-identity'
-import { ZCASH_FEE_QUOTE_EXPIRED, ZcashFeeQuoteExpiredError } from '@/core/zcash/transfer-result'
+import {
+  ZCASH_FEE_QUOTE_EXPIRED,
+  ZcashFeeQuoteExpiredError,
+  ZcashSyncRequiredError
+} from '@/core/zcash/transfer-result'
 import { ShieldSwap } from '../portfolio/ShieldSwap'
 import {
   ShieldTokenPicker,
@@ -870,7 +874,7 @@ function SwapWorkflow({ crossChainSend }: { crossChainSend?: CrossChainSendOptio
       <ZcashSyncProgress className="mb-2 w-fit" showLabel {...syncState} />
     ) : null
   const { addRecentRecipientAddress } = useSwapPreferences()
-  const { setResult, updateSwapOriginTransaction } = useTransactionResultStore()
+  const { setResult } = useTransactionResultStore()
   const { sendTransaction } = useTransaction()
 
   const [viewStep, setViewStep] = useState<SwapViewStep>('input')
@@ -4116,6 +4120,11 @@ function SwapWorkflow({ crossChainSend }: { crossChainSend?: CrossChainSendOptio
         ? 'Near Intents'
         : undefined)
 
+  const replaceSwapRoute =
+    ordinarySwapRequested ||
+    crossChainSendRequested ||
+    publicPrivacySendRequested ||
+    (privateBalanceTransferRequested && !privateFundingRequestId)
   const navigateToSwapResult = useCallback(
     (
       txHash?: string,
@@ -4173,13 +4182,7 @@ function SwapWorkflow({ crossChainSend }: { crossChainSend?: CrossChainSendOptio
         },
         resultReturnPath
       )
-      navigate('/transaction-result', {
-        replace:
-          ordinarySwapRequested ||
-          crossChainSendRequested ||
-          publicPrivacySendRequested ||
-          (privateBalanceTransferRequested && !privateFundingRequestId)
-      })
+      navigate('/transaction-result', { replace: replaceSwapRoute })
     },
     [
       activityDomain,
@@ -4192,10 +4195,8 @@ function SwapWorkflow({ crossChainSend }: { crossChainSend?: CrossChainSendOptio
       setResult,
       privateTransferRequested,
       isPrivateFunding,
-      ordinarySwapRequested,
+      replaceSwapRoute,
       crossChainSendRequested,
-      publicPrivacySendRequested,
-      privateBalanceTransferRequested,
       privateFundingRequestId,
       resultReturnPath,
       executionSourceMode
@@ -4423,6 +4424,10 @@ function SwapWorkflow({ crossChainSend }: { crossChainSend?: CrossChainSendOptio
           expectedAccountKey: buildAccountKey(currentNetwork, effectiveWalletId, effectiveAccountId)
         })
         if (!isCurrentReview()) return
+        if (result.step === 'sync-required') {
+          handleNativeIntentsQuoteExpiry()
+          return
+        }
         if (result.step === 'success' || result.step === 'pending' || result.txHash) {
           navigateToSwapResult(
             result.txHash,
@@ -4454,6 +4459,11 @@ function SwapWorkflow({ crossChainSend }: { crossChainSend?: CrossChainSendOptio
         navigate('/transaction-result', { replace: ordinarySwapRequested })
       } catch (error) {
         if (!isCurrentReview()) return
+        if (error instanceof ZcashSyncRequiredError) {
+          zcashWalletRuntimeClient.requestSync()
+          feeEstimate.retry()
+          return
+        }
         console.error(error)
         if (error instanceof ZcashFeeQuoteExpiredError) refreshFee()
         else setTransferPreparationError(getSwapSubmissionErrorMessage(error))
@@ -4605,7 +4615,9 @@ function SwapWorkflow({ crossChainSend }: { crossChainSend?: CrossChainSendOptio
             return
           }
         } catch (error) {
-          console.error(error)
+          if (reviewSequence !== quoteRequestSequence.current) return
+          if (error instanceof ZcashSyncRequiredError) zcashWalletRuntimeClient.requestSync()
+          else console.error(error)
           feeEstimate.retry()
           return
         }
@@ -4696,7 +4708,6 @@ function SwapWorkflow({ crossChainSend }: { crossChainSend?: CrossChainSendOptio
           return
         }
 
-        navigateToSwapResult(undefined, 'zcash')
         setIsSending(true)
 
         let result: Awaited<ReturnType<typeof sendTransaction>>
@@ -4722,16 +4733,8 @@ function SwapWorkflow({ crossChainSend }: { crossChainSend?: CrossChainSendOptio
                 isTransfer: isTransferAnalyticsFlow,
                 executionSourceMode
               }).direction
-            },
-            onCreated: (transaction, accountKey) =>
-              updateSwapOriginTransaction(
-                'zcash',
-                undefined,
-                { accountKey, transactionId: transaction.id },
-                quoteResult.quoteHandle
-              )
+            }
           })
-          if (result.step === 'failed' && result.error) console.error(result.error)
         } catch (cause) {
           console.error(cause)
           result = { step: 'failed', error: getSwapSubmissionErrorMessage(cause) }
@@ -4739,13 +4742,17 @@ function SwapWorkflow({ crossChainSend }: { crossChainSend?: CrossChainSendOptio
           setIsSending(false)
         }
 
+        const currentReview = reviewSequence === quoteRequestSequence.current
         if (result.step === 'success') {
-          if (result.txHash && result.transactionId && result.accountKey) {
-            updateSwapOriginTransaction(
-              'zcash',
+          if (currentReview) {
+            navigateToSwapResult(
               result.txHash,
-              { accountKey: result.accountKey, transactionId: result.transactionId },
-              quoteResult.quoteHandle
+              'zcash',
+              result.transactionId,
+              false,
+              result.accountKey
+                ? { accountKey: result.accountKey, transactionId: result.transactionId }
+                : undefined
             )
           }
           if (
@@ -4785,36 +4792,28 @@ function SwapWorkflow({ crossChainSend }: { crossChainSend?: CrossChainSendOptio
               console.error(error)
             }
           }
-        } else if (result.step === 'pending') {
-          const currentResult = useTransactionResultStore.getState().data
-          if (
-            currentResult?.type === 'swap' &&
-            currentResult.depositAddress === swap.depositAddress
-          ) {
-            setResult(
-              {
-                type: 'zcash',
-                step: 'pending',
-                amount: swap.amountIn,
-                error: result.error,
-                accountKey: result.accountKey,
-                transactionId: result.transactionId,
-                timestamp: result.timestamp
-              },
-              resultReturnPath
-            )
+        } else if (currentReview) {
+          if (result.step === 'sync-required') {
+            await reviewLiveQuote(undefined, true)
+            return
           }
-        } else {
           setResult(
             {
               type: 'zcash',
-              step: 'failed',
+              step: result.step,
               amount: swap.amountIn,
-              customTitle: 'Swap Failed',
+              ...(result.step === 'pending'
+                ? {
+                    accountKey: result.accountKey,
+                    transactionId: result.transactionId,
+                    timestamp: result.timestamp
+                  }
+                : { customTitle: 'Swap Failed' }),
               error: result.error
             },
             resultReturnPath
           )
+          navigate('/transaction-result', { replace: replaceSwapRoute })
         }
       } finally {
         feeConfirmationInFlight.current = false
@@ -5081,7 +5080,8 @@ function SwapWorkflow({ crossChainSend }: { crossChainSend?: CrossChainSendOptio
     privateBalanceTransferReview,
     effectiveWalletId,
     effectiveAccountId,
-    updateSwapOriginTransaction,
+    replaceSwapRoute,
+    reviewLiveQuote,
     resolvedRecipientAddress,
     discardPreparedQuoteTransfer,
     refreshExpiredReview,

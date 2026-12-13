@@ -89,23 +89,28 @@ describe('commitment tree recovery', () => {
     assert.equal(operations, 1)
   })
 
-  it('reads transparent history before retrying a blocked build, never after submission', async () => {
+  it('recovers the anchor and transparent history separately, never retrying an uncertain broadcast', async () => {
     const incomplete = new Error('Transparent inputs need more history')
     incomplete.name = 'TransparentHistoryIncomplete'
     const unknown = new Error('Broadcast response lost')
     unknown.name = 'TransactionSubmissionUnknown'
+    let pending = 1
     let reads = 0
     let submissions = 0
 
     await assert.rejects(
       runWithCommitmentTreeRecovery({
         refresh: async () => {},
-        recover: async () => assert.fail('Block scans cannot complete transparent history'),
+        recover: async () => {
+          pending = 0
+        },
         recoverTransparentHistory: async () => {
           reads += 1
         },
-        pendingScanBlocks: async () => assert.fail('History recovery must not require a lag check'),
+        pendingScanBlocks: async () => pending,
         operation: async () => {
+          if (pending)
+            throw new Error('Wallet must be synced to an ordinary anchor for custom expiry')
           if (!reads) throw incomplete
           submissions += 1
           throw unknown

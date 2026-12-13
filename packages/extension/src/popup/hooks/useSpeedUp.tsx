@@ -52,7 +52,7 @@ function getActiveAccountScope(): Omit<SpeedUpSelection, 'tx'> | null {
  */
 export function useSpeedUp() {
   const { sendTransaction } = useTransaction()
-  const { setResult, updateStep } = useTransactionResultStore()
+  const { setResult } = useTransactionResultStore()
   const { navigate } = useNavigate()
   const [selection, setSelection] = useState<SpeedUpSelection | null>(null)
   const confirmingRef = useRef(false)
@@ -183,19 +183,7 @@ export function useSpeedUp() {
           if (revision === openRevision.current) setSheetRevision(value => value + 1)
           return
         }
-        setSelection(null)
-
         zcashWalletRuntimeClient.requestSync()
-
-        const pendingResult = {
-          type: 'zcash' as const,
-          step: 'pending' as const,
-          amount,
-          toAddress: tx.to,
-          showTo: true
-        }
-        setResult(pendingResult, '/')
-        navigate('/transaction-result')
 
         const eventOptions = {
           chain: 'zcash' as const,
@@ -215,39 +203,33 @@ export function useSpeedUp() {
           feeTier,
           replacesTransactionId: tx.id,
           expectedAccountKey: opened.accountKey,
-          analytics: { fundingSource },
-          onCreated: (transaction, accountKey) => {
-            if (useTransactionResultStore.getState().data !== pendingResult) return
-            updateStep('pending', {
-              accountKey,
-              transactionId: transaction.id,
-              timestamp: transaction.timestamp
-            })
-          }
+          analytics: { fundingSource }
         })
-
-        if (result.step === 'success') {
-          updateStep(
-            'submitted',
-            { txHash: result.txHash, timestamp: result.timestamp },
-            result.accountKey,
-            result.transactionId
-          )
-        } else if (result.step === 'pending') {
-          updateStep('pending', { error: result.error }, result.accountKey, result.transactionId)
-        } else {
-          if (result.transactionId) {
-            updateStep('failed', { error: result.error }, result.accountKey, result.transactionId)
-          } else if (useTransactionResultStore.getState().data === pendingResult) {
-            updateStep('failed', { error: result.error })
-          }
+        if (
+          revision !== openRevision.current ||
+          getActiveAccountScope()?.accountKey !== opened.accountKey
+        )
+          return
+        if (result.step === 'sync-required') {
+          setSheetRevision(value => value + 1)
+          return
         }
+        setSelection(null)
+        setResult({
+          type: 'zcash',
+          amount,
+          toAddress: tx.to,
+          showTo: true,
+          ...result,
+          step: result.step === 'success' ? 'submitted' : result.step
+        })
+        navigate('/transaction-result')
       } finally {
         confirmingRef.current = false
         setIsConfirming(false)
       }
     },
-    [selection, sendTransaction, setResult, updateStep, navigate]
+    [selection, sendTransaction, setResult, navigate]
   )
 
   const speedUpSheet = (
