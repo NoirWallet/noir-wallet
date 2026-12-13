@@ -5,6 +5,7 @@ import { ed25519 } from '@noble/curves/ed25519'
 import { HDKey } from '@scure/bip32'
 import { publicKeyToAddress } from 'viem/accounts'
 import {
+  alignLedgerAccountsToRetainedZcashIndex,
   createLedgerMultichainHardwareCredential,
   parseStoredHardwareCredential,
   createLedgerHardwareCredential,
@@ -321,6 +322,78 @@ it('keeps implicit NEAR accounts and separates named accounts on one path', () =
         ]
       }),
     /fields/
+  )
+})
+
+it('moves a new combined Ledger export onto the retained Zcash path index', () => {
+  const zcash = {
+    family: 'zcash',
+    accountIndex: 0,
+    derivationPath: "m/32'/133'/4'",
+    network: 'mainnet',
+    ufvk: 'uview1public-unfunded-vector',
+    accountHdIndex: 4
+  }
+  const evmAccount = { ...evm, derivationPath: "m/44'/60'/4'/0/0" }
+  const credential = createLedgerMultichainHardwareCredential({
+    ...device,
+    accounts: [zcash, evmAccount],
+    ledgerSigningTransport: 'usb'
+  })
+  const aligned = alignLedgerAccountsToRetainedZcashIndex(credential, zcash)
+  assert.equal(aligned.anchor.accountIndex, 4)
+  assert.equal(aligned.anchor.accountHdIndex, 4)
+  assert.equal(aligned.anchor.ufvk, zcash.ufvk)
+  assert.equal(aligned.anchor.derivationPath, zcash.derivationPath)
+  assert.equal(aligned.credential.ledgerSigningTransport, 'usb')
+  const alignedEvm = findLedgerPublicAccount(aligned.credential, {
+    family: 'evm',
+    accountIndex: 4
+  })
+  assert.equal(alignedEvm.address, evmAccount.address)
+  assert.equal(alignedEvm.derivationPath, evmAccount.derivationPath)
+  assert.equal(
+    findLedgerPublicAccount(aligned.credential, { family: 'zcash', accountIndex: 0 }),
+    null
+  )
+  assert.equal(findLedgerPublicAccount(aligned.credential, { family: 'evm', accountIndex: 0 }), null)
+})
+
+it('keeps a Ledger export whose account number already matches the Zcash path', () => {
+  const zcash = {
+    family: 'zcash',
+    accountIndex: 4,
+    derivationPath: "m/32'/133'/4'",
+    network: 'mainnet',
+    ufvk: 'uview1public-unfunded-vector',
+    accountHdIndex: 4
+  }
+  const credential = createLedgerMultichainHardwareCredential({
+    ...device,
+    accounts: [zcash, { ...evm, accountIndex: 4, derivationPath: "m/44'/60'/4'/0/0" }]
+  })
+  const aligned = alignLedgerAccountsToRetainedZcashIndex(credential, zcash)
+  assert.deepEqual(aligned.credential, credential)
+  assert.equal(aligned.anchor.accountIndex, 4)
+  assert.equal(aligned.anchor.ufvk, zcash.ufvk)
+})
+
+it('refuses to merge a combined Ledger export into an occupied path index', () => {
+  const zcash = {
+    family: 'zcash',
+    accountIndex: 0,
+    derivationPath: "m/32'/133'/4'",
+    network: 'mainnet',
+    ufvk: 'uview1public-unfunded-vector',
+    accountHdIndex: 4
+  }
+  const credential = createLedgerMultichainHardwareCredential({
+    ...device,
+    accounts: [zcash, { ...evm, accountIndex: 4, derivationPath: "m/44'/60'/4'/0/0" }]
+  })
+  assert.throws(
+    () => alignLedgerAccountsToRetainedZcashIndex(credential, zcash),
+    /account index is already used/
   )
 })
 

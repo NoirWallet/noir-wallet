@@ -79,6 +79,12 @@ export function ledgerCatalogWallets(catalog: AccountNetworksCatalogView | null)
   }
   return [...wallets.values()]
 }
+export function ledgerAccountChoiceLabel(
+  walletName: string,
+  account: { readonly index: number; readonly name: string }
+): string {
+  return account.name === walletName ? `Account ${account.index + 1}` : account.name
+}
 export function ledgerLogicalAccountIndex(
   selection: string,
   accounts: readonly { readonly index: number }[]
