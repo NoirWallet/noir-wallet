@@ -13,6 +13,7 @@ import { initializeEvmSiteNetworks } from '../../../src/background/wallet-dapp-e
 import { AccountContextTransitionCoordinator } from '../../../src/background/account-context-transition.ts'
 import { signApprovedDAppMessage } from '../../../src/background/dapp-message-signing.ts'
 import { shouldAutoConnectDApp } from '../../../src/core/dapp/first-party-policy.ts'
+import { isAccountProjected } from '../../../src/core/wallet/account-network-selection.ts'
 import { toZcashProviderBalance } from '../../../src/core/wallet/balance-summary.ts'
 import { clearIdentityCache, fetchCachedIdentity } from '../../../src/core/wallet/identity-cache.ts'
 
@@ -296,6 +297,7 @@ function balanceHandlerFixture(manager) {
       getConnectionChainAuthorization
     },
     '@/core/dapp/first-party-policy': { shouldAutoConnectDApp },
+    '@/core/wallet/account-network-selection': { isAccountProjected },
     '@/core/wallet/balance-summary': { toZcashProviderBalance },
     '@/core/chains/registry': {
       getZcashChainId: () => 'bip122:00040fe8ec8471911baa1db1266ea15d'
