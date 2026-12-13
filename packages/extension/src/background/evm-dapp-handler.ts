@@ -1736,7 +1736,8 @@ export class BackgroundEvmDAppHandler {
         request,
         summary,
         payload,
-        tabInfo
+        tabInfo,
+        typedDataJson
       )
     } catch (error) {
       throw mapLedgerMessageSigningError(error)
@@ -1749,7 +1750,8 @@ export class BackgroundEvmDAppHandler {
     request: Extract<LedgerEvmSigningRequest, { kind: 'personal-sign' | 'typed-data' }>,
     summary: Awaited<ReturnType<typeof ledgerEvmPersonalSummary>>,
     payload: Uint8Array,
-    tabInfo: EvmDAppTabInfo
+    tabInfo: EvmDAppTabInfo,
+    typedDataJson?: string
   ): Promise<string> {
     if (!this.options.transferController)
       throw new Eip1193ProviderError(4200, 'Ledger EVM signing is unavailable')
