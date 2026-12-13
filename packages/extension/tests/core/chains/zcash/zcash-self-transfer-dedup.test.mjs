@@ -73,12 +73,13 @@ test('preserves the transparent receive side of an Unshield transaction', () => 
 })
 
 test('shows a scanned Shield credit before confirmation for a Public ZEC send to the same account', () => {
-  const addresses = { transparent: 't1wallet', shielded: 'u1wallet', fullUnified: 'u1full' }
-  const publicSend = transaction({
-    to: addresses.fullUnified,
-    from: addresses.transparent,
-    fromType: 'transparent'
-  })
+  checkShieldCredit('transparent', 't1wallet', 'u1full')
+  checkShieldCredit('bonsai', 'tu1wallet', 'u1wallet')
+})
+
+function checkShieldCredit(fromType, from, to) {
+  const addresses = { [fromType]: from, shielded: 'u1wallet', fullUnified: 'u1full' }
+  const publicSend = transaction({ fromType, from, to })
   const shieldCredit = transaction({
     id: 'wasm_self-transfer',
     type: 'shield',
@@ -127,7 +128,7 @@ test('shows a scanned Shield credit before confirmation for a Public ZEC send to
       addresses
     ).transactions.map(entry => entry.type)
   ).toEqual(['send'])
-})
+}
 
 test('a settled withdrawal alone does not create a public ZEC receipt', () => {
   const chainId = ZCASH_CHAIN_IDS.mainnet

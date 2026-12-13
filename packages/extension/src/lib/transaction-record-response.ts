@@ -1,3 +1,4 @@
+import { isFundingSource } from '@/core/zcash/address'
 import type { Transaction } from '@/types/wallet'
 
 export function isValidAddTransactionResponse(
@@ -28,7 +29,7 @@ export function isValidAddTransactionResponse(
     typeof transaction.amount === 'string' &&
     typeof transaction.to === 'string' &&
     typeof transaction.from === 'string' &&
-    (transaction.fromType === 'shielded' || transaction.fromType === 'transparent') &&
+    isFundingSource(transaction.fromType) &&
     typeof transaction.fee === 'string' &&
     (transaction.network === 'mainnet' || transaction.network === 'testnet') &&
     typeof transaction.timestamp === 'number' &&

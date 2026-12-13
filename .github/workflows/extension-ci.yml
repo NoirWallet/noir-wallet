@@ -110,13 +110,13 @@ jobs:
           import { join } from 'node:path'
           const file = join(process.env.RUNNER_TEMP, 'noir-public-preview-config', 'fork-build-env.json')
           const config = existsSync(file) ? JSON.parse(readFileSync(file, 'utf8')) : {}
-          const allowed = new Set(['RHEA_SWAP_ACCESS_TOKEN', 'EVM_HISTORY_API_ORIGIN'])
+          const allowed = new Set(['RHEA_SWAP_ACCESS_TOKEN', 'RHEA_SEND_ACCESS_TOKEN', 'EVM_HISTORY_API_ORIGIN'])
           if (!config || typeof config !== 'object' || Array.isArray(config) ||
               Object.entries(config).some(([key, value]) => !allowed.has(key) || typeof value !== 'string')) {
             throw new Error('Invalid public preview configuration')
           }
           const result = spawnSync('pnpm', ['build:extension'], {
-            env: { ...process.env, RHEA_SWAP_ACCESS_TOKEN: '', ...config }, stdio: 'inherit'
+            env: { ...process.env, RHEA_SWAP_ACCESS_TOKEN: '', RHEA_SEND_ACCESS_TOKEN: '', ...config }, stdio: 'inherit'
           })
           if (result.error) throw result.error
           process.exitCode = result.status ?? 1
@@ -130,11 +130,15 @@ jobs:
           CUSTOM_ANALYTICS_PASSWORD: ${{ secrets.CUSTOM_ANALYTICS_PASSWORD }}
           EVM_HISTORY_API_ORIGIN: ${{ vars.EVM_HISTORY_API_ORIGIN }}
           RHEA_SWAP_ACCESS_TOKEN: ${{ vars.RHEA_SWAP_ACCESS_TOKEN }}
+          RHEA_SEND_ACCESS_TOKEN: ${{ vars.RHEA_SEND_ACCESS_TOKEN }}
         run: |
-          if [ -z "${RHEA_SWAP_ACCESS_TOKEN//[[:space:]]/}" ]; then
-            echo '::error::RHEA_SWAP_ACCESS_TOKEN is required for repository preview builds'
-            exit 1
-          fi
+          for name in RHEA_SWAP_ACCESS_TOKEN RHEA_SEND_ACCESS_TOKEN; do
+            value="${!name}"
+            if [ -z "${value//[[:space:]]/}" ]; then
+              echo "::error::$name is required for repository preview builds"
+              exit 1
+            fi
+          done
           pnpm build:extension
       - name: Stage tested ZIPs
         run: |

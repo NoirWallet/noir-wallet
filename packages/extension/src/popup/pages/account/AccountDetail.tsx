@@ -36,185 +36,241 @@ import {
 } from '@/core/wallet/account-network-selection'
 import { DEFAULT_NETWORK } from '@/lib/runtime-network'
 import { AccountAvatar } from '../../components/account/AccountAvatar'
+import { useActiveAccountNetworks } from '../../hooks/useActiveAccountNetworks'
+import {
+  catalogAccountDisplayName,
+  importedAccountPreferenceKeys
+} from '../../services/account-list-model'
+import { nativeHardwareWalletClient } from '../../services/native-hardware-wallet-client'
+import { AccountPreferenceItems } from '../../components/account/AccountPreferenceItems'
+import { useSettingsStore } from '@/store/settings-store'
+import type { AccountData, WalletItem } from '@/types'
+
+function AccountProfile({ walletId, name }: { walletId: string; name: string }) {
+  return (
+    <div className="flex flex-col items-center pb-[21px] pt-[11px]">
+      <AccountAvatar
+        walletId={walletId}
+        width={74}
+        height={74}
+        className="size-[74px] rounded-full object-cover ring-2 ring-wallet-selected"
+      />
+      <h2 className="mt-[14px] max-w-[300px] truncate text-lg font-normal leading-[23px]">
+        {name}
+      </h2>
+    </div>
+  )
+}
+
+function AccountAddressLink({ walletId, accountId }: { walletId: string; accountId: string }) {
+  const { navigate } = useNavigate()
+  return (
+    <button
+      type="button"
+      className="flex h-[61px] w-full items-center gap-[17px] px-[27px] text-left transition-colors hover:bg-wallet-surface"
+      onClick={() => navigate(`/addresses-list?${new URLSearchParams({ walletId, accountId })}`)}
+    >
+      <Icon icon="lucide:layers-3" width={20} height={20} className="shrink-0 text-muted" />
+      <span className="flex-1 text-lg leading-[23px]">Address</span>
+      <Icon icon="lucide:chevron-right" width={16} height={16} className="text-muted" />
+    </button>
+  )
+}
+
+function CatalogAccountDetail({
+  walletId,
+  accountId
+}: {
+  walletId: string | null
+  accountId: string | null
+}) {
+  const { catalog, publicCatalog, loading } = useActiveAccountNetworks()
+  const names = useWalletStore(state => state.accountDisplayNames)
+  const account = (catalog ?? publicCatalog)?.accounts.find(
+    entry => entry.walletId === walletId && entry.accountId === accountId
+  )
+  if (account?.walletSource.kind === 'private-key') {
+    return (
+      <AccountDetails
+        walletId={account.walletId}
+        accountId={account.accountId}
+        accountName={catalogAccountDisplayName(account, names)}
+      />
+    )
+  }
+  return (
+    <div className="page-container">
+      <PageHeader title="Account Details" showBack />
+      {account ? (
+        <div className="page-content min-h-0 !px-0 !pt-4">
+          <AccountProfile
+            walletId={account.walletId}
+            name={catalogAccountDisplayName(account, names)}
+          />
+          <AccountAddressLink walletId={account.walletId} accountId={account.accountId} />
+        </div>
+      ) : (
+        <div className="flex flex-1 items-center justify-center px-5" role="status">
+          <p className="text-center text-muted">{loading ? 'Loading…' : 'No account available'}</p>
+        </div>
+      )}
+    </div>
+  )
+}
 
 export function AccountDetail() {
-  const { navigate, goBack } = useNavigate()
   const [searchParams] = useSearchParams()
   const accountId = searchParams.get('accountId')
   const walletId = searchParams.get('walletId')
+  const { accountDisplayNames, wallets } = useWalletStore()
+  const wallet = wallets.find(item => item.id === walletId)
+  const account = wallet?.accounts.find(item => item.id === accountId)
+  if (!account || !wallet) {
+    return <CatalogAccountDetail walletId={walletId} accountId={accountId} />
+  }
+  return (
+    <AccountDetails
+      walletId={wallet.id}
+      accountId={account.id}
+      accountName={getAccountDisplayName(wallet.id, account.id, account.name, accountDisplayNames)}
+      retained={{ wallet, account }}
+    />
+  )
+}
+
+function AccountDetails({
+  walletId,
+  accountId,
+  accountName,
+  retained
+}: {
+  walletId: string
+  accountId: string
+  accountName: string
+  retained?: { wallet: WalletItem; account: AccountData }
+}) {
+  const { navigate, goBack } = useNavigate()
   const { alert, confirm } = useDialog()
-  const { accountDisplayNames, wallets, currentWalletId, currentAccountId } = useWalletStore()
+  const { currentWalletId, currentAccountId } = useWalletStore()
   const openResyncZcash = useResyncZcash()
   const [renameOpen, setRenameOpen] = useState(false)
   const [renameDraft, setRenameDraft] = useState('')
   const [renaming, setRenaming] = useState(false)
   const [removeWalletOpen, setRemoveWalletOpen] = useState(false)
 
-  const wallet = walletId ? wallets.find(w => w.id === walletId) : null
-  const account = wallet && accountId ? wallet.accounts.find(a => a.id === accountId) : null
-
-  const accountName =
-    walletId && accountId && account
-      ? getAccountDisplayName(walletId, accountId, account.name, accountDisplayNames)
-      : 'Account 1'
-
-  if (!account || !wallet) {
-    return (
-      <div className="page-container">
-        <PageHeader title="Account Details" showBack />
-        <div className="flex flex-1 items-center justify-center px-5">
-          <p className="text-center text-muted">No account available</p>
-        </div>
-      </div>
-    )
-  }
-
+  const wallet = retained?.wallet
+  const account = retained?.account
+  const query = new URLSearchParams({ walletId, accountId })
   const isHardwareWallet = isZcashHardwareKeySource(wallet?.keySource)
-  const isCurrentAccount = wallet.id === currentWalletId && account.id === currentAccountId
-  const zcashEnabled = isAccountNetworkEnabled(account, DEFAULT_NETWORK, 'zcash')
+  const isCurrentAccount = walletId === currentWalletId && accountId === currentAccountId
+  const zcashEnabled = account && isAccountNetworkEnabled(account, DEFAULT_NETWORK, 'zcash')
 
   const menuItems = [
-    {
-      label: 'Address',
-      icon: 'lucide:layers-3',
-      action: () => navigate(`/addresses-list?accountId=${accountId}&walletId=${walletId}`)
-    },
     zcashEnabled
       ? {
           label: 'Zcash settings',
           icon: 'lucide:settings',
-          action: () => navigate(zcashSettingsPath(wallet.id, account.id))
+          action: () => navigate(zcashSettingsPath(walletId, accountId))
         }
       : null,
-    wallet.keySource === 'ledger'
+    wallet?.keySource === 'ledger'
       ? {
           label: 'Add networks',
           icon: 'lucide:hard-drive',
           action: () =>
-            openHardwareConnectTab('ledger', { walletId: wallet.id, accountId: account.id })
+            openHardwareConnectTab('ledger', { walletId: walletId, accountId: accountId })
         }
-      : !isHardwareWallet && wallet.keySource !== 'private-key'
+      : wallet && !isHardwareWallet && wallet.keySource !== 'private-key'
         ? {
             label: 'Networks',
             icon: 'lucide:network',
-            action: () =>
-              navigate(
-                `/account-networks?accountId=${encodeURIComponent(accountId!)}&walletId=${encodeURIComponent(walletId!)}`
-              )
+            action: () => navigate(`/account-networks?${query}`)
           }
         : null,
-    supportsZcashViewingKeyExport(wallet, account, DEFAULT_NETWORK)
+    wallet && account && supportsZcashViewingKeyExport(wallet, account, DEFAULT_NETWORK)
       ? {
           label: 'Export Zcash Viewing Key',
           icon: 'lucide:key-round',
-          action: () =>
-            navigate(
-              `/export-viewing-key?walletId=${encodeURIComponent(wallet.id)}&accountId=${encodeURIComponent(account.id)}`
-            )
+          action: () => navigate(`/export-viewing-key?${query}`)
         }
       : null,
-    // Hardware wallets are watch-only: there is no seed phrase on this device
     isHardwareWallet
       ? {
           label: 'Wallet type',
           icon: 'lucide:hard-drive',
           value: `${wallet?.keySource === 'ledger' ? 'Ledger' : 'Keystone'} (hardware)`
         }
-      : {
-          label: 'Seed Phrase',
-          icon: 'lucide:panel-left',
-          action: () => navigate(`/view-seed-phrase?accountId=${accountId}&walletId=${walletId}`)
-        },
+      : wallet && wallet.keySource !== 'private-key'
+        ? {
+            label: 'Seed Phrase',
+            icon: 'lucide:panel-left',
+            action: () => navigate(`/view-seed-phrase?${query}`)
+          }
+        : null,
     !isHardwareWallet
       ? {
           label: 'Private Key',
           icon: 'lucide:key-round',
-          action: () => navigate(`/export-private-key?accountId=${accountId}&walletId=${walletId}`)
+          action: () => navigate(`/export-private-key?${query}`)
         }
       : null
   ].filter(item => item !== null)
 
-  const actionItems = [
-    {
-      label: account?.isPinned ? 'Unpin from top' : 'Pin to top',
-      icon: (
-        <Icon icon={account?.isPinned ? 'lucide:pin-off' : 'lucide:pin'} width={16} height={16} />
-      ),
-      action: async () => {
-        try {
-          await zcashWalletRuntimeClient.setAccountPinned(wallet.id, account.id, !account.isPinned)
-        } catch (error) {
-          toast.error(error instanceof Error ? error.message : 'Account update failed')
+  async function removeAccount() {
+    if (!wallet || wallet.accounts.length === 1) {
+      try {
+        const catalog = await accountNetworksClient.getCatalog({ deriveMissingAddresses: false })
+        if (
+          !catalog?.accounts.some(
+            item => item.walletId === walletId && item.accountId === accountId
+          )
+        ) {
+          throw new Error('Wallet inventory is unavailable')
         }
-      }
-    },
-    {
-      label: account?.isHidden ? 'Show account' : 'Hide account',
-      icon: (
-        <Icon icon={account?.isHidden ? 'lucide:eye' : 'lucide:eye-off'} width={16} height={16} />
-      ),
-      action: async () => {
-        try {
-          await zcashWalletRuntimeClient.setAccountHidden(wallet.id, account.id, !account.isHidden)
-        } catch (error) {
-          toast.error(error instanceof Error ? error.message : 'Account update failed')
+        if (!catalog.accounts.some(item => item.walletId !== walletId)) {
+          throw new Error('Cannot remove the last wallet. Use Reset Wallet instead.')
         }
-      }
-    },
-    ...(isCurrentAccount && zcashEnabled
-      ? [
-          {
-            label: 'Resync Zcash',
-            icon: <Icon icon="lucide:refresh-cw" width={16} height={16} />,
-            action: () => openResyncZcash(wallet.id, account.id, account.birthdayHeight || 0)
-          }
-        ]
-      : []),
-    {
-      label: 'Delete Account',
-      danger: true,
-      icon: <Icon icon="lucide:trash-2" width={16} height={16} />,
-      action: async () => {
-        if (wallet.accounts.length === 1) {
-          try {
-            const catalog = await accountNetworksClient.getCatalog()
-            if (!catalog?.accounts.some(item => item.walletId === wallet.id)) {
-              throw new Error('Wallet inventory is unavailable')
-            }
-            if (!catalog.accounts.some(item => item.walletId !== wallet.id)) {
-              throw new Error('Cannot remove the last wallet. Use Reset Wallet instead.')
-            }
-          } catch (error) {
-            await alert({
-              title: 'Unable to remove wallet',
-              message: error instanceof Error ? error.message : 'Wallet inventory is unavailable'
-            })
-            return
-          }
-        }
-        if (wallet.accounts.length === 1 && !isHardwareWallet) {
-          setRemoveWalletOpen(true)
-          return
-        }
-        const ok = await confirm({
-          title: 'Remove account',
-          message: `Remove "${accountName}"? This cannot be undone. If this is the only account in the wallet, the wallet will also be removed.`,
-          confirmText: 'Remove',
-          variant: 'danger'
+      } catch (error) {
+        await alert({
+          title: 'Unable to remove wallet',
+          message: error instanceof Error ? error.message : 'Wallet inventory is unavailable'
         })
-        if (!ok) return
-        try {
-          await zcashWalletRuntimeClient.removeAccount(wallet.id, account.id)
-          goBack()
-        } catch (error) {
-          await alert({
-            title: 'Unable to remove account',
-            message: error instanceof Error ? error.message : 'The account could not be removed.'
-          })
-        }
+        return
       }
     }
-  ]
+    if (wallet?.accounts.length === 1 && !isHardwareWallet) {
+      setRemoveWalletOpen(true)
+      return
+    }
+    const ok = await confirm({
+      title: 'Remove account',
+      message: wallet
+        ? `Remove "${accountName}"? This cannot be undone. If this is the only account in the wallet, the wallet will also be removed.`
+        : `Remove "${accountName}" from this device? You will need its private key to import it again.`,
+      confirmText: 'Remove',
+      variant: 'danger'
+    })
+    if (!ok) return
+    try {
+      if (wallet) {
+        await zcashWalletRuntimeClient.removeAccount(walletId, accountId)
+      } else {
+        await nativeHardwareWalletClient.removeWallet(walletId)
+        const keys = importedAccountPreferenceKeys(walletId, accountId)
+        const settings = useSettingsStore.getState()
+        for (const key of Object.values(keys)) {
+          if (settings.importedAccountPreferences[key])
+            settings.setImportedAccountPreference(key, false)
+        }
+      }
+      goBack()
+    } catch (error) {
+      await alert({
+        title: 'Unable to remove account',
+        message: error instanceof Error ? error.message : 'The account could not be removed.'
+      })
+    }
+  }
 
   return (
     <div className="page-container">
@@ -233,31 +289,28 @@ export function AccountDetail() {
               </button>
             </DropdownMenuTrigger>
             <DropdownMenuContent align="end">
-              {actionItems
-                .filter(item => !('danger' in item && item.danger))
-                .map(item => (
-                  <DropdownMenuItem key={item.label} onClick={() => void item.action()}>
-                    {item.icon}
-                    <span className="ml-2">{item.label}</span>
-                  </DropdownMenuItem>
-                ))}
+              <AccountPreferenceItems
+                target={
+                  account
+                    ? { kind: 'retained', walletId, account }
+                    : { kind: 'private-key', walletId, accountId }
+                }
+              />
+              {isCurrentAccount && zcashEnabled && (
+                <DropdownMenuItem
+                  onSelect={() => openResyncZcash(walletId, accountId, account.birthdayHeight || 0)}
+                >
+                  <Icon icon="lucide:refresh-cw" width={16} height={16} />
+                  <span className="ml-2">Resync Zcash</span>
+                </DropdownMenuItem>
+              )}
             </DropdownMenuContent>
           </DropdownMenu>
         }
       />
 
       <div className="page-content min-h-0 !px-0 !pt-4">
-        <div className="flex flex-col items-center pb-[21px] pt-[11px]">
-          <AccountAvatar
-            walletId={wallet.id}
-            width={74}
-            height={74}
-            className="size-[74px] rounded-full object-cover ring-2 ring-wallet-selected"
-          />
-          <h2 className="mt-[14px] max-w-[300px] truncate text-lg font-normal leading-[23px]">
-            {accountName}
-          </h2>
-        </div>
+        <AccountProfile walletId={walletId} name={accountName} />
 
         <div>
           <button
@@ -277,6 +330,7 @@ export function AccountDetail() {
             <span className="flex-1 text-lg leading-[23px]">Rename</span>
             <Icon icon="lucide:chevron-right" width={16} height={16} className="text-muted" />
           </button>
+          <AccountAddressLink walletId={walletId} accountId={accountId} />
           {menuItems.map(item => {
             const rowClassName =
               'flex h-[61px] w-full items-center px-[27px] text-left transition-colors ' +
@@ -320,45 +374,38 @@ export function AccountDetail() {
           })}
         </div>
 
-        <div>
-          <div>
-            {actionItems
-              .filter(item => 'danger' in item && item.danger)
-              .map(item => (
-                <button
-                  key={item.label}
-                  type="button"
-                  onClick={item.action}
-                  className="flex h-[61px] w-full items-center gap-[17px] px-[27px] text-left text-lg text-danger transition-colors hover:bg-wallet-surface"
-                >
-                  <div className="flex size-5 shrink-0 items-center justify-center text-danger">
-                    {item.icon}
-                  </div>
-                  <span className="text-lg leading-[23px]">{item.label}</span>
-                </button>
-              ))}
-          </div>
-        </div>
+        <button
+          type="button"
+          onClick={removeAccount}
+          className="flex h-[61px] w-full items-center gap-[17px] px-[27px] text-left text-lg text-danger transition-colors hover:bg-wallet-surface"
+        >
+          <span className="flex size-5 shrink-0 items-center justify-center">
+            <Icon icon="lucide:trash-2" width={16} height={16} />
+          </span>
+          <span className="text-lg leading-[23px]">Delete Account</span>
+        </button>
       </div>
-      <Dialog open={removeWalletOpen} onOpenChange={setRemoveWalletOpen}>
-        <DialogContent position="bottom">
-          <DialogHeader>
-            <DialogTitle>Remove wallet</DialogTitle>
-            <DialogDescription className="sr-only">Verify your secret phrase</DialogDescription>
-          </DialogHeader>
-          <RemoveWalletContent
-            walletId={wallet.id}
-            onRemove={async verification => {
-              await zcashWalletRuntimeClient.removeAccount(wallet.id, account.id, verification)
-              goBack()
-            }}
-            onCancel={() => setRemoveWalletOpen(false)}
-            onViewBackup={() =>
-              navigate(`/view-seed-phrase?walletId=${encodeURIComponent(wallet.id)}`)
-            }
-          />
-        </DialogContent>
-      </Dialog>
+      {wallet && (
+        <Dialog open={removeWalletOpen} onOpenChange={setRemoveWalletOpen}>
+          <DialogContent position="bottom">
+            <DialogHeader>
+              <DialogTitle>Remove wallet</DialogTitle>
+              <DialogDescription className="sr-only">Verify your secret phrase</DialogDescription>
+            </DialogHeader>
+            <RemoveWalletContent
+              walletId={walletId}
+              onRemove={async verification => {
+                await zcashWalletRuntimeClient.removeAccount(walletId, accountId, verification)
+                goBack()
+              }}
+              onCancel={() => setRemoveWalletOpen(false)}
+              onViewBackup={() =>
+                navigate(`/view-seed-phrase?walletId=${encodeURIComponent(walletId)}`)
+              }
+            />
+          </DialogContent>
+        </Dialog>
+      )}
       <Dialog open={renameOpen} onOpenChange={setRenameOpen}>
         <DialogContent position="bottom" className="gap-4 p-5">
           <DialogHeader>
@@ -378,8 +425,8 @@ export function AccountDetail() {
                 setRenaming(true)
                 try {
                   await zcashWalletRuntimeClient.renameAccount(
-                    wallet.id,
-                    account.id,
+                    walletId,
+                    accountId,
                     renameDraft.trim()
                   )
                   setRenameOpen(false)

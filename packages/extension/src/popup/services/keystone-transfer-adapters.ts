@@ -73,7 +73,7 @@ export const keystoneTransferAdapters: Readonly<
     sentTitle: 'Bitcoin sent',
     sentDescription: () =>
       'The signed Bitcoin transaction was broadcast and is now awaiting confirmation.',
-    failureTitle: 'Signing failed',
+    failureTitle: 'Signing not completed',
     failureDescription: 'The signed Bitcoin transaction could not be completed.'
   },
   evm: {

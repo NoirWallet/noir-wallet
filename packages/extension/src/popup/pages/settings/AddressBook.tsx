@@ -112,14 +112,6 @@ export function AddressBook() {
       <CopyToast show={showToast} />
       <PageHeader title="Address Book" showBack />
       <div className="page-content min-h-0 !px-0 !pt-3">
-        {loadError && sortedContacts.length > 0 && (
-          <InlineError
-            message="Could not refresh saved recipients"
-            onRetry={() => void loadContacts()}
-            retrying={loading}
-            className="mb-4"
-          />
-        )}
         {sortedContacts.length === 0 && loading ? (
           <ListSkeleton rows={4} label="Loading saved recipients" />
         ) : sortedContacts.length === 0 && loadError ? (

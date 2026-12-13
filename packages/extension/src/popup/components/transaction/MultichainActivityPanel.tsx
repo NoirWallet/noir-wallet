@@ -14,7 +14,11 @@ import {
 } from '../ui/dropdown-menu'
 import { useSettingsStore } from '@/store/settings-store'
 import { useActivityEvmAssets } from '@/popup/hooks/useActivityEvmAssets'
-import type { AccountNetworkView } from '@/popup/services/account-networks-client'
+import {
+  accountNetworksClient,
+  type AccountNetworksCatalogView,
+  type AccountNetworkView
+} from '@/popup/services/account-networks-client'
 import {
   formatChainAddressExplorerUrl,
   resolveChainExplorerTarget
@@ -42,7 +46,6 @@ import {
 } from '@/popup/services/activity-list-model'
 import { buildActivityExecutionAddressModes } from '@/popup/services/multichain-activity-presentation'
 import type { ActivityPerspective } from '@/popup/services/activity-action-label'
-import { accountNetworksClient } from '@/popup/services/account-networks-client'
 import { useAssetPrices } from '@/popup/hooks/useAssetPrices'
 import { useAddressBookStore } from '@/store/address-book-store'
 import { shouldWarnSmallTransfer } from '@/popup/services/activity-small-transfer-warning'
@@ -62,6 +65,7 @@ interface MultichainActivityPanelProps {
   readonly network: Network
   readonly portfolio?: PortfolioReadModel | null
   readonly accountNetworks?: readonly AccountNetworkView[]
+  readonly accountCatalog?: AccountNetworksCatalogView | null
   readonly onItemClick?: (item: ActivityItem) => void
   readonly filterAssetId?: string
   readonly filterDomain?: 'public' | 'private' | 'shield'
@@ -130,6 +134,7 @@ export function MultichainActivityPanel({
   network,
   portfolio = null,
   accountNetworks = EMPTY_ACCOUNT_NETWORKS,
+  accountCatalog,
   onItemClick,
   filterAssetId,
   filterDomain,
@@ -165,40 +170,38 @@ export function MultichainActivityPanel({
     scope: string
     amounts: ReadonlyMap<string, TransactionAssetAmount>
   } | null>(null)
-  const [ownedAddresses, setOwnedAddresses] = useState<
-    readonly { chainId: string; address: string }[] | null
-  >(null)
+  const [fallbackCatalog, setFallbackCatalog] = useState<AccountNetworksCatalogView | null>(null)
   const contacts = useAddressBookStore(state => state.contacts)
   const historyPageCount = useRef(1)
   const scopeKey = JSON.stringify([walletId ?? '', accountId ?? ''])
+  const hasParentCatalog = accountCatalog !== undefined
   useEffect(() => {
+    setFallbackCatalog(null)
+    if (hasParentCatalog || !walletId) return
     let active = true
-    setOwnedAddresses(null)
-    if (walletId) {
-      void accountNetworksClient
-        .getCatalog()
-        .then(catalog => {
-          if (!active || !catalog) return
-          setOwnedAddresses(
-            catalog.accounts.flatMap(account =>
-              account.networks.flatMap(entry => [
-                ...entry.addresses.map(address => ({
-                  chainId: entry.chain.id,
-                  address: address.value
-                })),
-                ...(entry.privateExecutionAddress
-                  ? [{ chainId: entry.chain.id, address: entry.privateExecutionAddress }]
-                  : [])
-              ])
-            )
-          )
-        })
-        .catch(() => {})
-    }
+    void accountNetworksClient
+      .getCatalog()
+      .then(catalog => {
+        if (active) setFallbackCatalog(catalog)
+      })
+      .catch(() => {})
     return () => {
       active = false
     }
-  }, [walletId, network])
+  }, [hasParentCatalog, walletId, network])
+  const ownedAddressCatalog = accountCatalog === undefined ? fallbackCatalog : accountCatalog
+  const ownedAddresses = useMemo(
+    () =>
+      ownedAddressCatalog?.accounts.flatMap(account =>
+        account.networks.flatMap(entry => [
+          ...entry.addresses.map(address => ({ chainId: entry.chain.id, address: address.value })),
+          ...(entry.privateExecutionAddress
+            ? [{ chainId: entry.chain.id, address: entry.privateExecutionAddress }]
+            : [])
+        ])
+      ) ?? null,
+    [ownedAddressCatalog]
+  )
   const persistedChainSelection = useSettingsStore(
     state => state.portfolioChainSelectionByAccount[scopeKey]
   )

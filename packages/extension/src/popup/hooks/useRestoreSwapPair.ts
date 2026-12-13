@@ -74,8 +74,8 @@ export function useRestoreSwapPair({
     if (!enabled || !selectionReady) return
     const resolveWalletToken = (assetId?: string | null) =>
       ready ? resolveSavedWalletSwapToken(assetId, portfolio, rows, hiddenAssetIds) : null
-    const walletSource = resolveWalletToken(savedSelection?.tokenInId)
-    const walletDestination = resolveWalletToken(savedSelection?.tokenOutId)
+    const walletSource = resolveWalletToken(savedSelection?.tokenInId) ?? currentSource
+    const walletDestination = resolveWalletToken(savedSelection?.tokenOutId) ?? currentDestination
     const resolved = resolveSwapTokenSelection({
       tokens: sourceTokens,
       walletSourceTokens,

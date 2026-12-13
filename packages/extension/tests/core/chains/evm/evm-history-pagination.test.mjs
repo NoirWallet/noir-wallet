@@ -14,8 +14,7 @@ const contract = `0x${'3'.repeat(40)}`
 const scope = { keyDomainId: 'keydomain_evm-pagination', accountId: 'account_evm-pagination' }
 const chain = {
   chainId,
-  nativeAssetId: `${chainId}/slip44:60`,
-  trackedErc20Assets: [{ assetId: `${chainId}/erc20:${contract}`, contract, decimals: 6 }]
+  nativeAssetId: `${chainId}/slip44:60`
 }
 const hash = number => `0x${number.toString(16).padStart(64, '0')}`
 

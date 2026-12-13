@@ -137,10 +137,17 @@ test('exports the account viewing key only after password verification or a fres
     timeout: 35_000
   })
   await importTestWallet(popup)
-  const { walletId, accountId } = await popup.evaluate(async () => {
+  const { walletId, accountId, transparent } = await popup.evaluate(async () => {
     const stored = (await chrome.storage.local.get('wallet_state')).wallet_state
     const walletState = typeof stored === 'string' ? JSON.parse(stored) : stored
+    const wallet = walletState.state.wallets.find(
+      (item: { id: string }) => item.id === walletState.state.currentWalletId
+    )
+    const account = wallet.accounts.find(
+      (item: { id: string }) => item.id === walletState.state.currentAccountId
+    )
     return {
+      transparent: account.addresses.transparent,
       walletId: walletState?.state?.currentWalletId,
       accountId: walletState?.state?.currentAccountId
     }
@@ -181,6 +188,14 @@ test('exports the account viewing key only after password verification or a fres
   const connecting = request('zcash_requestAccounts')
   await (await connectWindow).getByRole('button', { name: 'Connect', exact: true }).click()
   expect(await connecting).toHaveProperty('result')
+
+  expect(await request('zcash_getPublicKey')).toEqual({
+    result: {
+      pubkey: expect.stringMatching(/^04[0-9a-f]{128}$/),
+      address: transparent,
+      signingMode: 'current'
+    }
+  })
 
   const approvalWindow = approve()
   const sharing = request(method)

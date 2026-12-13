@@ -18,9 +18,8 @@ export function getTransactionStatusToneClassName(tone: TransactionPresentationT
     case 'neutral':
       return 'text-muted'
     case 'warning':
-      return 'text-warning'
     case 'error':
-      return 'text-danger'
+      return 'text-warning'
   }
 }
 

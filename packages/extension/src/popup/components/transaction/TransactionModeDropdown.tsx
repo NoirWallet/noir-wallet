@@ -8,7 +8,7 @@ import {
   DropdownMenuTrigger
 } from '@/popup/components/ui/dropdown-menu'
 
-const modeLabels = {
+export const sendModeLabels = {
   public: 'Public',
   private: 'Incognito',
   shield: 'Shield'
@@ -20,21 +20,22 @@ export const swapModeLabels = {
   shield: 'Private swap'
 } satisfies Record<BalanceDomain, string>
 
-export function TransactionModeDropdown({
+export function TransactionModeDropdown<Mode extends string>({
   action,
+  labels,
   value,
   options,
   onChange,
   disabled
 }: {
   readonly action: 'Send' | 'Swap'
-  readonly value: BalanceDomain
-  readonly options: readonly BalanceDomain[]
-  readonly onChange: (mode: BalanceDomain) => void
+  readonly labels: Readonly<Record<Mode, string>>
+  readonly value: Mode
+  readonly options: readonly Mode[]
+  readonly onChange: (mode: Mode) => void
   readonly disabled?: boolean
 }) {
-  const getLabel = (mode: BalanceDomain) =>
-    action === 'Swap' ? swapModeLabels[mode] : `${modeLabels[mode]} ${action}`
+  const getLabel = (mode: Mode) => (action === 'Send' ? `${labels[mode]} Send` : labels[mode])
   const title = getLabel(value)
 
   if (options.length < 2) return <span className="block truncate">{title}</span>

@@ -1,20 +1,37 @@
 import { withTimeout } from '@/lib/async-utils'
-import type { MnemonicWordCount } from '@/config/wallet'
+import { ZEC_DECIMALS, type MnemonicWordCount } from '@/config/wallet'
 import type { AccountNetworkFamily } from '@/core/wallet/account-network-selection'
 import type { SoftwareWalletAddressPreview } from '@/background/software-wallet-provisioning'
 import { getResponseErrorMessage } from '@/lib/errors'
+import { parseVotingProgress, votingProgressMessage } from '@/lib/voting'
+import { getOwnExtensionSenderContext } from '@/lib/runtime-message-security'
 import type { WalletBackupVerification } from '@/core/wallet/secret-phrase-backup'
-import type { AccountAddresses, FundingSource } from '@/types'
+import type { AccountAddresses, FundingSource, Nu8PaymentReview } from '@/types/wallet'
 import type { BirthdayHeightSource } from '@/lib/zcash-birthday'
 import type { BallotDecision } from '@/core/worker/types'
-import { isValidMarginalFeeZats, type FeeQuote, type QuotedFeeEstimate } from '@/config/fee'
+import {
+  isValidMarginalFeeZats,
+  type FeeQuote,
+  type FeeTier,
+  type QuotedFeeEstimate
+} from '@/config/fee'
+import {
+  marginalFeeForTier,
+  resolveReviewedPayment,
+  type selectDepositFee,
+  type DepositEstimate
+} from '@/core/zcash/fee-policy'
 import { decodeZcashPreBroadcastError } from '@/core/zcash/transfer-result'
+import {
+  hasTransparentIncludingUnifiedEncoding,
+  requireTransferFundingSource
+} from '@/core/zcash/address'
+import { parseDisplayUnitAmount } from '@/lib/number-format'
 
 type RuntimeResponse = Record<string, unknown>
 
 export interface UnlockResult {
   readonly success: boolean
-  readonly upgradeFailed?: boolean
   readonly needsWalletImport?: boolean
   readonly isLocked?: boolean
   readonly remainingAttempts?: number
@@ -32,6 +49,30 @@ export interface MaxTransferEstimate {
   readonly marginalFeeZats: string
   readonly feeQuote: FeeQuote
 }
+
+type TransferEstimateInput = Readonly<{
+  to: string
+  memo?: string
+  marginalFeeZats: number
+  fundingSource?: FundingSource
+  feeQuoteId?: string
+  debugRequestId?: string
+}>
+
+type ReceiverTransferInput = Readonly<{
+  sourceAddress: string
+  to: string
+  amount?: string
+}> &
+  (
+    | { intent: 'payment'; fundingSource: FundingSource; feeTier: FeeTier }
+    | {
+        intent: 'migration'
+        fundingSource: Exclude<FundingSource, 'bonsai'>
+        feeQuote: FeeQuote
+        marginalFeeZats: number
+      }
+  )
 
 export interface ResolvedBirthdayHeight {
   readonly height: number
@@ -121,6 +162,93 @@ function requireFeeEstimate(response: RuntimeResponse): QuotedFeeEstimate {
   }
 }
 
+function requestTransferEstimate(
+  fields: { to: string; fundingSource: FundingSource } & Record<string, unknown>,
+  amount?: string
+) {
+  return expectSuccess(
+    amount === undefined
+      ? { ...fields, type: 'ESTIMATE_ZCASH_MAX_TRANSFER' }
+      : { ...fields, type: 'ESTIMATE_ZCASH_TRANSFER_FEE', amount },
+    'Unable to estimate Zcash transfer'
+  )
+}
+
+function nativeEstimateFields(
+  input: TransferEstimateInput
+): TransferEstimateInput & { fundingSource: FundingSource } {
+  const { to, memo, marginalFeeZats, feeQuoteId, debugRequestId } = input
+  return {
+    to,
+    fundingSource: requireTransferFundingSource(input.fundingSource),
+    marginalFeeZats,
+    ...(memo !== undefined && { memo }),
+    ...(feeQuoteId !== undefined && { feeQuoteId }),
+    ...(debugRequestId !== undefined && { debugRequestId })
+  }
+}
+
+async function quoteReceiverTransfer(input: ReceiverTransferInput) {
+  const { to, sourceAddress, amount, fundingSource, intent } = input
+  const expectedAmount =
+    amount === undefined ? undefined : parseDisplayUnitAmount(amount, ZEC_DECIMALS)
+  if (!sourceAddress || !to || expectedAmount === '0') throw new Error('Invalid NU8 transfer')
+  const networkFeeQuote =
+    intent === 'migration'
+      ? input.feeQuote
+      : fundingSource === 'bonsai'
+        ? undefined
+        : await zcashWalletRuntimeClient.getFeeQuote()
+  const marginalFeeZats =
+    intent === 'migration'
+      ? input.marginalFeeZats
+      : networkFeeQuote &&
+        marginalFeeForTier(input.feeTier, networkFeeQuote.standardMarginalFeeZats)
+  const response = await requestTransferEstimate(
+    {
+      to,
+      fundingSource,
+      sourceAddress,
+      ...(networkFeeQuote && { intent, marginalFeeZats, feeQuoteId: networkFeeQuote.id })
+    },
+    amount
+  )
+  const { quoteId, feeZats } = response
+  const amountZats =
+    fundingSource === 'bonsai'
+      ? response.amountZats
+      : amount === undefined
+        ? response.maxAmountZats
+        : expectedAmount
+  if (
+    typeof amountZats !== 'string' ||
+    !/^[1-9]\d{0,19}$/.test(amountZats) ||
+    typeof feeZats !== 'string' ||
+    !/^[1-9]\d{0,19}$/.test(feeZats) ||
+    typeof quoteId !== 'string' ||
+    !(fundingSource === 'bonsai' ? /^[a-f0-9]{64}$/ : /^[a-z0-9-]{1,128}$/i).test(quoteId) ||
+    (expectedAmount !== undefined && amountZats !== expectedAmount)
+  ) {
+    throw new Error('Wallet Background returned an invalid NU8 quote')
+  }
+  const nu8: Nu8PaymentReview = {
+    intent,
+    sourceAddress,
+    feeZats,
+    quoteId,
+    max: amount === undefined
+  }
+  if (!networkFeeQuote) return { amountZats, feeZats, nu8 }
+  const estimate = requireFeeEstimate(response)
+  if (
+    estimate.feeQuote.id !== networkFeeQuote.id ||
+    Number(estimate.marginalFeeZats) !== marginalFeeZats
+  ) {
+    throw new Error('Wallet Background changed the NU8 network fee')
+  }
+  return { ...estimate, feeQuote: networkFeeQuote, amountZats, nu8 }
+}
+
 export const zcashWalletRuntimeClient = Object.freeze({
   async previewSoftwareWalletAddresses(input: {
     readonly mnemonic: string
@@ -167,11 +295,11 @@ export const zcashWalletRuntimeClient = Object.freeze({
 
   async unlock(password: string): Promise<UnlockResult> {
     const response = await send({ type: 'WALLET_UNLOCK', password })
-    if (response.failure === 'network_initialization_failed') {
+    if (
+      response.failure === 'network_initialization_failed' ||
+      (typeof response.error === 'string' && response.success !== false)
+    ) {
       return { success: false, failure: 'operation_failed' }
-    }
-    if (typeof response.error === 'string' && response.success !== false) {
-      return { success: false, upgradeFailed: true }
     }
     return {
       success: response.success === true,
@@ -348,51 +476,100 @@ export const zcashWalletRuntimeClient = Object.freeze({
     return requireFeeQuote(response)
   },
 
-  async estimateTransferFee(input: {
-    readonly to: string
-    readonly amount: string
-    readonly memo?: string
-    readonly marginalFeeZats: number
-    readonly fundingSource?: FundingSource
-    readonly feeQuoteId?: string
-    readonly debugRequestId?: string
-  }): Promise<QuotedFeeEstimate> {
-    const response = await expectSuccess(
-      {
-        type: 'ESTIMATE_ZCASH_TRANSFER_FEE',
-        to: input.to,
-        amount: input.amount,
-        marginalFeeZats: input.marginalFeeZats,
-        ...(input.feeQuoteId === undefined ? {} : { feeQuoteId: input.feeQuoteId }),
-        fundingSource: input.fundingSource ?? 'shielded',
-        ...(input.debugRequestId === undefined ? {} : { debugRequestId: input.debugRequestId }),
-        ...(input.memo === undefined ? {} : { memo: input.memo })
-      },
-      'Unable to estimate Zcash transfer fee'
+  quoteReceiverTransfer,
+
+  async revalidateTransferFee(
+    reviewed: ReturnType<typeof selectDepositFee>,
+    input: { to: string; amount: string; memo?: string; fundingSource: FundingSource; max: boolean }
+  ) {
+    const { feeQuote, payment } = reviewed
+    if (!reviewed.ready) return null
+    if (!feeQuote) return reviewed
+    if (!payment.feeTier) return null
+    const quote = await zcashWalletRuntimeClient.getFeeQuote()
+    if (
+      quote.expiresAt <= Date.now() ||
+      quote.standardMarginalFeeZats !== feeQuote.standardMarginalFeeZats
     )
-    return requireFeeEstimate(response)
+      return null
+    if (quote.id === feeQuote.id && feeQuote.expiresAt > Date.now()) return reviewed
+
+    const { to, amount, memo, fundingSource, max } = input
+    const amountZats = parseDisplayUnitAmount(amount, ZEC_DECIMALS)
+    let estimate: DepositEstimate
+    if (payment.nu8) {
+      const receiver = await quoteReceiverTransfer({
+        intent: 'payment',
+        sourceAddress: payment.nu8.sourceAddress,
+        fundingSource,
+        to,
+        amount: payment.nu8.max ? undefined : amount,
+        feeTier: payment.feeTier
+      })
+      if (receiver.amountZats !== amountZats) return null
+      estimate = receiver
+    } else {
+      const fields = {
+        to,
+        memo,
+        fundingSource,
+        feeQuoteId: quote.id,
+        marginalFeeZats: marginalFeeForTier(payment.feeTier, quote.standardMarginalFeeZats)
+      }
+      if (max) {
+        const maximum = await zcashWalletRuntimeClient.estimateMaxTransfer(fields)
+        if (maximum.maxAmountZats !== amountZats) return null
+        estimate = maximum
+      } else {
+        estimate = await zcashWalletRuntimeClient.estimateTransferFee({ ...fields, amount })
+      }
+    }
+    if (!('feeQuote' in estimate) || estimate.feeQuote.id !== quote.id) return null
+    const renewed = resolveReviewedPayment(reviewed, reviewed, estimate)
+    return renewed && { feeQuote: estimate.feeQuote, payment: renewed }
   },
 
-  async estimateMaxTransfer(input: {
-    readonly to: string
-    readonly memo?: string
-    readonly marginalFeeZats: number
-    readonly fundingSource?: FundingSource
-    readonly feeQuoteId?: string
-    readonly debugRequestId?: string
-  }): Promise<MaxTransferEstimate> {
-    const response = await expectSuccess(
-      {
-        type: 'ESTIMATE_ZCASH_MAX_TRANSFER',
-        to: input.to,
-        marginalFeeZats: input.marginalFeeZats,
-        ...(input.feeQuoteId === undefined ? {} : { feeQuoteId: input.feeQuoteId }),
-        fundingSource: input.fundingSource ?? 'shielded',
-        ...(input.debugRequestId === undefined ? {} : { debugRequestId: input.debugRequestId }),
-        ...(input.memo === undefined ? {} : { memo: input.memo })
-      },
-      'Unable to estimate maximum Zcash transfer'
+  async estimateDeposit(input: {
+    sourceAddress: string
+    fundingSource: FundingSource
+    to: string
+    amount: string
+    feeTier: FeeTier
+    debugRequestId?: string
+  }): Promise<DepositEstimate> {
+    const { fundingSource, to, amount, feeTier, debugRequestId } = input
+    if (fundingSource === 'bonsai' || hasTransparentIncludingUnifiedEncoding(to)) {
+      return quoteReceiverTransfer({ ...input, intent: 'payment' })
+    }
+    const quote = await zcashWalletRuntimeClient.getFeeQuote()
+    const marginalFeeZats = marginalFeeForTier(feeTier, quote.standardMarginalFeeZats)
+    const estimate = await zcashWalletRuntimeClient.estimateTransferFee({
+      to,
+      amount,
+      fundingSource,
+      marginalFeeZats,
+      feeQuoteId: quote.id,
+      debugRequestId
+    })
+    if (
+      estimate.feeQuote.id !== quote.id ||
+      estimate.feeQuote.expiresAt <= Date.now() ||
+      Number(estimate.marginalFeeZats) !== marginalFeeZats
     )
+      throw new Error('Invalid network fee estimate')
+    return estimate
+  },
+
+  async estimateTransferFee(
+    input: TransferEstimateInput & { readonly amount: string }
+  ): Promise<QuotedFeeEstimate> {
+    return requireFeeEstimate(
+      await requestTransferEstimate(nativeEstimateFields(input), input.amount)
+    )
+  },
+
+  async estimateMaxTransfer(input: TransferEstimateInput): Promise<MaxTransferEstimate> {
+    const response = await requestTransferEstimate(nativeEstimateFields(input))
     return {
       maxAmountZats: requireString(
         response,
@@ -567,17 +744,34 @@ export const zcashWalletRuntimeClient = Object.freeze({
             | 'submitDelegation'
             | 'submitBallot'
             | 'resumeRound'
-            | 'clearRound'
           readonly walletId: string
           readonly accountId: string
           readonly roundId: string
           readonly decisions?: readonly BallotDecision[]
-        }
+        },
+    onProgress?: (message: string) => void
   ): Promise<T> {
-    const response = await expectSuccess(
-      { type: 'RUN_ZCASH_VOTING', ...input },
-      'Zcash voting request failed'
-    )
-    return response.result as T
+    const reportsProgress =
+      input.action === 'submitDelegation' ||
+      input.action === 'submitBallot' ||
+      input.action === 'resumeRound'
+    const progressId = onProgress && reportsProgress ? crypto.randomUUID() : undefined
+    const listener = (message: unknown, sender: chrome.runtime.MessageSender) => {
+      if (getOwnExtensionSenderContext(sender, chrome.runtime.id) !== 'offscreen-document') return
+      const progress = parseVotingProgress(message)
+      if (!progress || progress.progressId !== progressId) return
+      const label = votingProgressMessage(progress)
+      if (label) onProgress?.(label)
+    }
+    if (progressId) chrome.runtime.onMessage.addListener(listener)
+    try {
+      const response = await expectSuccess(
+        { type: 'RUN_ZCASH_VOTING', ...input, ...(progressId ? { progressId } : {}) },
+        'Zcash voting request failed'
+      )
+      return response.result as T
+    } finally {
+      if (progressId) chrome.runtime.onMessage.removeListener(listener)
+    }
   }
 })

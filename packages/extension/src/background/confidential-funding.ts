@@ -1,9 +1,4 @@
-import {
-  getConfidentialFundingNetworkConfig,
-  type ConfidentialFundingNetworkConfig,
-  type IntentsAppFee
-} from '@/config/intents'
-import { DedupPromise } from '@/lib/async-utils'
+import { getConfidentialFundingNetworkConfig, getRheaAccessTokens } from '@/config/intents'
 import { getAssetProtocolSourceMappings } from '@/core/prices/asset-market-mappings'
 import type { ChainEndpointSettings } from '@/core/chains/chain-endpoint-settings'
 import type { EvmNetworkConfig } from '@/config/networks'
@@ -43,18 +38,7 @@ import {
   requestKeystoneEvmPersonalSignature,
   requestKeystoneEvmTransactionSignature
 } from './keystone-evm-message-signing'
-import { queryOneClickOrderStatus } from './one-click-status'
-
-export function createBackgroundConfidentialFundingApi(
-  config: ConfidentialFundingNetworkConfig,
-  nearRpcUrl: string,
-  rheaAccessToken: string
-) {
-  const clusterAppFeeLookup = new DedupPromise<readonly IntentsAppFee[]>()
-  return new ConfidentialFundingApi(config, nearRpcUrl, rheaAccessToken, undefined, read =>
-    clusterAppFeeLookup.run(read)
-  )
-}
+import { authorizeOneClickOrderOwner, queryOneClickOrderStatus } from './one-click-status'
 
 export function createBackgroundConfidentialFundingCoordinator(
   evmNetworks: readonly EvmNetworkConfig[],
@@ -68,7 +52,7 @@ export function createBackgroundConfidentialFundingCoordinator(
   nativeZecFunding?: Required<
     Pick<
       ConfidentialFundingCoordinatorOptions,
-      'getNativeZecActiveAccount' | 'broadcastZcashShieldDeposit'
+      'getNativeZecActiveAccount' | 'quoteZcashShieldDeposit' | 'broadcastZcashShieldDeposit'
     >
   >
 ): ConfidentialFundingCoordinator | null {
@@ -142,7 +126,8 @@ export function createBackgroundConfidentialFundingCoordinator(
   )
   return new ConfidentialFundingCoordinator({
     network: DEFAULT_NETWORK,
-    api: createBackgroundConfidentialFundingApi(config, near.rpcUrl, __RHEA_SWAP_ACCESS_TOKEN__),
+    api: new ConfidentialFundingApi(config, near.rpcUrl, getRheaAccessTokens()),
+    authorizeOneClickOrderOwner,
     queryOneClickOrderStatus,
     store,
     getActiveGenerationId: async () => (await storage.getActivePointer())?.generationId ?? null,

@@ -17,6 +17,7 @@ This is the shared guide for coding agents. `CLAUDE.md` points here without dupl
 
 The popup and approval UI initiate actions; the Background service worker owns dApp requests, approvals, transaction orchestration, monitoring, and sync. Background owns the offscreen document, which keeps the compute Worker and packaged Zcash WASM available across popup lifetimes. The internal multichain command protocol lives in `packages/extension/src/core/keyring/`; the public dApp API belongs to `packages/sdk/` and the [provider guide](./packages/docs/content/docs/developers/provider-api.mdx).
 
+- Call existing services directly within the same trust and execution boundary. Keep a Background adapter only when it owns a distinct responsibility, such as authorization, account binding, or transaction recovery. Remove pass-through wrappers and preserve failure reasons so callers do not have to repeat work to recover them.
 - Render from available local state without waiting for WASM or network initialization. Disable actions until ready, then await their prerequisites in the action handler. Keep non-critical catch-up sync off the UI completion path after a Zcash broadcast is recorded locally.
 - Keep wallet computation and credential persistence behind their existing Worker and keyring boundaries. Do not route secret material through UI or dApp messages for convenience.
 

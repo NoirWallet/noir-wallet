@@ -11,9 +11,11 @@ import { DialogFooter } from '../ui/dialog'
 import { SecureStorage } from '@/core/wallet/secure-storage'
 import { hasAttestedCredentialSession } from '@/core/wallet/credential-session-client'
 import { CREDENTIAL_SESSION_DESCRIPTOR_KEY } from '@/core/wallet/credential-session-state'
-import { BlockingWalletFailure } from '../shell/BlockingWalletFailure'
 import { zcashWalletRuntimeClient } from '@/popup/services/zcash-wallet-runtime-client'
-import { getUnlockFailureMessage } from '@/popup/services/unlock-failure-message'
+import {
+  getUnlockFailureFeedback,
+  type UnlockFeedback
+} from '@/popup/services/unlock-failure-message'
 
 interface UnlockFormProps {
   onUnlockSuccess?: () => void | Promise<void>
@@ -40,11 +42,10 @@ export function UnlockForm({
 }: UnlockFormProps) {
   const { replace } = useNavigate()
   const [password, setPassword] = useState('')
-  const [error, setError] = useState('')
+  const [feedback, setFeedback] = useState<UnlockFeedback | null>(null)
   const [isLoading, setIsLoading] = useState(false)
   const [lockRemainingSeconds, setLockRemainingSeconds] = useState(0)
   const [isAccountLocked, setIsAccountLocked] = useState(false)
-  const [walletUpgradeFailed, setWalletUpgradeFailed] = useState(false)
 
   useEffect(() => {
     checkLockStatus()
@@ -109,19 +110,14 @@ export function UnlockForm({
   }
 
   const handleUnlock = async () => {
-    if (isLoading) return
+    if (isLoading || isAccountLocked) return
     if (!password) {
-      setError('Please enter your password')
-      return
-    }
-
-    if (isAccountLocked) {
-      setError(`Account locked. Please wait ${lockRemainingSeconds} seconds.`)
+      setFeedback({ kind: 'password', message: 'Please enter your password' })
       return
     }
 
     setIsLoading(true)
-    setError('')
+    setFeedback(null)
 
     try {
       const result = await zcashWalletRuntimeClient.unlock(password)
@@ -129,10 +125,6 @@ export function UnlockForm({
         await rehydrateWalletStore()
         setPassword('')
         replace('/onboarding')
-        return
-      }
-      if (result.upgradeFailed) {
-        setWalletUpgradeFailed(true)
         return
       }
       if (result.success) {
@@ -145,12 +137,11 @@ export function UnlockForm({
       } else if (result.isLocked) {
         setIsAccountLocked(true)
         setLockRemainingSeconds(Math.ceil((result.lockRemainingMs || 0) / 1000))
-        setError('Too many failed attempts. Account temporarily locked.')
       } else {
-        setError(getUnlockFailureMessage(result))
+        setFeedback(getUnlockFailureFeedback(result))
       }
     } catch (err) {
-      setError(classifyError(err).userMessage)
+      setFeedback({ kind: 'form', message: classifyError(err).userMessage })
     } finally {
       setIsLoading(false)
     }
@@ -197,28 +188,16 @@ export function UnlockForm({
 
     if (confirmed) {
       setIsLoading(true)
-      setError('')
+      setFeedback(null)
       try {
         await zcashWalletRuntimeClient.reset()
         replace('/onboarding')
       } catch {
-        setError('Unable to reset wallet. Please try again.')
+        setFeedback({ kind: 'form', message: 'Unable to reset wallet. Please try again.' })
       } finally {
         setIsLoading(false)
       }
     }
-  }
-
-  if (walletUpgradeFailed) {
-    return (
-      <BlockingWalletFailure
-        title="Wallet upgrade failed"
-        description="Noir Wallet could not finish upgrading this wallet. It will stay locked until the upgrade completes."
-        assurance="Your existing wallet data is still stored on this device. Noir Wallet will not open a partially upgraded wallet."
-        isRetrying={isLoading}
-        onRetry={handleUnlock}
-      />
-    )
   }
 
   return (
@@ -238,14 +217,21 @@ export function UnlockForm({
         )}
 
         <div className="w-full max-w-sm space-y-4">
-          <PasswordInput
-            value={password}
-            onChange={setPassword}
-            placeholder="Enter Password"
-            error={error}
-            onEnter={handleUnlock}
-            disabled={isAccountLocked || isLoading}
-          />
+          <div>
+            <PasswordInput
+              value={password}
+              onChange={setPassword}
+              placeholder="Enter Password"
+              error={feedback?.kind === 'password' ? feedback.message : undefined}
+              onEnter={handleUnlock}
+              disabled={isAccountLocked || isLoading}
+            />
+            <div role="status">
+              {feedback?.kind === 'form' && (
+                <p className="mt-2 text-sm text-muted-foreground">{feedback.message}</p>
+              )}
+            </div>
+          </div>
 
           {isAccountLocked && lockRemainingSeconds > 0 && (
             <div className="p-3 bg-destructive/10 rounded-lg border border-destructive/20">

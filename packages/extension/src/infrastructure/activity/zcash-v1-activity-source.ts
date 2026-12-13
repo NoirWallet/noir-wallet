@@ -16,12 +16,14 @@ import type {
   TransactionLifecycleStatus
 } from '@/core/transactions/domain'
 import { getEvmNetworkConfig, getKnownEvmNetworkIdentities } from '@/config/networks'
+import { ZCASH_INCOMING_ACTIVITY_CONFIRMATIONS } from '@/config/wallet'
 import { resolveRheaSwapCanonicalAssetId } from '@/core/services/rhea-swap/rhea-swap-asset-identity'
 import type { Transaction, TransactionType } from '@/types'
 import Big from '@/lib/big'
 import { getZcashIntentsOriginStatus } from '@/lib/cross-chain-transaction'
 import { parseDisplayUnitAmount } from '@/lib/number-format'
-import { normalizeTxHash } from '@/lib/tx-history-dedup'
+import { incomingActivityHash } from '@/lib/transaction-status'
+import { localTxHashSet, normalizeTxHash } from '@/lib/tx-history-dedup'
 
 const ZCASH_DECIMALS = 8
 const RAW_AMOUNT_PATTERN = /^(?:0|[1-9][0-9]{0,77})$/
@@ -94,7 +96,8 @@ function direction(type: TransactionType): 'incoming' | 'outgoing' | 'self' {
 function assetDomains(transaction: Transaction): readonly ('public' | 'shield')[] | undefined {
   if (transaction.type === 'shield') return Object.freeze(['public'] as const)
   if (transaction.type === 'unshield') return Object.freeze(['shield'] as const)
-  if (transaction.fromType === 'transparent') return Object.freeze(['public'] as const)
+  if (transaction.fromType === 'transparent' || transaction.fromType === 'bonsai')
+    return Object.freeze(['public'] as const)
   if (transaction.fromType === 'shielded') return Object.freeze(['shield'] as const)
   return undefined
 }
@@ -491,7 +494,8 @@ export function mapZcashV1TransactionToActivityItem(
 
 export function projectZcashV1Activity(
   transactions: readonly Transaction[],
-  scope: ActivityScope
+  scope: ActivityScope,
+  forDisplay = false
 ): { items: ActivityItem[]; skippedRecordCount: number } {
   const projected: { transaction: Transaction; item: ActivityItem }[] = []
   const destinationReceipts = new Map<string, Transaction[]>()
@@ -511,8 +515,23 @@ export function projectZcashV1Activity(
     }
   }
 
+  const localHashes = forDisplay ? localTxHashSet(projected.map(row => row.transaction)) : undefined
   const items = projected.flatMap(({ transaction, item }) => {
     try {
+      if (
+        localHashes &&
+        (item.status === 'final' || item.status === 'confirming') &&
+        transaction.confirmations != null &&
+        transaction.confirmations < ZCASH_INCOMING_ACTIVITY_CONFIRMATIONS &&
+        incomingActivityHash(transaction, localHashes)
+      ) {
+        transaction = {
+          ...transaction,
+          status: transaction.type === 'receive' ? 'confirming' : 'relay_confirmed',
+          requiredConfirmations: ZCASH_INCOMING_ACTIVITY_CONFIRMATIONS
+        }
+        item = parseActivityItem(mapZcashV1TransactionToActivityItem(transaction, scope), scope)
+      }
       const matchingReceipts = destinationReceipts
         .get(normalizeTxHash(transaction.destinationTxHash))
         ?.filter(

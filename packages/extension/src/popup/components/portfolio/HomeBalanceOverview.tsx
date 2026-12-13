@@ -1,10 +1,14 @@
 import { useState } from 'react'
 import { Icon } from '@iconify/react'
 import { formatFiatAmount } from '@/lib/number-format'
-import type { HomeAssetDomainDisplay } from '@/popup/services/home-asset-breakdown'
+import type {
+  getHomePublicZecValues,
+  HomeAssetDomainDisplay
+} from '@/popup/services/home-asset-breakdown'
 import type { HomeAssetDomain } from '@/popup/services/home-navigation'
 import { BalanceSkeleton } from '../ui/skeleton'
 import { IncognitoSetupButton } from '../account/IncognitoSetupButton'
+import { useZcashFundingLabels } from '../zcash/ZcashFundingBadge'
 
 const balanceCards = [
   { domain: 'shield', label: 'Shield', icon: 'lucide:shield-check' },
@@ -15,6 +19,7 @@ const balanceCards = [
 export interface HomeBalanceOverviewProps {
   readonly domain: HomeAssetDomain
   readonly display: HomeAssetDomainDisplay
+  readonly publicZecValues: ReturnType<typeof getHomePublicZecValues>
   readonly showIncognito: boolean
   readonly incognitoEnabled: boolean
   readonly onEnableIncognito?: () => Promise<boolean>
@@ -32,6 +37,7 @@ export interface HomeBalanceOverviewProps {
 export function HomeBalanceOverview({
   domain,
   display,
+  publicZecValues,
   showIncognito,
   incognitoEnabled,
   onEnableIncognito,
@@ -45,6 +51,7 @@ export function HomeBalanceOverview({
   onToggleHidden,
   onSelect
 }: HomeBalanceOverviewProps) {
+  const labels = useZcashFundingLabels()
   const [collapsedDomain, setCollapsedDomain] = useState<HomeAssetDomain | null>(null)
   const expandedDomain = collapsedDomain === domain ? null : domain
   const selectCard = (cardDomain: HomeAssetDomain) => {
@@ -143,12 +150,50 @@ export function HomeBalanceOverview({
                   }}
                 >
                   <div className="min-h-0 overflow-hidden">
-                    <div className="flex min-h-[84px] items-start gap-3 px-3.5 pb-1.5">
+                    <div className="relative flex min-h-[84px] items-start gap-3 px-3.5 pb-1.5">
                       <Icon
                         icon={icon}
-                        className="home-balance-watermark size-[60px] shrink-0"
+                        className={`home-balance-watermark size-[60px] shrink-0 ${cardDomain === 'public' ? 'absolute top-0 left-3.5' : ''}`}
                         aria-hidden="true"
                       />
+                      {cardDomain === 'public' && (
+                        <div className="relative flex min-w-0 flex-1 flex-col gap-1">
+                          {publicZecValues && (
+                            <dl data-public-zec-balance className="grid gap-1 text-xs leading-4">
+                              {publicZecValues.map(({ source, value, muted }) => (
+                                <div
+                                  key={source}
+                                  className={`flex items-baseline justify-between gap-2 ${muted ? 'opacity-70' : ''}`}
+                                >
+                                  <dt className="flex items-center gap-2">
+                                    <span
+                                      className={`size-2 shrink-0 rounded-full ${muted ? 'bg-muted' : 'bg-indigo-400'}`}
+                                      aria-hidden="true"
+                                    />
+                                    {labels[source]}
+                                  </dt>
+                                  <dd className="min-w-0 text-right tabular-nums wrap-anywhere">
+                                    {hidden ? (
+                                      <span aria-label="Balance hidden">••••</span>
+                                    ) : (
+                                      formatFiatAmount(value, { showSign: true })
+                                    )}
+                                  </dd>
+                                </div>
+                              ))}
+                            </dl>
+                          )}
+                          {canSetUpIncognito && (onEnableIncognito || onAddIncognitoNetwork) && (
+                            <IncognitoSetupButton
+                              disabled={modeSelectionDisabled}
+                              complete={onEnableIncognito}
+                              onAddEvmNetwork={onAddIncognitoNetwork}
+                              onCompleted={() => selectCard('private')}
+                              className="ml-auto"
+                            />
+                          )}
+                        </div>
+                      )}
                       {cardDomain === 'shield' && (
                         <div className="min-w-0 flex-1 pt-2 text-[13px] leading-[17px]">
                           {shieldEmpty ? (
@@ -189,17 +234,6 @@ export function HomeBalanceOverview({
                           )}
                         </div>
                       )}
-                      {cardDomain === 'public' &&
-                        canSetUpIncognito &&
-                        (onEnableIncognito || onAddIncognitoNetwork) && (
-                          <IncognitoSetupButton
-                            disabled={modeSelectionDisabled}
-                            complete={onEnableIncognito}
-                            onAddEvmNetwork={onAddIncognitoNetwork}
-                            onCompleted={() => selectCard('private')}
-                            className="mt-auto ml-auto"
-                          />
-                        )}
                     </div>
                   </div>
                 </div>

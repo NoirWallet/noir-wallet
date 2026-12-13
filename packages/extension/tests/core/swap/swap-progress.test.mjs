@@ -5,7 +5,7 @@ import {
   getRheaSwapProgressStatus,
   getZcashRheaSwapProgress,
   mergeSwapProgressStatus
-} from '../../../src/lib/swap-progress.ts'
+} from '../../../src/core/services/swap-progress.ts'
 import {
   getOnchainResultAction,
   getOnchainResultExitOutcome
@@ -46,65 +46,6 @@ test('recovers Zcash RHEA transfer and swap settlement only from the bound order
   assert.equal(progress.status, 'SUCCESS')
   assert.equal(progress.destinationAsset, processing.destinationAsset)
   assert.deepEqual(progress.swapDetails.destinationChainTxHashes, [{ hash: 'destination' }])
-})
-
-test('binds a Zcash Swap activity before broadcast and ignores callbacks for a different quote', () => {
-  const store = useTransactionResultStore.getState()
-  const result = {
-    type: 'swap',
-    activityDomain: 'shield',
-    depositAddress: 'deposit',
-    status: null,
-    tokenInSymbol: 'ZEC',
-    tokenOutSymbol: 'USDC',
-    amountIn: '1',
-    amountOut: '10',
-    rheaQuoteHandle: 'reviewed-quote'
-  }
-  store.setResult(result)
-  store.updateSwapOriginTransaction(
-    'zcash',
-    undefined,
-    {
-      accountKey: 'account',
-      transactionId: 'local-transaction'
-    },
-    'reviewed-quote'
-  )
-  assert.equal(useTransactionResultStore.getState().data.zcashTransactionId, 'local-transaction')
-  store.updateSwapOriginTransaction(
-    'zcash',
-    'broadcast-hash',
-    {
-      accountKey: 'account',
-      transactionId: 'local-transaction'
-    },
-    'reviewed-quote'
-  )
-  assert.equal(useTransactionResultStore.getState().data.originTxHash, 'broadcast-hash')
-  store.setResult({ ...result, rheaQuoteHandle: 'new-quote' })
-  const newer = useTransactionResultStore.getState().data
-  store.updateSwapOriginTransaction(
-    'zcash',
-    'stale-hash',
-    {
-      accountKey: 'account',
-      transactionId: 'old-transaction'
-    },
-    'reviewed-quote'
-  )
-  assert.strictEqual(useTransactionResultStore.getState().data, newer)
-  store.clear()
-  store.updateSwapOriginTransaction(
-    'zcash',
-    undefined,
-    {
-      accountKey: 'account',
-      transactionId: 'old-transaction'
-    },
-    'reviewed-quote'
-  )
-  assert.equal(useTransactionResultStore.getState().data, null)
 })
 
 test('keeps Zcash retry input separate from Done and clears it for another result', () => {

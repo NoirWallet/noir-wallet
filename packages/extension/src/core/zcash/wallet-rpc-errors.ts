@@ -2,8 +2,7 @@ import { MIN_SHIELDING_BALANCE_MESSAGE } from './shielding'
 import { isRpcEndpointError } from '@/lib/errors'
 
 export const WALLET_BUSY_MESSAGE = 'Wallet is temporarily busy. Please try again in a moment.'
-export const RPC_ENDPOINT_UNAVAILABLE_MESSAGE =
-  'The wallet RPC endpoint is unavailable. Try again or switch RPC endpoint in Settings.'
+export const RPC_ENDPOINT_UNAVAILABLE_MESSAGE = 'Could not connect to Zcash. Try again in a moment.'
 
 export function isSyncBusyError(message: string): boolean {
   return message.includes('SYNC_BUSY')
@@ -36,6 +35,17 @@ export function isRetryableWalletRpcError(message: string): boolean {
     isStaleWalletRpcError(message) ||
     isWalletDirtyError(message) ||
     isWalletNotInitializedError(message)
+  )
+}
+
+export function isNu8QuoteCatchUpError(error: unknown): boolean {
+  const raw = error instanceof Error ? error.message : error
+  if (typeof raw !== 'string') return false
+  const message = raw.replace(/^An generic error occurred: /, '')
+  return (
+    message === 'Unable to confirm NU8 activation on the synced chain.' ||
+    message === 'Unable to confirm NU8 activation with the configured RPC providers.' ||
+    message === 'Sync the wallet to confirm the NU8 consensus branch at the transaction height.'
   )
 }
 

@@ -24,18 +24,25 @@ export interface QuickShieldAsset {
 }
 export function quickShieldSpendableRaw(
   asset: PortfolioAssetView,
-  nativeZec = false
+  nativeZec = false,
+  includeBonsai = false
 ): string | null {
   const publicRaw = getAssetDomainRaw(asset, 'public')
   const spendable = nativeZec ? asset.balance.shieldableRaw : asset.balance.availableRaw
   if (publicRaw == null || spendable == null) return null
-  return BigInt(spendable) < BigInt(publicRaw) ? spendable : publicRaw
+  const confirmed =
+    nativeZec && includeBonsai
+      ? BigInt(asset.balance.bonsaiRaw ?? '0') - BigInt(asset.balance.bonsaiPendingRaw ?? '0')
+      : 0n
+  const available = BigInt(spendable) + confirmed
+  return available < BigInt(publicRaw) ? available.toString() : publicRaw
 }
 
 export function getQuickShieldAssets({
   model,
   account,
   network,
+  bonsaiEnabled,
   catalog,
   prices,
   enabledFlags
@@ -43,6 +50,7 @@ export function getQuickShieldAssets({
   readonly model: PortfolioReadModel
   readonly account: AccountNetworksView
   readonly network: Network
+  readonly bonsaiEnabled: boolean
   readonly catalog: readonly SwapToken[]
   readonly prices: AssetPriceReadModel | null
   readonly enabledFlags: readonly ChainFeatureFlagValue[]
@@ -85,7 +93,11 @@ export function getQuickShieldAssets({
     if (chain.capabilities.transaction.status !== 'available') continue
     for (const asset of assets) {
       const nativeZec = chain.id === nativeZcashChain && asset.asset.kind === 'native'
-      const availableRaw = quickShieldSpendableRaw(asset, nativeZec)
+      const availableRaw = quickShieldSpendableRaw(
+        asset,
+        nativeZec,
+        canShieldNativeZcash && walletSource.kind === 'software' && bonsaiEnabled
+      )
       if (availableRaw === null || BigInt(availableRaw) <= 0n) continue
 
       const providers: ShieldProvider[] = []

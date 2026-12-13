@@ -1,8 +1,19 @@
 # Changelog
 
-All notable user-facing changes to Noir Wallet are documented in this file.
+Notable changes in each Noir Wallet release.
 
-## [2.1.4]
+## [2.2.0]
+
+- Add NU8 Quantum-Safe ZEC transfers and migration from Legacy or Shield. Mainnet requires NU8 activation and the RPC registry flag for the install channel.
+- Preserve both sides of Public-to-Shield self-transfers in Activity and wait for wallet scans before marking incoming ZEC confirmed.
+- Fetch historical Zcash blocks from CDN v3, save scan checkpoints and run transparent history queries in parallel.
+- Submit votes directly from Zcash polls and resume saved ballots after interruptions.
+- Unify EVM swap approvals, improve gas and Max estimates, and link refunds to the source chain.
+- Show cached balances during account switches and keep authorized dApp accounts and networks in sync.
+- Update Ledger account discovery, derivation paths and EVM signing previews.
+- Enable Noir Analytics by default in production mainnet builds, with an opt-out in Settings > Security & Privacy.
+
+## [2.1.4] - 2026-12-03
 
 - Zcash sync gives priority to account switching and sending, then resumes from saved progress.
 - In Auto mode, Zcash sync switches to another server if the current one fails.

@@ -1,7 +1,8 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useEffectEvent, useMemo, useRef, useState } from 'react'
 import type { PortfolioAssetView, PortfolioChainView, PortfolioReadModel } from '@/core/portfolio'
 import { getAccountDisplayName } from '@/lib/format'
 import { formatSendFiatValue } from '@/popup/services/send-transfer-model'
+import { InsufficientBalanceError } from '@/lib/errors'
 import {
   EvmWalletClientError,
   evmWalletClient,
@@ -22,20 +23,20 @@ import { getEvmFeeTierPreviews } from '@/popup/services/network-fee-presentation
 import { areEvmFeeSelectionsEqual, type EvmFeeSelection } from '@/infrastructure/chains/evm'
 import { useTransferFeePreview } from '@/popup/hooks/useTransferFeePreview'
 import { useEvmConfirmationEstimate } from '@/popup/hooks/useEvmConfirmationEstimate'
-import { useTransferMaximum } from '@/popup/hooks/useTransferMaximum'
+import { useMaximumSelection } from '@/popup/hooks/useMaximumSelection'
 import {
   createNativeTransferSource,
-  estimateNativeTransferMaximum,
-  resolveTransferMaximum,
+  estimateNativeTransferMaximum
+} from '@/popup/services/transfer-maximum'
+import {
   fallbackTransferMaximum,
   isTransferAmountSpendable
-} from '@/popup/services/transfer-maximum'
+} from '@/core/transactions/transfer-maximum'
 import {
   getEvmTransferBalanceError,
   getEvmSendPrepareError,
   getEvmTokenFeeBalanceError,
   buildPrivateEvmTransferPath,
-  buildPublicPrivateEvmSendPath,
   resolveEvmNativeMaximumAmount,
   type EvmSendSourceMode
 } from '@/popup/services/evm-send-validation'
@@ -76,6 +77,7 @@ import { receiveTargetsClient } from '@/popup/services/receive-targets-client'
 import { getEnabledSwapChains } from '@/popup/services/swap-catalog-loading'
 import { getRheaSwapQuoteDeadline, isRheaSwapQuoteFresh } from '@/popup/services/swap-page-model'
 import {
+  buildPublicPrivateSendPath,
   buildPublicPrivateSendPreviewRequest,
   createPublicPrivateSendPreviewKey,
   getPublicPrivateSendRouteCost,
@@ -160,7 +162,7 @@ export function useEvmSendTransfer({
   }>
   onSubmitted: (submission: EvmTransferSubmission) => void
 }) {
-  const [amount, setAmount] = useState(initialAmount ?? '')
+  const [inputAmount, setAmount] = useState(initialAmount ?? '')
   const [privateSendScope, setPrivateSendScope] = useState<string | null>(null)
   const [networkPickerOpen, setNetworkPickerOpen] = useState(false)
   const [recipient, setRecipient] = useState(initialRecipient ?? '')
@@ -174,7 +176,6 @@ export function useEvmSendTransfer({
   })
   const [error, setError] = useState<string | null>(null)
   const [preparing, setPreparing] = useState(false)
-  const [maxSelected, setMaxSelected] = useState(false)
   const [approving, setApproving] = useState(false)
   const [updatingFee, setUpdatingFee] = useState(false)
   const [review, setReview] = useState<PreparedReview | null>(null)
@@ -299,6 +300,77 @@ export function useEvmSendTransfer({
     isCurrentAccountPrivateEvmAddress(recipient, chain.chain.id, activeAccount)
   const recipientContactName =
     selectedRecipient?.address === recipient ? selectedRecipient.name : undefined
+  const recipientPolicyError = getEvmSendRecipientError(
+    sourceMode,
+    recipientRole,
+    sendPrivately,
+    canMoveRecipient
+  )
+  const validRecipient =
+    /^0x[0-9a-fA-F]{40}$/.test(recipient) && !/^0x0{40}$/i.test(recipient) && !recipientPolicyError
+  const isNative = asset.asset.kind === 'native'
+  const usesBufferedMaximum = route === 'confidential' && isNative
+  const maximumRequestKey = `${accountContextKey}:${asset.asset.id}:${recipient}:${availableRaw}:${JSON.stringify(feeSelection)}:${route}`
+  const {
+    maxSelected,
+    selectedAmount,
+    maximumPending,
+    estimation: maximum,
+    selectMaximum: selectSharedMaximum,
+    clearMaximum,
+    restoreMaximum
+  } = useMaximumSelection({
+    scope: privacyScope,
+    priceUsd,
+    draft: { availableRaw: domainAvailableRaw },
+    reserve:
+      !isNative || usesBufferedMaximum
+        ? {
+            family: 'evm',
+            availableRaw: domainAvailableRaw,
+            decimals: asset.metadata.decimals,
+            payFeeFromAsset: isNative
+          }
+        : undefined,
+    amount: inputAmount,
+    onAmountChange: setAmount,
+    followReserve: active && usesBufferedMaximum && domainAvailableRaw !== null && !review,
+    estimate: {
+      decimals: asset.metadata.decimals,
+      prefetch: true,
+      refreshOnExpiry: false,
+      enabled:
+        active &&
+        route === 'onchain' &&
+        isNative &&
+        validRecipient &&
+        Boolean(sourceAddress) &&
+        BigInt(availableRaw) > 0n,
+      requestKey: maximumRequestKey,
+      fallback: () =>
+        fallbackTransferMaximum(
+          createNativeTransferSource({ asset, chain, availableRaw, sender: sourceAddress ?? '' }),
+          priceUsd
+        ),
+      estimate: () =>
+        estimateNativeTransferMaximum({
+          source: createNativeTransferSource({
+            asset,
+            chain,
+            availableRaw,
+            sender: sourceAddress ?? ''
+          }),
+          recipient,
+          feeSelection,
+          executionMode: sourceMode
+        })
+    }
+  })
+  const amount =
+    active && maxSelected && route === 'onchain' && isNative && !review
+      ? (selectedAmount ?? '')
+      : inputAmount
+  const restoreDraftMaximum = useEffectEvent(restoreMaximum)
   const restoredDraft = useRef<string | null>(null)
   useEffect(() => {
     if (!initialDraft || sourceMode !== 'main') return
@@ -308,9 +380,10 @@ export function useEvmSendTransfer({
     setAmount(initialDraft.amount)
     setRecipient(initialDraft.recipient)
     setSelectedRecipient(null)
-    setMaxSelected(initialDraft.maximum)
+    if (initialDraft.maximum) restoreDraftMaximum(initialDraft.amount)
+    else clearMaximum()
     setPrivateSendScope(privacyScope)
-  }, [initialDraft, privacyScope, sourceMode])
+  }, [initialDraft, privacyScope, sourceMode, clearMaximum])
 
   useEffect(() => {
     if (initialRecipient && /^0x[0-9a-fA-F]{40}$/.test(initialRecipient)) {
@@ -336,14 +409,6 @@ export function useEvmSendTransfer({
       return null
     }
   }, [amount, asset.metadata.decimals])
-  const recipientPolicyError = getEvmSendRecipientError(
-    sourceMode,
-    recipientRole,
-    sendPrivately,
-    canMoveRecipient
-  )
-  const validRecipient =
-    /^0x[0-9a-fA-F]{40}$/.test(recipient) && !/^0x0{40}$/i.test(recipient) && !recipientPolicyError
   const reviewContext = {
     contextKey: accountContextKey,
     assetId: asset.asset.id,
@@ -361,7 +426,6 @@ export function useEvmSendTransfer({
     setPreparing(false)
     setUpdatingFee(false)
     setReview(null)
-    lastMaximumRequestKey.current = null
     const pending = pendingReview.current
     pendingReview.current = null
     if (pending) void evmWalletClient.rejectTransfer(pending.graph.root.id).catch(() => {})
@@ -417,59 +481,6 @@ export function useEvmSendTransfer({
       if (pending) void evmWalletClient.rejectTransfer(pending.graph.root.id).catch(() => {})
     }
   }, [intentKey, review])
-  const confidentialMaximumRaw =
-    route === 'confidential' && asset.asset.kind === 'native'
-      ? resolveTransferMaximum({
-          mode: 'reserve',
-          family: 'evm',
-          chainId: chain.chain.id,
-          availableRaw,
-          decimals: asset.metadata.decimals,
-          priceUsd
-        })
-      : null
-  const maximumRequestKey = `${accountContextKey}:${asset.asset.id}:${recipient}:${availableRaw}:${JSON.stringify(feeSelection)}:${route}`
-  const maximum = useTransferMaximum({
-    prefetch: true,
-    refreshOnExpiry: false,
-    enabled:
-      active &&
-      route === 'onchain' &&
-      asset.asset.kind === 'native' &&
-      validRecipient &&
-      Boolean(sourceAddress) &&
-      BigInt(availableRaw) > 0n,
-    requestKey: maximumRequestKey,
-    fallback:
-      route === 'confidential'
-        ? undefined
-        : () =>
-            fallbackTransferMaximum(
-              createNativeTransferSource({
-                asset,
-                chain,
-                availableRaw,
-                sender: sourceAddress ?? ''
-              })
-            ),
-    estimate: () =>
-      estimateNativeTransferMaximum({
-        source: createNativeTransferSource({
-          asset,
-          chain,
-          availableRaw,
-          sender: sourceAddress ?? ''
-        }),
-        recipient,
-        feeSelection,
-        executionMode: sourceMode
-      })
-  })
-  const lastMaximumRequestKey = useRef<string | null>(null)
-  const requestMaximum = () => {
-    lastMaximumRequestKey.current = maximumRequestKey
-    void maximum.request()
-  }
   const transferAvailability = resolvePortfolioTransferAvailability({
     balanceRaw: availableRaw,
     decimals: asset.metadata.decimals,
@@ -663,46 +674,9 @@ export function useEvmSendTransfer({
       if (heldQuoteHandle) void rheaSwapClient.discard(heldQuoteHandle).catch(() => {})
     }
   }, [privatePreviewKey, privatePreviewRetry])
-  const maximumPending =
-    maxSelected &&
-    route === 'onchain' &&
-    asset.asset.kind === 'native' &&
-    (maximum.loading || !maximum.value)
-  useEffect(() => {
-    if (
-      active &&
-      maxSelected &&
-      !review &&
-      asset.asset.kind === 'native' &&
-      route === 'onchain' &&
-      validRecipient &&
-      sourceAddress &&
-      lastMaximumRequestKey.current !== maximumRequestKey
-    )
-      requestMaximum()
-  }, [
-    active,
-    maxSelected,
-    review,
-    asset.asset.kind,
-    maximumRequestKey,
-    route,
-    validRecipient,
-    sourceAddress
-  ])
-  useEffect(() => {
-    const maximumRaw = confidentialMaximumRaw ?? maximum.value?.amountRaw
-    if (active && maxSelected && !review && maximumRaw !== undefined)
-      setAmount(formatBaseUnitDecimalAmount(maximumRaw, asset.metadata.decimals))
-  }, [active, maxSelected, review, confidentialMaximumRaw, maximum.value, asset.metadata.decimals])
-
   const rejectPrepared = async (value: EvmTransferReview) => {
     if (pendingReview.current?.graph.root.id === value.graph.root.id) pendingReview.current = null
     await evmWalletClient.rejectTransfer(value.graph.root.id).catch(() => {})
-  }
-
-  const invalidateMaximum = () => {
-    setMaxSelected(false)
   }
 
   const handleSelectRecipient = async () => {
@@ -718,7 +692,7 @@ export function useEvmSendTransfer({
           disablePrivateExecutionAddresses={sourceMode === 'main'}
           recipientExecutionMode={sourceMode}
           onSelect={(address, name) => {
-            invalidateMaximum()
+            clearMaximum()
             if (maxSelected) setAmount('')
             setRecipient(address)
             setSelectedRecipient(name ? { address, name } : null)
@@ -732,15 +706,7 @@ export function useEvmSendTransfer({
   const handleMaximum = () => {
     if (!validRecipient || route === 'pending' || !sourceAddress) return
     setError(null)
-    if (confidentialMaximumRaw !== null) {
-      if (confidentialMaximumRaw === '0') return
-      setMaxSelected(true)
-      setAmount(formatBaseUnitDecimalAmount(confidentialMaximumRaw, asset.metadata.decimals))
-      return
-    }
-    setAmount('')
-    setMaxSelected(true)
-    requestMaximum()
+    selectSharedMaximum()
   }
 
   const estimateSelectedFee = useCallback(
@@ -833,7 +799,7 @@ export function useEvmSendTransfer({
     setFeeSelection(nextFeeSelection)
     if (asset.asset.kind === 'native' && maxSelected) {
       setAmount('')
-      setMaxSelected(false)
+      clearMaximum()
     }
   }
 
@@ -866,7 +832,7 @@ export function useEvmSendTransfer({
         if (!walletId || !accountId) return
         navigate(
           carryQuotePreview(
-            buildPublicPrivateEvmSendPath({
+            buildPublicPrivateSendPath({
               assetId: asset.asset.id,
               recipient,
               amount,
@@ -913,7 +879,7 @@ export function useEvmSendTransfer({
         summary.fields.from.toLowerCase() !== sourceAddress.toLowerCase()
       ) {
         await rejectPrepared(value)
-        setError('The wallet returned an invalid EVM review.')
+        setError('Check the sending account and review the transfer again.')
         return
       }
       const feeRaw = summary.fields.maximumFeeWei
@@ -931,6 +897,7 @@ export function useEvmSendTransfer({
         return
       }
       pendingReview.current = value
+      if (isNative && maxSelected) setAmount(amount)
       setReview({
         intentKey,
         sourceMode,
@@ -1015,7 +982,7 @@ export function useEvmSendTransfer({
         nativeAvailableRaw,
         nativeSymbol: nativeCurrencySymbol
       })
-      if (balanceError) throw new Error(balanceError)
+      if (balanceError) throw new InsufficientBalanceError(nativeCurrencySymbol)
 
       if (probe) {
         await evmWalletClient.rejectTransfer(probe.graph.root.id).catch(() => {})
@@ -1053,14 +1020,11 @@ export function useEvmSendTransfer({
       if (replacement) {
         await evmWalletClient.rejectTransfer(replacement.graph.root.id).catch(() => {})
       }
-      const message =
-        !(cause instanceof Error) ||
-        (cause instanceof EvmWalletClientError && cause.code === 'insufficient-funds')
-          ? getEvmSendPrepareError(cause, nativeCurrencySymbol)
-          : cause.message
       if (reviewAttempt.current.isCurrent(attempt) && currentIntent.current === current.intentKey) {
-        setError(message)
-        throw new Error(message)
+        if (cause instanceof EvmWalletClientError && cause.code === 'insufficient-funds') {
+          throw new InsufficientBalanceError(nativeCurrencySymbol)
+        }
+        throw cause
       }
     } finally {
       if (reviewAttempt.current.isCurrent(attempt)) setUpdatingFee(false)
@@ -1130,35 +1094,29 @@ export function useEvmSendTransfer({
       : null
 
   const changePrivacyRoute = (scope: string | null) => {
-    if (maxSelected && asset.asset.kind === 'native') setAmount('')
+    if (maxSelected && isNative) setAmount('')
     setPrivateSendScope(scope)
     setError(null)
   }
 
   const setInputAmount = (value: string) => {
     if (!/^\d*\.?\d*$/.test(value)) return
-    invalidateMaximum()
+    clearMaximum()
     setAmount(value)
   }
   const setInputRecipient = (value: string) => {
-    invalidateMaximum()
+    clearMaximum()
     if (maxSelected) setAmount('')
     setRecipient(value.trim())
     setSelectedRecipient(null)
   }
   const selectMaximum = () => {
-    if (asset.asset.kind !== 'token') {
+    if (isNative) {
       handleMaximum()
       return
     }
     setError(null)
-    setMaxSelected(true)
-    const maximumRaw = resolveTransferMaximum({
-      mode: 'reserve',
-      availableRaw,
-      payFeeFromAsset: false
-    })
-    setAmount(formatBaseUnitDecimalAmount(maximumRaw, asset.metadata.decimals))
+    selectSharedMaximum()
   }
   const selectShield = (domain: string) => {
     if (domain === 'shield') onSelectShield(validRecipient ? recipient : '', amount)

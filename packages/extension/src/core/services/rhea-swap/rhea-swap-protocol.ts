@@ -166,10 +166,6 @@ export interface EvmTx {
   value: string
   chainId: number
   from?: string
-  gasLimit?: string
-  gasPrice?: string
-  maxFeePerGas?: string
-  maxPriorityFeePerGas?: string
 }
 
 export interface EvmApproval {
@@ -473,17 +469,13 @@ function readEvmTx(input: unknown, chain: ChainRef): EvmTx {
   ) {
     throw new Error('Invalid RHEA Swap EVM transaction')
   }
-  const tx: EvmTx = {
+  return {
     to,
     data: raw.data,
     value: readQuantity(raw.value),
     chainId: readEvmChain(raw.chainId, chain),
     ...(from ? { from } : {})
   }
-  for (const field of ['gasLimit', 'gasPrice', 'maxFeePerGas', 'maxPriorityFeePerGas'] as const) {
-    if (raw[field] != null && raw[field] !== '') tx[field] = readQuantity(raw[field])
-  }
-  return tx
 }
 
 function readEvmExecution(raw: SwapBuildDataRaw, chain: ChainRef): SwapExecution {

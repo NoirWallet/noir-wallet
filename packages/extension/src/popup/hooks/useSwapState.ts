@@ -7,6 +7,7 @@ import { assetPriceClient } from '@/store/price'
 import { useSwapPreferences } from '@/store/swap-store'
 import {
   getSwapCatalogDisplaySeeds,
+  getNativeZecSwapToken,
   mergeTokenCatalogs,
   readCachedTokenCatalogByChain,
   loadTokenCatalogByChain,
@@ -19,18 +20,16 @@ import {
   isSameSwapTokenRouteIdentity,
   type SwapInitialCatalogOptions
 } from '@/popup/services/swap-catalog-loading'
-import {
-  estimateSwapOutputFromPrices,
-  getSwapAmountValues,
-  resolveSwapMarketPrice
-} from '@/popup/services/swap-estimate'
+import { getSwapAmountValues, resolveSwapMarketPrice } from '@/popup/services/swap-estimate'
 import type { AssetPriceReadModel } from '@/core/prices'
 import type { Network } from '@/types'
 import {
   getSavedSwapDestinationAssetId,
-  getSwapDestinationTokens
+  getSwapDestinationTokens,
+  resolveSwapApprovalTokenPair
 } from '@/popup/services/swap-token-selection'
 import { rheaSwapClient } from '@/popup/services/rhea-swap-client'
+import { useAssetPrices } from './useAssetPrices'
 
 function useSelectedSwapTokenPrice(
   token: RheaSwapToken | null,
@@ -59,7 +58,7 @@ export function useSwapState(
   preferenceScope: string | null,
   options: SwapInitialCatalogOptions & { readonly allowSameZecAssetPair?: boolean },
   network: Network,
-  prices: AssetPriceReadModel | null
+  fastPricesActive: boolean
 ) {
   const allowSameZecAssetPair = options.allowSameZecAssetPair === true
   const enabledChainKey = options.enabledChains?.map(chain => chain.id).join('|')
@@ -382,8 +381,7 @@ export function useSwapState(
     ) => {
       const requestScope = selectorContextKey
       const cancelled = () => isCancelled() || activeSelectorContextKey.current !== requestScope
-      let loaded = direction === 'from' ? sourceCatalog : crossChainDestinationCatalog
-      let requested: readonly RheaSwapToken[] = []
+      let loaded = sourceCatalog
       let pending: readonly RheaSwapToken[] = []
       let publishTimer: ReturnType<typeof setTimeout> | null = null
       const publish = () => {
@@ -391,9 +389,8 @@ export function useSwapState(
         if (cancelled() || pending.length === 0) return
         const next = pending
         pending = []
-        loaded = mergeTokenCatalogs(loaded, next)
-        requested = mergeTokenCatalogs(requested, next)
         if (direction === 'from') {
+          loaded = mergeTokenCatalogs(loaded, next)
           selectorSourceCatalog.current = loaded
           if (tokenOut && findSwapTokenInCatalog(next, tokenOut)) {
             setSourceCatalog(previous =>
@@ -403,7 +400,7 @@ export function useSwapState(
             )
           }
         }
-        onTokens(requested)
+        onTokens(next)
       }
       try {
         await loadTokenCatalogByChain(
@@ -416,16 +413,14 @@ export function useSwapState(
           },
           cancelled,
           rheaSwapClient,
-          { strict: true }
+          { requireComplete: true }
         )
       } finally {
         if (publishTimer !== null) clearTimeout(publishTimer)
         publish()
       }
-      if (cancelled()) return []
-      return requested
     },
-    [sourceCatalog, crossChainDestinationCatalog, tokenIn, tokenOut, selectorContextKey]
+    [sourceCatalog, tokenOut, selectorContextKey]
   )
 
   useEffect(() => {
@@ -503,34 +498,31 @@ export function useSwapState(
   )
 
   // Derived state
+  const prices = useAssetPrices(
+    network,
+    true,
+    fastPricesActive
+      ? {
+          kind: 'swap',
+          assetIds: [
+            tokenIn ? resolveCatalogPriceAssetId(tokenIn, network, 'rhea') : undefined,
+            tokenOut ? resolveCatalogPriceAssetId(tokenOut, network, 'rhea') : undefined
+          ]
+        }
+      : undefined
+  )
   useSelectedSwapTokenPrice(tokenIn, network, prices)
   useSelectedSwapTokenPrice(tokenOut, network, prices)
   const isZecSource = isZecToken(tokenIn)
   const tokenInPrice = resolveSwapMarketPrice(tokenIn, prices, network)
   const tokenOutPrice = resolveSwapMarketPrice(tokenOut, prices, network)
 
-  const provisionalAmountOut = useMemo(
-    () =>
-      estimateSwapOutputFromPrices({
-        amountIn,
-        tokenInPrice,
-        tokenOutPrice
-      }),
-    [amountIn, tokenInPrice, tokenOutPrice]
-  )
-  const displayOut = amountOut || (quoteError ? '' : provisionalAmountOut)
-  const isEstimatedOut = amountOut === '' && displayOut !== ''
-  const {
-    rate: displayRate,
-    fromFiat,
-    toFiat
-  } = getSwapAmountValues({
+  const { rate, fromFiat, toFiat } = getSwapAmountValues({
     amountIn,
-    amountOut: displayOut,
+    amountOut,
     tokenInPrice,
     tokenOutPrice
   })
-  const rate = displayOut ? displayRate : '...'
 
   // Actions
   const setRecipientAddress = useCallback(
@@ -642,20 +634,28 @@ export function useSwapState(
     []
   )
 
-  const selectTokenPairForModeChange = useCallback(
+  const getNativeZecSource = useCallback(
+    () =>
+      getNativeZecSwapToken(
+        sourceCatalog,
+        selectorSourceCatalog.current,
+        crossChainDestinationCatalog
+      ),
+    [sourceCatalog, crossChainDestinationCatalog]
+  )
+
+  const selectTokenPair = useCallback(
     (nextTokenIn: RheaSwapToken, nextTokenOut: RheaSwapToken | null) => {
-      inputRevision.current += 1
-      switchRequestSequence.current += 1
-      setTokenIn(nextTokenIn)
+      selectionEdited.current = true
+      setSourceCatalog(previous =>
+        mergeSelectedSwapSourceCatalog(previous, selectorSourceCatalog.current, nextTokenIn)
+      )
       setSelectedSourceAssetId(nextTokenIn.assetId)
-      setTokenOut(nextTokenOut?.assetId === nextTokenIn.assetId ? null : nextTokenOut)
-      setAmountIn('')
-      setAmountOut('')
+      setTokenPair(nextTokenIn, nextTokenOut)
       setRecipientAddressState('')
       setDepositAddress('')
-      setQuoteError(null)
     },
-    []
+    [setTokenPair]
   )
 
   const setProvisionalTokenIn = useCallback((token: RheaSwapToken) => {
@@ -762,20 +762,20 @@ export function useSwapState(
       if (
         selectionEdited.current ||
         selectionRestored.current ||
-        activePreferenceScope.current !== preferenceScope ||
-        !selection.sourceAssetId ||
-        selection.sourceAssetId === selection.destinationAssetId
+        activePreferenceScope.current !== preferenceScope
       )
         return false
-      const source = sourceCatalog.find(token => token.assetId === selection.sourceAssetId)
-      const destination = destinationTokens.find(
-        token => token.assetId === selection.destinationAssetId
-      )
-      if (!source || !destination) return false
+      const pair = resolveSwapApprovalTokenPair({
+        sourceAssetId: selection.sourceAssetId,
+        destinationAssetId: selection.destinationAssetId,
+        sourceTokens: sourceCatalog,
+        destinationTokens
+      })
+      if (!pair) return false
       selectionRestored.current = true
-      setTokenIn(source)
-      setSelectedSourceAssetId(source.assetId)
-      setTokenOut(destination)
+      setTokenIn(pair.tokenIn)
+      setSelectedSourceAssetId(pair.tokenIn.assetId)
+      setTokenOut(pair.tokenOut)
       setAmountIn(selection.amountIn.replace(/[^0-9.]/g, ''))
       setAmountOut('')
       setRecipientAddressState(selection.recipientAddress)
@@ -812,12 +812,11 @@ export function useSwapState(
     // Derived
     isZecSource,
     rate,
-    displayOut,
-    isEstimatedOut,
     fromFiat,
     toFiat,
     tokenInPrice,
     tokenOutPrice,
+    prices,
 
     // Setters
     setAmountOut,
@@ -833,7 +832,8 @@ export function useSwapState(
     retryTokenCatalog,
     resetSwap,
     setTokenPair,
-    selectTokenPairForModeChange,
+    getNativeZecSource,
+    selectTokenPair,
     setProvisionalTokenIn,
     selectTokenIn,
     selectTokenOut,

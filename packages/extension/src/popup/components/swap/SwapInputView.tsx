@@ -1,6 +1,7 @@
 import { useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { Icon } from '@iconify/react'
 import type { AddressType, FundingSource } from '@/types'
+import { isFundingSource } from '@/core/zcash/address'
 import type { SwapToken } from '@/core/services/intents-api'
 import type { RheaSwapRouteView } from '@/core/services/rhea-swap'
 import {
@@ -28,7 +29,7 @@ import { safeBig } from '@/lib/big'
 import { shouldDeferSwapAmountFocus } from '@/popup/services/swap-page-model'
 import { getSwapCatalogChainForAsset } from '@/popup/services/swap-catalog-loading'
 import { TransactionNotice } from '../transaction/TransactionNotice'
-import { getSwapQuoteNotice } from '@/popup/services/swap-quote-error-message'
+import { getSwapQuoteNotice, NO_SWAP_ROUTE_NOTICE } from '@/popup/services/swap-quote-error-message'
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '../ui/dialog'
 
 export function SwapProviderCard({
@@ -101,7 +102,6 @@ interface SwapInputViewProps {
   switchingTokens?: boolean
   amountIn: string
   estimatedOut: string
-  isEstimatedOut: boolean
   fromFiat: string
   toFiat: string
   rate: string
@@ -144,7 +144,6 @@ interface SwapInputViewProps {
   sourceZcashFundingSource?: FundingSource
   destinationBadge?: string
   sourceAccountAction?: ReactNode
-  onSelectDestinationAccount?: () => void
   destinationAssetLocked?: boolean
   sourceAssetLocked?: boolean
   hideSwitchAssets?: boolean
@@ -194,7 +193,6 @@ interface SwapAssetCardProps {
   maxDisabledReason?: string
   isReadOnly?: boolean
   isAmountLoading?: boolean
-  isEstimatedAmount?: boolean
   amountErrorId?: string
   balanceHelp?: boolean
   pendingBalance?: string
@@ -277,7 +275,6 @@ export function SwapAssetCard({
   maxDisabledReason,
   isReadOnly = false,
   isAmountLoading = false,
-  isEstimatedAmount = false,
   amountErrorId,
   balanceHelp = false,
   pendingBalance
@@ -337,26 +334,14 @@ export function SwapAssetCard({
               ) : accountFallbackLabel ? (
                 <span className="truncate text-muted">{accountFallbackLabel}</span>
               ) : null}
-              {!accountAction &&
-                accountBadge &&
-                (accountBadge === 'Confidential' ||
-                accountBadge === 'Incognito' ||
-                accountBadge === 'Public' ? (
+              {accountBadge &&
+                (isFundingSource(accountBadge) ? (
+                  <ZcashFundingBadge address={accountAddress} source={accountBadge} />
+                ) : (
                   <ExecutionAccountBadge
                     mode={accountBadge === 'Public' ? 'main' : 'private'}
                     className="h-[17px] px-1.5"
                   />
-                ) : (
-                  <span
-                    className={cn(
-                      'shrink-0 rounded px-1.5 text-[10px] font-medium leading-[17px]',
-                      accountBadge === 'Shield'
-                        ? 'bg-success/10 text-success'
-                        : 'bg-white/7 text-muted'
-                    )}
-                  >
-                    {accountBadge}
-                  </span>
                 ))}
             </>
           )}
@@ -444,12 +429,10 @@ export function SwapAssetCard({
           <div className="min-w-0 flex-1 text-right">
             <div
               aria-live="polite"
-              aria-label={isEstimatedAmount && amount ? `Estimated output: ${amount}` : undefined}
               title={amount || undefined}
               className={cn(
                 'flex h-[26px] items-center justify-end whitespace-nowrap font-sans text-xl font-semibold leading-[26px]',
                 amount ? 'overflow-x-auto' : 'overflow-hidden',
-                isEstimatedAmount && 'text-muted',
                 isAmountLoading && amount && 'swap-quote-shimmer'
               )}
             >
@@ -459,10 +442,7 @@ export function SwapAssetCard({
                   <Skeleton className="h-5 w-20 max-w-full shrink-0" />
                 </>
               ) : amount ? (
-                <>
-                  {isEstimatedAmount && <span aria-hidden="true">≈ </span>}
-                  {formatTokenQuantity(amount)}
-                </>
+                formatTokenQuantity(amount)
               ) : (
                 '—'
               )}
@@ -471,18 +451,9 @@ export function SwapAssetCard({
               {isAmountLoading && !amount ? (
                 <Skeleton className="h-2.5 w-12 max-w-full shrink-0" />
               ) : (
-                <>
-                  {isAmountLoading && isEstimatedAmount && (
-                    <Skeleton className="h-2 w-3 shrink-0" />
-                  )}
-                  <span className="min-w-0 truncate">
-                    {fiatValue
-                      ? `${isEstimatedAmount ? '≈' : ''}${formatFiatAmount(fiatValue, { showSign: true })}`
-                      : isEstimatedAmount
-                        ? 'Estimated'
-                        : '—'}
-                  </span>
-                </>
+                <span className="min-w-0 truncate">
+                  {fiatValue ? formatFiatAmount(fiatValue, { showSign: true }) : '—'}
+                </span>
               )}
             </div>
           </div>
@@ -537,9 +508,6 @@ export function SwapDestinationPanel({
           tabIndex={reverseUnavailableReason ? 0 : undefined}
           aria-label={reverseUnavailableReason ?? undefined}
           aria-describedby={reverseUnavailableReason ? reverseReasonId : undefined}
-          title={
-            reverseUnavailableReason ?? (switchingTokens ? 'Switching assets' : 'Switch assets')
-          }
           className="group absolute -top-3.5 left-1/2 z-10 -translate-x-1/2"
         >
           <Button
@@ -548,9 +516,6 @@ export function SwapDestinationPanel({
             disabled={!canSwitchAssets}
             aria-label="Switch assets"
             aria-busy={switchingTokens}
-            title={
-              reverseUnavailableReason ?? (switchingTokens ? 'Switching assets' : 'Switch assets')
-            }
             className="size-7 rounded-md bg-[#373741] p-0 text-foreground hover:bg-popover disabled:opacity-40"
             variant="secondary"
           >
@@ -592,7 +557,6 @@ export function SwapInputView({
   switchingTokens = false,
   amountIn,
   estimatedOut,
-  isEstimatedOut,
   fromFiat,
   toFiat,
   rate,
@@ -635,7 +599,6 @@ export function SwapInputView({
   sourceZcashFundingSource,
   destinationBadge: destinationBadgeOverride,
   sourceAccountAction,
-  onSelectDestinationAccount,
   destinationAssetLocked = false,
   sourceAssetLocked = false,
   hideSwitchAssets = false,
@@ -663,11 +626,7 @@ export function SwapInputView({
   const [routesOpen, setRoutesOpen] = useState(false)
   const destinationBadge =
     destinationBadgeOverride ??
-    (isZecDestination && !requiresRecipientAddress
-      ? addressType === 'shielded'
-        ? 'Shield'
-        : 'Transparent'
-      : undefined)
+    (isZecDestination && !requiresRecipientAddress ? addressType : undefined)
   const balanceValidationMessage =
     hasInsufficientFunds && !recipientError
       ? (insufficientMessage ?? formatInsufficientBalance(tokenIn?.symbol ?? tokenInSymbol))
@@ -709,7 +668,9 @@ export function SwapInputView({
             fiatValue={fromFiat}
             accountAddress={hideAccountDetails ? undefined : sourceAddress}
             accountBadge={
-              hideAccountDetails ? undefined : (sourceBadge ?? (isZecSource ? 'Shield' : undefined))
+              hideAccountDetails
+                ? undefined
+                : (sourceBadge ?? (isZecSource ? sourceZcashFundingSource : undefined))
             }
             accountAction={hideAccountDetails && !isZecSource ? undefined : sourceAccountAction}
             balance={isZecSource ? (availableBalance ?? spendableBalance) : spendableBalance}
@@ -759,11 +720,7 @@ export function SwapInputView({
               !destinationAssetsLoading ? (
                 <button
                   type="button"
-                  onClick={() =>
-                    onSelectDestinationAccount
-                      ? onSelectDestinationAccount()
-                      : setRecipientSelectorOpen(true)
-                  }
+                  onClick={() => setRecipientSelectorOpen(true)}
                   aria-label="Choose receive account"
                   title={destinationAddress || 'Choose receive account'}
                   className="flex min-w-0 items-center gap-1.5 text-xs transition-colors hover:text-primary"
@@ -776,20 +733,15 @@ export function SwapInputView({
                         : 'Wallet'}
                   </span>
                   {destinationBadge &&
-                    (destinationBadge === 'Public' || destinationBadge === 'Incognito' ? (
+                    (isFundingSource(destinationBadge) ? (
+                      <ZcashFundingBadge address={destinationAddress} source={destinationBadge} />
+                    ) : destinationBadge === 'Public' || destinationBadge === 'Incognito' ? (
                       <ExecutionAccountBadge
                         mode={destinationBadge === 'Public' ? 'main' : 'private'}
                         className="h-[17px] px-1.5"
                       />
                     ) : (
-                      <span
-                        className={cn(
-                          'shrink-0 rounded px-1.5 text-[10px] font-medium leading-[17px]',
-                          destinationBadge === 'Shield'
-                            ? 'bg-success/10 text-success'
-                            : 'bg-white/7 text-muted'
-                        )}
-                      >
+                      <span className="shrink-0 rounded bg-white/7 px-1.5 text-[10px] font-medium leading-[17px] text-muted">
                         {destinationBadge}
                       </span>
                     ))}
@@ -801,7 +753,6 @@ export function SwapInputView({
             tokenSelectDisabled={destinationAssetsLoading}
             tokenSelectLocked={destinationAssetLocked}
             isAmountLoading={isQuoting}
-            isEstimatedAmount={isEstimatedOut}
           />
         </div>
 
@@ -890,8 +841,8 @@ export function SwapInputView({
                 className="min-w-0 truncate text-right"
                 title={`1 ${formatSymbol(tokenIn?.symbol)} = ${rate} ${formatSymbol(tokenOut?.symbol)}`}
               >
-                1 {formatSymbol(tokenIn?.symbol) || '—'} = {isEstimatedOut ? '≈ ' : ''}
-                {formatTokenQuantity(rate)} {formatSymbol(tokenOut?.symbol) || '—'}
+                1 {formatSymbol(tokenIn?.symbol) || '—'} = {formatTokenQuantity(rate)}{' '}
+                {formatSymbol(tokenOut?.symbol) || '—'}
               </span>
             </div>
             {networkFee && isZecSource && !showProviderCard && (
@@ -945,7 +896,7 @@ export function SwapInputView({
           )
         ) : catalogError ? (
           <TransactionNotice
-            message="Unable to load assets"
+            message="Could not load tokens."
             onRetry={onRetryTokenCatalog}
             className="mt-2"
           />
@@ -953,7 +904,7 @@ export function SwapInputView({
           <TransactionNotice
             message={quoteNotice ?? quoteError}
             tone={quoteNotice ? 'muted' : onRetryQuote ? 'warning' : 'error'}
-            onRetry={onRetryQuote}
+            onRetry={quoteNotice === NO_SWAP_ROUTE_NOTICE ? undefined : onRetryQuote}
             retryLabel={retryQuoteLabel}
             className="mt-2"
           />
@@ -973,7 +924,7 @@ export function SwapInputView({
       </div>
 
       <Dialog
-        open={recipientSelectorOpen && !hideReceiveAddress && !onSelectDestinationAccount}
+        open={recipientSelectorOpen && !hideReceiveAddress}
         onOpenChange={setRecipientSelectorOpen}
       >
         <DialogContent position="bottom" scroll="body" className="gap-0 p-0" showCloseButton>

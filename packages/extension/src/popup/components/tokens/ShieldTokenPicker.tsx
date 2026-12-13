@@ -12,6 +12,8 @@ import { ZcashFundingBadge } from '../zcash/ZcashFundingBadge'
 import { TokenIcon } from './TokenIcon'
 import { TokenBalanceDisplay } from './TokenBalanceDisplay'
 import type { TokenPickerPolicy } from '@/popup/services/token-selector-visibility'
+import type { Network } from '@/types'
+import { getZcashChainId } from '@/core/chains/registry'
 
 export function shieldTokenSelectionItem(
   item: ShieldTokenPickerItem,
@@ -86,6 +88,7 @@ export function ShieldTokenPicker<Row extends ShieldTokenPickerItem>({
   networks: suppliedNetworks,
   toolbar,
   policy,
+  spotPriceNetwork,
   emptyMessage = 'No Shield tokens found'
 }: {
   readonly rows: readonly Row[]
@@ -97,6 +100,7 @@ export function ShieldTokenPicker<Row extends ShieldTokenPickerItem>({
   readonly networks?: ReturnType<typeof listShieldTokenPickerNetworks>
   readonly toolbar?: ReactNode
   readonly policy?: TokenPickerPolicy
+  readonly spotPriceNetwork?: Network
   readonly emptyMessage?: string
 }) {
   const ready = useTokenSelectorReady()
@@ -112,6 +116,15 @@ export function ShieldTokenPicker<Row extends ShieldTokenPickerItem>({
     <TokenPicker<Row>
       adapter={shieldTokenPickerAdapter}
       rows={ready ? rows : []}
+      spotPrices={
+        spotPriceNetwork && {
+          network: spotPriceNetwork,
+          assetId: row =>
+            row.nativeIconChain === 'zcash'
+              ? `${getZcashChainId(spotPriceNetwork)}/slip44:133`
+              : row.assetId
+        }
+      }
       networks={networks}
       initialNetwork={initialNetwork}
       toItem={toItem}

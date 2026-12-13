@@ -8,8 +8,9 @@ import { rehydrateWalletStore, useWalletStore } from '@/store/wallet-store'
 import { getOwnExtensionSenderContext } from '@/lib/runtime-message-security'
 import { resolveEffectiveAccountNetworks } from '@/popup/lib/effective-active-account'
 import { getAccountDisplayName } from '@/lib/format'
+import { waitForDelayOrAbort } from '@/lib/async-utils'
 
-export function useActiveAccountNetworks() {
+export function useActiveAccountNetworks({ retryOnError = false } = {}) {
   const sequence = useRef(0)
   const [contextChanging, setContextChanging] = useState(false)
   const currentWalletId = useWalletStore(state => state.currentWalletId)
@@ -39,7 +40,13 @@ export function useActiveAccountNetworks() {
           (active.walletId === currentWalletId && active.accountId === currentAccountId)
         )
       }
-      let result = await accountNetworksClient.getCatalog({ scope })
+      let result = await accountNetworksClient.getCatalog({ scope }).catch(async error => {
+        if (!retryOnError || request !== sequence.current) throw error
+        console.error(error)
+        await waitForDelayOrAbort(300)
+        if (request !== sequence.current) throw error
+        return accountNetworksClient.getCatalog({ scope })
+      })
       if (request !== sequence.current) return
       if (!matchesScope(result)) {
         await rehydrateWalletStore()
@@ -58,12 +65,13 @@ export function useActiveAccountNetworks() {
       setLoadedScope(scope)
       setRequestState({ scope, status: 'ready' })
       setContextChanging(false)
-    } catch {
+    } catch (error) {
       if (request !== sequence.current) return
+      if (retryOnError) console.error(error)
       setRequestState({ scope, status: 'error' })
       setContextChanging(false)
     }
-  }, [scope, currentWalletId, currentAccountId])
+  }, [scope, currentWalletId, currentAccountId, retryOnError])
 
   useEffect(() => {
     // Keep same-account metadata visible during a route refresh. visibleCatalog

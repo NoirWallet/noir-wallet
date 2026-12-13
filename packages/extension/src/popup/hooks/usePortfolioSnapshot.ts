@@ -1,9 +1,13 @@
 import { useCallback, useMemo, useSyncExternalStore } from 'react'
 import type { BitcoinSupportedAddressType } from '@/core/chains/bitcoin'
 import { getChainEndpointRuntimeKey } from '@/core/chains/chain-endpoint-settings'
+import { getBonsaiReceiveAddress } from '@/core/zcash/account-addresses'
 import { useSettingsStore } from '@/store/settings-store'
 import { useWalletStore } from '@/store/wallet-store'
 import type { Network } from '@/types'
+import type { AccountAddresses, KeySource, ZcashBalance } from '@/types/wallet'
+import { isBonsaiEnabled, subscribeBonsaiRollout } from '@/infrastructure/chains/rpc-endpoints'
+import { getFundingSourceOptions } from '@/core/wallet/funding-source'
 import {
   getBitcoinBalance,
   getPortfolioSnapshot,
@@ -26,6 +30,39 @@ import {
 
 export function useZcashBalances() {
   return useSyncExternalStore(subscribeZcashBalances, readZcashBalances)
+}
+
+export function useBonsaiEnabled(network: Network) {
+  return useSyncExternalStore(subscribeBonsaiRollout, () => isBonsaiEnabled(network))
+}
+
+export function useZcashReceivingWallets(network: Network) {
+  const enabled = useBonsaiEnabled(network)
+  return useWalletStore(state => (enabled ? state.wallets : undefined))
+}
+
+export function useBonsaiAddress(walletId: string | null, accountId: string | null) {
+  const network = useWalletStore(state => state.currentNetwork)
+  const wallets = useZcashReceivingWallets(network)
+  return getBonsaiReceiveAddress(
+    wallets?.find(wallet => wallet.id === walletId),
+    accountId,
+    network
+  )
+}
+
+export function useZcashFundingOptions(
+  balance: ZcashBalance | null,
+  addresses: Partial<AccountAddresses> | undefined,
+  keySource: KeySource | undefined,
+  network: Network,
+  includeBonsai = true
+) {
+  const enabled = useBonsaiEnabled(network)
+  return useMemo(
+    () => getFundingSourceOptions(balance, addresses ?? {}, keySource, includeBonsai && enabled),
+    [balance, addresses, keySource, includeBonsai, enabled]
+  )
 }
 
 export function useZcashBalance(

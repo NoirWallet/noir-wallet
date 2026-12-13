@@ -123,9 +123,9 @@ We may automatically collect or receive limited technical and usage information,
 
 (h) information about External Sites or decentralised applications that you connect to or interact with through the App, to the extent necessary to provide the requested functionality, security protections, routing or transaction display.
 
-In production Mainnet builds, the Extension sends usage events to Google Analytics and the Rhea Finance analytics collector. **Settings > Security & Privacy > Share Google Analytics** is on by default. Turning it off stops Google Analytics requests and clears the local Google Analytics session. The collector continues to receive events, and its queued events and random per-install identifier are retained.
+Analytics is on by default in production Mainnet builds. You can manage analytics in **Settings > Security & Privacy**.
 
-Analytics payloads may include a random per-install identifier, event name, internal App page identifier, App version, supported asset symbols and limited feature, configuration, status or diagnostic categories. The Rhea Finance analytics collector may additionally receive exact transaction and receipt amounts, available USD valuations, privacy fees, and observed balance valuations, including Private and Shield funds, to measure product usage and retention. These financial metrics are not sent to Google Analytics, which may receive a session identifier. Neither channel receives real wallet addresses, transaction hashes, connected decentralised application origins, raw error messages, seed phrases, recovery phrases, private keys, spending keys, viewing keys, passwords or memo contents. Analytics providers may process network information such as your IP address when receiving a request, as described elsewhere in this Privacy Policy and under their own policies.
+Analytics data may include a random per-install identifier, a session identifier, event names, internal App page identifiers, App version, supported asset symbols, and limited feature, configuration, status or diagnostic categories. Only our analytics collector may receive exact transaction and receipt amounts, available USD valuations, privacy fees, and observed balance valuations, including Private and Shield funds. We use these metrics to measure product usage and retention. Analytics data does not include real wallet addresses, transaction hashes, connected decentralised application origins, raw error messages, seed phrases, recovery phrases, private keys, spending keys, viewing keys, passwords or memo contents. Analytics providers may process network information such as your IP address under their own policies, as described elsewhere in this Privacy Policy.
 
 ## 7. Information from Third Parties
 
@@ -195,7 +195,7 @@ We may disclose information as follows:
 
 (a) Service providers. We may share information with service providers that help us provide hosting, infrastructure, analytics, crash reporting, security, compliance, customer support, communications, monitoring, storage, software development, product improvement or similar services.
 
-The Extension sends analytics events to Google LLC through Google Analytics while **Share Google Analytics** is enabled. In production Mainnet builds, the Rhea Finance analytics collector receives events regardless of this setting, subject to the fields described in Section 6.
+When analytics is enabled, Noir may use service providers to process the analytics data described in Section 6.
 
 (b) User-directed third-party integrations. When you use Rhea Services, NEAR Intents, ZECFi Integrations, bridges, solvers, relayers, liquidity providers, lending protocols, decentralised applications, RPC providers, indexers, wallets or other third-party services, you may direct the App to share or transmit information needed to provide the requested functionality, including wallet addresses, transaction data, quotes, routes, chain identifiers, amounts, public blockchain data, device/network information or other necessary data.
 
@@ -221,7 +221,7 @@ You may be able to control cookies through browser settings. Disabling cookies o
 
 We may use pseudonymous analytics to understand how the App performs, identify bugs, measure reliability, improve user experience and develop new features.
 
-You may turn off Google Analytics at any time in **Settings > Security & Privacy > Share Google Analytics**. This stops future Google Analytics requests and clears its local session, but does not stop the Rhea Finance analytics collector, clear its queued events, or delete the random per-install identifier. It does not retroactively delete events already received. Requests required to provide wallet functionality, such as blockchain RPC, indexer, swap, bridge, lending or dApp requests, are not analytics and are not controlled by this setting.
+Manage analytics in **Settings > Security & Privacy**. Each analytics switch stops the requests it controls and clears the corresponding local session data or queued events when turned off. The Extension retains its random per-install identifier. Events that a provider already received remain subject to that provider's retention practices. Wallet features such as blockchain RPC, swaps, bridges, lending, and dApp connections have their own service requests.
 
 ## 13. Security
 
@@ -251,7 +251,7 @@ Some information may not be accessible, correctable or deletable by us, includin
 
 You may also have choices to:
 
-(a) turn off Google Analytics in **Settings > Security & Privacy > Share Google Analytics**;
+(a) turn off analytics in **Settings > Security & Privacy**;
 
 (b) adjust browser cookie, extension, permission, notification or local storage settings;
 

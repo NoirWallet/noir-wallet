@@ -2,10 +2,7 @@ import { test } from 'node:test'
 import { expect } from '@playwright/test'
 
 import { createEvmAnkrHistoryClient } from '../../../../src/infrastructure/chains/evm/evm-ankr-history-client.ts'
-import { buildTrackedErc20Assets } from '../../../../src/infrastructure/chains/evm/index.ts'
-import { filterTrackedEvmTokenActivity } from '../../../../src/infrastructure/chains/evm/evm-indexed-activity.ts'
 import { createCachedEvmAnkrHistoryBatchSource } from '../../../../src/infrastructure/chains/evm/evm-cached-history-source.ts'
-import { getEvmNetworkConfigs } from '../../../../src/config/networks.ts'
 import {
   buildActivityReadModel,
   parseActivityReadModel
@@ -18,18 +15,8 @@ const BLOCK_HASH = `0x${'b'.repeat(64)}`
 const CONTRACT = `0x${'3'.repeat(40)}`
 const scope = { keyDomainId: 'keydomain_ankr-batch', accountId: 'account_ankr-batch' }
 const chains = [
-  { chainId: 'eip155:1', nativeAssetId: 'eip155:1/slip44:60', trackedErc20Assets: [] },
-  {
-    chainId: 'eip155:8453',
-    nativeAssetId: 'eip155:8453/slip44:60',
-    trackedErc20Assets: [
-      {
-        assetId: `eip155:8453/erc20:${CONTRACT}`,
-        contract: CONTRACT,
-        decimals: 6
-      }
-    ]
-  }
+  { chainId: 'eip155:1', nativeAssetId: 'eip155:1/slip44:60' },
+  { chainId: 'eip155:8453', nativeAssetId: 'eip155:8453/slip44:60' }
 ]
 
 function tx(blockchain = 'eth', overrides = {}) {
@@ -149,7 +136,7 @@ test('Ankr history batches chains by address with the earliest incremental block
   })
   for (const [chainId, assetId, amountRaw] of [
     ['eip155:1', chains[0].nativeAssetId, '1'],
-    ['eip155:8453', chains[1].trackedErc20Assets[0].assetId, '5000000']
+    ['eip155:8453', `eip155:8453/erc20:${CONTRACT}`, '5000000']
   ]) {
     expect(result.get(chainId).items[0]).toMatchObject({
       kind: 'transfer',
@@ -174,7 +161,7 @@ test('Ankr history batches chains by address with the earliest incremental block
   }
 })
 
-test('Ankr excludes untracked ERC-20 movements from activity', async () => {
+test('Ankr ignores NFT events without hiding ERC-20 movements from other contracts', async () => {
   const unknownContract = `0x${'4'.repeat(40)}`
   const client = createEvmAnkrHistoryClient(
     'https://history.example/',
@@ -194,8 +181,10 @@ test('Ankr excludes untracked ERC-20 movements from activity', async () => {
                 contractAddress: unknownContract,
                 tokenDecimals: 18,
                 timestamp: 1_700_000_000,
+                value: '0.000000000000000123',
                 valueRawInteger: '123'
-              }
+              },
+              { blockchain: 'eth', tokenType: 'ERC721' }
             ]
           })
     }
@@ -203,18 +192,29 @@ test('Ankr excludes untracked ERC-20 movements from activity', async () => {
   const result = await client.readAddressActivities([
     { chainId: 'eip155:1', scope, address: ADDRESS }
   ])
-  expect(result.get('eip155:1')).toMatchObject({ items: [], partial: false })
+  expect(result.get('eip155:1')).toMatchObject({
+    items: [
+      expect.objectContaining({
+        snapshot: expect.objectContaining({
+          primaryAmount: {
+            assetId: `eip155:1/erc20:${unknownContract}`,
+            amountRaw: '123'
+          }
+        })
+      })
+    ],
+    partial: false
+  })
 })
 
-test('backfills BNB Chain USDT receipts when the tracked asset list changes', async () => {
-  const bnbChain = getEvmNetworkConfigs('mainnet').find(chain => chain.chainId === 'eip155:56')
-  const tracked = buildTrackedErc20Assets(bnbChain)
+test('backfills pre-upgrade receipts for contracts outside the old history allowlist', async () => {
+  const chainId = 'eip155:56'
   const usdc = '0x8ac76a51cc950d9822d68b83fe1ad97b32cd580d'
   const usdt = '0x55d398326f99059ff775485246999027b3197955'
   const transfers = [
-    [usdc, 200, HASH],
-    [usdt, 100, `0x${'d'.repeat(64)}`]
-  ].map(([contractAddress, blockHeight, transactionHash]) => ({
+    [usdc, 200, HASH, 'USDC'],
+    [usdt, 100, `0x${'d'.repeat(64)}`, 'USDT']
+  ].map(([contractAddress, blockHeight, transactionHash, tokenSymbol]) => ({
     blockchain: 'bsc',
     transactionHash,
     blockHeight,
@@ -222,21 +222,21 @@ test('backfills BNB Chain USDT receipts when the tracked asset list changes', as
     toAddress: ADDRESS,
     contractAddress,
     tokenDecimals: 18,
+    tokenSymbol,
     timestamp: 1_700_000_000,
     valueRawInteger: '2000000000000000000'
   }))
   const cache = memoryCache()
-  const target = { chainId: bnbChain.chainId, scope, address: ADDRESS }
+  const target = { chainId, scope, address: ADDRESS }
   let now = 1_700_000_001_000
-  const reader = (assets, key) =>
+  const reader = (key, indexedTransfers) =>
     createCachedEvmAnkrHistoryBatchSource({
       source: createEvmAnkrHistoryClient(
         'https://history.example/',
         [
           {
-            chainId: bnbChain.chainId,
-            nativeAssetId: 'eip155:56/slip44:714',
-            trackedErc20Assets: assets
+            chainId,
+            nativeAssetId: 'eip155:56/slip44:714'
           }
         ],
         async (_url, init) => {
@@ -244,7 +244,7 @@ test('backfills BNB Chain USDT receipts when the tracked asset list changes', as
           return method === 'ankr_getTransactionsByAddress'
             ? rpc({ transactions: [] })
             : rpc({
-                transfers: transfers.filter(
+                transfers: indexedTransfers.filter(
                   transfer => transfer.blockHeight >= (params.fromBlock ?? 0)
                 )
               })
@@ -252,22 +252,19 @@ test('backfills BNB Chain USDT receipts when the tracked asset list changes', as
       ),
       cache: cache.repository,
       now: () => now,
-      trackedAssetKeys: key === undefined ? undefined : new Map([[target.chainId, key]])
+      trackedAssetKeys: new Map([[target.chainId, key]])
     })
 
-  const initial = await reader(
-    tracked.filter(asset => asset.contract !== usdt)
-  ).readAddressActivities([target])
+  const initial = await reader(`${usdc}:18`, transfers.slice(0, 1)).readAddressActivities([target])
   expect(initial.get(target.chainId)).toHaveLength(1)
   now += 1_000
-  const updated = await reader(tracked, 'USDC,USDT').readAddressActivities([target])
+  const updated = await reader('all-erc20-v1', transfers).readAddressActivities([target])
   const items = buildActivityReadModel({
     scope,
     localGraphs: [],
     supplementalItems: updated.get(target.chainId)
   }).items
   expect(items).toHaveLength(2)
-  const trackedIds = new Set(tracked.map(asset => asset.assetId))
   for (const transfer of transfers) {
     const item = items.find(
       item => item.segments[0].evidence.transactionHash === transfer.transactionHash
@@ -276,11 +273,11 @@ test('backfills BNB Chain USDT receipts when the tracked asset list changes', as
       direction: 'incoming',
       primaryAmount: {
         assetId: `${target.chainId}/erc20:${transfer.contractAddress}`,
-        amountRaw: transfer.valueRawInteger
+        amountRaw: transfer.valueRawInteger,
+        metadata: { symbol: transfer.tokenSymbol, decimals: 18 }
       },
       recipient: { chainId: target.chainId, address: ADDRESS }
     })
-    expect(filterTrackedEvmTokenActivity(item, trackedIds)).toBe(item)
   }
 })
 
@@ -583,8 +580,8 @@ test('a still-truncated single-chain page records failure backoff instead of an 
 test('single-chain retries for omitted chains run at most two at a time', async () => {
   const extraChains = [
     ...chains,
-    { chainId: 'eip155:10', nativeAssetId: 'eip155:10/slip44:60', trackedErc20Assets: [] },
-    { chainId: 'eip155:137', nativeAssetId: 'eip155:137/slip44:60', trackedErc20Assets: [] }
+    { chainId: 'eip155:10', nativeAssetId: 'eip155:10/slip44:60' },
+    { chainId: 'eip155:137', nativeAssetId: 'eip155:137/slip44:60' }
   ]
   let active = 0
   let peak = 0

@@ -218,7 +218,6 @@ export function ExecutionAccountSelectorDialog({
   mainBalance,
   privateBalance,
   symbol,
-  purpose = 'source',
   onCustomAddress,
   onFundPrivate
 }: {
@@ -232,7 +231,6 @@ export function ExecutionAccountSelectorDialog({
   readonly mainBalance?: string
   readonly privateBalance?: string
   readonly symbol?: string
-  readonly purpose?: 'source' | 'destination'
   readonly onCustomAddress?: () => void
   readonly onFundPrivate?: () => void
 }) {
@@ -245,16 +243,12 @@ export function ExecutionAccountSelectorDialog({
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent position="bottom" className="gap-0 p-0" showCloseButton>
         <DialogHeader className="px-5 pb-4 pt-5">
-          <DialogTitle className="text-center">Choose {purpose} account</DialogTitle>
+          <DialogTitle className="text-center">Choose source account</DialogTitle>
           <DialogDescription className="sr-only">
             Choose an account for this action
           </DialogDescription>
         </DialogHeader>
-        <div
-          role="radiogroup"
-          aria-label={`${purpose === 'source' ? 'Source' : 'Destination'} account`}
-          className="space-y-2 px-4 pb-5"
-        >
+        <div role="radiogroup" aria-label="Source account" className="space-y-2 px-4 pb-5">
           {options.map(option => {
             const selected = value === option.mode
             const disabled = option.mode === 'private' && !privateAvailable

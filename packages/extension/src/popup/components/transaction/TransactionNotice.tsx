@@ -3,7 +3,7 @@ import { cn } from '@/lib/utils'
 
 const styles = {
   error: { text: 'text-danger', background: 'bg-danger/10' },
-  warning: { text: 'text-warning', background: 'bg-warning-surface' },
+  warning: { text: 'text-warning', background: 'wallet-warning-panel' },
   muted: { text: 'text-wallet-secondary', background: 'bg-wallet-surface' }
 } as const
 
@@ -42,9 +42,7 @@ export function TransactionNotice({
       data-transaction-notice={tone}
       className={cn(
         'min-w-0 text-left text-xs leading-4 [overflow-wrap:anywhere]',
-        presentation === 'field'
-          ? 'px-1'
-          : cn('min-h-8 rounded-lg px-3 py-2', styles[tone].background),
+        presentation === 'field' ? 'px-1' : cn('rounded-lg px-3 py-2', styles[tone].background),
         className,
         styles[tone].text
       )}

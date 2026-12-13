@@ -44,32 +44,3 @@ export function calculateSwapPriceImpact(input: SwapAmountValuesInput): number |
   const impact = new Big(1).minus(outputValue.div(inputValue)).times(100)
   return impact.gt(0) ? impact.toNumber() : 0
 }
-
-export function estimateSwapOutputFromPrices({
-  amountIn,
-  tokenInPrice,
-  tokenOutPrice
-}: {
-  readonly amountIn: string
-  readonly tokenInPrice: number | null | undefined
-  readonly tokenOutPrice: number | null | undefined
-}): string {
-  if (
-    typeof tokenInPrice !== 'number' ||
-    typeof tokenOutPrice !== 'number' ||
-    !Number.isFinite(tokenInPrice) ||
-    !Number.isFinite(tokenOutPrice) ||
-    tokenInPrice <= 0 ||
-    tokenOutPrice <= 0
-  ) {
-    return ''
-  }
-
-  try {
-    const amount = new Big(amountIn)
-    if (amount.lte(0)) return ''
-    return amount.mul(tokenInPrice).div(tokenOutPrice).toFixed()
-  } catch {
-    return ''
-  }
-}

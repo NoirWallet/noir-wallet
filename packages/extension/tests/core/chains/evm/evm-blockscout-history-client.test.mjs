@@ -71,7 +71,6 @@ function createClient(fetchImplementation, overrides = {}) {
       chainId: 'eip155:1',
       apiUrl: 'https://eth.blockscout.example/api/',
       nativeAssetId: NATIVE_ASSET,
-      trackedErc20Assets: [{ assetId: USDC_ASSET, contract: USDC, decimals: 6 }],
       readFinalizedBlockNumber: async () => '101',
       ...overrides
     },
@@ -190,10 +189,10 @@ test.describe('EVM Blockscout history client', () => {
         referrerPolicy: 'no-referrer'
       })
     }
-    expect(requests[1].url.searchParams.get('contractaddress')).toBe(USDC)
+    expect(requests[1].url.searchParams.has('contractaddress')).toBe(false)
   })
 
-  test('rejects untracked ERC-20 transfers returned for a tracked contract request', async () => {
+  test('shows valid account-level transfers outside the bundled asset catalog', async () => {
     const unknown = `0x${'4'.repeat(40)}`
     const requests = []
     const client = createClient(async input => {
@@ -205,10 +204,20 @@ test.describe('EVM Blockscout history client', () => {
     })
     await expect(
       client.readAddressActivity({ scope: SCOPE, address: ADDRESS })
-    ).rejects.toMatchObject({ code: 'invalid-response' })
+    ).resolves.toMatchObject([
+      {
+        snapshot: {
+          direction: 'incoming',
+          primaryAmount: {
+            assetId: `eip155:1/erc20:${unknown}`,
+            amountRaw: '5000000'
+          }
+        }
+      }
+    ])
     const tokenRequests = requests.filter(url => url.searchParams.get('action') === 'tokentx')
     expect(tokenRequests).toHaveLength(1)
-    expect(tokenRequests[0].searchParams.get('contractaddress')).toBe(USDC)
+    expect(tokenRequests[0].searchParams.get('contractaddress')).toBeNull()
   })
 
   test('maps reverted native activity and accepts an exact empty-history envelope', async () => {

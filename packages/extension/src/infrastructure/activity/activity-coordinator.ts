@@ -45,6 +45,7 @@ export interface ActivityCoordinatorOptions {
 }
 
 export interface ActivityReadOptions {
+  readonly forDisplay?: boolean
   readonly includeSupplemental?: boolean
   readonly accountMode?: 'main' | 'private' | 'all'
   readonly chainIds?: readonly string[]
@@ -89,7 +90,7 @@ export class ActivityCoordinator {
     const localGraphs = this.options.filterLocalGraphs
       ? await this.options.filterLocalGraphs(scope, storedLocalGraphs, privateExecutionAddresses)
       : storedLocalGraphs
-    const zcashActivity = projectZcashV1Activity(zcashTransactions, scope)
+    const zcashActivity = projectZcashV1Activity(zcashTransactions, scope, options.forDisplay)
     const hasMore = options.protocolProvider
       ? confidentialPageCount < 10 && localGraphs.length > confidentialLimit
       : await this.options

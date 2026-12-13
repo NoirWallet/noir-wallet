@@ -17,6 +17,7 @@ import {
 } from './src/config/multichain-feature-flags'
 import { findProhibitedRuntimeModules } from './scripts/lib/runtime-module-policy.mjs'
 import { collectLedgerDependencyNotices } from './scripts/lib/ledger-dependency-notices.mjs'
+import { productionConsoleDrop, stripProductionConsole } from './scripts/lib/build-console.mjs'
 import {
   resolveHistoryApiOrigin,
   shouldEnableAnalyticsReporting
@@ -55,14 +56,18 @@ if (analyticsReportingEnabled && (!gaApiSecret || !customAnalyticsPassword.trim(
 }
 const localDevelopmentEnv =
   buildChannel === 'development' ? loadEnv('development', __dirname, '') : {}
-const rheaSwapAccessToken =
-  (process.env.RHEA_SWAP_ACCESS_TOKEN ?? localDevelopmentEnv.RHEA_SWAP_ACCESS_TOKEN)?.trim() ?? ''
-if ((buildChannel === 'beta' || buildChannel === 'production') && !rheaSwapAccessToken) {
-  throw new Error('RHEA_SWAP_ACCESS_TOKEN is required for release builds')
+function readRheaAccessToken(name: 'RHEA_SEND_ACCESS_TOKEN' | 'RHEA_SWAP_ACCESS_TOKEN') {
+  const token = (process.env[name] ?? localDevelopmentEnv[name])?.trim() ?? ''
+  if ((buildChannel === 'beta' || buildChannel === 'production') && !token) {
+    throw new Error(`${name} is required for release builds`)
+  }
+  if (token.length > 4096 || /[\u0000-\u001f\u007f-\u009f]/.test(token)) {
+    throw new Error(`${name} is invalid`)
+  }
+  return token
 }
-if (rheaSwapAccessToken.length > 4096 || /[\u0000-\u001f\u007f-\u009f]/.test(rheaSwapAccessToken)) {
-  throw new Error('RHEA_SWAP_ACCESS_TOKEN is invalid')
-}
+const rheaSendAccessToken = readRheaAccessToken('RHEA_SEND_ACCESS_TOKEN')
+const rheaSwapAccessToken = readRheaAccessToken('RHEA_SWAP_ACCESS_TOKEN')
 const historyApiOrigin = resolveHistoryApiOrigin(process.env.EVM_HISTORY_API_ORIGIN, buildChannel)
 const isExtensionDevServer = process.env.EXTENSION_DEV_SERVER === '1' && !isPlaywrightBuild
 const extensionUpdatesEnabled = buildChannel === 'production' || isPlaywrightBuild
@@ -112,10 +117,6 @@ const extensionDevServerPort = isExtensionDevServer
   ? await findExtensionDevServerPort()
   : preferredExtensionDevServerPort
 
-function stripDiagnosticCallbacks(code: string): string {
-  return code.replace(/\.catch\(\s*console\.(?:log|info|warn|error)\s*\)/g, '.catch(() => {})')
-}
-
 const WASM_WINDOW_ACCESSOR =
   /typeof window(?:\s*===\s*['"]undefined['"]|\s*>\s*['"]u['"])\s*\?\s*null\s*:\s*window/g
 const WASM_WINDOW_INSTANCE_CHECK = /instanceof Window/g
@@ -162,9 +163,7 @@ export default defineConfig({
     __GA_API_SECRET__: JSON.stringify(gaApiSecret),
     __CUSTOM_ANALYTICS_PASSWORD__: JSON.stringify(customAnalyticsPassword),
     __RHEA_SWAP_ACCESS_TOKEN__: JSON.stringify(rheaSwapAccessToken),
-    __CONFIDENTIAL_ONE_CLICK_API_URL__: JSON.stringify(
-      process.env.CONFIDENTIAL_ONE_CLICK_API_URL ?? ''
-    ),
+    __RHEA_SEND_ACCESS_TOKEN__: JSON.stringify(rheaSendAccessToken),
     __ENABLED_CHAIN_FEATURE_FLAGS__: JSON.stringify(enabledChainFeatureFlags),
     'import.meta.env.NOIR_PROVIDER_ICON_DATA_URL': JSON.stringify(providerIconDataUrl),
     'import.meta.env.NOIR_WALLET_RDNS': JSON.stringify(NOIR_WALLET_RDNS),
@@ -172,10 +171,9 @@ export default defineConfig({
     'import.meta.env.NOIR_NETWORK_MODE': JSON.stringify(networkMode),
     'import.meta.env.NOIR_ENABLED_CHAIN_FEATURE_FLAGS': JSON.stringify(enabledChainFeatureFlags)
   },
-  esbuild: {
-    drop: debugLogsEnabled ? [] : ['console', 'debugger']
-  },
+  esbuild: { drop: debugLogsEnabled ? [] : productionConsoleDrop },
   plugins: [
+    ...(!debugLogsEnabled ? [stripProductionConsole()] : []),
     react(),
     tailwindcss(),
     crx({ manifest }),
@@ -300,25 +298,6 @@ export default defineConfig({
       }
     },
     {
-      name: 'strip-production-diagnostic-callbacks',
-      enforce: 'post',
-      generateBundle(_options, bundle) {
-        if (debugLogsEnabled) return
-        for (const output of Object.values(bundle)) {
-          if (output.type === 'chunk') {
-            output.code = stripDiagnosticCallbacks(output.code)
-          } else if (output.fileName.endsWith('.js') && typeof output.source === 'string') {
-            output.source = stripDiagnosticCallbacks(output.source)
-          }
-        }
-      },
-      renderChunk(code) {
-        if (debugLogsEnabled) return null
-        const stripped = stripDiagnosticCallbacks(code)
-        return stripped === code ? null : { code: stripped, map: null }
-      }
-    },
-    {
       name: 'configure-headers',
       configureServer(server) {
         server.config.logger.info(
@@ -400,7 +379,10 @@ export default defineConfig({
   // Ensure worker files are not processed
   worker: {
     format: 'es',
-    plugins: () => [adaptWasmWindowGlobalsForWorker()]
+    plugins: () => [
+      adaptWasmWindowGlobalsForWorker(),
+      ...(!debugLogsEnabled ? [stripProductionConsole()] : [])
+    ]
   },
   server: {
     port: extensionDevServerPort,

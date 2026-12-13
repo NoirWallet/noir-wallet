@@ -92,7 +92,7 @@ function VotingRoundsContent({ walletId, accountId }: { walletId: string; accoun
             variant="ghost"
             size="icon"
             aria-label="Refresh voting rounds"
-            onClick={refresh}
+            onClick={() => void refresh()}
             disabled={loading}
           >
             <Icon
@@ -105,9 +105,11 @@ function VotingRoundsContent({ walletId, accountId }: { walletId: string; accoun
         }
       />
       <div className="page-content space-y-3">
-        {error && <InlineError message={error} onRetry={refresh} retrying={loading} />}
+        {error && !discovery?.accepted.length && (
+          <InlineError message={error} onRetry={refresh} retrying={loading} />
+        )}
         {loading && !discovery && <ListSkeleton rows={3} label="Loading voting rounds" card />}
-        {discovery?.accepted.length === 0 && (
+        {!error && discovery?.accepted.length === 0 && (
           <p className="text-sm text-muted">No voting rounds are available.</p>
         )}
         {discovery?.accepted.map(round => {

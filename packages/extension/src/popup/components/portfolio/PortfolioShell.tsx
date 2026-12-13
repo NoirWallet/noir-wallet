@@ -1,4 +1,4 @@
-import { useMemo, useState, type ReactNode } from 'react'
+import { useMemo, useState, type ComponentProps, type ReactNode } from 'react'
 import { useSwapTokenCatalog } from '@/popup/hooks/useSwapTokenCatalog'
 import { Icon } from '@iconify/react'
 import { formatFiatAmount } from '@/lib/number-format'
@@ -54,10 +54,11 @@ interface PortfolioShellProps {
   readonly refreshDisabled: boolean
   readonly selectedChainIds: readonly string[]
   readonly onSelectedChainIdsChange: (chainIds: readonly string[]) => void
-  readonly onSelectAsset?: (assetId: string) => void
+  readonly onSelectAsset?: ComponentProps<typeof PortfolioAssetGroupCard>['onSelectAsset']
   readonly onSelectConfidentialAsset?: (tokenId: string) => void
   readonly onRefresh?: () => void
   readonly onManageTokens?: () => void
+  readonly onMoveZecToQuantumSafe?: () => void
   readonly onShieldForAsset?: (
     assetId: string
   ) => ((trigger: HTMLButtonElement) => void) | undefined
@@ -97,19 +98,17 @@ function LoadingPanel() {
 
 function BalanceReadError({
   chain,
-  hasBalance = false,
   onRetry,
   disabled
 }: {
   readonly chain: PortfolioChainView
-  readonly hasBalance?: boolean
   readonly onRetry?: () => void
   readonly disabled?: boolean
 }) {
   return (
     <div className="flex items-center justify-between gap-2 text-xs">
       <span role="status" className="text-muted">
-        {hasBalance ? 'Unable to update balance' : 'Balance unavailable'}
+        Balance unavailable
       </span>
       {onRetry && (
         <button
@@ -240,7 +239,8 @@ export function PortfolioShell({
   onSelectConfidentialAsset,
   onRefresh,
   onManageTokens,
-  onShieldForAsset
+  onShieldForAsset,
+  onMoveZecToQuantumSafe
 }: PortfolioShellProps) {
   const {
     prices,
@@ -268,12 +268,15 @@ export function PortfolioShell({
       }),
     [domain, model, network, requestedChainIds, sourceModel, sourcePrices]
   )
-  const selectAsset = (assetId: string) => {
+  const selectAsset: NonNullable<PortfolioShellProps['onSelectAsset']> = (
+    assetId,
+    fundingSource
+  ) => {
     if (confidentialZec?.displayAsset && assetId === confidentialZec.assetId) {
       const tokenId = confidentialZec.mergedHolding?.entry.asset.tokenId
       if (tokenId) onSelectConfidentialAsset?.(tokenId)
     } else {
-      onSelectAsset?.(assetId)
+      onSelectAsset?.(assetId, fundingSource)
     }
   }
   const [expandedChainIds, setExpandedChainIds] = useState<ReadonlySet<string>>(() => new Set())
@@ -289,8 +292,9 @@ export function PortfolioShell({
   const renderAssetGroup = (group: PortfolioAssetGroup, scope: string) => {
     const key = `${scope}:${group.key}`
     const unavailableZcash = group.entries.find(
-      ({ chain }) =>
-        chain.chain.family === 'zcash' && getPortfolioChainBalanceStatus(chain) === 'unavailable'
+      ({ asset, chain }) =>
+        asset === confidentialZec?.displayAsset &&
+        getPortfolioChainBalanceStatus(chain) === 'unavailable'
     )?.chain
     return (
       <div key={key}>
@@ -304,6 +308,12 @@ export function PortfolioShell({
           pricesLoading={pricesLoading}
           onSelectAsset={selectAsset}
           onShield={onShieldForAsset?.(group.entries[0].asset.asset.id)}
+          onMoveToQuantumSafe={
+            group.entries[0].chain.chain.family === 'zcash' &&
+            group.entries[0].asset.asset.kind === 'native'
+              ? onMoveZecToQuantumSafe
+              : undefined
+          }
           directAsset
           swapCatalog={swapCatalog}
         />
@@ -311,7 +321,6 @@ export function PortfolioShell({
           <div className="px-4 pb-2 pl-16">
             <BalanceReadError
               chain={unavailableZcash}
-              hasBalance={!confidentialZec?.displayAsset}
               onRetry={onRefresh}
               disabled={refreshDisabled}
             />
@@ -428,7 +437,7 @@ export function PortfolioShell({
                 aria-label={`View ZEC details on ${pendingStarterZcash.chain.displayName}`}
                 className={cn(
                   portfolioAssetRowClassName,
-                  'wallet-interactive hover:bg-foreground/[0.03] active:bg-foreground/[0.06] focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-primary'
+                  'home-list-row wallet-interactive focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-primary'
                 )}
                 onClick={() => selectAsset(`${pendingStarterZcash.chain.id}/slip44:133`)}
               >
@@ -467,28 +476,26 @@ export function PortfolioShell({
             ))}
             {lowValueAssetGroups.length > 0 && (
               <section>
-                <div className="mx-4">
-                  <button
-                    type="button"
-                    aria-expanded={lowValueExpanded}
-                    aria-label={`${lowValueExpanded ? 'Collapse' : 'Expand'} low value assets`}
-                    onClick={() => setLowValueExpanded(current => !current)}
-                    className="wallet-interactive flex min-h-11 w-full items-center gap-2 rounded-xl border border-border/60 bg-card/40 px-3 py-2 text-left hover:bg-white/[0.05] active:bg-white/10 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-primary"
-                  >
-                    <Icon icon="lucide:archive" width={16} height={16} className="text-muted" />
-                    <span className="min-w-0 flex-1 text-sm font-medium">Low value</span>
-                    <span className="text-xs text-muted">{lowValueAssetGroups.length} Assets</span>
-                    <Icon
-                      icon="lucide:chevron-down"
-                      width={13}
-                      height={13}
-                      className={cn(
-                        'text-muted transition-transform',
-                        lowValueExpanded && 'rotate-180'
-                      )}
-                    />
-                  </button>
-                </div>
+                <button
+                  type="button"
+                  aria-expanded={lowValueExpanded}
+                  aria-label={`${lowValueExpanded ? 'Collapse' : 'Expand'} low value assets`}
+                  onClick={() => setLowValueExpanded(current => !current)}
+                  className="home-list-row wallet-interactive flex min-h-11 w-full items-center gap-2 px-4 py-2 text-left focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-primary"
+                >
+                  <Icon icon="lucide:archive" width={16} height={16} className="text-muted" />
+                  <span className="min-w-0 flex-1 text-sm font-medium">Low value</span>
+                  <span className="text-xs text-muted">{lowValueAssetGroups.length} Assets</span>
+                  <Icon
+                    icon="lucide:chevron-down"
+                    width={13}
+                    height={13}
+                    className={cn(
+                      'text-muted transition-transform',
+                      lowValueExpanded && 'rotate-180'
+                    )}
+                  />
+                </button>
                 {lowValueExpanded && (
                   <div className="space-y-2">
                     {lowValueAssetGroups.map(group => renderAssetGroup(group, 'assets:low-value'))}
@@ -521,7 +528,7 @@ export function PortfolioShell({
                         return next
                       })
                     }
-                    className="wallet-interactive flex min-h-[66px] w-full items-center gap-3 px-4 py-2 text-left hover:bg-foreground/5 active:bg-foreground/10 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-primary"
+                    className="home-list-row wallet-interactive flex min-h-[66px] w-full items-center gap-3 px-4 py-2 text-left focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-primary"
                   >
                     <ChainIcon
                       chain={resolveChainIconAlias(
@@ -560,16 +567,17 @@ export function PortfolioShell({
                       className={cn('text-muted transition-transform', expanded && 'rotate-180')}
                     />
                   </button>
-                  {chain.chain.family === 'zcash' && balanceStatus === 'unavailable' && (
-                    <div className="px-4 pb-2 pl-16">
-                      <BalanceReadError
-                        chain={chain}
-                        hasBalance={hasNativeBalance}
-                        onRetry={onRefresh}
-                        disabled={refreshDisabled}
-                      />
-                    </div>
-                  )}
+                  {chain.chain.family === 'zcash' &&
+                    !hasNativeBalance &&
+                    balanceStatus === 'unavailable' && (
+                      <div className="px-4 pb-2 pl-16">
+                        <BalanceReadError
+                          chain={chain}
+                          onRetry={onRefresh}
+                          disabled={refreshDisabled}
+                        />
+                      </div>
+                    )}
                   {expanded &&
                     chain.assets.length === 0 &&
                     chain.chain.family !== 'zcash' &&
@@ -598,6 +606,11 @@ export function PortfolioShell({
                           pricesLoading={pricesLoading}
                           onSelectAsset={selectAsset}
                           onShield={onShieldForAsset?.(asset.asset.id)}
+                          onMoveToQuantumSafe={
+                            chain.chain.family === 'zcash' && asset.asset.kind === 'native'
+                              ? onMoveZecToQuantumSafe
+                              : undefined
+                          }
                           swapCatalog={swapCatalog}
                         />
                       ))}
@@ -634,7 +647,7 @@ export function PortfolioShell({
                 type="button"
                 aria-expanded={chainListExpanded}
                 onClick={() => onChainListExpandedChange(!chainListExpanded)}
-                className="wallet-interactive flex min-h-11 w-full items-center justify-center gap-1.5 px-4 py-2 text-sm font-medium text-primary hover:bg-white/[0.05] active:bg-white/10 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-primary"
+                className="home-list-row wallet-interactive flex min-h-11 w-full items-center justify-center gap-1.5 px-4 py-2 text-sm font-medium text-primary focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-primary"
               >
                 {chainListExpanded ? 'Collapse' : 'View more'}
                 <Icon

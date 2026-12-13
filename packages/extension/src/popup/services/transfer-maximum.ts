@@ -4,101 +4,11 @@ import type { EvmFeeSelection } from '@/infrastructure/chains/evm'
 import type { BitcoinSupportedAddressType } from '@/core/chains/bitcoin'
 import {
   quoteDepositTransferClient,
-  type QuoteDepositMaximum,
   type WalletOwnedQuoteAsset
 } from './quote-deposit-transfer-client'
 import { rheaSwapClient } from './rhea-swap-client'
 import { EvmWalletClientError } from './evm-wallet-client'
-import { parseDisplayUnitAmount } from '@/lib/number-format'
 import { InsufficientBalanceError } from '@/lib/errors'
-
-const ETH_ROUTE_FALLBACK_RESERVE = '0.0003'
-
-const evmRouteReserves: Readonly<Record<string, string>> = {
-  'eip155:1': ETH_ROUTE_FALLBACK_RESERVE,
-  'eip155:56': '0.001',
-  'eip155:42161': ETH_ROUTE_FALLBACK_RESERVE,
-  'eip155:8453': ETH_ROUTE_FALLBACK_RESERVE,
-  'eip155:10': ETH_ROUTE_FALLBACK_RESERVE,
-  'eip155:137': '0.1',
-  'eip155:43114': '0.02',
-  'eip155:143': '0.1',
-  'eip155:100': '0.01',
-  'eip155:9745': '0.05',
-  'eip155:196': '0.01',
-  'eip155:80094': '0.05',
-  'eip155:11155111': ETH_ROUTE_FALLBACK_RESERVE,
-  'eip155:97': '0.001',
-  'eip155:421614': ETH_ROUTE_FALLBACK_RESERVE,
-  'eip155:84532': ETH_ROUTE_FALLBACK_RESERVE,
-  'eip155:11155420': ETH_ROUTE_FALLBACK_RESERVE,
-  'eip155:80002': '0.1',
-  'eip155:43113': '0.02'
-}
-
-const nativeRouteReserves = {
-  evm: '0.001',
-  bitcoin: '0.0001',
-  solana: '0.01',
-  near: '0.01',
-  zcash: '0.0005'
-} as const
-
-const USD_PRICE_DECIMALS = 18
-const NATIVE_ROUTE_RESERVE_USD = 1n
-
-function resolvePricedNativeRouteReserve(
-  priceUsd: string | null | undefined,
-  decimals: number,
-  reserveUsd: bigint
-) {
-  if (!priceUsd) return null
-  let price: bigint
-  try {
-    price = BigInt(parseDisplayUnitAmount(priceUsd, USD_PRICE_DECIMALS))
-  } catch {
-    return null
-  }
-  if (price === 0n) return null
-  const budget = reserveUsd * 10n ** BigInt(decimals + USD_PRICE_DECIMALS)
-  // Round the reserve up to a whole base unit so Max never rounds it away.
-  return (budget + price - 1n) / price
-}
-
-type ReserveMaximum = {
-  readonly mode: 'reserve'
-  readonly availableRaw: string
-} & (
-  | { readonly payFeeFromAsset: false }
-  | {
-      readonly family: keyof typeof nativeRouteReserves | 'tron'
-      readonly chainId?: string
-      readonly decimals: number
-      readonly priceUsd?: string | null
-      readonly payFeeFromAsset?: boolean
-    }
-)
-
-type ExactMaximum<Result> = { readonly mode: 'exact'; readonly estimate: () => Result }
-
-export function resolveTransferMaximum(input: ReserveMaximum): string
-export function resolveTransferMaximum<Result>(input: ExactMaximum<Result>): Result
-export function resolveTransferMaximum<Result>(input: ReserveMaximum | ExactMaximum<Result>) {
-  if (input.mode === 'exact') return input.estimate()
-  if (input.payFeeFromAsset === false) return input.availableRaw
-  if (input.family === 'tron') return '0'
-  const reserve =
-    resolvePricedNativeRouteReserve(input.priceUsd, input.decimals, NATIVE_ROUTE_RESERVE_USD) ??
-    BigInt(
-      parseDisplayUnitAmount(
-        (input.family === 'evm' && input.chainId && evmRouteReserves[input.chainId]) ||
-          nativeRouteReserves[input.family],
-        input.decimals
-      )
-    )
-  const available = BigInt(input.availableRaw)
-  return available > reserve ? (available - reserve).toString() : '0'
-}
 
 export function createNativeTransferSource(input: {
   readonly asset: PortfolioAssetView
@@ -125,55 +35,6 @@ export function createNativeTransferSource(input: {
   throw new Error('Unsupported transfer source')
 }
 
-export function resolveTransferSpendableRaw(
-  balanceRaw: string,
-  maximumRaw: string | null,
-  isNative: boolean
-): string | null {
-  if (!isNative) return balanceRaw
-  if (maximumRaw === null) return balanceRaw
-  if (!/^(0|[1-9][0-9]*)$/.test(maximumRaw) || BigInt(maximumRaw) > BigInt(balanceRaw)) {
-    throw new Error('Invalid maximum transfer amount')
-  }
-  return maximumRaw
-}
-
-/** A local proposal for Max when fee services are unavailable. Preparation still validates the fee. */
-export function fallbackTransferMaximum(source: WalletOwnedQuoteAsset): QuoteDepositMaximum {
-  const available = BigInt(source.asset.balance.availableRaw)
-  const decimals = source.asset.metadata.decimals
-  const base = 10n ** BigInt(decimals)
-  const fixedReserve =
-    source.family === 'evm'
-      ? base / 1000n
-      : source.family === 'solana'
-        ? base / 100n
-        : source.family === 'near'
-          ? base / 10n
-          : 10_000n
-  const proposedReserve = fixedReserve > available / 20n ? fixedReserve : available / 20n
-  const reserve = proposedReserve < available / 2n ? proposedReserve : available / 2n
-  const amount = available > reserve ? available - reserve : 0n
-  return {
-    amountRaw: amount.toString(),
-    networkFeeRaw: reserve.toString(),
-    networkFeeSymbol: source.networkFeeAsset.metadata.symbol,
-    networkFeeDecimals: source.networkFeeAsset.metadata.decimals
-  }
-}
-
-export function isTransferAmountSpendable(
-  amountRaw: string | null,
-  spendableRaw: string | null
-): boolean {
-  return (
-    amountRaw !== null &&
-    spendableRaw !== null &&
-    BigInt(amountRaw) > 0n &&
-    BigInt(amountRaw) <= BigInt(spendableRaw)
-  )
-}
-
 export async function estimateNativeTransferMaximum(
   input: {
     readonly source: WalletOwnedQuoteAsset
@@ -184,16 +45,12 @@ export async function estimateNativeTransferMaximum(
   },
   client: Pick<typeof quoteDepositTransferClient, 'estimateMaximum'> = quoteDepositTransferClient
 ) {
-  return resolveTransferMaximum({
-    mode: 'exact',
-    estimate: () =>
-      client.estimateMaximum({
-        source: input.source,
-        depositAddress: input.recipient,
-        feeSelection: input.feeSelection,
-        feeTier: input.feeTier,
-        executionMode: input.executionMode
-      })
+  return client.estimateMaximum({
+    source: input.source,
+    depositAddress: input.recipient,
+    feeSelection: input.feeSelection,
+    feeTier: input.feeTier,
+    executionMode: input.executionMode
   })
 }
 

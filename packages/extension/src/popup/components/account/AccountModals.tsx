@@ -23,8 +23,6 @@ interface ResyncZcashContentProps {
   walletId: string
   accountId: string
   birthdayHeight: number
-  recovery?: boolean
-  onGetHelp?: () => void
   onConfirm: (height: number) => Promise<void>
   close: () => void
 }
@@ -33,8 +31,6 @@ export function ResyncZcashContent({
   walletId,
   accountId,
   birthdayHeight,
-  recovery = false,
-  onGetHelp,
   onConfirm,
   close
 }: ResyncZcashContentProps) {
@@ -142,11 +138,6 @@ export function ResyncZcashContent({
 
   return (
     <div className="space-y-4">
-      {recovery && (
-        <p className="text-sm text-muted">
-          Zcash data could not be loaded. Resync to restore your balance and transaction history.
-        </p>
-      )}
       <div className="p-3 bg-warning-surface rounded-lg border border-warning/20">
         <p className="text-xs text-warning">
           This rebuilds local Zcash data for every account in this wallet. EVM and Bitcoin data are
@@ -226,14 +217,9 @@ export function ResyncZcashContent({
       </div>
 
       {error && (
-        <div role="alert" className="space-y-2">
-          <p className="text-xs text-destructive">{error}</p>
-          {onGetHelp && (
-            <button type="button" onClick={onGetHelp} className="text-xs text-primary">
-              Get help
-            </button>
-          )}
-        </div>
+        <p role="alert" className="text-xs text-destructive">
+          {error}
+        </p>
       )}
 
       <div className="flex gap-3 pt-1">

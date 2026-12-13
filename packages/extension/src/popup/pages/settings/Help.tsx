@@ -3,14 +3,9 @@ import { Icon } from '@iconify/react'
 import { PageHeader } from '../../components/common/PageHeader'
 import { Button } from '../../components/ui/button'
 import { toast } from '@/store/toast-store'
+import { TimeoutError } from '@/lib/async-utils'
 import { TELEGRAM_SUPPORT_URL } from '@/config/social-links'
-
-interface DiagnosticExportResponse {
-  success: boolean
-  text?: string
-  filename?: string
-  count?: number
-}
+import { DIAGNOSTIC_LOG_MAX_ENTRIES, downloadDiagnosticLogs } from '@/lib/logger'
 
 export function Help() {
   const [isDownloading, setIsDownloading] = useState(false)
@@ -19,26 +14,7 @@ export function Help() {
     if (isDownloading) return
     setIsDownloading(true)
     try {
-      const result = (await chrome.runtime.sendMessage({
-        type: 'EXPORT_DIAGNOSTIC_LOGS'
-      })) as DiagnosticExportResponse
-      if (
-        !result?.success ||
-        typeof result.text !== 'string' ||
-        typeof result.filename !== 'string'
-      ) {
-        throw new Error('Could not export diagnostic logs')
-      }
-      const url = URL.createObjectURL(new Blob([result.text], { type: 'text/plain;charset=utf-8' }))
-      const anchor = document.createElement('a')
-      anchor.href = url
-      anchor.download = result.filename
-      anchor.style.display = 'none'
-      document.body.appendChild(anchor)
-      anchor.click()
-      anchor.remove()
-      window.setTimeout(() => URL.revokeObjectURL(url), 30_000)
-      const count = result.count ?? 0
+      const count = await downloadDiagnosticLogs()
       toast.success(
         'Logs downloaded',
         `${count} diagnostic ${count === 1 ? 'entry' : 'entries'} exported`
@@ -46,7 +22,11 @@ export function Help() {
     } catch (error) {
       toast.error(
         'Download failed',
-        error instanceof Error ? error.message : 'Could not export diagnostic logs'
+        error instanceof TimeoutError
+          ? 'Log export timed out. Try again.'
+          : error instanceof Error
+            ? error.message
+            : 'Could not export diagnostic logs'
       )
     } finally {
       setIsDownloading(false)
@@ -64,8 +44,8 @@ export function Help() {
           </p>
           <p className="text-xs leading-relaxed text-muted">
             Logs stay on this device and never include recovery phrases, private keys, passwords,
-            addresses, balances, or transaction amounts. Up to 500 entries from the last 24 hours
-            are kept.
+            addresses, balances, or transaction amounts. The most recent{' '}
+            {DIAGNOSTIC_LOG_MAX_ENTRIES.toLocaleString('en-US')} entries are kept.
           </p>
           <Button
             type="button"

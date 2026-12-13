@@ -3,6 +3,7 @@ import type { BackgroundEvmDAppHandler, EvmDAppRequest, EvmDAppTabInfo } from '.
 
 interface OriginRuntimeOptions {
   readonly readChainId: (origin: string) => Promise<string>
+  readonly readReconnectChainId?: (origin: string) => Promise<string | undefined>
   readonly createHandler: (chainId: string) => BackgroundEvmDAppHandler
 }
 
@@ -47,9 +48,22 @@ export class EvmDAppOriginRuntime {
   ): Promise<unknown> {
     const handler = await this.get(origin)
     const entry = this.handlers.get(origin)
-    await validate?.(handler.getCaip2ChainId())
+    const isConnect =
+      request.method === 'eth_requestAccounts' || request.method === 'wallet_requestPermissions'
+    const reconnectChainId = isConnect
+      ? await this.options.readReconnectChainId?.(origin)
+      : undefined
+    await validate?.(reconnectChainId ?? handler.getCaip2ChainId())
     if (!this.active || !entry || entry.handler !== handler || this.handlers.get(origin) !== entry)
       throw this.changed()
+    if (reconnectChainId && reconnectChainId !== handler.getCaip2ChainId()) {
+      const reconnect = this.options.createHandler(reconnectChainId)
+      try {
+        return await Promise.race([reconnect.request(request, origin, tabInfo), entry.cancelled])
+      } finally {
+        reconnect.deactivate()
+      }
+    }
     const changesRuntime =
       request.method === 'wallet_switchEthereumChain' ||
       request.method === 'wallet_addEthereumChain' ||

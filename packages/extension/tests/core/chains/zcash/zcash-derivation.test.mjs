@@ -1,11 +1,16 @@
 import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
 import { test } from 'node:test'
+import { deriveZcashViewingKeyIdentities } from '../../../../src/infrastructure/keyring/zcash-viewing-key.ts'
 import {
   mapWasmAccountAddresses,
   mapWasmShieldedAddresses,
   mergeAccountAddresses
 } from '../../../../src/core/zcash/account-addresses.ts'
-import { getZcashDerivationPaths } from '../../../../src/lib/zcash-derivation.ts'
+import {
+  getLedgerShieldedAddressPath,
+  getZcashDerivationPaths
+} from '../../../../src/lib/zcash-derivation.ts'
 import { selectShieldedReceiveAddress } from '../../../../src/core/wallet/shielded-address-history.ts'
 import {
   projectWalletNetwork,
@@ -25,6 +30,49 @@ const raw = {
   address_index: 0
 }
 const primary = mapWasmAccountAddresses(raw)
+
+test('Ledger shielded address requests keep change and address at zero', () => {
+  assert.equal(getLedgerShieldedAddressPath('mainnet', 0), "44'/133'/0'/0/0")
+  assert.equal(getLedgerShieldedAddressPath('testnet', 2), "44'/1'/2'/0/0")
+  for (const index of [-1, 1.5, 2147483648]) {
+    assert.throws(() => getLedgerShieldedAddressPath('mainnet', index), Error)
+  }
+})
+
+test('a viewing key matches the WASM transparent identity only for its own network and receiver', async context => {
+  globalThis.self = new EventTarget()
+  context.after(() => delete globalThis.self)
+  const wasm = await import('../../../../src/lib/wasm-pkg/zcash_wallet_wasm.js')
+  wasm.initSync({
+    module: readFileSync(
+      new URL('../../../../src/lib/wasm-pkg/zcash_wallet_wasm_bg.wasm', import.meta.url)
+    )
+  })
+  const phrase = 'abandon '.repeat(11) + 'about'
+  const spendingKey = wasm.mnemonic_to_spending_key('test', phrase, '', 0)
+  const viewingKey = spendingKey.to_unified_full_viewing_key()
+  const ufvk = viewingKey.encode('test')
+  viewingKey.free()
+  spendingKey.free()
+  const addresses = mapWasmAccountAddresses(wasm.mnemonic_to_addresses('test', phrase, '', 0))
+  assert.ok(addresses.transparentAddressIndex > 0)
+  const keys = deriveZcashViewingKeyIdentities(ufvk, 'testnet', addresses)
+  for (const index of [undefined, 0]) {
+    assert.deepEqual(
+      index === 0 ? keys.legacy : keys.current,
+      wasm.mnemonic_to_transparent_address(
+        'test',
+        phrase,
+        '',
+        0,
+        index ?? addresses.transparentAddressIndex
+      )
+    )
+  }
+  const other = mapWasmAccountAddresses(wasm.mnemonic_to_addresses('test', phrase, '', 1))
+  assert.throws(() => deriveZcashViewingKeyIdentities(ufvk, 'testnet', other), /unavailable/)
+  assert.throws(() => deriveZcashViewingKeyIdentities(ufvk, 'mainnet', addresses), /unavailable/)
+})
 
 test('primary transparent paths use the returned child index, including zero and nonzero', () => {
   for (const index of [0, 1, 42, 0x7fffffff]) {
@@ -81,6 +129,17 @@ test('address refresh keeps a rotated receive address and binds the index to the
   )
   assert.equal(selected.transparentAddressIndex, 0)
   assert.equal(selected.transparent, primary.transparent)
+})
+
+test('refresh keeps the stored Bonsai receiver until derivation supplies its replacement', () => {
+  const stored = { ...primary, bonsai: 'stored-receiver' }
+  const derived = mapWasmAccountAddresses({ ...raw, bonsai: 'derived-receiver' })
+  assert.equal(derived.bonsai, 'derived-receiver')
+  assert.equal(derived.shielded, primary.shielded)
+  assert.equal(mergeAccountAddresses(stored, primary).bonsai, stored.bonsai)
+  assert.equal(mergeAccountAddresses(stored, derived).bonsai, derived.bonsai)
+  assert.equal(mergeAccountAddresses(primary, derived).bonsai, derived.bonsai)
+  assert.deepEqual(mergeAccountAddresses(primary, primary), primary)
 })
 
 test('network hydration and switching preserve distinct transparent child indexes', () => {

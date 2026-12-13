@@ -71,11 +71,17 @@ test.describe('wallet metadata cleanup', () => {
     expect(source.wallets[0].accounts).toHaveLength(2)
   })
 
-  test('removing the active wallet selects the first remaining account', () => {
+  test('removing the active wallet selects the first account available on this network', () => {
     const result = removeWalletMetadata(
       {
         wallets: [
           wallet('wallet-1', [account('account-1', 0)]),
+          {
+            ...wallet('hardware', [
+              { ...account('mainnet', 0), addresses: { transparent: '', shielded: '' } }
+            ]),
+            keySource: 'ledger'
+          },
           wallet('wallet-2', [account('account-2', 0)])
         ],
         currentWalletId: 'wallet-1',
@@ -88,7 +94,7 @@ test.describe('wallet metadata cleanup', () => {
       'wallet-1'
     )
 
-    expect(result.wallets.map(item => item.id)).toEqual(['wallet-2'])
+    expect(result.wallets.map(item => item.id)).toEqual(['hardware', 'wallet-2'])
     expect(result.currentWalletId).toBe('wallet-2')
     expect(result.currentAccountId).toBe('account-2')
     expect(result.accountDisplayNames).toEqual({

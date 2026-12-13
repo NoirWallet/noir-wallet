@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { after, test } from 'node:test'
 
 const now = Date.now()
-const storage = {}
+const storage = { rhea_analytics_consent: 'test-consent' }
 globalThis.__APP_VERSION__ = '2.0.0'
 globalThis.__BUILD_CHANNEL__ = 'development'
 globalThis.__NETWORK_MODE__ = 'mainnet'
@@ -12,9 +12,8 @@ globalThis.chrome = {
   storage: {
     local: {
       get: async key => ({ [key]: storage[key] }),
-      set: async values => {
-        Object.assign(storage, values)
-      }
+      set: async values => Object.assign(storage, values),
+      remove: async key => delete storage[key]
     },
     session: { get: async () => ({}), set: async () => {}, remove: async () => {} },
     onChanged: { addListener: () => {} }

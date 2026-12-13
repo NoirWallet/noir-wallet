@@ -1,17 +1,11 @@
 import { isActivityReceive, type ActivityItem, type ActivityScope } from '@/core/activity'
-import { parseAssetId, parseChainId } from '@/core/chains/registry'
-import type { TransactionAssetEffects } from '@/core/transactions/domain'
+import { parseAssetDisplayMetadata, parseAssetId, parseChainId } from '@/core/chains/registry'
+import type { TransactionAssetAmount, TransactionAssetEffects } from '@/core/transactions/domain'
 import { EvmRpcError } from './evm-rpc-client'
 import { decodeErc20CalldataRequest } from './evm-contract-call-classification'
 
 export const EVM_HISTORY_LIMIT = 200
 export const EVM_ACTIVITY_ITEM_LIMIT = 2_000
-
-export interface TrackedErc20Asset {
-  readonly assetId: string
-  readonly contract: string
-  readonly decimals: number
-}
 
 export interface ReadEvmAddressActivityInput {
   readonly scope: ActivityScope
@@ -64,18 +58,28 @@ export interface IndexedTransaction {
   readonly input?: string
 }
 
-export interface IndexedTokenTransfer {
+export interface IndexedTokenTransfer extends TransactionAssetAmount {
   readonly transactionHash: string
   readonly blockHash?: string
   readonly blockHeight: number
   readonly confirmations: number
   readonly from: string
   readonly to: string
-  readonly amountRaw: string
   readonly nonce?: string
   readonly logIndex?: number
   readonly timestamp: number
-  readonly assetId: ReturnType<typeof parseAssetId>['id']
+}
+
+export function indexedTokenMetadata(symbol: unknown, decimals: unknown) {
+  try {
+    return parseAssetDisplayMetadata({ name: symbol, symbol, decimals })
+  } catch {
+    return undefined
+  }
+}
+
+function indexedTokenAmount({ assetId, amountRaw, metadata }: IndexedTokenTransfer) {
+  return { assetId, amountRaw, ...(metadata && { metadata }) }
 }
 
 export function indexedTransferLogIndex(value: unknown): number | undefined {
@@ -121,54 +125,6 @@ export function isZeroValueEvmTokenActivity(item: ActivityItem): boolean {
   )
 }
 
-export function isUntrackedEvmTokenActivity(
-  item: ActivityItem,
-  trackedAssetIds: ReadonlySet<string>
-): boolean {
-  if (item.source !== 'rpc' || !item.id.startsWith('rpc:evm:')) {
-    return false
-  }
-  const amount = item.snapshot?.primaryAmount
-  const tokenOnly = item.id.endsWith(':token')
-  if (amount) {
-    return (
-      (tokenOnly || item.kind === 'transfer' || item.kind === 'receive') &&
-      amount.assetId.includes('/erc20:') &&
-      !trackedAssetIds.has(amount.assetId)
-    )
-  }
-  if (!tokenOnly) return false
-  return !item.segments.some(segment =>
-    segment.evidence?.assetEffects?.changes.some(change => trackedAssetIds.has(change.assetId))
-  )
-}
-
-export function filterTrackedEvmTokenActivity(
-  item: ActivityItem,
-  trackedAssetIds: ReadonlySet<string>
-): ActivityItem | undefined {
-  if (isUntrackedEvmTokenActivity(item, trackedAssetIds)) return undefined
-  if (item.source !== 'rpc' || !item.id.startsWith('rpc:evm:') || !item.id.endsWith(':token')) {
-    return item
-  }
-  const segments = item.segments.map(segment => {
-    const effects = segment.evidence?.assetEffects
-    if (!effects) return segment
-    const changes = effects.changes.filter(change => trackedAssetIds.has(change.assetId))
-    if (changes.length === effects.changes.length) return segment
-    return Object.freeze({
-      ...segment,
-      evidence: Object.freeze({
-        ...segment.evidence,
-        assetEffects: Object.freeze({ ...effects, changes: Object.freeze(changes) })
-      })
-    })
-  })
-  return segments.every((segment, index) => segment === item.segments[index])
-    ? item
-    : Object.freeze({ ...item, segments: Object.freeze(segments) })
-}
-
 function directionFor(address: string, from: string, to: string | undefined) {
   if (from === address && to === address) return 'self' as const
   if (from === address) return 'outgoing' as const
@@ -199,12 +155,17 @@ function observedEffects(input: {
   readonly transfers: readonly IndexedTokenTransfer[]
   readonly partial: boolean
 }): TransactionAssetEffects | undefined {
-  const balance = new Map<string, bigint>()
-  const add = (assetId: string, amount: bigint) => {
+  const balance = new Map<TransactionAssetAmount['assetId'], bigint>()
+  const metadataByAsset = new Map<
+    TransactionAssetAmount['assetId'],
+    TransactionAssetAmount['metadata']
+  >()
+  const add = (assetId: TransactionAssetAmount['assetId'], amount: bigint) => {
     balance.set(assetId, (balance.get(assetId) ?? 0n) + amount)
   }
   const address = input.address.toLowerCase()
   for (const transfer of input.transfers) {
+    if (transfer.metadata) metadataByAsset.set(transfer.assetId, transfer.metadata)
     if (transfer.from.toLowerCase() === address) add(transfer.assetId, -BigInt(transfer.amountRaw))
     if (transfer.to.toLowerCase() === address) add(transfer.assetId, BigInt(transfer.amountRaw))
   }
@@ -228,8 +189,9 @@ function observedEffects(input: {
       nonzero
         .map(([assetId, amount]) =>
           Object.freeze({
-            assetId: parseAssetId(assetId).id,
+            assetId,
             amountRaw: (amount < 0n ? -amount : amount).toString(),
+            ...(metadataByAsset.has(assetId) ? { metadata: metadataByAsset.get(assetId) } : {}),
             direction: amount < 0n ? ('outgoing' as const) : ('incoming' as const)
           })
         )
@@ -305,7 +267,7 @@ function mapNormalActivityItem(
     (direction !== 'incoming' || !transaction.failed)
   const transferDirection = tokenTransfer ? tokenDirection : nativeTransfer ? direction : undefined
   const primaryAmount = tokenTransfer
-    ? { assetId: tokenTransfer.assetId, amountRaw: tokenTransfer.amountRaw }
+    ? indexedTokenAmount(tokenTransfer)
     : direction && transaction.valueRaw !== '0' && (direction !== 'incoming' || !transaction.failed)
       ? { assetId: nativeAssetId, amountRaw: transaction.valueRaw }
       : undefined
@@ -403,10 +365,7 @@ function mapTokenActivityItem(
       direction,
       ...(single
         ? {
-            primaryAmount: Object.freeze({
-              assetId: transfer.assetId,
-              amountRaw: transfer.amountRaw
-            })
+            primaryAmount: Object.freeze(indexedTokenAmount(transfer))
           }
         : {}),
       ...(single

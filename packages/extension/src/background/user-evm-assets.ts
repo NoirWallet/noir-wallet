@@ -15,7 +15,6 @@ import {
 import {
   ChromeDetectedEvmAssetCatalogRepository,
   ChromeUserEvmAssetCatalogRepository,
-  DetectedEvmAssetCoordinator,
   EvmTokenDiscoveryClient,
   UserEvmAssetCoordinator,
   createConfiguredEvmRpcClient
@@ -23,10 +22,16 @@ import {
 import { EvmTokenDiscoverySchedule } from '@/infrastructure/chains/evm/evm-token-discovery-schedule'
 import { ChromeTokenVisibilityRepository } from '@/infrastructure/portfolio/chrome-token-visibility'
 import { getCachedBackgroundRheaSwapTokens } from './rhea-swap'
-import { resolveSwapTokenAssetIds } from '@/core/services/intents-managed-assets'
+import { DetectedEvmAssetCoordinator } from '@/services/tokens/detected-evm-asset-coordinator'
+import { TokenTradabilityService } from '@/services/tokens/token-tradability'
 import type { AssetPriceStore } from '@/store/price/background'
 
 const tokenDiscoverySchedule = new EvmTokenDiscoverySchedule(DEFAULT_NETWORK)
+const tokenTradabilityOptions = { readCatalog: getCachedBackgroundRheaSwapTokens }
+export const backgroundTokenTradability = {
+  mainnet: new TokenTradabilityService('mainnet', tokenTradabilityOptions),
+  testnet: new TokenTradabilityService('testnet', tokenTradabilityOptions)
+}
 
 interface BackgroundUserEvmAssetRuntime {
   readonly coordinator: UserEvmAssetCoordinator
@@ -41,7 +46,8 @@ interface BackgroundUserEvmAssetRuntime {
 export async function createBackgroundUserEvmAssetRuntime(
   evmNetworks: readonly EvmNetworkConfig[],
   customEvmNetworks: readonly EvmNetworkConfig[],
-  prices: Pick<AssetPriceStore, 'clearUserAssetPool' | 'getTokenIcon'>
+  prices: Pick<AssetPriceStore, 'clearUserAssetPool' | 'getTokenIcon'>,
+  refreshSwapCatalog: () => Promise<void>
 ): Promise<BackgroundUserEvmAssetRuntime> {
   const chains = createInitialProductChainRegistry(DEFAULT_NETWORK, customEvmNetworks)
   const bundledAssets = createAssetRegistry(
@@ -71,23 +77,15 @@ export async function createBackgroundUserEvmAssetRuntime(
         ?.metadata.iconUrl ?? (await prices.getTokenIcon(assetId)),
     resolveRpc
   })
-  let swapTokens = getCachedBackgroundRheaSwapTokens()
-  let swapAssetIds = resolveSwapTokenAssetIds(swapTokens, DEFAULT_NETWORK, evmNetworks)
+  const tradability = backgroundTokenTradability[DEFAULT_NETWORK]
   const detectedCoordinator = new DetectedEvmAssetCoordinator({
     chains,
     repository: detectedRepository,
     discovery: new EvmTokenDiscoveryClient({ chains }),
     schedule: tokenDiscoverySchedule,
-    isExcluded: assetId => {
-      if (bundledAssets.inspect(assetId)) return true
-      if (DEFAULT_NETWORK !== 'mainnet') return false
-      const current = getCachedBackgroundRheaSwapTokens()
-      if (current !== swapTokens) {
-        swapTokens = current
-        swapAssetIds = resolveSwapTokenAssetIds(current, DEFAULT_NETWORK, evmNetworks)
-      }
-      return !swapAssetIds.has(assetId)
-    },
+    bundledAssets,
+    filterCandidates: candidates =>
+      tradability.filter(candidates, { evmNetworks, refreshCatalog: refreshSwapCatalog }),
     resolveIconUrl: assetId => prices.getTokenIcon(assetId),
     resolveRpc
   })

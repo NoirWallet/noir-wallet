@@ -13,10 +13,11 @@ import {
 import { Switch } from '../../components/ui/switch'
 import { WarningBox } from '../../components/ui/WarningBox'
 import { useWalletStore } from '@/store/wallet-store'
+import { toast } from '@/store/toast-store'
 import { useTransactionResultStore } from '@/store/transaction-result-store'
 import { zcashWalletRuntimeClient } from '@/popup/services/zcash-wallet-runtime-client'
 import { Icon } from '@iconify/react'
-import { AddressTypeLabel } from '@/popup/components/account/AddressType'
+import { ZcashFundingBadge } from '@/popup/components/zcash/ZcashFundingBadge'
 import { ExecutionAccountBadge } from '@/popup/components/account/ExecutionAccountSelector'
 import { formatAccountName, getAccountDisplayName, formatSortAddress } from '@/lib/format'
 import { AmountDisplay } from '@/popup/components/common/AmountDisplay'
@@ -30,6 +31,8 @@ import type { AddressType } from '@/types/wallet'
 
 import { cn } from '@/lib/utils'
 import { classifyError, getResponseErrorMessage } from '@/lib/errors'
+import { TRANSACTION_PENDING_MESSAGE } from '@/lib/transaction-status-copy'
+import { getZcashTransactionFailureMessage } from '@/popup/services/zcash-transaction-completion'
 import { formatBaseUnitDecimalAmount } from '@/lib/number-format'
 import {
   hasEnoughTransparentBalanceToShield,
@@ -57,6 +60,8 @@ import { Skeleton } from '@/popup/components/ui/skeleton'
 import {
   canRetryPendingApprovalLoad,
   parsePendingApprovalResponse,
+  readShieldDepositFee,
+  renewShieldDepositFee,
   type DAppApprovalRequest
 } from '@/popup/services/dapp-approval-request'
 import { useActiveAccountNetworks } from '@/popup/hooks/useActiveAccountNetworks'
@@ -70,7 +75,9 @@ import {
 import { parseNetworkFeeTier, type NetworkFeeTier } from '@/core/transactions/domain'
 import { parseEvmFeeSelection, type EvmFeeSelection } from '@/infrastructure/chains/evm'
 import { NETWORKS } from '@/config/networks'
-import { getBundledEvmAssetDefinitions } from '@/core/chains/registry/product-chain-definitions'
+import { evmApprovalIconChain } from '@/config/icons'
+import { readDisplayedErc20MetadataList } from '@/core/chains/evm/displayed-erc20-metadata'
+import { bundledTrustedErc20Metadata } from '@/popup/services/signing-review/evm-review-metadata'
 import {
   CopyFeedbackIcon,
   CopyToast,
@@ -233,6 +240,29 @@ export function Approval() {
   const [privacyRetryEnabled, setPrivacyRetryEnabled] = useState<boolean | null>(null)
   const [privacyNow, setPrivacyNow] = useState(Date.now())
   const decisionInFlight = useRef(false)
+  const shieldFeeSubscription = useRef<AbortController | null>(null)
+  const hasShieldDepositFee =
+    request?.action === 'shieldReceive' && 'networkFeeExpiresAt' in request.data
+  const shieldFeeDeadline = hasShieldDepositFee ? Number(data.networkFeeExpiresAt) || 0 : null
+  const applyShieldFee = useCallback((fee: ReturnType<typeof readShieldDepositFee>) => {
+    setData((previous: Record<string, unknown>) => ({
+      ...previous,
+      networkFee: fee.networkFee,
+      networkFeeExpiresAt: String(fee.expiresAt)
+    }))
+  }, [])
+  useLayoutEffect(() => {
+    if (!requestId || shieldFeeDeadline === null || isLoading || error) return
+    const controller = new AbortController()
+    shieldFeeSubscription.current = controller
+    void renewShieldDepositFee(requestId, shieldFeeDeadline, controller.signal).then(fee => {
+      if (fee && !controller.signal.aborted) applyShieldFee(fee)
+    })
+    return () => {
+      controller.abort()
+      shieldFeeSubscription.current = null
+    }
+  }, [requestId, shieldFeeDeadline, isLoading, error, applyShieldFee])
   const [showResult, setShowResult] = useState(false)
   const [walletReady, setWalletReady] = useState(false)
   const resultListenerRef = useRef<
@@ -265,6 +295,12 @@ export function Approval() {
     typeof data.enableNetwork?.icon === 'string'
       ? { label: data.enableNetwork.label, icon: data.enableNetwork.icon }
       : null
+  const evmConnectionNetwork =
+    isEvmConnect &&
+    typeof data.connectionNetwork?.label === 'string' &&
+    typeof data.connectionNetwork?.icon === 'string'
+      ? { label: data.connectionNetwork.label, icon: data.connectionNetwork.icon }
+      : evmNetworkToEnable
   const connectLabel = evmNetworkToEnable ? 'Enable EVM & Connect' : 'Connect'
   const isEvmNetwork = action === 'evmNetwork'
   const evmAddNetwork =
@@ -427,6 +463,30 @@ export function Approval() {
     }
   }
 
+  const handleEvmApprovalAmountChange = async (amountRaw: string) => {
+    if (!requestId) throw new Error('Approval request is unavailable')
+    setIsLoading(true)
+    try {
+      const response = (await chrome.runtime.sendMessage({
+        type: 'DAPP_EVM_APPROVAL_AMOUNT_CHANGE',
+        requestId,
+        amountRaw
+      })) as unknown
+      if (typeof response !== 'object' || response === null || Array.isArray(response)) {
+        throw new Error('The spending cap could not be updated')
+      }
+      const responseError = Reflect.get(response, 'error')
+      if (typeof responseError === 'string') throw new Error(responseError)
+      const updatedData = Reflect.get(response, 'data')
+      if (typeof updatedData !== 'object' || updatedData === null || Array.isArray(updatedData)) {
+        throw new Error('The wallet returned an invalid spending cap review')
+      }
+      setData(updatedData)
+    } finally {
+      setIsLoading(false)
+    }
+  }
+
   const handleEvmFeeSelectionChange = async (feeSelection: EvmFeeSelection) => {
     if (!requestId) throw new Error('Approval request is unavailable')
     setIsLoading(true)
@@ -569,7 +629,6 @@ export function Approval() {
           'sendTransaction',
           'signMessage',
           'shieldFunds',
-          'shieldConnect',
           'shieldReceive',
           'shieldTransfer'
         ].includes(parsed.request.action) &&
@@ -658,6 +717,7 @@ export function Approval() {
       return
     if (decisionInFlight.current) return
     decisionInFlight.current = true
+    shieldFeeSubscription.current?.abort()
 
     if (!approved) {
       setIsLoading(true)
@@ -733,9 +793,9 @@ export function Approval() {
             if (msg.success) {
               updateStep('submitted', { txHash: msg.txHash })
             } else if (msg.completionPending === true) {
-              updateStep('pending', { error: msg.error })
+              updateStep('pending', { error: TRANSACTION_PENDING_MESSAGE })
             } else {
-              updateStep('failed', { error: msg.error })
+              updateStep('failed', { error: getZcashTransactionFailureMessage(msg.error) })
             }
           }
         }
@@ -754,11 +814,13 @@ export function Approval() {
           throw new Error(
             getResponseErrorMessage(response) || 'The approval could not be completed'
           )
+        return
       } else {
         const response = (await chrome.runtime.sendMessage({
           type: 'DAPP_APPROVAL_RESULT',
           requestId,
           success: true,
+          ...(hasShieldDepositFee ? { feeZats: readShieldDepositFee(data).feeZats } : {}),
           ...(privacyTransferEligible
             ? { transferPrivacyRevision: data.transferPrivacyRevision }
             : {}),
@@ -766,28 +828,36 @@ export function Approval() {
             ? { selectedIds }
             : {}),
           ...(isMultichainConnect ? { selectedScopes } : {})
-        })) as { success?: boolean; error?: string } | undefined
-        if (response?.success !== true) {
+        })) as { success?: boolean; error?: string; review?: unknown } | undefined
+        if (hasShieldDepositFee && fetchedRequestId.current !== requestId) return
+        if (hasShieldDepositFee && response?.review !== undefined) {
+          applyShieldFee(readShieldDepositFee(response.review))
+        } else if (response?.success !== true) {
           throw new Error(
             getResponseErrorMessage(response) || 'The approval could not be completed'
           )
+        } else {
+          window.close()
+          return
         }
-        window.close()
       }
     } catch (err) {
+      if (hasShieldDepositFee && fetchedRequestId.current !== requestId) return
       if (resultListenerRef.current) {
         chrome.runtime.onMessage.removeListener(resultListenerRef.current)
         resultListenerRef.current = null
       }
       if (action === 'exportViewingKey') {
         setError('Could not share the Zcash viewing key. Ask the site to try again.')
+      } else if (hasShieldDepositFee) {
+        toast.error(classifyError(err).userMessage)
       } else {
         console.error('Failed to send decision:', err)
         setError(classifyError(err).userMessage)
       }
-      setIsLoading(false)
-      decisionInFlight.current = false
     }
+    setIsLoading(false)
+    decisionInFlight.current = false
   }
 
   if (error) {
@@ -795,9 +865,11 @@ export function Approval() {
       <div className="page-container h-full flex flex-col">
         <div className="flex-1 flex items-center justify-center">
           <div className="w-full px-5 text-center space-y-4">
-            <Icon icon="lucide:alert-circle" className="w-16 h-16 text-destructive mx-auto" />
-            <h2 className="text-xl font-semibold">Request Error</h2>
+            <Icon icon="lucide:triangle-alert" className="mx-auto size-9 text-warning" />
+            <h2 className="text-xl font-semibold">Request not completed</h2>
             <InlineError
+              tone="muted"
+              role="alert"
               message={error}
               onRetry={canRetryLoad ? () => setLoadAttempt(value => value + 1) : undefined}
             />
@@ -964,8 +1036,11 @@ export function Approval() {
         return (
           <div className="space-y-4">
             <DAppConnectionHeader domain={dappDomain} pageUrl={dappPageUrl} />
-            {evmNetworkToEnable && (
-              <DAppNetworkCard chain={evmNetworkToEnable.icon} network={evmNetworkToEnable.label} />
+            {evmConnectionNetwork && (
+              <DAppNetworkCard
+                chain={evmConnectionNetwork.icon}
+                network={evmConnectionNetwork.label}
+              />
             )}
             {accounts.length === 0 && (
               <div className="rounded-xl border border-border bg-card/35 p-3">
@@ -1132,9 +1207,9 @@ export function Approval() {
         const canEdit = accounts.length > 1
         const renderAddresses = (addrs: { transparent: string; shielded: string }) => (
           <div className="mt-1.5 space-y-1">
-            {(['shielded', 'transparent'] as AddressType[]).map(type => (
+            {(['shielded', 'transparent'] as const).map(type => (
               <div key={type} className="flex items-center gap-2">
-                <AddressTypeLabel type={type} size="sm" />
+                <ZcashFundingBadge address={addrs[type]} />
                 <span className="text-[11px] text-muted-foreground font-mono truncate flex-1">
                   {formatSortAddress(addrs[type])}
                 </span>
@@ -1161,17 +1236,7 @@ export function Approval() {
                     <div className="text-xs text-muted-foreground">Connected Account</div>
                   </div>
                 </div>
-                <div className="space-y-2">
-                  {currentAccount &&
-                    (['shielded', 'transparent'] as AddressType[]).map(type => (
-                      <div key={type} className="flex items-center gap-2">
-                        <AddressTypeLabel type={type} size="sm" />
-                        <div className="text-xs text-muted-foreground font-mono truncate flex-1">
-                          {formatSortAddress(currentAccount.addresses[type])}
-                        </div>
-                      </div>
-                    ))}
-                </div>
+                {currentAccount && renderAddresses(currentAccount.addresses)}
               </div>
             ) : editingAccounts ? (
               <div className="space-y-3">
@@ -1310,8 +1375,7 @@ export function Approval() {
                 <div className="grid grid-cols-[88px_minmax(0,1fr)] gap-3">
                   <span className="text-xs text-muted">Funding source</span>
                   <span className="flex items-center justify-end gap-2 text-xs text-foreground/90">
-                    <AddressTypeLabel type={fundingSource} size="sm" />
-                    {fundingSource === 'transparent' ? 'Transparent' : 'Shield'}
+                    <ZcashFundingBadge source={fundingSource} />
                   </span>
                 </div>
               </div>
@@ -1474,31 +1538,31 @@ export function Approval() {
     }
   }
 
-  const evmTokenMetadata = getBundledEvmAssetDefinitions(currentNetwork)
-    .filter(
-      asset =>
-        asset.chainId === (evmMessageSummary?.chainId ?? evmTransactionSummary?.chainId) &&
-        asset.namespace === 'erc20' &&
-        asset.verification === 'trusted'
-    )
-    .map(asset => ({
-      contractAddress: asset.reference,
-      symbol: asset.metadata.symbol,
-      decimals: asset.metadata.decimals
-    }))
+  const evmTokenMetadata = bundledTrustedErc20Metadata(
+    currentNetwork,
+    evmMessageSummary?.chainId ?? evmTransactionSummary?.chainId
+  )
+  const evmDisplayTokenMetadata = readDisplayedErc20MetadataList(data.displayTokenMetadata)
 
   if (isEvmMessage && evmMessageSummary) {
     return (
       <SigningSummaryReview
         summary={evmMessageSummary}
         chainName="EVM"
-        iconChain={typeof data.iconChain === 'string' ? data.iconChain : 'evm'}
+        iconChain={evmApprovalIconChain(
+          evmMessageSummary.chainId,
+          typeof data.iconChain === 'string' ? data.iconChain : undefined
+        )}
         networkName={typeof data.chainName === 'string' ? data.chainName : 'Unknown network'}
         accountName={accountDisplayName}
         accountAddress={evmMessageSummary.fields.signer}
         source={{ kind: 'dapp', domain: dappDomain, pageUrl: dappPageUrl }}
         accountMode={evmExecutionMode}
-        evmPresentation={{ tokenMetadata: evmTokenMetadata }}
+        evmPresentation={{
+          tokenMetadata: evmTokenMetadata,
+          displayTokenMetadata: evmDisplayTokenMetadata
+        }}
+        typedDataJson={typeof data.typedDataJson === 'string' ? data.typedDataJson : undefined}
         isSubmitting={isLoading}
         onReject={() => void handleDecision(false)}
         onConfirm={() => void handleDecision(true)}
@@ -1664,7 +1728,10 @@ export function Approval() {
       <SigningSummaryReview
         summary={evmTransactionSummary}
         chainName="EVM"
-        iconChain={typeof data.iconChain === 'string' ? data.iconChain : 'evm'}
+        iconChain={evmApprovalIconChain(
+          evmTransactionSummary.chainId,
+          typeof data.iconChain === 'string' ? data.iconChain : undefined
+        )}
         networkName={typeof data.chainName === 'string' ? data.chainName : 'Unknown network'}
         accountName={accountDisplayName}
         accountAddress={evmTransactionSummary.fields.from}
@@ -1676,8 +1743,11 @@ export function Approval() {
         evmPresentation={{
           nativeCurrency: { symbol: nativeSymbol, decimals: nativeDecimals },
           directContract: data.privacyRoute === 'direct-contract',
-          tokenMetadata: evmTokenMetadata
+          tokenMetadata: evmTokenMetadata,
+          displayTokenMetadata: evmDisplayTokenMetadata
         }}
+        siteAmountRaw={typeof data.siteAmountRaw === 'string' ? data.siteAmountRaw : undefined}
+        onEditSpendingCap={handleEvmApprovalAmountChange}
         feeControl={
           data.feeEditingAvailable ? (
             <NetworkFeeTierPicker
@@ -1852,11 +1922,12 @@ export function Approval() {
     )
   }
 
-  if (action === 'shieldConnect' || action === 'shieldReceive' || action === 'shieldTransfer') {
+  if (action === 'shieldReceive' || action === 'shieldTransfer') {
     return (
       <ShieldDappApproval
         action={action}
         data={data}
+        showExactNetworkFee={hasShieldDepositFee}
         domain={dappDomain}
         pageUrl={dappPageUrl}
         accountDisplayName={accountDisplayName}

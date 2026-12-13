@@ -6,6 +6,8 @@ import {
   type KeyringSessionDescriptor
 } from '@/core/keyring/ports'
 import { parseRawEncryptedVault, readRecord } from '../multichain/raw-wallet-engine'
+import { isZcashAccountIndex } from '@/core/wallet/account-index'
+import type { Network } from '@/types'
 import {
   parseV1EncryptedCredentialEnvelope,
   type V1EncryptedCredentialEnvelope
@@ -18,6 +20,7 @@ export interface CredentialSessionUnlockCredential {
   readonly keyDomainId: string
   readonly credentialGenerationId: string
   readonly zcashEnvelope?: V1EncryptedCredentialEnvelope
+  readonly zcashAccounts?: { readonly network: Network; readonly accountIndexes: readonly number[] }
   readonly multichainVault: ReturnType<typeof parseRawEncryptedVault>
 }
 
@@ -107,14 +110,29 @@ export function parseCredentialSessionUnlockInput(value: unknown): CredentialSes
     assertExactKeys(
       credential,
       ['keyDomainId', 'credentialGenerationId', 'multichainVault'],
-      credential.zcashEnvelope === undefined ? [] : ['zcashEnvelope']
+      credential.zcashEnvelope === undefined ? [] : ['zcashEnvelope', 'zcashAccounts']
     )
+    let zcashAccounts: CredentialSessionUnlockCredential['zcashAccounts']
+    if (credential.zcashAccounts !== undefined) {
+      const accounts = readRecord(credential.zcashAccounts, 'Zcash accounts')
+      assertExactKeys(accounts, ['network', 'accountIndexes'])
+      const { network, accountIndexes } = accounts
+      if (
+        (network !== 'mainnet' && network !== 'testnet') ||
+        !Array.isArray(accountIndexes) ||
+        !accountIndexes.every(isZcashAccountIndex) ||
+        new Set(accountIndexes).size !== accountIndexes.length
+      )
+        throw new Error('Invalid Zcash accounts')
+      zcashAccounts = { network, accountIndexes: Object.freeze([...accountIndexes]) }
+    }
     const keyDomainId = parseSessionKeyDomainId(credential.keyDomainId)
     if (seen.has(keyDomainId)) throw new Error('Duplicate credential session KeyDomain')
     seen.add(keyDomainId)
     return Object.freeze({
       keyDomainId,
       credentialGenerationId: parseCredentialGenerationId(credential.credentialGenerationId),
+      ...(zcashAccounts && { zcashAccounts }),
       ...(credential.zcashEnvelope === undefined
         ? {}
         : { zcashEnvelope: parseV1EncryptedCredentialEnvelope(credential.zcashEnvelope) }),

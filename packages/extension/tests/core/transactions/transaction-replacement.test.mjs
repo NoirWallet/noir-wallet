@@ -4,7 +4,8 @@ import {
   applyTransactionBroadcast,
   canSpeedUp,
   getTransactionRecoveryAction,
-  resolveSpeedUpAmount
+  resolveSpeedUpAmount,
+  zcashWorkerBroadcastResult
 } from '../../../src/lib/transaction-replacement.ts'
 import { isTransactionStatusUpdatedMessage } from '../../../src/types/transaction-messages.ts'
 import { applyLocalZcashActivityWrite } from '../../../src/core/wallet/local-zcash-activity.ts'
@@ -169,6 +170,118 @@ test.describe('Speed Up replacement lifecycle', () => {
       expect(applyLocalZcashActivityWrite(referenced, discard).transactions).toBe(referenced)
     }
   })
+
+  for (const route of ['payment', 'RHEA swap', 'Confidential swap'])
+    test(`a reviewed NU8 ${route} is claimed once and preserves uncertain submission`, () => {
+      const swap = route !== 'payment'
+      const review = {
+        intent: 'payment',
+        sourceAddress: 'source',
+        feeZats: '10000',
+        quoteId: 'quote',
+        max: !swap
+      }
+      const depositAddress = 'tmDeposit'
+      const quoteBinding = swap
+        ? {
+            ...(route === 'RHEA swap'
+              ? { provider: 'rhea-cross-chain-dex', executionId: 'rhea-execution' }
+              : {
+                  provider: 'near-intents',
+                  recipientType: 'CONFIDENTIAL_INTENTS',
+                  userAction: 'swap',
+                  fundingSource: 'bonsai',
+                  sourceAddress: review.sourceAddress,
+                  refundTo: review.sourceAddress
+                }),
+            quoteHandle: 'swap-quote',
+            isCrossChain: true,
+            depositAddress,
+            recipient: 'tmRecipient',
+            deadline: Date.now() + 60_000
+          }
+        : undefined
+      const send = transaction({
+        status: 'pending',
+        txHash: '',
+        from: 'source',
+        fromType: 'bonsai',
+        nu8: review,
+        ...(swap ? { type: 'swap', depositAddress, quoteBinding } : {})
+      })
+      const binding = {
+        network: send.network,
+        walletId: 'wallet',
+        accountId: 'account',
+        to: swap ? depositAddress : send.to,
+        fundingSource: send.fromType,
+        amountZats: '5000000',
+        review,
+        quoteBinding
+      }
+      const claim = { kind: 'begin-background-send', id: send.id, nu8: binding }
+      expect(() => applyLocalZcashActivityWrite([{ ...send, to: 'substituted' }], claim)).toThrow(
+        'does not match the reviewed transaction'
+      )
+      if (route === 'RHEA swap') {
+        const changed = { ...send, quoteBinding: { ...quoteBinding, executionId: 'changed' } }
+        expect(() => applyLocalZcashActivityWrite([changed], claim)).toThrow(
+          'does not match the reviewed transaction'
+        )
+      }
+      if (route === 'Confidential swap') {
+        const changed = {
+          ...send,
+          from: 'other-source',
+          nu8: { ...review, sourceAddress: 'other-source' }
+        }
+        const changedClaim = {
+          ...claim,
+          nu8: { ...binding, review: changed.nu8 }
+        }
+        expect(() => applyLocalZcashActivityWrite([changed], changedClaim)).toThrow(
+          'does not match the reviewed transaction'
+        )
+      }
+      const claimed = applyLocalZcashActivityWrite([send], claim).transactions
+      expect(applyLocalZcashActivityWrite(claimed, claim).transactions).toBe(claimed)
+
+      const duplicate = { ...send, id: 'duplicate' }
+      const duplicateClaim = { ...claim, id: duplicate.id }
+      expect(() => applyLocalZcashActivityWrite([...claimed, duplicate], duplicateClaim)).toThrow(
+        'already been submitted'
+      )
+
+      const hash = 'f'.repeat(64)
+      const result = zcashWorkerBroadcastResult(
+        'transaction.send',
+        {
+          status: 'unknown',
+          txIds: [hash],
+          finalTxId: hash,
+          transactions: [{ txId: hash, status: 'unknown' }]
+        },
+        true
+      )
+      const broadcast = applyLocalZcashActivityWrite(claimed, {
+        kind: 'worker-broadcast',
+        walletId: 'wallet',
+        context: { accountKey: 'testnet_wallet_account', transactionId: send.id },
+        result
+      }).transactions
+      expect(broadcast[0]).toMatchObject({
+        status: 'pending',
+        txHash: hash,
+        submissionUnknown: true
+      })
+      expect(
+        applyLocalZcashActivityWrite(broadcast, { kind: 'discard-unsubmitted-send', id: send.id })
+          .transactions
+      ).toBe(broadcast)
+      expect(() => applyLocalZcashActivityWrite([...broadcast, duplicate], duplicateClaim)).toThrow(
+        'already been submitted'
+      )
+    })
 
   test('keeps Speed Up available when the replacement never broadcasts', () => {
     const original = transaction()

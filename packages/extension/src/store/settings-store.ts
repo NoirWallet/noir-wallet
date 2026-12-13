@@ -64,14 +64,14 @@ function parsePortfolioChainSelectionByAccount(
   )
 }
 
-function parseEnabledScopes(value: unknown): Readonly<Record<string, true>> {
+function parseEnabledScopes(value: unknown, limit = 64): Readonly<Record<string, true>> {
   if (typeof value !== 'object' || value === null || Array.isArray(value)) return {}
   return Object.fromEntries(
     Object.entries(value)
       .filter(
         ([scopeKey, expanded]) => scopeKey.length > 0 && scopeKey.length <= 512 && expanded === true
       )
-      .slice(0, 64)
+      .slice(0, limit)
   )
 }
 
@@ -126,6 +126,8 @@ interface SettingsStore {
   portfolioChainSelectionByAccount: Readonly<Record<string, readonly string[]>>
   expandedPortfolioChainLists: Readonly<Record<string, true>>
   incognitoCardScopes: Readonly<Record<string, true>>
+  importedAccountPreferences: Readonly<Record<string, true>>
+  setImportedAccountPreference: (key: string, enabled: boolean) => void
   ledgerSigningTransportByWallet: Readonly<Record<string, 'usb' | 'bluetooth'>>
   sidePanelMode: boolean
   isSidePanelModeLoaded: boolean
@@ -161,6 +163,14 @@ export const useSettingsStore = create<SettingsStore>()(
       portfolioChainSelectionByAccount: {},
       expandedPortfolioChainLists: {},
       incognitoCardScopes: {},
+      importedAccountPreferences: {},
+      setImportedAccountPreference: (key, enabled) =>
+        set(state => {
+          const next = { ...state.importedAccountPreferences }
+          if (enabled) next[key] = true
+          else delete next[key]
+          return { importedAccountPreferences: next }
+        }),
       ledgerSigningTransportByWallet: {},
       sidePanelMode: DEFAULT_SIDE_PANEL_MODE,
       isSidePanelModeLoaded: false,
@@ -341,6 +351,7 @@ export const useSettingsStore = create<SettingsStore>()(
           ),
           expandedPortfolioChainLists: parseEnabledScopes(value.expandedPortfolioChainLists),
           incognitoCardScopes: parseEnabledScopes(value.incognitoCardScopes),
+          importedAccountPreferences: parseEnabledScopes(value.importedAccountPreferences, 512),
           ledgerSigningTransportByWallet: parseLedgerSigningTransportByWallet(
             value.ledgerSigningTransportByWallet
           ),
@@ -367,6 +378,7 @@ export const useSettingsStore = create<SettingsStore>()(
         portfolioChainSelectionByAccount: state.portfolioChainSelectionByAccount,
         expandedPortfolioChainLists: state.expandedPortfolioChainLists,
         incognitoCardScopes: state.incognitoCardScopes,
+        importedAccountPreferences: state.importedAccountPreferences,
         ledgerSigningTransportByWallet: state.ledgerSigningTransportByWallet
       })
     }

@@ -22,6 +22,7 @@ export interface RpcRegistryChain {
   label: string
   iconChain: string
   probe: RpcProbeKind
+  bonsaiEnabled?: { chromeStore: boolean; nonStore: boolean }
   endpoints: RpcRegistryEndpoint[]
 }
 
@@ -62,7 +63,7 @@ const TESTNET = 'testnet'
 
 export const RPC_REGISTRY: RpcRegistryDocument = {
   version: RPC_REGISTRY_SCHEMA_VERSION,
-  updatedAt: '2026-12-02T00:00:00.000Z',
+  updatedAt: '2026-12-13T00:00:00.000Z',
   chains: [
     {
       id: 'zcash-mainnet',
@@ -71,6 +72,7 @@ export const RPC_REGISTRY: RpcRegistryDocument = {
       label: 'Zcash',
       iconChain: 'zec',
       probe: 'zcash-lightwalletd-grpc-web',
+      bonsaiEnabled: { chromeStore: false, nonStore: true },
       endpoints: [
         {
           id: 'deltarpc-web-2',
@@ -271,8 +273,7 @@ export const RPC_REGISTRY: RpcRegistryDocument = {
 }
 
 export const ZCASH_RPC_REGISTRY: RpcRegistryDocument = {
-  version: RPC_REGISTRY_SCHEMA_VERSION,
-  updatedAt: '2026-12-02T00:00:00.000Z',
+  ...RPC_REGISTRY,
   chains: RPC_REGISTRY.chains.filter(chain => chain.id === 'zcash-mainnet')
 }
 

@@ -47,12 +47,14 @@ export function resolveChainExplorerTarget(
     })
   }
   if (chainId === getZcashChainId(network)) {
-    return network === 'mainnet'
-      ? Object.freeze({
-          baseUrl: getBlockExplorerBaseUrl('zcash'),
-          transactionPath: getBlockExplorerTransactionPath('zcash')
-        })
-      : Object.freeze({ baseUrl: getNetworkConfig(network).explorerUrl, transactionPath: 'tx' })
+    if (network === 'testnet') {
+      const baseUrl = getNetworkConfig(network).explorerUrl
+      return baseUrl ? Object.freeze({ baseUrl, transactionPath: 'tx' }) : null
+    }
+    return Object.freeze({
+      baseUrl: getBlockExplorerBaseUrl('zcash'),
+      transactionPath: getBlockExplorerTransactionPath('zcash')
+    })
   }
   if (chainId === getBitcoinChainId(network)) {
     return Object.freeze({

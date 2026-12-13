@@ -6,7 +6,9 @@ import { formatSortAddress } from '@/lib/format'
 import { getTransactionStatusToneClassName } from '@/lib/transaction-status-presentation'
 import { TokenIcon } from '../tokens/TokenIcon'
 import { ChainIcon } from '../common/ChainIcon'
+import { useZcashFundingLabels } from '../zcash/ZcashFundingBadge'
 import {
+  activityFundingLabel,
   getActivityRowTextPresentation,
   getActivitySendSubtitle,
   getActivityAccountRouteLabel,
@@ -37,6 +39,9 @@ import { SMALL_TRANSFER_WARNING } from '@/popup/services/activity-small-transfer
 import { Tooltip } from '../ui/tooltip'
 import type { TransactionAssetAmount } from '@/core/transactions/domain'
 import { getActivityAction, type ActivityPerspective } from '@/popup/services/activity-action-label'
+
+const activityRowClassName =
+  'home-list-row wallet-interactive grid min-h-[72px] w-full min-w-0 grid-cols-[36px_minmax(0,1fr)_minmax(0,45%)] items-center gap-3 px-4 py-3 text-left enabled:hover:bg-foreground/6 enabled:active:bg-foreground/10 focus-visible:bg-foreground/6 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-primary disabled:pointer-events-none'
 
 interface MultichainActivityRowProps {
   readonly item: ActivityItem
@@ -139,6 +144,7 @@ function RouteActivityRow({
   readonly onClick?: (item: ActivityItem) => void
   readonly smallTransferWarning?: boolean
 }) {
+  const labels = useZcashFundingLabels()
   const status = getActivityStatusPresentation(item)
   const action = getActivityRouteTitle(item, presentation, perspective)
   const focus = getActivityAction(item, perspective, presentation).side
@@ -161,12 +167,10 @@ function RouteActivityRow({
     presentation.sourceFundingSource ||
     presentation.destinationFundingSource ||
     isOwnedAccountTransfer(presentation)
-      ? getActivityAccountRouteLabel(presentation)
+      ? getActivityAccountRouteLabel(presentation, labels)
       : networkRoute
   const destinationMode = presentation.destinationFundingSource
-    ? presentation.destinationFundingSource === 'shielded'
-      ? 'Zcash Shield'
-      : 'Transparent'
+    ? activityFundingLabel(presentation.destinationFundingSource, labels)
     : presentation.destinationAccountMode
   const subtitle = isSwap
     ? swapRoute
@@ -223,10 +227,7 @@ function RouteActivityRow({
           .filter(Boolean)
           .join(', ')}
         onClick={() => onClick?.(item)}
-        className={cn(
-          'wallet-interactive grid min-h-[72px] w-full min-w-0 grid-cols-[36px_minmax(0,1fr)_minmax(0,45%)] items-center gap-3 px-4 py-3 text-left enabled:hover:bg-foreground/6 enabled:active:bg-foreground/10 focus-visible:bg-foreground/6 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-primary disabled:pointer-events-none',
-          smallTransferWarning && 'pr-9'
-        )}
+        className={cn(activityRowClassName, smallTransferWarning && 'pr-9')}
         disabled={!onClick}
       >
         {isSwap ? (
@@ -302,6 +303,7 @@ export function MultichainActivityRow({
   smallTransferWarning,
   settledDestination
 }: MultichainActivityRowProps) {
+  const labels = useZcashFundingLabels()
   const changes = getActivityDisplayChanges(item, assetMetadata)
   const observed =
     getActivityAssetEffects(item) !== undefined &&
@@ -371,7 +373,8 @@ export function MultichainActivityRow({
           destinationNetwork: resolvedNetworkName
         }
       : undefined,
-    chainMetadata
+    chainMetadata,
+    labels
   )
   const showStatus = item.status !== 'final'
   const isCancelled = item.status === 'failed' && item.failureCode === 'user-rejected'
@@ -393,7 +396,7 @@ export function MultichainActivityRow({
         aria-label={`View ${accessibleTitle} details on ${resolvedNetworkName}`}
         onClick={() => onClick?.(item)}
         className={cn(
-          'wallet-interactive grid min-h-[72px] w-full min-w-0 grid-cols-[36px_minmax(0,1fr)_minmax(0,45%)] items-center gap-3 px-4 py-3 text-left enabled:hover:bg-foreground/6 enabled:active:bg-foreground/10 focus-visible:bg-foreground/6 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-primary disabled:pointer-events-none',
+          activityRowClassName,
           isCancelled && 'opacity-60',
           smallTransferWarning && 'pr-9'
         )}
@@ -407,14 +410,7 @@ export function MultichainActivityRow({
 
         <div className="min-w-0">
           <div className="flex min-w-0 items-center gap-1.5">
-            <p
-              className={cn(
-                'min-w-0 truncate text-sm font-medium',
-                status.tone === 'error' && !isCancelled && 'text-danger'
-              )}
-            >
-              {accessibleTitle}
-            </p>
+            <p className="min-w-0 truncate text-sm font-medium">{accessibleTitle}</p>
             {item.accountMode === 'private' && <ExecutionAccountBadge mode="private" iconOnly />}
           </div>
           <p className="truncate text-xs text-muted" title={subtitle}>
@@ -459,11 +455,7 @@ export function MultichainActivityRow({
             <p
               className={cn(
                 'mt-1 truncate text-xs font-medium',
-                status.tone === 'error'
-                  ? isCancelled
-                    ? 'text-muted'
-                    : 'text-danger'
-                  : getTransactionStatusToneClassName(status.tone)
+                isCancelled ? 'text-muted' : getTransactionStatusToneClassName(status.tone)
               )}
             >
               {status.label}

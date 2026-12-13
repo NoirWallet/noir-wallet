@@ -5,7 +5,8 @@ import {
   fetchWithTimeout,
   jsonRequestInit
 } from '@/lib/fetch-utils'
-import { classifyRheaQuoteFailure } from './rhea-swap-quote-failure'
+import { classifyRheaBuildFailure, classifyRheaQuoteFailure } from './rhea-swap-quote-failure'
+import { logger } from '@/lib/logger'
 import {
   getRheaSwapMinimumAmountMessage,
   RheaSwapHttpError,
@@ -122,7 +123,9 @@ export class RheaSwapApi {
         const failure =
           error instanceof RheaSwapHttpError
             ? error
-            : new RheaSwapHttpError('HTTP_ERROR', stage, 'Network request failed', true)
+            : new RheaSwapHttpError('HTTP_ERROR', stage, 'Network request failed', true, error)
+        if (!options.signal?.aborted)
+          logger.error(`[Swap] ${stage} request failed`, undefined, undefined, failure)
         if (
           !options.retryable ||
           !failure.retryable ||
@@ -172,19 +175,26 @@ export class RheaSwapApi {
       })
       let payload: unknown
       const bytes = await response.arrayBuffer()
+      const text = new TextDecoder().decode(bytes)
       try {
-        payload = JSON.parse(new TextDecoder().decode(bytes))
-      } catch {
+        payload = JSON.parse(text)
+      } catch (error) {
         if (response.ok) {
           throw new RheaSwapHttpError(
             'INVALID_API_RESPONSE',
             stage,
-            'RHEA Swap returned invalid JSON'
+            'RHEA Swap returned invalid JSON',
+            false,
+            error
           )
         }
+        payload = text
       }
       if (stage === 'quote') {
         const failure = classifyRheaQuoteFailure(payload, response.status, bytes.byteLength)
+        if (failure) throw failure
+      } else if (stage === 'build') {
+        const failure = classifyRheaBuildFailure(payload, response.status)
         if (failure) throw failure
       }
       const minimum = safeProviderMessage(payload)
@@ -205,7 +215,8 @@ export class RheaSwapApi {
               : code === 'RATE_LIMITED'
                 ? 'RHEA Swap rate limited'
                 : `RHEA Swap HTTP ${status}`),
-          status === 429 || status >= 500
+          status === 429 || status >= 500,
+          payload === '' ? undefined : payload
         )
       }
       if (
@@ -220,7 +231,13 @@ export class RheaSwapApi {
         )
       }
       if (payload.code !== 0) {
-        throw new RheaSwapHttpError('API_ERROR', stage, minimum ?? 'RHEA Swap request failed')
+        throw new RheaSwapHttpError(
+          'API_ERROR',
+          stage,
+          minimum ?? 'RHEA Swap request failed',
+          false,
+          payload
+        )
       }
       if (!('data' in payload)) {
         throw new RheaSwapHttpError(
@@ -236,16 +253,18 @@ export class RheaSwapApi {
         throw new RheaSwapHttpError('REQUEST_ABORTED', stage, 'Request aborted')
       }
       if (error instanceof FetchTimeoutError) {
-        throw new RheaSwapHttpError('REQUEST_TIMEOUT', stage, error.message, true)
+        throw new RheaSwapHttpError('REQUEST_TIMEOUT', stage, error.message, true, error)
       }
       if (error instanceof FetchResponseTooLargeError) {
         throw new RheaSwapHttpError(
           'INVALID_API_RESPONSE',
           stage,
-          'RHEA Swap response is too large'
+          'RHEA Swap response is too large',
+          false,
+          error
         )
       }
-      throw new RheaSwapHttpError('HTTP_ERROR', stage, 'Network request failed', true)
+      throw new RheaSwapHttpError('HTTP_ERROR', stage, 'Network request failed', true, error)
     }
   }
 

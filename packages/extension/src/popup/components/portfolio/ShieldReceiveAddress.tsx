@@ -25,6 +25,7 @@ import {
 import { TransactionNotice } from '@/popup/components/transaction/TransactionNotice'
 import { QuoteFeeAmount } from '@/popup/components/transaction/QuoteFeeAmount'
 import { Skeleton } from '@/popup/components/ui/skeleton'
+import { ZcashFundingBadge } from '../zcash/ZcashFundingBadge'
 import { ShieldProviderLogo, SHIELD_PROVIDERS } from './shield-providers'
 import { TokenIcon } from '@/popup/components/tokens/TokenIcon'
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/popup/components/ui/dialog'
@@ -584,13 +585,13 @@ export function ShieldReceiveAddress({
               {refundAccount && (
                 <span className="flex items-center justify-end gap-2">
                   <span className="truncate">{refundAccount.accountDisplayName}</span>
-                  <span className="shrink-0 text-xs text-muted">
-                    {refundIsPrivate
-                      ? 'Incognito'
-                      : refundNetwork?.chain.family === 'zcash'
-                        ? 'Transparent'
-                        : 'Public'}
-                  </span>
+                  {!refundIsPrivate && refundNetwork?.chain.family === 'zcash' ? (
+                    <ZcashFundingBadge address={currentRecord.refundAddress} />
+                  ) : (
+                    <span className="shrink-0 text-xs text-muted">
+                      {refundIsPrivate ? 'Incognito' : 'Public'}
+                    </span>
+                  )}
                 </span>
               )}
               <span

@@ -3,7 +3,7 @@ import { SETTINGS_STORAGE_KEY, useSettingsStore } from '@/store/settings-store'
 import { SWAP_PREFERENCES_STORAGE_KEY, useSwapPreferences } from '@/store/swap-store'
 import { useTransactionResultStore } from '@/store/transaction-result-store'
 import { rehydrateWalletStore, useWalletStore } from '@/store/wallet-store'
-import { watchZcashBalance } from '@/store/balance'
+import { watchZcashBalance, watchZcashSyncProgress } from '@/store/balance'
 import { useIncognitoSetupStore } from '@/store/incognito-setup-store'
 import { DAPP_EXECUTION_MODE_STORAGE_KEY } from '@/core/dapp/dapp-execution-mode'
 import { didCredentialSessionEnd } from '@/core/wallet/credential-session-state'
@@ -59,6 +59,8 @@ export function usePersistedExtensionContextSync(): void {
     chrome.storage.onChanged.addListener(handleStorageChanged)
     return () => chrome.storage.onChanged.removeListener(handleStorageChanged)
   }, [])
+
+  useEffect(() => watchZcashSyncProgress(), [])
 
   useEffect(() => {
     if (walletId && accountId) return watchZcashBalance(network, walletId, accountId)

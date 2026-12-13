@@ -1,5 +1,5 @@
 import type { SwapStatusType } from '@/core/services/intents-api'
-import { WALLET_CONFIG } from '@/config/wallet'
+import { ZCASH_CONFIRMATIONS } from '@/config/wallet'
 
 export const INTENTS_PROGRESS_STALE_MS = 60 * 60 * 1000
 
@@ -9,11 +9,7 @@ export function getIntentsExplorerUrl(depositAddress: string): string {
 
 export function getZcashDestinationCatchUpThreshold(confirmations: number): number {
   if (!Number.isSafeInteger(confirmations) || confirmations <= 0) return 0
-  if (confirmations >= WALLET_CONFIG.SPENDABILITY_CONFIRMATIONS) {
-    return WALLET_CONFIG.SPENDABILITY_CONFIRMATIONS
-  }
-  if (confirmations >= WALLET_CONFIG.MIN_CONFIRMATIONS) return WALLET_CONFIG.MIN_CONFIRMATIONS
-  return 1
+  return confirmations >= ZCASH_CONFIRMATIONS ? ZCASH_CONFIRMATIONS : 1
 }
 
 export interface IntentsProgressEntry {

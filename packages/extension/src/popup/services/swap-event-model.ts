@@ -5,6 +5,7 @@ import { ASSET_PRICE_FRESH_MS } from '@/core/prices'
 import type { TrackOptions } from '@/lib/analytics'
 import { sanitizeAnalyticsAmount } from '@/lib/analytics/collector-metrics'
 import Big from '@/lib/big'
+import type { FundingSource } from '@/types/wallet'
 
 export function hasSubmittedRheaOrigin(graph: TransactionGraph): boolean {
   if (graph.root.intent?.protocol?.provider !== 'rhea-cross-chain-dex') return false
@@ -30,8 +31,8 @@ export function projectSwapCollector(input: {
   readonly isTransfer: boolean
   readonly isZecSource: boolean
   readonly isZecDestination: boolean
-  readonly fundingSource?: 'shielded' | 'transparent'
-  readonly zecDestinationType?: 'shielded' | 'transparent'
+  readonly fundingSource?: FundingSource
+  readonly zecDestinationType?: FundingSource
   readonly executionSourceMode: 'main' | 'private'
   readonly destinationMode: 'main' | 'private'
   readonly hasExternalRecipient: boolean
@@ -40,7 +41,7 @@ export function projectSwapCollector(input: {
   const sourceDomain = input.isZecSource
     ? input.fundingSource === 'shielded'
       ? 'shield'
-      : input.fundingSource === 'transparent'
+      : input.fundingSource !== undefined
         ? 'public'
         : undefined
     : input.purpose
@@ -56,7 +57,7 @@ export function projectSwapCollector(input: {
         : input.isZecDestination
           ? input.zecDestinationType === 'shielded'
             ? 'shield'
-            : input.zecDestinationType === 'transparent'
+            : input.zecDestinationType !== undefined
               ? 'public'
               : undefined
           : input.purpose

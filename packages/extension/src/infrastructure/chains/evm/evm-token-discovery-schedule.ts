@@ -1,4 +1,4 @@
-import { DedupPromise, SerialTaskQueue } from '@/lib/async-utils'
+import { InFlightRequests, SerialTaskQueue } from '@/lib/async-utils'
 import type { Network } from '@/types'
 import type { DetectedEvmTokenCandidate } from './evm-token-discovery-client'
 
@@ -19,7 +19,7 @@ export class EvmTokenDiscoverySchedule {
   private readonly storageKey: string
   private readonly timing = new Map<string, DiscoveryTiming>()
   private readonly queue = new SerialTaskQueue()
-  private readonly inFlight = new Map<string, DedupPromise<DiscoveryResult>>()
+  private readonly inFlight = new InFlightRequests<DiscoveryResult>()
   private loaded = false
 
   constructor(
@@ -40,11 +40,8 @@ export class EvmTokenDiscoverySchedule {
     const canonicalAddress = address.toLowerCase()
     const canonicalChains = [...new Set(chainIds)].sort()
     const targetKey = JSON.stringify([canonicalAddress, canonicalChains])
-    const pending = this.inFlight.get(targetKey) ?? new DedupPromise<DiscoveryResult>()
-    this.inFlight.set(targetKey, pending)
-    let result: DiscoveryResult
-    try {
-      result = await pending.run(async () => {
+    const result = await (this.inFlight.get(targetKey) ??
+      this.inFlight.start([targetKey], async () => {
         const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(targetKey))
         const key = Array.from(new Uint8Array(digest), byte =>
           byte.toString(16).padStart(2, '0')
@@ -75,12 +72,7 @@ export class EvmTokenDiscoverySchedule {
           await this.queue.run(() => this.save(key, { attemptedAt, failed }))
         }
         return candidates
-      })
-    } finally {
-      if (!pending.isPending && this.inFlight.get(targetKey) === pending) {
-        this.inFlight.delete(targetKey)
-      }
-    }
+      }))
     return result ?? (force ? this.run(canonicalAddress, canonicalChains, now, true, discover) : [])
   }
 

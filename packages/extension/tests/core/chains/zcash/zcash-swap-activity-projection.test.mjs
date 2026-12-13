@@ -133,6 +133,7 @@ test('a Shield ZEC swap stays at its source and its destination requires separat
 test('native ZEC Confidential settlement projects an internal destination without a public recipient', () => {
   const confidential = {
     ...transaction,
+    from: 't1sender',
     fromType: 'transparent',
     quoteBinding: {
       ...transaction.quoteBinding,
@@ -196,6 +197,7 @@ test('native ZEC Confidential settlement projects an internal destination withou
   const shieldedItem = mapZcashV1TransactionToActivityItem(
     {
       ...confidential,
+      from: transaction.from,
       fromType: 'shielded',
       quoteBinding: { ...confidential.quoteBinding, fundingSource: 'shielded' }
     },

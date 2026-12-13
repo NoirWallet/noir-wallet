@@ -5,6 +5,7 @@ import { cn } from '@/lib/utils'
 
 interface ReceivingAddressLayoutProps {
   readonly onClose?: () => void
+  readonly sheet?: boolean
   readonly title?: string
   readonly identity?: ReactNode
   readonly headerAction?: ReactNode
@@ -20,6 +21,7 @@ interface ReceivingAddressLayoutProps {
 
 export function ReceivingAddressLayout({
   onClose,
+  sheet = false,
   title = 'Receiving Address',
   identity,
   headerAction,
@@ -53,15 +55,30 @@ export function ReceivingAddressLayout({
         </header>
       )}
       <div
-        className={onClose ? 'min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 pb-5' : 'pb-5'}
+        className={
+          onClose || sheet ? 'min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 pb-5' : 'pb-5'
+        }
       >
         <div className="mx-auto flex w-full max-w-[440px] flex-col items-center">
           {identity && (
-            <div className="mt-6 flex w-full items-center justify-center">{identity}</div>
+            <div
+              className={cn(
+                'flex w-full items-center justify-center',
+                sheet ? 'mt-5 px-8' : 'mt-6'
+              )}
+            >
+              {identity}
+            </div>
           )}
-          {beforeQr && <div className="mt-5 w-full">{beforeQr}</div>}
+          {beforeQr && <div className={cn('w-full', sheet ? 'mt-4' : 'mt-5')}>{beforeQr}</div>}
           {qrValue && (
-            <div className={cn('mt-6 rounded-lg bg-white p-3', qrClassName)}>
+            <div
+              className={cn(
+                'mt-6 rounded-lg bg-white p-3',
+                sheet && 'mt-3 rounded-xl p-4',
+                qrClassName
+              )}
+            >
               <QRCodeSVG
                 value={qrValue}
                 size={qrSize}

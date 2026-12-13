@@ -105,7 +105,15 @@ test.describe('Zcash V1 Activity source', () => {
         fromType: 'transparent'
       }),
       transaction({ id: 'zcash-v1:unshield', txHash: 'hash-5', type: 'unshield' }),
-      transaction({ id: 'zcash-v1:unknown-pool', txHash: 'hash-6', fromType: undefined })
+      transaction({ id: 'zcash-v1:unknown-pool', txHash: 'hash-6', fromType: undefined }),
+      transaction({
+        id: 'wasm_bonsai_hash-7',
+        txHash: 'hash-7',
+        type: 'receive',
+        fromType: 'bonsai',
+        status: 'success',
+        confirmations: 8
+      })
     ]
     const model = buildActivityReadModel({
       scope,
@@ -121,7 +129,11 @@ test.describe('Zcash V1 Activity source', () => {
     expect(visible('shield')).toEqual(
       ['zcash-v1:shielded-send', 'zcash-v1:shielded-receive', 'zcash-v1:unshield'].sort()
     )
-    expect(visible('public')).toEqual(['zcash-v1:transparent-receive', 'zcash-v1:shield'].sort())
+    expect(visible('public')).toEqual([
+      'wasm_bonsai_hash-7',
+      'zcash-v1:shield',
+      'zcash-v1:transparent-receive'
+    ])
     expect(visible(undefined)).toHaveLength(records.length)
     expect(parseActivityReadModel(structuredClone(model))).toEqual(model)
     expect(

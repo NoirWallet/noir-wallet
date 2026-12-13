@@ -39,8 +39,7 @@ export const MARGINAL_FEE_ZATS: Record<FeeTier, number> = {
 
 export const DEFAULT_FEE_TIER: FeeTier = 'standard'
 
-/** Leave enough blocks for NU7 transaction proving and broadcast. */
-export const DEFAULT_EXPIRY_DELTA_BLOCKS = 40
+export const DEFAULT_EXPIRY_DELTA_BLOCKS = 5
 
 interface FeeTierMeta {
   id: FeeTier

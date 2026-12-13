@@ -134,7 +134,7 @@ test('maps a confirmed receive into a transaction', () => {
     txHash: 'receive-tx',
     status: 'success',
     confirmations: 12,
-    requiredConfirmations: 10,
+    requiredConfirmations: 3,
     type: 'receive',
     amount: '0.25',
     to: 't1wallet',
@@ -160,11 +160,11 @@ test('marks mempool receive as pending', () => {
   assert.equal(transaction?.amount, '0.00001')
 })
 
-test('keeps an externally received transparent output confirming until 10 blocks', () => {
+test('keeps an external transparent receipt confirming before the third block', () => {
   const tx = {
     txid: 'immature-receive',
     blocktime: 1_700_000_150,
-    confirmations: 3,
+    confirmations: 2,
     vin: [{ txid: 'external-funding', vout: 0 }],
     vout: [vout('t1wallet', 20_000_000)]
   }
@@ -172,8 +172,8 @@ test('keeps an externally received transparent output confirming until 10 blocks
   const transaction = mapVerboseTransactionToReceive(tx, new Map(), account, 'mainnet')
 
   assert.equal(transaction?.status, 'confirming')
-  assert.equal(transaction?.confirmations, 3)
-  assert.equal(transaction?.requiredConfirmations, 10)
+  assert.equal(transaction?.confirmations, 2)
+  assert.equal(transaction?.requiredConfirmations, 3)
 })
 
 test('excludes send-with-change via prevout resolution', () => {

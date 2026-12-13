@@ -2,8 +2,8 @@
   "schemaVersion": 3,
   "engine": "zcash",
   "packageVersion": "0.1.0",
-  "abiVersion": "zcash-wallet-0d2afe5-v1",
-  "sourceCommit": "0d2afe527ff7bff0c9426fcfdf3b151f5872215d",
+  "abiVersion": "zcash-wallet-83167fc-v1",
+  "sourceCommit": "83167fcbf89568e06a5ee88a5eb6fb157e2fc106",
   "artifacts": [
     {
       "path": "LICENSE.md",
@@ -14,8 +14,8 @@
     {
       "path": "README.md",
       "role": "support",
-      "bytes": 2665,
-      "sha256": "5864ca3f92b0451ab77e1e306c836e99975bf16596b44aa70cde073420e143dc"
+      "bytes": 3268,
+      "sha256": "55217ec48733a2e9ac92b9f2170f80bcce67e54641c4dd71d548d846d8d0c869"
     },
     {
       "path": "package.json",
@@ -32,26 +32,26 @@
     {
       "path": "zcash_wallet_wasm.d.ts",
       "role": "types",
-      "bytes": 54649,
-      "sha256": "a329378837fb466bb4c5065a2f90431018ae5b4b8666806d5bcf98a83100509f"
+      "bytes": 61253,
+      "sha256": "3ae6982522f3597483252c89be7706a6b1864e06deff79f0d96c34c7d3c4ea47"
     },
     {
       "path": "zcash_wallet_wasm.js",
       "role": "loader",
-      "bytes": 147210,
-      "sha256": "e40ee73420db1057412cef2e3875cf65cae9d78be1fdd4af4a327dcebbef5b42"
+      "bytes": 154827,
+      "sha256": "39d85d56ae1e77168f5462d9ad0eaa8a0cd0e4527d87665d63e6e28e5b7b4d36"
     },
     {
       "path": "zcash_wallet_wasm_bg.wasm",
       "role": "binary",
-      "bytes": 66711358,
-      "sha256": "efe57eb034e3c0772745aa98a2f7200eb803e5b80fcfb2c0f92a06b890ec4f96"
+      "bytes": 72158176,
+      "sha256": "50f9d750c98a4440540f060da1bafb6ae52970885ca7b12675509c546845416d"
     },
     {
       "path": "zcash_wallet_wasm_bg.wasm.d.ts",
       "role": "binary-types",
-      "bytes": 16509,
-      "sha256": "1f5d4905a590c4ced859f4f18e442af2f387250007185c89f431aa03bbab40b0"
+      "bytes": 17410,
+      "sha256": "8464ce4ac5db8e5d91e68f0ca48e57871d21f561dccd7e4a327d7b29ed80381c"
     }
   ],
   "sourceRepository": "https://github.com/NoirWallet/zcash-wallet-wasm.git",
@@ -73,6 +73,8 @@
     "zcash.address.transparent",
     "zcash.address.unified",
     "zcash.block-source.compact-cdn",
+    "zcash.bonsai.mainnet",
+    "zcash.bonsai.testnet",
     "zcash.lightwalletd.failover",
     "zcash.message.transparent.sign",
     "zcash.pczt",

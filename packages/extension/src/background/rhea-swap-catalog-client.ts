@@ -1,5 +1,6 @@
 import type { OneClickOrder } from '@/core/services/near-intents/one-click-order'
-import type { PrivateQuotePurpose } from '@/core/services/rhea-swap/rhea-swap-model'
+import type { RheaAccessTokens } from '@/config/intents'
+import { rheaFeePurpose, type RheaSwapQuoteScope } from '@/core/services/rhea-swap/rhea-swap-model'
 import { RheaSwapApi } from '@/services/swap/rhea-swap-api'
 import {
   normalizeCrossChainToTokenList,
@@ -28,13 +29,11 @@ interface PublicConfidentialStatusScope {
   readonly accountId: string
 }
 
-export interface PublicConfidentialBuildScope extends PublicConfidentialStatusScope {
-  readonly purpose?: PrivateQuotePurpose
-}
+export type PublicConfidentialBuildScope = RheaSwapQuoteScope
 
 interface RheaSwapClientConfig {
   baseUrl: string
-  apiKey?: string
+  accessTokens: RheaAccessTokens
   timeoutMs?: number
   now?: () => number
   fetch?: typeof fetch
@@ -77,13 +76,24 @@ function readString(value: unknown): string | null {
 
 export class RheaSwapCatalogClient {
   private readonly api: RheaSwapApi
+  private readonly sendApi: RheaSwapApi | undefined
   private readonly now: () => number
   private readonly publicConfidentialTransfer: RheaSwapClientConfig['publicConfidentialTransfer']
 
   constructor(config: RheaSwapClientConfig) {
-    this.api = new RheaSwapApi(config)
+    const { accessTokens, ...apiConfig } = config
+    this.api = new RheaSwapApi({ ...apiConfig, apiKey: accessTokens.swap })
+    if (accessTokens.send) {
+      this.sendApi = new RheaSwapApi({ ...apiConfig, apiKey: accessTokens.send })
+    }
     this.now = config.now ?? Date.now
     this.publicConfidentialTransfer = config.publicConfidentialTransfer
+  }
+
+  private pricingApi(scope?: PublicConfidentialBuildScope): RheaSwapApi {
+    if (rheaFeePurpose(scope?.purpose) === 'swap') return this.api
+    if (!this.sendApi) throw new Error('RHEA Send is unavailable')
+    return this.sendApi
   }
 
   async quote(
@@ -97,7 +107,7 @@ export class RheaSwapCatalogClient {
             options.signal,
             options.scope
           )
-        : await this.api.quote(serializeQuoteRequest(request), options.signal)
+        : await this.pricingApi(options.scope).quote(serializeQuoteRequest(request), options.signal)
     return normalizeQuote(request, raw, this.now())
   }
 
@@ -127,7 +137,7 @@ export class RheaSwapCatalogClient {
             input.signal,
             input.scope
           )
-        : await this.api.build(request, input.signal)
+        : await this.pricingApi(input.scope).build(request, input.signal)
     return normalizeBuild(raw, crypto.randomUUID(), request)
   }
 
@@ -146,9 +156,9 @@ export class RheaSwapCatalogClient {
 
   async submitOrderRaw(
     request: { router: string; quoteId: string; signature: string; signingScheme?: string },
-    options: ApiRequestOptions = {}
+    options: ApiRequestOptions & { scope?: PublicConfidentialBuildScope } = {}
   ): Promise<SwapOrderSubmitDataRaw> {
-    const raw = await this.api.submitOrder(request, options.signal)
+    const raw = await this.pricingApi(options.scope).submitOrder(request, options.signal)
     if (!isRecord(raw) || !readString(raw.router) || !readString(raw.orderId)) {
       throw new RheaSwapHttpError(
         'INVALID_API_RESPONSE',
@@ -161,10 +171,10 @@ export class RheaSwapCatalogClient {
 
   async reportRaw(
     body: SwapReportRequestRaw,
-    options: ApiRequestOptions = {}
+    options: ApiRequestOptions & { scope?: PublicConfidentialBuildScope } = {}
   ): Promise<{ id?: number | string; from_hash?: string }> {
     const { confidentiality: _legacyConfidentiality, ...report } = body
-    const raw = await this.api.report(report, options.signal)
+    const raw = await this.pricingApi(options.scope).report(report, options.signal)
     if (
       !isRecord(raw) ||
       (raw.id !== undefined && typeof raw.id !== 'number' && typeof raw.id !== 'string') ||

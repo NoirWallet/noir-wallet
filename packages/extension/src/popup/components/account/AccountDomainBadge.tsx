@@ -1,17 +1,11 @@
 import { Icon } from '@iconify/react'
 import { ExecutionAccountBadge } from './ExecutionAccountSelector'
-import { ZcashFundingBadge } from '../zcash/ZcashFundingBadge'
 
 export function AccountDomainBadge({
-  domain,
-  chainFamily
+  domain
 }: {
   readonly domain: 'public' | 'private' | 'shield'
-  readonly chainFamily?: 'zcash' | 'evm'
 }) {
-  if (chainFamily === 'zcash' && domain !== 'private') {
-    return <ZcashFundingBadge source={domain === 'public' ? 'transparent' : 'shielded'} />
-  }
   if (domain !== 'shield') {
     return <ExecutionAccountBadge mode={domain === 'private' ? 'private' : 'main'} />
   }

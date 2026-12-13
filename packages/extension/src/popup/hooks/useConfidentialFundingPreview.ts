@@ -73,9 +73,7 @@ export function useConfidentialFundingPreview(
             setState({
               key,
               value: null,
-              error:
-                getSwapQuoteFailureMessage(error) ??
-                (error instanceof Error ? error.message : 'Shield quote unavailable'),
+              error: getSwapQuoteFailureMessage(error),
               loading: false
             })
         })

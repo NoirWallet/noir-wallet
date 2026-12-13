@@ -5,6 +5,7 @@ export const ASSET_PRICE_SOURCE = 'wallet-market-data' as const
 export const ASSET_PRICE_QUOTE_SOURCES = Object.freeze({
   dexScreener: 'dex-screener',
   oneClick: 'near-intents-1click',
+  rheaBatch: 'rhea-batch',
   fourMeme: 'four-meme',
   defiLlama: 'defi-llama',
   confidentialCatalog: 'confidential-catalog'
@@ -77,6 +78,14 @@ export function normalizeUsdPrice(value: string | number): string | null {
   }
 }
 
+export function isRheaBatchPrice(quote: AssetPriceQuote): boolean {
+  return quote.source === ASSET_PRICE_QUOTE_SOURCES.rheaBatch
+}
+
+export function assetPriceAgeTimestamp(quote: AssetPriceQuote): number {
+  return isRheaBatchPrice(quote) ? quote.fetchedAt : quote.sourceUpdatedAt
+}
+
 export function isFreshWalletAssetPrice(
   quote: AssetPriceQuote | null,
   now = Date.now()
@@ -92,7 +101,7 @@ export function isFreshWalletAssetPrice(
     quote.source === ASSET_PRICE_QUOTE_SOURCES.dexScreener
       ? ASSET_MARKET_CHANGE_FRESH_MS
       : ASSET_PRICE_FRESH_MS
-  const age = now - quote.sourceUpdatedAt
+  const age = now - assetPriceAgeTimestamp(quote)
   return age >= -ASSET_PRICE_FRESH_MS && age <= limit
 }
 
@@ -144,6 +153,7 @@ function readQuote(value: unknown): AssetPriceQuote {
     typeof value.assetId !== 'string' ||
     (value.source !== ASSET_PRICE_QUOTE_SOURCES.dexScreener &&
       value.source !== ASSET_PRICE_QUOTE_SOURCES.oneClick &&
+      value.source !== ASSET_PRICE_QUOTE_SOURCES.rheaBatch &&
       value.source !== ASSET_PRICE_QUOTE_SOURCES.fourMeme &&
       value.source !== ASSET_PRICE_QUOTE_SOURCES.defiLlama &&
       value.source !== ASSET_PRICE_QUOTE_SOURCES.confidentialCatalog) ||

@@ -175,6 +175,8 @@ export function mapTransactionGraphToActivityItem(
   const senderAddress = graph.root.intent?.sender?.address.toLowerCase()
   const recipientAddress = graph.root.intent?.recipient?.address.toLowerCase()
   const protocol = graph.root.intent?.protocol
+  const refundedRheaSwap =
+    protocol?.provider === 'rhea-cross-chain-dex' && graph.root.failure?.code === 'refunded'
   // Wallet-originated activity belongs to the signer, even when the recipient is another owned account.
   const privateExecution =
     (protocol?.provider === 'rhea-cross-chain-dex' && protocol.balanceTransfer === 'withdraw') ||
@@ -195,27 +197,29 @@ export function mapTransactionGraphToActivityItem(
           snapshot: graph.root.intent
         }),
     segments: Object.freeze(
-      graph.segments.map(segment =>
-        Object.freeze({
-          id: segment.id,
-          role: segment.role,
-          target: segment.target,
-          status: segment.status,
-          ...(segment.evidence === undefined
-            ? {}
-            : {
-                evidence:
-                  graph.root.status === 'failed' ||
-                  graph.root.reconfirming === true ||
-                  segment.evidence.replacementTransactionHash !== undefined ||
-                  segment.reconfirming === true
-                    ? withoutAssetEffects(segment.evidence)
-                    : segment.evidence
-              }),
-          ...(segment.failure === undefined ? {} : { failureCode: segment.failure.code }),
-          ...(segment.reconfirming === true ? { reconfirming: true as const } : {})
-        })
-      )
+      graph.segments
+        .filter(segment => !refundedRheaSwap || segment.role !== 'destination')
+        .map(segment =>
+          Object.freeze({
+            id: segment.id,
+            role: segment.role,
+            target: segment.target,
+            status: segment.status,
+            ...(segment.evidence === undefined
+              ? {}
+              : {
+                  evidence:
+                    graph.root.status === 'failed' ||
+                    graph.root.reconfirming === true ||
+                    segment.evidence.replacementTransactionHash !== undefined ||
+                    segment.reconfirming === true
+                      ? withoutAssetEffects(segment.evidence)
+                      : segment.evidence
+                }),
+            ...(segment.failure === undefined ? {} : { failureCode: segment.failure.code }),
+            ...(segment.reconfirming === true ? { reconfirming: true as const } : {})
+          })
+        )
     ),
     completeness: graph.root.intent === undefined ? 'partial' : 'complete',
     createdAt: graph.root.createdAt,

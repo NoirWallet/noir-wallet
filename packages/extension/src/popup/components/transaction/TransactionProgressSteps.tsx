@@ -39,13 +39,11 @@ export function TransactionProgressSteps({
                   'relative z-10 flex size-5 items-center justify-center rounded-full border bg-background',
                   step.state === 'complete'
                     ? 'border-primary text-primary'
-                    : step.state === 'failed'
-                      ? 'border-danger text-danger'
-                      : step.state === 'warning'
-                        ? 'border-warning text-warning'
-                        : step.state === 'active'
-                          ? 'border-transparent text-primary'
-                          : 'border-muted text-muted'
+                    : step.state === 'failed' || step.state === 'warning'
+                      ? 'border-warning text-warning'
+                      : step.state === 'active'
+                        ? 'border-transparent text-primary'
+                        : 'border-muted text-muted'
                 )}
               >
                 {step.state !== 'pending' && (
@@ -53,11 +51,9 @@ export function TransactionProgressSteps({
                     icon={
                       step.state === 'complete'
                         ? 'lucide:check'
-                        : step.state === 'failed'
-                          ? 'lucide:x'
-                          : step.state === 'warning'
-                            ? 'lucide:triangle-alert'
-                            : 'lucide:loader-circle'
+                        : step.state === 'failed' || step.state === 'warning'
+                          ? 'lucide:triangle-alert'
+                          : 'lucide:loader-circle'
                     }
                     width={step.state === 'active' ? 20 : 12}
                     height={step.state === 'active' ? 20 : 12}
@@ -87,13 +83,11 @@ export function TransactionProgressSteps({
                       ? 'text-muted'
                       : step.state === 'complete'
                         ? 'text-primary'
-                        : step.state === 'failed'
-                          ? 'text-danger'
-                          : step.state === 'warning'
-                            ? 'text-warning'
-                            : step.state === 'active'
-                              ? 'text-foreground/80'
-                              : 'text-muted'
+                        : step.state === 'failed' || step.state === 'warning'
+                          ? 'text-warning'
+                          : step.state === 'active'
+                            ? 'text-foreground/80'
+                            : 'text-muted'
                   )}
                 >
                   {step.statusLabel}

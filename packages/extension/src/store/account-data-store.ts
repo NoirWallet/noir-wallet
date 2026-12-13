@@ -563,6 +563,7 @@ export const useAccountDataStore = create<AccountDataStore>()(
     }),
     {
       name: 'account_data',
+      skipHydration: true,
       version: ACCOUNT_DATA_VERSION,
       storage: accountDataPersistence as any,
       migrate: migrateAccountDataState,
@@ -608,6 +609,14 @@ export const useAccountDataStore = create<AccountDataStore>()(
     }
   )
 )
+
+const initialAccountDataHydration = Promise.resolve(useAccountDataStore.persist.rehydrate())
+
+export async function waitForAccountDataHydration(): Promise<void> {
+  await initialAccountDataHydration
+  if (!useAccountDataStore.persist.hasHydrated()) await rehydrateAccountDataStore()
+  if (!useAccountDataStore.persist.hasHydrated()) throw new Error('Account data is unavailable')
+}
 
 export async function flushAccountDataStore(deletion?: AccountDataDeletion): Promise<void> {
   if (deletion) await accountDataPersistence.deleteEntries(deletion)

@@ -4,15 +4,17 @@ import {
   type LedgerPublicAccount
 } from '@/core/wallet/hardware-wallet-data'
 import type { LedgerDerivationMode } from '@/core/wallet/ledger-derivation-path'
+import type { LedgerPathFixed } from '@/core/wallet/ledger-path-template'
 import { exportLedgerEvmAccounts } from '@/lib/ledger/evm'
 import { exportLedgerBitcoinAccounts } from '@/lib/ledger/bitcoin'
 import { exportLedgerSolanaAccounts } from '@/lib/ledger/solana'
 import { exportLedgerNearAccounts } from '@/lib/ledger/near'
-import type { LedgerSessionOptions } from '@/lib/ledger/device'
+import { exportLedgerZcashShieldedAddresses, type LedgerSessionOptions } from '@/lib/ledger/device'
+import { getZcashAccountIndexFromPath } from '@/lib/zcash-derivation'
 import type { Network } from '@/types'
 import {
   ledgerCandidatePaths,
-  ledgerCandidateIsRegistered,
+  ledgerPickerRowRegistered,
   type LedgerAccountCandidate,
   type LedgerSelectableFamily
 } from './ledger-account-discovery-model'
@@ -30,9 +32,47 @@ export async function loadLedgerAccountCandidates(
     readonly network: Network
     readonly logicalAccountIndex: number
     readonly existing?: LedgerHardwareCredential
+    readonly fixed?: LedgerPathFixed
   }
 ): Promise<readonly LedgerAccountCandidate[]> {
-  const paths = ledgerCandidatePaths(input.family, input.mode, input.start, input.network)
+  const paths = ledgerCandidatePaths(
+    input.family,
+    input.mode,
+    input.start,
+    input.network,
+    input.fixed
+  )
+  if (input.family === 'zcash') {
+    const accountIndexes = paths.map(path => {
+      const accountIndex = getZcashAccountIndexFromPath(input.network, path)
+      if (accountIndex === null) throw new Error('Invalid Ledger account index')
+      return accountIndex
+    })
+    const shielded = await exportLedgerZcashShieldedAddresses({
+      transport: input.transport,
+      device: input.device,
+      signal: input.signal,
+      onInteraction: input.onInteraction,
+      network: input.network,
+      accountIndexes
+    })
+    input.signal?.throwIfAborted()
+    if (shielded.length !== paths.length) throw new Error('Ledger account export is incomplete')
+    return shielded.map(
+      (preview, offset): LedgerAccountCandidate => ({
+        kind: 'zcash',
+        preview: {
+          family: 'zcash',
+          derivationPath: preview.derivationPath,
+          displayAddress: preview.displayAddress,
+          accountHdIndex: preview.accountHdIndex,
+          network: preview.network
+        },
+        deviceIndex: input.start + offset,
+        registered: false
+      })
+    )
+  }
   const results =
     input.family === 'evm'
       ? await exportLedgerEvmAccounts(paths, input)
@@ -57,7 +97,7 @@ export async function loadLedgerAccountCandidates(
         publicKey: result.publicKey,
         address: result.address
       }
-    } else {
+    } else if (input.family === 'evm' || input.family === 'solana' || input.family === 'near') {
       publicAccount = {
         family: input.family,
         accountIndex: input.logicalAccountIndex,
@@ -65,6 +105,8 @@ export async function loadLedgerAccountCandidates(
         publicKey: result.publicKey,
         address: result.address
       }
+    } else {
+      throw new Error('Invalid Ledger account export')
     }
     const account = createLedgerMultichainHardwareCredential({
       deviceModel: result.deviceModel,
@@ -72,9 +114,10 @@ export async function loadLedgerAccountCandidates(
       accounts: [publicAccount]
     }).accountExport.accounts[0]
     return {
+      kind: 'public',
       account,
       deviceIndex: input.start + offset,
-      registered: ledgerCandidateIsRegistered(account, input.existing)
+      registered: ledgerPickerRowRegistered(account, input.existing)
     }
   })
 }

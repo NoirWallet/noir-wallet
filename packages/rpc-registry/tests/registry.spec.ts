@@ -20,7 +20,10 @@ test('serves broadcast nodes separately from sync RPC monitoring', async () => {
   )
   expect(response.status).toBe(200)
   await expect(response.json()).resolves.toEqual(ZERO_INDEXER_REGISTRY)
-  expect(ZERO_INDEXER_REGISTRY.networks.mainnet).toHaveLength(1)
+  expect(ZERO_INDEXER_REGISTRY.networks.mainnet.map(endpoint => endpoint.url)).toEqual([
+    'https://tee.zknoir.com',
+    'https://tee.unsafe.zec.rocks'
+  ])
   expect(ZERO_INDEXER_REGISTRY.networks.testnet).toHaveLength(1)
   const monitoredUrls = new Set(getMonitorTargets(RPC_REGISTRY).map(endpoint => endpoint.url))
   for (const endpoint of [
@@ -47,7 +50,11 @@ test('preserves the V1 response and publishes the multi-chain registry on reques
   expect(response.headers.get('access-control-allow-origin')).toBe('*')
   expect(response.headers.get('cache-control')).toBe('no-store')
   expect(response.headers.get('cloudflare-cdn-cache-control')).toBe('no-store')
-  await expect(response.json()).resolves.toEqual(RPC_REGISTRY)
+  const published = (await response.json()) as typeof RPC_REGISTRY
+  expect(published).toEqual(RPC_REGISTRY)
+  expect(published.chains.filter(chain => chain.bonsaiEnabled).map(chain => chain.id)).toEqual([
+    'zcash-mainnet'
+  ])
 
   const zcash = RPC_REGISTRY.chains.find(chain => chain.id === 'zcash-mainnet')
   expect(zcash?.endpoints.map(endpoint => endpoint.id)).toEqual([

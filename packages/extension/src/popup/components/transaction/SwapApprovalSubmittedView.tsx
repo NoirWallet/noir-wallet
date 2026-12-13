@@ -18,7 +18,6 @@ export function SwapApprovalSubmittedView({
   disabled,
   loading,
   error,
-  continuingAutomatically,
   awaitingHardwareSignature,
   onContinue,
   onOpenActivity
@@ -31,7 +30,6 @@ export function SwapApprovalSubmittedView({
   disabled: boolean
   loading: boolean
   error: string | null
-  continuingAutomatically: boolean
   awaitingHardwareSignature: boolean
   onContinue: () => void
   onOpenActivity: () => void
@@ -46,19 +44,19 @@ export function SwapApprovalSubmittedView({
       title={
         awaitingHardwareSignature
           ? error
-            ? 'Token approval failed'
+            ? 'Token approval not completed'
             : 'Sign token approval on Ledger'
           : 'Token approval submitted'
       }
       footer={
         <div className="w-full space-y-2">
-          {error && <TransactionNotice message={error} />}
+          {error && <TransactionNotice message={error} tone="muted" role="alert" />}
           {!error && !awaitingHardwareSignature && (
             <p className="text-center text-xs text-muted" role="status">
               Waiting for token approval
             </p>
           )}
-          {!continuingAutomatically && !awaitingHardwareSignature && (
+          {!awaitingHardwareSignature && (
             <Button
               className="h-[45px] w-full"
               onClick={onContinue}

@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
+import { getFundingBalance } from '../../../src/core/wallet/funding-balance.ts'
 import {
   mapWasmAccountBalanceToZcashBalance,
   zeroZcashBalance
@@ -24,8 +25,8 @@ test('WASM balance separates selectable sources, pending display, and the SDK fe
     total_balance: 12n * ZAT
   })
 
-  assert.deepEqual(balance.confirmed, { shielded: '6', transparent: '2' })
-  assert.deepEqual(balance.pending, { shielded: '3', transparent: '1', total: '4' })
+  assert.deepEqual(balance.confirmed, { shielded: '6', transparent: '2', bonsai: '0' })
+  assert.deepEqual(balance.pending, { shielded: '3', transparent: '1', bonsai: '0', total: '4' })
   assert.equal(balance.shielded, '9')
   assert.equal(balance.transparent, '3')
   assert.equal(balance.total, '12')
@@ -33,21 +34,28 @@ test('WASM balance separates selectable sources, pending display, and the SDK fe
   assert.equal(balance.available, '7.99960000')
   assert.deepEqual(zeroZcashBalance().confirmed, {
     shielded: '0',
-    transparent: '0'
+    transparent: '0',
+    bonsai: '0'
   })
 })
 
 test('shieldable pending funds do not become confirmed or available', () => {
-  const balance = mapWasmAccountBalanceToZcashBalance({
+  const wasmBalance = {
     unshielded_balance: 0n,
     unshielded_total_balance: 2n * ZAT,
     unshielded_pending_balance: 2n * ZAT,
     unshielded_shieldable_balance: 2n * ZAT,
     spendable_balance: 0n
+  }
+  const balance = mapWasmAccountBalanceToZcashBalance(wasmBalance, {
+    confirmedZats: 0n,
+    pendingZats: 1n
   })
 
   assert.equal(balance.shieldable, '2')
-  assert.deepEqual(balance.confirmed, { shielded: '0', transparent: '0' })
+  assert.deepEqual(balance.confirmed, { shielded: '0', transparent: '0', bonsai: '0' })
+  assert.deepEqual(getFundingBalance(balance, 'bonsai'), { available: '0', pending: '0.00000001' })
+  assert.equal(balance.total, '2.00000001')
   assert.equal(balance.available, '0.00000000')
 })
 

@@ -6,30 +6,25 @@ import {
   dappManager,
   getConnectionAccountRefs,
   getConnectionChainAuthorization,
+  type AccountRef,
   type ConnectedDApp
 } from '../core/dapp/dapp-manager'
 import { shouldAutoConnectDApp } from '@/core/dapp/first-party-policy'
-import {
-  mergeShieldSiteGrants,
-  type WalletConnectedDApp
-} from '@/core/dapp/shield-site-connections'
-import { syncScheduler, withSyncPriority, withTxSyncPause } from './sync-scheduler'
+import { syncScheduler, withTxSyncPause } from './sync-scheduler'
 import type { ZcashWalletCore } from '@/core/zcash/wallet-core'
-import type {
-  AccountData,
-  FundingSource,
-  Network,
-  SendTransactionParams,
-  WalletItem,
-  ZcashBalance
-} from '@/types'
+import type { AccountData, Network, SendTransactionParams, WalletItem } from '@/types'
+import { toZcashProviderBalance } from '@/core/wallet/balance-summary'
 import { UI_CONFIG } from '@/config/extension'
 import { SIGNING_ACCOUNT_INDEX, WALLET_CONFIG, ZEC_DECIMALS } from '@/config/wallet'
 import { isValidMarginalFeeZats, type FeeTier } from '@/config/fee'
 import { marginalFeeForTier } from '@/core/zcash/fee-policy'
 import { formatBaseUnitDecimalAmount } from '@/lib/number-format'
+import type { ShieldDepositApproval } from './shield-dapp-handler'
 import { prepareTransparentSpend } from '@/core/wallet/transparent-spend-preflight'
-import { supportsZcashViewingKeyExport } from '@/core/wallet/account-network-selection'
+import {
+  isAccountProjected,
+  supportsZcashViewingKeyExport
+} from '@/core/wallet/account-network-selection'
 import { closeAllPopupWindows } from './window-manager'
 import { useWalletStore, rehydrateWalletStore } from '@/store/wallet-store'
 import { useAccountDataStore, buildAccountKey } from '@/store/account-data-store'
@@ -42,7 +37,7 @@ import { ANALYTICS_EVENTS, PAGE_IDS, trackEvent } from '@/background/analytics/r
 import { transactionRecorder } from './transaction-recorder'
 import { zcashTxMonitor, computeExpiryHeight } from './zcash-tx-monitor'
 import { catchUpAfterOnChainTx } from './tx-sync'
-import { checkZcashMcaAccount, type McaSigningMode } from '@/core/services/zcash-mca-account'
+import { checkZcashMcaAccount } from '@/core/services/zcash-mca-account'
 import { TimeoutError, withTimeout } from '@/lib/async-utils'
 import { TRANSACTION_PENDING_MESSAGE } from '@/lib/transaction-status-copy'
 import { HARDWARE_SIGN_REQUEST_TTL_MS, openHardwareSignTab } from '@/lib/hardware-tab'
@@ -155,8 +150,7 @@ const CONNECT_APPROVAL_ACTIONS = new Set([
   'bitcoinConnect',
   'solanaConnect',
   'nearConnect',
-  'multichainConnect',
-  'shieldConnect'
+  'multichainConnect'
 ])
 
 const APPROVAL_ACTION_PREFIXES = Object.freeze({
@@ -188,7 +182,7 @@ interface BatchAccountBalance {
   id: string
   walletId: string
   accountId: string
-  balance: ZcashBalance
+  balance: ReturnType<typeof toZcashProviderBalance>
   synced: boolean
 }
 
@@ -200,6 +194,16 @@ interface BoundZcashAccount {
   readonly revision: number
 }
 
+interface ExternalApprovalOptions {
+  readonly onNetworkFeeTierChange?: (tier: 'low' | 'standard' | 'fast') => Promise<unknown>
+  readonly onEvmFeeSelectionChange?: (selection: EvmFeeSelection) => Promise<unknown>
+  readonly onEvmApprovalAmountChange?: (amountRaw: string) => Promise<unknown>
+  readonly onEvmFeeTierPreviews?: () => Promise<unknown>
+  readonly onEvmTransferPrivacyChange?: (enabled: boolean) => Promise<unknown>
+  readonly cancelOnNetworkFeeTierChangeError?: boolean
+  readonly shieldDeposit?: ShieldDepositApproval
+}
+
 export class DAppHandler {
   private readonly boundBalanceRefreshTimes = new Map<string, number>()
   private permissions: Map<string, DAppPermission> = new Map()
@@ -209,16 +213,6 @@ export class DAppHandler {
     { promise: Promise<DAppApprovalDecision>; windowId?: number }
   >()
   private isReady = false
-  private signMessageInFlight = new Map<
-    string,
-    Promise<{
-      signature: string
-      pubkey: string
-      address: string
-      signingMode: 'derived' | 'current' | 'legacy_index0'
-      originAddress?: string
-    }>
-  >()
   private initPromise: Promise<void> | null = null
 
   async initialize(): Promise<void> {
@@ -326,17 +320,6 @@ export class DAppHandler {
     }
   }
 
-  /**
-   * Methods requiring message signing, which the supported Zcash hardware protocols
-   * do not provide (they sign PCZTs). Transactions are supported via
-   * the hardware signing tab.
-   */
-  private static readonly HARDWARE_UNSUPPORTED_METHODS = new Set([
-    'zcash_signMessage',
-    'zcash_getPublicKey',
-    'zcash_checkLendingMcaAccount'
-  ])
-
   async handleRequest(request: DAppRequest): Promise<any> {
     try {
       return await this.dispatchRequest(request)
@@ -359,13 +342,6 @@ export class DAppHandler {
     }
 
     const { origin } = request
-
-    if (DAppHandler.HARDWARE_UNSUPPORTED_METHODS.has(request.method)) {
-      const wallet = useWalletStore.getState().getCurrentWallet()
-      if (isZcashHardwareKeySource(wallet?.keySource)) {
-        throw new Error('This operation is not supported by hardware wallets.')
-      }
-    }
 
     switch (request.method) {
       case 'zcash_getAccounts':
@@ -441,6 +417,10 @@ export class DAppHandler {
       readonly pageUrl?: string
     } = {}
   ): Promise<{ transparent: string; shielded: string; accounts: BatchAccount[] }> {
+    await rehydrateWalletStore()
+    if (!(await this.hasActiveZcashAccount())) {
+      throw new Error('The active wallet has no Zcash account.')
+    }
     const isConnected = await dappManager.isConnected(origin)
     const authorizationRevision = await dappManager.getAuthorizationRevision(origin)
     const chosen = await this.runConnectApproval(origin, tabInfo)
@@ -474,7 +454,7 @@ export class DAppHandler {
       syncScheduler.onRequestSync()
     }
 
-    const accounts = await this.resolveAccounts(origin)
+    const accounts = await this.resolveAccounts(origin, bound)
     await this.assertApprovedAccountAuthorized(
       origin,
       bound.walletId,
@@ -498,6 +478,16 @@ export class DAppHandler {
       .getState()
       .getBalance(network, bound.walletId, bound.accountId)
     if (
+      cachedBalance &&
+      (syncScheduler.isRunning() || backgroundZcashWalletRuntime.isWalletSyncing(bound.walletId))
+    ) {
+      await this.ensureApprovedAccountContext(
+        origin,
+        bound.walletId,
+        bound.accountId,
+        bound.revision
+      )
+    } else if (
       !cachedBalance ||
       Date.now() - (this.boundBalanceRefreshTimes.get(refreshKey) ?? 0) >=
         WALLET_CONFIG.SYNC.DAPP_BALANCE_SYNC_STALE_MS
@@ -542,8 +532,7 @@ export class DAppHandler {
       throw new Error('Zcash balance is unavailable. Try again after the wallet refreshes.')
     }
 
-    const zero = { transparent: '0', shielded: '0', total: '0', spendable: '0', available: '0' }
-    const accounts = await this.resolveAccountBalances(origin)
+    const accounts = await this.resolveAccountBalances(origin, bound)
     const latestAuthorization = await dappManager.getAuthorization(origin)
     const currentState = useWalletStore.getState()
     const latestBound = await this.getBoundZcashAccount(origin)
@@ -574,13 +563,13 @@ export class DAppHandler {
     // `accountId` is the `${walletId}:${accountId}` key from `accounts`. When the
     // dApp targets a specific authorized account, surface that as the primary;
     // otherwise use the account connected when this request started.
-    const primary: ZcashBalance = accountId
-      ? (authorizedAccounts.find(account => account.id === accountId)?.balance ?? zero)
-      : (authorizedAccounts.find(
-          account => account.walletId === bound.walletId && account.accountId === bound.accountId
-        )?.balance ?? zero)
+    const primary = authorizedAccounts.find(account =>
+      accountId
+        ? account.id === accountId
+        : account.walletId === bound.walletId && account.accountId === bound.accountId
+    )
 
-    return { ...primary, accounts: authorizedAccounts }
+    return { ...(primary?.balance ?? toZcashProviderBalance()), accounts: authorizedAccounts }
   }
 
   private async getMaxTransfer(
@@ -670,7 +659,7 @@ export class DAppHandler {
       return Promise.resolve(false)
     }
     return isZcashHardwareKeySource(wallet.keySource) || wallet.keySource === 'private-key'
-      ? Promise.resolve(true)
+      ? Promise.resolve(isAccountProjected(wallet, account))
       : isStoredAccountNetworkEnabled(wallet.id, account.id, DEFAULT_NETWORK, 'zcash')
   }
 
@@ -688,27 +677,30 @@ export class DAppHandler {
 
   private getZcashAccountReference(connection: ConnectedDApp | null) {
     if (!connection) return null
-    if (shouldAutoConnectDApp(connection.origin)) {
-      const { currentWalletId: walletId, currentAccountId: accountId } = useWalletStore.getState()
-      if (!walletId || !accountId) return null
-      const chainId = getZcashChainId(DEFAULT_NETWORK)
-      const scope = connection.caip25Session?.scopes.find(scope => scope.chainId === chainId)
-      if (scope) {
-        const authorization = getConnectionChainAuthorization(connection, chainId)
-        const matches = (ref: { walletId: string; accountId: string }) =>
-          ref.walletId === walletId && ref.accountId === accountId
-        if (
-          !authorization?.accounts.some(matches) ||
-          (scope.accounts !== undefined && !scope.accounts.some(matches))
-        )
-          return null
-      }
-      const reference = { walletId, accountId }
-      return connectionAuthorizesAccount(connection, reference) ? reference : null
+    const chainId = getZcashChainId(DEFAULT_NETWORK)
+    const scope = connection.caip25Session?.scopes.find(scope => scope.chainId === chainId)
+    const chainAuthorization = scope && getConnectionChainAuthorization(connection, chainId)
+    const isAuthorized = (reference: AccountRef) => {
+      const matches = (account: AccountRef) =>
+        account.walletId === reference.walletId && account.accountId === reference.accountId
+      return (
+        connectionAuthorizesAccount(connection, reference) &&
+        (!scope ||
+          (chainAuthorization?.accounts.some(matches) === true &&
+            (scope.accounts?.some(matches) ?? true)))
+      )
     }
 
+    const { currentWalletId, currentAccountId } = useWalletStore.getState()
+    if (currentWalletId && currentAccountId) {
+      const active = { walletId: currentWalletId, accountId: currentAccountId }
+      if (isAuthorized(active)) return active
+    }
+    if (shouldAutoConnectDApp(connection.origin)) return null
+
     const { boundWalletId: walletId, boundAccountId: accountId } = connection
-    return walletId && accountId ? { walletId, accountId } : null
+    const binding = walletId && accountId ? { walletId, accountId } : null
+    return binding && isAuthorized(binding) ? binding : null
   }
 
   private async getBoundZcashAccount(origin: string): Promise<BoundZcashAccount | null> {
@@ -718,9 +710,7 @@ export class DAppHandler {
     const authorization = await dappManager.getAuthorization(origin)
     const reference = this.getZcashAccountReference(connection)
     if (
-      !connection ||
       !reference ||
-      !connectionAuthorizesAccount(connection, reference) ||
       !authorization.accounts.some(
         ref => ref.walletId === reference.walletId && ref.accountId === reference.accountId
       )
@@ -729,12 +719,18 @@ export class DAppHandler {
     const wallet = useWalletStore.getState().wallets.find(item => item.id === reference.walletId)
     const account = wallet?.accounts.find(item => item.id === reference.accountId)
     if (!wallet || !account || !(await this.isZcashEnabled(wallet, account))) return null
+    const { currentWalletId, currentAccountId } = useWalletStore.getState()
+    if (!(await this.hasActiveZcashAccount())) return null
     if (
       !(await credentialSession.hasUnlockSession()) ||
       (await dappManager.getAuthorizationRevision(origin)) !== authorization.revision
     )
       return null
-    const latestReference = this.getZcashAccountReference(await dappManager.getConnection(origin))
+    const latestConnection = await dappManager.getConnection(origin)
+    const latest = useWalletStore.getState()
+    if (latest.currentWalletId !== currentWalletId || latest.currentAccountId !== currentAccountId)
+      return null
+    const latestReference = this.getZcashAccountReference(latestConnection)
     if (latestReference?.walletId !== wallet.id || latestReference.accountId !== account.id)
       return null
     return {
@@ -888,46 +884,37 @@ export class DAppHandler {
     return out
   }
 
-  /**
-   * Authorized accounts for the `accounts[]` field. Falls back to the connected
-   * account for pre-batch connections that have no persisted `authorizedAccounts`
-   * yet, so already-connected dApps still receive a one-element array.
-   */
-  private async resolveAccounts(origin: string): Promise<BatchAccount[]> {
+  private async resolveAccounts(origin: string, bound: BoundZcashAccount): Promise<BatchAccount[]> {
     const batch = await this.buildBatchAccounts(origin)
-    if (batch.length > 0) return batch
-
-    const bound = await this.getBoundZcashAccount(origin)
-    if (!bound) return []
-    const { wallets, accountDisplayNames } = useWalletStore.getState()
-    const multiAccount = bound.wallet.accounts.filter(a => !a.isHidden).length > 1
-    return [
-      this.mapToBatchAccount(
-        bound.wallet,
-        bound.account,
-        wallets,
-        accountDisplayNames,
-        multiAccount
-      )
-    ]
+    const primaryIndex = batch.findIndex(
+      account => account.walletId === bound.walletId && account.accountId === bound.accountId
+    )
+    if (primaryIndex > 0) batch.unshift(...batch.splice(primaryIndex, 1))
+    return batch
   }
 
   /** Cached balances for every authorized account; locked/unsynced report `synced: false`. */
-  private async resolveAccountBalances(origin: string): Promise<BatchAccountBalance[]> {
-    const accounts = await this.resolveAccounts(origin)
+  private async resolveAccountBalances(
+    origin: string,
+    bound: BoundZcashAccount
+  ): Promise<BatchAccountBalance[]> {
+    const accounts = await this.resolveAccounts(origin, bound)
     if (accounts.length === 0) return []
 
     const { currentNetwork: network } = useWalletStore.getState()
     const locked = !(await credentialSession.hasUnlockSession())
-    const zero = { transparent: '0', shielded: '0', total: '0', spendable: '0', available: '0' }
 
     return accounts.map(({ id, walletId, accountId }) => {
       const cached = locked
         ? null
         : useAccountDataStore.getState().getBalance(network, walletId, accountId)
-      return cached
-        ? { id, walletId, accountId, balance: cached, synced: true }
-        : { id, walletId, accountId, balance: { ...zero }, synced: false }
+      return {
+        id,
+        walletId,
+        accountId,
+        balance: toZcashProviderBalance(cached),
+        synced: Boolean(cached)
+      }
     })
   }
 
@@ -1065,14 +1052,19 @@ export class DAppHandler {
   }
 
   async getSessionAccounts(origin: string): Promise<readonly string[]> {
-    if (!(await credentialSession.hasUnlockSession())) return Object.freeze([])
-    await rehydrateWalletStore()
-    const accounts = await this.buildBatchAccounts(origin)
+    const bound = await this.getBoundZcashAccount(origin)
+    if (!bound) return Object.freeze([])
+    const accounts = await this.resolveAccounts(origin, bound)
     if (
-      !(await credentialSession.hasUnlockSession()) ||
-      (shouldAutoConnectDApp(origin) && !(await this.getBoundZcashAccount(origin)))
-    )
+      !(await this.isAuthorizedZcashAccountCurrent(
+        origin,
+        bound.walletId,
+        bound.accountId,
+        bound.revision
+      ))
+    ) {
       return Object.freeze([])
+    }
     return Object.freeze(accounts.map(account => account.addresses.shielded))
   }
 
@@ -1118,47 +1110,48 @@ export class DAppHandler {
     if (!isZcashHardwareKeySource(wallet?.keySource)) {
       await credentialSession.getCredentialBinding(target.walletId)
     }
+    if (!(await this.hasActiveZcashAccount())) {
+      throw new Error('The active wallet has no Zcash account.')
+    }
     await this.persistAuthorized(origin, chosen, target, tabInfo, { expectedRevision })
   }
 
-  private async getPublicKey(
-    origin: string,
-    options?: { signingMode?: 'derived' | 'current' | 'legacy_index0' }
-  ): Promise<{
-    pubkey: string
-    address: string
-    signingMode: 'derived' | 'current' | 'legacy_index0'
-    originAddress?: string
-  } | null> {
+  private async getPublicKey(origin: string, options?: { signingMode?: IdentitySigningMode }) {
     const bound = await this.ensurePermission(origin)
-    const { walletId, accountId, account } = bound
-
-    return this.runBoundZcashOperation(walletId, accountId, async () => {
-      await this.ensureApprovedAccountContext(origin, walletId, accountId, bound.revision)
-      const walletCore = await backgroundZcashWalletRuntime.getWalletCore(walletId, accountId)
-      const network = useWalletStore.getState().currentNetwork
-      const mode: IdentitySigningMode = options?.signingMode ?? 'current'
-      const identity = await fetchCachedIdentity(
-        network,
-        walletId,
-        accountId,
-        account.derivationIndex,
-        mode,
-        walletCore
-      )
-      await this.ensureApprovedAccountContext(origin, walletId, accountId, bound.revision)
-      return {
-        pubkey: identity.pubkey,
-        address: identity.address,
-        signingMode: identity.signingMode,
-        originAddress: identity.originAddress
+    const mode = options?.signingMode ?? 'current'
+    if (mode !== 'current' && mode !== 'legacy_index0' && mode !== 'derived') {
+      throw new Error('Invalid signing mode')
+    }
+    const network = useWalletStore.getState().currentNetwork
+    const { walletId, accountId, account, revision } = bound
+    const hardware = isZcashHardwareKeySource(bound.wallet.keySource)
+    if (hardware && mode === 'derived') {
+      throw new Error('Derived identities are not supported by hardware wallets.')
+    }
+    const identity = await fetchCachedIdentity(
+      network,
+      walletId,
+      account,
+      mode,
+      (index, addressIndex) => {
+        if (!hardware) {
+          return credentialSession.getZcashPublicKey(walletId, network, index, addressIndex)
+        }
+        return this.runBoundZcashIdentityOperation(origin, bound, core =>
+          backgroundZcashWalletRuntime.getHardwarePublicKey(core, account, addressIndex)
+        )
       }
-    })
+    )
+    if (
+      network !== useWalletStore.getState().currentNetwork ||
+      !(await this.isAuthorizedZcashAccountCurrent(origin, walletId, accountId, revision))
+    ) {
+      throw new Error('Wallet account or site connection changed. Reconnect and try again.')
+    }
+    return identity
   }
 
-  private validateSendTransactionParams(
-    params: unknown
-  ): SendTransactionParams & { fundingSource: FundingSource } {
+  private validateSendTransactionParams(params: unknown) {
     if (!params || typeof params !== 'object') {
       throw new Error('Invalid params: expected an object')
     }
@@ -1197,15 +1190,12 @@ export class DAppHandler {
     return {
       to: p.to,
       amount: p.amount,
-      memo: p.memo as string | undefined,
+      memo: p.memo,
       fundingSource
-    }
+    } satisfies SendTransactionParams
   }
 
-  private validateTransferRecipient(
-    address: string,
-    params: Record<string, unknown>
-  ): FundingSource {
+  private validateTransferRecipient(address: string, params: Record<string, unknown>) {
     const recipient = parseZcashRecipient(address, useWalletStore.getState().currentNetwork)
     if (params.memo && !recipient.supportsMemo) {
       throw new Error('Invalid params: memo is only supported for shielded recipients (zs/u1)')
@@ -1275,7 +1265,6 @@ export class DAppHandler {
         walletId,
         accountId,
         authorizationRevision,
-        fundingSource,
         approvedFee.marginalFeeZats,
         approvedFee.feeQuoteId,
         approvedFee.feeTier
@@ -1316,24 +1305,6 @@ export class DAppHandler {
 
         const walletCore = await backgroundZcashWalletRuntime.getWalletCore(walletId, accountId)
         const approvedFeeZats = String(approvedFee.feeZats)
-        const transparentSpend = fundingSource === 'transparent' ? { approvedFeeZats } : undefined
-        if (!transparentSpend) {
-          const feeEstimate = await walletCore.estimateTransferFee(
-            params.to,
-            params.amount,
-            params.memo,
-            approvedFee.marginalFeeZats,
-            fundingSource,
-            undefined,
-            approvedFee.feeQuoteId
-          )
-          if (
-            feeEstimate.feeQuote.id !== approvedFee.feeQuoteId ||
-            feeEstimate.feeZats !== approvedFeeZats
-          ) {
-            throw new Error('Network fee changed. Review the transaction again.')
-          }
-        }
         const feeZec = formatBaseUnitDecimalAmount(approvedFeeZats, ZEC_DECIMALS)
 
         const tx = await transactionRecorder.addTransaction({
@@ -1357,10 +1328,11 @@ export class DAppHandler {
         await this.ensureApprovedAccountContext(origin, walletId, accountId, authorizationRevision)
         const transferResult = await walletCore.sendTransaction(
           txParams,
+          approvedFeeZats,
           undefined,
           approvedAccountIndex,
           undefined,
-          transparentSpend
+          fundingSource === 'transparent'
         )
         const { txHash: hash, txHashes } = requireSuccessfulTransfer(transferResult)
         broadcastHash = hash
@@ -1478,12 +1450,11 @@ export class DAppHandler {
    */
   private async sendTransactionViaHardware(
     origin: string,
-    params: SendTransactionParams,
+    params: ReturnType<DAppHandler['validateSendTransactionParams']>,
     dappRequestId: string,
     walletId: string,
     accountId: string,
     authorizationRevision: number,
-    fundingSource: FundingSource,
     marginalFeeZats: number,
     feeQuoteId: string,
     feeTier: FeeTier
@@ -1498,7 +1469,7 @@ export class DAppHandler {
       dappRequestId,
       authorizationRevision,
       origin,
-      fundingSource,
+      fundingSource: params.fundingSource,
       marginalFeeZats,
       feeQuoteId,
       feeTier
@@ -1655,17 +1626,14 @@ export class DAppHandler {
   private async signMessage(
     origin: string,
     message: string,
-    options: { signingMode?: 'derived' | 'current' | 'legacy_index0' } | undefined,
+    options: { signingMode?: IdentitySigningMode } | undefined,
     tabInfo: DAppTabInfo
-  ): Promise<{
-    signature: string
-    pubkey: string
-    address: string
-    signingMode: 'derived' | 'current' | 'legacy_index0'
-    originAddress?: string
-  }> {
+  ) {
     this.validateSignMessageParam(message)
-    await this.ensurePermission(origin)
+    const bound = await this.ensurePermission(origin)
+    if (isZcashHardwareKeySource(bound.wallet.keySource)) {
+      throw new Error('Message signing is not supported by hardware wallets.')
+    }
 
     const { approved, walletId, accountId, authorizationRevision } = await this.requestUserApproval(
       origin,
@@ -1681,53 +1649,26 @@ export class DAppHandler {
       throw new Error('User rejected the signature request')
     }
 
-    const sign = async (walletCore: ZcashWalletCore) => {
-      await this.ensureApprovedAccountContext(origin, walletId, accountId, authorizationRevision)
-      const mode: IdentitySigningMode = options?.signingMode ?? 'current'
-      const dedupKey = `${walletId}:${accountId}:${message}:${mode}`
-      const pending = this.signMessageInFlight.get(dedupKey)
-      if (pending) {
-        logger.log('dedup hit', walletId)
-        return pending
+    const result = await this.runBoundZcashIdentityOperation(
+      origin,
+      { walletId, accountId, revision: authorizationRevision },
+      walletCore => {
+        const account = useWalletStore.getState().getAccount(walletId, accountId)
+        if (!account) throw new Error('Wallet account no longer available')
+        return signApprovedDAppMessage(
+          walletCore,
+          message,
+          account.derivationIndex,
+          options?.signingMode,
+          SIGNING_ACCOUNT_INDEX
+        )
       }
-
-      const approvedAccount = useWalletStore.getState().getAccount(walletId, accountId)
-      if (!approvedAccount) throw new Error('Wallet account no longer available')
-      const approvedAccountIndex = approvedAccount.derivationIndex
-      const promise = signApprovedDAppMessage(
-        walletCore,
-        message,
-        approvedAccountIndex,
-        options?.signingMode,
-        SIGNING_ACCOUNT_INDEX
-      ).finally(() => {
-        if (this.signMessageInFlight.get(dedupKey) === promise) {
-          this.signMessageInFlight.delete(dedupKey)
-        }
-      })
-
-      this.signMessageInFlight.set(dedupKey, promise)
-      const result = await promise
-      await this.ensureApprovedAccountContext(origin, walletId, accountId, authorizationRevision)
-      trackEvent(ANALYTICS_EVENTS.DAPP_MESSAGE_SIGNED, {
-        pageId: PAGE_IDS.DAPP,
-        extra: { signing_mode: mode }
-      })
-      return result
-    }
-
-    return withSyncPriority(async () => {
-      const result = await accountContextTransition.runActiveOperation(async () => {
-        const core = backgroundZcashWalletRuntime.getReadyAccountCore(walletId, accountId)
-        return core ? sign(core) : null
-      })
-      if (result) return result
-
-      return this.runBoundZcashOperation(walletId, accountId, async () => {
-        await this.ensureApprovedAccountContext(origin, walletId, accountId, authorizationRevision)
-        return sign(await backgroundZcashWalletRuntime.getWalletCore(walletId, accountId))
-      })
+    )
+    trackEvent(ANALYTICS_EVENTS.DAPP_MESSAGE_SIGNED, {
+      pageId: PAGE_IDS.DAPP,
+      extra: { signing_mode: result.signingMode }
     })
+    return result
   }
 
   private async getAddresses(origin: string): Promise<{ transparent: string; shielded: string }> {
@@ -1940,49 +1881,37 @@ export class DAppHandler {
 
   private async checkLendingMcaAccount(origin: string) {
     const bound = await this.ensurePermission(origin)
+    if (isZcashHardwareKeySource(bound.wallet.keySource)) {
+      throw new Error('Lending identities are not supported by hardware wallets.')
+    }
     if (DEFAULT_NETWORK !== 'mainnet') return null
-    return this.runBoundZcashOperation(bound.walletId, bound.accountId, async () => {
-      await this.ensureApprovedAccountContext(
-        origin,
-        bound.walletId,
-        bound.accountId,
-        bound.revision
-      )
+    const { walletId, accountId, revision } = bound
+    return accountContextTransition.runActiveOperation(async () => {
+      await this.ensureApprovedAccountContext(origin, walletId, accountId, revision)
       const network = resolveNearRuntimeNetworkConfig(
         DEFAULT_NETWORK,
         getActiveChainEndpointSettings()
       )
-      return checkZcashMcaAccount(
-        bound.walletId,
-        bound.accountId,
-        mode => this.resolveLendingPublicKey(bound.walletId, bound.accountId, mode),
-        createConfiguredNearRpcClient(network)
-      )
-    })
-  }
-
-  private async resolveLendingPublicKey(
-    walletId: string,
-    accountId: string,
-    mode: McaSigningMode
-  ): Promise<string> {
-    const wallet = useWalletStore.getState().getWallet(walletId)
-    const account = wallet?.accounts.find(candidate => candidate.id === accountId)
-    if (!account) throw new Error('Zcash lending account is unavailable')
-    const walletCore = await backgroundZcashWalletRuntime.getWalletCore(walletId, accountId)
-    const identityMode: IdentitySigningMode =
-      mode === 'legacy' ? 'legacy_index0' : mode === 'derived' ? 'derived' : 'current'
-    return (
-      await fetchCachedIdentity(
-        backgroundZcashWalletRuntime.getNetwork(),
+      const result = await checkZcashMcaAccount(
         walletId,
         accountId,
-        account.derivationIndex,
-        identityMode,
-        walletCore,
-        { usePing: true }
+        async mode => {
+          await this.ensureApprovedAccountContext(origin, walletId, accountId, revision)
+          const identity = await fetchCachedIdentity(
+            DEFAULT_NETWORK,
+            walletId,
+            bound.account,
+            mode === 'legacy' ? 'legacy_index0' : mode,
+            (index, addressIndex) =>
+              credentialSession.getZcashPublicKey(walletId, DEFAULT_NETWORK, index, addressIndex)
+          )
+          return identity.pubkey
+        },
+        createConfiguredNearRpcClient(network)
       )
-    ).pubkey
+      await this.ensureApprovedAccountContext(origin, walletId, accountId, revision)
+      return result
+    })
   }
 
   /**
@@ -1996,21 +1925,7 @@ export class DAppHandler {
   ): Promise<{ transparent: string; shielded: string; accounts: BatchAccount[] } | null> {
     const bound = await this.getBoundZcashAccount(origin)
     if (!bound) return null
-    const { wallets } = useWalletStore.getState()
-
-    const authorizedAccounts = await this.buildBatchAccounts(origin)
-    const accounts =
-      authorizedAccounts.length > 0
-        ? authorizedAccounts
-        : [
-            this.mapToBatchAccount(
-              bound.wallet,
-              bound.account,
-              wallets,
-              useWalletStore.getState().accountDisplayNames,
-              bound.wallet.accounts.filter(item => !item.isHidden).length > 1
-            )
-          ]
+    const accounts = await this.resolveAccounts(origin, bound)
     const latestBound = await this.getBoundZcashAccount(origin)
     if (
       latestBound?.revision !== bound.revision ||
@@ -2073,6 +1988,31 @@ export class DAppHandler {
         return await operation()
       }
     )
+  }
+
+  private async runBoundZcashIdentityOperation<T extends object>(
+    origin: string,
+    {
+      walletId,
+      accountId,
+      revision
+    }: Pick<BoundZcashAccount, 'walletId' | 'accountId' | 'revision'>,
+    operation: (core: ZcashWalletCore) => Promise<T>
+  ): Promise<T> {
+    const run = async (core?: ZcashWalletCore) => {
+      await this.ensureApprovedAccountContext(origin, walletId, accountId, revision)
+      const result = await operation(
+        core ?? (await backgroundZcashWalletRuntime.getWalletCore(walletId, accountId))
+      )
+      await this.ensureApprovedAccountContext(origin, walletId, accountId, revision)
+      return result
+    }
+
+    const ready = await accountContextTransition.runActiveOperation(async () => {
+      const core = backgroundZcashWalletRuntime.getReadyAccountCore(walletId, accountId)
+      return core ? run(core) : null
+    })
+    return ready ?? this.runBoundZcashOperation(walletId, accountId, run)
   }
 
   private async ensureApprovedAccountContext(
@@ -2142,13 +2082,7 @@ export class DAppHandler {
     origin: string,
     action: string,
     data?: unknown,
-    options?: {
-      readonly onNetworkFeeTierChange?: (tier: 'low' | 'standard' | 'fast') => Promise<unknown>
-      readonly onEvmFeeSelectionChange?: (selection: EvmFeeSelection) => Promise<unknown>
-      readonly onEvmFeeTierPreviews?: () => Promise<unknown>
-      readonly onEvmTransferPrivacyChange?: (enabled: boolean) => Promise<unknown>
-      readonly cancelOnNetworkFeeTierChangeError?: boolean
-    }
+    options?: ExternalApprovalOptions
   ): Promise<{
     readonly approved: boolean
     readonly requestId: string
@@ -2215,13 +2149,7 @@ export class DAppHandler {
     origin: string,
     action: string,
     data?: any,
-    options?: {
-      readonly onNetworkFeeTierChange?: (tier: 'low' | 'standard' | 'fast') => Promise<unknown>
-      readonly onEvmFeeSelectionChange?: (selection: EvmFeeSelection) => Promise<unknown>
-      readonly onEvmFeeTierPreviews?: () => Promise<unknown>
-      readonly onEvmTransferPrivacyChange?: (enabled: boolean) => Promise<unknown>
-      readonly cancelOnNetworkFeeTierChangeError?: boolean
-    }
+    options?: ExternalApprovalOptions
   ): Promise<DAppApprovalDecision> {
     if (!CONNECT_APPROVAL_ACTIONS.has(action)) {
       return this.createUserApprovalWithId(origin, action, data, options)
@@ -2262,12 +2190,7 @@ export class DAppHandler {
     origin: string,
     action: string,
     data?: any,
-    options?: {
-      readonly onNetworkFeeTierChange?: (tier: 'low' | 'standard' | 'fast') => Promise<unknown>
-      readonly onEvmFeeSelectionChange?: (selection: EvmFeeSelection) => Promise<unknown>
-      readonly onEvmFeeTierPreviews?: () => Promise<unknown>
-      readonly onEvmTransferPrivacyChange?: (enabled: boolean) => Promise<unknown>
-      readonly cancelOnNetworkFeeTierChangeError?: boolean
+    options?: ExternalApprovalOptions & {
       readonly viewingKeyContext?: {
         readonly bound: BoundZcashAccount
         readonly network: Network
@@ -2406,6 +2329,12 @@ export class DAppHandler {
           let removeCancellationListener = () => {}
 
           const onSourceLeft = () => finish(false)
+          const shieldDeposit = options?.shieldDeposit
+          const assertActive = () => {
+            if (finished || !pendingRequestsManager.get(requestId)) {
+              throw new Error('Approval request is no longer active')
+            }
+          }
 
           const finish = (
             approved: boolean,
@@ -2417,7 +2346,8 @@ export class DAppHandler {
               selectedIds?: string[]
               selectedScopes?: Readonly<Record<string, readonly string[]>>
               transferPrivacyRevision?: number
-            }
+            },
+            failure?: Error
           ) => {
             if (finished) return
             finished = true
@@ -2429,6 +2359,10 @@ export class DAppHandler {
             pendingRequestsManager.complete(requestId)
             if (!approved) {
               chrome.windows.remove(windowId).catch(() => {})
+            }
+            if (failure) {
+              reject(failure)
+              return
             }
             resolve({
               approved,
@@ -2453,6 +2387,27 @@ export class DAppHandler {
           ): boolean | undefined => {
             if (!isOwnExtensionRouteSender(sender, chrome.runtime.id, '/approval', { windowId })) {
               return
+            }
+
+            if (
+              shieldDeposit &&
+              msg &&
+              typeof msg === 'object' &&
+              Reflect.get(msg, 'type') === 'REFRESH_SHIELD_DEPOSIT_FEE' &&
+              Reflect.get(msg, 'requestId') === requestId
+            ) {
+              void shieldDeposit
+                .refresh()
+                .then(review => {
+                  assertActive()
+                  sendResponse(review)
+                })
+                .catch(error =>
+                  sendResponse({
+                    error: error instanceof Error ? error.message : 'Fee unavailable'
+                  })
+                )
+              return true
             }
 
             if (
@@ -2599,6 +2554,43 @@ export class DAppHandler {
               return true
             }
 
+            if (
+              typeof msg === 'object' &&
+              msg !== null &&
+              !Array.isArray(msg) &&
+              Reflect.get(msg, 'type') === 'DAPP_EVM_APPROVAL_AMOUNT_CHANGE' &&
+              Reflect.get(msg, 'requestId') === requestId &&
+              options?.onEvmApprovalAmountChange
+            ) {
+              const amountRaw = Reflect.get(msg, 'amountRaw')
+              if (typeof amountRaw !== 'string' || !/^(?:0|[1-9][0-9]{0,77})$/.test(amountRaw)) {
+                sendResponse({ error: 'Invalid spending cap' })
+                return false
+              }
+              if (feeUpdateInFlight) {
+                sendResponse({ error: 'Wait for the network fee update to complete' })
+                return false
+              }
+              feeUpdateInFlight = true
+              void Promise.resolve()
+                .then(() => options.onEvmApprovalAmountChange?.(amountRaw))
+                .then(updatedData => {
+                  feeUpdateInFlight = false
+                  if (finished || !pendingRequestsManager.updateData(requestId, updatedData)) {
+                    sendResponse({ error: 'Approval request is no longer active' })
+                    return
+                  }
+                  sendResponse({ data: updatedData })
+                })
+                .catch(error => {
+                  feeUpdateInFlight = false
+                  sendResponse({
+                    error: error instanceof Error ? error.message : 'Spending cap update failed'
+                  })
+                })
+              return true
+            }
+
             let result
             try {
               result = parseDAppApprovalResultMessage(msg, requestId)
@@ -2614,12 +2606,26 @@ export class DAppHandler {
               sendResponse({ success: true })
               return false
             }
+            if (shieldDeposit && result.feeZats === undefined) {
+              sendResponse({ error: 'Missing reviewed network fee' })
+              return false
+            }
+            if (shieldDeposit) feeUpdateInFlight = true
             void getApprovalContext(requestId)
               .then(() => viewingKeyContext?.assertAuthorized())
-              .then(() => {
-                if (finished) {
-                  sendResponse({ error: 'Approval request is no longer active' })
-                  return
+              .then(async () => {
+                assertActive()
+                if (shieldDeposit && result.feeZats !== undefined) {
+                  const review = await shieldDeposit.confirm(
+                    formatBaseUnitDecimalAmount(String(result.feeZats), ZEC_DECIMALS),
+                    assertActive
+                  )
+                  if (review) {
+                    assertActive()
+                    feeUpdateInFlight = false
+                    sendResponse({ review })
+                    return
+                  }
                 }
                 finish(true, {
                   marginalFeeZats: result.marginalFeeZats,
@@ -2633,7 +2639,11 @@ export class DAppHandler {
                 sendResponse({ success: true })
               })
               .catch(error => {
-                finish(false)
+                finish(
+                  false,
+                  undefined,
+                  shieldDeposit && error instanceof Error ? error : undefined
+                )
                 sendResponse({
                   error: error instanceof Error ? error.message : 'Approval expired'
                 })
@@ -2725,12 +2735,8 @@ export class DAppHandler {
     return Array.from(this.permissions.values())
   }
 
-  async getAllConnectedDApps(): Promise<WalletConnectedDApp[]> {
-    const [connections, shieldGrants] = await Promise.all([
-      dappManager.getAllConnections(),
-      new ChromeConfidentialFundingStore().listShieldSiteGrants(DEFAULT_NETWORK)
-    ])
-    return mergeShieldSiteGrants(connections, shieldGrants)
+  async getAllConnectedDApps(): Promise<ConnectedDApp[]> {
+    return dappManager.getAllConnections()
   }
 
   /**
@@ -2747,8 +2753,8 @@ export class DAppHandler {
 
     const { currentWalletId } = useWalletStore.getState()
     const account = backgroundZcashWalletRuntime.getCurrentAccount()
-    if (!currentWalletId || !account) {
-      throw new Error('No active account')
+    if (!currentWalletId || !account || !(await this.hasActiveZcashAccount())) {
+      throw new Error('The active wallet has no Zcash account.')
     }
 
     await dappManager.addAuthorizedAccount(origin, {
@@ -2777,7 +2783,7 @@ export class DAppHandler {
    * @param accounts - Account info or lock/disconnect state
    *   - { transparent, shielded } = connected and unlocked
    *   - [] = connected but locked (EIP-1193 standard)
-   *   - null = disconnected (only on explicit disconnect)
+   *   - null = no authorized primary account
    */
   async notifyAccountsChanged(
     accounts: { transparent: string; shielded: string } | [] | null

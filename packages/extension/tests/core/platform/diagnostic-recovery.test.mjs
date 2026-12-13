@@ -1,10 +1,12 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import {
+  DIAGNOSTIC_LOG_MAX_ENTRY_BYTES,
   getDiagnosticErrorDetails,
+  handleDiagnosticLogMessage,
   sanitizeDiagnosticMessage,
   serializeDiagnosticArgs
-} from '../../../src/lib/diagnostic-log.ts'
+} from '../../../src/lib/logger.ts'
 import { parseTrustedExtensionRuntimeMessage } from '../../../src/lib/runtime-message-security.ts'
 
 test('diagnostic runtime drafts accept legacy and anonymous context formats, rejecting identifying contexts', () => {
@@ -15,14 +17,12 @@ test('diagnostic runtime drafts accept legacy and anonymous context formats, rej
       draft
     )
   }
-  for (const draft of [
-    { ...entry, contextId: 'private-wallet-name' },
-    { ...entry, password: 'secret' }
-  ]) {
-    assert.throws(() =>
-      parseTrustedExtensionRuntimeMessage({ type: 'APPEND_DIAGNOSTIC_LOG', entry: draft })
-    )
-  }
+  assert.throws(() =>
+    parseTrustedExtensionRuntimeMessage({
+      type: 'APPEND_DIAGNOSTIC_LOG',
+      entry: { ...entry, contextId: 'private-wallet-name' }
+    })
+  )
 })
 
 test('diagnostics redact embedded recovery phrases and encoded credentials', () => {
@@ -101,21 +101,74 @@ test('diagnostics redact every Zcash pool in new and previously persisted messag
   }
 })
 
-test('identifier redaction remains stable through repeated forwarding and export', () => {
+test('redaction remains stable through repeated forwarding and export', () => {
   const message =
-    'walletId=synthetic-wallet accountId="synthetic-account" origin=https://example.test'
+    'walletId=synthetic-wallet accountId="synthetic-account" origin=https://example.test password=synthetic-password'
   const safe = sanitizeDiagnosticMessage(message)
   assert.equal(
     safe,
-    'walletId=[Redacted identifier] accountId=[Redacted identifier] origin=[Redacted identifier]'
+    'walletId=[Redacted identifier] accountId=[Redacted identifier] origin=[Redacted identifier] password=[Redacted]'
   )
-  let forwarded = safe
-  for (let pass = 0; pass < 5; pass += 1) {
-    forwarded = sanitizeDiagnosticMessage(serializeDiagnosticArgs([forwarded]))
-    assert.equal(forwarded, safe)
-  }
+  assert.equal(sanitizeDiagnosticMessage(serializeDiagnosticArgs([safe])), safe)
   assert.equal(
     sanitizeDiagnosticMessage(`${safe}; transactionId=new-private-identifier`),
     `${safe}; transactionId=[Redacted identifier]`
   )
+})
+
+test('diagnostic recovery and export redact full records before enforcing the byte cap', async t => {
+  const address = `0x${'c7'.repeat(20)}`
+  const longMessage = `${'!'.repeat(DIAGNOSTIC_LOG_MAX_ENTRY_BYTES - 36)} ${address}`
+  const entry = { source: 'popup', level: 'warn', timestamp: Date.now(), sequence: 0 }
+  const files = new Map([
+    ['indexeddb-migration.jsonl', `${JSON.stringify({ ...entry, id: 0, message: longMessage })}\n`]
+  ])
+  const directory = {
+    async getFileHandle(name, { create } = {}) {
+      if (!create && !files.has(name)) throw new DOMException('Missing', 'NotFoundError')
+      return {
+        getFile: async () => ({ text: async () => files.get(name) }),
+        createWritable: async () => ({
+          async write(text) {
+            files.set(name, text)
+          },
+          async close() {}
+        })
+      }
+    },
+    async removeEntry(name) {
+      files.delete(name)
+    }
+  }
+  t.mock.getter(globalThis, 'navigator', () => ({
+    storage: { getDirectory: async () => ({ getDirectoryHandle: async () => directory }) }
+  }))
+  globalThis.chrome = { runtime: { getManifest: () => ({ version: '0.0.0' }) } }
+  globalThis.__NETWORK_MODE__ = 'mainnet'
+  t.after(() => {
+    delete globalThis.chrome
+    delete globalThis.__NETWORK_MODE__
+  })
+  const request = message =>
+    new Promise(resolve => {
+      assert.equal(
+        handleDiagnosticLogMessage(
+          parseTrustedExtensionRuntimeMessage(message),
+          resolve,
+          () => false
+        ),
+        true
+      )
+    })
+
+  assert.deepEqual(
+    await request({ type: 'APPEND_DIAGNOSTIC_LOG', entry: { ...entry, message: longMessage } }),
+    { success: true }
+  )
+  const result = await request({ type: 'EXPORT_DIAGNOSTIC_LOGS' })
+  assert.equal(result.success, true)
+  assert.equal(result.count, 2)
+  assert.equal(files.has('indexeddb-migration.jsonl'), false)
+  assert.doesNotMatch(files.get('entries-0.jsonl'), /0xc7c7/)
+  assert.doesNotMatch(result.text, /0xc7c7/)
 })

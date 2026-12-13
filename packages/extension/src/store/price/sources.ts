@@ -30,10 +30,16 @@ import {
 import {
   ASSET_MARKET_CHANGE_SOURCE,
   ASSET_MARKET_CHANGE_SOURCES,
+  ASSET_PRICE_EXPIRES_MS,
+  ASSET_PRICE_FRESH_MS,
   ASSET_PRICE_QUOTE_SOURCES,
   ASSET_PRICE_SOURCE,
+  parseAssetPriceReadModel,
+  type AssetPriceQuote,
   type AssetPriceReadModel
 } from '@/core/prices'
+import { assetPriceAgeTimestamp, isRheaBatchPrice } from '@/core/prices/asset-price'
+import { readRheaBatchPrices } from '@/services/market/rhea-batch-prices'
 import { FourMemeAssetPriceService } from './four-meme-asset-price-service'
 import type { FourMemeMarketClient } from './four-meme-market-client'
 import { DexScreenerMarketChangeService } from './dex-screener-market-change-service'
@@ -54,6 +60,7 @@ import type { IntentsProtocolAssetPriceMapping } from '@/core/services/intents-w
 const MAXIMUM_MARKET_PRICE_DIVERGENCE = new Big('0.05')
 const PRICE_CACHE_KEYS = {
   asset: 'asset_price_cache_v1',
+  batch: 'rhea_asset_price_cache_v1',
   marketChange: 'asset_market_change_cache_v1',
   defiLlama: 'defi_llama_market_change_cache_v1',
   userAssetMarket: 'user_asset_market_cache_v1',
@@ -64,7 +71,8 @@ const PRICE_CACHE_KEYS = {
 
 export function mergeAssetMarketChanges(
   prices: AssetPriceReadModel,
-  market: MarketChangeReadModel
+  market: MarketChangeReadModel,
+  preservePriceFor?: ReadonlySet<string>
 ): AssetPriceReadModel {
   const expectedAssetIds = [
     ...new Set([
@@ -82,10 +90,10 @@ export function mergeAssetMarketChanges(
     if (!change) return quote ? [quote] : []
     const price = quote ? new Big(quote.priceUsd) : null
     const observedPrice = new Big(change.observedPriceUsd)
-    const agreesWithOneClick =
+    const agreesWithPrice =
       price === null ||
       observedPrice.minus(price).abs().div(price).lte(MAXIMUM_MARKET_PRICE_DIVERGENCE)
-    if (change.freshness === 'fresh' && agreesWithOneClick) {
+    if (change.freshness === 'fresh' && agreesWithPrice && !preservePriceFor?.has(assetId)) {
       return [
         Object.freeze({
           assetId,
@@ -104,7 +112,7 @@ export function mergeAssetMarketChanges(
       ]
     }
     if (!quote) return []
-    if (!agreesWithOneClick) return [quote]
+    if (!agreesWithPrice) return [quote]
     return [
       Object.freeze({
         ...quote,
@@ -138,28 +146,79 @@ export function mergeAssetPriceModels(
   primary: AssetPriceReadModel,
   additional: AssetPriceReadModel
 ): AssetPriceReadModel {
-  const quotes = Object.freeze([...primary.quotes, ...additional.quotes])
+  const quotes = [...primary.quotes, ...additional.quotes]
   if (new Set(quotes.map(quote => quote.assetId)).size !== quotes.length) {
     throw new Error('Asset price sources returned duplicate AssetIds')
   }
-  const quoted = new Set(quotes.map(quote => quote.assetId))
-  const missingAssetIds = Object.freeze(
-    [...new Set([...primary.missingAssetIds, ...additional.missingAssetIds])].filter(
-      assetId => !quoted.has(assetId)
-    )
+  return buildAssetPriceModel(
+    quotes,
+    new Set([...primary.missingAssetIds, ...additional.missingAssetIds]),
+    Math.max(primary.fetchedAt, additional.fetchedAt)
   )
+}
+
+function buildAssetPriceModel(
+  quotes: AssetPriceQuote[],
+  expectedIds: ReadonlySet<string>,
+  fetchedAt: number
+): AssetPriceReadModel {
+  const quoted = new Set(quotes.map(quote => quote.assetId))
+  const missingAssetIds = Object.freeze([...expectedIds].filter(assetId => !quoted.has(assetId)))
   return Object.freeze({
-    source: primary.source,
+    source: ASSET_PRICE_SOURCE,
     status:
       quotes.length === 0
         ? 'error'
         : missingAssetIds.length > 0 || quotes.some(quote => quote.freshness === 'stale')
           ? 'partial'
           : 'ready',
-    fetchedAt: Math.max(primary.fetchedAt, additional.fetchedAt),
-    quotes,
+    fetchedAt,
+    quotes: Object.freeze(quotes),
     missingAssetIds
   })
+}
+
+interface BatchPriceSource {
+  readonly bundledAssetIds: ReadonlySet<string>
+  readonly userAssetIds: ReadonlySet<string>
+  readonly read: typeof readRheaBatchPrices
+  readonly cache: {
+    get(): Promise<AssetPriceReadModel | null>
+    put(model: AssetPriceReadModel): Promise<void>
+  }
+}
+
+function ageBatchQuote(quote: AssetPriceQuote, now: number): AssetPriceQuote | null {
+  if (!isRheaBatchPrice(quote)) return null
+  const age = now - assetPriceAgeTimestamp(quote)
+  if (age < -ASSET_PRICE_FRESH_MS || age > ASSET_PRICE_EXPIRES_MS) return null
+  return age > ASSET_PRICE_FRESH_MS && quote.freshness === 'fresh'
+    ? Object.freeze({ ...quote, freshness: 'stale' })
+    : quote
+}
+
+function preferBatchPrices(
+  prices: AssetPriceReadModel,
+  batch: ReadonlyMap<string, AssetPriceQuote>
+): AssetPriceReadModel {
+  if (batch.size === 0) return prices
+  const quotes = new Map(prices.quotes.map(quote => [quote.assetId, quote]))
+  let fetchedAt = prices.fetchedAt
+  for (const [assetId, price] of batch) {
+    const fallback = quotes.get(assetId)
+    if (price.freshness === 'stale' && fallback?.freshness === 'fresh') continue
+    const marketChange = fallback?.marketChange
+    const agrees =
+      fallback &&
+      new Big(fallback.priceUsd)
+        .minus(price.priceUsd)
+        .abs()
+        .div(price.priceUsd)
+        .lte(MAXIMUM_MARKET_PRICE_DIVERGENCE)
+    quotes.set(assetId, marketChange && agrees ? Object.freeze({ ...price, marketChange }) : price)
+    fetchedAt = Math.max(fetchedAt, price.fetchedAt)
+  }
+  return buildAssetPriceModel([...quotes.values()], new Set(prices.missingAssetIds), fetchedAt)
 }
 
 export function mergeDefiLlamaMarketChanges(
@@ -200,7 +259,8 @@ export class BackgroundAssetPriceService {
     private readonly prices: OneClickAssetPriceService,
     private readonly market: DexScreenerMarketChangeService,
     private readonly defiLlamaMarket?: DefiLlamaMarketChangeService,
-    private readonly userAssets?: UserAssetDexPriceService
+    private readonly userAssets?: UserAssetDexPriceService,
+    private readonly batch?: BatchPriceSource
   ) {}
 
   readCached(): Promise<AssetPriceReadModel> {
@@ -211,27 +271,76 @@ export class BackgroundAssetPriceService {
     return this.load(true, assetId)
   }
 
+  private async loadBatchPrices(
+    assetIds: readonly string[]
+  ): Promise<ReadonlyMap<string, AssetPriceQuote>> {
+    const source = this.batch
+    if (!source) return new Map()
+    const [cached, incoming] = await Promise.all([
+      source.cache.get().catch(() => null),
+      assetIds.length ? source.read(assetIds).catch(() => []) : []
+    ])
+    const now = Date.now()
+    const prices = new Map<string, AssetPriceQuote>()
+    const requested = new Set(assetIds)
+    for (const quote of cached?.quotes ?? []) {
+      if (!source.bundledAssetIds.has(quote.assetId) && !source.userAssetIds.has(quote.assetId))
+        continue
+      const current = ageBatchQuote(quote, now)
+      if (current) prices.set(quote.assetId, current)
+    }
+    let changed = false
+    for (const quote of incoming) {
+      if (!requested.has(quote.assetId)) continue
+      const current = ageBatchQuote(quote, now)
+      const previous = prices.get(quote.assetId)
+      if (
+        !current ||
+        (previous && assetPriceAgeTimestamp(previous) >= assetPriceAgeTimestamp(current))
+      ) {
+        continue
+      }
+      prices.set(quote.assetId, current)
+      changed = true
+    }
+    if (changed) {
+      await source.cache
+        .put(buildAssetPriceModel([...prices.values()], new Set(), now))
+        .catch(() => {})
+    }
+    return prices
+  }
+
   private async load(refresh: boolean, assetId?: string): Promise<AssetPriceReadModel> {
     const targetedUserAsset = assetId !== undefined && this.userAssets?.hasAsset(assetId)
     const refreshBundled = refresh && !targetedUserAsset
     const refreshUser = refresh && (assetId === undefined || targetedUserAsset)
+    const batch = await this.loadBatchPrices([
+      ...(refreshBundled ? (this.batch?.bundledAssetIds ?? []) : []),
+      ...(refreshUser ? (assetId ? [assetId] : (this.batch?.userAssetIds ?? [])) : [])
+    ])
+    const freshBatch = new Map([...batch].filter(([, quote]) => quote.freshness === 'fresh'))
+    const covered = new Set(freshBatch.keys())
     const [priceResult, dexResult, changeResult, userResult] = await Promise.allSettled([
       refreshBundled
-        ? this.prices.refresh().catch(() => this.prices.readCached())
+        ? this.prices.refreshExcluding(covered).catch(() => this.prices.readCached())
         : this.prices.readCached(),
       refreshBundled
         ? this.market.refresh().catch(() => this.market.readCached())
         : this.market.readCached(),
       refreshBundled
-        ? this.defiLlamaMarket?.refresh().catch(() => this.defiLlamaMarket?.readCached())
+        ? this.defiLlamaMarket?.refresh(freshBatch).catch(() => this.defiLlamaMarket?.readCached())
         : this.defiLlamaMarket?.readCached(),
       refreshUser
-        ? this.userAssets?.refresh(assetId).catch(() => this.userAssets?.readCached())
+        ? this.userAssets
+            ?.refresh(assetId, covered.size ? covered : undefined)
+            .catch(() => this.userAssets?.readCached())
         : this.userAssets?.readCached()
     ])
     if (
       priceResult.status === 'rejected' &&
       dexResult.status === 'rejected' &&
+      batch.size === 0 &&
       (userResult.status === 'rejected' || !userResult.value)
     ) {
       throw priceResult.reason
@@ -249,9 +358,21 @@ export class BackgroundAssetPriceService {
     const dex = dexResult.status === 'fulfilled' ? dexResult.value : undefined
     const change = changeResult.status === 'fulfilled' ? changeResult.value : undefined
     const userAssets = userResult.status === 'fulfilled' ? userResult.value : undefined
-    const bundledPrices = dex ? mergeAssetMarketChanges(prices, dex) : prices
+    const bundledFresh = new Map<string, AssetPriceQuote>()
+    const bundledStale = new Map<string, AssetPriceQuote>()
+    const userBatch = new Map<string, AssetPriceQuote>()
+    for (const [assetId, quote] of batch) {
+      if (this.batch?.userAssetIds.has(assetId)) userBatch.set(assetId, quote)
+      else if (quote.freshness === 'fresh') bundledFresh.set(assetId, quote)
+      else bundledStale.set(assetId, quote)
+    }
+    const preferred = preferBatchPrices(prices, bundledFresh)
+    const bundledFallback = dex ? mergeAssetMarketChanges(preferred, dex, covered) : preferred
+    const bundledPrices = preferBatchPrices(bundledFallback, bundledStale)
     const bundled = change ? mergeDefiLlamaMarketChanges(bundledPrices, change) : bundledPrices
-    return userAssets ? mergeAssetPriceModels(bundled, userAssets) : bundled
+    if (!userAssets && userBatch.size === 0) return bundled
+    const user = userAssets ?? buildAssetPriceModel([], this.batch?.userAssetIds ?? new Set(), 0)
+    return mergeAssetPriceModels(bundled, preferBatchPrices(user, userBatch))
   }
 }
 
@@ -263,7 +384,8 @@ export function createBackgroundAssetPriceService(
   userEvmAssets: readonly AssetDefinitionInput[] = [],
   protocolAssets: readonly AssetDefinitionInput[] = [],
   protocolPriceMappings: readonly IntentsProtocolAssetPriceMapping[] = [],
-  readCatalog?: import('./one-click-asset-price-service').OneClickAssetPriceServiceOptions['readCatalog']
+  readCatalog?: import('./one-click-asset-price-service').OneClickAssetPriceServiceOptions['readCatalog'],
+  readBatchPrices?: typeof readRheaBatchPrices
 ): BackgroundAssetPriceService {
   const chains = createBuildFeatureGatedChainRegistry(createInitialProductChainRegistry(network))
   const userAssetIds = userEvmAssets.map(
@@ -280,7 +402,7 @@ export function createBackgroundAssetPriceService(
       chains
     )
   )
-  const registeredAssetIds = new Set(assets.list().map(entry => entry.asset.id as string))
+  const registeredAssetIds = new Set<string>(assets.list().map(entry => entry.asset.id))
   const priceMappings = new Map<string, AssetPriceSourceMapping>(
     getAssetPriceSourceMappings(network, assets).map(mapping => [mapping.assetId, mapping])
   )
@@ -367,7 +489,17 @@ export function createBackgroundAssetPriceService(
                   )
                 })
               })
-        })
+        }),
+    network === 'mainnet'
+      ? {
+          bundledAssetIds: registeredAssetIds,
+          userAssetIds: new Set(userAssetIds),
+          read: readBatchPrices ?? readRheaBatchPrices,
+          cache: scope.repository(PRICE_CACHE_KEYS.batch, value =>
+            value === null ? null : parseAssetPriceReadModel(value)
+          )
+        }
+      : undefined
   )
 }
 
@@ -378,7 +510,8 @@ export function clearUserAssetPriceCaches(): Promise<void> {
     PRICE_CACHE_KEYS.userAssetOneClick,
     PRICE_CACHE_KEYS.fourMemeToken,
     PRICE_CACHE_KEYS.fourMemeQuote,
-    PRICE_CACHE_KEYS.defiLlama
+    PRICE_CACHE_KEYS.defiLlama,
+    PRICE_CACHE_KEYS.batch
   ]
   return resetAssetPriceCacheStorage([
     'coin_gecko_market_change_cache_v1',

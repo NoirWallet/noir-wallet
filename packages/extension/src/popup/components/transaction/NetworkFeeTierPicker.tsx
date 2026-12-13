@@ -420,9 +420,11 @@ function NetworkFeeTierEditContent({
       if (mounted.current) close()
     } catch (cause) {
       if (mounted.current) {
+        console.error('[Transaction] Fee update failed', cause)
+        const failure = classifyError(cause)
         setFailure({
-          message: cause instanceof Error ? cause.message : 'The network fee could not be updated.',
-          retry: classifyError(cause).retryable ? next : undefined
+          message: failure.retryable ? 'Could not update the network fee.' : failure.userMessage,
+          retry: failure.retryable ? next : undefined
         })
       }
     } finally {

@@ -64,7 +64,8 @@ test('localTxHashSet collects lowercased hashes of local records only', () => {
   const set = localTxHashSet([
     tx({ id: 'tx_a', txHash: 'HASH1', type: 'swap' }),
     tx({ id: 'tx_b', txHash: '  hash2 ' }),
-    tx({ id: 'wasm_HASH1', txHash: 'HASH1', type: 'send' }),
+    tx({ id: 'wasm_only', txHash: 'wasm_only' }),
+    tx({ id: 'tx_recv', txHash: 'credit_only', type: 'receive' }),
     tx({ id: 'tx_empty', txHash: '   ' })
   ])
   assert.deepEqual([...set].sort(), ['hash1', 'hash2'])
@@ -86,71 +87,20 @@ test('localTxHashSet includes Zcash multi-step hashes but ignores other chains',
   assert.deepEqual([...set].sort(), ['funding_hash', 'payment_hash'])
 })
 
-test('isDuplicateWasmRow drops a wasm send that matches a local record', () => {
-  const local = localTxHashSet([tx({ id: 'tx_swap', txHash: 'HASH1', type: 'swap' })])
-  assert.equal(
-    isDuplicateWasmRow(tx({ id: 'wasm_hash1', txHash: 'hash1', type: 'send' }), local),
-    true
-  )
-})
-
-test('isDuplicateWasmRow matches regardless of hash casing', () => {
-  const local = localTxHashSet([tx({ id: 'tx_swap', txHash: 'hash1', type: 'swap' })])
-  assert.equal(
-    isDuplicateWasmRow(tx({ id: 'wasm_HASH1', txHash: 'HASH1', type: 'send' }), local),
-    true
-  )
-})
-
-test('isDuplicateWasmRow keeps a wasm send with no local counterpart', () => {
-  const local = localTxHashSet([tx({ id: 'tx_swap', txHash: 'hash1', type: 'swap' })])
-  assert.equal(
-    isDuplicateWasmRow(tx({ id: 'wasm_other', txHash: 'other', type: 'send' }), local),
-    false
-  )
-})
-
-test('isDuplicateWasmRow never drops a local (non-wasm) record', () => {
-  const local = localTxHashSet([tx({ id: 'tx_swap', txHash: 'hash1', type: 'swap' })])
-  assert.equal(
-    isDuplicateWasmRow(tx({ id: 'tx_swap', txHash: 'hash1', type: 'swap' }), local),
-    false
-  )
-})
-
-test('isDuplicateWasmRow never drops a transparent receive', () => {
-  const local = localTxHashSet([tx({ id: 'tx_recv', txHash: 'hash1', type: 'receive' })])
-  const wasmReceive = tx({
-    id: 'wasm_hash1',
+test('a local swap replaces only its indexed send, not its receipt or unrelated sends', () => {
+  const swap = tx({ id: 'tx_swap', txHash: 'HASH1', type: 'swap' })
+  const send = tx({ id: 'wasm_hash1', txHash: ' hash1 ' })
+  const receipt = tx({
+    id: 'wasm_credit',
     txHash: 'hash1',
     type: 'receive',
     fromType: 'transparent'
   })
-  assert.equal(isDuplicateWasmRow(wasmReceive, local), false)
-})
-
-test('scenario: persisted wasm send self-heals once local swap has the hash', () => {
-  const existing = [
-    tx({ id: 'tx_swap', txHash: 'HASH1', type: 'swap' }),
-    tx({ id: 'wasm_hash1', txHash: 'hash1', type: 'send' })
-  ]
+  const other = tx({ id: 'wasm_other', txHash: 'other' })
+  const existing = [swap, send, receipt, other]
   const local = localTxHashSet(existing)
-  const preserved = existing.filter(t => !isDuplicateWasmRow(t, local))
   assert.deepEqual(
-    preserved.map(t => t.id),
-    ['tx_swap']
-  )
-})
-
-test('scenario: empty local hash does not falsely dedup a wasm send', () => {
-  const existing = [
-    tx({ id: 'tx_swap', txHash: '', type: 'swap' }),
-    tx({ id: 'wasm_hash1', txHash: 'hash1', type: 'send' })
-  ]
-  const local = localTxHashSet(existing)
-  const preserved = existing.filter(t => !isDuplicateWasmRow(t, local))
-  assert.deepEqual(
-    preserved.map(t => t.id),
-    ['tx_swap', 'wasm_hash1']
+    existing.filter(row => !isDuplicateWasmRow(row, local)),
+    [swap, receipt, other]
   )
 })

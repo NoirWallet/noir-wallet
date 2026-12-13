@@ -204,8 +204,9 @@ export function formatExplorerUrl(
   type: 'transaction' | 'account' | 'token' = 'transaction'
 ) {
   if (chain === 'zcash' && DEFAULT_NETWORK === 'testnet') {
+    const baseUrl = getNetworkConfig('testnet').explorerUrl
     const testnetPath = type === 'transaction' ? 'tx' : type === 'account' ? 'address' : 'token'
-    return `${getNetworkConfig('testnet').explorerUrl}/${testnetPath}/${val}`
+    return baseUrl ? `${baseUrl}/${testnetPath}/${val}` : ''
   }
 
   const explorerUrl = chain === 'zcash' ? getBlockExplorerBaseUrl('zcash') : explorerUrls[chain]

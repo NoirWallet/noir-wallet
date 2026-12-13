@@ -1,7 +1,6 @@
 import {
   isOneClickConfidentialRoute,
   normalizeBuild,
-  normalizeOrderStatus,
   normalizeQuote,
   readRheaSwapReportRecordId,
   type Quote,
@@ -19,15 +18,16 @@ import {
 import {
   RHEA_SWAP_CHAIN_CATALOG,
   isEvmNativeQuoteAddress,
+  isRheaQuoteFundingScopeValid,
   parseRheaSwapQuoteRequest,
   publicConfidentialRefundViewer,
   readRheaSwapRouterName,
+  resolveNewRheaQuoteFundingSource,
   toRheaSwapExecutionView,
   toRheaSwapToken,
   toRheaSwapProtocolRequest,
   type RheaSwapQuoteView,
   type RheaSwapReviewView,
-  type RheaSwapOrderStatusView,
   type RheaSwapEvmTransactionPlan,
   type RheaSwapEvmSignaturePlan,
   type RheaSwapSolanaTransactionPlan,
@@ -35,18 +35,45 @@ import {
   type RheaSwapSubmissionView,
   type RheaSwapToken,
   type RheaSwapCatalogResult,
+  type RheaSwapQuoteScope,
   type PrivateQuotePurpose
 } from '@/core/services/rhea-swap/rhea-swap-model'
 import { isDeprecatedIntentsToken } from '@/core/services/intents-evm-assets'
+import { RheaSwapHttpError } from '@/core/services/rhea-swap/rhea-swap-error'
 import { isRheaIntentsRoute } from '@/core/transactions/domain/protocol'
-import { readRheaDestinationHash } from '@/core/services/rhea-swap/rhea-order-status'
+import {
+  readReportedRheaOrderSettlement,
+  readRheaOrderSettlement,
+  type RheaOrderSettlement
+} from '@/core/services/rhea-swap/rhea-order-status'
 import {
   getRheaSwapQuoteDeadline,
   isRheaSwapQuoteFresh
 } from '@/core/services/rhea-swap/rhea-swap-quote-validity'
 import { DedupPromise, SerialTaskQueue } from '@/lib/async-utils'
+import { EvmRpcError } from '@/infrastructure/chains/evm/evm-rpc-client'
+import type { FundingSource } from '@/types/wallet'
+import { isZcashPaymentAddress } from '@/core/zcash/address'
+import { assertZcashDepositSource } from '@/core/zcash/account-addresses'
 
 const MAXIMUM_SESSION_RECORDS = 16
+const BNB_SWAP_REVIEW_GAS_LIMIT = '1000000'
+const RECOVERABLE_SWAP_GAS_ERRORS = new Set([
+  'unauthorized',
+  'network-unavailable',
+  'rate-limited',
+  'timeout',
+  'cancelled',
+  'invalid-response'
+])
+
+function isWalletSwap(purpose?: PrivateQuotePurpose): boolean {
+  return purpose === 'wallet-swap' || purpose === 'private-swap'
+}
+
+function noSwapRoute(stage: 'quote' | 'build'): RheaSwapHttpError {
+  return new RheaSwapHttpError('ROUTE_NOT_FOUND', stage, 'No route found')
+}
 
 function mergeCatalogTokens(tokens: readonly RheaSwapToken[]): readonly RheaSwapToken[] {
   const unique = new Map<string, RheaSwapToken>()
@@ -95,8 +122,7 @@ function toEvmCallView(tx: EvmTx): RheaSwapEvmTransactionPlan['transaction'] {
     to: tx.to,
     data: tx.data,
     value: tx.value,
-    from: tx.from ?? null,
-    ...(tx.gasLimit === undefined ? {} : { gasLimit: tx.gasLimit })
+    from: tx.from ?? null
   })
 }
 
@@ -140,12 +166,7 @@ export interface RheaSwapQuoteSessionRecord {
   readonly schemaVersion: 1
   readonly quoteHandle: string
   readonly request: QuoteRequest
-  readonly privateSwapScope?: Readonly<{
-    walletId: string
-    accountId: string
-    zcashFundingSource?: 'transparent' | 'shielded'
-    purpose?: PrivateQuotePurpose
-  }>
+  readonly privateSwapScope?: RheaSwapQuoteScope
   readonly quoteRaw: SwapQuoteDataRaw
   readonly receivedAt: number
   readonly expiresAt: number | null
@@ -153,6 +174,7 @@ export interface RheaSwapQuoteSessionRecord {
     executionId: string
     request: SwapBuildRequestRaw
     raw: SwapBuildDataRaw
+    walletGasLimit?: string
   }>
   readonly submission?: Readonly<{
     sourceHash: string
@@ -228,7 +250,8 @@ export class RheaSwapService {
           const result = await this.readChainCatalog(input.direction, chainId, input)
           for (const token of result.tokens) tokens.push(token)
           if (result.failedChainIds.length > 0) failedChainIds.push(chainId)
-        } catch {
+        } catch (error) {
+          console.error(error)
           failedChainIds.push(chainId)
         }
       }
@@ -251,19 +274,21 @@ export class RheaSwapService {
       parseRheaSwapQuoteRequest(value),
       privateSwapScope?.purpose
     )
-    if (request.fromChain === 'zcash' && privateSwapScope) {
-      const expectedFundingSource = request.sender.startsWith('u1') ? 'shielded' : 'transparent'
-      if (
-        (privateSwapScope.purpose === 'wallet-swap' &&
-          (privateSwapScope.zcashFundingSource !== undefined ||
-            expectedFundingSource === 'shielded') &&
-          privateSwapScope.zcashFundingSource !== expectedFundingSource) ||
-        (privateSwapScope.purpose === 'private-swap' &&
-          (expectedFundingSource !== 'shielded' ||
-            privateSwapScope.zcashFundingSource !== 'shielded'))
-      ) {
-        throw new Error('Swap funding source does not match the quoted Zcash account.')
-      }
+    if (
+      !isRheaQuoteFundingScopeValid(
+        request.fromChain,
+        privateSwapScope?.purpose,
+        privateSwapScope?.zcashFundingSource
+      )
+    ) {
+      throw new Error('Swap funding source does not match the quoted Zcash account.')
+    }
+    if (
+      isWalletSwap(privateSwapScope?.purpose) &&
+      request.toChain === 'zcash' &&
+      !isZcashPaymentAddress(request.recipient, 'mainnet')
+    ) {
+      throw noSwapRoute('quote')
     }
     const quote = await this.client.quote(request, { signal, scope: privateSwapScope })
     this.assertQuoteMatchesRequest(quote, request)
@@ -426,18 +451,19 @@ export class RheaSwapService {
       readonly executionId: string
       readonly to: string
       readonly amountZats: string
-      readonly fundingSource?: 'transparent' | 'shielded'
+      readonly fundingSource?: FundingSource
+      readonly from?: string
     }
   ): Promise<number> {
     const record = await this.requireSession(quoteHandle)
-    if (
-      (record.privateSwapScope?.purpose === 'wallet-swap' ||
-        (record.privateSwapScope?.purpose === 'private-swap' &&
-          record.request.fromChain === 'zcash')) &&
-      transfer.fundingSource !== (record.privateSwapScope.zcashFundingSource ?? 'transparent')
-    ) {
-      throw new Error('Swap funding source has changed. Get a new quote.')
-    }
+    const scope = record.privateSwapScope
+    const purpose = scope?.purpose
+    const scopedFundingSource = resolveNewRheaQuoteFundingSource(
+      record.request.fromChain,
+      purpose,
+      scope?.zcashFundingSource
+    )
+    assertZcashDepositSource(transfer, scopedFundingSource, record.request.sender)
     const build = this.readBuild(record)
     if (
       build.execution.kind !== 'zcash-transfer' ||
@@ -452,7 +478,53 @@ export class RheaSwapService {
   }
 
   async readEvmTransactionPlan(quoteHandle: string): Promise<RheaSwapEvmTransactionPlan> {
-    const record = await this.requireSession(quoteHandle)
+    return this.toEvmTransactionPlan(await this.requireSession(quoteHandle))
+  }
+
+  async estimateEvmTransactionPlan(
+    quoteHandle: string,
+    executionId: string,
+    estimate: (
+      plan: RheaSwapEvmTransactionPlan,
+      sender: string
+    ) => Promise<string | null | undefined>
+  ): Promise<RheaSwapEvmTransactionPlan> {
+    const handle = this.parseQuoteHandle(quoteHandle)
+    return this.runSessionOperation(handle, async () => {
+      const record = await this.requireSession(handle)
+      const plan = this.toEvmTransactionPlan(record)
+      if (!record.build || plan.executionId !== executionId) {
+        throw new Error('RHEA Swap transaction changed. Get a new quote.')
+      }
+      if (!plan.approval || plan.transaction.value !== '0' || plan.walletGasLimit !== undefined) {
+        return plan
+      }
+      let estimateResult: Awaited<ReturnType<typeof estimate>>
+      try {
+        estimateResult = await estimate(plan, record.build.request.sender)
+      } catch (error) {
+        if (
+          !(error instanceof EvmRpcError) ||
+          (!RECOVERABLE_SWAP_GAS_ERRORS.has(error.code) &&
+            !(error.rpcMethod === 'eth_simulateV1' && error.rpcCode === -32601))
+        ) {
+          throw error
+        }
+        console.error(error)
+        estimateResult = null
+      }
+      if (estimateResult === undefined) return plan
+      const fallback = plan.transaction.chainId === 56 ? BNB_SWAP_REVIEW_GAS_LIMIT : null
+      const gasLimit = estimateResult ?? fallback
+      if (gasLimit === null) return plan
+      const updated = { ...record, build: { ...record.build, walletGasLimit: gasLimit } }
+      const updatedPlan = this.toEvmTransactionPlan(updated)
+      await this.sessions.put(updated)
+      return updatedPlan
+    })
+  }
+
+  private toEvmTransactionPlan(record: RheaSwapQuoteSessionRecord): RheaSwapEvmTransactionPlan {
     const build = this.readBuild(record)
     if (build.execution.kind !== 'evm-transaction') {
       throw new Error('RHEA Swap build is not an EVM transaction')
@@ -476,7 +548,10 @@ export class RheaSwapService {
       quoteHandle: record.quoteHandle,
       executionId: build.executionId,
       transaction: toEvmCallView(build.execution.tx),
-      approval: approvalView
+      approval: approvalView,
+      ...(record.build?.walletGasLimit === undefined
+        ? {}
+        : { walletGasLimit: record.build.walletGasLimit })
     })
   }
 
@@ -709,7 +784,7 @@ export class RheaSwapService {
         signature,
         signingScheme: 'eip712'
       },
-      { signal }
+      { signal, scope: record.privateSwapScope }
     )
     const orderId = this.parseOrderId(submitted.orderId)
     const statusChainId = String(plan.chainId)
@@ -752,7 +827,8 @@ export class RheaSwapService {
     try {
       this.readBuild(record, true)
       return true
-    } catch {
+    } catch (error) {
+      console.error(error)
       return false
     }
   }
@@ -760,6 +836,9 @@ export class RheaSwapService {
   async retryPendingReports(): Promise<boolean> {
     const handles = await this.sessions.listUnreported()
     const outcomes = await Promise.allSettled(handles.map(handle => this.reportSubmission(handle)))
+    for (const outcome of outcomes) {
+      if (outcome.status === 'rejected') console.error(outcome.reason)
+    }
     return outcomes.some(outcome => outcome.status === 'rejected')
   }
 
@@ -792,7 +871,10 @@ export class RheaSwapService {
       const result =
         record.request.confidentiality === 'basic'
           ? undefined
-          : await this.client.reportRaw(record.submission.reportRequest, { signal })
+          : await this.client.reportRaw(record.submission.reportRequest, {
+              signal,
+              scope: record.privateSwapScope
+            })
       const recordId = readRheaSwapReportRecordId(result?.id)
       const updated = Object.freeze({
         ...record,
@@ -813,28 +895,21 @@ export class RheaSwapService {
             submission: Object.freeze({ ...record.submission, reportStatus: 'failed' as const })
           })
         )
-        .catch(() => {})
+        .catch(console.error)
       throw error
     }
   }
 
-  async getOrderStatus(
-    quoteHandle: string,
-    signal?: AbortSignal
-  ): Promise<RheaSwapOrderStatusView> {
+  async getOrderStatus(quoteHandle: string, signal?: AbortSignal): Promise<RheaOrderSettlement> {
     const record = await this.requireSession(quoteHandle)
     const submission = record.submission
     if (!submission) throw new Error('RHEA Swap has not been submitted')
-    const status = this.isOneClickOrder(record)
-      ? ((await this.readPublicConfidentialObservation(record, submission.orderId, signal)) ?? {})
-      : await this.readOrderObservation(submission, signal)
-    return Object.freeze({
-      quoteHandle: record.quoteHandle,
-      orderId: record.submission.orderId,
-      router: record.submission.router,
-      status: normalizeOrderStatus(status),
-      destinationHash: readRheaDestinationHash(status) ?? null
-    })
+    return this.isOneClickOrder(record)
+      ? readRheaOrderSettlement(
+          (await this.readPublicConfidentialObservation(record, submission.orderId, signal)) ?? {},
+          { ...submission, originChain: record.request.fromChain }
+        )
+      : this.readOrderObservation({ ...submission, originChain: record.request.fromChain }, signal)
   }
 
   private isOneClickOrder(record: RheaSwapQuoteSessionRecord): boolean {
@@ -871,38 +946,33 @@ export class RheaSwapService {
   }
 
   private async readOrderObservation(
-    submission: NonNullable<RheaSwapQuoteSessionRecord['submission']>,
+    submission: NonNullable<RheaSwapQuoteSessionRecord['submission']> & {
+      originChain: RheaSwapQuoteSessionRecord['request']['fromChain']
+    },
     signal?: AbortSignal
-  ): Promise<SwapOrderStatusDataRaw> {
-    const { orderId, recordId, router, statusChainId, sourceHash } = submission
+  ): Promise<RheaOrderSettlement> {
+    const { orderId, recordId, router, statusChainId } = submission
     const intents = isRheaIntentsRoute(router)
-    const readSettlement = (observation: SwapOrderStatusDataRaw) => {
-      if (!intents) return observation
-      if (observation.provider === 'evm_receipt') return undefined
-      if (readRheaDestinationHash(observation)?.toLowerCase() === sourceHash.toLowerCase()) {
-        return undefined
-      }
-      return observation
-    }
     const orderQuery =
       orderId === null
         ? undefined
         : { orderId, router, ...(statusChainId === null ? {} : { chainId: statusChainId }) }
-    let incompleteOrder: SwapOrderStatusDataRaw | undefined
+    let incompleteOrder: RheaOrderSettlement | undefined
     if (orderQuery && (intents || recordId === undefined)) {
       try {
-        const observation = readSettlement(
-          await this.client.getOrderStatusRaw(orderQuery, { signal })
+        const observation = readReportedRheaOrderSettlement(
+          await this.client.getOrderStatusRaw(orderQuery, { signal }),
+          submission
         )
         if (observation) {
-          const status = normalizeOrderStatus(observation)
+          const { status, destinationHash } = observation
           if (
             !intents ||
             recordId === undefined ||
             status === 'failed' ||
             status === 'refunded' ||
             status === 'expired' ||
-            (status === 'completed' && readRheaDestinationHash(observation))
+            (status === 'completed' && destinationHash)
           ) {
             return observation
           }
@@ -910,30 +980,33 @@ export class RheaSwapService {
         }
       } catch (error) {
         if (signal?.aborted || recordId === undefined) throw error
+        console.error(error)
       }
     }
     if (recordId !== undefined) {
       try {
-        const observation = readSettlement(
-          await this.client.getOrderStatusRaw({ recordId }, { signal })
+        const observation = readReportedRheaOrderSettlement(
+          await this.client.getOrderStatusRaw({ recordId }, { signal }),
+          submission
         )
         if (
           observation &&
           (!incompleteOrder ||
-            (normalizeOrderStatus(observation) === 'completed' &&
-              readRheaDestinationHash(observation)))
+            observation.status === 'refunded' ||
+            (observation.status === 'completed' && observation.destinationHash))
         ) {
           return observation
         }
       } catch (error) {
         if (signal?.aborted || !incompleteOrder) throw error
+        console.error(error)
       }
     }
     if (incompleteOrder) return incompleteOrder
     if (orderQuery === undefined && recordId === undefined) {
       throw new Error('RHEA Swap has no order status key')
     }
-    return { status: 'pending' }
+    return { status: 'pending', destinationHash: null }
   }
 
   async hasRecordedOrder(quoteHandle: string): Promise<boolean> {
@@ -1243,6 +1316,14 @@ export class RheaSwapService {
     quote: Quote,
     purpose?: PrivateQuotePurpose
   ): void {
+    if (
+      isWalletSwap(purpose) &&
+      build.fromChain === 'zcash' &&
+      (build.execution.kind !== 'zcash-transfer' ||
+        !isZcashPaymentAddress(build.execution.depositAddress, 'mainnet'))
+    ) {
+      throw noSwapRoute('build')
+    }
     const mismatches = [
       ['isCrossChain', purpose === 'private-cross-chain-withdraw' && !build.isCrossChain],
       [
@@ -1316,7 +1397,7 @@ export class RheaSwapService {
 
   private toQuoteView(record: RheaSwapQuoteSessionRecord, quote: Quote): RheaSwapQuoteView {
     if (!record.request.recipient) throw new Error('RHEA Swap quote is missing its recipient')
-    const bps = record.request.confidentiality === 'basic' ? quote.route.raw.appFeeBps : undefined
+    const bps = quote.route.raw?.appFeeBps
     return Object.freeze({
       quoteHandle: record.quoteHandle,
       recipient: record.request.recipient,

@@ -16,6 +16,7 @@ import { mergeTransactionsWithWasmHistory } from '../../../src/core/wallet/trans
 import { ActivityCoordinator } from '../../../src/infrastructure/activity/index.ts'
 import { createEvmTransferGraph } from '../../../src/infrastructure/chains/evm/index.ts'
 import { InMemoryTransactionRepository } from '../../../src/infrastructure/persistence/repositories/index.ts'
+import { getActivityStatusPresentation } from '../../../src/popup/services/multichain-activity-presentation.ts'
 import { resolveScopedZcashActivityTransaction } from '../../../src/popup/services/zcash-activity-detail.ts'
 
 const chains = createEvmBitcoinChainRegistry('mainnet')
@@ -192,7 +193,7 @@ test.describe('Activity coordinator', () => {
       loadZcashTransactions: async () => transactions
     })
 
-    const model = await coordinator.readActive({ includeSupplemental: false })
+    const model = await coordinator.readActive({ includeSupplemental: false, forDisplay: true })
     expect(model).toMatchObject({
       scope,
       items: [
@@ -207,6 +208,24 @@ test.describe('Activity coordinator', () => {
         network: 'mainnet'
       })?.memo
     ).toBe(legacy.memo)
+  })
+
+  test('tracks external ZEC credits to ten in Activity without delaying settlement or self-transfers', async () => {
+    const credit = zcashTransaction({ confirmations: 3, requiredConfirmations: 3 })
+    const transactions = [credit]
+    const coordinator = new ActivityCoordinator({
+      storageRepository: storage(),
+      transactionRepository: new InMemoryTransactionRepository(),
+      loadZcashTransactions: async () => transactions
+    })
+    const display = async () => (await coordinator.readActive({ forDisplay: true })).items
+    expect(getActivityStatusPresentation((await display())[0]).label).toBe('Confirming · 3/10')
+    expect((await coordinator.readActive()).items[0].status).toBe('final')
+    transactions.push({ ...credit, type: 'send', id: 'tx_send' })
+    expect((await display()).map(item => item.status)).toEqual(['final', 'final'])
+    transactions.pop()
+    credit.confirmations = 10
+    expect((await display())[0].status).toBe('final')
   })
 
   test('projects confirmed Zcash destination receipts into the matching transfer only', async () => {

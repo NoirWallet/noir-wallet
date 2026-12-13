@@ -16,7 +16,6 @@ import {
   createConfiguredBitcoinEsploraClient
 } from '../chains/bitcoin'
 import {
-  buildTrackedErc20Assets,
   createEvmActivityHistoryBatchReader,
   createEvmActivityHistoryReader,
   createConfiguredEvmRpcClient
@@ -58,7 +57,6 @@ export function createConfiguredActivityHistorySources(input: {
       evmNetworks.map(network =>
         Object.freeze({
           chainId: network.chainId,
-          trackedErc20AssetIds: buildTrackedErc20Assets(network).map(asset => asset.assetId),
           source: createEvmActivityHistoryReader(input.network, network)
         })
       )

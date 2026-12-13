@@ -1,4 +1,9 @@
 import type { AssetDisplayMetadata } from '@/core/chains/domain'
+import {
+  isDisplayedErc20Symbol,
+  MAX_DISPLAYED_ERC20_METADATA,
+  type DisplayedErc20Metadata
+} from '@/core/chains/evm/displayed-erc20-metadata'
 import { EvmRpcError, type EvmContractRpc } from './evm-rpc-client'
 
 const NAME_SELECTOR = '0x06fdde03'
@@ -103,4 +108,46 @@ export async function readErc20Metadata(
     rpc.callContract(contractAddress, DECIMALS_SELECTOR, signal).then(decodeDecimals)
   ])
   return Object.freeze({ name, symbol, decimals })
+}
+
+type EvmDisplayMetadataRpc = Pick<EvmContractRpc, 'getCode' | 'callContract'>
+
+function displaySymbol(value: string): string {
+  const symbol = decodeStringResult(value, 'symbol')
+  if (!isDisplayedErc20Symbol(symbol)) throw invalidMetadata('symbol')
+  return symbol
+}
+
+// Display reads skip name() and chain attestation. The dApp client is already bound to this chain.
+export async function readErc20DisplayMetadata(
+  rpc: EvmDisplayMetadataRpc,
+  contractAddress: string,
+  signal?: AbortSignal
+): Promise<DisplayedErc20Metadata> {
+  const code = await rpc.getCode(contractAddress, signal)
+  if (code === '0x' || /^0x0+$/.test(code)) {
+    throw new Error('The address does not contain an ERC-20 contract')
+  }
+  const [symbol, decimals] = await Promise.all([
+    rpc.callContract(contractAddress, SYMBOL_SELECTOR, signal).then(displaySymbol),
+    rpc.callContract(contractAddress, DECIMALS_SELECTOR, signal).then(decodeDecimals)
+  ])
+  return Object.freeze({ contractAddress, symbol, decimals })
+}
+
+export async function readErc20DisplayMetadataBatch(
+  rpc: EvmDisplayMetadataRpc,
+  contractAddresses: readonly string[],
+  signal?: AbortSignal
+): Promise<readonly DisplayedErc20Metadata[]> {
+  const results = await Promise.all(
+    contractAddresses.slice(0, MAX_DISPLAYED_ERC20_METADATA).map(async contractAddress => {
+      try {
+        return await readErc20DisplayMetadata(rpc, contractAddress, signal)
+      } catch {
+        return null
+      }
+    })
+  )
+  return Object.freeze(results.flatMap(item => (item === null ? [] : [item])))
 }

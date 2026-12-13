@@ -1,6 +1,8 @@
 // Keep the persisted key for existing installations; it now controls only GA.
 export const GOOGLE_ANALYTICS_STORAGE_KEY = 'anonymous_analytics_enabled'
 export const DEFAULT_GOOGLE_ANALYTICS_ENABLED = true
+export const RHEA_ANALYTICS_CONSENT_KEY = 'rhea_analytics_consent'
+const DEFAULT_RHEA_ANALYTICS_CONSENT = 'default'
 
 type GoogleAnalyticsPreferenceListener = (enabled: boolean) => void
 
@@ -87,4 +89,21 @@ export function onGoogleAnalyticsPreferenceChange(
   ensureStorageListener()
   listeners.add(listener)
   return () => listeners.delete(listener)
+}
+
+export async function getRheaAnalyticsConsent(): Promise<string | null> {
+  try {
+    const stored = await chrome.storage.local.get(RHEA_ANALYTICS_CONSENT_KEY)
+    const consent: unknown = stored[RHEA_ANALYTICS_CONSENT_KEY]
+    if (consent === undefined) return DEFAULT_RHEA_ANALYTICS_CONSENT
+    return typeof consent === 'string' && consent.length > 0 ? consent : null
+  } catch {
+    return null
+  }
+}
+
+export async function setRheaAnalyticsEnabled(enabled: boolean): Promise<void> {
+  await chrome.storage.local.set({
+    [RHEA_ANALYTICS_CONSENT_KEY]: enabled ? crypto.randomUUID() : null
+  })
 }

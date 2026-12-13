@@ -288,8 +288,9 @@ It returns `null` while the wallet is locked or when there is no authorized acco
 </Accordions>
 
 <Callout type="warn">
-  Identity methods are not supported for Keystone or Ledger accounts. Their Zcash flows sign
-  supported transactions, not arbitrary messages.
+  Hardware accounts with a transparent viewing key support `getPublicKey` in `current` and
+  `legacy_index0` modes without connecting the device. They do not support `derived` identities,
+  message signing, or lending identity checks.
 </Callout>
 
 ## Export viewing key

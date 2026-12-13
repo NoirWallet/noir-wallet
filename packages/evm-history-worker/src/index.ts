@@ -9,6 +9,7 @@ export { BaseAcrossReceiptIndex }
 interface Env {
   ANKR_API_KEYS: string
   ALLOWED_ORIGIN: string
+  ANKR_BURST_RATE_LIMITER: RateLimit
   HISTORY_RATE_LIMITER: RateLimit
   BASE_ACROSS_RECEIPTS: DurableObjectNamespace
 }
@@ -75,6 +76,19 @@ async function rateLimitKey(request: Request): Promise<string> {
   const clientIdentity = request.headers.get('CF-Connecting-IP')?.trim() || 'local-development'
   const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(clientIdentity))
   return Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, '0')).join('')
+}
+
+async function ankrRateLimitRetryAfter(request: Request, env: Env): Promise<string | undefined> {
+  if (typeof env.ANKR_BURST_RATE_LIMITER?.limit !== 'function') {
+    throw new UpstreamError(503, 'Ankr rate limiter unavailable')
+  }
+
+  const key = await rateLimitKey(request)
+  const burst = await env.ANKR_BURST_RATE_LIMITER.limit({ key })
+  if (!burst.success) return '10'
+
+  const sustained = await env.HISTORY_RATE_LIMITER.limit({ key })
+  if (!sustained.success) return '60'
 }
 
 type HistoryMethod = 'ankr_getTransactionsByAddress' | 'ankr_getTokenTransfers'
@@ -500,18 +514,11 @@ export const evmHistoryWorker = {
         return jsonResponse({ error: 'Invalid chain IDs' }, 400, cors)
       }
       try {
-        const { success } = await env.HISTORY_RATE_LIMITER.limit({
-          key: await rateLimitKey(request)
-        })
-        if (!success) {
-          return new Response(JSON.stringify({ error: 'Rate limit exceeded' }), {
-            status: 429,
-            headers: {
-              'Content-Type': 'application/json',
-              'Cache-Control': 'no-store',
-              'Retry-After': '60',
-              ...cors
-            }
+        const retryAfter = await ankrRateLimitRetryAfter(request, env)
+        if (retryAfter) {
+          return jsonResponse({ error: 'Rate limit exceeded' }, 429, {
+            ...cors,
+            'Retry-After': retryAfter
           })
         }
         const blockchains = chainIds.flatMap(chainId => {
@@ -561,12 +568,10 @@ export const evmHistoryWorker = {
     }
 
     try {
-      const { success } = await env.HISTORY_RATE_LIMITER.limit({
-        key: await rateLimitKey(request)
-      })
-      if (!success) {
+      const retryAfter = await ankrRateLimitRetryAfter(request, env)
+      if (retryAfter) {
         return rpcErrorResponse(rpcRequest.id, -32001, 'Rate limit exceeded', 429, cors, {
-          'Retry-After': '60'
+          'Retry-After': retryAfter
         })
       }
       const result = await client.request(rpcRequest.method, rpcRequest.params, request.signal)

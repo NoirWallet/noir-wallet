@@ -2,14 +2,22 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import { bech32, bech32m } from '@scure/base'
 import {
+  hasTransparentIncludingUnifiedEncoding,
   parseZcashRecipient,
   resolveZcashTransferFundingSource,
   zcashTransferOutputAddress
 } from '../../../src/core/zcash/address.ts'
-import { resolveZcashSendRecipientInput } from '../../../src/popup/services/zcash-send-validation.ts'
+import {
+  getNu8SendQuoteFailure,
+  resolveZcashSendRecipientInput
+} from '../../../src/popup/services/zcash-send-validation.ts'
 
 const mainnet = 'tex1qypqxpq9qcrsszg2pvxq6rs0zqg3yyc5a8q78l'
 const testnet = 'textest1qypqxpq9qcrsszg2pvxq6rs0zqg3yyc5yflgzy'
+const bonsaiMainnet =
+  'tu1ej886rq24fpfl53k0ku55z7a7fzeddvp3yksmxzupx4n867j60gzwax6kw8s5g8ukmlhc2g6h4vcq68r95p8a6zy'
+const bonsaiTestnet =
+  'tutest1fqaahaf63yv5vu3w6kg3jp0u49cq3uhnc0qz98tqr3zal8adanpzgeqqum6907rcn90rnhpwe6gr9tsvnuh2utst'
 const transparentMainnet = 't1Hxw6JqWMnhDK5jRCieg5bFHM2qt7UtQvu'
 // Sapling encoding vectors from librustzcash `zcash_keys/src/encoding.rs`.
 const saplingMainnet =
@@ -18,12 +26,58 @@ const saplingTestnet =
   'ztestsapling1qqqqqqqqqqqqqqqqqqcguyvaw2vjk4sdyeg0lc970u659lvhqq7t0np6hlup5lusxle75ss7jnk'
 
 test('valid TEX bypasses name lookup and preserves the reviewed address', () => {
-  for (const address of [mainnet, mainnet.toUpperCase()]) {
-    const { recipient, formatError } = resolveZcashSendRecipientInput(` ${address} `, 'mainnet')
+  for (const [address, network] of [
+    [mainnet, 'mainnet'],
+    [mainnet.toUpperCase(), 'mainnet'],
+    [testnet, 'testnet']
+  ]) {
+    const { recipient, formatError } = resolveZcashSendRecipientInput(` ${address} `, network)
     assert.equal(formatError, null)
     assert.equal(recipient?.kind, 'address')
     assert.equal(recipient?.address, address)
+    assert.equal(hasTransparentIncludingUnifiedEncoding(address), false)
   }
+})
+
+test('both networks route Bonsai addresses through NU8 and require that path for payment', () => {
+  for (const [address, network] of [
+    [bonsaiMainnet, 'mainnet'],
+    [bonsaiTestnet, 'testnet']
+  ]) {
+    assert.equal(hasTransparentIncludingUnifiedEncoding(address), true)
+    assert.throws(() => zcashTransferOutputAddress(address, network, 'transparent'))
+    const { prefix, words } = bech32m.decode(address, false)
+    for (const malformed of [
+      `${prefix}1short`,
+      address.toUpperCase(),
+      `T${address.slice(1)}`,
+      bech32.encode(prefix, words, false)
+    ]) {
+      assert.equal(hasTransparentIncludingUnifiedEncoding(malformed), false)
+      assert.equal(resolveZcashSendRecipientInput(malformed, network).recipient, null)
+    }
+  }
+  const { words } = bech32m.decode(bonsaiTestnet, false)
+  for (const prefix of ['te', 'tetest', 'zu', 'zutest']) {
+    assert.equal(hasTransparentIncludingUnifiedEncoding(bech32m.encode(prefix, words, false)), false)
+  }
+})
+
+test('NU8 quote failure only marks the amount when funds do not cover payment and fee', () => {
+  const wrapper = 'An generic error occurred: Failed to propose transfer. Possibly insufficient permitted funds:'
+  const insufficient = getNu8SendQuoteFailure(new Error(
+    `${wrapper} InsufficientFunds { available: Zatoshis(1000000), required: Zatoshis(1010000) }`
+  ), false)
+  assert.equal(insufficient.amountError, true)
+  assert.equal(insufficient.retryable, false)
+  assert.match(insufficient.message, /amount and network fee/)
+  assert.deepEqual(getNu8SendQuoteFailure(null, true), insufficient)
+  const incompatible = getNu8SendQuoteFailure(new Error(`${wrapper} IncompatibleTxVersion(Nu7)`), false)
+  assert.equal(incompatible.amountError, false)
+  assert.match(incompatible.message, /incompatible/)
+  const unknown = getNu8SendQuoteFailure(new Error(`${wrapper} UnknownProposalError`), false)
+  assert.equal(unknown.amountError, false)
+  assert.equal(unknown.retryable, true)
 })
 
 test('invalid TEX never falls through to name lookup or transaction construction', () => {

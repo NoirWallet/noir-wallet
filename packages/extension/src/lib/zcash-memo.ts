@@ -1,4 +1,7 @@
-import { getZcashAddressMemoSupport } from '../core/zcash/address'
+import {
+  getZcashAddressMemoSupport,
+  hasTransparentIncludingUnifiedEncoding
+} from '../core/zcash/address'
 import type { AddressType } from '../types/wallet'
 
 /** Returns whether the recipient is a mainnet or testnet transparent address. */
@@ -8,6 +11,7 @@ export function isTransparentZcashAddress(recipient: string): boolean {
 
 /** Classifies recognized mainnet and testnet Zcash address prefixes for display. */
 export function detectZcashAddressType(address: string): AddressType {
+  if (hasTransparentIncludingUnifiedEncoding(address)) return 'bonsai'
   return supportsZcashMemo(address) ? 'shielded' : 'transparent'
 }
 

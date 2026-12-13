@@ -8,6 +8,7 @@ import {
   useCopyToClipboard
 } from '@/popup/components/common/CopyToast'
 import { AmountDisplay } from '@/popup/components/common/AmountDisplay'
+import { ChainIcon } from '@/popup/components/common/ChainIcon'
 import { TokenIcon } from '@/popup/components/tokens/TokenIcon'
 import { ApprovalWindowLayout } from '@/popup/components/dapp/ApprovalWindowLayout'
 import {
@@ -23,6 +24,11 @@ import {
   type SigningSummaryReviewRow,
   type SigningSummaryReviewSection
 } from '@/popup/services/signing-review'
+import {
+  evmDappConfirmationTitle,
+  presentEvmDappConfirmation
+} from '@/popup/services/signing-review/evm-confirmation-template'
+import { EvmDappConfirmationReview } from './EvmDappConfirmationReview'
 import type { DAppExecutionMode } from '@/core/dapp/dapp-execution-mode'
 import { ExecutionAccountBadge } from '@/popup/components/account/ExecutionAccountSelector'
 
@@ -49,6 +55,11 @@ export interface SigningSummaryReviewProps {
   readonly notice?: ReactNode
   readonly walletTitle?: string
   readonly evmPresentation?: EvmReviewPresentationOptions
+  readonly confirmLabel?: string
+  readonly confirmLoading?: boolean
+  readonly typedDataJson?: string | null
+  readonly siteAmountRaw?: string | null
+  readonly onEditSpendingCap?: (amountRaw: string) => Promise<void>
   readonly onReject: () => void
   readonly onConfirm: () => void
 }
@@ -88,6 +99,22 @@ function ReviewValue({
         </span>
       )}
     </p>
+  )
+}
+
+function walletNetworkValue(chainName: string, networkName: string, iconChain?: string): ReactNode {
+  if (!iconChain) return `${chainName} · ${networkName}`
+  return (
+    <span className="inline-flex max-w-full items-center justify-end gap-1.5">
+      <ChainIcon
+        chain={iconChain}
+        width={16}
+        height={16}
+        className="rounded-full"
+        showTooltip={false}
+      />
+      <span className="min-w-0 truncate">{networkName}</span>
+    </span>
   )
 }
 
@@ -151,28 +178,63 @@ function AdvancedReview({
   if (sections.length === 0) return null
 
   return (
-    <details className="group">
-      <summary className="flex cursor-pointer list-none items-center gap-1 px-1 text-sm text-muted transition-colors hover:text-foreground [&::-webkit-details-marker]:hidden">
+    <details className="group rounded-2xl bg-card/70 px-4 py-3">
+      <summary className="flex cursor-pointer list-none items-center gap-1 text-sm text-foreground/80 [&::-webkit-details-marker]:hidden">
         <Icon
           icon="lucide:chevron-right"
           width={15}
           height={15}
-          className="transition-transform group-open:rotate-90"
+          className="text-muted transition-transform group-open:rotate-90"
         />
-        Advanced
+        <span className="flex-1">Advanced</span>
       </summary>
-      <div className="mt-2 space-y-3">
-        {sections.map(section => (
+      <div className="mt-2 border-t border-border/60 pt-1">
+        {sections.map((section, sectionIndex) => (
           <section
             key={section.title}
             aria-label={section.title}
-            className="space-y-2 overflow-hidden rounded-xl border border-border bg-card/25 px-3 py-2"
+            className={sectionIndex > 0 ? 'mt-2 border-t border-border/60 pt-1' : undefined}
           >
             <ReviewRows rows={section.rows} />
           </section>
         ))}
       </div>
     </details>
+  )
+}
+
+function evmTemplateAdvancedSections(
+  model: ReturnType<typeof buildSigningSummaryReviewModel>,
+  message: boolean
+): readonly SigningSummaryReviewSection[] {
+  return model.sections
+    .map(section => ({
+      ...section,
+      rows: section.rows.filter(row =>
+        message ? !isPrimaryMessageRow(row) : isAdvancedTransactionRow(section.title, row)
+      )
+    }))
+    .filter(section => section.rows.length > 0)
+}
+
+function reviewedNetworkFee(
+  model: ReturnType<typeof buildSigningSummaryReviewModel>,
+  feeControl: ReactNode | undefined
+): ReactNode {
+  if (feeControl) return feeControl
+  const feeRow = model.sections
+    .flatMap(section => section.rows)
+    .find(
+      row => row.label === 'Fee' || row.label === 'Maximum fee' || row.label === 'RPC total fee'
+    )
+  if (!feeRow) return undefined
+  return (
+    <span
+      title={feeRow.title ?? feeRow.value}
+      className="font-sans text-sm tabular-nums text-foreground/90"
+    >
+      {feeRow.value}
+    </span>
   )
 }
 
@@ -431,10 +493,19 @@ export function SigningSummaryReview({
   notice,
   walletTitle,
   evmPresentation,
+  confirmLabel: confirmLabelOverride,
+  confirmLoading = false,
+  typedDataJson,
+  siteAmountRaw,
+  onEditSpendingCap,
   onReject,
   onConfirm
 }: SigningSummaryReviewProps) {
   const model = buildSigningSummaryReviewModel(summary, evmPresentation)
+  const evmConfirmation =
+    source.kind === 'dapp'
+      ? presentEvmDappConfirmation(summary, evmPresentation ?? {}, typedDataJson)
+      : null
   const isBlocked = model.level === 'blocked'
   const isDAppMessage = source.kind === 'dapp' && model.operation === 'message'
   const isDAppTransaction = source.kind === 'dapp' && model.operation === 'transaction'
@@ -445,7 +516,7 @@ export function SigningSummaryReview({
     ? model.issues.filter(issue => issue.code !== 'unrecognized-call')
     : model.issues
   const isCaution = model.level === 'caution' && visibleIssues.length > 0
-  const confirmLabel = isBlocked
+  const reviewConfirmLabel = isBlocked
     ? 'Signing blocked'
     : isCaution
       ? 'Confirm anyway'
@@ -454,6 +525,8 @@ export function SigningSummaryReview({
         : model.operation === 'message'
           ? 'Sign message'
           : 'Confirm'
+  const renderedConfirmLabel =
+    !isBlocked && confirmLabelOverride !== undefined ? confirmLabelOverride : reviewConfirmLabel
   const requestTone = isBlocked ? 'blocked' : isCaution ? 'caution' : 'standard'
 
   return (
@@ -474,10 +547,10 @@ export function SigningSummaryReview({
             size="lg"
             className="flex-1"
             disabled={isBlocked || confirmDisabled}
-            isLoading={isSubmitting}
+            isLoading={isSubmitting || confirmLoading}
             onClick={onConfirm}
           >
-            {confirmLabel}
+            {renderedConfirmLabel}
           </Button>
         </div>
       }
@@ -488,13 +561,15 @@ export function SigningSummaryReview({
             domain={source.domain}
             pageUrl={source.pageUrl}
             action={
-              isDAppTokenAuthorization
-                ? model.title
-                : model.operation === 'message'
-                  ? 'Sign message'
-                  : 'Review transaction'
+              evmConfirmation
+                ? evmDappConfirmationTitle(evmConfirmation)
+                : isDAppTokenAuthorization
+                  ? model.title
+                  : model.operation === 'message'
+                    ? 'Sign message'
+                    : 'Review transaction'
             }
-            description={model.description}
+            description={evmConfirmation ? undefined : model.description}
             tone={requestTone}
           />
         ) : (
@@ -511,7 +586,10 @@ export function SigningSummaryReview({
           <ApprovalContextCard
             ariaLabel="Signing context"
             rows={[
-              { label: 'Network', value: `${chainName} · ${networkName}` },
+              {
+                label: 'Network',
+                value: walletNetworkValue(chainName, networkName, iconChain)
+              },
               { label: 'Account', value: accountName },
               { label: 'Address', value: accountAddress, code: true, title: accountAddress }
             ]}
@@ -520,6 +598,7 @@ export function SigningSummaryReview({
 
         {source.kind === 'dapp' &&
           accountMode === 'private' &&
+          !evmConfirmation &&
           !isDAppTransaction &&
           !isDAppTokenAuthorization && (
             <section
@@ -577,7 +656,25 @@ export function SigningSummaryReview({
           </section>
         )}
 
-        {isDAppTokenAuthorization ? (
+        {evmConfirmation && source.kind === 'dapp' ? (
+          <EvmDappConfirmationReview
+            confirmation={evmConfirmation}
+            domain={source.domain}
+            chainName={chainName}
+            iconChain={iconChain}
+            networkName={networkName}
+            accountAddress={accountAddress}
+            accountMode={accountMode}
+            fee={reviewedNetworkFee(model, feeControl)}
+            advancedSections={evmTemplateAdvancedSections(
+              model,
+              evmConfirmation.kind === 'signature-request' ||
+                evmConfirmation.kind === 'spending-cap-signature'
+            )}
+            siteAmountRaw={siteAmountRaw}
+            onEditSpendingCap={onEditSpendingCap}
+          />
+        ) : isDAppTokenAuthorization ? (
           <DAppTokenAuthorizationReview
             model={model}
             chainName={chainName}

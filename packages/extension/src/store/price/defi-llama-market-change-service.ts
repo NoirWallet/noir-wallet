@@ -7,7 +7,12 @@ import {
 } from '@/services/market/defi-llama'
 
 import { parseAssetId } from '@/core/chains/registry'
-import { MAXIMUM_ASSET_PRICE_ITEMS, createMarketAssetId, type MarketAssetId } from '@/core/prices'
+import {
+  MAXIMUM_ASSET_PRICE_ITEMS,
+  createMarketAssetId,
+  type AssetPriceQuote,
+  type MarketAssetId
+} from '@/core/prices'
 import { ASSET_MARKET_CHANGE_EXPIRES_MS } from '@/core/prices/asset-price'
 import { DedupPromise } from '@/lib/async-utils'
 import { FetchHttpError, FetchResponseTooLargeError } from '@/lib/fetch-utils'
@@ -157,8 +162,8 @@ export class DefiLlamaMarketChangeService {
     }
   }
 
-  refresh(): Promise<MarketChangeReadModel> {
-    return this.refreshGate.run(() => this.refreshOnce())
+  refresh(prices?: ReadonlyMap<string, AssetPriceQuote>): Promise<MarketChangeReadModel> {
+    return this.refreshGate.run(() => this.refreshOnce(prices))
   }
 
   private readNow(): number {
@@ -169,39 +174,53 @@ export class DefiLlamaMarketChangeService {
 
   private async fetchBatch(
     marketAssetIds: readonly MarketAssetId[],
-    now: number
+    now: number,
+    batchPrices: ReadonlyMap<MarketAssetId, string>
   ): Promise<ReadonlyMap<MarketAssetId, CoinOutcome>> {
     try {
       const coinIds = marketAssetIds.map(defiLlamaMarketCoinId)
+      const missingCoinIds = marketAssetIds
+        .filter(marketAssetId => !batchPrices.has(marketAssetId))
+        .map(defiLlamaMarketCoinId)
       const request = {
         fetcher: this.options.fetch,
         timeoutMs: this.options.timeoutMs,
         maxBytes: this.options.maximumResponseBytes
       }
-      const [percentages, prices] = await Promise.all([
+      const [percentages, currentPrices] = await Promise.all([
         readDefiLlamaChanges(coinIds, request),
-        readDefiLlamaPrices(coinIds, request)
+        missingCoinIds.length
+          ? readDefiLlamaPrices(missingCoinIds, request).catch(() => null)
+          : null
       ])
-      if (
-        !percentages ||
-        !prices ||
-        Object.keys(percentages).length > marketAssetIds.length ||
-        Object.keys(prices).length > marketAssetIds.length
-      ) {
+      if (!percentages || Object.keys(percentages).length > marketAssetIds.length) {
         throw new Error('Invalid DefiLlama market response')
       }
+      const prices =
+        currentPrices && Object.keys(currentPrices).length <= missingCoinIds.length
+          ? currentPrices
+          : null
       const outcomes = new Map<MarketAssetId, CoinOutcome>()
       for (const marketAssetId of marketAssetIds) {
         const coinId = defiLlamaMarketCoinId(marketAssetId)
         const percentValue = percentages[coinId]
-        const priceValue = prices[coinId]
-        if (percentValue === undefined || priceValue === undefined) {
+        const batchPrice = batchPrices.get(marketAssetId)
+        const priceValue = prices?.[coinId]
+        if (percentValue === undefined || (batchPrice === undefined && priceValue === undefined)) {
           outcomes.set(marketAssetId, Object.freeze({ status: 'unavailable' }))
           continue
         }
-        if (!isRecord(priceValue)) throw new Error('Invalid DefiLlama market quote')
         const percent24h = canonicalPercent(percentValue)
-        if (percent24h === null) {
+        const observedPrice =
+          batchPrice === undefined
+            ? isRecord(priceValue)
+              ? {
+                  observedPriceUsd: canonicalPositiveDecimal(priceValue.price),
+                  fetchedAt: sourceTimestamp(priceValue.timestamp, now)
+                }
+              : null
+            : { observedPriceUsd: batchPrice, fetchedAt: now }
+        if (percent24h === null || !observedPrice) {
           outcomes.set(marketAssetId, Object.freeze({ status: 'unavailable' }))
           continue
         }
@@ -212,8 +231,7 @@ export class DefiLlamaMarketChangeService {
             quote: Object.freeze({
               marketAssetId,
               percent24h,
-              observedPriceUsd: canonicalPositiveDecimal(priceValue.price),
-              fetchedAt: sourceTimestamp(priceValue.timestamp, now)
+              ...observedPrice
             })
           })
         )
@@ -239,7 +257,9 @@ export class DefiLlamaMarketChangeService {
     }
   }
 
-  private async refreshOnce(): Promise<MarketChangeReadModel> {
+  private async refreshOnce(
+    prices?: ReadonlyMap<string, AssetPriceQuote>
+  ): Promise<MarketChangeReadModel> {
     const now = this.readNow()
     let cached: MarketChangeCacheSnapshot | null = null
     try {
@@ -260,9 +280,14 @@ export class DefiLlamaMarketChangeService {
       return materializeMarketChanges(cached, this.options.mappings, now)
     }
 
+    const batchPrices = new Map<MarketAssetId, string>()
+    for (const mapping of this.options.mappings) {
+      const price = prices?.get(mapping.assetId)
+      if (price) batchPrices.set(mapping.marketAssetId, price.priceUsd)
+    }
     const outcomes = new Map<MarketAssetId, CoinOutcome>()
     for (const batch of chunksOf(marketAssetIds, MAXIMUM_IDS_PER_REQUEST)) {
-      for (const [marketAssetId, outcome] of await this.fetchBatch(batch, now)) {
+      for (const [marketAssetId, outcome] of await this.fetchBatch(batch, now, batchPrices)) {
         outcomes.set(marketAssetId, outcome)
       }
     }

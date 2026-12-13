@@ -13,12 +13,18 @@ import {
   type EvmNonceQueueRpc,
   type EvmRpcBlockTag,
   type EvmRpcCall,
+  type EvmSequentialSimulationRpc,
   type EvmTransactionLocation,
   type EvmTransactionReceipt,
   type EvmTransactionRpc
 } from './evm-rpc-client'
 
-type EvmRpc = EvmBalanceRpc & EvmContractRpc & EvmTransactionRpc & EvmBroadcastRpc & EvmDAppReadRpc
+type EvmRpc = EvmBalanceRpc &
+  EvmContractRpc &
+  EvmTransactionRpc &
+  EvmBroadcastRpc &
+  EvmDAppReadRpc &
+  EvmSequentialSimulationRpc
 
 export interface EvmRpcFailoverClientConfig {
   readonly chainId: string
@@ -112,7 +118,8 @@ export function createEvmRpcFailoverClient(
   const run = async <T>(
     operation: (state: EndpointState) => Promise<T>,
     signal?: AbortSignal,
-    attest = true
+    attest = true,
+    retryUnsupportedMethod = false
   ): Promise<T> => {
     if (signal?.aborted) throw new EvmRpcError('cancelled', 'EVM RPC request was cancelled')
     const endpoints = snapshotEndpoints()
@@ -133,6 +140,10 @@ export function createEvmRpcFailoverClient(
         activeKey = state.key
         return result
       } catch (error) {
+        if (retryUnsupportedMethod && error instanceof EvmRpcError && error.rpcCode === -32601) {
+          lastRetryableError = error
+          continue
+        }
         if (!isRetryableEndpointFailure(error)) throw error
         state.attested = false
         lastRetryableError = error
@@ -182,6 +193,13 @@ export function createEvmRpcFailoverClient(
       run(state => state.client.simulateCall(call, signal), signal),
     estimateGas: (call: EvmDAppRpcCall, signal?: AbortSignal) =>
       run(state => state.client.estimateGas(call, signal), signal),
+    estimateGasAfterCall: (preceding: EvmRpcCall, transaction: EvmRpcCall, signal?: AbortSignal) =>
+      run(
+        state => state.client.estimateGasAfterCall(preceding, transaction, signal),
+        signal,
+        true,
+        true
+      ),
     getMaximumPriorityFeePerGas: (signal?: AbortSignal) =>
       run(state => state.client.getMaximumPriorityFeePerGas(signal), signal),
     getGasPrice: (signal?: AbortSignal) => run(state => state.client.getGasPrice(signal), signal),

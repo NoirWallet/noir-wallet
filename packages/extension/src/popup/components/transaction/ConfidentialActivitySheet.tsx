@@ -17,7 +17,8 @@ import {
   confidentialFundingClient,
   getConfidentialFundingPlanId
 } from '@/popup/services/confidential-funding-client'
-import { ActivityTransactionBody, buildActivityTransactionView } from './ActivityTransactionBody'
+import { ActivityTransactionBody } from './ActivityTransactionBody'
+import { buildActivityTransactionView } from '@/popup/services/activity-transaction-model'
 import type { ActivityPerspective } from '@/popup/services/activity-action-label'
 import type { ActivityItem } from '@/core/activity'
 import type { ConfidentialFundingPlan } from '@/core/services/confidential-funding'
@@ -315,7 +316,7 @@ export function ConfidentialActivityView({
               : neutralFailure
                 ? `Transaction ${failedPresentation.label}`
                 : failed
-                  ? 'Transaction Failed'
+                  ? 'Transaction not completed'
                   : progressTitle
         }
         onClose={inDialog ? undefined : onDone}

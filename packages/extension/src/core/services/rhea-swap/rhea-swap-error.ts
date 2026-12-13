@@ -1,3 +1,5 @@
+export const NO_SWAP_ROUTE_NOTICE = 'No route found. Try a different amount or token.'
+
 const MINIMUM_SWAP_AMOUNT_PATTERN =
   /minimum (?:swap )?amount(?:\s+is|\s+of|:)?\s*(\$(?:\d{1,12}|\d{1,3}(?:,\d{3}){1,4})(?:\.\d{1,6})?)(?![\w,]|\.[\w,.])/i
 const BRIDGE_MINIMUM_MESSAGE =
@@ -11,6 +13,7 @@ export type RheaSwapErrorCode =
   | 'AUTH_FAILED'
   | 'RATE_LIMITED'
   | 'QUOTE_EXPIRED'
+  | 'PRICE_MOVED'
   | 'HTTP_ERROR'
   | 'API_ERROR'
   | 'INVALID_API_RESPONSE'
@@ -23,9 +26,10 @@ export class RheaSwapHttpError extends Error {
     readonly code: RheaSwapErrorCode,
     readonly stage: RheaSwapErrorStage,
     message: string,
-    readonly retryable = false
+    readonly retryable = false,
+    cause?: unknown
   ) {
-    super(message)
+    super(message, cause === undefined ? undefined : { cause })
   }
 }
 

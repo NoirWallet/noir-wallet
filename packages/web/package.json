@@ -9,7 +9,9 @@
     "dev": "vite",
     "build": "tsc && vite build",
     "preview": "vite preview",
-    "type-check": "tsc --noEmit"
+    "type-check": "tsc --noEmit",
+    "privacy:snapshot": "node --import ../../scripts/register-test-loader.mjs scripts/privacy-snapshot.mjs",
+    "privacy:posts": "node --import ../../scripts/register-test-loader.mjs scripts/privacy-posts.mjs"
   },
   "dependencies": {
     "react": "19.2.3",

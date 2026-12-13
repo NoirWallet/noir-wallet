@@ -299,7 +299,7 @@ it('gives a usable destination error without exposing backend route details', ()
   )
   assert.equal(
     getRheaSwapErrorMessage(error),
-    'This destination is unavailable for this swap. Choose another asset.'
+    'No route found. Try a different amount or token.'
   )
 })
 

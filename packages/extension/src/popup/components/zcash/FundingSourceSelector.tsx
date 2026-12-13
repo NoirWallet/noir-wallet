@@ -6,6 +6,7 @@ import { formatTokenQuantity } from '@/lib/number-format'
 import { safeBig } from '@/lib/big'
 import { cn } from '@/lib/utils'
 import zcashShieldLogo from '@/images/figma-zcash-shield.svg'
+import { useZcashFundingLabels, ZcashFundingBadge } from './ZcashFundingBadge'
 
 export const fundingSourceSheetClassName =
   'border-0 bg-popover px-4 pt-5 [&_[data-slot=dialog-header]]:text-left [&_[data-slot=dialog-title]]:text-base [&_[data-slot=dialog-title]]:font-medium'
@@ -19,16 +20,16 @@ export function FundingSourceSelector({
   readonly selectedType: FundingSource
   readonly onSelect: (type: FundingSource) => void
 }) {
+  const zcashFundingLabels = useZcashFundingLabels()
   return (
     <div className="space-y-2 py-1">
-      {(['transparent', 'shielded'] as const).map(type => {
-        const option = options.find(candidate => candidate.type === type)
-        if (!option) return null
+      {options.map(option => {
+        const { type } = option
         return (
           <div key={type} className="space-y-2">
             <button
               type="button"
-              aria-label={type === 'transparent' ? 'Transparent' : 'Zcash shield'}
+              aria-label={zcashFundingLabels[type]}
               aria-pressed={selectedType === option.type}
               disabled={Boolean(option.disabledReason)}
               title={option.disabledReason}
@@ -43,11 +44,11 @@ export function FundingSourceSelector({
               <span className="min-w-0 flex-1">
                 <span className="flex items-center gap-1.5 text-sm">
                   <Icon
-                    icon={type === 'transparent' ? 'noir:public-assets' : 'noir:shield-assets'}
+                    icon={type === 'shielded' ? 'noir:shield-assets' : 'noir:public-assets'}
                     width={16}
                     className={type === 'shielded' ? 'text-success' : ''}
                   />
-                  {type === 'transparent' ? 'Transparent' : 'Shield'}
+                  <ZcashFundingBadge address={option.address} source={type} />
                 </span>
                 <span className="mt-1 flex items-center gap-1.5 text-xs text-muted">
                   {type === 'shielded' && (

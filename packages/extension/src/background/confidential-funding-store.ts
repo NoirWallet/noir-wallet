@@ -23,7 +23,7 @@ const BALANCE_PREFIX = 'confidential_funding_balance:'
 const SHIELD_GRANT_PREFIX = 'confidential_shield_site_grant:'
 export const CONFIDENTIAL_BALANCE_CACHE_TTL_MS = 5 * 60 * 1000
 
-export interface ShieldSiteGrant {
+interface ShieldSiteGrant {
   readonly origin: string
   readonly network: Network
   readonly keyDomainId: string
@@ -184,7 +184,8 @@ function parsePlan(value: unknown): ConfidentialFundingPlan {
       : !isValidExternalRecipient(
           plan.destination.address,
           plan.destination.chainId,
-          plan.network
+          plan.network,
+          plan.purpose
         )) ||
     !isRawAmount(plan.confidentialBaselineRaw) ||
     !isRawAmount(plan.source.amountRaw, true) ||
@@ -216,9 +217,6 @@ function parsePlan(value: unknown): ConfidentialFundingPlan {
       plan.operation !== 'confidential-transfer') ||
     (plan.purpose !== undefined &&
       (!CONFIDENTIAL_FUNDING_PURPOSES.includes(plan.purpose) ||
-        plan.operation !== 'withdraw' ||
-        plan.sourceDomain !== 'shield' ||
-        plan.destinationDomain !== 'public' ||
         plan.externalRecipient === undefined ||
         (plan.purpose === 'native-zec-swap' &&
           (plan.destination.assetId !== `${getZcashChainId(plan.network)}/slip44:133` ||
@@ -227,8 +225,12 @@ function parsePlan(value: unknown): ConfidentialFundingPlan {
     (plan.externalRecipient !== undefined &&
       (plan.operation !== 'withdraw' ||
         plan.destinationDomain !== 'public' ||
-        typeof plan.externalRecipient !== 'string' ||
-        !isValidExternalRecipient(plan.externalRecipient, plan.destination.chainId, plan.network) ||
+        !isValidExternalRecipient(
+          plan.externalRecipient,
+          plan.destination.chainId,
+          plan.network,
+          plan.purpose
+        ) ||
         !externalRecipientsMatch(
           plan.externalRecipient,
           plan.destination.address,
@@ -293,13 +295,10 @@ function parsePlan(value: unknown): ConfidentialFundingPlan {
         plan.depositQuote !== undefined ||
         plan.preparedDeposit !== undefined)) ||
     (plan.purpose === 'native-zec-swap' &&
-      (!plan.swapQuote ||
-        plan.swapQuote.quoteRequest.dry !== false ||
-        plan.reviewedAppFeesFingerprint !== undefined)) ||
+      (!plan.swapQuote || plan.reviewedAppFeesFingerprint !== undefined)) ||
     (plan.operation !== 'swap' &&
       plan.operation !== 'confidential-transfer' &&
       plan.operation !== 'withdraw' &&
-      plan.purpose !== 'native-zec-swap' &&
       plan.swapQuote !== undefined) ||
     (plan.reviewedAppFeesFingerprint !== undefined &&
       ((plan.operation !== 'withdraw' && plan.operation !== 'cluster') ||
@@ -772,80 +771,6 @@ export class ChromeConfidentialFundingStore {
 
   async deleteSession(network: Network, keyDomainId: string, accountId: string): Promise<void> {
     await chrome.storage.session.remove(this.sessionKey(network, keyDomainId, accountId))
-  }
-
-  private shieldGrantKey(grant: ShieldSiteGrant): string {
-    return `${SHIELD_GRANT_PREFIX}${encodeURIComponent(grant.origin)}:${grant.network}:${encodeURIComponent(grant.keyDomainId)}:${encodeURIComponent(grant.accountId)}`
-  }
-
-  async hasShieldSiteGrant(
-    origin: string,
-    network: Network,
-    keyDomainId: string,
-    accountId: string
-  ): Promise<boolean> {
-    let grant: ShieldSiteGrant
-    try {
-      grant = parseShieldSiteGrant({ schemaVersion: 1, origin, network, keyDomainId, accountId })
-    } catch {
-      return false
-    }
-    const key = this.shieldGrantKey(grant)
-    const value = (await chrome.storage.local.get(key))[key]
-    if (value === undefined) return false
-    try {
-      const stored = parseShieldSiteGrant(value)
-      return (
-        stored.origin === grant.origin &&
-        stored.network === grant.network &&
-        stored.keyDomainId === grant.keyDomainId &&
-        stored.accountId === grant.accountId
-      )
-    } catch {
-      await chrome.storage.local.remove(key)
-      return false
-    }
-  }
-
-  async putShieldSiteGrant(grant: ShieldSiteGrant): Promise<void> {
-    const parsed = parseShieldSiteGrant({ schemaVersion: 1, ...grant })
-    await withUndeletedWalletAccountMetadata(
-      parsed.keyDomainId,
-      parsed.accountId,
-      parsed.network,
-      () =>
-        chrome.storage.local.set({
-          [this.shieldGrantKey(parsed)]: { schemaVersion: 1, ...parsed }
-        })
-    )
-  }
-
-  async deleteShieldSiteGrant(
-    origin: string,
-    network: Network,
-    keyDomainId: string,
-    accountId: string
-  ): Promise<void> {
-    let grant: ShieldSiteGrant
-    try {
-      grant = parseShieldSiteGrant({ schemaVersion: 1, origin, network, keyDomainId, accountId })
-    } catch {
-      return
-    }
-    await chrome.storage.local.remove(this.shieldGrantKey(grant))
-  }
-
-  async listShieldSiteGrants(network: Network): Promise<readonly ShieldSiteGrant[]> {
-    const values = await chrome.storage.local.get(null)
-    return Object.entries(values).flatMap(([key, value]) => {
-      if (!key.startsWith(SHIELD_GRANT_PREFIX)) return []
-      try {
-        const grant = parseShieldSiteGrant(value)
-        return grant.network === network && key === this.shieldGrantKey(grant) ? [grant] : []
-      } catch {
-        return []
-      }
-    })
   }
 
   async deleteShieldSiteGrantsByAccountScope(

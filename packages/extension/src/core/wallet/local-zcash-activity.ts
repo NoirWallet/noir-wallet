@@ -1,9 +1,11 @@
 import type { AccountAddresses, Transaction } from '../../types/wallet.ts'
 import type { ZcashTransactionContext } from '../worker/types.ts'
+import { matchesNu8PaymentRecord, type Nu8PaymentBinding } from '../zcash/nu8-payment.ts'
 import { isDuplicateWasmRow, localTxHashSet, normalizeTxHash } from '../../lib/tx-history-dedup.ts'
 import {
   applyTransactionBroadcast,
-  applyZcashWorkerBroadcast
+  applyZcashWorkerBroadcast,
+  type ZcashWorkerBroadcast
 } from '../../lib/transaction-replacement.ts'
 import {
   mergeTransactionUpdate,
@@ -19,8 +21,9 @@ import {
 type TerminalStatus = 'success' | 'failed'
 
 export type LocalZcashActivityWrite =
+  | { kind: 'discovered-history'; transactions: Transaction[] }
   | { kind: 'add'; transaction: Transaction }
-  | { kind: 'begin-background-send'; id: string }
+  | { kind: 'begin-background-send'; id: string; nu8?: Nu8PaymentBinding }
   | { kind: 'discard-unsubmitted-send'; id: string }
   | {
       kind: 'update'
@@ -40,7 +43,7 @@ export type LocalZcashActivityWrite =
       kind: 'worker-broadcast'
       context: ZcashTransactionContext
       walletId: string
-      result: { txHash: string; txHashes: string[] }
+      result: ZcashWorkerBroadcast
     }
   | {
       kind: 'history'
@@ -76,12 +79,15 @@ export function applyLocalZcashActivityWrite(
   current: Transaction[],
   write: LocalZcashActivityWrite
 ): { transactions: Transaction[]; newWasmTransactionCount?: number } {
-  if (write.kind === 'history') {
+  if (write.kind === 'history' || write.kind === 'discovered-history') {
+    const history = write.kind === 'history' ? write : undefined
     const merged = mergeTransactionsWithWasmHistory(
-      current,
-      write.wasm ?? [],
-      write.receipts,
-      write.addresses
+      write.kind === 'discovered-history'
+        ? [...current.filter(row => !row.id.startsWith('wasm_bonsai_')), ...write.transactions]
+        : current,
+      history?.wasm ?? [],
+      history?.receipts ?? [],
+      history?.addresses
     )
     return { ...merged, transactions: associateIncomingIntentsTransactions(merged.transactions) }
   }
@@ -94,16 +100,40 @@ export function applyLocalZcashActivityWrite(
       }
       next = [...current, write.transaction]
       break
-    case 'begin-background-send':
+    case 'begin-background-send': {
+      const { nu8 } = write
+      if (nu8) {
+        const record = current.find(transaction => transaction.id === write.id)
+        if (!record || !matchesNu8PaymentRecord(record, nu8)) {
+          throw new Error('NU8 payment does not match the reviewed transaction.')
+        }
+        if (
+          current.some(
+            transaction =>
+              transaction.id !== write.id &&
+              transaction.backgroundSendStarted &&
+              transaction.nu8 &&
+              transaction.status !== 'failed' &&
+              (transaction.nu8.quoteId === nu8.review.quoteId ||
+                (!transaction.txHash &&
+                  transaction.fromType === nu8.fundingSource &&
+                  transaction.nu8.sourceAddress === nu8.review.sourceAddress))
+          )
+        ) {
+          throw new Error('A transaction for this review or source has already been submitted.')
+        }
+      }
       return {
         transactions: updateRows(current, transaction =>
           transaction.id === write.id &&
+          Boolean(transaction.nu8) === Boolean(nu8) &&
           isUnsubmittedSendPlaceholder(transaction) &&
           !transaction.backgroundSendStarted
             ? { ...transaction, backgroundSendStarted: true }
             : transaction
         )
       }
+    }
     case 'discard-unsubmitted-send': {
       const placeholder = current.find(transaction => transaction.id === write.id)
       return {
@@ -131,6 +161,10 @@ export function applyLocalZcashActivityWrite(
           evidence,
           write.kind === 'terminal' ? write.confirmation : undefined
         )
+        if (transaction.nu8) {
+          const { nu8, to, from, fromType, fee, amount, memo, quoteBinding } = transaction
+          Object.assign(merged, { nu8, to, from, fromType, fee, amount, memo, quoteBinding })
+        }
         return (Object.keys(evidence) as (keyof Transaction)[]).every(
           key => merged[key] === transaction[key]
         )
