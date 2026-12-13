@@ -1,10 +1,15 @@
 import assert from 'node:assert/strict'
+import { createRequire } from 'node:module'
 import { it } from 'node:test'
 import { formatHardwareSigningError } from '../../../src/lib/hardware-signing-error.ts'
 import {
   attachLedgerOperationApp,
   ledgerUserErrorMessage
 } from '../../../src/lib/ledger/user-error.ts'
+
+const { NoAccessibleDeviceError } = createRequire(import.meta.url)(
+  '@ledgerhq/device-management-kit'
+)
 
 function deviceError(tag, message, errorCode, operation) {
   const error = new Error(`${message} (${tag}/${errorCode})`)
@@ -109,6 +114,29 @@ it('uses a generic missing-app message when the operation does not name an app',
     ledgerUserErrorMessage(error),
     'The app for this chain is not installed on this Ledger. Install it in Ledger Wallet, then try again.'
   )
+})
+
+const SELECTION_CANCELLED_MESSAGE =
+  'No Ledger was selected. Choose your device to continue.'
+
+it('explains a cancelled device chooser without repeating the diagnostic chain', () => {
+  const error = new NoAccessibleDeviceError('No selected device')
+  assert.equal(ledgerUserErrorMessage(error), SELECTION_CANCELLED_MESSAGE)
+  const diagnostic = formatHardwareSigningError(error)
+  assert.equal(
+    diagnostic,
+    'NoAccessibleDeviceError → Error: No selected device → No selected device'
+  )
+  assert.equal(diagnostic.includes(SELECTION_CANCELLED_MESSAGE), false)
+
+  const chooser = new DOMException('User cancelled the requestDevice() chooser.', 'NotFoundError')
+  assert.equal(ledgerUserErrorMessage(chooser), SELECTION_CANCELLED_MESSAGE)
+
+  const denied = new NoAccessibleDeviceError(
+    new DOMException('Access denied to HID device', 'NotAllowedError')
+  )
+  assert.equal(ledgerUserErrorMessage(denied), null)
+  assert.equal(formatHardwareSigningError(denied).includes(SELECTION_CANCELLED_MESSAGE), false)
 })
 
 it('leaves unrelated Ledger failures to the diagnostic formatter', () => {

@@ -33,7 +33,11 @@ import {
   formatHardwareSigningError,
   isHardwareDeviceSelectionCancelled
 } from '@/lib/hardware-signing-error'
-import { LEDGER_DEVICE_BUSY_MESSAGE, ledgerUserErrorMessage } from '@/lib/ledger/user-error'
+import {
+  LEDGER_DEVICE_BUSY_MESSAGE,
+  LEDGER_SELECTION_CANCELLED_MESSAGE,
+  ledgerUserErrorMessage
+} from '@/lib/ledger/user-error'
 import { logger } from '@/lib/logger'
 import { useSettingsStore } from '@/store/settings-store'
 import { useWalletStore } from '@/store/wallet-store'
@@ -193,10 +197,8 @@ export function LedgerSign() {
     setInteraction(`Open the ${ledgerRequestDeviceApp(view.request)} app on your Ledger`)
     setStep('signing')
     let stage = 'device signing'
-    let deviceSelected = knownDevice !== undefined
     try {
       const device = knownDevice ?? (await discoverLedger(transport, controller.signal))
-      deviceSelected = true
       controller.signal.throwIfAborted()
       useSettingsStore.getState().setLedgerSigningTransport(view.scope.keyDomainId, transport)
       const response = await signLedgerDeviceRequest(view.request, {
@@ -223,9 +225,10 @@ export function LedgerSign() {
     } catch (cause) {
       if (terminal.current || controller.signal.aborted) return
       const diagnostic = formatHardwareSigningError(cause)
-      if (!deviceSelected && isHardwareDeviceSelectionCancelled(cause)) {
+      if (isHardwareDeviceSelectionCancelled(cause)) {
         logger.info(`[Hardware signing] Ledger device selection cancelled: ${diagnostic}`)
-        setError('')
+        setLink({ status: 'manual' })
+        setError(LEDGER_SELECTION_CANCELLED_MESSAGE)
         setStep('device')
         return
       }

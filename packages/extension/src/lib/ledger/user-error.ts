@@ -1,3 +1,5 @@
+import { isHardwareDeviceSelectionCancelled } from '@/lib/hardware-signing-error'
+
 const LEDGER_APP_NAME_FIELD = 'ledgerAppName'
 const MISSING_APP_MESSAGE =
   'The app for this chain is not installed on this Ledger. Install it in Ledger Wallet, then try again.'
@@ -5,6 +7,8 @@ const ACTION_REFUSED_MESSAGE =
   'The action was cancelled on your Ledger. Try again and approve it on the device.'
 export const LEDGER_DEVICE_BUSY_MESSAGE =
   'Your Ledger is busy with another screen. Close it on the device, then try again.'
+export const LEDGER_SELECTION_CANCELLED_MESSAGE =
+  'No Ledger was selected. Choose your device to continue.'
 
 function isLedgerAppLabel(value: string): boolean {
   return value.length > 0 && value.length <= 40 && /^[\w][\w .+-]*$/.test(value)
@@ -80,13 +84,14 @@ function lostStatusMessage(appName: string | undefined): string {
 }
 
 /**
- * Short copy for a missing Ledger app (6807), a refusal on the device
- * (5501, or Ethereum/Zcash 6985), a device still showing another screen
- * (6901, or DeviceBusyError), or a signing result that says
- * "No error in final state" or "No error or signature available".
- * Returns null for any other failure.
+ * Short copy for a dismissed browser device chooser, a missing Ledger app
+ * (6807), a refusal on the device (5501, or Ethereum/Zcash 6985), a device
+ * still showing another screen (6901, or DeviceBusyError), or a signing
+ * result that says "No error in final state" or "No error or signature
+ * available". Returns null for any other failure.
  */
 export function ledgerUserErrorMessage(error: unknown): string | null {
+  if (isHardwareDeviceSelectionCancelled(error)) return LEDGER_SELECTION_CANCELLED_MESSAGE
   const seen = new Set<object>()
   let appName: string | undefined
   let missingApp = false
