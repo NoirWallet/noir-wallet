@@ -17,7 +17,6 @@ type AddressFormat = Readonly<{
   receiver?: RegExp
   /** Bech32 payload length; the decoded HRP must equal `prefix` exactly. */
   bech32Bytes?: number
-  texVersion?: readonly [number, number]
   supportsMemo?: boolean
 }>
 
@@ -36,8 +35,8 @@ const ADDRESS_FORMATS: readonly AddressFormat[] = [
     receiver: BASE58_RECEIVER
   },
   { prefix: 't2', network: 'testnet', scheme: 'zcash-transparent-p2sh', receiver: BASE58_RECEIVER },
-  { prefix: 'tex1', network: 'mainnet', scheme: 'zcash-tex', texVersion: [0x1c, 0xb8] },
-  { prefix: 'textest1', network: 'testnet', scheme: 'zcash-tex', texVersion: [0x1d, 0x25] },
+  { prefix: 'tex1', network: 'mainnet', scheme: 'zcash-tex' },
+  { prefix: 'textest1', network: 'testnet', scheme: 'zcash-tex' },
   {
     prefix: 'u1',
     network: 'mainnet',
@@ -69,6 +68,11 @@ const ADDRESS_FORMATS: readonly AddressFormat[] = [
     supportsMemo: true
   }
 ]
+
+export function encodeZcashP2pkh(network: Network, hash: Uint8Array): string {
+  const version = network === 'mainnet' ? [0x1c, 0xb8] : [0x1d, 0x25]
+  return bs58check.encode(Uint8Array.from([...version, ...hash]))
+}
 
 function matchesAddressFormat(format: AddressFormat, value: string, receiver: string): boolean {
   if (!value.startsWith(format.prefix)) return false
@@ -143,7 +147,7 @@ export function parseZcashRecipient(
 
   const format = getAddressFormat(value)
   const receiver = format ? value.slice(format.prefix.length) : ''
-  if (format?.texVersion) {
+  if (format?.scheme === 'zcash-tex') {
     if (format.network !== network || receiver.length !== 38) {
       throw new Error('Invalid Zcash TEX address.')
     }
@@ -153,7 +157,7 @@ export function parseZcashRecipient(
       kind: 'address',
       address: value,
       scheme: format.scheme,
-      outputAddress: bs58check.encode(Uint8Array.from([...format.texVersion, ...bytes])),
+      outputAddress: encodeZcashP2pkh(network, bytes),
       supportsMemo: false,
       requiredFundingSource: 'transparent'
     }

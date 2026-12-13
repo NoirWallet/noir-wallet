@@ -3451,6 +3451,8 @@ const handleRuntimeMessage: Parameters<typeof chrome.runtime.onMessage.addListen
 
     if (
       rpcMessage.method === 'wallet.exportViewingKey' ||
+      rpcMessage.method === 'wallet.createAccount' ||
+      rpcMessage.method === 'wallet.createAccountFromSession' ||
       rpcMessage.method === 'wallet.processTransparentHistory' ||
       rpcMessage.method === 'wallet.cancelTransparentHistory'
     ) {

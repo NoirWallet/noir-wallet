@@ -41,6 +41,8 @@ import type { Network } from '../../types'
 import { bytesToBase64, base64ToBytes, hexToBytes } from '../../lib/bytes'
 import { mapWasmAccountBalanceToZcashBalance, zeroZcashBalance } from '../wallet/balance-summary'
 import { isZcashAccountIndex } from '../wallet/account-index'
+import { mapWasmAccountAddresses } from '../zcash/account-addresses'
+import { deriveZcashViewingKeyIdentities } from '../../infrastructure/keyring/zcash-viewing-key'
 import { assertTransparentFundsSpendable } from '../wallet/transparent-spend-preflight'
 import { formatBaseUnitDecimalAmount } from '../../lib/number-format'
 import { DEFAULT_EXPIRY_DELTA_BLOCKS } from '../../config/fee'
@@ -50,7 +52,7 @@ import { supportsBonsaiDiscovery } from '../zcash/bonsai'
 import { estimateNativeTransferMaximum, quoteNativeTransferMaximum } from '../zcash/nu8-payment'
 import { requireTransferFundingSource, zcashTransferOutputAddress } from '../zcash/address'
 import { resolveOneClickExpiryDeltaBlocks } from '../zcash/transaction-expiry'
-import { WALLET_CONFIG, ZEC_DECIMALS } from '../../config/wallet'
+import { SIGNING_ACCOUNT_INDEX, WALLET_CONFIG, ZEC_DECIMALS } from '../../config/wallet'
 import { runWithCommitmentTreeRecovery } from './commitment-tree-recovery'
 import { getSafeNewWalletBirthdayHeight } from '../wallet/birthday-height'
 import {
@@ -303,6 +305,14 @@ interface ZcashSessionCredential {
 }
 
 const sessionCredentials = new Map<string, ZcashSessionCredential>()
+const sessionPublicKeys = new Map<
+  string,
+  {
+    globalUnlockEpoch: string
+    network: Network
+    accounts: Map<number, ReturnType<typeof deriveZcashViewingKeyIdentities>>
+  }
+>()
 const BONSAI_DISCOVERY_PAGE_SIZE = 8
 
 function assertPaymentSession(
@@ -591,6 +601,27 @@ function resolveWalletMnemonic(walletId: string, supplied?: string): string {
   return bound.mnemonic
 }
 
+function encodeAccountViewingKey(network: 'main' | 'test', mnemonic: string, accountIndex: number) {
+  const spendingKey = mnemonic_to_spending_key(network, mnemonic, '', accountIndex)
+  try {
+    const viewingKey = spendingKey.to_unified_full_viewing_key()
+    try {
+      return viewingKey.encode(network)
+    } finally {
+      viewingKey.free()
+    }
+  } finally {
+    spendingKey.free()
+  }
+}
+
+function prepareAccountPublicKeys(network: Network, mnemonic: string, accountIndex: number) {
+  const net = network === 'mainnet' ? 'main' : 'test'
+  const addresses = mapWasmAccountAddresses(mnemonic_to_addresses(net, mnemonic, '', accountIndex))
+  const ufvk = encodeAccountViewingKey(net, mnemonic, accountIndex)
+  return deriveZcashViewingKeyIdentities(ufvk, network, addresses)
+}
+
 function deriveWalletAddresses(network: Network, mnemonic: string, accountIndex: number) {
   const net = network === 'mainnet' ? 'main' : 'test'
   const addresses: RPCSchema['mnemonic.toAddresses']['response'] = mnemonic_to_addresses(
@@ -620,6 +651,12 @@ async function createWalletAccount(
     const entry = wallets.get(walletId)
     if (!entry) throw new Error(`Wallet not initialized: ${walletId}`)
     const w = entry.instance
+
+    const session = sessionPublicKeys.get(walletId)
+    if (session && session.network === entry.network && !session.accounts.has(accountIndex)) {
+      const keys = prepareAccountPublicKeys(entry.network, seedPhrase, accountIndex)
+      session.accounts.set(accountIndex, keys)
+    }
 
     let effectiveBirthdayHeight = birthdayHeight
     if (!effectiveBirthdayHeight || effectiveBirthdayHeight <= 0) {
@@ -787,24 +824,18 @@ self.addEventListener('message', async (event: MessageEvent<RPCRequest<RPCMethod
               input.globalUnlockEpoch,
               capsule
             )
-            const spendingKey = mnemonic_to_spending_key(network, mnemonic, '', input.accountIndex)
-            try {
-              const viewingKey = spendingKey.to_unified_full_viewing_key()
-              try {
-                result = viewingKey.encode(network)
-              } finally {
-                viewingKey.free()
-              }
-            } finally {
-              spendingKey.free()
-            }
+            result = encodeAccountViewingKey(network, mnemonic, input.accountIndex)
           }
         } catch {
           throw new Error('Zcash viewing key is unavailable for this account and network')
         }
         break
       }
+      case 'credential.preparePublicKeys':
       case 'credential.bind': {
+        const input = payload as RPCSchema[
+          | 'credential.bind'
+          | 'credential.preparePublicKeys']['request']
         const {
           walletId,
           keyDomainId,
@@ -812,7 +843,7 @@ self.addEventListener('message', async (event: MessageEvent<RPCRequest<RPCMethod
           globalUnlockEpoch,
           masterKey,
           capsule
-        } = payload as RPCSchema['credential.bind']['request']
+        } = input
         const parsedWalletId = requireSessionIdentifier(walletId, 'wallet ID', '')
         const parsedKeyDomainId = requireSessionIdentifier(keyDomainId, 'key domain ID', '')
         const parsedGenerationId = requireSessionIdentifier(
@@ -834,6 +865,20 @@ self.addEventListener('message', async (event: MessageEvent<RPCRequest<RPCMethod
           parsedGenerationId
         )
         const mnemonic = await openCredentialCapsule(masterKey, parsedEpoch, parsedCapsule)
+        if ('accountIndexes' in input) {
+          const { network, accountIndexes } = input
+          const accounts = new Map<number, ReturnType<typeof deriveZcashViewingKeyIdentities>>()
+          for (const index of new Set([...accountIndexes, SIGNING_ACCOUNT_INDEX])) {
+            accounts.set(index, prepareAccountPublicKeys(network, mnemonic, index))
+          }
+          sessionPublicKeys.set(parsedWalletId, {
+            globalUnlockEpoch: parsedEpoch,
+            network,
+            accounts
+          })
+          result = true
+          break
+        }
         sessionCredentials.clear()
         sessionCredentials.set(
           parsedWalletId,
@@ -948,6 +993,9 @@ self.addEventListener('message', async (event: MessageEvent<RPCRequest<RPCMethod
       }
       case 'credential.lockAll': {
         const { globalUnlockEpoch } = payload as RPCSchema['credential.lockAll']['request']
+        for (const [walletId, keys] of sessionPublicKeys) {
+          if (keys.globalUnlockEpoch === globalUnlockEpoch) sessionPublicKeys.delete(walletId)
+        }
         for (const [walletId, credential] of sessionCredentials) {
           if (credential.globalUnlockEpoch === globalUnlockEpoch)
             sessionCredentials.delete(walletId)
@@ -1250,6 +1298,7 @@ self.addEventListener('message', async (event: MessageEvent<RPCRequest<RPCMethod
           lastSummaryCache.clear()
           blankInstances.clear()
           sessionCredentials.clear()
+          sessionPublicKeys.clear()
           result = true
         }
         break
@@ -2079,20 +2128,27 @@ self.addEventListener('message', async (event: MessageEvent<RPCRequest<RPCMethod
       }
 
       // --- Public Key ---
-      case 'wallet.getPublicKey': {
-        const { walletId, accountIndex, seedPhrase, addressIndex } =
-          payload as RPCSchema['wallet.getPublicKey']['request']
-        result = await walletOperationQueue.runWithWalletIdentity(walletId, () => {
-          const walletNetwork = getWalletNet(walletId)
-          const signResult = signMessageWithTransparent(
-            walletNetwork,
-            resolveWalletMnemonic(walletId, seedPhrase),
-            accountIndex,
-            '',
-            addressIndex
-          )
-          return { pubkey: signResult.pubkey, address: signResult.address }
-        })
+      case 'credential.getPublicKey': {
+        const { walletId, network, globalUnlockEpoch, accountIndex, addressIndex } =
+          payload as RPCSchema['credential.getPublicKey']['request']
+        const session = sessionPublicKeys.get(walletId)
+        const keys = session?.accounts.get(accountIndex)
+        if (
+          !session ||
+          !keys ||
+          session.network !== network ||
+          session.globalUnlockEpoch !== globalUnlockEpoch
+        ) {
+          throw new Error('Zcash public key is unavailable for this account and network')
+        }
+        if (
+          addressIndex !== undefined &&
+          addressIndex !== 0 &&
+          addressIndex !== keys.transparentAddressIndex
+        ) {
+          throw new Error('Invalid transparent address index')
+        }
+        result = addressIndex === 0 ? keys.legacy : keys.current
         break
       }
 

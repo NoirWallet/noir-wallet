@@ -148,6 +148,12 @@ async function verifyKeystoneZcashAccount(value: unknown) {
   }
 }
 const zcashCredentialSessionPort: ZcashCredentialSessionPort = {
+  async preparePublicKeys(input) {
+    await zcashWorkerClient.requestToWorker('credential.preparePublicKeys', {
+      walletId: input.keyDomainId,
+      ...input
+    })
+  },
   async bind(input) {
     await zcashWorkerClient.requestToWorker('credential.bind', {
       walletId: input.keyDomainId,

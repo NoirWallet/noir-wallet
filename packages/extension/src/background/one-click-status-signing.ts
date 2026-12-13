@@ -108,8 +108,10 @@ export async function resolveZcashOneClickViewer(
       ? { chainFamily: 'zcash', walletAddress: refundTo, signingMode: 'transparent' }
       : undefined
   }
-  const identity = await runZcashOneClickIdentity(scope, core =>
-    core.getPublicKey(SIGNING_ACCOUNT_INDEX)
+  const identity = await credentialSession.getZcashPublicKey(
+    scope.walletId,
+    scope.network,
+    SIGNING_ACCOUNT_INDEX
   )
   if (!zcashP2pkh(identity.address, scope))
     throw new Error('Zcash 1Click signing address is invalid')
@@ -144,7 +146,12 @@ async function resolveZcashSigner(scope: OneClickTokenScope) {
         const target = await resolveZcashSigningTarget(scope)
         if (!target) throw new Error('1Click order wallet is unavailable')
         const { accountIndex, addressIndex } = target
-        const identity = await core.getPublicKey(accountIndex, addressIndex)
+        const identity = await credentialSession.getZcashPublicKey(
+          scope.walletId,
+          scope.network,
+          accountIndex,
+          addressIndex
+        )
         if (identity.address !== scope.viewer.walletAddress)
           throw new Error('Wrong 1Click Zcash signer')
         if (Date.now() >= challenge.expiresAt) throw new Error('1Click signing challenge expired')

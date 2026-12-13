@@ -6,6 +6,7 @@ import {
 } from '@/core/keyring/ports'
 import { WALLET_CONFIG } from '@/config/wallet'
 import { forwardKeyringRpcToOffscreen } from '@/core/worker/client'
+import type { RPCSchema } from '@/core/worker/types'
 import { SETTINGS_STORAGE_KEY, resolvePersistedAutoLockMs } from '@/lib/wallet-settings-storage'
 import { credentialLifecycle } from './credential-lifecycle'
 import { CREDENTIAL_SESSION_DESCRIPTOR_KEY } from '@/core/wallet/credential-session-state'
@@ -123,6 +124,25 @@ export class CredentialSessionCoordinator {
         return false
       }
     })
+  }
+
+  async getZcashPublicKey(
+    walletId: string,
+    network: Network,
+    accountIndex: number,
+    addressIndex?: number
+  ) {
+    const { globalUnlockEpoch } = await this.getCredentialBinding(walletId)
+    return forwardKeyringRpcToOffscreen<RPCSchema['credential.getPublicKey']['response']>(
+      'credential.getPublicKey',
+      {
+        walletId,
+        network,
+        globalUnlockEpoch,
+        accountIndex,
+        addressIndex
+      } satisfies RPCSchema['credential.getPublicKey']['request']
+    )
   }
 
   exportZcashViewingKey(

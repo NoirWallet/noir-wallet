@@ -303,7 +303,8 @@ function balanceHandlerFixture(manager) {
     './credential-session': {
       credentialSession: {
         hasUnlockSession: async () => session.unlocked,
-        getCredentialBinding: async () => ({ kind: 'credential' })
+        getCredentialBinding: async () => ({ kind: 'credential' }),
+        getZcashPublicKey: (...args) => session.getZcashPublicKey(...args)
       }
     },
     './zcash-wallet-runtime': { backgroundZcashWalletRuntime: runtime },
@@ -737,20 +738,59 @@ test('Zcash balance reads retain the site binding and recheck it after account r
   }
 })
 
+test('hardware Zcash public keys stay bound to the site without enabling signing', async () => {
+  const { manager } = managerFixture()
+  const { handler, state, runtime, session } = balanceHandlerFixture(manager)
+  await manager.setAuthorizedAccounts(origin, {}, [account], account)
+  await handler.initialize()
+  const request = { method: 'zcash_getPublicKey', origin }
+  const identity = { pubkey: 'synthetic-key', address: 't-first' }
+  runtime.getReadyAccountCore = () => ({ isWatchOnly: () => true })
+  runtime.getHardwarePublicKey = async () => identity
+  for (const vendor of ['ledger', 'keystone']) {
+    clearIdentityCache()
+    state.getCurrentWallet().keySource = vendor
+    assert.deepEqual(await handler.handleRequest(request), { ...identity, signingMode: 'current' })
+    await assert.rejects(
+      handler.handleRequest({ ...request, params: [{ signingMode: 'derived' }] }),
+      /not supported/
+    )
+    await assert.rejects(
+      handler.handleRequest({ origin, method: 'zcash_signMessage', params: ['test'] }),
+      /not supported/
+    )
+    await assert.rejects(
+      handler.handleRequest({ origin, method: 'zcash_checkLendingMcaAccount' }),
+      /not supported/
+    )
+  }
+  session.unlocked = false
+  await assert.rejects(handler.handleRequest(request), /Not authorized/)
+  session.unlocked = true
+  await manager.removeConnection(origin)
+  await assert.rejects(handler.handleRequest(request), /Not authorized/)
+  clearIdentityCache()
+})
+
 test('ready Zcash dApp identity operations leave sync running and discard revoked signatures', async () => {
   const { manager } = managerFixture()
   await manager.setAuthorizedAccounts(origin, {}, [account], account)
-  const { handler, runtime, sync } = balanceHandlerFixture(manager)
+  const { handler, runtime, sync, session } = balanceHandlerFixture(manager)
   await handler.initialize()
-  const identity = { pubkey: 'synthetic-key', address: 'synthetic-address' }
+  const identity = { pubkey: 'synthetic-key', address: 't-first' }
+  session.getZcashPublicKey = async (walletId, network, index) => {
+    assert.deepEqual([walletId, network, index], [account.walletId, 'mainnet', 0])
+    return identity
+  }
+  clearIdentityCache(account.walletId, account.accountId)
+  assert.equal(
+    (await handler.handleRequest({ method: 'zcash_getPublicKey', origin })).pubkey,
+    identity.pubkey
+  )
   let revokeDuringSign = false
   runtime.getReadyAccountCore = (walletId, accountId) => {
     assert.deepEqual({ walletId, accountId }, account)
     return {
-      async getPublicKey(derivationIndex) {
-        assert.equal(derivationIndex, 0)
-        return identity
-      },
       async signMessage(message, derivationIndex) {
         assert.equal(message, 'approved message')
         assert.equal(derivationIndex, 0)
@@ -759,11 +799,6 @@ test('ready Zcash dApp identity operations leave sync running and discard revoke
       }
     }
   }
-  clearIdentityCache(account.walletId, account.accountId)
-  assert.equal(
-    (await handler.handleRequest({ method: 'zcash_getPublicKey', origin })).pubkey,
-    identity.pubkey
-  )
   handler.requestUserApproval = async () => ({
     ...account,
     approved: true,

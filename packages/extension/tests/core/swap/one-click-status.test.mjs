@@ -60,13 +60,13 @@ test('ready Zcash 1Click authorization leaves sync running and rejects a changed
     await import('../../../src/background/zcash-wallet-runtime.ts')
   const { syncScheduler } = await import('../../../src/background/sync-scheduler.ts')
   const core = {
-    getPublicKey: async () => ({ address: walletAddress }),
     signMessage: t.mock.fn(async input => {
       assert.equal(input, message)
       return { address: walletAddress, signature: 'synthetic-zcash-signature' }
     })
   }
   t.mock.method(credentialSession, 'getCredentialBinding', async () => ({ kind: 'credential' }))
+  t.mock.method(credentialSession, 'getZcashPublicKey', async () => ({ address: walletAddress }))
   t.mock.method(backgroundZcashWalletRuntime, 'getReadyAccountCore', (walletId, accountId) => {
     assert.equal(walletId, scope.walletId)
     assert.equal(accountId, scope.accountId)

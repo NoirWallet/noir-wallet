@@ -1271,14 +1271,6 @@ export class ZcashWorkerClient {
     return this.request('message.sign', params)
   }
 
-  async getPublicKey(
-    params: Omit<RPCSchema['wallet.getPublicKey']['request'], 'walletId'>
-  ): Promise<RPCSchema['wallet.getPublicKey']['response']> {
-    await this.ensureInitialized()
-    await this.ensureAccountReady()
-    return this.request('wallet.getPublicKey', { ...params, walletId: this.wid() })
-  }
-
   async beginSyncSession(): Promise<void> {
     await this.request('wallet.beginSyncSession', { walletId: this.wid(), ...syncOwner })
   }

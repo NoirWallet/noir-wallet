@@ -780,22 +780,4 @@ export class ZcashWalletCore {
       addressIndex
     })
   }
-
-  async getPublicKey(
-    overrideAccountIndex?: number,
-    addressIndex?: number
-  ): Promise<{ pubkey: string; address: string }> {
-    if (this.watchOnly) {
-      throw new Error('Public key derivation is not supported by hardware wallets')
-    }
-    if (!this.seedPhrase && !this.sessionCredentialBound) {
-      throw new Error('Wallet not unlocked')
-    }
-
-    return this.client.getPublicKey({
-      accountIndex: overrideAccountIndex ?? this.accountIndex,
-      ...(this.seedPhrase ? { seedPhrase: this.seedPhrase } : {}),
-      addressIndex
-    })
-  }
 }

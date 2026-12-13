@@ -5,6 +5,7 @@ import {
   isAccountAlreadyExistsError
 } from '@/core/zcash/wallet-core'
 import { SecureStorage } from '@/core/wallet/secure-storage'
+import { deriveZcashViewingKeyIdentities } from '@/infrastructure/keyring/zcash-viewing-key'
 import {
   createLedgerHardwareCredential,
   isZcashHardwareKeySource,
@@ -1977,6 +1978,25 @@ export class BackgroundZcashWalletRuntime {
     }
     const { phrase } = await this.readAuthorizedSeedPhrase(targetWalletId, password)
     return phrase
+  }
+
+  async getHardwarePublicKey(core: ZcashWalletCore, account: AccountData, addressIndex?: 0) {
+    const network = this.store.currentNetwork
+    if (
+      !core.isWatchOnly() ||
+      core.accountIndex !== account.derivationIndex ||
+      !this.isHardwareWallet(core.walletId)
+    ) {
+      throw new Error('Hardware account is unavailable')
+    }
+    const { transparent, transparentAddressIndex } = account.addresses
+    const ufvk = await this.exportViewingKey(core.walletId, account.id)
+    const keys = deriveZcashViewingKeyIdentities(ufvk, network, {
+      transparent,
+      transparentAddressIndex:
+        transparentAddressIndex ?? (await core.getUnifiedAddresses()).transparentAddressIndex
+    })
+    return addressIndex === 0 ? keys.legacy : keys.current
   }
 
   async exportViewingKey(walletId: string, accountId: string, password?: string): Promise<string> {

@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
 import { test } from 'node:test'
+import { deriveZcashViewingKeyIdentities } from '../../../../src/infrastructure/keyring/zcash-viewing-key.ts'
 import {
   mapWasmAccountAddresses,
   mapWasmShieldedAddresses,
@@ -35,6 +37,41 @@ test('Ledger shielded address requests keep change and address at zero', () => {
   for (const index of [-1, 1.5, 2147483648]) {
     assert.throws(() => getLedgerShieldedAddressPath('mainnet', index), Error)
   }
+})
+
+test('a viewing key matches the WASM transparent identity only for its own network and receiver', async context => {
+  globalThis.self = new EventTarget()
+  context.after(() => delete globalThis.self)
+  const wasm = await import('../../../../src/lib/wasm-pkg/zcash_wallet_wasm.js')
+  wasm.initSync({
+    module: readFileSync(
+      new URL('../../../../src/lib/wasm-pkg/zcash_wallet_wasm_bg.wasm', import.meta.url)
+    )
+  })
+  const phrase = 'abandon '.repeat(11) + 'about'
+  const spendingKey = wasm.mnemonic_to_spending_key('test', phrase, '', 0)
+  const viewingKey = spendingKey.to_unified_full_viewing_key()
+  const ufvk = viewingKey.encode('test')
+  viewingKey.free()
+  spendingKey.free()
+  const addresses = mapWasmAccountAddresses(wasm.mnemonic_to_addresses('test', phrase, '', 0))
+  assert.ok(addresses.transparentAddressIndex > 0)
+  const keys = deriveZcashViewingKeyIdentities(ufvk, 'testnet', addresses)
+  for (const index of [undefined, 0]) {
+    assert.deepEqual(
+      index === 0 ? keys.legacy : keys.current,
+      wasm.mnemonic_to_transparent_address(
+        'test',
+        phrase,
+        '',
+        0,
+        index ?? addresses.transparentAddressIndex
+      )
+    )
+  }
+  const other = mapWasmAccountAddresses(wasm.mnemonic_to_addresses('test', phrase, '', 1))
+  assert.throws(() => deriveZcashViewingKeyIdentities(ufvk, 'testnet', other), /unavailable/)
+  assert.throws(() => deriveZcashViewingKeyIdentities(ufvk, 'mainnet', addresses), /unavailable/)
 })
 
 test('primary transparent paths use the returned child index, including zero and nonzero', () => {

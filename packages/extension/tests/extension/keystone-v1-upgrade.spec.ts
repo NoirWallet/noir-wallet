@@ -368,6 +368,22 @@ for (const vendor of ['keystone', 'ledger'] as const) {
       )
       expect(retainedViewingKeyMatches).toBe(true)
 
+      const dapp = await context.newPage()
+      await dapp.route('https://app.zknoir.com/**', route =>
+        route.fulfill({ contentType: 'text/html', body: '<title>Public key test</title>' })
+      )
+      await dapp.goto('https://app.zknoir.com/')
+      await dapp.waitForFunction(() => Reflect.get(window, 'noirwallet')?.zcash)
+      const identity = await dapp.evaluate(() =>
+        Reflect.get(window, 'noirwallet').zcash.request({ method: 'zcash_getPublicKey' })
+      )
+      expect(identity).toEqual({
+        address: ADDRESSES.transparent,
+        pubkey: expect.stringMatching(/^04[0-9a-f]{128}$/),
+        signingMode: 'current'
+      })
+      await dapp.close()
+
       const migrated = await popup.evaluate(
         async ({ walletId, accountId }) => {
           const readAll = (name: string, stores: readonly string[]) =>

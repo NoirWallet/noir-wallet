@@ -320,17 +320,6 @@ export class DAppHandler {
     }
   }
 
-  /**
-   * Methods requiring message signing, which the supported Zcash hardware protocols
-   * do not provide (they sign PCZTs). Transactions are supported via
-   * the hardware signing tab.
-   */
-  private static readonly HARDWARE_UNSUPPORTED_METHODS = new Set([
-    'zcash_signMessage',
-    'zcash_getPublicKey',
-    'zcash_checkLendingMcaAccount'
-  ])
-
   async handleRequest(request: DAppRequest): Promise<any> {
     try {
       return await this.dispatchRequest(request)
@@ -353,13 +342,6 @@ export class DAppHandler {
     }
 
     const { origin } = request
-
-    if (DAppHandler.HARDWARE_UNSUPPORTED_METHODS.has(request.method)) {
-      const wallet = useWalletStore.getState().getCurrentWallet()
-      if (isZcashHardwareKeySource(wallet?.keySource)) {
-        throw new Error('This operation is not supported by hardware wallets.')
-      }
-    }
 
     switch (request.method) {
       case 'zcash_getAccounts':
@@ -1136,16 +1118,37 @@ export class DAppHandler {
 
   private async getPublicKey(origin: string, options?: { signingMode?: IdentitySigningMode }) {
     const bound = await this.ensurePermission(origin)
-    return this.runBoundZcashIdentityOperation(origin, bound, walletCore =>
-      fetchCachedIdentity(
-        useWalletStore.getState().currentNetwork,
-        bound.walletId,
-        bound.accountId,
-        bound.account.derivationIndex,
-        options?.signingMode ?? 'current',
-        walletCore
-      )
+    const mode = options?.signingMode ?? 'current'
+    if (mode !== 'current' && mode !== 'legacy_index0' && mode !== 'derived') {
+      throw new Error('Invalid signing mode')
+    }
+    const network = useWalletStore.getState().currentNetwork
+    const { walletId, accountId, account, revision } = bound
+    const hardware = isZcashHardwareKeySource(bound.wallet.keySource)
+    if (hardware && mode === 'derived') {
+      throw new Error('Derived identities are not supported by hardware wallets.')
+    }
+    const identity = await fetchCachedIdentity(
+      network,
+      walletId,
+      account,
+      mode,
+      (index, addressIndex) => {
+        if (!hardware) {
+          return credentialSession.getZcashPublicKey(walletId, network, index, addressIndex)
+        }
+        return this.runBoundZcashIdentityOperation(origin, bound, core =>
+          backgroundZcashWalletRuntime.getHardwarePublicKey(core, account, addressIndex)
+        )
+      }
     )
+    if (
+      network !== useWalletStore.getState().currentNetwork ||
+      !(await this.isAuthorizedZcashAccountCurrent(origin, walletId, accountId, revision))
+    ) {
+      throw new Error('Wallet account or site connection changed. Reconnect and try again.')
+    }
+    return identity
   }
 
   private validateSendTransactionParams(params: unknown) {
@@ -1627,7 +1630,10 @@ export class DAppHandler {
     tabInfo: DAppTabInfo
   ) {
     this.validateSignMessageParam(message)
-    await this.ensurePermission(origin)
+    const bound = await this.ensurePermission(origin)
+    if (isZcashHardwareKeySource(bound.wallet.keySource)) {
+      throw new Error('Message signing is not supported by hardware wallets.')
+    }
 
     const { approved, walletId, accountId, authorizationRevision } = await this.requestUserApproval(
       origin,
@@ -1875,14 +1881,18 @@ export class DAppHandler {
 
   private async checkLendingMcaAccount(origin: string) {
     const bound = await this.ensurePermission(origin)
+    if (isZcashHardwareKeySource(bound.wallet.keySource)) {
+      throw new Error('Lending identities are not supported by hardware wallets.')
+    }
     if (DEFAULT_NETWORK !== 'mainnet') return null
     const { walletId, accountId, revision } = bound
-    return this.runBoundZcashIdentityOperation(origin, bound, core => {
+    return accountContextTransition.runActiveOperation(async () => {
+      await this.ensureApprovedAccountContext(origin, walletId, accountId, revision)
       const network = resolveNearRuntimeNetworkConfig(
         DEFAULT_NETWORK,
         getActiveChainEndpointSettings()
       )
-      return checkZcashMcaAccount(
+      const result = await checkZcashMcaAccount(
         walletId,
         accountId,
         async mode => {
@@ -1890,15 +1900,17 @@ export class DAppHandler {
           const identity = await fetchCachedIdentity(
             DEFAULT_NETWORK,
             walletId,
-            accountId,
-            bound.account.derivationIndex,
+            bound.account,
             mode === 'legacy' ? 'legacy_index0' : mode,
-            core
+            (index, addressIndex) =>
+              credentialSession.getZcashPublicKey(walletId, DEFAULT_NETWORK, index, addressIndex)
           )
           return identity.pubkey
         },
         createConfiguredNearRpcClient(network)
       )
+      await this.ensureApprovedAccountContext(origin, walletId, accountId, revision)
+      return result
     })
   }
 

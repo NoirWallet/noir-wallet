@@ -132,6 +132,13 @@ export type WasmUnifiedAddresses = Omit<
 }
 
 export interface RPCSchema {
+  'credential.preparePublicKeys': {
+    request: RPCSchema['credential.bind']['request'] & {
+      network: Network
+      accountIndexes: readonly number[]
+    }
+    response: true
+  }
   'credential.bind': {
     request: {
       walletId: string
@@ -589,10 +596,11 @@ export interface RPCSchema {
   }
 
   // Public Key
-  'wallet.getPublicKey': {
+  'credential.getPublicKey': {
     request: WalletRouted & {
+      network: Network
+      globalUnlockEpoch: string
       accountIndex: number
-      seedPhrase?: string
       addressIndex?: number
     }
     response: {
