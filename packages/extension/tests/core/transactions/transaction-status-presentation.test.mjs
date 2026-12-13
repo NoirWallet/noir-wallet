@@ -275,7 +275,7 @@ test('only exceptional states use warning or error, while cancellation stays neu
   expect(
     getOnchainTransactionStatusPresentation('failed', false, { code: 'reverted' })
   ).toMatchObject({
-    title: 'Transaction Failed',
+    title: 'Transaction not completed',
     tone: 'error',
     resultStatus: 'failed'
   })

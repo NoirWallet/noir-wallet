@@ -358,8 +358,8 @@ function KeystoneTransferSigning<SigningId extends string>({
 
       {step === 'failed' && (
         <CenteredNotice
-          icon="lucide:x-circle"
-          iconClass="text-danger"
+          icon="lucide:triangle-alert"
+          iconClass="text-warning"
           title={adapter.failureTitle}
           description={error ?? adapter.failureDescription}
           actionText="Close"

@@ -745,6 +745,7 @@ function ActivityDetailPlaceholder() {
 
 export function ActivitySwapResultDetails({
   view,
+  parties,
   fallback,
   sourceRoute,
   destinationRoute,
@@ -754,6 +755,7 @@ export function ActivitySwapResultDetails({
   progress
 }: {
   readonly view: ActivityTransactionView | null
+  readonly parties?: ActivityTransactionView | null
   readonly fallback: ActivityTransactionFallback
   readonly sourceRoute?: React.ComponentProps<typeof ActivitySwapRoute>['source']
   readonly destinationRoute?: React.ComponentProps<typeof ActivitySwapRoute>['destination']
@@ -808,7 +810,7 @@ export function ActivitySwapResultDetails({
         <ActivityStatusRow
           {...(view ? { label: view.statusLabel, tone: view.statusTone } : status)}
         />
-        <ActivityTransactionParties view={view} reserveRows />
+        <ActivityTransactionParties view={parties ?? null} reserveRows />
         <DetailRow label={fee?.label ?? 'Network fee'}>
           {fee ? (
             <AmountDisplay

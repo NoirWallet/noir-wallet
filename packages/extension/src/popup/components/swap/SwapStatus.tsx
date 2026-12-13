@@ -20,7 +20,10 @@ import {
   ActivityTransactionBody,
   ActivityTransactionProgress
 } from '../transaction/ActivityTransactionBody'
-import { buildActivityTransactionView } from '@/popup/services/activity-transaction-model'
+import {
+  buildActivityTransactionView,
+  type ActivityTransactionView
+} from '@/popup/services/activity-transaction-model'
 import { buildActivityExecutionAddressModes } from '@/popup/services/multichain-activity-presentation'
 import type { AccountNetworksView } from '@/popup/services/account-networks-client'
 import {
@@ -70,6 +73,7 @@ interface SwapStatusDisplayProps {
   onViewActivity: () => void
   viewActivityDisabled?: boolean
   activityItem?: ActivityItem | null
+  fallbackParties?: ActivityTransactionView | null
   approvalProgress?: SwapApprovalProgress
   beforeSubmission?:
     | { readonly kind: 'submitting' }
@@ -118,6 +122,7 @@ export function SwapStatusDisplay({
   onViewActivity,
   viewActivityDisabled,
   activityItem,
+  fallbackParties,
   approvalProgress,
   beforeSubmission,
   activeAccount,
@@ -294,7 +299,7 @@ export function SwapStatusDisplay({
       showStatus={isSend || !!confidentialFunding}
       title={
         approvalFailed
-          ? 'Token approval failed'
+          ? 'Token approval not completed'
           : submitting
             ? 'Submitting'
             : confidentialFunding
@@ -311,7 +316,7 @@ export function SwapStatusDisplay({
       footer={
         beforeSubmission?.kind === 'retry' ? (
           <div className="w-full space-y-2">
-            <TransactionNotice message={beforeSubmission.error} />
+            <TransactionNotice message={beforeSubmission.error} tone="muted" role="alert" />
             <div className="flex gap-2">
               <Button
                 variant="secondary"
@@ -331,14 +336,14 @@ export function SwapStatusDisplay({
           </div>
         ) : beforeSubmission?.kind === 'approval-failed' ? (
           <div className="w-full space-y-2">
-            <TransactionNotice message={beforeSubmission.error} />
+            <TransactionNotice message={beforeSubmission.error} tone="muted" role="alert" />
             <Button className="h-[45px] w-full" onClick={beforeSubmission.onEdit}>
               Back to Edit
             </Button>
           </div>
         ) : beforeSubmission?.kind === 'review-required' ? (
           <div className="w-full space-y-2">
-            <TransactionNotice message={beforeSubmission.error} />
+            <TransactionNotice message={beforeSubmission.error} tone="muted" role="alert" />
             <Button
               className="h-[45px] w-full"
               onClick={beforeSubmission.onContinue}
@@ -370,6 +375,7 @@ export function SwapStatusDisplay({
       {detailedResult ? (
         <ActivitySwapResultDetails
           view={activityView}
+          parties={activityView ?? fallbackParties}
           fallback={fallback}
           sourceRoute={sourceNetwork ? { name: sourceNetwork, alias: originChainHint } : undefined}
           destinationRoute={

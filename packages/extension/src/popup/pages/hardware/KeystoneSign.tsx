@@ -871,8 +871,8 @@ export function KeystoneSign() {
 
       {step === 'failed' && (
         <CenteredNotice
-          icon="lucide:x-circle"
-          iconClass="text-danger"
+          icon="lucide:triangle-alert"
+          iconClass="text-warning"
           title={retryable ? failedCopy.title : `Cannot Sign with ${deviceName}`}
           description={error || failedCopy.description}
           actionText="Close"

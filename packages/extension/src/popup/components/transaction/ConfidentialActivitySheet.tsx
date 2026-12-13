@@ -316,7 +316,7 @@ export function ConfidentialActivityView({
               : neutralFailure
                 ? `Transaction ${failedPresentation.label}`
                 : failed
-                  ? 'Transaction Failed'
+                  ? 'Transaction not completed'
                   : progressTitle
         }
         onClose={inDialog ? undefined : onDone}

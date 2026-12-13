@@ -865,9 +865,11 @@ export function Approval() {
       <div className="page-container h-full flex flex-col">
         <div className="flex-1 flex items-center justify-center">
           <div className="w-full px-5 text-center space-y-4">
-            <Icon icon="lucide:alert-circle" className="w-16 h-16 text-destructive mx-auto" />
-            <h2 className="text-xl font-semibold">Request Error</h2>
+            <Icon icon="lucide:triangle-alert" className="mx-auto size-9 text-warning" />
+            <h2 className="text-xl font-semibold">Request not completed</h2>
             <InlineError
+              tone="muted"
+              role="alert"
               message={error}
               onRetry={canRetryLoad ? () => setLoadAttempt(value => value + 1) : undefined}
             />

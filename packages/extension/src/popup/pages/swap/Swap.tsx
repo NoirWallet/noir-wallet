@@ -909,7 +909,8 @@ function SwapWorkflow({ crossChainSend }: { crossChainSend?: CrossChainSendOptio
   const [amountFocusToken, setAmountFocusToken] = useState(0)
   const [quoteRetryable, setQuoteRetryable] = useState(false)
   const [isPreparingReview, setIsPreparingReview] = useState(false)
-  const [isSending, setIsSending] = useState(false)
+  const [sendPhase, setSendPhase] = useState<'idle' | 'checking-fee' | 'submitting'>('idle')
+  const isSending = sendPhase !== 'idle'
   const feeConfirmationInFlight = useRef(false)
   const [isPrivateFundingSubmitting, setIsPrivateFundingSubmitting] = useState(false)
   const [transferPreparationError, setTransferPreparationError] = useState<string | null>(null)
@@ -4157,7 +4158,8 @@ function SwapWorkflow({ crossChainSend }: { crossChainSend?: CrossChainSendOptio
           ...(zcashTransaction
             ? {
                 zcashAccountKey: zcashTransaction.accountKey,
-                zcashTransactionId: zcashTransaction.transactionId
+                zcashTransactionId: zcashTransaction.transactionId,
+                fee: networkFee
               }
             : {}),
           signedOrder,
@@ -4186,6 +4188,7 @@ function SwapWorkflow({ crossChainSend }: { crossChainSend?: CrossChainSendOptio
     },
     [
       activityDomain,
+      networkFee,
       swap,
       quoteResult?.quoteHandle,
       swapResultRouter,
@@ -4318,7 +4321,7 @@ function SwapWorkflow({ crossChainSend }: { crossChainSend?: CrossChainSendOptio
         return
       }
       feeConfirmationInFlight.current = true
-      setIsSending(true)
+      setSendPhase('checking-fee')
       setRefreshedNativeFeeScope(null)
       setTransferPreparationError(null)
       const sequence = quoteRequestSequence.current
@@ -4362,6 +4365,7 @@ function SwapWorkflow({ crossChainSend }: { crossChainSend?: CrossChainSendOptio
           refreshFee()
           return
         }
+        setSendPhase('submitting')
         const monitorParams = {
           depositAddress: review.depositAddress,
           tokenInSymbol: 'ZEC',
@@ -4451,7 +4455,7 @@ function SwapWorkflow({ crossChainSend }: { crossChainSend?: CrossChainSendOptio
             type: 'zcash',
             step: 'failed',
             amount: review.amountZec,
-            customTitle: 'Swap Failed',
+            customTitle: 'Swap not completed',
             error: result.error
           },
           resultReturnPath
@@ -4468,7 +4472,7 @@ function SwapWorkflow({ crossChainSend }: { crossChainSend?: CrossChainSendOptio
         if (error instanceof ZcashFeeQuoteExpiredError) refreshFee()
         else setTransferPreparationError(getSwapSubmissionErrorMessage(error))
       } finally {
-        setIsSending(false)
+        setSendPhase('idle')
         feeConfirmationInFlight.current = false
       }
       return
@@ -4538,7 +4542,7 @@ function SwapWorkflow({ crossChainSend }: { crossChainSend?: CrossChainSendOptio
           }
         }
       )
-      setIsSending(true)
+      setSendPhase('submitting')
       try {
         const signedOrder = await (rheaSigningReview.kind === 'evm-signature'
           ? rheaSwapClient.confirmEvmSignature(
@@ -4577,7 +4581,7 @@ function SwapWorkflow({ crossChainSend }: { crossChainSend?: CrossChainSendOptio
         console.error(error)
         setTransferPreparationError(getSwapSubmissionErrorMessage(error))
       } finally {
-        setIsSending(false)
+        setSendPhase('idle')
       }
       return
     }
@@ -4600,6 +4604,7 @@ function SwapWorkflow({ crossChainSend }: { crossChainSend?: CrossChainSendOptio
       }
       if (feeConfirmationInFlight.current) return
       feeConfirmationInFlight.current = true
+      setSendPhase('checking-fee')
       try {
         const reviewedFeeQuote = selectedFee.feeQuote
         const reviewedKey = feeSelectionKey
@@ -4663,6 +4668,7 @@ function SwapWorkflow({ crossChainSend }: { crossChainSend?: CrossChainSendOptio
           }
         )
 
+        setSendPhase('submitting')
         // Hardware wallets sign the deposit transfer via QR in a dedicated tab
         if (isHardwareWallet) {
           const { marginalFeeZats } = selectedFee.payment
@@ -4688,7 +4694,6 @@ function SwapWorkflow({ crossChainSend }: { crossChainSend?: CrossChainSendOptio
             return
           }
 
-          setIsSending(true)
           try {
             const result = await openHardwareSignAndWait(request)
             if (result.status === 'success') {
@@ -4702,13 +4707,9 @@ function SwapWorkflow({ crossChainSend }: { crossChainSend?: CrossChainSendOptio
           } catch (error) {
             console.error(error)
             setTransferPreparationError(getSwapSubmissionErrorMessage(error))
-          } finally {
-            setIsSending(false)
           }
           return
         }
-
-        setIsSending(true)
 
         let result: Awaited<ReturnType<typeof sendTransaction>>
         try {
@@ -4738,8 +4739,6 @@ function SwapWorkflow({ crossChainSend }: { crossChainSend?: CrossChainSendOptio
         } catch (cause) {
           console.error(cause)
           result = { step: 'failed', error: getSwapSubmissionErrorMessage(cause) }
-        } finally {
-          setIsSending(false)
         }
 
         const currentReview = reviewSequence === quoteRequestSequence.current
@@ -4793,7 +4792,7 @@ function SwapWorkflow({ crossChainSend }: { crossChainSend?: CrossChainSendOptio
             }
           }
         } else if (currentReview) {
-          if (result.step === 'sync-required') {
+          if (result.step === 'sync-required' || result.failureCode === ZCASH_FEE_QUOTE_EXPIRED) {
             await reviewLiveQuote(undefined, true)
             return
           }
@@ -4808,7 +4807,7 @@ function SwapWorkflow({ crossChainSend }: { crossChainSend?: CrossChainSendOptio
                     transactionId: result.transactionId,
                     timestamp: result.timestamp
                   }
-                : { customTitle: 'Swap Failed' }),
+                : { customTitle: 'Swap not completed' }),
               error: result.error
             },
             resultReturnPath
@@ -4816,6 +4815,7 @@ function SwapWorkflow({ crossChainSend }: { crossChainSend?: CrossChainSendOptio
           navigate('/transaction-result', { replace: replaceSwapRoute })
         }
       } finally {
+        setSendPhase('idle')
         feeConfirmationInFlight.current = false
       }
     } else if (reviewAction === 'wallet-transfer' && preparedQuoteTransfer) {
@@ -4839,7 +4839,7 @@ function SwapWorkflow({ crossChainSend }: { crossChainSend?: CrossChainSendOptio
           }
         )
       }
-      setIsSending(true)
+      setSendPhase('submitting')
       try {
         const reviewedCombined = pendingRheaEvmAfterApproval?.combined
         if (
@@ -5028,7 +5028,7 @@ function SwapWorkflow({ crossChainSend }: { crossChainSend?: CrossChainSendOptio
         setTransferPreparationError(getSwapSubmissionErrorMessage(error))
       } finally {
         feeConfirmationInFlight.current = false
-        setIsSending(false)
+        setSendPhase('idle')
       }
     }
   }, [
@@ -6176,7 +6176,8 @@ function SwapWorkflow({ crossChainSend }: { crossChainSend?: CrossChainSendOptio
     !submittedApproval?.awaitingHardwareSignature
       ? submittedApproval
       : null
-  const showSwapSubmission = ordinarySwapRequested && viewStep === 'review' && isSending
+  const showSwapSubmission =
+    ordinarySwapRequested && viewStep === 'review' && sendPhase === 'submitting'
   const showSwapProgress = Boolean(
     (managedApproval || automaticApproval || showSwapSubmission || recoveringApproval) &&
     swap.tokenIn &&
@@ -6399,7 +6400,7 @@ function SwapWorkflow({ crossChainSend }: { crossChainSend?: CrossChainSendOptio
               acceptQuoteReview(nativeReviewScope, review.quoteId)
           }}
           isLoading={isSending}
-          submitting={isSending}
+          submitting={sendPhase === 'submitting'}
           onCancel={handleReturnToInput}
           onConfirm={() => void handleConfirmSwap()}
         />
@@ -6633,7 +6634,7 @@ function SwapWorkflow({ crossChainSend }: { crossChainSend?: CrossChainSendOptio
                 : undefined
             })}
             confirming={isSending || isPreparingReview || refreshingMaximumReview}
-            submitting={isSending}
+            submitting={sendPhase === 'submitting'}
             onCancel={
               publicPrivacySendRequested ? returnFromPublicPrivacySend : handleReturnToInput
             }
@@ -6763,7 +6764,7 @@ function SwapWorkflow({ crossChainSend }: { crossChainSend?: CrossChainSendOptio
           slippage={swap.slippage}
           onConfirm={handleConfirmSwap}
           isLoading={isSending || isPreparingReview || refreshingMaximumReview}
-          submitting={isSending}
+          submitting={sendPhase === 'submitting'}
           preparationError={transferPreparationError}
           onRetryPreparation={retryPreparation}
           confirmLabel={

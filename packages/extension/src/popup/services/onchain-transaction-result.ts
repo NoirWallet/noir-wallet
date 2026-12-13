@@ -97,7 +97,7 @@ export function getOnchainTransactionStatusPresentation(
       }
     }
     return {
-      title: 'Transaction Failed',
+      title: 'Transaction not completed',
       label: presentation.label,
       description: 'The network could not complete this transfer.',
       resultStatus: 'failed',

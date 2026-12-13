@@ -28,61 +28,12 @@ interface TransactionResultProps {
 }
 
 const statusConfig = {
-  loading: {
-    iconClass: 'animate-spin text-foreground/70',
-    bgClass: 'bg-foreground/10'
-  },
-  submitted: {
-    iconClass: 'text-foreground/70',
-    bgClass: 'bg-foreground/10'
-  },
-  neutral: {
-    iconClass: 'text-foreground/70',
-    bgClass: 'bg-foreground/10'
-  },
-  success: {
-    iconClass: 'text-primary',
-    bgClass: 'bg-primary/20'
-  },
-  failed: {
-    iconClass: 'text-danger',
-    bgClass: 'bg-danger/15'
-  },
-  warning: {
-    iconClass: 'text-warning',
-    bgClass: 'bg-warning-surface'
-  }
-}
-
-function ResultStatusIcon({ status, className }: { status: TransactionStatus; className: string }) {
-  if (status === 'loading') {
-    return (
-      <span
-        className="size-9 animate-spin rounded-full border-[3px] border-primary/20 border-t-primary"
-        aria-hidden="true"
-      />
-    )
-  }
-
-  return (
-    <Icon
-      icon={
-        status === 'submitted'
-          ? 'lucide:send'
-          : status === 'neutral'
-            ? 'lucide:circle-minus'
-            : status === 'success'
-              ? 'lucide:check'
-              : status === 'failed'
-                ? 'lucide:x'
-                : 'lucide:rotate-ccw'
-      }
-      width={36}
-      height={36}
-      className={className}
-      aria-hidden="true"
-    />
-  )
+  loading: { icon: null, className: 'bg-foreground/10' },
+  submitted: { icon: 'lucide:send', className: 'bg-foreground/10 text-foreground/70' },
+  neutral: { icon: 'lucide:circle-minus', className: 'bg-foreground/10 text-foreground/70' },
+  success: { icon: 'lucide:check', className: 'bg-primary/20 text-primary' },
+  failed: { icon: 'lucide:triangle-alert', className: 'bg-foreground/10 text-warning' },
+  warning: { icon: 'lucide:rotate-ccw', className: 'bg-warning-surface text-warning' }
 }
 
 export function TransactionResult({
@@ -132,10 +83,17 @@ export function TransactionResult({
               className={cn(
                 'rounded-full flex items-center justify-center mb-4 shrink-0',
                 singleAsset ? 'size-16' : 'size-20',
-                config.bgClass
+                config.className
               )}
             >
-              <ResultStatusIcon status={status} className={config.iconClass} />
+              {config.icon ? (
+                <Icon icon={config.icon} width={36} height={36} aria-hidden="true" />
+              ) : (
+                <span
+                  className="size-9 animate-spin rounded-full border-[3px] border-primary/20 border-t-primary"
+                  aria-hidden="true"
+                />
+              )}
             </div>
 
             <h2 id={titleId} className="mb-2 text-center text-xl font-semibold">

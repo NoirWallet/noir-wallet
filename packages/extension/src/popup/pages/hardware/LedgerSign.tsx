@@ -394,7 +394,9 @@ export function LedgerSign() {
           {step === 'error' && (
             <>
               <Icon icon="lucide:alert-triangle" width={32} className="text-warning" />
-              <p className="text-sm text-danger">{error}</p>
+              <p role="alert" className="text-sm">
+                {error}
+              </p>
             </>
           )}
         </div>

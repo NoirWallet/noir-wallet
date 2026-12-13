@@ -113,7 +113,8 @@ export function StandardTransactionResult({
       {step === 'failed' && (description || error || failureAction?.retry) && (
         <TransactionNotice
           message={description || error || title}
-          tone="error"
+          tone="muted"
+          role="alert"
           onRetry={failureAction?.retry ? failureAction.onClick : undefined}
           retryLabel={failureAction?.label}
         />

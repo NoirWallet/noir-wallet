@@ -410,14 +410,7 @@ export function MultichainActivityRow({
 
         <div className="min-w-0">
           <div className="flex min-w-0 items-center gap-1.5">
-            <p
-              className={cn(
-                'min-w-0 truncate text-sm font-medium',
-                status.tone === 'error' && !isCancelled && 'text-danger'
-              )}
-            >
-              {accessibleTitle}
-            </p>
+            <p className="min-w-0 truncate text-sm font-medium">{accessibleTitle}</p>
             {item.accountMode === 'private' && <ExecutionAccountBadge mode="private" iconOnly />}
           </div>
           <p className="truncate text-xs text-muted" title={subtitle}>
@@ -462,11 +455,7 @@ export function MultichainActivityRow({
             <p
               className={cn(
                 'mt-1 truncate text-xs font-medium',
-                status.tone === 'error'
-                  ? isCancelled
-                    ? 'text-muted'
-                    : 'text-danger'
-                  : getTransactionStatusToneClassName(status.tone)
+                isCancelled ? 'text-muted' : getTransactionStatusToneClassName(status.tone)
               )}
             >
               {status.label}

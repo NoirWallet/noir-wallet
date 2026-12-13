@@ -104,31 +104,27 @@ export function TransactionOutcome() {
   })
   const endpointSettings = useSettingsStore(state => state.chainEndpointSettings)
   const wallets = useWalletStore(state => state.wallets)
-  const resultAccountKey = data?.type === 'zcash' ? data.accountKey : undefined
-  const resultTransactionId = data?.type === 'zcash' ? data.transactionId : undefined
+  const resultAccountKey = data?.type === 'swap' ? data.zcashAccountKey : data?.accountKey
+  const resultTransactionId = data?.type === 'swap' ? data.zcashTransactionId : data?.transactionId
   const resultTransaction = useAccountDataStore(state => {
     if (
       !resultAccountKey ||
       !resultTransactionId ||
-      !currentWalletId ||
-      !currentAccountId ||
-      resultAccountKey !== buildAccountKey(currentNetwork, currentWalletId, currentAccountId)
+      !effectiveWalletId ||
+      !effectiveAccountId ||
+      resultAccountKey !== buildAccountKey(currentNetwork, effectiveWalletId, effectiveAccountId)
     )
       return undefined
-    return state.getTransactions(resultAccountKey).find(tx => tx.id === resultTransactionId)
+    return state
+      .getTransactions(resultAccountKey)
+      .find(tx => tx.id === resultTransactionId && tx.network === currentNetwork)
   })
   const resultActivityView = (() => {
-    if (
-      !resultTransaction ||
-      !currentWalletId ||
-      !currentAccountId ||
-      resultTransaction.network !== currentNetwork
-    )
-      return null
+    if (!resultTransaction || !effectiveWalletId || !effectiveAccountId) return null
     try {
       const item = mapZcashV1TransactionToActivityItem(resultTransaction, {
-        keyDomainId: parseKeyDomainId(currentWalletId),
-        accountId: parseAccountId(currentAccountId)
+        keyDomainId: parseKeyDomainId(effectiveWalletId),
+        accountId: parseAccountId(effectiveAccountId)
       })
       const catalog = buildActivityPresentationCatalog({
         network: currentNetwork,
@@ -152,21 +148,7 @@ export function TransactionOutcome() {
   const resultView =
     data?.type === 'zcash' ? resolveZcashResultView(data, resultTransaction) : undefined
   const resultStep = resultView?.step ?? 'idle'
-  const swapZcashAccountKey = data?.type === 'swap' ? data.zcashAccountKey : undefined
-  const swapZcashTransactionId = data?.type === 'swap' ? data.zcashTransactionId : undefined
-  const swapZcashTransaction = useAccountDataStore(state => {
-    if (
-      !swapZcashAccountKey ||
-      !swapZcashTransactionId ||
-      !effectiveWalletId ||
-      !effectiveAccountId ||
-      swapZcashAccountKey !== buildAccountKey(currentNetwork, effectiveWalletId, effectiveAccountId)
-    )
-      return undefined
-    return state
-      .getTransactions(swapZcashAccountKey)
-      .find(transaction => transaction.id === swapZcashTransactionId)
-  })
+  const swapZcashTransaction = data?.type === 'swap' ? resultTransaction : undefined
   const activityTransactionId = data?.type === 'swap' ? data.activityTransactionId : undefined
   const confidentialFundingPlanId =
     data?.type === 'swap' ? data.confidentialFunding?.planId : undefined
@@ -858,9 +840,10 @@ export function TransactionOutcome() {
           }
           originConfirmations={swapZcashTransaction?.confirmations}
           signedOrder={data.signedOrder}
-          fee={data.fee}
+          fee={swapZcashTransaction?.fee || data.fee}
           confidentialFunding={data.confidentialFunding}
           activityItem={scopedOriginActivity}
+          fallbackParties={resultActivityView}
           approvalProgress={data.approvalProgress}
           activeAccount={activeAccount}
           onResumeConfidentialFunding={handleResumeConfidentialFunding}

@@ -117,7 +117,7 @@ const INTENTS_STATUS_COPY: Record<
   FAILED: ({ actionName }) => {
     const description = `The ${actionName.toLowerCase()} could not be processed. Check the transaction details.`
     return {
-      title: `${actionName} Failed`,
+      title: `${actionName} not completed`,
       label: 'Failed',
       compactLabel: 'Failed',
       description,
@@ -342,8 +342,8 @@ export function getStandardTransactionResultCopy(
       }
     case 'failed':
       return {
-        title: options.shield ? 'Shielding Failed' : 'Transaction Failed',
-        description: options.error || 'Something went wrong',
+        title: options.shield ? 'Shielding not completed' : 'Transaction not completed',
+        description: options.error || 'Check Activity before trying again.',
         resultStatus: 'failed'
       }
   }
@@ -365,7 +365,7 @@ export function getConfirmationFailureResultCopy(
   failureReason?: TxFailureReason
 ): TransactionResultCopy {
   return {
-    title: 'Transaction Failed',
+    title: 'Transaction not completed',
     description:
       failureReason === 'expired'
         ? 'Your transaction expired before it was mined. Resend it with a higher fee.'
