@@ -11,6 +11,9 @@ import { safeBig } from '../../../src/lib/big.ts'
 import { isAccountNetworkEnabled } from '../../../src/core/wallet/account-network-selection.ts'
 import { fetchLatestBlockHeight } from '../../../src/infrastructure/chains/rpc-registry-client.ts'
 import { isRpcEndpointError } from '../../../src/lib/errors.ts'
+import { getZcashRpcPoolKey } from '../../../src/lib/runtime-network.ts'
+import { isNu8QuoteCatchUpError } from '../../../src/core/zcash/wallet-rpc-errors.ts'
+import { waitForSharedPromise } from '../../../src/lib/async-utils.ts'
 
 const require = createRequire(import.meta.url)
 const typescript = require('typescript')
@@ -24,12 +27,13 @@ function deferred() {
 }
 
 function createRuntime(overrides = {}) {
+  const network = overrides.network ?? 'mainnet'
   const wallet = { id: 'wallet', accounts: [{ id: 'account', derivationIndex: 0 }] }
   const walletState = {
     wallets: [wallet],
     currentWalletId: wallet.id,
     currentAccountId: 'account',
-    currentNetwork: 'mainnet',
+    currentNetwork: network,
     setCurrentNetwork() {},
     getWallet: id => (id === wallet.id ? wallet : null),
     getAccount: (id, accountId) =>
@@ -81,9 +85,13 @@ function createRuntime(overrides = {}) {
       buildAccountKey: (network, walletId, accountId) => `${network}_${walletId}_${accountId}`
     },
     '@/lib/runtime-network': {
-      DEFAULT_NETWORK: 'mainnet',
-      getNetworkConfig: () => ({ rpcUrl: 'https://example.invalid' })
+      DEFAULT_NETWORK: network,
+      getNetworkConfig:
+        overrides.getNetworkConfig ?? (() => ({ rpcUrl: 'https://example.invalid' })),
+      getZcashRpcPoolKey
     },
+    '@/core/zcash/wallet-rpc-errors': { isNu8QuoteCatchUpError },
+    '@/lib/async-utils': { waitForSharedPromise },
     '@/infrastructure/chains/rpc-endpoints': { async ensureRpcEndpointPreferencesLoaded() {} },
     '@/infrastructure/chains/zcash/zcash-chain-tip': {
       fetchZcashChainTip: overrides.fetchZcashChainTip ?? (async () => 100)
@@ -129,6 +137,67 @@ function createRuntime(overrides = {}) {
   runtime.broadcastSyncProgress = () => {}
   return { runtime, walletState, accountData, oldBalance, events }
 }
+
+test('NU8 quote recovery requires scan progress and keeps the retried WASM verdict', async () => {
+  const activationError = new Error(
+    'An generic error occurred: Unable to confirm NU8 activation on the synced chain.'
+  )
+  const syncRequired = new Error(
+    'Sync the wallet to confirm the NU8 consensus branch at the transaction height.'
+  )
+  const inactive = new Error('NU8 is not active on the synced chain.')
+  for (const scenario of [
+    { name: 'advancing scan', expected: 'quote' },
+    { name: 'transaction branch needs sync', firstError: syncRequired, expected: 'quote' },
+    { name: 'no scan progress', noProgress: true, expected: activationError },
+    { name: 'post-sync quorum rejection', retryError: activationError, expected: activationError },
+    { name: 'activation boundary', retryError: inactive, expected: inactive },
+    { name: 'already inactive', firstError: inactive, expected: inactive, syncs: 0 },
+    { name: 'mainnet single RPC', single: true, expected: activationError, syncs: 0 },
+    { name: 'testnet single RPC', network: 'testnet', single: true, expected: 'quote' },
+    { name: 'account changes', changed: true, expected: activationError }
+  ]) {
+    const network = scenario.network ?? 'mainnet'
+    const { runtime, walletState, accountData } = createRuntime({
+      network,
+      getNetworkConfig: () => ({
+        rpcUrl: 'https://primary.invalid',
+        lightwalletdFallbackUrls: scenario.single ? [] : ['https://secondary.invalid']
+      })
+    })
+    runtime.setSessionPassword('test password')
+    let currentHeight = 99
+    accountData.getWalletSyncState = () => ({ currentHeight })
+    let attempts = 0
+    let syncs = 0
+    const result = runtime.runPaymentQuoteWithCatchUp(
+      async assertScope => {
+        if (++attempts === 1) throw scenario.firstError ?? activationError
+        assertScope()
+        if (scenario.retryError) throw scenario.retryError
+        return 'quote'
+      },
+      async (...scope) => {
+        syncs++
+        assert.deepEqual(scope, [network, 'wallet', 'account', 100], scenario.name)
+        if (!scenario.noProgress) currentHeight++
+        if (scenario.changed) walletState.currentAccountId = 'other'
+        return 'completed'
+      }
+    )
+    if (scenario.expected instanceof Error) {
+      await assert.rejects(result, error => error === scenario.expected, scenario.name)
+    } else {
+      assert.equal(await result, scenario.expected, scenario.name)
+    }
+    assert.equal(syncs, scenario.syncs ?? 1, scenario.name)
+    assert.equal(
+      attempts,
+      scenario.expected === 'quote' || scenario.retryError ? 2 : 1,
+      scenario.name
+    )
+  }
+})
 
 function withSummary(fixture) {
   const started = deferred()

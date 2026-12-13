@@ -17,6 +17,7 @@ import {
 } from '../../../src/popup/services/home-asset-breakdown.ts'
 import {
   getAssetDomainRaw,
+  publicZecRows,
   projectPortfolioForDomain,
   selectHomeActionSource,
   summarizeAssetDomainsUsd,
@@ -845,6 +846,23 @@ test('home asset domains count each EVM and Zcash balance once', () => {
     )
   ).toBeNull()
   expect(getAssetDomainRaw(zcashAsset, 'shield')).toBe('6')
+  const discoveredZec = {
+    ...zcashAsset,
+    balance: { ...zcashAsset.balance, totalRaw: '12', bonsaiRaw: '2' }
+  }
+  expect(getAssetDomainRaw(discoveredZec, 'public')).toBe('6')
+  expect(getAssetDomainRaw(discoveredZec, 'shield')).toBe('6')
+  expect(
+    publicZecRows(discoveredZec)?.map(({ source, asset }) => [
+      source,
+      asset.asset.id,
+      asset.balance.totalRaw,
+      getPortfolioAssetUsdValue(asset, prices)
+    ])
+  ).toEqual([
+    ['bonsai', zcashAsset.asset.id, '2', '6'],
+    ['transparent', zcashAsset.asset.id, '4', '12']
+  ])
   expect(getAssetDomainRaw(zcashAsset, 'private')).toBe('0')
   expect(projectPortfolioForDomain(model, 'public').chains[1].assets[0].balance.totalRaw).toBe('4')
   expect(projectPortfolioForDomain(model, 'shield').chains[1].assets[0].balance.totalRaw).toBe('6')

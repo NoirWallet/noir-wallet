@@ -184,7 +184,8 @@ function parsePlan(value: unknown): ConfidentialFundingPlan {
       : !isValidExternalRecipient(
           plan.destination.address,
           plan.destination.chainId,
-          plan.network
+          plan.network,
+          plan.purpose
         )) ||
     !isRawAmount(plan.confidentialBaselineRaw) ||
     !isRawAmount(plan.source.amountRaw, true) ||
@@ -216,9 +217,6 @@ function parsePlan(value: unknown): ConfidentialFundingPlan {
       plan.operation !== 'confidential-transfer') ||
     (plan.purpose !== undefined &&
       (!CONFIDENTIAL_FUNDING_PURPOSES.includes(plan.purpose) ||
-        plan.operation !== 'withdraw' ||
-        plan.sourceDomain !== 'shield' ||
-        plan.destinationDomain !== 'public' ||
         plan.externalRecipient === undefined ||
         (plan.purpose === 'native-zec-swap' &&
           (plan.destination.assetId !== `${getZcashChainId(plan.network)}/slip44:133` ||
@@ -227,8 +225,12 @@ function parsePlan(value: unknown): ConfidentialFundingPlan {
     (plan.externalRecipient !== undefined &&
       (plan.operation !== 'withdraw' ||
         plan.destinationDomain !== 'public' ||
-        typeof plan.externalRecipient !== 'string' ||
-        !isValidExternalRecipient(plan.externalRecipient, plan.destination.chainId, plan.network) ||
+        !isValidExternalRecipient(
+          plan.externalRecipient,
+          plan.destination.chainId,
+          plan.network,
+          plan.purpose
+        ) ||
         !externalRecipientsMatch(
           plan.externalRecipient,
           plan.destination.address,
@@ -293,13 +295,10 @@ function parsePlan(value: unknown): ConfidentialFundingPlan {
         plan.depositQuote !== undefined ||
         plan.preparedDeposit !== undefined)) ||
     (plan.purpose === 'native-zec-swap' &&
-      (!plan.swapQuote ||
-        plan.swapQuote.quoteRequest.dry !== false ||
-        plan.reviewedAppFeesFingerprint !== undefined)) ||
+      (!plan.swapQuote || plan.reviewedAppFeesFingerprint !== undefined)) ||
     (plan.operation !== 'swap' &&
       plan.operation !== 'confidential-transfer' &&
       plan.operation !== 'withdraw' &&
-      plan.purpose !== 'native-zec-swap' &&
       plan.swapQuote !== undefined) ||
     (plan.reviewedAppFeesFingerprint !== undefined &&
       ((plan.operation !== 'withdraw' && plan.operation !== 'cluster') ||

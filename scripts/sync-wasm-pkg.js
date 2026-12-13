@@ -15,8 +15,8 @@ import {
 } from './lib/wasm-package-integrity.mjs'
 
 const SOURCE_REPOSITORY = 'https://github.com/NoirWallet/zcash-wallet-wasm.git'
-const SOURCE_COMMIT = '210e4b34cc36a69d8d3b340188e4c66f724f73a3'
-const ABI_VERSION = 'zcash-wallet-210e4b3-v1'
+const SOURCE_COMMIT = '8b9c7ee1fd8e33af54013a71f9f06ce299db6586'
+const ABI_VERSION = 'zcash-wallet-8b9c7ee-v1'
 const RUST_TOOLCHAIN = 'nightly-2026-10-20'
 const RUST_VERSION = '1.101.0-nightly'
 const WASM_PACK_VERSION = '0.14.0'
@@ -34,6 +34,8 @@ const CAPABILITIES = Object.freeze(
     'zcash.block-source.compact-cdn',
     'zcash.address.transparent',
     'zcash.address.unified',
+    'zcash.bonsai.mainnet',
+    'zcash.bonsai.testnet',
     'zcash.message.transparent.sign',
     'zcash.pczt',
     'zcash.sync',
@@ -325,7 +327,7 @@ export async function syncWasmPkg({ sourceDir, clangPath, wasmOptPath, cargoTarg
         '--out-dir',
         buildDir,
         '--features',
-        'voting,wasm-parallel',
+        'voting,wasm-parallel,bonsai',
         '-Z',
         'build-std=panic_abort,std',
         '--locked'

@@ -152,9 +152,9 @@ function signingFailureMessage(
     }
   }
   if (error instanceof EvmTransactionError) {
-    if (error.code === 'stale-nonce') return `${step} nonce changed. ${retry}`
+    if (error.code === 'stale-nonce') return `Your recent transactions changed. ${retry}`
     if (error.code === 'nonce-recovery-required') {
-      return 'Resolve the pending EVM transactions before reviewing the Swap again.'
+      return 'Check your pending transactions in Activity before continuing.'
     }
   }
   if (error instanceof CombinedEvmSwapReviewError) return error.message
@@ -372,11 +372,7 @@ export class CombinedEvmSwap {
     const swapOrigin = origin(swap)
     const swapHash = swapOrigin?.evidence?.transactionHash
     if (record.swap && failed(swap)) {
-      return review(
-        (swapOrigin?.failure ?? swap?.root.failure)?.code === 'reverted'
-          ? 'Token approved. The Swap reverted on-chain. Review the Swap again.'
-          : 'Token approved. The Swap failed. Review the Swap again.'
-      )
+      return review('Token approved, but the swap did not go through. Review a new quote.')
     }
     if (
       record.swap &&
@@ -494,9 +490,7 @@ export class CombinedEvmSwap {
     )
     if (BigInt(allowance) < BigInt(plan.approval.amountRaw)) {
       return Date.now() - (record.confirmedAt ?? Date.now()) >= ALLOWANCE_WAIT_MS
-        ? review(
-            'Token approval confirmed, but the allowance is insufficient. Review the Swap again.'
-          )
+        ? review('The approved amount is too low. Review the swap again.')
         : record
     }
     if (record.swap) {

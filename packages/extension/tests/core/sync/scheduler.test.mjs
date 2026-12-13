@@ -32,6 +32,13 @@ function loadScheduler(dependencies) {
   return new module.exports.SyncScheduler()
 }
 
+function setupChrome(messages = []) {
+  globalThis.chrome = {
+    alarms: { create: () => {}, clear: () => {} },
+    runtime: { sendMessage: async message => messages.push(message) }
+  }
+}
+
 function createSchedulerHarness({ storedSyncState } = {}) {
   let quarantine = null
   let hasSession = true
@@ -85,10 +92,7 @@ function createSchedulerHarness({ storedSyncState } = {}) {
     },
     './credential-session': { credentialSession: { hasUnlockSession: async () => hasSession } }
   }
-  globalThis.chrome = {
-    alarms: { create: () => {}, clear: () => {} },
-    runtime: { sendMessage: async message => messages.push(message) }
-  }
+  setupChrome(messages)
   return {
     scheduler: loadScheduler(dependencies),
     wallet,
@@ -344,6 +348,7 @@ function deferred() {
 }
 
 function createPauseScheduler(overrides = {}) {
+  setupChrome()
   const runtime = {
     finishSyncPreflight: () => {},
     ensureWalletReadyForSync: async () => true,
@@ -352,6 +357,7 @@ function createPauseScheduler(overrides = {}) {
     refreshBalances: async () => {},
     refreshWalletTransactionHistoriesFromWasm: async () => {},
     backfillTransparentHistory: async () => {},
+    refreshBonsaiAccount: async () => {},
     initialize: async () => {},
     isLocked: () => false,
     needsSyncCredential: () => false,
@@ -401,6 +407,38 @@ function createPauseScheduler(overrides = {}) {
     '@/lib/errors': { isRpcEndpointError: overrides.isRpcEndpointError ?? (() => false) }
   })
 }
+
+test(
+  'Bonsai discovery survives a transparent history failure and a transaction pause',
+  { timeout: 5000 },
+  async () => {
+    const started = deferred()
+    const release = deferred()
+    const discovered = []
+    const scheduler = createPauseScheduler({
+      runtime: {
+        backfillTransparentHistory: async () => {
+          throw new Error('Transparent index unavailable')
+        },
+        refreshBonsaiAccount: async (walletId, signal) => {
+          started.resolve(signal)
+          await release.promise
+          if (!signal.aborted) discovered.push(walletId)
+        }
+      }
+    })
+    scheduler.onRequestSync()
+    const signal = await started.promise
+    scheduler.pauseForTx()
+    release.resolve()
+    assert.equal(signal.aborted, true)
+    assert.equal(await scheduler.waitForActiveSyncIdle(1000), true)
+    assert.deepEqual(discovered, [])
+    scheduler.resumeAfterTx()
+    assert.equal(await scheduler.waitForActiveSyncIdle(1000), true)
+    assert.deepEqual(discovered, ['wallet'])
+  }
+)
 
 test('the next periodic scan can use the wallet snapshot after locking cancels an active scan', async () => {
   const foregroundStarted = deferred()

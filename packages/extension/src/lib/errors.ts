@@ -5,7 +5,7 @@
  * converted to actionable messages the user can understand.
  */
 import { isWalletSnapshotIntegrityError } from './wallet-snapshot-errors'
-import { sanitizeDiagnosticMessage } from './logger'
+import { NO_SWAP_ROUTE_NOTICE } from '@/core/services/rhea-swap/rhea-swap-error'
 import { formatInsufficientBalance } from './format'
 
 export const WALLET_SNAPSHOT_RECOVERY_MESSAGE =
@@ -28,6 +28,7 @@ export function getResponseErrorMessage(response: unknown): string | undefined {
 
 export function isWalletSnapshotRecoveryError(error: unknown): boolean {
   const message = error instanceof Error ? error.message : String(error)
+  if (message === WALLET_SNAPSHOT_RECOVERY_MESSAGE) return true
   const prefix = `${WALLET_SNAPSHOT_RECOVERY_MESSAGE}\n\nOriginal error: `
   return isWalletSnapshotIntegrityError(
     message.startsWith(prefix) ? message.slice(prefix.length) : message
@@ -54,7 +55,7 @@ export class InsufficientBalanceError extends Error {
 }
 
 const RPC_ENDPOINT_ERROR_PATTERN =
-  /gRPC|grpc|StatusCode::|UNAVAILABLE|transport error|connect error|deadline exceeded|fetch.*failed|network.*error|ERR_NETWORK|net::ERR_|ECONNREFUSED|ENOTFOUND|ECONNRESET|rate.?limit|InvalidContentType|invalid content type|MalformedResponse|malformed response|Failed to resolve chain height from network|HTTP\s+(?:408|425|429|5\d{2})\b/i
+  /grpc|StatusCode::|UNAVAILABLE|transport error|connect error|deadline exceeded|fetch.*failed|network.*error|ERR_NETWORK|net::ERR_|ECONNREFUSED|ENOTFOUND|ECONNRESET|rate.?limit|InvalidContentType|invalid content type|MalformedResponse|malformed response|Failed to resolve chain height from network|HTTP\s+(?:408|425|429|5\d{2})\b/i
 const LOCAL_WALLET_RPC_ERROR_PATTERN =
   /Offscreen RPC|Worker RPC|Worker crashed|Worker not initialized|SYNC_BUSY|STALE_WALLET_RPC|WALLET_DIRTY/i
 const WALLET_LOCKED_ERROR_PATTERN = /Wallet is locked|Wallet not unlocked|Wallet locked/i
@@ -72,94 +73,53 @@ export function isRpcEndpointError(error: unknown): boolean {
 
 const ERROR_MAPPINGS: ErrorMapping[] = [
   {
+    pattern: /Unable to confirm NU8 activation/i,
+    message: 'Zcash RPC providers could not verify NU8 activation. Try again later.',
+    retryable: true
+  },
+  {
+    pattern: /IncompatibleTxVersion\(/i,
+    message: 'The transaction version is incompatible with the current Zcash network upgrade.',
+    retryable: false
+  },
+  {
     pattern: /^Swap review is unavailable\. Review the Swap again\.$/i,
     message: 'Get a new quote and review it again.',
     retryable: true
   },
-  // --- Network / gRPC ---
-  {
-    pattern: /gRPC|grpc|StatusCode::|UNAVAILABLE|transport error|connect error/i,
-    message: 'Network connection failed. Please check your internet and try again.',
-    retryable: true
-  },
-  {
-    pattern: /timeout|timed out|deadline exceeded/i,
-    message: 'Request timed out.',
-    retryable: true
-  },
-  {
-    pattern: /fetch.*failed|network.*error|ERR_NETWORK|net::ERR_/i,
-    message: 'Network error. Please check your internet connection.',
-    retryable: true
-  },
-  {
-    pattern: /ECONNREFUSED|ENOTFOUND|ECONNRESET/i,
-    message: 'Could not reach the server. Please try again later.',
-    retryable: true
-  },
-  {
-    pattern: /rate.?limit|\bHTTP\s+429\b/i,
-    message: 'Server is busy. Please wait a moment and try again.',
-    retryable: true
-  },
-  {
-    pattern: /HTTP\s+5\d{2}\b/i,
-    message: 'Service is temporarily unavailable. Please try again shortly.',
-    retryable: true
-  },
   {
     pattern: /EVM transaction failed simulation/i,
-    message: 'The transaction failed simulation. Check the transaction details and try again.',
+    message: 'Check the amount and transaction details before continuing.',
     retryable: false
   },
 
   // --- Swap routing ---
   {
     pattern: /RHEA Swap quote expired/i,
-    message: 'Swap quote expired. Get a new quote and review it again.',
+    message: 'Quote expired. Get a new quote.',
     retryable: false
   },
   {
     pattern: /minimum (?:swap )?amount|amount.*(?:below|less than).*minimum/i,
-    message: 'Amount is below the current minimum for this Swap route.',
-    retryable: false
-  },
-  {
-    pattern: /no liquidity|no (?:swap )?route|route not found|failed to find.*route/i,
-    message: 'No Swap route is available for this asset pair.',
+    message: 'Try a larger amount.',
     retryable: false
   },
   {
     pattern:
-      /token .*not found on chain|token .*not supported by 1click|unsupported (?:destination )?token/i,
-    message: 'This asset is not supported for this Swap route.',
+      /no liquidity|no (?:swap )?route|route not found|failed to find.*route|token .*not found on chain|token .*not supported by 1click|unsupported (?:destination )?token|quoting for this pair is not available/i,
+    message: NO_SWAP_ROUTE_NOTICE,
     retryable: false
   },
   {
     pattern: /1click upstream|swap provider.*unavailable|quote endpoint.*unavailable/i,
-    message: 'The Swap provider is temporarily unavailable. Please try again later.',
+    message: NO_SWAP_ROUTE_NOTICE,
     retryable: true
   },
 
   // --- WASM / Worker ---
   {
-    pattern: /Worker crashed|Worker not initialized/i,
-    message: 'Wallet engine error. Please restart the extension.',
-    retryable: false
-  },
-  {
-    pattern: /Offscreen RPC timeout|Worker RPC timeout/i,
-    message: 'Operation timed out. Please try again.',
-    retryable: true
-  },
-  {
-    pattern: /Offscreen RPC failed after/i,
-    message: 'Wallet engine is not responding. Please restart the extension.',
-    retryable: false
-  },
-  {
-    pattern: /WASM.*panic|HEALTH_CHECK_TIMEOUT/i,
-    message: 'Wallet engine crashed. Please restart the extension.',
+    pattern: /Worker crashed|Worker not initialized|Offscreen RPC failed after|WASM.*panic/i,
+    message: 'Close and reopen your wallet to continue.',
     retryable: false
   },
   {
@@ -173,8 +133,8 @@ const ERROR_MAPPINGS: ErrorMapping[] = [
     retryable: true
   },
   {
-    pattern: /STALE_WALLET_RPC/i,
-    message: 'Wallet state changed. Please retry the operation.',
+    pattern: /STALE_WALLET_RPC|^Wallet changed or (?:was removed|locked)\. Please try again\./i,
+    message: 'Check your selected wallet and try again.',
     retryable: true
   },
 
@@ -190,18 +150,8 @@ const ERROR_MAPPINGS: ErrorMapping[] = [
     retryable: false
   },
   {
-    pattern: /^Wallet changed or (?:was removed|locked)\. Please try again\./i,
-    message: 'Wallet state changed. Please retry the operation.',
-    retryable: true
-  },
-  {
-    pattern: /Incorrect password|Current password is incorrect/i,
+    pattern: /Incorrect password|Current password is incorrect|Invalid password/i,
     message: 'Incorrect password. Please try again.',
-    retryable: false
-  },
-  {
-    pattern: /Invalid password/i,
-    message: 'Invalid password. Please try again.',
     retryable: false
   },
   {
@@ -211,7 +161,7 @@ const ERROR_MAPPINGS: ErrorMapping[] = [
   },
   {
     pattern: /Account key mismatch/i,
-    message: 'Account data conflict. Please re-import your wallet.',
+    message: 'Check that you selected the right wallet for this account.',
     retryable: false
   },
   {
@@ -220,19 +170,10 @@ const ERROR_MAPPINGS: ErrorMapping[] = [
     retryable: false
   },
   {
-    pattern: /Zcash wallet runtime not initialized|Wallet not initialized/i,
-    message: 'Wallet is initializing. Please wait a moment and try again.',
+    pattern:
+      /Zcash wallet runtime not initialized|Wallet not initialized|Account not initialized|Account not ready|Account initialization timeout/i,
+    message: 'Your wallet is still loading. Try again in a moment.',
     retryable: true
-  },
-  {
-    pattern: /Account not initialized|Account not ready/i,
-    message: 'Account is loading. Please wait a moment and try again.',
-    retryable: true
-  },
-  {
-    pattern: /Account initialization timeout/i,
-    message: 'Account initialization timed out. Please restart and try again.',
-    retryable: false
   },
   {
     pattern: /Password not set/i,
@@ -269,12 +210,13 @@ const ERROR_MAPPINGS: ErrorMapping[] = [
   {
     pattern:
       /The EVM balance (?:is insufficient|does not cover the transfer and network fee)|(?:EVM account|Private Execution Address) needs \d+ more wei for transaction value and maximum Gas/i,
-    message: 'Insufficient native balance for the amount and network fee.',
+    message: 'Not enough balance to cover the amount and network fee.',
     balanceAsset: 'fee',
     retryable: false
   },
   {
-    pattern: /InsufficientFunds|insufficient.*(?:balance|fund)|not enough.*fund/i,
+    pattern:
+      /InsufficientFunds|insufficient.*(?:balance|fund)|not enough.*fund|balance is insufficient/i,
     message: 'Insufficient balance for this transaction.',
     balanceAsset: 'source',
     retryable: false
@@ -296,34 +238,29 @@ const ERROR_MAPPINGS: ErrorMapping[] = [
   },
   {
     pattern: /Transaction timed out/i,
-    message: 'Transaction timed out. Please check your transaction history and try again.',
+    message: 'Check Activity before sending again.',
     retryable: false
   },
   {
     pattern: /Failed to create transaction/i,
-    message: 'Failed to create transaction. Please try again.',
+    message: 'Check the transaction details and try again.',
     retryable: true
   },
 
   // --- dApp / SDK ---
   {
     pattern: /Invalid params/i,
-    message: 'Invalid request parameters from the dApp.',
+    message: 'Start a new request from the site.',
     retryable: false
   },
   {
-    pattern: /Not authorized.*requestAccounts/i,
-    message: 'Not authorized. Please connect the dApp first.',
-    retryable: false
-  },
-  {
-    pattern: /No connection found/i,
-    message: 'No active connection. Please reconnect the dApp.',
+    pattern: /Not authorized.*requestAccounts|No connection found/i,
+    message: 'Reconnect to the site to continue.',
     retryable: false
   },
   {
     pattern: /zcash_switchNetwork is deprecated/i,
-    message: 'Network switching is deprecated. Install the testnet extension instead.',
+    message: 'Switch networks in your wallet settings.',
     retryable: false
   },
   {
@@ -362,15 +299,8 @@ const ERROR_MAPPINGS: ErrorMapping[] = [
   // --- User Action ---
   {
     pattern: /User rejected|User denied|cancelled/i,
-    message: 'Request cancelled by user.',
+    message: 'Request cancelled.',
     retryable: false
-  },
-
-  // --- Persist / Storage ---
-  {
-    pattern: /persist timeout/i,
-    message: 'Failed to save wallet data. Please try again.',
-    retryable: true
   },
 
   // --- ZNS ---
@@ -381,7 +311,17 @@ const ERROR_MAPPINGS: ErrorMapping[] = [
   },
   {
     pattern: /Resolution failed/i,
-    message: 'ZNS name resolution failed. Please try again.',
+    message: 'Check the name or enter the address instead.',
+    retryable: true
+  },
+  {
+    pattern: RPC_ENDPOINT_ERROR_PATTERN,
+    message: 'Try again in a moment.',
+    retryable: true
+  },
+  {
+    pattern: /timeout|timed out/i,
+    message: 'This is taking longer than usual. Try again in a moment.',
     retryable: true
   }
 ]
@@ -401,44 +341,6 @@ export function isUnmappedError(error: unknown): boolean {
   if (isWalletSnapshotRecoveryError(error)) return false
   const raw = rawErrorMessage(error)
   return !ERROR_MAPPINGS.some(mapping => mapping.pattern.test(raw))
-}
-
-function structuredErrorReason(value: unknown, depth = 0): string | undefined {
-  if (typeof value === 'string') return value
-  if (!value || typeof value !== 'object' || Array.isArray(value) || depth >= 3) return undefined
-  const fields = value as Record<string, unknown>
-  for (const key of ['message', 'reason', 'cause', 'error']) {
-    if (Object.prototype.hasOwnProperty.call(fields, key)) {
-      const reason = structuredErrorReason(fields[key], depth + 1)
-      if (reason) return reason
-    }
-  }
-  return undefined
-}
-
-function safeUnmappedErrorMessage(raw: string): string {
-  let reason = raw.trim()
-  const jsonStart = reason.indexOf('{')
-  if (jsonStart >= 0) {
-    try {
-      const parsed = JSON.parse(reason.slice(jsonStart)) as unknown
-      reason = structuredErrorReason(parsed) ?? reason.slice(0, jsonStart).replace(/[:\s]+$/, '')
-    } catch {
-      if (/^\{[\w .-]+$/.test(reason)) reason = reason.slice(1)
-      else if (/\{\s*(?:"[^"]+"|\w+)\s*:/.test(reason)) {
-        reason = reason.slice(0, jsonStart).replace(/[:\s]+$/, '')
-      }
-    }
-  }
-  const payloadStart = reason.search(
-    /\b(?:payload|requestBody|responseBody)\s*[:=]|\b(?:body|data)\s*[:=]\s*(?=[{\["']|0x[0-9a-fA-F]{20,}|[A-Za-z0-9+/_-]{80,})/i
-  )
-  if (payloadStart >= 0) reason = reason.slice(0, payloadStart).replace(/[:\s]+$/, '')
-  if (/\brhea(?:\b|_|swap|lending|finance)/i.test(reason)) return 'Request failed.'
-  const safe = sanitizeDiagnosticMessage(reason)
-    .replace(/\b[A-Za-z0-9+/_=-]{80,}\b/g, '[Encoded data redacted]')
-    .trim()
-  return safe || 'Request failed. Error details unavailable.'
 }
 
 export function classifyError(
@@ -472,10 +374,7 @@ export function classifyError(
   }
 
   return {
-    userMessage:
-      error instanceof Error || typeof error === 'string'
-        ? safeUnmappedErrorMessage(raw)
-        : 'Request failed. Error details unavailable.',
+    userMessage: 'This request could not be completed.',
     technicalMessage: raw,
     retryable: true
   }

@@ -51,6 +51,7 @@ import { ExportViewingKey } from './pages/account/ExportViewingKey'
 import { Send } from './pages/transactions/Send'
 import { DepositWithdraw } from './pages/transactions/DepositWithdraw'
 import { ShieldFundsPage, UnshieldFundsPage } from './pages/transactions/ShieldFunds'
+import { QuantumSafeMigrationPage } from './pages/transactions/QuantumSafeMigration'
 import { TransactionOutcome } from './pages/transactions/TransactionOutcome'
 import { AssetDetail } from './pages/portfolio/AssetDetail'
 import { ShieldProviderDetail } from './pages/portfolio/ShieldProviderDetail'
@@ -96,7 +97,6 @@ import {
   resolveNearFeatureRuntimePolicy,
   resolveSolanaFeatureRuntimePolicy
 } from '@/core/chains/feature-runtime-policy'
-import { DEFAULT_NETWORK } from '@/lib/runtime-network'
 
 const LedgerConnect = lazy(() =>
   import('./pages/hardware/LedgerConnect').then(module => ({
@@ -151,16 +151,6 @@ function ImportWalletEntry() {
   return null
 }
 
-function MainnetOnlyEntry() {
-  const { replace } = useNavigate()
-
-  useEffect(() => {
-    replace('/')
-  }, [replace])
-
-  return null
-}
-
 function VotingCapabilityEntry({ children }: { children: ReactNode }) {
   const { replace } = useNavigate()
   const { activeAccount, loading } = useActiveAccountNetworks()
@@ -177,11 +167,11 @@ function VotingCapabilityEntry({ children }: { children: ReactNode }) {
   return children
 }
 
-function AppRoutes() {
+function AppRoutes({ location }: { location: ReturnType<typeof useLocation> }) {
   const accountSwitch = useAccountSwitch()
 
   return (
-    <Routes>
+    <Routes location={location}>
       <Route path="/" element={<Home {...accountSwitch} />} />
 
       {/* Onboarding Routes */}
@@ -283,10 +273,7 @@ function AppRoutes() {
       <Route path="/update" element={<Update />} />
 
       <Route path="/view-seed-phrase" element={<ViewSeedPhrase />} />
-      <Route
-        path="/swap"
-        element={DEFAULT_NETWORK === 'mainnet' ? <Swap /> : <MainnetOnlyEntry />}
-      />
+      <Route path="/swap" element={<Swap />} />
       <Route path="/approval" element={<Approval />} />
     </Routes>
   )
@@ -390,6 +377,7 @@ function AppContent() {
     return <WalletInitializing />
   }
 
+  const migration = location.pathname === '/quantum-safe'
   const content = (
     <div className="flex h-full min-h-full w-full flex-col bg-background">
       <TestnetModeBanner />
@@ -404,7 +392,8 @@ function AppContent() {
           new URLSearchParams(location.search).get('backup') === '1'
         ) && <SecretPhraseBackupBanner />}
       <div className="flex min-h-0 flex-1 items-center justify-center">
-        <AppRoutes />
+        <AppRoutes location={migration ? (location.state?.backgroundLocation ?? '/') : location} />
+        {migration && <QuantumSafeMigrationPage />}
       </div>
     </div>
   )

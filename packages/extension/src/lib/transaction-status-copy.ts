@@ -1,3 +1,4 @@
+import { ZCASH_CONFIRMATIONS } from '@/config/wallet'
 import type { SwapStatusType } from '@/core/services/intents-api'
 import type { Transaction, TransactionStatus, TransactionType } from '@/types'
 import type { TxFailureReason } from '@/types/wallet'
@@ -134,7 +135,7 @@ export function getIntentsStatusCopy(
   const hasDestinationTxHash = options.hasDestinationTxHash ?? false
 
   if (status === 'SUCCESS' && options.waitsForZcashConfirmations) {
-    const requiredConfirmations = options.requiredConfirmations ?? 10
+    const requiredConfirmations = options.requiredConfirmations ?? ZCASH_CONFIRMATIONS
     const confirmations = options.destinationConfirmations
     const hasConfirmationCount = confirmations != null
     const remainingConfirmations = hasConfirmationCount

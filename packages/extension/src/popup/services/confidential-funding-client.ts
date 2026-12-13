@@ -16,6 +16,7 @@ import { NETWORK_FEE_TIERS, type NetworkFeeTier } from '@/core/transactions/doma
 import type { EvmFeeSelection } from '@/infrastructure/chains/evm'
 import type { Network } from '@/types'
 import { parseZcashAddress } from '@/core/address-book/address-book'
+import { hasTransparentIncludingUnifiedEncoding } from '@/core/zcash/address'
 import { formatBaseUnitAmount } from '@/lib/number-format'
 import { formatSymbol } from '@/lib/format'
 import { evmWalletClient } from './evm-wallet-client'
@@ -184,13 +185,16 @@ function parseClusterNetworkFee(value: unknown) {
 function matchesExternalRecipient(
   recipient: unknown,
   destination: unknown,
-  network: unknown
+  network: unknown,
+  purpose: unknown
 ): boolean {
   if (typeof recipient !== 'string' || typeof destination !== 'string') return false
   if (/^0x[0-9a-fA-F]{40}$/.test(recipient)) {
     return !/^0x0{40}$/i.test(recipient) && recipient.toLowerCase() === destination.toLowerCase()
   }
   if (network !== 'mainnet' && network !== 'testnet') return false
+  if (purpose === 'native-zec-swap' && hasTransparentIncludingUnifiedEncoding(recipient, network))
+    return recipient === destination
   try {
     return parseZcashAddress(recipient, network).address === destination
   } catch {
@@ -226,7 +230,8 @@ function parseReview(value: unknown): ConfidentialFundingReview {
         !matchesExternalRecipient(
           review.externalRecipient,
           review.destinationAddress,
-          review.network
+          review.network,
+          review.purpose
         ))) ||
     (review.purpose !== undefined &&
       (!CONFIDENTIAL_FUNDING_PURPOSES.includes(review.purpose) ||
@@ -301,7 +306,8 @@ function parsePlan(value: unknown): ConfidentialFundingPlan {
         !matchesExternalRecipient(
           plan.externalRecipient,
           plan.destination.address,
-          plan.network
+          plan.network,
+          plan.purpose
         ))) ||
     (plan.purpose !== undefined &&
       (!CONFIDENTIAL_FUNDING_PURPOSES.includes(plan.purpose) ||

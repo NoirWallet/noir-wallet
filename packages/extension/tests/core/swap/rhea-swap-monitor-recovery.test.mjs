@@ -621,7 +621,7 @@ it('retains older quote timing budgets when saving new sessions and rejects inva
       ...current.request,
       fromChain: 'zcash',
       tokenIn: { chain: 'zcash', address: 'nep141:zec.omft.near' },
-      sender: 't1source'
+      sender: 'u1source'
     },
     privateSwapScope: {
       walletId: 'wallet:monitor',
@@ -635,6 +635,14 @@ it('retains older quote timing budgets when saving new sessions and rejects inva
     (await new ChromeRheaSwapQuoteStore().get(zcashShielded.quoteHandle)).privateSwapScope,
     zcashShielded.privateSwapScope
   )
+  const legacyZcash = {
+    ...zcashShielded,
+    quoteHandle: 'rhea-quote:legacy-zcash-source',
+    request: { ...zcashShielded.request, sender: 't1source' },
+    privateSwapScope: { ...current.privateSwapScope, purpose: 'wallet-swap' }
+  }
+  values.set(`rhea_swap_quote:${encodeURIComponent(legacyZcash.quoteHandle)}`, legacyZcash)
+  assert.deepEqual(await new ChromeRheaSwapQuoteStore().get(legacyZcash.quoteHandle), legacyZcash)
 
   for (const [field, value] of [
     ['quoteWaitingTimeMs', -1],

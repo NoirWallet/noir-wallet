@@ -5,7 +5,7 @@ import { TransactionResult } from '../transaction/TransactionResult'
 import { AmountDisplay } from '../common/AmountDisplay'
 import { TransactionNotice } from '../transaction/TransactionNotice'
 import { formatChainName } from '@/lib/format'
-import { WALLET_CONFIG } from '@/config/wallet'
+import { ZCASH_CONFIRMATIONS } from '@/config/wallet'
 import { getIntentsStatusCopy } from '@/lib/transaction-status-copy'
 import type { TransactionLifecycleStatus } from '@/core/transactions/domain'
 import type { Network } from '@/types'
@@ -125,7 +125,7 @@ export function SwapStatusDisplay({
 }: SwapStatusDisplayProps) {
   const currentStatus = status?.status || 'PENDING_DEPOSIT'
   const destinationTxHash = status?.swapDetails?.destinationChainTxHashes?.[0]?.hash
-  const requiredConfirmations = WALLET_CONFIG.SPENDABILITY_CONFIRMATIONS
+  const requiredConfirmations = ZCASH_CONFIRMATIONS
   const waitsForZcashDestination = waitsForSwapZcashDestination(
     status,
     destinationChainHint,

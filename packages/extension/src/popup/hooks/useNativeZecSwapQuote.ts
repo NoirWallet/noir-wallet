@@ -96,7 +96,6 @@ export function useNativeZecSwapQuote({
           const failure = getRheaSwapQuoteFailure(error)
           setQuoteError(failure.message)
           setQuoteRetryable(failure.retryable)
-          console.error(error)
         })
         .finally(() => {
           if (isCurrent()) setIsQuoting(false)

@@ -14,9 +14,7 @@ import {
   isIntentsSettledTransaction,
   needsRelayStatusRecovery
 } from '../../../src/lib/cross-chain-transaction.ts'
-import { WALLET_CONFIG } from '../../../src/config/wallet.ts'
 import {
-  getRequiredConfirmations,
   getZcashConfirmationHeight,
   mergeTransactionUpdate,
   resolveMinedTransactionStatus,
@@ -45,15 +43,7 @@ function tx(overrides) {
   }
 }
 
-test.describe('ZIP-315 confirmation lifecycle', () => {
-  test('MIN_CONFIRMATIONS is 3 for outbound finality', () => {
-    expect(WALLET_CONFIG.MIN_CONFIRMATIONS).toBe(3)
-  })
-
-  test('SPENDABILITY_CONFIRMATIONS preserves incoming Activity finality at 10', () => {
-    expect(WALLET_CONFIG.SPENDABILITY_CONFIRMATIONS).toBe(10)
-  })
-
+test.describe('Zcash confirmation lifecycle', () => {
   test('confirming transactions use the neutral tone', () => {
     expect(
       getTransactionStatusCopy(
@@ -62,64 +52,34 @@ test.describe('ZIP-315 confirmation lifecycle', () => {
     ).toMatchObject({ label: 'Confirming (2/3)', tone: 'neutral' })
   })
 
-  test('external receives require 10 confirmations while sends require 3', () => {
-    expect(getRequiredConfirmations('receive')).toBe(10)
-    expect(getRequiredConfirmations('receive', 'trusted')).toBe(3)
-    expect(getRequiredConfirmations('withdraw')).toBe(10)
-    expect(getRequiredConfirmations('send')).toBe(3)
-    expect(resolveMinedTransactionStatus('mined', 100, 102, 'send').status).toBe('success')
-    expect(resolveMinedTransactionStatus('mined', 100, 102, 'receive', 'trusted')).toEqual({
+  test('mined history settles at three confirmations', () => {
+    expect(resolveMinedTransactionStatus('mined', 100, 101).status).toBe('confirming')
+    expect(resolveMinedTransactionStatus('mined', 100, 102)).toEqual({
       status: 'success',
       confirmations: 3,
       requiredConfirmations: 3
-    })
-    expect(resolveMinedTransactionStatus('mined', 100, 102, 'receive')).toEqual({
-      status: 'confirming',
-      confirmations: 3,
-      requiredConfirmations: 10
     })
   })
 
   test('mined history uses the known chain tip even while wallet scanning lags', () => {
     const minedHeight = 100
     const chainTip = getZcashConfirmationHeight({ currentHeight: 101, latestHeight: 106 })
-    expect(
-      resolveMinedTransactionStatus('mined', minedHeight, chainTip, 'send', 'untrusted', 101)
-    ).toEqual({
+    expect(resolveMinedTransactionStatus('mined', minedHeight, chainTip, 101)).toEqual({
       status: 'confirming',
       confirmations: 7,
       requiredConfirmations: 3
     })
-    expect(
-      resolveMinedTransactionStatus('mined', minedHeight, chainTip, 'receive', 'untrusted', 101)
-    ).toEqual({
-      status: 'confirming',
-      confirmations: 7,
-      requiredConfirmations: 10
-    })
-    expect(
-      resolveMinedTransactionStatus(
-        'mined',
-        minedHeight,
-        getZcashConfirmationHeight({ currentHeight: 101, latestHeight: 109 }),
-        'receive',
-        'untrusted',
-        101
-      )
-    ).toEqual({ status: 'confirming', confirmations: 10, requiredConfirmations: 10 })
-    expect(
-      resolveMinedTransactionStatus('mined', minedHeight, 109, 'receive', 'untrusted', 109)
-    ).toEqual({
+    expect(resolveMinedTransactionStatus('mined', minedHeight, chainTip, chainTip)).toEqual({
       status: 'success',
-      confirmations: 10,
-      requiredConfirmations: 10
+      confirmations: 7,
+      requiredConfirmations: 3
     })
     expect(getZcashConfirmationHeight({ currentHeight: 110, latestHeight: 109 })).toBe(110)
     expect(getZcashConfirmationHeight({ currentHeight: 101, latestHeight: Number.NaN })).toBe(101)
   })
 
   test('confirmation progress uses the same label for incoming and outgoing transactions', () => {
-    expect(formatConfirmingStatus('receive', 6, 10)).toBe('Confirming (6/10)')
+    expect(formatConfirmingStatus('receive', 2, 3)).toBe('Confirming (2/3)')
     expect(formatConfirmingStatus('send', 2, 3)).toBe('Confirming (2/3)')
   })
 })
@@ -170,7 +130,7 @@ test.describe('Transaction status monotonicity', () => {
       mergeTransactionUpdate(pending, {
         status: 'confirming',
         confirmations: 2,
-        requiredConfirmations: 10
+        requiredConfirmations: 3
       }).status
     ).toBe('confirming')
   })

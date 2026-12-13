@@ -258,7 +258,10 @@ export class SyncScheduler {
 
   pauseForTx(): void {
     this.txPauseDepth++
-    this.activeHistory?.controller.abort()
+    if (this.activeHistory && !this.activeHistory.controller.signal.aborted) {
+      this.pendingHistoryWalletId ??= this.activeHistory.walletId
+      this.activeHistory.controller.abort()
+    }
     this.activeCheckpointAbort?.abort()
     this.yieldToPriorityWork()
     if (this.activeCheckpointWalletId !== null) {
@@ -523,7 +526,22 @@ export class SyncScheduler {
     this.activeHistory = history
     void backgroundZcashWalletRuntime
       .backfillTransparentHistory(historyWalletId, history.controller.signal)
-      .then(retryAfterMs => {
+      .catch(() => {
+        logger.warn('Transparent history backfill failed', historyWalletId)
+        return undefined
+      })
+      .then(async retryAfterMs => {
+        if (history.controller.signal.aborted) return
+        try {
+          await backgroundZcashWalletRuntime.refreshBonsaiAccount(
+            historyWalletId,
+            history.controller.signal
+          )
+        } catch (error) {
+          logger.warn('Bonsai account discovery deferred', historyWalletId)
+          if (isRpcEndpointError(error))
+            retryAfterMs ??= WALLET_CONFIG.SYNC.BACKGROUND_POLL_MINUTES * 60_000
+        }
         if (retryAfterMs === undefined || history.controller.signal.aborted) return
         this.historyRetry = {
           walletId: historyWalletId,
@@ -537,7 +555,6 @@ export class SyncScheduler {
           )
         }
       })
-      .catch(() => logger.warn('Transparent history backfill failed', historyWalletId))
       .finally(() => {
         this.activeHistory = null
         this.dispatchNext()

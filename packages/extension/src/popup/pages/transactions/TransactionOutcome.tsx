@@ -10,8 +10,10 @@ import {
   getConfirmationFailureResultCopy,
   getConfirmedTransactionResultCopy,
   getStandardTransactionResultCopy,
-  getSubmittedTransactionResultCopy
+  getSubmittedTransactionResultCopy,
+  TRANSACTION_PENDING_MESSAGE
 } from '@/lib/transaction-status-copy'
+import { getZcashTransactionFailureMessage } from '@/popup/services/zcash-transaction-completion'
 import {
   getTransactionRecoveryAction,
   resolveWalletSnapshotRecoveryTarget
@@ -27,7 +29,7 @@ import { isTransactionStatusUpdatedMessage } from '@/types/transaction-messages'
 import { waitsForSwapZcashDestination } from '@/popup/services/swap-status-model'
 import { pollingTransactionConfirmations } from '@/lib/zcash-node-rpc'
 import { getNetworkConfig } from '@/lib/runtime-network'
-import { WALLET_CONFIG } from '@/config/wallet'
+import { ZCASH_CONFIRMATIONS } from '@/config/wallet'
 import { getOwnExtensionSenderContext } from '@/lib/runtime-message-security'
 import { offerSaveRecipient } from '@/popup/services/save-recipient-prompt'
 import { evmWalletClient } from '@/popup/services/evm-wallet-client'
@@ -444,14 +446,11 @@ export function TransactionOutcome() {
     setDestinationConfirmations(null)
     if (!waitsForZcashDestination || !destinationZcashTxHash) return
 
-    const rpcUrl = getNetworkConfig(currentNetwork).nodeRpcUrl
-    if (!rpcUrl) return
-
     const controller = new AbortController()
     void pollingTransactionConfirmations(
-      rpcUrl,
+      getNetworkConfig(currentNetwork),
       destinationZcashTxHash,
-      WALLET_CONFIG.SPENDABILITY_CONFIRMATIONS,
+      ZCASH_CONFIRMATIONS,
       setDestinationConfirmations,
       { interval: 5_000, signal: controller.signal }
     ).catch(error => {
@@ -475,14 +474,18 @@ export function TransactionOutcome() {
       ) {
         if (message.error) {
           const outcomeStep = message.completionPending === true ? 'pending' : 'failed'
+          const error =
+            outcomeStep === 'pending'
+              ? TRANSACTION_PENDING_MESSAGE
+              : getZcashTransactionFailureMessage(message.error, message.errorCode)
           const copy = getStandardTransactionResultCopy(outcomeStep, {
             shield: currentData.customTitle?.includes('Shield'),
-            error: message.error
+            error
           })
           updateStep(
             outcomeStep,
             {
-              error: message.error,
+              error,
               customTitle: copy.title,
               customDescription: copy.description
             },
@@ -628,7 +631,7 @@ export function TransactionOutcome() {
     if (retrySend)
       navigate(retrySend.path, { replace: true, state: { retryDraft: retrySend.draft } })
     else if (data?.type === 'zcash' && retry)
-      navigate(retry.draft.fundingSource === 'shielded' ? '/?domain=shield' : '/', {
+      navigate(retry.draft.fundingSource === 'shielded' ? '/?domain=shield' : '/?domain=public', {
         replace: true
       })
     else goBack()
@@ -747,10 +750,8 @@ export function TransactionOutcome() {
         message: progress.message,
         status: result.status
       })
-    } catch (error) {
-      toast.error(
-        error instanceof Error ? error.message : 'Confidential funding could not continue'
-      )
+    } catch {
+      toast.error('Could not resume the transfer. Check its status before trying again.')
     } finally {
       setResumingConfidentialFunding(false)
     }

@@ -20,7 +20,11 @@ const wallet = {
     {
       id: 'account-1',
       name: 'Savings',
-      addresses: { shielded: 'u1legacy-shielded', transparent: 't1legacy-transparent' },
+      addresses: {
+        shielded: 'u1legacy-shielded',
+        transparent: 't1legacy-transparent',
+        bonsai: 'u1bonsai'
+      },
       isPinned: true,
       isHidden: false
     },
@@ -114,6 +118,7 @@ test('searches current catalog public, private execution, Bitcoin, and Zcash add
     'bitcoinaddress',
     'u1legacy-shielded',
     't1legacy-transparent',
+    'u1bonsai',
     'renamed savings'
   ]) {
     const result = list(query)
@@ -126,7 +131,7 @@ test('searches current catalog public, private execution, Bitcoin, and Zcash add
     assert.equal(result.nativeAccounts.length, 0, query)
   }
   const addresses = list('').filteredAccounts[0].addresses
-  assert.equal(addresses.length, 5)
+  assert.equal(addresses.length, 6)
   assert.deepEqual(
     [...list('main wallet').filteredAccountKeys],
     ['wallet-1:account-1', 'wallet-1:account-2']

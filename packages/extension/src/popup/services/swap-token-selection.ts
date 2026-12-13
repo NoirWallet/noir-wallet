@@ -1,7 +1,7 @@
 import type { SwapToken } from '@/core/services/intents-api'
 import type { ChainDefinition } from '@/core/chains/registry'
 import type { SavedSwapTokenSelection } from '@/store/swap-store'
-import { getEnabledSwapChains, getSwapCatalogDisplaySeeds } from './swap-catalog-loading'
+import { getSwapDisplayChains, getSwapCatalogDisplaySeeds } from './swap-catalog-loading'
 import { EVM_USDC_PROTOCOL_ASSET_BY_CHAIN_ID } from '@/config/asset-market-assets'
 import { getEvmNetworkConfigs } from '@/config/networks'
 import { resolveRheaSwapCanonicalAssetId } from '@/core/services/rhea-swap'
@@ -164,7 +164,7 @@ export function resolveSharedSwapPair(
   saved: SavedSwapTokenSelection | undefined,
   enabledChains: readonly ChainDefinition[] | undefined
 ): SavedSwapTokenSelection {
-  const enabled = getEnabledSwapChains(enabledChains)
+  const enabled = getSwapDisplayChains(enabledChains)
   const seeds = getSwapCatalogDisplaySeeds(enabled.map(chain => chain.tokenListChainId))
   const defaultPair = resolveSwapTokenSelection({
     tokens: seeds,
@@ -328,7 +328,7 @@ export function resolveSwapTokenSelection<T extends SwapToken>(input: {
   readonly savedWalletDestination?: T | null
   readonly enabledChains?: readonly ChainDefinition[]
 }): ResolvedSwapTokenSelection<T> | null {
-  const enabledBlockchains = getEnabledSwapChains(input.enabledChains).map(
+  const enabledBlockchains = getSwapDisplayChains(input.enabledChains).map(
     chain => chain.blockchain
   )
   const walletSourceTokens = input.walletSourceTokens.filter(token =>

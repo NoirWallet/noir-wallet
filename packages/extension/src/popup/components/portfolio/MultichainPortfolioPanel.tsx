@@ -28,10 +28,11 @@ export interface MultichainPortfolioPanelProps {
   priceStatus?: 'loading' | 'ready' | 'error'
   balancesHidden?: boolean
   onRefresh: (forceDiscovery?: boolean) => Promise<void>
-  onSelectAsset?: (assetId: string) => void
+  onSelectAsset?: ComponentProps<typeof PortfolioShell>['onSelectAsset']
   onSelectConfidentialAsset?: (tokenId: string) => void
   onManageTokens?: () => void
   onShieldForAsset?: ComponentProps<typeof PortfolioShell>['onShieldForAsset']
+  onMoveZecToQuantumSafe?: ComponentProps<typeof PortfolioShell>['onMoveZecToQuantumSafe']
 }
 
 export function MultichainPortfolioPanel({
@@ -49,7 +50,8 @@ export function MultichainPortfolioPanel({
   onSelectAsset,
   onSelectConfidentialAsset,
   onManageTokens,
-  onShieldForAsset
+  onShieldForAsset,
+  onMoveZecToQuantumSafe
 }: MultichainPortfolioPanelProps) {
   const scopeKey = JSON.stringify([walletId ?? '', accountId ?? ''])
   const network = useWalletStore(state => state.currentNetwork)
@@ -149,6 +151,7 @@ export function MultichainPortfolioPanel({
       }
       onSelectAsset={onSelectAsset}
       onShieldForAsset={domain === 'public' ? onShieldForAsset : undefined}
+      onMoveZecToQuantumSafe={onMoveZecToQuantumSafe}
       onSelectConfidentialAsset={onSelectConfidentialAsset}
       onRefresh={() => void load(true)}
       onManageTokens={onManageTokens}

@@ -255,7 +255,7 @@ function redactText(input: string): string {
     .replace(/-?\d+(?:\.\d+)?\s*(?:ZEC|zatoshis?|USD)\b/gi, '[Redacted amount]')
     .replace(/\b(?:https?|wss?):\/\/[^\s)\]}>,]+/gi, '[URL]')
     .replace(
-      /\b(?:u1|utest1|zs1|ztestsapling1|t1|t2|t3|tm)[a-zA-Z0-9]{28,}\b/g,
+      /\b(?:(?:[tz]?u|tex)(?:test)?1|zs1|ztestsapling1|t1|t2|t3|tm)[a-z0-9]{28,}\b/gi,
       '[Redacted address]'
     )
     .replace(/\b(?:bc1|tb1|bcrt1)[a-z0-9]{25,90}\b/gi, '[Redacted address]')

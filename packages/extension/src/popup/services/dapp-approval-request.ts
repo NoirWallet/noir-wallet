@@ -1,4 +1,7 @@
 import { classifyError } from '@/lib/errors'
+import { waitForDelayOrAbort, withTimeout } from '@/lib/async-utils'
+import { parseDisplayUnitAmount } from '@/lib/number-format'
+import { ZEC_DECIMALS } from '@/config/wallet'
 import type { Network } from '@/types'
 
 export function canRetryPendingApprovalLoad(error: string): boolean {
@@ -68,6 +71,49 @@ export type PendingApprovalResponse =
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
+}
+
+export function readShieldDepositFee(value: unknown) {
+  if (
+    !isRecord(value) ||
+    typeof value.networkFee !== 'string' ||
+    typeof value.networkFeeExpiresAt !== 'string'
+  )
+    throw new Error('Invalid Shield deposit fee')
+  const feeZats = Number(parseDisplayUnitAmount(value.networkFee, ZEC_DECIMALS))
+  const expiresAt = Number(value.networkFeeExpiresAt)
+  if (
+    !Number.isSafeInteger(feeZats) ||
+    feeZats <= 0 ||
+    !Number.isSafeInteger(expiresAt) ||
+    expiresAt <= 0
+  ) {
+    throw new Error('Invalid Shield deposit fee')
+  }
+  return { networkFee: value.networkFee, expiresAt, feeZats }
+}
+
+export async function renewShieldDepositFee(
+  requestId: string,
+  expiresAt: number,
+  signal: AbortSignal
+) {
+  await waitForDelayOrAbort(Math.max(0, expiresAt - Date.now()), signal)
+  while (!signal.aborted) {
+    try {
+      const response = await withTimeout(
+        chrome.runtime.sendMessage({ type: 'REFRESH_SHIELD_DEPOSIT_FEE', requestId }),
+        10_000,
+        'Shield deposit fee'
+      )
+      const fee = readShieldDepositFee(response)
+      if (fee.expiresAt > Date.now()) return signal.aborted ? null : fee
+    } catch {
+      if (signal.aborted) return null
+    }
+    await waitForDelayOrAbort(2_000, signal)
+  }
+  return null
 }
 
 function isSupportedApprovalAction(value: unknown): value is DAppApprovalAction {

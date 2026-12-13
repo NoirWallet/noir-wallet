@@ -3,7 +3,7 @@ import { QuoteFeeAmount } from './QuoteFeeAmount'
 import type { RheaSwapToken } from '@/core/services/rhea-swap'
 import { formatChainName, formatInsufficientBalance, formatSymbol } from '@/lib/format'
 import { ChainSelector, type ChainSelectorOption } from '@/popup/components/common/ChainSelector'
-import { getSwapQuoteNotice } from '@/popup/services/swap-quote-error-message'
+import { getSwapQuoteNotice, NO_SWAP_ROUTE_NOTICE } from '@/popup/services/swap-quote-error-message'
 import { AmountDisplay } from '@/popup/components/common/AmountDisplay'
 import { RouteProviderLabel } from './RouteProviderLabel'
 import { SendRouteInfoCard, SendFormActions } from './SendInputCards'
@@ -156,7 +156,7 @@ export function CrossChainSendFormView({
               ? {
                   message: quoteNotice ?? quoteError,
                   tone: quoteNotice ? 'muted' : onRetryQuote ? 'warning' : 'error',
-                  onRetry: onRetryQuote
+                  onRetry: quoteNotice === NO_SWAP_ROUTE_NOTICE ? undefined : onRetryQuote
                 }
               : null
         }

@@ -69,9 +69,17 @@ test('recovers an out-of-order send result from its durable transaction record',
   ).toBe('failed')
 })
 
-test('rejects malformed transaction creation responses before dispatching a send', () => {
+test('accepts supported funding sources and rejects malformed send records before dispatch', () => {
   expect(isValidAddTransactionResponse({ success: true, transaction: { id: 'tx_1' } })).toBe(false)
-  expect(isValidAddTransactionResponse({ success: true, transaction: transaction() })).toBe(true)
+  for (const fromType of ['transparent', 'shielded', 'bonsai']) {
+    const pendingSend = transaction({ type: 'send', txHash: '', fromType })
+    expect(
+      isValidAddTransactionResponse({ success: true, transaction: pendingSend }),
+      fromType
+    ).toBe(true)
+  }
+  const unsupportedSend = transaction({ type: 'send', txHash: '', fromType: 'unknown' })
+  expect(isValidAddTransactionResponse({ success: true, transaction: unsupportedSend })).toBe(false)
 })
 
 test('a visible sync preflight does not block a transaction, but an active scan does', () => {
@@ -80,8 +88,8 @@ test('a visible sync preflight does not block a transaction, but an active scan 
   expect(isSyncOccupyingWallet(false, true, false)).toBe(true)
 })
 
-test('destination catch-up advances at first, wallet-selection, and spendability depth', () => {
-  expect([0, 1, 2, 3, 9, 10].map(getZcashDestinationCatchUpThreshold)).toEqual([0, 1, 1, 3, 3, 10])
+test('destination catch-up advances at the first and final confirmation', () => {
+  expect([0, 1, 2, 3, 10].map(getZcashDestinationCatchUpThreshold)).toEqual([0, 1, 1, 3, 3])
 })
 
 test('recovers broadcast unshield monitoring without treating builds or scanned receives as sends', () => {

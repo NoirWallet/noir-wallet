@@ -1036,10 +1036,16 @@ export function refreshConfidentialSnapshot(
       return true
     })
     .catch((error: unknown) => {
+      const code =
+        error instanceof ConfidentialBalanceError ? error.balanceErrorCode : 'balance_unavailable'
       failure = {
-        message: error instanceof Error ? error.message : 'Shield balance unavailable',
-        code:
-          error instanceof ConfidentialBalanceError ? error.balanceErrorCode : 'balance_unavailable'
+        code,
+        message:
+          code === 'authorization_required'
+            ? 'Connect your Shield account to load balances.'
+            : code === 'account_unavailable'
+              ? 'Unable to access your Shield account.'
+              : 'Unable to load Shield balances.'
       }
       return false
     })

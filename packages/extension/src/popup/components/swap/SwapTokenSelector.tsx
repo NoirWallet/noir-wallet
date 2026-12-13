@@ -1,6 +1,6 @@
 import { findCatalogPrice } from '@/core/prices/catalog-price-identity'
 import { startTransition, useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { RHEA_SWAP_CHAIN_CATALOG, type RheaSwapToken } from '@/core/services/rhea-swap'
+import type { RheaSwapToken } from '@/core/services/rhea-swap'
 import { isZecToken, type SwapToken } from '@/core/services/intents-api'
 import type { Network } from '@/types'
 import { useWalletStore } from '@/store/wallet-store'
@@ -31,6 +31,7 @@ import { ZEC_ZCASH_ASSET } from '@/config/intents'
 import { resolveRheaSwapCanonicalAssetId } from '@/core/services/rhea-swap/rhea-swap-asset-identity'
 import {
   getSwapCatalogDisplaySeeds,
+  getSwapChainCatalog,
   mergeTokenCatalogs,
   readCachedTokenCatalogByChain
 } from '@/popup/services/swap-catalog-loading'
@@ -170,7 +171,7 @@ export function SwapTokenSelector({
     () =>
       props.availableNetworks?.flatMap(network => {
         if (network.disabledReason) return []
-        const chain = RHEA_SWAP_CHAIN_CATALOG.find(candidate => candidate.blockchain === network.id)
+        const chain = getSwapChainCatalog().find(candidate => candidate.blockchain === network.id)
         return chain ? [chain.tokenListChainId] : []
       }),
     [props.availableNetworks]

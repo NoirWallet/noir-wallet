@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type RefObject } from 'react'
+import { getSwapQuoteFailureMessage } from '@/popup/services/swap-quote-error-message'
 import { ZEC_ZCASH_ASSET } from '@/config/intents'
 import { getZcashChainId } from '@/core/chains/registry'
 import { zecToZats } from '@/core/services/native-zec-intents-swap'
@@ -134,7 +135,7 @@ export function useZcashBalanceTransferQuote({
           setQuote({ key, review })
         })
         .catch(cause => {
-          if (!cancelled) setError(cause instanceof Error ? cause.message : 'Quote unavailable')
+          if (!cancelled) setError(getSwapQuoteFailureMessage(cause))
         })
     }, 800)
     return () => {

@@ -1,17 +1,21 @@
 import { useEffect, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { Icon } from '@iconify/react'
-import { AccountDomainBadge } from '../../components/account/AccountDomainBadge'
+import { ZcashFundingBadge } from '../../components/zcash/ZcashFundingBadge'
 import { ShieldedAddressHistorySheet } from '../../components/zcash/ShieldedAddressHistorySheet'
 import { ChainIcon } from '../../components/common/ChainIcon'
 import { CopyFeedbackIcon, CopyToast, useCopyToClipboard } from '../../components/common/CopyToast'
 import { PageHeader } from '../../components/common/PageHeader'
 import { Button } from '../../components/ui/button'
 import { Skeleton } from '../../components/ui/skeleton'
-import { accountNetworkIconChain } from '@/popup/services/account-network-presentation'
+import {
+  accountNetworkIconChain,
+  receivingAddresses,
+  zcashAddressSource,
+  zcashFundingLabels
+} from '@/popup/services/account-network-presentation'
 import {
   accountNetworksClient,
-  type AccountNetworkAddressView,
   type AccountNetworkView
 } from '../../services/account-networks-client'
 import { useResyncZcash } from '../../hooks/useResyncZcash'
@@ -21,13 +25,10 @@ import { formatSortAddress, getAccountDisplayName } from '@/lib/format'
 import { getBirthdayDateFromBlockTimestamp } from '@/lib/zcash-birthday'
 import { getOwnExtensionSenderContext } from '@/lib/runtime-message-security'
 import { useWalletStore } from '@/store/wallet-store'
+import { useBonsaiAddress } from '@/popup/hooks/usePortfolioSnapshot'
 import { DEFAULT_NETWORK } from '@/lib/runtime-network'
 import { getZcashDerivationPaths } from '@/lib/zcash-derivation'
 import { DedupPromise } from '@/lib/async-utils'
-
-function privacyLabel(address: AccountNetworkAddressView): 'Shield' | 'Transparent' {
-  return address.privacy === 'transparent' ? 'Transparent' : 'Shield'
-}
 
 const BLOCK_TIME_CACHE_TTL_MS = 60_000
 const blockTimeCache = new Map<string, { timestamp: number; fetchedAt: number }>()
@@ -87,9 +88,8 @@ export function ZcashSettings() {
     wallet && accountId ? wallet.accounts.find(candidate => candidate.id === accountId) : null
   const isCurrentAccount = walletId === currentWalletId && accountId === currentAccountId
   const shieldedAddresses = account?.networkShieldedReceiveAddressHistory?.[DEFAULT_NETWORK] ?? []
-  const orderedAddresses = [...(network?.addresses ?? [])].sort(
-    (left, right) => Number(left.privacy === 'shielded') - Number(right.privacy === 'shielded')
-  )
+  const bonsai = useBonsaiAddress(walletId, accountId)
+  const { addresses: orderedAddresses } = receivingAddresses(network, bonsai)
   const accountName =
     walletId && accountId && account
       ? getAccountDisplayName(walletId, accountId, account.name, accountDisplayNames)
@@ -422,32 +422,34 @@ export function ZcashSettings() {
               {addressError}
             </p>
           ) : (
-            orderedAddresses.map(address => (
-              <div
-                key={`${address.scheme}:${address.value}`}
-                className="flex min-h-10 min-w-0 items-center justify-between gap-3"
-              >
-                <AccountDomainBadge
-                  domain={address.privacy === 'transparent' ? 'public' : 'shield'}
-                  chainFamily="zcash"
-                />
-                <button
-                  type="button"
-                  aria-label={`Copy Zcash ${address.privacy} address`}
-                  title={`Copy ${privacyLabel(address)} address: ${address.value}`}
-                  className="wallet-interactive flex min-w-0 items-center gap-2 rounded py-1 text-xs hover:text-primary"
-                  onClick={() => void copyToClipboard(address.value, `zcash-${address.scheme}`)}
+            orderedAddresses.map(address => {
+              const source = zcashAddressSource(address)
+              if (!source) return null
+              const label = zcashFundingLabels[source]
+              return (
+                <div
+                  key={`${address.scheme}:${address.value}`}
+                  className="flex min-h-10 min-w-0 items-center justify-between gap-3"
                 >
-                  <span className="truncate font-mono">{formatSortAddress(address.value)}</span>
-                  <CopyFeedbackIcon
-                    copied={isCopied(`zcash-${address.scheme}`)}
-                    width={15}
-                    height={15}
-                    className="shrink-0 text-muted"
-                  />
-                </button>
-              </div>
-            ))
+                  <ZcashFundingBadge source={source} />
+                  <button
+                    type="button"
+                    aria-label={`Copy Zcash ${label} address`}
+                    title={`Copy ${label} address: ${address.value}`}
+                    className="wallet-interactive flex min-w-0 items-center gap-2 rounded py-1 text-xs hover:text-primary"
+                    onClick={() => void copyToClipboard(address.value, `zcash-${address.scheme}`)}
+                  >
+                    <span className="truncate font-mono">{formatSortAddress(address.value)}</span>
+                    <CopyFeedbackIcon
+                      copied={isCopied(`zcash-${address.scheme}`)}
+                      width={15}
+                      height={15}
+                      className="shrink-0 text-muted"
+                    />
+                  </button>
+                </div>
+              )
+            })
           )}
           {!addressLoading && !addressError && network && (
             <div className="mt-2 flex items-center gap-2">

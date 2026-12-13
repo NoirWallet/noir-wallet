@@ -6,6 +6,7 @@ export const TEX_TRANSPARENT_ONLY_MESSAGE = 'This TEX address only accepts trans
 
 const BASE58_RECEIVER = /^[a-km-zA-HJ-NP-Z1-9]{33}$/
 const UNIFIED_RECEIVER = /^[qpzry9x8gf2tvdw0s3jn54khce6mua7l]{50,}$/
+const TRANSPARENT_INCLUDING_UNIFIED_PREFIX = /^tu(?:test)?1/i
 const ZNS_SUFFIX = /\.(?:zcash|zec)$/i
 const BARE_ZNS_NAME = /^[a-z0-9]{1,62}$/i
 
@@ -85,6 +86,32 @@ function getAddressFormat(value: string): AddressFormat | undefined {
   return ADDRESS_FORMATS.find(format => lower.startsWith(format.prefix))
 }
 
+export function hasTransparentIncludingUnifiedEncoding(value: string, network?: Network): boolean {
+  if (!TRANSPARENT_INCLUDING_UNIFIED_PREFIX.test(value) || value !== value.toLowerCase()) {
+    return false
+  }
+  const decoded = bech32m.decodeUnsafe(value, false)
+  if (!decoded || !bech32m.fromWordsUnsafe(decoded.words)?.length) return false
+  return decoded.prefix === 'tu'
+    ? network !== 'testnet'
+    : decoded.prefix === 'tutest' && network !== 'mainnet'
+}
+
+export function isZcashPaymentAddress(value: unknown, network: Network): boolean {
+  if (typeof value !== 'string') return false
+  if (TRANSPARENT_INCLUDING_UNIFIED_PREFIX.test(value)) {
+    return hasTransparentIncludingUnifiedEncoding(value, network)
+  }
+  try {
+    const { scheme } = parseZcashRecipient(value, network)
+    if (scheme.startsWith('zcash-transparent-')) return bs58check.decodeUnsafe(value)?.length === 22
+    if (scheme === 'zcash-full-unified') return Boolean(bech32m.decodeUnsafe(value, false))
+    return true
+  } catch {
+    return false
+  }
+}
+
 export function getZcashAddressMemoSupport(value: string): boolean | undefined {
   const format = getAddressFormat(value)
   return format ? Boolean(format.supportsMemo) : undefined
@@ -96,7 +123,7 @@ export type ZcashRecipientAddress = Readonly<{
   scheme: string
   outputAddress: string
   supportsMemo: boolean
-  requiredFundingSource?: FundingSource
+  requiredFundingSource?: 'transparent'
 }>
 
 export function parseZcashRecipient(value: unknown, network: Network): ZcashRecipientAddress
@@ -152,6 +179,7 @@ export function parseZcashRecipient(
     !/^0x[0-9a-f]+$/i.test(value) &&
     !(format?.receiver === BASE58_RECEIVER && receiver.length === 33) &&
     format?.receiver !== UNIFIED_RECEIVER &&
+    !TRANSPARENT_INCLUDING_UNIFIED_PREFIX.test(value) &&
     !(value.includes('1') && (bech32m.decodeUnsafe(value) || bech32.decodeUnsafe(value)))
   ) {
     return { kind: 'zns', name: value.toLowerCase() }
@@ -178,11 +206,26 @@ export function parseZcashAddress(
   return { address, scheme }
 }
 
+export function isSupportedTransferFundingSource(source: unknown) {
+  return source === 'shielded' || source === 'transparent'
+}
+
+export function isFundingSource(source: unknown): source is FundingSource {
+  return source === 'bonsai' || isSupportedTransferFundingSource(source)
+}
+
+export function requireTransferFundingSource(source: unknown = 'shielded') {
+  if (!isSupportedTransferFundingSource(source)) {
+    throw new Error('Invalid Zcash transfer funding source.')
+  }
+  return source
+}
+
 export function resolveZcashTransferFundingSource(
   recipient: ZcashRecipientAddress,
   requested: unknown
-): FundingSource {
-  if (requested !== undefined && requested !== 'shielded' && requested !== 'transparent') {
+) {
+  if (requested !== undefined && !isSupportedTransferFundingSource(requested)) {
     throw new Error('Invalid params: "fundingSource" must be "shielded" or "transparent"')
   }
   const source = requested ?? recipient.requiredFundingSource ?? 'shielded'

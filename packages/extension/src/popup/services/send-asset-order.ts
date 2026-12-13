@@ -196,7 +196,11 @@ export function buildSendAssetSelectionModel(input: {
             name: 'Zcash',
             searchTerms: [
               'Zcash Testnet',
-              row.source === 'shielded' ? 'Shield ZEC' : 'Transparent ZEC'
+              row.source === 'shielded'
+                ? 'Shield ZEC'
+                : row.source === 'bonsai'
+                  ? 'Quantum-Safe Bonsai ZEC'
+                  : 'Legacy Transparent ZEC'
             ]
           }
         }

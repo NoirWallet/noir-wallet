@@ -9,6 +9,8 @@ import {
 } from '@/lib/transaction-status-presentation'
 import { formatBaseUnitAmount } from '@/lib/number-format'
 
+export const RETRY_TRANSFER_NOTICE = 'Check your connection and try again.'
+
 export function getOnchainResultAction(
   status: TransactionLifecycleStatus,
   explorerUrl: string | null
@@ -65,7 +67,7 @@ export function getOnchainTransactionStatusPresentation(
     return {
       title: 'Reconfirming Transaction',
       label: presentation.label,
-      description: 'The chain changed before finality. Confirmations are being checked again.',
+      description: 'Checking confirmations again. No action needed.',
       resultStatus: 'loading',
       tone: presentation.tone
     }
@@ -74,7 +76,7 @@ export function getOnchainTransactionStatusPresentation(
     return {
       title: 'Transaction Confirmed',
       label: presentation.label,
-      description: 'Your transfer is finalized on-chain.',
+      description: '',
       resultStatus: 'success',
       tone: presentation.tone
     }
@@ -86,7 +88,7 @@ export function getOnchainTransactionStatusPresentation(
         label: presentation.label,
         description:
           presentation.label === 'Replaced'
-            ? 'Another transaction used the same network input.'
+            ? 'Another transaction took its place.'
             : presentation.label === 'Refunded'
               ? 'The transfer was refunded.'
               : 'This transfer was cancelled.',
@@ -113,9 +115,9 @@ export function getOnchainTransactionStatusPresentation(
   }
   if (status === 'signed') {
     return {
-      title: 'Broadcast Interrupted',
-      label: 'Needs broadcast',
-      description: 'The signed transaction is stored locally and can be broadcast again.',
+      title: 'Transaction Pending',
+      label: 'Ready to send',
+      description: 'Your signed transaction is saved.',
       resultStatus: 'warning',
       tone: 'warning'
     }
@@ -124,7 +126,7 @@ export function getOnchainTransactionStatusPresentation(
     return {
       title: 'Confirming Transaction',
       label: presentation.label,
-      description: 'Your transfer is on-chain and waiting for finality.',
+      description: '',
       resultStatus: 'loading',
       tone: presentation.tone
     }
@@ -132,7 +134,7 @@ export function getOnchainTransactionStatusPresentation(
   return {
     title: 'Transaction Submitted',
     label: presentation.label,
-    description: 'Submitted. Waiting for block inclusion.',
+    description: 'Waiting for network confirmation.',
     resultStatus: 'submitted',
     tone: presentation.tone
   }
@@ -145,9 +147,9 @@ export function getOnchainTransactionFailureLabel(failureCode?: string): string 
     case 'dropped':
       return 'Dropped by the network'
     case 'reverted':
-      return 'Reverted on-chain'
+      return 'The network reversed the transaction'
     case 'integrity-failure':
-      return 'Security verification failed'
+      return 'Could not verify the transaction details'
     case 'cancelled':
     case 'user-rejected':
       return 'Cancelled'

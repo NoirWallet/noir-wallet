@@ -49,7 +49,6 @@ import { getBitcoinAccountPreferences } from './bitcoin-account-preferences'
 import type { BitcoinSupportedAddressType } from '@/core/chains/bitcoin'
 import { credentialSession } from './credential-session'
 import { ChromeConfidentialFundingStore } from './confidential-funding-store'
-import { refreshZcashReceiveConfirmations } from './zcash-receive-confirmations'
 import { recoverRheaWithdrawActivity } from './rhea-swap'
 
 const ACTIVITY_REFRESH_TTL_MS = 5 * 60_000
@@ -929,10 +928,7 @@ export function createBackgroundActivityCoordinator(
         options.includeSupplemental !== false &&
         (!options.chainIds || options.chainIds.includes(getZcashChainId(network)))
       ) {
-        await Promise.allSettled([
-          discoverZcashReceipts?.(scope),
-          refreshZcashReceiveConfirmations(network, scope.keyDomainId, scope.accountId)
-        ])
+        await discoverZcashReceipts?.(scope).catch(() => {})
       }
       return loadTransactions(buildAccountKey(network, scope.keyDomainId, scope.accountId))
     },

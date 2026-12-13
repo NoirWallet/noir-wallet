@@ -4,6 +4,8 @@ import { parseTransactionId } from '@/core/transactions/domain'
 import { formatBaseUnitAmount } from '@/lib/number-format'
 import { openMultichainHardwareSignTab } from '@/lib/hardware-tab'
 import { cn } from '@/lib/utils'
+import { classifyError } from '@/lib/errors'
+import { RETRY_TRANSFER_NOTICE } from '@/popup/services/onchain-transaction-result'
 import { openModal } from '@/popup/provider/ModalManager'
 import {
   EvmWalletClientError,
@@ -249,7 +251,8 @@ export function EvmPendingTransactionActions({
         }
       } catch (error) {
         if (mounted.current && latest.current.item.id === item.id) {
-          toast.error(error instanceof Error ? error.message : 'Broadcast retry failed')
+          console.error('[Activity] Resume replacement failed', error)
+          toast.error(RETRY_TRANSFER_NOTICE)
         }
       } finally {
         if (mounted.current) setBusy(null)
@@ -261,7 +264,7 @@ export function EvmPendingTransactionActions({
         isLoading={busy !== null}
         onClick={() => void retry()}
       >
-        Retry broadcast
+        Try again
       </Button>
     ) : (
       <p role="status" className={cn('text-center text-xs text-muted', className)}>
@@ -437,9 +440,8 @@ export function EvmPendingTransactionActions({
         if (error instanceof EvmWalletClientError && error.code === 'replacement-unavailable') {
           markUnavailable()
         } else {
-          toast.error(
-            error instanceof Error ? error.message : 'The transaction could not be updated'
-          )
+          console.error('[Activity] Update transaction failed', error)
+          toast.error(classifyError(error).userMessage)
         }
       }
     } finally {

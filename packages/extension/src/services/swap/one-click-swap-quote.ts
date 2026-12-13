@@ -1,10 +1,10 @@
 import { NOIR_SWAP_REFERRAL } from '@/config/intents'
+import { fetchWithTimeout } from '@/lib/fetch-utils'
+import { logger } from '@/lib/logger'
 import {
-  FetchHttpError,
-  FetchTimeoutError,
-  FetchResponseTooLargeError,
-  fetchWithTimeout
-} from '@/lib/fetch-utils'
+  getRheaSwapMinimumAmountMessage,
+  NO_SWAP_ROUTE_NOTICE
+} from '@/core/services/rhea-swap/rhea-swap-error'
 import { assertMainnetProtocolFeature } from '@/lib/runtime-network'
 import type { QuoteParams, QuoteResult } from '@/core/services/intents-api'
 import {
@@ -18,19 +18,6 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   if (typeof value !== 'object' || value === null || Array.isArray(value)) return false
   const prototype = Object.getPrototypeOf(value)
   return prototype === Object.prototype || prototype === null
-}
-
-function getSwapQuoteErrorMessage(error: unknown): string {
-  if (error instanceof FetchTimeoutError) return 'Swap quote request timed out. Please try again.'
-  if (error instanceof FetchResponseTooLargeError)
-    return 'Swap quotes are temporarily unavailable. Please try again.'
-  if (error instanceof FetchHttpError) {
-    if (error.status === 429) return 'Swap service is busy. Please try again shortly.'
-    if (error.status >= 500) return 'Swap quotes are temporarily unavailable. Please try again.'
-    return error.detail || 'Unable to get a swap quote. Please try again.'
-  }
-  if (error instanceof TypeError) return 'Unable to connect to the swap service. Please try again.'
-  return error instanceof Error ? error.message : 'Unable to get a swap quote. Please try again.'
 }
 
 /**
@@ -91,16 +78,16 @@ export async function fetchQuote(params: QuoteParams): Promise<QuoteResult> {
         }
       }
       return parseQuoteSuccessResponse(data)
-    } else {
-      return {
-        quoteStatus: 'error',
-        message: data?.message || 'Failed to get quote'
-      }
     }
+    throw new Error(typeof data?.message === 'string' ? data.message : 'Missing 1Click quote')
   } catch (error) {
+    if (!params.signal?.aborted)
+      logger.error('[1Click] Quote request failed', undefined, undefined, error)
     return {
       quoteStatus: 'error',
-      message: getSwapQuoteErrorMessage(error)
+      message:
+        getRheaSwapMinimumAmountMessage(error instanceof Error ? error.message : '') ??
+        NO_SWAP_ROUTE_NOTICE
     }
   }
 }

@@ -13,7 +13,7 @@ import {
 } from '@/core/wallet/hardware-wallet-data'
 import { createDebugRequestId, logDebugTiming, logger, traceDebugStage } from '@/lib/logger'
 import type { FeeQuote, QuotedFeeEstimate } from '@/config/fee'
-import type { MaxTransferEstimate } from '@/core/worker/types'
+import type { MaxTransferEstimate, RPCSchema } from '@/core/worker/types'
 import { MnemonicGenerator } from '@/core/wallet/mnemonic'
 import type {
   Network,
@@ -24,10 +24,12 @@ import type {
   ZcashBalance,
   AddressType,
   FundingSource,
+  SendTransactionParams,
   HardwareWalletData,
   Transaction,
   TransactionType
 } from '@/types'
+import type { Nu8PaymentReview, TransactionDetail } from '@/types/wallet'
 import {
   loadWalletDb,
   hasWalletDb,
@@ -73,9 +75,12 @@ import {
   flushAccountDataStore,
   useAccountDataStore
 } from '@/store/account-data-store'
-import { getNetworkConfig, DEFAULT_NETWORK } from '@/lib/runtime-network'
+import { getNetworkConfig, getZcashRpcPoolKey, DEFAULT_NETWORK } from '@/lib/runtime-network'
+import { isNu8QuoteCatchUpError } from '@/core/zcash/wallet-rpc-errors'
 import {
+  ensureBonsaiEnabled,
   ensureRpcEndpointPreferencesLoaded,
+  isBonsaiEnabled,
   syncActiveRpcEndpointPreferencesFromStorage
 } from '@/infrastructure/chains/rpc-endpoints'
 import { safeBig } from '@/lib/big'
@@ -85,13 +90,29 @@ import { notifyBalanceChanged } from '@/store/balance/updates'
 import {
   isMnemonicWordCount,
   WALLET_CONFIG,
+  ZCASH_CONFIRMATIONS,
   ZEC_DECIMALS,
   type MnemonicWordCount
 } from '@/config/wallet'
 import { assertNewPassword } from '@/core/wallet/password-policy'
 import { getZcashConfirmationHeight, resolveMinedTransactionStatus } from '@/lib/transaction-status'
-import { formatAmount } from '@/lib/number-format'
+import { formatAmount, parseDisplayUnitAmount } from '@/lib/number-format'
 import type { WasmTransactionEntry } from '@/core/worker/types'
+import {
+  applyPendingBonsaiSpends,
+  discoverBonsaiAccount,
+  findBonsaiReceiverIndex,
+  projectBonsaiHistory,
+  type BonsaiAccountProjection
+} from '@/core/zcash/bonsai'
+import {
+  matchesNu8PaymentRecord,
+  Nu8NativeQuoteRegistry,
+  resolveNu8PaymentReceiver,
+  type Nu8PaymentBinding,
+  type Nu8PaymentSource
+} from '@/core/zcash/nu8-payment'
+import { createBackgroundRheaSwapService, readRheaZcashTransferDeadline } from './rhea-swap'
 import {
   mapWasmAccountBalanceToZcashBalance,
   zeroZcashBalance,
@@ -135,6 +156,7 @@ import type { BirthdayHeightSource } from '@/lib/zcash-birthday'
 import { hasPendingZcashTxForWallet } from '@/core/wallet/pending-zcash-tx'
 import {
   isAccountNetworkEnabled,
+  isAccountProjected,
   supportsZcashViewingKeyExport,
   type AccountNetworkFamily
 } from '@/core/wallet/account-network-selection'
@@ -301,6 +323,21 @@ type AccountMappingEntry = {
   hdIndex: number
 }
 
+type PaymentEstimateRequest = (
+  | { type: 'ESTIMATE_ZCASH_TRANSFER_FEE'; amount: string }
+  | { type: 'ESTIMATE_ZCASH_MAX_TRANSFER' }
+) & { to: string; debugRequestId?: string } & (
+    | { fundingSource: 'bonsai'; sourceAddress: string }
+    | {
+        fundingSource: Exclude<FundingSource, 'bonsai'>
+        memo?: string
+        marginalFeeZats: number
+        feeQuoteId?: string
+        sourceAddress?: string
+        intent?: Nu8PaymentReview['intent']
+      }
+  )
+
 type WalletSummaryCacheEntry = {
   latestHeight: number
   summary: Awaited<ReturnType<ZcashWalletCore['getWalletSummary']>>
@@ -315,20 +352,9 @@ function wasmTxidToHex(txid: number[]): string {
     .join('')
 }
 
-const ZCASH_GENESIS_TS = 1477612800
-const ZCASH_BLOCK_INTERVAL = 75
-
-function estimateTimestampFromHeight(height: number): number {
-  return (ZCASH_GENESIS_TS + height * ZCASH_BLOCK_INTERVAL) * 1000
-}
-
 function mapWasmKind(kind: string): TransactionType {
   if (kind === 'send' || kind === 'receive' || kind === 'shield') return kind
   return 'receive'
-}
-
-function isWalletCreatedWasmEntry(entry: WasmTransactionEntry): boolean {
-  return entry.kind === 'send' || entry.kind === 'shield'
 }
 
 function wasmEntryToTransaction(
@@ -337,33 +363,24 @@ function wasmEntryToTransaction(
   network: Network,
   chainTip: number,
   scannedHeight: number
-): Transaction {
+): TransactionDetail {
   const txHash = wasmTxidToHex(entry.txid)
   const transparentReceive = Number(entry.transparent_received_zatoshis ?? 0) > 0
   const type: TransactionType = transparentReceive ? 'receive' : mapWasmKind(entry.kind)
-  const receiveTrust =
-    transparentReceive && isWalletCreatedWasmEntry(entry) ? 'trusted' : 'untrusted'
   const confirmationState = resolveMinedTransactionStatus(
     entry.status,
     entry.mined_height,
     chainTip,
-    type,
-    receiveTrust,
     scannedHeight
   )
-  const fromType: AddressType = transparentReceive ? 'transparent' : 'shielded'
+  const fromType: AddressType = transparentReceive
+    ? 'transparent'
+    : (entry.funding_source ?? 'shielded')
   const zatoshis = safeBig(
     transparentReceive ? entry.transparent_received_zatoshis || 0 : entry.amount_zatoshis || 0
   )
     .abs()
     .toFixed(0)
-
-  let timestamp = 0
-  if (entry.timestamp && Number(entry.timestamp) > 0) {
-    timestamp = Number(entry.timestamp) * 1000
-  } else if (entry.mined_height && Number(entry.mined_height) > 0) {
-    timestamp = estimateTimestampFromHeight(Number(entry.mined_height))
-  }
 
   return {
     id: `wasm_${txHash}`,
@@ -375,13 +392,22 @@ function wasmEntryToTransaction(
     from: '',
     fromType,
     memo: entry.memo || undefined,
-    fee: entry.fee_zatoshis ? formatAmount(String(entry.fee_zatoshis), ZEC_DECIMALS) : '0',
-    timestamp,
+    fee:
+      type !== 'receive' && entry.fee_zatoshis
+        ? formatAmount(String(entry.fee_zatoshis), ZEC_DECIMALS)
+        : '0',
+    timestamp: Number(entry.timestamp ?? 0) * 1000,
+    blockHeight: entry.mined_height ?? undefined,
     network
   }
 }
 
 export class BackgroundZcashWalletRuntime {
+  private nu8NativeQuotes?: Nu8NativeQuoteRegistry
+
+  private get nativeQuotes() {
+    return (this.nu8NativeQuotes ??= new Nu8NativeQuoteRegistry())
+  }
   private walletCores = new Map<string, ZcashWalletCore>()
   private walletCoreLastUsed = new Map<string, number>()
   private walletCoreLocks = new Map<string, Promise<void>>()
@@ -1420,9 +1446,156 @@ export class BackgroundZcashWalletRuntime {
     )
   }
 
+  ownsBonsaiReceiver({
+    walletId,
+    accountId,
+    address
+  }: {
+    walletId: string
+    accountId: string
+    address: string
+  }): boolean {
+    const projection = this.accountDataStore.getBalance(
+      this.network,
+      walletId,
+      accountId
+    )?.bonsaiAccount
+    return (
+      isBonsaiEnabled(this.network) && findBonsaiReceiverIndex(projection, address) !== undefined
+    )
+  }
+
+  applyBroadcastBalance(walletId: string, accountId: string, transaction: Transaction): void {
+    if (transaction.fromType !== 'bonsai') return
+    const cached = this.accountDataStore.getBalance(this.network, walletId, accountId)
+    if (!cached?.bonsaiAccount) return
+    const bonsaiAccount = applyPendingBonsaiSpends(cached.bonsaiAccount, [transaction])
+    const debit = safeBig(cached.bonsaiAccount.confirmedZats)
+      .minus(bonsaiAccount.confirmedZats)
+      .div(10 ** ZEC_DECIMALS)
+    const balance = {
+      ...cached,
+      bonsaiAccount,
+      bonsai: safeBig(cached.bonsai).minus(debit).toFixed(),
+      total: safeBig(cached.total).minus(debit).toFixed(),
+      confirmed: cached.confirmed && {
+        ...cached.confirmed,
+        bonsai: safeBig(cached.confirmed.bonsai).minus(debit).toFixed()
+      }
+    }
+    this.setBalanceFor(walletId, accountId, balance)
+    this.broadcastBalanceUpdate(walletId, accountId, balance)
+  }
+
+  async refreshBonsaiAccount(walletId: string, signal: AbortSignal): Promise<void> {
+    const network = this.network
+    if (signal.aborted) return
+    if (!(await ensureBonsaiEnabled(network)) || signal.aborted) return
+    const wallet = this.store.getWallet(walletId)
+    const accountId = this.store.currentAccountId
+    const account = wallet?.accounts.find(candidate => candidate.id === accountId)
+    const core = this.walletCores.get(walletId)
+    if (
+      !wallet ||
+      (wallet.keySource ?? 'software') !== 'software' ||
+      !accountId ||
+      !account ||
+      !isAccountNetworkEnabled(account, network, 'zcash') ||
+      !core
+    )
+      return
+
+    const generation = this.walletRuntimeGeneration.get(walletId)
+    const session = this.passwordGeneration
+    const canApply = () =>
+      !signal.aborted &&
+      isBonsaiEnabled(network) &&
+      !this.isLocked() &&
+      this.network === network &&
+      this.store.currentNetwork === network &&
+      this.store.currentWalletId === walletId &&
+      this.store.currentAccountId === accountId &&
+      !this.purgingWalletIds.has(walletId) &&
+      this.walletCores.get(walletId) === core &&
+      this.walletRuntimeGeneration.get(walletId) === generation &&
+      this.passwordGeneration === session
+    if (!canApply() || (await this.hasPendingJournal(walletId))) return
+    const wasmId = this.getAccountMapping(walletId, accountId)?.wasmAccountId ?? core.accountId
+    if (wasmId == null || (await core.getAccountHdIndex(wasmId)) !== account.derivationIndex) return
+    const previous = this.accountDataStore.balances.get(
+      buildAccountKey(network, walletId, accountId)
+    )?.bonsaiAccount
+    if (!previous && ((await core.getBonsaiStatus()) !== 'ready' || !canApply())) return
+    const binding = await credentialSession.getCredentialBinding(walletId)
+    const credentialState = await forwardKeyringRpcToOffscreen<'locked' | 'unlocked'>(
+      'credential.getState',
+      { walletId, ...binding }
+    )
+    if (
+      !canApply() ||
+      (credentialState !== 'unlocked' && !(await credentialSession.bindZcashCredential(walletId)))
+    )
+      return
+    const history: Awaited<ReturnType<typeof core.getBonsaiAccountPage>>['receivers'] = []
+    let indexedHeight = 0
+    const projection = await discoverBonsaiAccount(
+      async (index, checkpoint) => {
+        const page = await core.getBonsaiAccountPage(wasmId, index, checkpoint)
+        history.push(...page.receivers.filter(receiver => receiver.history.length > 0))
+        indexedHeight = page.height
+        return page
+      },
+      canApply,
+      ZCASH_CONFIRMATIONS
+    )
+    if (!projection || !canApply()) return
+    const current = this.store.getAccount(walletId, accountId)
+    if (!current || !isAccountNetworkEnabled(current, network, 'zcash')) return
+    if (
+      !previous ||
+      projection.receivers.some(
+        receiver => !previous.receivers.some(known => known.index === receiver.index)
+      )
+    ) {
+      await core.persistDb(`${network}_${walletId}`, { requireWrite: true })
+      if (!canApply()) return
+    }
+    const addresses = this.store.getAccount(walletId, accountId)?.addresses
+    if (!addresses) return
+    if (addresses.bonsai !== projection.defaultAddress) {
+      this.store.updateAccountInWallets(walletId, accountId, {
+        addresses: { ...addresses, bonsai: projection.defaultAddress }
+      })
+    }
+    const accountKey = buildAccountKey(network, walletId, accountId)
+    const existing = await loadTransactions(accountKey)
+    await this.refreshBalances(walletId, true, {
+      localOnly: true,
+      canApply,
+      discovered: { accountId, projection: applyPendingBonsaiSpends(projection, existing, history) }
+    })
+    if (!canApply()) return
+    const rpcUrl = getNetworkConfig(network).rpcUrl
+    const transactions = await projectBonsaiHistory(
+      history,
+      indexedHeight,
+      network,
+      height => fetchBlockTime(rpcUrl, height, undefined, undefined, signal),
+      existing
+    )
+    if (!canApply()) return
+    await writeLocalActivity(
+      'legacy-zcash',
+      accountKey,
+      { kind: 'discovered-history', transactions },
+      { signal, isActive: canApply }
+    )
+  }
+
   async backfillTransparentHistory(
     walletId: string,
-    signal: AbortSignal
+    signal: AbortSignal,
+    { refreshProjections = true } = {}
   ): Promise<number | undefined> {
     const core = this.walletCores.get(walletId)
     const network = this.network
@@ -1464,7 +1637,7 @@ export class BackgroundZcashWalletRuntime {
         await traceDebugStage(debugRequestId, 'background-history-snapshot', () =>
           core.persistDb(`${network}_${walletId}`, { requireWrite: true, debugRequestId })
         )
-        if (isCurrent() && !signal.aborted) {
+        if (refreshProjections && isCurrent() && !signal.aborted) {
           await this.refreshBalances(walletId, true, {
             localOnly: true,
             signal,
@@ -1969,6 +2142,8 @@ export class BackgroundZcashWalletRuntime {
         let sawInvalid = false
         for (const candidate of this.store.wallets) {
           if (candidate.id === storeWalletId) continue
+          if (!candidate.accounts[0] || !isAccountProjected(candidate, candidate.accounts[0]))
+            continue
           const result = await this.inspectWalletCredential(candidate, password)
           if (result.status === 'valid') {
             wallet = candidate
@@ -2728,7 +2903,7 @@ export class BackgroundZcashWalletRuntime {
       ? wallet.accounts.find(candidate => candidate.id === accountId)
       : wallet.accounts.find(candidate => candidate.id === this.store.currentAccountId) ||
         wallet.accounts[0]
-    if (!account) return false
+    if (!account || !isAccountProjected(wallet, account)) return false
     if (isZcashHardwareKeySource(wallet.keySource)) {
       return this.restoreHardwareFromCredentialSession(wallet, account)
     }
@@ -2851,61 +3026,266 @@ export class BackgroundZcashWalletRuntime {
     return core.getFeeQuote()
   }
 
-  /** Estimate transfer fee for the current account at a quoted marginal rate. */
-  async estimateTransferFee(
-    to: string,
-    amount: string,
-    memo: string | undefined,
-    marginalFeeZats: number | undefined,
-    fundingSource: FundingSource = 'shielded',
-    debugRequestId?: string,
+  private async resolveNu8PaymentSource(
+    walletId: string,
+    accountId: string,
+    request: Nu8PaymentSource
+  ): Promise<number | undefined> {
+    const network = this.network
+    if (!(await ensureBonsaiEnabled(network)) || network !== this.network) {
+      throw new Error('Quantum-Safe is unavailable on this network.')
+    }
+    const wallet = this.store.getWallet(walletId)
+    const account = this.store.getAccount(walletId, accountId)
+    if (
+      !wallet ||
+      !account ||
+      wallet.privateKeyScope ||
+      (wallet.keySource ?? 'software') !== 'software'
+    ) {
+      throw new Error('NU8 payments require a supported software wallet.')
+    }
+    const projection = this.accountDataStore.getBalance(network, walletId, accountId)?.bonsaiAccount
+    const addresses = account.networkAddresses?.[network] ?? account.addresses
+    return resolveNu8PaymentReceiver(request, addresses, projection)
+  }
+
+  async authorizeNu8Payment(input: {
+    walletId: string
+    accountId: string
+    record: Transaction
+    txType?: TransactionType
+    send?: SendTransactionParams
+    review?: Nu8PaymentReview
     feeQuoteId?: string
-  ): Promise<QuotedFeeEstimate> {
-    const walletId = this.store.currentWalletId
-    const account = this.getCurrentAccount()
-    if (!walletId || !account) throw new Error('No active wallet or account')
-    const measure = <T>(stage: string, operation: () => Promise<T>): Promise<T> =>
-      debugRequestId ? traceDebugStage(debugRequestId, stage, operation) : operation()
-    return this.runSpendabilityEstimate(walletId, account.id, async () => {
-      const core = await measure('background-get-wallet-core', () =>
-        this.getWalletCore(walletId, account.id)
+    marginalFeeZats?: number
+  }): Promise<{
+    binding: Nu8PaymentBinding
+    execution: NonNullable<RPCSchema['transaction.send']['request']['nu8']>
+    submissionDeadline?: number
+  }> {
+    const { walletId, accountId, record, txType, send, review, feeQuoteId, marginalFeeZats } = input
+    if (!send || !review || txType !== record.type) throw new Error('Invalid NU8 payment request.')
+    const { fundingSource, to, memo } = send
+    if (!fundingSource || memo) throw new Error('Invalid NU8 payment.')
+    const binding = {
+      network: this.network,
+      walletId,
+      accountId,
+      to,
+      fundingSource,
+      amountZats: parseDisplayUnitAmount(send.amount, ZEC_DECIMALS),
+      review,
+      quoteBinding: record.quoteBinding,
+      feeQuoteId,
+      marginalFeeZats
+    }
+    if (binding.amountZats === '0') throw new Error('Invalid NU8 payment amount.')
+    if (!matchesNu8PaymentRecord(record, binding)) {
+      throw new Error('NU8 payment does not match the reviewed transaction.')
+    }
+    const receiverIndex = await this.resolveNu8PaymentSource(walletId, accountId, {
+      ...review,
+      to,
+      fundingSource
+    })
+    const quote = binding.quoteBinding
+    let submissionDeadline: number | undefined
+    if (
+      quote &&
+      receiverIndex !== undefined &&
+      (feeQuoteId !== undefined || marginalFeeZats !== undefined)
+    ) {
+      throw new Error('Invalid Bonsai payment fee review.')
+    }
+    if (quote?.provider === 'rhea-cross-chain-dex') {
+      const service = createBackgroundRheaSwapService()
+      if (!service || !quote.quoteHandle) {
+        throw new Error('Invalid RHEA payment request.')
+      }
+      const { request, scope } = await service.readQuoteSecurityContext(quote.quoteHandle)
+      if (
+        scope?.walletId !== walletId ||
+        scope.accountId !== accountId ||
+        request.recipient !== quote.recipient ||
+        (scope.purpose === 'public-private-send' && quote.userAction !== 'transfer')
+      ) {
+        throw new Error('RHEA payment does not match the reviewed quote.')
+      }
+      submissionDeadline = await readRheaZcashTransferDeadline(
+        quote,
+        to,
+        send.amount,
+        fundingSource,
+        review.sourceAddress
       )
-      return measure('background-worker-fee-roundtrip', () =>
+      if (submissionDeadline === undefined) throw new Error('RHEA Swap quote is unavailable.')
+    }
+    return {
+      binding,
+      submissionDeadline,
+      execution:
+        receiverIndex === undefined
+          ? {
+              kind: 'native',
+              max: review.max,
+              approvedQuoteId: this.nativeQuotes.assertApproved(binding)
+            }
+          : {
+              kind: 'bonsai',
+              receiverIndex,
+              sourceAddress: review.sourceAddress,
+              quoteId: review.quoteId,
+              max: review.max
+            }
+    }
+  }
+
+  async runPaymentQuoteWithCatchUp<Quote>(
+    estimate: (assertRetryScope?: () => void) => Promise<Quote>,
+    catchUp: (
+      network: Network,
+      walletId: string,
+      accountId: string,
+      requiredHeight: number
+    ) => Promise<SyncOutcome['status']>
+  ): Promise<Quote> {
+    const { currentWalletId: walletId, currentAccountId: accountId, currentNetwork } = this.store
+    const network = this.network
+    const session = this.passwordGeneration
+    const config = getNetworkConfig(network)
+    const pool = getZcashRpcPoolKey(config)
+    const height = walletId ? this.getWalletScannedHeight(walletId) : 0
+    const isCurrent = () => {
+      const state = this.store
+      return (
+        this.network === network &&
+        state.currentNetwork === network &&
+        state.currentWalletId === walletId &&
+        state.currentAccountId === accountId &&
+        this.passwordGeneration === session &&
+        !this.isLocked() &&
+        getZcashRpcPoolKey(getNetworkConfig(network)) === pool
+      )
+    }
+    try {
+      return await estimate()
+    } catch (error) {
+      if (
+        !isNu8QuoteCatchUpError(error) ||
+        !walletId ||
+        !accountId ||
+        currentNetwork !== network ||
+        height <= 0 ||
+        (network !== 'testnet' &&
+          !config.lightwalletdFallbackUrls.some(url => url !== config.rpcUrl)) ||
+        !isCurrent()
+      ) {
+        throw error
+      }
+      const outcome = await waitForSharedPromise(
+        catchUp(network, walletId, accountId, height + 1),
+        AbortSignal.timeout(30_000)
+      ).catch(() => 'failed')
+      if (
+        outcome !== 'completed' ||
+        !isCurrent() ||
+        this.getWalletScannedHeight(walletId) <= height
+      ) {
+        throw error
+      }
+      const assertRetryScope = () => {
+        if (!isCurrent()) throw error
+      }
+      const quote = await estimate(assertRetryScope)
+      assertRetryScope()
+      return quote
+    }
+  }
+
+  async estimatePayment(
+    walletId: string,
+    accountId: string,
+    preparedCore: ZcashWalletCore,
+    request: PaymentEstimateRequest
+  ) {
+    const maximum = request.type === 'ESTIMATE_ZCASH_MAX_TRANSFER'
+    if (request.fundingSource === 'bonsai') {
+      const receiverIndex = await this.resolveNu8PaymentSource(walletId, accountId, {
+        ...request,
+        intent: 'payment'
+      })
+      if (receiverIndex === undefined) throw new Error('Bonsai source is unavailable.')
+      const quote = await preparedCore.quoteBonsaiTransfer(
+        receiverIndex,
+        request.to,
+        maximum ? undefined : parseDisplayUnitAmount(request.amount, ZEC_DECIMALS)
+      )
+      return maximum ? { ...quote, maxAmountZats: quote.amountZats } : quote
+    }
+    const { to, memo, marginalFeeZats, fundingSource, debugRequestId, feeQuoteId, sourceAddress } =
+      request
+    const intent = request.intent ?? 'payment'
+    if (sourceAddress !== undefined) {
+      if (memo) throw new Error('NU8 payments do not support a memo.')
+      await this.resolveNu8PaymentSource(walletId, accountId, {
+        to,
+        fundingSource,
+        sourceAddress,
+        intent
+      })
+    } else if (request.intent !== undefined) {
+      throw new Error('NU8 payment source is unavailable.')
+    }
+    const network = this.network
+    const nu8 = sourceAddress === undefined ? undefined : true
+    const bindQuote = <Quote extends QuotedFeeEstimate & Pick<MaxTransferEstimate, 'quoteId'>>(
+      quote: Quote,
+      amountZats: string
+    ) => {
+      if (sourceAddress === undefined) return quote
+      return this.nativeQuotes.bindEstimate(quote, {
+        network,
+        walletId,
+        accountId,
+        to,
+        fundingSource,
+        amountZats,
+        review: { intent, sourceAddress, max: maximum }
+      })
+    }
+    if (maximum) {
+      const quote = await this.estimateMaxTransferFor(
+        walletId,
+        accountId,
+        to,
+        memo,
+        marginalFeeZats,
+        fundingSource,
+        debugRequestId,
+        feeQuoteId,
+        nu8
+      )
+      return bindQuote(quote, quote.maxAmountZats)
+    }
+    const { estimate } = await this.runSpendabilityEstimate(
+      walletId,
+      accountId,
+      debugRequestId,
+      'background-worker-fee-roundtrip',
+      core =>
         core.estimateTransferFee(
           to,
-          amount,
+          request.amount,
           memo,
           marginalFeeZats,
           fundingSource,
           debugRequestId,
-          feeQuoteId
+          feeQuoteId,
+          nu8
         )
-      )
-    })
-  }
-
-  /** Estimate the exact maximum payment and fee for the current account. */
-  async estimateMaxTransfer(
-    to: string,
-    memo: string | undefined,
-    marginalFeeZats: number | undefined,
-    fundingSource: FundingSource = 'shielded',
-    debugRequestId?: string,
-    feeQuoteId?: string
-  ): Promise<MaxTransferEstimate> {
-    const walletId = this.store.currentWalletId
-    const account = this.getCurrentAccount()
-    if (!walletId || !account) throw new Error('No active wallet or account')
-    return this.estimateMaxTransferFor(
-      walletId,
-      account.id,
-      to,
-      memo,
-      marginalFeeZats,
-      fundingSource,
-      debugRequestId,
-      feeQuoteId
     )
+    return bindQuote(estimate, parseDisplayUnitAmount(request.amount, ZEC_DECIMALS))
   }
 
   async estimateMaxTransferFor(
@@ -2916,29 +3296,28 @@ export class BackgroundZcashWalletRuntime {
     marginalFeeZats: number | undefined,
     fundingSource: FundingSource = 'shielded',
     debugRequestId?: string,
-    feeQuoteId?: string
+    feeQuoteId?: string,
+    nu8?: true
   ): Promise<MaxTransferEstimate> {
     const runtimeGeneration = this.walletRuntimeGeneration.get(walletId) ?? 0
     const passwordGeneration = this.passwordGeneration
     const network = this.network
-    const measure = <T>(stage: string, operation: () => Promise<T>): Promise<T> =>
-      debugRequestId ? traceDebugStage(debugRequestId, stage, operation) : operation()
-    const { estimate, core } = await this.runSpendabilityEstimate(walletId, accountId, async () => {
-      const core = await measure('background-get-wallet-core', () =>
-        this.getWalletCore(walletId, accountId)
-      )
-      const estimate = await measure('background-worker-maximum-roundtrip', () =>
+    const { estimate, core } = await this.runSpendabilityEstimate(
+      walletId,
+      accountId,
+      debugRequestId,
+      'background-worker-maximum-roundtrip',
+      core =>
         core.estimateMaxTransfer(
           to,
           memo,
           marginalFeeZats,
           fundingSource,
           debugRequestId,
-          feeQuoteId
+          feeQuoteId,
+          nu8
         )
-      )
-      return { estimate, core }
-    })
+    )
 
     const stillCurrent =
       this.walletCores.get(walletId) === core &&
@@ -2967,10 +3346,19 @@ export class BackgroundZcashWalletRuntime {
   private async runSpendabilityEstimate<T>(
     walletId: string,
     accountId: string,
-    operation: () => Promise<T>
-  ): Promise<T> {
+    debugRequestId: string | undefined,
+    roundtripStage: string,
+    estimateOnCore: (core: ZcashWalletCore) => Promise<T>
+  ): Promise<{ estimate: T; core: ZcashWalletCore }> {
+    const measure = <Result>(stage: string, operation: () => Promise<Result>): Promise<Result> =>
+      debugRequestId ? traceDebugStage(debugRequestId, stage, operation) : operation()
     const result = await runWithSpendabilityRecovery({
-      operation,
+      operation: async () => {
+        const core = await measure('background-get-wallet-core', () =>
+          this.getWalletCore(walletId, accountId)
+        )
+        return { core, estimate: await measure(roundtripStage, () => estimateOnCore(core)) }
+      },
       isMetadataError: isSpendabilityMetadataError,
       isSyncing: () => this.isWalletSyncActiveAcrossContexts(walletId),
       waitForSyncIdle: () => this.waitForWalletSyncIdleAcrossContexts(walletId, 30_000),
@@ -3188,14 +3576,8 @@ export class BackgroundZcashWalletRuntime {
       const accountKey = buildAccountKey(this.network, walletId, accountId)
       const syncState = this.accountDataStore.getWalletSyncState(this.network, walletId)
       const chainTip = getZcashConfirmationHeight(syncState)
-      const existingTransactions = await loadTransactions(accountKey)
       const wasmTransactions = entries.map(entry =>
         wasmEntryToTransaction(entry, account, this.network, chainTip, syncState.currentHeight)
-      )
-      const walletCreatedTxids = new Set(
-        entries
-          .filter(isWalletCreatedWasmEntry)
-          .map(entry => normalizeTxHash(wasmTxidToHex(entry.txid)))
       )
       const confirmationHints = new Map<string, number>()
       for (const transaction of wasmTransactions) {
@@ -3203,19 +3585,6 @@ export class BackgroundZcashWalletRuntime {
         const txHash = normalizeTxHash(transaction.txHash)
         const previous = confirmationHints.get(txHash) ?? 0
         confirmationHints.set(txHash, Math.max(previous, transaction.confirmations))
-      }
-      for (const transaction of existingTransactions) {
-        if (
-          !transaction.id.startsWith('wasm_') &&
-          (transaction.type === 'send' ||
-            transaction.type === 'shield' ||
-            transaction.type === 'unshield' ||
-            transaction.type === 'swap' ||
-            transaction.type === 'supply')
-        ) {
-          const txHash = normalizeTxHash(transaction.txHash)
-          if (txHash) walletCreatedTxids.add(txHash)
-        }
       }
       let transparentReceiveTransactions: Transaction[] = []
       let transparentHistoryFailed = false
@@ -3226,7 +3595,6 @@ export class BackgroundZcashWalletRuntime {
           const receipts = fetchTransparentReceiveTransactions(account, network, {
             baseUrl: getNetworkConfig(network).nodeRpcUrl,
             cacheKey: accountKey,
-            walletCreatedTxids,
             confirmationHints
           })
           transparentReceiveTransactions = await (options?.signal
@@ -3256,6 +3624,24 @@ export class BackgroundZcashWalletRuntime {
       if (!options?.localOnly) {
         if (transparentHistoryFailed) this.historyRefreshFailures.add(historyScope)
         else this.historyRefreshFailures.delete(historyScope)
+      }
+      const walletCreatedTxids = new Set(
+        entries
+          .filter(entry => entry.kind === 'send' || entry.kind === 'shield')
+          .map(entry => normalizeTxHash(wasmTxidToHex(entry.txid)))
+      )
+      for (const transaction of persistedTransactions) {
+        if (
+          !transaction.id.startsWith('wasm_') &&
+          (transaction.type === 'send' ||
+            transaction.type === 'shield' ||
+            transaction.type === 'unshield' ||
+            transaction.type === 'swap' ||
+            transaction.type === 'supply')
+        ) {
+          const txHash = normalizeTxHash(transaction.txHash)
+          if (txHash) walletCreatedTxids.add(txHash)
+        }
       }
       void observeZcashReceipts(
         { keyDomainId: walletId, accountId },
@@ -4306,6 +4692,9 @@ export class BackgroundZcashWalletRuntime {
       throw new Error('Wallet not found')
     }
 
+    if (!wallet.accounts[0] || !isAccountProjected(wallet, wallet.accounts[0])) {
+      throw new Error('Connect this hardware wallet on the current network first.')
+    }
     this.store.setCurrentAccount(walletId, wallet.accounts[0].id)
     this.currentWalletId = walletId
 
@@ -5311,7 +5700,7 @@ export class BackgroundZcashWalletRuntime {
       let consecutiveErrors = 0
       let consecutiveRewinds = 0
       const MAX_CONSECUTIVE_ERRORS = 3
-      const CHECKPOINT_EVERY_N_BATCHES = WALLET_CONFIG.SYNC.SUMMARY_REFRESH_EVERY_N_BATCHES ?? 3
+      const CHECKPOINT_EVERY_N_BATCHES = WALLET_CONFIG.SYNC.SUMMARY_REFRESH_EVERY_N_BATCHES
       const CHECKPOINT_FALLBACK_MS = 90 * 1000
       let journalAccumulatedBytes = 0
       let pendingSettlementUnresolved = false
@@ -6362,6 +6751,7 @@ export class BackgroundZcashWalletRuntime {
       signal?: AbortSignal
       knownTip?: number
       canApply: () => boolean
+      discovered?: { accountId: string; projection: BonsaiAccountProjection }
     }
   ): Promise<void> {
     if (options && !options.canApply()) return
@@ -6504,9 +6894,17 @@ export class BackgroundZcashWalletRuntime {
           throw new Error(msg)
         }
 
+        const bonsaiAccount =
+          options?.discovered?.accountId === matchedAccount.id
+            ? options.discovered.projection
+            : this.accountDataStore.balances.get(
+                buildAccountKey(this.network, walletId, matchedAccount.id)
+              )?.bonsaiAccount
         const balance = mapWasmAccountBalanceToZcashBalance(
-          wasmBalance satisfies WasmAccountBalanceSummary
+          wasmBalance satisfies WasmAccountBalanceSummary,
+          bonsaiAccount
         )
+        if (bonsaiAccount) balance.bonsaiAccount = bonsaiAccount
 
         if (typeof __DEBUG_LOGS__ !== 'undefined' && __DEBUG_LOGS__) {
           console.log(

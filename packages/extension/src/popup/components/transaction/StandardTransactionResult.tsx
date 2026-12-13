@@ -9,6 +9,7 @@ import { useAddressBookStore } from '@/store/address-book-store'
 import type { TransactionStep } from '@/popup/hooks/useTransaction'
 import { getStandardTransactionResultCopy } from '@/lib/transaction-status-copy'
 import { TransactionNotice } from './TransactionNotice'
+import { TransactionReferenceValue } from './TransactionReferenceValue'
 import { ActivityTransactionBody } from './ActivityTransactionBody'
 import type { ActivityTransactionView } from '@/popup/services/activity-transaction-model'
 
@@ -177,18 +178,10 @@ export function StandardTransactionResult({
 
             {showTxHash && txHash && (
               <TransactionResultDetailRow label="Transaction Hash">
-                <a
-                  href={formatChainTransactionExplorerUrl(
-                    getZcashChainId(DEFAULT_NETWORK),
-                    txHash,
-                    DEFAULT_NETWORK
-                  )}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="font-mono text-primary cursor-pointer hover:underline"
-                >
-                  {formatSortAddress(txHash)}
-                </a>
+                <TransactionReferenceValue
+                  hash={txHash}
+                  url={formatChainTransactionExplorerUrl(zcashChainId, txHash, DEFAULT_NETWORK)}
+                />
               </TransactionResultDetailRow>
             )}
           </div>

@@ -6,6 +6,7 @@ import {
   jsonRequestInit
 } from '@/lib/fetch-utils'
 import { classifyRheaBuildFailure, classifyRheaQuoteFailure } from './rhea-swap-quote-failure'
+import { logger } from '@/lib/logger'
 import {
   getRheaSwapMinimumAmountMessage,
   RheaSwapHttpError,
@@ -123,6 +124,8 @@ export class RheaSwapApi {
           error instanceof RheaSwapHttpError
             ? error
             : new RheaSwapHttpError('HTTP_ERROR', stage, 'Network request failed', true, error)
+        if (!options.signal?.aborted)
+          logger.error(`[Swap] ${stage} request failed`, undefined, undefined, failure)
         if (
           !options.retryable ||
           !failure.retryable ||
@@ -131,7 +134,6 @@ export class RheaSwapApi {
         ) {
           throw failure
         }
-        console.error(failure.cause ?? failure)
         const baseDelay = this.config.retry?.baseDelayMs ?? 250
         const maxDelay = this.config.retry?.maxDelayMs ?? 2_000
         const jitter = this.config.retry?.jitter ?? true

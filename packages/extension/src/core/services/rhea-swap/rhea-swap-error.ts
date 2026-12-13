@@ -1,3 +1,5 @@
+export const NO_SWAP_ROUTE_NOTICE = 'No route found. Try a different amount or token.'
+
 const MINIMUM_SWAP_AMOUNT_PATTERN =
   /minimum (?:swap )?amount(?:\s+is|\s+of|:)?\s*(\$(?:\d{1,12}|\d{1,3}(?:,\d{3}){1,4})(?:\.\d{1,6})?)(?![\w,]|\.[\w,.])/i
 const BRIDGE_MINIMUM_MESSAGE =

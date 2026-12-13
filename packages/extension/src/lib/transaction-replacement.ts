@@ -19,6 +19,7 @@ export function canSpeedUp(tx: Transaction | undefined): boolean {
     tx.to &&
     !tx.depositAddress &&
     !tx.quoteBinding &&
+    !tx.nu8 &&
     !tx.replacedByTransactionId
   )
 }
@@ -27,7 +28,7 @@ export function canSpeedUp(tx: Transaction | undefined): boolean {
 export function getTransactionRecoveryAction(
   tx: Transaction | undefined
 ): TransactionRecoveryAction {
-  if (!tx || tx.status !== 'failed') return 'none'
+  if (!tx || tx.status !== 'failed' || tx.nu8?.intent === 'migration') return 'none'
   return canSpeedUp(tx) ? 'speed_up' : 'retry'
 }
 
@@ -150,12 +151,23 @@ export function applyTransactionBroadcast(
   })
 }
 
+export type ZcashWorkerBroadcast = { txHash: string; txHashes: string[]; submissionUnknown?: true }
+
 export function zcashWorkerBroadcastResult(
   method: string,
-  result: unknown
-): { txHash: string; txHashes: string[] } | null {
+  result: unknown,
+  includeUnknown = false
+): ZcashWorkerBroadcast | null {
   if (method === 'transaction.send') {
     const transfer = parseTransferResult(result)
+    if (includeUnknown && transfer.status === 'unknown') {
+      const uncertain = transfer.transactions.findIndex(
+        transaction => transaction.status === 'unknown'
+      )
+      const txHash = transfer.txIds[uncertain]
+      if (txHash)
+        return { txHash, txHashes: transfer.txIds.slice(0, uncertain + 1), submissionUnknown: true }
+    }
     return transfer.status === 'success' ? requireSuccessfulTransfer(transfer) : null
   }
   if (method === 'transaction.oneclick_shield' && typeof result === 'string') {
@@ -168,7 +180,7 @@ export function applyZcashWorkerBroadcast(
   transactions: Transaction[],
   context: ZcashTransactionContext,
   walletId: string,
-  result: { txHash: string; txHashes: string[] }
+  result: ZcashWorkerBroadcast
 ): Transaction[] {
   const transaction = transactions.find(record => record.id === context.transactionId)
   const prefix = `${transaction?.network}_${walletId}_`
@@ -177,6 +189,7 @@ export function applyZcashWorkerBroadcast(
     !context.accountKey.startsWith(prefix) ||
     context.accountKey.length <= prefix.length ||
     transaction.txHash ||
+    (result.submissionUnknown && (!transaction.nu8 || !transaction.backgroundSendStarted)) ||
     transaction.status === 'success' ||
     transaction.status === 'failed' ||
     result.txHashes.length === 0 ||
@@ -187,11 +200,16 @@ export function applyZcashWorkerBroadcast(
     return transactions
   }
 
-  return applyTransactionBroadcast(
+  const updated = applyTransactionBroadcast(
     transactions,
     context.transactionId,
     result.txHash,
     transaction.expiryHeight,
     result.txHashes
   )
+  return result.submissionUnknown
+    ? updated.map(record =>
+        record.id === context.transactionId ? { ...record, submissionUnknown: true } : record
+      )
+    : updated
 }

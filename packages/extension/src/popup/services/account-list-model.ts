@@ -4,6 +4,7 @@ import { DEFAULT_NETWORK } from '@/lib/runtime-network'
 import { safeBig } from '@/lib/big'
 import { formatWalletName, getAccountDisplayName } from '@/lib/format'
 import { buildAccountKey } from '@/store/account-data-store'
+import { isAccountProjected } from '@/core/wallet/account-network-selection'
 import type { AccountData, WalletItem, ZcashBalance } from '@/types'
 import type {
   AccountNetworksCatalogView,
@@ -124,7 +125,7 @@ export function buildAccountSwitcherGroups(input: {
     for (const account of wallet.accounts) {
       const key = accountListKey(wallet.id, account.id)
       retained.add(key)
-      if (account.isHidden) continue
+      if (account.isHidden || !isAccountProjected(wallet, account)) continue
       accountOrder.set(key, {
         isPinned: Boolean(account.isPinned),
         createdAt: wallet.createdAt,
@@ -307,21 +308,24 @@ export function buildVisibleAccountList(input: {
     ])
   )
   const accounts: AccountListItem[] = input.wallets.flatMap(wallet =>
-    wallet.accounts.map(account => ({
-      id: account.id,
-      name: getAccountDisplayName(wallet.id, account.id, account.name, input.accountDisplayNames),
-      addresses: Object.freeze(
-        uniqueSearchAddresses([
-          account.addresses.shielded,
-          account.addresses.transparent,
-          ...catalogAddresses(catalogByAccount.get(accountListKey(wallet.id, account.id)))
-        ])
-      ),
-      isPinned: account.isPinned || false,
-      isHidden: account.isHidden || false,
-      walletId: wallet.id,
-      walletName: formatWalletName(wallet, input.wallets)
-    }))
+    wallet.accounts
+      .filter(account => isAccountProjected(wallet, account))
+      .map(account => ({
+        id: account.id,
+        name: getAccountDisplayName(wallet.id, account.id, account.name, input.accountDisplayNames),
+        addresses: Object.freeze(
+          uniqueSearchAddresses([
+            account.addresses.shielded,
+            account.addresses.transparent,
+            account.addresses.bonsai ?? '',
+            ...catalogAddresses(catalogByAccount.get(accountListKey(wallet.id, account.id)))
+          ])
+        ),
+        isPinned: account.isPinned || false,
+        isHidden: account.isHidden || false,
+        walletId: wallet.id,
+        walletName: formatWalletName(wallet, input.wallets)
+      }))
   )
   const filteredAccounts = accounts.filter(account =>
     matchesAccountSearch(account, input.searchQuery)
@@ -342,13 +346,10 @@ export function buildVisibleAccountList(input: {
     )
   )
   const sortedAccounts = [...filteredAccounts]
-  const retainedAccountKeys = new Set(
-    accounts.map(account => accountListKey(account.walletId, account.id))
-  )
   const query = input.searchQuery.trim().toLowerCase()
   const nativeAccounts = input.nativeAccounts
     .filter(account => {
-      if (retainedAccountKeys.has(accountListKey(account.walletId, account.accountId))) return false
+      if (accountOrder.has(accountListKey(account.walletId, account.accountId))) return false
       return (
         !query ||
         account.accountDisplayName.toLowerCase().includes(query) ||

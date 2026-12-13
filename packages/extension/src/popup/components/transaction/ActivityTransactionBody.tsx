@@ -1,8 +1,9 @@
 import { Icon } from '@iconify/react'
 import { useState, type ReactNode } from 'react'
 import { isExternalShieldDepositActivity } from '@/core/activity/activity-balance-domains'
+import { getZcashChainId } from '@/core/chains/registry'
 import type { ConfidentialFundingPlan } from '@/core/services/confidential-funding'
-import { detectAddressType, formatSortAddress } from '@/lib/format'
+import { formatSortAddress } from '@/lib/format'
 import { cn } from '@/lib/utils'
 import { getTransactionStatusToneClassName } from '@/lib/transaction-status-presentation'
 import {
@@ -252,11 +253,12 @@ function ActivityTransactionAccountRoute({ view }: { readonly view: ActivityTran
         <span className="flex items-center gap-1.5">
           {swap.sourceFundingSource === 'shielded' ? (
             <span className="text-sm">Zcash Shield</span>
+          ) : swap.sourceFundingSource ? (
+            <ZcashFundingBadge source={swap.sourceFundingSource} />
           ) : swap.sourceAccountMode === 'External' ? (
             <span className="text-sm">External</span>
           ) : (
             <AccountDomainBadge
-              chainFamily={swap.sourceFundingSource ? 'zcash' : undefined}
               domain={
                 swap.sourceAccountMode === 'Confidential'
                   ? 'private'
@@ -386,18 +388,12 @@ export function ActivityTransactionParties({
   const [privateCopyAddress, setPrivateCopyAddress] = useState<string | null>(null)
   const sender = view?.senderAddress
   const recipient = view?.recipient
-  const zcashReceiveSource =
-    view?.item.source === 'zcash-v1' && view.item.kind === 'receive'
-      ? recipient
-        ? detectAddressType(recipient)
-        : view.item.assetDomains?.length === 1
-          ? view.item.assetDomains[0] === 'shield'
-            ? 'shielded'
-            : view.item.assetDomains[0] === 'public'
-              ? 'transparent'
-              : null
-          : null
-      : null
+  const zcashReceive =
+    view?.item.kind === 'receive' &&
+    (view.item.snapshot?.recipient?.chainId ?? view.primaryChainId) ===
+      getZcashChainId(view.network)
+  const receiveDomain =
+    zcashReceive && view.item.assetDomains?.length === 1 ? view.item.assetDomains[0] : undefined
   return (
     <>
       {view?.fromLabel ? (
@@ -433,7 +429,7 @@ export function ActivityTransactionParties({
             {view.approvalTokenSymbol && (
               <span className="shrink-0 text-sm">{view.approvalTokenSymbol}</span>
             )}
-            {zcashReceiveSource && <ZcashFundingBadge source={zcashReceiveSource} />}
+            {zcashReceive && <ZcashFundingBadge address={recipient} />}
             <AddressValue
               address={recipient}
               url=""
@@ -447,9 +443,9 @@ export function ActivityTransactionParties({
             />
           </span>
         </DetailRow>
-      ) : zcashReceiveSource ? (
+      ) : receiveDomain === 'public' || receiveDomain === 'shield' ? (
         <DetailRow label="To">
-          <ZcashFundingBadge source={zcashReceiveSource} />
+          <AccountDomainBadge domain={receiveDomain} />
         </DetailRow>
       ) : reserveRows ? (
         <DetailRow label="To">

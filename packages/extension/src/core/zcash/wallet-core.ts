@@ -6,12 +6,16 @@
 
 import { ZcashWorkerClient, getWorkerClient } from '../worker/client'
 import { getNetworkConfig } from '@/lib/runtime-network'
+import { isBonsaiEnabled } from '@/infrastructure/chains/rpc-endpoints'
 import { safeBig } from '@/lib/big'
 import { logger } from '@/lib/logger'
 import { getShieldableTransparentBalance, getShieldInputAmountFromHistory } from './shielding'
 import { isRetryableWalletRpcError } from './wallet-rpc-errors'
 import { mapWasmAccountAddresses, mapWasmShieldedAddresses } from './account-addresses'
 import type {
+  BonsaiDiscovery,
+  BonsaiDiscoveryCheckpoint,
+  BonsaiTransferQuote,
   HardwarePcztPair,
   JournalReplayOptions,
   WalletSnapshotOptions,
@@ -20,7 +24,7 @@ import type {
   VotingMethod,
   ZcashTransactionContext
 } from '../worker/types'
-import type { TransferResult } from './transfer-result'
+import type { TransferEstimate, TransferResult } from './transfer-result'
 import type { FeeQuote, QuotedFeeEstimate } from '@/config/fee'
 import type { MaxTransferEstimate } from '../worker/types'
 import type {
@@ -303,6 +307,41 @@ export class ZcashWalletCore {
     return this.client.getAccountHdIndex(accountId)
   }
 
+  getBonsaiStatus() {
+    return this.client.getBonsaiStatus()
+  }
+
+  getBonsaiAccountPage(
+    accountId: number,
+    startIndex: number,
+    checkpoint?: BonsaiDiscoveryCheckpoint
+  ): Promise<BonsaiDiscovery> {
+    return this.client.getBonsaiAccountPage(accountId, startIndex, checkpoint)
+  }
+
+  async quoteBonsaiTransfer(
+    receiverIndex: number,
+    to: string,
+    amountZats?: string
+  ): Promise<BonsaiTransferQuote> {
+    const { accountId, accountIndex } = this
+    if (accountId === null) throw new Error('Account not initialized')
+    if (this.watchOnly || !this.isReady()) {
+      throw new Error('Bonsai quotes require an unlocked software wallet')
+    }
+    const quote = await this.client.quoteBonsaiTransfer({
+      accountId,
+      accountIndex,
+      receiverIndex,
+      to,
+      ...(amountZats === undefined ? {} : { amountZats })
+    })
+    if (this.accountId !== accountId || this.accountIndex !== accountIndex || this.watchOnly) {
+      throw new Error('Wallet account changed during Bonsai quote')
+    }
+    return quote
+  }
+
   async createAccount(
     seedPhrase: string,
     accountIndex: number,
@@ -502,11 +541,15 @@ export class ZcashWalletCore {
 
   async sendTransaction(
     params: SendTransactionParams,
+    approvedFeeZats: string,
     submissionDeadline?: number,
     approvedAccountIndex?: number,
     transactionContext?: ZcashTransactionContext,
-    transparentSpend?: RPCSchema['transaction.send']['request']['transparentSpend']
+    checkTransparentSpendability?: boolean,
+    nu8?: RPCSchema['transaction.send']['request']['nu8']
   ): Promise<TransferResult> {
+    if (nu8 && !isBonsaiEnabled(this.network))
+      throw new Error('Quantum-Safe payments are unavailable.')
     if (this.watchOnly) {
       throw new Error('Watch-only wallet: use the hardware signing flow (pcztCreate)')
     }
@@ -527,7 +570,9 @@ export class ZcashWalletCore {
         fundingSource: params.fundingSource,
         marginalFeeZats: params.marginalFeeZats,
         feeQuoteId: params.feeQuoteId,
-        ...(transparentSpend === undefined ? {} : { transparentSpend }),
+        approvedFeeZats,
+        ...(nu8 === undefined ? {} : { nu8 }),
+        ...(checkTransparentSpendability === undefined ? {} : { checkTransparentSpendability }),
         ...(submissionDeadline === undefined ? {} : { submissionDeadline })
       },
       transactionContext
@@ -547,8 +592,9 @@ export class ZcashWalletCore {
     marginalFeeZats: number | undefined,
     fundingSource: FundingSource = 'shielded',
     debugRequestId?: string,
-    feeQuoteId?: string
-  ): Promise<QuotedFeeEstimate> {
+    feeQuoteId?: string,
+    nu8?: true
+  ): Promise<QuotedFeeEstimate & Pick<TransferEstimate, 'quoteId'>> {
     if (this.accountId === null) {
       throw new Error('Account not initialized')
     }
@@ -561,12 +607,17 @@ export class ZcashWalletCore {
       fundingSource,
       marginalFeeZats,
       feeQuoteId,
+      ...(nu8 === undefined ? {} : { nu8 }),
       ...(debugRequestId === undefined ? {} : { debugRequestId })
     })
+    if (nu8 && estimate.amountZats !== amountZatoshis) {
+      throw new Error('Native NU8 transfer quote does not match the requested amount.')
+    }
     return {
       feeZats: estimate.feeZats,
       marginalFeeZats: estimate.marginalFeeZats,
-      feeQuote: estimate.feeQuote
+      feeQuote: estimate.feeQuote,
+      ...(nu8 && estimate.quoteId !== undefined ? { quoteId: estimate.quoteId } : {})
     }
   }
 
@@ -577,7 +628,8 @@ export class ZcashWalletCore {
     marginalFeeZats: number | undefined,
     fundingSource: FundingSource = 'shielded',
     debugRequestId?: string,
-    feeQuoteId?: string
+    feeQuoteId?: string,
+    nu8?: true
   ): Promise<MaxTransferEstimate> {
     if (this.accountId === null) {
       throw new Error('Account not initialized')
@@ -589,6 +641,7 @@ export class ZcashWalletCore {
       fundingSource,
       marginalFeeZats,
       feeQuoteId,
+      ...(nu8 === undefined ? {} : { nu8 }),
       ...(debugRequestId === undefined ? {} : { debugRequestId })
     })
   }

@@ -537,7 +537,7 @@ test('shares the automatic Confidential balance failure across subscribers witho
     await expect
       .poll(() => getPortfolioSnapshot(key).confidential.failure)
       .toEqual({
-        message: 'Shield account requires authorization',
+        message: 'Connect your Shield account to load balances.',
         code: 'authorization_required'
       })
     expect(messages.filter(message => message.action === 'refresh')).toEqual([

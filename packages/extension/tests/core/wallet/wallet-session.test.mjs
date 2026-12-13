@@ -424,6 +424,11 @@ for (const vendor of ['keystone', 'ledger']) {
     let epoch = 'unlock-1'
     let completeInspection = async () => {}
     let restored = 0
+    const hardwareAccount = {
+      id: 'hardware-account',
+      derivationIndex: 0,
+      addresses: { transparent: '', shielded: '' }
+    }
     try {
       useWalletStore.setState({
         currentWalletId: 'hardware-wallet',
@@ -433,7 +438,7 @@ for (const vendor of ['keystone', 'ledger']) {
             id: 'hardware-wallet',
             keySource: vendor,
             createdAt: 1,
-            accounts: [{ id: 'hardware-account', derivationIndex: 0 }]
+            accounts: [hardwareAccount]
           }
         ]
       })
@@ -451,6 +456,12 @@ for (const vendor of ['keystone', 'ledger']) {
       }
 
       assert.equal(runtime.isLocked(), true)
+      assert.equal(
+        await runtime.restoreFromCredentialSession('hardware-wallet', 'hardware-account'),
+        false
+      )
+      assert.equal(restored, 0)
+      hardwareAccount.addresses = { transparent: 't1-fixture', shielded: 'u1-fixture' }
       assert.equal(
         await runtime.restoreFromCredentialSession('hardware-wallet', 'hardware-account'),
         true

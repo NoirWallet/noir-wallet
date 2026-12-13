@@ -84,6 +84,48 @@ test.describe('Zcash wallet Background client', () => {
     }
   })
 
+  test('requires a receiver-bound quote for a Bonsai deposit and rejects a changed amount', async t => {
+    const originalChrome = globalThis.chrome
+    const quoteId = 'a'.repeat(64)
+    const sendMessage = t.mock.fn(async () => ({
+      success: true,
+      quoteId,
+      feeZats: '15000',
+      amountZats: '1000000'
+    }))
+    globalThis.chrome = { runtime: { sendMessage } }
+    try {
+      const input = { to: 'u1destination', fundingSource: 'bonsai' }
+      await expect(
+        zcashWalletRuntimeClient.estimateTransferFee({
+          ...input,
+          marginalFeeZats: 5000,
+          amount: '0.01'
+        })
+      ).rejects.toThrow(/funding source/)
+      await expect(
+        zcashWalletRuntimeClient.estimateMaxTransfer({ ...input, marginalFeeZats: 5000 })
+      ).rejects.toThrow(/funding source/)
+      expect(sendMessage.mock.callCount()).toBe(0)
+      const deposit = { ...input, sourceAddress: 'receiver-2', amount: '0.01', feeTier: 'standard' }
+      await expect(zcashWalletRuntimeClient.estimateDeposit(deposit)).resolves.toEqual({
+        amountZats: '1000000',
+        feeZats: '15000',
+        nu8: { intent: 'payment', sourceAddress: deposit.sourceAddress, feeZats: '15000', quoteId, max: false }
+      })
+      expect(sendMessage.mock.calls[0].arguments[0]).toMatchObject({
+        ...input,
+        sourceAddress: deposit.sourceAddress,
+        amount: deposit.amount
+      })
+      await expect(
+        zcashWalletRuntimeClient.estimateDeposit({ ...deposit, amount: '0.02' })
+      ).rejects.toThrow(/invalid NU8 quote/)
+    } finally {
+      globalThis.chrome = originalChrome
+    }
+  })
+
   test('preserves the Background sync-required fee failure as a typed error', async () => {
     const originalChrome = globalThis.chrome
     globalThis.chrome = {

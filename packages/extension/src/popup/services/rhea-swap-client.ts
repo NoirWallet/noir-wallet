@@ -24,8 +24,8 @@ import {
   type RheaSwapSubmissionView
 } from '@/core/services/rhea-swap'
 import type { RheaSwapTransactionBinding } from '@/core/transactions/domain'
+import type { FundingSource } from '@/types/wallet'
 import { EVM_MINIMUM_RETURN_NOTICE } from '@/core/chains/evm/runtime-contract'
-import { getRheaSwapMinimumAmountMessage } from '@/core/services/rhea-swap/rhea-swap-error'
 import { classifyError, isRpcEndpointError } from '@/lib/errors'
 import { EvmWalletClientError } from './evm-wallet-client'
 import {
@@ -33,7 +33,7 @@ import {
   isSwapQuotePriceMoved,
   isSwapQuoteTimeout,
   NO_SWAP_ROUTE_NOTICE,
-  readSwapErrorReason
+  isSwapRouteUnavailable
 } from './swap-quote-error-message'
 
 export function isInternalSwapProvider(router: string): boolean {
@@ -60,7 +60,6 @@ export class RheaSwapClientError extends Error {
   }
 }
 
-const SWAP_TEMPORARILY_UNAVAILABLE = 'Swap is temporarily unavailable.'
 const TEMPORARY_SWAP_RUNTIME_ERRORS = new Set([
   'Could not establish connection. Receiving end does not exist.',
   'The message port closed before a response was received.',
@@ -83,9 +82,7 @@ export function isRetryableSwapRead(error: unknown): boolean {
   if (isInvalidSwapResponse(error)) return true
   if (error instanceof EvmWalletClientError) return error.code === 'network-unavailable'
   if (error instanceof Error && TEMPORARY_SWAP_RUNTIME_ERRORS.has(error.message)) return true
-  return (
-    isSwapQuoteTimeout(error) || (!getSwapQuoteFailureMessage(error) && isRpcEndpointError(error))
-  )
+  return isSwapQuoteTimeout(error) || (!isSwapRouteUnavailable(error) && isRpcEndpointError(error))
 }
 
 export async function retrySwapRead<T>(
@@ -97,7 +94,6 @@ export async function retrySwapRead<T>(
     return await read()
   } catch (error) {
     if (!isCurrent() || !shouldRetry(error)) throw error
-    console.error(error)
     await new Promise<void>(resolve => setTimeout(resolve, 300))
     if (!isCurrent()) throw error
     return read()
@@ -115,30 +111,19 @@ function isMinimumReturnFailure(error: unknown): boolean {
 export function getRheaSwapErrorMessage(error: unknown): string {
   if (isMinimumReturnFailure(error)) return EVM_MINIMUM_RETURN_NOTICE
   if (
-    isInvalidSwapResponse(error) ||
-    (error instanceof Error && TEMPORARY_SWAP_RUNTIME_ERRORS.has(error.message))
+    error instanceof Error &&
+    (error.message === 'RHEA Swap quote does not match its request' ||
+      error.message === 'RHEA Swap build does not match its quote')
   ) {
-    return SWAP_TEMPORARILY_UNAVAILABLE
+    return 'The swap details changed. Get a new quote.'
   }
-  if (error instanceof EvmWalletClientError && error.code === 'network-unavailable') {
-    return 'Could not reach the source network. Please try again shortly.'
-  }
-  if (isSwapQuotePriceMoved(error))
-    return getSwapQuoteFailureMessage(error) ?? classifyError(error).userMessage
-  if (!(error instanceof RheaSwapClientError)) return classifyError(error).userMessage
-  if (error.message === 'RHEA Swap quote does not match its request') {
-    return 'Swap quote details could not be verified. Get a new quote.'
-  }
-  if (error.message === 'RHEA Swap build does not match its quote') {
-    return 'Swap transaction details differ from the quote. Get a new quote.'
-  }
-  if (error.message === 'The approval or Swap transaction reverted during simulation.') {
-    return NO_SWAP_ROUTE_NOTICE
-  }
-  return (
-    getSwapQuoteFailureMessage(error) ??
-    classifyError(new Error(readSwapErrorReason(error.message))).userMessage
-  )
+  return getSwapQuoteFailureMessage(error)
+}
+
+export function getSwapSubmissionErrorMessage(error: unknown): string {
+  return isRetryableSwapRead(error)
+    ? 'Check Activity for the latest transaction status.'
+    : classifyError(error).userMessage
 }
 
 export function getSwapPrepareRequoteMessage(stage: string, error: unknown): string | null {
@@ -158,16 +143,14 @@ export function getRheaSwapQuoteFailure(error: unknown): {
   message: string
   retryable: boolean
 } {
-  const specific = getSwapQuoteFailureMessage(error)
-  const minimum = error instanceof Error ? getRheaSwapMinimumAmountMessage(error.message) : null
+  const message = getRheaSwapErrorMessage(error)
   return {
-    message: isMinimumReturnFailure(error)
-      ? EVM_MINIMUM_RETURN_NOTICE
-      : (minimum ?? NO_SWAP_ROUTE_NOTICE),
+    message,
     retryable:
-      isRetryableSwapRead(error) ||
-      specific === 'Quote unavailable. Please try again.' ||
-      (!specific && classifyError(error).retryable)
+      message === 'Quote expired.' ||
+      (message === NO_SWAP_ROUTE_NOTICE &&
+        !isSwapRouteUnavailable(error) &&
+        (isRetryableSwapRead(error) || classifyError(error).retryable))
   }
 }
 
@@ -338,7 +321,7 @@ export function createRheaSwapClient(send: RuntimeMessenger) {
         | 'private-cross-chain-withdraw'
         | 'public-private-move'
         | 'public-private-send',
-      zcashFundingSource?: 'transparent' | 'shielded'
+      zcashFundingSource?: FundingSource
     ): Promise<RheaSwapQuoteView> => {
       const quoteRequest = parseRheaSwapQuoteRequest(requestValue)
       return request(

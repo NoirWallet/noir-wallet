@@ -38,7 +38,7 @@ import {
   requestKeystoneEvmPersonalSignature,
   requestKeystoneEvmTransactionSignature
 } from './keystone-evm-message-signing'
-import { queryOneClickOrderStatus } from './one-click-status'
+import { authorizeOneClickOrderOwner, queryOneClickOrderStatus } from './one-click-status'
 
 export function createBackgroundConfidentialFundingCoordinator(
   evmNetworks: readonly EvmNetworkConfig[],
@@ -52,7 +52,7 @@ export function createBackgroundConfidentialFundingCoordinator(
   nativeZecFunding?: Required<
     Pick<
       ConfidentialFundingCoordinatorOptions,
-      'getNativeZecActiveAccount' | 'broadcastZcashShieldDeposit'
+      'getNativeZecActiveAccount' | 'quoteZcashShieldDeposit' | 'broadcastZcashShieldDeposit'
     >
   >
 ): ConfidentialFundingCoordinator | null {
@@ -127,6 +127,7 @@ export function createBackgroundConfidentialFundingCoordinator(
   return new ConfidentialFundingCoordinator({
     network: DEFAULT_NETWORK,
     api: new ConfidentialFundingApi(config, near.rpcUrl, getRheaAccessTokens()),
+    authorizeOneClickOrderOwner,
     queryOneClickOrderStatus,
     store,
     getActiveGenerationId: async () => (await storage.getActivePointer())?.generationId ?? null,

@@ -3,7 +3,6 @@ import type { PortfolioAssetView, PortfolioChainView } from '@/core/portfolio'
 import { parseSupportedBitcoinAddress } from '@/core/chains/bitcoin'
 import { findAssetPrice } from '@/core/prices'
 import {
-  BitcoinWalletClientError,
   bitcoinWalletClient,
   type BitcoinTransferReview,
   type BitcoinTransferSubmission
@@ -264,7 +263,7 @@ export function useBitcoinSendTransfer({
       const summary = value.review.summary
       if (summary.schema !== 'bitcoin.psbt.v1') {
         await rejectPrepared(value)
-        setError('The wallet returned an invalid Bitcoin review.')
+        setError('Check the recipient and amount before continuing.')
         return
       }
       const recipientOutputs = summary.fields.outputs.filter(
@@ -275,7 +274,7 @@ export function useBitcoinSendTransfer({
         (!sendMaximum && recipientOutputs[0].amountSats !== amountRaw)
       ) {
         await rejectPrepared(value)
-        setError('The Bitcoin review does not match the requested transfer.')
+        setError('Check the recipient and amount before continuing.')
         return
       }
       pendingReview.current = value
@@ -348,14 +347,8 @@ export function useBitcoinSendTransfer({
       if (currentReleased) {
         setReview(null)
       }
-      const message =
-        cause instanceof BitcoinWalletClientError
-          ? getBitcoinSendPrepareError(cause)
-          : cause instanceof Error
-            ? cause.message
-            : 'The network fee could not be updated.'
-      setError(message)
-      throw new Error(message)
+      if (currentReleased) setError(getBitcoinSendPrepareError(cause))
+      throw cause
     } finally {
       setUpdatingFee(false)
     }

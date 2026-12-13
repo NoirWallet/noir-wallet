@@ -139,7 +139,7 @@ async function readBatch(
       continue
     }
     seen.add(row.assetId)
-    if (row.status !== 'fresh' || (row.source !== 'cex' && row.source !== 'rhea')) continue
+    if (row.status !== 'fresh') continue
     const priceUsd = typeof row.priceUsd === 'string' ? normalizeUsdPrice(row.priceUsd) : null
     const sourceUpdatedAt = parseSourceUpdatedAt(row.updatedAt)
     const walletIds = walletIdsByQueryId.get(row.assetId)

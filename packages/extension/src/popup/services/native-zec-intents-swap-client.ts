@@ -21,7 +21,10 @@ export function resolveNativeZecSwapQuoteOutput(
     review.destination.assetId !== input.destination.assetId ||
     review.destination.protocolAssetId !== input.destination.protocolAssetId ||
     review.quoteBinding.recipientType !== input.recipientType ||
-    review.quoteBinding.fundingSource !== input.fundingSource
+    review.quoteBinding.fundingSource !== input.fundingSource ||
+    review.quoteBinding.sourceAddress !== input.sourceAddress ||
+    review.sourceAddress !== input.sourceAddress ||
+    review.refundAddress !== input.refundAddress
   ) {
     return null
   }

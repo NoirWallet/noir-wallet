@@ -147,10 +147,10 @@ test('reversal loads the supported destination as a source before changing the p
     /reverse direction/
   )
   assert.equal(await loadReversedSwapPair({ ...input, isCancelled: () => true }), null)
-  await assert.rejects(
-    loadReversedSwapPair({ ...input, loadSources: async () => [] }),
-    /reverse direction/
-  )
+  assert.deepEqual(await loadReversedSwapPair({ ...input, loadSources: async () => [] }), {
+    tokenIn: zec,
+    tokenOut: destinationUsdc
+  })
   await assert.rejects(
     loadReversedSwapPair({
       ...input,

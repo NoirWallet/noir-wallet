@@ -55,17 +55,17 @@ function token() {
 test('shows the useful minimum from RHEA quote and swap errors', () => {
   expect(
     getRheaSwapErrorMessage(new RheaSwapClientError('RHEA Swap returned an invalid response'))
-  ).toBe('Swap is temporarily unavailable.')
+  ).toBe('No route found. Try a different amount or token.')
   expect(
     getRheaSwapErrorMessage(new RheaSwapClientError('RHEA Swap build does not match its quote'))
-  ).toBe('Swap transaction details differ from the quote. Get a new quote.')
+  ).toBe('The swap details changed. Get a new quote.')
   expect(
     getRheaSwapErrorMessage(
       new RheaSwapClientError('Temporary swap limits: minimum swap amount is $1,000')
     )
   ).toBe('Minimum swap amount is $1,000.')
   expect(getRheaSwapErrorMessage(new Error('Minimum swap amount is $1,000'))).toBe(
-    'Amount is below the current minimum for this Swap route.'
+    'Minimum swap amount is $1,000.'
   )
   expect(
     getRheaSwapErrorMessage(
@@ -74,7 +74,7 @@ test('shows the useful minimum from RHEA quote and swap errors', () => {
         'RHEA Swap quote expired. Get a new quote and review it again.'
       )
     )
-  ).toBe('Swap quote expired. Get a new quote and review it again.')
+  ).toBe('Quote expired.')
   expect(isSwapQuotePriceMoved(new RheaSwapClientError('Slippage tolerance exceeded'))).toBe(false)
 })
 

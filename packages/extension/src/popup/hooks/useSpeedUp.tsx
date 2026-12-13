@@ -126,6 +126,7 @@ export function useSpeedUp() {
         }
         const tx = transactions.find(transaction => transaction.id === opened.tx.id)
         if (!tx) return
+        const fundingSource = tx.fromType ?? 'shielded'
 
         try {
           const quote = await zcashWalletRuntimeClient.getFeeQuote()
@@ -147,7 +148,7 @@ export function useSpeedUp() {
             ? await zcashWalletRuntimeClient.estimateMaxTransfer({
                 to: tx.to,
                 memo: tx.memo,
-                fundingSource: tx.fromType ?? 'shielded',
+                fundingSource,
                 marginalFeeZats,
                 feeQuoteId
               })
@@ -155,7 +156,7 @@ export function useSpeedUp() {
                 to: tx.to,
                 amount,
                 memo: tx.memo,
-                fundingSource: tx.fromType ?? 'shielded',
+                fundingSource,
                 marginalFeeZats,
                 feeQuoteId
               })
@@ -199,14 +200,14 @@ export function useSpeedUp() {
         const eventOptions = {
           chain: 'zcash' as const,
           inputSymbol: 'ZEC',
-          extra: { funding_source: tx.fromType ?? 'shielded', kind: 'send' }
+          extra: { funding_source: fundingSource, kind: 'send' }
         }
         sendAnalyticsEvent(ANALYTICS_EVENTS.SEND_SUBMITTED, eventOptions)
         const result = await sendTransaction({
           to: tx.to,
           amount,
           from: tx.from,
-          fromType: tx.fromType ?? 'shielded',
+          fromType: fundingSource,
           memo: tx.memo,
           fee,
           marginalFeeZats,
@@ -214,7 +215,7 @@ export function useSpeedUp() {
           feeTier,
           replacesTransactionId: tx.id,
           expectedAccountKey: opened.accountKey,
-          analytics: { fundingSource: tx.fromType ?? 'shielded' },
+          analytics: { fundingSource },
           onCreated: (transaction, accountKey) => {
             if (useTransactionResultStore.getState().data !== pendingResult) return
             updateStep('pending', {

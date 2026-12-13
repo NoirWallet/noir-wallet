@@ -28,6 +28,7 @@ import {
 import { credentialSession } from './credential-session'
 import type { OneClickAccount, OneClickTokenScope } from './one-click-status-client'
 import type { OneClickChallenge } from '@/services/swap/one-click-status-api'
+import type { FundingSource } from '@/types/wallet'
 
 const storage = new IndexedDbStorageV2Repository()
 const evmSigner = new EvmMultichainSigningClient({ credentials: credentialSession })
@@ -95,7 +96,7 @@ async function runZcashOneClickIdentity<T>(
 export async function resolveZcashOneClickViewer(
   scope: OneClickAccount,
   refundTo: string,
-  fundingSource: 'transparent' | 'shielded'
+  fundingSource: FundingSource
 ): Promise<OneClickViewer | undefined> {
   const owner = await loadOneClickWallet(scope)
   if (!owner || owner.wallet.keySource === 'ledger' || owner.wallet.keySource === 'keystone') {

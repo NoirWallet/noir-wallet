@@ -7,6 +7,7 @@ import { assetPriceClient } from '@/store/price'
 import { useSwapPreferences } from '@/store/swap-store'
 import {
   getSwapCatalogDisplaySeeds,
+  getNativeZecSwapToken,
   mergeTokenCatalogs,
   readCachedTokenCatalogByChain,
   loadTokenCatalogByChain,
@@ -633,20 +634,28 @@ export function useSwapState(
     []
   )
 
-  const selectTokenPairForModeChange = useCallback(
+  const getNativeZecSource = useCallback(
+    () =>
+      getNativeZecSwapToken(
+        sourceCatalog,
+        selectorSourceCatalog.current,
+        crossChainDestinationCatalog
+      ),
+    [sourceCatalog, crossChainDestinationCatalog]
+  )
+
+  const selectTokenPair = useCallback(
     (nextTokenIn: RheaSwapToken, nextTokenOut: RheaSwapToken | null) => {
-      inputRevision.current += 1
-      switchRequestSequence.current += 1
-      setTokenIn(nextTokenIn)
+      selectionEdited.current = true
+      setSourceCatalog(previous =>
+        mergeSelectedSwapSourceCatalog(previous, selectorSourceCatalog.current, nextTokenIn)
+      )
       setSelectedSourceAssetId(nextTokenIn.assetId)
-      setTokenOut(nextTokenOut?.assetId === nextTokenIn.assetId ? null : nextTokenOut)
-      setAmountIn('')
-      setAmountOut('')
+      setTokenPair(nextTokenIn, nextTokenOut)
       setRecipientAddressState('')
       setDepositAddress('')
-      setQuoteError(null)
     },
-    []
+    [setTokenPair]
   )
 
   const setProvisionalTokenIn = useCallback((token: RheaSwapToken) => {
@@ -823,7 +832,8 @@ export function useSwapState(
     retryTokenCatalog,
     resetSwap,
     setTokenPair,
-    selectTokenPairForModeChange,
+    getNativeZecSource,
+    selectTokenPair,
     setProvisionalTokenIn,
     selectTokenIn,
     selectTokenOut,

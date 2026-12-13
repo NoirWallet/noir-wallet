@@ -1,7 +1,7 @@
 import { useEffect, useRef, type RefObject } from 'react'
 import type { SwapApprovalContinuation } from '@/background/swap-approval-continuation'
 import type { RheaSwapQuoteView } from '@/core/services/rhea-swap'
-import { getRheaSwapErrorMessage, isRetryableSwapRead } from '@/popup/services/rhea-swap-client'
+import { isRetryableSwapRead } from '@/popup/services/rhea-swap-client'
 import {
   continueSubmittedSwapApproval,
   getSubmittedSwapApprovalChainId,
@@ -75,7 +75,7 @@ export function useSwapApprovalContinuation({
       if (requestSequence !== sequence.current) return
       console.error(error)
       if (automatic && isRetryableSwapRead(error)) return 'pending'
-      onError({ message: getRheaSwapErrorMessage(error), approvalFailed: false })
+      onError({ message: 'Check the swap details before continuing.', approvalFailed: false })
     } finally {
       preparing.current = false
       onPreparing(false)
@@ -104,7 +104,7 @@ export function useSwapApprovalContinuation({
         if (!active) return
         if (status.status === 'failed') {
           console.error(status.failure ?? 'Token approval failed')
-          onError({ message: 'Token approval failed. Start a new Swap.', approvalFailed: true })
+          onError({ message: 'Approve the token again to continue.', approvalFailed: true })
           return
         }
         if (status.status === 'pending') {

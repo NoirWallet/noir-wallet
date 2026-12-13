@@ -60,11 +60,11 @@ In Private/Confidential mode, native-asset sends, ERC-20 `transfer`, and support
 | Confidential abstract balance                      | 1Click direct API        | `/account/balances`                                                               |
 | Deposit/Withdraw quote                             | RHEA 1Click proxy        | `/quote` with `confidentiality: basic`                                            |
 | Withdraw Intent                                    | RHEA 1Click proxy        | `/generate-intent`, `/submit-intent`                                              |
-| Deposit and Withdraw order status                  | RHEA Cross-chain DEX     | `/api/swap/order-status?orderId=<depositAddress>&router=nearintents&chainId=<id>` |
+| Shield order status                                | RHEA 1Click proxy        | `/status/owner?depositAddress=<depositAddress>` with `depositMemo` where supplied |
 | Main/PEA on-chain balance, nonce, and confirmation | Current EVM RPC registry | Standard EVM JSON-RPC                                                             |
 | PEA Swap and dApp Confidential transfer            | RHEA Cross-chain SDK/API | Quote, prepare, submit, and order status                                          |
 
-The order ID for this route is the quote's deposit address. 1Click `/status?depositAddress=...` is not its order-status API; a request to that endpoint usually indicates an outdated extension build.
+Shield order tracking requires a separate read-only authorization. If a hardware swap needs this authorization, open the original order in Activity and select **Continue**. Do not start another swap.
 
 ## 4. Local Setup
 
@@ -112,7 +112,7 @@ Open the Noir Wallet Service Worker inspector from `chrome://extensions`. Releva
 | ------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
 | `Another Private transfer is already using this source asset` | Inspect the source asset's nonterminal `confidential_funding_plan:`; do not delete a signed plan.                                   |
 | 1Click `/status` returns 404                                  | Check for an old `dist/` build, stale Service Worker, or cached extension package.                                                  |
-| On-chain deposit succeeded but the page reports failure       | Compare the EVM receipt, RHEA `order-status`, and 1Click `/account/balances`. Do not fill gaps with Private Indexer data.           |
+| On-chain deposit succeeded but the page reports failure       | Compare the EVM receipt, 1Click `/status/owner`, and `/account/balances`. Do not fill gaps with Private Indexer data.               |
 | Plan remains in `needs-auth`                                  | Check 1Click 401/403, session-key clearing, and whether the wallet is unlocked.                                                     |
 | Confidential abstract balance disappeared                     | Check `/account/balances` and the five-minute cache. Do not infer the abstract balance from PEA on-chain assets.                    |
 | Activity remains Confirming                                   | Check the EVM receipt and local Transaction V2 graph, then the RHEA status of each Confidential batch.                              |

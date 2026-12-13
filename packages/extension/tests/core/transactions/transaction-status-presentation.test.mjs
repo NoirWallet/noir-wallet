@@ -216,7 +216,7 @@ test('only exceptional states use warning or error, while cancellation stays neu
     tone: 'neutral'
   })
   expect(getOnchainTransactionStatusPresentation('signed', false)).toMatchObject({
-    label: 'Needs broadcast',
+    label: 'Ready to send',
     tone: 'warning',
     resultStatus: 'warning'
   })

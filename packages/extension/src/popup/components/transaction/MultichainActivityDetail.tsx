@@ -34,6 +34,7 @@ import {
 import { toast } from '@/store/toast-store'
 import { DetailRow } from '../common/DetailRow'
 import { AccountDomainBadge } from '../account/AccountDomainBadge'
+import { ZcashFundingBadge } from '../zcash/ZcashFundingBadge'
 import { Button } from '../ui/button'
 import {
   getActivityApprovalDetails,
@@ -57,6 +58,7 @@ import { ActivityTransactionBody } from './ActivityTransactionBody'
 import { buildActivityTransactionView } from '@/popup/services/activity-transaction-model'
 import { resolveScopedZcashActivityTransaction } from '@/popup/services/zcash-activity-detail'
 import { InlineError } from '../common/InlineError'
+import { RETRY_TRANSFER_NOTICE } from '@/popup/services/onchain-transaction-result'
 import { swapApprovalContinuationClient } from '@/popup/services/swap-approval-continuation-client'
 import { useActiveAccountNetworks } from '@/popup/hooks/useActiveAccountNetworks'
 import { resolveEffectiveActiveAccountIdentity } from '@/popup/lib/effective-active-account'
@@ -88,7 +90,7 @@ export function MultichainActivityDetail({
   const [observedItem, setVisibleItem] = useState(item)
   const visibleItem = selectActivityObservation(observedItem, item)
   const [retrying, setRetrying] = useState(false)
-  const [retryOutcome, setRetryOutcome] = useState<'broadcast' | 'pending' | 'failed' | null>(null)
+  const [retryFailed, setRetryFailed] = useState(false)
   const [privateFundingNeedsAuth, setPrivateFundingNeedsAuth] = useState(false)
   const [confidentialPlan, setConfidentialPlan] = useState<ConfidentialFundingPlan | null>(null)
   const [resumingPrivateFunding, setResumingPrivateFunding] = useState(false)
@@ -491,7 +493,7 @@ export function MultichainActivityDetail({
 
   const handleRetryBroadcast = async () => {
     setRetrying(true)
-    setRetryOutcome(null)
+    setRetryFailed(false)
     try {
       const transactionId = parseTransactionId(visibleItem.id)
       const submission =
@@ -510,9 +512,9 @@ export function MultichainActivityDetail({
         throw new Error('Invalid Activity recovery transition')
       }
       setVisibleItem(nextItem)
-      setRetryOutcome(nextItem.status === 'broadcast' ? 'broadcast' : 'pending')
-    } catch {
-      setRetryOutcome('failed')
+    } catch (error) {
+      console.error('[Activity] Resume failed', error)
+      setRetryFailed(true)
     } finally {
       setRetrying(false)
     }
@@ -568,10 +570,8 @@ export function MultichainActivityDetail({
             ? 'Shield transfer resumed'
             : 'Confidential funding resumed'
       )
-    } catch (error) {
-      toast.error(
-        error instanceof Error ? error.message : 'Confidential funding could not continue'
-      )
+    } catch {
+      toast.error('Could not resume the transfer. Check its status before trying again.')
     } finally {
       setResumingPrivateFunding(false)
     }
@@ -585,8 +585,8 @@ export function MultichainActivityDetail({
       setConfidentialPlan(plan)
       setPrivateFundingNeedsAuth(plan.phase === 'needs-auth')
       if (needsConfidentialSubmissionCheck(plan)) toast.info('No update yet. Check again later.')
-    } catch (error) {
-      toast.error(error instanceof Error ? error.message : 'Transfer status is unavailable')
+    } catch {
+      toast.error('Transfer status is unavailable. Check again later.')
     } finally {
       setCheckingPrivateFunding(false)
     }
@@ -626,7 +626,11 @@ export function MultichainActivityDetail({
         {visibleItem.kind === 'shield' && !visibleItem.snapshot?.shield && (
           <DetailRow label="Privacy">
             <span className="flex items-center gap-1.5">
-              <AccountDomainBadge domain="public" chainFamily="zcash" />
+              {sharedView.senderAddress ? (
+                <ZcashFundingBadge address={sharedView.senderAddress} />
+              ) : (
+                <AccountDomainBadge domain="public" />
+              )}
               <Icon icon="lucide:arrow-right" width={13} height={13} className="text-muted" />
               <AccountDomainBadge domain="shield" />
             </span>
@@ -678,36 +682,13 @@ export function MultichainActivityDetail({
           <Icon icon="lucide:arrow-up-right" width={15} height={15} />
         </a>
       )}
-      {retryOutcome === 'broadcast' && (
-        <p role="status" className="mt-4 text-center text-xs text-muted">
-          Broadcast submitted. Background monitoring will continue.
-        </p>
-      )}
-      {retryOutcome === 'pending' && recoveryAction === 'none' && (
-        <p role="status" className="mt-4 text-center text-xs text-warning">
-          The network has not accepted this transaction yet. You can retry the same signed
-          transaction.
-        </p>
-      )}
-      {retryOutcome === 'failed' && recoveryAction === 'none' && (
-        <p role="alert" className="mt-4 text-center text-xs text-danger">
-          Broadcast retry failed. Check the network and try again.
-        </p>
-      )}
       {recoveryAction !== 'none' && (
         <InlineError
           className="mt-4"
-          message={
-            retryOutcome === 'failed'
-              ? 'Broadcast retry failed. Check the network and try again.'
-              : retryOutcome === 'pending'
-                ? 'The network has not accepted this transaction yet.'
-                : 'Broadcast was interrupted.'
-          }
+          message={retryFailed ? RETRY_TRANSFER_NOTICE : 'Your signed transaction is saved.'}
           onRetry={handleRetryBroadcast}
           retrying={retrying}
-          retryLabel="Retry broadcast"
-          tone={retryOutcome === 'failed' ? 'error' : 'warning'}
+          tone="warning"
         />
       )}
       {onSpeedUp && getTransactionRecoveryAction(scopedZcashRecord ?? undefined) === 'speed_up' && (
@@ -753,13 +734,13 @@ export function MultichainActivityDetail({
           message={
             canCheckSubmission
               ? canRetrySubmission
-                ? 'Transfer submission needs a retry.'
-                : 'Submission window ended. Check the transfer status.'
+                ? 'Your transfer is ready to send again.'
+                : 'Check whether your transfer went through.'
               : 'Switch to this Account to check the transfer.'
           }
           onRetry={canCheckSubmission ? () => void handleCheckPrivateFunding() : undefined}
           retrying={checkingPrivateFunding}
-          retryLabel={canRetrySubmission ? 'Retry submission' : 'Check status'}
+          retryLabel={canRetrySubmission ? 'Try again' : 'Check status'}
           tone="warning"
         />
       )}

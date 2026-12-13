@@ -152,7 +152,7 @@ test('RHEA batch prices keep valid rows when siblings or entire groups fail', as
       badDecimal,
       numericPrice,
       wrongTime,
-      wrongSource,
+      fourMemeAsset,
       duplicate
     ] = body.assetIds
     return Response.json({
@@ -161,7 +161,7 @@ test('RHEA batch prices keep valid rows when siblings or entire groups fail', as
         batchPrice(badDecimal, { priceUsd: '0' }),
         batchPrice(numericPrice, { priceUsd: 1 }),
         batchPrice(wrongTime, { updatedAt: '2026-02-30T01:00:00Z' }),
-        batchPrice(wrongSource, { source: 'unrecognized' }),
+        batchPrice(fourMemeAsset, { source: 'fourmeme' }),
         batchPrice(duplicate),
         batchPrice(duplicate, { priceUsd: '1' }),
         batchPrice(assetIds[0]),
@@ -175,7 +175,8 @@ test('RHEA batch prices keep valid rows when siblings or entire groups fail', as
     { assetIds: assetIds.slice(50, 100) },
     { assetIds: assetIds.slice(100) }
   ])
-  expect(quotes.map(quote => quote.assetId)).toEqual([assetIds[100]])
+  expect(quotes.map(quote => quote.assetId).sort()).toEqual([assetIds[100], assetIds[106]])
+  expect(quotes.every(isRheaBatchPrice)).toBe(true)
 })
 
 test('uses fetch time for RHEA batch freshness and source time for existing wallet quotes', () => {

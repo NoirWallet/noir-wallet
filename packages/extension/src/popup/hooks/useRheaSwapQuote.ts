@@ -142,7 +142,6 @@ export function useRheaSwapQuote({
       } catch (error) {
         if (!isCurrent()) return
         const failure = getRheaSwapQuoteFailure(error)
-        console.error(error)
         reviewRefreshTarget.current = null
         if (refreshingReview) {
           setTransferPreparationError(failure.message)

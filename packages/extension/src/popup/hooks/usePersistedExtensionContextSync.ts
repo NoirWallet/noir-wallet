@@ -1,4 +1,5 @@
 import { useEffect } from 'react'
+import { useBonsaiEnabled } from './usePortfolioSnapshot'
 import { SETTINGS_STORAGE_KEY, useSettingsStore } from '@/store/settings-store'
 import { SWAP_PREFERENCES_STORAGE_KEY, useSwapPreferences } from '@/store/swap-store'
 import { useTransactionResultStore } from '@/store/transaction-result-store'
@@ -20,6 +21,7 @@ export function usePersistedExtensionContextSync(): void {
   const walletId = useWalletStore(state => state.currentWalletId)
   const accountId = useWalletStore(state => state.currentAccountId)
   const network = useWalletStore(state => state.currentNetwork)
+  useBonsaiEnabled(network)
 
   useEffect(() => {
     let queue: Promise<void> = Promise.resolve()
