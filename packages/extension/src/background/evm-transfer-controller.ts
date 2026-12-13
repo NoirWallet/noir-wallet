@@ -160,7 +160,8 @@ export class BackgroundEvmTransferController {
     executionModeValue: unknown = 'main',
     executionAccount?: PeaEvmExecutionAccount,
     rheaSwapBindingValue?: unknown,
-    debugRequestId?: string
+    debugRequestId?: string,
+    ignoredPendingTransactionIdValue?: string
   ): Promise<BackgroundEvmTransferReview> {
     const intent = parseEvmTransferIntent(intentValue)
     const nearIntentsBinding =
@@ -173,6 +174,10 @@ export class BackgroundEvmTransferController {
         : parseRheaSwapTransactionBinding(rheaSwapBindingValue)
     const feeSelection =
       feeSelectionValue === undefined ? undefined : parseEvmFeeSelection(feeSelectionValue)
+    const ignoredPendingTransactionId =
+      ignoredPendingTransactionIdValue === undefined
+        ? undefined
+        : parseTransactionId(ignoredPendingTransactionIdValue)
     if (executionModeValue !== 'main' && executionModeValue !== 'private') {
       throw new Error('Invalid EVM transfer execution mode')
     }
@@ -222,7 +227,8 @@ export class BackgroundEvmTransferController {
             ...(nearIntentsBinding === undefined ? {} : { nearIntentsBinding }),
             ...(scopedRheaSwapBinding === undefined
               ? {}
-              : { rheaSwapBinding: scopedRheaSwapBinding })
+              : { rheaSwapBinding: scopedRheaSwapBinding }),
+            ...(ignoredPendingTransactionId === undefined ? {} : { ignoredPendingTransactionId })
           })
         )
       )
@@ -309,7 +315,8 @@ export class BackgroundEvmTransferController {
     executionAccount?: PeaEvmExecutionAccount,
     executionModeValue: unknown = 'main',
     debugRequestId?: string,
-    reviewedFeeBudget?: EvmReviewedFeeBudget
+    reviewedFeeBudget?: EvmReviewedFeeBudget,
+    ignoredPendingTransactionIdValue?: string
   ): Promise<BackgroundEvmTransferReview> {
     const intent = parseEvmContractCallIntent(intentValue)
     const rheaSwapBinding =
@@ -319,6 +326,10 @@ export class BackgroundEvmTransferController {
     const feeSelection = parseEvmFeeSelection(
       feeSelectionValue ?? { kind: 'tier', tier: 'standard' }
     )
+    const ignoredPendingTransactionId =
+      ignoredPendingTransactionIdValue === undefined
+        ? undefined
+        : parseTransactionId(ignoredPendingTransactionIdValue)
     if (executionModeValue !== 'main' && executionModeValue !== 'private') {
       throw new Error('Invalid EVM contract call execution mode')
     }
@@ -360,6 +371,7 @@ export class BackgroundEvmTransferController {
             ...(selectedExecutionAccount === undefined
               ? {}
               : { executionAccount: selectedExecutionAccount }),
+            ...(ignoredPendingTransactionId === undefined ? {} : { ignoredPendingTransactionId }),
             ...(context.keyDomainSource.kind === 'hardware'
               ? {
                   signingMode:

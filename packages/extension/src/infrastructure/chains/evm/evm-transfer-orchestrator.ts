@@ -155,6 +155,8 @@ export interface PrepareEvmTransferInput {
   readonly replacementMayBeUnknown?: boolean
   readonly speedUpOf?: TransactionGraph
   readonly nonceRecoveryNonce?: string
+  /** Unbroadcast review being replaced. It must not consume the next nonce. */
+  readonly ignoredPendingTransactionId?: TransactionId
 }
 
 export interface EvmNonceRecoveryState {
@@ -721,7 +723,9 @@ export class EvmTransferOrchestrator {
             normalizeScope(input.chainAccount.scope),
             input.chainAccount.scope.chainId,
             sender,
-            input.signal
+            input.signal,
+            undefined,
+            input.ignoredPendingTransactionId
           )
     const sharedBuildInput = {
       chainId: input.chainAccount.scope.chainId,
@@ -1165,7 +1169,8 @@ export class EvmTransferOrchestrator {
     chainId: ChainId,
     sender: string,
     signal?: AbortSignal,
-    protectedTransactionId?: TransactionId
+    protectedTransactionId?: TransactionId,
+    ignoredTransactionId?: TransactionId
   ): Promise<string> {
     const queue = await this.readNonceQueue(scope, chainId, sender, signal)
     if (queue.uncertainHead) {
@@ -1178,6 +1183,10 @@ export class EvmTransferOrchestrator {
       protectedTransactionId
     )
     for (const pending of pendingRecords) {
+      // The review being replaced has not been broadcast, so its nonce stays available.
+      if (ignoredTransactionId !== undefined && pending.transactionId === ignoredTransactionId) {
+        continue
+      }
       if (pending.phase === 'signed') {
         const graph = await this.pendingStore.getReviewGraph(pending.transactionId)
         const sameScope =

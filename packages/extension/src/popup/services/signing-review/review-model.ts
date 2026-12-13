@@ -43,6 +43,7 @@ export interface TokenAuthorizationReview {
     readonly symbol: string | null
     readonly amount: string
     readonly unlimited: boolean
+    readonly chainRead: boolean
     readonly expiration?: string
   }[]
 }

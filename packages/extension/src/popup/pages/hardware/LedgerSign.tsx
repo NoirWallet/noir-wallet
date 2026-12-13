@@ -33,6 +33,8 @@ import {
   formatHardwareSigningError,
   isHardwareDeviceSelectionCancelled
 } from '@/lib/hardware-signing-error'
+import { findBuiltinEvmNetworkConfig } from '@/config/networks'
+import { bundledTrustedErc20Metadata } from '@/popup/services/signing-review/evm-review-metadata'
 import {
   LEDGER_DEVICE_BUSY_MESSAGE,
   LEDGER_SELECTION_CANCELLED_MESSAGE,
@@ -275,6 +277,14 @@ export function LedgerSign() {
     })
     const blocked = buildSigningSummaryReviewModel(view.summary).level === 'blocked'
     const presentation = ledgerSignConfirmPresentation(link.status, blocked)
+    const evmReview = view.summary.schema.startsWith('evm.') === true
+    const evmNetwork = evmReview
+      ? (findBuiltinEvmNetworkConfig(networkMode, view.scope.chainId) ??
+        findBuiltinEvmNetworkConfig(
+          networkMode === 'mainnet' ? 'testnet' : 'mainnet',
+          view.scope.chainId
+        ))
+      : undefined
     return (
       <SigningSummaryReview
         summary={view.summary}
@@ -287,6 +297,30 @@ export function LedgerSign() {
           view.origin
             ? { kind: 'dapp', domain: new URL(view.origin).hostname, pageUrl: view.origin }
             : { kind: 'wallet' }
+        }
+        evmPresentation={
+          evmReview
+            ? {
+                tokenMetadata: bundledTrustedErc20Metadata(
+                  evmNetwork?.networkMode ?? networkMode,
+                  view.summary.chainId
+                ),
+                ...(view.displayTokenMetadata
+                  ? { displayTokenMetadata: view.displayTokenMetadata }
+                  : {}),
+                ...(evmNetwork
+                  ? {
+                      nativeCurrency: {
+                        symbol: evmNetwork.nativeCurrency.symbol,
+                        decimals: evmNetwork.nativeCurrency.decimals
+                      }
+                    }
+                  : {})
+              }
+            : undefined
+        }
+        typedDataJson={
+          view.request.kind === 'typed-data' ? JSON.stringify(view.request.typedData) : undefined
         }
         walletTitle={purposeTitle}
         confirmLabel={presentation.label}
