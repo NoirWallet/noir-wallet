@@ -1360,9 +1360,10 @@ export class WebWallet {
    * @param {number} receiver_index
    * @param {string} recipient
    * @param {bigint | null} [value_zats]
+   * @param {number | null} [expiry_delta_blocks]
    * @returns {BonsaiTransferQuote}
    */
-  bonsai_estimate_transfer(account_id, receiver_index, recipient, value_zats) {
+  bonsai_estimate_transfer(account_id, receiver_index, recipient, value_zats, expiry_delta_blocks) {
     const ptr0 = passStringToWasm0(recipient, wasm.__wbindgen_export, wasm.__wbindgen_export2)
     const len0 = WASM_VECTOR_LEN
     const ret = wasm.webwallet_bonsai_estimate_transfer(
@@ -1372,7 +1373,8 @@ export class WebWallet {
       ptr0,
       len0,
       !isLikeNone(value_zats),
-      isLikeNone(value_zats) ? BigInt(0) : value_zats
+      isLikeNone(value_zats) ? BigInt(0) : value_zats,
+      isLikeNone(expiry_delta_blocks) ? Number.MAX_SAFE_INTEGER : expiry_delta_blocks >>> 0
     )
     return takeObject(ret)
   }
@@ -1419,9 +1421,18 @@ export class WebWallet {
    * @param {number} receiver_index
    * @param {string} recipient
    * @param {string} approved_quote_id
+   * @param {number | null} [expiry_delta_blocks]
    * @returns {TransferResult}
    */
-  bonsai_send_all(account_id, phrase, passphrase, receiver_index, recipient, approved_quote_id) {
+  bonsai_send_all(
+    account_id,
+    phrase,
+    passphrase,
+    receiver_index,
+    recipient,
+    approved_quote_id,
+    expiry_delta_blocks
+  ) {
     const ptr0 = passStringToWasm0(phrase, wasm.__wbindgen_export, wasm.__wbindgen_export2)
     const len0 = WASM_VECTOR_LEN
     const ptr1 = passStringToWasm0(passphrase, wasm.__wbindgen_export, wasm.__wbindgen_export2)
@@ -1445,7 +1456,8 @@ export class WebWallet {
       ptr2,
       len2,
       ptr3,
-      len3
+      len3,
+      isLikeNone(expiry_delta_blocks) ? Number.MAX_SAFE_INTEGER : expiry_delta_blocks >>> 0
     )
     return takeObject(ret)
   }
@@ -1467,6 +1479,7 @@ export class WebWallet {
    * @param {string} recipient
    * @param {string} approved_quote_id
    * @param {bigint | null} [value_zats]
+   * @param {number | null} [expiry_delta_blocks]
    * @returns {TransferResult}
    */
   bonsai_transfer(
@@ -1476,7 +1489,8 @@ export class WebWallet {
     receiver_index,
     recipient,
     approved_quote_id,
-    value_zats
+    value_zats,
+    expiry_delta_blocks
   ) {
     const ptr0 = passStringToWasm0(phrase, wasm.__wbindgen_export, wasm.__wbindgen_export2)
     const len0 = WASM_VECTOR_LEN
@@ -1503,7 +1517,8 @@ export class WebWallet {
       ptr3,
       len3,
       !isLikeNone(value_zats),
-      isLikeNone(value_zats) ? BigInt(0) : value_zats
+      isLikeNone(value_zats) ? BigInt(0) : value_zats,
+      isLikeNone(expiry_delta_blocks) ? Number.MAX_SAFE_INTEGER : expiry_delta_blocks >>> 0
     )
     return takeObject(ret)
   }

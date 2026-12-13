@@ -8196,12 +8196,9 @@ async function handleBackgroundZcashTx(params: {
       }
       logger.info(`${actionLabel} broadcast completed`, walletId, accountId)
 
-      const expiryHeight =
-        claim?.execution?.kind === 'bonsai'
-          ? undefined
-          : await computeExpiryHeight(() =>
-              withTimeout(walletCore.getLatestBlock(), 3_000, 'Transaction expiry height')
-            )
+      const expiryHeight = await computeExpiryHeight(() =>
+        withTimeout(walletCore.getLatestBlock(), 3_000, 'Transaction expiry height')
+      )
       const isCrossChain = isIntentsSettledTransaction(txType)
       const isOnChainTx = action === 'send' || action === 'shield' || txType === 'supply'
 

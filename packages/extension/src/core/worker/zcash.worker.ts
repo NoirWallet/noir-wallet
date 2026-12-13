@@ -973,7 +973,8 @@ self.addEventListener('message', async (event: MessageEvent<RPCRequest<RPCMethod
             accountId,
             receiverIndex,
             to,
-            valueZats
+            valueZats,
+            DEFAULT_EXPIRY_DELTA_BLOCKS
           )
           if (
             !quote ||
@@ -1801,7 +1802,8 @@ self.addEventListener('message', async (event: MessageEvent<RPCRequest<RPCMethod
                 accountId,
                 nu8.receiverIndex,
                 to,
-                value
+                value,
+                DEFAULT_EXPIRY_DELTA_BLOCKS
               )
               if (
                 quote.quoteId !== nu8.quoteId ||
@@ -1821,7 +1823,8 @@ self.addEventListener('message', async (event: MessageEvent<RPCRequest<RPCMethod
                   nu8.receiverIndex,
                   to,
                   nu8.quoteId,
-                  value
+                  value,
+                  DEFAULT_EXPIRY_DELTA_BLOCKS
                 )
               )
             } catch (error) {

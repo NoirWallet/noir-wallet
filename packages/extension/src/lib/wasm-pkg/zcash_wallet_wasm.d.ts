@@ -517,7 +517,8 @@ export class WebWallet {
     account_id: number,
     receiver_index: number,
     recipient: string,
-    value_zats?: bigint | null
+    value_zats?: bigint | null,
+    expiry_delta_blocks?: number | null
   ): Promise<BonsaiTransferQuote>
   /**
    * Read confirmed Bonsai UTXOs for the supplied receiver from the configured network.
@@ -541,7 +542,8 @@ export class WebWallet {
     passphrase: string,
     receiver_index: number,
     recipient: string,
-    approved_quote_id: string
+    approved_quote_id: string,
+    expiry_delta_blocks?: number | null
   ): Promise<TransferResult>
   /**
    * Read the current chain and PQ service readiness without account credentials.
@@ -558,7 +560,8 @@ export class WebWallet {
     receiver_index: number,
     recipient: string,
     approved_quote_id: string,
-    value_zats?: bigint | null
+    value_zats?: bigint | null,
+    expiry_delta_blocks?: number | null
   ): Promise<TransferResult>
   create_account(
     account_name: string,
@@ -1512,7 +1515,8 @@ export interface InitOutput {
     d: number,
     e: number,
     f: number,
-    g: bigint
+    g: bigint,
+    h: number
   ) => number
   readonly webwallet_bonsai_get_utxos: (a: number, b: number, c: number) => number
   readonly webwallet_bonsai_receive_address: (
@@ -1535,7 +1539,8 @@ export interface InitOutput {
     h: number,
     i: number,
     j: number,
-    k: number
+    k: number,
+    l: number
   ) => number
   readonly webwallet_bonsai_status: (a: number) => number
   readonly webwallet_bonsai_transfer: (
@@ -1551,7 +1556,8 @@ export interface InitOutput {
     j: number,
     k: number,
     l: number,
-    m: bigint
+    m: bigint,
+    n: number
   ) => number
   readonly webwallet_create_account: (
     a: number,

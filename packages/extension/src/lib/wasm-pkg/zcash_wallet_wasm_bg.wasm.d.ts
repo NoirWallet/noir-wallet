@@ -184,7 +184,8 @@ export const webwallet_bonsai_estimate_transfer: (
   d: number,
   e: number,
   f: number,
-  g: bigint
+  g: bigint,
+  h: number
 ) => number
 export const webwallet_bonsai_get_utxos: (a: number, b: number, c: number) => number
 export const webwallet_bonsai_receive_address: (
@@ -207,7 +208,8 @@ export const webwallet_bonsai_send_all: (
   h: number,
   i: number,
   j: number,
-  k: number
+  k: number,
+  l: number
 ) => number
 export const webwallet_bonsai_status: (a: number) => number
 export const webwallet_bonsai_transfer: (
@@ -223,7 +225,8 @@ export const webwallet_bonsai_transfer: (
   j: number,
   k: number,
   l: number,
-  m: bigint
+  m: bigint,
+  n: number
 ) => number
 export const webwallet_create_account: (
   a: number,
