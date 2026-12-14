@@ -92,6 +92,7 @@ test('surfaces persistent slow and retried history probes without treating them 
   const slow = { ...history, elapsedMs: 5_300 }
   const retried = {
     ...history,
+    firstMessageMs: 0,
     attempts: 2,
     attemptDetails: [
       { outcome: 'failure', elapsedMs: 20_000, error: 'Timed out' },
@@ -112,6 +113,7 @@ test('surfaces persistent slow and retried history probes without treating them 
         fullHistory: true,
         severity: 'degraded',
         reason: 'retry_succeeded',
+        firstMessageMs: 0,
         error: 'Succeeded after retry: Timed out'
       }
     ]

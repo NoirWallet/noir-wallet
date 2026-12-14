@@ -48,6 +48,7 @@ export function formatSlackNotification(
     const reason = notification.kind === 'recovery' || !item.reason ? '' : ` reason=${item.reason}`
     const provider = RPC_URLS.get(`${item.chainId}:${item.targetId}`) ?? item.targetLabel
     const elapsed = item.elapsedMs === undefined ? 'unknown' : `${item.elapsedMs}ms`
+    const first = item.firstMessageMs === undefined ? '' : ` firstMessage=${item.firstMessageMs}ms`
     const height = item.lastHeight === undefined ? 'unknown' : String(item.lastHeight)
     const attempts = item.attempts === undefined ? 'unknown' : String(item.attempts)
     const error =
@@ -55,7 +56,7 @@ export function formatSlackNotification(
         ? ''
         : ` error=${formatLogValue(item.error ?? 'Unknown RPC failure')}`
 
-    return `${utcTime} level=${level} state=${copy.state}${reason} chain=${formatLogValue(item.chainId)} provider=${formatLogValue(provider)} method=${method} attempts=${attempts} elapsed=${elapsed} height=${height}${error}`
+    return `${utcTime} level=${level} state=${copy.state}${reason} chain=${formatLogValue(item.chainId)} provider=${formatLogValue(provider)} method=${method} attempts=${attempts}${first} elapsed=${elapsed} height=${height}${error}`
   })
   const sections: string[] = []
   let section = ''

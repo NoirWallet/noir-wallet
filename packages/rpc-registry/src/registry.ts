@@ -13,6 +13,7 @@ export interface RpcRegistryEndpoint {
   id: string
   label: string
   url: string
+  fallback?: true
 }
 
 export interface RpcRegistryChain {
@@ -63,7 +64,7 @@ const TESTNET = 'testnet'
 
 export const RPC_REGISTRY: RpcRegistryDocument = {
   version: RPC_REGISTRY_SCHEMA_VERSION,
-  updatedAt: '2026-12-13T00:00:00.000Z',
+  updatedAt: '2026-12-14T00:00:00.000Z',
   chains: [
     {
       id: 'zcash-mainnet',
@@ -77,12 +78,8 @@ export const RPC_REGISTRY: RpcRegistryDocument = {
         {
           id: 'deltarpc-web-2',
           label: 'DeltaRPC Singapore Proxy 2',
-          url: 'https://zcashwebrpc2.deltarpc.com'
-        },
-        {
-          id: 'zec-rocks',
-          label: 'zec.rocks',
-          url: 'https://zjs.zec.rocks'
+          url: 'https://zcashwebrpc2.deltarpc.com',
+          fallback: true
         },
         {
           id: 'deltarpc-web',
@@ -118,6 +115,12 @@ export const RPC_REGISTRY: RpcRegistryDocument = {
           id: 'deltarpc-web-eu-3',
           label: 'DeltaRPC Europe 3',
           url: 'https://zcashwebrpceu3.deltarpc.com'
+        },
+        {
+          id: 'zec-rocks',
+          label: 'zec.rocks',
+          url: 'https://zjs.zec.rocks',
+          fallback: true
         }
       ]
     },
@@ -132,7 +135,8 @@ export const RPC_REGISTRY: RpcRegistryDocument = {
         {
           id: 'deltarpc',
           label: 'DeltaRPC',
-          url: 'https://zcash-wallet-grpc-testnet.deltarpc.com'
+          url: 'https://zcash-wallet-grpc-testnet.deltarpc.com',
+          fallback: true
         }
       ]
     },
@@ -277,11 +281,15 @@ export const ZCASH_RPC_REGISTRY: RpcRegistryDocument = {
   chains: RPC_REGISTRY.chains.filter(chain => chain.id === 'zcash-mainnet')
 }
 
+export function publicRpcEndpoint({ id, label, url }: RpcRegistryEndpoint) {
+  return { id, label, url }
+}
+
 export function getMonitorTargets(registry: RpcRegistryDocument = RPC_REGISTRY): RpcTarget[] {
   return registry.chains.flatMap(chain =>
     chain.probe === 'zcash-lightwalletd-grpc-web'
       ? chain.endpoints.map(endpoint => ({
-          ...endpoint,
+          ...publicRpcEndpoint(endpoint),
           chainId: chain.id,
           chain: chain.chain,
           network: chain.network,

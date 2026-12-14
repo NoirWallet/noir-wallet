@@ -1,5 +1,5 @@
 import { getProbeIssue, isCheckUnavailable, type MonitorSnapshot } from './alert-state'
-import type { RpcRegistryDocument } from './registry'
+import { publicRpcEndpoint, type RpcRegistryDocument } from './registry'
 import { resultKey, type ProbeResult } from './types'
 
 const DELIST_AFTER = 3
@@ -23,13 +23,6 @@ export interface EndpointAvailabilityChange {
   targetId: string
   action: 'delisted' | 'relisted'
   checks: string[]
-}
-
-function isProtectedEndpoint(chainId: string, endpointId: string, index: number): boolean {
-  if (chainId === 'zcash-mainnet') {
-    return endpointId === 'zec-rocks' || endpointId === 'deltarpc-web-2'
-  }
-  return index === 0
 }
 
 export function reconcileStoredAvailability({
@@ -92,8 +85,8 @@ export function updateEndpointQuarantine(
 
   for (const chain of registry.chains) {
     if (chain.probe !== 'zcash-lightwalletd-grpc-web') continue
-    for (const [index, endpoint] of chain.endpoints.entries()) {
-      if (isProtectedEndpoint(chain.id, endpoint.id, index)) continue
+    for (const endpoint of chain.endpoints) {
+      if (endpoint.fallback) continue
       const key = `${chain.id}:${endpoint.id}`
       const current = previous[key]?.url === endpoint.url ? previous[key] : undefined
       const observations = resultsByEndpoint.get(key)
@@ -158,9 +151,8 @@ export function publishRpcRegistry(
     chains: registry.chains.map(chain => {
       if (chain.probe !== 'zcash-lightwalletd-grpc-web') return chain
       const endpoints = chain.endpoints.filter(
-        (endpoint, index) =>
-          isProtectedEndpoint(chain.id, endpoint.id, index) ||
-          quarantine[`${chain.id}:${endpoint.id}`]?.url !== endpoint.url
+        endpoint =>
+          endpoint.fallback || quarantine[`${chain.id}:${endpoint.id}`]?.url !== endpoint.url
       )
       if (chain.id === 'zcash-mainnet') {
         endpoints.sort(
@@ -169,7 +161,7 @@ export function publishRpcRegistry(
             Number(unavailable.has(`${chain.id}:${right.id}`))
         )
       }
-      return { ...chain, endpoints }
+      return { ...chain, endpoints: endpoints.map(publicRpcEndpoint) }
     })
   }
 }

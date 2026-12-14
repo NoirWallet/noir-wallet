@@ -41,6 +41,7 @@ export interface CheckState {
   lastFailureAt?: number
   lastSkippedAt?: number
   lastElapsedMs?: number
+  lastFirstMessageMs?: number
   lastAttempts?: number
   lastRootCount?: number
   lastIssueReason?: ProbeIssueReason
@@ -69,6 +70,7 @@ export interface NotificationItem {
   severity?: IncidentSeverity
   reason?: ProbeIssueReason
   elapsedMs?: number
+  firstMessageMs?: number
   attempts?: number
   error?: string
   lastHeight?: number
@@ -128,6 +130,7 @@ export function advanceMonitorState(
     }
     state.lastSkippedAt = undefined
     state.lastElapsedMs = result.elapsedMs
+    state.lastFirstMessageMs = result.firstMessageMs
     state.lastAttempts = result.attempts
     state.lastRootCount = result.rootCount
     if (result.observedHeight !== undefined) state.lastHeight = result.observedHeight
@@ -297,6 +300,7 @@ function toNotificationItem(key: string, state: CheckState): NotificationItem {
     severity: state.severity,
     reason: state.lastIssueReason,
     elapsedMs: state.lastElapsedMs,
+    firstMessageMs: state.lastFirstMessageMs,
     attempts: state.lastAttempts,
     error: state.lastError,
     lastHeight: state.lastHeight,

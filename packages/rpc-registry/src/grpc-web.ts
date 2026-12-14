@@ -181,6 +181,17 @@ export function validateSubtreeRoot(message: Uint8Array): void {
   }
 }
 
+export const GRPC_FRAME_HEADER_BYTES = 5
+
+function frameLength(body: Uint8Array, offset: number): number {
+  return new DataView(body.buffer, body.byteOffset + offset + 1, 4).getUint32(0)
+}
+
+export function firstDataFrameSize(header: Uint8Array): number | undefined {
+  if (header[0] !== DATA_FRAME) return undefined
+  return GRPC_FRAME_HEADER_BYTES + frameLength(header, 0)
+}
+
 export function parseGrpcWebResponse(body: Uint8Array, headers?: Headers): ParsedGrpcWebResponse {
   const dataFrames: Uint8Array[] = []
   const trailers: Record<string, string> = {}
@@ -198,13 +209,13 @@ export function parseGrpcWebResponse(body: Uint8Array, headers?: Headers): Parse
   }
 
   while (offset < body.length) {
-    if (body.length - offset < 5) {
+    if (body.length - offset < GRPC_FRAME_HEADER_BYTES) {
       throw new Error('Truncated gRPC-Web frame header')
     }
 
     const flags = body[offset]
-    const length = new DataView(body.buffer, body.byteOffset + offset + 1, 4).getUint32(0)
-    offset += 5
+    const length = frameLength(body, offset)
+    offset += GRPC_FRAME_HEADER_BYTES
 
     if (offset + length > body.length) {
       throw new Error('Truncated gRPC-Web frame payload')

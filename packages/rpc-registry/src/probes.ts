@@ -6,6 +6,8 @@ import {
   encodeSubtreeRootsRequest,
   encodeTransactionRequest,
   encodeTransparentRequest,
+  firstDataFrameSize,
+  GRPC_FRAME_HEADER_BYTES,
   parseGrpcWebResponse,
   validateAddressUtxo,
   validateCompactBlock,
@@ -49,7 +51,13 @@ interface RpcResponse {
   dataFrames: Uint8Array[]
 }
 
-export type ProbeTimeouts = Record<CheckName, number>
+export type ProbeTimeouts = Record<CheckName, number> & { subtreeFirstMessageMs?: number }
+
+type RpcRequest = (
+  method: CheckName,
+  payload: Uint8Array,
+  onFirstMessage?: (elapsedMs: number) => void
+) => Promise<RpcResponse>
 
 export function getRpcTargets(): RpcTarget[] {
   return getMonitorTargets().map(target => ({
@@ -99,8 +107,8 @@ export async function probeTarget(
     fullHistory?: boolean
   } = {}
 ): Promise<ProbeResult[]> {
-  const request = (method: CheckName, payload: Uint8Array) =>
-    requestRpc(target, method, payload, timeouts[method], fetchFunction)
+  const request: RpcRequest = (method, payload, onFirstMessage) =>
+    requestRpc(target, method, payload, timeouts, fetchFunction, onFirstMessage)
   const check = (method: CheckName, operation: () => Promise<number | void>) =>
     runWithRetries(() => runCheck(target, method, operation), reserveRetry)
   const latest = await check('GetLatestBlock', async () =>
@@ -211,8 +219,8 @@ async function runWithRetries(
   const attemptDetails: ProbeAttempt[] = []
   let result = await operation()
   while (result.outcome !== 'skipped') {
-    const { outcome, elapsedMs, error } = result
-    attemptDetails.push({ outcome, elapsedMs, ...(error === undefined ? {} : { error }) })
+    const { outcome, elapsedMs, firstMessageMs, error } = result
+    attemptDetails.push({ outcome, elapsedMs, firstMessageMs, error })
     if (outcome === 'success' || attemptDetails.length > FAILURE_RETRY_COUNT || !reserveRetry())
       break
     result = await operation()
@@ -223,7 +231,7 @@ async function runWithRetries(
 async function probeSubtree(
   target: RpcTarget,
   observedHeight: number | undefined,
-  request: (method: CheckName, payload: Uint8Array) => Promise<RpcResponse>,
+  request: RpcRequest,
   pool: SubtreePool,
   fullHistory: boolean
 ): Promise<ProbeResult> {
@@ -238,8 +246,11 @@ async function probeSubtree(
         : sampleSize
   const maxEntries = checkFullHistory ? 0 : sampleSize
   let rootCount: number | undefined
+  let firstMessageMs: number | undefined
   const result = await runCheck(target, check, async () => {
-    const { dataFrames } = await request(check, encodeSubtreeRootsRequest(pool, maxEntries))
+    const { dataFrames } = await request(check, encodeSubtreeRootsRequest(pool, maxEntries), ms => {
+      firstMessageMs = ms
+    })
     rootCount = dataFrames.length
     if (rootCount < minRoots || (maxEntries > 0 && rootCount > maxEntries)) {
       const expected = checkFullHistory
@@ -252,18 +263,38 @@ async function probeSubtree(
     dataFrames.forEach(validateSubtreeRoot)
   })
   if (observedHeight !== undefined) result.observedHeight = observedHeight
-  return { ...result, pool, rootCount, ...(checkFullHistory ? { fullHistory: true } : {}) }
+  return {
+    ...result,
+    pool,
+    rootCount,
+    firstMessageMs,
+    ...(checkFullHistory ? { fullHistory: true } : {})
+  }
 }
 
 async function requestRpc(
   target: RpcTarget,
   method: CheckName,
   payload: Uint8Array,
-  timeoutMs: number,
-  fetchFunction: FetchFunction
+  timeouts: ProbeTimeouts,
+  fetchFunction: FetchFunction,
+  onFirstMessage?: (elapsedMs: number) => void
 ): Promise<RpcResponse> {
+  const startedAt = Date.now()
   const controller = new AbortController()
-  const timeout = setTimeout(() => controller.abort(), timeoutMs)
+  const timeoutMs = timeouts[method]
+  const timeout = setTimeout(
+    () => controller.abort(new Error(`Timed out after ${timeoutMs}ms`)),
+    timeoutMs
+  )
+  const firstMs = timeouts.subtreeFirstMessageMs ?? 10_000
+  const firstTimeout =
+    onFirstMessage && firstMs < timeoutMs
+      ? setTimeout(
+          () => controller.abort(new Error(`First message timed out after ${firstMs}ms`)),
+          firstMs
+        )
+      : null
   try {
     const response = await fetchFunction(`${target.url}${SERVICE_PATH}${method}`, {
       method: 'POST',
@@ -286,15 +317,22 @@ async function requestRpc(
       throw new Error(`Unexpected content type: ${contentType || 'missing'}`)
     }
 
-    const body = await readResponseBody(response, MAX_RESPONSE_BYTES)
+    const body = await readResponseBody(
+      response,
+      controller.signal,
+      onFirstMessage &&
+        (() => {
+          clearTimeout(firstTimeout)
+          onFirstMessage(Date.now() - startedAt)
+        })
+    )
     const parsed = parseGrpcWebResponse(body, response.headers)
     return { dataFrames: parsed.dataFrames }
   } catch (error) {
-    if (controller.signal.aborted) {
-      throw new Error(`Timed out after ${timeoutMs}ms`)
-    }
+    controller.signal.throwIfAborted()
     throw error
   } finally {
+    clearTimeout(firstTimeout)
     clearTimeout(timeout)
   }
 }
@@ -335,29 +373,48 @@ async function runCheck(
   }
 }
 
-async function readResponseBody(response: Response, maxBytes: number): Promise<Uint8Array> {
+async function readResponseBody(
+  response: Response,
+  signal: AbortSignal,
+  onFirstMessage?: () => void
+): Promise<Uint8Array> {
+  signal.throwIfAborted()
   if (!response.body) {
     return new Uint8Array()
   }
 
   const reader = response.body.getReader()
   const chunks: Uint8Array[] = []
+  const header = onFirstMessage && new Uint8Array(GRPC_FRAME_HEADER_BYTES)
+  let firstFrameBytes: number | undefined
   let totalBytes = 0
+  const cancel = () => void reader.cancel().catch(() => undefined)
+  signal.addEventListener('abort', cancel, { once: true })
 
   try {
     while (true) {
       const { done, value } = await reader.read()
+      signal.throwIfAborted()
       if (done) break
+      if (totalBytes + value.length > MAX_RESPONSE_BYTES) {
+        throw new Error(`Response exceeds ${MAX_RESPONSE_BYTES} bytes`)
+      }
+      if (header && totalBytes < header.length) {
+        header.set(value.subarray(0, header.length - totalBytes), totalBytes)
+        if (totalBytes + value.length >= header.length) firstFrameBytes = firstDataFrameSize(header)
+      }
       totalBytes += value.length
-      if (totalBytes > maxBytes) {
-        throw new Error(`Response exceeds ${maxBytes} bytes`)
+      if (firstFrameBytes !== undefined && totalBytes >= firstFrameBytes) {
+        onFirstMessage?.()
+        firstFrameBytes = undefined
       }
       chunks.push(value)
     }
   } catch (error) {
-    await reader.cancel().catch(() => undefined)
+    if (!signal.aborted) cancel()
     throw error
   } finally {
+    signal.removeEventListener('abort', cancel)
     reader.releaseLock()
   }
 

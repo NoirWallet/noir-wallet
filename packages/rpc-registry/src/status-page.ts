@@ -131,7 +131,12 @@ function renderCheck(
   if (state?.lastSkippedAt !== undefined)
     return `<div><dt>${label}</dt><dd>Skipped · ${time}</dd></div>`
   if (!state) return `<div><dt>${label}</dt><dd>Unchecked</dd></div>`
-  const metrics = [getHealth(state), formatLatency(state.lastElapsedMs)]
+  const metrics: string[] = [getHealth(state)]
+  if (state.lastFirstMessageMs !== undefined) {
+    metrics.push(`First root: ${formatLatency(state.lastFirstMessageMs)}`)
+  }
+  const elapsed = formatLatency(state.lastElapsedMs)
+  metrics.push(state.pool ? `Total: ${elapsed}` : elapsed)
   if (state.lastAttempts !== undefined) metrics.push(`Attempts: ${state.lastAttempts}`)
   if (state.lastRootCount !== undefined) metrics.push(`Roots: ${formatNumber(state.lastRootCount)}`)
   metrics.push(time)
@@ -184,7 +189,7 @@ function getIssueText(state: CheckState | undefined): string | undefined {
   if (state.lastIssueReason === 'high_latency') return 'High latency'
   if (state.lastIssueReason === 'retry_succeeded') return 'Succeeded after retry'
   const error = state.lastError ?? ''
-  if (/^Timed out after \d+ms$/.test(error)) return error
+  if (/^(?:Timed out|First message timed out) after \d+ms$/.test(error)) return error
   if (/^(HTTP|gRPC status) \d+\b/.test(error)) return error.match(/^(?:HTTP|gRPC status) \d+/)?.[0]
   if (
     state.check === 'GetSubtreeRoots' &&

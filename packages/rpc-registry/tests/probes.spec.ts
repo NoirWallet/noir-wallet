@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test'
 import { encodeVarint } from '../src/grpc-web'
-import { probeAllTargets, probeTarget, type FetchFunction } from '../src/probes'
+import { probeAllTargets, probeTarget, type FetchFunction, type ProbeTimeouts } from '../src/probes'
 import { CHECK_NAMES, type RpcTarget } from '../src/types'
 
 const TARGET: RpcTarget = {
@@ -62,6 +62,10 @@ test('checks all wallet reads and only accepts an empty subtree stream for Ironw
   ])
 })
 
+function probeTimeouts(ms: number): ProbeTimeouts {
+  return Object.fromEntries(CHECK_NAMES.map(check => [check, ms])) as ProbeTimeouts
+}
+
 test('classifies aborts as timeout and skips the dependent range probe', async () => {
   const fetchFunction: FetchFunction = (_input, init) =>
     new Promise((_resolve, reject) => {
@@ -72,14 +76,7 @@ test('classifies aborts as timeout and skips the dependent range probe', async (
       )
     })
 
-  const results = await probeTarget(
-    TARGET,
-    fetchFunction,
-    Object.fromEntries(CHECK_NAMES.map(check => [check, 5])) as Record<
-      (typeof CHECK_NAMES)[number],
-      number
-    >
-  )
+  const results = await probeTarget(TARGET, fetchFunction, probeTimeouts(5))
 
   expect(results[0]).toMatchObject({
     check: 'GetLatestBlock',
@@ -95,6 +92,44 @@ test('classifies aborts as timeout and skips the dependent range probe', async (
     outcome: 'failure',
     error: 'Timed out after 5ms'
   })
+})
+
+test('separates an incomplete first root from a stalled download and releases both streams', async () => {
+  let cancelled = 0
+  const fetchFunction: FetchFunction = async (input, init) => {
+    const response = standardReadResponse(String(input))
+    if (response) return response
+    const { protocol } = subtreeRequest(init?.body)
+    if (protocol === 2) return subtreeResponse(init?.body)
+    const root = subtreeRootFrame()
+    const stream = new ReadableStream<Uint8Array>({
+      start(controller) {
+        controller.enqueue(root.slice(0, 2))
+        controller.enqueue(root.slice(2, -1))
+        if (protocol === 1) controller.enqueue(root.slice(-1))
+      },
+      cancel() {
+        cancelled++
+      }
+    })
+    return new Response(stream, { headers: { 'content-type': 'application/grpc-web+proto' } })
+  }
+  const results = await probeTarget(
+    TARGET,
+    fetchFunction,
+    { ...probeTimeouts(100), subtreeFirstMessageMs: 20 },
+    { fullHistory: true }
+  )
+  const [sapling, orchard, ironwood] = results.filter(result => result.pool)
+  expect(sapling).toMatchObject({ outcome: 'failure', error: 'First message timed out after 20ms' })
+  expect(sapling.firstMessageMs).toBeUndefined()
+  expect(orchard).toMatchObject({
+    outcome: 'failure',
+    error: 'Timed out after 100ms',
+    firstMessageMs: expect.any(Number)
+  })
+  expect(ironwood.firstMessageMs).toBeUndefined()
+  expect(cancelled).toBe(2)
 })
 
 test('rejects an HTTP success that carries a non-zero gRPC status', async () => {
@@ -135,28 +170,14 @@ test('preserves HTTP and incomplete-stream failures when a healthy retry succeed
     attempts: 3,
     attemptDetails: [
       { outcome: 'failure', error: 'HTTP 503' },
-      { outcome: 'failure', error: 'Expected 4 sapling subtree roots, received 3' },
-      { outcome: 'success' }
+      {
+        outcome: 'failure',
+        error: 'Expected 4 sapling subtree roots, received 3',
+        firstMessageMs: expect.any(Number)
+      },
+      { outcome: 'success', firstMessageMs: expect.any(Number) }
     ]
   })
-  expect(subtreeCalls).toBe(3)
-})
-
-test('reports a failure only after all three attempts fail', async () => {
-  let subtreeCalls = 0
-  const fetchFunction: FetchFunction = async (input, init) => {
-    const url = String(input)
-    const response = standardReadResponse(url)
-    if (response) return response
-    if (subtreeRequest(init?.body).protocol !== 0) return subtreeResponse(init?.body)
-    subtreeCalls += 1
-    return new Response('unavailable', { status: 503 })
-  }
-
-  const results = await probeAllTargets([TARGET], fetchFunction)
-  const subtree = results.find(result => result.check === 'GetSubtreeRoots')
-
-  expect(subtree).toMatchObject({ outcome: 'failure', attempts: 3, error: 'HTTP 503' })
   expect(subtreeCalls).toBe(3)
 })
 
@@ -216,11 +237,11 @@ test('keeps retries scoped when chains reuse the same endpoint id', async () => 
   const results = await probeAllTargets([TARGET, secondChainTarget], fetchFunction)
 
   expect(
-    results.find(result => result.chainId === TARGET.chainId && result.check === 'GetSubtreeRoots')
-  ).toMatchObject({ outcome: 'failure', attempts: 3 })
+    results.find(result => result.chainId === TARGET.chainId && result.pool === 'sapling')
+  ).toMatchObject({ outcome: 'failure', attempts: 3, error: 'HTTP 503' })
   expect(
     results.find(
-      result => result.chainId === secondChainTarget.chainId && result.check === 'GetSubtreeRoots'
+      result => result.chainId === secondChainTarget.chainId && result.pool === 'sapling'
     )
   ).toMatchObject({ outcome: 'success', attempts: 1 })
   expect(subtreeCalls.get(TARGET.url)).toBe(3)
@@ -367,11 +388,14 @@ function subtreeRequest(body: RequestInit['body']): { protocol: number; maxEntri
 function subtreeResponse(body: RequestInit['body'], rootCount?: number): Response {
   const { protocol, maxEntries } = subtreeRequest(body)
   const count = rootCount ?? (protocol === 2 ? 0 : maxEntries)
-  const root = frame(
+  return grpcResponse(concat(...Array(count).fill(subtreeRootFrame()), trailersOnly()))
+}
+
+function subtreeRootFrame(): Uint8Array {
+  return frame(
     0,
     Uint8Array.from([0x12, 32, ...Array(32).fill(1), 0x1a, 32, ...Array(32).fill(2), 0x20, 0x64])
   )
-  return grpcResponse(concat(...Array(count).fill(root), trailersOnly()))
 }
 
 function grpcResponse(body: Uint8Array): Response {

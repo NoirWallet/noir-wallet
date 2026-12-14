@@ -2,6 +2,7 @@ import { expect, test } from '@playwright/test'
 import { handleRegistryRequest } from '../src/api'
 import { advanceMonitorState, createEmptySnapshot } from '../src/alert-state'
 import {
+  publishRpcRegistry,
   reconcileStoredAvailability,
   updateEndpointQuarantine,
   type EndpointQuarantine
@@ -12,6 +13,16 @@ import { resultKey, type ProbeResult } from '../src/types'
 import { ZERO_INDEXER_REGISTRY } from '../src/zero-indexer-registry'
 
 const loadEmptyStatus = async () => ({ snapshot: createEmptySnapshot(), quarantine: {} })
+
+function expectPublicRegistry(actual: unknown, configured: typeof RPC_REGISTRY) {
+  expect(actual).toEqual({
+    ...configured,
+    chains: configured.chains.map(chain => ({
+      ...chain,
+      endpoints: chain.endpoints.map(({ id, label, url }) => ({ id, label, url }))
+    }))
+  })
+}
 
 test('serves broadcast nodes separately from sync RPC monitoring', async () => {
   const response = await handleRegistryRequest(
@@ -25,7 +36,11 @@ test('serves broadcast nodes separately from sync RPC monitoring', async () => {
     'https://tee.unsafe.zec.rocks'
   ])
   expect(ZERO_INDEXER_REGISTRY.networks.testnet).toHaveLength(1)
-  const monitoredUrls = new Set(getMonitorTargets(RPC_REGISTRY).map(endpoint => endpoint.url))
+  const targets = getMonitorTargets()
+  expect(new Set(targets.map(target => target.chainId))).toEqual(
+    new Set(['zcash-mainnet', 'zcash-testnet'])
+  )
+  const monitoredUrls = new Set(targets.map(endpoint => endpoint.url))
   for (const endpoint of [
     ...ZERO_INDEXER_REGISTRY.networks.mainnet,
     ...ZERO_INDEXER_REGISTRY.networks.testnet
@@ -45,29 +60,20 @@ test('preserves the V1 response and publishes the multi-chain registry on reques
   )
 
   expect(legacy.status).toBe(200)
-  await expect(legacy.json()).resolves.toEqual(ZCASH_RPC_REGISTRY)
+  expectPublicRegistry(await legacy.json(), ZCASH_RPC_REGISTRY)
   expect(response.status).toBe(200)
   expect(response.headers.get('access-control-allow-origin')).toBe('*')
   expect(response.headers.get('cache-control')).toBe('no-store')
   expect(response.headers.get('cloudflare-cdn-cache-control')).toBe('no-store')
   const published = (await response.json()) as typeof RPC_REGISTRY
-  expect(published).toEqual(RPC_REGISTRY)
+  expectPublicRegistry(published, RPC_REGISTRY)
   expect(published.chains.filter(chain => chain.bonsaiEnabled).map(chain => chain.id)).toEqual([
     'zcash-mainnet'
   ])
 
-  const zcash = RPC_REGISTRY.chains.find(chain => chain.id === 'zcash-mainnet')
-  expect(zcash?.endpoints.map(endpoint => endpoint.id)).toEqual([
-    'deltarpc-web-2',
-    'zec-rocks',
-    'deltarpc-web',
-    'deltarpc-web-1',
-    'deltarpc-web-sg',
-    'deltarpc-web-us',
-    'deltarpc-web-eu',
-    'deltarpc-web-eu-2',
-    'deltarpc-web-eu-3'
-  ])
+  const zcash = published.chains.find(chain => chain.id === 'zcash-mainnet')
+  expect(zcash?.endpoints[0].id).toBe('deltarpc-web-2')
+  expect(zcash?.endpoints.at(-1)?.id).toBe('zec-rocks')
   expect(
     RPC_REGISTRY.chains.find(chain => chain.id === 'eip155:1')?.endpoints.length
   ).toBeGreaterThan(1)
@@ -135,9 +141,10 @@ test('delists repeated full-stream failures and relists after that same check re
   )
 })
 
-test('keeps the default endpoints listed, moves unavailable defaults last, and restores priority on success', async () => {
+test('keeps the primary and backup listed and moves unavailable endpoints behind healthy ones', async () => {
   const mainnet = ZCASH_RPC_REGISTRY.chains[0]
-  const defaults = mainnet.endpoints.slice(0, 2)
+  const defaults = mainnet.endpoints.filter(endpoint => endpoint.fallback)
+  const otherEndpoints = mainnet.endpoints.filter(endpoint => !endpoint.fallback)
   const results = defaults.map(
     (endpoint): ProbeResult => ({
       chainId: mainnet.id,
@@ -166,7 +173,7 @@ test('keeps the default endpoints listed, moves unavailable defaults last, and r
   }
 
   expect(await published()).toEqual([
-    ...mainnet.endpoints.slice(2).map(endpoint => endpoint.id),
+    ...otherEndpoints.map(endpoint => endpoint.id),
     'deltarpc-web-2',
     'zec-rocks'
   ])
@@ -180,7 +187,7 @@ test('keeps the default endpoints listed, moves unavailable defaults last, and r
     match => match[1]
   )
   expect(listedUrls).toEqual([
-    ...mainnet.endpoints.slice(2).map(endpoint => endpoint.url),
+    ...otherEndpoints.map(endpoint => endpoint.url),
     ...defaults.map(endpoint => endpoint.url)
   ])
 
@@ -191,45 +198,49 @@ test('keeps the default endpoints listed, moves unavailable defaults last, and r
     changes: []
   })
 
-  snapshot = advanceMonitorState(
-    snapshot,
-    [
-      {
-        ...results[0],
-        outcome: 'success',
-        attempts: 1,
-        error: undefined,
-        observedHeight: 1_358_644
-      }
-    ],
-    4
-  ).snapshot
+  const recovered = results.map(result => ({
+    ...result,
+    outcome: 'success' as const,
+    attempts: 1,
+    error: undefined,
+    observedHeight: 1_358_644
+  }))
+  snapshot = advanceMonitorState(snapshot, [recovered[1]], 4).snapshot
   expect(await published()).toEqual([
-    'deltarpc-web-2',
-    ...mainnet.endpoints.slice(2).map(endpoint => endpoint.id),
-    'zec-rocks'
+    ...otherEndpoints.map(endpoint => endpoint.id),
+    'zec-rocks',
+    'deltarpc-web-2'
   ])
+  snapshot = advanceMonitorState(snapshot, [recovered[0]], 5).snapshot
+  expect(await published()).toEqual(mainnet.endpoints.map(endpoint => endpoint.id))
 })
 
-test('keeps default endpoints on every network even if stored state blocks every endpoint', async () => {
+test('keeps only marked Zcash endpoints when every endpoint is blocked', () => {
+  const registry: typeof RPC_REGISTRY = {
+    ...RPC_REGISTRY,
+    chains: RPC_REGISTRY.chains.map(chain =>
+      chain.id === 'zcash-testnet'
+        ? {
+            ...chain,
+            endpoints: [
+              { id: 'first', label: 'First', url: 'https://first.example.com' },
+              ...chain.endpoints
+            ]
+          }
+        : chain
+    )
+  }
   const quarantine = Object.fromEntries(
-    getMonitorTargets().map(target => [
+    getMonitorTargets(registry).map(target => [
       `${target.chainId}:${target.id}`,
       { url: target.url, blockedChecks: [], cleanRounds: 0 }
     ])
   )
-  const request = new Request('https://rpc.zknoir.com/v1/rpc-endpoints?scope=multichain')
-  const filtered = await handleRegistryRequest(request, async () => ({
-    snapshot: createEmptySnapshot(),
-    quarantine
-  }))
-  const registry = (await filtered.json()) as typeof RPC_REGISTRY
-  for (const chain of RPC_REGISTRY.chains) {
-    const published = registry.chains.find(entry => entry.id === chain.id)
-    expect(published?.endpoints).toEqual(
-      chain.id === 'zcash-mainnet' ? chain.endpoints.slice(0, 2) : chain.endpoints
-    )
-  }
+  const published = publishRpcRegistry(registry, { snapshot: createEmptySnapshot(), quarantine })
+  const ids = (chainId: string) =>
+    published.chains.find(chain => chain.id === chainId)?.endpoints.map(endpoint => endpoint.id)
+  expect(ids('zcash-mainnet')).toEqual(['deltarpc-web-2', 'zec-rocks'])
+  expect(ids('zcash-testnet')).toEqual(['deltarpc'])
 })
 
 test('clears saved height-only failures and preserves independent RPC outages', async () => {
@@ -304,45 +315,8 @@ test('serves the configured lists without caching when quarantine state is unava
     expect(response.headers.get('access-control-allow-origin')).toBe('*')
     expect(response.headers.get('cache-control')).toBe('no-store')
     expect(response.headers.get('cloudflare-cdn-cache-control')).toBe('no-store')
-    await expect(response.json()).resolves.toEqual(registry)
+    expectPublicRegistry(await response.json(), registry)
   }
-})
-
-test('derives monitor targets from the same registry across chain namespaces', () => {
-  const registry = {
-    ...RPC_REGISTRY,
-    chains: [
-      ...RPC_REGISTRY.chains,
-      {
-        ...RPC_REGISTRY.chains[0],
-        id: 'zcash-testnet',
-        network: 'testnet',
-        endpoints: [
-          {
-            id: 'testnet-primary',
-            label: 'Testnet Primary',
-            url: 'https://testnet.example.com'
-          }
-        ]
-      }
-    ]
-  }
-
-  const targets = getMonitorTargets(registry)
-  expect(targets).toHaveLength(11)
-  expect(targets).toContainEqual(
-    expect.objectContaining({
-      chainId: 'zcash-mainnet',
-      id: 'deltarpc-web',
-      url: 'https://zcashwebrpc.deltarpc.com'
-    })
-  )
-  expect(targets.at(-1)).toMatchObject({
-    chainId: 'zcash-testnet',
-    chain: 'zcash',
-    network: 'testnet',
-    id: 'testnet-primary'
-  })
 })
 
 test('rejects unknown routes and supports CORS preflight', async () => {

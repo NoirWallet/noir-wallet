@@ -17,6 +17,7 @@ export type SubtreePool = (typeof SUBTREE_POOLS)[number]
 export interface ProbeAttempt {
   outcome: Exclude<ProbeOutcome, 'skipped'>
   elapsedMs: number
+  firstMessageMs?: number
   error?: string
 }
 
@@ -43,6 +44,7 @@ export interface ProbeResult {
   attempts: number
   attemptDetails?: ProbeAttempt[]
   elapsedMs: number
+  firstMessageMs?: number
   error?: string
   observedHeight?: number
   rootCount?: number
