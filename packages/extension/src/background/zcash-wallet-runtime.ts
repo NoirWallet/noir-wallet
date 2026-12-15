@@ -1522,34 +1522,48 @@ export class BackgroundZcashWalletRuntime {
       (credentialState !== 'unlocked' && !(await credentialSession.bindZcashCredential(walletId)))
     )
       return
-    if (canApply()) return { walletId, network, core, account, canApply }
+    if (canApply())
+      return {
+        walletId,
+        network,
+        core,
+        account,
+        canApply,
+        globalUnlockEpoch: binding.globalUnlockEpoch
+      }
   }
 
   private async initializeBonsaiAddresses(
-    { walletId, network, core, canApply }: BonsaiSession,
-    accounts: AccountData[]
+    walletId: string,
+    accountId: string,
+    cancelled: () => boolean
   ): Promise<void> {
-    const missingAddress = (account: AccountData) =>
+    const network = this.network
+    const eligible = (wallet: WalletItem) =>
+      (wallet.keySource ?? 'software') === 'software' &&
+      !wallet.privateKeyScope &&
+      !this.purgingWalletIds.has(wallet.id)
+    const missing = (account: AccountData) =>
       !account.networkAddresses?.[network]?.bonsai &&
       isAccountNetworkEnabled(account, network, 'zcash')
-    const pending: { id: string; hdIndex: number; bonsai: string }[] = []
-    for (const account of accounts) {
-      if (!canApply()) return
-      if (!missingAddress(account)) continue
-      const mapping = this.getAccountMapping(walletId, account.id)
-      if (!mapping || mapping.hdIndex !== account.derivationIndex) continue
-      const bonsai = await core.getBonsaiReceiveAddress(mapping.wasmAccountId, mapping.hdIndex)
-      if (!bonsai) break
-      pending.push({ id: account.id, hdIndex: mapping.hdIndex, bonsai })
-    }
-    if (!pending.length || !canApply()) return
-    await core.persistDb(`${network}_${walletId}`, { requireWrite: true })
-    if (!canApply()) return
-    for (const { id, hdIndex, bonsai } of pending) {
-      const current = this.store.getAccount(walletId, id)
-      if (!current || current.derivationIndex !== hdIndex || !missingAddress(current)) continue
-      this.store.updateAccountInWallets(walletId, id, {
-        addresses: { ...current.addresses, bonsai }
+    if (!this.store.wallets.some(wallet => eligible(wallet) && wallet.accounts.some(missing)))
+      return
+    const session = await this.prepareBonsaiSession(walletId, accountId, cancelled)
+    if (!session) return
+    const receivers = await session.core.getBonsaiReceiveAddresses(session.globalUnlockEpoch)
+    if (!receivers.length || !session.canApply()) return
+    if (
+      (await credentialSession.getUnlockEpoch()) !== session.globalUnlockEpoch ||
+      !session.canApply()
+    )
+      return
+    for (const receiver of receivers) {
+      const wallet = this.store.getWallet(receiver.walletId)
+      if (!wallet || !eligible(wallet)) continue
+      const account = wallet.accounts.find(item => item.derivationIndex === receiver.accountIndex)
+      if (!account || !missing(account)) continue
+      this.store.updateAccountInWallets(wallet.id, account.id, {
+        addresses: { ...account.addresses, bonsai: receiver.bonsai }
       })
     }
   }
@@ -1559,14 +1573,7 @@ export class BackgroundZcashWalletRuntime {
     if (!accountId || signal.aborted) return
     const session = await this.prepareBonsaiSession(walletId, accountId, () => signal.aborted)
     if (!session) return
-    try {
-      await this.refreshCurrentBonsaiAccount(session, signal)
-    } finally {
-      const others = this.store
-        .getWallet(walletId)
-        ?.accounts.filter(account => account.id !== accountId)
-      if (others?.length) await this.initializeBonsaiAddresses(session, others)
-    }
+    await this.refreshCurrentBonsaiAccount(session, signal)
   }
 
   private async refreshCurrentBonsaiAccount(
@@ -5538,10 +5545,9 @@ export class BackgroundZcashWalletRuntime {
         }
       }
 
-      if (!syncAccount.networkAddresses?.[syncNetwork]?.bonsai && !hasPendingJournal) {
+      if (!hasPendingJournal) {
         try {
-          const session = await this.prepareBonsaiSession(syncWalletId, syncAccountId, isCancelled)
-          if (session) await this.initializeBonsaiAddresses(session, [session.account])
+          await this.initializeBonsaiAddresses(syncWalletId, syncAccountId, isCancelled)
         } catch {
           logger.warn('Bonsai address initialization deferred', syncWalletId)
         }

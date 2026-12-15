@@ -170,7 +170,7 @@ const LIGHTWALLETD_NETWORK_METHODS = new Set([
   'wallet.getLatestHeight',
   'wallet.getLatestBlock',
   'wallet.getBonsaiStatus',
-  'credential.getBonsaiReceiveAddress',
+  'credential.getBonsaiReceiveAddresses',
   'credential.quoteBonsaiTransfer',
   'transaction.estimateFee',
   'transaction.getFeeQuote',
@@ -905,12 +905,12 @@ export class ZcashWorkerClient {
     return this.request('wallet.getBonsaiStatus', { walletId: this.wid() })
   }
 
-  async getBonsaiReceiveAddress(accountId: number, accountIndex: number) {
+  async getBonsaiReceiveAddresses(network: Network, globalUnlockEpoch: string) {
     await this.ensureInitialized()
-    return this.request('credential.getBonsaiReceiveAddress', {
+    return this.request('credential.getBonsaiReceiveAddresses', {
       walletId: this.wid(),
-      accountId,
-      accountIndex
+      network,
+      globalUnlockEpoch
     })
   }
 

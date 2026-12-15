@@ -5,7 +5,7 @@ Notable changes in each Noir Wallet release.
 ## [2.2.1]
 
 - Use mainnet block 3,685,000 for NU8 activation instead of RPC operator votes.
-- Show the first Quantum-Safe address before scanning and fill in missing addresses for other accounts after sync.
+- Derive default Quantum-Safe addresses offline and show them across wallets after network verification, without waiting for sync.
 
 ## [2.2.0]
 

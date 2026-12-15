@@ -16,6 +16,7 @@ import init, {
   validate_mnemonic,
   mnemonic_to_seed,
   mnemonic_to_addresses,
+  mnemonic_to_bonsai_address,
   WebWallet,
   Pczt,
   mnemonic_to_spending_key,
@@ -310,7 +311,7 @@ const sessionPublicKeys = new Map<
   {
     globalUnlockEpoch: string
     network: Network
-    accounts: Map<number, ReturnType<typeof deriveZcashViewingKeyIdentities>>
+    accounts: Map<number, ReturnType<typeof prepareAccountPublicKeys>>
   }
 >()
 const BONSAI_DISCOVERY_PAGE_SIZE = 8
@@ -619,7 +620,16 @@ function prepareAccountPublicKeys(network: Network, mnemonic: string, accountInd
   const net = network === 'mainnet' ? 'main' : 'test'
   const addresses = mapWasmAccountAddresses(mnemonic_to_addresses(net, mnemonic, '', accountIndex))
   const ufvk = encodeAccountViewingKey(net, mnemonic, accountIndex)
-  return deriveZcashViewingKeyIdentities(ufvk, network, addresses)
+  const keys = deriveZcashViewingKeyIdentities(ufvk, network, addresses)
+  let bonsai: string | undefined
+  if (accountIndex !== SIGNING_ACCOUNT_INDEX) {
+    try {
+      bonsai = mnemonic_to_bonsai_address(net, mnemonic, '', accountIndex)
+    } catch {
+      console.warn('[Worker] Bonsai address derivation unavailable')
+    }
+  }
+  return { ...keys, bonsai }
 }
 
 function deriveWalletAddresses(network: Network, mnemonic: string, accountIndex: number) {
@@ -867,7 +877,7 @@ self.addEventListener('message', async (event: MessageEvent<RPCRequest<RPCMethod
         const mnemonic = await openCredentialCapsule(masterKey, parsedEpoch, parsedCapsule)
         if ('accountIndexes' in input) {
           const { network, accountIndexes } = input
-          const accounts = new Map<number, ReturnType<typeof deriveZcashViewingKeyIdentities>>()
+          const accounts = new Map<number, ReturnType<typeof prepareAccountPublicKeys>>()
           for (const index of new Set([...accountIndexes, SIGNING_ACCOUNT_INDEX])) {
             accounts.set(index, prepareAccountPublicKeys(network, mnemonic, index))
           }
@@ -904,38 +914,21 @@ self.addEventListener('message', async (event: MessageEvent<RPCRequest<RPCMethod
             : 'locked'
         break
       }
-      case 'credential.getBonsaiReceiveAddress': {
-        const input = payload as RPCSchema['credential.getBonsaiReceiveAddress']['request']
-        const walletId = requireSessionIdentifier(input.walletId, 'wallet ID', '')
-        const { accountId, accountIndex } = input
-        if (!Number.isInteger(accountId) || accountId < 0 || accountId > 0xffffffff) {
-          throw new Error('Invalid Bonsai account ID')
-        }
-        if (!isZcashAccountIndex(accountIndex)) throw new Error('Invalid Zcash account index')
+      case 'credential.getBonsaiReceiveAddresses': {
+        const { walletId, network, globalUnlockEpoch } =
+          payload as RPCSchema['credential.getBonsaiReceiveAddresses']['request']
         result = await runForWallet(walletId, async () => {
-          const wallet = getWallet(walletId)
-          const credential = sessionCredentials.get(walletId)
-          if (!credential || (await wallet.get_account_hd_index(accountId)) !== accountIndex) {
-            return null
+          const entry = wallets.get(walletId)
+          if (entry?.network !== network || !(await entry.instance.bonsai_receive_ready()))
+            return []
+          const receivers: RPCSchema['credential.getBonsaiReceiveAddresses']['response'] = []
+          for (const [id, keys] of sessionPublicKeys) {
+            if (keys.network !== network || keys.globalUnlockEpoch !== globalUnlockEpoch) continue
+            for (const [accountIndex, { bonsai }] of keys.accounts) {
+              if (bonsai) receivers.push({ walletId: id, accountIndex, bonsai })
+            }
           }
-          try {
-            const address = await wallet.bonsai_receive_address(
-              accountId,
-              credential.mnemonic,
-              '',
-              0
-            )
-            return sessionCredentials.get(walletId) === credential ? address : null
-          } catch (error) {
-            if (
-              error instanceof Error &&
-              ['BonsaiInactive', 'BonsaiActivationUnknown', 'BonsaiPqUnavailable'].includes(
-                error.name
-              )
-            )
-              return null
-            throw error
-          }
+          return receivers
         })
         break
       }

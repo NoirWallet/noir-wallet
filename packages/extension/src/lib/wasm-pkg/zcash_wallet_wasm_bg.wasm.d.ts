@@ -37,6 +37,16 @@ export const mnemonic_to_addresses: (
   g: number,
   h: number
 ) => void
+export const mnemonic_to_bonsai_address: (
+  a: number,
+  b: number,
+  c: number,
+  d: number,
+  e: number,
+  f: number,
+  g: number,
+  h: number
+) => void
 export const mnemonic_to_seed: (a: number, b: number, c: number, d: number, e: number) => void
 export const mnemonic_to_seed_fingerprint: (
   a: number,
@@ -197,6 +207,7 @@ export const webwallet_bonsai_receive_address: (
   f: number,
   g: number
 ) => number
+export const webwallet_bonsai_receive_ready: (a: number) => number
 export const webwallet_bonsai_send_all: (
   a: number,
   b: number,
@@ -498,11 +509,11 @@ export const rustsecp256k1_v0_14_default_error_callback_fn: (a: number, b: numbe
 export const rustsecp256k1_v0_14_default_illegal_callback_fn: (a: number, b: number) => void
 export const rustsecp256k1_v0_14_context_create: (a: number) => number
 export const rustsecp256k1_v0_14_context_destroy: (a: number) => void
-export const __wasm_bindgen_func_elem_21974: (a: number, b: number, c: number, d: number) => void
-export const __wasm_bindgen_func_elem_21991: (a: number, b: number, c: number, d: number) => void
-export const __wasm_bindgen_func_elem_14454: (a: number, b: number, c: number) => void
-export const __wasm_bindgen_func_elem_21976: (a: number, b: number, c: number) => void
-export const __wasm_bindgen_func_elem_14378: (a: number, b: number) => void
+export const __wasm_bindgen_func_elem_21986: (a: number, b: number, c: number, d: number) => void
+export const __wasm_bindgen_func_elem_22003: (a: number, b: number, c: number, d: number) => void
+export const __wasm_bindgen_func_elem_14466: (a: number, b: number, c: number) => void
+export const __wasm_bindgen_func_elem_21988: (a: number, b: number, c: number) => void
+export const __wasm_bindgen_func_elem_14390: (a: number, b: number) => void
 export const memory: WebAssembly.Memory
 export const __wbindgen_export: (a: number, b: number) => number
 export const __wbindgen_export2: (a: number, b: number, c: number, d: number) => number
