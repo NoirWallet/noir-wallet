@@ -65,6 +65,11 @@ import {
 import { inspectZcashTransparentAccountHistory } from '@/core/wallet/zcash-account-history'
 import { prepareTransparentSpend } from '@/core/wallet/transparent-spend-preflight'
 import { closeAllPopupWindows } from './window-manager'
+import {
+  isAssignedSidePanelPromptSender,
+  openExtensionPrompt,
+  readPromptSourceWindowId
+} from './extension-prompt-surface'
 import { pendingRequestsManager } from './pending-requests'
 import { getApprovalContext, estimateApprovalFee } from './approval-context'
 import { SecureStorage } from '../core/wallet/secure-storage'
@@ -3125,7 +3130,12 @@ const handleRuntimeMessage: Parameters<typeof chrome.runtime.onMessage.addListen
             ) &&
             activeAccount?.chainIds.includes(getZcashChainId(DEFAULT_NETWORK))
           )
-          if (unlockRequired) await promptUnlock({ restoreZcashRuntime: needsZcashRuntime })
+          if (unlockRequired) {
+            await promptUnlock({
+              restoreZcashRuntime: needsZcashRuntime,
+              sourceWindowId: sender.tab?.windowId
+            })
+          }
         }
         const declaredFaviconUrl = parsedMessage.siteMetadata?.faviconUrl
         const tabFaviconUrl = declaredFaviconUrl?.startsWith('data:image/')
@@ -3136,7 +3146,8 @@ const handleRuntimeMessage: Parameters<typeof chrome.runtime.onMessage.addListen
         const tabInfo = {
           ...(sender.tab?.title === undefined ? {} : { title: sender.tab.title }),
           ...(tabFaviconUrl === undefined ? {} : { favIconUrl: tabFaviconUrl }),
-          ...(sender.tab?.url === undefined ? {} : { pageUrl: sender.tab.url })
+          ...(sender.tab?.url === undefined ? {} : { pageUrl: sender.tab.url }),
+          ...(sender.tab?.windowId === undefined ? {} : { windowId: sender.tab.windowId })
         }
         let result: unknown
         if (chainId === 'shield') {
@@ -3145,7 +3156,7 @@ const handleRuntimeMessage: Parameters<typeof chrome.runtime.onMessage.addListen
             params: request.params,
             origin,
             getCoordinator: () => confidentialFundingCoordinator,
-            promptUnlock: () => promptUnlock(),
+            promptUnlock: () => promptUnlock({ sourceWindowId: sender.tab?.windowId }),
             readActiveAccount: () => accountNetworksCoordinator.readActiveAccount(),
             requestExternalApproval: (approvalOrigin, action, summary, options) =>
               dappHandler.requestExternalApproval(approvalOrigin, action, summary, options)
@@ -6828,7 +6839,12 @@ function restoreBackgroundZcashRuntimeFromSession(): Promise<boolean> {
 async function handleDAppRequest(
   request: any,
   origin: string,
-  tabInfo: { readonly title?: string; readonly favIconUrl?: string; readonly pageUrl?: string } = {}
+  tabInfo: {
+    readonly title?: string
+    readonly favIconUrl?: string
+    readonly pageUrl?: string
+    readonly windowId?: number
+  } = {}
 ): Promise<any> {
   try {
     await ensureDAppHandlerReady()
@@ -6876,7 +6892,10 @@ async function handleDAppRequest(
       })
 
       if (unlockRequired) {
-        await promptUnlock({ restoreZcashRuntime: false })
+        await promptUnlock({
+          restoreZcashRuntime: false,
+          sourceWindowId: readPromptSourceWindowId(tabInfo)
+        })
         // After unlock, continue to process the request (don't throw error)
       }
     }
@@ -6910,33 +6929,18 @@ async function handleDAppRequest(
  * Open unlock window and wait for unlock completion
  */
 async function promptUnlock(
-  options: { readonly restoreZcashRuntime?: boolean } = {}
+  options: { readonly restoreZcashRuntime?: boolean; readonly sourceWindowId?: number } = {}
 ): Promise<void> {
   await closeAllPopupWindows()
 
-  const lastWindow = await chrome.windows.getLastFocused()
-  const windowWidth = UI_CONFIG.DAPP_WINDOW.WIDTH
-  const windowHeight = UI_CONFIG.DAPP_WINDOW.HEIGHT
-
-  const left =
-    lastWindow?.left !== undefined && lastWindow?.width !== undefined
-      ? lastWindow.left + lastWindow.width - windowWidth - 20
-      : undefined
-  const top = lastWindow?.top !== undefined ? lastWindow.top + 100 : undefined
-
-  const unlockWindow = await chrome.windows.create({
-    url: 'index.html#unlock?from=dapp',
-    type: 'popup',
-    width: windowWidth,
-    height: windowHeight,
-    left: left,
-    top: top,
-    focused: true
+  const session = await openExtensionPrompt({
+    sourceWindowId: options.sourceWindowId,
+    route: '/unlock?from=dapp',
+    popupUrl: 'index.html#unlock?from=dapp',
+    width: UI_CONFIG.DAPP_WINDOW.WIDTH,
+    height: UI_CONFIG.DAPP_WINDOW.HEIGHT,
+    failureMessage: 'Unlock window was created without an ID'
   })
-  if (typeof unlockWindow.id !== 'number') {
-    throw new Error('Unlock window was created without an ID')
-  }
-  const unlockWindowId = unlockWindow.id
 
   const unlockPromise = new Promise<void>((resolve, reject) => {
     let settled = false
@@ -6947,25 +6951,28 @@ async function promptUnlock(
       settled = true
       clearTimeout(timeoutId)
       chrome.runtime.onMessage.removeListener(listener)
-      chrome.windows.onRemoved.removeListener(onWindowRemoved)
       if (error) reject(error)
       else resolve()
     }
 
-    const onWindowRemoved = (removedId: number) => {
-      if (removedId === unlockWindowId && !unlockReceived) {
+    void session.dismissed.then(() => {
+      if (!unlockReceived) {
         finish(new Eip1193ProviderError(4001, 'User cancelled the unlock request.'))
       }
-    }
+    })
 
     const listener = (message: unknown, sender: chrome.runtime.MessageSender) => {
+      const acceptsSender =
+        session.surface === 'side-panel'
+          ? isAssignedSidePanelPromptSender(sender, session)
+          : isOwnExtensionRouteSender(sender, chrome.runtime.id, '/unlock', {
+              windowId: session.windowId
+            })
       if (
         !isRuntimeRecord(message) ||
         message.type !== 'UNLOCK_SUCCESS' ||
         !hasExactRuntimeKeys(message, ['type']) ||
-        !isOwnExtensionRouteSender(sender, chrome.runtime.id, '/unlock', {
-          windowId: unlockWindowId
-        })
+        !acceptsSender
       ) {
         return
       }
@@ -6990,7 +6997,6 @@ async function promptUnlock(
       })()
     }
     chrome.runtime.onMessage.addListener(listener)
-    chrome.windows.onRemoved.addListener(onWindowRemoved)
 
     timeoutId = setTimeout(() => {
       finish(new Error('Unlock timeout'))

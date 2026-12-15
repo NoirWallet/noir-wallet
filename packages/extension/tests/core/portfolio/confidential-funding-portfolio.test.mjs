@@ -850,29 +850,114 @@ test('projects Shield catalog tokens from managed EVM assets and mapped native a
   ])
 })
 
+const shieldQuoteParties = {
+  source: { chainId: 'eip155:56', assetId: 'eip155:56/slip44:714', symbol: 'BNB' },
+  destination: { chainId: 'eip155:56', assetId: 'eip155:56/slip44:714', symbol: 'BNB' }
+}
+
 test('projects a Shield quote fee from the raw amount difference', () => {
   expect(
     projectShieldDappQuote({
       action: 'receive',
+      swapType: 'EXACT_INPUT',
       amountRaw: '100000000000000000',
+      amountInRaw: '100000000000000000',
       amountOutRaw: '99000000000000000',
+      minAmountOutRaw: '98000000000000000',
+      depositAddress: '0x1111111111111111111111111111111111111111',
       sourceDecimals: 18,
       destinationDecimals: 18,
       sameAsset: true,
       expiresAt: 1_700_000_000_000,
-      source: { chainId: 'eip155:56', assetId: 'eip155:56/slip44:714', symbol: 'BNB' },
-      destination: { chainId: 'eip155:56', assetId: 'eip155:56/slip44:714', symbol: 'BNB' }
+      ...shieldQuoteParties
     })
   ).toEqual({
     layer: 'near-confidential',
     action: 'receive',
+    swapType: 'EXACT_INPUT',
     amount: '0.1',
+    amountIn: '0.1',
+    minAmountOut: '0.098',
     fee: '0.001',
     expectedReceive: '0.099',
+    depositAddress: '0x1111111111111111111111111111111111111111',
     expiresAt: 1_700_000_000_000,
-    source: { chainId: 'eip155:56', assetId: 'eip155:56/slip44:714', symbol: 'BNB' },
-    destination: { chainId: 'eip155:56', assetId: 'eip155:56/slip44:714', symbol: 'BNB' }
+    ...shieldQuoteParties
   })
+})
+
+test('projects exact-output and flexible Shield quotes from the quoted input', () => {
+  expect(
+    projectShieldDappQuote({
+      action: 'transfer',
+      swapType: 'EXACT_OUTPUT',
+      amountRaw: '99000000000000000',
+      amountInRaw: '100000000000000000',
+      amountOutRaw: '99000000000000000',
+      depositAddress: '0x2222222222222222222222222222222222222222',
+      sourceDecimals: 18,
+      destinationDecimals: 18,
+      sameAsset: true,
+      expiresAt: 1_700_000_000_000,
+      ...shieldQuoteParties
+    })
+  ).toEqual({
+    layer: 'near-confidential',
+    action: 'transfer',
+    swapType: 'EXACT_OUTPUT',
+    amount: '0.099',
+    amountIn: '0.1',
+    fee: '0.001',
+    expectedReceive: '0.099',
+    depositAddress: '0x2222222222222222222222222222222222222222',
+    expiresAt: 1_700_000_000_000,
+    ...shieldQuoteParties
+  })
+  expect(
+    projectShieldDappQuote({
+      action: 'receive',
+      swapType: 'FLEX_INPUT',
+      amountRaw: '100000000000000000',
+      amountInRaw: '110000000000000000',
+      minAmountInRaw: '90000000000000000',
+      amountOutRaw: '95000000000000000',
+      minAmountOutRaw: '80000000000000000',
+      depositAddress: 'deposit.near',
+      sourceDecimals: 18,
+      destinationDecimals: 18,
+      sameAsset: true,
+      expiresAt: 1_700_000_000_000,
+      ...shieldQuoteParties
+    })
+  ).toEqual({
+    layer: 'near-confidential',
+    action: 'receive',
+    swapType: 'FLEX_INPUT',
+    amount: '0.1',
+    amountIn: '0.11',
+    minAmountIn: '0.09',
+    minAmountOut: '0.08',
+    fee: '0.015',
+    expectedReceive: '0.095',
+    depositAddress: 'deposit.near',
+    expiresAt: 1_700_000_000_000,
+    ...shieldQuoteParties
+  })
+  expect(() =>
+    projectShieldDappQuote({
+      action: 'receive',
+      swapType: 'EXACT_INPUT',
+      amountRaw: '1',
+      amountInRaw: '1',
+      amountOutRaw: '1',
+      depositAddress: '',
+      sourceDecimals: 18,
+      destinationDecimals: 18,
+      sameAsset: true,
+      expiresAt: 1,
+      ...shieldQuoteParties
+    })
+  ).toThrow('deposit address')
 })
 
 test('projects Shield operation details and omits unresolved amounts or references', () => {

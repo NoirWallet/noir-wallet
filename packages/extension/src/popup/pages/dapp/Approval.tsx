@@ -84,6 +84,7 @@ import {
   useCopyToClipboard
 } from '@/popup/components/common/CopyToast'
 import { useNavigate } from '@/popup/provider/Router'
+import { finishExtensionPrompt } from '@/popup/services/extension-prompt-surface'
 import {
   formatDAppHost,
   parseBitcoinSigningSummary,
@@ -730,7 +731,7 @@ export function Approval() {
       } catch (err) {
         console.error('Failed to send rejection:', err)
       }
-      window.close()
+      finishExtensionPrompt()
       return
     }
 
@@ -837,7 +838,7 @@ export function Approval() {
             getResponseErrorMessage(response) || 'The approval could not be completed'
           )
         } else {
-          window.close()
+          finishExtensionPrompt()
           return
         }
       }
@@ -874,7 +875,7 @@ export function Approval() {
               onRetry={canRetryLoad ? () => setLoadAttempt(value => value + 1) : undefined}
             />
             <div className="flex justify-center gap-3">
-              <Button onClick={() => window.close()} variant="outline">
+              <Button onClick={() => finishExtensionPrompt()} variant="outline">
                 Close
               </Button>
             </div>
@@ -935,11 +936,11 @@ export function Approval() {
           showTo={resultData.showTo}
           onDone={() => {
             clear()
-            window.close()
+            finishExtensionPrompt()
           }}
           onCancel={() => {
             clear()
-            window.close()
+            finishExtensionPrompt()
           }}
         />
       </div>

@@ -4,6 +4,7 @@ import { UnlockForm } from '../../components/auth/UnlockForm'
 import { useNavigate, useLocation } from '../../provider/Router'
 import { SecureStorage } from '@/core/wallet/secure-storage'
 import { ANALYTICS_EVENTS, PAGE_IDS, sendAnalyticsEvent } from '@/lib/analytics'
+import { finishExtensionPrompt } from '@/popup/services/extension-prompt-surface'
 
 export function Unlock() {
   const { replace } = useNavigate()
@@ -39,7 +40,7 @@ export function Unlock() {
         console.warn('[Unlock] Failed to send message:', error)
       }
       // Close the unlock window, dApp will retry its request
-      window.close()
+      finishExtensionPrompt()
       return
     }
 

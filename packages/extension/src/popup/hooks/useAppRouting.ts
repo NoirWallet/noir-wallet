@@ -20,6 +20,10 @@ import { getOwnExtensionSenderContext } from '@/lib/runtime-message-security'
 import { getTransactionToastCopy } from '@/lib/transaction-status-copy'
 import { waitForDelayOrAbort, withTimeout } from '@/lib/async-utils'
 import { resolveWalletEntryRoute } from '@/popup/services/home-navigation'
+import {
+  isExtensionPromptOpen,
+  isExtensionPromptPath
+} from '@/popup/services/extension-prompt-surface'
 import { isShieldHardwareTab } from '@/popup/services/shield-hardware-tab'
 
 /**
@@ -29,6 +33,8 @@ import { isShieldHardwareTab } from '@/popup/services/shield-hardware-tab'
 export function useAppRouting() {
   const { replace } = useNavigate()
   const location = useLocation()
+  const pathnameRef = useRef(location.pathname)
+  pathnameRef.current = location.pathname
   const [isLoading, setIsLoading] = useState(true)
   const hasProjectedWallet = useWalletStore(state => state.wallets.length > 0)
   const [hasCatalogWallet, setHasCatalogWallet] = useState(false)
@@ -115,6 +121,7 @@ export function useAppRouting() {
       isLoading ||
       !hasAnyWallet ||
       location.pathname === '/unlock' ||
+      location.pathname === '/evm-wallet-choice' ||
       location.pathname === '/update' ||
       location.pathname === '/terms-of-use' ||
       location.pathname.startsWith('/onboarding') ||
@@ -307,8 +314,14 @@ export function useAppRouting() {
       // This ensures activity time is updated even if user closes popup immediately
       await SecureStorage.saveLastActivityTime()
 
-      // dApp windows and hardware tabs stay on their route; normal popup goes home
-      if ((!isDApp.current || isActivationDApp.current) && !keepTabRoute) {
+      // dApp windows and hardware tabs stay on their route; normal popup goes home.
+      // A side panel prompt navigates during this startup work. Do not send it home.
+      if (
+        !isExtensionPromptOpen() &&
+        !isExtensionPromptPath(pathnameRef.current) &&
+        (!isDApp.current || isActivationDApp.current) &&
+        !keepTabRoute
+      ) {
         replace(walletEntryRoute.current)
       }
     } catch (error) {

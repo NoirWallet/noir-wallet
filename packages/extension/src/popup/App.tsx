@@ -20,6 +20,11 @@ import { isTransactionStatusUpdatedMessage } from '@/types/transaction-messages'
 import { getOwnExtensionSenderContext } from '@/lib/runtime-message-security'
 import { parseTransactionId } from '@/core/transactions/domain'
 import { isSidePanelSurface } from '@/lib/extension-display-mode'
+import {
+  connectExtensionPromptSurface,
+  isExtensionPromptPath,
+  reportExtensionPromptRoute
+} from './services/extension-prompt-surface'
 import { initializeAddressBook } from '@/store/address-book-store'
 import { resolveLegacyShieldFundsPath } from './services/home-navigation'
 
@@ -278,6 +283,7 @@ function AppRoutes({ location }: { location: ReturnType<typeof useLocation> }) {
       <Route path="/view-seed-phrase" element={<ViewSeedPhrase />} />
       <Route path="/swap" element={<Swap />} />
       <Route path="/approval" element={<Approval />} />
+      <Route path="/evm-wallet-choice" element={<EvmWalletChoice />} />
     </Routes>
   )
 }
@@ -287,8 +293,27 @@ function AppContent() {
   const location = useLocation()
   const { navigate } = useNavigate()
   const sidePanelWindowId = useRef<number | null>(null)
+  const promptPathRef = useRef('/')
+  const navigateRef = useRef(navigate)
+  promptPathRef.current = `${location.pathname}${location.search}`
+  navigateRef.current = navigate
   usePersistedExtensionContextSync()
   const { reloadTransactions } = useAccountDataStore()
+
+  // useNavigate() changes whenever the pathname changes. Reconnecting the prompt
+  // port on that change drops the in-flight approval before the page can load it.
+  useEffect(
+    () =>
+      connectExtensionPromptSurface(
+        path => navigateRef.current(path),
+        () => promptPathRef.current
+      ),
+    []
+  )
+
+  useEffect(() => {
+    reportExtensionPromptRoute(`${location.pathname}${location.search}`)
+  }, [location.pathname, location.search])
 
   useEffect(() => {
     if (!isSidePanelSurface(window.location.search)) return
@@ -376,7 +401,9 @@ function AppContent() {
 
   if (initializationFailure) return <WalletStartupRetry />
 
-  if (isLoading) {
+  // A dApp prompt can arrive while startup is still resolving. Keep that route
+  // visible instead of covering it with the initializing screen.
+  if (isLoading && !isExtensionPromptPath(location.pathname)) {
     return <WalletInitializing />
   }
 
@@ -387,6 +414,7 @@ function AppContent() {
       {!location.pathname.startsWith('/onboarding') &&
         location.pathname !== '/unlock' &&
         location.pathname !== '/approval' &&
+        location.pathname !== '/evm-wallet-choice' &&
         location.pathname !== '/add-wallet' &&
         location.pathname !== '/import-wallet' &&
         !location.pathname.startsWith('/hardware/') &&

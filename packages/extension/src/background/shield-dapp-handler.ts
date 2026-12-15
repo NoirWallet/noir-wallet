@@ -179,6 +179,17 @@ function readQuoteAmount(value: unknown): string {
   return value
 }
 
+function readOptionalSwapType(
+  record: Record<string, unknown>
+): 'EXACT_INPUT' | 'EXACT_OUTPUT' | 'FLEX_INPUT' | undefined {
+  if (!Object.prototype.hasOwnProperty.call(record, 'swapType')) return undefined
+  const value = record.swapType
+  if (value !== 'EXACT_INPUT' && value !== 'EXACT_OUTPUT' && value !== 'FLEX_INPUT') {
+    throw new ShieldProviderError(-32602, 'Shield swap type is invalid.')
+  }
+  return value
+}
+
 type ShieldTransferDestination =
   | Readonly<{ kind: 'public'; chainId: string; address: string }>
   | Readonly<{ kind: 'confidential'; accountId: string; chainId?: string }>
@@ -379,31 +390,44 @@ export async function handleShieldDAppRequest(input: {
       throw new ShieldProviderError(-32602, 'Shield quote requires layer "near-confidential".')
     }
     const amount = readQuoteAmount(record.amount)
+    const quoteKeys = ['layer', 'action', 'amount', 'swapType']
     if (record.action === 'receive') {
       if (
-        keys.length !== 4 ||
-        keys.some(key => !['layer', 'action', 'amount', 'source'].includes(key))
+        keys.length < 4 ||
+        keys.length > 5 ||
+        keys.some(key => !['source', ...quoteKeys].includes(key))
       ) {
+        throw new ShieldProviderError(-32602, 'Shield receive quote is invalid.')
+      }
+      const swapType = readOptionalSwapType(record)
+      if (keys.length !== (swapType ? 5 : 4)) {
         throw new ShieldProviderError(-32602, 'Shield receive quote is invalid.')
       }
       return input.coordinator.quoteShieldDapp({
         scope,
         action: 'receive',
         amount,
+        ...(swapType ? { swapType } : {}),
         source: readTokenRef(record.source, 'Shield source')
       })
     }
     if (record.action === 'transfer') {
       if (
-        keys.length !== 5 ||
-        keys.some(key => !['layer', 'action', 'amount', 'token', 'destination'].includes(key))
+        keys.length < 5 ||
+        keys.length > 6 ||
+        keys.some(key => !['token', 'destination', ...quoteKeys].includes(key))
       ) {
+        throw new ShieldProviderError(-32602, 'Shield transfer quote is invalid.')
+      }
+      const swapType = readOptionalSwapType(record)
+      if (keys.length !== (swapType ? 6 : 5)) {
         throw new ShieldProviderError(-32602, 'Shield transfer quote is invalid.')
       }
       return input.coordinator.quoteShieldDapp({
         scope,
         action: 'transfer',
         amount,
+        ...(swapType ? { swapType } : {}),
         source: readTokenRef(record.token, 'Shield token'),
         destination: readTransferDestination(record.destination)
       })

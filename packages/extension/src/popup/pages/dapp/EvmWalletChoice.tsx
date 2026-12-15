@@ -3,6 +3,7 @@ import { useSearchParams } from 'react-router-dom'
 import type { EvmWalletChoiceRequest, EvmWalletOption } from '@/lib/evm-wallet-preference'
 import { PageHeader } from '../../components/common/PageHeader'
 import { Button } from '../../components/ui/button'
+import { finishExtensionPrompt } from '@/popup/services/extension-prompt-surface'
 
 function parseChoice(value: unknown, requestId: string): EvmWalletChoiceRequest | null {
   if (!value || typeof value !== 'object' || !('result' in value)) return null
@@ -119,7 +120,7 @@ export function EvmWalletChoice() {
       )
         throw new Error('Choice was not accepted')
       setCompleted(true)
-      window.close()
+      finishExtensionPrompt()
     } catch {
       setError('Could not send your wallet choice')
     } finally {

@@ -1652,6 +1652,91 @@ test.describe('confidential funding safety rules', () => {
     )
   })
 
+  test('binds a Shield quote to the requested swap type', () => {
+    const deadline = new Date(Date.now() + 60_000).toISOString()
+    const sharedRequest = {
+      confidentiality: 'basic',
+      originAsset: 'nep141:eth.omft.near',
+      destinationAsset: 'nep141:eth.omft.near',
+      refundTo: '0x1111111111111111111111111111111111111111',
+      depositType: 'ORIGIN_CHAIN',
+      refundType: 'ORIGIN_CHAIN',
+      recipientType: 'CONFIDENTIAL_INTENTS',
+      slippageTolerance: 50,
+      recipient: '0x1111111111111111111111111111111111111111'
+    }
+    const binding = {
+      originAsset: sharedRequest.originAsset,
+      destinationAsset: sharedRequest.destinationAsset,
+      signerId: sharedRequest.recipient,
+      recipient: sharedRequest.recipient,
+      depositType: 'ORIGIN_CHAIN',
+      refundType: 'ORIGIN_CHAIN',
+      recipientType: 'CONFIDENTIAL_INTENTS',
+      slippageBps: 50
+    }
+    const quoted = (swapType, amount, quote) => ({
+      correlationId: 'quote-1',
+      quoteRequest: { ...sharedRequest, swapType, amount },
+      quote: {
+        depositAddress: '0x2222222222222222222222222222222222222222',
+        deadline,
+        ...quote
+      }
+    })
+    expect(() =>
+      assertConfidentialQuoteBinding(
+        quoted('EXACT_INPUT', '1000', {
+          amountIn: '1000',
+          amountOut: '990',
+          minAmountOut: '980'
+        }),
+        { ...binding, amountRaw: '1000' }
+      )
+    ).not.toThrow()
+    expect(() =>
+      assertConfidentialQuoteBinding(
+        quoted('EXACT_OUTPUT', '990', {
+          amountIn: '1000',
+          amountOut: '990',
+          minAmountOut: '990'
+        }),
+        { ...binding, amountRaw: '990', swapType: 'EXACT_OUTPUT' }
+      )
+    ).not.toThrow()
+    expect(() =>
+      assertConfidentialQuoteBinding(
+        quoted('EXACT_OUTPUT', '990', {
+          amountIn: '1000',
+          amountOut: '980',
+          minAmountOut: '980'
+        }),
+        { ...binding, amountRaw: '990', swapType: 'EXACT_OUTPUT' }
+      )
+    ).toThrow('requested funding route')
+    expect(() =>
+      assertConfidentialQuoteBinding(
+        quoted('FLEX_INPUT', '1000', {
+          amountIn: '1100',
+          minAmountIn: '900',
+          amountOut: '990',
+          minAmountOut: '900'
+        }),
+        { ...binding, amountRaw: '1000', swapType: 'FLEX_INPUT' }
+      )
+    ).not.toThrow()
+    expect(() =>
+      assertConfidentialQuoteBinding(
+        quoted('FLEX_INPUT', '1000', {
+          amountIn: '1100',
+          amountOut: '990',
+          minAmountOut: '900'
+        }),
+        { ...binding, amountRaw: '1000', swapType: 'FLEX_INPUT' }
+      )
+    ).toThrow('requested funding route')
+  })
+
   test('binds the only Shield withdraw action to the approved receiver, asset, and amount', () => {
     const deadline = new Date(Date.now() + 60_000).toISOString()
     const sourceAsset = 'nep141:eth.omft.near'

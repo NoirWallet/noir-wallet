@@ -10,41 +10,22 @@ import {
   isOwnExtensionRouteSender,
   isTrustedExtensionSender
 } from '@/lib/runtime-message-security'
+import {
+  isAssignedSidePanelPromptSender,
+  openExtensionPrompt,
+  type ExtensionPromptSession
+} from './extension-prompt-surface'
 
 interface PendingChoice {
   readonly request: EvmWalletChoiceRequest
   readonly sourceTabId: number
   windowId?: number
   choiceTabId?: number
+  session?: ExtensionPromptSession
   finish(walletId: string | null, error?: string): void
 }
 
 const pendingChoices = new Map<string, PendingChoice>()
-
-async function getSourceWindowPosition(windowId: number | undefined): Promise<{
-  left?: number
-  top?: number
-}> {
-  if (typeof windowId !== 'number' || !Number.isInteger(windowId) || windowId < 0) return {}
-  try {
-    const source = await chrome.windows.get(windowId)
-    if (source.id !== windowId || (source.type !== 'normal' && source.type !== 'popup')) return {}
-    const { left, top, width } = source
-    return {
-      left:
-        typeof left === 'number' &&
-        Number.isFinite(left) &&
-        typeof width === 'number' &&
-        Number.isFinite(width) &&
-        width > 0
-          ? left + width - UI_CONFIG.DAPP_WINDOW.WIDTH - 20
-          : undefined,
-      top: typeof top === 'number' && Number.isFinite(top) ? top + 100 : undefined
-    }
-  } catch {
-    return {}
-  }
-}
 
 export async function readStoredEvmWalletPreference() {
   const stored = await chrome.storage.local.get(EVM_WALLET_PREFERENCE_STORAGE_KEY)
@@ -82,19 +63,13 @@ async function requestWalletChoice(
       settled = true
       pendingChoices.delete(requestId)
       clearTimeout(timer)
-      chrome.windows.onRemoved.removeListener(onWindowRemoved)
       chrome.tabs.onRemoved.removeListener(onTabRemoved)
       chrome.tabs.onUpdated.removeListener(onTabUpdated)
-      if (choice.windowId !== undefined) {
-        void chrome.windows.remove(choice.windowId).catch(() => {})
-      }
+      choice.session?.finish()
       if (walletId) resolve(walletId)
       else reject(new Error(error ?? 'Wallet selection was cancelled.'))
     }
     const choice: PendingChoice = { request, sourceTabId, finish }
-    const onWindowRemoved = (windowId: number) => {
-      if (windowId === choice.windowId) finish(null)
-    }
     const onTabRemoved = (tabId: number) => {
       if (tabId === sourceTabId) finish(null)
     }
@@ -105,29 +80,34 @@ async function requestWalletChoice(
     }
     const timer = setTimeout(() => finish(null, 'Wallet selection timed out.'), 120_000)
     pendingChoices.set(requestId, choice)
-    chrome.windows.onRemoved.addListener(onWindowRemoved)
     chrome.tabs.onRemoved.addListener(onTabRemoved)
     chrome.tabs.onUpdated.addListener(onTabUpdated)
-    void getSourceWindowPosition(sourceWindowId)
-      .then(position => {
-        if (settled) return null
-        return chrome.windows.create({
-          url: chrome.runtime.getURL(`index.html#/evm-wallet-choice?requestId=${requestId}`),
-          type: 'popup',
-          width: UI_CONFIG.DAPP_WINDOW.WIDTH,
-          height: UI_CONFIG.DAPP_WINDOW.HEIGHT,
-          ...position,
-          focused: true
-        })
-      })
-      .then(created => {
-        if (!created) return
-        choice.windowId = created.id
-        choice.choiceTabId = created.tabs?.[0]?.id
-        if (settled || created.id === undefined || choice.choiceTabId === undefined) {
-          if (created.id !== undefined) void chrome.windows.remove(created.id).catch(() => {})
-          finish(null, 'The wallet selection window could not open.')
+    void openExtensionPrompt({
+      sourceWindowId,
+      route: `/evm-wallet-choice?requestId=${requestId}`,
+      popupUrl: chrome.runtime.getURL(`index.html#/evm-wallet-choice?requestId=${requestId}`),
+      width: UI_CONFIG.DAPP_WINDOW.WIDTH,
+      height: UI_CONFIG.DAPP_WINDOW.HEIGHT,
+      failureMessage: 'The wallet selection window could not open.'
+    })
+      .then(session => {
+        if (settled) {
+          session.finish()
+          return
         }
+        if (session.surface === 'popup' && session.tabId === undefined) {
+          session.finish()
+          finish(null, 'The wallet selection window could not open.')
+          return
+        }
+        choice.session = session
+        if (session.surface === 'popup') {
+          choice.windowId = session.windowId
+          choice.choiceTabId = session.tabId
+        }
+        void session.dismissed.then(() => {
+          if (!settled) finish(null)
+        })
       })
       .catch(() => finish(null, 'The wallet selection window could not open.'))
   })
@@ -165,15 +145,17 @@ export function handleEvmWalletChoiceMessage(
   }
   const choice =
     typeof message.requestId === 'string' ? pendingChoices.get(message.requestId) : undefined
-  if (
-    !choice ||
-    choice.windowId === undefined ||
-    choice.choiceTabId === undefined ||
-    !isOwnExtensionRouteSender(sender, chrome.runtime.id, '/evm-wallet-choice', {
-      windowId: choice.windowId,
-      tabId: choice.choiceTabId
-    })
-  ) {
+  const acceptsSender =
+    choice?.session?.surface === 'side-panel'
+      ? isAssignedSidePanelPromptSender(sender, choice.session)
+      : !!choice &&
+        choice.windowId !== undefined &&
+        choice.choiceTabId !== undefined &&
+        isOwnExtensionRouteSender(sender, chrome.runtime.id, '/evm-wallet-choice', {
+          windowId: choice.windowId,
+          tabId: choice.choiceTabId
+        })
+  if (!choice || !acceptsSender) {
     sendResponse({ error: 'This wallet selection is no longer available.' })
     return true
   }

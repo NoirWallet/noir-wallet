@@ -47,6 +47,8 @@ export interface ConfidentialQuote {
   }>
 }
 
+export type ConfidentialSwapType = 'EXACT_INPUT' | 'EXACT_OUTPUT' | 'FLEX_INPUT'
+
 export interface ConfidentialQuoteBinding {
   readonly originAsset: string
   readonly destinationAsset: string
@@ -58,6 +60,7 @@ export interface ConfidentialQuoteBinding {
   readonly refundType: 'ORIGIN_CHAIN' | 'CONFIDENTIAL_INTENTS'
   readonly recipientType: 'CONFIDENTIAL_INTENTS' | 'DESTINATION_CHAIN'
   readonly slippageBps: number
+  readonly swapType?: ConfidentialSwapType
 }
 
 export function confidentialQuoteAppFeeBps(
@@ -515,6 +518,21 @@ function equalAddress(left: unknown, right: string): boolean {
   return typeof left === 'string' && left.toLowerCase() === right.toLowerCase()
 }
 
+function positiveRawAmount(value: string | undefined): boolean {
+  return typeof value === 'string' && /^[1-9][0-9]*$/.test(value)
+}
+
+function quotedAmountMatches(
+  swapType: ConfidentialSwapType,
+  quote: ConfidentialQuote['quote'],
+  amountRaw: string
+): boolean {
+  if (!positiveRawAmount(quote.amountIn)) return false
+  if (swapType === 'EXACT_OUTPUT') return quote.amountOut === amountRaw
+  if (swapType === 'FLEX_INPUT') return positiveRawAmount(quote.minAmountIn)
+  return quote.amountIn === amountRaw
+}
+
 export function assertConfidentialQuoteBinding(
   quote: ConfidentialQuote,
   expected: ConfidentialQuoteBinding,
@@ -522,13 +540,14 @@ export function assertConfidentialQuoteBinding(
 ): void {
   const request = quote.quoteRequest
   const deadline = Date.parse(quote.quote.deadline)
+  const swapType = expected.swapType ?? 'EXACT_INPUT'
   if (
-    request.swapType !== 'EXACT_INPUT' ||
+    request.swapType !== swapType ||
     request.confidentiality !== 'basic' ||
     request.originAsset !== expected.originAsset ||
     request.destinationAsset !== expected.destinationAsset ||
     request.amount !== expected.amountRaw ||
-    quote.quote.amountIn !== expected.amountRaw ||
+    !quotedAmountMatches(swapType, quote.quote, expected.amountRaw) ||
     !equalAddress(request.refundTo, expected.refundTo ?? expected.signerId) ||
     request.depositType !== expected.depositType ||
     request.refundType !== expected.refundType ||

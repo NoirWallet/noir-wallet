@@ -786,6 +786,7 @@ export class ConfidentialFundingApi {
       readonly refundType: 'ORIGIN_CHAIN' | 'CONFIDENTIAL_INTENTS'
       readonly recipientType: 'CONFIDENTIAL_INTENTS' | 'DESTINATION_CHAIN'
       readonly slippageBps: number
+      readonly swapType?: OneClickQuoteRequest['swapType']
       readonly settlement?: 'cluster' | 'onchain-transfer' | 'private-withdrawal'
     } & (
       | { readonly dry: true; readonly viewer?: never }
@@ -852,7 +853,7 @@ export class ConfidentialFundingApi {
     }
     const request = createOneClickQuoteRequest({
       dry: input.dry,
-      swapType: 'EXACT_INPUT',
+      swapType: input.swapType ?? 'EXACT_INPUT',
       slippageTolerance: input.slippageBps,
       originAsset: input.originAsset,
       depositType: input.depositType,

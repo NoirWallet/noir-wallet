@@ -26,6 +26,11 @@ import {
   supportsZcashViewingKeyExport
 } from '@/core/wallet/account-network-selection'
 import { closeAllPopupWindows } from './window-manager'
+import {
+  isAssignedSidePanelPromptSender,
+  openExtensionPrompt,
+  readPromptSourceWindowId
+} from './extension-prompt-surface'
 import { useWalletStore, rehydrateWalletStore } from '@/store/wallet-store'
 import { useAccountDataStore, buildAccountKey } from '@/store/account-data-store'
 import { EVM_GAS_FUNDING_APPROVAL_TIMEOUT_MS, pendingRequestsManager } from './pending-requests'
@@ -84,6 +89,12 @@ type DAppTabInfo = {
   readonly title?: string
   readonly favIconUrl?: string
   readonly pageUrl?: string
+  readonly windowId?: number
+}
+
+function promptSourceOptions(tabInfo: DAppTabInfo): ExternalApprovalOptions | undefined {
+  const sourceWindowId = readPromptSourceWindowId(tabInfo)
+  return sourceWindowId === undefined ? undefined : { sourceWindowId }
 }
 
 function dappApprovalMetadata(tabInfo: DAppTabInfo): Readonly<Record<string, string>> {
@@ -195,6 +206,7 @@ interface BoundZcashAccount {
 }
 
 interface ExternalApprovalOptions {
+  readonly sourceWindowId?: number
   readonly onNetworkFeeTierChange?: (tier: 'low' | 'standard' | 'fast') => Promise<unknown>
   readonly onEvmFeeSelectionChange?: (selection: EvmFeeSelection) => Promise<unknown>
   readonly onEvmApprovalAmountChange?: (amountRaw: string) => Promise<unknown>
@@ -927,10 +939,7 @@ export class DAppHandler {
    * default, add more"). Returns the chosen accounts, or throws if the user
    * rejects or selects none.
    */
-  private async runConnectApproval(
-    origin: string,
-    tabInfo: { readonly title?: string; readonly favIconUrl?: string; readonly pageUrl?: string }
-  ): Promise<BatchAccount[]> {
+  private async runConnectApproval(origin: string, tabInfo: DAppTabInfo): Promise<BatchAccount[]> {
     await rehydrateWalletStore()
     const available = await this.buildAllSelectableAccounts()
     if (available.length === 0) {
@@ -952,12 +961,17 @@ export class DAppHandler {
       }
     }
 
-    const { approved, selectedIds } = await this.requestUserApprovalWithId(origin, 'connect', {
-      accounts: available,
-      preselectedIds,
-      ...(tabInfo.favIconUrl === undefined ? {} : { favicon: tabInfo.favIconUrl }),
-      ...(tabInfo.pageUrl === undefined ? {} : { faviconPageUrl: tabInfo.pageUrl })
-    })
+    const { approved, selectedIds } = await this.requestUserApprovalWithId(
+      origin,
+      'connect',
+      {
+        accounts: available,
+        preselectedIds,
+        ...(tabInfo.favIconUrl === undefined ? {} : { favicon: tabInfo.favIconUrl }),
+        ...(tabInfo.pageUrl === undefined ? {} : { faviconPageUrl: tabInfo.pageUrl })
+      },
+      promptSourceOptions(tabInfo)
+    )
     if (!approved) {
       trackEvent(ANALYTICS_EVENTS.DAPP_REQUEST_REJECTED, {
         pageId: PAGE_IDS.DAPP,
@@ -1231,10 +1245,15 @@ export class DAppHandler {
       feeQuoteId,
       feeTier,
       feeZats
-    } = await this.requestUserApprovalWithId(origin, 'sendTransaction', {
-      ...params,
-      ...dappApprovalMetadata(tabInfo)
-    })
+    } = await this.requestUserApprovalWithId(
+      origin,
+      'sendTransaction',
+      {
+        ...params,
+        ...dappApprovalMetadata(tabInfo)
+      },
+      promptSourceOptions(tabInfo)
+    )
 
     if (!approved) {
       trackEvent(ANALYTICS_EVENTS.DAPP_REQUEST_REJECTED, {
@@ -1638,7 +1657,8 @@ export class DAppHandler {
     const { approved, walletId, accountId, authorizationRevision } = await this.requestUserApproval(
       origin,
       'signMessage',
-      { message, ...dappApprovalMetadata(tabInfo) }
+      { message, ...dappApprovalMetadata(tabInfo) },
+      promptSourceOptions(tabInfo)
     )
 
     if (!approved) {
@@ -1708,10 +1728,15 @@ export class DAppHandler {
       feeQuoteId,
       feeTier,
       feeZats
-    } = await this.requestUserApprovalWithId(origin, 'shieldFunds', {
-      amount: getShieldableTransparentBalance(balance),
-      ...dappApprovalMetadata(tabInfo)
-    })
+    } = await this.requestUserApprovalWithId(
+      origin,
+      'shieldFunds',
+      {
+        amount: getShieldableTransparentBalance(balance),
+        ...dappApprovalMetadata(tabInfo)
+      },
+      promptSourceOptions(tabInfo)
+    )
 
     if (!approved) {
       trackEvent(ANALYTICS_EVENTS.DAPP_REQUEST_REJECTED, {
@@ -2062,14 +2087,15 @@ export class DAppHandler {
   private async requestUserApproval(
     origin: string,
     action: string,
-    data?: any
+    data?: any,
+    options?: ExternalApprovalOptions
   ): Promise<{
     approved: boolean
     walletId: string
     accountId: string
     authorizationRevision: number
   }> {
-    const result = await this.requestUserApprovalWithId(origin, action, data)
+    const result = await this.requestUserApprovalWithId(origin, action, data, options)
     return {
       approved: result.approved,
       walletId: result.walletId,
@@ -2222,8 +2248,6 @@ export class DAppHandler {
     await previousLaunch
     let authorizationRevision = 0
     let requestId = ''
-    let left: number | undefined
-    let top: number | undefined
     const windowWidth = UI_CONFIG.DAPP_WINDOW.WIDTH
     const windowHeight = UI_CONFIG.DAPP_WINDOW.HEIGHT
     try {
@@ -2260,427 +2284,389 @@ export class DAppHandler {
         authorizationRevision
       )
 
-      const lastWindow = await chrome.windows.getLastFocused()
       viewingKeyContext?.signal.throwIfAborted()
-
-      left =
-        lastWindow?.left !== undefined && lastWindow?.width !== undefined
-          ? lastWindow.left + lastWindow.width - windowWidth - 20
-          : undefined
-      top = lastWindow?.top !== undefined ? lastWindow.top + 100 : undefined
     } catch (error) {
       if (requestId && viewingKeyContext) pendingRequestsManager.cancel(requestId)
       releaseLaunch()
       throw error
     }
 
-    return await new Promise<DAppApprovalDecision>((resolve, reject) => {
-      let retriedWithoutPosition = false
-      const failWindowCreation = () => {
-        reject(new Error('Wallet approval window could not be opened.'))
-      }
-      chrome.windows.create(
-        {
-          url: `index.html#approval?requestId=${requestId}`,
-          type: 'popup',
-          width: windowWidth,
-          height: windowHeight,
-          left,
-          top,
-          focused: true
-        },
-        function handleApprovalWindow(window) {
-          const windowError = chrome.runtime.lastError?.message
-          if (
-            !window?.id &&
-            !retriedWithoutPosition &&
-            (left !== undefined || top !== undefined) &&
-            /bounds|screen space/i.test(windowError ?? '')
-          ) {
-            retriedWithoutPosition = true
-            try {
-              chrome.windows.create(
-                {
-                  url: `index.html#approval?requestId=${requestId}`,
-                  type: 'popup',
-                  width: windowWidth,
-                  height: windowHeight,
-                  focused: true
-                },
-                handleApprovalWindow
-              )
-            } catch {
-              failWindowCreation()
-            }
-            return
-          }
-          if (!window || !window.id) {
-            failWindowCreation()
-            return
-          }
+    let decision: Promise<DAppApprovalDecision> | undefined
+    try {
+      await openExtensionPrompt({
+        sourceWindowId: options?.sourceWindowId,
+        route: `/approval?requestId=${requestId}`,
+        popupUrl: `index.html#approval?requestId=${requestId}`,
+        width: windowWidth,
+        height: windowHeight,
+        failureMessage: 'Wallet approval window could not be opened.',
+        onReady(session) {
+          if (session.surface === 'popup') onWindowCreated?.(session.windowId)
+          decision = new Promise<DAppApprovalDecision>((resolve, reject) => {
+            let finished = false
+            let feeUpdateInFlight = false
+            let timeoutId: ReturnType<typeof setTimeout>
+            let removeCancellationListener = () => {}
 
-          const windowId = window.id
-          onWindowCreated?.(windowId)
-
-          let finished = false
-          let feeUpdateInFlight = false
-          let checkInterval: ReturnType<typeof setInterval>
-          let timeoutId: ReturnType<typeof setTimeout>
-          let removeCancellationListener = () => {}
-
-          const onSourceLeft = () => finish(false)
-          const shieldDeposit = options?.shieldDeposit
-          const assertActive = () => {
-            if (finished || !pendingRequestsManager.get(requestId)) {
-              throw new Error('Approval request is no longer active')
-            }
-          }
-
-          const finish = (
-            approved: boolean,
-            extras?: {
-              marginalFeeZats?: number
-              feeQuoteId?: string
-              feeTier?: FeeTier
-              feeZats?: number
-              selectedIds?: string[]
-              selectedScopes?: Readonly<Record<string, readonly string[]>>
-              transferPrivacyRevision?: number
-            },
-            failure?: Error
-          ) => {
-            if (finished) return
-            finished = true
-            clearInterval(checkInterval)
-            clearTimeout(timeoutId)
-            viewingKeyContext?.signal.removeEventListener('abort', onSourceLeft)
-            removeCancellationListener()
-            chrome.runtime.onMessage.removeListener(messageListener)
-            pendingRequestsManager.complete(requestId)
-            if (!approved) {
-              chrome.windows.remove(windowId).catch(() => {})
-            }
-            if (failure) {
-              reject(failure)
-              return
-            }
-            resolve({
-              approved,
-              requestId,
-              walletId: capturedWalletId,
-              accountId: capturedAccountId,
-              authorizationRevision,
-              marginalFeeZats: extras?.marginalFeeZats,
-              feeQuoteId: extras?.feeQuoteId,
-              feeTier: extras?.feeTier,
-              feeZats: extras?.feeZats,
-              selectedIds: extras?.selectedIds,
-              selectedScopes: extras?.selectedScopes,
-              transferPrivacyRevision: extras?.transferPrivacyRevision
-            })
-          }
-
-          const messageListener = (
-            msg: unknown,
-            sender: chrome.runtime.MessageSender,
-            sendResponse: (response?: unknown) => void
-          ): boolean | undefined => {
-            if (!isOwnExtensionRouteSender(sender, chrome.runtime.id, '/approval', { windowId })) {
-              return
-            }
-
-            if (
-              shieldDeposit &&
-              msg &&
-              typeof msg === 'object' &&
-              Reflect.get(msg, 'type') === 'REFRESH_SHIELD_DEPOSIT_FEE' &&
-              Reflect.get(msg, 'requestId') === requestId
-            ) {
-              void shieldDeposit
-                .refresh()
-                .then(review => {
-                  assertActive()
-                  sendResponse(review)
-                })
-                .catch(error =>
-                  sendResponse({
-                    error: error instanceof Error ? error.message : 'Fee unavailable'
-                  })
-                )
-              return true
-            }
-
-            if (
-              typeof msg === 'object' &&
-              msg !== null &&
-              !Array.isArray(msg) &&
-              Reflect.get(msg, 'type') === 'DAPP_NETWORK_FEE_TIER_CHANGE' &&
-              Reflect.get(msg, 'requestId') === requestId &&
-              (Reflect.get(msg, 'feeTier') === 'low' ||
-                Reflect.get(msg, 'feeTier') === 'standard' ||
-                Reflect.get(msg, 'feeTier') === 'fast') &&
-              options?.onNetworkFeeTierChange
-            ) {
-              if (feeUpdateInFlight) {
-                sendResponse({ error: 'Wait for the network fee update to complete' })
-                return false
+            const onSourceLeft = () => finish(false)
+            const shieldDeposit = options?.shieldDeposit
+            const assertActive = () => {
+              if (finished || !pendingRequestsManager.get(requestId)) {
+                throw new Error('Approval request is no longer active')
               }
-              const feeTier = Reflect.get(msg, 'feeTier') as 'low' | 'standard' | 'fast'
-              feeUpdateInFlight = true
-              void Promise.resolve()
-                .then(() => options.onNetworkFeeTierChange?.(feeTier))
-                .then(updatedData => {
-                  feeUpdateInFlight = false
-                  if (finished || !pendingRequestsManager.updateData(requestId, updatedData)) {
-                    sendResponse({ error: 'Approval request is no longer active' })
-                    return
-                  }
-                  sendResponse({ data: updatedData })
-                })
-                .catch(error => {
-                  feeUpdateInFlight = false
-                  if (options.cancelOnNetworkFeeTierChangeError) {
-                    pendingRequestsManager.cancel(requestId)
-                  }
-                  sendResponse({
-                    error: error instanceof Error ? error.message : 'Network fee update failed'
-                  })
-                })
-              return true
             }
 
-            if (
-              typeof msg === 'object' &&
-              msg !== null &&
-              !Array.isArray(msg) &&
-              Reflect.get(msg, 'type') === 'DAPP_EVM_TRANSFER_PRIVACY_CHANGE' &&
-              Reflect.get(msg, 'requestId') === requestId &&
-              options?.onEvmTransferPrivacyChange
-            ) {
-              const enabled = Reflect.get(msg, 'enabled')
-              if (typeof enabled !== 'boolean') {
-                sendResponse({ error: 'Invalid transfer privacy selection' })
-                return false
+            const finish = (
+              approved: boolean,
+              extras?: {
+                marginalFeeZats?: number
+                feeQuoteId?: string
+                feeTier?: FeeTier
+                feeZats?: number
+                selectedIds?: string[]
+                selectedScopes?: Readonly<Record<string, readonly string[]>>
+                transferPrivacyRevision?: number
+              },
+              failure?: Error
+            ) => {
+              if (finished) return
+              finished = true
+              clearTimeout(timeoutId)
+              viewingKeyContext?.signal.removeEventListener('abort', onSourceLeft)
+              removeCancellationListener()
+              chrome.runtime.onMessage.removeListener(messageListener)
+              pendingRequestsManager.complete(requestId)
+              if (!approved) session.finish()
+              if (failure) {
+                reject(failure)
+                return
               }
-              if (feeUpdateInFlight) {
-                sendResponse({ error: 'Wait for the network fee update to complete' })
-                return false
-              }
-              feeUpdateInFlight = true
-              void Promise.resolve()
-                .then(() => options.onEvmTransferPrivacyChange?.(enabled))
-                .then(updatedData => {
-                  feeUpdateInFlight = false
-                  if (finished || !pendingRequestsManager.updateData(requestId, updatedData)) {
-                    sendResponse({ error: 'Approval request is no longer active' })
-                    return
-                  }
-                  sendResponse({ data: updatedData })
-                })
-                .catch(error => {
-                  feeUpdateInFlight = false
-                  if (finished || !pendingRequestsManager.get(requestId)) {
-                    sendResponse({ error: 'Approval request is no longer active' })
-                    return
-                  }
-                  sendResponse({
-                    error: error instanceof Error ? error.message : 'Transfer privacy update failed'
-                  })
-                })
-              return true
+              resolve({
+                approved,
+                requestId,
+                walletId: capturedWalletId,
+                accountId: capturedAccountId,
+                authorizationRevision,
+                marginalFeeZats: extras?.marginalFeeZats,
+                feeQuoteId: extras?.feeQuoteId,
+                feeTier: extras?.feeTier,
+                feeZats: extras?.feeZats,
+                selectedIds: extras?.selectedIds,
+                selectedScopes: extras?.selectedScopes,
+                transferPrivacyRevision: extras?.transferPrivacyRevision
+              })
             }
 
-            if (
-              typeof msg === 'object' &&
-              msg !== null &&
-              !Array.isArray(msg) &&
-              Reflect.get(msg, 'type') === 'DAPP_EVM_FEE_TIER_PREVIEWS' &&
-              Reflect.get(msg, 'requestId') === requestId &&
-              options?.onEvmFeeTierPreviews
-            ) {
-              void Promise.resolve()
-                .then(() => options.onEvmFeeTierPreviews?.())
-                .then(previews => {
-                  sendResponse(
-                    finished ? { error: 'Approval request is no longer active' } : { previews }
-                  )
-                })
-                .catch(error => {
-                  sendResponse({
-                    error: error instanceof Error ? error.message : 'Fee preview failed'
-                  })
-                })
-              return true
-            }
+            const messageListener = (
+              msg: unknown,
+              sender: chrome.runtime.MessageSender,
+              sendResponse: (response?: unknown) => void
+            ): boolean | undefined => {
+              const acceptsSender =
+                session.surface === 'side-panel'
+                  ? isAssignedSidePanelPromptSender(sender, session)
+                  : isOwnExtensionRouteSender(sender, chrome.runtime.id, '/approval', {
+                      windowId: session.windowId
+                    })
+              if (!acceptsSender) return
 
-            if (
-              typeof msg === 'object' &&
-              msg !== null &&
-              !Array.isArray(msg) &&
-              Reflect.get(msg, 'type') === 'DAPP_EVM_FEE_SELECTION_CHANGE' &&
-              Reflect.get(msg, 'requestId') === requestId &&
-              options?.onEvmFeeSelectionChange
-            ) {
-              let feeSelection: EvmFeeSelection
-              try {
-                feeSelection = parseEvmFeeSelection(Reflect.get(msg, 'feeSelection'))
-              } catch (error) {
-                sendResponse({
-                  error: error instanceof Error ? error.message : 'Invalid EVM fee selection'
-                })
-                return false
-              }
-              if (feeUpdateInFlight) {
-                sendResponse({ error: 'Wait for the network fee update to complete' })
-                return false
-              }
-              feeUpdateInFlight = true
-              void Promise.resolve()
-                .then(() => options.onEvmFeeSelectionChange?.(feeSelection))
-                .then(updatedData => {
-                  feeUpdateInFlight = false
-                  if (finished || !pendingRequestsManager.updateData(requestId, updatedData)) {
-                    sendResponse({ error: 'Approval request is no longer active' })
-                    return
-                  }
-                  sendResponse({ data: updatedData })
-                })
-                .catch(error => {
-                  feeUpdateInFlight = false
-                  sendResponse({
-                    error: error instanceof Error ? error.message : 'Network fee update failed'
-                  })
-                })
-              return true
-            }
-
-            if (
-              typeof msg === 'object' &&
-              msg !== null &&
-              !Array.isArray(msg) &&
-              Reflect.get(msg, 'type') === 'DAPP_EVM_APPROVAL_AMOUNT_CHANGE' &&
-              Reflect.get(msg, 'requestId') === requestId &&
-              options?.onEvmApprovalAmountChange
-            ) {
-              const amountRaw = Reflect.get(msg, 'amountRaw')
-              if (typeof amountRaw !== 'string' || !/^(?:0|[1-9][0-9]{0,77})$/.test(amountRaw)) {
-                sendResponse({ error: 'Invalid spending cap' })
-                return false
-              }
-              if (feeUpdateInFlight) {
-                sendResponse({ error: 'Wait for the network fee update to complete' })
-                return false
-              }
-              feeUpdateInFlight = true
-              void Promise.resolve()
-                .then(() => options.onEvmApprovalAmountChange?.(amountRaw))
-                .then(updatedData => {
-                  feeUpdateInFlight = false
-                  if (finished || !pendingRequestsManager.updateData(requestId, updatedData)) {
-                    sendResponse({ error: 'Approval request is no longer active' })
-                    return
-                  }
-                  sendResponse({ data: updatedData })
-                })
-                .catch(error => {
-                  feeUpdateInFlight = false
-                  sendResponse({
-                    error: error instanceof Error ? error.message : 'Spending cap update failed'
-                  })
-                })
-              return true
-            }
-
-            let result
-            try {
-              result = parseDAppApprovalResultMessage(msg, requestId)
-            } catch {
-              return
-            }
-            if (feeUpdateInFlight && result.success) {
-              sendResponse({ error: 'Wait for the network fee update to complete' })
-              return false
-            }
-            if (!result.success) {
-              finish(false)
-              sendResponse({ success: true })
-              return false
-            }
-            if (shieldDeposit && result.feeZats === undefined) {
-              sendResponse({ error: 'Missing reviewed network fee' })
-              return false
-            }
-            if (shieldDeposit) feeUpdateInFlight = true
-            void getApprovalContext(requestId)
-              .then(() => viewingKeyContext?.assertAuthorized())
-              .then(async () => {
-                assertActive()
-                if (shieldDeposit && result.feeZats !== undefined) {
-                  const review = await shieldDeposit.confirm(
-                    formatBaseUnitDecimalAmount(String(result.feeZats), ZEC_DECIMALS),
-                    assertActive
-                  )
-                  if (review) {
+              if (
+                shieldDeposit &&
+                msg &&
+                typeof msg === 'object' &&
+                Reflect.get(msg, 'type') === 'REFRESH_SHIELD_DEPOSIT_FEE' &&
+                Reflect.get(msg, 'requestId') === requestId
+              ) {
+                void shieldDeposit
+                  .refresh()
+                  .then(review => {
                     assertActive()
-                    feeUpdateInFlight = false
-                    sendResponse({ review })
-                    return
-                  }
-                }
-                finish(true, {
-                  marginalFeeZats: result.marginalFeeZats,
-                  feeQuoteId: result.feeQuoteId,
-                  feeTier: result.feeTier,
-                  feeZats: result.feeZats,
-                  selectedIds: result.selectedIds ? [...result.selectedIds] : undefined,
-                  selectedScopes: result.selectedScopes,
-                  transferPrivacyRevision: result.transferPrivacyRevision
-                })
-                sendResponse({ success: true })
-              })
-              .catch(error => {
-                finish(
-                  false,
-                  undefined,
-                  shieldDeposit && error instanceof Error ? error : undefined
-                )
-                sendResponse({
-                  error: error instanceof Error ? error.message : 'Approval expired'
-                })
-              })
-            return true
-          }
-
-          removeCancellationListener = pendingRequestsManager.onCancel(requestId, () =>
-            finish(false)
-          )
-          if (finished) {
-            releaseLaunch()
-            return
-          }
-
-          chrome.runtime.onMessage.addListener(messageListener)
-
-          checkInterval = setInterval(() => {
-            chrome.windows.get(windowId, w => {
-              if (chrome.runtime.lastError || !w) {
-                finish(false)
+                    sendResponse(review)
+                  })
+                  .catch(error =>
+                    sendResponse({
+                      error: error instanceof Error ? error.message : 'Fee unavailable'
+                    })
+                  )
+                return true
               }
-            })
-          }, 500)
 
-          timeoutId = setTimeout(
-            () => {
+              if (
+                typeof msg === 'object' &&
+                msg !== null &&
+                !Array.isArray(msg) &&
+                Reflect.get(msg, 'type') === 'DAPP_NETWORK_FEE_TIER_CHANGE' &&
+                Reflect.get(msg, 'requestId') === requestId &&
+                (Reflect.get(msg, 'feeTier') === 'low' ||
+                  Reflect.get(msg, 'feeTier') === 'standard' ||
+                  Reflect.get(msg, 'feeTier') === 'fast') &&
+                options?.onNetworkFeeTierChange
+              ) {
+                if (feeUpdateInFlight) {
+                  sendResponse({ error: 'Wait for the network fee update to complete' })
+                  return false
+                }
+                const feeTier = Reflect.get(msg, 'feeTier') as 'low' | 'standard' | 'fast'
+                feeUpdateInFlight = true
+                void Promise.resolve()
+                  .then(() => options.onNetworkFeeTierChange?.(feeTier))
+                  .then(updatedData => {
+                    feeUpdateInFlight = false
+                    if (finished || !pendingRequestsManager.updateData(requestId, updatedData)) {
+                      sendResponse({ error: 'Approval request is no longer active' })
+                      return
+                    }
+                    sendResponse({ data: updatedData })
+                  })
+                  .catch(error => {
+                    feeUpdateInFlight = false
+                    if (options.cancelOnNetworkFeeTierChangeError) {
+                      pendingRequestsManager.cancel(requestId)
+                    }
+                    sendResponse({
+                      error: error instanceof Error ? error.message : 'Network fee update failed'
+                    })
+                  })
+                return true
+              }
+
+              if (
+                typeof msg === 'object' &&
+                msg !== null &&
+                !Array.isArray(msg) &&
+                Reflect.get(msg, 'type') === 'DAPP_EVM_TRANSFER_PRIVACY_CHANGE' &&
+                Reflect.get(msg, 'requestId') === requestId &&
+                options?.onEvmTransferPrivacyChange
+              ) {
+                const enabled = Reflect.get(msg, 'enabled')
+                if (typeof enabled !== 'boolean') {
+                  sendResponse({ error: 'Invalid transfer privacy selection' })
+                  return false
+                }
+                if (feeUpdateInFlight) {
+                  sendResponse({ error: 'Wait for the network fee update to complete' })
+                  return false
+                }
+                feeUpdateInFlight = true
+                void Promise.resolve()
+                  .then(() => options.onEvmTransferPrivacyChange?.(enabled))
+                  .then(updatedData => {
+                    feeUpdateInFlight = false
+                    if (finished || !pendingRequestsManager.updateData(requestId, updatedData)) {
+                      sendResponse({ error: 'Approval request is no longer active' })
+                      return
+                    }
+                    sendResponse({ data: updatedData })
+                  })
+                  .catch(error => {
+                    feeUpdateInFlight = false
+                    if (finished || !pendingRequestsManager.get(requestId)) {
+                      sendResponse({ error: 'Approval request is no longer active' })
+                      return
+                    }
+                    sendResponse({
+                      error:
+                        error instanceof Error ? error.message : 'Transfer privacy update failed'
+                    })
+                  })
+                return true
+              }
+
+              if (
+                typeof msg === 'object' &&
+                msg !== null &&
+                !Array.isArray(msg) &&
+                Reflect.get(msg, 'type') === 'DAPP_EVM_FEE_TIER_PREVIEWS' &&
+                Reflect.get(msg, 'requestId') === requestId &&
+                options?.onEvmFeeTierPreviews
+              ) {
+                void Promise.resolve()
+                  .then(() => options.onEvmFeeTierPreviews?.())
+                  .then(previews => {
+                    sendResponse(
+                      finished ? { error: 'Approval request is no longer active' } : { previews }
+                    )
+                  })
+                  .catch(error => {
+                    sendResponse({
+                      error: error instanceof Error ? error.message : 'Fee preview failed'
+                    })
+                  })
+                return true
+              }
+
+              if (
+                typeof msg === 'object' &&
+                msg !== null &&
+                !Array.isArray(msg) &&
+                Reflect.get(msg, 'type') === 'DAPP_EVM_FEE_SELECTION_CHANGE' &&
+                Reflect.get(msg, 'requestId') === requestId &&
+                options?.onEvmFeeSelectionChange
+              ) {
+                let feeSelection: EvmFeeSelection
+                try {
+                  feeSelection = parseEvmFeeSelection(Reflect.get(msg, 'feeSelection'))
+                } catch (error) {
+                  sendResponse({
+                    error: error instanceof Error ? error.message : 'Invalid EVM fee selection'
+                  })
+                  return false
+                }
+                if (feeUpdateInFlight) {
+                  sendResponse({ error: 'Wait for the network fee update to complete' })
+                  return false
+                }
+                feeUpdateInFlight = true
+                void Promise.resolve()
+                  .then(() => options.onEvmFeeSelectionChange?.(feeSelection))
+                  .then(updatedData => {
+                    feeUpdateInFlight = false
+                    if (finished || !pendingRequestsManager.updateData(requestId, updatedData)) {
+                      sendResponse({ error: 'Approval request is no longer active' })
+                      return
+                    }
+                    sendResponse({ data: updatedData })
+                  })
+                  .catch(error => {
+                    feeUpdateInFlight = false
+                    sendResponse({
+                      error: error instanceof Error ? error.message : 'Network fee update failed'
+                    })
+                  })
+                return true
+              }
+
+              if (
+                typeof msg === 'object' &&
+                msg !== null &&
+                !Array.isArray(msg) &&
+                Reflect.get(msg, 'type') === 'DAPP_EVM_APPROVAL_AMOUNT_CHANGE' &&
+                Reflect.get(msg, 'requestId') === requestId &&
+                options?.onEvmApprovalAmountChange
+              ) {
+                const amountRaw = Reflect.get(msg, 'amountRaw')
+                if (typeof amountRaw !== 'string' || !/^(?:0|[1-9][0-9]{0,77})$/.test(amountRaw)) {
+                  sendResponse({ error: 'Invalid spending cap' })
+                  return false
+                }
+                if (feeUpdateInFlight) {
+                  sendResponse({ error: 'Wait for the network fee update to complete' })
+                  return false
+                }
+                feeUpdateInFlight = true
+                void Promise.resolve()
+                  .then(() => options.onEvmApprovalAmountChange?.(amountRaw))
+                  .then(updatedData => {
+                    feeUpdateInFlight = false
+                    if (finished || !pendingRequestsManager.updateData(requestId, updatedData)) {
+                      sendResponse({ error: 'Approval request is no longer active' })
+                      return
+                    }
+                    sendResponse({ data: updatedData })
+                  })
+                  .catch(error => {
+                    feeUpdateInFlight = false
+                    sendResponse({
+                      error: error instanceof Error ? error.message : 'Spending cap update failed'
+                    })
+                  })
+                return true
+              }
+
+              let result
+              try {
+                result = parseDAppApprovalResultMessage(msg, requestId)
+              } catch {
+                return
+              }
+              if (feeUpdateInFlight && result.success) {
+                sendResponse({ error: 'Wait for the network fee update to complete' })
+                return false
+              }
+              if (!result.success) {
+                finish(false)
+                sendResponse({ success: true })
+                return false
+              }
+              if (shieldDeposit && result.feeZats === undefined) {
+                sendResponse({ error: 'Missing reviewed network fee' })
+                return false
+              }
+              if (shieldDeposit) feeUpdateInFlight = true
+              void getApprovalContext(requestId)
+                .then(() => viewingKeyContext?.assertAuthorized())
+                .then(async () => {
+                  assertActive()
+                  if (shieldDeposit && result.feeZats !== undefined) {
+                    const review = await shieldDeposit.confirm(
+                      formatBaseUnitDecimalAmount(String(result.feeZats), ZEC_DECIMALS),
+                      assertActive
+                    )
+                    if (review) {
+                      assertActive()
+                      feeUpdateInFlight = false
+                      sendResponse({ review })
+                      return
+                    }
+                  }
+                  finish(true, {
+                    marginalFeeZats: result.marginalFeeZats,
+                    feeQuoteId: result.feeQuoteId,
+                    feeTier: result.feeTier,
+                    feeZats: result.feeZats,
+                    selectedIds: result.selectedIds ? [...result.selectedIds] : undefined,
+                    selectedScopes: result.selectedScopes,
+                    transferPrivacyRevision: result.transferPrivacyRevision
+                  })
+                  sendResponse({ success: true })
+                })
+                .catch(error => {
+                  finish(
+                    false,
+                    undefined,
+                    shieldDeposit && error instanceof Error ? error : undefined
+                  )
+                  sendResponse({
+                    error: error instanceof Error ? error.message : 'Approval expired'
+                  })
+                })
+              return true
+            }
+
+            removeCancellationListener = pendingRequestsManager.onCancel(requestId, () =>
               finish(false)
-            },
-            action === 'evmGasFunding' ? EVM_GAS_FUNDING_APPROVAL_TIMEOUT_MS : 120000
-          )
-          viewingKeyContext?.signal.addEventListener('abort', onSourceLeft, { once: true })
-          if (viewingKeyContext?.signal.aborted) finish(false)
-          releaseLaunch()
+            )
+            if (finished) {
+              releaseLaunch()
+              return
+            }
+
+            chrome.runtime.onMessage.addListener(messageListener)
+            void session.dismissed.then(() => finish(false))
+
+            timeoutId = setTimeout(
+              () => {
+                finish(false)
+              },
+              action === 'evmGasFunding' ? EVM_GAS_FUNDING_APPROVAL_TIMEOUT_MS : 120000
+            )
+            viewingKeyContext?.signal.addEventListener('abort', onSourceLeft, { once: true })
+            if (viewingKeyContext?.signal.aborted) finish(false)
+            releaseLaunch()
+          })
         }
-      )
-    })
+      })
+    } catch (error) {
+      pendingRequestsManager.cancel(requestId)
+      releaseLaunch()
+      throw error
+    }
+    if (!decision) {
+      pendingRequestsManager.cancel(requestId)
+      releaseLaunch()
+      throw new Error('Wallet approval window could not be opened.')
+    }
+    return decision
       .catch(error => {
         pendingRequestsManager.cancel(requestId)
         throw error

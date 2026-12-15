@@ -977,6 +977,89 @@ test('Shield scope stays empty when neither active nor retained account is selec
   )
 })
 
+test('Shield quote accepts a swap type and rejects an unsupported one', async () => {
+  const calls = []
+  const quote = {
+    layer: 'near-confidential',
+    action: 'receive',
+    swapType: 'EXACT_INPUT',
+    amount: '0.10',
+    amountIn: '0.10',
+    fee: '0',
+    expectedReceive: '0.099',
+    depositAddress: '0x1111111111111111111111111111111111111111',
+    expiresAt: 1,
+    source: { chainId: 'eip155:56', assetId: 'eip155:56/slip44:714', symbol: 'BNB' },
+    destination: { chainId: 'eip155:56', assetId: 'eip155:56/slip44:714', symbol: 'BNB' }
+  }
+  for (const swapType of ['EXACT_INPUT', 'EXACT_OUTPUT', 'FLEX_INPUT']) {
+    await handleShieldDAppRequest(
+      grantedSite({
+        method: 'shield_getQuote',
+        params: {
+          layer: 'near-confidential',
+          action: 'receive',
+          amount: '0.10',
+          swapType,
+          source: { chainId: 'eip155:56', assetId: 'eip155:56/slip44:714' }
+        },
+        coordinator: {
+          quoteShieldDapp: async input => {
+            calls.push(input.swapType)
+            return { ...quote, swapType }
+          }
+        },
+        scope
+      })
+    )
+  }
+  const omitted = await handleShieldDAppRequest(
+    grantedSite({
+      method: 'shield_getQuote',
+      params: {
+        layer: 'near-confidential',
+        action: 'transfer',
+        token: { chainId: 'eip155:56', assetId: 'eip155:56/slip44:714' },
+        amount: '0.10',
+        destination: {
+          kind: 'confidential',
+          accountId: '0x3333333333333333333333333333333333333333'
+        }
+      },
+      coordinator: {
+        quoteShieldDapp: async input => {
+          calls.push(input.swapType ?? 'omitted')
+          return { ...quote, action: 'transfer' }
+        }
+      },
+      scope
+    })
+  )
+  assert.deepEqual(calls, ['EXACT_INPUT', 'EXACT_OUTPUT', 'FLEX_INPUT', 'omitted'])
+  assert.equal(omitted.depositAddress, quote.depositAddress)
+  await assert.rejects(
+    handleShieldDAppRequest(
+      grantedSite({
+        method: 'shield_getQuote',
+        params: {
+          layer: 'near-confidential',
+          action: 'receive',
+          amount: '0.10',
+          swapType: 'ANY_INPUT',
+          source: { chainId: 'eip155:56', assetId: 'eip155:56/slip44:714' }
+        },
+        coordinator: {
+          quoteShieldDapp: async () => {
+            throw new Error('not called')
+          }
+        },
+        scope
+      })
+    ),
+    error => error instanceof ShieldProviderError && /swap type is invalid/i.test(error.message)
+  )
+})
+
 test('a disconnected site cannot read or use Shield account data', async () => {
   const touched = []
   const coordinator = {
