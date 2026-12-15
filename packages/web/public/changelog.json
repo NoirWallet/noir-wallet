@@ -1,6 +1,13 @@
 {
   "schemaVersion": 1,
   "releases": {
+    "2.2.1": {
+      "notifyUpdate": false,
+      "changes": [
+        "Send ZEC more reliably during the network upgrade.",
+        "Where supported, view your Quantum-Safe receive address while Zcash syncs."
+      ]
+    },
     "2.2.0": {
       "notifyUpdate": false,
       "changes": [
